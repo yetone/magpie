@@ -57,7 +57,7 @@ func TestVibeDesktopAppDetected(t *testing.T) {
 	// a name no machine has: proc.FindTool also looks where users' tools go
 	a.Bin = "magpie-test-gone-vibe"
 	offered := func() bool {
-		for _, x := range installsOf([]*Agent{a}, "darwin", true) {
+		for _, x := range installsOf([]*Agent{a}, "darwin", "") {
 			if x.ID == vibeID {
 				return true
 			}

@@ -70,7 +70,7 @@ func TestAgyVersionHasNoInstaller(t *testing.T) {
 	if got := a.InstalledVersion(); got != "1.5.15" {
 		t.Errorf("agy installed version %q", got)
 	}
-	if got := installCommands("agy", "windows", true); len(got) != 0 {
+	if got := installCommands("agy", "windows", ""); len(got) != 0 {
 		t.Errorf("agy has an installer: %+v", got)
 	}
 }

@@ -124,7 +124,7 @@ func TestAgyCLIVersionWithoutUpdater(t *testing.T) {
 	if rows, _ := CLIs(5 * time.Second); rows["agy"].Version != "1.5.15" {
 		t.Errorf("Agents version listing misses agy: %+v", rows["agy"])
 	}
-	if cmds := installCommands("agy", runtime.GOOS, true); len(cmds) != 0 {
+	if cmds := installCommands("agy", runtime.GOOS, ""); len(cmds) != 0 {
 		t.Errorf("an agy version probe unexpectedly registers installers: %+v", cmds)
 	}
 	if _, err := a.UpdateCLI(); err == nil {
