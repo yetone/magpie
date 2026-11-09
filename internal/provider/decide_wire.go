@@ -62,11 +62,13 @@ func DecideAsk(via, model string, body []byte) []byte {
 
 // DecideAnswer is a gateway's answer as System One gives it: OpenAI's
 // Decisions answer as DecisionAsSystemOne reads it; out of
-// Cloudflare's envelope, or, from Vercel's evaluation models (its TypeSafe
-// API answers as System One does), a boolean's probability as a
-// noul, a confidence from the probabilities where there is none, and its
-// usage named as System One names it. model is the routed model, used when
-// Google's native Decisions API names none in its answer.
+// Cloudflare's envelope (and, for a /ai/run of typesafe/jev, the
+// {"state":"Completed","result":{…}} run wrapper inside it), or, from
+// Vercel's evaluation models (its TypeSafe API answers as System One
+// does), a boolean's probability as a noul, a confidence from the
+// probabilities where there is none, and its usage named as System One
+// names it. model is the routed model, used when Google's native
+// Decisions API names none in its answer.
 func DecideAnswer(via, model string, b []byte) []byte {
 	switch via {
 	case ViaOpenAI:
@@ -79,7 +81,15 @@ func DecideAnswer(via, model string, b []byte) []byte {
 			Result json.RawMessage `json:"result"`
 		}
 		if json.Unmarshal(b, &env) == nil && len(env.Result) > 0 && env.Result[0] == '{' {
-			return env.Result
+			b = env.Result
+			var run struct {
+				Answers json.RawMessage `json:"answers"`
+				Result  json.RawMessage `json:"result"`
+			}
+			if json.Unmarshal(b, &run) == nil && len(run.Answers) == 0 && len(run.Result) > 0 && run.Result[0] == '{' {
+				return run.Result
+			}
+			return b
 		}
 	case ViaGoogle:
 		// Google's usage is total_input_tokens and total_output_tokens

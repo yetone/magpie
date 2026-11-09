@@ -35,7 +35,14 @@ func TestCloudflareDecideModelsTested(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		w.Write([]byte(`{"result":{"answers":{"ok":{"type":"noul","noul":0.9}}},"success":true,"errors":[],"messages":[]}`))
+		if r.URL.Path == "/client/v4/accounts/acc7/ai/run" {
+			// Workers AI's /ai/run wraps a run of typesafe/jev in
+			// {"state":"Completed","result":{…}} inside Cloudflare's outer
+			// {"result":…,"success":true} envelope.
+			w.Write([]byte(`{"result":{"state":"Completed","result":{"model":"jev-1.13.0","answers":{"ok":{"type":"noul","noul":0.9}},"usage":{"input_tokens":278,"output_tokens":20}}},"success":true,"errors":[],"messages":[]}`))
+			return
+		}
+		w.Write([]byte(`{"result":{"model":"clef","answers":{"ok":{"type":"noul","noul":0.9}},"usage":{"input_tokens":146,"output_tokens":0}},"success":true,"errors":[],"messages":[]}`))
 	}))
 	defer srv.Close()
 	p, err := FromPreset("cloudflare-jev")
