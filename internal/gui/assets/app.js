@@ -12441,7 +12441,7 @@ function renderModels(p) {
   const testAll = testButton(p, t("Test models"), t("Send a tiny request to each model agents see, to find the ones that don't answer") + byKey + "\n" + t("Right-click a model to test just it"), async () => {
     let ids = servedIds(p).filter((id) => p.decideTest || !decidesModel(p, id));
     // a provider of image models alone: the ones ticked are drawn with (AlphaChatFun)
-    if (!ids.length) { const off = draft.hiddenDrawers || p.hiddenDrawers || []; ids = (p.drawIds || []).filter((id) => !off.includes(id)); }
+    if (!ids.length) ids = mediaOn(p, "drawIds", "hiddenDrawers");
     if (!ids.length) { status(t("Pick a model first."), "err"); return; }
     const got = modelTests[p.id] = {};
     for (const id of ids) got[id] = null;
@@ -15264,6 +15264,9 @@ async function saveAccountModelsDraft(body) {
   acctModels = null;
 }
 // It gives the pill, and the open picker the row ends with, or null.
+// The image (drawIds) or video (filmIds) models ticked in p's editor, its
+// unsaved ticks while it is open.
+function mediaOn(p, l, k) { return (p[l] || []).filter((x) => !(draft?.id === p.id ? draft : p)[k]?.includes(x)); }
 function accountModels(p, ref, isKey, name) {
   const own = accountModelsOf(p, ref);
   const pill = el("button", "amodels" + (own.length ? " set" : ""), own.length ? t(own.length === 1 ? "1 model" : "{n} models", { n: own.length }) : t("All models"));
@@ -15275,8 +15278,9 @@ function accountModels(p, ref, isKey, name) {
   if (!open) return [pill, null];
   const box = el("div", "acct-models");
   const chips = el("div", "mchips");
-  // served models, and any the account keeps
-  const ids = p.models.filter((m) => m.on).map((m) => m.id);
+  // Served models, and media models enabled in the provider editor. Media
+  // models are kept apart from p.models because agents cannot chat with them.
+  const ids = [...new Set([...p.models.filter((m) => m.on).map((m) => m.id), ...mediaOn(p, "drawIds", "hiddenDrawers"), ...mediaOn(p, "filmIds", "hiddenVideomakers")])];
   const foot = el("div", "acm-foot");
   const save = el("button", "text primary", t("Save"));
   const post = async (allow, msg) => {
@@ -15289,7 +15293,7 @@ function accountModels(p, ref, isKey, name) {
     chips.replaceChildren();
     const tells = modelTells(ids.map((id) => p.models.find((x) => x.id === id) || { id }));
     for (const id of ids) {
-      const m = p.models.find((x) => x.id === id);
+      const m = p.models.find((x) => x.id === id) || { id, name: p.drawNames?.[id] };
       const on = acctModels.chosen.includes(id);
       const c = el("button", "mchip pick" + (on ? " on" : ""));
       c.append(el("span", "", m?.name && m.name !== id ? m.name : id));
