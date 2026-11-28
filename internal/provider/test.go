@@ -478,9 +478,17 @@ func connecting(ctx context.Context) (_ context.Context, stop func()) {
 // drawsOnImages is whether model is asked on p's images API, as the
 // gateway draws with it there: chat would be turned away, or answered in
 // no shape a chat test knows. OpenRouter's image-only models use its /images
-// endpoint; its chat image models still use chat completions.
+// endpoint; its chat image models still use chat completions. Copilot's
+// image models are the ones its own list says draw, as the gateway picks
+// them.
 func (p Provider) drawsOnImages(model string) bool {
-	return p.Account == nil && p.Chat != "" && catalog.ImagesAPI(model)
+	if p.Chat == "" {
+		return false
+	}
+	if p.Account != nil {
+		return p.Account.Agent == "copilot" && slices.ContainsFunc(catalog.LiveDrawers(p.ID), func(m catalog.Model) bool { return m.ID == model })
+	}
+	return catalog.ImagesAPI(model)
 }
 
 // chatGPTDraws is whether model is one of the GPT Image family a ChatGPT
@@ -641,7 +649,7 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 		// by is not one magpie sends them as
 		url, body := tinyDrawing(q, model)
 		r := probe(ctx, q, proto, url, []byte(body), model, drawWait)
-		if !r.OK && ((r.Status == 404 || r.Status == 405) && HostOf(q.Chat) != "openrouter.ai" || r.Status == 400 && catalog.PointsToChat(r.Error)) {
+		if !r.OK && q.Account == nil && ((r.Status == 404 || r.Status == 405) && HostOf(q.Chat) != "openrouter.ai" || r.Status == 400 && catalog.PointsToChat(r.Error)) {
 			url, body := tiny(q, proto, model)
 			ctx, b := q.tested(ctx, url, body)
 			if c := probe(ctx, q, proto, url, b, model, testWait); c.OK {
