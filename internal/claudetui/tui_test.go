@@ -773,6 +773,79 @@ func TestShimTurnsInteractive(t *testing.T) {
 	}
 }
 
+// Bidi marks in the reported Hebrew and Arabic message are removed before
+// the interactive paste reaches Claude Code. ZWJ emoji and zero-width
+// spaces remain part of the user's text.
+func TestShimPastesBidiMarks(t *testing.T) {
+	marks := "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+	fixture := "\u05e9\u05dc\u05d5\u05dd" + marks + " \u0645\u0631\u062d\u0628\u0627 👩\u200d💻 a\u200bb"
+	want := "echo: \u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627 👩\u200d💻 a\u200bb"
+	out := runShim(t, nil, append([]string{fakePath(t)}, pArgs...), []string{fixture}, 3)
+	if out[1]["type"] != "assistant" {
+		t.Fatalf("the turn ended %v, want an assistant reply", out)
+	}
+	message, ok := out[1]["message"].(map[string]any)
+	if !ok {
+		t.Fatalf("assistant message has type %T, want an object", out[1]["message"])
+	}
+	content, ok := message["content"].([]any)
+	if !ok || len(content) != 1 {
+		t.Fatalf("assistant content is %v, want one text block", message["content"])
+	}
+	block, ok := content[0].(map[string]any)
+	if !ok || block["text"] != want {
+		t.Fatalf("Claude Code received %v, want %q", content[0], want)
+	}
+}
+
+// Claude Code 2.1.332 holds a message that opens with / or !, or is a
+// word that leaves, once it took any invisible character out of it on
+// Enter: such a message is pasted without format characters, every
+// piece of it. Other messages keep them (Claude Code sends those).
+func TestHeldBareMessages(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		held bool
+	}{
+		{"/help", true},
+		{"\u200b/help", true},
+		{"  !ls", true},
+		{"\ufeffexit", true},
+		{":wq!\u2060", true},
+		{"\u200f\u2066/compact\u2069", true},
+		{"a /help", false},
+		{"# note", false},
+		{"exit now", false},
+		{"a\u200bb", false},
+		{"", false},
+	} {
+		if got := heldBare(c.in); got != c.held {
+			t.Errorf("heldBare(%q) = %v, want %v", c.in, got, c.held)
+		}
+	}
+	if got := strings.Map(noFormat, "\u200b/he\u2060lp \U000E0041x\ufeff 👩\u200d💻"); got != "/help x 👩💻" {
+		t.Errorf("noFormat left %q", got)
+	}
+}
+
+// A command-like message's zero-width and joiner characters are taken out
+// before the paste, so Claude Code removes nothing and sends it.
+func TestShimPastesHeldMessageBare(t *testing.T) {
+	out := runShim(t, nil, append([]string{fakePath(t)}, pArgs...), []string{"\u200b/he\u2060lp\ufeff me"}, 3)
+	if out[1]["type"] != "assistant" {
+		t.Fatalf("the turn ended %v, want an assistant reply", out)
+	}
+	message, _ := out[1]["message"].(map[string]any)
+	content, _ := message["content"].([]any)
+	if len(content) != 1 {
+		t.Fatalf("assistant content is %v, want one text block", message["content"])
+	}
+	block, _ := content[0].(map[string]any)
+	if text, _ := block["text"].(string); strings.ContainsAny(text, "\u200b\u2060\ufeff") || !strings.Contains(text, "/help me") {
+		t.Fatalf("Claude Code received %q, want /help me without format characters", text)
+	}
+}
+
 // A message's images are pasted as their files' paths, each alone and
 // after the prompt shows the one before: the words and images reach
 // Claude Code in their order. One it can't take as a file is an error.
@@ -1354,6 +1427,13 @@ func TestPasteable(t *testing.T) {
 		{"# note", true, userMark + "# note"},
 		{"a\r\nb\x1b[201~c", false, "a\nb[201~c"},
 		{"x / y", true, "x / y"},
+		{"\u200f/help", false, "\n/help"},
+		{"\u061c!run", false, "\n!run"},
+		{"\u202a# note\u202c", false, "\n# note"},
+		{"\u2067&task\u2069", false, "\n&task"},
+		{"a\u200bb 👩\u200d💻", false, "a\u200bb 👩\u200d💻"},
+		{"a\u0085b\u009bc", false, "abc"},
+		{"a\u2028b\u2029c", false, "a\nb\nc"},
 	} {
 		if got := pasteable(c.in, c.busy); got != c.want {
 			t.Errorf("pasteable(%q, %v) = %q, want %q", c.in, c.busy, got, c.want)

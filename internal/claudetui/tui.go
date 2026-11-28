@@ -34,6 +34,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/appdir"
@@ -1212,20 +1213,50 @@ func pasteable(text string, busy bool) string {
 }
 
 // pasteClean is text without an escape that would end a paste early, nor
-// other control characters, its lines ended by \n.
+// other control characters (C0, DEL and C1) or bidi marks, its lines
+// ended by \n (U+2028 and U+2029 too, which Claude Code would remove).
 func pasteClean(text string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	return strings.Map(func(r rune) rune {
 		switch {
-		case r == '\r':
+		case r == '\r', r == 0x2028, r == 0x2029:
 			return '\n'
 		case r == '\n', r == '\t':
 			return r
-		case r < 0x20, r == 0x7f:
+		case r < 0x20, 0x7f <= r && r <= 0x9f, bidiMark(r):
 			return -1
 		}
 		return r
 	}, text)
+}
+
+// bidiMark is a bidi mark or control: U+061C, U+200E, U+200F, U+202A to
+// U+202E, U+2066 to U+2069. Claude Code 2.1.332 removes these on Enter and
+// holds the message for review instead of sending it.
+func bidiMark(r rune) bool {
+	return r == 0x061c || r == 0x200e || r == 0x200f ||
+		0x202a <= r && r <= 0x202e || 0x2066 <= r && r <= 0x2069
+}
+
+// exitWords are what Claude Code's prompt takes as asking to leave.
+var exitWords = []string{"exit", "quit", ":q", ":q!", ":wq", ":wq!"}
+
+// heldBare is whether Claude Code 2.1.332 would hold text for review
+// after taking any invisible character out of it on Enter, bidi mark or
+// not: text that, trimmed, opens with / or ! or is one of exitWords.
+// Such a message is pasted without its format characters (noFormat).
+func heldBare(text string) bool {
+	t := strings.TrimSpace(strings.Map(noFormat, pasteClean(text)))
+	return t != "" && (t[0] == '/' || t[0] == '!') || slices.Contains(exitWords, t)
+}
+
+// noFormat drops a format character (Unicode Cf: zero-width ones, the
+// word joiner, U+FEFF, tag characters).
+func noFormat(r rune) rune {
+	if unicode.Is(unicode.Cf, r) {
+		return -1
+	}
+	return r
 }
 
 // send pastes a message's pieces into Claude Code's prompt, each once the
@@ -1249,6 +1280,7 @@ func (s *shim) send(pieces []piece) error {
 	var pasted strings.Builder // the words pasted, to check them whole
 	images := 0
 	marker := 0
+	bare := false
 	for i, p := range pieces {
 		var err error
 		if p.image != "" {
@@ -1257,6 +1289,12 @@ func (s *shim) send(pieces []piece) error {
 				return err
 			}
 			continue
+		}
+		if i == 0 {
+			bare = heldBare(p.text)
+		}
+		if bare {
+			p.text = strings.Map(noFormat, p.text)
 		}
 		if i == 0 {
 			p.text = pasteable(p.text, busy)
