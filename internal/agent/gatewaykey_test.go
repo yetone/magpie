@@ -231,6 +231,7 @@ func TestPinnedGatewayKeyForEveryWriter(t *testing.T) {
 			"openclaw":     openClawProviderAt(gw)["apiKey"],
 			"openpencil":   openPencilEntry(gw).APIKey,
 			"pencil":       pencilProviderJSON(gw)["apiKey"].(string),
+			"pi-desktop":   piDesktopRowFor(gw).Key,
 			"vscode":       vscodeStable.token(),
 			"vscodium":     vscodiumKind.token(),
 			"workbuddy":    buddyModel("codebuddy", "m", "m", 0, 0, false, nil)["apiKey"].(string),

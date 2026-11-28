@@ -124,7 +124,7 @@ func TestPIDesktopIsNotPi(t *testing.T) {
 			t.Errorf("%q: %q, want %q", ua, got, want)
 		}
 	}
-	if !slices.ContainsFunc(Clients(), func(a *Agent) bool { return a.ID == "pi-desktop" && a.Name == "PI-Desktop" && a.Icon == "pi" }) {
+	if !slices.ContainsFunc(Clients(), func(a *Agent) bool { return a.ID == "pi-desktop" && a.Name == "PI-Desktop" && a.Icon == "pi-desktop" }) {
 		t.Error("PI-Desktop isn't a client the Usage and Routing views draw")
 	}
 }
