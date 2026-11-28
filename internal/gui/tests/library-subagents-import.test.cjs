@@ -7,7 +7,8 @@
 // (left alone, not pickable) and one whose name the user's own subagent
 // has (it goes in beside it). The files left out say why. Import posts
 // subagents/import with the paths picked and the agents ticked, never
-// one magpie can't write for (WSL), and says what it did.
+// one magpie can't write for (in WSL, behind a link it couldn't follow),
+// and says what it did.
 // At 420 and 1100 wide in en, zh, zh-TW, ja and de: no sideways scroll,
 // and what each click pressed stays where it was on the screen.
 // No backend: the API is faked here.
@@ -23,10 +24,13 @@ const HOME = "/Users/cheng";
 const SRC = "https://github.com/msitarzewski/agency-agents";
 const agent = (id, name) => ({ id, name, icon: "", skills: `${HOME}/.${id}/skills`, mcp: `${HOME}/.${id}/mcp.json` });
 const WSL = "claude@wsl:Ubuntu";
+// an agent in WSL whose ~/.claude is a link magpie couldn't follow: the one
+// a subagent can't be given to there (subagentSpecOf)
+const UNREACHED = "~/.claude in WSL Ubuntu is a link magpie couldn't follow (readlink -f there failed), so nothing is written through it; check where it points from a shell there";
 const SUB_AGENTS = [
   { id: "claude", dir: `${HOME}/.claude/agents`, skills: true, mcp: true },
   { id: "codex", dir: `${HOME}/.codex/agents`, model: true },
-  { id: WSL, wsl: true, no: "magpie gives no subagents to an agent in WSL yet" },
+  { id: WSL, wsl: true, no: UNREACHED },
 ];
 const lib = (subagents) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,

@@ -5942,6 +5942,16 @@ magpie.plugin("library", (ctx) => {
     ], !!some);
   }
 
+  // every subagent, or those picked: out of the library, and each file
+  // magpie wrote of one out of its agents, as the editor's Remove takes one
+  function confirmRemoveEverySubagent(some) {
+    const subs = (some || lib.subagents || []).slice(), names = subs.map((x) => x.name), n = names.length;
+    confirmRemoveEvery("subagents", names, !some ? t("Remove all {count} subagents?", { count: n }) : n === 1 ? t("Remove {name}?", { name: names[0] }) : t("Remove {count} subagents?", { count: n }), [
+      takenFrom(subs),
+      t("Subagents your agents have that aren't in the library stay as they are, and so does one you changed in an agent's file."),
+    ], !!some);
+  }
+
   // ---------- subagents ----------
 
   // A subagent (#2283, chuanchinatest) is a helper with a prompt of its
@@ -5960,7 +5970,7 @@ magpie.plugin("library", (ctx) => {
   // why a can't be given a subagent, or ""
   const subagentBlocked = (a) => {
     const sa = subagentAgentOf(a.id);
-    if (!sa || sa.no) return sa?.wsl ? t("magpie gives subagents only to agents on this computer, not yet to {agent} in WSL", { agent: a.name }) : t("{agent} reads no subagents magpie can write", { agent: a.name });
+    if (!sa || sa.no) return sa?.wsl ? sa.no : t("{agent} reads no subagents magpie can write", { agent: a.name });
     return "";
   };
   // the agents of all that take what s binds, by kind: who can't bind them
@@ -5980,14 +5990,21 @@ magpie.plugin("library", (ctx) => {
     body.append(intro(t("A subagent is a helper with a prompt of its own that an agent hands a task to — a reviewer, a test writer. Add it once and magpie writes it into each agent you pick, as that agent's own subagent file.")));
     const all = subagentAgents();
     const subs = lib.subagents || [];
-    pickingFor("subagents", []);
+    pickingFor("subagents", subs);
     body.append(subagentFind());
     if (!subs.length) {
       body.append(empty(t("No subagents in the library yet"), t("Add one, and pick the agents that can hand it a task."), button(t("＋ Add a subagent"), "action", () => editSubagent(null))));
     } else {
+      // several taken out at once (chenxiang on Discord), as hooks are
+      if (subs.length > 1) {
+        const rh = el("div", "row-head lib-subagenthead");
+        rh.append(el("span", "label", t("In the library")), el("span", "grow"), pickButton("subagents"), removeEveryButton("subagents"));
+        body.append(rh);
+      }
       const list = el("div", "list lib-list");
       list.append(...onlyBundle("subagents", [...subs]).sort((a, b) => a.name.localeCompare(b.name)).map((s) => subagentRow(s, all)));
       body.append(...bundleBar("subagents"), list);
+      if (picking) body.append(pickBar(all));
       const after = el("div", "after-list");
       after.append(button(t("＋ Add subagent"), "", () => editSubagent(null)));
       body.append(after);
@@ -6005,6 +6022,7 @@ magpie.plugin("library", (ctx) => {
     if (subs.some((s) => s.agents?.includes("cursor"))) body.append(el("p", "lib-aside lib-subagents-cursor", t("The Cursor app has these subagents; its cursor-agent command reads only a project's own .cursor/agents.")));
     const skip = all.filter((a) => subagentAgentOf(a.id).no);
     if (skip.length) body.append(el("p", "lib-aside lib-subagents-no", t("magpie can't give subagents to {agents} yet: their chips are greyed, and say why.", { agents: skip.map((a) => a.name).join(", ") })));
+    body.append(...asleepAsides(all.filter((a) => a.asleep)));
     if (!agentless() && (subs.length || lib.projects.length)) renderProjects(body, "subagents");
     body.append(...nativeSection("subagent"));
   }
@@ -6131,6 +6149,7 @@ magpie.plugin("library", (ctx) => {
     if (line) who.append(el("div", "sub lib-subagentuses", line));
     row.append(glyph(GLYPH.subagent), who,
       agentChips(all, s.agents, chipsChange("subagents/agents", s.name, "subagents", (x) => subagentRow(x, all)), { problems: s.problems, blocked: subagentBlocked, all: true }));
+    if (picking) return pickRow(row, s.name);
     row.onclick = () => editSubagent(s);
     row.title = t("Edit {name}", { name: s.name });
     return row;
@@ -7707,9 +7726,9 @@ magpie.plugin("library", (ctx) => {
       render();
     });
     b.dataset.alt = picking ? t("Select") : t("Done"); // as wide as the other, see library.css
-    const skills = kind === "skills", hooks = kind === "hooks";
-    b.title = picking ? (skills ? t("Stop picking skills") : hooks ? t("Stop picking hooks") : t("Stop picking servers"))
-      : skills ? t("Pick some skills and turn them on or off together") : hooks ? t("Pick some hooks and turn them on or off together") : t("Pick some servers and turn them on or off together");
+    const skills = kind === "skills", hooks = kind === "hooks", subs = kind === "subagents";
+    b.title = picking ? (skills ? t("Stop picking skills") : hooks ? t("Stop picking hooks") : subs ? t("Stop picking subagents") : t("Stop picking servers"))
+      : skills ? t("Pick some skills and turn them on or off together") : hooks ? t("Pick some hooks and turn them on or off together") : subs ? t("Pick some subagents and remove them together") : t("Pick some servers and turn them on or off together");
     // one Select at a time, the found skills' Select's other side: ending
     // it from here would take its bar away, scrolling the page
     if (skills && pickFound && !picking) {
@@ -7775,34 +7794,35 @@ magpie.plugin("library", (ctx) => {
     box.checked = k > 0 && k === box._names.length;
     box.indeterminate = k > 0 && k < box._names.length;
     const row = box.parentElement;
-    if (row?.classList.contains("lib-skill") || row?.classList.contains("lib-server") || row?.classList.contains("lib-hook") || row?.classList.contains("lib-found")) row.classList.toggle("picked", box.checked);
+    if (row?.classList.contains("lib-skill") || row?.classList.contains("lib-server") || row?.classList.contains("lib-hook") || row?.classList.contains("lib-subagent") || row?.classList.contains("lib-found")) row.classList.toggle("picked", box.checked);
   }
   // every box drawn, and the bar, as the picks are now
   function syncPicks() {
     if (!picked.size) naming = false;
     for (const b of page.querySelectorAll(".lib-pickbox")) paintPick(b);
     const bar = page.querySelector(".lib-pickbar:not(.lib-foundbar)");
-    if (bar) bar.replaceWith(pickBar(picking === "servers" ? mcpAgents() : picking === "hooks" ? hookAgents() : skillAgents()));
+    if (bar) bar.replaceWith(pickBar(picking === "servers" ? mcpAgents() : picking === "hooks" ? hookAgents() : picking === "subagents" ? subagentAgents() : skillAgents()));
   }
 
   // the servers' bar is the same, with no filter or groups (#1027)
   function pickBar(all) {
     const bar = el("div", "row lib-row lib-pickbar");
-    const servers = picking === "servers", hooks = picking === "hooks";
-    const own = servers ? lib.servers : hooks ? lib.hooks || [] : lib.skills;
-    const shown = servers || hooks ? own : shownSkills(), q = !servers && !hooks && (skillQuery.trim() || skillAgent || bundleOnly.skills);
+    const servers = picking === "servers", hooks = picking === "hooks", subs = picking === "subagents";
+    const own = servers ? lib.servers : hooks ? lib.hooks || [] : subs ? lib.subagents || [] : lib.skills;
+    const shown = servers || hooks || subs ? own : shownSkills(), q = !servers && !hooks && !subs && (skillQuery.trim() || skillAgent || bundleOnly.skills);
     const every = el("label", "lib-pickall");
     every.append(pickAll(shown), el("span", "", q ? t("All {n} that match", { n: shown.length }) : t("All {n}", { n: shown.length })));
     every.onclick = (e) => e.stopPropagation();
     const skills = own.filter((s) => picked.has(s.name));
     const n = skills.length;
     bar.append(every, el("span", "lib-pickn" + (n ? "" : " none"), n ? t("{n} selected", { n })
-      : servers ? t("Pick servers to turn them on or off together") : hooks ? t("Pick hooks to turn them on or off together") : t("Pick skills to turn them on or off together")), el("span", "grow"));
+      : servers ? t("Pick servers to turn them on or off together") : hooks ? t("Pick hooks to turn them on or off together") : subs ? t("Pick subagents to remove them together") : t("Pick skills to turn them on or off together")), el("span", "grow"));
     if (n && naming) return nameBar(bar, skills);
     if (n) {
-      bar.append(groupChips(skills, all, null, picking || "skills"));
+      // a subagent's agents are ticked on its own row: the bar only removes
+      if (!subs) bar.append(groupChips(skills, all, null, picking || "skills"));
       // a group of the user's made of them, or the ones in one let go (#791)
-      if (!servers && !hooks && sortOf("libSkills", SKILL_SORTS()) === "source") {
+      if (!servers && !hooks && !subs && sortOf("libSkills", SKILL_SORTS()) === "source") {
         const gb = button(t("Group…"), "lib-updall lib-pickgroup", () => { naming = true; syncPicks(); });
         gb.title = t("Put the skills picked in a group of your own");
         bar.append(gb);
@@ -7820,8 +7840,8 @@ magpie.plugin("library", (ctx) => {
       // all asks, and each taken out as its own row's Remove would. Its
       // label holds still as the count changes (the count is beside it, and
       // in the sheet), so a pick never rewraps the bar under the pointer
-      const rm = button(t("Remove…"), "action danger lib-updall lib-pickrm", () => servers ? confirmRemoveEveryServer(skills) : hooks ? confirmRemoveEveryHook(skills) : confirmRemoveEverySkill(skills));
-      rm.title = servers ? t("Take the servers picked out of the library") : hooks ? t("Take the hooks picked out of the library") : t("Take the skills picked out of the library");
+      const rm = button(t("Remove…"), "action danger lib-updall lib-pickrm", () => servers ? confirmRemoveEveryServer(skills) : hooks ? confirmRemoveEveryHook(skills) : subs ? confirmRemoveEverySubagent(skills) : confirmRemoveEverySkill(skills));
+      rm.title = servers ? t("Take the servers picked out of the library") : hooks ? t("Take the hooks picked out of the library") : subs ? t("Take the subagents picked out of the library") : t("Take the skills picked out of the library");
       bar.append(rm);
       const c = button(t("Clear"), "lib-updall lib-pickclear", () => { picked.clear(); syncPicks(); });
       c.title = t("Unpick them all");
@@ -9190,10 +9210,11 @@ magpie.plugin("library", (ctx) => {
   // project magpie gave it to, its sign-in forgotten; the agents' servers
   // of their own stay. It asks first, in the page, saying who loses what.
   function removeEveryButton(kind) {
-    const skills = kind === "skills", hooks = kind === "hooks";
-    const b = button(t("Remove all"), "action danger lib-updall lib-everyrm", () => skills ? confirmRemoveEverySkill() : hooks ? confirmRemoveEveryHook() : confirmRemoveEveryServer());
+    const skills = kind === "skills", hooks = kind === "hooks", subs = kind === "subagents";
+    const b = button(t("Remove all"), "action danger lib-updall lib-everyrm", () => skills ? confirmRemoveEverySkill() : hooks ? confirmRemoveEveryHook() : subs ? confirmRemoveEverySubagent() : confirmRemoveEveryServer());
     b.title = skills ? t("Take all {n} skills out of the library", { n: lib.skills.length })
       : hooks ? t("Take all {n} hooks out of the library", { n: (lib.hooks || []).length })
+      : subs ? t("Take all {count} subagents out of the library", { count: (lib.subagents || []).length })
       : t("Take all {n} servers out of the library", { n: lib.servers.length });
     return b;
   }
@@ -9290,7 +9311,7 @@ magpie.plugin("library", (ctx) => {
   // only those gone are counted as removed. Nothing removed at all (the
   // change refused) leaves every one picked, the sheet open with why.
   async function removeEvery(kind, names, some, noBackup) {
-    const what = (p) => p.what.replace(/^(skill|mcp|hook):/, "");
+    const what = (p) => p.what.replace(/^(skill|mcp|hook|subagent):/, "");
     try {
       const v = await api("library/" + kind + "/remove-all", noBackup ? { names, noBackup } : { names });
       take(v);
@@ -9301,7 +9322,7 @@ magpie.plugin("library", (ctx) => {
         const gone = names.filter((x) => !pickErrs.has(x));
         for (const x of gone) picked.delete(x);
         const done = gone.length === 1 ? t("{name} removed", { name: gone[0] })
-          : kind === "skills" ? t("{n} skills removed", { n: gone.length }) : kind === "hooks" ? t("{n} hooks removed", { n: gone.length }) : t("{n} servers removed", { n: gone.length });
+          : kind === "skills" ? t("{n} skills removed", { n: gone.length }) : kind === "hooks" ? t("{n} hooks removed", { n: gone.length }) : kind === "subagents" ? t("{count} subagents removed", { count: gone.length }) : t("{n} servers removed", { n: gone.length });
         if (no.length) status((gone.length ? done + " · " : "") + t("{name} wasn't removed: {error}", { name: what(no[0]), error: no[0].error }) + (no.length > 1 ? " " + t("(and {n} more)", { n: no.length - 1 }) : ""), "warn", 10000);
         else report(res, done);
         render();
@@ -9310,7 +9331,7 @@ magpie.plugin("library", (ctx) => {
       if (no.length) {
         const p = no[0];
         status(t("{name} wasn't removed: {error}", { name: what(p), error: p.error }) + (no.length > 1 ? " " + t("(and {n} more)", { n: no.length - 1 }) : ""), "warn", 8000);
-      } else report(res, kind === "skills" ? t("{n} skills removed", { n: names.length }) : kind === "hooks" ? t("{n} hooks removed", { n: names.length }) : t("{n} servers removed", { n: names.length }));
+      } else report(res, kind === "skills" ? t("{n} skills removed", { n: names.length }) : kind === "hooks" ? t("{n} hooks removed", { n: names.length }) : kind === "subagents" ? t("{count} subagents removed", { count: names.length }) : t("{n} servers removed", { n: names.length }));
       render();
       return true;
     } catch (e) {

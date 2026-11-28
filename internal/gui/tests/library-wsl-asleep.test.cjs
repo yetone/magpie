@@ -8,8 +8,9 @@
 // rows that name it, greyed out, kept by every click on the row, and a
 // click on it says why. One line under the list names the distro. Nothing
 // here starts WSL (#3896): the page only reads /api/library. The
-// Instructions page lists them the same way (#4182), and the Hooks and
-// Subagents pages as while the distro runs (#4237, #4238). Chromium and
+// Instructions page lists them the same way (#4182), the Subagents page
+// as last seen too (chenxiang on Discord: WSL agents take subagents now),
+// and the Hooks page as while the distro runs (#4237). Chromium and
 // WebKit, 1100px and 390px, in en, zh, zh-TW, ja and de. No backend: the
 // API is faked here.
 const assert = require("node:assert/strict");
@@ -68,6 +69,10 @@ function server(lang, state, posts) {
       if (what === "instructions/save" && state.instr) {
         state.instr = instr(body.agents);
         return json({ part: "instructions", instructions: state.instr, result: { changed: [] } });
+      }
+      if (what === "subagents/agents" && state.more?.subagents) {
+        state.more = { ...state.more, subagents: state.more.subagents.map((s) => (s.name === body.name ? { ...s, agents: [...body.agents].sort() } : s)) };
+        return json({ ...lib(state.servers), ...state.more, result: { changed: [] } });
       }
       if (what === "servers/agents") {
         state.servers = state.servers.map((s) => (s.name === body.name ? { ...s, agents: [...body.agents].sort() } : s));
@@ -252,25 +257,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 }
 
-// #4237, #4238: the Hooks and Subagents pages list the stopped distro's
-// Codex as they do while the distro runs: its chip greyed, saying magpie
-// gives no agent in WSL any yet, named in the line under the list, and a
-// click on it sends nothing. Pi, whose places magpie never saw, isn't on
-// a row that doesn't name it. The page draws what /api/library says
-// (hooksView and subagentsView list the stopped agents); this holds it to
-// that.
+// #4237: the Hooks page lists the stopped distro's Codex as it does while
+// the distro runs: its chip greyed, saying magpie gives no agent in WSL
+// any yet, named in the line under the list, and a click on it sends
+// nothing. The page draws what /api/library says (hooksView lists the
+// stopped agents); this holds it to that.
 const GREYED = {
   hooks: {
     lib: { hooks: [{ name: "notify", event: "turn-end", command: "notify-send done", agents: ["claude"] }], hookAgents: [{ id: "claude", file: `${HOME}/.claude/settings.json`, events: ["Stop"] }, { id: CX, no: "magpie gives hooks only to agents on this computer, not yet to Codex · WSL " + D + " in WSL", wsl: true }] },
     row: ".lib-hook", name: "notify",
     tip: "magpie gives hooks only to agents on this computer, not yet to {agent} in WSL",
     line: [".lib-hooks-no", "magpie can't give hooks to {agents} yet: their chips are greyed, and say why."],
-  },
-  subagents: {
-    lib: { subagents: [{ name: "reviewer", description: "Reviews a diff", prompt: "Review it.", skills: [], mcp: [], agents: ["claude"] }], subagentAgents: [{ id: "claude", dir: `${HOME}/.claude/agents`, skills: true, mcp: true }, { id: CX, no: "magpie gives no subagents to an agent in WSL yet", wsl: true }] },
-    row: ".lib-subagent", name: "reviewer",
-    tip: "magpie gives subagents only to agents on this computer, not yet to {agent} in WSL",
-    line: [".lib-subagents-no", "magpie can't give subagents to {agents} yet: their chips are greyed, and say why."],
   },
 };
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) for (const [tab, g] of Object.entries(GREYED)) {
@@ -309,6 +306,71 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await cx.click({ force: true });
         await page.waitForTimeout(200);
         assert.deepEqual(posts, []);
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
+  });
+}
+
+// chenxiang on Discord: an agent in WSL takes subagents, so the stopped
+// distro's Codex is on the Subagents page as it is on the MCP page: its
+// chip lit as the library has it, quietly greyer, saying the distro isn't
+// running, and a click is sent, to be written there when it next runs
+// (subagentsView lists it with its folder from wsl.json). No line calls
+// it greyed for good; one line under the list names the distro.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": a stopped WSL distro's agents are on the Subagents page as last seen", async (t) => {
+    assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
+    I18N = strings().I18N;
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    t.after(() => browser.close());
+    for (const width of [1100, 390]) for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const w = (key, vars) => tr(lang, key, vars);
+        const sub = (name, agents) => ({ name, description: "Reviews a diff", prompt: "Review it.", skills: [], mcp: [], agents });
+        const state = { servers: [], more: {
+          subagents: [sub("reviewer", ["claude"]), sub("planner", ["claude", CX])],
+          subagentAgents: [{ id: "claude", dir: `${HOME}/.claude/agents`, skills: true, mcp: true, effort: true }, { id: CX, wsl: true, asleep: D, dir: "\\\\wsl.localhost\\" + D + "\\home\\me\\.codex\\agents", model: true, effort: true }],
+        } };
+        const posts = [], errors = [];
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "subagents"); } catch {} });
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(5000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        page.on("dialog", (d) => { errors.push("a browser dialog: " + d.message()); d.dismiss(); });
+        await page.route("**/*", server(lang, state, posts));
+        await page.goto("http://magpie.test/");
+        await page.locator('button[data-view="library"]').click();
+        const v = page.locator("#view-library");
+        const row = (name) => v.locator(".lib-subagent").filter({ has: page.locator(".name", { hasText: new RegExp("^" + name) }) });
+        const chip = (name, id) => row(name).locator(`.lib-ag[data-agent="${id}"]`);
+        await row("reviewer").waitFor();
+
+        assert.deepEqual(await row("reviewer").locator(":scope > .lib-agents > .lib-ag[data-agent]").evaluateAll((cs) => cs.map((c) => c.dataset.agent)), ["claude", CX]);
+        const named = { distro: D, agent: "Codex · WSL " + D };
+        for (const [name, has] of [["reviewer", false], ["planner", true]]) {
+          const cx = chip(name, CX);
+          assert.match(await cx.getAttribute("class"), /\basleep\b/);
+          assert.doesNotMatch(await cx.getAttribute("class"), /\bblocked\b/);
+          assert.equal(await cx.getAttribute("aria-disabled"), null);
+          assert.equal(await cx.getAttribute("aria-pressed"), String(has));
+          assert.equal(await cx.getAttribute("title"), has
+            ? w("WSL {distro} isn't running: {agent} has it — click to take it away, and magpie writes the change there the next time it runs", named)
+            : w("WSL {distro} isn't running: a click gives it to {agent} the next time the distro runs", named));
+        }
+        assert.equal(await v.locator(".lib-subagents-no").count(), 0);
+        const aside = v.locator(".lib-asleep");
+        assert.equal(await aside.count(), 1);
+        assert.equal(await aside.textContent(), w("WSL {distro} isn't running: its agents show what magpie last saw there, and what you change is written there the next time it runs.", { distro: D }));
+        assert.deepEqual(await sideways(page), [], "sideways with the rows");
+
+        // Codex given reviewer while its distro is stopped: sent, kept
+        await row("reviewer").locator(":scope > .lib-agents").hover();
+        await chip("reviewer", CX).click();
+        await page.waitForTimeout(300);
+        assert.deepEqual(posts, [{ what: "subagents/agents", body: { name: "reviewer", agents: ["claude", CX] } }]);
         assert.deepEqual(errors, []);
         await ctx.close();
       });

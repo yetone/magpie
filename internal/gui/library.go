@@ -987,6 +987,8 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.SubagentAgentsSet(in.Name, in.Agents)
 		case "subagents/remove":
 			res, err = library.RemoveSubagents([]string{in.Name})
+		case "subagents/remove-all":
+			res, err = library.RemoveSubagents(in.Names)
 		case "commands/save":
 			res, err = library.SaveCommand(in.Old, in.Command)
 		case "commands/agents":
