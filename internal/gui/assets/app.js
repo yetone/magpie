@@ -3368,7 +3368,7 @@ function closeAgentModels() {
   document.removeEventListener("mousedown", m.outside, true);
   document.removeEventListener("keydown", m.keys, true);
   document.removeEventListener("scroll", m.scrolled, true);
-  removeEventListener("resize", closeAgentModels);
+  removeEventListener("resize", m.resized);
   if (!m.changed) return;
   // its pickers drop what was taken out at once, so the one opened next
   // (the mousedown on it is what closed the list) has it gone (#927); what
@@ -3900,8 +3900,7 @@ async function openAgentModels(a, anchor, ev) {
   draw();
 
   document.body.append(box);
-  // under the line, or over it where there's no room; the list scrolls
-  const r = anchor.getBoundingClientRect(), pad = 8, top = popTop(pad);
+  const pad = 8;
   // its width, the rail's room or not, again when the grouping changes it
   function place() {
     const r = me.anchor.getBoundingClientRect(), w = Math.min(railed ? 580 : 380, innerWidth - pad * 2);
@@ -3911,16 +3910,14 @@ async function openAgentModels(a, anchor, ev) {
     box.style.setProperty("--ox", Math.max(18, Math.min(w - 18, r.left + Math.min(r.width, 60) / 2 - x)) + "px");
   }
   place();
-  const below = innerHeight - r.bottom - 8 - pad, above = r.top - 8 - top;
-  const want = Math.min(560, box.scrollHeight);
-  if (want > below && above > below) {
-    box.classList.add("up");
-    box.style.bottom = innerHeight - r.top + 8 + "px";
-    box.style.maxHeight = Math.min(560, above) + "px";
-  } else {
-    box.style.top = r.bottom + 8 + "px";
-    box.style.maxHeight = Math.min(560, below) + "px";
-  }
+  // under the line, or over it where there's no room; the list scrolls.
+  // Again as a phone's keyboard comes and goes.
+  const stand = () => {
+    const r = me.anchor.getBoundingClientRect(), below = innerHeight - r.bottom - 8 - pad, above = r.top - 8 - popTop(pad), up = Math.min(560, box.scrollHeight) > below && above > below;
+    box.classList.toggle("up", up);
+    Object.assign(box.style, { top: up ? "" : r.bottom + 8 + "px", bottom: up ? innerHeight - r.top + 8 + "px" : "", maxHeight: Math.min(560, up ? above : below) + "px" });
+  };
+  stand();
   anchor.classList.add("open");
   me.outside = (e) => { if (!box.contains(e.target) && !me.anchor.contains(e.target)) closeAgentModels(); };
   me.keys = (e) => {
@@ -3930,12 +3927,15 @@ async function openAgentModels(a, anchor, ev) {
     closeAgentModels();
     me.anchor.focus(NO_SCROLL);
   };
-  me.scrolled = (e) => { if (scrollCloses(box, e)) closeAgentModels(); };
+  // on a touch screen a resize, or the window scrolled, is a keyboard
+  // coming or going (holdMenu): the list stays, placed again
+  me.scrolled = (e) => keyboardMoved(e) ? me.anchor.isConnected && stand() : scrollCloses(box, e) && closeAgentModels();
+  me.resized = () => touchScreen() && me.anchor.isConnected ? (place(), stand()) : closeAgentModels();
   document.addEventListener("mousedown", me.outside, true);
   document.addEventListener("keydown", me.keys, true);
   document.addEventListener("scroll", me.scrolled, true);
-  addEventListener("resize", closeAgentModels);
-  q.focus(NO_SCROLL);
+  addEventListener("resize", me.resized);
+  if (typeFirst()) q.focus(NO_SCROLL);
 }
 
 let agentMenu = null;
@@ -15784,16 +15784,31 @@ function stepFocus(e, list, i) {
   const n = list.length, down = e.key === "ArrowDown";
   if (n) list[((i < 0 ? (down ? n - 1 : 0) : i) + (down ? 1 : n - 1)) % n].focus();
 }
+// touchScreen: the pointer is a finger. typeFirst: a menu's search takes
+// the focus as the menu opens, but not in a browser on a touch screen,
+// where the focus brings a keyboard up over the menu before anything is
+// picked (yanghonghang on X); there it waits for a tap, as the agent
+// picker's filter does
+const touchScreen = () => matchMedia("(pointer: coarse)").matches, typeFirst = () => !web || !touchScreen();
+// keyboardMoved: on a touch screen, the window's own scroll, which the
+// reader can't make (the page scrolls in its .views): a phone's keyboard
+// showing the field it is up for, or going down
+const keyboardMoved = (e) => e.target === document && touchScreen();
 // holdMenu makes box the app menu: Escape, a click outside it, a resize
-// or the scroll it is given closes it, and done runs once it is closed
+// or the scroll it is given closes it, and done runs once it is closed.
+// On a touch screen a resize, or the window scrolled, is a keyboard
+// coming or going, the menu's own field's often: the menu is placed again
+// (box.placed, from placeMenu).
 function holdMenu(box, anchor, own, scroll, done) {
   const keys = (e) => { if (e.key !== "Escape") return own(e); e.preventDefault(); e.stopPropagation(); closeProtoMenu(); anchor.focus(); };
   const outside = (e) => { if (!box.contains(e.target) && !anchor.contains(e.target)) closeProtoMenu(); };
+  const resize = () => touchScreen() && anchor.isConnected ? box.placed?.() : closeProtoMenu();
+  const scrolled = (e) => keyboardMoved(e) ? anchor.isConnected && box.placed?.() : scroll(e);
   document.addEventListener("mousedown", outside, true);
   document.addEventListener("keydown", keys, true);
-  document.addEventListener("scroll", scroll, true);
-  addEventListener("resize", closeProtoMenu);
-  protoMenu = { box, anchor, outside, keys, scroll, done };
+  document.addEventListener("scroll", scrolled, true);
+  addEventListener("resize", resize);
+  protoMenu = { box, anchor, outside, keys, scroll: scrolled, resize, done };
 }
 function closeProtoMenu() {
   if (!protoMenu) return;
@@ -15803,7 +15818,7 @@ function closeProtoMenu() {
   document.removeEventListener("mousedown", protoMenu.outside, true);
   document.removeEventListener("keydown", protoMenu.keys, true);
   document.removeEventListener("scroll", protoMenu.scroll, true);
-  removeEventListener("resize", closeProtoMenu);
+  removeEventListener("resize", protoMenu.resize);
   const done = protoMenu.done;
   protoMenu = null;
   done?.();
@@ -15836,6 +15851,8 @@ function placeMenu(box, anchor, align = "left", dx = 0, at) {
   const left = (align === "right" ? r.right - w : r.left) + dx;
   box.style.left = Math.max(pad, Math.min(left, innerWidth - w - pad)) + "px";
   box.style.top = Math.max(top, y) + "px";
+  // placed: again, as it was first, when the window changes under it
+  box.placed = () => (box.classList.remove("up"), box.style.maxHeight = "", placeMenu(box, anchor, align, dx, at));
 }
 // no tick column with nothing to tick (#4020)
 const bareTicks = (box, items) => box.classList.toggle("pm-bare", !items.some((b) => b.matches(".on, [role=menuitemcheckbox]")));
@@ -15935,7 +15952,7 @@ function openProtoMenu(anchor, opts, value, choose, head = "Protocol this key sp
     if (picked.length === value.length && picked.every((v) => value.includes(v))) return;
     choose(opts.map((o) => o.v).filter((v) => picked.includes(v)));
   } : null);
-  (filter || items.find((b) => b.classList.contains("on")) || items[0]).focus(NO_SCROLL);
+  (typeFirst() && filter || items.find((b) => b.classList.contains("on")) || items[0]).focus(NO_SCROLL);
 }
 
 // keyPill is a key provider's row badge: the key in use, or how many are.
@@ -19767,7 +19784,7 @@ function openSessCombo(anchor, all, opts, value, choose, head) {
     }
   };
   holdMenu(box, anchor, keys, scroll);
-  q.focus(NO_SCROLL);
+  if (typeFirst()) q.focus(NO_SCROLL);
 }
 
 const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];

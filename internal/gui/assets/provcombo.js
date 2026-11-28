@@ -118,7 +118,8 @@ window.provPop = function (anchor, o) {
   anchor.classList.add("open");
   anchor.setAttribute("aria-expanded", "true");
   holdMenu(box, anchor, () => {}, (e) => { if (scrollCloses(box, e)) closeProtoMenu(); });
-  s.input.focus(NO_SCROLL);
+  // on a phone the search waits for a tap, its keyboard over the list
+  if (typeFirst()) s.input.focus(NO_SCROLL);
 };
 
 window.provPick = function (btn, o) {
