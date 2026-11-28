@@ -1916,6 +1916,21 @@ window.openUsageOverview = () => {
   usageTab = "usage";
   show("usage");
 };
+// the Library's MCP activity sends its reader to the calls themselves:
+// the Requests of MCP tool calls over its period, the filter lent, so it
+// goes once the Requests are left (the owner, 11-27)
+window.openUsageMCP = (p) => {
+  if (ledRoute) ledRouteOff();
+  if (usageTab === "requests") ledLeave();
+  ledReq = null;
+  ledOffset = 0;
+  ledPurpose = "kind:mcp";
+  ledLent.add("purpose");
+  period = p === "24h" ? "last:24h" : p === "30d" ? "30d" : "7d";
+  usageTab = "requests";
+  ledger = null;
+  show("usage");
+};
 // the one request a route from Routing listed gives way to the list as it
 // was before it
 function ledRouteOff() {
@@ -2652,7 +2667,19 @@ function drawLedTools(l) {
   box.replaceChildren();
   if (box.hidden) return;
   const head = el("div", "led-bar");
-  head.append(el("b", "led-spd-t", t("Tool calls")));
+  head.append(el("b", "led-spd-t", t("Tool calls")), el("span", "grow"));
+  // how each server and tool is doing, in the Library's MCP calls view
+  // (the owner, 11-29), on this period where it has one
+  if (!featuresOff.has("library")) {
+    const more = el("button", "text led-tools-more", t("MCP calls"));
+    more.type = "button";
+    more.append(el("span", "led-tools-chev", "›"));
+    more.onclick = async () => {
+      const p = period === "last:24h" || period === "today" ? "24h" : period === "30d" ? "30d" : "7d";
+      if (await window.show("library") !== false) magpie.call("library", "mcpCalls", p);
+    };
+    head.append(more);
+  }
   const table = el("table", "led-spd led-tools by-prov");
   const hr = el("tr");
   for (const [label, cls] of [["Tool", "nm"], ["Calls", "n"], ["Per day", "n"], ["Failed", "n"]]) hr.append(el("th", cls, t(label)));

@@ -1137,3 +1137,144 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .art-ask:active { transform: scale(.97); }
 .art-ask:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .art-who { margin-top: 16px; font-size: 12px; }
+
+/* MCP calls (the owner, 11-27). A server's week on its row: its bars and
+   count, quiet until hovered; a click opens the view on that server */
+.lib-spark { display: block; flex: none; overflow: visible; }
+.lib-spark .ok { fill: color-mix(in srgb, var(--accent) 70%, var(--card)); }
+.lib-spark .bad { fill: var(--red); }
+.lib-spark .nil { fill: var(--line); }
+.lib-calls { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px; margin: 0 -2px; border: 0; border-radius: 8px; background: none; color: var(--fg-2); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: default; transition: background .15s ease, color .15s ease; }
+.lib-calls[hidden] { display: none; }
+.lib-calls.none { color: var(--faint); }
+.lib-calls .lib-callsn { min-width: 2ch; text-align: right; }
+@media (hover: hover) and (pointer: fine) { .lib-calls:hover { background: var(--pill); color: var(--fg); } }
+.lib-calls:active { transform: scale(.97); }
+.lib-calls:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the way in, under the router's switch */
+.lib-list .row.lib-mcpcallsrow { flex-wrap: nowrap; align-items: center; }
+.lib-mcpcallsrow > .lib-glyph { align-self: center; margin-top: 0; }
+.lib-mcpcallsrow .lib-callssub { font-variant-numeric: tabular-nums; }
+.lib-mcpcallsrow > svg:last-child { flex: none; color: var(--faint); }
+.lib-mcpcallsrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 560px) {
+  .lib-calls .lib-spark, .lib-mcpcallsrow > .lib-spark { display: none; }
+  .lib-list .row.lib-server > .lib-calls { order: 0; }
+}
+
+/* the view: as a System Settings pane, figures over a chart over inset
+   groups, every number in tabular figures */
+.modal .editor.lib-mcpcalls > .ebody { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 18px; }
+.lib-mcpcalls .ebody > * { min-width: 0; margin-top: 0; margin-bottom: 0; }
+.lib-mcpcalls .ebody > .segs { justify-self: center; max-width: 100%; }
+.lib-mcpcalls .segs .opt { flex: none; }
+.lib-mcppane { display: flex; flex-direction: column; gap: 22px; min-width: 0; min-height: 280px; font-variant-numeric: tabular-nums; transition: opacity .15s ease; }
+.lib-mcppane.busy { opacity: .5; }
+/* the period in one card: four figures parted by hairlines, the bars
+   under them, as Screen Time's summary */
+.lib-mcpsum { display: flex; flex-direction: column; min-width: 0; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.lib-mcpfigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line-2); }
+.lib-mcpfig { min-width: 0; padding: 13px 16px 14px; }
+.lib-mcpfig + .lib-mcpfig { box-shadow: inset 1px 0 0 var(--line-2); }
+.lib-mcpfl { font-size: 11.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpfv { margin-top: 3px; font-size: 22px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpfig.bad .lib-mcpfv { color: var(--red); }
+.lib-mcpff { margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the chart: a readout, the bars, three dates under them */
+.lib-mcpchart { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 16px 12px; }
+.lib-mcpread { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 18px; font-size: 12px; }
+.lib-mcpwhen { min-width: 0; color: var(--fg); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpwhat { flex: none; display: inline-flex; gap: 10px; color: var(--fg-2); }
+.lib-mcpwhat .bad { color: var(--red); }
+.lib-mcpplot { position: relative; display: flex; align-items: stretch; gap: 4px; height: 132px; padding-top: 14px; border-bottom: 1px solid var(--line); }
+.lib-mcpplot[data-n="24"] { gap: 3px; }
+.lib-mcpplot[data-n="30"] { gap: 2px; }
+.lib-mcpmax, .lib-mcpmid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line-2); pointer-events: none; }
+.lib-mcpmax { top: 14px; }
+.lib-mcpmid { top: calc(14px + (100% - 14px) / 2); }
+.lib-mcpmax > span { position: absolute; right: 0; bottom: 2px; font-size: 10.5px; color: var(--faint); }
+.lib-mcpcol { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.lib-mcpbar { position: relative; width: 100%; max-width: 36px; overflow: hidden; border-radius: 4px 4px 1px 1px; background: color-mix(in srgb, var(--accent) 70%, var(--card)); transform-origin: bottom; transition: opacity .15s ease; }
+.lib-mcpplot[data-n="30"] .lib-mcpbar, .lib-mcpplot[data-n="24"] .lib-mcpbar { border-radius: 2px 2px 1px 1px; }
+.lib-mcpbar.nil { height: 2px; border-radius: 1px; background: var(--line); }
+.lib-mcpfail { position: absolute; inset: auto 0 0; background: var(--red); }
+@media (hover: hover) and (pointer: fine) { .lib-mcpplot:hover .lib-mcpcol:not(:hover) .lib-mcpbar:not(.nil) { opacity: .35; } }
+.lib-mcpaxis { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--faint); white-space: nowrap; }
+/* a group: a quiet heading and its count over an inset list */
+.lib-mcpgrp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lib-mcpsec { display: flex; align-items: baseline; gap: 6px; padding: 0 12px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.lib-mcpn { color: var(--faint); }
+.lib-mcpcalls .lib-mcplist .row { min-height: 44px; padding: 7px 12px; gap: 10px; flex-wrap: nowrap; }
+.lib-mcpcalls .lib-mcplist > .row { border-top: 0; }
+.lib-mcpcalls .lib-mcplist > .row:not(:first-child) { box-shadow: inset 0 1px 0 var(--line-2); }
+.lib-mcpcalls .lib-mcplist .row > :is(.ic, .lib-glyph, .lib-logo) { width: 24px; height: 24px; flex: none; }
+.lib-mcpcalls .lib-mcplist .name { font-weight: 400; }
+/* a server's figures in columns, under a line naming them */
+.lib-mcpservers { display: flex; flex-direction: column; gap: 4px; }
+.lib-mcpcols { display: flex; gap: 10px; padding: 0 13px; font-size: 11px; color: var(--faint); }
+.lib-mcpcols > .lib-mcpc-name { flex: 1; margin-left: 34px; }
+.lib-mcpc { flex: none; width: 58px; text-align: right; font-size: 12.5px; color: var(--fg-2); white-space: nowrap; }
+/* a column's name longer than its figures reaches left, over nothing */
+.lib-mcpcols > .lib-mcpc { display: flex; justify-content: flex-end; font-size: 11px; color: var(--faint); }
+.lib-mcpc.bad { color: var(--red); }
+.lib-mcpc.quiet { color: var(--faint); }
+.lib-mcpc-spark { flex: none; width: 48px; }
+.lib-mcpc-chev { flex: none; width: 12px; display: grid; place-items: center; color: var(--faint); }
+.lib-mcpc-chev svg { transition: transform .2s cubic-bezier(.77, 0, .175, 1); }
+button.row.lib-mcpsrv { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: default; transition: background .14s ease; }
+@media (hover: hover) and (pointer: fine) { button.row.lib-mcpsrv:hover { background: var(--pill); } }
+button.row.lib-mcpsrv:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-mcpsrv[aria-expanded="true"] .lib-mcpc-chev svg { transform: rotate(90deg); }
+/* its tools, under it, indented past its picture */
+.lib-mcptools { background: var(--card-2); box-shadow: inset 0 1px 0 var(--line-2); }
+.lib-mcptools[hidden] { display: none; }
+.lib-mcpcalls .lib-mcptools .row.lib-mcptool { min-height: 40px; padding-left: 46px; align-items: flex-start; }
+.lib-mcptool > .lib-mcpc { padding-top: 2px; }
+.lib-mcptool .name { font-size: 12.5px; }
+.lib-mcperr { margin-top: 4px; font-size: 11.5px; line-height: 1.45; color: color-mix(in srgb, var(--red) 85%, var(--fg)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+/* what failed: a line a tool and message, its count and when; opened,
+   the message in full and the calls that met it */
+button.row.lib-mcpfailrow { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: default; align-items: flex-start; transition: background .14s ease; }
+@media (hover: hover) and (pointer: fine) { button.row.lib-mcpfailrow:hover { background: var(--pill); } }
+button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-mcpfailrow[aria-expanded="true"] .lib-mcpc-chev svg { transform: rotate(90deg); }
+.lib-mcpfailrow > .lib-mcpc-chev { align-self: center; }
+.lib-mcpfailrow > .lib-glyph.lib-mcpbadic { color: var(--red); background: var(--red-soft); }
+.lib-mcpsrvname { color: var(--muted); }
+.lib-mcpwhenat { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 1px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.lib-mcpx { padding: 0 6px; height: 18px; line-height: 18px; border-radius: 9px; background: var(--pill); color: var(--fg-2); font-size: 11px; font-weight: 500; }
+.lib-mcpfaildet { padding: 2px 12px 12px 46px; background: var(--card-2); box-shadow: inset 0 1px 0 var(--line-2); overflow: hidden; }
+.lib-mcpfaildet[hidden] { display: none; }
+.lib-mcperrfull { margin: 10px 0 8px; max-height: 168px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); font-size: 11.5px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.lib-mcpfailcalls { display: flex; flex-direction: column; }
+.lib-mcpfailcall { display: flex; gap: 12px; padding: 3px 0; font-size: 12px; color: var(--fg-2); }
+.lib-mcpfailcall > span:first-child { flex: 1; min-width: 0; }
+.lib-mcpfailcall .quiet, .lib-mcpfailcall.quiet { color: var(--muted); }
+.lib-mcpms { min-width: 52px; text-align: right; }
+.lib-mcpmore { align-self: center; margin-top: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: none; color: var(--accent); font-size: 12px; }
+@media (hover: hover) and (pointer: fine) { .lib-mcpmore:hover { background: var(--accent-soft); } }
+/* who called: each agent's share under its name */
+.lib-mcpmeter { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+.lib-mcpmeter > i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--accent) 70%, var(--card)); }
+.lib-mcpagent .lib-mcpc:last-child { width: auto; min-width: 58px; }
+.lib-mcpnote { margin: -6px 12px 0; }
+.lib-mcpnone { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: auto; padding: 36px 12px; text-align: center; color: var(--muted); }
+.lib-mcpnone > b { color: var(--fg); font-weight: 600; font-size: 14px; }
+.lib-mcpnone > p { margin: 0; max-width: 380px; font-size: 12.5px; line-height: 1.5; text-wrap: balance; }
+.lib-glyph.lib-mcpnoneic { width: 40px; height: 40px; border-radius: 11px; margin-bottom: 6px; }
+.lib-glyph.lib-mcpnoneic svg { width: 20px; height: 20px; }
+.lib-mcpcalls .bar .lib-mcpreqs { color: var(--accent); }
+@media (max-width: 560px) {
+  .lib-mcpfigs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lib-mcpfig:nth-child(3) { box-shadow: none; }
+  .lib-mcpfig:nth-child(n + 3) { border-top: 1px solid var(--line-2); }
+  .lib-mcpfig, .lib-mcpchart { padding-left: 13px; padding-right: 13px; }
+  .lib-mcpfaildet { padding-left: 12px; }
+  .lib-mcpservers .lib-spark, .lib-mcpc-spark, .lib-mcpc-ms, .lib-mcpcols > .lib-mcpc-ms { display: none; }
+  .lib-mcpc { width: 48px; }
+  .lib-mcpcalls .lib-mcptools .row.lib-mcptool { padding-left: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-mcpc-chev svg { transition: none; }
+  .lib-mcpbar, button.row.lib-mcpfailrow, button.row.lib-mcpsrv { transition: none; }
+}

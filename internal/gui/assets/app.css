@@ -1675,6 +1675,9 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-speed { margin-top: 10px; padding: 10px 14px 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .led-speed[hidden] { display: none; }
 .led-spd-t { font-size: 13px; font-weight: 600; }
+/* Tool calls' way into the Library's MCP calls view */
+.led-tools-more { display: inline-flex; align-items: center; gap: 3px; }
+.led-tools-chev { font-size: 14px; line-height: 1; transform: translateY(-.5px); }
 .led-spd-scroll { max-height: 280px; overflow: auto; }
 .led-spd { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .led-spd th, .led-spd td { padding: 5px 0 5px 12px; text-align: right; white-space: nowrap; }
