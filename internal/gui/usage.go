@@ -185,6 +185,12 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		writeJSON(rw, ledgerPage(periodOf(q.Get("period")), ledgerFilter(r), offset, limit))
 	}))
+	// the MCP tool calls magpie saw over a period (24h, 7d, 30d), by server
+	// and tool: the Library's MCP page counts each server's from it, and
+	// its activity view draws it
+	mux.HandleFunc("GET /api/usage/mcp", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
+		writeJSON(rw, usage.MCPActivityOf(r.URL.Query().Get("period"), time.Now()))
+	}))
 	// the gateway's bytes up and down so far and its requests in flight,
 	// which the Requests read a moment apart for how fast its traffic flows
 	// now; {} when another magpie serves the gateway
