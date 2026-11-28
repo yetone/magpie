@@ -73,7 +73,9 @@ async function open(t, engine, lang, width, keys) {
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  // a goto in WebKit can cut off a fetch the page still has out (Settings'
+  // backup and data folder reads), which it reports as an error
+  page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); });
   const st = { keys, posts: [] };
   await page.route("**/*", serve(lang, st));
   await page.goto("http://magpie.test/?view=providers");
