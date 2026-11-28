@@ -23,6 +23,8 @@ var readOnlyRefused = []string{
 	"GET /v1/magpie/library", "GET " + SkillsArchivePath, "GET " + SkillsPullPath,
 	// the models this computer's agents are on: a client's picks to follow
 	"GET /v1/magpie/agent-models",
+	// an agent's files for another computer: a client's setup, not a display's
+	"POST " + AgentConfigPath,
 	// model lists and their Ollama spellings: what the key could use
 	"GET /v1/models", "GET /models", "GET /v1/models/{id...}", "GET /muse-code/models",
 	"GET /api/hello", "GET /api/version", "GET /api/tags",

@@ -35,6 +35,8 @@ var keySlotFree = []string{
 	HubMCPPath + "{agent}", HubMCPAll, "/", "POST " + joinData, AdminPath,
 	// CLIProxyAPI's management API: answered from the quotas, sent on nowhere
 	mgmtAPICallPattern, mgmtPattern,
+	// an agent's files for another computer: made here, no model asked
+	"POST " + AgentConfigPath,
 	// the chat page's files are kept in magpie, never sent to a model
 	"POST " + ChatPagePath + "/anthropic/v1/files", "DELETE " + ChatPagePath + "/anthropic/v1/files/{id}",
 }
