@@ -298,7 +298,9 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 		}
 		if status >= 400 {
 			fail, rest = s.decideFailed(c, status, header, b)
-			if !last && retryable(status, b) {
+			// WorkBuddy's 400 11133 is its model's moment (wbModelState):
+			// the next one is asked, and nobody rests (decideFailed)
+			if !last && (retryable(status, b) || wbModelState(c.p, status, b)) {
 				tried(status, errMsg, fail, rest, used)
 				skipped = append(skipped, fmt.Sprintf("%s: %s", c.label(), errMsg))
 				continue

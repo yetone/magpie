@@ -871,6 +871,58 @@ func isWorkBuddy(p provider.Provider) bool {
 	return id == "workbuddy" || id == provider.WorkBuddyAIID
 }
 
+// wbModelStateCode is WorkBuddy's 400 "Invalid request parameters".
+// WorkBuddy's own error-code list puts it with 14003 and 1001 as "多与模型
+// 侧状态有关" (mostly about the model's state) and says to switch models
+// first ("优先切换模型重试", workbuddy.ai/docs/zh/workbuddy/
+// From-Beginner-to-Expert-Guide/FAQ, 常见错误码说明).
+const wbModelStateCode = 11133
+
+// wbModelState says p, a WorkBuddy account (isWorkBuddy), answered 400 with
+// code 11133 (wbModelStateCode), in any envelope WorkBuddy or its plugin
+// sends it: the top-level code, data's, error's, or error's internal_code.
+// It ended a group at that member with four left, while the same model had
+// answered the same session five minutes before (#8096, aEgoist). The
+// group's next member is asked, as after any failure another member may
+// answer (holdWriter.failed), and nobody rests (restAfterMarked): it is the
+// model's moment, not the account's. Another vendor's 400 with the same
+// code or words is its own, and still ends the route.
+func wbModelState(p provider.Provider, status int, body []byte) bool {
+	if status != http.StatusBadRequest || !isWorkBuddy(p) {
+		return false
+	}
+	var v map[string]any
+	if json.Unmarshal(body, &v) != nil {
+		return false
+	}
+	codes := []any{v["code"]}
+	for _, k := range []string{"data", "error"} {
+		if in, ok := v[k].(map[string]any); ok {
+			codes = append(codes, in["code"], in["internal_code"])
+		}
+	}
+	for _, c := range codes {
+		switch c := c.(type) {
+		case float64:
+			if c == wbModelStateCode {
+				return true
+			}
+		case string:
+			if strings.TrimSpace(c) == strconv.Itoa(wbModelStateCode) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// modelMoment is the rest of a failure that is the model's moment, not the
+// account's (WorkBuddy's 400 11133, wbModelState, #8096): the account is
+// as good as it was, so none is set aside and the failure counts nowhere.
+func modelMoment(why string, status int, now time.Time) Rest {
+	return Rest{Why: why, Status: status, By: "off", Until: now}
+}
+
 // openRouterSharedPool says an OpenRouter free model was refused by the
 // provider's shared pool, rather than by OpenRouter's account-wide free tier.
 func openRouterSharedPool(body []byte) bool {
@@ -1670,6 +1722,9 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// group that moved from Vertex AI to AI Studio was refused on every
 		// account alike (mimi001234); none is set aside
 		return Rest{Why: why, Status: status, By: "off", Until: now}
+	}
+	if wbModelState(c.p, status, body) {
+		return modelMoment(why, status, now)
 	}
 	if status == http.StatusBadGateway && bodyHas(body, openCodeBare) {
 		// OpenCode's bare 400 (openCodeBareRefusal, #3740) is about the

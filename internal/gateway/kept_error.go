@@ -48,6 +48,9 @@ func writeVendorErrorFrom(w http.ResponseWriter, proto, upstream provider.Protoc
 	told := upstreamTold(p.Name, res.StatusCode, res.Header, body, msg, p.IsPlugin())
 	if h := holdOf(w); h != nil {
 		h.retellAs(msg, told)
+		// the agent's shape drops WorkBuddy's code, which says whether
+		// another member may answer (wbModelState, #8096)
+		h.modelState = h.modelState || wbModelState(p, res.StatusCode, body)
 	} else {
 		msg = told
 	}
