@@ -7045,6 +7045,10 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		m := gjson.GetBytes(body, "model").String()
 		base = provider.MantleBase(base, m, !s.fits(p.ID, mantleRouteKey(m), to))
 	}
+	// a Mistral Vibe key's completion said to be Vibe's, as Vibe sends it,
+	// so it is billed to the Vibe month (mistral_vibe.go); after the user's
+	// own fields, whose metadata it joins
+	body = p.VibeAttributed(ctx, base+path, body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, nil)
 	if err != nil {
 		return nil, err

@@ -643,6 +643,8 @@ func (s *Server) postDecideSent(ctx context.Context, p provider.Provider, model 
 	}
 	via := p.DecideVia()
 	body = provider.DecideAsk(via, model, body)
+	// a Mistral Vibe key's ask billed to its Vibe month (mistral_vibe.go)
+	body = p.VibeAttributed(ctx, u, body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
 		return decided{}, err
