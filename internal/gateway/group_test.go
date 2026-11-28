@@ -44,6 +44,11 @@ func fresh(t *testing.T) {
 	// in the process may not come through fresh (#6717)
 	noRests()
 	t.Cleanup(noRests)
+	// the accounts and their cards read under another test's home (a
+	// Claude card a bridge test read) are not this one's: kept, a held
+	// key told none of this home's cards is answered as held (#8130)
+	provider.ForgetAccounts()
+	t.Cleanup(provider.ForgetAccounts)
 	sticks.Lock()
 	sticks.m = map[string]stick{}
 	sticks.Unlock()
