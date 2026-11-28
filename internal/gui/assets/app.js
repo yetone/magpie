@@ -24448,10 +24448,12 @@ function navTopGo(row, glide) {
   }
   if (!navTop.raf) { navTop.at = performance.now(); navTop.raf = requestAnimationFrame(navTopStep); }
 }
-// where row comes to rest once a list above it has folded (小李 on Discord)
+// where row comes to rest once a list above it has folded (小李 on Discord):
+// one folding, or the open page's, which folds when row is picked; aimed
+// there from the press, the shape never sets off past it (moonnoon94237 on X)
 function navTopLands(row) {
   let y = row.offsetTop;
-  for (const b of row.parentElement.querySelectorAll(":scope > .nav-sub.leaving")) {
+  for (const b of row.parentElement.querySelectorAll(":scope > .nav-sub")) {
     if (!(b.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
     const cs = getComputedStyle(b);
     y -= b.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
@@ -24473,8 +24475,8 @@ function navTopStep(now) {
     navTop.h += navTop.vh * d;
   }
   const still = Math.abs(ty - navTop.y) < 0.25 && Math.abs(navTop.vy) < 4 && Math.abs(th - navTop.h) < 0.25 && Math.abs(navTop.vh) < 4;
-  // at rest once there, and nothing above it still folding
-  if (still && !nav.querySelector(".nav-sub.moving, .nav-sub.leaving")) {
+  // at rest once there, and nothing above it still folding or yet to fold
+  if (still && ty === row.offsetTop && !nav.querySelector(".nav-sub.moving, .nav-sub.leaving")) {
     navTopPut(hl, row);
     navTop.raf = 0;
     return;

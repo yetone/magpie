@@ -5,17 +5,19 @@
 // is pressed, goes back when the press is let go off the row, and lands on
 // it. Down from the Library, whose list folds away above the row picked, it
 // goes to where that row comes to rest and stays there, never past it and
-// back up (小李 on Discord: a white block bounced up). The rows have no ground of their own under it, hovered or not.
+// back up (小李 on Discord: a white block bounced up), from the press on,
+// before the list has begun to fold (moonnoon94237 on X). The rows have no
+// ground of their own under it, hovered or not.
 // Settings, at the foot, has its own; the shape is away while it is open.
 // With reduced motion it is put there at once. In the header's tabs it
-// isn't drawn. Both engines, two languages, two widths.
+// isn't drawn. Both engines, two languages, two widths, the app and magpie web.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
-const { chromium, webkit } = require("playwright");
+const playwright = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const HOME = "/Users/aimer";
 const library = {
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
@@ -25,11 +27,11 @@ const library = {
   servers: [{ name: "fs", transport: "stdio", command: "npx", args: ["fs-mcp"], agents: ["codex"] }],
 };
 
-function serve(lang) {
+function serve(lang, web = false) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:false};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:${web}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { url: "http://127.0.0.1:3425", running: true, window: true }, plugins: [] });
@@ -65,16 +67,18 @@ const on = async (page, v) => {
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(`${engine}: the sidebar's open page is one shape that springs from row to row`, async (t) => {
-    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    // BROWSER=firefox where Playwright has its Firefox
+    const browser = await (engine === "chromium" ? playwright.chromium.launch({ channel: "chromium" }) : playwright[engine].launch());
     t.after(() => browser.close());
-    for (const lang of ["en", "zh"]) for (const width of [1024, 1440]) await t.test(`${lang} ${width}`, async () => {
+    // magpie web (serve --web, in a browser tab) draws the same sidebar
+    for (const [lang, width, web] of [["en", 1024], ["en", 1440], ["zh", 1024], ["zh", 1440], ["en", 1440, true], ["zh", 1024, true]]) await t.test(`${lang} ${width}${web ? " web" : ""}`, async () => {
       const context = await browser.newContext({ viewport: { width, height: 800 } });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", serve(lang));
+      await page.route("**/*", serve(lang, web));
       await page.goto("http://magpie.test/?view=providers");
       await page.waitForSelector("#nav > .nav-top-hl:not([hidden])");
       assert.ok(await page.evaluate(() => document.body.classList.contains("side-nav")), "a sidebar at " + width);
@@ -118,6 +122,35 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const end = tops[tops.length - 1], past = Math.max(...tops.map((y) => Math.sign(end - from) * (y - end)));
         assert(past < 3, `${v}: it settles with at most a little overshoot (${past.toFixed(2)}px): ${tops.map(Math.round).join(" ")}`);
         if (v === "usage") assert(Math.abs(end - to) < 0.5);
+      }
+
+      // a real click holds the button down a while, and the Library's list
+      // folds only once it is let go: from a Library tab down to Providers,
+      // pressed for as long as a click and for longer than the spring takes,
+      // the shape heads for where Providers comes to rest from the press on,
+      // never past it and back (moonnoon94237 on X: it jumped as the list folded)
+      for (const hold of [100, 700]) {
+        await page.locator('#nav button[data-view="library"]').click();
+        await page.locator("#nav .nav-sub:not(.leaving) .nav-s").nth(2).click();
+        await page.waitForFunction(() => !document.querySelector("#nav .nav-sub.moving, #nav .nav-sub.leaving"));
+        await watch(page);
+        await settled(page);
+        await on(page, "library");
+        const from = (await shape(page)).top;
+        await page.evaluate(() => { window.__tops = []; window.__up = false; window.__still = false; const f = () => { window.__tops.push(document.querySelector("#nav > .nav-top-hl").getBoundingClientRect().top); const t = window.__tops; if (t.length < 600 && !(window.__up && t.length > 20 && t.slice(-20).every((y) => y === t[t.length - 1]))) requestAnimationFrame(f); else window.__still = true; }; requestAnimationFrame(f); });
+        const b = await page.locator('#nav button[data-view="providers"]').boundingBox();
+        await page.mouse.move(b.x + 20, b.y + b.height / 2);
+        await page.mouse.down();
+        await page.waitForTimeout(hold);
+        await page.mouse.up();
+        await page.evaluate(() => { window.__up = true; });
+        const tops = await settled(page);
+        await on(page, "providers");
+        const end = tops[tops.length - 1], trace = tops.map(Math.round).join(" ");
+        const past = Math.max(...tops.map((y) => Math.sign(end - from) * (y - end)));
+        assert(past < 3, `held ${hold}ms: it never goes past where Providers rests (${past.toFixed(2)}px): ${trace}`);
+        const back = Math.max(...tops.slice(1).map((y, i) => Math.abs(y - end) - Math.abs(tops[i] - end)));
+        assert(back < 1, `held ${hold}ms: it never moves away from where Providers rests (${back.toFixed(2)}px in a frame): ${trace}`);
       }
 
       // Settings has its own; back, the shape is on the row picked
