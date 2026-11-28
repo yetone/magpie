@@ -3052,6 +3052,22 @@ func priceOf(s settings.Settings, model string) (catalog.Price, bool) {
 			return provider.AgyScoped(m, pr), true
 		}
 	}
+	// a Claude id models.dev doesn't price under its name, at Anthropic's
+	// own price as Usage counts it (MakerPrice): what Anthropic told the
+	// user's Claude Code it costs, or a Mythos at its Fable's. PricedName
+	// above gives such an id back as it is once Claude Code has priced it,
+	// and models.dev has no entry for it: Claude Code's claude-mythos-5-2
+	// sessions were unpriced here while Usage priced their calls
+	// (shangyuan0818 on X). Only a Claude id: another maker's bare id is
+	// priced by the catalog above alone, as before.
+	for _, id := range []string{bare, dated.ReplaceAllString(bare, "")} {
+		if !strings.HasPrefix(id, "claude-") {
+			continue
+		}
+		if pr, ok := provider.MakerPrice(id); ok {
+			return provider.AgyScoped(m, pr), true
+		}
+	}
 	// Grok Build's fast variant (grok-4.7-build-fast), which only the Grok
 	// CLI names, at twice its model's price, as a Grok account's call on it
 	// is (TradingLife on Discord)
