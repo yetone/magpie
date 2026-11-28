@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // magpie healthcheck, a container's HEALTHCHECK, passes only while a
@@ -83,12 +84,14 @@ func writeListening(t *testing.T, addr string, pid int) {
 }
 
 // fakeServing answers as the magpie with pid, at a port that isn't Settings'.
+// Settings' port is the test's own, where nothing answers (ownSettingsPort).
 func fakeServing(t *testing.T, pid int) string {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("MAGPIE_ADDR", "")
+	ownSettingsPort(t)
 	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			w.Write([]byte(`{"state":"restarting","version":"v9.9.9"}`))
@@ -98,6 +101,43 @@ func fakeServing(t *testing.T, pid int) string {
 	}))
 	t.Cleanup(m.Close)
 	return strings.TrimPrefix(m.URL, "http://")
+}
+
+// ownSettingsPort sets the sandbox's Settings to a port the test holds
+// and where nothing answers: each connection is closed as it comes, so
+// asking there fails at once, as asking a port nothing listens on does.
+// Without it the address a command falls back to, with no MAGPIE_ADDR and
+// no note believed, is the default 127.0.0.1:3425, and whatever holds that
+// on the machine (the user's magpie, an ssh forward, a CI runner's
+// service) answered for "nothing serves there" (#6223). The port is held
+// until the test ends, never freed and written down: a freed port can be
+// handed to anything next.
+func ownSettingsPort(t *testing.T) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	t.Cleanup(func() { l.Close(); <-done })
+	s := settings.Load()
+	s.Port = l.Addr().(*net.TCPAddr).Port
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := gateway.URL(), "http://"+l.Addr().String(); got != want {
+		t.Fatalf("Settings' address is %s, not the test's own %s", got, want)
+	}
 }
 
 // ljlwlcz on X: a service started with MAGPIE_ADDR=0.0.0.0:10100, and
