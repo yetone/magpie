@@ -123,6 +123,23 @@ func TestAgyTitleLater(t *testing.T) {
 	}
 }
 
+// #8088: a row agy writes over in place, within a clock tick of a read,
+// is read again (TestAgySubagentFolded read such a row as the one it had
+// read, 6 runs of 50).
+func TestAgyRowWrittenWithinATick(t *testing.T) {
+	for _, wal := range []bool{false, true} {
+		t.Run(map[bool]string{false: "rollback", true: "wal"}[wal], func(t *testing.T) {
+			dir := putAgy(t)
+			writtenWithinATick(t, filepath.Join(dir, "conversation_summaries.db"), wal,
+				func(db *sql.DB, title string) error {
+					_, err := db.Exec(`UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?`, title, agyRead)
+					return err
+				},
+				func() string { return agySummariesOf(dir)[agyRead].Title })
+		})
+	}
+}
+
 // A conversation picked up again grows its transcript; a step written
 // again counts once, read on or read whole.
 func TestAgyGrows(t *testing.T) {

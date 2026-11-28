@@ -67,16 +67,19 @@ type agySummary struct {
 }
 
 // agySummaries is each conversation_summaries.db's rows by its path (agy's
-// and the Antigravity app's), read again only when the database (or its
-// write-ahead log) changed. A read that fails keeps the rows read before.
+// and the Antigravity app's). The rows are kept only when they were read
+// with both files' times 2s old or more (sqliteStamp), and then until the
+// database or its write-ahead log changes. A read that fails keeps the
+// rows read before.
 var agySummaries struct {
 	sync.Mutex
 	read map[string]agySummaryRead
 }
 
 type agySummaryRead struct {
-	rev  string
-	rows map[string]agySummary
+	rev   string
+	fresh bool // read with a file written within stampSettled
+	rows  map[string]agySummary
 }
 
 // agySummariesOf are the rows of the conversation_summaries.db in dir.
@@ -86,18 +89,14 @@ func agySummariesOf(dir string) map[string]agySummary { return agySummariesOn(di
 // goos names them: "linux" for a WSL distro's, read from Windows.
 func agySummariesOn(dir, goos string) map[string]agySummary {
 	path := filepath.Join(dir, "conversation_summaries.db")
-	rev := ""
-	for _, p := range []string{path, path + "-wal"} {
-		if fi, err := os.Stat(p); err == nil {
-			rev += strconv.FormatInt(fi.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(fi.Size(), 10) + ";"
-		} else if p == path {
-			return nil
-		}
+	rev, fresh, ok := sqliteStamp(path)
+	if !ok {
+		return nil
 	}
 	agySummaries.Lock()
 	defer agySummaries.Unlock()
 	was, seen := agySummaries.read[path]
-	if seen && was.rev == rev {
+	if seen && was.rev == rev && !was.fresh {
 		return was.rows
 	}
 	rows, ok := readAgySummaries(path, goos)
@@ -107,7 +106,7 @@ func agySummariesOn(dir, goos string) map[string]agySummary {
 	if agySummaries.read == nil {
 		agySummaries.read = map[string]agySummaryRead{}
 	}
-	agySummaries.read[path] = agySummaryRead{rev, rows}
+	agySummaries.read[path] = agySummaryRead{rev, fresh, rows}
 	return rows
 }
 
