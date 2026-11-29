@@ -92,6 +92,12 @@ That line names the deadline ("Resets 14:26"), so no bare `↻` stands for
 it; `renderPanelQuota` puts the focus back on the button after the redraw.
 `panel-quota-refresh.test.cjs` covers it in both engines, all five
 languages, at 440 and 360px.
+The Codex account's reset and credit controls share compact switches:
+28×16px tracks, 12×12px thumbs and a 2px inset in either state
+(`app.css`'s `.lib-switch` rules for `auto-reset`, `use-credits`,
+`credits-first` and `credits-last`). This holds on Usage, in the account's
+Providers menu and in the tray panel; `codex-credits-first.test.cjs`
+measures each rendered switch before and after settings writes (#5144).
 Redrawing the cards preserves their refresh controls and any running turn.
 A read of every card (`loadQuotas`) draws the cards again in one go, as
 their reset countdowns need, but keeps each card's logo node

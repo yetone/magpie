@@ -2491,10 +2491,10 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 /* the account's resets, and Use, under its name (as on its Usage card) */
 .ar-own-resets { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-variant-numeric: tabular-nums; }
 .ar-own-resets .text { font-size: 11px; padding: 2px 7px; }
-.lib-switch.auto-reset, .lib-switch.use-credits { width: 28px; height: 16px; padding: 0; border: 0; cursor: pointer; }
-.lib-switch.auto-reset i, .lib-switch.use-credits i { width: 12px; height: 12px; }
-.lib-switch.auto-reset.on i, .lib-switch.use-credits.on i { transform: translateX(12px); }
-.lib-switch.auto-reset:disabled, .lib-switch.use-credits:disabled { opacity: .6; cursor: default; }
+.lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last) { width: 28px; height: 16px; padding: 0; border: 0; cursor: pointer; }
+.lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last) i { width: 12px; height: 12px; }
+.lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last).on i { transform: translateX(12px); }
+.lib-switch:is(.auto-reset, .use-credits, .credits-first, .credits-last):disabled { opacity: .6; cursor: default; }
 .resets-kept { color: var(--faint); }
 .resets-kept.on { color: var(--accent); }
 /* in brief: the resets held and the say, beside the account's name */

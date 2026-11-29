@@ -23,7 +23,7 @@ const now = new Date();
 const quotas = [
   { provider: "codex", name: "Codex", icon: "codex-color", user: "Me@example.com", plan: "Plus", lastServedAt: now.toISOString(),
     windows: [{ name: "5 hours", used: 100, resetsAt: later }, { name: "7 days", used: 40, resetsAt: later }],
-    balance: "1.2K credits" },
+    balance: "1.2K credits", resets: { count: 3, until: later } },
 ];
 // magpie moved Codex off Me@example.com (returns) to work@example.com
 const logins = [
@@ -110,6 +110,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, posts));
         await page.goto(url);
+        // Navigation can finish before the initial state and provider redraw
+        // Settle those reads before a click starts its own actionability wait
+        await page.waitForFunction(() => load.done && (view !== "providers" || (providers && !providers.last && !loadProviders.first)));
         return page;
       };
       const wait = async (posts, n) => { for (let i = 0; i < 60 && posts.length < n; i++) await new Promise((r) => setTimeout(r, 50)); };
@@ -128,12 +131,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForTimeout(200);
         assert.deepEqual(await spot(), was, "the click moved the page");
       };
-      // both lines fit their card, their switches whole and at their
-      // line's end, and nothing cut off
+      // Both lines fit their card. Every reset/credit switch uses the
+      // same compact track and thumb, with a 2px inset in either state.
       const fits = (page, row, card) => page.evaluate(([row, card]) => {
         const r = document.querySelector(row);
         const c = r.closest(card).getBoundingClientRect(), b = r.getBoundingClientRect();
         if (b.right > c.right + 0.5) return "row";
+        for (const sw of r.closest(card).querySelectorAll(".auto-reset, .use-credits, .credits-first, .credits-last")) {
+          if (!sw.getClientRects().length) continue;
+          const track = sw.getBoundingClientRect(), thumb = sw.querySelector("i").getBoundingClientRect();
+          const name = sw.getAttribute("aria-label");
+          if (track.width !== 28 || track.height !== 16) return `${name}: track ${track.width}x${track.height}, expected 28x16`;
+          if (thumb.width !== 12 || thumb.height !== 12) return `${name}: thumb ${thumb.width}x${thumb.height}, expected 12x12`;
+          const inset = sw.getAttribute("aria-checked") === "true" ? track.right - thumb.right : thumb.left - track.left;
+          if (Math.abs(inset - 2) > 0.5 || Math.abs(thumb.top - track.top - 2) > 0.5) return `${name}: thumb inset`;
+        }
         for (const [line, sw] of [[".ar-credits-first", ".credits-first"], [".ar-credits-last", ".credits-last"]]) {
           const l = r.querySelector(line), s = l.querySelector(sw).getBoundingClientRect(), words = l.querySelector(".ar-case-say");
           if (s.right > c.right + 0.5 || s.width < 27 || s.height < 15) return sw;
@@ -164,6 +176,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posts.at(-1), { user: "Me@example.com", on: true, last: true });
         await page.locator(row + ' .credits-last[aria-checked="true"]').waitFor();
         assert.equal(await page.locator(row + " .credits-first").getAttribute("aria-checked"), "false");
+        assert.equal(await fits(page, row, ".subscription-card"), "", "the last switch keeps the compact size when on");
         const back = await page.evaluate(() => t("{who} spends its credits when its windows run out", { who: "Me@example.com" }));
         await flip(page, row, posts, ".credits-first", true, { user: "Me@example.com", on: true, first: true }, w.on("Me@example.com"));
         assert.equal(await page.locator(row + " .credits-last").getAttribute("aria-checked"), "false");
@@ -214,6 +227,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await panel.waitForFunction(() => !quotasLoading);
         assert.equal(await fits(panel, row, ".pq-card"), "", "the lines fit the panel's card at 360px");
         await flip(panel, row, posts, ".credits-first", true, { user: "Me@example.com", on: true, first: true }, w.on("Me@example.com"));
+        assert.equal(await fits(panel, row, ".pq-card"), "", "the panel switches keep the compact size when on");
         const id = await panel.locator(row).evaluate((r) => r.closest(".pq-card").dataset.card);
         const card = `#panelQuota .pq-card[data-card="${id}"]`;
         await panel.locator(card + " .pq-opts-fold").click();
