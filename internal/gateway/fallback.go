@@ -1817,7 +1817,7 @@ var quotaWords = lazyre.New(`(?i)quota|insufficient|balance|credit|billing|out o
 // is too long for the model, whose "context_length_exceeded" or "exceeds
 // the maximum" holds quotaWords' "exceeded" (#1944).
 func quotaSaid(msg string) bool {
-	return quotaWords.MatchString(msg) && !tooLong(http.StatusBadRequest, msg)
+	return quotaWords.MatchString(msg) && !tooLong(http.StatusBadRequest, msg) && !strings.Contains(msg, claudeTUIErrLead)
 }
 
 // unservedWords are how a vendor says the model isn't one it serves this
@@ -2215,6 +2215,11 @@ func retryable(status int, body []byte) bool {
 	case overflowed(status, body):
 		// a conversation too long for the model is as long on every
 		// account of it: the agent is told, and compacts
+		return false
+	case status == http.StatusBadRequest && bodyHas(body, claudeTUIErrLead):
+		// a tuiRefusal (400) is the same on every account: words quoted
+		// from Claude Code's TUI screen (such as "5-hour usage limit")
+		// must not make the fallback ask the next account
 		return false
 	case status == 401, status == 402, status == 403, status == 404, status == 408, status == 429, status >= 500:
 		return true
@@ -5219,6 +5224,11 @@ func magpieSaid(msg string) bool {
 func streamStatus(msg string) int {
 	l := strings.ToLower(msg)
 	switch {
+	case strings.Contains(msg, claudeTUIErrLead):
+		// magpie's own TUI refusal/startup error relayed in a stream is
+		// never an upstream quota, credit, or rate-limit refusal even
+		// when the quoted screen mentions a usage limit
+		return http.StatusBadGateway
 	case tooLong(http.StatusBadRequest, msg):
 		// before the quota words: the ChatGPT backend's response.failed
 		// for a Codex conversation past the model's window says

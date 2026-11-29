@@ -361,6 +361,20 @@ var (
 	bypassAsk = "Bypass Permissions mode"
 	chromeAsk = "keep browser tools off"
 	themeAsk  = "Choose the text style"
+	// Claude Code's resume dialogs: the cold-resume quota confirmation
+	// ("Resume this conversation?", tengu_amber_tally) and the
+	// older-session summary offer ("We recommend resuming from a
+	// summary.", tengu_gleaming_fair). Both are matched by their option
+	// rows at the foot of the screen so a resumed history quoting them is
+	// never mistaken for a live dialog.
+	resumeRow      = lazyre.New(`(?:1\.|❯)\s*Resume\b`)
+	newConvRow     = lazyre.New(`Start a new conversation`)
+	resumeAsk      = "Resume this conversation?"
+	summaryRow     = lazyre.New(`Resume from summary`)
+	fullSessionRow = lazyre.New(`Resume full session as-is`)
+	olderResumeAsk = "We recommend resuming from a summary."
+	// the summary offer's wording from Claude Code 2.1.332 on
+	summaryResumeAsk = "Resuming from a summary uses less."
 	// the most a dialog draws under its option rows: its footer
 	// ("Enter to confirm · Esc to cancel"). A resumed conversation that
 	// talks of the dialog has its prompt box and status line there.
@@ -377,6 +391,16 @@ var dialog = tuidrive.Dialog{Foot: dialogFoot, Body: dialogBody}
 // and the yes row, its words ask in reach (tuidrive.Dialog.Options).
 func optionDialog(words, ask string, yes *lazyre.RE) bool {
 	return dialog.Options(words, ask, noRow, yes)
+}
+
+// resumeDialog is whether words end on one of Claude Code's resume
+// confirmation dialogs (cold-resume quota warning or older-session
+// summary offer), both of which resume the full conversation as-is on
+// Esc without starting a new conversation or compacting.
+func resumeDialog(words string) bool {
+	return dialog.Options(words, resumeAsk, resumeRow, newConvRow) ||
+		dialog.Options(words, olderResumeAsk, summaryRow, fullSessionRow) ||
+		dialog.Options(words, summaryResumeAsk, summaryRow, fullSessionRow)
 }
 
 // headingDialog is whether words end on a screen drawn under heading ask
@@ -449,6 +473,7 @@ func (s *shim) ready() error {
 	asking := "asked whether to trust " + folder + unanswered
 	bypassAsking := "asked to accept running in Bypass Permissions mode" + unanswered
 	chromeAsking := "asked whether to use Claude in Chrome" + unanswered
+	resumeAsking := "asked whether to resume the conversation" + unanswered
 	onboard := func(screen, key string) error {
 		if shownAt[screen].IsZero() {
 			shownAt[screen] = time.Now()
@@ -479,8 +504,13 @@ func (s *shim) ready() error {
 			doing = bypassAsking
 		} else if headingDialog(nowWords, chromeAsk) {
 			doing = chromeAsking
+		} else if resumeDialog(nowWords) {
+			doing = resumeAsking
 		}
 		s.doing.Store(doing)
+		if !resumeDialog(words) {
+			delete(shownAt, "resume")
+		}
 		// a question only its user answers ends the run once it has
 		// stayed drawn endSettle: a long history reaches the helper in
 		// pieces, and the dialogs' words in one at the foot of what was
@@ -552,6 +582,14 @@ func (s *shim) ready() error {
 		case headingDialog(words, themeAsk):
 			if err := onboard("theme", "\r"); err != nil {
 				return err
+			}
+		case resumeDialog(words):
+			// Resume confirmation on an inactive/long session: Esc
+			// dismisses both the cold-resume quota warning ("Esc to
+			// resume") and the older-session summary offer without
+			// starting a new conversation or compacting.
+			if err := onboard("resume", "\x1b"); err != nil {
+				return fmt.Errorf("Claude Code's interactive mode asks whether to resume the conversation and takes no answer: %s", s.LastScreen())
 			}
 		case strings.Contains(p, "❯ "):
 			if !s.toolsListed() {

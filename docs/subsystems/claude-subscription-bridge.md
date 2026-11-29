@@ -986,6 +986,22 @@ failed until the user ran Claude Code once by hand. A screen still shown
 after three answers (`onboardTries`) ends the run, saying to run Claude
 Code once in a terminal. `TestShimGoesThroughOnboarding` holds it.
 
+When resuming a long or inactive session, Claude Code's interactive mode
+can also show a confirmation dialog before its prompt: the cold-resume
+quota warning (`Resume this conversation?`, `tengu_amber_tally`) or the
+older-session summary offer (`We recommend resuming from a summary.`, or
+`Resuming from a summary uses less.` from 2.1.332 on,
+`tengu_gleaming_fair`). `ready` recognises both by their option rows at
+the foot of the screen (`resumeDialog`) and sends Esc once settled
+(`onboard("resume", "\x1b")`) so the full session resumes as-is without
+starting a new conversation or compacting
+(`TestShimResumesPastResumeDialogs`, `TestResumeDialogRecognition`). If a
+`claudeTUIErr` still reaches the gateway with a TUI screen excerpt
+mentioning a usage limit, `quotaSaid`, `bridgeFailed`, `streamStatus`,
+`failure` and `retryable` recognise `claudeTUIErrLead` so the error is
+never misclassified as a `429`/`failQuota` account limit or retried on a
+`400` `tuiRefusal` (`TestClaudeTUIErrNotMisclassifiedAsQuota`).
+
 If the interactive Claude Code doesn't start or show its prompt within 45
 seconds (`claudetui.ReadyWait`), asks how to sign in (`signIn`: a
 Claude Code signed in for `-p` only, as in a container given

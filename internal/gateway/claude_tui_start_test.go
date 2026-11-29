@@ -172,3 +172,50 @@ exit 1`)
 		t.Fatalf("the helper started %d times, want once", n)
 	}
 }
+
+// A claudeTUIErr whose quoted TUI screen mentions a usage limit (such as
+// Claude Code's cold-resume dialog saying "Resuming it will use about 6%
+// of your 5-hour usage limit.") is not an account out of quota: a 400
+// tuiRefusal stays non-retryable, a start failure stays 502 instead of
+// becoming 429 in bridgeFailed/streamStatus, and failure() classifies it
+// as failOther rather than resting the route as failQuota.
+func TestClaudeTUIErrNotMisclassifiedAsQuota(t *testing.T) {
+	screen := "Resume this conversation? This conversation has been inactive for 12m and is 314.7k tokens long. " +
+		"Resuming it will use about 6% of your 5-hour usage limit. ❯ 1. Resume 2. Start a new conversation"
+	t.Run("unanswered dialog stays 400 non-retryable", func(t *testing.T) {
+		said := "Claude Code asked whether to resume the conversation" + claudetui.Unanswered + "45s: " + screen
+		h, started := tuiHelperHarness(t, `echo "claude-tui: `+said+`" >&2
+exit 1`)
+		body := `{"model":"claude-sonnet-5","max_tokens":100,"messages":[{"role":"user","content":"hi"}]}`
+		var u Usage
+		rec := httptest.NewRecorder()
+		code, msg := h.s.serveClaudeSubscription(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)), provider.Anthropic, h.p, "claude-sonnet-5", []byte(body), &u)
+		if code != 400 || !strings.Contains(msg, screen) {
+			t.Fatalf("%d %.300s", code, msg)
+		}
+		if retryable(code, rec.Body.Bytes()) {
+			t.Fatalf("the tuiRefusal was treated as retryable: %s", rec.Body.String())
+		}
+		if why := failure(code, rec.Body.Bytes()); why != failOther {
+			t.Fatalf("failure(400) = %q, want %q", why, failOther)
+		}
+		if n := helperStarts(started); n != 1 {
+			t.Fatalf("the helper started %d times, want once", n)
+		}
+	})
+	t.Run("startup failure is 502 and failOther, never 429 or failQuota", func(t *testing.T) {
+		msg := claudeTUIErr("Claude Code's interactive mode didn't start: exited before it answered magpie's initialize request (exit status 1): " + screen).Error()
+		if code, _ := bridgeFailed("Claude Code", msg, 0); code != 502 {
+			t.Fatalf("bridgeFailed = %d, want 502", code)
+		}
+		if code := streamStatus(msg); code != 502 {
+			t.Fatalf("streamStatus = %d, want 502", code)
+		}
+		for _, status := range []int{200, 400, 429, 502} {
+			payload := []byte(`{"type":"error","error":{"type":"api_error","message":"` + msg + `"}}`)
+			if why := failure(status, payload); why != failOther {
+				t.Fatalf("failure(%d) = %q, want %q", status, why, failOther)
+			}
+		}
+	})
+}
