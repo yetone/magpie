@@ -4,7 +4,9 @@
 // (out of allowance, no credits left), so the app still sends; Always
 // ChatGPT, which never does that and says what it costs; and magpie API,
 // which says the Codex app keeps its ChatGPT account, Chrome control
-// included, while it has room (#1824, Qyburn3 on X).
+// included, while it has room (#1824, Qyburn3 on X); and magpie gateway,
+// which says the app signs in through magpie's gateway too, the ChatGPT
+// accounts in magpie only serving magpie's models (stonesfill on X).
 // The square opens the app's picker with each way's sentence whole, in
 // the page's language; Always ChatGPT is posted as "chatgpt" and lights the
 // square, ChatGPT posts "" again. A click scrolls nothing. At 1100px and
@@ -23,6 +25,7 @@ const ways = [
   { value: "", label: "ChatGPT", note: "magpie's models join Codex's own; Codex stays signed in to ChatGPT, and while the Codex app blocks its account (out of allowance, no credits left) magpie is Codex's provider, so the app still sends" },
   { value: "chatgpt", label: "Always ChatGPT", note: "as ChatGPT, and kept so while the Codex app blocks its account: magpie never becomes Codex's provider. The Codex app may then send nothing till the account has room; Codex CLI goes on through magpie" },
   { value: "api", label: "magpie API", note: "magpie is Codex's provider, with magpie's models only; the Codex app keeps its ChatGPT account (its chats, projects and Chrome control) while the account has room" },
+  { value: "gateway", label: "magpie gateway", note: "magpie is Codex's provider, with magpie's models only, and the Codex app signs in through magpie's gateway too: ChatGPT accounts added in magpie only serve magpie's models. The app has none of its ChatGPT chats, projects or Chrome control" },
 ];
 const fresh = () => ({
   agents: [{
@@ -89,6 +92,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(words.every(([, n]) => n), `every sentence has its ${lang}`);
         assert.match(words[2][1], /ChatGPT.*Chrome/, `magpie API says the app keeps its ChatGPT account, Chrome control too, in ${lang}`);
         assert.equal(words[1][0] === "Always ChatGPT", lang === "en", `"Always ChatGPT" has its ${lang}`);
+        assert.equal(words[3][0] === "magpie gateway", lang === "en", `"magpie gateway" has its ${lang}`);
         await page.locator(`${codex} .ag-link`).click();
         await page.locator(`${codex} .ag-exp`).waitFor();
         const square = page.locator(`${codex} .field[data-key="login"]`).first();
@@ -113,6 +117,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await way(0).click();
         await page.waitForFunction(() => !document.querySelector('.row.agent[data-id="codex"] .field.set[data-key="login"]'));
         assert.deepEqual(sets.at(-1), { agent: "codex", field: "login", value: "" });
+        await square.click();
+        await page.locator("#pop:not([hidden]) #list li").first().waitFor();
+        await way(3).click();
+        await page.waitForFunction(() => document.querySelector('.row.agent[data-id="codex"] .field.set[data-key="login"]'));
+        assert.deepEqual(sets.at(-1), { agent: "codex", field: "login", value: "gateway" });
+        await square.click();
+        await page.locator("#pop:not([hidden]) #list li").first().waitFor();
+        assert.equal(await page.locator("#pop #list li.cur .v").textContent(), words[3][0]);
         assert.deepEqual(errors, []);
       }
     });

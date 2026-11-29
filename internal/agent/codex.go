@@ -689,6 +689,13 @@ func codexIn(at place) *Agent {
 	// requires_openai_auth = false is never magpie's (it writes true or
 	// nothing): the user wrote it, to have the Codex app on magpie with no
 	// ChatGPT account of its own (蛋仔 on Discord), and it stays.
+	// gatewayLogin: the Codex app, too, signs in through magpie's gateway,
+	// never the ChatGPT account Codex's auth.json holds. A ChatGPT account
+	// added in magpie writes that file for a Codex signed in to nothing
+	// (addLogin), and requires_openai_auth then gave the app that account,
+	// where it had been on magpie's gateway (stonesfill on X): the accounts
+	// were meant only to serve magpie's models, from the pool
+	gatewayLogin := func() bool { return stashShared()[at.key("codex.login")] == codexGatewayLogin }
 	ownNoAuth := func() bool {
 		t, _ := edit.GetTOMLTable(path, "model_providers."+magpieID)
 		return t["requires_openai_auth"] == "false"
@@ -696,6 +703,10 @@ func codexIn(at place) *Agent {
 	openaiAuth := func() (want, known bool) {
 		if ownNoAuth() {
 			return false, false
+		}
+		// magpie gateway: no account for the app, whatever auth.json holds
+		if gatewayLogin() {
+			return false, true
 		}
 		signedIn, known := codexChatGPTKnown(dir)
 		if !known {
@@ -1431,8 +1442,9 @@ func codexIn(at place) *Agent {
 		return nil
 	}
 	// api: the user wants magpie as Codex's provider even while Codex is
-	// signed in to ChatGPT
-	api := func() bool { return stashShared()[at.key("codex.login")] == "api" }
+	// signed in to ChatGPT: magpie API, or magpie gateway, which is that
+	// with the Codex app on no ChatGPT account of its own (gatewayLogin)
+	api := func() bool { return codexAPILogin(stashShared()[at.key("codex.login")]) }
 	// outOn reports whether the Codex app holds the ChatGPT account Codex
 	// is signed in to (codexUsedUp), for magpie to become Codex's provider
 	// on model m while it does (#540): never with the sign-in kept on
@@ -2644,31 +2656,33 @@ func codexIn(at place) *Agent {
 				// room (requires_openai_auth, openaiAuth): Codex's
 				// getAuthStatus has no token for a provider without it, and
 				// the app lost its chats, projects and Chrome control
-				// (#1824, Qyburn3 on X). Kept in the stash, where set("")
-				// leaves it.
+				// (#1824, Qyburn3 on X); or magpie its provider with the
+				// app on no ChatGPT account (gateway), the accounts in
+				// magpie serving its models alone. Kept in the stash, where
+				// set("") leaves it.
 				Key: "login", Label: "sign-in", Quiet: true,
 				Get: func() string { return stashShared()[at.key("codex.login")] },
 				Set: func(v string) error {
-					if v != "" && v != "api" && v != "chatgpt" {
-						return fmt.Errorf("sign-in is api, chatgpt or empty (ChatGPT), not %q", v)
+					if v != "" && v != "api" && v != codexGatewayLogin && v != "chatgpt" {
+						return fmt.Errorf("sign-in is api, gateway, chatgpt or empty (ChatGPT), not %q", v)
 					}
 					stash(map[string]string{at.key("codex.login"): v})
 					m := get("model")
 					own := stashShared()[at.key("codex.out_own")]
 					switch {
-					case v != "api" && !out() && asProvider() && stashShared()[at.key("codex.out")] == "1" && own != "" &&
+					case !codexAPILogin(v) && !out() && asProvider() && stashShared()[at.key("codex.out")] == "1" && own != "" &&
 						(codexOwnOf(m) == own || m == stashShared()[at.key("codex.out_stand")]):
 						// ending a takeover (Keep on ChatGPT): put back the
 						// own model it replaced, whether codex/<model> or a
 						// stand-in model
 						return set(own)
-					case v != "api" && !out() && codexOwnOf(m) != "":
+					case !codexAPILogin(v) && !out() && codexOwnOf(m) != "":
 						// back beside the sign-in, Codex's own model goes to
 						// OpenAI itself again, not by a hop through magpie
 						return set(codexOwnOf(m))
 					case isMagpie(m):
 						return set(m)
-					case v == "api" && codexOwnViaMagpie(m) != "":
+					case codexAPILogin(v) && codexOwnViaMagpie(m) != "":
 						// magpie API on one of Codex's own models: wired as
 						// for magpie's, so its models are in Codex's picker
 						return set(m)
@@ -2683,6 +2697,7 @@ func codexIn(at place) *Agent {
 						{Value: "", Label: "ChatGPT", Note: "magpie's models join Codex's own; Codex stays signed in to ChatGPT, and while the Codex app blocks its account (out of allowance, no credits left) magpie is Codex's provider, so the app still sends"},
 						{Value: "chatgpt", Label: "Always ChatGPT", Note: "as ChatGPT, and kept so while the Codex app blocks its account: magpie never becomes Codex's provider. The Codex app may then send nothing till the account has room; Codex CLI goes on through magpie"},
 						{Value: "api", Label: "magpie API", Note: "magpie is Codex's provider, with magpie's models only; the Codex app keeps its ChatGPT account (its chats, projects and Chrome control) while the account has room"},
+						{Value: codexGatewayLogin, Label: "magpie gateway", Note: "magpie is Codex's provider, with magpie's models only, and the Codex app signs in through magpie's gateway too: ChatGPT accounts added in magpie only serve magpie's models. The app has none of its ChatGPT chats, projects or Chrome control"},
 					}
 				},
 			},
@@ -2714,6 +2729,14 @@ func codexIn(at place) *Agent {
 	a.move = func(from, to string) error { return codexMoveGateway(path, from, to) }
 	return a
 }
+
+// codexGatewayLogin is Codex's sign-in field set to magpie gateway: magpie
+// API with the Codex app on magpie's gateway rather than a ChatGPT account.
+const codexGatewayLogin = "gateway"
+
+// codexAPILogin is whether the sign-in field v has magpie as Codex's
+// provider whatever its sign-in: magpie API or magpie gateway.
+func codexAPILogin(v string) bool { return v == "api" || v == codexGatewayLogin }
 
 // ccSwitchOfficial is the provider id CC Switch 3.17 to 3.20 gave the
 // official ChatGPT account through its local proxy.
