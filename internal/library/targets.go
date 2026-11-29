@@ -726,6 +726,23 @@ func targetOf(a *agent.Agent) *Target {
 		t.MCP = &mcpFile{Path: filepath.Join(a.Dir, liveAgentMCP), Format: fmtLiveAgent}
 		t.Skills = filepath.Join(a.Dir, "skills")
 		t.Copy = true
+	case "pi-desktop":
+		// PI-Desktop's host reads its user-wide MCP servers, a file each,
+		// from servers and its skills from skills in $PI_DESKTOP_AGENTS_DIR,
+		// else ~/.agents, and puts ~/.pi/agent/AGENTS.md before a
+		// project's instructions in every session, that file alone
+		// (pidesktop.go). That is Pi's own file, shared with the pi target
+		// (instrOwner writes it once); while it isn't there and Pi reads a
+		// CLAUDE.md of the user's there, an AGENTS.md of magpie's would
+		// take its place in Pi, so PI-Desktop gets none.
+		if d, err := piDesktopAgentsDir(h); err == nil {
+			t.MCP = &mcpFile{Path: filepath.Join(d, "servers"), Format: fmtPIDesktop}
+			t.Skills = filepath.Join(d, "skills")
+		}
+		pd := filepath.Join(h, ".pi", "agent")
+		if own := firstThere(pd, "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"); filepath.Base(own) == "AGENTS.md" || filepath.Clean(agent.PiDir(h)) != pd {
+			t.Instructions = filepath.Join(pd, "AGENTS.md")
+		}
 	case "openclaw":
 		// OpenClaw keeps its MCP servers under mcp.servers in the
 		// openclaw.json magpie sets its model in (agent.openClawPaths),

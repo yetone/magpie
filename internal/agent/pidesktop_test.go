@@ -543,3 +543,65 @@ func TestPIDesktopRestart(t *testing.T) {
 		t.Fatalf("restartable: %+v", r)
 	}
 }
+
+// billion-context for PI-Desktop (connor_yang on Discord): bili has no
+// plugin for it, so magpie's row goes through bili's /bili/ prefix as
+// Hermes's provider does. A sync keeps the prefix, a port move brings the
+// row to the new port behind the same prefix, and "" puts it on the
+// gateway again.
+func TestPIDesktopThrough(t *testing.T) {
+	t.Setenv("MAGPIE_ADDR", "")
+	home := syncHome(t)
+	t.Setenv("PI_DESKTOP_DATA_DIR", "")
+	piDesktopOS = "linux"
+	t.Cleanup(func() { piDesktopOS = runtime.GOOS })
+	setPort(t, 3593)
+	dir := filepath.Join(home, ".pi-desktop")
+	piDesktopMake(t, dir)
+	a := piDesktop(home)
+	const lane = "http://127.0.0.1:8787/bili/"
+	if err := PIDesktopThrough(a, lane); err == nil {
+		t.Fatal("through before PI-Desktop is on magpie")
+	}
+	if err := a.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	gw := gateway.URL() + "/v1"
+	if err := PIDesktopThrough(a, lane); err != nil {
+		t.Fatal(err)
+	}
+	if u := PIDesktopURL(a); u != lane+gw {
+		t.Fatalf("url %q", u)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if u := PIDesktopURL(a); u != lane+gw {
+		t.Fatalf("after a sync: %q", u)
+	}
+	setPort(t, 3594)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if u, want := PIDesktopURL(a), lane+gateway.URL()+"/v1"; u != want || gateway.URL()+"/v1" == gw {
+		t.Fatalf("after the port moved: %q, want %q", u, want)
+	}
+	if err := PIDesktopThrough(a, ""); err != nil {
+		t.Fatal(err)
+	}
+	if u := PIDesktopURL(a); u != gateway.URL()+"/v1" {
+		t.Fatalf("off: %q", u)
+	}
+	// an address of the user's elsewhere is magpie's again on a sync,
+	// as before
+	piDesktopExec(t, dir, `UPDATE providers SET base_url = 'https://example.com/v1' WHERE id = ?`, piDesktopID)
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if u := PIDesktopURL(a); u != gateway.URL()+"/v1" {
+		t.Fatalf("after a sync from elsewhere: %q", u)
+	}
+	if PIDesktopThrough(piDesktop(home), "") != nil || PIDesktopThrough(&Agent{ID: "pi"}, "") == nil {
+		t.Fatal("through takes PI-Desktop alone")
+	}
+}

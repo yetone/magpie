@@ -35,7 +35,6 @@ var noLibrary = map[string]string{
 	"pencil":            "not looked at (#5897)",
 	"openpencil":        "not looked at (#5897)",
 	"newmax":            "not looked at (#5897)",
-	"pi-desktop":        "not looked at (#5897)",
 	"raycast":           "not looked at (#5897)",
 	"kirocrew":          "not looked at (#5897)",
 	"t3code":            "not looked at (#5897)",

@@ -142,13 +142,15 @@ func piDesktop(home string) *Agent {
 		if !on {
 			return piDesktopEdit(d, piDesktopUnwire)
 		}
-		return piDesktopEdit(d, piDesktopWire(piDesktopRowFor(gateway.URL())))
+		r := piDesktopRowFor(gateway.URL())
+		r.KeepPrefix = true
+		return piDesktopEdit(d, piDesktopWire(r))
 	}
 	wired := func() bool {
 		d, err := piDesktopDir(home)
 		return err == nil && piDesktopWired(d)
 	}
-	return &Agent{
+	a := &Agent{
 		ID: "pi-desktop", Name: "PI-Desktop", Icon: "pi-desktop",
 		Notice: func() string {
 			if wired() && Running(piDesktopProc...) {
@@ -186,6 +188,70 @@ func piDesktop(home string) *Agent {
 			},
 		}},
 	}
+	a.through = func(prefix string) error {
+		d, err := piDesktopDir(home)
+		if err != nil {
+			return err
+		}
+		if !piDesktopWired(d) {
+			return errors.New("PI-Desktop isn't on magpie")
+		}
+		r := piDesktopRowFor(gateway.URL())
+		r.BaseURL = prefix + r.BaseURL
+		return piDesktopEdit(d, piDesktopWire(r))
+	}
+	return a
+}
+
+// PIDesktopThrough points magpie's row in PI-Desktop's providers (a,
+// PI-Desktop) at the gateway through prefix, an address a local proxy
+// takes the gateway's after (billion-context's
+// http://127.0.0.1:8787/bili/), "" for the gateway itself. PI-Desktop must
+// be on magpie already. bili has no plugin for PI-Desktop, whose host
+// loads no Pi package (its extensions come from ~/.pi/agent/extensions,
+// trusted one by one); the row's base_url, an address PI-Desktop's own
+// Settings edits, takes bili's /bili/ prefix as any client's does. A sync
+// keeps it (KeepPrefix).
+func PIDesktopThrough(a *Agent, prefix string) error {
+	if a == nil || a.ID != "pi-desktop" || a.through == nil {
+		return fmt.Errorf("not PI-Desktop")
+	}
+	return a.through(prefix)
+}
+
+// PIDesktopURL is the base_url of magpie's row in PI-Desktop's providers
+// (a, PI-Desktop), "" without one.
+func PIDesktopURL(a *Agent) string {
+	if a == nil {
+		return ""
+	}
+	path := filepath.Join(a.Dir, "pi.sqlite")
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	db, closeDB, err := sessions.OpenUntouched(path)
+	if err != nil {
+		return ""
+	}
+	defer closeDB()
+	var base sql.NullString
+	if db.QueryRow(`SELECT base_url FROM providers WHERE id = ? AND owner_plugin_id IS NULL`, piDesktopID).Scan(&base) != nil {
+		return ""
+	}
+	return base.String
+}
+
+// piDesktopPrefix is the prefix the address v reaches base, the gateway's
+// /v1, behind: a local proxy's route on loopback before it
+// (PIDesktopThrough), or billion-context's lane before the gateway where
+// it was before its port moved; "" when v is the gateway itself or
+// anywhere else.
+func piDesktopPrefix(v, base string) string {
+	v = strings.TrimSuffix(strings.TrimSpace(v), "/")
+	if p, ok := strings.CutSuffix(v, base); ok && p != "" && loopbackWithPath(strings.TrimSuffix(p, "/")) {
+		return p
+	}
+	return biliToMagpie(v)
 }
 
 // piDesktopModel is a model of a provider row's config_json.models, as
@@ -206,6 +272,9 @@ type piDesktopRow struct {
 	BaseURL string
 	Key     string
 	Models  []piDesktopModel
+	// KeepPrefix keeps a prefix the row's address has before the
+	// gateway's (piDesktopPrefix) in front of BaseURL: a sync's
+	KeepPrefix bool
 }
 
 // piDesktopRowFor is magpie's row for a gateway at gw: its Chat
@@ -401,6 +470,9 @@ func piDesktopWire(want piDesktopRow) func(e *piDesktopTx, cur *piDesktopCur, ow
 			first = sql.NullString{String: want.Models[0].ID, Valid: true}
 		}
 		config := []byte(`{"models":` + string(models) + `}`)
+		if cur != nil && want.KeepPrefix {
+			want.BaseURL = piDesktopPrefix(cur.BaseURL.String, want.BaseURL) + want.BaseURL
+		}
 		if cur != nil {
 			raw := []byte(cur.Config)
 			if !json.Valid(raw) || !gjson.ParseBytes(raw).IsObject() {

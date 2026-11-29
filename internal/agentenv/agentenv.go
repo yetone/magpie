@@ -137,6 +137,9 @@ var Vars = []string{
 	"XDG_STATE_HOME",
 	// PI-Desktop's data folder, where Sessions reads its chat titles
 	"PI_DESKTOP_DATA_DIR",
+	// PI-Desktop's user-wide folder (~/.agents without it), its MCP
+	// servers and skills in it
+	"PI_DESKTOP_AGENTS_DIR",
 	// Mister Morph's config file
 	"MISTER_MORPH_CONFIG",
 	// T3 Code's base folder (its settings in userdata/)
