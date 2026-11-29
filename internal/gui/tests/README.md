@@ -2702,6 +2702,19 @@ every string has zh, ja and de. English and Chinese, Chromium and WebKit.
 node --test internal/gui/tests/ledger-protocol.test.cjs
 ```
 
+`ledger-badge-narrow.test.cjs` checks the badges under Usage › Requests'
+provider and account at 1400, 900, 700 and 420 wide (@moonnoon94237 on X,
+magpie web in Firefox): a long one too wide for the capped cell ends in an
+ellipsis inside it, with a letter left, and its tooltip starts with it
+whole; a short one stays whole; every badge keeps its height and nothing
+runs past the cell. magpie web and the app, every language, Chromium and
+WebKit, and Firefox with `BROWSER=firefox`. `MAGPIE_ASSETS` points it at
+older assets; `ARTIFACT_DIR` keeps a screenshot of each.
+
+```sh
+node --test internal/gui/tests/ledger-badge-narrow.test.cjs
+```
+
 `library-rtk-nohook.test.cjs` checks that an agent RTK has no hook for
 (DeepSeek Harness) is listed in Library › RTK with a No RTK hook tag saying
 why, and that its switch can't be turned on, while Pi's can. Grok Build's

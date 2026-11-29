@@ -4000,6 +4000,19 @@ function renderLedger() {
       k.title = t("magpie asked {api} to search the web for {agent}. The query is not kept, and it is not counted in any total.", { api: r.req || "—", agent: name });
       badges.append(k);
     }
+    // a badge too long for the capped cell ends in an ellipsis inside it
+    // (@moonnoon94237 on X: the cell's edge cut one mid-letter): its words
+    // go in a box of their own, which text-overflow reaches and a flex
+    // box's own words it doesn't, and its tooltip starts with them whole.
+    // Only a long one gives way: a short one cut down to its floor showed
+    // half a letter and no ellipsis, so it stays whole (a wide character
+    // counts an em, any other about six tenths)
+    for (const b of badges.children) {
+      const words = b.textContent;
+      b.replaceChildren(el("span", "src-t", words));
+      if ([...words].reduce((n, c) => n + (c >= "\u2e80" && c <= "\uffef" ? 1 : 0.6), 0) > 3) b.classList.add("src-long");
+      b.title = b.title && b.title !== words ? words + "\n" + b.title : words;
+    }
     if (badges.childElementCount) wc.append(badges);
     // the model sent is what the gateway sent the vendor: a session file has none
     // The log names a model, but does not capture the outbound HTTP request.

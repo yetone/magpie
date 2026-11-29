@@ -1925,7 +1925,7 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led .where-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .led .where-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .led .where-line > .ic { width: 14px; height: 14px; flex: none; }
-.led .source-badges { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 4px; }
+.led .source-badges { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 4px; min-width: 0; }
 .led .price-reference, .led .row-credits { font-size: 10px; color: var(--muted); }
 .led .cost { color: var(--green); }
 .led .cost.faint { color: var(--faint); }
@@ -1942,7 +1942,18 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led tr.gone .st .dot { background: var(--muted); }
 /* Source chips use identity/channel colors; latency alone uses traffic lights.
    Existing theme tokens keep these legible in both native color schemes. */
+/* the cell is capped: a long badge wider than the room left ends in an
+   ellipsis inside it and keeps its height, whole in its tooltip
+   (@moonnoon94237 on X: cut off mid-letter at the cell's edge). A short one
+   stays whole; a long one gives way down to a letter and its ellipsis, the
+   ones after the first before the first. Its share while they do is under a
+   hundredth of a pixel, so it isn't cut: at the same weight as theirs it
+   took a fraction, and Firefox drew its ellipsis over words that fit */
 .led .source-badges .src { flex: none; }
+.led .source-badges .src.src-long { flex: 0 100000 auto; min-width: 4em; }
+.led .source-badges .src.src-long:first-child { flex-shrink: 1; }
+.led .src-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.led .src.official::before { flex: none; }
 .led .src { --badge-ink: var(--tk-v); --badge-bg: color-mix(in srgb, var(--badge-ink) 10%, var(--card)); display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 550; line-height: 16px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--badge-ink) 19%, transparent); border-radius: 5px; color: var(--badge-ink); background: var(--badge-bg); vertical-align: 1px; }
 .led .src.official { --badge-ink: var(--tk-s); --badge-bg: color-mix(in srgb, var(--badge-ink) 7%, var(--card)); font-size: 9px; font-weight: 650; letter-spacing: .035em; }
 .led .src.official::before { content: ""; width: 6px; height: 3.5px; border-left: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-1px) rotate(-45deg); }
