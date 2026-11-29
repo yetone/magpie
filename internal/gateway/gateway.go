@@ -10055,8 +10055,8 @@ var valueRejectedForField = lazyre.New("(?i)['\"\\x60][^'\"\\x60]{0,64}['\"\\x60
 
 // unsupportedFieldList is a vendor naming one or more fields it won't take
 // after a colon: Poe's "This bot does not support these request fields:
-// google" (#7821).
-var unsupportedFieldList = lazyre.New("(?i)\\bdoes not support (?:this|these) (?:request )?(?:field|fields|parameter|parameters|property|properties|argument|arguments)\\s*:\\s*(['\"\\x60]?[a-z_]+['\"\\x60]?(?:\\s*,\\s*['\"\\x60]?[a-z_]+['\"\\x60]?)*)")
+// google" (#7821), or NVIDIA NIM's "Unsupported parameter(s)" (#6132).
+var unsupportedFieldList = lazyre.New("(?i)\\b(?:does not support (?:this|these) (?:request )?(?:field|fields|parameter|parameters|property|properties|argument|arguments)|unsupported parameter(?:s|\\(s\\)))\\s*:\\s*((?:['\"\\x60][a-z_]+['\"\\x60]|[a-z_]+)(?:\\s*,\\s*(?:['\"\\x60][a-z_]+['\"\\x60]|[a-z_]+))*)(?:\\s|$|[.;](?:\\s|$))")
 
 func unsupportedOptionalField(fault any, field string) bool {
 	switch v := fault.(type) {
@@ -10116,8 +10116,12 @@ func unsupportedOptionalField(fault any, field string) bool {
 				return true
 			}
 		}
-		for _, match := range unsupportedFieldList.FindAllStringSubmatch(v, -1) {
-			for f := range strings.SplitSeq(match[1], ",") {
+		for _, match := range unsupportedFieldList.FindAllStringSubmatchIndex(v, -1) {
+			// A named location concerns a nested field, not the root field.
+			if tail := strings.ToLower(strings.TrimSpace(v[match[1]:])); strings.HasPrefix(tail, "at ") {
+				continue
+			}
+			for f := range strings.SplitSeq(v[match[2]:match[3]], ",") {
 				if strings.Trim(strings.TrimSpace(f), "'\"`") == field {
 					return true
 				}
