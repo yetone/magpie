@@ -1506,6 +1506,16 @@ process. See `TestAnotherMagpiesUpdateRestartsThisOne`,
 [`update_follow_test.go`](../../internal/gui/update_follow_test.go), and
 `update-served-anew.test.cjs`.
 
+The page names the generated boot script `boot.js?v=<version>` (#7494,
+MRQC-st), so a reload after an update asks for the new version's address
+instead of reusing the previous version's file from the browser's memory
+cache, which kept `pageVersion` old and reloaded the page every few
+seconds. Its response stays `no-store`, with or without a version in the
+address, and the page's own scripts and styles keep their content hashes.
+`TestBootJSAddressFollowsVersion`,
+`TestBootJSAddressKeepsVersionAsOneQueryValue` and
+`TestVersionedBootJSKeepsNoStore` cover the address and the response.
+
 A Remote magpie follows this one's version too (nnlrl_75403 on Discord).
 `provider.KeepRemotesUpdated` (started with the updater, and by `magpie
 serve`) runs `UpdateRemotes` 30 s after start and hourly: a released

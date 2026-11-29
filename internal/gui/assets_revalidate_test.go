@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -113,10 +114,69 @@ func TestPageNamesItsFilesByContent(t *testing.T) {
 			t.Errorf("/%s: %d, %d bytes, want the file", want, rec.Code, rec.Body.Len())
 		}
 	}
-	if !strings.Contains(body, `src="boot.js"`) {
-		t.Error("boot.js is the API's, asked for afresh each time: it keeps its name")
+	if !strings.Contains(body, `src="boot.js?v=`+url.QueryEscape(Version)+`"`) {
+		t.Error("boot.js is the API's, named with the version serving it so a page reloading after an update asks for a new one")
 	}
 	if again := get("/", page.Header().Get("ETag")); again.Code != http.StatusNotModified {
 		t.Errorf("/ asked again with its ETag: %d, want 304", again.Code)
+	}
+}
+
+// A page left open when magpie updates itself asks for boot.js afresh on
+// its reload: the address carries the version now serving, which the
+// browser never held. Named like the page's own files by content, boot.js
+// kept one address across versions, and a browser answering the reload
+// from its memory cache with the old one gave the page the old pageVersion
+// again: servedAnew saw them differ and reloaded, every few seconds, until
+// a hard reload or a new tab.
+func TestBootJSAddressFollowsVersion(t *testing.T) {
+	was := Version
+	defer func() { Version = was }()
+	Version = "0.1.4667"
+	page := []byte(`<script src="boot.js"></script>`)
+	got := string(versionedPage(page))
+	if want := `src="boot.js?v=0.1.4667"`; !strings.Contains(got, want) {
+		t.Errorf("boot.js: %s, want %s", got, want)
+	}
+	Version = "0.1.4668"
+	if next := string(versionedPage(page)); next == got {
+		t.Errorf("boot.js still names %s after the version changed", next)
+	}
+}
+
+func TestBootJSAddressKeepsVersionAsOneQueryValue(t *testing.T) {
+	was := Version
+	t.Cleanup(func() { Version = was })
+	for _, version := range []string{"", "0.1.4668+local preview&x=1", `dev/branch?tag="preview"#fragment`} {
+		Version = version
+		page := string(versionedPage([]byte(`<script src="boot.js"></script>`)))
+		address := strings.TrimSuffix(strings.TrimPrefix(page, `<script src="`), `"></script>`)
+		u, err := url.Parse(address)
+		if err != nil {
+			t.Fatalf("version %q: %v", version, err)
+		}
+		if u.Path != "boot.js" || u.Fragment != "" || len(u.Query()) != 1 || u.Query().Get("v") != version || strings.ContainsAny(address, `"<>&`) {
+			t.Errorf("version %q escaped outside its query value: %s", version, page)
+		}
+	}
+}
+
+func TestVersionedBootJSKeepsNoStore(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	srv := webPageHandler(t, webHost{}, nil)
+	page := string(versionedPage([]byte(`<script src="boot.js"></script>`)))
+	address := "/" + strings.TrimSuffix(strings.TrimPrefix(page, `<script src="`), `"></script>`)
+	legacy := httptest.NewRecorder()
+	srv.ServeHTTP(legacy, httptest.NewRequest("GET", "/boot.js", nil))
+	req := httptest.NewRequest("GET", address, nil)
+	req.Header.Set("If-None-Match", `"old-boot"`)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("ETag") != "" || !bytes.Equal(rec.Body.Bytes(), legacy.Body.Bytes()) {
+		t.Fatalf("versioned boot: status=%d, headers=%v, same body=%v", rec.Code, rec.Header(), bytes.Equal(rec.Body.Bytes(), legacy.Body.Bytes()))
 	}
 }
