@@ -177,6 +177,36 @@ func TestReadSlices(t *testing.T) {
 	}
 }
 
+// read_slices sends a picture back to the built-in viewer instead of
+// standing in for it: the model looks at screenshots and mockups itself.
+// A GIF's bytes have no NUL to give it away, a .webp is known by name, and
+// an SVG is text.
+func TestReadSlicesImages(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"shot.png":  "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+		"anim.gif":  "GIF89a\x01\x01\x01\x01",
+		"hero.webp": "not much here",
+		"logo.svg":  "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n",
+		"blob.bin":  "a\x00b",
+	})
+	var files []map[string]any
+	for _, f := range []string{"shot.png", "anim.gif", "hero.webp", "logo.svg", "blob.bin"} {
+		files = append(files, map[string]any{"path": f})
+	}
+	out := mustCall(t, "read_slices", map[string]any{"cwd": dir, "files": files})
+	for _, f := range []string{"shot.png", "anim.gif", "hero.webp"} {
+		if !strings.Contains(out, "## "+f+"\nan image, ") || !strings.Contains(out, "built-in file viewer") {
+			t.Errorf("%s isn't sent to the viewer:\n%s", f, out)
+		}
+	}
+	if !strings.Contains(out, "## logo.svg (1 lines)\n1\t<svg") {
+		t.Errorf("the SVG wasn't read as text:\n%s", out)
+	}
+	if !strings.Contains(out, "## blob.bin\na binary file, 3 bytes") {
+		t.Errorf("a binary file is called something else:\n%s", out)
+	}
+}
+
 // The JS outliner lists declarations, not an if or a for that looks like a
 // method.
 func TestOutlineJS(t *testing.T) {

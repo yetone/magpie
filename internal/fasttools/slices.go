@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,6 +63,11 @@ func slice(dir string, f sliceReq) string {
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return "## " + name + "\nerror: " + err.Error()
+	}
+	if isImage(p, b) {
+		// these tools read text only: the model sees a picture through
+		// the built-in tool, never a stand-in for it
+		return fmt.Sprintf("## %s\nan image, %d bytes: open it with the built-in file viewer to see it", name, len(b))
 	}
 	if bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
 		return fmt.Sprintf("## %s\na binary file, %d bytes", name, len(b))
@@ -215,4 +221,17 @@ func cutOutline(l string) string {
 		l = l[:cut] + "…"
 	}
 	return l
+}
+
+// isImage says p is a picture: by its bytes, or by its name for a format
+// those don't tell (an SVG is text, and read as text).
+func isImage(p string, b []byte) bool {
+	if strings.HasPrefix(http.DetectContentType(b), "image/") {
+		return true
+	}
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif", ".heic", ".heif", ".tif", ".tiff":
+		return true
+	}
+	return false
 }

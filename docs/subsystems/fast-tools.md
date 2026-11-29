@@ -17,7 +17,10 @@ model, the gateway's or not.
     refuses the options that would have one write, run or page.
   - `read_slices`: up to 20 files' line ranges. A file over 250 lines comes
     as an outline first ([`slices.go`](../../internal/fasttools/slices.go),
-    `outliners`: line patterns per extension, not a parse).
+    `outliners`: line patterns per extension, not a parse). An image
+    (`isImage`, by its bytes or its name; an SVG is text) answers only that
+    the built-in file viewer shows it, so the model looks at screenshots and
+    mockups itself.
   - `apply_edits`: up to 100 edits across files, made in memory and written
     only when every one applies (`bestEffort` writes what applies). Each file
     goes through temp-and-rename, keeping its mode, its CRLF line ends and a
@@ -96,6 +99,10 @@ the mark is above 0 and plugin.json is there.
   runs on every magpie launch.
 - When `rules` or what `Write` writes changes, raise `rulesVersion` so `Keep`
   brings every user's plugin up to date.
+- The rules and the snapshot add a way of working; they never forbid or
+  hand off one of agy's own tools. A rule that kept the main model from
+  reading images (another Antigravity plugin's, reported on X on 11-28)
+  made its frontend work visibly worse, since it designed without seeing.
 
 ## Verification
 
