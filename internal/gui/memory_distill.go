@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
@@ -87,7 +88,18 @@ func distillAuto() string { return gateway.AutoVision() }
 // otherwise at the least the model supports, with room for its thinking
 // (gateway.WithSideEffort; RealZeroP27 on X, #6731).
 func distillComplete(ctx context.Context, model, effort, system, user string) (string, error) {
-	gw := served.Load()
+	return completeVia(served.Load(), ctx, model, effort, system, user)
+}
+
+// completeThrough is distillComplete through the gateway gw gives at
+// each request: `magpie serve`'s own, which isn't served.
+func completeThrough(gw func() *gateway.Server) memdistill.Complete {
+	return func(ctx context.Context, model, effort, system, user string) (string, error) {
+		return completeVia(gw(), ctx, model, effort, system, user)
+	}
+}
+
+func completeVia(gw *gateway.Server, ctx context.Context, model, effort, system, user string) (string, error) {
 	if gw == nil {
 		return "", errors.New("the gateway isn't served by this magpie")
 	}
@@ -145,10 +157,51 @@ func distillComplete(ctx context.Context, model, effort, system, user string) (s
 	return b.String(), nil
 }
 
-// keepDistilling reads conversations into memory while the backend runs:
-// a few minutes after start, then every hour.
-func keepDistilling(ctx context.Context) {
-	memdistill.Keep(ctx, 5*time.Minute, time.Hour, distillAuto, distillComplete)
+// keepDistilling reads conversations into memory while ctx lasts, a few
+// minutes after start and then every hour, through the gateway gw gives,
+// and only while it gives one (memdistill.Keep's serves); retention and
+// the nightly tidy go with it.
+func keepDistilling(ctx context.Context, gw func() *gateway.Server) {
+	memdistill.Keep(ctx, MemoryFirst, time.Hour, distillAuto, completeThrough(gw), func() bool { return gw() != nil })
+}
+
+// MemoryFirst is how long after a backend starts memory is first kept; a
+// variable for tests.
+var MemoryFirst = 5 * time.Minute
+
+// memoryKept is closed once the memory workers the backend started
+// (startBackend) have returned; a variable for tests.
+var memoryKept <-chan struct{}
+
+// keepMemory keeps memory while ctx lasts, as every backend does, the
+// app's, magpie web's and magpie serve's alike: conversations read, the
+// nightly tidy and retention (keepDistilling), and the memories read for
+// search by meaning (keepEmbedding). Before, only the app started them,
+// so a headless magpie web or magpie serve never read a conversation,
+// tidied, pruned or read a memory for search by meaning on its own
+// (#7399, #6113). gw gives the gateway this process serves, nil while
+// another magpie has it. The channel is closed once both have returned,
+// after ctx ends.
+func keepMemory(ctx context.Context, gw func() *gateway.Server) <-chan struct{} {
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		keepDistilling(ctx, gw)
+	}()
+	go func() {
+		defer wg.Done()
+		keepEmbedding(ctx)
+	}()
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	return done
+}
+
+// KeepMemory is keepMemory for `magpie serve`, which serves gw itself
+// without the app's backend.
+func KeepMemory(ctx context.Context, gw *gateway.Server) <-chan struct{} {
+	return keepMemory(ctx, func() *gateway.Server { return gw })
 }
 
 // distillNow reads every conversation due in the background, for the

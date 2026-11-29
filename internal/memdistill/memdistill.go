@@ -675,8 +675,12 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their string) in
 // Keep runs Run first after first, then every interval, until ctx ends,
 // and Dream after it when one is due (Dreams); auto gives the automatic
 // model at each run. Each tick applies memory's retention first
-// (memory.Prune), distilling on or off.
-func Keep(ctx context.Context, first, interval time.Duration, auto func() string, complete Complete) {
+// (memory.Prune), distilling on or off. serves, when not nil, says
+// whether complete can be sent anything now: a magpie beside the one
+// serving the gateway leaves the reading and the tidy to that one, which
+// runs Keep too, rather than writing its own failure into distill.json
+// every hour (#7399).
+func Keep(ctx context.Context, first, interval time.Duration, auto func() string, complete Complete, serves func() bool) {
 	t := time.NewTimer(first)
 	defer t.Stop()
 	for {
@@ -690,6 +694,9 @@ func Keep(ctx context.Context, first, interval time.Duration, auto func() string
 		// by agents leave candidates and archived ones too
 		if _, err := memory.Prune(); err != nil {
 			log.Println("memory: retention:", err)
+		}
+		if serves != nil && !serves() {
+			continue
 		}
 		// switched off (the default): nothing to read, nor a model to
 		// ask. auto picks one from every provider's models, and that

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -541,7 +542,7 @@ func TestKeepOffAsksNoModel(t *testing.T) {
 			default:
 			}
 			return "m/x"
-		}, nil)
+		}, nil, nil)
 	}()
 	// a hundred rounds, at least, of 1ms each while off
 	select {
@@ -552,5 +553,67 @@ func TestKeepOffAsksNoModel(t *testing.T) {
 	if _, err := change(func(s *State) { s.On = true }); err != nil {
 		t.Fatal(err)
 	}
+	<-asked // the round after, waited on and not timed
+}
+
+// A magpie that doesn't serve the gateway (the app beside the service,
+// magpie web beside the app) leaves reading and tidying to the one that
+// does: switched on, its rounds ask no model and write no run into
+// distill.json, where the Memory tab would show its failure. Once it
+// serves the gateway, the next round reads (#7399).
+func TestKeepReadsOnlyWhereTheGatewayIsServed(t *testing.T) {
+	newSandbox(t)
+	if _, err := change(func(s *State) { s.On = true }); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	asked := make(chan struct{}, 1)
+	rounds := make(chan struct{})
+	var serving atomic.Bool
+	done := make(chan struct{})
+	t.Cleanup(func() { cancel(); <-done })
+	go func() {
+		defer close(done)
+		Keep(ctx, time.Millisecond, time.Millisecond, func() string {
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
+			return ""
+		}, nil, func() bool {
+			s := serving.Load()
+			select {
+			case rounds <- struct{}{}:
+			case <-ctx.Done():
+			}
+			return s
+		})
+	}()
+	// twenty rounds counted, not timed, without the gateway served here
+	for range 20 {
+		select {
+		case <-rounds:
+		case <-asked:
+			t.Fatal("not serving the gateway, it asked for a model")
+		}
+	}
+	select {
+	case <-asked:
+		t.Fatal("not serving the gateway, it asked for a model")
+	default:
+	}
+	if st, err := Load(); err != nil || !st.Last.IsZero() || st.Error != "" {
+		t.Fatalf("not serving the gateway, a run was written: %+v %v", st, err)
+	}
+	serving.Store(true)
+	go func() {
+		for {
+			select {
+			case <-rounds:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	<-asked // the round after, waited on and not timed
 }

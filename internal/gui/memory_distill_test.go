@@ -50,6 +50,12 @@ func TestDistillCompleteThroughGateway(t *testing.T) {
 		t.Fatalf("no gateway: %v", err)
 	}
 	gw := gateway.New()
+	// magpie serve's gateway, which isn't served: through it, as given
+	// (#7399)
+	if reply, err := completeThrough(func() *gateway.Server { return gw })(context.Background(), "dt/m1", "", "sys", "conv"); err != nil || reply != `[{"text":"Likes tabs"}]` {
+		t.Fatalf("through magpie serve's gateway: %q %v", reply, err)
+	}
+	gw = gateway.New()
 	served.Store(gw)
 
 	reply, err := distillComplete(context.Background(), "dt/m1", "", "Write down what lasts.", "Conversation:\n\nUser: use tabs")

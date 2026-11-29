@@ -67,6 +67,10 @@ func startBackend() (gw *gateway.Server) {
 	// the compactions magpie made in Codex's threads written as Codex's
 	// own, so a thread goes on when Codex talks to OpenAI itself
 	go agent.KeepCodexRolloutsPortable(backendCtx)
+	// memory kept here as the app keeps it, magpie web's and magpie serve
+	// --web's backend too (#7399): read from conversations by the one
+	// serving the gateway
+	memoryKept = keepMemory(backendCtx, served.Load)
 	// Model lists are fetched, never compiled in: whatever the agents can see
 	// comes from the models.dev catalog plus each vendor's own /models answer.
 	// Keep both halves warm without making the user click anything.

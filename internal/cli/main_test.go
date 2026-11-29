@@ -30,6 +30,14 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	// With MAGPIE_CLI_TEST_SERVE_MEMORY set, it is `magpie serve`
+	// keeping memory (serve_memory_test.go).
+	if os.Getenv(serveMemoryEnv) != "" {
+		if os.Getenv(testenv.Marker) == "" {
+			os.Exit(2)
+		}
+		os.Exit(serveMemoryChild())
+	}
 	// With MAGPIE_CLI_TEST_HOST_EXIT set, it starts a plugin host and
 	// ends as magpie does (plugin_host_exit_cli_test.go).
 	if how := os.Getenv(hostExitEnv); how != "" {
