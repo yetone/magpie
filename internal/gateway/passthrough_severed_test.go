@@ -46,12 +46,13 @@ func TestPassthroughStreamSeveredUpstream(t *testing.T) {
 	}
 }
 
-// One the upstream ended cleanly but short of its last event is as broken.
+// One the upstream ended cleanly but short of its last event is as broken,
+// unless it was capped at a short probe's worth (endsAtProbeCap)
 func TestPassthroughStreamEndsShort(t *testing.T) {
 	fresh(t)
 	f := &fake{reply: anthropicStart + anthropicText}
 	setup(t, "anthropic", f)
-	code, body := postMessages(t, `{"model":"fake/m1","stream":true,"max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`)
+	code, body := postMessages(t, `{"model":"fake/m1","stream":true,"max_tokens":2048,"messages":[{"role":"user","content":"hi"}]}`)
 	if code != 200 || !strings.Contains(body, "event: error") {
 		t.Fatalf("a stream cut short ended without an error event: %d %s", code, body)
 	}

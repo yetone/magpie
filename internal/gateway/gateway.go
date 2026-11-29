@@ -7460,11 +7460,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// a reply cut at its length that said nothing is a void to fail at
 	// once, unless it was asked for little (#2972)
 	capped := 0
-	if proto == provider.Chat {
+	if proto == provider.Chat || proto == provider.Anthropic {
 		capped = int(gjson.GetBytes(body, "max_tokens").Int())
-		if capped == 0 {
+		if capped == 0 && proto == provider.Chat {
 			capped = int(gjson.GetBytes(body, "max_completion_tokens").Int())
 		}
+	} else if proto == provider.Responses {
+		capped = int(gjson.GetBytes(body, "max_output_tokens").Int())
 	}
 	// a relay's effort family goes as the id of the effort asked
 	// (effort_variants.go); any other model as magpie knows it
@@ -8371,6 +8373,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	f, _ := w.(http.Flusher)
 	sniff := newSniffer(proto, res.Header.Get("Content-Type"))
+	if sse && gather == nil && endsAtProbeCap(proto, capped, true) {
+		sniff.probe = &probeTail{proto: proto}
+	}
 	defer func() { u.add(sniff.usage().advisedAs(advisor)) }()
 	var tidy *chatTidy
 	if proto == provider.Chat && sse {
@@ -8828,6 +8833,22 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		}
 		status, msg := gather.finish(client, p, sse, cut, sniff.failed)
 		return status, msg, true
+	}
+	if sniff.probe != nil && !sniff.ended && sniff.failed == "" && sniff.u.Stop == "" &&
+		(rerr == nil || rerr == io.EOF) && r.Context().Err() == nil {
+		next := sniff.resp.next
+		if rc, ok := written.(*responsesTextCalls); ok && int64(rc.seq) >= next {
+			next = int64(rc.seq) + 1
+		}
+		if tail := sniff.probe.end(next, sniff.u); len(tail) > 0 {
+			dropHalf()
+			w.Write(append(apart(), tail...))
+			if f != nil {
+				f.Flush()
+			}
+			sniff.u.Stop = "length"
+			return res.StatusCode, "", true
+		}
 	}
 	if proto == provider.Chat && sse && sniff.failed == "" && sniff.u.Stop == "" && sniff.tail.void() &&
 		(sniff.tail.usage || !saysItsEnd(p, proto, upstream)) &&

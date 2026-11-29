@@ -36,6 +36,8 @@ type usageSniffer struct {
 	// resp: the Responses stream's own response, as far as it went: what
 	// a response.failed magpie ends it with carries (streamFailure)
 	resp respTail
+	// probe: the native tail of a reply asked for a short probe's worth
+	probe *probeTail
 	// prompt: the reply's prompt as one count, on a wire that counts it
 	// on more than one chunk (promptCount)
 	prompt promptCount
@@ -74,6 +76,9 @@ func (s *usageSniffer) write(b []byte) {
 		s.buf = s.buf[i+1:]
 	}
 	if len(s.buf) > 1<<20 { // a runaway line is not one we can use
+		if s.probe != nil {
+			s.probe.invalid = true
+		}
 		s.buf = nil
 		s.data = nil
 	}
@@ -83,6 +88,9 @@ func (s *usageSniffer) line(line []byte) {
 	if len(line) == 0 {
 		s.flushEvent()
 		return
+	}
+	if s.probe != nil && bytes.HasPrefix(line, []byte("event:")) {
+		s.probe.named = true
 	}
 	if rest, ok := bytes.CutPrefix(line, []byte("event:")); ok && lastEvent(string(bytes.TrimSpace(rest))) {
 		s.ended = true // the name says so even when the data is too big to read
@@ -94,6 +102,9 @@ func (s *usageSniffer) line(line []byte) {
 	if rest, ok := bytes.CutPrefix(line, []byte("data:")); ok {
 		rest = bytes.TrimPrefix(rest, []byte{' '})
 		if len(s.data)+len(rest)+1 > 1<<20 {
+			if s.probe != nil {
+				s.probe.invalid = true
+			}
 			s.data = nil // never let an unbounded event accumulate
 			return
 		}
@@ -117,6 +128,9 @@ func (s *usageSniffer) flushEvent() {
 }
 
 func (s *usageSniffer) parse(b []byte) {
+	if s.probe != nil {
+		s.probe.see(b)
+	}
 	if s.sse && string(b) == "[DONE]" {
 		s.ended = true
 		return
