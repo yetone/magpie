@@ -2633,6 +2633,15 @@ switch, so magpie refuses, naming what is running, and changes nothing.
 agy started with a Gemini API key or Vertex AI in its environment isn't
 switched. The warm-up sends nothing on these accounts.
 
+These calls go straight to Google, not through magpie, so they are under
+Usage › Requests › Not through magpie, read from agy's and the app's own
+session files with their models and tokens. magpie notes each switch it
+makes in `agy-switches.jsonl` in its folder, and a call made after one
+shows the account agy was on then, with Antigravity CLI as its provider
+(Q_in_Atl on X). A call from before magpie's first switch, after agy was
+signed in to another account by hand, or from the Insiders app or a T3
+Code profile (each on a sign-in of its own) still says Local session.
+
 Switching is by hand unless you turn on *Switch agy's account
 automatically*, shown under the tick once it is on (or `magpie accounts
 auto-switch agy-cli on`). Then, when the account agy is on has used its

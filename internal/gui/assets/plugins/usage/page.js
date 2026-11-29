@@ -2294,12 +2294,16 @@ function ledDetail(r) {
   add("Requested", r.req);
   {
     const local = r.source === "log";
-    const where = local ? (r.session_account || r.session_provider || t("Local session"))
+    // agy's own call on the sign-in magpie switched it to: the account
+    // and provider are magpie's record, not the file's
+    const where = r.signed_in ? t(r.signed_in.name)
+      : local ? (r.session_account || r.session_provider || t("Local session"))
       : [r.providerName && t(r.providerName), r.host].filter(Boolean).join(" · ");
     add("Provider", where);
   }
   // the subscription account that answered, or the key it was sent with
   if (r.source !== "log") add("Account", r.providerAccount || r.providerKeyName);
+  else if (r.signed_in) add("Account", r.session_account);
   // the id it went out under, when another than the model's (a variant a
   // plugin picked for the effort, a name set upstream): the model's on hover
   add("Sent", r.wire || r.model, r.wire ? "led-wire" : "", r.wire ? r.model + " → " + r.wire : "");
@@ -2395,13 +2399,13 @@ function ledDetail(r) {
   }
   if (r.reasoning) add("Reasoning tokens", ledNum(r.reasoning));
   if (r.session_provider) add("Recorded provider ID", r.session_provider);
-  if (r.session_account) add("Session account", r.session_account);
+  if (r.session_account && !r.signed_in) add("Session account", r.session_account);
   if (r.source === "log" && r.session_account && r.session_official_login) add("Login method", t("Official login"));
   if (r.pricing_model) add("API price reference", r.pricing_model);
   // with the archive on, a request it has no copy of says so: from before
   // it was on, or not through the gateway
   if (!r.archive && !r.computer && (providers?.gateway?.archive?.on ?? state.settings?.requestArchive)) add("Request archive", t("Not archived"), "muted");
-  if (r.source === "log") add("Data source", t("Read from the agent's session file. The account is shown only when local metadata identifies it; no service provider is inferred."), "muted");
+  if (r.source === "log") add("Data source", t(r.signed_in ? "Read from the agent's session file. The account is the one magpie had signed agy in to when the call was made; the call went straight to Google, not through magpie." : "Read from the agent's session file. The account is shown only when local metadata identifies it; no service provider is inferred."), "muted");
   const detail = el("div", "led-detail");
   const box = el("div", "led-box");
   box.append(dl.childElementCount ? dl : el("span", "faint", t("Nothing more was kept of this request")));
@@ -4017,11 +4021,13 @@ function renderLedger() {
       : search ? [r.providerName && t(r.providerName), r.host, r.providerKeyName].filter(Boolean).join(" · ") || "—"
       : t(r.providerName) + (r.host ? " · " + r.host : "");
     // the provider's logo before its name, as on the Routing page (Jiabubu
-    // on Discord); a session file's record names none for sure
-    const face = !local && providers.find((p) => p.id === r.provider);
+    // on Discord); a session file's record names none for sure, but
+    // agy's own call on the sign-in magpie switched it to is that
+    // provider's (signed_in)
+    const face = r.signed_in || (!local && providers.find((p) => p.id === r.provider));
     const line = el("div", "where-line");
     line.append(...(face ? [icon(face.icon || "generic")] : []), el("div", "where-name", where));
-    const wc = td(line, "where", where);
+    const wc = td(line, "where", r.signed_in ? t(r.signed_in.name) + " · " + where : where);
     const badges = el("div", "source-badges");
     if (local && r.session_account && r.session_official_login) {
       const badge = el("span", "src official", t("OFFICIAL"));
@@ -4042,7 +4048,8 @@ function renderLedger() {
     // that: a row whose name already says it has nothing to add
     if (local && (r.session_account || r.session_provider)) {
       const k = el("span", "src local", t("Local session"));
-      k.title = r.session_provider
+      k.title = r.signed_in ? t("Read from the agent's session file. The account is the one magpie had signed agy in to when the call was made; the call went straight to Google, not through magpie.")
+        : r.session_provider
         ? t("Read from the agent's session file, which names the provider it was set up to call. The name shown is that record, not a route magpie saw.")
         : t("Read from the agent's session file. The account is shown only when local metadata identifies it; no service provider is inferred.");
       badges.append(k);

@@ -206,6 +206,10 @@ func TestAgySwitchTradesSignIns(t *testing.T) {
 	if at := AgySwitchedAt(); time.Since(at) > time.Minute {
 		t.Fatalf("AgySwitchedAt = %v", at)
 	}
+	// Usage names agy's own calls by the record (Q_in_Atl on X)
+	if sw, err := AgySwitches(); err != nil || len(sw) != 1 || sw[0].From != "a@x.com" || sw[0].To != "b@x.com" || time.Since(sw[0].At) > time.Minute {
+		t.Fatalf("the record of switches: %+v, %v", sw, err)
+	}
 
 	// and back: a's refresh token is its own, which this Google refuses,
 	// but its access token has an hour to run
@@ -224,6 +228,19 @@ func TestAgySwitchTradesSignIns(t *testing.T) {
 	}
 	if got := agyFirst(t); got != "a@x.com" {
 		t.Fatalf("first is %q after switching back", got)
+	}
+	sw, err := AgySwitches()
+	if err != nil || len(sw) != 2 || sw[1].From != "b@x.com" || sw[1].To != "a@x.com" || sw[1].At.Before(sw[0].At) {
+		t.Fatalf("the record of switches: %+v, %v", sw, err)
+	}
+	if got := AgySignedInAt(sw, sw[1].At.Add(-time.Nanosecond)); got != "b@x.com" {
+		t.Fatalf("between the switches agy was on %q, want b@x.com", got)
+	}
+	if got := AgySignedInAt(sw, time.Now()); got != "a@x.com" {
+		t.Fatalf("since the switch back agy is on %q, want a@x.com", got)
+	}
+	if fi, err := os.Stat(agySwitchesPath()); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+		t.Fatalf("the record: %v, %v", fi, err)
 	}
 }
 
@@ -345,6 +362,9 @@ func TestAgySwitchRefusals(t *testing.T) {
 			if !AgySwitchedAt().IsZero() {
 				t.Fatal("a refused switch was recorded")
 			}
+			if sw, err := AgySwitches(); err != nil || len(sw) != 0 {
+				t.Fatalf("a refused switch is in the record of switches: %+v, %v", sw, err)
+			}
 		})
 	}
 }
@@ -365,6 +385,9 @@ func TestAgySwitchOffLeavesKeyring(t *testing.T) {
 	}
 	if len(w.kr.writes) != 0 || w.kr.value != was || w.google.Load() != 0 {
 		t.Fatalf("the keyring was written: %v", w.kr.writes)
+	}
+	if sw, _ := AgySwitches(); len(sw) != 0 {
+		t.Fatalf("a pick that left the keyring is in the record of switches: %+v", sw)
 	}
 	if got := agyFirst(t); got != "b@x.com" {
 		t.Fatalf("first is %q", got)

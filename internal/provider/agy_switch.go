@@ -316,6 +316,7 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 			log.Printf("agy: putting back the sign-in agy had: %v (a copy is in %s)", err, agyBackupPath())
 		}
 	}
+	at := time.Now().UTC()
 	if err := kr.Write(fresh); err != nil {
 		putBack()
 		return fmt.Errorf("%s didn't take %s's sign-in: %w", kr.Where(), user, err)
@@ -338,6 +339,11 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 		return err
 	}
 	_ = writePrivateQuiet(agySwitchedPath(), []byte(time.Now().UTC().Format(time.RFC3339Nano)))
+	// with no line for this switch, the next one finds agy on an account
+	// the record doesn't know, and the calls between go unnamed
+	if err := noteAgySwitch(AgySwitch{At: at, From: old.Email, To: want.Email}); err != nil {
+		log.Printf("agy: noting the switch for Usage: %v", err)
+	}
 	log.Printf("agy: signed in to %s (was %s)", want.Email, firstNonEmpty(old.Email, "no one"))
 	return nil
 }

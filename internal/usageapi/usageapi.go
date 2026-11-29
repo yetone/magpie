@@ -298,6 +298,10 @@ type Row struct {
 	// Canceled: its agent canceled it before it was answered
 	// (usage.Record.Canceled), which the page shows as no failure
 	Canceled bool `json:"canceled,omitempty"`
+	// SignedIn is the provider whose sign-in agy's own call was made on,
+	// when magpie's record of its switches names the account
+	// (SessionAccount) the call was made on (agySignedIn)
+	SignedIn *Named `json:"signed_in,omitempty"`
 }
 
 // ModelSpeed is a usage.ModelSpeed with the name the page shows the model by.
@@ -415,11 +419,12 @@ type namer struct {
 	// pub: a group magpie found is named as agents pick it, auto/<model>;
 	// the ledger keeps group/auto-<slug> (provider.CanonicalRef)
 	pub func(string) string
+	agy agySignIns
 }
 
 func newNamer() namer {
 	all := provider.All()
-	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs()}
+	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs(), agy: readAgySignIns()}
 	for _, pr := range all {
 		if pr.Account != nil {
 			n.access[pr.ID] = "subscription"
@@ -458,6 +463,7 @@ func (n namer) row(r usage.Row, callerLabels, computerNames map[string]string) R
 			lr.ComputerName = r.Computer
 		}
 	}
+	n.agySignedIn(&lr)
 	return lr
 }
 
