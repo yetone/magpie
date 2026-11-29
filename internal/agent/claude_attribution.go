@@ -22,6 +22,9 @@ const (
 type ClaudeSettings struct {
 	path   string
 	distro *distro
+	// id is the install's agent id when it isn't this computer's Claude
+	// Code (claude@wsl:<distro>), which its stash keys go under
+	id string
 }
 
 func (a *Agent) ClaudeSettings() (*ClaudeSettings, error) {
