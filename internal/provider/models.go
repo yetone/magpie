@@ -104,7 +104,11 @@ func (p Provider) available() []catalog.Model {
 		// glm-5-turbo, beside ZCode's)
 		// a relay's ids of one model at each effort as that model, with
 		// those efforts (effort_variants.go)
-		return catalog.Named(p.foldEffortVariants(catalog.Decorate(live, known)))
+		out := catalog.Decorate(live, known)
+		if p.synthetic() {
+			catalog.KeepListedLevels(out, live)
+		}
+		return catalog.Named(p.foldEffortVariants(out))
 	}
 	if p.IsAzure() {
 		// an Azure resource serves its deployments alone, named as the
@@ -4744,4 +4748,10 @@ func DropContext(p Provider, model string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// synthetic says p is Synthetic's own API, whose list's levels are kept
+// over the catalog's (catalog.KeepListedLevels, #7430).
+func (p Provider) synthetic() bool {
+	return catalog.SyntheticAPI(p.Chat) || catalog.SyntheticAPI(p.Responses) || catalog.SyntheticAPI(p.Anthropic)
 }
