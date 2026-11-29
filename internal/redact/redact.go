@@ -226,6 +226,23 @@ var rules = append([]rule{
 	{kind: "API_KEY", re: lazyre.New(`ark-[A-Za-z0-9][A-Za-z0-9_-]{15,}`), markers: []string{"ark-"}, bound: tokenCh, ok: secretValue},
 	{kind: "API_KEY", re: lazyre.New(`(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|glpat-[A-Za-z0-9_-]{20,})`), markers: []string{"gh", "github_pat_", "glpat-"}, bound: tokenCh},
 	{kind: "API_KEY", re: lazyre.New(`AIza[0-9A-Za-z_-]{35}`), markers: []string{"AIza"}, bound: tokenCh},
+	// Google's OAuth tokens, where a CLI, an env file or a message writes
+	// them with no field's name around them: an access token begins ya29.,
+	// a refresh token 1//0, and both go on as base64url
+	// (developers.google.com/identity/protocols/oauth2). One a service
+	// account or a federated identity is issued has a dot in the middle
+	// (ya29.c.<base64url>), so a dot may be inside the match; the last
+	// character never is, which leaves a sentence's full stop alone.
+	// Under a JSON field named access_token or refresh_token secretNames
+	// catches them already.
+	{kind: "TOKEN", re: lazyre.New(`ya29\.[A-Za-z0-9_.-]{19,}[A-Za-z0-9_-]`), markers: []string{"ya29."}, bound: tokenCh},
+	{kind: "TOKEN", re: lazyre.New(`(?:^|[^A-Za-z0-9_:/.-])(1//0[A-Za-z0-9_-]{20,})`), markers: []string{"1//0"}, bound: tokenCh},
+	// AWS IAM Identity Center (SSO) and Builder ID issue OIDC tokens a Kiro
+	// sign-in carries too: an access token begins aoaAAAA, a refresh token
+	// aorAAAA, then base64url (docs.aws.amazon.com/singlesignon/latest/OIDCAPIReference).
+	// A client sometimes prints its client secret after the token, with a
+	// colon.
+	{kind: "TOKEN", re: lazyre.New(`ao[ar]A{4}[A-Za-z0-9_-]{40,}(?::[A-Za-z0-9+/=]{20,})?`), markers: []string{"aoaAAAA", "aorAAAA"}, bound: tokenCh},
 	{kind: "API_KEY", re: lazyre.New(`xox[abposr]-[0-9A-Za-z-]{10,}`), markers: []string{"xox"}, bound: tokenCh},
 	{kind: "API_KEY", re: lazyre.New(`(?:sk|rk)_live_[0-9A-Za-z]{20,}`), markers: []string{"_live_"}, bound: tokenCh},
 	{kind: "API_KEY", re: lazyre.New(`(?:AKIA|ASIA)[0-9A-Z]{16}`), markers: []string{"AKIA", "ASIA"}, bound: alnum},
