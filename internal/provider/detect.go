@@ -96,6 +96,9 @@ func (p Provider) Detect(ctx context.Context, base, model string, picked ...stri
 		if len(ids) == 0 {
 			ids = q.detectModels(ctx)
 		}
+		// cheapest first, so each endpoint asks the cheapest model made
+		// for it, not the first a relay lists (byProbeCost)
+		ids = q.idsByProbeCost(ids)
 	}
 	out := make([]Detection, len(detectProtocols))
 	var wg sync.WaitGroup
@@ -341,10 +344,38 @@ func (p Provider) detectModels(ctx context.Context) []string {
 	return ids
 }
 
+// idsByProbeCost is ids in byProbeCost's order, each read as p lists it
+// (for its vendor's free word), else by its id alone.
+func (p Provider) idsByProbeCost(ids []string) []string {
+	if len(ids) < 2 {
+		return ids
+	}
+	listed := map[string]catalog.Model{}
+	for _, m := range p.Available() {
+		if _, ok := listed[m.ID]; !ok {
+			listed[m.ID] = m
+		}
+	}
+	ms := make([]catalog.Model, len(ids))
+	for i, id := range ids {
+		if m, ok := listed[id]; ok {
+			ms[i] = m
+		} else {
+			ms[i] = catalog.Model{ID: id}
+		}
+	}
+	out := make([]string, len(ms))
+	for i, m := range p.byProbeCost(ms) {
+		out[i] = m.ID
+	}
+	return out
+}
+
 // detectModel is the model of ids to ask proto for: one made for it — a
 // Claude model on Anthropic's, an OpenAI one on Responses, a Gemini one on
 // Gemini's, any other on Chat — else the first that chats, else, on Chat,
-// an embedding or rerank model.
+// an embedding or rerank model. Detect gives ids cheapest first
+// (idsByProbeCost), so the first of each is the cheapest.
 func detectModel(ids []string, proto Protocol) string {
 	made := func(id string) bool {
 		switch proto {

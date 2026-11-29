@@ -346,9 +346,10 @@ func TestZenPublicTestAsksFreeModels(t *testing.T) {
 	if _, ok := got[Gemini]; ok {
 		t.Errorf("Gemini tried with public: %+v", got[Gemini])
 	}
-	// a Zen key of the user's own is still asked for paid models
+	// a Zen key of the user's own is still asked for paid models: on
+	// Messages the cheapest Claude Zen lists (byProbeCost), not the first
 	q.Key = "sk-own"
-	if m := q.testModel(*q, Anthropic); m != "claude-fable-5" {
+	if m := q.testModel(*q, Anthropic); m != "claude-haiku-5-5" {
 		t.Errorf("own key's Messages model %q", m)
 	}
 	if m := q.testModel(*q, Responses); m == "big-pickle" {
