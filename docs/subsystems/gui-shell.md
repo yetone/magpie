@@ -346,6 +346,16 @@ missing or over a minute old), never `?asked=1`. A kept day's list shows
 none, since those requests were weighed by readings long gone. See
 `routing-account-windows.test.cjs`.
 
+A live key or provider row shows the balance already read for its Usage
+card (#7466, WangHunter). The row takes the card of its provider whose
+key name is the same, exactly and once, or the provider's only balance
+card when that one names no key. Duplicate names, another key's card,
+remote cards and plan cards are never taken as a key's balance. The
+line's tooltip has the balance's parts, when it was read and any error
+reading it, and the heading's refresh reads these balances with the
+subscription windows, in the same allowance read. See `routing-
+balances.test.cjs`.
+
 A Claude (or Codex) joined over the network, a Remote magpie provider's
 row, shows the windows of the accounts signed in on that computer the same
 way (`remoteWinsOf` in `client.js`): the Usage page's cards with `from`
@@ -359,10 +369,11 @@ with the reason on hover, never a figure and never nothing; a remote that
 holds this computer's key tells why the same way (`errRemoteHeld`). See `routing-remote-windows.test.cjs`.
 
 The refresh beside the Accounts and keys heading (`#rtReadAllowances`,
-#1834) reads them again by hand: `loadQuotas(true)`, the asked read the
+#1834) reads them again by hand: `loadQuotas("all")`, the asked read the
 Usage page's Refresh now makes. It turns while the read is on its way,
 and a click then asks nothing more. Nothing on the page reads again by
-itself. It shows only live, with a subscription account listed. See
+itself. It shows only live, with a subscription account or a matched key
+or provider balance listed. See
 `routing-read-allowances.test.cjs`.
 
 On the stage, an account's seat tells the same windows in its tooltip,
