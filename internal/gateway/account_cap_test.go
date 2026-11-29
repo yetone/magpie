@@ -77,8 +77,9 @@ func TestAccountCapMovesOn(t *testing.T) {
 }
 
 // Every account at its cap: the client is refused as when all are used
-// up (429, a rate-limit error), told the cap was reached and what it is,
-// and when to try again; nothing is sent to the vendor.
+// up (429, Codex's usage_limit_reached since the cap's window is hours
+// away, far_reset.go), told the cap was reached and what it is, and when
+// to try again; nothing is sent to the vendor.
 func TestAccountCapEveryAccount(t *testing.T) {
 	codexSignedIn(t, "spare@example.com")
 	b := newResetBackend(t)
@@ -93,7 +94,7 @@ func TestAccountCapEveryAccount(t *testing.T) {
 	if tried, _ := b.seen(); code != 429 || tried != "" {
 		t.Fatalf("%d tried %q", code, tried)
 	}
-	for _, want := range []string{"rate_limit_error", "usage cap reached", "me@example.com", "past its 70% cap", "spare@example.com", "past its 90% cap", "account-cap"} {
+	for _, want := range []string{"usage_limit_reached", "usage cap reached", "me@example.com", "past its 70% cap", "spare@example.com", "past its 90% cap", "account-cap"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in %s", want, body)
 		}
