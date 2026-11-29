@@ -14,14 +14,15 @@ import (
 )
 
 // A model the Settings pick has to be one magpie serves: Codex's thread
-// titles (#705), the one that describes images to a model that can't see
-// them, and the one Magpie Image draws with. provider.Resolve answers for
-// any model spelled under a provider that is on, so "fake/missing" and
-// "fake/" were saved as though they were models — every image description,
-// every drawing and every thread title then went to the vendor on a model it
-// doesn't list, and Codex drops a title it failed to write, so the user was
-// left with a thread that has no title at all. The usual cause is a real
-// model picked first and its provider renaming or retiring it afterwards.
+// titles (#705), descriptions and composer predictions, the one that describes
+// images to a model that can't see them, and the one Magpie Image draws with.
+// provider.Resolve answers for any model spelled under a provider that is on,
+// so "fake/missing" and "fake/" were saved as though they were models — every
+// image description, drawing, thread title and composer prediction then went
+// to the vendor on a model it doesn't list, and Codex drops a title it failed
+// to write, so the user was left with a thread that has no title at all. The
+// usual cause is a real model picked first and its provider renaming or
+// retiring it afterwards.
 func TestSettingsModelMustBeServed(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
@@ -53,6 +54,10 @@ func TestSettingsModelMustBeServed(t *testing.T) {
 	}{
 		{"Codex's titles", "/api/settings/codex-titles", `{"model":"%s"}`, "fake/m1",
 			func(s settings.Settings) string { return s.CodexTitles }},
+		{"Codex's descriptions", "/api/settings/codex-descriptions", `{"model":"%s"}`, "fake/m1",
+			func(s settings.Settings) string { return s.CodexDescriptions }},
+		{"Codex's predictions", "/api/settings/codex-predictions", `{"model":"%s"}`, "fake/m1",
+			func(s settings.Settings) string { return s.CodexPredictions }},
 		{"image recognition", "/api/settings", `{"vision":"%s"}`, "fake/m1",
 			func(s settings.Settings) string { return s.Vision }},
 		{"image generation", "/api/settings", `{"imageGen":"%s"}`, "fake/m1-image",
@@ -77,8 +82,8 @@ func TestSettingsModelMustBeServed(t *testing.T) {
 			}
 		}
 	}
-	if s := settings.Load(); s.CodexTitles != "" || s.Vision != "" || s.ImageGen != "" {
-		t.Errorf("each setting after its empty pick: %q, %q, %q", s.CodexTitles, s.Vision, s.ImageGen)
+	if s := settings.Load(); s.CodexTitles != "" || s.CodexDescriptions != "" || s.CodexPredictions != "" || s.Vision != "" || s.ImageGen != "" {
+		t.Errorf("each setting after its empty pick: titles=%q descriptions=%q predictions=%q vision=%q imageGen=%q", s.CodexTitles, s.CodexDescriptions, s.CodexPredictions, s.Vision, s.ImageGen)
 	}
 	// image generation's picker offers what a provider draws with, not every
 	// model it serves: a model that only chats is refused there, since
