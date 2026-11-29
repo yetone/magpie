@@ -1181,7 +1181,9 @@ magpie.plugin("library", (ctx) => {
     // it would fade and slide in on every render, which a poll's made a
     // jitter every 2s (Nietzsche_Li on X)
     const had = new Set([...page.querySelectorAll(".lib-detail[data-detail]")].map((d) => d.dataset.detail));
-    page.replaceChildren();
+    const memq = tab === "memory" ? page.querySelector(".lib-memq") : null;
+    const next = memq ? document.createDocumentFragment() : page;
+    if (!memq) page.replaceChildren();
     fits = [];
     // with no agent to write to, the tabs a Remote magpie's client takes
     // from; the tab the reader last picked is kept for when there is one
@@ -1190,13 +1192,13 @@ magpie.plugin("library", (ctx) => {
     else if (tab === "pi" && !hasPi()) tab = "instructions";
     shownTab();
     const head = libHead({ mcp: lib.servers.length, skills: lib.skills.length, hooks: (lib.hooks || []).length, env: (lib.env || []).length, subagents: (lib.subagents || []).length, commands: (lib.commands || []).length, rules: (lib.rules || []).length, plugins: (lib.plugins || []).length });
-    page.append(head);
+    next.append(head);
     head.classList.toggle("stuck", top > 0);
     // what changed in a tab is drawn in place: only another tab (or the
     // first one after the skeleton) fades in
     const problems = problemsCard();
-    if (problems) page.append(problems);
-    const body = el("div", "lib-body" + (shown !== tab ? " enter" : ""));
+    if (problems) next.append(problems);
+    let body = el("div", "lib-body" + (shown !== tab ? " enter" : ""));
     shown = tab;
     const fnote = followNote();
     if (fnote) body.append(fnote);
@@ -1213,7 +1215,19 @@ magpie.plugin("library", (ctx) => {
     else if (tab === "rules") renderRules(body);
     else if (tab === "plugins") renderPlugins(body);
     else renderSkills(body);
-    page.append(body);
+    next.append(body);
+    // The input and every ancestor up to the page stay connected while an
+    // IME composes, even when an asynchronous ranking redraws Memory (#6935)
+    const fresh = body.querySelector(".lib-memq");
+    if (memq && fresh) {
+      const bar = memq.parentElement, before = bar.parentElement;
+      memq.placeholder = fresh.placeholder;
+      before.className = body.className;
+      replaceKeeping(bar, [...fresh.parentElement.childNodes].map((n) => n === fresh ? memq : n));
+      replaceKeeping(before, [...body.childNodes].map((n) => n.classList?.contains("lib-membar") ? bar : n));
+      replaceKeeping(page, [...next.childNodes].map((n) => n === body ? before : n));
+      body = before;
+    } else if (memq) page.replaceChildren(next);
     for (const n of body.querySelectorAll(".row-head .note")) if (!n.closest(".fold")) n.title = n.textContent;
     for (const d of page.querySelectorAll(".lib-detail[data-detail]")) if (had.has(d.dataset.detail)) d.classList.add("kept");
     for (const f of fits.splice(0)) f();
@@ -1221,7 +1235,7 @@ magpie.plugin("library", (ctx) => {
     syncLists(); // a long list's rows where the view is, before it's painted
     if (focus) {
       const e = page.querySelector(`[data-lib="${CSS.escape(focus)}"]`);
-      if (e) { e.focus({ preventScroll: true }); if (caret && e.setSelectionRange) e.setSelectionRange(caret[0], caret[1]); }
+      if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (caret && e.setSelectionRange) e.setSelectionRange(caret[0], caret[1]); }
     }
   }
 

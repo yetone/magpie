@@ -220,6 +220,10 @@ the memory, its file and the tab (`TestDigestOmitWhy`,
 A reply after a change carries `problem` when publishing the digest
 failed. The tab is in [plugins/library/client.js](../../internal/gui/assets/plugins/library/client.js)
 (`renderMemory`), tested by `internal/gui/tests/library-memory.test.cjs`.
+The search input stays connected while typing or an asynchronous read or
+semantic-ranking reply redraws the tab, so an IME commits its text once
+(`library-memory-ime.test.cjs`; Chromium uses CDP composition commands,
+WebKit checks the composition event lifecycle).
 A memory's row, folded, shows its first line and an ellipsis when more
 follow (`firstLine`, suggestions too); open, it shows every line as written
 (`library-memory-lines.test.cjs`).
