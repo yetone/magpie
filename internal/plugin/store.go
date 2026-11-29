@@ -270,6 +270,16 @@ func writeWhole(p string, b []byte) error {
 }
 
 func save(l List) error {
+	if err := saveUnseen(l); err != nil {
+		return err
+	}
+	seeList(true)
+	return nil
+}
+
+// saveUnseen writes the list without acknowledging its host inputs
+// A middleware-only write must compare them against the host's old view
+func saveUnseen(l List) error {
 	b, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
 		return err
@@ -284,17 +294,53 @@ func save(l List) error {
 	if err := writeWhole(listPath(), append(b, '\n')); err != nil {
 		return err
 	}
-	listSeen.Lock()
-	listSeen.stamp, listSeen.set = seenStamp(), true
-	listSeen.Unlock()
 	return nil
 }
 
-// listSeen is plugins.json as this magpie last wrote or read it.
+// listSeen is plugins.json as this magpie last wrote or read it, and
+// what of it the host is handed (hostPart)
 var listSeen struct {
 	sync.Mutex
 	stamp string
+	host  string
 	set   bool
+}
+
+// seeList notes the current list and what the host loads from it
+// A write between the reads must not be recorded as the host's state
+// under an older stamp: the next checkList must replace that host
+func seeList(set bool) {
+	st := seenStamp()
+	hp := hostPartOf()
+	if seenStamp() != st {
+		hp = ""
+	}
+	listSeen.Lock()
+	listSeen.stamp, listSeen.host, listSeen.set = st, hp, set
+	listSeen.Unlock()
+}
+
+// hostPartOf is hostPart; tests land a write between the snapshot reads
+var hostPartOf = hostPart
+
+// hostPart is what of plugins.json the host loads, as text to compare:
+// the whole list, but the options of an InMagpieOnly plugin. startOn
+// hands the host no such plugin, and its middleware reads its options
+// again from plugins.json itself, so a change to them never replaces a
+// host still answering a provider's requests (#7681). Every other field,
+// one added to List later too, is compared.
+func hostPart() string {
+	l := Load()
+	for i, e := range l.Plugins {
+		if InMagpieOnly(Target(e.Spec)) {
+			l.Plugins[i].Options = nil
+		}
+	}
+	b, err := json.Marshal(l)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // listStamp is plugins.json as it is now, and what is installed: bun's
@@ -312,6 +358,13 @@ func listStamp() string {
 	return b.String()
 }
 
+// installedPart is all of a seenStamp except plugins.json's own stamp:
+// bun's installed files and the files of plugins added by their paths
+func installedPart(stamp string) string {
+	_, rest, _ := strings.Cut(stamp, ";")
+	return rest
+}
+
 // hostStale is set when another magpie changed the plugins (magpie plugin
 // add, remove, update or move in a terminal while the app runs): the host
 // running has the old ones loaded.
@@ -324,10 +377,27 @@ var hostStale atomic.Bool
 func checkList() bool {
 	st := seenStamp()
 	listSeen.Lock()
+	first := !listSeen.set
 	moved := listSeen.set && listSeen.stamp != st
+	prev, was := listSeen.stamp, listSeen.host
 	listSeen.stamp, listSeen.set = st, true
 	listSeen.Unlock()
-	if !moved {
+	if !first && !moved {
+		return false
+	}
+	hp := hostPartOf()
+	if seenStamp() != st {
+		hp = ""
+	}
+	listSeen.Lock()
+	if listSeen.stamp == st {
+		listSeen.host = hp
+	}
+	listSeen.Unlock()
+	if first {
+		return false
+	}
+	if installedPart(st) == installedPart(prev) && was != "" && hp == was {
 		return false
 	}
 	provMu.Lock()
@@ -782,6 +852,17 @@ func SetOptions(name string, opts map[string]any) error {
 		opts = nil
 	}
 	l.Plugins[i].Options = opts
+	if InMagpieOnly(target) {
+		// No part of this plugin runs in the host; its options are read
+		// again inside magpie, without cutting calls on a replaced host
+		// Other host inputs may have changed before or during this save,
+		// so keep the old view until checkList has compared them
+		if err := saveUnseen(l); err != nil {
+			return err
+		}
+		checkList()
+		return nil
+	}
 	if err := save(l); err != nil {
 		return err
 	}
