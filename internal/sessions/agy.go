@@ -606,9 +606,26 @@ func agyTranscript(path string, keep func([]byte) bool, add func(bool, Part) boo
 	if agyRowOnly(path) {
 		return nil
 	}
-	var order []int
-	steps := map[int]agyLine{}
-	_, err := scanAt(path, 0, nil, func(b []byte, _, _ int64) bool {
+	order, steps, err := agyStepsIn(path, keep)
+	if err != nil {
+		return err
+	}
+	for _, i := range order {
+		for _, p := range agyParts(steps[i]) {
+			if !add(p.Role != "assistant", p) {
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
+// agyStepsIn are the steps of a transcript a transcript shows (agySaid),
+// by their index, in the order each was first written; a step written
+// again is kept as it was written last.
+func agyStepsIn(path string, keep func([]byte) bool) (order []int, steps map[int]agyLine, err error) {
+	steps = map[int]agyLine{}
+	_, err = scanAt(path, 0, nil, func(b []byte, _, _ int64) bool {
 		said := false
 		for _, k := range agySaid {
 			if bytes.Contains(b, k) {
@@ -629,20 +646,9 @@ func agyTranscript(path string, keep func([]byte) bool, add func(bool, Part) boo
 		steps[*l.Step] = l
 		return true
 	})
-	if err != nil {
-		return err
-	}
-	for _, i := range order {
-		for _, p := range agyParts(steps[i]) {
-			if !add(p.Role != "assistant", p) {
-				return nil
-			}
-		}
-	}
-	return nil
+	return order, steps, err
 }
 
-// agyParts are what one step said.
 func agyParts(l agyLine) []Part {
 	var out []Part
 	switch {

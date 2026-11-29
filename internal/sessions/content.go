@@ -98,13 +98,18 @@ func ContentOf(c Call) (Content, error) {
 		return Content{Input: []Part{}, Output: []Part{}}, ErrNotRead
 	}
 	out := Content{Input: []Part{}, Output: []Part{}}
-	if c.File == "" || c.Agent == "opencode" { // OpenCode's are rows, not lines of a file
+	if !HasContent(c.Agent) {
 		return out, errNoPlace
 	}
 	var err error
-	if c.Agent == "codex" {
+	switch {
+	case c.Agent == "agy": // a step of its transcript, found by the call's Msg
+		err = agyContent(c, out.add)
+	case c.File == "":
+		err = errNoPlace
+	case c.Agent == "codex":
 		err = codexContent(c, out.add)
-	} else {
+	default:
 		err = claudeContent(c, out.add)
 	}
 	return out, err

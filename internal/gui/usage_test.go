@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -415,5 +416,86 @@ func TestUsageHeatmapRoute(t *testing.T) {
 	}
 	if d := h.Days[2]; d.Date != "2026-10-09" || d.Calls != 1 || d.Tokens != 14 {
 		t.Fatalf("today: %+v", d)
+	}
+}
+
+// An agy request's content comes from its conversation's transcript
+// (wodtroz on X: Usage → Requests showed agy's with no input, output or
+// conversation, and said magpie read Claude Code's, Claude Desktop's and
+// Codex's files only): a step read from the transcript, by its
+// conversation and time, and a request the gateway logged, which names no
+// conversation, by its counts and the time it ended, with the
+// conversation it was found in. An agent whose files don't say what was
+// said in one request is told which agents' do. The transcript is one
+// agy 1.3.5 and 1.4.7 wrote (internal/sessions/testdata/agy-sessions).
+func TestUsageRequestContentAgy(t *testing.T) {
+	home := sandboxHome(t)
+	const conv = "9c462bce-9709-47a1-9655-4ddd39f54270"
+	rel := filepath.Join("brain", conv, ".system_generated", "logs", "transcript_full.jsonl")
+	b, err := os.ReadFile(filepath.Join("..", "sessions", "testdata", "agy-sessions", rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(home, ".gemini", "antigravity-cli", rel)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	get := func(q url.Values) contentJSON {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/requests/content?"+q.Encode(), nil))
+		var c contentJSON
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &c) != nil {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return c
+	}
+	ts := func(t time.Time) string { return t.Format(time.RFC3339Nano) }
+	step := time.Date(2026, 10, 25, 9, 48, 56, 0, time.UTC) // its second turn's step
+	said := func(c contentJSON) string {
+		var in, out []string
+		for _, p := range c.Input {
+			in = append(in, p.Role+"/"+p.Kind+": "+p.Text)
+		}
+		for _, p := range c.Output {
+			out = append(out, p.Role+"/"+p.Kind+": "+p.Text)
+		}
+		return strings.Join(in, "|") + " => " + strings.Join(out, "|")
+	}
+	// a row of the transcript's own
+	c := get(url.Values{"agent": {"agy"}, "session": {conv}, "from": {ts(step.Add(-time.Millisecond))}, "to": {ts(step.Add(time.Millisecond))}, "at": {ts(step)}})
+	if !c.Found || said(c) != "user/text: again => assistant/text: Hello from the fake." || c.Session != "" {
+		t.Fatalf("agy's step: %+v", c)
+	}
+	// the gateway's record of its first turn, which names no session
+	first := time.Date(2026, 10, 25, 9, 46, 59, 0, time.UTC)
+	for _, agent := range []string{"agy", "antigravity"} {
+		end := first.Add(4 * time.Second)
+		c = get(url.Values{"agent": {agent}, "from": {ts(first.Add(-5 * time.Second))}, "to": {ts(end.Add(30 * time.Second))}, "at": {ts(end)}, "in": {"702"}, "out": {"9"}, "cache_read": {"300"}})
+		if !c.Found || said(c) != "user/text: say hi => assistant/text: Hello from the fake." || c.Session != conv {
+			t.Fatalf("%s's gateway request: %+v", agent, c)
+		}
+	}
+	// two steps of its counts began before this one ended: neither is told
+	end := step.Add(10 * time.Second)
+	if c = get(url.Values{"agent": {"agy"}, "from": {ts(end)}, "to": {ts(end)}, "at": {ts(end)}, "in": {"702"}, "out": {"9"}, "cache_read": {"300"}}); c.Found || c.Why != "session" || c.Session != "" {
+		t.Fatalf("two steps of its counts: %+v", c)
+	}
+	// another agent's, with a session: the agents that are read are named
+	for _, w := range []struct {
+		agent    string
+		sessions bool
+	}{{"kimi", true}, {"antigravity", true}, {"droid", false}} {
+		c = get(url.Values{"agent": {w.agent}, "session": {"s"}, "from": {ts(step)}, "to": {ts(step)}})
+		if c.Found || c.Why != "agent" || c.Sessions != w.sessions || !slices.Contains(c.Readers, "Antigravity CLI") || !slices.Contains(c.Readers, "Codex") {
+			t.Errorf("%s: %+v", w.agent, c)
+		}
 	}
 }
