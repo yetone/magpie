@@ -1401,17 +1401,20 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 	return append(append(append(ready, busy...), resting...), last...), pl
 }
 
-// busyOf is the load c's plugin last reported for its model, and whether
-// that is over the percent over (settings.BusyLoad; 0 is off). A model
-// with no load reported, or none within plugin.LoadFresh, isn't busy:
-// unknown is never taken for idle nor for busy. The plugin reports it by
-// its own id of the model, so a model the user lists by another is looked
-// up by that (axelburks on Discord).
+// busyOf is the load c's plugin last reported for its model on c's own
+// account, else for the provider as a whole, and whether that is over the
+// percent over (settings.BusyLoad; 0 is off). A model with no load
+// reported, or none within plugin.LoadFresh, isn't busy: unknown is never
+// taken for idle nor for busy. The plugin reports it by its own id of the
+// model, so a model the user lists by another is looked up by that
+// (axelburks on Discord); and by the account, so one account busy on a
+// model leaves another of the same provider ready on it (Axel Burks on
+// Discord: each account's plan, permissions and pool are its own).
 func busyOf(c candidate, over int, now time.Time) (float64, bool) {
 	if over <= 0 {
 		return 0, false
 	}
-	load, _, ok := plugin.ModelLoad(c.p.PluginProvider(), c.p.OwnModelID(c.model), now)
+	load, _, ok := plugin.AccountLoad(c.p.PluginProvider(), c.p.PluginAccountKey(), c.p.OwnModelID(c.model), now)
 	return load, ok && load > float64(over)
 }
 

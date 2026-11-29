@@ -167,6 +167,14 @@ func PluginForTest(id, pluginID string) Provider {
 	return Provider{ID: id, Account: &Account{Agent: "plugin", User: id, plugin: &pp}}
 }
 
+// PluginAccountForTest is PluginForTest for the plugin's account key
+// (provider or provider#slot), as a candidate of one account is.
+func PluginAccountForTest(id, pluginID, key string) Provider {
+	p := PluginForTest(id, pluginID)
+	p.Account.pluginKey = key
+	return p
+}
+
 // PluginAtForTest is PluginForTest for a plugin whose provider says its
 // requests go to api and whose models speak Code Assist.
 func PluginAtForTest(id, pluginID, api string) Provider {

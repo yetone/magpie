@@ -2493,12 +2493,22 @@ function optionValues(provider) {
 // to say it isn't known any more. Called whenever the plugin
 // likes, from its own timer: a model's load counts for five minutes from
 // the call that reported it, so a plugin that stops calling leaves its
-// models unknown, never idle. It returns the count of models taken.
+// models unknown, never idle. opts.account is the account the loads are
+// for, as magpie.account(provider) named it (Axel Burks on Discord: each
+// account's plan, permissions and pool make its load its own); without it
+// they are the provider's as a whole, the figure every account without
+// its own goes by. It is never taken from the request in hand: a timer
+// begun in one account's request keeps that request's scope, and would
+// file the provider's loads under that account alone. It returns the
+// count of models taken.
 const LOAD_MODELS = 1000
 const LOAD_MOST = 10000 // a sanity cap: 100 times full, so the UI stays sane
-function reportLoad(provider, loads) {
+function reportLoad(provider, loads, opts) {
   if (typeof provider !== "string" || !provider || provider.length > 200) throw new TypeError("magpie.load: provider must be a provider id")
   if (!loads || typeof loads !== "object" || Array.isArray(loads)) throw new TypeError("magpie.load: loads must map model ids to a number from 0 up, or null")
+  if (opts != null && (typeof opts !== "object" || Array.isArray(opts))) throw new TypeError("magpie.load: options must be an object")
+  const account = opts?.account ?? ""
+  if (account !== "" && (typeof account !== "string" || account.length > 260 || providerOf(account) !== provider)) throw new TypeError("magpie.load: account must be one of the provider's accounts, as magpie.account names it")
   const out = {}
   let n = 0
   for (const [id, v] of Object.entries(loads)) {
@@ -2509,7 +2519,7 @@ function reportLoad(provider, loads) {
     else continue
     n++
   }
-  if (n) send({ event: "load", provider, loads: out })
+  if (n) send({ event: "load", provider, ...(account ? { account } : {}), loads: out })
   return n
 }
 

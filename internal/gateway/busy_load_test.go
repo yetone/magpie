@@ -176,3 +176,34 @@ func TestBusyModelListedAsAnotherID(t *testing.T) {
 		t.Errorf("other: load %v busy %v, want none", load, busy)
 	}
 }
+
+// Each account of a plugin provider is judged by its own load (Axel Burks
+// on Discord: one account busy on a model left the other, ready on it,
+// behind, since the last report overwrote the provider's figure): the
+// busy account goes behind the ready one of the same provider and model,
+// and an account its plugin said nothing of goes by the provider's figure.
+func TestBusyAccountGoesBehind(t *testing.T) {
+	plugin.ForgetLoads()
+	t.Cleanup(plugin.ForgetLoads)
+	now := time.Now()
+	plugin.NoteLoadsForTest("inhouse", map[string]float64{"m": 85}, now)
+	plugin.NoteAccountLoadsForTest("inhouse", "inhouse", map[string]float64{"m": 95}, now)
+	plugin.NoteAccountLoadsForTest("inhouse", "inhouse#2", map[string]float64{"m": 20}, now)
+	busyLoadAt(t, 80)
+	c := func(key string) candidate {
+		return candidate{p: provider.PluginAccountForTest("inhouse-plugin", "inhouse", key), model: "m", rest: "inhouse-plugin/m " + key}
+	}
+	in := []candidate{c("inhouse"), c("inhouse#3"), c("inhouse#2")}
+	out, pl := restLast(in, planned{order: make([]Weighed, len(in))})
+	var got []string
+	for _, x := range out {
+		got = append(got, x.p.PluginAccountKey())
+	}
+	want := []string{"inhouse#2", "inhouse", "inhouse#3"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+	if pl.order[0].Busy != 0 || pl.order[1].Busy != 95 || pl.order[2].Busy != 85 {
+		t.Fatalf("the trace's Busy = %+v", pl.order)
+	}
+}
