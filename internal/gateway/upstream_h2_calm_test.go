@@ -217,6 +217,39 @@ func policyPings(t *testing.T, vendor *pingPolicyVendor) {
 	})
 }
 
+func TestOpenAIImagesKeepProxyAlive(t *testing.T) {
+	fresh(t)
+	vendor := newPingPolicyVendor(t, 650*time.Millisecond, 0)
+	policyPings(t, vendor)
+	previousInterval := openAIImagePingInterval
+	openAIImagePingInterval = 65 * time.Millisecond
+	t.Cleanup(func() { openAIImagePingInterval = previousInterval })
+	s := New()
+	t.Cleanup(s.client.CloseIdleConnections)
+
+	ctx, cancel := drawWithin(context.Background(), 5*time.Second)
+	defer cancel()
+	ctx = netproxy.WithResolve(ctx, map[string][]string{"api.openai.com": {vendor.Addr()}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		"https://api.openai.com/v1/images/generations", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if _, err := io.ReadAll(res.Body); err != nil {
+		t.Fatal(err)
+	}
+	vendor.mu.Lock()
+	defer vendor.mu.Unlock()
+	if len(vendor.pings) < 3 || vendor.conns != 1 {
+		t.Fatalf("got %d pings over %d connections while waiting for the image; want repeated pings on one connection", len(vendor.pings), vendor.conns)
+	}
+}
+
 // zdevoz (Discord): gemini-4-argon through Antigravity thought for about
 // four minutes before its first byte, and Google ended the connection:
 // "http2: server sent GOAWAY and closed the connection; LastStreamID=3,

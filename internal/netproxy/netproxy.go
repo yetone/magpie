@@ -386,12 +386,12 @@ func (d *dispatch) transport(r route) *http.Transport {
 	if r.resolve != "" {
 		resolveTLS(t, r.resolve)
 	}
-	if isCalm(d.base) {
+	if pool, ok := calmed.Load(d.base); ok {
 		// a clone shares base's HTTP/2 connections, dialled through
 		// base's proxy, until it is given its own
 		t.TLSNextProto = nil
 		if !r.h1 {
-			CalmHTTP2(t)
+			CalmHTTP2WithPingInterval(t, pool.(*calmPool).pingInterval)
 		}
 	}
 	d.own[r] = t

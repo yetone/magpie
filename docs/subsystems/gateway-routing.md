@@ -96,6 +96,12 @@ and count an extra attempt at the vendor. `TestStalledBodyRetryWaitsForConnectio
 holds the close to check this ordering; `TestBodyStalledByFlowControlIsGivenUp`
 checks the two attempts against an HTTP/2 server that never reads the body.
 
+OpenAI Images API requests use a dedicated HTTP/2 transport
+(`drawsApart` in [`upstream_transport.go`](../../internal/gateway/upstream_transport.go)).
+It sends repeat health pings every 25 seconds while the connection is silent.
+This keeps idle-sensitive proxy routes open as OpenAI renders the image.
+Other vendors and non-image OpenAI requests retain the standard ping interval.
+
 ## Routing recipes
 
 A routing group's templates (`provider.Templates` in

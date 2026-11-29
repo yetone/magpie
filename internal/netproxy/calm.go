@@ -43,10 +43,17 @@ var PingAgain = 5 * time.Minute
 // t's settings are read now: CalmHTTP2 is called once t is set up, and a
 // clone of t is calmed again with its own connections (Dispatch).
 func CalmHTTP2(t *http.Transport) error {
+	return CalmHTTP2WithPingInterval(t, 0)
+}
+
+// CalmHTTP2WithPingInterval uses interval between repeat health pings on t
+// and its Dispatch clones. A non-positive interval keeps PingAgain's default.
+// As with CalmHTTP2, it configures a transport only once, before it is used.
+func CalmHTTP2WithPingInterval(t *http.Transport, interval time.Duration) error {
 	if _, ok := calmed.Load(t); ok {
 		return nil
 	}
-	p := &calmPool{conns: map[string][]*calmConn{}}
+	p := &calmPool{conns: map[string][]*calmConn{}, pingInterval: interval}
 	// set before anything clones t: a clone (or a first request) has
 	// net/http settle t's HTTP/2 once, and it takes the "https" protocol's
 	// one field as the HTTP/2 transport whose idle connections it closes
@@ -92,11 +99,6 @@ func CalmHTTP2(t *http.Transport) error {
 // calmed is every transport CalmHTTP2 set up, so a clone is set up anew.
 var calmed sync.Map // *http.Transport -> *calmPool
 
-func isCalm(t *http.Transport) bool {
-	_, ok := calmed.Load(t)
-	return ok
-}
-
 // calmAlt is a calmed transport's https protocol: a request goes on a
 // kept HTTP/2 connection, or back to net/http to dial one.
 type calmAlt struct{ Pool *calmPool }
@@ -123,9 +125,10 @@ func (e erringRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { r
 // It never dials: net/http does, through the transport's proxy, and hands
 // the connection over (TLSNextProto).
 type calmPool struct {
-	t2    *http2.Transport
-	mu    sync.Mutex
-	conns map[string][]*calmConn
+	t2           *http2.Transport
+	mu           sync.Mutex
+	conns        map[string][]*calmConn
+	pingInterval time.Duration
 }
 
 type calmConn struct {
@@ -144,7 +147,11 @@ func (p *calmPool) add(authority string, c *tls.Conn) error {
 	p.mu.Lock()
 	p.conns[authority] = append(p.conns[authority], &calmConn{cc: cc, w: w})
 	p.mu.Unlock()
-	go watch(cc, w, PingAfter, PingWait, PingAgain)
+	interval := p.pingInterval
+	if interval <= 0 {
+		interval = PingAgain
+	}
+	go watch(cc, w, PingAfter, PingWait, interval)
 	return nil
 }
 

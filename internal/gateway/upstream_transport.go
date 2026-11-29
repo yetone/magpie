@@ -36,17 +36,22 @@ var upstreamTLS *tls.Config
 // it goes through a transport of its own that waits as long as Settings'
 // Image generation timeout gives it (drawWithin), up to 60 minutes.
 func upstreamTransport() http.RoundTripper {
+	openAIImages := plainVendorTransport(0)
+	netproxy.CalmHTTP2WithPingInterval(openAIImages, openAIImagePingInterval)
 	return drawsApart{
-		any:     codexSocket{replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(vendorTransport(upstreamHeaderWait))})}},
-		draws:   replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(vendorTransport(0))})},
-		uploads: codexSocket{replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(uploadTransport(upstreamHeaderWait))})}},
-		slow:    new(atomic.Int64),
+		any:          codexSocket{replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(vendorTransport(upstreamHeaderWait))})}},
+		draws:        replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(vendorTransport(0))})},
+		openAIImages: replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(openAIImages)})},
+		uploads:      codexSocket{replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(uploadTransport(upstreamHeaderWait))})}},
+		slow:         new(atomic.Int64),
 	}
 }
 
 // upstreamHeaderWait is how long a vendor is given to begin answering a
 // request that isn't a drawing.
 var upstreamHeaderWait = 10 * time.Minute
+
+var openAIImagePingInterval = 25 * time.Second
 
 // uploadBytes is the body size from which a request goes to a vendor over
 // a connection the read-idle ping does not watch: on an uplink under about
@@ -119,13 +124,19 @@ func uploading(r *http.Request) bool {
 // slowFor has passed go there first. A connection that really was dead
 // costs nothing more: the new one is dialled either way.
 type drawsApart struct {
-	any, draws, uploads http.RoundTripper
+	any, draws, openAIImages, uploads http.RoundTripper
 	// slow is when the uplink was last found slow, in Unix nanoseconds.
 	slow *atomic.Int64
 }
 
 func (t drawsApart) RoundTrip(r *http.Request) (*http.Response, error) {
 	if _, ok := drawWaitOf(r.Context()); ok {
+		if t.openAIImages != nil && strings.EqualFold(r.URL.Hostname(), "api.openai.com") {
+			switch r.URL.Path {
+			case "/v1/images/generations", "/v1/images/edits":
+				return t.openAIImages.RoundTrip(r)
+			}
+		}
 		return t.draws.RoundTrip(r)
 	}
 	if !uploading(r) || t.slow == nil {
