@@ -6801,7 +6801,7 @@ function renderExcluded() {
       quiet.onclick = () => providerAction("quiet", { id: x.provider });
       const out = el("button", "link", t("Sign out"));
       out.title = t("magpie signs out the accounts it keeps for {name}; adding it again signs in afresh", { name: x.agentName });
-      out.onclick = () => askForgetAccount(x);
+      out.onclick = () => forgetAsk("askForgetAccount", x);
       r.lastChild.append(" ", back, " · ", quiet, " · ", out);
     }
     // an agent signed out here (a banned account logged out, say) lists
@@ -6817,111 +6817,16 @@ function renderExcluded() {
     if (x.signedOut && x.users?.length) {
       const rm = el("button", "link", t("Remove"));
       rm.title = t("magpie forgets the accounts it saved; {agent}'s own files are left as they are", { agent: x.agentName });
-      rm.onclick = () => askForgetSaved(x);
+      rm.onclick = () => forgetAsk("askForgetSaved", x);
       r.lastChild.append(x.retry ? " · " : " ", rm);
     }
     box.append(r);
   }
 }
 
-// askForgetSaved asks before magpie drops the accounts it saved of an agent
-// signed out here, as a reset asks; it forgets only magpie's copies, never
-// the agent's own files or keychain. It is the reset's dialog, so the
-// backdrop and Escape close it the same way.
-function askForgetSaved(x) {
-  const ed = el("div", "editor forget-ask");
-  const head = el("div", "ehead");
-  head.append(icon(x.agentIcon), el("b", "", t(x.users.length === 1 ? "Remove {agent}'s saved account?" : "Remove {agent}'s {n} saved accounts?", { agent: x.agentName, n: x.users.length })));
-  ed.append(head);
-  ed.append(el("p", "lib-confirm", t("magpie forgets its copy of {users}. {agent}'s own files and sign-in, and the account itself, are left as they are.", { users: x.users.join(", "), agent: x.agentName })));
-  const bar = el("div", "bar");
-  const go = el("button", "text primary danger-fill", t("Remove"));
-  go.onclick = async (e) => {
-    e.stopPropagation();
-    go.disabled = true;
-    go.classList.add("busy");
-    for (const [i, user] of x.users.entries()) {
-      const last = i === x.users.length - 1;
-      if (!await accountAction("login/forget", { agent: x.agent, user }, last ? t("{user} removed", { user: x.users.join(", ") }) : "", true)) {
-        go.disabled = false;
-        go.classList.remove("busy");
-        return;
-      }
-    }
-    closeConfirmAsk();
-  };
-  const cancel = el("button", "text", t("Cancel"));
-  cancel.onclick = cancelAsk;
-  bar.append(el("span", "grow"), cancel, go);
-  ed.append(bar);
-  confirmAsk = ed;
-  openModal(ed);
-  $("#modal").classList.add("lib");
-  cancel.focus();
-}
-
-// askForgetAccount asks before magpie signs a removed account out for
-// good: what magpie keeps of its sign-ins goes, so adding it again signs in
-// afresh rather than bringing the old account back (#694). The vendor's
-// account itself is left as it is.
-function askForgetAccount(x) {
-  const ed = el("div", "editor forget-ask");
-  const head = el("div", "ehead");
-  head.append(icon(x.agentIcon), el("b", "", t("Sign {name} out of magpie?", { name: x.agentName })));
-  ed.append(head);
-  ed.append(el("p", "lib-confirm", t("magpie signs out the accounts it keeps for {name} and forgets them; adding {name} again signs in afresh. The account itself is left as it is.", { name: x.agentName })));
-  // the one Codex is signed in to goes last, and Codex with it (ForgetLogin)
-  if (x.agent === "codex") ed.append(el("p", "lib-confirm", t("Codex itself is signed out too, as codex logout does.")));
-  const bar = el("div", "bar");
-  const go = el("button", "text primary danger-fill", t("Sign out"));
-  go.onclick = async (e) => {
-    e.stopPropagation();
-    go.disabled = true;
-    go.classList.add("busy");
-    // failed, the ask stays with the error in it rather than close over it
-    // (#874: the error showed for a blink as the ask closed)
-    if (await providerAction("forget", { id: x.provider }, t("{name} signed out", { name: x.agentName }))) closeConfirmAsk();
-    else go.disabled = false;
-  };
-  const cancel = el("button", "text", t("Cancel"));
-  cancel.onclick = cancelAsk;
-  bar.append(el("span", "grow"), cancel, go);
-  ed.append(bar);
-  confirmAsk = ed;
-  openModal(ed);
-  $("#modal").classList.add("lib");
-  cancel.focus(NO_SCROLL);
-}
-
-// askSignOutLogin asks before Codex is signed out of its only account, as
-// codex logout does: its sign-in file goes and magpie forgets the account.
-// It is the reset's dialog, so the backdrop and Escape close it the same way,
-// back to the provider's editor it was asked from.
-function askSignOutLogin(a, l) {
-  const ed = el("div", "editor forget-ask");
-  const head = el("div", "ehead");
-  head.append(icon(a.agentIcon), el("b", "", t("Sign {agent} out of {user}?", { agent: a.agentName, user: l.user })));
-  ed.append(head);
-  ed.append(el("p", "lib-confirm", t("{agent} is signed out, as codex logout does, and magpie forgets the account. Sign in again to use it; an open {agent} may need quitting and opening again. The account itself is left as it is.", { agent: a.agentName })));
-  const bar = el("div", "bar");
-  const go = el("button", "text primary danger-fill", t("Sign out"));
-  go.onclick = async (e) => {
-    e.stopPropagation();
-    go.disabled = true;
-    go.classList.add("busy");
-    if (await accountAction("login/forget", { agent: a.agent, user: l.user }, t("{agent} signed out of {user}", { agent: a.agentName, user: l.user }), true)) closeConfirmAsk();
-    else go.disabled = false;
-  };
-  const cancel = el("button", "text", t("Cancel"));
-  cancel.onclick = cancelAsk;
-  bar.append(el("span", "grow"), cancel, go);
-  ed.append(bar);
-  ed.back = renderProviders; // the provider's editor it was asked from
-  confirmAsk = ed;
-  openModal(ed);
-  $("#modal").classList.add("lib");
-  cancel.focus(NO_SCROLL);
-}
+// askForgetSaved, askForgetAccount and askSignOutLogin are in forgetask.js,
+// imported when one of them is asked
+const forgetAsk = (k, ...a) => import("./forgetask.js").then((m) => m[k](...a)).catch(statusErr);
 
 // accountPlan is the account's chip: its vendor and plan, the plan alone
 // when it already names the vendor (a plugin's own "Zed Pro").
@@ -7524,7 +7429,7 @@ function renderAdd() {
         back.onclick = (e) => { e.stopPropagation(); providerAction("show", { id: x.provider }, t("{name} added back", { name: x.agentName })); };
         const out = el("button", "text action danger", t("Sign out…"));
         out.title = t("magpie forgets its accounts; adding it again signs in afresh");
-        out.onclick = (e) => { e.stopPropagation(); askForgetAccount(x); };
+        out.onclick = (e) => { e.stopPropagation(); forgetAsk("askForgetAccount", x); };
         const acts = el("span", "acts");
         acts.append(back, out);
         r.append(icon(x.agentIcon), nm, acts);
@@ -14043,7 +13948,7 @@ function renderAccounts(a, p) {
         // Codex's only account: signed out, as codex logout does
         const out = el("button", "text quiet", t("Sign out"));
         out.title = t("Signs Codex out of this account, as codex logout does");
-        out.onclick = () => askSignOutLogin(a, l);
+        out.onclick = () => forgetAsk("askSignOutLogin", a, l);
         line.append(out);
       } else if (a.agent === "codex" || a.agent === "claude" && ls.some((o) => o !== l && !o.token)) {
         // switched to another first, then removed (ForgetLogin, #4532)
