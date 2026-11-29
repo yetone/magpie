@@ -308,6 +308,19 @@ func TestDownloadStallIsTriedAgain(t *testing.T) {
 	}
 }
 
+// countingTransport counts the tries the client made: a try the stall
+// timer broke off before the request left the machine is a try all the
+// same, and the server never sees it (#8085).
+type countingTransport struct {
+	base http.RoundTripper
+	n    atomic.Int32
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.n.Add(1)
+	return c.base.RoundTrip(r)
+}
+
 // A stall that never ends is the network's, said so: tried every time
 // retryWaits allows, and the error names what happened.
 func TestDownloadStallEveryTimeSaysSo(t *testing.T) {
@@ -315,9 +328,19 @@ func TestDownloadStallEveryTimeSaysSo(t *testing.T) {
 	old := stallAfter
 	stallAfter = 50 * time.Millisecond
 	t.Cleanup(func() { stallAfter = old })
-	var tries atomic.Int32
+	// the tries are counted in the client, not in the server: a try the
+	// stall timer broke off before the request left the machine never
+	// reaches the handler, and on a busy machine that is one try of the
+	// six (#8085). What this test asserts is that every try was made
+	// and that the stall was said so, and a try that never left the
+	// machine is a try.
+	oldClient := client
+	tries := &countingTransport{base: oldClient.Transport}
+	with := *oldClient
+	with.Transport = tries
+	client = &with
+	t.Cleanup(func() { client = oldClient })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tries.Add(1)
 		<-r.Context().Done() // no answer at all
 	}))
 	defer srv.Close()
@@ -327,7 +350,7 @@ func TestDownloadStallEveryTimeSaysSo(t *testing.T) {
 	if err == nil || !Network(err) || !errors.Is(err, errStalled) || ctx.Err() != nil {
 		t.Fatalf("err = %v, want a stall", err)
 	}
-	if n := int(tries.Load()); n != len(retryWaits)+1 {
+	if n := int(tries.n.Load()); n != len(retryWaits)+1 {
 		t.Fatalf("tries = %d, want %d", n, len(retryWaits)+1)
 	}
 }
