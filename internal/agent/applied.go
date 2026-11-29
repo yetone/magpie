@@ -644,6 +644,9 @@ func (a *Agent) Pick(key, v string) error {
 		}
 		return a.Apply(key, value)
 	}
+	if f := a.Field(key); f != nil && f.Rewire != nil {
+		return f.Rewire(v)
+	}
 	// the user's own setting never connects the agent to magpie
 	if f := a.Field(key); f != nil && !f.Own && !a.Wired() {
 		vals := a.Values()

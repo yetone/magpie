@@ -2707,7 +2707,7 @@ func codexIn(at place) *Agent {
 	// base URL beside its sign-in, or for failover alone, reads as not wired
 	// yet is managed there (switching then left config.toml's wiring behind,
 	// and Codex on its own list; kakzyanaba on X)
-	a.Fields = append(a.Fields, codexScopeField(at, func() bool { return a.Wired() || a.Routed() || a.FailingOver() }))
+	a.Fields = append(a.Fields, codexScopeField(at, func() *Agent { return a }, func() bool { return a.Wired() || a.Routed() || a.FailingOver() }))
 	// the footer's quota (codex_statusline.go), taken out with magpie
 	statusField := codexStatusField(at, path, onHere)
 	a.Fields = append(a.Fields, statusField)

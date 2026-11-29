@@ -485,6 +485,10 @@ func (m *model) openFieldPicker() {
 	items := a.Picks(f, m.values[m.row])
 	items = withCurrent(items, cur)
 	set := f.Set
+	// Codex's applies to moves a connected Codex, as on the Agents page
+	if f.Rewire != nil {
+		set = f.Rewire
+	}
 	label := a.Name + " · " + tr(f.Label)
 	m.pk = picker{
 		crumbs: []string{a.Name, tr(f.Label)},

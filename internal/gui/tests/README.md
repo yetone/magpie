@@ -358,6 +358,17 @@ tag and not the browser's. Chromium and WebKit, at 1100px and 390px.
 `TestDatesFollowGUILanguage` (Go, run in CI) fails on any formatting call in
 the assets given no locale, `[]` or `undefined`.
 
+`codex-scope.test.cjs` checks Codex's "applies to" on the window's opened,
+connected Codex row (wendy94ji1 on X): the row, its picker and the status
+line say All of Codex and codex -p magpie only in the page's language, the
+pick posts the scope and the status line says to start `codex -p magpie`,
+and a refusal is said in the page's language. Chromium and WebKit, in
+English, Chinese, Traditional Chinese, Japanese and German; the API is faked.
+
+```sh
+node --test internal/gui/tests/codex-scope.test.cjs
+```
+
 `agent-disconnect-preview.test.cjs` checks the disconnect confirmation's
 file previews fill the body instead of the editor's label column. omp and
 Codex previews, restored values, expanding hidden lines, scrolling, Cancel,

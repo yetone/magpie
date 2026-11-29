@@ -534,9 +534,9 @@ function renderAgents() {
     const extras = el("span", "extras-cell");
     const fieldBtn = (f, cls) => {
       const b = el("button", "field " + cls);
-      const opt = optionFor(f, f.value);
+      const opt = ownOpt(f, optionFor(f, f.value));
       b.title = claudePicks(a, f) && !f.value ? t("{label}: {value}", { label: t(f.label), value: t(AUTO_MODE_UNSET) }) + "\n" + t(CLAUDE_PICKS)
-        : t("{label}: {value}", { label: t(f.label), value: f.value || t("agent default") }) + (opt?.note ? ` · ${opt.note}` : "");
+        : t("{label}: {value}", { label: t(f.label), value: (ownWords(f) && opt?.label) || f.value || t("agent default") }) + (opt?.note ? ` · ${opt.note}` : "");
       if (f.value && opt?.direct) b.title += "\n" + directSaid(a, opt);
       const effort = f.key === "effort" || f.label === "effort" || f.label === "thinking" || TIER_EFFORTS.includes(f.label) || f.label === SUB_EFFORT;
       if (opt?.icon || opt?.icons?.length) b.append(optionIcon(opt));
@@ -4108,6 +4108,11 @@ const hermesBot = (f) => f.key.startsWith("profile:");
 // Pi's protocol, the api magpie's models are asked on (pi_protocol.go): a
 // row of its own in the opened row, not a control on the row
 const protocolField = (f) => f.label === "protocol";
+// a field whose choices are magpie's own words, not model names (Codex's
+// sign-in, a protocol, Codex's applies to): said in the page's language,
+// where applies to read "All of Codex" in English (wendy94ji1 on X)
+const ownWords = (f) => f.label === "sign-in" || f.label === "applies to" || protocolField(f);
+const ownOpt = (f, o) => o && ownWords(f) ? { ...o, label: t(o.label), note: t(o.note) } : o;
 const codexRowed = (a, f) => a.id === "codex" && !gatewayMode && (f.label === SUB_MODEL || f.label === MEMORIES);
 // Lead's pick ("") takes the model the lead names; Same as the lead holds
 // every subagent to the lead's own (cleverpigo on X)
@@ -5624,7 +5629,7 @@ function renderList() {
     if (hasIcons) li.append(optionIcon(o));
     const words = el("span", "option-words");
     // a choice of magpie's own (Codex's sign-in) reads in the page's language
-    const own = pick.field.label === "sign-in" || protocolField(pick.field);
+    const own = ownWords(pick.field);
     words.append(el("span", "v", own ? t(o.label || o.value) : o.label || o.value));
     const tell = tellTag(o.tell);
     if (tell) words.append(tell);
@@ -5969,7 +5974,7 @@ async function setPick(agent, field, value, opt) {
     state = next;
     renderAgents();
     flash();
-    const shown = opt?.label || value;
+    const shown = ownOpt(field, opt)?.label || value;
     if (state.notice) status(withNotice(`${agent.name} → ${shown}`, state.notice), "warn", 9000);
     else if (leaving && value === "") status(t(agent.id === "reasonix" ? "{agent} no longer goes through magpie; its own settings are back" : "{agent} no longer goes through magpie · on its own default", { agent: agent.name }), "ok", 6000);
     else if (opt?.direct) status(`${agent.name} ${t(field.label)} → ${shown} · ${t("straight to {vendor}, not through magpie", { vendor: opt.direct })}`, "ok", 6000);
@@ -5980,7 +5985,9 @@ async function setPick(agent, field, value, opt) {
       field.value = was;
       renderAgents();
     }
-    statusErr(e);
+    // magpie's refusal in the page's language (Codex's applies to while
+    // only its base URL is routed)
+    statusTErr(e);
   }
 }
 

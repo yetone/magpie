@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/edit"
 )
 
 // Codex wired by its profile alone (hpnjstar on X): codex -p magpie goes
@@ -110,10 +112,67 @@ func TestCodexScopeWaitsForBaseURLRouteToo(t *testing.T) {
 	if cx.Routed == nil || !cx.Routed() {
 		t.Fatal("fixture is not routed by the base URL")
 	}
-	if err := cx.Field("scope").Set("profile"); err == nil {
+	if err := cx.Pick("scope", "profile"); err == nil {
 		t.Fatal("scope changed while Codex is routed through magpie")
 	}
 	if codex(home).Path != filepath.Join(home, ".codex", "config.toml") || read() != routed {
 		t.Fatalf("Codex moved off config.toml:\n%s", read())
+	}
+}
+
+// The window offers Codex's "applies to" only on a connected Codex, and a
+// pick there was refused until Codex was disconnected, which took the
+// choice off the window again: it could never be set (wendy94ji1 on X). A
+// pick on a connected Codex moves it to its profile, on the model and
+// effort it was on, and config.toml is the user's own again; All of Codex
+// moves it back, and the profile is gone.
+func TestCodexScopePickMovesAConnectedCodex(t *testing.T) {
+	for _, c := range []struct {
+		name, auth, config string
+		want               map[string]string
+	}{
+		{"chatgpt", `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`, "model = \"gpt-5.5\"\n", map[string]string{"model": "gpt-5.5"}},
+		{"own provider", "", "model = \"m0\"\nmodel_provider = \"mine\"\n\n[model_providers.mine]\nname = \"mine\"\nbase_url = \"http://127.0.0.1:2/v1\"\n",
+			map[string]string{"model": "m0", "model_provider": "mine"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, read := codexHome(t, c.auth, c.config)
+			profile := filepath.Join(home, ".codex", "magpie.config.toml")
+			cx := codex(home)
+			if err := cx.Pick("model", "fake/m1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := cx.Pick("effort", "high"); err != nil {
+				t.Fatal(err)
+			}
+			if !codex(home).Wired() || read() == c.config {
+				t.Fatalf("fixture isn't connected through config.toml:\n%s", read())
+			}
+			if err := cx.Pick("scope", "profile"); err != nil {
+				t.Fatalf("applies to refused on a connected Codex: %v", err)
+			}
+			// what Codex runs on is the user's again; magpie's provider
+			// table stays, as after any disconnect, for threads started on it
+			for _, k := range []string{"model", "model_provider", "openai_base_url", "model_catalog_json", "model_reasoning_effort"} {
+				got, _ := edit.GetTOMLTop(filepath.Join(home, ".codex", "config.toml"), k)
+				if want := c.want[k]; got != want {
+					t.Errorf("config.toml's %s = %q, want the user's own %q:\n%s", k, got, want, read())
+				}
+			}
+			p := codex(home)
+			if v := p.Values(); p.Path != profile || !p.Wired() || v["model"] != "fake/m1" || v["effort"] != "high" || v["scope"] != "profile" {
+				t.Fatalf("not moved to the profile on its model: path %s wired %v values %v", p.Path, p.Wired(), v)
+			}
+			if err := p.Pick("scope", ""); err != nil {
+				t.Fatalf("All of Codex refused on a connected Codex: %v", err)
+			}
+			b := codex(home)
+			if v := b.Values(); b.Path == profile || !b.Wired() || v["model"] != "fake/m1" || v["effort"] != "high" || v["scope"] != "" {
+				t.Fatalf("not moved back to config.toml on its model: path %s wired %v values %v\n%s", b.Path, b.Wired(), v, read())
+			}
+			if _, err := os.Stat(profile); err == nil {
+				t.Error("the profile stayed behind after All of Codex")
+			}
+		})
 	}
 }

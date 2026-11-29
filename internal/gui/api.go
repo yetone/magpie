@@ -1464,6 +1464,13 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			fail(rw, err)
 			return
 		}
+		// moved to its other wiring (Codex's applies to): the notice is
+		// that one's
+		if f.Rewire != nil {
+			if now, err := agent.Find(in.Agent); err == nil {
+				a = now
+			}
+		}
 		if !wired {
 			resumeOnWire(a)
 		}
