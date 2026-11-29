@@ -36,7 +36,7 @@ func TestOmpListsImageModelsForItsImageRole(t *testing.T) {
 	}
 	e := f.Providers[magpieID]
 	// omp's generate_image skips a model of a keyless provider
-	if e.Auth != "" || e.APIKey != "magpie" {
+	if e.Auth != "apiKey" || e.APIKey != "magpie" {
 		t.Errorf("auth %q, apiKey %q: want the gateway's key, not auth: none", e.Auth, e.APIKey)
 	}
 	if e.BaseURL != here(home).v1() {

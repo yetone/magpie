@@ -801,8 +801,10 @@ func ompProviderAt(gw, version string) ompProviderEntry {
 	// skips a model of a keyless provider as "credentials unavailable"
 	// (image-gen.ts, isAuthenticated turns auth: none's kNoAuth away; omp
 	// 18.15.0 run against a stand-in gateway), where chat goes without one
+	// Explicit apiKey keeps custom Anthropic models out of omp's implicit
+	// OAuth request shaping (resolveCustomModelIsOAuth, #6943, Romanroad6)
 	if key := keyAt(gw); key != gateway.Token || len(images) > 0 {
-		e.Auth, e.APIKey = "", key
+		e.Auth, e.APIKey = "apiKey", key
 	}
 	return e
 }

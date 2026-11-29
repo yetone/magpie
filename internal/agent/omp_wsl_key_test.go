@@ -36,11 +36,11 @@ func TestOmpKeyBeyondLoopback(t *testing.T) {
 		t.Fatalf("LAN key %q", key)
 	}
 	e := ompProviderAt(wsl, "18.4.8")
-	if e.APIKey != key || e.Auth != "" {
+	if e.APIKey != key || e.Auth != "apiKey" {
 		t.Fatalf("WSL omp under NAT: auth %q key %q, want the LAN key", e.Auth, e.APIKey)
 	}
 	b, _ := yaml.Marshal(e)
-	if strings.Contains(string(b), "auth:") || !strings.Contains(string(b), "apiKey: "+key) {
+	if !strings.Contains(string(b), "auth: apiKey") || !strings.Contains(string(b), "apiKey: "+key) {
 		t.Errorf("models.yml entry:\n%s", b)
 	}
 	for _, gw := range []string{"http://127.0.0.1:3425", "http://localhost:3425"} {
