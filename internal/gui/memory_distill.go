@@ -83,8 +83,9 @@ func distillAuto() string { return gateway.AutoVision() }
 
 // distillComplete sends one request through the gateway this process
 // serves, as any agent's goes: routed, masked and counted, under the
-// memory agent's name, asked to reason at effort when one is picked
-// (gateway.WithSideEffort; RealZeroP27 on X).
+// memory agent's name, asked to reason at effort when one is picked,
+// otherwise at the least the model supports, with room for its thinking
+// (gateway.WithSideEffort; RealZeroP27 on X, #6731).
 func distillComplete(ctx context.Context, model, effort, system, user string) (string, error) {
 	gw := served.Load()
 	if gw == nil {
@@ -96,6 +97,9 @@ func distillComplete(ctx context.Context, model, effort, system, user string) (s
 	})
 	if err != nil {
 		return "", err
+	}
+	if effort == "" {
+		effort = gateway.SideEffort(model, "none")
 	}
 	body = gateway.WithSideEffort(body, model, effort)
 	req, err := http.NewRequestWithContext(ctx, "POST", gateway.URL()+"/v1/messages", strings.NewReader(string(body)))

@@ -310,8 +310,11 @@ further (`State.Since`), unless a range is picked.
   `gateway.AutoVision()`. A reasoning level picked (`State.Effort`,
   `SetEffort`) is fitted to the model's levels and sent as thinking with
   room for it (`gateway.WithSideEffort`, as Vision and Searcher do);
-  Default sends none. Run and the nightly tidy both use it
-  (`TestEffortPicked`).
+  Default turns thinking off when the model supports it, else uses its
+  lowest supported level with room above the usual 4096-token reply for
+  that thinking (#6731); unknown levels still leave it to the provider
+  (`gateway.SideEffort`). Run and the nightly tidy both use it
+  (`TestEffortPicked`, `TestDreamDefaultReasoningThroughGateway`).
 - Each proposal is saved as an inferred candidate (To review) with its
   conversation as the source and the quote it rests on; at most 5 per
   conversation. A proposal whose quote isn't in what the user wrote
