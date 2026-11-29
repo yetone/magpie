@@ -43,6 +43,10 @@ type balanceSource struct {
 	// split, when set, reads what the balance is made of (granted and
 	// topped up), told under it on the card
 	split func(body []byte) []BalancePart
+	// keyed, when set, reads the body in place of read, with the key the
+	// balance was asked with, for a reply that needs another of the key's
+	// reads to be understood
+	keyed func(ctx context.Context, key string, body []byte) (string, error)
 }
 
 // balanceSourceOf is the provider's own endpoint when it named one, else
@@ -54,7 +58,7 @@ func balanceSourceOf(p Provider) (balanceSource, bool) {
 		// a token saved beside it (a new-api relay's access token, its
 		// /api/user/self telling the account's quota) is asked with
 		// instead of the key
-		return balanceSource{p.BalanceURL, func(b []byte) (string, error) { return readBalancePath(b, path) }, p.BalanceToken, nil, nil}, true
+		return balanceSource{p.BalanceURL, func(b []byte) (string, error) { return readBalancePath(b, path) }, p.BalanceToken, nil, nil, nil}, true
 	}
 	if src, ok := zhipuBalanceSource(p); ok {
 		return src, true
@@ -63,33 +67,33 @@ func balanceSourceOf(p Provider) (balanceSource, bool) {
 	for _, h := range hosts {
 		switch h {
 		case "api.deepseek.com":
-			return balanceSource{"https://api.deepseek.com/user/balance", readDeepSeek, "", nil, readDeepSeekSplit}, true
+			return balanceSource{"https://api.deepseek.com/user/balance", readDeepSeek, "", nil, readDeepSeekSplit, nil}, true
 		case "api.moonshot.cn":
-			return balanceSource{"https://api.moonshot.cn/v1/users/me/balance", readMoonshot("¥"), "", nil, nil}, true
+			return balanceSource{"https://api.moonshot.cn/v1/users/me/balance", readMoonshot("¥"), "", nil, nil, nil}, true
 		case "api.moonshot.ai":
-			return balanceSource{"https://api.moonshot.ai/v1/users/me/balance", readMoonshot("$"), "", nil, nil}, true
+			return balanceSource{"https://api.moonshot.ai/v1/users/me/balance", readMoonshot("$"), "", nil, nil, nil}, true
 		case "openrouter.ai":
-			return balanceSource{"https://openrouter.ai/api/v1/credits", readOpenRouter, "", nil, nil}, true
+			return balanceSource{"https://openrouter.ai/api/v1/credits", readOpenRouter, "", nil, nil, nil}, true
 		case "api.siliconflow.cn":
-			return balanceSource{"https://api.siliconflow.cn/v1/user/info", readSiliconFlow("¥"), "", siliconFlowGone("https://cloud.siliconflow.cn", " (余额充值 → 代金券)"), nil}, true
+			return balanceSource{"https://api.siliconflow.cn/v1/user/info", readSiliconFlow("¥"), "", siliconFlowGone("https://cloud.siliconflow.cn", " (余额充值 → 代金券)"), nil, nil}, true
 		case "api.siliconflow.com":
-			return balanceSource{"https://api.siliconflow.com/v1/user/info", readSiliconFlow("$"), "", siliconFlowGone("https://cloud.siliconflow.com", ""), nil}, true
+			return balanceSource{"https://api.siliconflow.com/v1/user/info", readSiliconFlow("$"), "", siliconFlowGone("https://cloud.siliconflow.com", ""), nil, nil}, true
 		case "api.stepfun.com":
-			return balanceSource{"https://api.stepfun.com/v1/accounts", readStepFun("¥"), "", nil, nil}, true
+			return balanceSource{"https://api.stepfun.com/v1/accounts", readStepFun("¥"), "", nil, nil, nil}, true
 		case "api.stepfun.ai":
-			return balanceSource{"https://api.stepfun.ai/v1/accounts", readStepFun("$"), "", nil, nil}, true
+			return balanceSource{"https://api.stepfun.ai/v1/accounts", readStepFun("$"), "", nil, nil, nil}, true
 		case "api.commandcode.ai":
-			return balanceSource{"https://api.commandcode.ai/alpha/billing/credits", readCommandCode, "", nil, nil}, true
+			return balanceSource{"https://api.commandcode.ai/alpha/billing/credits", readCommandCode, "", nil, nil, cmdKeyBalance}, true
 		case "api-inference.modelscope.cn":
-			return balanceSource{modelScopeBalanceURL, readModelScope, "", nil, nil}, true
+			return balanceSource{modelScopeBalanceURL, readModelScope, "", nil, nil, nil}, true
 		case "ollama.com":
 			// the credits bought past the plan's allowance (#1888)
-			return balanceSource{ollamaBalanceURL, readOllamaCredits, "", nil, nil}, true
+			return balanceSource{ollamaBalanceURL, readOllamaCredits, "", nil, nil, nil}, true
 		case "aihubmix.com":
 			if p.BalanceToken != "" {
-				return balanceSource{"https://aihubmix.com/api/user/self", readAiHubMixAccount, p.BalanceToken, nil, nil}, true
+				return balanceSource{"https://aihubmix.com/api/user/self", readAiHubMixAccount, p.BalanceToken, nil, nil, nil}, true
 			}
-			return balanceSource{aiHubMixKeyRemain, readAiHubMix, "", nil, nil}, true
+			return balanceSource{aiHubMixKeyRemain, readAiHubMix, "", nil, nil, nil}, true
 		}
 	}
 	return balanceSource{}, false
@@ -584,7 +588,7 @@ func zhipuBalanceSource(p Provider) (balanceSource, bool) {
 		sign = "$"
 	}
 	u := "https://" + host + zhipuAccountReport
-	return balanceSource{u, readZhipuBalance(u, sign, payg), "", nil, nil}, true
+	return balanceSource{u, readZhipuBalance(u, sign, payg), "", nil, nil, nil}, true
 }
 
 // zhipuAccountReport is the account report's path on both hosts.
@@ -726,21 +730,53 @@ func readAiHubMix(b []byte) (string, error) {
 	return money("$", v), nil
 }
 
-// readCommandCode: the dollars left on a Command Code key's account, the
-// month's credits and the bought and free ones (see cmdCredits), as the
-// CLI's totalRemaining. The plan's 5-hour and weekly windows are a card
-// of their own with meters and resets (readCommandCodePlan), not words
-// squeezed into this amount.
+// readCommandCode reads the dollars left on a Command Code key's account
+// (see cmdCredits): bought and free credits, and the month's only on a
+// known dollar plan. Go, GOAT and Pro spend usage-value credits instead
+// of dollars, and a plan cmdPlans doesn't list has no known dollar value
+// for its month either.
 func readCommandCode(b []byte) (string, error) {
 	var c cmdCredits
 	if err := json.Unmarshal(b, &c); err != nil {
 		return "", err
+	}
+	return cmdBalanceOf(c)
+}
+
+func cmdBalanceOf(c cmdCredits) (string, error) {
+	_, monthly, units := cmdPlanOf(c.Credits.PlanID)
+	if left, _ := number(c.Credits.Monthly); left != 0 && (monthly == 0 || units) {
+		c.Credits.Monthly = nil
 	}
 	_, left, ok := cmdLeft(c)
 	if !ok {
 		return "", errors.New("no balance in the reply")
 	}
 	return money("$", left), nil
+}
+
+// errCmdPlanUnread: a month of credits whose plan, and so whose unit, can't
+// be told. The month is neither added nor dropped: Balance answers with
+// this, and the card keeps its last good amount.
+var errCmdPlanUnread = errors.New("the plan couldn't be read, so the month's credits have no known unit")
+
+// cmdKeyBalance is the keyed preset's balance (balanceSource.keyed). The
+// credits reply usually leaves the plan out, so a month left is told by the
+// key's plan, the one its windows read (cmdKeyPlan); a month of zero needs
+// no plan.
+func cmdKeyBalance(ctx context.Context, key string, b []byte) (string, error) {
+	var c cmdCredits
+	if err := json.Unmarshal(b, &c); err != nil {
+		return "", err
+	}
+	if monthly, ok := number(c.Credits.Monthly); ok && monthly > 0 && c.Credits.PlanID == "" {
+		id, _, known := cmdKeyPlan(ctx, key)
+		if !known {
+			return "", errCmdPlanUnread
+		}
+		c.Credits.PlanID = id
+	}
+	return cmdBalanceOf(c)
 }
 
 // readAiHubMixAccount: {"success":true,"data":{"quota":2500000,…}}, the
@@ -1550,7 +1586,11 @@ func balanceRead(ctx context.Context, p Provider) (amount string, parts, split [
 		}
 		return joinBalanceParts(parts), parts, nil, ws, ownWide || balanceAccountWide(p, src, b), true, nil
 	}
-	amount, err = src.read(b)
+	if src.keyed != nil {
+		amount, err = src.keyed(ctx, p.Key, b)
+	} else {
+		amount, err = src.read(b)
+	}
 	if err == nil && src.split != nil {
 		split = src.split(b)
 	}

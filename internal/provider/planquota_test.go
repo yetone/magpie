@@ -103,7 +103,7 @@ func TestReadCommandCodePlan(t *testing.T) {
 		t.Errorf("no plan: %v %+v", err, ws)
 	}
 	// the keyed preset's balance card is the dollars alone
-	if got, err := readCommandCode([]byte(cmdCreditsReply)); err != nil || got != "$46.20" {
+	if got, err := readCommandCode([]byte(cmdCreditsReply)); err != nil || got != "$5.00" {
 		t.Errorf("balance: %q %v", got, err)
 	}
 }
