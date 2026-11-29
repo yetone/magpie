@@ -1065,6 +1065,7 @@ function usageSum(groups) {
 function renderUsage() {
   const u = usage;
   const view = $("#view-usage");
+  redrawSpendCards();
   showUsageFolds();
   view.classList.remove("loading");
   view.removeAttribute("aria-busy");
@@ -1508,15 +1509,50 @@ async function hideUsageAgent(id, hide) {
 let quotaHidOpen = false; // the hidden cards listed under their line
 let usagePeek = ""; // a card a menu bar cell asked for, shown though hidden
 new MutationObserver(() => { if ($("#view-usage").hidden) usagePeek = ""; }).observe($("#view-usage"), { attributes: true, attributeFilter: ["hidden"] });
-const cardHideKind = (q) => q.balance && !q.windows?.length && !q.plan ? "balance" : "plan";
+const cardHideKind = (q) => q.spend ? "spend" : q.balance && !q.windows?.length && !q.plan ? "balance" : "plan";
 const cardHideKey = (q) => trayCardID(q) + "|" + cardHideKind(q);
 // the keys a card as drawn stands for: a plan's card carrying its key's
 // balance (keyCards) hides both
 const cardHideKeys = (q) => [cardHideKey(q), ...(q.balanceCard ? [q.balanceCard + "|balance"] : [])];
 const hiddenCards = () => new Set(state.settings?.usageCardsHidden || []);
 const cardPeeked = (q) => !!usagePeek && (trayCardID(q) === usagePeek || q.provider === usagePeek);
-// overviewCards: the cards the Overview draws, a provider's keys sharing
-// one balance already one card (sharedBalances), the hidden left out
+// spendCards: a card for each provider the period's calls went to that
+// has none of its own, no balance or plan to read (Puremilk_chun on X: a
+// pay-as-you-go DashScope key had no card at all): what magpie counted of
+// it, from the summary (usage.providers). One with no call in the period
+// has nothing to say, as in the Models list.
+function spendCards(list) {
+  const has = new Set(list.map((q) => q.provider));
+  return (usage?.providers || []).filter((g) => g.calls && !has.has(g.id))
+    .map((g) => ({ provider: g.id, name: g.name, icon: g.icon, windows: [], spend: g }));
+}
+const withSpendCards = (list) => list && [...list, ...spendCards(list)];
+// spendRow: such a card's figures, laid out as a balance's: what the calls
+// cost (their count when no price is known), then the calls and tokens
+function spendRow(sub) {
+  const g = sub.spend, cost = fmtCost(g, sub.provider), tokens = usageTokens(g);
+  const b = el("div", "quota-balance quota-spend");
+  b.title = t("Calls through magpie in this period: the provider tells no balance magpie can read");
+  b.append(el("span", "", t(cost ? "Cost" : "Requests")), el("b", "", cost || fmtN(g.calls)));
+  const line = [cost && spendCalls(g), tokens && t("{n} tokens", { n: fmtN(tokens) })].filter(Boolean);
+  if (line.length) b.append(el("div", "quota-read", line.join(" · ")));
+  return b;
+}
+const spendCalls = (g) => t(g.calls === 1 ? "{n} call" : "{n} calls", { n: fmtN(g.calls) });
+// spendText: the same in one line, for the table
+const spendText = (sub) => [fmtCost(sub.spend, sub.provider), spendCalls(sub.spend)].filter(Boolean).join(" · ");
+// the cards follow the summary: drawn again when its providers' figures
+// change, a period picked or a call made
+let spendDrawn = "";
+function redrawSpendCards() {
+  const now = JSON.stringify(usage?.providers || []);
+  if (now === spendDrawn) return;
+  spendDrawn = now;
+  if (quotas) renderQuotas();
+}
+// overviewCards: the cards the Overview draws (withSpendCards), a
+// provider's keys sharing one balance already one card (sharedBalances),
+// the hidden left out
 function overviewCards(list) {
   const hid = hiddenCards();
   list = sharedBalances(list);
@@ -1643,10 +1679,24 @@ function quotaCardMenu(target, card, subs, from) {
     ...(others ? [{ name: t("Show {n} Hidden", { n: others }), literal: true, icon: EYE, sep: true, run: (e) => openHidden(e, "quotaHid", () => { quotaHidOpen = true; renderQuotaHid(); }) }] : []),
   ]);
 }
+// keysMore: a provider's card of many keys, the rest behind "Show {n}
+// more keys" (usageKeysAll, kept in app.js beside keysFolded)
+function keysMore(provider, n) {
+  const b = el("button", "text quota-keys-more", n ? t("Show {n} more keys", { n }) : t("Show fewer keys"));
+  b.type = "button";
+  b.setAttribute("aria-expanded", String(!n));
+  b.onclick = () => {
+    if (n) usageKeysAll.add(provider); else usageKeysAll.delete(provider);
+    keep("usageKeysAll", [...usageKeysAll]);
+    renderQuotas();
+    backToReader($("#view-usage"));
+  };
+  return b;
+}
 // hiddenQuotas: the cards the Overview leaves out, those the line lists
 function hiddenQuotas() {
   const hid = hiddenCards();
-  return quotas && hid.size ? sharedBalances(quotas).filter((q) => hid.has(cardHideKey(q)) && !cardPeeked(q)) : [];
+  return quotas && hid.size ? sharedBalances(withSpendCards(quotas)).filter((q) => hid.has(cardHideKey(q)) && !cardPeeked(q)) : [];
 }
 // renderQuotaHid: the line under the cards saying how many are hidden,
 // opening them, each with Unhide, and Show all
@@ -1679,7 +1729,7 @@ function renderQuotaHid() {
     r.dataset.id = cardHideKey(q);
     r.append(icon(q.icon));
     const who = el("div", "who");
-    who.append(el("div", "name", quotaName(q)), el("div", "sub", [q.alias || q.user, t(cardHideKind(q) === "balance" ? "Balance" : "Plan")].filter(Boolean).join(" · ")));
+    who.append(el("div", "name", quotaName(q)), el("div", "sub", [q.alias || q.user, t({ balance: "Balance", spend: "Cost" }[cardHideKind(q)] || "Plan")].filter(Boolean).join(" · ")));
     const b = el("button", "text us-unhide", t("Unhide"));
     b.type = "button";
     b.onclick = (e) => { e.stopPropagation(); hideQuotaCards([cardHideKey(q)], false); };

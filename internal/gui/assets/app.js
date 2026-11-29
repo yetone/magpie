@@ -16584,8 +16584,10 @@ function renderQuotas(lazy) {
   const restoreRefresh = keepQuotaRefresh(subscriptions);
   const was = [...subscriptions.children];
   subscriptions.replaceChildren();
-  // the allowances' heading: used or left, shown with a card that has one
-  $("#quotaHead").hidden = !!quotas && !quotas.length;
+  // the allowances' heading: used or left, shown with a card that has one;
+  // the cards a provider's spend (spendCards, page.js) too
+  const cards = withSpendCards(quotas);
+  $("#quotaHead").hidden = !!cards && !cards.length;
   const pick = $("#quotaMode");
   pick.hidden = !quotas?.some((q) => !q.error && q.windows?.length);
   if (!pick.hidden) {
@@ -16599,7 +16601,7 @@ function renderQuotas(lazy) {
     slide(pick, "quotaMode");
   }
   const views = $("#quotaView");
-  views.hidden = !quotas?.length;
+  views.hidden = !cards?.length;
   if (!views.hidden) {
     views.replaceChildren(...[["cards", "Cards"], ["table", "Table"]].map(([v, name]) => {
       const b = el("button", "opt" + (v === quotaView ? " on" : ""), t(name));
@@ -16623,7 +16625,7 @@ function renderQuotas(lazy) {
   }
   if (usageArranging) { usageRenderPending = true; restoreRefresh(); return; }
   // less the ones hidden from it (overviewCards, the Usage page's)
-  const shown = overviewCards(quotas);
+  const shown = overviewCards(cards);
   subscriptions.hidden = !shown.length;
   // the table: a row an account, in the cards' order
   const rows = quotaView === "table" && shown.length && (window.quotaTable ? quotaTable(byUsageOrder(keyCards(shown))) : void quotaTableJS());
@@ -16685,6 +16687,7 @@ function renderQuotas(lazy) {
     const lone = figures && !usageAcctOpen(first, subs);
     if (lone || shut || several && !keys && subs.every((q) => !usageAcctOpen(q, subs))) card.dataset.folded = several && !shut ? "n" : 1;
     for (const sub of subs) {
+      if (sub.spend) { card.append(spendRow(sub)); continue; }
       if (folded.has(sub)) continue;
       // "Every model" by the account, or the card's name: where the click
       // was, whichever way the meters under it grow or shrink
@@ -16833,18 +16836,6 @@ function keysFolded(subs) {
   for (const q of subs) if (shown.size < KEYS_SHOWN) shown.add(q);
   const rest = subs.filter((q) => !shown.has(q));
   return new Set(rest.length > 1 ? rest : []);
-}
-function keysMore(provider, n) {
-  const b = el("button", "text quota-keys-more", n ? t("Show {n} more keys", { n }) : t("Show fewer keys"));
-  b.type = "button";
-  b.setAttribute("aria-expanded", String(!n));
-  b.onclick = () => {
-    if (n) usageKeysAll.add(provider); else usageKeysAll.delete(provider);
-    keep("usageKeysAll", [...usageKeysAll]);
-    renderQuotas();
-    backToReader($("#view-usage"));
-  };
-  return b;
 }
 // over ACCTS_FOLD accounts: the first ACCTS_SHOWN, the rest behind "Show N
 // more accounts" (magpie.usageAcctsAll)

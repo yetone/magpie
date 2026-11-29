@@ -127,7 +127,8 @@ function quotaTable(subs) {
     .sort(([a, i], [b, j]) => hrs(a) - hrs(b) || i - j).map(([n]) => n);
   const inCol = (ws, k) => ws.filter((w) => columnOf(w).key === k);
   const extra = (r) => r.ws.filter((w) => !names.includes(columnOf(w).key));
-  const bare = (r) => r.sub.balance && !r.ws.length && !r.sub.error; // a balance and no window
+  // a balance and no window, or a provider's spend (spendCards)
+  const bare = (r) => (r.sub.balance || r.sub.spend) && !r.ws.length && !r.sub.error;
   const more = rows.some((r) => extra(r).length || (r.sub.balance && r.ws.length)) || (!names.length && rows.some(bare));
   const value = (r, key) => key === "sub" ? quotaName(r.sub).toLowerCase()
     : key === "acct" ? (r.sub.alias || r.sub.user || "").toLowerCase() || null
@@ -271,7 +272,7 @@ function quotaTable(subs) {
         tr.append(e);
       } else {
         if (bare({ sub, ws })) {
-          const b = el("td", "qt-msg", t("{n} left", { n: sub.balance }));
+          const b = el("td", "qt-msg", sub.spend ? spendText(sub) : t("{n} left", { n: sub.balance }));
           b.colSpan = cols;
           tr.append(b);
         } else for (const n of names) {

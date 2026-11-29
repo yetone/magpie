@@ -62,6 +62,11 @@ type Usage struct {
 	Accounts   []Group `json:"accounts"`
 	CallerKeys []Group `json:"callerKeys"`
 	Path       string  `json:"path"`
+	// Providers are the period's calls by the provider set up for them,
+	// for the Overview's card of a provider with no balance or plan to
+	// read (a pay-as-you-go DashScope key, Puremilk_chun on X): only
+	// providers set up now and switched on, with a call in the period.
+	Providers []Group `json:"providers"`
 }
 
 // State is the Usage page's summary of a period: what /api/usage and the
@@ -100,7 +105,7 @@ func FilterIn(r *http.Request) usage.Filter {
 }
 
 func stateOf(s usage.Summary) Usage {
-	out := Usage{Summary: s, Agents: []Group{}, Models: []Group{}, Accounts: []Group{}, Path: Tilde(usage.Path())}
+	out := Usage{Summary: s, Agents: []Group{}, Models: []Group{}, Accounts: []Group{}, Providers: []Group{}, Path: Tilde(usage.Path())}
 	agents := clients()
 	for _, g := range s.Agents {
 		ug := Group{Group: g, Name: g.ID, Icon: "generic"}
@@ -109,7 +114,9 @@ func stateOf(s usage.Summary) Usage {
 		}
 		out.Agents = append(out.Agents, ug)
 	}
-	which := providerFaces(provider.All())
+	all := provider.All()
+	which := providerFaces(all)
+	out.Providers = providerGroups(s.Models, all)
 	for _, g := range s.Models {
 		p := which(g.Provider)
 		ug := Group{Group: g, Name: g.Model, Sub: p.Name, Icon: p.Icon}
@@ -129,6 +136,41 @@ func stateOf(s usage.Summary) Usage {
 		out.Accounts = append(out.Accounts, ug)
 	}
 	out.CallerKeys = callerGroups(s)
+	return out
+}
+
+// providerGroups sums models' calls by provider, for the providers set up
+// in all and switched on, in the order all gives them.
+func providerGroups(models []usage.Group, all []provider.Provider) []Group {
+	sums := map[string]*usage.Group{}
+	for _, g := range models {
+		if g.Provider == "" {
+			continue
+		}
+		sum := sums[g.Provider]
+		if sum == nil {
+			sum = &usage.Group{ID: g.Provider, Provider: g.Provider}
+			sums[g.Provider] = sum
+		}
+		sum.Totals.Plus(g.Totals)
+	}
+	out := []Group{}
+	for _, p := range all {
+		sum := sums[p.ID]
+		if sum == nil || sum.Calls == 0 || p.Off || p.Hidden {
+			continue
+		}
+		delete(sums, p.ID) // an id set up twice is counted once
+		icon := p.Icon
+		if icon == "" {
+			icon = "generic"
+		}
+		name := p.Name
+		if name == "" {
+			name = p.ID
+		}
+		out = append(out, Group{Group: *sum, Name: name, Icon: icon})
+	}
 	return out
 }
 
