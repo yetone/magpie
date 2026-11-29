@@ -18276,7 +18276,7 @@ function panelQuotaCard(q, first = false) {
   card.append(pqLine(say, q));
   const rings = el("span", "pq-rings" + (ws.length > 4 ? " many" : ""));
   for (const w of ws) {
-    const used = to100(w.used);
+    const used = to100(w.used), at = new Date(w.resetsAt);
     const r = el("span", "pq-ring" + (used >= 90 ? " full" : ""));
     const dial = el("span", "pq-dial");
     dial.style.setProperty("--p", quotaFill(w));
@@ -18285,7 +18285,7 @@ function panelQuotaCard(q, first = false) {
     const two = ringParts(w), rn = el("span", "pq-rn" + (two ? " pq-rn2" : ""), two ? void 0 : ringName(w));
     two?.forEach((x) => rn.append(el("span", "", x)));
     r.append(dial, rn);
-    r.title = t(w.name) + " · " + quotaText(w) + (w.resetsAt ? "\n" + resetTip(new Date(w.resetsAt)) + (new Date(w.resetsAt) > Date.now() ? " · " + untilText(new Date(w.resetsAt)) : "") : "")
+    r.title = t(w.name) + " · " + quotaText(w) + (w.resetsAt ? "\n" + resetTip(at) + (at > Date.now() ? " · " + untilText(at) : "") : "")
       + (w.tiers ? "\n\n" + tiersText(w) + "\n" : "")
       + (w.members ? "\n\n" + poolTip(w) + "\n" : "")
       + "\n" + t(quotaLeft ? "Show how much of each window is used" : "Show how much of each window is left");
@@ -18294,6 +18294,9 @@ function panelQuotaCard(q, first = false) {
     rings.append(r);
   }
   card.append(rings);
+  // each account's own counted allowance (WorkBuddy's credits), as the
+  // strip above adds them up, named when the card has several (#7946)
+  for (const w of ws) if (w.limit > 0) card.append(el("span", "pq-sub pq-own", (ws.length > 1 ? t(w.name) + " " : "") + quotaText(w)));
   // a wallet beside the rings (Kimi Code's booster, "Extra usage"): what
   // is left on it, not only on the Usage page (apple_test_src on X)
   if (wallets) card.append(el("span", "pq-sub", wallets));

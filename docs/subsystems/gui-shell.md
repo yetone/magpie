@@ -509,6 +509,13 @@ There is no switch: it is additive, and the figure follows used or left
 with the rest. See `usage-merge.test.cjs` (the merge) and
 `usage-all-accounts.test.cjs` (the three places).
 
+In the tray panel each account's card says its own counted allowance
+under its rings (`.pq-own`, `quotaText` as the strip uses it): a window
+with a `limit` (WorkBuddy's credits) gets a line, used or left as the
+rest, named by its window when the card has several; a window with a
+share only keeps its ring alone. The line wraps in a narrow panel
+(#7946, SkyeBeFreeman; `usage-all-accounts.test.cjs`).
+
 Below the strip each account of a card with several is a card of its own
 inside the provider's (`.subscription-acct`, a box on `--card-2` with a
 hairline all round; normalcoder_ on X: a hairline between accounts didn't

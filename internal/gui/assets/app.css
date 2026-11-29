@@ -2417,6 +2417,9 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 .pq-who { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .pq-user { flex: 0 1 auto; min-width: 0; font-size: 12.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pq-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* an account's own counted allowance under its rings: the whole line, wrapped
+   in a narrow panel (#7946) */
+.pq-card > .pq-own { grid-column: 1 / -1; color: var(--fg-2); font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .pq-sub.err { color: var(--muted); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* a line with the card's refresh: the words shorten, the refresh keeps
    its slot at their end (#3569: Chinese pushed it out of the ellipsis) */
