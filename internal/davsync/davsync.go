@@ -286,6 +286,10 @@ type state struct {
 	// Blind is the last write, when the server didn't check the version
 	// it went over (version.Blind), until a sync reads it back
 	Blind *blind `json:"blind,omitempty"`
+	// Sending is the write this computer began last and hasn't seen end:
+	// one cut off on the way (#8129) leaves the server a half file only
+	// this computer can tell for its own
+	Sending *sending `json:"sending,omitempty"`
 	// Brought is each agent field's value as the last sync that changed it
 	// here wrote it, Replaced the value picked here that it wrote over,
 	// and Own the fields put back to that value since: this computer's
@@ -344,6 +348,35 @@ type blind struct {
 	Sum    string            `json:"sum"`
 	Remote map[string]string `json:"remote,omitempty"`
 	Local  map[string]string `json:"local,omitempty"`
+}
+
+// sending is a write of the backup this computer began, told by its head:
+// the bytes through the random salt and nonce up to the "data" key, which
+// no other write shares, hashed. Size is the whole write's, and Over the
+// server's file it went over (state.Sum then), "" when there was none.
+// A server file that begins with that head and is shorter is this write,
+// cut off, and nothing but this computer's own merge over Over was lost.
+type sending struct {
+	Head string `json:"head"`
+	N    int    `json:"n"`
+	Size int    `json:"size"`
+	Over string `json:"over,omitempty"`
+}
+
+// sendingOf is sealed as a write that may be cut off; nil when it has no
+// "data" key to tell it by.
+func sendingOf(sealed []byte, over string) *sending {
+	i := bytes.Index(sealed, []byte(`"data"`))
+	if i < 0 {
+		return nil
+	}
+	n := i + len(`"data"`)
+	return &sending{Head: sum(sealed[:n]), N: n, Size: len(sealed), Over: over}
+}
+
+// cut is whether data is this write cut short.
+func (s *sending) cut(data []byte) bool {
+	return s != nil && len(data) > s.N && len(data) < s.Size && sum(data[:s.N]) == s.Head
 }
 
 func path(name string) string { return filepath.Join(settings.Dir(), name) }
@@ -1518,16 +1551,26 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	rebuilt := false // a damaged server file replaced by this computer's merge
 	// push writes b over etag; were, as the parts on the server and here
 	// were before it, is kept when the write is blind
-	push := func(b backup.Bundle, etag string, were blind) error {
+	// over is the server's file the write goes over, hashed: "" for none.
+	push := func(b backup.Bundle, etag, over string, were blind) error {
 		b.Created, b.App = time.Now().UTC(), "magpie"
 		sealed, err := backup.Seal(b, c.Passphrase)
 		if err != nil {
 			return err
 		}
+		// A write cut off on the way — magpie quitting for an update
+		// mid-upload, a dropped line — can leave the server half of it
+		// under the real name, and no check after the write runs (#8129).
+		// What it was is saved before it starts, the state with it, so the
+		// next run can tell that half file for this computer's own, even
+		// after a quit that never got to save the state at the end.
+		st.Sending = sendingOf(sealed, over)
+		saveState(*st)
 		v, err := d.put(ctx, sealed, etag)
 		if err != nil {
 			return err
 		}
+		st.Sending = nil
 		st.Sum, st.Server, st.Remote = sum(sealed), v, hashesOwn(b, afterW)
 		if v.Blind {
 			were.Sum = st.Sum
@@ -1535,6 +1578,14 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		}
 		remember(sealed)
 		return nil
+	}
+	// This computer's first write to the server, cut off on the way
+	// (#8129): nothing was there before it, so nothing but this write is
+	// lost, and it is made again over the half file, as the first one.
+	firstOver := ""
+	if data != nil && pv == nil && !c.FollowServer && st.Sending != nil && st.Sending.Over == "" && st.Sending.cut(data) {
+		keepDamaged(data)
+		data, firstOver = nil, ver.ETag
 	}
 	if data == nil && c.FollowServer {
 		return errNothingToFollow
@@ -1548,7 +1599,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	}
 	if data == nil { // nothing there yet: this computer's setup is the first
 		// the parts not synced go as unset, never this computer's (only)
-		if err := push(c.only(local), "", blind{}); err != nil {
+		if err := push(c.only(local), firstOver, "", blind{}); err != nil {
 			return err
 		}
 		st.Own, st.Here, st.Settings = after, kept, c.ProviderSettingsHere
@@ -1621,7 +1672,15 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		// sealed file holds a whole setup — hundreds of bytes at its very
 		// smallest — and a relay cuts a real write deep into the data, well
 		// past "data", so legit rebuilds still go.
-		if good == nil || !bytes.HasPrefix(good, data) || len(data) <= bytes.Index(good, []byte(`"data"`)) {
+		// Or the damaged body is this computer's own write over that very
+		// version, cut off before it ended (#8129: magpie quit for an
+		// update mid-upload): the write was a merge over the cached copy,
+		// and the merge below makes it again, so nothing goes that the
+		// write, had it ended, would have kept. Its head ties it to that
+		// one write as the prefix check does, so another computer's cut is
+		// never taken for it: that one stays an error here.
+		mine := st.Sending.cut(data) && st.Sending.Over == st.Sum
+		if good == nil || !mine && (!bytes.HasPrefix(good, data) || len(data) <= bytes.Index(good, []byte(`"data"`))) {
 			return described(c, data, err)
 		}
 		remote, err = backup.Open(good, c.Passphrase)
@@ -1864,7 +1923,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	// A rebuild always writes back: the server's file is the damaged one,
 	// so even a merge that matches the cached copy must replace it.
 	if !c.FollowServer && (rebuilt || !maps.Equal(M, R)) {
-		if err := push(merged, etag, blind{Remote: R, Local: pending}); err != nil {
+		if err := push(merged, etag, st.Sum, blind{Remote: R, Local: pending}); err != nil {
 			return err
 		}
 	}

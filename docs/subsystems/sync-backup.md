@@ -211,6 +211,22 @@ can replace it with this computer's setup, keeping the old file first.
 HTML and XML are not offered for replacement. GitHub diagnostics name the
 repository and `magpie github upload`, rather than WebDAV's recovery path.
 
+A file cut short is rebuilt, without a stop, by the computer that wrote
+it. Each write first saves `state.Sending`: a hash of the sealed file up
+to its `"data"` key (the salt and nonce before it tie it to that one
+write), its size, and the version it is written over. A write that ends
+clears it. When the next sync reads a damaged file that begins with those
+bytes and is shorter than that write, the write was cut off: magpie quit
+mid-upload, as an update does (#8129, a 52.7 MB backup on fnOS kept at
+13 MB). The bad file is kept in the sync folder, and the merge is made
+again from the cached copy of the version written over, or, for a cut
+first write, written again as from an empty server. A damaged file that is
+a prefix of the cached copy this computer last read is rebuilt the same
+way. Any other computer still stops on it, as it can't tell what the file
+held (`TestSyncHealsAWriteCutOffByQuitting`, its "killed" case with only
+the state saved as the write began,
+`TestSyncHealsAFirstWriteCutOffByQuitting`).
+
 A local file that is there but can't be read is unknown, never empty or the
 defaults. `backup.Collect` stops on an unreadable providers.json (with its groups
 and order), settings.json (`settings.LoadChecked`: unreadable, or
