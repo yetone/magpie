@@ -88,7 +88,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await show();
         const me = '#panelQuota .pq-card[data-card="codex|me@example.com"]';
         const text = (sel) => page.locator(sel).evaluate((e) => e.textContent.replace(/\s+/g, " ").trim());
-        const spot = () => page.evaluate(() => [document.scrollingElement.scrollTop, ...[...document.querySelectorAll("#panelQuota, #panelQuota *")].filter((e) => e.scrollHeight > e.clientHeight).map((e) => e.scrollTop)]);
+        // Folding removes the option rows and their overflowing children
+        // Compare persistent scroll surfaces, not the number of removed nodes
+        const spot = () => page.evaluate(() => [document.scrollingElement, ...document.querySelectorAll(".view, #panelQuota")].map((e) => [e.scrollLeft, e.scrollTop]));
 
         // open until folded: both rows with their switches
         const fold = page.locator(me + " .pq-opts-fold");
