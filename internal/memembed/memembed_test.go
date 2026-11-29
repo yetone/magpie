@@ -177,6 +177,37 @@ func TestIndexReadsOnce(t *testing.T) {
 	}
 }
 
+// What another magpie read is seen here: the app beside magpie serve
+// --web reads a memory into vectors.bin, and serve's count has it and its
+// Index doesn't read it again. Before, vectors.bin was read once a
+// process, so serve showed 2/3 until it restarted and read the memory
+// again itself (#6113).
+func TestAnotherMagpiesVectorsRead(t *testing.T) {
+	f := sandbox(t, true)
+	save(t, "Releases go out on Tuesdays", memory.Active)
+	save(t, "Use tabs", memory.Candidate)
+	if n, err := Index(context.Background()); err != nil || n != 2 {
+		t.Fatalf("%d %v", n, err)
+	}
+	c := save(t, "The gateway listens on 3425", memory.Active)
+	if st := Now(); st.Read != 2 || st.Of != 3 {
+		t.Fatalf("before the other magpie read it: %+v", st)
+	}
+	// the other magpie: what it read from the file, and the new one
+	path := filepath.Join(dir(), "vectors.bin")
+	other := &vecs{path: path, m: readVecs(path)}
+	other.m[key(c)] = make([]float32, guard.EmbedDim)
+	if err := other.save(); err != nil {
+		t.Fatal(err)
+	}
+	if st := Now(); st.Read != 3 || st.Of != 3 {
+		t.Fatalf("the other magpie's vectors unseen: %+v", st)
+	}
+	if n, err := Index(context.Background()); err != nil || n != 0 || f.calls.Load() != 2 {
+		t.Fatalf("read again what the other magpie read: %d %v, %d calls", n, err, f.calls.Load())
+	}
+}
+
 // With the model not on disk, or a switch file that can't be read, a
 // search is by words and nothing is loaded.
 func TestNotThereIsWords(t *testing.T) {

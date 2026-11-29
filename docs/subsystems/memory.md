@@ -429,7 +429,12 @@ meaning, since it downloads a model (~135 MB).
 - What is read: each active or candidate memory's text and why, as an
   one text, keyed by its sha256 in `vectors.bin` beside the model, once,
   and again when its text changes; vectors of texts gone are dropped
-  (`TestIndexReadsOnce`). `Keep` reads them in every backend (`keepMemory`, as distilling's
+  (`TestIndexReadsOnce`). A magpie reads `vectors.bin` again when
+  another has written it since (`vectors`, by the file's identity, size
+  and time), keeping what it read and hasn't written; before, it was read
+  once a process, so magpie serve --web didn't see what the app beside it
+  read until it restarted (#6113, `TestAnotherMagpiesVectorsRead`).
+  `Keep` reads them in every backend (`keepMemory`, as distilling's
   above) each minute and
   on a nudge (`Poke`); a search reads up to 16 missing ones itself, and
   with none read yet it is by words while Keep reads. The model is let go
