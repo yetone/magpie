@@ -1249,11 +1249,14 @@
       if (!s || busy.size || !await replaceOK(s, true)) return;
       act("+", "add", { spec: s }, () => status(t("{name} is installed", { name: s }), "ok"));
     };
-    box.append(spec);
+    // the field and what acts on it wrap as one: when the row is too narrow
+    // (a phone's 44px controls, gandli on X) the label goes above them,
+    // never Install alone onto a row of its own
+    const row = box.appendChild(el("span", "pm-mrow", spec));
     // a folder is picked, not typed, where magpie can show the system's
     // picker (`magpie web` can't, and the market says so)
-    if (mine?.picker) box.append(browse(spec, go));
-    box.append(go);
+    if (mine?.picker) row.append(browse(spec, go));
+    row.append(go);
     return box;
   }
 
