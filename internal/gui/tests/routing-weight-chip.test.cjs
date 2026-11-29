@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the story says whose share went first
       await page.locator(".rt-steps li.why").first().waitFor();
       assert.equal((await page.locator(".rt-steps li.why").first().textContent()).trim(),
-        await say(scenes.weight.why, { who: "relay-b" }));
+        await say(scenes.weight.why, { who: "Relay · relay-b" }));
       assert.deepEqual(errors, []);
     });
 

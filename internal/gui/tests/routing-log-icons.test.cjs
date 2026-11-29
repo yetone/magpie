@@ -90,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }));
       const of = (cls) => lines.filter((l) => l.cls === cls);
       const why = of("why")[0], bad = of("bad")[0], ok = of("ok")[0];
-      for (const [l, logo, name] of [[why, "zhipu-color", "18610345303"], [bad, "zhipu-color", "18610345303"], [ok, "openai", "work"]]) {
+      for (const [l, logo, name] of [[why, "zhipu-color", "18610345303"], [bad, "zhipu-color", "18610345303"], [ok, "openai", "OpenAI · work"]]) {
         assert.equal(l?.logo, logo, JSON.stringify(lines));
         assert.equal(l.name, name, JSON.stringify(l));
         assert.deepEqual(l.size, [14, 14], JSON.stringify(l));
@@ -105,7 +105,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(skipped.before && skipped.inline, JSON.stringify(skipped));
       const dsTry = of("bad")[1];
       assert.equal(dsTry?.logo, "deepseek-color", JSON.stringify(lines));
-      assert.equal(dsTry.name, "API key", JSON.stringify(dsTry));
+      assert.equal(dsTry.name, "DeepSeek · API key", JSON.stringify(dsTry));
       // what the vendor said is word for word, with no logo in it
       assert(!lines.some((l) => /said/.test(l.cls) && l.logo), JSON.stringify(lines));
       assert.deepEqual(errors, []);

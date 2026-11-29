@@ -115,6 +115,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const fold = page.locator(".rt-accts > li.rt-fold");
           await fold.waitFor();
           assert.equal(await fold.locator("b span.who").textContent(), "Pool");
+          await page.waitForFunction((key) => document.querySelector(".rt-accts > li.rt-fold em")?.textContent.includes(key), many[0].who);
+          const state = await fold.locator("em").textContent();
+          assert.ok(state.includes(many[0].who), state);
+          assert.ok(!state.includes("Pool"), "the provider heading is not repeated in its key's state: " + state);
           if ((await fold.getAttribute("aria-expanded")) !== "true") await fold.click();
           const rows = rowsOf(page);
           await rows.nth(many.length - 1).waitFor();

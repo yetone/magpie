@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: the fastest lately says its first token and pace`, async (t) => {
       const { page, errors, say, why } = await open(t, engine, lang, "measured");
       const pace = await say("first token in {s}s, {n} tokens a second", { s: "0.8", n: "62" });
-      assert.equal(await why(), await say("Speed first: {who} answered {model} fastest lately — {pace}.", { who: "relay-b", model: "deepseek-v4", pace }));
+      assert.equal(await why(), await say("Speed first: {who} answered {model} fastest lately — {pace}.", { who: "Relay · relay-b", model: "deepseek-v4", pace }));
       assert.equal((await page.locator(".rt-mode").textContent()).trim(),
         await say("Requests go to the one that has answered this model fastest lately, by its time to the first token and how fast it writes; those within a tenth of each other keep their listed order. One not measured lately gets one request in five, so it is measured again, and one that fails is passed over while it rests."));
       if (lang !== "en") assert.notEqual(await say("Speed first"), "Speed first", `${lang} names Speed first`);
@@ -92,19 +92,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: no pace lately, its first token alone`, async (t) => {
       const { errors, say, why } = await open(t, engine, lang, "noPace");
       const pace = await say("first token in {s}s", { s: "1.4" });
-      assert.equal(await why(), await say("Speed first: {who} answered {model} fastest lately — {pace}.", { who: "relay-a", model: "deepseek-v4", pace }));
+      assert.equal(await why(), await say("Speed first: {who} answered {model} fastest lately — {pace}.", { who: "Relay · relay-a", model: "deepseek-v4", pace }));
       assert.deepEqual(errors, []);
     });
 
     test(`${engine} ${lang}: one not measured lately took its turn to be measured`, async (t) => {
       const { errors, say, why } = await open(t, engine, lang, "probe");
-      assert.equal(await why(), await say("Speed first: {who} hasn't answered {model} lately, so it takes this request to be measured — one request in five goes to one not measured.", { who: "relay-c", model: "deepseek-v4" }));
+      assert.equal(await why(), await say("Speed first: {who} hasn't answered {model} lately, so it takes this request to be measured — one request in five goes to one not measured.", { who: "Relay · relay-c", model: "deepseek-v4" }));
       assert.deepEqual(errors, []);
     });
 
     test(`${engine} ${lang}: none measured, the list's first`, async (t) => {
       const { errors, say, why } = await open(t, engine, lang, "none");
-      assert.equal(await why(), await say("Speed first: none has answered {model} lately, so {who}, first in the list, goes first and its answer measures it.", { who: "relay-a", model: "deepseek-v4" }));
+      assert.equal(await why(), await say("Speed first: none has answered {model} lately, so {who}, first in the list, goes first and its answer measures it.", { who: "Relay · relay-a", model: "deepseek-v4" }));
       assert.deepEqual(errors, []);
     });
   }

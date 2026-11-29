@@ -151,10 +151,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: keys all at 90% or more say so, keys and all`, async (t) => {
       const { page, errors, say, row, why } = await open(t, engine, lang, "low");
-      const want = await say("Every key and account here is at 90% or more of its allowance, so the one with the most left goes first: {who}, at {n}.", { who: "relay-a", n: "92%" });
+      const want = await say("Every key and account here is at 90% or more of its allowance, so the one with the most left goes first: {who}, at {n}.", { who: "Relay · relay-a", n: "92%" });
       assert.equal((await why()).trim(), want);
       // the other key's place is told as an account's would be
-      const aside = await say("{who} is at {n} — kept for when the others can't.", { who: "relay-b", n: "95%" });
+      const aside = await say("{who} is at {n} — kept for when the others can't.", { who: "Relay · relay-b", n: "95%" });
       const steps = await page.locator(".rt-steps li").allTextContents();
       assert.ok(steps.some((s) => s.includes(aside)), steps.join("\n"));
       assert.match(await row("relay-b").locator("em").textContent(), /95%/);
@@ -196,8 +196,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   for (const lang of ["en", "zh"]) {
     test(`${engine} ${lang}: a key not read yet beside one read is told as weighed with it`, async (t) => {
       const { page, errors, say, why } = await open(t, engine, lang, "mixed");
-      assert.equal((await why()).trim(), await say("{who} goes first.", { who: "relay-b" }));
-      const aside = await say("{who} is at {n} — kept for when the others can't.", { who: "relay-a", n: "95%" });
+      assert.equal((await why()).trim(), await say("{who} goes first.", { who: "Relay · relay-b" }));
+      const aside = await say("{who} is at {n} — kept for when the others can't.", { who: "Relay · relay-a", n: "95%" });
       const steps = await page.locator(".rt-steps li").allTextContents();
       assert.ok(steps.some((s) => s.includes(aside)), steps.join("\n"));
       assert.equal((await page.locator(".rt-mode").textContent()).trim(),
@@ -207,13 +207,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: least used, a key not read yet beside one read isn't told by its tokens`, async (t) => {
       const { errors, say, why } = await open(t, engine, lang, "mixedUsage");
-      assert.equal((await why()).trim(), await say("Least used first: {who} goes first.", { who: "relay-b" }));
+      assert.equal((await why()).trim(), await say("Least used first: {who} goes first.", { who: "Relay · relay-b" }));
       assert.deepEqual(errors, []);
     });
 
     test(`${engine} ${lang}: keys whose windows aren't read are told as before`, async (t) => {
       const { errors, say, row, why } = await open(t, engine, lang, "plain");
-      assert.equal((await why()).trim(), await say("{who} goes first: keys go in their order, those that suit the request first.", { who: "relay-a" }));
+      assert.equal((await why()).trim(), await say("{who} goes first: keys go in their order, those that suit the request first.", { who: "Relay · relay-a" }));
       assert.equal((await row("relay-b").locator("em").textContent()).trim(), await say("API key"));
       assert.equal(await row("relay-b").evaluate((li) => li.classList.contains("nobar")), true);
       assert.deepEqual(errors, []);
