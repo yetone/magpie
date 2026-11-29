@@ -130,10 +130,12 @@ func PreviewWith(ctx context.Context, c Config) (Plan, error) {
 	return p, err
 }
 
-// preview runs syncOnce as a preview over a copy of st: the server's file
-// is read whole, whatever was seen of it before.
+// preview runs syncOnce as a preview over a copy of st. The server's file
+// is asked for as a sync asks for it: only if it changed since it was last
+// seen, the copy kept of it standing in when it didn't. A preview read it
+// whole every time, and Sync now from one read it whole again: on a slow
+// server, most of the wait (ggbr, 11-29).
 func preview(ctx context.Context, c Config, st state) (Plan, error) {
-	st.Server = version{}
 	st.Local, st.Remote = maps.Clone(st.Local), maps.Clone(st.Remote)
 	st.Own, st.Brought, st.Replaced = maps.Clone(st.Own), maps.Clone(st.Brought), maps.Clone(st.Replaced)
 	p := Plan{Parts: []PartPlan{}}

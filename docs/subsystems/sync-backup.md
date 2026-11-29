@@ -283,7 +283,12 @@ it does, and take it back.
   `parts` is empty and Settings shows “Nothing to sync”. `Plan.Token` hashes
   what the sync would do. `SyncPreviewed(token)` runs only while a new plan
   has the same token. Otherwise it returns `ErrPlanChanged` and the GUI
-  shows the new plan. A preview from the form (`PreviewWith`) is of the
+  shows the new plan. A preview reads the server's file as a sync does:
+  only if it changed since the last sync, with the cached copy standing in
+  when it didn't. `SyncPreviewed`'s check keeps the file it read
+  (`state.justRead`, never saved), and its sync asks for that version
+  conditionally rather than reading it again, so a changed file is read
+  twice, not three times (`TestPreviewReadsAsASync`). A preview from the form (`PreviewWith`) is of the
   unsaved setup, and its Save and sync is
   the form's ordinary save, without a token. Reached by Settings → Sync →
   Preview a sync, the form's Preview, `/api/davsync/preview`,

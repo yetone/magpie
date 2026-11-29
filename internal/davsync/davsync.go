@@ -311,6 +311,10 @@ type state struct {
 	// one cut off on the way (#8129) leaves the server a half file only
 	// this computer can tell for its own
 	Sending *sending `json:"sending,omitempty"`
+	// justRead is the server's file as a run read it last, never saved:
+	// Sync now from a preview checks the preview again and then syncs,
+	// and the file the check read is the sync's when it is still there
+	justRead *read
 	// Brought is each agent field's value as the last sync that changed it
 	// here wrote it, Replaced the value picked here that it wrote over,
 	// and Own the fields put back to that value since: this computer's
@@ -816,6 +820,12 @@ func stateKey(c Config) string {
 // but something changed here merges with it, rather than reading it again.
 const cacheName = "sync-server" + backup.Ext
 
+// read is a file read from the server, with its version.
+type read struct {
+	data []byte
+	v    version
+}
+
 // remember keeps data as the server's file last seen.
 func remember(data []byte) {
 	if b, err := os.ReadFile(path(cacheName)); err == nil && sum(b) == sum(data) {
@@ -916,6 +926,7 @@ func syncNow(ctx context.Context, force bool, expect string) error {
 		st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Follow: st.Follow, Here: st.Here, Settings: st.Settings}
 	}
 	if expect != "" { // what the user saw previewed, or nothing
+		st.justRead = &read{}
 		p, err := preview(ctx, c, st)
 		if err != nil {
 			return err
@@ -1536,11 +1547,22 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		return err
 	}
 	// the file only if it changed since the last sync: one unchanged costs
-	// a request, not a download
-	data, ver, err := d.get(ctx, st.Server)
+	// a request, not a download. One read in full moments ago in this run
+	// (st.justRead) is asked for only if it changed since that read.
+	have, jr := st.Server, st.justRead
+	if jr != nil && jr.data != nil && jr.v.conditions() != nil {
+		have = jr.v
+	}
+	data, ver, err := d.get(ctx, have)
 	unchanged := errors.Is(err, errNotModified)
+	if unchanged && have != st.Server { // the file just read: as if read again
+		data, ver, err, unchanged = jr.data, jr.v, nil, false
+	}
 	if err != nil && !unchanged {
 		return err
+	}
+	if jr != nil && data != nil {
+		jr.data, jr.v = data, ver
 	}
 	// a blind write read back: the server still has it, or another
 	// computer's write went over it (blind)
