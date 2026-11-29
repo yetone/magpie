@@ -11,7 +11,7 @@
 import "./modelorder.js";
 (() => {
   const GROUPS = [
-    ["Routing", ["Routing", "Rate limited", "Stays", "Resets", "Warm up", "Check in", "Claude Code", "Fallback", "Rests", "Errors"]],
+    ["Routing", ["Routing", "Rate limited", "Stays", "Resets", "Warm up", "Check in", "Claude Code", "Fallback", "Rests", "Errors", "Streaming"]],
     ["Models", ["Context window", "Max output", "Compaction", "Compact at", "Images", "Web search"]],
     ["Limits and cost", ["Requests at once", "Accounts at once", "Requests per minute", "Queue size", "Gateway keys", "Price rate", "Top-up rate", "Free for me", "Billing", "Rate windows", "Account balance", "Balance URL", "Balance field"]],
     ["Connection", ["Access key ID", "Headers", "Extra body", "Reply headers", "Request headers to pass", "Proxy", "Upstream", "Key header", "User-Agent", "Codex client", "Masking", "Certificate", "HTTP version", "WebSocket", "Agents"]],
@@ -22,7 +22,9 @@ import "./modelorder.js";
     const of = new Map();
     GROUPS.forEach(([, labels], i) => labels.forEach((k) => of.set(t(k), i)));
     // a row is its label and the control after it; anything else (the
-    // balance slot, a placeholder a lazy module fills) is a row of its own
+    // balance slot, a placeholder a lazy module fills) is a row of its own,
+    // a placeholder named for its first row's label (passerrors.js's
+    // "Errors") in that row's group
     const rows = [];
     for (let n = box.firstChild; n; ) {
       const next = n.nextSibling;
@@ -30,7 +32,7 @@ import "./modelorder.js";
         rows.push({ nodes: [n, next], key: n.firstChild?.textContent?.trim() });
         n = next.nextSibling;
       } else {
-        rows.push({ nodes: [n], key: n.classList?.contains("bal-slot") ? t("Account balance") : "" });
+        rows.push({ nodes: [n], key: n.classList?.contains("bal-slot") ? t("Account balance") : n.nodeType === 8 && n.data ? t(n.data) : "" });
         n = next;
       }
     }

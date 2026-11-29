@@ -28,7 +28,7 @@ const codex = {
   },
 };
 const relay = {
-  ...base, id: "relay", name: "Relay", chat: "https://relay.example.invalid/v1", responses: "", anthropic: "", key: { set: true, masked: "sk-…1234" },
+  ...base, id: "relay", name: "Relay", chat: "https://relay.example.invalid/v1", responses: "", anthropic: "", key: { set: true, masked: "sk-…1234" }, takesPassErrors: true,
   keyList: [1, 2].map((i) => ({ id: `key-${i}`, name: `Key ${i}`, masked: `sk-…000${i}`, active: i === 1, on: true })),
 };
 
@@ -80,7 +80,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".editor .accts").first().waitFor();
         await page.locator(".editor details.advanced > summary").click();
         await page.locator(".editor details.advanced .adv-head").first().waitFor();
-        const said = await page.evaluate(() => Object.fromEntries(["Routing", "Models", "Limits and cost", "Connection", "Stays", "Context window", "Requests at once", "Headers", "Proxy", "Codex client"].map((k) => [k, t(k)])));
+        const said = await page.evaluate(() => Object.fromEntries(["Routing", "Models", "Limits and cost", "Connection", "Stays", "Context window", "Requests at once", "Headers", "Proxy", "Codex client", "Errors", "Streaming"].map((k) => [k, t(k)])));
         const rows = await page.evaluate(layout);
         const at = `${p.name}: ${JSON.stringify(rows)}`;
         const heads = rows.filter((r) => r.head).map((r) => r.head);
@@ -94,6 +94,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(under(said["Requests at once"]), said["Limits and cost"], at);
         assert.equal(under(said.Proxy), said.Connection, at);
         if (p === codex) assert.equal(under(said["Codex client"]), said.Connection, at);
+        if (p === relay) {
+          // drawn by passerrors.js once it loads, at its place whenever
+          // that is (Jacknam23118929 on X)
+          await page.locator(".editor .stream-off").waitFor();
+          const now = await page.evaluate(layout), under = (label) => now.find((r) => r.label === label)?.under;
+          assert.equal(under(said.Errors), said.Routing, `${p.name}: ${JSON.stringify(now)}`);
+          assert.equal(under(said.Streaming), said.Routing, `${p.name}: ${JSON.stringify(now)}`);
+        }
         // the heading takes the whole row: the labels keep their column
         const box = await page.evaluate(() => {
           const h = document.querySelector(".editor .adv-head"), inner = h.parentElement;

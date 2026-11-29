@@ -422,6 +422,16 @@ type Provider struct {
 	// of a key takes it (TakesPassErrors).
 	PassErrors bool `json:"passErrors,omitempty"`
 
+	// StreamOff, `stream=off`, has magpie ask the provider for every reply
+	// whole (Gemini's generateContent, `"stream": false` on the other
+	// APIs), never streamed, and stream it to an agent that asked for a
+	// stream itself (Jacknam23118929 on X: a relay's Gemini API answered
+	// generateContent in 8.7s and left streamGenerateContent hanging with
+	// nothing). Off, the default, a reply is asked streamed. Only a
+	// provider of a key takes it (TakesStreamOff, AsksWhole). It is not
+	// detected yet (#8226).
+	StreamOff bool `json:"streamOff,omitempty"`
+
 	// Patience is how many seconds more a request to this provider alone,
 	// not through a group, may be kept once it has failed in a way that
 	// passes (overloaded, unavailable, rate limited for a moment) and the

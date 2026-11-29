@@ -145,6 +145,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         {
           const { page, errors, posts, w } = await open(t, "OpenAI");
           await unfold(page);
+          await pick(page).waitFor(); // passerrors.js draws it once loaded
           assert.equal(await pick(page).count(), 1);
           const saved = await save(page, posts, w);
           assert.equal(saved.action, "save");

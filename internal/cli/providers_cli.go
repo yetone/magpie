@@ -87,6 +87,9 @@ const providerUsage = `usage:
                                           errors=pass sends the agent its errors as the vendor sent them:
                                           asked once, nothing read into them, no other provider tried;
                                           errors=magpie, the default, has magpie handle them
+                                          stream=off asks the vendor for every reply whole, for a relay
+                                          whose streams hang; magpie streams it to an agent that asked
+                                          for a stream; stream=on, the default, asks replies streamed
   magpie provider key <id> <key>          change the API key
   magpie provider keys <id> [add [key…|-]]   print every key, one a line, or add keys (as words,
                                           or one a line on stdin), to carry them to another magpie
@@ -1492,6 +1495,22 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				return fmt.Errorf("%s isn't a provider with an API key; errors= is for one", p.Name)
 			}
 			p.PassErrors = on
+		case "stream":
+			// off: every reply asked whole, streamed to the agent by
+			// magpie, for a relay whose streams hang (Jacknam23118929 on
+			// X); on: asked streamed, the default
+			var off bool
+			switch strings.ToLower(v) {
+			case "off", "whole", "no":
+				off = true
+			case "on", "default", "yes":
+			default:
+				return fmt.Errorf("stream=on|off, not %q", v)
+			}
+			if off && !p.TakesStreamOff() {
+				return fmt.Errorf("%s isn't a provider with an API key; stream= is for one", p.Name)
+			}
+			p.StreamOff = off
 		case "user-agent", "ua":
 			// agent, the default: a request goes with the User-Agent the
 			// agent that sent it gave (#1851); magpie: magpie's own. A
