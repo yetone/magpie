@@ -70,6 +70,13 @@ function server(lang, sets) {
       if (lv) lv.options = body.value ? LEVELS : [];
       return route.fulfill({ json: { ...cur, settings: { lang, theme: "light" } } });
     }
+    // the settings a first Details reads before the row opens (#5360), a
+    // while late as on a busy machine: the row is drawn after they come
+    // (#6432)
+    if (url.pathname === "/api/settings") {
+      await new Promise((r) => setTimeout(r, 400));
+      return route.fulfill({ json: { lang, theme: "light" } });
+    }
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname === "/api/agents/cli") return route.fulfill({ json: { agents: {}, pending: false } });
@@ -142,7 +149,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator(`${omp} .ag-link`).click();
 
       // one square for the roles; the model and the session's thinking are the pickers
+      // the first Details reads the settings before the row opens (#5360), so
+      // the opened row is waited for, not counted at once after the click (#6432)
       const square = page.locator(`${omp} .extras-cell .field.extra[data-key="tiers"]`);
+      await page.locator(`${omp}.expanded > .ag-exp`).waitFor();
       assert.equal(await square.count(), 1, "no roles square");
       assert.equal(await page.locator(`${omp} .field.extra`).count(), 1, "a role kept a square of its own");
       const pickers = await page.locator(`${omp} .field:not(.extra)`).evaluateAll((es) => es.map((e) => e.dataset.key));

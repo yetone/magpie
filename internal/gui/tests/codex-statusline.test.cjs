@@ -80,7 +80,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // one row open at a time: the user's first, then magpie's
           for (const id of ["theirs", "mine"]) {
             await page.locator(`${row(id)} ${mode ? ".ag-sum" : ".ag-link"}`).click();
-            await page.waitForTimeout(mode ? 700 : 200);
+            // the window's first Details reads the settings before the row
+            // opens (#5360): the opened row is waited for, so the check
+            // below looks at it (#6432)
+            if (mode) await page.waitForTimeout(700);
+            else await page.locator(`${row(id)}.expanded > .ag-exp`).waitFor();
             if (id === "theirs") assert.equal(await page.locator(square("theirs")).count(), 0, "a square on a Codex it isn't offered to");
           }
           const sq = page.locator(square("mine")).first();
