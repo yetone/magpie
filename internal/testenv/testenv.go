@@ -270,10 +270,22 @@ func windowsDrive(dir string) bool {
 // own codex.cmd further down PATH: without it the gateway's tests, which
 // make their stand-ins here, read the installed Codex's version (#1827,
 // EdwinDigital: TestCodexPoolSaysTheClientsVersion saw 0.162.0).
+//
+// macOS' security answers as a keychain with nothing in it does (exit 44,
+// errSecItemNotFound), not as one that couldn't be read: a saved Claude
+// account's sign-in is then read from the file beside its item, as Claude
+// Code reads it, and a keychain read that failed otherwise is unknown
+// (readClaudeDirErr), so an exit 1 left every test's file-held Claude
+// accounts unread (#8158). A test of an unreadable keychain writes its
+// own security.
 func StandIns(bin string, names []string) error {
 	for _, name := range names {
 		p := filepath.Join(bin, name)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		code := "1"
+		if name == "security" {
+			code = "44"
+		}
+		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit "+code+"\n"), 0o755); err != nil {
 			return err
 		}
 		if runtime.GOOS == "windows" {

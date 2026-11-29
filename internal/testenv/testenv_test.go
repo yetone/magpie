@@ -1,6 +1,7 @@
 package testenv
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -127,5 +128,26 @@ func TestRemoveTouchesOnlyItsOwn(t *testing.T) {
 	remove(".")
 	if _, err := os.Stat(other); err != nil {
 		t.Errorf("remove deleted a folder it didn't make: %v", err)
+	}
+}
+
+// The keychain stand-in answers as an empty keychain does, exit 44
+// (errSecItemNotFound): any other failure reads as a keychain that
+// couldn't be read, and a test's Claude accounts kept in files were
+// never read (#8158).
+func TestSecurityStandInIsAnEmptyKeychain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS' security; the stand-in is a shell script")
+	}
+	stand := t.TempDir()
+	if err := StandIns(stand, []string{"security", "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"security": 44, "codex": 1} {
+		err := exec.Command(filepath.Join(stand, name), "find-generic-password", "-s", "x", "-w").Run()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != want {
+			t.Errorf("%s: %v, want exit %d", name, err, want)
+		}
 	}
 }
