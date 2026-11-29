@@ -297,6 +297,71 @@ func TestPrivacyModelFolder(t *testing.T) {
 	}
 }
 
+// A poll that a move ends during says the move is done only with the
+// folder it ended in (#7767, red on macOS CI). The state read the folder,
+// the move then ended, and its state read after said done: the old
+// folder, and the page, done, stopped asking with it shown. Here the move
+// back runs from start to end at the moment the state reads the move's.
+func TestPrivacyModelFolderStateIsOneMoment(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Cleanup(func() { settings.SetRedactModelDir("") })
+	def := pii.Root()
+	held := filepath.Join(def, "astrlink-guard", "rev", "model.onnx")
+	if err := os.MkdirAll(filepath.Dir(held), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(held, []byte("weights"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	picked := filepath.Join(t.TempDir(), "models")
+	srv := webPageHandler(t, folderOnly{}, nil)
+	get := func() privacyModelJSON {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("GET", "/api/privacy-model", nil))
+		var st privacyModelJSON
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &st) != nil {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return st
+	}
+	ended := func() {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); pii.MoveState().Moving; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the move never ended")
+			}
+		}
+	}
+	if err := pii.MoveTo(picked); err != nil {
+		t.Fatal(err)
+	}
+	ended()
+	if st := get(); !st.FolderSet || st.Folder != tilde(picked) {
+		t.Fatalf("moved: %+v", st)
+	}
+	t.Cleanup(func() { moveState = pii.MoveState })
+	moveState = func() pii.Moving {
+		moveState = pii.MoveState
+		if err := pii.MoveTo(""); err != nil {
+			t.Fatal(err)
+		}
+		ended()
+		return pii.MoveState()
+	}
+	st := get()
+	if st.Moving.Moving || settings.Load().RedactModelDir != "" {
+		t.Fatalf("the move back didn't end in the poll: %+v", st)
+	}
+	if st.FolderSet || st.Folder != tilde(def) {
+		t.Fatalf("done, with the folder before the move: %+v", st)
+	}
+}
+
 // folderPick answers the picker with whatever its pointer holds now.
 type folderPick struct {
 	folderOnly

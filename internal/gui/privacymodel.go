@@ -32,10 +32,16 @@ type privacyModelJSON struct {
 	Models       []pii.Status `json:"models"`
 }
 
-// modelOf and models are pii's; vars for tests.
-var modelOf, models = pii.Of, pii.Models
+// modelOf, models and moveState are pii's; vars for tests.
+var modelOf, models, moveState = pii.Of, pii.Models, pii.MoveState
 
 func privacyModelState() privacyModelJSON {
+	// The move's state goes first, and the folder and whether the user
+	// picked it come from the one settings read after it: a move saves the
+	// new folder before it says it is done, so done means the folder read
+	// after is the new one. Read the other way, a move ending in between
+	// said done with the old folder, and the page stopped asking (#7767).
+	moving := moveState()
 	st := settings.Load()
 	on := masking.ModelWanted(st)
 	m := modelOf(pii.Choose(st.RedactModelName, on))
@@ -43,7 +49,7 @@ func privacyModelState() privacyModelJSON {
 	for _, m := range models() {
 		out.Models = append(out.Models, m.Now())
 	}
-	out.Folder, out.FolderSet, out.Moving = tilde(pii.Root()), pii.Custom(), pii.MoveState()
+	out.Folder, out.FolderSet, out.Moving = tilde(pii.RootOf(st)), st.RedactModelDir != "", moving
 	return out
 }
 

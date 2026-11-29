@@ -34,9 +34,13 @@ const (
 
 // Root is the folder the models are kept in: the user's (settings
 // RedactModelDir), or magpie's cache.
-func Root() string {
-	if d := settings.Shared().RedactModelDir; d != "" {
-		return d
+func Root() string { return RootOf(settings.Shared()) }
+
+// RootOf is Root as s names it: for a state whose folder and whether the
+// user picked it come from one read of the settings.
+func RootOf(s settings.Settings) string {
+	if s.RedactModelDir != "" {
+		return s.RedactModelDir
 	}
 	return appdir.Cache()
 }
