@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { role, parse, parseBody, bodyRefs, commitRefs, credit, everyone, thanks, what, wall, renderWall, logins, slug, anchors, PAGE_IDS, checkedX, avatar, replay, cards } from "./credits.mjs";
-import { authors, excluded, xAccounts, aliases, toLookUp, honoured, xOfLink } from "./credits-cli.mjs";
+import { authors, excluded, same, xAccounts, aliases, toLookUp, honoured, xOfLink } from "./credits-cli.mjs";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -300,6 +300,48 @@ test("the exclusion list leaves a person out everywhere", () => {
     writeFileSync(join(dir, "x.txt"), "# comment\nPackingGoodsLLC_07668  # asked on Discord\n\n");
     assert.deepEqual(names(s, { exclude: excluded(join(dir, "x.txt")) }), []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// One Discord account credited under its display name and its username
+// (5666cb049, d29f02d65, 8921ef805, af1d9c456, word for word)
+const tree = [
+  { subject: "search MCP: web_search takes a count, 6 by default, 1 to 20 (treeman)", v: "0.1.3062" },
+  { subject: "agent: omp's image role lists magpie's image models (treeman_26897)", body: "treeman_26897 on Discord: omp's ROLES -> IMAGE offered none of magpie's", v: "0.1.2734" },
+  { subject: "provider: the Command Code plan prices DeepSeek V4.1 Flash, with its peak hours (treeman on Discord)", body: "treeman_26897 (#help): in the price editor the Command Code plan's\ndeepseek/deepseek-v4.1-flash showed empty boxes", v: "0.1.2228" },
+  { subject: "web: a sign-in page the browser blocked says so, and Open again opens it (treeMan on Discord)", v: "0.1.2044" },
+];
+
+test("contributors-same.txt joins the names one Discord account is credited under", () => {
+  // without it: two people
+  assert.deepEqual(wall(tree).map((p) => p.name).sort(), ["treeman", "treeman_26897"]);
+  const dir = mkdtempSync(join(tmpdir(), "credits-"));
+  const err = process.stderr.write;
+  let warned = "";
+  process.stderr.write = (m) => { warned += m; return true; };
+  try {
+    writeFileSync(join(dir, "s.txt"), "# comment\ntreeMan treeman_26897  # checked\nlonely\nOther treeMan\n\n");
+    const sm = same(join(dir, "s.txt"));
+    assert.deepEqual(sm, { treeman: "treeMan", treeman_26897: "treeMan", other: "Other" });
+    assert.match(warned, /"lonely" names one name/);
+    assert.match(warned, /treeMan is on two lines/);
+    assert.deepEqual(same(join(dir, "none.txt")), {});
+    // one entry, under the first name as written, with every release
+    const people = wall(tree, { same: sm });
+    assert.deepEqual(people.map((p) => [p.name, p.via]), [["treeMan", ["Discord"]]]);
+    assert.deepEqual(people[0].releases.map((r) => r.v), ["0.1.3062", "0.1.2734", "0.1.2228", "0.1.2044"]);
+    assert.deepEqual(everyone(credit(tree, { same: sm })).map((p) => p.key), ["treeman"]);
+    // a name asked to be left off stays off, either way round
+    assert.deepEqual(wall(tree, { same: sm, exclude: ["treeman_26897"] }).map((p) => [p.name, p.releases.length]), [["treeMan", 3]]);
+    assert.deepEqual(wall(tree, { same: sm, exclude: ["treeman"] }), []);
+    // a GitHub login is never joined by it
+    const gh = [{ subject: "x: y", author: "treeman-26897", email: "1+treeman-26897@users.noreply.github.com", v: "0.1.1" }];
+    assert.deepEqual(wall(gh, { same: { "treeman-26897": "treeMan" } }).map((p) => p.name), ["treeman-26897"]);
+  } finally {
+    process.stderr.write = err;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // the checked-in list joins them
+  assert.deepEqual(wall(tree, { same: same() }).map((p) => p.name), ["treeMan"]);
 });
 
 test("the release notes' thanks line, in English and Chinese", () => {

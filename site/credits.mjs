@@ -24,8 +24,10 @@
 // An X credit is the GitHub person's when that GitHub user's public profile
 // names the X account (its twitter_username or an X link among its social
 // accounts, which the user sets themselves; looked up by credits-cli.mjs). It goes under the GitHub
-// login, via X and GitHub. Nothing else joins two names: never a similar
-// spelling, never an email.
+// login, via X and GitHub. The other join is contributors-same.txt's: the
+// names one Discord account is credited under (its display name and its
+// username), each line checked against that account. Nothing else joins
+// two names: never a similar spelling, never an email.
 //
 // A lone word in brackets is often code ("(nogui)", "(P3)", "(Codex)"), so it
 // counts only when it is shaped like a handle with digits ("mrwl666") or the
@@ -381,9 +383,12 @@ const coName = (c) => (typeof c === "string" ? { name: c, email: "" } : c);
 // issueAuthors: Map or object of "repo#n" → login (a bot's ends in "[bot]").
 // xAccounts: Map or object of GitHub login → the X handle its public profile
 // names, or a list of them ("" for none).
+// same: Map or object of lowercased name → the name it is listed under
+// (contributors-same.txt), for a name credited without a GitHub login.
 // Returns an array beside commits, each [{ key, name, via, github }].
-export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {} } = {}) {
+export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {}, same = {} } = {}) {
   const authorOf = issueAuthors instanceof Map ? (k) => issueAuthors.get(k) : (k) => issueAuthors[k];
+  const sameOf = same instanceof Map ? (k) => same.get(k) : (k) => (Object.hasOwn(same, k) ? same[k] : undefined);
   const ex = new Set([...exclude].map((s) => lower(String(s).trim())).filter(Boolean));
   const onX = xLogins(xAccounts);
   const parsed = commits.map((c) => {
@@ -406,6 +411,8 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
     const people = new Map();
     const add = (name, via, github) => {
       name = String(name || "").trim();
+      // a name asked to be left off stays off under the name it joins
+      if (!github && !left(name, ex)) name = sameOf(lower(name)) || name;
       if (left(name, ex) || (github && left(github, ex))) return;
       const key = lower(github || name);
       const had = people.get(key);

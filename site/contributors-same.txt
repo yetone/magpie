@@ -1,0 +1,11 @@
+# Names one Discord account is credited under on the contributors page
+# (usemagpie.ai/docs/contributors), joined into one entry: its display
+# name first (the one listed), then its username. Lines after # are
+# comments; a name has no spaces.
+#
+# A line goes in only when the two are checked to be one account: a
+# Discord search "from: <username>" in magpie's server shows that
+# account's messages under the display name, among them reports credited
+# under each name. Someone's word alone, or a similar spelling, is not
+# enough. Say how it was checked beside the line.
+treeMan treeman_26897  # 11-29: from: treeman_26897 shows "treeMan", incl. the web_search count ask (5666cb049) and the Remote magpie MCP reports (4c8e1cfdf); 8921ef805 names both for one report
