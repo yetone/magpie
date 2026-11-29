@@ -1,8 +1,10 @@
 // Kimi Code's subagents (XiaoLing_Arisa on X), one line of its opened row:
 // the model each starts on, its effort, and the pool, the other models its
 // lead may start one on, as Kimi Code's [secondary_model] has them
-// (kimi_secondary.go). app.js imports this the first time the line shows
-// (connectPanel), so it weighs nothing on the core.
+// (kimi_secondary.go). Pi's (pi-subagents, pi_subagents.go) is the same
+// line with no pool: its model and its thinking, set apart. app.js imports
+// this the first time the line shows (connectPanel), so it weighs nothing
+// on the core.
 const SUB_POOL = "subagent pool";
 // Each control of the line says what it is in words (yingxianyu on X: two
 // pickers with no words, and no telling the subagents' from the lead's):
@@ -14,9 +16,20 @@ function kimiTag(b, word) {
   b.prepend(el("span", "k", t(word)));
   return b;
 }
+// Pi's thinking unset: pi-subagents' own agents keep the level each names,
+// the others run at Pi's default level
+const PI_SUB_UNSET = "each subagent's own level, else Pi's default";
+const PI_SUB_SET = "for the subagents that name no level of their own";
+// the line's effort title, as drawn and as the picker moves (app.js)
+window.subEffSaid = (a, f, opt) => kindOf(a) == "pi"
+  ? t("{label}: {value}", { label: t(SUB_EFFORT), value: effortName(opt) }) + "\n" + t(opt.value ? PI_SUB_SET : PI_SUB_UNSET)
+  : subEffortTitle(a, { ...f, value: opt.value }, opt);
 window.kimiSubLine = function (a, line, fieldBtn) {
-  const sub = a.fields.find((f) => f.label === SUB_MODEL);
+  const pi = kindOf(a) == "pi";
+  const sub = a.fields.find((f) => pi ? f.key == "subagent" : f.label === SUB_MODEL);
   const eff = a.fields.find((f) => f.label === SUB_EFFORT);
+  // Pi's level holds on any model; Kimi Code's only beside a subagent model
+  const off = !pi && !sub.value;
   const m = fieldBtn(sub, "ag-pick");
   const opt = optionFor(sub, sub.value);
   if (!sub.value) {
@@ -29,14 +42,13 @@ window.kimiSubLine = function (a, line, fieldBtn) {
   m.setAttribute("aria-label", m.title);
   const l = line(kimiTag(m, "model"));
   if (eff && (eff.options.length || eff.value)) {
-    const b = fieldBtn(sub.value ? eff : { ...eff, value: "" }, "ag-eff");
-    // Kimi Code takes an effort only beside a subagent model
-    b.disabled = !sub.value;
-    b.title = subEffortTitle(a, eff, optionFor(eff, eff.value)) + (sub.value ? "" : "\n" + t("Set a subagent model first"));
+    const b = fieldBtn(off ? { ...eff, value: "" } : eff, "ag-eff");
+    b.disabled = off;
+    b.title = subEffSaid(a, eff, optionFor(eff, eff.value) || { value: eff.value }) + (off ? "\n" + t("Set a subagent model first") : "");
     b.setAttribute("aria-label", b.title);
     l.append(kimiTag(b, "thinking"));
   }
-  l.append(kimiTag(kimiPoolButton(a), POOL_TAG));
+  if (!pi) l.append(kimiTag(kimiPoolButton(a), POOL_TAG));
   return l;
 };
 

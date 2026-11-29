@@ -2,8 +2,10 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/yetone/magpie/internal/edit"
@@ -108,14 +110,9 @@ func piSubagentField(at place, id, dir, path string, writeMagpie, dropMagpie fun
 					if err := edit.DelJSON(path, piSubagentKey); err != nil {
 						return err
 					}
-					if unstash(made) == "1" {
-						if raw, ok := edit.GetJSONRaw(path, "subagents"); ok && strings.TrimSpace(raw) == "{}" {
-							if err := edit.DelJSON(path, "subagents"); err != nil {
-								return err
-							}
-						}
+					if err := piDropMade(path, made); err != nil {
+						return err
 					}
-					forget(made)
 				} else if err := edit.SetJSON(path, edit.KV{Path: piSubagentKey, Value: v}); err != nil {
 					return err
 				}
@@ -154,4 +151,66 @@ func piSubagentField(at place, id, dir, path string, writeMagpie, dropMagpie fun
 			return models(cur["subagent"])
 		},
 	}
+}
+
+// piSubagentThinkingKey is the thinking level pi-subagents gives a
+// subagent whose agent sets none of its own (README "defaultThinking",
+// src/agents/agents.js): off, minimal, low, medium, high, xhigh or max, as
+// Pi's own levels. Its scout, worker, reviewer and the other builtins name
+// a level, so they keep theirs; delegate and the user's own agents without
+// one take it, and agentOverrides or a run's ":level" still win. It holds
+// with or without subagents.defaultModel, so it is offered on its own.
+const piSubagentThinkingKey = "subagents.defaultThinking"
+
+// piSubagentEffortField is the level pi-subagents runs its subagents at.
+// The subagents object it is written in may be one magpie made (made, the
+// model's stash too), which goes when the last of magpie's keys does.
+func piSubagentEffortField(at place, id, dir, path string) Field {
+	made := at.key(id + ".subagent.made")
+	get := func() string { v, _ := edit.GetJSON(path, piSubagentThinkingKey); return v }
+	return Field{
+		Key: "subagent_effort", Label: "subagent effort", Quiet: true,
+		Get: get,
+		Set: func(v string) error {
+			if v == get() {
+				return nil
+			}
+			if v == "" {
+				if err := edit.DelJSON(path, piSubagentThinkingKey); err != nil {
+					return err
+				}
+				return piDropMade(path, made)
+			}
+			if !slices.Contains(piLevels, v) {
+				return fmt.Errorf("%q is not one of Pi's thinking levels", v)
+			}
+			if _, ok := edit.GetJSONRaw(path, "subagents"); !ok {
+				stash(map[string]string{made: "1"})
+			}
+			return edit.SetJSON(path, edit.KV{Path: piSubagentThinkingKey, Value: v})
+		},
+		Options: func(cur map[string]string) []Option {
+			if cur["subagent_effort"] == "" && !piSubagentsInstalled(dir, path) {
+				return nil
+			}
+			return static(piLevels...)
+		},
+	}
+}
+
+// piDropMade takes out the subagents object magpie made once nothing is
+// left in it; one with a key of the user's, or theirs from the start, stays.
+func piDropMade(path, made string) error {
+	if unstashPeek(made) != "1" {
+		return nil
+	}
+	raw, ok := edit.GetJSONRaw(path, "subagents")
+	if ok && strings.TrimSpace(raw) != "{}" {
+		return nil
+	}
+	forget(made)
+	if !ok {
+		return nil
+	}
+	return edit.DelJSON(path, "subagents")
 }

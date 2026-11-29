@@ -219,3 +219,82 @@ func TestPiSubagentResetLeavesNoObject(t *testing.T) {
 		t.Fatalf("the user's own subagents object went: %s", readFile(settings))
 	}
 }
+
+// The subagents' thinking level is pi-subagents' defaultThinking, offered
+// with the extension whether or not a subagent model is set; reset, it
+// goes, the subagents object with it when magpie made it, and the user's
+// other subagents settings stay as they were.
+func TestPiSubagentEffort(t *testing.T) {
+	home, dir := piSubagentsHome(t, `{"packages":[]}`)
+	settings := filepath.Join(dir, "settings.json")
+	f := pi(home).Field("subagent_effort")
+	if f == nil {
+		t.Fatal("no subagent_effort field")
+	}
+	if o := f.Options(map[string]string{}); len(o) != 0 {
+		t.Fatalf("offered without pi-subagents: %d", len(o))
+	}
+	if omo(home).Field("subagent_effort") != nil {
+		t.Fatal("a Pi fork got Pi's subagent effort")
+	}
+	os.WriteFile(settings, []byte(`{"packages":["npm:pi-subagents"]}`), 0o644)
+	a := pi(home)
+	f = a.Field("subagent_effort")
+	if f.Label != "subagent effort" || !f.Quiet {
+		t.Fatalf("field: %+v", f)
+	}
+	var levels []string
+	for _, o := range f.Options(map[string]string{}) {
+		levels = append(levels, o.Value)
+	}
+	if !slices.Equal(levels, []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}) {
+		t.Fatalf("levels %v", levels)
+	}
+	if err := f.Set("loud"); err == nil {
+		t.Fatal("a level Pi doesn't have written")
+	}
+	if err := f.Set("high"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := edit.GetJSON(settings, "subagents.defaultThinking"); v != "high" {
+		t.Fatalf("subagents.defaultThinking: %s", readFile(settings))
+	}
+	if _, ok := edit.GetJSON(settings, "subagents.defaultModel"); ok {
+		t.Fatal("a model written beside the level")
+	}
+	if got := pi(home).Values()["subagent_effort"]; got != "high" {
+		t.Fatalf("read back %q", got)
+	}
+	// the model set and reset beside it leaves the level, and the level
+	// reset last takes magpie's object
+	if err := a.Field("subagent").Set("magpie/p/small"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Field("subagent").Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := edit.GetJSON(settings, "subagents.defaultThinking"); v != "high" {
+		t.Fatalf("the model's reset took the level: %s", readFile(settings))
+	}
+	if err := f.Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := edit.GetJSONRaw(settings, "subagents"); ok {
+		t.Fatalf("magpie's subagents object left: %s", readFile(settings))
+	}
+	// the user's own object keeps its other keys
+	os.WriteFile(settings, []byte(`{"packages":["npm:pi-subagents"],"subagents":{"agentOverrides":{"oracle":{"thinking":"max"}}}}`), 0o644)
+	f = pi(home).Field("subagent_effort")
+	if err := f.Set("low"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := edit.GetJSON(settings, "subagents.agentOverrides.oracle.thinking"); v != "max" {
+		t.Fatalf("agentOverrides touched: %s", readFile(settings))
+	}
+	if _, ok := edit.GetJSON(settings, "subagents.defaultThinking"); ok {
+		t.Fatalf("level left: %s", readFile(settings))
+	}
+}
