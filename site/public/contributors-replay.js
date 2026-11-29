@@ -4,6 +4,7 @@
 // middle when a release first credits them; a later release that credits
 // them again lights them up. The table below is the same list in words, and
 // a click on a face goes to that person's row (the id renderWall gave it).
+// At the end everyone comes together in the shape of the bird.
 //
 // Also here: a table picture that doesn't load turns into the name's letter.
 (() => {
@@ -67,6 +68,11 @@
   const HOLE = 1.6; // the middle, kept for the bird
   const SPRITE = 48; // device pixels a loaded face is kept at
   const KICK = .36; // a bar this intense has a beat (contributors-music.js AT.kick)
+  // the end: each face's move into the bird, the spread of when they start,
+  // and the pause after the last release (a played end) or a jump to it
+  const SHAPE_MS = 1100, SHAPE_SPREAD = 700, SHAPE_WAIT = 700, SHAPE_JUMP = 200;
+  // strong ease-in-out, for faces moving on the stage
+  const inOut = (q) => (q < .5 ? 8 * q ** 4 : 1 - (2 - 2 * q) ** 4 / 2);
 
   function start(d) {
     const N = d.p.length, V = d.v.length;
@@ -205,6 +211,8 @@
 
     // --- the history so far, by step ---
     let pos = 0, T = 0, ei = 0, vi = -1, placed = 0, ahead = 0;
+    // the end: when the bird starts forming (-1 not yet), and how far it has (0 to 1)
+    let shapeAt = -1, sm = 0, formed = false;
     const slot = new Int32Array(N).fill(-1), order = [], born = new Float64Array(N), lit = new Float64Array(N);
     // what plays over the faces: rays to the people one release credits,
     // rings out from the bird on the beat, and a wave across
@@ -213,6 +221,7 @@
     const reset = () => {
       pos = 0; T = 0; ei = 0; ahead = 0; vi = -1; placed = 0; slot.fill(-1); order.length = 0; born.fill(-1e9); lit.fill(-1e9);
       threads = []; rings = []; waves = []; lastBeat = -1; lastPhrase = -1; feed.textContent = "";
+      shapeAt = -1; sm = 0; formed = false;
     };
     reset();
     const advance = (p, now, quiet) => {
@@ -257,7 +266,80 @@
       wake();
     };
     const toStep = (t) => (t / END) * STEPS;
-    const target = () => Math.min(maxPx, fit(placed ? cells[Math.min(placed, cells.length) - 1].e : HOLE + 1));
+    const target = () => {
+      const a = Math.min(maxPx, fit(placed ? cells[Math.min(placed, cells.length) - 1].e : HOLE + 1));
+      if (!shape || sm <= 0) return a;
+      const b = Math.min(maxPx, (w / 2 - 12) / (shape.hw + .6), (h / 2 - 22) / (shape.hh + .6));
+      return a + (b - a) * inOut(sm);
+    };
+
+    // --- the end: everyone in the shape of the bird ---
+    // Places on the same lattice inside the bird's own outline
+    // (img/magpie-small.svg), its spacing the widest that still holds
+    // everyone; the few left over go from its edge. The places are taken
+    // nearest the middle of its body first, as the lattice's are taken
+    // nearest the stage's middle, so each face keeps about where it was
+    // among the others, and a wave from the middle still crosses the bird
+    // from its body out.
+    let shape = null; // { x, y: lattice steps from the bird's middle, by place; hw, hh: its half size }
+    const PX = new Float32Array(N), PY = new Float32Array(N); // each place now, in lattice steps
+    const outline = new Image();
+    outline.onload = () => {
+      const R = 8, S = 44 * R; // the viewBox is 44 across
+      const mc = document.createElement("canvas");
+      mc.width = mc.height = S;
+      const mg = mc.getContext("2d", { willReadFrequently: true });
+      mg.drawImage(outline, 0, 0, S, S);
+      const a = mg.getImageData(0, 0, S, S).data;
+      const inside = (x, y) => {
+        const px = Math.round(x * R), py = Math.round(y * R);
+        return px >= 0 && py >= 0 && px < S && py < S && a[(py * S + px) * 4 + 3] > 127;
+      };
+      // the lattice's places inside, u viewBox units a step
+      const within = (u) => {
+        const ps = [];
+        for (let r = 0; r * .866 * u < 44; r++) for (let x = (r & 1) * .5 * u; x < 44; x += u) if (inside(x, r * .866 * u)) ps.push([x, r * .866 * u]);
+        return ps;
+      };
+      let lo = .02, hi = 6;
+      if (within(lo).length < N) return;
+      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (within(m).length >= N) lo = m; else hi = m; }
+      const u = lo;
+      let ps = within(u);
+      let mx = 0, my = 0;
+      for (const [x, y] of ps) { mx += x; my += y; }
+      mx /= ps.length; my /= ps.length;
+      // the ones left over: those with the least of the bird around them
+      if (ps.length > N) {
+        const round = (x, y) => { let k = 0; for (let j = 0; j < 8; j++) if (inside(x + Math.cos(j * TAU / 8) * .6 * u, y + Math.sin(j * TAU / 8) * .6 * u)) k++; return k; };
+        ps = ps.map((p) => [p[0], p[1], round(p[0], p[1]), Math.hypot(p[0] - mx, p[1] - my)])
+          .sort((p, q) => p[2] - q[2] || q[3] - p[3]).slice(ps.length - N);
+      }
+      ps.sort((p, q) => Math.hypot(p[0] - mx, p[1] - my) - Math.hypot(q[0] - mx, q[1] - my) || Math.atan2(p[1] - my, p[0] - mx) - Math.atan2(q[1] - my, q[0] - mx));
+      let x0 = 44, x1 = 0, y0 = 44, y1 = 0;
+      for (const [x, y] of ps) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      const ox = (x0 + x1) / 2, oy = (y0 + y1) / 2;
+      shape = {
+        x: Float32Array.from(ps, (p) => (p[0] - ox) / u), y: Float32Array.from(ps, (p) => (p[1] - oy) / u),
+        hw: (x1 - x0) / 2 / u, hh: (y1 - y0) / 2 / u,
+      };
+      wake();
+    };
+    outline.src = "/img/magpie-small.svg";
+    // where every place is at this moment: on the lattice, in the bird, or
+    // on the way, each face starting a little after the one before
+    const placesAt = (now) => {
+      const t = shape && shapeAt >= 0 ? now - shapeAt : -1;
+      sm = t <= 0 ? 0 : Math.min(1, t / (SHAPE_MS + SHAPE_SPREAD));
+      const M = Math.min(order.length, cells.length);
+      for (let n = 0; n < M; n++) {
+        const c = cells[n];
+        if (sm <= 0) { PX[n] = c.x; PY[n] = c.y; continue; }
+        const q = sm >= 1 ? 1 : inOut(Math.max(0, Math.min(1, (t - (n / N) * SHAPE_SPREAD) / SHAPE_MS)));
+        PX[n] = c.x + (shape.x[n] - c.x) * q;
+        PY[n] = c.y + (shape.y[n] - c.y) * q;
+      }
+    };
 
     const arrive = (name) => {
       const li = document.createElement("li");
@@ -343,8 +425,8 @@
     };
     // where a newcomer is q of the way along its flight from the bird: a
     // shallow arc, bending one way or the other by who it is
-    const flight = (i, c, s, q) => {
-      const ex = c.x * s, ey = c.y * s, bend = (i & 1 ? .2 : -.2) * Math.sin(q * Math.PI);
+    const flight = (i, n, s, q) => {
+      const ex = PX[n] * s, ey = PY[n] * s, bend = (i & 1 ? .2 : -.2) * Math.sin(q * Math.PI);
       return [cx + ex * q - ey * bend, cy + ey * q + ex * bend];
     };
 
@@ -357,13 +439,13 @@
     // again when the camera has moved more than SNAP from s0.
     const SNAP = .02, PAD = .08;
     const layer = document.createElement("canvas"), lg = layer.getContext("2d");
-    let s0 = 0, lw = 0, lh = 0, upTo = 0;
+    let s0 = 0, lw = 0, lh = 0, upTo = 0, sm0 = 0;
     const kept = new Uint8Array(N); // 0 not in the layer, 1 as its empty place, 2 as its picture
     let fresh = [], fading = [], glowing = [], litNow = [];
     const settle = () => (still.matches ? POP : FLY);
     const keep = (n, now) => {
-      const i = order[n], c = cells[n], r = s0 * .44;
-      const x = cx + c.x * s0, y = cy + c.y * s0;
+      const i = order[n], r = s0 * .44;
+      const x = cx + PX[n] * s0, y = cy + PY[n] * s0;
       const f = faces[i], whole = !!f && fadeOf(f, now) >= 1;
       if (x < -lw * PAD - r || y < -lh * PAD - r || x > lw * (1 + PAD) + r || y > lh * (1 + PAD) + r) { kept[i] = whole ? 2 : 1; return; }
       if (kept[i] === 1) {
@@ -378,7 +460,7 @@
       if (f && !whole && !fading.includes(i)) fading.push(i);
     };
     const rebuild = (now) => {
-      s0 = cam; lw = w; lh = h;
+      s0 = cam; lw = w; lh = h; sm0 = sm;
       const lpw = Math.round(w * (1 + 2 * PAD) * dpr), lph = Math.round(h * (1 + 2 * PAD) * dpr);
       if (layer.width !== lpw || layer.height !== lph) { layer.width = lpw; layer.height = lph; }
       lg.setTransform(dpr, 0, 0, dpr, w * PAD * dpr, h * PAD * dpr);
@@ -420,7 +502,8 @@
       };
 
       // the layer: kept up to date, then drawn at this frame's scale
-      if (!s0 || Math.abs(cam / s0 - 1) > SNAP || lw !== w || lh !== h || M < upTo) rebuild(now);
+      // while the bird forms every place moves: the layer is drawn again each frame
+      if (!s0 || Math.abs(cam / s0 - 1) > SNAP || lw !== w || lh !== h || M < upTo || sm !== sm0) rebuild(now);
       const S = settle();
       if (fresh.length) {
         const still_ = [];
@@ -446,7 +529,7 @@
       const band = (e0, e1) => { for (let n = from(e0, M); n < M && cells[n].e < e1; n++) if (mark[n] !== stamp) { mark[n] = stamp; glowing.push(n); } };
       for (const v of waveAt) band(v.e - 2, v.e);
       for (const g of ringAt) band(g.e - 1.4, g.e);
-      const at = (n) => [cx + cells[n].x * s, cy + cells[n].y * s];
+      const at = (n) => [cx + PX[n] * s, cy + PY[n] * s];
       for (const n of glowing) {
         const i = order[n];
         if (now - born[i] < S || kept[i] === 0) continue;
@@ -507,8 +590,8 @@
         const q = (now - t.at) / 700, head = out(Math.min(1, q * 2.2)), tail = out(Math.max(0, q * 1.6 - .6));
         ctx.globalAlpha = (1 - q) * (.12 + .28 * t.k);
         for (const i of t.ps) {
-          const c = cells[slot[i]]; if (!c) continue;
-          const ex = c.x * s, ey = c.y * s, bx = -ey * .12, by = ex * .12;
+          const n = slot[i]; if (n < 0 || n >= M) continue;
+          const ex = PX[n] * s, ey = PY[n] * s, bx = -ey * .12, by = ex * .12;
           const at = (u) => [cx + ex * u + bx * 2 * u * (1 - u) * 2, cy + ey * u + by * 2 * u * (1 - u) * 2];
           ctx.beginPath();
           for (let j = 0; j <= 8; j++) { const [x, y] = at(tail + ((head - tail) * j) / 8); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
@@ -517,13 +600,13 @@
       }
       // newcomers in flight, over everyone, each with a fading trail
       for (const n of flying) {
-        const i = order[n], c = cells[n], q = out(Math.max(0, now - born[i]) / FLY);
+        const i = order[n], q = out(Math.max(0, now - born[i]) / FLY);
         ctx.globalAlpha = (1 - q) * (.12 + .3 * k);
         ctx.strokeStyle = C.ink3; ctx.lineWidth = 1;
         ctx.beginPath();
-        for (let j = 0; j <= 6; j++) { const [x, y] = flight(i, c, s, Math.max(0, q - .3) + (Math.min(q, .3) * j) / 6); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        for (let j = 0; j <= 6; j++) { const [x, y] = flight(i, n, s, Math.max(0, q - .3) + (Math.min(q, .3) * j) / 6); j ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
         ctx.stroke();
-        const [x, y] = flight(i, c, s, q);
+        const [x, y] = flight(i, n, s, q);
         ctx.globalAlpha = Math.min(1, q * 2.5);
         face(ctx, i, x, y, r * (.55 + .45 * q), now);
       }
@@ -531,10 +614,13 @@
       const bs = Math.max(18, Math.min(40 * maxPx / MAXPX, s * 1.9)) * (1 + .07 * beat);
       const tf = `translate(${(cx - bs / 2).toFixed(2)}px, ${(cy - bs / 2).toFixed(2)}px) scale(${(bs / 40).toFixed(4)})`;
       if (tf !== birdAt) bird.style.transform = birdAt = tf;
+      // the small bird gives its place to the big one
+      const bo = String(Math.max(0, 1 - sm * 3));
+      if (bo !== birdOp) bird.style.opacity = birdOp = bo;
       hud();
       drawHist();
     };
-    let birdAt = "";
+    let birdAt = "", birdOp = "1";
 
     // --- the clock: the music's when it plays, the page's otherwise ---
     let playing = false, last = 0, raf = 0, sound = false, music = null, actx = null;
@@ -552,14 +638,20 @@
       if (playing) {
         advance(sound && music && music.playing ? music.pos() : pos + dt / STEP_MS, now, false);
         // the music rings on past the end by itself
-        if (pos >= STEPS) { playing = false; setBtn(); }
+        if (pos >= STEPS) { playing = false; setBtn(); if (shapeAt < 0) shapeAt = now + SHAPE_WAIT; }
       }
+      // reduced motion: there at once (a start long ago)
+      if (pos >= STEPS && shapeAt < 0) shapeAt = still.matches ? 0 : now + SHAPE_JUMP;
+      placesAt(now);
+      // formed: one wave from the middle of its body out
+      if (sm >= 1 && !formed) { formed = true; if (!still.matches) waves.push({ at: now, k: .8, ms: 1400 }); }
       const want = target();
-      if (still.matches) cam = want;
+      if (still.matches || (sm > 0 && sm < 1)) cam = want;
       else cam += (want - cam) * (1 - Math.exp(-dt / 380));
       if (seen) draw(now);
       else { busy = false; hud(); }
-      if (playing || (seen && (busy || Math.abs(want - cam) > .02))) raf = requestAnimationFrame(frame);
+      const forming = !!shape && shapeAt >= 0 && sm < 1;
+      if (playing || (seen && (busy || forming || Math.abs(want - cam) > .02))) raf = requestAnimationFrame(frame);
     };
     const wake = () => { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } };
     const play = (on) => {
@@ -651,7 +743,7 @@
       const s = cam, wx = (mx - cx) / s, wy = (my - cy) / s;
       let best = -1, bd = .3;
       for (let k = 0; k < order.length && k < cells.length; k++) {
-        const c = cells[k], dd = (c.x - wx) ** 2 + (c.y - wy) ** 2;
+        const dd = (PX[k] - wx) ** 2 + (PY[k] - wy) ** 2;
         if (dd < bd) { bd = dd; best = order[k]; }
       }
       return { i: best, mx, my };
