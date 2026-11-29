@@ -450,6 +450,12 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		}
 		return hit
 	}
+	if had && tr.turn < turn && !req.subagent {
+		// the turn before was answered, and this message says how that
+		// went: counted once, for the member that answered it (a retry of
+		// this request is the same turn, tr.turn already turn)
+		noteCorrected(g.ID, ms, tr.by, req, now)
+	}
 	// a new turn: the classifier is asked only when a rule that could be
 	// the first to match waits on its intent, or it picks the effort of a
 	// turn the agent asked to reason in. Reasoning turned off ("none",

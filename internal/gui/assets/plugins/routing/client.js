@@ -7277,6 +7277,20 @@ function routingPage(part) {
       : t("How long the classifier kept a turn waiting before its first request went out: the median and the slowest 5% of {n} turns in the last 7 days", { n: d.turns });
     return line;
   }
+  // correctionLine: how often each member's answers were corrected in the
+  // week (groupJSON.corrections), beside what routing saved: a cheaper
+  // member that saves by being corrected more often is seen to. Said by
+  // model name, its whole label in the hover
+  function correctionLine(g) {
+    const cs = (g.corrections || []).filter((c) => c?.member && c.turns > 0);
+    if (!cs.length) return null;
+    const list = cs.map((c) => t("{model} {n} of {turns}", { model: memberParts(g, c.member).mn, n: c.corrected || 0, turns: c.turns })).join(t(", "));
+    const line = el("div", "mem rt-gcorr", t("Corrected: {list}", { list }));
+    line.title = t("Of the turns each member answered in the last 7 days, how many your next message said went wrong or asked again, read from its words: {list}", {
+      list: cs.map((c) => t("{model} {n} of {turns}", { model: memberLabel(g, c.member), n: c.corrected || 0, turns: c.turns })).join(t(", ")),
+    });
+    return line;
+  }
   // askSavings: the groups' week, asked again at most once a minute as
   // the groups are drawn; drawn again only when it changed, and, as new
   // quotas are, not under an open editor or a field in use: kept for the
@@ -8292,6 +8306,8 @@ function routingPage(part) {
     if (!g.decides) main.append(...groupQuota(g));
     const saved = !g.decides && savingLine(g);
     if (saved) main.append(saved);
+    const corrected = !g.decides && correctionLine(g);
+    if (corrected) main.append(corrected);
     const waited = decidingLine(g);
     if (waited) main.append(waited);
     for (const p of g.patterns || []) {

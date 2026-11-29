@@ -153,6 +153,10 @@ type groupJSON struct {
 	// last 7 days (gateway.GroupDeciding), which its card says beside
 	// what routing saved
 	Deciding *gateway.Deciding `json:"deciding,omitempty"`
+	// Corrections: each member's turns over the last 7 days and how many
+	// the user's next message said went wrong (gateway.GroupCorrections),
+	// which its card says beside what routing saved
+	Corrections []gateway.Corrected `json:"corrections,omitempty"`
 }
 
 type classifierFailedJSON struct {
@@ -166,6 +170,9 @@ var classifierFailure = gateway.GroupClassifierFailure
 
 // groupDeciding is gateway.GroupDeciding, which a test stands in for
 var groupDeciding = gateway.GroupDeciding
+
+// groupCorrections is gateway.GroupCorrections, which a test stands in for
+var groupCorrections = gateway.GroupCorrections
 
 type memberJSON struct {
 	ID       string `json:"id"`
@@ -500,6 +507,9 @@ func groupsState() groupsJSON {
 			if d, ok := groupDeciding(g.ID, time.Now()); ok {
 				gj.Deciding = &d
 			}
+		}
+		if g.Ruled() {
+			gj.Corrections = groupCorrections(g.ID, time.Now())
 		}
 		for _, e := range served {
 			if e.Group == g.ID {

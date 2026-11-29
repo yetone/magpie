@@ -536,6 +536,14 @@ page's request details split it out of "In magpie" for a group's call
 own): `window.routeDeciding` reads the call's route once, from the
 Routing page's routes or `GET /api/gateway/route`, and a route no
 longer kept leaves "In magpie" whole. See `routing-deciding.test.cjs`.
+A ruled group's card says how often each member's answers were corrected in
+the week, beside what routing saved: each member that answered a turn by its
+model's name, with how many of its turns the next message said went wrong,
+the most answered first, and the members' whole labels in the hover
+(`correctionLine` in `plugins/routing/client.js`, from
+`groupJSON.corrections`, which `gateway.GroupCorrections` answers; see
+`gateway-routing.md`). A group with no turns counted, and one that decides
+for an agent, has no line. See `routing-corrections.test.cjs`.
 
 ### A provider's accounts together
 

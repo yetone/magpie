@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -134,6 +135,63 @@ func TestGroupsSayHowLongDeciding(t *testing.T) {
 		if (g.Deciding == nil) != (want == nil) || want != nil && *g.Deciding != *want {
 			t.Fatalf("%s: %+v, want %+v (%s)", g.ID, g.Deciding, want, b)
 		}
+	}
+}
+
+// A routed group's card says how often each member's answers were
+// corrected over the week, the most answered first; a group that doesn't
+// route by rules, and turns before the week, say nothing.
+func TestGroupsSayHowOftenCorrected(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, id := range []string{"a", "b"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k" + id, Chat: "http://127.0.0.1:1/v1", Models: []string{"m"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, g := range []provider.Group{
+		{ID: "ruled", Name: "Ruled", Members: []string{"a/m", "b/m"}, Rules: []provider.Rule{{Use: "b/m", Tokens: 50_000}}},
+		{ID: "old", Name: "Old", Members: []string{"a/m", "b/m"}, Rules: []provider.Rule{{Use: "b/m", Tokens: 50_000}}},
+		{ID: "plain", Name: "Plain", Members: []string{"a/m", "b/m"}},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().Unix()
+	file := `{"ruled":[{"t":` + itoa(now-90) + `,"m":"b/m"},{"t":` + itoa(now-60) + `,"m":"a/m","c":true},{"t":` + itoa(now-30) + `,"m":"a/m"},{"t":` + itoa(now) + `,"m":"a/m","c":true}],` +
+		`"old":[{"t":` + itoa(now-14*86400) + `,"m":"a/m","c":true}],"plain":[{"t":` + itoa(now) + `,"m":"a/m"}]}`
+	if err := os.MkdirAll(gateway.HistoryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gateway.HistoryDir(), "corrections.json"), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(groupsState())
+	var st struct {
+		Groups []struct {
+			ID          string              `json:"id"`
+			Corrections []gateway.Corrected `json:"corrections"`
+		} `json:"groups"`
+	}
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, g := range st.Groups {
+		var want []gateway.Corrected
+		if g.ID == "ruled" {
+			want = []gateway.Corrected{{Member: "a/m", Turns: 3, Corrected: 2}, {Member: "b/m", Turns: 1}}
+		}
+		if !slices.Equal(g.Corrections, want) {
+			t.Fatalf("%s: %+v, want %+v (%s)", g.ID, g.Corrections, want, b)
+		}
+		seen++
+	}
+	if seen < 3 {
+		t.Fatalf("%d groups: %s", seen, b)
 	}
 }
 
