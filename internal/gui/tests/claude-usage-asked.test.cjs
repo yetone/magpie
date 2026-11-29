@@ -140,7 +140,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await reading.innerText(), await page.locator(".pq-card.bal .pq-asof").innerText());
       assert.match(await reading.innerText(), lang === "en" ? /^As of / : /^截至 /);
       assert.doesNotMatch(await reading.innerText(), /couldn't be read just now|expired|unknown|暂时无法获取最新额度|已过期|未知/);
-      assert.match(await card.getAttribute("title"), lang === "en" ? /couldn't be read just now/ : /暂时无法获取最新额度/);
+      // why the reading is old is the account's tooltip, masked as an
+      // account, as a failed read can name it (#4677, #8182)
+      assert.match(await card.locator(".pq-user").getAttribute("title"), lang === "en" ? /couldn't be read just now/ : /暂时无法获取最新额度/);
       assert(await reading.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), "the short date fits the card");
       assert.deepEqual(errors, []);
     });
