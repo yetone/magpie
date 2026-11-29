@@ -60,12 +60,13 @@ function server(lang, sets) {
 }
 
 // the words as i18n.js has them
+// each control says what it is (yingxianyu on X: two pickers, no words)
 const W = {
-  en: { subagents: "Subagents", more: "More models" },
-  zh: { subagents: "子代理", more: "更多模型" },
-  "zh-TW": { subagents: "子代理", more: "更多模型" },
-  ja: { subagents: "サブエージェント", more: "ほかのモデル" },
-  de: { subagents: "Subagenten", more: "Weitere Modelle" },
+  en: { subagents: "Subagents", more: "More models", tags: ["model", "thinking", "Lead may pick"], same: "same as model" },
+  zh: { subagents: "子代理", more: "更多模型", tags: ["模型", "思考", "主代理可选"], same: "同主模型" },
+  "zh-TW": { subagents: "子代理", more: "更多模型", tags: ["模型", "思考", "主代理可選"], same: "同主模型" },
+  ja: { subagents: "サブエージェント", more: "ほかのモデル", tags: ["モデル", "思考", "リードが選べる"], same: "モデルと同じ" },
+  de: { subagents: "Subagenten", more: "Weitere Modelle", tags: ["Modell", "Thinking", "Zur Wahl"], same: "wie Modell" },
 };
 
 const row = '.row.agent[data-id="kimi"]';
@@ -105,6 +106,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await page.locator(`${row} [data-key="${k}"]`).count(), 1, k);
           assert.equal(await line.locator(`[data-key="${k}"]`).count(), 1, k);
         }
+        // Model, Thinking, Lead may pick, each in words; unset, the model
+        // runs on the lead's, said so, with no agent icon read as Kimi's own
+        const keyed = async () => Promise.all(["subagent_model", "subagent_effort", "subagent_pool"].map((k) => line.locator(`[data-key="${k}"] > .k`).textContent()));
+        assert.deepEqual(await keyed(), w.tags);
+        const model = line.locator('[data-key="subagent_model"]');
+        assert.equal(await model.locator(".v").textContent(), w.same);
+        assert.equal(await model.locator(":scope > .ic").count(), 0, "the agent's icon on an unset subagent model");
+        assert.ok((await model.getAttribute("aria-label")).includes(w.same), await model.getAttribute("aria-label"));
         const eff = line.locator('[data-key="subagent_effort"]');
         assert.ok(await eff.isDisabled(), "an effort without a subagent model");
         const pool = line.locator(".ag-pool");
@@ -132,6 +141,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.keyboard.press("Escape");
         await page.locator("#pop").waitFor({ state: "hidden" });
 
+        // set, the words stay, and the title names the model, not its id
+        assert.deepEqual(await keyed(), w.tags);
+        assert.ok((await model.getAttribute("aria-label")).includes("Wide"), await model.getAttribute("aria-label"));
+        assert.ok(!(await model.getAttribute("aria-label")).includes("magpie/think/wide"));
         // with a subagent model, its effort can be picked
         assert.ok(!(await page.locator(`${panel} [data-key="subagent_effort"]`).isDisabled()));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the Agents view overflows");

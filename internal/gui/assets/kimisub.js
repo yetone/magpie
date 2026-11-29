@@ -4,19 +4,39 @@
 // (kimi_secondary.go). app.js imports this the first time the line shows
 // (connectPanel), so it weighs nothing on the core.
 const SUB_POOL = "subagent pool";
+// Each control of the line says what it is in words (yingxianyu on X: two
+// pickers with no words, and no telling the subagents' from the lead's):
+// Model, Thinking, Lead may pick. Unset, the model says Same as model, as
+// Kimi Code runs a subagent on the lead's, never Kimi's own "default".
+const POOL_TAG = "Lead may pick";
+function kimiTag(b, word) {
+  b.querySelector(":scope > .k")?.remove();
+  b.prepend(el("span", "k", t(word)));
+  return b;
+}
 window.kimiSubLine = function (a, line, fieldBtn) {
   const sub = a.fields.find((f) => f.label === SUB_MODEL);
   const eff = a.fields.find((f) => f.label === SUB_EFFORT);
-  const l = line(fieldBtn(sub, "ag-pick"));
+  const m = fieldBtn(sub, "ag-pick");
+  const opt = optionFor(sub, sub.value);
+  if (!sub.value) {
+    // the agent's own icon read as Kimi's own model
+    m.querySelector(":scope > .ic")?.remove();
+    m.querySelector(":scope > .v").textContent = t("same as model");
+  }
+  m.title = t("{label}: {value}", { label: t(SUB_MODEL), value: sub.value ? opt?.label || sub.value : t("same as model") }) +
+    (sub.value ? "" : "\n" + t("each subagent on the lead's model"));
+  m.setAttribute("aria-label", m.title);
+  const l = line(kimiTag(m, "model"));
   if (eff && (eff.options.length || eff.value)) {
     const b = fieldBtn(sub.value ? eff : { ...eff, value: "" }, "ag-eff");
     // Kimi Code takes an effort only beside a subagent model
     b.disabled = !sub.value;
     b.title = subEffortTitle(a, eff, optionFor(eff, eff.value)) + (sub.value ? "" : "\n" + t("Set a subagent model first"));
     b.setAttribute("aria-label", b.title);
-    l.append(b);
+    l.append(kimiTag(b, "thinking"));
   }
-  l.append(kimiPoolButton(a));
+  l.append(kimiTag(kimiPoolButton(a), POOL_TAG));
   return l;
 };
 

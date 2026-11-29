@@ -459,9 +459,12 @@ const optNamed = (o, v) => o ? (o.label || o.value) + (o.group && o.group !== RO
 // directSaid: a model the agent asks its own vendor for itself, magpie not
 // in the way (Claude Code on its own sign-in), so its config names no magpie
 // endpoint — which read as magpie having failed to set it up
+// Joined (Kimi Code), magpie's models stay beside it, but this one's
+// requests still never reach magpie or its Routing page (yingxianyu on X)
 function directSaid(a, opt) {
   if (!opt?.direct) return "";
-  return t("Not through magpie: {agent} asks {vendor} for it directly, with its own sign-in or key, so {path} has no magpie endpoint — that is expected.", { agent: a.name, vendor: opt.direct, path: a.path });
+  const v = { agent: a.name, vendor: opt.direct, path: a.path };
+  return a.joined ? t("Not through magpie: {agent} asks {vendor} for this model directly, with its own sign-in or key, so its requests don't show on the Routing page. Pick one of magpie's to route it.", v) : t("Not through magpie: {agent} asks {vendor} for it directly, with its own sign-in or key, so {path} has no magpie endpoint — that is expected.", v);
 }
 
 // Rows in the shape of the list while magpie first reads the agents; a
@@ -5839,6 +5842,9 @@ function leavesMagpie(a, field, value, opt) {
   }
   if (field !== (startField(a) || connectField(a))) return false;
   if (optionFor(field, field.value)?.direct) return false;
+  // joined (Kimi Code): a model of its own moves the lead alone, and
+  // magpie's models stay in its list, connected
+  if (a.joined && value) return false;
   return value === "" || !!opt?.direct;
 }
 
