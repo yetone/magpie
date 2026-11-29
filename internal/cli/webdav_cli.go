@@ -27,7 +27,7 @@ const webdavUsage = `usage:
                                           magpie is made in it), and sync at once; asks for the password
                                           (with a user) and the passphrase
   magpie webdav set k=v…                  change it: address, user, providers, settings, profiles, keys, agents,
-                                          library, memory, usage, sign-ins, provider-settings-here (yes|no);
+                                          library, memory, usage, sign-ins, agent-settings, provider-settings-here (yes|no);
                                           password= and passphrase= ask for a new one
   magpie webdav now                       sync now (the gateway also syncs by itself while it runs: see auto)
   magpie webdav preview                   what syncing now would change, here and on the server; nothing is changed
@@ -64,6 +64,11 @@ const webdavUsage = `usage:
               the subscriptions whose sign-ins stay on this computer, by id (claude,codex): theirs
               here never go up, the server's never come in, and nothing here is taken away;
               none: every one syncs
+  agent-settings
+              yes: the agents' own settings go too: Claude Code's settings.json, Codex's config.toml
+              and Pi's settings.json, key by key. Never a key, token or account, magpie's own entries,
+              the models or the Library's; each computer keeps what it has, a file copied aside before
+              it is written. Off unless set, and set on each computer
   provider-settings-here
               yes: only the providers' list and their keys sync; each provider's settings (models,
               routing, limits, headers, proxy, prices, on or off) stay on this computer. A key's URLs
@@ -91,7 +96,7 @@ const s3Usage = `usage:
                                           and sync at once; asks for the secret and the passphrase
   magpie s3 set k=v…                      change it: address, bucket, prefix, endpoint, region, access-key-id,
                                           path-style, providers, settings, profiles, keys, agents, library, memory,
-                                          usage, sign-ins, provider-settings-here (yes|no); secret= and
+                                          usage, sign-ins, agent-settings, provider-settings-here (yes|no); secret= and
                                           passphrase= ask for a new one
   magpie s3 now                           sync now (the gateway also syncs by itself while it runs: see auto)
   magpie s3 preview                       what syncing now would change, here and on the server; nothing is changed
@@ -129,6 +134,11 @@ const s3Usage = `usage:
               the subscriptions whose sign-ins stay on this computer, by id (claude,codex): theirs
               here never go up, the server's never come in, and nothing here is taken away;
               none: every one syncs
+  agent-settings
+              yes: the agents' own settings go too: Claude Code's settings.json, Codex's config.toml
+              and Pi's settings.json, key by key. Never a key, token or account, magpie's own entries,
+              the models or the Library's; each computer keeps what it has, a file copied aside before
+              it is written. Off unless set, and set on each computer
   provider-settings-here
               yes: only the providers' list and their keys sync; each provider's settings (models,
               routing, limits, headers, proxy, prices, on or off) stay on this computer. A key's URLs
@@ -149,7 +159,7 @@ const githubUsage = `usage:
   magpie github on github://owner/repo[/folder] [branch=…] [keys=no] [agents=no] [library=no]
                                           keep the encrypted setup in an existing GitHub repository; asks for a token and passphrase
   magpie github set k=v…                  change it: address, branch, commit-as, providers, settings, profiles, keys, agents,
-                                          library, memory, usage, sign-ins, provider-settings-here (yes|no)
+                                          library, memory, usage, sign-ins, agent-settings, provider-settings-here (yes|no)
   magpie github now                       sync now
   magpie github preview                   what syncing now would change, here and on the server; nothing is changed
   magpie github undo-sync [anyway]        put back what the last sync brought in, on this computer only
@@ -174,6 +184,9 @@ const githubUsage = `usage:
              passphrase. Off unless set
   sign-ins-except
              the subscriptions whose sign-ins stay on this computer, by id (claude,codex)
+  agent-settings
+             yes: the agents' own settings go too (Claude Code, Codex, Pi), without keys, models or
+             magpie's own entries. Off unless set
   provider-settings-here
              yes: only the providers' list and keys sync; each provider's settings stay on this computer
   providers, settings, profiles, agents, library, memory
@@ -343,7 +356,7 @@ func syncSet(k syncKind, args []string, on bool) error {
 		if !on {
 			return fmt.Errorf("%s sync is on, not %s: magpie %s set changes it; %s", c.Kind(), k.name, strings.ToLower(c.Kind()), k.turnOn())
 		}
-		next := davsync.Config{Passphrase: c.Passphrase, Keys: c.Keys, Agents: c.Agents, Library: c.Library, Memory: c.Memory, Usage: c.Usage, SignIns: c.SignIns, SignInsExcept: c.SignInsExcept, ProviderSettingsHere: c.ProviderSettingsHere,
+		next := davsync.Config{Passphrase: c.Passphrase, Keys: c.Keys, Agents: c.Agents, Library: c.Library, Memory: c.Memory, Usage: c.Usage, SignIns: c.SignIns, SignInsExcept: c.SignInsExcept, AgentFiles: c.AgentFiles, ProviderSettingsHere: c.ProviderSettingsHere,
 			Providers: c.Providers, Settings: c.Settings, Profiles: c.Profiles}
 		if o, ok := c.Kept(k.name); ok { // its server, as it was kept when sync moved from it
 			next.URL, next.User, next.Endpoint, next.Region, next.PathStyle, next.Branch = o.URL, o.User, o.Endpoint, o.Region, o.PathStyle, o.Branch
@@ -413,7 +426,7 @@ func syncSet(k syncKind, args []string, on bool) error {
 				}
 			}
 		case key == "keys", key == "agents", key == "library", key == "usage", key == "sign-ins", key == "path-style" && k.cmd == "s3",
-			key == "providers", key == "settings", key == "profiles", key == "memory", key == "provider-settings-here":
+			key == "providers", key == "settings", key == "profiles", key == "memory", key == "provider-settings-here", key == "agent-settings":
 			if v != "yes" && v != "no" {
 				return fmt.Errorf("%s=yes|no, not %q", key, v)
 			}
@@ -429,6 +442,8 @@ func syncSet(k syncKind, args []string, on bool) error {
 				c.Usage = yes
 			case "sign-ins":
 				c.SignIns = yes
+			case "agent-settings":
+				c.AgentFiles = yes
 			case "provider-settings-here":
 				c.ProviderSettingsHere = yes
 			case "providers":
@@ -443,11 +458,11 @@ func syncSet(k syncKind, args []string, on bool) error {
 				c.Library = &yes
 			}
 		case k.cmd == "s3":
-			return fmt.Errorf("unknown field %q (address, bucket, prefix, endpoint, region, access-key-id, secret, passphrase, path-style, providers, settings, profiles, keys, agents, library, memory, usage, sign-ins, sign-ins-except, provider-settings-here)", key)
+			return fmt.Errorf("unknown field %q (address, bucket, prefix, endpoint, region, access-key-id, secret, passphrase, path-style, providers, settings, profiles, keys, agents, library, memory, usage, sign-ins, sign-ins-except, agent-settings, provider-settings-here)", key)
 		case k.cmd == "github":
-			return fmt.Errorf("unknown field %q (address, branch, commit-as, token, passphrase, providers, settings, profiles, keys, agents, library, memory, usage, sign-ins, sign-ins-except, provider-settings-here)", key)
+			return fmt.Errorf("unknown field %q (address, branch, commit-as, token, passphrase, providers, settings, profiles, keys, agents, library, memory, usage, sign-ins, sign-ins-except, agent-settings, provider-settings-here)", key)
 		default:
-			return fmt.Errorf("unknown field %q (address, user, password, passphrase, providers, settings, profiles, keys, agents, library, memory, usage, sign-ins, sign-ins-except, provider-settings-here)", key)
+			return fmt.Errorf("unknown field %q (address, user, password, passphrase, providers, settings, profiles, keys, agents, library, memory, usage, sign-ins, sign-ins-except, agent-settings, provider-settings-here)", key)
 		}
 	}
 	if bucket != nil || prefix != nil {
@@ -651,6 +666,9 @@ func syncShow(k syncKind) error {
 			what[len(what)-1] += " (not " + strings.Join(v.SignInsExcept, ", ") + ")"
 		}
 	}
+	if v.AgentFiles {
+		what = append(what, "agent settings")
+	}
 	fmt.Println("  syncs", strings.Join(what, ", "))
 	if v.Providers && v.ProviderSettingsHere {
 		fmt.Println(muted.Render("  only the providers' list and keys sync; their settings stay on this computer (provider-settings-here=no syncs them)"))
@@ -779,7 +797,7 @@ func printPlan(p davsync.Plan, k syncKind) {
 
 // partNames are davsync's parts, as Settings names them.
 func partNames(ps []string) string {
-	names := map[string]string{"agents": "agents' models"}
+	names := map[string]string{"agents": "agents' models", "agentfiles": "agents' settings"}
 	out := make([]string, len(ps))
 	for i, p := range ps {
 		out[i] = p

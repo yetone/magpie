@@ -106,8 +106,8 @@ func Restore(ctx context.Context) ([]string, error) {
 		// settings kept here
 		here := withSettings(withHere(nil, hereOf(c, local)), c.ProviderSettingsHere)
 		L, R := hashesOwn(local, here), hashesOwn(remote, here)
-		for _, p := range Parts {
-			if L[p] == R[p] || !c.syncs(p) || (p == "library" && remote.Library == nil) {
+		for _, p := range c.parts() {
+			if L[p] == R[p] || !c.syncs(p) || (p == "library" && remote.Library == nil) || (p == agentFilesPart && remote.AgentFiles == nil) {
 				continue
 			}
 			brought = append(brought, p)
@@ -279,8 +279,8 @@ func Undo() ([]string, error) {
 			return err
 		}
 		L, K := hashes(local), hashes(kept)
-		for _, p := range Parts {
-			if L[p] == K[p] || !c.syncs(p) || (p == "library" && kept.Library == nil) {
+		for _, p := range c.parts() {
+			if L[p] == K[p] || !c.syncs(p) || (p == "library" && kept.Library == nil) || (p == agentFilesPart && kept.AgentFiles == nil) {
 				continue
 			}
 			// what was here before the Restore, picks and all
@@ -312,14 +312,17 @@ func (c Config) syncs(part string) bool {
 		return c.library()
 	case "memory":
 		return c.memoryOn()
+	case agentFilesPart:
+		return c.AgentFiles
 	}
 	return true
 }
 
-// Synced is the parts c syncs, in Parts' order, memory last.
+// Synced is the parts c syncs, in Parts' order, memory and the agents'
+// own settings last.
 func (c Config) Synced() []string {
 	var out []string
-	for _, p := range append(slices.Clone(Parts), "memory") {
+	for _, p := range append(slices.Clone(Parts), "memory", agentFilesPart) {
 		if c.syncs(p) {
 			out = append(out, p)
 		}

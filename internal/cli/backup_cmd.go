@@ -18,9 +18,10 @@ import (
 
 // backupCmd writes every provider, setting, profile and agent model, and
 // the library, and the usage history, to one file sealed with a passphrase:
-// magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins] [file].
+// magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins]
+// [--agent-settings] [file].
 func backupCmd(args []string) error {
-	keys, lib, use, signIns, file := true, true, true, false, ""
+	keys, lib, use, signIns, agentFiles, file := true, true, true, false, false, ""
 	for _, a := range args {
 		switch {
 		case a == "--no-keys":
@@ -31,12 +32,14 @@ func backupCmd(args []string) error {
 			use = false
 		case a == "--sign-ins":
 			signIns = true
+		case a == "--agent-settings":
+			agentFiles = true
 		case strings.HasPrefix(a, "-"):
-			return fmt.Errorf("unknown flag %s (magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins] [file])", a)
+			return fmt.Errorf("unknown flag %s (magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins] [--agent-settings] [file])", a)
 		case file == "":
 			file = a
 		default:
-			return errors.New("usage: magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins] [file]")
+			return errors.New("usage: magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins] [--agent-settings] [file]")
 		}
 	}
 	if file == "" {
@@ -58,6 +61,9 @@ func backupCmd(args []string) error {
 		if err := backup.WithSignIns(&b); err != nil {
 			return fmt.Errorf("the sign-ins couldn't be read, so no backup was made: %w", err)
 		}
+	}
+	if agentFiles {
+		backup.WithAgentFiles(&b)
 	}
 	pass, err := passphrase("Passphrase for the backup: ", true)
 	if err != nil {
@@ -98,6 +104,13 @@ func backupCmd(args []string) error {
 	if s := b.SignIns; s != nil {
 		fmt.Printf("; %d sign-ins", len(s.Logins)+len(s.Plugins))
 	}
+	if fs := b.AgentFiles; fs != nil {
+		n := 0
+		for _, f := range *fs {
+			n += len(f.Keys)
+		}
+		fmt.Printf("; %d agents' own settings (%d keys)", len(*fs), n)
+	}
 	fmt.Println()
 	if b.SignIns != nil {
 		fmt.Println(muted.Render("The subscriptions' and plugins' sign-ins are in it, sealed with the passphrase: anyone with the file and the passphrase can use those accounts. Keep the passphrase: without it the file can't be opened."))
@@ -107,7 +120,8 @@ func backupCmd(args []string) error {
 	return nil
 }
 
-// restoreCmd puts a backup in: magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] <file>.
+// restoreCmd puts a backup in: magpie restore [--no-agents] [--no-library]
+// [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>.
 func restoreCmd(args []string) error {
 	parts, file := backup.All, ""
 	for _, a := range args {
@@ -120,16 +134,18 @@ func restoreCmd(args []string) error {
 			parts.Usage = false
 		case a == "--no-sign-ins":
 			parts.SignIns = false
+		case a == "--no-agent-settings":
+			parts.AgentFiles = false
 		case strings.HasPrefix(a, "-"):
-			return fmt.Errorf("unknown flag %s (magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] <file>)", a)
+			return fmt.Errorf("unknown flag %s (magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>)", a)
 		case file == "":
 			file = a
 		default:
-			return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] <file>")
+			return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
 		}
 	}
 	if file == "" {
-		return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] <file>")
+		return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -164,7 +180,18 @@ func restoreCmd(args []string) error {
 			fmt.Print(" (Codex signed in)")
 		}
 	}
+	if a := r.AgentFiles; a != nil && len(a.Written) > 0 {
+		fmt.Printf("; agents' own settings: %s", strings.Join(a.Written, ", "))
+	}
 	fmt.Println()
+	if a := r.AgentFiles; a != nil {
+		if a.Backup != "" {
+			fmt.Println(muted.Render("The agents' settings files as they were are in " + a.Backup))
+		}
+		for _, p := range a.Problems {
+			fmt.Println(muted.Render(fmt.Sprintf("%s's settings: %s", p.Agent, p.Error)))
+		}
+	}
 	if len(r.NeedKey) > 0 {
 		fmt.Println(muted.Render("Needs a key (magpie provider key <id>): " + strings.Join(r.NeedKey, ", ")))
 	}

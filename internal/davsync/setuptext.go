@@ -30,15 +30,16 @@ type Setup struct {
 	GitEmail  string `json:"gitEmail,omitempty"`
 	// Providers, Settings and Profiles are false when left out of sync;
 	// nil, as from a magpie before they could be, is synced.
-	Providers *bool `json:"providers,omitempty"`
-	Settings  *bool `json:"settings,omitempty"`
-	Profiles  *bool `json:"profiles,omitempty"`
-	Keys      bool  `json:"keys"`
-	Agents    bool  `json:"agents"`
-	Library   bool  `json:"library"`
-	Memory    bool  `json:"memory"`
-	Usage     bool  `json:"usage,omitempty"`
-	SignIns   bool  `json:"signIns,omitempty"`
+	Providers  *bool `json:"providers,omitempty"`
+	Settings   *bool `json:"settings,omitempty"`
+	Profiles   *bool `json:"profiles,omitempty"`
+	Keys       bool  `json:"keys"`
+	Agents     bool  `json:"agents"`
+	Library    bool  `json:"library"`
+	Memory     bool  `json:"memory"`
+	Usage      bool  `json:"usage,omitempty"`
+	SignIns    bool  `json:"signIns,omitempty"`
+	AgentFiles bool  `json:"agentFiles,omitempty"`
 }
 
 // ErrSetupOff is SetupText with sync off: there is nothing to copy.
@@ -63,7 +64,7 @@ func SetupText() (string, error) {
 	}
 	b, err := json.Marshal(Setup{URL: c.URL, User: c.User, Password: c.Password, Endpoint: c.Endpoint, Region: c.Region,
 		PathStyle: c.PathStyle, Branch: c.Branch, GitName: c.GitName, GitEmail: c.GitEmail, Keys: c.Keys, Agents: c.Agents, Library: c.library(), Memory: c.memoryOn(),
-		Usage: c.Usage, SignIns: c.SignIns, Providers: offOnly(c.Providers), Settings: offOnly(c.Settings), Profiles: offOnly(c.Profiles)})
+		Usage: c.Usage, SignIns: c.SignIns, AgentFiles: c.AgentFiles, Providers: offOnly(c.Providers), Settings: offOnly(c.Settings), Profiles: offOnly(c.Profiles)})
 	if err != nil {
 		return "", err
 	}

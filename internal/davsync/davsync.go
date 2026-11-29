@@ -67,6 +67,20 @@ const Every = 3 * time.Minute
 // Parts, in the order they are told.
 var Parts = []string{"providers", "settings", "profiles", "agents", "library"}
 
+// agentFilesPart is the agents' own settings (Config.AgentFiles): a part
+// of a sync only for a computer that turned it on, so it is never listed
+// as left out (left) for one that hasn't.
+const agentFilesPart = "agentfiles"
+
+// parts are the parts merged one by one with c: Parts, and the agents'
+// own settings when they go.
+func (c Config) parts() []string {
+	if c.AgentFiles {
+		return append(slices.Clone(Parts), agentFilesPart)
+	}
+	return Parts
+}
+
 // Config is the sync's setup, kept in sync.json beside magpie's other
 // files, readable by the user alone, as provider keys are. An s3://bucket/prefix
 // address is an S3-compatible bucket, User its access key ID and Password
@@ -124,6 +138,13 @@ type Config struct {
 	// copy goes on as it was for the computers that sync them. None, as
 	// in a setup made before the choice, leaves none out.
 	SignInsExcept []string `json:"signInsExcept,omitempty"`
+	// AgentFiles is whether the agents' own settings go too: Claude Code's
+	// settings.json, Codex's config.toml and Pi's settings.json, key by
+	// key, without magpie's keys, the Library's or any secret
+	// (library.CollectAgentFiles). Off unless the user turns it on; put in
+	// here, a key is never taken out and each file is copied aside first
+	// (library.PutAgentFiles).
+	AgentFiles bool `json:"agentFiles,omitempty"`
 	// ProviderSettingsHere keeps each provider's settings on this
 	// computer, so only the list and the keys sync (provider.WithoutSettings;
 	// StudyingPython on X: "只希望同步供应商的key和列表，不希望同步供应商设置"):
@@ -632,6 +653,8 @@ type View struct {
 	// SignInsExcept are the subscriptions whose sign-ins stay out
 	// (Config.SignInsExcept)
 	SignInsExcept []string `json:"signInsExcept,omitempty"`
+	// AgentFiles is whether the agents' own settings go (Config.AgentFiles)
+	AgentFiles bool `json:"agentFiles,omitempty"`
 	// ProviderSettingsHere is whether the providers' settings stay on
 	// this computer (Config.ProviderSettingsHere)
 	ProviderSettingsHere bool `json:"providerSettingsHere,omitempty"`
@@ -726,6 +749,7 @@ func Status() View {
 		}
 	}
 	v.Usage, v.SignIns, v.SignInsExcept, v.ProviderSettingsHere = c.Usage, c.SignIns, c.SignInsExcept, c.ProviderSettingsHere
+	v.AgentFiles = c.AgentFiles
 	if c.Agents {
 		v.Own = ownFields(st)
 	}
@@ -1025,6 +1049,9 @@ func collect(c Config) (backup.Bundle, error) {
 		// the subscriptions left out here never go up
 		b.SignIns, _ = b.SignIns.Except(c.SignInsExcept)
 	}
+	if err == nil && c.AgentFiles {
+		backup.WithAgentFiles(&b)
+	}
 	return b, err
 }
 
@@ -1098,6 +1125,9 @@ func hashes(b backup.Bundle) map[string]string {
 	if b.Memory != nil { // as before it, without it
 		out["memory"] = b.Memory.Hash()
 	}
+	if b.AgentFiles != nil { // as before them, without them
+		out[agentFilesPart] = h(*b.AgentFiles)
+	}
 	return out
 }
 
@@ -1155,6 +1185,8 @@ func unset(b backup.Bundle, p string) bool {
 		return len(l.MCP) == 0 && len(l.Skills) == 0 &&
 			(l.Subagents == nil || len(*l.Subagents) == 0) && (l.Commands == nil || len(*l.Commands) == 0) && (l.Rules == nil || len(*l.Rules) == 0) && (l.Hooks == nil || len(*l.Hooks) == 0) &&
 			(l.Bili == nil || strings.TrimSpace(*l.Bili) == "") && l.ClaudePlugins == nil && (l.Plugins == nil || len(*l.Plugins) == 0)
+	case agentFilesPart:
+		return b.AgentFiles == nil || !slices.ContainsFunc(*b.AgentFiles, func(f library.AgentFile) bool { return len(f.Keys) > 0 })
 	}
 	return false
 }
@@ -1273,6 +1305,8 @@ func take(to *backup.Bundle, from backup.Bundle, part string) {
 		}
 		to.Library = lib
 		to.LibraryKeys = backup.Flag(keys || (to.LibraryKeys != nil && *to.LibraryKeys))
+	case agentFilesPart:
+		to.AgentFiles = takeAgentFiles(to.AgentFiles, from.AgentFiles)
 	}
 	to.Version = backup.BundleVersion // the merged bundle is a sync one, whatever the server's file was
 }
@@ -1301,6 +1335,8 @@ func changed(part string, keys bool) time.Time {
 		return mtime(profile.Path())
 	case "library":
 		return library.Changed()
+	case agentFilesPart:
+		return library.AgentFilesChanged()
 	}
 	var t time.Time
 	for _, a := range agent.Detected() {
@@ -1374,8 +1410,38 @@ func bring(b backup.Bundle, part string, own map[string]bool) error {
 	case "library":
 		_, err := bringLibrary(b)
 		return err
+	case agentFilesPart:
+		if b.AgentFiles == nil {
+			return nil
+		}
+		r, err := library.PutAgentFiles(*b.AgentFiles)
+		if err == nil && r != nil {
+			for _, p := range r.Problems {
+				log.Printf("sync: %s's settings: %s", p.Agent, p.Error)
+			}
+		}
+		return err
 	}
 	return nil
+}
+
+// takeAgentFiles is from's agents' settings over to's, an agent's that
+// couldn't be read where from was collected kept as to has it: unknown
+// there is not gone.
+func takeAgentFiles(to, from *[]library.AgentFile) *[]library.AgentFile {
+	if from == nil {
+		return to
+	}
+	out := slices.Clone(*from)
+	for i, f := range out {
+		if !f.Unread || to == nil {
+			continue
+		}
+		if j := slices.IndexFunc(*to, func(t library.AgentFile) bool { return t.Agent == f.Agent }); j >= 0 {
+			out[i] = (*to)[j]
+		}
+	}
+	return &out
 }
 
 // bringLibrary puts the library b carries here, and says what of it
@@ -1709,12 +1775,18 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	}
 	merged := remote
 	var bringIn, here, there []string
-	for _, p := range Parts {
+	for _, p := range c.parts() {
 		if L[p] == R[p] || !c.syncs(p) {
 			continue
 		}
 		if p == "library" && remote.Library == nil { // from a magpie before the library went: this computer's goes up
 			take(&merged, local, p)
+			continue
+		}
+		if p == agentFilesPart && remote.AgentFiles == nil { // no computer sent them yet: this one's go up
+			if !c.FollowServer {
+				take(&merged, local, p)
+			}
 			continue
 		}
 		lc := !first && L[p] != st.Local[p]
@@ -1863,6 +1935,12 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		if local, err = collect(c); err != nil {
 			return err
 		}
+		// the server's agents' settings are put in without taking a key
+		// out here, so what this computer has of its own besides goes up
+		// with them, for the others
+		if slices.Contains(bringIn, agentFilesPart) && !c.FollowServer {
+			take(&merged, local, agentFilesPart)
+		}
 	}
 	// the sign-ins, when they go: merged one by one, the later renewed of
 	// each account staying, and what came from the server put in here
@@ -1905,8 +1983,8 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	}
 	now := hashesOwn(local, afterW)
 	M, pending := hashesOwn(merged, afterW), map[string]string{}
-	for _, p := range append(slices.Clone(Parts), "signins", "memory") {
-		if _, ok := now[p]; !ok && (p == "signins" || p == "memory") {
+	for _, p := range append(slices.Clone(Parts), "signins", "memory", agentFilesPart) {
+		if _, ok := now[p]; !ok && (p == "signins" || p == "memory" || p == agentFilesPart) {
 			continue
 		}
 		pending[p] = now[p]
