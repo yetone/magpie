@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -189,5 +190,146 @@ func TestCheckMixedServerEachSide(t *testing.T) {
 	a.Agents, b.Agents = []string{"claude"}, []string{"claude@wsl:Ubuntu"}
 	if healthKey(&a, nil) == healthKey(&b, nil) {
 		t.Fatal("a server moved into WSL keeps its check from Windows")
+	}
+}
+
+// hubWSL saves a library with the router on (or off) holding s, whose
+// agents in WSL named in given were given magpie's entry by a sync.
+func hubWSL(t *testing.T, on bool, s *Server, given ...string) {
+	t.Helper()
+	mu.Lock()
+	defer mu.Unlock()
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := *s
+	l.MCPHub, l.MCP, l.Applied = on, []*Server{&c}, map[string]*Applied{}
+	for _, id := range given {
+		l.Applied[id] = &Applied{MCP: []string{HubEntry}}
+	}
+	if err := l.save(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// loong on Discord: with the router on, his agents in WSL were given
+// magpie's entry, and the hub started `cmd /c D:\…` and `wsl -d ubuntu …`
+// on Windows, where they work; the page checked them in Ubuntu and said
+// "can't start: cmd not found · WSL Ubuntu". A server the router gives
+// agents in WSL is checked where the hub starts it, on this machine; one
+// kept direct, or with the router off, still in their distro.
+func TestCheckHubbedServerHere(t *testing.T) {
+	w := fakeWSLCheck(t, "Ubuntu", "Debian")
+	agents := []string{"claude@wsl:Ubuntu", "codex@wsl:Ubuntu"}
+	cmd := &Server{Name: "archery-wos", Transport: "stdio", Command: "cmd",
+		Args: []string{"/c", `D:\Software\Tools\AI Toolbox\archery-wos\start.bat`}, Agents: agents}
+	wsl := &Server{Name: "coding", Transport: "stdio", Command: "wsl",
+		Args: []string{"-d", "ubuntu", "/home/loong/.nvm/versions/node/v24.19.0/bin/node", "/home/loong/coding/index.js"}, Agents: agents}
+	for _, s := range []*Server{cmd, wsl} {
+		hubWSL(t, true, s, agents...)
+		if got := checkSides(s); !slices.Equal(got, []string{""}) {
+			t.Errorf("%s through the router: sides %q, want this machine", s.Name, got)
+		}
+		on := healthKey(s, nil)
+
+		// kept direct: each agent starts it in its distro
+		d := *s
+		d.Hub = HubDirect
+		hubWSL(t, true, &d, agents...)
+		if got := checkSides(&d); !slices.Equal(got, []string{"Ubuntu"}) {
+			t.Errorf("%s kept direct: sides %q, want Ubuntu", s.Name, got)
+		}
+		// the router off: the same
+		hubWSL(t, false, s, agents...)
+		if got := checkSides(s); !slices.Equal(got, []string{"Ubuntu"}) {
+			t.Errorf("%s with the router off: sides %q, want Ubuntu", s.Name, got)
+		}
+		if healthKey(s, nil) == on {
+			t.Errorf("%s: the router turned off keeps its check from this machine", s.Name)
+		}
+	}
+
+	// an agent the router isn't given (one with a magpie entry of its own,
+	// one in a distro not synced since the router went on) starts it in
+	// its distro still, beside the hub here for the one that is
+	cmd.Agents = []string{"claude@wsl:Ubuntu", "codex@wsl:Debian"}
+	hubWSL(t, true, cmd, "claude@wsl:Ubuntu")
+	if got := checkSides(cmd); !slices.Equal(got, []string{"", "Debian"}) {
+		t.Errorf("one agent through the router: sides %q, want here and Debian", got)
+	}
+	// a library server called magpie is no router entry
+	taken := *cmd
+	taken.Agents = []string{"claude@wsl:Ubuntu"}
+	hubWSL(t, true, &taken, "claude@wsl:Ubuntu")
+	mu.Lock()
+	l, _ := load()
+	l.MCP = append(l.MCP, &Server{Name: HubEntry, Transport: "stdio", Command: "x"})
+	_ = l.save()
+	mu.Unlock()
+	if got := checkSides(&taken); !slices.Equal(got, []string{"Ubuntu"}) {
+		t.Errorf("a library server called magpie: sides %q, want Ubuntu", got)
+	}
+
+	if runtime.GOOS == "windows" {
+		// the fake server is a Windows program here, checked here anyway
+		return
+	}
+	// the check itself: started here, WSL never asked
+	s := fakeStdio(t, "ok", nil)
+	s.Agents = []string{"claude@wsl:Ubuntu"}
+	hubWSL(t, true, s, "claude@wsl:Ubuntu")
+	h := CheckServer(context.Background(), s)
+	if h.State != "ok" || h.Tools != 3 || h.Checked != nil || len(w.probes) != 0 || len(w.runs) != 0 {
+		t.Fatalf("got %+v (probes %v, runs %v), want ok here with WSL not asked", h, w.probes, w.runs)
+	}
+	s.Hub = HubDirect
+	hubWSL(t, true, s, "claude@wsl:Ubuntu")
+	h = CheckServer(context.Background(), s)
+	if h.State != "ok" || !slices.Equal(h.Checked, []string{"Ubuntu"}) || len(w.runs) != 1 {
+		t.Fatalf("got %+v (runs %v), want ok in Ubuntu", h, w.runs)
+	}
+}
+
+// The whole path: a sync with the router on gives the agents in WSL
+// magpie's entry in place of the server, and the check follows it; kept
+// direct, the server's own entry goes back to them and the check goes
+// back to their distro.
+func TestCheckFollowsTheRouterSync(t *testing.T) {
+	h := wslSandbox(t)
+	sides := func() []string {
+		t.Helper()
+		on := wslrun.On
+		wslrun.On = true
+		defer func() { wslrun.On = on }()
+		mu.Lock()
+		l, err := load()
+		mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return checkSides(l.server("archery-wos"))
+	}
+	s := Server{Name: "archery-wos", Transport: "stdio", Command: "cmd",
+		Args: []string{"/c", `D:\Software\Tools\AI Toolbox\archery-wos\start.bat`}, Agents: []string{wslCodex, wslClaude}}
+	if res := ok(t)(SaveServer("", s)); len(res.Problems) != 0 {
+		t.Fatalf("problems: %+v", res.Problems)
+	}
+	if got := sides(); !slices.Equal(got, []string{"Ubuntu-24.04"}) {
+		t.Fatalf("router off: sides %q, want the distro", got)
+	}
+	ok(t)(SetMCPHub(true))
+	if c := read(t, filepath.Join(h, ".codex/config.toml")); !strings.Contains(c, "[mcp_servers.magpie]") || strings.Contains(c, "archery-wos") {
+		t.Fatalf("codex@wsl isn't given the router in place of the server:\n%s", c)
+	}
+	if got := sides(); !slices.Equal(got, []string{""}) {
+		t.Fatalf("router on: sides %q, want this machine", got)
+	}
+	ok(t)(ServerHub("archery-wos", true))
+	if c := read(t, filepath.Join(h, ".codex/config.toml")); !strings.Contains(c, "[mcp_servers.archery-wos]") {
+		t.Fatalf("codex@wsl isn't given the server kept direct:\n%s", c)
+	}
+	if got := sides(); !slices.Equal(got, []string{"Ubuntu-24.04"}) {
+		t.Fatalf("kept direct: sides %q, want the distro", got)
 	}
 }

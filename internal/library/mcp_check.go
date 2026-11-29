@@ -142,7 +142,8 @@ func healthKey(s *Server, own ownSignIns) string {
 	c.Name, c.Agents = "", nil
 	b, _ := json.Marshal(c)
 	st := mcpauth.StatusOf(s.Name, s.URL)
-	// and where a command is started, which its agents decide
+	// and where a command is started, which its agents decide, and the
+	// router for those it gives it to (checkSides: on and off, kept direct)
 	// and whether magpie runs it in home (inProject)
 	var sides []string
 	if s.Transport == "stdio" {
