@@ -117,6 +117,14 @@ func (p Provider) available() []catalog.Model {
 		}
 		return known
 	}
+	if p.defaultPlanCatalog() != "" {
+		if ms := p.planModels(nil); len(ms) > 0 {
+			// The documented list, which the catalogs describe: they also
+			// list paid-only models and ones the plan's docs no longer
+			// name, which aren't the plan's (#7571).
+			return catalog.Decorate(ms, known)
+		}
+	}
 	if len(known) == 0 {
 		// a plan's models, before its list was fetched
 		if ms := p.planModels(nil); len(ms) > 0 {
@@ -171,6 +179,24 @@ func (p Provider) firstCatalog() string {
 		return cs[0]
 	}
 	return ""
+}
+
+// defaultPlanCatalog is the selected preset region's own plan catalog, only
+// while the user hasn't replaced its catalog list with one of their own
+func (p Provider) defaultPlanCatalog() string {
+	pr := Preset(p.Preset)
+	if pr == nil {
+		return ""
+	}
+	chosen := pr.Catalog
+	if r := p.regionOf(pr); r != nil {
+		chosen = cmp.Or(r.Catalog, chosen)
+	}
+	cs := (Provider{Catalog: chosen}).Catalogs()
+	if len(cs) == 0 || !strings.Contains(cs[0], "-plan") || !slices.Equal(cs, p.Catalogs()) {
+		return ""
+	}
+	return cs[0]
 }
 
 // Fetched reports when the vendor's own list was last fetched.
@@ -1315,6 +1341,11 @@ func (p Provider) planModels(ms []catalog.Model) []catalog.Model {
 				m.ImageInput, m.Images = &v, v
 			}
 			out = append(out, m)
+		}
+		if p.defaultPlanCatalog() != "" {
+			// A plan's own limits precede the all-provider defaults below;
+			// the region's explicit image input still has the last word
+			out = catalog.Decorate(out, catalogsOf(p.Catalogs()))
 		}
 	}
 	if len(free) == 0 && p.IsCline() {
@@ -2923,8 +2954,13 @@ func (p Provider) factoryFastPrice(model string) (catalog.Price, bool) {
 // and stood before xiaomi's own prices, so a pay-as-you-go call was
 // counted at $0 (#1873, mengyianx).
 // Zhipu's and Z.ai's GLM Coding Plan catalogs list theirs at $0 too.
+// Volcengine's, MiniMax's, Alibaba's and Tencent's Coding Plans, Alibaba's
+// Token Plans, Kuae's, SCnet's and Umans' do too (#7571). Tencent's Token
+// Plan has nonzero list prices and remains a price source.
 var membershipCatalogs = append(slices.Clone(kimiCodePlans), "xiaomi-token-plan-cn", "xiaomi-token-plan-sgp", "xiaomi-token-plan-ams",
-	"zhipuai-coding-plan", "zai-coding-plan")
+	"zhipuai-coding-plan", "zai-coding-plan", "volcengine-coding-plan", "minimax-coding-plan", "minimax-cn-coding-plan",
+	"alibaba-coding-plan", "alibaba-coding-plan-cn", "alibaba-token-plan", "alibaba-token-plan-cn", "tencent-coding-plan",
+	"kuae-cloud-coding-plan", "scnet-token-plan", "umans-ai-coding-plan")
 
 // kimiCodePlans are Kimi Code's membership catalogs, whose models are
 // priced as the Kimi API's (kimiCodeAPI).
