@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // Codex's spawn_agent tool names only the first five models of its
@@ -45,10 +46,20 @@ type spawnChoice struct{ slug, name string }
 // there, not only the first five. lead is the request's model.
 func spawnAgentModels(r *http.Request, body []byte, lead string, codexPath bool) []byte {
 	listed := bodyHas(body, `"spawn_agent"`) && bodyHas(body, "Available model overrides")
-	if !listed && !hasSpawnCatalog(body) {
+	codeMode := bodyHas(body, "ALL_TOOLS") && codexcat.V1()
+	if !listed && !hasSpawnCatalog(body) && !codeMode {
 		return body
 	}
 	choices := spawnChoices(r, lead, codexPath)
+	if _, held := keyHolds(r); held && codexPath && codeMode {
+		// The backend list includes native models; don't advertise anything
+		// outside the calling gateway key's own catalog in Code Mode.
+		allowed := make(map[string]bool)
+		for _, c := range spawnChoices(r, lead, false) {
+			allowed[c.slug] = true
+		}
+		choices = slices.DeleteFunc(choices, func(c spawnChoice) bool { return !allowed[c.slug] })
+	}
 	if len(choices) == 0 {
 		return body
 	}
@@ -92,7 +103,7 @@ func spawnAgentModels(r *http.Request, body []byte, lead string, codexPath bool)
 }
 
 // moreSpawnInput is input, a request's input list, with each
-// tool_search_output's spawn_agent naming choices too; false when there is
+// inline or search tool list naming choices too; false when there is
 // none to widen. Only those items are decoded and written again.
 func moreSpawnInput(input []byte, choices []spawnChoice) ([]byte, bool) {
 	raw := trimJSON(input)
@@ -221,6 +232,34 @@ func moreSpawnModels(t map[string]json.RawMessage, choices []spawnChoice) bool {
 	json.Unmarshal(t["name"], &name)
 	json.Unmarshal(t["type"], &kind)
 	json.Unmarshal(t["description"], &desc)
+	// Code Mode gives the lead exec instead of a spawn_agent descriptor,
+	// and its ALL_TOOLS lookup runs in the client, which can show the
+	// short list again (#5375). Name the overrides where the lead sees
+	// exec. The note goes upstream with the prompt, so it names neither
+	// magpie nor the client's limit.
+	if name == "exec" && kind == "custom" && strings.Contains(desc, "ALL_TOOLS") && codexcat.V1() {
+		const heading = "V1 subagent model overrides:"
+		if strings.Contains(desc, heading) {
+			return false
+		}
+		var ids []string
+		seen := make(map[string]bool)
+		for _, c := range choices {
+			if !seen[c.slug] {
+				ids = append(ids, c.slug)
+				seen[c.slug] = true
+			}
+			if len(ids) == spawnMost {
+				break
+			}
+		}
+		note := heading + " When multi_agent_v1__spawn_agent is available, its model argument also accepts these catalog IDs. Include them when listing choices: " + string(rawJSON(ids))
+		if settings.Shared().CodexSubagentModel != "" {
+			note += ". A fixed subagent model is configured and takes precedence over the requested model."
+		}
+		t["description"] = rawJSON(desc + "\n\n" + note)
+		return true
+	}
 	if name != "spawn_agent" || kind != "function" || !strings.Contains(desc, "Available model overrides") || strings.Contains(desc, spawnMore) {
 		return false
 	}
