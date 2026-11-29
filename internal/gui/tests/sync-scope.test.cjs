@@ -43,7 +43,8 @@ const plan = (token) => ({
     { part: "library", do: "in", replaces: true, items: [
       { kind: "skills", name: "review", change: "added" },
       { kind: "servers", name: "github", change: "changed" },
-      ...Array.from({ length: 9 }, (_, i) => ({ kind: "skills", name: "old-" + i, change: "removed" })),
+      // one name longer than the modal: cut short, its change still whole
+      ...Array.from({ length: 9 }, (_, i) => ({ kind: "skills", name: "old-" + i + (i ? "" : "-" + "a-skill-named-at-length-".repeat(6)), change: "removed" })),
     ] },
   ],
   memory: { in: 2, up: 1 },
@@ -194,6 +195,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         ]) assert.ok(text.includes(s), `the preview says ${JSON.stringify(s)}: ${text}`);
         assert.equal(await modal.locator(".sync-item").count(), 8, "items past 8 counted, not listed");
         await noneWider(page, "#modal .sync-preview");
+        // a list of items is as wide as the lines around it, not the
+        // modal's label column, and each change is said on one line (ggbr,
+        // 11-29: 更改 stood one character a line)
+        const squeezed = await modal.evaluate((ed) => {
+          const out = [], line = ed.querySelector(".lib-confirm").getBoundingClientRect();
+          for (const l of ed.querySelectorAll(".sync-items")) {
+            const b = l.getBoundingClientRect();
+            if (Math.abs(b.left - line.left) > 1 || Math.abs(b.width - line.width) > 1) out.push(`list at ${b.left}+${b.width}, lines at ${line.left}+${line.width}`);
+          }
+          for (const s of ed.querySelectorAll(".sync-item .sub")) {
+            const r = document.createRange();
+            r.selectNodeContents(s);
+            const lines = new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size;
+            if (lines !== 1) out.push(`${s.textContent} on ${lines} lines, ${s.getBoundingClientRect().width}px wide`);
+          }
+          return out;
+        });
+        assert.deepEqual(squeezed, [], "the preview's lists squeezed");
         await click(modal.locator("button", { hasText: exact(w("Sync now")) }));
         assert.equal((await waitPosts("/api/davsync/sync-previewed", 1)).token, "t1");
         // stale: shown again as it is now, with why

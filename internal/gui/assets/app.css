@@ -5968,6 +5968,9 @@ body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-f
 .sync-preview .sync-items { display: grid; gap: 2px; margin: -2px 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--pill); font-size: 12.5px; max-height: 180px; overflow-y: auto; }
 .sync-preview .sync-item { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
 .sync-preview .sync-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-preview .sync-item .sub { flex: none; white-space: nowrap; }
+/* one column: the lists of items are the body's width, not its label column's (ggbr, 11-29) */
+.modal .editor.sync-preview > .ebody { grid-template-columns: minmax(0, 1fr); }
 .sync-preview .sync-item .sub, .sync-preview .sync-items > .sub, .sync-preview .lib-confirm.sub { color: var(--muted); }
 
 /* Speed beside Model and Effort (Tengs999 on X): the bolt and what decides it */
