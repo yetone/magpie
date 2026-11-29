@@ -346,7 +346,7 @@ async function readsNote(host) {
   if (!r || r.asked || r.gateway || !r.found?.length || !host.isConnected) return;
   const box = el("div", "reads-note");
   const names = r.found.map((x) => x.name).join(t(", "));
-  box.append(el("p", "", t("magpie reads no agent's session files until you allow it, so {names} calls aren't counted here yet.", { names })));
+  box.append(el("p", "", t("magpie reads no agent's session files until you allow it, so {names} calls aren't counted yet.", { names })));
   const go = el("button", "text primary", t("Count {names}", { names }));
   go.type = "button";
   go.onclick = async () => {
@@ -1085,7 +1085,7 @@ function renderUsage() {
   if (empty) {
     stats.classList.add("empty");
     const none = noCallsIn(period);
-    stats.append(el("div", "none", t(none, { n: periodHours(period) }) + " " + t("Calls through the gateway and the calls Claude Code's and Codex's own session files record are counted here, with no provider set up.")));
+    stats.append(el("div", "none", t(none, { n: periodHours(period) }) + " " + t("Calls through magpie are counted here. Agents' own calls are under Requests › not through magpie.")));
     readsNote(stats);
     $("#usageNote").textContent = "";
     $("#usageClear").hidden = true;

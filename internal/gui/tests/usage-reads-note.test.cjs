@@ -62,7 +62,8 @@ function serve(lang, store, posts) {
   };
 }
 
-const ASK = "magpie reads no agent's session files until you allow it, so {names} calls aren't counted here yet.";
+const ASK = "magpie reads no agent's session files until you allow it, so {names} calls aren't counted yet.";
+const OWN = "Calls through magpie are counted here. Agents' own calls are under Requests › not through magpie.";
 const LANGS = [["en", 900], ["zh", 420], ["zh-TW", 420], ["ja", 420], ["de", 390]];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -87,6 +88,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await note.locator("p").textContent(), ask);
       // not worded as if a provider were needed
       assert.ok(!/catalog model/i.test(await page.locator("#stats").textContent()));
+      // the Overview leaves agents' own calls out and says where they are
+      // (an Antigravity user on X read the old line as agy's calls being
+      // counted nowhere)
+      const where = await page.evaluate((s) => t(s), OWN);
+      if (lang !== "en") assert.notEqual(where, OWN, "translated");
+      assert.ok((await page.locator("#stats .none").textContent()).endsWith(where));
       const over = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
       assert.equal(over, false, "no sideways scroll");
       // the Requests tab says the same
