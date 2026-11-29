@@ -4562,10 +4562,11 @@ body.panel #find { display: none; }
 .editor .plugin-slot[data-slot="provider"] .row-head .label { font: inherit; letter-spacing: normal; text-transform: none; color: inherit; }
 .editor .plugin-slot[data-slot="provider"] .row-head .note { display: none; }
 .editor .plugin-slot[data-slot="provider"] .plugin-panel-body { align-self: start; min-width: 0; }
-/* an editor holding a provider's panel keeps each row as tall as it draws:
-   once Advanced opening made the body scroll, the panel's row was squeezed
-   below its height and the rows after it were drawn over it (#7570) */
-.modal .editor.roomy > .ebody:has(> .plugin-slot[data-slot="provider"]:not([hidden])) { grid-auto-rows: max-content; }
+/* a provider's panel keeps its row as tall as it draws: clipped by
+   hidden, the box could shrink to nothing in the editor's grid, so once
+   Advanced opening made the body scroll the rows after it were drawn over
+   it (#7570). Not :has() on the body, which Safari 15.0 can't parse. */
+.editor .plugin-slot[data-slot="provider"] .plugin-panel-body { overflow: clip; }
 /* a built-in page a plugin's page replaces steps aside in the sidebar */
 #nav button[data-replaced] { display: none !important; }
 img.nav-ic { border-radius: 3px; object-fit: contain; }
