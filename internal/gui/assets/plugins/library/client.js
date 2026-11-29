@@ -3157,6 +3157,7 @@ magpie.plugin("library", (ctx) => {
       // through the router the agent's own file holds nothing of the
       // server: magpie dials it and expands the variable itself
       if (throughHub(s, a)) return "";
+      if (hubBlocked(s, a)) return a.name + ": " + hubBlocked(s, a);
       if (s.transport === "sse" && a.noSSE) return t("{agent} can't reach a server over SSE — only a command or streamable HTTP", { agent: a.name });
       // #1250: written there as it is, the agent would send the text
       // itself; written with the value, the token would be in its file
@@ -3171,8 +3172,13 @@ magpie.plugin("library", (ctx) => {
   const remote = (s) => s.transport === "http" || s.transport === "sse";
   // The router dials the server and expands references itself, so only
   // the router's HTTP entry has to fit the agent's own file
-  const throughHub = (s, a) => !!lib.mcpHub && inHub(s, a) && !a.noRemote;
-  const reaches = (s) => (a) => !a || throughHub(s, a) || (!(a.remote && !inHub(s)) && !(remote(s) && a.noRemote) && !(s.transport === "sse" && a.noSSE) && !(envRefs(s) && a.noEnvRefs));
+  const directReach = (s, a) => !(a.remote && !inHub(s)) && !(remote(s) && a.noRemote) && !(s.transport === "sse" && a.noSSE) && !(envRefs(s) && a.noEnvRefs);
+  const hubBlocked = (s, a) => {
+    if (!a || directReach(s, a) || !lib.mcpHub || !inHub(s, a) || a.noRemote || !a.hub || a.hub === "on") return "";
+    return { own: t("It has a server called magpie of its own, which magpie leaves as it is"), taken: t("A server in the library is called magpie: give it another name to connect"), unreadable: t("The MCP config could not be read") }[a.hub] || t("It keeps each server's own entry");
+  };
+  const throughHub = (s, a) => !!lib.mcpHub && inHub(s, a) && !a.noRemote && (!a.hub || a.hub === "on");
+  const reaches = (s) => (a) => !a || throughHub(s, a) || directReach(s, a);
 
   let serversOffFolded = true; // the servers turned off, folded below the ones on
   try { serversOffFolded = localStorage.getItem("magpie.offServersOpen") !== "1"; } catch {}
@@ -4009,7 +4015,7 @@ magpie.plugin("library", (ctx) => {
         return [row];
       }
       row.classList.add("lib-hubkept");
-      row.append(el("span", "lib-hubtag", { "no-remote": t("No HTTP"), own: t("Has its own magpie"), taken: t("Name taken") }[st]));
+      row.append(el("span", "lib-hubtag", { "no-remote": t("No HTTP"), own: t("Has its own magpie"), taken: t("Name taken"), unreadable: t("The MCP config could not be read") }[st]));
       const open = why.has(a.id);
       const i = el("button", "lib-hubinfo");
       i.type = "button";
@@ -4024,6 +4030,7 @@ magpie.plugin("library", (ctx) => {
         "no-remote": t("It reaches no MCP server over HTTP, so it keeps each server's own entry"),
         own: t("It has a server called magpie of its own, which magpie leaves as it is"),
         taken: t("A server in the library is called magpie: give it another name to connect"),
+        unreadable: t("The MCP config could not be read"),
       }[st]);
       p.dataset.why = st;
       return [row, p];

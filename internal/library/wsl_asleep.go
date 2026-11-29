@@ -119,6 +119,9 @@ func (l *Library) asleepView(a *agent.Agent) (AgentView, bool) {
 	}
 	av.MCP, av.Skills, av.SkillsAlso, av.MCPVia = sh.MCP, sh.Skills, sh.SkillsAlso, sh.MCPVia
 	av.NoSSE, av.NoRemote, av.NoEnvRefs, av.ToolsOff, av.Startup = sh.NoSSE, sh.NoRemote, sh.NoEnvRefs, sh.ToolsOff, sh.Startup
+	if l.MCPHub && !sh.NoRemote && l.server(HubEntry) != nil && slices.ContainsFunc(l.MCP, func(s *Server) bool { return inHub(s, a.ID) }) {
+		av.Hub = hubTaken
+	}
 	if sh.Skills != "" {
 		// as a running one's: links to magpie's copy there, or copies
 		_, av.HowOwn = l.SkillHow[a.ID]
