@@ -3632,6 +3632,15 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
   does not use the HTTP `stream` field: a client omitting it still gets
   incremental events before the reply completes
   (`TestResponsesSocketStreamsWithoutStreamField`).
+  A turn over the prompt card's limit (`promptBodyMax`, 32 MiB) shares
+  its bytes with that POST (`socketPostBody` in
+  [`responses_ws.go`](../../internal/gateway/responses_ws.go), #7939):
+  `readBoundedRequestBody` takes them as they are, under the same body
+  limit, instead of reading a second copy, and a retry's `GetBody` reads
+  the same bytes from the start. A smaller turn's POST reads its own
+  copy, since the prompt card may keep it. The unrouted watch counts such
+  a body as read in full (`watchUnrouted`). `TestSocketPostReusesTurnBody`,
+  `TestSocketPostBodyOwnershipAtRetentionLimit`.
   `client_metadata`'s turn state and responses-lite flag become the
   `X-Codex-Turn-State` and `X-OpenAI-Internal-Codex-Responses-Lite`
   headers Codex sends over HTTP; the turn state goes as the header only,
