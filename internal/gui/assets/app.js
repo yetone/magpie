@@ -4074,8 +4074,9 @@ const SUB_MODEL = "subagent model";
 // opened row (kimisub.js), never squares
 const kimiSub = (a) => a.fields.some((f) => f.key == "subagent_pool");
 // Pi's (pi-subagents), a tiny square no one found (yingxianyu on X): the
-// same line, its model and thinking
-const subLine = (a) => kimiSub(a) || kindOf(a) == "pi" && a.fields.some((f) => f.key == "subagent" && (f.options.length || f.value));
+// same line, its model and thinking; Antigravity CLI's (agy.go) too, its
+// model alone (songlairui on X)
+const subLine = (a) => kimiSub(a) || /^(pi|agy)$/.test(kindOf(a)) && a.fields.some((f) => f.key == "subagent" && (f.options.length || f.value));
 // Claude Code's auto mode square: the model its client-side auto mode
 // classifier runs on (CLAUDE_CODE_AUTO_MODE_MODEL); unset, Claude Code's own
 // pick, not the model's

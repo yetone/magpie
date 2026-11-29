@@ -184,6 +184,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		CodexClient:          "desktop",
 		CodexOpen:            "terminal",
 		DesktopSubagentModel: "fake/m2",
+		AgySubagentModel:     "fake/m2",
 		DesktopGateway:       "https://192.168.1.20:3425",
 		DshCompactModel:      "fake/m1",
 		CodexCompactModel:    "fake/m1",

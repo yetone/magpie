@@ -834,6 +834,12 @@ func plugged(at place, p *agentplug.Agent) *Agent {
 	if d.Effort {
 		a.Fields = append(a.Fields, effortField(id, func() bool { return !at.cold && strings.HasPrefix(get(), magpieID+"/") }))
 	}
+	if movesTo("agy", p) {
+		// the built-in's subagent model, which is magpie's setting and
+		// the gateway's pick, not the plugin's: its agy names its own
+		// Gemini models for subagents and swarm workers as the built-in's
+		a.Fields = append(a.Fields, agySubagentField(func() bool { return !at.cold && strings.HasPrefix(get(), magpieID+"/") }))
+	}
 	return atomic(a, paths...)
 }
 

@@ -3194,6 +3194,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			askedEffort = effort
 		}
 	}
+	// Antigravity CLI's subagents and swarm workers, which name only agy's
+	// own Gemini models, on the model set for them (songlairui on X)
+	if subagent == nil {
+		subagent = agySubagentPick(r, agent, from, call.Model, asked)
+	}
 	if subagent.Moved() {
 		call.Model, asked = subagent.Asked, subagent.To
 	}

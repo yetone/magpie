@@ -98,8 +98,9 @@ type Route struct {
 	// the request carries, the only one it went to (#1099): Routing says
 	// so, not that it is the only one on for the model (#2639)
 	Compaction string `json:"compaction,omitempty"`
-	// Subagent is a Codex or Claude Desktop subagent's request put on
-	// the model set for its subagents, or kept on the one asked for and why
+	// Subagent is a Codex, Claude Desktop or Antigravity CLI subagent's
+	// request put on the model set for its subagents, or kept on the one
+	// asked for and why
 	Subagent *SubagentPick `json:"subagent,omitempty"`
 	// Moved: the request was served on another model than Model names,
 	// by one of magpie's stand-ins, and why (ModelMove); nil when it went

@@ -589,6 +589,14 @@ including an effort-only pick with no model replacement. Chromium and WebKit, En
 Chinese, Traditional Chinese, Japanese and German; all APIs are faked.
 Run with `node --test internal/gui/tests/desktop-subagent-model.test.cjs`.
 
+`agy-subagent-model.test.cjs` checks Antigravity CLI's subagent model as the
+opened row's Subagents line (Pi's and Kimi Code's line, model alone, never a
+square): unset it says agy's own Gemini models run only where magpie serves
+them, a pick posts `subagent` with the model's id and Default posts "", no
+line when agy is off magpie, and the Routing page's moved and kept stories.
+No click scrolls and nothing has a coloured left border, in every language,
+Chromium and WebKit, at 1100px and 420px.
+
 `claude-subagent-tag.test.cjs` checks the Routing page's tag on a Claude Code
 subagent's turn, Desktop's and a terminal's, which has no kind but a
 `subagentId` in its route. It reads as Codex's subagents do, with Codex's

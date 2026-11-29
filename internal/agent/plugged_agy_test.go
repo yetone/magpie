@@ -191,9 +191,17 @@ func TestAgyPlugin(t *testing.T) {
 	if a.Field("effort") == nil {
 		t.Fatal("no effort field")
 	}
+	// the built-in's subagent model, served the same (agy_subagent_test.go)
+	sub := a.Field("subagent")
+	if sub == nil || !sub.Live || sub.Options(nil) != nil {
+		t.Fatalf("subagent model field %+v: want it, offering nothing off magpie", sub)
+	}
 
 	if err := f.Set("magpie/deepseek/pro"); err != nil {
 		t.Fatal(err)
+	}
+	if !containsOption(sub.Options(nil), "deepseek/flash") {
+		t.Fatalf("on magpie the subagent model offers %+v", sub.Options(nil))
 	}
 	// settings.json is left as it was; magpie's file has the model, the
 	// provider and every custom model, the user's own carried in
