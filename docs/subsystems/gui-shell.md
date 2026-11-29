@@ -1157,6 +1157,21 @@ for a plugin that does not update by itself. See
 `TestDismissalHoldsForTheQuiet`, `TestUpdateQuietUntilBehindAWhile`,
 `update-quiet.test.cjs` and `update-hide.test.cjs`.
 
+An install click belongs to the app, so another panel or window sees it
+too (#7667, TTAWDTT): `/api/update` says `updating` while any install
+request is running (`installRequests`, counted down when each handler
+returns), the feed check and the platform's update prompt included. It
+stays true through a click's own check and download after the handler
+returns (`fetch` with `checking` or `downloading`). The pill follows that
+state with Updating, the check or the download's progress, and asks for
+no second update meanwhile. A restart still waiting on a check or
+download (`waiting`) carries the pill through those steps too; an
+ordinary background download doesn't light it. A failed or cancelled
+request lets every window offer the update again. See
+`TestUpdateRequestIsSharedBetweenWindows`,
+`TestUpdateClickedDownloadStaysSharedBetweenWindows` and
+`update-window-state.test.cjs`.
+
 ### When an update downloads
 
 With downloads automatic (`NoAutoDownload` off, the default), a version

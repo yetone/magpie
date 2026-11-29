@@ -120,6 +120,8 @@ type updater struct {
 	// for followReplaced to restart into.
 	installed bool
 	followed  bool
+	// installRequests lets every window see a click still handled elsewhere.
+	installRequests int
 }
 
 type updateJSON struct {
@@ -193,6 +195,8 @@ type updateJSON struct {
 	// Using, a restart by itself waits for the user to stop using a
 	// window (inUseAt)
 	Using bool `json:"using,omitempty"`
+	// Updating is a click still handled or downloading, shared by all windows.
+	Updating bool `json:"updating,omitempty"`
 }
 
 var updates = &updater{}
@@ -825,7 +829,8 @@ func (u *updater) jsonIn(lang string) updateJSON {
 			go u.relang(u.latest.Version, lang)
 		}
 	}
-	j := updateJSON{State: u.state, Current: Version, Run: runStarted, Error: u.err, Retry: u.retry}
+	j := updateJSON{State: u.state, Current: Version, Run: runStarted, Error: u.err, Retry: u.retry,
+		Updating: u.installRequests > 0 || u.fetch && (u.state == "checking" || u.state == "downloading")}
 	if u.channel != "" && u.latest != nil {
 		j.Channel = u.channel
 		if u.state == "latest" {
@@ -1036,6 +1041,15 @@ func updateRoutes(mux *http.ServeMux, w Windows) {
 			writeJSON(rw, updates.json())
 			return
 		}
+		u := updates
+		u.mu.Lock()
+		u.installRequests++
+		u.mu.Unlock()
+		defer func() {
+			u.mu.Lock()
+			u.installRequests--
+			u.mu.Unlock()
+		}()
 		restart := func() bool {
 			if restartFrom(w, in.View) {
 				go leave(w.Quit)
