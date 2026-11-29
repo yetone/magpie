@@ -8,6 +8,9 @@
 // Escape puts the box away. What is
 // picked is what Save sends. No click scrolls the page. In Chromium and
 // WebKit, at 420 and 1100 wide, in every language.
+// An icon lookup or upload belongs to the editor that started it: once that
+// editor is saved or cancelled, its late reply or error changes nothing in
+// the next one, nor what that one saves (#7635, wlndysky).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,8 +27,8 @@ const relay = {
 const ICON = { favicon: "file:00000000000000aa.png", url: "file:00000000000000bb.png", letter: "file:00000000000000cc.svg" };
 const FAILED = "the icon URL answered 404 Not Found";
 
-function serve(lang, posts) {
-  const providers = { providers: [relay], presets: [], excluded: [], gateway: { running: true, window: true } };
+function serve(lang, posts, relays = [relay], favicon = () => ({ icon: ICON.favicon })) {
+  const providers = { providers: relays, presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
@@ -36,9 +39,9 @@ function serve(lang, posts) {
     if (body && url.pathname.startsWith("/api/")) posts.push({ path: url.pathname, body });
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
-    if (url.pathname === "/api/providers") return json(providers);
+    if (url.pathname === "/api/providers" || url.pathname === "/api/provider/save") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
-    if (url.pathname === "/api/icons/favicon") return json({ icon: ICON.favicon });
+    if (url.pathname === "/api/icons/favicon") return json(await favicon(body));
     if (url.pathname === "/api/icons/url") {
       if (!body.url) return json({ icon: ICON.letter, failed: "" });
       return json(body.url.endsWith("/gone.png") ? { icon: ICON.letter, failed: FAILED } : { icon: ICON.url, failed: "" });
@@ -56,6 +59,118 @@ const KEYS = ["Get icon", "Automatic", "The site's own icon, looked for from the
   "The name's first letters on a coloured tile", "Image or website URL", "That address couldn't be used, so the icon is the name's letters: {why}", "Icon"];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a late automatic icon cannot change the next provider's saved icon`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const first = { ...relay, id: "first", name: "First Relay", host: "first.example.com", chat: "https://first.example.com/v1" };
+    const reply = Promise.withResolvers();
+    t.after(async () => { reply.resolve(); await browser.close(); });
+    const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const posts = [];
+    await page.route("**/*", serve("en", posts, [first, relay], async ({ url }) => {
+      if (url !== first.chat) return { icon: ICON.url };
+      await reply.promise;
+      return { icon: ICON.favicon };
+    }));
+    // Observe the first reply after api() has read its body and the picker has
+    // had a turn to apply it. Neither the network nor a sleep orders the saves.
+    await page.addInitScript((firstURL) => {
+      const fetch = window.fetch;
+      window.fetch = async (url, options) => {
+        const res = await fetch(url, options);
+        if (url === "/api/icons/favicon" && JSON.parse(options.body).url === firstURL) {
+          const text = res.text.bind(res);
+          res.text = async () => {
+            const body = await text();
+            setTimeout(() => { window.firstIconRead = true; }, 0);
+            return body;
+          };
+        }
+        return res;
+      };
+    }, first.chat);
+    await page.goto("http://magpie.test/?view=providers");
+    const editor = page.locator("#modal:not([hidden]) .editor");
+    const automatic = async (id) => {
+      await page.locator(`.row.provider[data-id="${id}"]`).click();
+      await editor.getByRole("button", { name: "Get icon" }).click();
+      await page.locator(".proto-menu").getByRole("menuitemradio", { name: /^Automatic/ }).click();
+    };
+    const save = async () => {
+      await editor.getByRole("button", { name: "Save", exact: true }).click();
+      await editor.waitFor({ state: "hidden" });
+    };
+    const firstRequest = page.waitForRequest((req) => req.url().endsWith("/api/icons/favicon") && req.postDataJSON().url === first.chat);
+    await automatic(first.id);
+    await firstRequest;
+    await save();
+    await automatic(relay.id);
+    await page.waitForFunction((icon) => document.querySelector("#modal .icon-now img")?.getAttribute("src")?.endsWith(icon), ICON.url.slice(5));
+    reply.resolve();
+    await page.waitForFunction(() => window.firstIconRead);
+    await save();
+    const saved = posts.filter(({ path }) => path === "/api/provider/save").map(({ body }) => [body.id, body.icon]);
+    assert.deepEqual(saved, [[first.id, "generic"], [relay.id, ICON.url]], "the first provider's icon reached a save after its editor closed");
+  });
+
+  for (const operation of ["automatic", "upload"]) for (const outcome of ["success", "error"]) {
+    test(`${engine}: a cancelled editor's late ${operation} ${outcome} leaves the next editor alone`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      const reply = Promise.withResolvers();
+      t.after(async () => { reply.resolve(); await browser.close(); });
+      const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
+      page.setDefaultTimeout(5000);
+      const errors = [], posts = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const first = { ...relay, id: "first", name: "First Relay", chat: "https://first.example.com/v1" };
+      await page.route("**/*", serve("en", posts, [first, relay]));
+      const endpoint = operation === "upload" ? "/api/icons" : "/api/icons/favicon";
+      await page.route(`**${endpoint}`, async (route) => {
+        await reply.promise;
+        await route.fulfill({ status: outcome === "error" ? 500 : 200, json: outcome === "error" ? { error: "the previous editor's request failed" } : { icon: ICON.favicon } });
+      });
+      await page.addInitScript((endpoint) => {
+        const fetch = window.fetch;
+        window.fetch = async (url, options) => {
+          const res = await fetch(url, options);
+          if (url === endpoint && options?.method === "POST") {
+            const text = res.text.bind(res);
+            res.text = async () => {
+              const body = await text();
+              setTimeout(() => { window.previousIconRead = true; }, 0);
+              return body;
+            };
+          }
+          return res;
+        };
+      }, endpoint);
+      await page.goto("http://magpie.test/?view=providers");
+      const editor = page.locator("#modal:not([hidden]) .editor");
+      await page.locator('.row.provider[data-id="first"]').click();
+      const requested = page.waitForRequest((req) => new URL(req.url()).pathname === endpoint && req.method() === "POST");
+      if (operation === "upload") {
+        await editor.locator('input[type="file"]').setInputFiles({ name: "fixture.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/6ioAAAAASUVORK5CYII=", "base64") });
+      } else {
+        await editor.getByRole("button", { name: "Get icon" }).click();
+        await page.locator(".proto-menu").getByRole("menuitemradio", { name: /^Automatic/ }).click();
+      }
+      await requested;
+      await editor.locator(":scope > .bar .ed-cancel").click();
+      await editor.waitFor({ state: "hidden" });
+      await page.locator('.row.provider[data-id="relay"]').click();
+      await editor.getByRole("button", { name: "Built-in icons", exact: true }).click();
+      await editor.locator('.icon-grid button[title="github"]').click();
+      reply.resolve();
+      await page.waitForFunction(() => window.previousIconRead);
+      assert.equal(await editor.locator(".icon-now [data-icon]").getAttribute("data-icon"), "github");
+      assert.equal(await editor.locator(".editor-error").count(), 0, "the previous editor's error reached this editor");
+      await editor.getByRole("button", { name: "Save", exact: true }).click();
+      await editor.waitFor({ state: "hidden" });
+      assert.deepEqual(posts.filter(({ path }) => path === "/api/provider/save").map(({ body }) => [body.id, body.icon]), [[relay.id, "github"]]);
+      assert.deepEqual(errors, []);
+    });
+  }
+
   for (const width of [420, 1100]) {
     for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
       test(`${engine} ${width} ${lang}: a custom provider's icon from an image URL or its letters`, async (t) => {

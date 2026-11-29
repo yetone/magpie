@@ -579,6 +579,15 @@ read from its last value, without carrying facts from an earlier shape.
 `TestFetchNonObjectModalities` and `TestFetchModalitiesShapes` exercise the
 list through its HTTP reader.
 
+The provider editor's icon lookups and picture uploads belong to the editor
+that started them (`iconPicker` in [app.js](../../internal/gui/assets/app.js)).
+Saving does not wait for the site's automatic icon lookup. Once the editor
+has closed or been replaced, a late result or error is discarded; it cannot
+change another provider's icon (#7635, wlndysky). A typed image URL still
+finishes before Save. The Built-in icons list beyond the presets' is
+`providericons.js`, loaded the first time the button is pressed.
+See [icon-url.test.cjs](../../internal/gui/tests/icon-url.test.cjs).
+
 An allowance deliberately not requested (a saved Claude account outside
 its card refresh, or allowances set to *When I ask*) can use the last
 reading with `readDeferred: true`. `AsOf` and `ReadAt` still date that
