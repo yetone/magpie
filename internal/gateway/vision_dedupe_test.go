@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // gatedEye is eyeUp with each description held until gate is closed or
@@ -220,6 +221,43 @@ func canceledWhileDescribing(t *testing.T) (*Server, *gatedEye) {
 	cancel()
 	recorded(t, done)
 	return s, u
+}
+
+// A description goes on after the request that asked for it is canceled,
+// and records its call when it stops, under whatever HOME is set then. It
+// is counted while it is being made, and the helper every test goes through
+// waits for it before HOME is given back: left out, a call to "eye" from
+// TestCanceledDescriptionAsksNoOther was in the next test's usage.jsonl,
+// and TestUpstreamNameReachesTheVendorOnly read it as its own (#6487).
+func TestFreshWaitsForADescriptionOut(t *testing.T) {
+	fresh(t)
+	t.Run("counted", func(t *testing.T) {
+		s, u := gateEyed(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := servedOn(s, ctx, "/v1/chat/completions", imagesBody(1))
+		u.arrive(t, 1)
+		if describedAll(50 * time.Millisecond) {
+			t.Error("a description held at its vendor was not counted as being made")
+		}
+		cancel()
+		recorded(t, done)
+	})
+	t.Run("waited for", func(t *testing.T) {
+		fresh(t)
+		describingBegan()
+		go func() {
+			defer describingEnded()
+			time.Sleep(200 * time.Millisecond)
+			usage.Append(usage.Record{Provider: "probe", Model: "eye", Status: 499})
+		}()
+	})
+	if !describedAll(5 * time.Second) {
+		t.Fatal("the description never ended")
+	}
+	if rows := usage.Load(time.Time{}); len(rows) != 0 {
+		t.Fatalf("a description out when its test ended recorded %d calls under the next HOME, the first to %s (%d)", len(rows), rows[0].Model, rows[0].Status)
+	}
 }
 
 // Pkh on Discord: one canceled request went on to ask for 63 descriptions
