@@ -680,6 +680,7 @@ func TestBiliVersionPastItsWarnings(t *testing.T) {
 		"[warn] something\r\n0.2.0 (abc)\r\n": "0.2.0",
 		"command not found":                   "",
 		"":                                    "",
+		"bili, version 0.6.2":                 "",
 	} {
 		if got := biliVersion(out); got != want {
 			t.Errorf("biliVersion(%q) = %q, want %q", out, got, want)

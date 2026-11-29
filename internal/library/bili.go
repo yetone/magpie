@@ -113,12 +113,80 @@ type BiliView struct {
 
 var biliMu sync.Mutex
 
-// biliPath is bili's, "" when it isn't installed: on PATH, or in a folder
-// a user's tools are installed in (proc.FindTool: npm -g's, with ~/.local
-// as its prefix where the documented install puts it, bun's including a
-// BUN_INSTALL), which may not be on magpie's PATH yet. On Windows npm's
-// shim is bili.cmd and bun's is bili.exe.
-var biliPath = func() string { return proc.FindTool("bili") }
+// biliPath is bili's, "" when it isn't installed: on PATH, or in a folder a
+// user's tools are installed in (proc.FindTools: npm -g's, with ~/.local as
+// its prefix where the documented install puts it, bun's including a
+// BUN_INSTALL), which may not be on magpie's PATH yet. On Windows npm's shim
+// is bili.cmd and bun's is bili.exe.
+//
+// A program named bili isn't bili: bilibili-cli installs one too, and that
+// one answered `bili plugin list` "No such command 'plugin'", so the card
+// read "magpie couldn't read which agents have it" (0.1.3960). Only the one
+// whose --version is bili's is taken (biliOwn).
+var biliPath = func() string {
+	unknown := ""
+	pick := func(p string) bool {
+		own, known := biliOwn(p)
+		if !known && unknown == "" {
+			unknown = p
+		}
+		return own
+	}
+	if p := biliFindTool("bili"); p != "" && pick(p) {
+		return p
+	}
+	for _, p := range biliFindTools("bili") {
+		if pick(p) {
+			return p
+		}
+	}
+	// A bili whose --version failed may be bili all the same (a slow or
+	// broken start): unknown, so it is kept rather than offered again as
+	// not installed, and its card says what went wrong.
+	return unknown
+}
+
+var biliFindTool, biliFindTools = proc.FindTool, proc.FindTools
+
+// biliOwn is whether the program at p is billion-context's bili: its
+// --version says a version where bili's does ("0.1.215 (4d2382bd5)"), and
+// another tool's says its own ("bili, version 0.6.2" is bilibili-cli's).
+// Kept by the program's size and time, as proc keeps a version. known is
+// false when --version failed: that isn't kept, so the next read asks again.
+func biliOwn(p string) (own, known bool) {
+	st, err := os.Stat(p)
+	if err != nil {
+		return false, true
+	}
+	biliOwned.Lock()
+	prev, ok := biliOwned.m[p]
+	biliOwned.Unlock()
+	if ok && prev.size == st.Size() && prev.mtime == st.ModTime().UnixNano() {
+		return prev.own, true
+	}
+	out, err := biliRun(p, nil, 10*time.Second, "--version")
+	if err != nil {
+		return false, false
+	}
+	own = biliVersion(out) != ""
+	biliOwned.Lock()
+	if biliOwned.m == nil {
+		biliOwned.m = map[string]biliIdentity{}
+	}
+	biliOwned.m[p] = biliIdentity{st.Size(), st.ModTime().UnixNano(), own}
+	biliOwned.Unlock()
+	return own, true
+}
+
+type biliIdentity struct {
+	size, mtime int64
+	own         bool
+}
+
+var biliOwned = struct {
+	sync.Mutex
+	m map[string]biliIdentity
+}{}
 
 // biliInstaller is billion-context's documented install: npm's global
 // install with ~/.local as the prefix, so it needs no administrator; on

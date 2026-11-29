@@ -1,11 +1,28 @@
 package library
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 )
+
+// biliVersionSays makes every candidate look like bili to biliOwn without
+// running it: these tests are about where bili is found, not what it says.
+func biliVersionSays(t *testing.T) {
+	t.Helper()
+	run := biliRun
+	biliRun = func(_ string, _ []string, _ time.Duration, args ...string) (string, error) {
+		if len(args) == 1 && args[0] == "--version" {
+			return "0.1.215 (x)", nil
+		}
+		return "", errors.New("unexpected: " + strings.Join(args, " "))
+	}
+	t.Cleanup(func() { biliRun = run })
+}
 
 func bunBiliSandbox(t *testing.T, bun string) (home, name string) {
 	home = t.TempDir()
@@ -28,6 +45,7 @@ func bunBiliSandbox(t *testing.T, bun string) (home, name string) {
 func TestBiliPathFindsBunsInstall(t *testing.T) {
 	bun := filepath.Join(t.TempDir(), "bun-home")
 	_, name := bunBiliSandbox(t, bun)
+	biliVersionSays(t)
 	if got := biliPath(); got != "" {
 		t.Fatalf("nothing installed, found %q", got)
 	}
@@ -46,6 +64,7 @@ func TestBiliPathFindsBunsInstall(t *testing.T) {
 // bun's default folder, ~/.bun/bin, with no BUN_INSTALL set.
 func TestBiliPathFindsDefaultBun(t *testing.T) {
 	home, name := bunBiliSandbox(t, "")
+	biliVersionSays(t)
 	dir := filepath.Join(home, ".bun", "bin")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
