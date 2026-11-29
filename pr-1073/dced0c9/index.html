@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>#1073 界面预览 · dced0c9</title>
+<style>:root{color-scheme:light dark;--bg:#f6f6f7;--fg:#1d1d1f;--muted:#6e6e73;--card:#fff;--line:#e5e5ea}
+@media (prefers-color-scheme:dark){:root{--bg:#111113;--fg:#f2f2f4;--muted:#9a9aa0;--card:#1c1c1f;--line:#2c2c30}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,"Segoe UI","PingFang SC","Noto Sans CJK SC",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:28px 16px 60px}h1{font-size:20px;margin:0 0 4px}.m{color:var(--muted);font-size:13px;margin:0 0 20px}
+video,img{display:block;width:100%;border-radius:10px;border:1px solid var(--line);background:var(--card)}figure{margin:0 0 28px}figcaption{color:var(--muted);font-size:13px;margin-top:8px}
+a{color:inherit}</style>
+<main><h1>#1073 界面预览</h1><p class="m">commit dced0c9 · <a href="https://github.com/yetone/magpie/pull/1073">回到 PR</a> · 这个 PR 把设置里几处模型选择的保存校验从「任意已知供应商下的任意名字」收紧为「magpie 实际提供的模型」：Codex 的线程标题、描述、联想改用 provider.Served，图片识别用 provider.Served，生图改用选择器自己的列表（新增 imageGenIds，页面侧的 imageGens 抽成同一份列表）。新选的模型不被提供时，保存返回 400 且保留原值；已保存的旧选择不会再连带拒绝其他设置。页面本身的结构和文案没有改动。</p>
+<figure><video src="preview.mp4" controls autoplay muted playsinline poster="poster.png"></video><figcaption>红线是鼠标走过的轨迹，红色圆环是一次点击；底部文字是这一步在做什么。空格暂停，← → 逐段查看。</figcaption></figure>
+<figure><img src="01-settings-models-top.png" alt="设置 › 模型的顶部：图片识别与生图的模型选择"><figcaption>设置 › 模型的几处选择 · 设置 › 模型的顶部：图片识别与生图的模型选择</figcaption></figure>
+<figure><img src="02-image-gen-row.png" alt="「生图模型」一行与它现在选中的模型"><figcaption>设置 › 模型的几处选择 · 「生图模型」一行与它现在选中的模型</figcaption></figure>
+<figure><img src="03-image-gen-picker-open.png" alt="生图模型的候选列表"><figcaption>设置 › 模型的几处选择 · 生图模型的候选列表</figcaption></figure>
+<figure><img src="04-settings-imagegen-row.png" alt="设置 › 模型：生图模型的当前选择"><figcaption>用查找设置筛出这几行 · 设置 › 模型：生图模型的当前选择</figcaption></figure>
+<figure><img src="05-settings-search-vision.png" alt="按「识图」筛选后的设置列表"><figcaption>用查找设置筛出这几行 · 按「识图」筛选后的设置列表</figcaption></figure>
+</main></html>

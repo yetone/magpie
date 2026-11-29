@@ -1,0 +1,52 @@
+{
+  "summary": "这个 PR 把设置里几处模型选择的保存校验从「任意已知供应商下的任意名字」收紧为「magpie 实际提供的模型」：Codex 的线程标题、描述、联想改用 provider.Served，图片识别用 provider.Served，生图改用选择器自己的列表（新增 imageGenIds，页面侧的 imageGens 抽成同一份列表）。新选的模型不被提供时，保存返回 400 且保留原值；已保存的旧选择不会再连带拒绝其他设置。页面本身的结构和文案没有改动。",
+  "scenes": [
+    {
+      "title": "设置 › 模型的几处选择",
+      "shots": [
+        {
+          "file": "01-settings-models-top.png",
+          "caption": "设置 › 模型的顶部：图片识别与生图的模型选择",
+          "width": 2560
+        },
+        {
+          "file": "02-image-gen-row.png",
+          "caption": "「生图模型」一行与它现在选中的模型",
+          "width": 2164
+        },
+        {
+          "file": "03-image-gen-picker-open.png",
+          "caption": "生图模型的候选列表",
+          "width": 2560
+        }
+      ]
+    },
+    {
+      "title": "用查找设置筛出这几行",
+      "shots": [
+        {
+          "file": "04-settings-imagegen-row.png",
+          "caption": "设置 › 模型：生图模型的当前选择",
+          "width": 2164
+        },
+        {
+          "file": "05-settings-search-vision.png",
+          "caption": "按「识图」筛选后的设置列表",
+          "width": 2560
+        }
+      ]
+    }
+  ],
+  "video": "preview.mp4",
+  "poster": "poster.png",
+  "errors": [
+    "设置 › 模型的几处选择 · scroll : nothing visible matches #codexTitlesRow (1 in the page)",
+    "用查找设置筛出这几行 · click div.nav-sub[data-view=\"settings\"] button[data-of=\"setTab-models\"]: nothing visible matches div.nav-sub[data-view=\"settings\"] button[data-of=\"setTab-models\"] (0 in the page)"
+  ],
+  "leak": false,
+  "skipped": null,
+  "mismatch": "描述说被供应商停用的已保存模型「会在页面上显示为缺失」，但 diff 只改了保存校验和生图列表的取值来源，没有新增或改动页面上任何缺失标记、提示文案或按钮。描述里提到的 POST /api/settings 保存迁进 settingsapi.Apply、codex-auto-review 的校验也不在本 diff 里。",
+  "unseen": "界面上的模型选择器只会列出 magpie 已提供的模型，无法在页面上输入 fake/missing 这类未提供模型，因此「新选的模型被拒绝并返回 400」「被拒绝时文件保留原值」「旧选择随其他设置一起提交不被拒绝」这些行为在录屏里触发不到，只能看到这些选择所在的位置；另外 imageGens 只是把原来的生图列表抽成函数，条目与改动前一致，页面上看不出差别。",
+  "interactive": true,
+  "pages": 2
+}
