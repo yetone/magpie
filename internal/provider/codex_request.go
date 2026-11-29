@@ -308,12 +308,23 @@ func codexInstructions(model string) string {
 // the sampling knobs, explicit cache options and any service tier but
 // Fast's ("fast" sent as "priority") and Ultrafast's.
 func codexBody(body []byte) []byte {
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	var m map[string]any
-	if dec.Decode(&m) != nil || m == nil {
-		return body
+	m, ok := decodeObject(body)
+	if !ok {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.UseNumber()
+		if dec.Decode(&m) != nil || m == nil {
+			return body
+		}
 	}
+	if out := codexBodyOf(m); out != nil {
+		return out
+	}
+	return body
+}
+
+// codexBodyOf is codexBody's request from the body's decoded object, or
+// nil if it can't be encoded.
+func codexBodyOf(m map[string]any) []byte {
 	// prompt_cache_options, which pi-ai sends as {"mode":"explicit"}: the
 	// ChatGPT backend turns it away on every model it serves ("is not
 	// supported on this model", 400, tried 2026-10-14 on gpt-5.5,
@@ -417,7 +428,7 @@ func codexBody(body []byte) []byte {
 	}
 	out, err := json.Marshal(m)
 	if err != nil {
-		return body
+		return nil
 	}
 	return out
 }
