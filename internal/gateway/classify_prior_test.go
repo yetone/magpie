@@ -10,8 +10,10 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// What the classifier must never be told of the turn before: the system
-// prompt, thinking, a tool call's arguments and a tool's result.
+// What the turn before's two texts (turnBefore) never carry: the system
+// prompt, thinking, a tool call's arguments and a tool's result. The last
+// two reach the classifier only as priorTools' cut pairs, never these
+// texts; the first two never reach it at all.
 var priorSecrets = []string{"SYSPROMPT_sk-live-9f8e7d", "THINK_sk-live-6c5b4a", "ARGS_sk-live-3a2b1c", "RESULT_sk-live-0z9y8x"}
 
 // One conversation in each API: the user asked, the assistant thought and

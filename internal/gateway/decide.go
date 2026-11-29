@@ -195,6 +195,9 @@ func jevState(prev before, effort bool, text string) map[string]string {
 	if prev.Reply != "" {
 		st["previous_assistant_reply"] = prev.Reply
 	}
+	if prev.Tools != "" {
+		st["recent_tool_results"] = prev.Tools
+	}
 	return st
 }
 
@@ -222,10 +225,17 @@ func priorAsk(prev before) string {
 	if prev.Reply != "" {
 		keys = append(keys, "`previous_assistant_reply` (the assistant's last reply before it)")
 	}
+	if prev.Tools != "" {
+		keys = append(keys, "`recent_tool_results` (the assistant's latest tool calls, each with what it gave back)")
+	}
 	if len(keys) == 0 {
 		return ""
 	}
-	return " " + strings.Join(keys, " and ") + " are context only: judge the `message`, and when it is short or vague (go on, yes, fix that, 继续) judge the work it asks for in that context."
+	list := keys[0]
+	if n := len(keys); n > 1 {
+		list = strings.Join(keys[:n-1], ", ") + " and " + keys[n-1]
+	}
+	return " " + list + " are context only: judge the `message`, and when it is short or vague (go on, yes, fix that, 继续) judge the work it asks for in that context."
 }
 
 // levelAsk is intentAsk for levels, which, told what each is for, are

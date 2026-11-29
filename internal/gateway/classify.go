@@ -67,6 +67,10 @@ type before struct {
 	Effort string // the reasoning picked for it, or ""
 	User   string // the user's message before this one (userSaid), cut to priorCap; "" for none
 	Reply  string // the assistant's last words before this message, its text alone, cut to priorCap; "" for none
+	// Tools: the agent's latest tool calls since the user's message
+	// before, each with what it gave back, one line each (priorTools);
+	// "" for none
+	Tools string
 	// Then: how many of the group's classifiers are left to ask after
 	// this one should it not answer (Group.Classifiers). One with others
 	// after it is given part of the request's wait, not all of it, and
@@ -200,7 +204,7 @@ func classify(ask classifier, held access.Identity, model string, intents []stri
 		rest += "\x00" + strings.Join(held.Accounts, "\x00")
 	}
 	h := sha256.New()
-	h.Write([]byte(model + "\x00" + strings.ToLower(strings.Join(intents, "\x00")) + "\x00" + prev.Intent + "\x00" + prev.Effort + "\x00" + prev.User + "\x00" + prev.Reply + "\x00" + prev.Prompt + "\x00" + strconv.FormatBool(effort) + "\x00" + text))
+	h.Write([]byte(model + "\x00" + strings.ToLower(strings.Join(intents, "\x00")) + "\x00" + prev.Intent + "\x00" + prev.Effort + "\x00" + prev.User + "\x00" + prev.Reply + "\x00" + prev.Tools + "\x00" + prev.Prompt + "\x00" + strconv.FormatBool(effort) + "\x00" + text))
 	key := hex.EncodeToString(h.Sum(nil))
 	now := time.Now()
 	classified.Lock()
@@ -525,7 +529,7 @@ func redoKind(intents []string, prev before) string {
 // message (turnBefore), when anything was: a short follow-up is judged
 // with what it follows.
 func writePrior(b *strings.Builder, prev before) {
-	if prev.User == "" && prev.Reply == "" {
+	if prev.User == "" && prev.Reply == "" && prev.Tools == "" {
 		return
 	}
 	b.WriteString("\nWhat came before the user's message, in the same conversation, to judge a short follow-up (go on, yes, fix that) by:\n")
@@ -534,6 +538,11 @@ func writePrior(b *strings.Builder, prev before) {
 	}
 	if prev.Reply != "" {
 		b.WriteString("<previous_assistant_reply>\n" + prev.Reply + "\n</previous_assistant_reply>\n")
+	}
+	if prev.Tools != "" {
+		// how the work went: a follow-up to a failure is more work left
+		// than its few words say
+		b.WriteString("The assistant's latest tool calls, each with what it gave back, oldest first:\n<recent_tool_results>\n" + prev.Tools + "\n</recent_tool_results>\n")
 	}
 }
 

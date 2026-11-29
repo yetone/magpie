@@ -186,6 +186,9 @@ type Classified struct {
 
 	// AfterEffort: the reasoning picked for the turn before, which it was told
 	AfterEffort string `json:"afterEffort,omitempty"`
+	// Tools: how many of the agent's latest tool calls, each with its
+	// result, it was told of (priorTools)
+	Tools int `json:"tools,omitempty"`
 }
 
 // ClassifierTry is a classifier asked that couldn't say, and why.
@@ -479,6 +482,10 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		// what was said before it, for a follow-up that says little of
 		// its own (@HirotaNagai on X): from the same parsed, masked request
 		prev.User, prev.Reply = turnBefore(req)
+		// and how the agent's latest tool calls went: "fix it" after a
+		// failed build is more work than its words say (Switchyard's
+		// judge sees them too)
+		prev.Tools, c.Tools = priorTools(req)
 		switch {
 		case len(g.Classifiers()) == 0:
 			c.Error = "the group has no classifier"
