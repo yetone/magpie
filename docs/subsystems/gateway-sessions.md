@@ -405,6 +405,15 @@ neither does a Codex request whose parent was only matched by its prompt
 (`parentMatched`), since that match is a guess. Verification:
 `routing-session-title.test.cjs`.
 
+The stage's agent node names the reasoning effort after its model
+(aodlaodl261224 on X): the level its request was last sent at (the last
+try's `effort`), else the one the agent asked for (`effort`), with
+`effortNote`'s line (who asked for it, or a group's fixed level and what
+was asked) under the pointer. A long model name is cut short first and the
+level stays whole; a node standing for several folders, or for another
+computer, shows none, and a request with no level shows only its model.
+Verification: `routing-stage-effort.test.cjs`.
+
 A By session head reads as its title (flandern1211_58540 on Discord: a
 folder and an id told nothing): the agent, then the session's title on one
 line (whitespace folded), then its folder in a quieter `.dir`; with no title
