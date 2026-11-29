@@ -38,7 +38,7 @@ func guardCopyDir(t *testing.T, src string) string {
 	return dst
 }
 
-// On Windows with an Intel NPU, Level Zero labels a long window as bert.go
+// With an Intel NPU, Level Zero labels a long window as bert.go
 // does, within 1% of tokens, and finds the exact same spans with scores
 // within .25 (float16 NPU MACs vs bert.go's dynamic int8 quantization,
 // each up to .13 from the publisher's float32 model). Load compiles the

@@ -17,15 +17,17 @@ import (
 	"github.com/yetone/magpie/internal/pii/guard/levelzero"
 )
 
-// On Windows with an Intel NPU (Core Ultra's AI Boost), the encoder runs
-// through Level Zero's ZE_extension_graph (ze_loader.dll in System32):
-// a window of 512 tokens takes ~40 ms on the NPU at ~2 W where bert.go
-// takes ~410 ms across 4 CPU cores, while discrete GPUs stay asleep. The
-// OpenVINO IR v11 graph is built in Go from the downloaded int8 weights
-// (dequantized to float16, as coreml.go does), compiled once by the NPU
-// driver (~7 s the first time) into a native binary kept in dir/npu, and
-// opened from disk in ~45 ms after that. When no NPU is on the computer,
-// or compiling or running on it fails, bert.go reads on the CPU.
+// On Windows or Linux with an Intel NPU (Core Ultra's AI Boost), the
+// encoder runs through Level Zero's ZE_extension_graph (ze_loader.dll in
+// System32, libze_loader.so.1 on Linux, opened at run time by the
+// desktop app's cgo build): a window of 512 tokens takes ~40 ms on the
+// NPU at ~2 W where bert.go takes ~410 ms across 4 CPU cores (Windows on
+// a Core Ultra 9 185H), while discrete GPUs stay asleep. The OpenVINO IR
+// v11 graph is built in Go from the downloaded int8 weights (dequantized
+// to float16, as coreml.go does), compiled once by the NPU driver (~7 s
+// the first time) into a native binary kept in dir/npu, and opened from
+// disk in ~45 ms after that. When no NPU is on the computer, or compiling
+// or running on it fails, bert.go reads on the CPU.
 
 const (
 	npuMin       = 16

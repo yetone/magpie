@@ -2,7 +2,7 @@
 // Apache-2.0), a token classifier for secrets and personal data in Chinese
 // and English text: its int8 ONNX model (37 MB) read by onnx.go and run
 // by bert.go on the CPU in Go, on a Mac by CoreML (coreml.go), or on
-// Windows with an Intel NPU by Level Zero (npu.go),
+// Windows or Linux with an Intel NPU by Level Zero (npu.go),
 // its tokenizer by tokenizer.go. Nothing is started.
 package guard
 

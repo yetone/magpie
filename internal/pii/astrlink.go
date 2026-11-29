@@ -16,8 +16,8 @@ import (
 // AstrLink Guard (QuantumNous/astrlink-guard, Apache-2.0) is the second
 // local model: a 37 MB int8 token classifier for Chinese and English,
 // run in magpie's own process by internal/pii/guard, on the CPU of every
-// system, through CoreML on a Mac, and through Level Zero on a Windows
-// Intel NPU, with nothing native to download. Its files are fetched from
+// system, through CoreML on a Mac, and through Level Zero on an Intel
+// NPU on Windows or Linux, with nothing native to download. Its files are fetched from
 // Hugging Face at the revision their sha256 were pinned at (the
 // publisher's own listing), and are loaded on the first request that
 // needs them and let go after idleAfter with none.
