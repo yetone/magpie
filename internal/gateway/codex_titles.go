@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -189,9 +190,7 @@ func commitJSON(said string, shape titleShape) string {
 	} else {
 		first, rest, _ := strings.Cut(t, "\n")
 		title = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(first), "# "))
-		if low := strings.ToLower(title); strings.HasPrefix(low, "title:") {
-			title = strings.TrimSpace(title[len("title:"):])
-		}
+		title = unlabelled(title, titleLabels)
 		title = strings.Trim(title, "\"'`*")
 		body = strings.TrimSpace(rest)
 		if low := strings.ToLower(body); strings.HasPrefix(low, "body:") {
@@ -637,15 +636,13 @@ func summaryJSON(said string, shape titleShape) string {
 	fields := map[string]any{}
 	if strings.HasPrefix(t, "{") {
 		if json.NewDecoder(bytes.NewReader([]byte(t))).Decode(&fields) == nil {
-			if v, ok := fields["summary"].(string); ok {
+			if v, ok := labelled(fields, summaryLabels); ok {
 				t = v
 			}
 		}
 	}
 	t = strings.Join(strings.Fields(t), " ")
-	if low := strings.ToLower(t); strings.HasPrefix(low, "summary:") {
-		t = t[len("summary:"):]
-	}
+	t = unlabelled(t, summaryLabels)
 	t = strings.TrimSpace(strings.Trim(strings.TrimSpace(t), "\"'`*“”‘’"))
 	if t == "" || strings.HasPrefix(t, "{") {
 		return ""
@@ -702,11 +699,12 @@ func descriptionJSON(said string) string {
 	if strings.HasPrefix(t, "{") {
 		fields := map[string]any{}
 		if json.NewDecoder(bytes.NewReader([]byte(t))).Decode(&fields) == nil {
-			if v, ok := fields["description"].(string); ok {
+			if v, ok := labelled(fields, descriptionLabels); ok {
 				t = v
 			}
 		}
 	}
+	t = unlabelled(strings.TrimSpace(t), descriptionLabels)
 	t = strings.TrimSpace(strings.Trim(strings.TrimSpace(t), "\"`'"))
 	if t == "" || strings.HasPrefix(t, "{") {
 		return ""
@@ -859,6 +857,55 @@ func titleShapeOf(body []byte) titleShape {
 	return q.Text.Format.Schema
 }
 
+// The labels a model may put its answer under, as a key of its JSON or
+// before a colon, in English or in the conversation's language: Codex asks
+// for the title, the description and the summary in that language.
+var (
+	titleLabels       = []string{"title", "标题", "標題", "题目", "題目", "タイトル", "見出し", "제목"}
+	descriptionLabels = []string{"description", "描述", "说明", "說明", "説明", "설명"}
+	summaryLabels     = []string{"summary", "摘要", "总结", "總結", "要約", "요약"}
+)
+
+// unlabelled is t without a label of labels at its start, case aside,
+// when a colon of either width follows it. A label alone, or a word that
+// starts with one (标题党), stays.
+func unlabelled(t string, labels []string) string {
+	for _, label := range labels {
+		if len(t) < len(label) || !strings.EqualFold(t[:len(label)], label) {
+			continue
+		}
+		rest := strings.TrimLeft(t[len(label):], " ")
+		if after, ok := strings.CutPrefix(rest, ":"); ok {
+			return strings.TrimSpace(after)
+		}
+		if after, ok := strings.CutPrefix(rest, "："); ok {
+			return strings.TrimSpace(after)
+		}
+	}
+	return t
+}
+
+// labelled is the string fields holds under one of labels: an exact key
+// first, in labels' order ("title" before "标题"), then a key that differs
+// only in case, the first in sorted order, so the answer never depends on
+// Go's map order. An exact key holding "" is that answer.
+func labelled(fields map[string]any, labels []string) (string, bool) {
+	for _, label := range labels {
+		if v, ok := fields[label].(string); ok {
+			return v, true
+		}
+	}
+	keys := slices.Sorted(maps.Keys(fields))
+	for _, label := range labels {
+		for _, k := range keys {
+			if v, ok := fields[k].(string); ok && strings.EqualFold(k, label) {
+				return v, true
+			}
+		}
+	}
+	return "", false
+}
+
 // titleJSON is a model's answer to a title request as Codex reads one:
 // {"title": "…"}, with each other string its shape requires. Codex asks
 // for that shape in the request's text.format, which a model behind
@@ -878,7 +925,7 @@ func titleJSON(said string, shape titleShape) string {
 	fields := map[string]any{}
 	if strings.HasPrefix(t, "{") {
 		if json.NewDecoder(bytes.NewReader([]byte(t))).Decode(&fields) == nil {
-			if v, ok := fields["title"].(string); ok {
+			if v, ok := labelled(fields, titleLabels); ok {
 				t = v
 			}
 		}
@@ -890,9 +937,7 @@ func titleJSON(said string, shape titleShape) string {
 			break
 		}
 	}
-	if low := strings.ToLower(t); strings.HasPrefix(low, "title:") {
-		t = t[len("title:"):]
-	}
+	t = unlabelled(t, titleLabels)
 	t = strings.TrimSpace(strings.Trim(strings.TrimSpace(t), "\"'`*#“”‘’"))
 	if t == "" || strings.HasPrefix(t, "{") {
 		return ""

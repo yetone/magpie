@@ -57,6 +57,8 @@ func TestCommitJSON(t *testing.T) {
 		{"message: Add tests", titleShape{}, `{"message":"Add tests"}`},
 		{long + "\n\nbody", titleShape{}, `{"message":"` + long[:72] + `\n\nbody"}`},
 		{"Add the tests\n\nlong body", both, `{"body":"long body","message":"Add the tests\n\nlong body","title":"Add the te"}`},
+		// #2690: the title under a label in the conversation's language
+		{"标题：修复登录\n\n正文", both, `{"body":"正文","message":"标题：修复登录\n\n正文","title":"修复登录"}`},
 		{"", titleShape{}, ""},
 		{"{broken", titleShape{}, ""},
 	} {

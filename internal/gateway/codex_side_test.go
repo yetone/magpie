@@ -143,8 +143,12 @@ func TestSummaryJSON(t *testing.T) {
 		"Fixed the\nlogin bug":                   `{"compactSummary":"Fixed the","summary":"Fixed the login bug"}`,
 		`{"summary":"A","compactSummary":"B"}`:   `{"compactSummary":"B","summary":"A"}`,
 		"```json\n{\"summary\":\"Fenced\"}\n```": `{"compactSummary":"Fenced","summary":"Fenced"}`,
-		"":                                       "",
-		"{broken":                                "",
+		// #2690: a label or key in the conversation's language
+		"摘要：修好了":       `{"compactSummary":"修好了","summary":"修好了"}`,
+		`{"要約":"直した"}`: `{"compactSummary":"直した","summary":"直した"}`,
+		"总结党 也是摘要":     `{"compactSummary":"总结党 也是摘要","summary":"总结党 也是摘要"}`,
+		"":             "",
+		"{broken":      "",
 	} {
 		if got := summaryJSON(in, shape); got != want {
 			t.Errorf("summaryJSON(%q) = %s, want %s", in, got, want)

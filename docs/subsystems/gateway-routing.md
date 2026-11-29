@@ -159,6 +159,17 @@ not an error) and keeps the thread's as it was. Title Off does not turn
 descriptions off, nor the other way round (cybercaius on Discord asked for
 the description's).
 
+A model asked in another language may answer under a label in it:
+`标题：…`, `{"标题": "…"}`, `摘要：…`. The title, description and
+summary parsers (`titleJSON`, `descriptionJSON`, `summaryJSON`, and
+`commitJSON`'s plain-text title) take the answer from under a label in
+`titleLabels`, `descriptionLabels` or `summaryLabels` (`labelled` for a
+JSON key, `unlabelled` for text). A text label is dropped only before a
+colon of either width, so `标题` alone and `标题党：…` stay as written. Of
+several keys, an exact one wins in the table's order (`title` before
+`标题`, an exact `""` included), then one differing only in case, the
+first in sorted order, so Go's map order never picks the title (#2690).
+
 The Codex app's "generate commit message" and pull request text
 (`commit_message`, `pull_request_message`, `commit_pull_request_message`) are
 side turns of the same kind, each asked for in a schema of its own
