@@ -361,16 +361,7 @@ func hookSpecFor(t *Target) (*hookSpec, string) {
 			ms:    true,
 		}, ""
 	case "cursor":
-		return &hookSpec{
-			path: filepath.Join(home(), ".cursor", "hooks.json"),
-			events: map[string]string{"turn-end": "stop", "after-tool": "postToolUse", "before-tool": "preToolUse",
-				"prompt": "beforeSubmitPrompt", "session-start": "sessionStart"},
-			native: []string{"beforeShellExecution", "afterShellExecution", "beforeMCPExecution", "afterMCPExecution", "beforeReadFile",
-				"afterFileEdit", "beforeSubmitPrompt", "stop", "afterAgentResponse", "afterAgentThought", "sessionStart", "sessionEnd",
-				"preToolUse", "postToolUse", "postToolUseFailure", "subagentStart", "subagentStop", "preCompact"},
-			tools: map[string]string{"shell": "Shell", "edit": "Write"},
-			flat:  true,
-		}, ""
+		return cursorHookSpec(filepath.Join(home(), ".cursor", "hooks.json")), ""
 	case "grok":
 		// Grok Build: [[hooks.<Event>]] tables in ~/.grok/config.toml
 		return grokHookSpec(filepath.Join(grokDir(), "config.toml")), ""
@@ -382,6 +373,19 @@ func hookSpecFor(t *Target) (*hookSpec, string) {
 		return dshHookSpec(t)
 	}
 	return nil, fmt.Sprintf("%s has no hooks magpie can write", t.Agent.Name)
+}
+
+func cursorHookSpec(path string) *hookSpec {
+	return &hookSpec{
+		path: path,
+		events: map[string]string{"turn-end": "stop", "after-tool": "postToolUse", "before-tool": "preToolUse",
+			"prompt": "beforeSubmitPrompt", "session-start": "sessionStart"},
+		native: []string{"beforeShellExecution", "afterShellExecution", "beforeMCPExecution", "afterMCPExecution", "beforeReadFile",
+			"afterFileEdit", "beforeSubmitPrompt", "stop", "afterAgentResponse", "afterAgentThought", "sessionStart", "sessionEnd",
+			"preToolUse", "postToolUse", "postToolUseFailure", "subagentStart", "subagentStop", "preCompact"},
+		tools: map[string]string{"shell": "Shell", "edit": "Write"},
+		flat:  true,
+	}
 }
 
 // event is the agent's own name for h's event, or why it has none.

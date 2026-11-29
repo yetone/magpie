@@ -32,10 +32,13 @@ import (
 // user trusts, each hook in it once the user has reviewed it in /hooks;
 // and Antigravity's .agents/hooks.json, which the Antigravity CLI and
 // Antigravity 2.0 load from a workspace the user trusts (agyHookSpec):
-// one file for both, written as the CLI's (projectHookID).
+// one file for both, written as the CLI's (projectHookID); and Cursor's
+// .cursor/hooks.json, in the same format as its user-wide file, which
+// Cursor runs in a trusted workspace (cursor.com/docs/hooks#configuration).
 var projectHookFiles = map[string]string{
 	"claude":      claudeSettingsRel,
 	"codex":       ".codex/hooks.json",
+	"cursor":      ".cursor/hooks.json",
 	"agy":         agyProjectHooksRel,
 	"antigravity": agyProjectHooksRel,
 }
@@ -98,6 +101,8 @@ func projectHookSpec(p *Project, id string) *hookSpec {
 		return claudeHookSpec(abs)
 	case "codex":
 		return codexHookSpec(abs)
+	case "cursor":
+		return cursorHookSpec(abs)
 	case "agy":
 		return agyHookSpec(abs)
 	}
