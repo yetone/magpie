@@ -201,6 +201,16 @@ project move rewrites `relocatedCwd` and judges the session by its last
 move. See `TestClaudeCdListedUnderNewFolder` and the fixtures in
 `internal/sessions/testdata/claude-cd` (Claude Code 2.1.316's own lines,
 usrname1833 on Discord).
+A Claude Code fork subagent's file opens with a `fork-context-ref` line,
+then a copy of the parent's reply that started the fork, before the fork's
+first user line. The session and stats readers skip those copied replies,
+which the parent's file counts already, and count the fork's own replies
+after (`claudeLine`, `claudeFull`, `StateMore.ForkHead`). The flag is kept in
+the parse cache, so a scan that stops inside the copied head goes on
+skipping. Claude's `parseVersions` entry re-reads older parses once. An
+ordinary subagent has no marker and keeps every reply. Calls were already
+counted once, by message id. See `TestClaudeForkSubagentCountsParentReplyOnce`
+(#3735).
 Gateway projections have no path,
 resume command or terminal action: the agent's own files of them are not on
 this computer. Their rows carry `gateway: true`; the Sessions page groups them
