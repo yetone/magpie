@@ -8659,6 +8659,10 @@ function routingPage(part) {
     const draw = () => {
       drawAccounts();
       list.replaceChildren();
+      // a member that is a group of several providers draws a stack of
+      // logos: then every member's logo gets the widest stack's room, so
+      // the names line up, as on the groups' cards (#4549)
+      list.classList.toggle("rt-mstacks", d.members.some((id) => { const s = subOf(id); return s && groupIcons(s).length > 1; }));
       d.members.forEach((id, i) => {
         const m = modelOf(id), s = subOf(id);
         // a member that is itself a group is in none of groups.models
@@ -8696,7 +8700,9 @@ function routingPage(part) {
         sw.append(el("i"));
         sw.onclick = () => { d.off = off ? d.off.filter((x) => x !== id) : [...d.off, id]; draw(); };
         if (off) row.classList.add("muted");
-        row.append(sw, memberHandle(id, i, row), memberIcon(id), n, el("span", "grow"));
+        const lg = el("span", "lg");
+        lg.append(memberIcon(id));
+        row.append(sw, memberHandle(id, i, row), lg, n, el("span", "grow"));
         // the row drags too, from its logo and the room around its words
         // (NovaStudiosss on X: the number alone went unfound, so Up and
         // Down were all there was). Its words still select, as the

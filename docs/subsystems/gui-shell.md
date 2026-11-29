@@ -292,6 +292,17 @@ with one on names no routing, and the mode paragraph says how to get one
 (`LONE`). The header is drawn again when the groups come in (`headOf`).
 See `routing-mode-goes.test.cjs`.
 
+### Routing group editor's member logos
+
+A group's editor (`.rt-gedit` in
+[`plugins/routing/client.js`](../../internal/gui/assets/plugins/routing/client.js))
+draws each member's logo in a slot of its own (`.rt-mrow > .lg`). When a
+member is itself a group of several providers, its logo is a stack
+(`groupIcons` longer than one), and then the list is `.rt-mstacks`: every
+member's slot is the widest stack's 68px, so the names start in one column,
+as on the groups' cards (#4549). A list of single logos keeps them at their
+own width. See `group-member-stack-width.test.cjs`.
+
 ### Routing key and account folds
 
 Three or more API keys, or three or more accounts, of one provider standing

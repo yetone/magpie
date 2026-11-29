@@ -882,6 +882,10 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-gedit .fbrow .n small { color: var(--muted); font-size: 11.5px; }
 .rt-gedit .fbrow.off .n { color: var(--muted); text-decoration: line-through; }
 .rt-gedit .fbrow .rt-mon { transform: scale(.85); }
+/* stacked subgroup logos share a slot with every member's logo, so the
+   names line up; lists with only lone logos keep their compact spacing */
+.rt-gedit .rt-mrow > .lg { display: inline-flex; align-items: center; flex: none; }
+.rt-gedit .rt-mstacks > .rt-mrow > .lg { width: 68px; }
 /* a named member's number is its handle: the grip beside it shows on
    hover, dragged or from the keyboard only, as on the groups' cards */
 .rt-gedit .fbrow .rt-mhandle.ag-handle { position: relative; width: 18px; height: 22px; margin: 0 -2px; font: inherit; color: var(--muted); font-variant-numeric: tabular-nums; }
