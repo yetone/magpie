@@ -176,6 +176,14 @@ func PluginAtForTest(id, pluginID, api string) Provider {
 	return p
 }
 
+// PluginTakesDeferred is whether p is a plugin's provider whose config
+// hook says its upstream takes Claude Code's deferred tools on its
+// Anthropic API as Anthropic's does (plugin.Provider.DeferredTools).
+// Another plugin's provider is sent them declared (#7350).
+func (p Provider) PluginTakesDeferred() bool {
+	return p.IsPlugin() && p.Account.plugin.DeferredTools
+}
+
 // PluginProvider is the id OpenCode knows the plugin's provider p is by
 // (grok, kiro), whatever magpie names it; "" for one no plugin gives.
 func (p Provider) PluginProvider() string {

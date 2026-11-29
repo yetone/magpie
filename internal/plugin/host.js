@@ -2275,6 +2275,10 @@ async function info(id, key, strict, limit, quiet, signal) {
     // tool offered on its Anthropic or Responses API by itself, so a
     // client's web_search goes to it as sent (#2027)
     searches: cfg?.searches === true,
+    // magpie's own field: the provider's upstream takes Claude Code's
+    // deferred tools (defer_loading, tool_reference) on its Anthropic API
+    // as Anthropic's does; without it they are sent declared (#7350)
+    deferredTools: cfg?.deferredTools === true,
     models: {},
   }
   if (md) for (const m of Object.values(md.models ?? {})) out.models[m.id] = fromModelsDev(md, m)
@@ -2731,6 +2735,7 @@ function rowOf(id, a, keys, stored, p, own) {
     options: optionsOf(a.auth),
     decide: p.decide === true,
     searches: p.searches === true,
+    deferredTools: p.deferredTools === true,
     maxConcurrency: concurrencyOf(a),
     maxAccounts: atOnceOf(a),
     signedIn: keys.length > 0,

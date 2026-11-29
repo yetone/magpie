@@ -314,7 +314,7 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 			}
 			continue
 		}
-		if t.Name == "DeferredToolPlaceholder" {
+		if t.Name == placeholderTool {
 			// only keeps Anthropic's deferred loading on; never to be called
 			continue
 		}

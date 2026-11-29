@@ -198,6 +198,9 @@ func (s *Server) sentShapes(p provider.Provider, body []byte) []byte {
 	if deferredOutUpFront(p, provider.Anthropic, sent) {
 		sent = withoutDeferredTools(sent)
 	}
+	if declaresDeferred(p, provider.Anthropic) {
+		sent = withToolsDeclared(sent)
+	}
 	return sent
 }
 
@@ -860,6 +863,74 @@ func withRefsAsText(body []byte) []byte {
 		fields["tools"] = tools
 	}
 	return withFields(body, fields)
+}
+
+// placeholderTool is the tool Claude Code keeps on the list while tool
+// search is on: "Reserved placeholder that keeps deferred tool loading
+// active; never call this tool.", marked defer_loading. Only an endpoint
+// that loads tools in place reads it so.
+const placeholderTool = "DeferredToolPlaceholder"
+
+// declaresDeferred is a provider sent Claude Code's deferred tools
+// declared (withToolsDeclared) on its Anthropic API: a plugin's whose
+// config hook doesn't say its upstream takes them in place (#7350). A
+// plugin speaks Messages to magpie whatever its vendor reads, and one
+// that writes the tools into its vendor's prompt (Devin's) is never
+// refused for them, so no refusal could teach magpie.
+func declaresDeferred(p provider.Provider, to provider.Protocol) bool {
+	return to == provider.Anthropic && p.IsPlugin() && !p.PluginTakesDeferred()
+}
+
+// withToolsDeclared is body with Claude Code's deferred tools declared, as
+// a translated route declares them: every tool on the list without
+// defer_loading, the placeholder left out, a definition carried inline (a
+// tool_addition's, a ToolSearch answer's) on the list, the deferred-tool
+// blocks out, and a tool_result's tool_reference as the text saying the
+// tool is loaded (toolLoadedText). Each tool a search loads changes the
+// list, as it does on a Chat route. A body with none is sent as it was.
+func withToolsDeclared(body []byte) []byte {
+	body = withRefsAsText(withoutDeferredTools(body))
+	if !bodyHas(body, `"defer_loading"`) && !bodyHas(body, `"`+placeholderTool+`"`) {
+		return body
+	}
+	var v struct {
+		Tools []json.RawMessage `json:"tools"`
+	}
+	if json.Unmarshal(body, &v) != nil || len(v.Tools) == 0 {
+		return body
+	}
+	tools := make([]json.RawMessage, 0, len(v.Tools))
+	changed := false
+	for _, t := range v.Tools {
+		if gjson.GetBytes(t, "name").String() == placeholderTool {
+			changed = true
+			continue
+		}
+		if !gjson.GetBytes(t, "defer_loading").Exists() {
+			tools = append(tools, t)
+			continue
+		}
+		var m map[string]json.RawMessage
+		if json.Unmarshal(t, &m) != nil {
+			return body
+		}
+		delete(m, "defer_loading")
+		nt, err := marshalPlain(m)
+		if err != nil {
+			return body
+		}
+		tools = append(tools, nt)
+		changed = true
+	}
+	if !changed {
+		return body
+	}
+	if len(tools) == 0 {
+		// only the placeholder was offered: no tools at all, and no
+		// tool_choice naming one
+		return withoutFields(body, "tools", "tool_choice")
+	}
+	return withFields(body, map[string]any{"tools": tools})
 }
 
 // deferredOutUpFront is a provider sent no deferred-tool block from the

@@ -7062,6 +7062,13 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 			// is unavailable."; other OpenCode models keep their blocks.
 			body = withoutDeferredTools(body)
 		}
+		if declaresDeferred(p, to) {
+			// a plugin's provider, unless its config hook says its
+			// upstream loads them in place (#7350): Devin's plugin writes
+			// the tools into its vendor's prompt, where the placeholder
+			// was a tool to call and a tool_reference said nothing
+			body = withToolsDeclared(body)
+		}
 		body = thinkingOffAsTaken(body, path)
 		body = samplingAsTaken(body, path)
 		asked := askedBetas(in)

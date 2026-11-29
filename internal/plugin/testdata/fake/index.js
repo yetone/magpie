@@ -203,6 +203,9 @@ export const FakePlugin = async ({ client }) => ({
     // $FAKE_SEARCHES: the provider's upstream searches by itself (#2027),
     // as a plugin in front of Claude's API says
     if (process.env.FAKE_SEARCHES) cfg.provider[ID].searches = true
+    // $FAKE_DEFERRED: the provider's upstream takes Claude Code's deferred
+    // tools in place, as Anthropic's API does (#7350)
+    if (process.env.FAKE_DEFERRED) cfg.provider[ID].deferredTools = true
     // $FAKE_DECIDE: the provider serves a decision API too (#1514), asked
     // at its base /systemone through the loader's fetch: fake-clef is a
     // decision model it marks, jev-9 one magpie knows by its name.

@@ -189,11 +189,18 @@ type Provider struct {
 	// offered on its Anthropic or Responses API by itself, as a custom
 	// provider's Searches does (#825): its config hook set searches on it
 	// (#2027), for a plugin in front of Claude's or Codex's API.
-	Searches  bool    `json:"searches,omitempty"`
-	SignedIn  bool    `json:"signedIn"`
-	AuthType  string  `json:"authType"`
-	AccountID string  `json:"accountId"`
-	Models    []Model `json:"models"`
+	Searches bool `json:"searches,omitempty"`
+	// DeferredTools says the provider's upstream takes Claude Code's
+	// deferred tools on its Anthropic API as Anthropic's does: a tool
+	// marked defer_loading, a tool_reference in a tool_result, the
+	// tool_addition blocks. Its config hook set deferredTools on it. A
+	// plugin that doesn't say so is sent them declared (#7350): a plugin
+	// that writes the tools into its vendor's prompt reads none of them.
+	DeferredTools bool    `json:"deferredTools,omitempty"`
+	SignedIn      bool    `json:"signedIn"`
+	AuthType      string  `json:"authType"`
+	AccountID     string  `json:"accountId"`
+	Models        []Model `json:"models"`
 	// FellBack says the plugin's models hook couldn't fetch its vendor's
 	// list and gave the default one back.
 	FellBack bool `json:"fellBack,omitempty"`
