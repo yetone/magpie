@@ -144,9 +144,14 @@ func TestCustomToolTranslatedWhereRefused(t *testing.T) {
 				t.Fatalf("next turn offered %v", tool)
 			}
 
-			// an upstream that takes them gets them as sent
+			// an upstream that takes them gets them as sent, the body not
+			// read for them: it never turned them away (#8033)
+			scans := customToolScans.Load()
 			if rec = ask("lax/m1"); rec.Code != 200 || len(taking) != 1 {
 				t.Fatalf("lax: %d, asked %d times", rec.Code, len(taking))
+			}
+			if n := customToolScans.Load() - scans; n != 0 {
+				t.Fatalf("lax's body read %d times for custom tools it never turned away", n)
 			}
 			if tool, _ := taking[0]["tools"].([]any)[0].(map[string]any); tool["type"] != "custom" {
 				t.Fatalf("lax offered %v", tool)
@@ -225,6 +230,173 @@ func TestCustomToolRefusalWordings(t *testing.T) {
 	} {
 		if customToolRefusal.Match([]byte(b)) {
 			t.Errorf("taken for one: %s", b)
+		}
+	}
+}
+
+// beforeHasCustomTool is hasCustomTool as it was before #8033: the whole
+// body decoded into a map[string]any.
+func beforeHasCustomTool(body []byte) bool {
+	if !bodyHas(body, `"custom"`) {
+		return false
+	}
+	var m map[string]any
+	if json.Unmarshal(body, &m) != nil {
+		return false
+	}
+	if beforeCustomIn(m["tools"]) {
+		return true
+	}
+	items, _ := m["input"].([]any)
+	for _, it := range items {
+		if im, _ := it.(map[string]any); im != nil && beforeCustomIn(im["tools"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func beforeCustomIn(v any) bool {
+	tools, _ := v.([]any)
+	for _, t := range tools {
+		tm, _ := t.(map[string]any)
+		if tm == nil {
+			continue
+		}
+		if tm["type"] == "custom" || tm["type"] == "namespace" && beforeCustomIn(tm["tools"]) {
+			return true
+		}
+	}
+	return false
+}
+
+// customToolBodies are bodies hasCustomTool must read as the decode did:
+// custom tools where Codex puts them, "custom" where it means nothing, a
+// type written with an escape, names given twice, and bodies that are
+// not an object.
+var customToolBodies = []string{
+	`{"tools":[{"type":"custom","name":"apply_patch"}],"input":[]}`,
+	`{"tools":[{"type":"function","name":"ls"},{"type":"custom","name":"exec"}]}`,
+	`{"tools":[{"type":"namespace","name":"ns","tools":[{"type":"custom","name":"x"}]}],"input":[]}`,
+	`{"tools":[{"type":"namespace","name":"a","tools":[{"type":"namespace","name":"b","tools":[{"type":"custom","name":"x"}]}]}]}`,
+	`{"tools":[{"type":"namespace","name":"a","tools":[{"type":"function","name":"custom"}]}]}`,
+	`{"tools":[{"type":"namespace","name":"a","tools":{"type":"custom"}}]}`,
+	`{"tools":[],"input":[{"type":"additional_tools","tools":[{"type":"custom","name":"exec"}]}]}`,
+	`{"input":[{"type":"tool_search_output","tools":[{"type":"namespace","tools":[{"type":"custom"}]}]}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input_text","text":"\"custom\""}],"tools":[{"type":"function"}]}]}`,
+	`{"tools":[{"type":"function","name":"ls"}],"input":[{"type":"message","role":"user","content":"a \"custom\" string"}]}`,
+	`{"tools":[{"type":"function","name":"custom"}],"input":[{"type":"message","meta":{"type":"custom"}}]}`,
+	`{"tools":[{"type":"cust` + `\` + `u006fm","name":"custom"}]}`,
+	`{"tools":[{"type":"cust` + `\` + `u006fm","name":"exec"}]}`,
+	`{"tools":[{"t` + `\` + `u0079pe":"custom","name":"exec"}]}`,
+	`{"t` + `\` + `u006fols":[{"type":"custom","name":"exec"}]}`,
+	`{"tools":[{"type":"function","name":"custom"},{"type":"cust` + `\` + `u006fm","name":"exec"}]}`,
+	`{"input":[{"type":"additional_tools","tools":[{"type":"namespace","tools":[{"type":"cust` + `\` + `u006fm"}]}]}],"note":"custom"}`,
+	`{"tools":[{"type":"custom\u0000","name":"exec"}],"x":"\"custom\""}`,
+	`{"tools":[{"type":"custom","type":"function"}]}`,
+	`{"tools":[{"type":"function","type":"custom"}]}`,
+	`{"tools":[{"type":"custom"}],"tools":[]}`,
+	`{"tools":[],"tools":[{"type":"custom"}]}`,
+	`{"input":[{"tools":[{"type":"custom"}]}],"input":{"tools":[{"type":"custom"}]}}`,
+	`{"input":{"tools":[{"type":"custom"}]}}`,
+	`{"input":"\"custom\"","tools":null}`,
+	`{"input":null,"tools":[null,1,"custom",{"type":"custom"}]}`,
+	`{"tools":{"type":"custom"}}`,
+	`{"tools":[{"type":["custom"]}]}`,
+	`[{"tools":[{"type":"custom"}]}]`,
+	`null`,
+	`"custom"`,
+	``,
+	`{"tools":[{"type":"custom"}]`,
+	`{"tools":[{"type":"custom"}]} trailing`,
+	`{"tools":[{"type":"custom",}]}`,
+	"{\"tools\":[{\"type\":\"custom\",\"name\":\"\xff\"}]}",
+	" \n{\"tools\" : [ { \"type\" : \"custom\" } ] }\n",
+}
+
+// hasCustomTool reads a body as the decode it replaces did, a truncated
+// one at every length too (#8033).
+func TestHasCustomToolSameAsBefore(t *testing.T) {
+	long := []byte(`{"model":"gpt-6","input":[` + strings.Repeat(`{"type":"message","role":"user","content":"`+strings.Repeat("x", 4096)+`"},`, 12) +
+		`{"type":"additional_tools","tools":[{"type":"namespace","tools":[{"type":"custom","name":"exec"}]}]}],"tools":[{"type":"function"}]}`)
+	bodies := append([]string{string(long), string(long[:len(long)-1])}, customToolBodies...)
+	for _, b := range bodies {
+		for n := 0; n <= len(b); n++ {
+			if n < len(b) && len(b) > 1024 && n%97 != 0 {
+				continue
+			}
+			body := []byte(b[:n])
+			if got, want := hasCustomTool(body), beforeHasCustomTool(body); got != want {
+				t.Fatalf("%.300q (%d bytes): %v, before %v", body, len(body), got, want)
+			}
+		}
+	}
+	for _, c := range []struct {
+		body string
+		want bool
+	}{
+		{customToolBodies[2], true},
+		{customToolBodies[3], true},
+		{customToolBodies[6], true},
+		{customToolBodies[9], false},
+		{customToolBodies[11], true},
+		{customToolBodies[12], false},
+		{customToolBodies[15], true},
+		{customToolBodies[16], true},
+		{customToolBodies[19], true},
+		{customToolBodies[20], false},
+		{string(long), true},
+	} {
+		if got := hasCustomTool([]byte(c.body)); got != c.want {
+			t.Errorf("%q: %v, want %v", c.body, got, c.want)
+		}
+	}
+}
+
+// BenchmarkHasCustomToolLarge is a ~21MB Codex turn of 35 screenshots,
+// with a custom tool and without one, "custom" in a value only. (From
+// Alchemilla1's #8033 branch.)
+func BenchmarkHasCustomToolLarge(b *testing.B) {
+	makeBody := func(customInTools bool) []byte {
+		var sb strings.Builder
+		if customInTools {
+			sb.WriteString(`{"model":"gpt-6","tools":[{"type":"custom","name":"apply_patch"}],"input":[`)
+		} else {
+			sb.WriteString(`{"model":"gpt-6","tools":[{"type":"function","name":"ls"}],"input":[`)
+		}
+		chunk := strings.Repeat("x", 600*1024)
+		for i := range 35 {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			sb.WriteString(`{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,`)
+			sb.WriteString(chunk)
+			sb.WriteString(`"}]}`)
+		}
+		sb.WriteString(`,{"type":"message","role":"user","meta":{"kind":"custom"},"content":"ok"}]}`)
+		return []byte(sb.String())
+	}
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"tool-present", true},
+		{"value-only", false},
+	} {
+		body := makeBody(tc.want)
+		for _, f := range []struct {
+			name string
+			f    func([]byte) bool
+		}{{"now", hasCustomTool}, {"before", beforeHasCustomTool}} {
+			b.Run(tc.name+"/"+f.name, func(b *testing.B) {
+				b.SetBytes(int64(len(body)))
+				b.ReportAllocs()
+				for range b.N {
+					if got := f.f(body); got != tc.want {
+						b.Fatalf("got %v, want %v", got, tc.want)
+					}
+				}
+			})
 		}
 	}
 }
