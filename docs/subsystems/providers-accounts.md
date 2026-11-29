@@ -13,6 +13,20 @@ Plugin ownership of the deprecated built-in subscriptions is in
 [Provider and plugin ownership](provider-plugins.md). How the gateway orders
 keys and accounts per request is in [Gateway routing and fallback](gateway-routing.md).
 
+A custom balance field's part ending in `@` reads a date rather than an
+amount (`Reset: quota.resetsAt@`, #6420): Unix seconds or milliseconds,
+including numeric strings, RFC 3339, or a local date/time. `readBalanceTime`
+in [`balance.go`](../../internal/provider/balance.go) shows it on this
+computer's clock, in figures so a card in any language reads it: `HH:MM`
+today and `YYYY-MM-DD` otherwise. Missing or invalid dates follow the
+other balance parts' error handling, and numeric values outside the
+signed 64-bit range are refused.
+This changes display only: balance fields do not create routing windows.
+`TestBalanceFieldTime`, `TestBalanceTimeUsesLocalClock` and
+`TestBalanceTimeRejectsOverflow` cover parsing, display and boundaries;
+[`balance-time.test.cjs`](../../internal/gui/tests/balance-time.test.cjs)
+covers the editor's help and keeping the suffix through Check balance and Save.
+
 ## Responsibilities and sources of truth
 
 | Part | Responsibility | Source |
