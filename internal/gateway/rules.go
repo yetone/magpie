@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // ruleClock is the time a turn's rules look at (a rule's hours), and its
@@ -88,6 +90,16 @@ type RuleHit struct {
 	// from Use, so the turn stays where a turn before's rule sent it
 	// rather than send the whole conversation to the other uncached
 	Stay *RuleStay `json:"stay,omitempty"`
+	// Step: within the turn, what the agent's tools said showed the model
+	// the turn's easy rule sent it to stuck (stepsOf), and the turn moved
+	// up to the rule a hard task matches, for the rest of it; set on the
+	// turn's requests after the move too, as they are held there
+	Step *RuleStep `json:"step,omitempty"`
+	// Left: the conversation's cache was warm on the member the turn
+	// before's rule sent it to, and would have kept it there (Stay), but
+	// the turn was estimated to cost less on the member its own rule
+	// names, so it moved
+	Left *RuleCost `json:"left,omitempty"`
 	// UseEffort: the reasoning the rule asks the member it names for
 	// (provider.Rule.UseEffort, #2633), in place of the agent's
 	UseEffort string `json:"useEffort,omitempty"`
@@ -102,6 +114,24 @@ type RuleStay struct {
 	N      int    `json:"n"`      // the rule, from 1
 	Use    string `json:"use"`    // the member it names
 	Tokens int    `json:"tokens"` // how long the conversation cached where it stays is
+	// Cost: what the turn was estimated to cost staying and moving
+	// (stayCost); nil where a member has no price
+	Cost *RuleCost `json:"cost,omitempty"`
+}
+
+// RuleStep is a turn moved up within it, as its tools' results said the
+// model it was on was stuck (RuleHit.Step).
+type RuleStep struct {
+	N    int    `json:"n"`    // the rule, from 1, the turn was on
+	From string `json:"from"` // the member that rule names
+	// Why: "repeated", one failure twice in the latest results;
+	// "critical", one no retry gets past there (out of memory); "stalled",
+	// a failure deep in a turn that changed no file (turnSteps.stuck)
+	Why string `json:"why"`
+	// Patterns: what the failure was, its pattern names (errorPatterns);
+	// never the tool's output itself
+	Patterns []string `json:"patterns,omitempty"`
+	Depth    int      `json:"depth"` // messages into the turn
 }
 
 // Classified is what the classifier was asked as a turn began, and said.
@@ -183,6 +213,8 @@ type turnRule struct {
 	// cold is how long the vendor that answered last keeps the
 	// conversation cached unread (coldAfter); 0 is cacheCold
 	cold time.Duration
+	// step is the turn's move up within it (stepUp), held to its end
+	step *RuleStep
 }
 
 var turnRules = struct {
@@ -246,7 +278,7 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 	if !g.Ruled() || req == nil {
 		return nil
 	}
-	turn, within := turnIn(req)
+	turn, within, began := turnBegun(req)
 	now := ruleClock()
 	size := estimate(req)
 	q := provider.RuleRequest{Tokens: size, Thinking: req.Thinking, Effort: req.Effort, Off: req.ThinkOff, Agent: agent, At: now, Subagent: req.subagent}
@@ -329,6 +361,13 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		if had {
 			q.Intent = tr.intent // as the classifier said when the turn began
 		}
+		// what the turn's tools said, read before the lock, and only for a
+		// turn on its easy rule that could move up
+		var steps *turnSteps
+		if had && tr.step == nil && tr.turn == turn && stepRule(g, tr, q) >= 0 {
+			s := stepsOf(req, began)
+			steps = &s
+		}
 		turnRules.Lock()
 		defer turnRules.Unlock()
 		switch {
@@ -347,6 +386,15 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		if grown, ok := outgrown(g, ctx, hit, q); ok {
 			hit = grown
 			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold}
+			return hit
+		}
+		if hit.Held && tr.step != nil {
+			hit.Step = tr.step // moved up earlier in the turn, and held there
+		} else if up, ok := stepUp(g, ctx, tr, hit, q, steps); ok {
+			// held on the hard rule from here: the next turn reads it as
+			// on that rule (keepsMember's ruleIntent)
+			hit = up
+			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentHard, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: hit.Step}
 			return hit
 		}
 		if had {
@@ -446,10 +494,17 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		hit.N, hit.Use, hit.More, hit.When = i+1, g.Rules[i].Use, g.Rules[i].More, g.Rules[i].Conditions()
 	}
 	ruleIntent := ""
-	if had && keepsMember(g, ms, tr, q, hit, now, size) {
+	keep, cost := false, (*RuleCost)(nil)
+	if had {
+		keep, cost = keepsMember(g, ms, tr, q, hit, now, size, shapeOf(req, turn))
+	}
+	if !keep && cost != nil {
+		hit.Left = cost // the cache would have kept it, but moving costs less
+	}
+	if keep {
 		// the classifier's answer alone would move a conversation whose
 		// cache is warm where it is, to a member no step up: it stays
-		hit.Stay = &RuleStay{N: hit.N, Use: hit.Use, Tokens: max(tr.input, tr.size)}
+		hit.Stay = &RuleStay{N: hit.N, Use: hit.Use, Tokens: max(tr.input, tr.size), Cost: cost}
 		r := g.Rules[tr.n-1]
 		hit.N, hit.Use, hit.More, hit.When = tr.n, r.Use, r.More, r.Conditions()
 		ruleIntent = cmp.Or(tr.ruleIntent, tr.intent)
@@ -502,6 +557,55 @@ func outgrown(g provider.Group, ctx map[string]int, held *RuleHit, q provider.Ru
 	out := *held
 	out.Held, out.Waits, out.Grown = false, false, true
 	out.N, out.Use, out.More, out.When = i+1, g.Rules[i].Use, g.Rules[i].More, g.Rules[i].Conditions()
+	return &out, true
+}
+
+// stepRule is the rule, from 0, a turn moves up to when its tools say the
+// model it is on is stuck (turnSteps.stuck): only from the rule an easy
+// task matches to the one a hard task does (the smart group's ladder,
+// provider.IntentEasy and IntentHard), to another member; -1 for none.
+func stepRule(g provider.Group, tr turnRule, q provider.RuleRequest) int {
+	if tr.use == "" || tr.n < 1 || tr.n > len(g.Rules) || g.Rules[tr.n-1].Use != tr.use || g.Affinity == provider.AffinityStrict {
+		return -1
+	}
+	was := q
+	was.Intent = cmp.Or(tr.ruleIntent, tr.intent)
+	if was.Intent != provider.IntentEasy || provider.MatchRule(g.Rules, was) != tr.n-1 {
+		return -1
+	}
+	up := q
+	up.Intent = provider.IntentHard
+	i := provider.MatchRule(g.Rules, up)
+	if i < 0 || i == tr.n-1 || g.Rules[i].Use == tr.use {
+		return -1
+	}
+	return i
+}
+
+// stepUp is the held turn moved up its rules (stepRule) on what its tools
+// said, to a member that takes the conversation. The vendor's cache of the
+// turn is left behind once, as when a turn grows past its model
+// (outgrown): a stuck model would spend more on its retries. A strict
+// group keeps the conversation where it is.
+func stepUp(g provider.Group, ctx map[string]int, tr turnRule, held *RuleHit, q provider.RuleRequest, steps *turnSteps) (*RuleHit, bool) {
+	if steps == nil || !held.Held || held.N != tr.n || held.Use != tr.use {
+		return nil, false
+	}
+	i := stepRule(g, tr, q)
+	if i < 0 {
+		return nil, false
+	}
+	if c := ctx[g.Rules[i].Use]; c > 0 && c < q.Tokens {
+		return nil, false
+	}
+	why := steps.stuck()
+	if why == "" {
+		return nil, false
+	}
+	out := *held
+	out.Held, out.Waits = false, false
+	out.N, out.Use, out.More, out.When = i+1, g.Rules[i].Use, g.Rules[i].More, g.Rules[i].Conditions()
+	out.Step = &RuleStep{N: held.N, From: held.Use, Why: why, Patterns: steps.Patterns, Depth: steps.Depth}
 	return &out, true
 }
 
@@ -610,29 +714,110 @@ func cacheWarm(tr turnRule, tokens int, now time.Time) bool {
 // hour, the agent) still moves it, and so does a member too small for the
 // conversation now. Stays "within a turn" or "never" is the user saying a
 // turn starts afresh: it moves then, as before.
-func keepsMember(g provider.Group, ms []provider.Member, tr turnRule, q provider.RuleRequest, hit *RuleHit, now time.Time, tokens int) bool {
+func keepsMember(g provider.Group, ms []provider.Member, tr turnRule, q provider.RuleRequest, hit *RuleHit, now time.Time, tokens int, shape turnShape) (bool, *RuleCost) {
 	if hit.Use == "" || tr.use == "" || hit.Use == tr.use || tr.n < 1 || tr.n > len(g.Rules) || g.Rules[tr.n-1].Use != tr.use {
-		return false
+		return false, nil
 	}
 	if g.Affinity == provider.AffinityTurn || g.Affinity == provider.AffinityOff {
-		return false
+		return false, nil
 	}
 	if tr.input < cacheWorth || !cacheWarm(tr, tokens, now) {
-		return false
+		return false, nil
 	}
 	held := membersNamed(tr.use, ms)
 	if !slices.ContainsFunc(held, tr.by.of) {
-		return false // it was answered elsewhere: no cache of it there to keep
+		return false, nil // it was answered elsewhere: no cache of it there to keep
 	}
 	// the classifier's answer alone moves it: as the turn before's rule
 	// was matched, it still is
 	was := q
 	was.Intent = cmp.Or(tr.ruleIntent, tr.intent)
 	if was.Intent != provider.IntentHard || q.Intent != provider.IntentEasy || provider.MatchRule(g.Rules, was) != tr.n-1 {
-		return false // not down the smart template's ladder
+		return false, nil // not down the smart template's ladder
 	}
-	c := memberContexts(ms)[tr.use]
-	return c <= 0 || c >= q.Tokens
+	if c := memberContexts(ms)[tr.use]; c > 0 && c < q.Tokens {
+		return false, nil
+	}
+	cost := stayCost(held, membersNamed(hit.Use, ms), tr, shape, now)
+	return cost == nil || cost.Stay <= cost.Move, cost
+}
+
+// turnShape is how a conversation's turns have gone so far: what staying
+// on a model or leaving it costs over the turn to come is estimated from
+// it (stayCost).
+type turnShape struct {
+	answers int     // the model's messages in it
+	steps   float64 // requests a turn takes: its answers by the turns before this one
+	out     float64 // tokens an answer writes, its text and calls at four characters a token
+}
+
+// shapeOf is the shape of the conversation a new turn's request carries.
+func shapeOf(req *Request, turn int) turnShape {
+	var s turnShape
+	chars := 0
+	for _, m := range req.Messages {
+		if m.Role != "assistant" {
+			continue
+		}
+		s.answers++
+		for _, p := range m.Parts {
+			chars += len(p.Text) + len(p.Args)
+		}
+	}
+	if s.answers > 0 {
+		s.steps = float64(s.answers) / float64(max(1, turn-1))
+		s.out = float64(chars) / 4 / float64(s.answers)
+	}
+	return s
+}
+
+// RuleCost is what the turn to come is estimated to cost, in USD, on the
+// member a conversation's cache is warm on and on the one its rule names
+// (stayCost).
+type RuleCost struct {
+	Steps float64 `json:"steps"` // the requests the turn is taken to make
+	Stay  float64 `json:"stay"`  // on the cached member, each request reading its cache
+	// Move: on the rule's member, the conversation written to its cache
+	// first, and once more to the cached member's when a turn after
+	// comes back to it
+	Move float64 `json:"move"`
+}
+
+// stayCost is what the turn to come costs staying on the member that
+// answered the conversation (of held, by tr.by) and moving to the first
+// of to: each of the turn's requests (shape.steps) reads the conversation
+// (tr's size) and writes what it grew by and its answer. Staying, it is
+// read from the cache; moving, the first request writes it all, and a
+// harder turn coming back writes it again where it was, which a turn
+// moved between two models at every change of the classifier's mind paid
+// at most turns (chet030714 on X). nil when either member has no price:
+// the conversation then stays, as it did before prices were looked at.
+func stayCost(held, to []provider.Member, tr turnRule, shape turnShape, now time.Time) *RuleCost {
+	i := slices.IndexFunc(held, tr.by.of)
+	if i < 0 || len(to) == 0 || shape.answers == 0 {
+		return nil
+	}
+	size := float64(max(tr.input, tr.size))
+	set := settings.Shared()
+	price := func(m provider.Member) (catalog.Price, bool) {
+		pr, ok := m.Provider.PriceAt(set, m.Model, now)
+		return pr.In(now).At(int(size)), ok
+	}
+	h, ok1 := price(held[i])
+	n, ok2 := price(to[0])
+	if !ok1 || !ok2 {
+		return nil
+	}
+	k := max(1, shape.steps)
+	grow := size / float64(shape.answers)
+	read := func(p catalog.Price) float64 { return cmp.Or(p.CacheRead, p.Input) }
+	write := func(p catalog.Price) float64 { return cmp.Or(p.CacheWrite, p.Input) }
+	step := func(p catalog.Price) float64 { return grow*write(p) + shape.out*p.Output }
+	return &RuleCost{
+		Steps: k,
+		Stay:  k * (size*read(h) + step(h)) / 1e6,
+		Move:  (size*write(n) + (k-1)*size*read(n) + k*step(n) + size*write(h)) / 1e6,
+	}
 }
 
 // keepsEffort is whether a new turn of a conversation keeps the reasoning

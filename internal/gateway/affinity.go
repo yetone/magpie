@@ -425,8 +425,20 @@ func turnOf(from provider.Protocol, body []byte) (turn int, within bool) {
 // owner ("tool results account changed"), a new Claude Code told the
 // whole conversation, the prompt cache rewritten each time.
 func turnIn(req *Request) (turn int, within bool) {
+	turn, within, _ = turnBegun(req)
+	return turn, within
+}
+
+// turnAt is where in a request's messages its user's turn began: the
+// message, and the part of it (a message mergeTurns joined after tool
+// results begins at its opens part).
+type turnAt struct{ msg, part int }
+
+// turnBegun is turnIn, and where the turn the request is in began: the
+// zero turnAt when the user said nothing yet.
+func turnBegun(req *Request) (turn int, within bool, at turnAt) {
 	answered, results := false, false
-	read := func(m Message) {
+	read := func(m Message, here turnAt) {
 		said, result := saysAnything(m), false
 		for _, p := range m.Parts {
 			switch p.Kind {
@@ -448,12 +460,13 @@ func turnIn(req *Request) (turn int, within bool) {
 		case said:
 			turn++
 			within = false
+			at = here
 		case answered:
 			within = turn > 0
 		}
 		answered = false
 	}
-	for _, m := range req.Messages {
+	for n, m := range req.Messages {
 		if m.Role == "assistant" {
 			answered = true
 			results = false
@@ -470,13 +483,13 @@ func turnIn(req *Request) (turn int, within bool) {
 		from := 0
 		for i, p := range m.Parts {
 			if p.opens && i > from {
-				read(Message{Role: m.Role, Parts: m.Parts[from:i]})
+				read(Message{Role: m.Role, Parts: m.Parts[from:i]}, turnAt{n, from})
 				from = i
 			}
 		}
-		read(Message{Role: m.Role, Parts: m.Parts[from:]})
+		read(Message{Role: m.Role, Parts: m.Parts[from:]}, turnAt{n, from})
 	}
-	return turn, within
+	return turn, within, at
 }
 
 // strictKeep is, for a conversation that stays strictly where it is

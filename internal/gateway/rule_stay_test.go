@@ -7,6 +7,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // smartRuled is intented's group with the smart template's rules: a hard
@@ -183,7 +184,7 @@ func TestKeepsMember(t *testing.T) {
 		// the member it is on is too small for the conversation now
 		{"outgrown", g, with(onSmall, func(tr *turnRule) { tr.input = 70_000; tr.size = 70_000 }), provider.RuleRequest{Tokens: 70_000, Intent: provider.IntentHard}, toBig, 70_000, soon, false},
 	} {
-		if got := keepsMember(c.g, ms, c.tr, c.q, c.hit, c.now, c.tokens); got != c.want {
+		if got, _ := keepsMember(c.g, ms, c.tr, c.q, c.hit, c.now, c.tokens, turnShape{answers: 4, steps: 2, out: 300}); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -193,3 +194,59 @@ func with2(g provider.Group, affinity string) provider.Group {
 	g.Affinity = affinity
 	return g
 }
+
+// With both members priced, an easier turn stays where the cache is only
+// while staying costs less: a short turn reads the big model's cache for
+// less than the small one is written and the big one written again after,
+// while a long turn of many requests at the big model's prices costs more
+// than moving does. The trace says what each was taken to cost.
+func TestKeepsMemberPriced(t *testing.T) {
+	fresh(t)
+	no := false
+	for _, x := range []struct{ id, model string }{{"a", "small"}, {"b", "big"}} {
+		if err := provider.Save(provider.Provider{ID: x.id, Name: strings.ToUpper(x.id), Key: "k" + x.id, Models: []string{x.model}, Chat: "http://127.0.0.1:9/v1"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := catalog.SaveLive(x.id, "http://127.0.0.1:9/v1", []catalog.Model{{ID: x.model, Context: 1_000_000, ImageInput: &no}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := func(v float64) *float64 { return &v }
+	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{
+		"b/big":   {Input: f(5), Output: f(25), CacheRead: f(0.5), CacheWrite: f(6.25)},
+		"a/small": {Input: f(0.1), Output: f(0.4), CacheRead: f(0.01), CacheWrite: f(0.1)},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	g := provider.Group{ID: "r", Members: []string{"a/small", "b/big"}, Rules: []provider.Rule{
+		{Use: "b/big", Intent: provider.IntentHard}, {Use: "a/small", Intent: provider.IntentEasy},
+	}}
+	ms := []provider.Member{
+		{ID: "a/small", Path: []string{"a/small"}, Provider: provider.Provider{ID: "a"}, Model: "small", At: 0},
+		{ID: "b/big", Path: []string{"b/big"}, Provider: provider.Provider{ID: "b"}, Model: "big", At: 1},
+	}
+	at := time.Date(2026, 11, 27, 10, 4, 0, 0, time.Local)
+	onBig := turnRule{use: "b/big", n: 1, at: at, input: 40_000, intent: provider.IntentHard, size: 40_000, by: answeredBy{model: "big", rest: "b"}}
+	q := provider.RuleRequest{Tokens: 41_000, Intent: provider.IntentEasy}
+	for _, c := range []struct {
+		name       string
+		steps      float64
+		keep       bool
+		stay, move float64
+	}{
+		// 2×(40K×0.5 + 10K×6.25 + 300×25) against 40K×0.1 + 40K×0.01 + 2×(10K×0.1 + 300×0.4) + 40K×6.25
+		{"a short turn stays", 2, true, 0.18, 0.25664},
+		{"a long turn moves", 10, false, 0.9, 0.2688},
+	} {
+		keep, cost := keepsMember(g, ms, onBig, q, &RuleHit{N: 2, Use: "a/small"}, at.Add(time.Minute), 41_000, turnShape{answers: 4, steps: c.steps, out: 300})
+		if keep != c.keep || cost == nil || cost.Steps != c.steps || !near(cost.Stay, c.stay) || !near(cost.Move, c.move) {
+			t.Errorf("%s: %v %+v, want %v stay %v move %v", c.name, keep, cost, c.keep, c.stay, c.move)
+		}
+	}
+	// a cold cache is no reason to price staying
+	if keep, cost := keepsMember(g, ms, onBig, q, &RuleHit{N: 2, Use: "a/small"}, at.Add(cacheCold+time.Second), 41_000, turnShape{answers: 4, steps: 2, out: 300}); keep || cost != nil {
+		t.Errorf("cold: %v %+v", keep, cost)
+	}
+}
+
+func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
