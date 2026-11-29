@@ -1412,6 +1412,75 @@ func memberOrNil(it []byte, key string) []byte {
 	return v
 }
 
+// gjsonList is the items of the list a gjson reader of body finds at its
+// top-level member key, read in place: the first member of that name, as
+// gjson takes it. ok is false where such a reader isn't told apart from
+// gjson's by these helpers alone: body not a valid JSON object, the name
+// given twice (a decode takes the last, gjson the first), or a value that
+// isn't a list or null, which gjson's Array reads as a list of itself. A
+// caller then asks gjson itself.
+func gjsonList(body []byte, key string, f func(item []byte) bool) (ok bool) {
+	var members []memberSpan
+	if len(body) >= validMemoMin {
+		var valid bool
+		if valid, members = longBody(body); !valid {
+			return false
+		}
+	} else if !jsonCheck(body) {
+		return false
+	}
+	raw := trimJSON(body)
+	if raw[0] != '{' {
+		return false
+	}
+	var val []byte
+	n := 0
+	eachMemberIn(raw, members, func(k, v []byte) bool {
+		if keyIs(k, key) {
+			val, n = v, n+1
+		}
+		return n < 2
+	})
+	switch {
+	case n == 0 || n == 1 && string(val) == "null":
+		return true
+	case n > 1 || val[0] != '[':
+		return false
+	}
+	eachElement(val, f)
+	return true
+}
+
+// gjsonMember is the first member named key of it, a valid JSON value,
+// as gjson's Get reads it; nil when it is not an object or has none.
+func gjsonMember(it []byte, key string) (val []byte) {
+	if len(it) == 0 || it[0] != '{' {
+		return nil
+	}
+	eachMember(it, func(k, v []byte) bool {
+		if keyIs(k, key) {
+			val = v
+			return false
+		}
+		return true
+	})
+	return val
+}
+
+// gjsonStr is gjson's Result.Str of raw, a valid JSON value: a string's
+// insides as they are when it has no escape, gjson's reading of them when
+// it has, and "" for any other kind of value. Nothing is copied for a
+// plain string: it points into raw.
+func gjsonStr(raw []byte) string {
+	if len(raw) < 2 || raw[0] != '"' {
+		return ""
+	}
+	if in := raw[1 : len(raw)-1]; bytes.IndexByte(in, '\\') < 0 {
+		return unsafe.String(unsafe.SliceData(in), len(in))
+	}
+	return gjson.ParseBytes(raw).Str
+}
+
 // marshalRaw is json.Marshal of v, or marshalPlain's encoding with
 // escapeHTML false, for a map[string]json.RawMessage or a
 // []json.RawMessage: a request body split at its members or its items

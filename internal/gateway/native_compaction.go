@@ -61,12 +61,26 @@ func compactionTriggerIn(body []byte) bool {
 
 // sealedCompactions are the encrypted_content of the compaction items in
 // a Responses request's input that a vendor sealed: magpie's own
-// ("magpie1:") are text by the time a request is sent, and aren't.
+// ("magpie1:") are text by the time a request is sent, and aren't. The
+// items are read in place (gjsonList), each only to its type: gjson's
+// Array made a Result of every item of a long Codex conversation, and its
+// Get walked each to its type, twice a try (#8033).
 func sealedCompactions(body []byte) []string {
 	if !bodyHas(body, `"compaction`) {
 		return nil
 	}
 	var out []string
+	if gjsonList(body, "input", func(it []byte) bool {
+		if !slices.Contains(compactionKinds, gjsonStr(gjsonMember(it, "type"))) {
+			return true
+		}
+		if enc := gjsonStr(gjsonMember(it, "encrypted_content")); enc != "" && !strings.HasPrefix(enc, magpieCompaction) {
+			out = append(out, strings.Clone(enc))
+		}
+		return true
+	}) {
+		return out
+	}
 	for _, it := range getIn(body, "input").Array() {
 		if !slices.Contains(compactionKinds, it.Get("type").Str) {
 			continue
@@ -157,13 +171,14 @@ func (s *Server) keepsCompaction(from provider.Protocol, p provider.Provider, mo
 	if compactionTriggerIn(body) {
 		return true
 	}
-	if len(sealedCompactions(body)) == 0 {
+	encs := sealedCompactions(body)
+	if len(encs) == 0 {
 		return false
 	}
 	if p.CompactsOn(model) {
 		return true
 	}
-	cp, ok := checkpointOf(body)
+	cp, ok := checkpointOfSealed(encs)
 	return ok && cp.Provider == p.ID
 }
 
@@ -286,7 +301,13 @@ func checkpointFor(enc string) (checkpointWriter, bool) {
 // checkpointOf is who sealed the latest compaction in a Responses
 // request's input that magpie knows the writer of.
 func checkpointOf(body []byte) (checkpointWriter, bool) {
-	encs := sealedCompactions(body)
+	return checkpointOfSealed(sealedCompactions(body))
+}
+
+// checkpointOfSealed is checkpointOf of the sealed compactions a caller
+// has read already (sealedCompactions), so keepsCompaction reads them
+// once.
+func checkpointOfSealed(encs []string) (checkpointWriter, bool) {
 	if len(encs) == 0 {
 		return checkpointWriter{}, false
 	}
