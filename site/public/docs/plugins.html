@@ -418,7 +418,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
           <li><code>free: true</code>: the plan serves it at no cost to its allowance. Only this flag makes a model free, and magpie never reads it from <code>rate</code>: set it from the vendor’s own word (its list marks the model free, or prices it at $0), not from a rate you worked out.</li>
           <li><code>rate</code>: the credits a request costs, as a multiple, given as a number (<code>0.5</code>) or as the vendor writes it (<code>"x0.5"</code>). <code>0</code> reads as no rate given, not as free.</li>
           <li><code>rateWas</code>: the rate before a discount that is running now.</li>
-          <li><code>tag</code>: a few words of your own that tell the model apart, such as <code>"1M context"</code> or <code>"vision"</code>. Shown as written beside the model’s load, as plain text (markup is shown as typed), trimmed, at most 16 characters. One per model; a model without one shows nothing.</li>
+          <li><code>tag</code>: a few words of your own that tell the model apart, such as <code>"1M context"</code> or <code>"vision"</code>. Shown as written beside the model’s load, as plain text (markup is shown as typed), trimmed, at most 16 characters. One per model; a model without one shows nothing. The plugin can change it while it runs, with <code>input.magpie.tag</code> (see <a href="#load">Model load</a>).</li>
         </ul>
         Model pickers show them.</li>
       <li><code>serviceTiers</code>, on a model the <code>models</code> hook gives: the service tiers its vendor serves it at, as ids, such as <code>["priority", "ultrafast"]</code>. Codex is offered them in its model list (<code>priority</code> as Fast), and a Chat or Responses request that asks for one of them reaches your <code>fetch</code> with its <code>service_tier</code>. A tier the model doesn’t list isn’t sent where magpie translates the request.</li>
@@ -693,8 +693,18 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li><b>Where it shows.</b> The provider editor shows it by the model, a small grey number; when the accounts on differ, the least to the most busy (18–60%). Its tooltip names each account’s, a lone account’s too. The Agents page shows it by the model picked and in the model picker, with the same tooltip; an agent set to one account shows that account’s alone.</li>
       <li><b>Routing.</b> With Settings › Models › Routing › Busy models last set (Off by default; over 50, 70, 80 or 90%, or Custom… for any number from 1 to 9999, such as 150 for a vendor that queues), a model reported busier than that goes behind every other candidate a request could go to, ahead of those resting after a failure. A conversation it answered moves to the one that leads at its next turn; within a turn it stays. Each account is judged by its own load, else the provider’s. A model with no load known keeps its place. The Routing trace says <code>busy</code> with the load.</li>
     </ul>
-    <p>What doesn’t change from minute to minute (a long context, a model that sees images) goes in the model’s own <code>tag</code> instead (see <a href="#provider">models</a>), drawn beside the load in the same places.</p>
-    <p>A plugin written for older hosts checks <code>input.magpie?.load</code> first, as above.</p>
+    <p>What doesn’t change from minute to minute (a long context, a model that sees images) goes in the model’s own <code>tag</code> (see <a href="#provider">models</a>), drawn beside the load in the same places. A tag that does change, such as what the vendor is doing now, the plugin sends with <code>input.magpie.tag(provider, tags)</code> whenever it learns it, without listing its models again:</p>
+    <div class="code">
+      <span class="lang">plugin</span>
+      <pre>input.magpie?.tag?.(<span class="s">"acme"</span>, { <span class="s">"acme-large"</span>: <span class="s">"queue 2 min"</span>, <span class="s">"acme-small"</span>: <span class="s">""</span>, <span class="s">"acme-mini"</span>: <span class="k">null</span> })</pre>
+    </div>
+    <ul>
+      <li><b>Values.</b> <code>tags</code> maps a model id to its whole tag: a string, cleaned as <code>tag</code> is (plain text, trimmed, at most 16 characters); <code>""</code> to show none; or <code>null</code> to give back the tag the model was listed with. Each call sends the whole tag, never a part to add to the last one. A model a call doesn’t name keeps its tag. Anything else is dropped. Model ids match whatever their case, and <code>model@256k</code> has its model’s tag unless sent itself. One call takes up to 1000 models and returns how many it took. A provider that isn’t a string, or a <code>tags</code> that isn’t an object, throws a <code>TypeError</code>.</li>
+      <li><b>Before the model.</b> A tag may name a model the provider doesn’t list yet: it shows once the model is listed.</li>
+      <li><b>How long.</b> A tag stands until the plugin sends another; it doesn’t run out. None is kept when the plugin host starts again, so the listed tags stand until the plugin sends them again, as it loads.</li>
+      <li><b>Where it shows.</b> In place of the listed tag, in the provider editor, on the Agents page and in the model picker, within a minute while they are open.</li>
+    </ul>
+    <p>A plugin written for older hosts checks <code>input.magpie?.load</code> and <code>input.magpie?.tag</code> first, as above.</p>
 
     <h2 id="input"><a class="anchor" href="#input">What a plugin is given</a></h2>
     <p>magpie hands a plugin what OpenCode’s <code>PluginInput</code> has, as far as it has meaning without an OpenCode server:</p>
@@ -709,7 +719,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>project</code></td><td><code>{ id: "magpie", worktree }</code>.</td></tr>
       <tr><td><code>$</code></td><td>Bun’s shell.</td></tr>
       <tr><td><code>serverUrl</code></td><td>A placeholder; no OpenCode server is behind it.</td></tr>
-      <tr><td><code>magpie.option</code>, <code>.options</code>, <code>.load</code></td><td>magpie’s own: the plugin’s options as the user set them, and <a href="#load">its models’ load</a>.</td></tr>
+      <tr><td><code>magpie.option</code>, <code>.options</code>, <code>.load</code>, <code>.tag</code></td><td>magpie’s own: the plugin’s options as the user set them, and <a href="#load">its models’ load and tags</a>.</td></tr>
     </table></div>
     <p>The hooks magpie calls are <code>config</code>, <code>auth</code> (its methods, <code>loader</code>, <code>usage</code>, <code>refresh</code> and <code>checkin</code>), <code>provider.models</code> and <code>chat.headers</code>. A plugin’s other hooks (<code>tool</code>, <code>event</code>, <code>chat.params</code>, …) are not called. The agent runs its own tools.</p>
 

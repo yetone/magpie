@@ -145,9 +145,15 @@ func (p Provider) ModelLoadSpans(now time.Time) func(model string) (LoadSpan, bo
 // models' figures on that account alone, by agent and then provider id,
 // with an "@each" of that account's alone: the agent's picker reads
 // those, and a provider held with no figure for the account says
-// nothing. Nothing reported, nothing more is read.
+// nothing. "@tags" has each model's tag its plugin changed while it runs
+// (magpie.tag), by the same refs, "" for none: the pages draw it over the
+// listed one with no new read of the list (Axel Burks on Discord).
+// Nothing reported, nothing more is read.
 func ModelLoads(now time.Time) map[string]any {
 	out := map[string]any{}
+	if tags := modelTags(); tags != nil {
+		out["@tags"] = tags
+	}
 	loaded := plugin.LoadedModels(now)
 	if len(loaded) == 0 {
 		return out
@@ -220,4 +226,37 @@ func ModelLoads(now time.Time) map[string]any {
 		out["@held"] = held
 	}
 	return out
+}
+
+// modelTags are the tags plugins changed (plugin.ModelTags) by ref,
+// lowercased: a model the user lists by another id under that id too.
+// One not listed yet is there by its own id, for when it is.
+func modelTags() map[string]string {
+	all := plugin.ModelTags()
+	if all == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for ppID, tags := range all {
+		id := PluginID(ppID)
+		for own, tag := range tags {
+			out[strings.ToLower(id+"/"+own)] = tag
+		}
+		for own, listed := range modelIDsOf(id).local {
+			if tag, ok := tags[strings.ToLower(own)]; ok {
+				out[strings.ToLower(id+"/"+listed)] = tag
+			}
+		}
+	}
+	return out
+}
+
+// PluginTag is the tag p's plugin gave model since it listed it
+// (magpie.tag), by the id the user lists it by or its own, "" for none;
+// ok is false when it gave none, or p isn't a plugin's.
+func (p Provider) PluginTag(model string) (string, bool) {
+	if !p.IsPlugin() {
+		return "", false
+	}
+	return plugin.ModelTag(p.Account.plugin.ID, p.OwnModelID(model))
 }

@@ -6,9 +6,12 @@
 // of its picker. A model given none draws none; markup in one is text,
 // never markup; a long one is cut short inside its chip, row or button,
 // never pushing it wider. Grey and small as the load beside it, no colour
-// of its own. Chromium and WebKit, at a narrow and a wide window, in every
-// language; no backend, the API is faked here. ARTIFACT_DIR keeps
-// screenshots.
+// of its own. A tag the plugin changes while it runs (magpie.tag, the
+// "@tags" of /api/model-loads) replaces the listed one on all three at
+// the next read of loads, "" hides it and leaving it out gives the listed
+// one back, with no read of the list again (Axel Burks on Discord).
+// Chromium and WebKit, at a narrow and a wide window, in every language;
+// no backend, the API is faked here. ARTIFACT_DIR keeps screenshots.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -33,16 +36,17 @@ const option = (id, label, tag) => ({ value: id, ref: id, label, group: "In-hous
 const options = [option("inhouse/wide", "Wide", "1M context"), option("inhouse/plain", "Plain"), option("inhouse/marked", "Marked", html), option("inhouse/long", "Long", long)];
 const loads = { "inhouse/wide": 87.4, "inhouse/plain": 10 };
 
-function serve(lang, picked) {
+function serve(lang, picked, cur = { loads }, asked = {}) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
+    asked[url.pathname] = (asked[url.pathname] || 0) + 1;
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/window/fit") return route.fulfill({ status: 204 });
     if (url.pathname === "/api/state") return json({ agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", icon: "codex-color", wired: true, fields: [{ key: "model", label: "model", value: picked, options }] }], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") return json({ providers: [inhouse], presets: [], excluded: [], gateway: { running: true, window: true } });
-    if (url.pathname === "/api/model-loads") return json(loads);
+    if (url.pathname === "/api/model-loads") return json(cur.loads);
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/agents/cli") return json({ agents: {}, pending: false });
@@ -167,6 +171,62 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const names = await page.locator("#list li .v").evaluateAll((vs) => vs.filter((v) => v.scrollWidth > v.clientWidth + 1).map((v) => v.textContent));
         assert.deepEqual(names, [], "a model's name cut beside its tag");
         assert.equal(await page.evaluate(() => window.pwned), undefined, "the tag's markup ran");
+        assert.deepEqual(errors, []);
+      });
+
+      if (width === 1100) test(`${engine} ${lang}: a tag its plugin changes shows on the row, the picker and the editor, the list not read again`, async (t) => {
+        const page = await open(engine, width, t, `${lang}-changed`);
+        const errors = [], cur = { loads }, asked = {};
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("http://magpie.test/**", serve(lang, "inhouse/wide", cur, asked));
+        await page.goto("http://magpie.test/");
+        await page.locator('#nav [data-view="agents"]').click();
+        const field = page.locator('#agents [data-key="model"]').first();
+        await field.locator(".badge.load").waitFor();
+        assert.equal(await field.locator(".mtag").textContent(), "1M context");
+        const lists = () => [asked["/api/state"] || 0, asked["/api/providers"] || 0];
+        const before = lists();
+        // the next read of loads, as the 15s tick does once 30s have passed
+        const tick = (l) => { cur.loads = l; return page.evaluate(() => { loadsRead = 0; readLoads(true); }); };
+        const changed = { ...loads, "@tags": { "inhouse/wide": "busy hour", "inhouse/plain": "new", "inhouse/marked": "" } };
+        await tick(changed);
+        await field.locator(".mtag", { hasText: "busy hour" }).waitFor();
+        const [f] = await readAll(page, '#agents [data-key="model"]', ".v");
+        assert.deepEqual([f.count, f.text, f.title, f.beforeLoad, f.inside], [1, "busy hour", "busy hour", true, true], JSON.stringify(f));
+
+        await field.click();
+        await page.locator("#list li .v", { hasText: "Long" }).waitFor();
+        await page.locator("#list .badge.load").first().waitFor();
+        let by = Object.fromEntries((await readAll(page, "#list li:not(.group):not(.custom)", ".v")).map((r) => [r.name, r]));
+        assert.deepEqual([by.Wide.text, by.Plain.text, by.Marked.count, by.Long.title], ["busy hour", "new", 0, long], "the picker: changed, given one, hidden by an empty one, the rest as listed");
+        // taken back (null in magpie.tag: left out here): the listed tag again
+        await tick(loads);
+        await page.locator("#list li", { hasText: "Wide" }).locator(".mtag", { hasText: "1M context" }).waitFor();
+        by = Object.fromEntries((await readAll(page, "#list li:not(.group):not(.custom)", ".v")).map((r) => [r.name, r]));
+        assert.deepEqual([by.Wide.text, by.Plain.count, by.Marked.text], ["1M context", 0, html]);
+        await page.keyboard.press("Escape");
+        await field.locator(".mtag", { hasText: "1M context" }).waitFor();
+        assert.equal(lists()[0], before[0], "the agents read again for a tag");
+
+        // the list as read while Wide's tag was changed: it says the listed
+        // one, which stands once loads say no change
+        const changedList = { ...inhouse, models: inhouse.models.map((m) => (m.id === "wide" ? { ...m, tag: "busy hour", tagListed: m.tag } : m)) };
+        await page.route("http://magpie.test/api/providers", (route) => { asked["/api/providers"] = (asked["/api/providers"] || 0) + 1; asked.changedList = 1; return route.fulfill({ json: { providers: [changedList], presets: [], excluded: [], gateway: { running: true, window: true } } }); });
+        await page.locator('#nav [data-view="providers"]').click();
+        await page.locator(".row.provider", { hasText: "In-house" }).click();
+        const editor = page.locator("#modal:not([hidden]) .editor");
+        await editor.locator(".mchips .mchip").first().waitFor();
+        assert.equal(asked.changedList, 1, "the providers page read its list before");
+        await editor.locator(".mchip", { hasText: "Wide" }).locator(".mtag", { hasText: "1M context" }).waitFor();
+        const opened = lists();
+        await tick(changed);
+        await editor.locator(".mchip", { hasText: "Plain" }).locator(".mtag").waitFor();
+        by = Object.fromEntries((await readAll(page, "#modal:not([hidden]) .editor .mchips .mchip", "span")).map((r) => [r.name, r]));
+        assert.deepEqual([by.Wide.text, by.Wide.beforeLoad, by.Plain.text, by.Marked.count, by.Long.title], ["busy hour", true, "new", 0, long], "the editor's chips");
+        await tick(loads);
+        await editor.locator(".mchip", { hasText: "Wide" }).locator(".mtag", { hasText: "1M context" }).waitFor();
+        assert.equal(await editor.locator(".mchip", { hasText: "Plain" }).locator(".mtag").count(), 0);
+        assert.deepEqual(lists(), opened, "the editor's list read again for a tag");
         assert.deepEqual(errors, []);
       });
     }

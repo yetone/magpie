@@ -418,7 +418,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
           <li><code>free: true</code>：プランの枠を消費せずに使えます。モデルを無料とするのはこのフィールドだけで、magpie は <code>rate</code> から推測しません。自分で計算した倍率ではなく、ベンダー自身の表示（一覧で無料と示している、または $0 の価格）に従って設定してください。</li>
           <li><code>rate</code>：1 リクエストが消費するクレジットの倍率。数値（<code>0.5</code>）でも、ベンダーの表記（<code>"x0.5"</code>）でも構いません。<code>0</code> は倍率の指定なしとして扱われ、無料にはなりません。</li>
           <li><code>rateWas</code>：現在実施中の割引の前の倍率。</li>
-          <li><code>tag</code>：モデルを見分けるためのプラグイン独自の短い言葉で、<code>"1M context"</code> や <code>"画像対応"</code> などです。モデルの負荷の横に書かれたとおりプレーンテキストで表示され（マークアップは入力どおり表示）、前後の空白を除き最大 16 文字です。モデルごとに 1 つで、書かれていないモデルには何も表示されません。</li>
+          <li><code>tag</code>：モデルを見分けるためのプラグイン独自の短い言葉で、<code>"1M context"</code> や <code>"画像対応"</code> などです。モデルの負荷の横に書かれたとおりプレーンテキストで表示され（マークアップは入力どおり表示）、前後の空白を除き最大 16 文字です。モデルごとに 1 つで、書かれていないモデルには何も表示されません。プラグインは動いている間に <code>input.magpie.tag</code> で変えられます（<a href="#load">モデルの負荷</a>を参照）。</li>
         </ul>
         モデル選択画面に表示されます。</li>
       <li><code>serviceTiers</code>（<code>models</code> フックが返すモデルに）：ベンダーがそのモデルを提供するサービス階層を id で、たとえば <code>["priority", "ultrafast"]</code>。Codex のモデル一覧に載り（<code>priority</code> は Fast）、そのどれかを指定した Chat または Responses のリクエストは <code>service_tier</code> 付きで <code>fetch</code> に届きます。magpie がプロトコルを変換するリクエストでは、モデルが挙げていない階層は送られません。</li>
@@ -693,8 +693,18 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li><b>表示。</b>プロバイダーの編集画面で、モデルの横に小さな灰色の数字で出ます。有効なアカウントで違うときは最小から最大（18–60%）です。ツールチップに各アカウントの値が出て、アカウントが 1 つでも出ます。エージェント画面では選んだモデルとモデルピッカーに同じツールチップ付きで出て、1 つのアカウントに設定したエージェントにはそのアカウントの値だけが出ます。</li>
       <li><b>ルーティング。</b>設定 › モデル › ルーティング › 混雑しているモデルを後回しに でしきい値を選ぶと（既定はオフ。50、70、80、90% 超、または「カスタム…」で 1〜9999 の任意の数。待ち行列のあるベンダーなら 150 など）、それより混雑していると報告されたモデルは、リクエストが行ける他の候補の後ろ、失敗後に休んでいる候補の前に回ります。そのモデルが答えた会話は次のターンで先頭の候補に移り、ターンの途中では移りません。各アカウントは自分の負荷で、なければプロバイダー全体の負荷で判断されます。負荷が分からないモデルは元の位置のままです。ルーティングのトレースには <code>busy</code> と負荷が出ます。</li>
     </ul>
-    <p>分単位で変わらない特徴（長いコンテキスト、画像を読めるモデル）は、代わりにモデル自身の <code>tag</code> に書きます（<a href="#provider">モデル</a>を参照）。同じ場所で負荷の横に表示されます。</p>
-    <p>古いホスト向けのプラグインは、上の例のように先に <code>input.magpie?.load</code> を確かめます。</p>
+    <p>分単位で変わらない特徴（長いコンテキスト、画像を読めるモデル）はモデル自身の <code>tag</code> に書きます（<a href="#provider">モデル</a>を参照）。同じ場所で負荷の横に表示されます。ベンダーのいまの状況のように変わる tag は、プラグインが分かった時点で <code>input.magpie.tag(provider, tags)</code> で送ります。モデルを一覧し直す必要はありません：</p>
+    <div class="code">
+      <span class="lang">plugin</span>
+      <pre>input.magpie?.tag?.(<span class="s">"acme"</span>, { <span class="s">"acme-large"</span>: <span class="s">"2 分待ち"</span>, <span class="s">"acme-small"</span>: <span class="s">""</span>, <span class="s">"acme-mini"</span>: <span class="k">null</span> })</pre>
+    </div>
+    <ul>
+      <li><b>値。</b><code>tags</code> はモデル id からその tag 全体への対応です：文字列（<code>tag</code> と同じく、プレーンテキスト、前後の空白を除き最大 16 文字）、何も表示しない <code>""</code>、またはモデルが一覧されたときの tag に戻す <code>null</code>。毎回 tag 全体を送り、前回のものに付け足されることはありません。呼び出しで触れないモデルは tag をそのまま保ちます。それ以外の値は捨てられます。モデル id は大文字小文字を区別せず、<code>model@256k</code> は自分で送られない限りそのモデルの tag になります。1 回の呼び出しで最大 1000 モデルを受け取り、受け取った数を返します。provider が文字列でない、または <code>tags</code> がオブジェクトでないと <code>TypeError</code> を投げます。</li>
+      <li><b>モデルより先に。</b>プロバイダーがまだ一覧していないモデルの tag も送れます：そのモデルが一覧されると表示されます。</li>
+      <li><b>有効期間。</b>tag はプラグインが次を送るまで有効で、期限切れはありません。プラグインホストが起動し直すと何も残らないので、プラグインが（読み込み時などに）送り直すまで一覧の tag が表示されます。</li>
+      <li><b>表示。</b>一覧の tag の代わりに、プロバイダーの編集画面、エージェント画面、モデルピッカーに出ます。開いている間は 1 分以内に変わります。</li>
+    </ul>
+    <p>古いホスト向けのプラグインは、上の例のように先に <code>input.magpie?.load</code> と <code>input.magpie?.tag</code> を確かめます。</p>
 
     <h2 id="input"><a class="anchor" href="#input">プラグインに渡されるもの</a></h2>
     <p>magpie は OpenCode の <code>PluginInput</code> の内容を、OpenCode サーバーなしで意味をなす範囲でプラグインに渡します：</p>
@@ -709,7 +719,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>project</code></td><td><code>{ id: "magpie", worktree }</code>。</td></tr>
       <tr><td><code>$</code></td><td>Bun のシェル。</td></tr>
       <tr><td><code>serverUrl</code></td><td>プレースホルダーです。背後に OpenCode サーバーはありません。</td></tr>
-      <tr><td><code>magpie.option</code>、<code>.options</code>、<code>.load</code></td><td>magpie 独自：ユーザーが設定したプラグインのオプションと、<a href="#load">モデルの負荷</a>。</td></tr>
+      <tr><td><code>magpie.option</code>、<code>.options</code>、<code>.load</code>、<code>.tag</code></td><td>magpie 独自：ユーザーが設定したプラグインのオプションと、<a href="#load">モデルの負荷と tag</a>。</td></tr>
     </table></div>
     <p>magpie が呼び出すフックは <code>config</code>、<code>auth</code>（そのメソッド、<code>loader</code>、<code>usage</code>、<code>refresh</code>、<code>checkin</code>）、<code>provider.models</code>、<code>chat.headers</code> です。プラグインのほかのフック（<code>tool</code>、<code>event</code>、<code>chat.params</code>、…）は呼び出されません。ツールはエージェント自身が実行します。</p>
 

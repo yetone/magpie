@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -172,5 +173,39 @@ func TestModelLoadsHeldAgent(t *testing.T) {
 	}
 	if v, ok := got["acme/a"].([2]float64); !ok || v != [2]float64{10, 50} {
 		t.Fatalf("acme/a = %#v; want [10 50]", got["acme/a"])
+	}
+}
+
+// A tag a plugin gave a model while it runs (magpie.tag) reaches the
+// pages by the model's ref with no load reported at all, by the id the
+// user lists it by too, and the editor reads it by either (Axel Burks on
+// Discord); one not listed yet is kept by its own id for when it is.
+func TestModelLoadsCarryTags(t *testing.T) {
+	loadsAcme(t)
+	plugin.ForgetTags()
+	t.Cleanup(plugin.ForgetTags)
+	fast, none := "fast", ""
+	plugin.NoteTagsForTest("acme", map[string]*string{"a": &fast, "B": &none, "soon": &fast})
+	setID(t, "acme/a", "alpha")
+	got, _ := ModelLoads(time.Now())["@tags"].(map[string]string)
+	if want := map[string]string{"acme/a": "fast", "acme/alpha": "fast", "acme/b": "", "acme/soon": "fast"}; !maps.Equal(got, want) {
+		t.Fatalf("@tags = %#v; want %#v", got, want)
+	}
+	p, err := Find("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tag, ok := p.PluginTag("alpha"); !ok || tag != "fast" {
+		t.Fatalf("PluginTag(alpha) = %q, %v; want its own a's fast", tag, ok)
+	}
+	if tag, ok := p.PluginTag("b"); !ok || tag != "" {
+		t.Fatalf("PluginTag(b) = %q, %v; want none, given", tag, ok)
+	}
+	if _, ok := p.PluginTag("c"); ok {
+		t.Fatal("a model given no tag has one")
+	}
+	plugin.ForgetTags()
+	if _, ok := ModelLoads(time.Now())["@tags"]; ok {
+		t.Fatal("@tags with none given")
 	}
 }
