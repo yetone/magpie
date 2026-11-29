@@ -6,6 +6,7 @@ package usageapi
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"net/url"
 	"os"
@@ -421,7 +422,21 @@ func (n namer) row(r usage.Row, callerLabels, computerNames map[string]string) R
 // LedgerPage is one page of the ledger: limit rows (100 when none is
 // given, 500 at most) from offset.
 func LedgerPage(p usage.Period, f usage.Filter, offset, limit int) Ledger {
-	l := usage.QueryPage(p, f, offset, limit)
+	return ledgerOf(p, f, offset, usage.QueryPage(p, f, offset, limit))
+}
+
+// LedgerPageContext is LedgerPage for a reader that may go away (an HTTP
+// request): the page waits for its turn first (usage.QueryPageContext),
+// and ctx's error or usage.ErrQueryBusy is answered without reading it.
+func LedgerPageContext(ctx context.Context, p usage.Period, f usage.Filter, offset, limit int) (Ledger, error) {
+	l, err := usage.QueryPageContext(ctx, p, f, offset, limit)
+	if err != nil {
+		return Ledger{}, err
+	}
+	return ledgerOf(p, f, offset, l), nil
+}
+
+func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) Ledger {
 	offset = max(0, min(offset, l.Total))
 	page := l.Rows
 	names := newNamer()

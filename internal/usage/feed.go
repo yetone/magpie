@@ -25,6 +25,7 @@ package usage
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -38,6 +39,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -117,6 +119,9 @@ var feed struct {
 	memo    *feedMemo
 	timer   *time.Timer
 	failure error
+	// scanned is the key of the state the last read of the whole ledger
+	// was of (feedStateKey), "" when none is known
+	scanned string
 }
 
 // feedMemo is the rows of a read that left more behind it, for the page
@@ -210,6 +215,29 @@ func hexOf(v uint64) string { return strconv.FormatUint(v, 16) }
 
 // FeedRead answers one read of the feed.
 func FeedRead(req FeedRequest) (FeedPage, error) {
+	return FeedReadContext(context.Background(), req)
+}
+
+// Reads of the feed take turns, one at a time: each read the whole ledger
+// under the feed's lock, and those waiting for it waited on with no end,
+// past their reader's going too. feedWaiting may wait beside the one being
+// answered; one past them is told magpie is busy (ErrQueryBusy).
+const feedWaiting = 16
+
+var (
+	feedTurns   = make(chan struct{}, 1)
+	feedWaiters atomic.Int32
+)
+
+// FeedReadContext is FeedRead for an asker that may go away (an HTTP
+// request): it waits for its turn, and answers ctx's error, or
+// ErrQueryBusy, without reading anything.
+func FeedReadContext(ctx context.Context, req FeedRequest) (FeedPage, error) {
+	let, err := takeTurn(ctx, feedTurns, &feedWaiters, feedWaiting)
+	if err != nil {
+		return FeedPage{}, err
+	}
+	defer let()
 	feed.Lock()
 	defer feed.Unlock()
 	if !feed.loaded {
@@ -222,9 +250,21 @@ func FeedRead(req FeedRequest) (FeedPage, error) {
 	if _, seq, _, ok := feedParse(req.Cursor); ok {
 		follows = seq
 	}
-	rows, err := feedRefresh(follows)
-	if err != nil {
-		return FeedPage{}, err
+	// x_iucai (#6060's cursor): a reader that has read every change
+	// polls with the cursor it was last given, and each poll read the
+	// whole ledger again to find nothing. What the ledger is made of
+	// is the request state's key, which the Requests page's cache trusts
+	// too; while it is the key of the last read, nothing changed since,
+	// and a cursor at the newest change (or now) is answered from the
+	// journal alone.
+	key := feedStateKey()
+	var rows map[string]*Row
+	if key == "" || key != feed.scanned || !feedCaughtUp(req.Cursor) {
+		if rows, err = feedRefresh(follows, key); err != nil {
+			return FeedPage{}, err
+		}
+	} else {
+		feedPrune(Clock())
 	}
 	limit := req.Limit
 	if limit <= 0 {
@@ -330,9 +370,31 @@ func feedParse(c string) (epoch string, seq int64, fp string, ok bool) {
 	return parts[0], seq, parts[2], true
 }
 
+// feedStateKey is the key of what the ledger is read from now (the
+// gateway's log, the session files, other computers' days, the settings
+// and names they are read under; readRequestState), or "" when a reader
+// of the tests stands in for the session files, which it doesn't know.
+func feedStateKey() string {
+	if LogCalls != nil {
+		return ""
+	}
+	return readRequestState(Clock()).key
+}
+
+// feedCaughtUp says a read of cursor needs no rows: it asks for what comes
+// after now, or for the changes after the newest one there is.
+func feedCaughtUp(cursor string) bool {
+	if cursor == FeedNow {
+		return true
+	}
+	_, seq, _, ok := feedParse(cursor)
+	return ok && seq >= feed.seq
+}
+
 // feedRefresh reads the ledger and journals what changed in it since the
-// last read, answering the rows by id.
-func feedRefresh(follows int64) (map[string]*Row, error) {
+// last read, answering the rows by id. key is the state the ledger was
+// read from (feedStateKey), kept once what changed is journaled.
+func feedRefresh(follows int64, key string) (map[string]*Row, error) {
 	if m := feed.memo; m != nil && m.next == follows && time.Since(m.at) < feedMemoFor {
 		return m.rows, nil
 	}
@@ -377,6 +439,7 @@ func feedRefresh(follows int64) (map[string]*Row, error) {
 		}
 		feed.seq = next
 	}
+	feed.scanned = key
 	feedPrune(now)
 	feed.memo = &feedMemo{at: time.Now(), rows: byID, next: -1}
 	if feed.timer != nil {
@@ -481,7 +544,7 @@ func feedLoad() {
 	feed.loaded = true
 	feed.entries = map[string]*feedEntry{}
 	feed.seq, feed.floor, feed.lines, feed.memo = 0, 0, 0, nil
-	feed.failure = nil
+	feed.failure, feed.scanned = nil, ""
 	// a journal read anew hasn't been pruned: when the last one was is
 	// another journal's, and a clock behind it would hold this one's prune off
 	feed.pruned = time.Time{}

@@ -9,6 +9,7 @@ package usage
 // away itself.
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -58,6 +59,17 @@ func HeatmapOf(f Filter) Heatmap {
 		return *h
 	}
 	return Heatmap{Days: []Day{}}
+}
+
+// HeatmapOfContext is HeatmapOf for an asker that may go away, which waits
+// for its turn as QueryPageContext does.
+func HeatmapOfContext(ctx context.Context, f Filter) (Heatmap, error) {
+	let, err := queryTurn(ctx)
+	if err != nil {
+		return Heatmap{}, err
+	}
+	defer let()
+	return HeatmapOf(f), nil
 }
 
 // heatmapOf sums the rows visit gives it by their day in now's zone (the

@@ -100,6 +100,20 @@ func requestContent(agent, session string, from, to, at time.Time) contentJSON {
 	return out
 }
 
+// usageUnread answers a page of usage that wasn't worked out, and says
+// whether it was one: a reader gone is answered nothing, and one past
+// those waiting their turn (usage.ErrQueryBusy) is told to ask again.
+func usageUnread(rw http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, usage.ErrQueryBusy) {
+		rw.Header().Set("Retry-After", "1")
+		http.Error(rw, err.Error(), http.StatusServiceUnavailable)
+	}
+	return true
+}
+
 func usageRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/usage", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
 		// the days and hours of the reader's zone, which the page names
@@ -183,7 +197,11 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		q := r.URL.Query()
 		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		writeJSON(rw, ledgerPage(periodOf(q.Get("period")), ledgerFilter(r), offset, limit))
+		l, err := usageapi.LedgerPageContext(r.Context(), periodOf(q.Get("period")), ledgerFilter(r), offset, limit)
+		if usageUnread(rw, err) {
+			return
+		}
+		writeJSON(rw, l)
 	}))
 	// the MCP tool calls magpie saw over a period (24h, 7d, 30d), by server
 	// and tool: the Library's MCP page counts each server's from it, and
@@ -200,7 +218,11 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// the heatmap (#1369): the last 53 weeks a day each, of the requests the
 	// page's filters keep, read from the same index as the page
 	mux.HandleFunc("GET /api/usage/heatmap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, usage.HeatmapOf(ledgerFilter(r)))
+		h, err := usage.HeatmapOfContext(r.Context(), ledgerFilter(r))
+		if usageUnread(rw, err) {
+			return
+		}
+		writeJSON(rw, h)
 	}))
 	// what was said in one request, read from the agent's session file when the
 	// row is opened, between two times (the call's own, or a gateway request's

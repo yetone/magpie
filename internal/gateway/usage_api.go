@@ -85,12 +85,32 @@ func (s *Server) usageRequests(w http.ResponseWriter, r *http.Request) {
 		s.usageFeed(w, r, q.Get("cursor"), f, limit, who)
 		return
 	}
-	if !heldKey(who) {
-		writeJSON(w, 200, withoutClientIPs(usageapi.LedgerPage(usageapi.PeriodOf(q.Get("period")), f, offset, limit)))
+	held := heldKey(who)
+	if held {
+		f.CallerKey = who.KeyID
+	}
+	page, err := usageapi.LedgerPageContext(r.Context(), usageapi.PeriodOf(q.Get("period")), f, offset, limit)
+	if usageBusy(w, err) {
 		return
 	}
-	f.CallerKey = who.KeyID
-	writeJSON(w, 200, withoutClientIPs(usageapi.OwnPage(usageapi.LedgerPage(usageapi.PeriodOf(q.Get("period")), f, offset, limit), who.KeyID)))
+	if held {
+		page = usageapi.OwnPage(page, who.KeyID)
+	}
+	writeJSON(w, 200, withoutClientIPs(page))
+}
+
+// usageBusy answers a usage read that wasn't worked out, and says whether
+// it was one: a reader gone is answered nothing, and one past those
+// waiting their turn (usage.ErrQueryBusy) is told to ask again.
+func usageBusy(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, usage.ErrQueryBusy) {
+		w.Header().Set("Retry-After", "1")
+		writeError(w, provider.Chat, http.StatusServiceUnavailable, err.Error())
+	}
+	return true // the reader is gone: nothing is read by anyone
 }
 
 // usageFeed answers ?cursor=: the requests as changes after a cursor (#6060,
@@ -102,7 +122,11 @@ func (s *Server) usageFeed(w http.ResponseWriter, r *http.Request, cursor string
 		key = who.KeyID
 		f.CallerKey = key
 	}
-	out, err := usageapi.Feed(cursor, f, limit, key)
+	out, err := usageapi.FeedContext(r.Context(), cursor, f, limit, key)
+	if err != nil && (errors.Is(err, usage.ErrQueryBusy) || r.Context().Err() != nil) {
+		usageBusy(w, err)
+		return
+	}
 	if err != nil {
 		var fe *usage.FeedError
 		if errors.As(err, &fe) {

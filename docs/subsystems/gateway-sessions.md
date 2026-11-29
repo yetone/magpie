@@ -1083,6 +1083,20 @@ summary and gets the ledger filtered to its own `CallerKey`, with its filter
 lists cut to its own rows (`usageapi.OwnPage`): the ledger's facets are drawn
 from every call in the period, so without the cut they would name other keys.
 `TestUsageOverGateway` covers both, and a red when either cut is removed.
+A page of the ledger, the heatmap and a key's own page take a turn before
+they read anything (`usage.QueryPageContext`, `HeatmapOfContext`,
+[`query_gate.go`](../../internal/usage/query_gate.go)): three are worked
+out at once and 32 more wait; one past them is a 503 with `Retry-After: 1`
+(`usageBusy`, `usageUnread` in the window), and one whose reader goes while
+it waits lets go of its place, reads nothing and is answered nothing. A page
+already being worked out when its reader goes is finished and kept for the
+next ask. Before, each ask read its blocks first and then waited for
+`holdBigBuild` with no end, past its reader's going: x_iucai's v0.1.5052
+held 4,437 of them at once and was killed for its memory 12 times in two
+days (`TestPagesPastTheirTurnReadNothing`, `TestGoneUsageReaderReadsNothing`).
+The window's cold-start wait (`coldTurn`) ends when its reader goes too. The
+tray's totals, warm-up and the day plugin's `SpanOf` call `QueryPage`
+directly and take no turn.
 Each gateway row keeps the address its request came from
 (`Record.ClientIP`, set in `appendUsage` from `peerAddr`: the connection's
 own, never a forwarding header). The window's `/api/usage/requests` has it
@@ -1851,7 +1865,7 @@ in [reference.md](../reference.md); the code is
   identical lines. A native row is keyed by what the agent's file gave
   (`Record.MessageID` comes from the call's `Msg` and is not persisted).
   Adding a field to a key changes every id: don't.
-- **Changes.** Every read runs the whole-ledger `LedgerOfAt(All, …)` (memo
+- **Changes.** A read runs the whole-ledger `LedgerOfAt(All, …)` (memo
   only for the next page of a read that had more), compares each id's
   `feedVersion` (tokens, outcome, names; not the price) with the journal's,
   and gives each new or changed id the next `seq`; an id no longer in the
@@ -1863,8 +1877,22 @@ in [reference.md](../reference.md); the code is
   dropped; a bad line elsewhere is a new epoch (`cursor_reset`). Tombstones
   older than `FeedKeep` (30 days) are dropped, the floor raised, and a cursor
   under the floor is `cursor_expired`.
-- **Cost.** A read costs a ledger read; poll in minutes. Not tried: a very
-  long history (700k+ requests) on the first read, and the journal's size.
+- **Caught up.** A read whose cursor is at the newest change, or `now`,
+  reads no ledger while `readRequestState`'s key (the log's snapshot, the
+  session files' sizes and times, other computers' days, the settings and
+  names the rows are read under, the day) is the one the last whole read
+  was of (`feed.scanned`, `feedStateKey`, `feedCaughtUp`): nothing it is
+  made of changed, so nothing is new (x_iucai on X; before, each such poll
+  read the whole ledger to find nothing). The Requests page's cache trusts
+  the same key. `TestCaughtUpFeedReadsNoLedger` counts a caught-up poll's
+  allocations over 10 and 4,000 rows.
+- **Turns.** Reads take turns, one at a time beside 16 waiting
+  (`FeedReadContext`, `takeTurn`); one more is a 503 with `Retry-After: 1`,
+  and one whose reader goes while it waits reads nothing and is answered
+  nothing.
+- **Cost.** A read with changes costs a ledger read; poll in minutes. Not
+  tried: a very long history (700k+ requests) on the first read, and the
+  journal's size.
 - **Scope.** A cursor carries a fingerprint of its filter and key. A held key
   sees its own rows and tombstones only. `TestUsageRequestsFeedOverGateway`
   and the `TestFeed…` tests in `internal/usage/feed_test.go` guard these.

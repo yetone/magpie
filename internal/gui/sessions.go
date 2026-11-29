@@ -1099,6 +1099,10 @@ func coldTurn(h http.HandlerFunc) http.HandlerFunc {
 			case coldTurns.turn <- struct{}{}:
 				defer coldTurnDone()
 			case <-t.C:
+			case <-r.Context().Done():
+				// the reader went while it waited: nothing to read for it
+				t.Stop()
+				return
 			}
 			t.Stop()
 		}
