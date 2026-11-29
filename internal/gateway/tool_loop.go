@@ -68,7 +68,11 @@ func (s *Server) toolLoopGuard(w http.ResponseWriter, r *http.Request, from prov
 	if settings.Shared().NoLoopGuard || !mayLoop(from, body) {
 		return body, false
 	}
-	req, err := parse(from, tailOf(from, body))
+	tail := tailOf(from, body)
+	if (from == provider.Anthropic || from == provider.Chat) && !textToolNotes(tail) {
+		return body, false
+	}
+	req, err := parse(from, tail)
 	if err != nil {
 		return body, false // serve says what is wrong with it
 	}
@@ -98,6 +102,32 @@ func mayLoop(from provider.Protocol, body []byte) bool {
 		n += bytes.Count(body, m)
 	}
 	return n >= toolLoopRepeats
+}
+
+// textToolNotes checks the raw notes before the parser can leave an
+// unfamiliar block out. Only text or a genuinely empty marker can be
+// compared safely; an instruction in any other shape lets this turn by.
+func textToolNotes(body []byte) bool {
+	known := true
+	getIn(body, "messages").ForEach(func(_, m gjson.Result) bool {
+		if role := m.Get("role").String(); role != "system" && role != "developer" {
+			return true
+		}
+		content := m.Get("content")
+		if content.Type == gjson.String {
+			return true
+		}
+		if !content.IsArray() {
+			known = false
+			return false
+		}
+		content.ForEach(func(_, p gjson.Result) bool {
+			known = p.Get("type").String() == "text" && p.Get("text").Type == gjson.String
+			return known
+		})
+		return known
+	})
+	return known
 }
 
 // conversationKey is where each API keeps a request's conversation.
@@ -255,6 +285,9 @@ type exchange struct {
 // the newest turn that wasn't one: an assistant turn with no call, or a
 // user turn with no result. Consecutive messages of one role are one turn
 // (a Responses reasoning item and its call, a call's several outputs).
+// Text-only system/developer notes after results belong to that exchange
+// for this scan: Claude Desktop adds a style reminder there every turn.
+// Their text is summed too, so a changed instruction starts the count anew.
 func exchanges(msgs []Message) []exchange {
 	type run struct {
 		role  string
@@ -262,6 +295,18 @@ func exchanges(msgs []Message) []exchange {
 	}
 	var runs []run
 	for _, m := range msgs {
+		if m.Role == "system" || m.Role == "developer" {
+			if len(m.Parts) == 0 {
+				continue // a Claude effort marker, with no message content
+			}
+			if n := len(runs); n > 0 && runs[n-1].role == "user" && !slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Kind != Text }) {
+				for _, p := range m.Parts {
+					p.Kind = Kind(m.Role) // a side note, not user text or a result
+					runs[n-1].parts = append(runs[n-1].parts, p)
+				}
+				continue
+			}
+		}
 		if n := len(runs); n > 0 && runs[n-1].role == m.Role {
 			runs[n-1].parts = append(runs[n-1].parts, m.Parts...)
 			continue
@@ -478,13 +523,17 @@ func nudged(from provider.Protocol, body []byte, note string) ([]byte, bool) {
 			}
 		}
 	case provider.Anthropic:
-		if len(items) > 0 {
-			items[len(items)-1].Get("content").ForEach(func(_, b gjson.Result) bool {
+		for i := len(items) - 1; i >= 0; i-- {
+			if role := items[i].Get("role").String(); role == "system" || role == "developer" {
+				continue // the scan already counted these notes with the result
+			}
+			items[i].Get("content").ForEach(func(_, b gjson.Result) bool {
 				if b.Get("type").String() == "tool_result" {
 					at, edit = b, addTo("content")
 				}
 				return true
 			})
+			break
 		}
 	case provider.Gemini:
 		if len(items) > 0 {
