@@ -231,18 +231,14 @@ func (l *Library) sharerWrote(t *Target, name string) bool {
 type theHub struct{}
 
 func (theHub) On() bool {
-	mu.Lock()
-	l, err := load()
-	mu.Unlock()
+	l, err := readSaved()
 	return err == nil && l.MCPHub
 }
 
 // hubServers are the servers the hub gives agent, by name: for "" (the
 // address any other app is given), every server in the library.
 func hubServers(agentID string) []*Server {
-	mu.Lock()
 	l, err := load()
-	mu.Unlock()
 	if err != nil || !l.MCPHub {
 		return nil
 	}
@@ -297,9 +293,7 @@ func (l *Library) givenTo(agentID string) (hub, direct []*Server) {
 // hubGiven are the servers the hub gives agentID (hubServers) and those
 // the agent is given directly beside it (givenTo).
 func hubGiven(agentID string) (hub, direct []*Server) {
-	mu.Lock()
 	l, err := load()
-	mu.Unlock()
 	if err != nil || !l.MCPHub {
 		return nil, nil
 	}

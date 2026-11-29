@@ -230,6 +230,10 @@ func (a *Applied) empty() bool {
 
 var mu lock // one change at a time, from the page or the CLI's process
 
+// savedMu guards only the saved bytes, so the gateway can read them while
+// a sync holds mu to write an agent's files, including slow WSL folders
+var savedMu sync.RWMutex
+
 // lock is a mutex that counts the times it was taken, for Sync to tell
 // whether anything held it between two of its steps.
 type lock struct {
@@ -247,9 +251,11 @@ func Dir() string { return filepath.Join(settings.Dir(), "library") }
 
 func path() string { return filepath.Join(settings.Dir(), "library.json") }
 
-func load() (*Library, error) {
+func readSaved() (*Library, error) {
 	l := &Library{}
+	savedMu.RLock()
 	b, err := edit.Read(path())
+	savedMu.RUnlock()
 	if err != nil {
 		return nil, err
 	}
@@ -257,6 +263,14 @@ func load() (*Library, error) {
 		if err := json.Unmarshal(b, l); err != nil {
 			return nil, fmt.Errorf("%s: %w", path(), err)
 		}
+	}
+	return l, nil
+}
+
+func load() (*Library, error) {
+	l, err := readSaved()
+	if err != nil {
+		return nil, err
 	}
 	if l.Applied == nil {
 		l.Applied = map[string]*Applied{}
@@ -327,6 +341,8 @@ func (l *Library) save() error {
 	if err := l.reshapedCopy(); err != nil {
 		return fmt.Errorf("keeping %s before writing it in magpie's shape: %w", path(), err)
 	}
+	savedMu.Lock()
+	defer savedMu.Unlock()
 	return edit.WriteAtomic(path(), append(b, '\n'))
 }
 

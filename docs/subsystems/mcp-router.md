@@ -34,6 +34,8 @@ The CLI's `magpie library mcp router on|off` (`hub`, its name before, still work
 
 The gateway can't import the library (the library imports the gateway), so the gateway declares `Hub` and `MCPHub`, and the library sets `MCPHub` in its `init`.
 
+Gateway health checks and MCP routing read the last saved Library configuration while a sync writes agent files (wlz6, #7485). `readSaved` takes `savedMu` only for reading library.json, and `save` takes it only for the atomic replacement, so a slow WSL skill directory holding the sync lock cannot block these reads. Router reads still apply `load`'s compatibility repairs to their own decoded copy; the switch alone needs only the saved value.
+
 ## Runtime path
 
 1. The user turns the switch on. `SetMCPHub(true)` saves `mcpHub` and syncs: each agent that can take it gets the one `magpie` entry, and the servers behind it are taken out of that agent's file. Nothing is started yet.
