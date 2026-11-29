@@ -978,7 +978,7 @@ func fetchSourceRoot(input string) (root, tmp string, src Source, err error) {
 	src.Path = ""
 	tmp, err = fetch(src)
 	if err != nil {
-		return "", "", Source{}, err
+		return "", "", Source{}, userLeftOut(input, err)
 	}
 	src.Path = path
 	if path == "" {

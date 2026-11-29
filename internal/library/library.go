@@ -279,6 +279,7 @@ func load() (*Library, error) {
 	l.carryTwin()      // Claude Magpie keeps what it was given as Claude Desktop (desktop_twin.go)
 	l.healPluginRefs() // a plugin's parts that still name its variables (plugin_env.go)
 	l.strayPiBack()    // a project's Pi sources v0.1.4702 read as "package" and "extension" (project_shapes.go)
+	l.leaveUsersOut()  // a token typed as an address's user name (skill_from.go, #8178)
 	return l, nil
 }
 
@@ -334,6 +335,7 @@ func (l *Library) save() error {
 	}
 	sort.Slice(l.Away, func(i, j int) bool { return l.Away[i].Name < l.Away[j].Name })
 	l.Instructions.Agents = orNone(l.Instructions.Agents)
+	l.leaveUsersOut()
 	b, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
 		return err

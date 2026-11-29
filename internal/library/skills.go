@@ -1543,7 +1543,7 @@ func probeSkills(input, name string) (*Probe, error) {
 		}
 		tmp, part, err := fetchPart(src, name)
 		if err != nil {
-			return nil, err
+			return nil, userLeftOut(input, err)
 		}
 		p.Kind, p.root, p.src = src.Kind, tmp, src
 		if _, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(src.Path))); src.Path != "" && err != nil {

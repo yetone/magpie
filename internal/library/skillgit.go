@@ -106,6 +106,11 @@ func gitSource(s string) (src Source, ok bool, err error) {
 			// carried to a backup
 			return Source{}, true, fmt.Errorf("leave the password or token out of the address: magpie runs your own git, which signs in with its credential helper or your SSH key")
 		}
+		// a token as the user name (https://ghp_…@host/…, #8178) has no
+		// password to refuse it by, and a user name alone can't be told
+		// from one: it is left out, and git signs in as it does for the
+		// address without it
+		repo = withoutUser(repo)
 		if strings.ToLower(u.Scheme) != "file" && (u.Host == "" || strings.HasPrefix(u.Host, "-")) {
 			return Source{}, true, fmt.Errorf("%s names no host", repo)
 		}
@@ -131,6 +136,47 @@ func gitSource(s string) (src Source, ok bool, err error) {
 		}
 	}
 	return src, true, nil
+}
+
+// withoutUser is addr without the user part of an http(s) address, the
+// rest as written: https://ghp_…@host/group/repo is https://host/group/repo,
+// and so is ghp_…@host/group/repo typed without https://, which
+// gitSource reads as https. What magpie keeps of an address it installs
+// from (library.json, the page, a sync or backup) never holds a token
+// given as the user name (#8178); git's credential helper signs in
+// without it. An SSH address keeps its user, as that is who it signs in
+// as, and anything else is given back as it is.
+func withoutUser(addr string) string {
+	i := strings.Index(addr, "://")
+	if i < 0 {
+		host, rest, ok := strings.Cut(addr, "/")
+		if at := strings.LastIndex(host, "@"); ok && at >= 0 && !strings.ContainsAny(host, ":\\") && strings.Contains(host[at+1:], ".") {
+			return host[at+1:] + "/" + rest
+		}
+		return addr
+	}
+	if sc := strings.ToLower(addr[:i]); sc != "http" && sc != "https" {
+		return addr
+	}
+	auth := addr[i+3:]
+	end := strings.IndexAny(auth, "/?#")
+	if end < 0 {
+		end = len(auth)
+	}
+	at := strings.LastIndex(auth[:end], "@")
+	if at < 0 {
+		return addr
+	}
+	return addr[:i+3] + auth[at+1:]
+}
+
+// userLeftOut is err from fetching what the user typed, saying so when
+// the address's user part (a token, perhaps) was left out of the fetch.
+func userLeftOut(input string, err error) error {
+	if err == nil || withoutUser(strings.TrimSpace(input)) == strings.TrimSpace(input) {
+		return err
+	}
+	return fmt.Errorf("%w (the user name or token in the address isn't used or kept: magpie keeps the address in its library, which is shown and backed up, so git signs in with its credential helper or an SSH key)", err)
 }
 
 // gitURL is a git source as the user can type it again: the repository,
