@@ -364,6 +364,18 @@ func restartAsk(base, version string, force bool) string {
 		if r.Busy != nil {
 			n = r.Busy.Requests + r.Busy.Tools
 		}
+		if n == 0 {
+			// nothing in flight: it waits for its window to be left
+			// alone, or for the gateway to settle after a request
+			why := "once the gateway is idle"
+			if r.Using {
+				why = "once its window has been left alone for a while"
+			}
+			if r.Drain > 0 {
+				return fmt.Sprintf("magpie %s restarts into %s %s, or in %d min at the latest (magpie update --force restarts now)%s", r.Version, version, why, (r.Drain+59)/60, carried)
+			}
+			return fmt.Sprintf("magpie %s restarts into %s %s%s", r.Version, version, why, carried)
+		}
 		if r.Drain > 0 {
 			return fmt.Sprintf("magpie %s restarts into %s once the %d request(s) it would cut short are done, or in %d min at the latest, which cuts what is still running (magpie update --force restarts now)%s", r.Version, version, n, (r.Drain+59)/60, carried)
 		}

@@ -1599,7 +1599,14 @@ half filled in; `waitFor` waits through it when the wait wasn't asked
 for (`waitAsked`), and `restartBeside` doesn't restart at once. The
 post writes nothing, so `held` keeps what it holds. The wait says so
 (`using` in `/api/update`; Settings › Version and the Update pill add
-"waiting while you use magpie"). A restart the user asked for (the pill,
+"waiting while you use magpie"; `using` in the gateway's `RestartReply`,
+which `magpie update` prints as waiting for the window). The line names
+only what the wait is for (`updateWaitWhy` in app.js): the Claude
+subscription's replies only while they are in flight (with handover,
+`busy` counts those alone), the gateway while it has something in flight
+or, without handover, settles after a request, and the window alone when
+nothing is in flight (T3tzuu on X: no Claude subscription, and the line
+named its replies). A restart the user asked for (the pill,
 Settings › Version, the tray) never waits for it. A window left open
 and unused for longer is not in use, so the restart still comes. See
 `TestAutoRestartWaitsWhileTheWindowIsUsed`,

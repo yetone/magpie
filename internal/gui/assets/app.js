@@ -4535,6 +4535,15 @@ function installFrom() {
   return mode === "window" ? { view } : {};
 }
 
+// updateWaitWhy: what a waiting restart is said to wait for. The Claude
+// subscription only while its replies are in flight: with handover, Busy is
+// those alone (handover.go), and a wait held by the window in use names that
+// alone (T3tzuu on X: no Claude subscription, and the line named one). The
+// gateway when it has something in flight, or, without handover, while it
+// settles after a request. 1: the Claude subscription, 2: the gateway, 0 or
+// false: neither.
+const updateWaitWhy = (u) => u.busy?.requests || u.busy?.tools ? 1 + !u.handover : !u.using && !u.handover && 2;
+
 // updateBusy: what a restart would cut short (#577), and the window in use
 function updateBusyText(b, using) {
   const parts = using ? [t("waiting while you use magpie")] : [];
@@ -4623,8 +4632,9 @@ async function renderUpdateBadge() {
   // click, not as "now"
   if (u.state === "ready" && u.waiting) {
     label.textContent = t("Waiting to update");
-    const a = { v: u.latest, busy: updateBusyText(u.busy, u.using) || "…" };
-    b.title = u.handover ? t("magpie restarts to update to {v} once the replies through a Claude subscription have finished: {busy}. Other requests carry on across the restart. Click to restart now.", a) : t("magpie restarts to update to {v} once the agents' requests through the gateway have finished: {busy}. Click to restart now.", a);
+    const a = { v: u.latest, busy: updateBusyText(u.busy, u.using) || "…" }, w = updateWaitWhy(u);
+    // with nothing in flight: the click restarts, and the window in use, if it is, is what holds it
+    b.title = !w ? t("Restart to update to {v}", a) + (u.using ? " · " + a.busy : "") : t(w < 2 ? "magpie restarts to update to {v} once the replies through a Claude subscription have finished: {busy}. Other requests carry on across the restart. Click to restart now." : "magpie restarts to update to {v} once the agents' requests through the gateway have finished: {busy}. Click to restart now.", a);
     b.onclick = () => {
       if (Date.now() - (+b.dataset.armed || 0) < 1500) return;
       b.classList.add("busy");
@@ -22862,7 +22872,8 @@ async function renderUpdate(r, u) {
       };
       const busyNow = updateBusyText(u.busy, u.using);
       if (u.waiting) {
-        sub.textContent += " · " + (u.handover ? t("restarts once the Claude subscription's replies have finished") : t("restarts once the gateway is idle")) + (busyNow ? " · " + busyNow : "");
+        const w = updateWaitWhy(u);
+        sub.textContent += (w ? " · " + t(w < 2 ? "restarts once the Claude subscription's replies have finished" : "restarts once the gateway is idle") : "") + (busyNow ? " · " + busyNow : "");
         btn(t("Restart now"), () => install("now"));
         btn(t("Cancel"), () => install("cancel"));
         again(1000);

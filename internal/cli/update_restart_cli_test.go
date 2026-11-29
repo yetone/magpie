@@ -33,6 +33,10 @@ func TestUpdateAsksTheRunningMagpieToRestart(t *testing.T) {
 	}{
 		{gateway.RestartReply{State: "restarting", Version: "v0.1.1", Handover: true}, "restarts into v0.1.2 now, handing its gateway over"},
 		{gateway.RestartReply{State: "waiting", Version: "v0.1.1", Busy: &gateway.Busy{Requests: 2}}, "once the 2 request(s)"},
+		// T3tzuu on X: a wait held by the window in use, nothing in
+		// flight, isn't told as one for "0 request(s)"
+		{gateway.RestartReply{State: "waiting", Version: "v0.1.1", Busy: &gateway.Busy{}, Using: true, Handover: true}, "restarts into v0.1.2 once its window has been left alone for a while, handing"},
+		{gateway.RestartReply{State: "waiting", Version: "v0.1.1", Busy: &gateway.Busy{}}, "restarts into v0.1.2 once the gateway is idle"},
 		{gateway.RestartReply{State: "unsupported", Version: "v0.1.1"}, "magpie serve"},
 		{gateway.RestartReply{State: "current", Version: "v0.1.1"}, "another copy"},
 	} {

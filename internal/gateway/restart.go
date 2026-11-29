@@ -33,6 +33,10 @@ type RestartReply struct {
 	// finishes its requests (Busy is then the Claude subscription's turns)
 	Handover bool  `json:"handover,omitempty"`
 	Busy     *Busy `json:"busy,omitempty"`
+	// Using: waiting, the user is using one of its windows, which a
+	// restart nobody clicked waits out too (T3tzuu on X: with nothing in
+	// flight, the wait was told as one for requests)
+	Using bool `json:"using,omitempty"`
 	// Forced: asked with force, restarting at once whatever is in flight
 	Forced bool `json:"forced,omitempty"`
 	// Drain is the seconds a waiting restart waits at most; past it the

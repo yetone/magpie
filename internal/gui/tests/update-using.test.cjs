@@ -5,6 +5,10 @@
 // dialog opens or closes), and the wait it holds says so in Settings ›
 // Version and on the Update pill. Every language, both engines; no backend,
 // the API is faked.
+// T3tzuu on X: with the restart handing the gateway over (Mac, Linux) and
+// nothing in flight, the line said it waited for the Claude subscription's
+// replies, with no Claude subscription there. A wait held by the window in
+// use names that alone, with or without handover.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -15,11 +19,16 @@ const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 
 const words = {
-  en: { version: "Version", using: "waiting while you use magpie", idle: "restarts once the gateway is idle", pill: "Waiting to update" },
-  zh: { version: "版本", using: "正在使用 magpie，稍后再重启", idle: "网关空闲后自动重启", pill: "等待更新" },
-  "zh-TW": { version: "版本", using: "正在使用 magpie，稍後再重啟", idle: "閘道空閒後自動重啟", pill: "等待更新" },
-  ja: { version: "バージョン", using: "magpie の使用中は待機します", idle: "ゲートウェイがアイドルになったら再起動します", pill: null },
-  de: { version: "Version", using: "wartet, solange du magpie benutzt", idle: "startet neu, sobald der Zugangspunkt frei ist", pill: null },
+  en: { version: "Version", using: "waiting while you use magpie", idle: "restarts once the gateway is idle", claude: "restarts once the Claude subscription's replies have finished", pill: "Waiting to update",
+    sub: "0.1.401 is downloaded · waiting while you use magpie", title: "Restart to update to 0.1.401 · waiting while you use magpie" },
+  zh: { version: "版本", using: "正在使用 magpie，稍后再重启", idle: "网关空闲后自动重启", claude: "Claude 订阅的回复结束后自动重启", pill: "等待更新",
+    sub: "0.1.401 已下载 · 正在使用 magpie，稍后再重启", title: "重启以更新到 0.1.401 · 正在使用 magpie，稍后再重启" },
+  "zh-TW": { version: "版本", using: "正在使用 magpie，稍後再重啟", idle: "閘道空閒後自動重啟", claude: "Claude 訂閱的回覆結束後自動重啟", pill: "等待更新",
+    sub: "0.1.401 已下載 · 正在使用 magpie，稍後再重啟", title: "重啟以更新到 0.1.401 · 正在使用 magpie，稍後再重啟" },
+  ja: { version: "バージョン", using: "magpie の使用中は待機します", idle: "ゲートウェイがアイドルになったら再起動します", claude: "Claude サブスクリプションの応答が終わると再起動します", pill: null,
+    sub: "0.1.401 をダウンロードしました · magpie の使用中は待機します", title: "再起動して 0.1.401 にアップデート · magpie の使用中は待機します" },
+  de: { version: "Version", using: "wartet, solange du magpie benutzt", idle: "startet neu, sobald der Zugangspunkt frei ist", claude: "startet neu, sobald die Antworten des Claude-Abos fertig sind", pill: null,
+    sub: "0.1.401 ist heruntergeladen · wartet, solange du magpie benutzt", title: "Neu starten, um auf 0.1.401 zu aktualisieren · wartet, solange du magpie benutzt" },
 };
 
 function settingsPayload(lang) {
@@ -59,8 +68,10 @@ function server(lang, ctl) {
   };
 }
 
-const fresh = () => ({
-  update: { state: "ready", current: "0.1.400", latest: "0.1.401", waiting: true, using: true },
+// handover: the reporter's state, the restart handing the gateway over
+// with no Claude subscription's reply in flight (busy left out)
+const fresh = (handover) => ({
+  update: { state: "ready", current: "0.1.400", latest: "0.1.401", waiting: true, using: true, ...(handover ? { handover: true } : {}) },
   used: [],
 });
 
@@ -108,23 +119,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
 
-    for (const [lang, w] of Object.entries(words)) {
-      await t.test(lang + ": Settings › Version and the pill say the restart waits for the user", async () => {
-        const ctl = fresh();
+    for (const [lang, w] of Object.entries(words)) for (const handover of [false, true]) {
+      await t.test(lang + (handover ? ", handing over" : "") + ": Settings › Version and the pill say the restart waits for the user, and for nothing else", async () => {
+        const ctl = fresh(handover);
         const { page, errors } = await open(lang, ctl, "?view=settings&tab=about", 900);
         await settingsDrawn(page);
         const row = page.locator("#about .row.pref", { has: page.locator(".name", { hasText: w.version }) }).first();
         await page.waitForFunction((t) => [...document.querySelectorAll("#about .row.pref .sub")].some((s) => s.textContent.includes(t)), w.using);
         const sub = (await row.locator(".sub").textContent()).trim();
-        assert.ok(sub.endsWith(" · " + w.idle + " · " + w.using), sub);
-        if (lang === "en") assert.equal(sub, "0.1.401 is downloaded · restarts once the gateway is idle · waiting while you use magpie");
-        const panel = await open(lang, fresh(), "?mode=panel", 420);
+        assert.ok(!sub.includes(w.claude) && !sub.includes(w.idle), sub);
+        assert.equal(sub, w.sub);
+        const panel = await open(lang, fresh(handover), "?mode=panel", 420);
         const pill = panel.page.locator("#update");
         await pill.waitFor({ state: "visible" });
         await panel.page.waitForFunction(() => (document.querySelector("#update")?.title || "").length > 0);
         if (w.pill) assert.equal((await pill.locator("span").first().textContent()).trim(), w.pill);
-        assert.ok((await pill.getAttribute("title")).includes(w.using), await pill.getAttribute("title"));
-        if (lang === "en") assert.equal(await pill.getAttribute("title"), "magpie restarts to update to 0.1.401 once the agents' requests through the gateway have finished: waiting while you use magpie. Click to restart now.");
+        assert.equal(await pill.getAttribute("title"), w.title);
         assert.deepEqual(errors, []);
         assert.deepEqual(panel.errors, []);
       });

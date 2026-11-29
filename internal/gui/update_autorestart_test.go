@@ -168,8 +168,10 @@ func TestTerminalUpdateWaitsWhileTheWindowIsUsed(t *testing.T) {
 	}
 
 	noteUse(false, time.Now())
-	if r := u.restartBeside("v0.1.2"); r.State != "waiting" {
-		t.Fatalf("restarted with the window in use: %+v", r)
+	if r := u.restartBeside("v0.1.2"); r.State != "waiting" || !r.Using || r.Busy == nil || r.Busy.Any() {
+		// Using: the terminal says it waits for the window, not for
+		// requests (T3tzuu on X)
+		t.Fatalf("restarted with the window in use, or not said why: %+v", r)
 	}
 	eventually(t, "never restarted once the window was left", func() bool { return restarts.Load() == 1 })
 }

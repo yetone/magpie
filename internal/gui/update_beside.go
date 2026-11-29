@@ -66,7 +66,8 @@ func (u *updater) restartBesideWith(version string, force, bound bool) gateway.R
 		go restart()
 		return reply
 	}
-	if waiting, _ := u.waitingFor(); !waiting && u.idle() && !inUseAt(time.Now()) {
+	using := inUseAt(time.Now())
+	if waiting, _ := u.waitingFor(); !waiting && u.idle() && !using {
 		reply.State = "restarting"
 		go restart() // after the answer: the restart lets this request finish
 		return reply
@@ -79,7 +80,7 @@ func (u *updater) restartBesideWith(version string, force, bound bool) gateway.R
 		reply.Drain = int(restartDrain / time.Second)
 	}
 	b := restartBusy()
-	reply.State, reply.Busy = "waiting", &b
+	reply.State, reply.Busy, reply.Using = "waiting", &b, using
 	return reply
 }
 
