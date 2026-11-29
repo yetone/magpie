@@ -261,8 +261,10 @@ html[data-os="windows"] .btn .os-windows, html[data-os="linux"] .btn .os-linux {
 .chan + .plats { margin-top: 16px; }
 .chan[hidden], .to-stable[hidden] { display: none; }
 footer { border-top: 1px solid var(--line); padding: 28px 0 40px; font-size: 13.5px; color: var(--ink3); }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
-footer .links { margin-left: auto; display: flex; gap: 20px; }
+footer .wrap { display: flex; flex-direction: column; gap: 14px; }
+footer .links { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+footer .legal { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; }
+:lang(ja) footer .legal { word-break: keep-all; }
 footer a { text-decoration: none; }
 footer a:hover { color: var(--ink); }
 
@@ -402,7 +404,7 @@ footer a:hover { color: var(--ink); }
   nav .wrap { gap: 8px; }
   nav .links { padding: 4px 16px 12px; }
   nav .wrap > .gh { display: none; }
-  footer .links { margin-left: 0; flex-wrap: wrap; gap: 10px 18px; }
+  footer .links { gap: 10px 18px; }
   .rt-tabs { flex-wrap: wrap; }
   pre { font-size: 12px; padding: 16px; }
   .hero { padding-top: 40px; }
@@ -779,8 +781,6 @@ magpie tui                             <span class="c" data-i18n="cli.c.tui"># t
 
 
 <footer><div class="wrap">
-  <span>© 2026 magpie · MIT</span>
-  <span data-i18n="foot.apache">Not affiliated with <a href="https://magpie.apache.org">Apache Magpie</a> or the <a href="https://apache.org">Apache Software Foundation</a>.</span>
   <div class="links">
     <a href="/docs/start" data-i18n="foot.start">Get started</a>
     <a href="/docs/import">Add to magpie</a>
@@ -790,6 +790,10 @@ magpie tui                             <span class="c" data-i18n="cli.c.tui"># t
     <a href="/docs/contributors" data-i18n="foot.contrib">Contributors</a>
     <a href="/api/latest" data-i18n="foot.feed">Update feed</a>
     <a href="https://x.com/yetone">@yetone</a>
+  </div>
+  <div class="legal">
+    <span>© 2026 magpie · MIT</span>
+    <span data-i18n="foot.apache">Not affiliated with <a href="https://magpie.apache.org">Apache Magpie</a> or the <a href="https://apache.org">Apache Software Foundation</a>.</span>
   </div>
 </div></footer>
 
