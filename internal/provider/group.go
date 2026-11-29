@@ -1298,6 +1298,25 @@ func GroupHasNative(id string, api Protocol) bool {
 	})
 }
 
+// GroupHasPlugin says whether a ready member is served by the plugin's
+// provider, whatever magpie names it. Like GroupHasNative, the answer is
+// kept while the files stay the same, so agent drift polls find no members
+// again for each entry.
+func GroupHasPlugin(id, pluginID string) bool {
+	return keptOf("group plugin "+pluginID+" "+id, func() bool {
+		_, ms, ok := GroupFinder()(id)
+		if !ok {
+			return false
+		}
+		for _, m := range ms {
+			if m.Provider.PluginProvider() == pluginID {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 // FallbackGroup is the routing group a provider's fallback entry names
 // ("group/<id>", 01huadalang on Discord), as the gateway routes it (Live),
 // with its members ready now. ok is false for an entry naming a model,
