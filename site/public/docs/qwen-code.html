@@ -182,6 +182,7 @@
     <p class="lede">Qwen Code, the <code>qwen</code> coding agent from the Qwen team, takes models of your own in its settings. magpie adds its models there, so qwen can run on any model you have in magpie, not only Qwen: DeepSeek, Kimi, GLM, an OpenAI or Anthropic key, or a ChatGPT or Copilot subscription, with no key pasted into qwen.</p>
 
     <p>Qwen Code keeps its settings in <code>~/.qwen/settings.json</code> (under <code>$QWEN_HOME</code> if set). magpie appends one entry per model to <code>modelProviders.openai</code> there, each with the gateway’s address, the model’s id, its name as qwen’s <code>/model</code> shows it, and its context window. Then it points <code>model</code> at your pick. The gateway translates each request for the model’s provider, tool calls and reasoning included. A Qwen Code in WSL is set up the same way.</p>
+    <p>Qwen Code 1.x reads models of your own from a top-level <code>providers</code> object instead. For it magpie writes one provider there, <code>magpie</code>, with the gateway’s address, a key that names Qwen Code, your pick as its <code>model</code> and every model of magpie’s in <code>models</code>, and points <code>model.name</code> at <code>magpie/&lt;model&gt;</code>. magpie tells the two apart by the version of the installed <code>qwen</code>, and when you update Qwen Code from 0.x it moves its own entries to the new shape, your pick kept.</p>
 
     <h2 id="on"><a class="anchor" href="#on">Connect Qwen Code</a></h2>
     <ol class="steps">
@@ -194,6 +195,7 @@ magpie qwen                             # what Qwen Code runs on now</pre></div>
 
     <h2 id="key"><a class="anchor" href="#key">The key and /auth</a></h2>
     <p>Every magpie entry takes its key from <code>MAGPIE_QWEN_API_KEY</code>, which magpie sets in the settings’ <code>env</code> object. The name is Qwen Code’s own, so a variable you exported in your shell or in <code>~/.qwen/.env</code> is unlikely to shadow it. magpie also sets <code>security.auth.selectedType</code> to <code>openai</code>, so qwen starts without asking <code>/auth</code>.</p>
+    <p>On Qwen Code 1.x the key is written in the provider itself, as <code>apiKey</code>: 1.x refuses a provider whose key is a variable it can’t read.</p>
 
     <h2 id="own"><a class="anchor" href="#own">Your own models</a></h2>
     <p>Your own <code>modelProviders</code> entries stay as they were, in front of magpie’s, so their ids don’t move, and they are listed on Qwen Code’s row beside magpie’s. When you pick a model of magpie’s, the model and auth type you had, with their address, are kept aside to be put back.</p>
@@ -208,6 +210,8 @@ magpie qwen                             # what Qwen Code runs on now</pre></div>
     <p>Yes. Sign in to ChatGPT in magpie and pick a GPT model under magpie on Qwen Code’s row. qwen sends its requests to magpie, which uses the subscription.</p>
     <h3>Why doesn’t a running session change model?</h3>
     <p>Qwen Code reads a session’s model when the session starts. Start a new one, or pick the model with /model.</p>
+    <h3>I updated to Qwen Code 1.x and /model lists none of magpie’s models</h3>
+    <p>Update magpie. It moves its entries to 1.x’s <code>providers</code> the next time it starts or the models change, or at once when you pick a model on Qwen Code’s row.</p>
     <h3>Does it work with Qwen Code in WSL?</h3>
     <p>Yes. magpie sets up a Qwen Code in a WSL distro too.</p>
 

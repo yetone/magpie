@@ -182,6 +182,7 @@
     <p class="lede">Qwen Code は Qwen チームのコーディング Agent <code>qwen</code> で、設定に自分のモデルを加えられます。magpie はそこに自分のモデルを加えるので、qwen で Qwen だけでなく magpie にある任意のモデルを使えます：DeepSeek、Kimi、GLM、OpenAI や Anthropic のキー、ChatGPT や Copilot のサブスク。qwen にキーを貼る必要はありません。</p>
 
     <p>Qwen Code の設定は <code>~/.qwen/settings.json</code> です（<code>$QWEN_HOME</code> があればその下）。magpie はその <code>modelProviders.openai</code> にモデルごとに一項目を追加し、ゲートウェイのアドレス、モデルの id、qwen の <code>/model</code> に出る名前、コンテキスト長を書いて、<code>model</code> を選んだモデルにします。ゲートウェイは各リクエストをモデルのプロバイダ向けに変換し、ツール呼び出しも推論も保ちます。WSL の Qwen Code も同じように設定します。</p>
+    <p>Qwen Code 1.x は自分のモデルをトップレベルの <code>providers</code> オブジェクトから読みます。1.x 向けに magpie はそこに <code>magpie</code> というプロバイダを一つ書き、ゲートウェイのアドレス、Qwen Code を示すキー、選んだモデルを <code>model</code> に、magpie のすべてのモデルを <code>models</code> に入れて、<code>model.name</code> を <code>magpie/&lt;モデル&gt;</code> にします。どちらの形にするかはインストールされた <code>qwen</code> のバージョンで決め、Qwen Code を 0.x から更新すると、magpie は選んだモデルのまま自分の項目を新しい形に移します。</p>
 
     <h2 id="on"><a class="anchor" href="#on">Qwen Code を接続</a></h2>
     <ol class="steps">
@@ -194,6 +195,7 @@ magpie qwen                             # Qwen Code の今のモデル</pre></di
 
     <h2 id="key"><a class="anchor" href="#key">キーと /auth</a></h2>
     <p>magpie の各項目は <code>MAGPIE_QWEN_API_KEY</code> からキーを読み、magpie はそれを設定の <code>env</code> オブジェクトに書きます。Qwen Code 専用の名前なので、シェルや <code>~/.qwen/.env</code> で export した変数に隠されることはまずありません。magpie は <code>security.auth.selectedType</code> も <code>openai</code> にするので、qwen は起動時に <code>/auth</code> を聞きません。</p>
+    <p>Qwen Code 1.x ではキーはプロバイダ自体に <code>apiKey</code> として書きます。キーが読めない変数だと、1.x はそのプロバイダ全体を拒否するためです。</p>
 
     <h2 id="own"><a class="anchor" href="#own">自分のモデル</a></h2>
     <p>自分の <code>modelProviders</code> の項目はそのまま magpie の前に残るので id は変わらず、Qwen Code の行にも magpie のモデルと並んで出ます。magpie のモデルを選ぶと、それまでのモデルとそのアドレス、認証方式を取っておき、あとで戻します。</p>
@@ -208,6 +210,8 @@ magpie qwen                             # Qwen Code の今のモデル</pre></di
     <p>使えます。magpie で ChatGPT にサインインし、Qwen Code の行で magpie の下の GPT モデルを選びます。qwen のリクエストは magpie に届き、magpie がサブスクを使います。</p>
     <h3>実行中のセッションのモデルが変わらないのはなぜですか？</h3>
     <p>Qwen Code はセッション開始時にモデルを読むからです。新しいセッションを始めるか、/model で選んでください。</p>
+    <h3>Qwen Code 1.x に更新したら /model に magpie のモデルが出ません</h3>
+    <p>magpie を更新してください。次の起動時かモデルが変わったときに自分の項目を 1.x の <code>providers</code> に移します。Qwen Code の行でモデルを選べばすぐに移ります。</p>
     <h3>WSL の Qwen Code でも使えますか？</h3>
     <p>使えます。magpie は WSL ディストリの Qwen Code も設定します。</p>
 

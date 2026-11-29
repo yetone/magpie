@@ -182,6 +182,7 @@
     <p class="lede">Qwen Code 是通义千问团队的编程 Agent <code>qwen</code>，可以在设置里添加你自己的模型。magpie 把它的模型加进去，于是 qwen 不只能用千问，还能用你在 magpie 里的任何模型：DeepSeek、Kimi、GLM、OpenAI 或 Anthropic Key，或 ChatGPT、Copilot 订阅，不用往 qwen 里贴 Key。</p>
 
     <p>Qwen Code 的设置在 <code>~/.qwen/settings.json</code>（设置了 <code>$QWEN_HOME</code> 时在其下）。magpie 在其中的 <code>modelProviders.openai</code> 里为每个模型追加一项，写入网关地址、模型 id、qwen 的 <code>/model</code> 里显示的名称和上下文窗口，再把 <code>model</code> 指向你选的模型。网关把每个请求翻译给该模型的供应商，工具调用和推理都保留。WSL 里的 Qwen Code 也一样设置。</p>
+    <p>Qwen Code 1.x 改为从顶层的 <code>providers</code> 对象读取你自己的模型。对 1.x，magpie 在那里写一个名为 <code>magpie</code> 的供应商：网关地址、一个标明 Qwen Code 的 Key、你选的模型作为它的 <code>model</code>，以及 magpie 的全部模型放在 <code>models</code> 里，再把 <code>model.name</code> 指向 <code>magpie/&lt;模型&gt;</code>。magpie 按已安装的 <code>qwen</code> 的版本区分两者；你把 Qwen Code 从 0.x 升级后，magpie 会把自己的条目改成新的格式，所选模型不变。</p>
 
     <h2 id="on"><a class="anchor" href="#on">接入 Qwen Code</a></h2>
     <ol class="steps">
@@ -194,6 +195,7 @@ magpie qwen                             # 查看 Qwen Code 当前的模型</pre>
 
     <h2 id="key"><a class="anchor" href="#key">Key 和 /auth</a></h2>
     <p>magpie 的每一项都从 <code>MAGPIE_QWEN_API_KEY</code> 读取 Key，magpie 把它写在设置的 <code>env</code> 对象里。这个名字是 Qwen Code 专用的，你在 shell 或 <code>~/.qwen/.env</code> 里导出的变量不太会把它盖掉。magpie 还把 <code>security.auth.selectedType</code> 设为 <code>openai</code>，这样 qwen 启动时不会再问 <code>/auth</code>。</p>
+    <p>在 Qwen Code 1.x 上，Key 直接写在供应商里，即 <code>apiKey</code>：Key 是读不到的变量时，1.x 会拒绝整个供应商。</p>
 
     <h2 id="own"><a class="anchor" href="#own">你自己的模型</a></h2>
     <p>你自己的 <code>modelProviders</code> 条目原样保留，排在 magpie 的前面，所以它们的 id 不会变，并且和 magpie 的模型一起列在 Qwen Code 那一行。选 magpie 的模型时，你原来的模型、它的地址和认证方式会先存起来，之后放回。</p>
@@ -208,6 +210,8 @@ magpie qwen                             # 查看 Qwen Code 当前的模型</pre>
     <p>能。在 magpie 里登录 ChatGPT，在 Qwen Code 那一行选 magpie 下的一个 GPT 模型。qwen 把请求发给 magpie，由 magpie 使用订阅。</p>
     <h3>为什么正在运行的会话没换模型？</h3>
     <p>Qwen Code 在会话开始时读取模型。开一个新会话，或用 /model 选一次。</p>
+    <h3>升级到 Qwen Code 1.x 后，/model 里没有 magpie 的模型</h3>
+    <p>请更新 magpie。它会在下次启动或模型变化时把自己的条目改成 1.x 的 <code>providers</code>，在 Qwen Code 那一行选一个模型则立即改好。</p>
     <h3>WSL 里的 Qwen Code 能用吗？</h3>
     <p>能。magpie 也会设置 WSL 发行版里的 Qwen Code。</p>
 
