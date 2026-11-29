@@ -512,12 +512,18 @@ func (s *shim) ready() error {
 		if !resumeDialog(words) {
 			delete(shownAt, "resume")
 		}
+		// the input, drawn between the screen's last two rules (prompt):
+		// what was drawn before it is the conversation a resumed run
+		// shows, and a reply in it that quotes one of these screens is
+		// not the screen
+		atPrompt := strings.HasPrefix(s.prompt(), "❯")
 		// a question only its user answers ends the run once it has
 		// stayed drawn endSettle: a long history reaches the helper in
 		// pieces, and the dialogs' words in one at the foot of what was
 		// drawn so far ended every resumed run at once (#7341)
 		var ends error
 		switch {
+		case atPrompt:
 		case optionDialog(words, trustAsk, trustRow) && os.Getenv(TrustEnv) != "1":
 			ends = errUntrusted
 		case optionDialog(words, bypassAsk, bypassRow) && os.Getenv(BypassEnv) != "1":
@@ -531,6 +537,7 @@ func (s *shim) ready() error {
 			endsAt = time.Now()
 		}
 		switch {
+		case atPrompt:
 		case ends != nil:
 			if time.Since(endsAt) >= endSettle {
 				return ends
@@ -593,18 +600,21 @@ func (s *shim) ready() error {
 				return fmt.Errorf("Claude Code's interactive mode asks whether to resume the conversation and takes no answer: %s", s.LastScreen())
 			}
 		case strings.Contains(p, "❯ "):
+			atPrompt = true
+		}
+		if atPrompt {
 			if !s.toolsListed() {
 				// drawn before Claude Code has its MCP servers' tools: it
 				// connects them as the prompt shows, and a message sent
 				// now is answered without the agent's tools, which
 				// magpie's tool server carries (MinhuWang on X)
 				prompted = true
-				break
+			} else {
+				// drawn: a moment for its input to be listened to, and for
+				// the tools just listed to be taken up
+				time.Sleep(300 * time.Millisecond)
+				return nil
 			}
-			// drawn: a moment for its input to be listened to, and for
-			// the tools just listed to be taken up
-			time.Sleep(300 * time.Millisecond)
-			return nil
 		}
 		select {
 		case <-s.Changed():

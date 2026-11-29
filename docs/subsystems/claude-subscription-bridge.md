@@ -249,6 +249,27 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   (`wslread`, `wsl-home`).
   Killing the gateway ended the distro's Claude Code with wsl.exe (tried
   on Windows 11 26200, magpie-desktop, Claude Code 2.1.289);
+- waits for Claude Code's input, and for magpie's tool server to be
+  listed, before it answers `initialize` (`ready`). The screens it
+  answers or ends on (the trust question, the Bypass Permissions
+  disclaimer, the sign-in, the first-run screens, the Claude in Chrome
+  offer) are known by their words in what Claude Code drew, and a
+  resumed conversation's replies are drawn too. Once the screen shows an
+  input between its last two rules (`prompt`), such words are the
+  conversation's: no key is sent for them and the run doesn't end on
+  them. A resumed screen can be read in parts, a reply before the input
+  under it, so a question only its user answers (the trust question
+  without `MAGPIE_CLAUDE_TUI_TRUST`, the disclaimer without
+  `MAGPIE_CLAUDE_TUI_BYPASS`, the sign-in) ends the run once it has
+  stayed one second with no input drawn (`endSettle`), not as it is first
+  read. Before, a resumed conversation with a reply that quoted the
+  trust question never came up: told to trust, the helper waited out
+  `ReadyWait` on every turn for a choice nobody drew, and not told, it
+  ended as untrusted. `TestReadyTreatsResumedTrustTextAsHistory`,
+  `TestReadyTakesQuotedScreensAsHistory`,
+  `TestReadyWaitsForTheInputUnderAQuotedQuestion`,
+  `TestReadyQuestionReadAgainWaitsAgain` and
+  `TestReadyLeavesAQuestionThatStaysToItsUser` hold it;
 - pastes each user message into the prompt (bracketed paste) and presses
   Enter. A message opening with `/`, `!`, `#` or `&` is pasted after a
   line break, so it is words, not a command (`pasteable`). Bidi marks are
