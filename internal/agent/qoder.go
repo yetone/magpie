@@ -29,6 +29,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,7 +79,14 @@ func qoderAt(at place, b qoderBuild) *Agent {
 	slot := "providers." + magpieID
 	// magpie's provider, with what the user set on it in Qoder kept
 	qoderProvider := func(agent, model string) any {
-		return qoderKept(path, slot, qoderProviderAt(agent, model, at.v1()))
+		v1 := at.v1()
+		u, _ := edit.GetJSON(path, slot+".baseUrl")
+		if p := chainPrefix([]byte(u), v1); p != "" {
+			v1 = p + v1
+		} else if p := biliToMagpie(u); p != "" {
+			v1 = p + v1
+		}
+		return qoderKept(path, slot, qoderProviderAt(agent, model, v1))
 	}
 	get := func(k string) string { v, _ := edit.GetJSON(path, k); return v }
 	// effort is what the model in use asks for: its preference, else
@@ -117,7 +125,7 @@ func qoderAt(at place, b qoderBuild) *Agent {
 		_, ok := cutMagpie(get("model.name"))
 		return ok && qoderKeyed(get(slot+".apiKey"), b.id)
 	}
-	return &Agent{
+	a := &Agent{
 		ID: b.id, Name: b.name, Icon: "qoder", Aliases: b.aliases, Spelled: prefixed,
 		Bin: b.bin, Dir: dir, Path: path,
 		// Qoder's JetBrains plugin keeps its indexer, app/ and plugins/ in
@@ -201,6 +209,33 @@ func qoderAt(at place, b qoderBuild) *Agent {
 			},
 		}},
 	}
+	a.through = func(prefix string) error {
+		if !onMagpie() {
+			return fmt.Errorf("connect %s to magpie first: pick one of magpie's models for it on the Agents page", b.name)
+		}
+		return edit.SetJSON(path, edit.KV{Path: slot + ".baseUrl", Value: prefix + at.v1()})
+	}
+	return a
+}
+
+// QoderThrough puts magpie's provider (Qoder's BYOK one) in either Qoder
+// build behind a local proxy's prefix, or back on the gateway when prefix
+// is empty (#7884). A model pick and a sync keep it, after the gateway's
+// port moves too.
+func QoderThrough(a *Agent, prefix string) error {
+	if a == nil || a.ID != "qoder" && a.ID != "qoder-cn" || a.through == nil {
+		return fmt.Errorf("not Qoder")
+	}
+	return a.through(prefix)
+}
+
+// QoderURL is the baseUrl of magpie's provider in either Qoder build.
+func QoderURL(a *Agent) string {
+	if a == nil {
+		return ""
+	}
+	u, _ := edit.GetJSON(a.Path, "providers."+magpieID+".baseUrl")
+	return u
 }
 
 // qoderEffort is the effort model's preference in prefs (model.preferences)
