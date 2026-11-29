@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StepFun Step Plan を Claude Code、Codex、OpenCode で使う：Step 5 を任意のエージェントで · magpie</title>
-<meta name="description" content="StepFun の Step Plan や従量課金キーを magpie に追加し、Claude Code、Codex、Gemini CLI、OpenCode で step-5-preview、step-3.7-flash を使う方法：中国サイトと国際サイトのエンドポイント、Step Plan キーが step_plan でしか使えない理由、5 時間と週ごとの枠の見方。">
+<meta name="description" content="StepFun の Step Plan や従量課金キーを magpie に追加し、Claude Code、Codex、Gemini CLI、OpenCode で step-5-preview、step-3.7-flash を使う方法：中国サイトと国際サイトのエンドポイント、Step Plan キーが step_plan でしか使えない理由、Step Plan のクレジットの見方。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="StepFun Step Plan を Claude Code と Codex で">
-<meta property="og:description" content="StepFun の Step Plan や従量課金キーを magpie に追加し、Claude Code、Codex、Gemini CLI、OpenCode で step-5-preview、step-3.7-flash を使う方法：中国サイトと国際サイトのエンドポイント、Step Plan キーが step_plan でしか使えない理由、5 時間と週ごとの枠の見方。">
+<meta property="og:description" content="StepFun の Step Plan や従量課金キーを magpie に追加し、Claude Code、Codex、Gemini CLI、OpenCode で step-5-preview、step-3.7-flash を使う方法：中国サイトと国際サイトのエンドポイント、Step Plan キーが step_plan でしか使えない理由、Step Plan のクレジットの見方。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/ja/stepfun">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "StepFun Step Plan を Claude Code と Codex で",
-   "description": "StepFun の Step Plan や従量課金キーを magpie に追加し、Claude Code、Codex、Gemini CLI、OpenCode で step-5-preview、step-3.7-flash を使う方法：中国サイトと国際サイトのエンドポイント、Step Plan キーが step_plan でしか使えない理由、5 時間と週ごとの枠の見方。",
+   "description": "StepFun の Step Plan や従量課金キーを magpie に追加し、Claude Code、Codex、Gemini CLI、OpenCode で step-5-preview、step-3.7-flash を使う方法：中国サイトと国際サイトのエンドポイント、Step Plan キーが step_plan でしか使えない理由、Step Plan のクレジットの見方。",
    "inLanguage": "ja",
    "url": "https://usemagpie.ai/docs/ja/stepfun",
    "about": {
@@ -90,10 +90,10 @@
     },
     {
      "@type": "Question",
-     "name": "Step Plan の 5 時間と週の枠を magpie で見られますか？",
+     "name": "Step Plan の残りを magpie で見られますか？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "見られます。ブラウザで platform.stepfun.ai か .com にサインインし、magpie のブックマークレットを実行してコピーされた内容を magpie に貼り付けてください。残高はキーだけで見られます。"
+      "text": "見られます。Step Plan のキーを追加すると、magpie はそのキーで StepFun の使用量 API からプラン名、使ったクレジットと残り、期限を読みます。API が返し切らないものは、magpie のブックマークレットで持ち込んだプラットフォームのサインインで読みます。残高はキーだけで見られます。"
      }
     }
    ]
@@ -208,7 +208,7 @@ magpie opencode stepfun/step-5-preview</pre></div>
     <h2 id="usage"><a class="anchor" href="#usage">残高と Step Plan の枠</a></h2>
     <ul>
       <li><b>残高</b>：magpie は API キーで <code>/v1/accounts</code> を読み、中国サイトは人民元、国際サイトはドルで表示します。</li>
-      <li><b>Step Plan の枠</b>：5 時間枠、週の枠、月のクレジットはキーではなく StepFun プラットフォームのサインインにだけ返されます。自分のブラウザでサインインし、そのページで magpie のブックマークレットを実行して、コピーされた内容を magpie に貼り付けます。以後 magpie がサインインを更新して枠を読みます。サインインは providers.json の隣の stepfun-auth.json に、あなただけが読める形で保存されます。</li>
+      <li><b>Step Plan の枠</b>：StepFun の使用量 API（<code>GET /step_plan/v1/usage</code>）が Step Plan のキーにプランを返すので、キーを追加すれば使用量ページにプラン名、使ったクレジットと残り、期限が出ます。サインインは要りません。API の返す枠を magpie が読み切れないとき（旧 Coding Plan の 5 時間枠と週の枠など）は、StepFun プラットフォームのサインインで読みます。自分のブラウザでサインインし、そのページで magpie のブックマークレットを実行して、コピーされた内容を magpie に貼り付けます。以後 magpie がサインインを更新します。サインインは providers.json の隣の stepfun-auth.json に、あなただけが読める形で保存されます。</li>
     </ul>
 
     <h2 id="agents"><a class="anchor" href="#agents">各エージェントで</a></h2>
@@ -226,8 +226,8 @@ magpie opencode stepfun/step-5-preview</pre></div>
     <p>Step Plan のキーは step_plan 以下のエンドポイントでしか使えません。magpie でキーのプランを Step Plan にすれば /step_plan/v1 に送られます。</p>
     <h3>StepFun は Codex で使えますか？</h3>
     <p>使えます。Responses エンドポイントがないため、magpie が Codex のリクエストを Chat Completions に変換します。magpie codex stepfun/step-3.7-flash を実行してください。</p>
-    <h3>Step Plan の 5 時間と週の枠を magpie で見られますか？</h3>
-    <p>見られます。ブラウザで platform.stepfun.ai か .com にサインインし、magpie のブックマークレットを実行してコピーされた内容を magpie に貼り付けてください。残高はキーだけで見られます。</p>
+    <h3>Step Plan の残りを magpie で見られますか？</h3>
+    <p>見られます。Step Plan のキーを追加すると、magpie はそのキーで StepFun の使用量 API からプラン名、使ったクレジットと残り、期限を読みます。API が返し切らないものは、magpie のブックマークレットで持ち込んだプラットフォームのサインインで読みます。残高はキーだけで見られます。</p>
 
     <p style="margin-top:48px">ほかのプロバイダーも同じ方法で：<a href="/docs/ja/xiaomi-mimo">Xiaomi MiMo</a>、<a href="/docs/ja/huaweicloud">Huawei Cloud MaaS</a>、<a href="/docs/ja/minimax">MiniMax</a>、<a href="/docs/ja/glm">GLM Coding Plan</a>、<a href="/docs/ja/kimi">Kimi</a>、<a href="/docs/ja/deepseek">DeepSeek</a>、<a href="/docs/ja/qwen">Qwen</a>。エラーは <a href="/docs/ja/troubleshooting">トラブルシューティング</a> へ、または <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> で質問してください。</p>
   </article>

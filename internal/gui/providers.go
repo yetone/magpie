@@ -339,8 +339,9 @@ type providerJSON struct {
 	// a key can carry its own account's balance query, where the
 	// provider's token is another account's (provider.KeyBalanceAuth)
 	KeyBalanceAuth bool `json:"keyBalanceAuth,omitempty"`
-	// a StepFun provider's Step Plan windows, told only to a platform
-	// sign-in: which site's, and whether one is kept
+	// a StepFun provider's Step Plan windows, told to its key or to a
+	// platform sign-in: which site's, whether one is kept, and whether the
+	// key is told them
 	StepPlan *stepPlanJSON `json:"stepPlan,omitempty"`
 	// a Qwen AI platform Token Plan's windows, told only to a sign-in on
 	// the platform: whether magpie has one, and whose
@@ -647,6 +648,9 @@ type stepPlanJSON struct {
 	// Ended: the vendor has ended the kept sign-in, and a new one is asked
 	// for (Baidu Qianfan's alone tells it)
 	Ended bool `json:"ended,omitempty"`
+	// KeyReads: the provider's key is told its Step Plan's windows
+	// (provider.StepPlanByKey), so no sign-in is asked for
+	KeyReads bool `json:"keyReads,omitempty"`
 }
 
 // qianwenPlanJSON: whether magpie has a sign-in to the Qwen AI platform
@@ -1151,13 +1155,13 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		}
 	}
 	if site := provider.StepFunSite(p); site != "" {
-		out.StepPlan = &stepPlanJSON{site, provider.StepFunSignedIn(p.ID), provider.StepFunSignInURL(site), provider.StepFunBookmarklet(), false}
+		out.StepPlan = &stepPlanJSON{site, provider.StepFunSignedIn(p.ID), provider.StepFunSignInURL(site), provider.StepFunBookmarklet(), false, provider.StepPlanByKey(p)}
 	}
 	if provider.QianwenPlan(p) {
 		out.QianwenPlan = &qianwenPlanJSON{provider.QianwenSignedIn(p.ID), provider.QianwenAccount(p.ID)}
 	}
 	if provider.QianfanPlan(p) {
-		out.QianfanPlan = &stepPlanJSON{"", provider.QianfanSignedIn(p.ID), provider.QianfanSignInURL, provider.QianfanBookmarklet(), provider.QianfanEnded(p.ID)}
+		out.QianfanPlan = &stepPlanJSON{"", provider.QianfanSignedIn(p.ID), provider.QianfanSignInURL, provider.QianfanBookmarklet(), provider.QianfanEnded(p.ID), false}
 	}
 	out.Key.Set = p.Key != ""
 	out.Key.Masked = provider.Mask(p.Key)

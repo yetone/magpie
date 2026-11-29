@@ -1994,7 +1994,7 @@ The Step Plan catalogs' chat models are step-5-preview, step-3.7-flash, step-3.5
 ## Balance and Step Plan windows
 
 - **Balance.** : magpie reads `/v1/accounts` with the API key, in yuan on the China site and dollars on the international one.
-- **Step Plan windows.** : the 5-hour and weekly windows and the month's credits are told only to a sign-in on StepFun's platform, not to a key. Sign in on the platform in your own browser, run magpie's bookmarklet on that page, and paste what it copies into magpie. magpie then renews the sign-in and reads the windows itself; it is kept in stepfun-auth.json beside providers.json, readable by you alone. Two providers on one site can be two accounts, each with its own windows.
+- **Step Plan windows.** : a Step Plan key is told its plan by StepFun's usage API (`GET /step_plan/v1/usage`), so with the key added the Usage page shows the plan, its credits used and left, and when they run out, with nothing to sign in to. A plan whose windows the API doesn't tell in a form magpie reads (the old Coding Plan's 5-hour and weekly windows) is read through a sign-in on StepFun's platform instead: sign in in your own browser, run magpie's bookmarklet on that page, and paste what it copies into magpie. magpie then renews the sign-in itself; it is kept in stepfun-auth.json beside providers.json, readable by you alone.
 
 ## In each agent
 
@@ -2017,9 +2017,9 @@ A Step Plan key works only at the endpoints under step_plan; pay as you go's /v1
 
 Yes. StepFun has no Responses endpoint, so magpie converts Codex's requests to Chat Completions. Run magpie codex stepfun/step-3.7-flash.
 
-### Can magpie show the Step Plan's 5-hour and weekly windows?
+### Can magpie show what is left of my Step Plan?
 
-Yes, once the platform's sign-in is brought over: sign in on platform.stepfun.ai or .com in your browser, run magpie's bookmarklet and paste what it copies into magpie. The balance needs only the key.
+Yes. With a Step Plan key added, magpie reads the plan from StepFun's usage API with that key: the plan's name, the credits used and left, and when they run out. A plan the API doesn't tell fully is read through the platform's sign-in, brought over with magpie's bookmarklet. The balance needs only the key.
 
 The same for other providers: [Xiaomi MiMo](https://usemagpie.ai/docs/xiaomi-mimo), [Huawei Cloud MaaS](https://usemagpie.ai/docs/huaweicloud), [MiniMax](https://usemagpie.ai/docs/minimax), [GLM Coding Plan](https://usemagpie.ai/docs/glm), [Kimi](https://usemagpie.ai/docs/kimi), [DeepSeek](https://usemagpie.ai/docs/deepseek), [Qwen](https://usemagpie.ai/docs/qwen). Hit an error? See [troubleshooting](https://usemagpie.ai/docs/troubleshooting), or ask on [Discord](https://discord.gg/vGSnD3ZKQF).
 

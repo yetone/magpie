@@ -116,12 +116,16 @@ func TestAccountPlanKeyAllowance(t *testing.T) {
 	waitRead(t)
 }
 
-// A StepFun key is weighed by its Step Plan's windows, read with
-// magpie's sign-in; one not signed in is no windows, not an error.
+// A StepFun key is weighed by its Step Plan's windows, read with the key
+// or, where its site's API doesn't tell them, with magpie's sign-in; one
+// neither tells is no windows, not an error.
 func TestStepPlanKeyAllowance(t *testing.T) {
 	keyLimitsHome(t)
 	forgetPlanQuotas()
 	t.Cleanup(forgetPlanQuotas)
+	api := newFakeStepPlanAPI(t, "ai")
+	api.status.Store(http.StatusNotFound)
+	api.body.Store(`{"error":{"message":"not found"}}`)
 	f := newFakeStepFun(t, "ai")
 	soon, later := unixText(time.Now().Add(2*time.Hour).Unix()), unixText(time.Now().Add(5*24*time.Hour).Unix())
 	f.rateBody = `{"five_hour_usage_left_rate":0.6,"five_hour_usage_reset_time":"` + soon + `","weekly_usage_left_rate":"0.9","weekly_usage_reset_time":"` + later + `"}`
@@ -144,6 +148,19 @@ func TestStepPlanKeyAllowance(t *testing.T) {
 	a := waitAllowance(t, p, func(Allowance) bool { return true })
 	// 40% of the five hours used, the most of the three
 	if used, _ := a.For("step-3.5-flash", time.Now()); used < 39.9 || used > 40.1 {
+		t.Fatalf("used %v of %+v", used, a)
+	}
+	waitRead(t)
+
+	// told to the key: its credits, sign-in or not
+	if err := SignOutStepFun("stepfun"); err != nil {
+		t.Fatal(err)
+	}
+	api.status.Store(http.StatusOK)
+	api.body.Store(stepPlanUsageDoc)
+	forgetKeyAllowances()
+	a = waitAllowance(t, p, func(a Allowance) bool { used, _ := a.For("step-3.5-flash", time.Now()); return used < 39 })
+	if used, _ := a.For("step-3.5-flash", time.Now()); used < 38.5 || used > 38.6 {
 		t.Fatalf("used %v of %+v", used, a)
 	}
 	waitRead(t)

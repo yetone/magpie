@@ -1,14 +1,27 @@
 package provider
 
-// StepFun's Step Plan: its 5-hour and weekly windows and the month's
-// credits are told only to a sign-in on StepFun's platform (the page at
-// platform.stepfun.ai or .com), not to a key, which is refused there ("api
-// key not permitted for this method"). The user signs in there in their
-// own browser; the session's cookie is HttpOnly and the platform returns
-// to no app, so a bookmarklet of magpie's, run on the signed-in page, asks
-// the platform to renew it as the page does and copies what it gets, and
-// the user pastes that into magpie (SaveStepFunPaste). From then on magpie
-// renews the session and asks the platform itself, as the page does:
+// StepFun's Step Plan: its windows and the month's credits. The plan's own
+// key is told them at
+//
+//	GET https://api.stepfun.com/step_plan/v1/usage
+//
+// with the key as its Bearer (platform.stepfun.com/docs/zh/step-plan/usage;
+// laxtiz on X): the credit buckets left and their total, the plan's name
+// and when it ends, and the plan's windows (stepPlanByKey). That is how a
+// provider on the plan's endpoints with a key is read, with nothing to sign
+// in to.
+//
+// Before StepFun gave that, the windows were told only to a sign-in on its
+// platform (platform.stepfun.ai or .com), not to a key ("api key not
+// permitted for this method"), and that way is kept for what the key
+// can't be told: a provider without a key on the plan's endpoints, a site
+// whose API doesn't answer the query, and windows the query lists in a shape
+// magpie doesn't read. The user signs in there in their own browser; the
+// session's cookie is HttpOnly and the platform returns to no app, so a
+// bookmarklet of magpie's, run on the signed-in page, asks the platform to
+// renew it as the page does and copies what it gets, and the user pastes
+// that into magpie (SaveStepFunPaste). From then on magpie renews the
+// session and asks the platform itself, as the page does:
 //
 //	POST <platform>/passport/proto.api.passport.v1.PassportService/RefreshToken
 //	POST <platform>/api/step.openapi.devcenter.Dashboard/QueryStepPlanRateLimit
@@ -23,6 +36,7 @@ package provider
 // is asked, is the provider's (StepFunSite), never the session's.
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -578,9 +592,271 @@ func readStepPlanStatus(b []byte) (plan string, until *time.Time, renew string) 
 	return plan, until, renew
 }
 
-// stepPlanQuota is the provider's Step Plan as a card, asked with its own
-// sign-in.
+// stepfunAPIs are StepFun's API hosts, by site, which tell a Step Plan
+// key its plan's usage (stepPlanByKey).
+var stepfunAPIs = map[string]string{
+	"ai":  "https://api.stepfun.ai",
+	"com": "https://api.stepfun.com",
+}
+
+// stepPlanByKey is whether p's Step Plan is asked with its key: a StepFun
+// provider at the plan's own endpoints (step_plan/…), with a key, on a
+// site whose API tells the plan's usage. A pay-as-you-go provider isn't
+// asked: its key may have no plan, and a card saying so would be noise.
+func stepPlanByKey(p Provider) bool {
+	if p.Account != nil || p.Key == "" {
+		return false
+	}
+	if _, ok := stepfunAPIs[StepFunSite(p)]; !ok {
+		return false
+	}
+	for _, base := range []string{p.Chat, p.Anthropic, p.Responses} {
+		if strings.Contains(base, "/step_plan") {
+			return true
+		}
+	}
+	return false
+}
+
+// StepPlanByKey is whether the provider's key is told its Step Plan's
+// windows, so the editor asks for no platform sign-in.
+func StepPlanByKey(p Provider) bool { return stepPlanByKey(p) }
+
+// errStepPlanNoQuery is a site's API not answering the usage query (404,
+// 405): the plan is asked the old way, if magpie has a sign-in.
+var errStepPlanNoQuery = errors.New("StepFun's API here doesn't tell a Step Plan's usage")
+
+// stepPlanUsage is the key's reply to GET step_plan/v1/usage, as
+// platform.stepfun.com/docs/zh/step-plan/usage gives it:
+//
+//	{"schema_version":1,"observed_at_ms":1767196800000,"scope":"personal_account",
+//	 "account":{"id":"123456789012345678"},
+//	 "plan":{"state":"known","family":"token","name":"Token-Plus-月付-官方原价",
+//	   "subscription":{"id":"123456","expires_at_ms":1769875200000}},
+//	 "quota":{"state":"known","allowed":true,"reason":null,"windows":[],
+//	   "credit_buckets":[{"type":"subscription","total":"1600000000","remaining":"983000000",
+//	     "used_percent":38.5625,"resets_at_ms":null,"expires_at_ms":1769875200000}]}}
+//
+// Credits are integer strings, times Unix milliseconds.
+type stepPlanUsage struct {
+	Plan struct {
+		State        string `json:"state"`
+		Family       string `json:"family"`
+		Name         string `json:"name"`
+		Subscription struct {
+			ExpiresAt any `json:"expires_at_ms"`
+		} `json:"subscription"`
+	} `json:"plan"`
+	Quota struct {
+		Allowed *bool             `json:"allowed"`
+		Reason  any               `json:"reason"`
+		Windows []json.RawMessage `json:"windows"`
+		Buckets []struct {
+			Type      string `json:"type"`
+			Total     any    `json:"total"`
+			Remaining any    `json:"remaining"`
+			Used      any    `json:"used_percent"`
+			ResetsAt  any    `json:"resets_at_ms"`
+			ExpiresAt any    `json:"expires_at_ms"`
+		} `json:"credit_buckets"`
+	} `json:"quota"`
+}
+
+// readStepPlanUsage reads the usage query's reply into a card's plan,
+// its end and its windows. The credit buckets are one Credits window, the
+// plan's and any refill pack's (加油包) together, as StepFun spends them
+// together, the one ending soonest first: used is what is gone of all of
+// them, its reset the plan's, and when the soonest of what is left runs
+// out its RunsOutAt. With calls not allowed (quota.allowed false) the
+// account is spent, whatever the buckets say. partial is set when the
+// reply lists windows magpie couldn't read: the doc gives no window's
+// fields, so one is read as a credit bucket's are (used_percent,
+// resets_at_ms), with its span from its name or its own length.
+func readStepPlanUsage(b []byte) (plan string, until *time.Time, ws []QuotaWindow, partial bool, err error) {
+	var r stepPlanUsage
+	if err := json.Unmarshal(b, &r); err != nil {
+		return "", nil, nil, false, err
+	}
+	plan = strings.TrimSpace(r.Plan.Name)
+	if t, ok := stepfunTime(r.Plan.Subscription.ExpiresAt); ok {
+		until = &t
+	}
+	for _, raw := range r.Quota.Windows {
+		if w, ok := readStepPlanWindow(raw); ok {
+			ws = append(ws, w)
+		} else {
+			partial = true
+		}
+	}
+	var total, left, runsOut float64
+	var reset, out *time.Time
+	read := false
+	for _, k := range r.Quota.Buckets {
+		t, tok := number(k.Total)
+		l, lok := number(k.Remaining)
+		if !tok || !lok {
+			// a bucket told as a share alone
+			u, uok := number(k.Used)
+			if !uok {
+				continue
+			}
+			t, l = 100, 100-max(0, min(100, u))
+		}
+		read = true
+		l = max(0, min(t, l))
+		total += t
+		left += l
+		if at, ok := stepfunTime(k.ResetsAt); ok && (k.Type == "subscription" || reset == nil) {
+			reset = &at
+		}
+		if at, ok := stepfunTime(k.ExpiresAt); ok && l > 0 {
+			switch {
+			case out == nil || at.Before(*out):
+				out, runsOut = &at, l
+			case at.Equal(*out):
+				runsOut += l
+			}
+		}
+	}
+	if read {
+		w := QuotaWindow{Name: "Credits", Unit: "credits", Amount: total - left, Limit: total, ResetsAt: reset}
+		if total > 0 {
+			w.Used = (total - left) / total * 100
+		} else {
+			w.Used = 100
+		}
+		if out != nil && (reset == nil || out.Before(*reset)) {
+			w.RunsOutAt, w.RunsOut = out, runsOut
+		}
+		ws = append(ws, w)
+	}
+	// an account with no plan running is told so (the owner's, 11-29:
+	// family "none", name and subscription null, no buckets, allowed
+	// false for no_active_subscription): no card's windows, not a refusal
+	why, _ := r.Quota.Reason.(string)
+	if len(ws) == 0 && (r.Plan.Family == "none" || why == "no_active_subscription") {
+		return "", nil, nil, partial, nil
+	}
+	if r.Quota.Allowed != nil && !*r.Quota.Allowed {
+		for i := range ws {
+			if !ws[i].Aside {
+				ws[i].Used = max(ws[i].Used, 100)
+			}
+		}
+		if len(ws) == 0 {
+			return plan, until, nil, partial, fmt.Errorf("StepFun refuses calls on this Step Plan now: %s", cmp.Or(strings.TrimSpace(why), "no reason given"))
+		}
+	}
+	return plan, until, ws, partial, nil
+}
+
+// readStepPlanWindow reads one of quota.windows, which the doc lists
+// without its fields: as a credit bucket is told, what is used as
+// used_percent (or what is left of a total) and its reset as
+// resets_at_ms; its name from its type or name, its span from that name
+// (five_hour, weekly, …) or its own length in seconds or milliseconds.
+func readStepPlanWindow(raw json.RawMessage) (QuotaWindow, bool) {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return QuotaWindow{}, false
+	}
+	var w QuotaWindow
+	if u, ok := number(m["used_percent"]); ok {
+		w.Used = max(0, min(100, u))
+	} else {
+		t, tok := number(m["total"])
+		l, lok := number(m["remaining"])
+		if !tok || !lok || t <= 0 {
+			return QuotaWindow{}, false
+		}
+		w.Used = max(0, min(100, (t-l)/t*100))
+	}
+	if at, ok := stepfunTime(m["resets_at_ms"]); ok {
+		w.ResetsAt = &at
+	}
+	name, _ := m["type"].(string)
+	if n, _ := m["name"].(string); n != "" {
+		name = n
+	}
+	key := strings.ToLower(strings.NewReplacer("-", "_", " ", "_").Replace(name))
+	switch {
+	case strings.Contains(key, "five_hour") || strings.Contains(key, "5_hour") || key == "5h":
+		w.Name, w.Span = "5 hours", 5*time.Hour
+	case strings.Contains(key, "week") || key == "7d":
+		w.Name, w.Span = "7 days", 7*24*time.Hour
+	default:
+		w.Name = cmp.Or(strings.TrimSpace(name), "Window")
+		for _, f := range []struct {
+			key  string
+			unit time.Duration
+		}{{"window_ms", time.Millisecond}, {"duration_ms", time.Millisecond}, {"window_seconds", time.Second}, {"duration_seconds", time.Second}} {
+			if n, ok := number(m[f.key]); ok && n > 0 {
+				w.Span = time.Duration(n) * f.unit
+				break
+			}
+		}
+	}
+	return w, true
+}
+
+// stepPlanKeyQuota asks the plan's usage with the provider's key.
+func stepPlanKeyQuota(ctx context.Context, p Provider) (plan string, until *time.Time, ws []QuotaWindow, partial bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, stepfunAPIs[StepFunSite(p)]+"/step_plan/v1/usage", nil)
+	if err != nil {
+		return "", nil, nil, false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+p.Key)
+	req.Header.Set("Accept", "application/json")
+	res, err := Keyed(http.DefaultClient).Do(req)
+	if err != nil {
+		return "", nil, nil, false, err
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	switch {
+	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusMethodNotAllowed:
+		return "", nil, nil, false, errStepPlanNoQuery
+	case res.StatusCode == http.StatusUnauthorized:
+		return "", nil, nil, false, fmt.Errorf("StepFun didn't take this key (%s): it was deleted, or is mistyped; paste a current one in the provider's settings", vendorSaid(b, res.Status))
+	case res.StatusCode >= 300:
+		return "", nil, nil, false, errors.New(vendorSaid(b, res.Status))
+	}
+	return readStepPlanUsage(b)
+}
+
+// stepPlanQuota is the provider's Step Plan as a card: asked with its key
+// (stepPlanByKey), and with its own sign-in when the key can't be told it
+// all and magpie has one.
 func stepPlanQuota(ctx context.Context, p Provider) SubscriptionQuota {
+	q := SubscriptionQuota{Provider: p.ID, Name: p.Name, Icon: p.Icon, Windows: []QuotaWindow{}}
+	if stepPlanByKey(p) {
+		plan, until, ws, partial, err := stepPlanKeyQuota(ctx, p)
+		if (err != nil || partial) && StepFunSignedIn(p.ID) {
+			return stepPlanSessionQuota(ctx, p)
+		}
+		if err != nil {
+			q.Error = err.Error()
+			if errors.Is(err, errStepPlanNoQuery) {
+				q.Error = "StepFun didn't tell this key its Step Plan: sign in to StepFun in the provider's settings"
+			}
+			return q
+		}
+		q.Plan, q.Until = plan, until
+		q.Windows = append(q.Windows, ws...)
+		switch {
+		case len(q.Windows) == 0 && q.Plan == "":
+			q.Error = "this StepFun account has no Step Plan"
+		case q.Plan == "":
+			q.Plan = "Step Plan"
+		}
+		return q
+	}
+	return stepPlanSessionQuota(ctx, p)
+}
+
+// stepPlanSessionQuota is the provider's Step Plan as a card, asked with
+// its own sign-in.
+func stepPlanSessionQuota(ctx context.Context, p Provider) SubscriptionQuota {
 	site := StepFunSite(p)
 	q := SubscriptionQuota{Provider: p.ID, Name: p.Name, Icon: p.Icon, Windows: []QuotaWindow{}}
 	var raw json.RawMessage
@@ -607,8 +883,14 @@ func stepPlanQuota(ctx context.Context, p Provider) SubscriptionQuota {
 	return q
 }
 
-// stepPlanQuotas is a card for each StepFun provider in use that magpie
-// has a sign-in for: one per provider, not per site, as two on one site
+// stepPlanReadable is whether magpie can read p's Step Plan: with its key,
+// or with a sign-in of its own.
+func stepPlanReadable(p Provider) bool {
+	return StepFunSite(p) != "" && (stepPlanByKey(p) || StepFunSignedIn(p.ID))
+}
+
+// stepPlanQuotas is a card for each StepFun provider in use whose plan
+// magpie can read: one per provider, not per site, as two on one site
 // can be two accounts (#2384).
 func stepPlanQuotas(ctx context.Context) []SubscriptionQuota {
 	var jobs []Provider
@@ -616,7 +898,7 @@ func stepPlanQuotas(ctx context.Context) []SubscriptionQuota {
 		if p.Hidden || p.Off {
 			continue
 		}
-		if StepFunSite(p) == "" || !wantsCard(ctx, p.ID, "") || !StepFunSignedIn(p.ID) {
+		if StepFunSite(p) == "" || !wantsCard(ctx, p.ID, "") || !stepPlanReadable(p) {
 			continue
 		}
 		jobs = append(jobs, p)

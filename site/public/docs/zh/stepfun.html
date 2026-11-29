@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>阶跃星辰 Step Plan 接入 Claude Code、Codex、OpenCode：Step 5 用在任意 Agent · magpie</title>
-<meta name="description" content="在 magpie 里添加阶跃星辰（StepFun）的 Step Plan 或按量付费 Key，让 Claude Code、Codex、Gemini CLI、OpenCode 用上 step-5-preview、step-3.7-flash：国内站和国际站的接口地址、Step Plan Key 为什么只能用在 step_plan 地址上，以及 5 小时和每周额度怎么在 magpie 里看。">
+<meta name="description" content="在 magpie 里添加阶跃星辰（StepFun）的 Step Plan 或按量付费 Key，让 Claude Code、Codex、Gemini CLI、OpenCode 用上 step-5-preview、step-3.7-flash：国内站和国际站的接口地址、Step Plan Key 为什么只能用在 step_plan 地址上，以及 Step Plan 的积分怎么在 magpie 里看。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="阶跃星辰 Step Plan 接入 Claude Code 和 Codex">
-<meta property="og:description" content="在 magpie 里添加阶跃星辰（StepFun）的 Step Plan 或按量付费 Key，让 Claude Code、Codex、Gemini CLI、OpenCode 用上 step-5-preview、step-3.7-flash：国内站和国际站的接口地址、Step Plan Key 为什么只能用在 step_plan 地址上，以及 5 小时和每周额度怎么在 magpie 里看。">
+<meta property="og:description" content="在 magpie 里添加阶跃星辰（StepFun）的 Step Plan 或按量付费 Key，让 Claude Code、Codex、Gemini CLI、OpenCode 用上 step-5-preview、step-3.7-flash：国内站和国际站的接口地址、Step Plan Key 为什么只能用在 step_plan 地址上，以及 Step Plan 的积分怎么在 magpie 里看。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/stepfun">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "阶跃星辰 Step Plan 接入 Claude Code 和 Codex",
-   "description": "在 magpie 里添加阶跃星辰（StepFun）的 Step Plan 或按量付费 Key，让 Claude Code、Codex、Gemini CLI、OpenCode 用上 step-5-preview、step-3.7-flash：国内站和国际站的接口地址、Step Plan Key 为什么只能用在 step_plan 地址上，以及 5 小时和每周额度怎么在 magpie 里看。",
+   "description": "在 magpie 里添加阶跃星辰（StepFun）的 Step Plan 或按量付费 Key，让 Claude Code、Codex、Gemini CLI、OpenCode 用上 step-5-preview、step-3.7-flash：国内站和国际站的接口地址、Step Plan Key 为什么只能用在 step_plan 地址上，以及 Step Plan 的积分怎么在 magpie 里看。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/stepfun",
    "about": {
@@ -90,10 +90,10 @@
     },
     {
      "@type": "Question",
-     "name": "在 magpie 里能看到 Step Plan 的 5 小时和每周额度吗？",
+     "name": "在 magpie 里能看到 Step Plan 还剩多少吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能，但要先把开放平台的登录带进 magpie：在浏览器里登录 platform.stepfun.com 或 .ai，运行 magpie 的书签，再把复制的内容粘贴进 magpie。余额只用 Key 就能看到。"
+      "text": "能。添加 Step Plan 的 Key 后，magpie 用这个 Key 从阶跃的用量接口读套餐：套餐名、积分用了多少、还剩多少、什么时候到期。接口没给全的，再通过开放平台的登录来读，用 magpie 的书签带进来。余额只用 Key 就能看到。"
      }
     }
    ]
@@ -208,7 +208,7 @@ magpie opencode stepfun/step-5-preview</pre></div>
     <h2 id="usage"><a class="anchor" href="#usage">余额与 Step Plan 额度</a></h2>
     <ul>
       <li><b>余额</b>：magpie 用 API Key 读 <code>/v1/accounts</code>，国内站显示人民币，国际站显示美元。</li>
-      <li><b>Step Plan 额度</b>：5 小时窗口、每周窗口和当月积分只告诉阶跃开放平台上的登录，不告诉 Key。你在自己的浏览器里登录开放平台，在那个页面运行 magpie 提供的书签，把它复制出来的内容粘贴进 magpie。之后 magpie 自己续期登录并读取额度；登录保存在 providers.json 旁边的 stepfun-auth.json，只有你自己能读。同一站点的两个供应商可以是两个账号，各看各的额度。</li>
+      <li><b>Step Plan 额度</b>：阶跃的用量接口（<code>GET /step_plan/v1/usage</code>）会把套餐告诉 Step Plan 的 Key，所以添加 Key 之后，用量页就显示套餐名、积分用了多少、还剩多少、什么时候到期，不用登录。接口给的窗口 magpie 读不全时（比如旧 Coding Plan 的 5 小时和每周窗口），改用阶跃开放平台上的登录来读：在自己的浏览器里登录开放平台，在那个页面运行 magpie 提供的书签，把复制出来的内容粘贴进 magpie。之后 magpie 自己续期登录；登录保存在 providers.json 旁边的 stepfun-auth.json，只有你自己能读。</li>
     </ul>
 
     <h2 id="agents"><a class="anchor" href="#agents">在各个工具里用</a></h2>
@@ -226,8 +226,8 @@ magpie opencode stepfun/step-5-preview</pre></div>
     <p>Step Plan 的 Key 只能用在 step_plan 下的地址，按量付费的 /v1 会拒绝它。在 magpie 里把 Key 的套餐选成 Step Plan，请求就会发到 /step_plan/v1。</p>
     <h3>阶跃星辰能在 Codex 里用吗？</h3>
     <p>能。阶跃没有 Responses 接口，magpie 把 Codex 的请求转换成 Chat Completions。运行 magpie codex stepfun-cn/step-3.7-flash。</p>
-    <h3>在 magpie 里能看到 Step Plan 的 5 小时和每周额度吗？</h3>
-    <p>能，但要先把开放平台的登录带进 magpie：在浏览器里登录 platform.stepfun.com 或 .ai，运行 magpie 的书签，再把复制的内容粘贴进 magpie。余额只用 Key 就能看到。</p>
+    <h3>在 magpie 里能看到 Step Plan 还剩多少吗？</h3>
+    <p>能。添加 Step Plan 的 Key 后，magpie 用这个 Key 从阶跃的用量接口读套餐：套餐名、积分用了多少、还剩多少、什么时候到期。接口没给全的，再通过开放平台的登录来读，用 magpie 的书签带进来。余额只用 Key 就能看到。</p>
 
     <p style="margin-top:48px">同一套方法用在其他国产模型：<a href="/docs/zh/xiaomi-mimo">小米 MiMo</a>、<a href="/docs/zh/huaweicloud">华为云 MaaS</a>、<a href="/docs/zh/minimax">MiniMax</a>、<a href="/docs/zh/glm">GLM 编程套餐</a>、<a href="/docs/zh/kimi">Kimi</a>、<a href="/docs/zh/deepseek">DeepSeek</a>、<a href="/docs/zh/qwen">通义千问</a>。遇到报错？见 <a href="/docs/zh/troubleshooting">常见错误排查</a>，或到 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 提问。</p>
   </article>

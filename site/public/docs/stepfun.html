@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StepFun Step Plan in Claude Code, Codex and OpenCode: Step 5 in any agent · magpie</title>
-<meta name="description" content="Add a StepFun Step Plan or pay-as-you-go key to magpie and use step-5-preview and step-3.7-flash in Claude Code, Codex, Gemini CLI and OpenCode: the China and international sites&#x27; endpoints, why a Step Plan key works only at step_plan, and the 5-hour and weekly windows in magpie.">
+<meta name="description" content="Add a StepFun Step Plan or pay-as-you-go key to magpie and use step-5-preview and step-3.7-flash in Claude Code, Codex, Gemini CLI and OpenCode: the China and international sites&#x27; endpoints, why a Step Plan key works only at step_plan, and the Step Plan's credits in magpie.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
 <meta property="og:title" content="StepFun Step Plan in Claude Code and Codex">
-<meta property="og:description" content="Add a StepFun Step Plan or pay-as-you-go key to magpie and use step-5-preview and step-3.7-flash in Claude Code, Codex, Gemini CLI and OpenCode: the China and international sites&#x27; endpoints, why a Step Plan key works only at step_plan, and the 5-hour and weekly windows in magpie.">
+<meta property="og:description" content="Add a StepFun Step Plan or pay-as-you-go key to magpie and use step-5-preview and step-3.7-flash in Claude Code, Codex, Gemini CLI and OpenCode: the China and international sites&#x27; endpoints, why a Step Plan key works only at step_plan, and the Step Plan's credits in magpie.">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/stepfun">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   {
    "@type": "TechArticle",
    "headline": "StepFun Step Plan in Claude Code and Codex",
-   "description": "Add a StepFun Step Plan or pay-as-you-go key to magpie and use step-5-preview and step-3.7-flash in Claude Code, Codex, Gemini CLI and OpenCode: the China and international sites' endpoints, why a Step Plan key works only at step_plan, and the 5-hour and weekly windows in magpie.",
+   "description": "Add a StepFun Step Plan or pay-as-you-go key to magpie and use step-5-preview and step-3.7-flash in Claude Code, Codex, Gemini CLI and OpenCode: the China and international sites' endpoints, why a Step Plan key works only at step_plan, and the Step Plan's credits in magpie.",
    "inLanguage": "en",
    "url": "https://usemagpie.ai/docs/stepfun",
    "about": {
@@ -90,10 +90,10 @@
     },
     {
      "@type": "Question",
-     "name": "Can magpie show the Step Plan's 5-hour and weekly windows?",
+     "name": "Can magpie show what is left of my Step Plan?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes, once the platform's sign-in is brought over: sign in on platform.stepfun.ai or .com in your browser, run magpie's bookmarklet and paste what it copies into magpie. The balance needs only the key."
+      "text": "Yes. With a Step Plan key added, magpie reads the plan from StepFun's usage API with that key: the plan's name, the credits used and left, and when they run out. A plan the API doesn't tell fully is read through the platform's sign-in, brought over with magpie's bookmarklet. The balance needs only the key."
      }
     }
    ]
@@ -208,7 +208,7 @@ magpie opencode stepfun/step-5-preview</pre></div>
     <h2 id="usage"><a class="anchor" href="#usage">Balance and Step Plan windows</a></h2>
     <ul>
       <li><b>Balance</b>: magpie reads <code>/v1/accounts</code> with the API key, in yuan on the China site and dollars on the international one.</li>
-      <li><b>Step Plan windows</b>: the 5-hour and weekly windows and the month's credits are told only to a sign-in on StepFun's platform, not to a key. Sign in on the platform in your own browser, run magpie's bookmarklet on that page, and paste what it copies into magpie. magpie then renews the sign-in and reads the windows itself; it is kept in stepfun-auth.json beside providers.json, readable by you alone. Two providers on one site can be two accounts, each with its own windows.</li>
+      <li><b>Step Plan windows</b>: a Step Plan key is told its plan by StepFun's usage API (<code>GET /step_plan/v1/usage</code>), so with the key added the Usage page shows the plan, its credits used and left, and when they run out, with nothing to sign in to. A plan whose windows the API doesn't tell in a form magpie reads (the old Coding Plan's 5-hour and weekly windows) is read through a sign-in on StepFun's platform instead: sign in in your own browser, run magpie's bookmarklet on that page, and paste what it copies into magpie. magpie then renews the sign-in itself; it is kept in stepfun-auth.json beside providers.json, readable by you alone.</li>
     </ul>
 
     <h2 id="agents"><a class="anchor" href="#agents">In each agent</a></h2>
@@ -226,8 +226,8 @@ magpie opencode stepfun/step-5-preview</pre></div>
     <p>A Step Plan key works only at the endpoints under step_plan; pay as you go's /v1 refuses it. Set the key's plan to Step Plan in magpie and requests go to /step_plan/v1.</p>
     <h3>Does StepFun work in Codex?</h3>
     <p>Yes. StepFun has no Responses endpoint, so magpie converts Codex's requests to Chat Completions. Run magpie codex stepfun/step-3.7-flash.</p>
-    <h3>Can magpie show the Step Plan's 5-hour and weekly windows?</h3>
-    <p>Yes, once the platform's sign-in is brought over: sign in on platform.stepfun.ai or .com in your browser, run magpie's bookmarklet and paste what it copies into magpie. The balance needs only the key.</p>
+    <h3>Can magpie show what is left of my Step Plan?</h3>
+    <p>Yes. With a Step Plan key added, magpie reads the plan from StepFun's usage API with that key: the plan's name, the credits used and left, and when they run out. A plan the API doesn't tell fully is read through the platform's sign-in, brought over with magpie's bookmarklet. The balance needs only the key.</p>
 
     <p style="margin-top:48px">The same for other providers: <a href="/docs/xiaomi-mimo">Xiaomi MiMo</a>, <a href="/docs/huaweicloud">Huawei Cloud MaaS</a>, <a href="/docs/minimax">MiniMax</a>, <a href="/docs/glm">GLM Coding Plan</a>, <a href="/docs/kimi">Kimi</a>, <a href="/docs/deepseek">DeepSeek</a>, <a href="/docs/qwen">Qwen</a>. Hit an error? See <a href="/docs/troubleshooting">troubleshooting</a>, or ask on <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>.</p>
   </article>
