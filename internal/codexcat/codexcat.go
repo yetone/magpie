@@ -325,6 +325,9 @@ type model struct {
 	// Keep doesn't carry an old catalog's over
 	MaxContext *int   `json:"max_context_window,omitempty"`
 	Tiers      []tier `json:"service_tiers"`
+	// Older app-server clients, including Lody's Codex adapter, read the
+	// legacy speed names instead of service_tiers (#7104, p1ac4).
+	SpeedTiers []string `json:"additional_speed_tiers,omitempty"`
 	// Without the search, Codex puts every MCP tool's schema (a
 	// ChatGPT sign-in's apps' among them) in every request, 190K
 	// tokens before the first word (#258); with it, they are named in
@@ -443,6 +446,9 @@ func entriesAt(ms []catalog.Model, after int, effort string) []any {
 			// another magpie's model: the tiers it offers its own Codex
 			// (#1234)
 			e.Tiers = namedTiers(own, m.Tiers)
+		}
+		if slices.ContainsFunc(e.Tiers, func(t tier) bool { return t.ID == "priority" }) {
+			e.SpeedTiers = []string{"fast"}
 		}
 		// an OpenAI model: a ChatGPT account's (codex/), or a group one is
 		// in (Fast, see provider.codexListed), or one a provider that seals
