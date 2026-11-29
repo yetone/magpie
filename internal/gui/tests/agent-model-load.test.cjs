@@ -7,8 +7,10 @@
 // has its model's. A model whose accounts differ says the least to the
 // most busy, and for an agent set to one account of the provider
 // (agentAccounts) that account's alone, "@held" (Axel Burks on Discord:
-// each account's load is its own). In Chromium and WebKit, at a wide and a narrow window,
-// in every language. ARTIFACT_DIR keeps screenshots.
+// each account's load is its own). Its title names each account's, a
+// lone account's too ("@each"), as the editor's does; held to one
+// account, that one alone (Axel Burks on Discord). In Chromium and
+// WebKit, at a wide and a narrow window, in every language. ARTIFACT_DIR keeps screenshots.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,7 +26,14 @@ const options = [
   row("Inhouse", "generic", "inhouse/pooled", "Pooled"),
   row("Kimi", "kimi", "kimi/k3", "Kimi K3"),
 ];
-const loads = { "inhouse/glm-5": 87.4, "inhouse/grok-4.7": 130, "inhouse/pooled": [18.2, 60], "kimi/k3": [10, 90], "@held": { codex: { kimi: { "kimi/k3": 90 } } } };
+const loads = {
+  "inhouse/glm-5": 87.4, "inhouse/grok-4.7": 130, "inhouse/pooled": [18.2, 60], "kimi/k3": [10, 90],
+  "@each": { "inhouse/glm-5": [{ user: "one@example.com", load: 87.4 }], "inhouse/pooled": [{ user: "work@example.com", load: 60 }, { user: "home@example.com", load: 18.2 }], "kimi/k3": [{ user: "a@kimi.test", load: 10 }, { user: "b@kimi.test", load: 90 }] },
+  "@held": { codex: { kimi: { "kimi/k3": 90, "@each": { "kimi/k3": [{ user: "b@kimi.test", load: 90 }] } } } },
+};
+// an account's line in the title, as each language writes "{label}: {value}"
+const sep = { en: ": ", zh: "：", "zh-TW": "：", ja: "：", de: ": " };
+const lines = (lang, l) => l.map(([u, n]) => "\n" + u + sep[lang] + n + "%").join("");
 const said = {
   en: "87% busy now, as its plugin says",
   zh: "插件报告当前负载 87%",
@@ -81,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             return { text: tag.textContent, title: tag.title, inside: new Function("return " + inside)()(tag, b), shown: b.querySelector(".v").getBoundingClientRect().width > 0 };
           }, inside.toString());
           assert.equal(f.text, "87%");
-          assert.equal(f.title, said[lang]);
+          assert.equal(f.title, said[lang] + lines(lang, [["one@example.com", 87]]));
           assert(f.inside, "the load sits inside the model's button");
           assert(f.shown, "the model's name still shows beside it");
           if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `agent-load-row-${engine}-${width}-${lang}.png`) });
@@ -100,12 +109,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           }, inside.toString());
           const by = Object.fromEntries(rows.map((r) => [r.name, r]));
           assert.equal(by["GLM-5"].tag, "87%");
-          assert.equal(by["GLM-5"].title, said[lang]);
+          assert.equal(by["GLM-5"].title, said[lang] + lines(lang, [["one@example.com", 87]]));
           assert.equal(by["Grok 4.7 (256K)"].tag, "130%", "a model@size has its model's load");
           assert.equal(by.Quiet.tag, "", "no load reported, nothing said");
           assert.equal(by.Pooled.tag, "18–60%", "accounts that differ: the least to the most busy");
-          assert.equal(by.Pooled.title, spanSaid[lang]);
+          assert.equal(by.Pooled.title, spanSaid[lang] + lines(lang, [["work@example.com", 60], ["home@example.com", 18]]));
           assert.equal(by["Kimi K3"].tag, "90%", "an agent held to one account: that account's");
+          assert.equal(by["Kimi K3"].title, said[lang].replace("87", "90") + lines(lang, [["b@kimi.test", 90]]), "held: its account alone");
           assert(rows.every((r) => r.inside), `each load inside its row: ${JSON.stringify(rows)}`);
           if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `agent-load-menu-${engine}-${width}-${lang}.png`) });
           // read once for the row and the picker both, not again at the open

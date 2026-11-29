@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,6 +105,12 @@ func TestModelLoadSpansOverAccounts(t *testing.T) {
 	if v, ok := got["acme/b"].(float64); !ok || v != 70 {
 		t.Fatalf("/api/model-loads acme/b = %#v; want 70", got["acme/b"])
 	}
+	// each account's by the same refs, for the Agents page's and the
+	// picker's title (Axel Burks on Discord), a lone account's too
+	each, _ := got["@each"].(map[string][]AccountLoad)
+	if !slices.Equal(each["acme/a"], []AccountLoad{{User: one, Load: 50}, {User: two, Load: 10}}) || !slices.Equal(each["acme/b"], []AccountLoad{{User: one, Load: 70}}) {
+		t.Fatalf("/api/model-loads @each = %#v; want acme/a %s 50 and %s 10, acme/b %s 70", got["@each"], one, two, one)
+	}
 	if _, ok := got["@held"]; ok {
 		t.Fatalf("@held with no agent held: %#v", got["@held"])
 	}
@@ -154,6 +161,11 @@ func TestModelLoadsHeldAgent(t *testing.T) {
 	}
 	if v, ok := held["claude"]["acme"]["acme/a"].(float64); !ok || v != 10 {
 		t.Fatalf("claude's acme/a = %#v; want two's 10", held["claude"]["acme"])
+	}
+	// its title names the account it is held to, that one alone
+	two := acmeUser(t, "acme#2")
+	if each, _ := held["claude"]["acme"]["@each"].(map[string][]AccountLoad); !slices.Equal(each["acme/a"], []AccountLoad{{User: two, Load: 10}}) {
+		t.Fatalf("claude's acme @each = %#v; want %s's 10 alone", held["claude"]["acme"]["@each"], two)
 	}
 	if _, ok := held["codex"]; ok {
 		t.Fatal("an agent not held has a figure of its own")

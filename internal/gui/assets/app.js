@@ -549,7 +549,7 @@ function renderAgents() {
       if (f.menu) b.title = f.options.map((o) => `${o.label}: ${o.note}`).join("\n");
       b.append(el("span", "v" + (f.value || f.custom ? "" : " empty"), shown));
       if (f.value && opt?.fast) b.append(fastTag(opt.ultra));
-      if (f.value && opt?.ref) { b.dataset.ref = opt.ref; b.dataset.agent = a.id || ""; if (opt.tag) b.append(modelTag(opt.tag)); const g = loadTag(loadOf(opt.ref, a.id)); if (g) b.append(g); }
+      if (f.value && opt?.ref) { b.dataset.ref = opt.ref; b.dataset.agent = a.id || ""; if (opt.tag) b.append(modelTag(opt.tag)); const g = loadTag(...loadOf(opt.ref, a.id)); if (g) b.append(g); }
       const c = el("span", "chev");
       c.append(svg(CHEV, 11, 1.7));
       b.append(c);
@@ -5463,8 +5463,8 @@ function rateTag(rate = 0, was = 0) {
 
 // loadTag: how busy its plugin says the model is now (magpie.load), n a
 // percent, or [least, most] over the accounts that serve it when they
-// differ (Axel Burks on Discord); each, where the editor has it, names
-// every account's in the title
+// differ (Axel Burks on Discord); each (models[].loads, or
+// /api/model-loads' @each) names every account's in the title
 function loadTag(n, each) {
   if (n == null) return null;
   const [lo, hi = lo] = [n].flat().map(Math.round), one = lo === hi;
@@ -5586,18 +5586,20 @@ function readLoads(rows) {
     modelLoads = l;
     for (const b of $$(".field[data-ref]")) {
       b.querySelector(".load")?.remove();
-      const g = loadTag(loadOf(b.dataset.ref, b.dataset.agent));
+      const g = loadTag(...loadOf(b.dataset.ref, b.dataset.agent));
       if (g) b.insertBefore(g, b.querySelector(".chev"));
     }
     if (pick?.modelPicker) { const o = pick.items?.[pick.cursor]; filter(o && ((x) => x === o)); }
   }).catch(() => { loadsRead = 0; });
 }
-// loadOf: ref's load, a model@size's its model's; for an agent set to
-// one account of the provider (agentAccounts), that account's alone
+// loadOf: ref's load and each account's ("@each"), a model@size's its
+// model's; for an agent set to one account of the provider
+// (agentAccounts), that account's alone
 function loadOf(ref, agent) {
-  const k = (ref || "").toLowerCase(), at = k.lastIndexOf("@");
-  const loads = modelLoads["@held"]?.[(agent || "").toLowerCase()]?.[k.slice(0, k.indexOf("/"))] || modelLoads;
-  return loads[k] ?? (at > k.indexOf("/") + 1 ? loads[k.slice(0, at)] : null);
+  let k = (ref || "").toLowerCase();
+  const at = k.lastIndexOf("@"), loads = modelLoads["@held"]?.[(agent || "").toLowerCase()]?.[k.slice(0, k.indexOf("/"))] || modelLoads;
+  if (loads[k] == null && at > k.indexOf("/") + 1) k = k.slice(0, at);
+  return [loads[k], loads["@each"]?.[k]];
 }
 
 // groupHead: a picker section's header; the agent's own models' says whose
@@ -5641,7 +5643,7 @@ function renderList() {
     const speed = pick.modelPicker && speedTag(o);
     if (speed) words.append(speed);
     if (pick.modelPicker && o.tag) words.append(modelTag(o.tag));
-    const busy = pick.modelPicker && loadTag(loadOf(o.ref, pick.agent?.id));
+    const busy = pick.modelPicker && loadTag(...loadOf(o.ref, pick.agent?.id));
     if (busy) words.append(busy);
     // an Aside account's note: its e-mail (as is), then magpie's words
     let note = o.note && o.note !== (o.label || o.value) ? (own ? t(o.note) : asideAccount(pick.agent, pick.field) ? o.note.split(" · ").map((w) => t(w)).join(" · ") : o.note) : "";
