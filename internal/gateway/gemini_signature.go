@@ -184,6 +184,110 @@ func googleExtra(sig string) map[string]any {
 	return map[string]any{"google": map[string]any{"thought_signature": sig}}
 }
 
+// Gemini's signature on its text (KTextSig) has no call id to ride in. A
+// Chat client is given it as an entry of the reply's reasoning_details,
+// the field OpenRouter's clients keep and send back with the turn (pi-ai's
+// openai-completions keeps the list and replays it for the same model; it
+// never reads extra_content): an encrypted entry whose data is magpie's
+// mark, as signedID writes it after an id, so it refers to the kept
+// signature rather than carrying several KB of it. Read back (readChat),
+// it goes on the turn's text, and to Gemini as that text's
+// thoughtSignature. data without the mark (OpenRouter's own, another
+// gateway's) is no signature of magpie's and is never sent to Google. A
+// thought part's signature isn't carried: magpie never sends thinking
+// back to Google with one, and Gemini 3 signs the last part, a text or a
+// call, not the thought before it.
+
+// textSigFormat is the format of a text signature's reasoning_details
+// entry: OpenRouter's name for Gemini's thought signatures.
+const textSigFormat = "google-gemini-v1"
+
+// textSigDetail is the reasoning_details entry carrying a text's
+// signature, index its place in the list.
+func textSigDetail(sig string, index int) map[string]any {
+	return map[string]any{"type": "reasoning.encrypted", "data": strings.TrimPrefix(signedID("x", sig), "x"),
+		"format": textSigFormat, "index": index}
+}
+
+// sigCarrier says whether a reasoning_details entry's data is magpie's
+// mark, whether or not the signature it refers to is still kept.
+func sigCarrier(data string) bool {
+	return strings.HasPrefix(data, sigMark)
+}
+
+// carriedSignature is the signature a reasoning_details entry's data
+// refers to (textSigDetail): "" for data magpie didn't write, or a
+// signature it no longer has.
+func carriedSignature(data string) string {
+	if !sigCarrier(data) {
+		return ""
+	}
+	if own, sig := unsignedID("x" + data); own == "x" {
+		return sig
+	}
+	return ""
+}
+
+// textSignature is the text signature a message's reasoning_details
+// carries (textSigDetail), the last if more than one.
+func textSignature(details json.RawMessage) string {
+	if len(details) == 0 || !bytes.Contains(details, []byte(sigMark)) {
+		return ""
+	}
+	var list []struct {
+		Type string `json:"type"`
+		Data string `json:"data"`
+	}
+	if json.Unmarshal(details, &list) != nil {
+		return ""
+	}
+	sig := ""
+	for _, d := range list {
+		if d.Type != "reasoning.encrypted" {
+			continue
+		}
+		if s := carriedSignature(d.Data); s != "" {
+			sig = s
+		}
+	}
+	return sig
+}
+
+// withoutSigCarriers is a message's reasoning_details with magpie's text
+// signature entries left out, nil when none is left, and whether one was:
+// they are magpie's own, and go to no upstream as they are.
+func withoutSigCarriers(details json.RawMessage) (json.RawMessage, bool) {
+	if len(details) == 0 || !bytes.Contains(details, []byte(sigMark)) {
+		return details, false
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(details, &list) != nil {
+		return details, false
+	}
+	kept := list[:0:0]
+	for _, raw := range list {
+		var d struct {
+			Type string `json:"type"`
+			Data string `json:"data"`
+		}
+		if json.Unmarshal(raw, &d) == nil && d.Type == "reasoning.encrypted" && sigCarrier(d.Data) {
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	if len(kept) == len(list) {
+		return details, false
+	}
+	if len(kept) == 0 {
+		return nil, true
+	}
+	out, err := marshalPlain(kept)
+	if err != nil {
+		return details, false
+	}
+	return out, true
+}
+
 // chatCallSignatures is a Chat request relayed as it is to provider by
 // with the signatures off its call ids: for Gemini (gemini) each call has
 // its own in extra_content, or skip_thought_signature_validator in a turn
@@ -191,13 +295,26 @@ func googleExtra(sig string) map[string]any {
 // a call it signed itself (signerOf) with its signature in extra_content.
 // A signature another provider gave (foreignSignature) goes to none, nor
 // does any when keep is false (signatureRefused: asked again without).
+// A text's signature magpie gave in reasoning_details (textSigDetail) goes
+// to no upstream: Google's OpenAI-compatible API documents no place for
+// one, and to any other it is no reasoning of its own.
 func chatCallSignatures(body []byte, gemini bool, by string, keep bool) []byte {
 	signed := bodyHas(body, sigMark)
 	if !signed && !(gemini && bodyHas(body, `"tool_calls"`)) {
 		return body
 	}
-	return editMessages(body, []string{"tool_calls", "tool_call_id"}, func(m map[string]json.RawMessage) bool {
+	return editMessages(body, []string{"tool_calls", "tool_call_id", "reasoning_details"}, func(m map[string]json.RawMessage) bool {
 		changed := false
+		if raw, ok := m["reasoning_details"]; ok {
+			if rest, had := withoutSigCarriers(raw); had {
+				if rest == nil {
+					delete(m, "reasoning_details")
+				} else {
+					m["reasoning_details"] = rest
+				}
+				changed = true
+			}
+		}
 		if raw, ok := m["tool_call_id"]; ok {
 			var id string
 			if json.Unmarshal(raw, &id) == nil {

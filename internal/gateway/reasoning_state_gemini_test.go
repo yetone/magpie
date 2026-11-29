@@ -142,8 +142,11 @@ func TestGeminiReplyKeepsSignatures(t *testing.T) {
 
 // Another API's client on a Google account is given the call's signature
 // in its id, as on chat (#687), and it goes back to Google on the next
-// turn; the text's goes to no one else.
+// turn. The text's goes to no Messages or Responses client, and to a Chat
+// client only as magpie's reference in reasoning_details (textSigDetail),
+// never the signature itself.
 func TestGeminiCallSignatureRidesInTheID(t *testing.T) {
+	fresh(t)
 	out := translateWhole(t, provider.CodeAssist, provider.Chat, geminiCallStream...)
 	msg := out["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)
 	calls := msg["tool_calls"].([]any)
@@ -171,5 +174,183 @@ func TestGeminiCallSignatureRidesInTheID(t *testing.T) {
 		if !bytes.Contains(b, []byte("AA100 is on time.")) {
 			t.Fatalf("%s client lost the text: %s", from, b)
 		}
+		if carries := bytes.Contains(b, []byte(sigMark)) || bytes.Contains(s, []byte(sigMark)); carries != (from == provider.Chat) {
+			t.Fatalf("%s client given a reference to the text's signature: %v\n%s\n%s", from, carries, b, s)
+		}
+	}
+}
+
+// chatSigDetails are the reasoning_details entries a Chat client was
+// given, streamed (its chunks) or whole.
+func chatSigDetails(t *testing.T, msgs ...map[string]any) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, m := range msgs {
+		choices, _ := m["choices"].([]any)
+		for _, c := range choices {
+			for _, k := range []string{"delta", "message"} {
+				msg, _ := c.(map[string]any)[k].(map[string]any)
+				list, _ := msg["reasoning_details"].([]any)
+				for _, d := range list {
+					out = append(out, d.(map[string]any))
+				}
+			}
+		}
+	}
+	return out
+}
+
+// chatTurnWith is a Chat client's next request after a Gemini reply,
+// the assistant turn as pi-ai's openai-completions sends it back: the
+// text, and the reasoning_details it kept in place of reasoning_content.
+func chatTurnWith(text, details string) string {
+	return `{"model":"gemini-3-pro-preview","stream":true,"messages":[
+		{"role":"user","content":"Check flight AA100."},
+		{"role":"assistant","content":` + strconvQuote(text) + `,"reasoning_details":` + details + `},
+		{"role":"user","content":"Thanks!"}]}`
+}
+
+// sentTextSig is the thoughtSignature on the model turn's text a Code
+// Assist request carries, and whether it had a text part.
+func sentTextSig(t *testing.T, req *Request) (string, bool) {
+	t.Helper()
+	var ca struct {
+		Request struct {
+			Contents []struct {
+				Role  string           `json:"role"`
+				Parts []map[string]any `json:"parts"`
+			} `json:"contents"`
+		} `json:"request"`
+	}
+	b := buildCodeAssist(req, "gemini-3-pro-preview", "gemini")
+	if err := json.Unmarshal(b, &ca); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range ca.Request.Contents {
+		if c.Role != "model" {
+			continue
+		}
+		for _, p := range c.Parts {
+			if _, ok := p["text"]; ok {
+				sig, _ := p["thoughtSignature"].(string)
+				return sig, true
+			}
+		}
+	}
+	return "", false
+}
+
+// A Chat client on a Google account (pi, mu and stepcode reach Gemini
+// over chat completions) is given Gemini's signature on its text in
+// reasoning_details, streamed or whole, the entry pi-ai keeps and sends
+// back with the turn; it goes back to Gemini on that text (XYenon, #3282).
+// Before, the Chat encoder dropped it, and the turn went back unsigned.
+func TestGeminiTextSignatureThroughChat(t *testing.T) {
+	fresh(t)
+	for _, whole := range []bool{false, true} {
+		var details []map[string]any
+		if whole {
+			details = chatSigDetails(t, translateWhole(t, provider.CodeAssist, provider.Chat, geminiTextStream...))
+		} else {
+			details = chatSigDetails(t, translateStream(t, provider.CodeAssist, provider.Chat, geminiTextStream...)...)
+		}
+		if len(details) != 1 {
+			t.Fatalf("whole=%v: reasoning_details %v", whole, details)
+		}
+		d := details[0]
+		data, _ := d["data"].(string)
+		// the shape pi-ai's isOpenAIReasoningDetail keeps, and magpie's
+		// reference in place of the signature's own bytes
+		if d["type"] != "reasoning.encrypted" || d["format"] != textSigFormat || d["index"] != float64(0) ||
+			!strings.HasPrefix(data, sigMark+sigKept) || strings.Contains(data, gSigText) {
+			t.Fatalf("whole=%v: entry %v", whole, d)
+		}
+		if got := carriedSignature(data); got != gSigText {
+			t.Fatalf("whole=%v: the entry refers to %q", whole, got)
+		}
+		raw, _ := json.Marshal(details)
+		req, err := parse(provider.Chat, []byte(chatTurnWith("AA100 is on time.", string(raw))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sig, ok := sentTextSig(t, req); !ok || sig != gSigText {
+			t.Fatalf("whole=%v: Code Assist was sent the text with %q (%v)", whole, sig, ok)
+		}
+		gemini, err := build(provider.Gemini, req, "gemini-3-pro-preview", "generativelanguage.googleapis.com", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(gemini, []byte(`"text":"AA100 is on time.","thoughtSignature":"`+gSigText+`"`)) {
+			t.Fatalf("whole=%v: Gemini API was sent %s", whole, gemini)
+		}
+		// a client that kept the entry but no text: the signature on a
+		// text of its own
+		req, err = parse(provider.Chat, []byte(chatTurnWith("", string(raw))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sig, ok := sentTextSig(t, req); !ok || sig != gSigText {
+			t.Fatalf("whole=%v: with no text, Code Assist was sent %q (%v)", whole, sig, ok)
+		}
+	}
+}
+
+// What isn't magpie's own signature for this provider never reaches
+// Google from reasoning_details: another provider's (ownSignatures, as on
+// calls), OpenRouter's raw entry, a reference magpie no longer has. And a
+// request relayed as it is goes to no upstream with magpie's entries,
+// Google's OpenAI-compatible API included; another vendor's are kept.
+func TestGeminiTextSignatureOnlyItsOwn(t *testing.T) {
+	fresh(t)
+	entry := textSigDetail(gSigText, 0)
+	raw, _ := json.Marshal([]any{entry})
+	noteSigner(gSigText, "google-vertex")
+	req, err := parse(provider.Chat, []byte(chatTurnWith("AA100 is on time.", string(raw))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sig, _ := sentTextSig(t, ownSignatures(req, "google-vertex")); sig != gSigText {
+		t.Errorf("its own provider was sent %q", sig)
+	}
+	if sig, _ := sentTextSig(t, ownSignatures(req, "google-aistudio-paid")); sig != "" {
+		t.Errorf("another provider was sent Vertex AI's signature %q", sig)
+	}
+	if r, had := withoutSignatures(req); !had {
+		t.Error("asked again without signatures, the text's stayed")
+	} else if sig, _ := sentTextSig(t, r); sig != "" {
+		t.Errorf("asked again without signatures, sent %q", sig)
+	}
+
+	openRouter := `{"type":"reasoning.encrypted","data":"` + gSigText + `","format":"google-gemini-v1","index":0}`
+	for name, details := range map[string]string{
+		"OpenRouter's": `[` + openRouter + `]`,
+		"stale":        `[{"type":"reasoning.encrypted","data":"` + sigMark + sigKept + `16` + sigEnd + `AAAAAAAAAAAAAAAA","format":"google-gemini-v1","index":0}]`,
+		"as text":      `[{"type":"reasoning.text","text":"` + sigMark + sigKept + `16` + sigEnd + `x"}]`,
+	} {
+		req, err := parse(provider.Chat, []byte(chatTurnWith("AA100 is on time.", details)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sig, _ := sentTextSig(t, req); sig != "" {
+			t.Errorf("%s entry went to Google as %q", name, sig)
+		}
+	}
+
+	both := []byte(chatTurnWith("AA100 is on time.", `[`+openRouter+`,`+string(raw[1:])))
+	only := []byte(chatTurnWith("AA100 is on time.", string(raw)))
+	for _, gemini := range []bool{true, false} {
+		got := chatCallSignatures(both, gemini, "google", true)
+		if bytes.Contains(got, []byte(sigMark)) || !bytes.Contains(got, []byte(`"data":"`+gSigText+`"`)) {
+			t.Errorf("gemini=%v: relayed as %s", gemini, got)
+		}
+		got = chatCallSignatures(only, gemini, "google", true)
+		if bytes.Contains(got, []byte(sigMark)) || bytes.Contains(got, []byte("reasoning_details")) {
+			t.Errorf("gemini=%v: relayed as %s", gemini, got)
+		}
+	}
+	// a body with none of magpie's comes back byte for byte
+	plain := []byte(chatTurnWith("AA100 is on time.", `[`+openRouter+`]`))
+	if got := chatCallSignatures(plain, false, "openrouter", true); !bytes.Equal(got, plain) {
+		t.Errorf("another vendor's reasoning_details changed: %s", got)
 	}
 }
