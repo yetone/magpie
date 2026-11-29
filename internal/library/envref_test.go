@@ -3,6 +3,8 @@ package library
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -386,5 +388,104 @@ func TestDshRefRoundTrip(t *testing.T) {
 		if s, ok := dshUnref(e); ok {
 			t.Errorf("%s read as %q", e, s)
 		}
+	}
+}
+
+// With the MCP router on, a server it carries is dialed by magpie, which
+// expands its ${NAME} there: an agent that reads no reference in its own
+// file is given it all the same (#1250). One kept direct is each agent's
+// own entry, and is refused as before.
+func TestEnvRefsThroughHub(t *testing.T) {
+	antigravity(t)
+	t.Setenv("DOCS_TOKEN", "routertestsecretvalue")
+	headers := make(chan string, 8)
+	handler := mcpHandler(t, false, new(http.Header))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			select {
+			case headers <- r.Header.Get("Authorization"):
+			default:
+			}
+		}
+		handler(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(hubStopAll)
+	ok(t)(SetMCPHub(true))
+	defer func() { ok(t)(SetMCPHub(false)) }()
+	s := Server{Name: "docs", Transport: "http", URL: srv.URL,
+		Headers: map[string]string{"Authorization": "Bearer ${DOCS_TOKEN}"}}
+	ok(t)(SaveServer("", s))
+	// agy reads no ${NAME}: its own entry for the server can't be written
+	if err := targetByID("agy").MCP.supports(&s); !errors.Is(err, errNoEnvRef) {
+		t.Fatalf("agy took the server itself: %v", err)
+	}
+	// the router carries it, so Turn all on gives it rather than leaving it out
+	ok(t)(EveryServerAgents([]string{"agy"}, true))
+	if l, err := load(); err != nil || !slices.Contains(l.server("docs").Agents, "agy") {
+		t.Fatalf("Turn all on left agy out: %v", err)
+	}
+	if got := hubNames((theHub{}).Tools(t.Context(), "agy")); !slices.Equal(got, []string{"docs/a", "docs/b"}) {
+		t.Fatalf("agy's router tools: %v", got)
+	}
+	select {
+	case got := <-headers:
+		if got != "Bearer routertestsecretvalue" {
+			t.Fatal("the router did not expand its header in memory")
+		}
+	default:
+		t.Fatal("the router did not reach the server")
+	}
+	entry := read(t, targetByID("agy").MCP.Path)
+	if !strings.Contains(entry, "/mcp/magpie/hub/agy") || strings.Contains(entry, "DOCS_TOKEN") || strings.Contains(entry, "routertestsecretvalue") {
+		t.Fatal("agy did not get only the router entry")
+	}
+	l, err := load()
+	if err != nil || l.server("docs").Headers["Authorization"] != "Bearer ${DOCS_TOKEN}" {
+		t.Fatal("dialing rewrote the library's reference")
+	}
+	// kept direct it is agy's own entry again, so Turn all on leaves it out
+	ok(t)(ServerAgents("docs", nil))
+	ok(t)(ServerHub("docs", true))
+	ok(t)(EveryServerAgents([]string{"agy"}, true))
+	if l, _ := load(); slices.Contains(l.server("docs").Agents, "agy") {
+		t.Errorf("a direct server was given to agy: %v", l.server("docs").Agents)
+	}
+}
+
+func TestEnvRefsHubReachBoundaries(t *testing.T) {
+	ref := Server{Transport: "http", Headers: map[string]string{"Authorization": "Bearer ${TOKEN}"}}
+	image := Server{Transport: "stdio", Command: "magpie", Args: []string{"mcp", "image"}, Env: map[string]string{"TOKEN": "${TOKEN}"}}
+	for _, c := range []struct {
+		name   string
+		hub    bool
+		id     string
+		format mcpFormat
+		shape  *shape
+		server Server
+		want   bool
+	}{
+		{name: "off", id: "agy", format: fmtAntigravity, server: ref},
+		{name: "on", hub: true, id: "agy", format: fmtAntigravity, server: ref, want: true},
+		{name: "direct", hub: true, id: "agy", format: fmtAntigravity, server: Server{Transport: "http", Hub: HubDirect, Headers: ref.Headers}},
+		{name: "no remote", hub: true, id: "claude-desktop", format: fmtDesktop, server: ref},
+		{name: "WSL image", hub: true, id: "agy@wsl:Ubuntu", format: fmtAntigravity, server: image},
+		{name: "native image", hub: true, id: "agy", format: fmtAntigravity, server: image, want: true},
+		{name: "stopped WSL", hub: true, id: "agy@wsl:Ubuntu", shape: &shape{MCP: "/home/u/mcp.json", NoEnvRefs: true}, server: ref, want: true},
+		{name: "stopped WSL image", hub: true, id: "agy@wsl:Ubuntu", shape: &shape{MCP: "/home/u/mcp.json", NoEnvRefs: true}, server: image},
+		{name: "stopped no remote", hub: true, id: "desktop@wsl:Ubuntu", shape: &shape{MCP: "/home/u/mcp.json", NoRemote: true, NoEnvRefs: true}, server: ref},
+		{name: "stopped unseen MCP", hub: true, id: "agy@wsl:Ubuntu", shape: &shape{Skills: "/home/u/skills", NoEnvRefs: true}, server: ref},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := reach{hub: c.hub, mcp: map[string]*mcpFile{}, shapes: map[string]*shape{}}
+			if c.shape != nil {
+				r.shapes[c.id] = c.shape
+			} else {
+				r.mcp[c.id] = &mcpFile{Format: c.format}
+			}
+			if got := r.takes(c.id, &c.server); got != c.want {
+				t.Fatalf("agent can be given the server: %v, want %v", got, c.want)
+			}
+		})
 	}
 }

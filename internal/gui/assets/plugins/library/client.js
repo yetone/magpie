@@ -3130,6 +3130,9 @@ magpie.plugin("library", (ctx) => {
     return (a) => {
       if (a.remote && !inHub(s)) return t("{agent} is on another computer: it reaches only the servers that go through the router", { agent: a.name });
       if (remote(s) && a.noRemote) return t("{agent} runs only a command from its settings — add a remote server in its Connectors instead", { agent: a.name });
+      // through the router the agent's own file holds nothing of the
+      // server: magpie dials it and expands the variable itself
+      if (throughHub(s, a)) return "";
       if (s.transport === "sse" && a.noSSE) return t("{agent} can't reach a server over SSE — only a command or streamable HTTP", { agent: a.name });
       // #1250: written there as it is, the agent would send the text
       // itself; written with the value, the token would be in its file
@@ -3140,9 +3143,12 @@ magpie.plugin("library", (ctx) => {
   // (command) reference a variable: ${NAME}, as the library writes one
   const envRef = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/;
   const envRefs = (s) => Object.values((remote(s) ? s.headers : s.env) || {}).some((v) => envRef.test(v));
-  // reaches(s) says whether an agent can be given the server
+  // remote says whether the server is a URL
   const remote = (s) => s.transport === "http" || s.transport === "sse";
-  const reaches = (s) => (a) => !a || (!(a.remote && !inHub(s)) && !(remote(s) && a.noRemote) && !(s.transport === "sse" && a.noSSE) && !(envRefs(s) && a.noEnvRefs));
+  // The router dials the server and expands references itself, so only
+  // the router's HTTP entry has to fit the agent's own file
+  const throughHub = (s, a) => !!lib.mcpHub && inHub(s, a) && !a.noRemote;
+  const reaches = (s) => (a) => !a || throughHub(s, a) || (!(a.remote && !inHub(s)) && !(remote(s) && a.noRemote) && !(s.transport === "sse" && a.noSSE) && !(envRefs(s) && a.noEnvRefs));
 
   let serversOffFolded = true; // the servers turned off, folded below the ones on
   try { serversOffFolded = localStorage.getItem("magpie.offServersOpen") !== "1"; } catch {}
@@ -3426,10 +3432,9 @@ magpie.plugin("library", (ctx) => {
       })));
     return row;
   }
-  // every server is behind the hub, magpie's own image server too, but one
-  // the user keeps direct (#4382): each agent's own entry (inHub in
-  // mcp_hub.go)
-  const inHub = (s) => s.hub !== "direct";
+  // A direct server and a WSL agent's own image server stay in that
+  // agent's file (inHub and isSelf in the library)
+  const inHub = (s, a) => s.hub !== "direct" && !(a?.id?.includes("@wsl:") && !remote(s) && s.args?.[0] === "mcp" && s.args?.[1] === "image");
   // the servers each agent is given directly, by name, for the hub's lines
   const directNames = () => lib.servers.filter((s) => !inHub(s)).map((s) => s.name).join(", ");
   // what the hub serves: its servers, their tools as far as checked, and
