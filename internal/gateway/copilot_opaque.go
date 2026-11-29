@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,9 +34,10 @@ import (
 // magpie keeps it by the tool call it came with, one file per account,
 // model and call id under its folder (copilotOpaqueDir), and puts it back
 // on the assistant message that carries that call when it goes to the
-// same account's same model again. A message with reasoning_opaque of its
-// own keeps it. A reply with no tool call has nothing to know its message
-// by and is not kept.
+// same account and compatible model again. Copilot's Gemini 4 tiers share
+// their thought signatures; every other model stays scoped to its exact id.
+// A message with reasoning_opaque of its own keeps it. A reply with no tool
+// call has nothing to know its message by and is not kept.
 const (
 	opaqueKeyBytes = 16
 	// opaqueKeep: a conversation not taken up again in this long goes on
@@ -55,10 +58,54 @@ var (
 	opaquePruneTick = time.Hour
 )
 
-// opaqueKey names the file of call id's opaque from user's model.
+// opaqueKey names the legacy exact-model file of call id's opaque.
 func opaqueKey(user, model, id string) string {
 	h := sha256.Sum256([]byte(user + "\x00" + model + "\x00" + id))
 	return base64.RawURLEncoding.EncodeToString(h[:opaqueKeyBytes])
+}
+
+// copilotGemini4Tiers are the Gemini 4 models Copilot served before their
+// opaques were kept by family, whose files a later turn may still find
+// under the tier's own name (opaqueReadKeys).
+var copilotGemini4Tiers = [...]string{
+	"gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon",
+}
+
+// copilotGemini4Family is a Copilot Gemini 4 model, a tier to come
+// included: on one account each takes the others' reasoning_opaque, or
+// ignores it with a 200 (#7960).
+func copilotGemini4Family(model string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(model, "copilot/"), "gemini-4-")
+}
+
+// opaqueScopedKey names the file of call id's opaque from user's model:
+// one for the whole Gemini 4 family, the exact model for every other.
+func opaqueScopedKey(user, model, id string) string {
+	if copilotGemini4Family(model) {
+		return opaqueKey(user, "family:gemini-4", id)
+	}
+	return opaqueKey(user, model, id)
+}
+
+// opaqueReadKeys are the files keptOpaque tries, in order: the family's,
+// then, for a Gemini 4 model, the ones written before the family's by the
+// model asked for (with or without copilot/), then by the other tiers.
+func opaqueReadKeys(user, model, id string) []string {
+	keys := []string{opaqueScopedKey(user, model, id)}
+	if !copilotGemini4Family(model) {
+		return keys
+	}
+	base := strings.TrimPrefix(model, "copilot/")
+	names := []string{model, base, "copilot/" + base}
+	for _, m := range copilotGemini4Tiers {
+		names = append(names, m, "copilot/"+m)
+	}
+	for _, m := range names {
+		if k := opaqueKey(user, m, id); !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 // keepOpaque stores opaque for call id of user's model, written whole
@@ -68,7 +115,7 @@ func keepOpaque(user, model, id, opaque string) {
 		return
 	}
 	dir := copilotOpaqueDir()
-	path := filepath.Join(dir, opaqueKey(user, model, id))
+	path := filepath.Join(dir, opaqueScopedKey(user, model, id))
 	if b, err := os.ReadFile(path); err == nil && string(b) == opaque {
 		return
 	}
@@ -94,14 +141,17 @@ func keptOpaque(user, model, id string) string {
 	if id == "" {
 		return ""
 	}
-	path := filepath.Join(copilotOpaqueDir(), opaqueKey(user, model, id))
-	b, err := os.ReadFile(path)
-	if err != nil || len(b) == 0 {
-		return ""
+	dir := copilotOpaqueDir()
+	for _, key := range opaqueReadKeys(user, model, id) {
+		path := filepath.Join(dir, key)
+		b, err := os.ReadFile(path)
+		if err == nil && len(b) > 0 {
+			now := time.Now()
+			os.Chtimes(path, now, now)
+			return string(b)
+		}
 	}
-	now := time.Now()
-	os.Chtimes(path, now, now)
-	return string(b)
+	return ""
 }
 
 // pruneOpaques removes, at most once per opaquePruneTick, the opaques not
