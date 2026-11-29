@@ -312,11 +312,15 @@ starts a Bun host.
   `/api/plugin-pages/read` and `/options`. The bridge
   ([`pagebridge.js`](../../internal/gui/pagebridge.js)) gives it
   `magpie.context` and posts its height (`size`), which the window holds
-  to 0..2400px. A panel that throws, or doesn't say hello in 10s, is
-  replaced by its own card ("{name} stopped working", Try again); the page
-  around it and the panels beside it go on. The size watch's own
-  "ResizeObserver loop" notice, which WebKit gives a sandboxed page as a
-  bare "Script error.", is not a throw.
+  to 0..2400px. A provider editor holding a panel keeps each of its rows
+  as tall as it draws (`grid-auto-rows: max-content` on that editor's
+  body, app.css): when Advanced opens and the body starts to scroll, the
+  panel's row is no longer squeezed under the rows after it (#7570,
+  `plugin-provider-panel.test.cjs`). A panel that throws, or doesn't say
+  hello in 10s, is replaced by its own card ("{name} stopped working",
+  Try again); the page around it and the panels beside it go on. The size
+  watch's own "ResizeObserver loop" notice, which WebKit gives a sandboxed
+  page as a bare "Script error.", is not a throw.
 - **Titles and look.** `magpie.page.titles` and a panel's `titles`, an
   object of language code to title (`plugin.titles`: trimmed, empty ones
   and a non-object dropped), name the tab and the panel's heading in the

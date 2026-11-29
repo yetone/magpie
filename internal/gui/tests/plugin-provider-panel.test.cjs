@@ -36,7 +36,7 @@ const payload = { providers: [
 ], presets: [], excluded: [], gateway: { running: true, window: true },
 plugins: [{ id: "marvis", pid: "marvis", name: "腾讯 Marvis TENCENT", icon: "generic", spec: "magpie-marvis@latest", signedIn: true, models: 1, methods: [{ type: "api", label: "API key" }] }] };
 
-function serve(lang) {
+function serve(lang, panelHTML = PANEL_HTML) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -50,7 +50,7 @@ function serve(lang) {
     if (url.pathname.startsWith("/api/")) return json({});
     const m = url.pathname.match(/^\/_magpie\/plugin\/([0-9a-f]{32})\/(.+)$/);
     if (m) {
-      const body = m[2] === "_magpie/bridge.js" ? await fs.readFile(bridge) : m[2] === "panel/first-line.html" ? PANEL_HTML : null;
+      const body = m[2] === "_magpie/bridge.js" ? await fs.readFile(bridge) : m[2] === "panel/first-line.html" ? panelHTML : null;
       if (body == null) return route.fulfill({ status: 404, body: "" });
       return route.fulfill({ status: 200, headers: { "Content-Security-Policy": "sandbox allow-scripts; connect-src 'none'", "Content-Type": m[2].endsWith(".js") ? "text/javascript" : "text/html" }, body });
     }
@@ -58,6 +58,76 @@ function serve(lang) {
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
     try { await route.fulfill({ body: await fs.readFile(file), contentType }); } catch { await route.fulfill({ status: 404, body: "" }); }
   };
+}
+
+const RESIZING_PANEL = `<!doctype html><meta charset="utf-8"><script src="../_magpie/bridge.js"></script>
+<style>body{margin:0;padding:0}section{height:180px;padding:10px;box-sizing:border-box}button{max-width:100%}</style>
+<section><p>Provider settings</p><button id="resize" type="button" onclick="this.parentElement.style.height = this.parentElement.offsetHeight === 180 ? '280px' : '180px'">Resize provider settings</button></section>`;
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": a resized provider panel stays above Advanced throughout its animation", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const width of [1280, 420]) for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+      await t.test(`${width} ${lang}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        t.after(() => ctx.close());
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(8000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", serve(lang, RESIZING_PANEL));
+        await page.goto("http://magpie.test/?view=providers");
+        await page.waitForFunction(() => providers?.providers?.length === 2 && typeof magpie?.slot === "function");
+        // an editor opened before the panels are known gets them when they are
+        await page.locator('.row.provider[data-id="marvis"] .who').click();
+        const iframe = page.locator('#modal .plugin-panel iframe');
+        await page.waitForFunction(() => document.querySelector('#modal .plugin-panel iframe')?.style.height === "180px");
+        const frame = page.frames().find((f) => f.url().includes(TOK));
+        const summary = page.locator('#modal details.advanced > summary');
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        // Observe real frames while the app animates the fold and the bridge
+        // updates the iframe height, including the final overflow reset
+        await page.evaluate(() => {
+          window.panelSamples = [];
+          window.panelSampling = true;
+          const sample = () => {
+            const panel = document.querySelector('#modal .plugin-panel-body').getBoundingClientRect();
+            const fold = document.querySelector('#modal details.advanced').getBoundingClientRect();
+            window.panelSamples.push({ panelBottom: panel.bottom, foldTop: fold.top });
+            if (window.panelSampling) requestAnimationFrame(sample);
+          };
+          requestAnimationFrame(sample);
+        });
+        await summary.click();
+        await page.waitForFunction(() => {
+          const d = document.querySelector('#modal details.advanced');
+          return d.open && !d.querySelector(':scope > .inner').style.overflow;
+        });
+        const samples = await page.evaluate(() => { window.panelSampling = false; return window.panelSamples; });
+        assert.ok(samples.length > 2, `no animation samples: ${samples.length}`);
+        const overlaps = samples.filter((s) => s.foldTop < s.panelBottom - 1);
+        assert.deepEqual(overlaps, [], `${engine} ${width} ${lang}: Advanced overlaps the resized provider panel`);
+        await summary.click();
+        await page.waitForFunction(() => !document.querySelector('#modal details.advanced').open);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await frame.locator('#resize').click();
+        await page.waitForFunction(() => document.querySelector('#modal .plugin-panel iframe')?.style.height === "280px");
+        await summary.click();
+        const tall = await page.evaluate(() => ({
+          panelBottom: document.querySelector('#modal .plugin-panel-body').getBoundingClientRect().bottom,
+          foldTop: document.querySelector('#modal details.advanced').getBoundingClientRect().top,
+          frameHeight: document.querySelector('#modal .plugin-panel iframe').getBoundingClientRect().height,
+          panelHeight: document.querySelector('#modal .plugin-panel-body').getBoundingClientRect().height,
+        }));
+        assert.ok(tall.foldTop >= tall.panelBottom - 1 && tall.panelHeight >= tall.frameHeight, `the larger panel is overlapped or clipped: ${JSON.stringify(tall)}`);
+        assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
+  });
 }
 
 const TITLE = { en: "First line text", zh: "首行文本", "zh-TW": "首行文本", ja: "首行文本 First line text", de: "首行文本 First line text" };
@@ -121,7 +191,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
         assert.ok(cut.spill <= 0 && cut.right <= cut.w && cut.bottom <= cut.h, "the panel's button is cut: " + JSON.stringify(cut) + " " + where);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the page scrolls sideways: " + where);
-        if (process.env.ARTIFACT_DIR) await page.locator("#modal .editor").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-provider-panel-${engine}-${width}-${lang}.png`) });
         assert.deepEqual(errors, []);
         await ctx.close();
       });
