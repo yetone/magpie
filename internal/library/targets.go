@@ -69,10 +69,15 @@ type Target struct {
 	// version here; the others that always do are in readsShared
 	SharedToo bool
 	// Profile says the instructions file is the user's profile to the
-	// agent, not instructions alone (Alma's USER.md): magpie adds its part
-	// after the user's, but never moves the user's own lines out of it
+	// agent, not instructions alone (Alma's USER.md, Hermes's SOUL.md):
+	// magpie adds its part after the user's, but never moves their lines out
 	// (ImportInstructions), as the agent reads who its owner is there.
 	Profile bool
+	// Identity says the agent reads the file in place of an identity of
+	// its own whenever it holds any text, and writes that identity into it
+	// only while it is missing (Hermes's SOUL.md): magpie's part goes only
+	// after text that is there already, never into a file of its own
+	Identity bool
 	// Unreached, for an agent in a WSL distro, is why its folder there
 	// can't be opened (agent.WSLOpen): a link the distro couldn't
 	// resolve. Nothing is written to it; each sync says so.
@@ -151,7 +156,9 @@ func targetOf(a *agent.Agent) *Target {
 	if strings.HasPrefix(a.ID, "hermes#") {
 		// another Hermes profile (agent.hermesProfileAgents) is a Hermes
 		// home of its own: its config.yaml holds its mcp_servers, and its
-		// skills folder is beside it
+		// skills folder and identity file are beside it
+		t.Instructions = filepath.Join(a.Dir, "SOUL.md")
+		t.Profile, t.Identity = true, true
 		t.MCP = &mcpFile{Path: a.Path, Format: fmtHermes}
 		t.Skills = filepath.Join(a.Dir, "skills")
 		return t
@@ -473,7 +480,12 @@ func targetOf(a *agent.Agent) *Target {
 	case "hermes":
 		// Hermes Agent reads mcp_servers from $HERMES_HOME/config.yaml, the
 		// file magpie sets its model in too (tools/mcp_tool.py), and skills
-		// from $HERMES_HOME/skills
+		// from $HERMES_HOME/skills. Its identity slot reads SOUL.md there,
+		// in place of its built-in identity (agent/prompt_builder.py,
+		// load_soul_md), which it seeds into a missing SOUL.md on its first
+		// run (hermes_cli/config.py, _ensure_default_soul_md; #7551)
+		t.Instructions = filepath.Join(a.Dir, "SOUL.md")
+		t.Profile, t.Identity = true, true
 		t.MCP = &mcpFile{Path: a.Path, Format: fmtHermes}
 		t.Skills = filepath.Join(a.Dir, "skills")
 	case "minimax-code":
@@ -1345,7 +1357,7 @@ func readsWith(ts []*Target) {
 // whether any place is left.
 func (t *Target) open() bool {
 	if t.Instructions != "" && agent.Taken(filepath.Dir(t.Instructions)) {
-		t.Instructions, t.Override, t.Note, t.Profile = "", "", "", false
+		t.Instructions, t.Override, t.Note, t.Profile, t.Identity = "", "", "", false, false
 	}
 	if t.MCP != nil && slices.ContainsFunc(t.MCP.files(), func(p string) bool { return agent.Taken(filepath.Dir(p)) }) {
 		t.MCP, t.MCPVia = nil, ""
