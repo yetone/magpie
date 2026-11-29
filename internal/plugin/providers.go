@@ -289,9 +289,69 @@ func SetProviderOptions(ctx context.Context) error {
 		forgetProviders()
 		return nil
 	}
-	err := Call(ctx, "setProviderOptions", map[string]any{"options": settings.Load().PluginOptions}, nil)
+	opts := settings.Load().PluginOptions
+	err := Call(ctx, "setProviderOptions", map[string]any{"options": opts}, nil)
+	if err == nil {
+		noteHanded(opts)
+	}
 	forgetProviders()
 	return err
+}
+
+// handedOpts are the user's option values the running host was last
+// handed, by its init or setProviderOptions, as JSON: what noticeOptions
+// compares settings' PluginOptions with. One host runs at a time, and a
+// host started anew records its own.
+var handedOpts struct {
+	sync.Mutex
+	json string
+	set  bool
+}
+
+func noteHanded(opts map[string]map[string]bool) {
+	b, err := json.Marshal(opts)
+	handedOpts.Lock()
+	handedOpts.json, handedOpts.set = string(b), err == nil
+	handedOpts.Unlock()
+}
+
+// noticeOptions hands the running host the user's option values when
+// settings.json has others than it was handed. `magpie plugin options` in
+// a terminal writes them from another process, whose host (if any) isn't
+// this one's, so the running plugin went on with the old values until it
+// was restarted (jjaychen1e, plugins#1402); the window's switch hands them
+// over itself (POST /api/settings/plugin-option). An unreadable
+// settings.json is no change: its values are unknown, not none. With no
+// host up, the next one reads them at its init. The host's lock is waited
+// for only when the values differ. It says whether the host was handed
+// new values.
+func noticeOptions(ctx context.Context) bool {
+	handedOpts.Lock()
+	set, was := handedOpts.set, handedOpts.json
+	handedOpts.Unlock()
+	if !set {
+		return false
+	}
+	s, err := settings.SharedChecked()
+	if err != nil {
+		return false
+	}
+	b, err := json.Marshal(s.PluginOptions)
+	if err != nil || string(b) == was {
+		return false
+	}
+	if !Running() {
+		// unless a host started since, and recorded its own
+		handedOpts.Lock()
+		if handedOpts.json == was {
+			handedOpts.set = false
+		}
+		handedOpts.Unlock()
+		return false
+	}
+	c, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return SetProviderOptions(c) == nil
 }
 
 // Account is one account a provider is signed in to: Key is where

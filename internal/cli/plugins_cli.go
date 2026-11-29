@@ -464,7 +464,10 @@ func pluginOptions(ctx context.Context, name string, set []string) error {
 		if err != nil {
 			return err
 		}
-		// best effort: a host that misses it reads them when it next starts
+		// a host this command started (to list the switches) is handed them
+		// here; a running magpie's host is handed them by that magpie once
+		// it sees settings.json written (plugin.KeepNoticing,
+		// plugins#1402), and a host started later reads them at its init
 		if plugin.Running() {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
 			_ = plugin.SetProviderOptions(c)

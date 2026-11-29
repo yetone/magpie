@@ -462,7 +462,9 @@ func checkList() bool {
 // plugin on, off, add, remove, update, options or use in a terminal) seen
 // here once it is written, as the window's own change is: the host
 // started again, the providers listed anew, and the model lists agents
-// keep in their own files following (OnChange). Until something asked the
+// keep in their own files following (OnChange). A plugin's switches
+// (settings' PluginOptions) are handed to the running host instead
+// (noticeOptions), as the window's switch hands them. Until something asked the
 // host, nothing here looked: the first request after a terminal turned a
 // plugin off and on again was answered with the models the plugin listed
 // before, and the agents' files kept them (Zerlight0653 on X). The
@@ -475,7 +477,7 @@ func KeepNoticing(ctx context.Context, every func() time.Duration) {
 	for {
 		// taken before the look, so a write made during it isn't missed
 		written := filememo.Written()
-		if checkList() {
+		if checkList() || noticeOptions(ctx) {
 			// listed again now, as the Plugins page asks its host at once
 			Cached()
 		}
