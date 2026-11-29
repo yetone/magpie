@@ -18223,20 +18223,21 @@ function panelQuotaCard(q, first = false) {
     who.append(tick);
     card.classList.add("first");
   }
-  who.append(panelWho(q));
+  // the account, its seat and a kept reading's why go in the account's
+  // own tooltip, masked as an account; the card's names only its labels,
+  // where Hide accounts hides an address only (#4677)
+  const user = panelWho(q);
+  user.title = [q.user, q.seat && q.seat !== q.alias && "≡ " + q.seat, q.asOf && asOfText(q)].filter(Boolean).join(" · ");
+  who.append(user);
   if ((q.user || q.alias) && window.hideAccounts) who.append(hideAccounts.eye(q.user || q.alias, q.provider));
   card.append(who);
-  card.title = [q.name, q.alias, q.user, q.seat && q.seat !== q.alias && "≡ " + q.seat, planName(q.plan), q.until ? planTerm(q) : "", q.balance && t("Balance") + " " + q.balance].filter(Boolean).join(" · ");
+  card.title = [q.name, q.named && q.alias, planName(q.plan), q.until ? planTerm(q) : "", q.balance && t("Balance") + " " + q.balance].filter(Boolean).join(" · ");
   if (q.error) {
     card.classList.add("err");
     card.append(pqLine(quotaError(q.error, q), q, " err", q.error));
-    card.title += "\n" + q.error;
     return card;
   }
-  if (q.asOf) {
-    card.classList.add("stale");
-    card.title += "\n" + asOfText(q);
-  }
+  if (q.asOf) card.classList.add("stale");
   const balance = q.balance && balanceRow(q, "What is left on the account besides its windows", false);
   // a pool's 5-hour and weekly rings, every pool's (a third pool once left
   // Claude's out: 01huadalang on Discord), else three
@@ -24884,7 +24885,7 @@ window.noteAccounts = noteAccounts;
   const NAMELESS = "#sessionsPane, #contextPane";
   // labels (the user's own name, a plan, a model, a card's title) hide an
   // address only, not "Google" of "Google AI Pro" (#3656); TIPS, tooltips
-  const LABELS = ".own-name, .plan, .acct-plan, .model-value, .subscription-head > b", TIPS = ".plan, .acct-plan, .model-value";
+  const LABELS = ".own-name, .plan, .acct-plan, .model-value, .subscription-head > b", TIPS = ".plan, .acct-plan, .model-value, .pq-card:not(.bal)";
   // A switch's chosen is the choice made here; till then accounts hide
   // while Privacy masks personal data (inaction). One switch for the whole
   // window and the tray panel: Routing's, Usage's and Providers' buttons

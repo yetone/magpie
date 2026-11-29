@@ -9,6 +9,10 @@
 // card's title hide only an address, so one written in a plan still is;
 // the account "Google" is hidden in its own rows, sentences and tooltips,
 // in the window and the tray panel. Every language, wide and narrow.
+// The tray card's tooltip names its labels only, so a plan word or the
+// user's own name equal to another account stays whole there, while the
+// account, its seat and a kept reading's why are masked in the account's
+// own tooltip (#4677).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -19,17 +23,17 @@ const assets = path.resolve(__dirname, "../assets");
 const RAW = "raw@example.com", ALIAS = "Work laptop", IAM = "iam::42:user:ops", PHONE = "138****5678", BOSS = "boss@corp.example";
 const PLAN = "Google AI Pro";
 const base = { icon: "generic", chat: "", responses: "", anthropic: "", catalog: "", agents: [], fallback: [], headers: {}, keyList: [], proxy: "", models: [{ id: "gemini-3-pro", name: "", on: true }] };
-const providers = () => ({ providers: [
+const providers = (panel) => ({ providers: [
   { ...base, id: "antigravity", name: "Antigravity", icon: "antigravity-color",
     account: { agent: "antigravity", agentName: "Antigravity", user: "Google", plan: PLAN,
       logins: [{ user: "Google", plan: PLAN, active: true, on: true }, { user: RAW, plan: PLAN, on: true }] },
     accountNames: { [RAW]: ALIAS } },
-  { ...base, id: "fakeco", name: "FakeCo", account: { agent: "fakeco", agentName: "FakeCo", user: IAM, plan: "Team", logins: [{ user: IAM, plan: "Team", active: true, on: true }] },
+  { ...base, id: "fakeco", name: "FakeCo", account: { agent: "fakeco", agentName: "FakeCo", user: IAM, plan: "Team", logins: [{ user: IAM, plan: "Team", active: true, on: true }, ...(panel ? [{ user: ALIAS, plan: "Team", on: true }] : [])] },
     accountUsers: { [IAM]: PHONE } },
 ], presets: [], excluded: [], gateway: { running: true, window: true } });
 const quotas = () => [
   { provider: "antigravity", name: "Antigravity", icon: "antigravity-color", plan: PLAN, user: "Google", windows: [{ name: "Gemini", used: 5 }] },
-  { provider: "antigravity", name: "Antigravity", icon: "antigravity-color", plan: PLAN, user: RAW, alias: ALIAS, named: true, windows: [{ name: "Gemini", used: 30 }] },
+  { provider: "antigravity", name: "Antigravity", icon: "antigravity-color", plan: PLAN, user: RAW, alias: ALIAS, named: true, seat: "Google", windows: [{ name: "Gemini", used: 30 }] },
   // the plugin's name for its account: the account's, not the user's own
   { provider: "fakeco", name: "FakeCo", plan: "Team of " + BOSS, user: IAM, alias: PHONE, windows: [{ name: "Credits", used: 10 }] },
 ];
@@ -43,7 +47,7 @@ function serve(lang, panel) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings });
     if (url.pathname === "/api/settings") return json(settings);
-    if (url.pathname === "/api/providers") return json(providers());
+    if (url.pathname === "/api/providers") return json(providers(panel));
     if (url.pathname === "/api/usage/quotas") return json(quotas());
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -150,12 +154,85 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await panel.evaluate(() => hideAccounts.set(true));
         await panel.waitForFunction(() => document.querySelector("#panelQuota .pq-user .pii"));
         const pq = await panel.evaluate(() => [...document.querySelectorAll("#panelQuota .pq-card")].map((c) => ({
-          user: c.querySelector(".pq-user").textContent, raw: c.querySelector(".pq-user .pii")?.dataset.raw ?? null, title: c.title })));
+          user: c.querySelector(".pq-user").textContent, raw: c.querySelector(".pq-user .pii")?.dataset.raw ?? null, title: c.title, userTitle: c.querySelector(".pq-user").title })));
         const own = pq.find((c) => c.user === ALIAS);
         assert.ok(own, "the user's own name is in sight: " + JSON.stringify(pq));
         assert.ok(!own.title.includes(RAW), "its tooltip hides the address: " + own.title);
+        assert.ok(own.title.includes(PLAN), "the card tooltip keeps the whole plan even when Google is an account: " + own.title);
+        assert.ok(own.title.includes(ALIAS), "the card tooltip keeps the user's own name even when another account has it: " + own.title);
+        const googleCard = pq.find((c) => c.raw === "Google");
+        assert.ok(googleCard.title.includes(PLAN), "the unnamed card tooltip keeps the whole plan: " + googleCard.title);
+        assert.equal(googleCard.userTitle, "••••••", "the account's own tooltip still hides Google");
+        assert.ok(!own.userTitle.includes(RAW) && !own.userTitle.includes("Google"), "the account and its seat are hidden in their own tooltip: " + own.userTitle);
         assert.deepEqual(pq.map((c) => c.raw).filter(Boolean).sort(), ["138****5678", "Google"].sort());
         assert.ok(pq.every((c) => !c.title.includes(PHONE) && !c.title.includes(RAW) && !c.title.includes(BOSS)), JSON.stringify(pq));
+        await panel.evaluate(() => hideAccounts.set(false));
+        const ownUser = panel.locator("#panelQuota .pq-user.own-name");
+        assert.equal(await ownUser.getAttribute("title"), RAW + " · ≡ Google", "showing accounts restores the account and seat tooltip");
+        assert.equal(await panel.locator("#panelQuota .pq-card", { has: panel.locator(".pq-user.own-name") }).getAttribute("title"), "Antigravity · " + ALIAS + " · " + PLAN);
+        await panel.evaluate(() => hideAccounts.set(true));
+        assert.ok(!(await ownUser.getAttribute("title")).includes(RAW), "hiding again masks the restored tooltip");
+        const ownCard = panel.locator("#panelQuota .pq-card", { has: panel.locator(".pq-user.own-name") });
+        await panel.evaluate(({ raw, iam }) => {
+          quotas.find((q) => q.user === raw).error = "Request refused for " + iam;
+          renderPanelQuota();
+        }, { raw: RAW, iam: IAM });
+        await ownCard.locator(".pq-line.err[data-pii-title]").waitFor();
+        assert.match(await ownCard.locator(".pq-line.err").getAttribute("title"), /^Request refused for •/);
+        assert.ok(!(await seen(ownCard)).includes(IAM), "the error stays on its masked diagnostic line");
+        await panel.evaluate(({ raw, iam }) => {
+          const q = quotas.find((q) => q.user === raw);
+          delete q.error;
+          q.asOf = new Date(Date.now() - 60000).toISOString();
+          q.readError = "Reading failed for " + iam;
+          renderPanelQuota();
+        }, { raw: RAW, iam: IAM });
+        await ownCard.locator(".pq-user[data-pii-title]").waitFor();
+        assert.match(await ownUser.getAttribute("title"), /Reading failed for •/);
+        assert.ok(!(await seen(ownCard)).includes(IAM), "a kept reading's failure stays masked in its account tooltip");
+        const cached = [];
+        for (const windows of [
+          [{ name: "Credits", balance: 19, unit: "credits" }],
+          [{ name: "Gemini", unlimited: true }],
+        ]) {
+          await panel.evaluate(({ raw, windows }) => {
+            quotas.find((q) => q.user === raw).windows = windows;
+            renderPanelQuota();
+          }, { raw: RAW, windows });
+          cached.push(await seen(ownCard));
+        }
+        assert.ok(cached.every((text) => /Reading failed for •/.test(text)), "cached count and unlimited readings keep complete masked diagnostics: " + JSON.stringify(cached));
+        assert.ok(cached.every((text) => !text.includes(IAM)), "their diagnostics still hide the account");
+        for (const variant of [
+          { alias: RAW, named: true, seat: RAW },
+          { alias: "Google", named: true, seat: "Google" },
+          { alias: PHONE, named: false, seat: ALIAS },
+          { alias: ALIAS, named: true, seat: ALIAS },
+        ]) {
+          const states = await panel.evaluate(({ raw, variant }) => {
+            const q = quotas.find((q) => q.user === raw);
+            delete q.asOf;
+            delete q.readError;
+            Object.assign(q, variant);
+            renderPanelQuota();
+            const card = [...document.querySelectorAll("#panelQuota .pq-card")].find((c) => c.dataset.card === trayCardID(q));
+            const read = () => ({ title: card.title, userTitle: card.querySelector(".pq-user").title, user: card.querySelector(".pq-user").textContent });
+            hideAccounts.set(true);
+            const hidden = read();
+            hideAccounts.set(false);
+            const shown = read();
+            hideAccounts.set(true);
+            hideAccounts.set(false);
+            return { hidden, shown, again: read() };
+          }, { raw: RAW, variant });
+          assert.ok(!states.hidden.title.includes(RAW) && !states.hidden.userTitle.includes(RAW), JSON.stringify(states));
+          assert.ok(states.hidden.title.includes(PLAN), JSON.stringify(states));
+          if (variant.named && variant.alias !== RAW) assert.equal(states.hidden.user, variant.alias);
+          else assert.notEqual(states.hidden.user, variant.alias);
+          if (!variant.named) assert.ok(!states.hidden.title.includes(PHONE));
+          assert.equal(states.shown.userTitle, RAW + (variant.seat !== variant.alias ? " · ≡ " + variant.seat : ""));
+          assert.deepEqual(states.again, states.shown, "off/on/off restores the original tooltip without permanent rewriting");
+        }
 
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll at ${width}px`);
         assert.deepEqual(errors, []);

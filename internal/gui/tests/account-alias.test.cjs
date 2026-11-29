@@ -196,8 +196,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // one in sight, the other behind Show 1 more account
         await panel.locator("#panelQuota .pq-more:not(.pq-arrange)").click();
         await panel.waitForFunction(() => document.querySelectorAll("#panelQuota .pq-card").length === 2);
-        const pq = await panel.evaluate(() => [...document.querySelectorAll("#panelQuota .pq-card")].map((c) => ({ text: c.querySelector(".pq-user").textContent, title: c.title.split(" · ").slice(0, 3).join(" · ") })));
-        assert.deepEqual(pq, [{ text: SEAT, title: `ZCode · ${SEAT} · ${TEAM}` }, { text: "Personal", title: `ZCode · Personal · ${ME}` }]);
+        const pq = await panel.evaluate(() => [...document.querySelectorAll("#panelQuota .pq-card")].map((c) => ({ text: c.querySelector(".pq-user").textContent, title: c.title, user: c.querySelector(".pq-user").title })));
+        // the account in its own tooltip, the card's naming its labels (#4677)
+        assert.deepEqual(pq, [{ text: SEAT, title: "ZCode · Pro", user: TEAM }, { text: "Personal", title: "ZCode · Personal · Lite", user: ME }]);
 
         // Hide accounts: the accounts hidden, the user's own name for one
         // in sight (#3656), in its tooltip too. The window to the front: a
@@ -211,7 +212,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator(".subscription-account .quota-alias.own-name .pii").count(), 0);
         assert.match(await page.locator(".subscription-account .quota-alias.own-name").getAttribute("title"), /^Personal · [^m]/);
         await panel.bringToFront(); // the same, the other way round
-        await panel.waitForFunction((me) => [...document.querySelectorAll("#panelQuota .pq-card")].some((c) => c.querySelector(".pq-user").textContent === "Personal" && !c.title.includes(me)), ME);
+        await panel.waitForFunction((me) => [...document.querySelectorAll("#panelQuota .pq-card")].some((c) => c.querySelector(".pq-user").textContent === "Personal" && !c.querySelector(".pq-user").title.includes(me)), ME);
         assert.ok(!/3141592636|me@example/.test(await panel.locator("#panelQuota").evaluate((e) => e.textContent + [...e.querySelectorAll("[title]")].map((x) => x.title).join(" "))));
         assert.deepEqual(errors, []);
         await context.close();
