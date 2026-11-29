@@ -3,6 +3,7 @@ package gateway
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/yetone/magpie/internal/provider"
@@ -195,6 +197,88 @@ func TestCodexGeneratedImagesPastOldLimit(t *testing.T) {
 	for _, want := range []string{"magpie's gateway limit of 512 MB", "the provider was not asked", "one of Codex's own models takes up to 1024 MB", "/compact"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("413 %s doesn't say %q", rec.Body.String(), want)
+		}
+	}
+}
+
+// A thread of inline images over the limit of a magpie model is told to
+// compact, and its compaction goes, with the images as a note, rather than
+// being refused at the same limit (#7938): the summary is made and the
+// next turn goes on from it. Any magpie model, not only one vendor's.
+func TestOversizedImageThreadCompactsAndGoesOn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("512 MiB request")
+	}
+	codexMemory(t, 32<<30)
+	largeBodyRoom(t)
+	f := &fake{t: t, reply: wholeSummary(provider.Responses)}
+	setup(t, provider.Responses, f)
+	up := httptest.NewServer(f)
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{"m1"}, Responses: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	b.Grow(defaultBodyLimit + 2<<20)
+	b.WriteString(`{"model":"relay/m1","stream":true,"input":[`)
+	img := strings.Repeat("AAAA", 1<<18)
+	for b.Len() <= defaultBodyLimit {
+		b.WriteString(`{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,`)
+		b.WriteString(img)
+		b.WriteString(`"}]},`)
+	}
+	b.WriteString(`{"role":"user","content":"keep-this-detail"},{"type":"compaction_trigger"}]}`)
+	code, response := codexPost(t, b.String())
+	if code != 200 || compactedText(t, response) != "SUMMARY" || !bytes.Contains(f.got, []byte("keep-this-detail")) || !bytes.Contains(f.got, []byte("Historical image omitted")) {
+		t.Fatalf("compaction status %d, provider bytes %d", code, len(f.got))
+	}
+	var sealed string
+	for _, ev := range events(response) {
+		if item, ok := ev["item"].(map[string]any); ok && item["type"] == "compaction" {
+			sealed, _ = item["encrypted_content"].(string)
+		}
+	}
+	if sealed == "" {
+		t.Fatal("missing compaction item")
+	}
+	code, _ = codexPost(t, `{"model":"relay/m1","stream":true,"input":[{"type":"compaction","encrypted_content":"`+sealed+`"},{"role":"user","content":"continue"}]}`)
+	if code != 200 || !bytes.Contains(f.got, []byte("SUMMARY")) {
+		t.Fatalf("continuation status %d", code)
+	}
+}
+
+// A long tool output clipped for a summary keeps whole characters at both
+// ends, in the request made to fit the limit and in the summary's text.
+func TestSummaryClipKeepsWholeCharacters(t *testing.T) {
+	output := strings.Repeat("界", 150_000)
+	body := []byte(`{"input":[{"type":"function_call_output","output":"` + output + `"},{"type":"compaction_trigger"}]}`)
+	got := summaryUnder(body, int64(len(body)-1))
+	if len(got) >= len(body) || !json.Valid(got) {
+		t.Fatalf("output was not compacted as valid JSON: %d bytes", len(got))
+	}
+	text := getIn(got, "input.0.output").String()
+	if !utf8.ValidString(text) || strings.ContainsRune(text, utf8.RuneError) ||
+		!strings.HasPrefix(text, "界界") || !strings.HasSuffix(text, "界界") || !strings.Contains(text, "\n…\n") {
+		t.Fatalf("truncated tool output lost UTF-8 content: prefix %q, suffix %q", text[:min(len(text), 16)], text[max(0, len(text)-16):])
+	}
+	_, said := itemText(map[string]any{"type": "function_call_output", "output": strings.Repeat("界", 2000)})
+	if !utf8.ValidString(said) || !strings.HasPrefix(said, "界") || !strings.HasSuffix(said, "界") {
+		t.Fatalf("a summary's tool output cut a character: prefix %q, suffix %q", said[:min(len(said), 16)], said[max(0, len(said)-16):])
+	}
+}
+
+// A turn that asks no summary, a malformed input and a summary request
+// still over the limit once trimmed go as they came.
+func TestSummaryUnderKeepsWhatItCannotUse(t *testing.T) {
+	image := `{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,` + strings.Repeat("A", 600) + `"}]}`
+	for _, tail := range []string{
+		`{"role":"user","content":"normal turn"}`,
+		`"invalid item",{"type":"compaction_trigger"}`,
+		`{"role":"user","content":"` + strings.Repeat("x", 512) + `"},{"type":"compaction_trigger"}`,
+	} {
+		body := []byte(`{"input":[` + image + "," + tail + "]}")
+		if got := summaryUnder(body, 256); !bytes.Equal(got, body) {
+			t.Fatal("an ordinary, malformed or still oversized request was changed")
 		}
 	}
 }
