@@ -42,7 +42,7 @@ function keySpendLine(k) {
   if (!sc?.held) return null;
   const s = el("span", "key-rest", sc.reset ? t("At its spend cap · back {in}", { in: untilText(new Date(sc.reset)) }) : t("At its spend cap · until it is raised"));
   s.title = t("This key has spent its cap, so the gateway passes it over and tries the next key or a fallback. With none, requests are refused with a spend-cap error")
-    + (sc.reset ? "\n" + resetText(new Date(sc.reset), new Date(sc.reset).toLocaleString(intlLang())) : "");
+    + (sc.reset ? "\n" + resetTip(new Date(sc.reset)) : "");
   const line = el("div", "key-rest-line key-spend-line");
   line.append(s);
   return line;
