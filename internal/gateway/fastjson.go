@@ -1481,6 +1481,16 @@ func gjsonStr(raw []byte) string {
 	return gjson.ParseBytes(raw).Str
 }
 
+// gjsonString is gjson's Result.String() of raw, a valid JSON value or
+// nil for none: a string's gjsonStr, a number's or a list's or an
+// object's own text, "true" or "false", and "" for null and none.
+func gjsonString(raw []byte) string {
+	if len(raw) > 0 && raw[0] == '"' {
+		return gjsonStr(raw)
+	}
+	return gjson.ParseBytes(raw).String()
+}
+
 // marshalRaw is json.Marshal of v, or marshalPlain's encoding with
 // escapeHTML false, for a map[string]json.RawMessage or a
 // []json.RawMessage: a request body split at its members or its items

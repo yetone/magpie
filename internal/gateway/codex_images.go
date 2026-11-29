@@ -12,7 +12,6 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
-	"io"
 	"math"
 	"runtime"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/tidwall/gjson"
 
@@ -44,11 +44,87 @@ func codexImagesFit(p provider.Provider, to provider.Protocol, body []byte) []by
 	if p.Account == nil || p.Account.Agent != "codex" || to != provider.Responses || !bodyHas(body, `input_image`) {
 		return body
 	}
-	// One walk of the body: each input item, and the parts of the items
-	// with an image in them, read where they sit. Looking each part up
-	// again by its path from the top read the body from its start for
-	// every image: in a Computer Use turn of 160 screenshots, gigabytes of
-	// JSON read for one request (fflake33, Discord).
+	jobs := imageJobs(body)
+	if len(jobs) == 0 {
+		return body
+	}
+	fitAll(jobs)
+	slices.SortFunc(jobs, func(a, b fitJob) int { return a.at - b.at })
+	// the rest of the request goes byte for byte as it came, for the
+	// prompt cache
+	var out bytes.Buffer
+	last, swapped := 0, false
+	for _, j := range jobs {
+		if !j.changed || j.at < last {
+			continue
+		}
+		if !swapped {
+			out.Grow(len(body))
+			swapped = true
+		}
+		out.Write(body[last:j.at])
+		out.WriteByte('"')
+		out.WriteString(j.with)
+		out.WriteByte('"')
+		last = j.end
+	}
+	if !swapped {
+		return body
+	}
+	out.Write(body[last:])
+	return out.Bytes()
+}
+
+// imageJobs are the inline images of a Responses body's input that
+// codexImagesFit fits: each part of type input_image, with a data URL, in
+// an item's content or output, and the detail it was asked at. One walk of
+// the body: each input item, and the parts of the items with an image in
+// them, read where they sit. Looking each part up again by its path from
+// the top read the body from its start for every image: in a Computer Use
+// turn of 160 screenshots, gigabytes of JSON read for one request
+// (fflake33, Discord). The walk is gjsonList's, in place; gjson's, which
+// it reads as, went through every string of the conversation a byte at a
+// time, on every try of a long Codex turn (#8033). A body gjsonList can't
+// tell gjson's reading of is walked by gjson (gjsonImageJobs).
+func imageJobs(body []byte) []fitJob {
+	var jobs []fitJob
+	if gjsonList(body, "input", func(item []byte) bool {
+		if item[0] != '{' || !bodyHas(item, "input_image") {
+			return true
+		}
+		// every member named content or output, a name given twice
+		// included, as gjson's ForEach gives them
+		eachMember(item, func(k, parts []byte) bool {
+			if parts[0] != '[' || !keyIs(k, "content") && !keyIs(k, "output") {
+				return true
+			}
+			eachElement(parts, func(part []byte) bool {
+				kind, detail, url := gjsonMember(part, "type"), gjsonMember(part, "detail"), gjsonMember(part, "image_url")
+				if len(url) == 0 || url[0] != '"' || gjsonStr(kind) != "input_image" {
+					return true
+				}
+				u := gjsonStr(url)
+				if !strings.HasPrefix(u, "data:") {
+					return true
+				}
+				if limits, ok := codexImageLimits(gjsonString(detail)); ok {
+					at := int(uintptr(unsafe.Pointer(unsafe.SliceData(url))) - uintptr(unsafe.Pointer(unsafe.SliceData(body))))
+					jobs = append(jobs, fitJob{at: at, end: at + len(url), url: u, l: limits})
+				}
+				return true
+			})
+			return true
+		})
+		return true
+	}) {
+		return jobs
+	}
+	return gjsonImageJobs(body)
+}
+
+// gjsonImageJobs is imageJobs walked by gjson, for a body gjsonList can't
+// read as gjson does.
+func gjsonImageJobs(body []byte) []fitJob {
 	var jobs []fitJob
 	getIn(body, "input").ForEach(func(_, item gjson.Result) bool {
 		if !strings.Contains(item.Raw, "input_image") {
@@ -89,34 +165,7 @@ func codexImagesFit(p provider.Provider, to provider.Protocol, body []byte) []by
 		})
 		return true
 	})
-	if len(jobs) == 0 {
-		return body
-	}
-	fitAll(jobs)
-	slices.SortFunc(jobs, func(a, b fitJob) int { return a.at - b.at })
-	// the rest of the request goes byte for byte as it came, for the
-	// prompt cache
-	var out bytes.Buffer
-	last, swapped := 0, false
-	for _, j := range jobs {
-		if !j.changed || j.at < last {
-			continue
-		}
-		if !swapped {
-			out.Grow(len(body))
-			swapped = true
-		}
-		out.Write(body[last:j.at])
-		out.WriteByte('"')
-		out.WriteString(j.with)
-		out.WriteByte('"')
-		last = j.end
-	}
-	if !swapped {
-		return body
-	}
-	out.Write(body[last:])
-	return out.Bytes()
+	return jobs
 }
 
 // fitJob is one image of a request: where its data URL's JSON string
@@ -369,7 +418,7 @@ func fitKey(url string, l imageLimits) [32]byte {
 	binary.LittleEndian.PutUint64(n[:8], uint64(l.side))
 	binary.LittleEndian.PutUint64(n[8:], uint64(l.patches))
 	h.Write(n[:])
-	io.WriteString(h, url)
+	h.Write(unsafe.Slice(unsafe.StringData(url), len(url))) // a []byte(url) copied every image, every turn
 	var k [32]byte
 	h.Sum(k[:0])
 	return k

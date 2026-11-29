@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -656,4 +657,140 @@ func TestCodexAHeaderBehindExifIsCounted(t *testing.T) {
 	if got, want := fitHolds(url), len(withExif)+pixels; got != want {
 		t.Errorf("a JPEG with its header behind %d KB of EXIF holds %d MB, want %d MB", len(exif)>>10, got>>20, want>>20)
 	}
+}
+
+// imageJobBodies are bodies imageJobs must read as gjson did; %u is a \u
+// escape.
+var imageJobBodies = []string{
+	`{"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"},{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:image/png;base64,A","detail":"auto"},{"type":"input_image","image_url":"data:image/png;base64,B","detail":"high"},{"type":"input_image","image_url":"data:image/png;base64,C","detail":"original"},{"type":"input_image","image_url":"data:image/png;base64,D","detail":"low"}]}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:a","detail":null},{"type":"input_image","image_url":"data:b","detail":1},{"type":"input_image","image_url":"data:c","detail":true},{"type":"input_image","image_url":"data:d","detail":{"x":"auto"}},{"type":"input_image","image_url":"data:e","detail":["auto"]},{"type":"input_image","image_url":"data:f","detail":"h%u0069gh"}]}]}`,
+	`{"input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_image","image_url":"data:image/jpeg;base64,/9j/"}]}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:one"}],"content":[{"type":"input_image","image_url":"data:two"}],"output":[{"type":"input_image","image_url":"data:three"}]}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input_image","type":"input_text","image_url":"data:x"},{"type":"input_text","type":"input_image","image_url":"data:y"},{"type":"input_image","image_url":"data:first","image_url":"data:second","detail":"low","detail":"auto"}]}]}`,
+	`{"input":[{"type":"message","c%u006fntent":[{"type":"input_image","image_url":"data:escaped key"}]}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input%u005fimage","image_url":"data:escaped type"},{"type":"input_image","image_url":"data:plain"}]}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input%u005fimage","image_url":"data:escaped type only"}]}],"x":"input_image"}`,
+	`{"input":[{"type":"message","content":[{"t%u0079pe":"input_image","image%u005furl":"data:escaped keys"}]}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:image%u002fpng;base64,A\/B=="},{"type":"input_image","image_url":"d%u0061ta:x"},{"type":"input_image","image_url":"https://x/y.png"},{"type":"input_image","image_url":{"url":"data:x"}},{"type":"input_image","image_url":null},{"type":"input_image"}]}]}`,
+	`{"input":["input_image",1,null,[{"type":"input_image","image_url":"data:in a list"}],{"type":"message","content":["input_image",[{"type":"input_image","image_url":"data:nested list"}],{"type":"input_image","image_url":"data:ok"}]},{"type":"message","content":{"type":"input_image","image_url":"data:content an object"}}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input_text","text":"input_image"}],"meta":{"content":[{"type":"input_image","image_url":"data:deeper"}]}}]}`,
+	`{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:first input"}]}],"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:second input"}]}]}`,
+	`{"input":{"a":{"type":"message","content":[{"type":"input_image","image_url":"data:input an object"}]}}}`,
+	`{"input":"input_image"}`,
+	`{"input":null,"x":"input_image"}`,
+	`{"inp%u0075t":[{"type":"message","content":[{"type":"input_image","image_url":"data:escaped input"}]}]}`,
+	`[{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:top list"}]}]}]`,
+	`"input_image"`,
+	``,
+	`{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:x"}]}]`,
+	`{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:x"}]}]} trailing`,
+	`{"input":[{"type":"message","content":[{"type":"input_image","image_url":"data:x",}]}]}`,
+	"{\"input\":[{\"type\":\"message\",\"content\":[{\"type\":\"input_image\",\"image_url\":\"data:raw \xff\"}]}]}",
+	" \n{ \"input\" : [ { \"content\" : [ { \"image_url\" : \"data:spaced\" , \"type\" : \"input_image\" } ] } ] }\n",
+}
+
+// imageJobs reads a body as gjson did, a truncated one at every length
+// too (#8033).
+func TestImageJobsSameAsBefore(t *testing.T) {
+	long := `{"model":"gpt-6","input":[` + strings.Repeat(`{"type":"message","role":"user","content":[{"type":"input_text","text":"look"},{"type":"input_image","image_url":"data:image/png;base64,`+strings.Repeat("A", 4096)+`","detail":"high"}]},`, 12) +
+		`{"type":"function_call_output","output":[{"type":"input_image","image_url":"data:image/png;base64,B"}]}],"stream":true}`
+	bodies := []string{long, long[:len(long)-1], strings.Replace(long, `"stream"`, `"input":[],"stream"`, 1)}
+	for _, b := range imageJobBodies {
+		bodies = append(bodies, strings.ReplaceAll(b, "%u", `\u`))
+	}
+	type job struct {
+		at, end int
+		url     string
+		l       imageLimits
+	}
+	of := func(js []fitJob) (out []job) {
+		for _, j := range js {
+			out = append(out, job{j.at, j.end, j.url, j.l})
+		}
+		return out
+	}
+	for _, b := range bodies {
+		for n := 0; n <= len(b); n++ {
+			if n < len(b) && len(b) > 1024 && n%97 != 0 {
+				continue
+			}
+			body := []byte(b[:n])
+			if got, want := of(imageJobs(body)), of(gjsonImageJobs(body)); !slices.Equal(got, want) {
+				t.Fatalf("%.300q (%d bytes):\n now %v\n was %v", body, len(body), got, want)
+			}
+		}
+	}
+	for _, c := range []struct {
+		body string
+		want int
+	}{
+		{long, 13},
+		{imageJobBodies[1], 3},
+		{imageJobBodies[2], 2},
+		{imageJobBodies[4], 3},
+		{imageJobBodies[5], 1},
+		{imageJobBodies[7], 2},
+		{imageJobBodies[8], 0},
+		{imageJobBodies[10], 2},
+		{imageJobBodies[13], 1},
+	} {
+		if got := imageJobs([]byte(strings.ReplaceAll(c.body, "%u", `\u`))); len(got) != c.want {
+			t.Errorf("%.200q: %d images, want %d", c.body, len(got), c.want)
+		}
+	}
+}
+
+// BenchmarkCodexImagesFitWarmLarge is a ~13MB Codex turn of 35
+// screenshots, fitted already: the walk to them and their keys, each
+// turn. (From Alchemilla1's #8033 branch.)
+func BenchmarkCodexImagesFitWarmLarge(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString(`{"model":"gpt-6.2-sol","stream":true,"input":[`)
+	var state uint32 = 0x12345678
+	for i := range 35 {
+		img := image.NewRGBA(image.Rect(0, 0, 600, 400))
+		half := len(img.Pix) / 2
+		for j := 0; j < half; j++ {
+			state ^= state << 13
+			state ^= state >> 17
+			state ^= state << 5
+			img.Pix[j] = byte(state)
+		}
+		var pngBuf bytes.Buffer
+		_ = png.Encode(&pngBuf, img)
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		sb.WriteString(`{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,`)
+		sb.WriteString(base64.StdEncoding.EncodeToString(pngBuf.Bytes()))
+		sb.WriteString(`","detail":"auto"}]}`)
+	}
+	sb.WriteString(`]}`)
+	body := []byte(sb.String())
+	p := codexAccount()
+	_ = codexImagesFit(p, provider.Responses, body)
+	b.Run("fit", func(b *testing.B) {
+		b.SetBytes(int64(len(body)))
+		b.ReportAllocs()
+		for range b.N {
+			if out := codexImagesFit(p, provider.Responses, body); len(out) == 0 {
+				b.Fatal("empty body")
+			}
+		}
+	})
+	b.Run("walk/now", func(b *testing.B) {
+		b.SetBytes(int64(len(body)))
+		b.ReportAllocs()
+		for range b.N {
+			imageJobs(body)
+		}
+	})
+	b.Run("walk/before", func(b *testing.B) {
+		b.SetBytes(int64(len(body)))
+		b.ReportAllocs()
+		for range b.N {
+			gjsonImageJobs(body)
+		}
+	})
 }
