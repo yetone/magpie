@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"maps"
 	"net/url"
 	"os"
@@ -67,6 +68,10 @@ type Plugin struct {
 	MCP       []string `json:"mcp,omitempty"`
 	Hooks     []string `json:"hooks,omitempty"`
 	Subagents []string `json:"subagents,omitempty"`
+	// Skill keys combine the relative source folder and declared name; MCP
+	// keys are declared names, each mapping to its installed Library names
+	SkillNames map[string][]string `json:"skillNames,omitempty"`
+	MCPNames   map[string][]string `json:"mcpNames,omitempty"`
 	// Extensions are the Pi extensions a Pi package declares (package.json
 	// pi.extensions), as paths in its folder. They are Pi's to load, from
 	// the package entry a project giving the plugin to Pi gets (#7267), so
@@ -1297,9 +1302,55 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, as str
 // its parts among the library's items.
 func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []string) ([]Problem, error) {
 	old := l.plugin(pl.name)
+	var previousSkills, previousServers map[string][]string
+	if old != nil && len(old.Skills)+len(old.MCP) > 0 {
+		previousSkills, previousServers = maps.Clone(old.SkillNames), maps.Clone(old.MCPNames)
+		if previousSkills == nil || previousServers == nil {
+			// installed before the names were kept (#8122): which part
+			// each name is comes from the installed copy's declarations.
+			// A copy that can't be read is what an import again mends, so
+			// it goes on as it did before, its parts' project uses lost
+			previous, err := readPlugin(pluginDir(old.Name), old.Name, old.Name, nil)
+			if err != nil {
+				log.Printf("library: plugin %s: the installed copy can't be read (%v), so its parts' project uses aren't kept", old.Name, err)
+				previous = &plLoaded{}
+			}
+			var skillNames, skillKeys, serverNames []string
+			for _, s := range previous.skills {
+				skillNames = append(skillNames, s.name)
+				skillKeys = append(skillKeys, pluginSkillKey(pluginDir(old.Name), s))
+			}
+			for _, s := range previous.servers {
+				serverNames = append(serverNames, s.Name)
+			}
+			if previousSkills == nil {
+				previousSkills = pluginPartNames(skillNames, skillKeys, old.Skills, old.Name, func(n string) bool {
+					s := l.skill(n)
+					return s != nil && s.Bundle == old.Name
+				})
+			}
+			if previousServers == nil {
+				previousServers = pluginPartNames(serverNames, serverNames, old.MCP, old.Name, func(n string) bool {
+					s := l.server(n)
+					return s != nil && s.Bundle == old.Name
+				})
+			}
+		}
+		for key := range previousSkills {
+			if !slices.ContainsFunc(pl.skills, func(s plSkill) bool { return pluginSkillKey(dir, s) == key }) {
+				delete(previousSkills, key)
+			}
+		}
+		for name := range previousServers {
+			if !slices.ContainsFunc(pl.servers, func(s *Server) bool { return s.Name == name }) {
+				delete(previousServers, name)
+			}
+		}
+	}
 	b := &Plugin{Name: pl.name, Description: pl.description, Version: pl.version, Source: input, Pick: pick,
 		Agents: orNone(slices.Compact(slices.Sorted(slices.Values(agents)))), Installed: time.Now().Format(time.RFC3339),
 		Extensions: pl.extensions}
+	b.SkillNames, b.MCPNames = map[string][]string{}, map[string][]string{}
 	if old != nil {
 		b.Agents, b.Off = old.Agents, old.Off
 		if len(agents) > 0 {
@@ -1320,7 +1371,15 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		return nil, err
 	}
 	// what the old version made goes, to be made again
+	var projectParts []Project
+	var groups []SkillGroup
 	if old != nil {
+		// Replacement keeps uses of parts the new version still has. The
+		// removal helpers otherwise forget them as for a part gone for good.
+		for _, p := range l.Projects {
+			projectParts = append(projectParts, Project{Skills: maps.Clone(p.Skills), Servers: maps.Clone(p.Servers)})
+		}
+		groups = l.skillGroups()
 		removePluginParts(l, old)
 	}
 	os.RemoveAll(pluginDir(pl.name))
@@ -1342,17 +1401,32 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		skipped = append(skipped, Problem{What: "plugin:" + pl.name, Error: k.What + ": " + k.Why})
 	}
 	// a name another item has is given this plugin's name before it
-	free := func(name string, taken func(string) bool, ok func(string) bool) (string, bool) {
-		for _, n := range []string{name, pluginSlug(pl.name) + "-" + name} {
-			if ok(n) && !taken(n) {
+	free := func(name, key string, previous map[string][]string, taken func(string) bool, ok func(string) bool) (string, bool) {
+		names := []string{name, pluginSlug(pl.name) + "-" + name}
+		if was := previous[key]; len(was) > 0 {
+			names = append([]string{was[0]}, names...)
+			previous[key] = was[1:]
+		}
+		for _, n := range names {
+			reserved := false
+			for other, was := range previous {
+				if other != key && slices.Contains(was, n) {
+					reserved = true
+					break
+				}
+			}
+			if !reserved && ok(n) && !taken(n) {
 				return n, true
 			}
 		}
 		return "", false
 	}
 	skillNames := map[string]string{}
+	keptSkills, keptServers := map[string]bool{}, map[string]bool{}
 	for _, s := range pl.skills {
-		n, ok := free(s.name, func(n string) bool {
+		key := pluginSkillKey(dir, s)
+		was := previousSkills[key]
+		n, ok := free(s.name, key, previousSkills, func(n string) bool {
 			if l.skill(n) != nil {
 				return true
 			}
@@ -1379,9 +1453,15 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		l.Skills = append(l.Skills, &Skill{Name: n, Agents: []string{}, Bundle: pl.name})
 		b.Skills = append(b.Skills, n)
 		skillNames[s.name] = n
+		b.SkillNames[key] = append(b.SkillNames[key], n)
+		if len(was) > 0 && n == was[0] {
+			keptSkills[n] = true
+		}
 	}
 	for _, s := range pl.servers {
-		n, ok := free(s.Name, func(n string) bool { return l.server(n) != nil }, func(n string) bool { return checkName("server", n) == nil })
+		declared := s.Name
+		was := previousServers[s.Name]
+		n, ok := free(s.Name, s.Name, previousServers, func(n string) bool { return l.server(n) != nil }, func(n string) bool { return checkName("server", n) == nil })
 		if !ok {
 			skip("MCP server "+s.Name, "the library already has one by that name")
 			continue
@@ -1389,9 +1469,13 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		s.Name, s.Bundle = n, pl.name
 		l.MCP = append(l.MCP, s)
 		b.MCP = append(b.MCP, n)
+		b.MCPNames[declared] = append(b.MCPNames[declared], n)
+		if len(was) > 0 && n == was[0] {
+			keptServers[n] = true
+		}
 	}
 	for _, h := range pl.hooks {
-		n, ok := free(h.Name, func(n string) bool { return l.hook(n) != nil }, func(n string) bool { return checkName("hook", n) == nil })
+		n, ok := free(h.Name, h.Name, nil, func(n string) bool { return l.hook(n) != nil }, func(n string) bool { return checkName("hook", n) == nil })
 		if !ok {
 			skip("hook "+h.Name, "the library already has one by that name")
 			continue
@@ -1401,7 +1485,7 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		b.Hooks = append(b.Hooks, n)
 	}
 	for _, s := range pl.agents {
-		n, ok := free(s.Name, func(n string) bool { return l.subagent(n) != nil }, func(n string) bool { return subagentNameRe.MatchString(n) })
+		n, ok := free(s.Name, s.Name, nil, func(n string) bool { return l.subagent(n) != nil }, func(n string) bool { return subagentNameRe.MatchString(n) })
 		if !ok {
 			skip("subagent "+s.Name, "the library already has one by that name")
 			continue
@@ -1420,12 +1504,70 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		return nil, errors.New("every part of it clashes with the library's own: " + skipped[len(skipped)-1].Error)
 	}
 	if old != nil {
+		for i, p := range l.Projects {
+			for n := range keptSkills {
+				if agents, ok := projectParts[i].Skills[n]; ok {
+					p.Skills[n] = agents
+				}
+			}
+			for n := range keptServers {
+				if agents, ok := projectParts[i].Servers[n]; ok {
+					p.Servers[n] = agents
+				}
+			}
+		}
+		l.SkillGroups = nil
+		for _, g := range groups {
+			g.Skills = slices.DeleteFunc(g.Skills, func(n string) bool {
+				return slices.Contains(old.Skills, n) && !keptSkills[n]
+			})
+			l.SkillGroups = append(l.SkillGroups, &g)
+		}
+		l.pruneSkillGroups()
 		l.Plugins = slices.DeleteFunc(l.Plugins, func(x *Plugin) bool { return x.Name == old.Name })
 	}
 	l.Plugins = append(l.Plugins, b)
 	sort.Slice(l.Plugins, func(i, j int) bool { return l.Plugins[i].Name < l.Plugins[j].Name })
 	l.givePlugin(b)
 	return skipped, nil
+}
+
+func pluginSkillKey(root string, s plSkill) string {
+	rel, _ := filepath.Rel(root, s.dir)
+	return filepath.ToSlash(rel) + ":" + s.name
+}
+
+// pluginPartNames migrates an old installation's declarations in install order,
+// taking each owned member once. Later installs keep these identities explicitly.
+func pluginPartNames(declared, keys, members []string, bundle string, owned func(string) bool) map[string][]string {
+	names := map[string][]string{}
+	used := map[string]bool{}
+	counts := map[string]int{}
+	for _, name := range declared {
+		counts[name]++
+	}
+	for i, name := range declared {
+		if counts[name] > 1 {
+			available := 0
+			for _, n := range []string{name, pluginSlug(bundle) + "-" + name} {
+				if slices.Contains(members, n) && owned(n) {
+					available++
+				}
+			}
+			if available != counts[name] {
+				// A partial old install cannot identify which duplicate survived
+				continue
+			}
+		}
+		for _, n := range []string{name, pluginSlug(bundle) + "-" + name} {
+			if !used[n] && slices.Contains(members, n) && owned(n) {
+				names[keys[i]] = append(names[keys[i]], n)
+				used[n] = true
+				break
+			}
+		}
+	}
+	return names
 }
 
 // givePlugin sets each part's agents from the bundle's: its Agents when
