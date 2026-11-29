@@ -518,6 +518,16 @@ var wslKinds = []wslKind{
 					return withVia(ownOptions("", cur["model"]), "pi", magpieID+"/")
 				}
 			}
+			if key == "subagent" {
+				// whether pi-subagents is there is the distro's files' to
+				// say: offered while one is set, as magpie last saw it
+				return func(cur map[string]string) []Option {
+					if cur["subagent"] == "" {
+						return nil
+					}
+					return withVia(ownOptions("", cur["subagent"]), "pi", magpieID+"/")
+				}
+			}
 			return nil
 		}},
 	// OmO, a fork of Pi, at its default folder: the distro's variables

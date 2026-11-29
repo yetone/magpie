@@ -1,0 +1,221 @@
+package agent
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// piSubagentsHome is a sandbox home with Pi's agent folder, its
+// settings.json as given, and one provider magpie serves (p/m).
+func piSubagentsHome(t *testing.T, settings string) (home, dir string) {
+	t.Helper()
+	home = syncHome(t)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	dir = filepath.Join(home, ".pi", "agent")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if settings != "" {
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(settings), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := provider.Save(provider.Provider{ID: "p", Name: "P", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m", "small"}}); err != nil {
+		t.Fatal(err)
+	}
+	return home, dir
+}
+
+// pi-subagents is found where Pi's own install and its installer put it,
+// and only it: a package whose name merely ends in it is another one.
+func TestPiSubagentsInstalled(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "settings.json")
+	for src, want := range map[string]bool{
+		`"npm:pi-subagents"`:                                  true,
+		`"npm:pi-subagents@0.90.0"`:                           true,
+		`{"source":"git:github.com/nicobailon/pi-subagents"}`: true,
+		`"https://github.com/nicobailon/pi-subagents.git"`:    true,
+		`"git:github.com/nicobailon/pi-subagents@v0.90.0"`:    true,
+		`"/home/me/src/pi-subagents"`:                         true,
+		`"npm:my-pi-subagents"`:                               false,
+		`"npm:pi-subagents-ui"`:                               false,
+		`"npm:pi-magpie"`:                                     false,
+		`{"source":"npm:pi-subagents-extra","extensions":[]}`: false,
+	} {
+		os.WriteFile(settings, []byte(`{"packages":[`+src+`]}`), 0o644)
+		if got := piSubagentsInstalled(dir, settings); got != want {
+			t.Errorf("%s: installed %v, want %v", src, got, want)
+		}
+	}
+	// npx pi-subagents: extensions/subagent, its package.json naming it
+	os.WriteFile(settings, []byte(`{}`), 0o644)
+	ext := filepath.Join(dir, "extensions", "subagent")
+	os.MkdirAll(ext, 0o755)
+	os.WriteFile(filepath.Join(ext, "package.json"), []byte(`{"name":"other"}`), 0o644)
+	if piSubagentsInstalled(dir, settings) {
+		t.Fatal("another extension in extensions/subagent taken for pi-subagents")
+	}
+	os.WriteFile(filepath.Join(ext, "package.json"), []byte(`{"name":"pi-subagents","version":"0.90.0"}`), 0o644)
+	if !piSubagentsInstalled(dir, settings) {
+		t.Fatal("npx pi-subagents's folder not found")
+	}
+	// pi-magpie is still read from the same list
+	os.WriteFile(settings, []byte(`{"packages":[{"source":"npm:pi-magpie@0.1.6"}]}`), 0o644)
+	if !piMagpieInstalled(settings) {
+		t.Fatal("pi-magpie no longer found")
+	}
+}
+
+// Without pi-subagents there is nothing to pick, so no square; with it,
+// the subagents get the main model's list.
+func TestPiSubagentOfferedWithTheExtension(t *testing.T) {
+	home, _ := piSubagentsHome(t, `{"packages":[]}`)
+	f := pi(home).Field("subagent")
+	if f == nil {
+		t.Fatal("no subagent field")
+	}
+	if o := f.Options(map[string]string{}); len(o) != 0 {
+		t.Fatalf("offered without pi-subagents: %d", len(o))
+	}
+	// a value the user set by hand is still shown, with the list beside it
+	if o := f.Options(map[string]string{"subagent": "anthropic/claude-haiku-4-5"}); len(o) == 0 {
+		t.Fatal("nothing offered beside a set value")
+	}
+	home, _ = piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
+	f = pi(home).Field("subagent")
+	if f.Follows != "model" || !f.Quiet || f.Label != "subagents" {
+		t.Fatalf("field: %+v", f)
+	}
+	if !slices.ContainsFunc(f.Options(map[string]string{}), func(o Option) bool { return o.Value == "magpie/p/m" }) {
+		t.Fatal("magpie's models not offered")
+	}
+	// OmO keeps Pi's settings but not pi-subagents' key
+	if omo(home).Field("subagent") != nil {
+		t.Fatal("a Pi fork got Pi's subagent field")
+	}
+}
+
+// One of magpie's picked for the subagents is written where pi-subagents
+// reads it, with magpie's provider; reset, the model the user had there
+// comes back, and their other subagents settings are never touched.
+func TestPiSubagentKeepsTheUsersOwn(t *testing.T) {
+	home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"],"defaultProvider":"magpie","defaultModel":"p/m","subagents":{"defaultModel":"anthropic/claude-haiku-4-5","agentOverrides":{"oracle":{"model":"openai/gpt-5"}}}}`)
+	settings, models := filepath.Join(dir, "settings.json"), filepath.Join(dir, "models.json")
+	a := pi(home)
+	if err := a.Field("model").Set("magpie/p/m"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Field("subagent").Set("magpie/p/small"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := edit.GetJSON(settings, "subagents.defaultModel"); v != "magpie/p/small" {
+		t.Fatalf("subagents.defaultModel: %q", v)
+	}
+	if _, ok := edit.GetJSON(models, "providers.magpie"); !ok {
+		t.Fatalf("no providers.magpie: %s", readFile(models))
+	}
+	if got := pi(home).Values()["subagent"]; got != "magpie/p/small" {
+		t.Fatalf("read back %q", got)
+	}
+	if err := a.Field("subagent").Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := edit.GetJSON(settings, "subagents.defaultModel"); v != "anthropic/claude-haiku-4-5" {
+		t.Fatalf("the user's own not put back: %s", readFile(settings))
+	}
+	if v, _ := edit.GetJSON(settings, "subagents.agentOverrides.oracle.model"); v != "openai/gpt-5" {
+		t.Fatalf("agentOverrides touched: %s", readFile(settings))
+	}
+	// the main model is still on magpie, so its provider stays
+	if _, ok := edit.GetJSON(models, "providers.magpie"); !ok {
+		t.Fatal("providers.magpie dropped under the main model")
+	}
+	// a model of the user's own picked in magpie is theirs: Disconnect
+	// leaves it
+	if err := a.Field("subagent").Set("anthropic/claude-sonnet-4-5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pi(home).Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := edit.GetJSON(settings, "subagents.defaultModel"); v != "anthropic/claude-sonnet-4-5" {
+		t.Fatalf("Disconnect took the user's own: %s", readFile(settings))
+	}
+}
+
+// The subagents on magpie keep its provider while the main model leaves
+// it, and the last of them takes it out; Disconnect leaves the files as
+// they were before magpie.
+func TestPiSubagentHoldsTheProvider(t *testing.T) {
+	const was = "{\n  \"packages\": [\"npm:pi-subagents\"],\n  \"defaultProvider\": \"anthropic\",\n  \"defaultModel\": \"claude-sonnet-4-5\"\n}\n"
+	home, dir := piSubagentsHome(t, was)
+	settings, models := filepath.Join(dir, "settings.json"), filepath.Join(dir, "models.json")
+	a := pi(home)
+	// picked first, as on the Agents page: Pick connects Pi to magpie
+	if err := a.Pick("subagent", "magpie/p/small"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := edit.GetJSON(settings, "subagents.defaultModel"); v != "magpie/p/small" {
+		t.Fatalf("subagents.defaultModel: %s", readFile(settings))
+	}
+	// the main model back on Pi's default: the subagents still need magpie
+	if err := pi(home).Field("model").Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := edit.GetJSON(models, "providers.magpie"); !ok {
+		t.Fatalf("providers.magpie dropped while the subagents are on it: %s", readFile(models))
+	}
+	if !pi(home).Wired() {
+		t.Fatal("not wired while the subagents are on magpie")
+	}
+	if err := pi(home).Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(settings); got != was {
+		t.Fatalf("settings.json not as before magpie:\n%s", got)
+	}
+	if _, ok := edit.GetJSON(models, "providers.magpie"); ok {
+		t.Fatalf("providers.magpie left: %s", readFile(models))
+	}
+	if pi(home).Wired() {
+		t.Fatal("still wired")
+	}
+}
+
+// Reset with nothing of the user's to put back, the key goes, and the
+// subagents object with it when magpie made it; one the user had stays.
+func TestPiSubagentResetLeavesNoObject(t *testing.T) {
+	home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
+	settings := filepath.Join(dir, "settings.json")
+	f := pi(home).Field("subagent")
+	if err := f.Set("magpie/p/small"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := edit.GetJSONRaw(settings, "subagents"); ok {
+		t.Fatalf("magpie's subagents object left: %s", readFile(settings))
+	}
+	if _, ok := edit.GetJSON(filepath.Join(dir, "models.json"), "providers.magpie"); ok {
+		t.Fatal("providers.magpie left with nothing on it")
+	}
+	os.WriteFile(settings, []byte(`{"packages":["npm:pi-subagents"],"subagents":{}}`), 0o644)
+	f = pi(home).Field("subagent")
+	if err := f.Set("magpie/p/small"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(""); err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok := edit.GetJSONRaw(settings, "subagents"); !ok || strings.TrimSpace(raw) != "{}" {
+		t.Fatalf("the user's own subagents object went: %s", readFile(settings))
+	}
+}

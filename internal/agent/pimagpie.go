@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"encoding/json"
 	"os"
 
 	"github.com/yetone/magpie/internal/edit"
@@ -18,32 +17,7 @@ var piMagpieExt = lazyre.New(`(^|[:/\\])pi-magpie(@[^/\\]*)?(#.*)?$`)
 // that block gives every model one baseUrl and a frozen list. A settings
 // file that can't be read is unknown, so not installed.
 func piMagpieInstalled(settings string) bool {
-	raw, err := os.ReadFile(settings)
-	if err != nil {
-		return false
-	}
-	var s struct {
-		Packages []json.RawMessage `json:"packages"`
-	}
-	if json.Unmarshal(edit.TrimBOM(raw), &s) != nil {
-		return false
-	}
-	for _, p := range s.Packages {
-		var src string
-		if json.Unmarshal(p, &src) != nil {
-			var o struct {
-				Source string `json:"source"`
-			}
-			if json.Unmarshal(p, &o) != nil {
-				continue
-			}
-			src = o.Source
-		}
-		if piMagpieExt.MatchString(src) {
-			return true
-		}
-	}
-	return false
+	return piPackageListed(settings, piMagpieExt.MatchString)
 }
 
 // dropPiBlock takes magpie's own providers.magpie out of models.json, the
