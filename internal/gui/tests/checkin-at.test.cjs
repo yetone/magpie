@@ -6,7 +6,9 @@
 // has the same row, a check-in turned off none. An account not checked in
 // yet says the time on its Usage card. Chromium and WebKit, the window at
 // 1100 and 420, in English, Chinese, Traditional Chinese, Japanese and
-// German; the API is faked here.
+// German; the API is faked here. Each save sends the browser's zone
+// (clockZone), the one the time was typed in: magpie on a server in UTC
+// reads it there (plugins#1346).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -15,9 +17,10 @@ const { chromium, webkit } = require("playwright");
 const { watchSettingsReads, settingsDrawn, provPrefsProviders, openProvPrefs, inEditor } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
+const ZONE = "Asia/Shanghai";
 const yesterday = new Date(Date.now() + 8 * 3600e3 - 86400e3).toISOString().slice(0, 10);
 
-function serve(lang, saved, at) {
+function serve(lang, saved, at, zones = []) {
   const settings = { theme: "light", lang, quotaLeft: false, currency: "usd", workbuddy: true, workbuddyCheckin: true, checkinAt: at,
     trae: true, traeCheckin: false,
     checkinPlugins: [{ id: "autoclaw", name: "AutoClaw", on: true, checkins: [] }],
@@ -36,6 +39,7 @@ function serve(lang, saved, at) {
       if (route.request().method() === "POST") {
         const b = route.request().postDataJSON();
         saved.push(b.checkinAt);
+        zones.push(b.clockZone);
         settings.checkinAt = b.checkinAt;
       }
       return json(settings);
@@ -70,12 +74,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       test(`${engine} ${width} ${lang}: the check-in's time of day is set under Daily check-in`, async (t) => {
         const browser = await launch(engine);
         t.after(() => browser.close());
-        const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })).newPage();
+        const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", timezoneId: ZONE })).newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
-        const errors = [], saved = [];
+        const errors = [], saved = [], zones = [];
         page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); });
-        await page.route("**/*", serve(lang, saved, ""));
+        await page.route("**/*", serve(lang, saved, "", zones));
         await watchSettingsReads(page);
         await openProvPrefs(page, "workbuddy");
         await settingsDrawn(page);
@@ -108,6 +112,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".editor #wbList .ci-at-row .segs .opt").nth(0).click();
         await page.waitForFunction((want) => document.querySelector(".editor #wbList .ci-at-row .sub")?.textContent.trim() === want, w.off);
         assert.deepEqual(saved, ["09:00", "21:30", ""]);
+        assert.deepEqual(zones, [ZONE, ZONE, ZONE], "every save with the browser's zone");
         assert.equal(await page.locator("select").count(), 0);
         assert.deepEqual(errors, []);
       });

@@ -7,7 +7,8 @@
 // with two accounts or more, or while one has its own time, in Codex's
 // provider editor (they were in Settings › Usage until the owner moved them
 // on 11-07); a click never moves the page; nothing runs off the side at
-// 440px. en, zh, ja, de; the API is faked here.
+// 440px. Each save sends the browser's zone, the one its time was typed
+// in (plugins#1346). en, zh, ja, de; the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -15,9 +16,10 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { provPrefsProviders, openProvPrefs, inEditor } = require("./reader.cjs");
 
+const ZONE = "America/New_York";
 const assets = path.resolve(__dirname, "../assets");
 
-function serve(lang, asked, users) {
+function serve(lang, asked, users, zones = []) {
   const settings = { theme: "light", lang, currency: "usd", codexWarmup: "", codexWarmAt: "06:00", codexUsers: users };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -27,8 +29,9 @@ function serve(lang, asked, users) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings });
     if (url.pathname === "/api/settings") return json(settings);
     if (url.pathname === "/api/settings/codex-warm-at") {
-      const { user, at } = route.request().postDataJSON();
+      const { user, at, zone } = route.request().postDataJSON();
       asked.push([user, at]);
+      zones.push(zone);
       const of = { ...(settings.codexWarmAtOf || {}) };
       delete of[user.toLowerCase()];
       if (at) of[user.toLowerCase()] = at;
@@ -75,12 +78,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       test(`${engine} ${lang} ${width}px: each Codex account has its own daily warm-up time`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
-        const page = await (await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" })).newPage();
+        const page = await (await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce", timezoneId: ZONE })).newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
-        const errors = [], asked = [];
+        const errors = [], asked = [], zones = [];
         page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
-        await page.route("**/*", serve(lang, asked, ["a@example.com", "B@Example.com"]));
+        await page.route("**/*", serve(lang, asked, ["a@example.com", "B@Example.com"], zones));
         await openProvPrefs(page, "codex");
         const rows = page.locator(".editor .prov-prefs #codexWarmList .warm-own");
         await rows.first().waitFor();
@@ -122,6 +125,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await press(b.locator(".segs .opt").nth(0));
         for (let i = 0; i < 50 && asked.length < 4; i++) await page.waitForTimeout(40);
         assert.deepEqual(asked[3], ["B@Example.com", ""]);
+        assert.deepEqual(zones, [ZONE, ZONE, ZONE, ZONE], "each with the browser's zone");
         await page.waitForFunction((s) => document.querySelector('.warm-own[data-user="B@Example.com"] .sub')?.textContent === s, w.same);
         assert.equal(await page.locator('.warm-own[data-user="a@example.com"] input').inputValue(), "09:00");
         await stayed();

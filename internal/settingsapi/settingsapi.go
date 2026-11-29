@@ -455,6 +455,12 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.CodexCreditsFirst = cur.CodexCreditsFirst // and which before another account
 	// and each Codex account's own daily warm-up (codex-warm-at)
 	in.CodexWarmAtOf = cur.CodexWarmAtOf
+	// the zones the times of day were typed in: the browser's, sent as
+	// clockZone (not a setting), for each this save changes. The CLI
+	// sends none, so a time it sets is on this computer's clock.
+	var zone string
+	_ = json.Unmarshal(fields["clockZone"], &zone)
+	in.ClocksSetIn(cur, zone)
 	// and the text size, which the keyboard changes too (text-size)
 	in.TextSize = cur.TextSize
 	// and the quick panel's shortcut, set on its own (panel-shortcut)

@@ -99,13 +99,15 @@ window.barkPaint = function (s) {
   daily.replaceChildren();
   if (!any) return;
   const at = s.barkDaily || "";
+  // sent with the browser's zone, the one it is typed in (plugins#1346)
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (at) {
     const i = input(at, "21:00", "time");
     i.className = "at";
     i.setAttribute("aria-label", t("Time of day"));
     blurOnEnter(i);
-    i.onchange = () => { if (i.value && i.value !== at) save({ daily: i.value }); };
+    i.onchange = () => { if (i.value && i.value !== at) save({ daily: i.value, zone }); };
     daily.append(i);
   }
-  daily.append(segs([["off", t("Off")], ["on", t("On")]], at ? "on" : "off", (v) => save({ daily: v === "on" ? "21:00" : "" })));
+  daily.append(segs([["off", t("Off")], ["on", t("On")]], at ? "on" : "off", (v) => save({ daily: v === "on" ? "21:00" : "", zone })));
 };

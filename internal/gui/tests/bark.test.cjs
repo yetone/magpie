@@ -15,6 +15,8 @@ const { watchSettingsReads, settingsDrawn, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const KEY = "AbCdEf123456secretkey";
+// the browser's zone, sent with the daily time it is typed in (plugins#1346)
+const ZONE = "Asia/Shanghai";
 
 function server(lang, posts) {
   const fixed = {
@@ -67,7 +69,7 @@ const words = {
 
 async function open(engine, width, lang, posts, t) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
-  const page = await (await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce" })).newPage();
+  const page = await (await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce", timezoneId: ZONE })).newPage();
   t.after(async () => {
     if (process.env.ARTIFACT_DIR) {
       await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
@@ -135,12 +137,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator("#barkDailySegs .opt.on").textContent(), w.off);
         await reach(page, opts.nth(1));
         await opts.nth(1).click();
-        assert.deepEqual(await posted(2), { path: "bark", daily: "21:00" });
+        assert.deepEqual(await posted(2), { path: "bark", daily: "21:00", zone: ZONE }, "the time with the browser's zone (plugins#1346)");
         await page.locator("#barkDailySegs input.at").waitFor();
         assert.equal(await page.locator("#barkDailySegs input.at").inputValue(), "21:00");
         await page.locator("#barkDailySegs input.at").fill("07:45");
         await page.locator("#barkDailySegs input.at").blur();
-        assert.deepEqual(await posted(3), { path: "bark", daily: "07:45" });
+        assert.deepEqual(await posted(3), { path: "bark", daily: "07:45", zone: ZONE });
 
         // Test pushes, and says so
         await page.locator("#barkBox .bark-test").click();

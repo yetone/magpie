@@ -114,6 +114,11 @@ type codexWarmer struct {
 	// own, by name in lower case, "" for none: theirs in place of the ones
 	// warmNow is given (#957).
 	ownAt func() map[string]string
+	// zone, when set, is the zone an account's times of day are read in
+	// (by name in lower case; "" the times for all): the one they were
+	// set in (settings.ClockIn, plugins#1346). None reads them on now's
+	// clock.
+	zone func(user string) *time.Location
 	// held, when set, says an account is held at 100% of a used-up window
 	// rather than spending past it — a Codex account set not to spend its
 	// credits, a Claude account not to spend extra usage — by its reading
@@ -139,6 +144,14 @@ func (c codexWarmer) atOf(own map[string]string, user string, ats []string) []st
 		return []string{a}
 	}
 	return ats
+}
+
+// dayNow is now on the clock user's times of day are read on.
+func (c codexWarmer) dayNow(user string, now time.Time) time.Time {
+	if c.zone == nil {
+		return now
+	}
+	return now.In(c.zone(strings.ToLower(user)))
 }
 
 // owned is c's accounts' own times of day, none when it has no ownAt.
@@ -176,6 +189,13 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 		}
 		key := strings.ToLower(user)
 		at := c.atOf(own, user, dayAts)
+		// now on the clock at is read on: the account's own's, else the
+		// one for all
+		zoneOf := ""
+		if _, ok := own[key]; ok {
+			zoneOf = key
+		}
+		dnow := c.dayNow(zoneOf, now)
 		prev, next := st[key], map[string]warmWindow{}
 		var due []string
 		onReset, days := map[string]bool{}, map[string]string{}
@@ -207,16 +227,16 @@ func (c codexWarmer) warmNow(ctx context.Context, which string, dayAts []string)
 				n.Idle, n.Retry = p.Idle, p.Retry // not started yet: it waits on
 			}
 			reset := onItsReset && warmDue(p, seen, cur, now)
-			held := reset && short && heldForDay(at, w.Span, now)
+			held := reset && short && heldForDay(at, w.Span, dnow)
 			day, daily := "", false
 			if short {
-				day, daily = dailyDue(at, p.Daily, cur, now)
+				day, daily = dailyDue(at, p.Daily, cur, dnow)
 			}
 			if held && !daily {
 				// it waits for the day's start, kept as it was till then
 				reset = false
 			}
-			if short && unstarted[w.Name] && !daily && heldForDay(at, w.Span, now) {
+			if short && unstarted[w.Name] && !daily && heldForDay(at, w.Span, dnow) {
 				// any request now would start it, to run past the day's start
 				waitDay = true
 			}
@@ -560,6 +580,20 @@ func codexWarmedIn(path string) map[string]time.Time {
 	return out
 }
 
+// warmZone is the zone a warm-up's times of day are read in, list's
+// (settings.ClockCodexWarm or ClockClaudeWarm) for user "", an
+// account's own (CodexWarmAtOf) by its name: the one each was set in,
+// else this computer's.
+func warmZone(list string) func(user string) *time.Location {
+	return func(user string) *time.Location {
+		s := settings.Shared()
+		if user != "" {
+			return s.ClockIn(settings.ClockCodexWarmOf(user), time.Local)
+		}
+		return s.ClockIn(list, time.Local)
+	}
+}
+
 // codexWarmAtOf is the ChatGPT accounts' own times of day (settings'
 // CodexWarmAtOf), "" for one that has none.
 func codexWarmAtOf() map[string]string {
@@ -581,9 +615,10 @@ func CodexWarmAtOf(user string) (string, bool) {
 	return at, ok
 }
 
-// SetCodexWarmAt gives user a time of day of its own ("06:00"), none
-// ("off"), or, "", has it follow settings' CodexWarmAts again.
-func SetCodexWarmAt(user, at string) error {
+// SetCodexWarmAt gives user a time of day of its own ("06:00"), set in
+// zone (the browser's, "" for this computer's), none ("off"), or, "", has
+// it follow settings' CodexWarmAts again.
+func SetCodexWarmAt(user, at, zone string) error {
 	user = strings.ToLower(strings.TrimSpace(user))
 	if user == "" {
 		return fmt.Errorf("which ChatGPT account?")
@@ -598,6 +633,7 @@ func SetCodexWarmAt(user, at string) error {
 		of[user] = at
 	}
 	s.CodexWarmAtOf = of
+	s.SetClockZone(settings.ClockCodexWarmOf(user), zone)
 	return settings.Save(s)
 }
 
@@ -606,7 +642,7 @@ func SetCodexWarmAt(user, at string) error {
 // codexWarmEvery after that, until ctx ends.
 func KeepCodexWindowsWarm(ctx context.Context) {
 	w := codexWarmer{path: codexWarmPath(), now: time.Now, usage: codexWarmUsage, send: warmCodexLogin,
-		warmed: func(user string) { StaleAllowance("codex", user) }, ownAt: codexWarmAtOf,
+		warmed: func(user string) { StaleAllowance("codex", user) }, ownAt: codexWarmAtOf, zone: warmZone(settings.ClockCodexWarm),
 		held: func(user string, _ SubscriptionQuota, _ time.Time) bool { return !CodexCredits(user) }}
 	keepWarm(ctx, "codex", w, func() (string, []string) { s := settings.Load(); return s.CodexWarmup, s.CodexWarmAts })
 }
@@ -647,7 +683,7 @@ func keepWarm(ctx context.Context, name string, w codexWarmer, prefs func() (whi
 		}
 		// the wall clock, which goes on while the machine sleeps
 		now := w.now().Round(0)
-		if which, at := prefs(); !leftAlone(name) && warmLook(which, at, w.owned(), now1, last, now) {
+		if which, at := prefs(); !leftAlone(name) && warmLook(which, at, w.owned(), now1, last, now, w.dayNow) {
 			last = now
 			c, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			for _, r := range w.warmNow(c, which, at) {
@@ -672,17 +708,23 @@ func keepWarm(ctx context.Context, name string, w codexWarmer, prefs func() (whi
 // warmLook says whether keepWarm looks at the windows now: a warm-up is
 // on — on reset (which), or at a time of day, the ones for all (at) or an
 // account's own — and a read kicked it (kicked), it hasn't looked yet, it
-// last looked codexWarmEvery ago, or one of those times came since.
-func warmLook(which string, at []string, own map[string]string, kicked bool, last, now time.Time) bool {
+// last looked codexWarmEvery ago, or one of those times came since, each
+// on the clock dayNow reads it on (an account's own by its name, "" the
+// ones for all; nil, now's).
+func warmLook(which string, at []string, own map[string]string, kicked bool, last, now time.Time, dayNow func(user string, now time.Time) time.Time) bool {
+	if dayNow == nil {
+		dayNow = func(_ string, now time.Time) time.Time { return now }
+	}
 	ats := slices.Clone(at)
-	for _, a := range own {
+	passed := dayStartPassed(at, last, dayNow("", now))
+	for user, a := range own {
 		ats = append(ats, a)
+		passed = passed || dayStartPassed([]string{a}, last, dayNow(user, now))
 	}
 	if which == "" && !slices.ContainsFunc(ats, func(a string) bool { return a != "" }) {
 		return false
 	}
-	return kicked || last.IsZero() || now.Sub(last) >= codexWarmEvery ||
-		dayStartPassed(ats, last, now)
+	return kicked || last.IsZero() || now.Sub(last) >= codexWarmEvery || passed
 }
 
 // notStartedHooks is, by agent, what a usage read finding an account's

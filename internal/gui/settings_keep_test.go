@@ -257,6 +257,10 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.GPURendering = &gpuOn // Settings > General's Advanced › GPU rendering, sent by that row alone
 	// Settings > Usage's Bark row has its own route (settings/bark)
 	was.BarkServer, was.BarkKey, was.BarkDaily = "https://bark.example.com", "kept", "21:30"
+	// the zones Bark's and an account's own time were set in, by their own
+	// routes (plugins#1346); a theme save sends the browser's zone and
+	// changes neither time
+	was.ClockZones = map[string]string{settings.ClockBarkDaily: "Asia/Tokyo", settings.ClockCodexWarmOf("me@example.com"): "America/New_York"}
 	// and Telegram and Discord theirs (settings/alert-channels)
 	was.TelegramToken, was.TelegramChat, was.DiscordWebhook = "1:kept", "12345", "https://discord.com/api/webhooks/1/kept"
 	// the Routing groups page's defaults for every group (groups/defaults)

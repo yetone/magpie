@@ -21440,15 +21440,6 @@ function warmTimes(ats, at) {
   return Array.isArray(ats) ? ats : at ? [at] : [];
 }
 
-// nextWarmTime: the time a daily warm-up's + adds, 5 hours after the last
-function nextWarmTime(ats) {
-  const [h, m] = (ats[ats.length - 1] || "06:00").split(":").map(Number);
-  const pad = (n) => String(n).padStart(2, "0");
-  let at = pad((h + 5) % 24) + ":" + pad(m);
-  for (let i = 0; ats.includes(at) && i < 24; i++) at = pad(i) + ":00";
-  return at;
-}
-
 // renderWarmAt: Off, or its times of day (#1260), On at 06:00, + a time a
 // window after the last, × one away; save gets the list
 function renderWarmAt(box, sub, ats, onReset, via, save) {
@@ -21486,7 +21477,8 @@ function renderWarmAt(box, sub, ats, onReset, via, save) {
     const add = el("button", "text warm-add", "+");
     add.title = t("Add a time");
     add.setAttribute("aria-label", add.title);
-    add.onclick = () => save([...ats, nextWarmTime(ats)]);
+    // the time it adds is autoresetown.js's (nextWarmTime), out of the core
+    add.onclick = () => import("./autoresetown.js").then(() => save([...ats, nextWarmTime(ats)]), statusErr);
     box.append(list, add);
   }
   box.append(segs([["off", t("Off")], ["on", t("On")]], ats.length ? "on" : "off", (v) => save(v === "on" ? (ats.length ? ats : ["06:00"]) : [])));
@@ -23138,7 +23130,10 @@ function savePrefs(body) {
   prefsQueue = writingPrefs(prefsQueue.catch(() => {}).then(async () => {
     let failed = false;
     try {
-      prefs = await api("settings", { ...prefsKeep(prefs), ...change });
+      // with the zone a time of day it changes was typed in, the browser's
+      // (magpie TimeZone's, through tzshim.js): magpie on a server in UTC
+      // reads a check-in at 09:00 in UTC+8 at 09:00 there (plugins#1346)
+      prefs = await api("settings", { ...prefsKeep(prefs), ...change, clockZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       if (state) state.settings = prefs;
     } catch (e) {
       failed = true;

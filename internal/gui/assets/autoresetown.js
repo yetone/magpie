@@ -10,6 +10,16 @@
 // Avalon on Discord: it was only on the accounts' cards, not in the
 // window's Settings. The row shows while a Codex
 // account is signed in, or one is still on.
+// nextWarmTime: the time a daily warm-up's + adds, 5 hours after the last
+// (app.js's renderWarmAt imports this for it)
+window.nextWarmTime = function (ats) {
+  const [h, m] = (ats[ats.length - 1] || "06:00").split(":").map(Number);
+  const pad = (n) => String(n).padStart(2, "0");
+  let at = pad((h + 5) % 24) + ":" + pad(m);
+  for (let i = 0; ats.includes(at) && i < 24; i++) at = pad(i) + ":00";
+  return at;
+};
+
 window.autoResetOwnPaint = function (s) {
   warmAtOwnPaint(s);
   const head = $("#codexAutoResetRow");
@@ -262,7 +272,7 @@ function warmAtOwnPaint(s) {
   if (users.length < 2 && !Object.keys(own).length) return;
   const save = async (user, at) => {
     try {
-      prefs = await writingPrefs(api("settings/codex-warm-at", { user, at }));
+      prefs = await writingPrefs(api("settings/codex-warm-at", { user, at, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
       if (state) state.settings = prefs;
       renderSettings();
     } catch (e) {

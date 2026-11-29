@@ -176,19 +176,21 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 }
 
 // checkinGate is when the loop first asks for the Beijing day now is on:
-// the first time of day settings.CheckinAt names, on now's clock (the
-// computer's zone), at or after the day's start; the start when none is
+// the first time of day settings.CheckinAt names, in the zone it was set
+// in (the browser's, plugins#1346), else on now's clock (the computer's
+// zone), at or after the day's start; the start when none is
 // set (as before: as the day turns). Every Beijing day holds one, so a
 // time set never skips one; on a day a clock change leaves without it,
 // the start.
 func checkinGate(now time.Time) time.Time {
 	t := now.In(beijing)
 	start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, beijing)
-	h, m, ok := settings.Clock(settings.Shared().CheckinAt)
+	set := settings.Shared()
+	h, m, ok := settings.Clock(set.CheckinAt)
 	if !ok {
 		return start
 	}
-	l := start.In(now.Location())
+	l := start.In(set.ClockIn(settings.ClockCheckin, now.Location()))
 	at := time.Date(l.Year(), l.Month(), l.Day(), h, m, 0, 0, l.Location())
 	if at.Before(start) {
 		at = time.Date(l.Year(), l.Month(), l.Day()+1, h, m, 0, 0, l.Location())

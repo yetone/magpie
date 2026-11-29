@@ -133,6 +133,8 @@ func (d *barkDaily) step(now time.Time, s settings.Settings, build func() (strin
 	if !ok {
 		return false
 	}
+	// the time and its day in the zone it was set in (plugins#1346)
+	now = now.In(s.ClockIn(settings.ClockBarkDaily, now.Location()))
 	y, mo, dd := now.Date()
 	at := time.Date(y, mo, dd, h, m, 0, 0, now.Location())
 	day := now.Format("2006-01-02")
