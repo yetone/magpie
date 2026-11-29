@@ -1901,6 +1901,12 @@ func cursorLocalModel(m map[string]any, e provider.Entry) {
 // which an agent's list never has, so it takes none for a model to chat
 // with. A gateway key held to some models is told of those alone, as its
 // chat list is: models it names that an account it may use serves (#2579).
+//
+// "output_modalities" restates the private "kind"/"modalities" pair in the
+// field OpenAI-compatible clients read to tell a runner from a chat model,
+// so their image pickers see these models without a hand-written list. It
+// never names text: a row that advertises text output is a chat model to
+// those readers.
 func drawerObjects(r *http.Request) []map[string]any {
 	who, held := keyListHolds(r)
 	var out []map[string]any
@@ -1916,8 +1922,9 @@ func drawerObjects(r *http.Request) []map[string]any {
 			name := cmp.Or(m.Name, m.ID)
 			o := map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": "image", "created": 0,
 				"owned_by": p.ID, "display_name": name, "magpie_label": name + " · " + p.Name,
-				"modalities": map[string]any{"input": []string{"text"}, "output": []string{"image"}},
-				"magpie_via": catalog.ViaHere(m.Via)}
+				"output_modalities": []string{"image"},
+				"modalities":        map[string]any{"input": []string{"text"}, "output": []string{"image"}},
+				"magpie_via":        catalog.ViaHere(m.Via)}
 			// the endpoints it is drawn through, in new-api's words, which
 			// Cherry Studio's new-api provider reads its kind from
 			// (listModels.ts newApiFetcher): image-generation first
@@ -1934,7 +1941,8 @@ func drawerObjects(r *http.Request) []map[string]any {
 }
 
 // videomakerObjects are the video models magpie makes videos with, as
-// another magpie asks for them (provider.VideomakersHeader): "kind": "video".
+// another magpie asks for them (provider.VideomakersHeader): "kind": "video",
+// and "output_modalities" ["video"] as drawerObjects' rows say image (#3057).
 // A gateway key held to some models or accounts is told of those alone,
 // as its chat list is (#2579).
 func videomakerObjects(r *http.Request) []map[string]any {
@@ -1951,6 +1959,7 @@ func videomakerObjects(r *http.Request) []map[string]any {
 			name := cmp.Or(m.Name, m.ID)
 			out = append(out, map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": "video", "created": 0,
 				"owned_by": p.ID, "display_name": name, "magpie_label": name + " · " + p.Name,
+				"output_modalities":        []string{"video"},
 				"modalities":               map[string]any{"input": []string{"text", "image"}, "output": []string{"video"}},
 				"supported_endpoint_types": []string{"openai-video"},
 				"magpie_via":               catalog.ViaHere(m.Via)})
