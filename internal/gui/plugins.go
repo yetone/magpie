@@ -37,7 +37,10 @@ type pluginSubJSON struct {
 	Methods  []plugin.Method `json:"methods"`
 	SignedIn bool            `json:"signedIn"`
 	Single   bool            `json:"single,omitempty"`
-	Models   int             `json:"models"`
+	// Keys says every saved account is an API key (#7819), so the editor
+	// names them Keys; OAuth, mixed and no accounts keep Accounts.
+	Keys   bool `json:"keys,omitempty"`
+	Models int  `json:"models"`
 	// Importable says its accounts can be brought in from a file
 	// (auth.import); ImportFrom(s) is which file, as the plugin says it
 	Importable  bool              `json:"importable,omitempty"`
@@ -92,7 +95,7 @@ func pluginSubs() []pluginSubJSON {
 		}
 		out = append(out, pluginSubJSON{
 			ID: provider.PluginID(pp.ID), PID: pp.ID, Name: pp.Name, Icon: pluginIcon(pp), Spec: pp.Spec,
-			Methods: pp.Methods, SignedIn: pp.SignedIn, Single: pp.Single, Models: len(pp.Models), Options: opts,
+			Methods: pp.Methods, SignedIn: pp.SignedIn, Single: pp.Single, Keys: len(pp.Accounts) > 0 && !slices.ContainsFunc(pp.Accounts, func(a plugin.Account) bool { return a.Type != "api" }), Models: len(pp.Models), Options: opts,
 			Importable: pp.Importable, ImportFrom: pp.ImportFrom, ImportFroms: pp.ImportFroms,
 		})
 	}
