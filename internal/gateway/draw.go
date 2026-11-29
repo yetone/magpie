@@ -840,9 +840,12 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 			capBack time.Time
 			skipped []string
 		)
+		var heard heardHeaders
 		for i, m := range tries {
 			call.Provider, model = m.Provider.ID, m.Model
-			drew, out, code, capBack, err = s.drawOnAccounts(ctx, memberOn(r, g, m), m.Provider, m.Model, d)
+			heard.put(nil)
+			tryCtx := withReplySink(ctx, m.Provider.ID, heard.put)
+			drew, out, code, capBack, err = s.drawOnAccounts(tryCtx, memberOn(r, g, m), m.Provider, m.Model, d)
 			// a group's next member is asked as a chat's would be: while
 			// this one's vendor fails, is out of quota or doesn't serve the
 			// model; a refusal of the request itself is the request's
@@ -851,6 +854,7 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 			}
 			skipped = append(skipped, m.Provider.ID+"/"+m.Model+": "+err.Error())
 		}
+		heard.into(w.Header())
 		p = drew
 		call.Fallback = strings.Join(skipped, "; ")
 		call.Millis = time.Since(start).Milliseconds()
@@ -1316,6 +1320,7 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 	if p.Account == nil && p.Key == "" {
 		// no key and no account (a local ollama): nothing to go over
 		tried := sideOf(ctx).try(candidateOf(p, model))
+		heardReply(ctx, p, nil)
 		out, code, err := s.draw(ctx, p, model, d)
 		tried(code, err)
 		return p, out, code, time.Time{}, err
@@ -1331,6 +1336,7 @@ func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider
 	for i, c := range cs {
 		p = c.p
 		tried := sideOf(ctx).try(c)
+		heardReply(ctx, p, nil)
 		out, code, err = s.draw(ctx, p, model, d)
 		tried(code, err)
 		if err != nil && ctx.Err() == nil {
@@ -1625,6 +1631,7 @@ func (s *Server) sendWith(ctx context.Context, p provider.Provider, method, url,
 		return nil, 502, err
 	}
 	defer res.Body.Close()
+	heardReply(ctx, p, res)
 	if drawsCodex(p) {
 		// the image window a ChatGPT account's reply tells, a 200's too,
 		// for its card and a refusal's rest (#6412)
@@ -2211,7 +2218,7 @@ func (s *Server) drawChat(ctx context.Context, p provider.Provider, model string
 	}
 	body, _ := json.Marshal(req)
 	url := strings.TrimRight(p.Base(provider.Chat), "/") + "/chat/completions"
-	return s.eachDrawing(d.N, func() (drawn, int, error) {
+	return s.eachDrawing(ctx, d.N, func(ctx context.Context) (drawn, int, error) {
 		b, code, err := s.send(ctx, p, url, "application/json", p.Prepare(body), true)
 		if err != nil {
 			return drawn{}, code, err
@@ -2317,7 +2324,7 @@ func (s *Server) drawGemini(ctx context.Context, p provider.Provider, model stri
 		// x-goog-api-key (#7263)
 		url, sign = p.Base(provider.Gemini)+provider.VertexWholePath(bare), true
 	}
-	return s.eachDrawing(d.N, func() (drawn, int, error) {
+	return s.eachDrawing(ctx, d.N, func(ctx context.Context) (drawn, int, error) {
 		b, code, err := s.send(ctx, p, url, "application/json", body, sign)
 		if err != nil {
 			return drawn{}, code, err
@@ -2395,7 +2402,7 @@ func (s *Server) drawCodeAssist(ctx context.Context, p provider.Provider, model 
 		b, _ := json.Marshal(c)
 		req.ImageConfig = b
 	}
-	return s.eachDrawing(d.N, func() (drawn, int, error) {
+	return s.eachDrawing(ctx, d.N, func(ctx context.Context) (drawn, int, error) {
 		// one each: the drawings are asked for at once
 		ask := s.askTranslated(p, provider.CodeAssist, model, http.Header{}, http.Header{})
 		events, code, msg := ask(ctx, req)
@@ -2432,27 +2439,40 @@ func (s *Server) drawCodeAssist(ctx context.Context, p provider.Provider, model 
 
 // eachDrawing asks once for each of n images, at once, for a vendor that
 // draws one image an answer; what they drew and cost is summed.
-func (s *Server) eachDrawing(n int, ask func() (drawn, int, error)) (drawn, int, error) {
+func (s *Server) eachDrawing(ctx context.Context, n int, ask func(context.Context) (drawn, int, error)) (drawn, int, error) {
 	type result struct {
-		out  drawn
-		code int
-		err  error
+		out     drawn
+		code    int
+		err     error
+		headers http.Header
 	}
+	sink, hasSink := ctx.Value(replySinkKey{}).(replySink)
 	results := make([]result, n)
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			o, c, e := ask()
-			results[i] = result{o, c, e}
+			branch := ctx
+			var heard heardHeaders
+			if hasSink {
+				branch = withReplySink(ctx, sink.id, heard.put)
+			}
+			o, c, e := ask(branch)
+			headers := http.Header{}
+			heard.into(headers)
+			results[i] = result{o, c, e, headers}
 		}()
 	}
 	wg.Wait()
 	var out drawn
 	code := 200
 	var firstErr error
+	var headers, errorHeaders http.Header
 	for _, r := range results {
+		if headers == nil || len(out.Images) == 0 && len(r.out.Images) > 0 {
+			headers = r.headers
+		}
 		out.Input += r.out.Input
 		out.Output += r.out.Output
 		out.Images = append(out.Images, r.out.Images...)
@@ -2461,11 +2481,18 @@ func (s *Server) eachDrawing(n int, ask func() (drawn, int, error)) (drawn, int,
 		}
 		if r.err != nil && firstErr == nil {
 			firstErr, code = r.err, r.code
+			errorHeaders = r.headers
 		}
 	}
 	// some images drawn is an answer; none, the first failure
 	if len(out.Images) == 0 && firstErr != nil {
+		if hasSink {
+			sink.put(errorHeaders)
+		}
 		return out, code, firstErr
+	}
+	if hasSink {
+		sink.put(headers)
 	}
 	return out, 200, nil
 }

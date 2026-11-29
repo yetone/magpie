@@ -1239,10 +1239,13 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		code    int
 		skipped []string
 	)
+	var heard heardHeaders
 	for i, m := range tries {
 		model = m.Model
 		at := time.Now()
-		v, code, err = s.startVideo(ctx, memberOn(r, g, m), m.Provider, m.Model, f)
+		heard.put(nil)
+		tryCtx := withReplySink(ctx, m.Provider.ID, heard.put)
+		v, code, err = s.startVideo(tryCtx, memberOn(r, g, m), m.Provider, m.Model, f)
 		p, call.Provider = v.p, v.p.ID
 		side.tryAt(candidateOf(v.p, m.Model), at)(code, err)
 		// a group's next member is asked as a chat's would be: while this
@@ -1253,6 +1256,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		skipped = append(skipped, m.Provider.ID+"/"+m.Model+": "+err.Error())
 	}
+	heard.into(w.Header())
 	call.Fallback = strings.Join(skipped, "; ")
 	if err != nil && !v.asked {
 		// turned away before any vendor was asked: nothing was spent
@@ -1452,11 +1456,13 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 	if dashscope {
 		extra = dashScopeAsync
 	}
+	heardReply(ctx, p, nil)
 	b, code, err := s.sendWith(ctx, p, http.MethodPost, at, "application/json", body, true, extra)
 	// a key answering 404 that it doesn't serve the model hands it to the
 	// next (#1657), as a drawing does; the id names the key that started it
 	for ; err != nil && len(keys) > 0 && ctx.Err() == nil && (keyLacksModel(code, err) || minimax && minimaxLacksH3(b)); keys = keys[1:] {
 		p = keys[0].p
+		heardReply(ctx, p, nil)
 		b, code, err = s.sendWith(ctx, p, http.MethodPost, at, "application/json", body, true, extra)
 	}
 	if dashscope {
@@ -1559,8 +1565,11 @@ func (s *Server) videosGet(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := drawWithin(r.Context(), videoTimeout)
 	defer cancel()
+	var heard heardHeaders
+	ctx = withReplySink(ctx, p.ID, heard.put)
 	if filmsOpenAI(p) {
 		obj, model, code, err := s.openAIVideo(ctx, p, vendorID, id)
+		heard.into(w.Header())
 		if err != nil {
 			writeError(w, provider.Chat, code, err.Error())
 			return
@@ -1573,6 +1582,7 @@ func (s *Server) videosGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, code, err := s.videoStatus(ctx, p, vendorID)
+	heard.into(w.Header())
 	if err != nil {
 		writeError(w, provider.Chat, code, err.Error())
 		return
@@ -1603,15 +1613,19 @@ func (s *Server) videosContent(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := drawWithin(r.Context(), videoTimeout)
 	defer cancel()
+	var heard heardHeaders
+	ctx = withReplySink(ctx, p.ID, heard.put)
 	if filmsOpenAI(p) {
 		if _, models := keyHolds(r); models {
 			// the bytes say no model: the video's own answer does
 			_, model, code, err := s.openAIVideo(ctx, p, vendorID, id)
 			if err != nil {
+				heard.into(w.Header())
 				writeError(w, provider.Chat, code, err.Error())
 				return
 			}
 			if held := videoModelHeld(r, p, model); held != "" {
+				heard.into(w.Header())
 				writeError(w, provider.Chat, 403, held)
 				return
 			}
@@ -1620,6 +1634,7 @@ func (s *Server) videosContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, code, err := s.videoStatus(ctx, p, vendorID)
+	heard.into(w.Header())
 	if err != nil {
 		writeError(w, provider.Chat, code, err.Error())
 		return
@@ -1717,6 +1732,7 @@ func (s *Server) remoteVideoContent(ctx context.Context, w http.ResponseWriter, 
 		return
 	}
 	defer res.Body.Close()
+	passReplyHeaders(w.Header(), p, res)
 	if res.StatusCode != 200 {
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		said, ok := provider.Unsaid(b)
