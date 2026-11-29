@@ -128,6 +128,14 @@ When a plugin's background listing after sign-in, sign-out or a plugin change re
 
 The removal and restoration path is covered by `TestRemovedKeysModelsLeaveThePicks`, including a hand-entered pick and a stale editor save; `TestPluginFetchNamesPicksSetAsideBefore` checks the Fetch models response after that background update.
 
+For a model id with a square-bracket context window, `catalog.PricedBy`
+also tries the unmarked id with dots taken for dashes
+(`claude-fable-5.2[1m]` as `claude-fable-5-2`, #6725). The full id's
+listed or canonical price still comes first, and a listed window variant
+without a price stays unpriced. `TestPricedByDottedWindow` and its price
+precedence tests guard this fallback; `TestMythosPricedAsItsFable` covers
+it through the provider's maker and list prices.
+
 ## Remote magpie
 
 The `remote-magpie` preset is of its own kind, `KindRemote` (`remote`), not

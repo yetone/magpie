@@ -1195,6 +1195,11 @@ func pricedBy(all map[string]mdProvider, at int, providers []string, id string) 
 	if r, _, ok := renamed(b); ok {
 		return PricedBy(providers, r)
 	}
+	// A dotted version can be known only after the window mark comes off,
+	// too. A listed window variant still stands as its own model.
+	if r, _ := unmarked(b); r != b && !knownModel(b) {
+		return PricedBy(providers, r)
+	}
 	return Price{}, false
 }
 

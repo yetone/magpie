@@ -40,8 +40,10 @@ func TestMythosPricedAsItsFable(t *testing.T) {
 		{"claude-mythos-5.2", 8, 40},
 		{"claude-mythos-5-2", 8, 40},
 		{"Claude-Mythos-5.2", 8, 40},
+		{"claude-mythos-5.2[1m]", 8, 40},
 		{"claude-mythos-5-2[1m]", 8, 40},
 		{"anthropic/claude-mythos-5.2", 8, 40},
+		{"anthropic/Claude-Mythos-5.2[1M]", 8, 40},
 		{"claude-mythos-5", 11, 55},
 	} {
 		if pr, ok := MakerPrice(c.id); !ok || pr.Input != c.in || pr.Output != c.out {
