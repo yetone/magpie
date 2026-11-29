@@ -197,7 +197,8 @@ func with2(g provider.Group, affinity string) provider.Group {
 
 // With both members priced, an easier turn stays where the cache is only
 // while staying costs less: a short turn reads the big model's cache for
-// less than the small one is written and the big one written again after,
+// less than the small one is written and the big one written again after
+// (all of it and what this turn adds, less the reading it saves),
 // while a long turn of many requests at the big model's prices costs more
 // than moving does. The trace says what each was taken to cost.
 func TestKeepsMemberPriced(t *testing.T) {
@@ -234,9 +235,11 @@ func TestKeepsMemberPriced(t *testing.T) {
 		keep       bool
 		stay, move float64
 	}{
-		// 2×(40K×0.5 + 10K×6.25 + 300×25) against 40K×0.1 + 40K×0.01 + 2×(10K×0.1 + 300×0.4) + 40K×6.25
-		{"a short turn stays", 2, true, 0.18, 0.25664},
-		{"a long turn moves", 10, false, 0.9, 0.2688},
+		// 2×(40K×0.5 + 10K×6.25 + 300×25) against 40K×0.1 + 40K×0.01 +
+		// 2×(10K×0.1 + 300×0.4) + 60K×(6.25−0.5): a harder turn coming
+		// back finds big cold and writes the turn's 20K there too
+		{"a short turn stays", 2, true, 0.18, 0.35164},
+		{"a long turn moves", 10, false, 0.9, 0.8238},
 	} {
 		keep, cost := keepsMember(g, ms, onBig, q, &RuleHit{N: 2, Use: "a/small"}, at.Add(time.Minute), 41_000, turnShape{answers: 4, steps: c.steps, out: 300})
 		if keep != c.keep || cost == nil || cost.Steps != c.steps || !near(cost.Stay, c.stay) || !near(cost.Move, c.move) {

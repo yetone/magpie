@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
-	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -107,6 +106,11 @@ type RuleHit struct {
 	// the turn was estimated to cost less on the member its own rule
 	// names, so it moved
 	Left *RuleCost `json:"left,omitempty"`
+	// Switch: the conversation's cache was warm on the member the turn
+	// before's rule sent it to (Switch.From), and the turn's own rule
+	// moved it for what the turn asks, not for what it costs: what the
+	// move was reckoned to cost against staying (switchCost)
+	Switch *RuleCost `json:"switch,omitempty"`
 	// UseEffort: the reasoning the rule asks the member it names for
 	// (provider.Rule.UseEffort, #2633), in place of the agent's
 	UseEffort string `json:"useEffort,omitempty"`
@@ -534,7 +538,11 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 	ruleIntent := ""
 	keep, cost := false, (*RuleCost)(nil)
 	if had {
-		keep, cost = keepsMember(g, ms, tr, q, hit, now, size, shapeOf(req, turn))
+		shape := shapeOf(req, turn)
+		keep, cost = keepsMember(g, ms, tr, q, hit, now, size, shape)
+		if !keep && cost == nil {
+			hit.Switch = switchCost(ms, tr, hit, now, size, shape)
+		}
 	}
 	if !keep && cost != nil {
 		hit.Left = cost // the cache would have kept it, but moving costs less
@@ -713,18 +721,33 @@ func restOfTurn(req *Request, turn int, began turnAt) turnShape {
 }
 
 // stepDownCost is what the rest of a turn costs staying on the member
-// answering it (of held, by tr.by) and moving down to the first of to,
-// for shape.steps more requests (restOfTurn). Staying, each reads the
-// conversation from the cache and writes what it grew by and its answer.
-// Moving, the first writes it all to the new member's cache, and a harder
-// turn coming back to the strong member pays there for what the move cost
-// its cache: only what the conversation grew by meanwhile when that is
-// still kept as it comes back — the rest of the turn taken to last as long
-// as the turn so far, against how long the vendor keeps it (cacheCold,
-// tr.cold, or the hour it said, tr.hour) — and all of it, written instead
-// of read, when not. A conversation under cacheWorth is cached by neither
-// and is read at the input price. nil when either has no price.
+// answering it and moving down to the first of to, for shape.steps more
+// requests (restOfTurn), as moveCost reckons it: the strong member's
+// cache is taken to keep the conversation for a harder turn coming back
+// while the turn so far is within how long the vendor keeps it
+// (cacheCold, tr.cold, or the hour it said, tr.hour): the rest of the
+// turn is taken to last as long.
 func stepDownCost(held, to []provider.Member, tr turnRule, shape turnShape, now time.Time) *RuleCost {
+	kept := cmp.Or(tr.cold, cacheCold)
+	if tr.hour.warm(now) {
+		kept = cacheHour
+	}
+	return moveCost(held, to, tr, shape, now, now.Sub(tr.at) <= kept)
+}
+
+// moveCost is what shape.steps requests cost staying on the member that
+// answered the conversation (of held, by tr.by) and moving to the first
+// of to. Staying, each reads the conversation (tr's size) from the cache
+// and writes what it grew by and its answer. Moving, the first writes it
+// to the new member's cache — less what that member still has cached
+// from answering it before (tr.by.before), read instead — and a turn
+// coming back to the member it left pays there for what the move cost
+// its cache: only what the conversation grew by meanwhile when that is
+// still kept (kept), and all of it when not, written instead of read.
+// Writes the vendor keeps for an hour (tr.hour) are at the 1-hour price.
+// A conversation under cacheWorth is cached by neither and is read at
+// the input price. nil when either member has no price.
+func moveCost(held, to []provider.Member, tr turnRule, shape turnShape, now time.Time, kept bool) *RuleCost {
 	i := slices.IndexFunc(held, tr.by.of)
 	if i < 0 || len(to) == 0 || shape.answers == 0 {
 		return nil
@@ -737,23 +760,43 @@ func stepDownCost(held, to []provider.Member, tr turnRule, shape turnShape, now 
 	}
 	k := max(1, shape.steps)
 	grow := size / float64(shape.answers)
-	step := func(p cachePrice) float64 { return grow*p.write + shape.out*p.out }
-	kept := cmp.Or(tr.cold, cacheCold)
+	// the part of the conversation the vendor keeps for an hour, its
+	// first: written at the 1-hour price; what it grows by too, when all
+	// of it but a tail too short to cache was kept that long
+	hour := 0.0
 	if tr.hour.warm(now) {
-		kept = cacheHour
+		hour = min(float64(tr.hour.tokens), size)
 	}
-	back := k * grow // written there again: what it grew by meanwhile
-	if now.Sub(tr.at) > kept {
-		back += size // gone from the strong member's cache by then: all of it
+	tail := func(p cachePrice) float64 {
+		if hour > 0 && hour+cacheWorth > float64(tr.input) {
+			return p.hour
+		}
+		return p.write
+	}
+	step := func(p cachePrice) float64 { return grow*tail(p) + shape.out*p.out }
+	cached := tr.by.before.cached(to[0], size, now)
+	first := cached*n.read + n.writes(size-cached, max(0, hour-cached))
+	back := k * grow * (tail(h) - h.read) // written there again: what it grew by meanwhile
+	if !kept {
+		// gone from its cache by then: all of it
+		back = h.writes(size+k*grow, hour) - (size+k*grow)*h.read
 	}
 	return &RuleCost{Steps: k, Stay: k * (size*h.read + step(h)) / 1e6,
-		Move: (size*n.write + (k-1)*size*n.read + k*step(n) + back*max(0, h.write-h.read)) / 1e6}
+		Move: (first + (k-1)*size*n.read + k*step(n) + max(0, back)) / 1e6}
 }
 
 // cachePrice is a member's prices per million tokens as a conversation
-// size tokens long pays them: read from its cache and written to it, or
-// both at the input price under cacheWorth, which vendors don't cache.
-type cachePrice struct{ read, write, out float64 }
+// size tokens long pays them: read from its cache and written to it, for
+// five minutes or for an hour, or all at the input price under
+// cacheWorth, which vendors don't cache.
+type cachePrice struct{ read, write, hour, out float64 }
+
+// writes is what writing tokens of a conversation costs, the first hour
+// of them kept for an hour.
+func (p cachePrice) writes(tokens, hour float64) float64 {
+	h := min(tokens, hour)
+	return h*p.hour + (tokens-h)*p.write
+}
 
 func cachePrices(m provider.Member, size float64, now time.Time) (cachePrice, bool) {
 	pr, ok := m.Provider.PriceAt(settings.Shared(), m.Model, now)
@@ -762,9 +805,9 @@ func cachePrices(m provider.Member, size float64, now time.Time) (cachePrice, bo
 	}
 	p := pr.In(now).At(int(size))
 	if size < cacheWorth {
-		return cachePrice{p.Input, p.Input, p.Output}, true
+		return cachePrice{p.Input, p.Input, p.Input, p.Output}, true
 	}
-	return cachePrice{cmp.Or(p.CacheRead, p.Input), cmp.Or(p.CacheWrite, p.Input), p.Output}, true
+	return cachePrice{cmp.Or(p.CacheRead, p.Input), cmp.Or(p.CacheWrite, p.Input), cmp.Or(p.OneHour(), p.Input), p.Output}, true
 }
 
 // memberContexts is the tokens each member takes, where known: a group in
@@ -808,6 +851,40 @@ func alsoIDs(m provider.Member) []string {
 type answeredBy struct {
 	model, effort, rest string
 	levels              []string
+	// before: who answered it before, while that was another model or
+	// reasoning, and what its cache had of the conversation then
+	before *priorAnswer
+}
+
+// priorAnswer is a member that answered a conversation before the one
+// that answers it now: what the vendor counted its last request as, when
+// it came, and how long it keeps it (as turnRule's input, answered, cold
+// and hour).
+type priorAnswer struct {
+	by    answeredBy
+	at    time.Time
+	input int
+	cold  time.Duration
+	hour  hourCache
+}
+
+// same is whether b is the same model at the same reasoning as a, whose
+// cache has the conversation.
+func (a answeredBy) same(b answeredBy) bool {
+	return a.model == b.model && a.effort == b.effort && a.rest == b.rest && slices.Equal(a.levels, b.levels)
+}
+
+// cached is how much of a conversation size tokens long m still has
+// cached at now from answering it before: all it was last counted as,
+// while its vendor keeps that; nothing otherwise.
+func (p *priorAnswer) cached(m provider.Member, size float64, now time.Time) float64 {
+	if p == nil || p.input < cacheWorth || !p.by.of(m) {
+		return 0
+	}
+	if now.Sub(p.at) > cmp.Or(p.cold, cacheCold) && !p.hour.warm(now) {
+		return 0
+	}
+	return min(float64(p.input), size)
 }
 
 // of reports whether the answer came from m.
@@ -826,8 +903,16 @@ func ruleAnswered(key string, u Usage, cold time.Duration, c candidate) {
 	defer turnRules.Unlock()
 	if tr, ok := turnRules.m[key]; ok {
 		now := ruleClock()
-		tr.input, tr.answered, tr.hour, tr.cold = n, now, tr.hour.after(u, now), cold
-		tr.by = answeredBy{model: c.model, effort: c.effort, rest: c.rest, levels: c.levels}
+		by := answeredBy{model: c.model, effort: c.effort, rest: c.rest, levels: c.levels}
+		switch {
+		case tr.by.same(by):
+			by.before = tr.by.before
+		case tr.by.model != "" && !tr.answered.IsZero():
+			was := tr.by
+			was.before = nil
+			by.before = &priorAnswer{by: was, at: tr.answered, input: tr.input, cold: tr.cold, hour: tr.hour}
+		}
+		tr.input, tr.answered, tr.hour, tr.cold, tr.by = n, now, tr.hour.after(u, now), cold, by
 		turnRules.m[key] = tr
 	}
 }
@@ -900,6 +985,23 @@ func keepsMember(g provider.Group, ms []provider.Member, tr turnRule, q provider
 	return cost == nil || cost.Stay <= cost.Move, cost
 }
 
+// switchCost is what a new turn that its rule moves off the member the
+// conversation's cache is warm on, for what it asks rather than what it
+// costs (a harder task, an image, its length, the hour), was reckoned to
+// pay for the move (stayCost): the trace says what leaving the cache cost,
+// as it does for a move the cost decided (Left). nil when the cache was
+// cold, too short to keep, on another member, or a price is unknown.
+func switchCost(ms []provider.Member, tr turnRule, hit *RuleHit, now time.Time, tokens int, shape turnShape) *RuleCost {
+	if hit.Use == "" || tr.use == "" || hit.Use == tr.use || tr.input < cacheWorth || !cacheWarm(tr, tokens, now) {
+		return nil
+	}
+	c := stayCost(membersNamed(tr.use, ms), membersNamed(hit.Use, ms), tr, shape, now)
+	if c != nil {
+		c.From = tr.use
+	}
+	return c
+}
+
 // turnShape is how a conversation's turns have gone so far: what staying
 // on a model or leaving it costs over the turn to come is estimated from
 // it (stayCost).
@@ -939,43 +1041,20 @@ type RuleCost struct {
 	// first, and once more to the cached member's when a turn after
 	// comes back to it
 	Move float64 `json:"move"`
+	// From: the member the cache was warm on (RuleHit.Switch only)
+	From string `json:"from,omitempty"`
 }
 
 // stayCost is what the turn to come costs staying on the member that
-// answered the conversation (of held, by tr.by) and moving to the first
-// of to: each of the turn's requests (shape.steps) reads the conversation
-// (tr's size) and writes what it grew by and its answer. Staying, it is
-// read from the cache; moving, the first request writes it all, and a
-// harder turn coming back writes it again where it was, which a turn
-// moved between two models at every change of the classifier's mind paid
-// at most turns (chet030714 on X). nil when either member has no price:
-// the conversation then stays, as it did before prices were looked at.
+// answered the conversation and moving to the first of to (moveCost): a
+// turn moved between two models at every change of the classifier's mind
+// paid for the whole history at most turns (chet030714 on X). A turn
+// coming back is taken to find the member it left cold, unless the
+// vendor keeps the conversation for an hour (tr.hour). nil when either
+// member has no price: the conversation then stays, as it did before
+// prices were looked at.
 func stayCost(held, to []provider.Member, tr turnRule, shape turnShape, now time.Time) *RuleCost {
-	i := slices.IndexFunc(held, tr.by.of)
-	if i < 0 || len(to) == 0 || shape.answers == 0 {
-		return nil
-	}
-	size := float64(max(tr.input, tr.size))
-	set := settings.Shared()
-	price := func(m provider.Member) (catalog.Price, bool) {
-		pr, ok := m.Provider.PriceAt(set, m.Model, now)
-		return pr.In(now).At(int(size)), ok
-	}
-	h, ok1 := price(held[i])
-	n, ok2 := price(to[0])
-	if !ok1 || !ok2 {
-		return nil
-	}
-	k := max(1, shape.steps)
-	grow := size / float64(shape.answers)
-	read := func(p catalog.Price) float64 { return cmp.Or(p.CacheRead, p.Input) }
-	write := func(p catalog.Price) float64 { return cmp.Or(p.CacheWrite, p.Input) }
-	step := func(p catalog.Price) float64 { return grow*write(p) + shape.out*p.Output }
-	return &RuleCost{
-		Steps: k,
-		Stay:  k * (size*read(h) + step(h)) / 1e6,
-		Move:  (size*write(n) + (k-1)*size*read(n) + k*step(n) + size*write(h)) / 1e6,
-	}
+	return moveCost(held, to, tr, shape, now, tr.hour.warm(now))
 }
 
 // keepsEffort is whether a new turn of a conversation keeps the reasoning

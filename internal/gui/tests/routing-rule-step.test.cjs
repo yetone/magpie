@@ -9,8 +9,9 @@
 // that. A turn the classifier took to be hard moves down to the easy
 // rule's model when its tool rounds change files with nothing failing and
 // the rest of it costs less there, and the page says that too, with what
-// staying and moving were reckoned to cost. In every language, and at a
-// phone's width.
+// staying and moving were reckoned to cost. A turn its rule moves off a
+// warm cache for what it asks says what leaving the cache cost. In every
+// language, and at a phone's width.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -58,10 +59,15 @@ const routes = {
   // a new turn kept where its cache is, with what each was reckoned to cost
   cost: () => ({ ...base(A, { why: "cache", last: "a", cacheRead: 45000, cacheWrite: 1000 }), model: "smart", group: smart,
     rule: { n: 1, use: "a/strong", when: [`intent "${HARD}"`], turn: 3, tokens: 48000, classified,
-      stay: { n: 2, use: "b/light", tokens: 46000, cost: { steps: 2, stay: 0.18, move: 0.25664 } } } }),
+      stay: { n: 2, use: "b/light", tokens: 46000, cost: { steps: 2, stay: 0.18, move: 0.35164 } } } }),
   // a new turn that left the cache: moving costs less
   left: () => ({ ...base(B, { why: "rule", last: "a" }), model: "smart", group: smart,
-    rule: { n: 2, use: "b/light", when: [`intent "${EASY}"`], turn: 3, tokens: 48000, classified, left: { steps: 10, stay: 0.9, move: 0.2688 } } }),
+    rule: { n: 2, use: "b/light", when: [`intent "${EASY}"`], turn: 3, tokens: 48000, classified, left: { steps: 10, stay: 0.9, move: 0.8238 } } }),
+  // a harder turn its rule moved off the model its cache is warm on:
+  // what leaving the cache was reckoned to cost
+  switch: () => ({ ...base(A, { why: "rule", last: "b" }), model: "smart", group: smart,
+    rule: { n: 1, use: "a/strong", when: [`intent "${HARD}"`], turn: 3, tokens: 48000, classified: { ...classified, intent: HARD, after: EASY },
+      switch: { steps: 2, stay: 0.05, move: 0.285, from: "b/light" } } }),
   // a hard turn moved down the rules: files changed with nothing failing
   down: () => ({ ...base(B, { why: "rule", last: "a" }), model: "smart", group: smart, rule: downRule(false) }),
   // a later request of the turn, held where the move down put it
@@ -136,41 +142,58 @@ const words = {
   },
   "cost": {
     "en": [
-      "Staying is reckoned at about $0.180 for the turn, moving at $0.257."
+      "Staying is reckoned at about $0.180 for the turn, moving at $0.352."
     ],
     "zh": [
-      "按本轮估算，留下约 $0.180，换过去约 $0.257。"
+      "按本轮估算，留下约 $0.180，换过去约 $0.352。"
     ],
     "zh-TW": [
-      "按本輪估算，留下約 $0.180，換過去約 $0.257。"
+      "按本輪估算，留下約 $0.180，換過去約 $0.352。"
     ],
     "ja": [
-      "このターンの見積もりは、留まると約 $0.180、移ると約 $0.257 です。"
+      "このターンの見積もりは、留まると約 $0.180、移ると約 $0.352 です。"
     ],
     "de": [
-      "Bleiben wird für die Runde auf etwa $0.180 geschätzt, Wechseln auf $0.257."
+      "Bleiben wird für die Runde auf etwa $0.180 geschätzt, Wechseln auf $0.352."
     ]
   },
   "left": {
     "en": [
       "Turn 3 begins and rule 2 matches —",
-      "— so b/light goes first. The conversation is cached on another model, but over the about 10 requests a turn takes here, moving costs about $0.269 against $0.900 for staying."
+      "— so b/light goes first. The conversation is cached on another model, but over the about 10 requests a turn takes here, moving costs about $0.824 against $0.900 for staying."
     ],
     "zh": [
       "第 3 轮开始，匹配规则 2（",
-      "），b/light 优先。会话缓存在另一个模型上，但按这里一轮约 10 次请求算，换过去约 $0.269，留下约 $0.900。"
+      "），b/light 优先。会话缓存在另一个模型上，但按这里一轮约 10 次请求算，换过去约 $0.824，留下约 $0.900。"
     ],
     "zh-TW": [
       "第 3 輪開始，符合規則 2（",
-      "），b/light 優先。會話快取在另一個模型上，但按這裡一輪約 10 次請求算，換過去約 $0.269，留下約 $0.900。"
+      "），b/light 優先。會話快取在另一個模型上，但按這裡一輪約 10 次請求算，換過去約 $0.824，留下約 $0.900。"
     ],
     "ja": [
       "ターン 3 が始まりルール 2 に一致 —",
-      "— したので b/light が先です。会話は別のモデルにキャッシュされていますが、ここでの 1 ターン約 10 回のリクエストで見ると、移ると約 $0.269、留まると約 $0.900 です。"
+      "— したので b/light が先です。会話は別のモデルにキャッシュされていますが、ここでの 1 ターン約 10 回のリクエストで見ると、移ると約 $0.824、留まると約 $0.900 です。"
     ],
     "de": [
       "Runde 3 beginnt und Regel 2 passt —",
-      "— daher geht b/light zuerst. Die Unterhaltung liegt im Cache eines anderen Modells, doch bei den etwa 10 Anfragen einer Runde hier kostet der Wechsel etwa $0.269 gegen $0.900 fürs Bleiben."
+      "— daher geht b/light zuerst. Die Unterhaltung liegt im Cache eines anderen Modells, doch bei den etwa 10 Anfragen einer Runde hier kostet der Wechsel etwa $0.824 gegen $0.900 fürs Bleiben."
+    ]
+  },
+  "switch": {
+    "en": [
+      "The conversation was cached on b/light: moving is reckoned at about $0.285 for the turn, against $0.050 for staying."
+    ],
+    "zh": [
+      "对话缓存在 b/light 上：按本轮估算，换过去约 $0.285，留下约 $0.050。"
+    ],
+    "zh-TW": [
+      "對話快取在 b/light 上：按本輪估算，換過去約 $0.285，留下約 $0.050。"
+    ],
+    "ja": [
+      "会話は b/light にキャッシュされていました。このターンの見積もりは、移ると約 $0.285、留まると約 $0.050 です。"
+    ],
+    "de": [
+      "Das Gespräch lag im Cache von b/light: Wechseln wird für die Runde auf etwa $0.285 geschätzt, Bleiben auf $0.050."
     ]
   },
   "nested": {
