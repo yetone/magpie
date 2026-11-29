@@ -466,6 +466,12 @@ func Open(data []byte, pass string) (Bundle, error) {
 	if err := json.Unmarshal(plain, &b); err != nil {
 		return Bundle{}, err
 	}
+	if b.Plugins != nil {
+		// a magpie before #8194 carried a git spec's token: never
+		// installed, kept or sent on with it
+		ps := plugin.EntriesWithoutUsers(*b.Plugins)
+		b.Plugins = &ps
+	}
 	return b, nil
 }
 

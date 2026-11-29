@@ -137,7 +137,10 @@ func refreshGitCache(ctx context.Context, spec string) error {
 		}
 		dir := filepath.Join(installCacheDir(), e.Name())
 		u := cloneOrigin(dir)
-		if !slices.ContainsFunc(urls, func(want string) bool { return sameRepo(want, u) }) {
+		// a clone made from an address with a token is never fetched
+		// into: the fetch would sign in with it (#8194), and the clone
+		// goes at the next bun command (leaveUsersOutOfBun)
+		if WithoutUser(u) != u || !slices.ContainsFunc(urls, func(want string) bool { return sameRepo(want, u) }) {
 			continue
 		}
 		fctx, cancel := context.WithTimeout(ctx, fetchEach)

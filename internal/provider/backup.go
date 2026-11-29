@@ -256,7 +256,7 @@ func AddPlugins(ctx context.Context, es []plugin.Entry) (added []string, failed 
 			if failed == nil {
 				failed = map[string]error{}
 			}
-			failed[e.Spec] = err
+			failed[plugin.WithoutUser(e.Spec)] = err
 			continue
 		}
 		added = append(added, e.Spec)

@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/yetone/magpie/internal/gitaddr"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -145,30 +146,9 @@ func gitSource(s string) (src Source, ok bool, err error) {
 // from (library.json, the page, a sync or backup) never holds a token
 // given as the user name (#8178); git's credential helper signs in
 // without it. An SSH address keeps its user, as that is who it signs in
-// as, and anything else is given back as it is.
-func withoutUser(addr string) string {
-	i := strings.Index(addr, "://")
-	if i < 0 {
-		host, rest, ok := strings.Cut(addr, "/")
-		if at := strings.LastIndex(host, "@"); ok && at >= 0 && !strings.ContainsAny(host, ":\\") && strings.Contains(host[at+1:], ".") {
-			return host[at+1:] + "/" + rest
-		}
-		return addr
-	}
-	if sc := strings.ToLower(addr[:i]); sc != "http" && sc != "https" {
-		return addr
-	}
-	auth := addr[i+3:]
-	end := strings.IndexAny(auth, "/?#")
-	if end < 0 {
-		end = len(auth)
-	}
-	at := strings.LastIndex(auth[:end], "@")
-	if at < 0 {
-		return addr
-	}
-	return addr[:i+3] + auth[at+1:]
-}
+// as, and anything else is given back as it is. The plugin host keeps
+// its specs the same way (gitaddr, #8194).
+func withoutUser(addr string) string { return gitaddr.WithoutUser(addr) }
 
 // userLeftOut is err from fetching what the user typed, saying so when
 // the address's user part (a token, perhaps) was left out of the fetch.

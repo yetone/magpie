@@ -112,7 +112,7 @@ func needed(deps map[string]string, also ...string) (need map[string]bool, ok bo
 			continue
 		}
 		for n, v := range deps {
-			if v == s {
+			if sameSpec(v, s) {
 				need[n] = true
 			}
 		}

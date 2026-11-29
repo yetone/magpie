@@ -336,7 +336,9 @@ func fakeFetch(spec string) (name, commit string, err error) {
 	s, ref, _ := strings.Cut(spec, "#")
 	var url, ghRepo string
 	switch {
-	case strings.HasPrefix(s, "git+file://"):
+	case strings.HasPrefix(s, "git+file://"), strings.HasPrefix(s, "git+https://"), strings.HasPrefix(s, "git+http://"):
+		// an http(s) one through git itself, as bun clones a host that
+		// isn't GitHub's: a test points it at a folder by insteadOf
 		url = strings.TrimPrefix(s, "git+")
 	case strings.HasPrefix(s, "github:"), strings.HasPrefix(s, "https://github.com/"), IsGit(s) && !strings.Contains(s, ":"):
 		ghRepo = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "github:"), "https://github.com/"), ".git")

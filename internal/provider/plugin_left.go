@@ -58,6 +58,7 @@ func pluginRecordIDs(spec string) ([]string, bool) {
 // installedSpec is the spec of the installed plugin named (by its spec or
 // its name, as plugin.Remove takes it), "" for none.
 func installedSpec(name string) string {
+	name = plugin.WithoutUser(name)
 	es := plugin.Load().Plugins
 	if i := slices.IndexFunc(es, func(e plugin.Entry) bool { return e.Spec == name }); i >= 0 {
 		return es[i].Spec
