@@ -55,6 +55,33 @@ func usageCmd(args []string) error {
 	return usageTo(os.Stdout, args)
 }
 
+// lastWindow reads --last's value: a Go duration (24h, 90m) or a number of
+// days, which time.ParseDuration has no unit for — "1d", "1.5d" and
+// "1.5 days", the last of them the help text's own example (#8195).
+func lastWindow(v string) (time.Duration, error) {
+	raw := strings.TrimSpace(v)
+	s := strings.ToLower(raw)
+	n, inDays := s, false
+	for _, unit := range []string{"days", "day", "d"} {
+		if rest, ok := strings.CutSuffix(s, unit); ok {
+			n, inDays = strings.TrimSpace(rest), true
+			break
+		}
+	}
+	if !inDays {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return 0, fmt.Errorf("not a duration: %q (24h, 90m, 1d)", v)
+		}
+		return d, nil
+	}
+	f, err := strconv.ParseFloat(n, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f > 100*365 {
+		return 0, fmt.Errorf("not a number of days: %q", v)
+	}
+	return time.Duration(f * 24 * float64(time.Hour)), nil
+}
+
 func usageTo(out io.Writer, args []string) error {
 	const how = "usage: magpie usage [--csv [--account <name>]] [--days <n>|--last <dur>] [today|7d|30d|all]"
 	asCSV := false
@@ -90,7 +117,10 @@ func usageTo(out io.Writer, args []string) error {
 			return false, nil
 		}
 		d, err := parse(v)
-		if err != nil || d <= 0 {
+		if err != nil {
+			return true, fmt.Errorf("%s: %v\n%s", flag, err, how)
+		}
+		if d <= 0 {
 			return true, fmt.Errorf("%s takes a %s greater than zero, not %q\n%s", flag, strings.TrimPrefix(flag, "--"), v, how)
 		}
 		last = d
@@ -106,7 +136,7 @@ func usageTo(out io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
-	if lastTaken, err := take("--last", time.ParseDuration); err != nil {
+	if lastTaken, err := take("--last", lastWindow); err != nil {
 		return err
 	} else if daysTaken && lastTaken {
 		return fmt.Errorf("take --days or --last, not both\n%s", how)

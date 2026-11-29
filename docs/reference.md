@@ -442,8 +442,9 @@ keeps magpie's search; Settings › Models › Web search set to magpie's
 search for models that search by themselves wins over it.
 
 `magpie usage` (and `--csv`) takes `today`, `7d`, `30d` or `all`, each from a
-local midnight, or a window ending now: `--last 24h` (any Go duration, `90m`)
-or `--days 1.5`; the CSV then holds that window's calls only (#2075).
+local midnight, or a window ending now: `--last 24h` (any Go duration, `90m`,
+or days as `1d` and `1.5 days`) or `--days 1.5`; the CSV then holds that
+window's calls only (#2075).
 
 `magpie usage` also lists **upstream provider keys** to help check upstream bills.
 Each request records the fingerprint and saved name of the key that actually

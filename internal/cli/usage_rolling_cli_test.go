@@ -86,3 +86,46 @@ func TestUsageRollingWindowWithAccount(t *testing.T) {
 		t.Fatalf("%d rows, want 2:\n%s", len(recs), b.String())
 	}
 }
+
+// --last takes days too, the unit time.ParseDuration has no name for: "1d",
+// "1.5d" and "1.5 days" are 24, 36 and 36 hours, and a value it can't read
+// is said to be that rather than a zero (#8195).
+func TestUsageLastDays(t *testing.T) {
+	groupsHome(t)
+	now := holdUsageClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	stats.Append(stats.Record{Time: now.Add(-23 * time.Hour), Agent: "codex", Provider: "a", Model: "m", Input: 10, Status: 200})
+	stats.Append(stats.Record{Time: now.Add(-30 * time.Hour), Agent: "claude", Provider: "b", Model: "m", Input: 10, Status: 200})
+	for _, tc := range []struct {
+		window string
+		rows   int // the header and the calls the window holds
+	}{
+		{"24h", 2}, {"1d", 2},
+		{"36h", 3}, {"1.5d", 3}, {"1.5 days", 3},
+	} {
+		var b strings.Builder
+		if err := usageTo(&b, []string{"usage", "--csv", "--last", tc.window}); err != nil {
+			t.Fatalf("--last %s: %v", tc.window, err)
+		}
+		recs, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()
+		if err != nil {
+			t.Fatalf("--last %s: %v", tc.window, err)
+		}
+		if len(recs) != tc.rows {
+			t.Errorf("--last %s: %d rows, want %d", tc.window, len(recs), tc.rows)
+		}
+	}
+}
+
+// What --last can't read is named as that, not as a zero: "greater than
+// zero" sent a reader looking for a zero value that wasn't there (#8195).
+func TestUsageLastJunkSaidPlainly(t *testing.T) {
+	groupsHome(t)
+	var b strings.Builder
+	if err := usageTo(&b, []string{"usage", "--last", "1 fortnight"}); err == nil || !strings.Contains(err.Error(), "not a duration") {
+		t.Errorf("--last 1 fortnight: %v, want it called not a duration", err)
+	}
+	b.Reset()
+	if err := usageTo(&b, []string{"usage", "--last", "0d"}); err == nil || !strings.Contains(err.Error(), "greater than zero") {
+		t.Errorf("--last 0d: %v, want it called not above zero", err)
+	}
+}
