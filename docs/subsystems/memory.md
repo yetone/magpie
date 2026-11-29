@@ -310,6 +310,11 @@ further (`State.Since`), unless a range is picked.
   `gateway.AutoVision()`. A reasoning level picked (`State.Effort`,
   `SetEffort`) is fitted to the model's levels and sent as thinking with
   room for it (`gateway.WithSideEffort`, as Vision and Searcher do);
+  Max, which a budget can't tell from xhigh, is named in
+  `output_config.effort` beside it, so a Codex model that takes max gets
+  max and the call is listed at max (`levelBeside`,
+  `TestSideMaxReachesCodex`); a Claude before adaptive thinking gets the
+  budget alone.
   Default turns thinking off when the model supports it, else uses its
   lowest supported level with room above the usual 4096-token reply for
   that thinking (#6731); unknown levels still leave it to the provider
