@@ -368,6 +368,16 @@ func searchCall(it map[string]any) bool {
 	}
 	args, _ := it["arguments"].(string)
 	delete(it, "name")
-	it["type"], it["execution"], it["arguments"] = "tool_search_call", "client", parseArgs(args)
+	it["type"], it["execution"], it["arguments"] = "tool_search_call", "client", searchCallArgs(args)
 	return true
+}
+
+// searchCallArgs is a tool_search_call's arguments, args with the zero
+// fraction of each whole number dropped (wholeArgs): Codex reads its limit
+// as usize though the schema says number, and turns away "8.0" (#7019). In
+// passthrough searchTidy makes the call before intTidy runs, and the call's
+// arguments are then an object intTidy doesn't read, so both builders
+// (searchCall, callTo) drop the fraction here.
+func searchCallArgs(args string) json.RawMessage {
+	return parseArgs(wholeArgs(args))
 }
