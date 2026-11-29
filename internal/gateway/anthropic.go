@@ -1476,13 +1476,14 @@ func decodeAnthropic(data string, emit func(Event)) error {
 			Signature string `json:"signature"`
 		} `json:"content_block"`
 		Delta struct {
-			Type            string `json:"type"`
-			Text            string `json:"text"`
-			PartialJSON     string `json:"partial_json"`
-			Thinking        string `json:"thinking"`
-			EstimatedTokens *int   `json:"estimated_tokens"`
-			Signature       string `json:"signature"`
-			StopReason      string `json:"stop_reason"`
+			Type            string  `json:"type"`
+			Text            string  `json:"text"`
+			PartialJSON     string  `json:"partial_json"`
+			Thinking        string  `json:"thinking"`
+			EstimatedTokens *int    `json:"estimated_tokens"`
+			Signature       string  `json:"signature"`
+			StopReason      string  `json:"stop_reason"`
+			StopSequence    *string `json:"stop_sequence"`
 			// auto mode's review of the reply's calls (automode.go)
 			SafeguardResults json.RawMessage `json:"safeguard_results"`
 			StopDetails      json.RawMessage `json:"stop_details"`
@@ -1544,7 +1545,7 @@ func decodeAnthropic(data string, emit func(Event)) error {
 		}
 	case "message_delta":
 		if ev.Delta.StopReason != "" {
-			emit(Event{Kind: KStop, Stop: stopFromAnthropic(ev.Delta.StopReason)})
+			emit(Event{Kind: KStop, Stop: stopFromAnthropic(ev.Delta.StopReason), AnthropicStop: ev.Delta.StopReason, StopSequence: ev.Delta.StopSequence})
 		}
 		var review json.RawMessage
 		if r := ev.Delta.SafeguardResults; len(r) > 0 && string(r) != "null" {
@@ -1686,6 +1687,25 @@ func stopToAnthropic(s string) string {
 		return "refusal"
 	}
 	return "end_turn"
+}
+
+// anthropicStop is the reply's Messages stop_reason and stop_sequence: a
+// Messages reason the shared Stop vocabulary folds (stop_sequence,
+// pause_turn, model_context_window_exceeded) comes back as it was, unless
+// a later event or a tool call read from the text changed the ending.
+// Other APIs' finish reasons get the usual Messages mapping.
+func (res Result) anthropicStop() (string, *string) {
+	stop := stopToAnthropic(res.Stop)
+	switch res.AnthropicStop {
+	case "stop_sequence", "pause_turn", "model_context_window_exceeded":
+		if stopFromAnthropic(res.AnthropicStop) == res.Stop {
+			stop = res.AnthropicStop
+		}
+	}
+	if stop == "stop_sequence" {
+		return stop, res.StopSequence
+	}
+	return stop, nil
 }
 
 // anthropicEncoder writes events as an Anthropic event stream.
@@ -2000,7 +2020,8 @@ func (e *anthropicEncoder) finish() {
 	e.cite.flush(e.sayCited)
 	e.close()
 	res := e.col.finish()
-	delta := map[string]any{"stop_reason": stopToAnthropic(res.Stop), "stop_sequence": nil}
+	stop, sequence := res.anthropicStop()
+	delta := map[string]any{"stop_reason": stop, "stop_sequence": sequence}
 	if len(res.SafeguardResults) > 0 {
 		delta["safeguard_results"] = res.SafeguardResults
 	}
@@ -2059,8 +2080,9 @@ func renderAnthropic(res Result, model string) []byte {
 	if res.Model != "" {
 		model = res.Model
 	}
+	stop, sequence := res.anthropicStop()
 	reply := map[string]any{"id": id, "type": "message", "role": "assistant", "model": model,
-		"content": content, "stop_reason": stopToAnthropic(res.Stop), "stop_sequence": nil, "usage": res.Usage.anthropic()}
+		"content": content, "stop_reason": stop, "stop_sequence": sequence, "usage": res.Usage.anthropic()}
 	if len(res.SafeguardResults) > 0 {
 		reply["safeguard_results"] = res.SafeguardResults
 	}
