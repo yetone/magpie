@@ -2967,6 +2967,8 @@ type holdWriter struct {
 	// ended there
 	loop   *loopGuard
 	looped string
+	// the user's conversation language, kept across a reasoning re-ask
+	loopLang string
 	// reask, when the try's reply can be asked again in place
 	// (streamTranslated), is told of a loop first, and says whether the
 	// reply is asked again instead of ended: the guard then reads the
@@ -3183,7 +3185,7 @@ func (h *holdWriter) Write(b []byte) (int, error) {
 // answer: its loop was said as it came, unless the model's reasoning is
 // held for a refusal, and then it goes now.
 func (h *holdWriter) cutLoop(b []byte, t loopTrip) (int, error) {
-	msg := t.message()
+	msg := t.message(h.loopLang)
 	if h.passing {
 		h.sent(b)
 		h.w.Write(b)
@@ -5216,7 +5218,7 @@ func textStatus(msg string) int {
 // again. Said by a magpie this one relays to (a LAN peer) too, they are
 // no failure of the account that answered (#4855).
 func magpieSaid(msg string) bool {
-	return strings.Contains(msg, loopGuardSaid) || strings.Contains(msg, emptyReply) || strings.Contains(msg, reloopedError)
+	return loopGuardMessage(msg) || strings.Contains(msg, emptyReply) || strings.Contains(msg, reloopedError)
 }
 
 // streamStatus is the status an error in a stream stands for, as a vendor
