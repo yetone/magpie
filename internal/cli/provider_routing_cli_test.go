@@ -8,7 +8,7 @@ import (
 
 // routing= on a provider spreads requests over its keys or accounts as
 // the editor's Routing does: fast (fastest, speed) is Speed first; manual,
-// cheapest, expiring and fit are a group's alone, and a name magpie
+// cheapest, expiring, free-cheap and fit are a group's alone, and a name magpie
 // doesn't know is refused.
 func TestProviderRoutingPair(t *testing.T) {
 	var p provider.Provider
@@ -18,7 +18,7 @@ func TestProviderRoutingPair(t *testing.T) {
 		}
 	}
 	p.Routing = provider.Fastest
-	for _, bad := range []string{"manual", "cheapest", "expiring", "fit"} {
+	for _, bad := range []string{"manual", "cheapest", "expiring", "free-cheap", "fit"} {
 		if err := applyPairs(&p, []string{"routing=" + bad}); err == nil || p.Routing != provider.Fastest {
 			t.Errorf("routing=%s taken: %q", bad, p.Routing)
 		}

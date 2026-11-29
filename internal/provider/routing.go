@@ -64,6 +64,12 @@ const (
 	// (routes.FreeExpiring; wowbbs on Discord: five check-in accounts of
 	// WorkBuddy, MiniMax, Trae and Qoder in one group). A group's only.
 	FreeExpiring = "expiring"
+	// FreeCheapest spends free quota first as FreeExpiring does, the
+	// soonest lost first, then the paid by price as Cheapest prices them,
+	// the cheapest first and, of those that cost the same, the one whose
+	// quota is lost soonest (routes.FreeCheapest; aaron0x10 on X). A
+	// group's only.
+	FreeCheapest = "free-cheap"
 	// SmallFirst sends a request to the member with the smallest context
 	// window that holds it, so the big ones are kept for long requests
 	// (routes.SmallFirst; yg6888 on X: Composer's 200K and Grok 4.7's
@@ -99,7 +105,7 @@ func PluginRouting(routing string) bool { return pluginRouting.MatchString(routi
 // by besides Smart (""): a built-in one, Manual, or a plugin's.
 func GroupRouting(routing string) bool {
 	switch routing {
-	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, SmallFirst, Manual:
+	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, FreeCheapest, SmallFirst, Manual:
 		return true
 	}
 	return PluginRouting(routing)

@@ -1071,7 +1071,7 @@ const KEY_ROUTINGS = [
   ["", "As the group routes"], ["smart", "Quota first"], ["order", "In order"], ["drain", "Until used up"], ["pace-drain", "Before expiry, one by one"],
   ["rotate", "In turn"], ["usage", "Least used first"], ["pace", "Use before expiry"], ["weight", "By weight"],
   ["free", "Free first"], ["fast", "Speed first"], ["cheap", "Cheapest first"], ["expiring", "Free quota by expiry"],
-  ["fit", "Small context first"],
+  ["free-cheap", "Free, then cheapest"], ["fit", "Small context first"],
 ];
 function gatewayRoutingBadge(k) {
   const own = k.routing || "";

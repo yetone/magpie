@@ -2803,7 +2803,8 @@ type weighing struct {
 
 	// expires is when each free seat's quota is first lost (routes.Expires),
 	// by rest key: filled only when the routing weighs by plan
-	// (routes.Strategy.ByPlan, Free quota by expiry)
+	// (routes.Strategy.ByPlan, Free quota by expiry), a paid seat's too
+	// when it weighs by price as well (Free, then cheapest)
 	expires map[string]time.Time
 
 	// speed is each seat's speed lately, by restID (a group's heads can
@@ -3061,7 +3062,9 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 			if seats[i].FreePlan {
 				wg.free[c.rest] = true
 			}
-			if wg.free[c.rest] {
+			// and a paid one's too where its price is weighed with it
+			// (Free, then cheapest: of two alike, the soonest lost first)
+			if wg.free[c.rest] || st.ByPrice {
 				if t := routes.Expires(seats[i]); !t.IsZero() {
 					wg.expires[c.rest] = t
 				}

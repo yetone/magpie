@@ -263,6 +263,7 @@ var zh = map[string]string{
 	"until used up":                                              "用完再换",
 	"before expiry, one by one":                                  "到期前逐个用完",
 	"free, soonest to expire":                                    "免费且最快到期优先",
+	"free, then cheapest":                                        "先免费，再最便宜",
 	"small context first":                                        "小上下文优先",
 	"manual":                                                     "手动",
 	"smart":                                                      "智能",

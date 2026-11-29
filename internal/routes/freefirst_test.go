@@ -54,11 +54,11 @@ func TestFreeFirstPutsFreeAheadOfPaid(t *testing.T) {
 // list. Free quota by expiry ("expiring") counts a model that costs
 // nothing as free quota too, so it is the other that asks.
 func TestFreeFirstIsByFree(t *testing.T) {
-	if !FreeFirst.ByFree || !FreeExpiring.ByFree {
-		t.Fatal("FreeFirst or FreeExpiring doesn't ask the gateway for Free")
+	if !FreeFirst.ByFree || !FreeExpiring.ByFree || !FreeCheapest.ByFree {
+		t.Fatal("FreeFirst, FreeExpiring or FreeCheapest doesn't ask the gateway for Free")
 	}
 	for name, s := range Builtin {
-		if name == "free" || name == "expiring" {
+		if name == "free" || name == "expiring" || name == "free-cheap" {
 			continue
 		}
 		if s.ByFree {

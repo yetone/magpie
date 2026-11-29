@@ -2466,6 +2466,15 @@ each of these groups ordered by the share used.
   time window sends a member first at its hours, and a Pause rule leaves
   one out at its hours. The Routing page says why the first went first:
   "costs least on Ollama now — $0.150 in, $0.600 out a million tokens".
+- **Free, then cheapest** (routing groups only): the accounts on a free
+  plan, or whose model costs nothing there, go first, the one whose free
+  quota is lost soonest first. Once no free one has quota left, the member
+  whose model costs least now goes first, priced as Cheapest first prices
+  it; of those that cost the same, the one whose allowance renews or
+  expires soonest. One with no known price goes after every priced one,
+  and a used-up one last. The Routing page says why the first went first:
+  "its free quota is lost soonest, in 1d 2h", or "costs least on relay now
+  — $0.500 in, $1.000 out a million tokens".
 - **Small context first** (routing groups only): each request goes to the
   member with the smallest context window that holds it, so the big ones
   are kept for the long requests only they can take. A member whose window
@@ -2501,6 +2510,7 @@ depends on the routing:
 | Use before expiry | Only between accounts in the same pace band that magpie sent the same tokens lately, in practice none since magpie started. |
 | Speed first | Only between those within a tenth of each other's speed, and among those not measured lately. |
 | Cheapest first | Only between those that cost the same now, and among those with no known price. |
+| Free, then cheapest | Only between those whose quota is lost in the same hour, and among those that tell no such time or have no known price. |
 | Small context first | Only between those whose context windows are the same size, after Quota first's order, and among those whose window isn't known. |
 
 For Claude Code and Codex, *Make first* also signs the agent in to that
