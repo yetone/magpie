@@ -56,6 +56,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/edit"
@@ -545,13 +546,18 @@ func routerCommand(n, at string) []byte {
 func routerDesc(names []string, desc func(int) string) (string, int) {
 	const head = "The user's skills. Read this before any task one of them may fit, to find the skill and read its SKILL.md: "
 	short := func(d string, n int) string {
-		if i := strings.IndexAny(d, ".。;；\n"); i > 0 {
-			d = d[:i]
+		r := []rune(d)
+		for i, c := range r {
+			end := strings.ContainsRune("。;；\n", c) || strings.ContainsRune(".!?", c) && (i+1 == len(r) || unicode.IsSpace(r[i+1]))
+			if i > 0 && end {
+				r = r[:i]
+				break
+			}
 		}
-		if r := []rune(d); len(r) > n {
-			d = strings.TrimSpace(string(r[:n])) + "…"
+		if len(r) > n {
+			return strings.TrimSpace(string(r[:n])) + "…"
 		}
-		return d
+		return string(r)
 	}
 	for _, n := range []int{80, 40, 20, 0} {
 		parts := make([]string, len(names))
