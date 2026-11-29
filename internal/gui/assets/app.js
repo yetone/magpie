@@ -14641,18 +14641,17 @@ function accountQuota(data, user, capFor = () => 0, settable = null, prov) {
     balance.append(el("span", "aq-n", t("Balance")), el("b", "", q.balance));
     line.append(balance);
   }
-  // the three windows the tray's card draws (panelQuotaCard), a Claude
-  // Max account's weekly Fable one too (CoderMaurice on X: it was in this
-  // line's tooltip only); the rest go in its tooltip; per-model windows
-  // of a family are the family's one
-  const counted = q.windows.filter((w) => !w.unlimited);
-  const ws = familyWindows(counted);
+  // every window the account has, each with when it starts again and its
+  // own cap (Axel Burks on Discord: past the third a window was in this
+  // line's tooltip only, its reset and cap out of reach; CoderMaurice on
+  // X before him, for a Claude Max account's weekly Fable one); the line
+  // wraps. Per-model windows of a family are the family's one
+  const ws = familyWindows(q.windows.filter((w) => !w.unlimited));
   if (!ws.length) { line.append(el("span", "aq-none", t("Unlimited"))); return line; }
   if (ws.some((w) => w.members)) return poolLine(line, ws, q, capFor, settable);
-  line.title = ws.slice(3).map((w) => w.tiers ? tiersText(w) : t(w.name) + " " + quotaText(w)).join(ws !== counted ? "\n" : " · ");
-  if (q.asOf) line.title = tipLines(line.title, asOfText(q));
+  if (q.asOf) line.title = asOfText(q);
   if (q.samePlan) line.title = tipLines(line.title, t("The ChatGPT plan's windows, as Codex's sign-in to the same account reads them"));
-  for (const w of ws.slice(0, 3)) {
+  for (const w of ws) {
     const used = to100(w.used);
     const m = el("span", "aq-w" + (used >= 90 ? " full" : ""));
     const track = el("span", "aq-track");
