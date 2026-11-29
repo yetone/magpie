@@ -473,6 +473,10 @@ func classifyBody(model, effort string, intents []string, prev before, text stri
 			"A message that only carries on from it — go on, yes, do it, fix that — is of kind %d too; "+
 			"one that asks for something of its own is of the kind that fits it.\n", i+1, i+1)
 	}
+	if k := slices.Index(intents, redoKind(intents, prev)); k >= 0 {
+		fmt.Fprintf(&b, "\nA message that says the assistant's last reply was wrong, didn't work or missed what was asked, "+
+			"or asks again for something already asked, is of kind %d, even when it is short or otherwise only carries on.\n", k+1)
+	}
 	b.WriteString("\nThe user's message:\n<message>\n")
 	b.WriteString(text)
 	b.WriteString("\n</message>\n\n")
@@ -496,6 +500,25 @@ func classifyBody(model, effort string, intents []string, prev before, text stri
 	}
 	body, _ := json.Marshal(req)
 	return body
+}
+
+// redoKind is the kind a message saying the last reply failed is of: the
+// smart template's hard one, when the classifier chooses between its two
+// (provider.IntentHard and IntentEasy) by magpie's own instructions and
+// there was a reply to be unhappy with; "" otherwise. A correction often
+// reads as a follow-up (还是不行, that didn't work) that would carry on
+// the turn before's kind, while the user saying the last answer failed
+// is the best sign the next one is hard too (Applied Compute's Shift-1:
+// a message with negative feedback is followed by another 1.6 times as
+// often), and a turn left on the cheap model that failed once is likely
+// to fail again. Intents a user wrote, and a group's own instructions,
+// judge as they say.
+func redoKind(intents []string, prev before) string {
+	if strings.TrimSpace(prev.Prompt) != "" || prev.Reply == "" ||
+		!slices.Contains(intents, provider.IntentHard) || !slices.Contains(intents, provider.IntentEasy) {
+		return ""
+	}
+	return provider.IntentHard
 }
 
 // writePrior tells a classifier asked in words what was said before the

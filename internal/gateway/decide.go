@@ -146,11 +146,15 @@ func jevBody(model string, intents []string, work map[string]string, prev before
 				levels[in] = w
 			}
 		}
-		qs["intent"] = map[string]any{"type": "choice", "instructions": intentAsk(prev), "criteria": criteria}
+		redo := ""
+		if k := redoKind(intents, prev); k != "" {
+			redo = " A `message` that says `previous_assistant_reply` was wrong, didn't work or missed what was asked, or asks again for something already asked, is \"" + k + "\", even when it is short."
+		}
+		qs["intent"] = map[string]any{"type": "choice", "instructions": intentAsk(prev) + redo, "criteria": criteria}
 		// One kind is no scale, and a choice of one option is no question:
 		// Clef turns it away, failing the whole call
 		if len(intents) > 1 {
-			qs["level"] = map[string]any{"type": "choice", "instructions": levelAsk(prev, work != nil), "criteria": levels}
+			qs["level"] = map[string]any{"type": "choice", "instructions": levelAsk(prev, work != nil) + redo, "criteria": levels}
 		}
 
 	}
