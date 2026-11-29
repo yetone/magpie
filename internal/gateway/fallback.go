@@ -4979,6 +4979,7 @@ func readWhole(b []byte) (msg string, refused, empty bool) {
 				ToolCalls        []any  `json:"tool_calls"`
 				ReasoningContent string `json:"reasoning_content"`
 				Reasoning        string `json:"reasoning"`
+				ReasoningText    string `json:"reasoning_text"`
 			} `json:"message"`
 		} `json:"choices"`
 		// Responses'
@@ -5032,7 +5033,7 @@ func readWhole(b []byte) (msg string, refused, empty bool) {
 		empty = true
 		for _, c := range v.Choices {
 			m := c.Message
-			if !endsEmptyChat(c.FinishReason) || m.Content != nil && m.Content != "" || len(m.ToolCalls) > 0 || m.ReasoningContent != "" || m.Reasoning != "" {
+			if !endsEmptyChat(c.FinishReason) || m.Content != nil && m.Content != "" || len(m.ToolCalls) > 0 || m.ReasoningContent != "" || m.Reasoning != "" || m.ReasoningText != "" {
 				empty = false
 			}
 		}

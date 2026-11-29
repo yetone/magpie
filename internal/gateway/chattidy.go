@@ -792,15 +792,17 @@ func (t *chatWhole) flush() []byte {
 
 // messageReasoning are the fields a Chat client sends an earlier
 // assistant turn's thinking back in: reasoning_content (DeepSeek's, which
-// OpenCode and most clients send), reasoning (OpenRouter's) and
+// OpenCode and most clients send), reasoning (OpenRouter's),
+// reasoning_text (GitHub Copilot's Gemini models, #7959) and
 // reasoning_details (OpenRouter's structured one). DeepSeek, Kimi and the
 // like want it back; Mistral turns each away as extra_forbidden (#494).
-var messageReasoning = []string{"reasoning_content", "reasoning", "reasoning_details"}
+var messageReasoning = []string{"reasoning_content", "reasoning", "reasoning_text", "reasoning_details"}
 
 // reasoningText is the thinking a message carries in messageReasoning:
-// reasoning_content, else reasoning, else reasoning_details' text.
+// reasoning_content, else reasoning, else reasoning_text, else
+// reasoning_details' text.
 func reasoningText(m map[string]json.RawMessage) string {
-	for _, f := range messageReasoning[:2] {
+	for _, f := range messageReasoning[:3] {
 		var s string
 		if decodeJSON(m[f], &s) == nil && s != "" {
 			return s

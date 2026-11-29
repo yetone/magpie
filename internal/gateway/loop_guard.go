@@ -143,6 +143,7 @@ func eventWords(ev []byte) (think, text string) {
 				Content          json.RawMessage `json:"content"`
 				ReasoningContent json.RawMessage `json:"reasoning_content"`
 				Reasoning        json.RawMessage `json:"reasoning"`
+				ReasoningText    json.RawMessage `json:"reasoning_text"`
 			} `json:"delta"`
 		} `json:"choices"`
 		Candidates []struct {
@@ -190,7 +191,7 @@ func eventWords(ev []byte) (think, text string) {
 	}
 	var th, tx strings.Builder
 	for _, c := range v.Choices { // Chat Completions
-		th.WriteString(cmpStr(str(c.Delta.ReasoningContent), str(c.Delta.Reasoning)))
+		th.WriteString(cmpStr(cmpStr(str(c.Delta.ReasoningContent), str(c.Delta.Reasoning)), str(c.Delta.ReasoningText)))
 		tx.WriteString(str(c.Delta.Content))
 	}
 	for _, c := range v.Candidates { // Gemini

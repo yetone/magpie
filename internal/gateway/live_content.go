@@ -148,6 +148,7 @@ type liveChatDelta struct {
 	Content          json.RawMessage    `json:"content"`
 	ReasoningContent string             `json:"reasoning_content"`
 	Reasoning        string             `json:"reasoning"`
+	ReasoningText    string             `json:"reasoning_text"`
 	ToolCalls        []liveChatToolCall `json:"tool_calls"`
 }
 
@@ -175,7 +176,7 @@ func liveChatContent(b []byte) int {
 }
 
 func liveChatDeltaLen(d liveChatDelta) int {
-	n := len(d.ReasoningContent) + len(d.Reasoning) + liveContentLen(d.Content)
+	n := len(d.ReasoningContent) + len(d.Reasoning) + len(d.ReasoningText) + liveContentLen(d.Content)
 	for _, tc := range d.ToolCalls {
 		n += len(tc.Function.Name) + len(tc.Function.Arguments)
 	}
