@@ -4721,27 +4721,8 @@ let cliBehindAsked = false;
 function cliBehindOnce() {
   if (cliBehindAsked || mode === "panel" || !$("#modal").hidden) return; // another dialog owns the screen: the advice waits for the next load
   cliBehindAsked = true;
-  if (!state?.cliBehind) return;
-  const ed = el("div", "editor");
-  const head = el("div", "ehead");
-  head.append(el("b", "", t("The `magpie` command is a copy")));
-  ed.append(head);
-  ed.append(el("p", "lib-confirm", t("The `magpie` command at {path} is a copied file, not the installer's link to the app: it won't follow the app's updates, and an old copy can break what a new one fixed. Re-run the installer, or link it by hand.", { path: state.cliBehind })));
-  const bar = el("div", "bar");
-  const quiet = el("button", "text", t("Hide until the next version"));
-  quiet.onclick = async (e) => {
-    e.stopPropagation();
-    try { await api("cli-behind/quiet", {}); } catch (err) { return statusErr(err); }
-    closeConfirmAsk();
-  };
-  const ok = el("button", "text primary", t("OK"));
-  ok.onclick = cancelAsk;
-  bar.append(el("span", "grow"), quiet, ok);
-  ed.append(bar);
-  confirmAsk = ed;
-  openModal(ed);
-  $("#modal").classList.add("lib");
-  ok.focus(NO_SCROLL);
+  // the advice's dialog is in clibehind.js, loaded when there is one
+  if (state?.cliBehind) import("./clibehind.js").then(() => window.cliBehindAsk(state.cliBehind), () => {});
 }
 // configBlockedAsk: a folder magpie can't write (a ~/.config sudo made root's,
 // YouWhat); its Repair dialog is in cfgblocked.js, loaded when needed
