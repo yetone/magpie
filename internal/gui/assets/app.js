@@ -13553,7 +13553,7 @@ function renderSigning(sub) {
   if (signing.state === "ghe") return window.copilotGHESheet();
   if (signing.state === "token") return window.claudeTokenSheet();
   if (signing.state === "export") return window.accountExportSheet(sub);
-  if (signing.state === "import" || signing.state === "importing" || signing.state === "imported") return renderLoginImport(sub);
+  if (signing.state === "import" || signing.state === "importing" || signing.state === "imported") return window.renderLoginImport(sub);
   if (signing.state === "method" || signing.state === "prompt" || signing.state === "key") return renderPluginAsk(sub);
   if (signing.state === "failed") {
     box.append(el("span", "mark", "!"));
@@ -14236,7 +14236,8 @@ function codexNote(cls, n, s) {
 // Accounts brought in from another tool's export: magpie checks each with
 // the vendor and says what became of it. A sign-in waiting for its address
 // is kept behind the import; that address pasted here finishes it.
-function startImport(agent, accessOnly = false) {
+async function startImport(agent, accessOnly = false) {
+  try { await import("./acctimport.js"); } catch (err) { return statusErr(err); }
   const behind = signingOpen() && signing.pasteCallback ? signing.id : signing?.behind;
   if (signingOpen() && signing.id !== behind) api("signin/" + signing.id + "/cancel", {}).catch(() => {});
   signing = { agent, state: "import", text: "", files: [], behind, accessOnly };
@@ -14276,95 +14277,6 @@ async function runImport(agent) {
     signing = { agent, state: "import", text: "", files: [], error: e.message, behind, accessOnly };
     renderProviders();
   }
-}
-
-const importStatus = { added: "Added", updated: "Updated with this sign-in", exists: "Already in magpie", failed: "Not added" };
-
-function renderLoginImport(sub) {
-  const box = el("div", "signing import");
-  const tt = el("span", "tt");
-  if (signing.state === "importing") {
-    box.append(el("span", "spinner"));
-    const say = importSay(sub.agent);
-    tt.append(el("span", "n", say.checking), el("span", "s", say.checks));
-    box.append(tt);
-    return box;
-  }
-  if (signing.state === "imported") {
-    box.append(el("span", "mark", "✓"));
-    tt.append(el("span", "n", t("Import finished")));
-    const rs = el("span", "results");
-    for (const r of signing.results || []) {
-      const row = el("span", "res " + r.status);
-      // a file that held no account is named, not passed over
-      const who = r.user || (r.file && signing.names?.[r.file - 1]) || "";
-      row.append(el("span", "u", who), el("span", "st", t(importStatus[r.status] || r.status)));
-      if (r.error) { row.title = r.error; row.append(el("span", "why", r.error)); }
-      rs.append(row);
-    }
-    tt.append(rs);
-    box.append(tt);
-    const done = el("button", "text", t("Done"));
-    done.onclick = cancelSignIn;
-    // the next batch is one click away, beside the last one's results,
-    // rather than behind Done (#2131: several Antigravity exports in a row)
-    const more = el("button", "text primary", t("Import more…"));
-    more.onclick = () => startImport(sub.agent, signing.accessOnly);
-    box.append(done, more);
-    return box;
-  }
-  box.append(el("span", "mark", "↑"));
-  const say = importSay(sub.agent);
-  tt.append(el("span", "n", say.title || t("Import {name} accounts", { name: sub.name })), el("span", "s", say.intro));
-  if (say.spent) {
-    const spent = el("span", "s", signing.accessOnly ? say.kept : say.spent);
-    tt.append(spent);
-    if (say.kept) {
-      const [ao, cb] = tick(t("Access token only"), !!signing.accessOnly);
-      ao.classList.add("import-access-only");
-      cb.onchange = () => { signing.accessOnly = cb.checked; spent.textContent = cb.checked ? say.kept : say.spent; };
-      tt.append(ao);
-    }
-  }
-  if (sub.risk) tt.append(el("span", "s", t(sub.riskNote || AGY_RISK)));
-  const area = el("textarea");
-  area.rows = 3;
-  area.spellcheck = false;
-  area.autocomplete = "off";
-  area.placeholder = t("…or paste it here");
-  area.value = signing.text || "";
-  const file = el("input");
-  file.type = "file";
-  file.multiple = true;
-  file.accept = ".json,.txt,application/json,text/plain";
-  file.hidden = true;
-  const names = el("span", "fname", signing.files.map((f) => f.name).join(", "));
-  const go = el("button", "text primary", t("Import"));
-  const ready = () => { go.disabled = !(signing.files.length || signing.text.trim()); };
-  area.oninput = () => { signing.text = area.value; ready(); };
-  file.onchange = async () => {
-    const picked = [];
-    for (const f of file.files) {
-      if (f.size > 4 << 20) { status(t("{name} is too big to be an export", { name: f.name }), "err"); continue; }
-      picked.push({ name: f.name, text: await f.text() });
-    }
-    signing.files = picked;
-    names.textContent = picked.map((f) => f.name).join(", ");
-    ready();
-  };
-  const pick = el("button", "link", t("Choose files…"));
-  pick.onclick = () => file.click();
-  const acts = el("span", "acts");
-  acts.append(pick, names, file);
-  tt.append(acts, area);
-  if (signing.error) tt.append(el("span", "s why", signing.error));
-  box.append(tt);
-  go.onclick = () => runImport(sub.agent);
-  ready();
-  const close = el("button", "text", t("Cancel"));
-  close.onclick = cancelSignIn;
-  box.append(close, go);
-  return box;
 }
 
 // Each account's allowance loads on its own and fills the rows in.
