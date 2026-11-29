@@ -5234,8 +5234,11 @@ function routingPage(part) {
     // when the figure's window starts again, the soonest of the accounts',
     // as an account's own row says it
     const back = top.firstReset ? Date.parse(top.firstReset) - now() : 0;
+    // the figure used up, a window with some left is said beside it: Kiro's
+    // trial credits after its month, which the accounts go on on
+    const more = to100(top.used) >= 100 ? shares.filter((w) => w !== top && to100(w.used) < 100) : [];
     return {
-      text: line(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : ""), bar,
+      text: [line(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : ""), ...more.map(line)].join(" · "), bar,
       tip: tipLines(...ws.map(line),
         t(top.how === "p" ? "The mean of {n} accounts on one plan" : top.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: top.accounts }),
         soon && t("The first of them starts again {when}", { when: resetClock(new Date(soon)) })),

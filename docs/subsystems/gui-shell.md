@@ -300,7 +300,11 @@ put together by quotaall.js's `mergeQuotas`, the same as the Usage page's
 "All N accounts" strip, its tightest window that says a share as the figure
 and the bar, then when that window first starts again, the soonest of the
 accounts' ("renews in 2h", as an account's row says it; Sdsi134a on X),
-every window and when the first of them resets on hover. Only
+every window and when the first of them resets on hover. With that figure
+used up, each other window that says a share and has some left follows it
+in the line: Kiro's accounts whose month is spent go on on their trial
+credits, which the line said only on hover ("Credits 300 / 300 · 100% used
+· Trial credits 300 / 600"; `routing-fold-trial-credits.test.cjs`). Only
 when every account in it was read, none is free, and all are on one plan;
 otherwise, and while the fold is open or a kept day is shown, it says
 nothing of it and each account's row has its own. The groups page's Hide
