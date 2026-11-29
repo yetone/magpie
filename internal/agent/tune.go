@@ -429,7 +429,7 @@ func tuneReadAt(p tunePlace, agent, knob, model string) (TuneSetting, error) {
 			if v, ok := edit.GetJSON(p.path, "autoCompactWindow"); ok && v != "auto" {
 				if claudeLongWindow(p.path, "autoCompactWindow", "claude.compact_default") {
 					// Long conversations as typed, which the file holds to
-					// Claude Code's 1000000 (claudeCompactCap)
+					// Claude Code's accepted bounds (claudeCompactCap)
 					st := settings.Load()
 					return TuneSetting{Value: longValue(st.ForAgent(agent)), Source: TuneLong, Ours: longOurs(st, agent)}, nil
 				}

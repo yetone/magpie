@@ -1203,7 +1203,7 @@ func claudeIn(at place) *Agent {
 		if n == 0 {
 			return dropCompact()
 		}
-		// Claude Code takes the variable as 1000000 at most
+		// Claude Code takes a positive variable within 100000 to 1000000
 		// (claudeCompactCap), and so it is written
 		w := strconv.Itoa(claudeCompactCap(n))
 		stash(map[string]string{compactKey: w})
