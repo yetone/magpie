@@ -2426,6 +2426,12 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 .pq-sub.err.pq-line > .pq-say { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .pq-rings { grid-row: 1 / 3; grid-column: 2; display: flex; gap: 12px; }
 .pq-rings.many { gap: 7px; }
+/* past five rings (a model's own pools beside Gemini's and Claude's), a
+   row beside the name leaves it almost nothing or runs past the card:
+   the rings go under the lines and wrap inside the card (#6674). An
+   engine without :has() keeps them beside the name */
+.pq-card:has(> .pq-rings > .pq-ring:nth-child(6)) { grid-template-columns: minmax(0, 1fr); }
+.pq-card:has(> .pq-rings > .pq-ring:nth-child(6)) > .pq-rings { grid-row: auto; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 7px; margin-top: 2px; }
 .pq-ring { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
 .pq-dial { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--fg-2) calc(var(--p) * 1%), color-mix(in srgb, var(--fg) 9%, transparent) 0); }
 .pq-dial b { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--card); font-size: 9.5px; font-weight: 600; color: var(--fg-2); font-variant-numeric: tabular-nums; }

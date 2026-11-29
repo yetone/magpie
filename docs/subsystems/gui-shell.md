@@ -98,6 +98,12 @@ The Codex account's reset and credit controls share compact switches:
 `credits-first` and `credits-last`). This holds on Usage, in the account's
 Providers menu and in the tray panel; `codex-credits-first.test.cjs`
 measures each rendered switch before and after settings writes (#5144).
+`panelQuotaCard` keeps up to five allowance rings beside the account name;
+with a sixth, the rings go under the lines and wrap inside the card
+(`.pq-card:has(> .pq-rings > .pq-ring:nth-child(6))` in `app.css`, #6674;
+an engine without `:has()` keeps them beside the name).
+`panel-rings-wrap.test.cjs` covers 5, 6 and 13 rings in both engines, all
+five languages, at 440 and 360px.
 Redrawing the cards preserves their refresh controls and any running turn.
 A read of every card (`loadQuotas`) draws the cards again in one go, as
 their reset countdowns need, but keeps each card's logo node
