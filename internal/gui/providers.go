@@ -61,8 +61,14 @@ type modelJSON struct {
 	Rate       float64 `json:"rate,omitempty"`      // the credits a request costs the subscription, as a multiple
 	RateWas    float64 `json:"rateWas,omitempty"`   // the rate before a discount running now
 	// Load is how busy its plugin last said the model is, a percent, when
-	// that was within plugin.LoadFresh (magpie.load); nil when unknown
-	Load  *float64 `json:"load,omitempty"`
+	// that was within plugin.LoadFresh (magpie.load); nil when unknown.
+	// Over accounts that differ it is the least busy one's, LoadTo the
+	// busiest's, and Loads each account's (Axel Burks on Discord: each
+	// account's plan, permissions and pool make its load its own)
+	Load   *float64               `json:"load,omitempty"`
+	LoadTo *float64               `json:"loadTo,omitempty"`
+	Loads  []provider.AccountLoad `json:"loads,omitempty"`
+
 	API   string   `json:"api,omitempty"`   // the one API the user said it is asked on
 	Auto  []string `json:"auto,omitempty"`  // the APIs its vendor's list says it is served on, what Auto asks it on
 	NoAPI bool     `json:"noAPI,omitempty"` // the provider has a URL for none of them: agents aren't offered it (provider.NoAPIFor, #2094)
@@ -1340,6 +1346,11 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	for i, id := range onKeys {
 		keyAt[id] = i
 	}
+	// each model's load over the accounts, the accounts read once
+	loadSpan := p.ModelLoadSpans(time.Now())
+	if loadSpan == nil {
+		loadSpan = func(string) (provider.LoadSpan, bool) { return provider.LoadSpan{}, false }
+	}
 	named := func(m catalog.Model, on bool) modelJSON {
 		ref := p.ID + "/" + m.ID
 		refs = append(refs, ref)
@@ -1365,10 +1376,16 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 			j.KeyCount = 0
 		}
 		// a plugin reports a model's load by its own id, not one the user
-		// lists it by (axelburks on Discord)
+		// lists it by (axelburks on Discord), and by the account
 		ownID := p.OwnModelID(m.ID)
-		if l, _, ok := plugin.ModelLoad(p.PluginProvider(), ownID, time.Now()); ok {
-			j.Load = &l
+		if s, ok := loadSpan(m.ID); ok {
+			j.Load = &s.Lo
+			if s.Hi != s.Lo {
+				j.LoadTo = &s.Hi
+			}
+			if len(s.Each) > 1 {
+				j.Loads = s.Each
+			}
 		}
 		if i := slices.IndexFunc(most, func(c catalog.Model) bool { return c.ID == m.ID }); j.Max == 0 && i >= 0 {
 			j.Max = most[i].MaxContext

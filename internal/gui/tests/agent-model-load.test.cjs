@@ -4,7 +4,10 @@
 // provider editor shows (/api/model-loads, by the picker's ref lowercased):
 // axelburks on Discord found it only in the provider's editor, too deep to
 // pick a model by. A model with no load reported says nothing; a model@size
-// has its model's. In Chromium and WebKit, at a wide and a narrow window,
+// has its model's. A model whose accounts differ says the least to the
+// most busy, and for an agent set to one account of the provider
+// (agentAccounts) that account's alone, "@held" (Axel Burks on Discord:
+// each account's load is its own). In Chromium and WebKit, at a wide and a narrow window,
 // in every language. ARTIFACT_DIR keeps screenshots.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -18,15 +21,23 @@ const options = [
   row("Inhouse", "generic", "Inhouse/GLM-5", "GLM-5"),
   row("Inhouse", "generic", "inhouse/grok-4.7@256k", "Grok 4.7 (256K)"),
   row("Inhouse", "generic", "inhouse/quiet", "Quiet"),
+  row("Inhouse", "generic", "inhouse/pooled", "Pooled"),
   row("Kimi", "kimi", "kimi/k3", "Kimi K3"),
 ];
-const loads = { "inhouse/glm-5": 87.4, "inhouse/grok-4.7": 130 };
+const loads = { "inhouse/glm-5": 87.4, "inhouse/grok-4.7": 130, "inhouse/pooled": [18.2, 60], "kimi/k3": [10, 90], "@held": { codex: { kimi: { "kimi/k3": 90 } } } };
 const said = {
   en: "87% busy now, as its plugin says",
   zh: "插件报告当前负载 87%",
   "zh-TW": "外掛回報目前負載 87%",
   ja: "プラグインの報告では現在 87% の負荷",
   de: "laut seinem Plugin gerade zu 87 % ausgelastet",
+};
+const spanSaid = {
+  en: "18–60% busy now over its accounts, as its plugin says",
+  zh: "插件报告各账号当前负载 18–60%",
+  "zh-TW": "外掛回報各帳號目前負載 18–60%",
+  ja: "プラグインの報告ではアカウントごとに現在 18–60% の負荷",
+  de: "laut seinem Plugin über seine Konten gerade zu 18–60 % ausgelastet",
 };
 
 function serve(lang, asked) {
@@ -92,7 +103,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(by["GLM-5"].title, said[lang]);
           assert.equal(by["Grok 4.7 (256K)"].tag, "130%", "a model@size has its model's load");
           assert.equal(by.Quiet.tag, "", "no load reported, nothing said");
-          assert.equal(by["Kimi K3"].tag, "", "no load reported, nothing said");
+          assert.equal(by.Pooled.tag, "18–60%", "accounts that differ: the least to the most busy");
+          assert.equal(by.Pooled.title, spanSaid[lang]);
+          assert.equal(by["Kimi K3"].tag, "90%", "an agent held to one account: that account's");
           assert(rows.every((r) => r.inside), `each load inside its row: ${JSON.stringify(rows)}`);
           if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `agent-load-menu-${engine}-${width}-${lang}.png`) });
           // read once for the row and the picker both, not again at the open

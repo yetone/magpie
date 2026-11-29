@@ -549,7 +549,7 @@ function renderAgents() {
       if (f.menu) b.title = f.options.map((o) => `${o.label}: ${o.note}`).join("\n");
       b.append(el("span", "v" + (f.value || f.custom ? "" : " empty"), shown));
       if (f.value && opt?.fast) b.append(fastTag(opt.ultra));
-      if (f.value && opt?.ref) { b.dataset.ref = opt.ref; const g = loadTag(loadOf(opt.ref)); if (g) b.append(g); }
+      if (f.value && opt?.ref) { b.dataset.ref = opt.ref; b.dataset.agent = a.id || ""; const g = loadTag(loadOf(opt.ref, a.id)); if (g) b.append(g); }
       const c = el("span", "chev");
       c.append(svg(CHEV, 11, 1.7));
       b.append(c);
@@ -5446,11 +5446,16 @@ function rateTag(rate = 0, was = 0) {
   return tag;
 }
 
-// loadTag: how busy its plugin says the model is now (magpie.load)
-function loadTag(n) {
+// loadTag: how busy its plugin says the model is now (magpie.load), n a
+// percent, or [least, most] over the accounts that serve it when they
+// differ (Axel Burks on Discord); each, where the editor has it, names
+// every account's in the title
+function loadTag(n, each) {
   if (n == null) return null;
-  const g = el("span", "badge ctx load", Math.round(n) + "%");
-  g.title = t("{n}% busy now, as its plugin says", { n: Math.round(n) });
+  const [lo, hi = lo] = [n].flat().map(Math.round), one = lo === hi;
+  const g = el("span", "badge ctx load", one ? lo + "%" : `${lo}–${hi}%`);
+  g.title = one ? t("{n}% busy now, as its plugin says", { n: lo }) : t("{lo}–{hi}% busy now over its accounts, as its plugin says", { lo, hi });
+  if (each?.[1]) g.title += each.map((e) => "\n" + t("{label}: {value}", { label: e.user, value: Math.round(e.load) + "%" })).join("");
   return g;
 }
 
@@ -5558,16 +5563,18 @@ function readLoads(rows) {
     modelLoads = l;
     for (const b of $$(".field[data-ref]")) {
       b.querySelector(".load")?.remove();
-      const g = loadTag(loadOf(b.dataset.ref));
+      const g = loadTag(loadOf(b.dataset.ref, b.dataset.agent));
       if (g) b.insertBefore(g, b.querySelector(".chev"));
     }
     if (pick?.modelPicker) { const o = pick.items?.[pick.cursor]; filter(o && ((x) => x === o)); }
   }).catch(() => { loadsRead = 0; });
 }
-// loadOf: ref's load, a model@size's its model's
-function loadOf(ref) {
+// loadOf: ref's load, a model@size's its model's; for an agent set to
+// one account of the provider (agentAccounts), that account's alone
+function loadOf(ref, agent) {
   const k = (ref || "").toLowerCase(), at = k.lastIndexOf("@");
-  return modelLoads[k] ?? (at > k.indexOf("/") + 1 ? modelLoads[k.slice(0, at)] : null);
+  const loads = modelLoads["@held"]?.[(agent || "").toLowerCase()]?.[k.slice(0, k.indexOf("/"))] || modelLoads;
+  return loads[k] ?? (at > k.indexOf("/") + 1 ? loads[k.slice(0, at)] : null);
 }
 
 // groupHead: a picker section's header; the agent's own models' says whose
@@ -5610,7 +5617,7 @@ function renderList() {
     if (ctx) words.append(ctx);
     const speed = pick.modelPicker && speedTag(o);
     if (speed) words.append(speed);
-    const busy = pick.modelPicker && loadTag(loadOf(o.ref));
+    const busy = pick.modelPicker && loadTag(loadOf(o.ref, pick.agent?.id));
     if (busy) words.append(busy);
     // an Aside account's note: its e-mail (as is), then magpie's words
     let note = o.note && o.note !== (o.label || o.value) ? (own ? t(o.note) : asideAccount(pick.agent, pick.field) ? o.note.split(" · ").map((w) => t(w)).join(" · ") : o.note) : "";
@@ -11852,7 +11859,7 @@ function renderModels(p) {
       if (free) c.append(el("span", "badge free", t("free")));
       const rate = rateTag(m.rate, m.rateWas);
       if (rate) c.append(rate);
-      const load = loadTag(m.load);
+      const load = loadTag(m.loadTo != null ? [m.load, m.loadTo] : m.load, m.loads);
       if (load) c.append(load);
       const ctx = contextTag(m.context, m.name);
       if (ctx) c.append(ctx);
