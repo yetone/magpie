@@ -110,6 +110,119 @@ func TestMemberTooSmallIsTheLastResort(t *testing.T) {
 	if slices.ContainsFunc(r.Left, func(w Weighed) bool { return w.Provider == "free" }) {
 		t.Fatalf("the free member asked is still left out: %+v", r.Left)
 	}
+
+	// the free member asked fails otherwise than as too small (its key
+	// refused): the agent is told paid's allowance run out, which had it
+	// asked, not a 401 an agent takes for its own sign-in (#7367)
+	free.replies = []reply{{401, "", `{"error":{"message":"Invalid API key"}}`}}
+	paid.n, free.n = 0, 0
+	code, body = postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"`+past+`"}]}`)
+	if code != 429 || !strings.Contains(body, "exceeded your current quota") || free.n != 1 {
+		t.Fatalf("free's key refused after paid's allowance: %d %s (free %d, paid %d)", code, body, free.n, paid.n)
+	}
+}
+
+// A member left out as too small is the last resort on an outage too
+// (#7367): every member with room failed before any output (a 503), and
+// the smaller one, asked after all, answers the overflow that tells the
+// agent to compact — after which it holds the request — rather than the
+// agent ending the turn on the 503, the narrower member never asked.
+// The outage stays the trace's first try, the cause, and the agent is
+// told it when the smaller one fails otherwise than as too small. A rate
+// limit, a key refused and the request's own faults go to the agent as
+// before.
+func TestMemberTooSmallIsTheLastResortOnOutage(t *testing.T) {
+	fresh(t)
+	over := `{"error":{"message":"This model's maximum context length is 8000 tokens","code":"context_length_exceeded"}}`
+	wide := &scripted{replies: []reply{{503, "", `{"error":{"type":"server_error","message":"fixture large service unavailable"}}`}}}
+	narrow := &scripted{replies: []reply{{400, "", over}}}
+	roomyMember(t, "wide", 40000, wide)
+	roomyMember(t, "narrow", 8000, narrow)
+	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"wide/m", "narrow/m"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	past := strings.Repeat("word ", 7000) // about 8800 tokens as estimated: wide holds it, narrow doesn't
+	code, body := postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"`+past+`"}]}`)
+	r := lastRoute(s)
+	if code != 400 || !strings.Contains(body, "context_length_exceeded") || wide.n == 0 || narrow.n != 1 {
+		// wide's own call count is the 503's retries, which the test
+		// doesn't hold; what it holds is that the narrower member was
+		// asked at all and its overflow reached the agent
+		t.Fatalf("wide down on a 503: %d %s (wide %d, narrow %d)", code, body, wide.n, narrow.n)
+	}
+	// the 503's retries each record a try; what the trace must show is
+	// the wide member failing first and the narrower one asked last
+	if len(r.Tries) < 2 || r.Tries[0].ID != "wide" || r.Tries[0].Status != 503 || r.Tries[len(r.Tries)-1].ID != "narrow" {
+		t.Fatalf("tries: first %+v, last %+v, %d total", r.Tries[0], r.Tries[len(r.Tries)-1], len(r.Tries))
+	}
+
+	// compacted, the request fits the narrower member and is answered
+	narrow.replies = []reply{{200, "", chatOK}}
+	code, body = postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"hi"}]}`)
+	if code != 200 || !strings.Contains(body, "hello") {
+		t.Fatalf("compacted: %d %s", code, body)
+	}
+
+	// the request's own fault still goes to the agent as before: the
+	// smaller member is not asked
+	wide.replies = []reply{{400, "", `{"error":{"message":"Invalid request parameters"}}`}}
+	wide.n, narrow.n = 0, 0
+	code, body = postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"`+past+`"}]}`)
+	if code != 400 || !strings.Contains(body, "Invalid request parameters") || narrow.n != 0 {
+		t.Fatalf("the request's fault: %d %s (wide %d, narrow %d)", code, body, wide.n, narrow.n)
+	}
+
+	// the narrower member asked, failing otherwise than as too small: a
+	// shorter request wouldn't help, and the agent is told the 503 that
+	// had it asked, not the narrower member's own error
+	wide.replies = []reply{{503, "", `{"error":{"type":"server_error","message":"fixture large service unavailable"}}`}}
+	for _, own := range []reply{
+		{500, "", `{"error":{"type":"server_error","message":"narrow broke too"}}`},
+		{401, "", `{"error":{"message":"Invalid API key"}}`},
+	} {
+		narrow.replies = []reply{own}
+		wide.n, narrow.n = 0, 0
+		code, body = postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"`+past+`"}]}`)
+		r = lastRoute(s)
+		if code != 503 || !strings.Contains(body, "fixture large service unavailable") || narrow.n != 1 {
+			t.Fatalf("narrow's own %d: %d %s (wide %d, narrow %d)", own.code, code, body, wide.n, narrow.n)
+		}
+		if l := r.Tries[len(r.Tries)-1]; l.ID != "narrow" || l.Status != own.code || !l.Earlier {
+			t.Fatalf("narrow's own %d: last try %+v", own.code, l)
+		}
+	}
+}
+
+// Two members with room, each down on a 503, have the one left out as too
+// small asked as well: the first outage isn't a failure of another kind
+// that keeps it out, and it is the one the agent is told when the small
+// one can't help either (#7367).
+func TestMemberTooSmallIsTheLastResortAfterEveryOutage(t *testing.T) {
+	fresh(t)
+	over := `{"error":{"message":"This model's maximum context length is 8000 tokens","code":"context_length_exceeded"}}`
+	first := &scripted{replies: []reply{{503, "", `{"error":{"type":"server_error","message":"first member unavailable"}}`}}}
+	second := &scripted{replies: []reply{{502, "", `{"error":{"type":"server_error","message":"second member bad gateway"}}`}}}
+	narrow := &scripted{replies: []reply{{400, "", over}}}
+	roomyMember(t, "first", 40000, first)
+	roomyMember(t, "second", 40000, second)
+	roomyMember(t, "narrow", 8000, narrow)
+	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"first/m", "second/m", "narrow/m"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	past := strings.Repeat("word ", 7000)
+	code, body := postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"`+past+`"}]}`)
+	if code != 400 || !strings.Contains(body, "context_length_exceeded") || first.n == 0 || second.n == 0 || narrow.n != 1 {
+		t.Fatalf("both down: %d %s (first %d, second %d, narrow %d)", code, body, first.n, second.n, narrow.n)
+	}
+
+	narrow.replies = []reply{{500, "", `{"error":{"type":"server_error","message":"narrow broke too"}}`}}
+	narrow.n = 0
+	code, body = postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"`+past+`"}]}`)
+	if code != 503 || !strings.Contains(body, "first member unavailable") || narrow.n != 1 {
+		t.Fatalf("narrow down too: %d %s (narrow %d)", code, body, narrow.n)
+	}
 }
 
 // A conversation that began on the free member, and is kept there by

@@ -587,8 +587,11 @@ type Try struct {
 	Gone bool `json:"gone,omitempty"`
 	// Earlier: the last try, its allowance run out, whose error the agent
 	// wasn't told: it got the first failure before it that wasn't an
-	// allowance's (Discord, waroy). Whether a try went on is the next
-	// try in Tries, which is appended only as it is asked (#2281)
+	// allowance's (Discord, waroy). Or a member left out as too small,
+	// asked as the last resort, that failed otherwise than as too small:
+	// the agent got the failure that had it asked (#7367). Whether a try
+	// went on is the next try in Tries, which is appended only as it is
+	// asked (#2281)
 	Earlier bool `json:"earlier,omitempty"`
 	// errType: the kind of error the failure's body named (Usage.ErrType),
 	// kept for the one told in place of a later try's (Earlier), so the
