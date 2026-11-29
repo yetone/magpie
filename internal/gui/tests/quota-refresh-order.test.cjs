@@ -18,7 +18,7 @@ const card = (user, used) => ({ provider: "claude", user, windows: [{ name: "7 d
 function page(m = "window") {
   const context = vm.createContext({ Date, performance, setTimeout });
   vm.runInContext(`
-    let quotas = [], quotasAt = 0, quotasKept = false, quotaHist = [], quotasAskedAt = 0, view = "usage";
+    let quotas = [], quotasAt = 0, quotasKept = false, quotaHist = [], quotasAskedAt = 0, view = "usage", state = null; // no agents read: the panel asks for no account rows
     const mode = ${JSON.stringify(m)}; // the tray panel ("panel") also keeps each reading (#3160)
     const saved = [], localStorage = { setItem: (k, v) => saved.push([k, v]), getItem: () => null };
     const requests = [], errors = [];
@@ -38,7 +38,7 @@ function page(m = "window") {
       if (path.includes("history")) return Promise.resolve([]);
       return new Promise((resolve, reject) => requests.push({ path, resolve, reject }));
     }
-    ${section("let quotasLoading =", "// A period of picked days is")}
+    ${section("let quotasLoading =", "function periodDays(")}
     ${section("const quotaRefreshing =", "// familyQuota:")}
     globalThis.p = {
       requests, errors,
