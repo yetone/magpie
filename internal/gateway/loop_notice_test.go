@@ -169,3 +169,28 @@ func TestReplyLoopReaskKeepsTheConversationsLanguage(t *testing.T) {
 		})
 	}
 }
+
+// An exact cycle's notice names the block's size in every language, quotes
+// nothing, and is still known as the guard's own (#6544)
+func TestReplyLoopCycleNoticeInEachLanguage(t *testing.T) {
+	for lang, says := range map[string]string{
+		langEN: "block of 9", langZH: "9 行的内容", langZHTW: "9 行的內容",
+		langJA: "9 行のまとまり", langKO: "9줄 묶음", langDE: "Block aus 9",
+	} {
+		for _, reasoning := range []bool{false, true} {
+			got := loopTrip{reasoning: reasoning, window: 128, cycle: 9}.message(lang)
+			if !strings.Contains(got, says) || !strings.Contains(got, "128") || strings.Contains(got, "%!") || strings.Contains(got, `"`) {
+				t.Errorf("%s reasoning=%v: %q", lang, reasoning, got)
+			}
+			lower := strings.ToLower(got)
+			for _, forbidden := range []string{"magpie", "quota", "output limit"} {
+				if strings.Contains(lower, forbidden) {
+					t.Errorf("%s: names %q: %s", lang, forbidden, got)
+				}
+			}
+			if !magpieSaid(got) || textStatus(got+" (HTTP 502)") != 0 {
+				t.Errorf("%s: a cycle notice taken for a vendor failure: %s", lang, got)
+			}
+		}
+	}
+}

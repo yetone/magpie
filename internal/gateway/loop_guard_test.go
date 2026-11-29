@@ -322,6 +322,7 @@ type loopingVendor struct {
 	lines     int    // 0: loop until let go
 	loops     int    // how many of its requests loop, 0 for every one
 	said      string // a text it says before its reasoning loops
+	hold      bool   // after a looping reasoning, wait to be let go
 	asked     atomic.Int64
 	sent      atomic.Int64
 	letGo     chan bool // each request's, sized for every one it gets
@@ -356,6 +357,14 @@ func (v *loopingVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !send(chatEvent("reasoning_content", c)) {
 				v.letGo <- true
 				return
+			}
+		}
+		if v.hold {
+			select {
+			case <-r.Context().Done():
+				v.letGo <- true
+				return
+			case <-time.After(20 * time.Second):
 			}
 		}
 	} else {
