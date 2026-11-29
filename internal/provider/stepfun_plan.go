@@ -618,9 +618,65 @@ func stepPlanByKey(p Provider) bool {
 	return false
 }
 
-// StepPlanByKey is whether the provider's key is told its Step Plan's
+// StepPlanByKey is whether a key of the provider is told its Step Plan's
 // windows, so the editor asks for no platform sign-in.
-func StepPlanByKey(p Provider) bool { return stepPlanByKey(p) }
+func StepPlanByKey(p Provider) bool { return len(stepPlanKeys(p)) > 0 }
+
+// stepPlanKey is one of a provider's keys whose Step Plan is asked with
+// it: the provider at that key's plan's endpoints with the key in use
+// (p), and the account its cards name it by (user, "" for a provider's
+// one key, as PlanQuotas and KeyBalances name them).
+type stepPlanKey struct {
+	p    Provider
+	user string
+}
+
+// stepPlanKeys are p's keys in use whose Step Plan is asked with them
+// (stepPlanByKey), each at its own plan's endpoints (KeyAccount.Plan), in
+// the order requests try them. Each key is an account of its own: StepFun
+// tells a key its own account's plan (scope personal_account), so two
+// accounts' keys in one provider are two plans, never the first key's
+// told twice (laxtiz on X).
+func stepPlanKeys(p Provider) []stepPlanKey {
+	if p.Account != nil || p.Key == "" {
+		return nil
+	}
+	keys := cardKeys(p)
+	plans := map[string]string{p.Key: p.KeyPlan}
+	for _, k := range p.Keys {
+		if _, ok := plans[k.Key]; !ok {
+			plans[k.Key] = k.Plan
+		}
+	}
+	var out []stepPlanKey
+	for _, ck := range keys {
+		q := p.atKeyPlan(plans[ck.key])
+		q.Key = ck.key
+		if stepPlanByKey(q) {
+			out = append(out, stepPlanKey{q, ck.user})
+		}
+	}
+	return out
+}
+
+// stepPlanSessionFor is whether magpie's sign-in to p's platform tells
+// the plan of p's key in use: the sign-in is one account's, the
+// provider's, so it stands for a key only where no other could be its
+// account — the provider's one key read with the key, or, with none read
+// so, any of its keys, as before keys were read (one card, the
+// provider's). Another key of several is told its own plan by its key
+// alone, never the sign-in's account's.
+func stepPlanSessionFor(p Provider) bool {
+	if !StepFunSignedIn(p.ID) {
+		return false
+	}
+	saved := p
+	if s, err := Find(p.ID); err == nil {
+		saved = *s
+	}
+	ks := stepPlanKeys(saved)
+	return len(ks) == 0 || len(ks) == 1 && ks[0].p.Key == p.Key
+}
 
 // errStepPlanNoQuery is a site's API not answering the usage query (404,
 // 405): the plan is asked the old way, if magpie has a sign-in.
@@ -824,19 +880,25 @@ func stepPlanKeyQuota(ctx context.Context, p Provider) (plan string, until *time
 	return readStepPlanUsage(b)
 }
 
-// stepPlanQuota is the provider's Step Plan as a card: asked with its key
-// (stepPlanByKey), and with its own sign-in when the key can't be told it
-// all and magpie has one.
-func stepPlanQuota(ctx context.Context, p Provider) SubscriptionQuota {
+// stepPlanQuota is the Step Plan of p's key in use as a card: asked with
+// the key (stepPlanByKey), and with the provider's own sign-in when the
+// key can't be told it all and session says the sign-in is that key's
+// account's (stepPlanSessionFor).
+func stepPlanQuota(ctx context.Context, p Provider, session bool) SubscriptionQuota {
 	q := SubscriptionQuota{Provider: p.ID, Name: p.Name, Icon: p.Icon, Windows: []QuotaWindow{}}
 	if stepPlanByKey(p) {
 		plan, until, ws, partial, err := stepPlanKeyQuota(ctx, p)
-		if (err != nil || partial) && StepFunSignedIn(p.ID) {
+		if (err != nil || partial) && session {
 			return stepPlanSessionQuota(ctx, p)
 		}
 		if err != nil {
 			q.Error = err.Error()
-			if errors.Is(err, errStepPlanNoQuery) {
+			switch {
+			case errors.Is(err, errStepPlanNoQuery) && StepFunSignedIn(p.ID):
+				// the sign-in is another of the provider's keys' account
+				// (stepPlanSessionFor): nothing to sign in to
+				q.Error = "StepFun didn't tell this key its Step Plan"
+			case errors.Is(err, errStepPlanNoQuery):
 				q.Error = "StepFun didn't tell this key its Step Plan: sign in to StepFun in the provider's settings"
 			}
 			return q
@@ -883,39 +945,82 @@ func stepPlanSessionQuota(ctx context.Context, p Provider) SubscriptionQuota {
 	return q
 }
 
-// stepPlanReadable is whether magpie can read p's Step Plan: with its key,
-// or with a sign-in of its own.
+// stepPlanReadable is whether magpie can read the Step Plan of p's key in
+// use: with the key, or with a sign-in that is its account's.
 func stepPlanReadable(p Provider) bool {
-	return StepFunSite(p) != "" && (stepPlanByKey(p) || StepFunSignedIn(p.ID))
+	return StepFunSite(p) != "" && (stepPlanByKey(p) || stepPlanSessionFor(p))
 }
 
-// stepPlanQuotas is a card for each StepFun provider in use whose plan
-// magpie can read: one per provider, not per site, as two on one site
-// can be two accounts (#2384).
+// stepPlanQuotas is a card for each Step Plan magpie can read of the
+// StepFun providers in use: one for each key read with the key, named as
+// its balance card is when the provider has several (laxtiz on X: only
+// the first key's plan was read, as one card the provider's), and one for
+// a provider's sign-in where no key is read so. Not one per site, as two
+// providers on one site can be two accounts (#2384).
 func stepPlanQuotas(ctx context.Context) []SubscriptionQuota {
-	var jobs []Provider
-	for _, p := range All() {
-		if p.Hidden || p.Off {
-			continue
-		}
-		if StepFunSite(p) == "" || !wantsCard(ctx, p.ID, "") || !stepPlanReadable(p) {
-			continue
-		}
-		jobs = append(jobs, p)
+	type job struct {
+		p    Provider
+		user string
+		// keyed: read with p's key, else with the provider's sign-in
+		keyed   bool
+		session bool
 	}
-	out := make([]SubscriptionQuota, len(jobs))
+	var jobs []job
+	for _, p := range All() {
+		if p.Hidden || p.Off || StepFunSite(p) == "" {
+			continue
+		}
+		ks := stepPlanKeys(p)
+		signed := StepFunSignedIn(p.ID)
+		if len(ks) == 0 {
+			if signed && wantsCard(ctx, p.ID, "") {
+				jobs = append(jobs, job{p, "", false, true})
+			}
+			continue
+		}
+		for _, k := range ks {
+			if wantsCard(ctx, p.ID, k.user) {
+				jobs = append(jobs, job{k.p, k.user, true, signed && len(ks) == 1})
+			}
+		}
+	}
+	got := make([]*SubscriptionQuota, len(jobs))
 	var wg sync.WaitGroup
-	for i, p := range jobs {
+	for i, j := range jobs {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[i] = stepPlanQuota(ctx, p)
-			if out[i].Error == "" {
-				// what routing goes by, read just now (KeyAllowance)
-				noteKeyAllowance(p, out[i].Windows, time.Now())
+			var q SubscriptionQuota
+			if j.keyed {
+				q = stepPlanQuota(ctx, j.p, j.session)
+			} else {
+				q = stepPlanSessionQuota(ctx, j.p)
 			}
+			q.User = j.user
+			if j.user != "" && q.Error == "this StepFun account has no Step Plan" {
+				// a key of several whose account has no plan running (a
+				// pay-as-you-go account's): its balance card is its own
+				return
+			}
+			if q.Error == "" {
+				// what routing goes by, read just now (KeyAllowance)
+				noteKeyAllowance(j.p, q.Windows, time.Now())
+			}
+			if j.keyed {
+				// kept by its key, as a plan key's card is (keyCardTag):
+				// a read that fails shows what was last read, and routing
+				// starts from it after a restart
+				q = keepReading(ctx, q, keyTag("plan", j.p.Key))
+			}
+			got[i] = &q
 		}()
 	}
 	wg.Wait()
+	out := []SubscriptionQuota{}
+	for _, q := range got {
+		if q != nil {
+			out = append(out, *q)
+		}
+	}
 	return out
 }

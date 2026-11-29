@@ -155,7 +155,7 @@ func TestStepFunSession(t *testing.T) {
 		t.Fatalf("session file: %v %v", fi, err)
 	}
 	p := Provider{ID: "stepfun", Name: "StepFun", Icon: "stepfun", Chat: "https://api.stepfun.ai/step_plan/v1"}
-	q := stepPlanQuota(ctx, p)
+	q := stepPlanQuota(ctx, p, stepPlanSessionFor(p))
 	if q.Error != "" || q.Plan != "Plus" || len(q.Windows) != 3 || q.Renew != "auto" || q.Until == nil || q.Until.Unix() != 1793000000 {
 		t.Fatalf("card: %+v", q)
 	}
@@ -168,7 +168,7 @@ func TestStepFunSession(t *testing.T) {
 
 	// the platform expires the session early: renewed once, and asked again
 	f.access.Store("something-else")
-	if q := stepPlanQuota(ctx, p); q.Error != "" || len(q.Windows) != 3 {
+	if q := stepPlanQuota(ctx, p, stepPlanSessionFor(p)); q.Error != "" || len(q.Windows) != 3 {
 		t.Fatalf("after an early expiry: %+v", q)
 	}
 
@@ -176,7 +176,7 @@ func TestStepFunSession(t *testing.T) {
 	// anonymous: signed out, not another account's windows
 	f.account = "777"
 	f.access.Store("expired")
-	if q := stepPlanQuota(ctx, p); q.Error != errStepFunSession.Error() || len(q.Windows) != 0 {
+	if q := stepPlanQuota(ctx, p, stepPlanSessionFor(p)); q.Error != errStepFunSession.Error() || len(q.Windows) != 0 {
 		t.Fatalf("renewed as another: %+v", q)
 	}
 

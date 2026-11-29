@@ -138,7 +138,7 @@ func accountPlanWindows(ctx context.Context, q Provider) (keyReading, error) {
 		if !stepPlanReadable(q) {
 			return keyReading{}, nil
 		}
-		c = stepPlanQuota(q.Via(ctx), q)
+		c = stepPlanQuota(q.Via(ctx), q, stepPlanSessionFor(q))
 	case "qianwen":
 		if !QianwenSignedIn(q.ID) {
 			return keyReading{}, nil
@@ -281,7 +281,10 @@ func (e *keyAllowance) keep(a Allowance, share float64, now time.Time) (renewed,
 func keyWindows(ctx context.Context, p Provider) (keyReading, error) {
 	q := p
 	if saved, err := Find(p.ID); err == nil {
-		q = *saved
+		// at the endpoints of the plan the key is for (KeyAccount.Plan),
+		// as its card is read: a Step Plan key beside pay-as-you-go ones
+		// is asked its plan where the plan is told, not at the provider's
+		q = saved.atKeyPlan(keyPlanOf(*saved, p))
 		q.Key = p.Key
 	}
 	var r keyReading
@@ -310,6 +313,33 @@ func keyWindows(ctx context.Context, p Provider) (keyReading, error) {
 	return r, err
 }
 
+// keyWindowsOfPlan is whether keyWindows weighs p's key by its plan's
+// windows (a plan source's, or its account's plan's) rather than by
+// what its balance tells.
+func keyWindowsOfPlan(p Provider) bool {
+	if sub2APIKeyLimits(p) {
+		return false
+	}
+	if _, ok := planQuotaSourceOf(p); ok {
+		return true
+	}
+	return accountPlanOf(p) != ""
+}
+
+// keyPlanOf is the plan (KeyAccount.Plan) saved, a provider as saved, has
+// p's key in use on: that key's own, else p's (a key not saved yet).
+func keyPlanOf(saved, p Provider) string {
+	if saved.Key == p.Key {
+		return saved.KeyPlan
+	}
+	for _, k := range saved.Keys {
+		if k.Key == p.Key {
+			return k.Plan
+		}
+	}
+	return p.KeyPlan
+}
+
 // keyCardTag is what p's key's card is kept on disk by (keepLast): its
 // plan's card, or its balance's.
 func keyCardTag(p Provider) string {
@@ -327,6 +357,10 @@ func keyCardTag(p Provider) string {
 			site, _ := aliPlanSite(p)
 			return keyTag("alibaba "+site.region, p.AccessKeyID)
 		case "stepfun":
+			if stepPlanByKey(p) {
+				// each key's plan its own card (stepPlanQuotas)
+				return keyTag("plan", p.Key)
+			}
 			return keyTag("stepfun", p.ID)
 		case "qianwen":
 			return keyTag("qianwen", p.ID)

@@ -1968,8 +1968,13 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 				q.wideBalance = wide
 				now := time.Now()
 				q.ReadAt = &now
-				// what routing goes by, read just now rather than in a minute
-				noteKeyAllowance(j.p, ws, now)
+				// what routing goes by, read just now rather than in a minute,
+				// for a key routing weighs by its balance: one weighed by its
+				// plan (a Step Plan key) keeps the plan's windows
+				// its own card just read, never this card's none
+				if !keyWindowsOfPlan(j.p) {
+					noteKeyAllowance(j.p, ws, now)
+				}
 			}
 			// the vendor failing a while shows the balance last read
 			out[i] = keepReading(ctx, q, keyTag("balance", j.p.Key))

@@ -179,7 +179,7 @@ func TestStepPlanByKey(t *testing.T) {
 		}
 	}
 
-	q := stepPlanQuota(ctx, p)
+	q := stepPlanQuota(ctx, p, stepPlanSessionFor(p))
 	if q.Error != "" || q.Plan != "Token-Plus-月付-官方原价" || q.Until == nil || q.Until.UnixMilli() != 1769875200000 || len(q.Windows) != 1 || q.Windows[0].Name != "Credits" {
 		t.Fatalf("card: %+v", q)
 	}
@@ -198,20 +198,20 @@ func TestStepPlanByKey(t *testing.T) {
 	// a key StepFun refuses: its words, and what to do
 	k := p
 	k.Key = "sf-old"
-	if q := stepPlanQuota(ctx, k); !strings.Contains(q.Error, "Incorrect API key provided") || !strings.Contains(q.Error, "key") || len(q.Windows) != 0 {
+	if q := stepPlanQuota(ctx, k, stepPlanSessionFor(k)); !strings.Contains(q.Error, "Incorrect API key provided") || !strings.Contains(q.Error, "key") || len(q.Windows) != 0 {
 		t.Fatalf("refused: %+v", q)
 	}
 
 	// an account with no plan running says so
 	api.body.Store(stepPlanUsageNoPlan)
-	if q := stepPlanQuota(ctx, p); q.Error != "this StepFun account has no Step Plan" || len(q.Windows) != 0 {
+	if q := stepPlanQuota(ctx, p, stepPlanSessionFor(p)); q.Error != "this StepFun account has no Step Plan" || len(q.Windows) != 0 {
 		t.Fatalf("no plan: %+v", q)
 	}
 
 	// no query here and no sign-in: say how to read it
 	api.status.Store(http.StatusNotFound)
 	api.body.Store(`{"error":{"message":"not found"}}`)
-	if q := stepPlanQuota(ctx, p); !strings.Contains(q.Error, "sign in") {
+	if q := stepPlanQuota(ctx, p, stepPlanSessionFor(p)); !strings.Contains(q.Error, "sign in") {
 		t.Fatalf("no query: %+v", q)
 	}
 
@@ -223,17 +223,17 @@ func TestStepPlanByKey(t *testing.T) {
 	if err := SaveStepFunSession(ctx, p.ID, "com", acc, ref, "web-1"); err != nil {
 		t.Fatal(err)
 	}
-	if q := stepPlanQuota(ctx, p); q.Error != "" || q.Plan != "Plus" || len(q.Windows) != 3 {
+	if q := stepPlanQuota(ctx, p, stepPlanSessionFor(p)); q.Error != "" || q.Plan != "Plus" || len(q.Windows) != 3 {
 		t.Fatalf("no query, signed in: %+v", q)
 	}
 	api.status.Store(http.StatusOK)
 	api.body.Store(strings.Replace(stepPlanUsageDoc, `"windows": []`, `"windows": [{"kind": "rpm", "limit": 30}]`, 1))
-	if q := stepPlanQuota(ctx, p); q.Error != "" || q.Plan != "Plus" || len(q.Windows) != 3 {
+	if q := stepPlanQuota(ctx, p, stepPlanSessionFor(p)); q.Error != "" || q.Plan != "Plus" || len(q.Windows) != 3 {
 		t.Fatalf("partial, signed in: %+v", q)
 	}
 	// and a reply read whole is the key's, sign-in or not
 	api.body.Store(stepPlanUsageDoc)
-	if q := stepPlanQuota(ctx, p); q.Error != "" || q.Plan != "Token-Plus-月付-官方原价" || len(q.Windows) != 1 {
+	if q := stepPlanQuota(ctx, p, stepPlanSessionFor(p)); q.Error != "" || q.Plan != "Token-Plus-月付-官方原价" || len(q.Windows) != 1 {
 		t.Fatalf("signed in, read with the key: %+v", q)
 	}
 }
