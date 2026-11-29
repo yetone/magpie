@@ -248,6 +248,15 @@ func (s turnSteps) score() float64 {
 	return math.Tanh(stepScoreGain * stepUnit * raw)
 }
 
+// settled is whether the turn's latest tool rounds show its plan being
+// carried out: enough results to judge by, files written or edited among
+// the latest calls, and nothing failing among the latest results, which
+// Switchyard's score leans down on (clean production). Reads alone say
+// nothing either way: a hard turn often reads before it changes anything.
+func (s turnSteps) settled() bool {
+	return s.Results >= stepWindow && s.Severity == 0 && s.Written > 0 && s.score() < -stepThreshold
+}
+
 // stuck is why the turn should move up, or "": the same failure twice
 // ("repeated"), one no retry gets past on the same model ("critical"), or
 // a failure deep in a turn that changes nothing ("stalled").

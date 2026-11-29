@@ -6,7 +6,11 @@
 // the turn's later requests held there, and a group in a group. A new turn
 // that stays where its cache is says what staying and moving were
 // reckoned to cost, and one that moves because moving costs less says
-// that. In every language, and at a phone's width.
+// that. A turn the classifier took to be hard moves down to the easy
+// rule's model when its tool rounds change files with nothing failing and
+// the rest of it costs less there, and the page says that too, with what
+// staying and moving were reckoned to cost. In every language, and at a
+// phone's width.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -44,6 +48,8 @@ const smart = { id: "smart", name: "Smart", members: ["a/strong", "b/light"] };
 const classified = { by: "b/light", intents: [HARD, EASY], intent: EASY, after: HARD, ms: 300 };
 const stepRule = (step, held) => ({ n: 1, use: "a/strong", when: [`intent "${HARD}"`], turn: 3, tokens: 48000, ...(held ? { held: true } : {}),
   step: { n: 2, from: "b/light", patterns: ["runtime_panic"], ...step } });
+const downRule = (held) => ({ n: 2, use: "b/light", when: [`intent "${EASY}"`], turn: 3, tokens: 48000, ...(held ? { held: true } : {}),
+  down: { n: 1, from: "a/strong", why: "settled", depth: 6, cost: { steps: 3, stay: 0.27, move: 0.12164 } } });
 const routes = {
   // the request that moved: affinity would have kept it on b, the rule moved it
   step: () => ({ ...base(A, { why: "rule", last: "b" }), model: "smart", group: smart, rule: stepRule({ why: "repeated", depth: 7 }, false) }),
@@ -56,6 +62,19 @@ const routes = {
   // a new turn that left the cache: moving costs less
   left: () => ({ ...base(B, { why: "rule", last: "a" }), model: "smart", group: smart,
     rule: { n: 2, use: "b/light", when: [`intent "${EASY}"`], turn: 3, tokens: 48000, classified, left: { steps: 10, stay: 0.9, move: 0.2688 } } }),
+  // a hard turn moved down the rules: files changed with nothing failing
+  down: () => ({ ...base(B, { why: "rule", last: "a" }), model: "smart", group: smart, rule: downRule(false) }),
+  // a later request of the turn, held where the move down put it
+  downHeld: () => ({ ...base(B, { why: "turn", last: "b" }), model: "smart", group: smart, rule: downRule(true) }),
+  downNested: () => {
+    const r = base(B, { why: "rule", last: "a" });
+    r.order = r.order.map((x) => ({ ...x, via: ["smart"] }));
+    return { ...r, model: "main", group: { id: "main", name: "Main", members: ["a/strong", "b/light"], via: ["smart", "smart"], subs: [{ id: "smart", name: "Smart" }] },
+      rule: { turn: 3, tokens: 48000 }, nested: [{ group: "smart", name: "Smart", rule: downRule(false) }] };
+  },
+  // moved down, then stuck there and moved back up: the step up is told
+  back: () => ({ ...base(A, { why: "rule", last: "b" }), model: "smart", group: smart,
+    rule: { ...stepRule({ why: "repeated", depth: 7 }, false), down: downRule(false).down } }),
   nested: () => {
     const r = base(A, { why: "rule", last: "b" });
     r.order = r.order.map((x) => ({ ...x, via: ["smart"] }));
@@ -170,8 +189,105 @@ const words = {
     "de": [
       "In Smart haben die Werkzeugaufrufe auf b/light in Runde 3 zweimal auf dieselbe Weise versagt, daher verschiebt Regel 1 den Rest der Runde zu a/strong."
     ]
+  },
+  "down": {
+    "en": [
+      "Within turn 3 the tool rounds on a/strong changed files with nothing failing, so rule 2 (",
+      ") moves the rest of the turn to b/light, which costs less. Staying is reckoned at about $0.270 for the turn, moving at $0.122.",
+      "answered this conversation last, but its tool rounds in turn 3 changed files with nothing failing, so the group's rule 2 moves the rest of the turn to b/light, which costs less."
+    ],
+    "zh": [
+      "第 3 轮中，a/strong 上的工具调用改了文件且没有失败，按规则 2（",
+      "）把本轮余下的请求换到更便宜的 b/light。 按本轮估算，留下约 $0.270，换过去约 $0.122。",
+      "上一次应答了这个会话，它在第 3 轮的工具调用改了文件且没有失败，组的规则 2 把本轮余下的请求换到更便宜的 b/light。"
+    ],
+    "zh-TW": [
+      "第 3 輪中，a/strong 上的工具呼叫改了檔案且沒有失敗，按規則 2（",
+      "）把本輪餘下的請求換到更便宜的 b/light。 按本輪估算，留下約 $0.270，換過去約 $0.122。",
+      "上一次回應了這個會話，它在第 3 輪的工具呼叫改了檔案且沒有失敗，群組的規則 2 把本輪餘下的請求換到更便宜的 b/light。"
+    ],
+    "ja": [
+      "ターン 3 の中で a/strong でのツール実行がファイルを変更し失敗もないため、ルール 2（",
+      "）がターンの残りをより安い b/light に移します。 このターンの見積もりは、留まると約 $0.270、移ると約 $0.122 です。",
+      "がこの会話に最後に応答しましたが、ターン 3 のツール実行がファイルを変更し失敗もないため、グループのルール 2 がターンの残りをより安い b/light に移します。"
+    ],
+    "de": [
+      "In Runde 3 haben die Werkzeugaufrufe auf a/strong Dateien geändert, ohne dass etwas fehlschlug, daher verschiebt Regel 2 (",
+      ") den Rest der Runde zum günstigeren b/light. Bleiben wird für die Runde auf etwa $0.270 geschätzt, Wechseln auf $0.122.",
+      "hat diese Unterhaltung zuletzt beantwortet, aber seine Werkzeugaufrufe in Runde 3 haben Dateien geändert, ohne dass etwas fehlschlug, daher verschiebt Regel 2 der Gruppe den Rest der Runde zum günstigeren b/light."
+    ]
+  },
+  "downHeld": {
+    "en": [
+      "Within turn 3 the tool rounds on a/strong changed files with nothing failing, so rule 2 (",
+      ") moves the rest of the turn to b/light, which costs less. Staying is reckoned at about $0.270 for the turn, moving at $0.122."
+    ],
+    "zh": [
+      "第 3 轮中，a/strong 上的工具调用改了文件且没有失败，按规则 2（",
+      "）把本轮余下的请求换到更便宜的 b/light。 按本轮估算，留下约 $0.270，换过去约 $0.122。"
+    ],
+    "zh-TW": [
+      "第 3 輪中，a/strong 上的工具呼叫改了檔案且沒有失敗，按規則 2（",
+      "）把本輪餘下的請求換到更便宜的 b/light。 按本輪估算，留下約 $0.270，換過去約 $0.122。"
+    ],
+    "ja": [
+      "ターン 3 の中で a/strong でのツール実行がファイルを変更し失敗もないため、ルール 2（",
+      "）がターンの残りをより安い b/light に移します。 このターンの見積もりは、留まると約 $0.270、移ると約 $0.122 です。"
+    ],
+    "de": [
+      "In Runde 3 haben die Werkzeugaufrufe auf a/strong Dateien geändert, ohne dass etwas fehlschlug, daher verschiebt Regel 2 (",
+      ") den Rest der Runde zum günstigeren b/light. Bleiben wird für die Runde auf etwa $0.270 geschätzt, Wechseln auf $0.122."
+    ]
+  },
+  "downNested": {
+    "en": [
+      "In Smart, within turn 3 the tool rounds on a/strong changed files with nothing failing, so rule 2 moves the rest of the turn to b/light, which costs less."
+    ],
+    "zh": [
+      "在 Smart 中，第 3 轮 a/strong 上的工具调用改了文件且没有失败，按规则 2 把本轮余下的请求换到更便宜的 b/light。"
+    ],
+    "zh-TW": [
+      "在 Smart 中，第 3 輪 a/strong 上的工具呼叫改了檔案且沒有失敗，按規則 2 把本輪餘下的請求換到更便宜的 b/light。"
+    ],
+    "ja": [
+      "Smart では、ターン 3 で a/strong でのツール実行がファイルを変更し失敗もないため、ルール 2 がターンの残りをより安い b/light に移します。"
+    ],
+    "de": [
+      "In Smart haben die Werkzeugaufrufe auf a/strong in Runde 3 Dateien geändert, ohne dass etwas fehlschlug, daher verschiebt Regel 2 den Rest der Runde zum günstigeren b/light."
+    ]
+  },
+  "back": {
+    "en": [
+      "Within turn 3 the tool rounds on b/light failed the same way twice, so rule 1 (",
+      ") moves the rest of the turn to a/strong.",
+      "answered this conversation last, but its tool rounds in turn 3 failed the same way twice, so the group's rule 1 moves the rest of the turn to a/strong."
+    ],
+    "zh": [
+      "第 3 轮中，b/light 上的工具调用两次以同样的方式失败，按规则 1（",
+      "）把本轮余下的请求换到 a/strong。",
+      "上一次应答了这个会话，但它在第 3 轮的工具调用两次以同样的方式失败，组的规则 1 把本轮余下的请求换到 a/strong。"
+    ],
+    "zh-TW": [
+      "第 3 輪中，b/light 上的工具呼叫兩次以同樣的方式失敗，按規則 1（",
+      "）把本輪餘下的請求換到 a/strong。",
+      "上一次回應了這個會話，但它在第 3 輪的工具呼叫兩次以同樣的方式失敗，群組的規則 1 把本輪餘下的請求換到 a/strong。"
+    ],
+    "ja": [
+      "ターン 3 の中で b/light でのツール実行が同じ失敗を 2 回繰り返したため、ルール 1（",
+      "）がターンの残りを a/strong に移します。",
+      "がこの会話に最後に応答しましたが、ターン 3 のツール実行が同じ失敗を 2 回繰り返したため、グループのルール 1 がターンの残りを a/strong に移します。"
+    ],
+    "de": [
+      "In Runde 3 haben die Werkzeugaufrufe auf b/light zweimal auf dieselbe Weise versagt, daher verschiebt Regel 1 (",
+      ") den Rest der Runde zu a/strong.",
+      "hat diese Unterhaltung zuletzt beantwortet, aber seine Werkzeugaufrufe in Runde 3 haben zweimal auf dieselbe Weise versagt, daher verschiebt Regel 1 der Gruppe den Rest der Runde zu a/strong."
+    ]
   }
 };
+
+// what must not show: a turn moved back up after a move down tells the
+// step up only
+const absent = { back: { en: "changed files with nothing failing", zh: "改了文件且没有失败", "zh-TW": "改了檔案且沒有失敗", ja: "ファイルを変更し失敗もない", de: "ohne dass etwas fehlschlug" } };
 
 function serve(lang, route) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
@@ -224,6 +340,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.waitForFunction((ws) => ws.every((s) => document.documentElement.innerText.includes(s)), want).catch(() => {});
           const said = await text(page);
           for (const w of want) assert(said.includes(w), `${JSON.stringify(w)} not told: ${said.slice(0, 3000)}`);
+          const no = absent[kind]?.[lang];
+          if (no) assert(!said.includes(no), `${JSON.stringify(no)} told: ${said.slice(0, 3000)}`);
           assert(!/\{(turn|from|why|depth|n|m|use|when|who|stay|move|steps|group)\}/.test(said), "no placeholder left");
           const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           assert(wide <= 0, `no sideways scroll: ${wide}px`);

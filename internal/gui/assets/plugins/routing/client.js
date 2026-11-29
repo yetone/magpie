@@ -1406,6 +1406,7 @@ function routingPage(part) {
         // the group's rule, or that of a group in it, that moved it
         const x = r.nested?.findLast((n) => n.rule?.use && !n.rule.unready && !n.rule.held)?.rule || r.rule;
         if (x?.step) return t("{who} answered this conversation last, but its tool rounds in turn {n} {why}, so the group's rule {m} moves the rest of the turn to {use}.", { who: last, n: x.turn, why: stuckText(x.step), m: x.n, use: useName(r, x.use) });
+        if (x?.down) return t("{who} answered this conversation last, but its tool rounds in turn {n} changed files with nothing failing, so the group's rule {m} moves the rest of the turn to {use}, which costs less.", { who: last, n: x.turn, m: x.n, use: useName(r, x.use) });
         if (x?.grown) return t("{who} answered this conversation last, but within turn {n} the conversation grew past what it takes, so the group's rule {m} moves it to {use}.", { who: last, n: x.turn, m: x.n, use: useName(r, x.use) });
         return t("{who} answered this conversation last, but a new turn begins and the group's rule {n} puts {use} first.", { who: last, n: x?.n, use: useName(r, x?.instead && !x.unready ? x.instead : x?.use) });
       }
@@ -1429,9 +1430,15 @@ function routingPage(part) {
       if (x.compact) return lead ? t("The agent is compacting the conversation, so rule {n} sends the summary to {use}; the conversation stays on the model it was on.", { n: x.n, use: x.use }) + (x.small?.length ? " " + t("Passed over, as the conversation is longer than they take: {models}.", { models: x.small.map((id) => useName(r, id)).join(", ") }) : "") : null;
       // stepped up within the turn: its tool rounds were stuck (stepsOf)
       const step = x.step && t("Within turn {turn} the tool rounds on {from} {why}, so rule {n} ({when}) moves the rest of the turn to {use}.", { turn: x.turn, from: useName(r, x.step.from), why: stuckText(x.step), n: x.n, when, use: x.use });
+      // stepped down within the turn: its tool rounds changed files with
+      // nothing failing, and the rest of it costs less there (stepDown);
+      // a step up after it says the step up
+      const down = !x.step && x.down && t("Within turn {turn} the tool rounds on {from} changed files with nothing failing, so rule {n} ({when}) moves the rest of the turn to {use}, which costs less.", { turn: x.turn, from: useName(r, x.down.from), n: x.n, when, use: x.use }) + costText(x.down.cost);
       if (x.held && x.step) return lead || affWhy(r, true) ? step : null;
+      if (x.held && down) return lead || affWhy(r, true) ? down : null;
       if (x.held) return lead || affWhy(r, true) ? held : null;
       if (x.step) return lead ? step : null;
+      if (down) return lead ? down : null;
       if (x.grown) return lead ? t("Within turn {turn} the conversation grew to about {tokens} tokens, more than the model it was on takes, so rule {n} ({when}) moves it to {use}.", { turn: x.turn, tokens: tokens(x.tokens), n: x.n, when, use: x.use }) : null;
       if (!lead) return null;
       if (x.instead) return t("Rule {n} matches, but {use} has no account or key that can take this request, so {instead}, which the rule names after it, goes first.", { n: x.n, use: first, instead: x.use }) + dir;
@@ -1508,6 +1515,7 @@ function routingPage(part) {
       else if (x.use && x.instead && x.unready) out.push(t("In {group}, rule {n} matches, but {use} has no account or key that can take this request, so a later matching rule puts {instead} first.", { group: g, n: x.n, use: x.use, instead: x.instead }));
       else if (x.use && x.unready) out.push(t("In {group}, rule {n} matches, but {use} has no account or key that can take this request, so {group}'s order stands.", { group: g, n: x.n, use: x.use }));
       else if (x.use && x.step) out.push(t("In {group}, within turn {turn} the tool rounds on {from} {why}, so rule {n} moves the rest of the turn to {use}.", { group: g, turn: x.turn, from: x.step.from, why: stuckText(x.step), n: x.n, use: x.instead || x.use }));
+      else if (x.use && x.down) out.push(t("In {group}, within turn {turn} the tool rounds on {from} changed files with nothing failing, so rule {n} moves the rest of the turn to {use}, which costs less.", { group: g, turn: x.turn, from: x.down.from, n: x.n, use: x.instead || x.use }));
       else if (x.use && x.held) out.push(t("In {group}, rule {n} ({when}) sent turn {turn} to {use} as it began; the turn stays with whoever took it then.", { group: g, n: x.n, when, turn: x.turn, use: x.instead || x.use }));
       else if (x.use && x.stay) out.push(t("In {group}, turn {turn} matches rule {m}, which sends it to {other}, but the conversation is cached on {use} and {other} is no step up from it, so it stays on {use}.", { group: g, turn: x.turn, m: x.stay.n, other: x.stay.use, use: x.use }));
       else if (x.use) out.push(t("In {group}, rule {n} matches — {when} — so {use} goes first there.", { group: g, n: x.n, when, use: x.use }));

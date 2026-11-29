@@ -95,6 +95,13 @@ type RuleHit struct {
 	// up to the rule a hard task matches, for the rest of it; set on the
 	// turn's requests after the move too, as they are held there
 	Step *RuleStep `json:"step,omitempty"`
+	// Down: within the turn, the agent's tools showed the model the
+	// turn's hard rule sent it to changing files with nothing failing
+	// (turnSteps.settled), and the rest of the turn was estimated to cost
+	// less on the member the rule an easy task matches names, its cache
+	// written afresh there (Down.Cost), so the turn moved down to it; set
+	// on the turn's requests after the move too, as they are held there
+	Down *RuleStep `json:"down,omitempty"`
 	// Left: the conversation's cache was warm on the member the turn
 	// before's rule sent it to, and would have kept it there (Stay), but
 	// the turn was estimated to cost less on the member its own rule
@@ -120,18 +127,24 @@ type RuleStay struct {
 }
 
 // RuleStep is a turn moved up within it, as its tools' results said the
-// model it was on was stuck (RuleHit.Step).
+// model it was on was stuck (RuleHit.Step), or down, as they said the
+// work went as planned (RuleHit.Down).
 type RuleStep struct {
 	N    int    `json:"n"`    // the rule, from 1, the turn was on
 	From string `json:"from"` // the member that rule names
 	// Why: "repeated", one failure twice in the latest results;
 	// "critical", one no retry gets past there (out of memory); "stalled",
-	// a failure deep in a turn that changed no file (turnSteps.stuck)
+	// a failure deep in a turn that changed no file (turnSteps.stuck);
+	// "settled", for a move down, files changed and nothing failing
+	// (turnSteps.settled)
 	Why string `json:"why"`
 	// Patterns: what the failure was, its pattern names (errorPatterns);
 	// never the tool's output itself
 	Patterns []string `json:"patterns,omitempty"`
 	Depth    int      `json:"depth"` // messages into the turn
+	// Cost: for a move down (RuleHit.Down), what the rest of the turn was
+	// estimated to cost staying and moving (stepDownCost)
+	Cost *RuleCost `json:"cost,omitempty"`
 }
 
 // Classified is what the classifier was asked as a turn began, and said.
@@ -215,6 +228,9 @@ type turnRule struct {
 	cold time.Duration
 	// step is the turn's move up within it (stepUp), held to its end
 	step *RuleStep
+	// down is the turn's move down within it (stepDown): once a turn, and
+	// never after a move up, so a turn can't swing between its members
+	down *RuleStep
 }
 
 var turnRules = struct {
@@ -362,11 +378,22 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 			q.Intent = tr.intent // as the classifier said when the turn began
 		}
 		// what the turn's tools said, read before the lock, and only for a
-		// turn on its easy rule that could move up
+		// turn on its easy rule that could move up, or on its hard rule
+		// that could move down; what moving down would cost is reckoned
+		// here too, as it reads the catalog and the settings
 		var steps *turnSteps
-		if had && tr.step == nil && tr.turn == turn && stepRule(g, tr, q) >= 0 {
-			s := stepsOf(req, began)
-			steps = &s
+		down, downCost := -1, (*RuleCost)(nil)
+		if had && tr.step == nil && tr.turn == turn {
+			if tr.down == nil {
+				down = downRule(g, tr, q)
+			}
+			if down >= 0 || stepRule(g, tr, q) >= 0 {
+				s := stepsOf(req, began)
+				steps = &s
+			}
+			if down >= 0 && steps.settled() {
+				downCost = stepDownCost(membersNamed(tr.use, ms), membersNamed(g.Rules[down].Use, ms), tr, restOfTurn(req, turn, began), now)
+			}
 		}
 		turnRules.Lock()
 		defer turnRules.Unlock()
@@ -385,16 +412,27 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		}
 		if grown, ok := outgrown(g, ctx, hit, q); ok {
 			hit = grown
-			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold}
+			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: tr.down}
 			return hit
 		}
 		if hit.Held && tr.step != nil {
-			hit.Step = tr.step // moved up earlier in the turn, and held there
+			hit.Step, hit.Down = tr.step, tr.down // moved up earlier in the turn, and held there
 		} else if up, ok := stepUp(g, ctx, tr, hit, q, steps); ok {
 			// held on the hard rule from here: the next turn reads it as
-			// on that rule (keepsMember's ruleIntent)
+			// on that rule (keepsMember's ruleIntent). A turn moved down
+			// before keeps that it was, and moves down no more
 			hit = up
-			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentHard, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: hit.Step}
+			hit.Down = tr.down
+			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentHard, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: hit.Step, down: tr.down}
+			return hit
+		} else if hit.Held && tr.down != nil {
+			hit.Down = tr.down // moved down earlier in the turn, and held there
+		} else if dn, ok := stepDown(g, ctx, tr, hit, q, steps, down, downCost); ok {
+			// held on the easy rule from here, which a stuck round can
+			// still move up again (stepUp); the next turn reads it as on
+			// that rule
+			hit = dn
+			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentEasy, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: hit.Down}
 			return hit
 		}
 		if had {
@@ -607,6 +645,126 @@ func stepUp(g provider.Group, ctx map[string]int, tr turnRule, held *RuleHit, q 
 	out.N, out.Use, out.More, out.When = i+1, g.Rules[i].Use, g.Rules[i].More, g.Rules[i].Conditions()
 	out.Step = &RuleStep{N: held.N, From: held.Use, Why: why, Patterns: steps.Patterns, Depth: steps.Depth}
 	return &out, true
+}
+
+// downRule is the rule, from 0, a turn moves down to when its tools say
+// the work goes as planned (turnSteps.settled): only from the rule a hard
+// task matches to the one an easy task does (the smart group's ladder),
+// to another member; -1 for none. A strict group keeps the conversation
+// where it is.
+func downRule(g provider.Group, tr turnRule, q provider.RuleRequest) int {
+	if tr.use == "" || tr.n < 1 || tr.n > len(g.Rules) || g.Rules[tr.n-1].Use != tr.use || g.Affinity == provider.AffinityStrict {
+		return -1
+	}
+	was := q
+	was.Intent = cmp.Or(tr.ruleIntent, tr.intent)
+	if was.Intent != provider.IntentHard || provider.MatchRule(g.Rules, was) != tr.n-1 {
+		return -1
+	}
+	dn := q
+	dn.Intent = provider.IntentEasy
+	i := provider.MatchRule(g.Rules, dn)
+	if i < 0 || i == tr.n-1 || g.Rules[i].Use == tr.use {
+		return -1
+	}
+	return i
+}
+
+// stepDown is the held turn moved down its rules (downRule, rule i) when
+// its tools say the strong model's plan is being carried out — files
+// changed and nothing failing among the latest results — and the rest of
+// the turn costs less on the easy rule's member with the conversation
+// written to its cache afresh, and to the strong one's again when a
+// harder turn comes back (cost, stepDownCost). Applied Compute's Shift-1 found
+// 91% of its hand-backs to the cheaper model after such routine steps,
+// and Switchyard's stage router leans down on files changed cleanly. With
+// no price for either member nothing is known to be saved, and it stays.
+func stepDown(g provider.Group, ctx map[string]int, tr turnRule, held *RuleHit, q provider.RuleRequest, steps *turnSteps, i int, cost *RuleCost) (*RuleHit, bool) {
+	if steps == nil || cost == nil || i < 0 || i >= len(g.Rules) || !held.Held || held.N != tr.n || held.Use != tr.use {
+		return nil, false
+	}
+	if c := ctx[g.Rules[i].Use]; c > 0 && c < q.Tokens {
+		return nil, false
+	}
+	if !steps.settled() || cost.Move >= cost.Stay {
+		return nil, false
+	}
+	out := *held
+	out.Held, out.Waits = false, false
+	out.N, out.Use, out.More, out.When = i+1, g.Rules[i].Use, g.Rules[i].More, g.Rules[i].Conditions()
+	out.Down = &RuleStep{N: held.N, From: held.Use, Why: "settled", Depth: steps.Depth, Cost: cost}
+	return &out, true
+}
+
+// restOfTurn is the shape of the turn a request is within (shapeOf), with
+// the requests still to come taken to be as many as it made so far, its
+// own answers since it began: a turn that has taken a few steps is
+// likeliest to take a few more.
+func restOfTurn(req *Request, turn int, began turnAt) turnShape {
+	s := shapeOf(req, turn)
+	n := 0
+	for i := min(began.msg, len(req.Messages)); i < len(req.Messages); i++ {
+		if req.Messages[i].Role == "assistant" {
+			n++
+		}
+	}
+	s.steps = float64(max(1, n))
+	return s
+}
+
+// stepDownCost is what the rest of a turn costs staying on the member
+// answering it (of held, by tr.by) and moving down to the first of to,
+// for shape.steps more requests (restOfTurn). Staying, each reads the
+// conversation from the cache and writes what it grew by and its answer.
+// Moving, the first writes it all to the new member's cache, and a harder
+// turn coming back to the strong member pays there for what the move cost
+// its cache: only what the conversation grew by meanwhile when that is
+// still kept as it comes back — the rest of the turn taken to last as long
+// as the turn so far, against how long the vendor keeps it (cacheCold,
+// tr.cold, or the hour it said, tr.hour) — and all of it, written instead
+// of read, when not. A conversation under cacheWorth is cached by neither
+// and is read at the input price. nil when either has no price.
+func stepDownCost(held, to []provider.Member, tr turnRule, shape turnShape, now time.Time) *RuleCost {
+	i := slices.IndexFunc(held, tr.by.of)
+	if i < 0 || len(to) == 0 || shape.answers == 0 {
+		return nil
+	}
+	size := float64(max(tr.input, tr.size))
+	h, ok1 := cachePrices(held[i], size, now)
+	n, ok2 := cachePrices(to[0], size, now)
+	if !ok1 || !ok2 {
+		return nil
+	}
+	k := max(1, shape.steps)
+	grow := size / float64(shape.answers)
+	step := func(p cachePrice) float64 { return grow*p.write + shape.out*p.out }
+	kept := cmp.Or(tr.cold, cacheCold)
+	if tr.hour.warm(now) {
+		kept = cacheHour
+	}
+	back := k * grow // written there again: what it grew by meanwhile
+	if now.Sub(tr.at) > kept {
+		back += size // gone from the strong member's cache by then: all of it
+	}
+	return &RuleCost{Steps: k, Stay: k * (size*h.read + step(h)) / 1e6,
+		Move: (size*n.write + (k-1)*size*n.read + k*step(n) + back*max(0, h.write-h.read)) / 1e6}
+}
+
+// cachePrice is a member's prices per million tokens as a conversation
+// size tokens long pays them: read from its cache and written to it, or
+// both at the input price under cacheWorth, which vendors don't cache.
+type cachePrice struct{ read, write, out float64 }
+
+func cachePrices(m provider.Member, size float64, now time.Time) (cachePrice, bool) {
+	pr, ok := m.Provider.PriceAt(settings.Shared(), m.Model, now)
+	if !ok {
+		return cachePrice{}, false
+	}
+	p := pr.In(now).At(int(size))
+	if size < cacheWorth {
+		return cachePrice{p.Input, p.Input, p.Output}, true
+	}
+	return cachePrice{cmp.Or(p.CacheRead, p.Input), cmp.Or(p.CacheWrite, p.Input), p.Output}, true
 }
 
 // memberContexts is the tokens each member takes, where known: a group in
