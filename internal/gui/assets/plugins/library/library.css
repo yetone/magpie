@@ -243,6 +243,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-path:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
 
 /* tags beside a name */
+.lib-row .name > .lib-filemark { display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--amber); vertical-align: 1px; }
 .lib-tags { display: flex; gap: 5px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .lib-tag { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; color: var(--fg-2); background: var(--pill); white-space: nowrap; }
 .lib-tag.warn { color: var(--amber); background: var(--amber-soft); }
