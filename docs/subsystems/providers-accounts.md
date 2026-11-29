@@ -604,6 +604,15 @@ balance/credit exhaustion 429s don't receive the rate-limit backoff.
 `TestKeyBalancesBackOffAfter429` and
 `TestBalanceProbe429IsNotRememberedAsNoBalance`.
 
+An AiHubMix key with no limit has no balance of its own:
+`/dashboard/billing/remain` answers it `-1` of AiHubMix's units, or now
+`100000000` dollars (GoodbyeAntwerpBlue, #7434). Both are read as "no
+limit", not an amount, and the card asks for the account's management key
+(AiHubMix → Developer → Management Key) in the provider's *Account
+balance*, which reads the account's balance at `/api/user/self`. Zero and
+the values beside the sentinel are balances.
+[`readAiHubMix`](../../internal/provider/balance.go), `TestReadAiHubMix`.
+
 Allowance readings are kept by provider, lowercased account and window in
 `quota-history.json` ([`quota_history.go`](../../internal/provider/quota_history.go)),
 for up to 45 days and 6000 points per window. Failed or stale readings add
