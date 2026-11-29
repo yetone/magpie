@@ -2,7 +2,8 @@
 // JackyFill on X: the request log keeps each call's service tier (what the
 // client asked for, what went to the vendor, what the reply said it ran at),
 // and the request's details now show it as "Service tier". A tier the reply
-// never named is not told as answered; a call with none shows no line.
+// never named is not told as answered; a call with none shows no line,
+// and a Fast that went out at the usual speed says so (#8107).
 // In Chromium and WebKit, in every language; the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -33,6 +34,9 @@ const ROWS = [
   req(0, { provider: "openai", providerName: "OpenAI", in: 500, tier_asked: "priority", tier_sent: "priority", tier_served: "default" }),
   req(1, { provider: "openai", providerName: "OpenAI", in: 500, tier_asked: "flex", tier_sent: "default" }),
   req(2, { provider: "anthropic", providerName: "Anthropic", in: 500 }),
+  // Fast asked of a relay that turned it away, asked again at the usual
+  // speed (#8107): the row says it went without it
+  req(3, { provider: "relay", providerName: "Relay", in: 500, tier_asked: "priority" }),
 ];
 const page = (q) => ({ period: q.get("period"), rows: ROWS, offset: 0, total: ROWS.length, calls: 2, errors: 0, output: 38, reasoning: 0, cost: 0.02, unpriced: 0,
   ...plus(counted, kiro), bucket: "day", series: [], by: { provider: [], agent: [], model: [] }, agents: [{ id: "claude", name: "Claude Code", icon: "claudecode-color" }] });
@@ -104,6 +108,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await tier(1), [await say("asked {tier}", { tier: "flex" }), await say("sent {tier}", { tier: "default" })].join(" · "));
           // none: no line
           assert.equal(await tier(2), null);
+          // a fast tier asked and nothing sent: said so, not left to read as sent
+          assert.equal(await tier(3), [await say("asked {tier}", { tier: "priority" }), await say("not sent fast")].join(" · "));
+          if (lang !== "en") assert.notEqual(await say("not sent fast"), "not sent fast", "translated");
           assert.deepEqual(errors, []);
         } finally {
           await context.close();

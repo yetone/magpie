@@ -41,8 +41,66 @@ window.modelLimitsFill = function (at, m, p, changed) {
     at.append(box);
     const again = () => { if (document.activeElement !== i) i.value = shownOf(); i.placeholder = placeholder(); };
     return { i, own, again, saved: () => saved?.[id] || 0 };
-  }), modelSystemFill(at, m, changed), ...modelSpeedFill(at, m, changed)];
+  }), modelSystemFill(at, m, changed), ...modelSpeedFill(at, m, changed), ...modelListFill(at, m, changed)];
 };
+
+// What its provider's list leaves out (#8107: a relay listing gpt-6.2-astra
+// with none alone and no service tier): the reasoning levels it takes, in
+// place of the list's, staged as modelPrefs[id].override ([] the list's),
+// and that it serves Fast, as .fastOffered. A fold of their own, open while
+// either is set. Neither is a default: agents are offered them.
+const LIST_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+function modelListFill(at, m, changed) {
+  const lv = !m.given || m.override;
+  if (!lv && !m.offers) return [];
+  const id = m.id, prefs = draft.modelPrefs = draft.modelPrefs || {};
+  const pref = () => prefs[id] = prefs[id] || {};
+  const saved = m.override ? m.efforts || [] : [];
+  const listed = m.override ? m.listedEfforts || [] : m.efforts || [];
+  const levelsNow = () => prefs[id]?.override ?? saved;
+  const fastNow = () => prefs[id]?.fastOffered ?? !!m.fastOffered;
+  const d = el("details", "mmore");
+  d.open = !!(m.override || m.fastOffered);
+  d.append(el("summary", "", t("Not in its list")));
+  const out = [];
+  if (lv) {
+    const row = el("div", "mlevels");
+    row.title = t("The reasoning levels {id} takes, in place of the ones its provider's list gives; none ticked: the list's", { id });
+    const boxes = LIST_LEVELS.map((l) => {
+      const [tk, cb] = tick(t(l), false);
+      cb.onchange = () => {
+        const next = LIST_LEVELS.filter((x, i) => boxes[i][1].checked);
+        stage(next.join() === listed.join() ? [] : next);
+      };
+      row.append(tk);
+      return [tk, cb];
+    });
+    const draw = () => { const on = levelsNow().length ? levelsNow() : listed; for (const [i, l] of LIST_LEVELS.entries()) boxes[i][1].checked = on.includes(l); };
+    const stage = (v) => {
+      if (v.join() === saved.join()) delete pref().override; else pref().override = v;
+      draw();
+      changed();
+    };
+    draw();
+    d.append(row);
+    out.push({ i: { value: "", onchange: () => stage([]) }, own: () => levelsNow().join() || 0, again: draw, saved: () => saved.join() || 0 });
+  }
+  if (m.offers) {
+    const [tk, cb] = tick(t("Serves Fast"), fastNow());
+    tk.classList.add("mfast");
+    tk.title = t("Codex is offered Fast on {id}, and the Fast an agent asks for is sent; turned away, the request goes again once at the usual speed and the same effort", { id });
+    const stage = (v) => {
+      if (v === !!m.fastOffered) delete pref().fastOffered; else pref().fastOffered = v;
+      cb.checked = fastNow();
+      changed();
+    };
+    cb.onchange = () => stage(cb.checked);
+    d.append(tk);
+    out.push({ i: { value: "", onchange: () => stage(false) }, own: () => fastNow() || 0, again: () => { cb.checked = fastNow(); }, saved: () => !!m.fastOffered || 0 });
+  }
+  at.append(d);
+  return out;
+}
 
 // Its speed (kdajenks on X): the standard one, Codex's Fast, or Ultrafast
 // where an account offers it, staged as modelPrefs[id].tier. Fast is

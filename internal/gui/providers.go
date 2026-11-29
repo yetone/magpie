@@ -93,6 +93,15 @@ type modelJSON struct {
 	Tier     string `json:"tier,omitempty"`
 	CanFast  bool   `json:"canFast,omitempty"`
 	CanUltra bool   `json:"canUltra,omitempty"`
+	// Listed is the reasoning levels the vendor's list gives a model the
+	// user said takes others (Override, provider.ModelEffortOverrides,
+	// #8107), which Efforts are then. FastOffered is the user's word that
+	// it serves Fast though the list offers no tier, which Offers says
+	// can be given (provider.FastOffered)
+	ListedEfforts []string `json:"listedEfforts,omitempty"`
+	Override      bool     `json:"override,omitempty"`
+	FastOffered   bool     `json:"fastOffered,omitempty"`
+	Offers        bool     `json:"offers,omitempty"`
 	// Vendor is the provider's own id of a model the user lists by
 	// another (provider.SetModelID), "" for one listed by its own; IDs
 	// says the provider's models can be given ids at all (a key's)
@@ -1346,6 +1355,10 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		window := p.WindowIn(m, set)
 		j := modelJSON{ID: m.ID, Name: m.Name, Efforts: provider.EffortsOf(m), On: on, Context: window, Output: provider.OutputWithin(window, p.ReplyLimitIn(m, set)), Listed: provider.ListedWindow(m), ListedOutput: provider.OutputWithin(provider.ListedWindow(m), p.ReplyLimitIn(m, settings.Settings{})), Max: m.MaxContext, Free: m.Free, Rate: m.Rate, RateWas: m.RateWas, Images: images, ImageSet: imageSet, Own: own, Best: newest[m.ID], Inputs: mediaInputs(provider.InputsOf(m))}
 		j.Maker, j.Released = modelMaker(m.ID, m.Name), cmp.Or(m.Released, catalog.ReleasedOf(m.ID))
+		if levels := held.ModelEffortOverrides[ref]; len(levels) > 0 {
+			j.ListedEfforts, j.Efforts, j.Override = j.Efforts, slices.Clone(levels), true
+		}
+		j.FastOffered, j.Offers = held.ModelFastOffered[ref], provider.FastOfferable(p)
 		list, listed, free := pricer.Prices(set, m.ID)
 		j.Zero = !m.Free && free
 		if j.Keys, j.KeyCount = keysApart(m.Keys, onKeys, keyAt); j.KeyCount == len(j.Keys) {

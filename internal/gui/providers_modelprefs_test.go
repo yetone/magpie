@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -88,5 +89,32 @@ func TestProviderSaveModelPrefs(t *testing.T) {
 	}
 	if got, ok := settings.Load().ModelSystemPrompts["relay/sol"]; ok {
 		t.Fatalf("cleared: %q", got)
+	}
+	if err := provider.SetModelSpec("relay/sol", provider.SpecChange{ReasoningOverride: new("none,low,high")}); err != nil {
+		t.Fatal(err)
+	}
+	if w := post(`{"id":"relay","from":"relay","name":"Relay","chat":"http://127.0.0.1:1/v1","models":["sol"],"modelPrefs":{"sol":{"efforts":["none","low"]}}}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"efforts":["none","low","high"]`) {
+		t.Fatalf("override shown and selectable: %d %s", w.Code, w.Body)
+	}
+	if s := settings.Load(); !slices.Equal(s.ModelEfforts["relay/sol"], []string{"none", "low"}) || !slices.Equal(s.ModelEffortOverrides["relay/sol"], []string{"none", "low", "high"}) {
+		t.Fatalf("selection %v, override %v", s.ModelEfforts, s.ModelEffortOverrides)
+	}
+	// the editor's "Not in its list" (#8107): the levels in place of the
+	// list's and Fast, shown back with the list's; [] and false undo them
+	if w := post(`{"id":"relay","from":"relay","name":"Relay","chat":"http://127.0.0.1:1/v1","models":["sol"],"modelPrefs":{"sol":{"override":["low","medium","high"],"fastOffered":true}}}`); w.Code != 200 ||
+		!strings.Contains(w.Body.String(), `"efforts":["low","medium","high"]`) || !strings.Contains(w.Body.String(), `"override":true,"fastOffered":true,"offers":true`) {
+		t.Fatalf("override and Fast shown: %d %s", w.Code, w.Body)
+	}
+	if s := settings.Load(); !slices.Equal(s.ModelEffortOverrides["relay/sol"], []string{"low", "medium", "high"}) || !s.ModelFastOffered["relay/sol"] {
+		t.Fatalf("override %v, Fast %v", s.ModelEffortOverrides, s.ModelFastOffered)
+	}
+	if w := post(`{"id":"relay","from":"relay","name":"Relay","chat":"http://127.0.0.1:1/v1","models":["sol"],"modelPrefs":{"sol":{"override":["loud"]}}}`); w.Code == 200 || !strings.Contains(w.Body.String(), "loud") {
+		t.Fatalf("a level it doesn't know: %d %s", w.Code, w.Body)
+	}
+	if w := post(`{"id":"relay","from":"relay","name":"Relay","chat":"http://127.0.0.1:1/v1","models":["sol"],"modelPrefs":{"sol":{"override":[],"fastOffered":false}}}`); w.Code != 200 || strings.Contains(w.Body.String(), `"fastOffered":true`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if s := settings.Load(); s.ModelEffortOverrides["relay/sol"] != nil || s.ModelFastOffered["relay/sol"] {
+		t.Fatalf("undone: override %v, Fast %v", s.ModelEffortOverrides, s.ModelFastOffered)
 	}
 }

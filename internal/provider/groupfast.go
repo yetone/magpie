@@ -63,7 +63,15 @@ func (g Group) IsFast(id string) bool {
 // (#1615): it is sent service_tier "priority" there, as Codex's own Fast
 // already is (#1234), and one that turns the field away is asked again
 // without it and not sent it again (the gateway's optional fields).
+//
+// A model the user said serves Fast (FastOffered, #8107) has it too,
+// whatever its vendor's list says.
 func CanFast(p Provider, model string) bool {
+	return FastOffered(p, model) || listedFast(p, model)
+}
+
+// listedFast is CanFast by what magpie knows of the vendor alone.
+func listedFast(p Provider, model string) bool {
 	if p.IsPlugin() {
 		pp, ok := PluginOf(p.ID)
 		if !ok {
@@ -147,8 +155,13 @@ func RemoteTiers(p Provider, model string) []string {
 // provider may serve it (#1615): a GPT model on a provider they added by
 // its address, on an OpenAI API, which magpie can't tell serves priority
 // and asks for it all the same when the user switches it fast. Not where
-// CanFast knows the vendor's (OpenAI's own API).
+// CanFast knows the vendor's (OpenAI's own API). A model the user said
+// serves Fast (FastOffered) is asked for it so too, on a preset's
+// provider as well, and on OpenAI's own API.
 func OwnFast(p Provider, model string) bool {
+	if FastOffered(p, model) {
+		return true
+	}
 	if !p.AddedByAddress() || p.IsBedrock() || HostOf(p.Responses) == "api.openai.com" {
 		return false
 	}

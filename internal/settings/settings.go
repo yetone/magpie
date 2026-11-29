@@ -1296,6 +1296,13 @@ type Settings struct {
 	// gateway fits a request to them (see provider.SetModelEfforts,
 	// magpie model spec).
 	ModelEfforts map[string][]string `json:"modelEfforts,omitempty"`
+	// ModelEffortOverrides are the reasoning levels the user said a model
+	// takes, by "<provider id>/<model id>", in place of the ones its
+	// vendor's list gives (#6845, #8107: a relay listing gpt-6.2-astra with
+	// none alone): the gateway fits a request to them and agents are
+	// offered them, ModelEfforts still narrowing those (see
+	// provider.SetModelSpec's ReasoningOverride).
+	ModelEffortOverrides map[string][]string `json:"modelEffortOverrides,omitempty"`
 	// ModelReasonless are the models the user said take no reasoning ask,
 	// by "<provider id>/<model id>": magpie offers them no levels and
 	// sends them no reasoning field, on any API, though their list says
@@ -1389,6 +1396,12 @@ type Settings struct {
 	// for it (kdajenks on X). Absent is the usual speed
 	// (provider.ModelTier).
 	ModelTiers map[string]string `json:"modelTiers,omitempty"`
+	// ModelFastOffered are the models the user said serve Fast (service
+	// tier "priority"), by "<provider id>/<model id>", though their
+	// vendor's list offers no tier (#8107): Codex is offered Fast on them
+	// and the tier an agent asks for is sent. It is no speed of the
+	// model's own: that is ModelTiers (provider.FastOffered).
+	ModelFastOffered map[string]bool `json:"modelFastOffered,omitempty"`
 	// ModelKinds is what the user said a model makes, by "<provider
 	// id>/<model id>": "image" or "video", for a provider set up with a
 	// base URL whose own model list doesn't say so (shen-joe, #1399).

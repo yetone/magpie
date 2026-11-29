@@ -9420,6 +9420,12 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 				r.Tier, req = tier, &r
 			}
 		}
+		if !own && (to == provider.Chat || to == provider.Responses) && provider.FastOffered(p, model) {
+			// a model the user said serves Fast (#8107), of a preset's
+			// provider too: sent the priority tier as it was asked, or for
+			// a pick or member sent fast, and no other
+			own = req.Tier == "priority" || req.Tier == "" && isOwnFast(ctx) && !isUltra(ctx)
+		}
 		if own := own && s.fits(p.ID, tierField, to); own != req.OwnTier {
 			r := *req
 			r.OwnTier, req = own, &r
@@ -9844,6 +9850,16 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 				continue
 			}
 		}
+		if req.OwnTier && req.Tier == "priority" && provider.FastOffered(p, model) && tierValueRefused(res.StatusCode, b) {
+			// Fast on a model the user said serves it (#8107), turned away
+			// by the upstream before any output: asked again once at the
+			// usual speed, at the same effort, which the request's record
+			// shows (sent without the tier it asked for). Not remembered:
+			// the next request asks for Fast again, as the user said
+			r := *req
+			r.Tier, req = "", &r
+			continue
+		}
 		if req.OwnTier && req.Tier != "" && slices.Contains(refusedOptional(res.StatusCode, b, body), tierField) {
 			// the field turned away: asked again without it, and not sent
 			// it again. A value it doesn't offer reaches the client as the
@@ -10094,6 +10110,58 @@ const hourMarksRefused = "cache_control.ttl"
 func hourMarksRefusal(status int, b []byte) bool {
 	return badRequest(status) && bodyHas(b, "ttl") && bodyHas(b, "cache_control")
 }
+
+// tierValueRefused is an upstream turning a request away over its service
+// tier, the field or its value: OpenAI's "Invalid service_tier argument",
+// a relay's param "service_tier", "priority is not available for this
+// model". Only a 400 or 422 that names the tier, and no other field's
+// error: a refusal of anything else is not asked again for it (#8107).
+func tierValueRefused(status int, b []byte) bool {
+	if !badRequest(status) {
+		return false
+	}
+	var fault any
+	if decodeJSON(b, &fault) != nil {
+		return tierWordsRefused(string(b))
+	}
+	return tierFault(fault)
+}
+
+func tierFault(fault any) bool {
+	switch v := fault.(type) {
+	case string:
+		return tierWordsRefused(v)
+	case []any:
+		return slices.ContainsFunc(v, tierFault)
+	case map[string]any:
+		// a validation error located at a field (FastAPI's loc) is that
+		// field's, and one naming another as its param is the other's
+		if loc, ok := v["loc"].([]any); ok && len(loc) > 0 {
+			return slices.Contains(loc, any(tierField))
+		}
+		param, _ := v["param"].(string)
+		if param != "" && param != tierField {
+			return false
+		}
+		if param == tierField || v["code"] == "invalid_service_tier" {
+			return true
+		}
+		for _, key := range []string{"error", "message", "detail", "details", "errors", "description"} {
+			if tierFault(v[key]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// tierWordsRefused is an error message that says the service tier was
+// turned away, the field or its value named beside a refusal's words.
+func tierWordsRefused(msg string) bool {
+	return tierRefusedWords.MatchString(msg)
+}
+
+var tierRefusedWords = lazyre.New(`(?i)(?:\b(?:invalid|unsupported|unknown|unrecognized)\s+(?:value\s+for\s+)?['"\x60]?service[_ ]tier\b|\bservice[_ ]tier['"\x60]?\s*(?:argument|parameter|field|value)?\s*(?:\(?['"\x60]?[a-z]+['"\x60]?\)?\s*)?(?:is\s+|was\s+)?(?:invalid|unsupported|not\s+supported|not\s+available|not\s+allowed|not\s+permitted)\b|['"\x60](?:priority|fast)['"\x60]\s+(?:is\s+)?(?:not\s+(?:supported|available|allowed)|unsupported|invalid)\b[^.\n]{0,40}\b(?:tier|service[_ ]tier)\b|(?:service[_ ]tier|服务等级|服务层级)\s*(?:参数|字段)?\s*(?:无效|不支持|不可用|不允许))`)
 
 // tierField is the client's service tier as a request carries it upstream
 // (Request.Tier); a provider that refused it is remembered under it in unfit.

@@ -1372,6 +1372,19 @@ func listedEntry(m catalog.Model, priority int, work settings.Settings, autoRevi
 			e["input_modalities"] = slices.DeleteFunc(slices.Clone(in), func(x any) bool { return x == "image" })
 		}
 	}
+	// Fast, where the user said the model serves it and the vendor's
+	// entry offers no such tier (#8107: a sub2api's service_tiers: []).
+	// Only offered: Codex sends it when the user picks it
+	if m.FastOffered {
+		ts, _ := e["service_tiers"].([]any)
+		if !slices.ContainsFunc(ts, func(t any) bool { o, _ := t.(map[string]any); return o["id"] == fastTier.ID }) {
+			e["service_tiers"] = append(slices.Clone(ts), map[string]any{"id": fastTier.ID, "name": fastTier.Name, "description": fastTier.Description})
+		}
+		sp, _ := e["additional_speed_tiers"].([]any)
+		if !slices.Contains(sp, any("fast")) {
+			e["additional_speed_tiers"] = append(slices.Clone(sp), "fast")
+		}
+	}
 	if _, own := OwnSlug(m); v1 && (m.Fast || m.Seals || own) {
 		Stamp(e)
 	} else if _, ok := e["multi_agent_version"]; !ok && m.AgentsV2 {

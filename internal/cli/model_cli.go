@@ -50,6 +50,8 @@ const modelUsage = `usage:
   magpie model spec <provider/model> [--context <n>] [--output <n>] [--vision on|off] [--reasoning <levels>]
                                                  say any of them at once, e.g. --reasoning low-high; auto as a
                                                  value goes back to the vendor's list (magpie model spec --help)
+  magpie model spec <provider/model> --reasoning-override <levels|auto>
+                                                 levels in place of the vendor's list; auto gives its list back
   magpie model spec <provider/model> --reset     take every value you set off this model
   magpie model specs                             the models you gave a spec
   magpie model wire <provider/model>             the name the vendor is asked for, and the one you gave
