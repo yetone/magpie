@@ -25,7 +25,9 @@ func TestTrayDoubleClickOpensTheWindowOnWindowsOnly(t *testing.T) {
 	if !regexp.MustCompile(`(?s)if trayDoubleClicks\(runtime\.GOOS\) \{\s*h\.tray\.OnDoubleClick\(func\(\) \{\s*double\.doubled\(time\.Now\(\)\)\s*h\.ShowMain\(""\)`).Match(src) {
 		t.Error("app.go doesn't open the window on a double-click where trayDoubleClicks says")
 	}
-	if !regexp.MustCompile(`(?s)h\.tray\.OnClick\(func\(\) \{\s*if double\.swallow\(time\.Now\(\)\) \{\s*return`).Match(src) {
+	// (the Mac's right-click handler runs the same click, traysecondary)
+	if !regexp.MustCompile(`(?s)click := func\(\) \{\s*if double\.swallow\(time\.Now\(\)\) \{\s*return`).Match(src) ||
+		!regexp.MustCompile(`h\.tray\.OnClick\(click\)`).Match(src) {
 		t.Error("the tray's click handler doesn't let a double-click's release go first")
 	}
 }
