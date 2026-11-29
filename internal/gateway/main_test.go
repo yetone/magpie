@@ -111,7 +111,7 @@ func isolatedTests(m *testing.M) (int, error) {
 		if err := os.Mkdir(bin, 0o755); err != nil {
 			return 1, err
 		}
-		if err := testenv.StandIns(bin, []string{"security", "secret-tool", "claude", "codex", "cursor-agent", "devin", "grok", "kiro-cli"}); err != nil {
+		if err := testenv.StandIns(bin, []string{"security", "secret-tool", "claude", "codex", "cursor-agent", "devin", "grok", "kiro-cli", "qwen"}); err != nil {
 			return 1, err
 		}
 		defer testenv.RemovePrograms()

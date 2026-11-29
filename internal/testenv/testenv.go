@@ -204,8 +204,10 @@ func SetHome(t testing.TB, dir string) {
 // the WSL distros' homes: a home of its own doesn't cover those, and a
 // test on Windows listed the real distro's Codex sessions beside its
 // fixtures (#4177). A test of the real WSL puts System32 before the
-// stand-in itself.
-var tools = []string{"security", "secret-tool", "claude", "codex", "cursor-agent", "devin", "grok", "kiro-cli", "wsl.exe"}
+// stand-in itself. qwen's version picks the settings' schema magpie
+// writes (1.x's or 0.x's, #6867), so the machine's own qwen would decide
+// what a test sees.
+var tools = []string{"security", "secret-tool", "claude", "codex", "cursor-agent", "devin", "grok", "kiro-cli", "qwen", "wsl.exe"}
 
 // inertTools puts a failing stand-in for each of tools first on PATH, in
 // home/bin. Tests can still put their own fakes before it.

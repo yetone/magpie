@@ -642,14 +642,16 @@ var wslKinds = []wslKind{
 		}},
 	// Qwen Code's ~/.qwen, one settings.json of the same shape as this
 	// machine's; a stopped distro's is looked at once it is started
-	{id: "qwen", name: "Qwen Code", dir: ".qwen", bin: "qwen", in: qwenIn,
+	// its version says whether its settings are 1.x's providers or 0.x's
+	// modelProviders (qwenOneX)
+	{id: "qwen", name: "Qwen Code", dir: ".qwen", bin: "qwen", in: qwenIn, version: true,
 		restart: newNotice("{agent} in WSL {distro} reads a session's model at start-up — start a new session, or /model anew, to use this."),
 		asleep: func(key string) func(map[string]string) []Option {
 			if key != "model" {
 				return nil
 			}
 			return func(cur map[string]string) []Option {
-				return withVia(qwenOwnOptions("", cur["model"]), "qwen", magpieID+"/")
+				return withVia(qwenOwnOptions("", "", "", cur["model"]), "qwen", magpieID+"/")
 			}
 		}},
 	{id: "omp", name: "omp", dir: ".omp", bin: "omp", in: ompIn, version: true,
