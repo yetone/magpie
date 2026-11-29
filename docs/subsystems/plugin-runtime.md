@@ -393,7 +393,13 @@ starts a Bun host.
 - **The Plugins page** says, on the row, where a plugin's panels go and
   what they read, and which page it takes the place of (`panelsLine`,
   `pageLine` in [`plugins.js`](../../internal/gui/assets/plugins.js)),
-  with a Panels chip.
+  with a Panels chip. A page's reads don't bound what its package can
+  read: request hooks (`WindowSpec.Hooks`, from `Gateway`) and a page's
+  local service run outside its sandbox, so the row and `magpie plugin
+  list`'s page line say they can read local files, agents' sessions
+  included, before the plugin is turned on too (#4187). A page with
+  neither says it reads nothing of magpie's when it asks for no reads.
+  Saying so reads package.json only: it starts no host and no service.
 
 Tests: `TestWindowPanels`, `TestPluginPanelsServedShutIn`,
 `TestPluginPanelsReadWhatTheyDeclared`, `TestPluginPageReplacesFirstWins`,

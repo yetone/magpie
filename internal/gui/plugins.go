@@ -198,6 +198,8 @@ type pluginPageInfoJSON struct {
 	Title    string   `json:"title,omitempty"`
 	Replaces string   `json:"replaces,omitempty"` // the built-in page it takes the place of
 	Reads    []string `json:"reads"`
+	Hooks    bool     `json:"hooks,omitempty"`
+	Service  bool     `json:"service,omitempty"`
 }
 
 // pluginPanelInfoJSON is a panel a plugin adds, as its row says it.
@@ -387,7 +389,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 				reads = []string{}
 			}
 			if w.Page != nil {
-				j.Page = &pluginPageInfoJSON{Title: w.Page.Title, Replaces: w.Page.Replaces, Reads: reads}
+				j.Page = &pluginPageInfoJSON{Title: w.Page.Title, Replaces: w.Page.Replaces, Reads: reads, Hooks: w.Hooks, Service: w.Page.Service != nil}
 			}
 			for _, p := range w.Panels {
 				j.Panels = append(j.Panels, pluginPanelInfoJSON{Slot: p.Slot, Title: p.Title})
