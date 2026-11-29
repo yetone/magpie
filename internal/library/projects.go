@@ -730,6 +730,9 @@ type ProjectView struct {
 	// read-only (#7245)
 	Own     map[string][]OwnResource `json:"own,omitempty"`
 	Missing bool                     `json:"missing,omitempty"` // the folder is gone
+	// DshRoot is where dsh reads project skills when this folder is below
+	// that root, so the page can explain why its local skills don't reach it
+	DshRoot string `json:"dshRoot,omitempty"`
 	// Problems are, by skill ("" for the project's own), what couldn't be done
 	Problems map[string]string `json:"problems,omitempty"`
 }
@@ -788,6 +791,7 @@ func projectViews(l *Library, problems []Problem) []ProjectView {
 			v.Missing = true
 		} else {
 			v.Own = p.ownResources()
+			v.DshRoot = dshProjectRoot(p.Dir)
 		}
 		for _, x := range problems {
 			if x.Agent == p.Dir {
