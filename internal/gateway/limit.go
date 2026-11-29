@@ -14,7 +14,7 @@ import (
 // providers answer and some turn away. A > may come JSON-escaped, as
 // \u003e: the error is read from the body magpie re-encoded for the agent,
 // or a vendor encodes its own that way (#260: "Expected a value >= 16").
-var tooFewTokens = lazyre.New(`(?i)max_(?:completion_|output_)?tokens.{0,60}?(greater than|more than|larger than|at least|(?:>|\\u003e)=?)\s*(\d+)`)
+var tooFewTokens = lazyre.New(`(?i)max_(?:completion_|output_)?tokens.{0,60}?(greater than(?: or equal to)?|more than|larger than|at least|(?:>|\\u003e)=?)\s*(\d+)`)
 
 // tokenFloor is the least a provider said it takes, or 0 when the error
 // isn't about that.
@@ -27,7 +27,7 @@ func tokenFloor(msg []byte) int {
 	if err != nil || n < 0 || n > 1024 {
 		return 0
 	}
-	if sign := string(m[1]); strings.EqualFold(sign, "at least") || strings.HasSuffix(sign, "=") {
+	if sign := string(m[1]); strings.EqualFold(sign, "at least") || strings.EqualFold(sign, "greater than or equal to") || strings.HasSuffix(sign, "=") {
 		return n
 	}
 	return n + 1
