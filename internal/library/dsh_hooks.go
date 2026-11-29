@@ -31,6 +31,8 @@ import (
 	"sync"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -134,7 +136,7 @@ func dshHooksPlugin(t *Target, file string, want bool, keep func(path string) er
 		profile := filepath.Dir(patch)
 		name := filepath.Base(profile)
 		if !want {
-			if err := dshDelHooksRow(patch, keep); err != nil {
+			if err := dshDelHooksRow(patch, file, keep); err != nil {
 				errs = append(errs, fmt.Errorf("profile %s: %w", name, err))
 			}
 			continue
@@ -147,7 +149,7 @@ func dshHooksPlugin(t *Target, file string, want bool, keep func(path string) er
 			if failed && time.Since(at) < dshInstallRetry {
 				errs = append(errs, fmt.Errorf("profile %s: the hooks plugin didn't install a moment ago; trying again later", name))
 				// a plugin the user removed leaves no row of magpie's behind
-				if err := dshDelHooksRow(patch, keep); err != nil {
+				if err := dshDelHooksRow(patch, file, keep); err != nil {
 					errs = append(errs, fmt.Errorf("profile %s: %w", name, err))
 				}
 				continue
@@ -166,7 +168,7 @@ func dshHooksPlugin(t *Target, file string, want bool, keep func(path string) er
 			if err != nil {
 				errs = append(errs, fmt.Errorf("profile %s: %w", name, err))
 				// the plugin isn't there, so no row of magpie's points at it
-				if derr := dshDelHooksRow(patch, keep); derr != nil {
+				if derr := dshDelHooksRow(patch, file, keep); derr != nil {
 					errs = append(errs, fmt.Errorf("profile %s: %w", name, derr))
 				}
 				continue
@@ -179,15 +181,57 @@ func dshHooksPlugin(t *Target, file string, want bool, keep func(path string) er
 	return errors.Join(errs...)
 }
 
+// dshHooksMatch is whether the insert is magpie's hooks row for file: the
+// whole insert read as YAML, so a row with a setting of the user's or a
+// sibling plugin stays theirs wherever DeepSeek Desktop moves the "# magpie"
+// comment when it saves the profile (#7777). A row magpie marked that loads
+// a magpie-hooks.json elsewhere is magpie's from an older DSH_HOME, and is
+// pointed at file again; another config file in it is the user's choice.
+func dshHooksMatch(text, file string) bool {
+	at := dshHooksAt(text)
+	return at == file || at != "" && dshMarked(text) && filepath.Base(at) == filepath.Base(file)
+}
+
+// dshHooksAt is the config file an insert holding only magpie's hooks row
+// loads, "" for any other insert.
+func dshHooksAt(text string) string {
+	var patches []map[string]any
+	if yaml.Unmarshal([]byte(text), &patches) != nil || len(patches) != 1 || len(patches[0]) != 1 {
+		return ""
+	}
+	rows, ok := patches[0]["insert"].([]any)
+	if !ok || len(rows) != 1 {
+		return ""
+	}
+	row, _ := rows[0].(map[string]any)
+	config, _ := row["config"].(map[string]any)
+	if len(row) != 3 || row["id"] != dshHooksRowID || row["name"] != dshHooksPkg || len(config) != 1 {
+		return ""
+	}
+	at, _ := config["configPath"].(string)
+	return at
+}
+
+// dshMarked is whether an insert carries magpie's "# magpie" comment, on
+// its insert line or, as DeepSeek Desktop saves it, on a line of its own.
+func dshMarked(text string) bool {
+	for _, l := range strings.Split(text, "\n") {
+		if l = strings.TrimSpace(l); l == dshMark || l == "# magpie" {
+			return true
+		}
+	}
+	return false
+}
+
 // dshHooksItem is the index of magpie's hooks insert in the list, -1 when
 // there is none, and whether a row of the user's loads the same plugin.
-func (p *dshPatches) dshHooksItem() (mine int, theirs bool) {
+func (p *dshPatches) dshHooksItem(file string) (mine int, theirs bool) {
 	mine = -1
 	for i, it := range p.items {
-		switch {
-		case strings.TrimSpace(it[0]) == dshMark && len(it) > 1 && strings.TrimSpace(it[1]) == "- id: "+dshHooksRowID:
+		text := strings.Join(it, "\n")
+		if dshHooksMatch(text, file) {
 			mine = i
-		case strings.Contains(strings.Join(it, "\n"), dshHooksPkg):
+		} else if strings.Contains(text, dshHooksPkg) || strings.Contains(text, dshHooksRowID) {
 			theirs = true
 		}
 	}
@@ -199,7 +243,7 @@ func dshPutHooksRow(patch, file string, keep func(string) error) error {
 	if err != nil {
 		return err
 	}
-	i, theirs := p.dshHooksItem()
+	i, theirs := p.dshHooksItem(file)
 	if theirs {
 		return errors.New("its patch list loads the hooks plugin already, with a config of its own; magpie leaves that one")
 	}
@@ -211,7 +255,8 @@ func dshPutHooksRow(patch, file string, keep func(string) error) error {
 		"        configPath: " + dshScalar(file),
 	}
 	if i >= 0 {
-		if strings.Join(p.items[i], "\n") == strings.Join(lines, "\n") {
+		// the same row in Desktop's layout is left as Desktop saved it
+		if dshHooksAt(strings.Join(p.items[i], "\n")) == file {
 			return nil
 		}
 		p.items[i] = lines
@@ -224,7 +269,7 @@ func dshPutHooksRow(patch, file string, keep func(string) error) error {
 	return p.write(patch)
 }
 
-func dshDelHooksRow(patch string, keep func(string) error) error {
+func dshDelHooksRow(patch, file string, keep func(string) error) error {
 	p, err := dshRead(patch)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -232,7 +277,7 @@ func dshDelHooksRow(patch string, keep func(string) error) error {
 		}
 		return err
 	}
-	i, _ := p.dshHooksItem()
+	i, _ := p.dshHooksItem(file)
 	if i < 0 {
 		return nil
 	}
