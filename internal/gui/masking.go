@@ -138,6 +138,23 @@ func (s *maskSearcher) takes(v maskrec.Value) bool {
 //     on (yew_fence on Discord). The masker is asked for the value, so
 //     only one it masked is added; 404 once it no longer knows it.
 func maskingRoutes(mux *http.ServeMux) {
+	// Settings › Privacy's Import of every masking setting (masking.Set),
+	// as another magpie's Copy wrote it: in place of this one's, the rest
+	// of the settings kept, all of it or none (eachg0 on X)
+	mux.HandleFunc("POST /api/masking/import", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Text string `json:"text"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := masking.Import([]byte(in.Text)); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	mux.HandleFunc("POST /api/masking/allow", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			P string `json:"p"`

@@ -4035,6 +4035,12 @@ text already masked.
   own as written (`RedactRouteTo`, which needs its own pass) mask again,
   as before. The values stay on the sending computer: the remote records
   and forwards placeholders, and the sender puts the values back.
+  To make two magpies mask alike, Settings › Privacy's *All masking
+  settings* copies every setting the fingerprint covers on one and
+  imports it on the other (`masking.Set`, `ExportText`, `Import` in
+  [`set.go`](../../internal/masking/set.go); see
+  [GUI shell](gui-shell.md)). The row shows the fingerprint's first eight
+  characters, the same on both once they match.
   The header comes off every request as it arrives (`withCaller`) and
   every request to a vendor. A client holding a key could send it to skip
   the remote's masking, of its own request only.
@@ -4050,7 +4056,8 @@ text already masked.
 - `TestRemoteMagpieMasksOnce`, `TestRemoteMagpieMasksWhatItIsNotToldWasMasked`
   and `TestRemoteMagpieRoutedFailureNotAskedAgain` in
   [`remote_magpie_once_test.go`](../../internal/gateway/remote_magpie_once_test.go),
-  `TestFingerprint` in [`fingerprint_test.go`](../../internal/masking/fingerprint_test.go).
+  `TestFingerprint` in [`fingerprint_test.go`](../../internal/masking/fingerprint_test.go),
+  `TestSetImportGivesTheSameFingerprint` in [`set_test.go`](../../internal/masking/set_test.go).
 
 ## A model's own system prompt
 

@@ -380,12 +380,109 @@ function ruleBulk(s, sel) {
     try { area.setSelectionRange(...sel); } catch {}
   }
 }
+// maskSetRow: every masking setting at once (masking.Set: what is masked,
+// the words and rules, what is done when one is found, Never mask, the
+// local model), Copy here and Import… on another magpie (eachg0 on X:
+// magpies that forward through one magpie are masked once only when
+// their settings match, and only the words could be copied; Sync &
+// Backup brought every other setting along). Import replaces this
+// magpie's set, all of it or nothing, and keeps every other setting.
+// The code is the fingerprint's start, the same on two magpies that mask
+// alike. The box open, what it holds and a refusal outlive a redraw.
+let setImport = null;
+const MASK_SET_KIND = "magpie-masking";
+function maskSetRow(s, sel) {
+  const st = setImport || { text: "", err: "" };
+  const r = el("div", "row pref word-rows");
+  r.id = "maskSetRow";
+  const who = el("div", "who"), val = el("div", "val");
+  const sub = el("div", "sub", t("Copy them here and import them on another magpie, so both mask alike"));
+  if (s.maskingPrint) {
+    const code = el("code", "mask-print", s.maskingPrint.slice(0, 8));
+    code.title = t("The same on magpies that mask alike");
+    sub.append(" · ", code);
+  }
+  who.append(el("div", "name", t("All masking settings")), sub);
+  const imp = el("div", "word-import");
+  imp.hidden = !setImport;
+  const area = el("textarea", "word-import-in");
+  area.rows = 5;
+  area.spellcheck = false;
+  area.value = st.text;
+  area.placeholder = t("Paste what Copy wrote on another magpie");
+  area.setAttribute("aria-label", t("Masking settings to import"));
+  if (!redactWordsShown && CSS.supports("-webkit-text-security", "disc")) area.classList.add("words-hidden");
+  const count = el("span", "hint word-import-count");
+  const bring = el("button", "text primary", t("Import"));
+  bring.type = "button";
+  const read = () => { try { const j = JSON.parse(area.value); return j && j.kind === MASK_SET_KIND; } catch { return false; } };
+  const counted = () => {
+    const ok = read();
+    count.classList.toggle("err", !!st.err || (!ok && !!area.value.trim()));
+    count.textContent = st.err || (area.value.trim() ? (ok ? t("Replaces this magpie's masking settings") : t("Not masking settings as Copy writes them")) : "");
+    bring.disabled = !ok;
+  };
+  const close = () => { setImport = null; renderSettings(); };
+  area.oninput = () => { st.text = area.value; st.err = ""; setImport = st; counted(); };
+  const bringIn = () => {
+    if (!read()) return;
+    bring.disabled = true;
+    writingPrefs(api("masking/import", { text: area.value })).then((ns) => {
+      prefs = state.settings = ns;
+      setImport = null;
+      renderSettings();
+      status(t("Masking settings imported"), "ok");
+    }, (e) => {
+      st.err = t(e.message);
+      setImport = st;
+      statusTErr(e);
+      renderSettings();
+    });
+  };
+  area.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); bringIn(); }
+    else if (e.key === "Escape") close();
+  };
+  bring.onclick = bringIn;
+  const no = el("button", "text", t("Cancel"));
+  no.type = "button";
+  no.onclick = close;
+  const bar = el("div", "word-import-bar");
+  bar.append(count, el("span", "grow"), no, bring);
+  imp.append(area, bar);
+  counted();
+  const open = el("button", "text word-import-open", t("Import…"));
+  open.type = "button";
+  open.onclick = () => {
+    if (setImport) return close();
+    setImport = st;
+    imp.hidden = false;
+    area.focus(NO_SCROLL);
+  };
+  const out = el("button", "text word-copy", t("Copy"));
+  out.type = "button";
+  out.disabled = !s.maskingSet;
+  out.onclick = () => copy(s.maskingSet, "", out, t("Masking settings copied"));
+  val.append(open, out);
+  r.append(who, val, imp);
+  // last, after every setting it copies
+  ($("#maskActList") || $("#redactList")).append(r);
+  // typed in before a redraw, it is typed in after it
+  if (sel && setImport) {
+    area.focus(NO_SCROLL);
+    try { area.setSelectionRange(...sel); } catch {}
+  }
+}
 {
   const draw = renderRedact;
   renderRedact = function (s, keep) {
     const f = wordFocusOf();
     const ra = document.activeElement?.matches?.(".rule-import textarea") ? document.activeElement : null;
     const rsel = ra && [ra.selectionStart, ra.selectionEnd];
+    const sa = document.activeElement?.matches?.("#maskSetRow textarea") ? document.activeElement : null;
+    const ssel = sa && [sa.selectionStart, sa.selectionEnd];
     wordsRedrawing = true;
     try { draw(s, keep); } finally { wordsRedrawing = false; }
     const wl = wordList("words", s.redactWords || [], t("names, codenames, hosts"), t("Masked words"), (redactWords) => savePrefs({ ...keep, redactWords }), () => prefs?.redactWords);
@@ -424,6 +521,7 @@ function ruleBulk(s, sel) {
     ruleBulk(s, rsel);
     if (s.redact || s.redactPersonal || (s.redactWords || []).length) redactRouteRow(s);
     unmaskedRow(s);
+    maskSetRow(s, ssel);
   };
 }
 

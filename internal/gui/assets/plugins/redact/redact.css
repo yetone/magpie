@@ -423,3 +423,7 @@ body.window .msk-onebar::before { inset: -6px calc(var(--bar, 0px) - 16px) -6px 
 .rule-import-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .word-import-count.err { color: var(--red); overflow-wrap: anywhere; }
 .rule-import .word-import-bar .segs { margin-left: 0; }
+/* All masking settings (maskSetRow in settings.js): the box across the
+   row, and the fingerprint's start as a small code */
+#maskSetRow .word-import { flex: 1 1 100%; }
+#maskSetRow .mask-print { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; color: var(--fg-2); }
