@@ -5470,7 +5470,7 @@ function loadTag(n, each) {
   const [lo, hi = lo] = [n].flat().map(Math.round), one = lo === hi;
   const g = el("span", "badge ctx load", one ? lo + "%" : `${lo}–${hi}%`);
   g.title = one ? t("{n}% busy now, as its plugin says", { n: lo }) : t("{lo}–{hi}% busy now over its accounts, as its plugin says", { lo, hi });
-  if (each?.[1]) g.title += each.map((e) => "\n" + t("{label}: {value}", { label: e.user, value: Math.round(e.load) + "%" })).join("");
+  if (each?.[0]) g.title += each.map((e) => "\n" + t("{label}: {value}", { label: e.user, value: Math.round(e.load) + "%" })).join("");
   return g;
 }
 

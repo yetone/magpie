@@ -5,7 +5,8 @@
 // number by the model on the provider editor's chips, its title saying
 // what it is; a model with no load reported shows none. One whose
 // accounts differ shows the least to the most busy, its title each
-// account's (Axel Burks on Discord: each account's load is its own). And Settings ›
+// account's (Axel Burks on Discord: each account's load is its own), and
+// one a lone account serves names it too. And Settings ›
 // Network and sharing › Busy models last: Off by default, a threshold
 // posted on its own as settings/busy-load, one set in settings.json to
 // another number shown as picked, no click scrolling the page; Custom…
@@ -31,6 +32,7 @@ const inhouse = {
     { id: "quiet", name: "Quiet", on: false },
     { id: "queued", name: "Queued", on: false, load: 180.2 },
     { id: "pooled", name: "Pooled", on: false, load: 18.2, loadTo: 60, loads: [{ user: "work@example.com", load: 60 }, { user: "home@example.com", load: 18.2 }] },
+    { id: "lone", name: "Lone", on: false, load: 28, loads: [{ user: "account1", load: 28 }] },
   ],
   chosen: [], fetched, agents: [], fallback: [], headers: {},
   key: { set: true, masked: "sk-…one" }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "",
@@ -82,11 +84,11 @@ function server(lang, posted, over = {}) {
 }
 
 const want = {
-  en: { busy: "87% busy now, as its plugin says", span: "18–60% busy now over its accounts, as its plugin says\nwork@example.com: 60%\nhome@example.com: 18%", queued: "180% busy now, as its plugin says", idle: "0% busy now, as its plugin says", name: "Busy models last", off: "Off", over: (n) => `Over ${n}%`, sub: "last 5 minutes", custom: "Custom…", explain: "200 is twice", refused: "whole number from 1 to 9999" },
-  zh: { busy: "插件报告当前负载 87%", span: "插件报告各账号当前负载 18–60%\nwork@example.com：60%\nhome@example.com：18%", queued: "插件报告当前负载 180%", idle: "插件报告当前负载 0%", name: "繁忙的模型靠后", off: "关闭", over: (n) => `高于 ${n}%`, sub: "5 分钟", custom: "自定义…", explain: "200 即两倍", refused: "1 到 9999 之间的整数" },
-  "zh-TW": { busy: "外掛回報目前負載 87%", span: "外掛回報各帳號目前負載 18–60%\nwork@example.com：60%\nhome@example.com：18%", queued: "外掛回報目前負載 180%", idle: "外掛回報目前負載 0%", name: "繁忙的模型靠後", off: "關閉", over: (n) => `高於 ${n}%`, sub: "5 分鐘", custom: "自訂…", explain: "200 即兩倍", refused: "1 到 9999 之間的整數" },
-  ja: { busy: "プラグインの報告では現在 87% の負荷", span: "プラグインの報告ではアカウントごとに現在 18–60% の負荷\nwork@example.com：60%\nhome@example.com：18%", queued: "プラグインの報告では現在 180% の負荷", idle: "プラグインの報告では現在 0% の負荷", name: "混雑しているモデルを後回しに", off: "オフ", over: (n) => `${n}% 超`, sub: "5 分間", custom: "カスタム…", explain: "200 はその 2 倍", refused: "1〜9999 の整数" },
-  de: { busy: "laut seinem Plugin gerade zu 87 % ausgelastet", span: "laut seinem Plugin über seine Konten gerade zu 18–60 % ausgelastet\nwork@example.com: 60%\nhome@example.com: 18%", queued: "laut seinem Plugin gerade zu 180 % ausgelastet", idle: "laut seinem Plugin gerade zu 0 % ausgelastet", name: "Ausgelastete Modelle zuletzt", off: "Aus", over: (n) => `Über ${n} %`, sub: "5 Minuten", custom: "Eigener…", explain: "200 ist das Doppelte", refused: "ganze Zahl von 1 bis 9999" },
+  en: { lone: "28% busy now, as its plugin says\naccount1: 28%", busy: "87% busy now, as its plugin says", span: "18–60% busy now over its accounts, as its plugin says\nwork@example.com: 60%\nhome@example.com: 18%", queued: "180% busy now, as its plugin says", idle: "0% busy now, as its plugin says", name: "Busy models last", off: "Off", over: (n) => `Over ${n}%`, sub: "last 5 minutes", custom: "Custom…", explain: "200 is twice", refused: "whole number from 1 to 9999" },
+  zh: { lone: "插件报告当前负载 28%\naccount1：28%", busy: "插件报告当前负载 87%", span: "插件报告各账号当前负载 18–60%\nwork@example.com：60%\nhome@example.com：18%", queued: "插件报告当前负载 180%", idle: "插件报告当前负载 0%", name: "繁忙的模型靠后", off: "关闭", over: (n) => `高于 ${n}%`, sub: "5 分钟", custom: "自定义…", explain: "200 即两倍", refused: "1 到 9999 之间的整数" },
+  "zh-TW": { lone: "外掛回報目前負載 28%\naccount1：28%", busy: "外掛回報目前負載 87%", span: "外掛回報各帳號目前負載 18–60%\nwork@example.com：60%\nhome@example.com：18%", queued: "外掛回報目前負載 180%", idle: "外掛回報目前負載 0%", name: "繁忙的模型靠後", off: "關閉", over: (n) => `高於 ${n}%`, sub: "5 分鐘", custom: "自訂…", explain: "200 即兩倍", refused: "1 到 9999 之間的整數" },
+  ja: { lone: "プラグインの報告では現在 28% の負荷\naccount1：28%", busy: "プラグインの報告では現在 87% の負荷", span: "プラグインの報告ではアカウントごとに現在 18–60% の負荷\nwork@example.com：60%\nhome@example.com：18%", queued: "プラグインの報告では現在 180% の負荷", idle: "プラグインの報告では現在 0% の負荷", name: "混雑しているモデルを後回しに", off: "オフ", over: (n) => `${n}% 超`, sub: "5 分間", custom: "カスタム…", explain: "200 はその 2 倍", refused: "1〜9999 の整数" },
+  de: { lone: "laut seinem Plugin gerade zu 28 % ausgelastet\naccount1: 28%", busy: "laut seinem Plugin gerade zu 87 % ausgelastet", span: "laut seinem Plugin über seine Konten gerade zu 18–60 % ausgelastet\nwork@example.com: 60%\nhome@example.com: 18%", queued: "laut seinem Plugin gerade zu 180 % ausgelastet", idle: "laut seinem Plugin gerade zu 0 % ausgelastet", name: "Ausgelastete Modelle zuletzt", off: "Aus", over: (n) => `Über ${n} %`, sub: "5 Minuten", custom: "Eigener…", explain: "200 ist das Doppelte", refused: "ganze Zahl von 1 bis 9999" },
 };
 const view = (page) => page.locator("#view-settings").evaluate((v) => v.scrollTop);
 
@@ -122,7 +124,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const b = [...c.querySelectorAll(".badge")].find((x) => /%$/.test(x.textContent));
           return [c.querySelector("span").textContent, b ? [b.textContent, b.title] : null];
         }));
-        assert.deepEqual(chips, [["Big", ["87%", w.busy]], ["Small", ["0%", w.idle]], ["Quiet", null], ["Queued", ["180%", w.queued]], ["Pooled", ["18–60%", w.span]]]);
+        assert.deepEqual(chips, [["Big", ["87%", w.busy]], ["Small", ["0%", w.idle]], ["Quiet", null], ["Queued", ["180%", w.queued]], ["Pooled", ["18–60%", w.span]], ["Lone", ["28%", w.lone]]]);
         // past 100 for a vendor that queues: the badge holds it on one line
         const q = await editor.locator(".mchip .badge", { hasText: "180%" }).evaluate((b) => [b.scrollWidth <= b.clientWidth + 1, b.getClientRects().length]);
         assert.deepEqual(q, [true, 1]);

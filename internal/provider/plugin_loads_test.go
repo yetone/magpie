@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,6 +106,34 @@ func TestModelLoadSpansOverAccounts(t *testing.T) {
 	}
 	if _, ok := got["@held"]; ok {
 		t.Fatalf("@held with no agent held: %#v", got["@held"])
+	}
+}
+
+// A model one account alone serves names that account under its load,
+// as two do (Axel Burks on Discord: account1: 28%), with no time in it
+// for a poll to see change; a provider whose accounts aren't listed
+// names none.
+func TestModelLoadNamesALoneAccount(t *testing.T) {
+	loadsAcme(t)
+	now := time.Now()
+	plugin.NoteAccountLoadsForTest("acme", "acme", map[string]float64{"b": 28}, now)
+	p, err := Find("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := p.ModelLoadSpans(now)("b")
+	if !ok {
+		t.Fatal("b has no load")
+	}
+	named := s.Named()
+	if one := acmeUser(t, "acme"); len(named) != 1 || named[0].User != one || named[0].Load != 28 {
+		t.Fatalf("b names %+v; want %s's 28 alone", named, one)
+	}
+	if b, _ := json.Marshal(named); strings.Contains(string(b), `"at"`) {
+		t.Fatalf("named loads carry a time: %s", b)
+	}
+	if got := (LoadSpan{Lo: 5, Hi: 5, Each: []AccountLoad{{Load: 5, At: now}}}).Named(); got != nil {
+		t.Fatalf("an unnamed provider's figure names %+v", got)
 	}
 }
 

@@ -64,8 +64,9 @@ type modelJSON struct {
 	// Load is how busy its plugin last said the model is, a percent, when
 	// that was within plugin.LoadFresh (magpie.load); nil when unknown.
 	// Over accounts that differ it is the least busy one's, LoadTo the
-	// busiest's, and Loads each account's (Axel Burks on Discord: each
-	// account's plan, permissions and pool make its load its own)
+	// busiest's, and Loads each named account's, a lone one's too (Axel
+	// Burks on Discord: each account's plan, permissions and pool make its
+	// load its own)
 	Load   *float64               `json:"load,omitempty"`
 	LoadTo *float64               `json:"loadTo,omitempty"`
 	Loads  []provider.AccountLoad `json:"loads,omitempty"`
@@ -1388,9 +1389,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 			if s.Hi != s.Lo {
 				j.LoadTo = &s.Hi
 			}
-			if len(s.Each) > 1 {
-				j.Loads = s.Each
-			}
+			j.Loads = s.Named()
 		}
 		if i := slices.IndexFunc(most, func(c catalog.Model) bool { return c.ID == m.ID }); j.Max == 0 && i >= 0 {
 			j.Max = most[i].MaxContext

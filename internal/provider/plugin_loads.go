@@ -22,7 +22,7 @@ import (
 type AccountLoad struct {
 	User string    `json:"user,omitempty"`
 	Load float64   `json:"load"`
-	At   time.Time `json:"at"`
+	At   time.Time `json:"at,omitzero"`
 }
 
 // LoadSpan is a model's load over the accounts that report one: Lo and Hi
@@ -51,6 +51,20 @@ func (s LoadSpan) JSON() any {
 		return s.Lo
 	}
 	return [2]float64{s.Lo, s.Hi}
+}
+
+// Named are the accounts of s that have a name, each without its time:
+// what the GUI lists under a model's load, a lone account too (Axel Burks
+// on Discord: one account's load says whose it is, as two do). A
+// provider whose accounts aren't listed names none.
+func (s LoadSpan) Named() []AccountLoad {
+	var out []AccountLoad
+	for _, l := range s.Each {
+		if l.User != "" {
+			out = append(out, AccountLoad{User: l.User, Load: l.Load})
+		}
+	}
+	return out
 }
 
 // loadAccounts are the accounts of pp on, whose loads a span is over;
