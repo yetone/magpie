@@ -21,8 +21,8 @@ func codexEntry(t *testing.T, path, name string) map[string]any {
 }
 
 // A server's startup timeout reaches Codex as startup_timeout_sec, follows
-// the library when it changes, and goes when it is taken off; no other
-// agent is given it (#3168).
+// the library when it changes, and goes when it is taken off; Claude Code
+// has no independent startup setting and is given none (#3168, #3536).
 func TestCodexStartupTimeout(t *testing.T) {
 	h := sandbox(t)
 	cfg := filepath.Join(h, ".codex/config.toml")

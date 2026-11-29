@@ -523,8 +523,8 @@ type AgentView struct {
 	// ToolsOff: it can be told to leave out single tools of a server
 	// (mcp_tools_off.go); the page names those that can't
 	ToolsOff bool `json:"toolsOff,omitempty"`
-	// Startup: it is given a server's startup timeout (Codex's
-	// startup_timeout_sec)
+	// Startup: it is given a server's independent startup timeout
+	// (mcpFile.startupKey), not a shared request/tool timeout
 	Startup bool   `json:"startup,omitempty"`
 	MCPVia  string `json:"mcpVia,omitempty"`
 	// Hub, with the MCP hub on, is "on" for an agent given magpie's one
@@ -885,7 +885,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 			av.NoRemote = t.MCP.supports(&Server{Transport: "http"}) != nil
 			av.NoEnvRefs = t.MCP.refsOf() == envSyntax{}
 			av.ToolsOff = toolsOffOf(t) != toolsNone
-			av.Startup = t.MCP.Format == fmtCodex
+			av.Startup = t.MCP.startupKey() != ""
 			if l.MCPHub {
 				a := l.Applied[t.Agent.ID]
 				if a == nil {

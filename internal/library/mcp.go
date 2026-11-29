@@ -58,9 +58,9 @@ type Server struct {
 	// OAuth sign-ins to the server have their accounts in mcpauth.
 	Accounts []Account `json:"accounts,omitempty"`
 	Account  string    `json:"account,omitempty"`
-	// StartupTimeout is the seconds an agent waits for the server to start
-	// and list its tools: Codex's startup_timeout_sec (#3168), the only
-	// agent given it. 0 leaves it to the agent (Codex's own is 30s).
+	// StartupTimeout is the seconds an agent waits for the server to start,
+	// where it has an independent startup setting (startupKey, #3168,
+	// #3536). 0 leaves the agent's own default.
 	StartupTimeout int `json:"startupTimeout,omitempty"`
 	// CallTimeout is the seconds a call of one of the server's tools may
 	// take (steinxia on X): the MCP hub waits that long for it, not its
@@ -122,9 +122,9 @@ type Server struct {
 	// (piDirect)
 	direct []string
 
-	// startupWrote is the startup_timeout_sec magpie last wrote in the
-	// entry being written, 0 for none: one the entry has otherwise is the
-	// user's, and stays (startupTheirs)
+	// startupWrote is the startup timeout magpie last wrote in the entry,
+	// in seconds, 0 for none: any other value is the user's, and stays
+	// (startupTheirs)
 	startupWrote float64
 	// callWrote is the tool timeout magpie last wrote in the entry, in
 	// the entry's own unit (callKeys), 0 for none: one the entry has
@@ -632,35 +632,53 @@ func (s *Server) idleFor(def time.Duration) time.Duration {
 // day, as a hook's timeout.
 const maxStartupTimeout = 86400
 
-// startupTheirs says whether old, a Codex entry, has a startup timeout
-// magpie didn't write: a startup_timeout_ms (magpie writes only _sec, and
-// Codex reads _ms only without it), or a startup_timeout_sec other than
-// the one magpie wrote last. That one is the user's, and magpie's value
-// never goes over it.
-func startupTheirs(s *Server, old map[string]any) bool {
-	if _, ok := old["startup_timeout_ms"]; ok {
-		return true
+// startupKey is an independent startup timeout in the agent's own entry,
+// in seconds. These are not the shared request/tool timeouts (callKeys):
+// Grok/Kigi's McpServerConfig.startup_timeout_sec, Hermes' connect_timeout
+// in mcp_tool_discovery/transport.py, and Crush's MCPConfig.timeout in
+// createSession and pingSession (RunTool uses its caller's context).
+func (f *mcpFile) startupKey() string {
+	switch f.Format {
+	case fmtCodex, fmtGrok:
+		return "startup_timeout_sec"
+	case fmtHermes:
+		return "connect_timeout"
+	case fmtCrush:
+		return "timeout"
 	}
-	v, ok := old["startup_timeout_sec"]
+	return ""
+}
+
+// startupTheirs says whether old has a startup timeout magpie didn't
+// write. Codex's legacy _ms is the user's too: it is read only without
+// _sec. A field with any other value than magpie's last write stays.
+func (f *mcpFile) startupTheirs(s *Server, old map[string]any) bool {
+	if f.Format == fmtCodex {
+		if _, ok := old["startup_timeout_ms"]; ok {
+			return true
+		}
+	}
+	v, ok := old[f.startupKey()]
 	return ok && (s.startupWrote == 0 || !isNumber(v, s.startupWrote))
 }
 
-// startupWritten is the startup_timeout_sec of magpie's in the entry it
-// writes for s over old, for the next write to know it by: 0 for none.
+// startupWritten records magpie's startup timeout in seconds for its next
+// write: 0 for none. Existing Applied.Startup records keep the same unit.
 func (f *mcpFile) startupWritten(s *Server, old map[string]any) float64 {
-	if f.Format != fmtCodex || startupTheirs(s, old) {
+	if f.startupKey() == "" || f.startupTheirs(s, old) {
 		return 0
 	}
 	return float64(s.StartupTimeout)
 }
 
-// startupBehind says whether a Codex entry lacks the startup timeout
+// startupBehind says whether an entry lacks the startup timeout
 // magpie gives s, or has one magpie wrote that s no longer has.
-func startupBehind(s *Server, old map[string]any) bool {
-	if startupTheirs(s, old) {
+func (f *mcpFile) startupBehind(s *Server, old map[string]any) bool {
+	k := f.startupKey()
+	if k == "" || f.startupTheirs(s, old) {
 		return false
 	}
-	v, ok := old["startup_timeout_sec"]
+	v, ok := old[k]
 	if s.StartupTimeout == 0 {
 		return ok
 	}
@@ -668,8 +686,8 @@ func startupBehind(s *Server, old map[string]any) bool {
 }
 
 // timesWrote is what magpie last wrote in a server's entry of the timeouts it
-// keeps a record of, each in the entry's own unit: Codex's
-// startup_timeout_sec, and the agent's tool timeout (callKeys). One there
+// keeps a record of: the startup timeout in seconds, and the agent's tool
+// timeout in its own unit (callKeys). One there
 // other than these is the user's.
 type timesWrote struct{ startup, call float64 }
 
@@ -722,11 +740,11 @@ const gooseOldTimeout = 300
 // behind says whether an entry magpie wrote before lacks the timeout it
 // gives s now: its tool timeout isn't the one magpie gives s
 // (callBehind: Codex's tool_timeout_sec missing, Goose's timeout still the
-// gooseOldTimeout every server had), or Codex's startup timeout isn't the
+// gooseOldTimeout every server had), or the startup timeout isn't the
 // one s has (startupBehind). A value the user chose is none of these, so
 // it is left as it is.
 func (f *mcpFile) behind(s *Server, old map[string]any) bool {
-	if f.Format == fmtCodex && old != nil && startupBehind(s, old) {
+	if old != nil && f.startupBehind(s, old) {
 		return true
 	}
 	// a key Codex refuses for the entry's transport stops Codex from
@@ -1280,10 +1298,6 @@ func (f *mcpFile) encode(s *Server) ordered {
 		if t := f.callFor(s); t > 0 {
 			add("tool_timeout_sec", t)
 		}
-		// and 30s to start and list its tools unless its entry says more
-		if s.StartupTimeout > 0 {
-			add("startup_timeout_sec", s.StartupTimeout)
-		}
 	case fmtDsh:
 		// a reference is a !!js expression dsh evaluates (dshRef)
 		add("serverName", s.Name)
@@ -1301,6 +1315,9 @@ func (f *mcpFile) encode(s *Server) ordered {
 				add("env", dshRefs(s.Env))
 			}
 		}
+	}
+	if k := f.startupKey(); k != "" && s.StartupTimeout > 0 {
+		add(k, s.StartupTimeout)
 	}
 	switch f.Format {
 	case fmtCodex, fmtGoose, fmtOpenClaw:
@@ -1914,14 +1931,13 @@ func (f *mcpFile) current(name string, m map[string]any, s *Server) (*Server, bo
 func (f *mcpFile) merged(s *Server, old map[string]any) ordered {
 	o := f.encode(s)
 	mine := f.mine(s)
-	// Codex's startup timeout is magpie's unless the user wrote one
-	// (startupTheirs): theirs is kept as it is, below, with no _sec of
-	// magpie's beside a _ms of theirs
-	if f.Format == fmtCodex {
-		if startupTheirs(s, old) {
-			o = slices.DeleteFunc(o, func(e kv) bool { return e.k == "startup_timeout_sec" })
+	// A startup timeout is magpie's unless the user wrote one; Codex's
+	// _ms also wins over a _sec magpie would otherwise add.
+	if k := f.startupKey(); k != "" {
+		if f.startupTheirs(s, old) {
+			o = slices.DeleteFunc(o, func(e kv) bool { return e.k == k })
 		} else {
-			mine = append(slices.Clone(mine), "startup_timeout_sec")
+			mine = append(slices.Clone(mine), k)
 		}
 	}
 	// the tool timeout is magpie's unless the user wrote one
