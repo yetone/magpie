@@ -1184,6 +1184,25 @@ request lets every window offer the update again. See
 `TestUpdateClickedDownloadStaysSharedBetweenWindows` and
 `update-window-state.test.cjs`.
 
+### What's new since the last update
+
+Settings' Since last update range starts at the release run before the
+last upgrade, after a restart too (#6640). `whatsNew.start` in
+[`whatsnew.go`](../../internal/gui/whatsnew.go) writes the range
+(`whatsnew-last-update.json`: this release and the one before) before it
+moves `last-version` on; when the range can't be written, `last-version`
+stays as it was, so the next start works it out again. A start of the
+same release takes the range back for Settings and opens no popup. The
+next upgrade writes a new range, a downgrade shows its own notes only,
+and a build from source leaves the file alone. A marker that can't be
+read, names another release or has a lower bound that isn't an older
+release is not guessed from. An install from before this change has no
+marker and shows the current release's notes until its next upgrade.
+See `TestWhatsNewSinceLastUpdateSurvivesRestart`,
+`TestWhatsNewRangeMarkerDoesNotGuess`,
+`TestWhatsNewUnreadableRangeMarkerKeepsFiles` and
+`TestWhatsNewRangeWriteFailureKeepsLastVersion`.
+
 ### When an update downloads
 
 With downloads automatic (`NoAutoDownload` off, the default), a version

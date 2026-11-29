@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/steady"
 	"github.com/yetone/magpie/internal/update"
 )
 
@@ -103,6 +104,16 @@ var started = time.Now()
 
 const lastRunFile = "last-version"
 
+// lastUpdateFile is the last upgrade's notes range, the release it was
+// saved for beside the one before it (#6640). It is written before
+// last-version moves on, so a later start of the same release finds it.
+const lastUpdateFile = "whatsnew-last-update.json"
+
+type notesRange struct {
+	Version string `json:"version"`
+	After   string `json:"after"`
+}
+
 // updatedInAppFile holds the version a restart to update installed, for
 // that version's first start to keep its notes to Settings (#525).
 const updatedInAppFile = "updated-in-app"
@@ -149,13 +160,22 @@ func setQuietToday(on bool) error {
 	return os.WriteFile(f, []byte(today()+"\n"), 0o644)
 }
 
-// start reads the version last run and puts this one in its place.
+// start reads the version last run and puts this one in its place, with
+// the notes range of that upgrade beside it. A start of the same release
+// again takes the saved range back for Settings, with no popup.
 func (n *whatsNew) start() {
 	dir := settings.Dir()
 	b, _ := os.ReadFile(filepath.Join(dir, lastRunFile))
 	last := strings.TrimSpace(string(b))
 	used := usedBefore(dir)
 	after, show := update.ShowNotes(last, Version, last == "" && used)
+	if last == Version {
+		var kept notesRange
+		b, err := steady.ReadFile(filepath.Join(dir, lastUpdateFile))
+		if err == nil && json.Unmarshal(b, &kept) == nil && kept.Version == Version && update.Released(kept.After) && update.Newer(Version, kept.After) {
+			after = kept.After
+		}
+	}
 	freshInstall.Store(last == "" && !used) // takeStable
 	// a restart to update into this version: its notes wait in Settings
 	mark := filepath.Join(dir, updatedInAppFile)
@@ -171,7 +191,12 @@ func (n *whatsNew) start() {
 		return // a build from source leaves the release it came after
 	}
 	if err := os.MkdirAll(dir, 0o755); err == nil {
-		err = os.WriteFile(filepath.Join(dir, lastRunFile), []byte(Version+"\n"), 0o644)
+		b, _ := json.Marshal(notesRange{Version: Version, After: after})
+		if err := steady.WriteFile(filepath.Join(dir, lastUpdateFile), append(b, '\n'), 0o644); err != nil {
+			log.Println("last update notes:", err)
+			return
+		}
+		err = steady.WriteFile(filepath.Join(dir, lastRunFile), []byte(Version+"\n"), 0o644)
 		if err != nil {
 			log.Println("last version:", err)
 		}
@@ -209,9 +234,6 @@ type whatsNewJSON struct {
 func (n *whatsNew) get(ctx context.Context, all bool, lang string) whatsNewJSON {
 	n.mu.Lock()
 	after, pending, shown := n.after, n.pending, n.shown
-	if !pending {
-		after = ""
-	}
 	key := notesKey(lang)
 	notes := n.notes[key]
 	again := notes != nil && due(n.again[key])
