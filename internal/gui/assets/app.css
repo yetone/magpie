@@ -4153,7 +4153,8 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 /* its labels are longer (Anthropic 地址, Responses-URL): their column takes
    the longest, on one line, rather than wrap a last 址 under it (#875) */
 .editor .more .inner { display: grid; grid-template-columns: minmax(var(--ed-lab, 72px), max-content) minmax(0, 1fr); gap: 10px 14px; align-items: first baseline; padding-top: 8px; }
-.editor .more .inner label { white-space: nowrap; }
+/* Field names keep their column; a tick's words wrap inside its control */
+.editor .more .inner label:not(.tick) { white-space: nowrap; }
 .editor .more .inner > .adv-head { grid-column: 1 / -1; font-size: 11px; font-weight: 600; color: var(--muted); margin-top: 8px; }
 .editor .more .inner > .adv-head:first-child { margin-top: 0; }
 .editor .warnbox { grid-column: 1 / -1; font-size: 12px; line-height: 1.5; color: var(--fg); background: color-mix(in srgb, var(--amber) 12%, transparent); border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); border-radius: 8px; padding: 8px 10px; }
@@ -5882,7 +5883,7 @@ body .row.agent .ag-prefs .row.pref .who { display: block; }
 /* its width is the grid track's: .prefs .val's 60% of an auto track read as the
    least, and a switch's buttons stacked (Xia5ai on X) */
 .editor .prov-prefs .row.pref > .val { max-width: 100%; }
-.editor .prov-prefs .row.pref .name { font-size: 12.5px; font-weight: 400; line-height: 24px; white-space: normal; }
+.editor .prov-prefs .row.pref .name { font-size: 12.5px; font-weight: 400; line-height: 24px; white-space: normal; overflow-wrap: anywhere; }
 .editor .prov-prefs .row.pref .sub { font-size: 11px; line-height: 16px; color: var(--fg-2); margin-top: 0; white-space: normal; }
 /* a time and its picks fit the editor's narrower column: they wrap, at its end */
 .editor .prov-prefs .warm-at { flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
