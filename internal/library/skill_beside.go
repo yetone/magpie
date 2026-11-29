@@ -141,10 +141,11 @@ func sourceParts(src Source) (owner, repo string) {
 	return fitName(parts[len(parts)-2]), fitName(parts[len(parts)-1])
 }
 
-// withSuffix is name-suffix, name cut short so that the whole is a name
-// the library takes (nameRe): at most 64 bytes.
+// withSuffix is name-suffix, with the generated suffix in lowercase and
+// name cut short so that the whole is a name the library takes (nameRe):
+// at most 64 bytes.
 func withSuffix(name, suffix string) string {
-	suffix = fitName(suffix)
+	suffix = strings.ToLower(fitName(suffix))
 	if suffix == "" {
 		return ""
 	}
