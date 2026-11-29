@@ -520,6 +520,23 @@ than a cent saved. It reads nothing but the usage ledger, so it adds
 nothing to a request. See `group_savings_test.go` and
 `routing-group-savings.test.cjs`.
 
+### How long a group's classifier keeps turns waiting
+
+Under the saving, a group with a classifier says what routing costs in
+time: "Classifier wait 1.4 s, p95 4.2 s", the median and 95th percentile
+of the turns its classifier was asked for in the last 7 days, their
+count in the tooltip (`decidingLine` in `plugins/routing/client.js`,
+from `groupJSON.deciding`, which `gateway.GroupDeciding` answers; see
+[Gateway routing](gateway-routing.md)). A routed request's "Where the
+time went" has the classifiers' wait as magpie's part before its first
+try, after Masking (`deciding(r)`: its group's and every nested group's
+`classified.ms`, an answer given before, `cached`, left out). The Usage
+page's request details split it out of "In magpie" for a group's call
+(`group/…` or `auto/…`, with a route id and 50 ms or more of magpie's
+own): `window.routeDeciding` reads the call's route once, from the
+Routing page's routes or `GET /api/gateway/route`, and a route no
+longer kept leaves "In magpie" whole. See `routing-deciding.test.cjs`.
+
 ### A provider's accounts together
 
 A Usage card of several accounts (not a card of keys, which has its sum)

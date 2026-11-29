@@ -1770,6 +1770,8 @@ function routingPage(part) {
     const n = tr.net, out = [], add = (who, label, v) => { if (v >= 0.1) out.push({ who, label, v }); };
     // the request's masking, before its first try (Route.masking)
     add("magpie", "Masking", tr.masking || 0);
+    // and the turn's classifiers, asked before it too (deciding)
+    add("magpie", "Classifier", tr.deciding || 0);
     if (!n) return out;
     add("magpie", "Waiting for a slot", tr.queued || 0);
     add("magpie", "In magpie", n.own || 0);
@@ -1787,6 +1789,17 @@ function routingPage(part) {
       add("vendor", "Streaming", (tr.ms || 0) - tr.ttft);
     } else add("vendor", "Reading the reply", (tr.ms || 0) - head);
     return out;
+  }
+  // deciding: the ms a request waited on its group's classifier, and on
+  // those of the groups in it, before its first try; an answer given
+  // before for the same message took no asking (Classified.cached)
+  function deciding(r) {
+    let ms = 0;
+    for (const x of [r.rule, ...(r.nested || []).map((n) => n.rule)]) {
+      const c = x?.classified;
+      if (c && !c.cached && c.ms > 0) ms += c.ms;
+    }
+    return ms;
   }
   // why a run was claude -p, by gateway.claudePrint's code
   const ENTRY_WHY = {
@@ -3989,8 +4002,9 @@ function routingPage(part) {
       // name set for the model upstream
       if (tr.wire) items.push([t("Sent to the vendor as {model}", { model: tr.wire }), "aside wire-said"]);
       // where its time went, once it is done: the first try's has the
-      // request's masking before it
-      const timed = i === 0 && r.masking > 0 ? { ...tr, masking: r.masking } : tr;
+      // request's masking and its classifiers' wait before it
+      const dec = i === 0 ? deciding(r) : 0;
+      const timed = i === 0 && (r.masking > 0 || dec > 0) ? { ...tr, masking: r.masking, deciding: dec } : tr;
       const when = tr.done && timeSaid(timed);
       if (when) items.push([when, "aside time", timed]);
       // a plugin or Claude Code sent it, out of magpie's sight: said, so
@@ -4139,6 +4153,19 @@ function routingPage(part) {
 
   // o.context: opened to see its context window (the Usage page's
   // Context tab), which shows unfolded for it
+  // routeDeciding: how long a request waited on its groups' classifiers,
+  // for the Usage page's details, which split it out of "In magpie": its
+  // route read once, from this window's routes or the routing history
+  const decided = new Map();
+  window.routeDeciding = (id, time) => {
+    const r = routes.get(id);
+    if (r) return Promise.resolve(deciding(r));
+    if (!decided.has(id)) {
+      decided.set(id, fetch("/api/gateway/route?id=" + encodeURIComponent(id) + "&day=" + encodeURIComponent(String(time).slice(0, 10)))
+        .then((res) => res.ok ? res.json() : null).then((x) => x ? deciding(x) : 0).catch(() => 0));
+    }
+    return decided.get(id);
+  };
   window.openRoute = async (id, time, o = {}) => {
     let r = routes.get(id);
     if (!r) {
@@ -7234,6 +7261,17 @@ function routingPage(part) {
       + (s.unpriced > 0 ? " " + t(s.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: s.unpriced }) + "." : "");
     return line;
   }
+  // decidingLine: how long the group's classifier kept its turns waiting
+  // in the last 7 days (groupJSON.deciding), so what routing costs in
+  // time is seen beside what it saves
+  function decidingLine(g) {
+    const d = g.deciding;
+    if (!(d?.turns > 0)) return null;
+    const line = el("div", "mem rt-gwait", t("Classifier wait {median}, p95 {p95}", { median: took(d.median), p95: took(d.p95) }));
+    line.title = d.turns === 1 ? t("How long the classifier kept the one turn it was asked for in the last 7 days waiting before its first request went out")
+      : t("How long the classifier kept a turn waiting before its first request went out: the median and the slowest 5% of {n} turns in the last 7 days", { n: d.turns });
+    return line;
+  }
   // askSavings: the groups' week, asked again at most once a minute as
   // the groups are drawn; drawn again only when it changed, and, as new
   // quotas are, not under an open editor or a field in use: kept for the
@@ -8249,6 +8287,8 @@ function routingPage(part) {
     if (!g.decides) main.append(...groupQuota(g));
     const saved = !g.decides && savingLine(g);
     if (saved) main.append(saved);
+    const waited = decidingLine(g);
+    if (waited) main.append(waited);
     for (const p of g.patterns || []) {
       const line = el("div", "mem pat" + (p.models ? "" : " none"));
       line.append(el("code", "", p.pattern), document.createTextNode(" · " + patternWords(p.models)));

@@ -2389,6 +2389,19 @@ function ledDetail(r) {
     const masking = split && r.masking_ms > 0 ? Math.min(r.masking_ms, r.own_ms) : 0;
     if (masking) add("Masking", ledTook(masking));
     add("In magpie", ledTook((split ? r.own_ms : r.sent_ms) - masking));
+    // and of it, what a group's classifier kept it waiting, which only its
+    // route has (the ledger keeps no field for it): asked for a group's
+    // call that spent long enough in magpie to have asked one
+    if (split && r.route_id && window.routeDeciding && /^(group|auto)\//.test(r.req || "") && r.own_ms - masking >= 50) {
+      const own = dl.lastElementChild, ownDt = own.previousElementSibling;
+      window.routeDeciding(r.route_id, r.t).then((ms) => {
+        const dec = Math.min(Math.round(ms), r.own_ms - masking);
+        if (!(dec > 0) || own.parentNode !== dl) return;
+        dl.insertBefore(el("dt", "", t("Classifier")), ownDt);
+        dl.insertBefore(Object.assign(el("dd", "led-deciding", ledTook(dec)), { title: t("How long the routing group's classifier took to say which member this turn goes to") }), ownDt);
+        own.textContent = ledTook(r.own_ms - masking - dec);
+      });
+    }
     if (split) {
       if (r.retried_ms > 0) add("Tries that failed first", ledTook(r.retried_ms));
       if (r.queued_ms > 0) add("Waiting for a slot", ledTook(r.queued_ms));

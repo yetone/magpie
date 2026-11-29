@@ -507,6 +507,11 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 			classifiedFor(g.ID, list, err)
 			v.Intent = intentOf(v, g) // the group's own sure of an intent (#5101)
 			c.Intent, c.Said, c.Cached, c.Ms = v.Intent, v.Said, cached, int(time.Since(t0).Milliseconds())
+			if !cached {
+				// what the turn waited on it, for the group's card; an
+				// answer it gave before took no asking
+				noteDeciding(g.ID, int64(c.Ms), now)
+			}
 			if effort {
 				c.Effort, c.Score = v.Effort, v.Score
 			}

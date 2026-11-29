@@ -149,6 +149,10 @@ type groupJSON struct {
 	// group asked it, and why (gateway.GroupClassifierFailure), which its
 	// card says (#1929): otherwise only each request's details did
 	ClassifierFailed *classifierFailedJSON `json:"classifierFailed,omitempty"`
+	// Deciding: how long its classifier kept its turns waiting over the
+	// last 7 days (gateway.GroupDeciding), which its card says beside
+	// what routing saved
+	Deciding *gateway.Deciding `json:"deciding,omitempty"`
 }
 
 type classifierFailedJSON struct {
@@ -159,6 +163,9 @@ type classifierFailedJSON struct {
 // classifierFailure is gateway.GroupClassifierFailure, which a test stands
 // in for
 var classifierFailure = gateway.GroupClassifierFailure
+
+// groupDeciding is gateway.GroupDeciding, which a test stands in for
+var groupDeciding = gateway.GroupDeciding
 
 type memberJSON struct {
 	ID       string `json:"id"`
@@ -489,6 +496,9 @@ func groupsState() groupsJSON {
 		if g.Classifier != "" {
 			if why, at, ok := classifierFailure(g.ID, gateway.ClassifiersKey(g.Classifiers())); ok {
 				gj.ClassifierFailed = &classifierFailedJSON{Error: why, At: at}
+			}
+			if d, ok := groupDeciding(g.ID, time.Now()); ok {
+				gj.Deciding = &d
 			}
 		}
 		for _, e := range served {

@@ -5813,6 +5813,7 @@ const I18N = {
     "How long ago the model last wrote something. A quiet reply is not a failed one": "模型最近一次写出内容是多久以前。安静不代表失败",
     // Insights › Masking (plugins/redact), words said elsewhere too
     "Masking": "脱敏",
+    "Classifier": "分类器",
     "Each request masking changed, what the vendor saw, and how, on Insights › Masking": "每条被脱敏的请求、厂商看到的样子和遮法，都在 观测 › 脱敏",
     "Settings › Privacy": "设置 › 隐私",
     "By request": "按请求",
@@ -11642,6 +11643,7 @@ const I18N = {
     "How long ago the model last wrote something. A quiet reply is not a failed one": "模型最近一次寫出內容是多久以前。安靜不代表失敗",
     // Insights › Masking (plugins/redact), words said elsewhere too
     "Masking": "脫敏",
+    "Classifier": "分類器",
     "Each request masking changed, what the vendor saw, and how, on Insights › Masking": "每則被脫敏的請求、廠商看到的樣子和遮法，都在 觀測 › 脫敏",
     "Settings › Privacy": "設定 › 隱私",
     "By request": "按請求",
@@ -17473,6 +17475,7 @@ const I18N = {
     "How long ago the model last wrote something. A quiet reply is not a failed one": "モデルが最後に内容を書いたのはいつか。静かなのは失敗ではない",
     // Insights › Masking (plugins/redact), words said elsewhere too
     "Masking": "マスク",
+    "Classifier": "分類器",
     "Each request masking changed, what the vendor saw, and how, on Insights › Masking": "マスクしたリクエストごとに、ベンダーに届いた姿とマスクの仕方を 観測 › マスク で見られます",
     "Settings › Privacy": "設定 › プライバシー",
     "By request": "リクエスト別",
@@ -23304,6 +23307,7 @@ const I18N = {
     "How long ago the model last wrote something. A quiet reply is not a failed one": "Wie lange es her ist, dass das Modell zuletzt etwas geschrieben hat. Still heißt nicht gescheitert",
     // Insights › Masking (plugins/redact), words said elsewhere too
     "Masking": "Maskierung",
+    "Classifier": "Klassifizierer",
     "Each request masking changed, what the vendor saw, and how, on Insights › Masking": "Jede maskierte Anfrage, was der Anbieter sah und wie, unter Einblick › Maskierung",
     "Settings › Privacy": "Einstellungen › Datenschutz",
     "By request": "Nach Anfrage",
