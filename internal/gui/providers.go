@@ -668,6 +668,10 @@ type accountJSON struct {
 	Builtin string `json:"builtin,omitempty"`
 	// WSL is the distro Claude Code runs in, for a Windows with none of its own
 	WSL string `json:"wsl,omitempty"`
+	// NoUsage: magpie reads none of these accounts' usage
+	// (provider.UsageWithheld), so each row says why, not "No allowance
+	// reported" (KorwinTeo on X)
+	NoUsage bool `json:"noUsage,omitempty"`
 }
 
 // agentNamed is agent.Find among the agents built once for the request
@@ -1269,6 +1273,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		if pp, ok := provider.PluginOf(p.ID); ok && p.IsPlugin() {
 			// a plugin's sign-in: the page follows it by the provider's id
 			out.Account.Agent, out.Account.Builtin = p.ID, pp.ID
+			out.Account.NoUsage = provider.UsageWithheld(pp.ID)
 			out.Account.Logins = provider.Logins(p.ID)
 			if out.Icon == "" || out.Icon == "generic" {
 				out.Icon = out.Account.Icon
