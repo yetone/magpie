@@ -8,11 +8,12 @@
 // repository, else github:owner/repo; one installed by any spec naming the
 // repository reads Installed. Its page warns that nobody reviewed it and
 // says which of the two is installed, links GitHub (and npm when it is
-// npm's), shows the README and when the repository was last pushed. A
+// npm's), shows the README and the date of its release or tag, before and
+// after it is installed, or else when the repository was last pushed (#5206). A
 // search finds them too. The repositories are /api/plugins/github's real
 // answer for four repositories (asked of a magpie built to search topic:opencode-plugin, as
 // none is tagged magpie-plugin yet); the API is faked here. English,
-// Chinese, Japanese and German, wide and 440px, nothing scrolls on a click.
+// Simplified and Traditional Chinese, Japanese and German, wide and 440px, nothing scrolls on a click.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -55,7 +56,7 @@ function server(lang, asked) {
     if (url.pathname === "/api/plugins/updates") return json({ waiting: [], updated: [] });
     if (url.pathname === "/api/plugins/page") {
       asked.push(["page", url.searchParams.get("name")]);
-      return json({ readme: README[url.searchParams.get("name")] || "", updated: "0001-01-01T00:00:00Z" });
+      return json({ readme: README[url.searchParams.get("name")] || "", updated: url.searchParams.get("name").startsWith("github:") ? "2025-09-01T00:00:00Z" : "0001-01-01T00:00:00Z" });
     }
     if (url.pathname === "/api/plugins/add") {
       const b = body();
@@ -77,6 +78,7 @@ function server(lang, asked) {
 const L = {
   en: { section: "Unofficial, on GitHub", chip: "Unofficial", install: "Install", installed: "Installed", updated: "Updated", warn: /Unofficial: griffinmartin tagged it magpie-plugin on GitHub/, fromNPM: /installed from npm/, fromGit: /installed from the repository as it stands/ },
   zh: { section: "非官方插件 · GitHub", chip: "非官方", install: "安装", installed: "已安装", updated: "更新于", warn: /非官方插件：griffinmartin 在 GitHub 上给它打了 magpie-plugin 标签/, fromNPM: /从这个仓库发布到 npm/, fromGit: /仓库当前的代码/ },
+  "zh-TW": { section: "非官方外掛 · GitHub", chip: "非官方", install: "安裝", installed: "已安裝", updated: "更新於", warn: /非官方外掛：griffinmartin 在 GitHub 上給它打了 magpie-plugin 標籤/, fromNPM: /從這個倉庫釋出到 npm/, fromGit: /倉庫目前的程式碼/ },
   ja: { section: "非公式 · GitHub", chip: "非公式", install: "インストール", installed: "インストール済み", updated: "更新日", warn: /非公式：griffinmartin が GitHub で magpie-plugin タグを付けた/, fromNPM: /npm に公開したもの/, fromGit: /リポジトリの現在のコード/ },
   de: { section: "Inoffiziell, auf GitHub", chip: "Inoffiziell", install: "Installieren", installed: "Installiert", updated: "Aktualisiert", warn: /Inoffiziell: griffinmartin hat es auf GitHub mit magpie-plugin getaggt/, fromNPM: /auf npm veröffentlicht/, fromGit: /das Repository, wie es gerade ist/ },
 };
@@ -217,7 +219,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.match(await dlg.locator(".pm-note.warn").innerText(), w.fromGit);
           assert.equal(await dlg.locator(".pm-links a", { hasText: "npm" }).count(), 0, "npm has no page for it");
           assert.equal(await dlg.locator(".pm-links a", { hasText: "GitHub" }).getAttribute("href"), "https://github.com/keli-wen/agy-staff");
+          assert.match(await upd.innerText(), /2025/, "release/tag date precedes the newer repository push");
           await install("github:keli-wen/agy-staff");
+          await reach(agy);
+          await press(agy);
+          await dlg.locator(".pm-md", { hasText: "Hire agy as a staffer." }).waitFor();
+          assert.match(await upd.innerText(), /2025/, "installed GitHub plugin keeps its release/tag date");
+          await dlg.locator(".bar button.text").last().click();
+          await page.waitForFunction(() => document.querySelector("#modal").hidden);
           await agy.locator(".pm-act.done").waitFor();
 
           // a search finds them too

@@ -2005,7 +2005,9 @@
     const pageKey = l.package + "\n" + (document.documentElement.lang || "en");
     const had = pages.get(pageKey);
     const day = (p) => {
-      const at = l.github && !entryOf(l.package) ? l.github.pushed : p.updated;
+      // the page's own date (npm's, or a repository's release or tag, #5206)
+      // when it has one; Go's zero time "0001-…" sorts below "1"
+      const at = p.updated > "1" ? p.updated : l.github?.pushed;
       upd.textContent = at && !at.startsWith("0001") ? new Date(at).toLocaleDateString(intlLang(), { year: "numeric", month: "short", day: "numeric" }) : "—";
     };
     if (had) day(had);

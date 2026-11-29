@@ -285,6 +285,26 @@ A model's `capabilities.output` says what it gives. The host passes on the kinds
 
 Plugins are installed from, and magpie's own npm questions (a package's newest version for the market, *Update* and the hourly check, its README, the search) are asked of, one registry ([`registry.go`](../../internal/plugin/registry.go), timwangdev on X). `Registry()` takes the first of: the one set in magpie (`npmRegistry` in settings.json, *npm registry* on the Plugins page's Discover tab or `magpie plugin registry <url>`); `BUN_CONFIG_REGISTRY`, `NPM_CONFIG_REGISTRY` or `npm_config_registry` in magpie's environment, then in the login shell's (only the cached probe, `proc.LoginEnvKnown`, so asking never waits on a shell); `install.registry` in the plugins folder's or the user's `.bunfig.toml`; `registry=` in the plugins folder's or the user's `.npmrc`; npmmirror when the 「国内镜像」 switch is on; npm's own. The switch never comes before a registry the user named. Only an http(s) address with a host, no user info, query or fragment is taken (`CleanRegistry`); anything else is refused and not saved, and a bad value written into settings.json by hand is passed over. bun reads the environment, bunfig and `.npmrc` itself, so `registryEnv` tells it the registry only where it wouldn't find it: magpie's setting (over the environment's), the login shell's, the switch's mirror. Lookups go to npm's own through the mirror logic as before when the registry is npm's or the switch's; otherwise `fetchRegistry` asks the user's registry, a package with an `@scope:registry=` of its own that scope's, with the `//host/path/:_authToken=` the `.npmrc` keeps for the longest matching prefix (`${VAR}` expanded) and no other host's; a redirect to another host drops it. The token is never logged or shown. npm's download counts are still npm's. Not read: bunfig's `[install.scopes]` for magpie's own lookups (bun reads them for installs), `.npmrc`'s `_auth` and username/password, `NPM_CONFIG_USERCONFIG` and npm's global npmrc. `/api/plugins` says which registry is in use and where it came from (`registry`). `TestRegistryPrecedence`, `TestSetRegistryRefusesWhatIsntOne`, `TestBunTakesTheUsersRegistry` and `TestLookupsAskTheUsersRegistry` in [`registry_test.go`](../../internal/plugin/registry_test.go) and `plugin-registry.test.cjs` cover these. The row is drawn by `registry.js`, which `plugins.js` imports when Discover draws it, so it weighs nothing on the core.
 
+## A GitHub plugin's update date
+
+A git plugin's details say when it was released, not when its repository
+was last pushed (#5206, hoomoli). `ReadmeIn` in
+[`market.go`](../../internal/plugin/market.go) asks `githubDate`
+([`github_date.go`](../../internal/plugin/github_date.go)) beside the
+README, installed or not: the release's publication time, else the tag's
+own date (the tagger's, or the commit's for a lightweight tag). A spec
+with no ref takes the latest release, else the first tag GitHub lists; a
+pinned ref takes only its own release or tag, and a branch or commit gets
+none. Every request shares one 4-second budget, a found date (or none) is
+kept 30 minutes (`githubDateKept`, as GitHub answers 60 requests an hour
+without a token), and a lookup that fails or is given up on leaves the
+README's own date. In `plugins.js` the page's date comes first and the
+listing's last push only when it has none. npm's and a folder's dates are
+unchanged. Tests: `TestGitHubDate`, `TestGitHubDateSharesOneDeadline`,
+`TestGitHubReadmeDatePrefersReleaseAndKeepsFallback`,
+`TestGitHubReadmeDateOnCachedAndLocalizedPaths`,
+`TestReadmeDateKeepsNPMAndLocalSources` and `plugin-github.test.cjs`.
+
 ## A GitHub listing's licence
 
 The Discover list is not read from GitHub by each desktop: the community repo's `tagged` workflow (`scripts/tagged.mjs` there, the same reading as `readTagged`) builds `tagged.json` on its `dist` branch every half hour, usemagpie.ai passes it on at `/api/plugins/tagged` (`taggedPlugins` in `site/worker.js`), and `askCatalog` ([`catalog.go`](../../internal/plugin/catalog.go)) asks usemagpie.ai, then the dist branch (jsDelivr with the 「国内镜像」 switch), and only then GitHub's own search. `parseCatalog` keeps just entries whose spec is `github:<repo>` or the package named from it, drops a file older than 48 hours, and never trusts an address the file makes up. Stars, owner avatars and https icons are as the build read them, up to an hour old; a tagged repository shows within the hour, not ten minutes. `MAGPIE_PLUGIN_CATALOG` puts an address first, `off` keeps to GitHub. The same workflow keeps each listed plugin's README at `readmes/<key>.md` on `dist` (`<key>` is the npm name or `github/owner/repo`, `readmeKey`), usemagpie.ai passes it on at `/api/plugins/readme` (`pluginReadme`), and `ReadmeIn` asks it (`cachedReadme` in [`readme_cache.go`](../../internal/plugin/readme_cache.go), 5 seconds an address) before npm or GitHub, since npm's human check answers a page that isn't the package's; an installed plugin's own folder still comes first, and only the plain README.md is kept, so a reader's language README is read from npm or GitHub only when the copy is missing. Tests: `TestTaggedReposFromTheBuiltList`, `TestReadmeFromTheKeptCopyBeforeNPM`, `site/worker.test.mjs`.
