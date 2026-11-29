@@ -55,10 +55,10 @@ func appendAdvised(r *http.Request, rec usage.Record, u Usage) {
 // advisorRouteUsage is the Routing page's pricing of the advisor calls u
 // says its reply made, under provider id, before the request's own (which
 // stays last: promptCounted reads the prompt from it).
-func advisorRouteUsage(id string, u Usage) []RouteUsage {
+func advisorRouteUsage(id, keyID string, u Usage) []RouteUsage {
 	var out []RouteUsage
-	for _, a := range advisorRows(usage.Record{Provider: id}, u) {
-		out = append(out, RouteUsage{Provider: id, Model: a.Model, Input: a.Input, Output: a.Output,
+	for _, a := range advisorRows(usage.Record{Provider: id, ProviderKeyID: keyID}, u) {
+		out = append(out, RouteUsage{Provider: id, ProviderKeyID: a.ProviderKeyID, Model: a.Model, Input: a.Input, Output: a.Output,
 			CacheRead: a.CacheRead, CacheWrite: a.CacheWrite, Reasoning: a.Reasoning})
 	}
 	return out

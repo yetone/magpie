@@ -115,7 +115,7 @@ func TestSystemOneDecisionGroupFailsOver(t *testing.T) {
 			t.Errorf("try %d: %+v, want %d, a rest when it failed", i, try, want)
 		}
 	}
-	if len(r.Usage) != 1 || r.Usage[0].Provider != "jb" {
+	if len(r.Usage) != 1 || r.Usage[0].Provider != "jb" || r.Usage[0].PricingRecord().ProviderKeyID != provider.KeyID("kb") {
 		t.Fatalf("usage %+v", r.Usage)
 	}
 	// the two that failed rest: by the group's name, the one that answered

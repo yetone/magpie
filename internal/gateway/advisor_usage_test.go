@@ -160,6 +160,9 @@ func TestAdvisorCallHasItsOwnRow(t *testing.T) {
 			}
 			var models []string
 			for _, u := range route.Usage {
+				if got := u.PricingRecord().ProviderKeyID; got != provider.KeyID("k") {
+					t.Errorf("Routing's %s usage lost the billed key: %q", u.Model, got)
+				}
 				models = append(models, fmt.Sprintf("%s:%d/%d", u.Model, u.Input, u.Output))
 			}
 			if got := strings.Join(models, ","); got != "claude-opus-5.5:823/1612,claude-sonnet-5-5:1760/531" {

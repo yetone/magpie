@@ -76,7 +76,7 @@ func TestCacheCountedIsNotUnknown(t *testing.T) {
 	var u Usage
 	u.add(aUsage{OutputTokens: 1, CacheUnknown: true}.usage())
 	u.add(aUsage{InputTokens: 10, OutputTokens: 2, CacheReadInputTokens: 90}.usage())
-	if rs := routeUsage("p", "m", u); len(rs) != 1 || rs[0].CacheUnknown {
+	if rs := routeUsage("p", "m", "", u); len(rs) != 1 || rs[0].CacheUnknown {
 		t.Fatalf("%+v", rs)
 	}
 }

@@ -87,6 +87,16 @@ holds keeps it on until taken out (`foundHeld`, as `SetAutoGroups` does;
 
 A Gemini client's whole `generateContent` reply that magpie renders (from another API's upstream) has thought parts only when it asked `generationConfig.thinkingConfig.includeThoughts`, as Google's own does (#7949). Otherwise they are left out, while `usageMetadata.thoughtsTokenCount` still counts them; a thought-only reply keeps its candidate and finish reason. `streamGenerateContent` still carries thought parts because the loop guard reads the streamed reply as it is sent (`Request.hideThoughts`, `render`).
 
+Routing history's compact `RouteUsage` keeps the key each billed attempt
+went out on (`ProviderKeyID`), its deferred usage and its advisor's calls
+included (`routeUsage`, `advisorRouteUsage`), and `PricingRecord` hands it to
+the ledger's pricer, so a request's details are priced at that key's rate, as
+the Usage ledger and the CSV are (#8112: a key at 0.22 showed the provider's
+full price there). It is the key that sent the attempt, never the one
+selected when the page is read. History written before keeps the provider's
+price; no key is guessed for it. `TestRouteKeyCostsMatchRequestCSV` in
+[`routing_key_cost_test.go`](../../internal/gui/routing_key_cost_test.go).
+
 A request body that stops moving while the transport holds a chunk is
 bounded by `bodyStall` (`upstream_stall.go`). `stallGuard` cancels that try,
 closes its connection, and waits for the close to finish before retrying
