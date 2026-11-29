@@ -567,6 +567,23 @@ window.askUndoSync = function (v) {
 // sync while there is one to undo (#6428), into at: renderSync's place for
 // them, kept here so the core weighs nothing more. Under sub, the sync's
 // line, it says which parts each computer keeps as it is.
+// askOwnRow: the agent fields set back here after a sync changed them
+// (hayden4608), in place of at, with Follow the others giving them back to
+// sync.
+window.askOwnRow = function (at, v) {
+  const fields = v.own.map((f) => t("{agent} {field}", { agent: f.agent, field: t(f.field) })).join(t(", "));
+  const r = el("div", "row pref"), who = el("div", "who"), val = el("div", "val"), follow = el("button", "text", t("Follow the others"));
+  who.append(el("div", "name", t("Kept on this computer")), el("div", "sub wraps sync-own", t("{fields}: set back here after a sync changed them, so they stay as picked here.", { fields })));
+  follow.onclick = async () => {
+    follow.classList.add("busy");
+    renderSync(await api("davsync/follow", {}).catch((x) => ({ ...v, error: x.message })));
+    refreshAfterSync();
+  };
+  val.append(follow);
+  r.append(who, val);
+  at.replaceWith(r);
+};
+
 window.askPreviewRows = function (at, v, sub) {
   const left = ["providers", "settings", "profiles", "agents", "library", "memory"].filter((p) => v[p] === false);
   if (left.length) sub.after(el("div", "sub wraps sync-left", t("Stays as it is on each computer: {parts}", { parts: syncParts(left) })));
