@@ -84,6 +84,12 @@ func TestFakePlugin(t *testing.T) {
 		if want := map[string][2]float64{"fake-claude": {0.5, 1}, "fake-gemini": {0.03, 0}}[m.ID]; m.Rate != want[0] || m.RateWas != want[1] {
 			t.Errorf("%s: rate %v, was %v; want %v", m.ID, m.Rate, m.RateWas, want)
 		}
+		// a model's tag is one line of plain text, at most 16 characters,
+		// none for one that isn't a string; HTML is kept as text, for the
+		// GUI to draw as text (Axel Burks on Discord)
+		if want := map[string]string{"fake-1": "", "fake-claude": "Long context win", "fake-gemini": "<b>Thinks</b>"}[m.ID]; m.Tag != want {
+			t.Errorf("%s: tag %q; want %q", m.ID, m.Tag, want)
+		}
 	}
 
 	// the browser method asks where, then a team only for work

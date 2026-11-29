@@ -136,6 +136,11 @@ type Model struct {
 	// itself when asked in plain words (m.searches: Trae's search model),
 	// which magpie may then search with for other models.
 	Searches bool `json:"searches,omitempty"`
+	// Tag is the plugin's own few words on the model (m.tag: "1M context",
+	// "fast, cheap"), drawn beside its load badge to tell it apart (Axel
+	// Burks on Discord). The host gives it as one line of plain text of at
+	// most 16 characters; "" is none.
+	Tag string `json:"tag,omitempty"`
 	// Also are the AI SDK packages of the other APIs the plugin says its
 	// vendor serves the model on besides its own (NPM), as the packages
 	// name them (m.also: Open Design's amr-link serves every model on

@@ -11569,6 +11569,7 @@ provider: {
 - `free: true`: the plan serves it at no cost to its allowance. Only this flag makes a model free, and magpie never reads it from `rate`: set it from the vendor’s own word (its list marks the model free, or prices it at $0), not from a rate you worked out.
 - `rate`: the credits a request costs, as a multiple, given as a number (`0.5`) or as the vendor writes it (`"x0.5"`). `0` reads as no rate given, not as free.
 - `rateWas`: the rate before a discount that is running now.
+- `tag`: a few words of your own that tell the model apart, such as `"1M context"` or `"vision"`. Shown as written beside the model’s load, as plain text (markup is shown as typed), trimmed, at most 16 characters. One per model; a model without one shows nothing.
 
 ### When the vendor can’t be reached
 
@@ -11855,6 +11856,8 @@ export default async (input) => {
 - **Freshness..** Each model’s load counts for five minutes from the call that reported it. After that it is unknown, never 0: a plugin that stops calling leaves its models where they were. A model a call doesn’t name keeps its last load until its own five minutes run out.
 - **Where it shows..** The provider editor shows it by the model, a small grey number; when the accounts on differ, the least to the most busy (18–60%), each account’s in its tooltip. The Agents page shows it by the model picked and in the model picker; an agent set to one account shows that account’s.
 - **Routing..** With Settings › Models › Routing › Busy models last set (Off by default; over 50, 70, 80 or 90%, or Custom… for any number from 1 to 9999, such as 150 for a vendor that queues), a model reported busier than that goes behind every other candidate a request could go to, ahead of those resting after a failure. A conversation it answered moves to the one that leads at its next turn; within a turn it stays. Each account is judged by its own load, else the provider’s. A model with no load known keeps its place. The Routing trace says `busy` with the load.
+
+What doesn’t change from minute to minute (a long context, a model that sees images) goes in the model’s own `tag` instead (see models), drawn beside the load in the same places.
 
 A plugin written for older hosts checks `input.magpie?.load` first, as above.
 

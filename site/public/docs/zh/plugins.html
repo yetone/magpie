@@ -418,6 +418,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
           <li><code>free: true</code>：套餐免费提供，不占额度。只有这个字段会让模型算作免费，magpie 不会从 <code>rate</code> 推断：请按厂商自己的说法设置（它的列表标明免费，或标价 $0），不要用自己算出的倍率。</li>
           <li><code>rate</code>：一次请求消耗的点数倍率，可以是数字（<code>0.5</code>），也可以照厂商的写法（<code>"x0.5"</code>）。<code>0</code> 视为没有给出倍率，而不是免费。</li>
           <li><code>rateWas</code>：当前优惠之前的倍率。</li>
+          <li><code>tag</code>：插件自己写的几个字，用来区分模型，比如 <code>"1M 上下文"</code> 或 <code>"能看图"</code>。原样显示在模型负载旁边，按纯文本显示（标记照原样显示），去掉首尾空白，最多 16 个字符。每个模型一个；没写的模型什么都不显示。</li>
         </ul>
         模型选择器会显示它们。</li>
       <li><code>serviceTiers</code>（在 <code>models</code> 钩子返回的模型上）：厂商为该模型提供的服务档位，写成 id，例如 <code>["priority", "ultrafast"]</code>。magpie 会把它们写进 Codex 的模型列表（<code>priority</code> 显示为 Fast）；Chat 或 Responses 请求选了其中一档时，会带着 <code>service_tier</code> 到达你的 <code>fetch</code>。在 magpie 转换协议的请求里，模型没列出的档位不会发出。</li>
@@ -691,6 +692,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li><b>在哪显示。</b>供应商编辑页里模型旁边的灰色小数字；启用的各账号不同时显示最低到最高（18–60%），悬停提示列出每个账号的。Agent 页在选中的模型和模型选择器里显示；设为只用一个账号的 Agent 显示那个账号的。</li>
       <li><b>路由。</b>在 设置 › 模型 › 路由 › 繁忙的模型靠后 选了阈值（默认关闭；可选高于 50、70、80 或 90%，或选“自定义…”输入 1 到 9999 之间的任意数，比如会排队的供应商可设 150）后，报告负载高于它的模型会排到请求能去的其他候选之后，但仍在失败后休息的候选之前。它答过的对话在下一轮换到排在最前的那个；同一轮之内不换。每个账号按它自己的负载判断，没有就用供应商整体的。没有已知负载的模型保持原位。路由追踪里显示 <code>busy</code> 和负载值。</li>
     </ul>
+    <p>不会每分钟变化的特点（上下文很长、能看图）写在模型自己的 <code>tag</code> 里（见<a href="#provider">模型</a>），在同样的地方显示在负载旁边。</p>
     <p>为旧版宿主写的插件先检查 <code>input.magpie?.load</code>，如上例。</p>
 
     <h2 id="input"><a class="anchor" href="#input">插件能拿到什么</a></h2>

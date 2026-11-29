@@ -384,7 +384,7 @@ func pluginCatalog(pp plugin.Provider) []catalog.Model {
 			ID: m.ID, Name: m.Name, Provider: pp.ID, Released: m.Released,
 			APIs: protocolNames(pluginProtocols(pp.ID, m)), Images: m.Image,
 			Context: catalog.Window(m.Input), Output: m.Output, Free: m.Free,
-			Rate: m.Rate, RateWas: m.RateWas,
+			Rate: m.Rate, RateWas: m.RateWas, Tag: m.Tag,
 			// the model's own sampling, as its plugin said it (#2492)
 			Temperature: m.Temperature,
 			// a decision model the plugin marked counts only where it

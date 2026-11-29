@@ -43,6 +43,9 @@ type Option struct {
 	// WorkBuddy's x0.03), when its vendor lists them
 	Rate    float64 `json:"rate,omitempty"`
 	RateWas float64 `json:"rateWas,omitempty"`
+	// Tag is the model's own few words from its plugin (provider.Entry's),
+	// drawn beside its load badge
+	Tag string `json:"tag,omitempty"`
 	// Context is the tokens the model takes, when known; the picker marks
 	// the large ones
 	Context int `json:"context,omitempty"`

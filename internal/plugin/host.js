@@ -2311,6 +2311,8 @@ async function info(id, key, strict, limit, quiet, signal) {
       ...(typeof m.decides === "boolean" ? { decides: m.decides } : was?.decides !== undefined ? { decides: was.decides } : {}),
       // and one that searches the web by itself, asked in plain words
       ...(typeof m.searches === "boolean" ? { searches: m.searches } : was?.searches !== undefined ? { searches: was.searches } : {}),
+      // and its own few words (tagOf), as the models hook's are
+      ...(typeof m.tag === "string" ? { tag: m.tag } : was?.tag !== undefined ? { tag: was.tag } : {}),
       // and the other APIs its vendor serves it on, by their AI SDK packages
       ...(Array.isArray(m.also) ? { also: m.also } : was?.also !== undefined ? { also: was.also } : {}),
     }
@@ -2651,6 +2653,19 @@ function rateOf(v) {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0
 }
 
+// tagOf reads a model's tag (m.tag): a few words of its own the plugin
+// writes to tell it apart and help pick it ("1M context", "fast, cheap"),
+// drawn beside its load badge (Axel Burks on Discord). It is plain text on
+// one line: spaces and line breaks run together, control and format
+// characters (bidi overrides, zero-width) dropped, at most TAG_CHARS
+// characters. Anything else, or nothing left, is no tag.
+const TAG_CHARS = 16
+function tagOf(v) {
+  if (typeof v !== "string") return ""
+  const s = v.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim()
+  return [...s].slice(0, TAG_CHARS).join("").trim()
+}
+
 // tiersOf reads the service tiers a plugin says a model serves
 // (m.serviceTiers): ids ("priority", "ultrafast"), or objects with an id as
 // Codex's catalog writes them; anything else is dropped
@@ -2804,6 +2819,8 @@ function rowOf(id, a, keys, stored, p, own) {
         // a model that searches the web by itself, asked in plain
         // words, which magpie may search with for other models
         searches: m.searches === true,
+        // its own few words, drawn by its load badge ("" for none)
+        tag: tagOf(m.tag),
         // the other APIs its vendor serves it on besides npm's, by their AI
         // SDK packages (Open Design's amr-link serves every model on all
         // three), where a client's request is relayed as it was sent

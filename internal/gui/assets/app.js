@@ -549,7 +549,7 @@ function renderAgents() {
       if (f.menu) b.title = f.options.map((o) => `${o.label}: ${o.note}`).join("\n");
       b.append(el("span", "v" + (f.value || f.custom ? "" : " empty"), shown));
       if (f.value && opt?.fast) b.append(fastTag(opt.ultra));
-      if (f.value && opt?.ref) { b.dataset.ref = opt.ref; b.dataset.agent = a.id || ""; const g = loadTag(loadOf(opt.ref, a.id)); if (g) b.append(g); }
+      if (f.value && opt?.ref) { b.dataset.ref = opt.ref; b.dataset.agent = a.id || ""; if (opt.tag) b.append(modelTag(opt.tag)); const g = loadTag(loadOf(opt.ref, a.id)); if (g) b.append(g); }
       const c = el("span", "chev");
       c.append(svg(CHEV, 11, 1.7));
       b.append(c);
@@ -5459,6 +5459,14 @@ function loadTag(n, each) {
   return g;
 }
 
+// modelTag: the few words a plugin gives a model (m.tag, at most 16
+// characters, axelburks), drawn as text beside its load
+function modelTag(s) {
+  const g = el("span", "badge ctx mtag", s);
+  g.title = s;
+  return g;
+}
+
 // modelTells: id → tell for the entries whose label (label(x)) another of
 // the same key(x) shares (sunset on Discord). A tell is the id less the
 // path segments every id of the label starts and ends with (buddy/x,
@@ -5617,6 +5625,7 @@ function renderList() {
     if (ctx) words.append(ctx);
     const speed = pick.modelPicker && speedTag(o);
     if (speed) words.append(speed);
+    if (pick.modelPicker && o.tag) words.append(modelTag(o.tag));
     const busy = pick.modelPicker && loadTag(loadOf(o.ref, pick.agent?.id));
     if (busy) words.append(busy);
     // an Aside account's note: its e-mail (as is), then magpie's words
@@ -11859,6 +11868,7 @@ function renderModels(p) {
       if (free) c.append(el("span", "badge free", t("free")));
       const rate = rateTag(m.rate, m.rateWas);
       if (rate) c.append(rate);
+      if (m.tag) c.append(modelTag(m.tag));
       const load = loadTag(m.loadTo != null ? [m.load, m.loadTo] : m.load, m.loads);
       if (load) c.append(load);
       const ctx = contextTag(m.context, m.name);
