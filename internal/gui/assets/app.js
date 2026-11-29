@@ -8737,7 +8737,8 @@ function iconPicker(ed) {
     };
     const choose = el("button", "text", t("Choose a picture…"));
     choose.onclick = () => file.click();
-    // the site's icon, a picture's address or the name's letters (usrname1833)
+    // the site's icon, a picture's or a website's address (big fish on
+    // Discord) or the name's letters (usrname1833)
     const base = () => draft[apiField[draft.api]] || draft.chat || draft.responses || draft.anthropic || "";
     const site = el("button", "text", t("Get icon"));
     menuOf(site);
@@ -8753,7 +8754,7 @@ function iconPicker(ed) {
         // a typed address only, not the base URL (Refeccd)
         const u = path === "icons/url" && body.url;
         draft.iconFrom = u && !data.failed ? u : "";
-        if (data.failed) note = t("That picture couldn't be used, so the icon is the name's letters: {why}", { why: data.failed });
+        if (data.failed) note = t("That address couldn't be used, so the icon is the name's letters: {why}", { why: data.failed });
         if (!(asking = !!u)) typed = "";
         ok = !data.failed;
       } catch (e) {
@@ -8775,7 +8776,7 @@ function iconPicker(ed) {
       e.stopPropagation();
       openProtoMenu(site, [
         { v: "site", name: "Automatic", note: "The site's own icon, looked for from the base URL" },
-        { v: "url", name: "Image URL…", note: "A PNG, JPEG, GIF, WebP, ICO or SVG at a public https address" },
+        { v: "url", name: "Image or website URL…", note: "A picture's address, or a site whose icon to use" },
         { v: "letter", name: "Letter icon", note: "The name's first letters on a coloured tile" },
       ], "", (v) => {
         if (v === "url") { asking = true; draw(); return box.querySelector(".icon-url").focus({ preventScroll: true }); }
@@ -8791,9 +8792,9 @@ function iconPicker(ed) {
       box.append(reset);
     }
     if (asking) {
-      const u = input(typed, "https://example.com/icon.png", "url");
+      const u = input(typed, "https://example.com", "url");
       u.className = "icon-url";
-      u.setAttribute("aria-label", t("Image URL"));
+      u.setAttribute("aria-label", t("Image or website URL"));
       u.onkeydown = (e) => {
         e.stopPropagation();
         if (e.key === "Escape") { typed = draft.iconFrom || ""; asking = false; draw(); box.querySelector("[aria-haspopup]").focus({ preventScroll: true }); }

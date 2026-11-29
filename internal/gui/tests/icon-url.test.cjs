@@ -2,7 +2,7 @@
 // usrname1833 on Discord: many sites have no /favicon.ico, so a custom
 // provider's icon came out wrong or missing. The editor's Get icon opens the
 // app's own menu (never a native select) with Automatic (the site's icon, as
-// before), Image URL… and Letter icon. A typed address is sent with Enter; one
+// before), Image or website URL… and Letter icon. A typed address is sent with Enter; one
 // the backend couldn't use comes back as the letter tile with a note saying
 // why, and the box stays for another try, as does one that worked (hoobnn).
 // Escape puts the box away. What is
@@ -51,9 +51,9 @@ function serve(lang, posts) {
   };
 }
 
-const KEYS = ["Get icon", "Automatic", "The site's own icon, looked for from the base URL", "Image URL…",
-  "A PNG, JPEG, GIF, WebP, ICO or SVG at a public https address", "Letter icon",
-  "The name's first letters on a coloured tile", "Image URL", "That picture couldn't be used, so the icon is the name's letters: {why}", "Icon"];
+const KEYS = ["Get icon", "Automatic", "The site's own icon, looked for from the base URL", "Image or website URL…",
+  "A picture's address, or a site whose icon to use", "Letter icon",
+  "The name's first letters on a coloured tile", "Image or website URL", "That address couldn't be used, so the icon is the name's letters: {why}", "Icon"];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const width of [420, 1100]) {
@@ -98,7 +98,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await pick.getByRole("button", { name: w["Get icon"] }).click();
           await menu.waitFor();
           assert.equal(await menu.locator(".pm-head").textContent(), w.Icon);
-          assert.deepEqual(await menu.locator(".pm-name").allTextContents(), [w.Automatic, w["Image URL…"], w["Letter icon"]]);
+          assert.deepEqual(await menu.locator(".pm-name").allTextContents(), [w.Automatic, w["Image or website URL…"], w["Letter icon"]]);
           await shot("menu");
           await menu.getByRole("menuitemradio", { name: new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).click();
           await menu.waitFor({ state: "detached" });
@@ -118,8 +118,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((src) => document.querySelector(".editor .icon-now img")?.getAttribute("src")?.endsWith(src), ICON.favicon.slice(5));
 
         // Image URL…: a box for the address, focused; Enter sends it
-        await choose(w["Image URL…"]);
-        const box = pick.getByRole("textbox", { name: w["Image URL"] });
+        await choose(w["Image or website URL…"]);
+        const box = pick.getByRole("textbox", { name: w["Image or website URL"] });
         await box.waitFor();
         assert(await box.evaluate((b) => b === document.activeElement), "the address box isn't focused");
         assert.equal(await box.getAttribute("type"), "url");
@@ -130,7 +130,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const note = editor.locator(".editor-error");
         await note.waitFor();
         assert.match(await note.getAttribute("class"), /\bwarn\b/);
-        assert.equal(await note.textContent(), w["That picture couldn't be used, so the icon is the name's letters: {why}"].replace("{why}", FAILED));
+        assert.equal(await note.textContent(), w["That address couldn't be used, so the icon is the name's letters: {why}"].replace("{why}", FAILED));
         assert((await now()).endsWith(ICON.letter.slice(5)));
         assert.equal(await box.inputValue(), "https://cdn.example.com/gone.png");
         await shot("note");
@@ -144,7 +144,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert((await now()).endsWith(ICON.url.slice(5)));
 
         // Escape puts the box away and leaves the dialog open
-        await choose(w["Image URL…"]);
+        await choose(w["Image or website URL…"]);
         await box.press("Escape");
         await box.waitFor({ state: "detached" });
         assert(await editor.isVisible(), "Escape closed the editor");

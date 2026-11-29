@@ -56,7 +56,7 @@ function serve(lang, posts) {
   };
 }
 
-const KEYS = ["Get icon", "Image URL…", "Image URL", "Use", "Save", "That picture couldn't be used, so the icon is the name's letters: {why}"];
+const KEYS = ["Get icon", "Image or website URL…", "Image or website URL", "Use", "Save", "That address couldn't be used, so the icon is the name's letters: {why}"];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const width of [420, 1100]) {
@@ -85,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const editor = page.locator("#modal:not([hidden]) .editor");
         const row = page.locator(".row.provider", { hasText: "My Relay" });
         const pick = editor.locator(".icon-pick");
-        const box = pick.getByRole("textbox", { name: w["Image URL"] });
+        const box = pick.getByRole("textbox", { name: w["Image or website URL"] });
         const saveBtn = editor.locator(".bar").getByRole("button", { name: w.Save, exact: true });
         const open = async () => {
           await row.click();
@@ -96,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const srcEnds = (sel, icon) => page.waitForFunction(([sel, src]) => document.querySelector(sel)?.getAttribute("src")?.endsWith(src), [sel, icon.slice(5)]);
         const choose = async () => {
           await pick.getByRole("button", { name: w["Get icon"] }).click();
-          await page.locator(".proto-menu").getByRole("menuitemradio", { name: new RegExp("^" + w["Image URL…"].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).click();
+          await page.locator(".proto-menu").getByRole("menuitemradio", { name: new RegExp("^" + w["Image or website URL…"].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).click();
           await box.waitFor();
         };
 
@@ -144,7 +144,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await saveBtn.click();
         const note = editor.locator(".editor-error");
         await note.waitFor();
-        assert.equal(await note.textContent(), w["That picture couldn't be used, so the icon is the name's letters: {why}"].replace("{why}", FAILED));
+        assert.equal(await note.textContent(), w["That address couldn't be used, so the icon is the name's letters: {why}"].replace("{why}", FAILED));
         assert(await editor.isVisible(), "the editor closed on a picture that couldn't be used");
         assert.equal(posted("/api/provider/save").length, 3, "a picture that couldn't be used was saved");
         assert.equal(await box.inputValue(), GONE);

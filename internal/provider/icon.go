@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -242,7 +243,32 @@ func fetchIcon(ctx context.Context, c *http.Client, u string) (string, error) {
 	if err != nil {
 		return "", errorf("could not read the icon: %v", err)
 	}
-	return StoreIcon(b)
+	icon, err := StoreIcon(b)
+	if err != nil && webPage(res.Header.Get("Content-Type"), b) {
+		u := res.Request.URL
+		return "", &pageError{origin: u.Scheme + "://" + u.Host + "/", err: err}
+	}
+	return icon, err
+}
+
+// pageError is fetchIcon's answer when the address served a web page, not a
+// picture: origin is where the page came from, for a caller that takes the
+// address as a website (iconFromURL). It reads as the picture's error.
+type pageError struct {
+	origin string
+	err    error
+}
+
+func (e *pageError) Error() string { return e.err.Error() }
+func (e *pageError) Unwrap() error { return e.err }
+
+// webPage is whether a body that isn't a picture is an HTML page, by its
+// Content-Type or, for a server that names none or a wrong one, its bytes.
+func webPage(ctype string, b []byte) bool {
+	if mt, _, err := mime.ParseMediaType(ctype); err == nil && (mt == "text/html" || mt == "application/xhtml+xml") {
+		return true
+	}
+	return strings.HasPrefix(http.DetectContentType(b), "text/html")
 }
 
 // StoreIconFile is StoreIcon for a picture on disk.

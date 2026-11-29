@@ -51,7 +51,7 @@ function serve(lang, posts) {
   };
 }
 
-const KEYS = ["Get icon", "Automatic", "Built-in icons", "Image URL", "Save"];
+const KEYS = ["Get icon", "Automatic", "Built-in icons", "Image or website URL", "Save"];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const width of [420, 1100]) {
@@ -80,7 +80,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const editor = page.locator("#modal:not([hidden]) .editor");
         const row = page.locator(".row.provider", { hasText: "My Relay" });
         const pick = editor.locator(".icon-pick");
-        const box = pick.getByRole("textbox", { name: w["Image URL"] });
+        const box = pick.getByRole("textbox", { name: w["Image or website URL"] });
         const saveBtn = editor.locator(".bar").getByRole("button", { name: w.Save, exact: true });
         const open = async () => {
           await row.click();
