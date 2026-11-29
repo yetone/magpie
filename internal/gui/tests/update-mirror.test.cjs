@@ -35,6 +35,7 @@ function server(lang, ctl) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: settings() });
+    if (url.pathname === "/api/settings") return json(settings());
     if (url.pathname === "/api/settings/update-mirror") {
       const body = req.postDataJSON();
       ctl.posts.push(["mirror", body]);
@@ -72,8 +73,8 @@ async function showRow(page, row) {
 }
 const scrolls = (page) => page.evaluate(() => [window.scrollY, document.scrollingElement.scrollTop, ...[...document.querySelectorAll(".view")].map((v) => v.scrollTop)].join(","));
 
-async function open(browser, lang, ctl, errors, width) {
-  const page = await (await browser.newContext({ viewport: { width: width || 900, height: 760 }, reducedMotion: "reduce" })).newPage();
+async function open(browser, lang, ctl, errors, width, height = 760) {
+  const page = await (await browser.newContext({ viewport: { width: width || 900, height }, reducedMotion: "reduce" })).newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   page.on("pageerror", (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) errors.push(e.message); });
@@ -106,6 +107,39 @@ const how = {
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of Object.keys(how)) {
+    test(`${engine} ${lang}: opening a mirror field keeps its scrolled row still in a short window`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      for (const existing of [false, true]) {
+        const ctl = { posts: [], mirror: existing ? M : "" }, errors = [];
+        const { page, row } = await open(browser, lang, ctl, errors, 420, 560);
+        await showRow(page, row);
+        const scrolled = await page.locator("#view-settings").evaluate((v) => v.scrollTop);
+        assert(scrolled > 0, "the regression must exercise an already scrolled page");
+        const before = await row.boundingBox();
+        const change = await page.evaluate(() => t("Change"));
+        await click(page, row.getByRole("button", { name: existing ? change : how[lang].use, exact: true }));
+        const input = row.locator("input.update-mirror-input");
+        await input.waitFor();
+        const after = await row.boundingBox();
+        assert(Math.abs(after.y - before.y) < 1, `opening the field slid its row: ${JSON.stringify({ before, after })}`);
+        assert.equal(await input.inputValue(), existing ? M : "");
+        assert.deepEqual(ctl.posts, [], "opening the field saves nothing");
+        if (process.env.ARTIFACT_DIR) {
+          await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+          await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${existing ? "change" : "add"}-short-mirror.png`), fullPage: true });
+        }
+        const cancel = await page.evaluate(() => t("Cancel"));
+        await click(page, row.getByRole("button", { name: cancel, exact: true }));
+        await input.waitFor({ state: "detached" });
+        assert(Math.abs((await row.boundingBox()).y - before.y) < 1, "cancel slid the row");
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      }
+    });
+  }
   test(engine + ": Download source says what a mirror is and links the docs, in every language", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());

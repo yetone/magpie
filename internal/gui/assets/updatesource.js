@@ -30,6 +30,9 @@ const editMirror = (r, s, v) => import("./mirroredit.js").then(() => { mirrorEdi
 window.renderUpdateMirror = function (r, s) {
   r.classList.add("update-mirror-row");
   const who = r.querySelector(".who"), val = r.querySelector(".val");
+  // the value is centred and moves as the field opens: the click hold
+  // keeps the row in place instead (#6739)
+  val.dataset.unrolls = "";
   who.querySelector(".sub")?.remove();
   val.replaceChildren();
   const sub = el("div", "sub");
