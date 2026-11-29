@@ -175,6 +175,13 @@ node --test --test-concurrency=1 internal/gui/tests/gateway-caller-keys.test.cjs
 
 ## Other Browser Regressions
 
+`artifact-install.test.cjs` checks navigation preload with the real
+artifact service worker and a loopback server that records request headers.
+In Chromium a viewer reload and a live iframe refresh each use their preload
+once (#8060), a failed frame stays a failed navigation, and only the app's
+window gets the offline page. A run of the worker with no navigation preload
+checks that it leaves every navigation to the browser.
+
 `artifacts-page.test.cjs` checks Work › Artifacts (docs/subsystems/artifacts.md):
 its button after Library's and gone with the Library off, a row per
 artifact newest first naming the agent and, with more than one, its

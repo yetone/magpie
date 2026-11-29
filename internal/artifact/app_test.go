@@ -72,11 +72,12 @@ func TestAppIconPNG(t *testing.T) {
 	}
 }
 
-// The worker answers only the app's window, falling back to a page in
-// the language asked for, or picked from the browser's.
+// The worker answers the app's window and its frames from navigation
+// preload, and only the window falls back to a page in the language asked
+// for, or picked from the browser's.
 func TestAppWorkerJS(t *testing.T) {
 	zh := string(AppWorkerJS("zh"))
-	if !strings.Contains(zh, `r.mode !== "navigate" || r.destination !== "document"`) || !strings.Contains(zh, "e.preloadResponse") || strings.Contains(zh, "fetch(r).catch") || !strings.Contains(zh, "magpie 没有在运行") || strings.Contains(zh, "navigator.language") {
+	if !strings.Contains(zh, `if (r.destination !== "document")`) || !strings.Contains(zh, "e.preloadResponse") || strings.Contains(zh, "fetch(r).catch") || !strings.Contains(zh, "magpie 没有在运行") || strings.Contains(zh, "navigator.language") {
 		t.Fatalf("zh: %s", zh)
 	}
 	sys := string(AppWorkerJS("system"))

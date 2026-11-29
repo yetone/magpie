@@ -170,8 +170,8 @@ func drawInitial(img *image.RGBA, title string, size int) bool {
 	return true
 }
 
-// AppWorkerJS is the app's service worker: it leaves every request alone
-// but the app's own window opening, and answers that with a page saying
+// AppWorkerJS is the app's service worker: it consumes navigation preload
+// for the app's window and frames, and answers the window with a page saying
 // to open magpie when magpie can't be reached. lang is magpie's
 // language setting; "system" (or none) takes the browser's.
 //
@@ -194,7 +194,11 @@ self.addEventListener("activate", (e) => {
 });
 self.addEventListener("fetch", (e) => {
   const r = e.request;
-  if (r.mode !== "navigate" || r.destination !== "document" || !self.registration.navigationPreload) return;
+  if (r.mode !== "navigate" || !self.registration.navigationPreload) return;
+  if (r.destination !== "document") {
+    e.respondWith(Promise.resolve(e.preloadResponse).then((p) => p || fetch(r)));
+    return;
+  }
   e.respondWith(Promise.resolve(e.preloadResponse).then((p) => p || fetch(r), off).catch(off));
 });
 `)

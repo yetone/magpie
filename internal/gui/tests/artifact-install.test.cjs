@@ -14,6 +14,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
+const vm = require("node:vm");
 const { chromium, webkit } = require("playwright");
 
 const dir = path.resolve(__dirname, "../../artifact");
@@ -41,18 +42,20 @@ function shellPage(cfg) {
 // a fake magpie: the shell, a page, an empty comments store, and the
 // app's files
 async function fakeMagpie(t, lang, pinned) {
-  const streams = new Set(), state = { down: false };
+  const streams = new Set(), state = { down: false, frameDown: false, requests: [] };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     // magpie gone: nothing answers
     if (state.down) return req.socket.destroy();
     if (req.method === "GET" && url.pathname === "/a/x/") {
+      state.requests.push({ dest: req.headers["sec-fetch-dest"], preload: req.headers["service-worker-navigation-preload"] || null });
       if (req.headers["sec-fetch-dest"] === "document") {
         const { html, nonce } = shellPage({ api: "/a/x/_api", token: "stok", id: "x", title: "Export", src: "/a/x/", version: 2, pinned, origin: "http://" + req.headers.host, lang, app: "/a/x/_api" });
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": shellCSP(nonce), "Cache-Control": "no-store" });
         return res.end(html);
       }
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      if (state.frameDown) return req.socket.destroy();
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       return res.end("<!doctype html><title>Export</title><p>Export");
     }
     if (req.method === "GET" && url.pathname === "/a/x/_api/app-sw.js") {
@@ -109,6 +112,52 @@ const offer = (page) => page.evaluate(() => {
 });
 const installBtn = (page) => page.locator('.bar button[aria-label="Install as app"]');
 const ask = (page) => page.locator(".pop.save.in");
+
+test("navigation preload serves an artifact iframe once on reload and live refresh (chromium)", { skip: process.env.BROWSER && process.env.BROWSER !== "chromium" }, async (t) => {
+  const { page, site } = await open(t, "chromium");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.frameLocator("#page").locator("p").waitFor();
+  assert.equal(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).navigationPreload.getState()).enabled), true);
+  const refresh = async () => {
+    await Promise.all([
+      page.waitForEvent("framenavigated", { predicate: (frame) => !!frame.parentFrame() }),
+      page.evaluate(() => { const f = document.querySelector("#page"); f.src = f.src; }),
+    ]);
+    await page.frames().find((frame) => frame.parentFrame()).waitForLoadState("load");
+  };
+  site.state.requests.length = 0;
+  await page.reload();
+  await page.frameLocator("#page").locator("p").waitFor();
+  assert.deepEqual(site.state.requests, [
+    { dest: "document", preload: "true" },
+    { dest: "iframe", preload: "true" },
+  ], "the worker consumes the iframe preload instead of cancelling and fetching twice");
+  site.state.requests.length = 0;
+  await refresh();
+  assert.deepEqual(site.state.requests, [{ dest: "iframe", preload: "true" }], "live refresh also consumes its preload once");
+  site.state.frameDown = true;
+  await refresh();
+  assert.ok(!(await page.frames().find((frame) => frame.parentFrame()).content()).includes("magpie isn't running"), "a failed iframe must not show the window's offline replacement");
+  site.state.frameDown = false;
+  site.state.down = true;
+  await page.reload().catch(() => {});
+  assert.equal(await page.locator("h1").textContent(), "magpie isn't running", "a failed top-level navigation still shows the offline page");
+});
+
+test("a browser without navigation preload keeps normal navigation", async () => {
+  const handlers = {};
+  const claimed = [];
+  vm.runInNewContext(worker, { self: {
+    registration: {}, clients: { claim: () => { claimed.push(true); } },
+    skipWaiting() {}, addEventListener: (name, fn) => { handlers[name] = fn; },
+  } });
+  await new Promise((resolve) => handlers.activate({ waitUntil: resolve }));
+  for (const destination of ["document", "iframe"]) {
+    handlers.fetch({ request: { mode: "navigate", destination }, respondWith() { assert.fail("without preload the browser must use its normal network navigation"); } });
+  }
+  assert.deepEqual(claimed, [true]);
+});
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(`the newest page registers its worker and offers the browser's install (${engine})`, async (t) => {
