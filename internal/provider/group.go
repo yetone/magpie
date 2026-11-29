@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -1022,6 +1023,30 @@ func windowless(id string) string {
 	return m[1]
 }
 
+// windowTokens is the context window, in tokens, an id offers its model at
+// after an "@" (windowless): 300000 for claude-opus-5-5@300k, 1000000 for
+// @1m, 131072 for grok-4.7@131072; 0 for an id at no window.
+func windowTokens(id string) int64 {
+	w := windowless(id)
+	if w == id {
+		return 0
+	}
+	n := strings.ToLower(strings.TrimSpace(id))
+	n = n[strings.LastIndexByte(n, '@')+1:]
+	mul := int64(1)
+	switch {
+	case strings.HasSuffix(n, "k"):
+		mul, n = 1000, n[:len(n)-1]
+	case strings.HasSuffix(n, "m"):
+		mul, n = 1000000, n[:len(n)-1]
+	}
+	v, err := strconv.ParseInt(n, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return v * mul
+}
+
 // editionTwins are the models a vendor's international edition lists
 // under another id than its China edition does, which are the same model:
 // the found groups merge each with its twin, as they merge Qoder's and
@@ -1217,9 +1242,12 @@ func autoGroupsOf(entries []Entry, same map[string]string, least int) []Group {
 				order = append(order, k)
 			}
 			by[k] = append(by[k], e)
-		} else if o := by[k][i]; windowless(o.Model) != o.Model && windowless(e.Model) == e.Model {
+		} else if o := by[k][i]; windowless(o.Model) != o.Model && (windowless(e.Model) == e.Model || windowTokens(e.Model) > windowTokens(o.Model)) {
 			// a provider that serves the model unsized and at a window
-			// (grok-4.7 and grok-4.7@500k) is in the group by the model
+			// (grok-4.7 and grok-4.7@500k) is in the group by the model;
+			// one that serves it at windows only, by the longest, at the
+			// same price per token (the owner, 11-29: Cursor's
+			// gemini-4-neon@300k was in auto/gemini-4-neon over its @1m)
 			by[k][i] = e
 		}
 	}

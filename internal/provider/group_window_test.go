@@ -20,6 +20,12 @@ func TestAutoGroupsJoinAModelAtItsWindow(t *testing.T) {
 		e("relay", "claude-fable-5.2"),
 		e("cursor-plugin", "claude-fable-5-2@1m"),
 		e("cursor-plugin", "claude-fable-5-2@300k"),
+		e("copilot", "gemini-4-neon"),
+		e("cursor-plugin", "gemini-4-neon@300k"),
+		e("cursor-plugin", "gemini-4-neon@1m"),
+		e("cursor-plugin", "gemini-4-neon@500k"),
+		e("xai", "gemini-4-neon@1m"),
+		e("xai", "gemini-4-neon@2m"),
 		e("grok", "grok-4.7@500k"),
 		e("grok", "grok-4.7"),
 		e("relay", "grok-4.7"),
@@ -37,8 +43,11 @@ func TestAutoGroupsJoinAModelAtItsWindow(t *testing.T) {
 	}
 	want := map[string][]string{
 		"auto-claude-haiku-5-5": {"anthropic/claude-haiku-5-5", "cursor-plugin/claude-haiku-5-5@1m"},
-		// one member a provider: the first size it lists
+		// one member a provider: the longest window it lists, whatever
+		// order it lists them in (the owner, 11-29: gemini-4-neon@300k
+		// over @1m)
 		"auto-claude-fable-5-2": {"relay/claude-fable-5.2", "cursor-plugin/claude-fable-5-2@1m"},
+		"auto-gemini-4-neon":    {"copilot/gemini-4-neon", "cursor-plugin/gemini-4-neon@1m", "xai/gemini-4-neon@2m"},
 		// a provider's unsized model over its sized one
 		"auto-grok-4-7":        {"grok/grok-4.7", "relay/grok-4.7", "xai/grok-4.7@131072"},
 		"auto-claude-opus-5-5": {"vertex/claude-opus-5-5@20260801", "relay/claude-opus-5-5"},
