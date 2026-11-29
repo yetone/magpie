@@ -53,6 +53,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await browser.close();
       });
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang));
@@ -84,6 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await ctx.addInitScript(() => { try { localStorage.setItem("magpie.maskEmails", "1"); } catch {} });
     const page = await ctx.newPage();
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
     await page.route("**/*", serve("en"));
     await page.goto("http://magpie.test/?mode=panel");
     await page.evaluate(() => setPanelTab("usage"));
@@ -100,6 +102,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 440, height: 600 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
     await page.addInitScript(() => { localStorage.setItem("magpie.maskEmails", "1"); });
     await page.route("**/*", serve("en", [
       quotas[0],

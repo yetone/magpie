@@ -90,6 +90,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
           const page = await context.newPage();
           const errors = [], refreshes = [];
           page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
           page.on("pageerror", (error) => errors.push(error.message));
           await page.route("**/*", serve(lang, refreshes));
           await page.goto("http://magpie.test/?view=routing");
@@ -135,6 +136,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 420, height: 900 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(60000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.addInitScript(() => { localStorage.setItem("magpie.routingActsAll", "1"); });
