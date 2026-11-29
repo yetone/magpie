@@ -516,7 +516,7 @@ func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []b
 		req.Header.Set("X-Codex-Turn-State", rs.turnState)
 	}
 	out := &socketTurnWriter{rs: rs, ctx: ctx, run: t, h: http.Header{},
-		codex: fromCodex(req.Header) || agentOf(req) == "codex"}
+		codex: fromCodex(req.Header) || agentOf(req) == "codex", modelMetadata: req.URL.Path == CodexPath+"/responses"}
 	rs.o.via.ServeHTTP(out, req)
 	out.finish()
 	if ctx.Err() != nil {
@@ -690,6 +690,9 @@ type socketTurnWriter struct {
 	run   *socketTurnRun
 	h     http.Header
 	codex bool // the client is Codex's own: the backend's events are for it
+	// modelMetadata says the turn is on the Codex backend's path, where a
+	// client embedding Codex is given the model list's tag too (#7129).
+	modelMetadata bool
 
 	status int
 	stream bool
@@ -766,14 +769,16 @@ func (w *socketTurnWriter) headerFrames() [][]byte {
 	// Codex's own events, which a typed client on the socket reads as
 	// unknown variants and gives up on (as on the HTTP route, the same
 	// guard in passthrough)
-	if !w.codex {
+	if !w.codex && !w.modelMetadata {
 		return nil
 	}
 	var out [][]byte
 	meta := map[string]string{}
-	for _, k := range []string{"x-codex-turn-state", "openai-model", "x-reasoning-included"} {
-		if v := w.h.Get(k); v != "" {
-			meta[k] = v
+	if w.codex {
+		for _, k := range []string{"x-codex-turn-state", "openai-model", "x-reasoning-included"} {
+			if v := w.h.Get(k); v != "" {
+				meta[k] = v
+			}
 		}
 	}
 	if len(meta) > 0 {
@@ -784,8 +789,10 @@ func (w *socketTurnWriter) headerFrames() [][]byte {
 		b, _ := json.Marshal(map[string]any{"type": "codex.response.metadata", "headers": map[string]string{"x-models-etag": v}})
 		out = append(out, b)
 	}
-	if f := codexLimitsFrame(w.h); f != nil {
-		out = append(out, f)
+	if w.codex {
+		if f := codexLimitsFrame(w.h); f != nil {
+			out = append(out, f)
+		}
 	}
 	return out
 }
