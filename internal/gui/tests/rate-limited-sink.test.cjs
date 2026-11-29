@@ -107,6 +107,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator(".editor select").count(), 0, "no native select");
       assert.match(await opt(w.keep).getAttribute("class"), /\bon\b/, "keeps its place by default");
       assert.equal(await field.locator(".hint").last().textContent(), await said(page, "One rate limited while it still has quota rests as long as the vendor asks, then takes its place in the order again."));
+      // where the line rests out of sight, resting on Goes to the back
+      // shows its own words in the card, not Keeps its place's (coldin04 on X)
+      if (await page.locator(".editor.roomy").count()) {
+        // in sight first: hover's own scroll would take the card away
+        await opt(w.back).scrollIntoViewIfNeeded();
+        await page.mouse.move(2, 2);
+        await opt(w.back).hover();
+        const card = page.locator(".set-hint.on");
+        await card.waitFor();
+        await page.waitForFunction((re) => new RegExp(re).test(document.querySelector(".set-hint.on")?.textContent || ""), zh ? "排到最后" : "goes to the back of the order");
+        assert.doesNotMatch(await card.textContent(), /takes its place in the order again|回到原位/);
+        await page.mouse.move(2, 2);
+        await page.locator(".set-hint").waitFor({ state: "hidden" });
+      }
       const y = await page.evaluate(() => document.scrollingElement.scrollTop);
       await opt(w.back).click();
       assert.match(await opt(w.back).getAttribute("class"), /\bon\b/);

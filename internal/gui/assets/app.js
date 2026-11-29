@@ -7026,6 +7026,13 @@ function segs(items, current, onPick) {
   segsDue.push([box, (place) => (key = place || key)]);
   return box;
 }
+// segsSay: a picker whose i-th option does what words[i] says. Its row's
+// line says the picked one's, and resting on the row shows that line in a
+// card (settingshints.js), so pointing at another option showed the picked
+// one's words, not its own (coldin04 on X). The card says the words of
+// the option pointed at or focused in place of the line, or leaves the
+// line out for one with none.
+const segsSay = (box, w) => ([...box.children].forEach((b, i) => b.dataset.say = w[i] || ""), box);
 // controls placed and slid together once in the page (#5310)
 const segsDue = [];
 function segsFlush() {
@@ -12731,12 +12738,12 @@ function renderRouting(p) {
     u.title = t("Made when the provider is saved; Cancel drops it");
     return u;
   };
-  const rHint = el("div", "hint expl"), rUnsaved = unsaved();
+  const rHint = el("div", "hint expl"), rUnsaved = unsaved(), rSay = (r) => (ROUTINGS.includes(r) ? t(r[2]) : r[2]) + own(r[0]);
   // In turn drawn under its words, as Stays has it
   const rFig = el("div", "rot-wrap"), drawFig = () => drawRotFig(rFig, routingNow() === "rotate", affinityNow());
   const drawRouting = () => {
     const cur = routingsOf(p).find(([id]) => id === routingNow()) || ROUTINGS[0];
-    rHint.textContent = (ROUTINGS.includes(cur) ? t(cur[2]) : cur[2]) + own(cur[0]);
+    rHint.textContent = rSay(cur);
     drawFig();
     rUnsaved.hidden = routingNow() === (p.routing || "");
     // in turn and by weight go round already
@@ -12744,7 +12751,8 @@ function renderRouting(p) {
     // each key's or account's weight shows beside it while by weight
     for (const l of document.querySelectorAll(".accts")) if (l.dataset.provider === p.id) l.classList.toggle("weighted", routingNow() === "weight"), l.onrouting?.();
   };
-  const rPick = routingSegs(routingsOf(p).map(([id, name, , js]) => [id, ROUTINGS.some((r) => r[0] === id) ? t(name) : name, , js]), routingNow(), (routing) => { draft.routing = routing; drawRouting(); });
+  // pointed at, each routing says its own words (coldin04 on X)
+  const rPick = segsSay(routingSegs(routingsOf(p).map(([id, name, , js]) => [id, ROUTINGS.some((r) => r[0] === id) ? t(name) : name, , js]), routingNow(), (routing) => { draft.routing = routing; drawRouting(); }), routingsOf(p).map(rSay));
   const rRow = el("div", "route-pick");
   rRow.append(rPick, rUnsaved);
   const rWrap = el("div", "fld");
@@ -12754,7 +12762,7 @@ function renderRouting(p) {
     kHint.textContent = t(SINKS[sinkNow() ? 1 : 0][2]);
     kUnsaved.hidden = sinkNow() === !!p.sink;
   };
-  const kPick = segs(SINKS.map(([on, name]) => [on ? "sink" : "", t(name)]), sinkNow() ? "sink" : "", (v) => { draft.sink = v === "sink"; drawSink(); });
+  const kPick = segsSay(segs(SINKS.map(([on, name]) => [on ? "sink" : "", t(name)]), sinkNow() ? "sink" : "", (v) => { draft.sink = v === "sink"; drawSink(); }), SINKS.map((x) => t(x[2])));
   kPick.classList.add("sink-pick");
   const kRow = el("div", "route-pick");
   kRow.append(kPick, kUnsaved);
@@ -12767,7 +12775,7 @@ function renderRouting(p) {
     sUnsaved.hidden = affinityNow() === (p.affinity || "");
     drawFig();
   };
-  const sPick = segs(STAYS.map(([id, name]) => [id, t(name)]), affinityNow(), (affinity) => { draft.affinity = affinity; drawStays(); });
+  const sPick = segsSay(segs(STAYS.map(([id, name]) => [id, t(name)]), affinityNow(), (affinity) => { draft.affinity = affinity; drawStays(); }), STAYS.map((x) => t(x[2])));
   const sRow = el("div", "route-pick");
   sRow.append(sPick, sUnsaved);
   const sWrap = el("div", "fld");
@@ -20504,14 +20512,14 @@ function renderSettings() {
       (v) => savePrefs({ ...keep, gpuRendering: (v === "on") === gpu.auto ? null : v === "on" })));
   }
   // the display kept on too (#975)
-  $("#keepAwakeSegs").replaceChildren(segs([["off", t("Off")], ["on", t("On")], ["display", t("Screen on too")]],
-    !s.keepAwake ? "off" : s.keepAwakeDisplay ? "display" : "on",
-    (v) => savePrefs({ ...keep, keepAwake: v !== "off", keepAwakeDisplay: v === "display" })));
   // its line says what it does, index.html's data-on or data-display;
   // data-en keeps it on a language change
-  const awakeSub = $("#keepAwakeRow .sub");
-  awakeSub.dataset.en = awakeSub.dataset[s.keepAwake && s.keepAwakeDisplay ? "display" : "on"];
-  awakeSub.textContent = t(awakeSub.dataset.en);
+  const awakeSub = $("#keepAwakeRow .sub"), aw = awakeSub.dataset;
+  aw.en = aw[s.keepAwake && s.keepAwakeDisplay ? "display" : "on"];
+  awakeSub.textContent = t(aw.en);
+  $("#keepAwakeSegs").replaceChildren(segsSay(segs([["off", t("Off")], ["on", t("On")], ["display", t("Screen on too")]],
+    !s.keepAwake ? "off" : s.keepAwakeDisplay ? "display" : "on",
+    (v) => savePrefs({ ...keep, keepAwake: v !== "off", keepAwakeDisplay: v === "display" })), [t(aw.on), t(aw.on), t(aw.display)]));
   // the gateway paused (me2seeks on X): agents disconnected and nothing
   // listening, without quitting magpie (gatewaypause.go)
   $("#gatewayPauseSegs").replaceChildren(segs([["on", t("On")], ["paused", t("Paused")]], s.gatewayPaused ? "paused" : "on",
@@ -20646,17 +20654,17 @@ function renderSettings() {
   // feed. It holds for the version row's Check too, so it stays lit with
   // automatic updates off.
   const uc = ["stable", "daily"].includes(s.updateChannel) ? s.updateChannel : "every";
-  row(t("Update channel"), t(uc === "stable" ? "One version a week, out for three days first, and urgent fixes at once. What's new lists every change since yours"
-    : uc === "daily" ? "One version a day, the newest that passed its tests, and urgent fixes at once. What's new lists every change since yours" : "Every version as soon as it is out"), "",
-    segs([["every", t("Every version")], ["daily", t("Daily")], ["stable", t("Stable")]], uc,
-      (v) => savePrefs({ ...keep, updateChannel: v === "every" ? "" : v }))).classList.add("update-channel-row");
+  // pointed at, each channel says its own words (coldin04 on X)
+  const ucSay = [t("Every version as soon as it is out"), t("One version a day, the newest that passed its tests, and urgent fixes at once. What's new lists every change since yours"), t("One version a week, out for three days first, and urgent fixes at once. What's new lists every change since yours")];
+  row(t("Update channel"), ucSay[{ daily: 1, stable: 2 }[uc] | 0], "",
+    segsSay(segs([["every", t("Every version")], ["daily", t("Daily")], ["stable", t("Stable")]], uc,
+      (v) => savePrefs({ ...keep, updateChannel: v === "every" ? "" : v })), ucSay)).classList.add("update-channel-row");
   // whether a newer version found is downloaded at once, or only said to
   // be out and downloaded on a click (#2296): a metered network or a
   // proxy billed by traffic. It holds for the version row's Check too.
-  row(t("Download updates automatically"), s.noAutoDownload
-    ? t("Off: a newer version is only shown, with its size; it downloads when you click Download update. For metered networks and proxies billed by traffic")
-    : t("Downloads a newer version as soon as it is found. Turn off on a metered network or a proxy billed by traffic"), "",
-    segsOO(!s.noAutoDownload, (v) => savePrefs({ ...keep, noAutoDownload: !v }))).classList.add("update-download-row");
+  const dlSay = [t("Off: a newer version is only shown, with its size; it downloads when you click Download update. For metered networks and proxies billed by traffic"), t("Downloads a newer version as soon as it is found. Turn off on a metered network or a proxy billed by traffic")];
+  row(t("Download updates automatically"), dlSay[+!s.noAutoDownload], "",
+    segsSay(segsOO(!s.noAutoDownload, (v) => savePrefs({ ...keep, noAutoDownload: !v })), dlSay)).classList.add("update-download-row");
   row(t("Restart automatically"), s.noAutoUpdate ? t("While automatic updates are on") : t("Once an update is downloaded, restarts into it without cutting off an agent's request"), "",
     segsOO(s.autoRestart, (v) => savePrefs({ ...keep, autoRestart: v }))).classList.add("update-restart-row", ...(s.noAutoUpdate ? ["off"] : []));
   const mr = row(t("Download source"), "", "");
@@ -20871,10 +20879,11 @@ async function renderSync(v) {
     // how often it syncs by itself, or never: a free 坚果云 account is
     // allowed only so many requests (#847)
     const every = v.auto ?? 3;
-    row(t("Sync by itself"), every ? t("Every {n} minutes while magpie runs", { n: every }) : t("Off: only Sync now syncs"),
-      segs([[0, t("Off")], [3, t("3 min")], [15, t("15 min")], [30, t("30 min")], [60, t("1 hour")]], every, async (m) => {
+    const autoSay = (n) => n ? t("Every {n} minutes while magpie runs", { n }) : t("Off: only Sync now syncs");
+    row(t("Sync by itself"), autoSay(every),
+      segsSay(segs([[0, t("Off")], [3, t("3 min")], [15, t("15 min")], [30, t("30 min")], [60, t("1 hour")]], every, async (m) => {
         renderSync(await api("davsync/auto", { minutes: m || -1 }).catch((x) => ({ ...v, error: x.message })));
-      }));
+      }), [0, 3, 15, 30, 60].map(autoSay)));
     // following the server (Ramon317317 on X)
     const follows = !!v.followServer;
     row(t("This computer"), follows
@@ -21285,9 +21294,13 @@ function renderPluginProxy(s, keep) {
   ]) {
     const v = (s[key] || "").trim();
     const cur = !v ? "auto" : v === "direct" ? "off" : v.startsWith("@") ? "saved" : "custom";
-    $("#" + key + "Sub").textContent = sub({ proxy: v.startsWith("@") ? savedProxyName(v) : proxyDisplay(v) })[cur === "auto" ? 0 : cur === "off" ? 1 : 2];
+    // each mode's own line, pointed at: Custom's with the address last
+    // set, if there is one, Saved's with the proxy it picks
+    const c = cur === "custom" ? v : (s[key + "Custom"] || "").trim(), w = (proxy) => sub({ proxy });
+    const said = { auto: w()[0], off: w()[1], custom: c && w(proxyDisplay(c))[2], saved: w(savedProxyName(cur === "saved" ? v : firstSavedRef()))[2] };
+    $("#" + key + "Sub").textContent = said[cur];
     proxyRow(s, keep, {
-      key, box: $("#" + key + "Segs"), cur, state,
+      key, box: $("#" + key + "Segs"), cur, state, said,
       modes: withSavedMode([["auto", t("Same as above")], ["off", t("Direct")], ["custom", t("Custom")]], cur === "saved"),
       again: () => renderPluginProxy(s, keep),
     });
@@ -21360,6 +21373,7 @@ function proxyRow(s, keep, o) {
   }
   if (mode === "saved") row.append(savedProxyButton(s[o.key], (v) => savePrefs({ ...keep, [o.key]: v })));
   const modes = segs(o.modes, mode, pick);
+  o.said && segsSay(modes, o.modes.map(([id]) => o.said[id]));
   // WebKit doesn't focus clicked buttons
   modes.onpointerdown = () => { picking = true; };
   for (const button of modes.querySelectorAll("button")) button.onblur = saveOnLeave;

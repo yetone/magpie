@@ -5,7 +5,10 @@
 // reaching it, shows them here in a card under the row's name, over the
 // page, so no row moves. The rows: Settings', a provider editor's fields
 // and the Settings rows it holds, and any .hint-row (Routing groups'
-// settings). The card takes no pointer: a click goes to what is under it.
+// settings). A picker whose options each say what they do (segsSay in
+// app.js) has the card say the option pointed at or focused, in place of
+// the row's line, which says the picked one's (coldin04 on X). The card
+// takes no pointer: a click goes to what is under it.
 // It goes when the pointer or focus leaves the row, the page scrolls, a key
 // is pressed or the row is drawn again. Imported by app.js at start.
 const ROWS = "#view-settings .row.pref, .editor.roomy .row.pref, .editor.roomy .fld, .hint-row";
@@ -14,6 +17,10 @@ const card = el("div", "set-hint");
 card.setAttribute("aria-hidden", "true"); // a screen reader reads the lines in the row
 document.body.append(card);
 let row = null, wait = 0, px = -1; // px: the pointer's x, -1 when focus brought the card
+// over: a picker's option the pointer is on, whose own words (segsSay)
+// the card says in place of its line's, the picked one's (coldin04 on X);
+// x0: where the card starts, kept as the pointer moves along the options
+let over = null, x0 = -1;
 
 // a line holding a link or a control is one to use, so it stays in sight
 const acts = (root) => {
@@ -37,10 +44,15 @@ function hide() {
   card.classList.remove("on");
   card.hidden = true;
 }
-function show(r, ptr) {
+function show(r, ptr, again) {
   const subs = r.isConnected && !r.closest("[hidden]") ? hints(r) : [];
   if (!subs.length) return hide();
-  card.replaceChildren(...subs.map((s) => el("p", "", s.textContent.trim())));
+  // an option's own words (segsSay) in place of the row's line, the
+  // picked one's; one with none leaves the line out
+  const o = ptr ? over : document.activeElement?.closest?.(".opt[data-say]");
+  const says = subs.map((s, i) => !i && o && r.contains(o) ? o.dataset.say : s.textContent.trim()).filter(Boolean);
+  if (!says.length) return hide();
+  card.replaceChildren(...says.map((s) => el("p", "", s)));
   card.hidden = false;
   // a .who the editor lays out as display: contents has no box of its own: its name's stands for it
   const lead = r.querySelector(":scope > .who, :scope > .txt") || r;
@@ -50,12 +62,13 @@ function show(r, ptr) {
   // the card's text, not its edge, lines up with the name
   const pad = at === r ? 0 : parseFloat(getComputedStyle(card).paddingLeft) || 0;
   // asked by the pointer, it starts there
-  const left = Math.max(16, Math.min(ptr && px >= 0 ? px - 12 : who.left - pad, innerWidth - 16 - w));
+  if (!again) x0 = ptr && px >= 0 ? px : -1;
+  const left = Math.max(16, Math.min(x0 >= 0 ? x0 - 12 : who.left - pad, innerWidth - 16 - w));
   // under the row, or over it where the window ends first
   const top = box.bottom + 4 + h <= innerHeight - 8 ? box.bottom + 4 : Math.max(8, box.top - 4 - h);
   card.style.left = left + "px";
   card.style.top = top + "px";
-  card.style.transformOrigin = (top < box.top ? "bottom " : "top ") + Math.round(Math.min(Math.max((ptr && px >= 0 ? px : who.left) - left, 0), w)) + "px";
+  card.style.transformOrigin = (top < box.top ? "bottom " : "top ") + Math.round(Math.min(Math.max((x0 >= 0 ? x0 : who.left) - left, 0), w)) + "px";
   requestAnimationFrame(() => row === r && card.classList.add("on"));
 }
 function point(r, now) {
@@ -75,14 +88,28 @@ function rowOf(n) {
   return n.closest(ROWS);
 }
 document.addEventListener("pointermove", (e) => { px = e.clientX; }, { passive: true });
-document.addEventListener("pointerover", (e) => { if (e.pointerType !== "touch") { px = e.clientX; point(rowOf(e.target)); } });
+document.addEventListener("pointerover", (e) => {
+  if (e.pointerType === "touch") return;
+  px = e.clientX;
+  // between two options, on their picker's own edge, the last one holds
+  const was = over, r = rowOf(e.target), o = e.target.closest?.(".opt[data-say]");
+  if (o || !e.target.closest?.(".segs")) over = o || null;
+  // the card up already says the option now pointed at
+  if (r && r === row && over !== was && !card.hidden) show(r, true, true);
+  else point(r);
+});
 // the pointer gone from the window
 document.addEventListener("pointerout", (e) => !e.relatedTarget && hide());
 document.addEventListener("pointerdown", () => hide(), true);
 document.addEventListener("focusin", (e) => {
   let key = true;
   try { key = e.target.matches(":focus-visible"); } catch {} // Safari before 15.4
-  if (key) { px = -1; point(rowOf(e.target), true); }
+  if (!key) return;
+  px = -1;
+  // along a picker's options by key, the card says each one's words
+  const r = rowOf(e.target);
+  if (r && r === row && !card.hidden) show(r, false, true);
+  else point(r, true);
 });
 document.addEventListener("focusout", (e) => {
   if (!rowOf(e.relatedTarget) || rowOf(e.relatedTarget) !== row) hide();

@@ -82,13 +82,14 @@ function autoBackupRows(v) {
     // the sign-ins (qianxunji, curtinp118 on Discord): off unless picked,
     // and sealed with a passphrase asked for the first time
     const asking = autoBackupPhrase && !v.signIns;
-    row(t("Sign-ins in backups"), v.signIns ? t("Subscription accounts and plugin sign-ins, sealed with the passphrase set here")
-      : t("Off: after a restore on another computer, sign in again"),
-    segs([["off", t("Off")], ["on", t("On")]], v.signIns || asking ? "on" : "off", (x) => {
+    const said = [t("Off: after a restore on another computer, sign in again"), t("Subscription accounts and plugin sign-ins, sealed with the passphrase set here")];
+    const pick = segs([["off", t("Off")], ["on", t("On")]], v.signIns || asking ? "on" : "off", (x) => {
       if (x === "on" && !v.passphrase) { autoBackupPhrase = true; renderSync(); return; }
       autoBackupPhrase = false;
       autoBackupDo("set", { signIns: x === "on" });
-    }));
+    });
+    // pointed at, Off and On each say their own (coldin04 on X)
+    row(t("Sign-ins in backups"), said[v.signIns ? 1 : 0], segsSay(pick, said));
     if (asking) rows.push(autoBackupPhraseForm());
   }
   if (on || v.backups?.length) {

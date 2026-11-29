@@ -5,7 +5,7 @@
 
 window.currencyPrefs = function currencyPrefs(s, keep) {
   const two = CURRENCIES.slice(0, 2).map(([id, name]) => [id, t(name)]);
-  $("#currencySegs").replaceChildren(segs(CURRENCIES.map(([id, name]) => [id, t(name)]), s.currency || "usd", (v) => savePrefs({ ...keep, currency: v })));
+  const pick = segs(CURRENCIES.map(([id, name]) => [id, t(name)]), s.currency || "usd", (v) => savePrefs({ ...keep, currency: v }));
   // "provider": each provider's costs in what it sells in, every sum in
   // Totals in (onkashiko on X)
   $("#totalCurrencyRow").hidden = s.currency !== "provider";
@@ -17,7 +17,10 @@ window.currencyPrefs = function currencyPrefs(s, keep) {
   if (s.trayCurrency) $("#usageMore").open = true;
   window.timeZonePref ? timeZonePref(s, keep) : import("./timezone.js").then(() => timeZonePref(s, keep), () => {});
   const rate = s.fx?.rate, sub = $("#currencySub");
-  sub.textContent = s.currency === "provider" ? t("Each provider's costs in what it sells in: yuan for DeepSeek, Kimi, Zhipu and other Chinese vendors, dollars for the rest")
+  const said = (id) => id === "provider" ? t("Each provider's costs in what it sells in: yuan for DeepSeek, Kimi, Zhipu and other Chinese vendors, dollars for the rest")
     : t("What a cost — the Usage page's, the tray panel's, the TUI's and the CLI's — is shown as; a vendor's own balance, already in its own currency, is never converted");
+  sub.textContent = said(s.currency);
+  // pointed at, each currency says its own (coldin04 on X)
+  $("#currencySegs").replaceChildren(segsSay(pick, CURRENCIES.map(([id]) => said(id))));
   sub.title = rate ? t("1 USD = {rate} CNY{when}", { rate: rate.toFixed(2), when: s.fx.at ? " · " + (s.fx.stale ? t("last fetched {when}", { when: syncWhen(s.fx.at) }) : t("fetched {when}", { when: syncWhen(s.fx.at) })) : "" }) : "";
 };
