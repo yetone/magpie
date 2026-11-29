@@ -5254,6 +5254,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			continue
 		}
 		watched.attempt(call, try, c.p.ID, sent, hw, capture)
+		if hw.stream && hw.failure != 0 && !hw.passing && !hw.refused && !c.p.PassesErrors() &&
+			streamEffortRefused(hw.failure, hw.errBody(), wentAt) && !s.turnedAway(c.p, c.model, wentAt, call.To) {
+			// A refusal of none can be an error event inside a 200 stream
+			// (#4311), after the HTTP retry path returned. Nothing reached
+			// the client, so learn the refusal and ask this one at its
+			// lowest level, as for an HTTP 400. The learned mark bounds
+			// the retry even when the next stream refuses that level too.
+			refused := offRefused(c.model)
+			if otherOffNamed[wentAt].Match(hw.errBody()) {
+				refused = levelRefused(c.model, wentAt)
+			}
+			s.markUnfit(c.p.ID, refused, call.To)
+			try.Fail = failEffort
+			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+			i--
+			continue
+		}
 		if last && len(briefLeft) > 0 && hw.failed() && !hw.refused && !hw.turnedAway && hw.mayAskAgain() &&
 			!routedThere(hw.header) {
 			// the last one asked failed for something of its own, not
@@ -7751,6 +7768,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	if asked != "" && effort != asked {
 		body = withBodyEffort(proto, body, effort)
+		// A learned refusal refitted this relayed try too: log the level
+		// that leaves, as a translated retry does (noteWireEffort).
+		if at, _ := r.Context().Value(wireAtKey{}).(*wireAt); at != nil {
+			at.effort, at.set = effort, true
+		}
 	}
 	path := upstreamPath(p, proto, upstream)
 	if proto == provider.Responses && unaryCompact(r) && !byTrigger {
@@ -9268,7 +9290,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			r := *req
 			r.Effort, req = "", &r
 		}
-		if offEffort(req.Effort) && !s.fits(p.ID, offRefused(model), to) {
+		if offEffort(req.Effort) && s.turnedAway(p, model, req.Effort, to) {
 			r := *req
 			r.Effort, req = onEffort(p, model), &r
 		}
@@ -11926,6 +11948,26 @@ func unforced(req *Request) *Request {
 // takes, as one refusing "none" does: Command Code's `expected one of
 // "low"|"medium"|"high"|"xhigh"|"max"`.
 var effortLevelsNamed = lazyre.New(`(?i)\blow\b\W+(?:medium|high)\b`)
+
+// streamEffortRefused is a held stream's refusal of this off level, not an
+// account failure that happens to name the same levels. Some relays name
+// no status, so streamStatus's default 502 is allowed only without one.
+func streamEffortRefused(status int, body []byte, effort string) bool {
+	if !offEffort(effort) || status != http.StatusBadRequest && status != http.StatusBadGateway || !effortLevelsNamed.Match(body) {
+		return false
+	}
+	if named := namedStatusOf(body); named != 0 && named != http.StatusBadRequest {
+		return false
+	}
+	level := noneQuoted
+	if effort == "minimal" {
+		level = otherOffNamed["none"]
+	}
+	return streamEffortDenied.Match(body) && (reasoningLevelNamed.Match(body) || level.Match(body))
+}
+
+var streamEffortDenied = lazyre.New(`(?i)\b(?:unsupported|invalid)\b|\bnot supported\b|\bexpected one of\b`)
+var reasoningLevelNamed = lazyre.New(`(?i)\breasoning[_. -]*effort\b|\bthinking[_. -]*(?:level|mode)\b`)
 
 // otherOffNamed is, for one level of reasoning off, the other named in an
 // error: one refusing that level and listing the other among those taken

@@ -252,8 +252,23 @@ one, matched on the error body (`effortRequired`, on Chat and Responses,
 forwarded or translated; `TestEffortRequiredRefusalAskedAgainAtLow`), or
 turns none or minimal away in `alwaysThinks`' words, which name no levels
 (`needsReasoning`: Kimi Code's K3.1 Pro on Chat, #3739,
-`TestKimiChatThinkingOffRefused`), then at the model's lowest from the start; any
-other 400 goes back as it came (`TestOtherBadRequestNotAskedAgainAtLow`). A session on Codex's
+`TestKimiChatThinkingOffRefused`), then at the model's lowest from the start.
+A held stream gets the same retry when an error event inside its HTTP 200
+refuses none or minimal and names the levels taken, before anything
+reaches the client (#4311, `streamEffortRefused`). The error has to name
+the reasoning level or the refused off value and say it is unsupported or
+invalid, with a 400 or no status of its own (a relay's untyped error reads
+as 502 in `streamStatus`); a declared authentication, rate or server
+failure keeps its own handling even when it quotes the same levels. The
+refusal is remembered for that provider, model and upstream protocol, so
+the retry happens once, even if low is refused too. When the error takes
+the other off value, only the refused one is remembered, and the retry's
+record names the level sent. Text or a tool call already delivered, a
+higher effort, an error naming no levels, and the provider's `errors=pass`
+keep the reply as it came (`TestStreamEffortRefusalRetriesBeforeContent`,
+`TestStreamEffortRefusalRetryBoundaries`,
+`TestStreamOtherFailuresDoNotLearnEffort`).
+Any other 400 goes back as it came (`TestOtherBadRequestNotAskedAgainAtLow`). A session on Codex's
 own model sends them to ChatGPT as Codex sent them, whatever the config says
 (`TestCodexAppSideTurnsStayWithAnOwnModelSession`); so does a session model
 magpie can't serve now (turned off, gone, held from the caller's key). Summaries use
