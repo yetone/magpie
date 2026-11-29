@@ -2,10 +2,12 @@ package gateway
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -28,7 +30,7 @@ import (
 // whether the calling key may use one of p's models (keyAllows): the
 // advisor's model is the client's to name, and the vendor runs it on the
 // user's account, so a key held to some models is held here too.
-func advisorTools(body []byte, p provider.Provider, upstream string, wires map[string]string, allowed func(model string) bool) []byte {
+func advisorTools(r *http.Request, body []byte, p provider.Provider, upstream string, wires map[string]string, allowed func(model string) bool) []byte {
 	if !bodyHas(body, `"advisor_`) {
 		return body
 	}
@@ -53,8 +55,9 @@ func advisorTools(body []byte, p provider.Provider, upstream string, wires map[s
 			continue
 		}
 		json.Unmarshal(t["model"], &model)
-		name, ok := advisorModel(p, model, wires)
-		if ok && allowed != nil && !allowed(advisorKeyModel(model)) {
+		id := advisorNamed(r, model)
+		name, ok := advisorModel(p, id, wires)
+		if ok && allowed != nil && !allowed(advisorKeyModel(id)) {
 			ok = false
 		}
 		if !claude || !ok {
@@ -109,11 +112,51 @@ func advisorID(model string) string {
 	return provider.CanonicalRef(unflat(model))
 }
 
+// advisorNamed resolves the advisor's agent alias, effort and context mark
+// before checking whether the upstream or magpie can serve it. Claude
+// Desktop can send its own tier id before restarting into its pick.
+func advisorNamed(r *http.Request, raw string) string {
+	m, _ := askedAt(advisorID(raw))
+	id := m
+	if id == "" {
+		return ""
+	}
+	id = unprefixed(id)
+	agent := ""
+	if r != nil {
+		agent = agentOf(r)
+		ua := r.Header.Get("User-Agent")
+		if agent != "claude-desktop" && pathAgent(r) == "" && !strings.HasPrefix(callerKey(r), Token+"-") &&
+			desktopCodeTab.MatchString(ua) {
+			agent = "claude-desktop"
+		}
+	}
+	if agent == "claude-desktop" && claudeOwnID(id) {
+		if pick := DesktopTiers()[claudeTier(id)]; pick != "" {
+			id = advisorID(pick)
+		}
+	}
+	if inner, e := askedAt(id); e != "" {
+		id = inner
+	}
+	id = unprefixed(id)
+	if sid, ok := provider.AutoStandInFor(agent, provider.CanonicalRef(id)); ok {
+		id = sid
+	}
+	return provider.CanonicalRef(id)
+}
+
+// desktopCodeTab is the User-Agent of the Claude Code that Claude
+// Desktop's Code tab runs: its entrypoint was claude-desktop and is
+// claude-desktop-3p now ("claude-cli/2.1.295 (external,
+// claude-desktop-3p, agent-sdk/0.3.295)").
+var desktopCodeTab = lazyre.New(`^claude-cli/\S+ \(external, claude-desktop(?:-3p)?[,)]`)
+
 // advisorKeyModel is the model id a key's models are checked against for
 // an advisor named model: magpie's model id when it names one, else the
 // bare id as it was sent.
 func advisorKeyModel(model string) string {
-	model = advisorID(model)
+	model = advisorNamed(nil, model)
 	if _, m, ok := provider.Resolve(model); ok && !provider.IsGroupRef(model) {
 		return m
 	}
@@ -124,7 +167,7 @@ func advisorKeyModel(model string) string {
 // whether p can run it: one of p's models, by magpie's id, or a Claude
 // model's own id that names no provider.
 func advisorModel(p provider.Provider, model string, wires map[string]string) (string, bool) {
-	model = advisorID(model)
+	model = advisorNamed(nil, model)
 	if model == "" {
 		return "", false
 	}
