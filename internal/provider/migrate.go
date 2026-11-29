@@ -564,7 +564,13 @@ var (
 		// a git one is reinstalled from its own repository, where a bare
 		// name would replace either with <pkg>@latest
 		found, older := pkg, false
-		for _, e := range plugin.Load().Plugins {
+		// a list that can't be read is unknown: added to as empty, it
+		// was saved with this plugin alone, the user's others gone (#8183)
+		l, err := plugin.LoadNow()
+		if err != nil {
+			return err
+		}
+		for _, e := range l.Plugins {
 			if plugin.PackageName(e.Spec) != pkg {
 				continue
 			}
@@ -584,7 +590,6 @@ var (
 			found, older = e.Spec, !plugin.IsGit(e.Spec)
 			break
 		}
-		var err error
 		if older {
 			// npm's newest, which bun says why it won't install (a
 			// minimumReleaseAge), where bun's own latest is an older
@@ -671,7 +676,10 @@ func Adopt(ctx context.Context, id string) error {
 	if Moved(id) {
 		return nil
 	}
-	had := pluginListed(mv.pkg)
+	had, err := pluginListed(mv.pkg)
+	if err != nil {
+		return err
+	}
 	if err := installPlugin(ctx, mv.pkg, mv.min); err != nil {
 		return installFailed(mv.pkg, err)
 	}
@@ -711,7 +719,10 @@ func move(ctx context.Context, id string, mv *mover) (err error) {
 	if len(accts) == 0 {
 		return fmt.Errorf("no %s account to move", id)
 	}
-	had := pluginListed(mv.pkg)
+	had, err := pluginListed(mv.pkg)
+	if err != nil {
+		return err
+	}
 	// the user's own accounts: a package withdrawn for anyone new is
 	// still theirs (plugin.KeepWithdrawn)
 	if err := installPlugin(plugin.KeepWithdrawn(ctx), mv.pkg, mv.min); err != nil {
@@ -797,9 +808,15 @@ func refused(u *plugin.Usage) bool {
 	return u != nil && (u.SignIn == "expired" || u.SignIn == "" && signInGone.MatchString(u.Error))
 }
 
-// pluginListed is whether the package is in the plugin list already.
-func pluginListed(pkg string) bool {
-	return slices.ContainsFunc(plugin.Load().Plugins, func(e plugin.Entry) bool { return plugin.PackageName(e.Spec) == pkg })
+// pluginListed is whether the package is in the plugin list already, an
+// error when the list can't be read: taken as not, a failed move removed
+// the user's own plugin as one it had installed.
+func pluginListed(pkg string) (bool, error) {
+	l, err := plugin.LoadNow()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(l.Plugins, func(e plugin.Entry) bool { return plugin.PackageName(e.Spec) == pkg }), nil
 }
 
 // keepOrder lists the accounts moved as the built-in had them: the one in

@@ -41,8 +41,8 @@ func TestHandOver(t *testing.T) {
 	if err := RemovePlugin(ctx, abs); err != nil {
 		t.Fatal(err)
 	}
-	if out := HandOver(ctx, true); len(out) != 0 || Moved("fakeco") || pluginListed(abs) {
-		t.Fatalf("plugin removed: %v, moved %v, listed %v", out, Moved("fakeco"), pluginListed(abs))
+	if out := HandOver(ctx, true); len(out) != 0 || Moved("fakeco") || isListed(t, abs) {
+		t.Fatalf("plugin removed: %v, moved %v, listed %v", out, Moved("fakeco"), isListed(t, abs))
 	}
 	if _, err := plugin.Add(ctx, abs); err != nil {
 		t.Fatal(err)

@@ -29,7 +29,7 @@ func fakePlugin(t *testing.T) (context.Context, string, *int) {
 	installs := 0
 	installPlugin = func(ctx context.Context, pkg, _ string) error {
 		installs++
-		if pluginListed(pkg) {
+		if isListed(t, pkg) {
 			return nil
 		}
 		_, err := plugin.Add(ctx, pkg)
@@ -71,7 +71,7 @@ func TestMoveTidiesItsPlugin(t *testing.T) {
 	if err := Move(ctx, "fakeco"); err == nil || !strings.Contains(err.Error(), "won't keep") {
 		t.Fatalf("Move with a sign-in the plugin won't keep = %v", err)
 	}
-	if pluginListed(abs) {
+	if isListed(t, abs) {
 		t.Fatal("a failed move left the plugin it installed")
 	}
 	if s := fakeSaved(t); fakeToken(s["a@fake"]) != "r-a" {
@@ -82,8 +82,8 @@ func TestMoveTidiesItsPlugin(t *testing.T) {
 	if err := Move(ctx, "fakeco"); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := MigrationOf("fakeco"); !m.Installed || !pluginListed(abs) {
-		t.Fatalf("after moving: installed %v, listed %v", m.Installed, pluginListed(abs))
+	if m, _ := MigrationOf("fakeco"); !m.Installed || !isListed(t, abs) {
+		t.Fatalf("after moving: installed %v, listed %v", m.Installed, isListed(t, abs))
 	}
 	if err := RemovePlugin(ctx, abs); err != nil {
 		t.Fatal(err)
@@ -96,16 +96,16 @@ func TestMoveTidiesItsPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	setFakeLogins(t, fakeLogin("a@fake", "r-a", true, true), fakeLogin("n@fake", "r-noimport", false, true))
-	if err := Move(ctx, "fakeco"); err == nil || !pluginListed(abs) {
-		t.Fatalf("a failed move onto the user's plugin: %v, listed %v", err, pluginListed(abs))
+	if err := Move(ctx, "fakeco"); err == nil || !isListed(t, abs) {
+		t.Fatalf("a failed move onto the user's plugin: %v, listed %v", err, isListed(t, abs))
 	}
 	setFakeLogins(t, fakeLogin("a@fake", "r-a", true, true))
 	os.Remove(migrationsPath())
 	if err := Move(ctx, "fakeco"); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := MigrationOf("fakeco"); m.Installed || !pluginListed(abs) {
-		t.Fatalf("moved onto the user's plugin: installed %v, listed %v", m.Installed, pluginListed(abs))
+	if m, _ := MigrationOf("fakeco"); m.Installed || !isListed(t, abs) {
+		t.Fatalf("moved onto the user's plugin: installed %v, listed %v", m.Installed, isListed(t, abs))
 	}
 }
 
@@ -144,13 +144,13 @@ func TestNoWayBack(t *testing.T) {
 	if err := RemovePlugin(ctx, abs); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := MigrationOf("fakeco"); m.State != MoveRemoved || Moved("fakeco") || pluginListed(abs) || len(m.Accounts) != 1 {
-		t.Fatalf("plugin removed: %+v, listed %v", m, pluginListed(abs))
+	if m, _ := MigrationOf("fakeco"); m.State != MoveRemoved || Moved("fakeco") || isListed(t, abs) || len(m.Accounts) != 1 {
+		t.Fatalf("plugin removed: %+v, listed %v", m, isListed(t, abs))
 	}
 	signedIn("plugin removed")
 	was := *installs
 	keepMovedCurrent(ctx)
-	if errs := MoveRetiring(ctx); len(errs) != 0 || *installs != was || pluginListed(abs) {
+	if errs := MoveRetiring(ctx); len(errs) != 0 || *installs != was || isListed(t, abs) {
 		t.Fatalf("magpie put back a plugin the user removed: %v, %d installs", errs, *installs-was)
 	}
 
@@ -169,7 +169,7 @@ func TestNoWayBack(t *testing.T) {
 	if err := RemovePlugin(ctx, abs); err != nil {
 		t.Fatal(err)
 	}
-	if err := Adopt(ctx, "fakeco"); err != nil || !Moved("fakeco") || !pluginListed(abs) {
+	if err := Adopt(ctx, "fakeco"); err != nil || !Moved("fakeco") || !isListed(t, abs) {
 		t.Fatalf("adopted after removing: %v, moved %v", err, Moved("fakeco"))
 	}
 	if m, _ := MigrationOf("fakeco"); len(m.Accounts) != 1 || !m.Installed {
@@ -277,8 +277,8 @@ func TestAdoptBeforeSigningIn(t *testing.T) {
 	if err := Adopt(ctx, "fakeco"); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := MigrationOf("fakeco"); m.State != MovePlugin || !m.Installed || !pluginListed(abs) || *installs != 1 {
-		t.Fatalf("adopted: %+v, listed %v, %d installs", m, pluginListed(abs), *installs)
+	if m, _ := MigrationOf("fakeco"); m.State != MovePlugin || !m.Installed || !isListed(t, abs) || *installs != 1 {
+		t.Fatalf("adopted: %+v, listed %v, %d installs", m, isListed(t, abs), *installs)
 	}
 	if PluginID("fakeco") != "fakeco" {
 		t.Fatalf("the plugin's provider is %s", PluginID("fakeco"))

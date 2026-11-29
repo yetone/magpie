@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"maps"
 	"os"
@@ -187,34 +188,70 @@ var pluginsList struct {
 	list List
 }
 
-// list is plugins.json, read now. What it gives is shared and must not be
-// changed; Load gives the mutable copy.
+// list is plugins.json, read now, with no plugins when it can't be read:
+// what it gives is for a reader, and shared, never to be changed. Load
+// gives the mutable copy, and LoadNow the one a change is made from.
 func list() List {
+	l, _ := readList()
+	return l
+}
+
+// readListFile is lastgood.Read; a test makes one read of the list fail,
+// as a read can that the write after it doesn't (too many files open).
+var readListFile = lastgood.Read
+
+// readList is plugins.json, read now: no plugins when it isn't there, an
+// error when it is and can't be read (neither it nor its .bak, #1505).
+func readList() (List, error) {
 	path := listPath()
 	// one a crash left all zero (#1505) is its last good generation: the
 	// plugins installed are unknown, never none
-	b, err := lastgood.Read(path, lastgood.JSON)
+	b, err := readListFile(path, lastgood.JSON)
+	if errors.Is(err, fs.ErrNotExist) {
+		return List{}, nil
+	}
 	if err != nil {
 		// Do not cache read failures; a later call will read the file again.
-		return List{}
+		return List{}, err
 	}
 	pluginsList.Lock()
 	defer pluginsList.Unlock()
 	if pluginsList.path == path && bytes.Equal(pluginsList.raw, b) {
-		return pluginsList.list
+		return pluginsList.list, nil
 	}
 	var l List
 	// Preserve partially decoded values on type errors, as Load has always done.
 	_ = json.Unmarshal(b, &l)
 	pluginsList.path, pluginsList.raw, pluginsList.list = path, b, l
-	return l
+	return l, nil
 }
 
 // Load reads plugins.json. What it gives is the caller's to change at every
-// level: the mutators (Add, Remove, SetOff, SetConfig) each get their own
-// copy, so nothing they change reaches what list keeps.
+// level, but a list that can't be read is given as no plugins: a change is
+// made from LoadNow's.
 func Load() List {
-	l := list()
+	return cloneList(list())
+}
+
+// ErrListUnreadable is plugins.json there and not read: what is installed
+// is unknown, never nothing.
+var ErrListUnreadable = errors.New("plugins.json can't be read")
+
+// LoadNow is Load for a change to the list, or for a decision that
+// something isn't on it: one that can't be read now is an error, never no
+// plugins. An add made from that saved a list of its one plugin, every
+// other the user had installed gone with nothing to say so (#8183). Each
+// mutator (Add, Remove, SetOff, SetOptions) gets its own copy, so nothing
+// it changes reaches what list keeps.
+func LoadNow() (List, error) {
+	l, err := readList()
+	if err != nil {
+		return List{}, fmt.Errorf("%w (%w); nothing on it was changed", ErrListUnreadable, err)
+	}
+	return cloneList(l), nil
+}
+
+func cloneList(l List) List {
 	return List{Plugins: clonePlugins(l.Plugins), Config: cloneMap(l.Config), Prefer: maps.Clone(l.Prefer)}
 }
 
@@ -541,8 +578,12 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 	defer beingAdded(spec)()
 	// the package each plugin is before the install, which may take a git
 	// one's name over (one repository in place of another, or of npm's)
+	before, err := LoadNow()
+	if err != nil {
+		return Entry{}, err
+	}
 	was := map[string]string{}
-	for _, x := range Load().Plugins {
+	for _, x := range before.Plugins {
 		was[x.Spec] = Name(x.Spec)
 	}
 	if IsPath(spec) {
@@ -595,7 +636,12 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 	listMu.Lock()
 	defer listMu.Unlock()
 	defer listFileMu.Unlock()
-	l := Load()
+	// read again under the lock, and never as empty: a list saved from
+	// one not read would hold this plugin alone (#8183)
+	l, err := LoadNow()
+	if err != nil {
+		return Entry{}, err
+	}
 	e := Entry{Spec: spec}
 	name := Name(spec)
 	if i := slices.IndexFunc(l.Plugins, func(x Entry) bool {
@@ -743,7 +789,12 @@ func indexOf(l List, name string) int {
 func Remove(ctx context.Context, name string) error {
 	listFileMu.Lock()
 	listMu.Lock()
-	l := Load()
+	l, err := LoadNow()
+	if err != nil {
+		listMu.Unlock()
+		listFileMu.Unlock()
+		return err
+	}
 	i := indexOf(l, name)
 	if i < 0 {
 		listMu.Unlock()
@@ -753,7 +804,7 @@ func Remove(ctx context.Context, name string) error {
 	e := l.Plugins[i]
 	l.Plugins = slices.Delete(l.Plugins, i, i+1)
 	maps.DeleteFunc(l.Prefer, func(_, s string) bool { return s == e.Spec })
-	err := save(l)
+	err = save(l)
 	listMu.Unlock()
 	listFileMu.Unlock()
 	if err != nil {
@@ -776,7 +827,10 @@ func SetOff(name string, off bool) error {
 	listMu.Lock()
 	defer listMu.Unlock()
 	defer listFileMu.Unlock()
-	l := Load()
+	l, err := LoadNow()
+	if err != nil {
+		return err
+	}
 	i := indexOf(l, name)
 	if i < 0 {
 		return fmt.Errorf("no plugin %q", name)
@@ -799,7 +853,10 @@ func Prefer(name, id string) error {
 	listMu.Lock()
 	defer listMu.Unlock()
 	defer listFileMu.Unlock()
-	l := Load()
+	l, err := LoadNow()
+	if err != nil {
+		return err
+	}
 	i := indexOf(l, name)
 	if i < 0 {
 		return fmt.Errorf("no plugin %q", name)
@@ -832,7 +889,10 @@ func SetOptions(name string, opts map[string]any) error {
 	listMu.Lock()
 	defer listMu.Unlock()
 	defer listFileMu.Unlock()
-	l := Load()
+	l, err := LoadNow()
+	if err != nil {
+		return err
+	}
 	i := indexOf(l, name)
 	if i < 0 {
 		// a short name, as the community's READMEs write it: param-override

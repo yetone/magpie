@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 	"sync"
 
 	"github.com/yetone/magpie/internal/edit"
-	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -88,12 +86,15 @@ func pkgDeps() (map[string]string, error) {
 // false when plugins.json is there and can't be read: every dependency
 // may be a plugin's then, and none is taken for a leftover.
 func needed(deps map[string]string, also ...string) (need map[string]bool, ok bool) {
-	if _, err := lastgood.Read(listPath(), lastgood.JSON); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	// one read: a second, failing where the first didn't, gave every
+	// dependency as a leftover
+	l, err := readList()
+	if err != nil {
 		return nil, false
 	}
 	specs := slices.Clone(also)
 	pi := false
-	for _, e := range Load().Plugins {
+	for _, e := range l.Plugins {
 		if IsPath(e.Spec) {
 			pi = pi || IsPi(Target(e.Spec))
 			continue

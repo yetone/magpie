@@ -302,7 +302,11 @@ func Collect(keys bool, app string) (Bundle, error) {
 			}
 		}
 	}
-	plugins := provider.Carried(keys)
+	// one that can't be read stops it too, as providers.json does
+	plugins, err := provider.Carried(keys)
+	if err != nil {
+		return b, err
+	}
 	if plugins == nil {
 		plugins = []plugin.Entry{} // none, as against a file that carries no list
 	}
