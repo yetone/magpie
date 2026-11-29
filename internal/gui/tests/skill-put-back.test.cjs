@@ -2,11 +2,13 @@
 // BeiWeiji on X: a skill brought into the library from "In your agents"
 // had no way back, only off or Remove, and removed it was gone from the
 // agents too. A skill brought in from the agents (back: the agents it came
-// from) has Put back in their place of the trash: its sheet says where it
-// goes, the button sends skills/remove (which gives it back to them as
-// they had it), and it is under "In your agents" again. A skill from
-// anywhere else keeps its trash. In every language, in Chromium and
-// WebKit, wide and narrow. No backend: the API is faked here.
+// from) has the trash every skill has (@Eternalfate__ on X: a Put back in
+// its place left no way to take it off the computer); its sheet has Put
+// back in the agents beside Remove, which sends skills/remove without
+// delete (which gives it back to them as they had it), and it is under
+// "In your agents" again. A skill from anywhere else has no Put back. In
+// every language, in Chromium and WebKit, wide and narrow. No backend:
+// the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -53,16 +55,11 @@ function server(lang, posts, st) {
 }
 
 const words = {
-  en: { title: "Put back in Claude Code, Codex", head: "Put notes back?", go: "Put it back", in: "In your agents",
-    text: "It leaves the library and goes back to Claude Code, Codex as it was before you brought it in.", done: "notes went back to Claude Code, Codex" },
-  zh: { title: "放回 Claude Code, Codex", head: "把 notes 放回？", go: "放回", in: "Agent 中已有",
-    text: "它会离开资源库，按导入前的样子放回 Claude Code, Codex。", done: "notes 已放回 Claude Code, Codex" },
-  "zh-TW": { title: "放回 Claude Code, Codex", head: "把 notes 放回？", go: "放回",
-    text: "它會離開資源庫，依匯入前的樣子放回 Claude Code, Codex。", done: "notes 已放回 Claude Code, Codex" },
-  ja: { title: "Claude Code, Codex に戻す", head: "notes を戻しますか？", go: "戻す",
-    text: "ライブラリから外れ、取り込む前の状態で Claude Code, Codex に戻ります。", done: "notes を Claude Code, Codex に戻しました" },
-  de: { title: "Zurück zu Claude Code, Codex", head: "notes zurückgeben?", go: "Zurückgeben",
-    text: "Er verlässt die Bibliothek und kommt so zu Claude Code, Codex zurück, wie er vor dem Übernehmen war.", done: "notes ist wieder in Claude Code, Codex" },
+  en: { title: "Put back in Claude Code, Codex", in: "In your agents", done: "notes went back to Claude Code, Codex" },
+  zh: { title: "放回 Claude Code, Codex", in: "Agent 中已有", done: "notes 已放回 Claude Code, Codex" },
+  "zh-TW": { title: "放回 Claude Code, Codex", done: "notes 已放回 Claude Code, Codex" },
+  ja: { title: "Claude Code, Codex に戻す", done: "notes を Claude Code, Codex に戻しました" },
+  de: { title: "Zurück zu Claude Code, Codex", done: "notes ist wieder in Claude Code, Codex" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -90,30 +87,37 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = (n) => v.locator(".lib-skill", { has: page.locator(".name", { hasText: new RegExp("^" + n) }) });
         await row("notes").waitFor();
 
-        // the one from the agents: Put back, not a trash; the other keeps its trash
-        const pb = row("notes").locator("button.lib-putback");
-        assert.equal(await pb.getAttribute("title"), w.title);
-        assert.equal(await row("notes").locator("button.lib-icon.danger").count(), 0);
+        // the one from the agents has the trash every skill has
+        assert.equal(await row("notes").locator("button.lib-putback").count(), 0);
         assert.equal(await row("pdf").locator("button.lib-putback").count(), 0);
-        assert.equal(await row("pdf").locator("button.lib-icon.danger").count(), 1);
-        const rb = await row("notes").boundingBox(), bb = await pb.boundingBox();
-        assert(bb && bb.width >= 16 && bb.x + bb.width <= rb.x + rb.width + 0.5, `Put back sticks out of its row at ${width}px`);
+        const rm = row("notes").locator("button.lib-icon.danger");
+        assert.equal(await rm.count(), 1);
+        const rb = await row("notes").boundingBox(), bb = await rm.boundingBox();
+        assert(bb && bb.width >= 16 && bb.x + bb.width <= rb.x + rb.width + 0.5, `the trash sticks out of its row at ${width}px`);
 
-        // its sheet says where it goes; Cancel sends nothing
-        await pb.click();
-        const ed = page.locator(".lib-putback-sheet");
+        // a skill from elsewhere has no Put back on its sheet
+        const ed = page.locator("#modal .lib-editor");
+        await row("pdf").hover();
+        await row("pdf").locator("button.lib-icon.danger").click();
         await ed.waitFor();
-        assert.equal((await ed.locator(".ehead b").textContent()).trim(), w.head);
-        assert.equal((await ed.locator(".lib-confirm").textContent()).trim(), w.text);
+        assert.equal(await ed.locator(".bar button.lib-putback").count(), 0);
         await ed.locator(".bar button:not(.primary)").click();
+        await ed.waitFor({ state: "detached" });
+
+        // its sheet has Put back beside Remove; Cancel sends nothing
+        await row("notes").hover();
+        await rm.click();
+        await ed.waitFor();
+        const pb = ed.locator(".bar button.lib-putback");
+        assert.equal((await pb.textContent()).trim(), w.title);
+        await ed.locator(".bar button:not(.primary):not(.lib-putback)").click();
         await ed.waitFor({ state: "detached" });
         assert.deepEqual(posts, []);
 
-        await pb.click();
+        await row("notes").hover();
+        await rm.click();
         await ed.waitFor();
-        const go = ed.locator(".bar button.primary");
-        assert.equal((await go.textContent()).trim(), w.go);
-        await go.click();
+        await pb.click();
         await ed.waitFor({ state: "detached" });
         assert.deepEqual(posts, [{ what: "remove", body: { name: "notes" } }]);
         await row("notes").waitFor({ state: "detached" });
