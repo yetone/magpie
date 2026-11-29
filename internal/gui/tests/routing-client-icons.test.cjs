@@ -22,6 +22,7 @@ const clients = [
   { id: "kimi-code-desktop", name: "Kimi Code Desktop", icon: "kimi-code-desktop" },
   { id: "workbuddy", name: "WorkBuddy", icon: "workbuddy-color" },
   { id: "kettu", name: "Kettu", icon: "kettu-color" },
+  { id: "lobehub", name: "LobeHub", icon: "lobehub-color" },
 ];
 const routes = clients.map((c, i) => ({
   id: 100 + i, seq: 100 + i, time: at(i), agent: c.id, model: "kimi-k3", provider: "kimi-code",
@@ -98,6 +99,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const kettu = rows.find((x) => x.title.startsWith("Kettu · "));
       assert.equal(kettu.src, "icons/kettu-color.svg", JSON.stringify(kettu));
       assert(kettu.loaded, JSON.stringify(kettu));
+      const lobe = rows.find((x) => x.title.startsWith("LobeHub · "));
+      assert.equal(lobe.src, "icons/lobehub-color.svg", JSON.stringify(lobe));
+      assert(lobe.loaded, JSON.stringify(lobe));
       // no raw client id stands for a name
       assert(!rows.some((x) => /^kimi-code-(cli|desktop) · /.test(x.title)), JSON.stringify(rows));
       assert.deepEqual(errors, []);
