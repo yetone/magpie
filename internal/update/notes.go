@@ -85,16 +85,36 @@ func NotesBack(ctx context.Context, upto string, n int, lang string) ([]Note, er
 	return Back(notes, upto, n), nil
 }
 
-// askNotes is the site's list for q, each release's notes in lang; on
-// Settings' GitHub only, GitHub's (githubNotes), and the site isn't asked.
+// askNotes is the site's list for q, each release's notes in lang, and
+// GitHub's (githubNotes) when the site's fails on Automatic; on Settings'
+// GitHub only, GitHub's, and the site isn't asked.
 func askNotes(ctx context.Context, q url.Values, lang string) ([]Note, error) {
 	if os.Getenv("MAGPIE_NOTES_FEED") == "" && Source() == settings.UpdateSourceGitHub {
 		return githubNotes(ctx, q, lang)
 	}
-	if lang != "" {
-		q.Set("lang", lang)
+	notes, err := siteNotes(ctx, q, lang)
+	// Automatic: the site's notes failing goes on to GitHub's release
+	// list, as the release itself does (fallsBack, #8225)
+	if err != nil && os.Getenv("MAGPIE_NOTES_FEED") == "" && fallsBack(ctx) {
+		gh, gerr := githubNotes(ctx, q, lang)
+		if gerr != nil {
+			return nil, fmt.Errorf("%w; %w", err, gerr)
+		}
+		return gh, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", NotesFeed()+"?"+q.Encode(), nil)
+	return notes, err
+}
+
+// siteNotes is askNotes' list for q from the notes feed (NotesFeed).
+func siteNotes(ctx context.Context, q url.Values, lang string) ([]Note, error) {
+	sq := url.Values{}
+	for k, v := range q {
+		sq[k] = v
+	}
+	if lang != "" {
+		sq.Set("lang", lang)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", NotesFeed()+"?"+sq.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}

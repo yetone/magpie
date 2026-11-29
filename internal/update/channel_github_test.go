@@ -211,3 +211,53 @@ func TestGitHubOnlyReadsNotesFromGitHub(t *testing.T) {
 		t.Fatal("a refused list read as no notes")
 	}
 }
+
+// Automatic (#8225): the site's notes failing goes on to GitHub's release
+// list; while the site answers, or with a notes feed of one's own, GitHub
+// isn't asked.
+func TestAutomaticNotesFallBackToGitHub(t *testing.T) {
+	w := pickWorld(t)
+	w.notes = [][]ghRelease{{
+		{Tag: "v0.1.4003", Body: "en 4003"},
+		{Tag: "v0.1.4002", Body: "en 4002"},
+		{Tag: "v0.1.4001", Body: "en 4001"},
+	}}
+	status := new(atomic.Int32)
+	status.Store(503)
+	site := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.WriteHeader(int(status.Load()))
+		rw.Write([]byte(`{"releases":[{"version":"0.1.4003","notes":"site 4003"}]}`))
+	}))
+	t.Cleanup(site.Close)
+	t.Setenv("MAGPIE_NOTES_FEED", "")
+	old := notesFeed
+	notesFeed = site.URL + "/api/notes"
+	t.Cleanup(func() { notesFeed = old })
+
+	notes, err := NotesBetween(context.Background(), "0.1.4001", "0.1.4003", "en")
+	if err != nil || len(notes) != 2 || notes[0].Notes != "en 4003" || w.listHits.Load() == 0 {
+		t.Fatalf("site down: err %v, notes %+v, GitHub asked %d", err, notes, w.listHits.Load())
+	}
+
+	// both down: an error that says both
+	w.limited = true
+	if _, err := NotesBetween(context.Background(), "0.1.4001", "0.1.4003", "en"); err == nil || !strings.Contains(err.Error(), "503") || !strings.Contains(err.Error(), "GitHub") {
+		t.Fatalf("both down: %v", err)
+	}
+	w.limited = false
+
+	// the site up: its notes, GitHub not asked
+	status.Store(200)
+	w.listHits.Store(0)
+	notes, err = NotesBetween(context.Background(), "0.1.4001", "0.1.4003", "en")
+	if err != nil || len(notes) != 1 || notes[0].Notes != "site 4003" || w.listHits.Load() != 0 {
+		t.Fatalf("site up: err %v, notes %+v, GitHub asked %d", err, notes, w.listHits.Load())
+	}
+
+	// a notes feed of one's own doesn't fall back
+	t.Setenv("MAGPIE_NOTES_FEED", site.URL+"/own")
+	status.Store(503)
+	if _, err := NotesBetween(context.Background(), "0.1.4001", "0.1.4003", "en"); err == nil || w.listHits.Load() != 0 {
+		t.Fatalf("own feed: err %v, GitHub asked %d", err, w.listHits.Load())
+	}
+}

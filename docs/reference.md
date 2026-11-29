@@ -3646,7 +3646,8 @@ for the release or for a file. `github` (GitHub only) reads the release from
 github.com (through a `--mirror` when one is given, then GitHub's API route);
 usemagpie.ai is not asked, on any channel (Stable's and Daily's pick come
 from GitHub's copy, above), and neither are the release notes: What's new
-reads them from GitHub's release list (at most six pages of a hundred). A
+reads them from GitHub's release list (at most six pages of a hundred);
+on Automatic it goes there when the site's notes fail (#8225). A
 `MAGPIE_UPDATE_FEED` of your own is never overridden. Every source
 is held to the same signature and hashes (`Release.verify`).
 
