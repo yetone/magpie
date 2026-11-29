@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/source"
 )
 
 // Note is one release's notes, as the app shows them after an update.
@@ -31,8 +33,11 @@ func NotesFeed() string {
 	if f := os.Getenv("MAGPIE_NOTES_FEED"); f != "" {
 		return f
 	}
-	return Site + "/api/notes"
+	return notesFeed
 }
+
+// notesFeed is the site's notes; a var for tests.
+var notesFeed = Site + "/api/notes"
 
 // ReleasePage is version's page on GitHub, where its notes are when the
 // site can't give them (#661).
@@ -80,8 +85,12 @@ func NotesBack(ctx context.Context, upto string, n int, lang string) ([]Note, er
 	return Back(notes, upto, n), nil
 }
 
-// askNotes is the site's list for q, each release's notes in lang.
+// askNotes is the site's list for q, each release's notes in lang; on
+// Settings' GitHub only, GitHub's (githubNotes), and the site isn't asked.
 func askNotes(ctx context.Context, q url.Values, lang string) ([]Note, error) {
+	if os.Getenv("MAGPIE_NOTES_FEED") == "" && Source() == settings.UpdateSourceGitHub {
+		return githubNotes(ctx, q, lang)
+	}
 	if lang != "" {
 		q.Set("lang", lang)
 	}
@@ -107,6 +116,85 @@ func askNotes(ctx context.Context, q url.Values, lang string) ([]Note, error) {
 		out.Releases[i].Notes = InLang(out.Releases[i].Notes, lang)
 	}
 	return out.Releases, nil
+}
+
+// notesPages bounds the pages of GitHub's release list githubNotes reads
+// for one ask: a hundred releases a page, about a day of magpie, out of
+// the 60 asks an hour GitHub's API gives a computer without a sign-in. A
+// range that reaches further back is cut there, and What's new falls back
+// to the release's own notes. A var for tests.
+var notesPages = 6
+
+// githubNotes is askNotes' list for q from yetone/magpie-releases' release
+// list on GitHub's API, newest first: the releases up to q's upto, after
+// its after, at most its limit. A page that fails after the first ends
+// the list with what was read.
+func githubNotes(ctx context.Context, q url.Values, lang string) ([]Note, error) {
+	upto, after := strings.TrimPrefix(q.Get("upto"), "v"), strings.TrimPrefix(q.Get("after"), "v")
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if after == "" && limit <= 0 {
+		limit = 1 // upto's alone (Between)
+	}
+	out := []Note{}
+	for page := 1; page <= notesPages; page++ {
+		req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/repos/%s/releases?per_page=100&page=%d", githubAPI, releaseRepo, page), nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		list, err := releasePage(req)
+		if err != nil {
+			if page > 1 {
+				return out, nil
+			}
+			return nil, fmt.Errorf("release notes from GitHub: %w", err)
+		}
+		done := len(list) < 100
+		for _, r := range list {
+			v := strings.TrimPrefix(strings.TrimSpace(r.Tag), "v")
+			if r.Draft || parse(v) == nil || (upto != "" && Newer(v, upto)) {
+				continue
+			}
+			if after != "" && !Newer(v, after) {
+				done = true
+				break
+			}
+			out = append(out, Note{Version: v, Notes: InLang(r.Body, lang), URL: r.Page})
+			if limit > 0 && len(out) >= limit {
+				done = true
+				break
+			}
+		}
+		if done {
+			break
+		}
+	}
+	return out, nil
+}
+
+// ghRelease is a release in GitHub's API list.
+type ghRelease struct {
+	Tag   string `json:"tag_name"`
+	Body  string `json:"body"`
+	Page  string `json:"html_url"`
+	Draft bool   `json:"draft"`
+}
+
+// releasePage is one page of GitHub's release list.
+func releasePage(req *http.Request) ([]ghRelease, error) {
+	res, err := source.Do(client, req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("GitHub's API: %s", res.Status)
+	}
+	var list []ghRelease
+	if err := json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(&list); err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 // zhMarker is where a release's notes turn from English to Chinese: the

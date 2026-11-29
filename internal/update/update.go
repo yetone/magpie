@@ -135,19 +135,20 @@ func Latest(ctx context.Context) (*Release, error) { return LatestIn(ctx, "") }
 // InLang): the app's language, which What's new follows. On Settings'
 // Stable channel it is Stable's release (see Stable).
 func LatestIn(ctx context.Context, lang string) (*Release, error) {
-	return latestAt(ctx, withChannel(withLang(Feed(), lang)), lang)
+	return latestAt(ctx, withChannel(withLang(Feed(), lang)), lang, Channel())
 }
 
 // LatestEvery is LatestIn on every version, whatever Settings' channel:
 // what Stable's "up to date" leaves out, the newest release out.
 func LatestEvery(ctx context.Context, lang string) (*Release, error) {
-	return latestAt(ctx, withLang(Feed(), lang), lang)
+	return latestAt(ctx, withLang(Feed(), lang), lang, "")
 }
 
 // LatestStable is the Stable channel's release, whatever Settings'
 // channel: what a fresh install compares itself with, to stay on Stable
-// when it is Stable's version (the site's Stable download). Only the site
-// knows it, so a failed feed is never answered from GitHub.
+// when it is Stable's version (the site's Stable download). The site picks
+// it; GitHub keeps a copy of the pick (fallback.go), which GitHub only
+// reads and a failed feed goes on to.
 func LatestStable(ctx context.Context) (*Release, error) {
 	u, err := url.Parse(Feed())
 	if err != nil {
@@ -156,12 +157,14 @@ func LatestStable(ctx context.Context) (*Release, error) {
 	q := u.Query()
 	q.Set("channel", settings.UpdateStable)
 	u.RawQuery = q.Encode()
-	return latestFrom(ctx, u.String(), "")
+	return latestAt(ctx, u.String(), "", settings.UpdateStable)
 }
 
-func latestAt(ctx context.Context, feed, lang string) (*Release, error) {
+// latestAt is channel's release ("" every version) from feed, which asks
+// for it, or from GitHub as Settings' update source says (fallback.go).
+func latestAt(ctx context.Context, feed, lang, channel string) (*Release, error) {
 	if githubOnly() {
-		return githubLatest(ctx, lang)
+		return githubLatest(ctx, lang, channel)
 	}
 	if !fallsBack(ctx) {
 		return latestFrom(ctx, feed, lang)
@@ -178,7 +181,7 @@ func latestAt(ctx context.Context, feed, lang string) (*Release, error) {
 	if ctx.Err() != nil {
 		return nil, err
 	}
-	rel, gerr := githubLatest(ctx, lang)
+	rel, gerr := githubLatest(ctx, lang, channel)
 	if gerr != nil {
 		return nil, fmt.Errorf("%w (and GitHub: %v)", err, gerr)
 	}

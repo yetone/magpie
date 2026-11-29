@@ -105,11 +105,11 @@ func TestStableNotesAreAll(t *testing.T) {
 	}
 }
 
-// Daily's release, like Stable's, is one only the site knows: a failed
-// feed doesn't go on to GitHub's newest, and GitHub only doesn't skip the
-// feed, either of which would hand the newest release to someone who chose
-// one a day.
-func TestDailyStaysOnTheFeed(t *testing.T) {
+// Stable's and Daily's release is the site's pick, which GitHub keeps a
+// copy of (fallback.go): a failed feed goes on to GitHub on every channel,
+// and GitHub only skips the feed on every channel (coldin04 on X: Daily
+// and Stable asked usemagpie.ai on GitHub only).
+func TestEveryChannelFollowsTheSource(t *testing.T) {
 	t.Setenv("MAGPIE_UPDATE_FEED", "")
 	for _, c := range []struct {
 		channel string
@@ -119,18 +119,14 @@ func TestDailyStaysOnTheFeed(t *testing.T) {
 		if Picked() != c.picked || Channel() != c.channel {
 			t.Fatalf("%q: Picked %v, Channel %q", c.channel, Picked(), Channel())
 		}
-		if fallsBack(context.Background()) == c.picked {
-			t.Errorf("%q: fallsBack %v", c.channel, !c.picked)
+		sourceFor(t, "")
+		if !fallsBack(context.Background()) || githubOnly() {
+			t.Errorf("%q automatic: fallsBack %v, githubOnly %v", c.channel, fallsBack(context.Background()), githubOnly())
 		}
-	}
-	stableFor(t, settings.UpdateDaily)
-	s := settings.Load()
-	s.UpdateSource = settings.UpdateSourceGitHub
-	if err := settings.Save(s); err != nil {
-		t.Fatal(err)
-	}
-	if githubOnly() {
-		t.Error("GitHub only skipped Daily's feed")
+		sourceFor(t, settings.UpdateSourceGitHub)
+		if fallsBack(context.Background()) || !githubOnly() {
+			t.Errorf("%q GitHub only: fallsBack %v, githubOnly %v", c.channel, fallsBack(context.Background()), githubOnly())
+		}
 	}
 }
 

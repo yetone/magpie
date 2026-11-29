@@ -148,12 +148,12 @@ func TestLatestVerifiesTheFeed(t *testing.T) {
 		t.Cleanup(s.Close)
 		return s.URL
 	}
-	if _, err := latestAt(context.Background(), serve(rel), ""); err != nil {
+	if _, err := latestAt(context.Background(), serve(rel), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	bad := *rel
 	bad.Assets = map[string]Asset{"a": {URL: "https://evil/a", SHA256: strings.Repeat("cd", 32)}}
-	if _, err := latestAt(context.Background(), serve(&bad), ""); err == nil {
+	if _, err := latestAt(context.Background(), serve(&bad), "", ""); err == nil {
 		t.Fatal("a swapped hash was taken")
 	}
 }

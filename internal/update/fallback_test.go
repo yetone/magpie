@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,6 +31,18 @@ type fallbackWorld struct {
 	feedHits  atomic.Int32
 	apiHits   atomic.Int32
 	dlHits    atomic.Int32
+	// newest is the tag /releases/latest names when set: a release newer
+	// than the one signed here, which a channel must never be handed
+	newest string
+	// picks are the channels' files on channelsRef ({"version": …}); one
+	// not here is a 404
+	picks       map[string]string
+	latestHits  atomic.Int32
+	pickAPIHits atomic.Int32
+	pickRawHits atomic.Int32
+	listHits    atomic.Int32
+	// notes are the release list's pages (GitHub's API), newest first
+	notes [][]ghRelease
 }
 
 func newFallbackWorld(t *testing.T, version string) *fallbackWorld {
@@ -44,10 +58,56 @@ func newFallbackWorld(t *testing.T, version string) *fallbackWorld {
 
 	tag := "v" + version
 	dl := "/" + releaseRepo + "/releases/download/" + tag + "/"
+	w.picks = map[string]string{}
 	w.srv = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if ch, ok := strings.CutPrefix(r.URL.Path, "/repos/"+channelsRepo+"/contents/"); ok {
+			w.pickAPIHits.Add(1)
+			body, ok := w.picks[strings.TrimSuffix(ch, ".json")]
+			switch {
+			case w.limited:
+				http.Error(rw, "rate limit exceeded", 403)
+			case !ok || r.URL.Query().Get("ref") != channelsRef || r.Header.Get("Accept") != "application/vnd.github.raw":
+				http.NotFound(rw, r)
+			default:
+				rw.Write([]byte(body))
+			}
+			return
+		}
+		if ch, ok := strings.CutPrefix(r.URL.Path, "/"+channelsRepo+"/raw/"+channelsRef+"/"); ok {
+			w.pickRawHits.Add(1)
+			if body, ok := w.picks[strings.TrimSuffix(ch, ".json")]; ok {
+				rw.Write([]byte(body))
+			} else {
+				http.NotFound(rw, r)
+			}
+			return
+		}
+		latest := tag
+		if w.newest != "" {
+			latest = w.newest
+		}
 		switch r.URL.Path {
-		case "/repos/" + releaseRepo + "/releases/latest":
+		case "/repos/" + releaseRepo + "/releases":
+			w.listHits.Add(1)
+			if w.limited {
+				http.Error(rw, "rate limit exceeded", 403)
+				return
+			}
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			if page < 1 || page > len(w.notes) {
+				rw.Write([]byte("[]"))
+				return
+			}
+			json.NewEncoder(rw).Encode(w.notes[page-1])
+		case "/repos/" + releaseRepo + "/releases/latest", "/repos/" + releaseRepo + "/releases/tags/" + tag:
 			w.apiHits.Add(1)
+			if strings.HasSuffix(r.URL.Path, "/latest") {
+				w.latestHits.Add(1)
+				if latest != tag {
+					fmt.Fprintf(rw, `{"tag_name":%q,"body":"the newest","html_url":"https://github.com/%s/releases/tag/%s","assets":[]}`, latest, releaseRepo, latest)
+					return
+				}
+			}
 			if w.limited {
 				http.Error(rw, "rate limit exceeded", 403)
 				return
@@ -55,7 +115,8 @@ func newFallbackWorld(t *testing.T, version string) *fallbackWorld {
 			fmt.Fprintf(rw, `{"tag_name":%q,"body":"notes here","html_url":"https://github.com/%s/releases/tag/%s","assets":[{"name":%q,"size":%d,"url":%q}]}`,
 				tag, releaseRepo, tag, w.asset, len(w.body), w.srv.URL+"/repos/"+releaseRepo+"/releases/assets/1")
 		case "/" + releaseRepo + "/releases/latest":
-			http.Redirect(rw, r, "/"+releaseRepo+"/releases/tag/"+tag, http.StatusFound)
+			w.latestHits.Add(1)
+			http.Redirect(rw, r, "/"+releaseRepo+"/releases/tag/"+latest, http.StatusFound)
 		case dl + "SHA256SUMS":
 			rw.Write([]byte(w.sums))
 		case dl + "SHA256SUMS.sig":
@@ -180,18 +241,6 @@ func TestGitHubIsOnlyAFallback(t *testing.T) {
 	t.Setenv("MAGPIE_UPDATE_FEED", siteFeed+"?mine")
 	if _, err := Latest(context.Background()); err == nil {
 		t.Fatal("a custom feed fell back")
-	}
-	if w.apiHits.Load() != 0 {
-		t.Fatal("GitHub was asked")
-	}
-}
-
-// On Stable the site's choice can't be made by GitHub: no fallback.
-func TestGitHubFallbackSkipsStable(t *testing.T) {
-	w := newFallbackWorld(t, "0.1.4000")
-	stableFor(t, "stable")
-	if _, err := Latest(context.Background()); err == nil {
-		t.Fatal("Stable fell back to the newest release")
 	}
 	if w.apiHits.Load() != 0 {
 		t.Fatal("GitHub was asked")

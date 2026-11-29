@@ -1,0 +1,73 @@
+name: Channels on GitHub
+
+# The Stable and Daily channels' releases (Settings › Update channel) on
+# GitHub, for a magpie whose update source is GitHub only, or whose
+# usemagpie.ai can't be reached (coldin04 on X: on GitHub only, Daily and
+# Stable still asked usemagpie.ai, and didn't update without it). Which
+# release each one is, is decided in one place only, site/worker.js
+# (stableOf, keepDaily), and served at /api/latest?channel=…. This only
+# copies that answer to stable.json and daily.json on this repository's
+# channels branch, {"version": "0.1.5000", "urgent": false}, where
+# internal/update's githubPick reads it. A pick names a version and nothing
+# else: the release itself is held to its signature as any other is. While
+# a feed can't be read its file stays as it was.
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  # a release is out: an urgent one is Stable's and Daily's at once
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: channels
+  cancel-in-progress: false
+
+jobs:
+  channels:
+    if: github.repository == 'yetone/magpie'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Copy the site's picks to the channels branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git init -q channels && cd channels
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git fetch -q --depth 1 origin channels; then
+            git checkout -q -B channels FETCH_HEAD
+          else
+            git symbolic-ref HEAD refs/heads/channels # the first pick: a branch of its own
+          fi
+          for ch in stable daily; do
+            if ! BODY=$(curl -fsS --retry 3 --max-time 30 "https://usemagpie.ai/api/latest?channel=$ch"); then
+              echo "::warning::the $ch feed couldn't be read; $ch.json stays as it was"
+              continue
+            fi
+            V=$(jq -r '.version // empty' <<<"$BODY")
+            if [[ "$(jq -r '.channel // empty' <<<"$BODY")" != "$ch" ]]; then
+              echo "::warning::the $ch feed answered for another channel; $ch.json stays as it was"
+              continue
+            fi
+            if [[ ! "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::warning::the $ch feed named no release ($V); $ch.json stays as it was"
+              continue
+            fi
+            jq -cn --arg v "$V" --argjson u "$(jq '.urgent == true' <<<"$BODY")" '{version: $v, urgent: $u}' > "$ch.json"
+            echo "$ch: $(cat "$ch.json")"
+          done
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no channel changed"
+            exit 0
+          fi
+          git commit -q -m "channels: $(cat stable.json 2>/dev/null) $(cat daily.json 2>/dev/null)"
+          git push -q origin HEAD:refs/heads/channels

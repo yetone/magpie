@@ -78,8 +78,8 @@ func TestSourceGitHubNeverAsksTheSite(t *testing.T) {
 	}
 }
 
-// GitHub only, with the file named by the site's feed (Stable reads its
-// release from the site): the download still starts at github.com.
+// GitHub only, with the file named by the site's feed (one read before
+// the source was changed): the download still starts at github.com.
 func TestSourceGitHubDownloadsAFeedFileFromGitHub(t *testing.T) {
 	w := newFallbackWorld(t, "0.1.4000")
 	_, file := liveFeed(t, w, "0.1.4000")
@@ -178,9 +178,9 @@ func TestSourceGitHubRefusesWhatIsNotSigned(t *testing.T) {
 	}
 }
 
-// A feed of MAGPIE_UPDATE_FEED and the Stable channel are the site's
-// whatever the source says; the file of a feed release that names no
-// github.com address is downloaded from where it is.
+// A feed of MAGPIE_UPDATE_FEED is asked whatever the source says; the
+// file of a feed release that names no github.com address is downloaded
+// from where it is.
 func TestSourceGitHubKeepsACustomFeed(t *testing.T) {
 	w := newFallbackWorld(t, "0.1.4000")
 	feed, _ := liveFeed(t, w, "0.1.4000")

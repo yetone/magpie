@@ -102,6 +102,19 @@ func updateMirrorCmd(args []string) error {
 			return err
 		}
 	}
+	// Settings' update source decides where the mirror is used at all
+	switch s.UpdateSource {
+	case settings.UpdateSourceSite:
+		fmt.Println("updates are read and downloaded from usemagpie.ai alone (update source: usemagpie.ai only), so no mirror is used")
+		return nil
+	case settings.UpdateSourceGitHub:
+		if s.UpdateMirror == "" {
+			fmt.Println("updates are read and downloaded from GitHub alone (update source: GitHub only)", muted.Render("· magpie update mirror <prefix> has them come through a mirror; each file is checked against the release's signed checksums"))
+			return nil
+		}
+		fmt.Println("updates are read and downloaded from GitHub alone (update source: GitHub only), through", bold.Render(s.UpdateMirror), muted.Render("· each file is checked against the release's signed checksums · magpie update mirror off goes direct"))
+		return nil
+	}
 	if s.UpdateMirror == "" {
 		fmt.Println("updates are downloaded from usemagpie.ai, and from GitHub when that fails", muted.Render("· magpie update mirror <prefix> has GitHub's come through a mirror; the checksum is still usemagpie.ai's"))
 		return nil
