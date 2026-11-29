@@ -9,11 +9,11 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 )
 
-// codexDir holds the files of openai/codex rust-v0.166.0 that say what Codex
+// codexDir holds the files of openai/codex rust-v0.172.0 that say what Codex
 // sends as a model's instructions, as they are in that release:
 // models-manager/models.json (its bundled catalog) and
 // models-manager/prompt.md (its prompt for a model it doesn't know).
-const codexDir = "testdata/codex-rust-v0.166.0/"
+const codexDir = "testdata/codex-rust-v0.172.0/"
 
 // codexOwn is each bundled model's instructions as Codex reads them from
 // its models.json: model_messages.instructions_template, else the legacy
@@ -98,6 +98,11 @@ func TestThirdPartyModelsTakeCodexOwnInstructions(t *testing.T) {
 		{ID: "auto/gpt-6.1-sol", Name: "GPT-6.1-Sol"},
 		{ID: "s2a/openai/gpt-6-luna-2026-09-14", Name: "GPT-6-Luna"},
 		{ID: "relay/GPT-5.5", Name: "GPT-5.5"},
+		// #7471 (okbexx): GPT-6.2 on a relay, with no ChatGPT sign-in
+		// whose list has it, was given the prompt for a model Codex
+		// doesn't know
+		{ID: "load/gpt-6.2-astra", Name: "GPT-6.2-Astra"},
+		{ID: "workbuddy-ai/gpt-6.2-sol", Name: "GPT-6.2-Sol"},
 		{ID: "deepseek/deepseek-v4-pro", Name: "DeepSeek V4 Pro"},
 		{ID: "anthropic/claude-opus-5", Name: "Claude Opus 5"},
 		{ID: "group/gpt-6.1-sol", Name: "a group"},
@@ -107,6 +112,8 @@ func TestThirdPartyModelsTakeCodexOwnInstructions(t *testing.T) {
 		"auto/gpt-6.1-sol":                 own["gpt-6.1-sol"],
 		"s2a/openai/gpt-6-luna-2026-09-14": own["gpt-6-luna"],
 		"relay/GPT-5.5":                    own["gpt-5.5"],
+		"load/gpt-6.2-astra":               own["gpt-6.2-astra"],
+		"workbuddy-ai/gpt-6.2-sol":         own["gpt-6.2-sol"],
 		"deepseek/deepseek-v4-pro":         string(unknown),
 		"anthropic/claude-opus-5":          string(unknown),
 		"group/gpt-6.1-sol":                string(unknown),

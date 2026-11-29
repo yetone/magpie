@@ -27,7 +27,7 @@ import (
 )
 
 // Prompt is what Codex itself sends as the instructions of a model its
-// catalog doesn't list (Apache-2.0, openai/codex rust-v0.166.0,
+// catalog doesn't list (Apache-2.0, openai/codex rust-v0.172.0,
 // models-manager/prompt.md: BASE_INSTRUCTIONS, model_info_from_slug). A
 // model_catalog_json entry has to carry its own (Codex fails the whole
 // catalog on one with neither base_instructions nor
@@ -40,7 +40,7 @@ import (
 var Prompt string
 
 // bundled is the instructions of each model in Codex's own bundled catalog
-// (rust-v0.166.0, models-manager/models.json: model_messages'
+// (rust-v0.172.0, models-manager/models.json: model_messages'
 // instructions_template), by slug, word for word; TestBundledIsCodexOwn
 // checks it against that file in testdata.
 //
