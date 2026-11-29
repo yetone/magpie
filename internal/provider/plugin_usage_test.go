@@ -84,6 +84,11 @@ func TestPluginUsage(t *testing.T) {
 		if extra.RunsOutAt != nil || extra.RunsOut != 0 || w.RunsOutAt != nil {
 			t.Fatalf("%s: extra runs out %v, %v; five hours %v", agent, extra.RunsOutAt, extra.RunsOut, w.RunsOutAt)
 		}
+		// what of its left outlasts the reset, through the host
+		// (plugins#1731); none told is none
+		if extra.Outlasts != 7 || week.Outlasts != 0 {
+			t.Fatalf("%s: outlasts %v, %v", agent, extra.Outlasts, week.Outlasts)
+		}
 		if e := u["API key"].Error; e != "an API key has no plan" {
 			t.Fatalf("%s: the key's usage error = %q (%v)", agent, e, u)
 		}

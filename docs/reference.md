@@ -2427,7 +2427,10 @@ each of these groups ordered by the share used.
   expire (at least 1), is the window's pace when it is the higher, so 70 of
   500 credits expiring in 14 hours (1 per hour) beat a month's 100% over
   28 days. When the vendor doesn't say how much expires, all that is left
-  counts. Accounts whose
+  counts. Credits a window counts that outlast its reset (WorkBuddy's extra
+  credits in Total credits, which renews with the plan's) are not lost
+  there: only the rest is spread over the hours to the reset, and they
+  count when they expire. Accounts whose
   pace is within a tenth of the highest in their band count as alike, and
   among them the one magpie sent the fewest tokens lately goes first. A
   Claude or ChatGPT account not known goes first once, as in Quota first (a

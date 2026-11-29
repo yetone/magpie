@@ -441,6 +441,9 @@ type Limit struct {
 	// RunsOutLeft is how much, in Unit, is lost at RunsOut
 	// (QuotaWindow.RunsOut): zero when not told
 	RunsOutLeft float64
+	// Outlasts is how much of what is left, in Unit, outlasts Resets
+	// (QuotaWindow.Outlasts): zero when all of it is lost there
+	Outlasts float64
 	// Credits: the account goes on past this window on its credits
 	// (QuotaWindow.Credits)
 	Credits bool
@@ -644,7 +647,10 @@ func (a Allowance) Count(model string, now time.Time) (amount, of float64, unit 
 // whose credits left run out before it renews (Limit.RunsOut) renews
 // then, as what is left is lost then all the same: WorkBuddy's accounts,
 // whose credits have no reset, go by the package that ends first
-// (cdredfox on X).
+// (cdredfox on X). One all of whose left outlasts its reset
+// (Limit.Outlasts) loses nothing there: it renews when its credits run
+// out, and is not known to renew when that isn't told (yegetables,
+// plugins#1731: WorkBuddy's Total credits, the plan's spent).
 func (a Allowance) Renewal(model string, now time.Time) []time.Time {
 	ls := a.renewing(model, now)
 	out := make([]time.Time, len(ls))
@@ -670,6 +676,11 @@ func (a Allowance) renewing(model string, now time.Time) []Limit {
 			if l.Span > 0 {
 				l.Resets = now.Add(l.Span)
 			}
+		}
+		if l.Outlasts > 0 && l.atReset(min(100, max(0, l.Used))) <= 0 {
+			// all it has left outlasts its reset: nothing is lost then,
+			// so it renews when its credits run out, if that is told
+			l.Resets = time.Time{}
 		}
 		if l.RunsOut.After(now) && (l.Resets.IsZero() || l.RunsOut.Before(l.Resets)) {
 			l.Resets = l.RunsOut
@@ -900,7 +911,12 @@ const FreshPace = 100 / (7 * 24.0)
 // all it has left when the amount isn't told, as Renewal takes it. A
 // WorkBuddy account whose check-in credits expire tomorrow goes ahead of
 // one whose month has more left but nothing expiring (lcyksp on
-// Discord); due is then the expiry.
+// Discord); due is then the expiry. What of a window's left outlasts its
+// reset (Limit.Outlasts) is not lost there: only the rest is spread over
+// the hours until it, and what of the outlasting part runs out later
+// (RunsOutLeft) over the hours until then, when that is the more
+// (yegetables, plugins#1731: WorkBuddy's Total credits renew with the
+// plan's a day away, while the extra credits in them end in a week).
 func (a Allowance) Pace(model string, now time.Time) (pace float64, due time.Time) {
 	model = strings.ToLower(model)
 	restart := a.Restarts(now)
@@ -930,7 +946,7 @@ func (a Allowance) Pace(model string, now time.Time) (pace float64, due time.Tim
 				until, renews = l.Resets.Sub(now), l.Resets
 			}
 			until, renews = cut(until, renews)
-			if p := (100 - u) / max(until, time.Hour).Hours(); !short || p < shortPace {
+			if p := l.atReset(u) / max(until, time.Hour).Hours(); !short || p < shortPace {
 				shortPace, shortDue, short = p, renews, true
 			}
 			continue
@@ -943,7 +959,7 @@ func (a Allowance) Pace(model string, now time.Time) (pace float64, due time.Tim
 			until, renews = l.Resets.Sub(now), l.Resets
 		}
 		until, renews = cut(until, renews)
-		p := (100 - u) / max(until, time.Hour).Hours()
+		p := l.atReset(u) / max(until, time.Hour).Hours()
 		if q, at, ok := l.expiring(u, now, now.Add(until)); ok && q > p {
 			p, renews = q, at
 		}
@@ -963,16 +979,38 @@ func (a Allowance) Pace(model string, now time.Time) (pace float64, due time.Tim
 // expiring is the pace of what a window loses at RunsOut, when that
 // comes after now and before ends, the window's renewal: the share that
 // expires (RunsOutLeft of Of, at most all), else all it has left (100-u),
-// per hour until then, never fewer than one.
+// per hour until then, never fewer than one. Past ends it is what of
+// that outlasts the reset (Outlasts of Of), when some does: WorkBuddy's
+// extra credits that end a week after the plan's month renews.
 func (l Limit) expiring(u float64, now, ends time.Time) (pace float64, at time.Time, ok bool) {
-	if !l.RunsOut.After(now) || !l.RunsOut.Before(ends) {
+	if !l.RunsOut.After(now) {
 		return 0, time.Time{}, false
 	}
 	share := 100 - u
 	if l.RunsOutLeft > 0 && l.Of > 0 {
 		share = min(100, 100*l.RunsOutLeft/l.Of)
 	}
+	if !l.RunsOut.Before(ends) {
+		if l.Outlasts <= 0 || l.Of <= 0 {
+			return 0, time.Time{}, false
+		}
+		share = min(share, 100*l.Outlasts/l.Of)
+	}
 	return share / max(l.RunsOut.Sub(now), time.Hour).Hours(), l.RunsOut, true
+}
+
+// atReset is the share of the window, in points of the 0–100 used share,
+// that is lost at its reset with u used: all it has left, less what
+// outlasts the reset (Outlasts of Of). WorkBuddy's Total credits renew
+// with the plan's credits, while the extra credits in them run on to
+// their own ends: with the plan's spent, nothing of the 57% left is lost
+// at the reset a day away (yegetables, plugins#1731).
+func (l Limit) atReset(u float64) float64 {
+	left := 100 - u
+	if l.Outlasts > 0 && l.Of > 0 {
+		left = max(0, left-100*l.Outlasts/l.Of)
+	}
+	return left
 }
 
 // Allowances is each of an agent's accounts' allowance by user, as last
@@ -1395,6 +1433,7 @@ func allowanceOf(ws []QuotaWindow, now time.Time) Allowance {
 		if w.RunsOutAt != nil {
 			l.RunsOut, l.RunsOutLeft = *w.RunsOutAt, w.RunsOut
 		}
+		l.Outlasts = w.Outlasts
 		if w.Balance != nil {
 			// a wallet is known by its balance, with no share invented:
 			// one with nothing left is used up, as the vendor refuses it

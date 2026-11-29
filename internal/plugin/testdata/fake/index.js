@@ -381,8 +381,9 @@ export const FakePlugin = async ({ client }) => ({
           // 80 of its credits are lost in two days, after it resets (#2265)
           { name: "Week", used: 10, resetsAt: Math.floor(born / 1000) + 86400, span: 7 * 86400, amount: 120, limit: 1200, unit: "credits",
             runsOutAt: Math.floor(born / 1000) + 2 * 86400, runsOut: 80 },
-          // a run-out the host can't read is not told
-          { name: "Extra", used: 250, display: "$2.50", aside: true, runsOutAt: "not a date", runsOut: "12" },
+          // a run-out the host can't read is not told; what outlasts the
+          // reset is passed on (plugins#1731)
+          { name: "Extra", used: 250, display: "$2.50", aside: true, runsOutAt: "not a date", runsOut: "12", outlasts: 7 },
         ],
       }
     },

@@ -58,6 +58,13 @@ type QuotaWindow struct {
 	// day. Smart routing takes it for the window's renewal (cdredfox on X).
 	RunsOutAt *time.Time `json:"runsOutAt,omitempty"`
 	RunsOut   float64    `json:"runsOut,omitempty"`
+	// Outlasts is how much of what is left, in Unit, outlasts the
+	// window's reset: credits it counts that don't renew with it, as the
+	// extra credits in WorkBuddy's Total credits, which renews with the
+	// plan's. Routing takes only the rest as lost at the reset
+	// (Allowance.Pace, Renewal; yegetables, plugins#1731). Zero when all
+	// of it is lost there.
+	Outlasts float64 `json:"outlasts,omitempty"`
 	// Balance is how much is left of the window in Unit, when the vendor
 	// tells only that: a prepaid wallet, with no total to take a share of
 	// (SuperMagic's points, #3950). Used is then no reading (0); the GUI

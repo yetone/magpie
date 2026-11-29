@@ -11795,6 +11795,7 @@ throw Object.assign(new Error("Acme refused the sign-in; sign in again"), { sign
     family: "Gemini", pool: "Gemini", // a model's family, and the group sharing its allowance: the card shows a pool's own windows (no model, no family) in place of its models'
     aside: false,               // true: using it up doesn't stop the account
     runsOutAt: "2026-10-05T00:00:00Z", runsOut: 120, // when the soonest credits left are lost, and how many
+    outlasts: 80,               // how much of what is left, in unit, outlasts the reset (extra credits in a total that renews with the plan's)
     balance: 6291,              // a prepaid wallet: what is left, in unit; no used or limit
   }],
   resets: { count: 2, until: "…", byWindow: false, fiveHour: 1, weekly: 1 }, // resets the account may spend

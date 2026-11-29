@@ -1602,6 +1602,9 @@ type UsageWindow struct {
 	// apart from the window's reset (WorkBuddy's packages)
 	RunsOutAt string  `json:"runsOutAt"`
 	RunsOut   float64 `json:"runsOut"`
+	// Outlasts is how much of what is left, in Unit, outlasts the
+	// window's reset (provider.QuotaWindow.Outlasts)
+	Outlasts float64 `json:"outlasts"`
 	// Credits: used up, the window doesn't stop the account, which goes on
 	// past it on credits it holds and its vendor spends after the
 	// window's (a Kiro trial's). Sent with Aside, which a magpie that
