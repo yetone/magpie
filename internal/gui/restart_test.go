@@ -29,6 +29,7 @@ func TestRestartStartsMagpieAgain(t *testing.T) {
 	t.Cleanup(func() {
 		bundleOf, executable, relaunchBinary, handsOver = oldBundle, oldExe, oldRelaunch, oldHands
 		webReexec.Store(false)
+		restartArranged.Store(false)
 	})
 	bundleOf = func() string { return "" }
 	executable = func() (string, error) { return "/opt/magpie/magpie", nil }

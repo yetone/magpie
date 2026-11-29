@@ -34,7 +34,7 @@ var (
 
 // restoreAgentsOnQuit is OnShutdown's part of it.
 func restoreAgentsOnQuit() {
-	if !restoreOnQuit() {
+	if restartArranged.Load() || !restoreOnQuit() {
 		return
 	}
 	ids, err := quitRestore(quitDetect())

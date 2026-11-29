@@ -1063,7 +1063,8 @@ that one keeps serving the agents and the Quit goes on).
   keeps magpie as it quits, which is what this page's question names. On
   (`settings.RestoreOnQuit`, `restoreOnQuit`), `OnShutdown` runs
   `agent.RestoreOnQuit` over the agents with magpie in their config
-  (`restoreAgentsOnQuit`), only when this process serves the gateway: each
+  (`restoreAgentsOnQuit`), only when this process serves the gateway and
+  has not arranged a replacement process for a restart: each
   agent's own `Disconnect`, so its files come back as they were before
   magpie, `*.before-magpie` byte for byte. Unlike the Disconnect button it
   leaves no `.disconnected` mark, and it records the ids it put back in the
@@ -1076,6 +1077,13 @@ that one keeps serving the agents and the Quit goes on).
   nothing is left to cut off. `TestRestoreOnQuitAndRewireOnStart`,
   `TestRestoreOnQuitLeavesUserDisconnected`, `TestRestoreAgentsOnQuit`,
   `TestRestoreOnQuitKeptUnlessSent` and `restore-on-quit.test.cjs`.
+  A successful relaunch keeps the agents connected across ordinary,
+  manual-update and automatic-update restarts, including a failed Unix
+  handover's fallback (`restartArranged`). A relaunch that fails leaves
+  this process running, so a later normal quit still restores the agents
+  (`TestRestartKeepsConnectedAgents`,
+  `TestRestartFailureStillRestoresOnLaterQuit`). An explicit Disconnect
+  and quit still restores them (`TestRestartKeepsExplicitDisconnect`).
 - Not asked: a restart to update, Uninstall, a browser's page (`magpie
   web`), logging out or shutting down, and the Dock's Quit (AppKit's
   `terminate:`).

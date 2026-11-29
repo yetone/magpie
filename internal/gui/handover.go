@@ -287,6 +287,7 @@ func (ho *handover) fail(err error) bool {
 		notRestarted(ferr)
 		return false
 	}
+	restartArranged.Store(true)
 	return true
 }
 

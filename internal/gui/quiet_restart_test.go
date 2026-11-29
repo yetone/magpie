@@ -21,6 +21,7 @@ import (
 // never came back (stale) or refused (#894) doesn't make a later start
 // quiet.
 func TestRestartBySelfComesBackQuietly(t *testing.T) {
+	t.Cleanup(func() { restartArranged.Store(false) })
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 	mark := filepath.Join(home, "magpie", quietRestartFile)
@@ -116,6 +117,7 @@ func TestRestartBySelfComesBackQuietly(t *testing.T) {
 // install) comes back in the tray alone, whether the window was up,
 // minimised or closed; one the user clicked opens it as it was.
 func TestRestartBySelfComesBackToTheTray(t *testing.T) {
+	t.Cleanup(func() { restartArranged.Store(false) })
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	exe := filepath.Join(t.TempDir(), "magpie")
 	os.WriteFile(exe, []byte("old"), 0o755)

@@ -78,6 +78,7 @@ func handoverSandbox(t *testing.T, up string) *gateway.Server {
 		served.Store(nil)
 		pending.Store(nil)
 		handedOver.Store(false)
+		restartArranged.Store(false)
 		handoverHost.Store(false)
 		startExe, helloWait, ackWait = oldExe, oldHello, oldAck
 		startBeside, relaunchBinary = oldStart, oldRelaunch

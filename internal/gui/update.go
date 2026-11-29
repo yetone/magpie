@@ -1185,6 +1185,7 @@ func restartInto(web, window bool, view string, bySelf bool) bool {
 		notRestarted(err)
 		return false
 	}
+	restartArranged.Store(true)
 	return true
 }
 
