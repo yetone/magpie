@@ -814,8 +814,15 @@ body.window .row .ic { width: 22px; height: 22px; }
    An engine without :has() drops the rule and keeps every icon centred.
    A Usage row's logo keeps its own 4px, held to its name's own letters
    (usage-row-logo-top.test.cjs). icon-text-top.test.cjs finds such rows by
-   their geometry, on every page. */
-:is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > :is(.ic, .pm-logo, .who) { align-self: flex-start; }
+   their geometry, on every page.
+   The words go up only with an icon beside them: a row with none keeps
+   them centred. A Settings row's line rests out of sight
+   (settingshints.js), so its name is one line beside a taller control,
+   and held at the top it sat 4.4px over the row's middle (selenoskia on
+   X, 11-30: 「设置中选项文本有的垂直居中，有的是歪的」;
+   settings-name-centre.test.cjs). */
+:is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > :is(.ic, .pm-logo) { align-self: flex-start; }
+:is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)):has(> :is(.ic, .pm-logo, .ag-handle)) > .who { align-self: flex-start; }
 .row:not(.stat):has(> .who > .sub:not(:empty), > .who.with-models) > :is(.ic, .pm-logo) { margin-top: 4.75px; margin-bottom: -4.75px; }
 :is(.row.stat, .row:has(> .who > .sub:not(:empty), > .who.with-models)) > .ag-handle { align-self: flex-start; margin-top: calc(1.75px + var(--who-top, 0px)); }
 .empty-state { padding: 36px 20px; text-align: center; color: var(--muted); }
@@ -4626,6 +4633,11 @@ img.nav-ic { border-radius: 3px; object-fit: contain; }
 /* Keep export consent readable, and give collector URLs their own line. */
 #otelList .row .sub { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 #otelList .row { align-items: flex-start; padding-top: 12px; padding-bottom: 12px; }
+/* its name stays on the row's middle: its line under it rests out of sight
+   at rest (settingshints.js), leaving one line beside the switch, and at
+   the top it sat 4.4px high (settings-name-centre.test.cjs). With the line
+   in sight the words are the row's tallest part, where the two meet. */
+#otelList .row > .who { align-self: center; }
 #otelList .otel-stacked { flex-wrap: wrap; gap: 8px; }
 #otelList .otel-stacked > .who { flex-basis: 100%; }
 #otelList .otel-stacked > .val { width: 100%; max-width: none; margin-left: 0; }

@@ -3006,6 +3006,17 @@ to partner-tile-top and usage-row-logo-top, which hold a logo to its
 name's own letters. `SHOW=1` prints every pair; `PAGES`, `LANGS`, `WIDTHS` and
 `BROWSER` narrow a run.
 
+`settings-name-centre.test.cjs` holds the other side of that rule
+(selenoskia on X, 11-30): a row with no icon keeps its words centred. In
+Settings a row's line rests out of sight, so its name is one line beside a
+taller control, and held at the top it sat 4.4px high (Allowances' Menu bar
+cost, Allowance display, Currency, Number units; Tracing's rows by a rule
+of their own) while rows with no line were level. It opens every tab
+Settings shows, in Chromium and WebKit, all five languages, at 1100px and
+420px, and names each row whose one-line name is more than 1px off the
+middle of its box inside its padding. `MAGPIE_ASSETS` runs it at older
+assets.
+
 ## Requests' In without the cache
 
 `ledger-in-uncached.test.cjs` checks Settings › Usage › Advanced › In
