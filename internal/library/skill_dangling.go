@@ -12,6 +12,9 @@ package library
 // that can't be read is unknown, not gone.
 
 import (
+	"errors"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -62,4 +65,65 @@ func (l *Library) markDangling() bool {
 		}
 	}
 	return changed
+}
+
+// removedByCLI is whether s is the library's link to a skill the skills
+// CLI installed in ~/.agents/skills and `npx skills remove` has taken away
+// since (@Eternalfate__ on X, #7226): that is what the CLI's remove leaves,
+// and nothing else of it. All of these hold:
+//   - s came from somewhere magpie traced when it was brought in (From:
+//     the CLI's lock, or a git checkout), so it is no folder of the user's
+//     own making;
+//   - the library has it only as a link to an entry right in
+//     ~/.agents/skills;
+//   - ~/.agents/skills is there, and that entry itself isn't (not a link
+//     to a drive that isn't mounted, not a folder emptied of its SKILL.md);
+//   - the CLI's lock is there and no longer names it. `skills update`
+//     keeps the entry while it writes the folder again, and a folder
+//     deleted by hand leaves it (the CLI lists it as Missing): either way
+//     the skill is only Gone, for the user to take out or get back.
+//
+// A folder or a lock that can't be read is unknown: the entry stays.
+func removedByCLI(s *Skill) bool {
+	if s.From == "" || s.Source.remote() {
+		return false
+	}
+	p := skillDir(s.Name)
+	to, ok := linkTarget(p)
+	if !ok {
+		return false
+	}
+	if !filepath.IsAbs(to) {
+		to = filepath.Join(filepath.Dir(p), to)
+	}
+	to = filepath.Clean(to)
+	sh := sharedSkillsDir()
+	if fi, err := os.Stat(sh); err != nil || !fi.IsDir() || realDir(filepath.Dir(to)) != realDir(sh) {
+		return false
+	}
+	if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	return cliForgot(filepath.Base(to))
+}
+
+// dropRemovedByCLI takes out of the library each skill linked in that
+// `npx skills remove` took away (removedByCLI), as Remove takes out one
+// gone: only the library's link and its entry go, and the next sync takes
+// magpie's links to it out of the agents. The user isn't asked to clean up
+// after a remove they made already. It says whether any went. Read after
+// markDangling.
+func (l *Library) dropRemovedByCLI() bool {
+	var gone []string
+	for _, s := range l.Skills {
+		if s.Dangling && removedByCLI(s) {
+			gone = append(gone, s.Name)
+		}
+	}
+	for _, name := range gone {
+		if err := removeSkillHow(l, name, "", false); err != nil {
+			log.Printf("library: %s, removed by the skills CLI, stays: %v", name, err)
+		}
+	}
+	return len(gone) > 0
 }
