@@ -282,8 +282,9 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-list .row + .row { border-top: 1px solid var(--line-2); }
 .pm-row .pm-logo { width: 32px; height: 32px; border-radius: 9px; }
 .pm-row .pm-logo .ic { width: 18px; height: 18px; }
-.pm-row .who { flex: 1; min-width: 0; }
-.pm-row .name { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; }
+.pm-row .who { flex: 1 1 150px; min-width: 0; }
+.pm-row .name { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; font-size: 13px; font-weight: 500; }
+.pm-row .name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pm-row .sub { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
 .pm-row .sub.bad { color: var(--red); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pm-row .sub .sep { color: var(--faint); }
@@ -300,7 +301,12 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-opts-err:empty { display: none; }
 .pm-opts-bar { display: flex; align-items: center; gap: 2px; }
 .pm-opts-bar > span { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); }
-.pm-row .val { display: flex; align-items: center; gap: 2px; flex: none; }
+/* a row whose words and buttons don't fit side by side puts the buttons
+   on a line of their own, under the words: the words keep 150px (.who's
+   basis), never a column a character wide that runs down the screen
+   (gandli on X, 12-01: two Use for buttons and Switch off at 390px) */
+.pm-list .row.pm-row { flex-wrap: wrap; row-gap: 4px; }
+.pm-row .val { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 2px; flex: 0 1 auto; max-width: 100%; margin-left: auto; }
 .pm-row.off .who, .pm-row.off .pm-logo { opacity: .5; }
 .pm-foot { display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 11px; color: var(--faint); }
 .pm-none { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 44px 16px; text-align: center; }

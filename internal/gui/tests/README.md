@@ -42,6 +42,14 @@ for a plugin with none and one switched off; Save and a confirmed Clear post
 through the real page, in all five languages, at 980px and 420px, on Chromium
 and WebKit. The API is faked.
 
+`plugin-row-narrow.test.cjs` renders Plugins › Installed with a row whose
+two "Use for …" buttons and Switch off left its words a column one
+character wide on a phone (gandli on X, 12-01), and rows with long names and
+chips. At 375, 420, 560 and 1100px, in all five languages on Chromium and
+WebKit, each row's words keep 150px, its name shows, no button runs past the
+row and the row stays a few lines tall; wide, the buttons stay beside the
+words. The API is faked; `MAGPIE_ASSETS` selects older assets to see it fail.
+
 `settings-proxy-auth.test.cjs` checks a proxy's optional username and
 password in Settings, in fields of their own for SOCKS5/SOCKS5h, HTTP,
 HTTPS and bare host:port proxies alike, using the real page with isolated
