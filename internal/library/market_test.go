@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/yetone/magpie/internal/gateway"
 )
 
 func registryEntry(t *testing.T, s string) *registryServer {
@@ -546,6 +548,43 @@ func TestSessionsServerInDiscover(t *testing.T) {
 	}
 	if mem := (Server{Name: "m", Transport: "stdio", Command: s.Command, Args: []string{"mcp", "memory"}}); serverKey(&mem) == serverKey(s) {
 		t.Fatal("memory and sessions share a key")
+	}
+}
+
+// Magpie Settings is offered beside magpie's other servers but, since an
+// agent given it changes what other agents run on, only to the agents
+// picked for it; it acts as this computer's user, so the hub gives it to
+// no other computer, and a copy at another path is the same server.
+func TestSettingsServerInDiscover(t *testing.T) {
+	sandbox(t)
+	list, err := MarketServers("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list, func(m MarketServer) bool { return m.ID == settingsServerName && m.OptIn }) {
+		t.Fatalf("%s not in Discover as opt-in: %+v", settingsServerName, list)
+	}
+	ok(t)(InstallServer(settingsServerName, nil, []string{"claude"}))
+	l, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.server(settingsServerName)
+	if s == nil || strings.Join(s.Agents, ",") != "claude" || !filepath.IsAbs(s.Command) || strings.Join(s.Args, " ") != "mcp settings" {
+		t.Fatalf("added as %+v", s)
+	}
+	if !hereOnly(s) || !hubServerOf(s).HereOnly {
+		t.Fatal("the settings server is offered to other computers")
+	}
+	if (gateway.HubVisitor{Away: true, Key: "k1"}).Gives(hubServerOf(s)) {
+		t.Fatal("a keyed visitor from another computer is given the settings server")
+	}
+	other := Server{Name: "conf", Transport: "stdio", Command: "/opt/other/magpie", Args: []string{"mcp", "settings"}}
+	if serverKey(&other) != serverKey(s) {
+		t.Fatalf("keys %q and %q", serverKey(&other), serverKey(s))
+	}
+	if said := (Server{Name: "s", Transport: "stdio", Command: s.Command, Args: []string{"mcp", "sessions"}}); serverKey(&said) == serverKey(s) {
+		t.Fatal("sessions and settings share a key")
 	}
 }
 

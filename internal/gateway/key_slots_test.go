@@ -28,7 +28,7 @@ var keySlotFree = []string{
 	"DELETE " + KeysPath + "/{id}", "POST " + OIDCKeysPath, "POST " + provider.RemoteProvePath,
 	"POST " + RestartPath, "POST " + provider.RemoteUpdatePath, "POST /v1/messages/count_tokens",
 	"POST " + claudeMCPPath + "{token}", "/mcp/{name}", "/mcp/run/{name}", SearchMCPPath, VisionMCPPath,
-	ImageMCPPath, BrowserMCPPath, MemoryMCPPath, SessionsMCPPath, ArtifactsMCPPath, ImageMCPFiles + "{name}",
+	ImageMCPPath, BrowserMCPPath, MemoryMCPPath, SessionsMCPPath, SettingsMCPPath, ArtifactsMCPPath, ImageMCPFiles + "{name}",
 	// an artifact page's API: only a browser on this computer, at a loopback
 	// Host, reaches it, never with a gateway key (artifactAPIOpen)
 	"POST " + ArtifactPagePath + "{ref}/_api/db", "POST " + ArtifactPagePath + "{ref}/_api/publish", "POST " + ArtifactPagePath + "{ref}/_api/meta", "POST " + ArtifactPagePath + "{ref}/_api/upload", "POST " + ArtifactPagePath + "{ref}/_api/assets", "POST " + ArtifactPagePath + "{ref}/_api/sample", "POST " + ArtifactPagePath + "{ref}/_api/files", "POST " + ArtifactPagePath + "{ref}/_api/mcp", "POST " + ArtifactPagePath + "{ref}/_api/dictation", "POST " + ArtifactPagePath + "{ref}/_api/tts", "POST " + ArtifactPagePath + "{ref}/_api/comments", "GET " + artifactBlobPath + "{id}", ToolsMCPPath, ToolsMCPOne + "{plugin}",

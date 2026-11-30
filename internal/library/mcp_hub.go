@@ -326,9 +326,18 @@ func hubAbouts(ss []*Server) []gateway.HubServer {
 
 // hereOnly is whether s acts as this computer's user beyond what its
 // tools' arguments say (gateway.HubServer's HereOnly): Magpie Browser and
-// another magpie's router (keepsSession), and magpie's image, memory and
-// sessions servers.
-func hereOnly(s *Server) bool { return keepsSession(s) || isSelf(s) || isMemory(s) || isSessions(s) }
+// another magpie's router (keepsSession), and magpie's image, memory,
+// sessions and settings servers.
+func hereOnly(s *Server) bool {
+	return keepsSession(s) || isSelf(s) || isMemory(s) || isSessions(s) || isSettings(s)
+}
+
+// isSettings is whether s is magpie's own settings server (`magpie mcp
+// settings`), which reads how this computer's magpie is set up and changes
+// it.
+func isSettings(s *Server) bool {
+	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "settings"
+}
 
 // isSessions is whether s is magpie's own sessions server (`magpie mcp
 // sessions`), which reads this computer's user's conversations.

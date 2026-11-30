@@ -16,6 +16,8 @@
 // it is.
 // `magpie mcp sessions` is the sessions' (gateway.SessionsMCPPath): what
 // was said in every agent's sessions on this computer.
+// `magpie mcp settings` is the settings' (gateway.SettingsMCPPath): how
+// magpie is set up, and its models' and routing settings changed.
 // `magpie mcp artifacts` is the artifacts' (gateway.ArtifactsMCPPath),
 // sent as memory's is, with the folder the agent started it in, which a
 // page's relative file_path is read from, and the agent's client name,
@@ -83,6 +85,20 @@ func RunSessions(args []string) error {
 		return fmt.Errorf("magpie mcp sessions takes no arguments")
 	}
 	return serveSessions(os.Stdin, os.Stdout, gatewayBase())
+}
+
+// RunSettings serves the settings MCP server on stdin and stdout until
+// stdin ends.
+func RunSettings(args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf("magpie mcp settings takes no arguments")
+	}
+	return serveSettings(os.Stdin, os.Stdout, gatewayBase())
+}
+
+// serveSettings passes each line to the gateway's settings server.
+func serveSettings(in io.Reader, out io.Writer, base string) error {
+	return relay(in, &bridge{base: base, path: gateway.SettingsMCPPath, title: "Magpie Settings", client: &http.Client{Timeout: time.Minute}, out: out})
 }
 
 // RunArtifacts serves the artifacts MCP server on stdin and stdout until

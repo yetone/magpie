@@ -103,6 +103,7 @@ var featured = []MarketServer{
 	visionServer(),
 	memoryServer(),
 	sessionsServer(),
+	settingsServer(),
 	artifactsServer(),
 	evermeServer(),
 	nowledgeServer(),
@@ -274,6 +275,23 @@ const sessionsServerName = "magpie-sessions"
 func sessionsServer() MarketServer {
 	m := localServer(sessionsServerName, "Magpie Sessions", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
 		"Search and read what was said in every agent's sessions on this computer: an earlier conversation, decision or fix, from Claude Code, Codex or any agent Magpie reads.", magpieCommand, []string{"mcp", "sessions"})
+	m.OptIn = true
+	return m
+}
+
+// settingsServerName is the name Magpie Settings' server is written
+// under, the name the gateway's own settings server goes by (ownMCP).
+const settingsServerName = "magpie-settings"
+
+// settingsServer is Magpie Settings: how magpie is set up (agents and
+// their models, providers with no key or token, routing groups,
+// settings), and its model and routing settings changed, through `magpie
+// mcp settings`, which passes each call to the gateway's SettingsMCPPath
+// (gandli on X). An agent given it changes what other agents run on, so
+// it is given only to the agents picked for it.
+func settingsServer() MarketServer {
+	m := localServer(settingsServerName, "Magpie Settings", "Magpie", "https://usemagpie.ai/favicon.png", "https://usemagpie.ai",
+		"Read how Magpie is set up (agents and their models, providers, routing groups, settings) and change an agent's model or a model setting when you ask. No key or sign-in is read, and nothing is removed.", magpieCommand, []string{"mcp", "settings"})
 	m.OptIn = true
 	return m
 }
@@ -604,7 +622,7 @@ func serverKey(s *Server) string {
 	if s.Remote() {
 		return strings.TrimSuffix(strings.ToLower(s.URL), "/")
 	}
-	if len(s.Args) == 2 && s.Args[0] == "mcp" && (s.Args[1] == "image" || s.Args[1] == "browser" || s.Args[1] == "search" || s.Args[1] == "vision" || s.Args[1] == "memory" || s.Args[1] == "sessions" || s.Args[1] == "artifacts") {
+	if len(s.Args) == 2 && s.Args[0] == "mcp" && (s.Args[1] == "image" || s.Args[1] == "browser" || s.Args[1] == "search" || s.Args[1] == "vision" || s.Args[1] == "memory" || s.Args[1] == "sessions" || s.Args[1] == "settings" || s.Args[1] == "artifacts") {
 		return "magpie mcp " + s.Args[1] // magpie's own, wherever its binary is
 	}
 	uv := progName(s.Command) == "uvx"

@@ -182,7 +182,7 @@ magpie library mcp router off</pre>
     <p>另一台电脑上的应用，拿到的比 magpie 所在电脑上的应用少。经隧道或代理连进来的应用也算，Docker 里的 magpie 所在主机上的应用也算，因为它是从容器外面连进来的。</p>
     <ul>
       <li><b>在这里以程序运行的服务器</b>（<code>npx …</code>、<code>uvx …</code> 这类命令，或插件提供的工具）只给不限模型、账号和花费的网关密钥。限定了其中任何一项的密钥，只拿到资源库里的 URL 服务器。</li>
-      <li><b>以你的身份在这里操作的服务器</b>从不给：magpie 的图片和会话服务器，以及另一个 magpie 的路由。要生成图片，请带着密钥调用 <code>/mcp/magpie/image</code>，它遵守密钥的限制。</li>
+      <li><b>以你的身份在这里操作的服务器</b>从不给：magpie 的图片、会话和设置服务器，以及另一个 magpie 的路由。要生成图片，请带着密钥调用 <code>/mcp/magpie/image</code>，它遵守密钥的限制。</li>
       <li><b>Magpie Browser</b> 给任何网关密钥，但只能用同一个密钥连上的浏览器。</li>
       <li><b>Magpie Memory</b> 只给允许使用记忆的密钥（见 <a href="/docs/zh/remote#memory">其他电脑使用记忆</a>）。</li>
       <li>只允许使用部分 MCP 服务器的密钥，只拿到那些服务器。</li>

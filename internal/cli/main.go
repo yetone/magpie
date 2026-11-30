@@ -38,6 +38,8 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
+	// the settings MCP server's tools (gateway.SettingsMCP)
+	_ "github.com/yetone/magpie/internal/settingsmcp"
 	"github.com/yetone/magpie/internal/shortcut"
 	"github.com/yetone/magpie/internal/tui"
 	"github.com/yetone/magpie/internal/tuihelper"
@@ -505,6 +507,9 @@ func run(args []string) error {
 			}
 			if len(args) > 1 && args[1] == "artifacts" {
 				return browsermcp.RunArtifacts(args[2:])
+			}
+			if len(args) > 1 && args[1] == "settings" {
+				return browsermcp.RunSettings(args[2:])
 			}
 			return imagemcp.Run(args[1:])
 		case "fast-tools": // what Antigravity's fast-tools plugin starts: its MCP server and SessionStart hook
