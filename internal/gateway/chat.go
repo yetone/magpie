@@ -1280,6 +1280,16 @@ type cUsage struct {
 		CachedTokens     int `json:"cached_tokens"`
 		CacheWriteTokens int `json:"cache_write_tokens"`
 	} `json:"magpie_deferred,omitempty"`
+	// MagpieEstimated: how much of prompt_tokens and completion_tokens
+	// above a plugin estimated, because its vendor gave no count for the
+	// step yet (the Cursor plugin's tool steps with its "Estimate tool
+	// steps" option, plugins#1615): told to the client, which reads
+	// prompt_tokens as how full its context is, and never booked, as the
+	// vendor's real count comes later as a step's magpie_deferred
+	MagpieEstimated *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"magpie_estimated,omitempty"`
 	// MagpieCacheUnknown: a plugin's usage saying its vendor gave no cache
 	// counts, as aUsage's CacheUnknown, so the zero is not a miss: Trae's
 	// token_usage naming no cache field (yetone/magpie#3991, #3979).
@@ -1328,6 +1338,9 @@ func (u cUsage) counted() (Usage, bool) {
 	if d := u.MagpieDeferred; d != nil && d.PromptTokens+d.CompletionTokens > 0 {
 		out.Deferred = &Usage{Input: max(d.PromptTokens-d.CachedTokens-d.CacheWriteTokens, 0), Output: d.CompletionTokens,
 			CacheRead: d.CachedTokens, CacheWrite: d.CacheWriteTokens}
+	}
+	if e := u.MagpieEstimated; e != nil && e.PromptTokens+e.CompletionTokens > 0 {
+		out.Estimated = &Usage{Input: max(e.PromptTokens, 0), Output: max(e.CompletionTokens, 0)}
 	}
 	return out, whole
 }
@@ -1631,7 +1644,7 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 		var prompt Usage
 		if ch.Usage != nil && ch.Usage.PromptTokens > 0 {
 			u := ch.Usage.streamed(&d.prompt)
-			prompt = Usage{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
+			prompt = Usage{Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Estimated: u.Estimated}
 		}
 		emit(Event{Kind: KStart, MsgID: ch.ID, Model: ch.Model, Usage: prompt})
 	}

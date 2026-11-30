@@ -6546,6 +6546,11 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	// the tier the reply said, unknown where the vendor's word tells
 	// nothing (servedTierAt)
 	defer func() { call.Usage.Tier = servedThere(w, p, servedTierAt(p.VendorHost(), call.Usage.Tier)) }()
+	// What a plugin estimated (Usage.Estimated, plugins#1615) went to the
+	// client with the reply; from here on the try's usage is what its
+	// vendor counted alone, for the ledger, prices, routing and every other
+	// reader of call.Usage
+	defer func() { call.Usage = call.Usage.real() }()
 	// Normalize for the actual destination, separately on each fallback.
 	// A call naming no function, and its answer, go to nobody
 	// (nameless_calls.go, #7565), relayed or translated.

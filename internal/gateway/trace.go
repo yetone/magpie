@@ -1219,6 +1219,8 @@ func swapped(sent, served string) bool { return usage.Swapped(sent, served) }
 // calls its advisor made at the vendor, under the advisor's model
 // (advisorRouteUsage, #6977).
 func routeUsage(id, model, keyID string, u Usage) []RouteUsage {
+	// a plugin's estimate is told, never priced (Usage.real)
+	u = u.real()
 	out := advisorRouteUsage(id, keyID, u)
 	if d := u.Deferred; d != nil && d.Input+d.Output+d.CacheRead+d.CacheWrite > 0 {
 		out = append(out, RouteUsage{Provider: id, ProviderKeyID: keyID, Model: model, Input: d.Input, Output: d.Output,
