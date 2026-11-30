@@ -24,7 +24,8 @@ command = "true"
 			"replace",
 			"default_model = \"x\"\n\n[models.\"magpie/a\"]\nprovider = \"magpie\"\n\n" + foreign,
 			[]Table{{Name: `models."magpie/b"`, KVs: []KV{{Path: "provider", Value: "magpie"}}}},
-			"default_model = \"x\"\n\n" + foreign + "\n[models.\"magpie/b\"]\nprovider = \"magpie\"\n",
+			// where magpie/a was, still before the block (moshi-hook wants its own the file's tail)
+			"default_model = \"x\"\n\n[models.\"magpie/b\"]\nprovider = \"magpie\"\n\n" + foreign,
 		},
 		{
 			"remove",
