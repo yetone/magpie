@@ -1,7 +1,11 @@
-// Package claudebridge contains the small stdio MCP helper used by magpie's
-// Claude Subscription bridge. The helper is launched by the genuine Claude
-// Code binary; tool execution is handed back to the parent magpie process.
-package claudebridge
+// Package tuitools gives an agent run in its own terminal the caller's
+// tools. RunMCP is the small stdio MCP server the agent starts (Claude
+// Code's interactive mode and -p runs, Grok, and every agent a plugin
+// drives through `magpie tui-helper`); it hands each tool call back to the
+// one who started the run, over an HTTP callback, and holds the call until
+// that one answers. Bridge is that callback for a run magpie's gateway
+// doesn't hold itself: tui-helper's.
+package tuitools
 
 import (
 	"bufio"
@@ -50,6 +54,10 @@ type callbackResponse struct {
 // listWait is how long a call's answer waits for Claude Code to list the
 // tools again, once told they changed.
 var listWait = 5 * time.Second
+
+// Command is the hidden subcommand that runs RunMCP for any agent. Claude
+// Code's runs name it by its first name, claudetui.MCPCommand.
+const Command = "mcp-helper"
 
 // RunMCP runs the hidden stdio MCP subprocess. args are callback URL and tools
 // JSON path, and for Claude Code's interactive mode a file written once

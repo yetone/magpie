@@ -1,4 +1,4 @@
-package claudebridge
+package tuitools
 
 import (
 	"bufio"

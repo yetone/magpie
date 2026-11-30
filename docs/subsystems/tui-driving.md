@@ -118,11 +118,14 @@ lines with it. The host gives every plugin `MAGPIE_EXE`, this magpie's own
 path (`hostEnv` in [`host.go`](../../internal/plugin/host.go)), so a plugin
 starts the helper that came with the magpie it runs in.
 
-- stdin: `{"start": {"path", "args", "env", "dir", "replies"}}` first and
-  once, then `{"write": "…"}` (typed to the program) and `{"stop": true}`.
+- stdin: `{"start": {"path", "args", "env", "dir", "replies"}}` once
+  (after `tools`, when the agent is to have the caller's tools), then
+  `{"write": "…"}` (typed to the program), `{"result": …}` (below) and
+  `{"stop": true}`.
 - stdout: `{"started": true}`, `{"screen": "…"}` (`Now`, each time it
   changed, at most every 50ms), and last `{"exit": {"code", "error"}}` or
-  `{"error": "…"}` when it couldn't start.
+  `{"error": "…"}` when it couldn't start. Before the end, `{"error": …}`
+  is a line that couldn't be done (a write, a result) and nothing more.
 - The environment is the one given, whole. With no `env` it is the
   helper's own, as the plugin spawned it, so the proxies the host adds to a
   plugin's programs (`proxied` in host.js) reach the agent.
@@ -131,9 +134,44 @@ starts the helper that came with the magpie it runs in.
 - The program ends with the helper: stdin closing (the plugin gone),
   `stop`, or a signal in `EndSignals`.
 
-The helper runs in `Main` before anything of magpie's starts (`CheckEnv`,
-the app folders): the plugin starts it with the agent's HOME, and magpie
-must create nothing there. On Windows it runs the program in ConPTY, as
+### The caller's tools
+
+An agent in its terminal runs its own tools unless it is given others. The
+helper gives it the caller's, the way Claude Code's runs have had them:
+an MCP server of magpie's that hands each call back and holds it until the
+caller answers ([`internal/tuitools`](../../internal/tuitools/)).
+
+- The first line is `{"tools": [{"name", "description", "inputSchema"}]}`
+  (MCP's shape). The helper answers `{"mcp": {"command", "args"}}`: magpie's
+  own path and `mcp-helper <callback file> <tools file> <listed file>`. The
+  plugin writes that server into the agent's own MCP configuration (an
+  account's own, never the user's), then sends `start`.
+- The helper listens on 127.0.0.1 for the server's calls
+  (`tuitools.Bridge`), under a 24-byte random token. The address is in a
+  0600 file in a 0700 folder of the run's own, so the token is on no
+  command line; the folder goes when the helper ends.
+- `{"listed": true}` says the agent has listed the tools. A first message
+  sent before it may find none, as Claude Code's did (`claudetui`'s
+  `listed`, the same file).
+- `{"call": {"id", "name", "arguments"}}` is a call the agent made. The
+  agent waits on it until `{"result": {"id", "content", "isError",
+  "tools"}}`. A string `content` is one text block, anything else goes as
+  MCP content blocks; `tools`, when set, replace the tools offered and are
+  listed to the agent before it has the result (a ToolSearch).
+- `{"dropped": "id"}`: the agent stopped waiting (its tool server ended).
+  Calls still held when the program ends are refused.
+
+What stays the plugin's, as it differs by agent: where the agent reads its
+MCP servers, the name it gives the tools (a prefix), turning its own tools
+off (agy's PreToolUse hook), and how a call held across two HTTP requests
+is found again. `mcp-helper` is `claude-mcp-helper` by a name that isn't
+Claude Code's; Claude Code's runs keep the old name, and the gateway is
+their callback, not a Bridge.
+
+The helper and `mcp-helper` run in `Main` before anything of magpie's
+starts (`CheckEnv`, the app folders): the plugin starts the helper with the
+agent's HOME, the agent starts the tool server with it, and magpie must
+create nothing there. On Windows it runs the program in ConPTY, as
 `Term` does for Claude Code there; the helper's tests are Unix only, and
 it hasn't been tried on Windows.
 
@@ -157,15 +195,19 @@ in a folder of its own, and reads the answer from agy's transcript.
 
 ```sh
 go test ./internal/tuidrive/ ./internal/claudetui/ -count=1
-go test ./internal/tuihelper/ -count=1
+go test ./internal/tuihelper/ ./internal/tuitools/ -count=1
 go test ./internal/plugin/ -run TestHostToldMagpieExe -count=1
-GOOS=windows go vet ./internal/tuidrive/ ./internal/claudetui/ ./internal/tuihelper/
+GOOS=windows go vet ./internal/tuidrive/ ./internal/claudetui/ ./internal/tuihelper/ ./internal/tuitools/
 ```
 
 `TestEndedAfterLastWordsRead` and `TestReadPastEAGAIN` cover reading.
 `TestDrivesAgy` (with `MAGPIE_TEST_AGY_BIN`) drives a real agy.
 `TestGridDrawsInPlace` covers the grid. `internal/tuihelper`'s tests run
-the helper on pipes (typed and drawn, replies, the caller gone, no env),
+the helper on pipes (typed and drawn, replies, the caller gone, no env,
+and the tools: `TestToolsCalledAndAnswered` with a fake agent that starts
+the named server and calls through it, `TestToolsGoneWithTheProgram`);
+`internal/tuitools`' `TestBridge*` run the tool server as its own process
+against a Bridge,
 and `TestHostToldMagpieExe` the host's `MAGPIE_EXE`. `TestDescendants` and `TestEtime`
 cover `Waiting`. The Claude Code driver's own suite (`internal/claudetui`
 and the gateway's `claude_tui_*` tests) runs the whole path against a fake

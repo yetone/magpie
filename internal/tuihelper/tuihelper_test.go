@@ -183,3 +183,87 @@ func TestNoEnvIsHelpers(t *testing.T) {
 	send(t, w, map[string]any{"stop": true})
 	until(t, lines, "the exit after stop", func(o out) bool { return o.Exit != nil })
 }
+
+// Told tools first, the helper names the tool server to give the agent;
+// the agent's calls come out as calls, the caller's results go back to
+// it, and the first message can wait for the agent to have listed them.
+func TestToolsCalledAndAnswered(t *testing.T) {
+	w, lines, done := helper(t)
+	send(t, w, map[string]any{"tools": []map[string]any{
+		{"name": "read", "description": "Read a file", "inputSchema": map[string]any{"type": "object"}},
+	}})
+	m := until(t, lines, "the tool server", func(o out) bool { return o.MCP != nil })
+	exe, _ := os.Executable()
+	if m.MCP.Command != exe || len(m.MCP.Args) != 4 || m.MCP.Args[0] != "mcp-helper" {
+		t.Fatalf("mcp = %+v", *m.MCP)
+	}
+	for _, a := range m.MCP.Args {
+		if strings.HasPrefix(a, "http") {
+			t.Errorf("the callback's address is on the command line: %v", m.MCP.Args)
+		}
+	}
+	spec, _ := json.Marshal(m.MCP)
+	send(t, w, map[string]any{"start": map[string]any{
+		"path": exe,
+		"env":  []string{"PATH=/usr/bin:/bin", "TERM=xterm-256color", fakeAgentEnv + "=" + string(spec)},
+	}})
+	until(t, lines, "listed", func(o out) bool { return o.Listed })
+	until(t, lines, "the agent's tools", shows("ready with 1 tools"))
+	send(t, w, map[string]any{"write": "notes.txt\r"})
+	c := until(t, lines, "the call", func(o out) bool { return o.Call != nil }).Call
+	if c.Name != "read" || string(c.Arguments) != `{"path":"notes.txt"}` {
+		t.Fatalf("call %+v", *c)
+	}
+	send(t, w, map[string]any{"result": map[string]any{"id": "nope", "content": "x"}})
+	if o := until(t, lines, "the unknown id's error", func(o out) bool { return o.Error != "" }); !strings.Contains(o.Error, "nope") {
+		t.Errorf("error %q", o.Error)
+	}
+	send(t, w, map[string]any{"result": map[string]any{"id": c.ID, "content": "line one", "isError": true}})
+	until(t, lines, "the result the agent got", shows("got [line one] error=true"))
+	send(t, w, map[string]any{"stop": true})
+	until(t, lines, "the exit after stop", func(o out) bool { return o.Exit != nil })
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
+
+// A call still held when the program ends is refused, and its files go:
+// nothing is left of the run.
+func TestToolsGoneWithTheProgram(t *testing.T) {
+	w, lines, done := helper(t)
+	send(t, w, map[string]any{"tools": []map[string]any{{"name": "read", "inputSchema": map[string]any{"type": "object"}}}})
+	m := until(t, lines, "the tool server", func(o out) bool { return o.MCP != nil })
+	spec, _ := json.Marshal(m.MCP)
+	exe, _ := os.Executable()
+	send(t, w, map[string]any{"start": map[string]any{
+		"path": exe,
+		"env":  []string{"PATH=/usr/bin:/bin", "TERM=xterm-256color", fakeAgentEnv + "=" + string(spec)},
+	}})
+	until(t, lines, "the agent's tools", shows("ready with 1 tools"))
+	send(t, w, map[string]any{"write": "a\r"})
+	until(t, lines, "the call", func(o out) bool { return o.Call != nil })
+	send(t, w, map[string]any{"stop": true})
+	until(t, lines, "the exit", func(o out) bool { return o.Exit != nil })
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	dir := m.MCP.Args[1][:strings.LastIndex(m.MCP.Args[1], "/")]
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the tools' folder %s outlived the helper: %v", dir, err)
+	}
+}
+
+// A result with no tools given is said to be one.
+func TestResultWithoutTools(t *testing.T) {
+	w, lines, _ := helper(t)
+	send(t, w, map[string]any{"start": map[string]any{
+		"path": "/bin/sh", "args": []string{"-c", "sleep 30"}, "env": []string{"PATH=/usr/bin:/bin"},
+	}})
+	until(t, lines, "started", func(o out) bool { return o.Started })
+	send(t, w, map[string]any{"result": map[string]any{"id": "x", "content": "y"}})
+	if o := until(t, lines, "the error", func(o out) bool { return o.Error != "" }); !strings.Contains(o.Error, "no tools") {
+		t.Errorf("error %q", o.Error)
+	}
+	send(t, w, map[string]any{"stop": true})
+	until(t, lines, "the exit", func(o out) bool { return o.Exit != nil })
+}
