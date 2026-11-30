@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/gzhttp"
+	"github.com/klauspost/compress/gzip"
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
@@ -698,22 +699,47 @@ func ownPageCheck() func(*http.Request) error {
 // asked for again with it, the file is still a 304. A few bytes of padding
 // keyed to the content keep a response's compressed size from telling
 // exactly what it holds (BREACH): the page carries keys.
+//
+// The API's answers are compressed statelessly (webAPILevel). A page
+// polls them every few seconds, and a pooled writer at the usual level
+// holds about 1 MB that every garbage collection lets go of; with one
+// every few seconds, most answers built that megabyte again (5x the
+// time of compressing with one kept). A stateless writer builds ~1 KB,
+// and JSON comes out at about a sixth of its size instead of an eighth.
+// The scripts, asked for once and then answered 304, keep the usual
+// level: app.js is a fifth smaller with it.
 func webCompressed(next http.Handler) http.Handler {
-	wrap, err := gzhttp.NewWrapper(
-		gzhttp.ContentTypeFilter(compressible),
-		gzhttp.SuffixETag(gzipETag),
-		gzhttp.RandomJitter(32, 0, false),
-	)
+	wrap, err := webGzip(gzip.DefaultCompression)
 	if err != nil {
 		return next
 	}
-	gz := wrap(next)
+	api, err := webGzip(webAPILevel)
+	if err != nil {
+		return next
+	}
+	gz, gzAPI := wrap(next), api(next)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if tag := r.Header.Get("If-None-Match"); strings.Contains(tag, gzipETag+`"`) {
 			r.Header.Set("If-None-Match", strings.ReplaceAll(tag, gzipETag+`"`, `"`))
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			gzAPI.ServeHTTP(rw, r)
+			return
+		}
 		gz.ServeHTTP(rw, r)
 	})
+}
+
+// webAPILevel is how the API's answers are compressed (webCompressed).
+const webAPILevel = gzip.StatelessCompression
+
+func webGzip(level int) (func(http.Handler) http.HandlerFunc, error) {
+	return gzhttp.NewWrapper(
+		gzhttp.CompressionLevel(level),
+		gzhttp.ContentTypeFilter(compressible),
+		gzhttp.SuffixETag(gzipETag),
+		gzhttp.RandomJitter(32, 0, false),
+	)
 }
 
 // gzipETag ends the ETag of a gzipped response.

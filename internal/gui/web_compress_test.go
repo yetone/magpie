@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -188,5 +189,58 @@ func TestStaticFilesHashedOnce(t *testing.T) {
 		}
 	}); n > uint64(loads*len(page)*6) {
 		t.Errorf("%d loads of the page allocated %d bytes, the page is %d", loads, n, len(page))
+	}
+}
+
+// The API's JSON, which a page polls every few seconds, is compressed
+// without a writer of the usual level built for it: such a writer, about
+// 1 MB, waits in a pool that every garbage collection empties, so most
+// polls built one again. The answer still arrives gzipped and whole.
+func TestWebAPICompressesLight(t *testing.T) {
+	var body []byte
+	for i := 0; len(body) < 100<<10; i++ {
+		body = fmt.Appendf(body, `{"provider":"p%d","account":"a%d@example.com","used":%d,"limit":1000},`, i%7, i, i%997)
+	}
+	h := webCompressed(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body)
+	}))
+	poll := func(path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Accept-Encoding", "gzip, deflate")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	rec := poll("/api/usage")
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("Content-Encoding %q, want gzip", rec.Header().Get("Content-Encoding"))
+	}
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(zr); err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("unzipped: %d bytes of %d, %v", len(got), len(body), err)
+	}
+	// each poll after a collection, as in a page left open
+	const polls = 10
+	spent := func(path string) uint64 {
+		var before, after runtime.MemStats
+		var n uint64
+		for range polls {
+			runtime.GC()
+			runtime.GC() // a pool keeps what it held for one collection more
+			runtime.ReadMemStats(&before)
+			poll(path)
+			runtime.ReadMemStats(&after)
+			n += after.TotalAlloc - before.TotalAlloc
+		}
+		return n / polls
+	}
+	// the answer is held and copied a few times on the way (about 4x its
+	// size); a writer of the usual level adds over 1 MB to that
+	if n := spent("/api/usage"); n > 6*uint64(len(body)) {
+		t.Errorf("a poll after a collection allocated %d bytes for %d of JSON; a writer was built for it", n, len(body))
 	}
 }
