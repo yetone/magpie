@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"os"
 	"slices"
 	"strings"
@@ -279,6 +281,55 @@ func TestAgyBgUpdaterHoldsNoSwitch(t *testing.T) {
 			t.Fatalf("AgyWaiting = %+v", got)
 		}
 	})
+}
+
+// A switch by itself that doesn't come says why in the log, once a
+// reason: the account agy is on couldn't be read, no other account has
+// room, or something runs on agy's sign-in (#1762).
+func TestAgyAutoSwitchSaysWhyNot(t *testing.T) {
+	var buf bytes.Buffer
+	old, flags := log.Writer(), log.Flags()
+	log.SetOutput(&buf)
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(old); log.SetFlags(flags) })
+	agyWorld(t, true)
+	if err := SetAutoSwitch(agyCLIID, true); err != nil {
+		t.Fatal(err)
+	}
+	soon := time.Now().Add(time.Hour)
+	spent := SubscriptionQuota{Windows: []QuotaWindow{agyPoolWindow("Gemini", 100, soon)}}
+	room := SubscriptionQuota{Windows: []QuotaWindow{agyPoolWindow("Gemini", 0, soon)}}
+	for _, c := range []struct {
+		name string
+		a, b SubscriptionQuota
+		says string
+	}{
+		{"unread", SubscriptionQuota{Error: "agy didn't answer"}, room, "a@x.com's usage couldn't be read (agy didn't answer)"},
+		{"no room", spent, SubscriptionQuota{Error: "signed out"}, "a@x.com has used its allowance, and no other account has room (b@x.com: signed out)"},
+		{"has room", room, room, ""},
+		{"agy runs", spent, room, "the switch to b@x.com is put off until agy (pid 20) has quit"},
+	} {
+		buf.Reset()
+		agyUsage(t, map[string]SubscriptionQuota{"a@x.com": c.a, "b@x.com": c.b})
+		if c.name == "agy runs" {
+			agyRunning(t, proc.Kin{PID: 20, PPID: 1, Args: "/u/bin/agy chat"})
+		}
+		for range 3 {
+			if to, _, err := SwitchAgyWhenSpent(context.Background()); to != "" || err != nil {
+				t.Fatalf("%s: SwitchAgyWhenSpent = %q, %v", c.name, to, err)
+			}
+		}
+		got := buf.String()
+		if c.says == "" {
+			if got != "" {
+				t.Errorf("%s: logged %q", c.name, got)
+			}
+			continue
+		}
+		if strings.Count(got, c.says) != 1 || strings.Count(got, "\n") != 1 {
+			t.Errorf("%s: logged %q, want %q once", c.name, got, c.says)
+		}
+	}
 }
 
 // Switch by itself is agy-cli's, and only with Only switch agy's sign-in.

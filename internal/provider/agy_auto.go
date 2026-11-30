@@ -250,10 +250,13 @@ func agyAutoSwitching() bool {
 // nextAgyLogin is the agy-cli account agy should be signed in to instead
 // of the one it is on (from), when that one is spent: the first other
 // account that is on, signed in, and has room in every pool from is past
-// its line in. ok is false when agy should stay.
-func nextAgyLogin(ctx context.Context) (from, to string, ok bool) {
+// its line in. ok is false when agy should stay; then why, when not "",
+// is what keeps magpie from telling whether agy should switch, or from
+// switching it: the reading of the account agy is on failed, or no other
+// account has room (#1762: a switch that never came said nothing).
+func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 	if !agyAutoSwitching() {
-		return "", "", false
+		return "", "", false, ""
 	}
 	var spares []string
 	for _, l := range Logins(agyCLIID) {
@@ -264,8 +267,11 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool) {
 			spares = append(spares, l.User)
 		}
 	}
-	if from == "" || len(spares) == 0 {
-		return "", "", false
+	if from == "" {
+		return "", "", false, "agy is signed in to no agy-cli account magpie has"
+	}
+	if len(spares) == 0 {
+		return "", "", false, fmt.Sprintf("%s is the only agy-cli account that is on and signed in", from)
 	}
 	share, _ := loginSwitching(agyCLIID)
 	now := time.Now()
@@ -273,20 +279,35 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool) {
 	ctx = agySwitchReading(ctx)
 	q, known := someLoginUsage(ctx, agyCLIID, from)[from]
 	if !known || q.Error != "" {
-		return "", "", false
+		e := q.Error
+		if !known {
+			e = "no reading"
+		}
+		return "", "", false, fmt.Sprintf("%s's usage couldn't be read (%s), so whether it is spent is unknown", from, e)
 	}
 	pools, all := agyPoolsPast(q, share, AccountCapsOf(agyCLIID, from), now)
 	if !all && len(pools) == 0 {
-		return "", "", false
+		return "", "", false, ""
 	}
 	// the spares only once the one agy is on is spent (someLoginUsage)
 	u := someLoginUsage(ctx, agyCLIID, spares...)
 	for _, user := range spares {
 		if q, known := u[user]; known && agyHasRoom(q, pools, share, AccountCapsOf(agyCLIID, user), now) {
-			return from, user, true
+			return from, user, true, ""
 		}
 	}
-	return "", "", false
+	var each []string
+	for _, user := range spares {
+		switch q, known := u[user]; {
+		case !known:
+			each = append(each, user+": no reading")
+		case q.Error != "":
+			each = append(each, user+": "+q.Error)
+		default:
+			each = append(each, user+": spent")
+		}
+	}
+	return "", "", false, fmt.Sprintf("%s has used its allowance, and no other account has room (%s)", from, strings.Join(each, "; "))
 }
 
 // agyPending is the switch a running agy holds back: from the account
@@ -296,6 +317,7 @@ var agyPending struct {
 	from, to string
 	said     bool       // its wait was logged
 	running  AgyRunning // what it waits for
+	whyNot   string     // why no switch is made, as last logged
 }
 
 // AgyWait is a switch magpie makes by itself that a running agy or
@@ -328,11 +350,17 @@ func AgyWaiting() *AgyWait {
 // stayed. waiting says a switch is due and held back by a running agy or
 // Antigravity app.
 func SwitchAgyWhenSpent(ctx context.Context) (to string, waiting bool, err error) {
-	from, to, ok := nextAgyLogin(ctx)
+	from, to, ok, why := nextAgyLogin(ctx)
+	agyPending.Lock()
+	if why != "" && why != agyPending.whyNot {
+		log.Printf("agy: not switched by itself: %s", why)
+	}
+	agyPending.whyNot = why
 	if !ok {
-		agyPending.Lock()
 		agyPending.from, agyPending.to, agyPending.said, agyPending.running = "", "", false, AgyRunning{}
-		agyPending.Unlock()
+	}
+	agyPending.Unlock()
+	if !ok {
 		return "", false, nil
 	}
 	return switchAgyWhenFree(ctx, from, to)
@@ -347,7 +375,7 @@ func switchAgyWhenFree(ctx context.Context, from, to string) (string, bool, erro
 		agyPending.Lock()
 		defer agyPending.Unlock()
 		if !agyPending.said || !strings.EqualFold(agyPending.to, to) {
-			log.Printf("agy: %s has used its allowance; it is signed in to %s once %s has quit", from, to, strings.Join(busy.names(), ", "))
+			log.Printf("agy: %s has used its allowance; the switch to %s is put off until %s has quit: while it runs it keeps %s's sign-in and writes it back over a switch", from, to, strings.Join(busy.names(), ", "), from)
 		}
 		agyPending.from, agyPending.to, agyPending.said, agyPending.running = from, to, true, *busy
 		return "", true, nil

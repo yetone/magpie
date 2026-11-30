@@ -84,7 +84,7 @@ func agyWorld(t *testing.T, ownListed bool) *agyWorldT {
 	t.Cleanup(func() {
 		agyKeyringHere = old
 		agyPending.Lock()
-		agyPending.from, agyPending.to, agyPending.said, agyPending.running = "", "", false, AgyRunning{}
+		agyPending.from, agyPending.to, agyPending.said, agyPending.running, agyPending.whyNot = "", "", false, AgyRunning{}, ""
 		agyPending.Unlock()
 	})
 	agyRunning(t) // nothing runs on agy's sign-in, whatever runs here
