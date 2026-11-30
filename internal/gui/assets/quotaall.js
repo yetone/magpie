@@ -20,7 +20,11 @@
 // or more have goes together (a Plus and a Pro account have no 5 hours in
 // common). The windows keep their family and pool, so familyWindows folds
 // them as an account's. accounts: those with a reading; unknown: those
-// without.
+// without. A counted window or a wallet also adds up what its accounts
+// lose within a week, as magpie calls soon (expiresIn), apart from the
+// reset (runsOut, 煮酒 on Discord): runsOut, and runsOutAt the first of
+// them. Each account says only its soonest batch (runsOutAt), so that is
+// the least of it.
 //
 // quotaAll: the strip of them under a Usage card's or the tray panel's
 // head: "All 3 accounts", each window's figure and a thin bar, and how many
@@ -29,6 +33,7 @@
 // it, or its chevron, folds the accounts under it away (justfreefall on X),
 // remembered by provider for the window and the panel alike
 // (magpie.usageAllFolded): quotaAllFolded says whether a provider's are.
+const WEEK = 7 * 864e5;
 function mergeQuotas(subs, now = Date.now()) {
   const read = subs.filter((q) => !q.error && (q.windows?.length || q.balance));
   const unknown = subs.length - read.length;
@@ -41,7 +46,7 @@ function mergeQuotas(subs, now = Date.now()) {
       if (!kind) continue;
       const k = JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || "", kind]);
       let m = by.get(k);
-      if (!m) by.set(k, (m = { w, kind, plan: q.plan || "", n: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null }));
+      if (!m) by.set(k, (m = { w, kind, plan: q.plan || "", n: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null, out: 0, outAt: null }));
       if (q.asOf && w.resetsAt && Date.parse(w.resetsAt) <= now) { m.stale++; continue; }
       m.n++;
       const held = w.heldBy && kind !== "u" && kind !== "b";
@@ -51,6 +56,11 @@ function mergeQuotas(subs, now = Date.now()) {
       else if (kind !== "u") m.used += held ? 100 : to100(w.used);
       const at = w.resetsAt && Date.parse(w.resetsAt);
       if (at > now && (m.soon == null || at < m.soon)) m.soon = at;
+      const lost = (kind === "c" || kind === "b") && w.runsOut > 0 && w.runsOutAt && Date.parse(w.runsOutAt);
+      if (lost > now && lost <= now + WEEK) {
+        m.out += w.runsOut;
+        if (m.outAt == null || lost < m.outAt) m.outAt = lost;
+      }
     }
   }
   const windows = [];
@@ -67,6 +77,7 @@ function mergeQuotas(subs, now = Date.now()) {
       if (plans.size > 1) out.plan = m.plan;
     }
     if (m.soon) out.firstReset = new Date(m.soon).toISOString();
+    if (m.out > 0) Object.assign(out, { runsOut: m.out, runsOutAt: new Date(m.outAt).toISOString() });
     windows.push(out);
   }
   return { accounts: read.length, unknown, windows };
@@ -107,12 +118,15 @@ function quotaAll(subs, cls = "", max = Infinity) {
       bar.append(fill);
       item.append(bar);
     }
+    if (w.runsOut) item.append(el("span", "quota-all-out", t("{n} expire within 7 days", { n: countFormat.format(w.runsOut) + (w.unit ? " " + t(w.unit) : "") })));
     item.title = tipLines(
       name + " · " + quotaText(w),
       t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }),
       w.unknown && t("{n} more read before it started again: left out", { n: w.unknown }),
       w.held && t("{n} of them can't spend theirs before a longer window used up starts again: counted as none left", { n: w.held }),
       w.firstReset && t("The first of them starts again {when}", { when: resetClock(new Date(w.firstReset)) }),
+      w.runsOut && t("The first of them expires {when}", { when: resetClock(new Date(w.runsOutAt)) }),
+      w.runsOut && t("Each account says only its soonest batch; later ones within the week aren't counted, so at least this much expires"),
       w.tiers && "\n" + tiersText(w));
     box.append(item);
   }
