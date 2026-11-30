@@ -176,3 +176,118 @@ func TestLibraryPluginImportCmd(t *testing.T) {
 		t.Errorf(".pi/settings.json has no entry for the package:\n%s", b)
 	}
 }
+
+// magpie library plugin update, on, off, agents and rm (#6137, bolin12):
+// a plugin from a folder is edited and fetched again from a terminal, as
+// the page's Update does, switched off and on, given to other agents and
+// removed, each through the call the page makes. A wrong word or an
+// unknown plugin is refused with nothing changed.
+func TestLibraryPluginChangeCmd(t *testing.T) {
+	projectSandbox(t)
+	h := os.Getenv("HOME")
+	put := func(p, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kit := filepath.Join(h, "src", "kit")
+	put(filepath.Join(kit, ".claude-plugin/plugin.json"), `{"name":"kit","version":"1.0.0"}`)
+	put(filepath.Join(kit, "skills/tdd/SKILL.md"), "---\nname: tdd\ndescription: Test first\n---\nWrite the test first.\n")
+	must := func(args ...string) string {
+		t.Helper()
+		out, err := pluginOut(t, args...)
+		if err != nil {
+			t.Fatalf("library plugin %v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	must("import", kit, "agents=claude")
+	given := filepath.Join(h, ".claude/skills/tdd/SKILL.md")
+	read := func() string { b, _ := os.ReadFile(given); return string(b) }
+	if !strings.Contains(read(), "Write the test first.") {
+		t.Fatalf("the skill isn't given to Claude Code: %q", read())
+	}
+	plugin := func() *library.PluginView {
+		t.Helper()
+		v, err := library.Read(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range v.Plugins {
+			if v.Plugins[i].Name == "kit" {
+				return &v.Plugins[i]
+			}
+		}
+		return nil
+	}
+
+	for _, bad := range [][]string{
+		{"update"},
+		{"update", "nope"},
+		{"update", "kit", "extra"},
+		{"update", "--yes"},
+		{"on", "kit", "extra"},
+		{"off"},
+		{"agents", "kit"},
+		{"agents", "kit", "zz"},
+		{"agents", "nope", "claude"},
+		{"rm", "nope"},
+		{"rm", "kit", "--yes"},
+	} {
+		if out, err := pluginOut(t, bad...); err == nil {
+			t.Errorf("library plugin %v was taken:\n%s", bad, out)
+		}
+	}
+	if b := plugin(); b == nil || b.Off || !slices.Equal(b.Agents, []string{"claude"}) {
+		t.Fatalf("a refused command changed the plugin: %+v", b)
+	}
+
+	// the source edited: update takes it in, its agents kept
+	put(filepath.Join(kit, ".claude-plugin/plugin.json"), `{"name":"kit","version":"1.1.0"}`)
+	put(filepath.Join(kit, "skills/tdd/SKILL.md"), "---\nname: tdd\ndescription: Test first\n---\nWrite the failing test first.\n")
+	if out := must("update", "kit"); !strings.Contains(out, "kit updated to 1.1.0") {
+		t.Errorf("update:\n%s", out)
+	}
+	if !strings.Contains(read(), "Write the failing test first.") {
+		t.Errorf("update didn't take the edit in: %q", read())
+	}
+	if b := plugin(); b == nil || b.Version != "1.1.0" || !slices.Equal(b.Agents, []string{"claude"}) {
+		t.Errorf("after update: %+v", b)
+	}
+
+	must("off", "kit")
+	if _, err := os.Stat(given); !os.IsNotExist(err) {
+		t.Errorf("off left the skill with Claude Code: %v", err)
+	}
+	if b := plugin(); b == nil || !b.Off || !slices.Equal(b.Agents, []string{"claude"}) {
+		t.Errorf("off: %+v", b)
+	}
+	must("on", "kit")
+	if !strings.Contains(read(), "Write the failing test first.") {
+		t.Errorf("on didn't give the skill back: %q", read())
+	}
+	must("agents", "kit", "none")
+	if _, err := os.Stat(given); !os.IsNotExist(err) {
+		t.Errorf("agents none left the skill with Claude Code: %v", err)
+	}
+	if out := must("agents", "kit", "claude"); !strings.Contains(out, "given to claude") {
+		t.Errorf("agents:\n%s", out)
+	}
+	if !strings.Contains(read(), "Write the failing test first.") {
+		t.Errorf("agents claude didn't give the skill: %q", read())
+	}
+	must("rm", "kit")
+	if b := plugin(); b != nil {
+		t.Errorf("rm left %+v", b)
+	}
+	if _, err := os.Stat(given); !os.IsNotExist(err) {
+		t.Errorf("rm left the skill with Claude Code: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(kit, "skills/tdd/SKILL.md")); err != nil {
+		t.Errorf("rm touched the source folder: %v", err)
+	}
+}

@@ -58,6 +58,7 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library skill keep-own <name> <agent>      …or keep the agent's, and take the agent off the library's
   magpie library plugin [list]       the library's plugins (Library › Claude plugins): magpie library plugin help
   magpie library plugin import <folder | owner/repo | git address> [plugin…] [agents=a,b…|none]   put a source's plugins in the library, as Library › Claude plugins does
+  magpie library plugin update|on|off|rm <plugin>, agents <plugin> a,b…|none   fetch it again, switch it, set its agents, remove it
   magpie library project …           a project folder's own skills (Library › Projects): magpie library project help
   magpie library native              what plugins Codex and Claude Code and packages Pi installed themselves declare (read only; the agent loads them)
   magpie library native copy <server> [agent]   one of their MCP servers into the library, to give to other agents (not one that works only inside its agent)

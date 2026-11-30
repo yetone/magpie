@@ -19,6 +19,11 @@ const libraryPluginUsage = `magpie library plugin [list] [--json]   the plugins 
                                      agents= the plugin goes to every agent the Library shows, as the page does, and
                                      agents=none keeps it in the library for projects alone
                                      (magpie library project plugin on <dir> <plugin> gives it to one)
+  magpie library plugin update <plugin>   fetch it again from its source (a folder's edits, a repository's new commits),
+                                     as the page's Update does: its agents and on/off stay
+  magpie library plugin on|off <plugin>   give its parts to its agents again, or take them from every agent (kept in the library)
+  magpie library plugin agents <plugin> a,b…|none   the agents it is given to
+  magpie library plugin rm <plugin>       take it and every part of it out of the library and every agent
 `
 
 // libraryPluginCmd is magpie library plugin … (#7429): the Library's Claude
@@ -42,6 +47,10 @@ func libraryPluginCmd(rest []string) error {
 			return listLibraryPlugins(true)
 		}
 		return usage()
+	}
+	switch rest[0] {
+	case "update", "on", "off", "agents", "rm", "remove":
+		return libraryPluginChange(rest[0], rest[1:])
 	}
 	if rest[0] != "import" && rest[0] != "install" && rest[0] != "add" {
 		return fmt.Errorf("no library plugin command %q\n  %s", rest[0], libraryPluginUsage)
@@ -104,6 +113,71 @@ func libraryPluginCmd(rest []string) error {
 		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
 	}
 	fmt.Println(muted.Render("  magpie library project plugin on <dir> " + res.Installed[0] + "  gives it to a project"))
+	return nil
+}
+
+// libraryPluginChange is update, on, off, agents and rm (#6137): the
+// plugin card's Update, switch, agents and Remove, through the calls the
+// page makes (plugins/update, plugins/on, plugins/agents, plugins/remove).
+func libraryPluginChange(cmd string, args []string) error {
+	usage := func() error { return fmt.Errorf("usage:\n  %s", libraryPluginUsage) }
+	want := 1
+	if cmd == "agents" {
+		want = 2
+	}
+	if len(args) != want || slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") }) {
+		return usage()
+	}
+	name := args[0]
+	v, err := library.Read(nil)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(v.Plugins, func(b library.PluginView) bool { return b.Name == name }) {
+		return fmt.Errorf("no plugin called %s in the library (magpie library plugin list)", name)
+	}
+	var res *library.Result
+	var done string
+	switch cmd {
+	case "update":
+		res, err = library.UpdatePlugin(name)
+		done = "updated"
+	case "on", "off":
+		res, err = library.PluginOn(name, cmd == "on")
+		done = "turned " + cmd
+	case "agents":
+		var agents []string
+		if agents, err = libraryPluginAgents(v, args[1]); err != nil {
+			return err
+		}
+		res, err = library.PluginAgents(name, agents)
+		done = "given to no agent"
+		if len(agents) > 0 {
+			done = "given to " + strings.Join(agents, ", ")
+		}
+	default:
+		res, err = library.RemovePlugin(name)
+		done = "taken out of the library"
+	}
+	if err != nil {
+		return err
+	}
+	if cmd == "update" {
+		if v, err = library.Read(res.Problems); err == nil {
+			for _, b := range v.Plugins {
+				if b.Name == name && b.Version != "" {
+					done += " to " + b.Version
+				}
+			}
+		}
+	}
+	fmt.Println(green.Render("✓"), name, done)
+	for _, p := range res.Skipped {
+		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
+	}
+	for _, p := range res.Problems {
+		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
+	}
 	return nil
 }
 
