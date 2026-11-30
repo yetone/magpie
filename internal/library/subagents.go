@@ -605,6 +605,35 @@ func SubagentAgentsSet(name string, agents []string) (*Result, error) {
 	})
 }
 
+// EverySubagentAgents gives every subagent of the library to the agents,
+// or takes every one from them, the others keeping theirs (chenxiang on
+// Discord: one agent's at once, not row by row), as EverySkillAgents.
+func EverySubagentAgents(agents []string, on bool) (*Result, error) {
+	if len(agents) == 0 {
+		return nil, errors.New("no agents to give the subagents to")
+	}
+	for _, a := range agents {
+		if base, _, _ := strings.Cut(a, "@wsl:"); !slices.Contains(SubagentAgents, base) {
+			return nil, fmt.Errorf("%s can't be given subagents", a)
+		}
+	}
+	return change(func(l *Library) error {
+		for _, s := range l.Subagents {
+			kept := slices.DeleteFunc(slices.Clone(s.Agents), func(a string) bool { return slices.Contains(agents, a) })
+			if on {
+				kept = append(kept, agents...)
+			}
+			c := *s
+			c.Agents = kept
+			if err := c.check(); err != nil {
+				return err
+			}
+			s.Agents = orNone(slices.Compact(slices.Sorted(slices.Values(kept))))
+		}
+		return nil
+	})
+}
+
 // namesSubagents says whether the library gives the agent id a subagent,
 // or holds a file of one it wrote there.
 func (l *Library) namesSubagents(id string) bool {

@@ -6011,7 +6011,9 @@ magpie.plugin("library", (ctx) => {
       // several taken out at once (chenxiang on Discord), as hooks are
       if (subs.length > 1) {
         const rh = el("div", "row-head lib-subagenthead");
-        rh.append(el("span", "label", t("In the library")), el("span", "grow"), pickButton("subagents"), removeEveryButton("subagents"));
+        // one agent's on or off at once (chenxiang on Discord), as the
+        // skills' and servers'
+        rh.append(el("span", "label", t("In the library")), el("span", "grow"), byAgentRows("subagents").length ? byAgentButton("subagents") : "", pickButton("subagents"), removeEveryButton("subagents"));
         body.append(rh);
       }
       const list = el("div", "list lib-list");
@@ -9130,26 +9132,28 @@ magpie.plugin("library", (ctx) => {
     }
   }
 
-  // One agent's skills, or servers, on or off at once (#475), rather than a
-  // chip on every row: the agents that can take them, each with how many it
-  // has, a button that gives it every one it can take and one that takes
-  // every one from it. Every other agent keeps what it has. An agent hidden
+  // One agent's skills, servers or subagents on or off at once (#475;
+  // subagents, chenxiang on Discord), rather than a chip on every row: the
+  // agents that can take them, each with how many it has, a button that
+  // gives it every one it can take and one that takes every one from it. Every other agent keeps what it has. An agent hidden
   // on the Agents page (#71) has no chips, so it's listed here while it has
   // any, to take them out of it; it isn't given more.
   function byAgentButton(kind) {
     const b = button(t("By agent"), "action lib-updall lib-byagent", () => openByAgent(kind));
-    b.title = kind === "skills" ? t("Turn every skill on or off for one agent") : t("Turn every server on or off for one agent");
+    b.title = kind === "skills" ? t("Turn every skill on or off for one agent") : kind === "subagents" ? t("Turn every subagent on or off for one agent") : t("Turn every server on or off for one agent");
     return b;
   }
 
   // kept: agents listed when the sheet opened, which stay listed in it once
   // a hidden one has nothing left
   function byAgentRows(kind, kept) {
-    const items = kind === "skills" ? lib.skills : lib.servers;
-    const can = kind === "skills" ? () => true : (s, a) => reaches(s)(a);
+    const subs = kind === "subagents";
+    const items = kind === "skills" ? lib.skills : subs ? lib.subagents || [] : lib.servers;
+    const can = kind === "skills" ? () => true : subs ? (x, a) => !subagentBlocked(a) : (s, a) => reaches(s)(a);
+    const takes = (a) => kind === "skills" ? a.skills : subs ? subagentAgentOf(a.id) : a.mcp;
     // in gateway mode this computer's agents aren't shown (shownAgents),
     // here neither
-    return lib.agents.filter((a) => (kind === "skills" ? a.skills : a.mcp) && (!gatewayPage() || a.remote)).map((a) => {
+    return lib.agents.filter((a) => takes(a) && (!gatewayPage() || a.remote)).map((a) => {
       const has = items.filter((x) => x.agents?.includes(a.id)).length;
       const missing = items.filter((x) => can(x, a) && !x.agents?.includes(a.id)).length;
       return { a, has, missing, hidden: isHidden(a), gone: !!a.gone };
@@ -9157,13 +9161,14 @@ magpie.plugin("library", (ctx) => {
   }
 
   function openByAgent(kind) {
-    const skills = kind === "skills", items = () => skills ? lib.skills : lib.servers;
+    const skills = kind === "skills", subs = kind === "subagents", items = () => skills ? lib.skills : subs ? lib.subagents || [] : lib.servers;
     const ed = el("div", "editor lib-editor lib-byagent-sheet");
     const head = el("div", "ehead");
-    head.append(glyph(skills ? GLYPH.skill : GLYPH.cmd), el("b", "", skills ? t("Skills by agent") : t("MCP servers by agent")));
+    head.append(glyph(skills ? GLYPH.skill : subs ? GLYPH.subagent : GLYPH.cmd), el("b", "", skills ? t("Skills by agent") : subs ? t("Subagents by agent") : t("MCP servers by agent")));
     ed.append(head);
     ed.append(el("p", "lib-confirm", skills
       ? t("Every skill on or off for one agent; the others keep theirs. Turned off, they stay in the library.")
+      : subs ? t("Every subagent on or off for one agent; the others keep theirs. Turned off, they stay in the library.")
       : t("Every server on or off for one agent; the others keep theirs. Turned off, they stay in the library.")));
     const list = el("div", "list lib-list lib-byagent-list");
     let busy = false;
@@ -9178,13 +9183,13 @@ magpie.plugin("library", (ctx) => {
       const hidden = shy || gone;
       if (gone) name.append(tag(t("Not installed here"), "", t("Not installed here: it isn't given anything new, and what it has can be taken out here")));
       else if (hidden) name.append(tag(t("Hidden"), "", t("Hidden on the Agents page: it isn't given anything new, and what it has can be taken out here")));
-      who.append(name, el("div", "sub", skills ? t("{n} of {m} skills", { n: has, m: items().length }) : t("{n} of {m} servers", { n: has, m: items().length })));
+      who.append(name, el("div", "sub", skills ? t("{n} of {m} skills", { n: has, m: items().length }) : subs ? t("{n} of {m} subagents", { n: has, m: items().length }) : t("{n} of {m} servers", { n: has, m: items().length })));
       const on = button(t("Turn all on"), "action lib-updall lib-agenton", (e, b) => everyFor(a, true, b));
       on.disabled = busy || hidden || !missing;
       const off = button(t("Turn all off"), "action lib-updall lib-agentoff", (e, b) => everyFor(a, false, b));
       off.disabled = busy || !has;
-      on.title = skills ? t("Give {agent} every skill", { agent: a.name }) : t("Give {agent} every server it can reach", { agent: a.name });
-      off.title = skills ? t("Take every skill from {agent}", { agent: a.name }) : t("Take every server from {agent}", { agent: a.name });
+      on.title = skills ? t("Give {agent} every skill", { agent: a.name }) : subs ? t("Give {agent} every subagent", { agent: a.name }) : t("Give {agent} every server it can reach", { agent: a.name });
+      off.title = skills ? t("Take every skill from {agent}", { agent: a.name }) : subs ? t("Take every subagent from {agent}", { agent: a.name }) : t("Take every server from {agent}", { agent: a.name });
       row.append(agentIcon(a.icon), who, on, off);
       return row;
     }));
@@ -9195,11 +9200,12 @@ magpie.plugin("library", (ctx) => {
       for (const x of list.querySelectorAll("button")) x.disabled = true;
       b.classList.add("busy");
       try {
-        const v = await api("library/" + (skills ? "skills" : "servers") + "/agents-all", { agents: [a.id], on });
+        const v = await api("library/" + kind + "/agents-all", { agents: [a.id], on });
         take(v);
         const n = items().filter((x) => x.agents?.includes(a.id)).length;
         report(v.result, skills
           ? (on ? t(n === 1 ? "1 skill is on for {agent}" : "{n} skills are on for {agent}", { n, agent: a.name }) : t("Every skill is off for {agent}", { agent: a.name }))
+          : subs ? (on ? t(n === 1 ? "1 subagent is on for {agent}" : "{count} subagents are on for {agent}", { count: n, agent: a.name }) : t("Every subagent is off for {agent}", { agent: a.name }))
           : (on ? t(n === 1 ? "1 server is on for {agent}" : "{n} servers are on for {agent}", { n, agent: a.name }) : t("Every server is off for {agent}", { agent: a.name })));
         render();
       } catch (e) {

@@ -3,6 +3,7 @@ package library
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,5 +101,35 @@ func TestWSLSubagentsBehindALink(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(c, ".codex", "agents")); err == nil {
 		t.Error("written to where the link was guessed to lead")
+	}
+}
+
+// chenxiang on Discord: "是否考虑加个按agent批量启用". Every subagent on
+// for WSL's OpenCode at once, and off again, the other agents keeping
+// theirs.
+func TestEverySubagentForOneAgent(t *testing.T) {
+	h, wh := wslOpenCode(t)
+	ok(t)(SaveSubagent("", Subagent{Name: "planner", Description: "Plans", Prompt: "Plan it.", Agents: []string{"opencode"}}))
+	ok(t)(SaveSubagent("", Subagent{Name: "tester", Description: "Tests", Prompt: "Test it.", Agents: []string{}}))
+	ok(t)(EverySubagentAgents([]string{wslOC}, true))
+	l := loaded(t)
+	if p, s := l.subagent("planner"), l.subagent("tester"); !slices.Equal(p.Agents, []string{"opencode", wslOC}) || !slices.Equal(s.Agents, []string{wslOC}) {
+		t.Fatalf("%v %v", p.Agents, s.Agents)
+	}
+	for _, n := range []string{"planner", "tester"} {
+		if read(t, filepath.Join(wh, ".config", "opencode", "agents", n+".md")) == "" {
+			t.Errorf("%s isn't in the distro's OpenCode", n)
+		}
+	}
+	ok(t)(EverySubagentAgents([]string{wslOC}, false))
+	l = loaded(t)
+	if p, s := l.subagent("planner"), l.subagent("tester"); !slices.Equal(p.Agents, []string{"opencode"}) || len(s.Agents) != 0 {
+		t.Fatalf("%v %v", p.Agents, s.Agents)
+	}
+	if read(t, filepath.Join(wh, ".config", "opencode", "agents", "planner.md")) != "" || read(t, filepath.Join(h, ".config", "opencode", "agents", "planner.md")) == "" {
+		t.Error("off for the distro's alone")
+	}
+	if _, err := EverySubagentAgents([]string{"nobody"}, true); err == nil {
+		t.Error("an agent that takes no subagents")
 	}
 }
