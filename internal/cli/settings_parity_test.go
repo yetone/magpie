@@ -482,6 +482,7 @@ var notYet = map[string]string{
 	"POST /api/plugin-pages/options":             W,  // pluginpage.go
 	"POST /api/plugin-pages/read":                W,  // pluginpage.go
 	"GET /api/plugins/agents":                    P,  // plugins.go
+	"GET /api/plugins/changes":                   P,  // plugins.go: each version's notes (plugins#1736)
 	"GET /api/plugins/git":                       P,  // plugins.go
 	"GET /api/plugins/github":                    P,  // plugins.go
 	"GET /api/plugins/listings":                  P,  // plugins.go

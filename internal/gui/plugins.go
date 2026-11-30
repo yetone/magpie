@@ -724,6 +724,20 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, map[string]any{"npm": info})
 	})
+	// what each version of the named packages changed, from the plugins
+	// repo's changes.json (plugins#1736); one it doesn't name, or every
+	// one when it can't be read, is left out, never an error
+	mux.HandleFunc("GET /api/plugins/changes", func(rw http.ResponseWriter, r *http.Request) {
+		names := []string{}
+		for _, n := range strings.Split(r.URL.Query().Get("names"), ",") {
+			if n = strings.TrimSpace(n); n != "" && len(names) < 100 {
+				names = append(names, n)
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		writeJSON(rw, map[string]any{"changes": plugin.Changes(ctx, names)})
+	})
 	// the whole market at once, npm's answers and all
 	mux.HandleFunc("GET /api/plugins/market", func(rw http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)

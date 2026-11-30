@@ -392,3 +392,19 @@ body.window .pm-manual { --bleed-l: 16px; }
 @media (hover: hover) and (pointer: fine) {
   .pm-psite:hover { color: var(--fg); background: var(--pill); }
 }
+
+/* what each version changed (pluginchanges.js, plugins#1736): an update's
+   What's new in its row, a plugin's Changelog on its page; folded */
+.pm-row .pm-chgs { margin: 3px 0 0; }
+.pm-dbody .pm-chgs { margin: 0; }
+.pm-hist:empty { display: none; }
+.pm-chgl { display: grid; gap: 10px; padding: 6px 0 2px; max-height: 300px; overflow: auto; overscroll-behavior: contain; }
+.pm-chgs[open] > .pm-chgl { animation: pm-chg-in .18s cubic-bezier(.23, 1, .32, 1); }
+@keyframes pm-chg-in { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes pm-chg-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pm-chgs[open] > .pm-chgl { animation-name: pm-chg-fade; } }
+.pm-chg-h { display: flex; align-items: baseline; gap: 8px; }
+.pm-chg-day { font-size: 11px; color: var(--muted); }
+.pm-chg .pm-md { font-size: 12px; line-height: 1.5; margin-top: 2px; }
+.pm-chg .pm-md :is(h3, h4, h5, h6) { font-size: 12px; font-weight: 600; margin: 6px 0 2px; }
+.pm-chg .pm-md > :last-child { margin-bottom: 0; }
