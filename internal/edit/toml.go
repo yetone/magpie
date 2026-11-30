@@ -169,7 +169,12 @@ func SetTOMLTable(path, name string, kvs ...KV) error {
 		}
 		block = append(block, kv.Path+" = "+tomlLiteral(kv.Value))
 	}
+	// the comments after the table's last key lead into the next header,
+	// and stay where they are
 	from, to := table.from, table.to
+	if from >= 0 {
+		to = tomlLead(lines, table)
+	}
 	var out []string
 	if from < 0 {
 		out = trimBlank(lines)
@@ -301,10 +306,14 @@ func DelTOMLKey(path, name, key string) error {
 			at = kv.to
 		}
 	}
-	out = append(out, lines[at:table.to]...)
+	// the comments after the table's last key lead into the next header:
+	// they are not what keeps the table, and stay as they are
+	// (at is never past it: the key taken out is the last one at most)
+	lead := tomlLead(lines, table)
+	out = append(out, lines[at:lead]...)
 	for _, line := range out[table.from+1:] {
-		if strings.TrimSpace(line) != "" {
-			out = append(out, lines[table.to:]...)
+		if strings.TrimSpace(line) != "" && !IsNote(line) {
+			out = append(out, lines[lead:]...)
 			return writeTOML(path, out)
 		}
 	}
@@ -312,7 +321,8 @@ func DelTOMLKey(path, name, key string) error {
 }
 
 // DelTOMLTable removes table `name` (header and body) if present.
-// Child table and array-table blocks are outside that range and remain.
+// Child table and array-table blocks are outside that range and remain, and
+// so do the comments after its last key, which lead into the next header.
 func DelTOMLTable(path, name string) error {
 	raw, err := Read(path)
 	if err != nil || raw == nil {
@@ -323,10 +333,12 @@ func DelTOMLTable(path, name string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	from, to := table.from, table.to
+	from := table.from
 	if from < 0 {
 		return nil
 	}
+	// the comments after its last key lead into the next header, and stay
+	to := tomlLead(lines, table)
 	// Take the blank lines before the header with it so no gap is left.
 	for from > 0 && strings.TrimSpace(lines[from-1]) == "" {
 		from--
@@ -824,11 +836,14 @@ func validateTOML(data []byte) error {
 	return nil
 }
 
-// tomlTrailingComments is the comment lines of block after its last key (or
-// its header, when it has none), with the blank lines among them and from
-// the first comment on: what sits between its body and the next header.
-// Nil when there is no comment there.
-func tomlTrailingComments(lines []string, block tomlTableSpan) []string {
+// tomlLead is where the comments after block's body start: the first line
+// past its last key (past its header, when it has none) that isn't blank,
+// or block.to when only blank lines are left there. Those comments lead
+// into the next header, as another tool's comment-delimited block in Kimi
+// Code's config.toml does (# moshi-hook: managed Kimi hook - do not edit,
+// kimi-plugin-cc's # === BEGIN ... ===), so a table taken out or written
+// again ends here and they stay (#5614).
+func tomlLead(lines []string, block tomlTableSpan) int {
 	from := block.from + 1
 	if n := len(block.keys); n > 0 && block.keys[n-1].to > from {
 		from = block.keys[n-1].to
@@ -836,6 +851,15 @@ func tomlTrailingComments(lines []string, block tomlTableSpan) []string {
 	for from < block.to && strings.TrimSpace(lines[from]) == "" {
 		from++
 	}
+	return from
+}
+
+// tomlTrailingComments is the comment lines of block after its last key (or
+// its header, when it has none), with the blank lines among them and from
+// the first comment on: what sits between its body and the next header.
+// Nil when there is no comment there.
+func tomlTrailingComments(lines []string, block tomlTableSpan) []string {
+	from := tomlLead(lines, block)
 	if from >= block.to {
 		return nil
 	}
