@@ -78,3 +78,51 @@ func TestPackedAssetsServe(t *testing.T) {
 		t.Fatalf("Last-Modified %q: an embedded file has none", lm)
 	}
 }
+
+// A large file isn't kept once it is read, a small one is, and a 304
+// unpacks nothing: the page's scripts held ~10 MB of heap for good.
+func TestPackedAssetsKeepOnlySmall(t *testing.T) {
+	kept := func(name string) bool {
+		assets.mu.Lock()
+		defer assets.mu.Unlock()
+		_, ok := assets.files[name]
+		return ok
+	}
+	big, small := "assets/i18n.js", "assets/icons/ai21.svg"
+	if st, err := fs.Stat(assets, small); err != nil || st.Size() >= keptUnder {
+		t.Fatalf("%s isn't a small file here: %v", small, err)
+	}
+	for _, n := range []string{big, small} {
+		if _, err := assets.ReadFile(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kept(big) || !kept(small) {
+		t.Fatalf("kept: %s %v, %s %v", big, kept(big), small, kept(small))
+	}
+	h := http.FileServer(http.FS(staticFS()))
+	assets.mu.Lock()
+	before := assets.unpacked
+	assets.mu.Unlock()
+	r := httptest.NewRequest("GET", "/i18n.js", nil)
+	r.Header.Set("If-None-Match", `"x"`)
+	w := httptest.NewRecorder()
+	w.Header().Set("ETag", `"x"`)
+	h.ServeHTTP(w, r)
+	assets.mu.Lock()
+	after := assets.unpacked
+	assets.mu.Unlock()
+	if w.Code != http.StatusNotModified || after != before {
+		t.Fatalf("a 304 for i18n.js: code %d, unpacked %d times", w.Code, after-before)
+	}
+	want, _ := os.ReadFile("assets/i18n.js")
+	if w := packedGet(h, "/i18n.js"); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), want) {
+		t.Fatalf("i18n.js gave %d, %d bytes", w.Code, w.Body.Len())
+	}
+}
+
+func packedGet(h http.Handler, path string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	return w
+}
