@@ -433,6 +433,7 @@ var notYet = map[string]string{
 	"POST /api/library/bili":                     L,  // library.go
 	"POST /api/library/bili/install":             L,  // library.go
 	"POST /api/library/bili/settings":            L,  // library.go
+	"POST /api/library/bili/update":              L,  // library.go
 	"POST /api/library/market/about":             L,  // library.go
 	"POST /api/library/mcp-account":              L,  // library.go
 	"POST /api/library/mcp-icon":                 W,  // library.go: the picture comes from the window's file picker

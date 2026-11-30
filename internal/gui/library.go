@@ -642,7 +642,27 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 	// billion-context: which agents have its plugin, switching one on or
 	// off, and installing bili when the page is asked to
 	mux.HandleFunc("GET /api/library/bili", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, library.ReadBili())
+		v := library.ReadBili()
+		// npm's latest, when the registry answers in time: the page is
+		// drawn without it otherwise, and has it next time (it is kept
+		// for hours either way)
+		if v.Path != "" {
+			checked := make(chan *library.BiliView, 1)
+			go func() { c := *v; c.CheckLatest(); checked <- &c }()
+			select {
+			case v = <-checked:
+			case <-time.After(3 * time.Second):
+			}
+		}
+		writeJSON(rw, v)
+	})
+	mux.HandleFunc("POST /api/library/bili/update", func(rw http.ResponseWriter, r *http.Request) {
+		v, err := library.UpdateBili()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, v)
 	})
 	mux.HandleFunc("POST /api/library/bili", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {

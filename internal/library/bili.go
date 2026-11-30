@@ -109,6 +109,9 @@ type BiliView struct {
 	// Saved is what bili says it saved (bili_saved.go), nil when no bili
 	// has answered here yet
 	Saved *BiliSaved `json:"saved,omitempty"`
+	// Latest is npm's latest billion-context (CheckLatest, bili_update.go),
+	// "" when it isn't known
+	Latest string `json:"latest,omitempty"`
 }
 
 var biliMu sync.Mutex
@@ -205,11 +208,16 @@ var biliInstaller = func() []string {
 // biliRun runs bili with nothing to answer it. tools are the programs it
 // runs by name (biliTool), whose folders go on its PATH.
 var biliRun = func(bin string, tools []string, timeout time.Duration, args ...string) (string, error) {
+	return biliRunEnv(bin, tools, timeout, nil, args...)
+}
+
+// biliRunEnv is biliRun with env over magpie's environment.
+func biliRunEnv(bin string, tools []string, timeout time.Duration, env []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, bin, args...)
 	cmd.Stdin = nil
-	cmd.Env = append(os.Environ(), "PATH="+biliPATH(bin, tools, os.Getenv("PATH")))
+	cmd.Env = append(append(os.Environ(), env...), "PATH="+biliPATH(bin, tools, os.Getenv("PATH")))
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if err != nil {

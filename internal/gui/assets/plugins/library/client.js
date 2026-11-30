@@ -2131,7 +2131,15 @@ magpie.plugin("library", (ctx) => {
     card.append(ttl);
     if (bili.path) {
       ttl.append(el("span", "note mono", bili.version ? "v" + bili.version : tilde(bili.path)));
+      // npm has a newer one: bili's own update, on a click (bili_update.go)
+      if (biliUpdating || (bili.latest && bili.version && vNewer(bili.latest, bili.version))) {
+        if (!biliUpdating) ttl.append(tag(t("v{v} is out", { v: bili.latest }), "lib-new"));
+        const ub = button(biliUpdating ? t("Upgrading…") : t("Upgrade"), "action lib-bili-update", updateBili);
+        ub.disabled = biliUpdating;
+        ttl.append(ub);
+      }
       card.append(biliSaved(bili.saved));
+      if (biliUpdateErr && !biliUpdating) card.append(el("p", "lib-rtk-note lib-rtk-err lib-bili-update-err", t("The upgrade failed: {why}", { why: biliUpdateErr })));
       card.append(el("p", "lib-rtk-gain", t("An agent switched on here can't also run billion-context-pi or opencode-acp.")));
       if (bili.listErr) card.append(el("p", "lib-rtk-note lib-rtk-err", t("magpie couldn't read which agents have it: {why}", { why: bili.listErr })));
     } else {
@@ -2320,6 +2328,23 @@ magpie.plugin("library", (ctx) => {
       status(e.message, "err", 10000);
     }
     biliInstalling = false;
+    render();
+  }
+
+  let biliUpdating = false;
+  let biliUpdateErr = ""; // why the last update failed, shown on the card
+  async function updateBili() {
+    biliUpdating = true;
+    biliUpdateErr = "";
+    render();
+    try {
+      bili = await api("library/bili/update", {});
+      status(t("{name} is at {tag} now", { name: "billion-context", tag: "v" + bili.version }), "ok", 6000);
+    } catch (e) {
+      biliUpdateErr = e.message;
+      status(e.message, "err", 10000);
+    }
+    biliUpdating = false;
     render();
   }
 
