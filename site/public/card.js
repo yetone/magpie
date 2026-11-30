@@ -325,8 +325,9 @@
   ]).then(() => { draw(); card.dataset.ready = "1"; });
 
   // the link preview's picture (cards.js has headless Chrome load this page
-  // with ?og and read window.__og): the front on a quiet light ground,
-  // 1200x630 at twice that
+  // with ?og and read window.__og): the front on a graphite ground, with no
+  // shadow, so the card's own edge is the only line around it. 1200x630 at
+  // twice that
   if (/[?&]og=/.test(location.search)) {
     ready.then(() => {
       const OW = 1200, OH = 630, k = 2, s = (OH * 0.8) / H;
@@ -335,18 +336,13 @@
       o.height = OH * k;
       const x = o.getContext("2d");
       x.setTransform(k, 0, 0, k, 0, 0);
-      x.fillStyle = "#ececee";
+      x.fillStyle = "#1c1c20";
       x.fillRect(0, 0, OW, OH);
       x.translate((OW - W * s) / 2, (OH - H * s) / 2);
       x.scale(s, s);
-      x.save();
-      x.shadowColor = "rgba(0, 0, 0, .3)";
-      x.shadowBlur = 90;
-      x.shadowOffsetY = 44;
       round(x, 0, 0, W, H, R);
       x.fillStyle = "#121214";
       x.fill();
-      x.restore();
       front(x);
       window.__og = o.toDataURL("image/jpeg", 0.92);
     });
