@@ -1283,6 +1283,7 @@ func take(to *backup.Bundle, from backup.Bundle, part string) {
 			copy.GitHubToken = to.Settings.GitHubToken
 			copy.BarkKey = to.Settings.BarkKey
 			copy.TelegramToken, copy.TelegramChat, copy.DiscordWebhook = to.Settings.TelegramToken, to.Settings.TelegramChat, to.Settings.DiscordWebhook
+			copy.PushoverToken, copy.PushoverUser = to.Settings.PushoverToken, to.Settings.PushoverUser
 			copy.OTel.Headers = nil
 			if strings.TrimRight(strings.TrimSpace(copy.OTel.Endpoint), "/") == to.Settings.OTel.Endpoint {
 				copy.OTel.Headers = to.Settings.OTel.Headers

@@ -12,7 +12,7 @@ import (
 	"unicode/utf16"
 )
 
-// fake is a Telegram or Discord server: it records each request and
+// fake is a Telegram, Discord or Pushover server: it records each request and
 // answers with code and say.
 type fake struct {
 	mu   sync.Mutex
@@ -42,16 +42,19 @@ func newFake(t *testing.T, code int, say string) *fake {
 		io.WriteString(w, f.say)
 	}))
 	t.Cleanup(f.Close)
-	old, api := client, TelegramAPI
+	old, api, po := client, TelegramAPI, PushoverAPI
 	client = &http.Client{} // the test's own: never the system proxy, never the network
-	TelegramAPI = f.URL
-	t.Cleanup(func() { client, TelegramAPI = old, api })
+	TelegramAPI, PushoverAPI = f.URL, f.URL+"/1/messages.json"
+	t.Cleanup(func() { client, TelegramAPI, PushoverAPI = old, api, po })
 	return f
 }
 
 const (
 	botToken = "7123456789:AAHfakeTokenForTestsOnly_abcdefghij"
 	hookPath = "/api/webhooks/1311234567890123456/fakeWebhookTokenForTestsOnly-abcdefghijklmnop"
+	// Pushover's own examples' shape: 30 letters and digits each
+	appToken = "azGDORePK8gMaC0QOYAMyEEuzJnyUi"
+	userKey  = "uQiRzpo4DXghDmr9QzzfQu27cmVRsG"
 )
 
 // A message goes to Telegram as the Bot API documents sendMessage: a POST
@@ -150,8 +153,75 @@ func TestDiscordRefusalHidesWebhook(t *testing.T) {
 	}
 }
 
+// A message goes to Pushover as its Message API documents it: a POST of
+// JSON to /1/messages.json with token, user, message and title. A title
+// alone goes as the message, which Pushover requires.
+func TestPushoverMessage(t *testing.T) {
+	f := newFake(t, 200, `{"status":1,"request":"647d2300-702c-4b38-8b2f-d56326ae460b"}`)
+	if err := PushPushover(context.Background(), Pushover{Token: " " + appToken + " ", User: " " + userKey + " "}, "Allowance", "Claude 5h is at 90%"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.reqs) != 1 || f.reqs[0] != "POST /1/messages.json" || !strings.HasPrefix(f.ct[0], "application/json") {
+		t.Fatalf("requests %v %v", f.reqs, f.ct)
+	}
+	g := f.got[0]
+	if g["token"] != appToken || g["user"] != userKey || g["title"] != "Allowance" || g["message"] != "Claude 5h is at 90%" || len(g) != 4 {
+		t.Errorf("sent %v", g)
+	}
+	if err := PushPushover(context.Background(), Pushover{Token: appToken, User: userKey}, "magpie", " "); err != nil {
+		t.Fatal(err)
+	}
+	if g := f.got[1]; g["message"] != "magpie" || g["title"] != nil {
+		t.Errorf("a title alone went as %v", g)
+	}
+}
+
+// Pushover's refusal is said with its errors, never the token or the user
+// key, and nothing is sent without both. A 200 is sent only with status 1.
+func TestPushoverRefusalHidesKeys(t *testing.T) {
+	f := newFake(t, 400, `{"user":"invalid","errors":["user identifier is not a valid user, group, or subscribed user key"],"status":0,"request":"5042853c-402d-4a18-abcb-168734a801de"}`)
+	p := Pushover{Token: appToken, User: userKey}
+	err := PushPushover(context.Background(), p, "t", "b")
+	if err == nil || !strings.Contains(err.Error(), "not a valid user") || strings.Contains(err.Error(), appToken) || strings.Contains(err.Error(), userKey) {
+		t.Fatalf("error %v", err)
+	}
+	// the errors may name the token; it is hidden
+	f.say = `{"token":"invalid","errors":["application token is invalid: ` + appToken + `"],"status":0}`
+	if err := PushPushover(context.Background(), p, "t", "b"); err == nil || !strings.Contains(err.Error(), "token is invalid") || strings.Contains(err.Error(), appToken) {
+		t.Fatalf("token named: %v", err)
+	}
+	// over the month's messages: 429, said as Pushover's words or its status
+	f.code, f.say = 429, `{"errors":["message limit reached"],"status":0}`
+	if err := PushPushover(context.Background(), p, "t", "b"); err == nil || !strings.Contains(err.Error(), "429") || !strings.Contains(err.Error(), "message limit reached") {
+		t.Fatalf("429: %v", err)
+	}
+	f.code, f.say = 500, `oops`
+	if err := PushPushover(context.Background(), p, "t", "b"); err == nil || !strings.Contains(err.Error(), "Internal Server Error") {
+		t.Fatalf("500: %v", err)
+	}
+	// a 200 that doesn't say status 1 isn't a message sent
+	f.code, f.say = 200, `{"status":0,"errors":["down"]}`
+	if err := PushPushover(context.Background(), p, "t", "b"); err == nil || !strings.Contains(err.Error(), "down") {
+		t.Fatalf("status 0: %v", err)
+	}
+	n := len(f.reqs)
+	for _, po := range []Pushover{{Token: appToken}, {User: userKey}, {Token: " ", User: " "}} {
+		if PushPushover(context.Background(), po, "t", "b") == nil {
+			t.Errorf("%+v sent", po)
+		}
+	}
+	if len(f.reqs) != n {
+		t.Errorf("a request went with no token or user key")
+	}
+	f.Close()
+	if err := PushPushover(context.Background(), p, "t", "b"); err == nil || strings.Contains(err.Error(), appToken) || strings.Contains(err.Error(), userKey) {
+		t.Fatalf("unreachable: %v", err)
+	}
+}
+
 // A long message is cut within each app's limit, Telegram's 4096
-// characters and Discord's 2000, ending in an ellipsis, and a character
+// characters, Discord's 2000 and Pushover's 1024 (250 for its title), ending
+// in an ellipsis, and a character
 // outside the BMP is never cut in half.
 func TestMessageCutToLimit(t *testing.T) {
 	long := strings.Repeat("额度 near its end · 🐦 ", 400)
@@ -170,6 +240,16 @@ func TestMessageCutToLimit(t *testing.T) {
 	dc, _ := d.got[0]["content"].(string)
 	if n := len(utf16.Encode([]rune(dc))); n > discordMax || n < discordMax-4 || !strings.HasSuffix(dc, "…") || strings.ContainsRune(dc, '�') {
 		t.Errorf("Discord content is %d UTF-16 units", n)
+	}
+	po := newFake(t, 200, `{"status":1,"request":"r"}`)
+	if err := PushPushover(context.Background(), Pushover{Token: appToken, User: userKey}, long, long); err != nil {
+		t.Fatal(err)
+	}
+	for k, max := range map[string]int{"message": pushoverMax, "title": pushoverTitleMax} {
+		v, _ := po.got[0][k].(string)
+		if n := len(utf16.Encode([]rune(v))); n > max || n < max-4 || !strings.HasSuffix(v, "…") || strings.ContainsRune(v, '�') {
+			t.Errorf("Pushover %s is %d UTF-16 units", k, n)
+		}
 	}
 	// a short one goes whole
 	if got := text("t", "b", 10); got != "t\nb" {

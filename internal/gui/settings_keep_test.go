@@ -261,8 +261,9 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	// routes (plugins#1346); a theme save sends the browser's zone and
 	// changes neither time
 	was.ClockZones = map[string]string{settings.ClockBarkDaily: "Asia/Tokyo", settings.ClockCodexWarmOf("me@example.com"): "America/New_York"}
-	// and Telegram and Discord theirs (settings/alert-channels)
+	// and Telegram, Discord and Pushover theirs (settings/alert-channels)
 	was.TelegramToken, was.TelegramChat, was.DiscordWebhook = "1:kept", "12345", "https://discord.com/api/webhooks/1/kept"
+	was.PushoverToken, was.PushoverUser = "aKeptPushoverTokenForTests0001", "uKeptPushoverUserKeyForTest001"
 	// the Routing groups page's defaults for every group (groups/defaults)
 	was.GroupSink, was.GroupFirstToken, was.GroupPatience = true, 30, 120
 	if err := settings.Save(was); err != nil {

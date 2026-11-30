@@ -627,6 +627,9 @@ type settingsJSON struct {
 	// either (gandli on X)
 	TelegramSet bool `json:"telegramSet,omitempty"`
 	DiscordSet  bool `json:"discordSet,omitempty"`
+	// whether Pushover's token and user key are set; never either
+	// (VersunPan on X)
+	PushoverSet bool `json:"pushoverSet,omitempty"`
 	// where other machines reach the gateway while it is shared
 	LANURLs []string `json:"lanURLs,omitempty"`
 	// LANURLs are a container's own addresses, not the host's: the page
@@ -931,6 +934,8 @@ func settingsState() settingsJSON {
 	s.BarkKeySet, s.BarkKey = strings.TrimSpace(s.BarkKey) != "", ""
 	s.TelegramSet, s.TelegramToken = strings.TrimSpace(s.TelegramToken) != "", ""
 	s.DiscordSet, s.DiscordWebhook = strings.TrimSpace(s.DiscordWebhook) != "", ""
+	s.PushoverSet = strings.TrimSpace(s.PushoverToken) != "" && strings.TrimSpace(s.PushoverUser) != ""
+	s.PushoverToken, s.PushoverUser = "", ""
 	// the GitHub token, masked, and where the library's requests take one
 	// from: Settings, or the environment variable named
 	own := strings.TrimSpace(s.GitHubToken)
@@ -3197,15 +3202,18 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, map[string]bool{"ok": true})
 	})
-	// a Telegram bot's token and chat, and a Discord webhook, that every
-	// alert and the daily summary also go to (gandli on X). A field left
-	// out stays; "" takes it away. The token and the webhook are written
-	// and never read back by the page.
+	// a Telegram bot's token and chat, a Discord webhook (gandli on X) and
+	// Pushover's token and user key (VersunPan on X), that every alert and
+	// the daily summary also go to. A field left out stays; "" takes it
+	// away. The tokens, the webhook and the user key are written and never
+	// read back by the page.
 	mux.HandleFunc("POST /api/settings/alert-channels", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			TelegramToken  *string `json:"telegramToken"`
 			TelegramChat   *string `json:"telegramChat"`
 			DiscordWebhook *string `json:"discordWebhook"`
+			PushoverToken  *string `json:"pushoverToken"`
+			PushoverUser   *string `json:"pushoverUser"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -3221,11 +3229,21 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if in.DiscordWebhook != nil {
 			s.DiscordWebhook = *in.DiscordWebhook
 		}
+		if in.PushoverToken != nil {
+			s.PushoverToken = *in.PushoverToken
+		}
+		if in.PushoverUser != nil {
+			s.PushoverUser = *in.PushoverUser
+		}
 		if err := settings.CheckTelegram(s.TelegramToken, s.TelegramChat); err != nil {
 			fail(rw, err)
 			return
 		}
 		if err := settings.CheckDiscord(s.DiscordWebhook); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := settings.CheckPushover(s.PushoverToken, s.PushoverUser); err != nil {
 			fail(rw, err)
 			return
 		}
@@ -3236,8 +3254,8 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// a message to the saved Telegram chat or Discord webhook, to see that
-	// it arrives
+	// a message to the saved Telegram chat, Discord webhook or Pushover
+	// user, to see that it arrives
 	mux.HandleFunc("POST /api/alert-channels/test", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			To string `json:"to"`
@@ -3253,7 +3271,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 				c = &x
 			}
 		}
-		name := map[string]string{"telegram": "Telegram", "discord": "Discord"}[in.To]
+		name := map[string]string{"telegram": "Telegram", "discord": "Discord", "pushover": "Pushover"}[in.To]
 		if name == "" {
 			fail(rw, fmt.Errorf("no such alert channel: %q", in.To))
 			return
@@ -3587,6 +3605,7 @@ func held(h http.Handler) http.Handler {
 func stateSettings(s settings.Settings) settings.Settings {
 	s.Proxies, s.LANKey, s.BarkKey, s.GitHubToken = nil, "", "", ""
 	s.TelegramToken, s.DiscordWebhook = "", ""
+	s.PushoverToken, s.PushoverUser = "", ""
 	return s
 }
 

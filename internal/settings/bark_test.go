@@ -36,3 +36,31 @@ func TestCheckBark(t *testing.T) {
 		t.Errorf("normal: %q %q %q", s, k, d)
 	}
 }
+
+// Pushover's API token and user key go together, each the 30 letters and
+// digits pushover.net gives, and an error names neither (VersunPan on X).
+func TestCheckPushover(t *testing.T) {
+	const tok, user = "azGDORePK8gMaC0QOYAMyEEuzJnyUi", "uQiRzpo4DXghDmr9QzzfQu27cmVRsG"
+	for _, c := range []struct {
+		token, user string
+		ok          bool
+	}{
+		{"", "", true},
+		{tok, user, true},
+		{" " + tok + " ", user, true},
+		{tok, "", false},
+		{"", user, false},
+		{tok, user[:29], false},
+		{tok, user + "x", false},
+		{tok[:15] + " " + tok[16:], user, false},
+		{tok, user[:29] + "-", false},
+	} {
+		err := CheckPushover(c.token, c.user)
+		if (err == nil) != c.ok {
+			t.Errorf("%q %q: %v", c.token, c.user, err)
+		}
+		if err != nil && (strings.Contains(err.Error(), tok[:10]) || strings.Contains(err.Error(), user[:10])) {
+			t.Errorf("the error names a key: %v", err)
+		}
+	}
+}

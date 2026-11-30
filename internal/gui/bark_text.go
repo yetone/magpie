@@ -59,7 +59,7 @@ func barkWord(lang, key string, args ...any) string {
 }
 
 // barkTestText is the push Settings' Test sends to the channel named (Bark,
-// Telegram or Discord).
+// Telegram, Discord or Pushover).
 func barkTestText(lang, to string) (title, body string) {
 	return "magpie", barkWord(lang, "test", to)
 }

@@ -1,9 +1,10 @@
 // Package chatpush sends an alert's words to a chat app beside Bark (gandli
-// on X): a Telegram bot's message to one chat (Bot API sendMessage) and a
-// Discord channel's webhook. Each is one POST of JSON. The bot token and the
-// webhook address are secrets: an error names the server's answer, never
-// them, as the token sits in Telegram's address and the webhook's token in
-// its own.
+// on X): a Telegram bot's message to one chat (Bot API sendMessage), a
+// Discord channel's webhook, and a Pushover app's message to a user or group
+// (VersunPan on X). Each is one POST of JSON. The bot token, the webhook
+// address and Pushover's token and user key are secrets: an error names the
+// server's answer, never them, as the token sits in Telegram's address and
+// the webhook's token in its own.
 package chatpush
 
 import (
@@ -36,11 +37,16 @@ func proxied() http.RoundTripper {
 // packages that send alerts.
 var TelegramAPI = "https://api.telegram.org"
 
+// PushoverAPI is Pushover's message API; a var for tests, as TelegramAPI.
+var PushoverAPI = "https://api.pushover.net/1/messages.json"
+
 // The longest text each takes: Telegram's sendMessage 4096 characters,
-// Discord's content 2000.
+// Discord's content 2000, Pushover's title 250 and message 1024.
 const (
-	telegramMax = 4096
-	discordMax  = 2000
+	telegramMax      = 4096
+	discordMax       = 2000
+	pushoverTitleMax = 250
+	pushoverMax      = 1024
 )
 
 // icon is magpie's own icon, the one Bark's pushes show, for the webhook's
@@ -66,8 +72,18 @@ type Discord struct {
 // On is whether there is a webhook to send to.
 func (d Discord) On() bool { return strings.TrimSpace(d.Webhook) != "" }
 
-// text is the title over the body, cut to max characters (counted in UTF-16
-// units, which is no more than either app counts) with an ellipsis.
+// Pushover is an application's API token, from the app made on
+// pushover.net, and the user's (or a group's) key it sends to.
+type Pushover struct {
+	Token, User string
+}
+
+// On is whether there is a token and a user key to send to.
+func (p Pushover) On() bool {
+	return strings.TrimSpace(p.Token) != "" && strings.TrimSpace(p.User) != ""
+}
+
+// text is the title over the body, cut to max characters.
 func text(title, body string, max int) string {
 	s := strings.TrimSpace(title)
 	if b := strings.TrimSpace(body); b != "" {
@@ -76,6 +92,12 @@ func text(title, body string, max int) string {
 		}
 		s += b
 	}
+	return cut(s, max)
+}
+
+// cut is s cut to max characters (counted in UTF-16 units, which is no more
+// than any of the apps counts) with an ellipsis.
+func cut(s string, max int) string {
 	if len(utf16.Encode([]rune(s))) <= max {
 		return s
 	}
@@ -196,4 +218,43 @@ func PushDiscord(ctx context.Context, d Discord, title, body string) error {
 		say = http.StatusText(resp.StatusCode)
 	}
 	return fmt.Errorf("Discord answered %d: %s", resp.StatusCode, hide(say, secrets...))
+}
+
+// PushPushover sends title and body to p's user as one plain-text message:
+// the title as Pushover's title, the body as its message.
+func PushPushover(ctx context.Context, p Pushover, title, body string) error {
+	if !p.On() {
+		return errors.New("no Pushover API token and user key are set")
+	}
+	token, user := strings.TrimSpace(p.Token), strings.TrimSpace(p.User)
+	title, msg := strings.TrimSpace(title), strings.TrimSpace(body)
+	if msg == "" {
+		// a message is required; a title alone is said as one
+		title, msg = "", title
+	}
+	payload := map[string]any{
+		"token":   token,
+		"user":    user,
+		"message": cut(msg, pushoverMax),
+	}
+	if title != "" {
+		payload["title"] = cut(title, pushoverTitleMax)
+	}
+	resp, raw, err := post(ctx, PushoverAPI, payload)
+	if err != nil {
+		return reach("Pushover", err, token, user)
+	}
+	var reply struct {
+		Status int      `json:"status"`
+		Errors []string `json:"errors"`
+	}
+	json.Unmarshal(raw, &reply)
+	if resp.StatusCode/100 == 2 && reply.Status == 1 {
+		return nil
+	}
+	say := strings.TrimSpace(strings.Join(reply.Errors, "; "))
+	if say == "" {
+		say = http.StatusText(resp.StatusCode)
+	}
+	return fmt.Errorf("Pushover answered %d: %s", resp.StatusCode, hide(say, token, user))
 }

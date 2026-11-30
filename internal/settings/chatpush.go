@@ -14,6 +14,9 @@ var (
 	// a chat's numeric id (a group's and a channel's are negative) or a
 	// public chat's @name
 	telegramChat = lazyre.New(`^(-?[0-9]+|@[A-Za-z][A-Za-z0-9_]{3,})$`)
+	// Pushover's application token and user (or group) key: 30 letters and
+	// digits each, as pushover.net gives them
+	pushoverKey = lazyre.New(`^[A-Za-z0-9]{30}$`)
 )
 
 // CheckTelegram says what is wrong with a Telegram bot's token and chat
@@ -47,6 +50,26 @@ func CheckDiscord(hook string) error {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.Fragment != "" ||
 		!strings.Contains(u.Path, "/webhooks/") || strings.ContainsAny(hook, " \t\r\n") {
 		return errors.New("a Discord webhook is the address the channel's Integrations › Webhooks copies, like https://discord.com/api/webhooks/…")
+	}
+	return nil
+}
+
+// CheckPushover says what is wrong with a Pushover application's API token
+// and the user key it sends to (both "" is off), or nil. Neither is named in
+// the error.
+func CheckPushover(token, user string) error {
+	token, user = strings.TrimSpace(token), strings.TrimSpace(user)
+	if token == "" && user == "" {
+		return nil
+	}
+	if token == "" || user == "" {
+		return errors.New("a Pushover alert needs both your user key and an application's API token")
+	}
+	if !pushoverKey.MatchString(user) {
+		return errors.New("a Pushover user key is the 30 letters and digits pushover.net shows at the top of your dashboard")
+	}
+	if !pushoverKey.MatchString(token) {
+		return errors.New("a Pushover API token is the 30 letters and digits of an application you created on pushover.net")
 	}
 	return nil
 }

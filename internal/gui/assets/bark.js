@@ -1,12 +1,13 @@
 // Settings › Usage's Bark rows (EV_John_Liu on X): the server and device key
 // every alert also goes to, a Telegram bot and a Discord webhook beside it
-// (gandli on X), and a daily summary to each. app.js imports this when
+// (gandli on X), a Pushover app (VersunPan on X), and a daily summary to
+// each. app.js imports this when
 // renderSettings draws them (renderBark), so it weighs nothing on the core.
 // The page never has a key, token or webhook back: each is written here,
 // and settings tell only that one is set.
 
 let barkDraft = { server: "", key: "" };
-let chatDraft = { telegramToken: "", telegramChat: "", discordWebhook: "" };
+let chatDraft = { telegramToken: "", telegramChat: "", discordWebhook: "", pushoverUser: "", pushoverToken: "" };
 
 const barkSaved = (ns) => { prefs = ns; if (state) state.settings = ns; renderSettings(); status(t("Saved"), "ok", 1500); };
 
@@ -91,9 +92,13 @@ window.barkPaint = function (s) {
   chatPaint("discord", t("Sent to Discord"), !!s.discordSet, "", [
     chatField("discordWebhook", t("Webhook URL"), "password", t("Webhook URL")),
   ], ["discordWebhook"]);
+  chatPaint("pushover", t("Sent to Pushover"), !!s.pushoverSet, "", [
+    chatField("pushoverUser", t("User key"), "password", t("User key")),
+    chatField("pushoverToken", t("API token"), "password", t("API token")),
+  ], ["pushoverUser", "pushoverToken"]);
   // the daily summary, with its time of day, once there is somewhere for it
   // to go; taking the last one away turns it off
-  const any = set || !!s.telegramSet || !!s.discordSet;
+  const any = set || !!s.telegramSet || !!s.discordSet || !!s.pushoverSet;
   $("#barkDailyRow").hidden = !any;
   const daily = $("#barkDailySegs");
   daily.replaceChildren();
