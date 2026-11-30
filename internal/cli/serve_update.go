@@ -71,6 +71,11 @@ func serveUpdateAsked(follow *serveFollow) func(want string) provider.RemoteUpda
 			}
 			if !update.Writable(filepath.Dir(exe)) {
 				if updateInContainer() {
+					// the update webhook set pulls the image instead
+					if h := update.UpdateHook(); h.On() {
+						update.FireHook(h, want, version, false)
+						return provider.RemoteUpdate{State: "updating"}
+					}
 					return provider.RemoteUpdate{State: "unsupported", Why: "container"}
 				}
 				return provider.RemoteUpdate{State: "unsupported", Why: "not-writable"}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/update"
 )
 
 // A restart to update ends the gateway this process serves, and with it
@@ -241,6 +242,14 @@ func (u *updater) waitFor(gen int) {
 // called off isn't, for that version.
 func (u *updater) autoTick(s settings.Settings) {
 	if s.NoAutoUpdate || !s.AutoRestart {
+		return
+	}
+	// in a container the update webhook updates it, once per version
+	// (FireHook), with downloads automatic and nothing in flight
+	if j := u.json(); j.Hook != nil {
+		if !s.NoAutoDownload && u.idle() {
+			update.FireHook(update.UpdateHook(), j.Latest, Version, false)
+		}
 		return
 	}
 	u.mu.Lock()

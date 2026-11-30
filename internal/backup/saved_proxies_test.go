@@ -93,3 +93,40 @@ func TestMergeProxies(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// The update webhook of a magpie in a container is its own: a backup, with
+// keys or without, never carries its address or token (a redeploy
+// webhook's path is its key), and a restore keeps the one set here.
+func TestUpdateHookStaysHome(t *testing.T) {
+	for _, keys := range []bool{false, true} {
+		home(t)
+		s := settings.Load()
+		s.UpdateHook, s.UpdateHookToken = "http://watchtower:8080/v1/update/s3cr3t-path", "s3cr3t-token"
+		if err := settings.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		b, err := Collect(keys, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Settings == nil || b.Settings.UpdateHook != "" || b.Settings.UpdateHookToken != "" {
+			t.Fatalf("keys=%v: the bundle carries the update webhook: %+v", keys, b.Settings)
+		}
+		// restored over another container's: that one's is kept
+		home(t)
+		s = settings.Load()
+		s.UpdateHook, s.UpdateHookToken = "http://watchtower:8080/v1/update", "here"
+		if err := settings.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		incoming := *b.Settings
+		incoming.UpdateHook, incoming.UpdateHookToken = "http://elsewhere/hook", "theirs"
+		b.Settings = &incoming
+		if _, err := Restore(b, Parts{Settings: true}); err != nil {
+			t.Fatal(err)
+		}
+		if s := settings.Load(); s.UpdateHook != "http://watchtower:8080/v1/update" || s.UpdateHookToken != "here" {
+			t.Fatalf("keys=%v: a restore changed this container's webhook: %q %q", keys, s.UpdateHook, s.UpdateHookToken)
+		}
+	}
+}

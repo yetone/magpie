@@ -302,6 +302,7 @@ var notYet = map[string]string{
 	"POST /api/bark/test":                        S2, // api.go: a test push to Bark
 	"POST /api/settings/alert-channels":          S2, // api.go: Telegram's bot token, chat and Bot API server, Discord's webhook, Pushover's token and user key
 	"POST /api/alert-channels/test":              S2, // api.go: a test message to Telegram, Discord or Pushover
+	"POST /api/settings/update-hook":             S2, // api.go: the update webhook a container calls, and its token; MAGPIE_UPDATE_HOOK and MAGPIE_UPDATE_HOOK_TOKEN set it from a compose file
 	"POST /api/settings/allowips":                S2, // api.go
 	"POST /api/settings/bare-ids":                S2, // api.go
 	"POST /api/settings/busy-load":               S2, // api.go

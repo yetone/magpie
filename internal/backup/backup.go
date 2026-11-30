@@ -352,6 +352,8 @@ func Collect(keys bool, app string) (Bundle, error) {
 		}
 		// the saved proxies hold passwords and are this computer's own (KeepOwn)
 		s.Proxies = nil
+		// as is the update webhook, whose address and token are its keys
+		s.UpdateHook, s.UpdateHookToken = "", ""
 		if !keys {
 			s.LANKey, s.LANKeyID = "", ""
 			s.OTel.Headers = nil

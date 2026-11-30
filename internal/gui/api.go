@@ -635,6 +635,14 @@ type settingsJSON struct {
 	// whether Pushover's token and user key are set; never either
 	// (VersunPan on X)
 	PushoverSet bool `json:"pushoverSet,omitempty"`
+	// the update webhook a container calls to be updated (update.Hook):
+	// its host alone, never its path, query or token; UpdateHookEnv, it
+	// is MAGPIE_UPDATE_HOOK's; UpdateHookShow, magpie runs in a container,
+	// where Settings › About offers it
+	UpdateHookHost     string `json:"updateHookHost,omitempty"`
+	UpdateHookTokenSet bool   `json:"updateHookTokenSet,omitempty"`
+	UpdateHookEnv      bool   `json:"updateHookEnv,omitempty"`
+	UpdateHookShow     bool   `json:"updateHookShow,omitempty"`
 	// where other machines reach the gateway while it is shared
 	LANURLs []string `json:"lanURLs,omitempty"`
 	// LANURLs are a container's own addresses, not the host's: the page
@@ -953,6 +961,11 @@ func settingsState() settingsJSON {
 	s.DiscordSet, s.DiscordWebhook = strings.TrimSpace(s.DiscordWebhook) != "", ""
 	s.PushoverSet = strings.TrimSpace(s.PushoverToken) != "" && strings.TrimSpace(s.PushoverUser) != ""
 	s.PushoverToken, s.PushoverUser = "", ""
+	if h := update.HookOf(s.Settings); h.On() {
+		s.UpdateHookHost, s.UpdateHookTokenSet, s.UpdateHookEnv = h.Host(), h.Token != "", h.Env
+	}
+	s.UpdateHook, s.UpdateHookToken = "", ""
+	s.UpdateHookShow = inContainer()
 	// the GitHub token, masked, and where the library's requests take one
 	// from: Settings, or the environment variable named
 	own := strings.TrimSpace(s.GitHubToken)
@@ -3277,6 +3290,38 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
+	// the update webhook a container calls to be updated (update.Hook;
+	// Sunwuyuan on Discord), and its token: written and never read back by
+	// the page, as the alert channels' are. A field left out stays; ""
+	// takes it away, and the address taken away takes its token too.
+	mux.HandleFunc("POST /api/settings/update-hook", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Hook  *string `json:"hook"`
+			Token *string `json:"token"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		s := settings.Load()
+		if in.Hook != nil {
+			if s.UpdateHook = strings.TrimSpace(*in.Hook); s.UpdateHook == "" {
+				s.UpdateHookToken = ""
+			}
+		}
+		if in.Token != nil {
+			s.UpdateHookToken = *in.Token
+		}
+		if err := settings.CheckUpdateHook(s.UpdateHook, s.UpdateHookToken); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := settings.Save(s); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	// a message to the saved Telegram chat, Discord webhook or Pushover
 	// user, to see that it arrives
 	mux.HandleFunc("POST /api/alert-channels/test", func(rw http.ResponseWriter, r *http.Request) {
@@ -3629,6 +3674,7 @@ func stateSettings(s settings.Settings) settings.Settings {
 	s.Proxies, s.LANKey, s.BarkKey, s.GitHubToken = nil, "", "", ""
 	s.TelegramToken, s.DiscordWebhook = "", ""
 	s.PushoverToken, s.PushoverUser = "", ""
+	s.UpdateHook, s.UpdateHookToken = "", ""
 	return s
 }
 

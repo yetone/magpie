@@ -221,6 +221,20 @@ type Settings struct {
 	// on X). The release is held to its signature whichever source gave
 	// it. This computer's own (KeepOwn).
 	UpdateSource string `json:"updateSource,omitempty"`
+	// UpdateHook is an address magpie POSTs to in a container, where it
+	// can't replace itself, to have the container updated to a newer
+	// version: Watchtower's /v1/update, a Portainer or Dokploy redeploy
+	// webhook, or a script of the user's own that pulls the image and
+	// recreates the container (Sunwuyuan on Discord). The body is
+	// {"version", "current", "image"} (update.CallHook), with
+	// UpdateHookToken as a Bearer token when one is set. Both are secrets
+	// (a redeploy webhook's path is its key): the Settings page is told
+	// only the address's host and that a token is set, neither is logged,
+	// and both are this computer's own (KeepOwn), never in a backup or a
+	// sync. MAGPIE_UPDATE_HOOK and MAGPIE_UPDATE_HOOK_TOKEN stand in for
+	// them when the address is unset (update.UpdateHook).
+	UpdateHook      string `json:"updateHook,omitempty"`
+	UpdateHookToken string `json:"updateHookToken,omitempty"`
 	// Proxies are the proxies kept by name (NamedProxy); a proxy choice
 	// "@"+id anywhere (Proxy, PluginProxy, a provider's, a key's, an
 	// account's) uses one. This computer's own (KeepOwn).
@@ -2058,6 +2072,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.PluginProxy, s.PluginProxyCustom = cur.PluginProxy, cur.PluginProxyCustom
 	s.UpdateProxy, s.UpdateProxyCustom = cur.UpdateProxy, cur.UpdateProxyCustom
 	s.UpdateSource = cur.UpdateSource
+	s.UpdateHook, s.UpdateHookToken = cur.UpdateHook, cur.UpdateHookToken // this container's
 	s.WindowMaximised, s.KeepAwake, s.KeepAwakeDisplay = cur.WindowMaximised, cur.KeepAwake, cur.KeepAwakeDisplay
 	s.WindowAt, s.OnTop = cur.WindowAt, cur.OnTop
 	s.TrayUsages, s.TrayUsage, s.TrayUsageEvery, s.TrayNoLogos, s.TrayNoBird, s.TrayPace, s.TrayNoCost = cur.TrayUsages, cur.TrayUsage, cur.TrayUsageEvery, cur.TrayNoLogos, cur.TrayNoBird, cur.TrayPace, cur.TrayNoCost
@@ -3004,6 +3019,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 	if err := CheckDiscord(s.DiscordWebhook); err != nil {
 		return err
 	}
+	if err := CheckUpdateHook(s.UpdateHook, s.UpdateHookToken); err != nil {
+		return err
+	}
 	if err := CheckPushover(s.PushoverToken, s.PushoverUser); err != nil {
 		return err
 	}
@@ -3334,6 +3352,7 @@ func (s Settings) normal() Settings {
 	s.TelegramToken, s.TelegramChat = strings.TrimSpace(s.TelegramToken), strings.TrimSpace(s.TelegramChat)
 	s.TelegramAPI = NormalTelegramAPI(s.TelegramAPI)
 	s.DiscordWebhook = strings.TrimSpace(s.DiscordWebhook)
+	s.UpdateHook, s.UpdateHookToken = strings.TrimSpace(s.UpdateHook), strings.TrimSpace(s.UpdateHookToken)
 	s.PushoverToken, s.PushoverUser = strings.TrimSpace(s.PushoverToken), strings.TrimSpace(s.PushoverUser)
 	// a reply's model name: memberModel, as a magpie before replyModel
 	// kept it, when replyModel isn't set, and kept beside it for that

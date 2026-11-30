@@ -29,6 +29,11 @@ func (u *updater) updateAsked(want string) provider.RemoteUpdate {
 	u.mu.Lock()
 	restart, bundle, exe, stuck, packaged := u.autoRestart, u.bundle, u.exe, u.stuck, u.packaged
 	u.mu.Unlock()
+	if h := update.UpdateHook(); stuck == "container" && h.On() {
+		// the update webhook pulls the image of want (Sunwuyuan on Discord)
+		update.FireHook(h, want, Version, false)
+		return provider.RemoteUpdate{State: "updating"}
+	}
 	if bundle == "" && exe == "" || restart == nil {
 		out := provider.RemoteUpdate{State: "unsupported", Why: stuck}
 		if stuck == "package" && packaged != nil {

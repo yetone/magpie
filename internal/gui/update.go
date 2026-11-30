@@ -144,7 +144,12 @@ type updateJSON struct {
 	// available, stuck "container": the image of the version out, its
 	// own tag (update.Image)
 	Image string `json:"image,omitempty"`
-	Retry bool   `json:"retry,omitempty"` // error: a click downloads it again
+	// available in a container with an update webhook set (Settings'
+	// UpdateHook): Update asks it to update the container, so Stuck and
+	// URL are left out (the header's Update asks it, not the release
+	// page), and Hook says where it goes and how the last ask went
+	Hook  *hookJSON `json:"hook,omitempty"`
+	Retry bool      `json:"retry,omitempty"` // error: a click downloads it again
 	// error: the download failed through this mirror (Settings' UpdateMirror),
 	// and GitHub itself may do (#893)
 	Mirror string `json:"mirror,omitempty"`
@@ -820,6 +825,7 @@ func (u *updater) json() updateJSON { return u.jsonIn("") }
 // once a minute; the page's next look has them.
 func (u *updater) jsonIn(lang string) updateJSON {
 	busy, handover := restartBusy(), handsOver()
+	hook := update.UpdateHook() // settings.json is read outside u.mu
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if lang != "" {
@@ -888,6 +894,33 @@ func (u *updater) jsonIn(lang string) updateJSON {
 	if u.latest != nil {
 		// the notes without their download links: magpie downloads it itself
 		j.Latest, j.Notes, j.URL = u.latest.Version, update.StripInstall(u.latest.Notes), u.latest.URL
+	}
+	if u.state == "available" && u.stuck == "container" && hook.On() {
+		j.Hook, j.Stuck, j.URL = hookIn(hook, j.Latest), "", ""
+	}
+	return j
+}
+
+// hookJSON is the update webhook as the pages see it: its host, never its
+// path, query or token, and its last ask for the version out (update.HookNow).
+type hookJSON struct {
+	Host string `json:"host"`
+	// State: "sending", "sent" or "error", "" before an ask for latest
+	State string `json:"state,omitempty"`
+	// error: the HTTP status it answered (Code), or no answer in time
+	// (Timeout), or why it couldn't be reached (Detail)
+	Code    int    `json:"code,omitempty"`
+	Timeout bool   `json:"timeout,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+func hookIn(h update.Hook, latest string) *hookJSON {
+	j := &hookJSON{Host: h.Host()}
+	if st := update.HookNow(); st.Version == latest {
+		j.State = st.State
+		if e := st.Err; e != nil {
+			j.Code, j.Timeout, j.Detail = e.Code, e.Timeout, e.Detail
+		}
 	}
 	return j
 }
@@ -1092,6 +1125,17 @@ func updateRoutes(mux *http.ServeMux, w Windows) {
 			// a click: the download is asked for, whatever Settings'
 			// NoAutoDownload says (#2296)
 			updates.download()
+		case j.State == "available" && j.Hook != nil:
+			// in a container, the update webhook pulls the newest's image
+			// (Sunwuyuan on Discord); a check over a minute old is made
+			// again first, as for the release page below
+			if updates.askedOver(time.Minute) {
+				updates.recheck(true)
+				if j = updates.json(); j.Hook == nil {
+					break
+				}
+			}
+			update.FireHook(update.UpdateHook(), j.Latest, Version, true)
 		case j.State == "available" && j.Stuck == "package":
 			// the package manager updates it: the release page's download
 			// isn't for this install

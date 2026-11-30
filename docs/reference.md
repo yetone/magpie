@@ -4209,6 +4209,47 @@ update at most daily (with Renovate, pin its digest);
 `stable` is the desktop app's Stable channel, one a week. `0.1.N` is one
 release, `0.1` the newest of its line, and `edge` every change on `main`.
 
+A magpie in a container can't replace itself, so by default its Update
+only says to pull the image. Given an update webhook, its Update asks that
+instead: Watchtower's HTTP API, a Portainer or Dokploy redeploy webhook, or
+a script of your own that pulls the image and recreates the container. Set
+it in Settings › About › Advanced › Update webhook (shown in a container
+only), or with `MAGPIE_UPDATE_HOOK` and, when it needs one,
+`MAGPIE_UPDATE_HOOK_TOKEN` (one set in Settings comes first). magpie POSTs
+it `{"version": "0.1.N", "current": "0.1.M", "image":
+"ghcr.io/yetone/magpie:0.1.N"}` as JSON, with `Authorization: Bearer
+<token>` when a token is set, follows no redirect, and counts only a 2xx
+answer as taken. The version row says what came back: the answer's status,
+no answer in 3 minutes (Watchtower answers only once it has recreated the
+containers, this one among them, so its answer may never come), or why the
+address couldn't be reached. Under `magpie web`, with Automatic updates,
+Download updates automatically and Restart automatically on, a newer
+version found asks the webhook by itself once nothing is in flight, once a
+version (a failed ask is tried again after 30 minutes). `magpie update` in
+the container, and an update asked from a remote magpie, ask it too; plain
+`serve` has no clock of its own for it. The address and token are this
+computer's own: neither is shown again, logged (only the host is), backed
+up or synced. With Watchtower beside the magpie above:
+
+```yaml
+services:
+  magpie:
+    # … as above, with:
+    environment:
+      MAGPIE_UPDATE_HOOK: http://watchtower:8080/v1/update
+      MAGPIE_UPDATE_HOOK_TOKEN: ${WATCHTOWER_TOKEN}
+  watchtower:
+    image: containrrr/watchtower
+    command: --http-api-update
+    environment:
+      WATCHTOWER_HTTP_API_TOKEN: ${WATCHTOWER_TOKEN}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+```
+
+`--http-api-update` makes Watchtower update only when asked; add
+`--http-api-periodic-polls` to keep its own schedule too.
+
 #### LazyCat
 
 On a [LazyCat](https://lazycat.cloud) box (懒猫微服) magpie runs as an

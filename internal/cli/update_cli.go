@@ -305,6 +305,16 @@ func updateCmd(args []string) error {
 	// the Docker image's /magpie, run as nonroot: the image is what is
 	// updated, and a replace would only fail with "permission denied"
 	if exe, err := updateExecutable(); err == nil && !update.Writable(filepath.Dir(exe)) && !updateCanElevate() && updateInContainer() {
+		// an update webhook set (Settings' UpdateHook, MAGPIE_UPDATE_HOOK)
+		// pulls it: Watchtower's, a redeploy webhook, the user's own script
+		if h := update.UpdateHook(); h.On() {
+			fmt.Println(muted.Render("  asking the update webhook at " + h.Host() + " for " + rel.Version + " …"))
+			if err := update.CallHook(context.Background(), h, rel.Version, version); err != nil { // not through --proxy: the hook is often beside the container
+				return err
+			}
+			fmt.Println(green.Render("✓"), "the update webhook at", h.Host(), "took", rel.Version+"; it updates this container from", update.Image(rel.Version))
+			return nil
+		}
 		return fmt.Errorf("this magpie runs in a container and can't replace itself; pull the image of %s (docker pull %s) and recreate the container from it", rel.Version, update.Image(rel.Version))
 	}
 	fmt.Println(muted.Render("  downloading " + update.BinaryAsset() + via(ctx) + " …"))
