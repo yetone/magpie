@@ -448,6 +448,16 @@ type mcpFile struct {
 	// Call is the agent's own tool timeout key, where it isn't its
 	// format's (OmO's, AtomCode's)
 	Call *callKey
+	// Managed are Claude Desktop's profiles of magpie's, where a remote
+	// server goes (desktop_managed.go): none while it is off magpie's
+	// gateway, which then reaches no remote server
+	Managed []string
+}
+
+// takes is whether a server goes into the file: Claude Desktop's remote
+// ones go into its profile instead (syncDesktopManaged).
+func (f *mcpFile) takes(s *Server) bool {
+	return f.Format != fmtDesktop || !s.Remote()
 }
 
 // files are every file the servers are written into.
@@ -479,7 +489,14 @@ func (f *mcpFile) key() string {
 // supports says why the agent can't reach a server, or nil when it can.
 func (f *mcpFile) supports(s *Server) error {
 	if f.Format == fmtDesktop && s.Remote() {
-		return errNoRemote
+		// a remote one goes into the profile of magpie's it applies, while
+		// it is on magpie's gateway (desktop_managed.go)
+		if len(f.Managed) == 0 {
+			return errNoRemote
+		}
+		if s.URL != "" && !desktopURLOK(s.URL) {
+			return errDesktopURL
+		}
 	}
 	if s.Transport == "sse" && (f.Format == fmtCodex || f.Format == fmtGoose || f.Format == fmtDsh || f.Format == fmtPiNative || f.Format == fmtGrok || f.Format == fmtCommandCode || f.Format == fmtZed || f.Format == fmtKiro || f.Format == fmtTrae || f.Format == fmtLiveAgent || f.Format == fmtPIDesktop) {
 		return errNoSSE
@@ -524,7 +541,8 @@ func (f *mcpFile) foreign(old map[string]any) error {
 var errZedExtension = errors.New("Zed has a server by this name from one of its extensions, which magpie leaves as it is: give the server another name to give it to Zed")
 
 // errNoRemote is what the page says of an app that reaches only a server
-// it runs itself (Claude Desktop, whose remote ones are its Connectors).
+// it runs itself (Claude Desktop off magpie's gateway, whose remote ones
+// are its Connectors).
 var errNoRemote = errors.New("no-remote")
 
 // errNoSSE is what the page says of an agent that can't reach a server

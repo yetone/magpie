@@ -204,7 +204,7 @@ magpie library sync     # write it into the agents again</pre>
     </table></div>
     <ul>
       <li><b>Variables.</b> <code>${NAME}</code> in a header or an env value is written in each agent’s own syntax. An agent that has no such syntax is not given that server, and the page says why.</li>
-      <li><b>SSE.</b> Codex, Goose, dsh, Grok, Command Code and Zed can’t use an SSE server. Claude Desktop takes no remote servers at all.</li>
+      <li><b>SSE.</b> Codex, Goose, dsh, Grok, Command Code and Zed can’t use an SSE server. Claude Desktop takes a remote server only while it is on magpie’s gateway, and then only over https or over http on this computer.</li>
       <li><b>Single tools off.</b> You can turn off tools one by one for Codex, Gemini CLI, Qwen Code, Crush, Hermes Agent, Claude Code and OpenCode, each in its own setting. Every other agent gets the whole server.</li>
       <li><b>Sign-in.</b> A server that needs OAuth is signed in to once, in magpie. Agents then reach it through magpie’s gateway at <code>/mcp/&lt;name&gt;</code>.</li>
       <li><b>This computer only.</b> Turn off <span class="ui">Sync to your other computers</span> for a server that should stay here (<code>magpie library mcp local &lt;name&gt; on</code>).</li>

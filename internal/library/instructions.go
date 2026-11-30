@@ -925,6 +925,8 @@ func KeepLinked(ctx context.Context, interval time.Duration) {
 		}
 		// what was ticked for a stopped WSL distro's agents, once it runs
 		keepWoken()
+		// Claude Desktop's remote servers, once it is on magpie's gateway
+		keepDesktopManaged()
 		// an edit made in a subagent's own file (subagent_file.go)
 		keepSubagentFiles()
 		// a git worktree made or removed beside a project follows it

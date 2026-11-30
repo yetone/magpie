@@ -762,11 +762,13 @@ func targetOf(a *agent.Agent) *Target {
 		t.MCP = &mcpFile{Path: a.Path, Format: fmtOpenClaw}
 	case "claude-desktop":
 		// Claude Desktop reads only commands from its file: a remote server
-		// is added in its own Connectors settings. In its 3p mode (magpie's
-		// gateway, or any other) it reads the file in Claude-3p instead, so
-		// where that folder is the servers go into both: each mode finds
-		// them, a switch between the two leaves nothing behind in either
-		t.MCP = &mcpFile{Path: filepath.Join(filepath.Dir(a.Path), "claude_desktop_config.json"), Format: fmtDesktop}
+		// is added in its own Connectors settings, or, on magpie's gateway,
+		// goes into magpie's profile (desktop_managed.go). In its 3p mode
+		// (magpie's gateway, or any other) it reads the file in Claude-3p
+		// instead, so where that folder is the servers go into both: each
+		// mode finds them, a switch between the two leaves nothing behind
+		// in either
+		t.MCP = &mcpFile{Path: filepath.Join(filepath.Dir(a.Path), "claude_desktop_config.json"), Format: fmtDesktop, Managed: agent.DesktopProfiles(h, false)}
 		for _, p := range agent.DesktopConfigs3p(h) {
 			if p != t.MCP.Path && isDir(filepath.Dir(p)) {
 				t.MCP.Also = append(t.MCP.Also, p)
@@ -780,7 +782,7 @@ func targetOf(a *agent.Agent) *Target {
 		// Claude Magpie, the isolated Desktop: its servers in the one file
 		// it reads, its Cowork skills in its own skills-plugin, neither
 		// the user's own Desktop's (xMopf7RF on X)
-		t.MCP = &mcpFile{Path: a.Path, Format: fmtDesktop}
+		t.MCP = &mcpFile{Path: a.Path, Format: fmtDesktop, Managed: agent.DesktopProfiles(h, true)}
 		if t.Desktop = desktopSkillRootsIn([]string{a.Dir}); len(t.Desktop) > 0 {
 			t.Skills = filepath.Join(t.Desktop[0], "skills")
 		}

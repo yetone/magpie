@@ -571,7 +571,7 @@ func libraryStatus() error {
 				continue
 			}
 			say := map[string]string{
-				"no-remote": "reaches no MCP server over HTTP, so it keeps each server's own entry",
+				"no-remote": "keeps each server's own entry, so its servers stay when it leaves magpie's gateway",
 				"taken":     "a library server is called magpie, so each agent keeps each server's own entry",
 				"own":       "has an MCP server called magpie of its own, so it keeps each server's own entry",
 			}[why]

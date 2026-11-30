@@ -72,7 +72,7 @@ const words = {
     partial: "events is on for 1 of 2 agents — ZCode: config.json: permission denied",
     skill: "pdf is on for all 4 agents",
     why: {
-      "claude-desktop": "Claude Desktop runs only a command from its settings — add a remote server in its Connectors instead",
+      "claude-desktop": "Claude Desktop takes a remote server only while it is on magpie's gateway",
       codex: "Codex can't reach a server over SSE — only a command or streamable HTTP",
     },
   },
@@ -81,7 +81,7 @@ const words = {
     partial: "events 已在 2 个 Agent 中的 1 个启用 — ZCode：config.json: permission denied",
     skill: "已为全部 4 个 Agent 启用 pdf",
     why: {
-      "claude-desktop": "Claude Desktop 的配置文件只支持命令启动的服务器 — 远程服务器请在它的「连接器」里添加",
+      "claude-desktop": "Claude Desktop 只有在使用 magpie 的网关时才能连接远程服务器",
       codex: "Codex 不支持 SSE 服务器 — 只支持命令或 Streamable HTTP",
     },
   },

@@ -221,7 +221,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await at.locator(".lib-hubconnect").textContent()).trim(), w("Connect…"));
         const why = v.locator(".lib-hub-why");
         assert.deepEqual(await why.evaluateAll((ps) => ps.map((p) => p.dataset.why)), ["no-remote", "own"]);
-        assert.equal((await v.locator('.lib-hub-why[data-why="no-remote"]').textContent()).trim(), w("{agents} reaches no MCP server over HTTP, so it keeps each server's own entry.", { agents: "Claude Desktop" }));
+        assert.equal((await v.locator('.lib-hub-why[data-why="no-remote"]').textContent()).trim(), w("{agents} keeps each server's own entry, so its servers stay when it leaves magpie's gateway.", { agents: "Claude Desktop" }));
         assert.equal((await v.locator('.lib-hub-why[data-why="own"]').textContent()).trim(), w("{agents} has an MCP server called magpie of its own, which magpie leaves as it is, so it keeps each server's own entry.", { agents: "Codex" }));
         // the switch sits beside its text, inside the row
         const fits = await page.evaluate(() => {
@@ -262,10 +262,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the kept: a word for why, the reason in full behind (i)
         assert.equal(await agent("codex").locator(".lib-switch").count(), 0);
         assert.equal((await agent("codex").locator(".lib-hubtag").textContent()).trim(), w("Has its own magpie"));
-        assert.equal((await agent("claude-desktop").locator(".lib-hubtag").textContent()).trim(), w("No HTTP"));
+        assert.equal((await agent("claude-desktop").locator(".lib-hubtag").textContent()).trim(), w("Own entries"));
         assert.equal(await sheet.locator(".lib-hubwhy").count(), 0);
         await agent("claude-desktop").locator(".lib-hubinfo").click();
-        assert.equal((await sheet.locator('.lib-hubwhy[data-why="no-remote"]').textContent()).trim(), w("It reaches no MCP server over HTTP, so it keeps each server's own entry"));
+        assert.equal((await sheet.locator('.lib-hubwhy[data-why="no-remote"]').textContent()).trim(), w("It keeps each server's own entry, so its servers stay when it leaves magpie's gateway"));
         assert.equal(await agent("claude-desktop").locator(".lib-hubinfo").getAttribute("aria-expanded"), "true");
         await agent("codex").locator(".lib-hubinfo").click();
         assert.equal((await sheet.locator('.lib-hubwhy[data-why="own"]').textContent()).trim(), w("It has a server called magpie of its own, which magpie leaves as it is"));

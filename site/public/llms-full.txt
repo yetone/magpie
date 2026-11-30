@@ -10481,7 +10481,7 @@ An MCP server is either a command (a program the agent starts, such as `npx …`
 | Zed | `context_servers` in its `settings.json` |
 
 - **Variables..** `${NAME}` in a header or an env value is written in each agent’s own syntax. An agent that has no such syntax is not given that server, and the page says why.
-- **SSE..** Codex, Goose, dsh, Grok, Command Code and Zed can’t use an SSE server. Claude Desktop takes no remote servers at all.
+- **SSE..** Codex, Goose, dsh, Grok, Command Code and Zed can’t use an SSE server. Claude Desktop takes a remote server only while it is on magpie’s gateway, and then only over https or over http on this computer.
 - **Single tools off..** You can turn off tools one by one for Codex, Gemini CLI, Qwen Code, Crush, Hermes Agent, Claude Code and OpenCode, each in its own setting. Every other agent gets the whole server.
 - **Sign-in..** A server that needs OAuth is signed in to once, in magpie. Agents then reach it through magpie’s gateway at `/mcp/<name>`.
 - **This computer only..** Turn off Sync to your other computers for a server that should stay here (`magpie library mcp local <name> on`).
@@ -10659,7 +10659,7 @@ The app is told what it didn’t get. magpie’s instructions to it end with a l
 
 These agents keep each server’s own entry, and the Library page says which and why:
 
-- **No remote servers..** The agent can’t reach an MCP server over HTTP, such as Claude Desktop.
+- **Claude Desktop..** Its servers stay in its own settings, so they stay when it leaves magpie’s gateway.
 - **A server named magpie..** One of your Library servers is itself called `magpie`, so the names would clash.
 - **Its own magpie entry..** The agent already has an entry called `magpie` that magpie didn’t write; it is left as it is.
 

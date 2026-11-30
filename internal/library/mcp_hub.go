@@ -176,7 +176,7 @@ func HubLink(app string) (string, error) {
 // Why an agent with the hub on keeps each server's own entry (AgentView's
 // HubWhy).
 const (
-	hubNoRemote   = "no-remote"  // it reaches no server over HTTP (Claude Desktop)
+	hubNoRemote   = "no-remote"  // it keeps its servers' own entries (Claude Desktop)
 	hubTaken      = "taken"      // a library server is called magpie
 	hubOwn        = "own"        // the agent has an entry called magpie of its own
 	hubUnreadable = "unreadable" // its MCP file could not be read
@@ -204,7 +204,10 @@ func (l *Library) hubFor(t *Target, a *Applied, entries map[string]map[string]an
 // whether or not any server is ticked for it yet: reachNow asks it before
 // Turn all on gives an agent its first server.
 func (l *Library) hubWhy(t *Target, a *Applied, entries map[string]map[string]any, hs *Server) string {
-	if err := t.MCP.supports(hs); err != nil {
+	// Claude Desktop takes a remote server only in magpie's profile,
+	// which goes when it leaves magpie's gateway: the servers it runs
+	// stay in its own file, each in its own entry
+	if err := t.MCP.supports(hs); err != nil || !t.MCP.takes(hs) {
 		return hubNoRemote
 	}
 	if l.server(HubEntry) != nil {

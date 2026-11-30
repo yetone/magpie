@@ -204,7 +204,7 @@ magpie library sync     # エージェントに書き直す</pre>
     </table></div>
     <ul>
       <li><b>変数。</b>ヘッダーや環境変数の値にある <code>${NAME}</code> は、各エージェントの書き方で書き込まれます。その書き方を持たないエージェントにはそのサーバーを渡さず、ページに理由が出ます。</li>
-      <li><b>SSE。</b>Codex、Goose、dsh、Grok、Command Code、Zed は SSE のサーバーを使えません。Claude Desktop はリモートのサーバーを一切受け付けません。</li>
+      <li><b>SSE。</b>Codex、Goose、dsh、Grok、Command Code、Zed は SSE のサーバーを使えません。Claude Desktop がリモートのサーバーを受け付けるのは magpie のゲートウェイを使っている間だけで、https か、このコンピューター上の http に限ります。</li>
       <li><b>ツールごとのオフ。</b>Codex、Gemini CLI、Qwen Code、Crush、Hermes Agent、Claude Code、OpenCode では、ツールを 1 つずつオフにでき、それぞれの設定に書かれます。ほかのエージェントにはサーバー全体が渡ります。</li>
       <li><b>サインイン。</b>OAuth が必要なサーバーは magpie で一度だけサインインします。エージェントは magpie のゲートウェイの <code>/mcp/&lt;name&gt;</code> 経由で使います。</li>
       <li><b>このコンピュータだけ。</b>ここに置いておくサーバーは <span class="ui">ほかのコンピュータと同期</span> をオフにします（<code>magpie library mcp local &lt;name&gt; on</code>）。</li>

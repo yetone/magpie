@@ -298,6 +298,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	if t.MCP == nil {
 		return
 	}
+	l.syncDesktopManaged(t, b, res)
 	id := t.Agent.ID
 	base := gatewayOf(t)
 	run := runsFor(t, base)
@@ -312,7 +313,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	a := l.applied(id)
 	// an agent given no server, with none of magpie's in it, isn't read:
 	// a file of its that can't be read is nothing the library did
-	if len(a.MCP) == 0 && len(a.ToolRules) == 0 && (t.Gone || !slices.ContainsFunc(l.MCP, func(s *Server) bool { return slices.Contains(s.Agents, id) })) {
+	if len(a.MCP) == 0 && len(a.ToolRules) == 0 && (t.Gone || !slices.ContainsFunc(l.MCP, func(s *Server) bool { return slices.Contains(s.Agents, id) && t.MCP.takes(s) })) {
 		return
 	}
 	how := toolsOffOf(t)
@@ -352,7 +353,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	hubbed := func(s *Server) bool { return hub != nil && inHub(s, id) }
 	var mine []string
 	for _, name := range a.MCP {
-		if s := l.server(name); s != nil && slices.Contains(s.Agents, id) && t.MCP.supports(s) == nil && !hubbed(s) {
+		if s := l.server(name); s != nil && slices.Contains(s.Agents, id) && t.MCP.supports(s) == nil && t.MCP.takes(s) && !hubbed(s) {
 			continue
 		}
 		if name == HubEntry && hub != nil {
@@ -390,7 +391,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	}
 	given := []*Server{}
 	for _, s := range l.MCP {
-		if slices.Contains(s.Agents, id) && !hubbed(s) {
+		if slices.Contains(s.Agents, id) && !hubbed(s) && t.MCP.takes(s) {
 			given = append(given, s)
 		}
 	}
