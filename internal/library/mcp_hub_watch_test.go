@@ -184,7 +184,23 @@ func TestHubHearsAnotherRouterChange(t *testing.T) {
 	if gw.listed() == n {
 		t.Fatal("told its tools changed, the router wasn't listed again")
 	}
-	time.Sleep(50 * time.Millisecond)
+	// the list it answered is in, compared with the one before: told, the
+	// hub forgot its list (relist) before asking, so it is listed again
+	// only once the answer is stored (#8375: a fixed 50ms wait read the
+	// Version before a slow list was in, so a bump on a same list passed)
+	in := func() bool {
+		hubPool.Lock()
+		b := hubPool.m["gw"]
+		hubPool.Unlock()
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.listed && b.listing == nil
+	}
+	for end := time.Now().Add(5 * time.Second); !in() && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	}
+	if !in() {
+		t.Fatal("the router's list asked again didn't come in")
+	}
 	if (theHub{}).Version() != v {
 		t.Error("the Version changed with the router's tools the same, so two magpies would tell each other round")
 	}
