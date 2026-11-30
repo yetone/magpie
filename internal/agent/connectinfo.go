@@ -378,7 +378,9 @@ type StaleCopy struct {
 // left. One app's processes (its app-server, its exec-server) are one copy.
 // One run from another home's agent dir (an app-server daemon Codex left
 // running for a CODEX_HOME of its own, under its packages) reads other
-// files, and isn't counted.
+// files, and isn't counted: the row's Restart restarts this home's daemon
+// alone, so one of another home stayed counted whatever was pressed
+// (#8190).
 func (a *Agent) StaleCopies() []StaleCopy {
 	pats, files, reads := a.startsWith()
 	// Windows lists its processes slowly and without their start: only
@@ -399,7 +401,13 @@ func (a *Agent) StaleCopies() []StaleCopy {
 	apps := map[string]int{}
 	for _, pat := range pats {
 		for _, p := range runningLately(pat) {
-			if strings.Contains(p.cmd, others) && !strings.Contains(p.cmd, dir+"/") {
+			if a.ID == "codex" && strings.Contains(p.cmd, daemonPackage) {
+				// the command line names its home, whatever the folder
+				// is called
+				if daemonOfAnotherHome(p.cmd, dir) {
+					continue
+				}
+			} else if strings.Contains(p.cmd, others) && !strings.Contains(p.cmd, dir+"/") {
 				continue
 			}
 			since := time.Now().Add(-p.up)
@@ -480,6 +488,37 @@ func codexCopyKind(cmd string) (kind, app string) {
 		}
 	}
 	return "cli", ""
+}
+
+// daemonPackage is where a Codex home keeps the codex its managed daemon
+// runs from: <home>/packages/app-server-daemon/ (releases/<version>/bin/codex
+// in this repository's tests, 0.160 and 0.162; current/bin/codex in the
+// report, 0.169 and 0.171, as codex-rs managed_install.rs has it). A daemon
+// run from Codex's standalone install
+// (<home>/packages/standalone/current/bin/codex) or from a codex on PATH has
+// no such folder in its command line, and is told as it was before.
+const daemonPackage = "/packages/app-server-daemon/"
+
+// daemonOfAnotherHome says cmd, a command line with daemonPackage in it,
+// runs for a Codex home that isn't dir: the command line begins with the
+// home, whatever it is called. Another app's (Cindy's …/Application
+// Support/Cindy/codex-home, #8190) and a second account's are other
+// homes; dir reached through a link is dir: Codex resolves a CODEX_HOME
+// that is set (codex-rs find_codex_home), and runs the daemon from where
+// the link leads.
+func daemonOfAnotherHome(cmd, dir string) bool {
+	home, _, _ := strings.Cut(cmd, daemonPackage)
+	if !filepath.IsAbs(home) || home == dir {
+		return false
+	}
+	h, err := os.Stat(home)
+	if err != nil {
+		// a home that is gone, or can't be read, isn't dir, whose files
+		// were read just now (changedAt)
+		return true
+	}
+	d, err := os.Stat(dir)
+	return err != nil || !os.SameFile(h, d)
 }
 
 // daemonHelper says the command line is a subcommand the managed daemon
