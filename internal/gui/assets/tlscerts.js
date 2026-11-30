@@ -60,11 +60,19 @@ window.tlsTyped = (draft, body) => {
   if (draft.addresses) body.addresses = draft.addresses;
 };
 
-window.tlsCertRows = function ({ p, pr, draft, at, certTakes, onHTTPS, addressOf, asTyped, show, save }) {
+window.tlsCertRows = function ({ p, pr, draft, at, certTakes, http1Takes, onHTTPS, addressOf, asTyped, show, save }) {
   if (!at.isConnected) return;
   const rows = [], saves = [];
   const keep = (f) => saves.push(f);
   save((body, own) => { if (!own) for (const f of saves) f(body); if (draft.resolve) body.resolve = draft.resolve; if (draft.addresses) body.addresses = draft.addresses; });
+  // The HTTP-version choice is independent of certificate verification.
+  if (http1Takes()) {
+    const [tickRow, box] = tick(t("HTTP/1.1 only"), !!draft.http1);
+    box.onchange = () => { draft.http1 = box.checked; };
+    const row = field(t("HTTP version"), tickRow);
+    rows.push(row);
+    show(() => { for (const e of row) e.style.display = onHTTPS() ? "" : "none"; });
+  }
   // a Remote magpie's other addresses (evjohnicu on X), first
   if ((p?.preset || pr?.id) === "remote-magpie" && !p?.account) rows.push(addressesRow(p, draft));
   const takes = certTakes() || (p ? !!p.takesServerPin || (!!p.preset && !p.account) : !!pr) && (p?.preset || pr?.id) !== "google-vertex";

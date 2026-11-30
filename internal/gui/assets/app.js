@@ -10212,19 +10212,16 @@ function drawEditor(p, presetID) {
 
   // a user's provider whose certificate nothing trusts (#2383, provider.TakesInsecureTLS)
   const tlsTakes = () => custom && (!p || !!p.takesInsecureTLS);
+  const http1Takes = () => p ? !!p.takesHTTP1 : custom || remote;
   const onHTTPS = () => ["chat", "responses", "anthropic", "gemini", "decide"].map(addressOf).some((u) => /^\s*https:\/\//i.test(u));
   if (tlsTakes()) {
     const [ctk, ccb] = tick(t("Don't check its certificate"), !!draft.insecureTLS);
     ctk.classList.add("insecure-tls");
     ccb.onchange = () => { draft.insecureTLS = ccb.checked; };
     const row = field(t("Certificate"), ctk, t("For your own server with a self-signed certificate or one from your company's CA. magpie then can't tell it from another machine answering at its address: turn it on only on a network you trust."), t("Turn it on only on a network you trust."));
-    const [htk, hcb] = tick(t("HTTP/1.1 only"), !!draft.http1);
-    hcb.onchange = () => { draft.http1 = hcb.checked; };
-    const hrow = field(t("HTTP version"), htk);
-    showTLS = () => { for (const e of [...row, ...hrow]) e.style.display = onHTTPS() ? "" : "none"; };
+    showTLS = () => { for (const e of row) e.style.display = onHTTPS() ? "" : "none"; };
     showTLS();
     ed.append(...row);
-    advIn.append(...hrow);
   }
   // a client certificate and server CA (#5596, mTLS), and a self-signed
   // server's certificate pinned (Zhangzhangi on X), in tlscerts.js
@@ -10234,7 +10231,7 @@ function drawEditor(p, presetID) {
   // an editor closed before the import is in (#6216) has no draft, or
   // another editor's: no rows for it
   const certDraft = draft;
-  import("./tlscerts.js").then(() => draft === certDraft && tlsCertRows({ p, pr, draft, at: certAt, certTakes, onHTTPS, addressOf, asTyped, show: (f) => { const was = showTLS; showTLS = () => { was(); f(); }; showTLS(); }, save: (f) => { pinBody = f; } }), statusErr);
+  import("./tlscerts.js").then(() => draft === certDraft && tlsCertRows({ p, pr, draft, at: certAt, certTakes, http1Takes, onHTTPS, addressOf, asTyped, show: (f) => { const was = showTLS; showTLS = () => { was(); f(); }; showTLS(); }, save: (f) => { pinBody = f; } }), statusErr);
   // Responses over WebSocket (#5781), its row in socketrow.js
   const socketable = () => !p?.account && (p?.preset || pr?.id) !== "google-vertex" && /^\s*https?:\/\//i.test(addressOf("responses"));
   const sockAt = document.createComment("");
@@ -10644,7 +10641,8 @@ function drawEditor(p, presetID) {
     body.unredacted = !!draft.unredacted;
     body.countFree = !!draft.countFree;
     body.billing = draft.billing || "";
-    if (tlsTakes()) { body.insecureTLS = !!draft.insecureTLS && onHTTPS(); body.http1 = !!draft.http1 && onHTTPS(); }
+    if (tlsTakes()) body.insecureTLS = !!draft.insecureTLS && onHTTPS();
+    if (http1Takes()) body.http1 = !!draft.http1 && onHTTPS();
     if (certTakes()) for (const k of CERT_FIELDS) body[k] = onHTTPS() ? (draft[k] || "").trim() : "";
     pinBody(body, certTakes());
     if (socketable()) body.socket = draft.socket || "";

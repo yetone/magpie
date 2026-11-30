@@ -528,8 +528,8 @@ type Provider struct {
 	// HTTP1 has magpie speak HTTP/1.1 to the provider's own hosts, never
 	// HTTP/2 (kepner_53726 on Discord: a company gateway whose HTTP/2
 	// connections broke mid-reply with "tls: bad record MAC" while
-	// HTTP/1.1 to it held). Only a provider the user added takes it
-	// (TakesInsecureTLS), for the hosts of its own base URLs
+	// HTTP/1.1 to it held). A provider the user added and Remote magpie
+	// take it (TakesHTTP1), for the hosts of their own base URLs
 	// (UncheckedHosts); see Via.
 	HTTP1 bool `json:"http1,omitempty"`
 
@@ -1472,8 +1472,8 @@ func Save(p Provider) error {
 		if err := p.checkAddresses(); err != nil {
 			return err
 		}
-		if p.HTTP1 && !p.TakesInsecureTLS() {
-			return fmt.Errorf("%s is a preset's: only a provider you added with your own base URL can be held to HTTP/1.1", p.Name)
+		if p.HTTP1 && !p.TakesHTTP1() {
+			return fmt.Errorf("%s: only a provider you added with your own base URL or Remote magpie can be held to HTTP/1.1", p.Name)
 		}
 		if v := strings.TrimSpace(p.ServerPin); v != "" {
 			if p.ServerPin = netproxy.NormalPin(v); p.ServerPin == "" {

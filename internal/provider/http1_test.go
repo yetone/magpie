@@ -12,7 +12,7 @@ import (
 // kepner_53726: a provider the user added on a company gateway whose
 // HTTP/2 connections broke mid-reply is spoken HTTP/1.1 once asked
 // (HTTP1), through every request Via makes: its models list lists the
-// protocol it was asked over. A preset's provider is refused it, and one
+// protocol it was asked over. A vendor preset's provider is refused it, and one
 // set by hand is spoken HTTP/2 as before.
 func TestHTTP1OwnProviderOnly(t *testing.T) {
 	azureHome(t)
@@ -58,7 +58,7 @@ func TestHTTP1OwnProviderOnly(t *testing.T) {
 		t.Fatal("a preset's provider saved with HTTP1")
 	}
 	hand := Provider{ID: "codex", Chat: srv.URL + "/v1", HTTP1: true}
-	if hand.TakesInsecureTLS() {
+	if hand.TakesHTTP1() {
 		t.Fatal("a subscription's id takes HTTP1")
 	}
 }

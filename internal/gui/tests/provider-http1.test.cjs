@@ -18,9 +18,10 @@ const base = {
   models: [{ id: "qwen3-32b", name: "qwen3-32b", on: true }], agents: [], fallback: [], headers: {},
   key: { set: false, masked: "" }, keyList: [], balanceToken: { takes: false, set: false }, proxy: "", searches: false,
 };
-const vllm = { ...base, id: "vllm", name: "LAN vLLM", chat: "https://192.168.1.20:8443/v1", takesInsecureTLS: true, http1: false };
-const kept = { ...base, id: "kept", name: "Kept Box", chat: "https://ollama.corp.example/v1", takesInsecureTLS: true, http1: true };
-const plain = { ...base, id: "plain", name: "Plain Box", chat: "http://192.168.1.21:8000/v1", takesInsecureTLS: true };
+const vllm = { ...base, id: "vllm", name: "LAN vLLM", chat: "https://192.168.1.20:8443/v1", takesInsecureTLS: true, takesHTTP1: true, http1: false };
+const kept = { ...base, id: "kept", name: "Kept Box", chat: "https://ollama.corp.example/v1", takesInsecureTLS: true, takesHTTP1: true, http1: true };
+const plain = { ...base, id: "plain", name: "Plain Box", chat: "http://192.168.1.21:8000/v1", takesInsecureTLS: true, takesHTTP1: true };
+const remote = { ...base, id: "remote", name: "Remote magpie", preset: "remote-magpie", chat: "https://magpie.remote.example/v1", takesInsecureTLS: false, takesHTTP1: true, takesClientCert: true, http1: false };
 const openai = { ...base, id: "openai", name: "OpenAI", preset: "openai", chat: "https://api.openai.example/v1", key: { set: true, masked: "sk-…one" }, takesInsecureTLS: false };
 const codex = {
   id: "codex", name: "Codex", icon: "codex-color", chat: "", responses: "", anthropic: "", catalog: "",
@@ -31,8 +32,8 @@ const codex = {
 
 function serve(lang, posts) {
   const providers = {
-    providers: [vllm, kept, plain, openai, codex],
-    presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true }],
+    providers: [vllm, kept, plain, openai, codex, remote],
+    presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true }, { id: "remote-magpie", name: "Remote magpie", kind: "local", icon: "generic", added: true }],
     excluded: [], gateway: { running: true, window: true },
   };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
@@ -137,6 +138,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const saved = await save(page, posts, w);
         assert.equal(saved.body.id, "kept");
         assert.equal(saved.body.http1, false);
+        assert.deepEqual(errors, []);
+      });
+
+      test(`${engine} ${lang} ${width}: Remote magpie can select HTTP/1.1 without disabling certificate verification`, async (t) => {
+        const { page, errors, posts, w } = await open(t, "Remote magpie");
+        await unfold(page);
+        await row(page, w).waitFor({ state: "visible" });
+        assert.equal(await box(page, w).isChecked(), false, "HTTP version stays automatic by default");
+        assert.equal(await page.locator(".editor .insecure-tls").count(), 0, "Remote cannot turn off certificate verification");
+        await box(page, w).check();
+        const saved = await save(page, posts, w);
+        assert.equal(saved.body.id, "remote");
+        assert.equal(saved.body.http1, true);
+        assert.equal("insecureTLS" in saved.body, false, "HTTP-version selection never sends the certificate bypass");
         assert.deepEqual(errors, []);
       });
 
