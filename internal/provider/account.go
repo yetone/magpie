@@ -423,6 +423,11 @@ var (
 	claudeCacheC   claudeCredentials
 	claudeCacheLoc claudeCredentialLocation
 	claudeCacheOK  bool
+	// claudeCacheReadAt is when the sign-in was last read, and claudeCacheStamp
+	// what its files were then (claudeSourceStamp); claudeCacheAt is when
+	// it was last read or found unchanged
+	claudeCacheReadAt time.Time
+	claudeCacheStamp  string
 
 	claudeAskMu sync.Mutex
 	claudeAskAt time.Time // a keychain read that may have shown a dialog
@@ -431,6 +436,56 @@ var (
 // claudeCacheTTL keeps All() from spawning `security` on every gateway
 // request while still noticing a fresh login quickly.
 const claudeCacheTTL = 10 * time.Second
+
+// claudeKeptFor is how long a read is kept while the files it came from
+// are unchanged (claudeSourceStamp, looked at every claudeCacheTTL): each
+// read spawns `security` once or twice, ~90M instructions apiece, which
+// every 10s was more CPU than an idle magpie's own. It is the backstop
+// for an item in a keychain the stamp doesn't see.
+const claudeKeptFor = 10 * time.Minute
+
+// claudeSourceStamp is the time and size of each file a Claude sign-in is
+// read from: the keychains in ~/Library/Keychains, which `security`
+// writes when an item changes (a read leaves them as they are), and
+// .credentials.json, with the item's service. It is "" when there is no
+// keychain file to go by, a file can't be looked at, or one was written
+// in the last two seconds, a time a file system may not tell apart from
+// the read's own: the sign-in is then read again.
+func claudeSourceStamp() string {
+	var b strings.Builder
+	b.WriteString(claudeHomeService())
+	add := func(path string) bool {
+		fi, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			b.WriteString("|-")
+			return true
+		}
+		if err != nil || time.Since(fi.ModTime()) < 2*time.Second {
+			return false
+		}
+		fmt.Fprintf(&b, "|%d:%d", fi.ModTime().UnixNano(), fi.Size())
+		return true
+	}
+	if claudeKeychain {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		names, _ := filepath.Glob(filepath.Join(home, "Library", "Keychains", "*.keychain*"))
+		if len(names) == 0 {
+			return ""
+		}
+		for _, n := range names {
+			if !add(n) {
+				return ""
+			}
+		}
+	}
+	if !add(claudeCredentialsPath()) {
+		return ""
+	}
+	return b.String()
+}
 
 // keychainDeniedTTL is how long a keychain read that may have shown the
 // user a dialog is not asked again, as copilotCLISecret doesn't re-ask a
@@ -788,14 +843,22 @@ func claudeCredential() (claudeCredentials, claudeCredentialLocation, bool) {
 	if time.Since(claudeCacheAt) < ttl {
 		return claudeCacheC, claudeCacheLoc, claudeCacheOK
 	}
+	// taken before the read: a write during it changes the stamp seen next
+	stamp := claudeSourceStamp()
+	if stamp != "" && stamp == claudeCacheStamp && time.Since(claudeCacheReadAt) < claudeKeptFor {
+		claudeCacheAt = time.Now()
+		return claudeCacheC, claudeCacheLoc, claudeCacheOK
+	}
 	c, loc, ok := readClaudeCredential()
-	claudeCacheC, claudeCacheLoc, claudeCacheOK, claudeCacheAt = c, loc, ok, time.Now()
+	now := time.Now()
+	claudeCacheC, claudeCacheLoc, claudeCacheOK, claudeCacheAt, claudeCacheReadAt, claudeCacheStamp = c, loc, ok, now, now, stamp
 	return c, loc, ok
 }
 
 func cacheClaudeCredential(c claudeCredentials, loc claudeCredentialLocation) {
 	claudeCacheMu.Lock()
 	claudeCacheC, claudeCacheLoc, claudeCacheOK, claudeCacheAt = c, loc, true, time.Now()
+	claudeCacheStamp = "" // its own write: read again once the TTL is past
 	claudeCacheMu.Unlock()
 }
 
@@ -803,6 +866,7 @@ func cacheClaudeCredential(c claudeCredentials, loc claudeCredentialLocation) {
 func forgetClaudeCredential() {
 	claudeCacheMu.Lock()
 	claudeCacheAt = time.Time{}
+	claudeCacheStamp = ""
 	claudeCacheMu.Unlock()
 	claudeAskMu.Lock()
 	claudeAskAt = time.Time{}
