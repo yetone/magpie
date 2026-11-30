@@ -3,7 +3,9 @@ package sessions
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"path/filepath"
@@ -53,8 +55,11 @@ import (
 //
 // Dim sends no session of its own to the model (no header, no
 // prompt_cache_key: its session and request ids stay in its own
-// recording), so its requests through magpie's gateway can't be matched
-// to these sessions.
+// recording). Its requests through magpie's gateway are matched to these
+// sessions by the words of its first prompt instead (DimConv): every
+// request of a session carries them, as the first text of the user's own
+// after Dim's <dim-state> messages, and a session keeps them as its first
+// input/message's (Convs, which Routing names a route by).
 //
 // magpie only reads it, through a read-only connection and in one read
 // transaction a session, and never changes, locks or migrates it. A read
@@ -326,6 +331,44 @@ func dimRuntime(text string) bool {
 	return false
 }
 
+// DimRuntime is whether text, a user message's or a part's, is one Dim's
+// runtime put in for the model (a <dim-state> of the folder, the date, the
+// clients attached; a <dim-skill>, …) rather than the user's own words.
+func DimRuntime(text string) bool { return dimRuntime(text) }
+
+// DimConv is the id magpie's gateway keys a Dim request by (Route.Conv)
+// and a Dim session lists among its Convs: a digest of the first text the
+// user typed in it, as Dim sends it (history.rs' user_message, the
+// operator's text as it was given) and keeps it (the first text block of
+// its first input/message's data.user). "" for no words.
+func DimConv(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(text))
+	return "magpie-" + hex.EncodeToString(sum[:12])
+}
+
+// dimFirstText is the first text of a prompt's: its user content's first
+// text block with words, which is what the user typed (a capability's
+// blocks come after it), or an older input's text.
+func dimFirstText(data gjson.Result) string {
+	u := data.Get("user")
+	if !u.Exists() {
+		return data.Get("text").String()
+	}
+	out := ""
+	u.Get("content").ForEach(func(_, b gjson.Result) bool {
+		if text := b.Get("text").String(); b.Get("type").String() == "text" && strings.TrimSpace(text) != "" {
+			out = text
+			return false
+		}
+		return true
+	})
+	return out
+}
+
 func dimPromptOf(ev gjson.Result) (string, bool) {
 	data := ev.Get("data")
 	if !data.Get("user").Exists() && !data.Get("text").Exists() {
@@ -397,7 +440,7 @@ func parseDim(f file, old *state) *state {
 	var order []string
 	calls := map[string]*call{}
 	models := map[string]string{} // request → the model it asked
-	first := ""
+	first, key := "", ""          // key: the first prompt's DimConv
 	replied := true
 	for rows.Next() {
 		var conv, kind, body string
@@ -421,6 +464,9 @@ func parseDim(f file, old *state) *state {
 				s.day(dateOf(t)).Prompts++
 				if first == "" {
 					first = title(text)
+				}
+				if key == "" {
+					key = DimConv(dimFirstText(data))
 				}
 				replied = false
 			case "step/text":
@@ -470,6 +516,9 @@ func parseDim(f file, old *state) *state {
 	s.Title = cmp.Or(title(ds.title), title(ds.preview), first)
 	s.Cwd = ds.cwd
 	s.own().First = cmp.Or(first, title(ds.preview))
+	if key != "" {
+		s.own().Convs = []string{key}
+	}
 	return s
 }
 

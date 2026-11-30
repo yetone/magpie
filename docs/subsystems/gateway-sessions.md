@@ -695,13 +695,26 @@ transaction on a read-only connection; magpie never writes, locks or
 migrates the file. A read that fails (Dim's daemon holding it) is
 "unknown", not "no sessions": the last listing stands, cold, and so does
 each parse (`parseDim` is a grow parser and gives back the last one).
-Dim's requests through the gateway can't be matched to these sessions:
-Dim sends no session header and no `prompt_cache_key`, its session and
-request ids stay in its own recording, so they are logged with agent
-`dim` and no session. Read only, no resume or delete. Tests:
-`TestDimSessions`, `TestDimTranscript`, `TestDimBusyKeepsLastRead`,
-`TestDimDir` (rows made from Dim's own CREATE statements and event
-types; no real Dim store was on a test machine).
+Dim sends no session header and no `prompt_cache_key` (its session and
+request ids stay in its own recording), so its requests are matched to
+these sessions by the first prompt typed in the session: every request
+carries it as the first user text after Dim's `<dim-state>` messages,
+and the session keeps it as the first text block of its first
+`input/message`. The gateway keys a Dim route by it (`Route.Conv` =
+`sessions.DimConv`, read from the body as Dim sent it, `dimConv`), the
+session lists the same id among its `Convs`, and the Routing page names
+the route by it as it does dsh's (`convAgents`; quentin_hsu on X). Two
+sessions opened with the same words name neither; a fork repeats its
+source's first prompt, so its requests and its source's name neither
+once both are listed; a member's requests (its task) and Dim's own
+title and suggestion calls are not matched. Read only, no resume or
+delete. Tests: `TestDimSessions`, `TestDimTranscript`,
+`TestDimBusyKeepsLastRead`, `TestDimDir` (rows made from Dim's own
+CREATE statements and event types), `TestDimSessionConvIsItsFirstPrompt`
+and the gateway's `TestDimRequestsAreKeyedByTheirFirstPrompt` and
+`TestDimRoutesCarryTheirFirstPrompt` (the rows and requests real dim
+0.1.0-alpha.30 wrote and sent against a local endpoint in a sandbox
+home), gui's `TestRoutingDimRoutesNameTheirSession`.
 
 Hermes Agent keeps its sessions as rows in each profile's `state.db`
 (SQLite in WAL mode): the home (`HERMES_HOME`, else `~/.hermes`, else

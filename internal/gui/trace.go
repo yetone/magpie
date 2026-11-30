@@ -137,8 +137,9 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 // gateway's reply and conversation ids are theirs (sessions' ResponseIDs
 // and Convs): dsh's, whose chat-completions and messages routes send no
 // session id (changqiu4890 on Discord: Routing put every dsh request under
-// "No session ID").
-var convAgents = map[string]bool{"dsh": true}
+// "No session ID"), and Dim's, which sends none either (its first prompt,
+// sessions.DimConv; quentin_hsu on X: no title where OpenCode's had one).
+var convAgents = map[string]bool{"dsh": true, "dim": true}
 
 // looseKeys are the agent and ids (ownerKey's) a route of such an agent
 // that names no session is to be found by, and whose absence from the

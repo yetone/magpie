@@ -1567,7 +1567,9 @@ func readsVersion(v int) bool { return v == cacheVersion || v == cacheBeforePeak
 // its <user_query> when WorkBuddy wrote it in one block with its context
 // (wbTyped).
 // claude 1: a fork subagent's copy of its parent's reply (ForkHead).
-var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 3, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 1, "workbuddy-ai": 1, "codebuddy": 1, "claude": 1}
+// dim 1: the id the gateway keys its requests by, from its first prompt
+// (Convs, DimConv).
+var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 3, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 1, "workbuddy-ai": 1, "codebuddy": 1, "claude": 1, "dim": 1}
 
 type cacheFile struct {
 	Version int    `json:"version"`

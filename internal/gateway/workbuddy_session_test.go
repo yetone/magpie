@@ -32,7 +32,7 @@ func TestWorkBuddySessionHeader(t *testing.T) {
 			t.Errorf("%s = %q, want WorkBuddy's actual session", name, got)
 		}
 	}
-	if got := convOf(h, []byte(body)); got != "" {
+	if got := convOf(h, "workbuddy", []byte(body), []byte(body)); got != "" {
 		t.Errorf("an explicit WorkBuddy session still has an inferred conversation %q", got)
 	}
 	h.Set(SessionHeader, "override")
