@@ -119,6 +119,11 @@ var (
 	npmAll       = 8 * time.Second
 )
 
+// npmAsks are the asks of npm under way, for the tests to wait on: one
+// outlives the Info that started it when Info didn't wait for it, or
+// stopped waiting at npmAll.
+var npmAsks sync.WaitGroup
+
 func npmCacheFile() string { return filepath.Join(filepath.Dir(marketCache()), "plugin-npm.json") }
 
 // npmCached is npmCache, read from disk the first time; npmMu held.
@@ -393,7 +398,9 @@ func infoWithin(ctx context.Context, names []string, age time.Duration) map[stri
 		if hold {
 			wg.Add(1)
 		}
+		npmAsks.Add(1)
 		go func(n string, hold bool) {
+			defer npmAsks.Done()
 			if hold {
 				defer wg.Done()
 			}
