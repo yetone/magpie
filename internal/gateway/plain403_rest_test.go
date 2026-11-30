@@ -34,7 +34,7 @@ func TestPlain403DoesNotRestUntilTheWindow(t *testing.T) {
 		t.Fatal("the account at 98% doesn't read as full; the test proves nothing")
 	}
 	s := &Server{}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	for _, status := range []int{http.StatusForbidden, http.StatusUnauthorized} {
 		forgetRouting()

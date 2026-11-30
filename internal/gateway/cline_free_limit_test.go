@@ -48,7 +48,7 @@ func TestClineFreeLimitRestsTheModel(t *testing.T) {
 		return candidate{p: p, model: model, rest: p.ID}
 	}
 	day := 23*time.Hour + 59*time.Minute
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	for _, body := range []string{
 		`{"error":{"message":"` + clineFreeLimitMsg + `"}}`, // as clineUnwrapped hands it on

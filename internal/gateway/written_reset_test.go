@@ -159,7 +159,7 @@ func TestWrittenResetRestsUntilThen(t *testing.T) {
 	acct := func(id, user, model string) candidate {
 		return candidate{p: provider.Provider{ID: id, Account: &provider.Account{Agent: id, User: user}}, model: model, rest: id + "#" + user}
 	}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 	back := 5*time.Hour + 30*time.Minute
 
 	for _, lang := range []string{"zh", "en", "zh-escaped"} {
@@ -234,7 +234,7 @@ func TestMonthlyWrittenResetRestsTheMonth(t *testing.T) {
 	allowances = func(string) map[string]provider.Allowance { return nil }
 	s := &Server{}
 	c := candidate{p: provider.Provider{ID: "ark-plan"}, model: "deepseek-v4.1-flash", rest: "ark-plan#k"}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 	for _, back := range []time.Duration{3*24*time.Hour + 7*time.Hour, 9*24*time.Hour + 12*time.Hour} {
 		body := []byte(arkAt(time.Now().Add(back)))
 		if f := failure(429, body); f != failQuota {
@@ -286,7 +286,7 @@ func TestRateLimitBelievesItsReset(t *testing.T) {
 	allowances = func(string) map[string]provider.Allowance { return nil }
 	s := &Server{}
 	c := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "r@x.com"}}, model: "gpt-5.6-sol", rest: "codex#r"}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	body := []byte(`{"error":{"resets_in_seconds":` + strconv.Itoa(3*3600) + `,"type":"rate_limit_exceeded","message":"Rate limit exceeded, slow down"}}`)
 	if f := failure(429, body); f != failRate {
@@ -483,7 +483,7 @@ func TestBracketedResetRestsTheModelRateLimited(t *testing.T) {
 	defer func() { allowances = old }()
 	allowances = func(string) map[string]provider.Allowance { return nil }
 	s := &Server{}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 	back := 5*time.Hour + 13*time.Minute
 	until := time.Now().Add(back).In(time.FixedZone("", 8*3600)).Format("2006-01-02 15:04:05")
 	for _, site := range []string{"workbuddy", "workbuddy-ai"} {

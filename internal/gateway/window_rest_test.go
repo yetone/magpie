@@ -31,7 +31,7 @@ func TestRoutingHoldsAWindowRestToLongestQuota(t *testing.T) {
 	s := &Server{}
 	defer s.Unrest(acct("far@x.com").restKey())
 	defer s.Unrest(acct("near@x.com").restKey())
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	r := s.restAfter(acct("far@x.com"), 502, http.Header{}, []byte("bad gateway"))
 	if r.Why != failOther || r.By != "window" || !near(time.Until(r.Until), longestQuota) {

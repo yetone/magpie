@@ -25,7 +25,7 @@ func TestRateLimitBacksOffWhenItComesBack(t *testing.T) {
 	c := candidate{p: provider.Provider{ID: "workbuddy", Account: &provider.Account{Agent: "workbuddy", User: "a@x.com"}}, model: "free-model", rest: "workbuddy#a"}
 	id := c.restKey()
 	body := []byte(`{"error":{"message":"Too many requests","type":"rate_limit_error"}}`)
-	near := func(d, want time.Duration) bool { return d > want-5*time.Second && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, 5*time.Second) }
 	// its rest runs out: the next 429 comes as soon as it is back
 	expire := func() {
 		restingUntil.Lock()

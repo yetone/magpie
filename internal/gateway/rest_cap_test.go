@@ -14,7 +14,7 @@ import (
 // minutes for a free key that is down for hours, or short of them.
 func TestOwnRestCap(t *testing.T) {
 	s := &Server{}
-	near := func(d, want time.Duration) bool { return d > want-5*time.Second && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, 5*time.Second) }
 	ladder := func(name string, capMin, status int, body string, want ...time.Duration) {
 		t.Helper()
 		c := candidate{p: provider.Provider{ID: "capped-" + name, Key: "k", RestCap: capMin}, model: "m", rest: "capped-" + name + "#k"}

@@ -42,7 +42,7 @@ func expire(id string) {
 // is out of money now rests longer each time it is refused so again,
 // 30 minutes to a week; "Try now" and an answer start it over.
 func TestKeyOutOfCreditRestsLongerEachTime(t *testing.T) {
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 	cases := []struct {
 		name   string
 		status int
@@ -105,7 +105,7 @@ func TestKeyOutOfCreditRestsLongerEachTime(t *testing.T) {
 // A 402 that can pass soon, or for a smaller request, rests creditRest
 // each time, as before; one that names when it is back rests till then.
 func TestKeyCreditSoonDoesNotClimb(t *testing.T) {
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 	for _, tc := range []struct {
 		name   string
 		status int
@@ -147,7 +147,7 @@ func TestKeyCreditSoonDoesNotClimb(t *testing.T) {
 // What doesn't climb: a subscription account other than ChatGPT's, and
 // another computer's magpie, whose model rests for its own provider there.
 func TestCreditLadderIsKeysOnly(t *testing.T) {
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 	fresh(t)
 	s := New()
 	other := candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "me@example.com"}}, model: "claude-x", rest: "claude@me@example.com"}

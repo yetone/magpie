@@ -29,7 +29,7 @@ func TestChatGPTOutOfCreditsRestsLong(t *testing.T) {
 		return map[string]provider.Allowance{"me@example.com": reading}
 	}
 	acct := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "me@example.com"}}, model: "gpt-5.5", rest: "codex@me@example.com"}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	// nothing read: five hours, not thirty minutes
 	r := s.restAfter(acct, http.StatusPaymentRequired, http.Header{}, nil)

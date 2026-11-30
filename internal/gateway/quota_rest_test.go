@@ -26,7 +26,7 @@ func TestQuotaRestsUntilItsReset(t *testing.T) {
 		return candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: user}}, model: "gpt-5.6-sol", rest: "codex#" + user}
 	}
 	s := &Server{}
-	near := func(d, want time.Duration) bool { return d > want-time.Minute && d <= want }
+	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 
 	// ChatGPT's refusal, put in words for the agent, with the headers
 	// keepRetry gave it
