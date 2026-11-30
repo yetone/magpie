@@ -23659,7 +23659,7 @@ function offView(v) {
   // a page left out of the sidebar (navMine) still opens when asked for
   const gone = (x) => featureHides($(`#nav button[data-view="${x}"]`));
   if (!gone(v)) return v;
-  if (v === "groups" && !gone("routing")) return "routing";
+  if (/^g(roups|allery)$/.test(v) && !gone("routing")) return "routing";
   return gatewayMode || gone("agents") ? "providers" : "agents";
 }
 // a list the sidebar keeps: the pages hidden (navpages.js), the lists folded (navicons.js navFold)
@@ -24031,7 +24031,7 @@ document.fonts?.addEventListener("loadingdone", fitTop);
 // the shown page's tab; in the header's row, which has no room for theirs
 // (app.css), Routing's for its groups and Library's for Artifacts
 function markNav(v) {
-  const tab = sideNav() ? v : { groups: "routing", artifacts: "library" }[v] || v;
+  const tab = sideNav() ? v : { groups: "routing", gallery: "routing", artifacts: "library" }[v] || v;
   for (const b of $("#nav").querySelectorAll("button[data-view]")) {
     const on = b.dataset.view === tab;
     b.classList.toggle("on", on);

@@ -162,7 +162,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     page.setDefaultNavigationTimeout(60000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    const ORDER = ["routing", "providers", "agents", "sessions", "library", "artifacts", "groups", "gateway", "usage", "masking", "plugins"];
+    const ORDER = ["routing", "providers", "agents", "sessions", "library", "artifacts", "groups", "gallery", "gateway", "usage", "masking", "plugins"];
     await page.addInitScript((o) => { try { localStorage.setItem("magpie.navOrder", JSON.stringify(o)); localStorage.setItem("magpie.navHidden", JSON.stringify(["plugin-glance"])); } catch { /* a frame has none */ } }, ORDER);
     // navorder.js held until the plugin tabs are drawn: the order is put on after them
     let go;

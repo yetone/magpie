@@ -7,10 +7,13 @@
 // shared. Import opens a box: a link or text is previewed first
 // (groups/preview), each member as it would be here, sent to another
 // provider's same model or left out from its menu, and Import adds what
-// the preview showed (groups/import, with the picks). Under the box, the
-// groups others shared (groups/community): a card previews its group, ♥
-// likes it, and a group taken down is said in the reader's language (the
-// server's said key). A group imported from a link whose author shared a
+// the preview showed (groups/import, with the picks). The groups others
+// shared (groups/community) are a page of their own, the gallery, opened
+// from the groups page's Shared by others and the sidebar: ♥ likes a card,
+// a card opens its group with each model as it would be here, Import takes
+// it to the groups page's preview, whose Back goes back to the gallery. A
+// group taken down is said in the reader's language (the server's said
+// key). A group imported from a link whose author shared a
 // newer version has a line under it (Not now: groups/passover).
 // magpie://group opens the window at ?shared=<id>, the group's preview.
 // No click moves the page. At 420px, in every language, Chromium and
@@ -44,13 +47,15 @@ const KEYS = ["Share…", "Shared…", "Share {name}", "{name} is shared", "Titl
   "by {name}", "Its page", "Left out", "Leave out", "Not in your magpie", "1 model left out: not in your magpie",
   "{n} models left out: not in your magpie", "1 rule left out with them", "Added {name}", "Done", "Replaced {name}",
   "Not in your magpie, left out: {models}", "The same model from your own provider: {models}",
-  "Shared by others", "Search shared groups", "Most used", "Newest", "Like", "{here} of {n} models in your magpie",
+  "Shared by others", "Group gallery", "Search shared groups", "Most used", "Newest", "Like", "{here} of {n} models in your magpie",
   "used by 1", "used by {n}", "Yours", "Imported", "No shared group matches", "No group is shared yet",
   "This group is no longer shared: its author stopped sharing it, or it was taken down", "Sharing isn't available in this magpie",
   "Couldn't reach usemagpie.ai: {error}", "None of its models is in your magpie: add a provider that serves one first",
   "Its author shared a newer version", "Review", "Not now", "Found by magpie: change it first to make it yours"];
 const SHARED = '{"magpie":"routing-group","version":1,"group":{"name":"One","members":["a/x","a/m"]}}';
-const CARD = { id: "g9", url: "https://usemagpie.ai/g/g9", title: "Cheap first", description: "deepseek, then x", author: "ann", version: 1, members: ["deepseek/deepseek-v4", "a/x"], routing: "order", uses: 3, likes: 2, here: 1 };
+const CARD = { id: "g9", url: "https://usemagpie.ai/g/g9", title: "Cheap first", description: "deepseek, then x", author: "ann", version: 1, members: ["deepseek/deepseek-v4", "a/x"], routing: "order", rules: 2, uses: 3, likes: 2, here: 1, updated: Date.now() - 2 * 86400e3 };
+// a card with less to say beside it: its foot level with CARD's all the same
+const BARE = { id: "g8", url: "https://usemagpie.ai/g/g8", title: "Bare", version: 1, members: ["a/x"], likes: 0, here: 1 };
 
 // plan is the preview of a shared group here: a/x is here, with b/x the
 // same model; custom/y isn't; a pick in use goes with it
@@ -98,7 +103,7 @@ function serve(lang, posts) {
           return json({ ...groups(), published: links[b.id] });
         }
         case "unpublish": { const { [b.id]: _, ...rest } = links; links = rest; return json(groups()); }
-        case "community": return json({ groups: [CARD], more: false });
+        case "community": return json({ groups: [CARD, BARE], more: false });
         case "like": return json({ likes: b.on ? 3 : 2 });
         case "updates": return json({ updates: { two: { id: "g7", version: 2, title: "Two" } } });
         case "passover": { from = { ...from, two: { ...from.two, seen: b.version } }; return json(groups()); }
@@ -122,10 +127,10 @@ function serve(lang, posts) {
   };
 }
 
-async function open(t, engine, lang, at) {
+async function open(t, engine, lang, at, width = 420) {
   const errors = [], posts = [];
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
-  const page = await (await browser.newContext({ viewport: { width: 420, height: 1800 }, reducedMotion: "reduce" })).newPage();
+  const page = await (await browser.newContext({ viewport: { width, height: 1800 }, reducedMotion: "reduce" })).newPage();
   t.after(async () => {
     // a step that timed out says what the page threw on the way
     if (errors.length) t.diagnostic("page errors: " + errors.join(" | "));
@@ -245,11 +250,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const text = page.locator(".rt-gimport-text");
       await text.waitFor();
       await within(page.locator(".rt-gimport"), "import box");
-      // the gallery under the box, aside while something is pasted
-      await page.locator(".rt-ggal-card[data-id=g9]").waitFor();
-      await snap("gallery", ".rt-gimport");
+      assert.equal(await page.locator(".rt-gimport .rt-gal-card").count(), 0, "the gallery is a page of its own, not in the box");
       await text.fill("a group, honest");
-      assert(await page.locator(".rt-ggal").isHidden(), "the gallery stayed over pasted text");
       await page.locator(".rt-gfilter").fill("o");
       await page.locator(".rt-gfilter").fill("");
       assert.equal(await text.inputValue(), "a group, honest", "the redraw lost the text");
@@ -314,21 +316,46 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.evaluate(() => window.opened), "https://usemagpie.ai/g/g9");
       await page.locator(".rt-gimport").getByRole("button", { name: await say("Back"), exact: true }).click();
 
-      // the gallery: a card, its like, its preview
-      const card = page.locator(".rt-ggal-card[data-id=g9]");
+      // the gallery, from the groups page: a card, its like, its group
+      await page.locator(".rt-togallery").click();
+      const gal = page.locator("#view-gallery");
+      await gal.waitFor();
+      const card = gal.locator(".rt-gal-card[data-id=g9]");
       await card.waitFor();
       await within(card, "card");
-      const foot = await card.locator(".foot").textContent();
-      for (const w of [await say("{here} of {n} models in your magpie", { here: 1, n: 2 }), await say("used by {n}", { n: 3 }), await say("by {name}", { name: "ann" })]) assert(foot.includes(w), `${foot} lacks ${w}`);
-      const like = card.locator(".rt-ggal-like");
+      await snap("gallery", "#view-gallery .rt-gal");
+      const facts = await card.locator(".rt-gal-facts").textContent();
+      for (const w of [await say("{here} of {n} models in your magpie", { here: 1, n: 2 }), await say("used by {n}", { n: 3 })]) assert(facts.includes(w), `${facts} lacks ${w}`);
+      assert.equal(await card.locator(".by").textContent(), await say("by {name}", { name: "ann" }));
+      const like = card.locator(".rt-gal-like");
       await like.click();
-      await page.waitForFunction(() => document.querySelector(".rt-ggal-like")?.getAttribute("aria-pressed") === "true");
+      await page.waitForFunction(() => document.querySelector(".rt-gal-card[data-id=g9] .rt-gal-like")?.getAttribute("aria-pressed") === "true");
       assert.equal(await like.textContent(), "3");
       assert.deepEqual(posts.splice(0), [["like", { source: "g9", on: true }]]);
       await card.click();
+      const det = gal.locator(".rt-gal-detail");
+      await det.locator(".rt-gal-models .rt-gimp-m .to").nth(1).waitFor();
+      assert.equal(await det.locator("h2").textContent(), "Cheap first");
+      assert.deepEqual(posts.splice(0), [["preview", { source: "g9", into: "", use: {} }]]);
+      assert.equal(await det.locator(".rt-gimp-m .to").nth(1).textContent(), await say("Not in your magpie"));
+      assert.deepEqual(await det.locator(".rt-gal-how dd").allTextContents(), [await say("In order"), await say("{n} rules", { n: 2 })]);
+      await within(det, "the group");
+      await snap("gallery-group", "#view-gallery .rt-gal");
+      // Escape goes back to the cards, the group's card with the keyboard
+      await page.keyboard.press("Escape");
+      await card.waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.id), "g9");
+      // Import: the groups page's preview, whose Back is the gallery again
+      await card.click();
+      await gal.locator(".rt-gal-import").click();
       await hd.waitFor();
-      assert.deepEqual(posts.splice(0), [["preview", { use: {}, source: "g9" }]]);
+      assert(await gal.isHidden(), "Import stayed on the gallery");
+      assert.deepEqual(posts.filter((p) => p[0] === "preview").slice(-1), [["preview", { use: {}, source: "g9" }]]);
       await page.locator(".rt-gimport").getByRole("button", { name: await say("Back"), exact: true }).click();
+      await gal.waitFor();
+      assert.equal(await page.locator(".rt-gimport").count(), 0, "Back left the box open on the groups page");
+      await page.evaluate(() => show("groups"));
+      await page.locator(".rt-gimportbtn").click();
 
       // a group taken down, said in the reader's language
       await page.locator(".rt-gimport-text").fill("https://usemagpie.ai/g/gone");
@@ -344,6 +371,34 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await up.locator(".rt-gupdate-later").click();
       await up.waitFor({ state: "detached" });
       assert.deepEqual(posts.filter((p) => p[0] === "passover"), [["passover", { id: "two", version: 2 }]]);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+// the gallery beside the sidebar: its tab after Routing groups, the cards
+// of a row level at the top and at their feet whatever each has to say, a
+// card's words at one left edge (the cards' feet sat indented, 11-30)
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of LANGS) {
+    test(`${engine} ${lang}: the gallery is a page of its own, its cards in line`, async (t) => {
+      const { page, errors, snap } = await open(t, engine, lang, "", 1200);
+      const tab = page.locator('#nav button[data-view="gallery"]');
+      assert(await tab.isVisible(), "no gallery in the sidebar");
+      assert(await page.evaluate(() => document.querySelector('#nav button[data-view="groups"]').nextElementSibling?.dataset.view === "gallery"), "the gallery isn't after Routing groups");
+      await tab.click();
+      const cards = page.locator("#view-gallery .rt-gal-card");
+      await cards.nth(1).waitFor();
+      await snap("gallery-wide", "#view-gallery .rt-gal");
+      const box = await cards.evaluateAll((cs) => cs.map((c) => {
+        const r = c.getBoundingClientRect(), f = c.querySelector(".rt-gal-facts").getBoundingClientRect(), b = c.querySelector(".hd b").getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, factsBottom: f.bottom, factsLeft: f.left, titleLeft: b.left };
+      }));
+      assert.equal(box[0].top, box[1].top, "the two cards aren't in one row");
+      assert.equal(box[0].bottom, box[1].bottom, "a row's cards differ in height");
+      assert.equal(box[0].factsBottom, box[1].factsBottom, "a row's feet aren't level");
+      for (const b of box) assert.equal(b.factsLeft, b.titleLeft, "a card's foot is indented from its title");
+      assert.equal(await page.evaluate(() => document.querySelector("#pageTitle").textContent), await page.evaluate(() => t("Group gallery")));
       assert.deepEqual(errors, []);
     });
   }

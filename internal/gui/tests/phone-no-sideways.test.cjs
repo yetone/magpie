@@ -143,7 +143,7 @@ const WIDE = () => {
 };
 
 const stops = [
-  ["agents"], ["sessions"], ["providers"], ["routing"], ["groups"], ["gateway"], ["library"], ["plugins"], ["masking"],
+  ["agents"], ["sessions"], ["providers"], ["routing"], ["groups"], ["gallery"], ["gateway"], ["library"], ["plugins"], ["masking"],
   ["usage", 0], ["usage", 1], ["usage", 2], ["usage", 3],
   ...["general", "usage", "network", "models", "privacy", "otel", "sync", "plugins", "about"].map((s) => ["settings", s]),
 ];
