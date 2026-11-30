@@ -103,6 +103,20 @@ var usageWithheld = map[string]bool{agyCLIID: true, "agy-tui": true, "antigravit
 // usage (usageWithheld), so the editor says so in place of a reading.
 func UsageWithheld(id string) bool { return usageWithheld[id] }
 
+// UsageWithheldCard is the name a usageWithheld provider's usage card had,
+// by the card's provider id (PluginID): the menu bar keeps a card ticked
+// before magpie stopped reading it, and says why it has no figure
+// (plugins#1761) rather than leaving it out without a word.
+func UsageWithheldCard(cardProvider string) (string, bool) {
+	for _, pp := range plugin.Cached() {
+		if usageWithheld[pp.ID] && PluginID(pp.ID) == cardProvider {
+			name, _ := pluginCard(pp)
+			return name, true
+		}
+	}
+	return "", false
+}
+
 // agySwitchReadKey marks a context as Switch automatically's own reading
 // of agy-cli's accounts (nextAgyLogin): the one read usageWithheld lets by.
 type agySwitchReadKey struct{}

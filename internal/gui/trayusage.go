@@ -424,7 +424,35 @@ func trayUsageCards(ctx context.Context, lang string, ids []string) []provider.S
 		}
 		cards = append(cards, trayTotalCard(lang, id, trayMoney(trayTotalSum(p), noCost), currency, rate))
 	}
-	return trayShown(cards, ids, time.Now(), settings.Shared())
+	shown := trayShown(cards, ids, time.Now(), settings.Shared())
+	return append(shown, trayWithheld(lang, ids, shown)...)
+}
+
+// trayWithheldCard is a usage card's name when magpie reads none of that
+// provider's usage (provider.UsageWithheldCard); a var for tests.
+var trayWithheldCard = provider.UsageWithheldCard
+
+// trayWithheld are the cards ticked of a provider whose usage magpie
+// doesn't read (Antigravity's since v0.1.5042), one a provider, each with
+// only its tooltip line saying so: the card left the menu bar and the
+// tooltip without a word, and its user watched an empty tray for hours
+// (plugins#1761).
+func trayWithheld(lang string, ids []string, shown []provider.SubscriptionQuota) []provider.SubscriptionQuota {
+	var out []provider.SubscriptionQuota
+	for _, id := range ids {
+		if strings.HasPrefix(id, trayTotal) {
+			continue
+		}
+		pid, _, _ := strings.Cut(id, "|")
+		has := func(q provider.SubscriptionQuota) bool { return q.Provider == pid }
+		if slices.ContainsFunc(shown, has) || slices.ContainsFunc(out, has) {
+			continue
+		}
+		if name, ok := trayWithheldCard(pid); ok {
+			out = append(out, provider.SubscriptionQuota{Provider: pid, Name: name, Error: trayText(lang, "magpie doesn't read its usage: reading it can get the account suspended")})
+		}
+	}
+	return out
 }
 
 // trayShown is trayPick less what the Usage page's Overview hides
