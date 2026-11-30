@@ -505,7 +505,7 @@ or showed far fewer bytes than the reasoning tokens counted) is timed from
 when its request went to the vendor: its reasoning was written before the
 stream showed anything, so counting it in a window that starts after it read
 hidden-reasoning models many times their pace (Anotiaww on X). Requests
-recorded before v0.1.5179 count only such a reply's answer, from its first
+recorded before v0.1.5180 count only such a reply's answer, from its first
 text, and none that then wrote only tool calls. A reply not streamed, and a burst (under 100 ms, or over 10,000 tok/s)
 tell no speed. So does a reply its vendor held back and let go in a burst at
 its end, however long the burst took to come: one whose content came in under
