@@ -78,7 +78,8 @@ func candidateNames(p *SubagentProbe) map[string]SubagentCandidate {
 // name, its description and its body; the README and the strategy notes,
 // no front matter, are none, and the second Backend Architect is left
 // out by its name. The keys magpie doesn't model (color, emoji, vibe,
-// tools, author) go nowhere.
+// tools, author) go to Claude Code, whose shape the files have, as they
+// are written there (subagent_front.go).
 func TestSubagentsFromAgencyAgents(t *testing.T) {
 	h := sandbox(t)
 	agencyRepo(t)
@@ -120,9 +121,9 @@ func TestSubagentsFromAgencyAgents(t *testing.T) {
 	}
 	b := read(t, filepath.Join(h, ".claude/agents/paid-media-auditor.md"))
 	head, _, _ := strings.Cut(strings.TrimPrefix(b, "---\n"), "\n---")
-	for _, k := range []string{"color", "tools", "emoji", "vibe", "author"} {
-		if strings.Contains(head, k+":") {
-			t.Errorf("%s went to Claude Code:\n%s", k, head)
+	for _, k := range []string{"color: orange", "tools: WebFetch, WebSearch, Read, Write, Edit, Bash", "emoji: 📋", "vibe: Finds the waste", "author: John Williams"} {
+		if !strings.Contains(head, "\n"+k) {
+			t.Errorf("%s didn't go to Claude Code:\n%s", k, head)
 		}
 	}
 	if !strings.Contains(head, `name: "paid-media-auditor"`) {

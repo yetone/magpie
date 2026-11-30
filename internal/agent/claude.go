@@ -264,6 +264,10 @@ func claudeUnonboard(file string) {
 // A tier that has none follows the main model.
 var claudeTiers = []string{"opus", "sonnet", "haiku", "fable"}
 
+// ClaudeTier reports whether v is one of Claude Code's aliases
+// (claudeTiers), as a subagent's file names its model.
+func ClaudeTier(v string) bool { return slices.Contains(claudeTiers, v) }
+
 // claudeEfforts are the levels Claude Code starts with: settings.json
 // keeps the first four, max is claudeEffortEnv.
 var claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}

@@ -1,0 +1,214 @@
+package library
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/edit"
+)
+
+// The rest of an imported subagent's front matter (chenxiang on Discord:
+// OpenCode subagents imported came without their mode and model). A file
+// is written for one agent, in its words: OpenCode's mode, model as
+// provider/model, temperature and its tools as a map of true and false;
+// Claude Code's tools as a list of its tool names, model as an alias, its
+// colour. What a file says beside its name and description is kept, each
+// key as the file wrote it (Front), with whose file it is (Shape), and is
+// written again into that agent's files alone, in Windows and in WSL
+// alike. Another agent gets name and description, as it did: OpenCode
+// skips a file whose tools are a list, and Gemini CLI one with a key it
+// doesn't know.
+//
+// A model is written only where the agent can run it: OpenCode's when the
+// config there has its provider, or OpenCode is signed in to it
+// (auth.json); Claude Code's when it is one of its aliases (opus, sonnet,
+// haiku, fable, inherit) or a claude- id. Any other is left out, and the
+// subagent runs on the model its agent picks: an OpenCode subagent whose
+// model it can't find fails every call.
+
+// SubagentFront is one key of a subagent's front matter, as its file
+// wrote it.
+type SubagentFront struct {
+	Key  string `json:"key"`
+	YAML string `json:"yaml"`
+}
+
+// value is what e says.
+func (e SubagentFront) value() any {
+	var m map[string]any
+	if yaml.Unmarshal([]byte(e.YAML), &m) != nil {
+		return nil
+	}
+	return m[e.Key]
+}
+
+// openCodeModes are the modes OpenCode reads an agent's file with.
+var openCodeModes = []string{"subagent", "primary", "all"}
+
+// frontOwn are the keys of a file magpie writes from what the library
+// says, never as the file said them.
+var frontOwn = map[string][]string{
+	"claude":   {"name", "description", "skills", "mcpServers", "effort"},
+	"opencode": {"name", "description"},
+}
+
+// subagentShape is whose file f is, by its front matter: OpenCode's when
+// it has a mode, tools as a map or a permission, or is named by its file
+// in an agent folder; Claude Code's when it names itself; "" else.
+func subagentShape(front map[string]any, f string) string {
+	_, mode := front["mode"]
+	_, toolMap := front["tools"].(map[string]any)
+	_, perm := front["permission"]
+	_, named := front["name"]
+	switch {
+	case mode || toolMap || perm:
+		return "opencode"
+	case named:
+		return "claude"
+	}
+	switch strings.ToLower(filepath.Base(filepath.Dir(f))) {
+	case "agent", "agents":
+		return "opencode"
+	}
+	return ""
+}
+
+// frontOf is each key of b's front matter as b wrote it, but those of
+// frontOwn[shape]; none for front matter it can't take apart key by key
+// (one in flow style, or with two keys on a line).
+func frontOf(b []byte, shape string) []SubagentFront {
+	if shape == "" {
+		return nil
+	}
+	s := strings.ReplaceAll(strings.TrimPrefix(string(b), "\ufeff"), "\r\n", "\n")
+	rest, ok := strings.CutPrefix(s, "---\n")
+	if !ok {
+		return nil
+	}
+	text, _, ok := strings.Cut(rest, "\n---")
+	if !ok {
+		return nil
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) != 1 {
+		return nil
+	}
+	m := doc.Content[0]
+	if m.Kind != yaml.MappingNode || m.Style&yaml.FlowStyle != 0 {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	var out []SubagentFront
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		k := m.Content[i]
+		end := len(lines)
+		if i+2 < len(m.Content) {
+			end = m.Content[i+2].Line - 1
+		}
+		start := k.Line - 1
+		if k.Kind != yaml.ScalarNode || start < 0 || end <= start || end > len(lines) {
+			return nil
+		}
+		raw := strings.TrimRight(strings.Join(lines[start:end], "\n"), " \t\n")
+		e := SubagentFront{Key: k.Value, YAML: raw}
+		// each key alone reads as the key it is (an alias to another
+		// key's anchor doesn't, and is left out)
+		var one map[string]any
+		if yaml.Unmarshal([]byte(raw), &one) != nil || len(one) != 1 {
+			continue
+		}
+		if _, ok := one[e.Key]; !ok || slices.Contains(frontOwn[shape], e.Key) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// frontFor is s's front matter for an agent whose files are in shape's
+// words, none for any other.
+func (s *Subagent) frontFor(shape string) []SubagentFront {
+	if s.Shape != shape {
+		return nil
+	}
+	return s.Front
+}
+
+// withFront is kv and after it each of front that keep takes, but a key
+// kv has: magpie's own come first and stay.
+func withFront(kv [][2]string, front []SubagentFront, keep func(SubagentFront) bool) [][2]string {
+	for _, e := range front {
+		if slices.ContainsFunc(kv, func(p [2]string) bool { return p[0] == e.Key }) || !keep(e) {
+			continue
+		}
+		kv = append(kv, [2]string{"", e.YAML})
+	}
+	return kv
+}
+
+// claudeModelOK is whether Claude Code runs a subagent's model v: an alias
+// of its own, or a Claude model's id.
+func claudeModelOK(e SubagentFront) bool {
+	v, _ := e.value().(string)
+	return agent.ClaudeTier(v) || v == "inherit" || strings.HasPrefix(v, "claude-")
+}
+
+// openCodeProviders is, read once, the providers the OpenCode of a can run
+// a model of: those its config has, under provider or OpenCode 2's
+// providers, and those it is signed in to (auth.json under home). A file
+// that can't be read gives none of its own: a model left out runs on the
+// agent's, one it can't find fails.
+func openCodeProviders(a *agent.Agent, home string) func() map[string]bool {
+	var got map[string]bool
+	open := func(p string) string {
+		if a.WSL == "" {
+			return p
+		}
+		o, err := agent.WSLOpen(a, p)
+		if err != nil {
+			return ""
+		}
+		return o
+	}
+	keys := func(raw string) {
+		var m map[string]json.RawMessage
+		if json.Unmarshal([]byte(raw), &m) == nil {
+			for k := range m {
+				got[k] = true
+			}
+		}
+	}
+	return func() map[string]bool {
+		if got != nil {
+			return got
+		}
+		got = map[string]bool{}
+		if cfg := open(a.Path); cfg != "" {
+			for _, k := range []string{"provider", "providers"} {
+				if raw, ok := edit.GetJSON(cfg, k); ok {
+					keys(raw)
+				}
+			}
+		}
+		if auth := open(filepath.Join(home, ".local", "share", "opencode", "auth.json")); auth != "" {
+			if b, err := os.ReadFile(auth); err == nil {
+				keys(string(b))
+			}
+		}
+		return got
+	}
+}
+
+// openCodeModelOK is whether OpenCode, with the providers has gives,
+// runs the model e names.
+func openCodeModelOK(e SubagentFront, has func() map[string]bool) bool {
+	v, _ := e.value().(string)
+	p, m, ok := strings.Cut(v, "/")
+	return ok && p != "" && m != "" && has()[p]
+}
