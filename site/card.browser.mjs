@@ -341,8 +341,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       });
       assert.equal(got.type, "data:image/jpeg;base64,");
       assert.deepEqual([got.w, got.h], [2400, 1260]);
-      // the ground is graphite (#1c1c20), with no shadow around the card
-      assert.ok(got.corner.every((v) => v >= 20 && v <= 36), `the ground is graphite: ${got.corner}`);
+      // the ground is dark graphite (#202026), with no shadow around the card
+      assert.ok(got.corner.every((v) => v >= 24 && v <= 40), `the ground is dark graphite: ${got.corner}`);
       assert.ok(got.middle.every((v) => v < 60), `the card is black: ${got.middle}`);
       assert.deepEqual(errors, []);
       if (shots) await writeFile(`${shots}/${ename}-og-${who.id}.jpg`, Buffer.from((await page.evaluate(() => window.__og)).split(",")[1], "base64"));
