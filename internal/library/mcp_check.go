@@ -906,9 +906,12 @@ func remoteHeaders(ctx context.Context, s *Server) (http.Header, *ServerHealth) 
 		h.Set(k, v)
 	}
 	// another magpie's router is told the call is a router's, for it not
-	// to ask this one's back (bridge_mcp.go)
+	// to ask this one's back (bridge_mcp.go), and which routers it came
+	// through: a router that finds itself among them, this one at its own
+	// address included, gives nothing (gateway.RouterVia); a request of a
+	// session sends the routers of its own call (httpSession.post)
 	if u, err := url.Parse(s.URL); err == nil && strings.HasPrefix(u.Path, gateway.HubMCPAll) {
-		h.Set(gateway.RouterHeader, "1")
+		h.Set(gateway.RouterHeader, gateway.RouterVia(ctx))
 	}
 	if s.Transport == "http" && mcpauth.SignedIn(s.Name, s.URL) {
 		tok, err := mcpauth.Token(ctx, s.Name)
@@ -1008,6 +1011,11 @@ func (c *httpSession) post(ctx context.Context, body []byte) (*http.Response, er
 	}
 	session, version := c.session, c.version
 	c.mu.Unlock()
+	if req.Header.Get(gateway.RouterHeader) != "" {
+		// the routers this request's call came through, not the dial's: a
+		// session is held for every agent (remoteHeaders)
+		req.Header.Set(gateway.RouterHeader, gateway.RouterVia(ctx))
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	if session != "" {

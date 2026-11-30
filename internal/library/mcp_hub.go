@@ -594,9 +594,17 @@ type backend struct {
 	// router: the server is another magpie's router, whose event stream
 	// says when its tools change (watch); watching, it is open now
 	router, watching bool
+	// listing is closed when the list being asked for now is in (tools):
+	// every other list waits for it, not asking the server again; gaveUp,
+	// it ended with its caller, not with the server's answer
+	listing chan struct{}
+	listErr error
+	gaveUp  bool
 }
 
 var errHubStopped = errors.New("magpie stopped it")
+
+var errRouterListing = errors.New("its tools are being listed")
 
 // connect is the connection to the server, made when there is none: a
 // command started, a URL initialized. A start goes on when ctx ends, for
@@ -737,36 +745,87 @@ func (b *backend) stop() {
 	}
 }
 
-// tools are the tools the server lists, every page of them.
+// tools are the tools the server lists, every page of them. One list is
+// asked for at a time, whoever wants it: a server that reaches this
+// router again (an older magpie's router, or a command such as
+// mcp-remote at this magpie's /mcp/magpie/hub, which can't say which
+// routers it came through) asked for its list while its own was being
+// asked for, and each list asked again, without end (JiasongShao on X).
+// Now that one waits for the list in hand, and ends with its caller, or
+// is given none at once when a router asks for a router's (an address
+// under /mcp/magpie/hub, which is how such a loop is met).
 func (b *backend) tools(ctx context.Context) ([]map[string]json.RawMessage, error) {
 	b.use()
 	defer b.done()
-	b.mu.Lock()
-	if b.listed && !b.unwatched() {
-		ts := b.list
-		b.mu.Unlock()
-		return ts, nil
-	}
-	b.mu.Unlock()
-	all, err := b.listAll(ctx)
-	if err != nil {
+	for {
 		b.mu.Lock()
-		defer b.mu.Unlock()
-		if b.router && b.list != nil {
-			// another magpie's router not answering now: its tools as
-			// last listed, for this list, and asked again next time
-			return b.list, nil
+		if b.listed && !b.unwatched() {
+			ts := b.list
+			b.mu.Unlock()
+			return ts, nil
 		}
-		return nil, err
+		if wait := b.listing; wait != nil {
+			if b.router && gateway.FromRouter(ctx) {
+				// a router asks for a router's list while one is being
+				// asked for: it may be that one's own, come round through
+				// an older magpie, which says only that a router asks.
+				// Given none, at once: held, it would wait for itself
+				// until its caller went; given the last list, each list
+				// would hold the one before and grow without end
+				b.mu.Unlock()
+				return nil, errRouterListing
+			}
+			if b.router && b.list != nil {
+				// another magpie's router being asked again: its last
+				// list meanwhile
+				ts := b.list
+				b.mu.Unlock()
+				return ts, nil
+			}
+			b.mu.Unlock()
+			select {
+			case <-wait:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			b.mu.Lock()
+			listed, ts, err, gaveUp := b.listed, b.list, b.listErr, b.gaveUp
+			b.mu.Unlock()
+			switch {
+			case listed:
+				return ts, nil
+			case gaveUp && ctx.Err() == nil:
+				// its caller went: asked again for this one
+				continue
+			case gaveUp:
+				return nil, ctx.Err()
+			}
+			return nil, err
+		}
+		done := make(chan struct{})
+		b.listing = done
+		b.mu.Unlock()
+		all, err := b.listAll(ctx)
+		b.mu.Lock()
+		b.listing, b.listErr, b.gaveUp = nil, err, err != nil && ctx.Err() != nil
+		close(done)
+		if err != nil {
+			defer b.mu.Unlock()
+			if b.router && b.list != nil {
+				// another magpie's router not answering now: its tools as
+				// last listed, for this list, and asked again next time
+				return b.list, nil
+			}
+			return nil, err
+		}
+		was, had := b.list, b.at
+		b.list, b.listed, b.at = all, true, time.Now()
+		b.mu.Unlock()
+		if had.IsZero() || !sameTools(was, all) {
+			hubListsChanged()
+		}
+		return all, nil
 	}
-	b.mu.Lock()
-	was, had := b.list, b.at
-	b.list, b.listed, b.at = all, true, time.Now()
-	b.mu.Unlock()
-	if had.IsZero() || !sameTools(was, all) {
-		hubListsChanged()
-	}
-	return all, nil
 }
 
 // listAll asks the server for its tools, every page of them.

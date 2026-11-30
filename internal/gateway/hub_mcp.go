@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -273,22 +274,84 @@ func hubFromPage(r *http.Request) bool {
 }
 
 // RouterHeader marks a request of magpie's own router to another magpie's
-// (FromRouter).
+// (FromRouter). Its value is the routers the request has come through,
+// each one's catalog.Self(), comma-separated (RouterVia); an older magpie
+// sends "1".
 const RouterHeader = "X-Magpie-Router"
+
+// hubHopsMax is the most routers a request may have come through: past it,
+// routers that each have the next behind them have come round (one an
+// older magpie sends on with "1" too).
+const hubHopsMax = 8
 
 type fromRouterKey struct{}
 
-// WithRouter is ctx a request of another magpie's router.
-func WithRouter(ctx context.Context) context.Context {
-	return context.WithValue(ctx, fromRouterKey{}, true)
+// WithRouter is ctx a request of another magpie's router, which came
+// through the routers via (RouterHeader's).
+func WithRouter(ctx context.Context, via ...string) context.Context {
+	return context.WithValue(ctx, fromRouterKey{}, append([]string{}, via...))
 }
 
 // FromRouter is whether ctx is a request of another magpie's router: the
 // servers behind this one that are a Remote magpie's router (HubServer's
 // Bridge) aren't listed or run for it.
 func FromRouter(ctx context.Context) bool {
-	on, _ := ctx.Value(fromRouterKey{}).(bool)
+	_, on := ctx.Value(fromRouterKey{}).([]string)
 	return on
+}
+
+// RouterVia is RouterHeader's value for a request this magpie's router
+// sends on for the request of ctx: the routers ctx's came through, then
+// this one.
+func RouterVia(ctx context.Context) string {
+	via, _ := ctx.Value(fromRouterKey{}).([]string)
+	if len(via) > hubHopsMax {
+		via = via[len(via)-hubHopsMax:]
+	}
+	return strings.Join(append(slices.Clone(via), catalog.Self()), ",")
+}
+
+// routerVia is the routers RouterHeader says r came through.
+func routerVia(r *http.Request) []string {
+	var via []string
+	for _, v := range strings.Split(r.Header.Get(RouterHeader), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			via = append(via, v)
+		}
+	}
+	return via
+}
+
+// routerLoop is whether a request that came through the routers via has
+// come round: this router is one of them (a server in the Library at this
+// magpie's own /mcp/magpie/hub, JiasongShao on X: each list asked the
+// router again, without end, until threads and memory ran out), or more
+// routers than hubHopsMax.
+func routerLoop(via []string) bool {
+	return len(via) > hubHopsMax || slices.Contains(via, catalog.Self())
+}
+
+const errHubLoop = "This is magpie's own MCP router, reached through itself: a server in magpie's Library points back at the router (an address under " + HubMCPAll + "), directly or through another magpie's. It gives nothing to itself, so the loop ends here; remove that server in magpie's Library → MCP."
+
+// hubLoopCall answers a request of the router to itself (routerLoop): no
+// server, no tool, and why.
+func hubLoopCall(m mcpMessage) (any, map[string]any) {
+	switch m.Method {
+	case "initialize":
+		return map[string]any{
+			"protocolVersion": mcpVersion(m),
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "magpie", "title": "Magpie MCP hub", "version": Version},
+			"instructions":    errHubLoop,
+		}, nil
+	case "ping":
+		return map[string]any{}, nil
+	case "tools/list":
+		return map[string]any{"tools": []any{}}, nil
+	case "tools/call":
+		return toolResult(errHubLoop, true), nil
+	}
+	return nil, map[string]any{"code": -32601, "message": "method not found: " + m.Method}
 }
 
 // hubServersOf are the servers behind agent's tools, as the request of
@@ -530,7 +593,14 @@ func (s *Server) hubMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get(RouterHeader) != "" {
-		r = r.WithContext(WithRouter(r.Context()))
+		via := routerVia(r)
+		if routerLoop(via) {
+			serveMCP(w, r, "magpie's MCP hub", "magpie", hubBody, func(_ *http.Request, m mcpMessage) (any, map[string]any) {
+				return hubLoopCall(m)
+			})
+			return
+		}
+		r = r.WithContext(WithRouter(r.Context(), via...))
 	}
 	r = r.WithContext(WithHubVisitor(r.Context(), hubVisitor(r)))
 	serveMCP(w, r, "magpie's MCP hub", "magpie", hubBody, func(r *http.Request, m mcpMessage) (any, map[string]any) {
