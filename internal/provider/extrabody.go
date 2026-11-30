@@ -235,9 +235,9 @@ func withSession(v any, c Conversation) any {
 // puts on it. The conversation names no subagent, so ${subagentId} in an
 // extra body value goes out filled with "". A body for an embeddings or
 // rerank url (tinyRetrieval) goes as it is, as the gateway sends one.
-func (p Provider) tested(ctx context.Context, url, body string) (context.Context, []byte) {
+func (p Provider) tested(ctx context.Context, sent, url, body string) (context.Context, []byte) {
 	c := OwnConversation("magpie-test-")
-	ctx = WithConversation(ctx, c)
+	ctx = WithSentName(WithConversation(ctx, c), p.ID, sent)
 	if strings.HasSuffix(url, "/embeddings") || strings.HasSuffix(url, "/rerank") {
 		return ctx, []byte(body)
 	}

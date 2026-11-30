@@ -296,7 +296,7 @@ func TestGeminiAsked(t *testing.T) {
 			t.Errorf("Base(Gemini) of %q = %q, want %q", in, got, want)
 		}
 	}
-	if got, _ := tiny(Provider{Gemini: "https://api.wandapi.ai"}, Gemini, "gemini-3.8-flash"); got != "https://api.wandapi.ai/v1beta/models/gemini-3.8-flash:generateContent" {
+	if got, _ := tiny(context.Background(), Provider{Gemini: "https://api.wandapi.ai"}, Gemini, "gemini-3.8-flash"); got != "https://api.wandapi.ai/v1beta/models/gemini-3.8-flash:generateContent" {
 		t.Errorf("a model's test asks %s", got)
 	}
 }

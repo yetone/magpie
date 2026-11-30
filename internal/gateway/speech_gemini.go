@@ -150,7 +150,7 @@ func (sp *speechRequest) nativeAt(p provider.Provider, model string) (*vendorAsk
 			"speechConfig":       map[string]any{"voiceConfig": map[string]any{"prebuiltVoiceConfig": map[string]string{"voiceName": geminiVoice(str("voice"))}}},
 		},
 	})
-	url := base + provider.GeminiPath(model, false)
+	url := base + provider.GeminiPath(p.GeminiURLModel(model, model), false)
 	if p.IsVertex() {
 		url = base + provider.VertexWholePath(model)
 	}

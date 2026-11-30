@@ -4,6 +4,7 @@
 // conversation by a session id in a header). The editor's hint for
 // Headers says what they stand for, as Extra body's does, and a value
 // with one is saved as typed, for the gateway to fill in on each request.
+// It names ${modelProvider} and ${modelName} too (bestforestdz on X).
 // In English, Chinese, Traditional Chinese, Japanese and German, Chromium
 // and WebKit, and at a narrow width.
 const assert = require("node:assert/strict");
@@ -75,6 +76,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(hint.includes("${sessionId}") && hint.includes("${threadId}"), `${what}'s hint: ${hint}`);
         assert.ok(hint.includes(w.said), `${what}'s hint in ${lang}: ${hint}`);
       }
+      // and the model's name, split at its provider (bestforestdz on X)
+      const hint = await hintOf(".headers");
+      assert.ok(hint.includes("${modelProvider}") && hint.includes("${modelName}") && hint.includes("Gemini"), `Headers' hint names the model's parts: ${hint}`);
       const value = ed.locator(".headers .pair input").nth(1);
       assert.equal(await value.inputValue(), "${sessionId}", "the saved value is shown as typed");
       await value.fill("route/${sessionId}/${threadId}");

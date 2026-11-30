@@ -212,13 +212,13 @@ func TestOpenCodeFreeURL(t *testing.T) {
 		}
 	}
 	p, _ := FromPreset("opencode-zen")
-	if url, _ := tiny(p, Responses, "muse-spark-1.3-contributor-free"); url != "https://opencode.ai/inference/openai/v1/responses" {
+	if url, _ := tiny(context.Background(), p, Responses, "muse-spark-1.3-contributor-free"); url != "https://opencode.ai/inference/openai/v1/responses" {
 		t.Fatalf("probe %s", url)
 	}
-	if url, _ := tiny(p, Anthropic, "claude-free"); url != "https://opencode.ai/inference/anthropic/v1/messages" {
+	if url, _ := tiny(context.Background(), p, Anthropic, "claude-free"); url != "https://opencode.ai/inference/anthropic/v1/messages" {
 		t.Fatalf("Messages probe %s", url)
 	}
-	if url, _ := tiny(p, Responses, "gpt-5.5"); url != "https://opencode.ai/zen/v1/responses" {
+	if url, _ := tiny(context.Background(), p, Responses, "gpt-5.5"); url != "https://opencode.ai/zen/v1/responses" {
 		t.Fatalf("paid probe %s", url)
 	}
 }

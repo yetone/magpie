@@ -755,7 +755,7 @@ func TestVertexOnlyForVertex(t *testing.T) {
 	if !strings.Contains(string(b), `"model":"gemini-3.1-pro-preview"`) {
 		t.Errorf("Factory's body has no model: %s", b)
 	}
-	if got := upstreamPath(factory, provider.Gemini, "gemini-3.1-pro-preview"); got != "/generate" {
+	if got := upstreamPath(factory, provider.Gemini, "gemini-3.1-pro-preview", "gemini-3.1-pro-preview"); got != "/generate" {
 		t.Errorf("Factory's path %s", got)
 	}
 

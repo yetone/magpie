@@ -145,7 +145,7 @@ func TestVibeKindAskedOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			if i == 0 {
-				_, out[i] = p.tested(context.Background(), url, `{"model":"m"}`)
+				_, out[i] = p.tested(context.Background(), "m", url, `{"model":"m"}`)
 				return
 			}
 			out[i] = p.VibeAttributed(context.Background(), url, []byte(`{"model":"m"}`))

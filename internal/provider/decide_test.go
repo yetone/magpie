@@ -615,11 +615,11 @@ func TestAPIErrorUnsaid(t *testing.T) {
 func TestTinyStreamsStreamOnly(t *testing.T) {
 	p := Provider{Chat: "https://x/v1", Responses: "https://x/v1", Anthropic: "https://x"}
 	for _, proto := range []Protocol{Chat, Responses, Anthropic} {
-		if _, b := tiny(p, proto, "m"); strings.Contains(b, "stream") {
+		if _, b := tiny(context.Background(), p, proto, "m"); strings.Contains(b, "stream") {
 			t.Errorf("%s: %s", proto, b)
 		}
 		p.Account = &Account{Stream: true}
-		_, b := tiny(p, proto, "m")
+		_, b := tiny(context.Background(), p, proto, "m")
 		var v map[string]any
 		if err := json.Unmarshal([]byte(b), &v); err != nil || v["stream"] != true || v["model"] != "m" {
 			t.Errorf("%s: %s", proto, b)

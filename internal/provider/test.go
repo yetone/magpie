@@ -183,8 +183,9 @@ func (p Provider) test(ctx context.Context) []Result {
 		if model == "" && q.zenPublic() {
 			return []Result{{Protocol: proto, Error: zenPublicNone}}
 		}
-		url, body := tiny(q, proto, UpstreamName(p, model))
-		ctx, b := q.tested(p.loggedAs(ctx, q), url, asClient(client, proto, body))
+		sent := UpstreamName(p, model)
+		url, body := tiny(ctx, q, proto, sent)
+		ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, asClient(client, proto, body))
 		return []Result{probe(ctx, q, proto, url, b, model, testWait)}
 	}
 	if p.isClaudeAccount() {
@@ -215,8 +216,9 @@ func (p Provider) test(ctx context.Context) []Result {
 			// of its models, which is no fault of the key's
 			continue
 		}
-		url, body := tiny(q, proto, UpstreamName(p, model))
-		ctx, b := q.tested(p.loggedAs(ctx, q), url, body)
+		sent := UpstreamName(p, model)
+		url, body := tiny(ctx, q, proto, sent)
+		ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, body)
 		r := probe(ctx, q, proto, url, b, model, testWait)
 		// a model the vendor lists and serves this key on no account
 		// (sub2api's 404 "… is not supported by any configured account in
@@ -231,8 +233,9 @@ func (p Provider) test(ctx context.Context) []Result {
 			if len(p.KeysOn()) == 0 {
 				q = p.routedTo(next)
 			}
-			url, body := tiny(q, proto, UpstreamName(p, next))
-			ctx, b := q.tested(p.loggedAs(ctx, q), url, body)
+			sent := UpstreamName(p, next)
+			url, body := tiny(ctx, q, proto, sent)
+			ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, body)
 			r = probe(ctx, q, proto, url, b, next, testWait)
 		}
 		if le := (*catalog.ListError)(nil); model == "" && errors.As(listErr, &le) && le.Status == http.StatusUnauthorized {
@@ -257,14 +260,19 @@ func (p Provider) test(ctx context.Context) []Result {
 }
 
 // tiny is the smallest request for model on proto's endpoint, streamed
-// to a backend that only streams.
-func tiny(q Provider, proto Protocol, model string) (url, body string) {
+// to a backend that only streams. A Gemini API whose headers for the
+// model ctx names (WithModel) carry the provider part of model's name is
+// asked for the rest of it, as the gateway asks it (GeminiURLModel).
+func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, body string) {
 	if kind := retrievalOf(model); kind != "" && proto == Chat && q.Account == nil {
 		// an embedding or rerank model chats nowhere: it is asked where
 		// the gateway sends it (retrieve), the OpenAI-style base's
 		// /embeddings or /rerank (heatonz on Discord: a relay serving
 		// only those detected nothing, asked on /chat/completions)
 		return tinyRetrieval(q.OpenAIBase(), kind, model)
+	}
+	if proto == Gemini && !q.IsVertex() && !q.FactoryGemini() {
+		model = q.GeminiURLModel(q.modelOf(ctx), model) // its URL names it, nothing else
 	}
 	url, body = tinyBody(q, proto, model)
 	if q.Account != nil && q.Account.Stream && body != "" {
@@ -651,8 +659,8 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 		url, body := tinyDrawing(q, model)
 		r := probe(ctx, q, proto, url, []byte(body), model, drawWait)
 		if !r.OK && q.Account == nil && ((r.Status == 404 || r.Status == 405) && HostOf(q.Chat) != "openrouter.ai" || r.Status == 400 && catalog.PointsToChat(r.Error)) {
-			url, body := tiny(q, proto, model)
-			ctx, b := q.tested(ctx, url, body)
+			url, body := tiny(ctx, q, proto, model)
+			ctx, b := q.tested(ctx, model, url, body)
 			if c := probe(ctx, q, proto, url, b, model, testWait); c.OK {
 				return c
 			}
@@ -790,11 +798,11 @@ func (p Provider) loggedAs(ctx context.Context, q Provider) context.Context {
 // testOn is model's test on proto's endpoint with p's key, asked for by
 // its upstream name, as client would ask it when one is named (TestAs).
 func (p Provider) testOn(ctx context.Context, client string, proto Protocol, model, upstream string) Result {
-	url, body := tiny(p, proto, upstream)
+	url, body := tiny(ctx, p, proto, upstream)
 	if client != "" {
 		body = asClient(client, proto, body)
 	}
-	ctx, b := p.tested(ctx, url, body)
+	ctx, b := p.tested(ctx, upstream, url, body)
 	return probe(ctx, p, proto, url, b, model, testWait)
 }
 

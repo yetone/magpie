@@ -197,8 +197,9 @@ func (q Provider) detectOne(proto Protocol, m string, wait time.Duration) (Detec
 		}
 	}
 	return d, func(ctx context.Context) Result {
-		u, body := tiny(k, proto, UpstreamName(q, m))
-		ctx, b := k.tested(ctx, u, body)
+		sent := UpstreamName(q, m)
+		u, body := tiny(ctx, k, proto, sent)
+		ctx, b := k.tested(ctx, sent, u, body)
 		return probe(ctx, k, proto, u, b, m, wait)
 	}
 }

@@ -7592,6 +7592,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// (effort_variants.go); any other model as magpie knows it
 	upstream := provider.UpstreamNameAsIn(wiresOf(r.Context()), p.ID, model, p.SentIDAt(model, sentEffortIf(p, model, proto, body)))
 	body = rewriteModel(body, upstream)
+	// the name it goes out as, for ${modelProvider} and ${modelName} in
+	// the user's headers (modelparts.go)
+	r = r.WithContext(provider.WithSentName(r.Context(), p.ID, upstream))
 	if proto == provider.Chat {
 		body = withMistralCacheKey(p, r.Header, body)
 	}
@@ -7869,7 +7872,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			at.effort, at.set = effort, true
 		}
 	}
-	path := upstreamPath(p, proto, upstream)
+	path := upstreamPath(p, proto, model, upstream)
 	if proto == provider.Responses && unaryCompact(r) && !byTrigger {
 		path += "/compact" // responses_compact.go
 	}
@@ -9641,7 +9644,7 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// about
 			body = rewriteModel(body, wire)
 		}
-		path := upstreamPath(p, to, wire)
+		path := upstreamPath(p, to, model, wire)
 		if req.Resume && to == provider.Chat && chatPrefill(p.VendorHost(), model) == "prefix" {
 			// DeepSeek serves its prefix mode under /beta, beside the /v1
 			// the base carries
@@ -9655,6 +9658,9 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// thinkingConfig can, and loses minimal and xhigh
 			fctx = provider.WithEffort(ctx, req.Effort)
 		}
+		// the name it goes out as, for ${modelProvider} and ${modelName}
+		// in the user's headers (modelparts.go)
+		fctx = provider.WithSentName(fctx, p.ID, wire)
 		res, err := s.forward(fctx, p, to, path, p.Prepare(body), in)
 		if err != nil || res.StatusCode < 400 {
 			if dropped && err == nil {
@@ -10995,16 +11001,18 @@ func pathOf(proto provider.Protocol) string {
 }
 
 // upstreamPath is the path under p's base for proto a request for model
-// (the vendor's name for it) goes to: a Gemini API's names the model, and
-// is always the stream, as Factory's generate route always answers one;
-// any other API's is pathOf's. Vertex AI's names its publisher too
-// (provider.VertexPath).
-func upstreamPath(p provider.Provider, proto provider.Protocol, model string) string {
+// goes to, sent as sent (the vendor's name for it): a Gemini API's names
+// the model, and is always the stream, as Factory's generate route always
+// answers one; any other API's is pathOf's. Vertex AI's names its
+// publisher too (provider.VertexPath). A Gemini API whose headers carry
+// the provider part of the name is asked for the rest of it
+// (provider.GeminiURLModel).
+func upstreamPath(p provider.Provider, proto provider.Protocol, model, sent string) string {
 	if proto == provider.Gemini && p.IsVertex() {
-		return provider.VertexPath(model)
+		return provider.VertexPath(sent)
 	}
 	if proto == provider.Gemini && !p.FactoryGemini() {
-		return provider.GeminiPath(model, true)
+		return provider.GeminiPath(p.GeminiURLModel(model, sent), true)
 	}
 	return pathOf(proto)
 }

@@ -70,11 +70,17 @@ func (c Conversation) expand(s string) string {
 	if !strings.Contains(s, "${") {
 		return s
 	}
+	return strings.NewReplacer(c.replacements()...).Replace(s)
+}
+
+// replacements are the placeholders and c's ids for them, for a
+// strings.Replacer.
+func (c Conversation) replacements() []string {
 	thread := c.Thread
 	if thread == "" {
 		thread = c.Session
 	}
-	return strings.NewReplacer(SessionPlaceholder, c.Session, ThreadPlaceholder, thread, SubagentPlaceholder, c.Subagent).Replace(s)
+	return []string{SessionPlaceholder, c.Session, ThreadPlaceholder, thread, SubagentPlaceholder, c.Subagent}
 }
 
 // headerSafe is id without the bytes a header value can't carry: control
@@ -115,25 +121,50 @@ func (p Provider) AsksThread(ctx context.Context) bool {
 // request of ctx's conversation (conversationOf): the placeholders in
 // their values as its ids, without control characters. p.Headers itself
 // when the model has none and no value has one.
+// ${modelProvider} and ${modelName} in them are the parts of the name the
+// model is asked by upstream (modelparts.go); a value that is left empty
+// by them, a request for a model with no provider in its name or for
+// none, isn't sent.
 func (p Provider) SentHeaders(ctx context.Context) map[string]string {
-	return expandHeaders(p.headersFor(p.modelOf(ctx)), func() Conversation { return conversationOf(ctx) })
+	model := p.modelOf(ctx)
+	return expandHeaders(p.headersFor(model), func() Conversation { return conversationOf(ctx) }, func() string { return p.sentOf(ctx, model) })
 }
 
 // expandHeaders is h with the placeholders in its values as the ids of
-// the conversation conv gives, asked only when a value has one.
-func expandHeaders(h map[string]string, conv func() Conversation) map[string]string {
+// the conversation conv gives and the parts of the model name sent gives,
+// each asked only when a value has one of its own.
+func expandHeaders(h map[string]string, conv func() Conversation, sent func() string) map[string]string {
 	var out map[string]string
-	var c Conversation
+	var c *Conversation
+	var prov, name string
+	named := false
 	for k, v := range h {
-		if !placeheld(v) {
+		ids, names := placeheld(v), namesModel(v)
+		if !ids && !names {
 			continue
 		}
 		if out == nil {
 			out = maps.Clone(h)
-			c = conv()
-			c = Conversation{Session: headerSafe(c.Session), Thread: headerSafe(c.Thread), Subagent: headerSafe(c.Subagent)}
 		}
-		out[k] = c.expand(v)
+		if ids && c == nil {
+			x := conv()
+			c = &Conversation{Session: headerSafe(x.Session), Thread: headerSafe(x.Thread), Subagent: headerSafe(x.Subagent)}
+		}
+		if names && !named {
+			prov, name = ModelParts(headerSafe(sent()))
+			named = true
+		}
+		// one pass, so an id that spells a placeholder goes as it is
+		var with []string
+		if c != nil {
+			with = c.replacements()
+		}
+		v = strings.NewReplacer(append(with, ModelProviderPlaceholder, prov, ModelNamePlaceholder, name)...).Replace(v)
+		if names && strings.TrimSpace(v) == "" {
+			delete(out, k) // no provider in the name: no header for it
+			continue
+		}
+		out[k] = v
 	}
 	if out == nil {
 		return h
