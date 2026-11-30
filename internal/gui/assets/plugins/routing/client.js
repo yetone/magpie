@@ -5315,13 +5315,26 @@ function routingPage(part) {
   function plansHidden() {
     try { return localStorage.getItem("magpie.routingGroupPlans") === "hidden"; } catch { return false; }
   }
+  // stopping is q with only the windows that stop its account, as routing
+  // goes by them: not one the plugin sets aside, as WorkBuddy does its
+  // plan's and extra credits beside the Total credits (chen on Discord:
+  // the plan's 0 / 1,000 left was the bar, empty over accounts with 72.1%
+  // of their credits left); a pool's window (Antigravity's) stands for its
+  // models', which do. q as it is when none of those says how much is
+  // left: a share used, or an amount of a limit (a card's credits carry
+  // no share until mergeQuotas works one out)
+  function stopping(q) {
+    const ws = (q.windows || []).filter((w) => !w.aside || isPool(w));
+    return ws.some((w) => !w.unlimited && !w.text && (w.limit > 0 || w.used != null)) ? { ...q, windows: ws } : q;
+  }
   // foldQuota: what a fold's accounts have left together, from the Usage
   // page's readings (mergeQuotas), as its strip of all of a provider's
   // accounts says it: only when every account in it was read, and all are
   // on one plan, so their windows are alike; a window only some of them
-  // have is left out (mergeQuotas). The tightest window that says a share
-  // is the figure and the bar; the rest, and when the first of them
-  // starts again, are on hover. Null when nothing adds up.
+  // have is left out (mergeQuotas). The figure and the bar are the
+  // tightest window that says a share of those that stop the accounts
+  // (stopping); the rest, and when the first of them starts again, are on
+  // hover. Null when nothing adds up.
   // Hide plans on the groups page (magpie.routingGroupPlans) is that
   // page's own and leaves this alone (#6861, chen2652: clicked once, it
   // took every fold's bar away here for good, with no word of why)
@@ -5333,9 +5346,14 @@ function routingPage(part) {
     if (!window.mergeQuotas) { quotaAllJS().then(renderAll); return null; }
     const ws = familyWindows(mergeQuotas(cards).windows) || [];
     if (!ws.length) return null;
-    const shares = ws.filter((w) => !w.unlimited && !quotaNoShare(w));
-    const bar = shares.length ? shares.reduce((a, b) => (b.used > a.used ? b : a)) : null;
+    const hasShare = (w) => !w.unlimited && !quotaNoShare(w), shares = ws.filter(hasShare);
+    // an account with only its plan's credits (WorkBuddy AI's with no extra
+    // ones) has them stop it; with fewer than two such, they aren't added up
+    const stops = (familyWindows(mergeQuotas(cards.map(stopping)).windows) || []).filter(hasShare);
+    const from = stops.length ? stops : shares;
+    const bar = from.length ? from.reduce((a, b) => (b.used > a.used ? b : a)) : null;
     const top = bar || ws[0];
+    const same = (w) => w.name === top.name && (w.pool || "") === (top.pool || "");
     const line = (w) => t(w.name) + " " + quotaText(w);
     const soon = ws.map((w) => w.firstReset).filter(Boolean).sort()[0];
     // when the figure's window starts again, the soonest of the accounts',
@@ -5343,7 +5361,7 @@ function routingPage(part) {
     const back = top.firstReset ? Date.parse(top.firstReset) - now() : 0;
     // the figure used up, a window with some left is said beside it: Kiro's
     // trial credits after its month, which the accounts go on on
-    const more = to100(top.used) >= 100 ? shares.filter((w) => w !== top && to100(w.used) < 100) : [];
+    const more = to100(top.used) >= 100 ? shares.filter((w) => !same(w) && to100(w.used) < 100) : [];
     return {
       text: [line(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : ""), ...more.map(line)].join(" · "), bar,
       tip: tipLines(...ws.map(line),
@@ -7245,20 +7263,20 @@ function routingPage(part) {
       const subs = quotas.filter((q) => !q.from && q.provider === i.provider && (q.error || q.windows?.length));
       if (!subs.length) continue;
       const read = subs.filter((q) => !q.error && q.windows?.length);
-      let ws, unknown;
-      if (read.length === 1) [ws, unknown] = [read[0].windows, subs.length - 1];
+      // the figure is of the windows that stop the accounts (stopping):
+      // a window a plugin sets aside (WorkBuddy's plan and extra credits,
+      // beside the Total credits) is on hover only
+      let ws, stops, unknown;
+      if (read.length === 1) [ws, stops, unknown] = [read[0].windows, stopping(read[0]).windows, subs.length - 1];
       else {
         // mergeQuotas is quotaall.js's: once it is in, the groups are drawn again
         if (!window.mergeQuotas) { quotaAllJS().then(() => { groupsQuotas = null; }); return []; }
         const all = mergeQuotas(subs);
-        [ws, unknown] = [all.windows, all.unknown];
+        [ws, stops, unknown] = [all.windows, mergeQuotas(subs.map(stopping)).windows, all.unknown];
       }
       ws = familyWindows(ws) || [];
       if (!ws.length) continue;
-      // a window a plugin sets aside (WorkBuddy's plan and extra credits,
-      // beside the Total credits that stops the account) is on hover only
-      const aside = new Set(subs.flatMap((q) => (q.windows || []).filter((w) => w.aside).map((w) => w.name)));
-      const fig = planFigure(ws.filter((w) => !aside.has(w.name)).length ? ws.filter((w) => !aside.has(w.name)) : ws);
+      const fig = planFigure(familyWindows(stops) || []) || planFigure(ws);
       if (!fig) continue;
       const line = el("div", "mem rt-gquota rt-gplan");
       const name = el("span", "pv");

@@ -16,11 +16,12 @@ import (
 // cards (RemoteCardsPath, read here for the Usage page): routing now goes
 // by them too, as kept here, never waiting on the network.
 //
-// A window's json leaves out what routing reads (Span, Model, Aside), so
-// a magpie tells another its cards with Routing beside the windows
-// (ToldRouting), and the cards read are given them back (withRouting). A
-// card from a magpie too old to tell them isn't weighed: a "7 days ·
-// Opus" window would count against Sonnet, a five hours as a week.
+// A window's json leaves out what routing reads (Span, Model; Aside,
+// until the GUI was told it too), so a magpie tells another its
+// cards with Routing beside the windows (ToldRouting), and the cards
+// read are given them back (withRouting). A card from a magpie too old
+// to tell them isn't weighed: a "7 days · Opus" window would count
+// against Sonnet, a five hours as a week.
 
 // ToldRouting is cs, each card with its windows' Routing, for another
 // magpie: the gateway's answer of RemoteCardsPath.

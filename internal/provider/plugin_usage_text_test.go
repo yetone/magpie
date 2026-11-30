@@ -62,3 +62,37 @@ func TestAIStudioServiceLinesAreText(t *testing.T) {
 		t.Fatalf("cooldown %+v", q.Windows[0])
 	}
 }
+
+// A window set aside says so in the json the GUI reads (/api/usage/quotas):
+// the Routing page's bars are of the windows that stop an account, and
+// WorkBuddy's plan credits, used up beside its Total credits, were taken
+// for the one that does (chen on Discord: an empty bar over accounts with
+// 72.1% of their credits left). One that stops it says nothing.
+func TestQuotaJSONSaysAside(t *testing.T) {
+	q := quotaOfPlugin(SubscriptionQuota{Provider: "workbuddy", User: "u"}, plugin.Usage{Windows: []plugin.UsageWindow{
+		{Name: "Credits", Used: fptr(100), Amount: 500, Limit: 500, Unit: "credits", Aside: true},
+		{Name: "Extra credits", Used: fptr(20), Amount: 1000, Limit: 5000, Unit: "credits", Aside: true},
+		{Name: "Total credits", Used: fptr(1500.0 / 55), Amount: 1500, Limit: 5500, Unit: "credits"},
+	}})
+	b, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Windows []map[string]any `json:"windows"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"Credits": true, "Extra credits": true, "Total credits": false}
+	if len(got.Windows) != len(want) {
+		t.Fatalf("windows %s", b)
+	}
+	for _, w := range got.Windows {
+		name, _ := w["name"].(string)
+		_, says := w["aside"]
+		if says != want[name] || says && w["aside"] != true {
+			t.Errorf("%s: aside %v in %s", name, w["aside"], b)
+		}
+	}
+}

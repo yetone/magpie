@@ -356,8 +356,15 @@ A folded fold of accounts, live, also says what they have left together,
 first in its line, with a bar under it like an account row's (`foldQuota`,
 chen2652 on Discord): the Usage page's readings of its accounts (`cardOf`)
 put together by quotaall.js's `mergeQuotas`, the same as the Usage page's
-"All N accounts" strip, its tightest window that says a share as the figure
-and the bar, then when that window first starts again, the soonest of the
+"All N accounts" strip. The figure and the bar are the tightest window
+that says a share of those that stop the accounts, as routing goes by
+them (`stopping`): each account's windows less those its plugin sets
+`aside` (a pool's window, Antigravity's, stands for its models'), put
+together again. WorkBuddy's plan credits and extra credits are set aside
+beside its Total credits, and the bar was the plan's, used up, empty over
+accounts with 72.1% of their credits left (chen on Discord;
+`routing-fold-binding-window.test.cjs`). With none of those saying a
+share, every window is weighed. Then comes when that window first starts again, the soonest of the
 accounts' ("renews in 2h", as an account's row says it; Sdsi134a on X),
 every window and when the first of them resets on hover. With that figure
 used up, each other window that says a share and has some left follows it
@@ -575,7 +582,12 @@ members: what is left of that provider's accounts together
 Discord): the provider's name, a bar as long as what is left (empty
 when used up) and "1,145 / 1,500 credits left" or "7d 62% left". The
 figure is the tightest window a day long or more, or a shorter one
-that is used up; a plugin's `aside` windows are left out. Each part has
+that is used up, of the windows that stop the accounts (`stopping`, as
+for a fold): a plugin's `aside` windows are left out, and an account
+with only its plan's credits (a WorkBuddy AI account with no extra ones)
+isn't added to the others' Total credits. `aside` reaches the page in
+each window's json (`QuotaWindow.Aside`); before, it didn't, and the
+line said WorkBuddy's plan credits, used up. Each part has
 a column of one width on every row, so the bars line up down the page.
 Every window and the account count are in the line's tooltip. A
 provider with one account read shows that account's own windows.
