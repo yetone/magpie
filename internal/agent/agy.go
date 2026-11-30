@@ -535,12 +535,15 @@ func agyFastTools(at place) []Field {
 }
 
 // agyLevelNames are the levels a custom model of agy's takes as its
-// thinkingLevel, weakest first: agy 1.5.9 takes low, medium and high
-// ("customModels %q: ignoring thinkingLevel %q (want low, medium, or
-// high)") and asks the model at it (generationConfig.thinkingConfig.
-// thinkingLevel), which the gateway asks for over the row's
-// (agyLevelAsked).
-var agyLevelNames = []string{"low", "medium", "high"}
+// thinkingLevel, weakest first: agy 1.5.20 takes low, medium, high, xhigh
+// and max ("customModels %q: ignoring thinkingLevel %q (want low, medium,
+// high, xhigh, or max)"; 1.5.9 took the first three) and asks the model
+// at it (generationConfig.thinkingConfig.thinkingLevel), which the gateway
+// asks for over the row's (agyLevelAsked). With low, medium and high
+// alone, a model of high and max (DeepSeek V4, GLM-5.3) had no level to
+// pick in agy's /model (Neo on Discord). An older agy ignores the level
+// it doesn't take and asks the model's own (thinkingBudget -1).
+var agyLevelNames = []string{"low", "medium", "high", "xhigh", "max"}
 
 // agyLevels are the levels of efforts agy's custom models can ask, weakest
 // first: none unless two or more, as one is no choice.

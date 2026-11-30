@@ -274,3 +274,56 @@ func TestWithGeminiEffort(t *testing.T) {
 		t.Errorf("withFixedEffort: %s", got)
 	}
 }
+
+// agy's custom model at a level above high (magpie/<ref>:max, which agy
+// 1.5.20 sends as thinkingLevel "MAX", captured against a stub) asks a
+// Chat model of high and max at max, over the row's level (Neo on
+// Discord: DeepSeek V4 had no level to pick in agy's /model).
+func TestAgyLevelAboveHighReachesChat(t *testing.T) {
+	fresh(t)
+	var mu sync.Mutex
+	var sent []byte
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		sent = b
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"}}]}\n\n")
+		io.WriteString(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(up.Close)
+	const model = "deepseek-v4-pro"
+	p := provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{model}, Chat: "http://api.relay.example.com/v1"}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("relay", p.Chat, []catalog.Model{{ID: model, Efforts: []string{"high", "max"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetAgentEffort("agy", "high"); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	addr := strings.TrimPrefix(up.URL, "http://")
+	s.client = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}}
+	for _, c := range []struct{ level, want string }{{"MAX", "max"}, {"HIGH", "high"}} {
+		body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"maxOutputTokens":65536,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"` + c.level + `"}}}`
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1beta/models/relay/"+model+":streamGenerateContent?alt=sse", strings.NewReader(body))
+		req.Header.Set("x-goog-api-key", TokenFor("agy"))
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ok") {
+			t.Fatalf("%s: %d %s", c.level, rec.Code, rec.Body)
+		}
+		mu.Lock()
+		got := gjson.GetBytes(sent, "reasoning_effort").String()
+		raw := string(sent)
+		mu.Unlock()
+		if got != c.want {
+			t.Errorf("agy asked %s: sent reasoning_effort %q, want %q (%s)", c.level, got, c.want, raw)
+		}
+	}
+}
