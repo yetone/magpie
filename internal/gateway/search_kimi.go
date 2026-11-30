@@ -179,7 +179,7 @@ func (s *Server) kimiSearch(ctx context.Context, p provider.Provider, query stri
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if res.StatusCode >= 300 {
-		return "", nil, errors.New(p.Name + ": " + provider.APIError(b, res.Status))
+		return "", nil, errors.New(providerError(p, res.Status, b))
 	}
 	var out struct {
 		Results *[]struct {

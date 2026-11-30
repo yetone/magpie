@@ -35,7 +35,7 @@ func passError(w http.ResponseWriter, p provider.Provider, proto, upstream provi
 		}
 		w.WriteHeader(status)
 		w.Write(b)
-		return status, p.Name + ": " + words
+		return status, nameOnce(p, words)
 	}
 	typ, msg := errorTypeFor(status), words
 	var code, param any
@@ -55,5 +55,5 @@ func passError(w http.ResponseWriter, p provider.Provider, proto, upstream provi
 			param = json.RawMessage(pr.Raw)
 		}
 	}
-	return writeErrorAs(w, proto, status, typ, msg, code, param), p.Name + ": " + words
+	return writeErrorAs(w, proto, status, typ, msg, code, param), nameOnce(p, words)
 }

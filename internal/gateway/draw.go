@@ -2427,7 +2427,7 @@ func (s *Server) drawCodeAssist(ctx context.Context, p provider.Provider, model 
 				out.Input += ev.Usage.Input + ev.Usage.CacheRead
 				out.Output += ev.Usage.Output
 			case KError:
-				failed = p.Name + ": " + ev.Text
+				failed = nameOnce(p, ev.Text)
 			}
 		}
 		out.Text = strings.TrimSpace(out.Text)

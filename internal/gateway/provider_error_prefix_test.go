@@ -177,3 +177,72 @@ func TestPluginErrorWithItsOwnNameSaysItOnce(t *testing.T) {
 		t.Fatalf("%d %q", code, got.Error.Message)
 	}
 }
+
+// plugins#1750: a vendor whose stream's error event already names it
+// ("Google AI Studio: You've reached your usage limit") is told by name
+// once, to the agent and in the call's record, on every route a request
+// takes: chat and Responses, streamed or not, Codex's and Anthropic's, a
+// provider of the user's own and a plugin's.
+func TestStreamErrorWithItsOwnNameSaysItOnce(t *testing.T) {
+	var nameVal atomic.Value
+	nameVal.Store("")
+	up := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: {\"error\":{\"message\":\""+nameVal.Load().(string)+": You've reached your usage limit\",\"type\":\"rate_limit_error\",\"code\":429}}\n\n")
+	})
+	reqs := map[string][2]string{
+		"chat-stream":   {"/v1/chat/completions", `{"model":"MODEL","stream":true,"messages":[{"role":"user","content":"hi"}]}`},
+		"chat":          {"/v1/chat/completions", `{"model":"MODEL","messages":[{"role":"user","content":"hi"}]}`},
+		"resp-stream":   {"/v1/responses", `{"model":"MODEL","stream":true,"input":"hi"}`},
+		"codex-stream":  {CodexPath + "/responses", `{"model":"MODEL","stream":true,"input":"hi"}`},
+		"anthro-stream": {"/v1/messages", `{"model":"MODEL","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`},
+	}
+	for _, kind := range []string{"own", "plugin"} {
+		for rname, rq := range reqs {
+			t.Run(kind+"/"+rname, func(t *testing.T) {
+				var model string
+				if kind == "plugin" {
+					model = besideFake(t, "fake", up) + "/fake-1"
+				} else {
+					fresh(t)
+					s := httptest.NewServer(up)
+					t.Cleanup(s.Close)
+					if err := provider.Save(provider.Provider{ID: "gas", Name: "Google AI Studio", Key: "k", Chat: s.URL + "/v1", Models: []string{"m"}}); err != nil {
+						t.Fatal(err)
+					}
+					model = "gas/m"
+				}
+				p, err := provider.Find(strings.Split(model, "/")[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				nameVal.Store(p.Name)
+				srv := New()
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest("POST", rq[0], strings.NewReader(strings.Replace(rq[1], "MODEL", model, 1)))
+				req.Header.Set("Content-Type", "application/json")
+				srv.Handler().ServeHTTP(rec, req)
+				body := rec.Body.String()
+				if !strings.Contains(body, "usage limit") {
+					t.Fatalf("the vendor's words are not told: %d %s", rec.Code, body)
+				}
+				if n := strings.Count(body, p.Name+": "+p.Name); n != 0 {
+					t.Fatalf("the agent is told the name twice: %s", body)
+				}
+				calls := srv.Recent()
+				if len(calls) == 0 {
+					t.Fatal("no call recorded")
+				}
+				for _, c := range calls {
+					if c.Error == "" {
+						continue
+					}
+					if n := strings.Count(c.Error, p.Name+":"); n != 1 {
+						t.Fatalf("the call's record names %s %d times: %q", p.Name, n, c.Error)
+					}
+				}
+			})
+		}
+	}
+}

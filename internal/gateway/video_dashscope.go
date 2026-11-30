@@ -141,7 +141,7 @@ func dashScopeStarted(p provider.Provider, model string, b []byte) ([]byte, erro
 	}
 	if json.Unmarshal(b, &res) != nil || res.Output.TaskID == "" {
 		if said := dashScopeSaid(b); said != "" {
-			return nil, fmt.Errorf("%s: %s", p.Name, said)
+			return nil, errors.New(nameOnce(p, said))
 		}
 		return nil, fmt.Errorf("%s started no video: its answer had no output.task_id: %.200s", p.Name, b)
 	}
@@ -189,7 +189,7 @@ func (s *Server) dashScopeVideoStatus(ctx context.Context, p provider.Provider, 
 	}
 	if err := json.Unmarshal(b, &res); err != nil || res.Output.Status == "" {
 		if said := dashScopeSaid(b); said != "" {
-			return st, 502, fmt.Errorf("%s: %s", p.Name, said)
+			return st, 502, errors.New(nameOnce(p, said))
 		}
 		return st, 502, fmt.Errorf("%s's answer isn't a video task's: %.200s", p.Name, b)
 	}

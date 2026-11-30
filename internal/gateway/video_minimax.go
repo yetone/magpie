@@ -291,7 +291,7 @@ func (s *Server) minimaxVideoStatus(ctx context.Context, p provider.Provider, ta
 	var t minimaxTask
 	if err := json.Unmarshal(b, &t); err != nil || t.Task.Status == "" {
 		if msg, mcode := minimaxSaid(b); msg != "" {
-			return st, 502, minimaxError(0, b, fmt.Errorf("%s: %s", p.Name, msg+codeUnlessSaid(msg, mcode)))
+			return st, 502, minimaxError(0, b, errors.New(nameOnce(p, msg+codeUnlessSaid(msg, mcode))))
 		}
 		return st, 502, fmt.Errorf("%s's answer isn't a video task's: %.200s", p.Name, b)
 	}

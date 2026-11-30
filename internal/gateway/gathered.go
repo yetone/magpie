@@ -128,7 +128,7 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 		msg := failed
 		switch {
 		case streamErr != "":
-			msg = p.Name + ": " + streamErr
+			msg = nameOnce(p, streamErr)
 		case cut != "":
 			msg = cut
 		case msg == "":

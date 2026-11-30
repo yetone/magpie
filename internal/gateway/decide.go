@@ -569,7 +569,7 @@ func (s *Server) systemOne(ctx context.Context, p provider.Provider, model strin
 		rec.Status, rec.Error, out = http.StatusBadGateway, err.Error(), err
 	case status >= 300:
 		rec.Error = provider.APIError(b, fmt.Sprintf("%d %s", status, http.StatusText(status)))
-		out = decideRefused{fmt.Errorf("%s: %s", p.Name, rec.Error), status, header, b}
+		out = decideRefused{errors.New(nameOnce(p, rec.Error)), status, header, b}
 	default:
 		var use struct {
 			Model string `json:"model"` // the one that answered, when the reply says
