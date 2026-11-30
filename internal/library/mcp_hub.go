@@ -936,6 +936,8 @@ func healthErr(h ServerHealth) error {
 		s = "it starts a Chrome, and there is none where magpie runs: use Magpie Browser, or give it " + h.Detail + " for a Chrome it can reach"
 	case h.Why == "novar":
 		s = h.Detail + " isn't set where magpie runs"
+	case h.Why == "version":
+		s = "it speaks only MCP " + h.Detail + ", which magpie's router doesn't speak yet: make it direct in magpie's Library (magpie library mcp router <name> direct), so each agent connects to it itself"
 	default:
 		s = h.Detail
 	}

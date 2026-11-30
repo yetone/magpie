@@ -51,7 +51,10 @@ type ServerHealth struct {
 	// them), wsldown (a command only agents in WSL start, whose distros,
 	// Detail, aren't running: it wasn't checked), nobrowser (it listed its
 	// Tools, and starts a Chrome the container it runs in hasn't: Detail
-	// is its option for one it can reach, mcp_browser.go)
+	// is its option for one it can reach, mcp_browser.go), version (it
+	// takes only MCP versions with no initialize, statelessFrom: Detail
+	// lists them; version-direct: the same, for a server no agent is
+	// given through magpie, throughMagpie)
 	Why    string `json:"why,omitempty"`
 	Code   int    `json:"code,omitempty"`   // the exit code, or the HTTP status
 	Detail string `json:"detail,omitempty"` // the last line it wrote to stderr, or the error's text
@@ -258,6 +261,12 @@ func checkServer(ctx context.Context, s *Server, own ownSignIns) ServerHealth {
 			h.State, h.Why, h.Detail = "error", "nobrowser", opt
 		}
 	}
+	// one of the stateless versions only (#6137) that no agent is given
+	// through magpie: each connects to it with its own client, which
+	// magpie's check can't stand for
+	if h.Why == "version" && !throughMagpie(s) {
+		h.Why = "version-direct"
+	}
 	h.At = time.Now().UnixMilli()
 	if s.Transport == "http" {
 		// only a server magpie is signed in to has one to report
@@ -379,33 +388,62 @@ const initAgainID = 1000
 // protocol version") names the versions it supports in data.supported.
 // Affinity's server (cpp-mcp) takes its one version alone, 2025-11-25,
 // and refuses every other with that error (Vokeeeeee on X). The newest
-// version named, other than sent; "" when the error names none.
+// version named that opens with initialize (before statelessFrom), other
+// than sent; "" when the error names none.
 func versionAsked(m *rpcMsg, sent string) string {
+	best := ""
+	for _, v := range versionsNamed(m) {
+		// a version is a date, YYYY-MM-DD, so the newest sorts last
+		if v != sent && v < statelessFrom && v > best {
+			best = v
+		}
+	}
+	return best
+}
+
+// statelessFrom is the first MCP version with no initialize: from
+// 2026-07-28 each request carries its version and the client's
+// capabilities in _meta, server/discover stands for the handshake, and a
+// server asks for input in its result (input_required) where it used to
+// send a request. Every client here opens a session with initialize, so a
+// server that names only such versions can't be asked again at one
+// (#6137: NVIDIA Nsight Graphics 2026.4's ngfx-mcp answers -32022 "This
+// MCP requires protocol 2026-07-28 and server/discover; initialize is
+// unsupported").
+const statelessFrom = "2026-07-28"
+
+// versionsNamed are the protocol versions a refused initialize names as
+// the server's (data.supported: a list, or one), well-formed ones only.
+func versionsNamed(m *rpcMsg) []string {
 	if m == nil || m.Error == nil || len(m.Error.Data) == 0 {
-		return ""
+		return nil
 	}
 	var d struct {
 		Supported json.RawMessage `json:"supported"`
 	}
 	if json.Unmarshal(m.Error.Data, &d) != nil {
-		return ""
+		return nil
 	}
 	var named []string
 	if json.Unmarshal(d.Supported, &named) != nil {
 		var one string
 		if json.Unmarshal(d.Supported, &one) != nil {
-			return ""
+			return nil
 		}
 		named = []string{one}
 	}
-	best := ""
-	for _, v := range named {
-		// a version is a date, YYYY-MM-DD, so the newest sorts last
-		if isProtocolVersion(v) && v != sent && v > best {
-			best = v
-		}
+	return slices.DeleteFunc(named, func(v string) bool { return !isProtocolVersion(v) })
+}
+
+// statelessOnly are the versions a refused initialize names when each is
+// one with no initialize (statelessFrom); nil when it names none, or any
+// version magpie can open a session at.
+func statelessOnly(m *rpcMsg) []string {
+	named := versionsNamed(m)
+	if len(named) == 0 || slices.ContainsFunc(named, func(v string) bool { return v < statelessFrom }) {
+		return nil
 	}
-	return best
+	return named
 }
 
 func isProtocolVersion(v string) bool {
@@ -535,6 +573,12 @@ func listTools(ctx context.Context, ask func(id int, req []byte) (*rpcMsg, *Serv
 func initError(m *rpcMsg) *ServerHealth {
 	if m.Error == nil {
 		return nil
+	}
+	// a server of the stateless versions only: the row says which, and
+	// that it works direct, where each agent's own client connects
+	if v := statelessOnly(m); v != nil {
+		h := failed("version", strings.Join(v, ", "))
+		return &h
 	}
 	h := failed("protocol", "initialize: "+m.Error.Message)
 	return &h
@@ -796,6 +840,18 @@ func inHome(s *Server) bool {
 	codex := runs.wired["codex"]
 	runs.Unlock()
 	return codex && slices.Contains(s.Agents, "codex")
+}
+
+// throughMagpie is whether magpie's own client connects to s for agents
+// given it: the router, or (a command) Codex on magpie (inHome).
+func throughMagpie(s *Server) bool {
+	if s.Transport == "stdio" {
+		return inHome(s)
+	}
+	mu.Lock()
+	l, err := load()
+	mu.Unlock()
+	return err == nil && l.MCPHub && inHub(s, "")
 }
 
 // checkStdioIn is checkStdioAt with the command started in dir ("" for
