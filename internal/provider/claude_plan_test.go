@@ -229,3 +229,126 @@ func TestClaudeUpgradedFromProReadsMax(t *testing.T) {
 		t.Fatalf("saved plan %+v %v; want max", ls, err)
 	}
 }
+
+// GuanM on Discord: a Claude account upgraded from Pro to Ultra kept
+// reading Pro while its allowance was Ultra's. Claude Code 2.1 keeps the
+// sign-in's subscription type ("subscriptionTypeSource": "sign_in") and
+// tier ("default_claude_ai") as they were, and reads the profile again
+// at most a day apart: planDisplayName "Ultra", stamped profileFetchedAt.
+// That profile names the plan, on the Usage card, the account and its
+// row, for Claude Code's own sign-in and for a saved account's directory.
+// A profile Claude Code didn't stamp, or another account's, renames none.
+func TestClaudeProUpgradedToUltraReadsUltra(t *testing.T) {
+	creds := func(sub, tier string) map[string]any {
+		return map[string]any{"claudeAiOauth": map[string]any{
+			"accessToken": "sk-ant-oat01-g", "refreshToken": "sk-ant-ort01-g",
+			"expiresAt": time.Now().Add(time.Hour).UnixMilli(), "subscriptionType": sub,
+			"rateLimitTier": tier, "subscriptionTypeSource": "sign_in",
+			"scopes": []string{"user:inference", "user:profile", "user:sessions:claude_code"},
+		}}
+	}
+	profile := func(email, shown string, stamped bool) map[string]any {
+		acct := map[string]any{"emailAddress": email, "accountUuid": "acc-" + email, "organizationUuid": "org-" + email,
+			"organizationName": email + "'s Organization", "billingType": "stripe_subscription"}
+		if shown != "" {
+			acct["planDisplayName"] = shown
+		}
+		if stamped {
+			acct["profileFetchedAt"] = time.Now().Add(-time.Hour).UnixMilli()
+		}
+		return acct
+	}
+	for _, c := range []struct {
+		name, sub, tier, shown string
+		stamped                bool
+		want                   string
+	}{
+		{"Pro upgraded to Ultra", "pro", "default_claude_ai", "Ultra", true, "ultra"},
+		{"Max 5x upgraded to Ultra", "max", "default_claude_max_5x", "Ultra", true, "ultra"},
+		{"Pro, its profile not read since", "pro", "default_claude_ai", "Ultra", false, "pro"},
+		{"Pro", "pro", "default_claude_ai", "", true, "pro"},
+		{"Max 5x", "max", "default_claude_max_5x", "", true, "max"},
+		{"Team seat", "team", "default_claude_max_5x", "Ultra", true, "team"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := claudeHome(t)
+			writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), creds(c.sub, c.tier))
+			writeFile(t, filepath.Join(home, ".claude.json"), map[string]any{"oauthAccount": profile("g@example.com", c.shown, c.stamped)})
+			exe := filepath.Join(t.TempDir(), "claude")
+			testenv.Program(t, exe, "#!/bin/sh\necho '{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\",\"email\":\"g@example.com\",\"subscriptionType\":\""+c.sub+"\"}'\n")
+			old := claudeExecutable
+			claudeExecutable = func() string { return exe }
+			t.Cleanup(func() { claudeExecutable = old; forgetClaudeStatus() })
+			forgetClaudeStatus()
+			var out atomic.Value
+			out.Store("Current session: 40% used")
+			fakeClaudeUsage(t, &out, nil)
+
+			user := "g@example.com"
+			if c.sub == "team" {
+				user = claudeUser(user, "team", profile(user, "", false))
+			}
+			if q := claudeSubscriptionUsage(context.Background(), user); q.Plan != c.want {
+				t.Errorf("Usage card plan %q, want %q", q.Plan, c.want)
+			}
+			if p, ok := claudeAccount(); !ok || p.Account.Plan != c.want {
+				t.Errorf("account plan %v %q, want %q", ok, p.Account.Plan, c.want)
+			}
+			forgetAccountCaches()
+			rememberLogins(true)
+			if ls := Logins("claude"); len(ls) != 1 || ls[0].Plan != c.want {
+				t.Errorf("rows %+v, want one %q", ls, c.want)
+			}
+		})
+	}
+
+	// the profile is another account's: a Claude Code started on it wrote
+	// it after magpie signed in the saved Pro (claudeSignInOwner)
+	t.Run("another account's Ultra profile", func(t *testing.T) {
+		home := claudeHome(t)
+		writeFile(t, filepath.Join(home, ".claude", ".credentials.json"), creds("pro", "default_claude_ai"))
+		writeFile(t, filepath.Join(home, ".claude.json"), map[string]any{"oauthAccount": profile("g@example.com", "", true)})
+		forgetAccountCaches()
+		rememberLogins(true)
+		writeFile(t, filepath.Join(home, ".claude.json"), map[string]any{"oauthAccount": profile("u@example.com", "Ultra", true)})
+		forgetAccountCaches()
+		if p, ok := claudeAccount(); !ok || p.Account.Plan != "pro" {
+			t.Errorf("account plan %v %q under another's profile, want pro", ok, p.Account.Plan)
+		}
+		if q := claudeSubscriptionUsage(context.Background(), "g@example.com"); q.Plan != "pro" {
+			t.Errorf("Usage card plan %q under another's profile, want pro", q.Plan)
+		}
+	})
+
+	// a saved account: what Claude Code keeps in its own directory, after
+	// its run there, and its saved profile, read back
+	t.Run("saved account", func(t *testing.T) {
+		claudeHome(t)
+		auth, _ := json.Marshal(creds("pro", "default_claude_ai"))
+		c, _ := parseClaudeCredentials(auth)
+		for _, d := range []struct {
+			email string
+			want  string
+		}{{"g@example.com", "ultra"}, {"u@example.com", "pro"}} {
+			writeFile(t, filepath.Join(claudeAccountDir("g@example.com"), ".claude.json"), map[string]any{"oauthAccount": profile(d.email, "Ultra", true)})
+			l := savedLogin{Agent: "claude", User: "g@example.com", Plan: "pro", Auth: auth}
+			if _, err := takeClaudeDir(&l, c); err != nil || l.Plan != d.want {
+				t.Errorf("directory profile of %s: plan %q %v, want %q", d.email, l.Plan, err, d.want)
+			}
+		}
+		for _, d := range []struct {
+			stamped bool
+			want    string
+		}{{true, "ultra"}, {false, "pro"}} {
+			p, _ := json.Marshal(profile("g@example.com", "Ultra", d.stamped))
+			b, _ := json.Marshal([]savedLogin{{Agent: "claude", User: "g@example.com", Plan: "pro", Auth: auth, Profile: p}})
+			ls, err := parseLogins(b)
+			if err != nil || len(ls) != 1 || ls[0].Plan != d.want {
+				t.Errorf("saved, profile stamped %v: %d accounts, %v, want one %q", d.stamped, len(ls), err, d.want)
+				for _, l := range ls {
+					t.Errorf("read %q", l.Plan)
+				}
+			}
+		}
+	})
+}

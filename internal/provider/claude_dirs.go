@@ -518,11 +518,15 @@ func takeClaudeDir(l *savedLogin, c claudeCredentials) (bool, error) {
 		if len(l.Profile) > 0 {
 			_ = json.Unmarshal(l.Profile, &acct)
 		}
-		shown := claudeShownPlan(acct)
-		if s := claudeDirShownPlan(claudeAccountDir(l.User)); s != "" {
-			shown = s
+		// the profile Claude Code keeps in the account's own directory,
+		// which it read with this sign-in, when it names a plan
+		if d := claudeDirAccount(claudeAccountDir(l.User)); claudeShownPlan(d) != "" {
+			acct = d
 		}
-		plan = claudePlanShown(c.OAuth.SubscriptionType, c.OAuth.RateLimitTier, shown)
+		plan = claudePlanShown(c.OAuth.SubscriptionType, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+		if claudeUltraSince(plan, acct) && claudeProfileIs(acct, l.User) {
+			plan = "ultra"
+		}
 	}
 	old, ok := parseClaudeCredentials(l.Auth)
 	renewed := !ok || old.OAuth.AccessToken != c.OAuth.AccessToken || old.OAuth.RefreshToken != c.OAuth.RefreshToken
@@ -542,21 +546,21 @@ func takeClaudeDir(l *savedLogin, c claudeCredentials) (bool, error) {
 	return true, nil
 }
 
-// claudeDirShownPlan is the plan name Claude Code keeps in config
-// directory dir's profile (claudeShownPlan): "" when it keeps none, or
-// the file can't be read.
-func claudeDirShownPlan(dir string) string {
+// claudeDirAccount is the profile Claude Code keeps in config directory
+// dir (its oauthAccount): nil when it keeps none, or the file can't be
+// read.
+func claudeDirAccount(dir string) map[string]any {
 	b, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
 	if err != nil {
-		return ""
+		return nil
 	}
 	var p struct {
 		Account map[string]any `json:"oauthAccount"`
 	}
 	if json.Unmarshal(b, &p) != nil {
-		return ""
+		return nil
 	}
-	return claudeShownPlan(p.Account)
+	return p.Account
 }
 
 // claudeStandIn is the saved account served in the place of Claude Code's

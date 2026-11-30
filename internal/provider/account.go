@@ -464,9 +464,11 @@ func claudePlan(sub, tier string) string { return claudePlanShown(sub, tier, "")
 //
 // The tier decides a Pro account too: Claude Code keeps the subscription
 // type it was signed in with (subscriptionType, "the stored login plan")
-// and renews only the tier from the profile, so an account upgraded from
-// Pro to Max still says "pro" beside a Max tier (CoderMaurice on X: the
+// and may renew the tier from the profile, so an account upgraded from
+// Pro to Max can say "pro" beside a Max tier (CoderMaurice on X: the
 // editor read "Claude Pro" while the account drew Max's Fable window).
+// When it renews neither, the profile it read since may still say Ultra
+// (claudeUltraSince).
 // A Team or Enterprise seat is named as it is, whatever its seat's tier.
 func claudePlanShown(sub, tier, shown string) string {
 	if sub != "max" && sub != "pro" {
@@ -493,15 +495,78 @@ func claudeShownPlan(acct map[string]any) string {
 	return s
 }
 
+// claudeUltraSince says a Pro or Max account (plan, as its credentials
+// name it) is Ultra now by the profile Claude Code read for it, acct.
+// Claude Code reads /api/oauth/profile again at most a day apart and
+// stamps it (profileFetchedAt), keeping plan_display_name as
+// planDisplayName, which it shows the plan by ("Claude Ultra"). The
+// credentials it keeps aren't renewed with it: a login it signed in
+// ("subscriptionTypeSource": "sign_in") keeps its subscription type, and
+// a refresh with the profile's fields kept reads no profile, so its
+// rate-limit tier stays the one signed in with (2.1.316's Xae and _L).
+// A Pro account upgraded to Ultra is "pro" beside "default_claude_ai" for
+// good while its allowance is Ultra's (GuanM on Discord: the page kept
+// showing Pro after an upgrade to Ultra). A profile Claude Code didn't
+// stamp renames no known tier (claudePlanShown); one beside another
+// account's sign-in is the caller's to rule out (claudeProfileHolds).
+func claudeUltraSince(plan string, acct map[string]any) bool {
+	if plan != "pro" && plan != "max" || !strings.EqualFold(strings.TrimSpace(claudeShownPlan(acct)), "ultra") {
+		return false
+	}
+	switch at := acct["profileFetchedAt"].(type) {
+	case json.Number:
+		n, err := at.Float64()
+		return err == nil && n > 0
+	case float64:
+		return at > 0
+	}
+	return false
+}
+
+// claudeProfileHolds says the profile acct is that of the account whose
+// sign-in c is, as far as magpie knows: no saved account but the
+// profile's own holds the sign-in. A Claude Code started on one account
+// can write its profile after magpie signed it in to another (netfishx
+// on X, claudeSignInOwner), and that profile names no plan of this one.
+func claudeProfileHolds(c claudeCredentials, acct map[string]any) bool {
+	email, _ := acct["emailAddress"].(string)
+	b, err := c.marshal()
+	if strings.TrimSpace(email) == "" || err != nil {
+		return false
+	}
+	l := savedLogin{Agent: "claude", User: strings.TrimSpace(email), Auth: b}
+	if l.Profile, err = json.Marshal(acct); err != nil {
+		return false
+	}
+	same, others := claudeHolders(sharedLogins(), l)
+	return same || len(others) == 0
+}
+
+// claudeProfileIs says the profile acct is the one of the account magpie
+// names user ("email" or "email · Org"): its email is the account's.
+func claudeProfileIs(acct map[string]any, user string) bool {
+	email, _ := acct["emailAddress"].(string)
+	mine, _, _ := strings.Cut(user, " · ")
+	return email != "" && strings.EqualFold(strings.TrimSpace(email), strings.TrimSpace(mine))
+}
+
 // claudeLivePlan is the plan of Claude Code's own sign-in c: the
 // credentials', or `claude auth status`'s when it said one, named by the
-// tier (claudePlanShown); acct is Claude Code's profile, nil when unread.
+// tier (claudePlanShown), or Ultra when the profile Claude Code read
+// since says so (claudeUltraSince); acct is Claude Code's profile, nil
+// when unread.
 func claudeLivePlan(c claudeCredentials, statusPlan string, acct map[string]any) string {
 	sub := c.OAuth.SubscriptionType
 	if statusPlan != "" {
 		sub = statusPlan
 	}
-	return claudePlanShown(sub, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+	plan := claudePlanShown(sub, c.OAuth.RateLimitTier, claudeShownPlan(acct))
+	// the cheap checks first: the profile's owner is looked up in the
+	// saved accounts only for an account it may rename
+	if claudeUltraSince(plan, acct) && claudeProfileHolds(c, acct) {
+		return "ultra"
+	}
+	return plan
 }
 
 // claudeCredentials keeps the whole credential blob in raw, so refreshing a
