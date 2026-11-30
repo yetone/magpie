@@ -1,8 +1,11 @@
 package plugin
 
 import (
+	"bufio"
 	"encoding/base64"
 	"encoding/json"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -61,6 +64,31 @@ func TestChunkFrameReadsWithoutJSON(t *testing.T) {
 	} {
 		if m, ok := chunkFrame([]byte(line)); ok {
 			t.Fatalf("%s read as a chunk frame %+v, want it left to encoding/json", line, m)
+		}
+	}
+}
+
+// TestReadBufHoldsAFrame: the reader on a host's stdout holds host.js's
+// largest chunk line whole, so a stream's frames are each one ReadSlice,
+// and a line longer than the buffer still reads whole through readLine.
+func TestReadBufHoldsAFrame(t *testing.T) {
+	m := regexp.MustCompile(`const MAX_FRAME = (\d+) << (\d+)`).FindSubmatch(hostJS)
+	if m == nil {
+		t.Fatal("host.js has no MAX_FRAME")
+	}
+	n, _ := strconv.Atoi(string(m[1]))
+	sh, _ := strconv.Atoi(string(m[2]))
+	line := `{"id":999999999999999999,"event":"chunk","data":"` +
+		base64.StdEncoding.EncodeToString(make([]byte, n<<sh)) + "\"}\n"
+	if len(line) > readBuf {
+		t.Fatalf("a %d-byte frame's line is %d bytes, over readBuf %d", n<<sh, len(line), readBuf)
+	}
+	long := strings.Repeat("x", 3*readBuf+7) + "\n"
+	r := bufio.NewReaderSize(strings.NewReader(line+long), readBuf)
+	for _, want := range []string{line, long} {
+		got, err := readLine(r, maxWireLine)
+		if err != nil || string(got) != want {
+			t.Fatalf("readLine = %d bytes, %v; want %d", len(got), err, len(want))
 		}
 	}
 }

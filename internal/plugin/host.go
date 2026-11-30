@@ -1429,8 +1429,15 @@ func drainStderr(r io.Reader) {
 	io.Copy(io.Discard, r)
 }
 
+// readBuf is the size of the reader on the host's stdout. host.js sends a
+// reply's bytes in frames of at most 64 KiB (MAX_FRAME), ~88 KB once in
+// base64 and a chunk line, so one ReadSlice holds every frame; a longer
+// line is read in parts by readLine. It was 1 MiB, held by every host for
+// as long as it ran, and written through by a stream's frames.
+const readBuf = 128 << 10
+
 func (h *host) read(out io.Reader) {
-	r := bufio.NewReaderSize(out, 1<<20)
+	r := bufio.NewReaderSize(out, readBuf)
 	for {
 		line, err := readLine(r, h.lineLimit())
 		if len(line) > 0 {
