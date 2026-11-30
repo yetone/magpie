@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -201,4 +202,62 @@ func TestLookPathConcurrent(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+// A pass over every agent takes the folders' stamp once (Steady), where a
+// test binary took it at every look: internal/library's tests stamped
+// ~680k times, ~60M lines of test log that held its package for minutes
+// past its tests (#6903). The pass's first look takes a stamp of its own,
+// so a tool installed just before it is found. One installed while it runs,
+// and looked for in it before, is found at the first look after it.
+func TestSteadyTakesTheStampOnce(t *testing.T) {
+	dir, home := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", dir)
+	// the user tool folders FindTool looks in, none changed lately: a
+	// stamp naming one changed within lookSettle is taken at every look
+	t.Setenv("HOME", home)
+	for _, k := range []string{"BUN_INSTALL", "NVM_DIR", "FNM_DIR"} {
+		t.Setenv(k, "")
+	}
+	lookWindowFor(t, 0)
+	settled(t, dir, home)
+	stamps := 0
+	oldNow := lookNow
+	lookNow = func() time.Time {
+		// listed reads the clock too, for each command asked
+		if pc, _, _, ok := runtime.Caller(1); ok && strings.HasSuffix(runtime.FuncForPC(pc).Name(), ".lookStamp") {
+			stamps++
+		}
+		return oldNow()
+	}
+	t.Cleanup(func() { lookNow = oldNow })
+	if p, err := Look("magpie-fake-agent"); err == nil {
+		t.Fatalf("found %q before it was installed", p)
+	}
+	want := installTool(t, dir, "magpie-fake-agent")
+	settled(t, dir)
+	var later string
+	stamps = 0
+	Steady(func() {
+		for i := 0; i < 100; i++ {
+			if p, err := Look("magpie-fake-agent"); err != nil || p != want {
+				t.Fatalf("look %d in the pass: %q, %v; want %q", i, p, err, want)
+			}
+			Look("magpie-other-agent")
+		}
+		Look("magpie-later-agent")
+		later = installTool(t, dir, "magpie-later-agent")
+		settled(t, dir)
+		// the miss kept under the pass's stamp, as the app keeps it for
+		// lookFresh
+		if p, err := Look("magpie-later-agent"); err == nil {
+			t.Fatalf("the pass's stamp was taken again: found %q, installed after it", p)
+		}
+	})
+	if stamps != 1 {
+		t.Fatalf("203 looks in one pass took the stamp %d times, want 1", stamps)
+	}
+	if p, err := Look("magpie-later-agent"); err != nil || p != later {
+		t.Fatalf("after the pass: %q, %v; want %q", p, err, later)
+	}
 }
