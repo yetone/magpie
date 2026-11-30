@@ -30,7 +30,13 @@ package provider
 // A RAM user's key is refused by the console (BailianGateway.Team.
 // NotAuthorised) until the main account grants what Alibaba's Token Plan
 // docs list for RAM users (aliRAMHint); the same API serves the main
-// account and RAM users, the bl CLI has no other route for them.
+// account and RAM users, the bl CLI has no other route for them. Before
+// that, GenerateCLIAccessToken itself answers 403 NoPermission until the
+// RAM user is allowed modelstudio:GenerateCLIAccessToken, which none of
+// those grants includes (aliNoPermission, @ZDegress on X). Nothing reads a
+// personal plan's windows without that token: the Token Plan's own OpenAPI
+// (GetSubscriptionStats and the rest, which AliyunTokenPlanReadOnlyAccess
+// covers) tells only team seats and shared packages.
 
 import (
 	"bytes"
@@ -65,7 +71,13 @@ const (
 	// two system policies the Bailian and ModelStudio ones don't include,
 	// and a permission given in Model Studio's own console. Without the
 	// last the console answers BailianGateway.Team.NotAuthorised (#6506).
-	aliRAMHint = "a RAM user's AccessKey needs, from the main account: the AliyunTokenPlanReadOnlyAccess and AliyunBSSReadOnlyAccess system policies in the RAM console (AliyunBailian* and AliyunModelStudio* policies don't cover the Token Plan), and the Administrator or Subscription plan permission for this RAM user on the Account Management page of the Model Studio (Bailian) console. Or use the main account's own AccessKey"
+	aliRAMHint = "a RAM user's AccessKey needs, from the main account: the AliyunTokenPlanReadOnlyAccess and AliyunBSSReadOnlyAccess system policies in the RAM console (AliyunBailian* and AliyunModelStudio* policies don't cover the Token Plan), a custom policy allowing " + aliMintPermission + " (" + aliMintPolicy + "), and the Administrator or Subscription plan permission for this RAM user on the Account Management page of the Model Studio (Bailian) console. Or use the main account's own AccessKey"
+	// aliMintPermission is the RAM action GenerateCLIAccessToken asks of
+	// the key. Neither AliyunTokenPlanReadOnlyAccess nor
+	// AliyunTokenPlanFullAccess lists it, so a RAM user needs a custom
+	// policy (aliMintPolicy); a main account's key has it.
+	aliMintPermission = "modelstudio:GenerateCLIAccessToken"
+	aliMintPolicy     = `{"Version":"1","Statement":[{"Effect":"Allow","Action":"` + aliMintPermission + `","Resource":"*"}]}`
 	// aliTokenTTL is how long a console token is kept before a new one is
 	// made; one the console refuses is made again at once
 	aliTokenTTL = 20 * time.Minute
@@ -306,20 +318,58 @@ func aliMintToken(ctx context.Context, ak, sk string, site aliSite, now time.Tim
 		CliAccessToken string `json:"cliAccessToken"`
 		Code           string `json:"Code"`
 		Message        string `json:"Message"`
+		// what RAM refused, on NoPermission
+		AccessDeniedDetail struct {
+			AuthAction string `json:"AuthAction"`
+		} `json:"AccessDeniedDetail"`
 	}
 	_ = json.Unmarshal(raw, &r)
 	if tok := strings.TrimSpace(r.CliAccessToken); tok != "" && res.StatusCode < 300 {
 		return tok, nil
 	}
 	switch {
-	case r.Code != "" || r.Message != "":
+	case r.Code == "NoPermission" || strings.HasPrefix(r.Code, "Forbidden.RAM") || r.AccessDeniedDetail.AuthAction != "":
+		// the key is good; RAM holds the action back (@ZDegress on X)
+		return "", aliNoPermission(r.Code, r.AccessDeniedDetail.AuthAction)
+	case aliKeyRefused(r.Code):
 		return "", fmt.Errorf("Alibaba Cloud %s: %s %s; %s", aliACSAction, r.Code, r.Message, aliKeyHint)
+	case r.Code != "" || r.Message != "":
+		return "", fmt.Errorf("Alibaba Cloud %s: %s %s", aliACSAction, r.Code, r.Message)
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
 		return "", fmt.Errorf("Alibaba Cloud %s: %s; %s", aliACSAction, res.Status, aliKeyHint)
 	case res.StatusCode >= 300:
 		return "", fmt.Errorf("Alibaba Cloud %s: %s: %s", aliACSAction, res.Status, volcHead(raw))
 	}
 	return "", fmt.Errorf("Alibaba Cloud %s gave no token: %s", aliACSAction, volcHead(raw))
+}
+
+// aliKeyRefused says Alibaba's error code is about the AccessKey itself:
+// one it doesn't know, one turned off, or a Secret that doesn't sign.
+func aliKeyRefused(code string) bool {
+	for _, c := range []string{"InvalidAccessKeyId", "InvalidAccessKeySecret", "SignatureDoesNotMatch", "IncompleteSignature", "Forbidden.AccessKeyDisabled", "InvalidSecurityToken"} {
+		if strings.HasPrefix(code, c) {
+			return true
+		}
+	}
+	return false
+}
+
+// aliNoPermission is GenerateCLIAccessToken's NoPermission: the key
+// signed, and RAM doesn't allow it action (aliMintPermission when the
+// reply doesn't name it). The fix is a policy on the RAM user, never
+// another key.
+func aliNoPermission(code, action string) error {
+	policy := aliMintPolicy
+	if code == "" {
+		code = "NoPermission"
+	}
+	if action == "" {
+		action = aliMintPermission
+	} else if action != aliMintPermission {
+		b, _ := json.Marshal(action)
+		policy = strings.Replace(aliMintPolicy, `"`+aliMintPermission+`"`, string(b), 1)
+	}
+	return fmt.Errorf("Alibaba Cloud %s: %s: this AccessKey may not call %s, which a RAM user's AccessKey needs to read the plan's usage (the Token Plan's system policies don't include it). In the RAM console the main account creates a custom policy (Permissions → Policies → Create Policy → JSON) of %s and grants it to this RAM user, beside AliyunTokenPlanReadOnlyAccess and AliyunBSSReadOnlyAccess. Or use the main account's own AccessKey", aliACSAction, code, action, policy)
 }
 
 // aliGateway asks the console's usage API with token and gives the

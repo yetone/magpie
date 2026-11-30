@@ -2876,12 +2876,16 @@ under the editor's AccessKey ID (`ALI_RAM`), in the reader's language, and
 the Secret's hint no longer says any Model Studio RAM user will do. A card
 refused with `aliRAMHint`, read from `alibaba_usage.go` itself, says the
 same grants in the reader's language with the raw refusal in its tooltip.
-Volcengine's editor has no such note. 420px with no sideways scroll; all
+@ZDegress on X: the note names the custom policy allowing
+`modelstudio:GenerateCLIAccessToken` too, and a card whose token mint was
+refused `NoPermission` (`aliNoPermission`'s words, read from the Go source)
+names that action and the custom policy in the reader's language, not the
+key or the whole list, with the policy in its tooltip. Volcengine's editor has no such note. 420px with no sideways scroll; all
 five languages, Chromium and WebKit.
 
 ```sh
 node --test internal/gui/tests/alibaba-ram-grants.test.cjs
-go test ./internal/provider -run TestAliGatewayRAMNotAuthorised
+go test ./internal/provider -run 'TestAliGatewayRAMNotAuthorised|TestAliMintNoPermission'
 ```
 
 `plugin-kernel.test.cjs` holds the window's plugin kernel (`kernel.js`) to

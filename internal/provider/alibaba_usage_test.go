@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -213,7 +214,7 @@ func TestAliGatewayRAMNotAuthorised(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, want := range []string{"BailianGateway.Team.NotAuthorised", "AliyunTokenPlanReadOnlyAccess", "AliyunBSSReadOnlyAccess", "Account Management", "Administrator or Subscription plan", "main account's own AccessKey"} {
+	for _, want := range []string{"BailianGateway.Team.NotAuthorised", "AliyunTokenPlanReadOnlyAccess", "AliyunBSSReadOnlyAccess", "modelstudio:GenerateCLIAccessToken", "Account Management", "Administrator or Subscription plan", "main account's own AccessKey"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%q doesn't say %q", err, want)
 		}
@@ -221,5 +222,87 @@ func TestAliGatewayRAMNotAuthorised(t *testing.T) {
 	reply = `{"code":"200","data":{"success":false,"errorCode":"BailianGateway.Something.Else","errorMsg":"something else went wrong"}}`
 	if _, err := aliGateway(context.Background(), "tok", aliSites["cn-beijing"]); err == nil || err.Error() != "Alibaba Cloud's console: BailianGateway.Something.Else: something else went wrong" {
 		t.Errorf("other refusal: %v", err)
+	}
+}
+
+// @ZDegress on X (v0.1.5133): a RAM user's AccessKey with every grant
+// aliRAMHint listed got GenerateCLIAccessToken: NoPermission, and the card
+// said to check the AccessKey, which was wrong. What RAM held back was
+// modelstudio:GenerateCLIAccessToken, which no Token Plan system policy
+// includes; a custom policy allowing it alone fixed it. The refusal now
+// names the action, the RAM user and the policy to give it, and only an
+// error about the key itself sends the user to the key. The reply is
+// Alibaba's RAM refusal as its gateways send it (403, AccessDeniedDetail).
+func TestAliMintNoPermission(t *testing.T) {
+	const denied = `{"RequestId":"6C5D2A10-0B7E-5F3C-9E1D-2A8B4C6D8E0F","HostId":"modelstudio.cn-beijing.aliyuncs.com","Code":"NoPermission","Message":"You are not authorized to do this action. You should be authorized by RAM.","Recommend":"https://api.aliyun.com/troubleshoot?q=NoPermission&product=ModelStudio&requestId=6C5D2A10-0B7E-5F3C-9E1D-2A8B4C6D8E0F","AccessDeniedDetail":{"PolicyType":"AccountLevelIdentityBasedPolicy","AuthPrincipalOwnerId":"1234567890123456","EncodedDiagnosticMessage":"AQEAAAAAaQ==","AuthPrincipalType":"SubUser","AuthPrincipalDisplayName":"tokenplan-reader","NoPermissionType":"ImplicitDeny","AuthAction":"modelstudio:GenerateCLIAccessToken"}}`
+	reply, status := denied, http.StatusForbidden
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Host") != "modelstudio.cn-beijing.aliyuncs.com" {
+			t.Errorf("asked %s", r.Header.Get("X-Host"))
+		}
+		w.WriteHeader(status)
+		io.WriteString(w, reply)
+	}))
+	defer srv.Close()
+	old := http.DefaultClient.Transport
+	http.DefaultClient.Transport = rewrite{srv}
+	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	mint := func() string {
+		t.Helper()
+		_, err := aliMintToken(context.Background(), "LTAIram", "secret", aliSites["cn-beijing"], time.Now())
+		if err == nil {
+			t.Fatal("no error")
+		}
+		return err.Error()
+	}
+
+	got := mint()
+	for _, want := range []string{"GenerateCLIAccessToken: NoPermission", "may not call modelstudio:GenerateCLIAccessToken", "RAM user", "custom policy", "main account's own AccessKey"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q doesn't say %q", got, want)
+		}
+	}
+	if strings.Contains(got, aliKeyHint) || strings.Contains(got, "check the AccessKey") {
+		t.Errorf("%q sends the user to the key", got)
+	}
+	// the policy it gives is one RAM takes: valid JSON allowing the action
+	i := strings.Index(got, `{"Version"`)
+	if i < 0 {
+		t.Fatalf("%q gives no policy", got)
+	}
+	var policy struct {
+		Version   string
+		Statement []struct{ Effect, Action, Resource string }
+	}
+	if err := json.NewDecoder(strings.NewReader(got[i:])).Decode(&policy); err != nil {
+		t.Fatalf("policy in %q: %v", got, err)
+	}
+	if policy.Version != "1" || len(policy.Statement) != 1 || policy.Statement[0] != (struct{ Effect, Action, Resource string }{"Allow", "modelstudio:GenerateCLIAccessToken", "*"}) {
+		t.Errorf("policy %+v", policy)
+	}
+
+	// another action RAM names is the one said and allowed
+	reply = strings.Replace(denied, `"AuthAction":"modelstudio:GenerateCLIAccessToken"`, `"AuthAction":"modelstudio:SomethingElse"`, 1)
+	if got := mint(); !strings.Contains(got, "may not call modelstudio:SomethingElse") || !strings.Contains(got, `"Action":"modelstudio:SomethingElse"`) {
+		t.Errorf("other action: %q", got)
+	}
+	// RAM's older code, with no detail
+	reply = `{"Code":"Forbidden.RAM","Message":"User not authorized to operate on the specified resource, or this API doesn't support RAM."}`
+	if got := mint(); !strings.Contains(got, "may not call modelstudio:GenerateCLIAccessToken") || strings.Contains(got, "check the AccessKey") {
+		t.Errorf("Forbidden.RAM: %q", got)
+	}
+	// a key Alibaba doesn't know still points at the key
+	reply = `{"RequestId":"r2","Code":"InvalidAccessKeyId.NotFound","Message":"Specified access key is not found."}`
+	if got := mint(); !strings.Contains(got, aliKeyHint) || strings.Contains(got, "custom policy") {
+		t.Errorf("unknown key: %q", got)
+	}
+	reply = `{"RequestId":"r3","Code":"SignatureDoesNotMatch","Message":"Specified signature is not matched with our calculation."}`
+	if got := mint(); !strings.Contains(got, aliKeyHint) {
+		t.Errorf("bad secret: %q", got)
+	}
+	// any other refusal is Alibaba's own words, with no guess at the key
+	reply, status = `{"RequestId":"r4","Code":"Throttling.User","Message":"Request was denied due to user flow control."}`, http.StatusBadRequest
+	if got := mint(); got != "Alibaba Cloud GenerateCLIAccessToken: Throttling.User Request was denied due to user flow control." {
+		t.Errorf("other: %q", got)
 	}
 }
