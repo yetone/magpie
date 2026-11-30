@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -40,10 +41,11 @@ func TestPlaceholderNoteIsNeutral(t *testing.T) {
 	}
 }
 
-// Each API's body is told where its placeholders first appear: in the
-// instructions when they or the tools hold one, else on the earliest
-// message that does, after what it has, the bytes before it kept as the
-// client wrote them; Responses' instructions are never touched.
+// Each API's body is told in the instructions, or after the tool output
+// where its placeholders first appear, the bytes before it kept as the
+// client wrote them, and never inside a person's or an assistant's text
+// (@CNSA0422 on X: a translator gave the note back translated);
+// Responses' instructions are never touched.
 func TestPlaceholderNotePlaces(t *testing.T) {
 	const ph = "{{EMAIL_abcdefgh}}"
 	cases := []struct {
@@ -56,18 +58,25 @@ func TestPlaceholderNotePlaces(t *testing.T) {
 		{"anthropic system string", provider.Anthropic, `{"model":"m","system":"Mail ` + ph + `.","messages":[{"role":"user","content":"hi"}]}`, "system", "messages"},
 		{"anthropic system blocks", provider.Anthropic, `{"model":"m","system":[{"type":"text","text":"a"},{"type":"text","text":"b ` + ph + `","cache_control":{"type":"ephemeral"}}],"messages":[]}`, "system.2.text", "system.1"},
 		{"anthropic tools", provider.Anthropic, `{"model":"m","tools":[{"name":"t","description":"` + ph + `"}],"messages":[{"role":"user","content":"x"}]}`, "system", "messages"},
-		{"anthropic message", provider.Anthropic, `{"model":"m","system":"S","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"user","content":"mail ` + ph + `"}]}`, "messages.2.content.1.text", "messages.1"},
+		{"anthropic message", provider.Anthropic, `{"model":"m","system":"S","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"user","content":"mail ` + ph + `"}]}`, "system", "messages"},
+		{"anthropic message no system", provider.Anthropic, `{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"mail ` + ph + `"}]}]}`, "system", "messages"},
+		{"anthropic prefill", provider.Anthropic, `{"model":"m","system":[{"type":"text","text":"S"}],"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"Dear ` + ph + `,"}]}`, "system.1.text", "messages"},
 		{"anthropic tool result", provider.Anthropic, `{"model":"m","system":"S","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"` + ph + `"}]}]}`, "messages.0.content.1.text", "system"},
 		{"chat system", provider.Chat, `{"model":"m","messages":[{"role":"user","content":"u"},{"role":"system","content":"S ` + ph + `"}]}`, "messages.1.content", "messages.0"},
 		{"chat developer parts", provider.Chat, `{"model":"m","messages":[{"role":"developer","content":[{"type":"text","text":"S ` + ph + `"}]},{"role":"user","content":"u"}]}`, "messages.0.content.1.text", "messages.1"},
 		{"chat tools no system", provider.Chat, `{"model":"m","tools":[{"type":"function","function":{"name":"f","description":"` + ph + `"}}],"messages":[{"role":"user","content":"u"}]}`, "messages.0.content", "tools"},
+		{"chat translator", provider.Chat, `{"model":"m","messages":[{"role":"system","content":"Translate to Chinese."},{"role":"user","content":"Julien ` + ph + ` stayed there"}]}`, "messages.0.content", "messages.1"},
+		{"chat user no system", provider.Chat, `{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"Translate: ` + ph + `"}]}]}`, "messages.0.content", "model"},
 		{"chat tool output", provider.Chat, `{"model":"m","messages":[{"role":"system","content":"S"},{"role":"user","content":"u"},{"role":"tool","tool_call_id":"c","content":"` + ph + `"}]}`, "messages.2.content", "messages.0"},
 		{"responses instructions", provider.Responses, `{"model":"m","instructions":"You are a coding agent. ` + ph + `","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"u"}]}]}`, "input.0.content.0.text", "input.1"},
 		{"responses item", provider.Responses, `{"model":"m","instructions":"I","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"u"}]},{"type":"function_call","call_id":"a","name":"f","arguments":"{}"},{"type":"function_call","call_id":"b","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"a","output":"` + ph + `"},{"type":"function_call_output","call_id":"b","output":"x"},{"type":"message","role":"user","content":[{"type":"input_text","text":"next"}]}]}`, "input.5.content.0.text", "input.4"},
+		{"responses user message", provider.Responses, `{"model":"m","instructions":"I","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"u"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"mail ` + ph + `"}]}]}`, "input.2.content.0.text", "input.1"},
 		{"responses text", provider.Responses, `{"model":"m","instructions":"I","input":"hello ` + ph + `"}`, "input.0.content.0.text", "instructions"},
 		{"gemini system", provider.Gemini, `{"systemInstruction":{"parts":[{"text":"S ` + ph + `"}]},"contents":[{"role":"user","parts":[{"text":"u"}]}]}`, "systemInstruction.parts.1.text", "contents"},
 		{"gemini snake", provider.Gemini, `{"system_instruction":{"parts":[{"text":"S ` + ph + `"}]},"contents":[]}`, "system_instruction.parts.1.text", "contents"},
-		{"gemini content", provider.Gemini, `{"systemInstruction":{"parts":[{"text":"S"}]},"contents":[{"role":"user","parts":[{"text":"u"}]},{"role":"model","parts":[{"text":"ok"}]},{"role":"user","parts":[{"text":"` + ph + `"}]}]}`, "contents.2.parts.1.text", "systemInstruction"},
+		{"gemini content", provider.Gemini, `{"systemInstruction":{"parts":[{"text":"S"}]},"contents":[{"role":"user","parts":[{"text":"u"}]},{"role":"model","parts":[{"text":"ok"}]},{"role":"user","parts":[{"text":"` + ph + `"}]}]}`, "systemInstruction.parts.1.text", "contents"},
+		{"gemini content no system", provider.Gemini, `{"contents":[{"role":"user","parts":[{"text":"` + ph + `"}]}]}`, "systemInstruction.parts.0.text", "contents"},
+		{"gemini function response", provider.Gemini, `{"systemInstruction":{"parts":[{"text":"S"}]},"contents":[{"role":"user","parts":[{"text":"u"}]},{"role":"model","parts":[{"functionCall":{"name":"f","args":{}}}]},{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"out":"` + ph + `"}}}]}]}`, "contents.2.parts.1.text", "systemInstruction"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -83,6 +92,9 @@ func TestPlaceholderNotePlaces(t *testing.T) {
 			}
 			if before := gjson.Get(c.body, c.keep).Raw; before != "" && gjson.GetBytes(out, c.keep).Raw != before {
 				t.Fatalf("%s changed: %s", c.keep, out)
+			}
+			if who := inPersonsText(c.from, out); who != "" {
+				t.Fatalf("told inside %s: %s", who, out)
 			}
 			if c.from == provider.Responses && gjson.GetBytes(out, "instructions").String() != gjson.Get(c.body, "instructions").String() {
 				t.Fatalf("instructions changed: %s", out)
@@ -171,8 +183,8 @@ func TestMaskedRequestTold(t *testing.T) {
 	if strings.Contains(string(b1), key) || !strings.Contains(string(b1), "{{API_KEY_") {
 		t.Fatalf("not masked: %s", b1)
 	}
-	if gjson.GetBytes(b1, "messages.0.content.1.text").String() != noteBlock || gjson.GetBytes(b1, "system").Raw != `[{"type":"text","text":"Be brief."}]` {
-		t.Fatalf("not told on the message that holds it: %s", b1)
+	if gjson.GetBytes(b1, "system.1.text").String() != noteBlock || gjson.GetBytes(b1, "messages.0.content").Type != gjson.String || strings.Contains(gjson.GetBytes(b1, "messages").Raw, placeholderNote) {
+		t.Fatalf("not told in the instructions, or told in the message: %s", b1)
 	}
 	// the next turn carries the value again, as the agent had it back
 	turn2 := `{"model":"fake/m1","max_tokens":10,"system":[{"type":"text","text":"Be brief."}],"messages":[{"role":"user","content":"my key is ` + key + `"},{"role":"assistant","content":"ok"},{"role":"user","content":"go on"}]}`
@@ -185,4 +197,26 @@ func TestMaskedRequestTold(t *testing.T) {
 	if strings.Contains(string(b3), placeholderNote) || gjson.GetBytes(b3, "system").String() != "Be brief." {
 		t.Fatalf("told with nothing masked: %s", b3)
 	}
+}
+
+// inPersonsText is where in body the note was put inside a person's or an
+// assistant's text, "" for nowhere: only the instructions, a message of
+// its own, and a tool's output are told.
+func inPersonsText(from provider.Protocol, body []byte) string {
+	list, toolOut := "messages", func(m gjson.Result) bool {
+		return m.Get("role").String() == "tool" || m.Get("content.#(type%\"*tool_result\")").Exists()
+	}
+	switch from {
+	case provider.Responses:
+		list = "input"
+	case provider.Gemini:
+		list, toolOut = "contents", func(m gjson.Result) bool { return len(m.Get("parts.#.functionResponse").Array()) > 0 }
+	}
+	for i, m := range gjson.GetBytes(body, list).Array() {
+		role := m.Get("role").String()
+		if (role == "user" || role == "assistant" || role == "model") && !toolOut(m) && strings.Contains(m.Raw, placeholderNote) {
+			return list + "." + strconv.Itoa(i)
+		}
+	}
+	return ""
 }

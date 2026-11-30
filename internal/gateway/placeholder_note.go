@@ -52,23 +52,34 @@ func notesPlaceholders(p provider.Provider, from provider.Protocol, body []byte)
 	return true
 }
 
-// withPlaceholderNote is body with placeholderNote said where its
-// placeholders first appear, so the conversation before that point goes
-// as it went and its cached prefix holds (TestMaskedConversationKeeps-
-// ItsCachedPrefix): a value is masked first in new text, a tool's output
-// halfway through a task, and the text sent before it is sent again as
-// it went. A system prompt or tools with one has it from the first turn,
-// and is told in the instructions: the last block of Anthropic's system,
-// the end of Chat's first system (or developer) message, a part after
-// Gemini's systemInstruction's. Otherwise the earliest message with one
-// says it, after what it has: a text block or part of its own, or a line
-// at the end of a message that is one string. Responses' instructions are
-// never changed (Codex's base_instructions): a developer message of its
-// own goes first in its input, or after the earliest item with one and
-// the tool outputs beside it. On a later turn the same message is the
-// earliest, told the same, so the note never moves. A body it can't read,
-// or with no placeholder or no place for it, is returned as it is; the
-// edit is made in place in the bytes, the rest as the client wrote it.
+// withPlaceholderNote is body with placeholderNote said where the model
+// takes instructions, or after the tool output that brought the first
+// placeholder in, and never inside text a person wrote: a translator, or
+// any client that sends text to be worked on, sends that text as the
+// user's message, and a note added to it is translated with it (@CNSA0422
+// on X: a page translated through a Hunyuan translation plugin came back
+// with the note in Chinese in it).
+//
+// So the earliest message with a placeholder decides. A tool's output
+// (Anthropic's tool_result, Chat's tool message, Gemini's
+// functionResponse, Responses' *_call_output) is told after what it has,
+// so a value first found halfway through a task leaves the conversation
+// before it, and its cached prefix, as it went
+// (TestMaskedConversationKeepsItsCachedPrefix). Anything else (a user's
+// or an assistant's text, the instructions, the tools) is told in the
+// instructions: the end of Anthropic's system, the end of Chat's first
+// system (or developer) message or one of its own first, a part after
+// Gemini's systemInstruction's or one of its own. A value a person first
+// writes mid-conversation so changes the instructions once, and every
+// later turn is told the same. Responses' instructions are never changed
+// (Codex's base_instructions): a developer message of its own goes first
+// when the instructions or tools hold one, right before the earliest
+// user, system or developer message with one, or else after the earliest
+// item with one and the tool outputs beside it. On a later turn the same
+// message is the earliest, told the same, so the note never moves. A body
+// it can't read, or with no placeholder or no place for it, is returned
+// as it is; the edit is made in place in the bytes, the rest as the
+// client wrote it.
 func withPlaceholderNote(from provider.Protocol, body []byte) []byte {
 	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() || !redact.HasPlaceholder(string(body)) {
 		return body
@@ -100,32 +111,40 @@ func earliest(r gjson.Result) int {
 	return -1
 }
 
+// anyHolds says whether an element of the array r that ok picks holds a
+// placeholder.
+func anyHolds(r gjson.Result, ok func(gjson.Result) bool) bool {
+	for _, e := range r.Array() {
+		if ok(e) && holdsPlaceholder(e) {
+			return true
+		}
+	}
+	return false
+}
+
 func withNoteAnthropic(body []byte) []byte {
 	s := gjson.GetBytes(body, "system")
-	if holdsPlaceholder(s) || holdsPlaceholder(gjson.GetBytes(body, "tools")) {
-		switch {
-		case !s.Exists():
-			return withTopField(body, "system", noteQuoted(placeholderNote))
-		case s.Type == gjson.Null:
-			return spliced(body, s, noteQuoted(placeholderNote))
-		case s.Type == gjson.String:
-			return spliced(body, s, noteQuoted(withLine(s.String(), placeholderNote)))
-		case s.IsArray():
-			return appended(body, s, textPart("text"))
+	if !holdsPlaceholder(s) && !holdsPlaceholder(gjson.GetBytes(body, "tools")) {
+		i := earliest(gjson.GetBytes(body, "messages"))
+		if i < 0 {
+			return body
 		}
-		return body
+		// a tool's output, tool_result or a server tool's own
+		// (web_search_tool_result, mcp_tool_result…), is told after it
+		c := gjson.GetBytes(body, "messages."+strconv.Itoa(i)+".content")
+		if c.IsArray() && anyHolds(c, func(b gjson.Result) bool { return strings.HasSuffix(b.Get("type").String(), "tool_result") }) {
+			return appended(body, c, textPart("text"))
+		}
 	}
-	i := earliest(gjson.GetBytes(body, "messages"))
-	if i < 0 {
-		return body
-	}
-	c := gjson.GetBytes(body, "messages."+strconv.Itoa(i)+".content")
 	switch {
-	case c.Type == gjson.String:
-		blocks := noteJSON([]any{map[string]any{"type": "text", "text": c.String()}, map[string]any{"type": "text", "text": noteBlock}})
-		return spliced(body, c, blocks)
-	case c.IsArray():
-		return appended(body, c, textPart("text"))
+	case !s.Exists():
+		return withTopField(body, "system", noteQuoted(placeholderNote))
+	case s.Type == gjson.Null:
+		return spliced(body, s, noteQuoted(placeholderNote))
+	case s.Type == gjson.String:
+		return spliced(body, s, noteQuoted(withLine(s.String(), placeholderNote)))
+	case s.IsArray():
+		return appended(body, s, textPart("text"))
 	}
 	return body
 }
@@ -135,29 +154,37 @@ func withNoteChat(body []byte) []byte {
 	if !msgs.IsArray() {
 		return body
 	}
+	tools := holdsPlaceholder(gjson.GetBytes(body, "tools"))
 	i := earliest(msgs)
-	if holdsPlaceholder(gjson.GetBytes(body, "tools")) || i >= 0 && isSystemRole(msgs.Array()[i]) {
-		// the instructions: the first system message, or one of their own
-		i = -1
-		for j, m := range msgs.Array() {
-			if isSystemRole(m) {
-				i = j
-				break
-			}
-		}
-		if i < 0 {
-			return prepended(body, msgs, noteJSON(map[string]any{"role": "system", "content": placeholderNote}))
-		}
-	}
-	if i < 0 {
+	if i < 0 && !tools {
 		return body
 	}
+	if i >= 0 && !tools {
+		// a tool's output is told after what it has
+		if role := msgs.Array()[i].Get("role").String(); role == "tool" || role == "function" {
+			return withNoteOnChatMessage(body, i)
+		}
+	}
+	// the instructions: the first system message, or one of their own
+	for j, m := range msgs.Array() {
+		if isSystemRole(m) {
+			return withNoteOnChatMessage(body, j)
+		}
+	}
+	return prepended(body, msgs, noteJSON(map[string]any{"role": "system", "content": placeholderNote}))
+}
+
+// withNoteOnChatMessage is body with the note after the content of Chat
+// message i.
+func withNoteOnChatMessage(body []byte, i int) []byte {
 	c := gjson.GetBytes(body, "messages."+strconv.Itoa(i)+".content")
 	switch {
 	case c.Type == gjson.String:
 		return spliced(body, c, noteQuoted(withLine(c.String(), placeholderNote)))
 	case c.IsArray():
 		return appended(body, c, textPart("text"))
+	case c.Type == gjson.Null:
+		return spliced(body, c, noteQuoted(placeholderNote))
 	}
 	return body
 }
@@ -185,6 +212,16 @@ func withNoteResponses(body []byte) []byte {
 	if i < 0 {
 		return body
 	}
+	// a person's message is told right before it: what follows it is the
+	// model's to answer. An assistant's message or a call stays beside
+	// what it belongs with (a reasoning item before it), told after
+	if isSystemRole(items[i]) || items[i].Get("role").String() == "user" {
+		first := gjson.GetBytes(body, "input."+strconv.Itoa(i))
+		if !at(body, first) {
+			return body
+		}
+		return insertAt(body, first.Index, string(dev)+",")
+	}
 	// after the outputs beside it: a call's run of outputs stays whole
 	for i+1 < len(items) && strings.HasSuffix(items[i+1].Get("type").String(), "_call_output") {
 		i++
@@ -197,29 +234,34 @@ func withNoteResponses(body []byte) []byte {
 }
 
 func withNoteGemini(body []byte) []byte {
-	for _, key := range []string{"systemInstruction", "system_instruction"} {
-		si := gjson.GetBytes(body, key)
-		if !si.Exists() || si.Type == gjson.Null {
-			continue
+	key, si := "systemInstruction", gjson.Result{}
+	for _, k := range []string{"systemInstruction", "system_instruction"} {
+		if r := gjson.GetBytes(body, k); r.Exists() && (!si.Exists() || si.Type == gjson.Null) {
+			key, si = k, r
 		}
-		if !holdsPlaceholder(si) && !holdsPlaceholder(gjson.GetBytes(body, "tools")) {
-			break
+	}
+	if !holdsPlaceholder(si) && !holdsPlaceholder(gjson.GetBytes(body, "tools")) {
+		i := earliest(gjson.GetBytes(body, "contents"))
+		if i < 0 {
+			return body
 		}
-		if parts := gjson.GetBytes(body, key+".parts"); parts.IsArray() {
+		// a tool's output (functionResponse) is told after what it has
+		parts := gjson.GetBytes(body, "contents."+strconv.Itoa(i)+".parts")
+		if parts.IsArray() && anyHolds(parts, func(p gjson.Result) bool {
+			return p.Get("functionResponse").Exists() || p.Get("function_response").Exists()
+		}) {
 			return appended(body, parts, noteJSON(map[string]any{"text": noteBlock}))
 		}
-		return body
 	}
-	text := noteJSON(map[string]any{"text": noteBlock})
-	if holdsPlaceholder(gjson.GetBytes(body, "tools")) {
-		return withTopField(body, "systemInstruction", noteJSON(map[string]any{"parts": []any{map[string]any{"text": placeholderNote}}}))
+	own := noteJSON(map[string]any{"parts": []any{map[string]any{"text": placeholderNote}}})
+	switch {
+	case !si.Exists():
+		return withTopField(body, key, own)
+	case si.Type == gjson.Null:
+		return spliced(body, si, own)
 	}
-	i := earliest(gjson.GetBytes(body, "contents"))
-	if i < 0 {
-		return body
-	}
-	if parts := gjson.GetBytes(body, "contents."+strconv.Itoa(i)+".parts"); parts.IsArray() {
-		return appended(body, parts, text)
+	if parts := gjson.GetBytes(body, key+".parts"); parts.IsArray() {
+		return appended(body, parts, noteJSON(map[string]any{"text": noteBlock}))
 	}
 	return body
 }
