@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"strconv"
 )
@@ -21,6 +20,15 @@ type tensor struct {
 	dims  []int64
 	dtype int
 	raw   []byte
+	// mapped: raw is a slice of a read-only mapping of the file, which
+	// stays; else of the file read onto the heap whole, or made here
+	mapped bool
+}
+
+// extFile is an external data file, read once for all its tensors.
+type extFile struct {
+	b      []byte
+	mapped bool
 }
 
 const (
@@ -34,7 +42,7 @@ const (
 // readONNX reads the initializers of the model at path, the ones kept in
 // an external data file (beside it) too.
 func readONNX(path string) (map[string]*tensor, error) {
-	b, err := os.ReadFile(path)
+	b, isMapped, err := readMapped(path)
 	if err != nil {
 		return nil, err
 	}
@@ -52,12 +60,12 @@ func readONNX(path string) (map[string]*tensor, error) {
 		return nil, errors.New("no graph")
 	}
 	out := map[string]*tensor{}
-	ext := map[string][]byte{}
+	ext := map[string]extFile{}
 	err = fields(graph, func(num int, wire int, v uint64, data []byte) error {
 		if num != 5 || wire != 2 { // GraphProto.initializer
 			return nil
 		}
-		name, t, err := readTensor(data, filepath.Dir(path), ext)
+		name, t, err := readTensor(data, isMapped, filepath.Dir(path), ext)
 		if err != nil {
 			return fmt.Errorf("initializer %q: %w", name, err)
 		}
@@ -67,7 +75,7 @@ func readONNX(path string) (map[string]*tensor, error) {
 	return out, err
 }
 
-func readTensor(b []byte, dir string, ext map[string][]byte) (string, *tensor, error) {
+func readTensor(b []byte, isMapped bool, dir string, ext map[string]extFile) (string, *tensor, error) {
 	t := &tensor{}
 	var name, location string
 	var offset, length int64 = 0, -1
@@ -139,22 +147,24 @@ func readTensor(b []byte, dir string, ext map[string][]byte) (string, *tensor, e
 		if location != filepath.Base(location) {
 			return name, nil, fmt.Errorf("external data at %q", location)
 		}
-		data, ok := ext[location]
+		e, ok := ext[location]
 		if !ok {
-			data, err = os.ReadFile(filepath.Join(dir, location))
+			e.b, e.mapped, err = readMapped(filepath.Join(dir, location))
 			if err != nil {
 				return name, nil, err
 			}
-			ext[location] = data
+			ext[location] = e
 		}
+		data := e.b
 		if length < 0 {
 			length = n * size
 		}
 		if offset < 0 || offset+length > int64(len(data)) {
 			return name, nil, errors.New("external data out of range")
 		}
-		t.raw = data[offset : offset+length]
+		t.raw, t.mapped = data[offset:offset+length], e.mapped
 	case t.raw != nil:
+		t.mapped = isMapped
 	case floats != nil:
 		t.raw = make([]byte, 4*len(floats))
 		for i, f := range floats {

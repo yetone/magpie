@@ -137,7 +137,8 @@ func loadEmbedNet(path string) (*net, error) {
 		for c := range sc {
 			sc[c], zp[c] = s, int32(z.raw[0])
 		}
-		// raw is a slice of the file read whole; the table is most of it
+		// raw is a slice of the file, mapped where it can be (readMapped),
+		// else read whole: the table is most of it
 		return q.raw, sc, zp
 	}
 	emb := func(name string, rows int64) []float32 {
@@ -177,17 +178,9 @@ func loadEmbedNet(path string) (*net, error) {
 			}
 			n += int(q.dims[1])
 		}
-		m := qmat{k: int(k), n: n, w: make([]int8, int(k)*n), scale: scales, zp: zps, sum: make([]int32, n)}
-		c := 0
+		m := qmat{k: int(k), n: n, scale: scales, zp: zps}
 		for _, q := range parts {
-			pn := int(q.dims[1])
-			for pc := 0; pc < pn; pc, c = pc+1, c+1 {
-				for r := 0; r < m.k; r++ {
-					v := int8(q.raw[r*pn+pc])
-					m.w[c*m.k+r] = v
-					m.sum[c] += int32(v)
-				}
-			}
+			m.src = append(m.src, q.raw)
 		}
 		return m
 	}
@@ -231,5 +224,6 @@ func loadEmbedNet(path string) (*net, error) {
 	if missing != nil {
 		return nil, missing
 	}
+	fillMats(path+".prep", nt.mats())
 	return nt, nil
 }

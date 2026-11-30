@@ -31,6 +31,9 @@ type qmat struct {
 	scale []float32
 	zp    []int32
 	sum   []int32 // each column's sum of w
+	// src is w as the model has it, [k, n_i] by row, until fillMats
+	// lays it out
+	src [][]byte
 }
 
 type layer struct {
@@ -109,8 +112,12 @@ func loadNet(path string) (*net, error) {
 		for c := range zp {
 			zp[c] = int32(z.raw[c])
 		}
-		// a copy: raw is a slice of the whole data file, which is let go
-		return slices.Clone(q.raw), s.floats(), zp
+		word := q.raw
+		if !q.mapped {
+			// a copy: raw is a slice of the whole data file, let go after
+			word = slices.Clone(word)
+		}
+		return word, s.floats(), zp
 	}
 	emb := func(name string, rows int64) []float32 {
 		q, sc, zp := embQ(name, rows)
@@ -135,14 +142,9 @@ func loadNet(path string) (*net, error) {
 		if missing != nil {
 			return qmat{}
 		}
-		m := qmat{k: int(k), n: int(n), w: make([]int8, k*n), scale: s.floats(), zp: make([]int32, n), sum: make([]int32, n)}
-		for c := 0; c < m.n; c++ {
+		m := qmat{k: int(k), n: int(n), scale: s.floats(), zp: make([]int32, n), src: [][]byte{q.raw}}
+		for c := range m.zp {
 			m.zp[c] = int32(int8(z.raw[c]))
-			for r := 0; r < m.k; r++ {
-				v := int8(q.raw[r*m.n+c])
-				m.w[c*m.k+r] = v
-				m.sum[c] += int32(v)
-			}
 		}
 		return m
 	}
@@ -181,6 +183,7 @@ func loadNet(path string) (*net, error) {
 	if missing != nil {
 		return nil, missing
 	}
+	fillMats(path+".prep", nt.mats())
 	return nt, nil
 }
 
