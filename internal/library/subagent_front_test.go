@@ -181,7 +181,7 @@ func TestSubagentImportKeepsClaudeFront(t *testing.T) {
 	write(t, filepath.Join(dir, "writer.md"), "---\nname: writer\ndescription: Writes docs\nmodel: gpt-5.5\n---\nWrite them.\n")
 	ok(t)(ImportSubagents(dir, nil, []string{"claude", "opencode", "gemini"}))
 	c := read(t, filepath.Join(h, ".claude", "agents", "reviewer.md"))
-	want := "---\nname: \"reviewer\"\ndescription: \"Reviews code\"\ntools: Read, Grep\nmodel: opus\ncolor: purple\n---\n\nReview it.\n"
+	want := "---\nname: \"reviewer\"\ndescription: \"Reviews code\"\nmodel: opus\ntools: Read, Grep\ncolor: purple\n---\n\nReview it.\n"
 	if c != want {
 		t.Errorf("Claude Code's:\n%s\nwant:\n%s", c, want)
 	}
@@ -192,6 +192,83 @@ func TestSubagentImportKeepsClaudeFront(t *testing.T) {
 	}
 	if s := read(t, filepath.Join(h, ".claude", "agents", "writer.md")); strings.Contains(s, "model:") {
 		t.Errorf("a model Claude Code has no alias for:\n%s", s)
+	}
+}
+
+// The model an imported file's front matter names is the subagent's
+// model, the one the page's picker shows and sets: the picker said
+// "Picked by the agent" beside a front matter's `model: sonnet`, two
+// sources for one value. Picked on the page, it is what Claude Code's
+// file says; each agent is given it only where it runs it, so Codex never
+// gets Claude Code's alias. A library kept before (the model in its front
+// matter, hashed there) reads the same, and is still the import's; a
+// model picked on the page is an edit an import leaves alone.
+func TestSubagentFrontModelIsTheModel(t *testing.T) {
+	h := sandbox(t)
+	write(t, filepath.Join(h, ".config", "opencode", "opencode.json"), "{}\n")
+	dir := filepath.Join(h, "src")
+	src := "---\nname: reviewer\ndescription: Reviews code\nmodel: sonnet\ncolor: purple\n---\nReview it.\n"
+	write(t, filepath.Join(dir, "reviewer.md"), src)
+	ok(t)(ImportSubagents(dir, nil, []string{"claude", "codex"}))
+	claude := filepath.Join(h, ".claude", "agents", "reviewer.md")
+	codex := filepath.Join(h, ".codex", "agents", "reviewer.toml")
+	s := *loaded(t).subagent("reviewer")
+	if s.Model != "sonnet" || slices.ContainsFunc(s.Front, func(e SubagentFront) bool { return e.Key == "model" }) {
+		t.Fatalf("the page's model %q, front matter %+v", s.Model, s.Front)
+	}
+	if c := read(t, claude); !strings.Contains(c, "\nmodel: sonnet\n") || strings.Count(c, "model:") != 1 {
+		t.Errorf("Claude Code's:\n%s", c)
+	}
+	if r := read(t, codex); strings.Contains(r, "model") {
+		t.Errorf("Codex was given Claude Code's alias:\n%s", r)
+	}
+
+	// picked on the page: the same edit as the front matter's model
+	s.Model = "haiku"
+	ok(t)(SaveSubagent("reviewer", s))
+	if c := read(t, claude); !strings.Contains(c, "\nmodel: haiku\n") || strings.Count(c, "model:") != 1 || !strings.Contains(c, "\ncolor: purple\n") {
+		t.Errorf("picked haiku, Claude Code's:\n%s", c)
+	}
+	if v, err := Read(nil); err != nil {
+		t.Fatal(err)
+	} else if len(v.Subagents[0].FrontLeft) != 0 {
+		t.Errorf("not written: %v", v.Subagents[0].FrontLeft)
+	}
+	// and one Codex runs, Codex's, never Claude Code's
+	s.Model = "group/review"
+	ok(t)(SaveSubagent("reviewer", s))
+	if c := read(t, claude); strings.Contains(c, "model:") {
+		t.Errorf("Claude Code was given Codex's model:\n%s", c)
+	}
+	if r := read(t, codex); !strings.Contains(r, "model = 'group/review'") && !strings.Contains(r, `model = "group/review"`) {
+		t.Errorf("Codex's:\n%s", r)
+	}
+	// a picked model is an edit: importing again leaves it
+	if c := probeSubagents(t, dir).Candidates[0]; c.State != "edited" {
+		t.Errorf("after a pick: %+v", c)
+	}
+
+	// kept before: the model in the front matter, hashed there
+	ok(t)(change(func(l *Library) error {
+		s := l.subagent("reviewer")
+		s.Model, s.Shape = "", "claude"
+		s.Front = []SubagentFront{{Key: "model", YAML: "model: sonnet"}, {Key: "color", YAML: "color: purple"}}
+		s.FromHash = importHash(s)
+		return nil
+	}))
+	if s := loaded(t).subagent("reviewer"); s.Model != "sonnet" || len(s.Front) != 1 {
+		t.Errorf("kept before, read: %q %+v", s.Model, s.Front)
+	}
+	if c := probeSubagents(t, dir).Candidates[0]; c.State != "have" {
+		t.Errorf("kept before: %+v", c)
+	}
+	write(t, filepath.Join(dir, "reviewer.md"), strings.Replace(src, "sonnet", "opus", 1))
+	if c := probeSubagents(t, dir).Candidates[0]; c.State != "update" {
+		t.Errorf("kept before, the repository's model changed: %+v", c)
+	}
+	ok(t)(ImportSubagents(dir, nil, nil))
+	if s := loaded(t).subagent("reviewer"); s.Model != "opus" {
+		t.Errorf("updated: %q", s.Model)
 	}
 }
 

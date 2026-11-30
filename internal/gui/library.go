@@ -1055,7 +1055,10 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.RemovePlugin(in.Name)
 		case "subagents/save":
 			if in.FrontText != nil {
-				in.Subagent.Front, err = library.SubagentFrontOf(*in.FrontText, in.Subagent.Shape)
+				// a model typed there is the one the picker sets
+				if in.Subagent.Front, err = library.SubagentFrontOf(*in.FrontText, in.Subagent.Shape); err == nil {
+					in.Subagent.TakeFrontModel()
+				}
 			}
 			if err == nil {
 				err = codexSubagentEffort(in.Subagent)

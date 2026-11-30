@@ -8,6 +8,10 @@
 // Save posts the text and its agent only when they changed. Chromium and
 // WebKit, 1100px and 390px, in en, zh, zh-TW, ja and de; nothing runs off
 // the page sideways. No backend: the API is faked here.
+// Its model is the model picker's, never a line of the box: the picker
+// said "Picked by the agent" beside `model: sonnet`. One typed in the box
+// is the picker's once saved (library's liftModel), and the hint names a
+// ticked agent that can't run it.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -23,7 +27,7 @@ const lib = (subagents, result) => ({
   agents: [agent("claude", "Claude Code"), agent("opencode", "OpenCode")],
   instructions: { agents: [] }, servers: [], skills: [], foundServers: [], projects: [], foundSkills: [], problems: [],
   hooks: [], hookAgents: [], subagents,
-  subagentAgents: [{ id: "claude", dir: `${HOME}/.claude/agents`, skills: true, mcp: true, effort: true }, { id: "opencode", dir: `${HOME}/.config/opencode/agents` }],
+  subagentAgents: [{ id: "claude", dir: `${HOME}/.claude/agents`, skills: true, mcp: true, model: true, effort: true }, { id: "opencode", dir: `${HOME}/.config/opencode/agents`, model: true }],
   ...(result ? { result } : {}),
 });
 // a key never written into an agent's file, as library.frontGrants says
@@ -38,7 +42,12 @@ const frontOf = (text) => {
   }
   return out;
 };
-const withFront = (s, front, shape) => ({ ...s, front, shape: front.length ? shape : undefined, frontLeft: front.map((e) => e.key).filter((k) => GRANTS.includes(k)) });
+// a model the front matter names is the subagent's (library's liftModel)
+const withFront = (s, front, shape) => {
+  const m = front.find((e) => e.key === "model");
+  if (m) { s = { ...s, model: m.yaml.replace(/^model:\s*/, "") }; front = front.filter((e) => e !== m); }
+  return { ...s, front, shape: front.length ? shape : undefined, frontLeft: front.map((e) => e.key).filter((k) => GRANTS.includes(k)) };
+};
 const HOOKS = "hooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: say done";
 const sub = (name, agents) => ({ name, description: name + " helps", prompt: "Help.", skills: [], mcp: [], agents, path: `${HOME}/.magpie/library/subagents/${name}.md` });
 
@@ -148,12 +157,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
         const more = ed.locator(".lib-subagentmore"), box = ed.locator(".lib-subagentfrontin"), shape = ed.locator(".lib-subagentshape"), left = ed.locator(".lib-subagentfront-left");
 
-        // imported with front matter: Advanced is open over it, each key as written
+        const model = ed.locator(".lib-subagentmodel"), modelHint = ed.locator(".lib-subagenthint-model");
+        // imported with front matter: Advanced is open over it, each key as
+        // written but its model, which is the picker's
         await open("reviewer");
+        assert.equal((await model.textContent()).trim(), "opus", "the picker beside the front matter's model");
+        assert.equal((await modelHint.textContent()).trim(), "");
         assert.equal(await page.locator("#modal select").count(), 0, "a native <select>");
         assert.equal(await more.evaluate((d) => d.open), true, "Advanced folded over the front matter");
         assert.equal((await more.locator(".lib-subagentfront").evaluate((e) => e.parentElement.previousElementSibling.textContent)).trim(), w("Front matter"));
-        assert.equal(await box.inputValue(), "tools: Read, Grep\nmodel: opus\n" + HOOKS);
+        assert.equal(await box.inputValue(), "tools: Read, Grep\n" + HOOKS);
         assert.equal((await shape.textContent()).trim(), "Claude Code");
         assert.equal((await left.textContent()).trim(), w("Not written into the agents' files: {keys}", { keys: "hooks" }));
         assert.equal(await left.isVisible(), true);
@@ -178,15 +191,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#status").filter({ hasText: w("Not written into the agents' files: {keys}", { keys: "permissionMode" }) }).waitFor();
         assert.equal((await page.locator("#status").textContent()).includes(w("{name} saved", { name: "reviewer" })), true);
 
-        // opened again with it; a save that leaves it alone sends none
+        // opened again with it, the model typed in the box now the
+        // picker's; a save that leaves it alone sends none
         await open("reviewer");
-        assert.equal(await box.inputValue(), "tools: Read, Grep\nmodel: sonnet\npermissionMode: bypassPermissions");
+        assert.equal(await box.inputValue(), "tools: Read, Grep\npermissionMode: bypassPermissions");
+        assert.equal((await model.textContent()).trim(), "sonnet");
         assert.equal((await left.textContent()).trim(), w("Not written into the agents' files: {keys}", { keys: "permissionMode" }));
         await ed.locator(".lib-subagentdescin").fill("Reviews twice");
         const kept = await save();
         assert.equal("frontText" in kept.body, false, "front matter sent untouched");
         assert.equal("shape" in kept.body.subagent, false);
         assert.equal(kept.body.subagent.description, "Reviews twice");
+        assert.equal(kept.body.subagent.model, "sonnet");
 
         // none yet: Advanced folded, the box empty; typed for OpenCode
         await open("planner");
@@ -196,7 +212,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await settled(page);
         assert.equal(await box.inputValue(), "");
         assert.equal(await left.count(), 0);
-        await box.fill("mode: subagent\ntemperature: 0.2");
+        await box.fill("mode: subagent\nmodel: sonnet\ntemperature: 0.2");
         await pick(shape);
         await menu.waitFor();
         await menu.locator(".pm-item").nth(1).click();
@@ -204,10 +220,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await shape.textContent()).trim(), "OpenCode");
         assert.deepEqual(await sideways(page), [], "sideways with typed front matter");
         const typed = await save();
-        assert.equal(typed.body.frontText, "mode: subagent\ntemperature: 0.2");
+        assert.equal(typed.body.frontText, "mode: subagent\nmodel: sonnet\ntemperature: 0.2");
         assert.equal(typed.body.subagent.shape, "opencode");
         await page.locator("#status").filter({ hasText: w("{name} saved", { name: "planner" }) }).waitFor();
         assert.equal((await page.locator("#status").textContent()).trim(), w("{name} saved", { name: "planner" }), "nothing left out, nothing said");
+
+        // Claude Code's alias, which OpenCode can't run: the hint says so
+        await open("planner");
+        assert.equal(await box.inputValue(), "mode: subagent\ntemperature: 0.2");
+        assert.equal((await model.textContent()).trim(), "sonnet");
+        assert.equal((await modelHint.textContent()).trim(), w("Not set for {agents}: theirs runs on the model the agent picks", { agents: "OpenCode" }));
+        await page.keyboard.press("Escape");
+        await ed.waitFor({ state: "detached" });
 
         // cleared: sent empty, and the line goes
         await open("reviewer");

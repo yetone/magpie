@@ -27,9 +27,9 @@ import (
 // as a file of that agent's own, in its own folder and shape (each read
 // from the agent's source or binary):
 //
-//	Claude Code     <claude dir>/agents/<name>.md      name, description, skills, mcpServers, effort; the prompt below
+//	Claude Code     <claude dir>/agents/<name>.md      name, description, model, skills, mcpServers, effort; the prompt below
 //	Codex           <codex home>/agents/<name>.toml    name, description, model, model_reasoning_effort, developer_instructions
-//	OpenCode        <config>/agents/<name>.md          description, mode: subagent; named by its file
+//	OpenCode        <config>/agents/<name>.md          description, mode: subagent, model; named by its file
 //	Gemini CLI      ~/.gemini/agents/<name>.md         name, description
 //	Qwen Code       <qwen home>/agents/<name>.md       name, description
 //	Factory Droid   ~/.factory/droids/<name>.md        name, description, mcpServers
@@ -39,13 +39,17 @@ import (
 //
 // Only Claude Code takes a subagent's skills, and only Claude Code and
 // Droid its servers by name; every other agent's subagents use whatever
-// the agent has (the page says so). Only Codex is given a subagent's
-// model (luckymanjc on Discord): its role file is a config layer whose
-// model is laid over the one the lead names in spawn_agent
-// (codex-rs core/src/agent/child_config.rs, apply_spawn_agent_role after
+// the agent has (the page says so). Codex is given a subagent's model
+// (luckymanjc on Discord): its role file is a config layer whose model is
+// laid over the one the lead names in spawn_agent (codex-rs
+// core/src/agent/child_config.rs, apply_spawn_agent_role after
 // apply_requested_spawn_agent_model_overrides), so the subagent's
-// requests carry it. Every other agent's subagent runs on the model that
-// agent picks for it (the page says so). A subagent's reasoning effort
+// requests carry it. Claude Code and OpenCode are given it too, where
+// they can run it (codexModelOK, claudeModelOK, openCodeModelOK): it is
+// the model an imported file's front matter named as well, one value for
+// the page's picker and the file (liftModel). Every other agent's
+// subagent runs on the model that agent picks for it (the page says so).
+// A subagent's reasoning effort
 // (xuanbo1889245 on X) goes to Claude Code, as its agent file's effort
 // (low, medium, high, xhigh, max or a number, in its agent frontmatter
 // schema), and to Codex, as the role's model_reasoning_effort, which
@@ -190,6 +194,9 @@ func subagentSpecOf(t *Target) (*subagentSpec, string) {
 	case "claude":
 		sp = md(at(claude, "agents"), func(s *Subagent, skills, mcp []string) [][2]string {
 			kv := plain(s, nil, nil)
+			if claudeModelOK(s.Model) {
+				kv = append(kv, [2]string{"model", modelYAML(s.Model)})
+			}
 			if len(skills) > 0 {
 				kv = append(kv, [2]string{"skills", yamlList(skills)})
 			}
@@ -208,11 +215,9 @@ func subagentSpecOf(t *Target) (*subagentSpec, string) {
 				kv = append(kv, [2]string{"disallowedTools", yamlList(s.deny)})
 			}
 			// the rest of a Claude Code file it was imported from
-			return withFront(kv, s.frontFor("claude"), func(e SubagentFront) bool {
-				return e.Key != "model" || claudeModelOK(e)
-			})
+			return withFront(kv, s.frontFor("claude"))
 		})
-		sp.skills, sp.mcp, sp.effort, sp.tools = true, true, true, true
+		sp.skills, sp.mcp, sp.model, sp.effort, sp.tools = true, true, true, true, true
 	case "codex":
 		sp = &subagentSpec{dir: at(codex, "agents"), ext: ".toml", render: codexRole, model: true, effort: true}
 	case "opencode":
@@ -227,10 +232,12 @@ func subagentSpecOf(t *Target) (*subagentSpec, string) {
 				}
 			}
 			kv := [][2]string{{"description", yamlStr(s.Description)}, {"mode", mode}}
-			return withFront(kv, front, func(e SubagentFront) bool {
-				return e.Key != "model" || openCodeModelOK(e, has)
-			})
+			if openCodeModelOK(s.Model, has) {
+				kv = append(kv, [2]string{"model", modelYAML(s.Model)})
+			}
+			return withFront(kv, front)
 		})
+		sp.model = true
 	case "gemini":
 		sp = md(at(h, ".gemini", "agents"), plain)
 	case "qwen":
@@ -299,15 +306,20 @@ func frontmatter(kv [][2]string, body string) []byte {
 // ConfigToml), and its model is put over the lead's pick
 // (AgentRoleOverrides in core/src/agent/role.rs), as is its
 // model_reasoning_effort. A subagent with no model or effort is written
-// as it was before there was one.
+// as it was before there was one, as is one whose model Codex can't run
+// (codexModelOK).
 func codexRole(s *Subagent, _, _ []string) []byte {
+	model := s.Model
+	if !codexModelOK(model) {
+		model = ""
+	}
 	b, _ := toml.Marshal(struct {
 		Name                  string `toml:"name"`
 		Description           string `toml:"description"`
 		Model                 string `toml:"model,omitempty"`
 		Effort                string `toml:"model_reasoning_effort,omitempty"`
 		DeveloperInstructions string `toml:"developer_instructions,multiline"`
-	}{s.Name, s.Description, s.Model, s.Effort, strings.TrimRight(s.Prompt, "\n") + "\n"})
+	}{s.Name, s.Description, model, s.Effort, strings.TrimRight(s.Prompt, "\n") + "\n"})
 	return b
 }
 
@@ -533,9 +545,13 @@ func SaveSubagent(old string, s Subagent) (*Result, error) {
 	s.Prompt = strings.TrimRight(strings.ReplaceAll(s.Prompt, "\r\n", "\n"), " \n\t")
 	s.Model = strings.TrimSpace(s.Model)
 	s.Effort = strings.ToLower(strings.TrimSpace(s.Effort))
-	// front matter cleared on the page: none, for no agent
-	if s.Front != nil && len(s.Front) == 0 {
-		s.Shape = ""
+	// front matter cleared on the page: none, for no agent; a model it
+	// names is the subagent's
+	if s.Front != nil {
+		s.TakeFrontModel()
+		if len(s.Front) == 0 {
+			s.Shape = ""
+		}
 	}
 	if err := s.check(); err != nil {
 		return nil, err

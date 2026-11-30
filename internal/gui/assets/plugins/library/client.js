@@ -6061,6 +6061,19 @@ magpie.plugin("library", (ctx) => {
   };
   // the agents of all that take what s binds, by kind: who can't bind them
   const unbound = (all, ids, kind) => all.filter((a) => ids.includes(a.id) && !subagentBlocked(a) && !subagentAgentOf(a.id)[kind]);
+  // whether an agent of kind runs model id, as its file is given it
+  // (library's claudeModelOK, codexModelOK, openCodeModelOK; which
+  // providers an OpenCode has is read where it is written)
+  const claudeModel = (id) => ["opus", "sonnet", "haiku", "fable", "inherit"].includes(id) || id.startsWith("claude-");
+  function modelRuns(kind, id) {
+    const [p, m] = id.includes("/") ? [id.slice(0, id.indexOf("/")), id.slice(id.indexOf("/") + 1)] : ["", ""];
+    if (kind === "claude") return claudeModel(id);
+    if (kind === "opencode") return !!(p && m);
+    if (kind === "codex") return !claudeModel(id) && (!id.includes("/") || !!(p && m) && (p === "group" || (lib.subagentModels || []).some((x) => x.id.startsWith(p + "/"))));
+    return false;
+  }
+  // the agents of all that ids ticks that won't run model on their own file
+  const modelUnbound = (all, ids, model) => all.filter((a) => ids.includes(a.id) && !subagentBlocked(a) && !(subagentAgentOf(a.id).model && modelRuns(a.id.split("@")[0], model)));
   // the name of a model a subagent may run on, its id when it is no longer one
   const subagentModelName = (id) => (lib.subagentModels || []).find((m) => m.id === id)?.name || id;
   function subagentLine(s) {
@@ -6101,7 +6114,7 @@ magpie.plugin("library", (ctx) => {
     // binds something that an agent it is given to can't
     const given = (kind) => [...new Set(subs.filter((s) => s[kind]?.length).flatMap((s) => unbound(all, s.agents || [], kind)))];
     const noSkills = given("skills"), noMCP = given("mcp");
-    const noModel = [...new Set(subs.filter((s) => s.model).flatMap((s) => unbound(all, s.agents || [], "model")))];
+    const noModel = [...new Set(subs.filter((s) => s.model).flatMap((s) => modelUnbound(all, s.agents || [], s.model)))];
     if (noSkills.length) body.append(el("p", "lib-aside lib-subagents-noskills", t("{agents} can't bind skills to a subagent: theirs gets its prompt, and every skill the agent has.", { agents: noSkills.map((a) => a.name).join(", ") })));
     if (noMCP.length) body.append(el("p", "lib-aside lib-subagents-nomcp", t("{agents} can't bind MCP servers to a subagent: theirs gets its prompt, and every server the agent has.", { agents: noMCP.map((a) => a.name).join(", ") })));
     if (noModel.length) body.append(el("p", "lib-aside lib-subagents-nomodel", t("{agents} can't be given a subagent's model: theirs runs on the model the agent picks.", { agents: noModel.map((a) => a.name).join(", ") })));
@@ -6262,9 +6275,10 @@ magpie.plugin("library", (ctx) => {
   }
 
   // the model a subagent runs on, in the model picker: the agent's pick
-  // ("") or one of the models and routing groups Codex lists, the one
-  // agent whose subagent file takes a model; one set before that Codex no
-  // longer lists stays, as the picker's current value
+  // ("") or one of the models and routing groups Codex lists; one its
+  // front matter named (Claude Code's sonnet, an OpenCode provider's) or
+  // one Codex no longer lists stays, as the picker's current value. It is
+  // the front matter's model too, one value (library's liftModel)
   function modelPick(d, changed) {
     const b = modelButton("lib-menu lib-subagentmodel", { value: d.model || "", models: lib.subagentModels || [],
       name: d.model ? subagentModelName(d.model) : t("Picked by the agent"),
@@ -6407,7 +6421,7 @@ magpie.plugin("library", (ctx) => {
       mcpHint.textContent = !lib.servers.length ? t("The library has no MCP servers yet") : mc.length ? t("Not bound for {agents}: theirs uses every server the agent has", { agents: mc.map((a) => a.name).join(", ") }) : "";
       // who runs it on the model set, and who doesn't: Codex's subagent
       // model on the Agents page takes the place of every subagent's
-      const mo = unbound(all, d.agents, "model");
+      const mo = modelUnbound(all, d.agents, d.model);
       const held = d.model && lib.codexSubagentModel && d.agents.includes("codex");
       modelHint.textContent = !d.model ? t("Each agent runs it on the model it picks for a subagent") : [
         mo.length ? t("Not set for {agents}: theirs runs on the model the agent picks", { agents: mo.map((a) => a.name).join(", ") }) : "",

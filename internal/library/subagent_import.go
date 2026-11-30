@@ -156,7 +156,7 @@ func ImportSubagents(input string, paths, agents []string) (*Result, error) {
 				done.Kept = append(done.Kept, name)
 			case "update":
 				s := l.subagent(name)
-				s.Description, s.Prompt, s.Front, s.Shape = c.s.Description, c.s.Prompt, c.s.Front, c.s.Shape
+				s.Description, s.Prompt, s.Model, s.Front, s.Shape = c.s.Description, c.s.Prompt, c.s.Model, c.s.Front, c.s.Shape
 				s.From, s.FromHash = c.s.From.clone(), c.s.FromHash
 				done.Updated = append(done.Updated, name)
 			default:
@@ -390,8 +390,10 @@ func readSubagentAt(f string) (*Subagent, string) {
 		Agents:      []string{},
 	}
 	if shape := subagentShape(front, f); shape != "" {
-		if s.Front = frontOf(b, shape); len(s.Front) > 0 {
-			s.Shape = shape
+		s.Front, s.Shape = frontOf(b, shape), shape
+		s.liftModel(false)
+		if len(s.Front) == 0 {
+			s.Front, s.Shape = nil, ""
 		}
 	}
 	if len(s.Name) < 2 {
@@ -405,7 +407,8 @@ func readSubagentAt(f string) (*Subagent, string) {
 
 // importHash is what a subagent says, as it came from its file. One with
 // no front matter kept hashes as it did before there was any, so one
-// imported then is updated by importing it again.
+// imported then is updated by importing it again; one with no model as
+// it did before its front matter's model was its Model (liftModels).
 func importHash(s *Subagent) string {
 	said := s.Description + "\x00" + s.Prompt
 	if len(s.Front) > 0 {
@@ -413,6 +416,9 @@ func importHash(s *Subagent) string {
 		for _, e := range s.Front {
 			said += "\x00" + e.YAML
 		}
+	}
+	if s.Model != "" {
+		said += "\x00model\x00" + s.Model
 	}
 	h := sha256.Sum256([]byte(said))
 	return hex.EncodeToString(h[:8])
@@ -472,6 +478,19 @@ func (l *Library) markSubagents(p *SubagentProbe) {
 		taken[name] = true
 		if name != c.Name {
 			c.As = name
+		}
+	}
+}
+
+// liftModels makes the model each subagent's front matter names its Model
+// (liftModel), for a library kept before it was: one imported then whose
+// front matter or model the page hasn't changed is still the import's,
+// and is updated by importing it again.
+func (l *Library) liftModels() {
+	for _, s := range l.Subagents {
+		was := importHash(s)
+		if s.liftModel(false) && s.FromHash != "" && s.FromHash == was {
+			s.FromHash = importHash(s)
 		}
 	}
 }

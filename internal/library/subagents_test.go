@@ -249,7 +249,7 @@ func TestSubagentModelGoesToCodex(t *testing.T) {
 		t.Errorf("view's model: %q", v.Subagents[0].Model)
 	}
 	for _, av := range v.SubagentAgents {
-		if av.Model != (av.ID == "codex") {
+		if av.Model != (av.ID == "codex" || av.ID == "claude" || av.ID == "opencode") {
 			t.Errorf("agent view %+v", av)
 		}
 	}

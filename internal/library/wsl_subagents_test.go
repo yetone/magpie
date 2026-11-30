@@ -32,7 +32,7 @@ func TestWSLSubagents(t *testing.T) {
 		}
 	}
 	got := wslSubagentAgents(t)
-	if a := got[wslClaude]; a.No != "" || a.Dir != filepath.Join(h, ".claude", "agents") || !a.Skills || !a.MCP || !a.Effort || a.Model || !a.WSL || a.Asleep != "" {
+	if a := got[wslClaude]; a.No != "" || a.Dir != filepath.Join(h, ".claude", "agents") || !a.Skills || !a.MCP || !a.Effort || !a.Model || !a.WSL || a.Asleep != "" {
 		t.Errorf("Claude Code in WSL on the page: %+v", a)
 	}
 	if a := got[wslCodex]; a.No != "" || a.Dir != filepath.Join(h, ".codex", "agents") || !a.Model || !a.Effort {

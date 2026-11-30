@@ -289,6 +289,7 @@ func load() (*Library, error) {
 	l.healPluginRefs() // a plugin's parts that still name its variables (plugin_env.go)
 	l.strayPiBack()    // a project's Pi sources v0.1.4702 read as "package" and "extension" (project_shapes.go)
 	l.leaveUsersOut()  // a token typed as an address's user name (skill_from.go, #8178)
+	l.liftModels()     // a subagent's model its front matter named (subagent_import.go)
 	return l, nil
 }
 

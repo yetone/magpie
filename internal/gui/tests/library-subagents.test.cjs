@@ -44,11 +44,11 @@ const WSL = "claude@wsl:Ubuntu";
 // a subagent can't be given to there (subagentSpecOf)
 const UNREACHED = "~/.claude in WSL Ubuntu is a link magpie couldn't follow (readlink -f there failed), so nothing is written through it; check where it points from a shell there";
 const SUB_AGENTS = [
-  { id: "claude", dir: `${HOME}/.claude/agents`, skills: true, mcp: true },
+  { id: "claude", dir: `${HOME}/.claude/agents`, skills: true, mcp: true, model: true },
   { id: "codex", dir: `${HOME}/.codex/agents`, model: true },
   { id: "cursor", dir: `${HOME}/.cursor/agents` },
   { id: "droid", dir: `${HOME}/.factory/droids`, mcp: true },
-  { id: "opencode", dir: `${HOME}/.config/opencode/agents` },
+  { id: "opencode", dir: `${HOME}/.config/opencode/agents`, model: true },
   { id: WSL, wsl: true, no: UNREACHED },
 ];
 const MODELS = [{ id: "openai/gpt-6-sol", name: "GPT-6 Sol", note: "OpenAI", provider: "openai", providerName: "OpenAI" }, { id: "group/review", name: "review", group: true }];
