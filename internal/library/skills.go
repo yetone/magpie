@@ -2957,6 +2957,11 @@ func canPutBack(s *Skill) bool {
 	if s == nil || s.Home == nil || len(s.Home.Entries) == 0 && s.Home.Dir == "" {
 		return false
 	}
+	// linked in from a folder that is gone (#7226): the agents would be
+	// given links back to nothing
+	if sourceGone(s.Name) {
+		return false
+	}
 	return linked(skillDir(s.Name)) || s.Home.Dir != ""
 }
 

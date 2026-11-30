@@ -102,3 +102,28 @@ func TestSourceGoneKinds(t *testing.T) {
 		t.Errorf("the library's link was taken away: %v", err)
 	}
 }
+
+// Taking out a skill whose linked-in source is gone gives the agents no
+// link back to that source: it would point at nothing.
+func TestRemoveGoneLinkedInSkillLeavesNoDanglingLink(t *testing.T) {
+	h := sandbox(t)
+	shared := filepath.Join(h, ".agents/skills")
+	skill(t, filepath.Join(shared, "grilling"), "grilling", "Grill a plan")
+	os.MkdirAll(filepath.Join(h, ".claude/skills"), 0o755)
+	if err := os.Symlink(filepath.Join(shared, "grilling"), filepath.Join(h, ".claude/skills/grilling")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	if _, err := ImportSkills([]string{"grilling"}); err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(filepath.Join(shared, "grilling"))
+	if _, err := Read(nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RemoveGoneSkillsHow([]string{"grilling"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(h, ".claude/skills/grilling")); err == nil {
+		t.Error("the agent was given back a link to a folder that is gone")
+	}
+}
