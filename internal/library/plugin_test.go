@@ -42,7 +42,7 @@ func TestPluginImportCarryOnOffRemove(t *testing.T) {
 		t.Fatalf("probe: %v %+v", err, p)
 	}
 	c := p.Candidates[0]
-	if c.Name != "acme-kit" || c.Skills != 1 || c.MCP != 1 || c.Hooks != 3 || c.Subagents != 1 || len(c.Left) != 2 {
+	if c.Name != "acme-kit" || c.Skills != 1 || c.MCP != 1 || c.Hooks != 3 || c.Subagents != 1 || c.Commands != 1 || len(c.Left) != 1 {
 		t.Fatalf("candidate: %+v", c)
 	}
 
@@ -71,6 +71,10 @@ func TestPluginImportCarryOnOffRemove(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(h, ".claude/skills/tdd")); err != nil {
 		t.Errorf("claude skill: %v", err)
+	}
+	// its slash command, as Claude Code names it: /acme-kit:ship (#6137)
+	if got := read(t, filepath.Join(h, ".claude/commands/acme-kit/ship.md")); got != "Ship it\n" {
+		t.Errorf("claude's slash command: %q", got)
 	}
 	// ${CLAUDE_PLUGIN_ROOT} is replaced as written, so the rest of the path
 	// keeps its forward slashes (as Claude Code expands it on Windows), and
@@ -101,7 +105,7 @@ func TestPluginImportCarryOnOffRemove(t *testing.T) {
 
 	// off: every part leaves every agent, and stays in the library
 	ok(t)(PluginOn("acme-kit", false))
-	for _, f := range []string{".claude/agents/reviewer.md", ".claude/skills/tdd", ".codex/agents/reviewer.toml"} {
+	for _, f := range []string{".claude/agents/reviewer.md", ".claude/skills/tdd", ".codex/agents/reviewer.toml", ".claude/commands/acme-kit/ship.md"} {
 		if _, err := os.Lstat(filepath.Join(h, f)); err == nil {
 			t.Errorf("%s stays while the plugin is off", f)
 		}
@@ -121,6 +125,9 @@ func TestPluginImportCarryOnOffRemove(t *testing.T) {
 	ok(t)(PluginOn("acme-kit", true))
 	if _, err := os.Stat(filepath.Join(h, ".claude/agents/reviewer.md")); err == nil {
 		t.Errorf("claude got the subagent it wasn't ticked for")
+	}
+	if _, err := os.Stat(filepath.Join(h, ".claude/commands/acme-kit/ship.md")); err == nil {
+		t.Errorf("claude got the slash command it wasn't ticked for")
 	}
 	if _, err := os.Stat(filepath.Join(h, ".codex/agents/reviewer.toml")); err != nil {
 		t.Errorf("codex: %v", err)
@@ -225,10 +232,11 @@ func TestPluginRefusesWhatIsNone(t *testing.T) {
 	if _, err := ProbePlugins("-oProxyCommand=x"); err == nil {
 		t.Errorf("an option isn't an address")
 	}
-	cmds := t.TempDir()
-	write(t, filepath.Join(cmds, "commands/x.md"), "x")
-	if _, err := InstallPlugins(cmds, nil, nil); err == nil {
-		t.Errorf("a plugin of slash commands only has nothing to carry")
+	lsp := t.TempDir()
+	write(t, filepath.Join(lsp, ".claude-plugin/plugin.json"), `{"name":"x","lspServers":"./.lsp.json"}`)
+	write(t, filepath.Join(lsp, ".lsp.json"), `{}`)
+	if _, err := InstallPlugins(lsp, nil, nil); err == nil {
+		t.Errorf("a plugin of an LSP server only has nothing to carry")
 	}
 }
 

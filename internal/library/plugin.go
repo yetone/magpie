@@ -38,8 +38,9 @@ import (
 // bundle records which items are its own and which agents it is given to:
 // turning it off takes every part from every agent, turning it on gives
 // them back, and removing it takes the parts out of the library. Parts no
-// agent here can take (slash commands, LSP servers, hooks that aren't a
-// command) are listed in Left, never silently dropped.
+// agent here can take (LSP servers, hooks that aren't a command) are
+// listed in Left, never silently dropped. Slash commands are Claude
+// Code's own, given to it alone (plugin_commands.go).
 //
 // ${CLAUDE_PLUGIN_ROOT} in a command, argument, header or value, a skill's
 // SKILL.md or a subagent's prompt is the bundle's folder;
@@ -77,6 +78,9 @@ type Plugin struct {
 	// the package entry a project giving the plugin to Pi gets (#7267), so
 	// magpie writes nothing for them
 	Extensions []string `json:"extensions,omitempty"`
+	// Commands are its slash commands, given to Claude Code alone as
+	// /<plugin>:<name> (plugin_commands.go)
+	Commands []PluginCommand `json:"commands,omitempty"`
 	// Left are the parts of the plugin magpie doesn't carry, and why
 	Left []PluginLeft `json:"left,omitempty"`
 	// Installed is when it was installed or last updated
@@ -125,11 +129,12 @@ type plLoaded struct {
 	hooks                      []*Hook
 	agents                     []*Subagent
 	extensions                 []string // a Pi package's, relative to its folder
+	commands                   []PluginCommand
 	left                       []PluginLeft
 }
 
 func (p *plLoaded) parts() int {
-	return len(p.skills) + len(p.servers) + len(p.hooks) + len(p.agents) + len(p.extensions)
+	return len(p.skills) + len(p.servers) + len(p.hooks) + len(p.agents) + len(p.extensions) + len(p.commands)
 }
 
 // piPackageExtensions are the extensions a Pi package declares in
@@ -508,18 +513,15 @@ func readPlugin(dir, hint, force string, over map[string]any) (*plLoaded, error)
 		}
 	}
 
-	// what no agent here takes
-	if es, err := os.ReadDir(filepath.Join(dir, "commands")); err == nil {
-		c := 0
-		for _, e := range es {
-			if strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
-				c++
-			}
-		}
-		if c > 0 {
-			leave(fmt.Sprintf("%d slash commands", c), "slash commands are Claude Code's own: magpie carries a plugin's skills, MCP servers, hooks and subagents")
-		}
+	// slash commands, Claude Code's alone (plugin_commands.go), named
+	// under the manifest's name as Claude Code names them
+	ns := plStr(man["name"])
+	if ns == "" {
+		ns = name
 	}
+	p.commands = pluginCommands(dir, ns, man, leave)
+
+	// what no agent here takes
 	for _, k := range []string{"lspServers", "outputStyles", "themes", "monitors"} {
 		if man[k] != nil {
 			leave(k, "no agent magpie writes to reads it")
@@ -909,6 +911,7 @@ type PluginCandidate struct {
 	Hooks       int    `json:"hooks"`
 	Subagents   int    `json:"subagents"`
 	Extensions  int    `json:"extensions,omitempty"`
+	Commands    int    `json:"commands,omitempty"`
 	// Remote: it is fetched from another repository when installed, so
 	// its parts aren't counted
 	Remote bool `json:"remote,omitempty"`
@@ -1122,7 +1125,7 @@ func marketSource(s map[string]any) (Source, string) {
 func candidateOf(pl *plLoaded, dir string, over map[string]any) PluginCandidate {
 	return PluginCandidate{Name: pl.name, Description: pl.description, Version: pl.version,
 		Skills: len(pl.skills), MCP: len(pl.servers), Hooks: len(pl.hooks), Subagents: len(pl.agents), Extensions: len(pl.extensions),
-		Left: pl.left, dir: dir, over: over}
+		Commands: len(pl.commands), Left: pl.left, dir: dir, over: over}
 }
 
 var pluginProbes = struct {
@@ -1354,7 +1357,7 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 	}
 	b := &Plugin{Name: pl.name, Description: pl.description, Version: pl.version, Source: input, Pick: pick,
 		Agents: orNone(slices.Compact(slices.Sorted(slices.Values(agents)))), Installed: time.Now().Format(time.RFC3339),
-		Extensions: pl.extensions}
+		Extensions: pl.extensions, Commands: pl.commands}
 	b.SkillNames, b.MCPNames = map[string][]string{}, map[string][]string{}
 	if old != nil {
 		b.Agents, b.Off = old.Agents, old.Off

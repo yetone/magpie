@@ -31,7 +31,7 @@ const SUB_AGENTS = [
 ];
 const MODELS = [{ id: "openai/gpt-6-sol", name: "GPT-6 Sol", note: "OpenAI" }, { id: "group/review", name: "review", group: true }];
 const LONG = "Reviews code a change touched and reports only real bugs: logic errors, edge cases, races and leaks, never style, and never refactors that have nothing to do with the change.";
-const PLUGIN = { name: "code-kit", version: "1.2.0", description: LONG, agents: ["claude", "codex"], skills: ["code-kit-tdd"], mcp: ["code-kit-docs"], hooks: ["code-kit-lint"], subagents: ["code-kit-reviewer"], left: [{ what: "commands/ship.md", why: "slash commands aren't carried" }], source: "/Users/chuan/code-kit", installed: "2026-11-11" };
+const PLUGIN = { name: "code-kit", version: "1.2.0", description: LONG, agents: ["claude", "codex"], skills: ["code-kit-tdd"], mcp: ["code-kit-docs"], hooks: ["code-kit-lint"], subagents: ["code-kit-reviewer"], commands: [{ name: "code-kit:ship", file: "commands/ship.md" }], left: [{ what: "lspServers", why: "no agent magpie writes to reads it" }], source: "/Users/chuan/code-kit", installed: "2026-11-11" };
 // #7267: a Pi package with only an extension is a plugin, its extension
 // its one part
 const PI_PKG = { name: "acme-pi-guard", version: "1.2.0", agents: [], extensions: ["extension.ts"], source: "/Users/chuan/pi-guard", installed: "2026-11-20" };
@@ -157,7 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // #6309: Plannotator's Hooks heading sat far right and the GitHub line in the middle
           for (const x of [...m.parts, m.src]) assert(x > m.d * 0.8, "a part or the source is squeezed: " + JSON.stringify(m));
           assert.equal(m.open, 0, "parts open by default");
-          assert.equal(m.n, 4);
+          assert.equal(m.n, 5);
           await ctx.close();
         }
 
@@ -168,7 +168,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const tabs = (await v.locator(".lib-tabs button").allTextContents()).map((x) => x.trim());
         assert(tabs.includes(w("Claude plugins") + " · 2"), tabs.join("|"));
         assert.equal((await row("code-kit").locator(".lib-plparts").textContent()).trim(),
-          [w("Skills") + " 1", w("MCP servers") + " 1", w("Hooks") + " 1", w("Subagents") + " 1"].join(" · "));
+          [w("Skills") + " 1", w("MCP servers") + " 1", w("Hooks") + " 1", w("Subagents") + " 1", w("Slash commands") + " 1"].join(" · "));
         assert.equal((await row("acme-pi-guard").locator(".lib-plparts").textContent()).trim(), w("Pi extensions") + " 1");
         assert.deepEqual(await sideways(page), [], "sideways scroll at 420");
         assert.equal(await page.locator("select").count(), 0, "a native <select>");
@@ -207,7 +207,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const d = page.locator("#modal .lib-pldetail");
         await d.waitFor();
         await settled(page);
-        assert.equal((await d.locator(".lib-plleft").textContent()).trim(), "commands/ship.md — slash commands aren't carried");
+        assert.equal((await d.locator(".lib-plleft").textContent()).trim(), "lspServers — no agent magpie writes to reads it");
+        // #6137: a plugin's slash commands, by the names Claude Code types
+        const cmds = d.locator(".lib-plgroup").filter({ has: page.locator("summary", { hasText: w("Slash commands") }) });
+        assert.equal((await cmds.locator(".lib-plnames").textContent()).trim(), "/code-kit:ship");
         await d.locator(".bar button.danger").click();
         const sheet = page.locator("dialog.action-confirm");
         await sheet.waitFor();
