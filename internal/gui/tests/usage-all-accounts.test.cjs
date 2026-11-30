@@ -4,7 +4,7 @@
 // under its head, each window's figure added up or averaged over one plan,
 // how many couldn't be read, and each account as it was below it; the tray
 // panel's group has the same strip above its accounts' cards, and a routing
-// group's row a line a provider of its members. A card whose accounts have
+// group's row a line a provider of its members, what is left. A card whose accounts have
 // nothing in common (a Plus and a Pro Codex) and one of a single account
 // have none. Used or left turns it with the rest. No account is named in
 // it. At 440px nothing in it is cut or spills. English, Chinese (both),
@@ -64,7 +64,7 @@ function serve(lang, theme, tray, cards = quotas) {
 }
 
 const words = {
-  en: { all: "All 4 accounts", unknown: "1 couldn't be read", used: "355 / 1,500 credits · 23.7% used", left: "1,145 / 1,500 credits · 76.3% left", line: "WorkBuddy AI, 4 accounts: Credits 355 / 1,500 credits · 23.7% used · 1 couldn't be read" },
+  en: { all: "All 4 accounts", unknown: "1 couldn't be read", used: "355 / 1,500 credits · 23.7% used", left: "1,145 / 1,500 credits · 76.3% left", line: "1,145 / 1,500 credits left · 1 couldn't be read" },
   zh: { all: "全部 4 个账号", unknown: "1 个读取失败" },
   "zh-TW": { all: "全部 4 個帳號", unknown: "1 個讀取失敗" },
   ja: { all: "全 4 アカウント", unknown: "1 件は読み取れませんでした" },
@@ -155,9 +155,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=groups");
         const line = page.locator('.rt-groups > .rt-group[data-id="glm"] .rt-gquota');
         await line.waitFor();
-        const said = await line.textContent();
-        assert.ok(said.includes("WorkBuddy AI") && said.includes("355 / 1,500") && said.includes(w.unknown), said);
-        if (w.line) assert.equal(said, w.line);
+        // what is left whatever Used or left says, as the bar shows it
+        // (chen2652 on Discord); every window and how many accounts on hover
+        const said = await line.textContent(), fig = await line.locator(".fig").textContent();
+        assert.ok(said.includes("WorkBuddy AI") && fig.includes("1,145 / 1,500") && fig.includes(w.unknown), said);
+        if (w.line) assert.equal(fig, w.line);
+        assert.match(await line.getAttribute("title"), /4 /);
         assert.ok(!said.includes("@example.com"));
         if (process.env.SHOTS) { await line.evaluate((e) => e.scrollIntoView({ block: "center" })); await page.waitForTimeout(300); }
         await shot(page, `routing-${engine}-${lang}-${theme}`);

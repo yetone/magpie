@@ -554,7 +554,16 @@ several the same strip above its cards (`quotaAll`, CryptoSarom on
 X). A routing group's row has a line for each provider among its
 members: what is left of that provider's accounts together
 (`groupQuota` in `plugins/routing/client.js`, drawn again when
-`quotas` is new). `quotaAll` and `mergeQuotas` are in `quotaall.js`, which app.js imports
+`quotas` is new). The line is one figure (`planFigure`, chen2652 on
+Discord): the provider's name, a bar as long as what is left (empty
+when used up) and "1,145 / 1,500 credits left" or "7d 62% left". The
+figure is the tightest window a day long or more, or a shorter one
+that is used up; a plugin's `aside` windows are left out. Each part has
+a column of one width on every row, so the bars line up down the page.
+Every window and the account count are in the line's tooltip. A
+provider with one account read shows that account's own windows.
+Hide plans hides these lines and nothing else
+(`routing-group-planbars.test.cjs`). `quotaAll` and `mergeQuotas` are in `quotaall.js`, which app.js imports
 once a provider has two accounts (`quotaAllJS`) and the Routing page
 once a group's member has readings, so they weigh nothing on the core;
 each place is drawn again once it is in. All three come from

@@ -718,6 +718,21 @@ button.rt-session { cursor: pointer; }
    (tmr11235 on X) */
 .rt-group .mem .mn { color: var(--fg-2); }
 .rt-group.disabled .mem .mn { color: inherit; }
+/* a provider's plan, once Show plans is on (groupQuota, chen2652 on
+   Discord): its name, a bar as long as what is left, and the figure,
+   each in a column of the same width on every row, so the bars stand in
+   one column down the page; a dotted leader takes the eye from a short
+   name to its bar. The bar is hollow where used, quieter than the
+   group's name above it. */
+/* (shown only: display grid would undo Hide plans' display none) */
+.rt-groups:not(.rt-noplans) .rt-group .mem.rt-gplan { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 112px) minmax(0, 1fr); align-items: center; column-gap: 8px; }
+.rt-gplan .pv { display: flex; align-items: center; min-width: 0; }
+.rt-gplan .pv .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-gplan .pv::after { content: ""; flex: 1 1 0; min-width: 6px; margin-left: 6px; border-bottom: 1px dotted var(--line-2); transform: translateY(2px); }
+.rt-gplan .rt-pbar { display: block; height: 6px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+.rt-gplan .rt-pbar i { display: block; height: 100%; border-radius: inherit; background: var(--fg-2); opacity: .5; }
+.rt-gplan .rt-pbar.none { visibility: hidden; }
+.rt-gplan .fig { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* a pattern the group finds models by, and how many it matches now */
 .rt-group .mem.pat code, .rt-pats code { font: var(--code-style, normal) 500 11px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); }
 .rt-group .mem.pat.none, .rt-pats .fbrow.none small { color: var(--amber); }
@@ -837,6 +852,15 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
   /* wrapped, a member moves to the next line whole, cut short only when
      it is wider than the card */
   body.web .rt-group .mem .mbr { display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  /* narrow, the name and its figure on one line and the bar under them
+     the card's width, as iOS's storage list: every bar still starts and
+     ends in one place */
+  body.web .rt-groups:not(.rt-noplans) .rt-group .mem.rt-gplan { grid-template-columns: minmax(min(7em, 45%), 1fr) minmax(0, auto); grid-template-areas: "pv fig" "bar bar"; gap: 3px 6px; margin-top: 6px; }
+  body.web .rt-gplan .pv { grid-area: pv; }
+  body.web .rt-gplan .rt-pbar { grid-area: bar; }
+  body.web .rt-gplan .fig { grid-area: fig; text-align: end; white-space: normal; overflow-wrap: normal; }
+  /* how many couldn't be read goes under the figure, the name keeps its room */
+  body.web .rt-gplan .fig .unk { display: block; }
   body.web .rt-pick { height: auto; min-height: 44px; padding: 8px; font-size: 12.5px; }
   body.web .rt-pick { flex-wrap: wrap; }
   body.web .rt-gedit { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px; }

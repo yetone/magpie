@@ -143,6 +143,6 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
     await q.evaluate((input) => input.blur());
     const line = page.locator('.rt-group[data-id="g9"] .rt-gquota');
     await line.waitFor();
-    assert.match(await line.innerText(), /200/);
+    assert.match(await line.innerText(), /800 \/ 1,000/, "what is left of the two");
   });
 }
