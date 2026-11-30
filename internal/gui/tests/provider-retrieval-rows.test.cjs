@@ -62,6 +62,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=providers");
         await page.locator(".row.provider", { hasText: "Silicon Relay" }).first().click();
         await page.locator(".editor .ehead b", { hasText: "Silicon Relay" }).waitFor();
+        // retrievalrows.js is imported when the editor opens, so its rows
+        // come after the editor's head
+        await page.locator(".editor .mchips.still .mchip").first().waitFor();
         assert.deepEqual(await chipsUnder(page, say(lang, EMBED)), ["BAAI/bge-m3", "Qwen/Qwen3-Embedding-8B"]);
         assert.deepEqual(await chipsUnder(page, say(lang, RERANK)), ["BAAI/bge-reranker-v2-m3"]);
         // the chips stay inside the editor at a narrow width
