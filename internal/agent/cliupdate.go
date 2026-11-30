@@ -715,30 +715,15 @@ func latestVersion(u *updater) string {
 	return latests.get("npm:"+u.pkg, "", 6*time.Hour, 15*time.Minute, func() (string, error) { return npmLatest(u.pkg) })
 }
 
-// npmRegistry is where npm's packages are read; a var so tests can serve one.
-var npmRegistry = "https://registry.npmjs.org/"
-
+// npmLatest is pkg's latest version as the npm registry in use says it:
+// the one set in magpie (Settings, magpie plugin registry) or in the
+// user's own setup, as their npm installs it from, npm's own only when none
+// is (plugin.NPMLatest). A mirror that doesn't answer leaves it unknown;
+// npm's own is not asked in its place (#8233).
 func npmLatest(pkg string) (string, error) {
-	c := &http.Client{Timeout: 8 * time.Second}
-	req, _ := http.NewRequest("GET", npmRegistry+pkg+"/latest", nil)
-	req.Header.Set("User-Agent", "magpie")
-	req.Header.Set("Accept", "application/json")
-	resp, err := source.Do(c, req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("npm answered %s", resp.Status)
-	}
-	var r struct{ Version string }
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&r); err != nil {
-		return "", err
-	}
-	if r.Version == "" {
-		return "", errors.New("no version")
-	}
-	return r.Version, nil
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return plugin.NPMLatest(ctx, pkg)
 }
 
 // grokReleases is where Grok's installers and grok update read the newest

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -360,6 +361,31 @@ func fetchNPM(ctx context.Context, name, suffix string, limit int64) ([]byte, er
 		return fetchJSON(ctx, base+suffix, limit)
 	}
 	return fetchRegistry(ctx, base+suffix, token, limit)
+}
+
+// NPMLatest is the version the npm registry in use says is package
+// name's latest, asked as the plugins' own checks ask it (fetchNPM): a
+// registry set in magpie or in the user's setup alone, with the token their
+// .npmrc keeps for it, through the downloads' proxy; npm's own (npmmirror
+// first with the 「国内镜像」 switch) only when none is set. A registry of the
+// user's that doesn't answer is an error, never a reason to ask npm's own
+// (#8233: a company network that allows only its mirror warns of every
+// request to registry.npmjs.org).
+func NPMLatest(ctx context.Context, name string) (string, error) {
+	b, err := fetchNPM(ctx, name, "/"+npmPath(name)+"/latest", 4<<20)
+	if err != nil {
+		return "", err
+	}
+	var l struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(b, &l); err != nil {
+		return "", err
+	}
+	if l.Version == "" {
+		return "", errors.New("no version")
+	}
+	return l.Version, nil
 }
 
 // fetchRegistry gets u from a registry of the user's, with its token; the

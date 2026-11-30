@@ -20,9 +20,9 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
-	"github.com/yetone/magpie/internal/source"
 )
 
 // codexClientVersion is the oldest Codex CLI version the models list is
@@ -179,12 +179,17 @@ func codexVersion() string {
 	return newerVersion(newerVersion(codexVersionCache.v, codexSeen.get()), codexPublished())
 }
 
-// codexNpmLatest is where npm says which @openai/codex is latest, the
-// release its installs and `npm i -g @openai/codex` get; a var so tests
-// can serve one.
-var codexNpmLatest = codexNpmRegistry
+// codexNpmLatest is the @openai/codex the npm registry in use names as
+// latest, the release its installs and `npm i -g @openai/codex` get: the
+// registry set in magpie or in the user's setup, npm's own only when none
+// is (plugin.NPMLatest, #8233); a var so tests can serve one.
+var codexNpmLatest = func(ctx context.Context) (string, error) {
+	return plugin.NPMLatest(ctx, "@openai/codex")
+}
 
-const codexNpmRegistry = "https://registry.npmjs.org/@openai/codex/latest"
+// codexAskInTests is whether a test binary asks it: never, unless a test
+// serves one.
+var codexAskInTests = false
 
 // codexPublishedEvery is how often npm is asked again.
 const codexPublishedEvery = 6 * time.Hour
@@ -197,19 +202,20 @@ var codexPublishedCache struct {
 }
 
 // codexPublished is npm's latest Codex CLI as last read, "" before it is:
-// asked in the background at most every codexPublishedEvery, through the
-// mirrors when npm doesn't answer, and never from a test binary unless a
-// test points codexNpmLatest at a fake.
+// asked in the background at most every codexPublishedEvery, of the
+// registry in use (its mirror first with the 「国内镜像」 switch, when it is
+// npm's own), and never from a test binary unless a test serves one
+// (codexAskInTests).
 func codexPublished() string {
 	codexPublishedCache.Lock()
 	defer codexPublishedCache.Unlock()
-	v, u := codexPublishedCache.v, codexNpmLatest
-	if codexPublishedCache.asking || time.Since(codexPublishedCache.at) < codexPublishedEvery || testing.Testing() && u == codexNpmRegistry {
+	v := codexPublishedCache.v
+	if codexPublishedCache.asking || time.Since(codexPublishedCache.at) < codexPublishedEvery || testing.Testing() && !codexAskInTests {
 		return v
 	}
 	codexPublishedCache.asking = true
 	go func() {
-		found := codexAskPublished(u)
+		found := codexAskPublished()
 		codexPublishedCache.Lock()
 		if found != "" {
 			codexPublishedCache.v = found
@@ -222,34 +228,19 @@ func codexPublished() string {
 
 var codexReleaseRe = lazyre.New(`^\d{1,4}\.\d{1,4}\.\d{1,6}$`)
 
-// codexAskPublished is the version u says is latest, or "" when it can't
-// be read or isn't a release version (an alpha is never named: the
-// backend's lists and requests are a release's).
-func codexAskPublished(u string) string {
-	c := &http.Client{Timeout: 8 * time.Second, Transport: http.DefaultClient.Transport}
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
+// codexAskPublished is the version the registry says is latest, or ""
+// when it can't be read or isn't a release version (an alpha is never
+// named: the backend's lists and requests are a release's). A registry
+// of the user's that doesn't answer leaves it unread; npm's own is not
+// asked in its place.
+func codexAskPublished() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	v, err := codexNpmLatest(ctx)
+	if err != nil || !codexReleaseRe.MatchString(v) {
 		return ""
 	}
-	req.Header.Set("Accept", "application/json")
-	res, err := source.Do(c, req)
-	if err != nil {
-		return ""
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ""
-	}
-	var got struct {
-		Version any `json:"version"`
-	}
-	if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&got) != nil {
-		return ""
-	}
-	if v, _ := got.Version.(string); codexReleaseRe.MatchString(v) {
-		return v
-	}
-	return ""
+	return v
 }
 
 // codexCLIVersion is what the codex CLI at exe says its version is; a var

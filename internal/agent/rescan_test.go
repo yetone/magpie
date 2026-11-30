@@ -92,9 +92,8 @@ func TestRescanAsksLatestAgain(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"version": v})
 	}))
 	t.Cleanup(reg.Close)
-	oldReg := npmRegistry
-	npmRegistry = reg.URL + "/"
-	t.Cleanup(func() { npmRegistry = oldReg; latests = memo{} })
+	useRegistry(t, reg.URL)
+	t.Cleanup(func() { latests = memo{} })
 	latests = memo{}
 
 	u := &updater{via: "npm", pkg: "@earendil-works/pi-coding-agent"}

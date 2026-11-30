@@ -160,6 +160,8 @@ func TestLookupsAskTheUsersRegistry(t *testing.T) {
 			seen = append(seen, name+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
 			mu.Unlock()
 			switch {
+			case strings.HasPrefix(r.URL.Path, "/down"):
+				http.Error(w, "down", http.StatusBadGateway)
 			case strings.HasSuffix(r.URL.Path, "/latest"):
 				w.Write([]byte(`{"version":"1.2.3","description":"from ` + name + `"}`))
 			case strings.HasPrefix(r.URL.Path, "/-/v1/search"):
@@ -172,8 +174,14 @@ func TestLookupsAskTheUsersRegistry(t *testing.T) {
 		return srv
 	}
 	mine, scoped, npm := serve("mine"), serve("scoped"), serve("npmjs")
-	// npm's download counts are npm's alone, whatever the registry
-	counts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"downloads":1}`)) }))
+	// npm's download counts are npm's own (api.npmjs.org): never asked
+	// with a registry of the user's in use (#8233)
+	counts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, "npmjs counts "+r.URL.Path)
+		mu.Unlock()
+		w.Write([]byte(`{"downloads":1}`))
+	}))
 	t.Cleanup(counts.Close)
 	was, wasDL := npmRegistry, npmDownloads
 	npmRegistry, npmDownloads = npm.URL, counts.URL
@@ -199,6 +207,21 @@ func TestLookupsAskTheUsersRegistry(t *testing.T) {
 	if _, err := searchNPM(ctx, "auth", func(string, []string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
+	// an agent's CLI and Codex's release are read where plugins are
+	if v, err := NPMLatest(ctx, "@openai/codex"); err != nil || v != "1.2.3" {
+		t.Fatalf("NPMLatest: %q %v", v, err)
+	}
+	if v, err := NPMLatest(ctx, "@corp/opencode-y-auth"); err != nil || v != "1.2.3" {
+		t.Fatalf("NPMLatest, a scope's: %q %v", v, err)
+	}
+	// the user's registry not answering is unknown: npm's own is not
+	// asked in its place
+	if v, err := NPMLatest(ctx, "down-cli"); err == nil {
+		t.Fatalf("NPMLatest of a registry that is down: %q", v)
+	}
+	if _, err := npmAsk(ctx, "down-cli"); err == nil {
+		t.Fatal("npmAsk of a registry that is down said nothing was wrong")
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	for _, s := range seen {
@@ -211,7 +234,7 @@ func TestLookupsAskTheUsersRegistry(t *testing.T) {
 			t.Errorf("another host's token went to the scope's registry: %s", s)
 		}
 	}
-	for _, w := range []string{"mine /opencode-x-auth/latest Bearer s3cret", "mine /opencode-x-auth Bearer s3cret", "scoped /@corp/opencode-y-auth/latest ", "mine /-/v1/search Bearer s3cret"} {
+	for _, w := range []string{"mine /opencode-x-auth/latest Bearer s3cret", "mine /opencode-x-auth Bearer s3cret", "scoped /@corp/opencode-y-auth/latest ", "mine /-/v1/search Bearer s3cret", "mine /@openai/codex/latest Bearer s3cret", "mine /down-cli/latest Bearer s3cret"} {
 		if !slices.ContainsFunc(seen, func(s string) bool { return strings.EqualFold(s, w) }) {
 			t.Errorf("not asked: %q (asked %q)", w, seen)
 		}

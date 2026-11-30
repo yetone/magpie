@@ -19,11 +19,11 @@ func TestWSLAgentCLIVersionAndUpdate(t *testing.T) {
 	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"version":"0.2.0"}`))
 	}))
-	oldReg, oldRun := npmRegistry, wslRunUpdate
-	npmRegistry = reg.URL + "/"
+	oldRun := wslRunUpdate
+	useRegistry(t, reg.URL)
 	t.Cleanup(func() {
 		reg.Close()
-		npmRegistry, wslRunUpdate = oldReg, oldRun
+		wslRunUpdate = oldRun
 		versions, latests, wslProbes = memo{}, memo{}, memo{}
 	})
 	versions, latests, wslProbes = memo{}, memo{}, memo{}

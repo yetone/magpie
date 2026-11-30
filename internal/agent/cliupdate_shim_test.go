@@ -133,8 +133,8 @@ func TestUpdateCLIThroughMiseShim(t *testing.T) {
 
 	pkg := filepath.Join(prefix, "lib/node_modules/snow-ai/package.json")
 	os.WriteFile(pkg, []byte(`{"name":"snow-ai","version":"0.9.1"}`), 0o644)
-	oldReg, oldRun := npmRegistry, runUpdate
-	t.Cleanup(func() { npmRegistry, runUpdate = oldReg, oldRun; latests = memo{} })
+	oldRun := runUpdate
+	t.Cleanup(func() { runUpdate = oldRun; latests = memo{} })
 	latests = memo{}
 	latests.get("npm:snow-ai", "", 1<<40, 1<<40, func() (string, error) { return "0.9.2", nil })
 	var ran [][]string

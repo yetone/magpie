@@ -10,9 +10,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	syncatomic "sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -397,8 +399,8 @@ func TestUpdateCLI(t *testing.T) {
 		w.Write([]byte(`{"name":"@google/gemini-cli","version":"0.61.0"}`))
 	}))
 	defer reg.Close()
-	oldReg, oldRun := npmRegistry, runUpdate
-	npmRegistry = reg.URL + "/"
+	oldRun := runUpdate
+	useRegistry(t, reg.URL)
 	versions, latests = memo{}, memo{}
 	var ran [][]string
 	bump := "0.61.0"
@@ -407,7 +409,7 @@ func TestUpdateCLI(t *testing.T) {
 		os.WriteFile(verFile, []byte(bump+"\n"), 0o644)
 		return []byte("added 1 package"), nil
 	}
-	t.Cleanup(func() { npmRegistry, runUpdate = oldReg, oldRun; versions, latests = memo{}, memo{} })
+	t.Cleanup(func() { runUpdate = oldRun; versions, latests = memo{}, memo{} })
 
 	a := &Agent{ID: "gemini", Name: "Gemini CLI", Bin: "gemini"}
 	c, ok := a.CLI()
@@ -463,8 +465,8 @@ func TestUpdateCLIOpenCodeTakesVersion(t *testing.T) {
 		w.Write([]byte(`{"name":"opencode-ai","version":"1.19.3"}`))
 	}))
 	defer reg.Close()
-	oldReg, oldRun := npmRegistry, runUpdate
-	npmRegistry = reg.URL + "/"
+	oldRun := runUpdate
+	useRegistry(t, reg.URL)
 	versions, latests = memo{}, memo{}
 	var ran [][]string
 	runUpdate = func(_ context.Context, u *updater) ([]byte, error) {
@@ -472,7 +474,7 @@ func TestUpdateCLIOpenCodeTakesVersion(t *testing.T) {
 		os.WriteFile(verFile, []byte("1.19.3\n"), 0o644)
 		return nil, nil
 	}
-	t.Cleanup(func() { npmRegistry, runUpdate = oldReg, oldRun; versions, latests = memo{}, memo{} })
+	t.Cleanup(func() { runUpdate = oldRun; versions, latests = memo{}, memo{} })
 
 	a := &Agent{ID: "opencode", Name: "OpenCode", Bin: "opencode"}
 	if c, ok := a.CLI(); !ok || c.Via != "self" || c.Version != "1.19.2" || c.Latest != "1.19.3" || !c.Update {
@@ -510,8 +512,8 @@ func TestUpdateCLIOpenCodeByNpmTakesNoVersion(t *testing.T) {
 		w.Write([]byte(`{"name":"opencode-ai","version":"1.19.3"}`))
 	}))
 	defer reg.Close()
-	oldReg, oldRun := npmRegistry, runUpdate
-	npmRegistry = reg.URL + "/"
+	oldRun := runUpdate
+	useRegistry(t, reg.URL)
 	versions, latests = memo{}, memo{}
 	var ran [][]string
 	runUpdate = func(_ context.Context, u *updater) ([]byte, error) {
@@ -519,7 +521,7 @@ func TestUpdateCLIOpenCodeByNpmTakesNoVersion(t *testing.T) {
 		os.WriteFile(verFile, []byte("1.19.3\n"), 0o644)
 		return nil, nil
 	}
-	t.Cleanup(func() { npmRegistry, runUpdate = oldReg, oldRun; versions, latests = memo{}, memo{} })
+	t.Cleanup(func() { runUpdate = oldRun; versions, latests = memo{}, memo{} })
 
 	a := &Agent{ID: "opencode", Name: "OpenCode", Bin: "opencode"}
 	if c, ok := a.CLI(); !ok || c.Via != "npm" || c.Latest != "1.19.3" || !c.Update {
@@ -584,6 +586,48 @@ func TestUpdateWithNpmTakesTheRegistryInUse(t *testing.T) {
 		if got != want {
 			t.Errorf("%s told the registry: %v, want %v", via, got, want)
 		}
+	}
+}
+
+// useRegistry sets the npm registry in magpie to u for the test, as the
+// Plugins page does: an update's latest version is read from it.
+func useRegistry(t *testing.T, u string) {
+	t.Helper()
+	if _, err := plugin.SetRegistry(u); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { plugin.SetRegistry("") })
+}
+
+// An agent's newest CLI is read from the npm registry set in magpie, the
+// one its update installs from, and a registry that doesn't answer leaves
+// it unknown (moooyo, #8233: magpie asked registry.npmjs.org at startup on
+// a network that allows only the company's mirror, and warned of it).
+func TestNpmLatestAsksTheRegistryInUse(t *testing.T) {
+	var down syncatomic.Bool
+	var asked syncatomic.Int32
+	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		switch {
+		case down.Load():
+			http.Error(w, "down", http.StatusBadGateway)
+		case r.URL.Path == "/@google/gemini-cli/latest":
+			w.Write([]byte(`{"name":"@google/gemini-cli","version":"0.61.0"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(reg.Close)
+	useRegistry(t, reg.URL)
+	if v, err := npmLatest("@google/gemini-cli"); err != nil || v != "0.61.0" {
+		t.Fatalf("npmLatest: %q %v, want 0.61.0 from the registry set in magpie", v, err)
+	}
+	down.Store(true)
+	if v, err := npmLatest("@google/gemini-cli"); err == nil {
+		t.Fatalf("npmLatest with the registry down: %q, want it unknown", v)
+	}
+	if n := asked.Load(); n != 2 {
+		t.Fatalf("the registry set in magpie was asked %d times, want 2", n)
 	}
 }
 
