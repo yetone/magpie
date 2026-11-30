@@ -1458,6 +1458,14 @@ the faster first by Speed though fewer requests went to it. A click lists that
 provider's requests of that model (provider and model both asked for), a click
 again all of them, and the page doesn't move. English and Chinese.
 
+`usage-chart-hover-split.test.cjs` checks the Requests tab's chart tooltip
+after a while of polls (GoForceX on X: after the page had been open a while,
+the hover showed nothing until a reload). On a faked clock the page polls for
+minutes, the split goes to "Model · provider", and for each metric the
+pointer over a column shows both providers' parts with no page error, and
+the tooltip goes when the pointer leaves. Chromium and WebKit, all five
+languages.
+
 `usage-chart-axis.test.cjs` checks the usage chart's side labels, in the
 window's Requests tab (1180 and 560 wide) and the tray panel's Usage tab (440
 and 340 wide): for tokens, cost in dollars and in yuan, and requests, small and
