@@ -254,7 +254,7 @@ func TestSealedReasoningAskedOfGrokAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ids []string
-	dec := carryReasoning(decoder(provider.Responses), provider.Responses, provider.Responses)
+	dec := carryReasoning(decoder(provider.Responses), provider.Responses, provider.Responses, "")
 	for _, l := range strings.Split(string(reply), "\n") {
 		if d, ok := strings.CutPrefix(l, "data: "); ok {
 			dec(d, func(ev Event) {

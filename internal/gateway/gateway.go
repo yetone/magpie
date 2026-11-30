@@ -3819,6 +3819,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		inOrder = routingOf(g.Routing) == provider.Ordered
 	}
 	cands, pl, aff, stuck := affine(scope, mode, rotate, spread, inOrder, hit != nil && hit.Ended > 0, r.Header, from, body, plain, cands, pl)
+	if from == provider.Responses {
+		// what this request carries sealed that wasn't known came in
+		// the reply of the conversation's last answerer (sealedWho)
+		attributeSeals(stuck, beforeAff, body)
+	}
 	// a strict conversation left with its own account of several: its
 	// failure rests the account as it would with the others still there,
 	// for new conversations to go elsewhere meanwhile (#1797)
@@ -4044,7 +4049,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	where := ""      // the last try's provider.Where, for the usage
 	again := 0       // times the last one left has been tried again
 	planAgain := 0   // times a group's member was asked again in place for the Qwen Token Plan's concurrency 429 (qwenPlanBusy)
-	resealed := 0    // what of the conversation another account sealed was taken out: its reasoning, then its compaction
+	resealed := 0    // what of the conversation another account sealed was taken out: what it sealed (1), then all reasoning (2), then its compaction (3)
 	repicked := 0    // times Copilot's Auto was asked again for a model the account is served
 	floored := false // the reply's length raised to what the provider takes
 	plainFor := ""   // the account and model asked again without effort updates (#617)
@@ -5308,22 +5313,50 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			i--
 			continue
 		}
-		if resealed == 0 && from != provider.Responses && !hw.passing && hw.code() >= 400 && foreignReasoning.Match(hw.errBody()) {
+		if resealed < 3 && from != provider.Responses && !hw.passing && hw.code() >= 400 && foreignReasoning.Match(hw.errBody()) {
 			// the same refusal of a client of another API: the sealed
 			// reasoning its calls' ids carry (reasoning_carry.go), which
 			// a Responses upstream other than the one that sealed it
 			// can't read, and which every later turn of the client's
 			// history carries again. Asked again without it, and never
-			// sent here again in the conversation (#4798)
-			resealed = 2
-			if refuseCarried(stuck, c.vendor(), from, attemptBody) {
+			// sent here again in the conversation (#4798): first what
+			// another sealed, its own kept (sealedWho); refused still, all
+			// of it
+			others := resealed == 0
+			resealed = 3
+			if others && refuseCarried(stuck, c.vendor(), from, attemptBody, true) {
+				resealed = 1
+			}
+			if resealed == 1 || refuseCarried(stuck, c.vendor(), from, attemptBody, false) {
 				try.Fail = failForeign
 				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
 				i--
 				continue
 			}
 		}
-		if resealed < 2 && from == provider.Responses && !hw.passing && hw.code() >= 400 && foreignReasoning.Match(hw.errBody()) {
+		if resealed == 0 && from == provider.Responses && !hw.passing && hw.code() >= 400 && foreignReasoning.Match(hw.errBody()) {
+			// a conversation back on an account it was on before carries
+			// what that one sealed itself beside another's: asked again
+			// first with only the other's left out (sealedWho), for its
+			// cache to read on past them
+			resealed = 1
+			if others, all := refuseOthers(stuck, c.vendor(), attemptBody); others {
+				if all {
+					// nothing of its own kept: asked as without every seal,
+					// whoever is asked next, and only the compaction is
+					// left to take out
+					resealed = 2
+					if b, ok := withoutSeals(body); ok {
+						body = b
+					}
+				}
+				try.Fail = failForeign
+				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+				i--
+				continue
+			}
+		}
+		if resealed < 3 && from == provider.Responses && !hw.passing && hw.code() >= 400 && foreignReasoning.Match(hw.errBody()) {
 			// the conversation moved here from another account or vendor,
 			// whose seals this one can't read: asked again without them
 			// (its reasoning, and each message's, call's and web search's
@@ -5334,8 +5367,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// sealed that goes (waroy: Codex compacted on GPT, then
 			// switched to Grok)
 			b, ok := []byte(nil), false
-			if resealed == 0 {
-				resealed = 1
+			if resealed == 1 {
+				resealed = 2
 				if b, ok = withoutSeals(body); ok {
 					refused(stuck, c.vendor(), attemptBody, b)
 				}
@@ -5343,7 +5376,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// a compaction sealed where native compaction is on is never
 			// left out: its writer's refusal goes back as it came (#1099)
 			if !ok && checkpoint == nil && !s.compactsNatively(c.p, c.model) {
-				resealed = 2
+				resealed = 3
 				if b, ok = withoutCompaction(body); ok {
 					refused(stuck, c.vendor(), attemptBody, b)
 				}
@@ -10686,7 +10719,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		}
 		return writeVendorErrorFrom(w, from, actual, p, res, msg, b), msg
 	}
-	dec := carryReasoning(decoderFor(p, actual, request.Tools), from, actual)
+	dec := carryReasoning(decoderFor(p, actual, request.Tools), from, actual, sealerIn(r.Context(), p))
 	rd, sse := eventStream(res)
 	if !sse {
 		// the provider ignored stream:true; read the whole reply as one

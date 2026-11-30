@@ -247,10 +247,9 @@ func TestForeignCarriedReasoningAskedAgainWithout(t *testing.T) {
 			}
 
 			// and the other way: Grok, back, is refused Codex's once and
-			// asked again without what the calls carry — its own earlier
-			// reasoning too, as a Responses client's request goes without
-			// all of it (withoutReasoning) — and its next turn has its
-			// newest reasoning, none of what it refused
+			// asked again without it, its own earlier reasoning kept
+			// (sealedWho), and its next turn has its own, none of what it
+			// refused
 			grok.mu.Lock()
 			grok.down = 0
 			grok.mu.Unlock()
@@ -264,14 +263,14 @@ func TestForeignCarriedReasoningAskedAgainWithout(t *testing.T) {
 			if code, body := c.ask(t, s); code != 200 || !strings.Contains(c.calls[len(c.calls)-1], "call_grok_") {
 				t.Fatalf("back on Grok: %d %s (calls %q)", code, body, c.calls)
 			}
-			if seals, _ := grok.taken(); fmt.Sprint(seals) != "[[grok codex codex] []]" {
-				t.Fatalf("Grok was sent reasoning %v, want its own and Codex's, then none", seals)
+			if seals, _ := grok.taken(); fmt.Sprint(seals) != "[[grok codex codex] [grok]]" {
+				t.Fatalf("Grok was sent reasoning %v, want its own and Codex's, then its own", seals)
 			}
 			if code, body := c.ask(t, s); code != 200 {
 				t.Fatalf("Grok's next turn: %d %s", code, body)
 			}
-			if seals, _ := grok.taken(); fmt.Sprint(seals) != "[[grok]]" {
-				t.Fatalf("Grok was then sent reasoning %v, want its newest alone", seals)
+			if seals, _ := grok.taken(); fmt.Sprint(seals) != "[[grok grok]]" {
+				t.Fatalf("Grok was then sent reasoning %v, want its own alone", seals)
 			}
 		})
 	}

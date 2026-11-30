@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"crypto/sha256"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -70,6 +71,9 @@ func fresh(t *testing.T) {
 	refusedSeals.Lock()
 	refusedSeals.m = map[string]sealsRefused{}
 	refusedSeals.Unlock()
+	sealedWho.Lock()
+	sealedWho.m = map[[sha256.Size]byte]sealing{}
+	sealedWho.Unlock()
 	overflowLearned.Lock()
 	overflowLearned.m = map[string]map[string]refusedLong{}
 	overflowLearned.Unlock()

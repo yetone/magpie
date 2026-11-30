@@ -97,8 +97,9 @@ func unreasonedID(id string) (string, []json.RawMessage) {
 
 // carryReasoning is dec for a client of from, with the sealed reasoning a
 // Responses upstream gives before a call carried in that call's id, when
-// the client is of another API.
-func carryReasoning(dec func(string, func(Event)) error, from, actual provider.Protocol) func(string, func(Event)) error {
+// the client is of another API; who, the key or account answering, is
+// noted as its sealer (sealedWho).
+func carryReasoning(dec func(string, func(Event)) error, from, actual provider.Protocol, who string) func(string, func(Event)) error {
 	if from == provider.Responses || actual != provider.Responses {
 		return dec
 	}
@@ -108,6 +109,9 @@ func carryReasoning(dec func(string, func(Event)) error, from, actual provider.P
 			switch {
 			case ev.Kind == KSealed && ev.Name == sealResponses && ev.Text != "":
 				held = append(held, json.RawMessage(ev.Text))
+				if h, ok := carriedSeal(Part{Kind: Thinking, Sealed: json.RawMessage(ev.Text), SealedBy: sealResponses}); ok {
+					noteSealed(who, [][sha256.Size]byte{h})
+				}
 			case ev.Kind == KToolStart && len(held) > 0:
 				ev.ID = reasonedID(ev.ID, held)
 				held = nil
@@ -173,7 +177,12 @@ func unreasonCalls(r *Request) {
 // them out of this and every later request to it (withoutRefusedCarry).
 // The calls, their results and the text stay as they were; the call's id
 // is its own either way. Another key or account, the one that sealed it
-// among them, is still given them.
+// among them, is still given them. What the refusing one sealed itself
+// (sealedWho, noted as the reply is read) is not taken for refused at
+// first: a conversation that comes back to an account, as In turn brings
+// it each other turn, keeps that account's own reasoning, and only if it
+// is refused again does all of it go (WestLinkin on X: Hermes over three
+// ChatGPT accounts).
 
 // sealScopeKey holds a try's sealScope in its context.
 type sealScopeKey struct{}
@@ -189,6 +198,15 @@ type sealScope struct {
 // conversation key.
 func withSealScope(ctx context.Context, id, key, who string) context.Context {
 	return context.WithValue(ctx, sealScopeKey{}, sealScope{id: id, key: key, who: who})
+}
+
+// sealerIn is who a try to p goes to as, for its seals: the key or account
+// of ctx's sealScope; "" for none.
+func sealerIn(ctx context.Context, p provider.Provider) string {
+	if sc, ok := ctx.Value(sealScopeKey{}).(sealScope); ok && sc.id == p.ID {
+		return sc.who
+	}
+	return ""
 }
 
 // carriedSeal is the hash refusedSeals knows a carried reasoning part by:
@@ -230,10 +248,11 @@ func withoutRefusedCarry(ctx context.Context, p provider.Provider, req *Request)
 }
 
 // refuseCarried remembers the reasoning body's calls carry, in a request
-// from a client of from, as refused by who in the conversation key; true
+// from a client of from, as refused by who in the conversation key — with
+// others, only what who isn't known to have sealed itself (sealedWho); true
 // when any of it wasn't already, so that asking again leaves something
 // out.
-func refuseCarried(key, who string, from provider.Protocol, body []byte) bool {
+func refuseCarried(key, who string, from provider.Protocol, body []byte, others bool) bool {
 	if from == provider.Responses || !bodyHas(body, reasonTail) {
 		return false
 	}
@@ -248,6 +267,9 @@ func refuseCarried(key, who string, from provider.Protocol, body []byte) bool {
 				ss = append(ss, h)
 			}
 		}
+	}
+	if others {
+		ss = othersSeals(who, ss)
 	}
 	k := key + "|" + who
 	refusedSeals.Lock()
