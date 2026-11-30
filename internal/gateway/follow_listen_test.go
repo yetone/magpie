@@ -3,9 +3,13 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log"
 	"net"
 	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,16 +23,36 @@ import (
 func TestGatewayFollowsSharingChangedElsewhere(t *testing.T) {
 	fresh(t)
 	t.Setenv("MAGPIE_ADDR", "")
-	_, port, _ := net.SplitHostPort(freeAddr(t))
-	p, _ := strconv.Atoi(port)
-	st := settings.Load()
-	st.Port, st.LAN = p, true
-	if err := settings.Save(st); err != nil {
-		t.Fatal(err)
+	// a port freeAddr freed can be refused for a moment: a child process
+	// being started holds a copy of freeAddr's socket until it execs
+	// (#8062). Another port is taken then, as a user would.
+	var (
+		s     *Server
+		port  string
+		stop  context.CancelFunc
+		done  <-chan error
+		st    settings.Settings
+		tries int
+	)
+	for {
+		tries++
+		_, port, _ = net.SplitHostPort(freeAddr(t))
+		p, _ := strconv.Atoi(port)
+		st = settings.Load()
+		st.Port, st.LAN = p, true
+		if err := settings.Save(st); err != nil {
+			t.Fatal(err)
+		}
+		s = New()
+		var err error
+		if stop, done, err = listeningOrRefused(t, s); err == nil {
+			break
+		} else if !addrInUse(err) || tries == 5 {
+			t.Fatalf("the gateway didn't listen on a freed port, try %d: %v", tries, err)
+		}
 	}
-	s := New()
-	stop, done := listening(t, s)
 	defer func() { stop(); <-done }()
+	logs := seeLog(t)
 	at := func() net.Addr {
 		s.lnMu.Lock()
 		defer s.lnMu.Unlock()
@@ -74,15 +98,89 @@ func TestGatewayFollowsSharingChangedElsewhere(t *testing.T) {
 	}
 	waitAt("sharing turned on", "0.0.0.0:"+port)
 
-	// a port changed elsewhere moves it too, sharing off
-	_, port2, _ := net.SplitHostPort(freeAddr(t))
-	st = settings.Load()
-	st.LAN = false
-	st.Port, _ = strconv.Atoi(port2)
-	if err := settings.Save(st); err != nil {
-		t.Fatal(err)
+	// a port changed elsewhere moves it too, sharing off. A freed port
+	// refused for a moment, as above, leaves it where it was and says so,
+	// and the loop tries it again only on its next look: another port is
+	// saved then, and the move is still the loop's.
+	for tries = 1; ; tries++ {
+		_, port2, _ := net.SplitHostPort(freeAddr(t))
+		st = settings.Load()
+		st.LAN = false
+		st.Port, _ = strconv.Atoi(port2)
+		if err := settings.Save(st); err != nil {
+			t.Fatal(err)
+		}
+		want, refused := "127.0.0.1:"+port2, "gateway: can't move to 127.0.0.1:"+port2+" "
+		for deadline := time.Now().Add(20 * time.Second); !listensAt(at(), want) && !logs.has(refused); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("port changed: still listening on %s, want %s", at(), want)
+			}
+		}
+		if listensAt(at(), want) {
+			break
+		}
+		if tries == 5 {
+			t.Fatalf("port changed: refused 5 freed ports, last %s", want)
+		}
 	}
-	waitAt("port changed", "127.0.0.1:"+port2)
+}
+
+// listeningOrRefused is listening, with ListenAndServe's error when it
+// ends before it listens (its address refused) rather than a fatal. A
+// refused start looks up who holds the port first (NoteHeld), which can
+// take its 10s and more on a loaded machine: a minute leaves room.
+func listeningOrRefused(t *testing.T, s *Server) (context.CancelFunc, <-chan error, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan error, 1)
+	go func() { ch <- s.ListenAndServe(ctx) }()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(5 * time.Millisecond) {
+		s.lnMu.Lock()
+		ln := s.ln
+		s.lnMu.Unlock()
+		if ln != nil {
+			return cancel, ch, nil
+		}
+		select {
+		case err := <-ch:
+			cancel()
+			return nil, nil, err
+		default:
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("the gateway never listened")
+		}
+	}
+}
+
+// seenLog is what the log said while a test ran, written on to where it
+// went before as well.
+type seenLog struct {
+	mu   sync.Mutex
+	b    strings.Builder
+	next io.Writer
+}
+
+func (l *seenLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	l.b.Write(p)
+	l.mu.Unlock()
+	return l.next.Write(p)
+}
+
+func (l *seenLog) has(s string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Contains(l.b.String(), s)
+}
+
+// seeLog has the log kept for the test to read, until it ends.
+func seeLog(t *testing.T) *seenLog {
+	l := &seenLog{next: log.Writer()}
+	log.SetOutput(l)
+	t.Cleanup(func() { log.SetOutput(l.next) })
+	return l
 }
 
 // 0.0.0.0 and [::] are one listener, and port 0 is any port: a gateway
@@ -114,19 +212,22 @@ func TestListensAt(t *testing.T) {
 func TestRelistenKeepsASharedSocket(t *testing.T) {
 	fresh(t)
 	t.Setenv("MAGPIE_ADDR", "")
-	_, port, _ := net.SplitHostPort(freeAddr(t))
-	p, _ := strconv.Atoi(port)
-	st := settings.Load()
-	st.Port, st.LAN = p, true
-	if err := settings.Save(st); err != nil {
-		t.Fatal(err)
-	}
+	// the port is the socket's own, not one freeAddr freed, which a child
+	// being started can hold a copy of for a moment (#8062)
 	s := New()
-	ln, err := s.listen(listenAddr())
+	ln, err := s.listen("0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.ln = ln
+	st := settings.Load()
+	st.Port, st.LAN = ln.Addr().(*net.TCPAddr).Port, true
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if !listensAt(ln.Addr(), listenAddr()) {
+		t.Fatalf("shared: listening on %s, settings say %s", ln.Addr(), listenAddr())
+	}
 	defer func() { s.ln.Close() }()
 	if err := s.Relisten(); err != nil {
 		t.Fatal(err)
