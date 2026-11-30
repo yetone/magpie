@@ -22,10 +22,9 @@ window.passErrorsRows = function rows(at, d, p) {
       b.firstChild.textContent = t(now()[1]);
     }, "Errors", "sess-menu");
   };
-  // set on the draft here, so a Save before this is drawn sends none and
-  // keeps what was saved
-  d.streamOff ??= !!p?.streamOff;
-  const [stk, scb] = tick(t("Ask the provider to stream replies"), !d.streamOff);
+  // on the draft only once changed: a Save that leaves it out keeps what
+  // was saved, and an editor opened and left alone has nothing to discard
+  const [stk, scb] = tick(t("Ask the provider to stream replies"), !(d.streamOff ?? !!p?.streamOff));
   stk.classList.add("stream-off");
   scb.onchange = () => { d.streamOff = !scb.checked; };
   at.before(...field(t("Errors"), b), ...field(t("Streaming"), stk, t("Off: each reply is asked for whole, and magpie streams it to the agent. For a relay whose streams hang.")));

@@ -140,9 +140,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { page, errors, posts, w } = await open(t, "OpenAI");
           await unfold(page);
           await box(page).waitFor();
+          // drawn and left alone, it leaves nothing to discard
+          assert.equal(await page.evaluate(() => providerDirty()), false, "an untouched editor is not changed by its Streaming row");
           const saved = await save(page, posts, w);
           assert.equal(saved.action, "save");
-          assert.equal(saved.body.streamOff, false, `a preset's Save keeps it as it was: ${JSON.stringify(saved.body)}`);
+          assert.equal(saved.body.streamOff ?? false, false, `a preset's Save keeps it as it was: ${JSON.stringify(saved.body)}`);
           assert.deepEqual(errors, []);
         }
         const { page, errors, posts, w } = await open(t, "Codex");
