@@ -1,6 +1,6 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // ZCode's site step in the Add sheet keeps its question readable (361): the
-// two sites and the plugin's other ways (the ZCode app's sign-in, the API
+// sites (three, Z.ai China among them, from plugin 0.1.76) and the plugin's other ways (the ZCode app's sign-in, the API
 // key) once stood in the question's row, which left the question a strip a
 // character or two wide and the box very tall. Now the question keeps the
 // row, the sites are a group under it and the other ways links under them,
@@ -17,7 +17,7 @@ const assets = path.resolve(__dirname, "../assets");
 
 const plugins = [
   { id: "zcode", pid: "zcode", name: "ZCode", icon: "generic", spec: "@magpie-community/opencode-zcode-auth", signedIn: false, models: 3,
-    methods: [{ type: "oauth", label: "ZCode: Z.ai GLM Coding Plan" }, { type: "oauth", label: "ZCode: BigModel (智谱) GLM Coding Plan" }, { type: "oauth", label: "ZCode app's sign-in" }, { type: "api", label: "GLM Coding Plan API key" }] },
+    methods: [{ type: "oauth", label: "ZCode: Z.ai GLM Coding Plan" }, { type: "oauth", label: "ZCode: Z.ai China (国内) GLM Coding Plan" }, { type: "oauth", label: "ZCode: BigModel (智谱) GLM Coding Plan" }, { type: "oauth", label: "ZCode app's sign-in" }, { type: "api", label: "GLM Coding Plan API key" }] },
 ];
 
 function server(lang, mode, asked) {
@@ -88,18 +88,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(m.q <= m.lineHeight * 4.5, `question ${m.q}px tall (line ${m.lineHeight}px)`);
         assert.ok(m.height < 260, `box ${m.height}px tall`);
         assert.deepEqual(m.out, [], "a button runs out of the box");
-        // the two sites are one group on one line
-        assert.equal(m.sites.length, 2);
-        assert.ok(Math.abs(m.sites[0] - m.sites[1]) < 2, "the sites share a line");
+        // the three sites are one group on one line
+        assert.equal(m.sites.length, 3);
+        assert.ok(m.sites.every((top) => Math.abs(top - m.sites[0]) < 2), "the sites share a line");
         // the other ways are still there and still sign in
         assert.equal(await box.locator("button[data-method]").count(), 2);
         const y = await page.evaluate(() => [scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop)].join());
         // clicked where it is, as the reader does: Playwright's own scroll into
         // view moved a 440px window's page by 3px before its click
-        const b = await box.locator('button[data-method="2"]').boundingBox();
+        const b = await box.locator('button[data-method="3"]').boundingBox();
         await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
         await page.waitForTimeout(150);
-        assert.deepEqual(asked, [{ provider: "zcode", method: 2, inputs: {} }]);
+        assert.deepEqual(asked, [{ provider: "zcode", method: 3, inputs: {} }]);
         assert.equal(await page.evaluate(() => [scrollY, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop)].join()), y, "the click scrolled");
         assert.deepEqual(errors, []);
       });

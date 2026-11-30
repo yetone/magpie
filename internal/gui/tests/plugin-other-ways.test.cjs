@@ -2,7 +2,8 @@
 // A moved subscription still signs in with one click (#777), and its
 // plugin's other ways are offered beside it: ZCode's site step also offers
 // the ZCode app's own sign-in and the API key (Jinyu: add the account ZCode
-// is signed in to, not a sign-in page), and the waiting box of one with
+// is signed in to, not a sign-in page), each site its own way (Z.ai China,
+// zchat.z.ai, plugin 0.1.76's: 55ow on Discord), and the waiting box of one with
 // ways besides the one under way and its key has "Other ways to sign in…",
 // which cancels that sign-in and shows the ways. Factory, with its real two
 // ways, still goes straight to its device code, its key the one link away:
@@ -18,7 +19,7 @@ const assets = path.resolve(__dirname, "../assets");
 
 const plugins = [
   { id: "zcode", pid: "zcode", name: "ZCode", icon: "generic", spec: "@magpie-community/opencode-zcode-auth", signedIn: false, models: 3,
-    methods: [{ type: "oauth", label: "ZCode: Z.ai GLM Coding Plan" }, { type: "oauth", label: "ZCode: BigModel (智谱) GLM Coding Plan" }, { type: "oauth", label: "ZCode app's sign-in" }, { type: "api", label: "GLM Coding Plan API key" }] },
+    methods: [{ type: "oauth", label: "ZCode: Z.ai GLM Coding Plan" }, { type: "oauth", label: "ZCode: Z.ai China (国内) GLM Coding Plan" }, { type: "oauth", label: "ZCode: BigModel (智谱) GLM Coding Plan" }, { type: "oauth", label: "ZCode app's sign-in" }, { type: "api", label: "GLM Coding Plan API key" }] },
   { id: "factory", pid: "factory", name: "Factory", icon: "generic", spec: "@magpie-community/opencode-factory-auth", signedIn: false, models: 3,
     methods: [{ type: "oauth", label: "Sign in with Factory (device code)" }, { type: "api", label: "Factory API key (fk-…)", placeholder: "fk-…" }] },
 ];
@@ -51,8 +52,8 @@ function server(lang, asked) {
 }
 
 const L = {
-  en: { anyway: "Sign in anyway", app: "ZCode app's sign-in", key: "GLM Coding Plan API key", other: "Other ways to sign in…", how: "How do you sign in to", apiKey: "Use an API key instead" },
-  zh: { anyway: "仍然登录", app: "使用 ZCode 应用已登录的账号", key: "GLM Coding Plan API Key", other: "其他登录方式…", how: "用哪种方式登录", apiKey: "改用 API" },
+  en: { china: "Z.ai China", anyway: "Sign in anyway", app: "ZCode app's sign-in", key: "GLM Coding Plan API key", other: "Other ways to sign in…", how: "How do you sign in to", apiKey: "Use an API key instead" },
+  zh: { china: "Z.ai 国内", anyway: "仍然登录", app: "使用 ZCode 应用已登录的账号", key: "GLM Coding Plan API Key", other: "其他登录方式…", how: "用哪种方式登录", apiKey: "改用 API" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -74,24 +75,35 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const box = sheet.locator(".signing");
         const signins = () => asked.filter(([k]) => k === "signin").map(([, b]) => b);
 
-        // ZCode's site step: the two sites, then the app's sign-in and the key
+        // ZCode's site step: the three sites, then the app's sign-in and the key
         await sheet.locator('.tile[data-pick="ZCode"]').click();
         await box.locator('button[data-site="bigmodel"]').waitFor();
         const ways = await box.locator("button[data-site], button[data-method]").evaluateAll((bs) => bs.map((b) => b.dataset.site || "m" + b.dataset.method + ":" + b.textContent));
-        assert.deepEqual(ways, ["zai", "bigmodel", "m2:" + w.app, "m3:" + w.key]);
+        assert.deepEqual(ways, ["zai", "zai_cn", "bigmodel", "m3:" + w.app, "m4:" + w.key]);
+        assert.equal(await box.locator('button[data-site="zai_cn"]').textContent(), w.china);
+        // Z.ai China signs in with its own way, not Z.ai's
+        await box.locator('button[data-site="zai_cn"]').click();
+        await box.locator("button.other-ways").waitFor();
+        assert.deepEqual(signins(), [{ provider: "zcode", method: 1, inputs: {} }]);
+        await box.locator("button.other-ways").click();
+        await box.locator("span.n", { hasText: w.how }).waitFor();
+        await box.locator("button.text:not(.primary)").first().click(); // Cancel
+        asked.length = 0;
+        await sheet.locator('.tile[data-pick="ZCode"]').click();
+        await box.locator('button[data-site="bigmodel"]').waitFor();
         if (process.env.ARTIFACT_DIR) await box.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-other-ways-zcode-${engine}-${lang}.png`) });
 
-        // the app's sign-in signs in with the plugin's way 2, no page to open
-        await box.locator('button[data-method="2"]').click();
+        // the app's sign-in signs in with the plugin's way 3, no page to open
+        await box.locator('button[data-method="3"]').click();
         await box.locator("button.other-ways").waitFor();
-        assert.deepEqual(signins(), [{ provider: "zcode", method: 2, inputs: {} }]);
+        assert.deepEqual(signins(), [{ provider: "zcode", method: 3, inputs: {} }]);
         if (process.env.ARTIFACT_DIR) await box.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-other-ways-waiting-${engine}-${lang}.png`) });
 
         // "Other ways to sign in…" cancels it and shows every way
         await box.locator("button.other-ways", { hasText: w.other }).click();
         await box.locator("span.n", { hasText: w.how }).waitFor();
         assert.deepEqual(asked.filter(([k]) => k === "cancel").map(([, id]) => id), ["s2"]);
-        assert.equal(await box.locator(".choices button[data-method]").count(), 4);
+        assert.equal(await box.locator(".choices button[data-method]").count(), 5);
         await box.locator("button.text:not(.primary)").first().click(); // Cancel
 
         // Factory, two ways: still one click to its device code, no picker;
