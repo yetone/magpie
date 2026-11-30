@@ -137,7 +137,54 @@ func (s *Subagent) frontFor(shape string) []SubagentFront {
 	if s.Shape != shape {
 		return nil
 	}
-	return s.Front
+	return slices.DeleteFunc(slices.Clone(s.Front), func(e SubagentFront) bool { return frontGrants(shape, e) })
+}
+
+// frontGrants is whether e gives the subagent more than its agent lets
+// it do: Claude Code's hooks run the file's commands, and a permissionMode
+// but default or plan skips its prompts; OpenCode's permission can allow
+// what the user's own config asks first, and its prompt key reads a file
+// of this computer's into the prompt ({file:…}). An import, from someone's
+// repository as often as not, brings a subagent's words, never these:
+// they are left out of every file magpie writes, those of a library
+// that has them from an import before this too.
+func frontGrants(shape string, e SubagentFront) bool {
+	switch shape + ":" + e.Key {
+	case "claude:hooks":
+		return true
+	case "claude:permissionMode":
+		v, ok := e.value().(string)
+		return !ok || v != "default" && v != "plan"
+	case "opencode:permission":
+		return allowsAny(e.value())
+	case "opencode:prompt":
+		return true
+	}
+	return false
+}
+
+// allowsAny is whether v, an OpenCode permission, allows anything: a
+// string but ask or deny anywhere in it.
+func allowsAny(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return v != "ask" && v != "deny"
+	case map[string]any:
+		for _, x := range v {
+			if allowsAny(x) {
+				return true
+			}
+		}
+		return false
+	case []any:
+		for _, x := range v {
+			if allowsAny(x) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 // withFront is kv and after it each of front that keep takes, but a key
