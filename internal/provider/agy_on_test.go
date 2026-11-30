@@ -83,3 +83,22 @@ func TestAgyOnIsTheKeyrings(t *testing.T) {
 		t.Fatalf("AgyOn with switch-only off = %q, %q, %v; magpie reads the keyring only with it on", on, where, err)
 	}
 }
+
+// A switch to agy's own account while agy is on it is nothing to do: the
+// keyring is left as it is, and the list's order stands (#1762). It is
+// the other side of the refusal above: the same homeID == "" pick that
+// errors when agy is elsewhere succeeds without writing when it names the
+// account agy is already signed in to.
+func TestAgySwitchToOwnIsNothingToDo(t *testing.T) {
+	w := agyWorld(t, true)
+	was := w.kr.value
+	if err := SwitchLogin(agyCLIID, "a@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	if w.kr.value != was || len(w.kr.writes) != 0 {
+		t.Fatalf("the keyring was written: %v", w.kr.writes)
+	}
+	if got := agyFirst(t); got != "a@x.com" {
+		t.Fatalf("first is %q", got)
+	}
+}
