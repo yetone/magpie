@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
@@ -51,6 +52,24 @@ func localRef(ref string) (string, bool) {
 	return ref, true
 }
 
+// parsedAs is a script's text as the browser's HTML parser hands it to
+// CSP, which hashes the element's text, not the bytes served: the parser
+// turns CRLF and a lone CR into LF, so a file saved with Windows line
+// endings was blocked by its own hash (m0eaki on X, the
+// magpie-compress-core page and panel in magpie web). The text is written
+// in already turned, so the bytes served are the bytes hashed. A NUL
+// (U+FFFD to the parser) or bytes that aren't UTF-8 (replaced by the
+// decoder) stay a reference: their text in the page is not knowable here.
+func parsedAs(body string) (string, bool) {
+	if strings.IndexByte(body, 0) >= 0 || !utf8.ValidString(body) {
+		return "", false
+	}
+	if strings.IndexByte(body, '\r') >= 0 {
+		body = strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\r", "\n")
+	}
+	return body, true
+}
+
 // inlinePage writes a page's own classic scripts and stylesheets into its
 // HTML. It answers the document and the hashes of the scripts it wrote;
 // what it can't write in (a module, a stylesheet naming url()s, a file
@@ -91,6 +110,10 @@ func inlinePage(html []byte, dir string) (out []byte, hashes []string) {
 			return tag
 		}
 		body, ok := read(ref)
+		if !ok {
+			return tag
+		}
+		body, ok = parsedAs(body)
 		if !ok {
 			return tag
 		}

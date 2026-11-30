@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
+	xhtml "golang.org/x/net/html"
 )
 
 // pagePlugins writes plugins.json with the example page plugin
@@ -539,5 +540,71 @@ func TestPluginPageWebComesAsOneDocument(t *testing.T) {
 	pluginPageRoutes(mux, false)
 	if b := do(mux, httptest.NewRequest("GET", pages[0].URL, nil)).Body.String(); !strings.Contains(b, `src="a.js"`) {
 		t.Errorf("the window's page was rewritten: %s", b)
+	}
+}
+
+// CSP hashes a script's text as the HTML parser hands it over, and the
+// parser turns CRLF and a lone CR into LF: a page whose scripts were saved
+// with Windows line endings had every one of them blocked in magpie web
+// (m0eaki on X, the magpie-compress-core page and its usage panel). Each
+// hash is checked against the text a real HTML parser reads from the page.
+func TestPluginPageScriptHashIsOfParsedText(t *testing.T) {
+	on, _ := pagePlugins(t)
+	dir := filepath.Join(on, "page")
+	html := "<!doctype html>\r\n<script src=\"_magpie/bridge.js\"></script>\r\n<script src=\"view.js\"></script>\r\n<script src=\"ui.js\"></script>\r\n<script src=\"lf.js\"></script>\r\n<script src=\"nul.js\"></script>\r\n<body></body>\r\n"
+	for name, body := range map[string]string{
+		"index.html": html,
+		"view.js":    "// view\r\nwindow.V = `a\r\nb`;\r\n",
+		"ui.js":      "window.U = 1;\r// lone CR\rwindow.U2 = 2;\r\n\r",
+		"lf.js":      "window.L = 1;\n",
+		"nul.js":     "window.N = '\x00';\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	pluginPageRoutes(mux, true)
+	var pages []pluginPage
+	_ = json.Unmarshal(do(mux, httptest.NewRequest("GET", "/api/plugin-pages", nil)).Body.Bytes(), &pages)
+	w := do(mux, httptest.NewRequest("GET", pages[0].URL, nil))
+	body, csp := w.Body.String(), w.Header().Get("Content-Security-Policy")
+	if w.Code != 200 {
+		t.Fatalf("page: %d %s", w.Code, body)
+	}
+	doc, err := xhtml.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	var walk func(*xhtml.Node)
+	walk = func(n *xhtml.Node) {
+		if n.Type == xhtml.ElementNode && n.Data == "script" && n.FirstChild != nil {
+			texts = append(texts, n.FirstChild.Data)
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	if len(texts) != 4 {
+		t.Errorf("inline scripts: %d, want the bridge, view.js, ui.js and lf.js", len(texts))
+	}
+	for _, s := range texts {
+		sum := sha256.Sum256([]byte(s))
+		if h := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"; !strings.Contains(csp, h) {
+			t.Errorf("parsed script %.60q has hash %s, not in the policy", s, h)
+		}
+	}
+	if n := strings.Count(csp, "'sha256-"); n != 4 {
+		t.Errorf("hashes: %d in %s", n, csp)
+	}
+	// the served bytes are the parsed text: no CR is left in a script
+	if strings.Contains(body, "window.V = `a\r\n") || strings.Contains(body, "window.U = 1;\r") {
+		t.Error("a CR was served in a script")
+	}
+	// a NUL, which the parser replaces, stays a reference
+	if !strings.Contains(body, `src="nul.js"`) {
+		t.Error("a script with a NUL was written in")
 	}
 }
