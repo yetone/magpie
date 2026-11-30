@@ -47,6 +47,16 @@ func readParts() (done func()) {
 	return func() { reading.Store(nil) }
 }
 
+// scanParts is readParts for a stretch of a change that writes nothing,
+// holding mu: syncSkills' look at every agent's skills folder. Inside a
+// read's memo it keeps that one.
+func scanParts() (done func()) {
+	if reading.Load() != nil {
+		return func() {}
+	}
+	return readParts()
+}
+
 // lookPart is what the entry at p is, as found once in this read.
 func lookPart(p string) part {
 	pm := reading.Load()

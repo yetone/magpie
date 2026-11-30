@@ -280,6 +280,51 @@ func TestProjectRefusesHomeAndUnknownAgents(t *testing.T) {
 	}
 }
 
+// A folder whose skills folder or MCP file is, links followed, an
+// agent's own for every project is refused, and says which (notGlobal).
+func TestProjectRefusesAnAgentsOwnFolders(t *testing.T) {
+	sandbox(t)
+	var skills, mcp *Target
+	for _, tg := range everyTarget() {
+		if skills == nil && tg.Skills != "" {
+			skills = tg
+		}
+		if mcp == nil && tg.MCP != nil && tg.MCP.Path != "" {
+			mcp = tg
+		}
+	}
+	if skills == nil || mcp == nil {
+		t.Fatal("no agent with a skills folder and one with an MCP file")
+	}
+	if err := os.MkdirAll(skills.Skills, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(filepath.Join(p, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := dirLink(skills.Skills, filepath.Join(p, ".claude/skills")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := AddProject(p)
+	if err == nil || !strings.Contains(err.Error(), ".claude/skills in there is "+skills.Agent.Name+"'s own skills folder") {
+		t.Fatalf("a project whose .claude/skills is %s's: %v", skills.Agent.ID, err)
+	}
+
+	write(t, mcp.MCP.Path, "{}")
+	q := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(q, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(mcp.MCP.Path, filepath.Join(q, ".mcp.json")); err != nil {
+		t.Skipf("a file link: %v", err)
+	}
+	_, err = AddProject(q)
+	if err == nil || !strings.Contains(err.Error(), ".mcp.json in there is "+mcp.Agent.Name+"'s own MCP file") {
+		t.Fatalf("a project whose .mcp.json is %s's: %v", mcp.Agent.ID, err)
+	}
+}
+
 func TestRemoveSkillLeavesProjects(t *testing.T) {
 	_, proj := projectLib(t)
 	ok(t)(ProjectSkill(proj, "pdf", []string{"claude"}))

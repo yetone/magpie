@@ -508,23 +508,37 @@ func notGlobal(dir string) error {
 	if realDir(dir) == realDir(home()) {
 		return fmt.Errorf("the home folder's skills are every project's: give skills to the agents themselves instead")
 	}
-	for _, t := range everyTarget() {
+	// each path followed once, not once for each pair: every agent's
+	// folder against every project folder name was ~16% of
+	// internal/library's link lookups (#6903)
+	skillsDirs := map[string]string{} // the real path, by the name in dir
+	for _, d := range projectSkillsDirs {
+		skillsDirs[d] = realDir(filepath.Join(dir, filepath.FromSlash(d)))
+	}
+	mcpFiles := map[string]string{}
+	for _, f := range projectMCPFiles {
+		mcpFiles[f.rel] = realDir(filepath.Join(dir, filepath.FromSlash(f.rel)))
+	}
+	targets := everyTarget()
+	for _, t := range targets {
 		if t.Skills == "" {
 			continue
 		}
-		for _, d := range projectSkillsDirs {
-			if realDir(filepath.Join(dir, filepath.FromSlash(d))) == realDir(t.Skills) {
+		r := realDir(t.Skills)
+		for d, real := range skillsDirs {
+			if real == r {
 				return fmt.Errorf("%s in there is %s's own skills folder", d, t.Agent.Name)
 			}
 		}
 	}
-	for _, t := range everyTarget() {
+	for _, t := range targets {
 		if t.MCP == nil {
 			continue
 		}
-		for _, f := range projectMCPFiles {
-			if realDir(filepath.Join(dir, filepath.FromSlash(f.rel))) == realDir(t.MCP.Path) {
-				return fmt.Errorf("%s in there is %s's own MCP file", f.rel, t.Agent.Name)
+		r := realDir(t.MCP.Path)
+		for rel, real := range mcpFiles {
+			if real == r {
+				return fmt.Errorf("%s in there is %s's own MCP file", rel, t.Agent.Name)
 			}
 		}
 	}

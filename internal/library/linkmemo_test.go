@@ -151,3 +151,38 @@ func TestUnreadablePartIsLookedAtAgain(t *testing.T) {
 		t.Fatal("the read looked at gone twice")
 	}
 }
+
+// Each agent's sync looks at every agent's skills folder, for the ones
+// that share it (skillsSharers): a folder on the way to all of them, the
+// home folder, was looked at once for each pair of agents, ~40% of
+// internal/library's link lookups and most of its test log (#6903). One
+// agent's look at them all now looks at it once, and keeps nothing after.
+func TestSharersLookAtTheHomeOnce(t *testing.T) {
+	h := sandbox(t)
+	skillsGiven(t, h, "a1")
+	all := Targets()
+	var withSkills []*Target
+	for _, tg := range all {
+		if tg.Skills != "" {
+			withSkills = append(withSkills, tg)
+		}
+	}
+	if len(withSkills) < 4 {
+		t.Fatalf("%d agents with a skills folder; the test needs several", len(withSkills))
+	}
+	home := realDir(h) // as the looks name it: /var is a link on macOS
+	want := realDir(withSkills[0].Skills)
+	looks := countLooks(t)
+	mu.Lock()
+	folder, _, _, _ := skillsSharers(withSkills[0], all)
+	mu.Unlock()
+	if folder != want {
+		t.Fatalf("folder %q, want %q", folder, want)
+	}
+	if c := looks()[home]; c != 1 {
+		t.Fatalf("one agent's look at %d agents' folders looked at the home folder %d times, want 1", len(withSkills), c)
+	}
+	if reading.Load() != nil {
+		t.Fatal("the look's memo outlived it")
+	}
+}

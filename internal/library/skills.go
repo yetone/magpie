@@ -722,6 +722,32 @@ func within(p, dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
+// skillsSharers is t's skills folder and ~/.agents/skills, links followed,
+// with the other agents whose folder is t's (sharers) and the agents whose
+// folder ~/.agents/skills is (holders). Every agent's sync looks at every
+// agent's folder, so the folders on the way are looked at once here for the
+// lot (linkmemo.go): looked at for each pair of agents, they were ~40% of
+// internal/library's link lookups (#6903). Called holding mu.
+func skillsSharers(t *Target, all []*Target) (folder, shared string, sharers []string, holders []*Target) {
+	defer scanParts()()
+	folder = realDir(t.Skills)
+	shared = realDir(sharedSkillsDir())
+	sharers = []string{}
+	for _, o := range all {
+		if o.Skills == "" {
+			continue
+		}
+		r := realDir(o.Skills)
+		if o != t && r == folder {
+			sharers = append(sharers, o.Agent.ID)
+		}
+		if r == shared {
+			holders = append(holders, o)
+		}
+	}
+	return folder, shared, sharers, holders
+}
+
 func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 	if res.unreached(t) {
 		return
@@ -738,23 +764,8 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 	// once here, not again for each skill: 15 agents with 40 skills each
 	// followed up to 9,000 folders a sync, seconds of it on Windows (zysicyj
 	// on X).
-	folder := realDir(t.Skills)
-	shared := realDir(sharedSkillsDir())
+	folder, shared, sharers, holders := skillsSharers(t, all)
 	isShared := folder == shared
-	sharers := []string{}
-	var holders []*Target // the agents whose folder ~/.agents/skills is
-	for _, o := range all {
-		if o.Skills == "" {
-			continue
-		}
-		r := realDir(o.Skills)
-		if o != t && r == folder {
-			sharers = append(sharers, o.Agent.ID)
-		}
-		if r == shared {
-			holders = append(holders, o)
-		}
-	}
 	cp := l.copies(t, sharers)
 	// an agent that reads ~/.agents/skills as well as its own folder finds
 	// a skill magpie put there for another (Kimi Code) already: a link in
