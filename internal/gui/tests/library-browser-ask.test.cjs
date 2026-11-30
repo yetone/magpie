@@ -134,7 +134,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const pic = await box(row.locator(":scope > .lib-glyph, :scope > .lib-logo"));
           assert(nm.left >= pic.right && nm.top < pic.bottom, `name beside the picture: ${JSON.stringify({ nm, pic })}`);
           assert(a.right >= chips.right - 1, `ask reaches the chips' right edge: ${a.right} vs ${chips.right}`);
-          assert(Math.abs(who.height - other.height) <= 1, `first line as tall as another server's: ${who.height} vs ${other.height}`);
+          // under the name, only its command, as under another server's;
+          // the name's own tags may wrap when the row is narrow
+          const otherName = await box(page.locator("#view-library .lib-server .name", { hasText: "notes" }));
+          assert(Math.abs((who.height - nm.height) - (other.height - otherName.height)) <= 1, `first line as tall as another server's: ${who.height} (name ${nm.height}) vs ${other.height} (name ${otherName.height})`);
 
           await ask.locator('.lib-browserask-pick[data-agent="codex"]').click();
           await page.waitForFunction(() => document.querySelector('#view-library .lib-server .lib-agents .lib-ag[data-agent="codex"]')?.getAttribute("aria-pressed") === "true");

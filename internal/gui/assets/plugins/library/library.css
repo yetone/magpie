@@ -695,7 +695,13 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-projhead .lib-tags { max-width: 45%; overflow: hidden; flex-wrap: nowrap; }
 /* whether a server works, beside its name: a dot and a few words, the
    whole reason in the tooltip; a click checks it again */
-.lib-srvwho { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); align-items: center; }
+/* The name and its tags share the line with the status: each column grows
+   to its words, and when they can't both, the room is shared, so the
+   status keeps its count whole instead of being squeezed to its dot
+   (@qingnianxiaozhe on X). It sits on the name's first line. The lines
+   under them span the last, flexible column too, so they take the whole
+   width and size neither. */
+.lib-srvwho { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); align-items: start; }
 .lib-srvwho > .name { min-width: 0; }
 .lib-srvwho > .lib-health { justify-self: start; max-width: min(220px, 100%); }
 .lib-srvwho > :not(.name):not(.lib-health) { grid-column: 1 / -1; }
