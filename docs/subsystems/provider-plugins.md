@@ -62,8 +62,9 @@ Routing then takes only the rest as lost at the reset (`Limit.atReset` in [`rout
 - Use before expiry spreads only that rest over the hours to the reset.
 - What runs out after the reset (`runsOutAt`, `runsOut`) counts at that run-out, at most the part that outlasts.
 - Quota first's renewal is that run-out once the reset loses nothing (`Allowance.Renewal`, `renewing`). With no run-out told, it is not known.
+- Less than a hundredth of `unit` lost at the reset is nothing (`lostNothing`). WorkBuddy's used share and its `outlasts` are sums of 8-decimal counts read from two lists, and a few millionths of a credit apart kept the reset as the renewal of an account whose plan's credits were spent, so Free quota by expiry and Quota first kept it first beside accounts whose plan's credits are lost at the same hour ([plugins#1498](https://github.com/magpie-community/plugins/issues/1498), joeshen2021).
 
-Whether the account can answer (`used`, `aside`) is unchanged. `TestPaceSpreadsOnlyWhatTheResetLoses` and `TestPluginUsage` hold it.
+Whether the account can answer (`used`, `aside`) is unchanged. `TestPaceSpreadsOnlyWhatTheResetLoses`, `TestRenewalTakesAFewMillionthsLostAsNothing`, `TestGroupPassesAnAccountThatLosesNothingAtTheReset` and `TestPluginUsage` hold it.
 
 ## Cache a vendor doesn't count
 

@@ -75,3 +75,54 @@ func TestPaceSpreadsOnlyWhatTheResetLoses(t *testing.T) {
 		t.Fatalf("used up: renewal %v", r)
 	}
 }
+
+// joeshen2021 (plugins#1498): a WorkBuddy account whose plan's 500
+// credits are all spent, resetting 12-01 00:00, with 966.82 of its 4,829
+// extra credits used, the soonest of them expiring 12-01 23:30. Every
+// extra credit it has left outlasts the reset, so nothing is lost there,
+// but the plugin reads what is left from the summary and what outlasts
+// the reset from the packages' precise counts, and the two can be a few
+// millionths of a credit apart. That kept the reset as its renewal, and
+// Free quota by expiry kept it first beside accounts whose plan's
+// credits are still to lose at 00:00. Less than a hundredth of a credit
+// lost is nothing; a real share lost at the reset still renews it there.
+func TestRenewalTakesAFewMillionthsLostAsNothing(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 35, 0, 0, time.UTC) // 20:35 in UTC+8
+	reset := time.Date(2026, 11, 30, 15, 59, 59, 0, time.UTC)
+	runsOut := time.Date(2026, 12, 1, 15, 30, 0, 0, time.UTC)
+	month := 31*24*time.Hour - time.Second
+	plan := QuotaWindow{Name: "Credits", Used: 100, Amount: 500, Limit: 500, Unit: "credits", ResetsAt: &reset, Span: month, Aside: true}
+	extra := QuotaWindow{Name: "Extra credits", Used: 100 * 966.82 / 4829, Amount: 966.82, Limit: 4829, Unit: "credits", RunsOutAt: &runsOut, RunsOut: 120.5, Aside: true}
+	// what the packages' precise counts say outlasts the reset:
+	// 3,862.1799965 where the summary says 3,862.18 left
+	total := QuotaWindow{Name: "Total credits", Used: 100 * 1466.82 / 5329, Amount: 1466.82, Limit: 5329, Unit: "credits", ResetsAt: &reset, Span: month,
+		RunsOutAt: &runsOut, RunsOut: 120.5, Outlasts: 3862.1799965}
+	a := allowanceOf([]QuotaWindow{plan, extra, total}, now)
+	if len(a) != 1 {
+		t.Fatalf("the Total alone: %+v", a)
+	}
+	if r := a.Renewal("glm-5.1", now); len(r) != 1 || !r[0].Equal(runsOut) {
+		t.Fatalf("renewal %v, want the extra credits' expiry %v, not the reset %v", r, runsOut, reset)
+	}
+	if p, due := a.Pace("glm-5.1", now); !due.Equal(runsOut) || p > 100*120.5/5329/runsOut.Sub(now).Hours()+1e-9 {
+		t.Fatalf("pace %v by %v, want what expires %v, per hour until then", p, due, runsOut)
+	}
+	// the same with the two counts exactly equal, and a hundredth of a
+	// credit short: both lose nothing that counts
+	for _, out := range []float64{4829 - 966.82, 3862.1700001} {
+		b := Allowance{a[0]}
+		b[0].Outlasts = out
+		if r := b.Renewal("glm-5.1", now); len(r) != 1 || !r[0].Equal(runsOut) {
+			t.Fatalf("outlasts %v: renewal %v, want %v", out, r, runsOut)
+		}
+	}
+	// a hundredth of a credit or more lost at the reset still renews
+	// it there
+	for _, out := range []float64{3862.165, 3862.18 - 0.5, 3000} {
+		b := Allowance{a[0]}
+		b[0].Outlasts = out
+		if r := b.Renewal("glm-5.1", now); len(r) != 1 || !r[0].Equal(reset) {
+			t.Fatalf("outlasts %v: renewal %v, want the reset %v", out, r, reset)
+		}
+	}
+}

@@ -74,3 +74,51 @@ func TestGroupSpendsFreeQuotaSoonestToExpireFirst(t *testing.T) {
 		t.Errorf("every free one used up: %s, want the paid one first", got)
 	}
 }
+
+// joeshen2021 (plugins#1498): a group of WorkBuddy accounts, routed
+// Free quota by expiry, each account's plan credits renewing 12-01
+// 00:00. One has its plan's 500 spent and 966.82 of 4,829 extra credits
+// used (1,466.82 of 5,329 in all), its extra credits outlasting the
+// reset, the soonest expiring 12-01 23:30. It loses nothing at 00:00, so
+// the others, whose plan's credits are lost then, go first. The plugin's
+// two counts of what outlasts the reset were a few millionths of a
+// credit apart, which kept 00:00 as its renewal and it first, in the
+// order given.
+func TestGroupPassesAnAccountThatLosesNothingAtTheReset(t *testing.T) {
+	old := allowances
+	defer func() { allowances = old }()
+	now := time.Now()
+	reset, runsOut := now.Add(3*time.Hour+25*time.Minute), now.Add(27*time.Hour)
+	month := 31*24*time.Hour - time.Second
+	credits := func(used, of float64) provider.Limit {
+		return provider.Limit{Name: "Total credits", Used: 100 * used / of, Amount: used, Of: of, Unit: "credits", Resets: reset, Span: month}
+	}
+	spent := credits(1466.82, 5329)
+	spent.RunsOut, spent.RunsOutLeft, spent.Outlasts = runsOut, 120.5, 3862.1799965 // the summary says 3,862.18 left
+	share := map[string]provider.Allowance{"a": {spent}, "b": {credits(120, 500)}, "c": {credits(300, 500)}}
+	allowances = func(string) map[string]provider.Allowance { return share }
+	order := func(routing, plan string) string {
+		acct := func(user string) candidate {
+			return candidate{p: provider.Provider{ID: "workbuddy", Account: &provider.Account{Agent: "workbuddy", User: user, Plan: plan}}, model: "glm-5.1", rest: "workbuddy#" + user}
+		}
+		g := provider.Provider{ID: provider.GroupPrefix + "wb", Routing: routing}
+		got, _ := weigh(g, []candidate{acct("a"), acct("b"), acct("c")}, "glm-5.1", provider.Chat)
+		var s []string
+		for _, c := range got {
+			s = append(s, c.p.Account.User)
+		}
+		return strings.Join(s, ",")
+	}
+	if got := order(provider.FreeExpiring, "Free plan"); got != "b,c,a" {
+		t.Errorf("free quota by expiry: %s, want b,c,a: a loses nothing at the reset", got)
+	}
+	if got := order("", "Pro"); got != "b,c,a" {
+		t.Errorf("smart: %s, want b,c,a", got)
+	}
+	// its plan's credits not all spent, it loses them at 00:00 too, and
+	// stays first in the order given
+	share["a"][0].Outlasts = 3862.18 - 50
+	if got := order(provider.FreeExpiring, "Free plan"); got != "a,b,c" {
+		t.Errorf("a losing 50 at the reset: %s, want a,b,c", got)
+	}
+}
