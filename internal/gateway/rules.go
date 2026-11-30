@@ -488,6 +488,9 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		// what was said before it, for a follow-up that says little of
 		// its own (@HirotaNagai on X): from the same parsed, masked request
 		prev.User, prev.Reply = turnBefore(req)
+		// and the task the conversation began with, which the two
+		// latest messages of a long session seldom say
+		prev.Task = openingTask(req)
 		// and how the agent's latest tool calls went: "fix it" after a
 		// failed build is more work than its words say (Switchyard's
 		// judge sees them too)

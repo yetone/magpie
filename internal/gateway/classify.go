@@ -67,6 +67,10 @@ type before struct {
 	Effort string // the reasoning picked for it, or ""
 	User   string // the user's message before this one (userSaid), cut to priorCap; "" for none
 	Reply  string // the assistant's last words before this message, its text alone, cut to priorCap; "" for none
+	// Task: the conversation's first user message, the task it began
+	// with (openingTask), cut to openingCap; "" when that is the message
+	// itself or User
+	Task string
 	// Tools: the agent's latest tool calls since the user's message
 	// before, each with what it gave back, one line each (priorTools);
 	// "" for none
@@ -204,7 +208,7 @@ func classify(ask classifier, held access.Identity, model string, intents []stri
 		rest += "\x00" + strings.Join(held.Accounts, "\x00")
 	}
 	h := sha256.New()
-	h.Write([]byte(model + "\x00" + strings.ToLower(strings.Join(intents, "\x00")) + "\x00" + prev.Intent + "\x00" + prev.Effort + "\x00" + prev.User + "\x00" + prev.Reply + "\x00" + prev.Tools + "\x00" + prev.Prompt + "\x00" + strconv.FormatBool(effort) + "\x00" + text))
+	h.Write([]byte(model + "\x00" + strings.ToLower(strings.Join(intents, "\x00")) + "\x00" + prev.Intent + "\x00" + prev.Effort + "\x00" + prev.Task + "\x00" + prev.User + "\x00" + prev.Reply + "\x00" + prev.Tools + "\x00" + prev.Prompt + "\x00" + strconv.FormatBool(effort) + "\x00" + text))
 	key := hex.EncodeToString(h.Sum(nil))
 	now := time.Now()
 	classified.Lock()
@@ -417,6 +421,33 @@ func turnBefore(req *Request) (user, reply string) {
 	return cutMiddle(user, priorCap*3/4, priorCap/4), reply
 }
 
+// openingCap is how much of a conversation's first user message the
+// classifier is told (openingTask), in runes: what the task is, not all
+// of how it is asked for.
+const openingCap = 600
+
+// openingTask is the conversation's first user message (userSaid), its
+// middle left out past openingCap, when it is neither the message the
+// classifier is asked about nor the one before it (turnBefore's user):
+// deep in a long session the two latest messages (继续, now the tests)
+// say little of what the work is, and Switchyard's judge is told the
+// task the session began with for it.
+func openingTask(req *Request) string {
+	at, _ := lastSaid(req, len(req.Messages))
+	if at < 0 {
+		return ""
+	}
+	from, _ := lastSaid(req, at)
+	for i := 0; i < from; i++ {
+		if m := req.Messages[i]; m.Role == "user" {
+			if text := userSaid(m); text != "" {
+				return cutMiddle(text, openingCap*3/4, openingCap/4)
+			}
+		}
+	}
+	return ""
+}
+
 // assistantSaid is the text an assistant message holds: no tool call,
 // thinking or search in it.
 func assistantSaid(m Message) string {
@@ -529,10 +560,13 @@ func redoKind(intents []string, prev before) string {
 // message (turnBefore), when anything was: a short follow-up is judged
 // with what it follows.
 func writePrior(b *strings.Builder, prev before) {
-	if prev.User == "" && prev.Reply == "" && prev.Tools == "" {
+	if prev.Task == "" && prev.User == "" && prev.Reply == "" && prev.Tools == "" {
 		return
 	}
 	b.WriteString("\nWhat came before the user's message, in the same conversation, to judge a short follow-up (go on, yes, fix that) by:\n")
+	if prev.Task != "" {
+		b.WriteString("The user's first message in the conversation, the task it began with:\n<opening_task>\n" + prev.Task + "\n</opening_task>\n")
+	}
 	if prev.User != "" {
 		b.WriteString("<previous_user_message>\n" + prev.User + "\n</previous_user_message>\n")
 	}
