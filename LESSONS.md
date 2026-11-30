@@ -563,6 +563,20 @@ that system's code the day before the red first came.
   one job (word of a root renamed) is an os.SameFile on the next Watch.
 - Seen 1× (2026-11-16).
 
+**A CI cache change is judged on the second run after it, by its
+post step, not on the first run's save.**
+- e1910806b (11-30, #6903) gave each test part its own Go cache keyed by
+  go.sum and was called working when the first run saved it. The next
+  run restored it and its post step said "Cache hit occurred on the
+  primary key …, not saving cache": a key that changes only with a
+  lockfile is saved once and frozen, so each run built everything
+  changed since. setup-go's cache had sat at its 11-29 save the same
+  way. 330f946dc saves each part anew on main.
+- Before adding a save, check the repo's cache limit
+  (`gh api repos/OWNER/REPO/actions/cache/usage`); at 10GB a save per
+  run pushes out other workflows' caches.
+- Seen 1× (2026-11-30).
+
 **Windows CI only compiles the tests, so a Windows-only red shows
 nowhere.** Run the package on the Windows box before calling a Windows
 failure "the same on main".
