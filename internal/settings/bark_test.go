@@ -64,3 +64,35 @@ func TestCheckPushover(t *testing.T) {
 		}
 	}
 }
+
+// A Bot API server of one's own (Hexguu on X) is an http(s) address that
+// a bot's /bot<token>/ path can follow: no login, query or fragment. It
+// is kept with no slash at its end, and Telegram's own is kept as "".
+func TestCheckTelegramAPI(t *testing.T) {
+	for _, c := range []struct {
+		addr, kept string
+		ok         bool
+	}{
+		{"", "", true},
+		{" https://api.telegram.org/ ", "", true},
+		{"https://tg.example.com/", "https://tg.example.com", true},
+		{"http://10.0.0.2:8081", "http://10.0.0.2:8081", true},
+		{" https://proxy.example.com/telegram// ", "https://proxy.example.com/telegram", true},
+		{"tg.example.com", "", false},
+		{"ftp://tg.example.com", "", false},
+		{"https://", "", false},
+		{"https://me:pw@tg.example.com", "", false},
+		{"https://tg.example.com/?a=1", "", false},
+		{"https://tg.example.com/?", "", false},
+		{"https://tg.example.com#x", "", false},
+		{"https://tg.example.com/a b", "", false},
+	} {
+		err := CheckTelegramAPI(c.addr)
+		if (err == nil) != c.ok {
+			t.Errorf("%q: %v", c.addr, err)
+		}
+		if c.ok && NormalTelegramAPI(c.addr) != c.kept {
+			t.Errorf("%q is kept as %q, want %q", c.addr, NormalTelegramAPI(c.addr), c.kept)
+		}
+	}
+}

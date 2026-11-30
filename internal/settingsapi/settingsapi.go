@@ -335,6 +335,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.BarkServer, in.BarkKey, in.BarkDaily = cur.BarkServer, cur.BarkKey, cur.BarkDaily
 	// and Telegram, Discord and Pushover theirs (alert-channels)
 	in.TelegramToken, in.TelegramChat, in.DiscordWebhook = cur.TelegramToken, cur.TelegramChat, cur.DiscordWebhook
+	in.TelegramAPI = cur.TelegramAPI
 	in.PushoverToken, in.PushoverUser = cur.PushoverToken, cur.PushoverUser
 
 	in.Port = cur.Port                           // set on its own (port), which moves the gateway

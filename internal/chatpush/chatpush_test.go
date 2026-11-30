@@ -81,6 +81,41 @@ func TestTelegramSendMessage(t *testing.T) {
 	}
 }
 
+// A Bot API server of the user's own (Hexguu on X: api.telegram.org is
+// blocked where they are) takes the message in Telegram's place, with the
+// token in its path after the server's own; a slash at its end is no
+// matter.
+func TestTelegramOwnAPIServer(t *testing.T) {
+	telegram := newFake(t, 200, `{"ok":true,"result":{}}`)
+	own := newFake(t, 200, `{"ok":true,"result":{"message_id":8}}`)
+	TelegramAPI = telegram.URL
+	for _, api := range []string{own.URL + "/tg", " " + own.URL + "/tg/ "} {
+		if err := PushTelegram(context.Background(), Telegram{Token: botToken, Chat: "1", API: api}, "t", "b"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(telegram.reqs) != 0 {
+		t.Errorf("Telegram's own server was asked: %v", telegram.reqs)
+	}
+	for _, r := range own.reqs {
+		if r != "POST /tg/bot"+botToken+"/sendMessage" {
+			t.Errorf("own server asked %v", own.reqs)
+		}
+	}
+	if len(own.reqs) != 2 || own.got[0]["chat_id"] != "1" {
+		t.Fatalf("own server got %v %v", own.reqs, own.got)
+	}
+	// "" is Telegram's own
+	if err := PushTelegram(context.Background(), Telegram{Token: botToken, Chat: "1", API: " "}, "t", "b"); err != nil || len(telegram.reqs) != 1 {
+		t.Errorf("no server of one's own: %v %v", err, telegram.reqs)
+	}
+	// a server of one's own that can't be reached is said without the token
+	own.Close()
+	if err := PushTelegram(context.Background(), Telegram{Token: botToken, Chat: "1", API: own.URL}, "t", "b"); err == nil || strings.Contains(err.Error(), botToken) {
+		t.Fatalf("unreachable: %v", err)
+	}
+}
+
 // Telegram's refusal is said with its description, never the token, and
 // nothing is sent without a token and a chat.
 func TestTelegramRefusalHidesToken(t *testing.T) {

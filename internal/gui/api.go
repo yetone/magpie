@@ -3219,11 +3219,14 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// Pushover's token and user key (VersunPan on X), that every alert and
 	// the daily summary also go to. A field left out stays; "" takes it
 	// away. The tokens, the webhook and the user key are written and never
-	// read back by the page.
+	// read back by the page. telegramAPI is the Bot API server Telegram's
+	// go to, "" Telegram's own (Hexguu on X); it is no secret, and Save
+	// checks it and keeps it with no slash at its end.
 	mux.HandleFunc("POST /api/settings/alert-channels", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			TelegramToken  *string `json:"telegramToken"`
 			TelegramChat   *string `json:"telegramChat"`
+			TelegramAPI    *string `json:"telegramAPI"`
 			DiscordWebhook *string `json:"discordWebhook"`
 			PushoverToken  *string `json:"pushoverToken"`
 			PushoverUser   *string `json:"pushoverUser"`
@@ -3238,6 +3241,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		if in.TelegramChat != nil {
 			s.TelegramChat = *in.TelegramChat
+		}
+		if in.TelegramAPI != nil {
+			s.TelegramAPI = *in.TelegramAPI
 		}
 		if in.DiscordWebhook != nil {
 			s.DiscordWebhook = *in.DiscordWebhook

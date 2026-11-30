@@ -54,9 +54,12 @@ const (
 const icon = "https://usemagpie.ai/apple-touch-icon.png"
 
 // Telegram is a bot's token, from @BotFather, and the chat it writes to: a
-// user's, group's or channel's numeric id, or a public @name.
+// user's, group's or channel's numeric id, or a public @name. API is the
+// Bot API server to ask, where api.telegram.org is blocked: a self-hosted
+// telegram-bot-api or a proxy to Telegram's (Hexguu on X); "" is
+// TelegramAPI. The token still goes in its path.
 type Telegram struct {
-	Token, Chat string
+	Token, Chat, API string
 }
 
 // On is whether there is a token and a chat to send to.
@@ -159,7 +162,11 @@ func PushTelegram(ctx context.Context, t Telegram, title, body string) error {
 		"text":                 text(title, body, telegramMax),
 		"link_preview_options": map[string]bool{"is_disabled": true},
 	}
-	resp, raw, err := post(ctx, strings.TrimRight(TelegramAPI, "/")+"/bot"+token+"/sendMessage", payload)
+	base := strings.TrimSpace(t.API)
+	if base == "" {
+		base = TelegramAPI
+	}
+	resp, raw, err := post(ctx, strings.TrimRight(base, "/")+"/bot"+token+"/sendMessage", payload)
 	if err != nil {
 		return reach("Telegram", err, token)
 	}

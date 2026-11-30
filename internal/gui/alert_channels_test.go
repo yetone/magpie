@@ -161,6 +161,62 @@ func TestAlertChannelsSettingAndTest(t *testing.T) {
 	}
 }
 
+// Telegram's Bot API server of one's own (Hexguu on X) is saved through
+// alert-channels, kept with no slash at its end, shown to the page (it is
+// no secret), and Test and every alert go to it in api.telegram.org's
+// place. "" takes it back to Telegram's own, and a bad one is refused.
+func TestTelegramOwnAPIServerSetting(t *testing.T) {
+	barkSandbox(t)
+	telegram, own := newFakeChat(t, 200), newFakeChat(t, 200)
+	fakeTelegram(t, telegram)
+	call := func(method, path, body string) (int, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+	for _, bad := range []string{`{"telegramAPI":"tg.example.com"}`, `{"telegramAPI":"ftp://tg.example.com"}`, `{"telegramAPI":"https://me:pw@tg.example.com"}`, `{"telegramAPI":"https://tg.example.com/?a=1"}`} {
+		if code, body := call("POST", "/api/settings/alert-channels", bad); code == http.StatusOK || settings.Load().TelegramAPI != "" {
+			t.Errorf("%s: %d %s", bad, code, body)
+		}
+	}
+	code, body := call("POST", "/api/settings/alert-channels", `{"telegramToken":"`+tgToken+`","telegramChat":"42","telegramAPI":" `+own.URL+`/tg/ "}`)
+	if code != http.StatusOK || settings.Load().TelegramAPI != own.URL+"/tg" {
+		t.Fatalf("set: %d %s, kept %q", code, body, settings.Load().TelegramAPI)
+	}
+	for _, b := range []string{body, func() string { _, b := call("GET", "/api/settings", ""); return b }()} {
+		if !strings.Contains(b, `"telegramAPI":"`+own.URL+`/tg"`) || strings.Contains(b, tgToken) {
+			t.Errorf("the page was told %s", b)
+		}
+	}
+	// a Settings save keeps it, and a Telegram token saved again too
+	if code, body = call("POST", "/api/settings", `{"theme":"dark","telegramAPI":""}`); code != http.StatusOK || settings.Load().TelegramAPI != own.URL+"/tg" {
+		t.Fatalf("Settings save: %d %s", code, body)
+	}
+	if code, body = call("POST", "/api/alert-channels/test", `{"to":"telegram"}`); code != http.StatusOK {
+		t.Fatalf("test: %d %s", code, body)
+	}
+	n := &notifier{err: errors.New("no notifications here")}
+	n.once.Do(func() {})
+	n.send("Allowance", "Claude 5h is at 90%")
+	for deadline := time.Now().Add(5 * time.Second); len(own.sent()) < 2 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if g := own.sent(); len(g) != 2 || own.path[0] != "/tg/bot"+tgToken+"/sendMessage" || own.path[1] != own.path[0] || g[1]["text"] != "Allowance\nClaude 5h is at 90%" {
+		t.Errorf("own server was sent %v at %v", g, own.path)
+	}
+	if len(telegram.sent()) != 0 {
+		t.Errorf("api.telegram.org was asked with a server of one's own set: %v", telegram.path)
+	}
+	// "" (or Telegram's own address) is Telegram's own again
+	if code, body = call("POST", "/api/settings/alert-channels", `{"telegramAPI":"https://api.telegram.org/"}`); code != http.StatusOK || settings.Load().TelegramAPI != "" || strings.Contains(body, `"telegramAPI"`) {
+		t.Fatalf("back to Telegram's: %d %s", code, body)
+	}
+	if code, body = call("POST", "/api/alert-channels/test", `{"to":"telegram"}`); code != http.StatusOK || len(telegram.sent()) != 1 {
+		t.Fatalf("test to Telegram's own: %d %s %v", code, body, telegram.path)
+	}
+}
+
 // Every alert goes to Bark, Telegram and Discord, each that is set, and
 // one that fails or hangs never stops the others.
 func TestAlertsGoToEveryChannel(t *testing.T) {

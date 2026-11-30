@@ -44,7 +44,7 @@ func channels(s settings.Settings) []channel {
 	if t := barkTarget(s); t.On() {
 		out = append(out, channel{"bark", func(ctx context.Context, title, body string) error { return bark.Push(ctx, t, title, body) }})
 	}
-	if t := (chatpush.Telegram{Token: s.TelegramToken, Chat: s.TelegramChat}); t.On() {
+	if t := (chatpush.Telegram{Token: s.TelegramToken, Chat: s.TelegramChat, API: s.TelegramAPI}); t.On() {
 		out = append(out, channel{"telegram", func(ctx context.Context, title, body string) error { return chatpush.PushTelegram(ctx, t, title, body) }})
 	}
 	if d := (chatpush.Discord{Webhook: s.DiscordWebhook}); d.On() {

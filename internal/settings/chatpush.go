@@ -38,6 +38,36 @@ func CheckTelegram(token, chat string) error {
 	return nil
 }
 
+// TelegramAPIDefault is Telegram's own Bot API server, the one an empty
+// TelegramAPI asks.
+const TelegramAPIDefault = "https://api.telegram.org"
+
+// NormalTelegramAPI is a Bot API server as it is kept: trimmed, with no
+// slash at its end, and "" for Telegram's own.
+func NormalTelegramAPI(addr string) string {
+	addr = strings.TrimRight(strings.TrimSpace(addr), "/")
+	if strings.EqualFold(addr, TelegramAPIDefault) {
+		return ""
+	}
+	return addr
+}
+
+// CheckTelegramAPI says what is wrong with a Bot API server's address (""
+// is Telegram's own), or nil: an http:// or https:// address with no login,
+// query or fragment, as a bot's /bot<token>/ path is put after it.
+func CheckTelegramAPI(addr string) error {
+	addr = NormalTelegramAPI(addr)
+	if addr == "" {
+		return nil
+	}
+	u, err := url.Parse(addr)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		strings.HasSuffix(addr, "?") || strings.HasSuffix(addr, "#") || strings.ContainsAny(addr, " \t\r\n") {
+		return errors.New("a Telegram Bot API server is an http:// or https:// address, like https://api.telegram.org or https://tg.example.com")
+	}
+	return nil
+}
+
 // CheckDiscord says what is wrong with a Discord webhook address ("" is
 // off), or nil. The address holds the webhook's token and is never named
 // in the error.

@@ -264,6 +264,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	// and Telegram, Discord and Pushover theirs (settings/alert-channels)
 	was.TelegramToken, was.TelegramChat, was.DiscordWebhook = "1:kept", "12345", "https://discord.com/api/webhooks/1/kept"
 	was.PushoverToken, was.PushoverUser = "aKeptPushoverTokenForTests0001", "uKeptPushoverUserKeyForTest001"
+	was.TelegramAPI = "https://tg.example.com/bot-api"
 	// the Routing groups page's defaults for every group (groups/defaults)
 	was.GroupSink, was.GroupFirstToken, was.GroupPatience = true, 30, 120
 	if err := settings.Save(was); err != nil {
