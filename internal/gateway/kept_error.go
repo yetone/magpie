@@ -44,7 +44,7 @@ func writeVendorErrorFrom(w http.ResponseWriter, proto, upstream provider.Protoc
 	// magpie's after (upstreamTold); a try's held reply keeps magpie's
 	// reading, which what follows the try reads, and is told so only on
 	// its way to the agent (retell)
-	msg = cmp.Or(msg, p.Name+": "+provider.APIError(body, res.Status))
+	msg = cmp.Or(msg, providerError(p, res.Status, body))
 	told := upstreamTold(p.Name, res.StatusCode, res.Header, body, msg, p.IsPlugin())
 	if h := holdOf(w); h != nil {
 		h.retellAs(msg, told)

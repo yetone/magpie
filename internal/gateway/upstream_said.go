@@ -35,16 +35,26 @@ func upstreamTold(name string, status int, header http.Header, b []byte, msg str
 		words = pluginWords(words)
 	}
 	head := name + ": "
-	rest := strings.TrimPrefix(msg, head)
+	// Some upstreams include the provider name in their own error message.
+	// Keep that exact prefix as the line's one provider name.
+	restWords := words
+	if strings.HasPrefix(restWords, name+":") {
+		restWords = strings.TrimSpace(strings.TrimPrefix(restWords, name+":"))
+	}
+	rest := strings.TrimPrefix(msg, name+":")
+	rest = strings.TrimLeft(rest, " ")
 	// APIError's status line ("403 Forbidden: …"), which the first
 	// line says as HTTP 403
 	rest = strings.TrimPrefix(rest, fmt.Sprintf("%d %s: ", status, http.StatusText(status)))
-	if words != "" && strings.HasPrefix(rest, words) {
-		rest = rest[len(words):]
+	if restWords != "" && strings.HasPrefix(rest, restWords) {
+		rest = rest[len(restWords):]
 	}
 	rest = strings.TrimLeft(rest, " —-:")
 	named := upstreamNamed(status, vendorCode(b), vendorRequestID(header, b), words)
 	line := head + words
+	if strings.HasPrefix(words, name+":") {
+		line = words
+	}
 	switch {
 	case words == "" && named != "":
 		line = head + named
@@ -55,6 +65,16 @@ func upstreamTold(name string, status int, header http.Header, b []byte, msg str
 		return line
 	}
 	return line + magpieSays + rest
+}
+
+// providerError is the provider's error message, with its name added only
+// when the upstream did not already put that exact prefix on the message.
+func providerError(p provider.Provider, fallback string, body []byte) string {
+	msg := provider.APIError(body, fallback)
+	if strings.HasPrefix(msg, p.Name+":") {
+		return msg
+	}
+	return p.Name + ": " + msg
 }
 
 // upstreamNamed is what a vendor named its error by, as the first line

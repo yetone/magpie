@@ -2083,7 +2083,7 @@ func regionNote(model string, status int, body []byte) string {
 // explained is p's words for a failed reply b, as the agent is told them
 // (Provider.Explain), with regionNote for a refusal of where it came from.
 func explained(p provider.Provider, model string, res *http.Response, b []byte) string {
-	msg := p.Explain(p.Name+": "+provider.APIError(b, res.Status), res.StatusCode, b)
+	msg := p.Explain(providerError(p, res.Status, b), res.StatusCode, b)
 	if note := regionNote(model, res.StatusCode, b); note != "" {
 		msg += " — " + note
 	}

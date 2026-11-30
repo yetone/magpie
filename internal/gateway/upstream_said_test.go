@@ -119,6 +119,26 @@ func TestUpstreamTold(t *testing.T) {
 	}
 }
 
+func TestUpstreamToldKeepsAnUpstreamProviderPrefixOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		plugin        bool
+		want          string
+	}{
+		{"plain with space", "P: message", false, "P: message (HTTP 403)"},
+		{"plain without space", "P:message", false, "P:message (HTTP 403)"},
+		{"plugin advice with space", "P: message — advice", true, "P: message (HTTP 403)\nmagpie: advice"},
+		{"plugin advice without space", "P:message — advice", true, "P:message (HTTP 403)\nmagpie: advice"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(`{"error":{"message":` + strconv.Quote(tc.message) + `}}`)
+			if got := upstreamTold("P", 403, http.Header{}, body, tc.message, tc.plugin); got != tc.want {
+				t.Fatalf("upstreamTold = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // The Factory plugin's refusal (packages/factory, @gptchan404's case):
 // Factory's words and its request id and code on the first line, the
 // plugin's advice on magpie's, after the refusal.

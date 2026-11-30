@@ -5092,7 +5092,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			if hw.turnedAway {
 				// Antigravity's refusal said as the stream's error event:
 				// its words, and why, as its 429 is told (#1425)
-				call.Error = c.p.Name + ": " + provider.APIError([]byte(hw.failMsg), hw.failMsg)
+				call.Error = providerError(c.p, hw.failMsg, []byte(hw.failMsg))
 			}
 		}
 		if hw.turnedAway {
@@ -8101,7 +8101,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// and from then on
 			res.Body.Close()
 			s.markUnfit(p.ID, customToolRefused(model), proto)
-			return res.StatusCode, p.Name + ": " + provider.APIError(b, res.Status), false
+			return res.StatusCode, providerError(p, res.Status, b), false
 		}
 		if proto == provider.Responses && !inCompaction(r.Context()) && inputKindWords.Match(b) && hasOtherItem(body) {
 			// an input item it has no type for turned away (a local
@@ -8111,7 +8111,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// conversation as text (inputKindRefused)
 			res.Body.Close()
 			s.markUnfit(p.ID, inputKindsRefused(model), proto)
-			return res.StatusCode, p.Name + ": " + provider.APIError(b, res.Status), false
+			return res.StatusCode, providerError(p, res.Status, b), false
 		}
 		if gather == nil && refusesWhole(proto, body, b) {
 			// a backend that only streams (stream_only.go): the request
@@ -8119,7 +8119,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// gives the client one body, and so from then on
 			res.Body.Close()
 			s.markUnfit(p.ID, streamOnlyRefused(model), proto)
-			return res.StatusCode, p.Name + ": " + provider.APIError(b, res.Status), false
+			return res.StatusCode, providerError(p, res.Status, b), false
 		}
 		fs := refusedOptional(res.StatusCode, b, body)
 		// and an earlier turn's thinking sent back inside messages, which
