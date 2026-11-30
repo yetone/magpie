@@ -612,7 +612,8 @@ type settingsJSON struct {
 	// Discord)
 	SearchFailed *searchFailedJSON `json:"searchFailed,omitempty"`
 	// the providers on that aren't offered, as they can't search the web
-	// by themselves (#825)
+	// by themselves (#825); not one whose sign-in a search API on the
+	// list searches with (agy-cli's agy, Kayphoon on Discord)
 	SearchLeftOut []string `json:"searchLeftOut,omitempty"`
 	// the GitHub token the library asks GitHub with, masked, and where it
 	// is from ("settings", GITHUB_TOKEN or GH_TOKEN); never the token
@@ -783,7 +784,11 @@ func searchState(s *settingsJSON) {
 		names[e.ID] = cmp.Or(e.Name, e.Model)
 	}
 	s.SearchAPIs, s.SearchVendors = []searchAPIJSON{}, []searchVendorJSON{}
+	listed := map[string]bool{} // the search APIs on the list, not switched off
 	for _, a := range provider.StoredSearchAPIs() {
+		if !a.Off {
+			listed[a.Vendor] = true
+		}
 		j := searchAPIJSON{Vendor: a.Vendor, Name: a.Name(), URL: a.URL, Ready: a.Ready(), Keys: len(a.Keys()), Pick: a.Pick, Quota: gateway.CanReadSearchQuota(a), Off: a.Off, Mix: a.Mix}
 		if a.Key != "" {
 			j.Key = a.MaskedKey()
@@ -798,6 +803,11 @@ func searchState(s *settingsJSON) {
 		}
 		s.SearchAPIs = append(s.SearchAPIs, j)
 	}
+	// the providers whose sign-in a search API on the list searches with
+	// (agy-cli's agy): they search the web, as that API, so they aren't
+	// named among the left out, though no model of theirs searches by
+	// itself (Kayphoon on Discord)
+	apiSearches := map[string]bool{}
 	for _, v := range provider.AllSearchVendors() {
 		j := searchVendorJSON{ID: v.ID, Name: v.Name, KeysURL: v.KeysURL, NeedURL: v.WantsURL(), KeyOptional: v.KeyOptional, Base: v.Base}
 		if v.Auth != "" {
@@ -806,6 +816,9 @@ func searchState(s *settingsJSON) {
 			if p != nil {
 				j.Auth.SignedIn = true
 				j.Auth.On = gateway.SearchAccountsOn(*p)
+				if listed[v.ID] {
+					apiSearches[p.ID] = true
+				}
 			}
 		}
 		s.SearchVendors = append(s.SearchVendors, j)
@@ -830,7 +843,7 @@ func searchState(s *settingsJSON) {
 		s.SearchRelays = append(s.SearchRelays, p.Name)
 	}
 	for _, p := range provider.All() {
-		if p.On() && !slices.ContainsFunc(s.SearchChoices, func(c searchChoiceJSON) bool { return c.ID == p.ID }) && !slices.Contains(s.SearchRelays, p.Name) {
+		if p.On() && !apiSearches[p.ID] && !slices.ContainsFunc(s.SearchChoices, func(c searchChoiceJSON) bool { return c.ID == p.ID }) && !slices.Contains(s.SearchRelays, p.Name) {
 			s.SearchLeftOut = append(s.SearchLeftOut, p.Name)
 		}
 	}
