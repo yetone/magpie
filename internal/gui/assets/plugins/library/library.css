@@ -907,6 +907,9 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-subagentedit .lib-menu > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-subagentedit .lib-subagentdescin, .lib-subagentedit .lib-subagentprompt { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
 .lib-subagentedit .lib-subagentprompt { max-height: 40vh; overflow-y: auto; }
+/* its front matter: whose words, then the YAML as written, in code type */
+.lib-subagentedit .lib-subagentfront { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.lib-subagentedit .lib-subagentfrontin { width: 100%; font-size: 12px; line-height: 1.45; max-height: 40vh; overflow-y: auto; }
 .lib-subagentedit .hint:empty { display: none; }
 /* a slash command's row: its /name in mono, its description under it;
    its editor's prompt a box that grows */

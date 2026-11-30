@@ -346,6 +346,11 @@ func (s *Subagent) check() error {
 			return fmt.Errorf("%s can't be given subagents", a)
 		}
 	}
+	// front matter is written in one agent's words, Claude Code's or
+	// OpenCode's
+	if len(s.Front) > 0 && s.Shape != "claude" && s.Shape != "opencode" {
+		return fmt.Errorf("front matter is for Claude Code or OpenCode, not %q", s.Shape)
+	}
 	return nil
 }
 
@@ -528,6 +533,10 @@ func SaveSubagent(old string, s Subagent) (*Result, error) {
 	s.Prompt = strings.TrimRight(strings.ReplaceAll(s.Prompt, "\r\n", "\n"), " \n\t")
 	s.Model = strings.TrimSpace(s.Model)
 	s.Effort = strings.ToLower(strings.TrimSpace(s.Effort))
+	// front matter cleared on the page: none, for no agent
+	if s.Front != nil && len(s.Front) == 0 {
+		s.Shape = ""
+	}
 	if err := s.check(); err != nil {
 		return nil, err
 	}
@@ -679,6 +688,9 @@ type SubagentView struct {
 	FileError string `json:"fileError,omitempty"`
 	// Problems are the agents it couldn't be given to, and why
 	Problems map[string]string `json:"problems,omitempty"`
+	// FrontLeft are the keys of its front matter no agent's file is
+	// given (frontLeft), for the page to name
+	FrontLeft []string `json:"frontLeft,omitempty"`
 }
 
 // SubagentAgentView is an agent the Subagents tab lists.
@@ -746,7 +758,7 @@ func (l *Library) subagentsView(targets []*Target, asleep []*agent.Agent, of fun
 	for _, s := range l.Subagents {
 		c := *s
 		c.Agents = orNone(c.Agents)
-		sv := SubagentView{Subagent: &c, Problems: of("subagent:" + s.Name), Path: s.file(), FileError: subagentFileError(s)}
+		sv := SubagentView{Subagent: &c, Problems: of("subagent:" + s.Name), Path: s.file(), FileError: subagentFileError(s), FrontLeft: s.frontLeft()}
 		c.FileHash = ""
 		for id, a := range l.Applied {
 			for _, f := range a.Subagents {

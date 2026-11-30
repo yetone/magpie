@@ -6301,10 +6301,34 @@ magpie.plugin("library", (ctx) => {
     return m?.efforts?.length ? m : null;
   };
 
+  // whose words a subagent's front matter is in, from the app menu: the
+  // agents whose files take it (library/subagent_front.go), each brand's
+  // own name
+  const FRONT_SHAPES = { claude: "Claude Code", opencode: "OpenCode" };
+  function frontShapePick(d) {
+    const b = el("button", "sess-pick lib-menu lib-subagentshape");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    const draw = () => b.replaceChildren(el("span", "", FRONT_SHAPES[d.shape]), svg(CHEV, 11, 1.6));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const opts = Object.entries(FRONT_SHAPES).map(([v, name]) => ({ v, name, literalName: true, note: "" }));
+      openProtoMenu(b, opts, d.shape, (v) => { d.shape = v; draw(); }, "Front matter", "", "left", false, "");
+    };
+    draw();
+    return b;
+  }
+
   function editSubagent(s) {
     const all = subagentAgents();
     const d = s ? { name: s.name, description: s.description, prompt: s.prompt, model: s.model || "", effort: s.effort || "", skills: [...(s.skills || [])], mcp: [...(s.mcp || [])], agents: [...(s.agents || [])], file: s.file || "" }
       : { name: "", description: "", prompt: "", model: "", effort: "", skills: [], mcp: [], agents: all.filter((a) => !subagentBlocked(a)).map((a) => a.id), file: "" };
+    // the rest of its front matter, each key as written (an import's
+    // mode, model…), in the words of the agent it is for
+    d.front = (s?.front || []).map((e) => e.yaml).join("\n");
+    d.shape = FRONT_SHAPES[s?.shape] ? s.shape : "claude";
+    const frontWas = d.front, shapeWas = d.shape;
     const ed = el("div", "editor lib-editor lib-subagentedit");
     const head = el("div", "ehead");
     head.append(glyph(GLYPH.subagent), el("b", "", s ? s.name : t("New subagent")));
@@ -6360,7 +6384,17 @@ magpie.plugin("library", (ctx) => {
     // a file of the user's own, in a git repository say: rarely, so under
     // Advanced, open while it is
     if (!s?.bundle) {
-      const [more, inner] = advFold({ cls: "advanced lib-subagentmore", editor: true, open: !!d.file });
+      const [more, inner] = advFold({ cls: "advanced lib-subagentmore", editor: true, open: !!d.file || !!d.front });
+      // its front matter (chenxiang on Discord), a YAML box as the
+      // prompt's: a key's value can be a list or a map; the keys no
+      // agent's file is given, said under it while it is as saved
+      const front = el("div", "lib-subagentfront");
+      const fbox = box("lib-subagentfrontin", d.front, "model: sonnet\ncolor: blue", 3, 20000, false);
+      const left = s?.frontLeft?.length ? el("div", "hint lib-subagentfront-left", t("Not written into the agents' files: {keys}", { keys: s.frontLeft.join(", ") })) : null;
+      fbox.oninput = () => { d.front = fbox.value; if (left) left.hidden = d.front !== frontWas; };
+      front.append(frontShapePick(d), fbox);
+      if (left) front.append(left);
+      inner.append(...field(t("Front matter"), front));
       own = field2(d.file, ownExample(), (v) => { d.file = v; });
       own.classList.add("mono", "lib-subagentownfile");
       inner.append(...field(t("Keep in a file of your own"), own, t("A Markdown file anywhere, in a git repository say. One there already is what the subagent says.")));
@@ -6401,8 +6435,15 @@ magpie.plugin("library", (ctx) => {
       err.textContent = "";
       try {
         const subagent = { name: d.name, description: d.description.trim(), prompt: d.prompt, model: d.model, effort: d.effort, skills: d.skills, mcp: d.mcp, agents: d.agents.filter((id) => !subagentBlocked(agentOf(id) || { id })), file: d.file.trim() };
-        take(await api("library/subagents/save", { old: s ? s.name : "", subagent }));
-        report(lib.result, s ? t("{name} saved", { name: d.name }) : "");
+        // the front matter only when it changed: left alone, it is kept
+        // as it was (library.SaveSubagent)
+        const req = { old: s ? s.name : "", subagent };
+        if (d.front !== frontWas || d.shape !== shapeWas && d.front.trim()) { req.frontText = d.front; subagent.shape = d.shape; }
+        take(await api("library/subagents/save", req));
+        // a key typed that no agent's file is given, said with the save
+        const kept = (lib.subagents || []).find((x) => x.name === d.name)?.frontLeft || [];
+        const said = s ? t("{name} saved", { name: d.name }) : "";
+        report(lib.result, req.frontText !== undefined && kept.length ? [t("{name} saved", { name: d.name }), t("Not written into the agents' files: {keys}", { keys: kept.join(", ") })].join(" · ") : said);
         closeLibModal(true);
         render();
       } catch (e) { err.textContent = e.message; }

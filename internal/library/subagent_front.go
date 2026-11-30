@@ -2,6 +2,8 @@ package library
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -95,16 +97,29 @@ func frontOf(b []byte, shape string) []SubagentFront {
 	if !ok {
 		return nil
 	}
-	var doc yaml.Node
-	if yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) != 1 {
+	all, _, err := frontKeys(text)
+	if err != nil || len(all) == 0 {
 		return nil
+	}
+	return slices.DeleteFunc(all, func(e SubagentFront) bool { return slices.Contains(frontOwn[shape], e.Key) })
+}
+
+// frontKeys is each key of the YAML text as it is written there, and the
+// keys that don't read as themselves alone (an alias to another key's
+// anchor), left out; an error for text it can't take apart key by key.
+func frontKeys(text string) (out []SubagentFront, alone []string, err error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		return nil, nil, err
+	}
+	if len(doc.Content) == 0 {
+		return nil, nil, nil
 	}
 	m := doc.Content[0]
-	if m.Kind != yaml.MappingNode || m.Style&yaml.FlowStyle != 0 {
-		return nil
+	if len(doc.Content) != 1 || m.Kind != yaml.MappingNode || m.Style&yaml.FlowStyle != 0 {
+		return nil, nil, errors.New("write it as key: value lines, one key to a line")
 	}
 	lines := strings.Split(text, "\n")
-	var out []SubagentFront
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		k := m.Content[i]
 		end := len(lines)
@@ -113,7 +128,7 @@ func frontOf(b []byte, shape string) []SubagentFront {
 		}
 		start := k.Line - 1
 		if k.Kind != yaml.ScalarNode || start < 0 || end <= start || end > len(lines) {
-			return nil
+			return nil, nil, errors.New("write it as key: value lines, one key to a line")
 		}
 		raw := strings.TrimRight(strings.Join(lines[start:end], "\n"), " \t\n")
 		e := SubagentFront{Key: k.Value, YAML: raw}
@@ -121,14 +136,50 @@ func frontOf(b []byte, shape string) []SubagentFront {
 		// key's anchor doesn't, and is left out)
 		var one map[string]any
 		if yaml.Unmarshal([]byte(raw), &one) != nil || len(one) != 1 {
+			alone = append(alone, e.Key)
 			continue
 		}
-		if _, ok := one[e.Key]; !ok || slices.Contains(frontOwn[shape], e.Key) {
+		if _, ok := one[e.Key]; !ok {
+			alone = append(alone, e.Key)
 			continue
 		}
 		out = append(out, e)
 	}
-	return out
+	return out, alone, nil
+}
+
+// maxSubagentFront is how long the front matter typed on the page may be.
+const maxSubagentFront = 20_000
+
+// SubagentFrontOf is the front matter the subagent editor's text says,
+// for the agent whose files are in shape's words (chenxiang on Discord:
+// an imported subagent's mode and model, edited on the page): each key as
+// it is typed, the ones magpie leaves out of the agent's file kept too,
+// for the page to name (frontLeft). Empty text is none.
+func SubagentFrontOf(text, shape string) ([]SubagentFront, error) {
+	text = strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), " \t\n")
+	if strings.TrimSpace(text) == "" {
+		return []SubagentFront{}, nil
+	}
+	if shape != "claude" && shape != "opencode" {
+		return nil, fmt.Errorf("front matter is for Claude Code or OpenCode, not %q", shape)
+	}
+	if len(text) > maxSubagentFront {
+		return nil, fmt.Errorf("a subagent's front matter is at most %d bytes", maxSubagentFront)
+	}
+	// a key twice, which a file can't say
+	var m map[string]any
+	if err := yaml.Unmarshal([]byte(text), &m); err != nil {
+		return nil, fmt.Errorf("front matter: %v", strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	out, alone, err := frontKeys(text)
+	if err != nil {
+		return nil, fmt.Errorf("front matter: %v", err)
+	}
+	if len(alone) > 0 {
+		return nil, fmt.Errorf("front matter: %s uses another key's anchor; write its value out", strings.Join(alone, ", "))
+	}
+	return out, nil
 }
 
 // frontFor is s's front matter for an agent whose files are in shape's
@@ -137,7 +188,27 @@ func (s *Subagent) frontFor(shape string) []SubagentFront {
 	if s.Shape != shape {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(s.Front), func(e SubagentFront) bool { return frontGrants(shape, e) })
+	return slices.DeleteFunc(slices.Clone(s.Front), func(e SubagentFront) bool {
+		return slices.Contains(frontOwn[shape], e.Key) || frontGrants(shape, e)
+	})
+}
+
+// frontLeft are the keys of s's front matter no file of its agent is
+// given, whichever agent it is: those magpie writes from the library,
+// those that give it more than its agent lets it do (frontGrants), even
+// typed on the page, and a model Claude Code has no alias for. Which
+// OpenCode runs a model depends on each OpenCode's providers, so its
+// model isn't named here.
+func (s *Subagent) frontLeft() []string {
+	kept := s.frontFor(s.Shape)
+	var out []string
+	for _, e := range s.Front {
+		in := slices.ContainsFunc(kept, func(k SubagentFront) bool { return k.Key == e.Key })
+		if !in || s.Shape == "claude" && e.Key == "model" && !claudeModelOK(e) {
+			out = append(out, e.Key)
+		}
+	}
+	return out
 }
 
 // frontGrants is whether e gives the subagent more than its agent lets

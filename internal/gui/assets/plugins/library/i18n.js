@@ -2,6 +2,8 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Front matter": "Frontmatter",
+    "Not written into the agents' files: {keys}": "不写入 Agent 的文件：{keys}",
     "Couldn't read the MCP calls": "未能读取 MCP 调用",
     "1 call in the last 7 days": "近 7 天 1 次调用",
     "{n} calls in the last 7 days": "近 7 天 {n} 次调用",
@@ -1350,6 +1352,8 @@ magpie.strings({
     "new / day": "条/天",
   },
   "zh-TW": {
+    "Front matter": "Frontmatter",
+    "Not written into the agents' files: {keys}": "不寫入 Agent 的檔案：{keys}",
     "Couldn't read the MCP calls": "無法讀取 MCP 呼叫",
     "1 call in the last 7 days": "近 7 天 1 次呼叫",
     "{n} calls in the last 7 days": "近 7 天 {n} 次呼叫",
@@ -2698,6 +2702,8 @@ magpie.strings({
     "new / day": "則/天",
   },
   ja: {
+    "Front matter": "フロントマター",
+    "Not written into the agents' files: {keys}": "エージェントのファイルには書き込まれません：{keys}",
     "Couldn't read the MCP calls": "MCP 呼び出しを読み込めませんでした",
     "1 call in the last 7 days": "過去 7 日間に 1 回の呼び出し",
     "{n} calls in the last 7 days": "過去 7 日間に {n} 回の呼び出し",
@@ -4046,6 +4052,8 @@ magpie.strings({
     "new / day": "件/日",
   },
   de: {
+    "Front matter": "Frontmatter",
+    "Not written into the agents' files: {keys}": "Nicht in die Dateien der Agenten geschrieben: {keys}",
     "Couldn't read the MCP calls": "MCP-Aufrufe konnten nicht gelesen werden",
     "1 call in the last 7 days": "1 Aufruf in den letzten 7 Tagen",
     "{n} calls in the last 7 days": "{n} Aufrufe in den letzten 7 Tagen",

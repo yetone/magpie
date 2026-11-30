@@ -929,6 +929,10 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			On       bool              // every skill or server given to the agents, or taken from them
 			How      string            // link or copy: how skills are given to Agent, or to every agent with none (#896)
 			Tag      string            // the release tag a pinned plugin is upgraded to (plugins/upgrade, #7549)
+
+			// a subagent's front matter as its editor's text, in
+			// Subagent.Shape's words; nil keeps what it had
+			FrontText *string `json:"frontText"`
 			// Replace updates a skill changed here all the same, its
 			// changed version kept with the backups (#1449)
 			Replace bool
@@ -1050,7 +1054,13 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "plugins/remove":
 			res, err = library.RemovePlugin(in.Name)
 		case "subagents/save":
-			if err = codexSubagentEffort(in.Subagent); err == nil {
+			if in.FrontText != nil {
+				in.Subagent.Front, err = library.SubagentFrontOf(*in.FrontText, in.Subagent.Shape)
+			}
+			if err == nil {
+				err = codexSubagentEffort(in.Subagent)
+			}
+			if err == nil {
 				res, err = library.SaveSubagent(in.Old, in.Subagent)
 			}
 		case "subagents/agents":
