@@ -1402,22 +1402,6 @@ each one.
 - **GUI tests in both engines, at narrow widths, in every language**
   (10-05, 10-06, 10-08). Acceptance criterion 4. On 10-08 aff4f9f2's zh-TW
   missed later strings, and usage-ledger was red ~7h after 586f2bce.
-- **A fix reaches every sibling** was missed again on 10-08: #1239 fixed
-  Air 9h after a8290d27, and 173ab71e fixed Gemini bodies after #950.
-  Done right on 10-08: a8290d27 itself, 9fcd332b (cmd.exe quoting at one
-  choke point, tried on the Windows box), 74a809dc with 84f37ac9
-  (re-derived account keys), #1271/#1275 (built-in and plugin together),
-  3aeb7d1b (a refusal scoped to the model) and #1288.
-- **10-09/10-10, criteria still missed.**
-  - Sibling: 12c0550a said "Only aBlock had this" while #1445 (open for an
-    hour) listed the class. 64179e73, 13356b9d and d7186e51 followed.
-  - The suite: 2da8fbe4 ran six packages, not `go test ./...`. Its testenv
-    exec broke internal/proc's TestNoCommandBypassesProc, red ~50 min until
-    b934d64a.
-  - Real use: a3a8e257 shipped GitHub plugin icons without loading the real
-    list, and the owner found none showing (52f6b3a3). aa82288f's Volcengine
-    plan windows went out "not tried against the real API". It was said
-    honestly, and #1427 stays open.
 - **Whatever a test starts ends when the test does** (10-06, 10-08,
   10-11). On 10-11 a CLI-identity ask outliving its test wrote into the
   next test's folder (#1524). 4ee3a76b fixed it in the gateway's TestMain
@@ -1451,512 +1435,59 @@ each one.
 - **A large commit has a body with what was run** (10-08, 10-12, 10-13).
   ea3d480ed and 1cd814004 (community, no record); 3ccbe6bc1's "push notes"
   hid two red GUI tests (2dcc51417, ba0712888).
-- **10-11 to 10-13, criteria still missed.**
-  - The suite: 6fa3109ea, 43d8a5633, 5617281f5 and cdb7b5ff7 ran chosen
-    packages and broke guard tests elsewhere (494609866, 24146c031,
-    c6de0d2a5).
-  - GUI: 18e82adc6 left 8 GUI files red after a run cut short (054bdb8bb);
-    e3a497d7a left gui-ja red ~3h (28aac86bc).
-  - Sibling: 4ed379f11 left three deciders on the raw body (0c6752dbd);
-    90ac1f038 mended StepCode only (cb003877f).
-  - Timing: #1874's TestUsageIngestTouchesNoLimit stamped its calls a
-    minute ago and went red a minute after midnight UTC (1acdf3a8f).
-  - Whatever a test starts: Devin's held installer (2ff4ecb42) and a
-    Claude sign-in's `claude auth login` run (ebbe76420, #1802) outlived
-    their tests.
-- **10-14, criteria still missed.**
-  - A large commit has a body with what was run: 509328ccb and c1e354245
-    pointed to "the push" for it. A pointer is not a record.
-  - A tag is not a release: zed 0.1.7 and zen-free 0.1.2 to 0.1.4 were
-    bumped and never reached npm (plugins#56). Done right: every mover min
-    raised on 10-14 (0337ce4bc, 50929661f, bd4cb7a26, 2c18c697c,
-    aae49d086) named a version npm had.
-- **10-15, criteria still missed.**
-  - A large commit has a body with what was run: 113 of the 120 commits
-    pushed at 23:08 (728cb2d29 to a7a012202) end "Full suite:
-    SUITE_LINE", a placeholder no one filled in. The batch's real record
-    is in 386d341e7 alone. Before pushing, grep the bodies for a
-    template's placeholder.
-  - A tag is not a release, and a release is not Latest: v0.1.1255
-    (a1f7b8c13) was published 25 minutes after v0.1.1256 (37fec1240), so
-    GitHub marked the older one Latest and the site's downloads served
-    it until the review moved the mark. Publish in tag order, or pass
-    `--latest` to the newest.
-  - A rerun's green hides the first try: a1f7b8c13's run is green on
-    attempt 2, its attempt 1 red (#2390, fixed at its cause in
-    4a6bf80f4). Read `attempt` before calling a run green.
-  - GUI tests in every file a change can reach: three changes ran the
-    GUI files they chose and left others red on main, which CI never
-    runs. 64b0f3a20 (10-15) had the sidebar ask /api/plugin-pages, and
-    menu-scroll's strict fixture threw on it, 24 of 24 red until
-    a61a6f954 the next day. 8f55c27ad (#2396) held Settings' tabs at the
-    top, and text-size's click landed under them, red ~5h until
-    d3ca90afc. 94942f9f3 ran only the i18n files, and
-    agent-connect-no-models went 8 of 16 red until cf21b71ff (#2435). A
-    new API call or a layout change runs the whole GUI suite.
-  - A Windows rule needs each test of that agent judged for the right
-    system: 6e2aa8e32 (#2300) made ~\.dsh never gone on Windows, and two
-    Mac-app dsh tests that didn't force goneOS went red on Windows CI,
-    which now runs the Dsh tests, until ce1251cc9.
-- **10-16, criteria still missed.**
-  - GUI tests in every file a change can reach: 9b04c4e20 (#2118 hooks,
-    v0.1.1273) ran the plugin GUI files and four more. plugins.js used a
-    core word as its own, so i18n-keys was red under the tag until
-    a4fa7bbd8 (#2586) 35 minutes later.
-  - What was run at the pushed head: 1978eabe5's suite ran at a751f5282.
-    1d6f461a9 and the 22:58 batch had added ~2.5KB of core script since,
-    so TestCoreScriptBudget passed at the base and failed at the pushed
-    head (1,426,102 > 1,426,000), red on CI for two runs until 81313b912
-    (#2612). Run the size budgets again after a rebase.
-  - Each commit's record is its own: 61ca3924c and 83f3316cf carry the
-    same body word for word, so neither says which test guards which
-    change.
-  - A cancelled run tests nothing: 6b3ee5a03 and e243937ca never had a
-    run of their own; the next push's run covered them.
-- **10-17, criteria still missed.**
-  - What was run at the pushed head: d4a1b9baa ran "this change plus the
-    next commit's library edit". 252bc61ce said it was rebased on
-    cb05dc2d1, but its parent 84cd686af changed internal/agent three
-    minutes before, and the pair first ran together on CI. bad4508c4
-    and bf931f82c ran at older bases too.
-  - Each citation is checked: 04e8aa8f1 cites #2710 for a GUI red that
-    is #2552.
-- **11-10, criteria still missed.**
-  - The suite before the push: two sub-second guards were red on main
-    eight times in one day. TestCoreScriptBudget went red after
-    ecc16fe97, b72256b59, b3a57b3d8, d374168d0 and the check-in time
-    (#5918). TestEveryRouteHasACommandOrIsNamed went red after a Codex
-    service-tier route (8417ae6da), 350856f51 (71fbb33a7) and 6a253f8af
-    (488d0f9fc). Each was fixed by a follow-up after CI said so. Tagging
-    without waiting for CI is not pushing without running `go test
-    ./internal/gui ./internal/cli`: a new route or core bytes trip them
-    every time.
-  - The same class in two more packages that afternoon. d3f862340 put a
-    package-level `regexp.MustCompile` in internal/library, and the root
-    package's TestNoEagerPackageRegexps was red until 7869a454c.
-    d109ec8da added the miniq agent with no Library target and no
-    noLibrary line, and TestEveryAgentInLibrary was red until 68cb92e8e.
-    A guard test lives where the rule is kept, not where the change is.
-    A new agent, route or package-level value runs `go test .
-    ./internal/library ./internal/cli ./internal/gui` before the push.
-  - And in the evening: e8fbee60e's /api/gateway/pause made the route
-    guard red a fourth time (db9f0652a), and 07af9f86a's "billing  pay
-    as you go" row turned TestProvidersShowVertexCredentials red, whose
-    lineWith(out, " as ") found the billing row before the "as" row
-    (ea310a8c9). A test that finds a row by a word in it breaks when
-    another row says the word; find a labelled row by its label.
-  - Three more the same night, after that line was written.
-    9c39edb92 (Avibe) and 4a9142ccd (Obsidian) each added an agent with
-    no Library line, and e6f151507's /api/speeds made the route guard red
-    a fifth time. All three were pushed and tagged before CI ran.
-    Writing the rule here didn't reach those sessions. Until a pre-push
-    check runs these guards, run them yourself before every push that
-    adds an agent or a route.
-  - 86825005e (#5890) wrote two hook-budget tests whose margin was the
-    one second between a hook's own timer and the RPC's 11s. That 11s
-    counts the plugin host's start, which on a busy CI machine is more
-    than a second. Both went red on CI and were fixed one at a time
-    (e39ecfec8, then 0659dc66f). When a test's margin is under a
-    deadline that also covers starting something, start it first, and
-    fix every test in the file that shares the margin.
-  - The route guard went red a sixth and seventh time before midnight:
-    e053c337a's /api/settings/join and 4623f5419's five
-    /api/settings/https routes. 4623f5419's record says it ran
-    `go test ./internal/cli -run Help|HTTPS|TLS|…`, and a -run filter
-    skips the guard, which was named for none of those words. A change
-    that adds a route runs internal/cli whole, with no -run.
-  - The same commit's `GET /magpie-ca.crt` was in neither
-    clientPrefixes nor readOnlyRoutes, so internal/gateway's
-    TestClientPathCoversHandler and TestReadOnlyKeyEveryRoute were red
-    on ubuntu and macOS CI for about ten hours (db0f2f20d, 5b28e8599)
-    under two tags, until 6b11914df. The CLI fix (20aff50d4) answered
-    one guard and stopped there. A route has three guards: the CLI's,
-    the one-port page's and the read-only key's. A change that adds one
-    runs internal/cli and internal/gateway whole, and a fix for one
-    guard reads the other two.
-  - plugins#601 (muzimu217) brought back the Doubao plugin declined on
-    10-06, now reading Doubao.app's HttpOnly cookies over CDP, clicking
-    through its reward campaigns, installing a .dmg into /Applications
-    and sending requests through a third-party relay. It was closed
-    unrun. A vendor the maintainer declined is checked for before the
-    diff is read: search the repo's closed issues and PRs and
-    docs/contributors.md for the vendor's name.
-- **11-10, criteria still missed.**
-  - The suite: 6af54dc9a (internal/library) and b9f8548d2
-    (internal/provider) each added a package-level regexp.MustCompile.
-    Each ran its own packages, not the root package, whose
-    TestNoEagerPackageRegexps went red on ubuntu and macOS CI. It was
-    found by yinwu01 (#6020) and fixed in a68f114d9. A new package-level
-    var runs the guards in `.` too.
-- **11-11, criteria still missed.**
-  - The suite, a second day for the same two guards: 55dff77b4 (plugin
-    pages behind a cookie proxy) ran `go test -run PluginPage
-    ./internal/gui`. Seven new package-level regexps tripped
-    TestNoEagerPackageRegexps (fixed in de10c6676, #6145), and its 11
-    lines in assets/pluginpages.js put TestCoreScriptBudget over until
-    f54920280 cut a comment (#5918). A `-run` of a package's own tests
-    is not a run of the package; its guards take a second, so run it
-    whole.
-  - A red on main had three "seen again" comments and no owner: #5918
-    (TestCoreScriptBudget, red from 16ed1a952) was commented on at
-    11:51, 12:22 and 13:14, and 8016205e3 shipped past it "commented".
-    The cause was the measure. It counted comments, so each red was paid
-    for by cutting the comments that said why, about 40 times in the
-    budget's history. 6cc182339 counts code only. When a guard keeps
-    going red the same way, fix the guard's class; don't feed it
-    another cut.
-  - A commit's message belongs to that commit: 16ed1a952 carries
-    d1a2e92e8's subject and body word for word (a hint card at the
-    pointer), while its diff is the plugin-page drag order: a new
-    route, a setting and two tests. Its run record names none of them,
-    and the new route wasn't named in the CLI route map, so
-    TestEveryRouteHasACommandOrIsNamed was red on main for hours
-    (#6162, fixed in 1c95c87c2). Before pushing, check that
-    `git show --stat` matches what the subject says.
-    The same day 85e6ec540 (the Paseo agent, 36 files, 887 lines out)
-    was committed on a stale index and took out the six commits before
-    it (WebView2, library skills, OpenCode Go endpoints, remote quotas);
-    its body records runs that passed on that tree. b52c71114 restored
-    them. A stat with files the change never touched is a stale index:
-    stop, don't push.
-  - A value added to a shared list re-runs every loop over it: ab5824aee
-    added "total" to access.Periods and ran internal/access, budget, cli
-    and provider. internal/gateway's
-    TestKeyLimitReservationsStayInTheirWindow loops over every period and
-    crosses each window's end, which a total window doesn't have, and
-    went red on CI (#6165, 535f0dd95). Grep the list's name across the
-    tree and run each package that reads it.
-  - A test that counts work counts that work, not the process's bytes:
-    efdca11be's TestPiGroupEntryKeepsItsMembers compared
-    runtime.MemStats.TotalAlloc, which every goroutine earlier tests left
-    running adds to. Alone it passed; after ~1,000 earlier tests in a full
-    run it was red (#6178, a bisect on mote showed no single test causes
-    it). 7b9ae7cf9 counts how often the group's members are found.
-  - The suite, a third commit the same day: 5a475f90c (OpenCode Go's
-    endpoints) and 0706d7a35 (#6160, an image row on ChatGPT cards) each
-    ran a `-run` of their own tests. TestAddSameKeyOtherFormat still
-    pinned Go's old URL, and TestQuotaSpanCarriesEveryWindowField and
-    TestKeptQuotaReportAsksNobody saw the new Lane and the new row, all
-    red on main until 7e8214d60. Two of them had issues (#4457, #6187)
-    with "still red" comments and no owner. A change to a package runs
-    that package whole.
-  - The guard tests in the root package: fc615339f (Alibaba Token Plan
-    quota) and e174b5515 (library Variables tab) each added a
-    package-level `regexp.MustCompile` and ran only their own packages.
-    TestNoEagerPackageRegexps, in the root package, was red under
-    v0.1.3796 and v0.1.3797 until 4847a087f moved both onto lazyre.
-    Their CI runs were cancelled by the next push, and ubuntu fails at
-    apt (#6198), so no run showed it. A new package-level value runs
-    `go test .` at the root too.
-- **11-12, criteria still missed.**
-  - The same root guard a fourth day running: 36eebea13 (the Update
-    pill) put `regexp.MustCompile` at package level in
-    internal/update/behind.go, and TestNoEagerPackageRegexps was red on
-    ubuntu and macOS CI at 67f61bd78 until 10e783080. Its body names no
-    run of `.`. The rule has been written here on 11-10 and 11-11 and is
-    still missed, so writing it again won't hold it: the guard should
-    run where every chosen-package run already goes (a vet check, or
-    the same test in each package that has package-level vars), not only
-    in the root package.
-  - A test swapped time.Local (4028687b8), and main went red under
-    -race; see "A test never swaps time.Local" above.
-  - The same guard again three hours later: 4519eea71 (Settings ›
-    About's Report a problem) put a package-level regexp in
-    internal/gui/feedback.go, and gave GET /api/feedback no command and
-    no notYet line, so TestNoEagerPackageRegexps and
-    TestEveryRouteHasACommandOrIsNamed were red at d0a4e0be6 until
-    f97415bc0. Its body lists the gui tests and vet it ran, and neither
-    guard's package. A new package-level var runs `go test .`; a new
-    route runs internal/cli's parity test.
-    11-15: 8f3f7a46a (Qianfan Token Plan) put two package-level regexps
-    in internal/provider and ran provider, gui and cli, so the root guard
-    was red on ubuntu CI until 022ffd09e. Done since, as 11-12 asked:
-    testenv's TestMain checks the package's own files after its tests
-    (testenv.eagerHere), so the 65 packages that run through testenv,
-    every one this guard caught before among them, fail their own run,
-    a `-run` of one test included. Broken by hand: a probe file in
-    internal/update failed `go test -run NoSuchTest ./internal/update`.
-- **11-13, criteria still missed.**
-  - A budget's pass recorded at a tree it wasn't run at: 5a0e0378c's
-    body says TestCoreScriptBudget passed "rebased on 7583ed65c", but
-    the core had 40 bytes of room there and the commit added 344 to
-    plugins.js. Main was red on it from 06:00 (CI first at e9e63c6d7)
-    until 5a44051eb moved the hook into plugingrid.js. The budget is
-    pure arithmetic over the files: a copy of codeBytes over `git show`
-    gives the number for any sha in a second, so "passes" can be
-    checked at the pushed head without a build.
-  - ee1553913 wrote its "+1,112" budget reason twice in one comment for
-    one raise. A reason that is in the line twice reads as two raises.
-  - A patch on a red's issue taken first: yinwu01 posted 86e12bbd on
-    #5948 (TestGroupFailoverTimesEachTry, a fixed 80ms gap) on 11-10,
-    with every injected red written out. Nobody ported it for three
-    days, and it went red on macos CI at dbb2e5dd2 in a shape the issue
-    hadn't named (Millis == FirstText at :264). It was ported unchanged
-    as ff865b47a, the CI shape reproduced on mica with a 240ms hold.
-  - A size budget raised to fit: 2f34649a6 (Sign in on another
-    computer) was pushed 328 bytes over coreScriptBudget, so it and
-    4b3402035 are red at their own trees. dd9b2bcef then raised the
-    budget by exactly what was over, saying no page was left to move it
-    to, the reason 11-12's four raises gave. That is three raises today
-    (5a44051eb's +168 moved a hook out first; this one moved nothing).
-    The guard is sub-second over `git show` and is run before the push.
-    Two more raises followed before 13:00: c2a1d80fc +333 (its figure
-    moved into rotfig.js first) and b942a872b +236 ("no page left").
-    Five raises on 11-13, +2,145 bytes (ee1553913 +1,112 at 00:11); none moved code out
-    of the core beyond its own hook. #2710's growth rate is still unset.
-    Done right the same afternoon: d06d2383a moved the connect-address
-    save and the typed certificate into tlscerts.js and met the budget
-    with no raise, so "no page left" had a page.
-    The afternoon added three more: 6bc0d1e20 +180 and 5a2d0ff47 +81
-    (each moved its feature into a lazy file and kept the import), and
-    287a1ffa2 +225, putting back the Hermes profiles section that
-    1d60b165c had moved out of the core while the Agents rows still drew
-    it. a95a7a1cd +397 (per-key price rates) made nine raises on
-    11-13, +3,028 bytes. A move out of the core
-    first checks every caller of what it moves, or the budget comes back
-    with the code.
-    Again at 5b25d7e9e: +106 bytes into context.js with the core at
-    exactly its budget, tagged v0.1.4040 red; its record ran the
-    Routing GUI files and not the sub-second guard. e4ea31321
-    (v0.1.4043) met the budget with no raise, partly by joining
-    statements onto one line. Joining lines moves nothing out and costs
-    readability; it is a last resort, not the way to meet the budget.
-    The same evening 5211fd3ba (+1,016 lines) "packed" costInYuan to
-    land 3 bytes under it, after 9a8219237 had left 14. Each change now
-    shaves until it fits, and the next one has nothing to shave: move a
-    page out of the core first (#2710).
-    An hour later 23457a51f raised it 316 ("no page to move it to")
-    and left the media chip's Copy model ID out to fit: the budget now
-    shapes what users get. Done right: 817d35ffa then moved ~2.8KB of
-    usage helpers into page.js. The raises live in one ~3KB comment
-    line on coreScriptBudget; that is a log, not a growth rate.
-  - A record that points elsewhere: 2f34649a6's body is "Run: see push
-    notes", and 8f82e08b4's "(see below)" has nothing below it; neither
-    says whether what it ran passed. A pointer is not a record (10-14).
-  - The eager-regexp guard, red twice more: 1ca2c62c4 (catalog, fixed
-    in 19fd0dfb8) and d52e2feaf (agent, whose record is one -run in
-    ./internal/agent; fixed in 6a506e283). TestNoEagerPackageRegexps
-    lives in the root package, so a run of the changed package never
-    reaches it. A new package-level regexp is lazyre.New, and `go test
-    .` runs beside the package's own.
-    A third on 11-13: d21cb563e (davsync's setupBody) ran
-    ./internal/gui and ./internal/davsync, and 48e394146 (#6534) fixed
-    it. Six times in this file now, so a line here is not reaching the
-    sessions that add a regexp. A guard that only the root package runs
-    belongs in a check every push runs, or beside each package's tests.
-- **11-14, criteria still missed.**
-  - The sub-second guard left out again: 92e760f3d (per-key model tag)
-    ran its chosen GUI files, queued the full suite and pushed before
-    it finished. keysTag took the core 421 bytes over coreScriptBudget,
-    and main was red about an hour (#6518). The full suite found it
-    afterwards. TestCoreScriptBudget runs in a second over `git show`;
-    it is run before every push that touches the GUI's scripts, not
-    left to a suite that finishes after the push.
-  - Two sessions fixed #6518 at once. One had said on the issue that
-    it was taking it; f1f34d624 landed the same move without reading
-    the issue first, and the other's work was dropped. Read the
-    issue's last comment before starting on a red, as well as git log.
-  - A test that checks a duration to the millisecond:
-    TestLiveVisibleReasoningFixture set start to now minus at_ms, then
-    see read the clock again, so any pause between the two showed up in
-    the result. macOS CI read 6790 for 6789 (e730a14dc). d6cb40475 bounds it
-    by the time that really passed, red with a 3ms stall on the old
-    code. A test that sets a time from the clock and then reads the
-    clock again allows the time in between.
-  - A size budget raised to fit, again: c5b40bf89 raised
-    coreScriptBudget by 67 bytes for one connectLine line, "no page to
-    move it to", hours after f1f34d624 found room by moving keysTag
-    out. The owner hasn't set a growth rate (#2710), so a raise still
-    moves something out first.
-    dc85a7ca5 then added +12 for AIGoCode's logo in pngIcons, and
-    27c998aba +491 for costs in each provider's currency, nothing moved
-    out either: three raises by 13:00, +570 bytes.
-    11ddf076b (15:46) made it four, +326 for the Qwen platform sign-in,
-    though it put the field and its wait in qianwenplan.js first.
-    07a62b373 (16:34) a fifth, +72 for Copy all keys, the row itself in
-    keyrates.js. 80a315a70 (17:00) a sixth, +83 for the hidden page's
-    cache release: +1,051 bytes in a day, each raise "no page to move it
-    to".
-  - Chosen packages again: 11ddf076b (Qwen platform sign-in) ran
-    provider, gui and cli, not ./..., and its package-level regexp left
-    TestNoEagerPackageRegexps (root package) red on main from 15:46 to
-    16:55 (05d25d8dc). The same guard went red the same morning from the
-    yaml.v3 copy. A new file that adds a package-level value runs the
-    guards that walk the tree, which only ./... reaches.
-    80a315a70 (17:00, the hidden page's cache release) did it a third
-    time: it ran gui and usage, and its new POST /api/page-away left
-    internal/cli's TestEveryRouteHasACommandOrIsNamed red until
-    69946f43c (17:48). A new route runs internal/cli too.
-  - The updater shipped on chosen packages: 14807bcf2 and 943404477
-    (18:20, Restart to update and Windows downloads) say the full suite
-    wasn't run because mote was at load 126 to 142 and mica's disk was
-    full (114 MB free, 172 GB of stale ~/runs copies; the review cleared
-    them). Saying so is right, but an updater bug is one users can only
-    leave by downloading by hand. When both boxes are busy, a change to
-    the update path waits for a full run, or takes it on the Windows or
-    Linux box; a full disk on a run box is cleared, not worked around.
-  - Pushed before its own suite finished, "at the coordinator's ask":
-    32c830fc1 (TUI language, +1,293 lines) and 106a24b95 (skills update
-    by themselves). Both suites later came back with only the known
-    #6648 red, and 32c830fc1's result went on #6649, a CLI feature
-    issue nobody reading the commit would find. A coordinator's hurry
-    doesn't stand in for the run: wait for it, or push and then put the
-    result where the commit points (its own issue, named in the body).
-    106a24b95 did what the updater lesson above asks: with mote at
-    load 167 it ran the full suite in WSL instead of skipping it.
-  - No Test run finished green from 63c91cae5 (11-13 21:51 UTC) to
-    07a62b373 (11-14 08:34 UTC): 57 runs were cancelled by the next push
-    and two went red (TestEffortUpdateRefused, fixed in a4937f8ff;
-    TestStaleLatestIsNotUpToDate, #6575). 81 commits and 51 releases
-    in that time had no CI run of their own, only the mote runs their
-    bodies name. A cancelled run tests nothing; when pushes come faster
-    than a run takes, someone lets one run finish, or the workflow keeps
-    the run of the newest tag instead of cancelling it.
-    It happened again the same day: after 1ab2c3984 (11:38 UTC) went
-    green, the only two runs to finish were red (TestInfoSaysMCPHub,
-    fixed in 49f49c41c). Every other run was cancelled up to 221c91fae
-    (16:16 UTC), and the 14 tags v0.1.4171 to v0.1.4184 had no green
-    run behind them. 6bdeedc6f (1,836 lines, a new keyless gateway
-    route) ran only its own tests and has no "Not run" line.
-  - A library vendored for an allocation cut: 0caa09b3d copied
-    yaml.v3 v3.0.1 into third_party (11,400 lines, go.mod replace) for
-    a 7-line emitter change. The review diffed it against the gofmt'd
-    upstream: only those 7 lines differ. Footprint moved 59 -> 58 MB,
-    within run-to-run spread; the gain is ~24 MB of short-lived
-    allocations on a catalog change. The cost stays: an upstream fix
-    reaches magpie only when someone copies it over by hand
-    (MAGPIE.md says how), and the full suite wasn't run. A vendored
-    fork names its measured gain against that cost, and runs the suite.
-    The suite would have caught it: TestNoEagerPackageRegexps walks the
-    whole tree, and was red on main from 0caa09b3d until fc75d90af
-    patched yaml.v3 a second time. ea6470cb7 had left third_party out of
-    i18n-keys instead. Decide once which guards a vendored tree answers
-    to, and put that in its MAGPIE.md.
-  - Done right: f1f34d624 met the budget with no raise, moving keysTag
-    into keyrates.js, which is loaded exactly when a model can have a
-    key tag.
-- **11-14, criteria still missed.**
-  - The suite: a new route meets every guard that lists routes.
-    TestEveryRouteHasACommandOrIsNamed went red for a new GUI route
-    five times in five days (e8fbee60e, 65f1fdd1d, 5d54a990d, the MCP
-    account route, 90efddaba). 6bdeedc6f's /deepseek-chat routes, run
-    with their own tests only, left TestKeySlotEveryRoute and
-    TestLazyCatManifestListsTheClientRoutes red. The first was a real gap:
-    a key capped at one slot could run a chat page turn beside an agent's
-    request (#6688, cd030691a). 0b8c4bfc3's new field left
-    TestEveryWordHasZh red (e9fcc6229). A change that adds a route or a
-    label runs internal/cli, internal/gateway and internal/tui whole.
-    11-17: 618bfc1a9 gave Kimi Code a "subagent pool" field and ran
-    internal/agent and internal/gui only (both machines were loaded),
-    so TestEveryWordHasZh was red again (fixed in the commit after
-    it). internal/agent's TestEveryFieldLabelHasTUIZh now fails on such
-    a label in the package the change runs.
-  - A red with an issue still needs an owner. #6677 was red on main for
-    about three hours. A session that met it commented "Not taking it"
-    and shipped past it, and the review fixed it in 4c86b0ab4. The four
-    earlier issues for the same test (#5946, #6359, #6516, #6202) stayed
-    open after their fixes. Close an issue in the commit that fixes it
-    (`Fixes #N`).
-  - A `-run` of the new tests is not a run of the package. d50ae6fcb
-    changed three files in internal/usage and ran only its two new
-    tests. 93762f968, the next commit, changed the same package, and
-    its record is from a run at 442964d70, before d50ae6fcb. Their
-    pushed pair first ran together in the review (go test
-    ./internal/usage ./internal/usageapi at 93762f968: ok). Run the
-    changed package whole, at the head being pushed.
-  - A new value in a list that tests loop over meets every one of
-    them. 6256d9956 added "account" to access.Periods and ran
-    internal/access, budget, provider, cli and gui, but not
-    internal/gateway, where TestKeyLimitReservationsStayInTheirWindow
-    runs every period and went red (#6706, 2f5e75515). Before
-    pushing, grep the tests for the list's name (`access.Periods`)
-    and run each package that has one. The review's own first run
-    of it was piped through tail and lost which package failed; the
-    rerun went to a log file.
-- **11-15, criteria still missed.**
-  - A red filed as "red on main" is bisected before anyone ships past
-    it. 2bb201162 (11-12) dropped `&& key.isConnected` from the
-    editor's paste reader, so a curl pasted into a keyed provider's
-    Base URL saved its key unseen over the provider's own. It ran 92
-    provider-* GUI files; key-box-once, which says exactly that, isn't
-    named provider-*, and went red. #6424 then filed it as "red on
-    origin/main", and #6709 lists it among 111 red files, both with no
-    cause. The review bisected it in two runs (10/10 at the parent,
-    0/10 at 2bb201162) and fixed it in a2a49c204. Choose GUI files by
-    what the change touches (grep the tests for its selectors and
-    words), not by name; and a red on main has a first bad commit,
-    which `git bisect` finds faster than a list grows.
-  - A new API route runs internal/cli. 5bd41301b (warm-all) added
-    POST /api/warm-all and ran `-run 'WarmAll|WarmNow|...'` in
-    internal/provider only, so TestEveryRouteHasACommandOrIsNamed,
-    which names every route, was red on main from the push.
-    9cd5f3652 saw it an hour later and filed #6724 but shipped past
-    it; 72418591f named the route. A route, a setting or a command
-    reaches internal/cli's parity tests: run that package (43s).
-  - A size budget raised to fit, every day: coreScriptBudget rose 29
-    times from its reset at 8016205e3 (11-11) to b466aa280 (11-15),
-    +7,559 bytes, 12 raises on 11-13 alone, each "no page to move it
-    to". Recording each raise here hasn't slowed them; the bound needs
-    a rate the owner sets, or a raise that moves out as much (#2710).
-  - A "seen again" is still not work on it, a third time (#1794 on
-    10-12, #2444 on 10-17): #5052 (account-eye) had six comments, the
-    last naming the likely cause and "I'm not taking this", and 2e1c0a377
-    shipped past it and four usage-fold reds on #6003 the same way.
-    Instrumented, every red was a detached button; 17d230d65 fixed it
-    in one helper, 240 of 240 green in 8 parallel runs. When a comment
-    can name the cause, the fix is usually shorter than the comment.
-  - GUI tests in every file a change can reach, a guard red 14 days:
-    57246b381 (11-01) put an "All N accounts" strip over each Usage
-    card of several accounts and ran four GUI files, not usage-fold,
-    whose "most on one screen" guard fell from 15 to 11 that day. It
-    was filed on #6003 (11-10) and called "the same on main" for five
-    days; bisected on 11-15, nine steps on mica. A layout change runs
-    every file of its page.
-- **Done right on 10-17.** The retire stack (0f1666b38 to de671719a)
-  diffed staticcheck's U1000 against its base for dead code, b98f906b1
-  was red on the old code for an own-account gap, and 8 subscriptions
-  were moved with real accounts. Kiro, Factory and Zed were not, and
-  Qoder answers 401 (plugins#181); both said. df3734b95 (#2627) fixed
-  the shared reader with the reporter's fish_variables and ran real fish
-  3.7.1. f550d3699 tried Bun's Claude Code with a real SOCKS proxy.
-  48aae83b8 found an unmasked route to Jev by reading callers. 9f9bfc160
-  scoped Codex's 272K window to Codex and checked an OpenAI model
-  unchanged. c4aeaec74 checked npm before the Cursor min.
-  2042123f4 (timonwong) and 992f288e2 (JJ-Lin) were ported with credit.
-- **Done right on 10-16.** a751f5282 (#2567) found its 408 by injecting a
-  250ms stall and was red with renewal turned off. 9b04c4e20 ran a real
-  Codex Pro sign-in on every protocol. #1717 (deephbz) took four review
-  rounds, each with a probe that lost a 1h cache write, and diffed the
-  outgoing request against main through a recording proxy. 6641e1b0a
-  fixed #2449 at its cause, red 3 of 3 with an injected pause.
-  0cad76cd9 ran the whole GUI suite and filed each red. a15e57656 read
-  OpenPencil's keys from its own source and ran its real binary.
-  ee2a7c7e8 (ggbdpq) has a test red on the old code.
-- **Done right on 10-14.** 86cc7ac56 (hhh2210) ran -race -count=20 and
-  says its ordering was injected, not captured. f074996d9 named its load
-  red's issue (#2066). bfef5d51b checked the reverted page's screenshots
-  against v0.1.1231's assets. 21aa40285 ran the fixed test in four time
-  zones.
-- **Done right on 10-11 to 10-13.** 2dcc51417 found 3ccbe6bc1's reds the
-  same evening. 5241de909 guards a caller's image URL at the one place all
-  three draw paths download it. 86b2f4d05 fixed revoked sign-ins for every
-  built-in at once. 8179ce768 says what it broke by hand. 097479dab fixed
-  #1543 at its cause, and ebbe76420 forced each failure by hand instead of
-  rerunning.
-- **Done right on 10-10/10-11.**
-  - 9e35eef3 fixed #1469 half an hour after it was filed, reproducing CI's
-    numbers with an injected pause.
-  - ede1e32a (#1508) audited all six pickers of the same kind and added a
-    guard test that every one can be narrowed.
-  - 64262a19 (Prime Agent), 9c11abbd (jcode) and b72e7d4a (#1539) were tried
-    with the real binary in a sandbox, and each says what was broken by hand.
-  - #1197 scoped Kimi's sampling rule to Kimi Code's endpoints and models.
-- **Done right on 10-09/10-10.**
-  - 229ce19a, 570b8fdb and ab72c8eb reproduced CI flakes by injecting a
-    delay and fixed their cause.
-  - 7f62dbf3 named the siblings the reporter's patch missed (Cursor, Muse,
-    GUI, CLI) and covered them.
-  - 9b51428e found the same hold-out in Factory's list.
-  - #1454 stayed open until the reporter confirmed.
-  - #1213 and #1282 merged at the reviewed head with the record seconds
-    before.
+- **What the daily logs taught, kept short.** From 10-08 to 11-15 this
+  section kept a log of each day's misses and wins. The rules above
+  hold most of it; what they don't say is below, one line each, with
+  one commit to look up. The whole log is in history:
+  `git show dfaca4f2c:LESSONS.md`.
+  - What a change runs, besides its own package whole (a `-run` of
+    its new tests is not a run of the package, d50ae6fcb):
+    - a route: internal/cli and internal/gateway whole. It meets the
+      CLI's parity test, the one-port page's list, the read-only key
+      and the key slot, and a fix for one reads the others (4623f5419,
+      6bdeedc6f);
+    - a label or word: internal/tui too (0b8c4bfc3);
+    - a package-level value: `go test .`, or lazyre.New for a
+      regexp; testenv's eagerHere checks the 65 packages that use
+      testenv (8f3f7a46a);
+    - a value in a list that tests loop over: grep the tests for the
+      list's name (`access.Periods`) and run each package that has
+      one (6256d9956);
+    - the GUI's scripts: TestCoreScriptBudget at the pushed head
+      before the push, again after a rebase (92e760f3d, 5a0e0378c);
+    - GUI files picked by grepping the tests for the selectors and
+      words the change touches, not by file name; a layout change runs
+      every file of its page (2bb201162, 57246b381);
+    - a vendored tree: which guards it answers to is decided once, in
+      its MAGPIE.md (0caa09b3d);
+    - the updater: a full run, on the Windows or Linux box if the Macs
+      are busy, since a broken updater can only be left by hand
+      (14807bcf2).
+  - Records: a pointer ("see push notes") is not a record (2f34649a6).
+    Grep the bodies for a template's placeholder before pushing
+    (SUITE_LINE, 728cb2d29). A `--stat` with files the change never
+    touched is a stale index: stop (85e6ec540). A suite pushed past
+    "at the coordinator's ask" has its result put where the commit
+    points (32c830fc1).
+  - CI: a cancelled run tests nothing, and on 11-14 57 runs in a row
+    were (63c91cae5 to 07a62b373). Read `attempt` before calling a
+    run green (a1f7b8c13). Publish in tag order, or pass `--latest`
+    (v0.1.1255).
+  - Reds: `git bisect` a red on main before shipping past it
+    (2bb201162, two runs). Read the issue's last comment before
+    starting, port a patch already on it (yinwu01's 86e12bbd), and
+    close it in the fix (`Fixes #N`, #6677). A guard red the same
+    way again and again gets its measure fixed, not another cut
+    (#5918, 6cc182339).
+  - Tests: find a labelled row by its label, not a word in it
+    (07af9f86a). Count the work, not runtime.MemStats (efdca11be). A
+    margin under a deadline that also covers starting something
+    starts it first (86825005e). A time set from the clock, then read
+    again, allows the time between (e730a14dc). A Windows rule judges
+    each test of that agent for its system (6e2aa8e32).
+  - Size budget: a move out of the core checks every caller of what
+    it moves (287a1ffa2), and joining lines or dropping a feature to
+    fit is not meeting it (e4ea31321, 23457a51f).
+  - A plugin for a vendor the maintainer declined: search the closed
+    issues and PRs and docs/contributors.md for the vendor's name
+    before reading the diff (plugins#601).
