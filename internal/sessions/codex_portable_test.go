@@ -230,9 +230,17 @@ func TestPortCodexRolloutsLeavesAnOpenThread(t *testing.T) {
 	if got, err := filelock.TryLock(lf); !got || err != nil {
 		t.Fatalf("lock: %v %v", got, err)
 	}
-	res, err := PortCodexRollouts(context.Background(), home)
-	if err != nil || len(res.Held) != 1 || len(res.Rewritten) != 0 {
-		t.Fatalf("pass with the thread open: %+v, %v", res, err)
+	// nor written out to be thrown away, pass after pass, while a Codex
+	// has it open for hours (plugins#1747)
+	was := rolloutWrites.Load()
+	for pass := range 2 {
+		res, err := PortCodexRollouts(context.Background(), home)
+		if err != nil || len(res.Held) != 1 || len(res.Rewritten) != 0 {
+			t.Fatalf("pass %d with the thread open: %+v, %v", pass, res, err)
+		}
+	}
+	if n := rolloutWrites.Load() - was; n != 0 {
+		t.Fatalf("%d rollouts written out while a Codex had the thread open", n)
 	}
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, orig) {
 		t.Fatal("written while a Codex had the thread open")
@@ -242,7 +250,7 @@ func TestPortCodexRolloutsLeavesAnOpenThread(t *testing.T) {
 	}
 	filelock.Unlock(lf)
 	// the pass after looks again at what it left, though its time is old
-	res, err = PortCodexRollouts(context.Background(), home)
+	res, err := PortCodexRollouts(context.Background(), home)
 	if err != nil || len(res.Rewritten) != 1 {
 		t.Fatalf("pass after: %+v, %v", res, err)
 	}

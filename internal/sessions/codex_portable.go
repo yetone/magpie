@@ -345,6 +345,14 @@ func editRollout(ctx context.Context, home, path string, edits func() func(line 
 	if changed, err := eachEditedLine(ctx, path, edits(), nil); err != nil || !changed {
 		return false, err
 	}
+	// a rollout a Codex has open is left before it is written out, not
+	// after: a thread open for hours was written out and thrown away
+	// on every pass, each ten minutes (plugins#1747)
+	release, err := takeThread(home, thread)
+	if err != nil {
+		return false, err
+	}
+	release()
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".magpie-"+filepath.Base(path)+"-*")
 	if err != nil {
 		return false, err
@@ -400,22 +408,11 @@ func editRollout(ctx context.Context, home, path string, edits func() func(line 
 	// published as Codex publishes a compressed rollout: under the
 	// coordination lock every Codex writer takes before its thread's
 	// lock, with that lock free (or never made)
-	locks := filepath.Join(home, "thread-writer-locks")
-	unlock, held := filelock.Lock(filepath.Join(locks, ".coordination.lock"), filelock.Wait)
-	if !held {
-		return false, errRolloutHeld
+	release, err = takeThread(home, thread)
+	if err != nil {
+		return false, err
 	}
-	defer unlock()
-	if lf, err := os.OpenFile(filepath.Join(locks, thread+".lock"), os.O_RDWR, 0); err == nil {
-		got, err := filelock.TryLock(lf)
-		if err != nil || !got {
-			lf.Close()
-			return false, errRolloutHeld
-		}
-		defer func() { filelock.Unlock(lf); lf.Close() }()
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return false, errRolloutHeld
-	}
+	defer release()
 	// written to since it was read: a Codex had it after all
 	if now, err := os.Stat(path); err != nil || now.Size() != fi.Size() || !now.ModTime().Equal(fi.ModTime()) {
 		return false, errRolloutHeld
@@ -425,6 +422,32 @@ func editRollout(ctx context.Context, home, path string, edits func() func(line 
 	}
 	done = true
 	return true, nil
+}
+
+// takeThread takes thread's writer lock in home as a Codex writer
+// takes it, under the coordination lock every Codex writer takes before
+// its thread's lock, and gives what lets both go; errRolloutHeld when a
+// Codex holds it. A thread whose lock was never made is free.
+func takeThread(home, thread string) (func(), error) {
+	locks := filepath.Join(home, "thread-writer-locks")
+	unlock, held := filelock.Lock(filepath.Join(locks, ".coordination.lock"), filelock.Wait)
+	if !held {
+		return nil, errRolloutHeld
+	}
+	lf, err := os.OpenFile(filepath.Join(locks, thread+".lock"), os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return unlock, nil
+	}
+	if err != nil {
+		unlock()
+		return nil, errRolloutHeld
+	}
+	if got, err := filelock.TryLock(lf); err != nil || !got {
+		lf.Close()
+		unlock()
+		return nil, errRolloutHeld
+	}
+	return func() { filelock.Unlock(lf); lf.Close(); unlock() }, nil
 }
 
 // rolloutWrites counts the rollouts editRollout began to write out.
