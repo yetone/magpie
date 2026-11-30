@@ -5,8 +5,10 @@
 // provider/switchonly. Ticked, the Agents rows of agy and of the
 // Antigravity app, not connected, say the account agy is signed in to and
 // switch it as Claude Code's row does: login/switch for agy-cli, the line
-// saying it switches accounts only. Unticked, they have no switch: a pick
-// there would move magpie's order alone. In every language, at a narrow
+// saying it switches accounts only. Unticked, the switch is there too
+// (wangmaoning on X couldn't find it), naming no account, since magpie's
+// order isn't agy's sign-in: a pick asks to turn Only switch on, and only
+// then switches. In every language, at a narrow
 // width too, in Chromium and WebKit; no click moves the page. Ticked,
 // Switch agy's account automatically shows under it, off by default, and
 // switching it on posts provider/autoswitch; unticked, it isn't there.
@@ -78,6 +80,8 @@ const K = {
   note: "magpie only switches {agent}'s own sign-in between these accounts; no requests go through magpie.",
   waits: "{from} has used its allowance. magpie signs agy in to {to} once agy and the Antigravity app have quit",
   waitsPlugin: "{from} has used its allowance. magpie signs agy in to {to} when the Antigravity CLI plugin's agy has ended, within ten minutes",
+  offLine: "Not connected · once connected, start it with magpie's command",
+  turnOn: "Turn on",
   refusedBoth: "Quit the Antigravity app and agy (pid {pids}) first: while they run they keep the account they started on and write it back over a switch. Nothing was changed",
 };
 const row = (id) => `.row.agent[data-id="${id}"]`;
@@ -195,17 +199,53 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await scrolled(), top, "the page doesn't move");
         assert.deepEqual(errors, []);
       });
+
+      test(`${engine} ${lang} ${width}px: with Only switch off, agy's rows offer the switch, and a pick turns it on first`, async (t) => {
+        const w = { active: "work@example.com" };
+        const { page, errors, posts, tr, scrolled } = await open(engine, lang, width, w, "agents", t);
+        for (const id of ["agy", "antigravity"]) {
+          const who = page.locator(`${row(id)} .ag-st button.ag-who`);
+          await who.waitFor({ timeout: 60000 });
+          // magpie's first account isn't agy's sign-in: none is named
+          assert.equal(await who.locator(".v").textContent(), await tr(K.head), id);
+          assert.equal(await who.getAttribute("title"), null, id);
+          const b = await who.boundingBox();
+          assert.ok(b.x >= 0 && b.x + b.width <= width, `${id}'s switch fits across ${width}`);
+        }
+        assert.equal(await page.locator(`${row("agy")} .ag-st-t`).textContent(), await tr(K.offLine));
+        const wide = await page.evaluate(() => document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth);
+        assert.ok(wide <= 0, `the page scrolls sideways by ${wide}px`);
+        const top = await scrolled();
+        const pick = async () => {
+          await page.locator(`${row("antigravity")} .ag-st button.ag-who`).click();
+          const menu = page.locator(".proto-menu");
+          await menu.waitFor();
+          assert.equal(await menu.locator(".pm-head").textContent(), await tr(K.head));
+          assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["work@example.com", "home@example.com", await tr(K.only, { agent: "agy" }), await tr(K.manage)]);
+          await menu.locator(".pm-item", { hasText: "home@example.com" }).click();
+          const ask = page.locator("dialog.action-confirm");
+          await ask.waitFor();
+          assert.equal(await ask.locator("h2").textContent(), await tr(K.only, { agent: "agy" }));
+          assert.equal(await ask.locator("p").textContent(), await tr(K.tip));
+          assert.equal((await ask.locator("button.primary").textContent()).trim(), await tr(K.turnOn));
+          const ab = await ask.boundingBox();
+          assert.ok(ab.x >= 0 && ab.x + ab.width <= width, `the question fits across ${width}`);
+          return ask;
+        };
+        // Cancel: nothing posted, nothing switched
+        let ask = await pick();
+        await ask.locator("button", { hasText: await tr("Cancel") }).click();
+        await ask.waitFor({ state: "detached" });
+        assert.deepEqual(posts, []);
+        // Turn on: Only switch first, then agy's sign-in
+        ask = await pick();
+        await ask.locator("button.primary").click();
+        await page.waitForFunction(() => document.querySelector('.row.agent[data-id="agy"] .ag-who .v')?.textContent === "home@example.com");
+        assert.deepEqual(posts, [["/api/provider/switchonly", { id: "agy-cli", switchOnly: true }], ["/api/login/switch", { agent: "agy-cli", user: "home@example.com" }]]);
+        for (const id of ["agy", "antigravity"]) assert.equal(await page.locator(`${row(id)} .ag-st-t`).textContent(), await tr(K.onlyLine), id);
+        assert.deepEqual(await scrolled(), top, "the page doesn't move");
+        assert.deepEqual(errors, []);
+      });
     }
   }
-
-  test(`${engine}: with Only switch off, agy's rows have no account switch`, async (t) => {
-    const { page, errors } = await open(engine, "en", 1100, { active: "work@example.com" }, "agents", t);
-    await page.locator(`${row("antigravity")} .ag-st`).waitFor({ timeout: 60000 });
-    // the rows are drawn again once the providers are read: two frames on
-    await page.waitForResponse((r) => r.url().endsWith("/api/providers")).catch(() => {});
-    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
-    assert.equal(await page.locator(`${row("agy")} .ag-who`).count(), 0);
-    assert.equal(await page.locator(`${row("antigravity")} .ag-who`).count(), 0);
-    assert.deepEqual(errors, []);
-  });
 }

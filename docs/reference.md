@@ -2625,7 +2625,9 @@ to it where agy keeps its own sign-in (the keychain on macOS, Credential
 Manager on Windows, the Secret Service or agy's token file on Linux).
 The Antigravity app (2.x) reads the same sign-in, so it moves with agy.
 The rows of agy and the Antigravity app on Agents then show the account
-and switch it, as Claude Code's does. magpie renews the account with
+and switch it, as Claude Code's does. With the setting off they offer the
+switch too, naming no account: picking one asks to turn the setting on
+first. magpie renews the account with
 Google first and keeps a copy of what agy had in `agy-keyring-backup.json`
 in magpie's folder. Quit agy and the Antigravity app first: one still
 running keeps the account it started on and writes it back over the
