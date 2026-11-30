@@ -420,12 +420,21 @@ const (
 	// fmtPIDesktop is PI-Desktop's servers folder, a file a server by its
 	// id: stdio or streamable HTTP (pidesktop.go)
 	fmtPIDesktop
+	// fmtOi is oi's mcp.json in its config folder: servers (or, in a file
+	// that has only them, mcpServers) of command/args/env or url/headers,
+	// no type, and a credential only as a {"env": NAME} reference
+	// (egoist/oi src/plane/mcp.zig, docs/mcp.md)
+	fmtOi
 )
 
 // mcpFile is the file an agent keeps its user-wide MCP servers in.
 type mcpFile struct {
 	Path   string
 	Format mcpFormat
+	// Key, when set, is the object the servers are kept under in place of
+	// the format's own (key): oi's mcpServers in a file of the user's
+	// that has no servers
+	Key string
 	// Also are files given the same servers, read from Path: dsh's other
 	// profiles, pi-mcp-extension's mcp.json beside pi-mcp-adapter's file,
 	// Claude Desktop's Claude-3p file (each with the user's own fields in
@@ -475,7 +484,12 @@ func (f *mcpFile) files() []string {
 
 // key is the object the servers are kept under.
 func (f *mcpFile) key() string {
+	if f.Key != "" {
+		return f.Key
+	}
 	switch f.Format {
+	case fmtOi:
+		return "servers"
 	case fmtCodex, fmtHermes, fmtGrok:
 		return "mcp_servers"
 	case fmtOpenCode, fmtCrush:
@@ -502,8 +516,13 @@ func (f *mcpFile) supports(s *Server) error {
 			return errDesktopURL
 		}
 	}
-	if s.Transport == "sse" && (f.Format == fmtCodex || f.Format == fmtGoose || f.Format == fmtDsh || f.Format == fmtPiNative || f.Format == fmtGrok || f.Format == fmtCommandCode || f.Format == fmtZed || f.Format == fmtKiro || f.Format == fmtTrae || f.Format == fmtLiveAgent || f.Format == fmtPIDesktop) {
+	if s.Transport == "sse" && (f.Format == fmtCodex || f.Format == fmtGoose || f.Format == fmtDsh || f.Format == fmtPiNative || f.Format == fmtGrok || f.Format == fmtCommandCode || f.Format == fmtZed || f.Format == fmtKiro || f.Format == fmtTrae || f.Format == fmtLiveAgent || f.Format == fmtPIDesktop || f.Format == fmtOi) {
 		return errNoSSE
+	}
+	if f.Format == fmtOi {
+		if err := oiTakes(s); err != nil {
+			return err
+		}
 	}
 	if f.Format == fmtDsh && s.Name != "" && !dshServerName.MatchString(s.Name) {
 		return errDshName
@@ -1195,6 +1214,21 @@ func (f *mcpFile) encode(s *Server) ordered {
 		if t := f.callFor(s); t > 0 {
 			add("requestTimeoutMs", t)
 		}
+	case fmtOi:
+		// as docs/mcp.md shows them: command/args/env, or url/headers, no
+		// type; a reference is oi's {"env": NAME} (oiRefs)
+		if s.Remote() {
+			add("url", s.URL)
+			if len(s.Headers) > 0 {
+				add("headers", oiRefs(s.Headers))
+			}
+		} else {
+			add("command", s.Command)
+			add("args", list(s.Args))
+			if len(s.Env) > 0 {
+				add("env", oiRefs(s.Env))
+			}
+		}
 	case fmtKiro, fmtTrae:
 		// as the docs show them: command/args/env, or url/headers — no
 		// type, the entry's shape saying which (kiro.dev/docs/mcp/
@@ -1536,6 +1570,19 @@ func (f *mcpFile) decode(name string, m map[string]any) (*Server, bool) {
 		// the hub entry's description is magpie's; any other is the user's
 		if f.Format == fmtPiNative && name == HubEntry {
 			s.about = str(m, "description")
+		}
+	case fmtOi:
+		// a reference comes back as ${NAME}; an entry with a keychain
+		// item is the user's own, which magpie can't hold
+		headers, okh := oiUnrefs(m["headers"])
+		env, oke := oiUnrefs(m["env"])
+		if !okh || !oke {
+			return nil, false
+		}
+		if u := str(m, "url"); u != "" {
+			remote("http", u, headers)
+		} else {
+			local(str(m, "command"), m["args"], env)
 		}
 	case fmtKiro, fmtTrae:
 		// a url is streamable HTTP: the docs give no way to name SSE
@@ -1882,6 +1929,9 @@ var owned = map[mcpFormat][]string{
 	// cwd, oauth, disabled and fromGalleryId are the user's (TRAE CN's
 	// own entries); a transport names nothing TRAE CN reads
 	fmtTrae: {"transport", "url", "headers", "command", "args", "env"},
+	// description and oauth are the user's; a type or transport names
+	// only SSE to oi, which it refuses
+	fmtOi: {"type", "transport", "url", "headers", "command", "args", "env"},
 	// enabled, and the id's description, docsUrl, cwd, timeoutMs,
 	// workspaceRoots, policy and auth, are the user's
 	fmtLiveAgent: {"transport", "url", "headers", "command", "args", "env"},

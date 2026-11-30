@@ -702,6 +702,18 @@ func targetOf(a *agent.Agent) *Target {
 		// ProjectSettingsContent.context_servers, zed-industries/zed
 		// 2c99f547; lc on Discord)
 		t.MCP = &mcpFile{Path: a.Path, Format: fmtZed}
+	case "oi":
+		// oi reads AGENTS.md in its config folder ($XDG_CONFIG_HOME/oi,
+		// else ~/.config/oi: agent.oi's Dir) before the workspace's
+		// (src/agent.zig), skills from ~/.agents/skills and its folder's
+		// skills, a later one of the same name over an earlier
+		// (src/skills.zig), and its servers from mcp.json there (oi.go;
+		// egoist/oi 83bb6e91, docs/prompts.md, docs/mcp.md)
+		d := a.Dir
+		t.Instructions = filepath.Join(d, "AGENTS.md")
+		p := filepath.Join(d, "mcp.json")
+		t.MCP = &mcpFile{Path: p, Format: fmtOi, Key: oiMCPKey(p)}
+		t.Skills = filepath.Join(d, "skills")
 	case "kiro-cli":
 		// Kiro CLI — and the Kiro IDE, which reads the same files — finds
 		// its global skills in ~/.kiro/skills, its user-wide MCP servers
@@ -1305,8 +1317,10 @@ func takesCopies(id string) bool { return id == "trae-cn" }
 // Pi from after Pi 0.54 (its oldest on npm is 0.74.0), reads it as Pi
 // does (core/package-manager.js, userAgentsSkillsDir, @code-yeongyu/senpi
 // 2026.5.13). ZCode reads it beside ~/.zcode/skills (#4987). mu is Pi
-// 1.4.0 (core/package-manager.ts, qybaihe/mu b71cd18).
-var readsShared = []string{"codex", "gemini", "opencode", "deveco", "crush", "dsh", "ds-bot", "commandcode", "devin", "droid", "cline", "grok", "kigi", "grok-app", "fx", "alma", "kimi", "omo", "zcode", "mu"}
+// 1.4.0 (core/package-manager.ts, qybaihe/mu b71cd18). oi reads it
+// before its own folder, a skill there by a name in both giving way
+// (src/skills.zig, egoist/oi 83bb6e91).
+var readsShared = []string{"codex", "gemini", "opencode", "deveco", "crush", "dsh", "ds-bot", "commandcode", "devin", "droid", "cline", "grok", "kigi", "grok-app", "fx", "alma", "kimi", "omo", "zcode", "mu", "oi"}
 
 // ownFolderToo are the readers of ~/.agents/skills that are read by
 // something else too that reads their own folder alone, so each library

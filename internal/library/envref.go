@@ -44,6 +44,8 @@ const (
 	refGoose
 	// refDsh: a !!js expression reading process.env (dshRef)
 	refDsh
+	// refOi: {"env": NAME}, with a "prefix" before it (oiRefs)
+	refOi
 )
 
 // envSyntax is how the agent reads a reference in a remote server's
@@ -183,6 +185,12 @@ func (f *mcpFile) refsOf() envSyntax {
 		// (kiro.dev/docs/mcp/configuration), the ones its Mcp Approved Env
 		// Vars setting approves
 		return envSyntax{refDollar, refDollar}
+	case fmtOi:
+		// oi reads {"env": NAME} (or {"keychain": item}), with an optional
+		// "prefix" such as "Bearer ", in place of a header's or a
+		// command's variable's value, and refuses a credential written
+		// out (egoist/oi src/plane/mcp.zig parseRefs, docs/mcp.md)
+		return envSyntax{refOi, refOi}
 	case fmtLiveAgent:
 		// K-brain, LiveAgent's engine, reads ${NAME} (and $NAME,
 		// ${NAME:-default}) in a server's env and headers as it starts it,
@@ -294,6 +302,15 @@ func (f *mcpFile) refsProblem(s *Server) error {
 			v := env[k]
 			if envRef.MatchString(v) && whole(v) != k {
 				return fmt.Errorf("%s passes a variable on only under its own name (%s: ${%s}); %s isn't one", agent, k, k, k)
+			}
+		}
+	}
+	if r.headers == refOi {
+		for _, m := range []map[string]string{headers, env} {
+			for _, k := range slices.Sorted(maps.Keys(m)) {
+				if v := m[k]; envRef.MatchString(v) && oiRef(v) == "" {
+					return fmt.Errorf("oi reads a variable only at the end of a value (%s: ${NAME}, or a prefix such as Bearer before it); %s isn't one", k, k)
+				}
 			}
 		}
 	}
