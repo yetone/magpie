@@ -502,7 +502,7 @@ func (s *Server) askJev(ctx context.Context, wait time.Duration, p provider.Prov
 	// remote Jev is none of those members
 	if !p.SkipsRedaction() {
 		var err error
-		if text, prev.User, prev.Reply, err = maskedState(ctx, text, prev.User, prev.Reply); err != nil {
+		if text, prev.User, prev.Reply, prev.Tools, err = maskedState(ctx, text, prev.User, prev.Reply, prev.Tools); err != nil {
 			return verdict{}, err // fails closed: never sent unmasked
 		}
 	}
@@ -520,9 +520,11 @@ func (s *Server) askJev(ctx context.Context, wait time.Duration, p provider.Prov
 	return readJev(b, intents, l.levels, prev, effort)
 }
 
-// maskedState masks what Jev is told of a turn, each as maskedText does.
-func maskedState(ctx context.Context, text, user, reply string) (string, string, string, error) {
-	out := [3]string{text, user, reply}
+// maskedState masks what Jev is told of a turn, each as maskedText does:
+// the message, the turn before, and the latest tool calls with what they
+// gave back (a command's token, a printed .env).
+func maskedState(ctx context.Context, text, user, reply, tools string) (string, string, string, string, error) {
+	out := [4]string{text, user, reply, tools}
 	var all maskHits
 	for i, v := range out {
 		if v == "" {
@@ -530,13 +532,13 @@ func maskedState(ctx context.Context, text, user, reply string) (string, string,
 		}
 		_, m, h, err := maskTextHits(ctx, v)
 		if err != nil {
-			return "", "", "", err
+			return "", "", "", "", err
 		}
 		out[i] = m
 		all.add(h)
 	}
 	noteMasked(nil, "decide", all, strings.Join(out[:], "\n"), 0, "", "")
-	return out[0], out[1], out[2], nil
+	return out[0], out[1], out[2], out[3], nil
 }
 
 // systemOne posts body to p's System One API and returns the answer,

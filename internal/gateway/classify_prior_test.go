@@ -270,3 +270,39 @@ func TestJevIsToldTheTurnMaskedWhenTheGroupGoesUnmasked(t *testing.T) {
 		t.Fatalf("state %v", st)
 	}
 }
+
+// The latest tool calls and what they gave back are told to Jev masked
+// too, when the group's members go unmasked: a command's output is the
+// agent's, as the message is.
+func TestJevIsToldTheToolResultsMaskedWhenTheGroupGoesUnmasked(t *testing.T) {
+	s, _, _, j := jevved(t, "", provider.Rule{Use: "b/big", Intent: "debugging"})
+	if err := settings.Save(settings.Settings{Redact: true, RedactPersonal: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a/small", "b/big"} {
+		p, _, ok := provider.Resolve(id)
+		if !ok {
+			t.Fatalf("no %s", id)
+		}
+		p.Unredacted = true
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := `{"model":"group/r","messages":[
+		{"role":"user","content":"make the parser tests pass"},
+		{"role":"assistant","content":null,"tool_calls":[{"id":"c0","type":"function","function":{"name":"Bash","arguments":"{\"command\":\"go test ./...\"}"}}]},
+		{"role":"tool","tool_call_id":"c0","content":"--- FAIL: TestParse\nmail moon.shard@proton.me the log\nFAIL"},
+		{"role":"assistant","content":"The parser test fails."},
+		{"role":"user","content":"fix it"}]}`
+	postOK(t, s, "s1", body)
+	turns := j.turns()
+	st := turns[len(turns)-1]["state"].(map[string]any)
+	tools, _ := st["recent_tool_results"].(string)
+	if !strings.Contains(tools, "--- FAIL: TestParse") {
+		t.Fatalf("state %v", st)
+	}
+	if strings.Contains(tools, "@proton.me") {
+		t.Fatalf("recent_tool_results went to Jev unmasked: %q", tools)
+	}
+}
