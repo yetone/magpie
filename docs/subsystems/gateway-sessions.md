@@ -1455,6 +1455,29 @@ sessions listed, don't count it. See
 `TestKeptCallsHoldNoText`, `TestKeptCallsFileUnreadable`,
 `TestKeptCallsLastGood` and `TestKeptCallsAreASource`.
 
+A session file that goes on its own (Claude Code's cleanup of old
+sessions, a session removed in the agent or by hand) keeps what its calls
+spent the same way, untagged. The sweep in `pruneCalls`, before it removes
+a shard no listed file owns, and for each packed session not listed (once
+a process, `goneSeen`), keeps the calls the cache holds (`keepGone` in
+[`kept_gone.go`](../../internal/sessions/kept_gone.go)); nothing is read
+again from the agent's files, so only what magpie read before is kept. A
+file counts as gone only when it surely is (`surelyGone`): its agent is
+read, `Lstat` says it doesn't exist (any other error is unknown), its
+folder or the one above can be read, and it isn't in a WSL distro
+(`inWSL`), whose files are out of reach while it is stopped. A row of a
+file of many (OpenCode, Cursor's editor, ...) counts only with its file,
+so a session removed inside a database that is still there keeps nothing.
+A shard whose calls can't be written is left for the next sweep. A file
+moved, archived or put back is listed again under its new name, and the
+calls it has are taken out of the kept ones as soon as they are read:
+`dropRelisted` in `callSourcesOf`, before the Requests page reads its
+sources, and `withKept` (`keptDrop`) for the other readers, so nothing
+counts twice. A call-cache version raise that drops every shard keeps
+nothing of files already gone. See `TestGoneFileKeepsItsCalls`,
+`TestMovedFileCountsOnce`, `TestGoneInWSLKeepsNothing` and
+`TestGoneUnknownKeepsNothing`.
+
 ### Calls an app reports itself
 
 `POST /v1/magpie/usage/requests`

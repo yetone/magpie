@@ -4937,8 +4937,8 @@ The gateway and usage:
 - `client-shapes.json` — the headers the gateway last let through for each
   client, for a test from the CLI
 - `gateway-sessions-hidden.json` — gateway sessions you deleted
-- `kept-calls/` — what the calls of sessions you deleted spent, numbers
-  only, so Usage still counts them
+- `kept-calls/` — what the calls of sessions you deleted, or whose files
+  went, spent, numbers only, so Usage still counts them
 
 Kept for the window:
 

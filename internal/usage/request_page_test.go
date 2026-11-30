@@ -266,10 +266,13 @@ func TestQueryPageSourceAndIdentityInvalidation(t *testing.T) {
 	os.WriteFile(catalog.CachePath(), []byte(strings.Replace(string(b), `"input":2`, `"input":9`, 1)), 0600)
 	catalog.Reset()
 	check(3, "", false)
+	// a session file gone on its own keeps what its calls spent
+	// (kept_gone.go), with no account: the gateway's line and the two
+	// calls alike
 	os.Remove(path)
-	check(1, "", false)
+	check(3, "", false)
 	os.Remove(Path())
-	check(0, "", false)
+	check(2, "", false)
 }
 
 // One model at two providers is ranked once at each, with each one's own

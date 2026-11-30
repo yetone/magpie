@@ -205,10 +205,12 @@ func pruneCalls(files []file) {
 	for _, f := range files {
 		shards[hashHead(f.path)+".gob"] = true
 	}
+	// what a file gone on its own held stays in Usage (kept_gone.go)
+	hold := keepGone(root, on, shards)
 	sweepCallPacks(root, on)
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() || hold[e.Name()] {
 			continue
 		}
 		orphan := strings.HasSuffix(e.Name(), ".gob") && !shards[e.Name()] ||

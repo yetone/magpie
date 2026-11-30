@@ -151,9 +151,18 @@ var (
 )
 
 type keptRead struct {
-	size  int64
-	mod   time.Time
-	calls []keptCall // never written to: a change makes a new slice
+	size     int64
+	mod      time.Time
+	calls    []keptCall      // never written to: a change makes a new slice
+	sessions map[string]bool // the sessions calls are of
+}
+
+func newKeptRead(size int64, mod time.Time, calls []keptCall) *keptRead {
+	r := &keptRead{size: size, mod: mod, calls: calls, sessions: map[string]bool{}}
+	for i := range calls {
+		r.sessions[calls[i].Session] = true
+	}
+	return r
 }
 
 // keptLoad is what the month file at path holds. A file that doesn't parse
@@ -162,6 +171,14 @@ type keptRead struct {
 // keptChange copies it aside first. A file that can't be read now gives
 // what it held when it last could.
 func keptLoad(path string) []keptCall {
+	if r := keptLoadRead(path); r != nil {
+		return r.calls
+	}
+	return nil
+}
+
+// keptLoadRead is keptLoad's read of path, nil for none.
+func keptLoadRead(path string) *keptRead {
 	fi, err := os.Stat(path)
 	keptMu.Lock()
 	r := keptReads[path]
@@ -172,28 +189,23 @@ func keptLoad(path string) []keptCall {
 	}
 	keptMu.Unlock()
 	if err != nil {
-		if r != nil {
-			return r.calls
-		}
-		return nil
+		return r
 	}
 	if r != nil && r.size == fi.Size() && r.mod.Equal(fi.ModTime()) {
-		return r.calls
+		return r
 	}
 	doc, err := keptReadFile(path)
 	if err != nil && !errors.Is(err, lastgood.ErrUnreadable) {
-		if r != nil {
-			return r.calls
-		}
-		return nil
+		return r
 	}
 	if err != nil {
 		log.Printf("sessions: kept calls %s: %v; none of its calls are counted", path, err)
 	}
+	r = newKeptRead(fi.Size(), fi.ModTime(), doc.Calls)
 	keptMu.Lock()
-	keptReads[path] = &keptRead{size: fi.Size(), mod: fi.ModTime(), calls: doc.Calls}
+	keptReads[path] = r
 	keptMu.Unlock()
-	return doc.Calls
+	return r
 }
 
 // keptReadFile parses the month file at path, or its last good generation.
@@ -243,7 +255,7 @@ func keptChange(path string, change func([]keptCall) ([]keptCall, bool)) error {
 	}
 	if fi, err := os.Stat(path); err == nil {
 		keptMu.Lock()
-		keptReads[path] = &keptRead{size: fi.Size(), mod: fi.ModTime(), calls: calls}
+		keptReads[path] = newKeptRead(fi.Size(), fi.ModTime(), calls)
 		keptMu.Unlock()
 	}
 	return nil
@@ -360,6 +372,9 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 	for i := range kept {
 		sessions[[2]string{kept[i].Agent, kept[i].Session}] = true
 	}
+	// a live call alike takes out every kept call alike: its file is back
+	// (moved, put back). One for one would take one more out on each read,
+	// so what is counted would shrink read by read.
 	msgs, keys := map[string]bool{}, map[string]bool{}
 	for i := range live {
 		c := &live[i]
@@ -371,20 +386,87 @@ func withKept(live []Call, since time.Time, agent string) []Call {
 		}
 	}
 	n := len(live)
+	var again []Call // kept, and read from a live file too
+	kmsgs := map[string]bool{}
 	for i := range kept {
 		c := &kept[i]
 		if c.Msg != "" && msgs[c.Msg] || keys[keptKey(c)] {
+			again = append(again, *c)
 			continue
 		}
 		if c.Msg != "" {
-			msgs[c.Msg] = true
+			if kmsgs[c.Msg] {
+				continue
+			}
+			kmsgs[c.Msg] = true
 		}
 		live = append(live, *c)
 	}
 	if len(live) > n {
 		sortCalls(live)
 	}
+	keptDrop(again)
 	return live
+}
+
+// keptSessions are the sessions of the kept calls, by agent.
+func keptSessions() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, f := range keptMonthFiles() {
+		r := keptLoadRead(f.path)
+		if r == nil || len(r.sessions) == 0 {
+			continue
+		}
+		if out[f.agent] == nil {
+			out[f.agent] = map[string]bool{}
+		}
+		for s := range r.sessions {
+			out[f.agent][s] = true
+		}
+	}
+	return out
+}
+
+// keptDrop takes out the kept calls that are one of calls (keptKey): calls
+// read from a live file again. A month file none of them is in is left
+// unread and unwritten.
+func keptDrop(calls []Call) {
+	by := map[string]map[string]bool{}
+	for i := range calls {
+		c := &calls[i]
+		if !keptAgent.MatchString(c.Agent) {
+			continue
+		}
+		p := keptPath(c.Agent, keptMonthOf(c))
+		if by[p] == nil {
+			by[p] = map[string]bool{}
+		}
+		by[p][keptKey(c)] = true
+	}
+	var some []string
+	for p, keys := range by {
+		for _, c := range keptLoad(p) {
+			if keys[keptKey(&c.Call)] {
+				some = append(some, p)
+				break
+			}
+		}
+	}
+	if len(some) == 0 {
+		return
+	}
+	slices.Sort(some)
+	defer keptLock()()
+	for _, p := range some {
+		keys := by[p]
+		err := keptChange(p, func(had []keptCall) ([]keptCall, bool) {
+			out := slices.DeleteFunc(slices.Clone(had), func(c keptCall) bool { return keys[keptKey(&c.Call)] })
+			return out, len(out) < len(had)
+		})
+		if err != nil {
+			log.Printf("sessions: kept calls read again from their files stay in %s: %v", p, err)
+		}
+	}
 }
 
 // keptSources are the month files as call sources, read by ReadCallSource.
@@ -392,6 +474,9 @@ func keptSources() []CallSource {
 	fs := keptMonthFiles()
 	out := make([]CallSource, 0, len(fs))
 	for _, f := range fs {
+		if r := keptLoadRead(f.path); r != nil && len(r.calls) == 0 {
+			continue // every call taken out again (read again, restored)
+		}
 		out = append(out, CallSource{Path: f.path, Key: "kept:" + f.agent, Agent: f.agent, Size: f.size, Modified: f.mod})
 	}
 	return out

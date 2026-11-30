@@ -1,0 +1,201 @@
+package sessions
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+)
+
+// mgCXRollout is the path of mgCX's own rollout under codex.
+func mgCXRollout(codex string) string {
+	return filepath.Join(codex, "sessions", "2026", "09", "20", "rollout-2026-09-20T15-48-28-"+mgCX+".jsonl")
+}
+
+// sourcesSpent is what one agent's calls come to as the Requests page and
+// the heatmap read them: every call source, one by one.
+func sourcesSpent(agent string) spentOf {
+	var s spentOf
+	for _, src := range CallSources() {
+		if src.Agent != agent {
+			continue
+		}
+		for _, c := range ReadCallSource(src) {
+			s.calls++
+			s.tokens += c.Input + c.Output + c.CacheRead + c.CacheWrite + c.Reasoning
+		}
+	}
+	return s
+}
+
+// A session file that goes on its own (Claude Code's cleanup of old
+// sessions, a session removed in the agent) keeps what its calls spent in
+// Usage: what magpie read of it is kept before its cache is swept, and
+// still counts after magpie starts again.
+func TestGoneFileKeepsItsCalls(t *testing.T) {
+	for _, tc := range []struct {
+		agent string
+		path  func(claude, codex string) string
+	}{
+		{"claude", func(claude, _ string) string {
+			return filepath.Join(claude, "projects", "-work-app", mgCC+".jsonl")
+		}},
+		{"codex", func(_, codex string) string { return mgCXRollout(codex) }},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			claude, codex := manageSetup(t)
+			Reset()
+			before := spentBy(tc.agent)
+			if before.calls == 0 {
+				t.Fatal("no calls to begin with")
+			}
+			if err := os.Remove(tc.path(claude, codex)); err != nil {
+				t.Fatal(err)
+			}
+			if got := spentBy(tc.agent); got != before {
+				t.Fatalf("after the file went: %+v, want %+v", got, before)
+			}
+			if len(keptFilesOf(t, tc.agent)) == 0 {
+				t.Fatal("nothing kept")
+			}
+			Reset() // magpie starts again
+			if got := spentBy(tc.agent); got != before {
+				t.Fatalf("after a start: %+v, want %+v", got, before)
+			}
+			if got := sourcesSpent(tc.agent); got != before {
+				t.Fatalf("read as sources: %+v, want %+v", got, before)
+			}
+		})
+	}
+}
+
+// A file moved (Codex's rollout into another day's folder) is read under
+// its new name, and its calls count there only: the Requests page's
+// sources, read first, and Usage's calls, read first, each count them
+// once, and the kept copies go.
+func TestMovedFileCountsOnce(t *testing.T) {
+	for _, first := range []string{"sources", "calls"} {
+		t.Run(first, func(t *testing.T) {
+			_, codex := manageSetup(t)
+			Reset()
+			before := spentBy("codex")
+			if s := sourcesSpent("codex"); s != before {
+				t.Fatalf("sources %+v, calls %+v", s, before)
+			}
+			from := mgCXRollout(codex)
+			to := filepath.Join(codex, "sessions", "2026", "09", "21", filepath.Base(from))
+			if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(from, to); err != nil {
+				t.Fatal(err)
+			}
+			read := []func(string) spentOf{sourcesSpent, spentBy}
+			if first == "calls" {
+				read[0], read[1] = read[1], read[0]
+			}
+			for i, r := range read {
+				if got := r("codex"); got != before {
+					t.Fatalf("read %d after the move: %+v, want %+v", i, got, before)
+				}
+			}
+			if n := len(keptCallsOf(time.Time{}, "codex")); n != 0 {
+				t.Fatalf("%d calls still kept", n)
+			}
+			Reset()
+			if got := sourcesSpent("codex"); got != before {
+				t.Fatalf("after a start: %+v, want %+v", got, before)
+			}
+		})
+	}
+}
+
+// A WSL distro's file that isn't there now may only be out of reach (the
+// distro stopped, its disk moved): nothing of it is kept.
+func TestGoneInWSLKeepsNothing(t *testing.T) {
+	home, _ := wslDistro(t)
+	was := wslRelist
+	wslRelist = 0 // each read lists the distro again
+	t.Cleanup(func() { wslRelist = was })
+	if spentBy("codex").calls == 0 {
+		t.Fatal("no calls in the distro")
+	}
+	wslSettle()
+	gone := mgCXRollout(filepath.Join(home, ".codex"))
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 { // the read after the listing that found it gone sweeps
+		spentBy("codex")
+		wslSettle()
+	}
+	sourcesSpent("codex")
+	for _, f := range callSources() {
+		if f.path == gone {
+			t.Fatal("still listed")
+		}
+	}
+	if files := keptFilesOf(t, "codex"); len(files) != 0 {
+		t.Fatalf("kept %v", files)
+	}
+}
+
+// A file whose folder can't be read, or whose folders are gone with it (a
+// drive not mounted, CODEX_HOME's folder away), may be there still:
+// nothing of it is kept.
+func TestGoneUnknownKeepsNothing(t *testing.T) {
+	t.Run("folder unreadable", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Getuid() == 0 {
+			t.Skip("a folder's mode doesn't keep this user out here")
+		}
+		_, codex := manageSetup(t)
+		Reset()
+		if spentBy("codex").calls == 0 {
+			t.Fatal("no calls")
+		}
+		day := filepath.Dir(mgCXRollout(codex))
+		if err := os.Chmod(day, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(day, 0o700) })
+		spentBy("codex")
+		sourcesSpent("codex")
+		if files := keptFilesOf(t, "codex"); len(files) != 0 {
+			t.Fatalf("kept %v", files)
+		}
+	})
+	t.Run("folders gone", func(t *testing.T) {
+		_, codex := manageSetup(t)
+		Reset()
+		if spentBy("codex").calls == 0 {
+			t.Fatal("no calls")
+		}
+		if err := os.RemoveAll(filepath.Join(codex, "sessions", "2026")); err != nil {
+			t.Fatal(err)
+		}
+		spentBy("codex")
+		sourcesSpent("codex")
+		if files := keptFilesOf(t, "codex"); len(files) != 0 {
+			t.Fatalf("kept %v", files)
+		}
+	})
+}
+
+// Two kept calls alike and one of them read from a live file again count the
+// same on every read: the live one takes both kept copies out at once, not
+// one more on each read.
+func TestRelistedAlikeCountsTheSame(t *testing.T) {
+	manageSetup(t)
+	at := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+	c := Call{Time: at, Agent: "codex", Session: "s", Model: "m", Tokens: Tokens{Input: 10, Output: 1}}
+	if _, err := keepCallNumbers([]Call{c, c}, ""); err != nil {
+		t.Fatal(err)
+	}
+	first := len(withKept([]Call{c}, time.Time{}, "codex"))
+	for i := range 3 {
+		if n := len(withKept([]Call{c}, time.Time{}, "codex")); n != first {
+			t.Fatalf("read %d: %d calls, first %d", i+2, n, first)
+		}
+	}
+}

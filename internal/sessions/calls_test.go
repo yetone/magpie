@@ -27,6 +27,8 @@ func setupCalls(t testing.TB) callDirs {
 	}
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
+	// the calls of a file a test removes are kept in the config folder
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("CLAUDE_CONFIG_DIR", d.claude)
 	t.Setenv("CODEX_HOME", d.codex)
 
@@ -342,9 +344,9 @@ func TestCallsIncremental(t *testing.T) {
 		t.Fatalf("Codex's calls went with it: %+v", cs)
 	}
 
-	// a file gone takes its calls
+	// a file gone takes its cache, and its calls are kept (kept_gone.go)
 	os.Remove(rollout)
-	if cs := Calls(time.Time{}); len(cs) != 4 || len(callCache) != 1 {
+	if cs := Calls(time.Time{}); len(cs) != 6 || len(callCache) != 1 || len(keptCallsOf(time.Time{}, "codex")) != 2 {
 		t.Fatalf("after removing: %+v", cs)
 	}
 }
