@@ -158,6 +158,57 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(two.seen.errors, []);
   });
 
+  // Oranguice on X (#8362): $50 in total for one model and $50 for another
+  // were two bars both headed "total", untranslated. Each limit is named
+  // as the Gateway page names it, its window and the models it counts,
+  // with several listed under it, in every language, at a phone's width.
+  // no hyphen, so nothing but overflow-wrap breaks it
+  const LONG = "openrouter/qwen/qwen3.5_coder_480b_a35b_instruct_turbo_preview_20261101";
+  // as keyInfo sends them: a total started when it was set, its reset a
+  // century on; an account's window with no account and no reset read
+  const SCOPED = [
+    { period: "total", start: "2026-11-30T06:21:25Z", reset: "2126-11-30T06:21:25Z", calls: 3, tokens: 0, cost: 12.5, costLimit: 50, costLeft: 37.5, tokensLeft: 0, spent: false, models: ["plan/m1"] },
+    { period: "total", start: "2026-11-30T06:21:25Z", reset: "2126-11-30T06:21:25Z", calls: 9, tokens: 0, cost: 50, costLimit: 50, costLeft: 0, tokensLeft: 0, spent: true, models: [LONG] },
+    { period: "day", start: "2026-10-30T00:00:00Z", reset: "2026-10-31T00:00:00Z", calls: 1, tokens: 100, cost: 0, tokenLimit: 1000, tokensLeft: 900, costLeft: 0, spent: false, models: ["plan/m1", "plan/m2", "gemini/*"] },
+    { period: "account", start: "2026-11-30T06:21:25Z", reset: "0001-01-01T00:00:00Z", calls: 0, tokens: 0, cost: 0, tokenLimit: 1000, tokensLeft: 1000, costLeft: 0, spent: false, accountWindow: "5h", resetUnknown: true },
+  ];
+  const NAMED = {
+    en: ["Total · plan/m1", "Total · " + LONG, "Daily · 3 models", "An account's 5h", "Used up", "Resets with the account's window"],
+    zh: ["总额 · plan/m1", "总额 · " + LONG, "每天 · 3 个模型", "账号的 5h", "已用完", "随账号的周期重置"],
+    "zh-TW": ["總額 · plan/m1", "總額 · " + LONG, "每天 · 3 個模型", "帳號的 5h", "已用完", "隨帳號的週期重設"],
+    ja: ["合計 · plan/m1", "合計 · " + LONG, "毎日 · 3 件のモデル", "アカウントの 5h", "使い切りました", "アカウントの期間とともにリセット"],
+    de: ["Insgesamt · plan/m1", "Insgesamt · " + LONG, "Täglich · 3 Modelle", "5h eines Kontos", "Aufgebraucht", "Zurückgesetzt mit dem Zeitraum des Kontos"],
+  };
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+    test(`${engine} ${lang}: each limit says the models it counts`, async (t) => {
+      const { browser, page, seen } = await open(engine, lang, { ...ME, limits: SCOPED });
+      t.after(() => browser.close());
+      await signIn(page, KEY);
+      await page.locator("#info").waitFor();
+      const [one, two, day, acct, spent, resets] = NAMED[lang];
+      assert.deepEqual(await page.locator("#limits .limit strong").allTextContents(), [one, two, day, acct]);
+      // the one used up says so without "until it resets": a total doesn't
+      assert.deepEqual(await page.locator("#limits .tag.bad").allTextContents(), [spent]);
+      // the three a limit counts are listed under it, the others list none
+      assert.deepEqual(await page.locator("#limits .limit .of").allTextContents(), ["plan/m1, plan/m2, gemini/*"]);
+      assert.equal(await page.locator("#limits .limit").nth(2).locator(".of").count(), 1);
+      // a total says no reset (keyInfo's is a century away), the day says
+      // its own, the account's window that it goes with the account's
+      const notes = await Promise.all([0, 1, 2, 3].map((i) => page.locator("#limits .limit").nth(i).locator(".note").allTextContents()));
+      assert.deepEqual(notes.map((n) => n.length), [0, 0, 1, 1]);
+      assert.doesNotMatch(notes[2][0], /2126/);
+      assert.equal(notes[3][0], resets);
+      assert.equal(await page.locator("#limits .bar").count(), 4);
+      // nothing sideways at a phone's width, the long model name included
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      for (const s of await page.locator("#limits .limit strong").all()) {
+        const box = await s.boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box));
+      }
+      assert.deepEqual(seen.errors, []);
+    });
+  }
+
   test(`${engine}: a read-only key is shown its usage and no setup`, async (t) => {
     const { browser, page } = await open(engine, "en", { ...ME, readOnly: true, models: [], limits: [] });
     t.after(() => browser.close());

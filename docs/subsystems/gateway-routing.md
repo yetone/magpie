@@ -1370,7 +1370,11 @@ only `access.Caller`'s own: no key, a wrong one, one turned off and
 magpie's own token are 401 alike, and `?key=` is refused 400, so a key is
 never written into an address or a log. It names no account, no other key,
 no provider and no secret: an "account" limit keeps its window ("5h") and
-loses the account, which is the admin's subscription (#8362). Its
+loses the account, which is the admin's subscription (#8362). The page
+names each limit by its window and the models it counts, as the Gateway
+page does ("Total · plan/m1", "Daily · 3 models" with the models listed
+under it), so two model limits of one period tell apart (Oranguice on
+X). A total says no reset, as its reset is a century away. Its
 models are `/v1/models`' for that key
 (`keyAllowed`), none for a read-only key. Its Claude Code setup writes the
 picked model as `ANTHROPIC_MODEL` only; `ANTHROPIC_DEFAULT_OPUS_MODEL`,

@@ -49,6 +49,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .stat .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat .s { color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
 .limit + .limit { margin-top: 14px; }
+.limit strong { overflow-wrap: anywhere; }
+.limit .of { color: var(--sub); font-size: 12px; overflow-wrap: anywhere; margin-top: 2px; }
 .bar { height: 6px; border-radius: 3px; background: var(--bar); overflow: hidden; margin: 6px 0 4px; }
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .bar.full > i { background: var(--bad); }
@@ -185,7 +187,8 @@ const STR = {
     many: "Too many tries. Wait a minute and try again.", notShared: "This gateway isn't shared right now.",
     refresh: "Refresh", forget: "Forget key", limits: "Limits", noLimit: "No limit on this key.",
     day: "Daily", week: "Weekly", month: "Monthly", days: "Every {n} days", hours: "Every {n} hours",
-    tokensOf: "{a} of {b} tokens", costOf: "{a} of {b}", resets: "Resets {t}", spent: "Used up until it resets",
+    total: "Total", account: "An account's window", accountOf: "An account's {w}", nModels: "{n} models",
+    tokensOf: "{a} of {b} tokens", costOf: "{a} of {b}", resets: "Resets {t}", spent: "Used up until it resets", spentTotal: "Used up", resetsAcct: "Resets with the account's window",
     usage: "Usage", today: "Today", d7: "7 days", d30: "30 days", calls: "{n} requests", tokens: "tokens", cost: "≈ {c}",
     top: "Most used, last 30 days", none: "Nothing yet.",
     setup: "Set up", withKey: "Put my key in the setup", models: "Models this key can use", filter: "Filter models",
@@ -210,7 +213,8 @@ const STR = {
     many: "尝试次数过多。请等一分钟再试。", notShared: "这个网关目前没有共享。",
     refresh: "刷新", forget: "忘记密钥", limits: "额度", noLimit: "这个密钥没有额度限制。",
     day: "每天", week: "每周", month: "每月", days: "每 {n} 天", hours: "每 {n} 小时",
-    tokensOf: "已用 {a} / {b} tokens", costOf: "已用 {a} / {b}", resets: "{t} 重置", spent: "已用完，重置后恢复",
+    total: "总额", account: "账号的周期", accountOf: "账号的 {w}", nModels: "{n} 个模型",
+    tokensOf: "已用 {a} / {b} tokens", costOf: "已用 {a} / {b}", resets: "{t} 重置", spent: "已用完，重置后恢复", spentTotal: "已用完", resetsAcct: "随账号的周期重置",
     usage: "用量", today: "今天", d7: "7 天", d30: "30 天", calls: "{n} 次请求", tokens: "tokens", cost: "约 {c}",
     top: "最近 30 天最常用", none: "还没有用量。",
     setup: "配置", withKey: "在配置里填入我的密钥", models: "这个密钥可用的模型", filter: "筛选模型",
@@ -235,7 +239,8 @@ const STR = {
     many: "嘗試次數過多。請等一分鐘再試。", notShared: "這個閘道目前沒有共用。",
     refresh: "重新整理", forget: "忘記金鑰", limits: "額度", noLimit: "這個金鑰沒有額度限制。",
     day: "每天", week: "每週", month: "每月", days: "每 {n} 天", hours: "每 {n} 小時",
-    tokensOf: "已用 {a} / {b} tokens", costOf: "已用 {a} / {b}", resets: "{t} 重設", spent: "已用完，重設後恢復",
+    total: "總額", account: "帳號的週期", accountOf: "帳號的 {w}", nModels: "{n} 個模型",
+    tokensOf: "已用 {a} / {b} tokens", costOf: "已用 {a} / {b}", resets: "{t} 重設", spent: "已用完，重設後恢復", spentTotal: "已用完", resetsAcct: "隨帳號的週期重設",
     usage: "用量", today: "今天", d7: "7 天", d30: "30 天", calls: "{n} 次請求", tokens: "tokens", cost: "約 {c}",
     top: "最近 30 天最常用", none: "還沒有用量。",
     setup: "設定", withKey: "在設定中填入我的金鑰", models: "這個金鑰可用的模型", filter: "篩選模型",
@@ -260,7 +265,8 @@ const STR = {
     many: "試行回数が多すぎます。1 分待ってからお試しください。", notShared: "このゲートウェイは現在共有されていません。",
     refresh: "更新", forget: "キーを消去", limits: "上限", noLimit: "このキーに上限はありません。",
     day: "毎日", week: "毎週", month: "毎月", days: "{n} 日ごと", hours: "{n} 時間ごと",
-    tokensOf: "{b} トークン中 {a}", costOf: "{b} 中 {a}", resets: "{t} にリセット", spent: "リセットまで使い切りました",
+    total: "合計", account: "アカウントの期間", accountOf: "アカウントの {w}", nModels: "{n} 件のモデル",
+    tokensOf: "{b} トークン中 {a}", costOf: "{b} 中 {a}", resets: "{t} にリセット", spent: "リセットまで使い切りました", spentTotal: "使い切りました", resetsAcct: "アカウントの期間とともにリセット",
     usage: "使用量", today: "今日", d7: "7 日間", d30: "30 日間", calls: "{n} リクエスト", tokens: "トークン", cost: "約 {c}",
     top: "直近 30 日でよく使ったモデル", none: "まだありません。",
     setup: "設定", withKey: "設定にキーを入れる", models: "このキーで使えるモデル", filter: "モデルを絞り込む",
@@ -285,7 +291,8 @@ const STR = {
     many: "Zu viele Versuche. Warten Sie eine Minute.", notShared: "Dieses Gateway ist gerade nicht freigegeben.",
     refresh: "Aktualisieren", forget: "Schlüssel vergessen", limits: "Limits", noLimit: "Dieser Schlüssel hat kein Limit.",
     day: "Täglich", week: "Wöchentlich", month: "Monatlich", days: "Alle {n} Tage", hours: "Alle {n} Stunden",
-    tokensOf: "{a} von {b} Tokens", costOf: "{a} von {b}", resets: "Zurückgesetzt {t}", spent: "Aufgebraucht bis zum Zurücksetzen",
+    total: "Insgesamt", account: "Zeitraum eines Kontos", accountOf: "{w} eines Kontos", nModels: "{n} Modelle",
+    tokensOf: "{a} von {b} Tokens", costOf: "{a} von {b}", resets: "Zurückgesetzt {t}", spent: "Aufgebraucht bis zum Zurücksetzen", spentTotal: "Aufgebraucht", resetsAcct: "Zurückgesetzt mit dem Zeitraum des Kontos",
     usage: "Nutzung", today: "Heute", d7: "7 Tage", d30: "30 Tage", calls: "{n} Anfragen", tokens: "Tokens", cost: "≈ {c}",
     top: "Am meisten genutzt, letzte 30 Tage", none: "Noch nichts.",
     setup: "Einrichten", withKey: "Meinen Schlüssel einsetzen", models: "Modelle für diesen Schlüssel", filter: "Modelle filtern",
@@ -424,6 +431,17 @@ function show(d) {
   drawTabs(); drawSetup(); drawModels();
 }
 
+// limitName is a limit's window and the models it counts, as the Gateway
+// page names a key's limits: "Total · plan/m1", "Daily · 3 models", with
+// the models listed under it (Oranguice on X, #8362: two model limits
+// were both "total"). An account's window is named, never the account.
+function limitName(l) {
+  const per = l.period === "days" ? t("days", { n: l.days }) : l.period === "hours" ? t("hours", { n: l.hours })
+    : l.period === "account" ? (l.accountWindow ? t("accountOf", { w: l.accountWindow }) : t("account")) : t(l.period);
+  const ms = l.models || [];
+  return !ms.length ? per : per + " · " + (ms.length === 1 ? ms[0] : t("nModels", { n: ms.length }));
+}
+
 function drawLimits() {
   const box = $("limits");
   box.replaceChildren();
@@ -432,10 +450,10 @@ function drawLimits() {
   for (const l of ls) {
     const row = el("div", "limit");
     const head = el("div", "row");
-    const name = l.period === "days" ? t("days", { n: l.days }) : l.period === "hours" ? t("hours", { n: l.hours }) : t(l.period);
-    head.append(el("strong", "grow", name));
-    if (l.spent) head.append(el("span", "tag bad", t("spent")));
+    head.append(el("strong", "grow", limitName(l)));
+    if (l.spent) head.append(el("span", "tag bad", t(l.period === "total" ? "spentTotal" : "spent")));
     row.append(head);
+    if (l.models?.length > 1) row.append(el("div", "of mono", l.models.join(", ")));
     const caps = [];
     if (l.tokenLimit) caps.push([l.tokens / l.tokenLimit, t("tokensOf", { a: nf.format(l.tokens), b: nf.format(l.tokenLimit) })]);
     if (l.costLimit) caps.push([l.cost / l.costLimit, t("costOf", { a: usd(l.cost), b: usd(l.costLimit) })]);
@@ -448,7 +466,10 @@ function drawLimits() {
       bar.setAttribute("aria-valuenow", String(Math.round(Math.min(1, f) * 100)));
       row.append(bar, el("div", "sub num", text));
     }
-    if (l.reset && !l.reset.startsWith("0001")) row.append(el("div", "note", t("resets", { t: when(l.reset) })));
+    // a total never resets by itself (its reset is a century away), and
+    // an account's window whose reset can't be read now resets with it
+    if (l.resetUnknown) row.append(el("div", "note", t("resetsAcct")));
+    else if (l.period !== "total" && l.reset && !l.reset.startsWith("0001")) row.append(el("div", "note", t("resets", { t: when(l.reset) })));
     box.append(row);
   }
 }
