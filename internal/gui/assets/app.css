@@ -5960,6 +5960,7 @@ body .row.agent .ag-prefs .row.pref .who { display: block; }
 .rate-win .rate-win-del:hover { color: var(--red); }
 .rate-win .rate-time { width: 86px; height: 28px; justify-content: space-between; padding: 0 8px; flex: none; }
 .rate-win .rate-time[data-value=""] span { color: var(--muted); }
+.rate-win .rate-models { width: 180px; min-height: 44px; padding: 5px 8px; resize: vertical; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--fg); font: 11px/1.35 var(--code); }
 .sess-pick.led-more { padding: 0 6px; }
 .sess-pick.led-more svg { transform: none; }
 .sess-tools .led-rename { flex: none; width: 180px; height: 26px; padding: 0 8px; border-radius: 7px; font-size: 12px; }

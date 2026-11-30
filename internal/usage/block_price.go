@@ -29,11 +29,12 @@ type pricedAs struct {
 // names only, so they are worked out once for each set of names, not once
 // per call: 750k calls name a few hundred.
 type blockPricer struct {
-	renames provider.Renames
-	wires   map[string]string
-	price   func(Record) *catalog.Price
-	by      map[[4]string]pricedAs
-	agents  map[string][2]string
+	renames         provider.Renames
+	wires           map[string]string
+	price           func(Record) *catalog.Price
+	priceAndWindows func(Record) (*catalog.Price, []provider.RateWindow)
+	by              map[[4]string]pricedAs
+	agents          map[string][2]string
 	// meta names what prices and names a call (requestState.meta): the
 	// blocks priced of it are shared with the other queries reading now
 	// (sharedPriced). A pricer of none keeps its blocks to itself.
@@ -157,6 +158,10 @@ func newBlockPricer(renames provider.Renames, wires map[string]string, price fun
 	return &blockPricer{renames: renames, wires: wires, price: price, by: map[[4]string]pricedAs{}, agents: map[string][2]string{}}
 }
 
+func newBlockPricerWithWindows(renames provider.Renames, wires map[string]string, price func(Record) (*catalog.Price, []provider.RateWindow)) *blockPricer {
+	return &blockPricer{renames: renames, wires: wires, priceAndWindows: price, by: map[[4]string]pricedAs{}, agents: map[string][2]string{}}
+}
+
 // as is priceRow's answer for a gateway call of these names, prov the
 // id the provider has now without a merge (Renames.Own): what it is
 // shown under does not change what it cost.
@@ -173,8 +178,13 @@ func (b *blockPricer) as(prov, model, served, effort string) pricedAs {
 	if GroupRouted(sent, served) {
 		a.flags |= 32
 	}
-	a.price = b.price(Record{Provider: prov, Model: model, Served: served, Effort: effort})
-	a.windows = provider.RateWindowsOf(prov)
+	r := Record{Provider: prov, Model: model, Served: served, Effort: effort}
+	if b.priceAndWindows != nil {
+		a.price, a.windows = b.priceAndWindows(r)
+	} else {
+		a.price = b.price(r)
+		a.windows = provider.RateWindowsForModelOf(prov, model)
+	}
 	b.by[k] = a
 	return a
 }

@@ -55,6 +55,14 @@ function rateWindowRow(w, d, repaint) {
   rate.inputMode = "decimal";
   rate.setAttribute("aria-label", t("Rate in this window"));
   rate.oninput = () => { w.rate = rate.value; };
+  const models = el("textarea", "rate-models");
+  models.rows = 2;
+  models.value = (w.models || []).join("\n");
+  models.placeholder = t("All models");
+  models.setAttribute("aria-label", t("Models"));
+  models.oninput = () => {
+    w.models = models.value.split(/\r?\n/).map((id) => id.trim()).filter(Boolean);
+  };
   const del = el("button", "text rate-win-del", "×");
   del.type = "button";
   del.title = t("Remove this window");
@@ -65,7 +73,7 @@ function rateWindowRow(w, d, repaint) {
     repaint();
   };
   row.append(chips, timePick(w, "start", t("Window starts at")), el("span", "rate-dash", "–"),
-    timePick(w, "end", t("Window ends at")), rate, del);
+    timePick(w, "end", t("Window ends at")), rate, models, del);
   return row;
 }
 
@@ -112,7 +120,10 @@ window.rateWindowsOfDraft = function () {
     if (start === null || start === 1440 || end === null || start === end) return false;
     const n = decimalOf(String(w.rate ?? "").trim());
     if (!(n > 0 && n <= 1000) || Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) return false;
-    out.push({ days: [...(w.days || [])], start: String(w.start).trim(), end: String(w.end).trim(), rate: n });
+    const models = [...new Set((w.models || []).map((id) => String(id).trim()).filter(Boolean))];
+    const outWindow = { days: [...(w.days || [])], start: String(w.start).trim(), end: String(w.end).trim(), rate: n };
+    if (models.length) outWindow.models = models;
+    out.push(outWindow);
   }
   return out.length ? out : null;
 };

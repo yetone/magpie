@@ -3084,12 +3084,12 @@ func KimiCodeSessionPrice(s settings.Settings, model string) (catalog.Price, boo
 	for _, p := range members {
 		if pr, ok := userPrice(s, p, id); ok {
 			pr.Peak = p.PeakOf(id)
-			return pr, true, p.RateWindows
+			return pr, true, p.RateWindowsForModel(id)
 		}
 	}
 	for _, p := range members {
 		if pr, ok := tariffOf(s, p, true, id); ok {
-			return pr, true, p.RateWindows
+			return pr, true, p.RateWindowsForModel(id)
 		}
 	}
 	if api, ok := kimiCodeAPI[strings.ToLower(id)]; ok {
@@ -3212,8 +3212,9 @@ func priceIn(s settings.Settings, all []Provider, providerID, model string, at t
 }
 
 // BasePriceIn is EffectivePriceAt without a rate window's rate: what the
-// provider bills outside every window, and the third return is its
-// windows, for RateAt to read each record's time against. A caller
+// provider bills outside every applicable window, and the third return is
+// only the windows that apply to model, with their model filters removed for
+// RateAt to read each record's time against. A caller
 // pricing many records holds both and multiplies the rates itself, as
 // the usage ledger's Pricer does, so one read serves every time of day.
 func BasePriceIn(s settings.Settings, providerID, model string) (catalog.Price, bool, []RateWindow) {
@@ -3230,7 +3231,7 @@ func BaseKeyPriceIn(s settings.Settings, providerID, keyID, model string) (catal
 		p = Provider{ID: providerID}
 	}
 	pr, ok := priceOf(s, p.atKeyRate(keyID), known, model, time.Time{})
-	return pr, ok, p.RateWindows
+	return pr, ok, p.RateWindowsForModel(model)
 }
 
 // UserBasePriceIn is BasePriceIn without the catalogs' word: the price the
@@ -3250,7 +3251,7 @@ func UserBasePriceIn(s settings.Settings, providerID, model string) (catalog.Pri
 		return catalog.Price{}, false, nil
 	}
 	pr.Peak = p.PeakOf(model)
-	return pr, true, p.RateWindows
+	return pr, true, p.RateWindowsForModel(model)
 }
 
 // priceOf is EffectivePriceAt for a provider already looked up, for a
@@ -3262,7 +3263,7 @@ func UserBasePriceIn(s settings.Settings, providerID, model string) (catalog.Pri
 func priceOf(s settings.Settings, p Provider, known bool, model string, at time.Time) (catalog.Price, bool) {
 	pr, ok := tariffOf(s, p, known, model)
 	if ok && !at.IsZero() {
-		if w := p.RateAt(at); w > 0 && w != 1 {
+		if w := p.RateAtModel(model, at); w > 0 && w != 1 {
 			pr = pr.Times(w)
 		}
 	}

@@ -16,15 +16,18 @@ import (
 // to the day it starts on, its Days among them. Days are time.Weekday's
 // numbers (Sunday 0), empty for every day. Rate is what the provider
 // bills against the official price inside the window, on top of
-// PriceRate: from just over 0 to 1000, at most three decimals. The first
-// window that holds a call's time wins; outside every window the price
-// rate alone counts. The window's rate scales a price the user set for a
-// model too, which the price rate alone leaves as set.
+// PriceRate: from just over 0 to 1000, at most three decimals. Models, when
+// given, is a list of exact model IDs this window applies to; empty applies
+// to all. The first applicable window that holds a call's time wins; outside
+// every window the price rate alone counts. The window's rate scales a price
+// the user set for a model too, which the price rate alone leaves as set.
 type RateWindow struct {
 	Days  []int   `json:"days,omitempty"`
 	Start string  `json:"start"`
 	End   string  `json:"end"`
 	Rate  float64 `json:"rate"`
+	// Models limits the window to these exact model IDs; empty applies to all.
+	Models []string `json:"models,omitempty"`
 }
 
 // RateWindowsMax is how many windows one provider can have (#2463).
@@ -90,6 +93,11 @@ func CheckRateWindows(ws []RateWindow) string {
 				return fmt.Sprintf("rate window %d: a day is 0 (Sunday) to 6 (Saturday), not %d", i+1, d)
 			}
 		}
+		for _, model := range w.Models {
+			if strings.TrimSpace(model) == "" {
+				return fmt.Sprintf("rate window %d: the model filter cannot contain an empty model ID", i+1)
+			}
+		}
 		if r := w.Rate; !(r > 0) || math.IsNaN(r) || r > 1000 {
 			return fmt.Sprintf("rate window %d: the rate is a number from 0 to 1000, not %v", i+1, r)
 		}
@@ -100,11 +108,11 @@ func CheckRateWindows(ws []RateWindow) string {
 	return ""
 }
 
-// RateAt is the rate the windows bill at at t, on this computer's clock:
-// 0 when no window holds t, which means the price rate alone, and for a
-// zero t, a price asked for with no call's time (a memo of the price
-// shared by many calls) being the base. The first window that holds t
-// wins. A window's span is from its start in and to
+// RateAt is the rate the unscoped windows bill at at t, on this computer's
+// clock: 0 when no unscoped window holds t, which means the price rate alone,
+// and for a zero t, a price asked for with no call's time being the base. A
+// model-specific price uses RateAtModel. The first applicable window that
+// holds the time wins. A window's span is from its start in and to
 // its end out; one that crosses midnight belongs to the day it starts
 // on, so its early hours read as that day's.
 func RateAt(ws []RateWindow, t time.Time) float64 {
@@ -118,6 +126,9 @@ func RateAt(ws []RateWindow, t time.Time) float64 {
 	m := t.Hour()*60 + t.Minute()
 	day := int(t.Weekday())
 	for _, w := range ws {
+		if len(w.Models) > 0 {
+			continue
+		}
 		start, ok1 := ParseClock(w.Start)
 		end, ok2 := ParseClock(w.End)
 		if !ok1 || !ok2 || start == end {
@@ -142,6 +153,46 @@ func RateAt(ws []RateWindow, t time.Time) float64 {
 	return 0
 }
 
+// RateWindowsForModel returns the windows that apply to model, with their
+// filters cleared so callers can price each record at its own time.
+func RateWindowsForModel(ws []RateWindow, model string) []RateWindow {
+	return rateWindowsForModels(ws, []string{model})
+}
+
+func rateWindowsForModels(ws []RateWindow, models []string) []RateWindow {
+	set := make(map[string]struct{}, len(models))
+	for _, model := range models {
+		if model = strings.TrimSpace(model); model != "" {
+			set[model] = struct{}{}
+		}
+	}
+	out := make([]RateWindow, 0, len(ws))
+	for _, w := range ws {
+		if len(w.Models) > 0 && !slices.ContainsFunc(w.Models, func(id string) bool {
+			_, ok := set[strings.TrimSpace(id)]
+			return ok
+		}) {
+			continue
+		}
+		w.Models = nil
+		out = append(out, w)
+	}
+	return out
+}
+
+// RateWindowsForModel returns p's windows for model and any current or old
+// local ID of that same provider model. Usage records keep the ID they had
+// before SetModelID renamed it, while new requests use the current local ID.
+func (p Provider) RateWindowsForModel(model string) []RateWindow {
+	ids := []string{model, p.OwnModelID(model), p.ListedModelID(model)}
+	return rateWindowsForModels(p.RateWindows, ids)
+}
+
+// RateAtModel is RateAt for the windows that apply to model.
+func RateAtModel(ws []RateWindow, model string, t time.Time) float64 {
+	return RateAt(RateWindowsForModel(ws, model), t)
+}
+
 // RateWindowsOf is the rate windows of the provider with id, or of the one
 // renamed from it, none for a provider not known: for a caller holding
 // a base price to read each call's time against (#2463).
@@ -153,7 +204,22 @@ func RateWindowsOf(id string) []RateWindow {
 	return p.RateWindows
 }
 
+// RateWindowsForModelOf is RateWindowsOf narrowed to the model whose call is
+// priced, or none for an unknown provider.
+func RateWindowsForModelOf(id, model string) []RateWindow {
+	p, ok := byIDOrWas(id)
+	if !ok {
+		return nil
+	}
+	return p.RateWindowsForModel(model)
+}
+
 // RateAt is the rate the provider's windows bill at at t, 0 for none.
 func (p Provider) RateAt(t time.Time) float64 {
 	return RateAt(p.RateWindows, t)
+}
+
+// RateAtModel is the rate of p's windows that apply to model at t.
+func (p Provider) RateAtModel(model string, t time.Time) float64 {
+	return RateAt(p.RateWindowsForModel(model), t)
 }

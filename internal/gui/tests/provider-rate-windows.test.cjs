@@ -71,14 +71,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       t.after(() => browser.close());
       return (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })).newPage();
     };
-    const open = async (t, name) => {
+    const open = async (t, name, list = [relay, codex]) => {
       const page = await launch(t);
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const posts = [];
-      await page.route("**/*", serve(lang, posts));
+      await page.route("**/*", serve(lang, posts, list));
       await page.goto("http://magpie.test/?view=providers");
       await page.locator(".row.provider", { hasText: name }).click();
       await unfold(page);
@@ -167,6 +167,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const cleared = await save(page, posts);
       assert(Object.hasOwn(cleared.body, "rateWindows"), "no window is saved as none, not left out");
       assert.equal(cleared.body.rateWindows, null);
+      assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang} ${width}: model-scoped windows can be edited and saved`, async (t) => {
+      const scoped = [{ days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", rate: 3, models: ["deepseek", "claude"] }];
+      const { page, errors, posts } = await open(t, "Relay", [{ ...relay, rateWindows: scoped }, codex]);
+      const row = page.locator(".editor .rate-win");
+      const models = row.locator("textarea.rate-models");
+      assert.equal(await models.inputValue(), "deepseek\nclaude", "stored exact model IDs are shown one per line");
+      await models.fill("deepseek\nmodel-a");
+      const saved = await save(page, posts);
+      assert.deepEqual(saved.body.rateWindows, [{ ...scoped[0], models: ["deepseek", "model-a"] }]);
       assert.deepEqual(errors, []);
     });
 

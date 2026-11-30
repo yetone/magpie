@@ -561,7 +561,8 @@ func ledgerMatched(since, until time.Time, f Filter, recs []Record, logs []sessi
 // over for the call's own cost.
 var ownPrice catalog.Price
 
-// Pricer uses the same effective price as the model CLI and session totals:
+// pricerWithWindows returns the effective price and its windows using the
+// same lookup as the model CLI and session totals:
 // explicit provider/model or provider-wide prices (including zero), then the
 // provider catalog, then the maker catalog. Settings are read once per query.
 //
@@ -587,7 +588,7 @@ var ownPrice catalog.Price
 // nothing (#4278). A call Kimi Code made on its own sign-in
 // ("kimi-code/k3-256k") is priced as one to the user's Kimi Code
 // membership (provider.KimiCodeSessionPrice, #3331).
-func Pricer() func(Record) *catalog.Price {
+func pricerWithWindows() func(Record) (*catalog.Price, []provider.RateWindow) {
 	// each price with the rate windows the same read of the prices saw
 	// for it: the windows are held once (BasePriceIn), each record's rate
 	// read at its own time (provider.RateAt), so a window that opens
@@ -602,9 +603,9 @@ func Pricer() func(Record) *catalog.Price {
 	prices := map[[8]string]priced{}
 	s := settings.Load()
 	wires := s.Wires()
-	return func(r Record) *catalog.Price {
+	priceAndWindows := func(r Record) (*catalog.Price, []provider.RateWindow) {
 		if r.OwnCost != nil {
-			return &ownPrice // CostAt answers its own cost (#1874)
+			return &ownPrice, nil // CostAt answers its own cost (#1874)
 		}
 		served := strings.TrimSpace(r.Served)
 		if served == r.Model {
@@ -618,7 +619,7 @@ func Pricer() func(Record) *catalog.Price {
 		agy := r.Provider == UnknownProvider && agyLocal(r.Agent)
 		k := [8]string{id, r.Model, served, r.SessionProvider, r.Effort, key, r.tierKey(tier, served), strconv.FormatBool(agy)}
 		if c, ok := prices[k]; ok {
-			return atWindow(c.price, c.windows, r.Time)
+			return c.price, c.windows
 		}
 		a := priceAsk{ID: id, Model: r.Model, Served: served, SessionProvider: r.SessionProvider, Effort: r.Effort, Key: key, Unknown: r.Provider == UnknownProvider, Agy: agy}
 		pr, ws := basePriceIn(s, wires, a)
@@ -631,6 +632,16 @@ func Pricer() func(Record) *catalog.Price {
 			pr = tierPriced(pr, tier, r.Time, served, r.Model)
 		}
 		prices[k] = priced{pr, ws}
+		return pr, ws
+	}
+	return priceAndWindows
+}
+
+// Pricer returns the effective price for each record, with its rate window applied.
+func Pricer() func(Record) *catalog.Price {
+	price := pricerWithWindows()
+	return func(r Record) *catalog.Price {
+		pr, ws := price(r)
 		return atWindow(pr, ws, r.Time)
 	}
 }

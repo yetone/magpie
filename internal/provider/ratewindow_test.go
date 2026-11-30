@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -51,6 +52,7 @@ func TestCheckRateWindows(t *testing.T) {
 		{"start 24:00", []RateWindow{{Start: "24:00", End: "06:00", Rate: 2}}},
 		{"empty span", []RateWindow{{Start: "09:00", End: "09:00", Rate: 2}}},
 		{"day 7", []RateWindow{{Days: []int{7}, Start: "09:00", End: "12:00", Rate: 2}}},
+		{"empty model ID", []RateWindow{{Models: []string{""}, Start: "09:00", End: "12:00", Rate: 2}}},
 		{"rate 0", []RateWindow{{Start: "09:00", End: "12:00", Rate: 0}}},
 		{"rate negative", []RateWindow{{Start: "09:00", End: "12:00", Rate: -1}}},
 		{"rate over 1000", []RateWindow{{Start: "09:00", End: "12:00", Rate: 1000.5}}},
@@ -200,6 +202,51 @@ func TestRateWindowsPrice(t *testing.T) {
 	}
 	if pr, _ := EffectivePriceAt(settings.Load(), "relay", "sol", off); pr.Input != 3 {
 		t.Fatalf("a price the user set off peak: %+v", pr)
+	}
+}
+
+// A provider's peak window can apply to one model of a relay without
+// multiplying a flat-rate sibling's price.
+func TestRateWindowModelFilterLeavesFlatSiblingUnscaled(t *testing.T) {
+	priceHome(t)
+	priceCatalog(t)
+	var windows []RateWindow
+	if err := json.Unmarshal([]byte(`[{"start":"09:00","end":"12:00","rate":3,"models":["deepseek"]}]`), &windows); err != nil {
+		t.Fatal(err)
+	}
+	p := Provider{ID: "relay", Name: "Relay", Chat: "https://relay.example.com/v1", Key: "k",
+		Models: []string{"deepseek", "claude"}, RateWindows: windows}
+	if err := Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{
+		"relay/deepseek": statePrice(2),
+		"relay/claude":   statePrice(2),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	peak := atLocal(2026, 10, 20, 10, 0)
+	for _, tc := range []struct {
+		model string
+		want  float64
+	}{{"deepseek", 6}, {"claude", 2}} {
+		got, ok := EffectivePriceAt(settings.Load(), "relay", tc.model, peak)
+		if !ok || got.Input != tc.want {
+			t.Errorf("%s peak price = %+v, %v; want input %v", tc.model, got, ok, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		model string
+		want  int
+	}{{"deepseek", 1}, {"claude", 0}} {
+		_, _, windows := BasePriceIn(settings.Load(), "relay", tc.model)
+		if len(windows) != tc.want {
+			t.Errorf("%s ledger rate windows = %v, want %d applicable windows", tc.model, windows, tc.want)
+		}
+		_, _, windows = UserBasePriceIn(settings.Load(), "relay", tc.model)
+		if len(windows) != tc.want {
+			t.Errorf("%s user-set price rate windows = %v, want %d applicable windows", tc.model, windows, tc.want)
+		}
 	}
 }
 

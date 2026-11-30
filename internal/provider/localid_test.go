@@ -168,6 +168,8 @@ func TestModelIDMovesTheUsersRefs(t *testing.T) {
 	a := findProvider(t, "relay-a")
 	a.Models = []string{"deepseek-v4.1-flash-1017", "grok-4.6"}
 	a.Contexts = map[string]int{"deepseek-v4.1-flash-1017": 64000}
+	a.RateWindows = []RateWindow{{Start: "09:00", End: "12:00", Rate: 3,
+		Models: []string{"deepseek-v4.1-flash-1017", "deepseek-v4.1-flash", "grok-4.6"}}}
 	if err := Save(a); err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +201,15 @@ func TestModelIDMovesTheUsersRefs(t *testing.T) {
 	}
 	if a.Contexts["deepseek-v4.1-flash"] != 64000 || len(a.Contexts) != 1 {
 		t.Errorf("contexts %v", a.Contexts)
+	}
+	if got, want := a.RateWindows[0].Models, []string{"deepseek-v4.1-flash", "grok-4.6"}; !slices.Equal(got, want) {
+		t.Errorf("rate-window model filters %v, want %v after a local ID rename", got, want)
+	}
+	if got := a.RateAtModel("deepseek-v4.1-flash", atLocal(2026, 10, 20, 10, 0)); got != 3 {
+		t.Errorf("a provider's local model ID after a rename has rate %v, want 3", got)
+	}
+	if got := a.RateAtModel("deepseek-v4.1-flash-1017", atLocal(2026, 10, 20, 10, 0)); got != 3 {
+		t.Errorf("a historical upstream model ID after a rename has rate %v, want 3", got)
 	}
 	if b := findProvider(t, "relay-b"); !slices.Equal(b.Fallback, []string{"relay-a/deepseek-v4.1-flash"}) {
 		t.Errorf("fallback %v", b.Fallback)
