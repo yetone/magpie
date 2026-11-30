@@ -325,6 +325,14 @@ type SubscriptionQuota struct {
 	// the windows' order: that magpie weighs its Remote magpie by the card
 	// (RemoteAllowance, #6708). Set only as cards are told; nil elsewhere.
 	Routing []lastWindow `json:"routing,omitempty"`
+	// ToldOutlasts says a card told another magpie carries its windows'
+	// Outlasts values, even when one is zero. A card from a magpie too old
+	// to tell them leaves this out: the receiver can't tell a zero from a
+	// missing value, so it leaves the card out of routing instead of
+	// treating all that is left as lost at the reset (#8352). Kept on a
+	// card read from another magpie so one forwarded again claims no more
+	// than its source told.
+	ToldOutlasts bool `json:"toldOutlasts,omitempty"`
 	// routable: a remote magpie's card whose windows have Routing laid
 	// back on them (keepRemoteCards), so routing may go by them
 	routable bool

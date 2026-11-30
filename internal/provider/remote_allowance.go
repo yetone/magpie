@@ -21,10 +21,16 @@ import (
 // cards with Routing beside the windows (ToldRouting), and the cards
 // read are given them back (withRouting). A card from a magpie too old
 // to tell them isn't weighed: a "7 days · Opus" window would count
-// against Sonnet, a five hours as a week.
+// against Sonnet, a five hours as a week. Outlasts is told with the
+// windows themselves; a peer too old to tell it leaves ToldOutlasts
+// out too, so its card isn't weighed as if all its credits were lost at
+// the reset (#8352).
 
 // ToldRouting is cs, each card with its windows' Routing, for another
-// magpie: the gateway's answer of RemoteCardsPath.
+// magpie: the gateway's answer of RemoteCardsPath. A card this magpie
+// read here has its windows' Outlasts under the local reading's rule (a
+// zero means all that is left is lost at the reset); one read from
+// another magpie claims that only when its source did (#8352).
 func ToldRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 	out := make([]SubscriptionQuota, len(cs))
 	for i, q := range cs {
@@ -33,6 +39,7 @@ func ToldRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 			for j, w := range q.Windows {
 				q.Routing[j] = lastWindow{Span: w.Span, Model: w.Model, Aside: w.Aside}
 			}
+			q.ToldOutlasts = q.From == "" || q.ToldOutlasts
 		}
 		out[i] = q
 	}
@@ -41,11 +48,14 @@ func ToldRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 
 // withRouting lays each card's Routing back on its windows, as a remote
 // magpie told them, and marks the card one routing may go by. A window
-// whose span wasn't known there is named for it here ("7 days").
+// whose span wasn't known there is named for it here ("7 days"). A card
+// whose source didn't tell Outlasts isn't marked: a missing value can't
+// be read as zero without treating credits that outlast the reset as
+// lost at it (#8352).
 func withRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 	out := make([]SubscriptionQuota, len(cs))
 	for i, q := range cs {
-		if len(q.Routing) == len(q.Windows) && len(q.Windows) > 0 {
+		if q.ToldOutlasts && len(q.Routing) == len(q.Windows) && len(q.Windows) > 0 {
 			ws := make([]QuotaWindow, len(q.Windows))
 			for j, w := range q.Windows {
 				r := q.Routing[j]
