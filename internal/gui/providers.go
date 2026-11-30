@@ -3524,6 +3524,22 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				p = *saved
 			}
 			p = withCerts(typed(p, in, req.Proxy, req.InsecureTLS, req.HTTP1), &p, req.ClientCert, req.ClientKey, req.ServerCA, req.ServerPin, req.Resolve, req.Addresses)
+			if strings.TrimSpace(req.Base) != "" {
+				// an API whose URL the form sent blank (the one the Base
+				// URL is typed for, which the editor leaves out) is asked
+				// at the URL typed, as a new provider's is: a saved one's
+				// URL for it is what the form is changing. Kept, it was
+				// asked whatever was typed (@roeaeor on X: every Detect
+				// asked the saved …/v1/responses)
+				for _, f := range []struct {
+					to *string
+					v  string
+				}{{&p.Chat, in.Chat}, {&p.Responses, in.Responses}, {&p.Anthropic, in.Anthropic}, {&p.Gemini, in.Gemini}} {
+					if strings.TrimSpace(f.v) == "" {
+						*f.to = ""
+					}
+				}
+			}
 			if strings.TrimSpace(in.Decide) != "" {
 				// a decision API is asked its smallest question, at
 				// POST …/systemone (#647)
