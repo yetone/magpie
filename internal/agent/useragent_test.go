@@ -44,6 +44,9 @@ func TestAgentOf(t *testing.T) {
 		// Bub's settings.USER_AGENT; a name it begins isn't its
 		"bub/0.6.2":    "bub",
 		"bubble/1.0.0": "bubble",
+		// oi's transport.zig; a name it begins isn't its
+		"oi/0.1.3": "oi",
+		"oink/2.0": "oink",
 	}
 	for ua, want := range cases {
 		if got := usage.AgentOf(ua); got != want {
