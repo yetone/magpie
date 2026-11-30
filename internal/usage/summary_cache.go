@@ -140,16 +140,14 @@ func usagePriceCacheKey(now time.Time) string {
 	st := settings.Load()
 	prices, _ := json.Marshal(st.ModelPrices)
 	aliases := provider.UsageRenames().Key()
-	// and the names models' usage is counted under, which the groups key on
-	fmt.Fprint(h, string(prices), string(aliases), provider.UsageNamesKey())
-	for _, current := range provider.All() {
-		fmt.Fprintf(h, "%q:%q:%v:%t:%t:%t;", current.ID, current.Where(), current.Catalogs(), current.IsPlugin(), current.Account == nil, current.Key != "")
-		if current.Account != nil {
-			// a plan prices calls too: Codex's auto-review is free on a
-			// paid ChatGPT plan only (provider.ChatGPTReviewFree)
-			fmt.Fprintf(h, "%q;", current.Account.Plan)
-		}
-		fmt.Fprint(h, liveListKey(current.ID))
+	// the providers, their plans and the names models' usage is counted
+	// under (which the groups key on), kept while nothing they come from
+	// changed: built at each Usage poll, they were a fifth of what a page
+	// left open allocated
+	providers, ids := provider.UsagePriceKey()
+	fmt.Fprint(h, string(prices), string(aliases), providers)
+	for _, id := range ids {
+		fmt.Fprint(h, liveListKey(id))
 	}
 	meta += fmt.Sprintf("|%x", h.Sum(nil))
 	// and the clients the user counts as agents (#1958)
