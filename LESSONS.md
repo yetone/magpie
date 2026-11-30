@@ -1458,6 +1458,13 @@ each one.
     - GUI files picked by grepping the tests for the selectors and
       words the change touches, not by file name; a layout change runs
       every file of its page (2bb201162, 57246b381);
+    - a new API the page calls: menu-scroll.test.cjs, whose fixture
+      throws on any path it doesn't list, and every test that counts
+      the page's requests. 95c893afd's /api/groups/savings left
+      group-share and menu-scroll red for a day (ddd56dbd1,
+      a17eb70d5); the fix for #8263 mended the group-* fixtures and
+      missed menu-scroll, whose /api/page-away red (#7661) had sat 6
+      days;
     - a vendored tree: which guards it answers to is decided once, in
       its MAGPIE.md (0caa09b3d);
     - the updater: a full run, on the Windows or Linux box if the Macs
