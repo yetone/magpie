@@ -636,6 +636,12 @@ func TuneCacheHere(home string) []TuneKnob {
 	return localClaudeSettings(home).TuneCacheHere()
 }
 
+// ClaudeHere says Claude Code is on this computer, under home ("" for the
+// user's), as the Agents page finds it (Detected): a ~/.claude holding only
+// what magpie's Library or a skill installer put there is no Claude Code
+// (#8114: Usage › Context had a card for a Claude Code never installed).
+func ClaudeHere(home string) bool { return claude(tuneHome(home)).Detected() }
+
 // TuneCacheHere is the package's TuneCacheHere for this Claude Code: the
 // cache lifetimes its own settings.json gives it.
 func (settings ClaudeSettings) TuneCacheHere() []TuneKnob {

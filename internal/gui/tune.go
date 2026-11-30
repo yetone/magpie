@@ -122,6 +122,10 @@ func (h hostClaude) TuneCacheHere() []agent.TuneKnob { return agent.TuneCacheHer
 // for tests.
 var tuneWSLClaudes = agent.TuneWSLClaudes
 
+// tuneClaudeHere says Claude Code is installed on this computer (agent.
+// ClaudeHere); a var for tests.
+var tuneClaudeHere = agent.ClaudeHere
+
 // tuneCallsKey is the agent a file's calls are advised under: a WSL
 // distro's Claude Code by its own id, apart from this computer's.
 func tuneCallsKey(agentID, wsl string) string {
@@ -181,12 +185,14 @@ func adviseOf(by map[string][]tune.Call, days int, home string) tuneState {
 			// the cache this Claude Code keeps, with or without calls
 			// read here, its way back to 5 minutes with it
 			here := in.claude.TuneCacheHere()
-			if in.key == "claude" && len(calls) == 0 && len(wsls) > 0 {
-				// this computer's with no calls, beside a WSL distro's:
-				// a cache nothing set here is no Claude Code of this
-				// computer's, only a folder (#8171: Windows' 5 minutes
-				// beside the distro's 1 hour, for a Claude Code run in WSL
-				// only); one set here, or magpie's, keeps its row
+			if in.key == "claude" && len(calls) == 0 && (len(wsls) > 0 || !tuneClaudeHere(home)) {
+				// this computer's with no calls, beside a WSL distro's or
+				// with no Claude Code installed here: a cache nothing set
+				// here is no Claude Code of this computer's, only a folder
+				// (#8171: Windows' 5 minutes beside the distro's 1 hour,
+				// for a Claude Code run in WSL only; #8114: a ~/.claude
+				// holding only the Library's files, with no Claude Code at
+				// all); one set here, or magpie's, keeps its row
 				here = slices.DeleteFunc(here, func(k agent.TuneKnob) bool {
 					return k.Setting.Value == "" && !k.Setting.Ours && k.Setting.Locked == ""
 				})

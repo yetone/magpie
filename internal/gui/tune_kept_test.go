@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -136,5 +137,42 @@ func TestTuneTellsTheCacheHere(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h")
 	if got := rows(); len(got) == 0 || got[0].Setting.Locked != "CLAUDE_CODE_PROMPT_CACHE_TTL" {
 		t.Fatalf("env 1h: rows %+v; want the main cache locked by it", got)
+	}
+}
+
+// QingLong-C on #8114: no Claude Code installed, and Usage › Context had a
+// Claude Code card all the same. A ~/.claude holding only what magpie's
+// Library and a skill installer write is no Claude Code to the Agents
+// page; a card with no calls and nothing set asks the same, and comes once
+// Claude Code has made the folder its own.
+func TestTuneNoCardForAFolderAlone(t *testing.T) {
+	sandboxHome(t)
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude")
+	for _, f := range []string{"skills/tdd/SKILL.md", "CLAUDE.md"} {
+		p := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("# tdd\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if agent.ClaudeHere(home) {
+		t.Fatal("the Library's files taken for Claude Code")
+	}
+	if st := tuneOf(nil, 1, home); len(st.Agents) != 0 {
+		t.Fatalf("no Claude Code here, only its folder, yet agents: %+v", st.Agents)
+	}
+	// Claude Code's own: the folder it keeps its sessions in
+	if err := os.MkdirAll(filepath.Join(dir, "projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !agent.ClaudeHere(home) {
+		t.Fatal("Claude Code's projects folder not taken for Claude Code")
+	}
+	st := tuneOf(nil, 1, home)
+	if len(st.Agents) != 1 || st.Agents[0].Agent != "claude" || len(st.Agents[0].Advice) != 1 || st.Agents[0].Advice[0].Knob != agent.TuneCache || st.Agents[0].Advice[0].Setting.Value != "" {
+		t.Fatalf("Claude Code here, no calls: agents %+v; want its card with the main cache at its default", st.Agents)
 	}
 }
