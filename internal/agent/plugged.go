@@ -839,6 +839,9 @@ func plugged(at place, p *agentplug.Agent) *Agent {
 		// the gateway's pick, not the plugin's: its agy names its own
 		// Gemini models for subagents and swarm workers as the built-in's
 		a.Fields = append(a.Fields, agySubagentField(func() bool { return !at.cold && strings.HasPrefix(get(), magpieID+"/") }))
+		// the plugin's agy reads the Antigravity app's gateway as the
+		// built-in's does
+		a.ThroughApp = agyThroughApp(at)
 	}
 	return atomic(a, paths...)
 }

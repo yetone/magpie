@@ -106,7 +106,8 @@ type model struct {
 	syncing bool
 
 	// failover: what an agent going through magpie for account failover
-	// alone, not connected, says of it (agent.FailoverSaid, #1385)
+	// alone, not connected, says of it (agent.FailoverSaid, #1385), or one
+	// on magpie through another app's gateway (agent.ThroughSaid)
 	failover []string
 
 	page      page
@@ -210,6 +211,9 @@ func (m *model) reload() {
 	for i, a := range m.agents {
 		m.values[i] = a.Values()
 		m.failover[i] = a.FailoverSaid()
+		if m.failover[i] == "" {
+			m.failover[i] = a.ThroughSaid()
+		}
 	}
 	switch m.page {
 	case pageProviders:

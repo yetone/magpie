@@ -36,11 +36,13 @@ package agent
 // run by the user's own agy (T_t__biu, zysicyj on X). The Antigravity
 // subscription it named before is retired, and its accounts serve nothing.
 //
-// The same file is read by agy (Antigravity's CLI) too, below its own
-// ~/.gemini/antigravity-cli/settings.json: an agy connected on its own row
-// (modelProvider gemini) keeps that route, one that isn't follows the app's
-// gateway. admin_settings.json, which an organisation installs, and the
-// AGY_LLM_GATEWAY_* variables win over this file, field by field.
+// agy (Antigravity's CLI) reads config.json's gateway too, and has no
+// setting of its own to stay off it (agyThroughApp): one not connected on
+// its own row follows the app onto magpie, which its row says, and one
+// connected there (modelProvider gemini) sends its chats to its own
+// address but still lists the app's gateway's models. admin_settings.json,
+// which an organisation installs, and the AGY_LLM_GATEWAY_* variables win
+// over this file, field by field.
 
 import (
 	"encoding/json"

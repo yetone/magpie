@@ -103,6 +103,20 @@ func (a *Agent) FailoverSaid() string {
 	return "not connected · goes through magpie only to fail over to your other ChatGPT accounts; tick Only switch Codex's sign-in under Providers › ChatGPT (magpie accounts switch-only codex on), or switch them off, to stop it"
 }
 
+// ThroughSaid is, for an agent not connected on its own row that is on
+// magpie through another app's settings (ThroughApp), what the CLI and
+// the TUI say of it: the Agents page's line, and that it goes off only
+// with that app. "" otherwise.
+func (a *Agent) ThroughSaid() string {
+	if a.ThroughApp == nil || a.Wired() {
+		return ""
+	}
+	if app := a.ThroughApp(); app != "" {
+		return "on magpie through the " + app + " app, whose gateway it reads; it has no setting to stay off it, so it goes off only with " + app
+	}
+	return ""
+}
+
 // startsWith is, for an agent that reads magpie's models only as it
 // starts, how to find its processes (patterns for pgrep -f), the files it
 // reads them from, and the part of those files magpie writes for it. The

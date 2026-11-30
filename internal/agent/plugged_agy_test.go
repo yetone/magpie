@@ -414,3 +414,27 @@ func TestAgyHandedOverUnwire(t *testing.T) {
 	fileGone(t, path)
 	profilesAre(t, home, mine, rcs)
 }
+
+// The agent-agy plugin's agy reads the app's gateway as the built-in's
+// does, so its row says so too.
+func TestAgyPluginThroughApp(t *testing.T) {
+	home, _, _, _ := agyPluginHome(t, "")
+	moveAgy(t, home)
+	t.Setenv("AGY_LLM_GATEWAY_URL", "")
+	was := antigravityAdminPath
+	antigravityAdminPath = func() string { return "" }
+	t.Cleanup(func() { antigravityAdminPath = was })
+	cfg := filepath.Join(home, ".gemini", "config", "config.json")
+	os.MkdirAll(filepath.Dir(cfg), 0o755)
+	os.WriteFile(cfg, []byte(`{"gateway":{"enabled":true,"url":"`+gateway.URL()+`","apiKey":"`+agentKey("antigravity")+`","wireProtocol":"openai"}}`), 0o600)
+	a, err := Find("agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Plugin == "" || a.ThroughApp == nil {
+		t.Fatalf("plugin %q, ThroughApp set %v", a.Plugin, a.ThroughApp != nil)
+	}
+	if a.Wired() || a.ThroughApp() != "Antigravity" {
+		t.Fatalf("wired %v, through %q", a.Wired(), a.ThroughApp())
+	}
+}

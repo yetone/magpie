@@ -254,6 +254,12 @@ type Agent struct {
 	// Sync takes it out (TylerBai_loveai on X). The Agents page says so,
 	// and the gateway lists it only its own models.
 	FailingOver func() bool
+	// ThroughApp names the app whose settings put the agent on magpie's
+	// gateway while it isn't connected on its own row: agy reads the
+	// Antigravity app's gateway and has no setting of its own to stay off
+	// it (agyThroughApp; KorwinTeo on X). "" when no app does. Only a row
+	// not connected reads it.
+	ThroughApp func() string
 	// EndFailover takes out what account failover wrote, for magpie
 	// quitting: left there, the agent would be pointed at a gateway that
 	// no longer answers, and retry till magpie is open again (Leon920717
