@@ -74,6 +74,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const group = page.locator(".rt-group").first();
       await group.waitFor();
       await press(page, group.locator("button", { hasText: words[lang].edit }));
+      // till the editor has opened: a box focused while it grows scrolls the
+      // clipped editor, and each frame it settles back is a scroll that
+      // closes a menu, as it does for anything moved under its anchor (#3402)
+      await page.waitForFunction(() => !document.querySelector(".rt-gedit").getAnimations().length);
       const row = page.locator(".rt-gedit .rt-rule").first();
       const box = row.locator(".rt-cond.xf input");
       for (const [opener, menu] of [[".rt-rmore", ".row-menu"], [".rt-addc", ".proto-menu"]]) {
