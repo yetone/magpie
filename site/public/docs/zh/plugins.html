@@ -141,6 +141,7 @@
     <a href="#signin-state">登录状态</a>
     <a href="#usage">用量</a>
     <a href="#checkin">签到</a>
+    <a href="#card-actions">卡片操作</a>
     <a href="#load">模型负载</a>
     <a href="#input">插件能拿到什么</a>
     <a href="#ids">供应商 id</a>
@@ -169,6 +170,7 @@
         <li><code>auth.usage</code> 说明套餐用了多少。这是 magpie 自己的钩子，OpenCode 会忽略它。</li>
         <li><code>auth.refresh</code> 在账号的 token 过期前续期，同一时间只续一次。它也是 magpie 自己的钩子。</li>
         <li><code>auth.checkin</code> 替账号按下供应商的每日签到。它也是 magpie 自己的 hook。</li>
+        <li><code>auth.action</code> 在用户点击时，运行账号用量卡片上列出的按钮。它也是 magpie 自己的 hook。</li>
       </ul>
       agent 用什么 API 发来都可以。网关把请求转成模型使用的 API（chat completions、Responses、Anthropic Messages 或 Gemini），交给插件的 <code>fetch</code>，再把回答流式传回去。</div>
 
@@ -434,7 +436,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>如果失败的原因是登录失效，就抛出带 <code>signIn: "expired"</code> 的错误，这个账号会被标记为需要重新登录（见<a href="#signin-state">登录状态</a>）。</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">登录</a></h2>
-    <p><code>auth</code> 钩子的形式是 <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, icon?, maxConcurrency? }</code>。每个 method 是用户可选的一种登录方式。在应用里它们是按钮；在终端里，<code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> 会询问选哪个。</p>
+    <p><code>auth</code> 钩子的形式是 <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, maxConcurrency? }</code>。每个 method 是用户可选的一种登录方式。在应用里它们是按钮；在终端里，<code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> 会询问选哪个。</p>
     <h3>API key</h3>
     <div class="code">
       <span class="lang">api 方式</span>
@@ -641,6 +643,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
   }],
   resets: { count: 2, until: <span class="s">"…"</span>, byWindow: false, fiveHour: 1, weekly: 1 }, <span class="c">// 账号可用的重置次数</span>
   signIn: <span class="s">"kept"</span>,               <span class="c">// 同 X-Magpie-Sign-In</span>
+  actions: [{ id: <span class="s">"use-reset"</span>, label: <span class="s">"…"</span>, confirm: <span class="s">"…"</span> }], <span class="c">// 卡片上的按钮，见卡片操作</span>
 }</pre>
     </div>
     <p>时间可以是 ISO 字符串，也可以是以秒或毫秒为单位的时间戳。没有 <code>signIn</code> 时，提示要重新登录的 <code>error</code> 会标记账号，一次正常读取会清除标记。</p>
@@ -671,6 +674,43 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>failed</code></td><td>没成功。magpie 当天稍后会再试。</td></tr>
     </table></div>
     <p><code>streak</code> 是连续天数，<code>message</code> 原样显示。抛出异常，或返回的 outcome 不在上表里，都算 <code>failed</code>。它在账号的作用域里运行，所以用 <code>client.auth.set</code> 续期的 token 会存到这个账号。</p>
+
+    <h2 id="card-actions"><a class="anchor" href="#card-actions">卡片操作</a></h2>
+    <p>账号的用量卡片可以带上插件自己的按钮：比如用掉供应商的一次储备重置，或者打开供应商的充值页面。<code>auth.usage</code> 在 <code>actions</code> 里列出它们，<code>auth.action</code> 在用户点击时运行其中一个，这是 magpie 自己的 hook（OpenCode 会忽略）。magpie 把它们显示在自己卡片的按钮所在的位置：用量页、菜单栏面板、终端的用量页（<kbd>a</kbd>），以及 <code>magpie quota action &lt;provider&gt;[/&lt;account&gt;] [&lt;id&gt;]</code>。操作只在用户点击时运行，不会因为定时、读取用量或请求而运行。</p>
+    <div class="code">
+      <span class="lang">auth hook</span>
+      <pre><span class="k">export const</span> AcmePlugin = <span class="k">async</span> ({ magpie }) =&gt; ({
+  auth: {
+    provider: <span class="s">"acme"</span>,
+    <span class="k">async</span> usage(getAuth) {
+      <span class="k">const</span> r = <span class="k">await</span> readPlan((<span class="k">await</span> getAuth()).access)
+      <span class="k">return</span> {
+        windows: r.windows,
+        resets: { count: r.banked },
+        <span class="c">// 会显示它们的 magpie 会说明；旧版本忽略这个字段</span>
+        actions: magpie?.cardActions ? [
+          ...(r.banked ? [{ id: <span class="s">"use-reset"</span>, label: <span class="s">"用一次储备的重置"</span>, confirm: <span class="s">"现在用掉一次储备的重置。"</span> }] : []),
+          { id: <span class="s">"top-up"</span>, label: <span class="s">"充值"</span> },
+        ] : <span class="k">undefined</span>,
+      }
+    },
+    <span class="k">async</span> action(getAuth, provider, { id, signal }) {
+      <span class="k">if</span> (id === <span class="s">"top-up"</span>) <span class="k">return</span> { url: <span class="s">"https://acme.example/billing"</span> }
+      <span class="k">await</span> spendReset((<span class="k">await</span> getAuth()).access, signal) <span class="c">// 失败时抛出供应商给的原因</span>
+      <span class="k">return</span> { message: <span class="s">"已用掉一次重置"</span> }
+    },
+  },
+})</pre>
+    </div>
+    <div class="table-wrap"><table>
+      <tr><th>字段</th><th>含义</th></tr>
+      <tr><td><code>id</code></td><td>传给 <code>auth.action</code> 的值：小写字母、数字、<code>_</code> 和 <code>-</code>，最多 40 个字符。</td></tr>
+      <tr><td><code>label</code></td><td>按钮上的文字，原样显示，不分语言：最多 40 个字符。</td></tr>
+      <tr><td><code>confirm</code></td><td>操作运行前，magpie 在自己的面板里问的问题，用于会花掉东西的操作。最多 300 个字符。不写时，点击即运行。</td></tr>
+    </table></div>
+    <p><code>auth.action(getAuth, provider, { id, signal })</code> 和 <code>usage</code> 一样在账号的作用域里运行，返回 <code>{ message?, url? }</code>。magpie 显示 <code>message</code>（最多 300 个字符），没有时显示“完成”。<code>https://</code> 的 <code>url</code> 会在点击后用用户的浏览器打开，其他的会被丢掉。hook 抛出异常即为失败，显示它的消息。之后卡片会重新读取，由 <code>usage</code> 说明变化。</p>
+    <p>magpie 保留前 4 个 <code>id</code> 合法且有 <code>label</code> 的操作，重复的 <code>id</code> 会被丢掉。只有插件有 <code>auth.action</code> 时才保留，也只运行账号上一次读取列出的 <code>id</code>。从另一台电脑的 magpie 读来的卡片，或因上一次读取失败而沿用旧读数的卡片，不显示操作。magpie 不处理付款：充值是供应商自己的页面，由 <code>url</code> 打开。</p>
+    <p>早于 v0.1.5169 的 magpie 不显示操作，也不会调用 <code>auth.action</code>。列出操作前先检查插件输入里的 <code>magpie?.cardActions</code>。它不是 <code>true</code> 时不写 <code>actions</code>：卡片照样显示 <code>resets</code>，而没有 <code>magpie</code> 输入的 OpenCode 也照旧运行插件。</p>
 
     <h2 id="load"><a class="anchor" href="#load">模型负载</a></h2>
     <p>供应商在模型繁忙时会让请求排队的，插件可以用 <code>input.magpie.load(provider, loads)</code> 告诉 magpie 每个模型有多忙。这是 magpie 自己的接口，OpenCode 没有。<code>loads</code> 把模型 id 映射到从 0 起的百分比，或映射到 <code>null</code> 表示不再知道。插件按自己的节奏、用自己的定时器随时调用，magpie 不会来要。</p>
@@ -720,8 +760,9 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>$</code></td><td>Bun 的 shell。</td></tr>
       <tr><td><code>serverUrl</code></td><td>占位值，后面没有 OpenCode 服务端。</td></tr>
       <tr><td><code>magpie.option</code>、<code>.options</code>、<code>.load</code>、<code>.tag</code></td><td>magpie 自己的：用户设置的插件选项，以及<a href="#load">模型负载和 tag</a>。</td></tr>
+      <tr><td><code>magpie.cardActions</code></td><td>magpie 显示卡片<a href="#card-actions">操作</a>时为 <code>true</code>。</td></tr>
     </table></div>
-    <p>magpie 调用的钩子是 <code>config</code>、<code>auth</code>（它的 methods、<code>loader</code>、<code>usage</code>、<code>refresh</code> 和 <code>checkin</code>）、<code>provider.models</code> 和 <code>chat.headers</code>。插件的其他钩子（<code>tool</code>、<code>event</code>、<code>chat.params</code> 等）不会被调用，工具由 agent 自己运行。</p>
+    <p>magpie 调用的钩子是 <code>config</code>、<code>auth</code>（它的 methods、<code>loader</code>、<code>usage</code>、<code>refresh</code>、<code>checkin</code> 和 <code>action</code>）、<code>provider.models</code> 和 <code>chat.headers</code>。插件的其他钩子（<code>tool</code>、<code>event</code>、<code>chat.params</code> 等）不会被调用，工具由 agent 自己运行。</p>
 
     <h2 id="ids"><a class="anchor" href="#ids">供应商 id</a></h2>
     <ul>

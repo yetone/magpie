@@ -1819,6 +1819,23 @@ function renderCheckinAll() {
   b.title = t("Check in every account not checked in today, those of switched-off providers too; no provider is switched on");
   b.onclick = (e) => { e.stopPropagation(); checkinAll(); };
 }
+// checkinPressSaid: what a press came to, a count per kind (#3326), for
+// this page's Check in all and a card's Check in now (app.js)
+function checkinPressSaid(rs) {
+  const n = {};
+  let cr = 0;
+  for (const r of rs || []) {
+    const o = r.outcome, k = r.again || o === "inactive" || o === "ineligible" ? "Not available yet: {n}"
+      : o === "claimed" && r.asked ? "Claimed: {n}"
+      : o === "claimed" || o === "done" ? "Already checked in today: {n}"
+      : o === "captcha" || o === "own-app" ? "Check in in its own app: {n}" : "Check-in failed for {n} account(s)";
+    n[k] = (n[k] || 0) + 1;
+    if (r.asked && o === "claimed") cr += r.credit || 0;
+  }
+  const bad = n["Check-in failed for {n} account(s)"] || 0;
+  return { bad, text: Object.keys(n).map((k) => t(k === "Claimed: {n}" && cr ? "Claimed: {n} (+{credits} credits)" : k, { n: n[k], credits: Math.round(cr * 100) / 100 })).join(" · ") || t("Check-in status refreshed") };
+}
+
 // checkinAll checks in, three at a time, each account not checked in
 // today, once each, leaving every switch as it is; what came of it is
 // said once all have answered

@@ -445,6 +445,21 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, rs)
 	})
+	// a button a plugin's card names, pressed (auth.action): the plugin
+	// runs it for that card's account, and the card is read again
+	mux.HandleFunc("POST /api/usage/plugin-action", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Provider, User, ID string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Provider == "" || in.ID == "" {
+			fail(rw, errors.New("no provider or action"))
+			return
+		}
+		out, err := runPluginAction(r.Context(), in.Provider, in.User, in.ID)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, out)
+	})
 	// and one account's, from Settings' Check in now (xiaowu_95660), by
 	// its vendor and key as /api/settings lists them: asked once now,
 	// whatever its switch says, which it leaves as it is
@@ -546,3 +561,7 @@ func trafficNow() trafficJSON {
 	t, n := gw.Traffic(), gw.Busy().Requests
 	return trafficJSON{Traffic: &t, Requests: &n}
 }
+
+// runPluginAction is a plugin card's action pressed (a test's stand-in
+// says what was asked)
+var runPluginAction = provider.RunPluginAction

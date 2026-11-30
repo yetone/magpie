@@ -280,6 +280,11 @@ type SubscriptionQuota struct {
 	// Kind is the card's kind as another magpie is told it (CachedCards):
 	// subscription, plan or balance; "" here.
 	Kind string `json:"kind,omitempty"`
+	// Actions are the buttons a plugin's card names (auth.usage's
+	// actions), each run by the plugin on the user's click
+	// (RunPluginAction); never kept for a stand-in, nor told to another
+	// magpie.
+	Actions []plugin.UsageAction `json:"actions,omitempty"`
 	// From is the remote magpie a card is that one's (remote_quotas.go),
 	// by its name here; "" for this computer's own.
 	From string `json:"from,omitempty"`

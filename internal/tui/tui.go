@@ -319,6 +319,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case quotaMsg:
 		return m, m.gotQuotas(msg)
+	case cardActionMsg:
+		m.flash, m.flashOK = msg.text, msg.ok
+		// the card shows what the action did: read again (the plugin's
+		// card was, after it ran)
+		if m.page == pageUsage {
+			return m, m.loadQuotas(false)
+		}
+		return m, nil
 	case checkinMsg:
 		m.flash, m.flashOK = msg.text, msg.ok
 		// the accounts' lines say today's check-in now, with nothing asked
@@ -815,7 +823,11 @@ func (m model) View() string {
 			}
 		case pageUsage:
 			body = m.viewUsage()
-			footer = hints("←→", "period", "t w m A", "today · 7 days · 30 days · all", "u", "used / left", "c", "daily check-in", "r", "reload", "1–6", "pages", "q", "quit")
+			if hasCardActions(m.quotas) {
+				footer = hints("←→", "period", "t w m A", "today · 7 days · 30 days · all", "u", "used / left", "c", "daily check-in", "a", "card actions", "r", "reload", "1–6", "pages", "q", "quit")
+			} else {
+				footer = hints("←→", "period", "t w m A", "today · 7 days · 30 days · all", "u", "used / left", "c", "daily check-in", "r", "reload", "1–6", "pages", "q", "quit")
+			}
 		default:
 			body = m.viewList()
 			footer = hints("↑↓", "agent", "←→", "field", "↵", "change", "s", "save profile", "p", "profiles", "1–6", "pages", "q", "quit")

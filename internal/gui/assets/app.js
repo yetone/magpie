@@ -16691,6 +16691,8 @@ function renderQuotas(lazy) {
       }
       // a Claude account at its limit: where its free resets are used
       if (!brief && !history) box.append(claudeResets(sub, "quota-resets", "text"));
+      // the plugin's own buttons on its card (auth.usage's actions)
+      if (!brief && !history && sub.actions?.length) box.append(cardActs(sub, "quota-resets quota-acts"));
       // the account's standing say on its resets, held or not (#719)
       const policy = !brief && !history && autoResetRow(sub, "quota-autoreset");
       if (policy) box.append(policy);
@@ -18238,6 +18240,7 @@ function panelQuotaCard(q, first = false) {
     card.append(r);
   }
   card.append(claudeResets(q, "pq-resets", "pq-use"));
+  if (q.actions?.length) card.append(cardActs(q, "pq-resets pq-acts"));
   const policy = autoResetRow(q, "pq-autoreset");
   const credits = creditsRow(q, "pq-credits");
   if (policy || credits) {
@@ -18734,22 +18737,6 @@ function checkinDue(x, today = wbToday()) {
   return x.checkins && !x.checkinOff && !(x.checkin?.day === today && x.checkin.outcome !== "failed" && !x.checkin.again && !(later && x.checkin.outcome === "inactive"));
 }
 
-// checkinPressSaid: what a press came to, a count per kind (#3326)
-function checkinPressSaid(rs) {
-  const n = {};
-  let cr = 0;
-  for (const r of rs || []) {
-    const o = r.outcome, k = r.again || o === "inactive" || o === "ineligible" ? "Not available yet: {n}"
-      : o === "claimed" && r.asked ? "Claimed: {n}"
-      : o === "claimed" || o === "done" ? "Already checked in today: {n}"
-      : o === "captcha" || o === "own-app" ? "Check in in its own app: {n}" : "Check-in failed for {n} account(s)";
-    n[k] = (n[k] || 0) + 1;
-    if (r.asked && o === "claimed") cr += r.credit || 0;
-  }
-  const bad = n["Check-in failed for {n} account(s)"] || 0;
-  return { bad, text: Object.keys(n).map((k) => t(k === "Claimed: {n}" && cr ? "Claimed: {n} (+{credits} credits)" : k, { n: n[k], credits: Math.round(cr * 100) / 100 })).join(" · ") || t("Check-in status refreshed") };
-}
-
 function checkinVendorName(r, fallback) {
   return r?.vendor || { trae: "Trae CN", minimax: "MiniMax Code", qoder: "Qoder", "": "WorkBuddy" }[r?.by || ""] || fallback || "";
 }
@@ -18765,6 +18752,9 @@ async function askReset(q) {
   try { await import("./resetask.js"); } catch (err) { return statusErr(err); }
   askResetSheet(q);
 }
+// a plugin card's buttons (cardactions.js, loaded when a card has them);
+// once it is, a card drawn again has them at once, not a frame later
+const cardActs = (q, c, r = el("div", c)) => (self.cardActsFill ? cardActsFill(r, q) : import("./cardactions.js").then(() => cardActsFill(r, q), statusErr), r);
 // a Quit's question (quitask.js); unloaded, it quits
 window.askQuit = () => import("./quitask.js").then(() => askQuitSheet(), () => api("window/quit?now=1", {}));
 // closes a confirmation, nothing more (its Cancel, or an OK that only dismisses)

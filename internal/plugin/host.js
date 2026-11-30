@@ -1558,8 +1558,10 @@ async function loadPlugins(list) {
     $: Bun.$,
     // magpie's own (OpenCode has none): the plugin's options as the user
     // set them in magpie, read when wanted, so a change reaches the
-    // plugin without a restart (#2038)
-    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor },
+    // plugin without a restart (#2038). cardActions says this magpie
+    // shows a card's actions and runs auth.action, for a plugin to
+    // feature-detect before naming them
+    magpie: { option: optionValue, options: optionValues, load: reportLoad, tag: reportTag, usage: reportUsage, account: keyFor, cardActions: true },
   }
   // pi's packages and extensions are loaded as pi loads them (pi.js)
   let pi
@@ -2777,6 +2779,7 @@ function rowOf(id, a, keys, stored, p, own) {
     usage: typeof a.auth.usage === "function",
     checkin: typeof a.auth.checkin === "function",
     calls: typeof a.auth.calls === "function",
+    actions: typeof a.auth.action === "function",
     // its sign-ins are renewed in the background as they come due, so
     // long before expires (keepSignedIn)
     renews: keepsAlive(a.auth),
@@ -3567,7 +3570,64 @@ async function usageOf(provider, account, signal) {
       credits: !!w?.credits,
       balance: typeof w?.balance === "number" && isFinite(w.balance) ? Math.max(0, w.balance) : null, // null: not said
     })),
+    actions: actionsOf(provider, key, a, u.actions),
   }
+}
+
+// ---- card actions --------------------------------------------------------------
+
+// A usage reading may name the buttons its card shows (magpie's own field,
+// which OpenCode ignores):
+//   actions: [{ id ([a-z0-9_-]{1,40}), label, confirm? (asked before it runs) }]
+// and the plugin runs one when the user clicks it, never on its own:
+//   auth.action(getAuth, provider, { id, signal }) → {
+//     message? (what came of it, shown on the card),
+//     url? (an https page magpie opens in the browser after the click:
+//       the vendor's own page for what magpie doesn't do, as paying)
+//   }
+// A hook that throws failed, with its message. Actions are kept only
+// when the plugin has auth.action; the first 4 with an id and a label,
+// an id seen before dropped, the label capped at 40 characters and
+// confirm at 300. The ids each account's last reading named are kept,
+// and an action asks only one of those.
+const ACTION_ID = /^[a-z0-9_-]{1,40}$/
+const cardActionIDs = new Map()
+
+function actionsOf(provider, key, a, list) {
+  const out = []
+  if (typeof a.action === "function" && Array.isArray(list)) {
+    for (const x of list) {
+      if (out.length >= 4) break
+      const id = typeof x?.id === "string" ? x.id : ""
+      const label = typeof x?.label === "string" ? x.label.trim().slice(0, 40) : ""
+      if (!ACTION_ID.test(id) || !label || out.some((o) => o.id === id)) continue
+      out.push({ id, label, confirm: typeof x.confirm === "string" ? x.confirm.trim().slice(0, 300) : "" })
+    }
+  }
+  cardActionIDs.set(provider + "\x00" + key, out.map((o) => o.id))
+  return out
+}
+
+async function action({ provider, account, proxy, id }, signal) {
+  return via.run(proxy ?? "", () => actionOf(provider, account, id, signal))
+}
+
+async function actionOf(provider, account, id, signal) {
+  const a = auths().get(provider)?.auth
+  if (typeof a?.action !== "function") throw new Error(`${provider}'s plugin has no card actions`)
+  const key = accountKey(provider, account)
+  if (!readAuth()[key]) throw new Error("not signed in")
+  // a host started since the card was read reads it again first
+  if (!cardActionIDs.has(provider + "\x00" + key) && typeof a.usage === "function") await usageOf(provider, account, signal)
+  if (!(cardActionIDs.get(provider + "\x00" + key) ?? []).includes(id)) throw new Error(`the card doesn't have the action ${JSON.stringify(String(id))}`)
+  await fresh(provider, key)
+  const p = await infoOf(provider, key)
+  const r = (await inScope(provider, key, () => a.action(async () => authCopy(key), JSON.parse(JSON.stringify(p)), { id, ...(signal === undefined ? {} : { signal }) }))) ?? {}
+  let url = ""
+  try {
+    if (typeof r.url === "string" && new URL(r.url).protocol === "https:") url = new URL(r.url).href
+  } catch {}
+  return { message: typeof r.message === "string" ? r.message.slice(0, 300) : "", url }
 }
 
 // ---- check-in ----------------------------------------------------------------
@@ -3887,6 +3947,7 @@ const handlers = {
   usage,
   checkin,
   calls,
+  action,
   keepSignedIn,
   // setOptions takes the user's option values over, as init did: the
   // plugin reads them when it next asks (#2038)

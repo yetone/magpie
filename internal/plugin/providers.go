@@ -169,6 +169,9 @@ type Provider struct {
 	// Calls says the plugin lists each account's calls made outside
 	// magpie, for the Usage page (auth.calls)
 	Calls bool `json:"calls,omitempty"`
+	// Actions says the plugin runs the buttons its usage cards name, on
+	// the user's click (auth.action; Usage.Actions)
+	Actions bool `json:"actions,omitempty"`
 	// Renews says the plugin renews its accounts' sign-ins through magpie
 	// (auth.refresh) and lets the gateway's magpie do it in the background
 	// as each comes due (auth.keepAlive not false); RenewLead is how long
@@ -1562,6 +1565,36 @@ type Usage struct {
 	SignIn  string        `json:"signIn"` // "expired", "kept", "renewed" or ""
 	Windows []UsageWindow `json:"windows"`
 	Resets  *UsageResets  `json:"resets"`
+	// Actions are the buttons the account's card shows, which the plugin
+	// runs on the user's click (AccountAction); none when it has no
+	// auth.action
+	Actions []UsageAction `json:"actions,omitempty"`
+}
+
+// UsageAction is a button a plugin's usage card shows: ID is what the
+// plugin is asked to run, Label what the button says, and Confirm, when
+// set, the question the user answers before it runs.
+type UsageAction struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Confirm string `json:"confirm,omitempty"`
+}
+
+// ActionResult is what came of a card action: Message is the plugin's
+// word on it, URL an https page to open in the browser after the click
+// (the vendor's own, for what magpie doesn't do).
+type ActionResult struct {
+	Message string `json:"message"`
+	URL     string `json:"url"`
+}
+
+// AccountAction runs the card action id for provider's account, as the
+// plugin's auth.action does it. Only an id the account's last usage
+// reading named runs; it is the user's click, never magpie's own.
+func AccountAction(ctx context.Context, provider, account, id string) (ActionResult, error) {
+	var r ActionResult
+	err := Call(ctx, "action", map[string]any{"provider": provider, "account": account, "id": id, "proxy": proxyOf(ctx)}, &r)
+	return r, err
 }
 
 // UsageResets are the rate-limit resets an account may spend.

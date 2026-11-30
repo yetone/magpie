@@ -172,6 +172,9 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 		notePluginLapseSince(pp, key, http.StatusOK, began)
 	}
 	keepPluginPlan(pp, key, u.Plan)
+	if len(u.Actions) > 0 && u.User != "" {
+		notePluginCardKey(PluginID(pp.ID), u.User, key)
+	}
 	// a wallet's spend counted, for a cap to hold it (#5770)
 	q = namedModelWindows(quotaOfPlugin(q, u), pp.Models)
 	q = scopePluginWindows(pp.ID, q)
@@ -241,6 +244,7 @@ func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
 	if t, err := time.Parse(time.RFC3339, u.Until); err == nil {
 		q.Until = &t
 	}
+	q.Actions = u.Actions
 	if r := u.Resets; r != nil {
 		q.Resets = &ResetCredits{Count: r.Count, ByWindow: r.ByWindow, FiveHour: r.FiveHour, Weekly: r.Weekly, Team: r.Team}
 		if t, err := time.Parse(time.RFC3339, r.Until); err == nil {

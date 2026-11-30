@@ -1358,6 +1358,12 @@ body.panel .row.pref.flash { border-radius: 10px; }
 :root[data-colorblind="1"] :is(.qc-line, .qc-dash)[data-series="6"] { stroke-dasharray: 12 4 3.5 4 3.5 4; }
 .quota-resets { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .quota-resets .text { margin-left: auto; flex: none; font-size: 11px; padding: 2px 7px; }
+/* a plugin card's own buttons (cardactions.js): to the right, wrapping
+   when the card is narrow, the plugin's labels kept to one line each */
+.quota-acts, .pq-acts { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+.quota-acts .text, .pq-acts .pq-use { margin-left: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pq-resets + .pq-acts { margin-top: 5px; padding-top: 0; border-top: 0; }
+.card-act-ask .card-act-who { color: var(--muted); }
 /* a remote magpie's gateway key (#1547): its cycle, calls, used up */
 .quota-keyline { margin-top: 7px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .quota-keyline.spent { color: var(--red); }

@@ -68,7 +68,7 @@ async function loopbackSignIn(inputs) {
   }
 }
 
-export const FakePlugin = async ({ client }) => ({
+export const FakePlugin = async ({ client, magpie }) => ({
   config: async (cfg) => {
     cfg.provider = cfg.provider ?? {}
     cfg.provider[ID] = {
@@ -375,6 +375,24 @@ export const FakePlugin = async ({ client }) => ({
         user: full ? "Full@Fake.example" : iam,
         until: "2030-01-02T03:04:05Z",
         renew: "auto",
+        // $FAKE_ACTIONS: the card's own buttons (auth.action below); the
+        // host keeps the first four good ones, so a bad id, a missing
+        // label, a second "top-up" and "fifth" are dropped
+        // ($FAKE_ACTIONS_LIST: named with no auth.action to run them).
+        // Named only where the host says it shows them, as the docs tell
+        // a plugin to feature-detect (magpie.cardActions)
+        actions: magpie?.cardActions === true && (process.env.FAKE_ACTIONS || process.env.FAKE_ACTIONS_LIST)
+          ? [
+              { id: "use-reset", label: "  Use a banked reset  ", confirm: "Spends one of " + a.accountId + "'s banked resets." },
+              { id: "Bad ID!", label: "bad" },
+              { id: "top-up", label: "Top up" },
+              { id: "nolabel" },
+              { id: "top-up", label: "again" },
+              { id: "plain", label: "x".repeat(60) },
+              { id: "boom", label: "Break" },
+              { id: "fifth", label: "Fifth" },
+            ]
+          : undefined,
         resets: full ? { count: 3, byWindow: true, fiveHour: 2, weekly: 1, team: true, each: [{ window: "weekly" }, { until: "2031-01-02T00:00:00Z", window: "fiveHour" }, { until: 1924992000, window: "fiveHour" }] } : undefined,
         windows: [
           { name: "5 hours", used: full ? 100 : 25, resetsAt: born + 3600e3, span: 5 * 3600, models: ["fake-claude"] },
@@ -404,6 +422,22 @@ export const FakePlugin = async ({ client }) => ({
                 { rid: "ev-2", t: since + 3000, model: "fake-2", in: "9", out: -1, cost: "1" },
               ],
             }
+          },
+        }
+      : {}),
+    // $FAKE_ACTIONS: the card's buttons pressed, each a line "<account>
+    // <id>" in that file: top-up gives the vendor's page, plain an http
+    // one (dropped), use-reset a message far past 300 characters, boom
+    // fails, and fifth, never declared, the host refuses before it runs
+    ...(process.env.FAKE_ACTIONS
+      ? {
+          action: async (getAuth, provider, { id }) => {
+            const a = await getAuth()
+            ;(await import("node:fs")).appendFileSync(process.env.FAKE_ACTIONS, (a.accountId ?? a.key ?? "") + " " + id + "\n")
+            if (id === "boom") throw new Error("FakeCo's resets are down")
+            if (id === "top-up") return { url: "https://fake.example/top-up?acct=" + encodeURIComponent(a.accountId ?? "") }
+            if (id === "plain") return { message: "opened", url: "http://fake.example/plain" }
+            return { message: "used one; " + "y".repeat(400) }
           },
         }
       : {}),

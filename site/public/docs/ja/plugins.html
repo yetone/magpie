@@ -141,6 +141,7 @@
     <a href="#signin-state">サインイン状態</a>
     <a href="#usage">使用量</a>
     <a href="#checkin">チェックイン</a>
+    <a href="#card-actions">カードのアクション</a>
     <a href="#load">モデルの負荷</a>
     <a href="#input">プラグインに渡されるもの</a>
     <a href="#ids">プロバイダ id</a>
@@ -169,6 +170,7 @@
         <li><code>auth.usage</code> はプランをどれだけ使ったかを返します。magpie 独自のフックで、OpenCode は無視します。</li>
         <li><code>auth.refresh</code> はアカウントのトークンを期限切れ前に、一度にひとつずつ更新します。これも magpie 独自のフックです。</li>
         <li><code>auth.checkin</code> はアカウントのためにベンダーの毎日のチェックインを押します。これも magpie 独自の hook です。</li>
+        <li><code>auth.action</code> は、アカウントの使用量カードが示すボタンを、ユーザーがクリックしたときに実行します。これも magpie 独自の hook です。</li>
       </ul>
       エージェントはどの API で送ってきても構いません。ゲートウェイはリクエストをモデルが話す API（chat completions、Responses、Anthropic Messages、Gemini）に変換し、プラグインの <code>fetch</code> に渡して、応答をストリームで返します。</div>
 
@@ -434,7 +436,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>失敗の原因がサインインなら、<code>signIn: "expired"</code> を付けたエラーを投げてください。するとアカウントは再サインインが必要と記録されます（<a href="#signin-state">サインイン状態</a>を参照）。</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">サインイン</a></h2>
-    <p><code>auth</code> フックは <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, icon?, maxConcurrency? }</code> です。各メソッドはユーザーが選べるサインイン方法です。アプリではメソッドがボタンになり、ターミナルでは <code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> がどれを使うか尋ねます。</p>
+    <p><code>auth</code> フックは <code>{ provider, methods, loader, usage?, refresh?, refreshLead?, checkin?, action?, icon?, maxConcurrency? }</code> です。各メソッドはユーザーが選べるサインイン方法です。アプリではメソッドがボタンになり、ターミナルでは <code>magpie plugin login &lt;id&gt; [&lt;method&gt;]</code> がどれを使うか尋ねます。</p>
     <h3>API キー</h3>
     <div class="code">
       <span class="lang">api メソッド</span>
@@ -641,6 +643,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
   }],
   resets: { count: 2, until: <span class="s">"…"</span>, byWindow: false, fiveHour: 1, weekly: 1 }, <span class="c">// resets the account may spend</span>
   signIn: <span class="s">"kept"</span>,               <span class="c">// as X-Magpie-Sign-In</span>
+  actions: [{ id: <span class="s">"use-reset"</span>, label: <span class="s">"…"</span>, confirm: <span class="s">"…"</span> }], <span class="c">// カードのボタン。カードのアクションを参照</span>
 }</pre>
     </div>
     <p>時刻は ISO 文字列か、秒またはミリ秒のエポック数値です。<code>signIn</code> がない場合、再サインインを求める <code>error</code> はアカウントに記録を付け、問題なく読み取れれば記録は消えます。</p>
@@ -671,6 +674,43 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>failed</code></td><td>うまくいかなかった。magpie はその日のうちにもう一度試します。</td></tr>
     </table></div>
     <p><code>streak</code> は連続日数、<code>message</code> はそのまま表示されます。例外を投げた hook や、上の表にない outcome を返したものは <code>failed</code> です。アカウントのスコープで実行されるので、<code>client.auth.set</code> で更新したトークンはそのアカウントに保存されます。</p>
+
+    <h2 id="card-actions"><a class="anchor" href="#card-actions">カードのアクション</a></h2>
+    <p>アカウントの使用量カードには、プラグイン独自のボタンを付けられます。たとえばベンダーの貯めたリセットを 1 回使う、ベンダーのチャージページを開く、などです。<code>auth.usage</code> が <code>actions</code> でそれを示し、magpie 独自の hook である <code>auth.action</code>（OpenCode は無視します）が、ユーザーのクリックでひとつを実行します。magpie はそれを自分のカードのボタンと同じ場所に表示します：使用量ページ、メニューバーのパネル、ターミナルの使用量ページ（<kbd>a</kbd>）、そして <code>magpie quota action &lt;provider&gt;[/&lt;account&gt;] [&lt;id&gt;]</code>。アクションはユーザーのクリックでだけ実行され、タイマーや使用量の読み取り、リクエストで実行されることはありません。</p>
+    <div class="code">
+      <span class="lang">auth hook</span>
+      <pre><span class="k">export const</span> AcmePlugin = <span class="k">async</span> ({ magpie }) =&gt; ({
+  auth: {
+    provider: <span class="s">"acme"</span>,
+    <span class="k">async</span> usage(getAuth) {
+      <span class="k">const</span> r = <span class="k">await</span> readPlan((<span class="k">await</span> getAuth()).access)
+      <span class="k">return</span> {
+        windows: r.windows,
+        resets: { count: r.banked },
+        <span class="c">// 表示できる magpie はそう伝える。古い版はこのフィールドを無視する</span>
+        actions: magpie?.cardActions ? [
+          ...(r.banked ? [{ id: <span class="s">"use-reset"</span>, label: <span class="s">"貯めたリセットを使う"</span>, confirm: <span class="s">"貯めたリセットを今 1 回使います。"</span> }] : []),
+          { id: <span class="s">"top-up"</span>, label: <span class="s">"チャージ"</span> },
+        ] : <span class="k">undefined</span>,
+      }
+    },
+    <span class="k">async</span> action(getAuth, provider, { id, signal }) {
+      <span class="k">if</span> (id === <span class="s">"top-up"</span>) <span class="k">return</span> { url: <span class="s">"https://acme.example/billing"</span> }
+      <span class="k">await</span> spendReset((<span class="k">await</span> getAuth()).access, signal) <span class="c">// 失敗したらベンダーの理由で throw する</span>
+      <span class="k">return</span> { message: <span class="s">"リセットを使いました"</span> }
+    },
+  },
+})</pre>
+    </div>
+    <div class="table-wrap"><table>
+      <tr><th>フィールド</th><th>意味</th></tr>
+      <tr><td><code>id</code></td><td><code>auth.action</code> に渡される値：英小文字、数字、<code>_</code>、<code>-</code> で 40 文字まで。</td></tr>
+      <tr><td><code>label</code></td><td>ボタンの文字。どの言語でも書かれたまま表示されます。40 文字まで。</td></tr>
+      <tr><td><code>confirm</code></td><td>何かを消費するアクションのために、実行前に magpie が自分のシートで尋ねる質問。300 文字まで。省くとクリックですぐ実行されます。</td></tr>
+    </table></div>
+    <p><code>auth.action(getAuth, provider, { id, signal })</code> は <code>usage</code> と同じくアカウントのスコープで実行され、<code>{ message?, url? }</code> を返します。magpie は <code>message</code>（300 文字まで）を表示し、なければ「完了」と表示します。<code>https://</code> の <code>url</code> はクリックのあとユーザーのブラウザーで開かれ、それ以外は捨てられます。throw した hook は失敗で、そのメッセージが表示されます。そのあとカードを読み直すので、変わったことは <code>usage</code> が伝えます。</p>
+    <p>magpie は正しい <code>id</code> と <code>label</code> を持つ最初の 4 つを残し、重複した <code>id</code> は捨てます。プラグインに <code>auth.action</code> があるときだけ残し、アカウントの直近の読み取りが示した <code>id</code> だけを実行します。別のコンピューターの magpie から読んだカードや、直近の読み取りが失敗して前の読み取りを使っているカードには表示されません。magpie は支払いを扱いません。チャージはベンダー自身のページで、<code>url</code> で開きます。</p>
+    <p>v0.1.5169 より古い magpie はアクションを表示せず、<code>auth.action</code> も呼びません。アクションを示す前に、プラグインの入力の <code>magpie?.cardActions</code> を確かめてください。<code>true</code> でなければ <code>actions</code> を省きます。カードは <code>resets</code> をそのまま表示し、<code>magpie</code> 入力のない OpenCode も今まで通りプラグインを動かします。</p>
 
     <h2 id="load"><a class="anchor" href="#load">モデルの負荷</a></h2>
     <p>混雑したモデルへのリクエストを待たせるベンダーなら、プラグインは <code>input.magpie.load(provider, loads)</code> で各モデルの混み具合を magpie に伝えられます。magpie 独自のもので、OpenCode にはありません。<code>loads</code> はモデル id から 0 以上のパーセントへの対応で、<code>null</code> はもう分からないことを表します。プラグインは自分のタイマーで好きなときに呼びます。magpie からは求めません。</p>
@@ -720,8 +760,9 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <tr><td><code>$</code></td><td>Bun のシェル。</td></tr>
       <tr><td><code>serverUrl</code></td><td>プレースホルダーです。背後に OpenCode サーバーはありません。</td></tr>
       <tr><td><code>magpie.option</code>、<code>.options</code>、<code>.load</code>、<code>.tag</code></td><td>magpie 独自：ユーザーが設定したプラグインのオプションと、<a href="#load">モデルの負荷と tag</a>。</td></tr>
+      <tr><td><code>magpie.cardActions</code></td><td>magpie がカードの<a href="#card-actions">アクション</a>を表示するとき <code>true</code>。</td></tr>
     </table></div>
-    <p>magpie が呼び出すフックは <code>config</code>、<code>auth</code>（そのメソッド、<code>loader</code>、<code>usage</code>、<code>refresh</code>、<code>checkin</code>）、<code>provider.models</code>、<code>chat.headers</code> です。プラグインのほかのフック（<code>tool</code>、<code>event</code>、<code>chat.params</code>、…）は呼び出されません。ツールはエージェント自身が実行します。</p>
+    <p>magpie が呼び出すフックは <code>config</code>、<code>auth</code>（そのメソッド、<code>loader</code>、<code>usage</code>、<code>refresh</code>、<code>checkin</code>、<code>action</code>）、<code>provider.models</code>、<code>chat.headers</code> です。プラグインのほかのフック（<code>tool</code>、<code>event</code>、<code>chat.params</code>、…）は呼び出されません。ツールはエージェント自身が実行します。</p>
 
     <h2 id="ids"><a class="anchor" href="#ids">プロバイダ id</a></h2>
     <ul>

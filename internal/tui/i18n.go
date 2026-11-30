@@ -42,8 +42,15 @@ func trf(format string, args ...any) string {
 var words = map[string]map[string]string{"zh": zh}
 
 var zh = map[string]string{
-	"gateway %s · served while magpie tui is open": "网关 %s · magpie tui 开着时由它提供",
-	"gateway not running: %s":                      "网关未运行：%s",
+	"card actions":                    "卡片操作",
+	"an action a plugin's card names": "插件卡片上的操作",
+	"y and ↵ to go on":                "输入 y 并按 ↵ 继续",
+	"nothing done":                    "什么也没做",
+	"done":                            "完成",
+	"open %s":                         "打开 %s",
+	"no card names an action · a plugin's card can": "没有卡片提供操作 · 插件的卡片可以提供",
+	"gateway %s · served while magpie tui is open":  "网关 %s · magpie tui 开着时由它提供",
+	"gateway not running: %s":                       "网关未运行：%s",
 	"magpie: the gateway stopped with magpie tui; agents connected to magpie reach it while magpie tui, magpie web or magpie serve runs":                                                                  "magpie：网关随 magpie tui 一起停了；接入 magpie 的 Agent 在 magpie tui、magpie web 或 magpie serve 运行时才能连上",
 	"magpie: the gateway goes on in magpie's service (magpie daemon status)":                                                                                                                              "magpie：网关在 magpie 的服务里继续运行（magpie daemon status）",
 	"magpie: the gateway goes on in magpie's service, which now starts with this system or your login, so agents connected to magpie reach it with magpie tui closed; magpie daemon uninstall removes it": "magpie：网关在 magpie 的服务里继续运行，它现在随系统或登录启动，所以关掉 magpie tui 后接入 magpie 的 Agent 仍能连上；magpie daemon uninstall 可移除",

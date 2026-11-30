@@ -1189,6 +1189,14 @@ func (m model) updateUsage(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// WorkBuddy's daily check-in, as the app's "Check in now"
 		m.flash, m.flashOK = tr("checking in…"), true
 		return m, checkinCmd
+	case "a":
+		// the buttons a plugin's cards name, as on the app's cards
+		if !hasCardActions(m.quotas) {
+			m.flash, m.flashOK = tr("no card names an action · a plugin's card can"), true
+			return m, nil
+		}
+		m.openCardActions()
+		return m, nil
 	case "l", "right":
 		m.period = periods[(i+1)%len(periods)]
 	case "h", "left":
@@ -1455,6 +1463,14 @@ func quotaLines(qs []provider.SubscriptionQuota, asked, left bool, width int, no
 		ci := checkinCell(q, now)
 		if ci != "" {
 			ci = "   " + ci
+		}
+		// and the buttons a plugin's card names, a lists them
+		if len(q.Actions) > 0 {
+			var ls []string
+			for _, a := range q.Actions {
+				ls = append(ls, a.Label)
+			}
+			ci += "   " + sFaint.Render("▸ "+strings.Join(ls, " · "))
 		}
 		switch {
 		case q.Balance != "" && len(q.Windows) == 0:

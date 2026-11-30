@@ -25,6 +25,7 @@ const quotaUsage = `usage: magpie quota [<provider>…] [--json]
        magpie quota wait <provider|account> [--timeout <duration>] [--quiet]
        magpie quota history [<provider|account>…] [--days <n>] [--json]
        magpie quota refresh <provider> [<account>] [--json]
+       magpie quota action <provider>[/<account>] [<action>] [--yes]
   what is left of every subscription, plan and key magpie has: each window's use and
   when it starts again, and each key's balance, asked of the vendors now (or less than
   a minute ago). --json is for scripts and agents, each entry with lastServedAt, when it
@@ -99,7 +100,12 @@ const quotaUsage = `usage: magpie quota [<provider>…] [--json]
   shows only it, --json with each card's readAt and error. A saved Claude account is
   read by running Claude Code's /usage in its own folder, which plain magpie quota
   never does. A card read less than 30 seconds ago isn't asked again: what was read
-  then is shown.`
+  then is shown.
+  quota action lists the buttons a plugin's card names (▸ in magpie quota), and with
+  one's id has the plugin run it for that account, as pressing it on the Usage page
+  does: asking first when the plugin said to (--yes doesn't), then saying what came
+  of it and the page to open, if the plugin gave one. Only you run one; magpie never
+  does by itself.`
 
 // quotaCmd: magpie quota [<provider>…] [--json]
 func quotaCmd(args []string) error {
@@ -123,6 +129,9 @@ func quotaCmd(args []string) error {
 	}
 	if len(args) > 1 && args[1] == "refresh" {
 		return quotaRefreshCmd(args[2:])
+	}
+	if len(args) > 1 && args[1] == "action" {
+		return quotaActionCmd(args[2:])
 	}
 	asJSON := false
 	var only []string
@@ -189,6 +198,9 @@ func printQuotas(qs []provider.Quota) {
 		}
 		if q.Resets != nil {
 			line += "  " + resetsCell(q.Resets, q.Provider, q.User)
+		}
+		if len(q.Actions) > 0 {
+			line += "  " + actionsCell(q.Actions)
 		}
 		if q.Error != "" {
 			line += "  " + muted.Render(q.Error)
