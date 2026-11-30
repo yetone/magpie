@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -331,6 +332,11 @@ func (a *Agent) AppBehind() *AppRun {
 	if !a.Wired() && !a.Disconnected() {
 		return nil
 	}
+	if a.ID == "openmausbot" && ombBotsPending(a.Path, a.Dir) { // bots it holds on what its engine no longer takes
+		if c, ok := findRestartable(r); ok {
+			return &AppRun{Since: c.since}
+		}
+	}
 	files, reads := a.appReads()
 	if len(files) == 0 {
 		return nil
@@ -589,10 +595,19 @@ func reopenBundle(ctx context.Context, a *Agent, bundle, exe string) error {
 
 // appQuitDone runs once agent id's app has quit and before it opens
 // again: the Codex app's projects are carried to its other accounts then,
-// while it can't write over them (provider.CodexAppClosed). A var so
+// while it can't write over them (provider.CodexAppClosed), and
+// OpenMausBot's bots are moved to magpie's engine as it is now
+// (ombMoveBots). A var so
 // tests don't touch the state file.
 var appQuitDone = func(id string) {
-	if id == "codex" {
+	switch id {
+	case "codex":
 		provider.CodexAppClosed()
+	case "openmausbot": // its bots' choices, which it writes back while it runs (openmausbot_bots.go)
+		home, _ := homes()
+		o := openMausBot(home)
+		if err := ombMoveBots(o.Path, o.Dir); err != nil {
+			log.Printf("openmausbot: bots: %v", err)
+		}
 	}
 }

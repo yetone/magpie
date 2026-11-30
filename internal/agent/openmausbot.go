@@ -50,6 +50,9 @@ package agent
 // writes over is written again by the next, or within half a minute by
 // KeepOpenMausBotListed. One running on an older list than the file's
 // offers a Restart on its Agents row (apprestart.go), which reads it.
+//
+// Its bots' choices of model on magpie's engine are moved over when that
+// engine is OpenAI-compatible (openmausbot_bots.go).
 
 import (
 	"context"
@@ -170,7 +173,10 @@ func openMausBot(home string) *Agent {
 			if want == nil {
 				return nil
 			}
-			return syncJSON(path, ombInstance, func() any { return want })
+			if err := syncJSON(path, ombInstance, func() any { return want }); err != nil {
+				return err
+			}
+			return ombMoveBotsIdle(path, dir)
 		},
 		ListsModels: true,
 		Check: func() string {
@@ -197,7 +203,10 @@ func openMausBot(home string) *Agent {
 				if v == "" {
 					return ombUnwire(path)
 				}
-				return ombWire(path, dir, gateway.URL())
+				if err := ombWire(path, dir, gateway.URL()); err != nil {
+					return err
+				}
+				return ombMoveBotsIdle(path, dir)
 			},
 			Options: func(map[string]string) []Option {
 				return []Option{{Value: magpieID, Label: "magpie", Icon: "magpie", Note: "every magpie model under OpenMausBot's magpie engine; pick it for a bot"}}
@@ -519,7 +528,9 @@ const ombKeepEvery = 30 * time.Second
 
 // KeepOpenMausBotListed writes magpie's models into OpenMausBot's engine
 // again, while the gateway serves, when OpenMausBot wrote a list over
-// them (ombListStale). The model picked in it stays.
+// them (ombListStale). The model picked in it stays. It also moves the
+// bots' choices over to an OpenAI-compatible engine once OpenMausBot is
+// closed (ombBotsPending).
 func KeepOpenMausBotListed(ctx context.Context) { keepOMBListed(ctx, ombKeepEvery) }
 
 // keepOMBListed is KeepOpenMausBotListed at an interval the tests can
@@ -547,10 +558,16 @@ func keepOMBListed(ctx context.Context, every time.Duration) {
 func ombListedOnce() error {
 	home, _ := homes()
 	a := openMausBot(home)
-	if !a.Wired() || !ombListStale(a.Path, a.Dir) {
+	if !a.Wired() {
 		return nil
 	}
-	return synced(a.Sync)
+	if ombListStale(a.Path, a.Dir) {
+		return synced(a.Sync)
+	}
+	if ombBotsPending(a.Path, a.Dir) {
+		return ombMoveBotsIdle(a.Path, a.Dir)
+	}
+	return nil
 }
 
 // ombWire writes magpie's engine into OpenMausBot's config.json at path,
