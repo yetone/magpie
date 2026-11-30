@@ -1421,6 +1421,40 @@ the pack, and 2.0 to 2.2 s on a restart (shangyuan0818 on X). See
 `TestColdSessionsReadWritesOnePack`, `TestPackedCallsServeRequests` and
 `TestPackedSessionGrows`.
 
+A session deleted from the Sessions page keeps what its calls spent
+(naibo303 on Discord: agy's numbers went with its sessions). Before
+`sessions.Delete` moves a file, it reads the calls of every call source
+that is one of the session's paths or in one (`keepCallsIn` in
+[`manage.go`](../../internal/sessions/manage.go)) and keeps their numbers
+in `kept-calls/<agent>/<YYYY-MM>.json` in the config folder, each tagged
+with the trash entry; a delete that can't keep them moves nothing, and a
+move that fails takes them out again. The trash note lists the month files
+written (`kept_calls`), and Restore takes that entry's calls out of them
+once the files are back, so nothing counts twice. Delete forever and
+Empty trash keep them. Every reader of the agents' calls reads them:
+`sharedCalls` adds them to the live calls (`withKept`; so the Usage
+overview, per-agent numbers, the CSV, sync's own days and Codex's
+model/effort), and `CallSources` lists each month file as one more source,
+read by `ReadCallSource`, for the Requests page and the heatmap. A kept
+call that a live one is too (the same Claude message id, or the same
+response id, or session, time, model and tokens: `keptKey`) is left out.
+Only numbers and ids are kept (`numbersOnly`: no error text, folder or
+file path), the files are 0600 and local (neither sync nor a backup
+carries `kept-calls/`), and they are written through `lastgood.Keep` and a
+renamed temp file under a lock across magpies. A month file that doesn't
+parse reads as its `.bak`, or counts nothing when that doesn't parse
+either, and the next write copies it aside (`.bad-<time>`) before
+replacing it. A kept call is ~300 bytes, so a month of 1,000 deleted
+calls a day is ~9 MB, and a read of the last 30 days opens at most two
+files an agent; nothing is pruned by age, as Usage's All shows every day.
+A kept call has no file, so the Requests page shows it with no subagent
+and no conversation, and the Sessions page's totals, which count the
+sessions listed, don't count it. See
+[`internal/sessions/kept_calls.go`](../../internal/sessions/kept_calls.go),
+`TestDeleteKeepsWhatCallsSpent`, `TestRestoreDropsKeptCalls`,
+`TestKeptCallsHoldNoText`, `TestKeptCallsFileUnreadable`,
+`TestKeptCallsLastGood` and `TestKeptCallsAreASource`.
+
 ### Calls an app reports itself
 
 `POST /v1/magpie/usage/requests`

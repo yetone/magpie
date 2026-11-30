@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -459,6 +460,9 @@ type Trashed struct {
 	// CodexCatalog: a Codex thread's rows in the Codex app's catalog,
 	// taken out with it and put back on Restore (codex_catalog.go)
 	CodexCatalog []codexCatalogRow `json:"codex_catalog,omitempty"`
+	// KeptCalls: the month files its calls' numbers were kept in
+	// (kept_calls.go), "<agent>/<YYYY-MM>", taken out of on Restore
+	KeptCalls []string `json:"kept_calls,omitempty"`
 }
 
 // moved is one file or folder of a session moved to the trash: where it
@@ -570,6 +574,21 @@ func Delete(agent, id string) (Trashed, error) {
 	name := now.UTC().Format("20060102T150405.000000000") + "-" + id
 	dir := filepath.Join(TrashDir(), agent, name)
 	t.Key = agent + "/" + name
+	// what its calls spent stays in Usage once its files are gone: their
+	// numbers are kept before a file moves, and a delete that can't keep
+	// them moves nothing
+	kept, err := keepCallsIn(paths, t.Key)
+	if err != nil {
+		unkeepTrash(t.Key, kept)
+		undone()
+		return Trashed{}, fmt.Errorf("keeping what its calls spent: %w", err)
+	}
+	t.KeptCalls = kept
+	grokBack := undone
+	undone = func() {
+		grokBack()
+		unkeepTrash(t.Key, kept)
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "files"), 0o700); err != nil {
 		undone()
 		return Trashed{}, err
@@ -747,6 +766,23 @@ func sessionPaths(agent, id string, fs []file) []string {
 		}
 	}
 	return out
+}
+
+// keepCallsIn keeps the numbers of the calls in the call sources that are
+// paths or in them, tagged with trash, and gives the month files written.
+func keepCallsIn(paths []string, trash string) ([]string, error) {
+	var calls []Call
+	for _, f := range callSources() {
+		p := f.path
+		if i := strings.LastIndex(p, "#"); i > 0 && !slices.Contains(paths, p) && !inside(p, paths) {
+			p = p[:i] // a session's rows in a file of many (cursor_editor.go)
+		}
+		if !slices.Contains(paths, p) && !inside(p, paths) {
+			continue
+		}
+		calls = append(calls, readCalls(f).Calls...)
+	}
+	return keepCallNumbers(calls, trash)
 }
 
 func inside(p string, dirs []string) bool {
@@ -985,6 +1021,10 @@ func Restore(key string) (Trashed, error) {
 	// Grok Build's search finds it again
 	if t.Agent == "grok" {
 		grokSearchPut(grokSearchKept(dir))
+	}
+	// its files count its calls again
+	if err := unkeepTrash(t.Key, t.KeptCalls); err != nil {
+		log.Printf("sessions: restoring %s: its kept calls stay: %v", key, err)
 	}
 	os.RemoveAll(dir)
 	wslRelistNow(t.Items)

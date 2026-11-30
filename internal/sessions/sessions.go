@@ -2098,6 +2098,7 @@ func Reset() {
 	directoryCache.entries = map[string]directoryEntry{}
 	directoryCache.Unlock()
 	resetCalls()
+	forgetKeptReads()
 	droidCallers.reset()
 	grokKinds.reset()
 	wslReset()
