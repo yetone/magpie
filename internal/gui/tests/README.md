@@ -440,6 +440,16 @@ doesn't know, drawn as before; the note with the first block only; the top
 switch saved like any other. Chromium and WebKit, 1100 and 420 wide, every
 language.
 
+`plugin-agent-settings.test.cjs` checks the settings a plugin's agent
+declares (`agent.settings`, FremontDango's claude-split): the everyday ones
+in its Settings box in the plugin's order, the rest under Advanced, folded;
+the plugin's label and hint in the reader's language (zh-TW taking zh, the
+rest the plain words); a toggle and two short choices as segments showing
+the default, a four-way choice in the app's menu and a line of text; the
+default picked again posting nothing, each other pick posting /api/set; no
+native select, and every row fitting the sheet. Chromium and WebKit, 1100
+and 390 wide, in en, zh, zh-TW, ja and de, with the API faked.
+
 `plugin-move-overflow.test.cjs` checks a Plugins card that offers a
 built-in's accounts: the button is one word beside the name, as Install is
 ("Move", its title saying whose accounts and how many), on one line, and it

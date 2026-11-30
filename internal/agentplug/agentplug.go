@@ -88,6 +88,25 @@
 //	base: "~/.gemini/antigravity-cli/settings.json",
 //	launch: { env: {…}, model: "--model", args: { "--settings": "{config}" }, plain: ["remote-control", "--remote-control"] },
 //
+// settings are the agent's own settings, rows in its Settings box
+// (FremontDango's claude-split, 11-30): each a value at a key path in one
+// of the agent's own files (config, startup.config or base; config by
+// default, base with one), a toggle, a choice among options, or a line of
+// text. labels, hints and an option's labels are the same words by the
+// window's language, as a provider option's are. The value is the
+// user's: magpie never writes the default, keeps it through its own
+// writes, and leaves it when it lets go of the agent; a row folds under
+// Advanced with advanced: true.
+//
+//	settings: [
+//	  { key: "list-models", label: "Write magpie's models into the prompt",
+//	    labels: { zh: "把 magpie 的模型列表写进提示词" }, hint: "…", hints: { zh: "…" },
+//	    type: "toggle", default: false, path: "magpie.listModels" },
+//	  { key: "unlisted", label: "Models not in the list go to", type: "choice",
+//	    options: [{ value: "magpie" }, { value: "upstream", label: "Upstream", labels: { zh: "上游" } }],
+//	    default: "magpie", path: "magpie.unlisted" },
+//	]
+//
 // A module may also export own({ config, base, model }), given its config
 // file (and base) as parsed JSON ({} for none) and the model it is on
 // now, returning the agent's own models for its picker, each { value,
@@ -105,6 +124,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,7 +194,69 @@ type Desc struct {
 	WSL bool `json:"wsl"`
 	// Aliases are other names the agent is typed as
 	Aliases []string `json:"aliases"`
+	// Settings are the agent's own settings its Settings box shows, each
+	// a value in one of the agent's files
+	Settings []Setting `json:"settings"`
 }
+
+// Setting is one of an agent's own settings, as a module's
+// agent.settings says it: a row in the agent's Settings box that reads
+// and writes one value in one of the agent's files. It is the user's
+// value: magpie never writes its default, never takes it out when it
+// lets go of the agent, and puts it back after writing its own keys.
+type Setting struct {
+	// Key names the setting, as the agent's field (magpie <id> <key>)
+	Key string `json:"key"`
+	// Label and Hint are the row's words; Labels and Hints the same
+	// words in the window's other languages, by its language ("zh",
+	// "zh-TW", "ja", "de"), as a provider option's labels are
+	// (plugins#590); the plain ones are the fallback
+	Label  string            `json:"label"`
+	Labels map[string]string `json:"labels,omitempty"`
+	Hint   string            `json:"hint,omitempty"`
+	Hints  map[string]string `json:"hints,omitempty"`
+	// Type is "toggle" (true or false), "choice" (one of Options, as
+	// text) or "text" (one line)
+	Type    string          `json:"type"`
+	Options []SettingOption `json:"options,omitempty"`
+	// Default is what the agent does with nothing in the file: a bool
+	// for a toggle, an option's value for a choice, text for text
+	Default any `json:"default"`
+	// File is the agent's file the value is in: agent.config (the
+	// default), agent.startup.config or agent.base (the default with
+	// one), as the module writes it there
+	File string `json:"file"`
+	// Format is the file's, from the agent's (filled in)
+	Format string `json:"-"`
+	// Path is the value's key path in the file, Key when not said
+	Path string `json:"path"`
+	// Advanced folds the row under Advanced, for one seldom changed
+	Advanced bool `json:"advanced,omitempty"`
+}
+
+// SettingOption is one of a choice's values, as written in the file, and
+// its name in the menu (the value when not said), by language too.
+type SettingOption struct {
+	Value  string            `json:"value"`
+	Label  string            `json:"label,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// DefaultText is the default as the setting's field reads a value.
+func (s *Setting) DefaultText() string {
+	if b, ok := s.Default.(bool); ok {
+		return strconv.FormatBool(b)
+	}
+	v, _ := s.Default.(string)
+	return v
+}
+
+// settingKeys are the agent's fields of magpie's own a setting can't be.
+var settingKeys = []string{"model", "provider", "effort", "subagent"}
+
+// maxSettings is as many settings as an agent's box shows, and options
+// as many as a choice's menu does.
+const maxSettings, maxOptions = 24, 24
 
 // Launch is the environment an agent is started with, by variable, each
 // value {key}, {url} or {v1} (the gateway's), or a path under the address,
@@ -556,6 +638,119 @@ func (d *Desc) check() error {
 			return fmt.Errorf("agent.aliases %q: lower-case letters, digits, '.', '_' and '-', not its id", al)
 		}
 		d.Aliases[i] = al
+	}
+	return d.checkSettings()
+}
+
+// checkSettings fills in each setting's file, format, path and default,
+// and says what is wrong with one.
+func (d *Desc) checkSettings() error {
+	if len(d.Settings) > maxSettings {
+		return fmt.Errorf("agent.settings: %d at most", maxSettings)
+	}
+	// the keys magpie writes itself, which no setting's path may be
+	taken := map[string][]string{}
+	cfg, base := strings.TrimSpace(d.Config), d.Base
+	taken[cfg] = append([]string{d.Model}, d.Merge...)
+	if st := d.Startup; st != nil {
+		taken[strings.TrimSpace(st.Config)] = append([]string{st.Model}, slices.Collect(maps.Keys(st.Keys))...)
+	}
+	seen := map[string]bool{}
+	for i := range d.Settings {
+		s := &d.Settings[i]
+		s.Key, s.Path, s.File = strings.TrimSpace(s.Key), strings.TrimSpace(s.Path), strings.TrimSpace(s.File)
+		s.Label, s.Hint = strings.TrimSpace(s.Label), strings.TrimSpace(s.Hint)
+		s.Type = strings.ToLower(strings.TrimSpace(s.Type))
+		at := fmt.Sprintf("agent.settings %q", s.Key)
+		switch {
+		case !idOK.MatchString(s.Key):
+			return fmt.Errorf("%s: a key of lower-case letters, digits, '.', '_' and '-'", at)
+		case slices.Contains(settingKeys, s.Key):
+			return fmt.Errorf("%s: a key of magpie's own (%s)", at, strings.Join(settingKeys, ", "))
+		case seen[s.Key]:
+			return fmt.Errorf("%s: two settings have this key", at)
+		case strings.TrimSpace(s.Label) == "":
+			return fmt.Errorf("%s: say its label", at)
+		}
+		seen[s.Key] = true
+		if s.Path == "" {
+			s.Path = s.Key
+		}
+		switch s.File {
+		case "":
+			s.File = cfg
+			if base != "" {
+				s.File = base
+			}
+		case cfg, base:
+		default:
+			if d.Startup == nil || s.File != strings.TrimSpace(d.Startup.Config) {
+				return fmt.Errorf("%s: file %q is none of the agent's files (agent.config, agent.startup.config, agent.base)", at, s.File)
+			}
+		}
+		switch {
+		case base != "" && s.File == cfg:
+			return fmt.Errorf("%s: agent.config is magpie's own file with agent.base, taken out when magpie lets go of the agent: say agent.base", at)
+		case s.File == base:
+			s.Format = d.Format
+		case s.File == cfg:
+			s.Format = d.Format
+		default:
+			s.Format = d.Startup.Format
+		}
+		for _, k := range taken[s.File] {
+			if k != "" && (s.Path == k || strings.HasPrefix(s.Path, k+".") || strings.HasPrefix(k, s.Path+".")) {
+				return fmt.Errorf("%s: path %q is where magpie writes %q", at, s.Path, k)
+			}
+		}
+		for _, o := range d.Settings[:i] {
+			if o.File == s.File && (o.Path == s.Path || strings.HasPrefix(s.Path, o.Path+".") || strings.HasPrefix(o.Path, s.Path+".")) {
+				return fmt.Errorf("%s: path %q is %q's", at, s.Path, o.Key)
+			}
+		}
+		if s.Format == "env" && !envOK.MatchString(s.Path) {
+			return fmt.Errorf("%s: path %q: a variable's name", at, s.Path)
+		}
+		switch s.Type {
+		case "toggle":
+			if s.Default == nil {
+				s.Default = false
+			}
+			if _, ok := s.Default.(bool); !ok || len(s.Options) > 0 {
+				return fmt.Errorf("%s: a toggle's default is true or false, and it has no options", at)
+			}
+		case "choice":
+			if len(s.Options) < 2 || len(s.Options) > maxOptions {
+				return fmt.Errorf("%s: a choice has 2 to %d options", at, maxOptions)
+			}
+			vals := map[string]bool{}
+			for j := range s.Options {
+				o := &s.Options[j]
+				o.Value, o.Label = strings.TrimSpace(o.Value), strings.TrimSpace(o.Label)
+				if o.Label == "" {
+					o.Label = o.Value
+				}
+				if o.Value == "" || vals[o.Value] || strings.ContainsAny(o.Value, "\r\n") {
+					return fmt.Errorf("%s: each option has a value of its own, on one line", at)
+				}
+				vals[o.Value] = true
+			}
+			if s.Default == nil {
+				s.Default = s.Options[0].Value
+			}
+			if v, ok := s.Default.(string); !ok || !vals[v] {
+				return fmt.Errorf("%s: a choice's default is one of its options' values", at)
+			}
+		case "text":
+			if s.Default == nil {
+				s.Default = ""
+			}
+			if v, ok := s.Default.(string); !ok || strings.ContainsAny(v, "\r\n") || len(s.Options) > 0 {
+				return fmt.Errorf("%s: a text's default is one line of text, and it has no options", at)
+			}
+		default:
+			return fmt.Errorf("%s: type %q: toggle, choice or text", at, s.Type)
+		}
 	}
 	return nil
 }

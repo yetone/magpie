@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -149,9 +150,19 @@ func fieldsOf(a *agent.Agent, vals map[string]string, own bool) []fieldJSON {
 			opts = []agent.Option{}
 		}
 		out = append(out, fieldJSON{Key: f.Key, Label: f.Label, Value: vals[f.Key], Options: opts,
-			Unserved: unservedIn(opts, i == 0 && !own, unserved)})
+			Unserved: unservedIn(opts, i == 0 && !own, unserved), Setting: settingOf(f.Setting)})
 	}
 	return out
+}
+
+// settingOf is a plugin agent's setting as its row is drawn, nil for any
+// other field.
+func settingOf(s *agentplug.Setting) *settingJSON {
+	if s == nil {
+		return nil
+	}
+	return &settingJSON{Type: s.Type, Label: s.Label, Labels: s.Labels, Hint: s.Hint, Hints: s.Hints, Default: s.DefaultText(),
+		Advanced: s.Advanced, File: s.File, Path: s.Path, Options: s.Options}
 }
 
 // unservedIn are the user's routing groups a field's picker shows, not to

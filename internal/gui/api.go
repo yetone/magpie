@@ -31,6 +31,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/agentplug"
 	"github.com/yetone/magpie/internal/applog"
 	"github.com/yetone/magpie/internal/autostart"
 	"github.com/yetone/magpie/internal/bark"
@@ -196,6 +197,25 @@ type fieldJSON struct {
 	// groups doesn't, each with why (provider.UnservedGroups): its
 	// picker shows them, not to be picked
 	Unserved []unservedJSON `json:"unserved,omitempty"`
+	// Setting is a plugin agent's own setting's row (agent.Field.Setting)
+	Setting *settingJSON `json:"setting,omitempty"`
+}
+
+// settingJSON is how the Settings box draws a plugin agent's own setting:
+// its words as the plugin gives them, by language too, its kind, its
+// default as the field's value is written, the file and key path it is in,
+// and its options.
+type settingJSON struct {
+	Type     string                    `json:"type"`
+	Label    string                    `json:"label"`
+	Labels   map[string]string         `json:"labels,omitempty"`
+	Hint     string                    `json:"hint,omitempty"`
+	Hints    map[string]string         `json:"hints,omitempty"`
+	Default  string                    `json:"default"`
+	Advanced bool                      `json:"advanced,omitempty"`
+	File     string                    `json:"file"`
+	Path     string                    `json:"path"`
+	Options  []agentplug.SettingOption `json:"options,omitempty"`
 }
 
 // unservedJSON is a routing group a model field doesn't offer: its value
