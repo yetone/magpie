@@ -16,7 +16,7 @@ const { I18N } = require("./strings.cjs").strings();
 const EMBED = "Embedding models", RERANK = "Rerank models";
 const say = (lang, k) => lang === "en" ? k : I18N[lang][k];
 
-const relay = { id: "sf", name: "Silicon Relay", icon: "openai", models: [{ id: "deepseek-ai/DeepSeek-V3" }], agents: [], key: { set: true, masked: "sk-…ab12" }, chat: "http://sf.test/v1", embedIds: ["BAAI/bge-m3", "Qwen/Qwen3-Embedding-8B"], rerankIds: ["BAAI/bge-reranker-v2-m3"] };
+const relay = { id: "sf", name: "Silicon Relay", icon: "openai", models: [{ id: "deepseek-ai/DeepSeek-V3" }], agents: [], key: { set: true, masked: "sk-…ab12" }, chat: "http://sf.test/v1", embedIds: ["BAAI/bge-m3", "Qwen/Qwen3-Embedding-8B"], rerankIds: ["BAAI/bge-reranker-v2-m3"], apiModels: true };
 const plain = { id: "plain", name: "Plain Relay", icon: "openai", models: [{ id: "gpt-5.5" }], agents: [], key: { set: true, masked: "sk-…cd34" }, chat: "http://plain.test/v1" };
 
 function server(lang) {
@@ -71,7 +71,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
         assert.deepEqual(over, []);
 
-        await page.goto("http://magpie.test/?view=providers");
+        // Close the first editor before opening the next one so background
+        // provider requests are not cancelled by a second page navigation
+        await page.locator(".editor .bar .ed-cancel").click();
+        await page.locator(".editor").waitFor({ state: "hidden" });
         await page.locator(".row.provider", { hasText: "Plain Relay" }).first().click();
         await page.locator(".editor .ehead b", { hasText: "Plain Relay" }).waitFor();
         assert.equal(await chipsUnder(page, say(lang, EMBED)), null);

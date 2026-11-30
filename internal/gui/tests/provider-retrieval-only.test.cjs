@@ -23,7 +23,7 @@ const EMBED = "Embedding models", RERANK = "Rerank models";
 const ON = "Call them on {path}", ON_AS = "Call them on {path}, e.g. as {model}";
 const say = (lang, k, v = {}) => (lang === "en" ? k : I18N[lang][k]).replace(/\{(\w+)\}/g, (_, n) => v[n]);
 const EMBED_IDS = ["voyage-4-large", "voyage-4"], RERANK_IDS = ["rerank-2.5"];
-const ids = (on) => on ? { embedIds: EMBED_IDS, rerankIds: RERANK_IDS } : {};
+const ids = (on) => on ? { embedIds: EMBED_IDS, rerankIds: RERANK_IDS, apiModels: true } : {};
 
 const relay = (retrieval) => ({ id: "relay", name: "Embed Relay", icon: "openai", models: [], agents: [], key: { set: true, masked: "sk-…ab12" }, chat: "http://embed.test/v1", ...(retrieval ? { retrieval, ...ids(1) } : {}) });
 

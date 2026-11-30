@@ -564,6 +564,14 @@ type providerJSON struct {
 	// them, so they aren't among Models (@rfiacne on X couldn't find them)
 	EmbedIDs  []string `json:"embedIds,omitempty"`
 	RerankIDs []string `json:"rerankIds,omitempty"`
+	// Models made for the two audio APIs, apart from chat models that
+	// take audio: read-only rows, like the embedding and rerank models
+	TranscribeIDs []string          `json:"transcribeIds,omitempty"`
+	SpeechIDs     []string          `json:"speechIds,omitempty"`
+	AudioNames    map[string]string `json:"audioNames,omitempty"`
+	// whether it has any of those four kinds: the core's one test for
+	// drawing their rows (retrievalRows), which costs it no room
+	APIModels bool `json:"apiModels,omitempty"`
 	// its video models (gateway.Videomakers), listed apart in its editor
 	// as its image models are, and those unticked there
 	// (provider.HiddenVideomakers)
@@ -1546,6 +1554,20 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	for _, m := range gateway.RetrievalModels(p, catalog.ServesRerank) {
 		out.RerankIDs = append(out.RerankIDs, m.ID)
 	}
+	for _, m := range p.AudioModelsWithAvailable(ls.Available) {
+		if m.Serves == catalog.ServesTranscription {
+			out.TranscribeIDs = append(out.TranscribeIDs, m.ID)
+		} else {
+			out.SpeechIDs = append(out.SpeechIDs, m.ID)
+		}
+		if m.Name != "" && m.Name != m.ID {
+			if out.AudioNames == nil {
+				out.AudioNames = map[string]string{}
+			}
+			out.AudioNames[m.ID] = m.Name
+		}
+	}
+	out.APIModels = len(out.EmbedIDs)+len(out.RerankIDs)+len(out.TranscribeIDs)+len(out.SpeechIDs) > 0
 	if len(out.Models) == 0 {
 		// a vendor of embedding and rerank models alone (heatonz)
 		out.Retrieval = len(out.EmbedIDs) + len(out.RerankIDs)
@@ -3676,16 +3698,20 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// on /v1/embeddings and /v1/rerank as listed (heatonz), and
 			// the form lists them by kind, as a saved provider's editor
 			// does (solider1394 on X: a count alone read as no models)
-			var embed, rerank []string
+			var embed, rerank, transcribe, speech []string
 			for _, m := range all {
 				switch m.Serves {
 				case catalog.ServesEmbedding:
 					embed = append(embed, m.ID)
 				case catalog.ServesRerank:
 					rerank = append(rerank, m.ID)
+				case catalog.ServesTranscription:
+					transcribe = append(transcribe, m.ID)
+				case catalog.ServesSpeech:
+					speech = append(speech, m.ID)
 				}
 			}
-			writeJSON(rw, map[string]any{"models": out, "embedIds": embed, "rerankIds": rerank})
+			writeJSON(rw, map[string]any{"models": out, "embedIds": embed, "rerankIds": rerank, "transcribeIds": transcribe, "speechIds": speech, "apiModels": len(embed)+len(rerank)+len(transcribe)+len(speech) > 0})
 			return
 		case "models":
 			p, err := provider.Find(in.ID)

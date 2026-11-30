@@ -180,7 +180,19 @@ gets every kind; a remote magpie asks by its headers, not `?kind=`, so
 its list is unchanged (@rfiacne on X;
 `TestAddedProvidersRetrievalModelsListed`). A provider's editor lists the
 same models read only, as Embedding models and Rerank models
-(`embedIds`/`rerankIds`, `retrievalRows` in app.js). Decision
+(`embedIds`/`rerankIds`, `retrievalRows` in app.js), and its models for
+`/v1/audio/transcriptions` and `/v1/audio/speech` as Speech to text and
+Text to speech, by their local ids and names (`transcribeIds`/`speechIds`,
+`audioNames`; `provider.AudioModels`: the user's own models, a plugin's
+list, the vendor's and the preset's, judged by the vendor's id a local one
+stands for; #8073), the add form's Fetch models too. The server says
+whether there is any of the four (`apiModels`), the one field
+`retrievalRows` asks before it imports retrievalrows.js. A gateway key's model
+picker (`/api/caller-keys/models`) offers the audio, embedding and rerank
+models of a provider that is on, as it does its image and video models,
+since those APIs hold a key to its models (`modelAllowed`); one that is
+off is left out (`TestProviderInfoListsAudioModels`,
+`TestCallerKeyModelsOfferAPIModels`, `provider-audio-models.test.cjs`). Decision
 entries pass through `keyAllowed`, including model and account restrictions.
 [`catalog/live.go`](../../internal/catalog/live.go) keeps each kind and all
 models the remote already exposed, including retrieval models. The shared

@@ -190,6 +190,20 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			var media []catalog.Model
 			media = append(media, gateway.Drawers(p)...)
 			media = append(media, gateway.Videomakers(p)...)
+			// and the audio, embedding and rerank models, which a held key
+			// is held to as well (#8073; modelAllowed): a model that is off
+			// is left out
+			if !p.DecideOnly() && !p.ServesNone() {
+				disabled := provider.DisabledPattern()
+				ms := p.AudioModels()
+				ms = append(ms, gateway.RetrievalModels(p, catalog.ServesEmbedding)...)
+				ms = append(ms, gateway.RetrievalModels(p, catalog.ServesRerank)...)
+				for _, m := range ms {
+					if disabled(p.ID, m.ID) == "" {
+						media = append(media, m)
+					}
+				}
+			}
 			for _, e := range media {
 				id := p.ID + "/" + e.ID
 				if slices.ContainsFunc(out, func(m keyModelJSON) bool { return strings.EqualFold(m.ID, id) }) {
