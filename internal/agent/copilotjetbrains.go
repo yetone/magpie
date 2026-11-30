@@ -103,8 +103,15 @@ func copilotJBInstalled(home string) bool {
 			base = filepath.Join(home, ".local", "share")
 		}
 	}
-	for _, vendor := range []string{"JetBrains", "Google"} {
-		ms, _ := filepath.Glob(filepath.Join(base, vendor, "*", sub, copilotJBPlugin))
+	// JetBrains' folder holds JetBrains' own products alone. Google's holds
+	// other apps too (Chrome's profiles, on a Mac), and a glob of every
+	// folder there opens each: an open of Google/Chrome that macOS never
+	// answered held this, and the Library tab with it (tburman, #8245). So
+	// Android Studio's folders alone are opened there:
+	// AndroidStudio<version>, and AndroidStudioPreview<version> for an RC or
+	// a Canary (developer.android.com/studio/troubleshoot, Directories).
+	for _, ide := range []string{filepath.Join("JetBrains", "*"), filepath.Join("Google", "AndroidStudio*")} {
+		ms, _ := filepath.Glob(filepath.Join(base, ide, sub, copilotJBPlugin))
 		for _, m := range ms {
 			if isDir(m) {
 				return true

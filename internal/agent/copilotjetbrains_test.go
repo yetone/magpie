@@ -302,3 +302,31 @@ func TestCopilotJetBrainsDetected(t *testing.T) {
 		t.Fatal("not found with the plugin installed")
 	}
 }
+
+// Android Studio keeps its plugins under Google's folder, in
+// AndroidStudio<version>, or AndroidStudioPreview<version> for an RC or a
+// Canary: the plugin installed in either is found.
+func TestCopilotJetBrainsDetectedInAndroidStudio(t *testing.T) {
+	for _, product := range []string{"AndroidStudio2025.1", "AndroidStudioPreview2025.2"} {
+		home := t.TempDir()
+		t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+		t.Setenv("XDG_DATA_HOME", "")
+		var ide string
+		switch runtime.GOOS {
+		case "darwin":
+			ide = filepath.Join(home, "Library", "Application Support", "Google", product, "plugins")
+		case "windows":
+			ide = filepath.Join(home, "AppData", "Roaming", "Google", product, "plugins")
+		default:
+			ide = filepath.Join(home, ".local", "share", "Google", product)
+		}
+		os.MkdirAll(ide, 0o755)
+		if copilotJBInstalled(home) {
+			t.Errorf("%s: found without the plugin", product)
+		}
+		os.MkdirAll(filepath.Join(ide, copilotJBPlugin), 0o755)
+		if !copilotJBInstalled(home) {
+			t.Errorf("%s: not found with the plugin installed", product)
+		}
+	}
+}
