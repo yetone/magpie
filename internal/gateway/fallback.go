@@ -4091,8 +4091,9 @@ func (h *holdWriter) keepQueued() func() {
 // with no first content and nothing of it sent to the agent: the stream
 // held, or no reply begun at all. And it keeps the agent of a stream alive
 // while the vendor says nothing (keepQuiet), a vendor that says nothing
-// running no scan. The returned func ends the watch, and returns once it
-// has.
+// running no scan of its own: watch runs it (onClock), for a held
+// stream's limits to pass on time. The returned func ends the watch, and
+// returns once it has.
 func (h *holdWriter) watch() func() {
 	first := h.firstWait > 0 && h.stop != nil
 	if !first && !h.streams {
@@ -4134,6 +4135,7 @@ func (h *holdWriter) watch() func() {
 				if time.Since(began) >= keepHeldAfter || h.alive != nil && h.alive.sent {
 					h.keepQuiet()
 				}
+				h.onClock()
 				h.mu.Unlock()
 			case <-deadline:
 				deadline = nil
@@ -4157,6 +4159,24 @@ func (h *holdWriter) watch() func() {
 		close(done)
 		<-over
 	}
+}
+
+// onClock reads a held stream's limits (scan: holdThinking, holdBuffered,
+// holdLead, holdLongest, holdMost, agentQuietMost) on watch's tick, not
+// only on the vendor's next write. A Gemini model that thought and then
+// went quiet was held past holdThinking with nothing sent, as a Gemini
+// stream takes no keepalive, until the agent's own idle timeout ended the
+// request (499) and it asked again (#8358, MiniMax Code on a group of
+// gemini-4-carbon). Only what is held already is let through, as the next
+// write would have let it through: a stream with nothing held yet is left
+// for its first event to decide, an error in it still going to the next
+// candidate; one that ended, failed, was let go or handed over is the
+// gateway's to settle.
+func (h *holdWriter) onClock() {
+	if !h.stream || h.passing || h.whole || h.held.Len() == 0 || h.failure != 0 || h.ended || h.handedOver || h.slow || h.stuck != "" || h.looped != "" || h.relooped || h.ctx != nil && h.ctx.Err() != nil {
+		return
+	}
+	h.scan()
 }
 
 // keepQuiet keeps the agent of a stream alive with SSE comments while the
