@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // codexRefreshProxy is a proxy that answers ChatGPT's token refresh
@@ -193,5 +195,148 @@ func TestImportNewAccountThroughTheSubscriptionsProxy(t *testing.T) {
 	}
 	if ls := savedByWorkspace(t, "ws-b"); len(ls) != 1 || !ls[0].On {
 		t.Fatalf("kept %+v", ls)
+	}
+}
+
+// codexImportSetup keeps a@example.com's Plus seat (off) and Team seat
+// (on) in magpie, each with its own proxy, and the refresh answered only
+// through those (the network unreachable). It gives the seats' names and
+// what each proxy was asked.
+func codexImportSetup(t *testing.T) (plus, team string, plusSaw, teamSaw, dialed func() []string) {
+	t.Helper()
+	home := claudeHome(t)
+	dialed = dialsOut(t)
+	plusProxy, plusSaw := codexRefreshProxy(t)
+	teamProxy, teamSaw := codexRefreshProxy(t)
+	old := codexTokenURL
+	t.Cleanup(func() { codexTokenURL = old })
+	codexTokenURL = "http://auth.openai.invalid/oauth/token"
+	codexSignIn(t, home, "live@example.com", "r-live")
+	savedCodexLogins(t,
+		savedCodex(t, "a@example.com", "ws-plus", "r-a@ws-plus", false),
+		savedCodex(t, "a@example.com", "ws-team", "r-a@ws-team", true))
+	plus, team = savedByWorkspace(t, "ws-plus")[0].User, savedByWorkspace(t, "ws-team")[0].User
+	setProxies(t, "codex", "", map[string]string{accountKey(plus): plusProxy.URL, accountKey(team): teamProxy.URL})
+	return plus, team, plusSaw, teamSaw, dialed
+}
+
+func codexRefreshOf(t *testing.T, ws string) string {
+	t.Helper()
+	ls := savedByWorkspace(t, ws)
+	if len(ls) != 1 {
+		t.Fatalf("%d records for %s", len(ls), ws)
+	}
+	var a codexAuth
+	_ = json.Unmarshal(ls[0].Auth, &a)
+	return a.Tokens.RefreshToken
+}
+
+// xjdata on X: an import told which account it updates (email and
+// workspace) updates that one only. A sign-in to another, the same
+// email's other seat included, or to an account magpie doesn't have, is
+// rejected before ChatGPT is asked anything, so the tool's sign-in is
+// left working; nothing is added.
+func TestImportTargetUpdatesThatAccountOnly(t *testing.T) {
+	plus, _, plusSaw, teamSaw, dialed := codexImportSetup(t)
+	target := &ImportTarget{Email: "A@example.com", Workspace: "ws-plus"}
+	files := []string{
+		codexAuthFile("a@example.com", "ws-team", "r-a@ws-team#2"),
+		codexAuthFile("b@example.com", "ws-b", "r-b@ws-b#1"),
+		`{"tokens":{"refresh_token":"r-a@ws-plus#3","access_token":"x"}}`,
+		codexAuthFile("a@example.com", "ws-plus", "r-a@ws-plus#2"),
+	}
+	rs, err := ImportLoginsWith(context.Background(), "codex", files, ImportOptions{Target: target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := importStatuses(rs); got != "a@example.com:rejected,b@example.com:rejected,#3:rejected,"+plus+":updated" {
+		t.Fatalf("results %s %+v", got, rs)
+	}
+	if !strings.Contains(rs[0].Error, "ws-team") || !strings.Contains(rs[2].Error, "doesn't say") {
+		t.Fatalf("reasons %q %q", rs[0].Error, rs[2].Error)
+	}
+	if got, other, d := plusSaw(), teamSaw(), dialed(); len(got) != 1 || len(other) != 0 || len(d) != 0 {
+		t.Fatalf("asked through the Plus proxy %q, the Team one %q, direct %q", got, other, d)
+	}
+	if codexRefreshOf(t, "ws-plus") != "n-a@ws-plus" || codexRefreshOf(t, "ws-team") != "r-a@ws-team" || len(savedByWorkspace(t, "ws-b")) != 0 {
+		t.Fatal("not only the target was updated")
+	}
+
+	// a target magpie has no account for: nothing is added
+	rs, err = ImportLoginsWith(context.Background(), "codex", []string{codexAuthFile("b@example.com", "ws-b", "r-b@ws-b#1")},
+		ImportOptions{Target: &ImportTarget{Email: "b@example.com", Workspace: "ws-b"}})
+	if err != nil || importStatuses(rs) != "b@example.com:rejected" || !strings.Contains(rs[0].Error, "no ChatGPT account") {
+		t.Fatalf("%+v %v", rs, err)
+	}
+	if len(savedByWorkspace(t, "ws-b")) != 0 || len(plusSaw()) != 1 {
+		t.Fatal("an account magpie didn't have was added, or ChatGPT asked")
+	}
+
+	for _, bad := range []ImportTarget{{Email: "a@example.com"}, {Workspace: "ws-plus"}} {
+		if _, err := ImportLoginsWith(context.Background(), "codex", files[3:], ImportOptions{Target: &bad}); err == nil {
+			t.Fatalf("target %+v taken", bad)
+		}
+	}
+}
+
+// What ChatGPT says the renewed sign-in is decides, over what the file
+// said: a file claiming the target whose refresh token is another
+// account's is rejected and kept nowhere.
+func TestImportTargetCheckedAfterTheRefresh(t *testing.T) {
+	plus, _, plusSaw, _, _ := codexImportSetup(t)
+	f := codexAuthFile("a@example.com", "ws-plus", "r-a@ws-other#1")
+	rs, err := ImportLoginsWith(context.Background(), "codex", []string{f}, ImportOptions{Target: &ImportTarget{Email: "a@example.com", Workspace: "ws-plus"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 || rs[0].Status != "rejected" || !strings.Contains(rs[0].Error, "ws-other") || len(plusSaw()) != 1 {
+		t.Fatalf("%+v", rs)
+	}
+	if codexRefreshOf(t, "ws-plus") != "r-a@ws-plus" || len(savedByWorkspace(t, "ws-other")) != 0 {
+		t.Fatalf("kept the sign-in that isn't %s", plus)
+	}
+}
+
+// An import's own proxy is the one its refresh goes through, over the
+// account's, and is kept nowhere: not as the account's, the
+// subscription's or the global proxy.
+func TestImportProxyIsThisImportsOnly(t *testing.T) {
+	plus, team, plusSaw, teamSaw, dialed := codexImportSetup(t)
+	mine, mineSaw := codexRefreshProxy(t)
+	before := settings.Load().Proxy
+	p := " " + mine.URL + " "
+	rs, err := ImportLoginsWith(context.Background(), "codex", []string{codexAuthFile("a@example.com", "ws-plus", "r-a@ws-plus#2")}, ImportOptions{Proxy: &p})
+	if err != nil || importStatuses(rs) != plus+":updated" {
+		t.Fatalf("%+v %v", rs, err)
+	}
+	if got, a, b, d := mineSaw(), plusSaw(), teamSaw(), dialed(); len(got) != 1 || len(a)+len(b)+len(d) != 0 {
+		t.Fatalf("this import's proxy saw %q; the account's %q, the other's %q, direct %q", got, a, b, d)
+	}
+	if ps, _ := storedPicks("codex"); ps.Proxy != "" || len(ps.AccountProxies) != 2 || strings.Contains(ps.AccountProxies[accountKey(plus)]+ps.AccountProxies[accountKey(team)], mine.URL) {
+		t.Fatalf("the import's proxy was kept: %+v", ps)
+	}
+	if settings.Load().Proxy != before {
+		t.Fatal("the global proxy changed")
+	}
+	bad := "ftp://nowhere"
+	if _, err := ImportLoginsWith(context.Background(), "codex", []string{codexAuthFile("a@example.com", "ws-plus", "r-a@ws-plus#3")}, ImportOptions{Proxy: &bad}); err == nil || len(mineSaw()) != 1 {
+		t.Fatalf("a proxy magpie can't use was taken: %v", err)
+	}
+}
+
+// A Claude target is the account's email and organization: of cswap's
+// two accounts only the Team seat's is let through.
+func TestImportTargetClaude(t *testing.T) {
+	claudeHome(t)
+	b, err := os.ReadFile("testdata/cswap_0.29.0_export.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportLogins(context.Background(), "claude", []string{string(b)}); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := ImportLoginsWith(context.Background(), "claude", []string{string(b)}, ImportOptions{Target: &ImportTarget{Email: "team@x.com", Workspace: "org-acme"}})
+	if err != nil || importStatuses(rs) != "max@x.com:rejected,team@x.com:exists" {
+		t.Fatalf("%+v %v", rs, err)
 	}
 }

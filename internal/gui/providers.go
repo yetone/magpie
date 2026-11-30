@@ -4016,9 +4016,18 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// ChatGPT accounts kept with the file's access token only,
 			// never renewed (EastonXvii on X)
 			AccessOnly bool
+			// for an outside tool that signed an account in again
+			// (xjdata on X): the proxy this import's requests go through,
+			// kept nowhere, and the one account it may update
+			Proxy  *string
+			Target *provider.ImportTarget
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
 			fail(rw, err)
+			return
+		}
+		if (in.Proxy != nil || in.Target != nil) && in.Agent != "codex" && in.Agent != "claude" {
+			fail(rw, fmt.Errorf("a proxy or target is taken for ChatGPT and Claude accounts only, not %s", in.Agent))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
@@ -4027,11 +4036,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		if in.Agent == "codex" || in.Agent == "claude" {
 			// ChatGPT and Claude sign-ins: CLIProxyAPI's auth files, Codex
 			// CLI's auth.json, Claude Code's .credentials.json
-			imp = provider.ImportLogins
-			if in.AccessOnly && in.Agent == "codex" {
-				imp = func(ctx context.Context, _ string, files []string) ([]provider.ImportedAccount, error) {
-					return provider.ImportCodexAccessOnly(ctx, files)
-				}
+			imp = func(ctx context.Context, agent string, files []string) ([]provider.ImportedAccount, error) {
+				return provider.ImportLoginsWith(ctx, agent, files, provider.ImportOptions{
+					AccessOnly: in.AccessOnly && agent == "codex", Proxy: in.Proxy, Target: in.Target})
 			}
 		} else if in.Agent == "factory" {
 			// Factory API keys (fk-…), as droid takes FACTORY_API_KEY (#506)
@@ -4047,6 +4054,10 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		// in the sign-in's Callback URL field, finishes that sign-in: it is
 		// no account file, and never goes to the vendor as a token
 		res, rest := provider.PastedSignIns(in.Files)
+		if in.Target != nil {
+			// a targeted import takes account files only
+			res, rest = nil, in.Files
+		}
 		if len(rest) > 0 {
 			more, err := imp(ctx, in.Agent, rest)
 			if err != nil && len(res) == 0 {

@@ -632,7 +632,7 @@ func addAccount(agentID string) error {
 }
 
 // importUsage is how `magpie accounts import` is run.
-const importUsage = "usage: magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes]"
+const importUsage = "usage: magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts import <codex|claude> <file>... [--proxy <proxy>] [--email <email> --workspace <workspace>] [--yes]"
 
 // importAccounts: `magpie accounts import <agent> <file>... [--yes]` brings
 // in accounts from other tools' files, as the window's "Import accounts from
@@ -647,7 +647,32 @@ const importUsage = "usage: magpie accounts import <codex|claude|antigravity|fac
 func importAccounts(args []string) error {
 	yes, accessOnly := false, false
 	var rest []string
-	for _, a := range args {
+	// --proxy: this import's alone (xjdata on X); --email and
+	// --workspace: the one account it may update
+	var proxy, email, workspace *string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		flag, val, inline := strings.Cut(a, "=")
+		var to **string
+		switch flag {
+		case "--proxy":
+			to = &proxy
+		case "--email":
+			to = &email
+		case "--workspace":
+			to = &workspace
+		}
+		if to != nil {
+			if !inline {
+				if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
+					return fmt.Errorf("%s needs a value\n%s", flag, importUsage)
+				}
+				i++
+				val = args[i]
+			}
+			*to = &val
+			continue
+		}
 		switch a {
 		case "--yes", "-y":
 			yes = true
@@ -659,6 +684,13 @@ func importAccounts(args []string) error {
 	}
 	if len(rest) < 2 {
 		return fmt.Errorf("%s", importUsage)
+	}
+	var target *provider.ImportTarget
+	if email != nil || workspace != nil {
+		if email == nil || workspace == nil {
+			return fmt.Errorf("--email and --workspace name the account to update together\n%s", importUsage)
+		}
+		target = &provider.ImportTarget{Email: *email, Workspace: *workspace}
 	}
 	var id string
 	switch strings.ToLower(rest[0]) {
@@ -681,6 +713,9 @@ func importAccounts(args []string) error {
 	}
 	if accessOnly && id != "codex" {
 		return fmt.Errorf("only ChatGPT accounts can be kept access token only\n%s", importUsage)
+	}
+	if (proxy != nil || target != nil) && id != "codex" && id != "claude" {
+		return fmt.Errorf("--proxy, --email and --workspace are for codex and claude only\n%s", importUsage)
 	}
 	paths := rest[1:]
 	files := make([]string, len(paths))
@@ -743,11 +778,7 @@ func importAccounts(args []string) error {
 	var err error
 	switch id {
 	case "codex", "claude":
-		if accessOnly {
-			res, err = provider.ImportCodexAccessOnly(ctx, files)
-			break
-		}
-		res, err = provider.ImportLogins(ctx, id, files)
+		res, err = provider.ImportLoginsWith(ctx, id, files, provider.ImportOptions{AccessOnly: accessOnly, Proxy: proxy, Target: target})
 	case "antigravity":
 		res, err = provider.ImportGoogleAccounts(ctx, id, files)
 	default:

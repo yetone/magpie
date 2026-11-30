@@ -2754,10 +2754,23 @@ checks it and makes magpie its only holder: the tool the file came from
 (Codex on another computer, codexbar, Cockpit Tools, CLIProxyAPI) is
 signed out of that account and has to sign in again. A backup carries no
 sign-in, so this is also how accounts move to a new computer: import the
-file from the old one there. The files are only read. An account
-magpie has already is left as it is, two Team seats of one email stay two
-accounts, and an entry with only an access token (a ChatGPT web session)
-is refused, since it would stop working within days with nothing to renew
+file from the old one there. The files are only read. A sign-in magpie
+has already is left as it is; a new sign-in to an account magpie has
+updates that account in place, on or off and with its proxy as you left
+them, and its refresh goes through that account's proxy (else the
+subscription's). Two Team seats of one email stay two accounts. A tool
+that signs an account in again for you can name it: `--email <email>
+--workspace <workspace>` (the ChatGPT workspace, `tokens.account_id`; a
+Claude organization's uuid) updates that account only, and a file for any
+other account, or one that doesn't say whose it is, is rejected before
+the vendor is asked anything; nothing is added. `--proxy <proxy>` sends
+this import's refresh through that proxy (`direct`, an address such as
+`socks5://127.0.0.1:1080`, or a saved proxy as `@<id>`) without keeping it anywhere. The window's route takes
+the same as JSON, `POST /api/signin/import` with `{"agent": "codex",
+"files": [...], "proxy": "...", "target": {"email": "...", "workspace":
+"..."}}`, and answers each entry `added`, `updated`, `exists`, `rejected`
+or `failed`, with why. An entry with only an access token (a ChatGPT
+web session) is refused, since it would stop working within days with nothing to renew
 it. For Claude it takes Claude Code's `.credentials.json`, CLIProxyAPI's
 auth files and claude-swap's export (`cswap --export <file>`, format 1;
 an encrypted one is decrypted first, and an API-key account is added as a
