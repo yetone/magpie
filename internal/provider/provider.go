@@ -1156,6 +1156,17 @@ func (p Provider) clone() Provider {
 		}
 		p.AccountModels = m
 	}
+	p.RateWindows = slices.Clone(p.RateWindows)
+	p.Addresses = slices.Clone(p.Addresses)
+	p.HiddenDrawers = slices.Clone(p.HiddenDrawers)
+	p.HiddenVideomakers = slices.Clone(p.HiddenVideomakers)
+	if p.Resolve != nil {
+		m := make(map[string][]string, len(p.Resolve))
+		for k, v := range p.Resolve {
+			m[k] = slices.Clone(v)
+		}
+		p.Resolve = m
+	}
 	if p.MaxConcurrency != nil {
 		v := *p.MaxConcurrency
 		p.MaxConcurrency = &v
@@ -1186,8 +1197,10 @@ var AllBuiltAt atomic.Int64
 func allProviders() []Provider {
 	AllBuilt.Add(1)
 	AllBuiltAt.Store(time.Now().UnixNano())
-	f := load()
-	out, picks := ownOf(f)
+	own := ownStored()
+	// the kept list is every build's: a list of this build's own, which
+	// the accounts are added to and ordered
+	out, picks := slices.Clone(own.own), own.picks
 	for _, a := range Accounts() {
 		if _, taken := find(out, a.ID); taken || picks[a.ID].Hidden {
 			continue
@@ -1201,7 +1214,41 @@ func allProviders() []Provider {
 		}
 		out = append(out, a)
 	}
-	return ordered(out, f.Order)
+	return ordered(out, own.order)
+}
+
+// ownFile is providers.json's own providers, normalized, the picks it
+// keeps for signed-in accounts, and its order.
+type ownFile struct {
+	own   []Provider
+	picks map[string]Provider
+	order []string
+}
+
+// ownStored is ownOf the file, parsed and normalized once until the file
+// changes (filememo), not at each build of the list: a build is asked
+// for by every request and every poll, and the whole file's parse and
+// normalize were most of what it allocated (~10 MB of the ~110 MB two
+// minutes of an open Usage page allocated). What it returns is shared:
+// no caller changes it, nor a list or map in it. A file that is missing
+// or doesn't decode is read's way, its last good generation.
+func ownStored() ownFile {
+	f, err := filememo.Read("providers-own", Path(), parseOwn)
+	if err != nil {
+		f := load()
+		own, picks := ownOf(f)
+		return ownFile{own, picks, f.Order}
+	}
+	return f
+}
+
+func parseOwn(b []byte) (ownFile, error) {
+	f, err := parseProviders(b)
+	if err != nil {
+		return ownFile{}, err
+	}
+	own, picks := ownOf(f)
+	return ownFile{own, picks, f.Order}, nil
 }
 
 // ownOf is f's providers of the user's own, and the model picks it keeps
