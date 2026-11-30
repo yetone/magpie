@@ -10137,7 +10137,7 @@ func mistralAffinity(p provider.Provider, in http.Header, session string) string
 // or the user's extraBody, is the one kept. A body with no conversation to
 // name gets none.
 func withMistralCacheKey(p provider.Provider, in http.Header, body []byte) []byte {
-	if !isMistral(p) || !ownCacheKey(p) || gjson.GetBytes(body, cacheKeyField).Exists() {
+	if !isMistral(p) || !ownCacheKey(p) || topGet(body, cacheKeyField).Exists() {
 		return body
 	}
 	id := cmp.Or(sessionOf(in), conversationID(in, body))

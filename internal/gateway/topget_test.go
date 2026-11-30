@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // TestTopGetIsGjson holds topGet to gjson.GetBytes for every top-level key
@@ -60,5 +61,33 @@ func TestBlockIDsReadOnlyIDs(t *testing.T) {
 	}
 	if n := testing.AllocsPerRun(20, func() { blockIDs(b) }); n > 2 {
 		t.Fatalf("blockIDs allocated %v times; the content was read out of its escapes", n)
+	}
+}
+
+// TestNamesReasoningLongBody holds namesReasoning to each word a Chat
+// client may name its reasoning in, extra_body's nested one included, on a
+// body long enough to be read through topGet, and to none on a body that
+// names none.
+func TestNamesReasoningLongBody(t *testing.T) {
+	pad := `"messages":[{"role":"user","content":"` + strings.Repeat("x", validMemoMin) + `"}]`
+	for _, named := range []string{`"reasoning_effort":"low"`, `"thinking":{"type":"enabled"}`, `"enable_thinking":false`, `"chat_template_kwargs":{}`, `"reasoning":{}`, `"thinking_config":{}`, `"extra_body":{"google":{"thinking_config":{"thinking_budget":0}}}`} {
+		if !namesReasoning(provider.Chat, []byte(`{`+pad+`,`+named+`}`)) {
+			t.Errorf("%s: not seen", named)
+		}
+	}
+	for _, none := range []string{`"extra_body":{"google":{}}`, `"extra_body":{"thinking_config":{}}`, `"model":"m"`} {
+		if namesReasoning(provider.Chat, []byte(`{`+pad+`,`+none+`}`)) {
+			t.Errorf("%s: seen as reasoning", none)
+		}
+	}
+}
+
+// BenchmarkNamesReasoningLong is namesReasoning on a long Chat body that
+// names no reasoning: every word asked is missing, the case where gjson
+// read the whole conversation through for each.
+func BenchmarkNamesReasoningLong(b *testing.B) {
+	body := []byte(`{"model":"m","messages":[{"role":"user","content":"` + strings.Repeat("hello world ", 200_000) + `"}],"max_tokens":1000}`)
+	for b.Loop() {
+		namesReasoning(provider.Chat, body)
 	}
 }

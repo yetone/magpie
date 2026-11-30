@@ -236,7 +236,7 @@ func withNoteResponses(body []byte) []byte {
 func withNoteGemini(body []byte) []byte {
 	key, si := "systemInstruction", gjson.Result{}
 	for _, k := range []string{"systemInstruction", "system_instruction"} {
-		if r := gjson.GetBytes(body, k); r.Exists() && (!si.Exists() || si.Type == gjson.Null) {
+		if r := topGet(body, k); r.Exists() && (!si.Exists() || si.Type == gjson.Null) {
 			key, si = k, r
 		}
 	}
@@ -260,7 +260,7 @@ func withNoteGemini(body []byte) []byte {
 	case si.Type == gjson.Null:
 		return spliced(body, si, own)
 	}
-	if parts := gjson.GetBytes(body, key+".parts"); parts.IsArray() {
+	if parts := si.Get("parts"); parts.IsArray() {
 		return appended(body, parts, noteJSON(map[string]any{"text": noteBlock}))
 	}
 	return body

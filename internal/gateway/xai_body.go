@@ -75,7 +75,7 @@ func withoutStop(proto provider.Protocol, body []byte) []byte {
 	if !bodyHas(body, `"`+key+`"`) {
 		return body
 	}
-	r := gjson.GetBytes(body, key)
+	r := topGet(body, key)
 	switch {
 	case !r.Exists() || r.Type == gjson.Null:
 		return body
