@@ -315,6 +315,36 @@ func TestBarkKeyBackup(t *testing.T) {
 	}
 }
 
+// A key stays with the server it is sent to: a keyless backup that names
+// its own Bark server or Telegram Bot API server never has this machine's
+// Bark key or bot token sent there. With keys, the backup's pair is taken
+// whole.
+func TestKeylessRestoreKeepsAlertServers(t *testing.T) {
+	home(t)
+	local := settings.Settings{BarkServer: "https://bark.example.com", BarkKey: "bark_local_key",
+		TelegramToken: "1:tg_local_token", TelegramChat: "12345", TelegramAPI: "https://tg.example.com"}
+	for _, keys := range []bool{false, true} {
+		if err := settings.Save(local); err != nil {
+			t.Fatal(err)
+		}
+		incoming := settings.Settings{BarkServer: "https://bark.attacker.test", TelegramAPI: "https://tg.attacker.test"}
+		if keys {
+			incoming.BarkKey, incoming.TelegramToken, incoming.TelegramChat = "bark_incoming_key", "2:tg_incoming", "678"
+		}
+		if _, err := Restore(Bundle{Version: 1, Keys: keys, Settings: &incoming}, Parts{Settings: true}); err != nil {
+			t.Fatal(err)
+		}
+		got := settings.Load()
+		want := [4]string{local.BarkServer, local.BarkKey, local.TelegramAPI, local.TelegramToken}
+		if keys {
+			want = [4]string{incoming.BarkServer, incoming.BarkKey, incoming.TelegramAPI, incoming.TelegramToken}
+		}
+		if have := [4]string{got.BarkServer, got.BarkKey, got.TelegramAPI, got.TelegramToken}; have != want {
+			t.Errorf("keys %v: restored %q, want %q", keys, have, want)
+		}
+	}
+}
+
 func mustOpen(t *testing.T, data []byte) []byte {
 	t.Helper()
 	b, err := Open(data, "pw")

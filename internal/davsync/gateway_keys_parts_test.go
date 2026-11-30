@@ -107,6 +107,21 @@ func TestGatewayKeysKeylessSettings(t *testing.T) {
 	}
 }
 
+// A keyless upload naming its own Bark or Telegram Bot API server keeps
+// the server's along with the server's Bark key and bot token, so neither
+// is sent to the upload's.
+func TestKeylessSettingsKeepAlertServers(t *testing.T) {
+	cur := settings.Settings{BarkServer: "https://bark.example.com", BarkKey: "fixture-bark",
+		TelegramToken: "1:fixture-telegram", TelegramChat: "12345", TelegramAPI: "https://tg.example.com"}
+	from := settings.Settings{Theme: "light", BarkServer: "https://bark.attacker.test", TelegramAPI: "https://tg.attacker.test"}
+	to := backup.Bundle{Keys: true, Settings: &cur}
+	take(&to, backup.Bundle{Settings: &from}, "settings")
+	got := to.Settings
+	if got.Theme != "light" || got.BarkServer != cur.BarkServer || got.BarkKey != cur.BarkKey || got.TelegramAPI != cur.TelegramAPI || got.TelegramToken != cur.TelegramToken {
+		t.Errorf("merged %+v: a key went to another server", got)
+	}
+}
+
 // A later key-store edit wins a settings conflict when keys are included.
 // With keys excluded, its timestamp must not influence the settings winner.
 func TestGatewayKeysConflict(t *testing.T) {
