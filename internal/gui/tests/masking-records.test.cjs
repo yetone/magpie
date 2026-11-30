@@ -601,8 +601,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 // card says it was checked all the same, its requests counted, as the
 // list does once it is picked (eiyuuzaki2333 on X: Pi's calls on the
 // Gateway page, only dsh's on this one); one sent as written to a model
-// set to go unmasked says so
-const piChecked = (d) => ({ ...summary(d), checked: [{ name: "pi", looked: 128, masked: 0, whole: 3 }, { name: "claude", looked: 40, masked: 8 }, { name: "other", looked: 2, masked: 0 }] });
+// set to go unmasked says so, and turns the local model hadn't read in
+// time, masked by the rules alone, say that (plugins#1749)
+const piChecked = (d) => ({ ...summary(d), checked: [{ name: "pi", looked: 128, masked: 0, whole: 3 }, { name: "claude", looked: 40, masked: 8, rules: 5 }, { name: "other", looked: 2, masked: 0 }] });
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     for (const width of lang === "en" ? [1100, 640] : [640]) {
@@ -619,9 +620,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.match(says, /3/);
         if (lang === "en") {
           assert.equal(says, "128 checked · none to mask · 3 sent as written");
-          assert.equal(await chips.nth(1).locator(".ct").innerText(), "40 checked · 8 masked");
+          assert.equal(await chips.nth(1).locator(".ct").innerText(), "40 checked · 8 masked · 5 by the rules alone");
+          assert.equal(await chips.nth(1).getAttribute("title"), "The local model hadn't read these when their wait ran out, so the rules masked them alone");
           assert.equal(await chips.nth(2).locator(".nm").innerText(), "Other");
-        } else for (const w of ["checked", "none to mask", "sent as written", "Other"]) assert(!(await page.locator("#maskCard .msk-checked").innerText()).includes(w), `${w} left in English`);
+        } else {
+          for (const w of ["checked", "none to mask", "sent as written", "by the rules alone", "Other"]) assert(!(await page.locator("#maskCard .msk-checked").innerText()).includes(w), `${w} left in English`);
+          assert(!/local model|rules/.test(await chips.nth(1).getAttribute("title")), "the title left in English");
+        }
+        assert.equal(await chips.nth(0).getAttribute("title"), null, "a chip with nothing masked by the rules alone has no title");
         assert(await chips.nth(2).isDisabled(), "requests no agent was named for have no records to list");
         assert.deepEqual(await wide(page), { page: false, over: [] });
         await shot(page, `checked-${engine}-${lang}-${width}`);

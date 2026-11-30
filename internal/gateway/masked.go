@@ -39,6 +39,9 @@ type maskHits struct {
 	n    int
 	hits []gwmw.Hit
 	took time.Duration // how long masking took
+	// unread is how many of its texts the local model hadn't read when
+	// its wait ran out, masked by the rules alone (masking.WithUnread)
+	unread int
 	// key is where noteMasked puts the record's key, for the answer's
 	// writer to tell it what it put back once it is done (redactedHits)
 	key *int64
@@ -48,6 +51,7 @@ func (h *maskHits) add(o maskHits) {
 	h.n += o.n
 	h.hits = append(h.hits, o.hits...)
 	h.took += o.took
+	h.unread += o.unread
 }
 
 // sentOf is a masked body as noteMasked takes it: copied only for a
@@ -123,6 +127,9 @@ func noteChecked(r *http.Request, whole bool, h maskHits) {
 		return
 	}
 	maskrec.Checked(callerOf(r).agent, !whole, h.n > 0 || len(h.hits) > 0)
+	if !whole && h.unread > 0 {
+		maskrec.RulesAlone(callerOf(r).agent)
+	}
 }
 
 // noteBlocked records a request held back for a value the user set to

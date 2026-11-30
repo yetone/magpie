@@ -52,6 +52,17 @@ func WithForced(ctx context.Context) context.Context {
 	return context.WithValue(ctx, forcedKey{}, true)
 }
 
+type unreadKey struct{}
+
+// WithUnread is ctx for masking a request whose texts the local model
+// didn't read in time are counted, and what counts them: the texts the
+// rules masked alone, which a request with the model on is told by
+// (plugins#1749). Nothing about how it is masked changes.
+func WithUnread(ctx context.Context) (context.Context, func() int) {
+	n := new(atomic.Int64)
+	return context.WithValue(ctx, unreadKey{}, n), func() int { return int(n.Load()) }
+}
+
 // optionsCtx is options with the model's wait ending with ctx, for the
 // route ctx has (WithRoute).
 func optionsCtx(ctx context.Context) redact.Options {
@@ -242,6 +253,9 @@ func model(ctx context.Context, m pii.Model, min float64, strict bool) redact.Mo
 		switch {
 		case errors.As(err, &p):
 			notePartial(p, wait)
+			if n, _ := ctx.Value(unreadKey{}).(*atomic.Int64); n != nil && p.Missing > 0 {
+				n.Add(int64(p.Missing))
+			}
 			if strict && p.Missing > 0 && errors.Is(p.Err, context.DeadlineExceeded) {
 				// its own text wasn't read in time (not only a backlog
 				// sent before, nor a client that went away)

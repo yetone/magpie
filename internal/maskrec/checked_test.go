@@ -110,3 +110,24 @@ func TestCheckedPruned(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// plugins#1749: a turn the rules masked alone, the local model behind, is
+// counted beside the agent's checked turns, kept in the day's file.
+func TestRulesAloneCounted(t *testing.T) {
+	now := time.Date(2026, 11, 30, 16, 38, 0, 0, time.Local)
+	sandbox(t, now)
+	resetChecked()
+	t.Cleanup(resetChecked)
+	Checked("codex", true, false)
+	Checked("codex", true, true)
+	RulesAlone("codex")
+	want := Looked{Name: "codex", Looked: 2, Masked: 1, Rules: 1}
+	if got := Sum(1).Checked; len(got) != 1 || got[0] != want {
+		t.Fatalf("in memory: %+v", got)
+	}
+	flushChecked()
+	resetChecked()
+	if got := Sum(1).Checked; len(got) != 1 || got[0] != want {
+		t.Fatalf("read again: %+v", got)
+	}
+}

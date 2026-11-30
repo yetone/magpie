@@ -35,6 +35,9 @@ type Looked struct {
 	Masked int `json:"masked"`
 	// Whole: turns sent as written to a model the user set to go unmasked
 	Whole int `json:"whole,omitempty"`
+	// Rules: turns of Looked with texts the local model hadn't read when
+	// its wait ran out, which the rules masked alone (plugins#1749)
+	Rules int `json:"rules,omitempty"`
 }
 
 // tally is an agent's counts in a day's file.
@@ -42,6 +45,7 @@ type tally struct {
 	Looked int `json:"looked,omitempty"`
 	Masked int `json:"masked,omitempty"`
 	Whole  int `json:"whole,omitempty"`
+	Rules  int `json:"rules,omitempty"`
 }
 
 var checked struct {
@@ -58,6 +62,29 @@ var checked struct {
 // model the user set to go unmasked. A turn with no agent named is
 // counted as "other".
 func Checked(agent string, masked, changed bool) {
+	count(agent, func(c *tally) {
+		switch {
+		case !masked:
+			c.Whole++
+		case changed:
+			c.Looked++
+			c.Masked++
+		default:
+			c.Looked++
+		}
+	})
+}
+
+// RulesAlone counts a turn of agent's, counted by Checked, with texts the
+// local model hadn't read when its wait ran out: the rules masked them
+// alone, which the page says, as the log alone did (plugins#1749).
+func RulesAlone(agent string) {
+	count(agent, func(c *tally) { c.Rules++ })
+}
+
+// count adds to agent's counts for today what add does, and has the
+// day's file written.
+func count(agent string, add func(*tally)) {
 	if agent == "" {
 		agent = "other"
 	}
@@ -69,15 +96,7 @@ func Checked(agent string, masked, changed bool) {
 		c = &tally{}
 		checked.days[d][agent] = c
 	}
-	switch {
-	case !masked:
-		c.Whole++
-	case changed:
-		c.Looked++
-		c.Masked++
-	default:
-		c.Looked++
-	}
+	add(c)
 	if inTest() {
 		return
 	}
@@ -217,6 +236,7 @@ func lookedOver(days []string) []Looked {
 			l.Looked += c.Looked
 			l.Masked += c.Masked
 			l.Whole += c.Whole
+			l.Rules += c.Rules
 		}
 	}
 	out := []Looked{}
