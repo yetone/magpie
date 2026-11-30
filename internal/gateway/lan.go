@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/budget"
@@ -538,9 +539,9 @@ func (s *Server) Relisten() error {
 	}
 	// the port is the same, so the old one goes first
 	s.ln.Close()
-	ln, err := s.listen(to)
+	ln, err := s.listenOnceFreed(to)
 	if err != nil {
-		if ln, _ = s.listen(was); ln == nil {
+		if ln, _ = s.listenOnceFreed(was); ln == nil {
 			return err
 		}
 		s.ln = ln
@@ -548,6 +549,32 @@ func (s *Server) Relisten() error {
 	}
 	s.ln = ln
 	return nil
+}
+
+// closedSocketFor is how long a move on one port waits for the socket it
+// closed to let go of the port.
+const closedSocketFor = 2 * time.Second
+
+// listenOnceFreed is listen, tried again for at most closedSocketFor while
+// the address is in use, under lnMu. A child process being started
+// (os/exec, between fork and exec) holds a copy of every descriptor, the
+// listener's too, so a socket Relisten closed listens on until that child
+// execs: the bind on the same port just after was refused, so sharing
+// turned off in another window left the gateway shared (#8062, ubuntu CI:
+// "can't move to 127.0.0.1:44363 as settings say: ... bind: address
+// already in use"), and with the copy held through the bind back to where
+// it was too, it ended.
+func (s *Server) listenOnceFreed(addr string) (net.Listener, error) {
+	deadline := time.Now().Add(closedSocketFor)
+	wait := 5 * time.Millisecond
+	for {
+		ln, err := s.listen(addr)
+		if err == nil || !addrInUse(err) || time.Now().After(deadline) {
+			return ln, err
+		}
+		time.Sleep(wait)
+		wait = min(2*wait, 100*time.Millisecond)
+	}
 }
 
 // lanGuard: a request from an address the allow list (allow.go) leaves out
