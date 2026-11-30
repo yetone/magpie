@@ -12,7 +12,9 @@
 // The bar is what is left or what is used, as the page's toggle says, and
 // the accounts' own rows, opened, have bars too. Chen's numbers, in each
 // engine, in English and Chinese, at a window's width and at 420px, with
-// Expand at Models (two accounts fold).
+// Expand at Models (two accounts fold). The row says that one window, not
+// each of them one after another as chen's four lines did (B2); every
+// window is on hover.
 // ARTIFACT_DIR=<dir> keeps a screenshot of each.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -133,6 +135,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
                 assert.ok(text.startsWith(total + " "), `${lang} ${name}: the figure is the Total credits (${text})`);
                 const said = await page.evaluate(([l, o]) => countFormat.format(l) + " / " + countFormat.format(o), [quotaLeft ? left : of - left, of]);
                 assert.ok(text.includes(said), `${lang} ${name}: ${text} says ${said}`);
+                // one window on the row, chen's four lines of every window
+                // on hover (chen on Discord, B2)
+                const [plan, extra] = await page.evaluate(() => [t("Credits"), t("Extra credits")]);
+                const tip = await f.evaluate((e) => e.querySelector("em").title);
+                assert.ok(!text.includes(extra) && text.split(" · ").filter((p) => p.startsWith(plan + " ")).length === 0, `${lang} ${name}: one window on the row (${text})`);
+                for (const w of [total, plan, extra]) assert.ok(tip.split("\n").some((l) => l.startsWith(w + " ")), `${lang} ${name}: ${w} on hover (${tip})`);
                 assert.ok(!(await f.evaluate((e) => e.classList.contains("nobar"))), `${name}: a bar`);
                 const got = await filled(f);
                 const exp = quotaLeft ? share : 100 - share;
