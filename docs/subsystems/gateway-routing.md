@@ -1369,7 +1369,9 @@ the key as every route does (`Authorization` or `x-api-key`) and answers
 only `access.Caller`'s own: no key, a wrong one, one turned off and
 magpie's own token are 401 alike, and `?key=` is refused 400, so a key is
 never written into an address or a log. It names no account, no other key,
-no provider and no secret; its models are `/v1/models`' for that key
+no provider and no secret: an "account" limit keeps its window ("5h") and
+loses the account, which is the admin's subscription (#8362). Its
+models are `/v1/models`' for that key
 (`keyAllowed`), none for a read-only key. Its Claude Code setup writes the
 picked model as `ANTHROPIC_MODEL` only; `ANTHROPIC_DEFAULT_OPUS_MODEL`,
 `_SONNET_` and `_HAIKU_` are `tiers`, the newest Claude model of each family
@@ -1382,6 +1384,7 @@ the tab's `sessionStorage` only, and sends it to its own origin with
 (`MAGPIE_PUBLIC_URL`, else the LAN address offered) with a Copy, while
 shared and with a key (`gatewayKeyPage` in `keys.js`). `key_page.go`, and
 `TestKeyPageTellsAKeyItsOwn`, `TestKeyPageRefusesWithoutItsKey`,
+`TestKeyPageLimitsSayTheirModels`,
 `TestKeyPageTiersAreTheirFamilys`, `TestKeyPageTiersPickTheNewest` and
 `TestKeyPageOpensWithoutAKey` in
 [`key_page_test.go`](../../internal/gateway/key_page_test.go);

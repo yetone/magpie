@@ -72,6 +72,11 @@ func (s *Server) keyInfo(w http.ResponseWriter, r *http.Request) {
 	if limits == nil {
 		limits = []budget.Status{}
 	}
+	// an "account" limit says its window ("5h", "Weekly") and not whose:
+	// the account is the admin's subscription, often an email (#8362)
+	for i := range limits {
+		limits[i].Account = ""
+	}
 	sums := map[string]keyPageTotals{}
 	// the models it called most, as their vendors name them
 	top := []keyPageModel{}

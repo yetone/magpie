@@ -252,6 +252,38 @@ func TestKeyPageReadOnlyKey(t *testing.T) {
 	}
 }
 
+// Oranguice on X (#8362): a key with a $50 total for one model and $50 for
+// another saw two bars both named "total" on /me. Each limit comes with
+// the models it counts, and an account's window with its name ("5h") but
+// never the account, which is the admin's subscription, often an email.
+func TestKeyPageLimitsSayTheirModels(t *testing.T) {
+	h, keys, secrets := keyPageGateway(t)
+	setLimit(t, keys[1].ID, &access.Limit{Period: "total", Cost: 50, Models: []string{"plan/m1"}})
+	for n, l := range []*access.Limit{
+		{Period: "total", Cost: 50, Models: []string{"plan/m2"}},
+		{Period: "account", Tokens: 1000, Account: "plan/boss@example.com", AccountWindow: "5h"},
+	} {
+		if _, err := access.Update("limit-key", access.Change{Key: keys[1].ID, Limit: l, Index: new(n + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := keyPageReq{method: "GET", path: keyPageData, from: "192.168.1.9:5000", header: map[string]string{"Authorization": "Bearer " + secrets[1]}}.do(h)
+	var got keyPageInfo
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "boss") {
+		t.Errorf("the account is told: %s", w.Body.String())
+	}
+	var says []string
+	for _, l := range got.Limits {
+		says = append(says, l.Period+" "+strings.Join(l.Models, ",")+" "+l.AccountWindow)
+	}
+	if want := []string{"total plan/m1 ", "total plan/m2 ", "account  5h"}; strings.Join(says, "|") != strings.Join(want, "|") {
+		t.Errorf("limits say %q, want %q", says, want)
+	}
+}
+
 // strinah on Discord: the key page's Claude Code setup wrote the picked
 // model into every tier, so a pick of Opus ran haiku's small asks and
 // /model's sonnet and haiku on Opus. Each tier is named the newest model
