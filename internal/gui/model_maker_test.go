@@ -83,3 +83,41 @@ func TestAgentModelsSayTheirMaker(t *testing.T) {
 		}
 	}
 }
+
+// By maker, a server of the user's own keeps its models under its name
+// (maohy915 on X: 最好ollama的也单独列出来): an Ollama's and another
+// magpie's models say so (server), a relay's don't, so a local qwen3 is
+// not drawn among Qwen's cloud models, nor another magpie's routing
+// group under Other.
+func TestAgentModelsSayTheirServer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, p := range []provider.Provider{
+		{ID: "relay", Name: "Relay", Chat: "https://relay.example/v1", Key: "sk-aaaa1111", Models: []string{"qwen3-max"}},
+		{ID: "ollama", Name: "Ollama", Preset: "ollama", Chat: "http://localhost:11434/v1", Models: []string{"qwen3:8b"}},
+		{ID: "office", Name: "Office", Preset: provider.RemoteMagpiePreset, Chat: "http://192.168.1.20:3425/v1", Key: "secret", Models: []string{"group/fast"}},
+	} {
+		if err := catalog.SaveLive(p.ID, p.Chat, []catalog.Model{{ID: p.Models[0]}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := agent.Find("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, m := range agentModelList(a) {
+		got[m.ID] = m.Server
+	}
+	want := map[string]bool{"relay/qwen3-max": false, "ollama/qwen3:8b": true, "office/group/fast": true}
+	for id, server := range want {
+		if g, ok := got[id]; !ok || g != server {
+			t.Errorf("%s: server %v (listed %v), want %v; the list: %v", id, g, ok, server, got)
+		}
+	}
+}

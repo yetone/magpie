@@ -6,7 +6,9 @@
 // row saying whose it is; a maker's tick in the rail takes out or puts
 // back all its models across providers at a click; a search still finds
 // them, by maker too; the choice is kept for the next time, and a narrow
-// window draws the makers without the rail.
+// window draws the makers without the rail. A server of the user's own
+// (Ollama) keeps its models under its name, after the routing groups,
+// not among the makers' (maohy915 on X: 最好ollama的也单独列出来).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,6 +26,7 @@ const models = () => [
   { id: "openrouter/google/gemini-3-pro", name: "Gemini 3 Pro", group: "OpenRouter", icon: "openrouter", logo: "gemini-color", maker: "gemini-color", context: 1e6 },
   { id: "openrouter/z-ai/glm-5", name: "GLM-5", group: "OpenRouter", icon: "openrouter", logo: "zhipu-color", maker: "zhipu-color", context: 200e3 },
   { id: "openrouter/meta-llama/llama-4-maverick", name: "Llama 4 Maverick", group: "OpenRouter", icon: "openrouter", logo: "openrouter", context: 1e6 },
+  { id: "ollama/qwen3:8b", name: "qwen3:8b", group: "Ollama", icon: "ollama", logo: "qwen-color", maker: "qwen-color", context: 40e3, server: true },
   { id: "group/fast", name: "fast", group: "Routing groups", icons: ["openrouter", "codex-color"], context: 272e3 },
 ];
 
@@ -70,6 +73,9 @@ function fixture(lang) {
 const W = {
   en: { byProvider: "By provider", byMaker: "By maker", allProviders: "All providers", allMakers: "All makers", routes: "Routing groups", other: "Other", zhipu: "Zhipu", showAll: "Show all", hideAll: "Hide all" },
   zh: { byProvider: "按供应商", byMaker: "按厂商", allProviders: "全部供应商", allMakers: "全部厂商", routes: "路由组", other: "其他", zhipu: "智谱", showAll: "全部显示", hideAll: "全部隐藏" },
+  "zh-TW": { byProvider: "按供應商", byMaker: "按廠商", allProviders: "全部供應商", allMakers: "全部廠商", routes: "路由組", other: "其他", zhipu: "智譜", showAll: "全部顯示", hideAll: "全部隱藏" },
+  ja: { byProvider: "プロバイダー別", byMaker: "メーカー別", allProviders: "すべてのプロバイダ", allMakers: "すべてのメーカー", routes: "ルーティンググループ", other: "その他", zhipu: "Zhipu", showAll: "すべて表示", hideAll: "すべて非表示" },
+  de: { byProvider: "Je Anbieter", byMaker: "Je Hersteller", allProviders: "Alle Anbieter", allMakers: "Alle Hersteller", routes: "Weiterleitungsgruppen", other: "Sonstige", zhipu: "Zhipu", showAll: "Alle anzeigen", hideAll: "Alle ausblenden" },
 };
 
 async function open(engine, lang, t, width) {
@@ -110,7 +116,7 @@ const until = async (ok, what) => {
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of ["en", "zh"]) {
+  for (const lang of Object.keys(W)) {
     test(`${engine} ${lang}: an agent's model list by maker`, async (t) => {
       const w = W[lang];
       const { page, pop, fx, errors, show } = await open(engine, lang, t, 1000);
@@ -121,20 +127,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // by provider first, as it always was
       assert.deepEqual(await seg.allInnerTexts(), [w.byProvider, w.byMaker]);
       assert.equal(await seg.first().getAttribute("class"), "on");
-      assert.deepEqual(await rail(), [w.allProviders, w.routes, "Anthropic", "Codex", "OpenRouter"]);
+      assert.deepEqual(await rail(), [w.allProviders, w.routes, "Anthropic", "Codex", "OpenRouter", "Ollama"]);
 
-      // by maker: the routing groups first, then the makers in the
-      // editor's order, Other last
+      // by maker: the routing groups first, then Ollama's own, then the
+      // makers in the editor's order, Other last; Ollama's qwen3 is not
+      // among Qwen's
       await seg.nth(1).click();
       await until(async () => (await rail())[0] === w.allMakers, "the rail by maker");
-      assert.deepEqual(await rail(), [w.allMakers, w.routes, "Anthropic", "OpenAI", "Google", w.zhipu, w.other]);
-      assert.deepEqual(await pop.locator(".am-rail .am-ri .c").allInnerTexts(), ["10/10", "1/1", "3/3", "3/3", "1/1", "1/1", "1/1"]);
+      assert.deepEqual(await rail(), [w.allMakers, w.routes, "Ollama", "Anthropic", "OpenAI", "Google", w.zhipu, w.other]);
+      assert.deepEqual(await pop.locator(".am-rail .am-ri .c").allInnerTexts(), ["11/11", "1/1", "1/1", "3/3", "3/3", "1/1", "1/1", "1/1"]);
       assert.equal(await pop.locator(".am-rail").isVisible(), true);
+
+      // Ollama picked: its model alone, drawn as by provider
+      await pop.locator(".am-rail .am-ri").nth(2).click();
+      await until(async () => (await pop.locator(".am-g .am-gh .gn").allInnerTexts()).join() === "Ollama", "Ollama alone");
+      assert.deepEqual(await pop.locator(".am-mr .n").allInnerTexts(), ["qwen3:8b"]);
+      assert.equal(await pop.locator(".am-mr .am-pv").count(), 0);
+      assert.equal(await pop.locator(".am-g .am-gh .ic").first().getAttribute("data-icon"), "ollama");
 
       // a maker picked: its models alone, the newest first, each saying
       // its provider by name and logo
-      await pop.locator(".am-rail .am-ri").nth(2).click();
-      await until(async () => (await pop.locator(".am-g").count()) === 1, "Anthropic alone");
+      await pop.locator(".am-rail .am-ri").nth(3).click();
+      await until(async () => (await pop.locator(".am-g .am-gh .gn").allInnerTexts()).join() === "Anthropic", "Anthropic alone");
       assert.equal(await pop.locator(".am-g .am-gh .gn").innerText(), "Anthropic");
       assert.deepEqual(await pop.locator(".am-mr .n").allInnerTexts(), ["Claude Opus 4.6", "Claude Opus 4.5", "Claude Sonnet 4.5"]);
       assert.deepEqual(await pop.locator(".am-mr .am-pv").allInnerTexts(), ["OpenRouter", "Anthropic", "Anthropic"]);
@@ -142,16 +156,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // OpenAI's tick clears its models of every provider at a click,
       // but the one the agent is set to
-      await ticks.nth(3).click();
+      await ticks.nth(4).click();
       await until(() => fx.posts.length === 1, "a post");
       assert.deepEqual([...fx.posts[0]].sort(), ["codex/gpt-5.4", "openrouter/openai/gpt-5.5"]);
-      await until(async () => (await ticks.nth(3).getAttribute("aria-checked")) === "mixed", "OpenAI part ticked");
-      assert.equal(await ticks.nth(2).getAttribute("aria-checked"), "true", "Anthropic untouched");
+      await until(async () => (await ticks.nth(4).getAttribute("aria-checked")) === "mixed", "OpenAI part ticked");
+      assert.equal(await ticks.nth(3).getAttribute("aria-checked"), "true", "Anthropic untouched");
       // and puts them back
-      await ticks.nth(3).click();
+      await ticks.nth(4).click();
       await until(() => fx.posts.length === 2, "a second post");
       assert.deepEqual(fx.posts[1], []);
-      await until(async () => (await ticks.nth(3).getAttribute("aria-checked")) === "true", "OpenAI ticked");
+      await until(async () => (await ticks.nth(4).getAttribute("aria-checked")) === "true", "OpenAI ticked");
 
       // a search looks in every maker: by a provider's name, and by a maker's
       const q = pop.locator(".am-search input");
@@ -186,11 +200,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const { pop, errors } = await open(engine, lang, t, 420);
       const seg = pop.locator(".am-head .am-by button");
       await seg.nth(1).click();
-      await until(async () => (await pop.locator(".am-g .am-gh .gn").count()) === 6, "the makers");
+      await until(async () => (await pop.locator(".am-g .am-gh .gn").count()) === 7, "the makers");
       // no rail: each maker a section, with its own Show all or Hide all
       assert.equal(await pop.locator(".am-rail").count(), 0);
-      assert.deepEqual(await pop.locator(".am-g .am-gh .gn").allInnerTexts(), [w.routes, "Anthropic", "OpenAI", "Google", w.zhipu, w.other]);
-      assert.deepEqual(await pop.locator(".am-g .am-all").allInnerTexts(), Array(6).fill(w.hideAll));
+      assert.deepEqual(await pop.locator(".am-g .am-gh .gn").allInnerTexts(), [w.routes, "Ollama", "Anthropic", "OpenAI", "Google", w.zhipu, w.other]);
+      assert.deepEqual(await pop.locator(".am-g .am-all").allInnerTexts(), Array(7).fill(w.hideAll));
       const box = await pop.boundingBox();
       assert(box.x >= 0 && box.x + box.width <= 420, JSON.stringify(box));
       // the title and the choice share a line, nothing past the edge

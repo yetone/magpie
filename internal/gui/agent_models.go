@@ -105,6 +105,11 @@ type agentModelJSON struct {
 	// (provider.AgentsOff), so it is hidden and not to be ticked here; the
 	// agent's own pick of it is kept for when it is turned on there
 	Off bool `json:"off,omitempty"`
+	// Server: its provider is a server of the user's own, one on their
+	// computers (Ollama, LM Studio, ...: KindLocal) or another magpie
+	// (KindRemote), so by maker its models stand under its name, as the
+	// routing groups do, not among the makers' (maohy915 on X)
+	Server bool `json:"server,omitempty"`
 }
 
 // takesCatalog reports whether an agent picks among magpie's catalog: some
@@ -318,10 +323,11 @@ func agentModelList(a *agent.Agent) []agentModelJSON {
 		if e.Group != "" {
 			// a group shows its providers' icons, as it does everywhere else
 			m.Group, m.Icons, m.Logo, m.Maker = agent.RoutingGroups, e.Icons, "", ""
-		} else if m.Logo == "" {
-			if p := provider.Preset(e.Provider.Preset); p != nil && p.Kind == provider.KindVendor {
+		} else if p := provider.Preset(e.Provider.Preset); p != nil {
+			if m.Logo == "" && p.Kind == provider.KindVendor {
 				m.Logo = e.Provider.Icon
 			}
+			m.Server = p.Kind == provider.KindLocal || p.Kind == provider.KindRemote
 		}
 		out = append(out, m)
 	}

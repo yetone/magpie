@@ -139,17 +139,20 @@ window.makerGroups = makerGroups;
 // agentGroups: an agent's model list's groups, the routing groups first:
 // by provider, as the list comes (its order), or by maker (makerGroups),
 // each group's models the newest first (elis_pina on X), unless ordered:
-// an order the user dragged stays theirs, in every group
+// an order the user dragged stays theirs, in every group. By maker, a
+// server of the user's own (Ollama, another magpie: m.server) keeps its
+// models under its name, after the routing groups (maohy915 on X)
 window.agentGroups = function (models, maker, ordered) {
   const groups = [];
+  const own = (m) => m.group === ROUTING_GROUPS || m.server;
   for (const m of models) {
-    if (maker && m.group !== ROUTING_GROUPS) continue;
+    if (maker && !own(m)) continue;
     let g = groups.find((x) => x.name === m.group);
     if (!g) groups.push(g = { name: m.group, icon: m.icon, models: [] });
     g.models.push(m);
   }
   groups.sort((x, y) => (y.name === ROUTING_GROUPS) - (x.name === ROUTING_GROUPS));
   if (!ordered) for (const g of groups) if (g.name !== ROUTING_GROUPS) newestFirst(g.models);
-  if (maker) groups.push(...makerGroups(models.filter((m) => m.group !== ROUTING_GROUPS), ordered));
+  if (maker) groups.push(...makerGroups(models.filter((m) => !own(m)), ordered));
   return groups;
 };
