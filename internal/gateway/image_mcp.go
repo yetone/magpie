@@ -117,8 +117,9 @@ func ResultToolProps() map[string]any {
 // answerWithin: agents give a tool call as little as 30 s (#575).
 var imageMCPWithin = 20 * time.Second
 
-// imageMCPPoll is how often a call asks after its video.
-var imageMCPPoll = 3 * time.Second
+// imageMCPPoll is how often a call asks after its video: as often as
+// WorkBuddy's own CLI does, and no more.
+var imageMCPPoll = videoBusyFirst
 
 const (
 	// imageMCPKeep is how long an image's file, and a job, is kept.
@@ -558,6 +559,21 @@ func (s *Server) imageMCPVideo(r *http.Request, id string) map[string]any {
 		in.SetPathValue("id", id)
 		rec := &replyRecorder{header: http.Header{}}
 		s.videosGet(rec, in)
+		next := imageMCPPoll
+		if rec.code() == http.StatusTooManyRequests {
+			// the vendor asked to wait (WorkBuddy's 429): the video goes on
+			next = max(next, retryAfter(rec.header, time.Now()))
+			if !time.Now().Add(next).Before(deadline) {
+				return withMeta(toolResult(fmt.Sprintf("The video is still being made (%d s so far), but its vendor asked to wait before it is asked after again (%s). It goes on without this call. "+
+					"Don't ask for it again: in %d s, call %s with id %q to wait for it and get where to download it.\n", int(time.Since(started)/time.Second), imageMCPSaid(rec.body.Bytes()), waitSeconds(next), GenerationResultTool, id), false), PendingMeta, id)
+			}
+			select {
+			case <-r.Context().Done():
+				return toolResult("the call ended before the video was made: call "+GenerationResultTool+" with id "+strconv.Quote(id), true)
+			case <-time.After(next):
+			}
+			continue
+		}
 		if rec.code() != http.StatusOK {
 			return toolResult(fmt.Sprintf("asking after the video (%s): %s", id, imageMCPSaid(rec.body.Bytes())), true)
 		}

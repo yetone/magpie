@@ -236,6 +236,11 @@ type vgw struct {
 	asked   int
 	ending  string // completed (default), failed, stuck
 	content []byte
+	// busy status checks are answered 429, as WorkBuddy's edge did for
+	// SKULLVEK, with retryAfter as their Retry-After; at is when each came
+	busy       int
+	retryAfter string
+	at         []time.Time
 }
 
 func (g *vgw) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -257,6 +262,16 @@ func (g *vgw) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		io.WriteString(w, `{"id":"video_grok.r1.1","object":"video","status":"queued","model":"grok/grok-imagine-video"}`)
 	case r.URL.Path == "/v1/videos/video_grok.r1.1":
+		g.at = append(g.at, time.Now())
+		if g.busy > 0 {
+			g.busy--
+			if g.retryAfter != "" {
+				w.Header().Set("Retry-After", g.retryAfter)
+			}
+			w.WriteHeader(429)
+			io.WriteString(w, `{"error":{"message":"workbuddy: 429 Too Many Requests: Too many requests.; the video is still being made: ask again in 5 s"}}`)
+			return
+		}
 		g.asked++
 		switch {
 		case g.ending == "stuck" || g.asked <= g.polls:
@@ -412,6 +427,71 @@ func TestGenerateVideoGivesUpWaiting(t *testing.T) {
 	r := film(c, map[string]any{"prompt": "x"})
 	if r["isError"] != true || !strings.Contains(text(r), "video_grok.r1.1") || !strings.Contains(text(r), "wasn't ready") {
 		t.Fatalf("%v", r)
+	}
+}
+
+// A status check the vendor answers 429 (SKULLVEK's WorkBuddy videos,
+// "workbuddy: 429 Too Many Requests: Too many requests.") hasn't failed
+// the video: it is asked after again, no sooner than the Retry-After, and
+// saved once made.
+func TestGenerateVideoWaitsOutABusyVendor(t *testing.T) {
+	g := &vgw{polls: 1, busy: 3}
+	project := t.TempDir()
+	c := startVideo(t, g, project)
+	r := film(c, map[string]any{"prompt": "a kite"})
+	if r["isError"] == true || !strings.Contains(text(r), filepath.Join(project, VideoFolder)) {
+		t.Fatalf("a busy vendor failed the video: %v", r)
+	}
+	if files, _ := filepath.Glob(filepath.Join(project, VideoFolder, "a-kite-*.mp4")); len(files) != 1 {
+		t.Fatalf("saved %v", files)
+	}
+	// 3 busy answers, 1 in progress, 1 done
+	if len(g.at) != 5 || g.asked != 2 {
+		t.Fatalf("asked %d times (%d answered): %v", len(g.at), g.asked, g.path)
+	}
+
+	// the vendor's Retry-After is waited out before asking again
+	g = &vgw{busy: 1, retryAfter: "1"}
+	c = startVideo(t, g, t.TempDir())
+	if r := film(c, map[string]any{"prompt": "a kite"}); r["isError"] == true {
+		t.Fatalf("%v", r)
+	}
+	if len(g.at) != 2 || g.at[1].Sub(g.at[0]) < 900*time.Millisecond {
+		t.Fatalf("asked again %v after a Retry-After of 1 s", g.at[1].Sub(g.at[0]))
+	}
+}
+
+// A video's own id, which an error answered with (or the gateway's own
+// image server started), is waited on by generation_result and saved,
+// not "magpie-image may have been restarted".
+func TestGenerationResultWaitsOnAVideoByItsID(t *testing.T) {
+	g := &vgw{polls: 1, busy: 1}
+	project := t.TempDir()
+	c := startVideo(t, g, project)
+	r := c.call("tools/call", map[string]any{"name": "generation_result", "arguments": map[string]any{"id": "video_grok.r1.1"}})
+	out := text(r)
+	if r["isError"] == true || !strings.Contains(out, "video with grok/grok-imagine-video") || !strings.Contains(out, filepath.Join(project, VideoFolder)) {
+		t.Fatalf("%v", r)
+	}
+	files, _ := filepath.Glob(filepath.Join(project, VideoFolder, "video-*.mp4"))
+	if len(files) != 1 {
+		t.Fatalf("saved %v", files)
+	}
+	if b, _ := os.ReadFile(files[0]); string(b) != string(mp4) {
+		t.Fatalf("file %q", b)
+	}
+	// asked again, it is the same job's answer: not fetched twice
+	r = c.call("tools/call", map[string]any{"name": "generation_result", "arguments": map[string]any{"id": "video_grok.r1.1"}})
+	if r["isError"] == true || text(r) != out {
+		t.Fatalf("again: %v", r)
+	}
+	if n := strings.Count(strings.Join(g.path, "\n"), "/content"); n != 1 {
+		t.Fatalf("fetched %d times: %v", n, g.path)
+	}
+	// an id that names no video is still no job
+	r = c.call("tools/call", map[string]any{"name": "generation_result", "arguments": map[string]any{"id": "video-1-9"}})
+	if r["isError"] != true || !strings.Contains(text(r), "no image or video is being made") {
+		t.Fatalf("unknown: %v", r)
 	}
 }
 

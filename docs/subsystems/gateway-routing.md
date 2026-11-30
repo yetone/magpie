@@ -1504,6 +1504,23 @@ the MCP and an HTTP caller go through one translation and one set of holds.
 | `GET /v1/videos/{id}/content` | | the video (`video/mp4`, or `video/quicktime` for a MOV: `videoType`), or 409 while it isn't made |
 | `GET`, `POST`, `PUT`, `PATCH`, `DELETE /v1/magpie/native/{provider}/{path...}` | the vendor's own request | the vendor's own answer, a stream as it comes (`native.go`, below) |
 
+A video's status check that the vendor answers 429 or 503, or with a
+Retry-After (WorkBuddy's edge answered SKULLVEK's Kling-V3 and MiniMax-H3
+polls "429 Too Many Requests: Too many requests."), hasn't failed the
+video ([`video_busy.go`](../../internal/gateway/video_busy.go)).
+`GET /v1/videos/{id}` answers 429 with a Retry-After and "the video is
+still being made: ask again in N s", and holds the video (`videoHolds`):
+until the wait is over, it answers the same without asking the vendor,
+however often it is asked. The wait is the vendor's Retry-After
+(`withWaitSink`, which `sendWith` fills, since an error loses the reply's
+headers), but at least 5 s, WorkBuddy's CLI's poll, doubled with each busy
+answer in a row up to a minute; the vendor's next real answer clears it.
+Nothing is rested: the status check goes through no failover, and a
+plugin's 429 readers take only chat models' windows. ModelScope's image
+task poll waits out a busy answer the same way, with its `modelScopeBusy`
+waits, instead of failing the drawing. `TestVideoStatusCheckBusyIsStillMaking`,
+`TestModelScopeBusyStatusCheckIsWaitedOut`.
+
 Each vendor is sent its own request:
 
 | Vendor | Images | Edits | Videos |
@@ -3278,8 +3295,19 @@ key nor its id. Rotating the key keeps its id, so its links stay
 good for the rest of their hour (they never held the secret); turning it
 off or removing it ends them at once. The URL's base is `MAGPIE_PUBLIC_URL` when set, else the
 request's scheme and `Host`. A video is started through `videosCreate` and
-polled through `videosGet` in-process; when done the tool gives
-`/v1/videos/<id>/content`, which needs the same key. Image generation Off
+polled through `videosGet` in-process, every 5 s (`imageMCPPoll`, as
+WorkBuddy's CLI); when done the tool gives
+`/v1/videos/<id>/content`, which needs the same key. A busy status check
+(above) is waited out within the call's 20 seconds, else answered as still
+being made, with the id and when to call `generation_result` again
+(`PendingMeta`), never as an error (`TestImageMCPVideoBusyIsPending`). The
+stdio server (`internal/imagemcp`) asks every 5 s too (`videoPollEvery`),
+waits out a busy answer for its Retry-After or a wait growing to a minute
+(`busyAfter`), and its `generation_result` given a `video_` id it has no
+job for (one an error named, or the gateway's server started) waits on
+that video and saves it in the project, instead of "magpie-image may have
+been restarted" (`TestGenerateVideoWaitsOutABusyVendor`,
+`TestGenerationResultWaitsOnAVideoByItsID`). Image generation Off
 (`settings.ImageGen == "off"`) is a tool error that says where to pick a
 model, checked before the arguments. Nothing is written into the agent's
 project. Settings › Models shows the address (`#imageMcpRow`, below

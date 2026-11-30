@@ -1563,17 +1563,35 @@ func (s *Server) videosGet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Chat, 403, held)
 		return
 	}
+	if wait := s.videoHolds.held(id, time.Now()); wait > 0 {
+		// the vendor asked to wait, and isn't asked again before
+		retryAfterOn(w, wait)
+		writeError(w, provider.Chat, http.StatusTooManyRequests, fmt.Sprintf("%s asked to wait before this video is asked after again; it is still being made: ask again in %d s", p.Name, waitSeconds(wait)))
+		return
+	}
 	ctx, cancel := drawWithin(r.Context(), videoTimeout)
 	defer cancel()
 	var heard heardHeaders
-	ctx = withReplySink(ctx, p.ID, heard.put)
+	var said time.Duration
+	ctx = withWaitSink(withReplySink(ctx, p.ID, heard.put), &said)
+	failed := func(code int, err error) {
+		if videoBusy(code, said) {
+			// a busy vendor hasn't failed the video (WorkBuddy's 429)
+			wait := s.videoHolds.busy(id, said, time.Now())
+			retryAfterOn(w, wait)
+			writeError(w, provider.Chat, http.StatusTooManyRequests, fmt.Sprintf("%s; the video is still being made: ask again in %d s", err, waitSeconds(wait)))
+			return
+		}
+		writeError(w, provider.Chat, code, err.Error())
+	}
 	if filmsOpenAI(p) {
 		obj, model, code, err := s.openAIVideo(ctx, p, vendorID, id)
 		heard.into(w.Header())
 		if err != nil {
-			writeError(w, provider.Chat, code, err.Error())
+			failed(code, err)
 			return
 		}
+		s.videoHolds.answered(id)
 		if held := videoModelHeld(r, p, model); held != "" {
 			writeError(w, provider.Chat, 403, held)
 			return
@@ -1584,9 +1602,10 @@ func (s *Server) videosGet(w http.ResponseWriter, r *http.Request) {
 	st, code, err := s.videoStatus(ctx, p, vendorID)
 	heard.into(w.Header())
 	if err != nil {
-		writeError(w, provider.Chat, code, err.Error())
+		failed(code, err)
 		return
 	}
+	s.videoHolds.answered(id)
 	model := st.Model
 	if model == "" {
 		model = "grok-imagine-video"

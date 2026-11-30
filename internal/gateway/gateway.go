@@ -568,6 +568,9 @@ type Call struct {
 // Server is the gateway.
 type Server struct {
 	client *http.Client
+	// videoHolds are the videos whose vendor asked to wait before their
+	// status is asked again (video_busy.go)
+	videoHolds videoHolds
 	// ending closes once the gateway stops serving, for a stream with no
 	// end of its own (routeEvents) to end before Shutdown, which would
 	// wait its whole drain for it (streamsEnding)

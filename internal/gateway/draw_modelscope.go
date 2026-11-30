@@ -104,16 +104,28 @@ func (s *Server) modelScopeTask(ctx context.Context, p provider.Provider, base s
 		return pics, code, nil
 	}
 	task := http.Header{"X-Modelscope-Task-Type": {"image_generation"}}
+	var said time.Duration
+	polled := withWaitSink(ctx, &said)
+	wait, busy := modelScopePoll, 0
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, 504, fmt.Errorf("%s didn't finish drawing in %s", p.Name, givenTo(ctx, time.Now()))
-		case <-time.After(modelScopePoll):
+		case <-time.After(wait):
 		}
-		b, code, err := s.sendWith(ctx, p, http.MethodGet, base+"/tasks/"+started.TaskID, "", nil, true, task)
+		said = 0
+		b, code, err := s.sendWith(polled, p, http.MethodGet, base+"/tasks/"+started.TaskID, "", nil, true, task)
+		if err != nil && videoBusy(code, said) && len(modelScopeBusy) > 0 {
+			// a busy answer to the task's status check hasn't failed
+			// the task: it is asked after again, later
+			wait = max(said, modelScopeBusy[min(busy, len(modelScopeBusy)-1)])
+			busy++
+			continue
+		}
 		if err != nil {
 			return nil, code, err
 		}
+		wait, busy = modelScopePoll, 0
 		var st struct {
 			Status string `json:"task_status"`
 			modelScopeResult
