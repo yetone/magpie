@@ -274,7 +274,7 @@ func TestCodexIdentityInvalidatesOldSummaryCache(t *testing.T) {
 		codexIdentityMeta(t, "old-cache-thread", "shared-session", `"exec"`, "", ""),
 	)
 	writeCache(&save{cacheFile: cacheFile{
-		Version: cacheVersion - 1,
+		Version: cacheBeforePeaks - 1,
 		Zone:    zone(),
 		Files: map[string]*state{path: {
 			ID:   "old-cache-thread",

@@ -32,6 +32,8 @@ const (
 	stClaude
 	stCodexIdentity
 	stMore
+	// each day kept has its shares in peak hours (day.Peaks) after its skills
+	stPeaks
 )
 
 // encodeCache writes c in the binary form, a file's parse at a time:
@@ -164,6 +166,9 @@ func (st *state) appendBinary(b []byte) ([]byte, error) {
 	if st.StateMore != nil {
 		flags |= stMore
 	}
+	if slices.ContainsFunc(st.Days, func(e entry[*day]) bool { return e.v != nil && e.v.Peaks != nil }) {
+		flags |= stPeaks
+	}
 	b = binary.AppendUvarint(b, flags)
 	b = appendStr(b, st.Agent)
 	if flags&stHead != 0 {
@@ -206,6 +211,9 @@ func (st *state) appendBinary(b []byte) ([]byte, error) {
 		b = binary.AppendVarint(b, int64(d.Replies))
 		b = appendNamedInt(b, d.Tools)
 		b = appendNamedInt(b, d.Skills)
+		if flags&stPeaks != 0 {
+			b = appendNamedTokens(b, d.Peaks)
+		}
 	}
 	b = appendStr(b, st.Entry)
 	b = appendStr(b, st.Msg)
@@ -411,6 +419,9 @@ func (r *reader) state() *state {
 				}
 				d.Prompts, d.Replies = r.int(), r.int()
 				d.Tools, d.Skills = r.namedInt(), r.namedInt()
+				if flags&stPeaks != 0 {
+					d.Peaks = r.namedTokens()
+				}
 			}
 			if r.bad {
 				return nil
@@ -438,7 +449,7 @@ func (r *reader) state() *state {
 	if flags&stMore != 0 {
 		r.json(&st.StateMore)
 	}
-	if flags >= stMore<<1 || len(r.b) > 0 {
+	if flags >= stPeaks<<1 || len(r.b) > 0 {
 		r.fail()
 	}
 	if r.bad {
@@ -451,10 +462,10 @@ func (r *reader) state() *state {
 // decodeCacheBinary is decodeCache of a file in the binary form.
 func decodeCacheBinary(b []byte, zone string) (map[string]*state, bool) {
 	c, ok := readCacheBinary(b)
-	if !ok || c.Version != cacheVersion || c.Zone != zone || c.Files == nil {
+	if !ok || !readsVersion(c.Version) || c.Zone != zone || c.Files == nil {
 		return nil, false
 	}
-	return keepCurrent(c.Files, c.Parsers), true
+	return keepCurrent(c.Files, c.Parsers, c.Version), true
 }
 
 // readCacheBinary is the kept file b in the binary form as it was written,

@@ -29,6 +29,9 @@ const (
 	PeakOllama Peak = "ollama"
 )
 
+// Peaks are every Peak a price can carry, but none.
+var Peaks = []Peak{PeakDeepSeek, PeakWeekdays, PeakOllama}
+
 // PeakFactor is what a call in the peak hours costs, times the off-peak
 // list price: DeepSeek's off-peak rates are half its peak rates, and so
 // are Ollama Cloud's.
@@ -61,6 +64,18 @@ func (k Peak) At(t time.Time) bool {
 func (p Price) In(t time.Time) Price {
 	if !p.Peak.At(t) {
 		p.Peak = ""
+		return p
+	}
+	return p.AtPeak()
+}
+
+// AtPeak is the price a call made in p's peak hours is billed at:
+// PeakFactor times p, holding at every hour. A price with no peak hours is
+// itself. In gives it for a call whose time is known; a sum of calls of
+// which some were made in the peak hours (the Sessions page's) prices
+// those at it.
+func (p Price) AtPeak() Price {
+	if p.Peak == "" {
 		return p
 	}
 	p = p.Times(PeakFactor)

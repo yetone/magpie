@@ -471,7 +471,7 @@ func parseAntigravity(f file) *state {
 	}
 	for _, c := range calls {
 		s.saw(c.at, true)
-		s.use(dateOf(c.at), agAppModelOr(c.model), c.tokens)
+		s.useAt(c.at, agAppModelOr(c.model), c.tokens)
 		s.day(dateOf(c.at)).Replies++
 	}
 	agyToolUse(s, antigravityTranscript(f.path))

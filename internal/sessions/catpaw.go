@@ -275,7 +275,7 @@ func parseCatPaw(f file) *state {
 		return &state{}
 	}
 	type response struct {
-		date  string
+		at    time.Time
 		model string
 		t     Tokens
 	}
@@ -333,7 +333,7 @@ func parseCatPaw(f file) *state {
 		}
 		r := responses[key]
 		if r == nil {
-			r = &response{date: dateOf(t)}
+			r = &response{at: t}
 			responses[key] = r
 			order = append(order, key)
 		}
@@ -348,7 +348,7 @@ func parseCatPaw(f file) *state {
 	}
 	for _, k := range order {
 		r := responses[k]
-		s.use(r.date, r.model, r.t)
+		s.useAt(r.at, r.model, r.t)
 	}
 	s.Title = cmp.Or(catpawTitle(cv.title), first)
 	s.Cwd = catpawCwd(cv.workspace)

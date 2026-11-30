@@ -279,7 +279,7 @@ func parseLiveAgent(f file) *state {
 			}
 			if msg.Usage != nil && f.main && date != "" {
 				t := msg.Usage.tokens()
-				s.use(date, liveagentModel(label), t)
+				s.useAt(at, liveagentModel(label), t)
 				c := counted[label]
 				c.add(t)
 				counted[label] = c

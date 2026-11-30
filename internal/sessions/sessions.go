@@ -326,6 +326,9 @@ type StateMore struct {
 	Dsh *dshCarry `json:"dsh,omitempty"`
 	// Cline: the messages file its counts were read from
 	Cline *clineCarry `json:"cline,omitempty"`
+	// WorkBuddy: the time of the reply Msg counted, to take back its
+	// share in peak hours with it (useAt)
+	MsgAt time.Time `json:"msg_at,omitzero"`
 }
 
 // noMore is what more gives for a state with none: read, never written.
@@ -362,7 +365,7 @@ func (m *StateMore) zero() bool {
 		len(m.CodexAgentConflicts) == 0 && m.Named == "" && m.Custom == "" && m.First == "" && m.Task == "" && !m.TaskRead && m.SubMeta == nil && !m.ForkHead &&
 		len(m.Convs) == 0 && len(m.ResponseIDs) == 0 && len(m.SeedConvs) == 0 && len(m.TurnConvs) == 0 &&
 		m.Root == "" && m.Leaf == "" && len(m.Compacts) == 0 && m.Since.IsZero() &&
-		m.Grok == nil && m.Droid == nil && m.Kimi == nil && m.Agy == nil && m.Dsh == nil && m.Cline == nil
+		m.Grok == nil && m.Droid == nil && m.Kimi == nil && m.Agy == nil && m.Dsh == nil && m.Cline == nil && m.MsgAt.IsZero()
 }
 
 // day is one local date's share of a file: tokens by model, and the time
@@ -386,6 +389,9 @@ type day struct {
 	// skills called up, by the skill's (subagents' files included)
 	Tools  named[int] `json:"t,omitempty"`
 	Skills named[int] `json:"k,omitempty"`
+	// Peaks are the share of Models spent in a Peak's hours, by peakKey:
+	// only a model billed by the hour's (peak.go)
+	Peaks named[Tokens] `json:"p,omitempty"`
 }
 
 // routerSkill is the one skill magpie's skill router gives an agent
@@ -546,6 +552,7 @@ func (s *state) clone() *state {
 		d := &day{Active: v.Active, Models: slices.Clone(v.Models), Prompts: v.Prompts, Replies: v.Replies}
 		d.Hours = slices.Clone(v.Hours)
 		d.Tools, d.Skills = slices.Clone(v.Tools), slices.Clone(v.Skills)
+		d.Peaks = slices.Clone(v.Peaks)
 		c.Days[i].v = d
 	}
 	return &c
@@ -1503,11 +1510,24 @@ func CachePath() string { return filepath.Join(filepath.Dir(catalog.CachePath())
 // 27: Factory Droid's skills (its Skill tool and /<name> prompts).
 // 28: OpenCode 2's, Cline's and dsh's tool calls and skills.
 // 29: Claude Code's entrypoint (Entry), Desktop's Code tab apart.
+// 30: a day's share of a DeepSeek model's tokens spent in peak hours
+// (day.Peaks, #8256). A file kept at 29 is read again only when it holds
+// such a model (cacheBeforePeaks).
 //
 // A change to how one agent's files are read raises that agent's
 // parseVersions instead: a raise of cacheVersion reads every file of every
 // agent again, minutes of CPU for a long history after each update (#2278).
-const cacheVersion = 29
+const cacheVersion = 30
+
+// cacheBeforePeaks is the cacheVersion before day.Peaks. Its parses hold
+// the same as 30's but for those shares, which only a model billed by the
+// hour has, so a file of its holding none stands (keepCurrent) and the
+// update reads again only the sessions of DeepSeek's models, not every
+// file of every agent.
+const cacheBeforePeaks = 29
+
+// readsVersion is whether a kept file of cacheVersion v is read.
+func readsVersion(v int) bool { return v == cacheVersion || v == cacheBeforePeaks }
 
 // parseVersions is cacheVersion for one agent's parses, 0 when not listed:
 // raised, the parses of that agent's files kept by an older magpie are read
@@ -2269,6 +2289,7 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 	s.Subs = subIDs(fs, s.ID)
 	var custom, named, first string
 	models := map[string]*Model{}
+	var peaks map[string]Tokens
 	for _, f := range fs {
 		st := cache[f.path]
 		if st == nil {
@@ -2318,6 +2339,11 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 			}
 			m.add(t)
 		}
+		for _, d := range st.Days.all() {
+			if d != nil && d.Peaks != nil {
+				peaks = peaksOf(peaks, d)
+			}
+		}
 	}
 	// the name the session goes by in its agent: one the user gave it, else
 	// Codex's thread name (session_index.jsonl), else the title the agent
@@ -2335,8 +2361,9 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 		m := models[name]
 		if p := price(m.Model); p != nil {
 			// a sum of the session's calls of the model, at its base price:
-			// which call went over a long-context tier isn't known here
-			m.Cost, m.Priced = p.At(0).CostSplit(m.Input, m.Output, m.CacheRead, m.CacheWrite, m.CacheWrite1h), true
+			// which call went over a long-context tier isn't known here.
+			// Those made in its peak hours at what those hours bill.
+			m.Cost, m.Priced = costIn(*p, m.Model, m.Tokens, peaks), true
 			s.Cost += m.Cost
 		} else {
 			s.Unpriced++
@@ -3052,6 +3079,9 @@ func priceOf(s settings.Settings, model string) (catalog.Price, bool) {
 	// claude-opus-4-6
 	for _, id := range []string{bare, dated.ReplaceAllString(bare, ""), provider.PricedName(bare)} {
 		if pr, ok := catalog.PricedBy(makers(id), id); ok {
+			// at DeepSeek's list price, by DeepSeek's peak hours, as Usage
+			// prices a call read from a session file (#8256)
+			pr.Peak = provider.MakerPeak(id, pr)
 			// an Antigravity role id at what Antigravity counts it at
 			return provider.AgyScoped(m, pr), true
 		}

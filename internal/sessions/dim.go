@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -389,7 +390,7 @@ func parseDim(f file, old *state) *state {
 	defer rows.Close()
 	s := &state{Size: f.size, Mod: f.mod.UnixNano(), StateMore: moreOf(StateMore{DBRevision: f.m().rev})}
 	type call struct {
-		date  string
+		at    time.Time
 		model string
 		t     Tokens
 	}
@@ -447,7 +448,7 @@ func parseDim(f file, old *state) *state {
 				}
 				c := calls[key]
 				if c == nil {
-					c = &call{date: dateOf(t)}
+					c = &call{at: t}
 					calls[key] = c
 					order = append(order, key)
 				}
@@ -464,7 +465,7 @@ func parseDim(f file, old *state) *state {
 	}
 	for _, k := range order {
 		c := calls[k]
-		s.use(c.date, cmp.Or(c.model, ds.model), c.t)
+		s.useAt(c.at, cmp.Or(c.model, ds.model), c.t)
 	}
 	s.Title = cmp.Or(title(ds.title), title(ds.preview), first)
 	s.Cwd = ds.cwd

@@ -28,7 +28,7 @@ func decodeCache(b []byte, zone string) (map[string]*state, bool) {
 	// b is never changed, and nothing read from it is kept but cloned keys
 	s := unsafe.String(unsafe.SliceData(b), len(b))
 	head := gjson.GetMany(s, "version", "zone", "files", "parsers")
-	if head[0].Type != gjson.Number || head[0].Int() != cacheVersion || head[1].String() != zone || !head[2].IsObject() {
+	if head[0].Type != gjson.Number || !readsVersion(int(head[0].Int())) || head[1].String() != zone || !head[2].IsObject() {
 		return nil, false
 	}
 	was := map[string]int{}
@@ -80,13 +80,15 @@ func decodeCache(b []byte, zone string) (map[string]*state, bool) {
 	for i, k := range keys {
 		files[k] = parsed[i] // a key given twice is its last, as Unmarshal has it
 	}
-	return keepCurrent(files, was), true
+	return keepCurrent(files, was, int(head[0].Int())), true
 }
 
 // keepCurrent is files without the parses made by another version of
 // their agent's parser than parseVersions, which are read again; was is
-// parseVersions as files were kept.
-func keepCurrent(files map[string]*state, was map[string]int) map[string]*state {
+// parseVersions as files were kept, and version cacheVersion as they
+// were. A file kept at cacheBeforePeaks is read again only when it holds
+// a model billed by the hour.
+func keepCurrent(files map[string]*state, was map[string]int, version int) map[string]*state {
 	// a parse of no named agent stands only when no agent's version moved
 	unnamed := true
 	for a, v := range was {
@@ -96,7 +98,8 @@ func keepCurrent(files map[string]*state, was map[string]int) map[string]*state 
 		unnamed = unnamed && was[a] == v
 	}
 	for k, p := range files {
-		if p != nil && (p.Agent == "" && !unnamed || p.Agent != "" && was[p.Agent] != parseVersions[p.Agent]) {
+		if p != nil && (p.Agent == "" && !unnamed || p.Agent != "" && was[p.Agent] != parseVersions[p.Agent] ||
+			version == cacheBeforePeaks && hourBilledIn(p)) {
 			delete(files, k)
 		}
 	}

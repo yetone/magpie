@@ -361,7 +361,7 @@ func parseOpenMausBot(f file) *state {
 			continue // counted in the agent CLI's own session
 		}
 		cached, written := max(0, u.Cached), max(0, u.Written)
-		s.use(dateOf(t), strings.TrimSpace(u.Model), Tokens{Input: max(0, u.Input-cached-written), Output: max(0, u.Output), CacheRead: cached, CacheWrite: written})
+		s.useAt(t, strings.TrimSpace(u.Model), Tokens{Input: max(0, u.Input-cached-written), Output: max(0, u.Output), CacheRead: cached, CacheWrite: written})
 	}
 	return s
 }

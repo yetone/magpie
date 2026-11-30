@@ -3100,12 +3100,14 @@ func KimiCodeSessionPrice(s settings.Settings, model string) (catalog.Price, boo
 	return catalog.Price{}, false, nil
 }
 
-// makerPeak is the hours a maker bills its own list price by, for pr,
+// MakerPeak is the hours a maker bills its own list price by, for pr,
 // the price MakerPrice gave model: DeepSeek's peak hours when pr is the
 // price DeepSeek's own API lists the model at (its off-peak one, as
 // models.dev gives it, catalog.Peak), else none. A model DeepSeek's API
-// doesn't list, or lists at another price than pr, is "".
-func makerPeak(model string, pr catalog.Price) catalog.Peak {
+// doesn't list, or lists at another price than pr, is "". Usage asks it
+// of a call read from a session file (tariffOf), and the Sessions page of
+// a model a session names bare, which it prices at its maker's.
+func MakerPeak(model string, pr catalog.Price) catalog.Peak {
 	for _, m := range pricedNames(model) {
 		if ds, ok := catalog.PricedBy([]string{deepSeekCatalog}, m); ok {
 			if ds.Same(pr) {
@@ -3313,7 +3315,7 @@ func tariffOf(s settings.Settings, p Provider, known bool, model string) (catalo
 			// hours, not DeepSeek's.
 			k := p.PeakOf(model)
 			if k == "" && id == SessionFileProvider {
-				k = makerPeak(model, pr)
+				k = MakerPeak(model, pr)
 			}
 			if k != "" {
 				pr.Peak = k

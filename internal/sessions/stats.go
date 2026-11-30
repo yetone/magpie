@@ -357,6 +357,8 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 	}
 	use := map[uk]Tokens{}
 	act := map[ak]*act0{}
+	// each day's shares in peak hours, by peakKey: most days have none
+	hot := map[ak]map[string]Tokens{}
 	dates := map[string]bool{}
 	// each session's share: its files' models and dates in range. A
 	// session has few of either, so they are slices, not maps: each poll
@@ -378,6 +380,7 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 		tools, skills    map[string]int
 		skillLast        map[string]string
 		perDate          []dayShare
+		peaks            map[string]Tokens
 	}
 	shares := map[string]*share{}
 	apps := appsOf(files)
@@ -413,6 +416,10 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 				u.add(t)
 				use[k] = u
 				dates[date] = true
+			}
+			if d.Peaks != nil {
+				k := ak{date, agent, cwd}
+				hot[k] = peaksOf(hot[k], d)
 			}
 			if d.Active > 0 {
 				k := ak{date, agent, cwd}
@@ -457,6 +464,9 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 					pd.counted = true
 					pd.output += t.Output
 				}
+			}
+			if d.Peaks != nil {
+				sh.peaks = peaksOf(sh.peaks, d)
 			}
 			sh.prompts += d.Prompts
 			sh.replies += d.Replies
@@ -507,7 +517,7 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 	for k, t := range use {
 		u := Usage{Agent: k.agent, Cwd: k.cwd, Model: k.model, Tokens: t}
 		if p := price(k.model); p != nil {
-			u.Cost, u.Priced = p.At(0).CostSplit(t.Input, t.Output, t.CacheRead, t.CacheWrite, t.CacheWrite1h), true
+			u.Cost, u.Priced = costIn(*p, k.model, t, hot[ak{k.date, k.agent, k.cwd}]), true
 		}
 		byDate[k.date].Usage = append(byDate[k.date].Usage, u)
 	}
@@ -599,7 +609,7 @@ func statsOfRange(days int, today time.Time, files []file, copies map[string]str
 		for _, m := range sh.models {
 			sum.Tokens.add(m.t)
 			if p := price(m.model); p != nil {
-				sum.Cost += p.At(0).CostSplit(m.t.Input, m.t.Output, m.t.CacheRead, m.t.CacheWrite, m.t.CacheWrite1h)
+				sum.Cost += costIn(*p, m.model, m.t, sh.peaks)
 			} else {
 				sum.Priced = false
 			}

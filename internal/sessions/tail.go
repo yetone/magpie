@@ -64,7 +64,7 @@ func (s *state) dropUse(date, model string, t Tokens) {
 		if m, ok := d.Models.get(model); ok && m.zero() {
 			d.Models.del(model)
 		}
-		if len(d.Models) == 0 && d.Active == 0 && d.Hours == nil && d.Prompts == 0 && d.Replies == 0 && d.Tools == nil && d.Skills == nil {
+		if len(d.Models) == 0 && d.Active == 0 && d.Hours == nil && d.Prompts == 0 && d.Replies == 0 && d.Tools == nil && d.Skills == nil && d.Peaks == nil {
 			s.Days.del(date)
 		}
 	}

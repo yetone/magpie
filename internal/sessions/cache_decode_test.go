@@ -27,7 +27,7 @@ func TestDecodeCacheIsUnmarshal(t *testing.T) {
 	unraised(t)
 	unmarshal := func(b []byte, zone string) (map[string]*state, bool) {
 		var c cacheFile
-		if json.Unmarshal(b, &c) != nil || c.Version != cacheVersion || c.Zone != zone || c.Files == nil {
+		if json.Unmarshal(b, &c) != nil || !readsVersion(c.Version) || c.Zone != zone || c.Files == nil {
 			return nil, false
 		}
 		return c.Files, true
@@ -48,7 +48,8 @@ func TestDecodeCacheIsUnmarshal(t *testing.T) {
 		"twice":        fmt.Sprintf(`{"zone":"z","files":{"/a":{"size":1},"/a":{"size":2}},"version":%d}`, v),
 		"empty":        fmt.Sprintf(`{"version":%d,"zone":"z","files":{}}`, v),
 		"no files":     fmt.Sprintf(`{"version":%d,"zone":"z","files":null}`, v),
-		"old version":  fmt.Sprintf(`{"version":%d,"zone":"z","files":{"/a":{"size":1}}}`, v-1),
+		"old version":  fmt.Sprintf(`{"version":%d,"zone":"z","files":{"/a":{"size":1}}}`, cacheBeforePeaks-1),
+		"before peaks": fmt.Sprintf(`{"version":%d,"zone":"z","files":{"/a":{"size":1}}}`, cacheBeforePeaks),
 		"other zone":   fmt.Sprintf(`{"version":%d,"zone":"y","files":{"/a":{"size":1}}}`, v),
 		"bad file":     fmt.Sprintf(`{"version":%d,"zone":"z","files":{"/a":{"size":"one"}}}`, v),
 		"bad late":     strings.Replace(many.String(), `"size":2999`, `"size":"x"`, 1),
