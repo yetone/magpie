@@ -72,7 +72,10 @@ function serve(lang, live) {
 async function open(t, engine, lang, width = 1100) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+  // tall enough for the whole stage at 420 too: a route too tall for the
+  // window starts folded (routing-big-group-fold.test.cjs), and here it
+  // is Expand that is tested, on the rows
+  const page = await browser.newPage({ viewport: { width, height: width < 600 ? 1400 : 900 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];

@@ -335,14 +335,18 @@ function routingPage(part) {
   // height, which WebKit reports as a ResizeObserver loop (see quotaFit).
   // Out of sight a box is 0 wide: it keeps the layout it had, or coming
   // back laid out narrow and then, a frame later, wide again (#4652)
+  const mark = (node, marks, w) => { for (const [cls, fits] of Object.entries(marks)) node.classList.toggle(cls, fits(w)); };
   const byWidth = (node, marks) => new ResizeObserver(([e]) => {
     const w = e.contentRect.width;
     if (!w) return;
-    requestAnimationFrame(() => {
-      for (const [cls, fits] of Object.entries(marks)) node.classList.toggle(cls, fits(w));
-    });
+    requestAnimationFrame(() => mark(node, marks, w));
   }).observe(node);
-  byWidth(box, { max560: (w) => w <= 560, max720: (w) => w <= 720 });
+  // marked now, not a frame later, where a row's height is read before
+  // the first frame (measureTall)
+  const markNow = (node, marks) => { const w = node.clientWidth; if (w) mark(node, marks, w); };
+  const boxMarks = { max560: (w) => w <= 560, max720: (w) => w <= 720 };
+  const listMarks = { max460: (w) => w <= 460, max560: (w) => w <= 560 };
+  byWidth(box, boxMarks);
   // rows too narrow for a window's bar beside what is used and its name
   // (the accounts' list in columns a phone's width shares): measured on
   // a row, when the list's size changes, never as it ticks
@@ -350,7 +354,7 @@ function routingPage(part) {
     const r = acts.querySelector(".rt-act");
     if (r && r.clientWidth) requestAnimationFrame(() => acts.classList.toggle("slim", r.clientWidth < 215));
   }).observe(acts);
-  byWidth(list, { max460: (w) => w <= 460, max560: (w) => w <= 560 });
+  byWidth(list, listMarks);
   byWidth(more, { max520: (w) => w <= 520 });
   for (const col of [colA, colB]) byWidth(col, { max440: (w) => w <= 440, max760: (w) => w <= 760 });
   // A request's numbers on a line of their own, under where it went, where
@@ -2074,6 +2078,11 @@ function routingPage(part) {
   // more of them, else open. Which the reader opened or folded is kept, by
   // provider and model, or "group/<id>", whatever the default.
   const FOLD_AT = 3, LONG = 6;
+  // a route alone on the stage folds under its heading when it has this
+  // many rows or more and they run past the window's foot: the long lists
+  // asked about (13 and 20 providers), not a stage of six or eight that
+  // runs a row past it (skingstyle48487 on X named nine)
+  const TALL = 9;
   // Accounts and keys shows this many rows of a longer list, and every
   // one needing the reader, the rest behind Show N more
   const ACTS_SHOWN = 8;
@@ -2696,6 +2705,7 @@ function routingPage(part) {
     // the stage grown under it): the list made again around where it is
     if (win) placeSoon();
     holdAll();
+    return true;
   }
 
   // rankOf is an account's or key's place in its provider's own list, the
@@ -2793,7 +2803,17 @@ function routingPage(part) {
   // routing group, or the provider its model is of. A key of its own, no
   // ">" in it, as a group in the group's way down is joined by them.
   const wayOf = (r) => "\u0002" + (r.group ? "g:" + r.group.id : "p:" + r.provider).replace(/>/g, "\u0003");
-  let ways = null; // with more than one route on the stage, each one's heading: way → info
+  let ways = null; // with more than one route on the stage, or one too tall for it, each one's heading: way → info
+  // A route whose rows, open, are LONG or more and run past the foot of
+  // the window gets its heading, folded, alone on the stage too
+  // (skingstyle48487 on X: a group of 13 providers, and of 20, took more
+  // than a screen, its wires with it). Measured once, the first time its
+  // rows are drawn open (tallSoon, render), and kept while the page is
+  // open: a request, an account coming or the window resized never folds
+  // or opens it under the reader. What the reader picks on its heading is
+  // kept as any heading's is; Expand's Models and Accounts open it.
+  const tallOf = new Map(); // way → too tall for the window, open
+  let tallSoon = null; // the stage's rows, each with its route, while a route waits to be measured
   // wayInfos tells of each route on the stage as its latest request found
   // it, and of the agents sending to it, by name
   function wayInfos(rs) {
@@ -3116,7 +3136,8 @@ function routingPage(part) {
     // five rows, Pi's zcode and OpenCode's Kimi Code among them)
     const byWay = new Map();
     for (const k of sets) { const w = wayOf(latest.get(k)); byWay.has(w) ? byWay.get(w).push(k) : byWay.set(w, [k]); }
-    ways = byWay.size > 1 ? wayInfos(rs) : null;
+    const tallNow = (w) => !openTo && !!tallOf.get(w);
+    ways = byWay.size > 1 || [...byWay.keys()].some(tallNow) ? wayInfos(rs) : null;
     const wayAt = new Map();
     for (const [w, ks] of byWay) for (const k of ks) {
       for (const x of seated(latest.get(k))) { const id = seat(x); if (!has.has(id)) { has.add(id); ids.push(id); wayAt.set(id, w); } }
@@ -3194,6 +3215,8 @@ function routingPage(part) {
       for (let d = 1; d <= via.length; d++) { const k = via.slice(0, d).join(">"); under.set(k, (under.get(k) || 0) + 1); }
     }
     const els = [], want = new Set(), infos = rs.flatMap((r) => r.group?.subs || []);
+    const elWay = []; // the route each of els is under, null for a route's own heading
+    const add = (e, w) => { els.push(e); elWay.push(w); };
     for (const id of ids) {
       const row = rows.get(id), via = row.path, f = foldOf.get(id);
       row.fold = f ? f.key : null;
@@ -3207,11 +3230,12 @@ function routingPage(part) {
           want.add(key);
           const way = !d && ways?.get(via[0]);
           const s = subNode(key, way || infos.find((x) => x.id === via[d]) || { id: via[d], name: via[d] }, d);
-          // a route's heading starts open, whatever its length: a second
-          // agent coming shouldn't fold the first's rows away
-          if (way) shut(s, isOpen(s.pk, true), "Fold this route into one row", "Show where this route goes");
+          // a route's heading starts open, whatever its length (a second
+          // agent coming shouldn't fold the first's rows away), unless its
+          // rows were measured too tall for the window (tallOf)
+          if (way) shut(s, isOpen(s.pk, !tallNow(via[0])), "Fold this route into one row", "Show where this route goes");
           else shut(s, isOpen(s.pk, openTo ? true : under.get(key) < LONG), "Fold this group into one row", "Show what this group routes to");
-          els.push(s.li);
+          add(s.li, way ? null : wayAt.get(id));
         }
         // folded: what it routes to is its heading's
         if (!subs.get(key).open) { row.shut = key; break; }
@@ -3222,11 +3246,11 @@ function routingPage(part) {
           want.add("\u0001" + f.key);
           f.up = row.up;
           f.li.style.setProperty("--depth", via.length);
-          els.push(f.li);
+          add(f.li, wayAt.get(id));
         }
         if (!f.open) continue;
       }
-      els.push(row.li);
+      add(row.li, wayAt.get(id));
     }
     for (const [k, s] of subs) if (!want.has(k)) { s.li.remove(); s.wire.remove(); subs.delete(k); }
     for (const [k, f] of folds) if (!want.has("\u0001" + k)) { f.li.remove(); f.wire.remove(); folds.delete(k); }
@@ -3251,6 +3275,40 @@ function routingPage(part) {
     }
     header(cur, ags.length);
     layout();
+    // a route the reader folded is measured once they open it
+    tallSoon = !openTo && [...byWay.keys()].some((w) => !tallOf.has(w) && (!ways || subs.get(w)?.open)) ? { rs, els, elWay } : null;
+  }
+  // after render has filled the rows in (a row is drawn empty first, and
+  // its words decide its height): each route not measured yet and shown
+  // open, how tall it is as if alone on the stage. One too tall is built
+  // again under its heading, folded, in the same task, so the frame
+  // painted never has it open
+  function measureTall() {
+    const m = tallSoon;
+    tallSoon = null;
+    if (!m || openTo || !shown()) return;
+    // laid out as the first frame will be: marked for the width it is
+    // now, and every row drawn, for this one reading (a row
+    // content-visibility hasn't drawn yet is only its guessed height)
+    markNow(box, boxMarks);
+    markNow(list, listMarks);
+    if (!layout()) return;
+    let again = false;
+    // a fold or group in the group the reader opened stays in sight: its
+    // route isn't folded away over it
+    const mine = new Set([...folds.values(), ...subs.values()].filter((x) => keysOpen.has(x.pk)).map((x) => x.li));
+    for (const e of m.els) e.style.contentVisibility = "visible";
+    const hs = m.els.map((e) => e.isConnected ? e.getBoundingClientRect().height : heightOf(e));
+    for (const e of m.els) e.style.contentVisibility = "";
+    for (const w of new Set(m.elWay)) {
+      if (w == null || tallOf.has(w) || (ways && !subs.get(w)?.open)) continue;
+      let n = 0, h = -listGap, opened = false;
+      m.els.forEach((e, i) => { if (m.elWay[i] === w) { n++; h += hs[i] + listGap; opened ||= mine.has(e); } });
+      const tall = !opened && n >= TALL && listAt + h > viewH;
+      tallOf.set(w, tall);
+      again ||= tall;
+    }
+    if (again) { steady(() => rebuild(m.rs, false)); render(); }
   }
 
   // header tells of the route the log tells of: its provider or group,
@@ -3612,6 +3670,7 @@ function routingPage(part) {
     }
     for (const [id, a] of agents) a.wire.classList.toggle("live", busy.has(id));
     flowSoon();
+    if (tallSoon) measureTall();
   }
 
   // ---------- the log: how one request was routed ----------

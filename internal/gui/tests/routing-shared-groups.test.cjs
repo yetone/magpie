@@ -23,7 +23,11 @@ const reviewModels = ["codex-relay/gpt-6.2-sol", "deepseek/deepseek-flash:max", 
 async function open(t, engine, lang, width, fixture) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width, height: 1100 }, reducedMotion: "reduce" });
+  // tall enough for the whole stage at 420 too: a route of nine or more
+  // rows past the window's foot starts folded under its heading
+  // (routing-big-group-fold.test.cjs), and here it is the shared groups
+  // over the rows that are tested
+  const page = await browser.newPage({ viewport: { width, height: width < 600 ? 2000 : 1100 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(6000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];

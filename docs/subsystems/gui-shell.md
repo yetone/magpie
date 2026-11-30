@@ -398,6 +398,23 @@ keys and `provider/model@` for accounts on the stage, `provider/*` and
 gateway's order and choice of seat don't change. Two stay two rows. See
 `routing-keys-fold.test.cjs` and `routing-group-fold.test.cjs`.
 
+With more than one route on the stage, each has a heading (`li.rt-sub
+rt-route`, `ways`), open whatever its length. A route alone on the stage
+has none, unless its rows, open, are `TALL` (9) or more and run past the
+window's foot (skingstyle48487 on X: a group of 13 providers, and of 20,
+took more than a screen with its wires). Then it gets its heading,
+folded: how many it routes to, who answered, a request flying to it.
+That is measured once per route while the page is open (`tallOf`,
+`measureTall`, after `render` fills the rows in and before the frame is
+painted, with the width marks set and every row drawn for the reading),
+so a request, a new account or a resize never folds or opens it under
+the reader. A route with a fold or group in the group the reader opened
+(`keysOpen`) is not folded over it: a fold of 53 keys opened and the page
+reloaded show the 53 keys (`routing-keys-fold.test.cjs`). A heading a reader opens or folds is kept as any other
+(`route/group/<id>`, `route/<provider>`); Expand's Models and Accounts
+open it. No setting: a group that fits keeps its rows as before. See
+`routing-big-group-fold.test.cjs`.
+
 How far the stage opens is the reader's to pick (ipsikent on X: often only
 which model a route uses matters). Expand, at the end of the stage's top
 line (`#rtDepth`, `DEPTHS`, `openTo`), offers Automatic (as above), Models
