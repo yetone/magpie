@@ -499,11 +499,14 @@ tokens of every timed request over the sum of their windows, so concurrent
 subagents never add up. The first output is the earlier of the first content
 and the first sign the stream gave of reasoning (a reasoning item's or a
 thinking block's start, or reasoning deltas over 100 ms or more; a summary is
-no sign). A reply that reasoned with no sign of when counts only its answer,
-from its first text (`usage.DecodeOf`): its reasoning was written before the
+no sign). A reply whose stream didn't show its reasoning being written (none
+of it streamed, sealed thinking first, a summary, or deltas that came at once
+or showed far fewer bytes than the reasoning tokens counted) is timed from
+when its request went to the vendor: its reasoning was written before the
 stream showed anything, so counting it in a window that starts after it read
-gpt-6.1-sol at hundreds of tok/s. Such a reply that then wrote only
-tool calls, one not streamed, and a burst (under 100 ms, or over 10,000 tok/s)
+hidden-reasoning models many times their pace (Anotiaww on X). Requests
+recorded before v0.1.5179 count only such a reply's answer, from its first
+text, and none that then wrote only tool calls. A reply not streamed, and a burst (under 100 ms, or over 10,000 tok/s)
 tell no speed. So does a reply its vendor held back and let go in a burst at
 its end, however long the burst took to come: one whose content came in under
 a quarter of its window (`flow_ms`, from a tenth of its bytes to nine tenths,

@@ -2140,8 +2140,16 @@ until it has one the curve is in bytes, `rated` is false and every
 number is 0, never a guess.
 
 A round is the run of requests with no pause over `curveRound` (2 min)
-between them; its average (over the seconds it wrote in), peak (of a 3
-second moving average) and output are kept. A track idle over
+between them; its average, peak (of a 3 second moving average) and output
+are kept. The average is its finished replies' pace as the Usage page
+counts each (`usage.Record.Decode`, added by `appendUsage` through
+`sessionPace` and `curveMeter.decoded`): their output tokens over the ms
+from when each began writing to its end, hidden reasoning included. Until
+one has finished it is the bytes estimate over the seconds the round
+wrote in. The seconds content reached the agent alone left out the time a
+model reasoned out of sight and a burst's pauses, so the Sessions page
+read 200+ tok/s for a session dsh showed at 80-something (HaoSang15036 on
+X; `TestSessionAverageIsTheRepliesPace`). A track idle over
 `curveForget` (10 min) is dropped, and at most `curveMost` (256) are kept.
 The meter's lock is never held while anything blocks; `add` is a map
 lookup and an add.

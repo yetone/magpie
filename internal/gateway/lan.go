@@ -892,6 +892,8 @@ func appendUsage(r *http.Request, rec usage.Record) {
 	}
 	// a relay check reads its calls' rows (relay_check.go)
 	tapUsage(r, rec)
+	// the session's round average on the Sessions page (session_speed.go)
+	sessionPace(r, rec)
 	budget.Append(rec)
 }
 

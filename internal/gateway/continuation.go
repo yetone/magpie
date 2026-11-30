@@ -541,13 +541,20 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		spent = spent || spends(ev)
 		switch ev.Kind {
 		case KThink, KSealed:
-			if ev.Kind == KThink && !summaryUpstream {
-				break
-			}
 			if h, ok := w.(*holdWriter); ok {
 				h.mu.Lock()
-				h.first.hidden = true
-				h.first.summarized = h.first.summarized || ev.Kind == KThink
+				// the client's thinking block or reasoning item is the
+				// translator's, opened at the upstream's first reasoning
+				// event, not as the model began to think: whether the
+				// stream showed the reasoning being written is told by
+				// what the upstream sent (unseenReasoning)
+				h.first.translated = true
+				h.first.sealed = h.first.sealed || ev.Kind == KSealed && !h.first.upThought
+				h.first.upThought = true
+				if ev.Kind == KSealed || summaryUpstream {
+					h.first.hidden = true
+					h.first.summarized = h.first.summarized || ev.Kind == KThink
+				}
 				h.mu.Unlock()
 			}
 		case KError:

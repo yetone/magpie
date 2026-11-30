@@ -131,6 +131,18 @@ func (n *netTrace) hooks(asking, asked, wrote *atomic.Int64) *httptrace.ClientTr
 	}
 }
 
+// sentAt is when the try's request that answered went to the vendor, its
+// last write; began when none was timed (a plugin's fetch, which goes out
+// of the plugin host).
+func (n *netTrace) sentAt(began time.Time) time.Time {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if w := n.last.wrote; w.After(began) {
+		return w
+	}
+	return began
+}
+
 // timing is the try's TryNet, from its Start, its time queued for a
 // slot (ms) taken out of its own; nil when no request of it was written.
 func (n *netTrace) timing(began time.Time, queued int64) *TryNet {

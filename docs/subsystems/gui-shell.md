@@ -153,8 +153,25 @@ spread over 100 ms or more (deltas that came at once are a buffered burst
 and tell none). A summary is no sign (`summaryPart`: a Responses reasoning
 summary's words, a Gemini thought, or one translated from another protocol,
 `summarized`), as it is written after some of the reasoning it sums up
-(#1463). A reply that reasoned with no sign of when counts only its answer,
-its output less the reasoning, from its first text, and none with no text.
+(#1463). When the stream didn't show the reasoning being written, the
+gateway records `FirstReasoning` as the time the request went to the
+vendor (netTrace's last write, `firstToken.reasonedFrom`), the earliest the
+reasoning could have begun, so all its output counts over the whole wait
+(Anotiaww on X: counted from the first visible event, a hidden-reasoning
+model read many times its pace, and its replies with no sign and no text,
+over half of them, told none). That is `unseenReasoning`: reasoning the
+vendor counted with no sign of when (none streamed, a summary, deltas that
+came at once), sealed thinking that came first, or deltas with no thinking
+block or reasoning item begun before them that showed under one byte per
+counted reasoning token (a summary passed on as plain reasoning, as the
+agy-cli plugin's Gemini thoughts are; raw reasoning is about 3). In a
+translated reply (`streamTranslated`) the client's thinking block or
+reasoning item is the translator's, so only what the upstream sent tells:
+its marks aren't trusted, and sealed thinking counts as first when the
+upstream sent it first. The fix is gateway-only, so the usage row cache
+keeps its key: records made before it have no such `FirstReasoning`, and
+`DecodeOf` still counts them by the old rule, only their answer, its output
+less the reasoning, from their first text, and none with no text.
 The burst and held-content checks judge the answer's part: from its first
 text when it reasoned, else from its first token.
 These are receive-side timing checks, not access to the vendor's generation

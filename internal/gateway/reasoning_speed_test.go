@@ -177,10 +177,14 @@ func TestHiddenReasoningThroughTranslation(t *testing.T) {
 			u := lastUsage(t)
 			r := lastRoute(s)
 			n, w := u.Decode()
-			// a summary tells no start of the reasoning it sums up, and no
-			// text came to time the answer from
-			if rec.Code != 200 || u.FirstReasoning != 0 || r.FirstReasoning != 0 || n != 0 || w != 0 || u.Reasoning != 1400 {
-				t.Fatalf("hidden reasoning acquired speed from its summary: %d %d/%d %+v %s", rec.Code, n, w, u, rec.Body)
+			// a summary tells no start of the reasoning it sums up, so the
+			// reply is timed from its request going out, all of its output
+			// over the whole wait (Anotiaww on X), never from the summary
+			if rec.Code != 200 || u.Reasoning != 1400 || u.FirstReasoning <= 0 || u.FirstReasoning > u.TTFT/2 || r.FirstReasoning != u.FirstReasoning {
+				t.Fatalf("hidden reasoning timed from its summary, at %d ms of a first content at %d: %d %+v %s", u.FirstReasoning, u.TTFT, rec.Code, u, rec.Body)
+			}
+			if n != 1500 || w != u.Millis-u.FirstReasoning {
+				t.Fatalf("speed %d/%d; want all 1500 over the %d ms from the request: %+v", n, w, u.Millis-u.FirstReasoning, u)
 			}
 		})
 	}
