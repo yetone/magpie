@@ -37,6 +37,8 @@ async function serve(route) {
   if (url.pathname === "/api/update" || url.pathname === "/api/update/using" || url.pathname === "/api/drift") return json({});
   if (url.pathname === "/api/agents/cli") return json({ agents: {}, pending: false });
   if (url.pathname === "/api/groups") return json({ groups: [] });
+  // the Routing card's savings, and the page saying it went from view: none
+  if (url.pathname === "/api/groups/savings" || url.pathname === "/api/page-away") return json({});
   if (url.pathname === "/api/gateway/trace") return json({ mine: false, now: date, totals: { requests: 0, rerouted: 0, errors: 0 } });
   if (url.pathname === "/api/plugins/updates") return json({ waiting: [] });
   if (url.pathname === "/api/usage/quotas" || url.pathname === "/api/usage/quotas/history" || url.pathname === "/api/agents/install" || url.pathname === "/api/plugins/agents") return json([]);
