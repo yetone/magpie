@@ -1492,7 +1492,7 @@ func (p Provider) fixV1(ctx context.Context, base, at string) string {
 // route that exists. A request that fails to connect says nothing, and is
 // taken as the URL being right.
 func (p Provider) servesAtBase(ctx context.Context, base string) bool {
-	for _, e := range []struct{ at, end string }{{p.Chat, "/chat/completions"}, {p.Responses, "/responses"}} {
+	for _, e := range []struct{ at, end string }{{p.Base(Chat), "/chat/completions"}, {p.Base(Responses), "/responses"}} {
 		if strings.TrimRight(strings.TrimSpace(e.at), "/") != base {
 			continue
 		}

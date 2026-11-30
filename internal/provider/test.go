@@ -379,11 +379,11 @@ func tinyBody(q Provider, proto Protocol, model string) (url, body string) {
 			// OpenAI's own API, Azure's and Bedrock's turn max_tokens away
 			// on their reasoning models (GoxxKintBlade on X: every model
 			// of an OpenAI key red, "Use 'max_completion_tokens' instead")
-			return q.mantleBase(q.Chat, model) + "/chat/completions", fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}],"max_completion_tokens":16}`, model)
+			return q.mantleBase(q.Base(Chat), model) + "/chat/completions", fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}],"max_completion_tokens":16}`, model)
 		}
 		return q.Base(Chat) + "/chat/completions", fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}],"max_tokens":16}`, model)
 	case Responses:
-		return q.mantleBase(q.Responses, model) + "/responses", fmt.Sprintf(`{"model":%q,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"max_output_tokens":16}`, model)
+		return q.mantleBase(q.Base(Responses), model) + "/responses", fmt.Sprintf(`{"model":%q,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"max_output_tokens":16}`, model)
 	case Anthropic:
 		if q.IsVertex() {
 			// Claude at the project, as Anthropic's Vertex SDK asks it
@@ -391,7 +391,7 @@ func tinyBody(q Provider, proto Protocol, model string) (url, body string) {
 			at, b, _ := VertexClaudeRequest("/v1/messages", fmt.Appendf(nil, `{"model":%q,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, model))
 			return q.Base(Anthropic) + at, string(b)
 		}
-		return q.Anthropic + "/v1/messages", fmt.Sprintf(`{"model":%q,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, model)
+		return q.Base(Anthropic) + "/v1/messages", fmt.Sprintf(`{"model":%q,"max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, model)
 	case Gemini:
 		if q.IsVertex() {
 			return vertexTest(q, model)
@@ -512,7 +512,7 @@ func tinyDrawing(q Provider, model string) (url, body string) {
 	if HostOf(q.Chat) == "openrouter.ai" {
 		path = "/images"
 	}
-	return strings.TrimRight(q.Chat, "/") + path, string(b)
+	return strings.TrimRight(q.Base(Chat), "/") + path, string(b)
 }
 
 // TestModels sends each of models the smallest request, a few at a time,

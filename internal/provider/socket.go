@@ -127,7 +127,7 @@ func (p Provider) socketAt() (socketAt, bool) {
 	if mode == "" || !p.TakesSocket() {
 		return socketAt{}, false
 	}
-	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(p.Responses), "/"))
+	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(p.Base(Responses)), "/"))
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return socketAt{}, false
 	}
