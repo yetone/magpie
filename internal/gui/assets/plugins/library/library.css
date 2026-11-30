@@ -1294,3 +1294,8 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
   .lib-mcpc-chev svg { transition: none; }
   .lib-mcpbar, button.row.lib-mcpfailrow, button.row.lib-mcpsrv { transition: none; }
 }
+/* skills found in the agents since: one line to take them over (newFoundPart) */
+.lib-list.lib-newfound { margin-bottom: 16px; }
+.lib-list .row.lib-newfound-row { flex-wrap: nowrap; align-items: center; }
+.lib-newfound-row .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-newfound-row > button { flex: none; }

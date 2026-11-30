@@ -671,6 +671,12 @@ type View struct {
 	Plugins     []PluginView `json:"plugins"`
 	Skills      []SkillView  `json:"skills"`
 	FoundSkills []FoundSkill `json:"foundSkills"`
+	// NewFoundSkills are the names of those the page offers to take over
+	// in one click, and TakeOverAgents and TakeOverDirect what each is
+	// given then besides the agents that had it (skill_takeover.go)
+	NewFoundSkills []string `json:"newFoundSkills,omitempty"`
+	TakeOverAgents []string `json:"takeOverAgents,omitempty"`
+	TakeOverDirect bool     `json:"takeOverDirect,omitempty"`
 	// NewSkills are skills a check found its skills' repositories, or
 	// the folders they were added from, to have beside them since, to
 	// add or set aside
@@ -1084,6 +1090,8 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 		v.Skills[i].Behind = behind[v.Skills[i].Name]
 	}
 	v.FoundSkills = foundSkills(l)
+	v.NewFoundSkills = l.newFound(v.FoundSkills)
+	v.TakeOverAgents, v.TakeOverDirect = l.takeOverDefaults()
 	return v, nil
 }
 

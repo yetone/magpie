@@ -44,6 +44,8 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library skill hand-over <name…>|--all   move skills kept in ~/.agents/skills into the library's folder: the agents that read them
                                      there keep them, ticked, and you can turn each off
   magpie library skill hand-back <name>  …and back into ~/.agents/skills, where those agents read it whatever is ticked
+  magpie library skill take-over <name…>|--new   bring skills found in the agents into the library, out of ~/.agents/skills too:
+                                     each goes to the agents that had it and the agents most skills are ticked for
   magpie library skill rm <name> [--no-backup]   (skills are installed from the app's Library page)
                                      its folder goes to magpie's backups; --no-backup deletes it (a folder of yours it links to stays)
   magpie library skill rm --all [--yes] [--no-backup]   every skill out of the library and the agents (asks first; --yes doesn't)
@@ -239,6 +241,10 @@ func libraryCmd(args []string) error {
 			res, err = library.SkillHere(rest[1], rest[0] == "on-here")
 		case len(rest) >= 2 && rest[0] == "hand-over":
 			if res, err = handOverSkills(rest[1:]); res == nil && err == nil {
+				return nil
+			}
+		case len(rest) >= 2 && rest[0] == "take-over":
+			if res, err = takeOverSkills(rest[1:]); res == nil && err == nil {
 				return nil
 			}
 		case len(rest) == 2 && rest[0] == "hand-back" && !strings.HasPrefix(rest[1], "-"):
@@ -752,6 +758,43 @@ func rtkCmd(args []string) error {
 		fmt.Println(muted.Render("  what was there before is kept in " + v.Backup))
 	}
 	return nil
+}
+
+// takeOverSkills is magpie library skill take-over: the skills named, or
+// with --new every one found in the agents that the Library page offers
+// to take over, brought into the library's folder. Each taken over is
+// said, and where it went.
+func takeOverSkills(args []string) (*library.Result, error) {
+	names := args
+	if slices.Contains(args, "--new") {
+		if len(args) != 1 {
+			return nil, fmt.Errorf("usage:\n  %s", libraryUsage)
+		}
+		var err error
+		if names, err = library.NewFoundSkills(); err != nil {
+			return nil, err
+		}
+		if len(names) == 0 {
+			fmt.Println(muted.Render("No new skill in the agents to take over."))
+			return nil, nil
+		}
+	} else if slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") }) {
+		return nil, fmt.Errorf("usage:\n  %s", libraryUsage)
+	}
+	res, err := library.TakeOverSkills(names)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range names {
+		if slices.ContainsFunc(res.Unimported, func(p library.Problem) bool { return p.What == "skill:"+n }) {
+			continue
+		}
+		fmt.Println(green.Render("✓"), n, "is in the library:", library.SkillPath(n))
+	}
+	for _, p := range res.Unimported {
+		fmt.Println(amber.Render("!"), strings.TrimPrefix(p.What, "skill:"), "stays where it was:", p.Error)
+	}
+	return res, nil
 }
 
 // handOverSkills is magpie library skill hand-over: the skills named, or

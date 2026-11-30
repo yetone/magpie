@@ -115,6 +115,11 @@ type Library struct {
 	// install, or set aside after a check. A check offers only the others
 	// as new (skillnew.go).
 	SeenSkills map[string][]string `json:"seenSkills,omitempty"`
+	// FoundLeft are the skills found in the agents that the user left
+	// where they are when the page offered to take them over: not offered
+	// as new again (skill_takeover.go). This computer's own: Collect
+	// doesn't carry it
+	FoundLeft []string `json:"foundLeft,omitempty"`
 	// kept is where a change put what it kept aside before the sync, for
 	// the sync to keep the agents' files beside it
 	kept *backups

@@ -1142,6 +1142,11 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.RemoveFoundSkillsHow([]string{in.Name}, !in.NoBackup)
 		case "skills/remove-found-some":
 			res, err = library.RemoveFoundSkillsHow(in.Names, !in.NoBackup)
+		case "skills/take-over":
+			// found in the agents since: brought in and handed over at once
+			res, err = library.TakeOverSkills(in.Names)
+		case "skills/leave-found":
+			err = library.LeaveFoundSkills(in.Names)
 		case "skills/hand-over":
 			// out of ~/.agents/skills, into the library's own folder (tnt1223)
 			res, err = library.HandOverSkills(oneOrMore(in.Name, in.Names))
