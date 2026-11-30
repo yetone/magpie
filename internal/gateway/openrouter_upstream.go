@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -22,7 +21,7 @@ func openRouterUpstream(ctx context.Context, p provider.Provider, to provider.Pr
 		return body
 	}
 	up := p.UpstreamOf(ctx, to)
-	if up == "" || gjson.GetBytes(body, "provider").Exists() {
+	if up == "" || topGet(body, "provider").Exists() {
 		return body
 	}
 	val, _ := json.Marshal(struct {

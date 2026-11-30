@@ -603,8 +603,8 @@ func claudeVersionOf(model string) (major, minor int, ok bool) {
 // asked for unless the request names its own display. A provider that
 // refuses display has it taken out after (withoutRefusedShapes).
 func adaptiveThinking(body []byte) []byte {
-	th := gjson.GetBytes(body, "thinking")
-	if th.Get("type").String() != "enabled" || !adaptiveOnly(gjson.GetBytes(body, "model").String()) {
+	th := topGet(body, "thinking")
+	if th.Get("type").String() != "enabled" || !adaptiveOnly(topGet(body, "model").String()) {
 		return body
 	}
 	thinking := map[string]any{"type": "adaptive", "display": "summarized"}
@@ -616,12 +616,12 @@ func adaptiveThinking(body []byte) []byte {
 	// made of the budget would be read first by the next magpie, and by
 	// parseAnthropicRequest, over it (a High asked as 31999 went on as max;
 	// DIYgod on X)
-	if gjson.GetBytes(body, "output_config.effort").String() == "" && turnEffort(body) == "" {
+	if topGet(body, "output_config").Get("effort").String() == "" && turnEffort(body) == "" {
 		if e := effortOfBudget(int(th.Get("budget_tokens").Int())); e != "" {
 			if e == "xhigh" {
 				e = "max" // a budget can't tell xhigh from max (budgetOf), and 4.6 has no xhigh
 			}
-			oc, _ := gjson.GetBytes(body, "output_config").Value().(map[string]any)
+			oc, _ := topGet(body, "output_config").Value().(map[string]any)
 			if oc == nil {
 				oc = map[string]any{}
 			}
@@ -707,11 +707,11 @@ func thinkingOffOf(model string) thinkingOff {
 // body names none, the request path's. Any other request, other vendors'
 // models' and older Claudes' included, goes byte for byte as it came.
 func thinkingOffAsTaken(body []byte, path string) []byte {
-	t := gjson.GetBytes(body, "thinking.type").String()
+	t := topGet(body, "thinking").Get("type").String()
 	if t != "disabled" && t != "between_tools" {
 		return body
 	}
-	model := gjson.GetBytes(body, "model").String()
+	model := topGet(body, "model").String()
 	if model == "" {
 		model = path
 	}
@@ -735,7 +735,7 @@ func thinkingOffAsTaken(body []byte, path string) []byte {
 			effortTo = "high"
 		}
 	case offBetweenTools:
-		if th := gjson.GetBytes(body, "thinking"); t == "between_tools" && len(th.Map()) == 1 && !aboveHigh {
+		if th := topGet(body, "thinking"); t == "between_tools" && len(th.Map()) == 1 && !aboveHigh {
 			return body
 		}
 		// between_tools takes no other field (display, budget_tokens)
@@ -760,7 +760,7 @@ func thinkingOffAsTaken(body []byte, path string) []byte {
 		q["thinking"] = thinking
 	} else {
 		delete(q, "thinking")
-		if n := gjson.GetBytes(body, "max_tokens").Int(); n > 0 && n < classifierRoom {
+		if n := topGet(body, "max_tokens").Int(); n > 0 && n < classifierRoom {
 			q["max_tokens"] = n + classifierRoom
 		}
 	}
@@ -796,12 +796,12 @@ var thinkingOffRefused = lazyre.New(`(?i)thinking\.type\.disabled\W+is not suppo
 // withBetweenTools is body with its thinking turned off as Sonnet 5.5
 // asks it, at effort high at most; false when body doesn't turn it off.
 func withBetweenTools(body []byte) ([]byte, bool) {
-	if gjson.GetBytes(body, "thinking.type").String() != "disabled" {
+	if topGet(body, "thinking").Get("type").String() != "disabled" {
 		return nil, false
 	}
 	fields := map[string]any{"thinking": map[string]any{"type": "between_tools"}}
 	if e := outputConfigEffort(body); e == "xhigh" || e == "max" {
-		oc, _ := gjson.GetBytes(body, "output_config").Value().(map[string]any)
+		oc, _ := topGet(body, "output_config").Value().(map[string]any)
 		if oc == nil {
 			oc = map[string]any{}
 		}
@@ -849,7 +849,7 @@ func samplingAsTaken(body []byte, path string) []byte {
 	if !hasSampling(body) {
 		return body
 	}
-	model := gjson.GetBytes(body, "model").String()
+	model := topGet(body, "model").String()
 	if model == "" {
 		model = path
 	}
@@ -860,8 +860,7 @@ func samplingAsTaken(body []byte, path string) []byte {
 }
 
 func hasSampling(body []byte) bool {
-	r := gjson.GetManyBytes(body, "temperature", "top_p", "top_k")
-	return r[0].Exists() || r[1].Exists() || r[2].Exists()
+	return topGet(body, "temperature").Exists() || topGet(body, "top_p").Exists() || topGet(body, "top_k").Exists()
 }
 
 // samplingDeprecated is a Claude refusing a sampling parameter, as Haiku

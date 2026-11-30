@@ -111,7 +111,7 @@ func (t *responsesTextCalls) numbered(out []byte) []byte {
 		ev := rest[:n]
 		rest = rest[n:]
 		data := eventData(ev)
-		sq := gjson.GetBytes(data, "sequence_number")
+		sq := topGet(data, "sequence_number")
 		if sq.Type != gjson.Number || sq.Index <= 0 {
 			res = append(res, ev...)
 			continue
@@ -228,11 +228,11 @@ func (t *responsesTextCalls) itemText(s string) []byte {
 // others.
 func (t *responsesTextCalls) event(ev []byte) []byte {
 	data := eventData(ev)
-	typ := gjson.GetBytes(data, "type").String()
-	if !t.numbers && gjson.GetBytes(data, "sequence_number").Exists() {
+	typ := topGet(data, "type").String()
+	if !t.numbers && topGet(data, "sequence_number").Exists() {
 		t.numbers = true
 	}
-	if oi := gjson.GetBytes(data, "output_index"); oi.Exists() {
+	if oi := topGet(data, "output_index"); oi.Exists() {
 		t.top = max(t.top, int(oi.Int())+1)
 	}
 	switch typ {
@@ -240,15 +240,15 @@ func (t *responsesTextCalls) event(ev []byte) []byte {
 		// a call the reply made itself (a function_call, Codex's
 		// custom_tool_call and tool_search_call, a shell's or search's):
 		// no call is read out of the text beside it
-		if s := gjson.GetBytes(data, "item.type").String(); strings.HasSuffix(s, "_call") {
+		if s := topGet(data, "item").Get("type").String(); strings.HasSuffix(s, "_call") {
 			t.native = true
 		}
 		return ev
 	case "response.output_text.delta":
-		t.itemID = gjson.GetBytes(data, "item_id").String()
-		t.itemIdx = int(gjson.GetBytes(data, "output_index").Int())
-		t.partIdx = int(gjson.GetBytes(data, "content_index").Int())
-		s := t.pending + gjson.GetBytes(data, "delta").String()
+		t.itemID = topGet(data, "item_id").String()
+		t.itemIdx = int(topGet(data, "output_index").Int())
+		t.partIdx = int(topGet(data, "content_index").Int())
+		s := t.pending + topGet(data, "delta").String()
 		t.pending = ""
 		if t.holding {
 			t.held += s
@@ -291,8 +291,8 @@ func (t *responsesTextCalls) event(ev []byte) []byte {
 		}
 		return ev
 	case "response.output_item.done":
-		if t.holding && t.itemDone == nil && gjson.GetBytes(data, "item.type").String() == "message" &&
-			gjson.GetBytes(data, "item.id").String() == t.itemID {
+		if t.holding && t.itemDone == nil && topGet(data, "item").Get("type").String() == "message" &&
+			topGet(data, "item").Get("id").String() == t.itemID {
 			t.itemDone = append([]byte(nil), ev...)
 			return nil
 		}

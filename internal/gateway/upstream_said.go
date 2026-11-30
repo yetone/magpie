@@ -118,7 +118,7 @@ func upstreamNamed(status int, code, reqID, words string) string {
 // (Gemini's RESOURCE_EXHAUSTED…), at the top level for a body with no
 // error object. "" for none, and for the bare type "error".
 func vendorCode(b []byte) string {
-	e := gjson.GetBytes(b, "error")
+	e := topGet(b, "error")
 	if !e.IsObject() {
 		e = gjson.ParseBytes(b)
 		if !e.IsObject() {

@@ -61,7 +61,7 @@ func withoutBillingLine(body []byte) []byte {
 	if !bodyHas(body, "x-anthropic-billing-header:") {
 		return body
 	}
-	sys := gjson.GetBytes(body, "system")
+	sys := topGet(body, "system")
 	if sys.Index <= 0 {
 		return body
 	}
@@ -81,8 +81,8 @@ func withoutBillingLine(body []byte) []byte {
 		kept := make([][]byte, 0, len(blocks))
 		changed := false
 		for i, b := range blocks {
-			text := gjson.GetBytes(b, "text")
-			if gjson.GetBytes(b, "type").Str != "text" || text.Type != gjson.String {
+			text := topGet(b, "text")
+			if topGet(b, "type").Str != "text" || text.Type != gjson.String {
 				kept = append(kept, b)
 				continue
 			}

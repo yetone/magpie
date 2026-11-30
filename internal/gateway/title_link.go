@@ -235,7 +235,7 @@ func titleReplyDigest(body []byte, shape *titleShape) string {
 		if !completed {
 			return ""
 		}
-	} else if status := gjson.GetBytes(body, "status").String(); status != "" && status != "completed" {
+	} else if status := topGet(body, "status").String(); status != "" && status != "completed" {
 		return ""
 	}
 	res, err := compactReply(body)

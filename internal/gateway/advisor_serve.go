@@ -71,7 +71,7 @@ func advisorAsked(from provider.Protocol, body []byte) string {
 		return ""
 	}
 	adv := ""
-	for _, t := range gjson.GetBytes(body, "tools").Array() {
+	for _, t := range topGet(body, "tools").Array() {
 		typ := t.Get("type").String()
 		if strings.HasPrefix(typ, "advisor_") {
 			if adv == "" {

@@ -47,14 +47,14 @@ func geminiToolTypes(body []byte) []byte { return geminiTypes(body, false) }
 // whatever the union's branches say, so a union goes as its client wrote it.
 // Its branches are typed as ever.
 func geminiTypes(body []byte, keepUnions bool) []byte {
-	if !geminiNamed(gjson.GetBytes(body, "model").String()) {
+	if !geminiNamed(topGet(body, "model").String()) {
 		return body
 	}
 	body = geminiSchemaShapes(body)
 	// an object of any fields, which Gemini's Schema can't say, as JSON
 	// text in a string (gemini_free_objects.go, #7363)
 	body = geminiFreeObjects(body)
-	tools := gjson.GetBytes(body, "tools")
+	tools := topGet(body, "tools")
 	if !tools.IsArray() || tools.Index <= 0 {
 		return body
 	}
@@ -191,7 +191,7 @@ func geminiSchemaType(root, s gjson.Result, isRoot bool) string {
 // A schema with neither goes byte for byte as it came; one with either is
 // written again in its own order.
 func geminiSchemaShapes(body []byte) []byte {
-	tools := gjson.GetBytes(body, "tools")
+	tools := topGet(body, "tools")
 	if !tools.IsArray() {
 		return body
 	}

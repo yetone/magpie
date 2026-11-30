@@ -223,7 +223,7 @@ func markOf(item []byte) itemMark {
 	r := gjson.GetManyBytes(item, "type", "id", "call_id")
 	// The relay adds final_answer to ordinary assistant messages. Clients
 	// can omit that default on replay; an explicit commentary still differs.
-	if r[0].String() == "message" && gjson.GetBytes(item, "role").String() == "assistant" && gjson.GetBytes(item, "phase").String() == phaseFinal {
+	if r[0].String() == "message" && topGet(item, "role").String() == "assistant" && topGet(item, "phase").String() == phaseFinal {
 		var m map[string]json.RawMessage
 		if decodeJSONView(item, &m) != nil {
 			return itemMark{}
@@ -282,10 +282,10 @@ func remoteTurnFor(r *http.Request, p provider.Provider, body []byte) *remoteTur
 	if !p.IsRemoteMagpie() {
 		return nil
 	}
-	if v := gjson.GetBytes(body, "previous_response_id"); v.Exists() && v.Type != gjson.Null {
+	if v := topGet(body, "previous_response_id"); v.Exists() && v.Type != gjson.Null {
 		return nil
 	}
-	in := gjson.GetBytes(body, "input")
+	in := topGet(body, "input")
 	if !in.IsArray() {
 		return nil
 	}
@@ -307,7 +307,7 @@ func (t *remoteTurn) delta(body []byte) ([]byte, bool) {
 	if remoteTurns.waiting(t.route) {
 		return body, false
 	}
-	items, ok := inputList(json.RawMessage(gjson.GetBytes(body, "input").Raw))
+	items, ok := inputList(json.RawMessage(topGet(body, "input").Raw))
 	if !ok || len(items) != len(t.sums) {
 		return body, false
 	}

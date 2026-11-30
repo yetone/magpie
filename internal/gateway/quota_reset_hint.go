@@ -73,7 +73,7 @@ func quotaResetHint(msg string, back time.Time) string {
 
 // withQuotaResetHint only changes the final Anthropic error's message.
 func withQuotaResetHint(b []byte, back time.Time) []byte {
-	msg := gjson.GetBytes(b, "error.message")
+	msg := topGet(b, "error").Get("message")
 	if told := quotaResetHint(msg.String(), back); msg.Type == gjson.String && told != msg.String() {
 		return setErrorField(b, "message", told)
 	}

@@ -96,9 +96,9 @@ func annotatedEvent(typ string, data []byte) ([]byte, bool) {
 	var bare bool
 	switch typ {
 	case "response.output_item.added", "response.output_item.done":
-		bare = bareTextItem(gjson.GetBytes(data, "item"))
+		bare = bareTextItem(topGet(data, "item"))
 	case "response.content_part.added", "response.content_part.done":
-		bare = bareTextPart(gjson.GetBytes(data, "part"))
+		bare = bareTextPart(topGet(data, "part"))
 	}
 	if !bare {
 		return nil, false

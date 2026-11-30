@@ -35,11 +35,11 @@ func withThinkingEnabled(body []byte) ([]byte, bool) {
 	if !gjson.ValidBytes(body) {
 		return nil, false
 	}
-	switch gjson.GetBytes(body, "thinking.type").String() {
+	switch topGet(body, "thinking").Get("type").String() {
 	case "enabled", "adaptive":
 		return nil, false
 	}
-	maxTokens := gjson.GetBytes(body, "max_tokens").Int()
+	maxTokens := topGet(body, "max_tokens").Int()
 	if maxTokens <= neededBudget {
 		maxTokens = neededBudget + max(maxTokens, 1)
 	}

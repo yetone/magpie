@@ -2150,7 +2150,7 @@ func requestRefused(data string) (int, json.RawMessage) {
 // to the hold that decides whether to ask again, not as magpie's api_error
 // (magpie-releases#18). Without Said it is left as it was.
 func saidError(failed map[string]any, said json.RawMessage) {
-	e := gjson.GetBytes(said, "error")
+	e := topGet(said, "error")
 	for _, k := range []string{"type", "code", "param"} {
 		if v := e.Get(k); v.Type == gjson.String && v.String() != "" {
 			failed[k] = v.String()

@@ -25,7 +25,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
@@ -995,7 +994,7 @@ func levelBeside(body []byte, oc map[string]any, level string) map[string]any {
 	if effortOfBudget(budgetOf(level)) == level {
 		return nil
 	}
-	if model := gjson.GetBytes(body, "model").String(); !adaptiveOnly(model) {
+	if model := topGet(body, "model").String(); !adaptiveOnly(model) {
 		if _, _, claude := claudeVersionOf(model); claude {
 			return nil
 		}

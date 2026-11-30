@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -43,7 +42,7 @@ func copilotGeminiToolShapes(p provider.Provider, to provider.Protocol, body []b
 	if to != provider.Chat || !copilotGemini(p, body) {
 		return body
 	}
-	tools := gjson.GetBytes(body, "tools")
+	tools := topGet(body, "tools")
 	if !tools.IsArray() {
 		return body
 	}

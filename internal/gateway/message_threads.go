@@ -32,7 +32,7 @@ const threadUnsupportedCode = "thread_unsupported_request"
 // "thread" that is not null, of any type, create as well as continue (a
 // create would be followed by continues).
 func namesThread(body []byte) bool {
-	t := gjson.GetBytes(body, "thread")
+	t := topGet(body, "thread")
 	return t.Exists() && t.Type != gjson.Null
 }
 

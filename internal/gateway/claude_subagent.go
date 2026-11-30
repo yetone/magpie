@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -87,7 +86,7 @@ func claudeInherits(body []byte) bool {
 	if !found || !hasTools(body) {
 		return false
 	}
-	sys := gjson.GetBytes(body, "system")
+	sys := topGet(body, "system")
 	texts := []string{sys.String()}
 	if sys.IsArray() {
 		texts = texts[:0]

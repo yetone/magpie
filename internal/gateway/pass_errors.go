@@ -39,7 +39,7 @@ func passError(w http.ResponseWriter, p provider.Provider, proto, upstream provi
 	}
 	typ, msg := errorTypeFor(status), words
 	var code, param any
-	if e := gjson.GetBytes(b, "error"); e.IsObject() {
+	if e := topGet(b, "error"); e.IsObject() {
 		if t := e.Get("type"); t.Type == gjson.String && t.String() != "" {
 			typ = t.String()
 		} else if t := e.Get("status"); t.Type == gjson.String && t.String() != "" {

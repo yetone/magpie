@@ -331,8 +331,8 @@ func prevEchoed(res *http.Response, id string) bool {
 		for {
 			line, err := br.ReadBytes('\n')
 			if data, has := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:")); has {
-				if v := gjson.GetBytes(data, "type").String(); v != "codex.rate_limits" && v != "codex.response.metadata" {
-					ok = v == "response.created" && gjson.GetBytes(data, "response.previous_response_id").String() == id
+				if v := topGet(data, "type").String(); v != "codex.rate_limits" && v != "codex.response.metadata" {
+					ok = v == "response.created" && topGet(data, "response").Get("previous_response_id").String() == id
 					break
 				}
 			}
@@ -342,7 +342,7 @@ func prevEchoed(res *http.Response, id string) bool {
 		}
 	} else {
 		b, err := io.ReadAll(br)
-		ok = err == nil && int64(len(b)) < limit && gjson.GetBytes(b, "previous_response_id").String() == id
+		ok = err == nil && int64(len(b)) < limit && topGet(b, "previous_response_id").String() == id
 	}
 	rest := res.Body
 	res.Body = struct {
@@ -738,7 +738,7 @@ func prevElsewhere(r *http.Request, p provider.Provider, body []byte, force bool
 		var typ string
 		json.Unmarshal(it["type"], &typ)
 		switch {
-		case typ == "reasoning" && gjson.GetBytes(raw, "encrypted_content").String() == "":
+		case typ == "reasoning" && topGet(raw, "encrypted_content").String() == "":
 			changed = true
 			continue
 		case typ == "reasoning" || idOptional[typ]:
@@ -773,6 +773,6 @@ func prevElsewhere(r *http.Request, p provider.Provider, body []byte, force bool
 
 // storeOff is whether a Responses body says store false.
 func storeOff(body []byte) bool {
-	v := gjson.GetBytes(body, "store")
+	v := topGet(body, "store")
 	return v.Exists() && v.Type == gjson.False
 }

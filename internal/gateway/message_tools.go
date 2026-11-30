@@ -29,7 +29,13 @@ func liftMessageTools(body []byte) []byte {
 	if !bodyHas(body, `"tools"`) {
 		return body
 	}
-	if len(gjson.GetBytes(body, "messages.#.tools").Array()) == 0 {
+	// a message's tools are a "tools" key in the conversation: one with
+	// none is passed by a search of its bytes, not a walk of each message
+	conv := body
+	if _, v, long := topRaw(body, "messages"); long {
+		conv = v
+	}
+	if !bodyHas(conv, `"tools"`) || len(gjson.GetBytes(body, "messages.#.tools").Array()) == 0 {
 		return body
 	}
 	var v struct {

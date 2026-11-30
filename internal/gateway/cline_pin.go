@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -21,8 +20,8 @@ func clinePin(p provider.Provider, to provider.Protocol, body []byte) []byte {
 	if to != provider.Chat {
 		return body
 	}
-	up, openRouter := p.ClinePin(gjson.GetBytes(body, "model").String())
-	if up == "" || !openRouter || gjson.GetBytes(body, "providerOptions").Exists() || gjson.GetBytes(body, "provider").Exists() {
+	up, openRouter := p.ClinePin(topGet(body, "model").String())
+	if up == "" || !openRouter || topGet(body, "providerOptions").Exists() || topGet(body, "provider").Exists() {
 		return body
 	}
 	val, _ := json.Marshal(map[string]any{"only": []string{up}})

@@ -79,7 +79,7 @@ func cloneOf(r *http.Request) string {
 // cloneByPrompt is the clone whose own words begin one of body's system
 // blocks, "" when none's do.
 func cloneByPrompt(body []byte) string {
-	sys := gjson.GetBytes(body, "system")
+	sys := topGet(body, "system")
 	var texts []string
 	switch {
 	case sys.Type == gjson.String:

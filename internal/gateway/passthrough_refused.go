@@ -71,7 +71,7 @@ func withoutPassthroughIf(body []byte, drop func(field string) bool) ([]byte, bo
 	if !gjson.ValidBytes(body) {
 		return body, false
 	}
-	input := gjson.GetBytes(body, "input")
+	input := topGet(body, "input")
 	if !input.IsArray() || !placedIn(body, input) {
 		return body, false
 	}

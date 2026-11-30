@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -190,11 +188,11 @@ func withLine(system, s string) string {
 func bodyFormat(proto provider.Protocol, body []byte) *Format {
 	switch proto {
 	case provider.Responses:
-		return openAIFormat(json.RawMessage(gjson.GetBytes(body, "text.format").Raw))
+		return openAIFormat(json.RawMessage(topGet(body, "text").Get("format").Raw))
 	case provider.Chat:
-		return openAIFormat(json.RawMessage(gjson.GetBytes(body, "response_format").Raw))
+		return openAIFormat(json.RawMessage(topGet(body, "response_format").Raw))
 	case provider.Anthropic:
-		if f := gjson.GetBytes(body, "output_config.format"); f.Get("type").String() == "json_schema" && f.Get("schema").IsObject() {
+		if f := topGet(body, "output_config").Get("format"); f.Get("type").String() == "json_schema" && f.Get("schema").IsObject() {
 			return &Format{Type: "json_schema", Name: formatName, Schema: json.RawMessage(f.Get("schema").Raw)}
 		}
 	}

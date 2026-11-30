@@ -200,14 +200,14 @@ func withData(ev, data []byte) []byte {
 
 func (t *phaseTidy) event(ev []byte) []byte {
 	data := eventData(ev)
-	typ := gjson.GetBytes(data, "type").String()
+	typ := topGet(data, "type").String()
 	if nb, ok := annotatedEvent(typ, data); ok {
 		ev, data = withData(ev, nb), nb
 	}
 	if t.held != nil {
 		switch typ {
 		case "response.output_item.added":
-			if gjson.GetBytes(data, "item.type").String() == "reasoning" {
+			if topGet(data, "item").Get("type").String() == "reasoning" {
 				return t.hold(ev)
 			}
 			return append(t.release(phaseCommentary), t.event(ev)...)
@@ -220,7 +220,7 @@ func (t *phaseTidy) event(ev []byte) []byte {
 	}
 	switch typ {
 	case "response.output_item.done":
-		it := gjson.GetBytes(data, "item")
+		it := topGet(data, "item")
 		if it.Get("type").String() == "message" && it.Get("role").String() != "user" && it.Get("phase").String() == "" {
 			t.held = [][]byte{append([]byte(nil), ev...)}
 			return nil
@@ -260,7 +260,7 @@ func (t *phaseTidy) release(phase string) []byte {
 // ended is the reply's last event, its output's messages given their phase
 // as the stream gave them.
 func (t *phaseTidy) ended(ev, data []byte, done bool) []byte {
-	if output := gjson.GetBytes(data, "response.output"); !anyUnphased(output) && !anyBareText(output) {
+	if output := topGet(data, "response").Get("output"); !anyUnphased(output) && !anyBareText(output) {
 		return ev
 	}
 	var e map[string]any

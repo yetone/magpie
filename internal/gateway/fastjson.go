@@ -1243,6 +1243,47 @@ func topMember(body []byte, key string) (val []byte, found, ok bool) {
 	return val, found, true
 }
 
+// topGet is gjson.GetBytes(body, key) for key a plain top-level name (no
+// path syntax): the first member of that name, its Index into body. A long
+// body's members are found once (longBody) and kept, where gjson walked
+// the whole conversation again for each of the dozen fields a request is
+// asked of on its way (model, thinking, temperature, tools…), and every
+// byte of it for a field it doesn't have. A short body, or one that isn't
+// a valid object, is gjson's.
+func topGet(body []byte, key string) gjson.Result {
+	at, v, long := topRaw(body, key)
+	if !long {
+		return gjson.GetBytes(body, key)
+	}
+	if v == nil {
+		return gjson.Result{}
+	}
+	r := gjson.Parse(string(v))
+	r.Index = at
+	return r
+}
+
+// topRaw is topGet's value as body's own bytes, nothing copied, and where
+// it starts; long is false when body is short or not a valid object, and
+// so not looked into.
+func topRaw(body []byte, key string) (at int, val []byte, long bool) {
+	if len(body) < validMemoMin {
+		return 0, nil, false
+	}
+	valid, members := longBody(body)
+	if !valid || members == nil {
+		return 0, nil, false
+	}
+	lead := skipJSONSpace(body, 0)
+	raw := body[lead:]
+	for _, m := range members {
+		if keyIs(raw[m.k0:m.k1], key) {
+			return lead + m.v0, raw[m.v0:m.v1:m.v1], true
+		}
+	}
+	return 0, nil, true
+}
+
 // withoutTopMember is body without its top-level members named key (every
 // one, as a body may name a key twice), every other byte as it came, the
 // comma and spaces of a member taken out going with it. A body that isn't a

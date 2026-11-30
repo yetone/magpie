@@ -23,7 +23,7 @@ func toolOneOfAsAnyOf(p provider.Provider, to provider.Protocol, body []byte) []
 	if !bodyHas(body, `"oneOf"`) {
 		return body
 	}
-	tools := gjson.GetBytes(body, "tools")
+	tools := topGet(body, "tools")
 	if !tools.IsArray() || tools.Index <= 0 {
 		return body
 	}

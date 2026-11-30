@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -70,14 +68,14 @@ func isServerReviewBeta(b string) bool { return strings.HasPrefix(b, serverRevie
 // no model (the model in Bedrock's path), or goes to Anthropic's own API,
 // is Claude's.
 func (s *Server) serverReview(p provider.Provider, asked []string, body []byte) ([]string, []byte) {
-	model := gjson.GetBytes(body, "model").String()
+	model := topGet(body, "model").String()
 	claude := model == "" || AutoModeReviewed(p, model)
 	if !claude {
 		asked = slices.DeleteFunc(slices.Clone(asked), isServerReviewBeta)
 	}
 	betas := s.betas(p, asked)
 	if !claude || slices.ContainsFunc(asked, isServerReviewBeta) && !slices.ContainsFunc(betas, isServerReviewBeta) {
-		if gjson.GetBytes(body, "safeguards").Exists() {
+		if topGet(body, "safeguards").Exists() {
 			body = withoutFields(body, "safeguards")
 		}
 	}
@@ -240,7 +238,7 @@ func autoModeClassifierBody(model string, body []byte) []byte {
 	if anthropicModel.MatchString(model) || !autoModeClassifierAsk(body) {
 		return body
 	}
-	asked := gjson.GetBytes(body, "max_tokens").Int()
+	asked := topGet(body, "max_tokens").Int()
 	if asked <= 0 || asked >= classifierRoom {
 		return body
 	}

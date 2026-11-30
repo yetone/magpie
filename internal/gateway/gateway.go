@@ -6717,7 +6717,7 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		// the Chat API usable puts first, where the picture came at the
 		// model's default size (#3820); any other goes to the first API
 		// usable gives
-		if gjson.GetBytes(body, "generationConfig.imageConfig").IsObject() {
+		if topGet(body, "generationConfig").Get("imageConfig").IsObject() {
 			ownAPI = true
 		}
 	}
@@ -7118,7 +7118,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		body = thinkingOffAsTaken(body, path)
 		body = samplingAsTaken(body, path)
 		asked := askedBetas(in)
-		if gjson.GetBytes(body, "speed").String() == "fast" && provider.HostOf(p.Base(to)) == "api.anthropic.com" {
+		if topGet(body, "speed").String() == "fast" && provider.HostOf(p.Base(to)) == "api.anthropic.com" {
 			asked = append(slices.Clone(asked), claudeFastBeta) // a group's member sent fast
 		}
 		// auto mode's review goes to Claude alone (automode.go)
@@ -7176,7 +7176,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		path, body = at, b
 	}
 	base := p.Base(to)
-	zenFree := p.IsOpenCode() && p.OpenCodeFree(gjson.GetBytes(body, "model").String())
+	zenFree := p.IsOpenCode() && p.OpenCodeFree(topGet(body, "model").String())
 	if zenFree {
 		// Zen's free tier answers at OpenCode 2's paths alone (zenfree.go)
 		base = provider.OpenCodeFreeURL(base, to)
@@ -7184,7 +7184,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	if mantleRoutes(p, to) {
 		// Bedrock Mantle serves each model under /v1 or /openai/v1
 		// (mantle.go)
-		m := gjson.GetBytes(body, "model").String()
+		m := topGet(body, "model").String()
 		base = provider.MantleBase(base, m, !s.fits(p.ID, mantleRouteKey(m), to))
 	}
 	// a Mistral Vibe key's completion said to be Vibe's, as Vibe sends it,
@@ -7585,12 +7585,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// once, unless it was asked for little (#2972)
 	capped := 0
 	if proto == provider.Chat || proto == provider.Anthropic {
-		capped = int(gjson.GetBytes(body, "max_tokens").Int())
+		capped = int(topGet(body, "max_tokens").Int())
 		if capped == 0 && proto == provider.Chat {
-			capped = int(gjson.GetBytes(body, "max_completion_tokens").Int())
+			capped = int(topGet(body, "max_completion_tokens").Int())
 		}
 	} else if proto == provider.Responses {
-		capped = int(gjson.GetBytes(body, "max_output_tokens").Int())
+		capped = int(topGet(body, "max_output_tokens").Int())
 	}
 	// a relay's effort family goes as the id of the effort asked
 	// (effort_variants.go); any other model as magpie knows it
@@ -7615,7 +7615,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// response.compaction (responses_compact.go, #7285)
 	byTrigger := proto == provider.Responses && unaryCompact(r) && compactsByTrigger(p)
 	if gathers(p, proto, body) || byTrigger {
-		gather = &gathered{h: http.Header{}, status: http.StatusOK, capped: int(gjson.GetBytes(body, "max_output_tokens").Int())}
+		gather = &gathered{h: http.Header{}, status: http.StatusOK, capped: int(topGet(body, "max_output_tokens").Int())}
 		if byTrigger {
 			gather.compact, gather.kept = true, compactKept(body)
 			body = withCompactionTrigger(body)
@@ -8034,7 +8034,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		}
 	}
 	if a := prevAskOf(r.Context()); delta && remote == nil && res.StatusCode == http.StatusOK && a != nil && a.upstreamID != "" &&
-		prevRelay(p) && gjson.GetBytes(body, "previous_response_id").String() == a.upstreamID && !prevEchoed(res, a.upstreamID) {
+		prevRelay(p) && topGet(body, "previous_response_id").String() == a.upstreamID && !prevEchoed(res, a.upstreamID) {
 		// a relay that answered the new input alone without saying it
 		// followed the response named: dropped, the conversation lost,
 		// so it is asked again whole (prevRelay)
@@ -10802,7 +10802,7 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 			said += " — " + antigravityHint(request.System)
 			u.ErrType = turnedAwayErrType
 		}
-		if code := gjson.GetBytes(col.errSaid, "error.code").String(); code != "" {
+		if code := topGet(col.errSaid, "error").Get("code").String(); code != "" {
 			e, _ := json.Marshal(map[string]string{"code": code, "message": col.err})
 			if note, ok := policyRefusal(e); ok {
 				// the safety filter's: said beside the error, which loses
@@ -11491,7 +11491,7 @@ func modelOf(body []byte) string {
 // Claude Code in (packy) takes a body with its fields sorted and its < and >
 // escaped, as re-encoding leaves it, for one tampered with (#179).
 func rewriteModel(body []byte, model string) []byte {
-	v := gjson.GetBytes(body, "model")
+	v := topGet(body, "model")
 	if v.Type == gjson.String && v.Str == model {
 		return body
 	}
@@ -12575,7 +12575,7 @@ func writeError(w http.ResponseWriter, proto provider.Protocol, status int, msg 
 // (magpie-releases#18) reaches the agent as the backend said it.
 func writeVendorError(w http.ResponseWriter, proto provider.Protocol, status int, msg string, body []byte) int {
 	var code, param any
-	if e := gjson.GetBytes(body, "error"); e.IsObject() {
+	if e := topGet(body, "error"); e.IsObject() {
 		if c := e.Get("code"); c.Type == gjson.String && c.String() != "" {
 			code = c.String()
 		}

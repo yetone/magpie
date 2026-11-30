@@ -618,7 +618,7 @@ func (c *compactionWatch) sealed() string {
 		}
 	}
 	if b[0] == '{' {
-		fromItems(gjson.GetBytes(b, "output").Array())
+		fromItems(topGet(b, "output").Array())
 		return found
 	}
 	for line := range bytes.SplitSeq(b, []byte("\n")) {

@@ -207,7 +207,7 @@ func toolsRequiredFilled(body []byte) []byte {
 	if !bodyHas(body, `"tools"`) {
 		return body
 	}
-	r := gjson.GetBytes(body, "tools")
+	r := topGet(body, "tools")
 	if !r.IsArray() {
 		return body
 	}

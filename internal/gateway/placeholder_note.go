@@ -46,7 +46,7 @@ func notesPlaceholders(p provider.Provider, from provider.Protocol, body []byte)
 	if p.Account != nil && (p.Account.Agent == "claude" || p.Account.Agent == "codex") {
 		return false
 	}
-	if from == provider.Responses && gjson.GetBytes(body, "previous_response_id").String() != "" {
+	if from == provider.Responses && topGet(body, "previous_response_id").String() != "" {
 		return false
 	}
 	return true
@@ -123,9 +123,9 @@ func anyHolds(r gjson.Result, ok func(gjson.Result) bool) bool {
 }
 
 func withNoteAnthropic(body []byte) []byte {
-	s := gjson.GetBytes(body, "system")
-	if !holdsPlaceholder(s) && !holdsPlaceholder(gjson.GetBytes(body, "tools")) {
-		i := earliest(gjson.GetBytes(body, "messages"))
+	s := topGet(body, "system")
+	if !holdsPlaceholder(s) && !holdsPlaceholder(topGet(body, "tools")) {
+		i := earliest(topGet(body, "messages"))
 		if i < 0 {
 			return body
 		}
@@ -150,11 +150,11 @@ func withNoteAnthropic(body []byte) []byte {
 }
 
 func withNoteChat(body []byte) []byte {
-	msgs := gjson.GetBytes(body, "messages")
+	msgs := topGet(body, "messages")
 	if !msgs.IsArray() {
 		return body
 	}
-	tools := holdsPlaceholder(gjson.GetBytes(body, "tools"))
+	tools := holdsPlaceholder(topGet(body, "tools"))
 	i := earliest(msgs)
 	if i < 0 && !tools {
 		return body
@@ -195,7 +195,7 @@ func isSystemRole(m gjson.Result) bool {
 }
 
 func withNoteResponses(body []byte) []byte {
-	in := gjson.GetBytes(body, "input")
+	in := topGet(body, "input")
 	dev := noteJSON(map[string]any{"type": "message", "role": "developer", "content": []any{map[string]any{"type": "input_text", "text": placeholderNote}}})
 	if in.Type == gjson.String {
 		user := noteJSON(map[string]any{"role": "user", "content": in.String()})
@@ -204,7 +204,7 @@ func withNoteResponses(body []byte) []byte {
 	if !in.IsArray() {
 		return body
 	}
-	if holdsPlaceholder(gjson.GetBytes(body, "instructions")) || holdsPlaceholder(gjson.GetBytes(body, "tools")) {
+	if holdsPlaceholder(topGet(body, "instructions")) || holdsPlaceholder(topGet(body, "tools")) {
 		return prepended(body, in, dev)
 	}
 	items := in.Array()
@@ -240,8 +240,8 @@ func withNoteGemini(body []byte) []byte {
 			key, si = k, r
 		}
 	}
-	if !holdsPlaceholder(si) && !holdsPlaceholder(gjson.GetBytes(body, "tools")) {
-		i := earliest(gjson.GetBytes(body, "contents"))
+	if !holdsPlaceholder(si) && !holdsPlaceholder(topGet(body, "tools")) {
+		i := earliest(topGet(body, "contents"))
 		if i < 0 {
 			return body
 		}

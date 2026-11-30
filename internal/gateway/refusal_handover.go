@@ -217,8 +217,8 @@ func (o *refusalHandover) track(ev []byte) {
 	}
 	switch o.proto {
 	case provider.Anthropic:
-		typ := gjson.GetBytes(data, "type").String()
-		idx := gjson.GetBytes(data, "index")
+		typ := topGet(data, "type").String()
+		idx := topGet(data, "index")
 		if !idx.Exists() {
 			return
 		}
@@ -234,10 +234,10 @@ func (o *refusalHandover) track(ev []byte) {
 			delete(o.open, i)
 		}
 	case provider.Responses:
-		if oi := gjson.GetBytes(data, "output_index"); oi.Exists() {
+		if oi := topGet(data, "output_index"); oi.Exists() {
 			o.items = max(o.items, int(oi.Int())+1)
 		}
-		if sq := gjson.GetBytes(data, "sequence_number"); sq.Exists() {
+		if sq := topGet(data, "sequence_number"); sq.Exists() {
 			o.seq = int(sq.Int())
 		}
 	}
@@ -330,7 +330,7 @@ func (s *splicedWriter) rewrite(ev []byte) []byte {
 	if data == nil {
 		return ev
 	}
-	typ := gjson.GetBytes(data, "type").String()
+	typ := topGet(data, "type").String()
 	var fields []string
 	switch s.proto {
 	case provider.Anthropic:

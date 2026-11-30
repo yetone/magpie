@@ -530,9 +530,9 @@ func (o *ollamaWriter) finish() {
 		o.status = http.StatusOK
 	}
 	if o.status >= 300 {
-		msg := gjson.GetBytes(o.buf, "error.message").String()
+		msg := topGet(o.buf, "error").Get("message").String()
 		if msg == "" {
-			msg = gjson.GetBytes(o.buf, "error").String()
+			msg = topGet(o.buf, "error").String()
 		}
 		if msg == "" {
 			msg = strings.TrimSpace(string(o.buf))

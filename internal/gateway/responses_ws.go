@@ -280,12 +280,12 @@ func (rs *responsesSocket) serve() {
 		if m.err != nil {
 			return
 		}
-		kind := gjson.GetBytes(m.data, "type").String()
+		kind := topGet(m.data, "type").String()
 		switch kind {
 		case "response.create":
 		case "response.interrupt":
 			// nothing in flight: it ended before the ask came
-			rs.write(ctx, interruptReply("response.interrupt.failed", gjson.GetBytes(m.data, "response_id").String()))
+			rs.write(ctx, interruptReply("response.interrupt.failed", topGet(m.data, "response_id").String()))
 			continue
 		default:
 			rs.writeError(ctx, http.StatusBadRequest, "invalid_request_error", "unsupported_message",
@@ -313,11 +313,11 @@ func (rs *responsesSocket) serve() {
 					<-done
 					return
 				}
-				if gjson.GetBytes(n.data, "type").String() != "response.interrupt" {
+				if topGet(n.data, "type").String() != "response.interrupt" {
 					queued = append(queued, n)
 					continue
 				}
-				id := gjson.GetBytes(n.data, "response_id").String()
+				id := topGet(n.data, "response_id").String()
 				if !t.interrupt(id) {
 					rs.write(ctx, interruptReply("response.interrupt.failed", id))
 					continue
@@ -510,7 +510,7 @@ func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []b
 	if socketTurnBody != nil {
 		socketTurnBody(body)
 	}
-	turnID := gjson.GetBytes(body, "client_metadata.turn_id").String()
+	turnID := topGet(body, "client_metadata").Get("turn_id").String()
 	req := rs.request(ctx, body)
 	if req.Header.Get("X-Codex-Turn-State") == "" && turnID != "" && turnID == rs.stateTurn {
 		req.Header.Set("X-Codex-Turn-State", rs.turnState)
@@ -847,14 +847,14 @@ func (w *socketTurnWriter) event(data []byte) error {
 	}
 	switch e.Type {
 	case "response.created", "response.in_progress":
-		w.note(gjson.GetBytes(e.Response, "id").String())
+		w.note(topGet(e.Response, "id").String())
 	case "response.output_item.done":
 		// in the order they came, as Codex adds them to its side
 		if len(e.Item) > 0 {
 			w.items = append(w.items, append(json.RawMessage(nil), e.Item...))
 		}
 	case "response.completed":
-		w.note(gjson.GetBytes(e.Response, "id").String())
+		w.note(topGet(e.Response, "id").String())
 		w.ended, w.completed = true, true
 	case "response.incomplete", "response.failed", "response.cancelled", "error":
 		w.ended = true
@@ -940,7 +940,7 @@ func (w *socketTurnWriter) sendHTTPError() {
 	w.ended = true
 	body := bytes.TrimSpace(w.buf.Bytes())
 	var e json.RawMessage
-	if v := gjson.GetBytes(body, "error"); v.IsObject() {
+	if v := topGet(body, "error"); v.IsObject() {
 		e = json.RawMessage(v.Raw)
 	} else {
 		msg := string(body)

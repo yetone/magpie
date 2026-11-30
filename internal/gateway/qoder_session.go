@@ -119,7 +119,7 @@ func qoderSession(r *http.Request, from provider.Protocol, body []byte) *http.Re
 		return r
 	}
 	wait := time.Duration(0)
-	if len(gjson.GetBytes(body, "tools").Array()) == 0 {
+	if len(topGet(body, "tools").Array()) == 0 {
 		wait = qoderTitleWait
 	}
 	id := qoderIndexOf(filepath.Join(sessions.QoderDir(c.agent), "projects")).find(r.Context(), asked, wait)
@@ -145,7 +145,7 @@ func qoderAsked(body []byte) []string {
 			out = append(out, s)
 		}
 	}
-	for _, m := range gjson.GetBytes(body, "messages").Array() {
+	for _, m := range topGet(body, "messages").Array() {
 		if m.Get("role").String() != "user" {
 			continue
 		}
@@ -324,7 +324,7 @@ func (f *qoderFile) read(path string) {
 
 // line takes one line of a session file.
 func (f *qoderFile) line(line []byte) {
-	if gjson.GetBytes(line, "type").String() != "user" {
+	if topGet(line, "type").String() != "user" {
 		return
 	}
 	v := gjson.ParseBytes(line)

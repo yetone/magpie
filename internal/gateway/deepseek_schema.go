@@ -33,7 +33,7 @@ func deepseekToolPatterns(p provider.Provider, to provider.Protocol, body []byte
 // schemas, each spliced in place so the rest of the body stays byte for
 // byte as it came.
 func toolPatterns(body []byte, fix func(string) string) []byte {
-	toolsRes := gjson.GetBytes(body, "tools")
+	toolsRes := topGet(body, "tools")
 	if !toolsRes.Exists() || toolsRes.Index <= 0 || !toolsRes.IsArray() {
 		return body
 	}
@@ -190,13 +190,13 @@ func deepseekModel(id string) bool {
 // vendor's chat API is left alone: OpenAI's and Azure's want
 // max_completion_tokens.
 func deepseekTokenField(p provider.Provider, to provider.Protocol, body []byte) []byte {
-	if to != provider.Chat || p.VendorPreset() != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.VendorHost() != "api.deepseek.com" && !deepseekModel(gjson.GetBytes(body, "model").String()) {
+	if to != provider.Chat || p.VendorPreset() != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.VendorHost() != "api.deepseek.com" && !deepseekModel(topGet(body, "model").String()) {
 		return body
 	}
-	if !bodyHas(body, `"max_completion_tokens"`) || gjson.GetBytes(body, "max_tokens").Exists() {
+	if !bodyHas(body, `"max_completion_tokens"`) || topGet(body, "max_tokens").Exists() {
 		return body
 	}
-	v := gjson.GetBytes(body, "max_completion_tokens")
+	v := topGet(body, "max_completion_tokens")
 	if !v.Exists() || v.Index <= 0 {
 		return body
 	}

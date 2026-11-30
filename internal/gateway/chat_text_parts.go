@@ -27,7 +27,7 @@ func textPartsAsString(body []byte) []byte {
 	if !bodyHasBytes(body, contentParts) && !bodyHasBytes(body, contentPartsSpace) {
 		return body
 	}
-	msgs := gjson.GetBytes(body, "messages")
+	msgs := topGet(body, "messages")
 	if !msgs.IsArray() {
 		return body
 	}

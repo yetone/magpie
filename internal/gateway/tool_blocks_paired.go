@@ -271,18 +271,23 @@ func blockIDs(b []byte) (typ, id, useID string) {
 	if len(b) == 0 || b[0] != '{' {
 		return "", "", ""
 	}
+	// only these members are read: a result's content, its whole output,
+	// was read out of its escapes to be dropped, a copy of every tool's
+	// output each request (2 MB of a long Claude Code conversation's)
 	eachMember(b, func(k, v []byte) bool {
-		s, ok := stringBytes(v)
-		if !ok {
-			return true
-		}
+		var to *string
 		switch {
 		case keyIs(k, "type"):
-			typ = string(s)
+			to = &typ
 		case keyIs(k, "id"):
-			id = string(s)
+			to = &id
 		case keyIs(k, "tool_use_id"):
-			useID = string(s)
+			to = &useID
+		default:
+			return true
+		}
+		if s, ok := stringBytes(v); ok {
+			*to = string(s)
 		}
 		return true
 	})

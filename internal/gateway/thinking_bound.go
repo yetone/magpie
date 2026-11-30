@@ -125,7 +125,7 @@ func withoutThinkingBlocks(body []byte, drop func(m, i int, b gjson.Result) bool
 	out := make([]json.RawMessage, 0, len(msgs))
 	changed := false
 	for mi, raw := range msgs {
-		content := gjson.GetBytes(raw, "content")
+		content := topGet(raw, "content")
 		if !content.IsArray() {
 			out = append(out, raw)
 			continue
@@ -180,7 +180,7 @@ func (s *Server) refuseBoundThinking(p provider.Provider, errBody, body []byte) 
 		return false
 	}
 	sent := s.withoutForeignThinking(p, s.withoutRefusedThinking(p, body))
-	msgs := gjson.GetBytes(sent, "messages").Array()
+	msgs := topGet(sent, "messages").Array()
 	// from the block named, or from the start when it names none, or one
 	// that isn't a thinking block in what was sent
 	fromM, fromB := 0, 0

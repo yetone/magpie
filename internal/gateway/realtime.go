@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwmw"
@@ -602,7 +601,7 @@ func (rs *realtimeSession) copy(ctx context.Context, from, to *websocket.Conn, f
 			return err
 		}
 		if typ == websocket.MessageText {
-			kind := gjson.GetBytes(b, "type").String()
+			kind := topGet(b, "type").String()
 			switch {
 			case audioFrame(kind):
 			case fromClient && rs.mask != nil:
@@ -628,10 +627,10 @@ func (rs *realtimeSession) heard(kind string, b []byte) {
 	switch kind {
 	case "error":
 		rs.mu.Lock()
-		rs.lastErr = gjson.GetBytes(b, "error.message").String()
+		rs.lastErr = topGet(b, "error").Get("message").String()
 		rs.mu.Unlock()
 	case "response.done":
-		u := gjson.GetBytes(b, "response.usage")
+		u := topGet(b, "response").Get("usage")
 		if !u.Exists() {
 			return
 		}
@@ -654,7 +653,7 @@ func (rs *realtimeSession) heard(kind string, b []byte) {
 		}
 		who := callerOf(rs.r)
 		status := http.StatusOK
-		if st := gjson.GetBytes(b, "response.status").String(); st == "failed" {
+		if st := topGet(b, "response").Get("status").String(); st == "failed" {
 			status = http.StatusBadGateway
 		}
 		appendUsage(rs.r, usage.Record{Operation: "realtime", Time: time.Now(), Agent: who.agent, Via: who.via, Provider: c.p.ID, Host: c.p.Where(), Model: c.model, Requested: rs.asked,

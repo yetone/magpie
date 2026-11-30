@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -32,7 +31,7 @@ func openCodeSeed(in http.Header, body []byte) string {
 	if v := sessionOf(in); v != "" {
 		return v
 	}
-	if k := strings.TrimSpace(gjson.GetBytes(body, "prompt_cache_key").String()); k != "" {
+	if k := strings.TrimSpace(topGet(body, "prompt_cache_key").String()); k != "" {
 		return "prompt_cache_key\x00" + k
 	}
 	return conversationID(in, body)

@@ -311,7 +311,7 @@ func (t *copilotOpaqueTap) choice(i int64) *opaqueChoice {
 }
 
 func (t *copilotOpaqueTap) readChunk(data []byte) {
-	gjson.GetBytes(data, "choices").ForEach(func(_, ch gjson.Result) bool {
+	topGet(data, "choices").ForEach(func(_, ch gjson.Result) bool {
 		c := t.choice(ch.Get("index").Int())
 		d := ch.Get("delta")
 		if o := d.Get("reasoning_opaque"); o.Type == gjson.String && o.Str != "" {
@@ -329,7 +329,7 @@ func (t *copilotOpaqueTap) readChunk(data []byte) {
 }
 
 func (t *copilotOpaqueTap) readWhole(b []byte) {
-	gjson.GetBytes(b, "choices").ForEach(func(_, ch gjson.Result) bool {
+	topGet(b, "choices").ForEach(func(_, ch gjson.Result) bool {
 		c := t.choice(ch.Get("index").Int())
 		m := ch.Get("message")
 		c.opaque = m.Get("reasoning_opaque").Str

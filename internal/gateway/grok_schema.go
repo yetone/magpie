@@ -3,7 +3,6 @@ package gateway
 import (
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -28,7 +27,7 @@ func grokToolPatterns(p provider.Provider, to provider.Protocol, body []byte) []
 	if !bodyHas(body, `"pattern"`) {
 		return body
 	}
-	if p.VendorHost() != "api.x.ai" && !grokModel(gjson.GetBytes(body, "model").String()) {
+	if p.VendorHost() != "api.x.ai" && !grokModel(topGet(body, "model").String()) {
 		return body
 	}
 	return toolPatterns(body, ecmaClassForRust)

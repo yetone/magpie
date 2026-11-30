@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -110,7 +108,7 @@ func (s *Server) bodyBetas(p provider.Provider, body []byte) []byte {
 	if !bodyHas(body, `"anthropic_beta"`) {
 		return body
 	}
-	list := gjson.GetBytes(body, "anthropic_beta")
+	list := topGet(body, "anthropic_beta")
 	if !list.IsArray() {
 		return body
 	}

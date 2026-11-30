@@ -3,8 +3,6 @@ package gateway
 import (
 	"bytes"
 	"strings"
-
-	"github.com/tidwall/gjson"
 )
 
 // responsesEnum is the OpenAI Responses stream event enum: the names a typed
@@ -134,5 +132,5 @@ func sseEventName(ev []byte) string {
 	if len(data) == 0 {
 		return ""
 	}
-	return gjson.GetBytes(data, "type").String()
+	return topGet(data, "type").String()
 }

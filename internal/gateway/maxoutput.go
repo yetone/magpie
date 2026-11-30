@@ -222,17 +222,17 @@ func withReplyCap(proto provider.Protocol, body []byte, limit int) ([]byte, bool
 	var key string
 	switch proto {
 	case provider.Chat:
-		if gjson.GetBytes(body, "max_tokens").Exists() || gjson.GetBytes(body, "max_completion_tokens").Exists() {
+		if topGet(body, "max_tokens").Exists() || topGet(body, "max_completion_tokens").Exists() {
 			return nil, false
 		}
 		key = "max_tokens"
 	case provider.Responses:
-		if gjson.GetBytes(body, "max_output_tokens").Exists() {
+		if topGet(body, "max_output_tokens").Exists() {
 			return nil, false
 		}
 		key = "max_output_tokens"
 	case provider.Gemini:
-		gc := gjson.GetBytes(body, "generationConfig")
+		gc := topGet(body, "generationConfig")
 		if gc.Get("maxOutputTokens").Exists() {
 			return nil, false
 		}
@@ -257,13 +257,13 @@ func withReplyCap(proto provider.Protocol, body []byte, limit int) ([]byte, bool
 func namesOutput(proto provider.Protocol, body []byte) bool {
 	switch proto {
 	case provider.Chat:
-		return gjson.GetBytes(body, "max_tokens").Exists() || gjson.GetBytes(body, "max_completion_tokens").Exists()
+		return topGet(body, "max_tokens").Exists() || topGet(body, "max_completion_tokens").Exists()
 	case provider.Responses:
-		return gjson.GetBytes(body, "max_output_tokens").Exists()
+		return topGet(body, "max_output_tokens").Exists()
 	case provider.Anthropic:
-		return gjson.GetBytes(body, "max_tokens").Exists()
+		return topGet(body, "max_tokens").Exists()
 	case provider.Gemini:
-		return gjson.GetBytes(body, "generationConfig.maxOutputTokens").Exists()
+		return topGet(body, "generationConfig").Get("maxOutputTokens").Exists()
 	}
 	return true
 }
@@ -411,9 +411,9 @@ func namesReasoning(proto provider.Protocol, body []byte) bool {
 		}
 		return false
 	case provider.Responses:
-		return gjson.GetBytes(body, "reasoning").Exists()
+		return topGet(body, "reasoning").Exists()
 	case provider.Anthropic:
-		return gjson.GetBytes(body, "thinking").Exists() || gjson.GetBytes(body, "output_config.effort").Exists()
+		return topGet(body, "thinking").Exists() || topGet(body, "output_config").Get("effort").Exists()
 	}
 	return true
 }

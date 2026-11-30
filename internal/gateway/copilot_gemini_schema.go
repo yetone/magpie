@@ -1,14 +1,13 @@
 package gateway
 
 import (
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
 // copilotGemini is whether body goes to a Gemini model served by a Copilot
 // account.
 func copilotGemini(p provider.Provider, body []byte) bool {
-	return p.Account != nil && p.Account.Agent == "copilot" && geminiNamed(gjson.GetBytes(body, "model").String())
+	return p.Account != nil && p.Account.Agent == "copilot" && geminiNamed(topGet(body, "model").String())
 }
 
 // copilotGrokFlat is a Responses body to Copilot's Grok with Codex's
@@ -19,7 +18,7 @@ func copilotGemini(p provider.Provider, body []byte) bool {
 // (namespacedIn). Another vendor's tools go as they came.
 func copilotGrokFlat(p provider.Provider, to provider.Protocol, body []byte) []byte {
 	if to != provider.Responses || p.Account == nil || p.Account.Agent != "copilot" ||
-		!grokModel(gjson.GetBytes(body, "model").String()) {
+		!grokModel(topGet(body, "model").String()) {
 		return body
 	}
 	return provider.GrokFlatBody(body)

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -20,10 +19,10 @@ import (
 // is not touched, byte for byte.
 func copilotGeminiToolsFit(p provider.Provider, to provider.Protocol, body []byte) []byte {
 	if to != provider.Chat || p.Account == nil || p.Account.Agent != "copilot" ||
-		!geminiNamed(gjson.GetBytes(body, "model").String()) {
+		!geminiNamed(topGet(body, "model").String()) {
 		return body
 	}
-	tools := gjson.GetBytes(body, "tools")
+	tools := topGet(body, "tools")
 	if !tools.IsArray() {
 		return body
 	}

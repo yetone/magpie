@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -43,7 +41,7 @@ func codexOutRefusal(p provider.Provider, proto provider.Protocol, status int, b
 	if proto != provider.Responses || p.Account == nil || p.Account.Agent != "codex" || status != http.StatusTooManyRequests && status != http.StatusForbidden {
 		return false
 	}
-	t := gjson.GetBytes(b, "error.type").String()
+	t := topGet(b, "error").Get("type").String()
 	for _, o := range codexOutTypes {
 		if t == o {
 			return true

@@ -20,8 +20,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -45,7 +43,7 @@ func askedWhole(to provider.Protocol, path string, body []byte) (string, []byte,
 		}
 		return at, body, true
 	}
-	r := gjson.GetBytes(body, "stream")
+	r := topGet(body, "stream")
 	if !r.Bool() || r.Index <= 0 {
 		return path, body, false
 	}
