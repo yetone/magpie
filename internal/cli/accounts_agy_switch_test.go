@@ -55,6 +55,51 @@ func agyCLIHome(t *testing.T, added bool) {
 	}
 }
 
+func agyCLIFirst(t *testing.T) string {
+	t.Helper()
+	ls := provider.Logins(provider.AgyCLIID)
+	if len(ls) == 0 {
+		t.Fatal("agy-cli lists no account")
+	}
+	return ls[0].User
+}
+
+// `magpie accounts switch antigravity <email>` reordered the retired
+// built-in's list, which nothing reads, and said it had switched (#1762).
+// agy's accounts are agy-cli's, and only Only switch agy's sign-in moves
+// agy and the app: with it off the switch is refused naming it, and
+// `switch agy-cli` (the name Switch only and Switch by itself use) says
+// that only magpie's order moved.
+func TestAccountsSwitchAntigravityIsAgyCLIs(t *testing.T) {
+	agyCLIHome(t, true)
+	out, err := said(t, func() error { return accountsCmd([]string{"accounts", "switch", "antigravity", "b@x.com"}) })
+	if err == nil || !strings.Contains(err.Error(), "switch-only agy-cli on") {
+		t.Fatalf("switch antigravity with switch-only off: %v, printed %q", err, out)
+	}
+	if got := agyCLIFirst(t); got != "a@x.com" {
+		t.Fatalf("agy-cli's first after a refused switch = %q", got)
+	}
+	out, err = said(t, func() error { return accountsCmd([]string{"accounts", "switch", "agy-cli", "b@x.com"}) })
+	if err != nil || agyCLIFirst(t) != "b@x.com" {
+		t.Fatalf("switch agy-cli: %v, first %q, printed %q", err, agyCLIFirst(t), out)
+	}
+	if !strings.Contains(out, "stay signed in as they are") || !strings.Contains(out, "switch-only agy-cli on") {
+		t.Fatalf("printed %q; want it to say agy wasn't switched", out)
+	}
+	if _, err := said(t, func() error { return accountsCmd([]string{"accounts", "switch", "agy-cli", "c@x.com"}) }); err == nil {
+		t.Fatal("switched to an account agy-cli hasn't")
+	}
+}
+
+// With agy-cli not added there is nothing to switch: it says so.
+func TestAccountsSwitchAntigravityWithoutAgyCLI(t *testing.T) {
+	agyCLIHome(t, false)
+	_, err := said(t, func() error { return accountsCmd([]string{"accounts", "switch", "antigravity", "a@x.com"}) })
+	if err == nil || !strings.Contains(err.Error(), "isn't added") || !strings.Contains(err.Error(), "agy-cli") {
+		t.Fatalf("switch antigravity without agy-cli: %v", err)
+	}
+}
+
 // agy-cli's rows had "windows": [] and nothing more, which reads as a
 // reading that failed (#1762): each says why there is none.
 func TestAccountsAgyCLISaysWhyNoWindows(t *testing.T) {

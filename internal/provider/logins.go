@@ -1485,6 +1485,16 @@ func switchLoginBy(agent, user string, byMagpie bool) error {
 	case ChatGPTAPIID:
 		return switchSIWCLogin(user)
 	case "gemini", "antigravity":
+		if agent == "antigravity" && BuiltinRetired(agent) {
+			// its saved list serves nothing: agy's sign-in is agy-cli's
+			id, err := AntigravitySwitchesAs()
+			if err != nil {
+				return err
+			}
+			if id != agent {
+				return switchLoginBy(id, user, byMagpie)
+			}
+		}
 		return switchGoogleLogin(agent, user)
 	}
 	from, err := switchSavedLogin(agent, user)

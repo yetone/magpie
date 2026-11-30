@@ -190,6 +190,11 @@ func accountsCmd(args []string) error {
 		if err != nil {
 			return err
 		}
+		if id == "antigravity" && args[1] == "switch" {
+			if id, err = antigravitySwitched(); err != nil {
+				return err
+			}
+		}
 		if hasHost {
 			if id != "copilot" {
 				return fmt.Errorf("--host names a Copilot account's host\n%s", usage)
@@ -227,8 +232,20 @@ func accountsCmd(args []string) error {
 			return err
 		}
 		provider.NoteReordered(id)
+		if p, err := provider.Find(id); err == nil && id == provider.PluginID(provider.AgyCLIID) && p.SwitchOnly {
+			fmt.Println(green.Render("✓"), "agy is now signed in as", args[3], muted.Render("· the Antigravity app takes it when it starts again"))
+			return nil
+		}
 		if _, plug := provider.PluginOf(id); plug || id == "gemini" || id == "antigravity" || id == "copilot" {
 			fmt.Println(green.Render("✓"), "magpie now uses", args[3], "for", id)
+			if id == provider.PluginID(provider.AgyCLIID) {
+				// magpie's order only: agy and the app keep their sign-in (#1762)
+				fmt.Println(" ", muted.Render("agy and the Antigravity app stay signed in as they are; to switch them too: magpie accounts switch-only agy-cli on"))
+			}
+			if _, agy := provider.PluginOf(provider.PluginID(provider.AgyCLIID)); agy && id == "antigravity" {
+				// the withdrawn plugin's accounts: agy's are agy-cli's
+				fmt.Println(" ", muted.Render("agy keeps its own account; switch it with: magpie accounts switch agy-cli <email>"))
+			}
 			return nil
 		}
 		if id == "codex" && provider.CodexNoAccount != nil && provider.CodexNoAccount() {
@@ -320,6 +337,19 @@ func accountsCmd(args []string) error {
 	}
 	fmt.Println(faint.Render("  ● signed in · ○ takes over when it runs out · add one: magpie accounts add <agent> · switch: magpie accounts switch <agent> <email>"))
 	return nil
+}
+
+// antigravitySwitched is the subscription `magpie accounts switch
+// antigravity` switches (provider.AntigravitySwitchesAs): agy-cli's once
+// the built-in is retired, whose list nothing reads (#1762), said so, so
+// that an account is looked for, and refused, among agy-cli's.
+func antigravitySwitched() (string, error) {
+	id, err := provider.AntigravitySwitchesAs()
+	if err != nil || id == "antigravity" {
+		return id, err
+	}
+	fmt.Println(muted.Render("Antigravity's accounts are agy-cli's: switching agy's sign-in (magpie accounts switch agy-cli <email>)"))
+	return id, nil
 }
 
 // accountRow is one account and its allowance, as `magpie accounts` shows it.

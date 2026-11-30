@@ -207,6 +207,28 @@ func agySwitchesKeyring() bool {
 	return err == nil && p.SwitchOnly && p.IsPlugin()
 }
 
+// AntigravitySwitchesAs is the subscription a switch of Antigravity's
+// accounts switches, from the CLI or the GUI alike: "antigravity" while
+// its built-in or the withdrawn Antigravity plugin serves them. Once the
+// built-in is retired its saved list serves nothing, and reordering it
+// moved neither agy nor the Antigravity app while saying it had (#1762):
+// agy's sign-in is switched as agy-cli's, with Only switch agy's sign-in
+// on, which writes the keyring entry both read. With agy-cli not added,
+// or that off, the switch is refused, saying which.
+func AntigravitySwitchesAs() (string, error) {
+	if _, own := pluginOfAgent("antigravity"); own || !BuiltinRetired("antigravity") {
+		return "antigravity", nil
+	}
+	id := PluginID(agyCLIID)
+	if _, ok := PluginOf(id); !ok {
+		return "", errors.New("Antigravity's built-in is retired and its saved accounts serve nothing; agy's accounts are agy-cli's, which isn't added: magpie accounts add antigravity adds it; nothing was changed")
+	}
+	if !agySwitchesKeyring() {
+		return "", errors.New("Antigravity's built-in is retired and its saved accounts serve nothing; agy and the Antigravity app are switched as agy-cli's accounts with Only switch agy's sign-in on: magpie accounts switch-only agy-cli on; nothing was changed")
+	}
+	return id, nil
+}
+
 // agyAuthOf is an agy-cli sign-in in plugin-auth.json: the email it is
 // named by and its home's id ("" for agy's own).
 func agyAuthOf(raw json.RawMessage) (email, homeID string) {
