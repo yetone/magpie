@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A switch of Antigravity's accounts, from the CLI or the GUI (both call
@@ -41,5 +43,43 @@ func TestSwitchAntigravityRefusedWithoutSwitchOnly(t *testing.T) {
 	}
 	if w.kr.value != was || agyFirst(t) != "a@x.com" {
 		t.Fatalf("something changed: keyring %s, first %q", w.kr.value, agyFirst(t))
+	}
+}
+
+// AgyOn reads who agy really is, not magpie's list (#1762): agy was
+// signed in to c@x.com outside magpie while the list still put a@x.com
+// first. A switch to a@x.com, whose sign-in magpie no longer has, is
+// refused rather than marking it active; an unreadable keyring is
+// unknown, never assumed.
+func TestAgyOnIsTheKeyrings(t *testing.T) {
+	w := agyWorld(t, true)
+	if on, where, err := AgyOn(); err != nil || on != "a@x.com" || where != "the test's keyring" {
+		t.Fatalf("AgyOn = %q, %q, %v", on, where, err)
+	}
+	w.kr.value = agyValue("c@x.com", "rc", "acc-c", time.Now().Add(time.Hour))
+	if on, _, err := AgyOn(); err != nil || on != "c@x.com" {
+		t.Fatalf("AgyOn after a sign-in outside magpie = %q, %v", on, err)
+	}
+	was := w.kr.value
+	err := SwitchLogin(agyCLIID, "a@x.com")
+	if err == nil || !strings.Contains(err.Error(), "signed in to c@x.com") {
+		t.Fatalf("switch to a@x.com while agy is on c@x.com: %v", err)
+	}
+	if w.kr.value != was || len(w.kr.writes) != 0 {
+		t.Fatalf("the keyring was written: %v", w.kr.writes)
+	}
+	w.kr.readErr = errors.New("access denied")
+	if on, _, err := AgyOn(); err == nil || on != "" {
+		t.Fatalf("AgyOn on an unreadable keyring = %q, %v", on, err)
+	}
+	if err := SwitchLogin(agyCLIID, "a@x.com"); err == nil || !strings.Contains(err.Error(), "couldn't read") {
+		t.Fatalf("switch with an unreadable keyring: %v", err)
+	}
+	w.kr.readErr = nil
+	if err := SetSwitchOnly(agyCLIID, false); err != nil {
+		t.Fatal(err)
+	}
+	if on, where, err := AgyOn(); on != "" || where != "" || err != nil {
+		t.Fatalf("AgyOn with switch-only off = %q, %q, %v; magpie reads the keyring only with it on", on, where, err)
 	}
 }

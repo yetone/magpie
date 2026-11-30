@@ -283,12 +283,16 @@ func accountsCmd(args []string) error {
 	}
 	ls := provider.Logins(which)
 	rows := accountRows(ls, time.Now())
+	agyLine := agySignInLine(which, rows)
 	if asJSON {
 		b, _ := json.MarshalIndent(rows, "", "  ")
 		fmt.Println(string(b))
 		return nil
 	}
 	if len(ls) == 0 {
+		if agyLine != "" {
+			fmt.Println(agyLine)
+		}
 		fmt.Println(muted.Render("no accounts yet ·"), "add one: magpie accounts add <claude|codex|gemini|antigravity>")
 		return nil
 	}
@@ -335,8 +339,55 @@ func accountsCmd(args []string) error {
 		line += quotaReadingCell(r.AsOf, r.ReadAt, r.Windows)
 		fmt.Println(line)
 	}
+	if agyLine != "" {
+		fmt.Println(agyLine)
+	}
 	fmt.Println(faint.Render("  ● signed in · ○ takes over when it runs out · add one: magpie accounts add <agent> · switch: magpie accounts switch <agent> <email>"))
 	return nil
+}
+
+// agySignInLine is, for Antigravity's and agy-cli's accounts, the account
+// agy and the Antigravity app are really signed in to (agyOn), and rows
+// marked as it: magpie's list says only what magpie last did, and agy can
+// have been signed in to another account since, outside magpie (#1762).
+// The retired built-in's list serves nothing, so none of it is marked
+// signed in. "" when there is nothing to say: Only switch agy's sign-in
+// off, or the list's first is the one agy is on.
+func agySignInLine(which string, rows []accountRow) string {
+	agy := provider.PluginID(provider.AgyCLIID)
+	retired := false
+	if which == "antigravity" {
+		id, err := provider.AntigravitySwitchesAs()
+		retired = err != nil || id != "antigravity"
+	}
+	if which != agy && !retired {
+		return ""
+	}
+	on, where, err := agyOn()
+	if err != nil {
+		return "  " + muted.Render(fmt.Sprintf("magpie couldn't read which account agy is signed in to (%s: %v)", where, err))
+	}
+	first := ""
+	for i := range rows {
+		email, _, _ := strings.Cut(rows[i].User, " · ")
+		if rows[i].Active && first == "" {
+			first = rows[i].User
+		}
+		if on != "" && which == agy {
+			rows[i].Active = strings.EqualFold(strings.TrimSpace(email), on)
+		} else if retired {
+			rows[i].Active = false
+		}
+	}
+	switch {
+	case on == "":
+		return ""
+	case which == agy && first != "" && !strings.EqualFold(first, on):
+		return "  " + bold.Render("!") + fmt.Sprintf(" agy and the Antigravity app are signed in to %s (%s), not %s: signed in outside magpie", on, where, first)
+	case which == agy:
+		return ""
+	}
+	return "  " + muted.Render(fmt.Sprintf("agy and the Antigravity app are signed in to %s (%s) · switch it: magpie accounts switch agy-cli <email>", on, where))
 }
 
 // antigravitySwitched is the subscription `magpie accounts switch
@@ -351,6 +402,9 @@ func antigravitySwitched() (string, error) {
 	fmt.Println(muted.Render("Antigravity's accounts are agy-cli's: switching agy's sign-in (magpie accounts switch agy-cli <email>)"))
 	return id, nil
 }
+
+// agyOn is provider.AgyOn; tests stand in for agy's keyring.
+var agyOn = provider.AgyOn
 
 // accountRow is one account and its allowance, as `magpie accounts` shows it.
 type accountRow struct {

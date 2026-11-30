@@ -207,6 +207,36 @@ func agySwitchesKeyring() bool {
 	return err == nil && p.SwitchOnly && p.IsPlugin()
 }
 
+// AgyOn is the account agy is signed in to, read from where agy keeps its
+// sign-in (agyKeyringHere: on Windows Credential Manager's
+// gemini:antigravity), which the Antigravity app reads too: "" when none
+// is stored. where names that store. It is read only with Only switch
+// agy's sign-in on, as magpie reads and writes it then anyway: with it
+// off, "", "", nil. magpie's own list can name another account when agy
+// was signed in outside magpie (#1762), so `magpie accounts` shows this
+// one beside it.
+func AgyOn() (email, where string, err error) {
+	if !agySwitchesKeyring() {
+		return "", "", nil
+	}
+	kr, err := agyKeyringHere()
+	if err != nil {
+		return "", "agy's keyring", err
+	}
+	live, err := kr.Read()
+	switch {
+	case errors.Is(err, errAgyNoEntry):
+		return "", kr.Where(), nil
+	case err != nil:
+		return "", kr.Where(), err
+	}
+	s, err := agyParse(live)
+	if err != nil {
+		return "", kr.Where(), errors.New("it isn't a sign-in magpie can read")
+	}
+	return s.Email, kr.Where(), nil
+}
+
 // AntigravitySwitchesAs is the subscription a switch of Antigravity's
 // accounts switches, from the CLI or the GUI alike: "antigravity" while
 // its built-in or the withdrawn Antigravity plugin serves them. Once the
@@ -269,6 +299,16 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 	}
 	email, homeID := agyAuthOf(raw)
 	if homeID == "" { // agy's own already: only the list's order moves
+		// unless agy was signed in to another account since, outside
+		// magpie: the list's order would then say agy is on an account
+		// it isn't, and magpie has no sign-in of it to give agy (#1762)
+		on, where, err := AgyOn()
+		if err != nil {
+			return fmt.Errorf("magpie couldn't read agy's sign-in in %s, so it doesn't know who agy is signed in to; nothing was changed (%v)", where, err)
+		}
+		if want := firstNonEmpty(email, user); on != "" && !strings.EqualFold(on, want) {
+			return fmt.Errorf("agy is signed in to %s, not %s: it was signed in outside magpie, which kept no sign-in of %s to give it; sign in to %s again (magpie accounts add antigravity); nothing was changed", on, want, want, want)
+		}
 		return switchSideLogin(agent, user, ls)
 	}
 	home := agyAccountHome(homeID)

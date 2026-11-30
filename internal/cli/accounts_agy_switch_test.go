@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,6 +98,45 @@ func TestAccountsSwitchAntigravityWithoutAgyCLI(t *testing.T) {
 	_, err := said(t, func() error { return accountsCmd([]string{"accounts", "switch", "antigravity", "a@x.com"}) })
 	if err == nil || !strings.Contains(err.Error(), "isn't added") || !strings.Contains(err.Error(), "agy-cli") {
 		t.Fatalf("switch antigravity without agy-cli: %v", err)
+	}
+}
+
+// magpie's list said a@x.com while agy's log showed it signed in as
+// another account (#1762): the listing names the account agy's keyring
+// holds, marks that row signed in, and flags the difference.
+func TestAccountsAgyCLIShowsAgysOwnSignIn(t *testing.T) {
+	agyCLIHome(t, true)
+	on, onErr := "b@x.com", error(nil)
+	old := agyOn
+	agyOn = func() (string, string, error) { return on, "Credential Manager", onErr }
+	t.Cleanup(func() { agyOn = old })
+	rowsOf := func() []accountRow {
+		out, err := said(t, func() error { return accountsCmd([]string{"accounts", "agy-cli", "--json"}) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []accountRow
+		if err := json.Unmarshal([]byte(out), &rows); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return rows
+	}
+	for _, r := range rowsOf() {
+		if r.Active != (r.User == "b@x.com") {
+			t.Fatalf("row %s active %v while agy is on b@x.com", r.User, r.Active)
+		}
+	}
+	out, err := said(t, func() error { return accountsCmd([]string{"accounts", "agy-cli"}) })
+	if err != nil || !strings.Contains(out, "signed in to b@x.com") || !strings.Contains(out, "not a@x.com") {
+		t.Fatalf("%v: printed %q; want the difference flagged", err, out)
+	}
+	on = "a@x.com" // the same: nothing more to say
+	if out, _ := said(t, func() error { return accountsCmd([]string{"accounts", "agy-cli"}) }); strings.Contains(out, "signed in to") {
+		t.Fatalf("printed %q while agy is on magpie's first", out)
+	}
+	on, onErr = "", errors.New("access denied")
+	if out, _ := said(t, func() error { return accountsCmd([]string{"accounts", "agy-cli"}) }); !strings.Contains(out, "couldn't read") {
+		t.Fatalf("printed %q with the keyring unreadable", out)
 	}
 }
 
