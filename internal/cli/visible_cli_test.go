@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -127,5 +129,61 @@ func TestWSLAgentByIDInModelsAndVisible(t *testing.T) {
 		if err := visibleCmd([]string{q}); err != nil {
 			t.Errorf("visible %q: %v", q, err)
 		}
+	}
+}
+
+// visibleOut runs magpie visible with args and returns what it printed.
+func visibleOut(t *testing.T, args ...string) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() { b, _ := io.ReadAll(r); done <- string(b) }()
+	err = visibleCmd(args)
+	w.Close()
+	os.Stdout = old
+	out := <-done
+	r.Close()
+	if err != nil {
+		t.Fatalf("visible %v: %v", args, err)
+	}
+	return out
+}
+
+// --only-picked switched on keeps every model the agent is shown as its
+// picks, so it hides none; it says so, and how to narrow the list, rather
+// than read as narrowing it (#8374: dsh stayed at 122 models after it).
+// Switched on already, or off, it has nothing of the kind to say.
+func TestVisibleOnlyPickedSaysItHidNone(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m1", "m2", "m3"}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { provider.Delete("relay") })
+	// one taken out of its list by hand stays out, and isn't counted
+	s := settings.Load()
+	s.HiddenModels = map[string][]string{"dsh": {"relay/m3"}}
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	out := visibleOut(t, "dsh", "--only-picked")
+	if !strings.Contains(out, "kept all 2 models dsh is shown now as its picks, so this hid none of them") {
+		t.Fatalf("doesn't say it hid none:\n%s", out)
+	}
+	if !strings.Contains(out, "magpie visible dsh <provider>,…") {
+		t.Fatalf("doesn't name the command that narrows it:\n%s", out)
+	}
+	if on, only := provider.PickedModels("dsh"); !only || len(on) != 2 || on["relay/m3"] {
+		t.Fatalf("picks: %v, %v", on, only)
+	}
+	if out := visibleOut(t, "dsh", "--only-picked"); strings.Contains(out, "hid none") {
+		t.Fatalf("switched on already, it said it again:\n%s", out)
+	}
+	if out := visibleOut(t, "dsh", "--show-new"); strings.Contains(out, "hid none") {
+		t.Fatalf("--show-new said it:\n%s", out)
 	}
 }

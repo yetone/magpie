@@ -78,7 +78,8 @@ line; agents connected to magpie lose it when it quits.
   that agent's picker (Codex's `/model` included, its ChatGPT models too) or
   put it back; other agents still use it, and a new model is shown. Its
   "Only models I pick" switch turns the list around: the models ticked
-  when it is switched on stay, and a model added later, of any provider,
+  when it is switched on stay (every one shown, so it hides none until
+  some are unticked or the agent is narrowed to a few providers), and a model added later, of any provider,
   stays out of that agent's picker and its config until it is ticked
   (`magpie visible <agent> --only-picked`, back with `--show-new`). With
   "Add models I pick in a provider" on beside it, a model ticked in a

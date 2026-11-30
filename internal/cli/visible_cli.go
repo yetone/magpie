@@ -21,8 +21,9 @@ const visibleUsage = `usage:
                                           provider ids and group ids
   magpie visible <agent> all              show the agent every model again, the ones taken out of
                                           its list one by one too
-  magpie visible <agent> --only-picked    show the agent only the models ticked for it now; a model
-                                          that comes later, of any provider, stays off until it is
+  magpie visible <agent> --only-picked    show the agent only the models ticked for it now (every
+                                          model it is shown, so it hides none yet); a model that
+                                          comes later, of any provider, stays off until it is
                                           ticked in its list on the Agents page
   magpie visible <agent> --show-new       show it the models that come later again (the default)
   magpie visible <agent> --provider-picks shown only its picks, it takes in the models picked for a
@@ -112,11 +113,24 @@ func visibleCmd(args []string) error {
 		return nil
 	}
 	if len(args) == 2 && (args[1] == "--only-picked" || args[1] == "--show-new") {
+		_, was := provider.PickedModels(id)
 		if err := provider.SetOnlyPicked(id, args[1] == "--only-picked"); err != nil {
 			return err
 		}
 		fmt.Println(green.Render("✓"), "saved")
-		return models([]string{id})
+		if err := models([]string{id}); err != nil || was || args[1] != "--only-picked" {
+			return err
+		}
+		// switched on, it keeps the models shown now as its picks: it hides
+		// none of them, which read as narrowing the list (#8374: dsh stayed
+		// at 122 models), so the last line says so and how to narrow it
+		shown, _ := provider.CatalogFor(id)
+		if len(shown) == 0 {
+			return nil // models said it is shown none, and how to tick some
+		}
+		fmt.Println(amber.Render("  !"), muted.Render("kept all "+fmt.Sprint(len(shown))+" models "+id+" is shown now as its picks, so this hid none of them")+
+			faint.Render(" · untick some in its list on the Agents page, or magpie visible "+id+" <provider>,… shows it only those providers"))
+		return nil
 	}
 	list := splitList(strings.Join(args[1:], ","))
 	if len(list) == 1 && strings.EqualFold(list[0], "all") {
