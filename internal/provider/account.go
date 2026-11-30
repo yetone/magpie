@@ -1988,6 +1988,8 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 			Billing   *struct {
 				Premium bool               `json:"is_premium"`
 				Prices  copilotTokenPrices `json:"token_prices"`
+				// the plans the model is for ("pro_plus", "business", …)
+				Plans []string `json:"restricted_to"`
 			} `json:"billing"`
 			Capabilities struct {
 				Type     string `json:"type"`
@@ -2011,6 +2013,15 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 	var picks []string
 	rank := map[string]int{} // how early a pick stands in for Auto
 	waiting := map[string]bool{}
+	tier := copilotTierOf(app)
+	// notFor is a model Copilot's list says is for other plans than the
+	// account's: its policy reads "enabled" all the same, and Copilot
+	// answers 400 "The requested model is not supported." (plugins#1751:
+	// claude-opus-5.5, for pro_plus, business, enterprise and max). An
+	// account whose plan magpie hasn't read is left its whole list.
+	notFor := func(plans []string) bool {
+		return tier != "" && len(plans) > 0 && !slices.Contains(plans, tier)
+	}
 	copilotSeenMu.Lock()
 	for _, m := range v.Data {
 		if m.Capabilities.Type == "chat" {
@@ -2022,7 +2033,7 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 		if copilotDrawsModel(m.Capabilities.Type, m.ID) && !copilotInternal.MatchString(m.ID) {
 			// an image model (GPT Image 2.5 Flare in Copilot CLI): drawn at
 			// the account's /images API, never offered to an agent's chat
-			if m.Policy == nil || m.Policy.State == "enabled" {
+			if (m.Policy == nil || m.Policy.State == "enabled") && (m.Billing == nil || !notFor(m.Billing.Plans)) {
 				out = append(out, catalog.Model{ID: m.ID, Name: m.Name, Draws: true})
 			}
 			continue
@@ -2035,6 +2046,9 @@ func copilotModels(ctx context.Context, app copilotApp) ([]catalog.Model, error)
 		// offers it (#4343: mai-code-2-flash, an Enterprise account's,
 		// served on /responses)
 		if !m.Picker && (m.Category == "" || m.Vendor == "Experimental") {
+			continue
+		}
+		if m.Billing != nil && notFor(m.Billing.Plans) {
 			continue
 		}
 		switch {
