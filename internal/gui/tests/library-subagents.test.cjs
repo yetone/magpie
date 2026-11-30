@@ -155,6 +155,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
         const wrapped = async (page, width) => {
           const r = page.locator("#view-library .lib-subagent").first();
+          await page.waitForFunction(() => {
+            const e = document.querySelector("#view-library .lib-subagentdesc");
+            const lineHeight = e && parseFloat(getComputedStyle(e).lineHeight);
+            return Number.isFinite(lineHeight) && lineHeight > 0;
+          });
           const fit = await r.locator(".lib-subagentdesc").evaluate((e) => ({ clipped: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) }));
           assert.equal(fit.clipped, false, `the description is cut off at ${width}`);
           assert(fit.lines >= 2, `the description isn't wrapped at ${width}: ${fit.lines} line`);
@@ -176,12 +181,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         const { ctx, page } = await open(420);
         const v = page.locator("#view-library");
+        const subMenu = v.locator(".sub-menu");
+        const subMenuPop = page.locator(".sub-menu-pop");
+        const pickTab = async (name) => {
+          await press(page, subMenu);
+          await subMenuPop.waitFor({ state: "visible" });
+          const item = subMenuPop.locator(".pm-item", { has: page.locator(".pm-name", { hasText: name }) });
+          assert.equal(await item.count(), 1, `the phone tab menu has ${name}`);
+          await press(page, item);
+          await subMenuPop.waitFor({ state: "detached" });
+        };
         const row = (name) => v.locator(".lib-subagent").filter({ has: page.locator(".name", { hasText: new RegExp("^" + name + "$") }) });
         const agentsOf = (name) => state.subagents.find((s) => s.name === name)?.agents;
 
-        // the tab, with its count, between Hooks and RTK
-        const tabs = (await v.locator(".lib-tabs button").allTextContents()).map((x) => x.trim());
-        assert.deepEqual(tabs.slice(4, 11), [w("Hooks"), w("Environment variables"), w("Subagents") + " · 1", w("Slash commands"), w("Rules"), w("Claude plugins"), "RTK"]);
+        // the tab, with its count, between Hooks and RTK: on a phone the
+        // strip is hidden and its menu at the top lists the tabs, so a tab
+        // is picked there by its name, never by its place (#8191)
+        await press(page, subMenu);
+        await subMenuPop.waitFor({ state: "visible" });
+        const phoneTabs = (await subMenuPop.locator(".pm-item .pm-name").allTextContents()).map((x) => x.trim());
+        const hooksAt = phoneTabs.indexOf(w("Hooks"));
+        assert(hooksAt >= 0, `the visible phone menu lists Hooks: ${phoneTabs.join(" | ")}`);
+        assert.deepEqual(phoneTabs.slice(hooksAt, hooksAt + 7), [w("Hooks"), w("Environment variables"), w("Subagents") + " · 1", w("Slash commands"), w("Rules"), w("Claude plugins"), "RTK"]);
+        await page.keyboard.press("Escape");
+        await subMenuPop.waitFor({ state: "detached" });
         // the row: what it is for, and what it binds
         assert.equal((await row("reviewer").locator(".lib-subagentdesc").textContent()).trim(), LONG);
         assert.equal((await row("reviewer").locator(".lib-subagentuses").textContent()).trim(), w("Skills: {names}", { names: "tdd" }) + " · " + w("MCP servers: {names}", { names: "github" }));
@@ -208,8 +231,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForTimeout(200);
         assert.deepEqual(posts.shift(), { what: "subagents/agents", body: { name: "reviewer", agents: ["claude", "codex", "cursor"] } });
         assert.deepEqual(agentsOf("reviewer"), ["claude", "codex", "cursor"]);
-        await press(page, v.locator(".lib-tabs button").nth(5));
-        await press(page, v.locator(".lib-tabs button").nth(6));
+        await pickTab(w("Environment variables"));
+        await pickTab(w("Subagents") + " · 1");
         await v.locator(".lib-subagents-cursor").filter({ hasText: w("The Cursor app has these subagents; its cursor-agent command reads only a project's own .cursor/agents.") }).waitFor();
         await v.locator(".lib-subagents-noskills").filter({ hasText: w("{agents} can't bind skills to a subagent: theirs gets its prompt, and every skill the agent has.", { agents: "Codex, Cursor" }) }).waitFor();
 
