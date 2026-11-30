@@ -180,9 +180,11 @@ func (a AccountRef) Shown(p Provider) string {
 
 // accountRef is the account or key of p that ref names: a signed-in
 // account by its name, else by the name the user gave it when that is one
-// account's and no other's email (AccountByName; #4532), a key by its
-// KeyID or its name, in any case. An account's own name goes first: the
-// GUI passes it, and a name given to another account never takes it.
+// account's and no other's email (AccountByName; #4532), else by its
+// stable id (AccountIDs, which the CLI lists beside a plugin's accounts:
+// "API key …57c6" is hard to type; #8143), a key by its KeyID or its
+// name, in any case. An account's own name goes first: the GUI passes it,
+// and a name given to another account never takes it.
 func (p Provider) accountRef(ref string) (string, bool) {
 	ref = strings.TrimSpace(ref)
 	for _, r := range p.AccountRefs() {
@@ -193,6 +195,11 @@ func (p Provider) accountRef(ref string) (string, bool) {
 	if p.Account != nil {
 		if u, err := AccountByName(p.ID, p.AccountRefs(), ref); err == nil && u != "" {
 			return u, true
+		}
+		for _, a := range p.AccountIDs() {
+			if strings.EqualFold(a.ID, ref) {
+				return a.User, true
+			}
 		}
 	}
 	if p.Account == nil {
