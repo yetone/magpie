@@ -62,6 +62,7 @@ func TestImportCCSwitch(t *testing.T) {
 		`INSERT INTO providers VALUES ('dial','pi','dial','{"api":"openai-completions","apiKey":"magpie","baseUrl":"http://127.0.0.1:3425/v1"}','','custom',5,0)`,
 		`INSERT INTO providers VALUES ('g','gemini','Gemini relay','{"env":{"GOOGLE_GEMINI_BASE_URL":"https://g.example.com","GEMINI_API_KEY":"k","GEMINI_MODEL":"gemini-3.8-flash"}}','','custom',6,0)`,
 		`INSERT INTO providers VALUES ('g2','gemini','Gemini relay under a path','{"env":{"GOOGLE_GEMINI_BASE_URL":"https://g2.example.com/gemini/","GEMINI_API_KEY":"k2"}}','','custom',7,0)`,
+		`INSERT INTO providers VALUES ('g3','opencode','Gemini in OpenCode','{"npm":"@ai-sdk/google","options":{"baseURL":"https://g3.example.com/v1beta","apiKey":"k3"},"models":{"gemini-2.5-pro":{"name":"Gemini 2.5 Pro"}}}','','custom',8,0)`,
 	)
 	// DeepSeek is already here under its preset id, with another key
 	if err := Save(FromPresetKey(t, "deepseek", "sk-other")); err != nil {
@@ -85,6 +86,11 @@ func TestImportCCSwitch(t *testing.T) {
 	}
 	if g2 := items["gemini/g2"]; g2.Skip != "" || g2.Provider.Gemini != "https://g2.example.com/gemini/v1beta" || g2.Provider.Key != "k2" {
 		t.Fatalf("gemini relay under a path: %+v", g2)
+	}
+	// OpenCode's @ai-sdk/google is Gemini's own API, at a base that holds
+	// its version already (sub2api's opencode.json, #8207)
+	if g3 := items["opencode/g3"]; g3.Skip != "" || g3.Provider.Gemini != "https://g3.example.com/v1beta" || g3.Provider.Chat != "" || g3.Provider.Key != "k3" {
+		t.Fatalf("OpenCode's Gemini provider: %+v", g3)
 	}
 	relay := items["claude/relay"]
 	if relay.Skip != "" || relay.Status != "new" || relay.Provider.Anthropic != "https://relay.example.com" || relay.Provider.Responses != "https://relay.example.com/v1" || relay.From != "Claude Code, Codex" {

@@ -809,6 +809,10 @@ func ccSwitchEntry(e ccEntry) (name, key string, eps endpoints, models []string,
 		switch api := strings.ToLower(str(s, "api", "npm", "type")); {
 		case strings.Contains(api, "anthropic"):
 			eps.anthropic = base
+		case strings.Contains(api, "google"), strings.Contains(api, "gemini"):
+			// OpenCode's @ai-sdk/google, Pi's google-generative-ai: Gemini's
+			// own API, at a base that holds its version (…/v1beta)
+			eps.gemini = base
 		case strings.Contains(api, "responses"):
 			eps.responses = base
 		default:

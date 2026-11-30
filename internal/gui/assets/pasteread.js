@@ -98,6 +98,8 @@ window.envOf = function envOf(text) {
     if (!o || typeof o !== "object" || depth > 3) return;
     for (const [k, v] of Object.entries(o)) { if (typeof v === "string") put(k, v); else walk(v, depth + 1); }
   };
+  const oc = json && openCodeOf(json);
+  if (oc) return oc;
   if (json) walk(json, 0);
   else {
     for (let line of body.split(/\r\n?|\n/)) {
@@ -159,6 +161,52 @@ window.envOf = function envOf(text) {
   return out;
 };
 
+// openCodeOf reads OpenCode's provider block, as a relay's setup page hands
+// over its opencode.json (sub2api's OpenCode tab, #8207): the whole file,
+// its "provider": {…} piece, or one provider's entry. The first provider
+// with an options.baseURL gives the base URL and key, the API its npm
+// package names (or, with none, its id: "anthropic"), its name or the
+// site's, its models, and the windows and outputs their limit gives, one
+// for all when they are the same. It gives what envOf does, with models,
+// contexts and outputs; null when the JSON is no such block.
+function openCodeOf(json) {
+  const entry = (v) => v && typeof v === "object" && typeof v.options?.baseURL === "string" && v.options.baseURL.trim();
+  const block = json?.provider && typeof json.provider === "object" ? json.provider : entry(json) ? { "": json } : json;
+  const hit = Object.entries(block || {}).find(([, v]) => entry(v));
+  if (!hit) return null;
+  const [id, e] = hit;
+  const kind = String(typeof e.npm === "string" && e.npm || id).toLowerCase();
+  const api = /anthropic/.test(kind) ? "anthropic" : /google|gemini/.test(kind) ? "gemini" : /responses/.test(kind) ? "responses" : "openai";
+  const raw = e.options.baseURL.trim();
+  const u = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "https://" + raw;
+  const base = respellURL(u.replace(/\/+$/, "").replace(/\/(?:chat\/completions|messages|responses)$/i, ""), api);
+  const out = { url: base, api, base, bases: [[api, base]], urlHole: "", key: "", placeholder: "", model: "", models: [], contexts: "", outputs: "", name: "" };
+  out.urlHole = (/\{[^}]*\}|<[^>]*>|\$\{?\w+\}?|%\w+%/.exec(base) || [""])[0];
+  const key = typeof e.options.apiKey === "string" ? e.options.apiKey.trim() : "";
+  // {env:NAME} and {file:path} are OpenCode's own stand-ins
+  if (key) { if (standIn(key) || /^\{(env|file):/.test(key)) out.placeholder = key; else out.key = key; }
+  const cx = {}, ox = {};
+  const list = Array.isArray(e.models) ? e.models.map((m) => [typeof m === "string" ? m : "", m]) : Object.entries(e.models && typeof e.models === "object" ? e.models : {});
+  for (const [k, m] of list) {
+    const mid = String(typeof m?.id === "string" && m.id.trim() || k).trim();
+    // a comma or = would split the model=size lists
+    if (!mid || /[,，=\n]/.test(mid) || out.models.includes(mid)) continue;
+    out.models.push(mid);
+    const c = Math.round(+m?.limit?.context), o = Math.round(+m?.limit?.output);
+    if (c > 0) cx[mid] = c;
+    if (o > 0) ox[mid] = o;
+  }
+  const sizes = (map) => {
+    const ns = out.models.map((m) => map[m]);
+    return contextsText(ns.length && ns.every((n) => n && n === ns[0]) ? { "*": ns[0] } : map);
+  };
+  out.contexts = sizes(cx);
+  out.outputs = sizes(ox);
+  out.model = out.models[0] || "";
+  out.name = typeof e.name === "string" && e.name.trim() || siteName(base);
+  return out;
+}
+
 // pasteClean undoes what a web page or a chat does to text copied from it:
 // zero-width characters and a BOM inside the names, no-break and ideographic
 // spaces, full-width = and :, and curly quotes
@@ -180,13 +228,19 @@ window.pastedProvider = function pastedProvider(text) {
   // a word after KEY or TOKEN ("token plan") is no key
   if (!c || !bases.length && !(/^\S{8,}$/.test(c.key) || c.placeholder)) return false;
   const name = c.name || siteName(c.base) || t("Custom provider");
-  const d = { id: slug(name), name, preset: "", chat: "", responses: "", anthropic: "", decide: "", catalog: "", key: c.key, api: c.api || "openai", chosen: [], extra: c.model ? [c.model] : [], headers: [], icon: "" };
+  const models = c.models?.length ? c.models : c.model ? [c.model] : [];
+  const d = { id: slug(name), name, preset: "", chat: "", responses: "", anthropic: "", decide: "", catalog: "", key: c.key, api: c.api || "openai", chosen: [], extra: models, headers: [], icon: "" };
+  if (c.contexts) d.contexts = c.contexts;
+  if (c.outputs) d.outputs = c.outputs;
   for (const [a, base] of bases) d[apiField[a]] = base;
   editing = { custom: true }; draft = d; presetQuery = "";
   renderProviders();
   const took = bases.map(([a]) => t("Base URL") + " (" + t(API_NAMES[a]) + ")");
   if (c.key) took.push(t("API key"));
-  if (c.model) took.push(t("model {model}", { model: c.model }));
+  if (models.length > 1) took.push(t("{n} models", { n: models.length }));
+  else if (models.length) took.push(t("model {model}", { model: models[0] }));
+  if (c.contexts) took.push(t("Context window"));
+  if (c.outputs) took.push(t("Max output"));
   const notes = took.length ? [t("Filled in from the pasted text: {what}.", { what: took.join(" · ") })] : [];
   if (!bases.length) notes.push(t("The pasted text gives no web address: type the base URL."));
   if (c.urlHole) notes.push(t("Replace {part} in the base URL.", { part: c.urlHole }));
