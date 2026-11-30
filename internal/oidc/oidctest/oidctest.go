@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -28,16 +29,33 @@ type Issuer struct {
 	Down    atomic.Bool
 	mu      sync.Mutex
 	keys    map[string]*rsa.PrivateKey
+	path    string
 }
 
+// issuers numbers the issuers started, each URL's path its own: oidc keeps
+// an issuer's keys by its URL while the process runs, rules name it by its
+// URL in a HOME the package's tests share, and a later test's server can be
+// given the port an earlier test's had (#8093).
+var issuers atomic.Int64
+
 // New starts an issuer with one key, "k1", and points oidc.Client at it.
+// Its URL is the server's with a path no other issuer here had, so the
+// keys oidc kept, and the rules made, for an earlier issuer on the same
+// port are never its.
 func New(t testing.TB) *Issuer {
 	t.Helper()
-	is := &Issuer{keys: map[string]*rsa.PrivateKey{}}
+	return start(t, httptest.NewUnstartedServer(nil))
+}
+
+// start serves an issuer from srv, not yet started.
+func start(t testing.TB, srv *httptest.Server) *Issuer {
+	t.Helper()
+	is := &Issuer{keys: map[string]*rsa.PrivateKey{}, path: "/issuer" + strconv.FormatInt(issuers.Add(1), 10)}
 	is.AddKey(t, "k1")
-	srv := httptest.NewTLSServer(http.HandlerFunc(is.serve))
+	srv.Config.Handler = http.HandlerFunc(is.serve)
+	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	is.URL = srv.URL
+	is.URL = srv.URL + is.path
 	was := oidc.Client
 	oidc.Client = srv.Client()
 	t.Cleanup(func() { oidc.Client = was })
@@ -63,9 +81,9 @@ func (is *Issuer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/.well-known/openid-configuration":
+	case is.path + "/.well-known/openid-configuration":
 		json.NewEncoder(w).Encode(map[string]string{"issuer": is.URL, "jwks_uri": is.URL + "/jwks"})
-	case "/jwks":
+	case is.path + "/jwks":
 		is.Fetches.Add(1)
 		is.mu.Lock()
 		var keys []map[string]string
