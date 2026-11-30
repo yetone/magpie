@@ -388,6 +388,29 @@ func chatCallSignatures(body []byte, gemini bool, by string, keep bool) []byte {
 	})
 }
 
+// withoutGoogleExtra takes Gemini's signature (extra_content.google) off
+// every tool call of a Chat body, for a backend that takes no google field
+// (googleFieldsRefused, #7935).
+func withoutGoogleExtra(body []byte) []byte {
+	return editMessages(body, []string{"tool_calls"}, func(m map[string]json.RawMessage) bool {
+		var calls []map[string]json.RawMessage
+		if json.Unmarshal(m["tool_calls"], &calls) != nil {
+			return false
+		}
+		changed := false
+		for _, c := range calls {
+			if googleSignature(c["extra_content"]) != "" {
+				delete(c, "extra_content")
+				changed = true
+			}
+		}
+		if changed {
+			m["tool_calls"], _ = marshalPlain(calls)
+		}
+		return changed
+	})
+}
+
 // sigTidy gives, in a Chat reply from Gemini relayed as it is, each tool
 // call that came with a thought signature an id carrying it (signedID).
 // Lines, or a whole reply, pass as they came unless one has a signature.

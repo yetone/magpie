@@ -7715,10 +7715,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// there, as the Ollama route's own body builder judges
 		// (ollamaChatBody), so no upstream is sent them
 		body = withoutOllamaOptions(body)
-		compat := geminiCompat(p.VendorHost(), model)
+		compat := geminiCompat(p.VendorHost(), model) && s.fits(p.ID, googleFieldsRefused(model), proto)
 		// Gemini's thought signatures, which came to the client in its
 		// calls' ids, go back where Gemini wants them; another upstream
-		// gets the calls' own ids (#687)
+		// gets the calls' own ids (#687), and so does a Gemini-looking
+		// route whose backend said it takes no google field (#7935)
 		body = chatCallSignatures(body, compat, p.ID, true)
 		if p.VendorPreset() == "mistral" || p.VendorHost() == "api.mistral.ai" {
 			// an earlier turn's reasoning_content, which Mistral turns
@@ -7937,9 +7938,18 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		res.Body.Close()
 		res.Body = io.NopCloser(bytes.NewReader(b))
-		if signatureRefused.Match(b) {
+		google := proto == provider.Chat && geminiCompat(p.VendorHost(), model) && refusesGoogleFields(res.StatusCode, b)
+		if google {
+			// the calls' extra_content.google, which magpie put there,
+			// turned away by a backend that takes no google field
+			// (#7935): asked again without, and so from then on
+			s.markUnfit(p.ID, googleFieldsRefused(model), proto)
+		}
+		if signatureRefused.Match(b) || google {
 			bare := geminiBodySignatures(body, p.ID, false)
-			if proto == provider.Chat {
+			if google {
+				bare = withoutGoogleExtra(body)
+			} else if proto == provider.Chat {
 				bare = chatCallSignatures(body, geminiCompat(p.VendorHost(), upstream), p.ID, false)
 			}
 			if !bytes.Equal(bare, body) {
@@ -9382,6 +9392,12 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			r := *req
 			r.GeminiCompat, req = want, &r
 		}
+		if refused := to == provider.Chat && geminiCompat(p.VendorHost(), model) && !s.fits(p.ID, googleFieldsRefused(model), to); refused != req.googleRefused {
+			// a backend that said it takes no google field: its tool
+			// calls go without Gemini's signatures (#7935)
+			r := *req
+			r.googleRefused, req = refused, &r
+		}
 		if req.GeminiCompat {
 			// Gemini 3 turns away a thinking level the model hasn't
 			// (gemini-3.8-flash has no minimal): reasoning off goes at the
@@ -9722,6 +9738,18 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			// before, with reasoning_effort, and not sent them again for
 			// this model
 			s.markUnfit(p.ID, thinkingConfigRefused(model), to)
+			if refusesGoogleFields(res.StatusCode, b) {
+				// no google field at all, the signatures in tool calls
+				// neither (#7935): asked again without them too
+				s.markUnfit(p.ID, googleFieldsRefused(model), to)
+			}
+			continue
+		}
+		if to == provider.Chat && !req.googleRefused && geminiCompat(p.VendorHost(), model) && bodyHas(body, `"extra_content"`) && refusesGoogleFields(res.StatusCode, b) {
+			// the tool calls' extra_content.google turned away on a turn
+			// that sent no thinking_config to learn it from (#7935):
+			// asked again without, and not sent it again for this model
+			s.markUnfit(p.ID, googleFieldsRefused(model), to)
 			continue
 		}
 		if badRequest(res.StatusCode) && s.fits(p.ID, historyToolsRefused, to) {
