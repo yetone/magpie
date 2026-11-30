@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"os"
@@ -132,5 +133,69 @@ func TestRelistenKeepsASharedSocket(t *testing.T) {
 	}
 	if s.ln != ln {
 		t.Fatal("Relisten closed and opened again a socket already where settings say")
+	}
+}
+
+// #8062: ListenAndServe opens the socket before it starts the loop that
+// follows the saved address, and sharing turned off by hand in between
+// woke nobody: the loop waited for its next look, a minute away while
+// changes are watched, and the gateway stayed on [::] past the 20s
+// TestGatewayFollowsSharingChangedElsewhere gives it. The loop looks
+// before it waits.
+func TestFollowSavedAddrLooksBeforeItWaits(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	// the port is the shared socket's own, not one freed for it that
+	// another test's listener can take first in a package run
+	s := New()
+	ln, err := s.listen("0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ln = ln
+	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	st := settings.Load()
+	st.Port, st.LAN = ln.Addr().(*net.TCPAddr).Port, true
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if !listensAt(ln.Addr(), listenAddr()) {
+		t.Fatalf("shared: listening on %s, settings say %s", ln.Addr(), listenAddr())
+	}
+	// sharing turned off by hand after the listen, before the loop runs
+	b, err := os.ReadFile(settings.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	delete(m, "lan")
+	b, _ = json.Marshal(m)
+	if err := os.WriteFile(settings.Path(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	// no look of its own for a day, and no write of this process's to
+	// wake it: only the look it takes before waiting can move it
+	go func() { defer close(done); s.followSavedAddr(ctx, func() time.Duration { return 24 * time.Hour }) }()
+	defer func() {
+		cancel()
+		<-done
+		s.lnMu.Lock()
+		s.ln.Close()
+		s.lnMu.Unlock()
+	}()
+	at := func() net.Addr {
+		s.lnMu.Lock()
+		defer s.lnMu.Unlock()
+		return s.ln.Addr()
+	}
+	for deadline := time.Now().Add(20 * time.Second); !listensAt(at(), "127.0.0.1:"+port); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("sharing turned off before the loop started: still listening on %s, want 127.0.0.1:%s", at(), port)
+		}
 	}
 }

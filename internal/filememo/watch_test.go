@@ -104,3 +104,23 @@ func TestWatchStartsPastAFileGoneAsItIsAdded(t *testing.T) {
 		t.Fatal("a write after the watch started woke nothing")
 	}
 }
+
+// A write another process made before the folders were watched was told
+// to nobody, and a loop waiting then looks again only every minute once
+// the watch has begun (#8062: the gateway stayed on [::] after sharing
+// was turned off by hand as it started). The loops waiting are woken as
+// the watch begins.
+func TestWatchWakesTheLoopsAsItBegins(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte("{}"), 0o600)
+	w := Written()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { Watch(ctx, path); close(done) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-w:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a loop waiting as the watch began wasn't woken: what was written before it was told to nobody")
+	}
+}

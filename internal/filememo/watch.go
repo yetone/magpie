@@ -82,6 +82,10 @@ func Watch(ctx context.Context, paths ...string) {
 		}
 	}
 	defer w.Close()
+	// a write made before the folders were watched was told to nobody,
+	// and a loop that waits from here looks again only every minute: the
+	// loops waiting look once now (#8062)
+	wake()
 	watching.Store(true)
 	defer watching.Store(false)
 	for {
