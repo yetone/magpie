@@ -2,12 +2,21 @@
 // Antigravity CLI editor shows: Only switch {agent}'s sign-in, agy's
 // Switch automatically under it (#1908), and Restart the Codex app.
 // renderAccounts imports this when one of them applies, so it weighs
-// nothing on the core for everyone else.
+// nothing on the core for everyone else; so does agy's switch with Only
+// switch off (switchEntry), for switchTurningOn.
 
 // switchTicks(a, p, several): the rows to put under a's account list.
 window.switchTicks = function (a, p, several) {
   const rows = [];
   const cx = a.agent === "codex", agy = a.agent === "agy-cli", ag = { agent: agy ? "agy" : a.agentName };
+  // the rows mark the account agy's keyring names; one signed in outside
+  // magpie, or a keyring magpie couldn't read, is said under them (#1762)
+  if (agy && p.switchOnly && (a.agyPicked || a.agyUnread)) {
+    const on = el("div", "agy-on", a.agyUnread ? t("magpie couldn't read which account agy is signed in to")
+      : t("agy and the Antigravity app are signed in to {user}, not {picked}: signed in outside magpie", { user: a.agyOn, picked: a.agyPicked }));
+    if (a.agyUnread) on.title = a.agyUnread;
+    rows.push(on);
+  }
   if (cx && several || a.agent === "claude" || agy) {
     const [only, cb] = tick(t("Only switch {agent}'s sign-in", ag), p.switchOnly);
     const [tip, on, off] = cx ? [t("When an account is used up, magpie signs {agent} in to the next one, and requests go straight to OpenAI. Open {agent} sessions keep their account until reopened.", ag), t("magpie only switches {agent}'s sign-in; its requests go straight to OpenAI", ag), t("A connected {agent} fails over to your other accounts through magpie again", ag)]
@@ -49,3 +58,12 @@ function agyAutoSwitch(p) {
   sw.onclick = () => { sw.disabled = true; accountAction("provider/autoswitch", { id: p.id, autoSwitch: !on }, t("Saved")); };
   return box;
 }
+
+// a pick from agy's switch with Only switch off: it turns on first, asked,
+// since magpie then serves no requests on these accounts
+window.switchTurningOn = async function (a, p, user, ag) {
+  if (!await confirmAction(t("Only switch {agent}'s sign-in", ag), t("Using an account signs agy and the Antigravity app in to it. Requests on these accounts don't go through magpie."), t("Turn on"))) return;
+  if (!await accountAction("provider/switchonly", { id: p.id, switchOnly: true }, "")) return;
+  const on = switchable(a);
+  if (on?.switchOnly) switchAccountTo(a, on, user);
+};

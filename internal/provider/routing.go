@@ -239,6 +239,9 @@ func SetSwitchOnly(id string, on bool) error {
 		// each time (#1908)
 		p.AutoSwitch = false
 	}
+	if agy {
+		defer forgetAgyOn() // AgyOnHeld reads the keyring again once ticked
+	}
 	return Save(*p)
 }
 

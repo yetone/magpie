@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -235,6 +236,88 @@ func AgyOn() (email, where string, err error) {
 		return "", kr.Where(), errors.New("it isn't a sign-in magpie can read")
 	}
 	return s.Email, kr.Where(), nil
+}
+
+// agyOnHeld is AgyOn's last reading, kept a while: the GUI's provider
+// list asks for it on every poll, and on macOS each read runs `security`.
+// A switch forgets it (forgetAgyOn), so a switch made in magpie shows at
+// once; one made outside magpie shows within agyOnFor.
+var agyOnHeld struct {
+	sync.Mutex
+	at        time.Time
+	on, where string
+	err       error
+	// gen counts forgetAgyOn: a read begun before a switch isn't kept
+	// over it
+	gen int
+}
+
+const agyOnFor = 15 * time.Second
+
+// AgyOnHeld is AgyOn, read again once agyOnFor has gone by. The keyring
+// is read outside the lock, so a slow read holds no other caller up
+// beyond its own.
+func AgyOnHeld() (email, where string, err error) {
+	if !agySwitchesKeyring() {
+		return "", "", nil
+	}
+	h := &agyOnHeld
+	h.Lock()
+	if !h.at.IsZero() && time.Since(h.at) < agyOnFor {
+		email, where, err = h.on, h.where, h.err
+		h.Unlock()
+		return email, where, err
+	}
+	gen := h.gen
+	h.Unlock()
+	email, where, err = AgyOn()
+	h.Lock()
+	if h.gen == gen {
+		h.at, h.on, h.where, h.err = time.Now(), email, where, err
+	}
+	h.Unlock()
+	return email, where, err
+}
+
+func forgetAgyOn() {
+	agyOnHeld.Lock()
+	agyOnHeld.at = time.Time{}
+	agyOnHeld.gen++
+	agyOnHeld.Unlock()
+}
+
+// AgySignIn is the account agy and the Antigravity app are signed in to,
+// beside agy-cli's accounts in magpie (MarkAgyOn): On it, Picked magpie's
+// own pick when that is another account (agy was signed in outside
+// magpie), Unread why it couldn't be read. All "" with Only switch agy's
+// sign-in off, or nothing stored.
+type AgySignIn struct {
+	On     string `json:"agyOn,omitempty"`
+	Picked string `json:"agyPicked,omitempty"`
+	Unread string `json:"agyUnread,omitempty"`
+}
+
+// MarkAgyOn marks, among agy-cli's accounts ls, the one agy is really
+// signed in to as active, read from its keyring (AgyOnHeld), in place of
+// magpie's own pick, which says only what magpie last did (#1762). The
+// GUI's rows show it, as `magpie accounts agy-cli` does. A keyring that
+// can't be read leaves ls as it is and says why.
+func MarkAgyOn(ls []Login) AgySignIn {
+	on, where, err := AgyOnHeld()
+	if err != nil {
+		return AgySignIn{Unread: fmt.Sprintf("%s: %v", where, err)}
+	}
+	if on == "" {
+		return AgySignIn{}
+	}
+	out := AgySignIn{On: on}
+	for i := range ls {
+		if ls[i].Active && !strings.EqualFold(ls[i].User, on) && out.Picked == "" {
+			out.Picked = ls[i].User
+		}
+		ls[i].Active = strings.EqualFold(strings.TrimSpace(ls[i].User), on)
+	}
+	return out
 }
 
 // AntigravitySwitchesAs is the subscription a switch of Antigravity's

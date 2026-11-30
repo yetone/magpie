@@ -81,8 +81,10 @@ func agyWorld(t *testing.T, ownListed bool) *agyWorldT {
 	w.googleUp.Store(true)
 	old := agyKeyringHere
 	agyKeyringHere = func() (agyKeyring, error) { return w.kr, nil }
+	forgetAgyOn()
 	t.Cleanup(func() {
 		agyKeyringHere = old
+		forgetAgyOn()
 		agyPending.Lock()
 		agyPending.from, agyPending.to, agyPending.said, agyPending.running, agyPending.whyNot = "", "", false, AgyRunning{}, ""
 		agyPending.Unlock()
