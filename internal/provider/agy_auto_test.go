@@ -44,6 +44,11 @@ func TestAgyProcKind(t *testing.T) {
 		"/usr/bin/agyctl":     "",
 		"/bin/zsh -c agy acp": "",
 		"/Applications/Antigravity.app/Contents/Resources/bin/language_server_macos_arm --x": "",
+		// agy's updater, left running after agy quits (#1762)
+		`"C:\Users\u\AppData\Local\agy\agy.exe" --bg-updater --app_data_dir=antigravity-cli --gemini_dir=.gemini`: "",
+		`C:\Users\u\AppData\Local\agy\agy.exe --bg-updater`:                                                       "",
+		"/Users/u/.local/bin/agy --bg-updater=1 --app_data_dir=antigravity-cli":                                   "",
+		"/Users/u/.local/bin/agy chat --bg-updater-notes":                                                         "agy",
 	} {
 		if got := agyProcKind(args); got != want {
 			t.Errorf("agyProcKind(%q) = %q, want %q", args, got, want)
@@ -238,6 +243,42 @@ func TestAgyAutoSwitchWaitsForAgy(t *testing.T) {
 	if got := AgyWaiting(); got != nil {
 		t.Fatalf("AgyWaiting after the switch = %+v", got)
 	}
+}
+
+// agy's updater (agy --bg-updater), which stays after agy and the app
+// have quit, on Windows with an environment no one can read, holds back
+// no switch: neither the user's nor one made by itself (#1762).
+func TestAgyBgUpdaterHoldsNoSwitch(t *testing.T) {
+	updaterOnly := func(t *testing.T) *agyWorldT {
+		w := agyWorld(t, true)
+		_, envErr := agyRunning(t, proc.Kin{PID: 30, PPID: 1, Args: `"C:\Users\u\AppData\Local\agy\agy.exe" --bg-updater --app_data_dir=antigravity-cli --gemini_dir=.gemini`})
+		envErr[30] = proc.ErrNoEnv
+		return w
+	}
+	t.Run("the user's", func(t *testing.T) {
+		updaterOnly(t)
+		if err := SwitchLogin(agyCLIID, "b@x.com"); err != nil || agyFirst(t) != "b@x.com" {
+			t.Fatalf("SwitchLogin with the updater running = %v, first %q", err, agyFirst(t))
+		}
+	})
+	t.Run("by itself", func(t *testing.T) {
+		w := updaterOnly(t)
+		if err := SetAutoSwitch(agyCLIID, true); err != nil {
+			t.Fatal(err)
+		}
+		soon := time.Now().Add(time.Hour)
+		agyUsage(t, map[string]SubscriptionQuota{
+			"a@x.com": {Windows: []QuotaWindow{agyPoolWindow("Gemini", 100, soon)}},
+			"b@x.com": {Windows: []QuotaWindow{agyPoolWindow("Gemini", 0, soon)}},
+		})
+		to, waiting, err := SwitchAgyWhenSpent(context.Background())
+		if err != nil || waiting || to != "b@x.com" || agyFirst(t) != "b@x.com" || len(w.kr.writes) == 0 {
+			t.Fatalf("SwitchAgyWhenSpent with the updater running = %q, %v, %v; first %q", to, waiting, err, agyFirst(t))
+		}
+		if got := AgyWaiting(); got != nil {
+			t.Fatalf("AgyWaiting = %+v", got)
+		}
+	})
 }
 
 // Switch by itself is agy-cli's, and only with Only switch agy's sign-in.

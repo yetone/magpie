@@ -52,7 +52,11 @@ var agyWaitEvery = 10 * time.Second
 
 // agyProcKind is "agy" for the agy CLI, "app" for the Antigravity app's
 // main process, "" for anything else: its helpers (--type=…) and the
-// language server it ships end with it.
+// language server it ships end with it, and agy's own updater (agy
+// --bg-updater), which agy leaves running after it quits, on Windows
+// for good (#1762). The updater only fetches and installs a new agy
+// (jetski/cli/updater): it never reads or writes the sign-in, so a
+// switch made under it holds.
 func agyProcKind(args string) string {
 	exe, rest := args, ""
 	if strings.HasPrefix(exe, `"`) {
@@ -65,6 +69,11 @@ func agyProcKind(args string) string {
 	low := strings.ToLower(strings.ReplaceAll(exe, `\`, "/"))
 	base := low[strings.LastIndexByte(low, '/')+1:]
 	if base == "agy" || base == "agy.exe" {
+		for _, f := range strings.Fields(rest) {
+			if f == "--bg-updater" || strings.HasPrefix(f, "--bg-updater=") {
+				return ""
+			}
+		}
 		return "agy"
 	}
 	if strings.Contains(rest, "--type=") {
