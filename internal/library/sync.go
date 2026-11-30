@@ -1130,10 +1130,15 @@ func SaveServer(old string, s Server) (*Result, error) {
 			// a Remote magpie's router stays its own while it is at the
 			// provider's address and key (bridge_mcp.go)
 			keptBridge(l.MCP[i], &s)
+			// its own icon is set by SetServerIcon alone
+			s.OwnIcon = l.MCP[i].OwnIcon
 			l.MCP = slices.Delete(l.MCP, i, i+1)
 			if old != s.Name {
 				l.renameProjectServers(old, s.Name)
 			}
+		}
+		if old == "" {
+			s.OwnIcon = ""
 		}
 		s.Agents = slices.Sorted(slices.Values(s.Agents))
 		l.MCP = append(l.MCP, &s)

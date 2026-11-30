@@ -58,6 +58,11 @@ func (l *Library) putServers(in []*Server) {
 		// this computer's own start stays, what came in its synced one
 		// (mcp_here.go)
 		keepStart(&c, here[c.Name])
+		// and its own icon, which never comes from another (server_icon.go)
+		c.OwnIcon = ""
+		if h := here[c.Name]; h != nil {
+			c.OwnIcon = h.OwnIcon
+		}
 		if own[c.Name] {
 			l.Away = append(l.Away, &c)
 		} else {

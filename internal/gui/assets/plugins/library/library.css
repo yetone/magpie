@@ -517,6 +517,11 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 
 /* the dialog */
 .lib-editor .ehead .lib-glyph { width: 24px; height: 24px; }
+/* a saved server's icon: a click opens its menu (Change Icon…) */
+.lib-iconpick { flex: none; display: inline-flex; padding: 0; margin: 0; border: 0; border-radius: 7px; background: none; color: inherit; cursor: pointer; transition: opacity .15s ease, transform 120ms cubic-bezier(.23, 1, .32, 1); }
+.lib-iconpick:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) { .lib-iconpick:hover { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) { .lib-iconpick { transition: opacity .15s ease; } .lib-iconpick:active { transform: none; } }
 .lib-editor .ehead .note { font-size: 11.5px; color: var(--faint); margin-left: auto; }
 .lib-editor .lib-slot { display: contents; }
 .lib-editor .lib-grid { display: contents; }

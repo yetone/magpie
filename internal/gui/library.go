@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -335,6 +336,55 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		rw.Header().Set("Cache-Control", "max-age=604800")
 		rw.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'") // an SVG opened on its own runs nothing
 		rw.Write(b)
+	})
+	// a server's own icon, picked in the window's file picker
+	// (library/server_icon.go); with no data the server goes back to the
+	// icon found for it
+	mux.HandleFunc("POST /api/library/mcp-icon", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Name, Data string }
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 2*library.MaxServerIcon)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		b, err := base64.StdEncoding.DecodeString(in.Data)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		res, err := library.SetServerIcon(in.Name, b)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		if res.MCPOnly() {
+			v, err := mcpView(res)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, v)
+			return
+		}
+		v, err := libraryView(res)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, v)
+	})
+	mux.HandleFunc("GET /api/library/mcp-icon/{name}", func(rw http.ResponseWriter, r *http.Request) {
+		f, ctype := library.ServerIconFile(r.PathValue("name"))
+		if f == "" {
+			http.NotFound(rw, r)
+			return
+		}
+		rw.Header().Set("Content-Type", ctype)
+		rw.Header().Set("X-Content-Type-Options", "nosniff")
+		// an SVG is only ever drawn as an image, never run
+		rw.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+		// named after its content: a new picture is a new name
+		rw.Header().Set("Cache-Control", "max-age=31536000, immutable")
+		http.ServeFile(rw, r, f)
 	})
 	mux.HandleFunc("POST /api/library/skills/probe", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct{ Source string }

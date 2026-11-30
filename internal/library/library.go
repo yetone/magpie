@@ -477,6 +477,7 @@ func changeLocked(f func(l *Library) error, mcp bool) (*Result, error) {
 	if err := l.save(); err != nil {
 		return nil, err
 	}
+	pruneServerIcons(l) // a server's own icon it no longer has (server_icon.go)
 	var res *Result
 	if mcp && was != nil && bytes.Equal(was, l.beyondMCP()) {
 		res = l.syncMCPOnly()

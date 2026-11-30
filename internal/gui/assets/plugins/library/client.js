@@ -5177,6 +5177,51 @@ magpie.plugin("library", (ctx) => {
   // a server's own OAuth app, to tell a changed one: "" for none
   const appOf = (x) => (x?.transport === "http" && x.oauth?.clientId ? JSON.stringify([x.oauth.clientId, x.oauth.clientSecret || "", x.oauth.callbackPort || 0]) : "");
 
+  // A saved server's icon, in its editor, is a button: a picture of the
+  // user's own in place of the one found for it (@qingnianxiaozhe on X: a
+  // local server has none), kept on this computer alone
+  // (library/server_icon.go). Removed, the one found shows again.
+  // look gives the icon and the glyph the editor shows now
+  function serverIconPick(s, look) {
+    const b = el("button", "lib-iconpick");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    b.setAttribute("aria-label", t("Icon"));
+    const draw = () => b.replaceChildren(mark(...look()));
+    b.redraw = draw;
+    draw();
+    const file = el("input");
+    file.type = "file";
+    file.accept = "image/png,image/jpeg,image/webp,image/svg+xml,.svg";
+    file.hidden = true;
+    const set = async (data) => {
+      if (!(await change("mcp-icon", { name: s.name, data }))) return;
+      const now = lib.servers?.find((x) => x.name === s.name);
+      s.icon = now?.icon || "";
+      s.ownIcon = now?.ownIcon || "";
+      draw();
+    };
+    file.onchange = async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f) return;
+      if (f.type && !/^image\/(png|jpeg|webp|svg\+xml)$/.test(f.type)) return status(t("Use a PNG, JPEG, WebP or SVG picture"), "err", 6000);
+      if (f.size > 4 << 20) return status(t("The picture is over 4 MB; pick a smaller one"), "err", 6000);
+      // as base64 in JSON: the app's web view drops a File sent as the body
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      await set(btoa(bin));
+    };
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const items = [{ v: "pick", name: "Change Icon…", note: "" }];
+      if (s.ownIcon) items.push({ v: "remove", name: "Remove Custom Icon", note: "" });
+      openProtoMenu(b, items, "", (v) => v === "pick" ? file.click() : set(""), "Icon");
+    };
+    return [b, file];
+  }
   function editServer(s, prefill) {
     const all = mcpAgents();
     const d = prefill || (s ? structuredClone(s) : { name: "", transport: "stdio", command: "", args: [], env: {}, url: "", headers: {}, agents: all.map((a) => a.id) });
@@ -5186,7 +5231,11 @@ magpie.plugin("library", (ctx) => {
     d.note = d.note || "";
     const ed = el("div", "editor lib-editor");
     const head = el("div", "ehead lib-serverhead");
-    head.append(mark(s?.icon, d.transport === "stdio" ? GLYPH.cmd : GLYPH.web), el("b", "", s ? s.name : t("New MCP server")));
+    // its own icon while it runs as it did, or the one the user gave it;
+    // another way of running is another server
+    const look = () => [s && (s.ownIcon || d.transport === s.transport) ? s.icon : "", d.transport === "stdio" ? GLYPH.cmd : GLYPH.web];
+    const headIcon = () => head.firstChild.redraw ? head.firstChild.redraw() : head.firstChild.replaceWith(mark(...look()));
+    head.append(...(s ? serverIconPick(s, look) : [mark(...look())]), el("b", "", s ? s.name : t("New MCP server")));
     if (!s) head.append(el("span", "note", t("or paste its JSON anywhere here")));
     // the form, or the server as JSON (hema_17384 on Discord), in Claude
     // Code's .mcp.json shape, as Copy config gives it: read whole, edited,
@@ -5371,7 +5420,7 @@ magpie.plugin("library", (ctx) => {
       if (view === "json") {
         signBox = appBox = null;
         top.replaceChildren(...field("JSON", jsonBox(), t("As Claude Code's .mcp.json has it. A value naming a variable, as {ref}, stays a name here", { ref: "${NAME}" })));
-        head.firstChild.replaceWith(mark(s && d.transport === s.transport ? s.icon : "", d.transport === "stdio" ? GLYPH.cmd : GLYPH.web));
+        headIcon();
         drawAgents();
         return;
       }
@@ -5431,8 +5480,7 @@ magpie.plugin("library", (ctx) => {
       }
       slot.append(g);
       if (appBox) drawApp();
-      // its own icon while it runs as it did; another way of running is another server
-      head.firstChild.replaceWith(mark(s && d.transport === s.transport ? s.icon : "", d.transport === "stdio" ? GLYPH.cmd : GLYPH.web));
+      headIcon();
       drawAgents();
     }
     draw();
@@ -10579,14 +10627,16 @@ magpie.plugin("library", (ctx) => {
     img.decoding = "async";
     img.loading = "lazy";
     img.referrerPolicy = "no-referrer";
-    img.src = url.startsWith("file:")
-      ? "/api/icons/" + encodeURIComponent(url.slice(5))
+    // a server's own icon, picked here (library/server_icon.go)
+    const own = url.startsWith("own:");
+    img.src = own ? "/api/library/mcp-icon/" + encodeURIComponent(url.slice(4))
+      : url.startsWith("file:") ? "/api/icons/" + encodeURIComponent(url.slice(5))
       : "/api/library/icon?u=" + encodeURIComponent(url);
     if (/\.svg(\?|$)/i.test(url)) box.classList.add("svg");
     // a first fetch from GitHub can fail once (magpie-community's avatar
     // showed an M on the user's first look), so it's asked once more
     img.onerror = () => {
-      if (img.dataset.again) return fallback();
+      if (own || img.dataset.again) return fallback();
       img.dataset.again = "1";
       setTimeout(() => { if (img.isConnected) img.src = "/api/library/icon?again=1&u=" + encodeURIComponent(url); }, 2000);
     };

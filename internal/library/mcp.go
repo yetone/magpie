@@ -107,6 +107,10 @@ type Server struct {
 	// Discord: with many of them, which is which). Only the library keeps
 	// it, and a sync carries it; no agent is given it (TestNoteNeverGiven).
 	Note string `json:"note,omitempty"`
+	// OwnIcon is the picture the user gave the server as its icon, by
+	// its name in ServerIconDir (server_icon.go). This computer's own: a
+	// sync or a backup never carries it, and no agent is given it.
+	OwnIcon string `json:"ownIcon,omitempty"`
 	// Shared is set when this computer starts the server its own way
 	// (#3836, #6426; jinpwng on X: one server on a Mac and in WSL, each
 	// with its own path): Command, Args and Env are then this computer's,
