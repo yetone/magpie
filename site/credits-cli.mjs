@@ -31,9 +31,11 @@
 // handle is that GitHub person; a user it can't read joins nobody (and
 // `wall` keeps the accounts its last output knew). contributors-aliases.txt
 // names GitHub logins with no credit of their own whose profiles are read
-// too, for the one X account each line names. contributors-same.txt joins
-// the names one Discord account is credited under. Names in
-// contributors-exclude.txt are never given.
+// too, for the one X account each line names. Its discord: lines join a
+// Discord account's credited names to a login while that login's profile
+// lists the account's discord.com/users/<id> link (discordJoins).
+// contributors-same.txt joins the names one Discord account is credited
+// under. Names in contributors-exclude.txt are never given.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -210,16 +212,23 @@ export async function pluginCommits(gitDir, { fetchImpl = globalThis.fetch, vers
 }
 
 // contributors-aliases.txt: "x-handle github-login" a line, an X account
-// and the GitHub login its owner says is theirs. Only a word shaped like
-// each counts; lines after # are comments.
+// and the GitHub login its owner says is theirs ({ x, login }), or
+// "discord:<id> github-login name…", a Discord account's id, the login
+// its owner says is theirs and the names that account is credited under
+// ({ discord, login, names }). Only words shaped like each count; lines
+// after # are comments.
 export function aliases(file = join(here, "contributors-aliases.txt")) {
   let text = "";
   try { text = readFileSync(file, "utf8"); } catch { return []; }
   const out = [];
   for (const l of text.split("\n")) {
-    const m = l.replace(/#.*/, "").trim().match(/^@?([A-Za-z0-9_]{1,15})\s+([A-Za-z0-9-]{1,39})$/);
-    if (m) out.push({ x: m[1], login: m[2] });
-    else if (l.replace(/#.*/, "").trim()) warn(`contributors-aliases.txt: "${l.trim()}" is not "x-handle github-login"; left out`);
+    const line = l.replace(/#.*/, "").trim();
+    if (!line) continue;
+    const m = line.match(/^@?([A-Za-z0-9_]{1,15})\s+([A-Za-z0-9-]{1,39})$/);
+    if (m) { out.push({ x: m[1], login: m[2] }); continue; }
+    const d = line.match(/^discord:(\d{17,20})\s+([A-Za-z0-9-]{1,39})((?:\s+\S+)+)$/);
+    if (d) { out.push({ discord: d[1], login: d[2], names: d[3].trim().split(/\s+/) }); continue; }
+    warn(`contributors-aliases.txt: "${l.trim()}" is not "x-handle github-login" or "discord:<id> github-login name…"; left out`);
   }
   return out;
 }
@@ -240,11 +249,35 @@ export function honoured(x, credited, list) {
   const out = {};
   for (const [login, v] of Object.entries(x || {})) {
     if (own.has(login.toLowerCase())) { out[login] = v; continue; }
-    const want = new Set(list.filter((a) => a.login.toLowerCase() === login.toLowerCase()).map((a) => a.x.toLowerCase()));
+    const want = new Set(list.filter((a) => a.x && a.login.toLowerCase() === login.toLowerCase()).map((a) => a.x.toLowerCase()));
     const kept = handlesOf(v).filter((h) => want.has(h.replace(/^@/, "").toLowerCase()));
     if (kept.length) out[login] = kept.length === 1 ? kept[0] : kept;
   }
   return out;
+}
+
+// The Discord joins credit() may use, from discord (login → the Discord
+// ids its profile lists) and the discord: alias lines: { accounts: login →
+// the ids a line pairs with it that its profile lists, names: login → the
+// names those lines give, joins: lowercased name → login }. A line whose
+// login's profile doesn't list that id joins nothing, and a name two
+// logins would take is nobody's.
+export function discordJoins(discord, list) {
+  const ids = new Map(Object.entries(discord || {}).map(([l, v]) => [l.toLowerCase(), new Set(handlesOf(v))]));
+  const accounts = {}, names = {}, by = new Map();
+  for (const a of list) {
+    if (!a.discord || !(ids.get(a.login.toLowerCase()) || new Set()).has(a.discord)) continue;
+    const login = Object.keys(discord).find((l) => l.toLowerCase() === a.login.toLowerCase());
+    if (!(accounts[login] || (accounts[login] = [])).includes(a.discord)) accounts[login].push(a.discord);
+    for (const n of a.names) {
+      const k = n.toLowerCase();
+      if (!(names[login] || (names[login] = [])).some((x) => x.toLowerCase() === k)) names[login].push(n);
+      by.set(k, by.has(k) && (by.get(k) || "").toLowerCase() !== login.toLowerCase() ? null : login);
+    }
+  }
+  const joins = {};
+  for (const [k, v] of by) if (v) joins[k] = v;
+  return { accounts, names, joins };
 }
 
 // the X handle a social account's link names: "https://x.com/dou_dev"
@@ -253,6 +286,14 @@ const X_PATHS = new Set(["home", "i", "intent", "share", "search", "hashtag", "e
 export function xOfLink(url) {
   const m = String(url || "").trim().match(X_LINK);
   return m && !X_PATHS.has(m[1].toLowerCase()) ? m[1] : "";
+}
+
+// the Discord account a social account's link names, by its id:
+// "https://discord.com/users/123456789012345678"
+const DISCORD_LINK = /^https?:\/\/(?:www\.|ptb\.|canary\.)?discord(?:app)?\.com\/users\/(\d{17,20})\/?(?:[?#].*)?$/i;
+export function discordOfLink(url) {
+  const m = String(url || "").trim().match(DISCORD_LINK);
+  return m ? m[1] : "";
 }
 
 // contributors-same.txt: names one person is credited under, a line, the
@@ -328,17 +369,19 @@ export async function authors(refs, { known = {}, fetchImpl = globalThis.fetch, 
   return got;
 }
 
-// GitHub login → the X handle its public profile names (twitter_username,
-// and any x.com or twitter.com link among its social accounts; a list when
-// they name more than one), asked fresh each time. Only logins with one are
-// in the map. A login GitHub doesn't answer keeps what known had for it, or
-// is left out: unknown joins nobody.
-export async function xAccounts(users, { known = {}, fetchImpl = globalThis.fetch, tok = token() } = {}) {
-  const got = {};
-  const kept = (l) => { if (known[l]) got[l] = known[l]; };
+// What each GitHub login's public profile names, asked fresh each time:
+// { x: login → its X handle (twitter_username, and any x.com or
+// twitter.com link among its social accounts; a list when they name more
+// than one), discord: login → the Discord ids its discord.com/users/<id>
+// links name (a list) }. Only logins with one are in each map. A login
+// GitHub doesn't answer keeps what known (x) and knownDiscord had for it,
+// or is left out: unknown joins nobody.
+export async function profiles(users, { known = {}, knownDiscord = {}, fetchImpl = globalThis.fetch, tok = token() } = {}) {
+  const x = {}, discord = {};
+  const kept = (l) => { if (known[l]) x[l] = known[l]; if (knownDiscord[l]) discord[l] = knownDiscord[l]; };
   const list = [...new Set(users.filter((l) => /^[A-Za-z0-9-]{1,39}$/.test(l)))];
-  if (!list.length) return got;
-  if (!tok) { warn(`no GitHub token: X accounts of ${list.length} people not read`); list.forEach(kept); return got; }
+  if (!list.length) return { x, discord };
+  if (!tok) { warn(`no GitHub token: X and Discord accounts of ${list.length} people not read`); list.forEach(kept); return { x, discord }; }
   for (let i = 0; i < list.length; i += 100) {
     const chunk = list.slice(i, i + 100);
     const q = `query { ${chunk.map((l, j) => `u${j}: user(login: ${JSON.stringify(l)}) { login twitterUsername socialAccounts(first: 20) { nodes { url } } }`).join(" ")} }`;
@@ -356,21 +399,28 @@ export async function xAccounts(users, { known = {}, fetchImpl = globalThis.fetc
       chunk.forEach((l, j) => {
         const u = data[`u${j}`];
         if (u === undefined) return kept(l); // not answered
-        // null: no such user any more, so no X account
+        // null: no such user any more, so no account
         if (!u || String(u.login).toLowerCase() !== l.toLowerCase()) return;
         const hs = [];
         const nodes = (u.socialAccounts && u.socialAccounts.nodes) || [];
         for (const h of [u.twitterUsername, ...nodes.map((n) => xOfLink(n && n.url))]) {
           if (h && !hs.some((k) => k.toLowerCase() === String(h).toLowerCase())) hs.push(String(h));
         }
-        if (hs.length) got[l] = hs.length === 1 ? hs[0] : hs;
+        if (hs.length) x[l] = hs.length === 1 ? hs[0] : hs;
+        const ds = [...new Set(nodes.map((n) => discordOfLink(n && n.url)).filter(Boolean))];
+        if (ds.length) discord[l] = ds;
       });
     } catch (e) {
-      warn(`X accounts not read (${e.message}); those people keep their last or none`);
+      warn(`X and Discord accounts not read (${e.message}); those people keep their last or none`);
       chunk.forEach(kept);
     }
   }
-  return got;
+  return { x, discord };
+}
+
+// GitHub login → the X handle its public profile names (profiles().x).
+export async function xAccounts(users, opts = {}) {
+  return (await profiles(users, opts)).x;
 }
 
 async function cmdThanks(range) {
@@ -382,8 +432,10 @@ async function cmdThanks(range) {
   const sm = same();
   const credited = logins(credit(commits, { issueAuthors, exclude, same: sm }));
   const al = aliases();
-  const x = honoured(await xAccounts(toLookUp(credited, al)), credited, al);
-  const people = everyone(credit(commits, { issueAuthors, exclude, xAccounts: x, same: sm }));
+  const prof = await profiles(toLookUp(credited, al));
+  const x = honoured(prof.x, credited, al);
+  const dj = discordJoins(prof.discord, al);
+  const people = everyone(credit(commits, { issueAuthors, exclude, xAccounts: x, discord: dj.joins, same: sm }));
   const en = thanks(people, "en");
   if (en) process.stdout.write(en + "\n" + thanks(people, "zh") + "\n");
 }
@@ -425,15 +477,17 @@ async function cmdWall(out = join(here, "public", "contributors.json")) {
   const sm = same();
   const credited = logins(credit(released, { issueAuthors, exclude, same: sm }));
   const al = aliases();
-  const x = honoured(await xAccounts(toLookUp(credited, al), { known: before.xAccounts || {} }), credited, al);
+  const prof = await profiles(toLookUp(credited, al), { known: before.xAccounts || {}, knownDiscord: before.discordAccounts || {} });
+  const x = honoured(prof.x, credited, al);
+  const dj = discordJoins(prof.discord, al);
   let checked = new Map();
   try { checked = checkedX(readFileSync(join(here, "contributors-x.txt"), "utf8")); } catch (e) { warn(`contributors-x.txt not read (${e.message}); no X links`); }
   // each release's time: its tagged commit's, a plugin version's npm publish
   const tags = commits.flatMap((c) => c.tags.map((t) => ({ v: t.slice(1), t: c.time })));
   const times = { ...plug.times };
   for (const g of tags) if (!(g.v in times)) times[g.v] = g.t;
-  const people = wall(released, { issueAuthors, exclude, xAccounts: x, checkedX: checked, times, same: sm });
-  const data = { generated: new Date().toISOString(), head: commits.length ? commits.at(-1).sha : "", pluginsHead: plug.head, plugins: plug.plugins, issueAuthors, xAccounts: x, people };
+  const people = wall(released, { issueAuthors, exclude, xAccounts: x, discord: dj.joins, checkedX: checked, times, same: sm });
+  const data = { generated: new Date().toISOString(), head: commits.length ? commits.at(-1).sha : "", pluginsHead: plug.head, plugins: plug.plugins, issueAuthors, xAccounts: x, discordAccounts: dj.accounts, discordNames: dj.names, people };
   const put = (file, text) => { writeFileSync(file + ".tmp", text); renameSync(file + ".tmp", file); };
   put(out, JSON.stringify(data) + "\n");
   const dir = join(dirname(out), "contributors");

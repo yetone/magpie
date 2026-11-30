@@ -86,6 +86,7 @@
     <a href="#overview">概要</a>
     <a href="#list">一覧</a>
     <a href="#how">名前の集め方</a>
+    <a href="#claim">カードをまとめる</a>
     <a href="#leave">載せないでほしいとき</a>
   </aside>
 
@@ -107,7 +108,15 @@
       <li>コミットが挙げる issue や pull request（<code>#1234</code>、<code>plugins#56</code>）をその人が GitHub で開いた。</li>
       <li>その人がコミットを書いた、または共同作者である。</li>
     </ul>
-    <p>これらの履歴ですでに公開されている名前だけを、そこでの表記のまま使います。メールアドレスは表示しません。メンテナー、コーディングエージェント、ボットは載せません。GitHub へのリンクがある名前はそのアカウントで、その GitHub プロフィールにある X アカウントもこの名前の下に載ります。名前の下のプラットフォームは報告が来た場所です。X での謝辞を GitHub の名前の下に載せるには、GitHub プロフィールの Social accounts に X アカウントを加えてください。その GitHub の名前がどのコミットにも載っていなければ、Discord か issue で <code>site/contributors-aliases.txt</code> への追加も頼んでください。一覧はサイトをデプロイするたびに更新され、各リリースノートも同じ方法でそのリリースの人に感謝します。</p>
+    <p>これらの履歴ですでに公開されている名前だけを、そこでの表記のまま使います。メールアドレスは表示しません。メンテナー、コーディングエージェント、ボットは載せません。GitHub へのリンクがある名前はそのアカウントで、そのために<a href="#claim">申し出</a>のあった X と Discord のアカウントもこの名前の下に載ります。名前の下のプラットフォームは報告が来た場所です。一覧はサイトをデプロイするたびに更新され、各リリースノートも同じ方法でそのリリースの人に感謝します。</p>
+
+    <h2 id="claim"><a class="anchor" href="#claim">カードをまとめる</a></h2>
+    <p>Discord、X、GitHub での謝辞は、GitHub の名前の下で 1 枚のカードにまとめられます。</p>
+    <ol>
+      <li>GitHub プロフィールの Social accounts に <code>https://x.com/あなたのハンドル</code> と <code>https://discord.com/users/あなたのユーザーID</code> を加えます（Discord で ユーザー設定 › 詳細設定 › 開発者モード をオンにし、自分の名前を右クリック › ユーザーIDをコピー）。</li>
+      <li>それぞれのアカウントから GitHub の名前を伝えてください。Discord のアカウントからは magpie の <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> で、X のアカウントからは <a href="https://x.com/magpie_router">@magpie_router</a> への返信で。</li>
+    </ol>
+    <p>次のデプロイから反映され、GitHub プロフィールにそのアカウントが載っている間だけ有効です。GitHub の名前がすでにコミットに載っていれば、X はリンクを加えるだけで十分です。</p>
 
     <h2 id="leave"><a class="anchor" href="#leave">載せないでほしいとき</a></h2>
     <p>ここやリリースノートに名前を載せたくない場合は、<a href="https://discord.gg/vGSnD3ZKQF">Discord</a> で伝えるか、<a href="https://github.com/yetone/magpie/issues/new">issue を開く</a>か、<a href="https://github.com/yetone/magpie/blob/main/site/contributors-exclude.txt"><code>site/contributors-exclude.txt</code></a> に名前を加える pull request を送ってください。次のデプロイと次のリリースから載らなくなります。名前の間違いや漏れも同じように教えてください。</p>

@@ -24,10 +24,14 @@
 // An X credit is the GitHub person's when that GitHub user's public profile
 // names the X account (its twitter_username or an X link among its social
 // accounts, which the user sets themselves; looked up by credits-cli.mjs). It goes under the GitHub
-// login, via X and GitHub. The other join is contributors-same.txt's: the
-// names one Discord account is credited under (its display name and its
-// username), each line checked against that account. Nothing else joins
-// two names: never a similar spelling, never an email.
+// login, via X and GitHub. A Discord credit is the GitHub person's the same
+// way: a discord: line of contributors-aliases.txt names the account's id
+// and the names it is credited under, and it counts while that login's
+// profile lists the account's discord.com/users/<id> link. The other join
+// is contributors-same.txt's: the names one Discord account is credited
+// under (its display name and its username), each line checked against
+// that account. Nothing else joins two names: never a similar spelling,
+// never an email.
 //
 // A lone word in brackets is often code ("(nogui)", "(P3)", "(Codex)"), so it
 // counts only when it is shaped like a handle with digits ("mrwl666") or the
@@ -385,10 +389,17 @@ const coName = (c) => (typeof c === "string" ? { name: c, email: "" } : c);
 // names, or a list of them ("" for none).
 // same: Map or object of lowercased name → the name it is listed under
 // (contributors-same.txt), for a name credited without a GitHub login.
+// discord: Map or object of lowercased name → the GitHub login whose
+// profile lists the Discord account a discord: alias line credits under
+// that name (credits-cli.mjs discordJoins). It takes a credit on Discord
+// or on no platform, under that name or the one contributors-same.txt
+// lists it under.
 // Returns an array beside commits, each [{ key, name, via, github }].
-export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {}, same = {} } = {}) {
+export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {}, same = {}, discord = {} } = {}) {
   const authorOf = issueAuthors instanceof Map ? (k) => issueAuthors.get(k) : (k) => issueAuthors[k];
   const sameOf = same instanceof Map ? (k) => same.get(k) : (k) => (Object.hasOwn(same, k) ? same[k] : undefined);
+  const dOf = discord instanceof Map ? (k) => discord.get(k) : (k) => (Object.hasOwn(discord, k) ? discord[k] : undefined);
+  const onDiscord = (name) => dOf(lower(name)) || dOf(lower(sameOf(lower(name)) || "")) || "";
   const ex = new Set([...exclude].map((s) => lower(String(s).trim())).filter(Boolean));
   const onX = xLogins(xAccounts);
   const parsed = commits.map((c) => {
@@ -422,8 +433,8 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
     for (const n of parsed[i].names) {
       if (!(n.sure || known.has(lower(n.name)) || (DIGITED.test(n.name) && !/^[0-9a-f]+$/i.test(n.name)) || NUMBERED.test(n.name))) continue;
       // an X handle a GitHub profile names is that GitHub person
-      const gh = n.via === "X" ? onX.get(lower(n.name)) : "";
-      if (gh) { if (!left(n.name, ex)) add(gh, "X", gh); continue; }
+      const gh = n.via === "X" ? onX.get(lower(n.name)) : (n.via === "Discord" || !n.via) && !n.github ? onDiscord(n.name) : "";
+      if (gh) { if (!left(n.name, ex) && !left(sameOf(lower(n.name)) || n.name, ex)) add(gh, n.via, gh); continue; }
       add(n.name, n.via, n.github || "");
     }
     for (const r of parsed[i].refs) {
@@ -572,7 +583,7 @@ const initial = (name) => (String(name).match(/[\p{L}\p{N}]/u) || ["?"])[0].toUp
 // that come out the same, or one that is the page's own id ("list"), are
 // told apart ("-2"): a key that is its own slug first, then in key order,
 // so a row keeps its id while the list grows and reorders. A key with nothing left is "p-" and its hash.
-export const PAGE_IDS = ["overview", "list", "how", "leave", "wall", "langs", "toc", "sx-list", "cw-q", "replay"];
+export const PAGE_IDS = ["overview", "list", "how", "claim", "leave", "wall", "langs", "toc", "sx-list", "cw-q", "replay"];
 export function slug(key) {
   const s = String(key || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_.-]+/gu, "-").replace(/^-+|-+$/g, "");
   if (s) return s;
@@ -598,12 +609,14 @@ export function anchors(people) {
 // The table the page shows from contributors.json's data, with the finder
 // above it (public/wall.js shows it; without script the list is whole and
 // the field stays hidden). A row's data-k holds what else finds it besides
-// its name: the GitHub login and the X account that login's profile names.
+// its name: the GitHub login, the X account that login's profile names and
+// the Discord names joined to it (discordNames).
 export function renderWall(data, lang) {
   const w = WORDS[lang] || WORDS.en;
   const people = data && Array.isArray(data.people) ? data.people : [];
   if (!people.length) return `<p>${esc(w.none)}</p>`;
   const xOf = new Map(Object.entries((data && data.xAccounts) || {}).map(([l, h]) => [lower(l), handlesOf(h)]));
+  const dOf = new Map(Object.entries((data && data.discordNames) || {}).map(([l, h]) => [lower(l), handlesOf(h)]));
   const ids = anchors(people);
   const plugins = (data && data.plugins) || {};
   const line = (r) => { const k = mark(r.v, plugins); return r.what.map((t) => `<li><a href="${esc(k.href)}"><code>${esc(k.text)}</code></a> ${esc(t)}</li>`).join(""); };
@@ -612,7 +625,7 @@ export function renderWall(data, lang) {
     const name = href ? `<a href="${href}">${esc(p.name)}</a>` : esc(p.name);
     const via = (p.via || []).length ? `<br><span class="cw-via">${p.via.map(esc).join(" · ")}</span>` : "";
     const also = [];
-    for (const k of [p.github, ...((p.github && xOf.get(lower(p.github))) || [])]) if (k && lower(k) !== lower(p.name) && !also.includes(lower(k))) also.push(lower(k));
+    for (const k of [p.github, ...((p.github && xOf.get(lower(p.github))) || []), ...((p.github && dOf.get(lower(p.github))) || [])]) if (k && lower(k) !== lower(p.name) && !also.includes(lower(k))) also.push(lower(k));
     // not the replay's size (replay() below): a lazy <img> whose URL the
     // replay fetches takes the picture in at once, and each one lays the
     // whole table out again while the replay plays

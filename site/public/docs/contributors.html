@@ -86,6 +86,7 @@
     <a href="#overview">Overview</a>
     <a href="#list">The list</a>
     <a href="#how">How names are found</a>
+    <a href="#claim">Claim your card</a>
     <a href="#leave">To be left off</a>
   </aside>
 
@@ -107,7 +108,15 @@
       <li>it names an issue or pull request (<code>#1234</code>, <code>plugins#56</code>) the person opened on GitHub;</li>
       <li>the person wrote it, or is a co-author on it.</li>
     </ul>
-    <p>Only names already public in these histories are used, as they are written there; no email address is shown. The maintainer, coding agents and bots aren’t listed. A name that links to GitHub is that account, and an X account its GitHub profile names is listed under it; a platform under a name is where the report came from. To have your X credits listed under your GitHub name, add your X account to Social accounts on your GitHub profile; if no commit credits that GitHub name, also ask on Discord or in an issue for it to go in <code>site/contributors-aliases.txt</code>. The list is brought up to date each time the site is deployed, and each release’s notes thank its own people the same way.</p>
+    <p>Only names already public in these histories are used, as they are written there; no email address is shown. The maintainer, coding agents and bots aren’t listed. A name that links to GitHub is that account, and the X and Discord accounts <a href="#claim">claimed</a> for it are listed under it; a platform under a name is where the report came from. The list is brought up to date each time the site is deployed, and each release’s notes thank its own people the same way.</p>
+
+    <h2 id="claim"><a class="anchor" href="#claim">Claim your card</a></h2>
+    <p>Your Discord, X and GitHub credits can be one card, under your GitHub name:</p>
+    <ol>
+      <li>In Social accounts on your GitHub profile, add <code>https://x.com/your-handle</code> and <code>https://discord.com/users/your-id</code> (in Discord, turn on Settings › Advanced › Developer Mode, then right-click your name › Copy User ID).</li>
+      <li>Tell us your GitHub name from each account: from your Discord account in magpie’s <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>, and from your X account in a reply to <a href="https://x.com/magpie_router">@magpie_router</a>.</li>
+    </ol>
+    <p>It shows from the next deploy, and only while your GitHub profile lists those accounts. If a commit already credits your GitHub name, the X link alone is enough.</p>
 
     <h2 id="leave"><a class="anchor" href="#leave">To be left off</a></h2>
     <p>If you don’t want your name here or in release notes, say so on <a href="https://discord.gg/vGSnD3ZKQF">Discord</a>, <a href="https://github.com/yetone/magpie/issues/new">open an issue</a>, or send a pull request adding it to <a href="https://github.com/yetone/magpie/blob/main/site/contributors-exclude.txt"><code>site/contributors-exclude.txt</code></a>. It is left out from the next deploy and the next release. The same goes for a name that is wrong or missing.</p>
