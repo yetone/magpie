@@ -1119,10 +1119,23 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 /* the levels a group names for agents (#295): one toggle each */
 .rt-levels { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
 .rt-levels[hidden] { display: none; }
+/* each level is picked and unpicked on its own, so it looks like the
+   provider editor's model chips (.mchip.pick): a tick in a place held
+   for it, so the chip keeps its width, and the accent when picked */
+.rt-cond.pick { padding-left: 8px; }
+.rt-cond.pick::before { content: "✓"; font-size: 10px; margin-right: -1px; visibility: hidden; }
+.rt-cond.pick.on { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.rt-cond.pick.on::before { visibility: visible; }
 /* the field is the pill: the editor's boxed input (its border and focus ring) stays off it */
 .rt-cond input, .editor .rt-cond input[type="text"], .editor .rt-cond input[type="number"], .editor .rt-cond input:focus { box-shadow: none; border-radius: 0; }
 .editor .rt-cond input:focus-visible { box-shadow: none; border-radius: 0; }
-.rt-cond:focus-within { border-style: solid; border-color: var(--accent); color: var(--fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* a pill holding a field shows the field's focus; a button pill only the
+   keyboard's: a click's focus ring, the strongest mark in the row, stayed
+   on the chip last clicked, a chip just turned off too, and read as the
+   one picked (connor_yang on Discord). Two rules: Safari before 15.4
+   drops a whole list that names :focus-visible */
+span.rt-cond:focus-within { border-style: solid; border-color: var(--accent); color: var(--fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent); color: var(--fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .rt-cond input, .editor .rt-cond input[type="text"], .editor .rt-cond input[type="number"] { width: 7ch; height: 20px; padding: 0 2px; border: 0; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; outline: none; -moz-appearance: textfield; }
 .rt-cond input::-webkit-outer-spin-button, .rt-cond input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .rt-rwarn { color: var(--amber, var(--muted)); font-size: 11.5px; }

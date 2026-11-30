@@ -10332,11 +10332,16 @@ function routingPage(part) {
         : t("Agents are offered the levels every model has.");
     };
     for (const v of LEVELS) {
-      const c = el("button", "rt-cond" + (d.levels.includes(v) ? " on" : ""), v);
+      // a toggle each, said as one (aria-pressed), as the provider
+      // editor's model chips are (connor_yang: they read as a radio group)
+      const c = el("button", "rt-cond pick", v);
+      c.type = "button";
+      const show = () => { const on = d.levels.includes(v); c.classList.toggle("on", on); c.setAttribute("aria-pressed", on); };
       c.onclick = () => {
         d.levels = d.levels.includes(v) ? d.levels.filter((x) => x !== v) : LEVELS.filter((x) => x === v || d.levels.includes(x));
-        c.classList.toggle("on", d.levels.includes(v));
+        show();
       };
+      show();
       chips.append(c);
     }
     const lw = el("div");
@@ -10344,7 +10349,7 @@ function routingPage(part) {
       own = v === "own";
       if (own && !d.levels.length) {
         d.levels = LEVELS.filter((x) => (shared?.length ? shared : ["low", "medium", "high"]).includes(x));
-        for (const c of chips.children) c.classList.toggle("on", d.levels.includes(c.textContent));
+        for (const c of chips.children) { const on = d.levels.includes(c.textContent); c.classList.toggle("on", on); c.setAttribute("aria-pressed", on); }
       }
       drawLevels();
     }), chips, lHint);
