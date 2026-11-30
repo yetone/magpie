@@ -503,6 +503,11 @@ func (l *Library) beyondMCP() []byte {
 				b = append(b, "\x00"+s.Name+"\x00"+n...)
 			}
 		}
+		// and its tools by the names Claude Code sees (subagent_tools.go),
+		// which a server put in the hub or kept direct changes
+		for _, n := range l.subagentToolNames(append(slices.Clone(s.Tools), s.Disallowed...)) {
+			b = append(b, "\x00"+s.Name+"\x01"+n...)
+		}
 	}
 	return b
 }

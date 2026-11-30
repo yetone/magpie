@@ -438,6 +438,10 @@ func readPlugin(dir, hint, force string, over map[string]any) (*plLoaded, error)
 		p.servers = append(p.servers, servers...)
 		p.left = append(p.left, left...)
 	}
+	// subagents' tools name this plugin's servers as Claude Code does
+	for _, s := range p.agents {
+		pluginSubagentTools(s, p, []string{plStr(man["name"]), name})
+	}
 
 	// hooks
 	var hookDocs []map[string]any
@@ -605,6 +609,7 @@ func readSubagentFile(f string, p *plLoaded) (*Subagent, error) {
 			s.Skills = append(s.Skills, n)
 		}
 	}
+	s.rawTools, s.rawDeny = toolList(front["tools"]), toolList(front["disallowedTools"])
 	if err := s.check(); err != nil {
 		return nil, err
 	}
@@ -1421,7 +1426,7 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		}
 		return "", false
 	}
-	skillNames := map[string]string{}
+	skillNames, serverNames := map[string]string{}, map[string]string{}
 	keptSkills, keptServers := map[string]bool{}, map[string]bool{}
 	for _, s := range pl.skills {
 		key := pluginSkillKey(dir, s)
@@ -1470,6 +1475,7 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		l.MCP = append(l.MCP, s)
 		b.MCP = append(b.MCP, n)
 		b.MCPNames[declared] = append(b.MCPNames[declared], n)
+		serverNames[declared] = n
 		if len(was) > 0 && n == was[0] {
 			keptServers[n] = true
 		}
@@ -1494,6 +1500,21 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 		for i, k := range s.Skills {
 			if m := skillNames[k]; m != "" {
 				s.Skills[i] = m
+			}
+		}
+		// a tool of a server the library took under another name is that
+		// name's; of one it didn't take, a name no tool has, as the
+		// plugin's own name is in Claude Code without the server
+		for _, ts := range [][]SubagentTool{s.Tools, s.Disallowed} {
+			for i, t := range ts {
+				if t.Server == "" {
+					continue
+				}
+				if n := serverNames[t.Server]; n != "" {
+					ts[i].Server = n
+				} else {
+					ts[i] = SubagentTool{Name: "mcp__" + claudeMCPName("plugin_"+pl.name+"_"+t.Server) + "__" + t.Tool}
+				}
 			}
 		}
 		l.Subagents = append(l.Subagents, s)

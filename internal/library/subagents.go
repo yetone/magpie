@@ -74,7 +74,18 @@ type Subagent struct {
 	Effort string   `json:"effort,omitempty"`
 	Skills []string `json:"skills,omitempty"`
 	MCP    []string `json:"mcp,omitempty"`
-	Agents []string `json:"agents"`
+	// Tools and Disallowed are a plugin subagent's tools: and
+	// disallowedTools: lines (#6137), the tools it may use and those it
+	// may not, given to Claude Code alone (subagent_tools.go)
+	Tools      []SubagentTool `json:"tools,omitempty"`
+	Disallowed []SubagentTool `json:"disallowedTools,omitempty"`
+	Agents     []string       `json:"agents"`
+	// tools and deny are Tools and Disallowed as the agent written to
+	// names them (renderSubagent)
+	tools, deny []string
+	// rawTools and rawDeny are the lines as the plugin wrote them, until
+	// its servers are read (pluginSubagentTools)
+	rawTools, rawDeny []string
 	// From is the file it was imported from, its Path the file's in the
 	// repository, and FromHash what it said then (subagent_import.go)
 	From     *Source `json:"from,omitempty"`
@@ -125,7 +136,9 @@ type subagentSpec struct {
 	// model; one without runs it on the model the agent picks. effort:
 	// it names the effort the subagent runs at
 	skills, mcp, model, effort bool
-	render                     func(s *Subagent, skills, mcp []string) []byte
+	// tools: it names the tools the subagent may and may not use
+	tools  bool
+	render func(s *Subagent, skills, mcp []string) []byte
 }
 
 func (sp *subagentSpec) path(name string) string { return filepath.Join(sp.dir, name+sp.ext) }
@@ -181,9 +194,17 @@ func subagentSpecOf(t *Target) (*subagentSpec, string) {
 			if s.Effort != "" {
 				kv = append(kv, [2]string{"effort", s.Effort})
 			}
+			// a plugin subagent's tools (#6137), named as Claude Code
+			// sees them here
+			if len(s.tools) > 0 {
+				kv = append(kv, [2]string{"tools", yamlList(s.tools)})
+			}
+			if len(s.deny) > 0 {
+				kv = append(kv, [2]string{"disallowedTools", yamlList(s.deny)})
+			}
 			return kv
 		})
-		sp.skills, sp.mcp, sp.effort = true, true, true
+		sp.skills, sp.mcp, sp.effort, sp.tools = true, true, true, true
 	case "codex":
 		sp = &subagentSpec{dir: at(codex, "agents"), ext: ".toml", render: codexRole, model: true, effort: true}
 	case "opencode":
@@ -331,6 +352,11 @@ func (l *Library) renderSubagent(sp *subagentSpec, s *Subagent) []byte {
 				mcp = append(mcp, n)
 			}
 		}
+	}
+	if sp.tools && len(s.Tools)+len(s.Disallowed) > 0 {
+		x := *s
+		x.tools, x.deny = l.subagentToolNames(s.Tools), l.subagentToolNames(s.Disallowed)
+		s = &x
 	}
 	return sp.render(s, skills, mcp)
 }
@@ -500,6 +526,10 @@ func SaveSubagent(old string, s Subagent) (*Result, error) {
 			// where it was imported from stays, its edits telling an
 			// import again to leave it alone
 			s.From, s.FromHash = was.From.clone(), was.FromHash
+			// a plugin subagent's tools, which the page doesn't edit
+			if s.Tools == nil && s.Disallowed == nil {
+				s.Tools, s.Disallowed = slices.Clone(was.Tools), slices.Clone(was.Disallowed)
+			}
 			if was.file() == s.file() {
 				s.FileHash = was.FileHash
 			} else {
