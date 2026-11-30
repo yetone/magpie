@@ -337,12 +337,16 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         const x = cv.getContext("2d");
         x.drawImage(im, 0, 0);
         const at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data.slice(0, 3));
-        return { w: im.naturalWidth, h: im.naturalHeight, corner: at(20, 20), middle: at(im.width / 2, im.height / 2), type: window.__og.slice(0, 23) };
+        return { w: im.naturalWidth, h: im.naturalHeight, corner: at(20, 20), middle: at(im.width / 2, im.height / 2),
+          // the ground left of the card, across the rosette's outer rings
+          left: Array.from({ length: 360 }, (_, i) => at(10 + i, im.height / 2)[1]), type: window.__og.slice(0, 23) };
       });
       assert.equal(got.type, "data:image/jpeg;base64,");
       assert.deepEqual([got.w, got.h], [2400, 1260]);
-      // the ground is dark graphite (#202026), with no shadow around the card
-      assert.ok(got.corner.every((v) => v >= 24 && v <= 40), `the ground is dark graphite: ${got.corner}`);
+      // the ground is dark graphite (#1e1e24) cut with the card's guilloché,
+      // with no shadow around the card
+      assert.ok(got.corner.every((v) => v >= 24 && v <= 46), `the ground is dark graphite: ${got.corner}`);
+      assert.ok(Math.max(...got.left) - Math.min(...got.left) >= 3, `the ground carries the rosette: ${Math.min(...got.left)}..${Math.max(...got.left)}`);
       assert.ok(got.middle.every((v) => v < 60), `the card is black: ${got.middle}`);
       assert.deepEqual(errors, []);
       if (shots) await writeFile(`${shots}/${ename}-og-${who.id}.jpg`, Buffer.from((await page.evaluate(() => window.__og)).split(",")[1], "base64"));

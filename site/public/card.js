@@ -325,9 +325,9 @@
   ]).then(() => { draw(); card.dataset.ready = "1"; });
 
   // the link preview's picture (cards.js has headless Chrome load this page
-  // with ?og and read window.__og): the front on a dark graphite ground, with no
-  // shadow, so the card's own edge is the only line around it. 1200x630 at
-  // twice that
+  // with ?og and read window.__og): the front on a dark graphite ground cut
+  // with the card's guilloché, with no shadow, so the card's own edge is the
+  // only line around it. 1200x630 at twice that
   if (/[?&]og=/.test(location.search)) {
     ready.then(() => {
       const OW = 1200, OH = 630, k = 2, s = (OH * 0.8) / H;
@@ -336,8 +336,11 @@
       o.height = OH * k;
       const x = o.getContext("2d");
       x.setTransform(k, 0, 0, k, 0, 0);
-      x.fillStyle = "#202026";
+      x.fillStyle = "#1e1e24";
       x.fillRect(0, 0, OW, OH);
+      // the card's own guilloché, cut large into the ground behind it, so
+      // the card sits in its pattern instead of on a bare colour
+      rosette(x, seeded(c.id + "/og"), OW * 0.5, OH * 0.5, OH * 0.95);
       x.translate((OW - W * s) / 2, (OH - H * s) / 2);
       x.scale(s, s);
       round(x, 0, 0, W, H, R);
