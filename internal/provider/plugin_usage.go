@@ -117,6 +117,29 @@ func UsageWithheldCard(cardProvider string) (string, bool) {
 	return "", false
 }
 
+// UsageUnread is why `magpie accounts` shows no allowance for agent's
+// accounts, "" when magpie reads it: an Antigravity provider's is
+// withheld (usageWithheld), and the retired Antigravity built-in's
+// accounts, with no plugin of their own, serve nothing and are read by
+// nothing. Without it a row's "windows": [] read as a reading that
+// failed, and Switch by itself as one that could never fire (#1762).
+func UsageUnread(agent string) string {
+	if pp, ok := pluginOfAgent(agent); ok {
+		if !usageWithheld[pp.ID] {
+			return ""
+		}
+		why := "usage not read: asking Google for it every few minutes puts the account at risk"
+		if pp.ID == agyCLIID && agyAutoSwitching() {
+			why += "; Switch by itself reads the account agy is on, and app.log says why it didn't switch"
+		}
+		return why
+	}
+	if agent == "antigravity" && BuiltinRetired(agent) {
+		return "retired: these sign-ins serve nothing and aren't read; agy's accounts are agy-cli's (magpie accounts agy-cli)"
+	}
+	return ""
+}
+
 // agySwitchReadKey marks a context as Switch automatically's own reading
 // of agy-cli's accounts (nextAgyLogin): the one read usageWithheld lets by.
 type agySwitchReadKey struct{}

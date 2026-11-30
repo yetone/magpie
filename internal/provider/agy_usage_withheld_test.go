@@ -2,14 +2,18 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -92,5 +96,42 @@ func TestAgyUsageNotAsked(t *testing.T) {
 	// and it is its own: the account row still reads nothing
 	if u := LoginUsage(ctx, agyCLIID); len(u) != 0 || asked.Load() != 1 {
 		t.Fatalf("after the switch's reading: %+v; asked %d", u, asked.Load())
+	}
+}
+
+// `magpie accounts` says why an Antigravity account has no windows
+// (#1762): agy-cli's usage is withheld, Switch by itself reads it and
+// logs why it didn't switch, and the retired built-in's accounts, with no
+// plugin of their own, serve nothing. Another provider's says nothing.
+func TestUsageUnreadSaysWhy(t *testing.T) {
+	agyWorld(t, true)
+	for _, agent := range []string{agyCLIID, "plugin:" + agyCLIID} {
+		if got := UsageUnread(agent); !strings.Contains(got, "usage not read") || strings.Contains(got, "app.log") {
+			t.Fatalf("UsageUnread(%q) = %q", agent, got)
+		}
+	}
+	if err := SetAutoSwitch(agyCLIID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := UsageUnread(agyCLIID); !strings.Contains(got, "app.log") {
+		t.Fatalf("UsageUnread with Switch by itself on = %q", got)
+	}
+	if got := UsageUnread("antigravity"); !strings.Contains(got, "retired") || !strings.Contains(got, "magpie accounts agy-cli") {
+		t.Fatalf("UsageUnread(antigravity) = %q", got)
+	}
+	for _, agent := range []string{"codex", "claude", "gemini"} {
+		if got := UsageUnread(agent); got != "" {
+			t.Fatalf("UsageUnread(%q) = %q", agent, got)
+		}
+	}
+	// the withdrawn plugin's accounts are its own, and withheld as agy-cli's
+	const withdrawn = "@magpie-community/opencode-antigravity-auth"
+	b, _ := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": agyCLIPackage}, {"spec": withdrawn}}})
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plugin.UseCached([]plugin.Provider{{ID: agyCLIID, Name: "Antigravity CLI", Spec: agyCLIPackage}, {ID: "antigravity", Name: "Antigravity", Spec: withdrawn}})
+	if got := UsageUnread("antigravity"); !strings.Contains(got, "usage not read") {
+		t.Fatalf("UsageUnread(antigravity) with its plugin = %q", got)
 	}
 }

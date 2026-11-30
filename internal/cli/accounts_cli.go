@@ -378,10 +378,12 @@ func accountRows(ls []provider.Login, now time.Time) []accountRow {
 		r := accountRow{Agent: l.Agent, User: l.User, Plan: l.Plan, Active: l.Active, On: l.On, Windows: []quotaSpan{}, Lapsed: l.Lapsed}
 		r.Seat = provider.SeatNameOf(l.Agent, l.User)
 		r.Alias = cmp.Or(provider.AccountLabelOf(l.Agent, l.User), r.Seat)
+		read := false
 		for user, q := range usage[l.Agent] {
 			if !strings.EqualFold(user, l.User) {
 				continue
 			}
+			read = true
 			// a Claude or Codex account's plan as its reading says, as the
 			// GUI names it: Codex's sign-in says the plan it was signed in
 			// on, not one upgraded since (CoderMaurice on X); a ChatGPT API
@@ -401,6 +403,10 @@ func accountRows(ls []provider.Login, now time.Time) []accountRow {
 				}
 				r.Windows = append(r.Windows, s)
 			}
+		}
+		if !read {
+			// no reading, as no one is asked for: say why (#1762)
+			r.Error = provider.UsageUnread(l.Agent)
 		}
 		rows = append(rows, r)
 	}
