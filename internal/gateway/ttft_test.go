@@ -399,13 +399,18 @@ func burstChunks(proto provider.Protocol, words, per, out int) [][]string {
 // all in one burst, wrote nothing over the wait, and tells no speed (John
 // on Discord: a Kimi Code reply to OpenCode read 1,367 tok/s): before,
 // its 5,000 tokens over the 600 ms from its first word to its end read
-// about 8,300 tok/s. The burst is 5,000 tokens so that the time magpie
-// takes to pass it on (138 ms on a busy macOS runner at 8db24fd6) reads
-// faster than any real stream (MaxDecodeSpeed), as a real burst does;
-// 1,000 read 7,246 tok/s. One that streamed steadily keeps its speed, over
+// about 8,300 tok/s. One that streamed steadily keeps its speed, over
 // nearly all of its time from its first word.
+//
+// The burst is told by its flow (usage.HeldShare): the time magpie took to
+// read its middle 80% has to be under a quarter of the window from the
+// first word to the end. On a loaded runner that time is magpie's own work,
+// not the vendor's: 199 events took 216 ms to pass on against an 833 ms
+// window on macOS CI at 5ecb1befb (#2719), and read as a stream. So the
+// burst is 39 events, a fifth of that work, and the wait is 1.2 s, which a
+// first word read 434 ms late (#2719, load ~290) still leaves at 766 ms.
 func TestBurstTellsNoSpeed(t *testing.T) {
-	const gap = 600 * time.Millisecond
+	const gap = burstGap
 	for _, c := range []struct {
 		name  string
 		proto provider.Protocol
@@ -417,10 +422,10 @@ func TestBurstTellsNoSpeed(t *testing.T) {
 	} {
 		for _, steady := range []bool{false, true} {
 			name := c.name + " burst"
-			chunks, g := burstChunks(c.proto, 200, 199, 5000), gap
+			chunks, g := burstChunks(c.proto, 40, 39, 5000), gap
 			if steady {
 				name = c.name + " steady"
-				chunks, g = burstChunks(c.proto, 11, 1, 200), gap/10
+				chunks, g = burstChunks(c.proto, 11, 1, 200), 60*time.Millisecond
 			}
 			t.Run(name, func(t *testing.T) {
 				fresh(t)
@@ -438,10 +443,11 @@ func TestBurstTellsNoSpeed(t *testing.T) {
 				}
 				u := lastUsage(t)
 				span := u.Millis - u.TTFT
-				// the upstream's wait starts when it sent the first word,
-				// which magpie reads a moment later: the span is the gap
-				// less that moment (599 ms of 600 on a busy macOS runner)
-				if u.TTFT <= 0 || span < gap.Milliseconds()*9/10 {
+				// the first word is timed, not the end: the span is the wait
+				// less the moment magpie took to read the first word, 434 ms
+				// at load ~290 (#2719); a TTFT taken at the end leaves next
+				// to none
+				if u.TTFT <= 0 || steady && span < g.Milliseconds()*9 || !steady && span < gap.Milliseconds()/2 {
 					t.Fatalf("usage ttft %d, ms %d; want the end %v after the first word", u.TTFT, u.Millis, gap)
 				}
 				r := lastRoute(s)
@@ -463,19 +469,23 @@ func TestBurstTellsNoSpeed(t *testing.T) {
 	}
 }
 
+// burstGap is the wait between a burst's first word and the rest of it
+// (TestBurstTellsNoSpeed says why it is this long).
+const burstGap = 1200 * time.Millisecond
+
 // Codex's own models, relayed to the ChatGPT backend as they came, tell no
 // speed for a burst either.
 func TestCodexBackendBurstTellsNoSpeed(t *testing.T) {
 	setup(t, provider.Chat, &fake{t: t})
-	b := &bursty{chunks: burstChunks(provider.Responses, 200, 199, 5000), gap: 600 * time.Millisecond, header: true}
+	b := &bursty{chunks: burstChunks(provider.Responses, 40, 39, 5000), gap: burstGap, header: true}
 	chatgpt(t, b.ServeHTTP)
 	if code, body := codexPost(t, `{"model":"gpt-5.5","stream":true,"input":"hi"}`); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
 	u := lastUsage(t)
 	// the end after the wait, less the moment the first word took to
-	// reach magpie (599 ms of 600 on macOS CI at 58f45d05)
-	if u.Millis-u.TTFT < 540 || u.Output != 5000 {
+	// reach magpie (as TestBurstTellsNoSpeed)
+	if u.Millis-u.TTFT < burstGap.Milliseconds()/2 || u.Output != 5000 {
 		t.Fatalf("usage %+v", u)
 	}
 	if n, w := u.Decode(); n != 0 || w != 0 {
