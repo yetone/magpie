@@ -7043,6 +7043,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	body = geminiTypes(body, copilotGemini(p, body))
 	body = kimiLockedSampling(p, to, body)
 	body = clinePin(p, to, body)
+	// the upstream provider the user picked for the model at OpenRouter
+	// (openrouter_upstream.go)
+	body = openRouterUpstream(ctx, p, to, path, body)
 	body = codexImagesFit(p, to, body)
 	// no more images than the model refused more over (image_cap.go)
 	body = s.withinImageCap(p, to, path, body)

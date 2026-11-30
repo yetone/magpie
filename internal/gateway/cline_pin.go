@@ -25,18 +25,27 @@ func clinePin(p provider.Provider, to provider.Protocol, body []byte) []byte {
 	if up == "" || !openRouter || gjson.GetBytes(body, "providerOptions").Exists() || gjson.GetBytes(body, "provider").Exists() {
 		return body
 	}
+	val, _ := json.Marshal(map[string]any{"only": []string{up}})
+	return withLastField(body, "provider", val)
+}
+
+// withLastField is the JSON object body with the field name, of the JSON
+// value val, written after everything in it, so the prefix a prompt cache
+// keys on doesn't change; body as it came when it is no object.
+func withLastField(body []byte, name string, val []byte) []byte {
 	end := bytes.LastIndexByte(body, '}')
 	start := bytes.IndexByte(body, '{')
 	if end < 0 || start < 0 || start > end {
 		return body
 	}
-	val, _ := json.Marshal(map[string]any{"only": []string{up}})
-	out := make([]byte, 0, len(body)+len(val)+24)
+	key, _ := json.Marshal(name)
+	out := make([]byte, 0, len(body)+len(key)+len(val)+2)
 	out = append(out, body[:end]...)
 	if len(bytes.TrimSpace(body[start+1:end])) > 0 {
 		out = append(out, ',')
 	}
-	out = append(out, `"provider":`...)
+	out = append(out, key...)
+	out = append(out, ':')
 	out = append(out, val...)
 	return append(out, body[end:]...)
 }

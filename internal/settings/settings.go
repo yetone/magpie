@@ -1445,6 +1445,13 @@ type Settings struct {
 	// Absent leaves it to the vendor's list and the model's name (see
 	// provider.SetModelKind).
 	ModelKinds map[string]string `json:"modelKinds,omitempty"`
+	// ModelUpstreams is the upstream provider the user picked for one
+	// model of an OpenRouter provider, by "<provider id>/<model id>": an
+	// endpoint slug of OpenRouter's ("deepinfra/fp4", "anthropic"), sent
+	// as its provider routing field on every request for the model
+	// (weir2009 on X). Absent is OpenRouter's own choice
+	// (provider.SetModelUpstream).
+	ModelUpstreams map[string]string `json:"modelUpstreams,omitempty"`
 	// The main window's size as it last settled, width and height, so it
 	// opens at it again after a restart: the size it is restored to, kept as
 	// it was while it is maximised, and a side fitted to a smaller screen

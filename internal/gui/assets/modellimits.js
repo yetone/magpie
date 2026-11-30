@@ -41,8 +41,67 @@ window.modelLimitsFill = function (at, m, p, changed) {
     at.append(box);
     const again = () => { if (document.activeElement !== i) i.value = shownOf(); i.placeholder = placeholder(); };
     return { i, own, again, saved: () => saved?.[id] || 0 };
-  }), modelSystemFill(at, m, changed), ...modelSpeedFill(at, m, changed), ...modelListFill(at, m, changed)];
+  }), modelSystemFill(at, m, changed), ...modelSpeedFill(at, m, changed), ...modelUpstreamFill(at, m, p, changed), ...modelListFill(at, m, changed)];
 };
+
+// Its upstream at OpenRouter (weir2009 on X): the provider of OpenRouter's
+// every request for it goes to, from the model's own list of them
+// (/api/openrouter/endpoints, read when the menu opens), staged as
+// modelPrefs[id].upstream. Empty is OpenRouter's choice; a client's own
+// provider field still goes first.
+const upstreamLists = {};
+// 163840 reads 164K, as a window is said in a list
+const roundTokens = (n) => n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n);
+function modelUpstreamFill(at, m, p, changed) {
+  if (!p.picksUpstream) return [];
+  const id = m.id, prefs = draft.modelPrefs = draft.modelPrefs || {};
+  const own = () => (prefs[id]?.upstream ?? m.upstream) || "";
+  const key = p.id + "/" + id;
+  const box = el("div", "msame mupstream");
+  const b = el("button", "sess-pick");
+  b.type = "button";
+  menuOpener(b);
+  b.setAttribute("aria-label", t("Upstream"));
+  box.title = t("The provider at OpenRouter every request for {id} goes to, and no other; the default lets OpenRouter pick", { id });
+  const nameOf = (v) => upstreamLists[key]?.find((u) => u.slug === v)?.name;
+  const draw = () => {
+    const v = own();
+    b.classList.toggle("set", !!v);
+    b.replaceChildren(el("span", "", v ? nameOf(v) || v : t("OpenRouter's choice")), svg(CHEV, 11, 1.6));
+  };
+  const stage = (v) => {
+    const x = prefs[id] = prefs[id] || {};
+    if (v === (m.upstream || "")) delete x.upstream; else x.upstream = v;
+    draw();
+    changed();
+  };
+  b.onclick = async (e) => {
+    e.stopPropagation();
+    if (b.classList.contains("open")) return closeProtoMenu();
+    if (!upstreamLists[key]) {
+      try {
+        const got = await api("openrouter/endpoints?provider=" + encodeURIComponent(p.id) + "&model=" + encodeURIComponent(id));
+        if (Array.isArray(got)) upstreamLists[key] = got;
+      } catch {}
+      if (!upstreamLists[key]) status(t("OpenRouter's providers for {id} could not be read", { id }), "warn");
+      if (!b.isConnected) return;
+    }
+    const list = upstreamLists[key] || [];
+    const opts = [{ v: "", name: "OpenRouter's choice", note: "" }, ...list.map((u) => ({
+      v: u.slug, name: u.name, literalName: true,
+      note: [u.slug, u.context ? roundTokens(u.context) : "", u.input || u.output ? "$" + +u.input.toFixed(4) + " / $" + +u.output.toFixed(4) : ""].filter(Boolean).join(" · "),
+      find: u.slug,
+    }))];
+    if (own() && !list.some((u) => u.slug === own())) opts.push({ v: own(), name: own(), literalName: true, note: "" });
+    draw();
+    openProtoMenu(b, opts, own(), stage, "Upstream", "mpick-menu", "left", false, list.length > 8 ? "Filter…" : "");
+  };
+  draw();
+  box.append(el("span", "", t("Upstream")), b);
+  at.append(box);
+  // the reset's call: empty is OpenRouter's choice
+  return [{ i: { value: "", onchange: () => stage("") }, own: () => own() || 0, again: draw, saved: () => m.upstream || 0 }];
+}
 
 // What its provider's list leaves out (#8107: a relay listing gpt-6.2-astra
 // with none alone and no service tier): the reasoning levels it takes, in
