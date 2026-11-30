@@ -1297,7 +1297,9 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .credit-days .cd-note { margin-top: 4px; font-size: 10px; color: var(--muted); }
 /* what was left over time (#651): a line a window, an even burn dashed, now
    upright; the range (or Off) is picked once, in the allowances' head */
-#view-usage .row-head.quota-head { gap: 8px; }
+/* the balances' controls wrap inside a narrow Usage window rather than
+   carrying the Cards/Table switch past its right edge (#8175) */
+#view-usage .row-head.quota-head { gap: 8px; flex-wrap: wrap; height: auto; min-height: 26px; row-gap: 4px; }
 .quota-curve { margin-top: 10px; }
 .quota-curve .qc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 10.5px; color: var(--muted); }
 .quota-curve .qc-range { font-size: 10px; color: var(--muted); }

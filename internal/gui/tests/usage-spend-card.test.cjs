@@ -142,8 +142,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             return [...s.querySelectorAll("b, .quota-read")].some((x) => { const b = x.getBoundingClientRect(); return b.right > c.right + 0.5 || b.left < c.left - 0.5; });
           }).length);
           assert.equal(out, 0, "the figures stay inside their cards");
-          // the cards' section: the head's Cards/Table switch past a narrow
-          // window's edge is the head's own (#8175), with a balance card too
+          // the cards' section, with a balance card too; the head above it
+          // fits the window in usage-quota-head-fit (#8175)
           const wide = await p.evaluate(() => { const s = document.querySelector("#subscriptionUsage"); return [s.scrollWidth, s.clientWidth]; });
           assert(wide[0] <= wide[1] + 1, "no sideways scroll in the cards: " + wide);
 
