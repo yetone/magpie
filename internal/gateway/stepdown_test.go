@@ -158,3 +158,57 @@ func TestStepDownNotWhen(t *testing.T) {
 		})
 	}
 }
+
+// A turn the decision model took to be easy and that got stuck moves up
+// to the strong member; once that member's tool rounds change files with
+// nothing failing, the rest of the turn comes back down, as Shift-1 hands
+// a turn back after a few requests, and the trace names that move alone.
+// Stuck again, it moves up again, and there it stays: a turn moves down
+// once.
+func TestStepDownAfterAStepUp(t *testing.T) {
+	s, c, _, _ := smartRuled(t, "")
+	priceSmall(t)
+	c.set("2", 0)
+	words := "make the tests pass"
+	fail := "--- FAIL: TestParse\npanic: runtime error: index out of range [3]\n\ngoroutine 7 [running]:\nmain.parse(/src/a.go:12)"
+	again := strings.Replace(fail, "[3]", "[4]", 1)
+	out, r := postOK(t, s, "cc", toolChat(words))
+	if !strings.Contains(out, "from ka") || r.Rule == nil || r.Rule.Use != "a/small" {
+		t.Fatalf("turn start: %s %+v", out, r.Rule)
+	}
+	rounds := [][2]string{{"go test ./...", fail}, {"cat a.go", "package main"}, {"go test ./...", again}}
+	out, r = postOK(t, s, "cc", toolChat(words, rounds...))
+	if !strings.Contains(out, "from kb") || r.Rule.Use != "b/big" || r.Rule.Step == nil || r.Rule.Down != nil {
+		t.Fatalf("stuck: %s %+v", out, r.Rule)
+	}
+	rounds = append(rounds, [2]string{"sed -i 's/3/4/' a.go", ""})
+	out, r = postOK(t, s, "cc", toolChat(words, rounds...))
+	if !strings.Contains(out, "from kb") || !r.Rule.Held || r.Rule.Step == nil || r.Rule.Down != nil {
+		t.Fatalf("a failure among the latest results: %s %+v", out, r.Rule)
+	}
+	// a command with no output holds no place among the latest results:
+	// these push the failures out
+	clean := [][2]string{{"go test ./...", "ok  \texample.com/a\t0.012s"}, {"go test -count=1 ./...", "ok  \texample.com/a\t0.011s"}, {"cat a.go", "package main"}, {"sed -i 's/4/5/' a.go", ""}}
+	rounds = append(rounds, clean...)
+	out, r = postOK(t, s, "cc", toolChat(words, rounds...))
+	dn := r.Rule.Down
+	if !strings.Contains(out, "from ka") || r.Rule.Use != "a/small" || r.Rule.N != 2 || r.Rule.Held || r.Rule.Step != nil || dn == nil ||
+		dn.From != "b/big" || dn.Why != "settled" || dn.Cost == nil || dn.Cost.Move >= dn.Cost.Stay {
+		t.Fatalf("settled on the strong member: %s %+v %+v", out, r.Rule, dn)
+	}
+	rounds = append(rounds, [2]string{"go test ./...", "ok"})
+	out, r = postOK(t, s, "cc", toolChat(words, rounds...))
+	if !strings.Contains(out, "from ka") || !r.Rule.Held || r.Rule.Step != nil || r.Rule.Down == nil {
+		t.Fatalf("held after the move down: %s %+v", out, r.Rule)
+	}
+	rounds = append(rounds, [2]string{"go test ./...", fail}, [2]string{"go test ./...", again})
+	out, r = postOK(t, s, "cc", toolChat(words, rounds...))
+	if !strings.Contains(out, "from kb") || r.Rule.Use != "b/big" || r.Rule.Held || r.Rule.Step == nil || r.Rule.Step.From != "a/small" || r.Rule.Down == nil {
+		t.Fatalf("stuck again: %s %+v", out, r.Rule)
+	}
+	rounds = append(rounds, clean...)
+	out, r = postOK(t, s, "cc", toolChat(words, rounds...))
+	if !strings.Contains(out, "from kb") || r.Rule.Use != "b/big" || !r.Rule.Held || r.Rule.Step == nil || r.Rule.Down == nil {
+		t.Fatalf("once a turn: %s %+v", out, r.Rule)
+	}
+}

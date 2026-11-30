@@ -91,8 +91,9 @@ type RuleHit struct {
 	Stay *RuleStay `json:"stay,omitempty"`
 	// Step: within the turn, what the agent's tools said showed the model
 	// the turn's easy rule sent it to stuck (stepsOf), and the turn moved
-	// up to the rule a hard task matches, for the rest of it; set on the
-	// turn's requests after the move too, as they are held there
+	// up to the rule a hard task matches; set on the turn's requests after
+	// the move too, as they are held there, until a move down (Down)
+	// takes the turn back to its easy rule
 	Step *RuleStep `json:"step,omitempty"`
 	// Down: within the turn, the agent's tools showed the model the
 	// turn's hard rule sent it to changing files with nothing failing
@@ -233,10 +234,12 @@ type turnRule struct {
 	// cold is how long the vendor that answered last keeps the
 	// conversation cached unread (coldAfter); 0 is cacheCold
 	cold time.Duration
-	// step is the turn's move up within it (stepUp), held to its end
+	// step is the turn's latest move up within it (stepUp)
 	step *RuleStep
-	// down is the turn's move down within it (stepDown): once a turn, and
-	// never after a move up, so a turn can't swing between its members
+	// down is the turn's move down within it (stepDown): once a turn, so
+	// a turn can't swing between its members; up, down and up again is
+	// as far as it goes. Which of the two came last is the rule the turn
+	// is on (ruleIntent)
 	down *RuleStep
 }
 
@@ -387,10 +390,11 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		// what the turn's tools said, read before the lock, and only for a
 		// turn on its easy rule that could move up, or on its hard rule
 		// that could move down; what moving down would cost is reckoned
-		// here too, as it reads the catalog and the settings
+		// here too, as it reads the catalog and the settings. A turn moves
+		// down once at most: up, down and up again is as far as it goes
 		var steps *turnSteps
 		down, downCost := -1, (*RuleCost)(nil)
-		if had && tr.step == nil && tr.turn == turn {
+		if had && tr.turn == turn {
 			if tr.down == nil {
 				down = downRule(g, tr, q)
 			}
@@ -422,9 +426,7 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: tr.down}
 			return hit
 		}
-		if hit.Held && tr.step != nil {
-			hit.Step, hit.Down = tr.step, tr.down // moved up earlier in the turn, and held there
-		} else if up, ok := stepUp(g, ctx, tr, hit, q, steps); ok {
+		if up, ok := stepUp(g, ctx, tr, hit, q, steps); ok {
 			// held on the hard rule from here: the next turn reads it as
 			// on that rule (keepsMember's ruleIntent). A turn moved down
 			// before keeps that it was, and moves down no more
@@ -432,15 +434,20 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 			hit.Down = tr.down
 			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentHard, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: hit.Step, down: tr.down}
 			return hit
-		} else if hit.Held && tr.down != nil {
-			hit.Down = tr.down // moved down earlier in the turn, and held there
 		} else if dn, ok := stepDown(g, ctx, tr, hit, q, steps, down, downCost); ok {
 			// held on the easy rule from here, which a stuck round can
 			// still move up again (stepUp); the next turn reads it as on
-			// that rule
+			// that rule. A turn moved up before comes back down once its
+			// tools settle, as Shift-1 hands a turn back after a few
+			// requests, instead of spending the strong model's price on
+			// the rest of it; the trace names the latest move, this one
 			hit = dn
-			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentEasy, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: hit.Down}
+			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentEasy, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: tr.step, down: hit.Down}
 			return hit
+		} else if hit.Held && tr.step != nil && (tr.down == nil || tr.ruleIntent == provider.IntentHard) {
+			hit.Step, hit.Down = tr.step, tr.down // moved up earlier in the turn, and held there
+		} else if hit.Held && tr.down != nil {
+			hit.Down = tr.down // moved down earlier in the turn, and held there
 		}
 		if had {
 			if cur, ok := turnRules.m[key]; ok {
