@@ -1,11 +1,11 @@
 package pii
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -132,84 +132,107 @@ func (bk *backend) saveCache() error {
 // hash, its spans' count and each span's start, end, score (a float32)
 // and label.
 func encodeCache(c *lru) []byte {
-	var b bytes.Buffer
-	b.WriteString(cacheMagic)
-	put := func(v any) { binary.Write(&b, binary.LittleEndian, v) }
-	put(uint32(c.ll.Len()))
+	size := len(cacheMagic) + 4
 	for e := c.ll.Back(); e != nil; e = e.Prev() {
 		en := e.Value.(*entry)
-		b.Write(en.k[:])
-		put(uint16(len(en.fs)))
+		size += 34
+		for _, f := range en.fs {
+			size += 13 + min(len(f.Label), 255)
+		}
+	}
+	b := make([]byte, 0, size)
+	b = append(b, cacheMagic...)
+	b = binary.LittleEndian.AppendUint32(b, uint32(c.ll.Len()))
+	for e := c.ll.Back(); e != nil; e = e.Prev() {
+		en := e.Value.(*entry)
+		b = append(b, en.k[:]...)
+		b = binary.LittleEndian.AppendUint16(b, uint16(len(en.fs)))
 		for _, f := range en.fs {
 			label := f.Label
 			if len(label) > 255 {
 				label = label[:255]
 			}
-			put(uint32(f.Start))
-			put(uint32(f.End))
-			put(float32(f.Score))
-			b.WriteByte(byte(len(label)))
-			b.WriteString(label)
+			b = binary.LittleEndian.AppendUint32(b, uint32(f.Start))
+			b = binary.LittleEndian.AppendUint32(b, uint32(f.End))
+			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(float32(f.Score)))
+			b = append(b, byte(len(label)))
+			b = append(b, label...)
 		}
 	}
-	return b.Bytes()
+	return b
 }
 
 var errBadCache = errors.New("not a cache file")
 
+// decodeCache reads what encodeCache wrote. The file holds a label for
+// every span, from a handful of names: each name is made once, and every
+// span with it shares it.
 func decodeCache(b []byte) ([]entry, error) {
 	scored := bytes.HasPrefix(b, []byte(cacheMagic))
 	if !scored && !bytes.HasPrefix(b, []byte(cacheMagic1)) {
 		return nil, errBadCache
 	}
-	r := bufio.NewReader(bytes.NewReader(b[len(cacheMagic):]))
-	var n uint32
-	if err := binary.Read(r, binary.LittleEndian, &n); err != nil {
-		return nil, err
+	p := b[len(cacheMagic):]
+	if len(p) < 4 {
+		return nil, io.ErrUnexpectedEOF
 	}
+	n := binary.LittleEndian.Uint32(p)
+	p = p[4:]
 	if n > uint32(len(b)/34) { // each entry is 34 bytes at least
 		return nil, errBadCache
 	}
+	head := 8 // a span's start and end, then its score if scored
+	if scored {
+		head = 12
+	}
+	labels := map[string]string{}
 	out := make([]entry, 0, n)
 	for i := uint32(0); i < n; i++ {
+		if len(p) < 34 {
+			return nil, io.ErrUnexpectedEOF
+		}
 		var e entry
-		if _, err := io.ReadFull(r, e.k[:]); err != nil {
-			return nil, err
+		copy(e.k[:], p)
+		spans := int(binary.LittleEndian.Uint16(p[32:]))
+		p = p[34:]
+		if spans > len(p)/(head+1) {
+			return nil, io.ErrUnexpectedEOF
 		}
-		var spans uint16
-		if err := binary.Read(r, binary.LittleEndian, &spans); err != nil {
-			return nil, err
+		if spans > 0 {
+			e.fs = make([]redact.Found, 0, spans)
 		}
-		for j := uint16(0); j < spans; j++ {
-			var se [2]uint32
-			if err := binary.Read(r, binary.LittleEndian, &se); err != nil {
-				return nil, err
+		for j := 0; j < spans; j++ {
+			if len(p) < head+1 {
+				return nil, io.ErrUnexpectedEOF
 			}
+			start, end := binary.LittleEndian.Uint32(p), binary.LittleEndian.Uint32(p[4:])
 			score := float32(1)
 			if scored {
-				if err := binary.Read(r, binary.LittleEndian, &score); err != nil {
-					return nil, err
-				}
+				score = math.Float32frombits(binary.LittleEndian.Uint32(p[8:]))
 				if !(score >= 0 && score <= 1) {
 					return nil, errBadCache
 				}
 			}
-			l, err := r.ReadByte()
-			if err != nil {
-				return nil, err
+			l := int(p[head])
+			p = p[head+1:]
+			if len(p) < l {
+				return nil, io.ErrUnexpectedEOF
 			}
-			label := make([]byte, l)
-			if _, err := io.ReadFull(r, label); err != nil {
-				return nil, err
-			}
-			if se[0] >= se[1] {
+			name := p[:l]
+			p = p[l:]
+			if start >= end {
 				return nil, errBadCache
 			}
-			e.fs = append(e.fs, redact.Found{Start: int(se[0]), End: int(se[1]), Label: string(label), Score: float64(score)})
+			label, ok := labels[string(name)]
+			if !ok {
+				label = string(name)
+				labels[label] = label
+			}
+			e.fs = append(e.fs, redact.Found{Start: int(start), End: int(end), Label: label, Score: float64(score)})
 		}
 		out = append(out, e)
 	}
-	if _, err := r.ReadByte(); err != io.EOF {
+	if len(p) > 0 {
 		return nil, errBadCache // more than it said
 	}
 	return out, nil
