@@ -1764,10 +1764,16 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-rank .rk.on { background: var(--accent-soft); }
 .led-rank .rk.plain { cursor: default; }
 .led-rank .rk.plain:hover { background: transparent; }
-.led-rank .rk-a { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; }
+/* a name keeps its model whole beside the figure, " · provider" cut first;
+   a model too long for both keeps the line, and the figure goes under it
+   (tmr11235 on X: the model was cut to "claud…"). The provider's part is
+   0 wide to the name's own size, so the name is never less than its model */
+.led-rank .rk-a { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 7px; min-width: 0; font-size: 12px; }
 .led-rank .rk-sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .led-rank .rk-a .ic { width: 13px; height: 13px; flex: none; }
-.led-rank .rk-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.led-rank .rk-nm { display: flex; flex: 1 1 0; max-width: calc(100% - 35px); font-weight: 500; }
+.led-rank .rk-nm > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.led-rank .rk-nm > .rk-at { width: 0; flex-grow: 1; white-space: pre; }
 .led-rank .rk-val { margin-left: auto; padding-left: 8px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .led-rank .rk-bar { height: 4px; margin: 5px 0 4px 15px; border-radius: 2px; background: var(--pill); overflow: hidden; }
 .led-rank .rk.on .rk-bar { background: var(--card); }

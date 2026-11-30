@@ -250,7 +250,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await reader.click(p, p.locator("#ledMetric .opt").nth(3));
           await p.waitForTimeout(150);
           const vals = await p.locator("#ledRank .rk").evaluateAll((bs) => bs.map((b) => [b.querySelector(".rk-nm").textContent, b.querySelector(".rk-val").textContent.trim(), b.querySelector(".rk-val").title]));
-          assert.deepEqual(vals, [["claude-opus-5-5", cc, ccTip], ["gpt-6-astra", astra, astraTip], ["gpt-6.1-sol", sol, solTip], ["glm-5", "—", ""]]);
+          // only the speed beside the name, so the name has the room
+          // (tmr11235 on X); what it is of leads the line of figures under it
+          const head = (x) => x.split(" · ")[0];
+          assert.deepEqual(vals, [["claude-opus-5-5", head(cc), ccTip], ["gpt-6-astra", head(astra), astraTip], ["gpt-6.1-sol", head(sol), solTip], ["glm-5", "—", ""]]);
+          const ofs = await p.locator("#ledRank .rk").evaluateAll((bs) => bs.map((b) => [b.querySelector(".rk-b").firstChild?.textContent || "", b.querySelector(".rk-of")?.title || ""]));
+          assert.deepEqual(ofs.slice(0, 3), [[cc.slice(head(cc).length + 3), ccTip], [astra.slice(head(astra).length + 3), astraTip], [sol.slice(head(sol).length + 3), solTip]]);
           const bar = async (i) => p.locator("#ledRank .rk").nth(i).locator(".rk-bar i").evaluate((e) => parseFloat(e.style.width));
           assert.equal(await bar(0), 100);
           assert.equal(await bar(1), 62, "62 against ≥100");
