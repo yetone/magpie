@@ -507,6 +507,20 @@ ok except gateway" stops being a normal run record.
   package.
 - Seen 1× (2026-10-14).
 
+**When go test's wall time is far past the time it reports, measure the
+test log before raising a cap or splitting the job.** A cached go test
+reads every stat, open and getenv the test binary logged, before the run
+and after it, and that time is in no package's "ok" line.
+- #6903: macOS CI met its 75m and then 45m caps, and the job was split
+  four ways. internal/library reported 297s on CI and took 2008s; on mote,
+  267s against 776s. Its log was 59.7M lines (5 GB): each agent's command
+  lookup stat-ed every PATH folder again in a test binary. 898e1dbf0 took
+  the stamp once a pass: 41.5M lines, 543s for 211s.
+- Build the test binary with `go test -c` and run it with
+  `-test.testlogfile=<file>`, then count the lines by kind and path.
+  `-count=1` turns the log off, so it never shows this.
+- Seen 1× (2026-12-01).
+
 **A quiet `go test ./...` log is not a hang until a package's own time
 says so.** go test prints packages in order, so one slow package holds
 back every line after it, and the log moves in bursts.
