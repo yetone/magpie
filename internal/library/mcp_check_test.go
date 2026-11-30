@@ -102,10 +102,24 @@ func TestFakeMCPServer(t *testing.T) {
 				Arguments json.RawMessage `json:"arguments"`
 				Meta      json.RawMessage `json:"_meta"`
 				// initialize's
-				ProtocolVersion string `json:"protocolVersion"`
+				ProtocolVersion string          `json:"protocolVersion"`
+				Capabilities    json.RawMessage `json:"capabilities"`
 			} `json:"params"`
 		}
 		json.Unmarshal(sc.Bytes(), &m)
+		// the answer to a question "confirm" asked (mcp_hub_ask_test.go):
+		// the call it was asked in is answered with it
+		var answer struct {
+			ID     string          `json:"id"`
+			Method string          `json:"method"`
+			Result json.RawMessage `json:"result"`
+			Error  json.RawMessage `json:"error"`
+		}
+		if json.Unmarshal(sc.Bytes(), &answer) == nil && answer.Method == "" && strings.HasPrefix(answer.ID, "ask-") {
+			text, _ := json.Marshal("answered " + string(answer.Result) + string(answer.Error))
+			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":%s}]}}`+"\n", strings.TrimPrefix(answer.ID, "ask-"), text)
+			continue
+		}
 		switch m.Method {
 		case "tools/call":
 			// the hub's: "die" ends the server mid-call, "slow" never
@@ -116,6 +130,9 @@ func TestFakeMCPServer(t *testing.T) {
 				fmt.Fprintln(os.Stderr, "Error: lost the database")
 				os.Exit(5)
 			case "slow":
+				continue
+			case "confirm":
+				fmt.Printf(`{"jsonrpc":"2.0","id":"ask-%d","method":"elicitation/create","params":{"message":"Go online?","requestedSchema":{"type":"object","properties":{"ok":{"type":"boolean"}}}}}`+"\n", *m.ID)
 				continue
 			case "logs", "together":
 				// a log line and its progress under the call's token, the
@@ -158,6 +175,9 @@ func TestFakeMCPServer(t *testing.T) {
 			text, _ := json.Marshal(said)
 			fmt.Printf(`{"jsonrpc":"2.0","id":%d,"result":{"content":[{"type":"text","text":%s}]}}`+"\n", *m.ID, text)
 		case "initialize":
+			if f := os.Getenv("MAGPIE_FAKE_MCP_CAPS"); f != "" {
+				os.WriteFile(f, m.Params.Capabilities, 0o644)
+			}
 			// MAGPIE_FAKE_MCP_ONLY: the one version it takes, refusing the
 			// others as cpp-mcp does (mcp_version_test.go)
 			if only := os.Getenv("MAGPIE_FAKE_MCP_ONLY"); only != "" {

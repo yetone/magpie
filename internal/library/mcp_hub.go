@@ -876,10 +876,13 @@ func (b *backend) call(ctx context.Context, tool string, args json.RawMessage, m
 	if err != nil {
 		return nil, err
 	}
-	if note, progress := gateway.HubNoteOf(ctx); note != nil {
+	note, progress := gateway.HubNoteOf(ctx)
+	if ask := gateway.HubAskOf(ctx); note != nil || ask != nil {
 		// the agent is told what the server says of this call
-		// (mcp_hub_notes.go): asked for progress, under a token of its own
+		// (mcp_hub_notes.go): asked for progress, under a token of its
+		// own; and asked what the server asks during it
 		n := newCallNotes(note)
+		n.ctx, n.ask = ctx, ask
 		if progress {
 			if meta == nil {
 				meta = map[string]any{}
@@ -959,9 +962,9 @@ func dialHub(ctx context.Context, s *Server, changed func()) (hubConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, err := c.ask(ctx, "initialize", initParams())
+	m, err := c.ask(ctx, "initialize", hubInitParamsAt(mcpProtocol))
 	if v := versionAsked(m, mcpProtocol); err == nil && v != "" {
-		m, err = c.ask(ctx, "initialize", initParamsAt(v))
+		m, err = c.ask(ctx, "initialize", hubInitParamsAt(v))
 	}
 	if err == nil && m.Error != nil {
 		err = healthErr(*initError(m))
@@ -1102,18 +1105,9 @@ func (c *streamConn) read(b []byte, changed func()) {
 	id := bytes.TrimSpace(m.ID)
 	switch {
 	case m.Method != "" && len(id) > 0 && string(id) != "null":
-		reply := map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id)}
-		if m.Method == "ping" {
-			reply["result"] = map[string]any{}
-		} else {
-			reply["error"] = map[string]any{"code": -32601, "message": "magpie's hub doesn't offer " + m.Method}
-		}
-		out, _ := json.Marshal(reply)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = c.send(ctx, out)
-		}()
+		// on a stream every reply shares, a question is the one call's
+		// waiting then
+		answerServer(&m, c.w.lone, c.send)
 	case m.Method == "notifications/tools/list_changed":
 		changed()
 	case m.Method == "notifications/progress":
@@ -1320,7 +1314,8 @@ func dialHTTP(ctx context.Context, s *Server) (*httpConn, error) {
 	if bad != nil {
 		return nil, healthErr(*bad)
 	}
-	if h := c.initialize(ctx, initializeReq()); h != nil {
+	c.hub = true
+	if h := c.initialize(ctx, c.initializeAt(1, mcpProtocol)); h != nil {
 		return nil, healthErr(*h)
 	}
 	hc := &httpConn{c: c}
@@ -1362,7 +1357,7 @@ func (h *httpConn) ask(ctx context.Context, method string, params any) (*rpcMsg,
 			h.c.mu.Unlock()
 			var again *ServerHealth
 			if same {
-				again = h.c.initialize(ctx, initializeReq())
+				again = h.c.initialize(ctx, h.c.initializeAt(1, mcpProtocol))
 			}
 			h.reopen.Unlock()
 			if again != nil {

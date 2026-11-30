@@ -929,6 +929,8 @@ func (s *Server) hubMCPCall(r *http.Request, agent string, m mcpMessage) (any, m
 	}
 	switch m.Method {
 	case "initialize":
+		// what of a server's questions it answers (hub_ask.go)
+		hubMet(r, agent, m.Params)
 		say := "The tools of the MCP servers in magpie's Library that are switched on for this agent, each named <server>__<tool>. Add servers, or switch them on for an agent, in magpie's Library → MCP."
 		if agent == "" {
 			say = "The tools of every MCP server in magpie's Library, each named <server>__<tool>. Add servers in magpie's Library → MCP."
@@ -1141,8 +1143,21 @@ func (s *Server) hubMCPRun(r *http.Request, agent string, t hubTool, args json.R
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage(`{}`)
 	}
+	// for an agent that answers a server's questions, the wait is held
+	// while one is asked of its user (hub_ask.go); for any other, it is
+	// the call's deadline, as the server is told
 	ctx, cancel := context.WithTimeout(r.Context(), hubWait(t.Wait))
+	var wait *hubWaitTimer
+	if hubAnswers(r, agent) {
+		cancel()
+		ctx, cancel = context.WithCancel(r.Context())
+		wait = newHubWaitTimer(hubWait(t.Wait), cancel)
+		defer wait.stop()
+	}
 	defer cancel()
+	if ask := hubAsker(r, agent, t.Server, wait); ask != nil {
+		ctx = WithHubAsk(ctx, ask)
+	}
 	res, err := MCPHub.Call(ctx, agent, t.Server, t.Tool, args)
 	if err != nil {
 		why := err.Error()

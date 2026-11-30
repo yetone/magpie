@@ -174,8 +174,16 @@ func (c *httpSession) listen(ctx context.Context, opened, changed func()) error 
 			continue
 		}
 		var m rpcMsg
-		if json.Unmarshal([]byte(e.data), &m) == nil && m.Method == "notifications/tools/list_changed" {
+		if json.Unmarshal([]byte(e.data), &m) != nil {
+			continue
+		}
+		switch {
+		case m.Method == "notifications/tools/list_changed":
 			changed()
+		case m.Method != "" && len(m.ID) > 0 && string(m.ID) != "null":
+			// a request of no call's: ping is answered, anything else
+			// isn't offered
+			answerServer(&m, func() *callNotes { return nil }, c.answerer(ctx))
 		}
 	}
 	return ctx.Err()

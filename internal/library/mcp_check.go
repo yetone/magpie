@@ -344,6 +344,24 @@ func initializeAt(id int, v string) []byte { return request(id, "initialize", in
 
 func initParams() map[string]any { return initParamsAt(mcpProtocol) }
 
+// initializeAt is initialize under id at version v, as the session's
+// client asks it.
+func (c *httpSession) initializeAt(id int, v string) []byte {
+	if c.hub {
+		return request(id, "initialize", hubInitParamsAt(v))
+	}
+	return initializeAt(id, v)
+}
+
+// hubInitParamsAt is initialize's params from the hub: it answers a
+// server's questions for the user, asked of the agent of the call
+// (gateway.HubAsked; form mode alone, as an empty elicitation says).
+func hubInitParamsAt(v string) map[string]any {
+	p := initParamsAt(v)
+	p["capabilities"] = map[string]any{"elicitation": map[string]any{}}
+	return p
+}
+
 func initParamsAt(v string) map[string]any {
 	return map[string]any{
 		"protocolVersion": v,
@@ -989,6 +1007,9 @@ type httpSession struct {
 	session, version string
 	// init is initialize's result
 	init json.RawMessage
+	// hub: the session is the hub's, which says it answers what it asks
+	// of the agents (hubInitParamsAt)
+	hub bool
 }
 
 func newHTTPSession(ctx context.Context, s *Server) (*httpSession, *ServerHealth) {
@@ -1026,6 +1047,23 @@ func (c *httpSession) post(ctx context.Context, body []byte) (*http.Response, er
 		req.Header.Set("MCP-Protocol-Version", version)
 	}
 	return checkClient.Do(req)
+}
+
+// answerer POSTs magpie's answer to a request the server made, for the
+// call ctx is of (its routers).
+func (c *httpSession) answerer(ctx context.Context) func(context.Context, []byte) error {
+	call := context.WithoutCancel(ctx)
+	return func(sent context.Context, b []byte) error {
+		dl, _ := sent.Deadline()
+		ctx, cancel := context.WithDeadline(call, dl)
+		defer cancel()
+		res, err := c.post(ctx, b)
+		if err != nil {
+			return err
+		}
+		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
+		return res.Body.Close()
+	}
 }
 
 // call posts a request and reads its reply, as JSON or from an event
@@ -1070,7 +1108,7 @@ func (c *httpSession) call(ctx context.Context, id int, body []byte) (*rpcMsg, *
 		c.session = sid
 		c.mu.Unlock()
 	}
-	m, err := replyOf(res, id, notesOf(ctx))
+	m, err := replyOf(res, id, notesOf(ctx), c.answerer(ctx))
 	if err != nil {
 		if ctx.Err() != nil {
 			h := timedOut(ctx)
@@ -1090,7 +1128,7 @@ func (c *httpSession) initialize(ctx context.Context, init []byte) *ServerHealth
 	}
 	asked := mcpProtocol
 	if v := versionAsked(m, mcpProtocol); v != "" {
-		if m, h = c.call(ctx, initAgainID, initializeAt(initAgainID, v)); h != nil {
+		if m, h = c.call(ctx, initAgainID, c.initializeAt(initAgainID, v)); h != nil {
 			return h
 		}
 		asked = v
@@ -1161,7 +1199,7 @@ func endSession(u string, hdr http.Header, session string) {
 
 // replyOf is the reply to id in a response: its JSON body, or the event
 // stream's message that carries it.
-func replyOf(res *http.Response, id int, notes *callNotes) (*rpcMsg, error) {
+func replyOf(res *http.Response, id int, notes *callNotes, answer func(context.Context, []byte) error) (*rpcMsg, error) {
 	ct := res.Header.Get("Content-Type")
 	if strings.HasPrefix(ct, "text/event-stream") {
 		done := make(chan struct{})
@@ -1180,6 +1218,11 @@ func replyOf(res *http.Response, id int, notes *callNotes) (*rpcMsg, error) {
 			if m.Method != "" && len(m.ID) == 0 {
 				// sent on this request's stream: about it
 				notes.take(&m)
+			}
+			if m.Method != "" && len(m.ID) > 0 && string(m.ID) != "null" {
+				// a question on this request's stream: of its call, POSTed
+				// back (mcp_hub_notes.go)
+				answerServer(&m, func() *callNotes { return notes }, answer)
 			}
 		}
 		return nil, errors.New("the event stream ended without a reply")
