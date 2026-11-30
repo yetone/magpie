@@ -167,7 +167,8 @@ func retryWait(at time.Time) time.Duration {
 }
 
 // ErrNoSignIn is a server that answered an agent's first request without
-// asking for a sign-in: it works as it is. One that takes a key as a header
+// asking for a sign-in and names no authorization server in RFC 9728
+// metadata: it works as it is. One that takes a key as a header
 // takes it in Headers; one that signs in only at another address (Exa's
 // mcp.exa.ai/mcp?login) is signed in to there. The GUI has it in Chinese.
 var ErrNoSignIn = errors.New("this server already works without signing in, so there is nothing to sign in to: the agents given it can use it as it is. A key it takes goes in Headers; a server that signs in at another address (as Exa's ?login) needs that URL")
@@ -1021,10 +1022,17 @@ func discover(ctx context.Context, serverURL string) (meta, error) {
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	resp.Body.Close()
-	if resp.StatusCode/100 == 2 {
-		return meta{}, ErrNoSignIn
+	// A server that answers initialize without a token may still ask for
+	// one later: Google Workspace's (calendarmcp.googleapis.com/mcp/v1 and
+	// its siblings) and Colab's answer initialize and tools/list 200 and
+	// only tools/call 401 (#7751). Its RFC 9728 metadata says so, and is
+	// read below; only a server with none works as it is. A 2xx carries no
+	// challenge to read.
+	open := resp.StatusCode/100 == 2
+	var metadataURL, scope string
+	if !open {
+		metadataURL, scope = challenge(resp.Header)
 	}
-	metadataURL, scope := challenge(resp.Header)
 
 	var prm struct {
 		Resource             string   `json:"resource"`
@@ -1045,6 +1053,9 @@ func discover(ctx context.Context, serverURL string) (meta, error) {
 			found = true
 			break
 		}
+	}
+	if open && !found {
+		return meta{}, ErrNoSignIn
 	}
 	m := meta{Resource: serverURL, Scope: scope}
 	issuer := origin(su)
