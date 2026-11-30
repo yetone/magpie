@@ -2169,7 +2169,11 @@ release zip is embedded as published (`chatDemoZip`, its LICENSE served at
 `/deepseek-chat/LICENSE`; `TestChatPageIsTheRelease` holds it to the
 release's sha256). Nothing is built: the one place the bundle names
 `https://api.deepseek.com` is served as `location.origin+"/deepseek-chat"`,
-so the page calls the routes below at whatever address it was opened at.
+so the page calls the routes below at whatever address it was opened at,
+and where it names itself "API 使用 demo" (its tab's title and its
+sidebar's head, in both its languages) it is served as "magpie chat"
+(`chatPageEdits`, `TestChatPageCallsItselfMagpieChat`); its LICENSE is
+served unchanged.
 `chatpage/magpie.js`, added to its index.html, gives the page the key
 `magpie-deepseek-chat` on this computer (an agent key, counted as
 `deepseek-chat`) and draws a model picker in its top bar, read from

@@ -56,13 +56,29 @@ const (
 	chatOrigin     = `let m=location.origin+"` + ChatPagePath + `"`
 )
 
+// chatPageName is what the page is called where the release calls itself
+// "API 使用 demo" (its tab's title, and appName in its sidebar's head, in
+// both of its languages): the page is magpie's chat here, not a demo of
+// DeepSeek's API (@yanghonghang on X). Its MIT LICENSE is still served
+// beside it.
+const chatPageName = "magpie chat"
+
+// chatPageEdits are the release's bytes served otherwise, by file, each
+// found exactly once: the API it calls, and its name.
+var chatPageEdits = []struct{ file, from, to string }{
+	{chatDemoMain, chatDemoOrigin, chatOrigin},
+	{chatDemoMain, `appName:"API 使用 demo"`, `appName:"` + chatPageName + `"`},
+	{chatDemoMain, `appName:"API usage demo"`, `appName:"` + chatPageName + `"`},
+	{"index.html", `<title>API 使用 demo</title>`, `<title>` + chatPageName + `</title>`},
+}
+
 // chatPageKeyAgent is the key the page is given on this computer, so its
 // calls are counted under a name of their own (TokenFor).
 const chatPageKeyAgent = "deepseek-chat"
 
 // chatPageFiles are the release's files by path, the main script and
-// index.html as served; an error when the embedded zip isn't the
-// release's.
+// index.html as served (chatPageEdits, magpie.js); an error when the
+// embedded zip isn't the release's.
 var chatPageFiles = sync.OnceValues(func() (map[string][]byte, error) {
 	zr, err := zip.NewReader(bytes.NewReader(chatDemoZip), int64(len(chatDemoZip)))
 	if err != nil {
@@ -84,11 +100,12 @@ var chatPageFiles = sync.OnceValues(func() (map[string][]byte, error) {
 		}
 		files[path.Clean(f.Name)] = b
 	}
-	main := files[chatDemoMain]
-	if n := bytes.Count(main, []byte(chatDemoOrigin)); n != 1 {
-		return nil, fmt.Errorf("the page's script names its API origin %d times, not once", n)
+	for _, e := range chatPageEdits {
+		if n := bytes.Count(files[e.file], []byte(e.from)); n != 1 {
+			return nil, fmt.Errorf("the page's %s has %s %d times, not once", e.file, e.from, n)
+		}
+		files[e.file] = bytes.Replace(files[e.file], []byte(e.from), []byte(e.to), 1)
 	}
-	files[chatDemoMain] = bytes.Replace(main, []byte(chatDemoOrigin), []byte(chatOrigin), 1)
 	index := files["index.html"]
 	at := bytes.Index(index, []byte(`<script defer src="`+chatDemoMain))
 	if at < 0 {
