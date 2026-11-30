@@ -18,6 +18,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/tuidrive"
@@ -33,6 +34,11 @@ func TestMain(m *testing.M) {
 		// FAKE_IMAGE_PAD: imagePad, as another system's
 		if pad := os.Getenv("FAKE_IMAGE_PAD"); pad != "" {
 			imagePad, _ = strconv.Atoi(pad)
+		}
+		// FAKE_TYPED: typedHead and typedTail, in bytes
+		if h, t, ok := strings.Cut(os.Getenv("FAKE_TYPED"), ","); ok {
+			typedHead, _ = strconv.Atoi(h)
+			typedTail, _ = strconv.Atoi(t)
 		}
 		if err := Run(os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -424,7 +430,7 @@ func fakeClaude(args []string) {
 	fmt.Print("\r\n❯ ")
 	// the prompt's words, and the prompt as drawn, again as a paste
 	// starts and as one is taken in. As Claude Code 2.1.318 does, it draws
-	// a paste of over 800 bytes or 2 line breaks as "[Pasted text #<n>
+	// a paste of over 800 UTF-16 units or 2 line breaks as "[Pasted text #<n>
 	// +<breaks> lines]", numbered with the images. An image file's path
 	// pasted alone is read a moment later and becomes "[Image #<n>:<its
 	// bytes>]" where the prompt's words end then; words with a line that
@@ -433,9 +439,12 @@ func fakeClaude(args []string) {
 	// and is cleared as any is taken in: an Enter while it is set is lost,
 	// as the one Claude Code holds is when a read ends, and an Enter after
 	// sends the prompt as it stands.
+	// With paste tagging on, as 2.1.316 has it, such a paste reaches the
+	// model and the transcript wrapped in <pasted_content> tags.
 	var mu sync.Mutex
 	var typed, drawn, paste strings.Builder
 	pasting, taking, pasted := false, false, 0
+	pastes := 0 // the message's pastes so far
 	take := func(text, draw string) {
 		typed.WriteString(text)
 		drawn.WriteString(draw)
@@ -450,10 +459,19 @@ func fakeClaude(args []string) {
 		if os.Getenv("FAKE_CUT") == "1" && len(p) > 1024 {
 			p = p[len(p)/1024*1024:]
 		}
+		// FAKE_LOSE: the message's paste of that number is lost on the
+		// way in
+		pastes++
+		if strconv.Itoa(pastes) == os.Getenv("FAKE_LOSE") {
+			p = ""
+		}
 		draw := p
-		if breaks := strings.Count(p, "\n"); len(p) > 800 || breaks > 2 {
+		// 2.1.316 counts a JS string's length, UTF-16 units, a tab as four
+		units := len(utf16.Encode([]rune(strings.ReplaceAll(p, "\t", "    "))))
+		if breaks := strings.Count(p, "\n"); units > 800 || breaks > 2 {
 			pasted++
 			draw = fmt.Sprintf("[Pasted text #%d +%d lines]", pasted, breaks)
+			p = fmt.Sprintf("\n<pasted_content id=\"%04d\">\n%s\n</pasted_content id=\"%04d\">\n", pasted, p, pasted)
 		}
 		take(p, draw)
 	}
@@ -539,6 +557,7 @@ func fakeClaude(args []string) {
 		asTyped := line // what the transcript records, as Claude Code does (fakeUserRow)
 		typed.Reset()
 		drawn.Reset()
+		pastes = 0
 		mu.Unlock()
 		if listed != "" {
 			if _, err := os.Stat(listed); err != nil {
@@ -866,9 +885,9 @@ func TestShimPastesImages(t *testing.T) {
 			failed = failed || m["is_error"] == true && strings.Contains(fmt.Sprint(m["result"]), "an image by url")
 		}
 	}
-	// "and" between its breaks is drawn as pasted text, numbered with the
-	// images
-	if want := `echo: look:\n\n[Image #1:red]\n\nand\n\n[Image #3:blue]\n\nnow"`; !strings.Contains(said, want) {
+	// "and" between its breaks is typed in parts (parts), so it takes no
+	// number of the images'
+	if want := `echo: look:\n\n[Image #1:red]\n\nand\n\n[Image #2:blue]\n\nnow"`; !strings.Contains(said, want) {
 		t.Fatalf("Claude Code was sent %s, want %s", said, want)
 	}
 	if !failed {
@@ -899,10 +918,11 @@ func TestShimImageNotTakenIsUnpastable(t *testing.T) {
 // one over 1KB (#5205), ends the turn in an error that begins Unpastable
 // before any of its reply, which the bridge asks again as claude -p: it
 // was answered as sent, the model given the cut's tail. A short one on the
-// same console is answered as before.
+// same console is answered as before. A long one is pasted in parts under
+// 1KB each (parts), which such a console keeps whole.
 func TestShimCutMessageIsUnpastable(t *testing.T) {
 	long := "K-HEAD " + strings.Repeat("filler words ", 400) + " K-TAIL"
-	out := runShim(t, []string{"FAKE_CUT=1"}, append([]string{fakePath(t)}, pArgs...), []string{long}, 2)
+	out := runShim(t, []string{"FAKE_LOSE=2"}, append([]string{fakePath(t)}, pArgs...), []string{long}, 2)
 	if r := out[1]; r["type"] != "result" || r["is_error"] != true || !strings.HasPrefix(fmt.Sprint(r["result"]), Unpastable) ||
 		!strings.Contains(fmt.Sprint(r["result"]), "characters") {
 		t.Fatalf("a cut message ended %v, want an error beginning %q", out, Unpastable)
@@ -912,9 +932,11 @@ func TestShimCutMessageIsUnpastable(t *testing.T) {
 			t.Fatalf("a cut message's reply got out: %v", out)
 		}
 	}
-	short := runShim(t, []string{"FAKE_CUT=1"}, append([]string{fakePath(t)}, pArgs...), []string{"hello"}, 3)
-	if r := short[2]; r["type"] != "result" || r["is_error"] != false {
-		t.Fatalf("a short message ended %v, want answered", short)
+	for _, msg := range []string{"hello", long} {
+		short := runShim(t, []string{"FAKE_CUT=1"}, append([]string{fakePath(t)}, pArgs...), []string{msg}, 3)
+		if r := short[2]; r["type"] != "result" || r["is_error"] != false {
+			t.Fatalf("%.20q ended %v, want answered", msg, short)
+		}
 	}
 }
 
@@ -964,34 +986,46 @@ func TestImagePasteWindowsLength(t *testing.T) {
 
 // Words with a line that names an image file ("foo.png" in an ls) are
 // taken in a moment after they are pasted, and an image pasted meanwhile
-// that is taken in first lets Enter send the message without them. Each
-// piece waits for the prompt to show the one before, words as a "[Pasted
-// text" numbered past the paste before them, not one drawn again: the
-// message reaches Claude Code whole, as one whose lines name no image
-// does (#5548).
+// that is taken in first lets Enter send the message without them. Typed
+// in parts (parts), no part has such a line. Pasted whole, as the middle
+// of a long message is (typedSplit; FAKE_TYPED=0,0 pastes every piece
+// so), each piece waits for the prompt to show the one before, words as
+// a "[Pasted text" numbered past the paste before them, not one drawn
+// again. Either way the message reaches Claude Code whole and in order,
+// as one whose lines name no image does (#5548).
 func TestShimWaitsForWordsNamingImages(t *testing.T) {
 	image := func(s string) map[string]any {
 		return map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": base64.StdEncoding.EncodeToString([]byte(s))}}
 	}
 	text := func(s string) map[string]any { return map[string]any{"type": "text", "text": s} }
-	for _, ext := range []string{".png", ".txt"} {
-		t.Run(ext, func(t *testing.T) {
-			first := "The codeword is MANGO.\nSome notes.\nfoo" + ext + "\nmore notes."
-			second := "$ ls\nbar" + ext + "\nbaz" + ext + "\nthat is all."
-			last := "(The images above are the tool's results.)\nReply with the codeword."
-			msg, _ := json.Marshal([]any{text(first), image("red"), text(second), image("blue"), text(last)})
-			out := runShim(t, nil, append([]string{fakePath(t)}, pArgs...), []string{string(msg)}, 3)
-			var said string
-			for _, m := range out[1:] {
-				if m["type"] == "assistant" {
-					c, _ := m["message"].(map[string]any)["content"].([]any)
-					said, _ = c[0].(map[string]any)["text"].(string)
+	tagged := func(n int, s string) string {
+		return fmt.Sprintf("\n<pasted_content id=\"%04d\">\n%s\n</pasted_content id=\"%04d\">\n", n, s, n)
+	}
+	for _, typed := range []bool{true, false} {
+		for _, ext := range []string{".png", ".txt"} {
+			t.Run(fmt.Sprint(ext, " typed ", typed), func(t *testing.T) {
+				first := "The codeword is MANGO.\nSome notes.\nfoo" + ext + "\nmore notes."
+				second := "$ ls\nbar" + ext + "\nbaz" + ext + "\nthat is all."
+				last := "(The images above are the tool's results.)\nReply with the codeword."
+				msg, _ := json.Marshal([]any{text(first), image("red"), text(second), image("blue"), text(last)})
+				env, want := []string(nil), "echo: "+first+"\n\n[Image #1:red]\n\n"+second+"\n\n[Image #2:blue]\n\n"+last
+				if !typed {
+					env = []string{"FAKE_TYPED=0,0"}
+					want = "echo: " + tagged(1, first+"\n\n") + "[Image #2:red]" + tagged(3, "\n\n"+second+"\n\n") + "[Image #4:blue]" + tagged(5, "\n\n"+last)
 				}
-			}
-			if want := "echo: " + first + "\n\n[Image #2:red]\n\n" + second + "\n\n[Image #4:blue]\n\n" + last; said != want {
-				t.Fatalf("Claude Code was sent %q, want %q", said, want)
-			}
-		})
+				out := runShim(t, env, append([]string{fakePath(t)}, pArgs...), []string{string(msg)}, 3)
+				var said string
+				for _, m := range out[1:] {
+					if m["type"] == "assistant" {
+						c, _ := m["message"].(map[string]any)["content"].([]any)
+						said, _ = c[0].(map[string]any)["text"].(string)
+					}
+				}
+				if said != want {
+					t.Fatalf("Claude Code was sent %q, want %q", said, want)
+				}
+			})
+		}
 	}
 }
 
@@ -1412,6 +1446,111 @@ func TestShimIgnoresDialogWordsInHistory(t *testing.T) {
 	out := runShim(t, []string{"FAKE_HISTORY=1"}, append([]string{fakePath(t)}, pArgs...), []string{"hello"}, 3)
 	if out[0]["subtype"] != "init" || out[1]["type"] != "assistant" {
 		t.Fatalf("got %v, want an interactive turn", out)
+	}
+}
+
+// longMessage is a message Claude Code 2.1.316 would take pasted whole
+// as pasted material: lines, a line that is an image file's name, one of
+// 2000 characters with no space, words in Chinese, tabs and an emoji
+// joined of several.
+func longMessage() string {
+	var b strings.Builder
+	b.WriteString("Fix the failing test, then run the suite again.\n")
+	for i := range 40 {
+		fmt.Fprintf(&b, "line %d:\tsome words of the request, %s\n", i, strings.Repeat("修复这个测试 ", i%3))
+	}
+	b.WriteString("screenshot.png\n'shot two.jpeg'\n")
+	b.WriteString(strings.Repeat("x", 2000) + "\n")
+	b.WriteString(strings.Repeat("👩‍👩‍👧‍👦", 300) + "\n")
+	b.WriteString("Then tell me what changed.")
+	return b.String()
+}
+
+// parts cuts text into parts Claude Code takes as typed words (2.1.316:
+// at most 800 UTF-16 units, a tab as four, and 2 line breaks), each
+// written under the 1024 bytes Windows 10's conhost loses, with no line
+// Claude Code would try as an image file first, and together the text.
+func TestParts(t *testing.T) {
+	for _, text := range []string{"", "short", "a\nb\nc\nd", longMessage(), strings.Repeat("\n", 7), strings.Repeat("\t", 300)} {
+		ps := parts(text)
+		if got := strings.Join(ps, ""); got != text {
+			t.Fatalf("parts of %.40q join to %.40q", text, got)
+		}
+		for _, p := range ps {
+			units := 0
+			for _, r := range p {
+				units += utf16Len(r)
+				if r == '\t' {
+					units += 3
+				}
+			}
+			if p == "" || units > 800 || strings.Count(p, "\n") > 2 || len("\x1b[200~"+p+"\x1b[201~") >= 1024 || namesImage.MatchString(p) {
+				t.Errorf("part %q: %d units, %d breaks, %d bytes", p, units, strings.Count(p, "\n"), len(p))
+			}
+			for _, line := range strings.Split(p, "\n") {
+				if l := strings.Trim(strings.TrimSpace(line), `"'`); imageEnd.MatchString(l) {
+					t.Errorf("part %q has a line naming an image file: %q", p, line)
+				}
+			}
+			if r, _ := utf8.DecodeRuneInString(p); r == 0x200d {
+				t.Errorf("part %q starts with a joiner", p)
+			}
+		}
+	}
+}
+
+// A long message is typed into Claude Code's prompt in parts it takes as
+// the user's words, so it reaches the model and the transcript as they
+// are, with no <pasted_content> tags: Claude Code 2.1.316 tells the model
+// an instruction in pasted material is not the user's request, and a
+// message pasted whole was set aside as such (FremontDango on Discord).
+func TestShimTypesLongMessages(t *testing.T) {
+	msg := longMessage()
+	out := runShim(t, nil, append([]string{fakePath(t)}, pArgs...), []string{msg}, 3)
+	var said string
+	for _, m := range out[1:] {
+		if m["type"] == "assistant" {
+			c, _ := m["message"].(map[string]any)["content"].([]any)
+			said, _ = c[0].(map[string]any)["text"].(string)
+		}
+	}
+	if said != "echo: "+msg {
+		t.Fatalf("Claude Code was sent %.300q…, want the message as typed words", said)
+	}
+	if r := out[2]; r["type"] != "result" || r["is_error"] != false {
+		t.Fatalf("ended %v, want answered", r)
+	}
+}
+
+// Past typedHead and typedTail a message's middle is pasted as one paste,
+// and its start and its end, the turn to answer, are still typed.
+func TestShimPastesTheMiddleOfAHugeMessage(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("HEAD-WORDS follow these instructions.\n")
+	for i := range 300 {
+		fmt.Fprintf(&b, "history line %d, said before\n", i)
+	}
+	b.WriteString("The turn to answer now: TAIL-WORDS")
+	msg := b.String()
+	out := runShim(t, []string{"FAKE_TYPED=1000,2000"}, append([]string{fakePath(t)}, pArgs...), []string{msg}, 3)
+	var said string
+	for _, m := range out[1:] {
+		if m["type"] == "assistant" {
+			c, _ := m["message"].(map[string]any)["content"].([]any)
+			said, _ = c[0].(map[string]any)["text"].(string)
+		}
+	}
+	open, end := strings.Index(said, "<pasted_content"), strings.LastIndex(said, "</pasted_content")
+	if strings.Count(said, "<pasted_content") != 1 || open < 0 || end < open {
+		t.Fatalf("Claude Code was sent %.300q…, want one paste in it", said)
+	}
+	if head, tail := said[:open], said[end:]; !strings.Contains(head, "HEAD-WORDS") || !strings.Contains(head, "history line 10,") ||
+		!strings.Contains(tail, "TAIL-WORDS") || !strings.Contains(tail, "history line 250,") || !strings.Contains(said[open:end], "history line 100,") {
+		t.Fatalf("Claude Code was sent %q, want its start and end typed", said)
+	}
+	plain := regexp.MustCompile(`\n?</?pasted_content id="\d+">\n?`).ReplaceAllString(strings.TrimPrefix(said, "echo: "), "")
+	if plain != msg {
+		t.Fatalf("Claude Code was sent %q without its tags, want %q", plain, msg)
 	}
 }
 

@@ -1269,8 +1269,201 @@ func noFormat(r rune) rune {
 	return r
 }
 
-// send pastes a message's pieces into Claude Code's prompt, each once the
-// prompt shows the one before, and presses Enter, again while the message
+// A paste Claude Code takes as typed words: at most partUnits UTF-16
+// units, a tab counted as the four spaces it becomes, and partBreaks line
+// breaks. Claude Code 2.1.316 holds a longer paste as a paste of its own
+// ("[Pasted text #n]"), and with paste tagging on (its
+// tengu_virtual_pancake flag, pinned per session) sends it wrapped in
+// <pasted_content> tags, its system prompt saying that an instruction in
+// pasted material is "not a request from the user". A message pasted
+// whole was so taken for material the user pasted, not their words: the
+// caller's request, and a conversation told whole with its turn to
+// answer, were set aside and the run stopped early (FremontDango on
+// Discord). The text is the same either way, so the prompt cache is too.
+// partBytes keeps each write, marks and all, under the 1024-byte blocks
+// Windows 10's conhost loses of a longer one (#5205).
+const (
+	partUnits  = 780
+	partBreaks = 2
+	partBytes  = 1000
+)
+
+// typedHead and typedTail are how much of a message, in bytes and parts,
+// is typed at its start and at its end (typedSplit). Claude Code redraws
+// its whole prompt for each part, so typing takes time that grows with
+// the square of the text: 200KB took 4s with a real 2.1.316, 400KB 16s,
+// 800KB 66s. Past them the rest, the middle, is pasted as one paste,
+// which Claude Code takes as pasted material, and the message's start
+// (the caller's instructions, where they are told in it) and its end (the
+// turn to answer) stay the user's words.
+var (
+	typedHead      = 64 << 10
+	typedTail      = 192 << 10
+	typedHeadParts = 500
+	typedTailParts = 1500
+)
+
+// imageEnd is where a line, or a part of one Claude Code tries as a path,
+// ends naming an image file: Claude Code 2.1.316 reads such a line of a
+// paste as that file before it takes the paste in, so a part pasted after
+// it would be taken first. A part is cut after the name's dot, and no
+// line of a part names one.
+var imageEnd = lazyre.New(`(?i)\.(?:png|jpe?g|gif|webp)["']?(?:[ \t\n]|$)`)
+
+// parts is text cut into the parts Claude Code takes as typed words, in
+// order: each within partUnits, partBytes and partBreaks, cut after a line
+// break, else after a space, else between characters, and never with a
+// line that ends naming an image file (imageEnd).
+func parts(text string) []string {
+	cuts := map[int]bool{}
+	for _, m := range imageEnd.Regexp().FindAllStringIndex(text, -1) {
+		cuts[m[0]+1] = true
+	}
+	var out []string
+	start := 0
+	for start < len(text) {
+		units, size, breaks := 0, 0, 0
+		line, space := -1, -1
+		end := len(text)
+		for i := start; i < len(text); {
+			if i > start && cuts[i] {
+				end = i
+				break
+			}
+			r, n := utf8.DecodeRuneInString(text[i:])
+			u := utf16Len(r)
+			if r == '\t' {
+				u = 4
+			}
+			if r == '\n' && breaks == partBreaks {
+				end = i
+				break
+			}
+			if units+u > partUnits || size+n > partBytes {
+				switch {
+				case line > start:
+					end = line
+				case space > start:
+					end = space
+				default:
+					end = charEnd(text, start, i)
+				}
+				break
+			}
+			units, size = units+u, size+n
+			i += n
+			switch r {
+			case '\n':
+				breaks++
+				line = i
+			case ' ', '\t':
+				space = i
+			}
+		}
+		out = append(out, text[start:end])
+		start = end
+	}
+	return out
+}
+
+// utf16Len is how many UTF-16 units r is, as a JavaScript string counts
+// it.
+func utf16Len(r rune) int {
+	if r >= 0x10000 {
+		return 2
+	}
+	return 1
+}
+
+// charEnd is where to cut text between start and i, in the middle of a
+// word: before i, stepped back past marks that join what follows to what
+// comes before (combining marks, joiners, variation selectors), so a
+// character drawn as one isn't cut in two while it can be helped.
+func charEnd(text string, start, i int) int {
+	end := i
+	for end > start {
+		r, _ := utf8.DecodeRuneInString(text[end:])
+		p, n := utf8.DecodeLastRuneInString(text[:end])
+		if !unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) && !unicode.In(p, unicode.Cf) {
+			return end
+		}
+		end -= n
+	}
+	return i
+}
+
+// typedSplit is a message's parts as they are written: the head and the
+// tail typed, part by part, and the middle between them as one paste, ""
+// for a message within typedHead and typedTail.
+func typedSplit(ps []string) (head []string, middle string, tail []string) {
+	h, n := 0, 0
+	for h < len(ps) && h < typedHeadParts && n+len(ps[h]) <= typedHead {
+		n += len(ps[h])
+		h++
+	}
+	t, n := len(ps), 0
+	for t > h && len(ps)-t < typedTailParts && n+len(ps[t-1]) <= typedTail {
+		t--
+		n += len(ps[t])
+	}
+	if t == h {
+		return ps, "", nil
+	}
+	return ps[:h], strings.Join(ps[h:t], ""), ps[t:]
+}
+
+// typeText pastes text into Claude Code's prompt as the words it takes
+// as typed (parts), each part a bracketed paste of its own, and a middle
+// past typedHead and typedTail as one paste (typedSplit), and waits for
+// the prompt to show its end as shown does. A middle is waited for before
+// the tail, as any paste Claude Code may take in late. after is as for
+// shown.
+func (s *shim) typeText(text string, after int) (int, error) {
+	head, middle, tail := typedSplit(parts(text))
+	write := func(ps []string) error {
+		for i, p := range ps {
+			if i == len(ps)-1 {
+				s.ClearScreen()
+			}
+			if _, err := io.WriteString(s.Term, "\x1b[200~"+p+"\x1b[201~"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := write(head); err != nil {
+		return 0, err
+	}
+	if middle == "" {
+		return s.shown(text, after, typedWait(len(text)))
+	}
+	s.ClearScreen()
+	if _, err := io.WriteString(s.Term, "\x1b[200~"+middle+"\x1b[201~"); err != nil {
+		return 0, err
+	}
+	// the head's typing, then the paste's
+	headText := strings.Join(head, "")
+	after, err := s.shown(middle, after, typedWait(len(headText))+shownWait(len(middle))-pasteWait)
+	if err != nil {
+		return 0, err
+	}
+	if err := write(tail); err != nil {
+		return 0, err
+	}
+	rest := strings.Join(tail, "")
+	return s.shown(rest, after, typedWait(len(rest)))
+}
+
+// typedWait is how long n bytes typed part by part (typeText) may take to
+// show: pasteWait and a second for every 16KB. A real 2.1.316 showed
+// 200KB in 4s, which this gives 22s.
+func typedWait(n int) time.Duration {
+	return pasteWait + time.Duration(n/(16<<10))*time.Second
+}
+
+// send pastes a message's pieces into Claude Code's prompt, words typed
+// in parts (typeText), each piece once the prompt shows the one before,
+// and presses Enter, again while the message
 // hasn't reached the transcript: an Enter that lands while the paste is
 // still being taken in is part of it. A piece is taken in a moment after
 // it is pasted where Claude Code reads a file for it: an image's path, and
@@ -1316,11 +1509,7 @@ func (s *shim) send(pieces []piece) error {
 		}
 		pasted.WriteString(p.text)
 		pasted.WriteByte('\n')
-		s.ClearScreen()
-		if _, err := io.WriteString(s.Term, "\x1b[200~"+p.text+"\x1b[201~"); err != nil {
-			return err
-		}
-		if marker, err = s.shown(p.text, marker); err != nil {
+		if marker, err = s.typeText(p.text, marker); err != nil {
 			return err
 		}
 	}
@@ -1503,7 +1692,7 @@ var textShown = lazyre.New(`\[Pasted text #(\d+)`)
 // the end of the prompt as the screen shows it (prompt). It returns the
 // number shown, or after where the words show as themselves. Text ""
 // waits for nothing.
-func (s *shim) shown(text string, after int) (int, error) {
+func (s *shim) shown(text string, after int, wait time.Duration) (int, error) {
 	if text == "" {
 		return after, nil
 	}
@@ -1514,7 +1703,7 @@ func (s *shim) shown(text string, after int) (int, error) {
 	if r := []rune(tail); len(r) > 16 {
 		tail = string(r[len(r)-16:])
 	}
-	shownBy := time.After(shownWait(len(text)))
+	shownBy := time.After(wait)
 	for {
 		if n, ok := s.textTaken(tail, after); ok {
 			return n, nil

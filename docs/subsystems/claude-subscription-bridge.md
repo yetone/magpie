@@ -295,6 +295,28 @@ talks to it as it talks to `-p`: stream-json in and out. The helper:
   taking out any invisible character, so such a message goes without its
   format characters (`heldBare`, `noFormat`). C1 controls go too, and
   U+2028 and U+2029 become line breaks;
+- types a message's words in parts (`parts`, `typeText`), each a
+  bracketed paste Claude Code takes as typed: at most 780 UTF-16 units (a
+  tab counts four), two line breaks and 1000 bytes with its marks. Claude
+  Code 2.1.316 holds a paste of over 800 characters or over two line
+  breaks as `[Pasted text #N]`, and with paste tagging on
+  (`tengu_virtual_pancake`) sends it to the model wrapped in
+  `<pasted_content>`, with a system rule that instructions in pasted
+  material are not the user's request. A message pasted whole, the
+  user's own turn or a conversation told whole with its `<current_turn>`,
+  was set aside as material and the run stopped early (FremontDango on
+  Discord, 11-30). A part never ends inside a character's cluster
+  (`charEnd`), and is cut after the dot of an image file's extension
+  (`imageEnd`), so no line of a part names an image Claude Code would try
+  first. The text, and so the prompt cache, is the same either way.
+  Typing redraws the prompt per part, so its cost grows with the square
+  of the size (a real 2.1.316 with no account: 200KB in 4s, 400KB in
+  16s, 800KB in 66s). Past `typedHead` (64KB, 500 parts) and `typedTail`
+  (192KB, 1500 parts) the middle is pasted as one (`typedSplit`), so the
+  start, the instructions, and the end, the turn to answer, stay typed.
+  `TestParts`, `TestShimTypesLongMessages` (red on the whole paste) and
+  `TestShimPastesTheMiddleOfAHugeMessage` hold it. A line that is only an
+  image's path, in words, is no longer read by Claude Code as that file;
 - pastes a message's images as files (`userPieces`, `writeImage`): each
   base64 image is written to `image-N.<ext>` (0600) in a
   `magpie-claude-images-*` temp folder, and its path is pasted alone,
@@ -539,8 +561,10 @@ path and the padded one were each taken as `[Image #1]`, and the bare
 path with no marks stayed words, as the reporter saw; the helper itself
 on that claude.exe, padded and bracketed, put the image in the
 transcript. Windows 10 itself is not tried; the padded path doesn't
-need the marks. Long pasted text there lost blocks (#5205); the ConPTY
-below keeps them, and the whole-message check catches what is still cut.
+need the marks. Long pasted text there lost blocks (#5205); words are
+now typed in parts under 1KB, the ConPTY below keeps longer writes, and
+the whole-message check catches what is still cut. A huge message's
+middle is still one paste.
 If the interactive mode still doesn't take the image, the
 turn goes to `-p` as below, which the plan counts at about twice the
 interactive mode's and which starts without the interactive run's
@@ -678,13 +702,15 @@ any run. `TestClaudeTUIStartBounded`, `TestClaudePrintStartBounded`,
 `TestTapPutsSafeguardsTooLargeForTheEnvironment` hold it; on Linux the
 old code failed them with the real `argument list too long`.
 
-A first message of any length is pasted: a conversation told whole to
+A first message of any length is sent: a conversation told whole to
 a new Claude Code (one older than its session, or a client's own) can
-run to megabytes. A real 3MB paste showed `[Pasted text` after 35s, and
-a real 500KB one was answered with all of it in the transcript, so the
-helper waits for a paste a second per 64KB longer than `pasteWait`
-(`shownWait`) before the next piece or its Enter, and goes on when it
-still isn't shown. Until 11-01 words over 400KB were
+run to megabytes. Its head and tail are typed and its middle pasted
+(`typeText`). A real 3MB paste showed `[Pasted text` after 35s, and a
+real 500KB one was answered with all of it in the transcript, so the
+helper waits for the middle a second per 64KB longer than `pasteWait`
+(`shownWait`), and for typed parts a second per 16KB (`typedWait`),
+before the next piece or its Enter, and goes on when it still isn't
+shown. Until 11-01 words over 400KB were
 refused with a 502 (`big`), a bound no paste had been tried at.
 
 An image known only by its URL is downloaded first
