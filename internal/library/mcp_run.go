@@ -211,7 +211,7 @@ func runSpecOf(name string) (runSpec, bool) {
 	if s == nil || !slices.Contains(s.Agents, "codex") || s.Hub == HubDirect {
 		return runSpec{}, false
 	}
-	return specOf(npxDirect(s))
+	return specOf(forSerena(npxDirect(s), "codex"))
 }
 
 type runSession struct {

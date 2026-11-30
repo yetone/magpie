@@ -993,6 +993,13 @@ func InstallServer(id string, values map[string]string, agents []string) (*Resul
 	s.Args = slices.Clone(s.Args)
 	s.Env, s.Headers = maps.Clone(s.Env), maps.Clone(s.Headers)
 	selfCommand(&s)
+	// Serena reads its project from the folder it is started in
+	// (--project-from-cwd) and is told its client (mcp_serena.go): each
+	// agent starts its own, as the router's one, started from home for
+	// every agent, would have neither
+	if serenaAt(&s) >= 0 {
+		s.Hub = HubDirect
+	}
 	for _, in := range m.Inputs {
 		v := strings.TrimSpace(values[in.Key])
 		if v == "" {

@@ -158,7 +158,14 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail func(
 				continue
 			}
 			if !slices.ContainsFunc(want[rel], func(x *Server) bool { return x.Name == s.Name }) {
-				want[rel] = append(want[rel], through(s, gateway.URL()))
+				// every agent reading this file is given the one line
+				var readers []string
+				for _, o := range p.Servers[name] {
+					if r, _ := p.mcpRel(o); r == rel {
+						readers = append(readers, o)
+					}
+				}
+				want[rel] = append(want[rel], forSerena(through(s, gateway.URL()), readers...))
 			}
 		}
 	}

@@ -134,7 +134,9 @@ func TestInstalledMarketLineHealed(t *testing.T) {
 	if err := toml.Unmarshal([]byte(read(t, filepath.Join(h, ".codex", "config.toml"))), &c); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Servers["serena"]; got.Command != "uvx" || !slices.Equal(got.Args, want) || got.Env["A"] != "b" {
+	// Codex is told it is Codex (mcp_serena.go); library.json keeps the line
+	codex := []string{"-p", "3.13", "serena-agent", "start-mcp-server", "--project-from-cwd", "--context", "codex"}
+	if got := c.Servers["serena"]; got.Command != "uvx" || !slices.Equal(got.Args, codex) || got.Env["A"] != "b" {
 		t.Errorf("Codex starts serena as %+v", got)
 	}
 	if got := c.Servers["mine"]; !slices.Equal(got.Args, []string{"serena-agent", "start-mcp-server", "--context", "codex"}) {
