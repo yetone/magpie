@@ -570,6 +570,23 @@ func TestUpdateWithBunBridgesSOCKS(t *testing.T) {
 	}
 }
 
+// An agent's CLI updated by npm or pnpm is told the npm registry in use
+// (plugin.NPMEnv), as magpie's plugin installs are: a
+// network that blocks registry.npmjs.org reaches npm only through the
+// registry set on the Plugins page (#8233). bun and Homebrew are not.
+func TestUpdateWithNpmTakesTheRegistryInUse(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	was := npmEnv
+	npmEnv = func(env []string) []string { return append(env, "npm_config_registry=https://npm.corp.example/") }
+	t.Cleanup(func() { npmEnv = was })
+	for via, want := range map[string]bool{"npm": true, "pnpm": true, "bun": false, "brew": false} {
+		got := slices.Contains(updateEnv(&updater{via: via, cmd: []string{via, "x"}}), "npm_config_registry=https://npm.corp.example/")
+		if got != want {
+			t.Errorf("%s told the registry: %v, want %v", via, got, want)
+		}
+	}
+}
+
 // Grok Build from xAI's installer (xiaoxiaofeixz on Discord: Grok at
 // C:\Users\<user>\.grok\bin\grok.exe showed no newest version and no
 // update): install.sh's ~/.grok/bin/grok links to

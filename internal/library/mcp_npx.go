@@ -16,16 +16,20 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -166,7 +170,7 @@ func npxDirect(s *Server) *Server {
 	dir := npxDir(r.spec)
 	bin := npxBin(dir, r.name)
 	if bin == "" || !r.pinned() && npxStale(dir) {
-		npxStart(r, s.Command, dir, bin == "")
+		npxStart(r, s.Command, dir, bin == "", npmVars(s))
 	}
 	if bin == "" {
 		return s
@@ -176,6 +180,29 @@ func npxDirect(s *Server) *Server {
 	c.Args = append([]string{bin}, r.args...)
 	return &c
 }
+
+// npmVars are the server's own npm settings (npm_config_registry and
+// the like, in any case), its variables put in: what npx would have read
+// of them, which its install keeps (#8233); none when one is set
+// nowhere.
+func npmVars(s *Server) map[string]string {
+	own := map[string]string{}
+	for k, v := range s.Env {
+		if npmVar(k) {
+			own[k] = v
+		}
+	}
+	if len(own) == 0 {
+		return nil
+	}
+	got, unset := expandAll(own)
+	if len(unset) > 0 {
+		return nil
+	}
+	return got
+}
+
+func npmVar(k string) bool { return len(k) > 11 && strings.EqualFold(k[:11], "npm_config_") }
 
 // npxStale says the install is a day old.
 func npxStale(dir string) bool {
@@ -192,7 +219,7 @@ var npxQueue struct {
 // npxStart installs the spec in the background, once at a time; new says
 // nothing is installed yet, and the agents are synced again once it is.
 // A failed install is tried again after an hour.
-func npxStart(r npxRun, npx, dir string, new bool) {
+func npxStart(r npxRun, npx, dir string, new bool, own map[string]string) {
 	npxQueue.Lock()
 	if npxQueue.busy == nil {
 		npxQueue.busy, npxQueue.failed = map[string]bool{}, map[string]time.Time{}
@@ -204,7 +231,7 @@ func npxStart(r npxRun, npx, dir string, new bool) {
 	npxQueue.busy[dir] = true
 	npxQueue.Unlock()
 	go func() {
-		err := npxInstall(r.spec, npx, dir)
+		err := npxInstall(r.spec, npx, dir, own)
 		npxQueue.Lock()
 		delete(npxQueue.busy, dir)
 		if err != nil {
@@ -221,22 +248,12 @@ func npxStart(r npxRun, npx, dir string, new bool) {
 	}()
 }
 
-// npxInstall installs spec in dir with the npm beside npx; nil in every
-// test binary (testsLeaveTheMachine), which never reaches the registry.
+// npxInstall installs spec in dir with the npm beside npx, the server's
+// own npm settings (npmVars) over magpie's; nil in every test binary
+// (testsLeaveTheMachine), which never reaches the registry.
 var npxInstall = realInstall
 
-func realInstall(spec, npx, dir string) error {
-	npm := "npm"
-	if strings.ContainsAny(npx, `/\`) {
-		npm = filepath.Join(filepath.Dir(npx), "npm")
-		if runtime.GOOS == "windows" {
-			npm += ".cmd"
-		}
-	} else if _, err := exec.LookPath(npm); err != nil {
-		if p := proc.FindTool(npm); p != "" {
-			npm = p
-		}
-	}
+func realInstall(spec, npx, dir string, own map[string]string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -249,12 +266,103 @@ func realInstall(spec, npx, dir string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	cmd := proc.CommandContext(ctx, npm, "install", "--prefix", dir, "--no-save", "--no-package-lock", "--no-audit", "--no-fund", "--loglevel=error", spec)
-	cmd.Dir = dir
+	cmd := installCmd(ctx, spec, npx, dir, own)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return &npmError{err, strings.TrimSpace(string(out))}
 	}
 	return os.WriteFile(filepath.Join(dir, ".installed"), []byte(spec+"\n"), 0o644)
+}
+
+// installCmd is the npm install of spec in dir. It goes as magpie's
+// downloads of plugins do (moooyo's #8233, a network that reaches npm
+// only through a registry of its own): through plugin downloads' proxy,
+// else magpie's, else the system's (netproxy.EnvDownloads), and from the
+// registry in use (plugin.NPMEnv). The server's own npm settings are laid
+// over both, as npx would have read them.
+func installCmd(ctx context.Context, spec, npx, dir string, own map[string]string) *exec.Cmd {
+	npm := "npm"
+	if strings.ContainsAny(npx, `/\`) {
+		npm = filepath.Join(filepath.Dir(npx), "npm")
+		if runtime.GOOS == "windows" {
+			npm += ".cmd"
+		}
+	} else if _, err := exec.LookPath(npm); err != nil {
+		if p := proc.FindTool(npm); p != "" {
+			npm = p
+		}
+	}
+	cmd := proc.CommandContext(ctx, npm, "install", "--prefix", dir, "--no-save", "--no-package-lock", "--no-audit", "--no-fund", "--loglevel=error", spec)
+	cmd.Dir = dir
+	cmd.Env = withVars(plugin.NPMEnv(netproxy.EnvDownloads(os.Environ())), own)
+	return cmd
+}
+
+// npxEnv is env for a server magpie starts itself (its check, the hub)
+// by npx or npm, which fetch its package: told the registry in use, as
+// its install is (plugin.NPMEnv), unless the server names one of its own
+// (#8233). Its proxy stays env's, as the server's own requests take it.
+func npxEnv(command string, env []string, own map[string]string) []string {
+	if p := progName(command); p != "npx" && p != "npm" {
+		return env
+	}
+	for k := range own {
+		if strings.EqualFold(k, "npm_config_registry") {
+			return env
+		}
+	}
+	return plugin.NPMEnv(env)
+}
+
+// withVars is env with each of vars set, in place of what env had under
+// that name in any case (npm reads npm_config_* in any case, and two
+// spellings of one would leave it to npm which is taken).
+func withVars(env []string, vars map[string]string) []string {
+	if len(vars) == 0 {
+		return env
+	}
+	set := map[string]bool{}
+	for k := range vars {
+		set[strings.ToLower(k)] = true
+	}
+	out := make([]string, 0, len(env)+len(vars))
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); !set[strings.ToLower(k)] {
+			out = append(out, kv)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(vars)) {
+		out = append(out, k+"="+vars[k])
+	}
+	return out
+}
+
+// npmOver is what an npm install run through runInstaller, which starts
+// from magpie's environment, is given over it: the npm registry in use
+// and plugin downloads' proxy, as installCmd's npm has them (#8233).
+// What base has and those take out is emptied first (npm passes over an
+// empty npm_config_*, and an empty proxy is none), then what they set, so
+// the last of a name wins where names are one in any case (Windows).
+func npmOver(base []string) []string {
+	want := plugin.NPMEnv(netproxy.EnvDownloads(base))
+	keys, kvs := map[string]bool{}, map[string]bool{}
+	for _, kv := range want {
+		k, _, _ := strings.Cut(kv, "=")
+		keys[k], kvs[kv] = true, true
+	}
+	var gone, set []string
+	had := map[string]bool{}
+	for _, kv := range base {
+		had[kv] = true
+		if k, _, _ := strings.Cut(kv, "="); k != "" && !keys[k] {
+			gone = append(gone, k+"=")
+		}
+	}
+	for _, kv := range want {
+		if !had[kv] {
+			set = append(set, kv)
+		}
+	}
+	return append(gone, set...)
 }
 
 type npmError struct {

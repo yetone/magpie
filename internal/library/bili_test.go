@@ -15,8 +15,10 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -343,6 +345,45 @@ printf '#!/bin/sh\necho "0.1.213 (x)"\n' > "$HOME/.local/bin/bili"
 	}
 	if v.Path != filepath.Join(h, ".local", "bin", "bili") || v.Version != "0.1.213" {
 		t.Fatalf("path %q, version %q", v.Path, v.Version)
+	}
+}
+
+// billion-context's npm install takes the npm registry in use and plugin
+// downloads' proxy, as every npm magpie runs does (moooyo's #8233: a
+// network that blocks registry.npmjs.org): it ran in magpie's environment
+// alone. A registry spelt otherwise in that environment is emptied, not
+// left for npm to choose between.
+func TestBiliInstallTakesTheRegistryInUse(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake npm is a shell script")
+	}
+	h := sandbox(t)
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "npm_config_registry"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("NPM_CONFIG_REGISTRY", "https://env.example/")
+	if _, err := plugin.SetRegistry("https://npm.corp.example/"); err != nil {
+		t.Fatal(err)
+	}
+	s := settings.Load()
+	s.Proxy = "http://127.0.0.1:8899"
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	defer proc.Forget()
+	seen := filepath.Join(h, "seen")
+	testenv.Program(t, filepath.Join(h, "bin", "npm"), `#!/bin/sh
+echo "$npm_config_registry|$NPM_CONFIG_REGISTRY|$HTTPS_PROXY" > `+seen+`
+/bin/mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\necho "0.1.213 (x)"\n' > "$HOME/.local/bin/bili"
+/bin/chmod +x "$HOME/.local/bin/bili"
+`)
+	proc.Forget()
+	if _, err := InstallBili(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(read(t, seen)); got != "https://npm.corp.example/||http://127.0.0.1:8899" {
+		t.Fatalf("npm saw registry|REGISTRY|proxy %q", got)
 	}
 }
 

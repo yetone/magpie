@@ -818,7 +818,8 @@ func InstallBili() (*BiliView, error) {
 	if c == nil {
 		return nil, fmt.Errorf("npm isn't installed — install Node.js first, or see %s", BiliURL)
 	}
-	out, err := runPlain(c, 5*time.Minute)
+	// with the npm registry in use and plugin downloads' proxy (#8233)
+	out, err := runPlain(c, 5*time.Minute, npmOver(os.Environ())...)
 	if err != nil {
 		return nil, err
 	}

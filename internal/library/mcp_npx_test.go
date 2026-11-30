@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -8,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // The npx lines read as a package and its arguments, and those left to npx.
@@ -52,7 +56,7 @@ func TestNpxServerRunsByNode(t *testing.T) {
 	cfg := filepath.Join(h, ".codex/config.toml")
 	installs := make(chan string, 4)
 	release := make(chan struct{})
-	npxInstall = func(spec, npx, dir string) error {
+	npxInstall = func(spec, npx, dir string, _ map[string]string) error {
 		installs <- spec
 		<-release
 		pkg := filepath.Join(dir, "node_modules", "@acme", "mcp")
@@ -173,4 +177,67 @@ func TestTestsLeaveTheMachineAlone(t *testing.T) {
 	if reflect.ValueOf(ending).Pointer() == reflect.ValueOf(endDropped).Pointer() {
 		t.Error("ending is endDropped in a test binary: a test taking a server out ends the machine's processes of it")
 	}
+}
+
+// The npm install of an npx server's package takes the registry in use
+// and plugin downloads' proxy, as magpie's plugin installs do (moooyo's
+// #8233: a network that blocks registry.npmjs.org, with a registry set on
+// the Plugins page): it ran in magpie's environment alone, so npm asked
+// registry.npmjs.org, and went direct past magpie's proxy. The server's
+// own npm settings are laid over both, as npx reads them, and nothing
+// else of its variables is given to npm. A server magpie starts itself
+// by npx (its check, the hub) is told the registry too, unless it names
+// one of its own.
+func TestNpxInstallTakesTheRegistryInUse(t *testing.T) {
+	sandbox(t)
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NPM_CONFIG_REGISTRY", "npm_config_registry"} {
+		t.Setenv(k, "")
+	}
+	if _, err := plugin.SetRegistry("https://npm.corp.example/"); err != nil {
+		t.Fatal(err)
+	}
+	set := func(proxy, pluginProxy string) {
+		s := settings.Load()
+		s.Proxy, s.PluginProxy = proxy, pluginProxy
+		if err := settings.Save(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vals := func(env []string, name string) (out []string) {
+		for _, kv := range env {
+			if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, name) && v != "" {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	want := func(env []string, name string, w ...string) {
+		t.Helper()
+		if got := vals(env, name); !slices.Equal(got, w) {
+			t.Fatalf("%s = %q, want %q", name, got, w)
+		}
+	}
+	dir := t.TempDir()
+	set("http://127.0.0.1:8899", "")
+	cmd := installCmd(context.Background(), "@acme/mcp@1.0.0", "npx", dir, nil)
+	if a := cmd.Args; a[len(a)-1] != "@acme/mcp@1.0.0" || !slices.Contains(a, "--prefix") || cmd.Dir != dir {
+		t.Fatalf("npm runs %q in %s", a, cmd.Dir)
+	}
+	want(cmd.Env, "npm_config_registry", "https://npm.corp.example/")
+	want(cmd.Env, "HTTPS_PROXY", "http://127.0.0.1:8899", "http://127.0.0.1:8899")
+	set("http://127.0.0.1:8899", "http://127.0.0.1:7788")
+	want(installCmd(context.Background(), "a", "npx", dir, nil).Env, "HTTPS_PROXY", "http://127.0.0.1:7788", "http://127.0.0.1:7788")
+
+	srv := &Server{Transport: "stdio", Command: "npx", Args: []string{"-y", "a"}, Env: map[string]string{"NPM_CONFIG_REGISTRY": "https://own.example/", "API_KEY": "secret"}}
+	cmd = installCmd(context.Background(), "a", "npx", dir, npmVars(srv))
+	want(cmd.Env, "npm_config_registry", "https://own.example/")
+	if slices.Contains(cmd.Env, "API_KEY=secret") {
+		t.Fatal("the server's own variables are given to npm")
+	}
+
+	base := []string{"PATH=/bin"}
+	want(npxEnv("npx", base, nil), "npm_config_registry", "https://npm.corp.example/")
+	want(npxEnv(`C:\Program Files\nodejs\npx.cmd`, base, nil), "npm_config_registry", "https://npm.corp.example/")
+	want(npxEnv("node", base, nil), "npm_config_registry")
+	want(npxEnv("npx", base, map[string]string{"npm_config_registry": "https://own.example/"}), "npm_config_registry")
 }

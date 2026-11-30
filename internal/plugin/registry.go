@@ -179,6 +179,56 @@ func registryEnv(env []string) []string {
 	return []string{"BUN_CONFIG_REGISTRY=" + r.URL + "/", "NPM_CONFIG_REGISTRY=" + r.URL + "/"}
 }
 
+// NPMEnv is env for an npm, npx or pnpm magpie starts to fetch
+// packages other than plugins (an MCP server's package, an agent's CLI),
+// with npm_config_registry the registry in use where npm wouldn't find it
+// itself (moooyo's #8233: a network that blocks registry.npmjs.org, and
+// the registry set on the Plugins page): the one set in magpie, over
+// env's own; the login shell's; a bunfig's or the plugins folder's
+// .npmrc; npmmirror with the 「国内镜像」 switch on. A registry env or
+// ~/.npmrc names is npm's to read, and one env names already is never put
+// under another. Only the default registry is told: an .npmrc's
+// @scope:registry and its tokens stay npm's own.
+func NPMEnv(env []string) []string {
+	r := Registry()
+	if !npmTold(r, env) {
+		return env
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); !strings.EqualFold(k, "npm_config_registry") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "npm_config_registry="+r.URL+"/")
+}
+
+// npmTold says npm, started in env, is to be told r: npm reads the
+// npm_config_registry of env (in any case) and ~/.npmrc itself, and
+// nothing else Registry reads.
+func npmTold(r RegistryInUse, env []string) bool {
+	switch r.From {
+	case FromDefault:
+		return false
+	case FromMagpie:
+		return true
+	case FromEnv:
+		if !strings.EqualFold(r.Var, "BUN_CONFIG_REGISTRY") {
+			return false
+		}
+	case FromNPMRC:
+		if home, err := os.UserHomeDir(); err == nil && home != "" && filepath.Clean(r.Path) == filepath.Join(home, ".npmrc") {
+			return false
+		}
+	}
+	for _, kv := range env {
+		if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, "npm_config_registry") && strings.TrimSpace(v) != "" {
+			return false
+		}
+	}
+	return true
+}
+
 // npmrc is what an .npmrc says of registries: the default one, each
 // scope's, and the tokens it keeps for each, by npm's "nerf dart"
 // (//host/path/).

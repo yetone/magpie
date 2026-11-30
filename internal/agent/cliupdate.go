@@ -34,6 +34,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/source"
@@ -1103,13 +1104,21 @@ var runUpdate = func(ctx context.Context, u *updater) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
+// npmEnv is env with the npm registry in use told to npm where it
+// wouldn't find it itself; a var for tests.
+var npmEnv = plugin.NPMEnv
+
 // updateEnv is the environment an update runs in: the proxy magpie's own
 // requests take (a SOCKS5 one bridged for bun, which can't use it: #1409),
-// and u's PATH first.
+// npm's and pnpm's registry the one in use (npmEnv, #8233), and u's PATH
+// first.
 func updateEnv(u *updater) []string {
 	env := netproxy.Env(os.Environ())
-	if u.via == "bun" {
+	switch u.via {
+	case "bun":
 		env = netproxy.EnvForBun(env)
+	case "npm", "pnpm":
+		env = npmEnv(env)
 	}
 	if u.path != "" {
 		for i, kv := range env {

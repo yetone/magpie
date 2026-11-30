@@ -685,6 +685,9 @@ func startServer(ctx context.Context, s *Server, distro, dir string) (tree *proc
 	if found != "" {
 		cmd.Env = withPath(cmd.Env, found)
 	}
+	if distro == "" {
+		cmd.Env = npxEnv(command, cmd.Env, env)
+	}
 	var names []string
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
