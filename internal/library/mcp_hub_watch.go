@@ -6,9 +6,10 @@ package library
 // router's first list for good).
 //
 //   - The hub's Version changes with library.json and whenever a server's
-//     tools are listed other than before (hubListsChanged); the gateway
-//     tells each client holding the hub's event stream (gateway.hubEvents),
-//     which lists its tools again.
+//     tools are listed other than before (hubGen, counted before the new
+//     list is given out, so no reader has it under the old Version); the
+//     gateway tells each client holding the hub's event stream
+//     (gateway.hubEvents), which lists its tools again.
 //   - A server that is another magpie's router (isRouter) is held to by
 //     that router's event stream (watch): told its tools changed, it is
 //     listed again at once, and this hub's own clients are told when the
@@ -38,12 +39,6 @@ import (
 // hubGen counts the lists of the hub's servers that came out other than
 // they were before.
 var hubGen atomic.Int64
-
-// hubListsChanged is that a server's tools were listed other than before.
-func hubListsChanged() {
-	hubGen.Add(1)
-	gateway.HubChanged()
-}
 
 // Version is library.json as it is, and hubGen: what the hub gives
 // anyone changes with one of them.
