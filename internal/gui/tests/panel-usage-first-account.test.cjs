@@ -58,7 +58,7 @@ function server(lang, w, log) {
     // Codex is connected, so the Agents tab has no account line to load the list for
     if (url.pathname === "/api/state") return json({ agents: [{ id: "codex", name: "Codex", icon: "generic", path: "/fixture/codex", source: "chatgpt", wired: true, fields: [] }], profiles: [], settings });
     if (url.pathname === "/api/agents/cli" && req.method() === "GET") return json({ agents: {}, pending: false });
-    if (url.pathname === "/api/agents/install") return json([]);
+    if (url.pathname === "/api/agents/install") return json({ agents: [], packageManager: "npm" });
     if (url.pathname === "/api/usage/quotas") return json(quotas());
     if (url.pathname === "/api/usage/quotas/history") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });

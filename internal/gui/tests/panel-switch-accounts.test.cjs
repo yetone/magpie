@@ -49,7 +49,7 @@ function server(lang, w, log) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: agents(!!w.wired), profiles: [], settings: { lang, theme: "light", guideHidden: true } });
     if (url.pathname === "/api/agents/cli" && req.method() === "GET") return json({ agents: {}, pending: false });
-    if (url.pathname === "/api/agents/install") return json([]);
+    if (url.pathname === "/api/agents/install") return json({ agents: [], packageManager: "npm" });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
