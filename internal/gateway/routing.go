@@ -3097,7 +3097,9 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		}
 	}
 	if st.ByWindow {
-		// as roomy reads it: the provider's own, else the catalog's
+		// the window: the provider's own, else the catalog's (windowIn);
+		// roomy has already left out those that can't take the request
+		// at all (roomIn: a ChatGPT account takes up to its list's max)
 		served := sync.OnceValue(provider.Served)
 		wg.window = map[string]int{}
 		for i, c := range cs {
