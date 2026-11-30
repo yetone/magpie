@@ -152,6 +152,10 @@ type Session struct {
 	// Subagents are the conversations its agent started inside it, each
 	// read with SubagentTranscript (subagents.go)
 	Subagents []Subagent `json:"subagents,omitempty"`
+	// Whole is the session summed with its subagents that are sessions of
+	// their own (Codex's threads), set by a listing on one that has some
+	// (whole.go). Tokens, Cost and Models above stay the session's own.
+	Whole *Whole `json:"whole,omitempty"`
 	// WSL is the WSL distro the session ran in, its files read through
 	// \\wsl.localhost (see wsl.go); "" for this computer's own
 	WSL string `json:"wsl,omitempty"`
@@ -2132,6 +2136,9 @@ func ListUnless(limit, made int) (out []Session, now int, same bool) {
 			aliasSession(&out[i], alias)
 		}
 	}
+	// summed after the aliases, so the whole's models are named as the
+	// sessions' are
+	rollUpSessions(out)
 	return out, now, same
 }
 

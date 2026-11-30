@@ -254,10 +254,12 @@ func sessListLines(list []sessions.Session, agents []*agent.Agent, rng int, mode
 	rows := make([]row, len(list))
 	var wn, ww, wf, wt int
 	for i, s := range list {
+		// the whole conversation, its subagents' own sessions with it
+		all := s.Conversation()
 		c := sFaint.Render("—")
-		if s.Cost > 0 {
-			c = sOK.Render(fmtCost(usage.Totals{Cost: s.Cost, Unpriced: s.Unpriced}))
-		} else if s.Spent() > 0 {
+		if all.Cost > 0 {
+			c = sOK.Render(fmtCost(usage.Totals{Cost: all.Cost, Unpriced: all.Unpriced}))
+		} else if all.Spent() > 0 {
 			c = sFaint.Render(tr("no price"))
 		}
 		where := filepath.Base(s.Cwd)
@@ -268,7 +270,7 @@ func sessListLines(list []sessions.Session, agents []*agent.Agent, rng int, mode
 		if title == "" {
 			title = tr("(untitled)")
 		}
-		rows[i] = row{sessAgo(s.Last, now), cmp.Or(names[s.Agent], s.Agent), trunc(where, 24), fmtTokens(s.Spent()), c, title}
+		rows[i] = row{sessAgo(s.Last, now), cmp.Or(names[s.Agent], s.Agent), trunc(where, 24), fmtTokens(all.Spent()), c, title}
 		wn, ww, wf, wt = max(wn, lipgloss.Width(rows[i].when)), max(ww, lipgloss.Width(rows[i].who)), max(wf, lipgloss.Width(rows[i].where)), max(wt, lipgloss.Width(rows[i].tokens))
 	}
 	visible := max(3, height-11) // the header, the bar, the arrows, the command and the footer around them

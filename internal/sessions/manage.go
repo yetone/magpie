@@ -196,6 +196,7 @@ func ListAgent(agent string) []Managed {
 	defer useDBs()()
 	out := listAgent(agent, allFiles())
 	aliasManaged(out, alias)
+	rollUpManaged(out)
 	return out
 }
 
@@ -244,6 +245,7 @@ func Manage(native map[string]bool, pick func([]AgentCount, map[string]map[strin
 	if v.Agent != "" {
 		v.Sessions = listAgentWith(v.Agent, all, true)
 		aliasManaged(v.Sessions, alias)
+		rollUpManaged(v.Sessions)
 	}
 	return v
 }
