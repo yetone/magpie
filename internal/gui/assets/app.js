@@ -19546,10 +19546,9 @@ function drawLedRank(box, l, split, metric, picked, choose, compact) {
     if (x.icon && split !== "model") l1.append(icon(x.icon));
     // a model at a provider is its model, then " · provider": the model is
     // what the row keeps whole, the provider is cut first
-    const name = t(x.name || x.id || "—"), cut = split == "modelAt" ? name.indexOf(" · ") : -1;
-    const nm = el("span", "rk-nm", el("span", "rk-m", cut > 0 ? name.slice(0, cut) : name));
-    if (cut > 0) nm.append(el("span", "rk-at", name.slice(cut)));
-    nm.title = t(x.name || x.id || "");
+    const name = t(x.name || x.id || "—"), nm = el("span", "rk-nm");
+    nm.append(...(split == "modelAt" ? name.split(/(?= · )/) : [name]).map((s, i) => el("span", i && "rk-at", s)));
+    nm.title = x.name || x.id ? name : "";
     // by speed, only the speed beside the name: its count, and the other
     // speed, go on the line of figures, or a narrow ranking cut the model's
     // name to "claud…" (tmr11235 on X)
