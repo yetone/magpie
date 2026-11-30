@@ -149,7 +149,16 @@ func scanCount(t *testing.T) *atomic.Int32 {
 func echoVendor(t *testing.T, id string, got *[]byte) provider.Provider {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		*got, _ = io.ReadAll(r.Body)
-		ph := regexp.MustCompile(`\{\{[A-Z_]+_[a-z0-9]+\}\}`).Find(*got)
+		// the first value masking wrote, past the placeholder note's
+		// example, which a masked request may carry ahead of the user's
+		// text (9634dfeec)
+		var ph []byte
+		for _, m := range regexp.MustCompile(`\{\{[A-Z_]+_[a-z0-9]+\}\}`).FindAll(*got, -1) {
+			if !strings.Contains(placeholderNote, string(m)) {
+				ph = m
+				break
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"m9","content":[{"type":"text","text":"echo `+string(ph)+`"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":1}}`)
 	}))
