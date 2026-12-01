@@ -358,6 +358,11 @@ func Run(version string, showMain bool, link string) error {
 	if devRole() == "backend" {
 		return devBackend(func(w Windows) http.Handler { return Handler(w, startBackend()) })
 	}
+	// Windows: a magpie running as administrator can't be reached from a
+	// launch that isn't, so this one says so instead of ending unseen.
+	if stopBesideElevated() {
+		return nil
+	}
 	// Windows: the app opened from Downloads (or the Desktop, or a zip)
 	// opens the copy installed in the user's programs folder, putting
 	// itself there first, and Open at login opens that one from now on.
