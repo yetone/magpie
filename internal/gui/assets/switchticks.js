@@ -52,12 +52,31 @@ function agyAutoSwitch(p) {
   // a switch it waits to make: agy or the app runs on the spent account
   // (provider.AgyWaiting), so the switch that hasn't come is no mystery
   const w = p.agyWait;
-  if (w) box.append(el("div", "as-wait", t(w.app || w.pids?.length
+  // the user's own pick that what runs held back (provider.AgyPick)
+  if (w?.picked) box.append(el("div", "as-wait", agyPickSaid(w)));
+  else if (w) box.append(el("div", "as-wait", t(w.app || w.pids?.length
     ? "{from} has used its allowance. magpie signs agy in to {to} once agy and the Antigravity app have quit"
     : "{from} has used its allowance. magpie signs agy in to {to} when the Antigravity CLI plugin's agy has ended, within ten minutes", w)));
   sw.onclick = () => { sw.disabled = true; accountAction("provider/autoswitch", { id: p.id, autoSwitch: !on }, t("Saved")); };
   return box;
 }
+
+// agyPickSaid is a pick of agy's account that something running held
+// back, in the reader's language: made around the idle Antigravity app,
+// quit and opened again, or what it waits for (provider.AgyPick, and
+// provider.AgyWait's picked one)
+window.agyPickSaid = function (k) {
+  const v = { user: k.to, pids: (k.pids || []).join(", "), plugin: (k.plugin || []).join(", ") };
+  if (k.restarted) return t(k.reopened
+    ? "agy is now signed in as {user}. The Antigravity app was idle, so magpie quit it and opened it again on this account"
+    : "agy is now signed in as {user}. magpie quit the Antigravity app, which was idle, but it didn't open again: open it yourself", v);
+  const wait = t(k.stillOpen ? "The Antigravity app is still open; it may be asking something in its window. magpie signs agy in to {user} once it has quit"
+    : k.turn ? "A turn is under way in agy or the Antigravity app. magpie signs agy in to {user} once it has finished"
+    : k.pids?.length ? "agy (pid {pids}) is running on its account. magpie signs agy in to {user} once it has quit"
+    : k.plugin?.length ? "The Antigravity CLI plugin's agy (pid {plugin}) is still on agy's account. magpie signs agy in to {user} once it has ended, within ten minutes"
+    : "The Antigravity app is running on agy's account. magpie signs agy in to {user} once it has quit", v);
+  return k.app && k.quits && !k.stillOpen ? wait + " " + t("Then, once it is idle, the Antigravity app is quit and opened again on this account.") : wait;
+};
 
 // a pick from agy's switch with Only switch off: it turns on first, asked,
 // since magpie then serves no requests on these accounts

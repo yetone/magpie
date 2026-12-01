@@ -311,12 +311,16 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 }
 
 // agyPending is the switch a running agy holds back: from the account
-// it is on to the one it goes to, zero for none.
+// it is on to the one it goes to, zero for none. picked says the user
+// picked it (agy_pick.go), through agent, rather than magpie.
 var agyPending struct {
 	sync.Mutex
 	from, to string
+	agent    string
+	picked   bool
 	said     bool       // its wait was logged
 	running  AgyRunning // what it waits for
+	turn     bool       // and a turn under way
 	whyNot   string     // why no switch is made, as last logged
 }
 
@@ -324,21 +328,27 @@ var agyPending struct {
 // Antigravity app holds back: from the account agy is on, which is spent,
 // to the next with room, once what runs has quit. The editor and agy's
 // Agents rows say it, so a switch that hasn't come is not a mystery.
+// Picked is the user's own pick held for later (agy_pick.go), Turn a
+// turn under way that holds it too, Quits that magpie quits and reopens
+// the idle Antigravity app for it.
 type AgyWait struct {
 	From   string `json:"from"`
 	To     string `json:"to"`
 	App    bool   `json:"app,omitempty"`
 	PIDs   []int  `json:"pids,omitempty"`
 	Plugin []int  `json:"plugin,omitempty"`
+	Picked bool   `json:"picked,omitempty"`
+	Turn   bool   `json:"turn,omitempty"`
+	Quits  bool   `json:"quits,omitempty"`
 }
 
 // AgyWaiting is the switch waiting now, nil for none, or once Switch
-// automatically is off.
+// automatically is off for one magpie makes by itself.
 func AgyWaiting() *AgyWait {
 	agyPending.Lock()
-	w := AgyWait{From: agyPending.from, To: agyPending.to, App: agyPending.running.App, PIDs: slices.Clone(agyPending.running.PIDs), Plugin: slices.Clone(agyPending.running.Plugin)}
+	w := AgyWait{From: agyPending.from, To: agyPending.to, App: agyPending.running.App, PIDs: slices.Clone(agyPending.running.PIDs), Plugin: slices.Clone(agyPending.running.Plugin), Picked: agyPending.picked, Turn: agyPending.turn, Quits: AgyAppQuit != nil}
 	agyPending.Unlock()
-	if w.To == "" || !agyAutoSwitching() {
+	if w.To == "" || !w.Picked && !agyAutoSwitching() {
 		return nil
 	}
 	return &w
@@ -350,14 +360,17 @@ func AgyWaiting() *AgyWait {
 // stayed. waiting says a switch is due and held back by a running agy or
 // Antigravity app.
 func SwitchAgyWhenSpent(ctx context.Context) (to string, waiting bool, err error) {
+	if agyPickWaiting() { // the user's own pick goes first (retryAgyPick)
+		return "", true, nil
+	}
 	from, to, ok, why := nextAgyLogin(ctx)
 	agyPending.Lock()
 	if why != "" && why != agyPending.whyNot {
 		log.Printf("agy: not switched by itself: %s", why)
 	}
 	agyPending.whyNot = why
-	if !ok {
-		agyPending.from, agyPending.to, agyPending.said, agyPending.running = "", "", false, AgyRunning{}
+	if !ok && !agyPending.picked {
+		agyPending.from, agyPending.to, agyPending.said, agyPending.running, agyPending.turn = "", "", false, AgyRunning{}, false
 	}
 	agyPending.Unlock()
 	if !ok {
@@ -370,18 +383,29 @@ func SwitchAgyWhenSpent(ctx context.Context) (to string, waiting bool, err error
 // on agy's sign-in: then it is kept as pending, for the next look.
 func switchAgyWhenFree(ctx context.Context, from, to string) (string, bool, error) {
 	err := switchLoginBy(agyCLIID, to, true)
-	var busy *AgyRunning
-	if errors.As(err, &busy) {
+	// a turn under way holds it back as what runs does: made at a later
+	// look, not logged as a failure at each one
+	if busy, turn, ok := agyBusy(err); ok {
 		agyPending.Lock()
 		defer agyPending.Unlock()
-		if !agyPending.said || !strings.EqualFold(agyPending.to, to) {
-			log.Printf("agy: %s has used its allowance; the switch to %s is put off until %s has quit: while it runs it keeps %s's sign-in and writes it back over a switch", from, to, strings.Join(busy.names(), ", "), from)
+		if agyPending.picked { // the user picked meanwhile: theirs stays
+			return "", true, nil
 		}
-		agyPending.from, agyPending.to, agyPending.said, agyPending.running = from, to, true, *busy
+		var r AgyRunning
+		what := "the turn under way has finished"
+		if busy != nil {
+			r, what = *busy, strings.Join(busy.names(), ", ")+" has quit"
+		}
+		if !agyPending.said || !strings.EqualFold(agyPending.to, to) {
+			log.Printf("agy: %s has used its allowance; the switch to %s is put off until %s: while it runs it keeps %s's sign-in and writes it back over a switch", from, to, what, from)
+		}
+		agyPending.from, agyPending.to, agyPending.said, agyPending.running, agyPending.turn = from, to, true, r, turn
 		return "", true, nil
 	}
 	agyPending.Lock()
-	agyPending.from, agyPending.to, agyPending.said, agyPending.running = "", "", false, AgyRunning{}
+	if !agyPending.picked {
+		agyPending.from, agyPending.to, agyPending.said, agyPending.running, agyPending.turn = "", "", false, AgyRunning{}, false
+	}
 	agyPending.Unlock()
 	if err != nil {
 		return "", false, err
@@ -394,8 +418,12 @@ func switchAgyWhenFree(ctx context.Context, from, to string) (string, bool, erro
 // KeepAgyOnAnAccountWithRoom is the look SwitchAgyWhenSpent makes, every
 // loginSwitchEvery, and every agyWaitEvery while a switch waits for agy
 // to end: then only the processes are listed, and the account agy is on
-// is read again at the usual pace.
+// is read again at the usual pace. A pick of the user's held for later
+// (agy_pick.go) is looked at first, at once when it is held (agyWake),
+// then every agyWaitEvery, and magpie's own look waits for it.
 func KeepAgyOnAnAccountWithRoom(ctx context.Context) {
+	agyLoopOn.Add(1)
+	defer agyLoopOn.Add(-1)
 	t := time.NewTimer(firstSignInLook)
 	defer t.Stop()
 	var full time.Time
@@ -404,6 +432,16 @@ func KeepAgyOnAnAccountWithRoom(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-agyWake:
+		}
+		if agyPickWaiting() { // the user's pick, looked at every agyWaitEvery
+			c, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			retryAgyPick(c)
+			cancel()
+			if agyPickWaiting() {
+				t.Reset(agyWaitEvery)
+				continue
+			}
 		}
 		agyPending.Lock()
 		pending := agyPending.to != ""

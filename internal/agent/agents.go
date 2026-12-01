@@ -84,6 +84,11 @@ func init() {
 	provider.CodexAppReopen = codexAppReopen
 	provider.CodexAppCrashed = codexAppCrashed
 	provider.CodexAppRelaunch = codexAppRelaunch
+	// and the idle Antigravity app is quit and opened again around a
+	// switch of agy's account the user picked (agy_app.go)
+	if restartOnMac || restartOnWindows {
+		provider.AgyAppQuit = agyAppQuit
+	}
 	// and what the Codex app holds is read while Codex takes magpie's
 	// models beside its sign-in, Codex switched off in magpie or not
 	// Claude Code's own sign-in is left where the user put it while its

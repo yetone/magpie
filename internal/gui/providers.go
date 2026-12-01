@@ -984,6 +984,10 @@ type providersJSON struct {
 	// Moved is the agents the change moved off models it stopped serving
 	// (agent.Reseat), for the page to say so.
 	Moved []agent.Move `json:"moved,omitempty"`
+	// AgyPick is what became of a pick of agy's account something running
+	// held back: made around the idle Antigravity app, or kept to be made
+	// once it has finished (provider.SwitchLoginHow)
+	AgyPick *provider.AgyPick `json:"agyPick,omitempty"`
 	// Placed names the region of its preset a provider saved was moved to,
 	// its key refused where it was and taken there (MoveToKeyPlace).
 	Placed string `json:"placed,omitempty"`
@@ -3806,11 +3810,14 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		var change func() error
+		// a pick of agy's account that what runs held back
+		var agyPick *provider.AgyPick
 		switch r.PathValue("action") {
 		case "switch":
 			change = func() error {
-				err := provider.SwitchLogin(in.Agent, in.User)
-				if err == nil {
+				pick, err := provider.SwitchLoginHow(in.Agent, in.User)
+				agyPick = pick
+				if err == nil && (pick == nil || !pick.Waiting) {
 					provider.NoteReordered(in.Agent)
 				}
 				return err
@@ -3841,7 +3848,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		agent.SyncCatalogSoon()
 		st := providersState()
 		st.Moved = moved
+		st.AgyPick = agyPick
 		writeJSON(rw, st)
+		st.AgyPick = nil  // this answer's alone
 		keepProviders(st) // as a provider action's: the panel's switch draws it
 	})
 	// whether a Claude subscription's runs are Claude Code's interactive

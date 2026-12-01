@@ -87,8 +87,17 @@ func agyWorld(t *testing.T, ownListed bool) *agyWorldT {
 		forgetAgyOn()
 		agyPending.Lock()
 		agyPending.from, agyPending.to, agyPending.said, agyPending.running, agyPending.whyNot = "", "", false, AgyRunning{}, ""
+		agyPending.agent, agyPending.picked, agyPending.turn = "", false, false
 		agyPending.Unlock()
+		select {
+		case <-agyWake:
+		default:
+		}
 	})
+	// a held pick is looked at by the test (retryAgyPick), as the gateway's
+	// loop does, not by keepAgyPickMade
+	agyLoopOn.Add(1)
+	t.Cleanup(func() { agyLoopOn.Add(-1); stopAgyPickLoop() })
 	agyRunning(t) // nothing runs on agy's sign-in, whatever runs here
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w.google.Add(1)

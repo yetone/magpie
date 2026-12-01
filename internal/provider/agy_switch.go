@@ -36,9 +36,10 @@ import (
 //
 //  1. the keyring is read: a read that fails says nothing of who is in
 //     it, so the switch is refused rather than taken for "no one";
-//  2. a conversation agy or the Antigravity app wrote to in the last
-//     minute is a turn under way: refused, so no turn changes account
-//     half-way;
+//  2. a conversation agy or the Antigravity app is writing a turn to
+//     (agyTurnUnderWay) is a turn under way: refused, so no turn changes
+//     account half-way, and so is anything running on agy's sign-in
+//     (agyQuitFirst);
 //  3. the picked account's sign-in is renewed through Google with its own
 //     refresh token, as the plugin renews it; Google refusing it means
 //     the account is signed out, and refused here;
@@ -52,8 +53,12 @@ import (
 //
 // No device id is touched, and nothing of the old Antigravity IDE (its
 // state.vscdb) is either. The Antigravity app reads the keyring at start,
-// so after a switch its Agents row offers a Restart (AgySwitchedAt); it is
-// never restarted unasked.
+// so after a switch its Agents row offers a Restart (AgySwitchedAt). A
+// switch the user picks that something running holds back is not refused
+// in the GUI but made for them (SwitchLoginHow, agy_pick.go): around the
+// Antigravity app when it alone runs and is idle, quit and opened again,
+// or else once what runs has finished. magpie's own switches (agy_auto.go)
+// never quit the app.
 
 // agyBusyWindow is how recently a conversation written to counts as a
 // turn under way.
@@ -154,12 +159,28 @@ func agyRenew(ctx context.Context, raw string) (string, error) {
 
 // agyTurnUnderWay is a conversation agy (in the user's home, or in one
 // of homes) or the Antigravity app wrote to within agyBusyWindow, "" for
-// none. A folder that can't be read tells nothing either way.
-func agyTurnUnderWay(homes ...string) string {
+// none (agyTurnWithin).
+func agyTurnUnderWay(homes ...string) string { return agyTurnWithin(agyBusyWindow, homes...) }
+
+// agyTurnWithin is a conversation written to within window, "" for none.
+// agy and the app keep each conversation in an SQLite database in WAL
+// mode, so a turn's steps are written to its -wal, which holds them until
+// the last connection closes it: a -wal with something in it, written to
+// within window, is a turn under way. Neither of the others is one. The
+// .db itself is written as the last connection closes (its checkpoint),
+// so it is new right after agy or the app quits; and a read-only open of
+// a database closed that way, magpie's own reading of the conversation
+// for Sessions and Usage among them (OpenReadOnly), makes an empty -wal
+// (and a -shm) where there was none, so an empty one is new each time a
+// conversation is read. Both counted before, and refused a switch as "in
+// the middle of a turn" with agy and the app idle or quit
+// (jimlee0824v2 on X). A folder that can't be read tells nothing either
+// way.
+func agyTurnWithin(window time.Duration, homes ...string) string {
 	if h, err := os.UserHomeDir(); err == nil {
 		homes = append([]string{h}, homes...)
 	}
-	since := time.Now().Add(-agyBusyWindow)
+	since := time.Now().Add(-window)
 	for _, h := range homes {
 		for _, app := range []string{"antigravity", "antigravity-insiders", "antigravity-cli"} {
 			dir := filepath.Join(h, ".gemini", app, "conversations")
@@ -169,16 +190,25 @@ func agyTurnUnderWay(homes ...string) string {
 			}
 			for _, e := range es {
 				n := e.Name()
-				if !strings.HasSuffix(n, ".db") && !strings.HasSuffix(n, ".db-wal") {
+				if !strings.HasSuffix(n, ".db-wal") {
 					continue
 				}
-				if fi, err := e.Info(); err == nil && fi.ModTime().After(since) {
+				if fi, err := e.Info(); err == nil && fi.Size() > 0 && fi.ModTime().After(since) {
 					return filepath.Join(dir, n)
 				}
 			}
 		}
 	}
 	return ""
+}
+
+// AgyTurnError is a switch of agy's sign-in held back by a turn under
+// way (agyTurnUnderWay): File is the conversation written to. The GUI
+// says it in the reader's language (code agy_turn).
+type AgyTurnError struct{ File string }
+
+func (e *AgyTurnError) Error() string {
+	return "agy or the Antigravity app is in the middle of a turn; switch once it has finished"
 }
 
 // agyBackupPath keeps what the keyring held before magpie last switched
@@ -392,7 +422,11 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 		if want := firstNonEmpty(email, user); on != "" && !strings.EqualFold(on, want) {
 			return fmt.Errorf("agy is signed in to %s, not %s: it was signed in outside magpie, which kept no sign-in of %s to give it; sign in to %s again (magpie accounts add antigravity); nothing was changed", on, want, want, want)
 		}
-		return switchSideLogin(agent, user, ls)
+		if err := switchSideLogin(agent, user, ls); err != nil {
+			return err
+		}
+		agyPickDone() // a pick held for later is replaced by this one
+		return nil
 	}
 	home := agyAccountHome(homeID)
 	if home == "" {
@@ -416,7 +450,7 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 		}
 	}
 	if f := agyTurnUnderWay(home); f != "" {
-		return errors.New("agy or the Antigravity app is in the middle of a turn; switch once it has finished")
+		return &AgyTurnError{File: f}
 	}
 	// one running keeps its account and writes it back over the switch
 	lc, lcancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -490,6 +524,7 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 		log.Printf("agy: noting the switch for Usage: %v", err)
 	}
 	log.Printf("agy: signed in to %s (was %s)", want.Email, firstNonEmpty(old.Email, "no one"))
+	agyPickDone() // a pick held for later is replaced by this one
 	return nil
 }
 

@@ -4099,6 +4099,10 @@ func joinPIDs(pids []int) string {
 // listed, in an i18n.js key.
 const agyUnlistedSaid = "magpie couldn't tell whether agy or the Antigravity app is running, so nothing was changed. Try again"
 
+// agyTurnSaid is a refused agy switch while a turn is under way, in an
+// i18n.js key.
+const agyTurnSaid = "agy or the Antigravity app is in the middle of a turn; switch once it has finished"
+
 // agyRunningSaid is a refused agy switch in an i18n.js key, its pids in
 // {pids} (the plugin's among them) and {plugin}. The plugin's agy alone
 // needs no quitting: it ends by itself.
@@ -4161,6 +4165,10 @@ func fail(rw http.ResponseWriter, err error) {
 	var agyRunning *provider.AgyRunning
 	if errors.As(err, &agyRunning) {
 		out["code"], out["said"], out["pids"], out["plugin"] = "agy_running", agyRunningSaid(*agyRunning), joinPIDs(append(slices.Clone(agyRunning.PIDs), agyRunning.Plugin...)), joinPIDs(agyRunning.Plugin)
+	}
+	var agyTurn *provider.AgyTurnError
+	if errors.As(err, &agyTurn) {
+		out["code"], out["said"] = "agy_turn", agyTurnSaid
 	}
 	var agyUnlisted *provider.AgyUnlistedError
 	if errors.As(err, &agyUnlisted) {
