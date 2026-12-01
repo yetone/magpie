@@ -241,6 +241,10 @@ type turnRule struct {
 	// as far as it goes. Which of the two came last is the rule the turn
 	// is on (ruleIntent)
 	down *RuleStep
+	// reqs is how many requests the turn has made so far, and upAt and
+	// downAt which of them (1 its first) moved it up first and down: what
+	// the Routing card says of the group's moves (noteMoves)
+	reqs, upAt, downAt int
 }
 
 var turnRules = struct {
@@ -438,7 +442,7 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		}
 		if grown, ok := outgrown(g, ctx, hit, q); ok {
 			hit = grown
-			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: tr.down}
+			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, down: tr.down, reqs: tr.reqs + 1, upAt: tr.upAt, downAt: tr.downAt}
 			return hit
 		}
 		if up, ok := stepUp(g, ctx, tr, hit, q, steps); ok {
@@ -447,7 +451,7 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 			// before keeps that it was, and moves down no more
 			hit = up
 			hit.Down = tr.down
-			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentHard, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: hit.Step, down: tr.down}
+			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentHard, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: hit.Step, down: tr.down, reqs: tr.reqs + 1, upAt: cmp.Or(tr.upAt, tr.reqs+1), downAt: tr.downAt}
 			return hit
 		} else if dn, ok := stepDown(g, ctx, tr, hit, q, steps, down, downCost); ok {
 			// held on the easy rule from here, which a stuck round can
@@ -457,7 +461,7 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 			// requests, instead of spending the strong model's price on
 			// the rest of it; the trace names the latest move, this one
 			hit = dn
-			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentEasy, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: tr.step, down: hit.Down}
+			turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: tr.input, intent: q.Intent, ruleIntent: provider.IntentEasy, by: tr.by, effort: tr.effort, wanted: tr.wanted, answered: tr.answered, size: size, hour: tr.hour, cold: tr.cold, step: tr.step, down: hit.Down, reqs: tr.reqs + 1, upAt: tr.upAt, downAt: tr.reqs + 1}
 			return hit
 		} else if hit.Held && tr.step != nil && (tr.down == nil || tr.ruleIntent == provider.IntentHard) {
 			hit.Step, hit.Down = tr.step, tr.down // moved up earlier in the turn, and held there
@@ -467,6 +471,9 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		if had {
 			if cur, ok := turnRules.m[key]; ok {
 				cur.at, cur.size = now, size
+				if cur.reqs > 0 {
+					cur.reqs++
+				}
 				turnRules.m[key] = cur
 			}
 		}
@@ -477,6 +484,11 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		// went: counted once, for the member that answered it (a retry of
 		// this request is the same turn, tr.turn already turn)
 		noteCorrected(g.ID, ms, tr.by, req, now)
+	}
+	if had && tr.turn < turn {
+		// and how it moved between the members within it, a subagent's
+		// turn too: its moves are routing's, not the user's say
+		noteMoves(g.ID, tr, now)
 	}
 	// a new turn: the classifier is asked only when a rule that could be
 	// the first to match waits on its intent, or it picks the effort of a
@@ -613,7 +625,7 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		// answered while the classifier was asked
 		input, answered, hour, cold, by = cur.input, cur.answered, cur.hour, cur.cold, cur.by
 	}
-	turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: input, intent: q.Intent, ruleIntent: ruleIntent, by: by, effort: hit.Pick, wanted: hit.Wanted, answered: answered, size: size, hour: hour, cold: cold}
+	turnRules.m[key] = turnRule{turn: turn, use: hit.Use, n: hit.N, at: now, input: input, intent: q.Intent, ruleIntent: ruleIntent, by: by, effort: hit.Pick, wanted: hit.Wanted, answered: answered, size: size, hour: hour, cold: cold, reqs: 1}
 	if len(turnRules.m) > 4096 {
 		for k, tr := range turnRules.m {
 			if now.Sub(tr.at) > stickKeep {
