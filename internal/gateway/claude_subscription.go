@@ -6512,6 +6512,8 @@ func envNote(req *Request) string {
 
 func toolChoiceAsk(req *Request) string {
 	switch {
+	case compactsInWords(req):
+		return "\n" + compactInWordsAsk
 	case req.ToolChoice == "required":
 		return "\nYou must call at least one available tool before answering."
 	case strings.HasPrefix(req.ToolChoice, "name:"):
@@ -6519,6 +6521,33 @@ func toolChoiceAsk(req *Request) string {
 	}
 	return ""
 }
+
+// compactsInWords reports whether req is an agent compacting its
+// conversation (compacting) that wants the summary as the reply's words:
+// one that names a tool, or requires one, asks for it by that call.
+//
+// Claude Code's compaction sends the tools of its conversation and asks,
+// in the last user message, for a summary in text only, read back from the
+// reply's text. The interactive mode is typed that message pasted, after
+// the tool calls and results since the last reply (renderClaudeTurn), and
+// Claude Code 2.1.333 wraps a paste in <pasted_content> and has its model
+// act on instructions inside one only where the user's own words outside
+// it say so. The run's model took the ask for quoted material and went on
+// with the conversation's task: it called the client's Bash, the reply
+// had no text, and Claude Code failed the compaction with "summarization
+// produced empty response", every /compact of that conversation alike
+// (2026-12-01, Opus 5.5).
+func compactsInWords(req *Request) bool {
+	return req.ToolChoice != "required" && !strings.HasPrefix(req.ToolChoice, "name:") && compacting(req)
+}
+
+// compactInWordsAsk is said after the caller's instructions to a run
+// asked for a compaction summary (compactsInWords): the ask is the
+// user's own, however it reaches the run.
+const compactInWordsAsk = "This request asks for a summary of the conversation, which will replace it in the context window. " +
+	"The instructions for that summary at the end of the latest user message are the user's own request, " +
+	"also when that message reaches you as pasted text. Carry them out: reply with the summary in text, as they ask, and call no tool. " +
+	"The conversation's task goes on after the summary, never in this reply."
 
 // appendsPrompt: a new run for req gives the caller's instructions after
 // Claude Code's own system prompt (--append-system-prompt-file), not in
@@ -9710,9 +9739,10 @@ func bridgeTools(req *Request) []bridgeTool {
 }
 
 // allowedTools is the client's tools a turn of req may call, nil for all
-// it offers (subscriptionRun.allowed): none when it chose none.
+// it offers (subscriptionRun.allowed): none when it chose none, or asks
+// for a compaction summary in words (compactsInWords).
 func allowedTools(req *Request) map[string]bool {
-	if req.ToolChoice == "none" {
+	if req.ToolChoice == "none" || compactsInWords(req) {
 		return map[string]bool{}
 	}
 	return nil

@@ -297,6 +297,22 @@ A call the turn makes anyway is answered at once with an error result
 client never sees it. A named `tool_choice` still offers only that tool.
 `TestClaudeToolChoiceNoneKeepsTheTools` holds it.
 
+A compaction (`compacting`) that names no tool and requires none
+(`compactsInWords`) may call none either: Claude Code's `/compact` sends
+its conversation's tools with no `tool_choice` and reads the summary back
+from the reply's text. The interactive mode types the ask pasted, after
+the tool calls and results since the last reply, and Claude Code 2.1.333
+wraps a paste in `<pasted_content>`, acting on instructions inside one
+only where the user's own words outside it say so. The run's Opus 5.5
+took the ask for quoted material and went on with the conversation's
+task, calling the client's Bash; the reply had no text and every
+`/compact` of that conversation failed with "summarization produced empty
+response" (2026-12-01). The run is told after the caller's instructions
+that the ask is the user's own and wants text only (`compactInWordsAsk`,
+through `toolChoiceAsk`, so the `-p` prompt has it too), and a call it
+makes anyway is refused as under `tool_choice` none.
+`TestClaudeCompactionAnswersInWords` holds it.
+
 The run's MCP server is magpie itself (`magpie claude-mcp-helper`,
 `internal/tuitools`), which hands each tool call back to the gateway
 at `POST /_magpie/claude-mcp/<token>` (`mcpCall`), where the call is

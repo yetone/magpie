@@ -245,6 +245,39 @@ func TestClaudeToolChoiceNoneKeepsTheTools(t *testing.T) {
 	}
 }
 
+// Claude Code's /compact sends the conversation's tools with no
+// tool_choice and asks for a summary in text. The run's model, typed the
+// ask pasted, took it for quoted material and called the client's Bash:
+// the client was handed that call, the reply had no text, and Claude Code
+// failed every compaction of the conversation with "summarization
+// produced empty response" (2026-12-01). The run is told the ask is the
+// user's, and a call it makes anyway is refused here, never shown to the
+// client.
+func TestClaudeCompactionAnswersInWords(t *testing.T) {
+	h := newPrefixHarness(t)
+	ask := "Your task is to create a detailed summary of the conversation so far. CALLTOOL"
+	conv := `[` + rmsg("user", "fix the bug") + `,` + rmsg("assistant", "done") + `,` + rmsg("user", ask) + `]`
+	answer, body := h.ask(`"tools":`+prefixTools+`,`, conv)
+	if !strings.HasSuffix(answer, " call refused") {
+		t.Errorf("the compaction's call was %q, want it refused", answer)
+	}
+	if strings.Contains(body, `"tool_use"`) || strings.Contains(body, "toolu_R") {
+		t.Errorf("the client was shown a call made in its compaction: %.800s", body)
+	}
+	told := false
+	for _, pid := range h.pids() {
+		told = told || strings.Contains(h.log(pid), "This request asks for a summary of the conversation")
+	}
+	if !told {
+		t.Errorf("no run was told the summary is the user's ask")
+	}
+	// a turn of the conversation hands its call to the client, as ever
+	_, body = h.ask(`"tools":`+prefixTools+`,`, `[`+rmsg("user", "read it. CALLTOOL")+`]`)
+	if !strings.Contains(body, `"tool_use"`) || !strings.Contains(body, `"name":"read"`) {
+		t.Errorf("a turn after the compaction was not shown its call: %.800s", body)
+	}
+}
+
 // bbfatx on X: a title or summary a client asks of a conversation
 // between its turns, with tool_choice none or no tools, went to a run of
 // its own, told the conversation whole, and that run, carrying the
