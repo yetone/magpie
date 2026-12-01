@@ -5,7 +5,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // A program Program writes runs what it was given; when its test ends, the
@@ -62,5 +66,50 @@ func TestProgram(t *testing.T) {
 
 	if err := WriteProgram(filepath.Join(t.TempDir(), "bin"), "MZ"); err == nil {
 		t.Fatal("a binary written as a script")
+	}
+}
+
+// A first run that never ends (macOS' check of a new executable, stuck
+// under load) is killed at firstLimit and is an error, so neither a test
+// nor RemovePrograms' wait on the stand-ins sits on it until the binary is
+// killed (#5267).
+func TestFirstRunThatNeverEndsIsLetGo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell scripts")
+	}
+	old := firstLimit
+	firstLimit = 300 * time.Millisecond
+	t.Cleanup(func() { firstLimit = old })
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
+	p := filepath.Join(dir, "stuck")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho $$ > "+pidFile+"\nexec sleep 600\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err := firstRun(p)
+	if err == nil || !strings.Contains(err.Error(), "#5267") {
+		t.Fatalf("a run that never ends: %v", err)
+	}
+	if d := time.Since(start); d > 30*time.Second {
+		t.Fatalf("let go after %v", d)
+	}
+	// and it was killed: the process the script became is gone
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Skipf("the script never got to write its pid: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		proc, err := os.FindProcess(pid)
+		if err != nil || proc.Signal(syscall.Signal(0)) != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d still running", pid)
+		}
 	}
 }

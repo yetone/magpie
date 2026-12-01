@@ -299,8 +299,9 @@ func StandIns(bin string, names []string) error {
 			warming.Add(1)
 			go func() {
 				defer warming.Done()
-				if proc, err := os.StartProcess(p, []string{p}, &os.ProcAttr{}); err == nil {
-					proc.Wait()
+				// one that never ends is let go: the warm-up only saves a
+				// test the wait (#5267)
+				if _, err := firstRun(p); err == nil {
 					record(p)
 				}
 			}()

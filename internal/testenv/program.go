@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Program writes script, a `#!` script, at path as a program a test runs,
@@ -129,16 +130,49 @@ func warmAt(path string) error {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		return err
 	}
-	// run as a test's code runs it (proc.Command is out of reach: proc's
-	// own tests use this package), on macOS only, so no console to hide
-	p, err := os.StartProcess(path, []string{path}, &os.ProcAttr{})
+	st, err := firstRun(path)
 	if err != nil {
 		return fmt.Errorf("testenv.Program: a first run of %s: %v", path, err)
 	}
-	if st, err := p.Wait(); err != nil || !st.Success() {
-		return fmt.Errorf("testenv.Program: a first run of %s: %v %v", path, st, err)
+	if !st.Success() {
+		return fmt.Errorf("testenv.Program: a first run of %s: %v", path, st)
 	}
 	return record(path)
+}
+
+// firstLimit is how long a file's first run may take. One takes well under
+// a second, several on a busy machine; under heavy load macOS' check of a
+// new executable has been seen never to end, and a test binary then sat in
+// its wait until it was killed 45 minutes on (#5267).
+var firstLimit = 2 * time.Minute
+
+// firstRun runs path once, as a test's code runs it (proc.Command is out of
+// reach: proc's own tests use this package), on macOS only, so no console
+// to hide. A run past firstLimit is killed and is an error; its wait is
+// left behind, since a process stuck in exec may not be reaped even then.
+func firstRun(path string) (*os.ProcessState, error) {
+	p, err := os.StartProcess(path, []string{path}, &os.ProcAttr{})
+	if err != nil {
+		return nil, err
+	}
+	type end struct {
+		st  *os.ProcessState
+		err error
+	}
+	done := make(chan end, 1)
+	go func() {
+		st, err := p.Wait()
+		done <- end{st, err}
+	}()
+	t := time.NewTimer(firstLimit)
+	defer t.Stop()
+	select {
+	case e := <-done:
+		return e.st, e.err
+	case <-t.C:
+		p.Kill()
+		return nil, fmt.Errorf("it didn't end in %v (macOS' first-run check, #5267)", firstLimit)
+	}
 }
 
 // record notes path as a file that has run once.
