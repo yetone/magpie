@@ -1,7 +1,8 @@
 // The ask before magpie is taken out of an agent's config
 // (askDisconnectNow): what changes, read from a dry run, and what goes off
-// magpie with it. app.js imports this when a Disconnect is asked
-// (askDisconnect), so it weighs nothing on the core.
+// magpie with it; and the ask before a pick takes an agent off magpie
+// (askLeaveNow). app.js imports this when either is asked (askDisconnect,
+// askLeave), so it weighs nothing on the core.
 
 // alongNotes: what a's Disconnect takes off magpie with it (a.along,
 // agent.Along), said before it is done: Orca runs Codex on Codex's
@@ -67,6 +68,43 @@ window.askDisconnectNow = function (a) {
   const cancel = el("button", "text", t("Cancel"));
   cancel.onclick = cancelAsk;
   bar.append(reopenNote(a), el("span", "grow"), cancel, go);
+  ed.append(bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  cancel.focus(NO_SCROLL);
+};
+
+// askLeave: what such a pick does, and the way back, before it is made.
+// Default isn't Disconnect: it leaves the agent as installed, where
+// Disconnect puts back what it had before magpie, so both are offered.
+window.askLeaveNow = function (a, field, value, opt) {
+  const model = opt?.label || value;
+  const ed = el("div", "editor disconnect-ask leave-ask");
+  const head = el("div", "ehead");
+  head.append(icon(a.icon), el("b", "", t("Take {agent} off magpie?", { agent: a.name })));
+  ed.append(head);
+  ed.append(el("p", "lib-confirm", value === "" && kindOf(a) === "reasonix"
+    ? t("Restores {agent}'s previous {field} selection. Magpie's provider and private credential are removed when neither executor nor planner uses them.", { agent: a.name, field: t(field.label) })
+    : value === ""
+    ? t("Default is {agent} as installed: magpie's endpoint and models come out, and {agent} starts on its own default model. What it had before magpie isn't put back; Disconnect and restore does that.", { agent: a.name })
+    : t("{model} is {agent}'s own model: {agent} asks {vendor} for it itself, with its own sign-in, not through magpie. Picking it takes {agent} off magpie, and it starts on {model}.", { agent: a.name, model, vendor: opt.direct })));
+  const others = state.agents.some((x) => x.id !== a.id && onMagpie(x) && !isHidden(x));
+  ed.append(el("p", "lib-confirm", others
+    ? t("The switch that connects it to magpie goes off, and {agent} is listed under Not set up with the agents not connected. Switch it on again to go back through magpie.", { agent: a.name })
+    : t("The switch that connects it to magpie goes off. Switch it on again to go back through magpie.")));
+  const bar = el("div", "bar");
+  const go = el("button", "text primary", value === "" ? t("Use default") : t("Use {model}", { model }));
+  go.onclick = (e) => { e.stopPropagation(); closeConfirmAsk(); setPick(a, field, value, opt); };
+  const cancel = el("button", "text", t("Cancel"));
+  cancel.onclick = cancelAsk;
+  bar.append(reopenNote(a), el("span", "grow"), cancel);
+  if (value === "") {
+    const restore = el("button", "text", t("Disconnect and restore"));
+    restore.onclick = (e) => { e.stopPropagation(); closeConfirmAsk(); askDisconnect(a); };
+    bar.append(restore);
+  }
+  bar.append(go);
   ed.append(bar);
   confirmAsk = ed;
   openModal(ed);
