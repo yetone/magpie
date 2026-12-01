@@ -311,7 +311,7 @@ func TestJevIsToldTheToolResultsMaskedWhenTheGroupGoesUnmasked(t *testing.T) {
 // two latest messages no longer hold it, cut as the message is, smaller;
 // never when it is the message itself or the one before it.
 func TestOpeningTaskAnchorsALongSession(t *testing.T) {
-	task := strings.Repeat("a", 450) + strings.Repeat("m", 4000) + strings.Repeat("z", 150)
+	task := strings.Repeat("a", 1500) + strings.Repeat("m", 4000) + strings.Repeat("z", 500)
 	got := openingTask(&Request{Messages: []Message{
 		{Role: "user", Parts: []Part{{Kind: Text, Text: "<system-reminder>\nnudge\n</system-reminder>"}}},
 		userMsg(task),
@@ -320,7 +320,7 @@ func TestOpeningTaskAnchorsALongSession(t *testing.T) {
 		{Role: "assistant", Parts: []Part{{Kind: Text, Text: "done"}}},
 		userMsg("继续"),
 	}})
-	if want := strings.Repeat("a", 450) + "\n…\n" + strings.Repeat("z", 150); got != want {
+	if want := strings.Repeat("a", 1500) + "\n…\n" + strings.Repeat("z", 500); got != want {
 		t.Errorf("opening cut to %d runes: %.40q…", len([]rune(got)), got)
 	}
 	for name, ms := range map[string][]Message{

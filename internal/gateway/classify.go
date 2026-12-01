@@ -422,9 +422,13 @@ func turnBefore(req *Request) (user, reply string) {
 }
 
 // openingCap is how much of a conversation's first user message the
-// classifier is told (openingTask), in runes: what the task is, not all
-// of how it is asked for.
-const openingCap = 600
+// classifier is told (openingTask), in runes: half of the message's own
+// 4000 (userText). A task is often asked for in a spec of a few thousand
+// characters whose middle says what makes it hard; 600 kept its first
+// 450 and last 150 and lost that middle. Switchyard's judge is told it
+// whole, its escalation 4000 runes of it. The classifier reads at most
+// 1400 runes more a turn than at 600: a few hundred tokens of input.
+const openingCap = 2000
 
 // openingTask is the conversation's first user message (userSaid), its
 // middle left out past openingCap, when it is neither the message the
