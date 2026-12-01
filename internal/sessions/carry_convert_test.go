@@ -337,3 +337,54 @@ func TestCarryImagesAndCompaction(t *testing.T) {
 		t.Fatalf("claude read back %+v %v", back, err)
 	}
 }
+
+// Codex's own context is left behind, and a prompt of the user's that
+// starts with a tag of theirs is carried: Pi's <file name=…> of a file
+// they named, pasted HTML, and the words after an attached image (Codex
+// wraps it in <image name=…> and </image>).
+func TestCodexOwnWords(t *testing.T) {
+	dir := t.TempDir()
+	cx := filepath.Join(dir, "x.jsonl")
+	line := func(text string) string {
+		b, _ := json.Marshal(map[string]any{"timestamp": "2026-10-25T03:48:11.208Z", "type": "response_item",
+			"payload": map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": text}}}})
+		return string(b) + "\n"
+	}
+	var body string
+	for _, s := range []string{
+		"<environment_context>\n  <cwd>/w</cwd>\n</environment_context>",
+		"# AGENTS.md instructions for /w\n\n<INSTRUCTIONS>x</INSTRUCTIONS>",
+		"<skill>\n<name>x</name>\n</skill>",
+		"<turn_aborted>\nThe user interrupted.\n</turn_aborted>",
+		"<user_shell_command>\nls\n</user_shell_command>",
+		"<subagent_notification>{}</subagent_notification>",
+		"<file name=\"/w/red.png\"></file>\nwhat colour is this",
+		"<div>pasted</div> why is this red?",
+		"<3 thanks",
+	} {
+		body += line(s)
+	}
+	// an attached image comes between Codex's own <image> and </image>
+	b, _ := json.Marshal(map[string]any{"timestamp": "2026-10-25T03:48:12.208Z", "type": "response_item",
+		"payload": map[string]any{"type": "message", "role": "user", "content": []any{
+			map[string]any{"type": "input_text", "text": "<image name=[Image #1]>"},
+			map[string]any{"type": "input_image", "image_url": carryRed},
+			map[string]any{"type": "input_text", "text": "</image>"},
+			map[string]any{"type": "input_text", "text": "what colour is this"}}}})
+	body += string(b) + "\n"
+	os.WriteFile(cx, []byte(body), 0o644)
+	items, err := codexCarryItems(cx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range items {
+		got = append(got, it.Text)
+	}
+	if strings.Join(got, "|") != "<file name=\"/w/red.png\"></file>\nwhat colour is this|<div>pasted</div> why is this red?|<3 thanks|what colour is this" {
+		t.Fatalf("carried %q", got)
+	}
+	if n := len(items[len(items)-1].Images); n != 1 {
+		t.Fatalf("the image went with %d", n)
+	}
+}

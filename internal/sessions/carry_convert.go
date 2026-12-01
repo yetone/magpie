@@ -511,7 +511,9 @@ func codexItem(p cxCarryPayload, at time.Time) []carryItem {
 		for _, c := range p.Content {
 			switch c.Type {
 			case "input_text", "output_text", "text":
-				words = append(words, c.Text)
+				if !codexWrap(c.Text) {
+					words = append(words, c.Text)
+				}
 			case "input_image":
 				if strings.HasPrefix(c.ImageURL, "data:") {
 					images = append(images, c.ImageURL)
@@ -579,10 +581,41 @@ func codexItem(p cxCarryPayload, at time.Time) []carryItem {
 }
 
 // codexOwnWords is a user message Codex wrote itself: its context (the
-// folder, AGENTS.md, a turn's interruption), not the user's words.
+// folder, AGENTS.md, a skill, a turn's interruption, a subagent's word),
+// not the user's words. Codex heads each with a tag of its own; a prompt of
+// the user's that starts with a tag of theirs (Pi's <file name=…> of a file
+// they named, pasted HTML) is theirs.
 func codexOwnWords(text string) bool {
 	t := strings.TrimSpace(text)
-	return t == "" || strings.HasPrefix(t, "<") || strings.HasPrefix(t, "# AGENTS.md")
+	if t == "" || strings.HasPrefix(t, "# AGENTS.md") {
+		return true
+	}
+	tag, ok := strings.CutPrefix(t, "<")
+	if !ok {
+		return false
+	}
+	if i := strings.IndexAny(tag, "> \n"); i > 0 {
+		tag = tag[:i]
+	}
+	return codexContextTags[tag]
+}
+
+// codexWrap is the text part Codex puts on each side of an image or audio
+// clip the user attached: <image name=[Image #1]> and </image>.
+func codexWrap(t string) bool {
+	if t == "</image>" || t == "</audio>" {
+		return true
+	}
+	return (strings.HasPrefix(t, "<image name=") || strings.HasPrefix(t, "<audio name=")) && strings.HasSuffix(t, ">") && !strings.Contains(t, "\n")
+}
+
+// codexContextTags are the tags Codex (0.172 and before) heads its own user
+// messages with.
+var codexContextTags = map[string]bool{
+	"environment_context": true, "user_instructions": true, "skill": true,
+	"user_shell_command": true, "turn_aborted": true, "subagent_notification": true,
+	"agent_message_board_notification": true, "in-app-browser-context": true,
+	"external_codex_apps_open_page": true,
 }
 
 // shellLine is a command's argv as the line a shell would run: the script
