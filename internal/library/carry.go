@@ -64,6 +64,11 @@ type Bundle struct {
 	// (plugin_carry.go). nil in a bundle from a magpie before they were
 	// carried: Put keeps this computer's then.
 	Plugins *[]*CarriedPlugin `json:"plugins,omitempty"`
+	// SkillGroups are the groups the user made of the skills (#791), in
+	// the order the page shows them. nil in a bundle from a magpie before
+	// they were carried (#8410): Put keeps this computer's then. Collect
+	// always sets it, empty too, so taking the last one out is carried.
+	SkillGroups *[]SkillGroup `json:"skillGroups,omitempty"`
 	// NoAgents says the Library was told by a magpie whose page shows no
 	// agent (a container, a NAS, gateway mode; Shared): its skills and
 	// prompts are ticked for none there, and a magpie that takes them
@@ -253,6 +258,10 @@ func Collect() (*Bundle, error) {
 		envs = append(envs, &c)
 	}
 	b.Env = &envs
+	// in the library's own order, the page's: the same library carries
+	// the same list
+	groups := l.skillGroups()
+	b.SkillGroups = &groups
 	b.Bili = carriedBili()
 	b.ClaudePlugins = carriedClaudePlugins()
 	return b, nil
@@ -901,6 +910,11 @@ func Put(b *Bundle) (*Result, error) {
 		if b.Plugins != nil {
 			fetch, gone, plProblems = l.putPlugins(*b.Plugins, stage)
 		}
+		// after the skills and plugins are in: a group keeps only the
+		// skills there are here
+		if b.SkillGroups != nil {
+			l.putSkillGroups(*b.SkillGroups)
+		}
 		if b.Bili != nil {
 			wrote, err := putBili(*b.Bili, kept)
 			if err != nil {
@@ -926,6 +940,13 @@ func Put(b *Bundle) (*Result, error) {
 		res.Problems = append(res.Problems, skProblems...)
 		fetchPlugins(fetch, res)
 		fetchSkills(fetchS, res)
+		// a plugin fetched from its source brings its skills only now,
+		// and installing it kept the groups as they were without them
+		if b.SkillGroups != nil && len(fetch) > 0 {
+			if err := regroupFetched(*b.SkillGroups); err != nil {
+				res.Problems = append(res.Problems, Problem{What: "skill groups", Error: err.Error()})
+			}
+		}
 	}
 	return res, err
 }

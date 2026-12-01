@@ -760,6 +760,13 @@ entries, an older bundle with no list keeps this computer's, and a library
 with none hashes as before (`TestSyncHooks`, `TestNoHooksHashAsBefore`,
 `TestBackupFileCarriesHooks`).
 
+The groups the user made of the skills go too (`library.Bundle.SkillGroups`,
+#8410): the receiving computer takes them in place of its own and keeps
+only the skills it has, an older bundle with no list keeps this computer's,
+and a library with none hashes as before. A library with groups is a change
+at its first sync after the upgrade, which carries them (`TestSyncSkillGroups`,
+`TestNoSkillGroupsHashAsBefore`, `TestBackupFileCarriesSkillGroups`).
+
 billion-context's own config, `billion-context.json` (`library.Bundle.Bili`,
 see [library](library.md)), goes in the library part by sync and backup file
 alike: the text as written, comments kept, with magpie's summary recipe at

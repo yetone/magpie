@@ -1123,6 +1123,11 @@ func hashes(b backup.Bundle) map[string]string {
 		c.Plugins = nil
 		lib = &c
 	}
+	if lib != nil && lib.SkillGroups != nil && len(*lib.SkillGroups) == 0 { // as before them, without one
+		c := *lib
+		c.SkillGroups = nil
+		lib = &c
+	}
 	out := map[string]string{
 		"providers": h(providers),
 		"settings":  settingsHash,

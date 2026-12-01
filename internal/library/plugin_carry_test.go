@@ -326,3 +326,43 @@ func TestPluginPartOwnAgentsKeptBySync(t *testing.T) {
 		t.Errorf("after the plugin's agents changed, tdd's agents: %s, want the plugin's codex", got)
 	}
 }
+
+// A group holding a plugin's skill, the plugin carried as its source,
+// still holds it once the other computer has fetched the plugin, and
+// that computer carries the same groups back (#8410).
+func TestSkillGroupsKeepFetchedPluginSkills(t *testing.T) {
+	files := map[string]string{
+		".claude-plugin/plugin.json": `{"name":"repo-kit","version":"2.0.0"}`,
+		"skills/a/SKILL.md":          "---\nname: a\ndescription: A\n---\nA\n",
+	}
+	tar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(tarball(t, files)) }))
+	t.Cleanup(tar.Close)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"sha":"p1","commit":{"message":"x","committer":{"date":"2026-09-01T10:00:00Z"}}}]`))
+	}))
+	t.Cleanup(api.Close)
+	oldT, oldA := tarballURL, githubAPI
+	tarballURL = func(repo, ref string) string { return tar.URL + "/tar/" + repo }
+	githubAPI = api.URL
+	t.Cleanup(func() { tarballURL, githubAPI = oldT, oldA })
+
+	h := sandbox(t)
+	pluginAgents(t, h)
+	ok(t)(InstallPlugins("https://github.com/acme/repo-kit", nil, []string{"claude"}))
+	groupable(t, h, "pdf")
+	ok(t)(GroupSkills("", "kit", []string{"pdf", "a"}))
+	carried := mustJSON(t, must(Collect()))
+	if !strings.Contains(carried, `"skillGroups":[{"name":"kit","skills":["pdf","a"]}]`) {
+		t.Fatalf("carried: %s", carried)
+	}
+
+	h2 := sandbox(t)
+	pluginAgents(t, h2)
+	putJSON(t, carried)
+	if got := storedGroups(t); len(got) != 1 || strings.Join(got[0].Skills, ",") != "pdf,a" {
+		t.Errorf("groups after the plugin was fetched: %+v", got)
+	}
+	if back := mustJSON(t, must(Collect())); back != carried {
+		t.Errorf("the second computer carries back another library:\n%s\nwas\n%s", back, carried)
+	}
+}
