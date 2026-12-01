@@ -3,9 +3,9 @@ package provider
 // A key's balance typed by hand (tenacious_eagle on Discord): for a key
 // whose vendor tells no balance, at no Balance URL magpie knows or finds,
 // the user types what the vendor's own page says is left. The key's card
-// then shows that less what magpie's own usage prices the calls it sent
-// on the key since, marked as an estimate ("≈$12.34"). Typing the balance
-// again sets it anew, from then.
+// then shows that less what magpie prices the calls on the key since, on
+// this computer and on the others sharing usage (#8491), marked as an
+// estimate ("≈$12.34"). Typing the balance again sets it anew, from then.
 //
 // A balance the vendor tells always wins: a key with a balance source, or
 // whose relay's query is found (balance_probe.go), shows that, and the
@@ -203,6 +203,9 @@ type BalanceEstimate struct {
 	Set   float64   `json:"set"`
 	At    time.Time `json:"at"`
 	Spent float64   `json:"spent"`
+	// SpentUnknown is set when a synced day of usage could not be read;
+	// Left is then nil, not the amount typed less a part of the spend.
+	SpentUnknown bool `json:"spentUnknown,omitempty"`
 	// Currency is the amount's, "cny" when typed in yuan, else unset (USD)
 	Currency string `json:"currency,omitempty"`
 	// Rate is the yuan a dollar is counted at, for one in yuan
@@ -238,6 +241,13 @@ type ExpiringLeft struct {
 // magpie sent on the key keyID from start on cost, in USD. nil (a test
 // of this package alone) counts nothing.
 var KeySpent func(keyID string, start time.Time) float64
+
+// KeySpentShared is what package usage counts from the other computers'
+// calls synced here (usage-others) on the key keyID from start on, in USD
+// (#8491). ok is false when a day that could hold calls since start cannot
+// be read: a typed balance is then unknown, not the amount typed less part
+// of the spend. nil (a test of this package alone) counts no synced calls.
+var KeySpentShared func(keyID string, start time.Time) (float64, bool)
 
 // ownNow is the clock a balance typed is counted by: when it was typed,
 // and which refill is the last.
@@ -277,13 +287,30 @@ func (p Provider) OwnBalanceEstimate(keyID string) (BalanceEstimate, bool) {
 		next := r.Next(now)
 		e.Next = &next
 	}
+	sharedUnknown := false
 	spent := func(start time.Time) float64 {
-		if KeySpent == nil || !start.Before(now) {
+		if !start.Before(now) {
 			return 0
 		}
-		return KeySpent(keyID, start)
+		v := 0.0
+		if KeySpent != nil {
+			v = KeySpent(keyID, start)
+		}
+		if KeySpentShared != nil {
+			more, ok := KeySpentShared(keyID, start)
+			if !ok {
+				sharedUnknown = true
+			}
+			v += more
+		}
+		return v
 	}
 	e.Spent = spent(e.From)
+	if sharedUnknown {
+		e.SpentUnknown = true
+		e.Left = nil
+		return e, true
+	}
 	// the spend in the balance's currency; false while it can't be told
 	inCur := func(usd float64) (float64, bool) { return usd, true }
 	if cur == "cny" {
@@ -440,7 +467,9 @@ func ownBalanceCard(p Provider, key, user string) (SubscriptionQuota, bool) {
 		Estimate: &e,
 		ReadAt:   &now,
 	}
-	if e.Left == nil {
+	if e.SpentUnknown {
+		q.Error = "some synced usage couldn't be read, so what is left can't be counted"
+	} else if e.Left == nil {
 		q.Error = "the dollar's rate in yuan isn't known yet, so what is left of the balance in yuan can't be counted"
 	} else {
 		q.Balance = ownBalanceText(*e.Left, e.Currency)

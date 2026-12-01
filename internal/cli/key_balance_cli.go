@@ -13,7 +13,8 @@ const keyBalanceUsage = "magpie provider key-balance <id> [key [usd|¥cny|off] [
 // keyBalanceCmd shows, or sets, the balance typed by hand on a provider's
 // API keys whose vendor tells none (tenacious_eagle on Discord): what is
 // left of it is the amount less what magpie priced the key's calls at
-// since it was typed, or since it last refilled
+// since it was typed, or since it last refilled, on this computer and on
+// the others sharing usage (#8491)
 // (provider/key_balance_own.go). An amount in yuan ("¥100", "100cny") is
 // counted down at the dollar's rate magpie last learned. Each --expiring
 // adds a grant of credit that expires (tenacious_eagle_96548: promotional
@@ -181,7 +182,9 @@ func keyBalanceLine(e provider.BalanceEstimate) string {
 		return fmt.Sprintf("$%.2f", v)
 	}
 	left := "what is left can't be told yet: the dollar's rate in yuan isn't known"
-	if e.Left != nil {
+	if e.SpentUnknown {
+		left = "what is left can't be told yet: some synced usage couldn't be read"
+	} else if e.Left != nil {
 		left = "about " + money(*e.Left) + " left"
 	}
 	from := "typed " + e.At.Local().Format("Jan 2 15:04")
@@ -189,6 +192,9 @@ func keyBalanceLine(e provider.BalanceEstimate) string {
 		from = "refilled " + e.From.Local().Format("Jan 2 15:04")
 	}
 	spent := fmt.Sprintf("$%.2f spent since", e.Spent)
+	if e.SpentUnknown {
+		spent = "spent since can't be read"
+	}
 	if e.Currency == "cny" && e.Rate > 0 {
 		spent += fmt.Sprintf(" at ¥%.4g a dollar", e.Rate)
 	}

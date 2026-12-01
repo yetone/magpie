@@ -1,8 +1,8 @@
 // A key's balance typed by hand (tenacious_eagle on Discord): for a key
 // whose vendor tells no balance magpie can read, the user types what the
-// vendor's page says is left, and magpie counts down from it by what its
-// own usage prices the calls it sends on the key (provider/
-// key_balance_own.go). Typing it again sets it anew. It may be typed in
+// vendor's page says is left, and magpie counts down from it by what it
+// prices the calls on the key, here and on the computers sharing usage
+// (provider/key_balance_own.go). Typing it again sets it anew. It may be typed in
 // yuan ("¥100", or picked beside the field, which starts at the balance's
 // own currency, else Settings' one), and may refill each month, week or
 // day (Kelen_Yc on X).
@@ -61,7 +61,7 @@ function keyBalancePill(p, k) {
         set: moneyText(b.set, cny), when: new Date(b.from || b.at).toLocaleString(intlLang()),
         spent: moneyText(b.spent || 0, false) + (cny && b.rate ? " (" + moneyText((b.spent || 0) * b.rate, true) + ")" : ""),
       }),
-      b.left == null ? t("The dollar's rate in yuan isn't known yet, so what is left can't be counted") : "",
+      b.left == null ? t(b.spentUnknown ? "Some synced usage couldn't be read, so what is left can't be counted" : "The dollar's rate in yuan isn't known yet, so what is left can't be counted") : "",
       b.refill && b.next ? t("Refills to {set} on {when}", { set: moneyText(b.set, cny), when: new Date(b.next).toLocaleString(intlLang(), { dateStyle: "medium" }) }) : "",
       ...xs.map((x) => t("Of it, {left} of the {set} typed {when} is spent first and counts through {last}", { left: x.left == null ? "…" : moneyText(x.left, cny), set: moneyText(x.set, cny),
         when: new Date(x.at).toLocaleString(intlLang()), last: dateText(x.last) })),

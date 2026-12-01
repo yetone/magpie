@@ -8,7 +8,10 @@ import (
 )
 
 // a key's balance typed by hand is shown less what this counts spent
-func init() { provider.KeySpent = KeySpent }
+func init() {
+	provider.KeySpent = KeySpent
+	provider.KeySpentShared = KeySpentShared
+}
 
 // spendMemo keeps what each API key has spent from a start on, read from
 // usage.jsonl once and counted up by Append after: routing asks it on
@@ -99,6 +102,33 @@ func KeySpent(keyID string, start time.Time) float64 {
 		}
 		spendMemo.Unlock()
 	}
+}
+
+// KeySpentShared is what the other computers' calls synced here (usage-others)
+// cost on the key keyID from start on, in USD at the Usage page's prices. It
+// is what a balance typed by hand counts besides KeySpent (#8491): a computer
+// with no local usage still deducts the calls another made on the same key.
+// A day that could hold calls since start but cannot be read makes ok false;
+// it is unknown spend, never a day with none. Calls an app reported or that
+// were turned away are no more this key's spend than they are in KeySpent.
+func KeySpentShared(keyID string, start time.Time) (float64, bool) {
+	srcs, _ := sharedSources(start)
+	cost := NewCoster()
+	var spent float64
+	for _, s := range srcs {
+		d, ok := readShared(s.path)
+		if !ok {
+			return 0, false
+		}
+		for _, c := range d.Calls {
+			if c.Time.Before(start) || c.ProviderKeyID != keyID || c.IsRejected() || c.IsReported() {
+				continue
+			}
+			v, _ := cost(c.Record)
+			spent += v
+		}
+	}
+	return spent, true
 }
 
 func readSpent(keyID string, start time.Time) float64 {
