@@ -1015,7 +1015,7 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	// (claudeWaitOf), and at once once Claude Code was refused for its
 	// limit since (claudeLimitHitAfter, #4443)
 	due := e.tried.IsZero() || claudeAsked.Load() != 0 && asked > e.asked ||
-		active && now.Sub(e.tried) >= claudeWaitOf(e, now) && (e.heard.After(e.tried) || claudeUsedSince(e.tried)) ||
+		active && now.Sub(e.tried) >= claudeWaitOf(user, e, now) && (e.heard.After(e.tried) || claudeUsedSince(e.tried)) ||
 		active && claudeLimitHitAfter(e.tried) ||
 		// a first reading that failed (Claude Code not on a GUI's PATH, a
 		// network blink) is tried again after the wait, as nothing is kept

@@ -77,7 +77,7 @@ func TestClaudeUsageWeeklyOnly(t *testing.T) {
 		{"1", "100", false, false},
 	} {
 		ws := at(c.all, c.fable)
-		if got := claudeNearOut(ws, now); got != c.near {
+		if got := claudeNearOut("me@example.com", ws, now); got != c.near {
 			t.Errorf("week %s%%, Fable %s%%: near out %v", c.all, c.fable, got)
 		}
 		if got := usedUp(SubscriptionQuota{Windows: ws}, now); got != c.out {

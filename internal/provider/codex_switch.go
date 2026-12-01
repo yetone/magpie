@@ -74,8 +74,9 @@ const codexNearShare = 90
 
 // codexLookEvery is when KeepOnAnAccountWithRoom looks again, after
 // reading u: codexNearOutEvery while the account Codex is signed in to is
-// near out or out, else loginSwitchEvery.
+// near out or out, or as near its usage cap, else loginSwitchEvery.
 func codexLookEvery(u map[string]SubscriptionQuota) time.Duration {
+	now := time.Now()
 	for _, l := range Logins("codex") {
 		q, ok := u[l.User]
 		if !l.Active || !ok || q.Error != "" {
@@ -88,6 +89,14 @@ func codexLookEvery(u map[string]SubscriptionQuota) time.Duration {
 			if !w.Unlimited && !w.Text && w.Used >= codexNearShare {
 				return codexNearOutEvery
 			}
+		}
+		// a cap under codexNearShare is near as many points before it:
+		// with only the fixed share, an account capped at 90 was read
+		// every five minutes until it was already at its cap, and a run
+		// of turns in those minutes took it past to 100 before the
+		// switch saw it (yalifesign on X)
+		if capNear(q, AccountCapsOf("codex", l.User), 100-codexNearShare, now) {
+			return codexNearOutEvery
 		}
 	}
 	return loginSwitchEvery

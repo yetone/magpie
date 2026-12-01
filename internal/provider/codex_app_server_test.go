@@ -538,6 +538,42 @@ func TestCodexLookEvery(t *testing.T) {
 	}
 }
 
+// An account with a usage cap under codexNearShare is read every minute
+// as near its cap as codexNearShare is to 100, not every five until it
+// is already at it: yalifesign on X, a Plus and then a Team account
+// capped at 90 went on to 100. A window's own cap counts the same.
+func TestCodexLookEveryNearCap(t *testing.T) {
+	signIn(t) // me@example.com, active
+	rememberLogins(true)
+	at := func(used float64) map[string]SubscriptionQuota {
+		return map[string]SubscriptionQuota{"me@example.com": {Windows: []QuotaWindow{{Name: "5h", Used: used}, {Name: "Weekly", Used: 20}}}}
+	}
+	if got := codexLookEvery(at(81)); got != loginSwitchEvery {
+		t.Fatalf("81%% with no cap: %v", got)
+	}
+	if err := SetAccountCap("codex", "me@example.com", 90); err != nil {
+		t.Fatal(err)
+	}
+	if got := codexLookEvery(at(79)); got != loginSwitchEvery {
+		t.Fatalf("79%% of a 90%% cap: %v", got)
+	}
+	if got := codexLookEvery(at(81)); got != codexNearOutEvery {
+		t.Fatalf("81%% of a 90%% cap: %v", got)
+	}
+	if err := SetAccountCap("codex", "me@example.com", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetWindowCap("codex", "me@example.com", "5h", 60); err != nil {
+		t.Fatal(err)
+	}
+	if got := codexLookEvery(at(55)); got != codexNearOutEvery {
+		t.Fatalf("55%% of the window's own 60%% cap: %v", got)
+	}
+	if got := codexLookEvery(map[string]SubscriptionQuota{"me@example.com": {Windows: []QuotaWindow{{Name: "5h", Used: 20}, {Name: "Weekly", Used: 55}}}}); got != loginSwitchEvery {
+		t.Fatalf("55%% of a window with no cap: %v", got)
+	}
+}
+
 // The Agents row says until when Codex is on magpie: the latest reset of
 // the windows used up.
 func TestCodexOutUntil(t *testing.T) {

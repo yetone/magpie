@@ -660,6 +660,22 @@ func capReached(q SubscriptionQuota, caps WindowCaps, now time.Time) bool {
 	return false
 }
 
+// capNear says whether one of the windows capReached reads is within
+// points of its cap at now, or past it.
+func capNear(q SubscriptionQuota, caps WindowCaps, points float64, now time.Time) bool {
+	for _, w := range q.Windows {
+		share, _, _ := caps.limitShare(w.Name, w.Limit, false)
+		if w.Aside || w.Model != "" || w.Unlimited || w.Text || share <= 0 || w.Used < share-points {
+			continue
+		}
+		if w.ResetsAt != nil && !w.ResetsAt.After(now) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // WithCapped is m with Capped set on each window an account's usage cap
 // counts, for the GUI to mark the cap and say an account is held at it as
 // routing does — a window one model's own counts for that model, so it is

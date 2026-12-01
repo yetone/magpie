@@ -45,17 +45,19 @@ var claudeLookEvery = time.Minute
 // claudeUsageWait.
 const claudeNearOutWait = time.Minute
 
-// claudeNearOut says the windows ws, of the account Claude Code is on, are
-// near out: one that stops the account for every model is at
-// codexNearShare or past.
-func claudeNearOut(ws []QuotaWindow, now time.Time) bool {
-	return usedPast(SubscriptionQuota{Windows: ws}, codexNearShare, now)
+// claudeNearOut says the windows ws, of user, the account Claude Code is
+// on, are near out: one that stops the account for every model is at
+// codexNearShare or past, or as near its usage cap (capNear), as Codex's
+// is (codexLookEvery).
+func claudeNearOut(user string, ws []QuotaWindow, now time.Time) bool {
+	q := SubscriptionQuota{Windows: ws}
+	return usedPast(q, codexNearShare, now) || capNear(q, AccountCapsOf("claude", user), 100-codexNearShare, now)
 }
 
 // claudeWaitOf is how long after e's last /usage run the next unasked one
 // of the account Claude Code is on is due.
-func claudeWaitOf(e claudeUsageEntry, now time.Time) time.Duration {
-	if e.ws != nil && claudeNearOut(e.windows(now), now) {
+func claudeWaitOf(user string, e claudeUsageEntry, now time.Time) time.Duration {
+	if e.ws != nil && claudeNearOut(user, e.windows(now), now) {
 		return min(e.wait, claudeNearOutWait)
 	}
 	return e.wait
@@ -453,7 +455,7 @@ func claudeLookDue() bool {
 		StaleAllowance("claude", active)
 		return true
 	}
-	return e.ws != nil && claudeNearOut(e.windows(time.Now()), time.Now())
+	return e.ws != nil && claudeNearOut(active, e.windows(time.Now()), time.Now())
 }
 
 // claudeOn is the account the switch last found Claude Code on, and since

@@ -182,3 +182,28 @@ func TestClaudeHeldFull(t *testing.T) {
 		t.Fatal("Extra usage off, not held")
 	}
 }
+
+// The account Claude Code is on counts near out, read every minute, as
+// near its usage cap as codexNearShare is to 100: capped at 90%, it was
+// read every five to fifteen minutes until it was already there, as
+// Codex's was (yalifesign on X, TestCodexLookEveryNearCap).
+func TestClaudeNearOutNearCap(t *testing.T) {
+	home := claudeHome(t)
+	claudeSignIn(t, home, time.Now().Add(time.Hour))
+	now := time.Now()
+	if claudeNearOut("c@example.com", claudeRead(81, 10, 0, now), now) {
+		t.Fatal("81% with no cap counts near out")
+	}
+	if err := Save(Provider{ID: "claude", AccountCaps: map[string]int{"c@example.com": 90}}); err != nil {
+		t.Fatal(err)
+	}
+	if claudeNearOut("c@example.com", claudeRead(79, 10, 0, now), now) {
+		t.Fatal("79% of a 90% cap counts near out")
+	}
+	if !claudeNearOut("c@example.com", claudeRead(81, 10, 0, now), now) {
+		t.Fatalf("81%% of a 90%% cap is not near out: %+v", AccountCapsOf("claude", "c@example.com"))
+	}
+	if claudeNearOut("d@example.com", claudeRead(81, 10, 0, now), now) {
+		t.Fatal("another account near out by this one's cap")
+	}
+}
