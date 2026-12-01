@@ -2471,6 +2471,30 @@ search is said as before. Covered by `TestSearchCitedAsAnthropics`
 `TestCitesOnlyTheWholeURL`. Responses and Chat replies carry no
 `url_citation` annotations yet.
 
+magpie searches for a model (`searchReply`) in at most `searchRounds` (6)
+rounds of calls. A search asked for after them is answered "No more
+searches: answer with what was found." (`searchLimitNote`), and a reply that
+still asks ends the stream. `agy-cli` (`oneCallARound`) holds its model's
+turn live and hands a reply's parallel calls on one a round, so a batch of
+six searches took all six rounds, where another model's six rounds hold six
+batches. A research turn that planned a second batch was answered the note
+on its seventh search and ended on its eighth, with the rest of the batch
+held and no text: a completed turn, HTTP 200, nothing in it (#7264). For it
+the rounds are `heldSearchRounds` (30, five searches a round). At the last,
+`searchRounds` takes magpie's search tool out of the request, puts the note
+on that round's result and adds `searchSpentLine` to the instructions. The
+plugin takes changed instructions for a new session (`drop_live`, reason
+`instructions`) with the history, every search beside its result, so the
+model answers from them. With the tool taken out alone, agy refused the held
+calls ("permission check failed for mcp ide-tools/web_search") and the turn
+went quiet. A model that asks once more is answered the note; a second ask
+ends the reply with an error, not with nothing. The client's own tools stay
+offered, and every other provider keeps `searchRounds` and the note as
+before. `textCallRound` reads each round's tools, as the last offers fewer.
+From mingyangtech666's branch; covered by
+`TestHeldSearchRoundsAnswerFromWhatWasFound` in
+[`search_held_test.go`](../../internal/gateway/search_held_test.go).
+
 While a provider asked by `searchReply` is queued or thinking, sending only
 keepalives or `response.in_progress`, `askTranslated` reads it with
 `readSSEAlive` and hands on a `KAlive` event after `keepaliveGap` with
