@@ -195,7 +195,7 @@
     <p>自分のモデルを先に検索するプロバイダーもあります。Kimi Code のプランは自前の検索サービス、GLM Coding Plan はプラン付属の Web Search MCP サーバー（同じキーで、設定は不要）、WorkBuddy のプランは自前の検索サービス、Google のサインインは Google 検索です。ChatGPT アカウントは ChatGPT バックエンド自身の検索、つまり Codex の web.run が送るリクエストで検索します。</p>
     <p>検索 API だけを使うなら、プロバイダーによる検索をオフにします。すべてのモデルが追加した検索 API だけを使い、一つもなければ magpie は検索ツールを加えません。プロバイダー自身のウェブ検索は変わりません。</p>
     <h2 id="apis"><a class="anchor" href="#apis">検索 API</a></h2>
-    <p>追加できる検索 API は Tavily、Brave Search、Exa、Firecrawl、You.com、DeepSeek、Doubao Search (Volcengine)、Yuanbao Search (Tencent Cloud)、TinyFish、SearXNG、そしてプラグインが提供するものです。一覧の順に使われ、ドラッグで並べ替えたり、個別にオフ（キーごと残して呼ばない）にしたりできます。CLI でも同じことができます。</p>
+    <p>追加できる検索 API は Tavily、Brave Search、Exa、Firecrawl、You.com、DeepSeek、Doubao Search (Volcengine)、Yuanbao Search (Tencent Cloud)、TinyFish、Jina、SearXNG、そしてプラグインが提供するものです。一覧の順に使われ、ドラッグで並べ替えたり、個別にオフ（キーごと残して呼ばない）にしたりできます。CLI でも同じことができます。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="ws-cli">コピー</button><pre id="ws-cli">magpie search add tavily <key>
 magpie search add you              # You.com: free with no key (100 searches a day)
 magpie search add searxng url=<address>

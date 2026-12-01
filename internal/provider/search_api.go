@@ -2,7 +2,7 @@ package provider
 
 // Search APIs answer a model's web search when no provider can (#419):
 // Tavily, Brave Search, Exa, Firecrawl, You.com, DeepSeek, Volcengine's
-// Doubao Search, Tencent Cloud's Yuanbao Search, TinyFish, a SearXNG of the
+// Doubao Search, Tencent Cloud's Yuanbao Search, TinyFish, Jina, a SearXNG of the
 // user's. They are kept in providers.json beside the providers, their keys
 // with theirs.
 
@@ -107,6 +107,8 @@ var SearchVendors = []SearchVendor{
 	// GET at its root (/), keys from agent.tinyfish.ai/api-keys (Niapyaya
 	// on X)
 	{ID: "tinyfish", Name: "TinyFish", Base: "https://api.search.tinyfish.ai", KeysURL: "https://agent.tinyfish.ai/api-keys", Paths: []string{"/"}},
+	// Jina Reader's s.jina.ai search (s.jinaai.cn in China, jina-ai/reader#1237)
+	{ID: "jina", Name: "Jina", Base: "https://s.jina.ai", KeysURL: "https://jina.ai/api-dashboard/key-manager", Paths: []string{"/"}},
 	{ID: "searxng", Name: "SearXNG", KeyOptional: true, Paths: []string{"/search"}},
 }
 

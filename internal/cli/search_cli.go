@@ -35,13 +35,14 @@ const searchUsage = `usage:
                                              Codex's web_search): 1 to 20, 6 by default;
                                              "magpie search count default" puts 6 back
 
-  apis: tavily, brave, exa, firecrawl, you, deepseek, volcengine, wsa, tinyfish, searxng
+  apis: tavily, brave, exa, firecrawl, you, deepseek, volcengine, wsa, tinyfish, jina, searxng
         and the ones a plugin gives (its search hook), as <plugin>:<id> in magpie's Settings
         › Models › Web search; a plugin that is off gives none. The plugin's name or the
         id alone will do when it names one of them (magpie search add agy-cli)
 
   url= is the API's base URL, for an endpoint of your own that answers as that API
-  does (e.g. url=https://search.example.com/tavily). Without it the vendor's own is
+  does (e.g. url=https://search.example.com/tavily, or url=https://s.jinaai.cn for Jina
+  in China). Without it the vendor's own is
   used; a new key alone keeps the url set before, and url= with nothing after it puts
   the vendor's own back. magpie puts the API's path after it (/search for Tavily), so
   a url given with that path at its end is taken as its base. The key is sent only
@@ -75,7 +76,7 @@ func searchCmd(args []string) error {
 	if len(args) == 0 {
 		as := provider.StoredSearchAPIs()
 		if len(as) == 0 {
-			fmt.Println(muted.Render("  no search API · magpie search add <tavily|brave|exa|firecrawl|you|deepseek|volcengine|wsa|tinyfish|searxng> <key>"))
+			fmt.Println(muted.Render("  no search API · magpie search add <tavily|brave|exa|firecrawl|you|deepseek|volcengine|wsa|tinyfish|jina|searxng> <key>"))
 			// the plugins' too, which no list of magpie's own names (#7632)
 			if ids := pluginSearchIDs(); len(ids) > 0 {
 				fmt.Println(muted.Render("  from a plugin · magpie search add <" + strings.Join(ids, "|") + ">"))
