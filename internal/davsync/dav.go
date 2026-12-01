@@ -290,6 +290,19 @@ func (d *dav) get(ctx context.Context, have version) (data []byte, v version, er
 		d.noCondRead = true
 	}
 	cond := have.conditions()
+	// a server that can't be asked with a condition is asked whether the
+	// file changed with a HEAD (or PROPFIND) instead: a request, where a
+	// read in full of an unchanged file costs a download each sync — on
+	// 坚果云 (Nutstore) a 48 MB backup every few minutes, against a plan
+	// that caps monthly downloads (#4927)
+	if cond == nil && d.noCondRead && (have.ETag != "" || have.Modified != "") && d.same(ctx, have) {
+		return nil, have, errNotModified
+	}
+	return d.fetch(ctx, have, cond)
+}
+
+// fetch is get's GET of the file, sent with cond.
+func (d *dav) fetch(ctx context.Context, have version, cond map[string]string) (data []byte, v version, err error) {
 	h := map[string]string{"Accept-Encoding": "identity"}
 	for k, v := range cond {
 		h[k] = v
@@ -300,15 +313,20 @@ func (d *dav) get(ctx context.Context, have version) (data []byte, v version, er
 	}
 	// A server that breaks on a conditional read — 123pan answers a GET
 	// sent with If-None-Match 500, half a minute later, where a file
-	// unchanged was to be answered 304 (#4993) — is asked again without
-	// the conditions: the file comes as it always did, costing a
-	// download, and the version is marked, so no read of this server is
-	// sent with a condition again. A read without conditions that fails
-	// all the same is a server trouble of its own, said as it is.
-	if cond != nil && res.StatusCode >= 500 {
+	// unchanged was to be answered 304 (#4993); 坚果云 (Nutstore) answers
+	// one 403 once the file is over about 10 MB, whatever the ETag, while
+	// the same GET without it is 200 (#4927, measured by crispinzhao) — is
+	// asked again without the conditions, and the version is marked, so no
+	// read of this server is sent with a condition again: whether the file
+	// changed is asked of a HEAD from then on (same). A read without
+	// conditions that fails all the same is a server trouble of its own,
+	// said as it is: a 403 then is the account's. That is why this read is
+	// a GET, not same's HEAD: a HEAD that goes through says nothing of a
+	// read refused.
+	if cond != nil && (res.StatusCode >= 500 || res.StatusCode == http.StatusForbidden) {
 		res.Body.Close()
 		d.noCondRead = true
-		return d.get(ctx, version{ETag: have.ETag, Modified: have.Modified, NoCondRead: true})
+		return d.fetch(ctx, version{ETag: have.ETag, Modified: have.Modified, NoCondRead: true}, nil)
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotModified && cond != nil {
@@ -355,6 +373,38 @@ func (d *dav) get(ctx context.Context, have version) (data []byte, v version, er
 	v = versionOf(res.Header)
 	v.NoCondRead = d.noCondRead
 	return data, v, nil
+}
+
+// same is whether the file is still have, as a HEAD of it says — or, from
+// a HEAD that says no ETag, PROPFIND's getetag — for a server that can't be
+// asked with a condition. ETags are compared weakly, as If-None-Match
+// compares them: 坚果云 (Nutstore) says its ETags without quotes. False
+// when neither says a version to compare, or anything fails: the file is
+// then read in full, as before.
+func (d *dav) same(ctx context.Context, have version) bool {
+	u := d.url(folder, file)
+	res, err := d.send(ctx, http.MethodHead, u, nil, nil)
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return false
+	}
+	hv := versionOf(res.Header)
+	if have.ETag == "" {
+		return hv.ETag == "" && have.Modified != "" && hv.Modified == have.Modified
+	}
+	e := hv.ETag
+	if e == "" {
+		_, _, e = d.stat(ctx, u)
+	}
+	return e != "" && weakETag(e) == weakETag(have.ETag)
+}
+
+// weakETag is an ETag as a weak comparison sees it: without W/ and quotes.
+func weakETag(e string) string {
+	return strings.Trim(strings.TrimPrefix(strings.TrimSpace(e), "W/"), `"`)
 }
 
 // put writes the backup, only over the version read (etag) when there was
@@ -457,28 +507,42 @@ func (d *dav) check(ctx context.Context, u, name string, want int) (etag string,
 // length is the file at u's size as PROPFIND (Depth 0) says it; false when
 // it says none.
 func (d *dav) length(ctx context.Context, u string) (int64, bool) {
+	n, ok, _ := d.stat(ctx, u)
+	return n, ok
+}
+
+// stat is the file at u as PROPFIND (Depth 0) says it: its size (false when
+// it says none) and its getetag ("" when none).
+func (d *dav) stat(ctx context.Context, u string) (n int64, hasLen bool, etag string) {
 	res, err := d.send(ctx, "PROPFIND", u, nil, map[string]string{"Depth": "0"})
 	if err != nil {
-		return 0, false
+		return 0, false, ""
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusMultiStatus {
-		return 0, false
+		return 0, false, ""
 	}
 	var ms struct {
 		Responses []struct {
 			Length string `xml:"propstat>prop>getcontentlength"`
+			ETag   string `xml:"propstat>prop>getetag"`
 		} `xml:"response"`
 	}
 	if xml.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&ms) != nil {
-		return 0, false
+		return 0, false, ""
 	}
 	for _, r := range ms.Responses {
-		if n, err := strconv.ParseInt(strings.TrimSpace(r.Length), 10, 64); err == nil && n >= 0 {
-			return n, true
+		if etag == "" {
+			etag = strings.TrimSpace(r.ETag)
+		}
+		if hasLen {
+			continue
+		}
+		if m, err := strconv.ParseInt(strings.TrimSpace(r.Length), 10, 64); err == nil && m >= 0 {
+			n, hasLen = m, true
 		}
 	}
-	return 0, false
+	return n, hasLen, etag
 }
 
 func (d *dav) mkcol(ctx context.Context) error {
