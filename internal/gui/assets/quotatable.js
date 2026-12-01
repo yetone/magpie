@@ -97,11 +97,13 @@ function windowCell(w, name) {
     const track = el("div", "quota-track"), fill = el("i");
     fill.style.width = quotaFill(w) + "%";
     track.append(fill);
+    // how much of the window's time has gone by (fysly on X)
+    elapsedMark(track, w);
     box.append(track);
   }
   const at = w.resetsAt ? new Date(w.resetsAt) : null;
   if (at) box.append(el("div", "qt-reset", at > Date.now() ? resetClock(at) : t("Reset time passed")));
-  box.title = tipLines(t(w.name) + " · " + text, at && resetTip(at), w.tiers && tiersText(w));
+  box.title = tipLines(t(w.name) + " · " + text, at && resetTip(at), elapsedTip(w), w.tiers && tiersText(w));
   return box;
 }
 

@@ -1273,6 +1273,11 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .quota-reset .quota-holds-why { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
 .quota-track { height: 4px; border-radius: 2px; background: var(--pill); overflow: hidden; }
 .quota-track i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+/* how much of a window's time has gone by (fysly on X): a faint tick
+   across its meter, past it top and bottom so it shows on the fill too.
+   The meter keeps its size; the tick is laid over it */
+.quota-track.elapsed, .acc .aq-track.elapsed { position: relative; overflow: visible; }
+.q-elapsed { position: absolute; top: -2px; bottom: -2px; left: calc(var(--e) * 1%); width: 1px; margin-left: -.5px; background: var(--muted); pointer-events: none; }
 /* a provider's accounts together (CryptoSarom on X): a quiet inset under
    the card's head, each window's figure over a thin bar, side by side
    while they fit, the accounts as they were below it */
@@ -2465,6 +2470,10 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 .pq-card:has(> .pq-rings > .pq-ring:nth-child(6)) > .pq-rings { grid-row: auto; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 7px; margin-top: 2px; }
 .pq-ring { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
 .pq-dial { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--fg-2) calc(var(--p) * 1%), color-mix(in srgb, var(--fg) 9%, transparent) 0); }
+/* the time gone by on a ring: the same tick, across the ring at its
+   share of a turn */
+.pq-dial { position: relative; }
+.pq-dial > .q-elapsed { top: -1px; bottom: auto; left: 50%; height: 5px; transform-origin: 50% 18px; transform: rotate(calc(var(--e) * 3.6deg)); }
 .pq-dial b { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--card); font-size: 9.5px; font-weight: 600; color: var(--fg-2); font-variant-numeric: tabular-nums; }
 .pq-ring.full .pq-dial { background: conic-gradient(var(--amber) calc(var(--p) * 1%), color-mix(in srgb, var(--amber) 18%, transparent) 0); }
 .pq-ring.full b { color: var(--fg); }

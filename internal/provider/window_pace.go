@@ -80,3 +80,18 @@ func WithWindowStarts(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota
 	}
 	return out
 }
+
+// WithWindowStartsOf is m, an agent's accounts' readings by account, with
+// each window's StartsAt set as WithWindowStarts sets it, for the time
+// gone by on the Providers page's meters (fysly on X); m's own windows
+// are left as they were.
+func WithWindowStartsOf(m map[string]SubscriptionQuota, now time.Time) map[string]SubscriptionQuota {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]SubscriptionQuota, len(m))
+	for u, q := range m {
+		out[u] = WithWindowStarts([]SubscriptionQuota{q}, now)[0]
+	}
+	return out
+}

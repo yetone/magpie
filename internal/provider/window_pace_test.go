@@ -114,3 +114,32 @@ func TestWithWindowPeriods(t *testing.T) {
 		t.Fatalf("quotas: %+v", got)
 	}
 }
+
+// The Providers page's meters get each window's start too (fysly on X):
+// a weekly window one day after its reset began a day ago; a window of no
+// known length gets none, and the readings given are left as they were.
+func TestWithWindowStartsOf(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	reset := now.Add(6 * 24 * time.Hour)
+	in := map[string]SubscriptionQuota{
+		"a@x": {Windows: []QuotaWindow{{Name: "Weekly", Used: 20, ResetsAt: &reset}, {Name: "Credits", Used: 5, ResetsAt: &reset}}},
+		"b@x": {Error: "401"},
+	}
+	got := WithWindowStartsOf(in, now)
+	ws := got["a@x"].Windows
+	if ws[0].StartsAt == nil || !ws[0].StartsAt.Equal(now.Add(-24*time.Hour)) {
+		t.Fatalf("weekly start %v, want a day ago", ws[0].StartsAt)
+	}
+	if ws[1].StartsAt != nil {
+		t.Errorf("a window of no known length given a start: %v", ws[1].StartsAt)
+	}
+	if got["b@x"].Error != "401" || len(got) != 2 {
+		t.Errorf("readings %+v", got)
+	}
+	if in["a@x"].Windows[0].StartsAt != nil {
+		t.Error("the readings given were changed")
+	}
+	if WithWindowStartsOf(nil, now) != nil {
+		t.Error("nil readings made into some")
+	}
+}
