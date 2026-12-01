@@ -354,7 +354,7 @@ func readSkillsMax(dirs []string, perFile, all int64) []*CarriedSkill {
 // that isn't one, a file's path that climbs out of its skill.
 func (b *Bundle) check() error {
 	for _, s := range b.Instructions.Sets {
-		if err := checkName("set", s.ID); err != nil {
+		if err := checkSet(s.ID); err != nil {
 			return err
 		}
 	}
@@ -631,6 +631,7 @@ func filled(m, have map[string]string, secret func(string) bool) map[string]stri
 // replace the ones here too, unless b is from a magpie that didn't carry
 // them.
 func Put(b *Bundle) (*Result, error) {
+	b = b.withSetIDs()
 	if err := b.check(); err != nil {
 		return nil, err
 	}

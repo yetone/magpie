@@ -739,7 +739,7 @@ func ImportInstructions(id string) (*Result, error) {
 // changeSets adds, renames, fills, removes and switches the sets as c says.
 func (l *Library) changeSets(c InstructionsChange) error {
 	if x := c.Create; x != nil {
-		if err := checkName("set", x.ID); err != nil {
+		if err := checkSet(x.ID); err != nil {
 			return err
 		}
 		if l.hasSet(x.ID) {

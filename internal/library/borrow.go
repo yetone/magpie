@@ -237,7 +237,7 @@ func (l *Library) borrowedSkill(name string) bool {
 // setID is the id a set of the remote id is kept under here.
 func setID(remote, set string) string {
 	h := sha256.Sum256([]byte(remote))
-	return borrowedPrefix + hex.EncodeToString(h[:3]) + "-" + set
+	return fixSetID(borrowedPrefix + hex.EncodeToString(h[:3]) + "-" + set) // a long one cut to a file's name
 }
 
 // skillSum is a skill's files and which of them run, as one hash.
@@ -367,6 +367,7 @@ type BorrowResult struct {
 // Borrow keeps the Library b of the Remote magpie id (called name) here,
 // as the notes above say.
 func Borrow(id, name string, b *Bundle) (*BorrowResult, error) {
+	b = b.withSetIDs()
 	if err := b.check(); err != nil {
 		return nil, err
 	}

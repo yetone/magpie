@@ -132,7 +132,8 @@ func TestCarryRefuses(t *testing.T) {
 		{Skills: []*CarriedSkill{{Name: "../x", Files: map[string][]byte{"SKILL.md": nil}}}},
 		{Extra: map[string]string{"../x": "y"}},
 		{Texts: map[string]string{"../../x": "y"}},
-		{Instructions: Instructions{Sets: []InstrSet{{ID: "../x"}}}},
+		// a set's id that is a path comes in under a file's name instead
+		// (TestSyncedSetIDsComeIn)
 	} {
 		if _, err := Put(b); err == nil {
 			t.Errorf("put %+v", b)
