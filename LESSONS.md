@@ -1071,6 +1071,16 @@ cause:
     "I am not taking it" with no cause found. A claim that has had no
     commit or finding for a day is no claim. Whoever next sees the red
     takes it, or says on the issue that it is unowned.
+  - 12-01: the same again. #7112 (TestSetPortServesWhenTheOldOneWasTaken,
+    TempDir "directory not empty") had yhdhaidong's reading and patch
+    on 11-18 and two "seen again" comments from full runs, and went red
+    on ubuntu CI at 6d6798ba8 thirteen days later. The fix was the
+    stop its siblings already had (bacdd2e50). The same run's other
+    red, TestHandoverNeitherStartsStaysUpAndSaysSo's "quit with nothing
+    started to come back", was a real race, not load: a restart's
+    `go leave(app.Quit)` could come after the handover gave up and quit
+    with nothing started (#4983's case, 6102f9849). Before a red is put
+    down to load, read what it says happened, as a user would meet it.
 - 10-27: the #1794 pattern on a third day. internal/provider has died
   on main since 10-25 in TestUnreadLoginsWriteErrorsKeepCredentials
   (#3632, a synctest fatal, 2 of 2 on mote at 4b0a32e0f). The issue has
