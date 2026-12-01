@@ -2,7 +2,8 @@
 // one from yetone/magpie's own history, word for word.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { role, parse, parseBody, bodyRefs, commitRefs, credit, everyone, thanks, what, wall, renderWall, logins, slug, anchors, PAGE_IDS, checkedX, avatar, replay, cards } from "./credits.mjs";
+import { role, parse, parseBody, bodyRefs, commitRefs, credit, everyone, thanks, what, wall, renderWall, logins, slug, anchors, PAGE_IDS, checkedX, avatar, replay, cards, deck } from "./credits.mjs";
+import { titleOf } from "./cards.js";
 import { authors, excluded, same, xAccounts, profiles, aliases, toLookUp, honoured, discordJoins, xOfLink, discordOfLink } from "./credits-cli.mjs";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -818,6 +819,34 @@ test("each card is numbered by the person's first credited release, and lists ev
   assert.equal(by.Bee.pic, undefined);
   // lines that name no part of magpie: a builder
   assert.equal(by.early.role, "builder");
+});
+
+test("the deck: every card in numbered order, with what its two sides draw and no more", () => {
+  const people = [
+    { name: "Late", github: "Late", releases: [{ v: "0.1.3", what: ["c1", "c2", "c3", "c4", "c5", "c6"] }] },
+    { name: "early", x: "early_x", xpic: "1/a_normal.jpg", releases: [{ v: "0.1.2", what: ["codex: b"] }] },
+    { name: "Bee", releases: [{ v: "0.1.3", what: ["d"] }] },
+  ];
+  const all = cards(people, { "0.1.2": 2000, "0.1.3": 3000 }, {});
+  const got = deck(all);
+  assert.deepEqual(got.map((c) => c.no), [1, 2, 3]);
+  const by = Object.fromEntries(got.map((c) => [c.name, c]));
+  // four lines are what a back shows; count says how many there are
+  assert.equal(by.Late.lines.length, 4);
+  assert.equal(by.Late.count, 6);
+  assert.equal(by.Bee.count, undefined);
+  assert.deepEqual(Object.keys(by.Late.lines[0]).sort(), ["t", "v"]);
+  // a picture the size a card in the hand shows, from where the card has it
+  assert.equal(by.Late.pic, "https://avatars.githubusercontent.com/Late?s=160");
+  assert.match(by.early.pic, /^https:\/\/pbs\.twimg\.com\/profile_images\/1\/a_bigger\.jpg$/);
+  assert.equal(by.Bee.pic, undefined);
+  assert.equal(by.early.x, "early_x");
+  assert.equal(by.Late.github, "Late");
+  // the title in each language the site has, as the card page says it
+  const card = all.find((c) => c.name === "early");
+  assert.deepEqual(by.early.t, ["en", "zh", "ja"].map((l) => titleOf(card, l)));
+  // nothing the deck doesn't draw: no role, focus, of or link fields
+  for (const c of got) for (const k of Object.keys(c)) assert.ok(["id", "name", "no", "n", "github", "x", "pic", "since", "lines", "count", "t"].includes(k), k);
 });
 
 test("role: the part of magpie most of a person's lines are about", () => {

@@ -826,6 +826,25 @@ export function cards(people, times, plugins = {}) {
   });
 }
 
+// The deck (/cards, public/deck.js): every card, numbered order, with no
+// more than its two sides draw: the first four lines of its back and how
+// many it has in all (count), its title in each language the site has
+// (t: en, zh, ja), and its picture at the size a card in the hand shows.
+export const DECK_LANGS = ["en", "zh", "ja"];
+export function deck(list) {
+  return list.slice().sort((a, b) => a.no - b.no).map((c) => {
+    const o = { id: c.id, name: c.name, no: c.no, n: c.n };
+    if (c.github) o.github = c.github;
+    else if (c.x) o.x = c.x;
+    if (c.pic) o.pic = c.pic.replace(/\?s=\d+$/, "?s=160").replace(/_400x400(?=\.\w+$|$)/, "_bigger");
+    if (c.since) o.since = c.since;
+    o.lines = c.lines.slice(0, 4).map((l) => ({ v: l.v, t: l.t }));
+    if (c.lines.length > 4) o.count = c.lines.length;
+    o.t = DECK_LANGS.map((l) => titleOf(c, l));
+    return o;
+  });
+}
+
 // The replay above the table: when each person was credited, by release.
 // people: contributors.json's; tags: [{ v, t }] with t in Unix seconds, one
 // for each magpie release. A plugin's release isn't one of them: times

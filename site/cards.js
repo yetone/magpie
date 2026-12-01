@@ -23,6 +23,7 @@ export const WORDS = {
     flip: "Turn over", save: "Save image", copy: "Copy link", copied: "Copied", share: "Share on X",
     post: (no, t) => `I'm magpie contributor No. ${no}: ${t}.`,
     gone: "There's no card here. Find yours on the contributors page.",
+    deck: { title: "magpie's contributor deck", desc: "Every magpie contributor's card, in one deck: leaf through it, spin the file, spread it out or see them all at once.", book: "Leaf", wheel: "File", spread: "Spread", sky: "Sky", find: "Find someone", open: "Open card", down: "Put back", builds: (n) => `${n === 1 ? "1 release" : `${n} releases`}`, none: "This page needs WebGL, which this browser has turned off. Everyone is on the contributors page." },
   },
   zh: {
     html: "zh-CN", wall: "/docs/zh/contributors",
@@ -33,6 +34,7 @@ export const WORDS = {
     flip: "翻面", save: "保存图片", copy: "复制链接", copied: "已复制", share: "分享到 X",
     post: (no, t) => `我是 magpie 的第 ${no} 号贡献者：${t}。`,
     gone: "这里没有贡献卡。去贡献者页面找到你自己的吧。",
+    deck: { title: "magpie 贡献者卡组", desc: "magpie 每一位贡献者的卡片，放在一副卡组里：翻阅、转动卡夹、铺开，或者一次看全部。", book: "翻阅", wheel: "卡夹", spread: "铺开", sky: "星河", find: "找一个人", open: "打开卡片", down: "放回", builds: (n) => `${n} 个版本`, none: "这个页面需要 WebGL，这个浏览器把它关掉了。所有人都在贡献者页面上。" },
   },
   ja: {
     html: "ja", wall: "/docs/ja/contributors",
@@ -43,6 +45,7 @@ export const WORDS = {
     flip: "裏返す", save: "画像を保存", copy: "リンクをコピー", copied: "コピーしました", share: "X で共有",
     post: (no, t) => `magpie のコントリビューター No. ${no}、${t}です。`,
     gone: "このカードはありません。コントリビューターのページで探してください。",
+    deck: { title: "magpie コントリビューターのデッキ", desc: "magpie のコントリビューター全員のカードを一つのデッキに。めくる、ファイルを回す、広げる、全部を一度に見る。", book: "めくる", wheel: "ファイル", spread: "広げる", sky: "星空", find: "人を探す", open: "カードを開く", down: "戻す", builds: (n) => `${n} リリース`, none: "このページには WebGL が必要ですが、このブラウザでは無効になっています。全員はコントリビューターのページにいます。" },
   },
 };
 
@@ -102,12 +105,12 @@ export const number = (no) => String(no).padStart(4, "0");
 
 const PICS = "https://avatars.githubusercontent.com https://pbs.twimg.com";
 
-function headers(nonce, cache) {
+function headers(nonce, cache, connect = false) {
   return {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": cache,
     Vary: "Accept-Language",
-    "Content-Security-Policy": `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${nonce}'; img-src 'self' data: blob: ${PICS}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "Content-Security-Policy": `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${nonce}';${connect ? " connect-src 'self';" : ""} img-src 'self' data: blob: ${PICS}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   };
@@ -276,6 +279,61 @@ export async function page(req, env, ctx, shoot = browserShot) {
 <meta name="twitter:image" content="${pic}">`;
   const html = shell({ w, nonce, title: esc(title), desc: esc(desc), url: link, og, body });
   return new Response(req.method === "HEAD" ? null : html, { headers: headers(nonce, "public, max-age=300") });
+}
+
+// /cards: the deck, every card at once (public/deck.js draws it in WebGL,
+// each card with card.js's own drawing, from contributors/deck.json). The
+// page itself is the deck's frame: the switch between its four layouts,
+// the search, and what a card in the hand can do; with no script, or no
+// WebGL, a line that sends the reader to the contributors page.
+const DECK_ROUTE = /^\/cards\/?$/;
+export async function deckPage(req) {
+  const url = new URL(req.url);
+  if (!DECK_ROUTE.test(url.pathname) || (req.method !== "GET" && req.method !== "HEAD")) return null;
+  const lang = langOf(req);
+  const w = WORDS[lang], d = w.deck;
+  const nonce = nonceOf();
+  const link = `${SITE}/cards`;
+  const modes = ["book", "wheel", "spread", "sky"].map((m, i) => `<button type="button" data-m="${m}" aria-pressed="${i ? "false" : "true"}">${esc(d[m])}</button>`).join("");
+  const words = { lang, contributor: w.contributor, built: w.built, since: w.since, releases: w.releases, more: w.more(0).replace("0", "{n}"), builds: [d.builds(1), d.builds(2).replace("2", "{n}")], none: d.none };
+  const html = `<!doctype html>
+<html lang="${w.html}" class="dk-page">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${esc(d.title)}</title>
+<meta name="description" content="${esc(d.desc)}">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="stylesheet" href="/deck.css">
+<link rel="modulepreload" href="/deck.js">
+<link rel="preload" href="/contributors/deck.json" as="fetch" crossorigin>
+<meta property="og:title" content="${esc(d.title)}">
+<meta property="og:description" content="${esc(d.desc)}">
+<meta property="og:url" content="${link}">
+<meta property="og:image" content="${SITE}/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="${link}">
+</head>
+<body>
+<canvas id="dk-gl" tabindex="-1" aria-hidden="true"></canvas>
+<header class="dk-bar">
+<a class="dk-home" href="${w.wall}"><img src="/img/magpie-small.svg" alt="" width="22" height="22"><span>${esc(w.back)}</span></a>
+<div class="dk-modes" role="group" aria-label="${esc(d.title)}" hidden><span class="dk-pill" aria-hidden="true"></span>${modes}</div>
+<label class="dk-find" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6 14 14"/></svg><input type="search" placeholder="${esc(d.find)}" aria-label="${esc(d.find)}" autocomplete="off" spellcheck="false"></label>
+</header>
+<h1 class="dk-title">${esc(d.title)}</h1>
+<p class="dk-none"><a href="${w.wall}">${esc(d.none)}</a></p>
+<div class="dk-read" aria-live="polite"><span class="dk-no"></span><span class="dk-name"></span><span class="dk-n"></span></div>
+<div class="dk-acts"><button class="dk-ghost" type="button" data-a="turn">${esc(w.flip)}</button><a class="dk-main" href="/cards">${esc(d.open)}</a><button class="dk-ghost" type="button" data-a="down">${esc(d.down)}</button></div>
+<script type="application/json" id="dk-data">${JSON.stringify(words).replace(/</g, "\\u003c")}</script>
+<script src="/card.js" defer></script>
+<script type="module" src="/deck.js"></script>
+</body>
+</html>
+`;
+  return new Response(req.method === "HEAD" ? null : html, { headers: headers(nonce, "public, max-age=300", true) });
 }
 
 function shell({ w, nonce, title, desc, url, og = "", robots, body }) {

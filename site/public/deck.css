@@ -1,0 +1,64 @@
+/* The deck, usemagpie.ai/cards (cards.js deckPage, deck.js): the cards in
+   a WebGL canvas filling the window, and around them the way home, the
+   switch between the four layouts, the search, the read-out of the card
+   up and the buttons for the card in the hand */
+:root {
+  --ink: #ececee; --ink2: #a4a4a9; --ink3: #6e6e74; --line: rgba(255, 255, 255, .1);
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --out: cubic-bezier(.23, 1, .32, 1); --move: cubic-bezier(.77, 0, .175, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { color: var(--ink); font-family: var(--sans); background: radial-gradient(120% 90% at 50% 38%, #1a1a1d 0%, #0b0b0c 62%, #060607 100%) fixed #0b0b0c; }
+.dk-on, .dk-on body { overflow: hidden; overscroll-behavior: none; }
+#dk-gl { position: fixed; inset: 0; width: 100%; height: 100%; display: none; touch-action: none; cursor: grab; outline: none; -webkit-tap-highlight-color: transparent; }
+.dk-on #dk-gl { display: block; }
+#dk-gl.dk-drag { cursor: grabbing; }
+.dk-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* with no script or no WebGL: the way to everyone on the contributors page */
+.dk-none { max-width: 520px; margin: 0 auto; padding: 120px 24px; font-size: 15px; line-height: 1.6; text-align: center; }
+.dk-none a { color: var(--ink2); }
+.dk-on .dk-none { display: none; }
+.dk-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 18px max(24px, env(safe-area-inset-right)) 18px max(24px, env(safe-area-inset-left)); pointer-events: none; }
+.dk-bar > * { pointer-events: auto; }
+.dk-home { display: inline-flex; align-items: center; gap: 8px; justify-self: start; color: var(--ink2); text-decoration: none; font-size: 14px; font-weight: 500; transition: color .15s ease; }
+.dk-home:hover { color: var(--ink); }
+.dk-home img { width: 22px; height: 22px; filter: invert(1); }
+.dk-modes { position: relative; display: flex; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 1px var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.dk-modes[hidden], .dk-find[hidden] { display: none; }
+.dk-modes button { position: relative; z-index: 1; height: 30px; min-width: 52px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--ink2); font: 500 14px var(--sans); cursor: pointer; transition: color .15s ease; }
+.dk-modes button[aria-pressed="true"] { color: var(--ink); }
+.dk-modes button:focus { outline: none; }
+.dk-modes button:focus-visible { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+.dk-pill { position: absolute; top: 3px; bottom: 3px; left: 0; border-radius: 7px; background: rgba(255, 255, 255, .1); transition: transform .24s var(--move), width .24s var(--move); }
+.dk-find { position: relative; justify-self: end; }
+.dk-find input { width: 200px; height: 34px; padding: 0 12px 0 32px; border: 0; border-radius: 9px; background: rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: 14px var(--sans); outline: none; transition: box-shadow .15s ease; -webkit-appearance: none; appearance: none; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.dk-find input:focus { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
+.dk-find input::placeholder { color: var(--ink3); }
+.dk-find svg { position: absolute; left: 10px; top: 9px; width: 16px; height: 16px; stroke: var(--ink3); fill: none; stroke-width: 1.6; pointer-events: none; }
+.dk-read { position: fixed; left: 0; right: 0; bottom: max(22px, env(safe-area-inset-bottom)); z-index: 20; display: none; justify-content: center; align-items: baseline; gap: 12px; padding: 0 16px; pointer-events: none; font-size: 14px; color: var(--ink2); transition: opacity .2s var(--out); }
+.dk-on .dk-read { display: flex; }
+.dk-no { font-family: var(--mono); color: var(--ink3); letter-spacing: .04em; }
+.dk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
+.dk-n { white-space: nowrap; }
+.dk-held .dk-read { opacity: 0; }
+.dk-acts { position: fixed; left: 0; right: 0; bottom: max(26px, env(safe-area-inset-bottom)); z-index: 21; display: flex; justify-content: center; gap: 10px; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .15s var(--out), transform .15s var(--out), visibility 0s .15s; }
+.dk-held .dk-acts { opacity: 1; visibility: visible; transform: none; transition: opacity .2s var(--out), transform .2s var(--out); }
+.dk-acts a, .dk-acts button { height: 36px; padding: 0 16px; border: 0; border-radius: 9px; display: inline-flex; align-items: center; font: 500 14px var(--sans); white-space: nowrap; cursor: pointer; text-decoration: none; transition: background .15s ease, transform .12s var(--out); }
+.dk-main { background: var(--ink); color: #111; }
+.dk-ghost { background: rgba(255, 255, 255, .08); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+@media (hover: hover) and (pointer: fine) { .dk-ghost:hover { background: rgba(255, 255, 255, .13); } }
+.dk-acts :active { transform: scale(.97); }
+@media (max-width: 620px) {
+  .dk-bar { grid-template-columns: 1fr auto; padding: 14px 16px; row-gap: 10px; }
+  .dk-home span { display: none; }
+  .dk-modes { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
+  .dk-find input { width: 150px; }
+  .dk-modes button { min-width: 0; padding: 0 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-pill, .dk-acts, .dk-held .dk-acts { transition-property: opacity, visibility; }
+  .dk-acts { transform: none; }
+}

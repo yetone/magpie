@@ -1129,6 +1129,33 @@ test("contributor card: its title is a joke that names what they built", async (
   }
 });
 
+test("the deck: /cards serves its frame in the reader's language, with leave to fetch its cards", async () => {
+  const env = { ASSETS: { fetch: async () => new Response("nf", { status: 404 }) } };
+  for (const [path, lang, word] of [["/cards?lang=zh", "zh-CN", "翻阅"], ["/cards/?lang=ja", "ja", "めくる"], ["/cards", "en", "Leaf"]]) {
+    const res = await worker.fetch(new Request("https://usemagpie.ai" + path), env, ctx);
+    assert.equal(res.status, 200, path);
+    const html = await res.text();
+    assert.ok(html.includes(`<html lang="${lang}"`), path);
+    assert.ok(html.includes(`>${word}</button>`), path);
+    // the cards come from deck.json, so the page may fetch its own origin
+    assert.match(res.headers.get("content-security-policy"), /connect-src 'self'/);
+    assert.match(html, /<script src="\/card\.js" defer><\/script>\s*<script type="module" src="\/deck\.js"><\/script>/);
+    // with no script or no WebGL, the way to the contributors page
+    assert.match(html, /class="dk-none"><a href="\/docs\/(zh\/|ja\/)?contributors"/);
+    const data = JSON.parse(html.match(/id="dk-data">([^<]*)</)[1]);
+    assert.ok(data.more.includes("{n}"));
+    assert.ok(data.builds[1].includes("{n}"));
+  }
+  const head = await worker.fetch(new Request("https://usemagpie.ai/cards", { method: "HEAD" }), env, ctx);
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+  // a card's own page keeps its CSP: it fetches nothing
+  const card = { id: "ada", name: "Ada", no: 7, n: 1, lines: [{ v: "0.1.2", t: "x" }] };
+  const env2 = { ASSETS: { fetch: async (r) => (new URL(r.url).pathname === "/contributors/c/ada.json" ? Response.json(card) : new Response("nf", { status: 404 })) } };
+  const one = await worker.fetch(new Request("https://usemagpie.ai/c/ada"), env2, ctx);
+  assert.doesNotMatch(one.headers.get("content-security-policy"), /connect-src/);
+});
+
 test("contributor card: /c/<id> serves the card in the reader's language, escaped", async () => {
   const card = { id: "ada", name: "Ada <b>", no: 7, of: 9, n: 2, github: "ada", pic: "https://avatars.githubusercontent.com/ada?s=400", since: { v: "0.1.2", t: 2000 },
     lines: [{ v: "0.1.2", href: "https://github.com/yetone/magpie/releases/tag/v0.1.2", t: "gateway: </script><script>alert(1)</script>" }, { v: "0.1.3", href: "javascript:alert(1)", t: "two" }] };

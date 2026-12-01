@@ -40,7 +40,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { credit, everyone, thanks, wall, refKey, commitRefs, renderWall, logins, handlesOf, checkedX, replay, cards, anchors, PLUGINS } from "./credits.mjs";
+import { credit, everyone, thanks, wall, refKey, commitRefs, renderWall, logins, handlesOf, checkedX, replay, cards, deck, anchors, PLUGINS } from "./credits.mjs";
 import { isMain } from "./entry.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -498,7 +498,10 @@ async function cmdWall(out = join(here, "public", "contributors.json")) {
   const cdir = join(dir, "c");
   rmSync(cdir, { recursive: true, force: true });
   mkdirSync(cdir, { recursive: true });
-  for (const c of cards(people, times, plug.plugins)) put(join(cdir, `${c.id}.json`), JSON.stringify(c) + "\n");
+  const all = cards(people, times, plug.plugins);
+  for (const c of all) put(join(cdir, `${c.id}.json`), JSON.stringify(c) + "\n");
+  // and all of them at once, for the deck
+  put(join(dir, "deck.json"), JSON.stringify(deck(all)) + "\n");
   warn(`${people.length} people over ${own.length} released commits and ${plug.commits.length} of ${PLUGINS} → ${out}`);
 }
 

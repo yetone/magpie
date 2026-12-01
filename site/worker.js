@@ -35,6 +35,8 @@
 //                          wall, at each deploy)
 //   /c/<id>                a contributor's card (cards.js), from
 //                          public/contributors/c/<id>.json
+//   /cards                 every card at once, a deck in WebGL (cards.js
+//                          deckPage, public/deck.js)
 //   /c/<id>/og.jpg         its link preview's picture, drawn by headless
 //                          Chrome (BROWSER) and kept in R2 (CARDS)
 //   /download              the Apple Silicon dmg
@@ -80,7 +82,7 @@ import { handle as pluginStats, prune as prunePlugins } from "./pluginstats.js";
 import { api as shareAPI, page as sharePage, content as shareContent, prune as pruneShares, CONTENT as SHARE_HOST } from "./shares.js";
 import { api as groupAPI, page as groupPage, prune as pruneGroups } from "./groups.js";
 import { api as liveAPI, ShareLive } from "./live.js";
-import { page as cardPage, ogImage as cardPicture } from "./cards.js";
+import { page as cardPage, ogImage as cardPicture, deckPage } from "./cards.js";
 
 // each shared page's data and room (live.js)
 export { ShareLive };
@@ -133,6 +135,10 @@ export default {
     if (url.pathname === "/api/groups" || url.pathname.startsWith("/api/groups/")) return groupAPI(req, env, ctx);
     if (url.pathname.startsWith("/g/") || url.pathname === "/groups" || url.pathname === "/groups/") {
       const got = await groupPage(req, env);
+      if (got) return got;
+    }
+    if (url.pathname === "/cards" || url.pathname === "/cards/") {
+      const got = await deckPage(req);
       if (got) return got;
     }
     if (url.pathname.startsWith("/c/")) {
