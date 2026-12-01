@@ -173,6 +173,9 @@ type QuotaSpan struct {
 	// (QuotaWindow.Aside): WorkBuddy's plan and extra credits beside its
 	// Total credits, which does
 	Aside bool `json:"aside,omitempty"`
+	// Group: a quota group the user named on a custom provider
+	// (QuotaWindow.Group); its name is theirs, not a window's to translate
+	Group bool `json:"group,omitempty"`
 }
 
 // ReckonHolds is usage.WithWindowHolds, which package usage sets: it reads
@@ -225,7 +228,7 @@ func quotaReport(subs, plans, balances []SubscriptionQuota, now time.Time) []Quo
 			for _, w := range PooledWindows(q.Windows) {
 				s := QuotaSpan{Unlimited: w.Unlimited, Name: w.Name, Used: w.Used, Remaining: max(0, 100-w.Used), ResetsAt: w.ResetsAt, Display: w.Display, Text: w.Text, Lane: w.Lane,
 					Amount: w.Amount, Limit: w.Limit, Unit: w.Unit, Pool: w.Pool, RunsOutAt: w.RunsOutAt, RunsOut: w.RunsOut, Outlasts: w.Outlasts, Balance: w.Balance,
-					Spent: w.Spent, SpentSince: w.SpentSince, Holds: w.Holds, HoldsWhy: w.HoldsWhy, Aside: w.Aside}
+					Spent: w.Spent, SpentSince: w.SpentSince, Holds: w.Holds, HoldsWhy: w.HoldsWhy, Aside: w.Aside, Group: w.Group}
 				if s.ResetsAt == nil && w.ResetSecs > 0 {
 					t := now.Add(time.Duration(w.ResetSecs) * time.Second)
 					s.ResetsAt = &t

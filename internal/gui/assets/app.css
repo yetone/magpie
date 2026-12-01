@@ -4125,6 +4125,21 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .editor .pair.bal-ask input, .editor .pair.media-ask input { flex: 1 1 160px; min-width: 0; }
 .editor .pair.bal-ask .segs, .editor .pair.media-ask .segs { flex: none; align-self: center; }
 .editor .pair.bal-ask > .tick { flex-basis: 100%; }
+/* a custom provider's Quota groups (quotagroups.js): a card each, apart */
+.editor .qgs { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.editor .qg { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.editor .qg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.editor .qg-top .qg-name { flex: 1 1 140px; min-width: 0; }
+.editor .qg-top .qg-rm { margin-left: auto; }
+.editor .qg-in { display: grid; grid-template-columns: fit-content(96px) minmax(0, 1fr); gap: 8px 10px; align-items: first baseline; }
+.editor .qg-in > label { padding-top: 0; }
+.editor .qg-adv { margin: 0; }
+.editor .qg-adv > .qg-in { margin-top: 8px; }
+.editor .qg .sess-pick { max-width: 100%; justify-self: start; }
+.editor .pair.qg-alert input { flex: 0 1 88px; width: 88px; min-width: 0; }
+.editor .qg-pct { color: var(--muted); font-size: 12px; }
+.editor .qgs > .qg-add { align-self: flex-start; }
+@media (max-width: 760px) { .editor .qg-in { grid-template-columns: minmax(0, 1fr); gap: 4px; } .editor .qg-in > label { text-align: left; } }
 .editor .bal-found { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .editor .bal-found span { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .editor .side { display: flex; gap: 4px; align-items: center; flex: none; min-width: 52px; justify-content: flex-end; }

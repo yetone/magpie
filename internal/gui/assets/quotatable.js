@@ -103,7 +103,7 @@ function windowCell(w, name) {
   }
   const at = w.resetsAt ? new Date(w.resetsAt) : null;
   if (at) box.append(el("div", "qt-reset", at > Date.now() ? resetClock(at) : t("Reset time passed")));
-  box.title = tipLines(t(w.name) + " · " + text, at && resetTip(at), elapsedTip(w), w.tiers && tiersText(w));
+  box.title = tipLines(winName(w) + " · " + text, at && resetTip(at), elapsedTip(w), w.tiers && tiersText(w));
   return box;
 }
 

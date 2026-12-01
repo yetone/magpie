@@ -27,6 +27,36 @@ This changes display only: balance fields do not create routing windows.
 [`balance-time.test.cjs`](../../internal/gui/tests/balance-time.test.cjs)
 covers the editor's help and keeping the suffix through Check balance and Save.
 
+A custom provider's **quota groups** (`Provider.QuotaGroups`, `QuotaGroup`
+in [`quota_groups.go`](../../internal/provider/quota_groups.go);
+FrankYa25198244 on X) are the allowances its vendor keeps apart under one
+key, a month's total and the overseas models' share of it, on the same
+card as its balance with no second provider made for them. Each has a name,
+a Used and a Limit read as the Balance field is (`readBalanceNumber`; a
+limit can be a number as typed, Used ending in `%` is a share), and under
+its own Advanced a URL (empty: the Balance URL's reply, asked once for
+the balance and every group, `balanceSeen`), a reset path or a period
+(day, week, month on this computer's clock, `periodEnd`), the models it
+counts and an alert share. `BalanceWithGroups` reads them beside the
+balance; each is a `QuotaWindow` with `Group` set, so the card, quota
+history (`noteQuotaHistory` over `groupCards`) and the usage alert
+(`dueAlerts`: `toldAside` tells a group, `AlertAt` is its own share over
+Settings', and `WatchQuotas` runs while one has it, `QuotaGroupAlerts`)
+take it as any window. A group set as statistics only is `Aside`, never
+holding the key; one that isn't holds the key when used up
+(`readsKeyWindows` by `blocksByGroups`, `keyAllowanceOf`), for its models
+alone when it names some (`windowMatches`, `Limit.applies`), so the other
+models are still served. One group that can't be read fails the reading by
+its name, as a group left out would read as one with none. The provider's
+token goes only to the Balance URL's host. A provider with none reads,
+saves and routes as before, and a save that leaves the field out keeps
+them (`TestOldBalanceConfigUnchanged`, `TestProviderSaveQuotaGroups`).
+The GUI is `quotagroups.js`, loaded with the editor, which also holds
+Check balance; a group's name is shown as typed, never translated
+(`winName`). `TestQuotaGroupsOnTheCard`, `TestQuotaGroupsHoldOnlyTheirModels`,
+`TestQuotaGroupsKeptInHistory`, `TestQuotaGroupAlerts`,
+[`quota-groups.test.cjs`](../../internal/gui/tests/quota-groups.test.cjs).
+
 ## Responsibilities and sources of truth
 
 | Part | Responsibility | Source |

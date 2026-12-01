@@ -105,6 +105,11 @@ type QuotaWindow struct {
 	Span  time.Duration `json:"-"`
 	Model string        `json:"-"`
 	Aside bool          `json:"aside,omitempty"`
+	// Group is set on a custom provider's quota group (quota_groups.go),
+	// and AlertAt on one with an alert share of its own, which the usage
+	// alert tells it at in place of Settings' (dueAlerts).
+	Group   bool `json:"group,omitempty"`
+	AlertAt int  `json:"alertAt,omitempty"`
 	// Credits is set on each window of a ChatGPT account that holds
 	// credits (has_credits with a balance left, or unlimited): using the
 	// window up doesn't stop it, the vendor spends the credits instead

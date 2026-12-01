@@ -65,6 +65,10 @@ func readsKeyWindows(p Provider) bool {
 	if sub2APIKeyLimits(p) {
 		return true
 	}
+	// a quota group that holds the key when used up (quota_groups.go)
+	if blocksByGroups(p) {
+		return true
+	}
 	if _, ok := planQuotaSourceOf(p); ok {
 		return true
 	}

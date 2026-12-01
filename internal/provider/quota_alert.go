@@ -62,9 +62,10 @@ const alertKeep = 40 * 24 * time.Hour
 // toldAside is whether a window aside from the account is still told of:
 // a pool's weekly one is (#523) — using it up doesn't stop the account,
 // but the week it would waste is worth knowing of — while the pools'
-// 5-hour ones and the rest aren't.
+// 5-hour ones and the rest aren't. A quota group set as statistics only
+// is told of too: the user named it to be watched.
 func toldAside(w QuotaWindow) bool {
-	return w.Pool != "" && w.Span == 7*24*time.Hour
+	return w.Pool != "" && w.Span == 7*24*time.Hour || w.Group
 }
 
 // dueAlerts is what the readings qs call for with a window alert at pct
@@ -96,7 +97,11 @@ func dueAlerts(qs []SubscriptionQuota, marks map[string]alertMark, pct int, bal 
 				t := now.Add(time.Duration(w.ResetSecs) * time.Second)
 				resets = &t
 			}
-			if pct <= 0 || w.Used < float64(pct) {
+			at := pct
+			if w.AlertAt > 0 {
+				at = w.AlertAt // a quota group's own (quota_groups.go)
+			}
+			if at <= 0 || w.Used < float64(at) {
 				delete(marks, key)
 				continue
 			}
@@ -276,7 +281,7 @@ func WatchQuotas(ctx context.Context, wake <-chan struct{}, send func(QuotaAlert
 		case <-t.C:
 		case <-wake:
 		}
-		if s := settings.Load(); s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 {
+		if s := settings.Load(); s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || QuotaGroupAlerts() {
 			cx, cancel := context.WithTimeout(ctx, time.Minute)
 			qs := Quotas(cx)
 			cancel()

@@ -959,6 +959,48 @@ func readBalanceOne(b []byte, path string) (string, *float64, error) {
 	return balanceAmount(sign, n, percent), balanceShare(n, percent), nil
 }
 
+// readBalanceNumber is a balance field's amount as a number, with the
+// sign before it ("$", "¥", "€", "£", "" for none) and whether it was
+// asked as a share ("%" after it, the number then 0.25 for 25%).
+func readBalanceNumber(b []byte, path string) (n float64, sign string, percent bool, err error) {
+	path = strings.TrimSpace(path)
+	for _, s := range []string{"$", "¥", "€", "£"} {
+		if rest, ok := strings.CutPrefix(path, s); ok {
+			sign, path = s, strings.TrimSpace(rest)
+			break
+		}
+	}
+	if rest, ok := strings.CutSuffix(path, "%"); ok {
+		percent, path = true, strings.TrimSpace(rest)
+	}
+	if path == "" {
+		return 0, sign, percent, errors.New("no path: where in the reply the amount is, e.g. data.used")
+	}
+	var reply any
+	if err := json.Unmarshal(b, &reply); err != nil {
+		return 0, sign, percent, errors.New("the reply is not JSON")
+	}
+	e := &balanceExpr{src: path, reply: reply}
+	if e.lone() {
+		v, err := e.at(path)
+		if err != nil {
+			return 0, sign, percent, err
+		}
+		n, ok := number(v)
+		if !ok {
+			return 0, sign, percent, fmt.Errorf("%q in the reply is not an amount", path)
+		}
+		return n, sign, percent, nil
+	}
+	if n, err = e.number(); err != nil {
+		return 0, sign, percent, err
+	}
+	if math.IsInf(n, 0) || math.IsNaN(n) {
+		return 0, sign, percent, fmt.Errorf("%q divides by nothing", path)
+	}
+	return n, sign, percent, nil
+}
+
 // readBalanceTime is what a balance field's part ending in "@" shows of the
 // reply, at the dotted path it names: a time. It is a Unix time in seconds
 // (or in milliseconds, when it is past 1e11), a number or a string of one,
@@ -971,24 +1013,34 @@ func readBalanceTime(b []byte, path string) (string, error) {
 	if path == "" {
 		return "", errors.New(`a time needs a path before its "@", e.g. quota.resetsAt@`)
 	}
-	var reply any
-	if err := json.Unmarshal(b, &reply); err != nil {
-		return "", errors.New("the reply is not JSON")
-	}
-	e := &balanceExpr{src: path, reply: reply}
-	v, err := e.at(path)
+	t, err := readBalanceClock(b, path)
 	if err != nil {
 		return "", err
-	}
-	t, err := balanceClock(v)
-	if err != nil {
-		return "", fmt.Errorf("%q in the reply is not a time: %w", path, err)
 	}
 	// figures only, so a card in any language reads it: no month names
 	if y, m, d := time.Now().Date(); t.Year() == y && t.Month() == m && t.Day() == d {
 		return t.Format("15:04"), nil
 	}
 	return t.Format("2006-01-02"), nil
+}
+
+// readBalanceClock is the time at path in the reply b (balanceClock).
+func readBalanceClock(b []byte, path string) (time.Time, error) {
+	path = strings.TrimSpace(path)
+	var reply any
+	if err := json.Unmarshal(b, &reply); err != nil {
+		return time.Time{}, errors.New("the reply is not JSON")
+	}
+	e := &balanceExpr{src: path, reply: reply}
+	v, err := e.at(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	t, err := balanceClock(v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%q in the reply is not a time: %w", path, err)
+	}
+	return t, nil
 }
 
 // balanceClock reads v as a time: a Unix time in seconds, or milliseconds
@@ -1508,12 +1560,26 @@ func balanceSegmentOf(raw, path string) (balanceSegment, error) {
 // false when there is no way to ask it. A key given limits and no quota of
 // its own has what its fullest window has left: what it can spend now.
 func Balance(ctx context.Context, p Provider) (amount string, ok bool, err error) {
+	amount, ok, _, err = BalanceWithGroups(ctx, p)
+	return amount, ok, err
+}
+
+// BalanceWithGroups is Balance, and the windows of p's quota groups as
+// read (quota_groups.go), for the editor's check.
+func BalanceWithGroups(ctx context.Context, p Provider) (amount string, ok bool, groups []QuotaWindow, err error) {
 	amount, _, _, ws, _, ok, err := balanceRead(ctx, p)
+	for _, w := range ws {
+		if w.Group {
+			groups = append(groups, w)
+		}
+	}
 	if !ok && errors.Is(err, errNoBalance) {
 		// a relay added by hand whose balance was found nowhere: no
 		// balance to ask, as with no Balance URL
-		return "", false, nil
+		return "", false, nil, nil
 	}
+	// a quota group is its own window, not what the key has left
+	ws = slices.DeleteFunc(ws, func(w QuotaWindow) bool { return w.Group })
 	if err == nil && amount == "" && len(ws) > 0 {
 		left := ws[0].Limit - ws[0].Amount
 		for _, w := range ws[1:] {
@@ -1521,7 +1587,7 @@ func Balance(ctx context.Context, p Provider) (amount string, ok bool, err error
 		}
 		amount = money("$", max(0, left))
 	}
-	return amount, ok, err
+	return amount, ok, groups, err
 }
 
 // balanceRead is what Balance reads, with the amounts of a balance field
@@ -1531,6 +1597,38 @@ func Balance(ctx context.Context, p Provider) (amount string, ok bool, err error
 // limits, readSub2APIKeyLimits), and whether what it tells is the
 // account's, the same to each of its keys (wide, balanceAccountWide).
 func balanceRead(ctx context.Context, p Provider) (amount string, parts, split []BalancePart, ws []QuotaWindow, wide, ok bool, err error) {
+	if !hasQuotaGroups(p) {
+		return balanceReadMain(ctx, p, nil)
+	}
+	var seen balanceSeen
+	amount, parts, split, ws, wide, ok, err = balanceReadMain(ctx, p, &seen)
+	if err != nil && !errors.Is(err, errNoBalance) {
+		// the query failing says nothing of what its groups hold
+		return amount, parts, split, ws, wide, ok, err
+	}
+	if errors.Is(err, errNoBalance) {
+		// no balance here, still the groups the user named
+		amount, parts, split, ws, wide, err = "", nil, nil, nil, false, nil
+	}
+	gs, err := readQuotaGroups(ctx, p, seen)
+	if err != nil {
+		return "", nil, nil, nil, false, true, err
+	}
+	return amount, parts, split, append(ws, gs...), wide, true, nil
+}
+
+// balanceSeen is what balanceReadMain asked and was told, for the quota
+// groups read beside it: the provider as asked, its query, and the reply.
+type balanceSeen struct {
+	p    Provider
+	src  balanceSource
+	body []byte
+	set  bool
+}
+
+// balanceReadMain is balanceRead without the quota groups, telling seen
+// (when not nil) what it asked and the reply.
+func balanceReadMain(ctx context.Context, p Provider, seen *balanceSeen) (amount string, parts, split []BalancePart, ws []QuotaWindow, wide, ok bool, err error) {
 	ctx = p.Via(ctx)
 	p = keyQueryOf(p)
 	// the editor's check asks with the form's headers as they are, a user
@@ -1573,72 +1671,15 @@ func balanceRead(ctx context.Context, p Provider) (amount string, parts, split [
 			return "", nil, nil, nil, false, true, err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, withBalanceKey(src.url, p.Key, true), nil)
+	if seen != nil {
+		seen.p, seen.src, seen.set = p, src, true
+	}
+	b, err := balanceAsk(ctx, p, src, src.url, method)
 	if err != nil {
 		return "", nil, nil, nil, false, true, err
 	}
-	if src.token != "" {
-		// a named endpoint still gets the provider's headers, which is
-		// where a new-api relay's New-Api-User goes
-		if p.BalanceURL != "" {
-			for k, v := range p.SentHeaders(ctx) {
-				req.Header.Set(k, withBalanceKey(v, p.Key, false))
-			}
-		}
-		req.Header.Set("Authorization", balanceAuthorization(src.token))
-	} else {
-		for k, v := range AuthHeaders(p, Chat) {
-			req.Header.Set(k, v)
-		}
-		for k, v := range p.SentHeaders(ctx) {
-			req.Header.Set(k, withBalanceKey(v, p.Key, false))
-		}
-	}
-	req.Header.Set("Accept", "application/json")
-	if err := balanceReadLimits.take(ctx, req.URL.String()); err != nil {
-		return "", nil, nil, nil, false, true, err
-	}
-	res, err := Keyed(http.DefaultClient).Do(req)
-	if err != nil {
-		if k := url.QueryEscape(p.Key); k != "" && strings.Contains(err.Error(), k) {
-			// the URL in the error has the key in it: not shown on a card
-			return "", nil, nil, nil, false, true, errors.New(strings.ReplaceAll(err.Error(), k, Mask(p.Key)))
-		}
-		return "", nil, nil, nil, false, true, err
-	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode == http.StatusTooManyRequests {
-		if err := balanceReadLimits.rateLimited(req.URL.String(), res.Header.Get("Retry-After"), b); err != nil {
-			return "", nil, nil, nil, false, true, err
-		}
-	} else {
-		balanceReadLimits.clear(req.URL.String())
-	}
-	if msg, refused := balanceRefusal(b); refused {
-		// said as the relay says it, whatever the status: not a field
-		// missing from a reply that was never the balance
-		msg = newAPIUserHint(msg)
-		if res.StatusCode >= 300 {
-			msg = res.Status + ": " + msg
-		}
-		return "", nil, nil, nil, false, true, errors.New(msg)
-	}
-	if res.StatusCode >= 300 && src.failed != nil {
-		if err := src.failed(res.StatusCode, b); err != nil {
-			return "", nil, nil, nil, false, true, err
-		}
-	}
-	if res.StatusCode >= 300 {
-		// what a JSON reply says, on one line; a page of HTML says nothing
-		msg := strings.Join(strings.Fields(string(b)), " ")
-		if !strings.HasPrefix(msg, "{") {
-			return "", nil, nil, nil, false, true, errors.New(res.Status)
-		}
-		if r := []rune(msg); len(r) > 200 {
-			msg = string(r[:200]) + "…"
-		}
-		return "", nil, nil, nil, false, true, fmt.Errorf("%s: %s", res.Status, msg)
+	if seen != nil {
+		seen.body = b
 	}
 	if p.BalanceURL != "" {
 		if sub2APIKeyLimits(p) {
@@ -1672,6 +1713,81 @@ func balanceRead(ctx context.Context, p Provider) (amount string, parts, split [
 		split = src.split(b)
 	}
 	return amount, nil, split, nil, balanceAccountWide(p, src, b), true, err
+}
+
+// balanceAsk asks u with method as src, p's balance query, is asked: with
+// its token when it has one, else with the key as a chat request carries
+// it, and the provider's headers. The reply's body, or why it said no:
+// a refusal, a failing status, too many asks.
+func balanceAsk(ctx context.Context, p Provider, src balanceSource, u, method string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, withBalanceKey(u, p.Key, true), nil)
+	if err != nil {
+		return nil, err
+	}
+	if src.token != "" {
+		// a named endpoint still gets the provider's headers, which is
+		// where a new-api relay's New-Api-User goes
+		if p.BalanceURL != "" || u != src.url {
+			for k, v := range p.SentHeaders(ctx) {
+				req.Header.Set(k, withBalanceKey(v, p.Key, false))
+			}
+		}
+		req.Header.Set("Authorization", balanceAuthorization(src.token))
+	} else {
+		for k, v := range AuthHeaders(p, Chat) {
+			req.Header.Set(k, v)
+		}
+		for k, v := range p.SentHeaders(ctx) {
+			req.Header.Set(k, withBalanceKey(v, p.Key, false))
+		}
+	}
+	req.Header.Set("Accept", "application/json")
+	if err := balanceReadLimits.take(ctx, req.URL.String()); err != nil {
+		return nil, err
+	}
+	res, err := Keyed(http.DefaultClient).Do(req)
+	if err != nil {
+		if k := url.QueryEscape(p.Key); k != "" && strings.Contains(err.Error(), k) {
+			// the URL in the error has the key in it: not shown on a card
+			return nil, errors.New(strings.ReplaceAll(err.Error(), k, Mask(p.Key)))
+		}
+		return nil, err
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == http.StatusTooManyRequests {
+		if err := balanceReadLimits.rateLimited(req.URL.String(), res.Header.Get("Retry-After"), b); err != nil {
+			return nil, err
+		}
+	} else {
+		balanceReadLimits.clear(req.URL.String())
+	}
+	if msg, refused := balanceRefusal(b); refused {
+		// said as the relay says it, whatever the status: not a field
+		// missing from a reply that was never the balance
+		msg = newAPIUserHint(msg)
+		if res.StatusCode >= 300 {
+			msg = res.Status + ": " + msg
+		}
+		return nil, errors.New(msg)
+	}
+	if res.StatusCode >= 300 && src.failed != nil {
+		if err := src.failed(res.StatusCode, b); err != nil {
+			return nil, err
+		}
+	}
+	if res.StatusCode >= 300 {
+		// what a JSON reply says, on one line; a page of HTML says nothing
+		msg := strings.Join(strings.Fields(string(b)), " ")
+		if !strings.HasPrefix(msg, "{") {
+			return nil, errors.New(res.Status)
+		}
+		if r := []rune(msg); len(r) > 200 {
+			msg = string(r[:200]) + "…"
+		}
+		return nil, fmt.Errorf("%s: %s", res.Status, msg)
+	}
+	return b, nil
 }
 
 // balanceAccountWide says what a balance query told is the account's,
@@ -1838,7 +1954,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		}
 		src, ok := balanceSourceOf(p)
 		zen := !ok && openCodeZen(p)
-		if !ok && !clineKeyCard(p) && !zen && !probesBalance(p) {
+		if !ok && !clineKeyCard(p) && !zen && !probesBalance(p) && !hasQuotaGroups(p) {
 			// a key with a balance the user typed: what is left of it
 			if p.TakesOwnBalance() {
 				for _, k := range ownBalanceKeys(p) {
@@ -1986,6 +2102,8 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		// each balance kept, and drawn over time with its runs-out, on
 		// the cards themselves (an estimate is neither: noteBalanceHistory)
 		noteBalanceHistory(out, time.Now())
+		// the quota groups' windows over time, as an account's are
+		noteQuotaHistory(groupCards(out), time.Now())
 		// the history of the cards read now and of those kept, a partial
 		// read (one card's refresh) keeping the others
 		h := sharedBalanceHist(slices.Concat(kept, out))
