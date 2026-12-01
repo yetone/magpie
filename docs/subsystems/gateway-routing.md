@@ -1323,9 +1323,15 @@ A key's `MaxSessions` (gakiclin1 on X; `access.Key`, set by the
 limit) is how many of its conversations are active at once, a
 conversation as a provider's `MaxSessions` counts one (`capSession`,
 above) and active while a request of it is out or for 30 minutes after
-its last. `keySessions` sits in `Handler` before `keySlots`, on the
-POSTs of `keySlotRoutes`' lazy routes (those through `serve`'s tries;
-count_tokens isn't counted): a request of a conversation active on the
+its last. `keySessions` sits in `Handler` before `keySlots`, on every
+route a key's conversation reaches a model by (`keySessionRoute`): the
+POSTs of `keySlotRoutes`' lazy routes (those through `serve`'s tries),
+`POST /v1/systemone`, a native call's POST and a Realtime socket
+(count_tokens, images, embeddings and audio aren't counted). Before
+v0.1.5273 only the lazy routes were, so a key's holder went past its
+limit through a native call, System One or Realtime. A Realtime socket
+is a conversation of its own (`realtimeSessionN`), held while it is open
+and let go when it closes. A request of a conversation active on the
 key goes on, and one that would open one more past the limit is refused
 at once with a 429 naming the key, its limit and when one idles out
 (`keySessionsSaid`), `X-Should-Retry: false` and no `Retry-After`,
@@ -1336,7 +1342,8 @@ let in on both or neither. With no session named, the body is read to
 hash the opening and handed on as read. A key with a `MaxSessions` isn't
 full for `fullCaller`, and `/v1/magpie/limit` says its `maxSessions`
 and `issuerMaxSessions`. Counts are in memory. Tests:
-`TestKeySessionsHoldConversations`, `TestKeySessionsHoldIssued` in
+`TestKeySessionsHoldConversations`, `TestKeySessionsHoldIssued`,
+`TestKeySessionsHoldEveryRoute` in
 `session_cap_test.go`, `TestKeySessions` in `internal/access`,
 `TestGatewayKeySessionsCLI`, `gateway-key-sessions.test.cjs`.
 

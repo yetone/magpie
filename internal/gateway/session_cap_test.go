@@ -241,3 +241,46 @@ func TestAccountSessionsMoveOn(t *testing.T) {
 	from("s3", "k1")
 	from("s2", "k2")
 }
+
+// A key's limit holds on every route a conversation reaches a model by,
+// not only the chat routes: System One, a native call and a Realtime
+// session each open one, and past the limit each is refused before a
+// vendor is asked, as a chat request is.
+func TestKeySessionsHoldEveryRoute(t *testing.T) {
+	fresh(t)
+	sessionClockHeld(t)
+	v := &atOnceVendor{}
+	up := httptest.NewServer(v)
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "ses", Name: "Ses", Key: "k1", Models: []string{"m"}, Chat: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	keys, secrets := newCaller(t, "Team")
+	if _, err := access.Update("sessions-key", access.Change{Key: keys[0].ID, MaxSessions: 1}); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	body := `{"model":"ses/m","messages":[{"role":"user","content":"hi"}]}`
+	native := keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], body, "x-session-id", "n1")
+	if native.Code == http.StatusTooManyRequests {
+		t.Fatalf("the key's first conversation, a native call: %d %s", native.Code, native.Body.String())
+	}
+	held := func(what string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "has 1 conversations active") {
+			t.Fatalf("%s past the key's limit of 1: %d %s", what, w.Code, w.Body.String())
+		}
+	}
+	asked := len(v.asked)
+	held("a chat request after a native call", sessionReq(h, secrets[0], "c1", "hi"))
+	held("a native call", keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], body, "x-session-id", "n2"))
+	held("a native call naming no session", keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], `{"model":"m","messages":[{"role":"user","content":"another"}]}`))
+	held("System One", keysCall(h, "POST", "/v1/systemone", fromThere, secrets[0], body, "x-session-id", "o1"))
+	held("a Realtime session", keysCall(h, "GET", "/v1/realtime?model=ses/m", fromThere, secrets[0], "", "Connection", "Upgrade", "Upgrade", "websocket", "Sec-WebSocket-Version", "13", "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="))
+	if got := len(v.asked); got != asked {
+		t.Fatalf("vendor asked %d more times past the key's limit, want 0", got-asked)
+	}
+	if w := keysCall(h, "POST", NativePath+"ses/chat/completions", fromThere, secrets[0], body, "x-session-id", "n1"); w.Code == http.StatusTooManyRequests {
+		t.Fatalf("the native conversation's next turn: %d %s", w.Code, w.Body.String())
+	}
+}

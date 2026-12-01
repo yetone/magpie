@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
@@ -211,26 +213,54 @@ func keySessionCaps(who access.Identity) []sessionCap {
 	return caps
 }
 
-// keySessions holds each request of a key with a MaxSessions to it, on
-// the routes of a conversation (keySlotRoutes' lazy ones, whose requests
-// go through serve's tries): one of a conversation active on the key goes
-// on, one that would open one more past its limit is refused with a 429
-// that names the limit, before any provider is asked. An image, an
+// keySessionRoute says whether a request on pattern is a conversation's,
+// held to its key's MaxSessions: keySlotRoutes' lazy routes (whose
+// requests go through serve's tries), and every other way a key's
+// conversation reaches a model: System One, a native call (a vendor's own
+// chat API, sent on as it is) and a Realtime session. An image, an
 // embedding or a transcription is no conversation, and isn't counted.
+func keySessionRoute(r *http.Request, pattern string) bool {
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/count_tokens") || strings.HasSuffix(r.URL.Path, ":countTokens"):
+		return false
+	case realtimeUpgrade(r):
+		return pattern == "GET /v1/realtime" || pattern == "GET /realtime"
+	case r.Method != http.MethodPost:
+		return false
+	}
+	return keySlotRoutes[pattern] == keySlotLazy || pattern == "POST /v1/systemone" || pattern == "POST "+NativePath+"{provider}/{path...}"
+}
+
+// realtimeSessionN numbers the Realtime sessions a key's limit counts:
+// each socket is a conversation of its own, as long as it is open.
+var realtimeSessionN atomic.Uint64
+
+// keySessions holds each request of a key with a MaxSessions to it, on
+// the routes of a conversation (keySessionRoute): one of a conversation
+// active on the key goes on, one that would open one more past its limit
+// is refused with a 429 that names the limit, before any provider is
+// asked.
 func (s *Server) keySessions(mux *routeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := access.Caller(r.Context())
 		caps := keySessionCaps(who)
-		if len(caps) == 0 || r.Method != http.MethodPost || strings.HasSuffix(r.URL.Path, "/count_tokens") || strings.HasSuffix(r.URL.Path, ":countTokens") {
+		if len(caps) == 0 || r.Method != http.MethodPost && r.Method != http.MethodGet {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if _, pattern := mux.Handler(r); keySlotRoutes[pattern] != keySlotLazy {
+		if _, pattern := mux.Handler(r); !keySessionRoute(r, pattern) {
 			next.ServeHTTP(w, r)
 			return
 		}
+		c := callerOf(r)
+		session := ""
 		var body []byte
-		if sessionOf(r.Header) == "" && strings.TrimSpace(r.Header.Get("x-codex-parent-thread-id")) == "" {
+		switch {
+		case realtimeUpgrade(r):
+			// a socket has no body to hash and names no session a turn
+			// of it would: it is one conversation, held while it lasts
+			session = c.agent + "|realtime-" + strconv.FormatUint(realtimeSessionN.Add(1), 10)
+		case sessionOf(r.Header) == "" && strings.TrimSpace(r.Header.Get("x-codex-parent-thread-id")) == "":
 			// no session named: the conversation is told by how it
 			// opens, read from the body, which goes on as it was read
 			var most int64
@@ -245,8 +275,10 @@ func (s *Server) keySessions(mux *routeMux, next http.Handler) http.Handler {
 			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(b)), int64(len(b))
 			body = b
 		}
-		c := callerOf(r)
-		leave, full, freeAt := s.keySessionSet.enter(caps, capSession(c.agent, r.Header, body))
+		if session == "" {
+			session = capSession(c.agent, r.Header, body)
+		}
+		leave, full, freeAt := s.keySessionSet.enter(caps, session)
 		if full != nil {
 			now := sessionClock()
 			msg := keySessionsSaid(who, *full, freeAt, now)
@@ -260,7 +292,9 @@ func (s *Server) keySessions(mux *routeMux, next http.Handler) http.Handler {
 				Error: msg, ErrType: "gateway_key_sessions", Endpoint: r.URL.Path, Session: sessionOf(r.Header), NativeSession: nativeSessionOf(r.Header)})
 			return
 		}
-		defer leave(true)
+		// a socket's id is never used again: it is a conversation while
+		// it is open, and lets go when it closes
+		defer leave(!realtimeUpgrade(r))
 		next.ServeHTTP(w, r)
 	})
 }
