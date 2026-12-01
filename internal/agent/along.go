@@ -16,6 +16,57 @@ var (
 	noticeRanOff    = newNotice("{app} runs {agent} on {agent}'s own settings, so turning {app} off took {agent} off magpie too.")
 )
 
+// FollowsError is the Disconnect, or the pick of its default, refused of
+// an agent that runs others on their own settings (Runs) when magpie
+// connected none of them along with it (OffTakes is empty): it is on
+// magpie exactly while they are, and they are the user's own, connected on
+// their own rows. Taking them off with it would undo what the user set
+// (eerttreeeert on X: "关 orca 的时候为什么要把 codex 也关了"), and taking
+// nothing off would leave it on, so neither is done and it says how. Nothing
+// was changed.
+type FollowsError struct {
+	App    string
+	Agents []string
+}
+
+// FollowsSaid is a FollowsError's English, an i18n.js key: its {app} and
+// {agent} (one it runs) or {agents} (several) filled in.
+func FollowsSaid(n int) string {
+	if n == 1 {
+		return "{app} runs {agent} on {agent}'s own settings, so it is on magpie exactly while {agent} is. To take {app} off magpie, disconnect {agent}. Nothing was changed"
+	}
+	return "{app} runs {agents} on their own settings, so it is on magpie only while each of them is. To take {app} off magpie, disconnect one of them. Nothing was changed"
+}
+
+func (e *FollowsError) Error() string {
+	agents := strings.Join(e.Agents, ", ")
+	if n := len(e.Agents); n > 1 {
+		agents = strings.Join(e.Agents[:n-1], ", ") + " and " + e.Agents[n-1]
+	}
+	agent := ""
+	if len(e.Agents) > 0 {
+		agent = e.Agents[0]
+	}
+	return notice(FollowsSaid(len(e.Agents))).say("app", e.App, "agents", agents, "agent", agent)
+}
+
+// follows is a's FollowsError when its Disconnect would take off nothing
+// magpie connected along with it, while it is on magpie; else nil.
+func follows(a *Agent) error {
+	if a.Runs == nil || a.OffTakes == nil || len(a.OffTakes()) > 0 || !a.Wired() {
+		return nil
+	}
+	return &FollowsError{App: a.Name, Agents: agentNames(a.Runs())}
+}
+
+func agentNames(as []*Agent) []string {
+	var out []string
+	for _, a := range as {
+		out = append(out, a.Name)
+	}
+	return out
+}
+
 // RanBy is, by id, the agents run by others among all (a list of All()
 // the caller has built), each with those detected here that run it: read
 // once for a page that asks Along of every agent.
@@ -35,7 +86,8 @@ func RanBy(all []*Agent) map[string][]*Agent {
 }
 
 // Along is what a's Disconnect takes off magpie with it: the agents it
-// runs that go off with it (OffTakes), or those running a (ranBy, from
+// runs that magpie connected along with it (OffTakes; with none, its
+// Disconnect is refused, FollowsError), or those running a (ranBy, from
 // RanBy) that are on magpie now, which are on only while a is. For its
 // Disconnect's ask to say so first.
 func Along(a *Agent, ranBy map[string][]*Agent) []*Agent {

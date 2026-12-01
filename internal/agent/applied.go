@@ -965,6 +965,11 @@ func (a *Agent) Disconnect() (err error) {
 		a.forgetSetUp()
 		return nil
 	}
+	// on magpie through agents it runs that the user connected
+	// themselves: theirs to disconnect, said before anything is written
+	if err := follows(a); err != nil {
+		return err
+	}
 	// the user's say, kept till they connect it again: nothing magpie does
 	// by itself (a start's Sync, Codex's account failover) puts magpie back
 	// in, this Disconnect's own writes included (paynezhuang on Discord)

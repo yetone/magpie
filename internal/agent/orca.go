@@ -25,7 +25,10 @@ import (
 // (src/main/persistence/profile-state/legacy-json/README.md). So Orca is
 // on magpie exactly when the Codex and Claude Code it runs are: connecting
 // it connects those of them installed here and not on magpie yet, and
-// turning it off takes off again the ones it connected.
+// turning it off takes off again the ones it connected. One the user
+// connected themselves is theirs and stays on: with none magpie connected
+// along with Orca, turning Orca off is refused and says to disconnect
+// them (FollowsError; eerttreeeert on X).
 //
 // Its Codex sessions say clientInfo orca_desktop (src/main/codex/
 // app-server/codex-app-server-handshake.ts), which Codex sends as its
@@ -149,21 +152,15 @@ func orca(home, cfg string) *Agent {
 		return nil
 	}
 	// offTakes is what Set("") takes off magpie: the engines magpie
-	// connected along with Orca that are on it, and with none of those,
-	// every installed one while Orca is on
+	// connected along with Orca that are on it, and never one the user
+	// connected themselves (eerttreeeert on X: turning Orca off took
+	// their own Codex off too)
 	offTakes := func() []*Agent {
 		var out []*Agent
 		for _, j := range orcaJoinedNow() {
 			if e := orcaEngine(j.Agent); e != nil && e.Wired() {
 				out = append(out, e)
 			}
-		}
-		es := installed()
-		left := slices.DeleteFunc(slices.Clone(es), func(e *Agent) bool {
-			return slices.ContainsFunc(out, func(o *Agent) bool { return o.ID == e.ID })
-		})
-		if len(es) > 0 && len(left) == len(es) && !slices.ContainsFunc(es, func(e *Agent) bool { return !e.Wired() }) {
-			return append(out, es...)
 		}
 		return out
 	}
@@ -203,20 +200,17 @@ func orca(home, cfg string) *Agent {
 			Set: func(v string) error {
 				if v == "" {
 					// the engines magpie connected along with Orca go off;
-					// with none, the user's own are what Orca runs on, and
-					// turning Orca off takes them off
+					// with none on, Orca is on through the user's own, which
+					// stay theirs: refused, saying so, before anything is
+					// written
+					if err := follows(a); err != nil {
+						return err
+					}
 					js := orcaJoinedNow()
 					forget(orcaJoinedKey)
 					for _, j := range js {
 						if e := orcaEngine(j.Agent); e != nil {
 							if err := leave(e, j); err != nil {
-								return err
-							}
-						}
-					}
-					if on() {
-						for _, e := range installed() {
-							if err := e.Disconnect(); err != nil {
 								return err
 							}
 						}

@@ -4211,6 +4211,16 @@ func fail(rw http.ResponseWriter, err error) {
 	if errors.As(err, &agyUnlisted) {
 		out["code"], out["said"] = "agy_unlisted", agyUnlistedSaid
 	}
+	// Orca's Disconnect, refused while it is on through the user's own
+	// Codex and Claude Code (eerttreeeert on X), said in the reader's
+	// language
+	var follows *agent.FollowsError
+	if errors.As(err, &follows) {
+		out["code"], out["said"], out["app"], out["agents"] = "follows", agent.FollowsSaid(len(follows.Agents)), follows.App, strings.Join(follows.Agents, ", ")
+		if len(follows.Agents) > 0 {
+			out["agent"] = follows.Agents[0]
+		}
+	}
 	var noModels *agent.NoModelsError
 	if errors.As(err, &noModels) {
 		out["code"] = "no_models"

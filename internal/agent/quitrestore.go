@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -35,7 +36,12 @@ func RestoreOnQuit(as []*Agent) (restored []string, err error) {
 			continue
 		}
 		if e := a.Disconnect(); e != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", a.Name, e))
+			// on magpie through the agents it runs (Orca), which go off
+			// on their own turn
+			var f *FollowsError
+			if !errors.As(e, &f) {
+				errs = append(errs, fmt.Sprintf("%s: %v", a.Name, e))
+			}
 			continue
 		}
 		a.forgetDisconnected()

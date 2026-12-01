@@ -86,8 +86,26 @@ func TestOrcaAndCodexSwitchTogetherSaidAPI(t *testing.T) {
 	if got := row(s, "codex").Along; !slices.Equal(got, []string{"Orca"}) {
 		t.Errorf("Codex's Disconnect takes along %v, want Orca", got)
 	}
-	if got := row(s, "orca").Along; !slices.Equal(got, []string{"Codex"}) {
-		t.Errorf("Orca's Disconnect takes along %v, want Codex", got)
+	// Codex is the user's own: Orca's Disconnect takes nothing along,
+	// and is refused, said in the reader's language (eerttreeeert on X:
+	// turning Orca off took their Codex off too)
+	if got := row(s, "orca").Along; len(got) != 0 {
+		t.Errorf("Orca's Disconnect takes along %v, the user's own", got)
+	}
+	for _, off := range []struct{ path, body string }{
+		{"/api/agents/disconnect/orca", "{}"},
+		{"/api/set", `{"agent":"orca","field":"provider","value":""}`},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", off.path, strings.NewReader(off.body)))
+		var e map[string]string
+		json.Unmarshal(rec.Body.Bytes(), &e)
+		if rec.Code != 400 || e["code"] != "follows" || e["app"] != "Orca" || e["agent"] != "Codex" || !strings.HasPrefix(e["said"], "{app} runs {agent} on {agent}'s own settings") {
+			t.Errorf("%s: %d %s", off.path, rec.Code, rec.Body)
+		}
+	}
+	if s = call("/api/state", ""); !row(s, "codex").Wired || !row(s, "orca").Wired {
+		t.Fatalf("after the refusals: Codex wired %v, Orca wired %v", row(s, "codex").Wired, row(s, "orca").Wired)
 	}
 	s = call("/api/agents/disconnect/codex", "{}")
 	if row(s, "orca").Wired {
@@ -102,6 +120,10 @@ func TestOrcaAndCodexSwitchTogetherSaidAPI(t *testing.T) {
 	s = call("/api/agents/connect/orca", "{}")
 	if !row(s, "codex").Wired {
 		t.Fatal("Codex not connected with Orca")
+	}
+	// the Codex magpie connected along with Orca goes off with it
+	if got := row(s, "orca").Along; !slices.Equal(got, []string{"Codex"}) {
+		t.Errorf("Orca's Disconnect takes along %v, want Codex", got)
 	}
 	s = call("/api/agents/disconnect/orca", "{}")
 	if row(s, "codex").Wired {

@@ -111,6 +111,19 @@ func TestRunOrder(t *testing.T) {
 	}
 }
 
+// Orca's Disconnect is refused while it runs the user's own Codex
+// (agent.FollowsError, eerttreeeert on X); uninstalling disconnects that
+// Codex too, which takes Orca off, so it is no failure.
+func TestRunPassesAnAgentThatFollows(t *testing.T) {
+	orca := &agent.Agent{ID: "orca", Name: "Orca"}
+	codex := &agent.Agent{ID: "codex", Name: "Codex"}
+	fakes(t, []*agent.Agent{orca, codex}, map[string]bool{"orca": true, "codex": true}, map[string]error{"orca": &agent.FollowsError{App: "Orca", Agents: []string{"Codex"}}})
+	r := KeepData(context.Background())
+	if r.Failed() || len(r.Agents) != 2 {
+		t.Fatalf("report: %+v", r)
+	}
+}
+
 // KeepData, for install.sh --uninstall, does Run's agents and system and
 // leaves magpie's files for a magpie installed again.
 func TestKeepData(t *testing.T) {

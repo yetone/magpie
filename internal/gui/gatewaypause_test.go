@@ -184,6 +184,27 @@ func TestGatewayPauseRollsBack(t *testing.T) {
 	}
 }
 
+// Orca's Disconnect is refused while it runs the user's own Codex
+// (agent.FollowsError, eerttreeeert on X): a pause isn't stopped by it,
+// and Orca goes off and comes back with the Codex it runs.
+func TestGatewayPausePassesAnAgentThatFollows(t *testing.T) {
+	_, wired, calls := pauseSandbox(t, "orca", "codex")
+	off := pauseDisconnect
+	pauseDisconnect = func(a *agent.Agent) error {
+		if a.ID == "orca" {
+			return &agent.FollowsError{App: "Orca", Agents: []string{"Codex"}}
+		}
+		return off(a)
+	}
+	out := pauseGateway()
+	if !out.Paused || out.Error != "" || !slices.Equal(out.Agents, []string{"codex"}) {
+		t.Fatalf("pause: %+v", out)
+	}
+	if wired["codex"] || !slices.Equal(*calls, []string{"off codex"}) {
+		t.Fatalf("codex: %v %v", wired, *calls)
+	}
+}
+
 // Connecting an agent while paused resumes: it would otherwise point at a
 // gateway that isn't there.
 func TestGatewayResumesOnWire(t *testing.T) {

@@ -125,7 +125,14 @@ func pauseGateway() pauseJSON {
 	var done []*agent.Agent
 	ids := []string{}
 	for _, a := range pauseWired() {
-		if err := pauseDisconnect(a); err != nil {
+		err := pauseDisconnect(a)
+		// on magpie through the agents it runs (Orca), which go off on
+		// their own turn, and come back with them
+		var follows *agent.FollowsError
+		if errors.As(err, &follows) {
+			continue
+		}
+		if err != nil {
 			for _, b := range done {
 				if err := pauseConnect(b); err != nil {
 					log.Printf("gateway pause: %s not connected again: %v", b.ID, err)

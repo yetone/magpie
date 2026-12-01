@@ -6,8 +6,10 @@
 // each wired agent's `along` (agent.Along): Orca's row says it switches
 // with the agents it runs, each Disconnect names the other before it is
 // done, and the answer's notice says what moved, in the window's
-// language. Every language, wide and narrow, both engines. No backend:
-// faked here, as api.go answers.
+// language. A Codex the user connected themselves is theirs: Orca's
+// Disconnect has nothing along and isn't done, the ask says to
+// disconnect Codex instead (agent.FollowsError). Every language, wide
+// and narrow, both engines. No backend: faked here, as api.go answers.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -18,7 +20,9 @@ const assets = path.resolve(__dirname, "../assets");
 const models = [{ value: "magpie/deepseek/pro", label: "magpie/deepseek/pro", ref: "deepseek/pro" }];
 const OFF_NOTICE = "Orca runs Codex on Codex's own settings, so Orca is off magpie too.";
 
-function fixture(lang, on, posts) {
+// own: Codex connected by the user on its own row, so Orca, on with it,
+// takes nothing along (agent.Along is empty)
+function fixture(lang, on, posts, own) {
   let wired = on;
   const state = () => ({
     agents: [{
@@ -29,7 +33,7 @@ function fixture(lang, on, posts) {
       id: "orca", name: "Orca", icon: "orca", path: "/test/Orca", wired,
       fields: [{ key: "provider", label: "provider", value: wired ? "magpie" : "", options: [{ value: "magpie", label: "magpie", icon: "magpie" }] }],
       runs: wired ? ["Codex"] : ["Codex", "Claude Code"],
-      ...(wired ? { along: ["Codex"] } : {}),
+      ...(wired && !own ? { along: ["Codex"] } : {}),
     }],
     profiles: [], settings: { lang, theme: "light" },
   });
@@ -37,6 +41,7 @@ function fixture(lang, on, posts) {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
     if (req.method() === "POST" && url.pathname.startsWith("/api/agents/")) posts.push(url.pathname);
+    if (own && url.pathname.startsWith("/api/agents/preview/")) posts.push(url.pathname);
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state());
@@ -66,6 +71,7 @@ const W = {
     codexAsk: "Orca runs Codex on Codex's own settings, so Orca goes off magpie too",
     orcaAsk: "Orca runs Codex on Codex's own settings, so Codex goes off magpie too",
     said: "Orca runs Codex on Codex's own settings, so Orca is off magpie too.",
+    follows: "Orca runs Codex on Codex's own settings, so it is on magpie exactly while Codex is. To take Orca off magpie, disconnect Codex. Nothing was changed",
     cancel: "Cancel", go: "Disconnect and restore",
   },
   zh: {
@@ -74,6 +80,7 @@ const W = {
     codexAsk: "Orca 用 Codex 自己的设置运行 Codex，所以 Orca 也会一起断开 magpie",
     orcaAsk: "Orca 用 Codex 自己的设置运行 Codex，所以 Codex 也会一起断开 magpie",
     said: "Orca 用 Codex 自己的设置运行 Codex，所以 Orca 也断开了 magpie。",
+    follows: "Orca 用 Codex 自己的设置运行 Codex，所以 Codex 接入 magpie 时它才在 magpie 上。要让 Orca 断开 magpie，请断开 Codex。未做任何更改",
     cancel: "取消", go: "断开并还原",
   },
   "zh-TW": { cancel: "取消", go: "斷開並還原" },
@@ -82,12 +89,12 @@ const W = {
 };
 const row = (id) => `.row.agent[data-id="${id}"]`;
 
-async function open(browser, lang, width, on, posts, errors) {
+async function open(browser, lang, width, on, posts, errors, own) {
   const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", fixture(lang, on, posts));
+  await page.route("**/*", fixture(lang, on, posts, own));
   await page.goto("http://magpie.test/?view=agents");
   await page.locator(row("orca")).waitFor({ state: "attached" });
   if (await page.locator(`.agent-fold ${row("orca")}`).count()) {
@@ -169,6 +176,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (lang !== "en") assert.ok(!said.includes("own settings"), `${lang} said in English: ${said}`);
         assert.deepEqual(posts, ["/api/agents/disconnect/codex"]);
         assert.equal(await page.locator("select").count(), 0, "a native select");
+        await page.close();
+
+        // the user's own Codex: Orca's switch asks nothing to be done, it
+        // says how Orca goes off, and nothing is read or written
+        posts = [];
+        page = await open(browser, lang, width, true, posts, errors, true);
+        await page.locator(row("orca")).scrollIntoViewIfNeeded();
+        await page.locator(`${row("orca")} .ag-conn`).click();
+        const fa = page.locator(".editor.follows-ask");
+        await fa.waitFor();
+        assert.equal((await fa.locator(".lib-confirm").textContent()).trim(), await want(page, lang, "follows", "{app} runs {agent} on {agent}'s own settings, so it is on magpie exactly while {agent} is. To take {app} off magpie, disconnect {agent}. Nothing was changed", { app: "Orca", agent: "Codex" }));
+        await fits(page, ".editor.follows-ask .lib-confirm", width);
+        assert.equal(await fa.locator(".ag-diff-file, .ag-along").count(), 0, "a Disconnect's changes shown");
+        const buttons = fa.locator(".bar button");
+        assert.equal(await buttons.count(), 1);
+        assert.equal((await buttons.textContent()).trim(), await page.evaluate(() => t("OK")));
+        await buttons.click();
+        await fa.waitFor({ state: "detached" });
+        assert.equal(await page.locator(`${row("orca")} .ag-conn`).getAttribute("aria-checked"), "true");
+        assert.deepEqual(posts, [], "Orca's ask read or changed something");
         await page.close();
         assert.deepEqual(errors, []);
       });
