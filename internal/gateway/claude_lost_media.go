@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"strings"
+
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // A client may send its conversation back with the images and files of
@@ -43,7 +45,7 @@ func messageParts(msgs []Message) [][]wordPart {
 			media := 0
 			switch p.Kind {
 			case Text:
-				s = p.Text
+				s = withoutContextTag(p.Text)
 			case ToolCall:
 				n++
 				calls[p.ID] = n
@@ -53,7 +55,7 @@ func messageParts(msgs []Message) [][]wordPart {
 				if n, ok := calls[p.CallID]; ok {
 					k = fmt.Sprint(n)
 				}
-				s = fmt.Sprintf("\x01result #%s %s", k, p.Text)
+				s = fmt.Sprintf("\x01result #%s %s", k, withoutContextTag(p.Text))
 				media = len(p.Images)
 			case File:
 				s = fmt.Sprintf("\x01file %s %d %s", p.MediaType, len(p.Data), p.URL)
@@ -68,6 +70,35 @@ func messageParts(msgs []Message) [][]wordPart {
 		}
 	}
 	return out
+}
+
+// contextTagRe is the tag billion-context (bili, the Library's context
+// middleware) puts at the start of each message's text, its own name for
+// the message and its size: <acp tokens="984" type="text" time="2026-12-01
+// 13:58:42">m00001</acp> and a newline (acpTag in its renderMessage; the
+// time only with its message timestamps on, its default; the tokens as
+// formatTokens writes them, 1.2K or 12K past a thousand).
+var contextTagRe = lazyre.New(`^<acp tokens="[0-9]+(?:\.[0-9])?K?" type="[^"<>\n]*"(?: time="[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}")?>m[0-9]{4,}</acp>\n?`)
+
+// withoutContextTag is s without the tag bili starts it with, if it has
+// one (#8189). bili sits between Claude Code and magpie, and gives every
+// message its tag, a reply too: but only once the reply is in the
+// conversation, in the request after the one it answered. The run kept
+// its reply as it said it, and the client's next turn came back with the
+// reply tagged, so its conversation was none the run had: every turn was
+// told to a new Claude Code in one message, 200K of it written to the
+// 1h cache again for a four-token question, and only Claude Code's own
+// prompt read from it. The tag is bili's alone, a name and a count it
+// keeps the same in every request after; a run whose agent didn't see it
+// on its own reply loses nothing it said.
+func withoutContextTag(s string) string {
+	if !strings.HasPrefix(s, "<acp ") {
+		return s
+	}
+	if loc := contextTagRe.Regexp().FindStringIndex(s); loc != nil {
+		return s[loc[1]:]
+	}
+	return s
 }
 
 // heardPart is a wordPart as a run keeps it: the hash and length of its

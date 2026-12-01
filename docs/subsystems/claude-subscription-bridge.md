@@ -1722,6 +1722,14 @@ is either refused or kept and then taken out by `removeRun`.
   is never told and whose fields (`cch`, `cc_prompt_id`, `cc_prev_req`…)
   change every turn; with it in, no next turn found its run (#1638). The
   exact match is that key, from `nextTurn`'s split of the next request.
+- `hashMessages` reads a text or tool result without the tag
+  billion-context (bili) starts it with, `<acp tokens="…" type="…"
+  time="…">mNNNNN</acp>` and a newline (`withoutContextTag`, #8189). bili
+  sits between Claude Code and magpie and tags every message, the reply
+  too, but the reply only from the request after the one it answered.
+  With the tag in, no next turn found its run, and each was told to a new
+  Claude Code with the whole conversation written to the cache again.
+  `TestContextTaggedConversationGoesOnInItsRun` holds it.
 - It also keeps a `looseTurn`: the same settings without the tools, the
   message count, the conversation before the last turn (hashed; its system
   prompt also without the billing line), and the
