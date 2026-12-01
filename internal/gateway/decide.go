@@ -736,6 +736,10 @@ func (s *Server) serveSystemOneBody(w http.ResponseWriter, r *http.Request, body
 	// a routing group of decision models: each of them in turn
 	// (decide_group.go)
 	if g, ms, ok, status, err := decisionGroupOf(q.Model); err != nil {
+		if !decideTold(r, q.Model) {
+			writeError(w, provider.Chat, http.StatusNotFound, unknownModel(r, q.Model, ""))
+			return
+		}
 		writeError(w, provider.Chat, status, err.Error())
 		return
 	} else if ok {
@@ -748,6 +752,10 @@ func (s *Server) serveSystemOneBody(w http.ResponseWriter, r *http.Request, body
 		// API serves: asked there, the request and its answer
 		// translated (decisions_systemone.go)
 		if st := provider.DecideRouteStatus(err); st == http.StatusNotFound && s.systemOneByDecisions(w, r, body, q.Model) {
+			return
+		}
+		if !decideTold(r, q.Model) {
+			writeError(w, provider.Chat, http.StatusNotFound, unknownModel(r, q.Model, ""))
 			return
 		}
 		writeError(w, provider.Chat, provider.DecideRouteStatus(err), err.Error())

@@ -141,3 +141,30 @@ func namedGroup(id string) (provider.Group, bool) {
 	}
 	return provider.Group{}, false
 }
+
+// decideTold is nameTold for a System One request's model: a routing
+// group or a model as nameTold judges it, or a decision model of a Jev
+// provider the key's lists name ("provider/model"). RouteDecider's and
+// decisionGroupOf's refusals name the user's groups, Jev providers and
+// their models (switched off, ambiguous, "like jev/jev-latest"), so a key
+// held to some models is told them only of what it may use; anything
+// else is a model magpie knows nothing of, as on every other route.
+func decideTold(r *http.Request, id string) bool {
+	if nameTold(r, id) {
+		return true
+	}
+	who, held := keyListHolds(r)
+	if !held {
+		return false
+	}
+	pid, rest, ok := strings.Cut(strings.TrimSpace(id), "/")
+	if !ok || rest == "" {
+		return false
+	}
+	for _, p := range provider.All() {
+		if p.Decides() && strings.EqualFold(p.ID, pid) {
+			return modelListed(who, p, rest)
+		}
+	}
+	return false
+}
