@@ -327,7 +327,7 @@
   // the ground the card lies on in a picture of it, the link preview's and
   // the saved one alike: dark graphite with the card's own guilloché cut
   // large into it, so the card sits in its pattern instead of on a bare
-  // colour
+  // colour (#1e1e24, the rosette faint: the owner's call, 12-02)
   function lay(x, w, h, r, cx = w * 0.5, cy = h * 0.5) {
     x.fillStyle = "#1e1e24";
     x.fillRect(0, 0, w, h);
