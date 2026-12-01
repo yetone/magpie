@@ -1450,10 +1450,16 @@ func loginRoom(agent string) func(user string) (known, spent bool) {
 	}
 }
 
-// SwitchLogin signs an agent in to a remembered account. Sessions of the
-// agent that are already running keep the account they started with until
-// they restart; so does Codex's background app-server, which new Codex
-// sessions attach to (CodexDaemonStale says when it is).
+// SwitchLogin signs an agent in to a remembered account. Codex sessions
+// that are already running keep the account they started with until they
+// restart; so does Codex's background app-server, which new Codex sessions
+// attach to (CodexDaemonStale says when it is). Claude Code's take the new
+// sign-in up as they run, and since 2.1.32x a session records the account
+// it began on (its transcript's "session-owner" line): one resumed or
+// running under another may stop and ask, Copy to … and continue going on
+// in a copy under the new account. That is Claude Code's own guard, never
+// answered or rewritten here. magpie's own switch leaves a Claude Code
+// routed through the gateway on its sign-in (NextLogin).
 func SwitchLogin(agent, user string) error {
 	if settings.AccountDiscoveryOff() {
 		return errAccountDiscoveryOff
