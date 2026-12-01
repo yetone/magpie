@@ -24,8 +24,10 @@
 //     the shared groups it has imported and still has, under its random
 //     install id, as Discover's (pluginstats.js): a group's users are the
 //     ids that reported it in the last seven days.
-//   - POST /api/groups/like {id, group, on} likes one, once an id, or
-//     takes the like back.
+//   - POST /api/groups/like {id, group, on, web} likes one, once an id, or
+//     takes the like back. The app's like counts it as a user too; a like
+//     from the group's page (web: true, under a random id the browser
+//     keeps) is only a like.
 //   - usemagpie.ai/g/<id> is a group's page, with Open in magpie
 //     (magpie://group?id=<id>), and /groups the gallery.
 //
@@ -405,8 +407,8 @@ async function report(req, db, now) {
   return json({ ok: true });
 }
 
-// like likes a group for an app, or takes its like back; a like counts
-// the app as using the group too
+// like likes a group for an app or a page's reader, or takes the like
+// back; an app's like counts it as using the group too
 async function like(req, db, now) {
   const b = await bodyOf(req);
   if (!b || typeof b.id !== "string" || !DEVICE.test(b.id)) return refuse(400, "id is the app's install id, 32 hex digits");
@@ -419,7 +421,9 @@ async function like(req, db, now) {
       ? [db.prepare("DELETE FROM group_likes WHERE device = ?1 AND gid = ?2").bind(b.id, b.group)]
       : [
           db.prepare("INSERT OR IGNORE INTO group_likes (device, gid) VALUES (?1, ?2)").bind(b.id, b.group),
-          db.prepare("INSERT INTO group_uses (device, gid, day) VALUES (?1, ?2, ?3) ON CONFLICT (device, gid) DO UPDATE SET day = ?3").bind(b.id, b.group, day(now)),
+          ...(b.web === true
+            ? []
+            : [db.prepare("INSERT INTO group_uses (device, gid, day) VALUES (?1, ?2, ?3) ON CONFLICT (device, gid) DO UPDATE SET day = ?3").bind(b.id, b.group, day(now))]),
         ],
   );
   const row = await db.prepare("SELECT COUNT(*) AS n FROM group_likes WHERE gid = ?1").bind(b.group).first();
@@ -450,7 +454,7 @@ const T = {
   en: {
     open: "Open in magpie", download: "Don’t have magpie? Download it", by: "by {}", models: "Models", matches: "Matches", routing: "Routing", rules: "Rules",
     when: "When", otherwise: "Always", tokens: "≥ {} tokens", images: "with images", effort: "reasoning ≥ {}", anyEffort: "any reasoning", compact: "compacting",
-    uses: "{} using it", likes: "{} likes", text: "Copy as text", copy: "Copy", copied: "Copied", report: "Report",
+    uses: "{} using it", likes: "{} likes", text: "Copy as text", copy: "Copy", copied: "Copied", report: "Report", like: "Like",
     fine: "magpie shows what it adds, and which of these models you have, before it adds anything.",
     more: "More routing groups", gone: "This routing group isn’t shared any more.",
     gallery: "Routing groups", gallerySub: "Routing groups magpie users shared. Open one in magpie to add it.", search: "Search by name or model", go: "Search",
@@ -460,7 +464,7 @@ const T = {
   zh: {
     open: "在 magpie 中打开", download: "还没有 magpie？下载", by: "作者 {}", models: "模型", matches: "匹配", routing: "路由", rules: "规则",
     when: "当", otherwise: "总是", tokens: "≥ {} tokens", images: "带图片", effort: "推理 ≥ {}", anyEffort: "任意推理", compact: "压缩对话时",
-    uses: "{} 人在用", likes: "{} 赞", text: "复制为文字", copy: "复制", copied: "已复制", report: "举报",
+    uses: "{} 人在用", likes: "{} 赞", text: "复制为文字", copy: "复制", copied: "已复制", report: "举报", like: "赞",
     fine: "magpie 会先列出要添加的内容，以及其中哪些模型你已经有了，再添加。",
     more: "更多路由组", gone: "这个路由组已不再分享。",
     gallery: "路由组", gallerySub: "magpie 用户分享的路由组。在 magpie 中打开即可添加。", search: "按名称或模型搜索", go: "搜索",
@@ -470,7 +474,7 @@ const T = {
   ja: {
     open: "magpie で開く", download: "magpie をお持ちでない方はダウンロード", by: "作成者 {}", models: "モデル", matches: "マッチ", routing: "ルーティング", rules: "ルール",
     when: "条件", otherwise: "常に", tokens: "≥ {} トークン", images: "画像あり", effort: "推論 ≥ {}", anyEffort: "推論あり", compact: "会話の圧縮時",
-    uses: "{} 人が使用中", likes: "{} いいね", text: "テキストとしてコピー", copy: "コピー", copied: "コピーしました", report: "報告",
+    uses: "{} 人が使用中", likes: "{} いいね", text: "テキストとしてコピー", copy: "コピー", copied: "コピーしました", report: "報告", like: "いいね",
     fine: "magpie は追加する前に、内容とお持ちのモデルを表示します。",
     more: "他のルーティンググループ", gone: "このルーティンググループは共有されていません。",
     gallery: "ルーティンググループ", gallerySub: "magpie ユーザーが共有したルーティンググループ。magpie で開くと追加できます。", search: "名前またはモデルで検索", go: "検索",
@@ -612,6 +616,7 @@ function row(r, n, t) {
 }
 
 // AGENT is the agent's card's mark: a terminal, in the ink's colour
+const HEART = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>`;
 const AGENT = `<svg class="ag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l3 2.5-3 2.5M12.5 15h4"/></svg>`;
 
 // STAGE plays the group as magpie's Routing page plays a request: a magpie
@@ -811,7 +816,16 @@ dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .actions { display: grid; gap: 10px; }
 .actions .btn { width: 100%; height: 44px; }
 @media (min-width: 640px) { .gp .actions { grid-template-columns: 1fr 1fr; } }
-.counts { color: var(--ink3); font-size: 13px; text-align: center; margin: 14px 0 0; }
+.counts { display: flex; justify-content: center; align-items: center; gap: 12px; color: var(--ink3); font-size: 13px; margin: 14px 0 0; }
+.like { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 9px; border: 1px solid var(--line); border-radius: 999px; background: none; font: inherit; color: var(--ink2); font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color .15s ease, color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.like svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.like[aria-pressed="true"] { border-color: var(--ink3); color: var(--ink); }
+.like[aria-pressed="true"] svg { fill: currentColor; }
+.like.pop svg { animation: pop .28s cubic-bezier(.23, 1, .32, 1); }
+@keyframes pop { from { transform: scale(.8); } }
+.like:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) { .like:hover { border-color: var(--ink3); color: var(--ink); } }
+@media (prefers-reduced-motion: reduce) { .like.pop svg { animation: none; } .like:active { transform: none; } }
 details { margin: 18px 0 0; border-top: 1px solid var(--line); padding-top: 12px; }
 summary { cursor: pointer; color: var(--ink2); font-size: 14px; }
 pre { max-height: 260px; overflow: auto; font-size: 12px; line-height: 1.5; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -846,7 +860,7 @@ function headers(nonce, cache) {
     // CSP below shuts out
     "Cache-Control": cache,
     Vary: "Accept-Language",
-    "Content-Security-Policy": `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+    "Content-Security-Policy": `default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   };
@@ -887,6 +901,16 @@ function gone(lang) {
     { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
   );
 }
+
+// LIKE likes the group from its page, under a random id this browser
+// keeps, and remembers which groups it liked
+const LIKE = `(()=>{const b=document.getElementById("like");if(!b)return;const g=b.dataset.g,n=b.querySelector("span"),L="magpie.liked";
+const get=(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let me=get("magpie.web","");if(!/^[0-9a-f]{32}$/.test(me)){me=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");put("magpie.web",me)}
+const list=()=>{try{const a=JSON.parse(get(L,"[]"));return Array.isArray(a)?a:[]}catch(e){return[]}};
+const set=on=>b.setAttribute("aria-pressed",on?"true":"false");set(list().includes(g));let busy=false;
+b.addEventListener("click",()=>{if(busy)return;busy=true;const on=b.getAttribute("aria-pressed")!=="true",was=n.textContent;set(on);n.textContent=String(Math.max(0,+was+(on?1:-1)));b.classList.remove("pop");if(on){void b.offsetWidth;b.classList.add("pop")}
+fetch("/api/groups/like",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:me,group:g,on,web:true})}).then(r=>r.ok?r.json():Promise.reject(r.status)).then(j=>{n.textContent=String(j.likes);put(L,JSON.stringify(list().filter(x=>x!==g).concat(on?[g]:[]).slice(-500)))}).catch(()=>{set(!on);n.textContent=was}).finally(()=>{busy=false})})})();`;
 
 const COPY = `(()=>{const b=document.getElementById("copy"),p=document.getElementById("text");if(!b||!p)return;b.addEventListener("click",()=>{navigator.clipboard.writeText(p.textContent).then(()=>{const was=b.textContent;b.textContent=b.dataset.done;setTimeout(()=>{b.textContent=was},1600)})})})();`;
 
@@ -985,7 +1009,7 @@ ${got.more ? `<a class="next" href="${esc(link({ page: qy.page + 1 }))}">${esc(t
   rows.push(`<div><dt>${esc(t.routing)}</dt><dd>${esc(how)}</dd></div>`);
   if (typeof g.affinity === "string" && g.affinity) rows.push(`<div><dt>${esc(t.stays)}</dt><dd>${esc(STAYS[lang][g.affinity] || g.affinity)}</dd></div>`);
   if (typeof g.classifier === "string" && g.classifier && rules.some((x) => typeof x.intent === "string" && x.intent)) rows.push(`<div><dt>${esc(t.classifier)}</dt><dd>${chip(g.classifier)}</dd></div>`);
-  const counts = [fill(t.uses, r.uses), fill(t.likes, r.likes)].map(esc).join(" · ");
+  const counts = `<span>${esc(fill(t.uses, r.uses))}</span><button class="like" id="like" type="button" aria-pressed="false" aria-label="${esc(t.like)}" data-g="${id}">${HEART}<span>${Number(r.likes) || 0}</span></button>`;
   const body = `<div class="stage"><div class="card gp">
 <div class="mark"><div class="tile"><img class="bird" src="/img/magpie-small.svg" alt="magpie"></div></div>
 <h1>${esc(r.title)}</h1>
@@ -996,6 +1020,6 @@ ${r.author ? `<p class="sub">${esc(fill(t.by, r.author))}</p>\n` : ""}${r.descri
 <p class="fine">${esc(t.fine)} <a href="${esc(report)}">${esc(t.report)}</a></p>
 </div></div>
 <div class="foot"><a href="/groups${keep ? "?" + keep : ""}">${esc(t.more)}</a> · <a href="/">usemagpie.ai</a></div>`;
-  const html = shell({ lang, title: esc(r.title) + " · magpie", description, nonce, robots: !r.public, og: { title: esc(r.title), url: groupURL(id) }, body, script: COPY + STAGE + MORE });
+  const html = shell({ lang, title: esc(r.title) + " · magpie", description, nonce, robots: !r.public, og: { title: esc(r.title), url: groupURL(id) }, body, script: COPY + LIKE + STAGE + MORE });
   return new Response(req.method === "HEAD" ? null : html, { headers: headers(nonce, "public, max-age=60, no-transform") });
 }

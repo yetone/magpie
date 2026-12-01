@@ -300,6 +300,19 @@ test("groups: a like is once an app, taken back, and counts the app as a user", 
   assert.equal((await api(req("POST", "/api/groups/like", { body: { id: DEV(3), group: a.id, on: true }, ip: "192.0.2.1" }), s.env, s.ctx, now)).status, 429);
 });
 
+test("groups: a like from the group's page is a like, not a user", async () => {
+  const s = setup();
+  const now = Date.UTC(2026, 10, 26, 10);
+  const a = await share(s);
+  const like = async (device, on) => (await (await api(req("POST", "/api/groups/like", { body: { id: DEV(device), group: a.id, on, web: true } }), s.env, s.ctx, now)).json()).likes;
+  assert.equal(await like(1, true), 1);
+  assert.equal(await like(2, true), 2);
+  assert.equal(await like(2, false), 1);
+  const one = await (await api(req("GET", `/api/groups/${a.id}`), s.env, s.ctx, now)).json();
+  assert.equal(one.likes, 1);
+  assert.equal(one.uses, 0);
+});
+
 test("groups: a use counts for a week, and is pruned after a month", async () => {
   const s = setup();
   const now = Date.UTC(2026, 10, 26, 10);
@@ -345,6 +358,11 @@ test("groups: a group's page shows its models, routing and rules, escaped, with 
   assert.ok(html.includes("No rule matches, so “Smart” picks from all 3 models."));
   // the stage's script runs under the page's nonce
   assert.ok(html.includes('document.getElementById("demo")'));
+  // a like button, with the count, that the page's script may send
+  assert.ok(html.includes(`<p class="counts"><span>0 using it</span><button class="like" id="like" type="button" aria-pressed="false" aria-label="Like" data-g="${got.id}"><svg`));
+  assert.ok(html.includes('<span>0</span></button></p>'));
+  assert.match(csp, /connect-src 'self'/);
+  assert.ok(html.includes('fetch("/api/groups/like"'));
   assert.match(html, /<meta property="og:description" content="A routing group for magpie: anthropic\/claude-opus-4-6 → openai\/gpt-5.5 → deepseek\/deepseek-v4">/);
   assert.match(html, /og:image" content="https:\/\/usemagpie.ai\/img\/og.png"/);
   assert.match(html, /mailto:yetoneful@gmail.com\?subject=Report%20a%20shared%20routing%20group%3A%20/);
