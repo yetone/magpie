@@ -39,6 +39,7 @@ type slowDAV struct {
 	chunk  int
 	gap    time.Duration
 	tail   time.Duration
+	upLine bool          // the line paces the PUT (narrowLine's pace): read it as it comes
 	stopAt int           // 0: never
 	quiet  chan struct{} // closed when the test is done with a stopped server
 	mu     sync.Mutex
@@ -71,7 +72,9 @@ func (s *slowDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				break
 			}
-			time.Sleep(s.gap)
+			if !s.upLine {
+				time.Sleep(s.gap)
+			}
 		}
 		time.Sleep(s.tail)
 		s.mu.Lock()
@@ -114,7 +117,14 @@ func (s *slowDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the real 60 s that is a line under ~25 KB/s). Small buffers keep the
 // bursts to a chunk or two; what sits in buffers after the body is handed
 // over is the server's tail.
-func narrowLine(t *testing.T, h http.Handler) (*httptest.Server, *http.Client) {
+//
+// pace, when not 0, is how many bytes a second the client's side of the line
+// takes. A server that reads slowly makes a slow upload too, but not a
+// steady one: its window closes, and macOS opens it again on its 500 ms TCP
+// timer, so magpie's body was read in steps of ~510 ms whatever the buffers
+// (128 KB and 32 KB alike), half a 1 s watchdog, and a runner stopping the
+// test for 0.6 s failed the PUT every time (#6580).
+func narrowLine(t *testing.T, h http.Handler, pace int) (*httptest.Server, *http.Client) {
 	const buffer = 128 << 10
 	srv := httptest.NewUnstartedServer(h)
 	srv.Listener = narrowListener{srv.Listener, buffer}
@@ -126,6 +136,9 @@ func narrowLine(t *testing.T, h http.Handler) (*httptest.Server, *http.Client) {
 		c, err := dial(ctx, network, addr)
 		if err == nil {
 			err = narrow(c, buffer)
+		}
+		if err == nil && pace > 0 {
+			c = pacedConn{c, pace}
 		}
 		return c, err
 	}
@@ -144,6 +157,26 @@ func (l narrowListener) Accept() (net.Conn, error) {
 		err = narrow(c, l.buffer)
 	}
 	return c, err
+}
+
+// pacedConn writes rate bytes a second, in pieces of a sixteenth of that.
+type pacedConn struct {
+	net.Conn
+	rate int
+}
+
+func (c pacedConn) Write(p []byte) (int, error) {
+	n := 0
+	for n < len(p) {
+		k := min(len(p)-n, c.rate/16)
+		m, err := c.Conn.Write(p[n : n+k])
+		n += m
+		if err != nil {
+			return n, err
+		}
+		time.Sleep(time.Duration(k) * time.Second / time.Duration(c.rate))
+	}
+	return n, nil
 }
 
 // narrow keeps both ways of a connection small: the PUT goes up through the
@@ -169,8 +202,8 @@ func TestSlowTransferIsNotCutShort(t *testing.T) {
 	shortStall(t, time.Second, time.Second)
 	// the PUT's last bytes cross the line twice the watchdog after magpie
 	// has handed them all over
-	s := &slowDAV{chunk: 64 << 10, gap: 125 * time.Millisecond, tail: 2 * stallAfter}
-	srv, client := narrowLine(t, s)
+	s := &slowDAV{chunk: 64 << 10, gap: 125 * time.Millisecond, tail: 2 * stallAfter, upLine: true}
+	srv, client := narrowLine(t, s, 512<<10)
 	d, err := newDAV(Config{URL: srv.URL})
 	if err != nil {
 		t.Fatal(err)
@@ -339,7 +372,7 @@ func (h *slowGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the line's small buffers, as narrowLine holds them).
 func githubOn(t *testing.T, h http.Handler) *github {
 	t.Helper()
-	srv, client := narrowLine(t, h)
+	srv, client := narrowLine(t, h, 0)
 	target, err := url.Parse(srv.URL)
 	if err != nil {
 		t.Fatal(err)
