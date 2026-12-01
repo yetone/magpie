@@ -217,15 +217,17 @@ const chatModelCookie = "magpie_chat_model"
 
 // chatPageModels lists the models the caller may chat with, for the
 // page's picker, and checks the key the page was given (the page's own
-// GET /models).
+// GET /models). images says the models are given generate_image
+// (chatDraws); without it the picker says where an image model is set.
 func (s *Server) chatPageModels(w http.ResponseWriter, r *http.Request) {
 	shown := catalogFor(r)
 	data := make([]map[string]any, 0, len(shown))
 	for _, e := range shown {
 		data = append(data, map[string]any{"id": e.ID, "object": "model", "display_name": e.PlainName()})
 	}
+	_, draws := chatDraws(r)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data, "default": chatDefaultModel(shown)})
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data, "default": chatDefaultModel(shown), "images": draws})
 }
 
 var chatFlash = lazyre.New(`(?i)deepseek.*flash`)

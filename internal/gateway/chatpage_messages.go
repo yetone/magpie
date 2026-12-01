@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // The chat page (ChatPagePath) speaks DeepSeek's Anthropic-compatible
@@ -26,7 +28,11 @@ import (
 // a model that can't search (searchRounds), and the link reading a tool of
 // the request's own, read_url, which is run here with magpie's web_fetch
 // (fetchPage) and its result handed back to the model, round after round,
-// as one reply to the page.
+// as one reply to the page. With an image model to draw with
+// (chatDraws), the model is given generate_image too, which is drawn
+// here the way the image MCP server draws (imageDraw), and the image is
+// shown in the reply as a markdown image at its file's URL on the
+// page's own origin, which magpie.js shows as the image.
 
 const (
 	chatRounds    = 10     // a reply's rounds of reading links at most
@@ -39,6 +45,22 @@ const (
 	// result's signature, which the page sends back with its history
 	chatSigned = "m1."
 )
+
+// chatDrawPing is how often the page is pinged while an image is drawn.
+var chatDrawPing = 10 * time.Second
+
+// chatDrawDef is the tool a model draws with on the page: a prompt, a
+// size and how many, never an image to draw from, which the image MCP
+// server reads from a file path too.
+var chatDrawDef = map[string]any{
+	"name":        GenerateImageTool,
+	"description": "Draw an image from a text prompt. The image is shown to the user in this answer as soon as it is drawn. Write a detailed prompt: subject, style, composition, colours, any text to render exactly.",
+	"input_schema": map[string]any{"type": "object", "properties": map[string]any{
+		"prompt": map[string]any{"type": "string", "description": "What to draw."},
+		"size":   ImageToolProps("")["size"],
+		"n":      ImageToolProps("")["n"],
+	}, "required": []string{"prompt"}},
+}
 
 var chatReadDef = map[string]any{
 	"name":        chatReadTool,
@@ -147,6 +169,9 @@ func chatUpstream(r *http.Request, in *chatRequest, model string) (map[string]an
 		case "deepseek_read_url":
 			tools = append(tools, chatReadDef)
 		}
+	}
+	if _, ok := chatDraws(r); ok {
+		tools = append(tools, chatDrawDef)
 	}
 	if len(tools) > 0 {
 		out["tools"] = tools
@@ -373,7 +398,14 @@ func (t *chatTurn) run() {
 		}
 		results := []map[string]any{}
 		for _, c := range res.calls {
-			results = append(results, t.read(c))
+			if c.name == GenerateImageTool {
+				results = append(results, t.draw(c))
+			} else {
+				results = append(results, t.read(c))
+			}
+		}
+		if t.failed {
+			return
 		}
 		msgs := t.req["messages"].([]map[string]any)
 		t.req["messages"] = append(msgs,
@@ -669,6 +701,135 @@ func (t *chatTurn) read(c chatPageCall) map[string]any {
 				"source": map[string]any{"type": "text", "media_type": "text/plain", "data": ""}}},
 		"signature": chatSign(fetchPart(final, title, text, 0, chatReadChars))})
 	return result(fetchPart(final, title, text, 0, chatReadChars), false)
+}
+
+// chatDraws: the page's caller has an image model to draw with, so the
+// model is offered generate_image; and the model to name for it, "" for
+// Settings' own, when the caller's key may not use that one.
+func chatDraws(r *http.Request) (string, bool) {
+	if settings.Shared().ImageGen == "off" {
+		return "", false
+	}
+	_, shown, def := mediaModelsFor(r, false)
+	if def == "" || len(shown) == 0 {
+		return "", false
+	}
+	if slices.Contains(shown, def) {
+		return "", true
+	}
+	return shown[0], true
+}
+
+// chatPageOrigin is the page's own origin, the one its CSP lets images load
+// from (img-src 'self'): its request's Origin, else the address it
+// called.
+func chatPageOrigin(r *http.Request) string {
+	if u, err := url.Parse(r.Header.Get("Origin")); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.Path == "" {
+		return u.Scheme + "://" + u.Host
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+// text sends the page one whole text block.
+func (t *chatTurn) text(s string) {
+	t.start()
+	t.event("content_block_start", map[string]any{"type": "content_block_start", "index": t.index, "content_block": map[string]any{"type": "text", "text": ""}})
+	t.event("content_block_delta", map[string]any{"type": "content_block_delta", "index": t.index, "delta": map[string]any{"type": "text_delta", "text": s}})
+	t.event("content_block_stop", map[string]any{"type": "content_block_stop", "index": t.index})
+	t.index++
+}
+
+// draw runs a generate_image call: the image is drawn as the image MCP
+// server draws it, kept as its files are, and shown to the page as a
+// markdown image at its URL on the page's origin (the token in it opens
+// it for an hour; no image's bytes go into the page's history); the
+// model is told it is shown.
+func (t *chatTurn) draw(c chatPageCall) map[string]any {
+	result := func(text string, isErr bool) map[string]any {
+		return map[string]any{"type": "tool_result", "tool_use_id": c.id, "content": text, "is_error": isErr}
+	}
+	model, ok := chatDraws(t.r)
+	if !ok {
+		return result("Image generation isn't available.", true)
+	}
+	args := map[string]any{}
+	for _, k := range []string{"prompt", "size", "n"} {
+		if v, ok := c.input[k]; ok {
+			args[k] = v
+		}
+	}
+	if model != "" {
+		args["model"] = model
+	}
+	raw, _ := json.Marshal(args)
+	j, refused := t.s.imageDraw(t.r, raw, chatPageOrigin(t.r))
+	if refused != nil {
+		return result(toolResultText(refused), true)
+	}
+	ping := time.NewTicker(chatDrawPing)
+	defer ping.Stop()
+	for waiting := true; waiting; {
+		select {
+		case <-j.done:
+			waiting = false
+		case <-ping.C:
+			t.start()
+			t.event("ping", map[string]any{"type": "ping"})
+		case <-t.r.Context().Done():
+			t.failed = true
+			return result("The user left before the image was drawn.", true)
+		}
+	}
+	said := toolResultText(j.result)
+	if isErr, _ := j.result["isError"].(bool); isErr {
+		return result(said, true)
+	}
+	meta, _ := j.result["_meta"].(map[string]any)
+	files, _ := meta[FilesMeta].([]MadeFile)
+	if len(files) == 0 {
+		return result("No image came back.", true)
+	}
+	var md []string
+	for _, f := range files {
+		md = append(md, "![image]("+f.URL+")")
+	}
+	t.text(strings.Join(md, "\n\n"))
+	var b strings.Builder
+	what := "The image is"
+	if len(files) > 1 {
+		what = "The images are"
+	}
+	b.WriteString(what + " drawn and shown to the user in this answer, above what you write next: don't link or repeat it, or say how to download it.\n")
+	for _, l := range strings.Split(said, "\n") {
+		if model, ok := strings.CutPrefix(l, "Generated with "); ok {
+			if m, _, ok := strings.Cut(model, ". "); ok {
+				b.WriteString("Drawn with " + m + ".\n")
+			}
+		}
+		for _, keep := range []string{"Not saved: ", "The model drew from this prompt: ", "The model said: "} {
+			if strings.HasPrefix(l, keep) {
+				b.WriteString(l + "\n")
+			}
+		}
+	}
+	return result(b.String(), false)
+}
+
+// toolResultText is an MCP tool result's text.
+func toolResultText(res map[string]any) string {
+	var out []string
+	content, _ := res["content"].([]any)
+	for _, c := range content {
+		if m, _ := c.(map[string]any); m["type"] == "text" {
+			s, _ := m["text"].(string)
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // sseTap is the ResponseWriter a round is answered into: a stream's

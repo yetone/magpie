@@ -1,7 +1,7 @@
 // magpie's addition to DeepSeek's chat page: the key on this computer,
-// and which of magpie's models answers. The page asks for one model of
-// DeepSeek's; magpie answers with the one picked here, which it reads
-// from the magpie_chat_model cookie.
+// which of magpie's models answers, and the images a model draws. The
+// page asks for one model of DeepSeek's; magpie answers with the one
+// picked here, which it reads from the magpie_chat_model cookie.
 (function () {
   "use strict";
   var KEY = "chat-demo:api-key";
@@ -55,6 +55,89 @@
   }, true);
   new MutationObserver(release).observe(document.body, { childList: true });
 
+  // An image a model draws comes as a markdown image at magpie's image
+  // file URL (chatTurn.draw), which the page's markdown shows as a link
+  // with the URL for its text. The link shows the image instead, and
+  // still opens it. The URL's token opens it for an hour: after that the
+  // link says so.
+  var FILES = "/mcp/magpie/image/files/";
+  var WORDS = {
+    en: { gone: "Images are kept for an hour; this one has expired.", draw: "To draw images, pick a model in magpie: Settings › Models › Images" },
+    zh: { gone: "图片只保留一小时，这张已过期。", draw: "要生成图片，请在 magpie 的 设置 › 模型 › 图像 中选择模型" },
+    "zh-TW": { gone: "圖片只保留一小時，這張已過期。", draw: "要生成圖片，請在 magpie 的 設定 › 模型 › 影像 中選擇模型" },
+    ja: { gone: "画像は 1 時間だけ保存されます。この画像は期限切れです。", draw: "画像を生成するには、magpie の 設定 › モデル › 画像 でモデルを選んでください" },
+    de: { gone: "Bilder werden eine Stunde lang aufbewahrt; dieses ist abgelaufen.", draw: "Zum Erzeugen von Bildern ein Modell in magpie wählen: Einstellungen › Modelle › Bilder" },
+  };
+  // The page speaks zh-CN or en-US (its <html lang>): its Chinese is in
+  // Traditional characters where the browser is, and its English is
+  // the browser's Japanese or German, which the page doesn't have.
+  function words() {
+    var page = (document.documentElement.lang || "").toLowerCase();
+    var nav = (navigator.language || "en").toLowerCase();
+    if (page.indexOf("zh") === 0) return /^zh-(tw|hk|mo|hant)/.test(nav) ? WORDS["zh-TW"] : WORDS.zh;
+    if (page === "" && nav.indexOf("zh") === 0) return /^zh-(tw|hk|mo|hant)/.test(nav) ? WORDS["zh-TW"] : WORDS.zh;
+    return WORDS[nav.slice(0, 2) === "ja" || nav.slice(0, 2) === "de" ? nav.slice(0, 2) : "en"];
+  }
+  var shot = document.createElement("style");
+  shot.textContent = [
+    // the width is the anchor's: a percentage on the image would size
+    // the anchor to its natural width; the page's own link border goes
+    "a[data-magpie-image],.ds-markdown a[data-magpie-image]:not(.ds-a){display:block;width:fit-content;max-width:min(100%,512px);margin:8px 0;border:0;padding:0;font-size:0;line-height:0;text-decoration:none}",
+    "a[data-magpie-image] img{display:block;max-width:100%;height:auto;border-radius:8px}",
+    "a[data-magpie-image=gone]{opacity:.6;pointer-events:none}",
+    "a[data-magpie-image=gone] img{display:none}",
+    "a[data-magpie-image] .mi-gone{font-size:13px;line-height:1.4}",
+  ].join("\n");
+  document.head.appendChild(shot);
+  function drawn(a) {
+    try {
+      var u = new URL(a.href);
+      return u.origin === location.origin && u.pathname.indexOf(FILES) === 0;
+    } catch (e) { return false; }
+  }
+  function reset(a) {
+    a.removeAttribute("data-magpie-image");
+    var added = a.querySelectorAll(".mi-img,.mi-gone");
+    for (var i = 0; i < added.length; i++) added[i].remove();
+  }
+  function show(a) {
+    if (a.hasAttribute("data-magpie-image") || !drawn(a)) return;
+    a.setAttribute("data-magpie-image", "");
+    var img = document.createElement("img");
+    img.className = "mi-img";
+    img.alt = "";
+    img.decoding = "async";
+    img.addEventListener("error", function () {
+      a.setAttribute("data-magpie-image", "gone");
+      var s = document.createElement("span");
+      s.className = "mi-gone";
+      s.textContent = words().gone;
+      a.appendChild(s);
+    });
+    img.src = a.href;
+    a.appendChild(img);
+  }
+  function shows(root) {
+    var links = root.querySelectorAll ? root.querySelectorAll('a[href*="' + FILES + '"]') : [];
+    for (var i = 0; i < links.length; i++) show(links[i]);
+  }
+  new MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.type === "attributes") {
+        if (r.target.tagName === "A") { reset(r.target); show(r.target); }
+        continue;
+      }
+      for (var j = 0; j < r.addedNodes.length; j++) {
+        var n = r.addedNodes[j];
+        if (n.nodeType !== 1) continue;
+        if (n.tagName === "A") show(n);
+        shows(n);
+      }
+    }
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
+  shows(document);
+
   var css = [
     "#magpie-model{position:fixed;top:12px;right:64px;z-index:2147483000;font:13px/1.2 system-ui,-apple-system,sans-serif;color-scheme:inherit}",
     "#magpie-model button{all:unset;box-sizing:border-box;cursor:pointer}",
@@ -70,6 +153,7 @@
     "#magpie-model .mm-item:hover,#magpie-model .mm-item:focus-visible{background:rgba(127,127,127,.14)}",
     "#magpie-model .mm-item .mm-on{visibility:hidden}",
     "#magpie-model .mm-item[aria-checked=true] .mm-on{visibility:visible}",
+    "#magpie-model .mm-note{margin:4px 0 0;padding:8px 10px 6px;border-top:.5px solid rgba(127,127,127,.25);font-size:12px;line-height:1.4;color:#8e8e93;color:light-dark(#6e6e73,#98989d)}",
     "@media (max-width:640px){#magpie-model{right:56px}}",
     "@media (prefers-reduced-motion:reduce){#magpie-model .mm-menu{transform:none}}",
   ].join("\n");
@@ -134,6 +218,7 @@
       box.classList.toggle("open", open);
       btn.setAttribute("aria-expanded", String(open));
       if (open) {
+        if (note) note.textContent = words().draw;
         var on = menu.querySelector('[aria-checked="true"]');
         if (on) { on.scrollIntoView({ block: "nearest" }); on.focus(); }
       }
@@ -150,6 +235,14 @@
       items[i].focus();
       e.preventDefault();
     });
+    // no image model: the models can't draw, and the picker says where
+    // one is set
+    var note = null;
+    if (list.images === false) {
+      note = el("div", "mm-note");
+      note.textContent = words().draw;
+      menu.appendChild(note);
+    }
     draw();
     box.appendChild(btn);
     box.appendChild(menu);

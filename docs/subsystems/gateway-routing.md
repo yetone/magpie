@@ -2229,6 +2229,24 @@ corner (`TestChatPageMenuClasses`, `chat-page-history-menu.test.cjs`).
   routes eagerly; the file routes are free. The page shows sources only
   from text blocks' `citations`; a model that names URLs in its text
   without citing gets no source chips.
+- Drawing (heyiwei5 on X): while an image model draws (Settings ›
+  Models › Images, `chatDraws`: none when image generation is off or no
+  model draws), the model is offered a `generate_image` tool
+  (`chatDrawDef`: prompt, size and n only, so the model can't name a
+  local file as a reference). `chatTurn.draw` runs it between rounds
+  through the image MCP's own path (`imageDraw`, so Settings' model,
+  saving and limits apply as there), pinging the page while it waits.
+  Each image goes to the page as a markdown image in a text block of its
+  own: the image MCP's file URL with its hour-long token, absolute on the
+  origin the page was opened at (`chatPageOrigin`), since the page's
+  markdown adds `https://` to a URL with no scheme. No image bytes go to
+  the page, its stored history or the next round; the model is told the
+  image is shown. The page's markdown draws an image as a link with its
+  URL for text, so `magpie.js` shows the image itself inside that link,
+  after a reload too, and says the image expired once its hour is up.
+  `GET /deepseek-chat/models` says `images`, and with none the model
+  picker says where one is set (`TestChatPageDrawsImages`,
+  `TestChatPageOrigin`, `chat-page-images.test.cjs`).
 - Files the page uploads (`/anthropic/v1/files`) are kept in memory for
   the key that uploaded them until magpie restarts: images, PDFs and
   text; Word, PowerPoint and EPUB files are refused.
@@ -2242,7 +2260,8 @@ corner (`TestChatPageMenuClasses`, `chat-page-history-menu.test.cjs`).
 Tests: `TestChatPageOpensWithoutAKey`, `TestChatPageConversation`,
 `TestChatPageSearchesAndReadsLinks`, `TestChatPageFiles`,
 `TestTextCallsCitationAfterItsBlock`, `TestKeyConcurrencyChatPage`,
-`gateway-chat-page.test.cjs`.
+`TestChatPageDrawsImages`, `gateway-chat-page.test.cjs`,
+`chat-page-images.test.cjs`.
 
 ## Turning provider search off
 
@@ -3325,7 +3344,9 @@ is still 401, a page's Origin still 403, and the token names neither the
 key nor its id. Rotating the key keeps its id, so its links stay
 good for the rest of their hour (they never held the secret); turning it
 off or removing it ends them at once. The URL's base is `MAGPIE_PUBLIC_URL` when set, else the
-request's scheme and `Host`. A video is started through `videosCreate` and
+request's scheme and `Host`; the chat page's drawing (`imageDraw` from
+`chatTurn.draw`, [above](#deepseeks-chat-page)) gives the origin the page
+was opened at instead, so its CSP lets the image in. A video is started through `videosCreate` and
 polled through `videosGet` in-process, every 5 s (`imageMCPPoll`, as
 WorkBuddy's CLI); when done the tool gives
 `/v1/videos/<id>/content`, which needs the same key. A busy status check
