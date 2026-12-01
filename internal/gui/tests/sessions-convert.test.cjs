@@ -6,8 +6,9 @@
 // server made, or says it is opening in the session terminal. The details
 // say a new session is made, and their copy button converts too. App menu,
 // never a <select>; no click moves the page. In every language, Chromium
-// and WebKit. An OpenCode session offers Claude Code, Codex and Grok Build
-// (@Crayon_CN on X), and the menu of all three fits a narrow window.
+// and WebKit. An OpenCode session offers Claude Code, Codex, Grok Build, Pi
+// and omp, and a Pi session omp's own fork beside the four conversions
+// (@Crayon_CN on X); the menu of all five fits a narrow window.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,9 +25,14 @@ const sess = (agent, id, title, min, extra) => ({
 
 const OC = sess("opencode", "ses_dcdcc590effeKu5CWf3gLQBEW3", "Run a command", 5, {
   resume: "cd '/work/app' && opencode --session ses_dcdcc590effeKu5CWf3gLQBEW3", path: "~/.local/share/opencode/opencode.db#ses_dcdcc590effeKu5CWf3gLQBEW3",
-  carry: ["claude", "codex", "grok"].map((agent) => ({ agent, convert: true })),
+  carry: ["claude", "codex", "grok", "pi", "omp"].map((agent) => ({ agent, convert: true })),
 });
-const GROK = "cd '/work/app' && grok --resume 01a23247-a762-7449-b472-64f2acc1ff73";
+const OMP = "cd '/work/app' && omp --resume 01a23333-09fc-7e30-800a-b2111821588c";
+const PI = sess("pi", "01a23326-040e-75ca-97f4-b4df48a77a2b", "Run a command please", 5, {
+  resume: "cd '/work/app' && pi --session 01a23326-040e-75ca-97f4-b4df48a77a2b", path: "~/.pi/agent/sessions/--work-app--/2026-12-01T19-47-39-151Z_01a23326-040e-75ca-97f4-b4df48a77a2b.jsonl",
+  carry: [{ agent: "omp", command: "cd '/work/app' && omp --fork '~/.pi/agent/sessions/--work-app--/2026-12-01T19-47-39-151Z_01a23326-040e-75ca-97f4-b4df48a77a2b.jsonl'" },
+    ...["claude", "codex", "opencode", "grok"].map((agent) => ({ agent, convert: true }))],
+});
 
 function serve(lang, calls, oc) {
   const store = { claude: [sess("claude", "c-1", "My dog is called Biscuit", 5, { carry: [{ agent: "codex", convert: true }] })] };
@@ -47,8 +53,10 @@ function serve(lang, calls, oc) {
           { agent: "codex", count: 0, deletable: true, name: "Codex", icon: "codex" },
           { agent: "opencode", count: 1, deletable: true, name: "OpenCode", icon: "opencode" },
           { agent: "grok", count: 0, deletable: true, name: "Grok Build", icon: "grok" },
+          { agent: "pi", count: oc === "pi" ? 1 : 0, deletable: true, name: "Pi", icon: "pi" },
+          { agent: "omp", count: 0, deletable: true, name: "omp", icon: "omp" },
         ],
-        agent: "opencode", sessions: [OC], terminal: true, trash: [], trashDir: "~/trash",
+        agent: oc === "pi" ? "pi" : "opencode", sessions: [oc === "pi" ? PI : OC], terminal: true, trash: [], trashDir: "~/trash",
       });
     }
     if (url.pathname === "/api/sessions/manage") {
@@ -62,7 +70,8 @@ function serve(lang, calls, oc) {
     }
     if (url.pathname === "/api/sessions/carry") {
       calls.push({ path: "carry", body: route.request().postDataJSON() });
-      if (oc) return json({ agent: "grok", id: "01a23247-a762-7449-b472-64f2acc1ff73", command: GROK });
+      if (oc === "pi") return json({ agent: "codex", id: "01a17137-db85-7b7d-9a5c-2df13858b071", command: RESUME });
+      if (oc) return json({ agent: "omp", id: "01a23333-09fc-7e30-800a-b2111821588c", command: OMP });
       return json({ agent: "codex", id: "01a17137-db85-7b7d-9a5c-2df13858b071", command: RESUME });
     }
     if (url.pathname === "/api/copy") {
@@ -176,7 +185,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
-    test(`${engine} ${lang}: an OpenCode session goes on in Claude Code, Codex or Grok Build, in a narrow window`, async (t) => {
+    test(`${engine} ${lang}: an OpenCode session goes on in Claude Code, Codex, Grok Build, Pi or omp, in a narrow window`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       const page = await (await browser.newContext({ viewport: { width: 560, height: 600 }, reducedMotion: "reduce" })).newPage();
       t.after(() => browser.close());
@@ -202,8 +211,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await carry.click();
       const menu = page.locator(".proto-menu.sess-carry-menu");
       await menu.waitFor();
-      assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["Claude Code", "Claude Code", "Codex", "Codex", "Grok Build", "Grok Build"]);
-      assert.equal(await menu.locator(".pm-item").nth(4).getAttribute("title"), await tr("A new {agent} session is made from this conversation", { agent: "Grok Build" }));
+      assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["Claude Code", "Claude Code", "Codex", "Codex", "Grok Build", "Grok Build", "Pi", "Pi", "omp", "omp"]);
+      assert.equal(await menu.locator(".pm-item").nth(8).getAttribute("title"), await tr("A new {agent} session is made from this conversation", { agent: "omp" }));
       // the menu is in the window; an item below its fold is scrolled to
       const vw = await page.evaluate(() => [innerWidth, innerHeight]);
       const inWindow = async (what) => {
@@ -211,20 +220,66 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(r[0] >= 0 && r[1] >= 0 && r[2] <= vw[0] && r[3] <= vw[1], `${what}: the menu is out of the window: ${r} in ${vw}`);
       };
       await inWindow("opened");
-      const grok = menu.locator(".pm-item").nth(4);
-      await grok.scrollIntoViewIfNeeded();
+      const omp = menu.locator(".pm-item").nth(8);
+      await omp.scrollIntoViewIfNeeded();
       await inWindow("scrolled");
-      const [m, g] = await Promise.all([menu, grok].map((l) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })));
-      assert(g[0] >= m[0] && g[1] <= m[1] + 1, `Grok Build is in the menu once scrolled to: ${g} in ${m}`);
+      const [m, g] = await Promise.all([menu, omp].map((l) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })));
+      assert(g[0] >= m[0] && g[1] <= m[1] + 1, `omp is in the menu once scrolled to: ${g} in ${m}`);
       assert.equal(await page.locator("select").count(), 0, "no native select");
       assert.deepEqual(calls, [], "opening the menu converts nothing");
-      await grok.click();
+      await omp.click();
       for (let i = 0; i < 40 && calls.length < 2; i++) await page.waitForTimeout(50);
       assert.deepEqual(calls, [
-        { path: "carry", body: { agent: "opencode", id: OC.id, to: "grok", open: false } },
-        { path: "copy", body: { text: GROK } },
+        { path: "carry", body: { agent: "opencode", id: OC.id, to: "omp", open: false } },
+        { path: "copy", body: { text: OMP } },
       ]);
-      await page.locator("#status", { hasText: await tr("Made a new {agent} session from this one, and copied the command that opens it", { agent: "Grok Build" }) }).waitFor();
+      await page.locator("#status", { hasText: await tr("Made a new {agent} session from this one, and copied the command that opens it", { agent: "omp" }) }).waitFor();
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+    test(`${engine} ${lang}: a Pi session forks in omp as it is, or is converted for the other four`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      const page = await (await browser.newContext({ viewport: { width: 560, height: 600 }, reducedMotion: "reduce" })).newPage();
+      t.after(() => browser.close());
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("dialog", (d) => { errors.push("a browser dialog: " + d.message()); d.dismiss(); });
+      const calls = [];
+      await page.route("**/*", serve(lang, calls, "pi"));
+      await page.goto("http://magpie.test/?view=sessions");
+      const tr = (k, v) => page.evaluate(([k, v]) => t(k, v), [k, v]);
+      await page.waitForFunction(() => typeof t === "function" && typeof I18N === "object");
+      const row = page.locator(`#view-sessions .row.sm-sess[data-id="${PI.id}"]`);
+      if (!(await row.count())) {
+        await page.locator("#nav").getByRole("button", { name: words[lang]?.nav || await tr("Sessions"), exact: true }).click();
+      }
+      await row.waitFor();
+      await row.locator(".sess-carry").click();
+      const menu = page.locator(".proto-menu.sess-carry-menu");
+      await menu.waitFor();
+      assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["omp", "omp", "Claude Code", "Claude Code", "Codex", "Codex", "OpenCode", "OpenCode", "Grok Build", "Grok Build"]);
+      // omp reads the file as it is: its line is copied, nothing converted
+      assert.deepEqual(await menu.locator(".pm-item .pm-note").evaluateAll((n) => n.slice(0, 4).map((e) => e.textContent)),
+        [await tr("Copy the command"), await tr("Open in session terminal"), await tr("Convert, then copy the command"), await tr("Convert, then open in session terminal")]);
+      assert.equal(await menu.locator(".pm-item").nth(0).getAttribute("title"), PI.carry[0].command);
+      await menu.locator(".pm-item").nth(0).click();
+      for (let i = 0; i < 40 && calls.length < 1; i++) await page.waitForTimeout(50);
+      assert.deepEqual(calls, [{ path: "copy", body: { text: PI.carry[0].command } }]);
+      calls.length = 0;
+      await row.locator(".sess-carry").click();
+      await menu.waitFor();
+      await menu.locator(".pm-item").nth(4).click();
+      for (let i = 0; i < 40 && calls.length < 2; i++) await page.waitForTimeout(50);
+      assert.deepEqual(calls, [
+        { path: "carry", body: { agent: "pi", id: PI.id, to: "codex", open: false } },
+        { path: "copy", body: { text: RESUME } },
+      ]);
       assert.deepEqual(errors, []);
     });
   }

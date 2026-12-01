@@ -4,7 +4,9 @@ package sessions
 // own file (0xPlato on X): Claude Code's is converted into a new Codex
 // session, and Codex's into a new Claude Code session, each in that agent's
 // own folder and form, so its own resume opens it. The source file is only
-// read.
+// read. OpenCode (carry_opencode.go), Grok Build (carry_grok.go), Pi and
+// oh-my-pi (carry_pi.go) are read and written through the same items, so
+// each of the six goes on in any other.
 //
 // What goes over: what the user and the agent said, a shell command and what
 // it printed as the target's own tool call and result (Claude Code's Bash,
@@ -78,10 +80,13 @@ type CarryResult struct {
 // convertsTo are the agents a session of an agent can be converted for,
 // in the order they are offered.
 var convertsTo = map[string][]string{
-	"claude":   {"codex", "opencode", "grok"},
-	"codex":    {"claude", "opencode", "grok"},
-	"opencode": {"claude", "codex", "grok"},
-	"grok":     {"claude", "codex", "opencode"},
+	"claude":   {"codex", "opencode", "grok", "pi", "omp"},
+	"codex":    {"claude", "opencode", "grok", "pi", "omp"},
+	"opencode": {"claude", "codex", "grok", "pi", "omp"},
+	"grok":     {"claude", "codex", "opencode", "pi", "omp"},
+	// a Pi session goes on in omp natively too (carries)
+	"pi":  {"claude", "codex", "opencode", "grok"},
+	"omp": {"claude", "codex", "opencode", "grok", "pi"},
 }
 
 // agentThere says whether an agent is installed: its command, or its folder.
@@ -104,6 +109,10 @@ var agentThere = func(agent string) bool {
 		ok = lookOK("opencode")
 	case "grok":
 		ok = lookOK("grok") || dirOK(GrokDir())
+	case "pi":
+		ok = lookOK("pi") || dirOK(PiDir())
+	case "omp":
+		ok = lookOK("omp") || dirOK(OmpDir())
 	}
 	thereAt[agent] = there{ok, time.Now()}
 	return ok
@@ -182,6 +191,8 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 		items, err = openCodeCarryItems(s)
 	case "grok":
 		items, err = grokCarryItems(s.Path)
+	case "pi", "omp":
+		items, err = piCarryItems(s.Path)
 	}
 	if err != nil {
 		return CarryResult{}, err
@@ -200,6 +211,10 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 		r, err = writeOpenCodeCarry(s.Agent, s.Cwd, s.Title, items, time.Now())
 	case "grok":
 		r, err = writeGrokCarry(GrokDir(), s.Cwd, s.Title, items, time.Now())
+	case "pi":
+		r, err = writePiCarry(s.Cwd, items, time.Now())
+	case "omp":
+		r, err = writeOmpCarry(s.Cwd, s.Title, items, time.Now())
 	}
 	if err != nil {
 		return CarryResult{}, err

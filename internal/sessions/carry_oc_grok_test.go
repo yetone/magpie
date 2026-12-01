@@ -97,8 +97,7 @@ func TestCarryGrokRead(t *testing.T) {
 	if !ok {
 		t.Fatal("grok session not found")
 	}
-	want := []Carry{{Agent: "claude", Convert: true}, {Agent: "codex", Convert: true}, {Agent: "opencode", Convert: true}}
-	if len(s.Carry) != len(want) || s.Carry[0] != want[0] || s.Carry[1] != want[1] || s.Carry[2] != want[2] {
+	if carryNames(s.Carry) != "claude,codex,opencode,pi,omp" {
 		t.Fatalf("carry %+v", s.Carry)
 	}
 	items, err := grokCarryItems(s.Path)
@@ -307,8 +306,7 @@ func TestCarryOpenCodeRead(t *testing.T) {
 	if !ok {
 		t.Fatal("opencode session not found")
 	}
-	want := []Carry{{Agent: "claude", Convert: true}, {Agent: "codex", Convert: true}, {Agent: "grok", Convert: true}}
-	if len(s.Carry) != len(want) || s.Carry[0] != want[0] || s.Carry[1] != want[1] || s.Carry[2] != want[2] {
+	if carryNames(s.Carry) != "claude,codex,grok,pi,omp" {
 		t.Fatalf("carry %+v", s.Carry)
 	}
 	items, err := openCodeCarryItems(s)

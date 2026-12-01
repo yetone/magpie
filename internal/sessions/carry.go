@@ -8,10 +8,10 @@ package sessions
 // Pi session (its version-3 entries, messages, tool calls and results,
 // thinking; the model from its assistant messages, as omp names models
 // provider/id) and writes a new omp session from it, the Pi file untouched.
-// The other way doesn't work: Pi opens a file only when its first line is
-// the session header, and omp's first line is its title. Claude Code's,
-// Codex's, OpenCode's and Grok Build's sessions are converted for each
-// other (carry_convert.go).
+// The other way Pi can't: it opens a file only when its first line is the
+// session header, and omp's first line is its title, so an omp session is
+// converted for Pi. Claude Code's, Codex's, OpenCode's, Grok Build's, Pi's
+// and omp's sessions are converted for each other (carry_convert.go).
 
 import (
 	"os"
@@ -46,14 +46,10 @@ func carries(s Session) []Carry {
 	if s.ReadOnly || s.WSL != "" || s.Path == "" || s.Cwd == "" {
 		return nil
 	}
-	switch s.Agent {
-	case "pi":
-		if !ompThere() {
-			return nil
-		}
-		return []Carry{{Agent: "omp", Command: inFolder(s.Cwd, "omp --fork "+argQuote(s.Path))}}
-	}
 	var out []Carry
+	if s.Agent == "pi" && ompThere() {
+		out = append(out, Carry{Agent: "omp", Command: inFolder(s.Cwd, "omp --fork "+argQuote(s.Path))})
+	}
 	for _, to := range convertsTo[s.Agent] {
 		if agentThere(to) {
 			out = append(out, Carry{Agent: to, Convert: true})

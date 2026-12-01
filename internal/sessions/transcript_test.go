@@ -155,14 +155,17 @@ func TestTranscriptCut(t *testing.T) {
 }
 
 // A Pi session can be carried on in oh-my-pi, which forks it from its file
-// as it is; an omp session can't be carried into Pi (Pi wants its header
-// first), and nothing is offered when omp isn't installed.
+// as it is, and nothing is offered when omp isn't installed. (Converting,
+// both ways and into the other agents, is carry_pi_test.go's.)
 func TestCarryPiToOmp(t *testing.T) {
 	setupMore(t)
 	there := true
 	old := ompThere
 	ompThere = func() bool { return there }
 	t.Cleanup(func() { ompThere = old })
+	oldThere := agentThere
+	agentThere = func(string) bool { return false }
+	t.Cleanup(func() { agentThere = oldThere })
 	p := find(t, List(0), "pi", piFirst)
 	want := []Carry{{Agent: "omp", Command: "cd '/work/pi' && omp --fork " + shellQuote(p.Path)}}
 	if runtime.GOOS == "windows" {
@@ -175,13 +178,10 @@ func TestCarryPiToOmp(t *testing.T) {
 		t.Fatalf("managed pi carry %+v", m.Carry)
 	}
 	if c := carries(Session{Agent: "omp", ID: "o", Cwd: "/w", Path: "/w/o.jsonl"}); c != nil {
-		t.Fatalf("omp carried: %+v", c)
+		t.Fatalf("omp carried with no agent: %+v", c)
 	}
-	oldThere := agentThere
-	agentThere = func(string) bool { return false }
-	t.Cleanup(func() { agentThere = oldThere })
 	if c := carries(Session{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl"}); c != nil {
-		t.Fatalf("claude carried with no codex: %+v", c)
+		t.Fatalf("claude carried with no agent: %+v", c)
 	}
 	there = false
 	if c := carries(p); c != nil {
