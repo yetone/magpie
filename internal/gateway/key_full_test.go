@@ -15,7 +15,7 @@ import (
 // user's own hub, and takes its MCP servers, skills and prompts at once).
 func TestKeyLimitSaysFull(t *testing.T) {
 	codexSignedIn(t, "spare@example.com") // an account to hold a key to
-	keys, secrets := newCaller(t, "Mine", "Budget", "Models", "Accounts", "MCP", "Reader", "Capped", "Issuer")
+	keys, secrets := newCaller(t, "Mine", "Budget", "Models", "Accounts", "MCP", "Reader", "Capped", "Issuer", "Sessions")
 	byName := map[string]string{}
 	for _, k := range keys {
 		byName[k.Name] = k.ID
@@ -32,6 +32,7 @@ func TestKeyLimitSaysFull(t *testing.T) {
 		{"access-key", "Reader", access.Change{ReadOnly: true}},
 		{"concurrency-key", "Capped", access.Change{MaxConcurrency: 2}},
 		{"issuer-key", "Issuer", access.Change{Issues: true}},
+		{"sessions-key", "Sessions", access.Change{MaxSessions: 3}},
 	} {
 		c.in.Key = byName[c.name]
 		if _, err := access.Update(c.action, c.in); err != nil {
@@ -75,6 +76,7 @@ func TestKeyLimitSaysFull(t *testing.T) {
 		{"a read-only key", secrets[5]},
 		{"a key with a cap on requests at once", secrets[6]},
 		{"an issued key", issued.Key},
+		{"a key with a limit on conversations at once", secrets[8]},
 	} {
 		if ok, code, body := full(fromThere, c.secret); ok {
 			t.Errorf("%s: full: %d %s", c.what, code, body)

@@ -262,6 +262,12 @@ type Provider struct {
 	// can't keep to); one more waits for room (see RPMLimit). 0 is no
 	// limit.
 	MaxRPM int `json:"maxRPM,omitempty"`
+	// MaxSessions is how many conversations each of its keys or accounts
+	// serves at once (gakiclin1 on X): one active there (a request in the
+	// last 30 minutes) goes on, and a new one past it goes to another of
+	// its accounts, or the model's fallbacks, refused when none can take
+	// it (see SessionLimit). 0 is no limit.
+	MaxSessions int `json:"maxSessions,omitempty"`
 	// MaxImages is the most images one request to it may carry, by the
 	// user's word: by model id, "*" for all its models (100milionseek's
 	// and Coarena's APIs take 8 a request and refuse the ninth with 400,
@@ -1317,6 +1323,7 @@ func accountSettings(a, pk Provider) Provider {
 	a.AccountConcurrency, a.QueueLimit, a.QueueWait = pk.AccountConcurrency, pk.QueueLimit, pk.QueueWait
 	a.AccountWeights = pk.AccountWeights
 	a.MaxRPM = pk.MaxRPM
+	a.MaxSessions = pk.MaxSessions
 	a.MaxImages = pk.MaxImages
 	// how long a request to it alone is kept while it is busy
 	a.Patience = pk.Patience
@@ -2333,6 +2340,7 @@ func normalize(p Provider) Provider {
 	p.AccountWeights = normalAccountWeights(p.AccountWeights)
 	p.QueueLimit, p.QueueWait = min(max(p.QueueLimit, 0), MaxQueueLimit), min(max(p.QueueWait, 0), MaxQueueWait)
 	p.MaxRPM = min(max(p.MaxRPM, 0), MaxRPMLimit)
+	p.MaxSessions = min(max(p.MaxSessions, 0), MaxSessionsLimit)
 	p.MaxImages = normalMaxImages(p.MaxImages)
 	p.QuotaRest = min(max(p.QuotaRest, 0), MaxQuotaRest)
 	if p.RestCap != RestCapOff {

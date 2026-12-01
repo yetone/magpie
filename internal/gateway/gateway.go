@@ -675,6 +675,9 @@ type Server struct {
 	// the requests in flight of each gateway key with a MaxConcurrency,
 	// and those waiting their turn (key_slots.go)
 	keyLanes lanes
+	// the conversations active on each gateway key, and on each key or
+	// account of a provider, with a MaxSessions (session_cap.go)
+	keySessionSet, acctSessions sessionSet
 	// each account's one turn at a time near its usage cap (cap_near.go)
 	nearCap nearCaps
 	// what a turn spends on each account, for nearCap (cap_near.go)
@@ -1165,7 +1168,7 @@ func (s *Server) Handler() http.Handler {
 	// on (dumpFirst)
 	// a socket's turns go through all of it again (socketEntry); the
 	// agent's Retry-After is bounded on the way out (retryCapped)
-	return socketEntry(s.dumpFirst(retryCapped(s.counted(headerLogged(holdCatalog(corsGuard(callerGuard(readOnlyGuard(mux, keySurfaceGuard(mux, withCaller(keptBodyRequests(keyLimited(agentHeld(s.keySlots(mux, mux)))))))))))))))
+	return socketEntry(s.dumpFirst(retryCapped(s.counted(headerLogged(holdCatalog(corsGuard(callerGuard(readOnlyGuard(mux, keySurfaceGuard(mux, withCaller(keptBodyRequests(keyLimited(agentHeld(s.keySessions(mux, s.keySlots(mux, mux))))))))))))))))
 }
 
 // routes are the client APIs, each by its pattern: readOnlyGuard reads
@@ -4207,6 +4210,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			onWay()
 		}
 	}()
+	// the conversation counted on the try's key or account, for its
+	// provider's MaxSessions (session_cap.go): let go as the next try
+	// begins, as one never answered there, and kept on the one that
+	// answers as the request ends. Told only when a limit asks: it may
+	// hash the conversation's opening
+	var convo, convoAt string
+	var convoLeave func(kept bool)
+	defer func() {
+		if convoLeave != nil {
+			answered := call.Status > 0 && call.Status < 400
+			convoLeave(answered)
+			if answered {
+				s.acctSessions.movedFrom(convo, convoAt)
+			}
+		}
+	}()
 	for i := 0; i < len(cands); i++ {
 		if failedRow != nil {
 			failedRow()
@@ -4215,6 +4234,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if nearDone != nil {
 			nearDone()
 			nearDone = nil
+		}
+		if convoLeave != nil {
+			convoLeave(false)
+			convoLeave = nil
 		}
 		c := cands[i]
 		if q, ok := provider.Readdressed(c.p); ok {
@@ -4284,6 +4307,40 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			}
 			failTo(w, kept, from, call.Status, cmp.Or(msg, call.Error))
 			break
+		}
+		if n := c.p.SessionLimit(); n > 0 {
+			if convo == "" {
+				convo = capSession(who.agent, r.Header, body)
+			}
+			leave, full, _ := s.acctSessions.enter([]sessionCap{{c.who(), n}}, convo)
+			if full != nil {
+				// a conversation new to it, past the conversations its
+				// provider lets each key or account serve at once: the
+				// next is asked, as past one at capacity, with nothing
+				// held against this one (gakiclin1 on X)
+				msg := acctSessionsSaid(c.label(), n)
+				skipped = append(skipped, c.label()+": "+msg)
+				if i < len(cands)-1 {
+					continue
+				}
+				// every one left is full: the agent is told the failure
+				// of one asked before, else the limit. Not to be retried
+				// at once, nor to rest a magpie that uses this one as its
+				// remote for its conversations that go on here
+				switch {
+				case other != nil:
+					call.Status, call.Error, call.Usage.ErrType = other.Status, other.Error, other.errType
+					s.trace.update(tr, func(t *Route) { t.Fail = toldFail(other) })
+				default:
+					call.Status, call.Error, call.Usage.ErrType = http.StatusTooManyRequests, msg, "account_sessions"
+					if !kept.sent {
+						w.Header().Set("X-Should-Retry", "false")
+					}
+				}
+				failTo(w, kept, from, call.Status, call.Error)
+				break
+			}
+			convoLeave, convoAt = leave, c.who()
 		}
 		if onWay != nil {
 			onWay()

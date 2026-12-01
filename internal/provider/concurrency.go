@@ -276,6 +276,31 @@ func (p Provider) RPMLimit() int {
 	return min(max(n, 0), MaxRPMLimit)
 }
 
+// MaxSessionsLimit bounds a limit on conversations at once.
+const MaxSessionsLimit = 1000
+
+// SessionLimit is how many conversations each of its keys or accounts
+// serves at once, 0 for no limit: the provider's MaxSessions, read from
+// providers.json for an account made afresh, as RPMLimit reads its.
+func (p Provider) SessionLimit() int {
+	n := p.MaxSessions
+	if n == 0 && p.Account != nil {
+		if s, ok := storedPicks(p.ID); ok {
+			n = s.MaxSessions
+		}
+	}
+	return min(max(n, 0), MaxSessionsLimit)
+}
+
+// CheckSessions says what is wrong with a limit on conversations at once,
+// nil when nothing is.
+func CheckSessions(n int) error {
+	if n < 0 || n > MaxSessionsLimit {
+		return fmt.Errorf("a limit on conversations at once is from 0 (none) to %d, not %d", MaxSessionsLimit, n)
+	}
+	return nil
+}
+
 // CheckRPM says what is wrong with a limit on requests a minute, nil when
 // nothing is.
 func CheckRPM(n int) error {
@@ -450,6 +475,20 @@ func SetRPM(id string, n int) error {
 		return err
 	}
 	p.MaxRPM = n
+	return Save(*p)
+}
+
+// SetSessions sets how many conversations each of the provider's keys or
+// accounts may serve at once, 0 for no limit.
+func SetSessions(id string, n int) error {
+	if err := CheckSessions(n); err != nil {
+		return err
+	}
+	p, err := Find(id)
+	if err != nil {
+		return err
+	}
+	p.MaxSessions = n
 	return Save(*p)
 }
 

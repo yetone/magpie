@@ -234,7 +234,7 @@ function renderGatewayKeys() {
     tick.onclick = () => gatewayKeyAction(k.off ? "on-key" : "off-key", { key: k.id });
     // the copy sits by the key it copies (the owner: stranded among the
     // badges it read as nobody's); Rotate and Remove wait in the row's menu
-    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
+    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
     const under = gatewayLimit?.id === k.id ? [gatewayLimitEditor(k)] : keyUsed(k).map((u) => gatewayLimitLine(k, u));
     if (under.length) row.classList.add("with-limit"), row.append(...under);
     list.append(row);
@@ -349,6 +349,9 @@ function gatewayKeyMore(k) {
       // a name of the key's own for a model it may use (tsingchao on X)
       ...(k.browser || k.readOnly ? [] : [{ name: "Model names", icon: MCP_GLYPH, run: () => gatewayAliasesAsk(k) }]),
       ...(k.browser ? [] : [{ name: "Keep accounts out", icon: KEEP_OUT_GLYPH, run: () => gatewayKeptOutPick(k, more) }]),
+      // conversations at once (gakiclin1 on X): seldom set, so its badge
+      // shows only once it is
+      ...(k.browser || k.readOnly ? [] : [{ name: "Sessions at once", icon: SESSIONS_GLYPH, run: () => gatewaySessionsPick(k, more) }]),
       { name: "Rotate key", icon: ROTATE_GLYPH, run: () => askGatewayKey(k, true) },
       // the management API (#6307, ljayic on X) and Magpie Memory from
       // other computers (Niapyaya on X), seldom set, so under Advanced;
@@ -1030,6 +1033,69 @@ function gatewayConcurrencyBadge(k) {
     }, "Requests at once", "sess-menu");
   };
   return b;
+}
+
+// a key's conversations at once (gakiclin1 on X): one of a conversation
+// active on the key goes on, one more past them is turned away until one
+// has been idle 30 minutes. Its badge shows once it is set, and is the
+// pick then; the row's menu sets it before
+const SESSIONS_GLYPH = "M2.5 3.5h7v5h-4l-2 2v-2h-1zM11.5 6.5h2v5h-1v2l-2-2h-3.5v-1";
+let gatewaySessionsTyping = null;
+function gatewaySessionsBadge(k) {
+  const own = k.maxSessions || 0;
+  if (gatewaySessionsTyping === k.id) {
+    // Other…: a number of the user's own, where the badge goes
+    const i = input(own ? String(own) : "", "1–1000", "text");
+    i.className = "rename-in alane-in key-sessions-in";
+    i.inputMode = "numeric";
+    i.setAttribute("aria-label", t("Sessions at once"));
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      gatewaySessionsTyping = null;
+      const s = i.value.trim();
+      const v = /^\d+$/.test(s) && +s <= 1000 ? +s : null;
+      if (save && s && v == null) { status(t("Sessions at once: a whole number from 0 to 1000"), "err"); return renderGatewayKeys(); }
+      if (save && s && v !== own) gatewaySessionsSet(k, v);
+      else renderGatewayKeys();
+    };
+    i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+    i.onblur = () => finish(true);
+    requestAnimationFrame(() => i.isConnected && i.focus({ preventScroll: true }));
+    return [i];
+  }
+  if (!own) return [];
+  const b = el("button", "amodels key-sessions set");
+  b.type = "button";
+  b.textContent = t("{n} sessions at once", { n: own });
+  b.title = t("At most {n} conversations of this key at once; a new one past them is turned away until one has been idle 30 minutes", { n: own });
+  b.setAttribute("aria-label", t("Sessions at once"));
+  b.setAttribute("aria-haspopup", "menu");
+  b.setAttribute("aria-expanded", "false");
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (b.classList.contains("open")) return closeProtoMenu();
+    gatewaySessionsPick(k, b);
+  };
+  return [b];
+}
+async function gatewaySessionsSet(k, v) {
+  const out = await gatewayKeyAction("sessions-key", { key: k.id, maxSessions: v });
+  if (out) status(v ? t("{who}: at most {n} sessions at once", { who: k.name, n: v }) : t("{who}: no limit on sessions at once", { who: k.name }), "ok");
+}
+function gatewaySessionsPick(k, anchor) {
+  const own = k.maxSessions || 0;
+  const nums = !own || KEY_CONC.includes(own) ? KEY_CONC : [...KEY_CONC, own].sort((x, y) => x - y);
+  const opts = [{ v: 0, name: "No limit", note: "" }, ...nums.map((n) => ({ v: n, name: String(n), note: "", literalName: true })),
+    { v: -1, name: "Other…", note: "A number of your own, up to 1000" }];
+  openProtoMenu(anchor, opts, own, (v) => {
+    if (v === -1) {
+      gatewaySessionsTyping = k.id;
+      return renderGatewayKeys();
+    }
+    if (v !== own) gatewaySessionsSet(k, v);
+  }, "Sessions at once", "sess-menu");
 }
 
 // the service tier a key's requests go at (JackyFill on X): as they ask, or
