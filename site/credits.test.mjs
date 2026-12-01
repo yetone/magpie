@@ -838,6 +838,34 @@ test("role: the part of magpie most of a person's lines are about", () => {
   assert.deepEqual(role(L("gateway: a", "gui: b", "usage: c", "routing: d")), { role: "routing" });
 });
 
+test("role: a part's lines about how its page is laid out are interface work (gandli on X)", () => {
+  const L = (...t) => t.map((t) => ({ t }));
+  // gandli's card, line for line: three "plugins:" lines about the Plugins
+  // page's buttons, rows and phone layout made them a Plugin Tailor
+  const gandli = L(
+    "plugins: every drawn button on the page is the plugin pill",
+    "plugins: a narrow row puts its buttons under its words, never a one-character column",
+    "library: Magpie Settings, an MCP server that reads how magpie is set up and changes an agent's model or a model setting",
+    "plugins: Install stays beside its field in Discover's install box on a phone",
+    "gui: an alert's number field stands as tall as the Off/On beside it, in magpie web too",
+    "alerts: Telegram and Discord beside Bark, each alert to every one set",
+    "library: a skill change reads each agent's folder once, not once a skill",
+    "gui: the Skills tab draws the rows about the view before its first frame",
+    "gui: on a phone, the Library's and Settings' many tabs are one menu at the top, not a second bar",
+  );
+  assert.deepEqual(role(gandli), { role: "interface" });
+  for (const l of [gandli[0], gandli[1], gandli[3]]) assert.deepEqual(role([l]), { role: "interface" }, l.t);
+  // a part's own words, or words a request log, an image model or a quota
+  // use too, keep the line its part's
+  assert.deepEqual(role(L("plugins: a plugin's button opens its npm page")), { role: "plugins" });
+  assert.deepEqual(role(L("usage: a request's row says what went up to the vendor")), { role: "usage" });
+  assert.deepEqual(role(L("gateway: Z-Image draws on DashScope's native image API")), { role: "gateway" });
+  assert.deepEqual(role(L("provider: levels kept of a model's own narrow only what is offered again")), { role: "providers" });
+  assert.deepEqual(role(L("provider: Qoder's mover min is 0.2.50, which names a phone account by its phone")), { role: "providers" });
+  // for agents and providers, the product comes from the lines that stay
+  assert.deepEqual(role(L("codex: a", "codex: b", "codex: a narrow window keeps its buttons in sight")), { role: "agents", focus: "Codex" });
+});
+
 // a git repository shaped like magpie-community/plugins, each commit at a
 // time of its own
 function pluginsRepo() {
