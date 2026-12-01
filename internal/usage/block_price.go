@@ -13,8 +13,13 @@ import (
 // so reading it back needs no second look at the two names.
 const swapKnown = 64
 
+// rowProviderKey is the Text of a row's provider key id (rowText's
+// ProviderKeyID), which a key's own price rate is read by.
+const rowProviderKey = 18
+
 // pricedAs is what a gateway call is priced as, the same for every call of
-// one provider, model, served model and effort.
+// one provider, model, served model, effort and key: a key with a price
+// rate of its own (provider.KeyPriceRates) prices its calls apart.
 type pricedAs struct {
 	provider string
 	flags    uint16
@@ -33,7 +38,7 @@ type blockPricer struct {
 	wires           map[string]string
 	price           func(Record) *catalog.Price
 	priceAndWindows func(Record) (*catalog.Price, []provider.RateWindow)
-	by              map[[5]string]pricedAs
+	by              map[[6]string]pricedAs
 	agents          map[string][2]string
 	// meta names what prices and names a call (requestState.meta): the
 	// blocks priced of it are shared with the other queries reading now
@@ -155,11 +160,11 @@ func (b *blockPricer) release() {
 }
 
 func newBlockPricer(renames provider.Renames, wires map[string]string, price func(Record) *catalog.Price) *blockPricer {
-	return &blockPricer{renames: renames, wires: wires, price: price, by: map[[5]string]pricedAs{}, agents: map[string][2]string{}}
+	return &blockPricer{renames: renames, wires: wires, price: price, by: map[[6]string]pricedAs{}, agents: map[string][2]string{}}
 }
 
 func newBlockPricerWithWindows(renames provider.Renames, wires map[string]string, price func(Record) (*catalog.Price, []provider.RateWindow)) *blockPricer {
-	return &blockPricer{renames: renames, wires: wires, priceAndWindows: price, by: map[[5]string]pricedAs{}, agents: map[string][2]string{}}
+	return &blockPricer{renames: renames, wires: wires, priceAndWindows: price, by: map[[6]string]pricedAs{}, agents: map[string][2]string{}}
 }
 
 // rowTierSent and rowTierServed are the Texts of a row's service tiers,
@@ -203,9 +208,11 @@ func billedOf(sent, servedTier, model, served string, at time.Time) billedAt {
 // id the provider has now without a merge (Renames.Own), at the tier it
 // was billed at: a Fast or Ultrafast call costs more than the standard
 // tier, on the Requests page as in the ledger (FunnyPartMent on X). What
-// it is shown under does not change what it cost.
-func (b *blockPricer) as(prov, model, served, effort string, tier billedAt) pricedAs {
-	k := [5]string{prov, model, served, effort, tier.key}
+// it is shown under does not change what it cost. key is the provider
+// key's id that sent the call: a key with a rate of its own costs that
+// here, as the ledger prices it.
+func (b *blockPricer) as(prov, model, served, effort, key string, tier billedAt) pricedAs {
+	k := [6]string{prov, model, served, effort, key, tier.key}
 	if a, ok := b.by[k]; ok {
 		return a
 	}
@@ -217,7 +224,7 @@ func (b *blockPricer) as(prov, model, served, effort string, tier billedAt) pric
 	if GroupRouted(sent, served) {
 		a.flags |= 32
 	}
-	r := Record{Provider: prov, Model: model, Served: served, Effort: effort, TierSent: tier.sent, TierServed: tier.served, Time: tier.at}
+	r := Record{Provider: prov, Model: model, Served: served, Effort: effort, ProviderKeyID: key, TierSent: tier.sent, TierServed: tier.served, Time: tier.at}
 	if b.priceAndWindows != nil {
 		a.price, a.windows = b.priceAndWindows(r)
 	} else {
@@ -324,7 +331,7 @@ func (b *blockPricer) priceBlock(packed *rowChunk) (*rowChunk, *[]packedRow) {
 		price   *catalog.Price
 		windows []provider.RateWindow
 	}
-	names := map[[9]uint32]ids{}
+	names := map[[10]uint32]ids{}
 	agents := map[uint32][2]uint32{}
 	shapes := map[[4]uint32]ids{}
 	// the provider each shape names, as it is now: one an id was given
@@ -363,10 +370,10 @@ func (b *blockPricer) priceBlock(packed *rowChunk) (*rowChunk, *[]packedRow) {
 		got, ok := shapes[sk]
 		if !ok {
 			t := c.Shapes[p.Shape]
-			k := [9]uint32{t[1], t[5], t[7], t[8], to.to, to.own, t[rowTierSent], t[rowTierServed], tier.era}
+			k := [10]uint32{t[1], t[5], t[7], t[8], to.to, to.own, t[rowTierSent], t[rowTierServed], tier.era, t[rowProviderKey]}
 			named, ok := names[k]
 			if !ok {
-				a := b.as(c.Strings[k[5]], c.Strings[k[1]], c.Strings[k[2]], c.Strings[k[3]], tier)
+				a := b.as(c.Strings[k[5]], c.Strings[k[1]], c.Strings[k[2]], c.Strings[k[3]], c.Strings[k[9]], tier)
 				named = ids{k[4], a.flags, a.price, a.windows}
 				names[k] = named
 			}
