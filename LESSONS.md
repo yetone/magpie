@@ -1026,10 +1026,14 @@ cause:
   patch on an open red issue is reviewed in the tick it is posted.
 - 12-01: again. #5267 (testenv's first runs never ending on a loaded
   Mac) got "Not taking it" and two "seen again" comments over 12 days,
-  in five packages. On 12-01 macOS CI's share 1 hit its 45-minute cap
-  at 0d78451cb, a comment-only commit. 6da24041b bounded the waits the
-  same day. A wait that only saves time (a warm-up, a cache fill) has
-  a deadline from its first commit.
+  in five packages, each a binary held 45 to 49 minutes after its
+  tests passed. 6da24041b bounded the waits. A wait that only saves
+  time (a warm-up, a cache fill) has a deadline from its first commit.
+  - The same day's macOS CI red at 0d78451cb (share 1 at its 45-minute
+    cap, no line printed) was first put down to #5267 by the review. It
+    was go test reading internal/library's 2.7 GB test log
+    (2af7afb83, #8401), found by tracing the go command. A red with no
+    output is measured before it is filed under a known issue.
   - One test's subtests were filed three times: #2169, #2711 and #2737
     are all TestTranslatedStreamKeepsClientAlive. Search the test's name
     before filing, and file per test.
