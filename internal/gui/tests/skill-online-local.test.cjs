@@ -102,7 +102,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // an author's many skills, a part for each repository
         const subs = await card("acme").locator(".lib-subhead .name").allTextContents();
         assert.deepEqual(subs.map((s) => s.trim()), ["acme/one", "acme/two"]);
-        const o = card("oil-oil").locator(".lib-grouphead .lib-icon");
+        const o = card("oil-oil").locator(".lib-grouphead .lib-icon:not(.lib-grouprm)");
         assert.equal(await o.getAttribute("title"), w.gh);
         // an author's group opens the author on GitHub
         await o.evaluate((b) => b.click());
