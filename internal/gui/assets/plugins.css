@@ -188,8 +188,12 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
 .pm-act .dl { flex: none; margin-left: -1px; }
 /* an update out: Install's ring, its word green (#1587) */
 .pm-act.pm-up, .pm-act.pm-up:hover:not(:disabled) { color: var(--green); }
-.pm-dact .pm-act.go { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
-.pm-dact .pm-act.go:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+/* the page's one filled button, its shape the same as every other here:
+   a plugin page's Sign in, and an Installed row's (or the install box's)
+   primary, which as a square .text.primary stood out beside Update and,
+   44px tall on a phone, read as a heavy block (gandli on X, 12-01) */
+.pm-act.primary, .pm-dact .pm-act.go { background: var(--accent); color: var(--accent-fg); box-shadow: none; }
+.pm-act.primary:hover:not(:disabled), .pm-dact .pm-act.go:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); filter: brightness(1.08); }
 .pm-act.done { background: none; color: var(--green); padding: 0 8px; min-width: 0; }
 .pm-act.done:hover:not(:disabled) { background: var(--green-soft); color: var(--green); }
 .pm-act.busy { color: var(--muted); font-weight: 500; }
@@ -256,6 +260,9 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-reg-url { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
 .pm-reg-from { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .pm-reg-err { flex-basis: 100%; color: var(--red); }
+/* its field gives way before Save does: Save is a pill, wider than a text
+   button, and at 390px the 180px a field keeps pushed it to a line of its own */
+.pm-registry .pm-reg-input { min-width: 120px; }
 /* the field, the folder button and Install: one unit that wraps under the
    label whole, its field taking what room is left */
 .pm-mrow { flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: 8px; }
@@ -307,6 +314,8 @@ body.window .pm-manual { --bleed-l: 16px; }
    (gandli on X, 12-01: two Use for buttons and Switch off at 390px) */
 .pm-list .row.pm-row { flex-wrap: wrap; row-gap: 4px; }
 .pm-row .val { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 2px; flex: 0 1 auto; max-width: 100%; margin-left: auto; }
+/* two pills side by side (Update, Sign in) keep apart: a text button's own padding is its room */
+.pm-row .val > .pm-act + .pm-act { margin-left: 4px; }
 .pm-row.off .who, .pm-row.off .pm-logo { opacity: .5; }
 .pm-foot { display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 11px; color: var(--faint); }
 .pm-none { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 44px 16px; text-align: center; }
@@ -365,6 +374,12 @@ body.window .pm-manual { --bleed-l: 16px; }
 .tile.more-plugins > svg { flex: none; opacity: .7; }
 .tile.more-plugins:hover { background: var(--accent-soft); }
 
+/* a phone: the pill keeps its drawn height, and a finger's 44px is its
+   ::before, reaching above and below it (as the segments' options do) */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  body.web .pm-act { position: relative; }
+  body.web .pm-act::before { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
+}
 @media (max-width: 560px) {
   .pm-head { flex-wrap: wrap; }
   .pm-find { width: 100%; order: 3; }

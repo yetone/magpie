@@ -66,7 +66,7 @@
     i.autocomplete = "off";
     i.setAttribute("aria-label", t("npm registry"));
     i.oninput = () => { draft = i.value; };
-    const save = button(t("Save"), "text primary", () => {
+    const save = button(t("Save"), "pm-act primary", () => {
       const v = i.value.trim();
       if (v) set(v); else i.focus(NO_SCROLL);
     });
