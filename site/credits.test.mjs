@@ -106,6 +106,15 @@ test("a lone bracketed handle is credited when shaped like one or named elsewher
   assert.deepEqual(credit([lone])[0], []);
   const both = credit([lone, { subject: "search: searchers picked to follow the one named, tried in their order when it fails (axelburks on Discord)" }]);
   assert.deepEqual(both[0].map((p) => p.name), ["axelburks"]);
+  // a body that opens with the name, as written, names it (00d8aac59, wowbbs
+  // on Discord asked why the wall left them out)
+  const opener = { subject: "routing: Free quota by expiry spends the soonest-lapsing free quota first (wowbbs)", body: "wowbbs (and shamen_xiaohong) keep check-in free accounts in one group:\nWorkBuddy CN x2, MiniMax Code" };
+  assert.deepEqual(credit([opener])[0].map((p) => p.name), ["wowbbs"]);
+  assert.deepEqual(credit([{ ...opener, body: "Wowbbs keeps" }])[0], []);
+  assert.deepEqual(credit([{ ...opener, body: "The group keeps wowbbs's accounts" }])[0], []);
+  // a commit's hash or a sponsor opening the body is no person
+  assert.deepEqual(credit([{ subject: "gui: app.js's budget holds the Add sheet's partner taglines (7d369c217)", body: "7d369c217 put each partner's tagline under its name" }])[0], []);
+  assert.deepEqual(credit([{ subject: "gui: Kimi Code's region picker says to pick by the account's region (Kimi)", body: "Kimi (a sponsor) asked for two things on 10-27" }])[0], []);
 });
 
 test("a quote after the name is not part of it", () => {

@@ -418,6 +418,15 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
     if (gh) known.add(lower(gh));
     for (const co of (c.coauthors || []).map(coName)) if (human(co.name, co.email)) known.add(lower(co.name));
   });
+  // a body that opens with the subject's lone bracketed name is about that
+  // person: "(wowbbs)" over "wowbbs (and shamen_xiaohong) keep check-in
+  // free accounts in one group" (00d8aac59), as written, case and all; not
+  // a commit's hash ("7d369c217 put each partner's tagline", 1ca965e7d) nor
+  // a sponsor ("Kimi (a sponsor) asked", d1436466a)
+  const opens = (c, n) => {
+    const b = String(c.body || "").trimStart();
+    return b.split(/[\s(,:;]/, 1)[0] === n && !/^[0-9a-f]{7,}$/.test(n) && !/^\S+\s+\(a sponsor\)/.test(b);
+  };
   return commits.map((c, i) => {
     const people = new Map();
     const add = (name, via, github) => {
@@ -431,7 +440,7 @@ export function credit(commits, { issueAuthors = {}, exclude = [], xAccounts = {
       people.set(key, { key, name, via: via ? [via] : [], github: github || "" });
     };
     for (const n of parsed[i].names) {
-      if (!(n.sure || known.has(lower(n.name)) || (DIGITED.test(n.name) && !/^[0-9a-f]+$/i.test(n.name)) || NUMBERED.test(n.name))) continue;
+      if (!(n.sure || known.has(lower(n.name)) || opens(c, n.name) || (DIGITED.test(n.name) && !/^[0-9a-f]+$/i.test(n.name)) || NUMBERED.test(n.name))) continue;
       // an X handle a GitHub profile names is that GitHub person
       const gh = n.via === "X" ? onX.get(lower(n.name)) : (n.via === "Discord" || !n.via) && !n.github ? onDiscord(n.name) : "";
       if (gh) { if (!left(n.name, ex) && !left(sameOf(lower(n.name)) || n.name, ex)) add(gh, n.via, gh); continue; }
