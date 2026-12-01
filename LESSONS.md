@@ -1166,6 +1166,16 @@ before the merge, are in the code standards.)
   (#2702).
 - Seen 1× (2026-10-17).
 
+**A comment is about the code as it is; its history is git's.**
+- Each raise of a mover's `min` prepended the new version's reason to
+  the line's comment. By 12-01 eight were one-line changelogs of 14 to
+  74 entries, 3 to 18 KB each, 91 KB in all; every raise re-diffed the
+  whole line, so a review couldn't see what changed. 73f620c68 kept
+  each one's own entry, and AGENTS.md says to replace it.
+- When a comment gains an entry on each change, it is a changelog:
+  put the entry in the commit body.
+- Seen 1× (2026-12-01).
+
 **A size budget raised whenever a change reaches it bounds nothing.**
 - app.js's budget was raised four times in 2.5 days, the last to
   1,269,000 by 85eef5d87, while app.js grew 53KB and nothing moved out
