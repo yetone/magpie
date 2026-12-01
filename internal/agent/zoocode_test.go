@@ -1,16 +1,93 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
+
+func TestZooCodeReasoningCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		levels []string
+		want   string
+	}{
+		{"plain", nil, "false"},
+		{"known", []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}, `["none","minimal","low","medium","high","xhigh","max"]`},
+		{"aliases", []string{"light", "high", "extra_high", "ultra"}, `["low","high","xhigh"]`},
+		{"unsupported", []string{"ultra"}, "false"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := json.Marshal(zooCodeModelInfo(catalog.Model{Efforts: tc.levels}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := gjson.GetBytes(b, "supportsReasoningEffort").Raw; got != tc.want {
+				t.Fatalf("supportsReasoningEffort = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestZooCodeReasoningChoiceSurvivesSync(t *testing.T) {
+	home := syncHome(t)
+	a, _ := zooCodeHere(t, home)
+	if err := catalog.SaveLive("relay", "http://127.0.0.1:1/v1", []catalog.Model{{ID: "glm-4.6", Efforts: []string{"low", "high"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	file := zooCodeImportPath(filepath.Dir(a.Path))
+	const choice = "providerProfiles.apiConfigs.magpie.openAiCustomModelInfo.reasoningEffort"
+	if err := edit.SetJSON(file, edit.KV{Path: choice, Value: "high"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := gjson.Get(readFile(file), choice).String(); got != "high" {
+		t.Fatalf("sync lost reasoning effort: %q", got)
+	}
+	if err := a.Apply("model", "magpie/relay/glm-4.6"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gjson.Get(readFile(file), choice).String(); got != "high" {
+		t.Fatalf("reapply lost reasoning effort: %q", got)
+	}
+	if err := catalog.SaveLive("relay", "http://127.0.0.1:1/v1", []catalog.Model{{ID: "glm-4.6", Efforts: []string{"low"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if gjson.Get(readFile(file), choice).Exists() {
+		t.Fatal("unsupported reasoning effort survived catalog change")
+	}
+	if err := edit.SetJSON(file, edit.KV{Path: choice, Value: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Save(provider.Provider{ID: "relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"glm-4.6", "other"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("relay", "http://127.0.0.1:1/v1", []catalog.Model{{ID: "other", Efforts: []string{"low", "high"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply("model", "magpie/relay/other"); err != nil {
+		t.Fatal(err)
+	}
+	if gjson.Get(readFile(file), choice).Exists() {
+		t.Fatal("another model inherited the previous model's reasoning effort")
+	}
+}
 
 // zooCodeHere is Zoo Code in a VS Code User folder under home, the
 // extension installed as the Marketplace installs it.
