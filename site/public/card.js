@@ -459,10 +459,12 @@ uniform sampler2D m;
 uniform vec2 size, ca, cb;
 uniform vec3 eye, lit;
 ${GLSL}
-void main() { gl_FragColor = vec4(foilLight(texture2D(m, u), u * size, eye, lit, ca, cb), 1.); }`;
+// none outside the card's rounded edge (the mask's alpha): a blend
+// isolated from the page, as Safari's is, would show black corners
+void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * size, eye, lit, ca, cb) * k.a, k.a); }`;
   function holo(cv) {
     let gl = null;
-    try { gl = cv.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: true }); } catch (e) {}
+    try { gl = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true }); } catch (e) {}
     if (!gl) return null;
     const pg = gl.createProgram();
     [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]].forEach(([t, src]) => {

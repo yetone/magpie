@@ -112,6 +112,19 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           assert.ok(Math.abs(dims.cw / dims.ch - 1000 / 631) < 0.01, `not a card's ratio: ${JSON.stringify(dims)}`);
           // the corner is cut round, the body black, the bird and name light
           assert.equal((await pixel(page, ".cc-front canvas", 2, 2))[3], 0, "the corner isn't round");
+          // and so is every layer over it: WebKit composites a canvas and
+          // what is drawn over it apart from the face, unclipped by its
+          // rounded overflow, and on iPad the foil showed square black corners
+          const square = await page.$$eval(".cc-face > *", (els) => els.filter((el) => getComputedStyle(el).borderTopLeftRadius !== getComputedStyle(el.parentElement).borderTopLeftRadius).map((el) => el.className || el.tagName));
+          assert.deepEqual(square, [], "a layer of a face isn't rounded as the face is");
+          const foilCorner = await page.$eval(".cc-front .cc-foil", (f) => {
+            const cv = document.createElement("canvas");
+            cv.width = f.width; cv.height = f.height;
+            const x = cv.getContext("2d");
+            x.drawImage(f, 0, 0);
+            return Array.from(x.getImageData(2, 2, 1, 1).data);
+          }).catch(() => null);
+          if (foilCorner) assert.equal(foilCorner[3], 0, `the foil isn't clear past the round corner: ${foilCorner}`);
           const bodyPx = await pixel(page, ".cc-front canvas", 500, 20);
           assert.ok(bodyPx[0] < 40 && bodyPx[3] === 255, `the body isn't black metal: ${bodyPx}`);
           // the picture: GitHub's in grey (the fake is red), X's a letter

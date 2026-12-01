@@ -45,6 +45,9 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .5);
 }
 .cc-face canvas { display: block; width: 100%; height: 100%; }
+/* WebKit lays a canvas, and what is drawn over it, in layers of their own
+   that the face's rounded overflow doesn't clip, so each is rounded too */
+.cc-face > * { border-radius: inherit; }
 /* the side's foil lit as the card is turned (card.js holo): light only,
    added over the side, so where there is no foil it adds nothing */
 .cc-face .cc-foil { position: absolute; inset: 0; mix-blend-mode: screen; pointer-events: none; }
