@@ -656,6 +656,18 @@ push.**
   testdata.
 - Seen 1× (2026-10-10).
 
+**A test of a checked-in data file checks that every line reads, never a
+copy of its lines.** A change to the data then runs the tests that read
+it.
+- 85cdb3bb7 (12-01) added one alias line to site/contributors-aliases.txt.
+  It ran aliases() by hand, not `node --test site/*.test.mjs`. credits.test
+  pinned the file's three lines, so the cli (linux) job was red on every
+  push after it. d60b43507 (11-29) had changed the same pin for its own
+  line. 79d72db40 (#8535) checks that every line parses, none warned
+  about or left out. It also unpinned `excluded()` from `[]`, which the
+  first exclusion would have turned red.
+- Seen 1× (2026-12-02).
+
 **A check that a value is gone looks past text magpie generates** is
 in the code standards since 11-16. See
 [Moved to the code standards](#moved-to-the-code-standards).
