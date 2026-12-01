@@ -11,6 +11,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -27,6 +28,7 @@ import (
 //	Gemini CLI      ~/.gemini/commands/<name>.toml     description, prompt; $ARGUMENTS is {{args}}, no $1…
 //	Qwen Code       <qwen home>/commands/<name>.md     description; $ARGUMENTS is {{args}}, no $1…
 //	Factory Droid   ~/.factory/commands/<name>.md      description; $ARGUMENTS, no $1…
+//	ZCode           ~/.zcode/commands/<name>.md        description; $ARGUMENTS and $1… as magpie's
 //
 // A command that uses $1… isn't written for an agent that has no such
 // thing: the page says why. Codex's custom prompts (~/.codex/prompts) are
@@ -60,7 +62,7 @@ const (
 
 // CommandAgents are the agents a slash command can be given, in the order
 // the page lists them.
-var CommandAgents = []string{"claude", "codex", "opencode", "pi", "gemini", "qwen", "droid"}
+var CommandAgents = []string{"claude", "codex", "opencode", "pi", "gemini", "qwen", "droid", "zcode"}
 
 // commandSpec is where an agent keeps its slash commands and how it reads
 // one.
@@ -141,6 +143,13 @@ func commandSpecOf(t *Target) (*commandSpec, string) {
 		return md(filepath.Join(a.Dir, "commands"), args), ""
 	case "droid":
 		return md(filepath.Join(a.Dir, "commands"), same), ""
+	case "zcode":
+		// ZCode 4.1.2: the host reads ~/.zcode/commands (its own home, as
+		// AGENTS.md and skills), and the engine puts the words typed in
+		// for $ARGUMENTS and the nth of them for $n
+		sp := md(filepath.Join(appdir.ZCodeHome(home()), ".zcode", "commands"), same)
+		sp.args = true
+		return sp, ""
 	}
 	return nil, "magpie can't give " + a.Name + " slash commands: it reads none from a folder of its own"
 }

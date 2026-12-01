@@ -36,6 +36,7 @@ import (
 //	Grok Build      <grok home>/agents/<name>.md       name, description
 //	Cursor          ~/.cursor/agents/<name>.md         name, description
 //	Copilot CLI     <copilot home>/agents/<name>.agent.md  name, description
+//	ZCode           <zcode storage>/agents/<name>.md   name, description
 //
 // Only Claude Code takes a subagent's skills, and only Claude Code and
 // Droid its servers by name; every other agent's subagents use whatever
@@ -134,7 +135,7 @@ var SubagentEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // SubagentAgents are the agents a subagent can be given, in the order the
 // page lists them.
-var SubagentAgents = []string{"claude", "codex", "opencode", "gemini", "qwen", "droid", "grok", "cursor", "copilot"}
+var SubagentAgents = []string{"claude", "codex", "opencode", "gemini", "qwen", "droid", "grok", "cursor", "copilot", "zcode"}
 
 // subagentSpec is where an agent keeps its subagents and how it reads one.
 type subagentSpec struct {
@@ -258,6 +259,15 @@ func subagentSpecOf(t *Target) (*subagentSpec, string) {
 	case "copilot":
 		sp = md(at(copilot, "agents"), plain)
 		sp.ext = ".agent.md"
+	case "zcode":
+		// ZCode 4.1.2's resolveUserSubagentRoot: <storage root>/agents,
+		// name and description from the front matter, the prompt below
+		// (#7477, AkimioJR)
+		root, err := zcodeStorage(appdir.ZCodeHome(h))
+		if err != nil {
+			return nil, err.Error()
+		}
+		sp = md(at(root, "agents"), plain)
 	default:
 		return nil, "magpie can't give " + a.Name + " subagents: it reads none from a folder of its own"
 	}
@@ -265,6 +275,40 @@ func subagentSpecOf(t *Target) (*subagentSpec, string) {
 		return nil, unreached.Error()
 	}
 	return sp, ""
+}
+
+// zcodeStorage is ZCode's storage root for a home folder (its host's
+// resolveZCodeStorageRoot): storage.dir in <home>/.zcode/cli/config.json,
+// "~/.zcode" when unset, a leading ~/ the home folder. ZCode reads a
+// relative one from where it was started, which magpie can't know, and
+// a file it can't read leaves the root unknown.
+func zcodeStorage(home string) (string, error) {
+	cfg := filepath.Join(home, ".zcode", "cli", "config.json")
+	raw, err := os.ReadFile(cfg)
+	if errors.Is(err, os.ErrNotExist) || err == nil && len(bytes.TrimSpace(edit.TrimBOM(raw))) == 0 {
+		return filepath.Join(home, ".zcode"), nil
+	}
+	var c map[string]any
+	if err == nil {
+		err = json.Unmarshal(edit.TrimBOM(raw), &c)
+	}
+	if err != nil {
+		return "", fmt.Errorf("ZCode's %s can't be read, so where it keeps its subagents is unknown: %w", cfg, err)
+	}
+	// a storage that isn't an object, or a dir that isn't a string, ZCode
+	// reads as unset
+	st, _ := c["storage"].(map[string]any)
+	dir, _ := st["dir"].(string)
+	dir = strings.TrimSpace(dir)
+	switch {
+	case dir == "":
+		return filepath.Join(home, ".zcode"), nil
+	case strings.HasPrefix(dir, "~/"):
+		return filepath.Join(home, dir[2:]), nil
+	case filepath.IsAbs(dir):
+		return dir, nil
+	}
+	return "", fmt.Errorf("ZCode's storage.dir (%s) is relative to the folder ZCode starts in, so magpie can't tell where its subagents are", dir)
 }
 
 // yamlStr is s as a YAML scalar: JSON's quoted string is one.

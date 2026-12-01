@@ -145,7 +145,11 @@ func hookLists(sp *hookSpec) ([]string, map[string][]json.RawMessage, error) {
 		return nil, lists, err
 	}
 	var failed error
-	gjson.GetBytes(doc, "hooks").ForEach(func(k, v gjson.Result) bool {
+	at := "hooks"
+	if sp.lists != "" {
+		at = sp.lists // ZCode's hooks.events
+	}
+	gjson.GetBytes(doc, at).ForEach(func(k, v gjson.Result) bool {
 		if !v.IsArray() {
 			return true // not a list of hooks: nothing the agent runs, left as it is
 		}
