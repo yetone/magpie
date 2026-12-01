@@ -183,10 +183,15 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 			delete(u.Sent, day)
 		}
 	}
-	// what the server no longer has goes here too
+	// what the server no longer has goes here too, in the window only. A
+	// day past it was taken away by its owner for the window's end, not
+	// for being wrong, and it stays here: the Usage page's All would
+	// otherwise lose the other computers' oldest day every day (maoye_eth
+	// on X). Two days of room, as the owner's today can be a day either
+	// side of this one's.
+	mirrored := first.AddDate(0, 0, 2).Format(time.DateOnly)
 	for _, k := range usage.SharedKept() {
-		if !there[k] {
-			who, day, _ := strings.Cut(k, "/")
+		if who, day, _ := strings.Cut(k, "/"); !there[k] && day >= mirrored {
 			usage.DropShared(who, day)
 		}
 	}
