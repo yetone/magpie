@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // craftUser is a config.json as Craft Agents saves one: a workspace, a
@@ -204,4 +206,73 @@ func TestCraftAgentsConfigDir(t *testing.T) {
 	if a := craftAgents(home); a.Path != filepath.Join(dir, "config.json") {
 		t.Fatalf("path: %s", a.Path)
 	}
+}
+
+func TestCraftAgentsThinkingCapabilities(t *testing.T) {
+	home, path := craftHome(t)
+	craftFixture(t, home)
+	const base = "https://craft.example/v1"
+	if err := provider.Save(provider.Provider{
+		ID: "craft", Name: "Craft", Chat: base, Key: "k",
+		Models: []string{"plain", "reasoning", "efforts", "both"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("craft", base, []catalog.Model{
+		{ID: "plain"},
+		{ID: "reasoning", Reasoning: true},
+		{ID: "efforts", Efforts: []string{"low", "high"}},
+		{ID: "both", Reasoning: true, Efforts: []string{"high"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := craftAgents(home)
+	if err := a.Field("model").Set("magpie/craft/plain"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want map[string]bool) {
+		t.Helper()
+		for _, value := range craftOurs(craftRead(t, path))["models"].([]any) {
+			m := value.(map[string]any)
+			id := m["id"].(string)
+			if expected, ok := want[id]; ok {
+				if got, ok := m["supportsThinking"].(bool); !ok || got != expected {
+					t.Errorf("%s supportsThinking = %v, want explicit %v", id, m["supportsThinking"], expected)
+				}
+				delete(want, id)
+			}
+		}
+		if len(want) != 0 {
+			t.Errorf("missing models: %v", want)
+		}
+	}
+	check(map[string]bool{
+		"craft/plain": false, "craft/reasoning": true,
+		"craft/efforts": true, "craft/both": true,
+	})
+	raw, err := json.Marshal(craftModels("unlisted/model"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var models []map[string]any
+	if err := json.Unmarshal(raw, &models); err != nil {
+		t.Fatal(err)
+	}
+	fallback := models[len(models)-1]
+	// nothing is known of it, so Craft's own default (thinking on) holds
+	if _, ok := fallback["supportsThinking"]; fallback["id"] != "unlisted/model" || ok {
+		t.Errorf("an unlisted model gets no supportsThinking: %v", fallback)
+	}
+
+	// Sync refreshes capabilities of an already-wired connection
+	if err := catalog.SaveLive("craft", base, []catalog.Model{{ID: "plain", Reasoning: true}}); err != nil {
+		t.Fatal(err)
+	}
+	builtModels.Lock()
+	builtModels.m = nil
+	builtModels.Unlock()
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	check(map[string]bool{"craft/plain": true})
 }
