@@ -63,6 +63,11 @@ type PresetDef struct {
 	// NoList: the vendor has no list of models to ask for (Bedrock's
 	// runtime serves no /models), so Models are its list
 	NoList bool `json:"noList,omitempty"`
+	// Facts are what the vendor's own docs give of Models that no list
+	// describes, by id: a model id models.dev doesn't list for the vendor,
+	// or lists for others as another model. They stand where a vendor's
+	// list would, so a window or Max output the user set still wins.
+	Facts map[string]PlanFact `json:"-"`
 	// Endpoint, for a vendor reached at the user's own resource (Azure
 	// OpenAI), is an example of its address: the preset gives no URL, and
 	// the editor asks for the one the user's resource is at, with
@@ -97,6 +102,13 @@ type PresetDef struct {
 	// is not covered: it asks alpha/search, which only the user's
 	// Provider.Searches sends a relay.
 	Searches bool `json:"searches,omitempty"`
+}
+
+// PlanFact is a model's context window, most reply tokens and whether it
+// takes images, as its vendor documents them (PresetDef.Facts).
+type PlanFact struct {
+	Context, Output int
+	Images          bool
 }
 
 // Region is one base-URL option of a preset that offers several. The first
@@ -704,13 +716,20 @@ var presets = []PresetDef{
 	// with a 403 (nexus/open-models), so `auto` is the list; an Enterprise
 	// account's open models are typed in. Nexus Auto reaches Claude and GPT
 	// with the user's own keys in the two headers, or with Provider Keys
-	// set up on the account.
+	// set up on the account. `auto` holds 1,048,575 tokens, replies with
+	// up to 131,072 and takes images, as the Nexus CLI writes it into
+	// OpenCode, VS Code and DeepSeek Harness (docs.fireworks.ai/nexus/
+	// harnesses/opencode, vscode, deepseek). models.dev gives no window
+	// for a model named auto (catalog.routerIDs: other vendors' routers),
+	// so agents fell back on their own defaults, Kimi Code's 128K
+	// (CNSA0422 on X).
 	{ID: "fireworks-nexus", Name: "Fireworks Nexus", Short: "Nexus", Icon: "fireworks-color", Kind: KindRelay,
 		Chat: "https://api.fireworks.ai/inference/v1", Responses: "https://api.fireworks.ai/inference/v1", Anthropic: "https://api.fireworks.ai/inference",
 		Note:    "Nexus Auto · Pro, Team, Enterprise",
 		Website: "https://docs.fireworks.ai/nexus", KeysURL: "https://nexus.fireworks.ai/settings/api-keys",
 		NoList:      true,
 		Models:      []string{"auto"},
+		Facts:       map[string]PlanFact{"auto": {Context: 1_048_575, Output: 131_072, Images: true}},
 		HeaderHints: []string{"x-anthropic-api-key", "x-openai-api-key"}},
 	{ID: "siliconflow", Name: "SiliconFlow", Icon: "siliconcloud-color", Kind: KindRelay, Catalog: "siliconflow",
 		Chat:    "https://api.siliconflow.cn/v1",

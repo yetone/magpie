@@ -1344,6 +1344,14 @@ func (p Provider) planModels(ms []catalog.Model) []catalog.Model {
 			if v, ok := images[id]; ok {
 				m.ImageInput, m.Images = &v, v
 			}
+			if f, ok := pr.Facts[id]; ok {
+				// the vendor's docs, as its list would say it
+				m.Context, m.Output = f.Context, f.Output
+				if f.Images {
+					v := true
+					m.ImageInput, m.Images = &v, true
+				}
+			}
 			out = append(out, m)
 		}
 		if p.defaultPlanCatalog() != "" {
