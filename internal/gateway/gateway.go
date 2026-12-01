@@ -2268,7 +2268,7 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 				// read the same there, Kimi-K3.1-Pro of WorkBuddy and of
 				// Qoder CN (LeiWang_2000 on X), where the route magpie
 				// writes for it names them as its list does (dshKindConfig)
-				if agent == "dsh" {
+				if isDshAgent(agent) {
 					m["name"] = labels[i]
 				}
 				// for Cindy: the same name as its display_name, which its
@@ -11924,7 +11924,7 @@ func conversationID(in http.Header, body []byte) string {
 // its runtime context after it, the same in every session of a folder. nil
 // for another agent, or a newest message that isn't text alone.
 func dshLastConvs(agent string, body []byte) []string {
-	if agent != "dsh" {
+	if !isDshAgent(agent) {
 		return nil
 	}
 	var m struct {

@@ -321,8 +321,8 @@ func dshOn(at place, dir, list string, fresh, lead func() string) *Agent {
 // each agent preset's whole config, which a profile patch can only replace
 // whole, so it is magpie's setting (settings.DshCompactModel), read by
 // the gateway on each request (gateway dshCompactTo): Live, and a change
-// needs no restart. Offered while dsh is on magpie's route; DS Bot, whose
-// requests the gateway can't tell from dsh's, has none of its own. Its
+// needs no restart. Offered while dsh is on magpie's route, and DS Bot
+// follows the same compaction setting. Its
 // models are spelt as the model field's, magpie/<id>, so `magpie dsh
 // deepseek/flash` is still the model (the CLI gives a bare value to the
 // first field offering it), and either spelling is taken. joined looks at
@@ -1390,11 +1390,11 @@ func dshCheck(dir, gw, lead string) string {
 	}
 	env := filepath.Join(dir, ".env")
 	if off := wiringOff("DeepSeek Harness", env, func(k string) (string, bool) { return edit.GetEnvFile(env, k) },
-		dshKeyRef, keyAt(gw)); off != "" {
+		dshKeyRef, dshKeyAt(dir, gw)); off != "" {
 		return off
 	}
 	creds := filepath.Join(dir, ".credentials.yaml")
-	if v, ok := edit.GetYAML(creds, "refs."+dshKeyRef); ok && v != keyAt(gw) && !gatewayTakes(v) {
+	if v, ok := edit.GetYAML(creds, "refs."+dshKeyRef); ok && v != dshKeyAt(dir, gw) && !gatewayTakes(v) {
 		if onAnotherMachine(gw) {
 			return "DeepSeek Harness's own key store (" + creds + ") holds another " + dshKeyRef + ", which it uses over magpie's; remove it there (dsh's Models page, Magpie's key) to go through magpie"
 		}
@@ -1416,7 +1416,7 @@ func dshCheckStripped(dir, gw string) string {
 	}
 	env := filepath.Join(dir, ".env")
 	if off := wiringOff("DeepSeek Harness", env, func(k string) (string, bool) { return edit.GetEnvFile(env, k) },
-		dshKeyRef, keyAt(gw)); off != "" {
+		dshKeyRef, dshKeyAt(dir, gw)); off != "" {
 		return off
 	}
 	return ""
@@ -1532,8 +1532,8 @@ func dshEnv(at place, dir, gw string, on, take bool) error {
 	}
 	env := filepath.Join(dir, ".env")
 	if on {
-		if v, ok := edit.GetEnvFile(env, dshKeyRef); !ok || v != keyAt(gw) {
-			if err := edit.SetEnvFile(env, edit.KV{Path: dshKeyRef, Value: keyAt(gw)}); err != nil {
+		if v, ok := edit.GetEnvFile(env, dshKeyRef); !ok || v != dshKeyAt(dir, gw) {
+			if err := edit.SetEnvFile(env, edit.KV{Path: dshKeyRef, Value: dshKeyAt(dir, gw)}); err != nil {
 				return err
 			}
 		}
@@ -1547,6 +1547,15 @@ func dshEnv(at place, dir, gw string, on, take bool) error {
 		}
 	}
 	return nil
+}
+
+// dshKeyAt names an app running its own dsh so its requests and usage
+// belong to that app even when its User-Agent names DeepSeek Harness
+func dshKeyAt(dir, gw string) string {
+	if id := dshListFor(dir); genBase(id) != "dsh" {
+		return agentKeyAt(id, gw)
+	}
+	return keyAt(gw)
 }
 
 // dshCreds puts the key for the gateway in dsh's own key store,
@@ -1582,7 +1591,7 @@ func dshCreds(at place, dir, gw string, on, take bool) error {
 		return at.ownerOnly(creds)
 	}
 	for _, k := range []string{dshKeyRef, dshOldKeyRef} {
-		if v, ok := edit.GetYAML(creds, "refs."+k); ok && ourKey(v) {
+		if v, ok := edit.GetYAML(creds, "refs."+k); ok && (ourKey(v) || v == dshKeyAt(dir, gw)) {
 			if err := edit.DelYAML(creds, "refs."+k); err != nil {
 				return err
 			}
@@ -1599,7 +1608,7 @@ func dshCreds(at place, dir, gw string, on, take bool) error {
 // dshCredsPut is dshCreds putting the key in.
 func dshCredsPut(creds, dir, gw string, take bool, raw []byte) error {
 	v, ok := edit.GetYAML(creds, "refs."+dshKeyRef)
-	if ok && v == keyAt(gw) {
+	if ok && v == dshKeyAt(dir, gw) {
 		return nil
 	}
 	if ok && !ourKey(v) {
@@ -1616,7 +1625,7 @@ func dshCredsPut(creds, dir, gw string, take bool, raw []byte) error {
 			return err
 		}
 	}
-	return edit.SetYAML(creds, edit.KV{Path: "refs." + dshKeyRef, Value: keyAt(gw)})
+	return edit.SetYAML(creds, edit.KV{Path: "refs." + dshKeyRef, Value: dshKeyAt(dir, gw)})
 }
 
 // dshCredsOurs says whether magpie may write dsh's key store: there is none
