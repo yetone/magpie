@@ -875,9 +875,11 @@ func smallModelWhere(p provider.Provider, kind string, keep func(catalog.Model) 
 // (and Responses' input_image, Messages' image, so spelt), OpenAI's
 // "image_url is only supported by certain models", OpenRouter's "No
 // endpoints found that support image input", vLLM's "is not a multimodal
-// model", and the plain "does not support image input" / "image input is
-// not supported" / "不支持图片" of the rest.
-var imageRefusedWords = lazyre.New("(?i)unknown variant [`'\"\\\\]*(?:image_url|input_image|image)\\b|image_url is only supported by certain models|no endpoints found that support image|not a multi-?modal model|(?:does not|doesn't|do not|don't|cannot|can't|unable to) (?:support|accept|process|handle|take|read) (?:the )?(?:image|images|vision|multi-?modal)|\\b(?:image|images|vision|multi-?modal|image_url|input_image)(?: (?:input|inputs|content|parts?))? (?:is |are )?(?:not supported|unsupported|not enabled|not allowed)|不支持(?:图片|图像|多模态|视觉|识图)")
+// model", SiliconFlow's 20041 "The model is not a VLM (Vision Language
+// Model)" (TeleAgent passes it on, Masiluna on Discord), and the plain
+// "does not support image input" / "image input is not supported" /
+// "不支持图片" of the rest.
+var imageRefusedWords = lazyre.New("(?i)unknown variant [`'\"\\\\]*(?:image_url|input_image|image)\\b|image_url is only supported by certain models|no endpoints found that support image|not a multi-?modal model|not an? (?:vlm|vision[- ]language model)\\b|(?:does not|doesn't|do not|don't|cannot|can't|unable to) (?:support|accept|process|handle|take|read) (?:the )?(?:image|images|vision|multi-?modal)|\\b(?:image|images|vision|multi-?modal|image_url|input_image)(?: (?:input|inputs|content|parts?))? (?:is |are )?(?:not supported|unsupported|not enabled|not allowed)|不支持(?:图片|图像|多模态|视觉|识图)")
 
 // imageRefused says a failure was the model turning the request's image
 // away: what a describer fixes by describing it, not what another

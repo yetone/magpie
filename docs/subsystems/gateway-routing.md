@@ -3192,8 +3192,9 @@ provider-2, which sees. The image was never described.
 A 400, 415 or 422 whose words say images aren't taken (`imageRefused`:
 unknown variant image_url/input_image/image, OpenAI's "only supported by
 certain models", OpenRouter's "no endpoints found that support image",
-vLLM's "not a multimodal model", 不支持图片 and the like) now marks the
-model blind for the server's run (`refuseSight`, `Server.blind`;
+vLLM's "not a multimodal model", SiliconFlow's 20041 "is not a VLM"
+(through TeleAgent, Masiluna on Discord), 不支持图片 and the like) now
+marks the model blind for the server's run (`refuseSight`, `Server.blind`;
 `blindTo` checks it first). With a describer (`seer`), the same candidate
 is asked again at once with the images described (`seenBody`, or the
 group's `seenGroup`; the try's failure is `failSight`), before any

@@ -174,6 +174,8 @@ func TestImageRefused(t *testing.T) {
 		`{"error":{"message":"This model does not support image input"}}`,
 		`{"error":{"message":"Image input is not supported for this model"}}`,
 		`{"error":{"message":"当前模型不支持图片输入"}}`,
+		// SiliconFlow's 20041, as TeleAgent passed it on (Masiluna on Discord)
+		`{"code":20041,"message":"The model is not a VLM (Vision Language Model). Please use text-only prompts.","data":null}`,
 	}
 	for _, b := range yes {
 		if !imageRefused(400, []byte(b)) {
