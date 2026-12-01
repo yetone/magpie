@@ -163,7 +163,7 @@ func gatewayHooks(w http.ResponseWriter, r *http.Request, from provider.Protocol
 	if !plugin.HasGateway() {
 		return w, body, func() {}
 	}
-	info := plugin.GatewayContext{Origin: gatewayOrigin(r), Protocol: string(from), Model: modelOf(body), Stream: streamOf(body), Path: r.URL.Path, Agent: agentOf(r), Session: sessionOf(r.Header), Kind: hookKind(r, agentOf(r)), Caller: pluginCaller(r.Context())}
+	info := plugin.GatewayContext{Origin: gatewayOrigin(r), Protocol: string(from), Model: modelOf(body), Stream: streamOf(body), Path: r.URL.Path, Agent: agentOf(r), Session: sessionOf(r.Header), Kind: hookKind(r, agentOf(r)), Caller: pluginCaller(r.Context()), Key: hookKey(r)}
 	if req, err := parse(from, body); err == nil {
 		info.Cwd = workDir(req)
 		info.Query = gatewayQuery(req)
@@ -193,6 +193,16 @@ func gatewayQuery(req *Request) string {
 		}
 	}
 	return ""
+}
+
+// hookKey names the gateway key r authenticated with to the hooks: id and
+// name only, never the secret; nil when no key did.
+func hookKey(r *http.Request) *plugin.GatewayKey {
+	who := access.Caller(r.Context())
+	if who.KeyID == "" {
+		return nil
+	}
+	return &plugin.GatewayKey{ID: who.KeyID, Name: who.KeyName}
 }
 
 // gatewayOrigin exposes provenance, never credentials or peer addresses.

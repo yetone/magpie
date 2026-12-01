@@ -101,6 +101,18 @@ type GatewayContext struct {
 	// passed it on (gwmw.Caller, chat.headers' input.caller); nil, and
 	// absent from ctx, when no agent is known. Agent stays agentOf's.
 	Caller *gwmw.Caller `json:"caller,omitempty"`
+	// Key is the gateway key the request authenticated with, as Gateway
+	// keys lists it: its id and its name, never its secret. nil, and
+	// absent from ctx, for a request with no key (plugins#1772: a plugin
+	// that leaves one key's requests alone).
+	Key *GatewayKey `json:"key,omitempty"`
+}
+
+// GatewayKey names a gateway key to a hook: its id and its name, never its
+// secret.
+type GatewayKey struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // GatewayState is aggregate diagnostics for this host's lifetime. Outcomes

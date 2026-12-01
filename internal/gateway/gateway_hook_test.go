@@ -311,8 +311,21 @@ func TestAsyncGatewayOrigin(t *testing.T) {
 	WSLNets = func() []*net.IPNet { return []*net.IPNet{wslNet} }
 	t.Cleanup(func() { ownAddr, WSLNets = oldOwn, oldNets })
 	abs := filepath.Join(t.TempDir(), "origin.hooks.mjs")
-	script := `export function onRequest(body,ctx){ctx.state.origin=ctx.origin;body.origin=ctx.origin;return body}
-export async function onResponse(reply,ctx){await fetch(ctx.options.url,{method:"POST",body:JSON.stringify({origin:ctx.origin,before:ctx.state.origin}),signal:ctx.signal})}`
+	// ctx.key names the key (plugins#1772), and the whole context, as a
+	// hook sees it, is sent back to look for the key's secret in it
+	script := `export function onRequest(body,ctx){ctx.state.origin=ctx.origin;body.origin=ctx.origin;body.key=ctx.key?ctx.key.id+"|"+ctx.key.name:"";body.ctx=JSON.stringify(ctx);return body}
+export async function onResponse(reply,ctx){await fetch(ctx.options.url,{method:"POST",body:JSON.stringify({origin:ctx.origin,before:ctx.state.origin,key:ctx.key?ctx.key.id+"|"+ctx.key.name:"",ctx:JSON.stringify(ctx)}),signal:ctx.signal})}`
+	named := func(secret string) string {
+		who, ok := access.Authenticate(secret)
+		if !ok || who.KeyID == "" {
+			t.Fatalf("no key for %q", secret)
+		}
+		return who.KeyID + "|" + who.KeyName
+	}
+	keyName := map[string]string{key: named(key), friend: named(friend), mine: named(mine)}
+	if keyName[key] != keyName[key][:strings.Index(keyName[key], "|")]+"|Shared" || keyName[friend] == keyName[key] {
+		t.Fatalf("key names: %v", keyName)
+	}
 	observed := make(chan map[string]string, 20)
 	observer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var got map[string]string
@@ -379,6 +392,12 @@ export async function onResponse(reply,ctx){await fetch(ctx.options.url,{method:
 				if got["origin"] != tc.want {
 					t.Errorf("request origin=%v, want %s", got["origin"], tc.want)
 				}
+				if got["key"] != keyName[tc.key] {
+					t.Errorf("request key=%v, want %q", got["key"], keyName[tc.key])
+				}
+				if c, _ := got["ctx"].(string); tc.key != "" && strings.Contains(c, tc.key) {
+					t.Errorf("a hook saw the key's secret: %s", c)
+				}
 				w.Header().Set("Content-Type", "application/json")
 				io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
 			})).ServeHTTP(w, req)
@@ -389,6 +408,12 @@ export async function onResponse(reply,ctx){await fetch(ctx.options.url,{method:
 			case got := <-observed:
 				if got["origin"] != tc.want || got["before"] != tc.want {
 					t.Fatalf("callback provenance=%v, want %s", got, tc.want)
+				}
+				if got["key"] != keyName[tc.key] {
+					t.Fatalf("completion key=%q, want %q", got["key"], keyName[tc.key])
+				}
+				if tc.key != "" && strings.Contains(got["ctx"], tc.key) {
+					t.Fatalf("a hook saw the key's secret: %s", got["ctx"])
 				}
 			case <-time.After(10 * time.Second):
 				t.Fatal("missing completion origin")

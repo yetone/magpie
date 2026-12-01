@@ -42,7 +42,7 @@ reply it asked for). A rolled-back hook counts as failed and gets no `onResponse
 for that request. It cannot reject requests or register tools. The synchronous middleware API remains available separately.
 
 Context fields: `protocol` (`chat`, `responses`, `anthropic`, `gemini`), `model`,
-`stream`, `path`, `origin`, `agent`, `caller`, `session`, `cwd`, `query`, `kind`, package `options`, private
+`stream`, `path`, `origin`, `key`, `agent`, `caller`, `session`, `cwd`, `query`, `kind`, package `options`, private
 request `state`, an `AbortSignal` and `report(code, bytes)`. Headers and client
 credentials are not forwarded to the hook. Query extraction keeps original model
 input intact while excluding client environment/instruction notices from recall.
@@ -85,11 +85,22 @@ agents beyond `local` checks `magpie-key`, never `gateway-key`
 (plugins#526). Hosts before `magpie-key` (v0.1.2208) sent `gateway-key` for
 the sharing key too, so a plugin that trusts only `local` sees both as
 not local, as before. Forwarded traffic stays
-remote even with `MAGPIE_TRUST_PROXY=1`. No key, key name, peer address or
+remote even with `MAGPIE_TRUST_PROXY=1`. No key secret, peer address or
 client-supplied origin claim is exposed. Missing origin on an older host means
 unknown. This classification is not a user identity; plugins that export
 conversations must obtain their own explicit opt-in and default to skipping
 non-local or unknown origins. It is available in both lifecycle callbacks.
+
+`key` is `{id, name}`, the gateway key the request authenticated with, as
+Gateway keys lists it (`hookKey` in `internal/gateway/middleware.go`, from
+`access.Caller`): set with `magpie-key` and with a named key's
+`gateway-key`, absent for a request with no key. It never holds the
+secret. A plugin uses it to leave one key's requests alone, such as an
+app's own background model wired to magpie under its own key (plugins#1772,
+Nowledge Mem's organising model). It is a label the owner chose, not a
+person: the key can be shared or renamed. `TestAsyncGatewayOrigin` checks
+it in both callbacks for every origin and that no hook's context holds the
+key's secret.
 
 The `gatewayTimeoutMs` option is an integer from 100 to 30000 ms (default
 1000 ms); a value outside the range is clamped to the nearer bound, and one that
