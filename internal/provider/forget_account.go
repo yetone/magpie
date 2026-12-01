@@ -9,7 +9,76 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/settings"
 )
+
+// LoginRemoval reports the result for one requested login. An empty Error
+// means the same removal as ForgetLogin succeeded.
+type LoginRemoval struct {
+	User  string `json:"user"`
+	Error string `json:"error,omitempty"`
+}
+
+// forgetOne is ForgetLogin, a test's own failure in its place
+var forgetOne = ForgetLogin
+
+// ForgetSelectedLogins removes several of a subscription's accounts at once
+// (StringKe on X: dozens of Kiro accounts, some kept and the rest cleared),
+// each through ForgetLogin, as its own Remove would: the same records
+// cleaned and a plugin's sign-in signed out the same way. Only the users
+// named are removed, each once, a user named again in another case
+// counted once. The account in use goes last, so whatever it hands over to
+// is one not ticked, and it stays when another failed, so it never hands
+// over to one that was ticked. A result for each user says what happened.
+func ForgetSelectedLogins(agent string, users []string) ([]LoginRemoval, error) {
+	if strings.TrimSpace(agent) == "" || len(users) == 0 {
+		return nil, errors.New("pick accounts from one subscription")
+	}
+	if settings.AccountDiscoveryOff() {
+		return nil, errAccountDiscoveryOff
+	}
+	seen := map[string]bool{}
+	var results []LoginRemoval
+	for _, user := range users {
+		if strings.TrimSpace(user) == "" {
+			return nil, errors.New("each selected account needs a name")
+		}
+		key := strings.ToLower(user)
+		if !seen[key] {
+			results = append(results, LoginRemoval{User: user})
+			seen[key] = true
+		}
+	}
+	logins := Logins(agent)
+	primary := -1
+	failed := false
+	for i, r := range results {
+		j := slices.IndexFunc(logins, func(l Login) bool { return strings.EqualFold(l.User, r.User) })
+		if j < 0 {
+			results[i].Error = "this account is no longer listed"
+			continue
+		}
+		login := logins[j]
+		results[i].User = login.User
+		if login.Active {
+			primary = i
+			continue
+		}
+		if err := forgetOne(agent, login.User); err != nil {
+			results[i].Error = err.Error()
+			failed = true
+		}
+	}
+	if primary >= 0 {
+		r := &results[primary]
+		if failed {
+			r.Error = "remove the other selected accounts before removing the current one"
+		} else if err := forgetOne(agent, r.User); err != nil {
+			r.Error = err.Error()
+		}
+	}
+	return results, nil
+}
 
 // ForgetAccount signs a subscription's accounts out of magpie for good, the
 // way past a removal (#694: a removed Qoder came back with its old account

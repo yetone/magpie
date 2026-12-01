@@ -7,8 +7,10 @@
 // core.
 // The editor's models in their order (modelorder.js) come with it, so an
 // editor's chips are drawn by maker from the first and never move (#7051's
-// wait covers both).
+// wait covers both), and so do the Accounts box's Select and pool-ends
+// ticks (accountsbox.js).
 import "./modelorder.js";
+import "./accountsbox.js";
 (() => {
   const GROUPS = [
     ["Routing", ["Routing", "Rate limited", "Stays", "Resets", "Warm up", "Check in", "Claude Code", "Fallback", "Rests", "Errors", "Streaming"]],

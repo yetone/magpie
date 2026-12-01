@@ -13884,6 +13884,9 @@ function renderAccounts(a, p) {
   const pausable = (a.agent === "claude" || a.agent === "codex") && ls.some((l) => !unusable(l) && !l.active && l.on);
   // none read of Antigravity's (provider.UsageWithheld)
   const quota = a.noUsage ? null : loginUsageOf(a.agent);
+  // Select, its several ticked accounts removed at once, and its head (accountsbox.js)
+  if (p && window.drawLoginPicks?.(list, p, ls, (l) => unusable(l) || signedOut(l), isOn)) return list;
+  if (p && editing === p.id) window.loginPickStart?.(list, p, ls);
   // signed out while spent, back once it has room (#408)
   const back = ls.find((l) => l.returns && !l.active);
   // the setup-token Claude Code itself uses over its sign-in
@@ -14132,21 +14135,9 @@ function renderAccounts(a, p) {
     if (window.switchTicks) list.append(...switchTicks(a, p, several));
     else list.append(at), import("./switchticks.js").then(() => at.isConnected && at.replaceWith(...switchTicks(a, p, several)), () => {});
   }
-  // how a pool ends at its caps (plugins#349)
-  const capped = (l) => accountCapOf(p, l.user) || windowCapsOf(p, l.user);
-  if (p && (ls.some(capped) || p.capStop || p.capCareful)) {
-    const box = el("div", "pool-ends");
-    for (const [k, say, tip] of [["capStop", "Don't go to fallbacks when every account is at its cap", "Off: once every account in use is at its cap, requests go on to this provider's fallbacks (other providers or keys). On: they get 429 and nothing else is tried."],
-      ["capCareful", "Check usage again near a cap", "On: an account near its cap has its usage read again before a request. One whose usage can't be read is held."]]) {
-      const [l, c] = tick(t(say), !!p[k]);
-      l.title = t(tip);
-      c.onchange = () => accountAction("provider/" + k.toLowerCase(), { id: p.id, [k]: c.checked }, t("Saved"));
-      box.append(l);
-    }
-    const open = ls.filter((l) => !unusable(l) && !l.paused && (l.active || l.on) && !capped(l)).map((l) => l.user);
-    if (open.length) box.append(el("span", "note", t("No cap on {users}: used to 100% of each window", { users: open.join(", ") })));
-    list.append(box);
-  }
+  // how a pool ends at its caps (plugins#349, accountsbox.js)
+  const ends = p && window.accountPoolEnds?.(p, ls, isOn);
+  if (ends) list.append(ends);
   const pv = a.agent === "codex" ? providers || {} : {};
   if (pv.codexDaemon) list.append(renderCodexDaemon(pv.codexDaemon));
   if (pv.codexApp) list.append(renderCodexApp(pv.codexApp));

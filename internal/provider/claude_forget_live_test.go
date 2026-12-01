@@ -3,6 +3,7 @@ package provider
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,80 @@ func TestForgetLiveClaudeSwitchesFirst(t *testing.T) {
 	}
 	if _, others := claudeHolders(readLogins(), gone); len(others) != 0 {
 		t.Fatalf("the removed sign-in is kept in %+v", others)
+	}
+}
+
+func TestForgetSelectedClaudeKeepsItsOnlySignIn(t *testing.T) {
+	_, _ = claudeThree(t)
+	users, active := loginUsers(Logins("claude"))
+	if len(users) != 3 || active == "" {
+		t.Fatalf("fixture: %v, active %q", users, active)
+	}
+	picked := []string{active}
+	for _, user := range users {
+		if user != active {
+			picked = append(picked, user)
+		}
+	}
+	results, err := ForgetSelectedLogins("claude", picked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 3 || results[0].User != active || !strings.Contains(results[0].Error, "only account") ||
+		results[1].Error != "" || results[2].Error != "" {
+		t.Fatalf("removal results: %+v", results)
+	}
+	if left, now := loginUsers(Logins("claude")); len(left) != 1 || left[0] != active || now != active {
+		t.Fatalf("the original login should remain: %v, active %q", left, now)
+	}
+}
+
+// StringKe on X: several ticked accounts removed at once, one of them
+// refused. Only the ticked are tried, each once though named twice; the
+// refused one says why; the account in use stays, since it would hand over
+// to the refused one; the one not ticked is never touched.
+func TestForgetSelectedOneFails(t *testing.T) {
+	prof, creds := claudeThree(t)
+	prof("solo@x.com", "solo@x.com's Organization")
+	creds("solo@x.com", "pro")
+	forgetAccountCaches()
+	rememberLogins(true)
+	users, active := loginUsers(Logins("claude"))
+	if len(users) != 4 || active == "" {
+		t.Fatalf("fixture: %v, active %q", users, active)
+	}
+	var others []string
+	for _, user := range users {
+		if user != active {
+			others = append(others, user)
+		}
+	}
+	bad, gone, keep := others[0], others[1], others[2]
+	var tried []string
+	forgetOne = func(agent, user string) error {
+		tried = append(tried, user)
+		if user == bad {
+			return errors.New("refused by the test")
+		}
+		return ForgetLogin(agent, user)
+	}
+	t.Cleanup(func() { forgetOne = ForgetLogin })
+
+	results, err := ForgetSelectedLogins("claude", []string{active, bad, strings.ToUpper(gone), gone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 3 || results[0].User != active || !strings.Contains(results[0].Error, "before removing the current one") ||
+		results[1].User != bad || results[1].Error != "refused by the test" ||
+		results[2].User != gone || results[2].Error != "" {
+		t.Fatalf("results: %+v", results)
+	}
+	if strings.Join(tried, "|") != bad+"|"+gone {
+		t.Fatalf("removals tried: %q, want only %q and %q", tried, bad, gone)
+	}
+	left, now := loginUsers(Logins("claude"))
+	if now != active || len(left) != 3 || slices.Contains(left, gone) || !slices.Contains(left, bad) || !slices.Contains(left, keep) {
+		t.Fatalf("left %v, active %q; want all but %q, %q still in use", left, now, gone, active)
 	}
 }
 

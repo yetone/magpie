@@ -3253,6 +3253,23 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 /* every row of the box ruled off from the one above it, a setting's too
    (the owner, 10-29: Add another sat unruled under Only switch) */
 .accts > :is(.auto-switch, .switch-only, .restart-app, .pool-ends) + .acc { border-top: 1px solid var(--line-2); }
+/* Select at the box's head, and its mode (accountsbox.js) */
+.accts .login-pick-start { align-self: flex-end; height: 24px; margin: 3px 5px; padding: 0 8px; font-size: 12px; }
+.accts .login-pick-start + .acc { border-top: 1px solid var(--line-2); }
+.login-pick-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 34px; padding: 4px 6px 4px 11px; border-bottom: 1px solid var(--line-2); font-size: 12.5px; }
+.login-pick-find { padding-right: 8px; }
+.login-pick-find input[type="search"] { flex: 1 1 150px; min-width: 0; height: 27px; padding: 0 9px; font-size: 12.5px; }
+.login-pick-find .sess-pick:only-child { margin-left: auto; }
+.login-pick-all { display: flex; align-items: center; gap: 6px; }
+.login-pick-all input, .login-pick-row input { flex: none; margin: 0; accent-color: var(--fg); }
+.login-pick-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.editor .login-pick-row { text-align: start; cursor: default; }
+.login-pick-who { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.login-pick-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login-pick-row > .note { max-width: 42%; text-align: end; }
+.login-pick-none { padding: 9px 11px; }
+.login-pick-errors { margin: 0; padding: 8px 11px 8px 26px; border-bottom: 1px solid var(--line-2); overflow-wrap: anywhere; color: var(--fg-2); font-size: 12.5px; }
+.login-pick-errors:empty { display: none; }
 .editor .accts .agy-on { display: flex; align-items: flex-start; gap: 7px; padding: 8px 11px; font-size: 12px; line-height: 18px; border-top: 1px solid var(--line-2); overflow-wrap: anywhere; }
 .editor .accts .agy-on::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-top: 6px; }
 .editor .accts .switch-only, .editor .accts .restart-app, .editor .accts .pool-ends { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 34px; padding: 6px 11px; font-size: 12px; border-top: 1px solid var(--line-2); }
