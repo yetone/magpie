@@ -8,6 +8,11 @@
 // preset's and a signed-in account have no such row, and a preset's Save
 // sends none. A checkbox, never a native select. Every language, wide and
 // narrow.
+// A user on X: SenseNova's plugin answers 429s that pass in a moment. A
+// plugin's provider (takesLimitRestOff), a moved built-in's among them,
+// has the row too, with the same note, and saves it the
+// same way; a subscription signed in in magpie still has none, never
+// asks for limitrest.js (the row's script), and its Save sends none.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -29,16 +34,30 @@ const codex = {
   account: { agent: "codex", agentName: "Codex", user: "me@example.com", plan: "PLUS", logins: [{ user: "me@example.com", plan: "PLUS", active: true, on: true }] },
   proxy: "",
 };
+const sense = {
+  id: "sensenova", name: "SenseNova", icon: "generic", chat: "plugin://sensenova/v1", responses: "", anthropic: "", catalog: "",
+  models: [{ id: "sensenova-6", name: "SenseNova 6", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
+  account: { agent: "plugin", agentName: "SenseNova", user: "key:ab12", plan: "" },
+  proxy: "", limitRestOff: false, takesLimitRestOff: true,
+};
+const cursor = {
+  id: "cursor", name: "Cursor", icon: "cursor", chat: "plugin://cursor/v1", responses: "", anthropic: "", catalog: "",
+  models: [{ id: "auto", name: "Auto", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
+  account: { agent: "plugin", agentName: "Cursor", user: "me@example.com", plan: "Pro" },
+  move: { package: "@magpie-community/opencode-cursor-auth", state: "plugin" },
+  proxy: "", limitRestOff: true, takesLimitRestOff: true,
+};
 
-function serve(lang, posts) {
+function serve(lang, posts, got) {
   const providers = {
-    providers: [agg, kept, openai, codex],
+    providers: [agg, kept, openai, codex, sense, cursor],
     presets: [{ id: "openai", name: "OpenAI", kind: "vendor", icon: "openai", chat: "https://api.openai.example/v1", added: true }],
     excluded: [], gateway: { running: true, window: true },
   };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
+    got.push(url.pathname);
     const json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
@@ -58,7 +77,7 @@ function serve(lang, posts) {
 
 const strings = [
   "Rests", "Set it aside when out of quota or rate limited",
-  "Off: a 429 or an out-of-quota refusal doesn't rest its keys, and the next request is sent to it as usual. For a relay whose limits pass in a moment.",
+  "Off: a 429 or an out-of-quota refusal rests nothing, and the next request goes to it as usual.",
 ];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -79,13 +98,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
-        const posts = [];
-        await page.route("**/*", serve(lang, posts));
+        const posts = [], got = [];
+        await page.route("**/*", serve(lang, posts, got));
         await page.goto("http://magpie.test/?view=providers");
         const w = await page.evaluate(([lang, ks]) => Object.fromEntries(ks.map((k) => [k, (I18N[lang] || {})[k] || k])), [lang, [...strings, "Save"]]);
         await page.locator(".row.provider", { hasText: name }).click();
         await page.locator(".editor .bar").waitFor();
-        return { page, errors, posts, w };
+        // the row is limitrest.js's: one that never asks for it has none
+        const noRow = async () => {
+          await page.waitForLoadState("networkidle");
+          assert.equal(got.includes("/limitrest.js"), false, "no row's script is asked for");
+          assert.equal(await row(page, w).count(), 0);
+        };
+        return { page, errors, posts, w, noRow };
       };
       const adv = (page) => page.locator(".editor details.advanced");
       const unfold = async (page) => {
@@ -109,6 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         assert.equal(await adv(page).evaluate((d) => d.open), false, "Advanced stays folded while it is as by default");
         await unfold(page);
+        await row(page, w).waitFor(); // limitrest.js is imported as the editor draws
         assert.equal(await row(page, w).isVisible(), true);
         assert.equal(await box(page, w).isChecked(), true, "ticked by default");
         assert.equal(await page.locator(".editor select").count(), 0, "no native select");
@@ -139,17 +165,52 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       test(`${engine} ${lang} ${width}: a preset's and a sign-in's have no row, and a preset's Save sends none`, async (t) => {
         {
-          const { page, errors, posts, w } = await open(t, "OpenAI");
+          const { page, errors, posts, w, noRow } = await open(t, "OpenAI");
           await unfold(page);
-          assert.equal(await row(page, w).count(), 0);
+          await noRow();
           const saved = await save(page, posts, w);
           assert.equal(saved.action, "save");
           assert.equal("limitRestOff" in saved.body, false, `a preset's Save sends none: ${JSON.stringify(saved.body)}`);
           assert.deepEqual(errors, []);
         }
-        const { page, errors, w } = await open(t, "Codex");
+        const { page, errors, posts, w, noRow } = await open(t, "Codex");
         await unfold(page);
-        assert.equal(await row(page, w).count(), 0);
+        await noRow();
+        const saved = await save(page, posts, w);
+        assert.equal("limitRestOff" in saved.body, false, `a subscription's Save sends none: ${JSON.stringify(saved.body)}`);
+        assert.deepEqual(errors, []);
+      });
+
+      test(`${engine} ${lang} ${width}: a plugin's provider rests for a limit by default, and is saved not to`, async (t) => {
+        const { page, errors, posts, w } = await open(t, "SenseNova");
+        assert.equal(await adv(page).evaluate((d) => d.open), false, "Advanced stays folded while it is as by default");
+        await unfold(page);
+        await row(page, w).waitFor(); // limitrest.js is imported as the editor draws
+        assert.equal(await row(page, w).isVisible(), true);
+        assert.equal(await box(page, w).isChecked(), true, "ticked by default");
+        assert.equal(await page.locator(".editor select").count(), 0, "no native select");
+        await box(page, w).scrollIntoViewIfNeeded();
+        const r = await row(page, w).boundingBox();
+        assert.ok(r.width > 60 && r.x >= 0 && r.x + r.width <= width, `the row fits: ${JSON.stringify(r)}`);
+        assert.ok(await page.locator(".editor", { hasText: w[strings[2]] }).count() > 0, "the note is shown");
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
+        await box(page, w).uncheck();
+        const saved = await save(page, posts, w);
+        assert.equal(saved.action, "save");
+        assert.equal(saved.body.id, "sensenova");
+        assert.equal(saved.body.limitRestOff, true);
+        assert.deepEqual(errors, []);
+      });
+
+      test(`${engine} ${lang} ${width}: a moved built-in saved not to rest opens unticked with Advanced open, and ticked is saved to rest`, async (t) => {
+        const { page, errors, posts, w } = await open(t, "Cursor");
+        assert.equal(await adv(page).evaluate((d) => d.open), true, "Advanced opens with it set");
+        assert.equal(await box(page, w).isChecked(), false);
+        await box(page, w).scrollIntoViewIfNeeded();
+        await box(page, w).check();
+        const saved = await save(page, posts, w);
+        assert.equal(saved.body.id, "cursor");
+        assert.equal(saved.body.limitRestOff, false);
         assert.deepEqual(errors, []);
       });
     }
