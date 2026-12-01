@@ -378,6 +378,21 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 			}
 			break
 		}
+		if had {
+			// the summary is written by the member the conversation is
+			// on when its cache makes that no dearer than the rule's
+			// (compactStays): read from that cache, the whole history
+			// costs a tenth of its input price, while the rule's member
+			// writes all of it afresh. A summary every later turn
+			// reads is then the stronger model's for nothing more
+			if keep, cost := compactStays(g, ms, ctx, tr, hit, q.Tokens, now); keep {
+				hit.Stay = &RuleStay{N: hit.N, Use: hit.Use, Tokens: max(tr.input, tr.size), Cost: cost}
+				r := g.Rules[tr.n-1]
+				hit.N, hit.Use, hit.More, hit.When = tr.n, r.Use, r.More, r.Conditions()
+			} else if cost != nil {
+				hit.Left = cost // the cache would have kept it, but moving costs less
+			}
+		}
 		return hit
 	}
 	if within {
@@ -1014,6 +1029,68 @@ func keepsMember(g provider.Group, ms []provider.Member, tr turnRule, q provider
 	}
 	cost := stayCost(held, membersNamed(hit.Use, ms), tr, shape, now)
 	return cost == nil || cost.Stay <= cost.Move, cost
+}
+
+// compactOut is the tokens a compaction's summary is taken to be: Claude
+// Code's and Codex's run to a few thousand.
+const compactOut = 4000
+
+// compactStays is whether an agent's compaction stays on the member the
+// conversation is on (the turn's rule, tr) rather than go to the member
+// its compaction rule names (hit), and what each was reckoned to cost
+// (compactCost). Like a new turn's (keepsMember), only while that member
+// answered it, its cache is warm and long enough to keep (cacheWorth),
+// the group keeps conversations where they are, and it takes the
+// request. A compaction has no turn after it on this history: what it
+// costs is the one request, and staying wins whenever reading the
+// history from the cache and writing the summary at the member's price
+// costs no more than the rule's member writing all of it to its own.
+// Unpriced, the rule decides, as it did before prices were looked at.
+func compactStays(g provider.Group, ms []provider.Member, ctx map[string]int, tr turnRule, hit *RuleHit, tokens int, now time.Time) (bool, *RuleCost) {
+	if hit.Use == "" || tr.use == "" || hit.Use == tr.use || tr.n < 1 || tr.n > len(g.Rules) || g.Rules[tr.n-1].Use != tr.use {
+		return false, nil
+	}
+	if g.Affinity == provider.AffinityTurn || g.Affinity == provider.AffinityOff {
+		return false, nil
+	}
+	if tr.input < cacheWorth || !cacheWarm(tr, tokens, now) {
+		return false, nil
+	}
+	if c := ctx[tr.use]; c > 0 && c < tokens {
+		return false, nil
+	}
+	cost := compactCost(membersNamed(tr.use, ms), membersNamed(hit.Use, ms), tr, tokens, now)
+	return cost != nil && cost.Stay <= cost.Move, cost
+}
+
+// compactCost is what a compaction tokens long costs staying on the member
+// of held that answered the conversation (tr.by) and moving to the first
+// of to. Staying reads what the vendor last counted (tr.input) from its
+// cache and writes what came since; moving reads what to still has
+// cached from answering it before (tr.by.before) and writes the rest.
+// Each writes compactOut at its own output price. No request comes back
+// to the history after it, so unlike moveCost nothing is paid twice.
+// nil when either member has no price.
+func compactCost(held, to []provider.Member, tr turnRule, tokens int, now time.Time) *RuleCost {
+	i := slices.IndexFunc(held, tr.by.of)
+	if i < 0 || len(to) == 0 {
+		return nil
+	}
+	size := float64(max(tokens, tr.input))
+	h, ok1 := cachePrices(held[i], size, now)
+	n, ok2 := cachePrices(to[0], size, now)
+	if !ok1 || !ok2 {
+		return nil
+	}
+	hour := 0.0
+	if tr.hour.warm(now) {
+		hour = min(float64(tr.hour.tokens), size)
+	}
+	read := min(float64(tr.input), size)
+	cached := tr.by.before.cached(to[0], size, now)
+	return &RuleCost{Steps: 1,
+		Stay: (read*h.read + h.writes(size-read, max(0, hour-read)) + compactOut*h.out) / 1e6,
+		Move: (cached*n.read + n.writes(size-cached, max(0, hour-cached)) + compactOut*n.out) / 1e6}
 }
 
 // switchCost is what a new turn that its rule moves off the member the

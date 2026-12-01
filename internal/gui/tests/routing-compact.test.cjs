@@ -6,7 +6,9 @@
 // nothing moved, a rule with only it isn't refused as having none, and it
 // is saved as compact:true; a member with less room than another is noted;
 // a compaction in the trace is told as one, the models passed over named.
-// In English and Chinese.
+// A compaction kept on the model its conversation is cached on, for less,
+// says so with both costs; one moved for less says what staying would
+// have cost. In English and Chinese.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -38,7 +40,14 @@ const words = {
   zh: { cond: "压缩上下文时", story: "Agent 正在压缩上下文，规则 1 将总结交给", small: "对话比它们的上下文长，已跳过：c/mini。", skip: "更长的对话会跳过它：它的上下文只有 128,000 tokens", edit: "编辑", add: "添加规则", save: "保存" },
 };
 
-function serve(lang, posts) {
+const stayed = { ...route, id: 8, seq: 8, provider: "a", rule: { n: 2, use: "a/opus", when: ["intent"], turn: 3, tokens: 90000, compact: true, stay: { n: 1, use: "b/flash", tokens: 150000, cost: { steps: 1, stay: 0.18, move: 0.21 } } } };
+const left = { ...route, id: 9, seq: 9, rule: { ...route.rule, small: [], left: { steps: 1, stay: 0.13, move: 0.08 } } };
+const told = {
+  en: { stay: "The agent is compacting the conversation. Rule 1 sends the summary to b/flash, but the conversation is cached on a/opus (about 150.0k tokens), and writing the summary there costs about $0.180 against $0.210 on b/flash, so it stays on a/opus.", left: "Writing it where the conversation is cached would cost about $0.130, against $0.080 here." },
+  zh: { stay: "Agent 正在压缩上下文。规则 1 将总结交给 b/flash，但对话缓存在 a/opus 上（约 150.0k tokens），在那里写总结约 $0.180，在 b/flash 上约 $0.210，所以留在 a/opus。", left: "在对话缓存所在的模型上写总结约 $0.130，在这里约 $0.080。" },
+};
+
+function serve(lang, posts, shown = route) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
   let first = true;
   return async (r) => {
@@ -49,9 +58,9 @@ function serve(lang, posts) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {}); // nothing more comes
-      const routes = first ? [route] : [];
+      const routes = first ? [shown] : [];
       first = false;
-      return json({ mine: true, now: new Date().toISOString(), seq: 7, totals: { requests: 1, rerouted: 0, errors: 0 }, routes });
+      return json({ mine: true, now: new Date().toISOString(), seq: shown.seq, totals: { requests: 1, rerouted: 0, errors: 0 }, routes });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
@@ -153,6 +162,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(save, `saved: ${JSON.stringify(posts)}`);
       assert.deepEqual(save.body.rules.map((r) => [r.use, r.compact]), [["b/flash", true], ["b/flash", true]]);
       assert.deepEqual(errors, []);
+    });
+
+    test(`${engine} ${lang}: a compaction kept where it is cached, or moved for less`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      for (const [shown, want] of [[stayed, told[lang].stay], [left, told[lang].left]]) {
+        const page = await (await browser.newContext({ viewport: { width: 1100, height: 1400 }, reducedMotion: "reduce" })).newPage();
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", serve(lang, [], shown));
+        await page.goto("http://magpie.test/?view=routing");
+        await page.waitForFunction((s) => document.documentElement.innerText.includes(s), want).catch(async () => {
+          assert.fail(`not said: ${want}\n${(await page.evaluate(() => document.documentElement.innerText)).slice(0, 3000)}`);
+        });
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      }
     });
   }
 }
