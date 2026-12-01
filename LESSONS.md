@@ -1137,6 +1137,10 @@ cause:
     Then testenv got the check: every package's run fails while a docs
     page differs from site/docs-index.sums, which either generator now
     writes with both files.
+  - 12-01: 30 of main's last 40 Test runs were cancelled. Two hours
+    after 34b93f6d4, 5627aa0b8 and 8df38f7ee (#8416, #8419, #8420)
+    no run that has them had finished; their issues stay open until
+    one does.
   - 10-28: of main's last 58 Test runs, 49 were cancelled by the next
     push. 0b99b8fbe's new allocation bound went red in macOS's Race job
     (sync.Pool lets go under -race) at 25df3187b, the first run after it
@@ -1149,6 +1153,24 @@ cause:
   the macOS first-run check at its cause.
 - Seen 3× (2026-10-05, 2026-10-06, 2026-10-07); the rule itself is in the
   code standards.
+
+**A GUI test left red is a test that can't see the next break.** CI
+never runs the GUI suite, so a red file stays red until someone takes
+it, and a whole-suite issue (#6709 111 files, #7326 118, #8411 130)
+names every file and owns none.
+- #4392 and #4393 were filed on 10-30 and sat a month with no comment.
+  Each took minutes once taken: plugin-move-unserved clicked a chip
+  that 9b538a3f3 (10-29, Picked only) stopped drawing (263f20fbf). And
+  on 11-29 54b3cf24d (#7819) put the plugin note's branch ahead of the
+  own-sign-in one, so a moved Zed lost "Zed itself stays signed in as
+  it is." plugin-move asserted exactly that, but it was red already,
+  so nobody saw the new break (d08fb85fb).
+- A branch put ahead of others in a chain hides their text: grep the
+  GUI tests for every string the branches after it show, not only the
+  ones the change writes.
+- Taking one file of a whole-suite issue: file it by name, fix it, and
+  tick it off there.
+- Seen 1× (2026-12-01).
 
 ## Merging and closing
 
