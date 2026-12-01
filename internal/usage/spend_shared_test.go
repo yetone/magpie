@@ -79,3 +79,53 @@ func TestTypedBalanceUnreadableSyncedUsageIsUnknown(t *testing.T) {
 		t.Fatalf("an unreadable synced day counted as no spend: left %v, want unknown", *e.Left)
 	}
 }
+
+// The balance is asked on every poll of /api/providers and the Usage
+// page's cards: the synced days are read once, and again only when one of
+// them changed.
+func TestTypedBalanceSyncedDaysReadOnce(t *testing.T) {
+	spendHome(t)
+	key := provider.KeyID("sk-a")
+	old := provider.KeySpent
+	provider.KeySpent = func(string, time.Time) float64 { return 0 }
+	t.Cleanup(func() { provider.KeySpent = old })
+	reads := 0
+	oldRead := readSharedDay
+	readSharedDay = func(p string) (SharedDay, bool) { reads++; return oldRead(p) }
+	t.Cleanup(func() { readSharedDay = oldRead })
+
+	if err := provider.SetKeyOwnBalance("relay", key, &provider.OwnBalance{USD: 51.71}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := provider.Find("relay")
+	b, _ := p.KeyOwnBalance(key)
+	day := func(in ...int) SharedDay {
+		d := SharedDay{Computer: "a1b2c3d4", Name: "A", Day: b.At.Add(time.Minute).Format(time.DateOnly)}
+		for _, n := range in {
+			d.Calls = append(d.Calls, SharedCall{Record: Record{Time: b.At.Add(time.Minute), Agent: "codex", Provider: "relay", Model: "gpt-9", ProviderKeyID: key, Input: n, Status: 200}})
+		}
+		return d
+	}
+	if err := KeepShared(day(21_390_000)); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = provider.Find("relay")
+	for range 5 {
+		if e, _ := p.OwnBalanceEstimate(key); math.Abs(e.Spent-21.39) > 0.005 {
+			t.Fatalf("spent %v, want 21.39", e.Spent)
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("five asks read the synced day %d times, want once", reads)
+	}
+	// A syncs again with one more call: read again, and counted
+	if err := KeepShared(day(21_390_000, 1_000_000)); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := p.OwnBalanceEstimate(key); math.Abs(e.Spent-22.39) > 0.005 {
+		t.Fatalf("spent after A synced again %v, want 22.39", e.Spent)
+	}
+	if reads != 2 {
+		t.Fatalf("a changed synced day read %d times in all, want 2", reads)
+	}
+}
