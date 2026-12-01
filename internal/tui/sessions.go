@@ -84,7 +84,9 @@ func sessFilter(all []sessions.Session, days int, model, folder string, now time
 		}
 		out = append(out, s)
 	}
-	return out
+	// a row is a conversation: a Codex subagent thread is in the row of
+	// the one over it (Whole), counted with it (shangyuan0818 on X)
+	return sessions.Conversations(out)
 }
 
 func (m model) updateSessions(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

@@ -24,8 +24,8 @@ import (
 // own session id: the lead's row counts them (NativeIDs), yet the Pi
 // tab listed them again as a gateway session of their own, which delete
 // sent to the lead's files, where no session has that id. Each tab's
-// count is the rows it lists, whichever tab is open, and every row a
-// tab lists can be deleted.
+// count is the conversations it lists, whichever tab is open, and every
+// row a tab lists can be deleted.
 func TestSessionTabCountsAreTheirRows(t *testing.T) {
 	home := sandboxHome(t)
 	// Pi 1.4.0 with pi-subagents 0.88.1: the lead and its scout's run
@@ -138,11 +138,20 @@ func TestSessionTabCountsAreTheirRows(t *testing.T) {
 			}
 		}
 	}
-	// every tab's count, whichever tab is open
+	// every tab's count, whichever tab is open, is the conversations its
+	// list draws on top: Codex's second thread is the first one's
+	// subagent, drawn under it (shangyuan0818 on X)
+	convs := map[string]int{}
+	for a, list := range rows {
+		convs[a] = sessions.CountConversations(len(list), func(i int) *sessions.Session { return &list[i].Session })
+	}
+	if convs["codex"] != 1 || convs["pi"] != 2 {
+		t.Errorf("the lists draw %v conversations, want codex 1 and pi 2", convs)
+	}
 	for _, open := range []string{"codex", "pi", "codex"} {
 		for _, a := range get(open).Agents {
-			if n, ok := want[a.Agent]; ok && a.Count != n {
-				t.Errorf("with %s open, the %s tab says %d, its list %d", open, a.Agent, a.Count, n)
+			if n, ok := convs[a.Agent]; ok && a.Count != n {
+				t.Errorf("with %s open, the %s tab says %d, its list draws %d", open, a.Agent, a.Count, n)
 			}
 		}
 	}

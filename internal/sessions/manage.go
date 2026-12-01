@@ -147,7 +147,7 @@ func agentCounts(all []file) []AgentCount {
 			codex = append(codex, f)
 		}
 	}
-	var orphans map[string]bool
+	var orphans, nested map[string]bool
 	if len(codex) > 0 {
 		identities := codexIdentitySnapshot(codex)
 		parents := map[string]string{}
@@ -159,12 +159,29 @@ func agentCounts(all []file) []AgentCount {
 			}
 		}
 		orphans = orphanSubagents(parents)
+		// the count is of conversations: a subagent thread is part of the
+		// one over it, drawn under it (shangyuan0818 on X: a conversation
+		// with 86 subagents counted 87)
+		ids := make([]string, 0, len(parents))
+		for id := range parents {
+			if !orphans[id] {
+				ids = append(ids, id)
+			}
+		}
+		for i, top := range tops(len(ids), func(i int) (string, string) { return ids[i], parents[ids[i]] }) {
+			if top != i {
+				if nested == nil {
+					nested = map[string]bool{}
+				}
+				nested[ids[i]] = true
+			}
+		}
 	}
 	for _, f := range all {
 		if copies[f.key] != "" {
 			continue
 		}
-		if f.agent == "codex" && orphans[strings.TrimPrefix(f.key, "codex:")] {
+		if f.agent == "codex" && (orphans[strings.TrimPrefix(f.key, "codex:")] || nested[strings.TrimPrefix(f.key, "codex:")]) {
 			continue
 		}
 		if n[f.agent] == nil {

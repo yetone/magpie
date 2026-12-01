@@ -287,11 +287,13 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			sort.SliceStable(out.Sessions, func(i, j int) bool {
 				return out.Sessions[i].Last.After(out.Sessions[j].Last)
 			})
-			// the agent's tab counts the rows it lists: a Codex subagent
-			// thread whose parent is gone is no row (keptSubagents)
+			// the agent's tab counts the conversations it lists: a Codex
+			// subagent thread whose parent is gone is no row
+			// (keptSubagents), and one drawn under its conversation is part
+			// of it (sessions.CountConversations, shangyuan0818 on X)
 			for i := range out.Agents {
 				if out.Agents[i].Agent == out.Agent {
-					out.Agents[i].Count = len(out.Sessions)
+					out.Agents[i].Count = sessions.CountConversations(len(out.Sessions), func(i int) *sessions.Session { return &out.Sessions[i].Session })
 				}
 			}
 		}

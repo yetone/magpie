@@ -195,3 +195,35 @@ func TestHitRateCountsCacheWrites(t *testing.T) {
 		t.Errorf("hitRate = %q, want 99.6%%", got)
 	}
 }
+
+// `magpie sessions` lists conversations: a Codex subagent thread is in its
+// conversation's row, at any depth, in the text and in --json, and the
+// foot counts conversations (shangyuan0818 on X).
+func TestSessionsListsConversations(t *testing.T) {
+	now := time.Date(2026, 9, 28, 15, 0, 0, 0, time.UTC)
+	at := now.Add(-time.Hour)
+	all := []sessions.Session{
+		{Agent: "codex", ID: "lead", Title: "Lead the port", Last: at, Cwd: "/x"},
+		{Agent: "codex", ID: "k1", Title: "Port k1", Role: "subagent", ParentSession: "lead", Last: at, Cwd: "/x"},
+		{Agent: "codex", ID: "k2", Title: "Port k2", Role: "subagent", ParentSession: "k1", Last: at, Cwd: "/x"},
+		{Agent: "codex", ID: "other", Title: "Another talk", Last: at, Cwd: "/x"},
+	}
+	var b bytes.Buffer
+	if err := sessionList(&b, sessionsOpts{days: -1, limit: 20, json: true}, all, now); err != nil {
+		t.Fatal(err)
+	}
+	var got []sessions.Session
+	if err := json.Unmarshal(b.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "lead" || got[1].ID != "other" {
+		t.Fatalf("--json lists %+v", got)
+	}
+	b.Reset()
+	if err := sessionList(&b, sessionsOpts{days: -1, limit: 1}, all, now); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.String(); strings.Contains(out, "Port k") || !strings.Contains(out, "· 1 more with --limit") {
+		t.Fatalf("the list:\n%s", out)
+	}
+}

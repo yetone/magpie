@@ -278,20 +278,22 @@ func TestCodexSessionAPIAddsOwnModelEffort(t *testing.T) {
 		if !ok {
 			t.Fatalf("overview has no %s top", key)
 		}
-		var childSummary *sessions.Summary
-		for i := range top {
-			if top[i].Agent == "codex" && top[i].ID == "child-b" {
-				childSummary = &top[i]
-				break
+		// a top row is a conversation: main-a's subagent threads, nested
+		// too, are summed into its row, their models and efforts with
+		// them (shangyuan0818 on X)
+		lead := conversationTop(t, top, key)
+		for _, want := range []struct {
+			model, effort string
+			input         int
+		}{{"main-model", "low", 10}, {"child-model", "low", 40}, {"nested-model", "medium", 50}, {"other-child-model", "high", 60}} {
+			if row, ok := codexEffortByModel(lead.ModelEffort, want.model, want.effort); !ok || row.Input != want.input {
+				t.Errorf("seven-day overview %s %s/%s use = %+v, found=%t", key, want.model, want.effort, row, ok)
 			}
 		}
-		if childSummary == nil {
-			t.Fatalf("child-b is missing from overview's %s top: %+v", key, top)
-		}
-		if row, ok := codexEffortByModel(childSummary.ModelEffort, "child-model", "low"); !ok || row.Input != 40 || row.Output != 4 {
+		if row, ok := codexEffortByModel(lead.ModelEffort, "child-model", "low"); !ok || row.Output != 4 {
 			t.Errorf("seven-day overview %s child use = %+v, found=%t", key, row, ok)
 		}
-		if row, ok := codexEffortByModel(childSummary.ModelEffort, "wire-model", "high"); !ok || row.Input != 500 || !row.Priced {
+		if row, ok := codexEffortByModel(lead.ModelEffort, "wire-model", "high"); !ok || row.Input != 500 || !row.Priced {
 			t.Errorf("seven-day overview %s gateway use = %+v, found=%t", key, row, ok)
 		}
 	}
@@ -323,17 +325,8 @@ func TestCodexSessionAPIAddsOwnModelEffort(t *testing.T) {
 		if !ok {
 			t.Fatalf("all-time overview has no %s top", key)
 		}
-		var childSummary *sessions.Summary
-		for i := range top {
-			if top[i].Agent == "codex" && top[i].ID == "child-b" {
-				childSummary = &top[i]
-				break
-			}
-		}
-		if childSummary == nil {
-			t.Fatalf("child-b is missing from all-time overview's %s top: %+v", key, top)
-		}
-		if row, ok := codexEffortByModel(childSummary.ModelEffort, "child-model", "low"); !ok || row.Input != 740 || row.Output != 74 {
+		lead := conversationTop(t, top, key)
+		if row, ok := codexEffortByModel(lead.ModelEffort, "child-model", "low"); !ok || row.Input != 740 || row.Output != 74 {
 			t.Errorf("all-time overview %s child use = %+v, found=%t", key, row, ok)
 		}
 	}
@@ -371,4 +364,26 @@ func TestCodexSessionAPIAddsOwnModelEffort(t *testing.T) {
 			t.Errorf("%s canonical response row: %+v", name, row)
 		}
 	}
+}
+
+// conversationTop is main-a's row in an overview's top, which no thread
+// of its conversation has a row beside.
+func conversationTop(t *testing.T, top []sessions.Summary, key string) *sessions.Summary {
+	t.Helper()
+	var lead *sessions.Summary
+	for i := range top {
+		if top[i].Agent != "codex" {
+			continue
+		}
+		switch top[i].ID {
+		case "main-a":
+			lead = &top[i]
+		case "child-b", "nested-c", "child-d":
+			t.Errorf("the %s top has subagent thread %s as a row of its own", key, top[i].ID)
+		}
+	}
+	if lead == nil {
+		t.Fatalf("main-a is missing from the overview's %s top: %+v", key, top)
+	}
+	return lead
 }

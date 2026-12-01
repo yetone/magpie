@@ -1926,8 +1926,29 @@ listed session is drawn, as a session with its own details, Resume and
 Delete, under its parent in the same fold; a loop of parents, a chain deeper
 than eight or a parent not listed leaves it on top. A Claude branch is drawn
 under its session the same way, and the fold names them apart ("2
-branches · 1 subagent"). The folder's count and
-checkbox cover the sessions under others. See `sessions-subagents.test.cjs`.
+branches · 1 subagent"). The folder's checkbox covers the sessions under
+others.
+
+Every count of sessions is of conversations, as Claude Code's are (a Claude
+session's subagents are files of it): a Codex thread whose chain of
+`parent_session` reaches a session in the same set is part of that one,
+nested at any depth, and its row there shows it summed in (`Session.Whole`).
+The agent picker's counts (`agentCounts`, and `CountConversations` for the
+agent shown), the folder's count, the select bar and the Delete dialog's
+count and names (`convs` in plugins/sessions/client.js), Usage › Sessions'
+list and its note (`sessConversations`), the overview's count, days, median,
+shape, tools, skills and top (`conversationsOf`, which adds each thread's
+spend, messages, calls and active time into its conversation, as Claude
+Code's subagent files are added into theirs), and the CLI's and TUI's lists
+(`Conversations`) all count it so (shangyuan0818 on X: a conversation with 86
+subagents counted 87). A Claude branch is a conversation of its own, and so
+is a thread whose conversation isn't in the set (a search found it alone), a
+loop of parents or a chain past 64. The token, cost and day totals are the
+calls', each spent once, as before. The Context tab's sessions stay a context
+window each. See `TestCodexConversationIsSummedWhole`,
+`TestCodexSubagentsCountOnce`, `TestOverviewFoldsSubagents`,
+`TestManageCountsCodexConversations`, `sessions-conversations.test.cjs` and
+`sessions-subagents.test.cjs`.
 
 Codex keeps the existing session-title precedence. Only when that leaves the
 title empty may a child thread use its parent's `spawn_agent` `task_name`,

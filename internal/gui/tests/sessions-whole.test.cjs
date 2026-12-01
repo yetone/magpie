@@ -7,7 +7,8 @@
 // ("Main agent", "Subagent" for a subagent with its own under it). A
 // subagent with none keeps its own amounts and no Total line. The page's
 // totals are the stats', never the rows added up, so nothing is counted
-// twice. In every language, Chromium and WebKit, at 1100px and 420px; no
+// twice. Usage's list is of conversations: a subagent is in its row
+// (sessions-conversations.test.cjs). In every language, Chromium and WebKit, at 1100px and 420px; no
 // backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -47,10 +48,11 @@ const STATS = {
   days: [{ date: today, usage: Object.values(OWN).map((o) => ({ agent: "codex", cwd: "/work/app", model: "gpt-5.4", input: o.input, output: o.output, cache_read: o.cache_read, cache_write: 0, cost: o.cost, priced: true })), active: [] }],
 };
 const top = (s) => ({ key: "codex:" + s.id, agent: "codex", id: s.id, title: s.title, cwd: s.cwd, last: s.last, input: s.input, output: s.output, cache_read: s.cache_read, cache_write: 0, cost: s.cost, priced: true, active: 60, models: ["gpt-5.4"] });
+// what the server's overview says: one conversation
 const OVERVIEW = {
-  count: 4, median: 30000, p90: 40000, days: [4], top: { tokens: CODEX.map(top), cost: CODEX.map(top), active: CODEX.map(top) },
+  count: 1, median: 30000, p90: 40000, days: [1], top: { tokens: CODEX.slice(0, 1).map(top), cost: CODEX.slice(0, 1).map(top), active: CODEX.slice(0, 1).map(top) },
   messages: [24], output: [0],
-  shape: ["messages", "minutes", "autonomy"].reduce((a, k) => ({ ...a, [k]: { edges: [1, 6, 16, 31, 61, 121], counts: [4], total: 4 } }), {}),
+  shape: ["messages", "minutes", "autonomy"].reduce((a, k) => ({ ...a, [k]: { edges: [1, 6, 16, 31, 61, 121], counts: [1], total: 1 } }), {}),
   tools: { calls: 0, sessions: 0, top: [], categories: [], weeks: [] }, skills: { calls: 0, count: 0, top: [] },
 };
 
@@ -71,7 +73,7 @@ function serve(lang) {
     if (url.pathname === "/api/sessions/overview") return json(OVERVIEW);
     if (url.pathname === "/api/sessions/manage") {
       return json({
-        agents: [{ agent: "codex", count: CODEX.length, deletable: true, name: "Codex", icon: "codex" }],
+        agents: [{ agent: "codex", count: 1, deletable: true, name: "Codex", icon: "codex" }],
         agent: "codex", sessions: CODEX, terminal: false, trash: [], trashDir: "~/trash",
       });
     }
@@ -155,7 +157,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
 
-      test(`${engine} ${lang} ${width}: Usage lists a Codex conversation whole, its totals counting each thread once`, async (t) => {
+      test(`${engine} ${lang} ${width}: Usage lists a Codex conversation whole, one row, its totals counting each thread once`, async (t) => {
         const { page, errors, fmt, cost, wide } = await open(engine, lang, width, t, () => {
           localStorage.setItem("magpie.usageTab", "sessions");
           localStorage.setItem("magpie.sessRange", "all");
@@ -163,13 +165,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
         await page.goto("http://magpie.test/?view=usage");
         await page.locator("#sessGrid:not([hidden])").waitFor();
-        await page.waitForFunction(() => !document.querySelector("#sessStats .kpi.stale") && document.querySelectorAll("#sessList .row.sess").length === 4);
+        await page.waitForFunction(() => !document.querySelector("#sessStats .kpi.stale") && document.querySelectorAll("#sessList .row.sess").length === 1);
         const row = (title) => page.locator("#sessList .row.sess", { hasText: title });
         assert.equal((await row("Lead the port").locator(".num b").textContent()).trim(), await fmt(tokensOf(WHOLE1)), "the conversation's row is its whole");
         assert.equal((await row("Lead the port").locator(".cost").textContent()).trim(), await cost(10));
-        assert.equal((await row("Port the lexer").locator(".num b").textContent()).trim(), await fmt(tokensOf(WHOLE2)));
-        assert.equal((await row("Port the tokens").locator(".num b").textContent()).trim(), await fmt(tokensOf(OWN["x-3"])));
-        assert.equal((await row("Port the parser").locator(".num b").textContent()).trim(), await fmt(tokensOf(OWN["x-4"])));
+        // its subagents are in it, not rows of their own
+        assert.equal(await page.locator("#sessList .row.sess", { hasText: "Port the" }).count(), 0, "no subagent row");
         // the tiles are the stats', each thread once: not the rows added up
         assert.equal((await page.locator("#sessStats .kpi").nth(1).locator("b").textContent()).trim(), await fmt(tokensOf(ALL)), "the tokens tile");
         assert(await wide(), "the page doesn't scroll sideways");

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -191,16 +192,148 @@ func TestCodexConversationIsSummedWhole(t *testing.T) {
 			t.Fatalf("the folder sums %+v, the sessions' own %+v", f.Tokens, each)
 		}
 	}
+	// the overview counts conversations: the lead with its three
+	// subagents is one, the fork and the other two more (shangyuan0818 on
+	// X), and its top shows the conversation as the row does
 	ov := st.Overview("", "", "", 10)
-	if ov.Count != 6 {
-		t.Fatalf("the overview counts %d sessions, want 6", ov.Count)
+	if ov.Count != 3 {
+		t.Fatalf("the overview counts %d sessions, want 3 conversations", ov.Count)
 	}
+	at := 0
+	for _, n := range ov.Days {
+		at += n
+	}
+	if at != 3 {
+		t.Fatalf("the overview's days count %v, want 3 at work", ov.Days)
+	}
+	var top []string
 	for _, s := range ov.Top["tokens"] {
+		top = append(top, s.ID)
 		for _, l := range list {
-			if l.Agent == "codex" && l.ID == s.ID && s.Tokens.Spent() != l.Tokens.Spent() {
-				t.Fatalf("the overview's top %s spent %d, its own %d", s.ID, s.Tokens.Spent(), l.Tokens.Spent())
+			if l.Agent == "codex" && l.ID == s.ID && s.Tokens.Spent() != l.Conversation().Tokens.Spent() {
+				t.Fatalf("the overview's top %s spent %d, its row %d", s.ID, s.Tokens.Spent(), l.Conversation().Tokens.Spent())
 			}
 		}
+	}
+	if len(top) != 3 || top[0] != lead {
+		t.Fatalf("the overview's top is %v, want the conversation %s first of 3", top, lead)
+	}
+	if p := ov.Shape["messages"].Total; p != 3 {
+		t.Fatalf("the overview's shape counts %d sessions, want 3", p)
+	}
+
+	// so does every agent count: the picker's and the shown agent's
+	codexCount := func(name string, list []AgentCount) {
+		t.Helper()
+		for _, a := range list {
+			if a.Agent == "codex" {
+				if a.Count != 3 {
+					t.Fatalf("%s counts %d Codex sessions, want 3 conversations", name, a.Count)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s has no Codex: %+v", name, list)
+	}
+	codexCount("Agents", Agents())
+	codexCount("Manage", v.Agents)
+	if n := CountConversations(len(managed), func(i int) *Session { return &managed[i] }); n != 3 {
+		t.Fatalf("the shown agent counts %d, want 3", n)
+	}
+	var ids []string
+	for _, s := range Conversations(managed) {
+		ids = append(ids, s.ID)
+	}
+	if len(ids) != 3 || slices.Contains(ids, kidA) || slices.Contains(ids, kidB) || slices.Contains(ids, grand) {
+		t.Fatalf("the conversations listed are %v", ids)
+	}
+}
+
+// An Ultra run's subagents, 86 of them at three depths, are one
+// conversation in every count (shangyuan0818 on X: it counted 87).
+func TestCodexSubagentsCountOnce(t *testing.T) {
+	list := []Session{{Agent: "codex", ID: "lead"}}
+	for i := range 86 {
+		parent := "lead"
+		if i >= 6 {
+			parent = fmt.Sprintf("k%d", i%6)
+		}
+		if i >= 40 {
+			parent = fmt.Sprintf("k%d", 6+i%30)
+		}
+		list = append(list, Session{Agent: "codex", ID: fmt.Sprintf("k%d", i), Role: codexRoleSubagent, ParentSession: parent})
+	}
+	list = append(list, Session{Agent: "codex", ID: "other"})
+	at := func(i int) *Session { return &list[i] }
+	if n := CountConversations(len(list), at); n != 2 {
+		t.Fatalf("%d sessions counted, want 2 conversations", n)
+	}
+	if c := Conversations(list); len(c) != 2 || c[0].ID != "lead" || c[1].ID != "other" {
+		t.Fatalf("the conversations are %+v", c)
+	}
+	// a subagent whose conversation isn't listed (a search found it) is a row
+	alone := list[50:52]
+	if c := Conversations(alone); len(c) != 2 {
+		t.Fatalf("subagents listed alone: %+v", c)
+	}
+}
+
+// A chain of parents that loops, a thread its own parent, a branch and
+// another agent's id each count as a conversation of its own.
+func TestConversationsOddParents(t *testing.T) {
+	list := []Session{
+		{Agent: "codex", ID: "a", Role: codexRoleSubagent, ParentSession: "c"},
+		{Agent: "codex", ID: "b", Role: codexRoleSubagent, ParentSession: "a"},
+		{Agent: "codex", ID: "c", Role: codexRoleSubagent, ParentSession: "b"},
+		{Agent: "codex", ID: "self", Role: codexRoleSubagent, ParentSession: "self"},
+		{Agent: "claude", ID: "fork", Role: "branch", ParentSession: "root"},
+		{Agent: "claude", ID: "root"},
+		{Agent: "codex", ID: "root"},
+		{Agent: "grok", ID: "g", Role: codexRoleSubagent, ParentSession: "root"},
+		{Agent: "codex", ID: "wsl", WSL: "Ubuntu", Role: codexRoleSubagent, ParentSession: "root"},
+	}
+	if n := CountConversations(len(list), func(i int) *Session { return &list[i] }); n != len(list) {
+		t.Fatalf("%d counted, want every one of %d", n, len(list))
+	}
+	if c := Conversations(list); len(c) != len(list) {
+		t.Fatalf("the conversations are %+v", c)
+	}
+}
+
+// The overview's conversation adds up what each of its threads spent,
+// said and called, as a Claude Code session's subagent files are, and
+// leaves the stats' own summaries as they were.
+func TestOverviewFoldsSubagents(t *testing.T) {
+	lead := &Summary{Agent: "codex", ID: "lead", Tokens: Tokens{Input: 10, Output: 1}, Cost: 1, Priced: true, Active: 60,
+		Models: []string{"gpt-5.4"}, Days: []int{2}, Prompts: 1, Replies: 2, ToolCalls: 3,
+		tools: counts{{name: "exec", n: 3}}, perDay: []summaryDay{{day: 2, messages: 3, output: 1, tools: counts{{name: "exec", n: 3}}}}}
+	kid := &Summary{Agent: "codex", ID: "kid", Role: codexRoleSubagent, ParentSession: "lead", Tokens: Tokens{Input: 20, Output: 2}, Cost: 2, Priced: false, Active: 30,
+		Models: []string{"gpt-5.4-mini"}, Days: []int{1, 2}, Prompts: 1, Replies: 1, ToolCalls: 4,
+		tools: counts{{name: "apply_patch", n: 1}, {name: "exec", n: 3}}, skills: counts{{name: "review", n: 1, last: "2026-11-30"}},
+		perDay: []summaryDay{{day: 1, messages: 1, output: 1}, {day: 2, messages: 1, output: 1, tools: counts{{name: "exec", n: 3}}}}}
+	other := &Summary{Agent: "claude", ID: "kid", Tokens: Tokens{Input: 5}}
+	out := conversationsOf([]*Summary{kid, lead, other})
+	if len(out) != 2 || out[1] != other {
+		t.Fatalf("the conversations are %+v", out)
+	}
+	c := out[0]
+	if c == lead || c.ID != "lead" || c.Tokens != (Tokens{Input: 30, Output: 3}) || c.Cost != 3 || c.Priced || c.Active != 90 ||
+		c.Prompts != 2 || c.Replies != 3 || c.ToolCalls != 7 || !slices.Equal(c.Models, []string{"gpt-5.4", "gpt-5.4-mini"}) ||
+		!slices.Equal(c.Days, []int{1, 2}) {
+		t.Fatalf("the conversation is %+v", *c)
+	}
+	if want := (counts{{name: "apply_patch", n: 1}, {name: "exec", n: 6}}); !slices.Equal(c.tools, want) {
+		t.Fatalf("its tools are %+v", c.tools)
+	}
+	if len(c.skills) != 1 || c.skills[0] != (nameCount{name: "review", n: 1, last: "2026-11-30"}) {
+		t.Fatalf("its skills are %+v", c.skills)
+	}
+	if len(c.perDay) != 2 || c.perDay[0].day != 1 || c.perDay[0].messages != 1 || c.perDay[1].messages != 4 || c.perDay[1].output != 2 ||
+		!slices.Equal(c.perDay[1].tools, counts{{name: "exec", n: 6}}) {
+		t.Fatalf("its days are %+v", c.perDay)
+	}
+	if lead.Tokens.Input != 10 || len(lead.Models) != 1 || len(lead.Days) != 1 || len(lead.perDay) != 1 || lead.perDay[0].messages != 3 || lead.tools[0].n != 3 {
+		t.Fatalf("the stats' own summary changed: %+v", *lead)
 	}
 }
 

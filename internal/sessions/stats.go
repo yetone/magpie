@@ -116,6 +116,18 @@ type Summary struct {
 	tools  counts       // calls by tool
 	skills counts       // calls by skill, with the last date of each
 	perDay []summaryDay // by day after From, in order
+	// threads are the ids summed in, its own first, when other threads
+	// of its conversation were (conversationsOf)
+	threads []string
+}
+
+// Threads are the ids of the sessions summed into s: its own, then any
+// Codex subagent threads of its conversation.
+func (s *Summary) Threads() []string {
+	if len(s.threads) == 0 {
+		return []string{s.ID}
+	}
+	return s.threads
 }
 
 // summaryDay is a session's day, for the overview's calendar and trends.
@@ -746,12 +758,17 @@ func (st Stats) Overview(agent, model, cwd string, n int) Overview {
 	// two minutes over 34k sessions while an agent worked (#2278)
 	all := len(st.Sessions) + len(st.gateway)
 	in := make([]*Summary, 0, all)
-	spent := make([]int, 0, all)
 	st.eachSession(func(s *Summary) {
 		if agent != "" && s.Agent != agent || cwd != "" && s.Cwd != cwd || model != "" && !slices.Contains(s.Models, model) {
 			return
 		}
 		in = append(in, s)
+	})
+	// what is counted is conversations: a Codex subagent thread is summed
+	// into the conversation over it (shangyuan0818 on X)
+	in = conversationsOf(in)
+	spent := make([]int, 0, len(in))
+	for _, s := range in {
 		spent = append(spent, s.Input+s.Output)
 		for _, d := range s.Days {
 			if d += st.shift; d >= 0 && d < len(out.Days) {
@@ -764,7 +781,7 @@ func (st Stats) Overview(agent, model, cwd string, n int) Overview {
 				out.Output[d] += pd.output
 			}
 		}
-	})
+	}
 	out.Shape = shapes(in)
 	// a session's days are after the day st.shift days after From
 	out.Tools = toolUse(in, first.AddDate(0, 0, st.shift), n)
@@ -791,6 +808,117 @@ func (st Stats) Overview(agent, model, cwd string, n int) Overview {
 		out.Top[by] = make([]Summary, k)
 		for i, s := range top[:k] {
 			out.Top[by][i] = st.shifted(*s)
+		}
+	}
+	return out
+}
+
+// conversationsOf is in with each subagent that is a session of its own
+// (Codex's threads, Role "subagent") summed into the conversation at the
+// top of its chain of parents, when that one is in too: one session, what
+// its threads spent, said and called added up, as a Claude Code session's
+// subagent files are added into it. The overview then counts, ranks and
+// buckets conversations, as the lists show them (Whole). A conversation
+// with subagents is a copy; every other is in's own pointer.
+func conversationsOf(in []*Summary) []*Summary {
+	key := func(agent, id string) string { return agent + "\x00" + id }
+	t := tops(len(in), func(i int) (string, string) {
+		s := in[i]
+		if s.Role != codexRoleSubagent || s.ParentSession == "" {
+			return key(s.Agent, s.ID), ""
+		}
+		return key(s.Agent, s.ID), key(s.Agent, s.ParentSession)
+	})
+	var under map[int][]int
+	for i, top := range t {
+		if top != i {
+			if under == nil {
+				under = map[int][]int{}
+			}
+			under[top] = append(under[top], i)
+		}
+	}
+	if under == nil {
+		return in
+	}
+	out := make([]*Summary, 0, len(in))
+	for i, top := range t {
+		if top != i {
+			continue
+		}
+		kids := under[i]
+		if len(kids) == 0 {
+			out = append(out, in[i])
+			continue
+		}
+		c := *in[i]
+		c.Models, c.Days, c.perDay = slices.Clone(c.Models), slices.Clone(c.Days), slices.Clone(c.perDay)
+		c.threads = append(make([]string, 0, 1+len(kids)), c.ID)
+		for _, k := range kids {
+			c.fold(in[k])
+			c.threads = append(c.threads, in[k].ID)
+		}
+		out = append(out, &c)
+	}
+	return out
+}
+
+// fold adds o's share of the range into s, whose slices are its own.
+func (s *Summary) fold(o *Summary) {
+	s.Tokens.add(o.Tokens)
+	s.Cost += o.Cost
+	if o.Last.After(s.Last) {
+		s.Last = o.Last
+	}
+	s.Priced = s.Priced && o.Priced
+	s.Active += o.Active
+	s.Prompts += o.Prompts
+	s.Replies += o.Replies
+	s.ToolCalls += o.ToolCalls
+	for _, m := range o.Models {
+		if !slices.Contains(s.Models, m) {
+			s.Models = append(s.Models, m)
+		}
+	}
+	for _, d := range o.Days {
+		if i, ok := slices.BinarySearch(s.Days, d); !ok {
+			s.Days = slices.Insert(s.Days, i, d)
+		}
+	}
+	s.tools = s.tools.plus(o.tools)
+	s.skills = s.skills.plus(o.skills)
+	for _, od := range o.perDay {
+		i, ok := slices.BinarySearchFunc(s.perDay, od.day, func(d summaryDay, day int) int { return cmp.Compare(d.day, day) })
+		if !ok {
+			s.perDay = slices.Insert(s.perDay, i, summaryDay{day: od.day})
+		}
+		d := &s.perDay[i]
+		d.messages += od.messages
+		d.output += od.output
+		d.tools = d.tools.plus(od.tools)
+	}
+}
+
+// plus is c and o's calls together, a new list, in the names' order; a
+// skill's last date the later of the two.
+func (c counts) plus(o counts) counts {
+	if len(o) == 0 {
+		return c
+	}
+	out := make(counts, 0, len(c)+len(o))
+	i, j := 0, 0
+	for i < len(c) || j < len(o) {
+		switch {
+		case j == len(o) || i < len(c) && c[i].name < o[j].name:
+			out = append(out, c[i])
+			i++
+		case i == len(c) || o[j].name < c[i].name:
+			out = append(out, o[j])
+			j++
+		default:
+			out = append(out, nameCount{name: c[i].name, n: c[i].n + o[j].n, last: max(c[i].last, o[j].last)})
+			i++
+			j++
 		}
 	}
 	return out

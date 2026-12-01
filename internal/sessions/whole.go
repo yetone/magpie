@@ -1,9 +1,11 @@
 package sessions
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Whole is a conversation summed whole: the session and every subagent
@@ -135,4 +137,121 @@ func rollUpSessions(out []Session) {
 // rollUpManaged is rollUp over the management page's list.
 func rollUpManaged(out []Managed) {
 	rollUp(len(out), func(i int) *Session { return &out[i].Session })
+}
+
+// tops gives each of n sessions the one whose conversation it is part of:
+// itself, or, for a subagent that is a session of its own (Codex's
+// threads), the session at the top of its chain of parents among the n.
+// of gives a session's key and its parent's ("" for a session that is no
+// such subagent). A chain that loops, or is longer than wholeDepth, leaves
+// each of its sessions a conversation of its own, as the Sessions page
+// leaves such a chain on top.
+func tops(n int, of func(int) (key, parent string)) []int {
+	out := make([]int, n)
+	var at map[string]int
+	for i := range n {
+		out[i] = i
+		if _, p := of(i); p != "" && at == nil {
+			at = make(map[string]int, n)
+		}
+	}
+	if at == nil {
+		return out
+	}
+	for i := range n {
+		k, _ := of(i)
+		at[k] = i
+	}
+	for i := range n {
+		j := i
+		for depth := 0; ; depth++ {
+			k, p := of(j)
+			up, ok := at[p]
+			if p == "" || p == k || !ok {
+				out[i] = j
+				break
+			}
+			if depth >= wholeDepth {
+				break // a loop: i stays its own
+			}
+			j = up
+		}
+	}
+	return out
+}
+
+// sessionKey and sessionParent are a listed session's, for tops: the
+// parent only for a subagent that is a session of its own, linked as
+// rollUp links it, by agent, WSL distro and id.
+func sessionKey(s *Session) string { return s.Agent + "\x00" + s.WSL + "\x00" + s.ID }
+
+func sessionParent(s *Session) string {
+	if s.Role != codexRoleSubagent || s.ParentSession == "" {
+		return ""
+	}
+	return s.Agent + "\x00" + s.WSL + "\x00" + s.ParentSession
+}
+
+// CountConversations is how many conversations the n sessions at(i) gives
+// are: a subagent that is a session of its own (Codex's threads) is part of
+// the conversation over it when that one is among them, as a Claude Code
+// subagent is part of its session (shangyuan0818 on X: the Sessions page's
+// agent and folder counts said a Codex conversation with 86 subagents was
+// 87 sessions).
+func CountConversations(n int, at func(int) *Session) int {
+	c := 0
+	for i, top := range tops(n, func(i int) (string, string) { s := at(i); return sessionKey(s), sessionParent(s) }) {
+		if top == i {
+			c++
+		}
+	}
+	return c
+}
+
+// Conversations is the sessions of list that are conversations of their
+// own, in list's order: a subagent that is a session of its own goes with
+// the conversation over it when that one is in list, where its row shows
+// it summed in (Whole). One whose conversation isn't in list (a search
+// found it alone) stays.
+func Conversations(list []Session) []Session {
+	t := tops(len(list), func(i int) (string, string) { return sessionKey(&list[i]), sessionParent(&list[i]) })
+	n := 0
+	for i, top := range t {
+		if top == i {
+			n++
+		}
+	}
+	if n == len(list) {
+		return list
+	}
+	out := make([]Session, 0, n)
+	for i, top := range t {
+		if top == i {
+			out = append(out, list[i])
+		}
+	}
+	return out
+}
+
+// SumModelEffort adds the rows of several threads up by model and effort,
+// in that order; a sum is priced when each row in it is.
+func SumModelEffort(rows ...[]ModelEffort) []ModelEffort {
+	var out []ModelEffort
+	for _, rs := range rows {
+		for _, r := range rs {
+			i, ok := slices.BinarySearchFunc(out, r, func(a, b ModelEffort) int {
+				return cmp.Or(strings.Compare(a.Model, b.Model), strings.Compare(a.Effort, b.Effort))
+			})
+			if !ok {
+				out = slices.Insert(out, i, r)
+				continue
+			}
+			o := &out[i]
+			o.Tokens.add(r.Tokens)
+			o.Reasoning += r.Reasoning
+			o.Cost += r.Cost
+			o.Priced = o.Priced && r.Priced
+		}
+	}
+	return out
 }

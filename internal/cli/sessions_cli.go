@@ -317,6 +317,9 @@ func sessionList(w io.Writer, o sessionsOpts, all []sessions.Session, now time.T
 		}
 		out = append(out, s)
 	}
+	// a row is a conversation: a Codex subagent thread is in the row of
+	// the one over it (Whole), counted with it (shangyuan0818 on X)
+	out = sessions.Conversations(out)
 	more := max(0, len(out)-o.limit)
 	out = out[:min(len(out), o.limit)]
 	if o.json {

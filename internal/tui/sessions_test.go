@@ -168,6 +168,33 @@ func TestSessFilter(t *testing.T) {
 	}
 }
 
+// A row is a conversation: a Codex subagent thread whose conversation is
+// listed is in that row, at any depth, and one found alone stays
+// (shangyuan0818 on X).
+func TestSessFilterConversations(t *testing.T) {
+	now := time.Date(2026, 9, 28, 15, 0, 0, 0, time.Local)
+	at := now.Add(-time.Hour)
+	all := []sessions.Session{
+		{Agent: "codex", ID: "lead", Last: at, Cwd: "/x", Models: []sessions.Model{{Model: "m1"}}},
+		{Agent: "codex", ID: "k1", Role: "subagent", ParentSession: "lead", Last: at, Cwd: "/x", Models: []sessions.Model{{Model: "m1"}}},
+		{Agent: "codex", ID: "k2", Role: "subagent", ParentSession: "k1", Last: at, Cwd: "/x", Models: []sessions.Model{{Model: "m2"}}},
+		{Agent: "codex", ID: "other", Last: at, Cwd: "/x", Models: []sessions.Model{{Model: "m1"}}},
+	}
+	ids := func(ss []sessions.Session) string {
+		var out []string
+		for _, s := range ss {
+			out = append(out, s.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := ids(sessFilter(all, 0, "", "", now)); got != "lead,other" {
+		t.Errorf("listed %s, want the two conversations", got)
+	}
+	if got := ids(sessFilter(all, 0, "m2", "", now)); got != "k2" {
+		t.Errorf("a model only a subagent used lists %s, want it alone", got)
+	}
+}
+
 // A list longer than the window shows the rows around the one picked,
 // with how many more are above and below.
 func TestSessListWindow(t *testing.T) {
