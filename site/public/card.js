@@ -63,11 +63,12 @@
     }
 
     // a guilloché rosette, its petals and turns the person's own; cut so
-    // finely it shows only as the light moves over it
-    function rosette(x, rand, cx, cy, r0) {
+    // finely it shows only as the light moves over it. ink(k) strokes ring
+    // k, so the foil's mask (below) can draw the same rings brighter
+    function rosette(x, rand, cx, cy, r0, ink, lw = 0.8) {
       const petals = 7 + Math.floor(rand() * 7), turn = rand() * Math.PI * 2, rings = 30;
       const depth = 0.07 + rand() * 0.05;
-      x.lineWidth = 0.8;
+      x.lineWidth = lw;
       for (let k = 0; k < rings; k++) {
         const r = r0 * (0.3 + 0.7 * (k / (rings - 1))), ph = turn + k * (0.16 + rand() * 0.02);
         x.beginPath();
@@ -77,7 +78,7 @@
           const px = cx + rr * Math.cos(t), py = cy + rr * Math.sin(t);
           if (i) x.lineTo(px, py); else x.moveTo(px, py);
         }
-        x.strokeStyle = `rgba(255,255,255,${0.016 + 0.012 * (k % 4 === 0)})`;
+        x.strokeStyle = ink ? ink(k) : `rgba(255,255,255,${0.016 + 0.012 * (k % 4 === 0)})`;
         x.stroke();
       }
     }
@@ -114,6 +115,103 @@
     }
 
     const assets = { bird: null, face: null };
+
+    // where the foil is: the front's seal and rosette, the back's rosette
+    // (centres in card units; the seal's radius last)
+    const SEAL = [W - M - 60, 219, 60], ROS = [[W * 0.86, H * 0.5, H * 0.62], [W * 0.9, H * 0.88, H * 0.36]];
+    const ringSeed = (side) => seeded(c.id + (side ? "/back" : "") + "/rosette");
+
+    // microprint, as a banknote's: a hairline that is words when you look
+    // close. Card units, so on a card 500px wide it is ~3px tall
+    function micro(x, py, ink) {
+      const s = `MAGPIE CONTRIBUTOR NO.${no} USEMAGPIE.AI/C/${c.id.toUpperCase()} \u00b7 `;
+      x.save();
+      x.beginPath();
+      x.rect(M, py - 6, W - 2 * M, 8);
+      x.clip();
+      x.font = `500 5.4px ${MONO}`;
+      x.fillStyle = ink;
+      const sw = x.measureText(s).width;
+      for (let at = M; at < W - M && sw > 0; at += sw) x.fillText(s, at, py);
+      x.restore();
+    }
+
+    // words round a circle, each letter turned to it
+    function ringText(x, s, cx, cy, r, ink) {
+      x.save();
+      x.font = `600 6.2px ${MONO}`;
+      x.fillStyle = ink;
+      x.textAlign = "center";
+      const chars = Array.from(s), step = (Math.PI * 2) / chars.length;
+      chars.forEach((ch, i) => {
+        const t = -Math.PI / 2 + i * step;
+        x.save();
+        x.translate(cx + r * Math.cos(t), cy + r * Math.sin(t));
+        x.rotate(t + Math.PI / 2);
+        x.fillText(ch, 0, 2.2);
+        x.restore();
+      });
+      x.restore();
+    }
+    const sealText = () => {
+      const one = `MAGPIE \u00b7 CONTRIBUTOR \u00b7 NO.${no} \u00b7 `;
+      return one.repeat(Math.max(1, Math.round((2 * Math.PI * (SEAL[2] - 7)) / (one.length * 4.6))));
+    };
+
+    // the seal: a disc of holographic foil, as a banknote's patch, with
+    // the bird in it as a latent image and microprint round its rim. Drawn
+    // here as the foil looks with no light on it; the light is the foil's
+    function seal(x, lite) {
+      const [cx, cy, r] = SEAL;
+      x.save();
+      x.beginPath();
+      x.arc(cx, cy, r, 0, Math.PI * 2);
+      x.fillStyle = "#18181b";
+      x.fill();
+      x.clip();
+      x.lineWidth = 0.7;
+      x.strokeStyle = "rgba(255,255,255,0.045)";
+      for (let rr = 3; rr < r - 12 && !lite; rr += 3) { x.beginPath(); x.arc(cx, cy, rr, 0, Math.PI * 2); x.stroke(); }
+      x.restore();
+      bird(x, cx - 25, cy - 27, 50, "#2a2a2e");
+      if (!lite) ringText(x, sealText(), cx, cy, r - 7, "rgba(255,255,255,0.2)");
+      x.beginPath();
+      x.arc(cx, cy, r - 0.5, 0, Math.PI * 2);
+      x.strokeStyle = "rgba(255,255,255,0.12)";
+      x.lineWidth = 1;
+      x.stroke();
+    }
+
+    // which of a side is foil, for the foil's light (card.js's holo): red
+    // is how much, and green over red which grating it is cut with: 0 a
+    // straight one, 1/2 rings round the seal, 1 rings round the rosette
+    function foil(x, side) {
+      round(x, 0, 0, W, H, R);
+      x.fillStyle = "#000";
+      x.fill();
+      x.clip();
+      const [rx, ry, rr] = ROS[side];
+      rosette(x, ringSeed(side), rx, ry, rr, (k) => (k % 4 ? "rgb(60,60,0)" : "rgb(190,190,0)"), 1.15);
+      micro(x, side ? 168 : H - 24, "rgb(150,0,0)");
+      if (side) return;
+      const [cx, cy, r] = SEAL;
+      x.save();
+      x.beginPath();
+      x.arc(cx, cy, r, 0, Math.PI * 2);
+      x.fillStyle = "rgb(255,128,0)";
+      x.fill();
+      x.clip();
+      x.lineWidth = 0.9;
+      x.strokeStyle = "rgb(120,60,0)";
+      for (let k = 3; k < r - 12; k += 3) { x.beginPath(); x.arc(cx, cy, k, 0, Math.PI * 2); x.stroke(); }
+      x.restore();
+      bird(x, cx - 25, cy - 27, 50, "rgb(170,0,0)");
+      ringText(x, sealText(), cx, cy, r - 7, "#000");
+      // the number, in ink that turns colour as an OVI numeral does
+      x.font = `400 40px ${MONO}`;
+      x.fillStyle = "rgb(110,0,0)";
+      spaced(x, no, M + 96, 372, 14);
+    }
 
     function bird(x, px, py, size, ink) {
       if (!assets.bird) return;
@@ -157,8 +255,10 @@
       const rand = seeded(c.id);
       x.save();
       body(x, rand, lite);
-      if (!lite) rosette(x, rand, W * 0.86, H * 0.5, H * 0.62);
+      if (!lite) rosette(x, ringSeed(0), ...ROS[0]);
       x.textBaseline = "alphabetic";
+      seal(x, lite);
+      if (!lite) micro(x, H - 24, "#3a3a3f");
       // the house: a small bird and its name, set wide
       bird(x, M - 2, 62, 38, PLAT);
       x.fillStyle = PLAT;
@@ -232,8 +332,9 @@
         x.fillStyle = `rgba(255,255,255,${rand() * 0.018})`;
         x.fillRect(0, y, W, 1);
       }
-      if (!lite) rosette(x, rand, W * 0.9, H * 0.88, H * 0.36);
+      if (!lite) rosette(x, ringSeed(1), ...ROS[1]);
       x.textBaseline = "alphabetic";
+      if (!lite) micro(x, 168, "#3a3a3f");
       x.font = `500 ${sm(12, w.built)}px ${SANS}`;
       x.fillStyle = DIM;
       spaced(x, caps(w.built), M, 214, 4);
@@ -274,7 +375,7 @@
       x.fillRect(0, 0, w, h);
       rosette(x, seeded(c.id + "/og"), cx, cy, r);
     }
-    return { W, H, R, assets, front, back, lay, round };
+    return { W, H, R, assets, front, back, lay, round, foil, SEAL, ROS };
   }
 
   function load(src, cors) {
@@ -306,7 +407,137 @@
     return o;
   }
 
-  window.magpieCard = { art, load, grey };
+  // the foil's light, in WebGL, over a side: its mask (art's foil) lit as
+  // a diffraction foil is. A grating shows the wavelength d·|g·(v+l)|, v
+  // and l the ways to the eye and to the light in the card's own plane and
+  // g across the grating's lines: so the colours move as the card tilts,
+  // and differ across it, the eye and the light being near. Over it, metal
+  // flakes that each catch the light at an angle of their own. Drawn in
+  // screen over the side, so where there is no foil it adds nothing. Null
+  // where there is no WebGL
+  const VS = "attribute vec2 p;varying vec2 u;void main(){u=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}";
+  // (the deck lights its cards with the same: GLSL, foilLight)
+  const GLSL = `
+float foilHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// a wavelength (nm) as a colour, none outside what an eye sees (Zucconi's fit)
+vec3 foilWave(float w) {
+  float x = clamp((w - 400.) / 300., 0., 1.);
+  vec3 y = vec3(3.54541723, 2.86670055, 2.29421995) * (x - vec3(.69548916, .49416934, .28269708));
+  vec3 c = max(1. - y * y, 0.) - vec3(.02320775, .15936245, .53520021);
+  return max(c, 0.) * smoothstep(380., 430., w) * (1. - smoothstep(670., 720., w));
+}
+// k the mask, q where in the side, all in its units
+vec3 foilLight(vec4 k, vec2 q, vec3 eye, vec3 lit, vec2 ca, vec2 cb) {
+  vec3 v = normalize(eye - vec3(q, 0.)), l = normalize(lit - vec3(q, 0.)), h = normalize(v + l);
+  vec2 t = v.xy + l.xy;
+  float s = k.r, kind = k.g / max(k.r, .004);
+  vec2 g = vec2(.8, -.6);
+  if (kind > .75) g = normalize(q - cb + 1e-3);
+  else if (kind > .25) {
+    // the seal's rings are cut on a slow spiral, so its colours wheel
+    // round it as it tilts instead of standing in a cross
+    vec2 r = q - ca;
+    float a = length(r) * .055;
+    g = normalize(mat2(cos(a), sin(a), -sin(a), cos(a)) * r + 1e-3);
+  }
+  float x = abs(dot(t, g)) * (kind < .25 ? 1700. : 1300.);
+  vec3 c = s * (.72 * foilWave(x) + .4 * foilWave(x * .5) + .06);
+  // the metal itself: a faint pearl where the light falls, its tint
+  // turning with the angle as a thin film's does
+  float f = 1. - v.z;
+  c += (.5 + .5 * cos(6.2832 * (f * 3. + q.x * .0007 - q.y * .0004) + vec3(0., 2.1, 4.2))) * pow(max(h.z, 0.), 24.) * .05;
+  // flakes in the metal, each lit at its own angle
+  vec2 cell = floor(q / 1.8);
+  vec3 n = normalize(vec3(foilHash(cell + 7.1) - .5, foilHash(cell + 3.7) - .5, 2.6));
+  float glint = step(.93, foilHash(cell)) * pow(max(dot(n, h), 0.), 1400.);
+  c += glint * mix(vec3(.8), foilWave(1500. * abs(dot(t, normalize(n.xy + 1e-3)))), .5) * .45;
+  return c;
+}`;
+  const FS = `precision highp float;
+varying vec2 u;
+uniform sampler2D m;
+uniform vec2 size, ca, cb;
+uniform vec3 eye, lit;
+${GLSL}
+void main() { gl_FragColor = vec4(foilLight(texture2D(m, u), u * size, eye, lit, ca, cb), 1.); }`;
+  function holo(cv) {
+    let gl = null;
+    try { gl = cv.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: true }); } catch (e) {}
+    if (!gl) return null;
+    const pg = gl.createProgram();
+    [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]].forEach(([t, src]) => {
+      const sh = gl.createShader(t);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      gl.attachShader(pg, sh);
+    });
+    gl.linkProgram(pg);
+    if (!gl.getProgramParameter(pg, gl.LINK_STATUS)) return null;
+    gl.useProgram(pg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const at = gl.getAttribLocation(pg, "p");
+    gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const U = {};
+    ["size", "eye", "lit", "ca", "cb"].forEach((n) => { U[n] = gl.getUniformLocation(pg, n); });
+    return {
+      mask(m) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, m); },
+      // size, the side in card units; eye and lit in them too (lean)
+      draw(o) {
+        gl.viewport(0, 0, cv.width, cv.height);
+        gl.uniform2f(U.size, o.size[0], o.size[1]);
+        gl.uniform3fv(U.eye, o.eye);
+        gl.uniform3fv(U.lit, o.lit);
+        gl.uniform2f(U.ca, o.ca[0], o.ca[1]);
+        gl.uniform2f(U.cb, o.cb[0], o.cb[1]);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      },
+    };
+  }
+
+  // where the eye and the light are to a side of a card W by H turned by
+  // rotateX(x) rotateY(b), in its own units (from its top left, y down, z
+  // out of it): Ry(b)ᵀ Rx(x)ᵀ of where they are to its centre
+  function lean(v, x, b, W, H) {
+    const cx = Math.cos(x), sx = Math.sin(x), cb = Math.cos(b), sb = Math.sin(b);
+    const y1 = cx * v[1] + sx * v[2], z1 = -sx * v[1] + cx * v[2];
+    return [cb * v[0] - sb * z1 + W / 2, y1 + H / 2, sb * v[0] + cb * z1];
+  }
+  // the light above right, in front (the turn's light, below), and the eye
+  // as far as the page's perspective puts it, in card units
+  const LIGHT = (() => { const l = Math.hypot(0.4, -0.5, 0.77); return [0.4 / l, -0.5 / l, 0.77 / l]; })();
+  function lights(a, x, b, dist, side) {
+    const { W, H, SEAL, ROS } = a;
+    return { size: [W, H], eye: lean([0, 0, dist], x, b, W, H), lit: lean(LIGHT.map((v) => v * dist * 1.2), x, b, W, H), ca: SEAL, cb: ROS[side] };
+  }
+
+  // a side's foil as one still picture, at scale, the card turned by x, b
+  // (radians; b past a quarter turn is the back): for the link preview and
+  // the saved picture. Null without WebGL
+  function foilShot(a, side, scale, x, b) {
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(a.W * scale);
+    cv.height = Math.round(a.H * scale);
+    const g = holo(cv);
+    if (!g) return null;
+    const m = document.createElement("canvas");
+    m.width = cv.width;
+    m.height = cv.height;
+    const mx = m.getContext("2d");
+    mx.setTransform(scale, 0, 0, scale, 0, 0);
+    a.foil(mx, side);
+    g.mask(m);
+    g.draw(lights(a, x, b + side * Math.PI, 3200, side));
+    return cv;
+  }
+
+  window.magpieCard = { art, load, grey, holo, lights, foilShot, GLSL };
 
   const data = document.getElementById("cc-data");
   const card = document.querySelector(".cc-card");
@@ -314,9 +545,20 @@
   let got;
   try { got = JSON.parse(data.textContent); } catch (e) { return; }
   const c = got.card, w = got.w;
-  const { W, H, R, assets, front, back, lay, round } = art(c, w);
+  const A = art(c, w);
+  const { W, H, R, assets, front, back, lay, round } = A;
 
   const canvases = [card.querySelector(".cc-front canvas"), card.querySelector(".cc-back canvas")];
+  // each side's foil, over it (holo), and the mask it reads
+  const foils = canvases.map((cv) => {
+    const f = document.createElement("canvas");
+    f.className = "cc-foil";
+    f.setAttribute("aria-hidden", "true");
+    cv.after(f);
+    const g = holo(f);
+    if (!g) f.remove();
+    return { cv: f, g, m: document.createElement("canvas") };
+  });
   function draw() {
     const scale = (card.clientWidth / W) * (window.devicePixelRatio || 1);
     if (!scale) return;
@@ -329,6 +571,28 @@
       const x = cv.getContext("2d");
       x.setTransform(scale, 0, 0, scale, 0, 0);
       (i ? back : front)(x);
+      const f = foils[i];
+      if (!f.g) return;
+      f.cv.width = f.m.width = cv.width;
+      f.cv.height = f.m.height = cv.height;
+      const mx = f.m.getContext("2d");
+      mx.setTransform(scale, 0, 0, scale, 0, 0);
+      A.foil(mx, i);
+      f.g.mask(f.m);
+    });
+    shine();
+  }
+  // the foil lit as the card is turned now, at the next frame
+  let shining = 0;
+  function shine() {
+    if (shining || !foils.some((f) => f.g)) return;
+    shining = requestAnimationFrame(() => {
+      shining = 0;
+      const b = (a + ty) * D, x = tx * D, dist = (1600 * W) / (card.clientWidth || W);
+      foils.forEach((f, i) => {
+        const bb = b + i * Math.PI;
+        if (f.g && Math.cos(bb) > -0.05) f.g.draw(lights(A, x, bb, dist, i));
+      });
     });
   }
 
@@ -381,6 +645,13 @@
       x.fillStyle = "#121214";
       x.fill();
       front(x);
+      // the foil as it catches the light with the card a little turned
+      const f = foilShot(A, 0, s * k, -3 * D, 6 * D);
+      if (f) {
+        x.globalCompositeOperation = "screen";
+        x.drawImage(f, 0, 0, W, H);
+        x.globalCompositeOperation = "source-over";
+      }
       window.__og = o.toDataURL("image/jpeg", 0.92);
     });
   }
@@ -426,6 +697,7 @@
     card.classList.toggle("cc-past", Math.cos(b) < 0);
     ground.style.setProperty("--sx", Math.max(0.05, Math.abs(Math.cos(a * D))).toFixed(3));
     ground.style.setProperty("--lift", Math.abs(Math.sin(a * D)).toFixed(3));
+    shine();
   }
   function pose() {
     const s = Math.sin(a * D);
@@ -497,9 +769,18 @@
       x.setTransform(k, 0, 0, k, 0, 0);
       lay(x, SW, SH, SH * 0.5);
       x.translate(pad, pad);
+      const lit = (side, xr, br) => {
+        const f = foilShot(A, side, k, xr * D, br * D);
+        if (!f) return;
+        x.globalCompositeOperation = "screen";
+        x.drawImage(f, 0, 0, W, H);
+        x.globalCompositeOperation = "source-over";
+      };
       front(x);
+      lit(0, -3, 6);
       x.translate(0, H + gap);
       back(x);
+      lit(1, 3, -6);
       o.toBlob((b) => {
         if (!b) return;
         const a = document.createElement("a");

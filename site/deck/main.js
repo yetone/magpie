@@ -218,14 +218,26 @@ function start(cards, renderer, canvas, MC, bird) {
       t.anisotropy = aniso;
       return t;
     });
+    // which of each side is foil (card.js's foil), for the foil's light
+    const mw = Math.min(w, 1024), mk = mw / a.W;
+    const mask = MC.GLSL ? [0, 1].map((s) => {
+      const cv = document.createElement("canvas");
+      cv.width = mw; cv.height = Math.round((mw * a.H) / a.W);
+      const x = cv.getContext("2d");
+      x.setTransform(mk, 0, 0, mk, 0, 0);
+      a.foil(x, s);
+      const t = new THREE.CanvasTexture(cv);
+      t.anisotropy = aniso;
+      return t;
+    }) : [];
     const was = big.get(i);
-    if (was) { big.delete(i); for (const t of was.tex) t.dispose(); }
-    big.set(i, { w, tex });
+    if (was) { big.delete(i); for (const t of [...was.tex, ...was.mask]) t.dispose(); }
+    big.set(i, { w, tex, mask, a });
     while (big.size > BIG) {
       const [j, o] = big.entries().next().value;
       if (pool.some((m) => m.userData.i === j)) { big.delete(j); big.set(j, o); continue; }
       big.delete(j);
-      for (const t of o.tex) t.dispose();
+      for (const t of [...o.tex, ...o.mask]) t.dispose();
     }
     return true;
   }
@@ -233,9 +245,33 @@ function start(cards, renderer, canvas, MC, bird) {
   plain.deleteAttribute("aCell"); plain.deleteAttribute("aShade");
   const blank = new THREE.DataTexture(new Uint8Array([13, 13, 15, 255]), 1, 1);
   blank.needsUpdate = true;
+  // a full-size card's foil: card.js's light over its face, the eye and
+  // the key light given in that side's own units (as card.js's lights)
+  function foiled(m) {
+    const u = { uFoil: { value: blank }, uEye: { value: new THREE.Vector3() }, uLit: { value: new THREE.Vector3() }, uCa: { value: new THREE.Vector2() }, uCb: { value: new THREE.Vector2() }, uSize: { value: new THREE.Vector2(1000, 631) }, uOn: { value: 0 } };
+    m.userData.foil = u;
+    if (!MC.GLSL) return m;
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, u);
+      s.fragmentShader = s.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform sampler2D uFoil;\nuniform vec3 uEye, uLit;\nuniform vec2 uCa, uCb, uSize;\nuniform float uOn;\n" + MC.GLSL)
+        .replace("#include <tonemapping_fragment>", "#ifdef USE_MAP\nif (uOn > .5) { vec3 fc = foilLight(texture2D(uFoil, vMapUv), vec2(vMapUv.x, 1. - vMapUv.y) * uSize, uEye, uLit, uCa, uCb); gl_FragColor.rgb += fc * fc * diffuse; }\n#endif\n#include <tonemapping_fragment>");
+    };
+    m.customProgramCacheKey = () => "deck-foil";
+    return m;
+  }
+  const inv = new THREE.Matrix4(), eyeV = new THREE.Vector3(), litV = new THREE.Vector3();
+  // where p (world) is to side s of a card with matrix mw, in card units:
+  // from its top left, y down, z out of that side
+  function sideUnits(out, p, s, a) {
+    out.copy(p).applyMatrix4(inv);
+    if (s) out.x = -out.x, out.z = -out.z;
+    const k = a.W / CW;
+    return out.set((out.x + CW / 2) * k, (CH / 2 - out.y) * k, out.z * k);
+  }
   const POOL = 12;
   const pool = Array.from({ length: POOL }, () => {
-    const m = new THREE.Mesh(plain, [faceMat(blank), faceMat(blank), mRim.clone()]);
+    const m = new THREE.Mesh(plain, [foiled(faceMat(blank)), foiled(faceMat(blank)), mRim.clone()]);
     m.material[2].onBeforeCompile = () => {};
     m.material[2].customProgramCacheKey = () => "rim";
     m.matrixAutoUpdate = false;
@@ -623,6 +659,19 @@ function start(cards, renderer, canvas, MC, bird) {
       m.userData.i = i;
       m.matrix.compose(P[i], Q[i], tmpV.setScalar(S[i]));
       m.matrixWorldNeedsUpdate = true;
+      if (got.mask.length) {
+        inv.copy(m.matrix).invert();
+        for (const s of [0, 1]) {
+          const u = m.material[s].userData.foil, a = got.a;
+          u.uFoil.value = got.mask[s];
+          u.uOn.value = 1;
+          sideUnits(u.uEye.value, camera.position, s, a);
+          sideUnits(u.uLit.value, key.position, s, a);
+          u.uCa.value.fromArray(a.SEAL);
+          u.uCb.value.fromArray(a.ROS[s]);
+          u.uSize.value.set(a.W, a.H);
+        }
+      }
       const sh = Math.min(1, SH[i]);
       m.material[0].color.setScalar(sh); m.material[1].color.setScalar(sh);
       m.visible = true;
