@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/proc"
 )
 
 // Pi 0.99 (2026-09-29) has MCP of its own, a built-in extension, builtin:mcp
@@ -74,9 +75,11 @@ func piNative(v string) bool {
 }
 
 // piGlobalRoots are the global node_modules folders where Pi before its
-// own npm folder installed packages (npm install -g), and still finds them.
+// own npm folder installed packages (npm install -g), and still finds them
+// (`npm root -g`, pinpm.go): each Node's here, a version manager's too,
+// then npm's default folders.
 var piGlobalRoots = func() []string {
-	var out []string
+	out := localNpmRoots()
 	h := home()
 	for _, k := range []string{"NPM_CONFIG_PREFIX", "npm_config_prefix"} {
 		if p := os.Getenv(k); p != "" {
@@ -91,27 +94,60 @@ var piGlobalRoots = func() []string {
 		if d := appdir.Getenv("APPDATA"); d != "" {
 			out = append(out, filepath.Join(d, "npm", "node_modules"))
 		}
-		return out
+		return compactRoots(out)
 	}
-	return append(out, filepath.Join(h, ".npm-global", "lib", "node_modules"),
-		"/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules", "/usr/lib/node_modules")
+	return compactRoots(append(out, filepath.Join(h, ".npm-global", "lib", "node_modules"),
+		"/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules", "/usr/lib/node_modules"))
+}
+
+// compactRoots is roots with each folder once, where it comes first.
+func compactRoots(roots []string) []string {
+	var out []string
+	for _, r := range roots {
+		if r != "" && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // wslPiRoots are piGlobalRoots for a Pi in a WSL distro whose home magpie
-// opens at h (\\wsl.localhost\<distro>\home\<user>): the distro's own
-// npm folders, under its root, never this machine's. npm's prefix there is
-// the distro's variable, which isn't read.
+// opens at h (\\wsl.localhost\<distro>\home\<user>): the global folders of
+// the Nodes its version managers keep there (nvm's, fnm's, mise's,
+// asdf's), then the distro's own npm folders, under its root, never this
+// machine's. npm's prefix there is the distro's ~/.npmrc's or its Node's;
+// the distro's variables aren't read.
 func wslPiRoots(h string) []string {
-	out := []string{filepath.Join(h, ".npm-global", "lib", "node_modules")}
 	lh := linuxHome(h)
-	if lh == "" || !strings.HasSuffix(filepath.ToSlash(h), lh) {
-		return out
+	under := lh != "" && strings.HasSuffix(filepath.ToSlash(h), lh)
+	root := ""
+	if under {
+		root = h[:len(h)-len(lh)]
 	}
-	root := h[:len(h)-len(lh)]
+	at := func(p string) string {
+		if !under {
+			return ""
+		}
+		return root + filepath.FromSlash(p)
+	}
+	env := func(k string) string {
+		if k == "HOME" {
+			return lh
+		}
+		return ""
+	}
+	out := npmRootsIn(proc.UnixNodeBins(h), h, false, env, at)
+	if r := npmGlobalRoot("", h, false, env, at); filepath.IsAbs(r) {
+		out = append(out, r)
+	}
+	out = append(out, filepath.Join(h, ".npm-global", "lib", "node_modules"))
+	if !under {
+		return compactRoots(out)
+	}
 	for _, r := range []string{"/usr/local/lib/node_modules", "/usr/lib/node_modules"} {
 		out = append(out, root+filepath.FromSlash(r))
 	}
-	return out
+	return compactRoots(out)
 }
 
 // piPackageName is the package a settings.json packages entry installs, and
