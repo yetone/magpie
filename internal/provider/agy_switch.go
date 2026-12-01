@@ -87,12 +87,19 @@ func agyAccountHome(id string) string {
 type agyStored struct {
 	Token map[string]any `json:"token"`
 	Email string         `json:"id_token_email"`
+	// IDToken names the account where id_token_email isn't kept: agy's
+	// own sign-in and the Antigravity app's hold auth_method, id_token and
+	// token only (AnonymXXX, #8372)
+	IDToken string `json:"id_token"`
 }
 
 func agyParse(raw string) (agyStored, error) {
 	var s agyStored
 	if err := json.Unmarshal([]byte(raw), &s); err != nil || s.Token == nil {
 		return agyStored{}, errors.New("not a sign-in agy stores")
+	}
+	if s.Email == "" {
+		s.Email = claimString(jwtClaims(s.IDToken), "email")
 	}
 	return s, nil
 }
@@ -615,6 +622,9 @@ func agySwapAuth(agent, key, now, was, homeID string) error {
 		}
 	}
 	first := t
+	if ownKey == key {
+		first = o // the picked account became agy's own, its record found as that (#8372)
+	}
 	if o >= 0 && t >= 0 && ownKey != key {
 		ls[o].Home, ls[t].Home = key, ownKey
 	}

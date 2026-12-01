@@ -453,3 +453,51 @@ func TestAgyEnvSignInRefused(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// agyOwnValue is a sign-in as agy and the Antigravity app keep it in the
+// keyring: auth_method, id_token and token, no id_token_email (#8372).
+func agyOwnValue(email, refresh, access string, expiry time.Time) string {
+	claims, _ := json.Marshal(map[string]any{"email": email, "sub": "1"})
+	b, _ := json.Marshal(map[string]any{
+		"token": map[string]any{"access_token": access, "refresh_token": refresh, "expiry": expiry.Format(time.RFC3339Nano),
+			"expires_in": 3599, "token_type": "Bearer"},
+		"auth_method": "consumer",
+		"id_token":    "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(claims) + ".c2ln",
+	})
+	return string(b)
+}
+
+// AnonymXXX (#8372): switching away from a sign-in agy wrote itself,
+// which names its account only in id_token, dropped that account from
+// magpie: its sign-in was moved into the picked one's home, and the
+// entry naming it deleted.
+func TestAgySwitchFromAgysOwnSignInKeepsIt(t *testing.T) {
+	w := agyWorld(t, true)
+	w.kr.value = agyOwnValue("a@x.com", "ra", "acc-a", time.Now().Add(time.Hour))
+	own := w.kr.value
+	if err := SwitchLogin(agyCLIID, "b@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := agyAuthEmails(t); got["agy-cli"] != "b@x.com@" || got["agy-cli#bbbbbb"] != "a@x.com@homeb0001" || len(got) != 2 {
+		t.Fatalf("plugin-auth.json: %v (a@x.com lost)", got)
+	}
+	if sw, err := AgySwitches(); err != nil || len(sw) != 1 || sw[0].From != "a@x.com" {
+		t.Fatalf("the record of switches: %+v, %v", sw, err)
+	}
+	if s, err := agyParse(own); err != nil || s.Email != "a@x.com" {
+		t.Fatalf("agy's own sign-in reads as %+v, %v", s, err)
+	}
+}
+
+// AnonymXXX (#8372): with no own sign-in listed, the picked account goes
+// first, not nobody.
+func TestAgySwitchWithNoOwnSignInListedPutsItFirst(t *testing.T) {
+	agyWorld(t, false)
+	Logins(agyCLIID) // listed, as the page lists them
+	if err := SwitchLogin(agyCLIID, "b@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := agyFirst(t); got != "b@x.com" {
+		t.Fatalf("first is %q after the switch, want b@x.com", got)
+	}
+}
