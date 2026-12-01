@@ -121,7 +121,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const ed = page.locator("#modal .editor");
       await ed.locator(".move button").click();
       await ed.locator(".move-why").waitFor({ state: "visible" });
-      // Model 1 ticked, Model 0 unticked, nothing saved
+      // Model 1 ticked, Model 0 unticked, nothing saved; with one picked
+      // only the picks show till the rest are asked for (9b538a3f3)
+      await ed.locator(".mchips .mchips-rest").click();
       await ed.locator(".mchip", { hasText: "Model 1" }).first().click();
       await ed.locator(".mchip.on", { hasText: "Model 0" }).click();
       await ed.locator(".move button").click();
