@@ -19,7 +19,7 @@ const HOME = "/Users/mem";
 const library = {
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   agents: [{ id: "codex", name: "Codex", icon: "", instructions: `${HOME}/.codex/AGENTS.md` }],
-  instructions: { shared: "", sets: [{ id: "default", name: "", active: true, text: "" }], agents: [] },
+  instructions: { shared: "", sets: [{ id: "default", name: "", on: true, text: "" }], agents: [] },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],
 };
 const at = (d) => `2026-11-0${d}T10:00:00Z`;

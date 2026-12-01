@@ -18,7 +18,7 @@ function library() {
   return {
     dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
     agents: [{ id: "codex", name: "Codex", icon: "", instructions: `${HOME}/.codex/AGENTS.md`, skills: `${HOME}/.codex/skills` }],
-    instructions: { shared: "", sets: [{ id: "default", name: "", active: true, text: "" }], agents: ["codex"] },
+    instructions: { shared: "", sets: [{ id: "default", name: "", on: true, text: "" }], agents: ["codex"] },
     foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],
   };
 }

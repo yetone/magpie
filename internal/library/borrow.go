@@ -155,7 +155,7 @@ func Shared() (*Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &Bundle{NoAgents: none, Instructions: Instructions{Agents: orNone(slices.Sorted(slices.Values(l.Instructions.Agents))), Active: l.Instructions.Active},
+	b := &Bundle{NoAgents: none, Instructions: Instructions{Agents: orNone(slices.Sorted(slices.Values(l.Instructions.Agents))), Active: l.firstOn(), Each: true},
 		Texts: map[string]string{}, MCP: []*Server{}, Skills: []*CarriedSkill{}}
 	for _, s := range l.Instructions.Sets {
 		if strings.HasPrefix(s.ID, borrowedPrefix) { // taken from a magpie: not passed on
@@ -324,8 +324,10 @@ func (l *Library) dropBorrowed(id string, b *Bundle) {
 			continue
 		}
 		if l.hasSet(sid) && sum(l.setName(sid), setText(l.textPath(sid))) == got.Sets[sid] {
-			if sid == l.active() {
-				l.Instructions.Active = ""
+			// the only set on gone, the default one is on, as it was
+			// before each set had a switch
+			if s := l.instrSet(sid); s.On && len(l.onSets()) == 1 {
+				l.setFor(defaultSet).On = true
 			}
 			if l.kept == nil {
 				l.kept = newBackups()
@@ -509,8 +511,8 @@ func Borrow(id, name string, b *Bundle) (*BorrowResult, error) {
 			got.Sets[sid] = sum(label, text)
 		}
 		// the agents read nothing yet: the first set taken is what they read
-		if first != "" && setText(l.sharedPath()) == "" {
-			l.Instructions.Active = first
+		if first != "" && !l.onText() {
+			l.onAlone(first)
 			if len(l.Instructions.Agents) == 0 {
 				to := orNone(b.Instructions.Agents)
 				if b.NoAgents && len(b.Instructions.Agents) == 0 {

@@ -13,7 +13,7 @@ const selector = "#view-library input.lib-memq";
 const library = {
   dir: "/fixture/library", backups: "/fixture/backups", home: "/fixture",
   agents: [{ id: "codex", name: "Codex", icon: "", instructions: "/fixture/.codex/AGENTS.md" }],
-  instructions: { shared: "", sets: [{ id: "default", name: "", active: true, text: "" }], agents: [] },
+  instructions: { shared: "", sets: [{ id: "default", name: "", on: true, text: "" }], agents: [] },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],
 };
 const state = {

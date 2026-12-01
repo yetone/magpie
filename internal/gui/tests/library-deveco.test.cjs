@@ -17,7 +17,7 @@ const library = {
   agents: [{ id: "deveco", name: "DevEco Code", icon: "deveco-color", instructions: `${HOME}/.config/deveco/AGENTS.md` }],
   instructions: {
     shared: "Be brief.",
-    sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+    sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
     agents: [{ agent: "deveco", name: "DevEco Code", icon: "deveco-color", path: `${HOME}/.config/deveco/AGENTS.md`, on: true, extra: "" }],
   },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],

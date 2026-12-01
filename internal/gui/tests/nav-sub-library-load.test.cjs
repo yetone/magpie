@@ -24,7 +24,7 @@ const HOME = "/srv/mg";
 const library = {
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   mcpHub: true, hubPath: "/mcp/magpie/hub/", agents: [],
-  instructions: { agents: [], sets: [{ id: "default", name: "", active: true, text: "Be brief." }] },
+  instructions: { agents: [], sets: [{ id: "default", name: "", on: true, text: "Be brief." }] },
   skills: [], foundSkills: [], projects: [], problems: [], foundServers: [],
   servers: [{ name: "calc", command: "calc", args: [], agents: [] }],
 };

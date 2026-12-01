@@ -1,11 +1,12 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Fate on Discord: a set of instructions was made and written, Claude Code
-// switched on below, and its CLAUDE.md didn't change — the agents read the
-// set in use (the round button), which was the empty Default. The agents'
-// head now says which set they read; an open set not in use has a Switch the
-// agents to this set button, which sends activate with the text typed; and
-// an agent switched on while the set in use is empty says so. Chromium and
-// WebKit, English and Chinese; no backend, the API is faked here.
+// FremontDango on Discord: the shared instructions split into sets, each
+// switched on or off and given to the agents picked, as skills are. Every
+// set has a switch; one on says the agents it is for when not all, and
+// opens to their chips; the agents' head names every set they read. Fate
+// before: a set made and written was read by none, the one on being the
+// empty Default, so an agent switched on while every set it reads is empty
+// says so. Chromium and WebKit, every language, wide and narrow; no
+// backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -14,13 +15,20 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/fate";
-const library = (claudeOn) => ({
+// work: off, or on for the agents given (none: every one switched on)
+const library = (claudeOn, work) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
-  agents: [{ id: "claude", name: "Claude Code", icon: "", instructions: `${HOME}/.claude/CLAUDE.md` }],
+  agents: [
+    { id: "claude", name: "Claude Code", icon: "", instructions: `${HOME}/.claude/CLAUDE.md` },
+    { id: "codex", name: "Codex", icon: "", instructions: `${HOME}/.codex/AGENTS.md` },
+  ],
   instructions: {
     shared: "",
-    sets: [{ id: "default", name: "", active: true, text: "" }, { id: "work", name: "Work", active: false, text: "Company rules." }],
-    agents: [{ agent: "claude", name: "Claude Code", icon: "", path: `${HOME}/.claude/CLAUDE.md`, on: claudeOn, extra: "" }],
+    sets: [{ id: "default", name: "", on: true, text: "" }, { id: "work", name: "Work", text: "Company rules.", ...(work ? { on: true, ...(work.length ? { agents: work } : {}) } : {}) }],
+    agents: [
+      { agent: "claude", name: "Claude Code", icon: "", path: `${HOME}/.claude/CLAUDE.md`, on: claudeOn, extra: "" },
+      { agent: "codex", name: "Codex", icon: "", path: `${HOME}/.codex/AGENTS.md`, on: true, extra: "" },
+    ],
   },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],
 });
@@ -49,12 +57,15 @@ function server(lang, lib, sent) {
 
 const view = "#view-library";
 const words = {
-  en: { reads: "They read Default · Empty", use: "Switch the agents to this set", empty: "Claude Code is on, but it reads Default, which is empty" },
-  zh: { reads: "它们读「默认」 · 空", use: "让 Agent 改用这一套", empty: "Claude Code 已开启，但它读的是「默认」，这一套是空的" },
+  en: { reads: "They read Default · Empty", both: "They read Default, Work", empty: "Claude Code is on, but the sets it reads are empty", off: "No agent reads Work now", remove: "Remove" },
+  zh: { reads: "它们读「默认」 · 空", both: "它们读「默认, Work」", empty: "Claude Code 已开启，但它读的几套都是空的", off: "现在没有 Agent 读「Work」", remove: "移除" },
+  "zh-TW": { reads: "它們讀「預設」 · 空", both: "它們讀「預設, Work」", empty: "Claude Code 已開啟，但它讀的幾套都是空的", off: "現在沒有 Agent 讀「Work」", remove: "移除" },
+  ja: { reads: "デフォルト を読み込み中 · 空", both: "デフォルト, Work を読み込み中", empty: "Claude Code はオンですが、読み込むセットはどれも空です", off: "Work を読み込むエージェントはありません", remove: "削除" },
+  de: { reads: "Sie lesen Standard · Leer", both: "Sie lesen Standard, Work", empty: "Claude Code ist an, aber die Sätze, die er liest, sind leer", off: "Kein Agent liest jetzt Work", remove: "Entfernen" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(engine + ": the Library says which set the agents read, and switches them to another", async (t) => {
+  test(engine + ": each set of instructions is switched on by itself, for the agents picked", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     const errors = [];
@@ -62,45 +73,86 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (errors.length) console.log(errors);
       await browser.close();
     });
-    for (const lang of ["en", "zh"]) {
-      await t.test(lang, async () => {
+    const open = async (lang, width, lib) => {
+      const ctx = await browser.newContext({ viewport: { width, height: 860 }, reducedMotion: "reduce" });
+      await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "instructions"); } catch {} });
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      page.on("pageerror", (e) => errors.push(e.message));
+      const sent = [];
+      await page.route("**/*", server(lang, lib, sent));
+      await page.goto("http://magpie.test/");
+      await page.locator('button[data-view="library"]').click();
+      await page.locator(`${view} .lib-reads`).waitFor();
+      // what the page sent, once the n-th change is answered
+      const posted = async (n) => {
+        for (let i = 0; i < 100 && sent.length < n; i++) await page.waitForTimeout(20);
+        await page.waitForFunction((v) => !document.querySelector(v).hasAttribute("aria-busy"), view);
+        return sent.filter((x) => x.path === "/api/library/instructions/save");
+      };
+      return { ctx, page, posted };
+    };
+    for (const lang of Object.keys(words)) for (const width of [980, 420]) {
+      await t.test(`${lang} at ${width}px`, async () => {
         const w = words[lang];
-        const ctx = await browser.newContext({ viewport: { width: 980, height: 860 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "instructions"); } catch {} });
-        const page = await ctx.newPage();
-        page.setDefaultTimeout(5000);
-        page.setDefaultNavigationTimeout(60000);
-        page.on("pageerror", (e) => errors.push(e.message));
-        const sent = [];
-        await page.route("**/*", server(lang, library(false), sent));
-        await page.goto("http://magpie.test/");
-        await page.locator('button[data-view="library"]').click();
-        const reads = page.locator(`${view} .lib-reads`);
-        await reads.waitFor();
-        assert.equal((await reads.textContent()).trim(), w.reads);
 
-        // the set in use has no button to switch to it; the Work set has
-        await page.locator(`${view} .lib-set`).first().click();
-        await page.locator(`${view} textarea[data-lib="set:default"]`).waitFor();
-        assert.equal(await page.locator(`${view} .lib-use`).count(), 0);
-        await page.locator(`${view} .lib-set`).nth(1).click();
-        const ta = page.locator(`${view} textarea[data-lib="set:work"]`);
-        await ta.waitFor();
-        await ta.fill("Company rules.\nUse tabs.");
-        const use = page.locator(`${view} .lib-use`);
-        assert.equal((await use.textContent()).trim(), w.use);
-        await use.click();
-        await page.waitForTimeout(300);
-        const s = sent.find((x) => x.path === "/api/library/instructions/save");
-        assert(s, "nothing sent");
-        assert.equal(s.body.activate, "work");
-        assert.deepEqual(s.body.texts, { work: "Company rules.\nUse tabs." });
+        // the Default on and empty, Work off: a switch on each, Work's
+        // turned on with the text typed in it
+        {
+          const { ctx, page, posted } = await open(lang, width, library(false));
+          assert.equal((await page.locator(`${view} .lib-reads`).textContent()).trim(), w.reads);
+          const sets = page.locator(`${view} .lib-set`);
+          assert.equal(await sets.nth(0).locator(".lib-switch").getAttribute("aria-checked"), "true");
+          assert.equal(await sets.nth(1).locator(".lib-switch").getAttribute("aria-checked"), "false");
+          assert.equal(await page.locator(`${view} .lib-radio, ${view} .lib-use`).count(), 0, "the old radio is gone");
+          await sets.nth(1).click();
+          const ta = page.locator(`${view} textarea[data-lib="set:work"]`);
+          await ta.fill("Company rules.\nUse tabs.");
+          // off, a set has no chips of agents
+          assert.equal(await page.locator(`${view} .lib-setagents`).count(), 0);
+          await sets.nth(1).locator(".lib-switch").click();
+          const s = await posted(1);
+          assert.equal(s.length, 1, "nothing sent");
+          assert.deepEqual(s[0].body, { setsOn: { work: true }, texts: { work: "Company rules.\nUse tabs." } });
 
-        // Claude Code switched on while the set in use is empty says so
-        const sw = page.locator(`${view} button.lib-switch`).first();
-        await sw.click();
-        await page.waitForFunction((x) => document.querySelector("#status").textContent.includes(x), w.empty);
-        await ctx.close();
+          // Claude Code switched on while every set it reads is empty says so
+          const sw = page.locator(`${view} .lib-list:not(.lib-sets) button.lib-switch`).first();
+          await sw.click();
+          await page.waitForFunction((x) => document.querySelector("#status").textContent.includes(x), w.empty);
+          await ctx.close();
+        }
+
+        // both on, Work for Codex alone: the head names both, Work's row
+        // names Codex, and its chips add Claude Code or switch it off
+        {
+          const { ctx, page, posted } = await open(lang, width, library(true, ["codex"]));
+          assert.equal((await page.locator(`${view} .lib-reads`).textContent()).trim(), w.both);
+          const work = page.locator(`${view} .lib-set`).nth(1);
+          assert.equal((await work.locator(".lib-tag.lib-setfor").textContent()).trim(), "Codex");
+          assert.equal(await page.locator(`${view} .lib-set`).nth(0).locator(".lib-setfor").count(), 0, "a set for every agent names none");
+          await work.click();
+          const chips = page.locator(`${view} .lib-setagents .lib-ag`);
+          await chips.first().waitFor();
+          assert.deepEqual(await chips.evaluateAll((cs) => cs.map((c) => c.dataset.agent + ":" + c.getAttribute("aria-pressed"))), ["claude:false", "codex:true"]);
+          // the row stays within the page at every width
+          const box = await page.locator(`${view} .lib-setagents`).boundingBox();
+          assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `chips row out of the page: ${JSON.stringify(box)}`);
+          await chips.nth(0).click();
+          let s = await posted(1);
+          assert.deepEqual(s[0].body, { setAgents: { work: ["codex", "claude"] } });
+          // the answer is the same library: Codex alone lit again, and
+          // taking it away switches Work off
+          await page.locator(`${view} .lib-setagents .lib-ag[data-agent="codex"][aria-pressed="true"]`).waitFor();
+          await page.locator(`${view} .lib-setagents .lib-ag[data-agent="codex"]`).click();
+          s = await posted(2);
+          assert.deepEqual(s[1].body, { setsOn: { work: false } });
+          await page.waitForFunction((x) => document.querySelector("#status").textContent.includes(x), w.off);
+          // a set on can be removed
+          const rm = page.locator(`${view} .lib-detail .lib-acts button`, { hasText: w.remove }).first();
+          assert.equal(await rm.isDisabled(), false);
+          await ctx.close();
+        }
       });
     }
     assert.deepEqual(errors, []);

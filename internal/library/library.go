@@ -144,15 +144,23 @@ type Library struct {
 	olds map[string]map[string][]string
 }
 
-// Instructions are one shared text, and for each agent whether it gets it
-// and what it gets besides (kept in files beside library.json). The shared
-// text is one of several sets kept to switch between (#106), the one on.
+// Instructions are the shared texts, and for each agent whether it gets
+// them and what it gets besides (kept in files beside library.json). The
+// shared texts are sets (#106), each switched on or off and given to all
+// the agents or some of them; an agent gets those on for it, in order.
 type Instructions struct {
 	Agents []string `json:"agents"` // the agents the shared text is written to
-	// Sets are the named texts to pick the shared one from; with none kept
-	// there is the one magpie always had, "default"
-	Sets   []InstrSet `json:"sets,omitempty"`
-	Active string     `json:"active,omitempty"` // the set agents get; "" is "default"
+	// Sets are the named texts; with none kept there is the one magpie
+	// always had, "default"
+	Sets []InstrSet `json:"sets,omitempty"`
+	// Active was the one set the agents got before each set had a switch
+	// of its own (Each). It is still written, the first set on, for a
+	// magpie from before to read; "" is "default".
+	Active string `json:"active,omitempty"`
+	// Each says the sets' own switches (InstrSet.On) are what is on. A
+	// library or bundle without it is from before them, and its Active
+	// set is the one on (each).
+	Each bool `json:"each,omitempty"`
 	// NoMemory leaves memory's digest (memory.Digest) out of what the
 	// agents are written; by default it follows the shared text
 	NoMemory bool `json:"noMemory,omitempty"`
@@ -166,6 +174,12 @@ type InstrSet struct {
 	// read each time and written when the set is saved: one shared file
 	// such as ~/.agents/AGENTS.md, kept by hand or by another tool.
 	File string `json:"file,omitempty"`
+	// On is whether the agents get it; Agents, the ones of the agents
+	// switched on that do, none being every one (FremontDango on Discord:
+	// instructions in parts, each with its switch and its agents, as
+	// skills are).
+	On     bool     `json:"on,omitempty"`
+	Agents []string `json:"agents,omitempty"`
 }
 
 // Applied is what magpie last wrote into one agent.
@@ -288,6 +302,8 @@ func load() (*Library, error) {
 	if l.Applied == nil {
 		l.Applied = map[string]*Applied{}
 	}
+	// the set on before each had a switch of its own (instructions.go)
+	l.Instructions.each()
 	l.heal()           // magpie's own servers run this computer's magpie (self_here.go)
 	l.carryTwin()      // Claude Magpie keeps what it was given as Claude Desktop (desktop_twin.go)
 	l.healPluginRefs() // a plugin's parts that still name its variables (plugin_env.go)
@@ -350,6 +366,7 @@ func (l *Library) save() error {
 	}
 	sort.Slice(l.Away, func(i, j int) bool { return l.Away[i].Name < l.Away[j].Name })
 	l.Instructions.Agents = orNone(l.Instructions.Agents)
+	l.Instructions.Active = l.firstOn() // for a magpie from before Each
 	l.leaveUsersOut()
 	b, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {

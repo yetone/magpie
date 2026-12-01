@@ -27,7 +27,7 @@ const library = () => ({
   agents: ids.map((id) => ({ id, name: named(id), icon: "", instructions: `${HOME}/.${id}/AGENTS.md` })),
   instructions: {
     shared: "",
-    sets: [{ id: "default", name: "", active: true, text: lines(60, "rule") }],
+    sets: [{ id: "default", name: "", on: true, text: lines(60, "rule") }],
     agents: ids.map((id) => ({ agent: id, name: named(id), icon: "", path: `${HOME}/.${id}/AGENTS.md`, on: true, extra: id === "cline" ? lines(10, "note") : "" })),
   },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],

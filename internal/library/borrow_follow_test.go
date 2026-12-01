@@ -146,7 +146,7 @@ func TestBorrowedFollowsTheRemote(t *testing.T) {
 	if !strings.Contains(borrowedText(t, "notes"), "Notes, kept short") {
 		t.Fatalf("the remote's edited skill a minute later: %q", borrowedText(t, "notes"))
 	}
-	if l := mustLoad(t); l.active() == work && setText(l.sharedPath()) != "Reply in French." {
+	if l := mustLoad(t); l.sharedSet() == work && setText(l.sharedPath()) != "Reply in French." {
 		t.Fatalf("the agents read %q", setText(l.sharedPath()))
 	}
 

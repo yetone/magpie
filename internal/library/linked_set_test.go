@@ -25,7 +25,7 @@ func TestLinkedSet(t *testing.T) {
 		t.Fatalf("codex didn't get the linked file's text (an empty set on gives way to a new one):\n%s", s)
 	}
 	iv, _ := ReadInstructions()
-	if len(iv.Sets) != 2 || iv.Sets[1].File != shared || iv.Sets[1].Text != "Shared rules." || !iv.Sets[1].Active {
+	if len(iv.Sets) != 2 || iv.Sets[1].File != shared || iv.Sets[1].Text != "Shared rules." || !iv.Sets[1].On {
 		t.Errorf("view: %+v", iv.Sets)
 	}
 	if _, err := os.Stat(setPath("agents")); !os.IsNotExist(err) {

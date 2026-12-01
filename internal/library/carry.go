@@ -133,11 +133,13 @@ func Collect() (*Bundle, error) {
 	}
 	b := &Bundle{Instructions: l.Instructions, Texts: map[string]string{}, Extra: extras(), MCP: []*Server{}, Skills: []*CarriedSkill{}, Icons: l.Icons}
 	b.Instructions.Agents = orNone(b.Instructions.Agents)
+	b.Instructions.Active = l.firstOn()
 	// a set's own file is this computer's: its text goes, where it is
 	// doesn't
 	b.Instructions.Sets = slices.Clone(b.Instructions.Sets)
 	for i := range b.Instructions.Sets {
 		b.Instructions.Sets[i].File = ""
+		b.Instructions.Sets[i].Agents = slices.Clone(b.Instructions.Sets[i].Agents)
 	}
 	for _, s := range l.sets() {
 		if text := setText(l.textPath(s.ID)); text != "" {
@@ -824,7 +826,13 @@ func Put(b *Bundle) (*Result, error) {
 			}
 		}
 		l.Instructions = Instructions{Agents: slices.Sorted(slices.Values(orNone(b.Instructions.Agents))),
-			Sets: slices.Clone(b.Instructions.Sets), Active: b.Instructions.Active}
+			Sets: slices.Clone(b.Instructions.Sets), Active: b.Instructions.Active, Each: b.Instructions.Each}
+		for i := range l.Instructions.Sets {
+			l.Instructions.Sets[i].Agents = slices.Clone(l.Instructions.Sets[i].Agents)
+		}
+		// a bundle from a magpie before each set had a switch: its Active
+		// set is the one on, for every agent, as it was there
+		l.Instructions.each()
 		for i := range l.Instructions.Sets {
 			s := &l.Instructions.Sets[i]
 			s.File = files[s.ID]

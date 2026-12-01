@@ -26,7 +26,7 @@ const fixture = (st) => ({
   agents: st.gateway ? [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json`, instructions: `${HOME}/.claude/CLAUDE.md` }] : [],
   instructions: {
     agents: st.gateway ? [{ agent: "claude", name: "Claude Code", on: false, file: `${HOME}/.claude/CLAUDE.md` }] : [],
-    sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+    sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
   },
   skills: [{ name: "pdf", description: "PDFs", kind: "github", agents: [], source: "https://github.com/owner/repo/tree/main/pdf" }],
   foundSkills: st.gateway ? [{ name: "agent-own", description: "Own", agents: ["claude"] }] : [],

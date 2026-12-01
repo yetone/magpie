@@ -2,6 +2,7 @@ package library
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,11 @@ type SetupInstructions struct {
 	Shared string            `json:"shared,omitempty"`
 	Agents []string          `json:"agents"`
 	Extra  map[string]string `json:"extra,omitempty"`
+	// On are the sets switched on, each with the agents it is for (none
+	// is every one), when Each; a setup without Each is from before the
+	// sets had switches, and Set is the one on.
+	Each bool                `json:"each,omitempty"`
+	On   map[string][]string `json:"on,omitempty"`
 }
 
 // Empty reports whether the library had nothing in it when s was taken.
@@ -112,6 +118,34 @@ func extras() map[string]string {
 	return out
 }
 
+// setsOn are the sets switched on, each with the agents it is for.
+func (l *Library) setsOn() map[string][]string {
+	out := map[string][]string{}
+	for _, s := range l.onSets() {
+		out[s.ID] = orNone(slices.Sorted(slices.Values(s.Agents)))
+	}
+	return out
+}
+
+// on is the sets s has on that l still keeps, with their agents, as
+// setsOn has them; nil when the set s has on (from before Each) is kept
+// no longer, which Restore leaves as it is.
+func (s SetupInstructions) on(l *Library) map[string][]string {
+	if !s.Each {
+		if !l.hasSet(s.Set) {
+			return nil
+		}
+		return map[string][]string{s.Set: {}}
+	}
+	out := map[string][]string{}
+	for id, agents := range s.On {
+		if l.hasSet(id) {
+			out[id] = orNone(slices.Sorted(slices.Values(agents)))
+		}
+	}
+	return out
+}
+
 // Snapshot is the library's setup as it is now.
 func Snapshot() (*Setup, error) {
 	mu.Lock()
@@ -121,7 +155,7 @@ func Snapshot() (*Setup, error) {
 		return nil, err
 	}
 	s := &Setup{
-		Instructions: SetupInstructions{Set: l.active(), Shared: setText(l.sharedPath()), Agents: slices.Clone(l.Instructions.Agents), Extra: extras()},
+		Instructions: SetupInstructions{Set: l.sharedSet(), Shared: setText(l.sharedPath()), Agents: slices.Clone(l.Instructions.Agents), Extra: extras(), Each: true, On: l.setsOn()},
 		MCP:          map[string][]string{},
 		Skills:       map[string][]string{},
 	}
@@ -151,7 +185,7 @@ func Holds(s *Setup) bool {
 	if err != nil {
 		return false
 	}
-	if l.hasSet(s.Instructions.Set) && l.active() != s.Instructions.Set {
+	if !maps.EqualFunc(l.setsOn(), s.Instructions.on(l), slices.Equal) {
 		return false
 	}
 	if setText(l.sharedPath()) != strings.TrimSpace(s.Instructions.Shared) {
@@ -201,8 +235,14 @@ func Restore(s *Setup) (*Result, error) {
 		l.kept = b
 		// the text as it is, then as s has it: a file that changes is kept first
 		// the set s was taken on, if it is still kept, gets its text back
-		if l.hasSet(s.Instructions.Set) {
-			l.Instructions.Active = s.Instructions.Set
+		if on := s.Instructions.on(l); on != nil {
+			for _, x := range l.sets() {
+				agents, ok := on[x.ID]
+				if x.On != ok || ok && !slices.Equal(x.Agents, agents) {
+					y := l.setFor(x.ID)
+					y.On, y.Agents = ok, slices.Clone(agents)
+				}
+			}
 		}
 		texts := map[string]string{l.sharedPath(): s.Instructions.Shared}
 		for id := range extras() {

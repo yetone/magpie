@@ -23,7 +23,7 @@ const words = {
 function serve(lang, state, posts) {
   const view = () => ({
     agents, home: "/fixture", dir: "/fixture/library", backups: "/fixture/backups",
-    instructions: { shared: "Rules", sets: [{ id: "default", name: "", active: true, text: "Rules" }], agents: agents.map((a) => ({ agent: a.id, name: a.name, icon: a.icon, path: a.instructions, on: true, extra: "" })) },
+    instructions: { shared: "Rules", sets: [{ id: "default", name: "", on: true, text: "Rules" }], agents: agents.map((a) => ({ agent: a.id, name: a.name, icon: a.icon, path: a.instructions, on: true, extra: "" })) },
     servers: state.servers, foundServers: [], skills: [], foundSkills: [], projects: [],
     ...(state.problems.length ? { problems: state.problems } : {}),
   });

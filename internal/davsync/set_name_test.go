@@ -62,7 +62,7 @@ func TestSyncSetNamedWithASpace(t *testing.T) {
 	for _, s := range v.Sets {
 		if s.ID == "deepseek v3" {
 			found = true
-			if s.Name != "deepseek v3" || s.Text != "Use DeepSeek V3." || !s.Active {
+			if s.Name != "deepseek v3" || s.Text != "Use DeepSeek V3." || !s.On {
 				t.Errorf("b's deepseek v3: %+v", s)
 			}
 		}

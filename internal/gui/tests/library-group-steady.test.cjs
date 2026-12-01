@@ -35,7 +35,7 @@ function library() {
     agents: ids.map((id, i) => agent(id, AGENTS[i], { projectSkills: `.${id}/skills`, projectMCP: `.${id}/mcp.json`, subagents: `${HOME}/.${id}/agents`, projectSubagents: `.${id}/agents` })),
     instructions: {
       shared: "Be brief.",
-      sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+      sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
       agents: ids.map((id, i) => ({ agent: id, name: AGENTS[i], icon: "", path: `${HOME}/.${id}/AGENTS.md`, on: true, extra: "" })),
     },
     foundServers: [], foundSkills: [], problems: [],

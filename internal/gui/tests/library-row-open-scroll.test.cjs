@@ -23,7 +23,7 @@ const library = (lines) => ({
   agents: ids.map((id) => ({ id, name: named(id), icon: "", instructions: `${HOME}/.${id}/AGENTS.md` })),
   instructions: {
     shared: "",
-    sets: [{ id: "default", name: "", active: true, text: Array.from({ length: lines }, (_, i) => `- rule ${i + 1}: keep it short`).join("\n") }],
+    sets: [{ id: "default", name: "", on: true, text: Array.from({ length: lines }, (_, i) => `- rule ${i + 1}: keep it short`).join("\n") }],
     agents: ids.map((id) => ({ agent: id, name: named(id), icon: "", path: `${HOME}/.${id}/AGENTS.md`, on: true, extra: "" })),
   },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],

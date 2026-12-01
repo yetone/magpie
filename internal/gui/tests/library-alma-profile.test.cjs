@@ -17,7 +17,7 @@ const library = {
   agents: [{ id: "alma", name: "Alma", icon: "alma", instructions: `${HOME}/.config/alma/USER.md` }],
   instructions: {
     shared: "Be brief.",
-    sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+    sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
     agents: [{ agent: "alma", name: "Alma", icon: "alma", path: `${HOME}/.config/alma/USER.md`, on: true, extra: "", own: 6, profile: true }],
   },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],

@@ -22,7 +22,7 @@ const servers = (on) => [{ name: "notes", transport: "stdio", command: "uvx", ar
 const whole = (st) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   agents, servers: servers(st.on), foundServers: [], projects: [], plugins: [], problems: [],
-  instructions: { shared: "Be brief.", sets: [{ id: "default", name: "", active: true, text: "Be brief." }], agents: [] },
+  instructions: { shared: "Be brief.", sets: [{ id: "default", name: "", on: true, text: "Be brief." }], agents: [] },
   skills: st.skills.map((name) => ({ name, kind: "folder", description: "d", source: `${HOME}/src/${name}`, agents: ["claude"] })),
   foundSkills: [],
 });

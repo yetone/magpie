@@ -114,8 +114,8 @@ func TestBorrowRemoteLibrary(t *testing.T) {
 	if !l.hasSet(sid) || !l.hasSet(setID("office", "default")) {
 		t.Fatalf("sets %+v", l.Instructions.Sets)
 	}
-	if l.active() != setID("office", "default") && l.active() != sid {
-		t.Fatalf("active %q", l.active())
+	if l.sharedSet() != setID("office", "default") && l.sharedSet() != sid {
+		t.Fatalf("active %q", l.sharedSet())
 	}
 	if setText(l.textPath(sid)) != "Reply in the user's language." {
 		t.Fatalf("text %q", setText(l.textPath(sid)))

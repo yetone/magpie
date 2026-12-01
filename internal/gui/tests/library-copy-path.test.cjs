@@ -27,7 +27,7 @@ const library = {
   ],
   instructions: {
     shared: "Be brief.",
-    sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+    sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
     agents: [
       { agent: "claude", name: "Claude Code", icon: "claude", path: CC, on: true, extra: "", own: 0 },
       { agent: "codex", name: "Codex", icon: "codex", path: CX, on: false, extra: "", own: 0 },

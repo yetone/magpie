@@ -66,8 +66,8 @@ func TestSyncedSetIDsComeIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.active() != "deepseek v3" || setText(l.sharedPath()) != "Use DeepSeek V3." {
-		t.Errorf("the set on is %q, reading %q", l.active(), setText(l.sharedPath()))
+	if l.sharedSet() != "deepseek v3" || setText(l.sharedPath()) != "Use DeepSeek V3." {
+		t.Errorf("the set on is %q, reading %q", l.sharedSet(), setText(l.sharedPath()))
 	}
 	if got := readText(filepath.Join(Dir(), "instruction-sets", "deepseek v3.md")); got != "Use DeepSeek V3." {
 		t.Errorf("deepseek v3's file: %q", got)

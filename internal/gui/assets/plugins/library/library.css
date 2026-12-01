@@ -298,14 +298,11 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 :root[data-theme="dark"] .lib-switch.on i { background: var(--bg); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lib-switch.on i { background: var(--bg); } }
 
-/* the sets of shared instructions: a radio picks the one the agents read */
+/* the sets of shared instructions, each switched on or off */
 .lib-sets .lib-cardhead { padding-bottom: 8px; }
-.lib-radio { flex: none; width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--faint); display: grid; place-items: center; transition: border-color .14s; }
-.lib-radio:hover { border-color: var(--fg-2); }
-.lib-radio.on { border-color: var(--mark); }
-.lib-radio.on::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--mark); }
 .lib-set.on .name { font-weight: 600; }
-.lib-sets .lib-detail { padding-left: 40px; }
+.lib-sets .lib-detail { padding-left: 11px; }
+.lib-setagents { padding: 0; min-height: 0; }
 .lib-sets > .lib-cardhead + .row, .lib-sets .lib-detail + .row, .lib-sets .lib-detail + .lib-setadd, .lib-sets .row + .lib-setadd { border-top: 1px solid var(--line-2); }
 .lib-setadd { padding: 8px 10px 10px; }
 input.lib-setname { height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); font-size: 12.5px; outline: none; max-width: 280px; transition: border-color .12s, box-shadow .12s; }

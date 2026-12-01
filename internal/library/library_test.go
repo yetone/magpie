@@ -1248,8 +1248,9 @@ command = "/Applications/Codex.app/Contents/Resources/SkyComputerUseClient"
 	}
 }
 
-// TestInstructionSets: several sets are kept, one is on, and the agents
-// read that one; switching rewrites their files (#106).
+// TestInstructionSets: several sets are kept, Activate switches one on
+// alone, and the agents read that one; switching rewrites their files
+// (#106).
 func TestInstructionSets(t *testing.T) {
 	h := sandbox(t)
 	cx := filepath.Join(h, ".codex/AGENTS.md")
@@ -1265,11 +1266,8 @@ func TestInstructionSets(t *testing.T) {
 		t.Errorf("after switching:\n%s", s)
 	}
 	iv, _ := ReadInstructions()
-	if iv.Shared != work || len(iv.Sets) != 2 || iv.Sets[0].Text != first || !iv.Sets[1].Active || iv.Sets[1].Name != "Work" {
+	if iv.Shared != work || len(iv.Sets) != 2 || iv.Sets[0].Text != first || !iv.Sets[1].On || iv.Sets[1].Name != "Work" {
 		t.Errorf("view: %+v", iv)
-	}
-	if _, err := SaveInstructions(InstructionsChange{Remove: "work"}); err == nil {
-		t.Error("the set on was removed")
 	}
 	// the page's text is the set on's; a profile taken now switches back to it
 	snap, _ := Snapshot()
@@ -1284,7 +1282,7 @@ func TestInstructionSets(t *testing.T) {
 	ok(t)(SaveInstructions(InstructionsChange{Activate: "default"}))
 	ok(t)(SaveInstructions(InstructionsChange{Remove: "work"}))
 	iv, _ = ReadInstructions()
-	if len(iv.Sets) != 1 || iv.Sets[0].Name != "Home" || !iv.Sets[0].Active {
+	if len(iv.Sets) != 1 || iv.Sets[0].Name != "Home" || !iv.Sets[0].On {
 		t.Errorf("after removing: %+v", iv.Sets)
 	}
 	if _, err := os.Stat(setPath("work")); !os.IsNotExist(err) {

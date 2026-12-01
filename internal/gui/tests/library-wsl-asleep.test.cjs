@@ -36,7 +36,7 @@ const lib = (servers, instructions = { agents: [] }) => ({
 // the Instructions page's rows: Claude Code here, Codex in the stopped
 // distro at the file magpie last saw, and Pi on there, its file never seen
 const instr = (on) => ({
-  shared: "Be brief.", sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+  shared: "Be brief.", sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
   agents: [
     { agent: "claude", name: "Claude Code", icon: "", path: `${HOME}/.claude/CLAUDE.md`, on: on.includes("claude"), extra: "" },
     { agent: CX, name: "Codex · WSL " + D, icon: "", path: "\\\\wsl.localhost\\" + D + "\\home\\me\\.codex\\AGENTS.md", on: on.includes(CX), extra: "", asleep: D },

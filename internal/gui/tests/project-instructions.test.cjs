@@ -26,7 +26,7 @@ const lib = (pr) => ({
   ],
   instructions: {
     shared: "Be brief.",
-    sets: [{ id: "default", name: "", text: "Be brief.", active: true }],
+    sets: [{ id: "default", name: "", text: "Be brief.", on: true }],
     agents: [
       { agent: "claude", name: "Claude Code", icon: "", path: `${HOME}/.claude/CLAUDE.md`, on: true, extra: "", own: 0 },
       { agent: "codex", name: "Codex", icon: "", path: `${HOME}/.codex/AGENTS.md`, on: false, extra: "", own: 0 },

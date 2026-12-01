@@ -19,7 +19,7 @@ const library = {
   agents: [{ id: "pi", name: "Pi", icon: "pi", instructions: PI }, { id: "cindy", name: "Cindy", icon: "cindy", instructions: PI }],
   instructions: {
     shared: "Be brief.",
-    sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+    sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
     agents: [
       { agent: "pi", name: "Pi", icon: "pi", path: PI, on: false, extra: "", own: 0 },
       { agent: "cindy", name: "Cindy", icon: "cindy", path: PI, on: true, extra: "", own: 0, override: `${HOME}/.pi/agent/AGENTS.override.md` },

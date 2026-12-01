@@ -16,7 +16,7 @@ const library = {
   agents: [{ id: "cursor", name: "Cursor", icon: "cursor", instructions: `${HOME}/.cursor/rules/magpie.mdc` }],
   instructions: {
     shared: "Be brief.",
-    sets: [{ id: "default", name: "", active: true, text: "Be brief." }],
+    sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
     agents: [{ agent: "cursor", name: "Cursor", icon: "cursor", path: `${HOME}/.cursor/rules/magpie.mdc`, on: true, extra: "" }],
   },
   foundServers: [], projects: [], foundSkills: [], skills: [], servers: [],
