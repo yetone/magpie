@@ -25,6 +25,10 @@ import (
 // what the user has there, and nothing is written over it.
 func instrRead(t *Target) ([]byte, error) {
 	raw, err := edit.Read(t.Instructions)
+	if err == nil && t.Front != "" {
+		_, body := cutFront(string(raw))
+		return []byte(body), nil
+	}
 	if err != nil || t.Field == "" {
 		return raw, err
 	}
@@ -60,6 +64,9 @@ func instrSave(t *Target, next string) error {
 		if next == "" {
 			return edit.Remove(t.Instructions)
 		}
+		if t.Front != "" {
+			next = frontFor(t) + next
+		}
 		return edit.WriteAtomic(t.Instructions, []byte(next))
 	}
 	if next = strings.TrimSpace(next); next != "" {
@@ -89,4 +96,44 @@ func instrEmpty(t *Target) error {
 		return edit.WriteAtomic(t.Instructions, nil)
 	}
 	return instrSave(t, "")
+}
+
+// cursorFront makes Cursor read magpie's rule file in every conversation,
+// as its own User Rules are: alwaysApply, with the description its rules
+// have (cursor.com/docs/context/rules: .mdc front matter of description,
+// globs and alwaysApply; a .cursor/rules file without it is applied only
+// when asked for).
+const cursorFront = "---\ndescription: Shared instructions, written by magpie from its Library\nalwaysApply: true\n---\n"
+
+// cutFront is a rule file's front matter, its closing line included, and
+// the text after it; no front matter is "" and the whole file.
+func cutFront(file string) (front, body string) {
+	f := strings.ReplaceAll(file, "\r\n", "\n")
+	rest, ok := strings.CutPrefix(f, "---\n")
+	if !ok {
+		return "", f
+	}
+	if after, ok := strings.CutPrefix(rest, "---\n"); ok {
+		return "---\n---\n", after // empty front matter
+	}
+	if i := strings.Index(rest, "\n---\n"); i >= 0 {
+		return f[:4+i+5], rest[i+5:]
+	}
+	if rest == "---" || strings.HasSuffix(rest, "\n---") {
+		return f + "\n", "" // front matter alone, with no line after it
+	}
+	return "", f
+}
+
+// frontFor is the front matter t's file is written with: what it has
+// already, edited there by the user (alwaysApply turned off, globs added),
+// else the agent's.
+func frontFor(t *Target) string {
+	raw, err := edit.Read(t.Instructions)
+	if err == nil {
+		if front, _ := cutFront(string(raw)); front != "" {
+			return front
+		}
+	}
+	return t.Front
 }

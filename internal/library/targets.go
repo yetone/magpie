@@ -32,7 +32,12 @@ type Target struct {
 	// Field, when it is set, says the instructions are not the file itself
 	// but the string at this key path of the JSON file Instructions names
 	// (WorkBuddy's personalization.customPrompt): instr_field.go.
-	Field  string
+	Field string
+	// Front, when it is set, is the front matter the agent needs at the
+	// top of the instructions file before it reads the text after it as
+	// instructions (Cursor's rule file: cursorFront); a file that has its
+	// own keeps it.
+	Front  string
 	MCP    *mcpFile
 	Skills string // the folder the agent finds skills in
 	// SkillsAlso are agents whose skills this one reads as well, as
@@ -320,7 +325,19 @@ func targetOf(a *agent.Agent) *Target {
 		// Goose finds skills in ~/.agents/skills first, its docs say
 		t.Skills = sharedSkillsDir()
 	case "cursor":
+		// Cursor keeps the user's own rules in its settings (Customize ›
+		// Rules), in no file. Its agent, the CLI's and the editor's alike
+		// (loadRulesFromDirAndAncestors in cursor-agent 2026.11.05 and
+		// Cursor 3.12.6's agent-exec), reads .cursor/rules/**/*.mdc in the
+		// project and in every folder above it, the home folder too, so an
+		// always-applied rule in ~/.cursor/rules reaches every project in
+		// the home folder, and none outside it (WaiooT on X; a real
+		// cursor-agent run in a sandbox HOME sent it for ~/proj and not
+		// for /other/proj). magpie's is a file of its own there: the
+		// user's rules beside it are never opened.
 		d := filepath.Join(h, ".cursor")
+		t.Instructions = filepath.Join(d, "rules", "magpie.mdc")
+		t.Front = cursorFront
 		t.MCP = &mcpFile{Path: filepath.Join(d, "mcp.json"), Format: fmtCursor}
 		t.Skills = filepath.Join(d, "skills")
 	case "copilot":
@@ -1407,7 +1424,7 @@ func readsWith(ts []*Target) {
 // whether any place is left.
 func (t *Target) open() bool {
 	if t.Instructions != "" && agent.Taken(filepath.Dir(t.Instructions)) {
-		t.Instructions, t.Override, t.Note, t.Profile, t.Identity = "", "", "", false, false
+		t.Instructions, t.Override, t.Note, t.Front, t.Profile, t.Identity = "", "", "", "", false, false
 	}
 	if t.MCP != nil && slices.ContainsFunc(t.MCP.files(), func(p string) bool { return agent.Taken(filepath.Dir(p)) }) {
 		t.MCP, t.MCPVia = nil, ""

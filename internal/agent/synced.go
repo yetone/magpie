@@ -34,8 +34,9 @@ var (
 	// Claude Code a Claude Code row (KorwinTeo on X)
 	claudeSynced     = []string{"CLAUDE.md", "agents/", "commands/", "rules/", "RTK.md"}
 	claudeSyncedKeys = map[string][]string{"settings.json": {"hooks", "permissions", "env", "enabledPlugins", "extraKnownMarketplaces", "autoCompactWindow", "modelSettings"}}
-	// ~/.cursor: mcp.json, hooks.json, agents/
-	cursorSynced = []string{"mcp.json", "hooks.json", "agents/"}
+	// ~/.cursor: mcp.json, hooks.json, agents/, and rules/, which holds
+	// the instructions' rule file (magpie.mdc)
+	cursorSynced = []string{"mcp.json", "hooks.json", "agents/", "rules/"}
 	// ~/.copilot: copilot-instructions.md, mcp-config.json, agents/,
 	// rtk's hooks/
 	copilotSynced = []string{"copilot-instructions.md", "mcp-config.json", "agents/", "hooks/"}

@@ -26,7 +26,8 @@ import (
 //
 // A rule with paths isn't written for Cline, which would read it in every
 // conversation: the page says why. Cursor keeps its user rules in its own
-// settings (only a project has .cursor/rules), Codex's rules are command
+// settings (~/.cursor/rules reaches only projects in the home folder, and
+// holds the instructions' magpie.mdc: targets.go), Codex's rules are command
 // policies and Droid's command permissions, and Gemini CLI, Qwen Code and
 // OpenCode read no folder of rules: none of them is listed. What magpie
 // wrote is recorded file by file with its hash (Applied.Rules), as
