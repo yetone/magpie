@@ -1024,6 +1024,12 @@ cause:
   a test red on the old code, for three days with no owner. It went red
   on ubuntu CI at 296a9292c and was landed unchanged in 855b97a40. A
   patch on an open red issue is reviewed in the tick it is posted.
+- 12-01: again. #5267 (testenv's first runs never ending on a loaded
+  Mac) got "Not taking it" and two "seen again" comments over 12 days,
+  in five packages. On 12-01 macOS CI's share 1 hit its 45-minute cap
+  at 0d78451cb, a comment-only commit. 6da24041b bounded the waits the
+  same day. A wait that only saves time (a warm-up, a cache fill) has
+  a deadline from its first commit.
   - One test's subtests were filed three times: #2169, #2711 and #2737
     are all TestTranslatedStreamKeepsClientAlive. Search the test's name
     before filing, and file per test.
