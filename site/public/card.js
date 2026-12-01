@@ -325,27 +325,13 @@
   ]).then(() => { draw(); card.dataset.ready = "1"; });
 
   // the ground the card lies on in a picture of it, the link preview's and
-  // the saved one alike: dark graphite with the card's guilloché cut large
-  // into it. Fewer, heavier rings than the card's own, so the pattern still
-  // reads when a feed shows the preview 500px wide. a is the lines'
-  // strength: a page shown at its own size takes less
-  function lay(x, w, h, r, cx = w * 0.5, cy = h * 0.5, a = 0.075) {
-    x.fillStyle = "#1c1c1e";
+  // the saved one alike: dark graphite with the card's own guilloché cut
+  // large into it, so the card sits in its pattern instead of on a bare
+  // colour
+  function lay(x, w, h, r, cx = w * 0.5, cy = h * 0.5) {
+    x.fillStyle = "#1e1e24";
     x.fillRect(0, 0, w, h);
-    const rand = seeded(c.id + "/og"), rings = 16;
-    const petals = 7 + Math.floor(rand() * 7), turn = rand() * Math.PI * 2, depth = 0.07 + rand() * 0.05;
-    x.lineWidth = 1.1;
-    x.strokeStyle = `rgba(255,255,255,${a})`;
-    for (let k = 0; k < rings; k++) {
-      const rk = r * (0.25 + 0.75 * (k / (rings - 1))), ph = turn + k * (0.22 + rand() * 0.03);
-      x.beginPath();
-      for (let i = 0; i <= 720; i++) {
-        const t = (i / 720) * Math.PI * 2, rr = rk * (1 + depth * Math.sin(petals * t + ph));
-        const px = cx + rr * Math.cos(t), py = cy + rr * Math.sin(t);
-        if (i) x.lineTo(px, py); else x.moveTo(px, py);
-      }
-      x.stroke();
-    }
+    rosette(x, seeded(c.id + "/og"), cx, cy, r);
   }
 
   // and this page's own band behind the card, the same ground around the
@@ -361,7 +347,7 @@
     const x = pattern.getContext("2d");
     x.setTransform(d, 0, 0, d, 0, 0);
     // the stage's laid-out place, not its box mid-animation
-    lay(x, w, h, Math.max(card.clientWidth * 0.9, w * 0.55), w * 0.5, stage.offsetTop + stage.offsetHeight / 2, 0.045);
+    lay(x, w, h, Math.max(card.clientWidth * 0.75, w * 0.5), w * 0.5, stage.offsetTop + stage.offsetHeight / 2);
   }
   backdrop();
   if (pattern && window.ResizeObserver) new ResizeObserver(backdrop).observe(pattern.parentElement);
@@ -378,7 +364,7 @@
       o.height = OH * k;
       const x = o.getContext("2d");
       x.setTransform(k, 0, 0, k, 0, 0);
-      lay(x, OW, OH, OW * 0.62);
+      lay(x, OW, OH, OH * 0.95);
       x.translate((OW - W * s) / 2, (OH - H * s) / 2);
       x.scale(s, s);
       round(x, 0, 0, W, H, R);
