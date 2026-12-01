@@ -447,9 +447,14 @@ func (sp *hookSpec) entry(h *Hook, ev string) json.RawMessage {
 		return b
 	}
 	command, shell := h.Command, ""
-	if sp.agent == "claude" && h.Bundle != "" {
+	switch {
+	case sp.agent == "claude" && h.Bundle != "":
 		// a plugin's hook, run with the variables Claude Code gives its own
 		command, shell = pluginHookEnv(command, h.Bundle)
+	case sp.agent == "codex" && h.Bundle != "" && strings.HasPrefix(h.Event, "codex:"):
+		// and a Codex plugin's hook (one of Codex's own events) the
+		// variables Codex gives its own
+		command = codexPluginHookEnv(command, h.Bundle)
 	}
 	var v any
 	if sp.flat {

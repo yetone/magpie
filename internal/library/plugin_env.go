@@ -125,6 +125,33 @@ func pluginHookEnv(cmd, name string) (string, string) {
 	return "export CLAUDE_PLUGIN_ROOT=" + q(root) + " CLAUDE_PLUGIN_DATA=" + q(data) + "; " + cmd, ""
 }
 
+// codexPluginHookEnv is cmd, a Codex plugin's hook (one of Codex's own
+// events, read from its .codex-plugin manifest) given to Codex, with
+// the variables Codex's plugin runtime sets for a plugin's own hook set in
+// front of it: PLUGIN_ROOT and PLUGIN_DATA, and CLAUDE_PLUGIN_ROOT and
+// CLAUDE_PLUGIN_DATA beside them (codex-rs hooks, engine/discovery.rs).
+// Codex runs a hook with $SHELL -lc on macOS and Linux and with
+// %COMSPEC% /C on Windows (engine/command_runner.rs). A hooks.json hook
+// has no env of its own, so the command is where they go. Nowledge Mem's
+// Codex hooks read os.environ['PLUGIN_ROOT'] (@x_czyt on X).
+func codexPluginHookEnv(cmd, name string) string {
+	root, data := pluginDir(name), pluginData(name)
+	vars := [][2]string{{"PLUGIN_ROOT", root}, {"PLUGIN_DATA", data}, {"CLAUDE_PLUGIN_ROOT", root}, {"CLAUDE_PLUGIN_DATA", data}}
+	var b strings.Builder
+	if cmdOS == "windows" {
+		for _, v := range vars {
+			b.WriteString(`set "` + v[0] + "=" + v[1] + `" && `)
+		}
+		return b.String() + cmd
+	}
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	b.WriteString("export")
+	for _, v := range vars {
+		b.WriteString(" " + v[0] + "=" + q(v[1]))
+	}
+	return b.String() + "; " + cmd
+}
+
 // gitBash is the Git Bash Claude Code runs hooks in on Windows, found as
 // Claude Code finds it: CLAUDE_CODE_GIT_BASH_PATH, Git's two install
 // folders, then the bash beside the git on PATH. "" is none.
