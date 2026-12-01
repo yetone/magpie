@@ -229,7 +229,8 @@
       if (!c.since) return "";
       if (!c.since.t) return c.since.v;
       const d = new Date(c.since.t * 1000);
-      return `${c.since.v}  ${String(d.getUTCMonth() + 1).padStart(2, "0")}/${String(d.getUTCFullYear() % 100).padStart(2, "0")}`;
+      // the whole day, year first: "10/26" read as October 26th (erlinerd)
+      return `${c.since.v}  ${d.toISOString().slice(0, 10)}`;
     })();
     const handle = c.github ? `@${c.github}` : c.x ? `@${c.x}` : "";
 
