@@ -2401,6 +2401,9 @@ With Node.js and Playwright available, `make test-ui` manually runs the whole su
 every `internal/gui/tests/*.test.cjs`, discovered automatically. Files are
 independent and run a few at a time (`UI_TEST_CONCURRENCY`, default 2); set
 `UI_TEST_CONCURRENCY=1` to run one at a time when diagnosing a flaky file.
+A test that runs past `UI_TEST_TIMEOUT` (default 30 minutes; a test's own
+`timeout` wins) fails, and its file's process exits with its browsers, so a
+hung file can't hold a machine's suite lock (#8534).
 
 ```sh
 make test-ui

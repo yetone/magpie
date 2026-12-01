@@ -82,10 +82,15 @@ test:
 UI_TESTS = $(wildcard internal/gui/tests/*.test.cjs)
 # Files are independent and run in parallel; 1 diagnoses a flaky one.
 UI_TEST_CONCURRENCY ?= 2
+# A test that never ends fails after this, and its file's process exits
+# with it, browsers and all: one hung file once held a machine's suite
+# lock for 8h (#8534). The longest test seen in a whole suite under load
+# took ~10 minutes; a test's own timeout option still wins.
+UI_TEST_TIMEOUT ?= 1800000
 
 test-ui:
 	@test -n "$(UI_TESTS)" || { echo "no GUI tests found under internal/gui/tests" >&2; exit 1; }
-	node --test --test-concurrency=$(UI_TEST_CONCURRENCY) $(UI_TESTS)
+	node --test --test-concurrency=$(UI_TEST_CONCURRENCY) --test-timeout=$(UI_TEST_TIMEOUT) --test-force-exit $(UI_TESTS)
 
 # macOS bundle: menu bar app with no Dock icon (LSUIElement).
 app: build-release
