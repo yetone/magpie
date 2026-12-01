@@ -103,7 +103,11 @@ func oiTakes(s *Server) error {
 	vals := s.Env
 	if s.Remote() {
 		vals = s.Headers
-		if !oiURL(s.URL) {
+		// a server with no URL is the page's probe of whether oi takes a
+		// remote server at all (noRemote, the router's entry), which it
+		// does: judged as an http URL that isn't loopback, every remote
+		// server was greyed for oi (CNSA0422 on X)
+		if s.URL != "" && !oiURL(s.URL) {
 			return errOiHTTP
 		}
 	}

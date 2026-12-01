@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -228,5 +229,85 @@ func TestOiMCPKey(t *testing.T) {
 	}
 	if f["servers"]["fs"] == nil || f["mcpServers"]["fs"] != nil {
 		t.Errorf("servers beside mcpServers:\n%s", read(t, p))
+	}
+}
+
+// An https server switches on for oi. Whether an agent takes a remote
+// server at all is asked with a server of no URL (the page's noRemote,
+// the router's reach), and oi's own rule, https or plain http to this
+// computer, read that as http elsewhere: every HTTP server was greyed for
+// oi as one it takes "only while it is on magpie's gateway", stdio ones
+// not (CNSA0422 on X).
+func TestOiTakesRemoteServers(t *testing.T) {
+	h := sandbox(t)
+	holdCLI(t, h, "oi")
+	p := filepath.Join(h, ".config", "oi", "mcp.json")
+	web := Server{Name: "docs", Transport: "http", URL: "https://mcp.example.com/mcp", Headers: map[string]string{"X-Tenant": "acme"}, Agents: []string{"oi"}}
+	if r, err := SaveServer("", web); err != nil || r != nil && len(r.Problems) > 0 {
+		t.Fatalf("saving docs for oi: %+v %v", r, err)
+	}
+	page := func() (AgentView, ServerView) {
+		t.Helper()
+		v, err := Read(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(v.Agents, func(a AgentView) bool { return a.ID == "oi" })
+		j := slices.IndexFunc(v.Servers, func(s ServerView) bool { return s.Name == "docs" })
+		if i < 0 || j < 0 {
+			t.Fatalf("oi or docs not on the page: %+v %+v", v.Agents, v.Servers)
+		}
+		return v.Agents[i], v.Servers[j]
+	}
+	a, s := page()
+	if a.NoRemote || !a.NoSSE {
+		t.Errorf("oi on the page: noRemote %v (want false), noSSE %v (want true)", a.NoRemote, a.NoSSE)
+	}
+	if why := s.Problems["oi"]; why != "" {
+		t.Errorf("docs on oi: %q", why)
+	}
+	var f struct {
+		Servers map[string]map[string]any `json:"servers"`
+	}
+	if err := json.Unmarshal([]byte(read(t, p)), &f); err != nil || f.Servers["docs"]["url"] != web.URL {
+		t.Fatalf("docs not in oi's mcp.json (%v):\n%s", err, read(t, p))
+	}
+	t.Logf("mcp.json:\n%s", read(t, p))
+
+	// through the router: oi is given its entry, http to this computer,
+	// which oi takes
+	ok(t)(SetMCPHub(true))
+	if a, s = page(); a.Hub != "on" || s.Problems["oi"] != "" {
+		t.Errorf("oi through the router: hub %q, docs %q", a.Hub, s.Problems["oi"])
+	}
+	f.Servers = nil
+	if err := json.Unmarshal([]byte(read(t, p)), &f); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("mcp.json through the router:\n%s", read(t, p))
+	hub := f.Servers[HubEntry]
+	if u, _ := hub["url"].(string); !oiURL(u) || !strings.HasPrefix(u, "http") {
+		t.Errorf("the router's entry in oi's mcp.json:\n%s", read(t, p))
+	}
+	if err := oiTakes(&Server{Name: HubEntry, Transport: "http", URL: hub["url"].(string)}); err != nil {
+		t.Errorf("oi refuses the router's entry: %v", err)
+	}
+}
+
+// The page asks whether an agent takes a remote server at all with a
+// server of no URL; every agent answers it as it answers a plain https
+// one, so a rule about the URL itself never greys every remote server
+// for an agent (oi, CNSA0422 on X).
+func TestRemoteProbeAsAnHTTPSServer(t *testing.T) {
+	for f := range owned {
+		file := &mcpFile{Format: f}
+		probe := file.supports(&Server{Transport: "http"})
+		https := file.supports(&Server{Name: "web", Transport: "http", URL: "https://mcp.example.com/mcp"})
+		if (probe == nil) != (https == nil) {
+			t.Errorf("format %d: the probe says %v, an https server %v", f, probe, https)
+		}
+	}
+	if _, ok := owned[fmtOi]; !ok {
+		t.Fatal("owned has no fmtOi: the formats aren't all ranged")
 	}
 }
