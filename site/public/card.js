@@ -324,6 +324,34 @@
     c.pic ? load(c.pic, true).then((im) => { if (im) assets.face = grey(im); }) : null,
   ]).then(() => { draw(); card.dataset.ready = "1"; });
 
+  // the ground the card lies on in a picture of it, the link preview's and
+  // the saved one alike: dark graphite with the card's own guilloché cut
+  // large into it, so the card sits in its pattern instead of on a bare
+  // colour
+  function lay(x, w, h, r, cx = w * 0.5, cy = h * 0.5) {
+    x.fillStyle = "#1e1e24";
+    x.fillRect(0, 0, w, h);
+    rosette(x, seeded(c.id + "/og"), cx, cy, r);
+  }
+
+  // and this page's own band behind the card, the same ground around the
+  // card as the preview's, its rosette centred on the card
+  const pattern = document.querySelector(".cc-pattern");
+  function backdrop() {
+    const band = pattern && pattern.parentElement;
+    if (!band) return;
+    const w = band.clientWidth, h = band.clientHeight, d = window.devicePixelRatio || 1;
+    if (!w || !h) return;
+    pattern.width = Math.round(w * d);
+    pattern.height = Math.round(h * d);
+    const x = pattern.getContext("2d");
+    x.setTransform(d, 0, 0, d, 0, 0);
+    // the stage's laid-out place, not its box mid-animation
+    lay(x, w, h, Math.max(card.clientWidth * 0.75, w * 0.5), w * 0.5, stage.offsetTop + stage.offsetHeight / 2);
+  }
+  backdrop();
+  if (pattern && window.ResizeObserver) new ResizeObserver(backdrop).observe(pattern.parentElement);
+
   // the link preview's picture (cards.js has headless Chrome load this page
   // with ?og and read window.__og): the front on a dark graphite ground cut
   // with the card's guilloché, with no shadow, so the card's own edge is the
@@ -336,11 +364,7 @@
       o.height = OH * k;
       const x = o.getContext("2d");
       x.setTransform(k, 0, 0, k, 0, 0);
-      x.fillStyle = "#1e1e24";
-      x.fillRect(0, 0, OW, OH);
-      // the card's own guilloché, cut large into the ground behind it, so
-      // the card sits in its pattern instead of on a bare colour
-      rosette(x, seeded(c.id + "/og"), OW * 0.5, OH * 0.5, OH * 0.95);
+      lay(x, OW, OH, OH * 0.95);
       x.translate((OW - W * s) / 2, (OH - H * s) / 2);
       x.scale(s, s);
       round(x, 0, 0, W, H, R);
@@ -447,18 +471,22 @@
     light();
   });
 
-  // both sides, one picture, at twice the card's units
+  // both sides, one picture, at twice the card's units, on the link
+  // preview's ground with room around them, so neither card meets the edge
   const save = document.querySelector(".cc-save");
   if (save && HTMLCanvasElement.prototype.toBlob) {
     save.hidden = false;
     save.addEventListener("click", async () => {
       await ready;
-      const k = 2, gap = 48;
+      const k = 2, gap = 56, pad = 104;
+      const SW = W + pad * 2, SH = H * 2 + gap + pad * 2;
       const o = document.createElement("canvas");
-      o.width = W * k;
-      o.height = (H * 2 + gap) * k;
+      o.width = SW * k;
+      o.height = SH * k;
       const x = o.getContext("2d");
       x.setTransform(k, 0, 0, k, 0, 0);
+      lay(x, SW, SH, SH * 0.5);
+      x.translate(pad, pad);
       front(x);
       x.translate(0, H + gap);
       back(x);
