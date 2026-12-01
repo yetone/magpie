@@ -125,6 +125,12 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // Responses and Anthropic's messages too, as Open Design's amr-link
     // serves every model (plugins#888)
     if (process.env.FAKE_ALSO) cfg.provider[ID].models["fake-also"] = { name: "Fake Also", also: ["@ai-sdk/anthropic", "@ai-sdk/openai"], limit: { context: 4000, output: 400 } }
+    // $FAKE_KIMI_WORK: Work's models on chat completions, named as the
+    // Kimi Work plugin's menu names them (K3.1 Pro, K2.8 Preview)
+    if (process.env.FAKE_KIMI_WORK) {
+      cfg.provider[ID].models["k3d1-agent"] = { name: "K3.1 Pro", reasoning: true, limit: { context: 262144, output: 32768 } }
+      cfg.provider[ID].models["k2d8-preview"] = { name: "K2.8 Preview", reasoning: true, limit: { context: 262144, output: 32768 } }
+    }
     // $FAKE_GROK: a Grok model on Responses, as Grok's plugin serves it
     if (process.env.FAKE_GROK) cfg.provider[ID].models["grok-4.7"] = { name: "Grok 4.7", provider: { npm: "@ai-sdk/openai" }, limit: { context: 4000, output: 400 } }
     // $FAKE_SENSENOVA: SenseNova's image model as its plugin lists it from

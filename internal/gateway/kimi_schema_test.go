@@ -304,6 +304,19 @@ func TestKimiToolRefTypesRefChain(t *testing.T) {
 // temperature; a relay's vendor-prefixed name (moonshotai/kimi-k2.6)
 // still names the locked model; and anyone else is sent the body as it
 // was.
+// Kimi Work names a version's dot with a d: k2d8 is K2.8, past K2.5, and
+// k3d1 K3.1; a d that doesn't start a number isn't one.
+func TestKimiLockedSamplingWorkNames(t *testing.T) {
+	for model, want := range map[string]bool{
+		"k2d8-preview": true, "k3d1-agent": true, "k3d1-agent-fast": true, "k3-agent-swarm": true,
+		"k2d4-preview": false, "k2-thinking": false, "k2dx": false,
+	} {
+		if got := kimiLockedSamplingModel(model); got != want {
+			t.Errorf("kimiLockedSamplingModel(%q) = %v, want %v", model, got, want)
+		}
+	}
+}
+
 func TestKimiLockedSampling(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
