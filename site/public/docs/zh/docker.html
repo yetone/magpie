@@ -185,7 +185,7 @@ docker logs magpie</pre>
   the link carries MAGPIE_WEB_KEY · gateway http://127.0.0.1:3425 · Ctrl-C to stop</pre>
     </div>
     <div class="callout"><b>容器外的 Agent 需要网关密钥。</b>在容器里任何 key 都行。来自宿主机或其他机器的请求只有带上启用的网关密钥才会应答，不带的返回 401：按<a href="#share">网关密钥</a>里的步骤生成一个。<code>-p</code> 里的 <code>127.0.0.1:</code> 让端口只在宿主机上；去掉它，或写成宿主机的局域网或 VPN 地址，其他机器才能访问。</div>
-    <p>不加 <code>web --addr 0.0.0.0:3430 --no-open</code> 时容器只跑网关，需要在容器终端里配置（<code>docker exec -it magpie magpie provider add …</code>）。也可以把一个目录绑定挂载到 <code>/config</code> 来代替命名卷，前提是 uid 65532 能写它：<code>sudo chown -R 65532:65532 /volume1/docker/magpie/config</code>。</p>
+    <p>不加 <code>web --addr 0.0.0.0:3430 --no-open</code> 时容器只跑网关，需要在容器终端里配置（<code>docker exec -it magpie magpie provider add …</code>）。也可以把一个目录绑定挂载到 <code>/config</code> 来代替命名数据卷（named volume），前提是 uid 65532 能写它：<code>sudo chown -R 65532:65532 /volume1/docker/magpie/config</code>。</p>
 
     <h2 id="web"><a class="anchor" href="#web">Web 界面</a></h2>
     <p>打开日志里的链接。链接里的 key 会换成一个 cookie，并从地址栏里去掉；不带 key 打开会被拒绝（401）。设置了 <code>MAGPIE_WEB_KEY</code>（16 个以上的字母、数字或 <code>- . _ ~</code>；<code>openssl rand -hex 16</code> 可以生成一个）时，重启后 key 不变，浏览器保持登录 400 天。不设置时每次启动都会生成新 key：浏览器关掉再打开也保持登录，直到 magpie 再次启动，之后要用新的链接。</p>
@@ -202,7 +202,7 @@ docker logs magpie</pre>
       <pre id="ex-signin">docker exec -it magpie magpie accounts add codex</pre>
     </div>
     <p>打开它打印的链接并登录，再把浏览器最后停在的地址粘贴回去。Web 界面也能从文件导入登录。</p>
-    <p>Claude 订阅的登录和请求都经过 Claude Code，而镜像里没有它。先让 magpie 下载 Anthropic 官方的构建：它会说明版本、下载来源和保存位置，问过你再下载，并用 Anthropic 清单里的 SHA-256 校验。它保存在卷里的 <code>/config/cache</code>，换新镜像也还在；magpie 会自己让它保持在 Claude Code 的最新版本：启动一分钟后检查一次，之后每六小时一次，有新版本就同样校验后下载。更新 magpie 后不用重新安装。想固定某个版本，设置 <code>-e DISABLE_AUTOUPDATER=1</code>。缺少 Claude Code 时，<code>magpie accounts add claude</code> 也会提出下载。</p>
+    <p>Claude 订阅的登录和请求都经过 Claude Code，而镜像里没有它。先让 magpie 下载 Anthropic 官方的构建：它会说明版本、下载来源和保存位置，问过你再下载，并用 Anthropic 清单里的 SHA-256 校验。它保存在数据卷里的 <code>/config/cache</code>，换新镜像也还在；magpie 会自己让它保持在 Claude Code 的最新版本：启动一分钟后检查一次，之后每六小时一次，有新版本就同样校验后下载。更新 magpie 后不用重新安装。想固定某个版本，设置 <code>-e DISABLE_AUTOUPDATER=1</code>。缺少 Claude Code 时，<code>magpie accounts add claude</code> 也会提出下载。</p>
     <div class="code">
       <span class="lang">Shell</span>
       <button class="copy" data-copy="ex-claude-code">复制</button>
@@ -340,7 +340,7 @@ spec:
       securityContext:
         fsGroup: 65532
       affinity:
-        podAffinity:   <span class="c"># 新 Pod 和旧 Pod 在同一节点，ReadWriteOnce 卷在那里</span>
+        podAffinity:   <span class="c"># 让新 Pod 跑在旧 Pod 的节点上：ReadWriteOnce 数据卷（volume）挂在那个节点</span>
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
                 matchLabels: {app: magpie}
@@ -364,7 +364,7 @@ spec:
     </div>
     <p><b>就绪探针。</b>如上用 <code>exec</code> 执行 <code>magpie healthcheck</code>：它在容器内部发起请求，不需要密钥。<code>httpGet</code> 探针来自容器外部，需要网关密钥。</p>
     <p><b>更长的回合。</b>智能体的一个回合可能流式输出好几分钟。同时调大 <code>MAGPIE_DRAIN</code> 和 <code>terminationGracePeriodSeconds</code>，后者比前者多 10 秒：<code>MAGPIE_DRAIN: "300"</code> 配 <code>terminationGracePeriodSeconds: 310</code>。</p>
-    <p><b>滚动更新。</b>新 Pod 和旧 Pod 共用同一个 <code>/config</code> 同时提供服务，新 Pod 就绪后 Service 开始向它转发请求；旧 Pod 随后按上文排空，不会丢请求。每次登录续期和每个保存的文件都在两个 Pod 之间加锁。只能由一个 magpie 做的事（后台续期已保存的登录、签到、更新插件）由旧 Pod 继续做到它退出，新 Pod 在一秒内接手。ReadWriteOnce 卷只能挂载在一个节点上，所以上面的 <code>podAffinity</code> 让新 Pod 在旧 Pod 所在的节点启动；用 ReadWriteMany 卷时可以去掉它。</p>
+    <p><b>滚动更新。</b>新 Pod 和旧 Pod 共用同一个 <code>/config</code> 同时提供服务，新 Pod 就绪后 Service 开始向它转发请求；旧 Pod 随后按上文排空，不会丢请求。每次登录续期和每个保存的文件都在两个 Pod 之间加锁。只能由一个 magpie 做的事（后台续期已保存的登录、签到、更新插件）由旧 Pod 继续做到它退出，新 Pod 在一秒内接手。ReadWriteOnce 数据卷（volume）只能挂载在一个节点上，所以上面的 <code>podAffinity</code> 让新 Pod 在旧 Pod 所在的节点启动；用 ReadWriteMany 数据卷时可以去掉它。</p>
     <p><b>从 v0.1.4526 之前的版本更新。</b>旧 Pod 不参与这次交接，更新期间两个 Pod 会同时续期登录。这一次请用 <code>strategy: Recreate</code> 更新，之后再换成上面的滚动更新。</p>
 
     <p style="margin-top:48px">遇到问题，或者有值得分享的配置？来 <a href="https://discord.gg/vGSnD3ZKQF">Discord</a> 聊。细节见<a href="https://github.com/yetone/magpie/blob/main/docs/reference.md#docker">参考文档</a>（英文）。</p>
