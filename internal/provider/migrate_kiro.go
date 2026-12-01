@@ -21,7 +21,7 @@ import (
 func init() {
 	movers["kiro"] = &mover{
 		pkg:    "@magpie-community/opencode-kiro-auth",
-		min:    "0.1.47", // 0.1.47: the instructions go to Kiro as a turn of their own, as kiro2cc-proxy sends them, so a call that asks something else (a title, a subagent, a new conversation) reads them from Kiro's cache (plugins#1774); the reasons for earlier mins are in this line's git history
+		min:    "0.1.48", // 0.1.48: a region that turns down a renewed token is passed over, and dropped from the saved sign-in only when its own listing names no profile there (plugins#1786); the reasons for earlier mins are in this line's git history
 		agents: []string{"kiro"},
 		out: func() ([]Moving, error) {
 			var out []Moving
