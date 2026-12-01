@@ -204,7 +204,8 @@ func TestAnthropicClientFallsBackFromChatToResponses(t *testing.T) {
 	if json.Unmarshal(f.chatBody, &chat) != nil || json.Unmarshal(f.responsesBody, &responses) != nil {
 		t.Fatalf("bad translated requests: chat=%s responses=%s", f.chatBody, f.responsesBody)
 	}
-	if chat["stream"] != true || responses["stream"] != true || responses["model"] != "m1" {
+	// asked whole on both, as the client asked (wholeAsAsked)
+	if chat["stream"] != false || responses["stream"] != false || responses["model"] != "m1" {
 		t.Errorf("requests: chat=%v responses=%v", chat, responses)
 	}
 	var out struct {
@@ -559,7 +560,7 @@ func TestChatClientAnthropicUpstream(t *testing.T) {
 	// the system prompt and the conversation so far are marked for caching
 	if !strings.Contains(string(f.got), `"system":[{"type":"text","text":"sys","cache_control":{"type":"ephemeral"}}]`) ||
 		!strings.Contains(string(f.got), `{"type":"text","text":"ls","cache_control":{"type":"ephemeral"}}`) ||
-		up["max_tokens"] != float64(50) || up["temperature"] != 0.2 || up["stream"] != true {
+		up["max_tokens"] != float64(50) || up["temperature"] != 0.2 || up["stream"] != false {
 		t.Errorf("upstream: %s", f.got)
 	}
 	if f.head.Get("x-api-key") != "k" || f.head.Get("anthropic-version") == "" {

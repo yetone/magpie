@@ -10776,7 +10776,25 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 	if stream {
 		return s.streamTranslated(w, r, p, from, to, request, model, zen, u)
 	}
-	res, actual, err := s.forwardTranslated(r.Context(), p, to, request, model, r.Header)
+	// asked whole of a provider the user added, as the client asked
+	// (wholeAsAsked), unless its backend turned that away for the model
+	whole := zen == nil && wholeAsAsked(p, to) && s.fits(p.ID, streamOnlyRefused(model), to)
+	asked := p
+	if whole {
+		asked.StreamOff = true
+	}
+	res, actual, err := s.forwardTranslated(r.Context(), asked, to, request, model, r.Header)
+	if err == nil && whole && badRequest(res.StatusCode) {
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		res.Body.Close()
+		res.Body = io.NopCloser(bytes.NewReader(b))
+		if provider.StreamRequired(wordsOf(b)) {
+			// a backend that only streams: asked streamed, and so from
+			// then on (stream_refused.go)
+			s.markUnfit(p.ID, streamOnlyRefused(model), actual)
+			res, actual, err = s.forwardTranslated(r.Context(), p, to, request, model, r.Header)
+		}
+	}
 	if err != nil {
 		return writeError(w, from, 502, nameOnce(p, err.Error())), err.Error()
 	}

@@ -89,7 +89,9 @@ func chatWholeEvents(b []byte) []wholeEvent {
 	}
 	chunk := func(cs []obj, usage json.RawMessage) obj {
 		c := obj{"object": raw("chat.completion.chunk"), "choices": raw(cs)}
-		for _, k := range []string{"id", "created", "model", "system_fingerprint", "service_tier"} {
+		// an aggregator's "provider" too, which its own stream's chunks
+		// carry (OpenRouter's, upstream_test.go): the provider behind it
+		for _, k := range []string{"id", "created", "model", "system_fingerprint", "service_tier", "provider"} {
 			if x, ok := v[k]; ok {
 				c[k] = x
 			}

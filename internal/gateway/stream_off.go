@@ -53,8 +53,10 @@ func askedWhole(to provider.Protocol, path string, body []byte) (string, []byte,
 	b = append(b, "false"...)
 	b = append(b, body[r.Index+len(r.Raw):]...)
 	if to == provider.Chat {
-		// OpenAI refuses stream_options on a request not streamed
-		b = withoutFields(b, "stream_options")
+		// OpenAI refuses stream_options on a request not streamed; taken
+		// out in place, as withoutFields would write every object of the
+		// body again with its keys sorted (a tool's schema too)
+		b = withoutTopMember(b, "stream_options")
 	}
 	return path, b, true
 }
@@ -133,3 +135,28 @@ func geminiWholeEvents(b []byte) []wholeEvent {
 type errReader struct{ err error }
 
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
+
+// A provider the user added themselves, of a key, is asked whole for a
+// reply its client asked whole too (wholeAsAsked), on a translation as
+// on a relay: zhuzhuzacx on X, an OpenAI-compatible relay of their own
+// behind magpie answered stream:false whole, while the stream a
+// translation asked of it ended with nothing, its own upstream having
+// ended without [DONE] or a finish_reason. magpie read that as an empty
+// reply and asked again for ~44s before the 502, so every client that
+// sent stream:false failed through magpie and worked straight at the
+// relay. A translation asked its upstream streamed whatever the client
+// asked; a whole reply now comes back as the stream it stands for
+// (streamedWhole), which the translation's decoder reads as before.
+//
+// A preset vendor's and a signed-in account's or a plugin's are asked as
+// before, streamed: their clients stream, and nothing reported them. So is
+// a backend that turned a whole ask away for its model (stream_refused.go)
+// and DashScope, whose thinking models answer only streamed. A provider
+// the user set to stream off is asked whole already (AsksWhole).
+
+// wholeAsAsked says a translation whose client asked for one body asks p
+// on to for one body too.
+func wholeAsAsked(p provider.Provider, to provider.Protocol) bool {
+	return (to == provider.Chat || to == provider.Responses || to == provider.Anthropic) &&
+		p.TakesStreamOff() && !p.AsksWhole() && p.VendorPreset() == "" && !dashScope(p)
+}
