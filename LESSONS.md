@@ -391,6 +391,17 @@ could match the same key.**
 
 ## Verification
 
+**A slow line in a test is slowed by its sender, not by a slow reader.**
+- TestSlowTransferIsNotCutShort (#6580) slowed its upload with a server
+  reading 64 KB every 125 ms. The window closed, and macOS opened it
+  again on its 500 ms TCP timer, so the body moved in ~510 ms steps,
+  half the test's 1 s watchdog, and a runner pause over ~0.5 s failed
+  it for two weeks. 78eeb6ddd paces the client's connection instead.
+- Found by stopping the test process (SIGSTOP/SIGCONT) at set points and
+  logging the gaps the watchdog saw. `go test ./pkg` hides a passing
+  test's stderr: run the test binary, or -v, to see what it logs.
+- Seen 1× (2026-12-01).
+
 **A fixed date in a test is checked against every clock the code reads.**
 - 3c4b4dc97 (#1591) held usage's clock at 2026-10-15 12:00 and wrote its
   rollouts then, but /api/sessions/overview counts seven days up to the
