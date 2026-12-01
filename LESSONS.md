@@ -971,6 +971,14 @@ cause:
   injecting the reuse (60.03s red, 2.4s green after), not by rerunning. A
   port a test frees can be handed to anything next: d0ccbbebc fixed the
   gateway's proxy-down tests for the same reason.
+- 12-02: the same reuse came back a third time. #7871 (3f62deaec)
+  refused the offline verdict's dials of TestOfflineRestsNobody's freed
+  ports and left the provider request going to them, so on ubuntu CI at
+  1cdf1dac0 another test's FakeVendor got the port and answered 421
+  (#8515). Each fix had mended the one test. 14d64793d fixed the helper
+  every dead address goes through: `testenv.DeadAddr`, a port below
+  every system's ":0" range. A dead address in a test comes from it,
+  never from a listener the test closed.
 - TestUnreadLoginsNotWrittenOver needed two writes inside one wall-clock
   second (a `.bad-<second>` name) and failed on Linux CI (237d216b). Test a
   name made from time.Now() across a second boundary.
