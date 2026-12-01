@@ -652,6 +652,8 @@ const aim=Math.max(-24,Math.min(24,Math.atan2(vy,Math.abs(vx))*180/Math.PI)),fli
 b._a=b._a===undefined||b._flip!==flip?aim:b._a+(aim-b._a)*.2;b._flip=flip;b.removeAttribute("visibility");
 b.setAttribute("transform","translate("+pt.x.toFixed(1)+" "+pt.y.toFixed(1)+") scale("+(flip?-1:1)+" 1) rotate("+b._a.toFixed(1)+")")}
 function show(s){cap.textContent=s;again(cap,"in")}
+const said=sim?[T.intro].concat(...rows.map(r=>{const m=r.dataset.m;return[f(T.goes,{k:"999",m}),f(T.limitedCap,{m}),f(T.usedUpCap,{m})]})):[T.intro,T.rest].concat(...rows.map((r,i)=>{const m=r.dataset.m;return[f(T.newTurn,{s:r.dataset.turn}),f(T.matched,{n:String(i+1),m}),f(T.stay,{m})]}));
+let fitW=-1;function fit(){const w=cap.offsetWidth;if(!w||w===fitW)return;fitW=w;const z=cap.cloneNode();z.removeAttribute("aria-live");z.style.cssText="position:absolute;visibility:hidden;left:0;top:0;min-height:0;width:"+w+"px";S.appendChild(z);let h=0;for(const s of said){z.textContent=s;h=Math.max(h,z.getBoundingClientRect().height)}z.remove();cap.style.minHeight=Math.ceil(h)+"px"}
 function lit(r){rows.forEach(x=>{x.classList.toggle("on",x===r);x.wire.classList.toggle("live",x===r)});wSrc.classList.toggle("live",!!r)}
 function tag(r,s){r.querySelector(".tag").textContent=s;r.classList.add("tagged");setTimeout(()=>r.classList.remove("tagged"),1600)}
 async function home(c,r){away(c);again(r,"land");await wait(450);const d=carrier(c.dot);d.dot.classList.add("back");d.dot.setAttribute("r",4);await fly(d,r.wire,true,380);await fly(d,wSrc,true,340);away(d);d.dot.remove()}
@@ -693,7 +695,7 @@ function step(){const now=trips;trips=[];for(const tr of now){const e=tr.dur?Mat
 let prev=0;function frame(now){const dt=Math.min(now-(prev||now),50);prev=now;if(seen&&!document.hidden){t+=dt;step()}requestAnimationFrame(frame)}
 if(!sim)rows.forEach((r,j)=>r.addEventListener("click",()=>{r.classList.toggle("open");cue=j}));
 new IntersectionObserver(es=>{seen=es.some(e=>e.isIntersecting)}).observe(stage);
-new ResizeObserver(layout).observe(stage);layout();
+new ResizeObserver(()=>{layout();fit()}).observe(stage);layout();fit();if(document.fonts)document.fonts.ready.then(()=>{fitW=-1;fit()});
 (sim?play:rules)();requestAnimationFrame(frame)})();`;
 
 // MORE shows every model when the reader asks
@@ -720,7 +722,6 @@ dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .m { display: inline-block; font-size: 12.5px; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; margin: 2px 0; color: var(--ink2); overflow-wrap: anywhere; }
 .arr { color: var(--ink3); margin: 0 5px; font-size: 12.5px; }
 .card.gp { max-width: 820px; }
-.gp > :not(.flow):not(.mark) { max-width: 600px; margin-left: auto; margin-right: auto; }
 .sec { margin: 26px 0 0; }
 .sec h2 { font-size: 12.5px; font-weight: 600; color: var(--ink3); margin: 0 0 10px; display: flex; gap: 6px; }
 .sec h2 span { font-weight: 400; }
@@ -782,7 +783,7 @@ dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .flow[data-bars] .bar { display: block; }
 .rt-accts .bar > i { display: block; height: 100%; background: var(--ink3); transform-origin: left; transition: transform .3s cubic-bezier(.23, 1, .32, 1), background-color .2s ease; }
 .rt-accts li.on .bar > i { background: var(--ink); }
-.rt-cap { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); min-height: 3.2em; font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.rt-cap { box-sizing: border-box; margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); min-height: calc(3.2em + 13px); font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
 .rt-cap.in { animation: rtin .3s cubic-bezier(.23, 1, .32, 1); }
 @keyframes rtin { from { opacity: 0; transform: translateY(4px); } }
 .mc { display: inline-flex; align-items: center; gap: 6px; height: 22px; max-width: 100%; padding: 0 9px 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 12.5px; color: var(--ink2); white-space: nowrap; transition: border-color .2s ease, color .2s ease; }
@@ -806,9 +807,10 @@ dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
   .rt-stage { grid-template-columns: 1fr 1fr; column-gap: 32px; row-gap: 26px; }
   .rt-accts { grid-column: 1 / -1; padding-left: 26px; }
 }
-@media (max-width: 520px) { .rt-accts li { grid-template-columns: 18px minmax(0, 1fr); } .rt-accts li > em { grid-column: 2; justify-content: flex-start; max-width: none; } .rt-accts li > small, .rt-accts .bar { grid-column: 2; } }
+@media (max-width: 520px) { .flow:not(.sim) .rt-accts li { grid-template-columns: 18px minmax(0, 1fr); } .flow:not(.sim) .rt-accts li > em { grid-column: 2; justify-content: flex-start; max-width: none; } .flow:not(.sim) .rt-accts li > small, .flow:not(.sim) .rt-accts .bar { grid-column: 2; } }
 .actions { display: grid; gap: 10px; }
 .actions .btn { width: 100%; height: 44px; }
+@media (min-width: 640px) { .gp .actions { grid-template-columns: 1fr 1fr; } }
 .counts { color: var(--ink3); font-size: 13px; text-align: center; margin: 14px 0 0; }
 details { margin: 18px 0 0; border-top: 1px solid var(--line); padding-top: 12px; }
 summary { cursor: pointer; color: var(--ink2); font-size: 14px; }
