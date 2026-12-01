@@ -20,10 +20,14 @@ func HidesRequestText() bool {
 	return err != nil || s.HideRequestText
 }
 
-// dropBodies lets go of every request body the trace keeps for its text.
+// dropBodies lets go of every request body the trace keeps for its text,
+// and of the pictures they held.
 func (t *trace) dropBodies() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	for _, b := range t.bodies {
+		letGoImages(b.images)
+	}
 	clear(t.bodies)
 	t.bodies = nil
 }

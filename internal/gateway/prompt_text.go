@@ -42,6 +42,9 @@ type keptBody struct {
 	body []byte
 	// plain: body went unmasked, and is masked when its text is read
 	plain bool
+	// images are the kept pictures body names, held while it is kept
+	// (leanImages)
+	images []int64
 }
 
 // keepBody keeps a request's masked body for its prompt's text, dropping
@@ -54,19 +57,22 @@ func (t *trace) keepBody(id int64, from provider.Protocol, body []byte, plain bo
 	}
 	// its pictures kept apart, so a conversation of pictures keeps its
 	// text (leanImages)
-	body = leanImages(body, true)
+	body, images := leanImages(body, true)
 	if len(body) == 0 || len(body) > promptBodyMax {
+		letGoImages(images)
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.bodies = append(t.bodies, keptBody{id: id, from: from, body: body, plain: plain})
+	t.bodies = append(t.bodies, keptBody{id: id, from: from, body: body, plain: plain, images: images})
 	total := 0
 	for _, b := range t.bodies {
 		total += len(b.body)
 	}
 	for len(t.bodies) > promptBodies || total > promptBodiesMax {
 		total -= len(t.bodies[0].body)
+		// its pictures go with it, unless a body kept still names them
+		letGoImages(t.bodies[0].images)
 		t.bodies[0] = keptBody{}
 		t.bodies = t.bodies[1:]
 	}
@@ -83,16 +89,19 @@ func (t *trace) maskedBody(id int64, body []byte) {
 	}
 }
 
-// keptBodyOf is a route's kept body; false when it isn't kept.
-func (t *trace) keptBodyOf(id int64) (keptBody, bool) {
+// keptBodyOf is a route's kept body, its pictures held for the reader
+// until done is called, should the body go meanwhile; false when it isn't
+// kept.
+func (t *trace) keptBodyOf(id int64) (kb keptBody, done func(), ok bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, b := range t.bodies {
 		if b.id == id {
-			return b, true
+			holdImages(b.images)
+			return b, func() { letGoImages(b.images) }, true
 		}
 	}
-	return keptBody{}, false
+	return keptBody{}, func() {}, false
 }
 
 // PromptEntry is one item of a prompt's part with its text: the card's
@@ -132,7 +141,8 @@ func (s *Server) PromptText(id int64, kind string, withText bool) (PromptText, b
 		s.forgetRequestText()
 		return PromptText{}, false
 	}
-	kb, ok := s.trace.keptBodyOf(id)
+	kb, done, ok := s.trace.keptBodyOf(id)
+	defer done()
 	if !ok || !slices.Contains(partOrder, kind) {
 		return PromptText{}, false
 	}
@@ -168,7 +178,8 @@ func ArchivedPromptText(from provider.Protocol, body []byte, id int64, kind stri
 	if !slices.Contains(partOrder, kind) {
 		return PromptText{}, false
 	}
-	body, ok := archivedMasked(id, body)
+	body, done, ok := archivedMasked(id, body)
+	defer done()
 	if !ok {
 		return PromptText{}, false
 	}
@@ -178,37 +189,48 @@ func ArchivedPromptText(from provider.Protocol, body []byte, id int64, kind stri
 }
 
 // lastArchived is the archived body last masked for the card, so opening
-// its items one by one masks it once
+// its items one by one masks it once; it holds the pictures it names
 var lastArchived struct {
 	sync.Mutex
-	id   int64
-	sum  [32]byte
-	body []byte
+	id     int64
+	sum    [32]byte
+	body   []byte
+	images []int64
 }
 
-func archivedMasked(id int64, body []byte) ([]byte, bool) {
+// archivedMasked is body lean and masked, its pictures held for the
+// reader until done is called.
+func archivedMasked(id int64, body []byte) (masked []byte, done func(), ok bool) {
+	none := func() {}
 	if len(body) == 0 {
-		return nil, false
+		return nil, none, false
 	}
 	sum := sha256.Sum256(body)
 	lastArchived.Lock()
 	if lastArchived.id == id && lastArchived.sum == sum {
-		b := lastArchived.body
+		b, images := lastArchived.body, lastArchived.images
+		holdImages(images)
 		lastArchived.Unlock()
-		return b, true
+		return b, func() { letGoImages(images) }, true
 	}
 	lastArchived.Unlock()
-	if body = leanImages(body, true); len(body) > promptBodyMax {
-		return nil, false
+	body, images := leanImages(body, true)
+	if len(body) > promptBodyMax {
+		letGoImages(images)
+		return nil, none, false
 	}
-	masked := maskedCopy(context.Background(), body)
-	if masked == nil {
-		return nil, false
+	if masked = maskedCopy(context.Background(), body); masked == nil {
+		letGoImages(images)
+		return nil, none, false
 	}
+	// held once for lastArchived (leanImages) and once for the reader
+	holdImages(images)
 	lastArchived.Lock()
-	lastArchived.id, lastArchived.sum, lastArchived.body = id, sum, masked
+	old := lastArchived.images
+	lastArchived.id, lastArchived.sum, lastArchived.body, lastArchived.images = id, sum, masked, images
 	lastArchived.Unlock()
-	return masked, true
+	letGoImages(old)
+	return masked, func() { letGoImages(images) }, true
 }
 
 // promptTextOf is the part kind of a prompt read from body, its sizes

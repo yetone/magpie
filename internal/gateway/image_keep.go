@@ -9,6 +9,12 @@ package gateway
 // Almost all of such a body is base64, so each view keeps it with every
 // picture swapped for a short ref, and the card reads the picture back
 // from keptImages, in memory only and bounded, as the bodies are.
+//
+// A picture is kept while a body that names it is: each body that keeps
+// a ref holds the picture (keptBody.images, lastArchived), and lets go of
+// it when the body goes. A picture no kept body names can't be shown
+// again, and stayed until keptImagesMax pushed it out: up to 128 MB of
+// base64 for a day of screenshots, after the bodies naming them had gone.
 
 import (
 	"bytes"
@@ -28,7 +34,7 @@ const (
 	// less than its ref's bookkeeping
 	leanMin = 1 << 10
 	// keptImagesMax is what the kept pictures take at most together, the
-	// least recently used going first
+	// least recently used going first, held or not
 	keptImagesMax = 128 << 20
 )
 
@@ -36,19 +42,24 @@ type keptImage struct {
 	id  int64
 	sum [32]byte
 	b64 string
+	// held is how many kept bodies name it; at 0 it goes
+	held int
 }
 
-var keptImages = struct {
+type keptImageStore struct {
 	sync.Mutex
 	bySum map[[32]byte]*list.Element
 	byID  map[int64]*list.Element
 	lru   *list.List // front: the newest
 	size  int
 	next  int64
-}{bySum: map[[32]byte]*list.Element{}, byID: map[int64]*list.Element{}, lru: list.New()}
+}
 
-// keepImage keeps a picture's base64, giving its id; the same picture
-// keeps one id.
+var keptImages = keptImageStore{bySum: map[[32]byte]*list.Element{}, byID: map[int64]*list.Element{}, lru: list.New()}
+
+// keepImage keeps a picture's base64, held once more, giving its id; the
+// same picture keeps one id. Whoever keeps the ref lets go of it
+// (letGoImages).
 func keepImage(b64 []byte) int64 {
 	sum := sha256.Sum256(b64)
 	k := &keptImages
@@ -56,21 +67,66 @@ func keepImage(b64 []byte) int64 {
 	defer k.Unlock()
 	if e, ok := k.bySum[sum]; ok {
 		k.lru.MoveToFront(e)
-		return e.Value.(*keptImage).id
+		im := e.Value.(*keptImage)
+		im.held++
+		return im.id
 	}
 	k.next++
-	im := &keptImage{id: k.next, sum: sum, b64: string(b64)}
+	im := &keptImage{id: k.next, sum: sum, b64: string(b64), held: 1}
 	e := k.lru.PushFront(im)
 	k.bySum[sum], k.byID[im.id] = e, e
 	k.size += len(im.b64)
 	for k.size > keptImagesMax && k.lru.Len() > 1 {
-		old := k.lru.Back().Value.(*keptImage)
-		k.lru.Remove(k.lru.Back())
-		delete(k.bySum, old.sum)
-		delete(k.byID, old.id)
-		k.size -= len(old.b64)
+		k.drop(k.lru.Back())
 	}
 	return im.id
+}
+
+// drop takes a kept picture out; keptImages is held.
+func (k *keptImageStore) drop(e *list.Element) {
+	im := e.Value.(*keptImage)
+	k.lru.Remove(e)
+	delete(k.bySum, im.sum)
+	delete(k.byID, im.id)
+	k.size -= len(im.b64)
+}
+
+// holdImages holds the pictures ids name once more, for a reader of a
+// body that names them while the body may go; those gone already are
+// left so.
+func holdImages(ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	k := &keptImages
+	k.Lock()
+	defer k.Unlock()
+	for _, id := range ids {
+		if e, ok := k.byID[id]; ok {
+			e.Value.(*keptImage).held++
+		}
+	}
+}
+
+// letGoImages lets go of the pictures ids name once each, as keepImage or
+// holdImages held them; one no body holds any more goes.
+func letGoImages(ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	k := &keptImages
+	k.Lock()
+	defer k.Unlock()
+	for _, id := range ids {
+		e, ok := k.byID[id]
+		if !ok {
+			continue // pushed out past keptImagesMax
+		}
+		im := e.Value.(*keptImage)
+		if im.held--; im.held <= 0 {
+			k.drop(e)
+		}
+	}
 }
 
 // keptImageOf is the base64 of the picture a ref names; false when it
@@ -134,8 +190,9 @@ func imagePayload(s []byte) (int, bool) {
 // a ref: kept in keptImages for the card to draw again when keep, a bare
 // ref otherwise (the Sessions page shows a picture as [image]). The body
 // itself when it has none. Only JSON strings without escapes are read, so
-// the body's shape is never changed.
-func leanImages(body []byte, keep bool) []byte {
+// the body's shape is never changed. kept is the ids the lean body holds,
+// one a ref, for whoever keeps it to let go of (letGoImages).
+func leanImages(body []byte, keep bool) (lean []byte, kept []int64) {
 	var out []byte
 	last := 0
 	for i := 0; i < len(body); i++ {
@@ -159,7 +216,9 @@ func leanImages(body []byte, keep bool) []byte {
 				}
 				ref := imageRef
 				if keep {
-					ref += strconv.FormatInt(keepImage(s[at:]), 10)
+					id := keepImage(s[at:])
+					kept = append(kept, id)
+					ref += strconv.FormatInt(id, 10)
 				}
 				out = append(out, body[last:i+1+at]...)
 				out = append(out, ref...)
@@ -169,7 +228,7 @@ func leanImages(body []byte, keep bool) []byte {
 		i = j
 	}
 	if out == nil {
-		return body
+		return body, kept
 	}
-	return append(out, body[last:]...)
+	return append(out, body[last:]...), kept
 }

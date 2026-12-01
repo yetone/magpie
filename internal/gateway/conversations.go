@@ -67,7 +67,7 @@ func recordConversation(w http.ResponseWriter, r *http.Request, proto provider.P
 	at := time.Now()
 	// pictures show as [image]: their base64 out first, so a turn of
 	// pictures isn't cut past conversationBodyMax (leanImages)
-	body = leanImages(body, false)
+	body, _ = leanImages(body, false)
 	input := append([]byte(nil), body[:min(len(body), conversationBodyMax)]...)
 	sink := &conversationWriter{captureResponseWriter: &captureResponseWriter{
 		ResponseWriter: w, full: &spool{limit: conversationBodyMax, pattern: "magpie-conversation-*"},
