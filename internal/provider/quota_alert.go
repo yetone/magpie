@@ -32,6 +32,9 @@ type QuotaAlert struct {
 	Name     string // the card's name, as the Usage page shows it
 	User     string // the account or key, when the provider has several
 	Window   string // the window's name
+	// Group: the window is a quota group, named by the user, so its name
+	// is said as they typed it, never taken for a word to translate
+	Group    bool
 	Used     float64
 	ResetsAt *time.Time
 	Balance  string // the balance as the vendor tells it
@@ -109,7 +112,7 @@ func dueAlerts(qs []SubscriptionQuota, marks map[string]alertMark, pct int, bal 
 				continue
 			}
 			marks[key] = alertMark{At: now, Until: resets}
-			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Used: w.Used, ResetsAt: resets})
+			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Group: w.Group, Used: w.Used, ResetsAt: resets})
 		}
 		if q.Balance == "" {
 			continue
@@ -184,7 +187,7 @@ func dueReminders(qs []SubscriptionQuota, marks map[string]alertMark, lead time.
 			if at == nil || !due(alertPrefix(q)+"r|"+w.Name+"|"+w.Model, *at) {
 				continue
 			}
-			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Used: w.Used, ResetsAt: at, Kind: "renews"})
+			out = append(out, QuotaAlert{Provider: q.Provider, Name: q.Name, User: q.User, Window: w.Name, Group: w.Group, Used: w.Used, ResetsAt: at, Kind: "renews"})
 		}
 		if r := q.Resets; r != nil && r.Count > 0 && r.Until != nil && due(alertPrefix(q)+"c", *r.Until) {
 			at := *r.Until

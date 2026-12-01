@@ -251,6 +251,9 @@ func TestQuotaGroupAlerts(t *testing.T) {
 	names := func(as []QuotaAlert) string {
 		var out []string
 		for _, a := range as {
+			if !a.Group {
+				t.Errorf("%s's alert isn't told it is a quota group: its name would be translated", a.Window)
+			}
 			out = append(out, a.Window)
 		}
 		return strings.Join(out, ",")

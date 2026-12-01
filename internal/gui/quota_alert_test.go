@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +57,22 @@ func TestAlertText(t *testing.T) {
 	}
 	if _, body := alertText("de", week, 0, false, now); body != "7 Tage: 80% verbraucht, Zurücksetzung morgen um 14:30" {
 		t.Errorf("de tomorrow: %q", body)
+	}
+	// a quota group the user named "Monthly" is said as named, in every
+	// language, while a vendor's Monthly window is translated
+	group := provider.QuotaAlert{Name: "Relay", Window: "Monthly", Group: true, Used: 80}
+	for lang, want := range map[string]string{"zh": "Monthly窗口已用 80%", "zh-TW": "Monthly時段已用 80%", "ja": "Monthly枠を 80% 使用", "de": "Monthly: 80% verbraucht", "en": "Monthly: 80% used"} {
+		if _, body := alertText(lang, group, 0, false, now); body != want {
+			t.Errorf("%s group: %q, want %q", lang, body, want)
+		}
+	}
+	group.Group = false
+	if _, body := alertText("zh", group, 0, false, now); body != "每月窗口已用 80%" {
+		t.Errorf("zh window: %q", body)
+	}
+	reminder := provider.QuotaAlert{Name: "Relay", Window: "Monthly", Group: true, Used: 20, ResetsAt: &tomorrow, Kind: "renews"}
+	if _, body := alertText("zh", reminder, 0, false, now); !strings.HasPrefix(body, "Monthly窗口还剩") {
+		t.Errorf("zh group reminder: %q", body)
 	}
 }
 
