@@ -42,7 +42,13 @@ func portCodexHome(dir string, d time.Duration, left bool) {
 	if err != nil {
 		log.Println("codex rollouts:", err)
 	}
-	if portNews(dir, res) {
+	switch {
+	case !portNews(dir, res):
+	case len(res.Held) == 0:
+		// "0 left while a Codex has them open" read as one more line of
+		// the loop (plugins#1747)
+		log.Printf("codex rollouts: %d written portable", len(res.Rewritten))
+	default:
 		log.Printf("codex rollouts: %d written portable, %d left while a Codex has them open", len(res.Rewritten), len(res.Held))
 	}
 }
@@ -57,8 +63,14 @@ var portHeld = struct {
 // portNews says whether a pass over dir did something the log hasn't
 // said: wrote a rollout, or left other rollouts open than the pass
 // before. A thread open in a Codex for hours is tried again each pass,
-// and was said again each ten minutes (plugins#1747).
+// and was said again each ten minutes (plugins#1747). A pass that didn't
+// look at everything (another magpie's pass had the lock, or its time
+// ran out) knows only part of what is open, and leaves what the log
+// said as it was: taken as nothing open, the next pass said it again.
 func portNews(dir string, res sessions.CodexPort) bool {
+	if !res.Done {
+		return len(res.Rewritten) > 0
+	}
 	held := strings.Join(slices.Sorted(slices.Values(res.Held)), "\n")
 	portHeld.Lock()
 	before, seen := portHeld.by[dir]

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/filelock"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // plugins#1747: a thread a Codex keeps open for hours is left, and tried
@@ -52,13 +53,25 @@ func TestCodexPortSaysAnOpenThreadOnce(t *testing.T) {
 	if n := said(); n != 1 {
 		t.Fatalf("three passes over one open thread said it %d times:\n%s", n, buf.String())
 	}
+	// a pass another magpie's pass keeps from the lock looks at nothing,
+	// and the pass after it has nothing new to say
+	unlockPass, ok := filelock.Lock(filepath.Join(settings.Dir(), "codex-portable.json.lock"), 0)
+	if !ok {
+		t.Fatal("the passes' lock is held")
+	}
+	portCodexHome(dir, time.Minute, true)
+	unlockPass()
+	portCodexHome(dir, time.Minute, true)
+	if n := said(); n != 1 {
+		t.Fatalf("a pass kept from the lock made the next say the open thread again:\n%s", buf.String())
+	}
 	if b, _ := os.ReadFile(path); string(b) != line {
 		t.Fatalf("written while a Codex had it open:\n%s", b)
 	}
 
 	filelock.Unlock(lf)
 	portCodexHome(dir, time.Minute, true)
-	if n := said(); n != 2 || !strings.Contains(buf.String(), "1 written portable, 0 left") {
+	if n := said(); n != 2 || !strings.HasSuffix(buf.String(), "codex rollouts: 1 written portable\n") {
 		t.Fatalf("the pass after it was let go:\n%s", buf.String())
 	}
 	portCodexHome(dir, time.Minute, true)
