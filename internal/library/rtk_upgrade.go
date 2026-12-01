@@ -343,6 +343,11 @@ func rtkUpgrader(bin string) []string {
 	dir := filepath.Dir(bin)
 	wingetUp := []string{"winget", "upgrade", "--id", "rtk-ai.rtk", "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"}
 	switch {
+	// Scoop's: its shim is an exe of its own, not a link, so EvalSymlinks
+	// leaves it in place, and replacing it with rtk's release would leave
+	// Scoop's package behind (#6763). The user updates it with Scoop
+	case rtkOnWindows && (rtkManagedWindows(bin) || rtkManagedWindows(real)):
+		return nil
 	case strings.Contains(slash, "/Cellar/rtk/") || strings.Contains(slash, "/.linuxbrew/"):
 		if have("brew") {
 			return []string{"brew", "upgrade", "rtk"}
@@ -402,6 +407,26 @@ func rtkUpgrader(bin string) []string {
 		return []string{rtkWindowsRelease, bin}
 	}
 	return nil
+}
+
+// rtkManagedWindows says whether the rtk.exe at bin is Scoop's: a shim with
+// its .shim beside it, or the exe in Scoop's apps\rtk package folder with
+// the scoop-install.json Scoop writes there (install.json before Scoop
+// renamed it, lib/manifest.ps1). A marker that can't be read counts as
+// Scoop's, so the file is left alone.
+func rtkManagedWindows(bin string) bool {
+	if _, err := os.Lstat(strings.TrimSuffix(bin, filepath.Ext(bin)) + ".shim"); !os.IsNotExist(err) {
+		return true
+	}
+	if !strings.Contains(strings.ToLower(filepath.ToSlash(bin)), "/apps/rtk/") {
+		return false
+	}
+	for _, name := range []string{"scoop-install.json", "install.json"} {
+		if _, err := os.Lstat(filepath.Join(filepath.Dir(bin), name)); !os.IsNotExist(err) {
+			return true
+		}
+	}
+	return false
 }
 
 // rtkCargoCmd is how cargo upgrades rtk, as a terminal would run it.
