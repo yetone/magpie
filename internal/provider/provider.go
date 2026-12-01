@@ -632,6 +632,12 @@ type Provider struct {
 	// goes by the last reading, read again each minute. See
 	// gateway.carefulDoubt.
 	CapCareful bool `json:"capCareful,omitempty"`
+	// CapsPassed: the request being routed isn't held by the usage caps
+	// the user set on accounts and keys (CapsOf is none), as Claude Code's
+	// auto mode check isn't (gateway.capsPass): set by the gateway on the
+	// copy it routes, and on the accounts and keys taken from it, never
+	// saved. Credits and extra usage set not to be spent still hold.
+	CapsPassed bool `json:"-"`
 	// AccountNames is, for a subscription, the name the user gave each
 	// account they named (#1515: a team's seats told apart by who holds
 	// them, not by a masked email), by the account's name in lower case.

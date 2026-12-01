@@ -13850,7 +13850,7 @@ function renderAccounts(a, p) {
     // the gateway, which holds a lone capped account there and goes on to
     // the fallbacks (not_4O4 on X)
     const direct = l.active && !several && (a.agent === "claude" || a.agent === "codex" && !state.agents?.some((x) => x.id == "codex" && (x.wired || x.failover))) ? a.agentName : "";
-    if (p) pill(accountCapPill(p, l.user, cap, direct));
+    if (p) pill(accountCapPill(p, l.user, cap, direct, false, a.agent === "claude"));
     // and each window's own, set on its meter (willz on Discord)
     const capFor = (w) => windowCapOf(p, l.user, w);
     // how many requests it has out at once, and waiting (#892)
@@ -14688,7 +14688,7 @@ function windowCapMeter(m, p, user, w) {
   };
   return b;
 }
-function accountCapPill(p, user, cap, direct, forKey) {
+function accountCapPill(p, user, cap, direct, forKey, claudeCode) {
   // with no cap of its own but some windows', it says so
   const byWindow = !cap && windowCapsOf(p, user) > 0;
   const pill = el("button", "acap" + (cap || byWindow ? " set" : ""), cap ? t("Cap {n}%", { n: cap }) : byWindow ? t("Caps by window") : t("No cap"));
@@ -14696,6 +14696,9 @@ function accountCapPill(p, user, cap, direct, forKey) {
   pill.title = (cap ? t("Stops at {n}% of each usage window: once magpie reads a window at {n}% or past it, it counts this account as used up and sends it nothing more until the window renews. A turn already under way can still take it past {n}%, so the cap doesn't promise the rest is left. Click to change", { n: cap })
     : t("Used to 100% of its usage windows. Click to cap it at a share of each, so magpie goes on to the other accounts past it"))
     + (forKey ? "" : "\n" + t("A window can have a cap of its own: click its meter below"))
+    // the room a cap keeps on a Claude account is Claude Code's auto mode
+    // check's (maoye_eth on X)
+    + (claudeCode && (cap || byWindow) ? "\n" + t("Claude Code's auto mode check isn't held by a cap: it may use the room past it") : "")
     + (direct ? "\n\n" + directNote(direct) : "");
   menuOf(pill);
   const set = (v) => accountAction("provider/accountcap", { id: p.id, account: user, cap: v },

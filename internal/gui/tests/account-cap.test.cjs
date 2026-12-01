@@ -60,6 +60,9 @@ function serve(lang, posts, use = usage, alone = false, opts = {}) {
   // the spare off: Codex signed in to me has nowhere to be moved to
   if (alone) ps.codex.account.logins[1].on = false;
   if (opts.fallback) ps.codex.fallback = opts.fallback;
+  // the same accounts on the Claude subscription, Claude Code's
+  if (opts.claude) Object.assign(ps.codex, { id: "claude", name: "Claude", icon: "claude-color", account: { ...ps.codex.account, agent: "claude", agentName: "Claude Code" } });
+  const agent = ps.codex.account.agent;
   const providers = { providers: [ps.codex], presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: opts.agents || [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
@@ -71,7 +74,7 @@ function serve(lang, posts, use = usage, alone = false, opts = {}) {
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
-    if (url.pathname === "/api/login/usage") return json(url.searchParams.get("agent") === "codex" ? use() : {});
+    if (url.pathname === "/api/login/usage") return json(url.searchParams.get("agent") === agent ? use() : {});
     if (url.pathname === "/api/provider/accountcap" && route.request().method() === "POST") {
       const body = route.request().postDataJSON();
       posts.push(body);
@@ -90,14 +93,14 @@ function serve(lang, posts, use = usage, alone = false, opts = {}) {
 }
 
 const words = {
-  en: { direct: "At its cap · Codex still uses it", directWhy: /refused with a usage-cap error until it renews.*\nCodex is signed in to this account and asks its vendor itself, not through magpie/s, opus: "Opus week at its cap · back in 3h", opusWhy: /^Opus week is at 90%, past this account's 70% cap, so magpie sends the requests it counts to the other accounts until it renews; other models still use this account/, none: "No cap", cap: (n) => `Cap ${n}%`, held: "At its cap · back in 3h", other: "Other…", menu: "Usage cap" },
-  zh: { direct: "已达上限 · Codex 仍在使用", directWhy: /经 magpie 的请求会返回.*\nCodex 登录此账号并直接向厂商发请求/s, opus: "Opus week已达上限 · 3 小时后恢复", opusWhy: /^Opus week已用 90%，超过该账号的 70% 上限.*其他模型仍用此账号/, none: "不设上限", cap: (n) => `上限 ${n}%`, held: "已达上限 · 3 小时后恢复", other: "其他…", menu: "用量上限" },
+  en: { direct: "At its cap · Codex still uses it", directWhy: /refused with a usage-cap error until it renews.*\nCodex is signed in to this account and asks its vendor itself, not through magpie/s, opus: "Opus week at its cap · back in 3h", opusWhy: /^Opus week is at 90%, past this account's 70% cap, so magpie sends the requests it counts to the other accounts until it renews; other models still use this account/, none: "No cap", cap: (n) => `Cap ${n}%`, held: "At its cap · back in 3h", other: "Other…", menu: "Usage cap", check: "Claude Code's auto mode check isn't held by a cap: it may use the room past it" },
+  zh: { direct: "已达上限 · Codex 仍在使用", directWhy: /经 magpie 的请求会返回.*\nCodex 登录此账号并直接向厂商发请求/s, opus: "Opus week已达上限 · 3 小时后恢复", opusWhy: /^Opus week已用 90%，超过该账号的 70% 上限.*其他模型仍用此账号/, none: "不设上限", cap: (n) => `上限 ${n}%`, held: "已达上限 · 3 小时后恢复", other: "其他…", menu: "用量上限", check: "Claude Code 的自动模式检查不受上限限制：上限之外留出的额度可供它使用" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
     const w = words[lang];
-    const open = async (t, name, use, alone) => {
+    const open = async (t, name, use, alone, opts = {}) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(async () => {
         if (process.env.ARTIFACT_DIR) {
@@ -112,9 +115,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const posts = [];
-      await page.route("**/*", serve(lang, posts, use, alone));
+      await page.route("**/*", serve(lang, posts, use, alone, opts));
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator(".row.provider", { hasText: "Codex" }).first().click();
+      await page.locator(".row.provider", { hasText: opts.claude ? "Claude" : "Codex" }).first().click();
       await page.locator(".editor .accts .acc .aq-w").first().waitFor();
       return { page, errors, posts };
     };
@@ -229,6 +232,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const { page } = await open(t, "codex");
       assert.equal(await row(page, "me@example.com").locator(".acap-direct").count(), 0);
       assert.doesNotMatch(await pill(page, "me@example.com").getAttribute("title"), /Codex is signed in|Codex 登录此账号/);
+      // Claude Code's auto mode check is Claude's alone
+      assert.ok(!(await pill(page, "me@example.com").getAttribute("title")).includes(w.check), "a Codex account's pill tells of Claude Code's check");
+    });
+
+    // maoye_eth on X: a cap on a Claude account keeps the room past it for
+    // Claude Code's auto mode check, which the cap doesn't hold, and its
+    // pill says so; an account with no cap doesn't
+    test(`${engine} ${lang}: a capped Claude account's pill says Claude Code's auto mode check may use the room past the cap`, async (t) => {
+      const { page, errors } = await open(t, "claude", usage, false, { claude: true });
+      const title = await pill(page, "me@example.com").getAttribute("title");
+      assert.ok(title.includes("\n" + w.check), title);
+      assert.ok(!(await pill(page, "Spare@Example.com").getAttribute("title")).includes(w.check), "an account with no cap tells of the check");
+      const missing = await page.evaluate(() => ["Claude Code's auto mode check isn't held by a cap: it may use the room past it"].filter((k) => !I18N.zh[k] || !I18N["zh-TW"][k] || !I18N.ja[k] || !I18N.de[k]));
+      assert.deepEqual(missing, [], "every string has its every language");
+      assert.deepEqual(errors, []);
     });
 
     test(`${engine} ${lang}: a window of one model past the cap holds the account for that model, and says so`, async (t) => {

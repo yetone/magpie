@@ -71,6 +71,9 @@ type candidate struct {
 	rank int
 	// capped is set on an account left out as held at its usage cap
 	capped *capHold
+	// pastCap is set on one at or past the usage cap set on it, which
+	// holds no request that passes the caps (provider.Provider.CapsPassed)
+	pastCap bool
 	// noURL is the protocol its provider's keys are all set to that the
 	// provider has no URL for (#1702): the provider is tried whole, on the
 	// URLs it has, and the routing trace says why
@@ -420,18 +423,26 @@ func perKeyEvery(p provider.Provider, model string, from provider.Protocol) (out
 		// (provider/codex_credits.go)
 		now := time.Now()
 		caps := map[int]*capHold{}
+		past := map[int]bool{}
 		on, unlisted, off := p.AccountsFor(model, func(a provider.AccountOn) bool {
 			h := capHeld(p, a.Provider, model, now)
 			if h != nil {
 				caps[a.Rank] = h
+			} else if p.CapsPassed {
+				// what the caps would have held, for the trace
+				past[a.Rank] = capHeld(capsSet(p), capsSet(a.Provider), model, now) != nil
 			}
 			return h != nil
 		})
 		for _, a := range on {
-			out = append(out, accountCandidate(p, a, model, nil))
+			c := accountCandidate(p, a, model, nil)
+			c.pastCap = past[a.Rank]
+			out = append(out, c)
 		}
 		for _, a := range unlisted {
-			left = append(left, accountCandidate(p, a, model, nil))
+			c := accountCandidate(p, a, model, nil)
+			c.pastCap = past[a.Rank]
+			left = append(left, c)
 		}
 		for _, a := range off {
 			barred = append(barred, accountCandidate(p, a, model, caps[a.Rank]))
@@ -443,6 +454,7 @@ func perKeyEvery(p provider.Provider, model string, from provider.Protocol) (out
 	// take the request (provider/key_spend.go)
 	now := time.Now()
 	spends := map[int]*capHold{}
+	past := map[int]bool{}
 	on, unlisted, off, noURL := p.KeysFor(model, func(k provider.KeyOn) bool {
 		h := spendHeld(p, k.KeyAccount, now)
 		if h == nil {
@@ -450,6 +462,9 @@ func perKeyEvery(p provider.Provider, model string, from provider.Protocol) (out
 		}
 		if h != nil {
 			spends[k.Rank] = h
+		} else if p.CapsPassed {
+			// what the caps would have held, for the trace
+			past[k.Rank] = keyCapHeld(capsSet(p), k.KeyAccount, model, now) != nil
 		}
 		return h != nil
 	})
@@ -466,11 +481,15 @@ func perKeyEvery(p provider.Provider, model string, from provider.Protocol) (out
 		return []candidate{{p: p, model: model, rest: p.ID, noURL: noURL}}, nil, nil, nil
 	}
 	for _, k := range on {
-		out = append(out, keyCandidate(p, k, model, nil))
+		c := keyCandidate(p, k, model, nil)
+		c.pastCap = past[k.Rank]
+		out = append(out, c)
 	}
 	var rest []candidate
 	for _, k := range unlisted {
-		rest = append(rest, keyCandidate(p, k, model, nil))
+		c := keyCandidate(p, k, model, nil)
+		c.pastCap = past[k.Rank]
+		rest = append(rest, c)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return keyFit(out[i].p, model, from) < keyFit(out[j].p, model, from) })
 	pool := out[:0:0]
@@ -597,6 +616,9 @@ func (s *Server) planPaused(p provider.Provider, model string, from provider.Pro
 			if paused != nil {
 				ms = paused(g, ms)
 			}
+			if p.CapsPassed {
+				ms = capsPassing(ms)
+			}
 			ms = slices.DeleteFunc(ms, func(m provider.Member) bool {
 				k := m.Provider.ID + "/" + m.Model
 				if seen[k] {
@@ -613,6 +635,7 @@ func (s *Server) planPaused(p provider.Provider, model string, from provider.Pro
 			continue
 		}
 		seen[fp.ID+"/"+fm] = true
+		fp.CapsPassed = p.CapsPassed
 		out = append(out, add(fp, fm, true)...)
 	}
 	out, pl.order, pl.left, _ = standInsOut(out, pl.order, pl.left, !p.NoStandIn)
@@ -998,6 +1021,13 @@ func firstAwake(cs []candidate) candidate {
 // as the user set it, whatever g's routing.
 func ownRouting(p provider.Provider, g provider.Group) bool {
 	return p.Routing != "" && p.Routing != g.Routing
+}
+
+// capsSet is p with the usage caps the user set holding it, for a request
+// that passes them (provider.Provider.CapsPassed): what they would hold.
+func capsSet(p provider.Provider) provider.Provider {
+	p.CapsPassed = false
+	return p
 }
 
 // capHeld is how the account acct of p is held at its usage cap for

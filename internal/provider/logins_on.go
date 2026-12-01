@@ -127,6 +127,8 @@ func (p Provider) AlsoOn() []Provider {
 	out := p.alsoOn(false)
 	for i, q := range out {
 		out[i] = withPicks(q, p)
+		// a request the caps don't hold is held by none of them
+		out[i].CapsPassed = p.CapsPassed
 	}
 	return out
 }

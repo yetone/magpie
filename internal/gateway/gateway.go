@@ -3134,6 +3134,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		return m
 	}
+	// Claude Code's auto mode check, which the usage caps set on accounts
+	// and keys don't hold (capsPass), told before the body is changed
+	passCaps := capsPass(r, agent, from, body)
 	if m := classifierStandIn(agent, from, asked, body); m != "" {
 		// Claude Code's auto mode classifier on its sonnet tier, which
 		// follows a main model /model has moved: the model it moved to
@@ -3572,6 +3575,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		writeError(w, from, 400, videoRefused(call.Model, ""))
 		turnedAway()
 		return
+	}
+	if passCaps {
+		// the room a cap keeps on an account or key is the check's to use
+		// (maoye_eth on X): its fallbacks and groups are passed in plan
+		p.CapsPassed = true
+		ms = capsPassing(ms)
 	}
 	// a careful provider's capped accounts read again now where what is
 	// known of their usage is too old to send on (plugins#349)

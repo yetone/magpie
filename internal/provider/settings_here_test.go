@@ -9,8 +9,8 @@ import (
 // keyAndListFields are the fields of Provider that sync with
 // ProviderSettingsHere on: its place in the list and its keys, with what
 // goes with a key (settingFields' comment). hereFields are kept on each
-// computer whatever sync is set to (Mirror, ThisDevice), and Account is
-// never stored.
+// computer whatever sync is set to (Mirror, ThisDevice); Account and
+// CapsPassed (set on one request's copy) are never stored.
 var (
 	keyAndListFields = []string{
 		"ID", "Name", "Was", "Gave", "Icon", "IconFrom", "Preset", "Catalog", "Website", "KeysURL", "IconURL",
@@ -19,7 +19,7 @@ var (
 		"Chat", "Responses", "Anthropic", "Gemini", "GeminiFilled", "Decide", "BaseAPI", "ModelsURL", "MediaURL", "MediaAPI", "Addresses",
 		"AuthHeader", "ClientCert", "ClientKey", "ServerCA", "ServerPin", "ZhipuTeam", "Vertex",
 	}
-	hereFields = []string{"KeepLogin", "KeepLoginAs", "SwitchOnly", "AutoSwitch", "RestartApp", "KeepSelf", "ThisDevice", "Account"}
+	hereFields = []string{"KeepLogin", "KeepLoginAs", "SwitchOnly", "AutoSwitch", "RestartApp", "KeepSelf", "ThisDevice", "Account", "CapsPassed"}
 )
 
 // Every field of Provider is either a setting, kept on each computer when
