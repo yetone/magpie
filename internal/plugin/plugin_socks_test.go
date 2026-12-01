@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/netproxy"
+	"github.com/yetone/magpie/internal/testenv"
 )
 
 // socksTo is a SOCKS5 proxy that carries every connection to addr,
@@ -64,14 +65,12 @@ func socksTo(t *testing.T, addr string) (string, *atomic.Int32) {
 	return "socks5://" + ln.Addr().String(), &n
 }
 
+// closedPort is a loopback address a connect is refused at, which no
+// listener can take while the test runs (a freed port is handed out
+// again: 9a852ae9d, #8515).
 func closedPort(t *testing.T) string {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := ln.Addr().String()
-	ln.Close()
-	return a
+	t.Helper()
+	return testenv.DeadAddr(t)
 }
 
 // A plugin's request goes through a SOCKS5 proxy, as a built-in's does,
