@@ -3,6 +3,8 @@ package agent
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/edit"
@@ -16,9 +18,11 @@ import (
 // tier rows out, so no row was "sonnet" and the match fell to the real
 // "Claude Sonnet" row: 58 requests went to Claude. With the lineup
 // replaced, each tier a model is on has a row whose model is the tier's
-// word, named after that model, and the model's own row goes, as beside
-// the lineup; a Claude model on no tier keeps its row for a user who
-// picks it.
+// word, named after that model and the tier.
+//
+// #8378: the tier's model keeps its own row, by its id, for an app that
+// lists the models by id (T3 Code had the model nowhere), and two tiers
+// on one model are two rows of different names, not one name twice.
 func TestClaudePickerKeepsTierWordsWithLineupReplaced(t *testing.T) {
 	home := syncHome(t)
 	for _, p := range []provider.Provider{
@@ -52,21 +56,29 @@ func TestClaudePickerKeepsTierWordsWithLineupReplaced(t *testing.T) {
 		t.Fatalf("own models hidden, no replaceBuiltInOptions\n%s", raw)
 	}
 	rows := map[string]map[string]string{}
+	labels := map[string]bool{}
 	for _, o := range p.Options {
-		rows[o["model"]] = o
+		rows[strings.TrimSuffix(o["model"], "[1m]")] = o
+		if labels[o["label"]] {
+			t.Errorf("two rows named %q\n%s", o["label"], raw)
+		}
+		labels[o["label"]] = true
 	}
 	for _, w := range []string{"sonnet", "haiku"} {
 		if rows[w] == nil {
 			t.Fatalf("no %q row with the lineup replaced: an app matching %q by name takes another row\n%s", w, w, raw)
 		}
 	}
-	if l := rows["sonnet"]["label"]; l == "" || l == "sonnet" {
-		t.Errorf("sonnet row labelled %q, want DeepSeek's model's name\n%s", l, raw)
+	if l := rows["sonnet"]["label"]; l == "" || l == "sonnet" || !strings.Contains(l, "Sonnet") || l == rows["ds/deepseek-v4"]["label"] {
+		t.Errorf("sonnet row labelled %q, want DeepSeek's model's name with the tier\n%s", l, raw)
 	}
 	for _, m := range []string{"ds/deepseek-v4", "ds/deepseek-v4-flash"} {
-		if rows[m] != nil {
-			t.Errorf("%s, on a tier, listed again beside the tier's row\n%s", m, raw)
+		if rows[m] == nil {
+			t.Errorf("%s, on a tier, has no row of its own\n%s", m, raw)
 		}
+	}
+	if i, j := slices.IndexFunc(p.Options, func(o map[string]string) bool { return o["model"] == "sonnet" }), slices.IndexFunc(p.Options, func(o map[string]string) bool { return strings.HasPrefix(o["model"], "ds/deepseek-v4") }); i < j {
+		t.Errorf("the tier rows come before the models'\n%s", raw)
 	}
 	if rows["an/claude-sonnet-5-5"] == nil {
 		t.Errorf("the Claude model on no tier lost its row\n%s", raw)

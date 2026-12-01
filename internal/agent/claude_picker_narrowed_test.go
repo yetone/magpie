@@ -64,15 +64,16 @@ func TestClaudePickerNarrowedListReplacesLineup(t *testing.T) {
 		t.Fatalf("nothing left out: rows %v, replaceBuiltInOptions=%v, want both rows and no flag", ms, replace)
 	}
 
-	// one taken out: the lineup goes, the row too; the tiers, which
-	// follow glm-4.6, are its rows by their words, as the lineup's are
+	// one taken out: the lineup goes, the row too; glm-4.6 keeps its
+	// row, and the tiers, which follow it, have rows by their words
+	// after it, as the lineup's are
 	// (TestClaudePickerKeepsTierWordsWithLineupReplaced)
 	if err := provider.SetHiddenModels("claude", []string{"relay/glm-5"}); err != nil {
 		t.Fatal(err)
 	}
 	sync()
-	if ms, replace := picker(); !replace || strings.Join(ms, " ") != "opus sonnet haiku" {
-		t.Fatalf("glm-5 taken out: rows %v, replaceBuiltInOptions=%v, want [opus sonnet haiku] and the flag", ms, replace)
+	if ms, replace := picker(); !replace || len(ms) != 4 || strings.TrimSuffix(ms[0], "[1m]") != "relay/glm-4.6" || strings.Join(ms[1:], " ") != "opus sonnet haiku" {
+		t.Fatalf("glm-5 taken out: rows %v, replaceBuiltInOptions=%v, want [relay/glm-4.6 opus sonnet haiku] and the flag", ms, replace)
 	}
 
 	// only the picked ones, glm-5 not among them: the same

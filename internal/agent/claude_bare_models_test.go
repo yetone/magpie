@@ -26,6 +26,8 @@ func TestClaudeModelVariablesAreAnthropicsOwnIDs(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 	write := func(p, s string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -103,5 +105,14 @@ func TestClaudeModelVariablesAreAnthropicsOwnIDs(t *testing.T) {
 	}
 	if got := get("ANTHROPIC_SMALL_FAST_MODEL"); got != "claude-haiku-4-5" {
 		t.Errorf("a second Sync moved it to %q", got)
+	}
+	// Desktop's Code tab sends Anthropic's bare id as it is, so the main
+	// model stays that id beside it, not a tier's alias (#8378)
+	desktopCodeHere(t, home)
+	if err := a.Field("model").Set(main); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := edit.GetJSON(path, "model"); strings.TrimSuffix(m, "[1m]") != "claude-sonnet-4-6" {
+		t.Errorf("beside Desktop's Code tab the main model is %q, want claude-sonnet-4-6", m)
 	}
 }

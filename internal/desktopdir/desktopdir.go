@@ -276,10 +276,6 @@ func windowsDir(local string, threep bool) string {
 // getBinaryPathForTarget). That copy reads ~/.claude as Claude Code does.
 // Empty when Desktop hasn't fetched it, or isn't here.
 func ClaudeCode(goos, home string, getenv func(string) string) []string {
-	names := []string{"claude", "claude.app"}
-	if goos == "windows" {
-		names = []string{"claude.exe"}
-	}
 	var out []string
 	sets := Sets(goos, home, getenv)
 	if iso := isolatedHere(goos, home); iso != "" {
@@ -287,17 +283,47 @@ func ClaudeCode(goos, home string, getenv func(string) string) []string {
 	}
 	for _, d := range sets {
 		for _, data := range []string{d.Data, d.ThreeP} {
-			ents, _ := os.ReadDir(filepath.Join(data, "claude-code"))
-			for _, e := range ents {
-				if !e.IsDir() || slices.Contains(out, e.Name()) {
-					continue
+			for _, v := range claudeCodeIn(goos, data) {
+				if !slices.Contains(out, v) {
+					out = append(out, v)
 				}
-				for _, n := range names {
-					if _, err := os.Stat(filepath.Join(data, "claude-code", e.Name(), n)); err == nil {
-						out = append(out, e.Name())
-						break
-					}
-				}
+			}
+		}
+	}
+	return out
+}
+
+// ClaudeCodeOwn says Desktop has fetched its Claude Code for the Code tab
+// in its own mode, on the user's Anthropic sign-in: a version in a set's
+// Data, not in Claude-3p or the isolated Desktop's. That Code tab runs
+// with CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST, which drops settings.json's
+// env, and takes its "model" all the same.
+func ClaudeCodeOwn(goos, home string, getenv func(string) string) bool {
+	for _, d := range Sets(goos, home, getenv) {
+		if len(claudeCodeIn(goos, d.Data)) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeCodeIn are the versions of Claude Code in a userData's
+// claude-code folder that hold its program.
+func claudeCodeIn(goos, data string) []string {
+	names := []string{"claude", "claude.app"}
+	if goos == "windows" {
+		names = []string{"claude.exe"}
+	}
+	var out []string
+	ents, _ := os.ReadDir(filepath.Join(data, "claude-code"))
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		for _, n := range names {
+			if _, err := os.Stat(filepath.Join(data, "claude-code", e.Name(), n)); err == nil {
+				out = append(out, e.Name())
+				break
 			}
 		}
 	}

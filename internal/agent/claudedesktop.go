@@ -587,6 +587,15 @@ func desktopWired(p desktopPaths) bool {
 	return err == nil && slices.ContainsFunc(entries, desktopOurs)
 }
 
+// desktopCodeOwn says Claude Desktop's Code tab may run on this
+// computer's ~/.claude off magpie, on the user's Anthropic sign-in:
+// Desktop has fetched its Claude Code in its own mode
+// (desktopdir.ClaudeCodeOwn), and none of its sets is on magpie, where its
+// Code tab goes through the gateway.
+func desktopCodeOwn(home string) bool {
+	return desktopdir.ClaudeCodeOwn(desktopdir.OS, home, os.Getenv) && !desktopWiredAny(desktopUsualSets(desktopdir.OS, home, os.Getenv))
+}
+
 // desktopWiredAny: any set of Desktop's folders is on magpie.
 func desktopWiredAny(ps []desktopPaths) bool { return slices.ContainsFunc(ps, desktopWired) }
 

@@ -79,14 +79,14 @@ func TestClaudePickerLeavesOutATiersModelAtItsEffort(t *testing.T) {
 	}
 	// with Claude Code's own models hidden the picker says
 	// replaceBuiltInOptions, which takes the tier rows out of /model too
-	// (#4548): magpie lists each tier then as a row of the tier's word,
-	// so Terra, on Haiku at max, is in /model as "haiku", not twice, and
-	// Luna, on no tier, keeps its own row (LBaoheng24070 on X)
+	// (#4548): magpie lists each tier then as a row of the tier's word
+	// (LBaoheng24070 on X), and each model keeps its own row, Terra, on
+	// Haiku at max, too (#8378)
 	if err := provider.SetOwnModelsHidden("claude", true); err != nil {
 		t.Fatal(err)
 	}
 	set("model", "cx/gpt-6.1-sol")
-	if got := listed(); !slices.Contains(got, "haiku") || slices.Contains(got, "cx/gpt-6-terra") || !slices.Contains(got, "cx/gpt-6-luna") {
-		t.Fatalf("picker %v with the built-in rows replaced: want a haiku row for Terra, on Haiku at max, and Luna's row", got)
+	if got := listed(); !slices.Contains(got, "haiku") || !slices.Contains(got, "cx/gpt-6-terra") || !slices.Contains(got, "cx/gpt-6-luna") {
+		t.Fatalf("picker %v with the built-in rows replaced: want a haiku row for Terra, on Haiku at max, and Terra's and Luna's rows", got)
 	}
 }
