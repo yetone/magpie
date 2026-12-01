@@ -252,7 +252,10 @@ type Moving struct {
 // A mover carries one built-in's accounts to its plugin and back.
 type mover struct {
 	pkg string
-	// min is the oldest version of pkg that runs the accounts as moved
+	// min is the oldest version of pkg that runs the accounts as moved.
+	// Its comment says what that version brings and nothing older: a
+	// raise replaces the comment, it doesn't prepend to it (the comments
+	// had grown to 90 KB of one-line changelogs; git log -L keeps them).
 	min string
 	// agents are the logins.json agents its accounts are saved under.
 	agents []string
