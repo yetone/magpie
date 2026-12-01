@@ -170,7 +170,7 @@ func readAdvised(body []byte, clientMarks, facts, advised bool) (*Request, error
 		r.systemRaw = []json.RawMessage{a.System}
 	}
 	if !facts {
-		r.askedTTL = askedCacheTTL(&a)
+		r.askedTTL, r.bareTTL = askedCacheTTL(&a)
 	}
 	if clientMarks {
 		var err error

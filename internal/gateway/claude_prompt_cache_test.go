@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"net/http/httptest"
 )
 
 // The caller's instructions are a block of their own, marked for an hour's
@@ -51,7 +54,7 @@ func TestClaudeInstructionsCachedApart(t *testing.T) {
 // requests wrote an hour's cache.
 func TestClaudeRunKeepsTheUsersCacheTTL(t *testing.T) {
 	for _, c := range []struct {
-		name, settings, env, force, marks, want string
+		name, settings, env, force, marks, ua, want string
 		// who the request is recorded as (claudeTTLOf): the pick another
 		// magpie named for its Claude Code, or this computer's Claude Code
 		who *caller
@@ -60,7 +63,18 @@ func TestClaudeRunKeepsTheUsersCacheTTL(t *testing.T) {
 		// the client's own marks: its Claude Code marks as its user
 		// picked, five minutes by default (Linka: a Docker magpie's
 		// relay wrote an hour's cache for a Mac set to 5m)
-		{name: "client marks 5m", marks: `{"type":"ephemeral"}`, want: "5m"},
+		{name: "client marks 5m", marks: `{"type":"ephemeral"}`, ua: claudeCodeTestUA, want: "5m"},
+		// another client's marks with no ttl are the API's default, no
+		// pick: its run keeps Claude Code's hour on a subscription, or
+		// this computer's pick (#8260, a desktop assistant on a Docker
+		// magpie writing every cache for five minutes)
+		{name: "another client's marks with no ttl", marks: `{"type":"ephemeral"}`, ua: "CherryStudio/1.6.0", want: "1h"},
+		{name: "another client's marks with no ttl, no User-Agent", marks: `{"type":"ephemeral"}`, want: "1h"},
+		{name: "another client's marks with no ttl, this computer's 5m", marks: `{"type":"ephemeral"}`, ua: "CherryStudio/1.6.0", settings: `{"promptCacheTtl":"5m"}`, want: "5m"},
+		{name: "another client's marks with no ttl, magpie's env 5m", marks: `{"type":"ephemeral"}`, ua: "CherryStudio/1.6.0", env: "5m", want: "5m"},
+		{name: "another client's marks naming 5m", marks: `{"type":"ephemeral","ttl":"5m"}`, ua: "CherryStudio/1.6.0", want: "5m"},
+		{name: "another client's marks naming 5m over this computer's 1h", marks: `{"type":"ephemeral","ttl":"5m"}`, ua: "CherryStudio/1.6.0", settings: `{"promptCacheTtl":"1h"}`, want: "5m"},
+		{name: "Claude Code through an older magpie, marks with no ttl", marks: `{"type":"ephemeral"}`, who: &caller{agent: "claude"}, want: "5m"},
 		{name: "client marks 5m over this computer's 1h", marks: `{"type":"ephemeral","ttl":"5m"}`, settings: `{"promptCacheTtl":"1h"}`, want: "5m"},
 		{name: "client marks 1h over this computer's 5m", marks: `{"type":"ephemeral","ttl":"1h"}`, settings: `{"promptCacheTtl":"5m"}`, want: "1h"},
 		{name: "forced 5m over client marks 1h", marks: `{"type":"ephemeral","ttl":"1h"}`, force: "1", want: "5m"},
@@ -107,6 +121,7 @@ func TestClaudeRunKeepsTheUsersCacheTTL(t *testing.T) {
 				h.extra = `"cache_control":` + c.marks + `,`
 			}
 			h.who = c.who
+			h.ua = c.ua
 			h.ask("rules", "hello", "next")
 			runs := h.runs()
 			if len(runs) != 1 {
@@ -134,23 +149,77 @@ func TestClaudeRunKeepsTheUsersCacheTTL(t *testing.T) {
 
 // The TTL a Messages request asks for is its longest mark's, wherever it
 // is: Claude Code marks its system blocks and its last message (Linka).
+// bare: the five minutes come only from marks naming no ttl (#8260).
 func TestAskedCacheTTL(t *testing.T) {
-	for _, c := range []struct{ body, want string }{
-		{`{"model":"m","messages":[{"role":"user","content":"hi"}]}`, ""},
-		{`{"model":"m","system":"rules","messages":[{"role":"user","content":"cache_control"}]}`, ""},
-		{`{"model":"m","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.319"},{"type":"text","text":"You are Claude Code.","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`, "5m"},
-		{`{"model":"m","system":[{"type":"text","text":"You are Claude Code.","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`, "1h"},
-		{`{"model":"m","tools":[{"name":"read","input_schema":{},"cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`, "1h"},
-		{`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`, "1h"},
-		{`{"model":"m","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"hi"}]}`, "5m"},
+	for _, c := range []struct {
+		body, want string
+		bare       bool
+	}{
+		{`{"model":"m","messages":[{"role":"user","content":"hi"}]}`, "", false},
+		{`{"model":"m","system":"rules","messages":[{"role":"user","content":"cache_control"}]}`, "", false},
+		{`{"model":"m","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.319"},{"type":"text","text":"You are Claude Code.","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`, "5m", true},
+		{`{"model":"m","system":[{"type":"text","text":"You are Claude Code.","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`, "1h", false},
+		{`{"model":"m","tools":[{"name":"read","input_schema":{},"cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`, "1h", false},
+		{`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`, "1h", false},
+		{`{"model":"m","cache_control":{"type":"ephemeral"},"messages":[{"role":"user","content":"hi"}]}`, "5m", true},
+		{`{"model":"m","system":[{"type":"text","text":"rules","cache_control":{"type":"ephemeral","ttl":"5m"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`, "5m", false},
+		{`{"model":"m","system":[{"type":"text","text":"rules","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"5m"}}]}]}`, "5m", false},
 	} {
 		req, err := parseAnthropic([]byte(c.body))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if req.askedTTL != c.want {
-			t.Errorf("%s: %q, want %q", c.body, req.askedTTL, c.want)
+		if req.askedTTL != c.want || req.bareTTL != c.bare {
+			t.Errorf("%s: %q bare %v, want %q bare %v", c.body, req.askedTTL, req.bareTTL, c.want, c.bare)
 		}
+	}
+}
+
+const claudeCodeTestUA = "claude-cli/2.1.318 (external, cli)"
+
+// Marks naming no ttl are a pick of five minutes only from Claude Code
+// (its User-Agent, or the agent another magpie named) and from a client
+// that opted in to place its own; another client's pick nothing, and its
+// run keeps Claude Code's subscription default (#8260).
+func TestThirdPartyBareMarksPickNothing(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", "")
+	t.Setenv("FORCE_PROMPT_CACHING_5M", "")
+	for _, c := range []struct {
+		name, ua, want string
+		who            *caller
+		bare, optedIn  bool
+	}{
+		{name: "a desktop assistant", ua: "CherryStudio/1.6.0", bare: true, want: "1h"},
+		{name: "an Anthropic SDK", ua: "Anthropic/JS 0.71.0", bare: true, want: "1h"},
+		{name: "no User-Agent", bare: true, want: "1h"},
+		{name: "a desktop assistant naming 5m", ua: "CherryStudio/1.6.0", want: "5m"},
+		{name: "opted in", ua: "CherryStudio/1.6.0", bare: true, optedIn: true, want: "5m"},
+		{name: "Claude Code from another computer", ua: claudeCodeTestUA, bare: true, want: "5m"},
+		{name: "Claude Code named by another magpie", ua: "magpie/0.1.5245", who: &caller{agent: "claude"}, bare: true, want: "5m"},
+		{name: "Claude Code's User-Agent relayed by another magpie", ua: "magpie/0.1.5245", who: &caller{agent: "pi", ua: claudeCodeTestUA, relayed: true}, bare: true, want: "5m"},
+		{name: "another agent relayed by another magpie", ua: "magpie/0.1.5245", who: &caller{agent: "opencode", ua: "opencode/1.2.3", relayed: true}, bare: true, want: "1h"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "/v1/messages", nil)
+			if c.ua != "" {
+				r.Header.Set("User-Agent", c.ua)
+			}
+			if c.who != nil {
+				r = r.WithContext(context.WithValue(r.Context(), callerCtx{}, *c.who))
+			}
+			req := &Request{askedTTL: "5m", bareTTL: c.bare}
+			if c.optedIn {
+				req.clientCache = &clientCache{}
+			}
+			if bareMarksNoPick(r, req) {
+				req.askedTTL = ""
+			}
+			req.pickedTTL = claudeTTLOf(callerOf(r))
+			if got := runTTLFor(req, nil); got != c.want {
+				t.Errorf("run's ttl %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

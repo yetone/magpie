@@ -198,6 +198,9 @@ type Request struct {
 	// askedTTL is the longest TTL the request's own cache marks ask for
 	// (askedCacheTTL), "" for one that marks nothing or came in another API
 	askedTTL string
+	// bareTTL: askedTTL is five minutes only by marks that name no ttl
+	// (bareMarksNoPick)
+	bareTTL bool
 	// pickedTTL is the cache lifetime the user of the computer the
 	// request's Claude Code runs on picked, "default" for none, "" when
 	// unknown (claudeTTLOf)

@@ -4293,7 +4293,8 @@ func claudeSettingsKnown() bool {
 //     nothing picked, every relayed write five minutes');
 //   - else what the marks ask for, five minutes for a mark with no ttl (a
 //     remote magpie's relay was given the hour of its own setting, never
-//     the Mac's, Linka);
+//     the Mac's, Linka); only Claude Code's: another client's marks that
+//     name no ttl pick nothing (bareMarksNoPick, #8260);
 //   - else, for a request with no marks, this computer's pick or an hour
 //     (claudeRunTTL).
 func runTTLFor(req *Request, env []string) string {
@@ -7661,6 +7662,10 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 	// how long the user of the computer the request's Claude Code runs on
 	// keeps its cache, which its marks don't say (runTTLFor)
 	req.pickedTTL = claudeTTLOf(callerOf(r))
+	if bareMarksNoPick(r, req) {
+		// another client's marks with no ttl pick nothing (#8260)
+		req.askedTTL = ""
+	}
 	if req.Format != nil && req.Format.schema() == nil {
 		// --json-schema takes a schema only: any JSON object is asked for
 		// in words

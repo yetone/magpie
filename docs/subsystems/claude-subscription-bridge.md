@@ -1188,7 +1188,16 @@ lifetime with `runTTLFor`:
   `withCaller` takes it off what comes in, so no vendor is sent it.
   `default` gives `claudeRunTTL`: this computer's own pick, or an hour,
   as Claude Code keeps it on a subscription.
-- Else the marks decide, five minutes for a mark with no ttl.
+- Else the marks decide, five minutes for a mark with no ttl. That
+  reading is Claude Code's alone (by its `claude-cli/` User-Agent, or
+  the agent another magpie named), whose 5m pick is a mark with no ttl,
+  and an opted-in client's (`X-Magpie-Cache-Marks: client`). Any other
+  client's marks that name no ttl are the API's default, not a pick
+  (`bareMarksNoPick`, `Request.bareTTL`), and its run goes on to
+  `claudeRunTTL`: a third-party desktop assistant's `{"type":"ephemeral"}`
+  gave every run `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, and a chat paused
+  past five minutes wrote its whole prompt again (#8260). Its explicit
+  `"ttl":"5m"` is still kept.
 - Else `claudeRunTTL`.
 
 Claude Code marks five minutes with no ttl, whether its user picked them
@@ -1209,7 +1218,8 @@ marks decide as before. Chat and Responses requests carry no marks and
 keep `claudeRunTTL`; warmup and usage runs have no request and keep it
 too (`cleanClaudeEnv`). `TestAskedCacheTTL`,
 `TestClaudeRunKeepsTheUsersCacheTTL`, `TestClaudeCacheTTLFromAMagpieOnly`,
-`TestClaudeCacheTTLOf`, `TestClaudeCacheTTLReachesTheRemoteMagpie`.
+`TestClaudeCacheTTLOf`, `TestClaudeCacheTTLReachesTheRemoteMagpie`,
+`TestThirdPartyBareMarksPickNothing`.
 
 ## Client-placed cache marks (#1717)
 

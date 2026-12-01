@@ -30,6 +30,7 @@ type resumeHarness struct {
 	extra  string  // fields each request has besides its own, each with a comma after it
 	from   string  // the requests' address, "" for httptest's (another computer's)
 	who    *caller // who the requests are recorded as, as withCaller notes it; nil for none
+	ua     string  // the requests' User-Agent, "" for none
 }
 
 func newResumeHarness(t *testing.T) *resumeHarness {
@@ -120,6 +121,9 @@ func (h *resumeHarness) ask(system string, said ...string) {
 	rec := httptest.NewRecorder()
 	var u Usage
 	r := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+	if h.ua != "" {
+		r.Header.Set("User-Agent", h.ua)
+	}
 	if h.who != nil {
 		r = r.WithContext(context.WithValue(r.Context(), callerCtx{}, *h.who))
 	}
