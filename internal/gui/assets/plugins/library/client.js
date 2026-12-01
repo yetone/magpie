@@ -167,7 +167,24 @@ magpie.plugin("library", (ctx) => {
     const b = el("button", "lib-path", tilde(p));
     b.title = t("Show in {fm}", { fm: fileManager() });
     b.onclick = (e) => { e.stopPropagation(); reveal(p); };
-    return b;
+    return pathMenu(b, p);
+  }
+  // a right-click on a path copies it whole, the home folder written out
+  // (a user on X: 右键复制路径). One in a stopped WSL distro is only
+  // copied: showing it would start the distro.
+  function pathMenu(node, p, show = true) {
+    node.oncontextmenu = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const again = agentMenu?.anchor === node;
+      closeAgentMenu();
+      closeProtoMenu();
+      if (again) return;
+      const acts = [{ name: t("Copy path"), literal: true, icon: COPY_ICON, tip: p, run: () => copy(p, t("Path")) }];
+      if (show) acts.push({ name: t("Show in {fm}", { fm: fileManager() }), literal: true, icon: GLYPH.folder, run: () => reveal(p) });
+      openRowMenu(node, acts, { x: e.clientX, y: e.clientY });
+    };
+    return node;
   }
   function fileManager() { return /^Mac/.test(navigator.platform) ? "Finder" : /^Win/.test(navigator.platform) ? "Explorer" : t("the file manager"); }
   // the app's webview opens no new windows: a link goes to the system browser
@@ -3045,7 +3062,7 @@ magpie.plugin("library", (ctx) => {
     if (problem) name.append(fileMark(problem));
     who.append(name);
     const sub = el("div", "sub");
-    if (a.asleep) { if (a.path) sub.append(el("span", "lib-path", tilde(a.path))); }
+    if (a.asleep) { if (a.path) sub.append(pathMenu(el("span", "lib-path", tilde(a.path)), a.path, false)); }
     else sub.append(pathLink(a.path));
     who.append(sub);
     const tags = el("div", "lib-tags");
@@ -3340,7 +3357,7 @@ magpie.plugin("library", (ctx) => {
       const name = el("div", "name", a.name);
       name.append(fileMark(problem));
       const sub = el("div", "sub");
-      sub.append(a.asleep ? el("span", "lib-path", tilde(a.mcp)) : pathLink(a.mcp));
+      sub.append(a.asleep ? pathMenu(el("span", "lib-path", tilde(a.mcp)), a.mcp, false) : pathLink(a.mcp));
       who.append(name, sub);
       row.append(agentIcon(a.icon), who);
       list.append(row);
