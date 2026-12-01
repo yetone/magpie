@@ -17,7 +17,7 @@ package agent
 //
 //	GET    /v1/model-connections                  the snapshot, with its revision
 //	POST   /v1/model-connections/connect          {expectedRevision, id, name, baseUrl, credential, models, selectedModel, …}
-//	PATCH  /v1/model-connections/:id             {expectedRevision, models}
+//	PATCH  /v1/model-connections/:id             {expectedRevision, models, modelCapabilities}
 //	POST   /v1/model-connections/select           {expectedRevision, providerId, model}
 //	DELETE /v1/model-connections/:id?expected_revision=N
 //	POST   /v1/provider-config/transactions/preview, then commit   the default's own connection
@@ -26,7 +26,8 @@ package agent
 // as a bearer (server/runtime-discovery.ts, cli/gateway-cli.ts). magpie's
 // connection, "magpie", is an HTTP one at the gateway's /v1 spoken to as
 // chat completions with Kun's own agent key, its models the ones picked
-// for Kun on the Agents page (at most 500, contracts/model-connections.ts).
+// for Kun on the Agents page (at most 500, contracts/model-connections.ts),
+// and their image and reasoning capabilities from the same catalog.
 // Picking a magpie model makes it Kun's default; the default Kun had is
 // stashed and picked again when magpie steps out, before its connection
 // is removed. The connection's id is stashed too, so one Kun renamed to
@@ -39,16 +40,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -78,12 +82,13 @@ func kunDataDir(home string) string {
 
 // kunProvider is a connection as the snapshot and the registry give it.
 type kunProvider struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Kind          string   `json:"kind"`
-	BaseURL       string   `json:"baseUrl"`
-	Models        []string `json:"models"`
-	SelectedModel string   `json:"selectedModel"`
+	ID                string                    `json:"id"`
+	Name              string                    `json:"name"`
+	Kind              string                    `json:"kind"`
+	BaseURL           string                    `json:"baseUrl"`
+	Models            []string                  `json:"models"`
+	ModelCapabilities map[string]map[string]any `json:"modelCapabilities,omitempty"`
+	SelectedModel     string                    `json:"selectedModel"`
 }
 
 // kunState is the runtime's snapshot: its connections and its default.
@@ -186,6 +191,98 @@ func kunModels(want string) []string {
 	return out
 }
 
+// kunModelCapabilities describes the models this connection lists in Kun's
+// contract, including image input and the Chat Completions reasoning protocol
+// (#8368).
+func kunModelCapabilities(models []string, kept map[string]map[string]any) map[string]map[string]any {
+	out := make(map[string]map[string]any)
+	listed := make(map[string]bool, len(models))
+	for _, id := range models {
+		listed[id] = true
+		if c := kept[id]; c != nil {
+			out[id] = maps.Clone(c)
+		}
+	}
+	for _, m := range sharedModels("kun") {
+		if !listed[m.ID] {
+			continue
+		}
+		c := out[m.ID]
+		if c == nil {
+			c = map[string]any{"outputModalities": []any{"text"}, "supportsToolCalling": true}
+		}
+		c["id"] = m.ID
+		inputs, parts := []any{"text"}, []any{"text"}
+		if m.Images {
+			inputs = append(inputs, "image")
+			parts = append(parts, "image_url")
+		}
+		c["inputModalities"], c["messageParts"] = inputs, parts
+		c["supportsReasoning"] = m.Reasoning || len(m.Efforts) > 0
+		// have is each of Kun's levels the model offers, by the word the
+		// model takes for it: Kun's own openai-chat-completions words are
+		// low, medium and high, with xhigh sent as nothing, max as high
+		// and off as minimal (compat-request-reasoning.ts), so the
+		// model's own word goes in effortMapping and nativeEfforts
+		have, native := make(map[string]string), []any{}
+		for _, effort := range m.Efforts {
+			effort = strings.TrimSpace(effort)
+			level := kunEffort(effort)
+			if effort == "" || len(effort) > 64 || have[level] != "" || !slices.Contains(kunEfforts, level) || len(native) == 32 {
+				continue
+			}
+			have[level] = effort
+			native = append(native, effort)
+		}
+		var efforts []any
+		mapping := map[string]any{}
+		for _, effort := range kunEfforts {
+			if have[effort] != "" {
+				efforts = append(efforts, effort)
+				mapping[effort] = have[effort]
+			}
+		}
+		delete(c, "reasoning")
+		if len(efforts) > 0 {
+			defaultEffort := kunEffort(m.DefaultEffort)
+			if !slices.Contains(efforts, any(defaultEffort)) {
+				defaultEffort = "medium"
+				if have[defaultEffort] == "" {
+					defaultEffort = efforts[0].(string)
+				}
+			}
+			c["reasoning"] = map[string]any{
+				"supportedEfforts": efforts,
+				"defaultEffort":    defaultEffort,
+				"requestProtocol":  "openai-chat-completions",
+				"nativeEfforts":    native,
+				"effortMapping":    mapping,
+			}
+		}
+		if metadata, ok := c["metadata"].(map[string]any); ok {
+			if overrides, ok := metadata["overrides"].(map[string]any); ok {
+				maps.Copy(c, overrides)
+			}
+		}
+		out[m.ID] = c
+	}
+	return out
+}
+
+// kunEfforts are Kun's reasoning levels (ModelReasoningEffort in its
+// contracts/capabilities-core.ts), in its order.
+var kunEfforts = []string{"auto", "off", "low", "medium", "high", "xhigh", "max"}
+
+// kunEffort is Kun's level for a model's effort word: magpie's own level
+// for it (catalog.EffortLevel), off for none.
+func kunEffort(effort string) string {
+	effort = catalog.EffortLevel(strings.ToLower(strings.TrimSpace(effort)))
+	if effort == "none" {
+		return "off"
+	}
+	return effort
+}
+
 // kunPrev is the default Kun had before magpie's, as stashed.
 type kunPrev struct {
 	Provider string `json:"provider"`
@@ -230,8 +327,10 @@ func kun(home string) *Agent {
 		if unstashPeek(keyID) != ours.ID {
 			stash(map[string]string{keyID: ours.ID})
 		}
-		if models := kunModels(m); !slices.Equal(models, ours.Models) {
-			next, err := c.patchModels(s, ours.ID, models)
+		models := kunModels(m)
+		capabilities := kunModelCapabilities(models, ours.ModelCapabilities)
+		if !slices.Equal(models, ours.Models) || !reflect.DeepEqual(capabilities, ours.ModelCapabilities) {
+			next, err := c.patchModels(s, ours.ID, models, capabilities)
 			if err != nil {
 				return err
 			}
@@ -305,10 +404,11 @@ func kun(home string) *Agent {
 				return wire(c, s, m)
 			}
 			models := kunModels(m)
-			if slices.Equal(models, ours.Models) {
+			capabilities := kunModelCapabilities(models, ours.ModelCapabilities)
+			if slices.Equal(models, ours.Models) && reflect.DeepEqual(capabilities, ours.ModelCapabilities) {
 				return nil
 			}
-			_, err = c.patchModels(s, ours.ID, models)
+			_, err = c.patchModels(s, ours.ID, models, capabilities)
 			return err
 		},
 		Check: func() string {
@@ -533,20 +633,22 @@ func (c *kunClient) snapshot() (kunState, error) {
 // Kun's own probe is off: it can't tell the gateway's protocols apart (it
 // serves them all), and the models are the ones picked for Kun.
 func (c *kunClient) connect(s kunState, m string) (kunState, error) {
+	models := kunModels(m)
 	return c.call("POST", "/v1/model-connections/connect", map[string]any{
 		"expectedRevision": s.Revision,
 		"id":               magpieID, "name": "magpie",
 		"kind": "http", "authType": "api-key",
 		"baseUrl": gatewayV1(), "endpointFormat": "chat_completions",
 		"credential": agentKey("kun"),
-		"models":     kunModels(m), "selectedModel": m,
-		"probe": false, "select": true,
+		"models":     models, "selectedModel": m,
+		"modelCapabilities": kunModelCapabilities(models, nil),
+		"probe":             false, "select": true,
 	})
 }
 
-func (c *kunClient) patchModels(s kunState, id string, models []string) (kunState, error) {
+func (c *kunClient) patchModels(s kunState, id string, models []string, capabilities map[string]map[string]any) (kunState, error) {
 	return c.call("PATCH", "/v1/model-connections/"+url.PathEscape(id), map[string]any{
-		"expectedRevision": s.Revision, "models": models,
+		"expectedRevision": s.Revision, "models": models, "modelCapabilities": capabilities,
 	})
 }
 

@@ -157,6 +157,9 @@ func (f *fakeKun) handler(token string) http.Handler {
 			f.creds[id], _ = body["credential"].(string)
 			d.Profiles[id] = map[string]any{"id": id, "accountId": "default", "name": body["name"], "kind": body["kind"], "authType": body["authType"],
 				"baseUrl": body["baseUrl"], "endpointFormat": body["endpointFormat"], "models": models, "selectedModel": sel}
+			if caps, ok := body["modelCapabilities"]; ok {
+				d.Profiles[id]["modelCapabilities"] = caps
+			}
 			if body["select"] == true {
 				d.DefaultProviderID, d.DefaultAccountID, d.DefaultModel = id, "default", sel
 			}
@@ -248,6 +251,9 @@ func (f *fakeKun) handler(token string) http.Handler {
 			case "PATCH":
 				if ms, ok := body["models"]; ok {
 					p["models"] = ms
+				}
+				if caps, ok := body["modelCapabilities"]; ok {
+					p["modelCapabilities"] = caps
 				}
 			case "DELETE":
 				if d.DefaultProviderID == id {
