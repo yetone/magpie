@@ -1392,7 +1392,7 @@ function staleSaid(a) {
 
 // connectLine: the dot and the words under an agent's name
 function connectLine(a, kind) {
-  const line = el("div", "ag-st");
+  const line = el("div", "ag-st"), runs = a.runs && { agents: new Intl.ListFormat(intlLang()).format(a.runs) };
   const dot = el("span", "ag-dot");
   const words = el("span", "ag-st-t");
   line.append(dot, words);
@@ -1437,6 +1437,9 @@ function connectLine(a, kind) {
       const n = src.slice(10);
       say(t(n === "1" ? "Not connected · now has 1 provider of its own" : "Not connected · now has {n} providers of its own", { n }));
     }
+    // runs other agents on their own settings (Orca's Codex and Claude
+    // Code), so it switches with them (agent.Runs, eerttreeeert on X)
+    else if (runs) say(t("Not connected · switches on and off with {agents}, which it runs", runs));
     else say(t("Not connected · {agent} uses its own settings", { agent: a.name }));
     if (sw) line.append(sw.button);
     if (a.appRestart) line.append(appRestart(a));
@@ -1488,6 +1491,7 @@ function connectLine(a, kind) {
     words.append(pre, el("b", "", t("{n} new", { n: fresh })), post || "");
     return line;
   }
+  if (runs) { say(t("Connected · switches on and off with {agents}, which it runs", runs)); return line; }
   const at = PICKS_IN[kindOf(a)];
   if (menuFromList(a)) say(connectSaid(a));
   else if (kindOf(a) === "claude") say(t("Connected · switch the opus · sonnet · haiku tiers in /model"));

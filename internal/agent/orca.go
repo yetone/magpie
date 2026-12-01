@@ -148,10 +148,29 @@ func orca(home, cfg string) *Agent {
 		}
 		return nil
 	}
+	// offTakes is what Set("") takes off magpie: the engines magpie
+	// connected along with Orca that are on it, and with none of those,
+	// every installed one while Orca is on
+	offTakes := func() []*Agent {
+		var out []*Agent
+		for _, j := range orcaJoinedNow() {
+			if e := orcaEngine(j.Agent); e != nil && e.Wired() {
+				out = append(out, e)
+			}
+		}
+		es := installed()
+		left := slices.DeleteFunc(slices.Clone(es), func(e *Agent) bool {
+			return slices.ContainsFunc(out, func(o *Agent) bool { return o.ID == e.ID })
+		})
+		if len(es) > 0 && len(left) == len(es) && !slices.ContainsFunc(es, func(e *Agent) bool { return !e.Wired() }) {
+			return append(out, es...)
+		}
+		return out
+	}
 	var a *Agent
 	a = &Agent{
 		ID: "orca", Name: "Orca", Icon: "orca", UA: []string{"orca_desktop"},
-		Dir: dir,
+		Dir: dir, Runs: installed, OffTakes: offTakes,
 		// its data folder or its app; never `orca` on PATH or ~/.orca
 		// alone, which GNOME's screen reader of that name has
 		detect: func() bool {

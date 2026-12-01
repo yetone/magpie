@@ -265,6 +265,14 @@ type Agent struct {
 	// it (agyThroughApp; KorwinTeo on X). "" when no app does. Only a row
 	// not connected reads it.
 	ThroughApp func() string
+	// Runs are the agents installed here whose own settings this one runs
+	// on, so it is on magpie exactly when they are and switches with them
+	// (Orca runs the user's Codex and Claude Code: orca.go). OffTakes are
+	// the ones its Disconnect takes off magpie with it. Linked and Along
+	// name them for the Agents page and the CLI to say so (eerttreeeert
+	// on X: Codex and Orca switched each other with nothing said why).
+	Runs     func() []*Agent
+	OffTakes func() []*Agent
 	// EndFailover takes out what account failover wrote, for magpie
 	// quitting: left there, the agent would be pointed at a gateway that
 	// no longer answers, and retry till magpie is open again (Leon920717

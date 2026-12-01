@@ -1,7 +1,12 @@
 // The ask before magpie is taken out of an agent's config
-// (askDisconnectNow): what changes, read from a dry run, and what is put
-// back. app.js imports this when a Disconnect is asked (askDisconnect), so
-// it weighs nothing on the core.
+// (askDisconnectNow): what changes, read from a dry run, and what goes off
+// magpie with it. app.js imports this when a Disconnect is asked
+// (askDisconnect), so it weighs nothing on the core.
+
+// alongNotes: what a's Disconnect takes off magpie with it (a.along,
+// agent.Along), said before it is done: Orca runs Codex on Codex's
+// settings, so each goes off with the other (eerttreeeert on X)
+const alongNotes = (a) => (a.along || []).map((n) => el("p", "ag-note ag-along", a.runs ? t("{app} runs {agent} on {agent}'s own settings, so {agent} goes off magpie too", { app: a.name, agent: n }) : t("{app} runs {agent} on {agent}'s own settings, so {app} goes off magpie too", { app: n, agent: a.name })));
 
 // askDisconnectNow takes magpie out of a's config once asked (agent.Disconnect)
 window.askDisconnectNow = function (a) {
@@ -27,7 +32,7 @@ window.askDisconnectNow = function (a) {
     previewBlocked = !!a.native && !revision;
     go.disabled = previewBlocked;
   }, (err) => { if (!a.native) { show(null); return; } previewBlocked = true; go.disabled = true; body.replaceChildren(el("p", "lib-confirm", t(err.message))); });
-  ed.append(body, el("p", "ag-note", t("The Library's MCP servers, skills and hooks stay")));
+  ed.append(body, ...alongNotes(a), el("p", "ag-note", t("The Library's MCP servers, skills and hooks stay")));
   if (kindOf(a) === "codex") ed.append(el("p", "ag-note", t("magpie's provider table stays, so sessions opened on magpie's models still open")));
   const bar = el("div", "bar");
   const go = el("button", "text primary danger-fill", t("Disconnect and restore"));

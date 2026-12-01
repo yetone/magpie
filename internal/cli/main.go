@@ -871,6 +871,7 @@ func set(a *agent.Agent, key, value string) error {
 	}
 	before := f.Get()
 	wired := a.Wired()
+	linked := agent.LinkedOf(a)
 	// a magpie model picked on an agent not connected yet connects it
 	// first, as the Agents page's picker does (#1900): the agent is wired
 	// in, and Disconnect puts back what it had before
@@ -901,6 +902,7 @@ func set(a *agent.Agent, key, value string) error {
 			fmt.Println(muted.Render("  ↻ " + n))
 		}
 	}
+	saidLinked(linked)
 	return nil
 }
 
@@ -946,6 +948,7 @@ func showField(a *agent.Agent, f *agent.Field) error {
 // took the model they had set away with magpie's)
 func disconnect(a *agent.Agent) error {
 	before := a.Values()
+	linked := agent.LinkedOf(a)
 	if err := a.Disconnect(); err != nil {
 		return err
 	}
@@ -966,7 +969,17 @@ func disconnect(a *agent.Agent) error {
 			fmt.Println(muted.Render("  ↻ " + n))
 		}
 	}
+	saidLinked(linked)
 	return nil
+}
+
+// saidLinked prints what a change switched in the agents linked to the
+// one changed (agent.Linked: Orca with the Codex it runs), so neither
+// moves unsaid (eerttreeeert on X)
+func saidLinked(l agent.Linked) {
+	if said := l.Said(); said != "" {
+		fmt.Println(muted.Render("  ↻ " + said))
+	}
 }
 
 // goneDefault says what `magpie <id> default` did for the agent of a
