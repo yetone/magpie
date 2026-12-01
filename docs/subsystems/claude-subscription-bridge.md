@@ -2318,6 +2318,31 @@ tool is run again: the branch is told the client's results.
 `TestClaudeEndedRunsSessionsAreBounded`,
 `TestClaudeTurnSentAgainAfterItsRunEndedBranchesOffItsSession`.
 
+### A saved session's calls (KiKu_jiang on X)
+
+A saved session keeps its run's call lines (`savedSession.lines`, with
+`lineSeq`): `shelve` copies the run's newest `linesMost` (`keptLines`),
+none for a run taken back or with the client's own cache marks, and
+`keepBeforeTurn`'s cut copy keeps those whose line the copy has
+(`linesIn`), as does `cutBehind`. After the shelf, `branch` looks at the
+sessions on the shelf of the same owner, the latest first, with the same
+`told` check, when no live or ended run has the reply's calls: it calls
+`loadShelf` first, so the file a stopped gateway left is read for a branch
+too. The branch is a copy cut at the call's line, as of a live run, and
+the session stays on the shelf for its conversation's next turn. A run
+started from a whole saved session (unshelve) takes its lines as its own
+(`inherit`), older than any it notes, so a request answering a call made
+before the restart branches off that run's session once it has answered a
+turn too. A shelved session of a lean run, or a `-p` one while the
+interactive mode is on, is not branched. Before, a restart lost every
+call's place: KiKu_jiang's /compact after an update, answering a reply's
+calls made before it, found "no run of the account made the calls", and a
+new Claude Code was told the whole conversation (171.5k written to the
+cache, 15.5% read) where the same request before the update read 236k
+and wrote 3.5k. `TestClaudeCallsMadeBeforeARestartBranchOffTheSavedSession`
+(on the shelf, resumed since, and a file with no lines),
+`TestClaudeShelfEntryLinesBounded`.
+
 ## The user's words beside tool results (#872, #1878)
 
 A user message can hold tool results and, after them, text blocks of the
@@ -2606,7 +2631,14 @@ its session does not (#6292, recih on X): as the gateway ends
 has the conversation's fingerprint (`turnKey`, which holds the account, the
 model and the settings), Claude Code's session id, its project folders (the
 config folder, so HOME, and the work folder), the account, the tools it was
-told of, and the cache marks. The next gateway's `unshelve`, when its shelf
+told of, the cache marks, whether the run was lean, and the call lines it
+had (`lines`: each call's id, its line's uuid, its place and the
+conversation its reply answered, the newest `linesMost`, with `lineSeq`;
+[a saved session's calls](#a-saved-sessions-calls-kiku_jiang-on-x)). A
+file written before 12-02 has no lines: its sessions are resumed for their
+next turn as before, and a request answering a call made in one is told
+whole to a new Claude Code, as it was then. A line with no uuid, or a place
+past `lineSeq`, is not taken. The next gateway's `unshelve`, when its shelf
 has nothing for a turn, reads the file once it changed (`loadShelf`, which
 takes the file away, so a session that went on in a run is never resumed
 from a record of where it stood) and the turn starts Claude Code with
@@ -2692,6 +2724,7 @@ go test -tags nogui ./internal/settings/ -run '^TestClaudeRunsMostIsMachineLocal
 go test -tags nogui ./internal/gateway/ -run 'ClaudeSubscriptionRunsTheDownloaded|ClaudeSubscriptionWithoutClaudeCode|ClaudeRewritten|LostMedia|ImagesTakenOut|RunLetGoWhenTheClientRewrote|ClaudeSessionTempFiles|ClaudeLetGo|ClaudeSessionFiles|ClaudeOldSessions|ClaudeSubscriptionReplySaysTheAllowance|ClaudeAllowanceHeaders|ClaudeForksAnsweringTheLeadsCalls|ClaudeTurnGivenUpOn|ClaudeReplacementAfterCancel|ClaudeWaitForCancelledTurn|ClaudeCancelledColdReplay|ClaudeToolResultsGivenUpOn|ClaudePromptMarksEarlierTurns|ClaudeHistoryCachedAcrossNewRuns|ClaudeUnloadableSession|ClaudeEndedRunSaysWhy|ClaudeIdle|ClaudeSideQuestion|ClaudeInteractiveSideQuestion|ClaudeCutSession|ClaudeForkBranches|ClaudeToolChoiceNone|ClaudeAside|ClaudeNoRunSaysWhy|ClaudeToolResultsNoRunSaysWhy|ClaudePromptToldUserText|ClaudePromptKeepsInstructions|ClaudeToolResultsGoOnWithTheUsersWords|ClaudeToolResultsKeepInstructions|ToolResultKeepsUserTextSentMidTurn|ClaudeTextToolCalls|ClaudeTextCallsHoldsOnlyTheLine|ClaudePromptSaysPastCallsAreARecord' -count=1
 go test -tags nogui ./internal/gateway/ -run 'TestClaudeTaskNotification|TestWithTaskNotices|TestClaudeTurnToldTheTaskNotification' -count=1
 go test -tags nogui ./internal/gateway/ -run 'TestClaudeAnswerAfterTheRunEnded|TestClaudeEndedRuns|TestClaudeTurnSentAgain|TestClaudeBranchFor' -count=1
+go test -tags nogui ./internal/gateway/ -run 'TestClaudeIdleRunSurvivesARestart|TestClaudeShelf|TestClaudeCallsMadeBeforeARestart' -count=1
 ```
 
 `claude_rewritten_test.go` has a case for each relaxation and one for each

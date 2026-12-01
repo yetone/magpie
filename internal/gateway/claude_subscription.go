@@ -1511,10 +1511,12 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 		if req.replayed || len(since) != len(from.since) {
 			key = ""
 		}
+		lines, seq := from.savedLines()
 		run.mu.Lock()
 		run.backKey = key
 		run.sessionID, run.fromLen = from.session, fromLen
 		run.fromKey = from.key
+		run.inherit(lines, seq)
 		run.mu.Unlock()
 	}
 	line, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": prompt}})
@@ -2882,9 +2884,107 @@ type savedSession struct {
 	// savedSession is given its run's, a branch's too: one without it ran
 	// an hour's cache under a 5m pick (linkaww)
 	cachePrefix cachePrefix
+	// lean: its run had leanSystem as its system prompt; a branch is cut
+	// only for a request asked the same way, as of a live run
+	lean bool
 
 	mu   sync.Mutex
 	gone bool // taken by a run, or discarded
+	// lines is its run's call lines that its session has (run.lines,
+	// lineSeq the run's count of them): a request that answers calls the
+	// run made before it was let go is branched off the session at their
+	// line (branch), and the run that goes on from the session keeps them
+	// as its own. Without them, a /compact after a restart, whose last
+	// reply's calls the run made before it, found no run that made them,
+	// and a new Claude Code was told the whole conversation (KiKu_jiang
+	// on X: 171.5k written to the cache, 15.5% read). Never changed in
+	// place: replaced whole, under mu.
+	lines   map[string]callLine
+	lineSeq int
+}
+
+// keptLines is the call lines of a run as a saved session of it keeps
+// them, the newest linesMost at most (as a run keeps them): none for a
+// run that was taken back (rewound, which the file may not say) or that
+// the client marks its own cache in, as no branch is cut of one.
+func (r *subscriptionRun) keptLines() (map[string]callLine, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rewound || r.clientMarks {
+		return nil, 0
+	}
+	return newestLines(r.lines, linesMost), r.lineSeq
+}
+
+// newestLines is lines, the most newest of them by their place (seq),
+// copied: nil when there are none.
+func newestLines(lines map[string]callLine, most int) map[string]callLine {
+	if len(lines) == 0 {
+		return nil
+	}
+	ids := slices.Collect(maps.Keys(lines))
+	if len(ids) > most {
+		slices.SortFunc(ids, func(a, b string) int { return lines[b].seq - lines[a].seq })
+		ids = ids[:most]
+	}
+	out := make(map[string]callLine, len(ids))
+	for _, id := range ids {
+		out[id] = lines[id]
+	}
+	return out
+}
+
+// linesIn is the call lines whose line session sid has, in whichever of
+// dirs holds it: a copy cut before a call's line can't be cut at it. nil
+// when the file can't be read: what it has is unknown.
+func linesIn(lines map[string]callLine, dirs []string, sid string) map[string]callLine {
+	if len(lines) == 0 || sid == "" {
+		return nil
+	}
+	for _, dir := range dirs {
+		b, err := os.ReadFile(filepath.Join(dir, sid+".jsonl"))
+		if err != nil {
+			continue
+		}
+		out := map[string]callLine{}
+		for id, l := range lines {
+			if l.uuid != "" && bytes.Contains(b, []byte(`"uuid":"`+l.uuid+`"`)) {
+				out[id] = l
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+	return nil
+}
+
+// inherit makes the call lines of the saved session r goes on from
+// (seq its run's count of them) r's own, as older than any r noted
+// itself: a request that answers a call the session's run made, a
+// /compact after a restart, is cut off r's session at its line (branch)
+// once r has answered a turn too. r.mu held.
+func (r *subscriptionRun) inherit(lines map[string]callLine, seq int) {
+	if len(lines) == 0 {
+		return
+	}
+	own := r.lines
+	r.lines = make(map[string]callLine, len(lines)+len(own))
+	maps.Copy(r.lines, lines)
+	for id, l := range own {
+		l.seq += seq
+		r.lines[id] = l
+	}
+	r.lineSeq += seq
+	r.parkedSeq += seq
+}
+
+// savedLines is s's call lines, and the run's count of them.
+func (s *savedSession) savedLines() (map[string]callLine, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lines, s.lineSeq
 }
 
 // shelve keeps run's session, when it has one, for its conversation's
@@ -2898,7 +2998,8 @@ func (b *subscriptionBridge) shelve(run *subscriptionRun) {
 		return
 	}
 	key := run.idleKey
-	s := &savedSession{session: sid, sessions: sessions, owner: run.owned(), conv: run.convKey, key: key, behind: run.behindKey, loose: run.loose, tools: tools, at: run.idleAt, cachePrefix: run.cachePrefix, appended: run.appended}
+	s := &savedSession{session: sid, sessions: sessions, owner: run.owned(), conv: run.convKey, key: key, behind: run.behindKey, loose: run.loose, tools: tools, at: run.idleAt, cachePrefix: run.cachePrefix, appended: run.appended, lean: run.lean}
+	s.lines, s.lineSeq = run.keptLines()
 	if run.tui {
 		s.behindLine, s.behindMsg = run.behindLine, run.behindMsg
 	} else {
@@ -3045,8 +3146,10 @@ func (s *savedSession) cutBehind() bool {
 		return false
 	}
 	removeSession(s.sessions, s.session)
+	lines, _ := s.savedLines()
+	lines = linesIn(lines, s.sessions, cut) // the side question's own were cut off
 	s.mu.Lock()
-	s.session = cut
+	s.session, s.lines = cut, lines
 	s.mu.Unlock()
 	return true
 }
@@ -3138,6 +3241,9 @@ func (b *subscriptionBridge) branch(req *Request, owner string) (*savedSession, 
 	// is cut before the reply's first call, after the words.
 	pending := len(calls) == 0
 	told := historyKey(msgs[:k])
+	// what a gateway that ended left (#6292): the calls of a run it
+	// shelved are on the shelf with its session
+	b.loadShelf()
 	b.mu.Lock()
 	runs := make([]*subscriptionRun, 0, len(b.runs)+len(b.ended))
 	for _, run := range b.runs {
@@ -3147,24 +3253,27 @@ func (b *subscriptionBridge) branch(req *Request, owner string) (*savedSession, 
 	// latest first: a call's results that came after its run ended
 	ended := b.endedRuns()
 	runs = append(runs, endedLatestFirst(ended)...)
+	// then the sessions on the shelf, the latest first: their runs were
+	// let go, by a restart too, and a run resumed from one since has its
+	// calls (inherit)
+	shelved := make([]*savedSession, 0, len(b.shelf))
+	for _, s := range b.shelf {
+		if s.owner == owner {
+			shelved = append(shelved, s)
+		}
+	}
 	b.mu.Unlock()
+	slices.SortFunc(shelved, func(a, b *savedSession) int { return b.at.Compare(a.at) })
 	why := "no run of the account made the calls"
 	if pending {
 		why = "the reply has no call, and no run waits on a reply to this conversation"
 	}
-	var found *savedSession
-	var foundEnded *subscriptionRun
-	foundSeq := 0
-	for _, run := range runs {
-		if run.owned() != owner {
-			continue
-		}
-		_, gone := ended[run]
-		run.mu.Lock()
-		at, seq, said := "", 0, ""
-		var unread []string // pending calls whose line isn't read yet
+	// where lines have the reply's calls: the line to cut after, its place
+	// and the conversation it answered, or the pending calls whose line
+	// isn't read yet
+	find := func(lines map[string]callLine) (at string, seq int, said string, unread []string) {
 		if pending {
-			for id, l := range run.lines {
+			for id, l := range lines {
 				switch {
 				case l.told != told:
 				case l.uuid == "":
@@ -3179,19 +3288,32 @@ func (b *subscriptionBridge) branch(req *Request, owner string) (*savedSession, 
 			// calls are found in the session by their ids, and a line
 			// already read is a surer place.
 			slices.Sort(unread)
-			for _, l := range run.lines {
+			for _, l := range lines {
 				if l.uuid != "" && l.told == told && (at == "" || l.seq < seq) {
 					at, seq, said = l.uuid, l.seq, l.told
 					unread = nil
 				}
 			}
-		} else {
-			for _, id := range calls {
-				if l, ok := run.lines[id]; ok && l.uuid != "" && l.seq > seq {
-					at, seq, said = l.uuid, l.seq, l.told
-				}
+			return
+		}
+		for _, id := range calls {
+			if l, ok := lines[id]; ok && l.uuid != "" && l.seq > seq {
+				at, seq, said = l.uuid, l.seq, l.told
 			}
 		}
+		return
+	}
+	var found *savedSession
+	var foundEnded *subscriptionRun
+	var foundShelved *savedSession
+	foundSeq := 0
+	for _, run := range runs {
+		if run.owned() != owner {
+			continue
+		}
+		_, gone := ended[run]
+		run.mu.Lock()
+		at, seq, said, unread := find(run.lines)
 		sid, sessions, prefix := run.sessionID, slices.Clone(run.sessions), run.cachePrefix
 		// a run that ended is closed, its session kept as it left it
 		usable := (gone || !run.closed) && !run.rewound && run.lean == req.leanPrompt && !run.clientMarks && (run.tui || !wantTUI(req))
@@ -3220,11 +3342,38 @@ func (b *subscriptionBridge) branch(req *Request, owner string) (*savedSession, 
 			break
 		}
 	}
+	for _, s := range shelved {
+		if found != nil {
+			break
+		}
+		lines, _ := s.savedLines()
+		at, _, said, _ := find(lines)
+		s.mu.Lock()
+		taken, sid := s.gone, s.session // taken: its run has its calls, and is one of runs
+		s.mu.Unlock()
+		if at == "" || taken {
+			continue
+		}
+		switch {
+		case s.lean != req.leanPrompt || !s.tui && wantTUI(req):
+			why = "the saved session is of another mode"
+		case said != told:
+			why = "the conversation before the reply isn't the one the saved session's run answered"
+		default:
+			// the shelf keeps the session for its next turn: the branch
+			// is a copy, cut at the call's line, as of a live run
+			found = &savedSession{session: sid, sessions: slices.Clone(s.sessions), owner: owner, at: time.Now(), since: msgs[i:], cut: at, cutBefore: pending, tui: s.tui, appended: s.appended, cachePrefix: s.cachePrefix, gone: true}
+			foundShelved = s
+		}
+	}
 	if found == nil {
 		return nil, why
 	}
 	if foundEnded != nil {
 		log.Printf("claude: the run this conversation goes on from ended %s ago (%s); its session, kept since, is branched", time.Since(ended[foundEnded]).Round(time.Second), foundEnded.whyLost())
+	}
+	if foundShelved != nil {
+		log.Printf("claude: the run this conversation goes on from was let go %s ago; its saved session is branched", time.Since(foundShelved.at).Round(time.Second))
 	}
 	return found, ""
 }
