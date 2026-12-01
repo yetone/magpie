@@ -62,3 +62,41 @@ func TestRemoteRoutingRequiresToldOutlasts(t *testing.T) {
 		t.Fatalf("a told outlasts of zero was left out: %+v", gotZero)
 	}
 }
+
+// #8352: a card from a magpie that tells no ToldOutlasts is still weighed
+// when none of its windows has credits ending on a day of their own, or
+// when one says its Outlasts: only the reported shape is left out, so a
+// receiver upgraded before its peer keeps routing by the peer's other
+// cards.
+func TestRemoteRoutingOlderPeerOtherCardsWeighed(t *testing.T) {
+	reset := time.Date(2026, 11, 30, 15, 59, 59, 0, time.UTC)
+	runsOut := time.Date(2026, 12, 1, 12, 23, 57, 0, time.UTC)
+	plain := SubscriptionQuota{Provider: "codex", Name: "Codex", User: "a@x.com", Kind: "subscription",
+		Windows: []QuotaWindow{{Name: "5 hours", Used: 40, ResetsAt: &reset}},
+		Routing: []lastWindow{{Span: 5 * time.Hour}}}
+	said := SubscriptionQuota{Provider: "workbuddy", Name: "WorkBuddy", User: "a@x.com", Kind: "subscription",
+		Windows: []QuotaWindow{{Name: "Total credits", Used: 14.5, Amount: 725.6, Limit: 5000, Unit: "credits",
+			ResetsAt: &reset, RunsOutAt: &runsOut, RunsOut: 1274.4, Outlasts: 4274.4}},
+		Routing: []lastWindow{{Span: 30 * 24 * time.Hour}}}
+	untold := said
+	untold.Windows = []QuotaWindow{said.Windows[0]}
+	untold.Windows[0].Outlasts = 0
+	raw, err := json.Marshal([]SubscriptionQuota{plain, said, untold})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var peers []SubscriptionQuota
+	if err := json.Unmarshal(raw, &peers); err != nil {
+		t.Fatal(err)
+	}
+	got := withRouting(peers)
+	if !got[0].routable {
+		t.Errorf("an older peer's card with no credits of their own end is left out of routing")
+	}
+	if !got[1].routable {
+		t.Errorf("an older peer's card that says its outlasts is left out of routing")
+	}
+	if got[2].routable {
+		t.Errorf("an older peer's card whose credits end on their own day, with no outlasts, is weighed")
+	}
+}

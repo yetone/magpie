@@ -49,13 +49,13 @@ func ToldRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 // withRouting lays each card's Routing back on its windows, as a remote
 // magpie told them, and marks the card one routing may go by. A window
 // whose span wasn't known there is named for it here ("7 days"). A card
-// whose source didn't tell Outlasts isn't marked: a missing value can't
-// be read as zero without treating credits that outlast the reset as
-// lost at it (#8352).
+// whose source may have left Outlasts untold isn't marked (outlastsKnown):
+// a missing value can't be read as zero without treating credits that
+// outlast the reset as lost at it (#8352).
 func withRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 	out := make([]SubscriptionQuota, len(cs))
 	for i, q := range cs {
-		if q.ToldOutlasts && len(q.Routing) == len(q.Windows) && len(q.Windows) > 0 {
+		if outlastsKnown(q) && len(q.Routing) == len(q.Windows) && len(q.Windows) > 0 {
 			ws := make([]QuotaWindow, len(q.Windows))
 			for j, w := range q.Windows {
 				r := q.Routing[j]
@@ -71,6 +71,24 @@ func withRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 		out[i] = q
 	}
 	return out
+}
+
+// outlastsKnown says a card's windows' Outlasts can be read as told: its
+// source says it tells them (ToldOutlasts), one of them is set, or no
+// window has credits that end on a day of their own (RunsOutAt), the
+// only windows any of them can outlast a reset in (WorkBuddy's Total
+// credits). A magpie from before ToldOutlasts tells none of it, and its
+// other cards are weighed as before (#8352).
+func outlastsKnown(q SubscriptionQuota) bool {
+	if q.ToldOutlasts {
+		return true
+	}
+	for _, w := range q.Windows {
+		if w.RunsOutAt != nil && w.Outlasts <= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // remoteRouteReads are the remote magpies whose cards routing has asked
