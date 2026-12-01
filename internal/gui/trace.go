@@ -115,7 +115,7 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 		r.Usage = cacheCounted(r.Usage)
 		recs := make([]usage.Record, len(r.Usage))
 		for i, u := range r.Usage {
-			recs[i] = u.PricingRecord()
+			recs[i] = u.PricingRecord(r.Time)
 		}
 		sum := priceOf(recs)
 		// Old history and calls without token counts stay unknown, not free.

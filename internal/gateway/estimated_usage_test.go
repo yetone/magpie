@@ -27,7 +27,7 @@ func TestEstimatedUsageToldNotBooked(t *testing.T) {
 	if b := u.billed(); b.Input+b.Output+b.CacheRead+b.CacheWrite != 0 || b.Estimated != nil {
 		t.Fatalf("billed %+v", b)
 	}
-	if rs := routeUsage("cursor", "m", "", u); len(rs) != 0 {
+	if rs := routeUsage("cursor", "m", "", u, "", ""); len(rs) != 0 {
 		t.Fatalf("priced %+v", rs)
 	}
 	// a translated client is told the estimate

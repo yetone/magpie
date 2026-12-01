@@ -53,6 +53,7 @@ func TestChatGPTBackendTierUnknown(t *testing.T) {
 		if rec := last(); rec.TierSent != tier || rec.TierServed != "" {
 			t.Errorf("%q usage: sent %q served %q", tier, rec.TierSent, rec.TierServed)
 		}
+		routePricedAtTier(t, r, tier, "")
 	}
 
 	// Codex's own sign-in, relayed as it sent it
@@ -115,6 +116,7 @@ func TestOpenAIAPITierKept(t *testing.T) {
 		if rec := last(); rec.TierServed != c.want {
 			t.Errorf("%q usage: served %q, want %q", c.asked, rec.TierServed, c.want)
 		}
+		routePricedAtTier(t, r, c.asked, c.want)
 
 		// Codex with an API key, relayed to OpenAI's API
 		f.reply = reply(c.asked)
@@ -170,6 +172,24 @@ func TestCodexRelayRouteSaysTier(t *testing.T) {
 		}
 		if sr := sessionRouteOf(r); sr.Tier != tier || sr.AskedTier != tier || sr.TierServed != "" {
 			t.Errorf("%q session route: %+v", tier, sr)
+		}
+		routePricedAtTier(t, r, tier, "")
+	}
+}
+
+// routePricedAtTier fails unless the Routing page prices r's call at the
+// tier it went out at (sent) and the one its reply named (served), as the
+// ledger's row has them (FunnyPartMent on X: a Fast call there was priced
+// at the standard rate).
+func routePricedAtTier(t *testing.T, r Route, sent, served string) {
+	t.Helper()
+	if len(r.Usage) == 0 {
+		t.Errorf("%q route has no usage: %+v", sent, r)
+		return
+	}
+	for _, u := range r.Usage {
+		if rec := u.PricingRecord(r.Time); rec.TierSent != sent || rec.TierServed != served || !rec.Time.Equal(r.Time) {
+			t.Errorf("%q route usage priced at sent %q served %q at %v, want %q %q at %v", sent, rec.TierSent, rec.TierServed, rec.Time, sent, served, r.Time)
 		}
 	}
 }

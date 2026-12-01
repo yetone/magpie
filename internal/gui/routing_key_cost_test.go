@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
@@ -110,7 +111,7 @@ func TestRouteKeyCostsMatchRequestCSV(t *testing.T) {
 		if !got.Priced || math.Abs(got.Cost-row.Cost) > 1e-12 {
 			t.Errorf("request details cost %.9f disagrees with CSV key %s cost %.9f", got.Cost, row.ProviderKeyID, row.Cost)
 		}
-		if len(route.Usage) != 1 || route.Usage[0].PricingRecord().ProviderKeyID != row.ProviderKeyID {
+		if len(route.Usage) != 1 || route.Usage[0].PricingRecord(time.Time{}).ProviderKeyID != row.ProviderKeyID {
 			t.Errorf("request history lost the billed key: %+v, ledger key %s", route.Usage, row.ProviderKeyID)
 		}
 	}

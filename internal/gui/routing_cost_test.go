@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 func TestRoutingEffectiveCosts(t *testing.T) {
@@ -91,5 +94,69 @@ func TestRouteLookupPricing(t *testing.T) {
 	}
 	if w.Code != http.StatusOK || row.ID != 123 || !row.Priced || row.Cost != 0 || row.Unpriced != 1 {
 		t.Fatalf("lookup price: %+v; status %d", row, w.Code)
+	}
+}
+
+// FunnyPartMent on X: the ChatGPT subscription's cost carries Fast's and
+// Ultrafast's multiples and the long-context rate. The Routing page priced
+// a route's usage with no tier, so a Fast call there cost what a standard
+// one did. Each route is priced at its tier, an Ultrafast one at its
+// day's rate, as the ledger prices it; Claude's fast mode keeps its own.
+// The catalog is models.dev's bytes for gpt-6.1-sol, gpt-6.2-sol and
+// claude-opus-5-5.
+func TestRoutingPricesTheTier(t *testing.T) {
+	sandboxHome(t)
+	if err := os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(catalog.CachePath(), []byte(`{"openai":{"id":"openai","models":{`+
+		`"gpt-6.1-sol":{"id":"gpt-6.1-sol","cost":{"input":2,"output":10,"cache_read":0.1,"cache_write":2.5,"tiers":[{"input":4,"output":15,"cache_read":0.2,"cache_write":5,"tier":{"type":"context","size":272000}}]},"experimental":{"modes":{"fast":{"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"provider":{"body":{"service_tier":"priority"}}},"ultrafast":{"cost":{"input":12,"output":60,"cache_read":0.6,"cache_write":15},"provider":{"body":{"service_tier":"ultrafast"}}}}}},`+
+		`"gpt-6.2-sol":{"id":"gpt-6.2-sol","cost":{"input":2,"output":10,"cache_read":0.1,"cache_write":2.5,"tiers":[{"input":4,"output":15,"cache_read":0.2,"cache_write":5,"tier":{"type":"context","size":272000}}]},"experimental":{"modes":{"fast":{"cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"provider":{"body":{"service_tier":"priority"}}},"ultrafast":{"provider":{"body":{"service_tier":"ultrafast"}}}}}}}},`+
+		`"anthropic":{"id":"anthropic","models":{`+
+		`"claude-opus-5-5":{"id":"claude-opus-5-5","cost":{"input":4,"output":20,"cache_read":0.2,"cache_write":5},"experimental":{"modes":{"fast":{"cost":{"input":8,"output":40,"cache_read":0.4,"cache_write":10},"provider":{"body":{"speed":"fast"},"headers":{"anthropic-beta":"fast-mode-2026-02-01"}}}}}}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	pt, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := time.Date(2027, 3, 1, 0, 0, 0, 0, pt)
+	before, after := change.Add(-time.Hour), change.Add(time.Hour)
+	std := func(in, out int) float64 { return (float64(in)*2 + float64(out)*10) / 1e6 }
+	long := func(in, out int) float64 { return (float64(in)*4 + float64(out)*15) / 1e6 }
+	opus := func(in, out int) float64 { return (float64(in)*4 + float64(out)*20) / 1e6 }
+	cases := []struct {
+		name                   string
+		prov, model, sent, srv string
+		at                     time.Time
+		in, out                int
+		want                   float64
+	}{
+		{"Codex Fast", "codex", "gpt-6.1-sol", "priority", "", after, 1000, 100, 2 * std(1000, 100)},
+		{"Codex standard", "codex", "gpt-6.1-sol", "", "", after, 1000, 100, std(1000, 100)},
+		{"Codex Ultrafast", "codex", "gpt-6.1-sol", "ultrafast", "", after, 1000, 100, 6 * std(1000, 100)},
+		{"Codex long context, Fast", "codex", "gpt-6.1-sol", "priority", "", after, 300_000, 100, 2 * long(300_000, 100)},
+		{"API Fast run at the default tier", "openai", "gpt-6.1-sol", "priority", "default", after, 1000, 100, std(1000, 100)},
+		{"Codex Ultrafast in the promotion", "codex", "gpt-6.2-sol", "ultrafast", "", before, 1000, 100, 3 * std(1000, 100)},
+		{"Codex Ultrafast from March 1st", "codex", "gpt-6.2-sol", "ultrafast", "", after, 1000, 100, 6 * std(1000, 100)},
+		{"Claude fast", "anthropic", "claude-opus-5-5", "fast", "", after, 1000, 100, 2 * opus(1000, 100)},
+		{"Claude standard", "anthropic", "claude-opus-5-5", "", "", after, 1000, 100, opus(1000, 100)},
+	}
+	routes := make([]gateway.Route, len(cases))
+	for i, c := range cases {
+		routes[i] = gateway.Route{ID: int64(i + 1), Time: c.at, Done: true, Status: 200, Usage: []gateway.RouteUsage{
+			{Provider: c.prov, Model: c.model, Input: c.in, Output: c.out, Tier: c.sent, TierServed: c.srv}}}
+	}
+	for i, got := range pricedRoutes(routes) {
+		c := cases[i]
+		if !got.Priced || math.Abs(got.Cost-c.want) > 1e-9 {
+			t.Errorf("%s: the Routing page prices it %v (priced %v), want %v", c.name, got.Cost, got.Priced, c.want)
+		}
+		rec := usage.Record{Time: c.at, Provider: c.prov, Model: c.model, TierSent: c.sent, TierServed: c.srv, Input: c.in, Output: c.out}
+		if pr := usage.Pricer()(rec); pr == nil || math.Abs(rec.CostAt(*pr)-got.Cost) > 1e-9 {
+			t.Errorf("%s: the Routing page's %v is not the ledger's (%+v)", c.name, got.Cost, pr)
+		}
 	}
 }

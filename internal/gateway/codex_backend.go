@@ -1332,13 +1332,13 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				t.FirstReasoning = first.reasonedFrom(start, sentAt, uu.Reasoning)
 				flow := first.flowFor(uu.Reasoning)
 				t.Flow, try.Flow = flow, flow
-				t.Usage = routeUsage("openai", model, "", uu)
-				if prompt != nil {
-					t.Prompt = prompt.calibrated(promptCounted(t.Usage), window)
-				}
 				// what the reply said it ran at; the ChatGPT backend's
 				// "auto"/"default" tell nothing (servedTierAt)
 				try.TierServed = servedTierAt(provider.HostOf(base), uu.Tier)
+				t.Usage = routeUsage("openai", model, "", uu, try.Tier, try.TierServed)
+				if prompt != nil {
+					t.Prompt = prompt.calibrated(promptCounted(t.Usage), window)
+				}
 				try.Served, try.Swapped = served, swapped(model, served)
 				t.Served, t.Swapped = try.Served, try.Swapped
 			})

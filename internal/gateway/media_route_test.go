@@ -162,7 +162,7 @@ func TestEmbeddingAndRerankAreOnRouting(t *testing.T) {
 			if tr.Tokens == 0 || tr.Tokens != row.Input+row.Output {
 				t.Fatalf("route tokens %d, row %+v", tr.Tokens, row)
 			}
-			if row.ProviderKeyID == "" || len(tr.Usage) != 1 || tr.Usage[0].PricingRecord().ProviderKeyID != row.ProviderKeyID {
+			if row.ProviderKeyID == "" || len(tr.Usage) != 1 || tr.Usage[0].PricingRecord(time.Time{}).ProviderKeyID != row.ProviderKeyID {
 				t.Fatalf("route usage lost the ledger's billed key: %+v, row %+v", tr.Usage, row)
 			}
 		})

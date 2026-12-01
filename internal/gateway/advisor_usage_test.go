@@ -160,7 +160,7 @@ func TestAdvisorCallHasItsOwnRow(t *testing.T) {
 			}
 			var models []string
 			for _, u := range route.Usage {
-				if got := u.PricingRecord().ProviderKeyID; got != provider.KeyID("k") {
+				if got := u.PricingRecord(time.Time{}).ProviderKeyID; got != provider.KeyID("k") {
 					t.Errorf("Routing's %s usage lost the billed key: %q", u.Model, got)
 				}
 				models = append(models, fmt.Sprintf("%s:%d/%d", u.Model, u.Input, u.Output))

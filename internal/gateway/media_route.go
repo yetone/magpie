@@ -111,7 +111,7 @@ func (sr *sideRoute) end(p provider.Provider, model string, status int, err erro
 		if err != nil {
 			t.Error = err.Error()
 		}
-		t.Usage = routeUsage(t.Provider, model, keyID, u)
+		t.Usage = routeUsage(t.Provider, model, keyID, u, "", "")
 	})
 }
 
