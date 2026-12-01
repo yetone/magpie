@@ -58,7 +58,8 @@ import (
 // in the GUI but made for them (SwitchLoginHow, agy_pick.go): around the
 // Antigravity app when it alone runs and is idle, quit and opened again,
 // or else once what runs has finished. magpie's own switches (agy_auto.go)
-// never quit the app.
+// never quit the app. Either ends agy's idle ACP servers that an editor
+// such as Orca keeps running, which the editor starts again (agy_acp.go).
 
 // agyBusyWindow is how recently a conversation written to counts as a
 // turn under way.

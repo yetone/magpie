@@ -23,9 +23,12 @@ package provider
 //     for the pick itself (keepAgyPickMade). A newer pick replaces it, and one that
 //     can't be made any more (signed out, Only switch off) is dropped.
 //
-// magpie's own switches (agy_auto.go) only wait: magpie quits the app
-// only for a switch the user asked for. The command line refuses as
-// before (SwitchLogin): nothing of its process stays to make it later.
+// agy's ACP servers that an editor keeps running (Orca's), idle, are
+// ended for the pick and started again by the editor (agy_acp.go).
+// magpie's own switches (agy_auto.go) end those too, and otherwise only
+// wait: magpie quits the app only for a switch the user asked for. The
+// command line refuses as before (SwitchLogin): nothing of its process
+// stays to make it later.
 
 import (
 	"context"
@@ -91,8 +94,10 @@ type AgyPick struct {
 // later (agy_pick.go), and pick says which; nil for a switch made as
 // asked.
 func SwitchLoginHow(agent, user string) (pick *AgyPick, err error) {
-	err = SwitchLogin(agent, user)
-	if pick, err = agyPickHeld(agent, user, err); err == nil && pick != nil && pick.Restarted {
+	held := SwitchLogin(agent, user)
+	pick, err = agyPickHeld(agent, user, held)
+	// made around the app, or once agy's idle ACP servers had ended
+	if err == nil && (pick != nil && pick.Restarted || pick == nil && held != nil) {
 		servedMoved()
 	}
 	return pick, err
@@ -112,11 +117,23 @@ func agyBusy(err error) (run *AgyRunning, turn bool, ok bool) {
 }
 
 // agyPickHeld is what is done with the user's pick of agy's account
-// that err held back, err itself for any other.
+// that err held back, err itself for any other; nil and nil once made
+// after agy's idle ACP servers were ended (agyEndIdleAcp).
 func agyPickHeld(agent, user string, err error) (*AgyPick, error) {
 	run, turn, busy := agyBusy(err)
 	if !busy {
 		return nil, err
+	}
+	if run != nil {
+		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ended := agyEndIdleAcp(c, *run, user)
+		cancel()
+		if ended {
+			err = switchLoginBy(agent, user, false)
+			if run, turn, busy = agyBusy(err); !busy {
+				return nil, err
+			}
+		}
 	}
 	if run != nil && run.App && len(run.PIDs) == 0 && len(run.Plugin) == 0 && AgyAppQuit != nil {
 		pick, err, done := switchAroundAgyApp(agent, user)
@@ -312,7 +329,9 @@ func retryAgyPick(ctx context.Context) {
 		quiet = agyQuietBeforeQuit
 	}
 	turn := agyTurnWithin(quiet) != ""
-	if len(r.PIDs) > 0 || len(r.Plugin) > 0 || turn || r.App && AgyAppQuit == nil {
+	// agy's idle ACP servers are ended for it (agyPickHeld)
+	acp := !turn && agyAcpIdle(r)
+	if len(r.PIDs) > 0 && !acp || len(r.Plugin) > 0 || turn || r.App && AgyAppQuit == nil {
 		agyPending.Lock()
 		if agyPending.picked && strings.EqualFold(agyPending.to, to) {
 			agyPending.running, agyPending.turn = r, turn
@@ -332,7 +351,11 @@ func retryAgyPick(ctx context.Context) {
 	case err != nil:
 		log.Printf("agy: the switch to %s is dropped: %v", to, err)
 		agyPickDone()
-	case pick != nil && pick.Restarted:
+	case pick == nil: // made once agy's idle ACP servers had ended
+		agyPickDone()
+		log.Printf("agy: signed in to %s, as picked", to)
+		servedMoved()
+	case pick.Restarted:
 		agyPickDone()
 	}
 }
