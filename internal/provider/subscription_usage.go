@@ -1308,6 +1308,15 @@ func codexWindowsLeft(ctx context.Context, token, accountID string) (plan string
 			out[i].Credits = true
 		}
 	}
+	// a workspace seat with no rate-limit window of its own (ent26,
+	// self_serve_business_usage_based) is held to the spend limit its
+	// workspace set it instead (#4259, #8431). It is the cap the credits
+	// are spent against, never credits to go on past it.
+	if len(out) == 0 {
+		if w, ok := codexSpendWindow(data); ok {
+			out = append(out, w)
+		}
+	}
 	if resets != nil {
 		resets.WeekEnds = weekUsedUp(out, time.Now())
 	}
@@ -1346,6 +1355,8 @@ type codexUsage struct {
 	} `json:"rate_limit"`
 	SpendControl *struct {
 		Reached bool `json:"reached"`
+		// the member's own spend limit in its workspace (codexSpendWindow)
+		IndividualLimit *codexSpendLimit `json:"individual_limit"`
 	} `json:"spend_control"`
 	// why the account is held: "rate_limit_reached", or a workspace's
 	// "workspace_owner_usage_limit_reached" and the like
@@ -1355,6 +1366,70 @@ type codexUsage struct {
 	Resets *struct {
 		Available int `json:"available_count"`
 	} `json:"rate_limit_reset_credits"`
+}
+
+// codexSpendLimit is spend_control.individual_limit of /wham/usage: the
+// spend limit a workspace sets a member, as an ent26 seat tells it
+// (#8431) {"unit":"usd","limit":"100","used":"12.34","remaining":"87.66",
+// "used_percent":12,"remaining_percent":88,"reset_after_seconds":86400,
+// "reset_at":1798761600}, and a usage-based one in "credit" (#4259). Its
+// figures come as strings or as numbers.
+type codexSpendLimit struct {
+	Unit       string `json:"unit"`
+	Limit      any    `json:"limit"`
+	Used       any    `json:"used"`
+	ResetAt    any    `json:"reset_at"`
+	ResetAfter any    `json:"reset_after_seconds"`
+}
+
+// CodexSpendLimit is the name of a ChatGPT workspace seat's spend limit
+// window (codexSpendWindow).
+const CodexSpendLimit = "Spending limit"
+
+// codexSpendWindow is the window of a workspace seat's own spend limit:
+// what it used of the limit, in the limit's unit, and when it resets.
+// Its share is used over limit, not the rounded used_percent: a seat at
+// 89.99% of a 90% cap isn't at it (#8431). A limit not above 0, or a
+// used figure missing, negative or not a number, is no window: unknown,
+// never 0 or full. No span is guessed: the backend tells none.
+func codexSpendWindow(u codexUsage) (QuotaWindow, bool) {
+	if u.SpendControl == nil || u.SpendControl.IndividualLimit == nil {
+		return QuotaWindow{}, false
+	}
+	l := u.SpendControl.IndividualLimit
+	limit, ok1 := finiteNumber(l.Limit)
+	used, ok2 := finiteNumber(l.Used)
+	if !ok1 || !ok2 || limit <= 0 || used < 0 {
+		return QuotaWindow{}, false
+	}
+	w := QuotaWindow{Name: CodexSpendLimit, Used: min(100, used/limit*100), Amount: used, Limit: limit, Unit: codexSpendUnit(l.Unit)}
+	if at, ok := finiteNumber(l.ResetAt); ok && at > 0 {
+		t := time.Unix(int64(at), 0)
+		w.ResetsAt = &t
+	} else if after, ok := finiteNumber(l.ResetAfter); ok && after > 0 {
+		w.ResetSecs = int64(after)
+	}
+	return w, true
+}
+
+// finiteNumber is number, for a finite one only.
+func finiteNumber(v any) (float64, bool) {
+	n, ok := number(v)
+	return n, ok && !math.IsNaN(n) && !math.IsInf(n, 0)
+}
+
+// codexSpendUnit is a spend limit's unit as a window says it: "credit"
+// as "credits", a currency code ("usd") in capitals as other windows
+// write theirs ("USD").
+func codexSpendUnit(u string) string {
+	u = strings.TrimSpace(u)
+	switch l := strings.ToLower(u); {
+	case l == "credit" || l == "credits":
+		return "credits"
+	case len(l) == 3 && strings.Trim(l, "abcdefghijklmnopqrstuvwxyz") == "":
+		return strings.ToUpper(l)
+	}
+	return u
 }
 
 // codexWorkspacePlans are the plans of a ChatGPT workspace: every plan

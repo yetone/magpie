@@ -512,8 +512,10 @@ func quotaCell(w quotaSpan, now time.Time) string {
 	} else if w.Text {
 		// a row of text alone has no share to tell
 		cell = name + " " + w.Display
-	} else if w.Display != "" {
-		cell += " (" + w.Display + ")"
+	} else if c := (provider.QuotaWindow{Display: w.Display, Amount: w.Amount, Limit: w.Limit, Unit: w.Unit}).Count(false); c != "" {
+		// the window's own count, as the card says it: a ChatGPT seat's
+		// spend limit "12.34 / 100 USD" (#8431)
+		cell += " (" + c + ")"
 	}
 	if w.ResetsAt != nil {
 		if !w.ResetsAt.After(now) {

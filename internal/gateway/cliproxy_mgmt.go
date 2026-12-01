@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -293,11 +295,20 @@ func mgmtUsage(kind string, q provider.SubscriptionQuota, now time.Time) (map[st
 }
 
 // codexMgmtUsage is ChatGPT's wham/usage: the account's first two
-// windows its primary and secondary, as Codex's reply orders them.
+// windows its primary and secondary, as Codex's reply orders them, and
+// a workspace seat's spend limit its spend_control.individual_limit, as
+// ChatGPT tells it (#8431), never a rate-limit window.
 func codexMgmtUsage(q provider.SubscriptionQuota, ws []provider.QuotaWindow, now time.Time) map[string]any {
 	var main []map[string]any
+	var spend map[string]any
 	reached := false
 	for _, w := range ws {
+		if w.Model == "" && w.Name == provider.CodexSpendLimit && w.Span == 0 && w.Limit > 0 {
+			if spend == nil {
+				spend = codexMgmtSpend(w, now)
+			}
+			continue
+		}
 		if w.Model != "" || len(main) == 2 {
 			continue
 		}
@@ -323,7 +334,28 @@ func codexMgmtUsage(q provider.SubscriptionQuota, ws []provider.QuotaWindow, now
 		}
 		out["rate_limit"] = rl
 	}
+	if spend != nil {
+		out["spend_control"] = map[string]any{"reached": spend["used_percent"].(float64) >= 100, "individual_limit": spend}
+	}
 	return out
+}
+
+// codexMgmtSpend is a spend limit's window as /wham/usage's
+// individual_limit, its figures strings as ChatGPT sends them.
+func codexMgmtSpend(w provider.QuotaWindow, now time.Time) map[string]any {
+	unit := strings.ToLower(w.Unit)
+	if unit == "credits" {
+		unit = "credit"
+	}
+	figure := func(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
+	used := w.Used
+	l := map[string]any{"unit": unit, "limit": figure(w.Limit), "used": figure(w.Amount), "remaining": figure(math.Round(max(0, w.Limit-w.Amount)*1e6) / 1e6),
+		"used_percent": used, "remaining_percent": max(0, 100-used)}
+	if t := mgmtReset(w, now); t != nil {
+		l["reset_at"] = t.Unix()
+		l["reset_after_seconds"] = max(0, int64(t.Sub(now)/time.Second))
+	}
+	return l
 }
 
 // claudeMgmtUsage is Anthropic's api/oauth/usage: five_hour, seven_day,

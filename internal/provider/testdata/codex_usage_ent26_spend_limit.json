@@ -1,0 +1,24 @@
+{
+  "plan_type": "ent26",
+  "rate_limit": null,
+  "additional_rate_limits": null,
+  "credits": {
+    "has_credits": true,
+    "unlimited": false,
+    "overage_limit_reached": false,
+    "balance": null
+  },
+  "spend_control": {
+    "reached": false,
+    "individual_limit": {
+      "unit": "usd",
+      "limit": "100",
+      "used": "12.34",
+      "remaining": "87.66",
+      "used_percent": 12,
+      "remaining_percent": 88,
+      "reset_after_seconds": 86400,
+      "reset_at": 1798761600
+    }
+  }
+}
