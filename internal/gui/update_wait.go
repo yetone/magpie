@@ -72,6 +72,31 @@ func inUseAt(now time.Time) bool {
 	return gap < most
 }
 
+// A restart by itself waits, too, while the main window is full screen
+// (StringKe on X). The new version brings the window back where it was
+// and at its size, but not full screen on a Space of its own, and the
+// user in a full-screen magpie is looking at it. inFullscreen says
+// whether it is (host.mainFullscreen; nil without a window, as in magpie
+// web); fullHeld is what heldAt last found, for the page (Using).
+var (
+	inFullscreen atomic.Pointer[func() bool]
+	fullHeld     atomic.Bool
+)
+
+// heldAt is whether a restart by itself waits for the user at now: they
+// used a window lately (inUseAt), or the main window is full screen.
+func heldAt(now time.Time) bool {
+	if inUseAt(now) {
+		return true
+	}
+	full := false
+	if f := inFullscreen.Load(); f != nil {
+		full = (*f)()
+	}
+	fullHeld.Store(full)
+	return full
+}
+
 // gatewayBusy is what the gateway this process serves has in flight;
 // nothing when another magpie serves it, which a restart here leaves be.
 var gatewayBusy = func() gateway.Busy {
@@ -107,6 +132,7 @@ func (u *updater) waitIdle(restart func() bool, asked bool) {
 		return
 	}
 	u.waiting, u.waitFrom = true, time.Now()
+	fullHeld.Store(false) // until heldAt looks
 	u.waitGen++
 	gen := u.waitGen
 	u.mu.Unlock()
@@ -193,7 +219,7 @@ func (u *updater) waitFor(gen int) {
 		if !now && !idleAt(b, time.Now()) {
 			continue
 		}
-		if !asked && inUseAt(time.Now()) {
+		if !asked && heldAt(time.Now()) {
 			continue
 		}
 		u.mu.Lock()
@@ -239,7 +265,8 @@ func (u *updater) waitFor(gen int) {
 // wait is waitIdle's, so a restart never cuts a request short, nor comes
 // while the user is using a window (inUseAt); one that
 // ran out (gaveUp) is waited for again on the next tick, and one the user
-// called off isn't, for that version.
+// called off isn't, for that version. Nor while the main window is full
+// screen (heldAt).
 func (u *updater) autoTick(s settings.Settings) {
 	if s.NoAutoUpdate || !s.AutoRestart {
 		return

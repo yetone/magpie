@@ -306,6 +306,27 @@ func (h *host) lightShown(w *application.WebviewWindow) bool {
 // on the main thread.
 func (h *host) mainShown() bool { return h.main != nil && windowUp(h.main) }
 
+// mainAsLeft is the main window as a restart by itself finds it
+// (restartBySelf): open (shown on any Space, covered or not, and not
+// minimised) or minimised, read together on the main thread. One closed,
+// or hidden with magpie (Command-H), is neither.
+func (h *host) mainAsLeft() (open, minimised bool) {
+	application.InvokeSync(func() {
+		if h.main == nil {
+			return
+		}
+		open = windowOpen(h.main)
+		minimised = !open && windowUp(h.main) && h.main.IsMinimised()
+	})
+	return open, minimised
+}
+
+// mainFullscreen is whether the main window is full screen; a restart by
+// itself waits until it isn't (heldAt).
+func (h *host) mainFullscreen() bool {
+	return application.InvokeSyncWithResult(func() bool { return h.main != nil && h.main.IsFullscreen() })
+}
+
 // openMain shows the main window on url ("" where it is), making it again
 // if lightweight mode let it go; on the main thread.
 func (h *host) openMain(url string) {

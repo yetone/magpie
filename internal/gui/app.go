@@ -621,10 +621,13 @@ func Run(version string, showMain bool, link string) error {
 		})
 	}
 	updates.onWait = func() { application.InvokeSync(relabel) }
-	// Settings' AutoRestart, and the other restarts nobody clicked:
-	// back in the tray alone (restartBySelf)
+	// Settings' AutoRestart, and the other restarts nobody clicked: back
+	// as the window is now, behind the app in front (restartBySelf), and
+	// not while it is full screen (heldAt)
+	fullscreen := h.mainFullscreen
+	inFullscreen.Store(&fullscreen)
 	updates.autoRestart = func() bool {
-		if restartBySelf() {
+		if restartBySelf(h.mainAsLeft()) {
 			leave(h.app.Quit)
 			return true
 		}

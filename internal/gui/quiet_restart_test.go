@@ -3,6 +3,7 @@ package gui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -45,7 +46,7 @@ func TestRestartBySelfComesBackQuietly(t *testing.T) {
 
 	// clicked: no mark, the new one comes to the front, even after a
 	// restart by itself that left one (it never came back)
-	markQuietRestart()
+	markQuietRestart(false)
 	if !restartToUpdate(false, true, "") {
 		t.Fatal("restart to update failed")
 	}
@@ -56,8 +57,8 @@ func TestRestartBySelfComesBackQuietly(t *testing.T) {
 		t.Fatal("the start after a clicked restart is quiet")
 	}
 
-	// by itself: marked, read once, never minimised (no window asked for)
-	if !restartBySelf() {
+	// by itself: marked, read once, not minimised with the window closed
+	if !restartBySelf(false, false) {
 		t.Fatal("restart by itself failed")
 	}
 	if quiet, minimised := takeQuietRestart(); !quiet || minimised {
@@ -78,7 +79,7 @@ func TestRestartBySelfComesBackQuietly(t *testing.T) {
 
 	// the new version refused (#894): this one runs on, unmarked
 	refuse = true
-	if restartBySelf() {
+	if restartBySelf(true, false) {
 		t.Fatal("a refused restart said to quit")
 	}
 	if _, err := os.Stat(mark); !os.IsNotExist(err) {
@@ -102,21 +103,43 @@ func TestRestartBySelfComesBackQuietly(t *testing.T) {
 		}
 	}
 
-	// an older version's mark, which says its window was minimised
-	// (#3495): it restarts into this one with the window up as it was
-	markOldQuietRestart(true)
+	// a mark that says the window was minimised (#3495)
+	markQuietRestart(true)
 	if quiet, minimised := takeQuietRestart(); !quiet || !minimised {
-		t.Fatalf("an older version's minimised mark read quiet=%v minimised=%v", quiet, minimised)
+		t.Fatalf("a minimised mark read quiet=%v minimised=%v", quiet, minimised)
 	}
 }
 
-// eating_dream on X (v0.1.4303, AutoRestart on, a check every half
-// hour): every update put the main window back over what they were
-// doing. A restart nobody clicked (restartBySelf: Settings' AutoRestart,
-// a terminal's magpie update, a Remote magpie's ask, another copy's
-// install) comes back in the tray alone, whether the window was up,
-// minimised or closed; one the user clicked opens it as it was.
-func TestRestartBySelfComesBackToTheTray(t *testing.T) {
+// StringKe on X (macOS): after magpie updated itself, its main window was
+// gone and only the menu bar icon left. A restart nobody clicked
+// (restartBySelf: Settings' AutoRestart, a terminal's magpie update, a
+// Remote magpie's ask, another copy's install) asks the new version for
+// the window when it was open, minimised on Windows when it was there
+// (#3495), and for the tray alone when it was closed. It comes back
+// behind the app in front, not over what the user was doing (eating_dream
+// on X, showQuietly). Linux brings none back until its quiet show takes
+// no focus (#6634). One the user clicked opens the window as it was.
+func TestRestartBySelfBringsTheWindowBack(t *testing.T) {
+	for _, c := range []struct {
+		goos                  string
+		open, minimised       bool
+		window, backMinimised bool
+	}{
+		{"darwin", true, false, true, false},
+		{"darwin", false, true, false, false}, // #5926
+		{"darwin", false, false, false, false},
+		{"windows", true, false, true, false},
+		{"windows", false, true, true, true},
+		{"windows", false, false, false, false},
+		{"linux", true, false, false, false}, // #6634
+		{"linux", false, true, false, false},
+		{"linux", false, false, false, false},
+	} {
+		if w, m := bySelfWindow(c.goos, c.open, c.minimised); w != c.window || m != c.backMinimised {
+			t.Errorf("%s, open %v, minimised %v: asks window=%v minimised=%v, want %v %v", c.goos, c.open, c.minimised, w, m, c.window, c.backMinimised)
+		}
+	}
+
 	t.Cleanup(func() { restartArranged.Store(false) })
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	exe := filepath.Join(t.TempDir(), "magpie")
@@ -134,21 +157,34 @@ func TestRestartBySelfComesBackToTheTray(t *testing.T) {
 	}
 	defer func() { relaunchBinary = wasRelaunch }()
 
-	if !restartBySelf() {
-		t.Fatal("restart by itself failed")
+	for _, c := range []struct {
+		how             string
+		open, minimised bool
+	}{{"open", true, false}, {"minimised", false, true}, {"closed", false, false}} {
+		asked = nil
+		if !restartBySelf(c.open, c.minimised) {
+			t.Fatalf("%s: restart by itself failed", c.how)
+		}
+		wantWindow, wantMinimised := bySelfWindow(runtime.GOOS, c.open, c.minimised)
+		if len(asked) != 1 || asked[0] != wantWindow {
+			t.Fatalf("%s: windows asked for %v, want [%v]", c.how, asked, wantWindow)
+		}
+		if quiet, minimised := takeQuietRestart(); !quiet || minimised != wantMinimised {
+			t.Fatalf("%s: the new version reads quiet=%v minimised=%v, want minimised=%v", c.how, quiet, minimised, wantMinimised)
+		}
 	}
-	if !restartToUpdate(false, true, "") {
-		t.Fatal("restart to update failed")
-	}
-	if len(asked) != 2 || asked[0] || !asked[1] {
-		t.Fatalf("windows asked for %v, want [false true]: by itself the tray alone, clicked the window", asked)
+
+	// clicked: the window, whatever it was
+	asked = nil
+	if !restartToUpdate(false, true, "") || len(asked) != 1 || !asked[0] {
+		t.Fatalf("clicked: windows asked for %v, want [true]", asked)
 	}
 }
 
 // markOldQuietRestart writes the mark as a version before this one did,
 // minimised when its window was.
 func markOldQuietRestart(minimised bool) {
-	markQuietRestart()
+	markQuietRestart(false)
 	if minimised {
 		f := filepath.Join(settings.Dir(), quietRestartFile)
 		b, _ := os.ReadFile(f)

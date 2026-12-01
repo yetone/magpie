@@ -58,15 +58,15 @@ func (u *updater) restartBesideWith(version string, force, bound bool) gateway.R
 		return gateway.RestartReply{State: "unsupported"}
 	}
 	reply := gateway.RestartReply{Handover: handsOver()}
-	// nor while the user is using a window (inUseAt): the terminal's
-	// command isn't theirs in the window
+	// nor while the user is using a window, or has the main one full
+	// screen (heldAt): the terminal's command isn't theirs in the window
 	if force {
 		u.cancelWait()
 		reply.State, reply.Forced = "restarting", true
 		go restart()
 		return reply
 	}
-	using := inUseAt(time.Now())
+	using := heldAt(time.Now())
 	if waiting, _ := u.waitingFor(); !waiting && u.idle() && !using {
 		reply.State = "restarting"
 		go restart() // after the answer: the restart lets this request finish

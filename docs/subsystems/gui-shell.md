@@ -1714,15 +1714,24 @@ while the new version starts (#4521). See `TestUpdateInATerminalRestartsTheAppWi
 A restart magpie makes by itself (Settings' Restart automatically,
 `magpie update` from a terminal, a Remote magpie's ask, another copy
 replacing this one's binary; `restartBySelf` in
-[`update.go`](../../internal/gui/update.go)) comes back in the tray
-alone, with no window, on every system, and takes no focus
-([`quiet_restart.go`](../../internal/gui/quiet_restart.go)). It used to
-bring the window back when it was up (#2096), minimised if it was
-(#3495), and eating_dream on X, with checks every half hour, had it put
-back over their work after every update. A restart the user clicked
-opens the window as it was. An older version restarting into this one
-still asks for its window as it was, and its mark (`<seconds>
-minimised`) is still read. See `TestRestartBySelfComesBackToTheTray`.
+[`update.go`](../../internal/gui/update.go)) brings the main window
+back when it was open (StringKe on X: after an update only the menu bar
+icon was left), at its saved place and size, maximised if it was
+(`placeMain`), and leaves it closed when it was closed (`mainAsLeft`,
+`bySelfWindow`). A window minimised at the restart comes back minimised
+on Windows (#3495) and not at all on the Mac (#5926). The window comes
+back behind the app in front, so it never covers the user's work
+(eating_dream on X, who had it put back over their work after every
+update, which is why 269e54de5 brought nothing back for a while): on
+the Mac `showQuietly` shows it through Wails, so its close button
+works, at alpha 0, orders it back and restores its alpha (`showBehind`
+in [`space_darwin.go`](../../internal/gui/space_darwin.go)); on
+Windows the no-activate hook keeps it from activating. Linux brings
+none back, since its quiet show still asks for focus (#6634). The mark
+(`<seconds>[ minimised]`, [`quiet_restart.go`](../../internal/gui/quiet_restart.go))
+tells the new version the restart was quiet. A restart the user clicked
+opens the window as it was. See `TestRestartBySelfBringsTheWindowBack`
+and `TestQuietShowStaysBehind` (an AppKit run).
 
 A restart magpie makes by itself also waits while the user is using one of
 magpie's own windows (BESTLJP0412 on X: the window closed and came back
@@ -1747,8 +1756,13 @@ or, without handover, settles after a request, and the window alone when
 nothing is in flight (T3tzuu on X: no Claude subscription, and the line
 named its replies). A restart the user asked for (the pill,
 Settings › Version, the tray) never waits for it. A window left open
-and unused for longer is not in use, so the restart still comes. See
+and unused for longer is not in use, so the restart still comes. It
+also waits while the main window is full screen (StringKe on X: the
+window came back out of its Space, `heldAt` asks `inFullscreen`, set in
+app.go; `fullHeld` lets `/api/update` say `using` without asking the
+main thread under the updater's lock). See
 `TestAutoRestartWaitsWhileTheWindowIsUsed`,
+`TestAutoRestartWaitsWhileTheWindowIsFullScreen`,
 `TestTerminalUpdateWaitsWhileTheWindowIsUsed` and `update-using.test.cjs`.
 
 The app and `magpie web` open together each have an updater of their own

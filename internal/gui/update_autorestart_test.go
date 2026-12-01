@@ -222,3 +222,64 @@ func TestTerminalUpdateWaitIsBoundedAndCanBeForced(t *testing.T) {
 	}
 	eventually(t, "--force never restarted", func() bool { return restarts.Load() == 1 })
 }
+
+// StringKe on X: a restart by itself waits while the main window is full
+// screen, which the new version can't bring back so; it comes once the
+// window has left full screen. The page says it waits for the user, and
+// magpie update in a terminal waits too. A restart the user asked for
+// doesn't wait for it.
+func TestAutoRestartWaitsWhileTheWindowIsFullScreen(t *testing.T) {
+	busy := &fakeBusy{}
+	busy.set(gateway.Busy{Last: time.Now().Add(-time.Hour)})
+	old := updates
+	updates = &updater{state: "ready", latest: &update.Release{Version: "0.1.999"}}
+	t.Cleanup(func() { updates = old })
+	quick(t, busy, updates)
+	var full atomic.Bool
+	var looks atomic.Int32
+	fullscreen := func() bool { looks.Add(1); return full.Load() }
+	wasFull := inFullscreen.Swap(&fullscreen)
+	t.Cleanup(func() { inFullscreen.Store(wasFull); fullHeld.Store(false) })
+	var restarts atomic.Int32
+	updates.autoRestart = func() bool { restarts.Add(1); return true }
+
+	full.Store(true)
+	updates.autoTick(settings.Settings{AutoRestart: true})
+	if w, _ := updates.waitingFor(); !w {
+		t.Fatal("no restart waits")
+	}
+	// three looks at the window, each one a tick that would have restarted
+	eventually(t, "the wait never looked at the window", func() bool { return looks.Load() >= 3 })
+	if n := restarts.Load(); n != 0 {
+		t.Fatal("restarted while the window was full screen")
+	}
+	if j := updates.json(); !j.Using || !j.Waiting {
+		t.Fatalf("the wait doesn't say it is for the user: %+v", j)
+	}
+	full.Store(false) // the window left full screen
+	eventually(t, "never restarted once the window left full screen", func() bool { return restarts.Load() == 1 })
+
+	// a restart the user asked for doesn't wait for it
+	full.Store(true)
+	updates.waitIdle(func() bool { restarts.Add(1); return true }, true)
+	eventually(t, "a restart asked for waited for full screen", func() bool { return restarts.Load() == 2 })
+
+	// nor does it come from a terminal's magpie update while it is
+	exe := filepath.Join(t.TempDir(), "magpie")
+	if err := os.WriteFile(exe, []byte("v0.1.1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u := &updater{state: "latest", exe: exe}
+	u.self, _ = os.Stat(exe)
+	quick(t, busy, u)
+	var beside atomic.Int32
+	u.autoRestart = func() bool { beside.Add(1); return true }
+	if err := os.WriteFile(exe, []byte("v0.1.2 is longer"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := u.restartBeside("v0.1.2"); r.State != "waiting" || !r.Using {
+		t.Fatalf("a terminal's update restarted with the window full screen, or not said why: %+v", r)
+	}
+	full.Store(false)
+	eventually(t, "a terminal's update never restarted once the window left full screen", func() bool { return beside.Load() == 1 })
+}
