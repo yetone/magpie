@@ -46,6 +46,9 @@ const groupUsage = `usage:
                                           telling the intents apart, in place of magpie's; it still answers with
                                           the intent's number; empty keeps magpie's),
                                           pick=<model> (routing=manual, every request to that one of its models),
+                                          review=<model> (the member that checks the others' final answers before
+                                          the agent has them, and answers again one it finds wrong; those answers
+                                          don't stream; none turns it off),
                                           fast=<m1>[,m2…] (the models sent in their vendor's fast mode; empty for none),
                                           ultra=<m1>[,m2…] (those of them sent in the faster Ultrafast mode of a ChatGPT
                                           account that offers it, priority otherwise; each is made fast too; empty for none),
@@ -662,8 +665,17 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 			// manual then
 			g.Pick, err = pickMember(g.Members, v)
 			g.Routing = provider.Manual
+		case "review":
+			// the member that reviews the others' final answers; none or
+			// empty turns it off
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "", "none", "off":
+				g.Review = ""
+			default:
+				g.Review, err = pickMember(g.Members, v)
+			}
 		default:
-			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, routing, pick, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, fast, weight, listed; magpie group help)", k)
+			return fmt.Errorf("unknown field %q (fields: name, note, models, models+, models-, routing, pick, review, stays, context, levels, family, effort, classifier, intent-sure, classify-prompt, fast, weight, listed; magpie group help)", k)
 		}
 		if err != nil {
 			return err
@@ -1348,6 +1360,9 @@ func showGroup(g provider.Group) error {
 		kv("routing", routingName(g.Routing))
 	}
 	kv("stays", staysName(g.Affinity))
+	if g.Review != "" {
+		kv("review", g.Review+muted.Render("  checks the others' final answers; review=none turns it off"))
+	}
 	if g.Unlists {
 		kv("listed", "no"+muted.Render("  its models are offered through the group alone; listed=yes lists them too"))
 	}

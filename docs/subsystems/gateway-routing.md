@@ -1029,6 +1029,61 @@ sees nor uses). Before it, a key could be held to some groups (a key's
 `TestGroupBoundToKeysIsTheirsAlone`, `TestGroupKeysKeptBySavesThatDontNameThem`,
 `TestGroupKeysListedAndSaved`, `group-keys.test.cjs`.
 
+## A route group's review of its final answers
+
+A routing group may name one of its members to review the others' final
+answers before the agent has them (`Group.Review`, an Advisor Gate as
+Switchyard calls it): for a group of weaker models with one stronger
+member. It is off unless picked, because a reviewed answer can't stream.
+
+- `provider.SaveGroup` keeps it only when it is one of the group's members
+  and the group has another (`" magpie/b/x "` is stored as `b/x`); a rename
+  of its provider renames it, and `withoutRemoved` clears it with its
+  provider or when nobody is left for it to review. A shared group carries
+  it as the importing magpie names the member (`planShared`), and a copy
+  keeps it. Every save path sends it: the editor, the card's routing menu
+  and manual pick (the routing plugin's `client.js`), the CLI's
+  `review=<model>` (`none` clears it) and the TUI, which load the group
+  and change it. `magpie group show` lists it.
+- In `serve` ([`gateway.go`](../../internal/gateway/gateway.go),
+  [`review.go`](../../internal/gateway/review.go)), a group request in
+  Anthropic, Chat or Responses (`reviews`) that isn't magpie's own ask
+  (`ownReview`: a review's, an advisor's, a classifier's) has each
+  candidate not of the reviewer held whole (`holdWriter.review`) while one
+  of the reviewer's candidates is left after it (`reviewsAfter`). A held
+  reply gets `: keepalive` lines while it waits.
+- A reply that begins a call of one of the agent's tools (`callBegins`:
+  Anthropic's `tool_use` block, a Chat delta's `tool_calls` or
+  `function_call`, a Responses item the agent runs) stops being held at
+  that event and streams on, so only the turn's answer waits.
+- The held answer (`finalAnswer`: whole, words, no tool) goes to the
+  reviewer with the conversation as the agent sent it (`reviewFor`,
+  through `consultFor`), asked for `APPROVE` or `REDO: <why>` in one line
+  (`reviewerAsk`, which names neither magpie nor a vendor), at most
+  `reviewMaxTokens`, waiting `reviewWait` (2m). The try's trace says
+  `reviewed`: `approved`, `redo` or `unreviewed`.
+- A REDO fails the try as `reviewRedo` with the reason, rests nobody, and
+  puts the reviewer's candidates next (`reviewerFirst`); the rest of that
+  turn of that conversation (`ruleKey`, `turnBegun`) goes to the reviewer
+  first (`redoneTurns`, kept `redoneLife`, 2h, after its last request), as
+  a turn moved up stays on the strong member. The next turn begins on the
+  group's order again.
+- The review fails open: a reviewer that can't be asked, times out, or
+  answers neither verdict lets the answer go as it came. A reviewer that
+  fails after a REDO leaves the turn to the members after it, unreviewed:
+  the first answer, sent back, is not offered again.
+- The reviewer's own answers, and a group with no reviewer, are never
+  held. Gemini's protocol isn't reviewed (its held reply isn't read back).
+- The editor's Review row sits under Advanced (`drawReview`, redrawn as
+  members come and go): "Off" until a member is picked in the app's menu
+  (`pickFrom`), an ⓘ saying what it does; Advanced opens on a group that
+  has one.
+
+`TestGroupReviewIsAMember`, `TestReviewApprovedGoesOn`,
+`TestReviewRedoGoesToTheReviewer`, `TestReviewLetsToolCallsGo`,
+`TestReviewFailsOpen`, `TestReviewOnlyOthersAnswers`, `TestReviewVerdict`,
+`TestCallBegins`, `TestGroupReviewField`, `group-review.test.cjs`.
+
 ## Remote magpie APIs
 
 `GET /v1/magpie/trace` answers the routing this gateway has decided, for a

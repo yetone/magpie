@@ -276,6 +276,14 @@ type Group struct {
 	// user picked it on the group's card; "" is its first. It is kept
 	// while the group routes otherwise, for when it is manual again.
 	Pick string `json:"pick,omitempty"`
+	// Review is the member that reviews the group's final answers (an
+	// Advisor Gate, as Switchyard calls it): a reply of any other member
+	// that ends its turn with no tool call is held whole and shown to it
+	// with the conversation, and one it judges wrong or unfinished is
+	// answered again by it, which keeps the rest of the turn. "" reviews
+	// nothing. Holding a reply whole means it doesn't stream, so it is for
+	// a group of weak models, never on by default.
+	Review string `json:"review,omitempty"`
 	// Rules send the requests they match to one member first, in order:
 	// the first that matches decides (see Rule).
 	Rules []Rule `json:"rules,omitempty"`
@@ -712,6 +720,9 @@ func withoutRemoved(g Group, have map[string]bool) Group {
 	g.Off = slices.DeleteFunc(slices.Clone(g.Off), gone)
 	g.Fast = slices.DeleteFunc(slices.Clone(g.Fast), gone)
 	g.Ultra = slices.DeleteFunc(slices.Clone(g.Ultra), gone)
+	if gone(g.Review) || len(kept) < 2 {
+		g.Review = ""
+	}
 	g.Weights = renamedWeights(g.Weights, func(m string) string {
 		if gone(m) {
 			return ""
@@ -2259,6 +2270,12 @@ func SaveGroup(g Group) error {
 	if g.Routing == Manual && g.Pick == "" && len(g.Members) > 0 {
 		g.Pick = g.Members[0]
 	}
+	if g.Review = strings.TrimPrefix(strings.TrimSpace(g.Review), "magpie/"); g.Review != "" {
+		g.Review = cleanMember(entries, g.Review)
+	}
+	if !slices.Contains(g.Members, g.Review) || len(g.Members) < 2 {
+		g.Review = "" // taken out of the group, or nobody left for it to review
+	}
 	rules, err := cleanRules(g.Rules, g.Members)
 	if err != nil {
 		return err
@@ -2767,6 +2784,9 @@ func RenameGroup(from, to string) error {
 		}
 		if f.Groups[i].Pick == old {
 			f.Groups[i].Pick = now
+		}
+		if f.Groups[i].Review == old {
+			f.Groups[i].Review = now
 		}
 		for j, m := range f.Groups[i].Off {
 			if m == old {

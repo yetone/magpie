@@ -2,6 +2,7 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Every other member's final answer, one that calls no tool, waits for this model to check it before the agent has it, and one it finds wrong or unfinished is answered again by it. Those answers don't stream, so it is for a group of weaker models.": "其他成员的最终回答（不调用工具的那种）要先等这个模型检查，再交给 agent；它认为错了或没做完的，由它重新回答。这些回答不会流式输出，适合由较弱模型组成的组。",
     "{name} has no fallback, so nothing took over.": "{name} 没有设置备用，没有谁接手。",
     "Set a fallback": "设置备用",
     "Classifier prompt": "意图判断提示词",
@@ -856,6 +857,7 @@ magpie.strings({
     "Bound to some keys, the group is theirs alone: any other gateway key neither sees it in its model list nor can use it. A request from this computer without a key still can.": "绑定到某些密钥后，这个组只归它们用：其他网关密钥既不会在模型列表里看到它，也用不了它。本机不带密钥的请求仍然可以用。",
   },
   "zh-TW": {
+    "Every other member's final answer, one that calls no tool, waits for this model to check it before the agent has it, and one it finds wrong or unfinished is answered again by it. Those answers don't stream, so it is for a group of weaker models.": "其他成員的最終回答（不呼叫工具的那種）要先等這個模型檢查，再交給 agent；它認為錯了或沒做完的，由它重新回答。這些回答不會串流輸出，適合由較弱模型組成的群組。",
     "{name} has no fallback, so nothing took over.": "{name} 沒有設定備用，沒有誰接手。",
     "Set a fallback": "設定備用",
     "Classifier prompt": "意圖判斷提示詞",
@@ -1710,6 +1712,7 @@ magpie.strings({
     "Bound to some keys, the group is theirs alone: any other gateway key neither sees it in its model list nor can use it. A request from this computer without a key still can.": "綁定到某些金鑰後，這個組只歸它們用：其他閘道金鑰既不會在模型列表裡看到它，也用不了它。本機不帶金鑰的請求仍然可以用。",
   },
   ja: {
+    "Every other member's final answer, one that calls no tool, waits for this model to check it before the agent has it, and one it finds wrong or unfinished is answered again by it. Those answers don't stream, so it is for a group of weaker models.": "ほかのメンバーの最終回答（ツールを呼ばないもの）は、このモデルの確認を待ってからエージェントに届きます。間違いや未完了と判断したものは、このモデルが答え直します。これらの回答はストリーミングされないため、弱めのモデルのグループ向けです。",
     "{name} has no fallback, so nothing took over.": "{name} にはフォールバックが設定されていないため、引き継ぐものがありませんでした。",
     "Set a fallback": "フォールバックを設定",
     "Classifier prompt": "意図判定プロンプト",
@@ -2564,6 +2567,7 @@ magpie.strings({
     "Bound to some keys, the group is theirs alone: any other gateway key neither sees it in its model list nor can use it. A request from this computer without a key still can.": "キーを紐づけると、このグループはそのキー専用になります。ほかのゲートウェイキーではモデル一覧に表示されず、使うこともできません。このコンピューターからキーなしで送るリクエストは引き続き使えます。",
   },
   de: {
+    "Every other member's final answer, one that calls no tool, waits for this model to check it before the agent has it, and one it finds wrong or unfinished is answered again by it. Those answers don't stream, so it is for a group of weaker models.": "Die endgültige Antwort jedes anderen Mitglieds, eine ohne Werkzeugaufruf, wartet auf die Prüfung durch dieses Modell, bevor der Agent sie bekommt; eine, die es für falsch oder unfertig hält, beantwortet es selbst neu. Diese Antworten werden nicht gestreamt, darum ist es für eine Gruppe schwächerer Modelle gedacht.",
     "{name} has no fallback, so nothing took over.": "Für {name} ist kein Fallback eingestellt, also hat nichts übernommen.",
     "Set a fallback": "Fallback einstellen",
     "Classifier prompt": "Klassifikator-Prompt",

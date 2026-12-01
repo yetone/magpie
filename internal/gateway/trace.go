@@ -583,8 +583,13 @@ type Try struct {
 	TierServed string `json:"tierServed,omitempty"`
 	Fail       string `json:"fail,omitempty"` // why it failed, as rest tells it
 	Error      string `json:"error,omitempty"`
-	Rest       *Rest  `json:"rest,omitempty"`  // how long it now sits out; none when it was the last to try
-	Again      int64  `json:"again,omitempty"` // ms waited before it was tried again, the last one left
+	// Reviewed: what the group's reviewer made of the answer
+	// (provider.Group.Review): "approved", "redo" (sent back, Error says
+	// why) or "unreviewed" (the reviewer couldn't be asked, and it went
+	// as it was); "" when it wasn't read
+	Reviewed string `json:"reviewed,omitempty"`
+	Rest     *Rest  `json:"rest,omitempty"`  // how long it now sits out; none when it was the last to try
+	Again    int64  `json:"again,omitempty"` // ms waited before it was tried again, the last one left
 	// Kept: Again was waited though others were left, because the
 	// conversation is kept on this one for what its vendor cached of it,
 	// so it is asked once more before it moves (keptAgain, jiabubu)

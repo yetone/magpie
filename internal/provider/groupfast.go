@@ -306,6 +306,9 @@ func (g *Group) RenameMember(from, to string) {
 	if g.Pick == from {
 		g.Pick = to
 	}
+	if g.Review == from {
+		g.Review = to
+	}
 	for i, f := range g.Fast {
 		if f == from {
 			g.Fast[i] = to

@@ -207,11 +207,19 @@ const adviceMaxTokens = 4096
 // allowed, as the conversation calls them. Reasoning is left out: another
 // model's signatures are nothing to it.
 func adviceFor(q *Request, said []Part) *Request {
+	return consultFor(q, said, advisorAsk, adviceMaxTokens)
+}
+
+// consultFor is q, the model's request, put to another model: its system
+// prompt and conversation, what the model said after it (said, its words
+// only), then ask, answered in at most maxTokens with no tool called
+// (adviceFor, reviewFor).
+func consultFor(q *Request, said []Part, ask string, maxTokens int) *Request {
 	c := *q
 	c.Advisor, c.WebSearch, c.Stream, c.Format = "", false, false, nil
 	c.Thinking, c.ThinkOff, c.Effort = false, false, ""
 	c.Metadata = nil
-	c.MaxTokens = adviceMaxTokens
+	c.MaxTokens = maxTokens
 	c.ToolChoice = "none"
 	c.Tools = slices.DeleteFunc(slices.Clone(q.Tools), func(t Tool) bool { return t.Name == advisorTool })
 	c.System, _ = advisorCut(q.System)
@@ -237,11 +245,11 @@ func adviceFor(q *Request, said []Part) *Request {
 	if m := keep(Message{Role: "assistant", Parts: said}); len(m.Parts) > 0 {
 		msgs = append(msgs, m)
 	}
-	ask := Part{Kind: Text, Text: advisorAsk}
+	asked := Part{Kind: Text, Text: ask}
 	if n := len(msgs); n > 0 && msgs[n-1].Role == "user" {
-		msgs[n-1].Parts = append(slices.Clone(msgs[n-1].Parts), ask)
+		msgs[n-1].Parts = append(slices.Clone(msgs[n-1].Parts), asked)
 	} else {
-		msgs = append(msgs, Message{Role: "user", Parts: []Part{ask}})
+		msgs = append(msgs, Message{Role: "user", Parts: []Part{asked}})
 	}
 	c.Messages = msgs
 	return &c

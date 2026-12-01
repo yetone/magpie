@@ -169,6 +169,9 @@ func foldRefs(f file, s *settings.Settings) map[string][]string {
 		if g.Pick != "" {
 			note(at+"pick", g.Pick)
 		}
+		if g.Review != "" {
+			note(at+"review", g.Review)
+		}
 		for i, c := range g.Classifiers() {
 			if i == 0 {
 				note(at+"classifier", c)
@@ -365,6 +368,7 @@ func foldWhere(candidates func([]Provider) [][]int) (int, error) {
 		g.EffortMaps = renamedEffortMaps(g.EffortMaps, ref)
 		g.MapClassifiers(ref)
 		g.Pick = ref(g.Pick)
+		g.Review = ref(g.Review)
 	}
 	if err := store(f); err != nil {
 		return 0, err

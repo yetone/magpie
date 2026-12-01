@@ -1,0 +1,404 @@
+package gateway
+
+import (
+	"bufio"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// reviewUp is a group member's vendor: it answers a turn with its words,
+// or a tool call, and a review with its verdict.
+type reviewUp struct {
+	mu      sync.Mutex
+	key     string
+	verdict string // what it says when asked to review
+	failAsk int    // the status it answers a review with, 0 for none
+	tool    bool   // it answers a turn with a tool call
+	gate    chan struct{}
+	answers int
+	asks    []string // the reviews it was asked, whole
+}
+
+func (u *reviewUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	asked := strings.Contains(string(b), "Before the assistant's last answer")
+	stream := strings.Contains(string(b), `"stream":true`)
+	u.mu.Lock()
+	if asked {
+		u.asks = append(u.asks, string(b))
+	} else {
+		u.answers++
+	}
+	verdict, failAsk, tool, gate := u.verdict, u.failAsk, u.tool, u.gate
+	u.mu.Unlock()
+	if asked && failAsk != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(failAsk)
+		io.WriteString(w, `{"error":{"message":"down"}}`)
+		return
+	}
+	said := "from " + u.key
+	if asked {
+		said = verdict
+	}
+	if !stream {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"x","choices":[{"index":0,"message":{"role":"assistant","content":`+quote(said)+`},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":5}}`)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	fl := w.(http.Flusher)
+	if tool && !asked {
+		io.WriteString(w, sse(`data: {"id":"x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"ls","arguments":""}}]}}]}`))
+		fl.Flush()
+		if gate != nil {
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		io.WriteString(w, sse(
+			`data: {"id":"x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]}}]}`,
+			`data: {"id":"x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			`data: [DONE]`,
+		))
+		return
+	}
+	io.WriteString(w, sse(
+		`data: {"id":"x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":`+quote(said)+`}}]}`,
+		`data: {"id":"x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+		`data: [DONE]`,
+	))
+}
+
+func (u *reviewUp) counts() (answers, asks int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.answers, len(u.asks)
+}
+
+// reviewGroup is a group of a weak member, a, first and a strong one, b, that
+// reviews a's answers.
+func reviewGroup(t *testing.T) (*Server, *reviewUp, *reviewUp) {
+	t.Helper()
+	fresh(t)
+	redoneTurns.Lock()
+	redoneTurns.m = map[string]redoneTurn{}
+	redoneTurns.Unlock()
+	a, b := &reviewUp{key: "ka"}, &reviewUp{key: "kb", verdict: "APPROVE"}
+	for _, x := range []struct {
+		id, model string
+		up        *reviewUp
+	}{{"a", "small", a}, {"b", "big", b}} {
+		srv := httptest.NewServer(x.up)
+		t.Cleanup(srv.Close)
+		if err := provider.Save(provider.Provider{ID: x.id, Name: strings.ToUpper(x.id), Key: "k" + x.id, Models: []string{x.model}, Chat: srv.URL + "/v1"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := catalog.SaveLive(x.id, srv.URL+"/v1", []catalog.Model{{ID: x.model, Context: 64000}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := provider.SaveGroup(provider.Group{Name: "R", Members: []string{"a/small", "b/big"}, Routing: provider.Ordered, Review: "b/big"}); err != nil {
+		t.Fatal(err)
+	}
+	if g, _, _ := provider.FindGroup("group/r"); g.Review != "b/big" {
+		t.Fatalf("review kept as %q", g.Review)
+	}
+	return New(), a, b
+}
+
+// groupRoute is the last route of a request to the group, past the
+// reviews magpie asked for it.
+func groupRoute(t *testing.T, s *Server) Route {
+	t.Helper()
+	s.trace.mu.Lock()
+	defer s.trace.mu.Unlock()
+	for i := len(s.trace.routes) - 1; i >= 0; i-- {
+		if s.trace.routes[i].Model == "group/r" {
+			return *s.trace.routes[i]
+		}
+	}
+	t.Fatal("no route to the group")
+	return Route{}
+}
+
+// A weak member's answer is read by the group's reviewer before the agent
+// has it, with the conversation; approved, it goes as it was, whole or
+// streamed.
+func TestReviewApprovedGoesOn(t *testing.T) {
+	s, a, b := reviewGroup(t)
+	for _, extra := range []string{"", `,"stream":true`} {
+		code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, extra))
+		if code != 200 || !strings.Contains(out, "from ka") {
+			t.Fatalf("%q: %d %s", extra, code, out)
+		}
+		r := groupRoute(t, s)
+		if len(r.Tries) != 1 || r.Tries[0].Reviewed != "approved" {
+			t.Fatalf("%q: %+v", extra, r.Tries)
+		}
+	}
+	if answers, asks := b.counts(); answers != 0 || asks != 2 {
+		t.Fatalf("reviewer answered %d, reviewed %d", answers, asks)
+	}
+	ask := b.asks[0]
+	if !strings.Contains(ask, "what is 2+2") || !strings.Contains(ask, "from ka") || !strings.Contains(ask, `"model":"big"`) {
+		t.Fatalf("the review asked: %s", ask)
+	}
+	for _, name := range []string{"magpie", "Magpie"} {
+		if strings.Contains(ask[strings.Index(ask, "Before the assistant"):], name) {
+			t.Fatalf("the ask names %s: %s", name, ask)
+		}
+	}
+	if answers, _ := a.counts(); answers != 2 {
+		t.Fatalf("a answered %d", answers)
+	}
+}
+
+// An answer the reviewer sends back is answered by the reviewer instead,
+// nobody rested; the rest of that turn goes to the reviewer first, and
+// the next turn begins on the group's order again.
+func TestReviewRedoGoesToTheReviewer(t *testing.T) {
+	s, a, b := reviewGroup(t)
+	// a third member between them: the reviewer answers before it
+	c := &reviewUp{key: "kc"}
+	srv := httptest.NewServer(c)
+	t.Cleanup(srv.Close)
+	if err := provider.Save(provider.Provider{ID: "c", Name: "C", Key: "kc", Models: []string{"mid"}, Chat: srv.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("c", srv.URL+"/v1", []catalog.Model{{ID: "mid", Context: 64000}}); err != nil {
+		t.Fatal(err)
+	}
+	g, _, _ := provider.FindGroup("group/r")
+	// and no affinity, which would keep the turn where it was answered
+	// anyway
+	g.Members, g.Affinity = []string{"a/small", "c/mid", "b/big"}, provider.AffinityOff
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	b.verdict = "**REDO:** the answer says 5."
+	code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, `,"stream":true`))
+	if code != 200 || !strings.Contains(out, "from kb") || strings.Contains(out, "from ka") {
+		t.Fatalf("%d %s", code, out)
+	}
+	r := groupRoute(t, s)
+	if len(r.Tries) != 2 || r.Tries[0].Reviewed != "redo" || !strings.Contains(r.Tries[0].Error, reviewRedo+": the answer says 5.") ||
+		r.Tries[0].Fail != failOther || r.Tries[0].Rest != nil || r.Tries[1].Reviewed != "" {
+		t.Fatalf("%+v", r.Tries)
+	}
+	if answers, asks := b.counts(); answers != 1 || asks != 1 {
+		t.Fatalf("reviewer answered %d, reviewed %d", answers, asks)
+	}
+	// the turn's tool round: the reviewer first, nothing reviewed
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 1, "")); code != 200 || !strings.Contains(out, "from kb") {
+		t.Fatalf("tool round: %d %s", code, out)
+	}
+	if answers, _ := a.counts(); answers != 1 {
+		t.Fatalf("a asked again within the turn: %d", answers)
+	}
+	if answers, asks := c.counts(); answers != 0 || asks != 0 {
+		t.Fatalf("c answered %d, reviewed %d", answers, asks)
+	}
+	// another conversation isn't moved
+	b.verdict = "APPROVE"
+	if code, out := postAs(t, s, "s2", chat("what is 3+3", nil, 0, "")); code != 200 || !strings.Contains(out, "from ka") {
+		t.Fatalf("another conversation: %d %s", code, out)
+	}
+	// the next turn is the group's order again
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", []string{"and 3+3?"}, 0, "")); code != 200 || !strings.Contains(out, "from ka") {
+		t.Fatalf("next turn: %d %s", code, out)
+	}
+	if r := groupRoute(t, s); r.Tries[0].Reviewed != "approved" {
+		t.Fatalf("next turn: %+v", r.Tries)
+	}
+}
+
+// A reply that calls a tool isn't held for review: its first call reaches
+// the agent while the vendor is still sending, and nobody is asked.
+func TestReviewLetsToolCallsGo(t *testing.T) {
+	s, a, b := reviewGroup(t)
+	a.tool, a.gate = true, make(chan struct{})
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(a.gate)
+		}
+	}
+	t.Cleanup(release)
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(chat("list the files", nil, 0, `,"stream":true`)))
+	req.Header.Set("x-session-id", "s1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	first := make(chan string, 1)
+	go func() {
+		rd := bufio.NewReader(res.Body)
+		for {
+			ln, err := rd.ReadString('\n')
+			// past the keepalives a held reply is sent while it waits
+			if err != nil || strings.HasPrefix(ln, "data:") {
+				first <- ln
+				return
+			}
+		}
+	}()
+	select {
+	case ln := <-first:
+		if !strings.Contains(ln, "tool_calls") {
+			t.Fatalf("first line: %q", ln)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the tool call was held for review")
+	}
+	release()
+	io.Copy(io.Discard, res.Body)
+	if _, asks := b.counts(); asks != 0 {
+		t.Fatalf("reviewed %d", asks)
+	}
+	if r := groupRoute(t, s); len(r.Tries) != 1 || r.Tries[0].Reviewed != "" {
+		t.Fatalf("%+v", r.Tries)
+	}
+}
+
+// A reviewer that can't be asked lets the answer go as it was.
+func TestReviewFailsOpen(t *testing.T) {
+	s, a, b := reviewGroup(t)
+	b.failAsk = http.StatusBadRequest
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, "")); code != 200 || !strings.Contains(out, "from ka") {
+		t.Fatalf("%d %s", code, out)
+	}
+	if r := groupRoute(t, s); len(r.Tries) != 1 || r.Tries[0].Reviewed != "unreviewed" {
+		t.Fatalf("%+v", r.Tries)
+	}
+	if answers, asks := b.counts(); answers != 0 || asks == 0 {
+		t.Fatalf("reviewer answered %d, reviewed %d", answers, asks)
+	}
+	if answers, _ := a.counts(); answers != 1 {
+		t.Fatalf("a answered %d", answers)
+	}
+}
+
+// The reviewer's own answers, and a group with no reviewer, aren't held.
+func TestReviewOnlyOthersAnswers(t *testing.T) {
+	s, a, b := reviewGroup(t)
+	g, _, _ := provider.FindGroup("group/r")
+	g.Members = []string{"b/big", "a/small"}
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, "")); code != 200 || !strings.Contains(out, "from kb") {
+		t.Fatalf("%d %s", code, out)
+	}
+	g.Members, g.Review = []string{"a/small", "b/big"}, ""
+	if err := provider.SaveGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, "")); code != 200 || !strings.Contains(out, "from ka") {
+		t.Fatalf("%d %s", code, out)
+	}
+	if _, asks := b.counts(); asks != 0 {
+		t.Fatalf("reviewed %d", asks)
+	}
+	if answers, _ := a.counts(); answers != 1 {
+		t.Fatalf("a answered %d", answers)
+	}
+}
+
+func TestReviewVerdict(t *testing.T) {
+	for said, want := range map[string]string{
+		"APPROVE":                      "",
+		"Approve.":                     "",
+		"":                             "",
+		"looks fine":                   "",
+		"REDO: misses the second part": "misses the second part",
+		"**REDO** — wrong file":        "wrong file",
+		"\n\n> redo: 4, not 5":         "4, not 5",
+		"REDO":                         "no reason given",
+		"REDO：答案错了":                    "答案错了",
+	} {
+		redo, why := reviewVerdict(said)
+		if redo != (want != "") || why != want {
+			t.Errorf("%q: %v %q, want %q", said, redo, why, want)
+		}
+	}
+}
+
+func TestCallBegins(t *testing.T) {
+	for ev, want := range map[string]bool{
+		`event: content_block_start` + "\n" + `data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t","name":"Read","input":{}}}`:   true,
+		`event: content_block_start` + "\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"t","name":"web_search"}}`: false,
+		`event: content_block_start` + "\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"call the tool"}}`:                  false,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"ls"}}]}}]}`:                                                       true,
+		`data: {"choices":[{"index":0,"delta":{"content":"no tool_calls here"}}]}`:                                                                                     false,
+		`event: response.output_item.added` + "\n" + `data: {"type":"response.output_item.added","item":{"type":"function_call","name":"shell"}}`:                      true,
+		`event: response.output_item.added` + "\n" + `data: {"type":"response.output_item.added","item":{"type":"custom_tool_call","name":"apply_patch"}}`:             true,
+		`event: response.output_item.added` + "\n" + `data: {"type":"response.output_item.added","item":{"type":"web_search_call"}}`:                                   false,
+		`event: response.output_item.added` + "\n" + `data: {"type":"response.output_item.added","item":{"type":"message"}}`:                                           false,
+	} {
+		if got := callBegins([]byte(ev + "\n\n")); got != want {
+			t.Errorf("%s: %v", ev, got)
+		}
+	}
+}
+
+// The answer read back from a held reply in each protocol the review
+// reads; none for a tool call or a cut stream.
+func TestFinalAnswer(t *testing.T) {
+	for _, c := range []struct {
+		proto provider.Protocol
+		held  string
+		want  string
+		ok    bool
+	}{
+		{provider.Chat, `{"choices":[{"message":{"role":"assistant","content":"four"},"finish_reason":"stop"}]}`, "four", true},
+		{provider.Chat, `{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"ls","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`, "", false},
+		{provider.Anthropic, `{"type":"message","role":"assistant","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"four"}],"stop_reason":"end_turn"}`, "four", true},
+		{provider.Anthropic, `{"type":"message","role":"assistant","content":[{"type":"text","text":"let me look"},{"type":"tool_use","id":"t","name":"Read","input":{}}],"stop_reason":"tool_use"}`, "", false},
+		{provider.Responses, `{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"four"}]}]}`, "four", true},
+		{provider.Responses, `{"object":"response","status":"completed","output":[{"type":"function_call","call_id":"c","name":"shell","arguments":"{}"}]}`, "", false},
+		{provider.Chat, sse(`data: {"choices":[{"index":0,"delta":{"content":"fo"}}]}`), "", false}, // cut: no end
+	} {
+		got, ok := finalAnswer(c.proto, []byte(c.held))
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s %s: %q %v", c.proto, c.held, got, ok)
+		}
+	}
+}
+
+func TestReviewerFirst(t *testing.T) {
+	cs := []candidate{{member: "a/x"}, {member: "b/y"}, {member: "c/z"}, {member: "b/y"}}
+	names := func(cs []candidate) string {
+		var n []string
+		for _, c := range cs {
+			n = append(n, c.member)
+		}
+		return strings.Join(n, " ")
+	}
+	if got := names(reviewerFirst(cs, 1, "b/y")); got != "a/x b/y b/y c/z" {
+		t.Fatal(got)
+	}
+	if got := names(reviewerFirst(cs, 0, "c/z")); got != "c/z a/x b/y b/y" {
+		t.Fatal(got)
+	}
+	if !reviewsAfter(cs, 0, "b/y") || reviewsAfter(cs, 1, "b/y") || !reviewsAfter(cs, 2, "b/y") || reviewsAfter(cs, 3, "c/z") || reviewsAfter(cs, 0, "") {
+		t.Fatal("reviewsAfter")
+	}
+	if reviews(provider.Gemini) || !reviews(provider.Responses) {
+		t.Fatal("reviews")
+	}
+}

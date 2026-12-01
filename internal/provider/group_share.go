@@ -359,6 +359,7 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 		g.Off = nil // the ones it sent to are gone: those left are on
 	}
 	g.Pick = here[strings.TrimSpace(g.Pick)]
+	g.Review = here[strings.TrimSpace(g.Review)]
 	// each classifier as this magpie has it; one it hasn't, or the group
 	// itself, is left out of the list
 	g.MapClassifiers(func(c string) string {
