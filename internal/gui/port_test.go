@@ -157,7 +157,25 @@ func TestSetPortServesWhenTheOldOneWasTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	served.Store(nil)
-	t.Cleanup(func() { served.Store(nil) })
+	// the gateway setPort starts ends before the sandbox HOME goes: it
+	// wrote into .config/magpie after the test (#7112). Cleanups run
+	// last first, so the check below runs after the stop.
+	t.Cleanup(func() {
+		gatewayMu.Lock()
+		done := servedRun.done
+		gatewayMu.Unlock()
+		select {
+		case <-done:
+		default:
+			t.Error("the gateway the test started still serves after it")
+		}
+	})
+	t.Cleanup(func() {
+		gatewayMu.Lock()
+		stopServedLocked()
+		gatewayMu.Unlock()
+		served.Store(nil)
+	})
 	if gateway.Running() {
 		t.Fatal("another program taken for magpie")
 	}
