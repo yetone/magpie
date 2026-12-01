@@ -148,6 +148,12 @@ func TestRetiredWords(t *testing.T) {
 		{400, `{"error":{"type":"invalid_request_error","code":"cyber_policy","message":"This request was flagged by our safety filter. The model m1 is retired.","param":null}}`, false},
 		{400, `{"error":{"code":"content_filter","message":"The model m1 has been deprecated."}}`, false},
 		{400, `{"error":{"type":"invalid_request_error","code":"model_deprecated","message":"The model m1 is retired."}}`, true},
+		// OpenCode Go's, to AlanWu-lab (plugins#1818)
+		{410, goHungergDeprecated, true},
+		{400, goHy4NotIncluded, true},
+		{400, `{"error":{"message":"OpenCode Go: Model hy4-flash-free isn't included in OpenCode Go. See the models it includes at ... — OpenCode Go doesn't serve hy4-flash-free: pick a model the OpenCode Go provider lists"}}`, true},
+		{429, goHy4NotIncluded, false},
+		{400, `{"error":{"message":"tools aren't included in this request"}}`, false},
 	} {
 		if got := modelRetired(c.status, []byte(c.body)); got != c.want {
 			t.Errorf("modelRetired(%d, %s) = %v", c.status, c.body, got)

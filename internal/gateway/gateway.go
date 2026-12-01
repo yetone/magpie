@@ -7520,6 +7520,11 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// asks it; else the refusal says where it is served (51bit.eth on
 		// Discord)
 		res, err = provider.RetryOpenCodeFreeOnZen(p, to, req, res, again)
+		if err == nil {
+			// a 410 for a deprecated model names its replacement as
+			// magpie serves it (plugins#1818)
+			res = provider.OpenCodeReplacement(p, res)
+		}
 	}
 	if err != nil {
 		return res, err

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // OpenCode's two gateways serve different free models. Zen's free tier
@@ -28,10 +29,25 @@ import (
 // says what each gateway said and where the model is served.
 
 // openCodeUnavailable is whether b is the refusal OpenCode's gateway
-// gives a model it doesn't serve.
+// gives a model it doesn't serve: "Upstream request failed: Model is
+// unavailable.", or, since, Go's "Model hy4-flash-free isn't included in
+// OpenCode Go. See the models it includes at …" (plugins#1818), for a free
+// model it gave Zen's free tier.
 func openCodeUnavailable(status int, b []byte) bool {
-	return status == http.StatusBadRequest && strings.Contains(apiError(b, ""), "Model is unavailable")
+	if status != http.StatusBadRequest {
+		return false
+	}
+	msg := apiError(b, "")
+	return strings.Contains(msg, "Model is unavailable") || OpenCodeNotIncluded(msg)
 }
+
+// openCodeNotIncluded is Go's word for a model its plan doesn't include,
+// the apostrophe typed either way.
+var openCodeNotIncluded = lazyre.New(`(?i)\bmodel \S+ (isn't|isn’t|is not) included in OpenCode\b`)
+
+// OpenCodeNotIncluded says s holds OpenCode Go's refusal of a model its
+// plan doesn't include.
+func OpenCodeNotIncluded(s string) bool { return openCodeNotIncluded.MatchString(s) }
 
 // openCodeGoToZenFree is the URL at Zen's free tier of a request on proto
 // that went to Go's gateway at u, "" when u isn't Go's: …/zen/go/v1/… and
@@ -82,7 +98,11 @@ func RetryOpenCodeFreeOnZen(p Provider, proto Protocol, req *http.Request, res *
 	model := gjson.GetBytes(sent, "model").String()
 	hint := fmt.Sprintf("OpenCode Go doesn't serve %s: pick a model the OpenCode Go provider lists", model)
 	zen := openCodeGoToZenFree(req.URL.String(), proto)
-	if p.OpenCodeFree(model) && zen != "" && proto != Gemini {
+	// Go saying its plan doesn't include the model is its word over
+	// models.dev's opencode-go, which can still list it as fetched before
+	// (hy4-flash-free, plugins#1818)
+	free := p.OpenCodeFree(model) || (p.IsOpenCode() && OpenCodeNotIncluded(apiError(b, "")) && zenFreeModel(model))
+	if free && zen != "" && proto != Gemini {
 		again := req.Clone(req.Context())
 		again.Body = io.NopCloser(bytes.NewReader(sent))
 		again.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(sent)), nil }

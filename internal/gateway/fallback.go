@@ -1946,7 +1946,13 @@ func modelRetired(status int, body []byte) bool {
 	}
 	// the words are matched decoded, too (#1669)
 	body = wordsOf(body)
-	return retiredWords.Match(body) && !quotaWords.Match(body)
+	if quotaWords.Match(body) {
+		return false
+	}
+	// OpenCode Go's 400 for a model its plan doesn't include ("Model
+	// hy4-flash-free isn't included in OpenCode Go", plugins#1818) is
+	// about the model alone, as its 410 for one deprecated is
+	return retiredWords.Match(body) || provider.OpenCodeNotIncluded(string(body))
 }
 
 // zenModelGone is OpenCode Zen's 401 for a model it no longer serves,

@@ -223,16 +223,18 @@ func OpenCodeSession(h http.Header, u string) {
 // doesn't list stays one, for Zen's free tier asks it when Go refuses it
 // (RetryOpenCodeFreeOnZen).
 func (p Provider) OpenCodeFree(model string) bool {
-	if !p.IsOpenCode() {
-		return false
+	return p.IsOpenCode() && zenFreeModel(model) && !p.openCodeGoLists(model)
+}
+
+// zenFreeModel says model is one of Zen's free models: its id ends in -free,
+// or it is one of openCodeFreeIDs, or models.dev's opencode prices it at
+// nothing.
+func zenFreeModel(model string) bool {
+	if strings.HasSuffix(model, "-free") || openCodeFreeIDs[model] {
+		return true
 	}
-	if !strings.HasSuffix(model, "-free") && !openCodeFreeIDs[model] {
-		pr, ok := catalog.PriceOf("opencode", model)
-		if !ok || pr.Input != 0 || pr.Output != 0 {
-			return false
-		}
-	}
-	return !p.openCodeGoLists(model)
+	pr, ok := catalog.PriceOf("opencode", model)
+	return ok && pr.Input == 0 && pr.Output == 0
 }
 
 // openCodeGoLists says p is at OpenCode Go's gateway and models.dev's

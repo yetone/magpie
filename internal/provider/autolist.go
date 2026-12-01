@@ -91,8 +91,8 @@ const LiveFilterEvery = "6h"
 
 // RefreshSchedule is the schedule the provider's list is fetched on, as
 // written: its user's, or else a Remote magpie's default
-// (RemoteMagpieEvery) or a live filter's (LiveFilterEvery); "" for only
-// when asked.
+// (RemoteMagpieEvery), a live filter's (LiveFilterEvery) or an OpenCode
+// Go or Zen provider's (OpenCodeListEvery); "" for only when asked.
 func (p Provider) RefreshSchedule() string {
 	if !p.ownList() {
 		return ""
@@ -103,6 +103,8 @@ func (p Provider) RefreshSchedule() string {
 			return RemoteMagpieEvery
 		case p.followsByRule():
 			return LiveFilterEvery
+		case p.openCodeCatalog() != "":
+			return OpenCodeListEvery
 		}
 	}
 	return p.RefreshEvery
@@ -158,9 +160,10 @@ func SetRefreshEvery(id, every string) error {
 	p.RefreshEvery = ""
 	if d > 0 {
 		p.RefreshEvery = strings.ToLower(strings.TrimSpace(every))
-	} else if p.IsRemoteMagpie() || p.followsByRule() {
+	} else if p.IsRemoteMagpie() || p.followsByRule() || p.openCodeCatalog() != "" {
 		// kept as said: none set is RemoteMagpieEvery for a Remote magpie,
-		// LiveFilterEvery under Free only or Best in family
+		// LiveFilterEvery under Free only or Best in family,
+		// OpenCodeListEvery at OpenCode Go or Zen
 		p.RefreshEvery = "off"
 	}
 	return Save(*p)
