@@ -1,0 +1,182 @@
+package gui
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/yetone/magpie/internal/settings"
+)
+
+// mirror960896 on X: with a background image set, the cards over the
+// middle of the page hid it whole. The cards now let it through, and the
+// Background image row sets how much shows: saved on the picture's route,
+// kept by a Settings save, refused out of its range, and drawn by boot.js.
+// Increase contrast keeps the cards whole and the veil at magpie's own.
+func TestWallpaperShow(t *testing.T) {
+	srv := appearanceHome(t)
+	body, _ := json.Marshal(map[string][]byte{"data": tinyPNG(t)})
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", string(body)); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	stamp := settings.Load().Wallpaper
+	css := func() string {
+		var r struct{ CSS string }
+		json.Unmarshal(lookServe(srv, "GET", "/api/appearance/css", "").Body.Bytes(), &r)
+		return r.CSS
+	}
+	// magpie's own: the veil it always had, and see-through cards
+	got := css()
+	for _, want := range []string{
+		"--wall-veil:color-mix(in srgb,var(--bg) 84%,transparent)",
+		".view{--card:color-mix(in srgb,var(--wall-card) 40%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) 40%,transparent)}",
+		"@supports (color:color-mix(",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("magpie's own look has no %q:\n%s", want, got)
+		}
+	}
+	if !strings.HasPrefix(got, wallSupports) {
+		t.Fatalf("the picture's rules are drawn where color-mix isn't known:\n%s", got)
+	}
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", `{"show":28}`); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	var answered struct {
+		WallpaperShow int   `json:"wallpaperShow"`
+		Wallpaper     int64 `json:"wallpaper"`
+	}
+	if rec := lookServe(srv, "GET", "/api/settings", ""); json.Unmarshal(rec.Body.Bytes(), &answered) != nil || answered.WallpaperShow != 28 {
+		t.Fatalf("settings say %d: %s", answered.WallpaperShow, rec.Body)
+	}
+	if s := settings.Load(); s.WallpaperShow != 28 || s.Wallpaper != stamp {
+		t.Fatalf("saved %d, stamp %d (was %d)", s.WallpaperShow, s.Wallpaper, stamp)
+	}
+	if got := css(); !strings.Contains(got, "--wall-veil:color-mix(in srgb,var(--bg) 72%,transparent)") {
+		t.Fatalf("28%% shown, drawn as:\n%s", got)
+	}
+	if boot := lookServe(srv, "GET", "/boot.js", "").Body.String(); !strings.Contains(boot, "var(--bg) 72%") {
+		t.Fatalf("boot.js draws another veil: %s", boot)
+	}
+	// a Settings save, which never sends it, keeps it
+	if rec := lookServe(srv, "POST", "/api/settings", `{"theme":"dark","lang":"en","wallpaperShow":32}`); rec.Code != http.StatusOK || settings.Load().WallpaperShow != 28 {
+		t.Fatalf("Settings' save changed it: %d %d", rec.Code, settings.Load().WallpaperShow)
+	}
+	for _, bad := range []string{`{"show":7}`, `{"show":33}`, `{"show":-16}`, `{"show":"x"}`} {
+		if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", bad); rec.Code == http.StatusOK || settings.Load().WallpaperShow != 28 {
+			t.Fatalf("%s was taken: %d", bad, rec.Code)
+		}
+	}
+	// magpie's own is kept as unset, so it follows magpie's
+	if rec := lookServe(srv, "POST", "/api/appearance/wallpaper", `{"show":16}`); rec.Code != http.StatusOK || settings.Load().WallpaperShow != 0 {
+		t.Fatalf("16: %d %d", rec.Code, settings.Load().WallpaperShow)
+	}
+	lookServe(srv, "POST", "/api/appearance/wallpaper", `{"show":32}`)
+	// Increase contrast: whole cards and magpie's own veil, on or as the
+	// system asks; turned off, what the reader set
+	const whole = ".view{--card:var(--wall-card);--card-2:var(--wall-card-2)}"
+	const own = "--wall-veil:color-mix(in srgb,var(--bg) 84%,transparent)"
+	for _, c := range []struct{ contrast, media string }{{"more", ""}, {"", "@media (prefers-contrast: more){"}, {"normal", "-"}} {
+		s := settings.Load()
+		s.Contrast = c.contrast
+		if err := settings.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		got := css()
+		if !strings.Contains(got, "var(--bg) 68%") {
+			t.Fatalf("contrast %q: 32%% isn't drawn:\n%s", c.contrast, got)
+		}
+		if c.media == "-" {
+			if strings.Contains(got, whole) || strings.Contains(got, own) {
+				t.Fatalf("contrast off still draws whole cards:\n%s", got)
+			}
+			continue
+		}
+		i := strings.Index(got, whole)
+		if i < 0 || !strings.Contains(got, own) || strings.Index(got, own) < strings.Index(got, "var(--bg) 68%") {
+			t.Fatalf("contrast %q: the cards aren't whole after the reader's veil:\n%s", c.contrast, got)
+		}
+		if c.media != "" && !strings.Contains(got[:i], c.media) {
+			t.Fatalf("contrast %q isn't left to the system:\n%s", c.contrast, got)
+		}
+	}
+	// removed, nothing is drawn and the amount waits for the next picture
+	lookServe(srv, "POST", "/api/appearance/wallpaper", `{"remove":true}`)
+	if got := css(); strings.Contains(got, "--wall-") {
+		t.Fatalf("drawn without a picture:\n%s", got)
+	}
+}
+
+// Whatever the stylesheets draw in --card over other things on a page
+// (position absolute, fixed or sticky) keeps the card's whole colour over a
+// background image, or the page reads through it as it scrolls under.
+// A new one fails here until it is in wallOpaque.
+func TestWallOverlaysStayOpaque(t *testing.T) {
+	// drawn outside a page (.view), where --card stays whole
+	outside := []string{
+		"body.side-nav #nav > .nav-top-hl:not([hidden])",
+		"body.window .foot .status:not(:empty):not(.lift)",
+	}
+	files, _ := filepath.Glob("assets/*.css")
+	more, _ := filepath.Glob("assets/plugins/*/*.css")
+	files = append(files, more...)
+	comment := regexp.MustCompile(`(?s)/\*.*?\*/`)
+	rule := regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
+	card := regexp.MustCompile(`background(-color)?\s*:[^;]*var\(--(ged-bg, var\(--)?card(-2)?\b`)
+	over := regexp.MustCompile(`position\s*:\s*(absolute|fixed|sticky)`)
+	found := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "omarchy.css") {
+			continue // Omarchy draws no picture
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range rule.FindAllStringSubmatch(comment.ReplaceAllString(string(b), ""), -1) {
+			if !card.MatchString(m[2]) || !over.MatchString(m[2]) {
+				continue
+			}
+			for _, sel := range strings.Split(m[1], ",") {
+				sel = strings.Join(strings.Fields(sel), " ")
+				found++
+				if !slices.Contains(wallOpaque, sel) && !slices.Contains(outside, sel) {
+					t.Errorf("%s: %q is drawn in --card over the page; add it to wallOpaque", f, sel)
+				}
+			}
+		}
+	}
+	if found < 20 {
+		t.Fatalf("found only %d overlays: the stylesheets moved", found)
+	}
+}
+
+// TestWallFixture keeps tests/fixtures/look-wallpaper.json wallCSS's own,
+// so wallpaper-see.test.cjs draws the picture as appearance.go does: each
+// share the slider offers, with Increase contrast off, and on at the most.
+func TestWallFixture(t *testing.T) {
+	want := map[string]string{}
+	for w := settings.WallpaperShowMin; w <= settings.WallpaperShowMax; w += 4 {
+		want[strconv.Itoa(w)] = wallCSS(settings.Settings{Wallpaper: 1, WallpaperShow: w, Contrast: settings.ContrastNormal})
+	}
+	want["more"] = wallCSS(settings.Settings{Wallpaper: 1, WallpaperShow: settings.WallpaperShowMax, Contrast: settings.ContrastMore})
+	b, _ := json.MarshalIndent(want, "", "  ")
+	b = append(b, '\n')
+	const path = "tests/fixtures/look-wallpaper.json"
+	if os.Getenv("UPDATE") == "1" {
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, b) {
+		t.Fatalf("%s is not wallCSS's (UPDATE=1 go test -run TestWallFixture writes it): %v", path, err)
+	}
+}

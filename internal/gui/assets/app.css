@@ -3624,8 +3624,21 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .accent-pick .swatch.own:not(.on) { background: none; box-shadow: inset 0 0 0 1.5px var(--line); }
 /* the plus is drawn, not typed: a "+" glyph sits where its font puts it, off the circle's centre */
 .accent-pick .swatch.own:not(.on)::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(var(--muted), var(--muted)) center / 8px 1.5px no-repeat, linear-gradient(var(--muted), var(--muted)) center / 1.5px 8px no-repeat; }
-.accent-pick .swatch.own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: default; }
+/* the own colour's picker (colorPop): hues in four tones over a row of
+   greys, and a hex field, in an app menu rather than the system's panel */
+.pop.color-pop { width: auto; max-height: none; padding: 10px; gap: 10px; border: 1px solid var(--line); }
+.color-pop .cp-grid { display: grid; grid-template-columns: repeat(var(--cols), 16px); gap: 5px; }
+.color-pop .swatch { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent); cursor: default; outline: none; transition: transform .12s var(--ease-out); }
+.color-pop .swatch:active { transform: scale(.9); }
+.color-pop .swatch.on, .color-pop .swatch:focus-visible { box-shadow: 0 0 0 2px var(--pop-bg), 0 0 0 3.5px var(--fg); }
+@media (hover: hover) and (pointer: fine) { .color-pop .cp-grid .swatch:hover { transform: scale(1.15); } }
+.color-pop .cp-hex { display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 30px; border-radius: 7px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line); }
+.color-pop .cp-hex.bad { box-shadow: inset 0 0 0 1px var(--red); }
+.color-pop .cp-hex input { height: 28px; font: 12px var(--code-font, var(--code)); text-transform: lowercase; }
 .wall-pick { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* how much of the picture shows (wallShow), at rest under Increase contrast */
+.wall-pick .wall-show { width: 92px; flex: none; }
+.wall-pick .wall-show[aria-disabled] { opacity: .45; cursor: default; }
 .wall-pick .wall-thumb { width: 40px; height: 26px; border-radius: 5px; object-fit: cover; box-shadow: inset 0 0 0 1px var(--line), 0 0 0 .5px var(--line); }
 .pop.proto-menu { width: 262px; max-height: min(360px, 70vh); overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); display: grid; gap: 1px; }
 .proto-menu .pm-head { padding: 6px 8px 5px; font-size: 11px; color: var(--muted); }

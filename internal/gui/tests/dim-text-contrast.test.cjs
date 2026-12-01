@@ -21,12 +21,14 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const langs = ["zh", "en", "zh-TW", "ja", "de"];
 
-// how much of the theme's background appearance.go lays over the picture
+// how much of the theme's background appearance.go lays over the picture:
+// all but magpie's own share of the picture (settings.WallpaperShowSelf)
 const veil = (async () => {
-  const src = await fs.readFile(path.resolve(__dirname, "../appearance.go"), "utf8");
-  const m = src.match(/wallVeil = "color-mix\(in srgb,var\(--bg\) (\d+)%,transparent\)"/);
-  assert.ok(m, "appearance.go's wallVeil is a color-mix of --bg");
-  return { pct: +m[1], css: `color-mix(in srgb,var(--bg) ${m[1]}%,transparent)` };
+  const src = await fs.readFile(path.resolve(__dirname, "../../settings/settings.go"), "utf8");
+  const m = src.match(/WallpaperShowSelf\s*=\s*(\d+)/);
+  assert.ok(m, "settings.go names magpie's own share of the picture");
+  const pct = 100 - +m[1];
+  return { pct, css: `color-mix(in srgb,var(--bg) ${pct}%,transparent)` };
 })();
 
 const svg = (hex) => `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="${hex}"/></svg>`;
@@ -48,7 +50,7 @@ function serve(lang, theme, opts = {}) {
     const json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") {
       // the look appearance.go's lookCSS draws for a background image
-      const look = opts.wall ? `html:not(.omarchy) body:not(.panel){background:linear-gradient(${opts.veil},${opts.veil}),url("/api/appearance/wallpaper?v=1") center/cover no-repeat var(--bg)}\nhtml:not(.omarchy) body:not(.panel) .sidebar{background:transparent}` : "";
+      const look = opts.wall ? `html:not(.omarchy) body:not(.panel){--wall-veil:${opts.veil};background:linear-gradient(var(--wall-veil),var(--wall-veil)),url("/api/appearance/wallpaper?v=1") center/cover no-repeat var(--bg)}\nhtml:not(.omarchy) body:not(.panel) .sidebar{background:transparent}` : "";
       return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"${theme}",web:${!!opts.web}};` +
         (look ? `{const s=document.createElement("style");s.textContent=${JSON.stringify(look)};document.head.append(s);}` : "") });
     }

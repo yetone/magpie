@@ -89,13 +89,7 @@ func lookCSS(s settings.Settings) string {
 	}
 	if s.Wallpaper != 0 {
 		if fi, err := os.Stat(settings.WallpaperPath()); err == nil && fi.Mode().IsRegular() {
-			// the picture fills the window behind the pages, under a veil of
-			// the theme's own background (one colour, the top layer), so text
-			// on it reads as on the plain page; the cards over it stay opaque.
-			// The background's colour is still the theme's, which Windows'
-			// title bar is painted from (tintTitleBar)
-			fmt.Fprintf(&b, "html:not(.omarchy) body:not(.panel){background:linear-gradient(%[1]s,%[1]s),url(\"/api/appearance/wallpaper?v=%[2]d\") center/cover no-repeat var(--bg)}\n", wallVeil, s.Wallpaper)
-			b.WriteString("html:not(.omarchy) body:not(.panel) .sidebar{background:transparent}\n")
+			b.WriteString(wallCSS(s))
 		}
 	}
 	// Increase contrast comes after the accent, in rules of the same
@@ -108,6 +102,67 @@ func lookCSS(s settings.Settings) string {
 	case "":
 		b.WriteString(contrastFollowCSS)
 	}
+	return b.String()
+}
+
+// wallSupports is what the picture's rules are drawn under: a webview
+// without color-mix (Safari before 16.2) would take --card as invalid and
+// draw every card see-through, so it draws the plain page instead.
+const wallSupports = "@supports (color:color-mix(in srgb,red 50%,transparent)){\n"
+
+// wallPane is how much of a card's own colour it keeps over the veiled
+// picture (mirror960896 on X: the cards over the middle hid it whole), so
+// under a card the picture shows at 60% of what it does around it.
+const wallPane = 40
+
+// wallVeil is how much of the theme's background lies over the picture
+// for show, how much of it shows (settings.WallpaperShow).
+func wallVeil(show int) string {
+	return fmt.Sprintf("color-mix(in srgb,var(--bg) %d%%,transparent)", 100-show)
+}
+
+// wallShow is s's WallpaperShow, magpie's own when unset.
+func wallShow(s settings.Settings) int {
+	if w := s.WallpaperShow; w >= settings.WallpaperShowMin && w <= settings.WallpaperShowMax {
+		return w
+	}
+	return settings.WallpaperShowSelf
+}
+
+// wallOpaque are what is drawn in --card or --card-2 over other things on
+// a page: sticky heads, tips, a dragged row. They keep the card's whole
+// colour, or the page would read through them as it scrolls under.
+// TestWallOverlaysStayOpaque finds every such rule in the stylesheets.
+var wallOpaque = []string{
+	".dragging", ".thumb", ".qt .qt-sub", ".led-spd thead th", ".heat-grid .wd", ".sess-menu .sc-top",
+	"#view-providers .pv-sel", ".mnhead", ".snip-wrap > .copy", ".cc-tip", ".mask-tip", ".action-confirm",
+	".update-hide", ".status.lift", ".ctx-spark .at", ".ctx-tile", ".lib-pickbar", ".lib-ag.profiles .cnt",
+	".msk-ctip", ".msk-hub", ".xq-divider span", ".xq-box", ".xq-bok", ".rt-gedit > .bar", ".rt-cx",
+}
+
+// wallCSS draws s's picture behind the window's pages: under a veil of
+// the theme's background (one colour, the top layer), and under the cards
+// too, which keep wallPane of their colour. The body's colour is still the
+// theme's, which Windows' title bar is painted from (tintTitleBar).
+// Increase contrast keeps the cards whole and the veil at magpie's own at
+// least, as the system's Increase Contrast makes its panes opaque.
+func wallCSS(s settings.Settings) string {
+	const body = "html:not(.omarchy) body:not(.panel)"
+	show := wallShow(s)
+	var b strings.Builder
+	b.WriteString(wallSupports)
+	fmt.Fprintf(&b, "%s{--wall-veil:%s;--wall-card:var(--card);--wall-card-2:var(--card-2);background:linear-gradient(var(--wall-veil),var(--wall-veil)),url(\"/api/appearance/wallpaper?v=%d\") center/cover no-repeat var(--bg)}\n", body, wallVeil(show), s.Wallpaper)
+	fmt.Fprintf(&b, "%s .sidebar{background:transparent}\n", body)
+	fmt.Fprintf(&b, "%[1]s .view{--card:color-mix(in srgb,var(--wall-card) %[2]d%%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) %[2]d%%,transparent)}\n", body, wallPane)
+	fmt.Fprintf(&b, "%s .view :is(%s){--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, strings.Join(wallOpaque, ","))
+	if s.Contrast != settings.ContrastNormal {
+		more := fmt.Sprintf("%[1]s{--wall-veil:%[2]s}\n%[1]s .view{--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, wallVeil(min(show, settings.WallpaperShowSelf)))
+		if s.Contrast == "" {
+			more = "@media (prefers-contrast: more){\n" + more + "}\n"
+		}
+		b.WriteString(more)
+	}
+	b.WriteString("}\n")
 	return b.String()
 }
 
@@ -171,8 +226,6 @@ var (
 	// the dark theme's chosen thumb before it is tinted (--mark-fill): the
 	// header switch's thumb as it reads over the page
 	darkFill = rgb{0x3a, 0x3a, 0x3f}
-	// how much of the theme's background lies over the picture
-	wallVeil = "color-mix(in srgb,var(--bg) 84%,transparent)"
 )
 
 // accentOn is c, darkened (light theme) or lightened (dark theme) just
@@ -391,14 +444,24 @@ func appearanceRoutes(mux *http.ServeMux) {
 		rw.Write(b)
 	})
 	// the picture comes as base64 in JSON, as the app's web view drops a
-	// File sent as the body; {"remove": true} takes it away
+	// File sent as the body; {"remove": true} takes it away, and
+	// {"show": 24} sets how much of it shows (WallpaperShow)
 	mux.HandleFunc("POST /api/appearance/wallpaper", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Data   []byte `json:"data"`
 			Remove bool   `json:"remove"`
+			Show   *int   `json:"show"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, maxWallpaper*4/3+64<<10)).Decode(&in); err != nil {
 			fail(rw, fmt.Errorf("a background image is a PNG, JPEG, GIF or WebP picture of %d MB at most", maxWallpaper>>20))
+			return
+		}
+		if in.Show != nil {
+			if err := setWallpaperShow(*in.Show); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
 			return
 		}
 		if err := setWallpaper(in.Data, in.Remove); err != nil {
@@ -407,6 +470,23 @@ func appearanceRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(rw, settingsState())
 	})
+}
+
+// setWallpaperShow saves how much of the picture shows, in percent;
+// magpie's own is saved as unset, so it follows magpie's.
+func setWallpaperShow(show int) error {
+	if show < settings.WallpaperShowMin || show > settings.WallpaperShowMax {
+		return fmt.Errorf("how much the background image shows is %d%% to %d%%, not %d%%", settings.WallpaperShowMin, settings.WallpaperShowMax, show)
+	}
+	s, err := settings.LoadChecked()
+	if err != nil {
+		return err
+	}
+	if show == settings.WallpaperShowSelf {
+		show = 0
+	}
+	s.WallpaperShow = show
+	return settings.Save(s)
 }
 
 // setWallpaper saves b as the picture behind the pages, or removes it.

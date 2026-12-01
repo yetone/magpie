@@ -95,9 +95,13 @@ type Settings struct {
 	// Wallpaper is when the picture behind the window's pages was saved,
 	// in Unix milliseconds, 0 for none. The picture itself is the file
 	// WallpaperPath, set and removed on its own route.
-	Wallpaper int64  `json:"wallpaper,omitempty"`
-	Lang      string `json:"lang,omitempty"` // system | en | zh
-	Tray      string `json:"tray,omitempty"` // what clicking the tray icon opens: panel | window
+	Wallpaper int64 `json:"wallpaper,omitempty"`
+	// WallpaperShow is how much of that picture shows through the page,
+	// in percent (mirror960896 on X): 0 is magpie's own, else
+	// WallpaperShowMin to WallpaperShowMax. Set on the picture's route.
+	WallpaperShow int    `json:"wallpaperShow,omitempty"`
+	Lang          string `json:"lang,omitempty"` // system | en | zh
+	Tray          string `json:"tray,omitempty"` // what clicking the tray icon opens: panel | window
 	// PanelShortcut is the key combination that opens the tray's quick
 	// panel from any app (ben hanks on Discord), as Wails names it
 	// ("Cmd+Shift+M"); "" is none, the default, so nothing clashes until
@@ -1900,6 +1904,16 @@ var DefaultTextSize = func() int {
 // validAccent is an Accent other than magpie's own: a colour as #rrggbb.
 var validAccent = capre.MustCompile(`^#[0-9A-Fa-f]{6}$`, 7)
 
+// WallpaperShow's range and magpie's own, in percent of the picture
+// seen on the page around the cards. At most 32: over a white picture on
+// the dark theme (a black one on the light), text keeps 4.5:1 on the page
+// and secondary text on a card (wallpaper-see.test.cjs measures it).
+const (
+	WallpaperShowMin  = 8
+	WallpaperShowMax  = 32
+	WallpaperShowSelf = 16
+)
+
 // WallpaperPath is the picture behind the window's pages, as it was
 // chosen, in magpie's folder.
 func WallpaperPath() string { return appdir.Join(Dir(), "wallpaper") }
@@ -2958,6 +2972,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 	}
 	if s.Accent != "" && !validAccent.MatchString(s.Accent) {
 		return fmt.Errorf("accent must be a colour as #rrggbb, not %q", s.Accent)
+	}
+	if w := s.WallpaperShow; w != 0 && (w < WallpaperShowMin || w > WallpaperShowMax) {
+		return fmt.Errorf("how much the background image shows is %d%% to %d%%, not %d%%", WallpaperShowMin, WallpaperShowMax, w)
 	}
 	if !slices.Contains(Langs, s.Lang) {
 		return fmt.Errorf("language must be one of %v, not %q", Langs, s.Lang)

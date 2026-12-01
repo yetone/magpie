@@ -66,24 +66,143 @@ function drawAccent(s, keep) {
   };
   const presets = ACCENTS();
   const list = presets.map(([v, name, color]) => swatch(v, name, color));
-  // a colour of the reader's own, from the system's colour picker
+  // a colour of the reader's own, from magpie's own picker (colorPop)
   const mine = now && !presets.some(([v]) => v === now);
-  const own = el("label", "swatch own" + (mine ? " on" : ""));
+  const own = el("button", "swatch own" + (mine ? " on" : ""));
+  own.type = "button";
   own.title = t("Custom color");
   own.setAttribute("aria-label", own.title);
   own.setAttribute("role", "radio");
   own.setAttribute("aria-checked", String(!!mine));
+  own.setAttribute("aria-haspopup", "dialog");
+  own.setAttribute("aria-expanded", "false");
   if (mine) own.style.setProperty("--sw", now);
-  const input = el("input");
-  input.type = "color";
-  input.value = mine ? now : "#4f46e5";
-  input.tabIndex = -1;
-  // the picker reports as the reader drags; the choice is saved when it closes
-  input.onchange = () => input.value.toLowerCase() !== now && pick(input.value.toLowerCase());
-  own.tabIndex = 0;
-  own.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } };
-  own.append(input);
+  own.onclick = () => protoMenu?.anchor === own ? closeProtoMenu() : colorPop(own, mine ? now : "", (v) => v !== now && pick(v));
   box.replaceChildren(...list, own);
+}
+
+// colorPop: a colour of the reader's own, in an app menu rather than the
+// system's colour panel (mirror960896 on X): hues in four tones over a row
+// of greys, and a hex field for any other. A click on one, or Enter in the
+// field, picks it. No transparency: the accent is text and fills, which
+// must read on every ground.
+const HUES = [0, 20, 38, 52, 90, 140, 170, 192, 212, 232, 262, 300, 330];
+const TONES = [[80, 74], [72, 58], [70, 44], [62, 32]];
+function hsl(h, sat, l) {
+  sat /= 100; l /= 100;
+  const f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return "#" + [f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+function colorPop(anchor, now, pick) {
+  closeProtoMenu();
+  const box = el("div", "pop color-pop");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", t("Custom color"));
+  const cols = HUES.length;
+  const colors = [...TONES.flatMap(([sat, l]) => HUES.map((h) => hsl(h, sat, l))), ...HUES.map((_, i) => hsl(0, 0, 96 - i * 88 / (cols - 1)))];
+  const grid = el("div", "cp-grid");
+  grid.style.setProperty("--cols", cols);
+  const done = (v) => { closeProtoMenu(); anchor.focus(); pick(v); };
+  const dots = colors.map((c) => {
+    const b = el("button", "swatch" + (c === now ? " on" : ""));
+    b.type = "button";
+    b.style.setProperty("--sw", c);
+    b.title = c;
+    b.setAttribute("aria-label", c);
+    b.onclick = () => done(c);
+    return b;
+  });
+  grid.append(...dots);
+  const line = el("label", "cp-hex");
+  const seen = el("span", "swatch");
+  const hex = el("input");
+  hex.type = "text";
+  hex.spellcheck = false;
+  hex.maxLength = 7;
+  hex.value = now || "#";
+  hex.setAttribute("aria-label", t("Hex color"));
+  const valid = () => /^#[0-9a-f]{6}$/.test(hex.value.trim().toLowerCase().replace(/^([0-9a-f])/, "#$1"));
+  const read = () => hex.value.trim().toLowerCase().replace(/^([0-9a-f])/, "#$1");
+  const show = () => { seen.style.setProperty("--sw", valid() ? read() : "transparent"); line.classList.toggle("bad", hex.value.length > 1 && !valid()); };
+  hex.oninput = show;
+  hex.onkeydown = (e) => { if (e.key === "Enter" && valid()) { e.preventDefault(); done(read()); } };
+  show();
+  line.append(seen, hex);
+  box.append(grid, line);
+  document.body.append(box);
+  placeMenu(box, anchor, "right");
+  box.style.setProperty("--ox", Math.max(12, anchor.getBoundingClientRect().left + 9 - box.getBoundingClientRect().left) + "px");
+  anchor.classList.add("open");
+  anchor.setAttribute("aria-expanded", "true");
+  const keys = (e) => {
+    const i = dots.indexOf(document.activeElement);
+    const to = i < 0 ? -1 : { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols }[e.key];
+    if (to === undefined || to < 0) return;
+    e.preventDefault();
+    (dots[to] || hex).focus(NO_SCROLL);
+  };
+  holdMenu(box, anchor, keys, (e) => scrollCloses(box, e) && closeProtoMenu());
+  (dots.find((b) => b.classList.contains("on")) || dots[0]).focus(NO_SCROLL);
+}
+
+// wallShow: how much of the picture shows through the page (mirror960896
+// on X), a drawn slider as the agents' effort one. Dragged, the page shows
+// it at once; let go, it is saved (appearance.go draws it from then on).
+// Increase contrast keeps the cards whole, so it rests there.
+const SHOWS = [8, 12, 16, 20, 24, 28, 32];
+function wallShow(s) {
+  const more = s.contrast === "more" || (!s.contrast && matchMedia("(prefers-contrast: more)").matches);
+  const track = el("div", "eslide wall-show");
+  const name = t("How much of the picture shows through");
+  track.setAttribute("role", "slider");
+  track.setAttribute("aria-label", name);
+  track.setAttribute("aria-valuemin", String(SHOWS[0]));
+  track.setAttribute("aria-valuemax", String(SHOWS[SHOWS.length - 1]));
+  track.title = more ? t("Increase contrast keeps the picture faint") : name;
+  if (more) track.setAttribute("aria-disabled", "true");
+  else track.tabIndex = 0;
+  const rail = el("span", "rail");
+  rail.append(el("span", "fill"));
+  track.append(rail, el("span", "knob"));
+  const last = SHOWS.length - 1;
+  let saved = SHOWS.indexOf(s.wallpaperShow || 16), at = saved;
+  const body = document.body.style;
+  const show = (i) => {
+    at = i;
+    track.style.setProperty("--p", i / last);
+    track.setAttribute("aria-valuenow", String(SHOWS[i]));
+    track.setAttribute("aria-valuetext", SHOWS[i] + "%");
+  };
+  const see = (i) => { show(i); body.setProperty("--wall-veil", `color-mix(in srgb,var(--bg) ${100 - SHOWS[i]}%,transparent)`); };
+  let saving = Promise.resolve();
+  const commit = () => {
+    const i = at;
+    if (i === saved) return body.removeProperty("--wall-veil");
+    saved = i;
+    saving = saving.then(async () => {
+      prefs = await api("appearance/wallpaper", { show: SHOWS[i] });
+      if (state) state.settings = prefs;
+      await lookPaint();
+    }).catch(statusErr).then(() => at === saved && body.removeProperty("--wall-veil"));
+  };
+  const stopAt = (x) => {
+    const r = rail.getBoundingClientRect();
+    return Math.round(Math.max(0, Math.min(1, (x - r.left) / r.width)) * last);
+  };
+  if (!more) {
+    track.onpointerdown = (e) => { track.setPointerCapture(e.pointerId); track.classList.add("drag"); see(stopAt(e.clientX)); };
+    track.onpointermove = (e) => { if (track.classList.contains("drag")) see(stopAt(e.clientX)); };
+    track.onpointerup = track.onpointercancel = () => { if (!track.classList.contains("drag")) return; track.classList.remove("drag"); commit(); };
+    track.onkeydown = (e) => {
+      const to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, Home: 0, End: last }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      see(Math.max(0, Math.min(last, to)));
+      commit();
+    };
+  }
+  show(saved < 0 ? (saved = 2) : saved);
+  return track;
 }
 
 function drawWallpaper(s) {
@@ -122,5 +241,5 @@ function drawWallpaper(s) {
   const remove = el("button", "text", t("Remove"));
   remove.type = "button";
   remove.onclick = () => send({ remove: true });
-  box.replaceChildren(thumb, choose, remove, file);
+  box.replaceChildren(wallShow(s), thumb, choose, remove, file);
 }
