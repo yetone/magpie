@@ -332,6 +332,9 @@
 :where(.rt-gpage.max720) .rt-togallery > span { display: none; }
 /* the toolbar's Hide plans: every group's quota lines folded */
 .rt-groups.rt-noplans .rt-gquota { display: none; }
+/* a group's members line: with the plans shown, only the members no bar
+   stands for (rt-grest, planRest); hidden, the whole line (rt-gall) */
+.rt-groups.rt-noplans .rt-grest, .rt-groups:not(.rt-noplans) .rt-gall { display: none; }
 /* the groups page's toolbar: the filter first, then how many */
 .rt-gsec > .row-head:first-child .rt-gfilter { flex: 0 1 300px; width: auto; margin: 0; }
 /* the count gives way first, as Routing's note does (#6669): with the
