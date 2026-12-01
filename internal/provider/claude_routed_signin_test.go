@@ -102,6 +102,9 @@ func TestClaudeRoutedThroughMagpieKeepsItsSignIn(t *testing.T) {
 	if err := SwitchLogin("claude", "a@example.com"); err != nil {
 		t.Fatal(err)
 	}
+	// as magpie's switch had put it there: one the user signs in to
+	// themselves stays while spent (TestOwnSignInToASpentAccountStays)
+	signedInByMagpie("claude", "a@example.com")
 
 	// not routed: Claude Code asks Anthropic as the account it is signed
 	// in to, so it moves to the one with room (#208)

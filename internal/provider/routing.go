@@ -213,6 +213,9 @@ func SetKeepLogin(id string, keep bool) error {
 	if err := Save(*p); err != nil {
 		return err
 	}
+	// switching on again asks for the sign-in to be moved on: an account
+	// the user signed it in to by hand is held no longer (noteSignIn)
+	defer switchAskedFor(p.ID)
 	if chosen {
 		return signInToFirst(p.ID)
 	}
@@ -234,6 +237,11 @@ func SetSwitchOnly(id string, on bool) error {
 		return fmt.Errorf("magpie doesn't route %s's own requests for account failover", p.Name)
 	}
 	p.SwitchOnly = on
+	if on {
+		// moving the sign-in is then all magpie is asked to do: an
+		// account the user signed it in to by hand is held no longer
+		defer switchAskedFor(p.ID)
+	}
 	if !on {
 		// ticked again, it starts off: switching by itself is asked for
 		// each time (#1908)

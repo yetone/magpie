@@ -381,6 +381,16 @@ func NextLogin(ctx context.Context, agent string) (from, to string, back, ok boo
 	// and so is one Claude Code said hit its limit, till the reset it
 	// named (claudeSaidOut), whatever an older reading says
 	out := agent == "claude" && (claudeOutUnread(from, fams, known, q, now) || claudeSaidOutFor(from, fams, now))
+	// one the user signed the agent in to themselves stays while it is
+	// spent: moved off at once, their sign-in was undone at the next look
+	// (hey_akie on X). Found with room, it is moved on as any other once
+	// it runs out (sign_in_chosen.go)
+	if !keep && choseSignIn(agent, from) {
+		if !known || q.Error != "" || out || q.Held || usedPast(q, share, now) || capped(from, q) {
+			return "", "", false, false
+		}
+		forgetChosenSignIn(agent)
+	}
 	if keep || !out && (!known || q.Error != "" || !q.Held && !usedPast(q, share, now) && !capped(from, q)) {
 		return "", "", false, false
 	}
@@ -590,6 +600,8 @@ func readSpare(ctx context.Context, l Login) (SubscriptionQuota, bool) {
 // (NextLogin), and answers the account it signed it in to, "" when it
 // stayed.
 func SwitchWhenSpent(ctx context.Context, agent string) (string, error) {
+	// a sign-in the user made since the last look is theirs (noteSignIn)
+	noteSignIn(agent)
 	from, to, back, ok := NextLogin(ctx, agent)
 	if !ok {
 		return "", nil
@@ -599,6 +611,7 @@ func SwitchWhenSpent(ctx context.Context, agent string) (string, error) {
 	if err := switchLoginBy(agent, to, true); err != nil {
 		return "", err
 	}
+	signedInByMagpie(agent, to)
 	if back {
 		setLoginReturn(agent, loginReturn{})
 		if keptAs(agent) != "" {

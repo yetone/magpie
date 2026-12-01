@@ -101,6 +101,9 @@ func TestSignInMovesSaysWhatSwitchDoes(t *testing.T) {
 			t.Fatal(err)
 		}
 		setLoginReturn("claude", loginReturn{})
+		// as magpie's switch had put it there: one the user signs in to
+		// themselves stays while spent (TestOwnSignInToASpentAccountStays)
+		signedInByMagpie("claude", "a@example.com")
 		m := SignInMovesOf("claude")
 		if m == nil || m.Mode != c.mode || m.Share != c.share || m.Back != c.back || m.Routed != c.kRouted {
 			t.Fatalf("%s: says %+v, want mode %s share %g back %v", c.name, m, c.mode, c.share, c.back)
