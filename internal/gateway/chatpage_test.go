@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -230,6 +231,50 @@ func TestChatPageConversation(t *testing.T) {
 	}
 	if out["stream"] != true {
 		t.Error("not streamed")
+	}
+}
+
+// A question the page searches for asks the model for a thorough,
+// cited answer from the results (heyiwei5 on X: searched answers were a
+// few lines); read_url is named only when the page reads links, and a
+// question not searched for gets no such line. The line goes to the
+// model's vendor, so it names neither magpie nor a vendor.
+func TestChatPageSearchLine(t *testing.T) {
+	fresh(t)
+	r := httptest.NewRequest("POST", ChatPagePath+"/anthropic/v1/messages", nil)
+	system := func(tools string) string {
+		t.Helper()
+		var in chatRequest
+		body := `{"model":"deepseek-flash","system":"` + chatDemoSystem + `","tools":[` + tools + `],
+			"messages":[{"role":"latest_reminder","content":"2026-11-14,Saturday,,Web,zh-CN"},{"role":"user","content":"What changed in Go 1.26?"}]}`
+		if err := json.Unmarshal([]byte(body), &in); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := chatUpstream(r, &in, "deep/deepseek-v4.1-flash")
+		sys, _ := out["system"].(string)
+		return sys
+	}
+	search := `{"type":"deepseek_web_search","name":"deepseek_web_search"}`
+	read := `{"type":"deepseek_read_url","name":"deepseek_read_url"}`
+
+	both := system(search + "," + read)
+	if !strings.Contains(both, "thoroughly") || !strings.Contains(both, "cite the pages") || !strings.Contains(both, "with read_url") || !strings.Contains(both, "2026-11-14, Saturday") {
+		t.Errorf("searching and reading: %q", both)
+	}
+	if only := system(search); !strings.Contains(only, "thoroughly") || strings.Contains(only, "read_url") {
+		t.Errorf("searching only: %q", only)
+	}
+	for _, tools := range []string{"", read} {
+		if sys := system(tools); strings.Contains(sys, "thoroughly") || strings.Contains(sys, "cite") {
+			t.Errorf("not searching (%s): %q", tools, sys)
+		}
+	}
+	names := regexp.MustCompile(`(?i)\b(magpie|deepseek|claude|anthropic|openai|chatgpt|gpt\S*|gemini|google|bing|grok|xai|kimi|moonshot|qwen|alibaba|zhipu|glm|mistral|llama|meta|copilot|github|codex|cursor|brave|tavily|exa|perplexity|jina|serper|volcengine|doubao|minimax)\b`)
+	for _, line := range []string{chatSearchLine, chatReadLine, both} {
+		line = strings.ReplaceAll(line, "2026-11-14, Saturday", "")
+		if m := names.FindString(line); m != "" {
+			t.Errorf("the line names %q: %q", m, line)
+		}
 	}
 }
 

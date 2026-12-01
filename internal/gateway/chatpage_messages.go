@@ -62,6 +62,15 @@ var chatDrawDef = map[string]any{
 	}, "required": []string{"prompt"}},
 }
 
+// chatSearchLine is the system line a question searched for gets: the
+// page's search was answered in a few lines from the results' snippets
+// (heyiwei5 on X). It names neither magpie nor any vendor, since it goes
+// to the model's vendor; chatReadLine is its half for read_url.
+const (
+	chatSearchLine = "When you search the web, answer thoroughly and in detail from what the results say, as specifically as they give it (numbers, dates, versions, names), and cite the pages you use."
+	chatReadLine   = " Read the key sources in full with read_url when their snippets aren't enough."
+)
+
 var chatReadDef = map[string]any{
 	"name":        chatReadTool,
 	"description": "Read a web page and return its text. Use it for a link the user gives, or for a page a search found when its snippet isn't enough.",
@@ -114,7 +123,7 @@ func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
 // title the page asked for (""): its reminder of date and place a
 // system line, its files the blocks they are, the pages it read before
 // with the question they were read for, its tools Anthropic's search
-// and read_url.
+// and read_url, with a line asking a searched answer to be thorough.
 func chatUpstream(r *http.Request, in *chatRequest, model string) (map[string]any, string) {
 	var system []string
 	var sys string
@@ -150,9 +159,6 @@ func chatUpstream(r *http.Request, in *chatRequest, model string) (map[string]an
 		system = append(system, line)
 	}
 	out := map[string]any{"model": model, "messages": msgs, "stream": true}
-	if len(system) > 0 {
-		out["system"] = strings.Join(system, "\n\n")
-	}
 	if in.Thinking != nil {
 		switch in.Thinking.Type {
 		case "enabled":
@@ -162,19 +168,32 @@ func chatUpstream(r *http.Request, in *chatRequest, model string) (map[string]an
 		}
 	}
 	var tools []any
+	searches, reads := false, false
 	for _, t := range in.Tools {
 		switch t.Type {
 		case "deepseek_web_search":
 			tools = append(tools, map[string]any{"type": "web_search_20250305", "name": "web_search", "max_uses": 5})
+			searches = true
 		case "deepseek_read_url":
 			tools = append(tools, chatReadDef)
+			reads = true
 		}
+	}
+	if searches {
+		line := chatSearchLine
+		if reads {
+			line += chatReadLine
+		}
+		system = append(system, line)
 	}
 	if _, ok := chatDraws(r); ok {
 		tools = append(tools, chatDrawDef)
 	}
 	if len(tools) > 0 {
 		out["tools"] = tools
+	}
+	if len(system) > 0 {
+		out["system"] = strings.Join(system, "\n\n")
 	}
 	if in.Title == nil || !in.Title.Enabled {
 		title = ""

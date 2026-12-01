@@ -2228,7 +2228,14 @@ corner (`TestChatPageMenuClasses`, `chat-page-history-menu.test.cjs`).
   slot, which `chatInner`'s copy of the context carries), and the speech
   routes eagerly; the file routes are free. The page shows sources only
   from text blocks' `citations`; a model that names URLs in its text
-  without citing gets no source chips.
+  without citing gets no source chips. With search on, the request gets
+  one system line asking for a thorough answer from the results that
+  cites its pages, and, when the page reads links too, reads the key
+  sources with read_url (`chatSearchLine`, heyiwei5 on X: searched
+  answers were a few lines). It names neither magpie nor a vendor, since
+  it goes to the model's vendor (`TestChatPageSearchLine`); the search
+  digest magpie writes for a model that can't search (`searchSystem`) is
+  unchanged.
 - Drawing (heyiwei5 on X): while an image model draws (Settings ›
   Models › Images, `chatDraws`: none when image generation is off or no
   model draws), the model is offered a `generate_image` tool
@@ -2260,7 +2267,8 @@ corner (`TestChatPageMenuClasses`, `chat-page-history-menu.test.cjs`).
 Tests: `TestChatPageOpensWithoutAKey`, `TestChatPageConversation`,
 `TestChatPageSearchesAndReadsLinks`, `TestChatPageFiles`,
 `TestTextCallsCitationAfterItsBlock`, `TestKeyConcurrencyChatPage`,
-`TestChatPageDrawsImages`, `gateway-chat-page.test.cjs`,
+`TestChatPageDrawsImages`, `TestChatPageSearchLine`,
+`gateway-chat-page.test.cjs`,
 `chat-page-images.test.cjs`.
 
 ## Turning provider search off
