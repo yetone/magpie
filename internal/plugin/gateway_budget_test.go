@@ -19,8 +19,13 @@ import (
 func TestGatewayHookSlowRecallUsesConfiguredBudget(t *testing.T) {
 	sandbox(t)
 	output := filepath.Join(t.TempDir(), "captured")
+	// The first request only starts the host, as in
+	// TestGatewayHookDefaultBudgetStillCuts: the 15s counts the host's start
+	// too, and a start past 3s on a busy CI machine cut the 12s hook (#8416).
 	spec := gatewayFixture(t, `import fs from "node:fs";
+let seen = 0;
 export async function onRequest(body, ctx) {
+  if (seen++ === 0) return body;
   await new Promise(resolve => setTimeout(resolve, 12000));
   ctx.report("ready", 12);
   return {...body, note: "recalled"};
@@ -38,6 +43,9 @@ export async function onResponse(reply, ctx) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
+	if out := gatewayRequest(ctx, []byte(`{"note":"original"}`), GatewayContext{}); string(out) != `{"note":"original"}` {
+		t.Fatalf("the warming request came back changed: %s", out)
+	}
 	run := GatewayBegin(ctx, []byte(`{"note":"original"}`), GatewayContext{})
 	if run == nil || !strings.Contains(string(run.Body), `"recalled"`) {
 		if run != nil {
