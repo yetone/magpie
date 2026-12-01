@@ -35,6 +35,14 @@ import (
 // what a search found.
 const searchRounds = 6
 
+// oneCallARound says p holds its model's turn live across the calls it
+// asks for and hands them on one a round, the rest of a batch held until
+// each is answered: agy-cli, whose agy runs a reply's parallel calls one
+// by one through its MCP server (#7264).
+func oneCallARound(p provider.Provider) bool {
+	return p.PluginProvider() == "agy-cli"
+}
+
 // searchTimeout is how long a search's vendor has to answer; a model's
 // search (modelSearch) has it from when its request went out, each try's
 // own, and searchWaitMost in all, its waits for a slot or a resting
