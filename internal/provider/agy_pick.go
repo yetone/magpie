@@ -328,7 +328,7 @@ func retryAgyPick(ctx context.Context) {
 	if r.App {
 		quiet = agyQuietBeforeQuit
 	}
-	turn := agyTurnWithin(quiet) != ""
+	turn := agyTurnWithin(quiet) != "" && (r.App || !agyTurnRefused())
 	// agy's idle ACP servers are ended for it (agyPickHeld)
 	acp := !turn && agyAcpIdle(r)
 	if len(r.PIDs) > 0 && !acp || len(r.Plugin) > 0 || turn || r.App && AgyAppQuit == nil {

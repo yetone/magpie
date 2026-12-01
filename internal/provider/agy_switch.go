@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -398,6 +401,16 @@ func agyCLIKey(k string) bool { return k == agyCLIID || strings.HasPrefix(k, agy
 // switchAgyLogin signs agy in to user, one of agy-cli's accounts.
 func switchAgyLogin(pp plugin.Provider, user string) error {
 	agent := pluginAgent(pp)
+	if moved, err := agySettleOwn(agent); err != nil {
+		return err
+	} else if moved {
+		// pp's accounts are as plugin-auth.json was before: read again
+		for _, c := range plugin.Cached() {
+			if c.ID == pp.ID {
+				pp = c
+			}
+		}
+	}
 	ls := pluginSide(pp)
 	i := -1
 	for j, l := range ls {
@@ -457,7 +470,7 @@ func switchAgyLogin(pp plugin.Provider, user string) error {
 			return fmt.Errorf("agy's sign-in in %s isn't one magpie can read; nothing was changed", kr.Where())
 		}
 	}
-	if f := agyTurnUnderWay(home); f != "" {
+	if f := agyTurnUnderWay(home); f != "" && !agyTurnRefused(home) {
 		return &AgyTurnError{File: f}
 	}
 	// one running keeps its account and writes it back over the switch
@@ -580,7 +593,7 @@ func agySwapAuth(agent, key, now, was, homeID string) error {
 			if err := set(ownKey, func(_, md map[string]any) { md["email"] = now }); err != nil {
 				return false, err
 			}
-			if was == "" || listed != "" {
+			if was == "" || listed != "" || strings.EqualFold(was, now) {
 				delete(m, key) // its home holds no other account
 				return true, nil
 			}
@@ -596,7 +609,9 @@ func agySwapAuth(agent, key, now, was, homeID string) error {
 		}); err != nil {
 			return false, err
 		}
-		if was != "" && listed == "" {
+		// agy was on the picked account already (signed in to it outside
+		// magpie): listed once, as agy's own (#8429)
+		if was != "" && listed == "" && !strings.EqualFold(was, now) {
 			hk, _ := home["key"].(string)
 			b, _ := json.Marshal(map[string]any{"type": firstNonEmpty(str(home["type"]), "api"), "key": firstNonEmpty(hk, "agy:"+homeID),
 				"metadata": map[string]any{"email": was, "agyHome": homeID}})
@@ -638,6 +653,124 @@ func agySwapAuth(agent, key, now, was, homeID string) error {
 		}
 	}
 	return writeLogins(ls)
+}
+
+// agyKeptID is the home the agy-cli plugin keeps an account of agy's
+// own in once agy holds another (signin.mjs keptHome): "own" and the
+// first 24 hex digits of its email's SHA-256, trimmed and lower-cased.
+func agyKeptID(email string) string {
+	e := strings.ToLower(strings.TrimSpace(email))
+	if e == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(e))
+	return "own" + hex.EncodeToString(sum[:])[:24]
+}
+
+// agyNewHomeID is a new account home's id, as the plugin makes one
+// (account.mjs newHome): 8 random bytes in hex.
+func agyNewHomeID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// agySettleOwn has agy-cli's own sign-in in plugin-auth.json (the one
+// with no home, which names whoever agy's keyring holds) name the account
+// agy is on, before a switch: agy signed in to another account outside
+// magpie leaves it naming one agy no longer holds, which the plugin
+// serves from the sign-in it kept of it (agyKeptID). A switch then traded
+// that name for the picked account's, as though agy had held it, and the
+// account was dropped from the list, or the one agy held was listed
+// twice (qq101251 on GitHub, #8429). Such an account gets a home of its
+// own instead, with a copy of its kept sign-in, as any account added
+// with "Add another Google account" has; with none kept, its home is
+// empty and switching to it says to sign in to it again. Its record in
+// logins.json follows it, and the account agy holds is the one magpie
+// has picked. It is done only when the account agy holds is listed with
+// a home of its own: agy on an account magpie doesn't list leaves the
+// own sign-in as it is, and a switch to it says agy was signed in
+// outside magpie (#1762). A keyring that can't be read changes nothing:
+// the switch reads it again and says why.
+func agySettleOwn(agent string) (bool, error) {
+	on, _, err := AgyOn()
+	if err != nil || on == "" {
+		return false, nil
+	}
+	moved := map[string]string{} // old key: new key
+	err = plugin.EditAuth(func(m map[string]json.RawMessage) (bool, error) {
+		listed := false
+		for k, raw := range m {
+			if email, h := agyAuthOf(raw); agyCLIKey(k) && h != "" && strings.EqualFold(email, on) {
+				listed = true
+			}
+		}
+		if !listed {
+			return false, nil
+		}
+		for k, raw := range m {
+			email, h := agyAuthOf(raw)
+			if !agyCLIKey(k) || h != "" || email == "" || strings.EqualFold(email, on) {
+				continue
+			}
+			id := agyNewHomeID()
+			home := agyAccountHome(id)
+			kept := agyTokenFile(agyAccountHome(agyKeptID(email)))
+			if b, rerr := os.ReadFile(kept); rerr != nil {
+				log.Printf("agy: %s, listed as agy's own while agy is signed in to %s, has no sign-in kept (%v); it is listed with none, to be signed in to again", email, on, rerr)
+			} else if s, perr := agyParse(agyDecode(string(b))); perr != nil || !strings.EqualFold(s.Email, email) {
+				log.Printf("agy: %s, listed as agy's own while agy is signed in to %s, has no sign-in of its own kept in %s; it is listed with none, to be signed in to again", email, on, kept)
+			} else if werr := (agyFileStore{path: agyTokenFile(home)}).Write(agyDecode(string(b))); werr != nil {
+				return false, fmt.Errorf("magpie couldn't give %s a home of its own; nothing was changed (%v)", email, werr)
+			}
+			var a map[string]any
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return false, err
+			}
+			md, _ := a["metadata"].(map[string]any)
+			if md == nil {
+				md = map[string]any{}
+			}
+			md["agyHome"] = id
+			a["metadata"] = md
+			a["key"] = "agy:" + id
+			b, err := json.Marshal(a)
+			if err != nil {
+				return false, err
+			}
+			nk := agyCLIID + "#" + agySlot()
+			for m[nk] != nil {
+				nk = agyCLIID + "#" + agySlot()
+			}
+			delete(m, k)
+			m[nk] = b
+			moved[k] = nk
+			log.Printf("agy: %s was listed as agy's own while agy is signed in to %s; it has a home of its own now", email, on)
+		}
+		return len(moved) > 0, nil
+	})
+	if err != nil || len(moved) == 0 {
+		return false, err
+	}
+	loginsMu.Lock()
+	defer loginsMu.Unlock()
+	ls := readLogins()
+	held := slices.IndexFunc(ls, func(l savedLogin) bool { return l.Agent == agent && strings.EqualFold(l.User, on) })
+	for j := range ls {
+		if ls[j].Agent != agent {
+			continue
+		}
+		if nk, ok := moved[ls[j].Home]; ok {
+			ls[j].Home = nk
+		}
+		if held >= 0 {
+			if ls[j].First && j != held {
+				ls[j].On = true
+			}
+			ls[j].First = j == held
+		}
+	}
+	return true, writeLogins(ls)
 }
 
 // agySlot is a new sign-in's slot, as the plugin host names one: six

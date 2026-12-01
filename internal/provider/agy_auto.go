@@ -274,8 +274,16 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 	if !agyAutoSwitching() {
 		return "", "", false, ""
 	}
+	// the account agy is really on, read from its keyring, not magpie's
+	// own pick: signed in outside magpie, agy is on another (qq101251 on
+	// GitHub, #8429), and that one's usage is what says it is spent
+	ls := Logins(agyCLIID)
+	s := MarkAgyOn(ls)
+	if s.Unread != "" {
+		return "", "", false, "agy's sign-in couldn't be read (" + s.Unread + "), so the account it is on is unknown"
+	}
 	var spares []string
-	for _, l := range Logins(agyCLIID) {
+	for _, l := range ls {
 		switch {
 		case l.Active:
 			from = l.User
@@ -284,6 +292,9 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 		}
 	}
 	if from == "" {
+		if s.On != "" {
+			return "", "", false, fmt.Sprintf("agy is signed in to %s, which isn't one of agy-cli's accounts in magpie", s.On)
+		}
 		return "", "", false, "agy is signed in to no agy-cli account magpie has"
 	}
 	if len(spares) == 0 {
@@ -294,16 +305,30 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 	// the one reading of agy's usage magpie makes (usageWithheld)
 	ctx = agySwitchReading(ctx)
 	q, known := someLoginUsage(ctx, agyCLIID, from)[from]
-	if !known || q.Error != "" {
+	// agy's ACP server refused a turn on from's quota since the last
+	// switch: spent now, whatever the reading says yet (#8384, #8429)
+	kind, refused := agyQuotaSpent(from, AgySwitchedAt(), now)
+	if (!known || q.Error != "") && !refused {
 		e := q.Error
 		if !known {
 			e = "no reading"
 		}
 		return "", "", false, fmt.Sprintf("%s's usage couldn't be read (%s), so whether it is spent is unknown", from, e)
 	}
-	pools, all := agyPoolsPast(q, share, AccountCapsOf(agyCLIID, from), now)
+	var pools []string
+	all := true
+	if known && q.Error == "" {
+		pools, all = agyPoolsPast(q, share, AccountCapsOf(agyCLIID, from), now)
+	}
+	if !all && len(pools) == 0 && refused {
+		pools = agyQuotaPools(q, kind)
+		all = len(pools) == 0
+	}
 	if !all && len(pools) == 0 {
 		return "", "", false, ""
+	}
+	if refused {
+		log.Printf("agy: agy's ACP server was refused on %s's %s quota (RESOURCE_EXHAUSTED, 429); looking for an account with room now", from, kind)
 	}
 	// the spares only once the one agy is on is spent (someLoginUsage)
 	u := someLoginUsage(ctx, agyCLIID, spares...)
@@ -447,7 +472,7 @@ func KeepAgyOnAnAccountWithRoom(ctx context.Context) {
 	defer agyLoopOn.Add(-1)
 	t := time.NewTimer(firstSignInLook)
 	defer t.Stop()
-	var full time.Time
+	var full, refusal time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -470,7 +495,13 @@ func KeepAgyOnAnAccountWithRoom(ctx context.Context) {
 		c, cancel := context.WithTimeout(ctx, time.Minute)
 		waiting := false
 		var err error
-		if due := !time.Now().Before(full); due || pending {
+		due := !time.Now().Before(full)
+		if !due && !pending {
+			if at := agyQuotaNewest(); at.After(refusal) && at.After(AgySwitchedAt()) && agyAutoSwitching() {
+				refusal, due = at, true
+			}
+		}
+		if due || pending {
 			// between full looks, only once agy has ended: then the look
 			// is made again, the user's own switch since included
 			// (agy's idle ACP servers alone are ended for it)
@@ -494,6 +525,11 @@ func KeepAgyOnAnAccountWithRoom(ctx context.Context) {
 		}
 		next := time.Until(full)
 		if waiting {
+			next = min(next, agyWaitEvery)
+		}
+		// agy's ACP servers' logs, looked at every agyWaitEvery between
+		// full looks: a quota refusal logged since brings the next at once
+		if agyAutoSwitching() {
 			next = min(next, agyWaitEvery)
 		}
 		t.Reset(max(next, time.Second))
