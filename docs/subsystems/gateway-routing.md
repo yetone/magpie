@@ -115,6 +115,14 @@ Ultrafast rate at its day, as the ledger prices it (FunnyPartMent on X;
 `TestRoutingPricesTheTier`). An advisor's calls have no tier, as their ledger
 rows have none; history written before has none either and is priced at the
 standard rate.
+A try and its route keep the model a vendor's usage says the request was
+counted against, `usage.quota.model` in a Chat, Responses or Anthropic usage
+(`counted`, `quotaModel` in [`upstream.go`](../../internal/gateway/upstream.go)):
+WorkBuddy's names `deepseek-v4.1-flash-economy` beside chunks naming
+`deepseek-v4.1-flash` (suspen on Discord). Only a string of at most 128
+characters with no control characters is kept; the usage the client is sent
+is not changed, and the usage log doesn't carry it
+(`TestQuotaModelKeptOnTheRoute`).
 
 A request body that stops moving while the transport holds a chunk is
 bounded by `bodyStall` (`upstream_stall.go`). `stallGuard` cancels that try,

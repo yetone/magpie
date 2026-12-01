@@ -4,7 +4,8 @@
 // them to Routing, where they couldn't find the request they had clicked).
 // The page says where the request came from: the address the gateway saw,
 // "This computer" for a loopback one, "Not recorded" for a row written before
-// magpie kept it. Routing is only a link on the page. Requests ‹ and Escape
+// magpie kept it. Routing is only a link on the page; the request's route
+// is read once, for what only it keeps. Requests ‹ and Escape
 // go back to the list where it was left, and at the narrowest window nothing
 // scrolls sideways. Every language; no backend, the API is faked.
 const assert = require("node:assert/strict");
@@ -99,7 +100,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         d = await reader.openRequest(p, rows.nth(2));
         assert.equal(await value(d, w.ip), w.none);
         await reader.closeRequest(p);
-        assert.deepEqual(lookups, [], "no route was asked for");
+        // its route is read for its details (the model its usage was
+        // counted against, usage-quota-model), once; Routing isn't opened
+        assert.deepEqual(lookups, ["/api/gateway/route"], "the first row's route, read once");
 
         // below the fold: back, by the button or Escape, is where the list was
         const view = p.locator("#view-usage");

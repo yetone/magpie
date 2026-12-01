@@ -2328,6 +2328,18 @@ function ledDetail(r) {
   // plugin picked for the effort, a name set upstream): the model's on hover
   add("Sent", r.wire || r.model, r.wire ? "led-wire" : "", r.wire ? r.model + " → " + r.wire : "");
   if (r.served) add("Served", ledServed(r));
+  // the model the vendor's usage said it was counted against (WorkBuddy's
+  // usage.quota.model), which only its route keeps: told when another
+  // than the one that answered (suspen on Discord: Flash served, counted
+  // as deepseek-v4.1-flash-economy)
+  if (r.route_id && !r.computer && window.routeOf) {
+    const after = dl.lastElementChild;
+    window.routeOf(r.route_id, r.t).then((route) => {
+      const counted = typeof route?.counted === "string" ? route.counted : "";
+      if (!counted || counted.toLowerCase() === String(r.served || r.wire || r.model || "").toLowerCase() || after.parentNode !== dl) return;
+      after.after(el("dt", "", t("Quota model")), el("dd", "led-counted", counted));
+    });
+  }
   add("Effort", r.effort);
   add("Service tier", ledTierText(r));
   if (ledFailed_(r)) {

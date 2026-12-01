@@ -578,6 +578,10 @@ page's request details split it out of "In magpie" for a group's call
 own): `window.routeDeciding` reads the call's route once, from the
 Routing page's routes or `GET /api/gateway/route`, and a route no
 longer kept leaves "In magpie" whole. See `routing-deciding.test.cjs`.
+The same read (`window.routeOf`, one per route) gives the details a
+"Quota model" line after Served when the route's `counted` names another
+model than the one that answered, case aside; another computer's row asks
+for none. See `usage-quota-model.test.cjs`.
 A ruled group's card says how often each member's answers were corrected in
 the week, beside what routing saved: each member that answered a turn by its
 model's name, with how many of its turns the next message said went wrong,

@@ -1297,6 +1297,10 @@ type cUsage struct {
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 	// Credit is what WorkBuddy says the request cost in its plan's credits
 	Credit *float64 `json:"credit"`
+	// Quota is the quota WorkBuddy says it counted the request against;
+	// its model is Usage.Counted (quotaModel). Raw, so a quota of another
+	// shape spoils none of the counts above. It is read, never told.
+	Quota json.RawMessage `json:"quota,omitempty"`
 	// what a plugin's step collected of its conversation's earlier steps,
 	// which their own replies couldn't count (the Cursor plugin's usage
 	// events that showed late, yetone/magpie#1053): billed with the step,
@@ -1362,6 +1366,7 @@ func (u cUsage) counted() (Usage, bool) {
 	if c := u.Credit; c != nil && *c >= 0 {
 		out.Credits = c
 	}
+	out.Counted = quotaModel(u.Quota)
 	if d := u.MagpieDeferred; d != nil && d.PromptTokens+d.CompletionTokens > 0 {
 		out.Deferred = &Usage{Input: max(d.PromptTokens-d.CachedTokens-d.CacheWriteTokens, 0), Output: d.CompletionTokens,
 			CacheRead: d.CachedTokens, CacheWrite: d.CacheWriteTokens}

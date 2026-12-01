@@ -9,7 +9,9 @@
 //   answer given before (cached) left out;
 // - the Usage page's request details split it out of "In magpie" for a
 //   group's call, read from its route; no route, or another call, keeps
-//   "In magpie" whole and asks for no route.
+//   "In magpie" whole. Each route is asked for once: a model's own call
+//   asks for its route too, for the model its usage was counted against
+//   (usage-quota-model), never for a classifier's wait.
 // Every language, Chromium and WebKit, wide and a phone's width for the
 // card. The API is faked.
 const assert = require("node:assert/strict");
@@ -198,12 +200,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await page.locator("#ledReqPane dd.led-deciding").count(), 0);
       assert.equal((await split())[1][1], w.ownWhole);
       await back();
-      // a model's own call asks for no route
+      // a model's own call has no classifier's wait
       await rows.nth(2).click();
       await page.locator("#ledReqPane .led-dl").waitFor();
+      for (let i = 0; i < 50 && asked.length < 3; i++) await page.waitForTimeout(40);
       await page.waitForTimeout(200);
       assert.equal(await page.locator("#ledReqPane dd.led-deciding").count(), 0);
-      assert.deepEqual(asked.map((a) => a.split("@")[0]), ["301", "999"], "the group calls' routes, once each");
+      assert.equal((await split())[1][1], w.ownWhole);
+      // and opened again, its route isn't asked for again
+      await back();
+      await rows.nth(0).click();
+      await dec.waitFor();
+      assert.deepEqual(asked.map((a) => a.split("@")[0]), ["301", "999", "302"], "each route once");
       assert(asked.every((a) => /@\d{4}-\d\d-\d\d$/.test(a)), "by day");
       assert.deepEqual(errors, []);
     });

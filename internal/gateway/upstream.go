@@ -6,9 +6,32 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/yetone/magpie/internal/provider"
 )
+
+// quotaModel is the model a reply's usage.quota says the request was
+// counted against (Usage.Counted): WorkBuddy's, which may name another than
+// the reply's chunks do (deepseek-v4.1-flash-economy for deepseek-v4.1-flash,
+// suspen on Discord). Only the usage's own quota counts, never the content;
+// "" when it names none, or what it names is not a model's name.
+func quotaModel(raw json.RawMessage) string {
+	if len(raw) == 0 || raw[0] != '{' {
+		return ""
+	}
+	var q struct {
+		Model json.RawMessage `json:"model"`
+	}
+	var s string
+	if json.Unmarshal(raw, &q) != nil || json.Unmarshal(q.Model, &s) != nil {
+		return ""
+	}
+	if s = strings.TrimSpace(s); len(s) > 128 || strings.ContainsFunc(s, unicode.IsControl) {
+		return ""
+	}
+	return s
+}
 
 // upstreamOf is the provider an aggregator's reply (a JSON body, or one
 // event of its stream) says answered behind it, "" when it says none.
