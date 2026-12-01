@@ -482,6 +482,7 @@ func (st *callFile) cloneState() *callFile {
 	}
 	if st.Buddy != nil {
 		b := *st.Buddy
+		b.gateway = nil // read again for the next read (buddyCallCarry)
 		c.Buddy = &b
 	}
 	return &c

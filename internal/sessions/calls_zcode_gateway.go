@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -36,8 +37,11 @@ var zcGateway struct {
 
 // zcodeGateway is whether ZCode's provider id is magpie's gateway: the id
 // magpie writes, or one whose base URL is this gateway's.
-func zcodeGateway(id string) bool {
-	return ocGatewayProvider(id) || id != "" && zcodeGatewayIDs()[id]
+func zcodeGateway(id string) bool { return zcodeGatewayIn(zcodeGatewayIDs(), id) }
+
+// zcodeGatewayIn is zcodeGateway with ids, one reading of zcodeGatewayIDs.
+func zcodeGatewayIn(ids map[string]bool, id string) bool {
+	return ocGatewayProvider(id) || id != "" && ids[id]
 }
 
 // zcodeGatewayIDs are the ids of ZCode's providers whose base URL is this
@@ -46,14 +50,53 @@ func zcodeGateway(id string) bool {
 func zcodeGatewayIDs() map[string]bool {
 	home, _ := os.UserHomeDir()
 	dir := filepath.Join(appdir.ZCodeDataIn(home), ".zcode", "v2")
-	config, rules := filepath.Join(dir, "config.json"), filepath.Join(dir, "provider_config.json")
-	stamp := ocStamp(config) + ocStamp(rules) + settings.GatewayAddr() + "|" + settings.SavedAddr()
+	config := zcodeProviderFile(filepath.Join(dir, "config.json"), zcodeConfigBases)
+	rules := zcodeProviderFile(filepath.Join(dir, "provider_config.json"), zcodeRuleBases)
+	stamp := config.sum + "|" + rules.sum + "|" + settings.GatewayAddr() + "|" + settings.SavedAddr()
 	zcGateway.Lock()
 	defer zcGateway.Unlock()
 	if zcGateway.ids != nil && stamp == zcGateway.stamp {
 		return zcGateway.ids
 	}
 	ids := map[string]bool{}
+	for _, f := range []zcProviders{config, rules} {
+		for _, p := range f.bases {
+			if gatewayBase(p.url) {
+				ids[p.id] = true
+			}
+		}
+	}
+	zcGateway.stamp, zcGateway.ids = stamp, ids
+	return ids
+}
+
+// zcProviders is what one of ZCode's provider files names: each provider's
+// id and base URL, and the digest of the bytes they were read from.
+type zcProviders struct {
+	sum   string
+	bases []zcBase
+}
+
+type zcBase struct{ id, url string }
+
+// zcodeProviderFile reads one of ZCode's provider files through filememo,
+// which reads a file written just now again and compares its bytes: one
+// rewritten at the same size within a tick of the file system's clock keeps
+// its size and mtime (Linux's coarse kernel clock), and a stamp of those
+// alone read the new providers as the old (#8273). Nothing when it is not
+// there or can't be read.
+func zcodeProviderFile(path string, bases func([]byte) []zcBase) zcProviders {
+	p, err := filememo.Read("sessions zcode providers", path, func(b []byte) (zcProviders, error) {
+		return zcProviders{bytesSum(b), bases(b)}, nil
+	})
+	if err != nil {
+		return zcProviders{}
+	}
+	return p
+}
+
+// zcodeConfigBases are an older ZCode's config.json providers.
+func zcodeConfigBases(b []byte) []zcBase {
 	var c struct {
 		Provider map[string]struct {
 			Options struct {
@@ -61,13 +104,18 @@ func zcodeGatewayIDs() map[string]bool {
 			} `json:"options"`
 		} `json:"provider"`
 	}
-	if b, err := os.ReadFile(config); err == nil && json.Unmarshal(b, &c) == nil {
-		for id, p := range c.Provider {
-			if gatewayBase(p.Options.BaseURL) {
-				ids[id] = true
-			}
-		}
+	if json.Unmarshal(b, &c) != nil {
+		return nil
 	}
+	var out []zcBase
+	for id, p := range c.Provider {
+		out = append(out, zcBase{id, p.Options.BaseURL})
+	}
+	return out
+}
+
+// zcodeRuleBases are provider_config.json's rules (ZCode 3.14 and later).
+func zcodeRuleBases(b []byte) []zcBase {
 	var r struct {
 		Config struct {
 			ProviderConfigRules struct {
@@ -82,15 +130,16 @@ func zcodeGatewayIDs() map[string]bool {
 			} `json:"providerConfigRules"`
 		} `json:"config"`
 	}
-	if b, err := os.ReadFile(rules); err == nil && json.Unmarshal(b, &r) == nil {
-		for _, p := range r.Config.ProviderConfigRules.ProviderRules {
-			if p.ProviderID != "" && gatewayBase(p.Config.API.BaseURL) {
-				ids[p.ProviderID] = true
-			}
+	if json.Unmarshal(b, &r) != nil {
+		return nil
+	}
+	var out []zcBase
+	for _, p := range r.Config.ProviderConfigRules.ProviderRules {
+		if p.ProviderID != "" {
+			out = append(out, zcBase{p.ProviderID, p.Config.API.BaseURL})
 		}
 	}
-	zcGateway.stamp, zcGateway.ids = stamp, ids
-	return ids
+	return out
 }
 
 // gatewayBase is whether an agent's base URL is this magpie's gateway: http

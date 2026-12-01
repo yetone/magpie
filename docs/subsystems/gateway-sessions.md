@@ -344,8 +344,15 @@ machine (loopback, `localhost`, one of its addresses) at the gateway's port
 (`zcodeGateway`, `gatewayBase`; jiangshangmuyun on X: "new-provider" at
 `127.0.0.1:3425`, one call listed as "new-provider · Local session" among
 the gateway's rows). It reads the configuration as it is now, as
-`workbuddyGateway` does. Verification: `TestZCodeHandAddedGatewayProvider`,
-`TestGatewayBase`.
+`workbuddyGateway` does, once for a session's read (`zcodeGatewayIn`).
+Both read these files through `filememo`, and name a reading by a digest
+of its bytes (`bytesSum`): a file rewritten at the same size within one
+tick of the file system's clock keeps its size and mtime (Linux's coarse
+kernel clock, HFS+'s second), and a stamp of those alone read the new
+configuration as the old (#8273). filememo reads a file whose time is
+within `settled` of now again and compares its bytes. Verification:
+`TestZCodeHandAddedGatewayProvider`, `TestGatewayBase`,
+`TestZCodeGatewayProviderFileRewrittenInOneTick`.
 
 The tokens a session file's call pairs by are its input with its cache
 write, its output and its cache read, and also, when it read from the
@@ -1324,11 +1331,18 @@ usage line's message id in memory and in the call shard. An appended update
 of that reply replaces its call and patches the shard; a zero-token usage
 line still ends the previous reply's run. A truncated or overwritten file,
 or a changed models.json on the next append, rebuilds the calls from the
-start. A shard the whole-file reader saved has no carry, so it is read
-again once (`buddyCallsKept`); `callParseVersions` is not raised, so no
-other agent's calls and none of usage's caches are rebuilt. See
-`TestBuddyCallsAppendAndResume`,
-`TestBuddyCallsWaitForWholeLine` and `TestBuddyCallsRecheckGatewayOnAppend`.
+start. The carry's `ModelsStamp` is the digest of models.json's bytes
+(`buddyGatewayIDs`), not its size and time, so a rewrite within one mtime tick at the same
+size is seen too (#8273); a shard kept with the size-and-time stamp it held
+before is read again once. The lines of one read go by one reading of models.json, taken
+no earlier than the stamp: a change in between leaves the stamp behind, and
+the next append reads the session again. A shard the whole-file reader saved
+has no carry, so it is read again once (`buddyCallsKept`);
+`callParseVersions` is not raised, so no other agent's calls and none of
+usage's caches are rebuilt. See `TestBuddyCallsAppendAndResume`,
+`TestBuddyCallsWaitForWholeLine`, `TestBuddyCallsRecheckGatewayOnAppend`,
+`TestBuddyCallsModelsChangedMidRead` and
+`TestBuddyCallsReadModelsOncePerRead`.
 
 Antigravity CLI's (agy's) conversations are sessions too (RickyWei on
 Discord): one per `brain/<conversation id>/` of `~/.gemini/antigravity-cli`,

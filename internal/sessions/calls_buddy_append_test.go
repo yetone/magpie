@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Each Buddy app appends reply updates to its JSONL file. Reading an append
@@ -137,44 +139,172 @@ func TestBuddyCallsWaitForWholeLine(t *testing.T) {
 }
 
 // The old whole-file reader rechecked older replies against models.json on
-// each append. Keep that behavior when a model changes gateway ownership
+// each append. Keep that behavior when a model changes gateway ownership,
+// also when models.json is rewritten at the same size within one tick of
+// the file system's clock, so its size and mtime are as they were (#8273:
+// red on Linux, whose ext4 stamps writes from a coarse clock); with the
+// shard read from disk too, as after a restart. Both writes are given one
+// mtime by hand, so every system sees the same stat, and a later one than
+// now: a file just written is read again and its bytes compared
+// (filememo), and an mtime still to come stays "just written" however slow
+// the machine is.
 func TestBuddyCallsRecheckGatewayOnAppend(t *testing.T) {
 	for _, agent := range []string{"workbuddy", "workbuddy-ai", "codebuddy"} {
-		t.Run(agent, func(t *testing.T) {
-			setup(t)
-			dir := buddyDir(agent)
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			models := filepath.Join(dir, "models.json")
-			if err := os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"magpie"}]`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(t.TempDir(), "44444444-aaaa-4bbb-8ccc-000000000009.jsonl")
-			line := `{"timestamp":1790503210000,"type":"message","role":"assistant","providerData":{"messageId":"a","model":"hy3","requestModelId":"custom-local:relay/hy3","usage":{"inputTokens":100,"outputTokens":2}}}` + "\n"
-			if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			read := func() []Call {
-				t.Helper()
-				f := file{agent: agent, path: path, key: agent + ":44444444-aaaa-4bbb-8ccc-000000000009", main: true}
-				if !stat(&f) {
-					t.Fatal("session not listed")
+		for _, restart := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/restart=%v", agent, restart), func(t *testing.T) {
+				setup(t)
+				dir := buddyDir(agent)
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
 				}
-				return readCalls(f).Calls
-			}
-			if got := read(); len(got) != 0 {
-				t.Fatalf("gateway call counted locally: %+v", got)
-			}
-			if err := os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"openai"}]`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			appendText(t, path, "{}\n")
-			if got := read(); len(got) != 1 || got[0].Input != 100 {
-				t.Fatalf("the model's direct call stayed excluded after configuration changed: %+v", got)
-			}
-		})
+				models := filepath.Join(dir, "models.json")
+				pin := time.Now().Add(time.Hour)
+				if err := os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"magpie"}]`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(models, pin, pin); err != nil {
+					t.Fatal(err)
+				}
+				before, err := os.Stat(models)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(t.TempDir(), "44444444-aaaa-4bbb-8ccc-000000000009.jsonl")
+				line := `{"timestamp":1790503210000,"type":"message","role":"assistant","providerData":{"messageId":"a","model":"hy3","requestModelId":"custom-local:relay/hy3","usage":{"inputTokens":100,"outputTokens":2}}}` + "\n"
+				if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				read := func() []Call {
+					t.Helper()
+					f := file{agent: agent, path: path, key: agent + ":44444444-aaaa-4bbb-8ccc-000000000009", main: true}
+					if !stat(&f) {
+						t.Fatal("session not listed")
+					}
+					return readCalls(f).Calls
+				}
+				if got := read(); len(got) != 0 {
+					t.Fatalf("gateway call counted locally: %+v", got)
+				}
+				if err := os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"openai"}]`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(models, pin, pin); err != nil {
+					t.Fatal(err)
+				}
+				if after, err := os.Stat(models); err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+					t.Fatalf("models.json's stat changed: %v, %v", after, err)
+				}
+				if restart {
+					resetCalls()
+				}
+				appendText(t, path, "{}\n")
+				if got := read(); len(got) != 1 || got[0].Input != 100 {
+					t.Fatalf("the model's direct call stayed excluded after configuration changed: %+v", got)
+				}
+			})
+		}
 	}
+}
+
+// A models.json rewritten once a read has begun, at the same size and
+// within the same tick: the read goes by one reading of it, and the stamp
+// it keeps is never newer than that reading, so the next append reads the
+// session again from the start with the new one.
+func TestBuddyCallsModelsChangedMidRead(t *testing.T) {
+	setup(t)
+	dir := buddyDir("workbuddy")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	models := filepath.Join(dir, "models.json")
+	// one mtime, still to come, as in TestBuddyCallsRecheckGatewayOnAppend
+	pin := time.Now().Add(time.Hour)
+	if err := os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"magpie"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(models, pin, pin); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "44444444-aaaa-4bbb-8ccc-000000000009.jsonl")
+	line := func(id string, input int) string {
+		return fmt.Sprintf(`{"timestamp":1790503210000,"type":"message","role":"assistant","providerData":{"messageId":%q,"model":"hy3","requestModelId":"custom-local:relay/hy3","usage":{"inputTokens":%d,"outputTokens":2}}}`, id, input) + "\n"
+	}
+	if err := os.WriteFile(path, []byte(line("a", 100)+line("b", 200)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := file{agent: "workbuddy", path: path, key: "workbuddy:44444444-aaaa-4bbb-8ccc-000000000009", main: true}
+	if !stat(&f) {
+		t.Fatal("session not listed")
+	}
+	scanHook = func(p string, off int64) {
+		if p == path {
+			os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"openai"}]`), 0o600)
+			os.Chtimes(models, pin, pin)
+		}
+	}
+	t.Cleanup(func() { scanHook = nil })
+	readCalls(f)
+	scanHook = nil
+	appendText(t, path, "{}\n")
+	if !stat(&f) {
+		t.Fatal("session not listed")
+	}
+	var got []int
+	for _, c := range readCalls(f).Calls {
+		got = append(got, c.Input)
+	}
+	if !slices.Equal(got, []int{100, 200}) {
+		t.Fatalf("after models.json changed mid-read: %v, want both calls read again as the agent's own", got)
+	}
+}
+
+// models.json is looked at a few times a read of a session, not once a
+// line: just after it was written each look reads it whole (filememo).
+func TestBuddyCallsReadModelsOncePerRead(t *testing.T) {
+	setup(t)
+	dir := buddyDir("workbuddy")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	models := filepath.Join(dir, "models.json")
+	if err := os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"openai"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "44444444-aaaa-4bbb-8ccc-000000000009.jsonl")
+	lines := func(from, n int) string {
+		var b []byte
+		for i := from; i < from+n; i++ {
+			b = fmt.Appendf(b, `{"timestamp":1790503210000,"type":"message","role":"assistant","providerData":{"messageId":"m%d","model":"hy3","requestModelId":"custom-local:relay/hy3","usage":{"inputTokens":%d,"outputTokens":2}}}`+"\n", i, 100+i)
+		}
+		return string(b)
+	}
+	if err := os.WriteFile(path, []byte(lines(0, 100)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var reads atomic.Int32
+	buddyModelsHook = func(d string) {
+		if d == dir {
+			reads.Add(1)
+		}
+	}
+	t.Cleanup(func() { buddyModelsHook = nil })
+	read := func(want int) {
+		t.Helper()
+		reads.Store(0)
+		f := file{agent: "workbuddy", path: path, key: "workbuddy:44444444-aaaa-4bbb-8ccc-000000000009", main: true}
+		if !stat(&f) {
+			t.Fatal("session not listed")
+		}
+		if got := len(readCalls(f).Calls); got != want {
+			t.Fatalf("%d calls, want %d", got, want)
+		}
+		if n := reads.Load(); n > 2 {
+			t.Fatalf("models.json looked at %d times for one read of the session", n)
+		}
+	}
+	read(100)
+	appendText(t, path, lines(100, 100))
+	read(200)
 }
 
 // A shard the whole-file reader saved before has no carry and no offset.

@@ -87,6 +87,37 @@ func TestZCodeHandAddedGatewayProvider(t *testing.T) {
 	}
 }
 
+// A provider file rewritten at the same size within one tick of the file
+// system's clock keeps its size and mtime, and is read again all the same
+// (#8273): the provider moved off the gateway keeps its calls. Both writes
+// are given one mtime by hand, still to come, as in
+// TestBuddyCallsRecheckGatewayOnAppend.
+func TestZCodeGatewayProviderFileRewrittenInOneTick(t *testing.T) {
+	home := setupAgents(t)
+	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3499")
+	dir := filepath.Join(home, ".zcode", "v2")
+	os.MkdirAll(dir, 0o755)
+	config := filepath.Join(dir, "config.json")
+	pin := time.Now().Add(time.Hour)
+	write := func(port string) {
+		t.Helper()
+		if err := os.WriteFile(config, []byte(`{"provider":{"mine":{"name":"mine","kind":"openai-compatible","options":{"baseURL":"http://localhost:`+port+`/v1"}}}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(config, pin, pin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("3499")
+	if !zcodeGateway("mine") {
+		t.Fatal("a provider at the gateway's address was not the gateway's")
+	}
+	write("3498")
+	if zcodeGateway("mine") {
+		t.Fatal("a provider moved off the gateway was still read as the gateway's")
+	}
+}
+
 func TestGatewayBase(t *testing.T) {
 	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3499")
 	for base, want := range map[string]bool{

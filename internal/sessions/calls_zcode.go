@@ -108,9 +108,12 @@ func readZCodeCalls(f file) (*callFile, bool) {
 	if st.Session == "" {
 		st.Session = info.ID
 	}
+	// one reading of ZCode's provider files for the whole session, not one
+	// a message: just after one was written each look reads it whole
+	gateway := zcodeGatewayIDs()
 	for i, b := range msgs {
 		var m ocMessage
-		if json.Unmarshal(b, &m) != nil || m.Role != "assistant" || zcodeGateway(m.ProviderID) || copies[i] {
+		if json.Unmarshal(b, &m) != nil || m.Role != "assistant" || zcodeGatewayIn(gateway, m.ProviderID) || copies[i] {
 			continue
 		}
 		if c, ok := ocCall(st, m, info.Directory); ok {
