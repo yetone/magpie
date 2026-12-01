@@ -3226,11 +3226,19 @@ func BasePriceIn(s settings.Settings, providerID, model string) (catalog.Price, 
 // on X), else the provider's. An empty keyID, or one the provider doesn't
 // rate apart, is BasePriceIn.
 func BaseKeyPriceIn(s settings.Settings, providerID, keyID, model string) (catalog.Price, bool, []RateWindow) {
+	return BaseCallPriceIn(s, providerID, keyID, "", model)
+}
+
+// BaseCallPriceIn is BaseKeyPriceIn for a call that went out on the API
+// endpoint (EndpointCalled), at that API's own price rate when it has one
+// and the key none the user typed (atCallRate, @iXerol on X). An empty
+// endpoint is BaseKeyPriceIn.
+func BaseCallPriceIn(s settings.Settings, providerID, keyID string, endpoint Protocol, model string) (catalog.Price, bool, []RateWindow) {
 	p, known := byIDOrWas(providerID)
 	if !known {
 		p = Provider{ID: providerID}
 	}
-	pr, ok := priceOf(s, p.atKeyRate(keyID), known, model, time.Time{})
+	pr, ok := priceOf(s, p.atCallRate(keyID, endpoint), known, model, time.Time{})
 	return pr, ok, p.RateWindowsForModel(model)
 }
 
@@ -3279,9 +3287,19 @@ func (p Provider) PriceAt(s settings.Settings, model string, at time.Time) (cata
 	if p.FreeModel(model) {
 		return catalog.Price{}, true
 	}
-	// a key that bills at its own rate (KeyPriceRates) is priced at it
-	if p.Account == nil && p.Key != "" {
-		p = p.atKeyRate(keyID(p.Key))
+	// a key that bills at its own rate (KeyPriceRates) is priced at it,
+	// and a model at the rate of the API it is best asked on
+	// (EndpointPriceRates), a call being priced before it is made
+	if p.Account == nil && (p.Key != "" || len(p.EndpointPriceRates) > 0) {
+		var k string
+		if p.Key != "" {
+			k = keyID(p.Key)
+		}
+		var ep Protocol
+		if len(p.EndpointPriceRates) > 0 {
+			ep = p.pricedEndpoint(model)
+		}
+		p = p.atCallRate(k, ep)
 	}
 	return priceOf(s, p, true, model, at)
 }

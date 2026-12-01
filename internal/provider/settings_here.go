@@ -35,7 +35,7 @@ var settingFields = []string{
 	"AccountCaps", "AccountWindowCaps", "AccountWindowAmounts", "CapStop", "CapCareful", "KeySpendCaps",
 	// prices and balances
 	"PriceRate", "CountFree", "Billing", "RateWindows", "KeyOwnBalances", "KeyPriceRates", "TopUpRate",
-	"RateReadHours", "KeyRateFactors", "BalanceURL", "BalancePath", "BalanceMethod", "NoBalanceProbe", "BalanceToken",
+	"RateReadHours", "KeyRateFactors", "EndpointPriceRates", "BalanceURL", "BalancePath", "BalanceMethod", "NoBalanceProbe", "BalanceToken",
 	"KeyBalanceAuth",
 	// requests
 	"Headers", "ExtraBody", "ReplyHeaders", "PassHeaders", "Searches", "CodexAsSent", "ImageFilesOff",

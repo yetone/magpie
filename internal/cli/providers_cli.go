@@ -135,6 +135,11 @@ const providerUsage = `usage:
                                           bills its key groups apart (e.g. 0.5): the Usage page counts that key's calls
                                           at it; default has it bill at the provider's rate. factor multiplies a rate
                                           read from the relay (top-up rate) for that key, e.g. 1.5; default for none
+  magpie provider endpoint-rate <id> [chat|responses|anthropic|gemini [rate|default]]
+                                          the price rate one API of a provider bills at against the official price,
+                                          as a router bills each maker's models apart (e.g. gemini 0.5): the Usage
+                                          page counts calls on that API at it; default has it bill at the provider's
+                                          rate. A key's own rate (key-rate) stands over it
   magpie provider key-balance <id> [key [usd|¥cny|off] [--refill monthly[:day]|weekly[:mon…sun]|daily|off] [--expiring amount@yyyy-mm-dd|off]… [--expiring-remove [amount@]yyyy-mm-dd]…]
                                           the balance on an API key whose vendor tells none, typed from its own page
                                           in USD or in yuan (¥100): the Usage page shows it less what magpie prices the
@@ -741,6 +746,8 @@ func providerCmd(args []string) error {
 		return spendCapCmd(rest)
 	case "key-rate", "key-rates":
 		return keyRateCmd(rest)
+	case "endpoint-rate", "endpoint-rates":
+		return endpointRateCmd(rest)
 	case "keys":
 		return keysCmd(rest, os.Stdin, os.Stdout)
 	case "account-weight", "account-weights":

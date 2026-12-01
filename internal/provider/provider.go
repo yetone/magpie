@@ -663,6 +663,13 @@ type Provider struct {
 	// group rate). A key not in it has 1; a rate in KeyPriceRates is
 	// never multiplied (see key_rate.go).
 	KeyRateFactors map[string]float64 `json:"keyRateFactors,omitempty"`
+	// EndpointPriceRates is, for a provider of API keys with two or more
+	// APIs, the price rate calls on each API bill at, by the API (chat,
+	// responses, anthropic, gemini; @iXerol on X: one router's key, its
+	// OpenAI models on one rate and Google's on another). A key's own
+	// rate in KeyPriceRates stands over it; an API not in it bills at the
+	// key's read rate or PriceRate (see endpoint_rate.go).
+	EndpointPriceRates map[string]float64 `json:"endpointPriceRates,omitempty"`
 	// AgentAccounts is the account or key, by its id (AccountIDs), each
 	// agent set to one uses alone, by the agent's id (nb5p on Discord: one
 	// relay key for Claude Code, another for Codex); an agent not in it
@@ -1128,6 +1135,7 @@ func (p Provider) clone() Provider {
 	p.KeyOwnBalances = maps.Clone(p.KeyOwnBalances)
 	p.KeyPriceRates = maps.Clone(p.KeyPriceRates)
 	p.KeyRateFactors = maps.Clone(p.KeyRateFactors)
+	p.EndpointPriceRates = maps.Clone(p.EndpointPriceRates)
 	p.KeyBalanceAuth = maps.Clone(p.KeyBalanceAuth)
 	p.AgentAccounts = maps.Clone(p.AgentAccounts)
 	if p.AccountWindowCaps != nil {
@@ -2192,6 +2200,7 @@ func normalize(p Provider) Provider {
 	p.KeyOwnBalances = normalKeyOwnBalances(p.KeyOwnBalances)
 	p.KeyPriceRates = normalKeyPriceRates(p.KeyPriceRates)
 	p.KeyRateFactors = normalKeyRateFactors(p.KeyRateFactors)
+	p.EndpointPriceRates = normalEndpointPriceRates(p)
 	p.AgentAccounts = normalAgentAccounts(p.AgentAccounts)
 	p.KeyBalanceAuth = normalKeyBalanceAuth(p.KeyBalanceAuth, p)
 	if TopUpRateOK(p.TopUpRate) != "" {

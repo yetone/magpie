@@ -13,13 +13,18 @@ import (
 // so reading it back needs no second look at the two names.
 const swapKnown = 64
 
-// rowProviderKey is the Text of a row's provider key id (rowText's
-// ProviderKeyID), which a key's own price rate is read by.
-const rowProviderKey = 18
+// rowProviderKey and rowEndpoint are the Texts of a row's provider key id
+// and endpoint (rowText's ProviderKeyID and Endpoint), which a key's and
+// an API's own price rates are read by.
+const (
+	rowEndpoint    = 12
+	rowProviderKey = 18
+)
 
 // pricedAs is what a gateway call is priced as, the same for every call of
-// one provider, model, served model, effort and key: a key with a price
-// rate of its own (provider.KeyPriceRates) prices its calls apart.
+// one provider, model, served model, effort, key and endpoint: a key or an
+// API with a price rate of its own (provider.KeyPriceRates,
+// EndpointPriceRates) prices its calls apart.
 type pricedAs struct {
 	provider string
 	flags    uint16
@@ -38,7 +43,7 @@ type blockPricer struct {
 	wires           map[string]string
 	price           func(Record) *catalog.Price
 	priceAndWindows func(Record) (*catalog.Price, []provider.RateWindow)
-	by              map[[6]string]pricedAs
+	by              map[[7]string]pricedAs
 	agents          map[string][2]string
 	// meta names what prices and names a call (requestState.meta): the
 	// blocks priced of it are shared with the other queries reading now
@@ -160,11 +165,11 @@ func (b *blockPricer) release() {
 }
 
 func newBlockPricer(renames provider.Renames, wires map[string]string, price func(Record) *catalog.Price) *blockPricer {
-	return &blockPricer{renames: renames, wires: wires, price: price, by: map[[6]string]pricedAs{}, agents: map[string][2]string{}}
+	return &blockPricer{renames: renames, wires: wires, price: price, by: map[[7]string]pricedAs{}, agents: map[string][2]string{}}
 }
 
 func newBlockPricerWithWindows(renames provider.Renames, wires map[string]string, price func(Record) (*catalog.Price, []provider.RateWindow)) *blockPricer {
-	return &blockPricer{renames: renames, wires: wires, priceAndWindows: price, by: map[[6]string]pricedAs{}, agents: map[string][2]string{}}
+	return &blockPricer{renames: renames, wires: wires, priceAndWindows: price, by: map[[7]string]pricedAs{}, agents: map[string][2]string{}}
 }
 
 // rowTierSent and rowTierServed are the Texts of a row's service tiers,
@@ -210,9 +215,11 @@ func billedOf(sent, servedTier, model, served string, at time.Time) billedAt {
 // tier, on the Requests page as in the ledger (FunnyPartMent on X). What
 // it is shown under does not change what it cost. key is the provider
 // key's id that sent the call: a key with a rate of its own costs that
-// here, as the ledger prices it.
-func (b *blockPricer) as(prov, model, served, effort, key string, tier billedAt) pricedAs {
-	k := [6]string{prov, model, served, effort, key, tier.key}
+// here, as the ledger prices it. endpoint is the record's Endpoint, the
+// path the call was asked on, for an API with a rate of its own (@iXerol
+// on X).
+func (b *blockPricer) as(prov, model, served, effort, key, endpoint string, tier billedAt) pricedAs {
+	k := [7]string{prov, model, served, effort, key, endpoint, tier.key}
 	if a, ok := b.by[k]; ok {
 		return a
 	}
@@ -224,7 +231,7 @@ func (b *blockPricer) as(prov, model, served, effort, key string, tier billedAt)
 	if GroupRouted(sent, served) {
 		a.flags |= 32
 	}
-	r := Record{Provider: prov, Model: model, Served: served, Effort: effort, ProviderKeyID: key, TierSent: tier.sent, TierServed: tier.served, Time: tier.at}
+	r := Record{Provider: prov, Model: model, Served: served, Effort: effort, ProviderKeyID: key, Endpoint: endpoint, TierSent: tier.sent, TierServed: tier.served, Time: tier.at}
 	if b.priceAndWindows != nil {
 		a.price, a.windows = b.priceAndWindows(r)
 	} else {
@@ -331,7 +338,7 @@ func (b *blockPricer) priceBlock(packed *rowChunk) (*rowChunk, *[]packedRow) {
 		price   *catalog.Price
 		windows []provider.RateWindow
 	}
-	names := map[[10]uint32]ids{}
+	names := map[[11]uint32]ids{}
 	agents := map[uint32][2]uint32{}
 	shapes := map[[4]uint32]ids{}
 	// the provider each shape names, as it is now: one an id was given
@@ -370,10 +377,10 @@ func (b *blockPricer) priceBlock(packed *rowChunk) (*rowChunk, *[]packedRow) {
 		got, ok := shapes[sk]
 		if !ok {
 			t := c.Shapes[p.Shape]
-			k := [10]uint32{t[1], t[5], t[7], t[8], to.to, to.own, t[rowTierSent], t[rowTierServed], tier.era, t[rowProviderKey]}
+			k := [11]uint32{t[1], t[5], t[7], t[8], to.to, to.own, t[rowTierSent], t[rowTierServed], tier.era, t[rowProviderKey], t[rowEndpoint]}
 			named, ok := names[k]
 			if !ok {
-				a := b.as(c.Strings[k[5]], c.Strings[k[1]], c.Strings[k[2]], c.Strings[k[3]], c.Strings[k[9]], tier)
+				a := b.as(c.Strings[k[5]], c.Strings[k[1]], c.Strings[k[2]], c.Strings[k[3]], c.Strings[k[9]], c.Strings[k[10]], tier)
 				named = ids{k[4], a.flags, a.price, a.windows}
 				names[k] = named
 			}

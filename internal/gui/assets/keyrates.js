@@ -146,23 +146,70 @@ document.addEventListener("input", (e) => {
   const ed = box.closest(".inner");
   const top = ed?.querySelector("input.top-up-rate")?.value;
   if (box.matches("input.top-up-rate")) showFactors(ed, top);
+  for (const k of ed?.querySelectorAll("input.ep-price-rate") || []) k.placeholder = epHint(ed);
   for (const k of ed?.querySelectorAll("input.key-price-rate") || []) {
     const line = k.closest(".key-rate");
     const g = line?.dataset.g;
     k.placeholder = keyRateHint(ed, g == null ? null : +g, top, line?.querySelector("input.key-rate-factor")?.value);
   }
 });
+// An API's own price rate (@iXerol on X): a router that serves OpenAI's
+// and Google's models under one key bills each maker's at its own rate,
+// told apart by the API it is asked on. A line for each API the provider
+// has, when it has two or more; one left empty bills at the provider's
+// Price rate, its placeholder. A key's own rate stands over it.
+const EP_NAMES = { chat: "openai", responses: "responses", anthropic: "anthropic", gemini: "gemini" };
+const epHint = (ed) => (ed?.querySelector("input.price-rate")?.value ?? String(draft.priceRate ?? "")).trim() || "1";
+window.endpointRateField = function (p) {
+  const rates = draft.endpointPriceRates ||= { ...p.endpointPriceRates };
+  const all = el("div", "ep-rates");
+  for (const ep of p.rateEndpoints) {
+    const name = t(API_NAMES[EP_NAMES[ep]] || ep);
+    const line = el("div", "ep-rate");
+    line.dataset.ep = ep;
+    const who = el("span", "who", name);
+    who.title = name;
+    const box = input(rates[ep] ?? "", epHint(null));
+    box.classList.add("ep-price-rate");
+    box.inputMode = "decimal";
+    box.setAttribute("aria-label", t("Price rate of {user}", { user: name }));
+    box.oninput = () => { rates[ep] = box.value; };
+    line.append(who, box);
+    all.append(line);
+  }
+  return field(t("Price rate per API"), all);
+};
+// endpointPriceRatesOf is each API's own price rate as saved, those left
+// empty out; one typed wrong is focused and named, and gives null
+function endpointPriceRatesOf(ed) {
+  const map = {};
+  for (const [ep, v] of Object.entries(draft.endpointPriceRates || {})) {
+    const s = String(v ?? "").trim();
+    if (!s) continue;
+    const n = decimalOf(s);
+    if (!(n > 0 && n <= 1000) || Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) {
+      const line = ed.querySelector(`.ep-rate[data-ep="${ep}"]`);
+      shown(line?.querySelector("input"))?.focus(NO_SCROLL);
+      editorError(t("Price rate of {user}: a number above 0 up to 1000, at most three decimals", { user: line?.querySelector(".who")?.textContent || ep }), "warn");
+      return null;
+    }
+    map[ep] = n;
+  }
+  return map;
+}
 // keyPriceRates is each key's own price rate as saved, the keys left
 // empty out; a key typed wrong is focused and named, and gives null. An
 // editor that drew no lines sends them as they were (undefined). It puts
-// the top-up rate in body too, when the editor drew its box, and gives
-// null when that is typed wrong.
+// the top-up rate in body too, when the editor drew its box, and each
+// API's own rate when it drew theirs, and gives null when one is typed
+// wrong.
 window.keyPriceRates = function (ed, body) {
   const top = ed.querySelector("input.top-up-rate");
   if (top && (body.topUpRate = topUpRateOf(top)) === undefined) return null;
   const every = ed.querySelector("input.rate-read-hours");
   if (every && body.topUpRate != null && (body.rateReadHours = rateReadHoursOf(every)) === undefined) return null;
   if (ed.querySelector("input.key-rate-factor") && (body.keyRateFactors = keyRateFactorsOf(ed)) === null) return null;
+  if (ed.querySelector(".ep-rates") && (body.endpointPriceRates = endpointPriceRatesOf(ed)) === null) return null;
   if (!ed.querySelector(".key-rates")) return undefined;
   const map = {};
   for (const [k, v] of Object.entries(draft.keyPriceRates || {})) {
