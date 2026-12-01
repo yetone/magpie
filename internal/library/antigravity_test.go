@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -152,6 +153,64 @@ func TestAntigravityAppTarget(t *testing.T) {
 	}
 	if ProjectSkillsDir("antigravity") != ".agents/skills" {
 		t.Errorf("project skills: %q", ProjectSkillsDir("antigravity"))
+	}
+}
+
+// #8390: agy reads ~/.agents/skills from 1.5.16 (its CHANGELOG), and the
+// Antigravity app from 2.36.0 at the latest (the reporter's). A skill kept
+// there is theirs whatever is ticked, and no second link is made in
+// ~/.gemini/config/skills; an older or unknown one is given its own as
+// before.
+func TestAntigravityReadsSharedSkillsFromItsVersion(t *testing.T) {
+	h, cfg := antigravity(t)
+	os.RemoveAll(filepath.Join(h, ".config/goose"))
+	os.Remove(filepath.Join(h, "bin/goose"))
+	os.Remove(filepath.Join(h, "bin/goose.exe"))
+	write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
+	if targetByID("antigravity") == nil {
+		t.Fatalf("the Antigravity app isn't a target: %v", ids(Targets()))
+	}
+	versions := map[string]string{"agy": "1.5.15", "antigravity": "2.35.9"}
+	was := agyVersion
+	agyVersion = func(a *agent.Agent) string { return versions[a.ID] }
+	t.Cleanup(func() { agyVersion = was })
+	skill(t, filepath.Join(h, ".agents/skills", "orch"), "orch", "Orchestrate")
+	own := filepath.Join(cfg, "skills", "orch")
+
+	ok(t)(ImportSkill("orch"))
+	ok(t)(SkillAgents("orch", []string{"claude", "agy", "antigravity"}))
+	if !ours(own, "orch") {
+		t.Error("agy before it read ~/.agents/skills hasn't its own link")
+	}
+	if a := alwaysOf(t, "orch"); slices.Contains(a, "agy") || slices.Contains(a, "antigravity") {
+		t.Errorf("always before: %v", a)
+	}
+
+	// the app alone at its version keeps the link an older agy reads in
+	// the same folder
+	versions["antigravity"] = "2.36.0"
+	ok(t)(Sync())
+	if !ours(own, "orch") {
+		t.Error("an older agy lost its link to the app's version")
+	}
+	if a := alwaysOf(t, "orch"); slices.Contains(a, "agy") || slices.Contains(a, "antigravity") {
+		t.Errorf("always with only the app at its version: %v", a)
+	}
+
+	versions["agy"] = "1.5.16"
+	ok(t)(Sync())
+	if _, err := os.Lstat(own); !os.IsNotExist(err) {
+		t.Errorf("agy reads ~/.agents/skills now, yet keeps a second link: %v", err)
+	}
+	if a := alwaysOf(t, "orch"); !slices.Contains(a, "agy") || !slices.Contains(a, "antigravity") || slices.Contains(a, "claude") {
+		t.Errorf("always: %v", a)
+	}
+
+	// a version not known is taken as an older one, as before
+	versions["agy"], versions["antigravity"] = "", ""
+	ok(t)(Sync())
+	if !ours(own, "orch") || slices.Contains(alwaysOf(t, "orch"), "agy") {
+		t.Error("an agy of no known version isn't as before")
 	}
 }
 
