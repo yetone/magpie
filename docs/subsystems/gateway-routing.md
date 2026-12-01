@@ -1760,6 +1760,9 @@ OpenAI shape can't carry. GET, POST, PUT, PATCH and DELETE
   `Account`, a `Key`, not a remote magpie, not Vertex AI): a vendor's or
   the user's own. A subscription's, a sign-in's or a plugin's account is
   a 403 that says so; an unknown, off or decide-only provider a 404.
+  Select none (`Provider.ServesNone`) is a 403 before the generic
+  passthrough, including its model list. Ark's short media paths below
+  remain available on a key kept for images or video.
 - **Where.** The path after the provider, as the caller escaped it, is
   joined to the host of the provider's first base (`nativeProto`: Chat,
   Responses, Anthropic, Gemini), not to the base's path, so a vendor's v2
@@ -1820,7 +1823,8 @@ re-encoded after masking, and only `Content-Type` and `Accept` go on.
 `TestNativeAnyForwardsAtTheHost`, `TestNativeAnyRecordsUsage`,
 `TestNativeAnyRefusals`, `TestNativeAnyStaysOnTheHost`,
 `TestNativeAnyRefusesPagesWithoutAKey`, `TestNativeAnyMasks`,
-`TestNativeAnyStreamsAsItComes`, `TestNativeAnyArkHost`.
+`TestNativeAnyStreamsAsItComes`, `TestNativeAnyArkHost`,
+`TestNativeModelSelection`.
 
 A MiniMax API key (no account, a Chat, Anthropic or Responses base on
 api.minimax.io, api.minimaxi.com or api.minimax.cn: `filmsMiniMax`,

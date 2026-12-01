@@ -112,6 +112,10 @@ func (s *Server) native(w http.ResponseWriter, r *http.Request) {
 		s.nativeArk(w, r, p, call, fail)
 		return
 	}
+	if found.ServesNone() {
+		fail(http.StatusForbidden, fmt.Sprintf("%s is set to Select none, so it serves no chat model through the native route: use its Ark media paths where it has them, or /v1/images/generations and /v1/videos, which its media key may still serve", found.Name))
+		return
+	}
 	s.nativeAny(w, r, p, call, fail)
 }
 

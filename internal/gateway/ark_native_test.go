@@ -129,6 +129,38 @@ func TestNativeArkRoute(t *testing.T) {
 	}
 }
 
+// Select none keeps Ark's media paths, which a key picked for images and
+// video still reaches, and refuses its chat models there too.
+func TestNativeArkSelectNoneServesOnlyMedia(t *testing.T) {
+	fresh(t)
+	up := newArkNative(t)
+	was := isArk
+	isArk = func(p provider.Provider) bool { return p.ID == "ark" }
+	t.Cleanup(func() { isArk = was })
+	if err := provider.Save(provider.Provider{ID: "ark", Name: "Volcengine Ark", Chat: up.URL + "/api/v3", Key: "key", NoModels: true}); err != nil {
+		t.Fatal(err)
+	}
+	h := arkNativeMux(New())
+	free := access.Identity{KeyID: "desk", KeyName: "Desk"}
+	if rec := arkNativeAsk(t, h, free, "POST", NativePath+"ark/images/generations", `{"model":"doubao-seedream","prompt":"x"}`); rec.Code != 200 {
+		t.Fatalf("media: %d %s", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"ark/api/v3/chat/completions", "ark/v1/models"} {
+		method := "POST"
+		if strings.HasSuffix(path, "/models") {
+			method = "GET"
+		}
+		if rec := arkNativeAsk(t, h, free, method, NativePath+path, `{"model":"doubao"}`); rec.Code != 403 {
+			t.Errorf("%s %s: %d %s", method, path, rec.Code, rec.Body)
+		}
+	}
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	if len(up.seen) != 1 || !strings.Contains(up.seen[0], "POST /api/v3/images/generations") {
+		t.Fatalf("Ark was asked %v", up.seen)
+	}
+}
+
 // A stream reaches the caller as Ark sends it: the first event before
 // Ark's last, not the whole answer once it ends.
 func TestNativeArkStreamsAsItComes(t *testing.T) {

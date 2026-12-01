@@ -2891,7 +2891,9 @@ vendor's or your own), not a subscription, a sign-in or a plugin's
 account. A path with a `.` or `..` segment (encoded too), a backslash, a
 leading or encoded slash, or a scheme is refused. It takes the gateway key
 every route does, and a key held to models, accounts or a spend limit is
-refused it. With Settings › Privacy masking on, a JSON body is masked and
+refused it. A provider set to Select none is refused its chat models here
+too, while Ark's media paths below still reach it. With Settings › Privacy
+masking on, a JSON body is masked and
 put back in the answer, and a body that isn't JSON is refused. Each
 request is a Requests row and a usage record, with tokens when the
 answer reports them. Ark's short paths (`images/generations`,

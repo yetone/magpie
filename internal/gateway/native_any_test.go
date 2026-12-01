@@ -200,6 +200,7 @@ func TestNativeAnyRefusals(t *testing.T) {
 	fresh(t)
 	up := newVendorAPI(t)
 	saveVendor(t, provider.Provider{ID: "vendor", Name: "Vendor", Chat: up.URL + "/v1", Key: "vk", Models: []string{"m"}})
+	saveVendor(t, provider.Provider{ID: "none", Name: "Usage only", Chat: up.URL + "/v1", Key: "nk", NoModels: true})
 	saveVendor(t, provider.Provider{ID: "keyless", Name: "Keyless", Chat: up.URL + "/v1", Models: []string{"m"}})
 	saveVendor(t, provider.Provider{ID: "vendor-off", Name: "Off", Chat: up.URL + "/v1", Key: "vk", Models: []string{"m"}, Off: true})
 	mux := arkNativeMux(New())
@@ -212,6 +213,8 @@ func TestNativeAnyRefusals(t *testing.T) {
 		{free, "POST", NativePath + "keyless/v1/chat/completions", 403},
 		{free, "GET", NativePath + "nobody/v1/models", 404},
 		{free, "GET", NativePath + "vendor-off/v1/models", 404},
+		{free, "POST", NativePath + "none/v1/chat/completions", 403},
+		{free, "GET", NativePath + "none/v1/models", 403},
 		{access.Identity{KeyName: "held", Models: []string{"vendor/m"}}, "GET", NativePath + "vendor/v1/models", 403},
 		{access.Identity{KeyName: "held", Accounts: []string{"vendor"}}, "PUT", NativePath + "vendor/v1/x", 403},
 		{access.Identity{KeyName: "held", Limit: &access.Limit{}}, "DELETE", NativePath + "vendor/v1/files/f", 403},
@@ -222,6 +225,15 @@ func TestNativeAnyRefusals(t *testing.T) {
 		if rec.Code != c.code || len(up.asked()) > before {
 			t.Errorf("%s %s as %+v: %d (asked: %v) %s", c.method, c.path, c.who, rec.Code, len(up.asked()) > before, rec.Body)
 		}
+	}
+	if err := provider.SetDisabledModels([]string{"vendor/m"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = provider.SetDisabledModels(nil) })
+	before := len(up.asked())
+	rec := arkNativeAsk(t, mux, free, "POST", NativePath+"vendor/v1/chat/completions", `{"model":"m"}`)
+	if rec.Code != 403 || len(up.asked()) > before {
+		t.Errorf("disabled model on the native route: %d (asked: %v) %s", rec.Code, len(up.asked()) > before, rec.Body)
 	}
 	for _, c := range []struct {
 		p    provider.Provider

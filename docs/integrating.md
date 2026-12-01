@@ -84,7 +84,9 @@ a stream as it comes. So Ark's task list is `GET
 provider added with an API key, not a subscription or sign-in. Ark's
 short paths (`images/generations`, `contents/generations/tasks[/<id>]`)
 still work under the key's base. It takes the same gateway key as every
-route, and a key held to models, accounts or a budget is refused it.
+route, and a key held to models, accounts or a budget is refused it. A
+provider set to Select none serves no chat model here; its Ark media
+paths still work for a key picked for images and video.
 
 **Optional.** Send `X-Magpie-Session: <id>` with a conversation's requests
 and `GET /v1/magpie/route?session=<id>` says which model a routing group
