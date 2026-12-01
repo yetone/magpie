@@ -829,6 +829,7 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 		}
 		side := s.beginSide(r, start, call.Model, p.ID, grp)
 		side.masked(noteMasked(r, "image", hits, d.Prompt, side.id(), p.ID, call.Model))
+		noteRulesAlone(r, hits)
 		call.Provider, call.To = p.ID, provider.Chat
 		ctx, cancel := drawWithin(withSide(r.Context(), side), drawTimeout())
 		defer cancel()

@@ -127,9 +127,31 @@ func noteChecked(r *http.Request, whole bool, h maskHits) {
 		return
 	}
 	maskrec.Checked(callerOf(r).agent, !whole, h.n > 0 || len(h.hits) > 0)
-	if !whole && h.unread > 0 {
-		maskrec.RulesAlone(callerOf(r).agent)
+	if !whole {
+		noteRulesAlone(r, h)
 	}
+}
+
+// noteRulesAlone counts r's request for its agent (nil: Other) as masked
+// by the rules alone where the local model hadn't read some of its texts
+// when its wait ran out (h.unread). noteChecked calls it for a chat turn
+// and a native call; every other request masking reads (a search's
+// query, Jev's view of a turn, an image's or a video's prompt, an
+// embeddings, speech or transcription input, a Codex compaction) calls it
+// beside its noteMasked, once a request. Only chat turns were counted,
+// so a one-text request such as these ran out its 2s with the log alone
+// saying so (AlanWu-lab, plugins#1749, on 0.1.5223).
+// TestEveryMaskedRequestCountsRulesAlone holds every caller of noteMasked
+// to it.
+func noteRulesAlone(r *http.Request, h maskHits) {
+	if h.unread == 0 {
+		return
+	}
+	agent := ""
+	if r != nil {
+		agent = callerOf(r).agent
+	}
+	maskrec.RulesAlone(agent)
 }
 
 // noteBlocked records a request held back for a value the user set to

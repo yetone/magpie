@@ -392,6 +392,7 @@ func maskedQuery(ctx context.Context, query string, p *provider.Provider) (strin
 			id = p.ID
 		}
 		noteMasked(nil, "search", h, masked, 0, id, "")
+		noteRulesAlone(nil, h)
 	}
 	return masked, err
 }

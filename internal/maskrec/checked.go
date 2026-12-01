@@ -75,9 +75,11 @@ func Checked(agent string, masked, changed bool) {
 	})
 }
 
-// RulesAlone counts a turn of agent's, counted by Checked, with texts the
-// local model hadn't read when its wait ran out: the rules masked them
-// alone, which the page says, as the log alone did (plugins#1749).
+// RulesAlone counts a request of agent's with texts the local model
+// hadn't read when its wait ran out: a chat turn counted by Checked, or
+// any other request masking read (a search's query, Jev's view of a
+// turn, a prompt). The rules masked them alone, which the page says, as
+// the log alone did (plugins#1749).
 func RulesAlone(agent string) {
 	count(agent, func(c *tally) { c.Rules++ })
 }
