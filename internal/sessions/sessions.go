@@ -404,10 +404,24 @@ type day struct {
 // counted as a skill of its own: every routed use would be counted twice.
 const routerSkill = "magpie-skills"
 
+// RouterName is the name the user gave the router's skill in place of
+// routerSkill (library's SkillRouterName, qingnianxiaozhe on X), "" for
+// none: the library sets it, which sessions can't import.
+var RouterName = func() string { return "" }
+
+// isRouterSkill is whether skill is the router's: by its default name,
+// which a session from before a rename has, or the one the user gave it.
+func isRouterSkill(skill string) bool {
+	if skill == "" {
+		return false
+	}
+	return skill == routerSkill || skill == RouterName()
+}
+
 // tool counts a call of a tool, and of a skill when it calls one up; a
 // skill called up with no tool (Pi's /skill:name) has no name.
 func (s *state) tool(at time.Time, name, skill string) {
-	if skill == routerSkill {
+	if isRouterSkill(skill) {
 		skill = ""
 	}
 	if name == "" && skill == "" {
@@ -424,8 +438,9 @@ func (s *state) tool(at time.Time, name, skill string) {
 
 // routedSkill is the skill a read of path calls up through magpie's
 // skill router (library's skill_router.go): an agent given magpie-skills
-// reads a skill's SKILL.md under magpie-skills/.skills/<name>/ with its
-// file tool, not its Skill tool. "" for any other path.
+// (or the name the user gave it) reads a skill's SKILL.md under
+// magpie-skills/.skills/<name>/ with its file tool, not its Skill tool.
+// "" for any other path.
 func routedSkill(path string) string {
 	p := strings.ReplaceAll(path, `\`, "/")
 	rest, ok := strings.CutSuffix(p, "/SKILL.md")
@@ -433,7 +448,8 @@ func routedSkill(path string) string {
 		return ""
 	}
 	dir, name := pathpkg.Split(rest)
-	if name == "" || !strings.HasSuffix(dir, "/"+routerSkill+"/.skills/") {
+	entry, ok := strings.CutSuffix(dir, "/.skills/")
+	if name == "" || !ok || !isRouterSkill(pathpkg.Base(entry)) {
 		return ""
 	}
 	return name

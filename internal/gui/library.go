@@ -1166,6 +1166,10 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "skills/router":
 			// magpie's one skill listing the rest (skill_router.go)
 			res, err = library.SetSkillRouter(in.On)
+		case "skills/router-name":
+			// that one skill's name in place of magpie-skills; "" for it
+			// again (qingnianxiaozhe on X)
+			res, err = library.SetSkillRouterName(in.Name)
 		case "skills/router-direct":
 			// a skill kept out of the router, each agent's own link
 			res, err = library.SkillRouterHow(in.Name, in.On)

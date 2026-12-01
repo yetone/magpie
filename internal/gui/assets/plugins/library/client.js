@@ -1290,6 +1290,7 @@ magpie.plugin("library", (ctx) => {
   let memDraft = null;   // its fields as typed
   let memRemoving = null; // the memory whose Delete was clicked once
   let memMore = false;   // the Advanced fold under the card, opened by the user
+  let routerMore = false; // the skill router's Advanced fold, opened by the user
   // Select (RealZeroP27 on X): a box on each memory shown, and a bar that
   // keeps, archives, restores or deletes the ones picked at once
   let memPicking = false;
@@ -9106,7 +9107,8 @@ magpie.plugin("library", (ctx) => {
     return [list];
   }
 
-  // The skill router: each agent is given one skill, magpie-skills, whose
+  // The skill router: each agent is given one skill, magpie-skills or the
+  // name the user gave it under Advanced (qingnianxiaozhe on X), whose
   // SKILL.md lists the skills ticked for it, in place of a link of each;
   // the agent reads one's SKILL.md when a task fits it (skill_router.go).
   // A skill kept direct, or one only for the user to type, keeps its link.
@@ -9146,20 +9148,21 @@ magpie.plugin("library", (ctx) => {
   }
 
   function skillRouterPart() {
+    const name = lib.skillRouterName || "magpie-skills";
     const list = el("div", "list lib-list lib-hublist lib-skillrouter");
     const row = el("div", "row lib-row lib-hub");
     const who = el("div", "who");
     who.append(el("div", "name", t("Skill router")));
     who.append(el("div", "sub wraps", lib.skillRouter
-      ? t("Each agent is given one skill, magpie-skills, that lists its skills. It reads a skill when a task fits it, so its prompt carries one description instead of every skill's. Restart an agent for it to read the change.")
-      : t("Give each agent one skill, magpie-skills, that lists its skills, in place of each one: its prompt carries one description instead of every skill's.")));
+      ? t("Each agent is given one skill, {name}, that lists its skills. It reads a skill when a task fits it, so its prompt carries one description instead of every skill's. Restart an agent for it to read the change.", { name })
+      : t("Give each agent one skill, {name}, that lists its skills, in place of each one: its prompt carries one description instead of every skill's.", { name })));
     // it lists the library's skills only: with none, say what brings them
     if (!lib.skills.length) who.append(el("div", "sub wraps lib-skillrouter-empty", t("It lists the library's skills. Import the agents' own skills below for it to list them.")));
     // the Skills tab's star, not a skill's page: the row is the tab's
     // switch, not one more skill (the owner, 11-23)
     row.append(glyph(GLYPH.skills), who, toggle(!!lib.skillRouter, t("Skill router"), (on) =>
       change("skills/router", { on }, on
-        ? t("The agents are given magpie-skills in place of their skills — restart them to use it")
+        ? t("The agents are given {name} in place of their skills — restart them to use it", { name })
         : t("The agents are given each skill again — restart them to use it"))));
     list.append(row);
     const out = [list];
@@ -9169,14 +9172,14 @@ magpie.plugin("library", (ctx) => {
       ["copies", "{agents} gets copies of its skills, so it keeps each skill of its own."],
       ["liveagent", "{agents} uses only the skills picked in its own list, so it keeps each skill of its own."],
       ["shared", "{agents} reads ~/.agents/skills, which other agents read too, so it keeps each skill of its own."],
-      ["taken", "A skill in the library is called magpie-skills, so {agents} keeps each skill of its own: give that skill another name for the router to be used."],
-      ["own", "{agents} has a skill called magpie-skills of its own, which magpie leaves as it is, so it keeps each skill of its own."],
+      ["taken", "A skill in the library is called {name}, so {agents} keeps each skill of its own: give that skill or the router another name for the router to be used."],
+      ["own", "{agents} has a skill called {name} of its own, which magpie leaves as it is, so it keeps each skill of its own: give the router another name under Advanced for it to be used."],
       ["none", "No skill of the library's is listed for {agents}: tick one for it, or list one kept out of the router."],
     ];
     for (const [k, text] of why) {
       const n = names(k);
       if (n) {
-        const p = el("p", "lib-aside lib-hub-why", t(text, { agents: n }));
+        const p = el("p", "lib-aside lib-hub-why", t(text, { agents: n, name }));
         p.dataset.why = k;
         out.push(p);
       }
@@ -9204,6 +9207,26 @@ magpie.plugin("library", (ctx) => {
       p.dataset.why = "unnamed";
       out.push(p);
     }
+    // what few change, folded under Advanced below the card: the one
+    // skill's name. Open while the user gave it one, or keeps it open.
+    const [more, adv] = advFold({ cls: "lib-routermore", open: routerMore || !!lib.skillRouterNamed, keep: (o) => { routerMore = o; }, inner: "list lib-list" });
+    const nr = el("div", "row lib-row lib-routername-row");
+    const nw = el("div", "who");
+    nw.append(el("div", "name", t("Name")));
+    const field = input(lib.skillRouterNamed ? name : "", "magpie-skills");
+    field.className = "lib-setname lib-routername";
+    field.setAttribute("aria-label", t("Skill router name"));
+    const was = field.value;
+    field.onchange = () => {
+      const v = field.value.trim();
+      if (v === was) return;
+      change("skills/router-name", { name: v }, t("The agents' router skill is called {name} now — restart them to use it", { name: v || "magpie-skills" }));
+    };
+    const keys = field.onkeydown;
+    field.onkeydown = (e) => { keys(e); if (e.key === "Enter") field.blur(); };
+    nr.append(nw, el("span", "grow"), field);
+    adv.append(nr);
+    out.push(more);
     return out;
   }
 

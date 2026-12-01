@@ -354,7 +354,7 @@ func ccCount(s *state, m *claudeContribution, at time.Time, model string, tokens
 
 // A later block can contain new tools even though its message usage repeats.
 func ccTool(s *state, m *claudeContribution, at time.Time, id, name, skill string) {
-	if skill == routerSkill {
+	if isRouterSkill(skill) {
 		skill = ""
 	}
 	if id == "" {

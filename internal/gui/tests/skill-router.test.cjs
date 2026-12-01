@@ -7,8 +7,12 @@
 // through the router", and the same button lists it again. An agent that
 // keeps its own skills is named under the row with why, and one whose
 // router description has no room for every name with how many are only in
-// its list. In every
-// language, both engines, wide and narrow: no sideways scroll.
+// its list. Under Advanced, below it, one field names the router's skill
+// in place of magpie-skills (skills/router-name, qingnianxiaozhe on X):
+// shut while the user gave it no name, its name in the row's words once
+// given, a name magpie refuses said and nothing redrawn, "" for the
+// default again. In every language, both engines, wide and narrow: no
+// sideways scroll.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -23,7 +27,7 @@ const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/mg";
 const fixture = (st) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
-  skillRouter: st.on,
+  skillRouter: st.on, skillRouterName: st.name || "magpie-skills", skillRouterNamed: !!st.name,
   agents: [
     { id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, ...(st.on ? { skillRouter: "on", routerUnnamed: 37 } : {}) },
     { id: "codex", name: "Codex", icon: "", skills: `${HOME}/.codex/skills`, ...(st.on ? { skillRouter: "on", routerUnnamed: 1 } : {}) },
@@ -61,6 +65,13 @@ function server(lang, st) {
       st.on = body.on;
       return json({ ...fixture(st), result: { changed: ["claude"] } });
     }
+    if (url.pathname === "/api/library/skills/router-name") {
+      const body = req.postDataJSON();
+      st.sent.push(["name", body]);
+      if (body.name === "pdf") return route.fulfill({ status: 400, json: { error: 'skill router name "pdf": a skill in the library is called that' } });
+      st.name = body.name;
+      return json({ ...fixture(st), result: { changed: ["claude", "codex", "opencode"] } });
+    }
     if (url.pathname === "/api/library/skills/router-direct") {
       const body = req.postDataJSON();
       st.sent.push(["direct", body]);
@@ -83,7 +94,7 @@ const sideways = (page) => page.evaluate(() => {
   const over = [];
   const w = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > w) over.push("page " + document.documentElement.scrollWidth);
-  for (const e of document.querySelectorAll("#view-library .lib-skillrouter, #view-library .lib-skillrouter .lib-switch, #view-library .lib-hub-why, #view-library .lib-direct, #view-library .lib-routedirect")) {
+  for (const e of document.querySelectorAll("#view-library .lib-skillrouter, #view-library .lib-skillrouter .lib-switch, #view-library .lib-hub-why, #view-library .lib-direct, #view-library .lib-routedirect, #view-library .lib-routermore, #view-library .lib-routername")) {
     const r = e.getBoundingClientRect();
     if (r.width && (r.right > w + 0.5 || r.left < -0.5)) over.push(e.className + " " + Math.round(r.left) + "–" + Math.round(r.right));
   }
@@ -160,6 +171,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await sw.getAttribute("aria-checked"), "false");
         assert.equal(await v.locator(".lib-routedirect").count(), 0);
         assert.equal(await v.locator(".lib-hub-why").count(), 0);
+        assert.equal(await v.locator(".lib-routermore").count(), 0, "off, no Advanced fold for the router");
+        assert.equal((await row.locator(".sub").first().textContent()).trim(), w("Give each agent one skill, {name}, that lists its skills, in place of each one: its prompt carries one description instead of every skill's.", { name: "magpie-skills" }));
         assert.deepEqual(await sideways(page), []);
         { const c = await crowded(page); assert.ok(c.n > 2, "the body is measured"); assert.deepEqual(c.out, [], "cards apart, off"); }
         await shot(page, `${engine}-${lang}-${width}-off`);
@@ -193,6 +206,44 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await sideways(page), []);
         { const c = await crowded(page); assert.ok(c.n > 2, "the body is measured"); assert.deepEqual(c.out, [], "cards apart, on"); }
         await shot(page, `${engine}-${lang}-${width}-on`);
+
+        // the router's name, under Advanced: shut while magpie's is used
+        const more = v.locator(".lib-routermore");
+        assert.equal(await more.count(), 1);
+        assert.equal(await more.evaluate((d) => d.open), false, "no name given: Advanced is shut");
+        assert.equal((await more.locator("summary").textContent()).trim(), w("Advanced"));
+        await press(more.locator("summary"));
+        const field = more.locator("input.lib-routername");
+        await field.waitFor();
+        assert.equal(await field.inputValue(), "");
+        assert.equal(await field.getAttribute("placeholder"), "magpie-skills");
+        assert.equal(await field.getAttribute("aria-label"), w("Skill router name"));
+        assert.equal((await more.locator(".lib-routername-row .name").textContent()).trim(), w("Name"));
+        assert.deepEqual(await sideways(page), []);
+        await field.fill("skills-hub");
+        await field.press("Enter");
+        await row.locator(".sub", { hasText: "skills-hub" }).waitFor();
+        assert.deepEqual(st.sent.shift(), ["name", { name: "skills-hub" }]);
+        assert.equal((await row.locator(".sub").first().textContent()).trim(), w("Each agent is given one skill, {name}, that lists its skills. It reads a skill when a task fits it, so its prompt carries one description instead of every skill's. Restart an agent for it to read the change.", { name: "skills-hub" }));
+        assert.equal((await page.locator("#status").textContent()).trim(), w("The agents' router skill is called {name} now — restart them to use it", { name: "skills-hub" }));
+        assert.equal(await v.locator(".lib-routermore").evaluate((d) => d.open), true, "a name given: Advanced is open");
+        assert.equal(await v.locator("input.lib-routername").inputValue(), "skills-hub");
+        assert.deepEqual(await sideways(page), []);
+        { const c = await crowded(page); assert.deepEqual(c.out, [], "cards apart, named"); }
+        await shot(page, `${engine}-${lang}-${width}-named`);
+        // a name magpie refuses: its reason said, the name as it was
+        await v.locator("input.lib-routername").fill("pdf");
+        await v.locator("input.lib-routername").press("Enter");
+        await page.locator("#status.err").waitFor();
+        assert.deepEqual(st.sent.shift(), ["name", { name: "pdf" }]);
+        assert.match(await page.locator("#status").textContent(), /a skill in the library is called that/);
+        assert.equal((await row.locator(".sub").first().textContent()).includes("skills-hub"), true);
+        // emptied: magpie-skills again
+        await v.locator("input.lib-routername").fill("");
+        await v.locator("input.lib-routername").press("Enter");
+        await row.locator(".sub", { hasText: "magpie-skills" }).waitFor();
+        assert.deepEqual(st.sent.shift(), ["name", { name: "" }]);
+        assert.equal(await v.locator("input.lib-routername").inputValue(), "");
 
         // pdf kept out of the router
         await press(pdf.locator(".lib-routedirect"));

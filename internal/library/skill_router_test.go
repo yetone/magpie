@@ -693,7 +693,7 @@ func TestRouterRulesLibraryFolder(t *testing.T) {
 		skill(t, skillDir(n), n, "Does "+n)
 	}
 	tg := &Target{Agent: &agent.Agent{ID: "claude"}, Skills: filepath.Join(h, ".claude", "skills"), Settings: filepath.Join(h, ".claude", "settings.json")}
-	got := routerRules(tg, map[string]bool{"a": true, "b": true})
+	got := routerRules(tg, RouterSkill, map[string]bool{"a": true, "b": true})
 	want := []string{
 		"Read(/" + claudePath(filepath.Join(realDir(tg.Skills), RouterSkill)) + "/**)",
 		"Read(/" + claudePath(realDir(skillsDir())) + "/**)",
@@ -702,7 +702,7 @@ func TestRouterRulesLibraryFolder(t *testing.T) {
 		t.Fatalf("%q, want %q", got, want)
 	}
 	tg.Agent.ID = "codex"
-	if got := routerRules(tg, map[string]bool{"a": true}); got != nil {
+	if got := routerRules(tg, RouterSkill, map[string]bool{"a": true}); got != nil {
 		t.Fatalf("codex: %q", got)
 	}
 	if got := claudePath(`C:\Users\a\.claude`); got != "/c/Users/a/.claude" && filepath.Separator == '\\' {

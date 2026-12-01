@@ -1,8 +1,9 @@
 package library
 
 // The skill router: with the Library's switch on (SkillRouter), an
-// agent's skills folder is given one skill of magpie's, magpie-skills, in
-// place of a link for each skill ticked for it. Its SKILL.md lists those
+// agent's skills folder is given one skill of magpie's, magpie-skills (or
+// the name the user gave it, routerName), in place of a link for each
+// skill ticked for it. Its SKILL.md lists those
 // skills, each with its description and the path of its own SKILL.md,
 // which the agent reads when a task matches one. An
 // agent then carries one skill's description in its prompt, not every
@@ -42,8 +43,8 @@ package library
 // Desktop (synced by syncDesktopSkills, never here), LiveAgent (which
 // uses only the skills picked in its own list), an agent whose folder is
 // ~/.agents/skills itself (read by many agents, each of which would find
-// a second router beside its own), and one whose folder has a
-// magpie-skills of the library's or the user's own.
+// a second router beside its own), and one whose folder has a skill by
+// the router's name of the library's or the user's own.
 
 import (
 	"crypto/sha256"
@@ -56,15 +57,119 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/tidwall/jsonc"
+	"github.com/yetone/magpie/internal/capre"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// RouterSkill is the name of the one skill the router gives an agent.
+// RouterSkill is the name of the one skill the router gives an agent,
+// unless the user gave it another (Library.SkillRouterName, routerName).
 const RouterSkill = "magpie-skills"
+
+// routerName is the name of the router's skill on this computer: the
+// user's own, or RouterSkill.
+func (l *Library) routerName() string {
+	if l.SkillRouterName != "" {
+		return l.SkillRouterName
+	}
+	return RouterSkill
+}
+
+// routerNameNow is the user's name for the router's skill as the library
+// was last read or saved here (noteRouterName), for the Sessions page to
+// know a call of it (sessions.RouterName) without reading library.json at
+// every call.
+var routerNameNow atomic.Pointer[string]
+
+func noteRouterName(l *Library) {
+	n := l.SkillRouterName
+	routerNameNow.Store(&n)
+}
+
+func init() {
+	sessions.RouterName = func() string {
+		if p := routerNameNow.Load(); p != nil {
+			return *p
+		}
+		l, err := readSaved()
+		if err != nil {
+			return "" // unknown: the default name alone, and read again next time
+		}
+		noteRouterName(l)
+		return l.SkillRouterName
+	}
+}
+
+// routerNameRe is a name every agent the router writes to takes for a
+// skill and its folder: the Agent Skills spec's (lowercase letters,
+// digits and single hyphens between them, at most 64), which Claude Code
+// and Codex check, narrower than a library skill's (nameRe).
+var routerNameRe = capre.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`, 64)
+
+// checkRouterName says why name can't be the router's skill: not a name
+// every agent takes, one Claude's skills refuse (anthropic, claude), a
+// folder name Windows refuses (con, nul, com1…), or one a skill has
+// already: the library's, or one in an agent's own folder (targets).
+func (l *Library) checkRouterName(name string, targets []*Target) error {
+	if !routerNameRe.MatchString(name) {
+		return fmt.Errorf("skill router name %q: use lowercase letters, digits and single hyphens between them, at most 64", name)
+	}
+	for _, w := range []string{"anthropic", "claude"} {
+		if strings.Contains(name, w) {
+			return fmt.Errorf("skill router name %q: a skill's name can't have %q in it", name, w)
+		}
+	}
+	if winReserved(name) {
+		return fmt.Errorf("skill router name %q: Windows can't make a folder by that name", name)
+	}
+	if l.skill(name) != nil {
+		return fmt.Errorf("skill router name %q: a skill in the library is called that", name)
+	}
+	for _, t := range targets {
+		if t.Skills == "" || t.Gone {
+			continue
+		}
+		p := filepath.Join(t.Skills, name)
+		if _, err := os.Lstat(p); err == nil && !routerEntry(p) {
+			return fmt.Errorf("skill router name %q: %s has a skill called that (%s)", name, t.Agent.Name, p)
+		}
+	}
+	return nil
+}
+
+// winReserved is whether Windows refuses a file or folder named name.
+func winReserved(name string) bool {
+	switch name {
+	case "con", "prn", "aux", "nul":
+		return true
+	}
+	return len(name) == 4 && (strings.HasPrefix(name, "com") || strings.HasPrefix(name, "lpt")) && name[3] >= '0' && name[3] <= '9'
+}
+
+// SetSkillRouterName names the router's skill: name, or "" for
+// RouterSkill. Every agent's entry is renamed at once: the sync takes out
+// magpie's entry by the old name and writes the new one.
+func SetSkillRouterName(name string) (*Result, error) {
+	name = strings.TrimSpace(name)
+	var targets []*Target
+	if name != "" {
+		targets = Targets()
+	}
+	return change(func(l *Library) error {
+		if name != "" {
+			if err := l.checkRouterName(name, targets); err != nil {
+				return err
+			}
+		}
+		l.SkillRouterName = name
+		return nil
+	})
+}
 
 // SkillDirect is Skill.Router for a skill the router leaves out: each
 // agent given it keeps its own link, as with the router off.
@@ -75,8 +180,8 @@ const (
 	routerCopies    = "copies"    // it is given copies, which a link can't list
 	routerLiveAgent = "liveagent" // it uses only the skills picked in its list
 	routerShared    = "shared"    // its folder is ~/.agents/skills, read by many
-	routerTaken     = "taken"     // the library has a skill called magpie-skills
-	routerOwn       = "own"       // its folder has a magpie-skills of its own
+	routerTaken     = "taken"     // the library has a skill by the router's name
+	routerOwn       = "own"       // its folder has a skill by that name of its own
 	routerNone      = "none"      // its folder takes it, but no skill is listed there
 )
 
@@ -104,7 +209,7 @@ func descLen(s string) int {
 }
 
 // SetSkillRouter turns the router on or off: on, each agent that can take
-// it is given magpie-skills in place of the links of the skills it lists;
+// it is given the router's skill in place of the links of the skills it lists;
 // off, their own links again.
 func SetSkillRouter(on bool) (*Result, error) {
 	return change(func(l *Library) error {
@@ -139,13 +244,22 @@ func routerDir(dir string) string {
 	return filepath.Join(routerRoot(), hex.EncodeToString(h[:6]))
 }
 
-// routerOurs is whether the entry at p is magpie's router entry.
+// routerOurs is whether the entry at p is magpie's: the router's entry or
+// a skill's stub (stubOf), by any name.
 func routerOurs(p string) bool {
 	to, ok := linkTarget(p)
 	if ok {
 		return within(filepath.Clean(to), routerRoot())
 	}
 	return false
+}
+
+// routerEntry is whether the entry at p is magpie's router entry, under
+// whatever name it was given: a link to a router folder (routerDir), not
+// to a stub in one of the stubs' folders (stubsDir).
+func routerEntry(p string) bool {
+	to, ok := linkTarget(p)
+	return ok && filepath.Dir(filepath.Clean(to)) == filepath.Clean(routerRoot())
 }
 
 // routerWhy is "" for an agent whose skills folder can take the router,
@@ -158,10 +272,10 @@ func (l *Library) routerWhy(t *Target, cp bool) string {
 		return routerLiveAgent
 	case realDir(t.Skills) == realDir(sharedSkillsDir()):
 		return routerShared
-	case l.skill(RouterSkill) != nil:
+	case l.skill(l.routerName()) != nil:
 		return routerTaken
 	}
-	p := filepath.Join(t.Skills, RouterSkill)
+	p := filepath.Join(t.Skills, l.routerName())
 	if _, err := os.Lstat(p); err == nil && !routerOurs(p) {
 		return routerOwn
 	}
@@ -207,20 +321,23 @@ func (l *Library) routedFor(t *Target, sharers []string, cp bool, inShared func(
 
 // placeRouter writes the router's folder for t's skills folder with the
 // skills routed, and its entry in the folder; with none routed, the entry
-// magpie made there goes, and its folder.
+// magpie made there goes, and its folder. An entry of magpie's by another
+// name (the router's before the user renamed it) goes either way.
 func (l *Library) placeRouter(t *Target, routed, slash map[string]bool, a *Applied, res *Result) {
 	id := t.Agent.ID
-	p := filepath.Join(t.Skills, RouterSkill)
+	name := l.routerName()
+	p := filepath.Join(t.Skills, name)
 	dir := routerDir(t.Skills)
+	dropOldEntries(t, name, res)
 	if len(routed) == 0 {
 		if !a.Router {
 			l.routerAllow(t, nil, a, res)
 			l.routerCommands(t, nil, a, res)
 			return
 		}
-		if routerOurs(p) {
+		if routerEntry(p) {
 			if err := unlink(p); err != nil {
-				res.fail(id, "skill:"+RouterSkill, err)
+				res.fail(id, "skill:"+name, err)
 				return
 			}
 			res.changed(id)
@@ -231,21 +348,21 @@ func (l *Library) placeRouter(t *Target, routed, slash map[string]bool, a *Appli
 		l.routerCommands(t, nil, a, res)
 		return
 	}
-	changed, at, unnamed, err := writeRouter(dir, t.Skills, routed)
+	changed, at, unnamed, err := writeRouter(dir, t.Skills, name, routed)
 	if err != nil {
-		res.fail(id, "skill:"+RouterSkill, err)
+		res.fail(id, "skill:"+name, err)
 		return
 	}
 	a.RouterUnnamed = unnamed
 	placeStubs(t, slash, at, res)
-	if !routerOurs(p) || realDir(p) != realDir(dir) {
+	if !routerEntry(p) || realDir(p) != realDir(dir) {
 		unlink(p) // magpie's, to an old folder: routerWhy left a user's alone
 		if err := os.MkdirAll(t.Skills, 0o755); err != nil {
-			res.fail(id, "skill:"+RouterSkill, err)
+			res.fail(id, "skill:"+name, err)
 			return
 		}
 		if err := dirLink(dir, p); err != nil {
-			res.fail(id, "skill:"+RouterSkill, err)
+			res.fail(id, "skill:"+name, err)
 			return
 		}
 		changed = true
@@ -254,8 +371,27 @@ func (l *Library) placeRouter(t *Target, routed, slash map[string]bool, a *Appli
 	if changed {
 		res.changed(id)
 	}
-	l.routerAllow(t, routerRules(t, routed), a, res)
+	l.routerAllow(t, routerRules(t, name, routed), a, res)
 	l.routerCommands(t, routed, a, res)
+}
+
+// dropOldEntries takes out of t's skills folder each router entry of
+// magpie's by another name than name: the one it had before the user
+// renamed the router. Only a link into magpie's router folders is taken
+// (routerEntry); a skill of the user's by the old name stays.
+func dropOldEntries(t *Target, name string, res *Result) {
+	es, _ := os.ReadDir(t.Skills)
+	for _, e := range es {
+		p := filepath.Join(t.Skills, e.Name())
+		if e.Name() == name || !routerEntry(p) {
+			continue
+		}
+		if err := unlink(p); err != nil {
+			res.fail(t.Agent.ID, "skill:"+e.Name(), err)
+			continue
+		}
+		res.changed(t.Agent.ID)
+	}
 }
 
 // routerRules are the rules that let Claude Code read a listed skill's
@@ -265,7 +401,7 @@ func (l *Library) placeRouter(t *Target, routed, slash map[string]bool, a *Appli
 // one rule is for the router's entry and one for the library's skills
 // folder; a skill whose folder is elsewhere gets its own. Other agents
 // have no such setting magpie writes: none.
-func routerRules(t *Target, routed map[string]bool) []string {
+func routerRules(t *Target, name string, routed map[string]bool) []string {
 	if t.Agent == nil || t.Agent.Plugin != "" || t.Settings == "" {
 		return nil
 	}
@@ -273,7 +409,7 @@ func routerRules(t *Target, routed map[string]bool) []string {
 		return nil
 	}
 	rule := func(dir string) string { return "Read(/" + claudePath(dir) + "/**)" }
-	out := []string{rule(filepath.Join(realDir(t.Skills), RouterSkill))}
+	out := []string{rule(filepath.Join(realDir(t.Skills), name))}
 	lib := realDir(skillsDir())
 	for _, n := range slices.Sorted(maps.Keys(routed)) {
 		r := rule(lib)
@@ -308,7 +444,7 @@ func (l *Library) routerAllow(t *Target, want []string, a *Applied, res *Result)
 	id := t.Agent.ID
 	path := t.Settings
 	fail := func(err error) {
-		res.fail(id, "skill:"+RouterSkill, fmt.Errorf("reading skills without asking: %w", err))
+		res.fail(id, "skill:"+l.routerName(), fmt.Errorf("reading skills without asking: %w", err))
 	}
 	if path == "" {
 		a.RouterRules = nil
@@ -364,10 +500,10 @@ func (l *Library) routerAllow(t *Target, want []string, a *Applied, res *Result)
 }
 
 // writeRouter writes the router's folder dir for the skills folder at
-// skills: a link under .skills to each skill routed, and the SKILL.md
-// that lists them. It reports whether anything there changed, and how many
+// skills, where its entry is called name: a link under .skills to each
+// skill routed, and the SKILL.md that lists them. It reports whether anything there changed, and how many
 // of the skills the description has no room to name (routerDesc).
-func writeRouter(dir, skills string, routed map[string]bool) (bool, map[string]string, int, error) {
+func writeRouter(dir, skills, name string, routed map[string]bool) (bool, map[string]string, int, error) {
 	names := slices.Sorted(func(yield func(string) bool) {
 		for n := range routed {
 			if !yield(n) {
@@ -405,7 +541,7 @@ func writeRouter(dir, skills string, routed map[string]bool) (bool, map[string]s
 				changed = true
 			}
 		}
-		at := filepath.Join(routedAt(dir, skills, n), "SKILL.md")
+		at := filepath.Join(routedAt(dir, skills, name, n), "SKILL.md")
 		m, _ := readMeta(skillDir(n))
 		list = append(list, entry{n, m.Description, at, hasCode(skillDir(n))})
 		ats[n] = at
@@ -413,7 +549,7 @@ func writeRouter(dir, skills string, routed map[string]bool) (bool, map[string]s
 	var b strings.Builder
 	desc, unnamed := routerDesc(names, func(i int) string { return list[i].desc })
 	q, _ := json.Marshal(desc)
-	fmt.Fprintf(&b, "---\nname: %s\ndescription: %s\n---\n\n", RouterSkill, q)
+	fmt.Fprintf(&b, "---\nname: %s\ndescription: %s\n---\n\n", name, q)
 	b.WriteString("# The user's skills\n\n")
 	b.WriteString("Each skill below is a folder of instructions, and often scripts or templates, for one kind of task. ")
 	b.WriteString("When a task matches a skill's description, read that skill's SKILL.md at the exact path given before you start (it is there, so don't search for it), and follow it. ")
@@ -445,11 +581,12 @@ func writeRouter(dir, skills string, routed map[string]bool) (bool, map[string]s
 }
 
 // routedAt is the folder of the routed skill n the router's SKILL.md
-// names: through the agent's own skills folder, where the router's folder
-// dir links to it, else the library's own.
-func routedAt(dir, skills, n string) string {
+// names: through the agent's own skills folder and the router's entry
+// there, name, where the router's folder dir links to it, else the
+// library's own.
+func routedAt(dir, skills, name, n string) string {
 	if to, ok := linkTarget(filepath.Join(dir, ".skills", n)); ok && filepath.Clean(to) == filepath.Clean(skillDir(n)) {
-		return filepath.Join(realDir(skills), RouterSkill, ".skills", n)
+		return filepath.Join(realDir(skills), name, ".skills", n)
 	}
 	return skillDir(n)
 }
@@ -493,7 +630,7 @@ func (l *Library) routerCommands(t *Target, routed map[string]bool, a *Applied, 
 			if taken[path] {
 				continue
 			}
-			at := routedAt(rdir, t.Skills, n)
+			at := routedAt(rdir, t.Skills, l.routerName(), n)
 			body := routerCommand(n, at)
 			if _, err := os.Lstat(path); err == nil && !had[path] {
 				// the user's own command by that name, unless it is what
@@ -662,12 +799,13 @@ func slashFor(t *Target, all []*Target, sharers []string, routed map[string]bool
 
 // stubsDir is the folder of the stubs for the skills folder dir, beside
 // the router's own (routerDir), so an agent that looks for skills in
-// every folder under magpie-skills finds none of them there.
+// every folder under the router's entry finds none of them there.
 func stubsDir(dir string) string { return routerDir(dir) + "-slash" }
 
 // stubOf is whether the entry at p is magpie's stub of a skill: a link
-// into the router's folders by another name than the router's.
-func stubOf(p string) bool { return filepath.Base(p) != RouterSkill && routerOurs(p) }
+// into the router's folders other than the router's entry, whatever the
+// router is called now or was before (routerEntry).
+func stubOf(p string) bool { return routerOurs(p) && !routerEntry(p) }
 
 // dropStubs takes out of t's folder each stub of magpie's that isn't to
 // stay (keep), and its folder. It runs before the folder's links are

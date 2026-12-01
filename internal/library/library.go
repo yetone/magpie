@@ -88,6 +88,10 @@ type Library struct {
 	// of a link of each (skill_router.go). This computer's own: Collect
 	// doesn't carry it
 	SkillRouter bool `json:"skillRouter,omitempty"`
+	// SkillRouterName is the name the user gave that one skill in place
+	// of magpie-skills (qingnianxiaozhe on X: skills-hub); "" for
+	// RouterSkill. This computer's own, as the switch is
+	SkillRouterName string `json:"skillRouterName,omitempty"`
 	// PluginsOffered are the plugins (plugin.Name) given a server of their
 	// tools, for one the user removed not to come back (plugin_tools.go)
 	PluginsOffered []string `json:"pluginsOffered,omitempty"`
@@ -212,8 +216,8 @@ type Applied struct {
 	// those it uses (LiveAgent's skills-settings.json, liveagent.go): one
 	// the user unpicked since stays unpicked
 	Picked []string `json:"picked,omitempty"`
-	// Router: magpie put the skill router's entry, magpie-skills, in the
-	// agent's skills folder
+	// Router: magpie put the skill router's entry, magpie-skills or the
+	// name the user gave it (routerName), in the agent's skills folder
 	Router bool `json:"router,omitempty"`
 	// RouterUnnamed is how many of the skills the router lists its
 	// description had no room to name (routerDesc): the agent finds them
@@ -290,6 +294,7 @@ func load() (*Library, error) {
 	l.strayPiBack()    // a project's Pi sources v0.1.4702 read as "package" and "extension" (project_shapes.go)
 	l.leaveUsersOut()  // a token typed as an address's user name (skill_from.go, #8178)
 	l.liftModels()     // a subagent's model its front matter named (subagent_import.go)
+	noteRouterName(l)  // the router's skill's name, for the Sessions page (skill_router.go)
 	return l, nil
 }
 
@@ -355,7 +360,11 @@ func (l *Library) save() error {
 	}
 	savedMu.Lock()
 	defer savedMu.Unlock()
-	return edit.WriteAtomic(path(), append(b, '\n'))
+	if err := edit.WriteAtomic(path(), append(b, '\n')); err != nil {
+		return err
+	}
+	noteRouterName(l)
+	return nil
 }
 
 func (l *Library) applied(agent string) *Applied {
