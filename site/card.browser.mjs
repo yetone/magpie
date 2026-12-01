@@ -427,7 +427,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       await page.goto(`${base}/c/${GH.id}`);
       await page.waitForSelector(".cc-card[data-ready]");
       await page.click(".cc-card");
-      await page.waitForTimeout(300);
+      // the fade's end, not a time: a busy machine runs it late
+      await page.waitForFunction(() => document.querySelector(".cc-card").classList.contains("cc-flipped") && !document.querySelector(".cc-back").getAnimations().length);
       const o = await page.$eval(".cc-back", (el) => [getComputedStyle(el).opacity, new DOMMatrix(getComputedStyle(el.parentNode).transform).m11]);
       assert.deepEqual(o, ["1", 1], "reduced motion turns the card rather than fading");
       await ctx.close();
