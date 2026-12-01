@@ -14,7 +14,9 @@ import (
 // OpenCode's magpie plugin fills magpie's provider from
 // /v1/models?format=opencode (opencode2 for OpenCode 2): {"models": [{id,
 // entry}]}, the agent package's entries in magpie's order, never cached,
-// and only the models of OpenCode's catalog the key asking may use.
+// and only the models of OpenCode's catalog the key asking may use; the
+// protocol the plugin's provider is on (api=) is handed to the agent
+// package, which writes the variants in its words.
 func TestOpenCodeModelsList(t *testing.T) {
 	setup(t, provider.Anthropic, &fake{})
 	for _, id := range []string{"ds", "other"} {
@@ -28,8 +30,10 @@ func TestOpenCodeModelsList(t *testing.T) {
 	was := OpenCodeModels
 	t.Cleanup(func() { OpenCodeModels = was })
 	var asked []bool
-	OpenCodeModels = func(two bool) []OpenCodeModel {
+	var apis []string
+	OpenCodeModels = func(two bool, api string) []OpenCodeModel {
 		asked = append(asked, two)
+		apis = append(apis, api)
 		return []OpenCodeModel{
 			{ID: "other/plain", Entry: map[string]any{"name": "Plain", "two": two}},
 			{ID: "ds/big", Entry: map[string]any{"name": "Big"}},
@@ -78,8 +82,11 @@ func TestOpenCodeModelsList(t *testing.T) {
 	if ids := get(OpenCode2Format, local); !slices.Equal(ids, []string{"other/plain", "ds/big"}) {
 		t.Fatalf("opencode2 lists %v", ids)
 	}
-	if !slices.Equal(asked, []bool{false, true}) {
-		t.Fatalf("asked for %v", asked)
+	if ids := get(OpenCode2Format+"&api=anthropic-messages", local); !slices.Equal(ids, []string{"other/plain", "ds/big"}) {
+		t.Fatalf("opencode2 on Messages lists %v", ids)
+	}
+	if !slices.Equal(asked, []bool{false, true, true}) || !slices.Equal(apis, []string{"", "", "anthropic-messages"}) {
+		t.Fatalf("asked for %v on %q", asked, apis)
 	}
 	if ids := get(OpenCodeFormat, secrets[0]); !slices.Equal(ids, []string{"ds/big"}) {
 		t.Fatalf("a key held to ds/* is told of %v", ids)

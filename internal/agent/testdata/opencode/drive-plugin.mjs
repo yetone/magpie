@@ -1,6 +1,7 @@
 // Runs magpie's OpenCode plugin (argv[2]) as OpenCode would, mode argv[3]:
 // v1-up, v1-down (OpenCode 1's config hook), v2-up, v2-down (OpenCode 2's
-// model transform), with the gateway answering MAGPIE_SERVED or down.
+// model transform), with the gateway answering MAGPIE_SERVED or down: a
+// format's list, or format@api's for a plugin on a protocol.
 // Prints magpie's provider's models.
 import { pathToFileURL } from "node:url"
 
@@ -8,7 +9,9 @@ const [, , plugin, mode] = process.argv
 const served = JSON.parse(process.env.MAGPIE_SERVED || "{}")
 globalThis.fetch = async (url, opts) => {
   if (mode.endsWith("-down")) throw new Error("connection refused")
-  const format = new URL(url).searchParams.get("format")
+  const q = new URL(url).searchParams
+  // a list for a protocol is served under format@api
+  const format = q.get("format") + (q.has("api") ? "@" + q.get("api") : "")
   if (!opts?.headers?.authorization?.startsWith("Bearer ")) return { ok: false, status: 401 }
   return { ok: true, json: async () => served[format] }
 }

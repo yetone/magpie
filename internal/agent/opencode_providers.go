@@ -178,8 +178,8 @@ func openCodeNativeKept(path string, block func() any) func() any {
 }
 
 // openCodeOwnVariant is the id of a variant under providers, and whether
-// it is magpie's: it says what magpie's of that name says (openCodeVariant)
-// and nothing else, its options split as OpenCode 2 splits them or all in
+// it is magpie's: it says what magpie's of that name says (openCodeVariant,
+// or on Messages openCodeMessagesOwn) and nothing else, its options split as OpenCode 2 splits them or all in
 // settings, as OpenChamber writes a variant it carries over from provider
 // (config-v2.js, toModelVariants).
 func openCodeOwnVariant(raw json.RawMessage) (string, bool) {
@@ -209,7 +209,7 @@ func openCodeOwnVariant(raw json.RawMessage) (string, bool) {
 		}
 	}
 	b, err := json.Marshal(opts)
-	return id, err == nil && id != "" && sameJSON(string(b), openCodeVariant(id))
+	return id, err == nil && id != "" && (sameJSON(string(b), openCodeVariant(id)) || openCodeMessagesOwn(id, opts))
 }
 
 // syncOpenCodeNative brings magpie's provider under providers in the

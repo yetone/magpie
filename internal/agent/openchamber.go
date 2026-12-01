@@ -164,7 +164,9 @@ func openChamber(home, cfg string) *Agent {
 	oc := opencode(home, cfg)
 	ocPath := oc.Path
 	auth := filepath.Join(home, ".local", "share", "opencode", "auth.json")
-	block := func() any { return magpieProviderJSONFor("opencode", "opencode") }
+	// on the protocol picked in OpenCode's row, as OpenCode's own Sync
+	// writes it (opencode_protocol.go)
+	block := openCodeBlockAt(here(home), "opencode")
 	// the OpenCode config as the OpenCode on PATH reads it, which writes
 	// it in OpenCode 2's words for an OpenCode 2 (ocFile), as OpenCode's
 	// own Sync does: the two never write it in each other's

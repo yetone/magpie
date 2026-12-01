@@ -22,7 +22,9 @@ const merge = (base, over) => {
 const fetchList = async (baseURL, apiKey, format) => {
   if (typeof baseURL !== "string" || !baseURL) return null
   try {
-    const res = await fetch(baseURL.replace(/\/+$/, "") + "/models?format=" + format, {
+    // the variants of the protocol magpie's provider is on
+    const api = M.api ? "&api=" + encodeURIComponent(M.api) : ""
+    const res = await fetch(baseURL.replace(/\/+$/, "") + "/models?format=" + format + api, {
       headers: apiKey ? { authorization: "Bearer " + apiKey } : {},
       signal: AbortSignal.timeout(3000),
     })

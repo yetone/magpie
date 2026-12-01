@@ -26,17 +26,21 @@ type OpenCodeModel struct {
 }
 
 // OpenCodeModels is magpie's models for OpenCode, in OpenCode 2's words
-// when two; set by the agent package, which writes OpenCode's config.
-var OpenCodeModels func(two bool) []OpenCodeModel
+// when two, their variants for the protocol api (the provider's in
+// OpenCode's config, "" for Chat Completions); set by the agent package,
+// which writes OpenCode's config.
+var OpenCodeModels func(two bool, api string) []OpenCodeModel
 
 // openCodeModels answers /v1/models?format=opencode and =opencode2:
 // {"models": [{"id", "entry"}]}, a list so the order stays magpie's (a
 // JSON object's integer-like keys come first in JavaScript). Only the
-// models of OpenCode's catalog the key asking may use (keyListed).
+// models of OpenCode's catalog the key asking may use (keyListed). api
+// is the protocol the plugin's provider is on, its variants in that
+// protocol's words.
 func openCodeModels(w http.ResponseWriter, r *http.Request, two bool) {
 	list := []OpenCodeModel{}
 	if OpenCodeModels != nil {
-		list = OpenCodeModels(two)
+		list = OpenCodeModels(two, r.URL.Query().Get("api"))
 	}
 	shown, _ := provider.CatalogFor("opencode")
 	may := map[string]bool{}

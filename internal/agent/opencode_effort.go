@@ -54,21 +54,26 @@ func openCodeEffortKey(path, agent string) string {
 	return "opencode-effort:" + path + ":" + agent
 }
 
-// openCodeOffered are the variants OpenCode has for model v, one of
-// magpie's as the config at path names it (v1 the gateway as the agent
-// reaches it), from the catalog id's list; levels leaves the fast ones out.
-// nil when v is not one of magpie's.
-func openCodeOffered(id, path, v1, v string, levels bool) []string {
+// openCodeOffered are the variants OpenCode at a place has for model v,
+// one of magpie's as the config at path names it, from the catalog id's
+// list, on the protocol picked (opencode_protocol.go); levels leaves the
+// fast ones out. nil when v is not one of magpie's.
+func openCodeOffered(at place, id, path, v string, levels bool) []string {
 	p, ref, ok := strings.Cut(v, "/")
-	if !ok || p == "" || p != magpieID && ownGatewayProvider(path, ref, v1) != p {
+	if !ok || p == "" || p != magpieID && ownGatewayProvider(path, ref, at.v1()) != p {
 		return nil
+	}
+	api := ""
+	if id == "opencode" {
+		api = openCodeProtocol(at)
 	}
 	for _, m := range sharedModels(id) {
 		if m.ID != ref {
 			continue
 		}
+		m.CodexFast = m.CodexFast && !levels
 		var out []string
-		for _, p := range openCodeVariants(m.Efforts, m.CodexFast && !levels) {
+		for _, p := range openCodeModelVariants(m, api) {
 			out = append(out, p.k)
 		}
 		return out
