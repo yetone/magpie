@@ -2483,6 +2483,21 @@ again as the reply begins (`relay`'s `begin`), once the turn's own
 `rate_limit_event` is in. A run on Claude Code's own home that has moved to
 another account says nothing (`ClaudeCodeMovedOff`), as its event isn't
 kept either.
+Each window also gets its `anthropic-ratelimit-unified-<window>-status`
+(`allowed`, `allowed_warning` or `rejected`) when Claude Code told one
+for it (gakiclin1 on X): the window's own in the event's
+`unifiedWindows` (Claude Code reads it from the reply's `-5h-status`,
+`-7d-status` headers; the tap does the same in the interactive mode), or
+the event's `status` on the window its `rateLimitType` names, Anthropic's
+representative claim, when that window tells none of its own
+(`claudeLimits`). It is kept beside the share and reset it came with and
+said only while the window kept is that one (`claudeStatusTold`): a later
+reading of the window without a status, a `/usage` read of another share,
+or a renewal leaves it off, and the second `limitHeaders` takes back one
+the first set. Any other value is dropped (`ClaudeLimitStatus`), as
+Claude Code drops it. The unified `-status`, `-representative-claim` and
+the overage headers aren't said on a reply that succeeded (#7405 is about
+the 429's).
 An event names only some windows (often `five_hour` alone): the rest
 stand as last kept, after a restart as `quotas.json` kept them, when
 they haven't renewed since (`keptClaudeWindows`; ifccod7391564 on X: the

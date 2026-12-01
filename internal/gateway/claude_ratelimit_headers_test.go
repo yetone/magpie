@@ -111,7 +111,7 @@ func TestClaudeAllowanceHeadersThroughTheGateway(t *testing.T) {
 	testenv.Program(t, filepath.Join(dir, "claude"), `#!/bin/sh
 if [ "$1" = auth ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"hud@example.com","subscriptionType":"pro"}'; exit 0; fi
 while read -r line; do
-  echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.63,"resetsAt":`+five+`},"seven_day":{"utilization":0.08,"resetsAt":`+week+`}}}}'
+  echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.63,"resetsAt":`+five+`,"status":"allowed_warning"},"seven_day":{"utilization":0.08,"resetsAt":`+week+`}}}}'
   echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
   echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"pong"}}}'
   echo '{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}}'
@@ -140,6 +140,7 @@ done
 		for k, v := range map[string]string{
 			"anthropic-ratelimit-unified-5h-utilization": "0.63",
 			"anthropic-ratelimit-unified-5h-reset":       five,
+			"anthropic-ratelimit-unified-5h-status":      "allowed_warning",
 			"anthropic-ratelimit-unified-7d-utilization": "0.08",
 			"anthropic-ratelimit-unified-7d-reset":       week,
 		} {

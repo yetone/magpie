@@ -3084,6 +3084,14 @@ func (h *holdWriter) note(k, v string) {
 	h.notes.Set(k, v)
 }
 
+// unnote takes back a header note set, for a value no longer known.
+func (h *holdWriter) unnote(k string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.header.Del(k)
+	h.notes.Del(k)
+}
+
 func (h *holdWriter) WriteHeader(code int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

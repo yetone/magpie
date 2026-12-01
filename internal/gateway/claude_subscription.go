@@ -5333,11 +5333,17 @@ type cliUsage struct {
 
 // claudeLimits are the allowance windows a rate_limit_event's info tells:
 // each of its unifiedWindows, and the one it is about, when that says how
-// much is used or that it turned the request away.
+// much is used or that it turned the request away. A window's status is
+// its own (Claude Code tells a unified window's from its
+// anthropic-ratelimit-unified-<window>-status header); the window the info
+// is about (rateLimitType, Anthropic's representative claim) has the
+// info's status when it tells none of its own, as that status is the
+// claim's.
 func claudeLimits(raw json.RawMessage) []provider.ClaudeLimit {
 	type window struct {
 		Utilization float64 `json:"utilization"`
 		ResetsAt    int64   `json:"resetsAt"`
+		Status      string  `json:"status"`
 	}
 	var info struct {
 		Status         string            `json:"status"`
@@ -5351,14 +5357,19 @@ func claudeLimits(raw json.RawMessage) []provider.ClaudeLimit {
 	}
 	var out []provider.ClaudeLimit
 	for kind, w := range info.UnifiedWindows {
-		out = append(out, provider.ClaudeLimit{Kind: kind, Used: w.Utilization, ResetsAt: w.ResetsAt})
+		st := provider.ClaudeLimitStatus(w.Status)
+		if st == "" && kind == info.RateLimitType {
+			st = provider.ClaudeLimitStatus(info.Status)
+		}
+		out = append(out, provider.ClaudeLimit{Kind: kind, Used: w.Utilization, ResetsAt: w.ResetsAt, Status: st})
 	}
 	if _, told := info.UnifiedWindows[info.RateLimitType]; !told && info.RateLimitType != "" {
+		st := provider.ClaudeLimitStatus(info.Status)
 		switch {
 		case info.Utilization != nil:
-			out = append(out, provider.ClaudeLimit{Kind: info.RateLimitType, Used: *info.Utilization, ResetsAt: info.ResetsAt})
+			out = append(out, provider.ClaudeLimit{Kind: info.RateLimitType, Used: *info.Utilization, ResetsAt: info.ResetsAt, Status: st})
 		case info.Status == "rejected":
-			out = append(out, provider.ClaudeLimit{Kind: info.RateLimitType, Used: 1, ResetsAt: info.ResetsAt})
+			out = append(out, provider.ClaudeLimit{Kind: info.RateLimitType, Used: 1, ResetsAt: info.ResetsAt, Status: st})
 		}
 	}
 	return out
@@ -7548,7 +7559,10 @@ func (s *Server) serveClaudeSubscription(w http.ResponseWriter, r *http.Request,
 // anthropic-ratelimit-unified-* headers, which a Claude Code signed in to
 // claude.ai reads into its status line's rate_limits (claude-hud's 5-hour
 // and weekly figures, #1257). Its run tells them in its rate_limit_event,
-// not as headers, so they are said again from what magpie keeps.
+// not as headers, so they are said again from what magpie keeps: each
+// window's share and reset, and its status (allowed, allowed_warning,
+// rejected) when Claude Code told it of that window as kept (gakiclin1 on
+// X); a status not known is left off, one said earlier on this reply too.
 func limitHeaders(w http.ResponseWriter, owner string) {
 	user, own := ownerAccount(owner)
 	if user == "" || own && provider.ClaudeCodeMovedOff(user) {
@@ -7561,10 +7575,22 @@ func limitHeaders(w http.ResponseWriter, owner string) {
 			w.Header().Set(k, v)
 		}
 	}
+	unset := func(k string) {
+		if hw, ok := w.(*holdWriter); ok {
+			hw.unnote(k)
+		} else {
+			w.Header().Del(k)
+		}
+	}
 	for _, l := range provider.KeptClaudeLimits(user) {
 		if win, ok := ratelimitWindows[l.Kind]; ok {
 			set("anthropic-ratelimit-unified-"+win+"-utilization", strconv.FormatFloat(l.Used, 'f', -1, 64))
 			set("anthropic-ratelimit-unified-"+win+"-reset", strconv.FormatInt(l.ResetsAt, 10))
+			if l.Status != "" {
+				set("anthropic-ratelimit-unified-"+win+"-status", l.Status)
+			} else {
+				unset("anthropic-ratelimit-unified-" + win + "-status")
+			}
 		}
 	}
 }

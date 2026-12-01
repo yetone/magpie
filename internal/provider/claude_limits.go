@@ -14,11 +14,35 @@ import (
 // ClaudeLimit is one allowance window as Claude Code tells it: its kind
 // (five_hour, seven_day, seven_day_opus, seven_day_sonnet,
 // seven_day_overage_included), the share used,
-// 0–1, and when it renews, in Unix seconds (0 when not said).
+// 0–1, when it renews, in Unix seconds (0 when not said), and its status
+// as Anthropic says it in anthropic-ratelimit-unified-<window>-status
+// ("allowed", "allowed_warning" or "rejected"; "" when not said).
 type ClaudeLimit struct {
 	Kind     string
 	Used     float64
 	ResetsAt int64
+	Status   string
+}
+
+// ClaudeLimitStatus is s when it is a status Anthropic gives a window
+// (allowed, allowed_warning, rejected), "" for anything else: Claude Code
+// takes no other (its rate_limit_info's schema).
+func ClaudeLimitStatus(s string) string {
+	switch s = strings.TrimSpace(s); s {
+	case "allowed", "allowed_warning", "rejected":
+		return s
+	}
+	return ""
+}
+
+// claudeStatusTold is a window's status as Claude Code told it, with the
+// share and reset it was told beside: it stands only while the window kept
+// is that one, as told, so a later reading (another reply, /usage) or a
+// renewal leaves it unknown, never stale.
+type claudeStatusTold struct {
+	status   string
+	used     float64 // as kept: QuotaWindow.Used, 0–100
+	resetsAt int64
 }
 
 // claudeKinds are the windows Claude Code names, as the usage endpoint's
@@ -109,6 +133,7 @@ const claudeHeard = time.Hour
 // lost to an answer that didn't name it (ifccod7391564 on X).
 func NoteClaudeLimits(user string, ls []ClaudeLimit) {
 	var heard []QuotaWindow
+	said := map[string]claudeStatusTold{}
 	for _, l := range ls {
 		i := slices.IndexFunc(claudeKinds, func(k struct {
 			kind, name, model string
@@ -126,6 +151,9 @@ func NoteClaudeLimits(user string, ls []ClaudeLimit) {
 			w.ResetsAt = &t
 		}
 		heard = append(heard, w)
+		if st := ClaudeLimitStatus(l.Status); st != "" && l.ResetsAt > 0 {
+			said[l.Kind] = claudeStatusTold{status: st, used: w.Used, resetsAt: l.ResetsAt}
+		}
 	}
 	if len(heard) == 0 {
 		return
@@ -150,6 +178,14 @@ func NoteClaudeLimits(user string, ls []ClaudeLimit) {
 	}
 	ws = append(ws, heard...)
 	slices.SortStableFunc(ws, func(a, b QuotaWindow) int { return claudeKindOrder(a) - claudeKindOrder(b) })
+	// a window told again without its status has none known now; the
+	// map is new, as a copy of e read outside the lock may hold the old
+	for kind, st := range e.statuses {
+		if !slices.ContainsFunc(ls, func(l ClaudeLimit) bool { return l.Kind == kind }) {
+			said[kind] = st
+		}
+	}
+	e.statuses = said
 	e.ws, e.at, e.heard = ws, time.Now(), time.Now()
 	e.heardSeq = quotaReadSequence.Add(1) // after every reading started before it, as the cards order them
 	e.err = nil                           // a new observation supersedes the failed reading
@@ -161,7 +197,9 @@ func NoteClaudeLimits(user string, ls []ClaudeLimit) {
 // KeptClaudeLimits is what is kept of user's allowance as of now, in the
 // windows Claude Code names (ClaudeLimit's kinds), each that says when it
 // renews: what Claude Code last said as it answered, or its /usage read.
-// Nil when nothing is kept.
+// A window's Status is what Claude Code last said of it, while the window
+// kept is the one it said it of (claudeStatusTold); "" otherwise. Nil when
+// nothing is kept.
 func KeptClaudeLimits(user string) []ClaudeLimit {
 	claudeUsage.Lock()
 	e, ok := claudeUsage.m[strings.ToLower(user)]
@@ -176,7 +214,11 @@ func KeptClaudeLimits(user string) []ClaudeLimit {
 		}
 		for _, k := range claudeKinds {
 			if k.name == w.Name {
-				out = append(out, ClaudeLimit{Kind: k.kind, Used: w.Used / 100, ResetsAt: w.ResetsAt.Unix()})
+				l := ClaudeLimit{Kind: k.kind, Used: w.Used / 100, ResetsAt: w.ResetsAt.Unix()}
+				if st, ok := e.statuses[k.kind]; ok && st.used == w.Used && st.resetsAt == l.ResetsAt {
+					l.Status = st.status
+				}
+				out = append(out, l)
 				break
 			}
 		}

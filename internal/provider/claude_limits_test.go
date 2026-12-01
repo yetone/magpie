@@ -110,3 +110,78 @@ func TestNoteClaudeLimitsKeepsTheWeekOnDisk(t *testing.T) {
 		t.Fatalf("a renewed week came back: %+v", ls)
 	}
 }
+
+// gakiclin1 on X: a reply said each window's share and reset, not its
+// status. The status Claude Code told of a window is kept with it, and
+// stands only while the window kept is the one it was told of: told again
+// without one, read otherwise, or renewed, it is unknown.
+func TestKeptClaudeLimitsSayEachWindowsStatus(t *testing.T) {
+	reset := func() { claudeUsage.Lock(); claudeUsage.m = nil; claudeUsage.Unlock() }
+	reset()
+	t.Cleanup(reset)
+	five := time.Now().Add(2 * time.Hour).Truncate(time.Second).Unix()
+	week := time.Now().Add(3 * 24 * time.Hour).Truncate(time.Second).Unix()
+	status := func() map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		for _, l := range KeptClaudeLimits("st@example.com") {
+			out[l.Kind] = l.Status
+		}
+		return out
+	}
+	want := func(got, want map[string]string) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("status %v, want %v", got, want)
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Fatalf("status %v, want %v", got, want)
+			}
+		}
+	}
+
+	NoteClaudeLimits("st@example.com", []ClaudeLimit{
+		{Kind: "five_hour", Used: 0.81, ResetsAt: five, Status: "allowed_warning"},
+		{Kind: "seven_day", Used: 0.07, ResetsAt: week, Status: "allowed"},
+	})
+	want(status(), map[string]string{"five_hour": "allowed_warning", "seven_day": "allowed"})
+
+	// a telling of the 5-hour window alone leaves the week's as it was;
+	// one that says no status, or one Claude Code takes none of, has none
+	NoteClaudeLimits("st@example.com", []ClaudeLimit{{Kind: "five_hour", Used: 0.83, ResetsAt: five}})
+	want(status(), map[string]string{"five_hour": "", "seven_day": "allowed"})
+	NoteClaudeLimits("st@example.com", []ClaudeLimit{{Kind: "five_hour", Used: 0.84, ResetsAt: five, Status: "maybe"}})
+	want(status(), map[string]string{"five_hour": "", "seven_day": "allowed"})
+	NoteClaudeLimits("st@example.com", []ClaudeLimit{{Kind: "five_hour", Used: 1, ResetsAt: five, Status: "rejected"}})
+	want(status(), map[string]string{"five_hour": "rejected", "seven_day": "allowed"})
+
+	// a window read otherwise since (/usage) says no status told of another
+	claudeUsage.Lock()
+	e := claudeUsage.m["st@example.com"]
+	ws := append([]QuotaWindow(nil), e.ws...)
+	for i := range ws {
+		if ws[i].Name == "7 days" {
+			ws[i].Used = 9
+		}
+	}
+	e.ws = ws
+	claudeUsage.m["st@example.com"] = e
+	claudeUsage.Unlock()
+	want(status(), map[string]string{"five_hour": "rejected", "seven_day": ""})
+
+	// a window that has renewed says nothing, its status least of all
+	claudeUsage.Lock()
+	e = claudeUsage.m["st@example.com"]
+	ws = append([]QuotaWindow(nil), e.ws...)
+	gone := time.Now().Add(-time.Minute)
+	for i := range ws {
+		if ws[i].Name == "5 hours" {
+			ws[i].ResetsAt = &gone
+		}
+	}
+	e.ws = ws
+	claudeUsage.m["st@example.com"] = e
+	claudeUsage.Unlock()
+	want(status(), map[string]string{"seven_day": ""})
+}

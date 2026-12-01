@@ -325,7 +325,9 @@ var limitWindows = []struct{ kind, window string }{
 
 // rateLimitInfo is a reply's allowance, from its headers, as -p tells it
 // in a rate_limit_event's rate_limit_info: each window that says both its
-// share used and when it renews. Nil when none does.
+// share used and when it renews, with its status when it says one Claude
+// Code takes (anthropic-ratelimit-unified-<window>-status). Nil when none
+// does.
 func rateLimitInfo(h map[string]string) json.RawMessage {
 	num := func(name string) (float64, bool) {
 		v := strings.TrimSpace(h["anthropic-ratelimit-unified-"+name])
@@ -337,7 +339,12 @@ func rateLimitInfo(h map[string]string) json.RawMessage {
 		used, ok := num(w.window + "-utilization")
 		reset, ok2 := num(w.window + "-reset")
 		if ok && ok2 {
-			ws[w.kind] = map[string]any{"utilization": used, "resetsAt": int64(math.Round(reset))}
+			win := map[string]any{"utilization": used, "resetsAt": int64(math.Round(reset))}
+			switch st := strings.TrimSpace(h["anthropic-ratelimit-unified-"+w.window+"-status"]); st {
+			case "allowed", "allowed_warning", "rejected": // the ones Claude Code takes
+				win["status"] = st
+			}
+			ws[w.kind] = win
 		}
 	}
 	if len(ws) == 0 {
