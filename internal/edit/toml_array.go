@@ -8,7 +8,8 @@ import (
 )
 
 // SetTOMLArrayTable replaces one named array entry and its child tables, or
-// appends it. block is a complete array-table declaration, including its header.
+// adds it at the end of the file, before another tool's block there (see
+// tomlTail). block is a complete array-table declaration, its header included.
 // Duplicate matches, invalid input and replacements for another entry are errors.
 func SetTOMLArrayTable(path, name, key, value, block string) error {
 	return editTOMLArrayTable(path, name, key, value, block)
@@ -64,18 +65,19 @@ func editTOMLArrayTable(path, name, key, value, block string) error {
 		if block == "" {
 			return nil
 		}
-		out := trimBlank(lines)
-		if len(out) > 0 {
-			out = append(out, "")
-		}
-		out = append(out, replacement...)
-		return writeTOML(path, out)
+		// before another tool's block at the end, as a table goes
+		return writeTOML(path, tomlInsert(lines, tomlTail(lines, doc, nil), replacement))
 	}
 	var out []string
 	at := 0
 	for i, span := range spans {
 		out = append(out, lines[at:span.from]...)
 		if i == 0 {
+			if block == "" {
+				// the blank lines before it went with it, or one before
+				// another tool's block would be doubled
+				out = trimBlank(out)
+			}
 			out = append(out, replacement...)
 		}
 		at = span.to
@@ -86,7 +88,8 @@ func editTOMLArrayTable(path, name, key, value, block string) error {
 
 // SetTOMLArrayTables replaces every entry of the array table name whose key
 // is value, with its child tables, by blocks: where the first of them was,
-// else at the end of the file. Entries with another value stay as they are,
+// else at the end of the file, before another tool's block there (see
+// tomlTail). Entries with another value stay as they are,
 // and no blocks removes the matching ones. Each block is one complete entry,
 // its header included, with key = value; anything else in one is an error.
 func SetTOMLArrayTables(path, name, key, value string, blocks []string) error {
@@ -137,12 +140,8 @@ func SetTOMLArrayTables(path, name, key, value string, blocks []string) error {
 		if len(replacement) == 0 {
 			return nil
 		}
-		out := trimBlank(lines)
-		if len(out) > 0 {
-			out = append(out, "")
-		}
-		out = append(out, replacement...)
-		return writeTOML(path, append(out, ""))
+		// before another tool's block at the end, as a table goes
+		return writeTOML(path, tomlInsert(lines, tomlTail(lines, doc, nil), replacement))
 	}
 	var out []string
 	at := 0

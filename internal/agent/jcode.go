@@ -212,6 +212,12 @@ func jcodeAt(at place) *Agent {
 	// left as they are, with model, if given, the profile's default; it
 	// writes nothing when the file has it all already
 	wire := func(model string) error {
+		// magpie's profile, and the [provider] it adds, which a magpie
+		// before 0.1.5239 left after another tool's block at the end
+		// (moshi-hook's "managed jcode hooks"), before it, once
+		if err := edit.LiftTOMLTables(path, []string{"provider", jcodeProfile}, []string{jcodeProfile + "."}); err != nil {
+			return err
+		}
 		c, err := jcodeRead(path)
 		if err != nil {
 			return err

@@ -1,0 +1,8 @@
+# moshi-hook: managed jcode hooks - begin
+[hooks]
+# Moshi status/notification hooks (moshi-hook install --target jcode).
+session_start = "'/Users/x/.local/bin/moshi-hook' jcode-hook"
+turn_start = "'/Users/x/.local/bin/moshi-hook' jcode-hook"
+turn_end = "'/Users/x/.local/bin/moshi-hook' jcode-hook"
+session_end = "'/Users/x/.local/bin/moshi-hook' jcode-hook"
+# moshi-hook: managed jcode hooks - end
