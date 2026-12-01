@@ -795,6 +795,12 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 			m := pl.order[0]
 			a.Main = &m
 		}
+	case pl.order[at].Rest != nil:
+		// before "reserve": a kept account that rests is made a reserve
+		// for it (keepAtOnce), and the conversation it answered, going
+		// to the reserve now, read "reserve", as if the reserve kept it
+		// (NiroD721 on X)
+		a.Why = "resting"
 	case at < len(pl.order) && pl.order[at].Reserve > 0:
 		// held back, its provider's accounts at once taken by those
 		// before it (keepAtOnce): asked when they all failed, it keeps no
@@ -802,8 +808,6 @@ func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http
 		// (01huadalang on Discord: a third ZCode account in use at once
 		// had the address banned). Strict, the user's own, keeps it
 		a.Why = "reserve"
-	case pl.order[at].Rest != nil:
-		a.Why = "resting"
 	case lastBehind(pl.order, at):
 		// a Codex account gone onto its credits, which the user set to
 		// spend only after everything else (creditsLast): whatever it

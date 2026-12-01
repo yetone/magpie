@@ -955,7 +955,9 @@ type Rest struct {
 	// or is rate limited again as soon as it is back), "restricted" (the
 	// vendor restricted the account: two hours, or until lifted by hand),
 	// "off" (no rest: its provider is set not to rest after an unknown
-	// failure, provider.RestCapOff), "suspended" (an Azure key that
+	// failure, provider.RestCapOff), "once" (no rest: an account a
+	// provider keeps at once failed a 5xx the first time in a row, its
+	// failure counted; keepAtOnce), "suspended" (an Azure key that
 	// answered before refused 401: a day, or until its probe answers).
 	By       string `json:"by"`
 	Failures int    `json:"failures,omitempty"` // in a row, for a backoff
@@ -2024,6 +2026,26 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 			// 71% left with it). A window of the whole account full
 			// rests the account, as before
 			windowModel = c.pooled(now)
+		}
+		if r.By == "backoff" && status >= http.StatusInternalServerError && c.reserve == 0 && c.p.AtOnce() > 0 {
+			// one of the accounts a provider keeps at once (keepAtOnce)
+			// failed with a 5xx that says nothing of it, as a gateway
+			// page between the vendor and its servers does: once is
+			// counted and not rested. A rest hands its seat to a reserve
+			// for the whole rest, and every request, the conversations
+			// on it, new ones and its subagents went to the reserve and
+			// spent its allowance (NiroD721 on X: one 502 on a Codex
+			// subagent's request, accounts at once 1). The request goes
+			// on to the reserve all the same; the next one asks it
+			// first, and a second failure in a row rests it from a
+			// minute, as the ladder does
+			if n == 1 {
+				// Key, for unforbid to take the count back when an alike
+				// failure on a mate says the request was at fault
+				r.By, r.Until, r.Failures, r.Key = "once", now, n, c.restKey()
+				return r
+			}
+			d = min(fallbackCooldown<<min(n-2, 10), c.p.RestCapOr(longestRetry))
 		}
 	}
 	// an account is kept by the agent its usage is asked of: a plugin's
