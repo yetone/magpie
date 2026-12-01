@@ -14,7 +14,7 @@ import (
 func init() {
 	movers["factory"] = &mover{
 		pkg:    "@magpie-community/opencode-factory-auth",
-		min:    "0.1.63", // 0.1.63: omp's opening ("You are omp's trusted coding assistant.") and its subagent sentence ("You are operating on a piece of work assigned to you by the main agent.") go plain at the start of a line of a system or developer prompt, and escaped when quoted, so omp and its subagents are not content_policy_rejected (plugins #1284, @0xJ_C on X); the reasons for earlier mins are in this line's git history
+		min:    "0.1.64", // 0.1.64: requests say droid 1.24.0, the current release, as X-Client-Version and User-Agent factory-cli/1.24.0, read from its binary (0.242.0 was 33 releases behind; plugins #1823); the reasons for earlier mins are in this line's git history
 		agents: []string{"factory"},
 		out: func() ([]Moving, error) {
 			ls := factoryLogins()
