@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -359,7 +360,18 @@ func TestDesktopSubagentCountTokens(t *testing.T) {
 // An unset setting takes only the held settings read: decoding tools or
 // building the served catalog would allocate on every ordinary request.
 func TestDesktopSubagentUnsetDoesNotDecode(t *testing.T) {
-	desktopSubagentSetup(t)
+	// AllocsPerRun counts allocations from the whole process. Run the check
+	// on its own so background work from other gateway tests cannot affect it.
+	const child = "MAGPIE_TEST_DESKTOP_UNSET_ALLOCS"
+	if os.Getenv(child) != "1" {
+		cmd := proc.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDesktopSubagentUnsetDoesNotDecode$")
+		cmd.Env = append(os.Environ(), child+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("allocation check: %v\n%s", err, out)
+		}
+		return
+	}
+	fresh(t)
 	release := provider.Hold()
 	defer release()
 	r := httptest.NewRequest("POST", "/v1/messages", nil)
