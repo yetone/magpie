@@ -176,20 +176,20 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if msg, off := idOff(asked); off {
-		refuse(http.StatusForbidden, msg)
+		refuse(http.StatusForbidden, toldOff(r, asked, msg))
 		return
 	}
 	if _, _, isGroup := provider.FindGroup(asked); isGroup {
 		refuse(http.StatusBadRequest, "a realtime session goes to one model: name a model, not the routing group "+asked)
 		return
 	}
-	p, model, code, msg := resolveRealtimeModel(asked)
+	p, model, code, msg := resolveRealtimeModel(r, asked)
 	if code != 0 {
 		refuse(code, msg)
 		return
 	}
 	if msg, off := modelOff(p, model, asked); off {
-		refuse(http.StatusForbidden, msg)
+		refuse(http.StatusForbidden, toldOff(r, asked, msg))
 		return
 	}
 	if keyWho, held := keyHolds(r); held && !modelAllowed(keyWho, p, model) {
@@ -362,15 +362,15 @@ func realtimeSubprotocols(h http.Header) []string {
 // resolveRealtimeModel finds the model's provider as a chat's is found;
 // a bare id no provider lists (the Token Plan's hosts list nothing) goes
 // to the one DashScope provider turned on, when there is one.
-func resolveRealtimeModel(asked string) (provider.Provider, string, int, string) {
+func resolveRealtimeModel(r *http.Request, asked string) (provider.Provider, string, int, string) {
 	if p, model, ok := provider.Resolve(asked); ok {
 		return p, model, 0, ""
 	}
-	if off, isOff := provider.SwitchedOff(asked); isOff {
+	if off, isOff := provider.SwitchedOff(asked); isOff && nameTold(r, asked) {
 		return provider.Provider{}, "", http.StatusNotFound, switchedOff(off, asked)
 	}
 	if strings.Contains(asked, "/") {
-		return provider.Provider{}, "", http.StatusNotFound, unknownModel(asked, "")
+		return provider.Provider{}, "", http.StatusNotFound, unknownModel(r, asked, "")
 	}
 	var found []provider.Provider
 	for _, p := range provider.All() {
@@ -382,11 +382,18 @@ func resolveRealtimeModel(asked string) (provider.Provider, string, int, string)
 	case 1:
 		return found[0], asked, 0, ""
 	case 0:
-		return provider.Provider{}, "", http.StatusNotFound, unknownModel(asked, "")
+		return provider.Provider{}, "", http.StatusNotFound, unknownModel(r, asked, "")
 	}
-	ids := make([]string, len(found))
-	for i, p := range found {
-		ids[i] = p.ID + "/" + asked
+	// the ones a gateway key held to some models may use alone are named
+	ids := make([]string, 0, len(found))
+	who, held := keyListHolds(r)
+	for _, p := range found {
+		if !held || modelListed(who, p, asked) {
+			ids = append(ids, p.ID+"/"+asked)
+		}
+	}
+	if len(ids) == 0 {
+		return provider.Provider{}, "", http.StatusNotFound, unknownModel(r, asked, "")
 	}
 	return provider.Provider{}, "", http.StatusNotFound, fmt.Sprintf("more than one provider may serve %s: name one, as %s", asked, strings.Join(ids, " or "))
 }

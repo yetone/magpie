@@ -760,7 +760,7 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 				fail(400, "no model to draw with: Codex's provider has no matching image model and magpie's Settings → Models → Images → Image generation has none enabled")
 				return
 			}
-			if off, isOff := provider.SwitchedOff(d.Model); isOff {
+			if off, isOff := provider.SwitchedOff(d.Model); isOff && nameTold(r, d.Model) {
 				fail(404, switchedOff(off, d.Model))
 				return
 			}

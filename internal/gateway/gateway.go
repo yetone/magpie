@@ -2466,8 +2466,10 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 	// function (nameless_calls.go)
 	body = toolBlocksPaired(namelessBlocksOut(body))
 	named := unprefixed(model)
+	stood := false // put on another model, as serve says it moved it
 	if m := claudeTierStandIn(r, agentOf(r), model); m != "" {
 		model = m // counted on the model the request will go to
+		stood = true
 	}
 	model, _ = askedAt(model) // counted as the model, whatever its effort
 	id := unprefixed(model)
@@ -2482,18 +2484,23 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	if pick.Moved() {
 		id = pick.To
+		stood = true
 	}
 	p, model, ok := provider.Resolve(id)
 	// a gateway key held to some models (#882) counts no tokens on one it
 	// may not use, as it would be refused serving it
-	if countHeld(w, r, provider.Anthropic, id) {
+	askedName := named
+	if stood {
+		askedName = id
+	}
+	if countHeld(w, r, provider.Anthropic, id, askedName) {
 		return
 	}
 	// a routing group held to some accounts counts on one of them, or
 	// the local estimate says the count, as for a key's (countOn)
 	r = heldByGroupAt(r, id)
 	// nor on one the user disabled (#1867)
-	if countOff(w, provider.Anthropic, id) {
+	if countOff(w, r, provider.Anthropic, id) {
 		return
 	}
 	// nor on a decision model or a group of them, which hold no
@@ -2839,10 +2846,10 @@ func (s *Server) gemini(w http.ResponseWriter, r *http.Request) {
 	case "countTokens":
 		// a gateway key held to some models (#882) counts no tokens on one
 		// it may not use, as it would be refused serving it
-		if countHeld(w, r, provider.Gemini, model) {
+		if countHeld(w, r, provider.Gemini, model, model) {
 			return
 		}
-		if countOff(w, provider.Gemini, model) { // nor a disabled one (#1867)
+		if countOff(w, r, provider.Gemini, model) { // nor a disabled one (#1867)
 			return
 		}
 		s.geminiCount(w, model, body)
@@ -3229,7 +3236,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// left goes on without the rest (provider.membersIn)
 	if msg, off := idOff(asked); off {
 		call.Status, call.Error = 403, "model disabled"
-		writeError(w, from, 403, msg)
+		writeError(w, from, 403, toldOff(r, asked, msg))
 		turnedAway()
 		return
 	}
@@ -3238,30 +3245,34 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	}
 	if !ok {
 		call.Status, call.Error = 404, "unknown model"
-		if off, isOff := provider.SwitchedOff(asked); isOff {
+		// how a provider or group the gateway key wasn't given stands is
+		// not its to read: such a key is told magpie knows no such model,
+		// with only the models it may use (aiandcloud on X)
+		told := nameTold(r, asked)
+		if off, isOff := provider.SwitchedOff(asked); isOff && told {
 			call.Error = "provider switched off"
 			writeError(w, from, 404, switchedOff(off, call.Model))
 			turnedAway()
 			return
 		}
-		msg := unknownModel(call.Model, "")
+		msg := unknownModel(r, call.Model, "")
 		if moved != nil && asked != call.Model {
 			// magpie put it on another model (Claude Desktop's moves), and
 			// that one is gone: name it, not the one the client asked for,
 			// which magpie serves (#6719: "magpie knows no model X; did
 			// you mean X?")
-			msg = unknownModel(asked, fmt.Sprintf(" (magpie sent this request for %q there)", call.Model))
+			msg = unknownModel(r, asked, fmt.Sprintf(" (magpie sent this request for %q there)", call.Model))
 		}
-		if g, ok := provider.DisabledGroup(asked); ok {
+		if g, ok := provider.DisabledGroup(asked); ok && told {
 			call.Error = "group switched off"
 			msg = fmt.Sprintf("the routing group %s is switched off in Magpie, so %q is not served; switch it on again on Magpie's Routing page to use it", g.Name, call.Model)
-		} else if g, _, ok := provider.FindGroup(asked); ok && g.Decides() {
+		} else if g, _, ok := provider.FindGroup(asked); ok && g.Decides() && told {
 			// a group of decision models answers System One, not this
 			call.Status, call.Error = 400, "a decision group"
 			writeError(w, from, 400, decisionGroupRefused(g))
 			turnedAway()
 			return
-		} else if g, ok := emptyGroup(asked); ok {
+		} else if g, ok := emptyGroup(asked); ok && told {
 			// a group of its own with nothing in it now — its patterns
 			// match no model served (#766) — said so, not the whole list
 			msg = emptyGroupError(g)
@@ -3348,6 +3359,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			checked = g.Ref()
 		}
 		st, msg := keyModelRefusal(w, keyWho, checked)
+		if st == http.StatusForbidden && !(isGroup && groupBarred(keyWho, g)) && moved == nil && checked != call.Model {
+			// a model no stand-in moved is named as the client sent it,
+			// a bare id, an alias or auto/<model>: the provider magpie
+			// found it at is not the key's to learn (aiandcloud on X)
+			msg = keyModelError(keyWho, call.Model)
+		}
 		call.Status, call.Error = st, "model not allowed for the gateway key"
 		if st == http.StatusTooManyRequests {
 			call.Error, call.Usage.ErrType = msg, "gateway_key_limit"

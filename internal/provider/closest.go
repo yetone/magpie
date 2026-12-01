@@ -50,7 +50,11 @@ func squashed(s string) string { return strings.Join(nameWords(s), "") }
 // model whose display name holds asked's words before one whose id does,
 // and the provider's id or name counting only alongside. Nothing when no
 // model's name or id shares a word with it.
-func Closest(asked string, n int) []string {
+func Closest(asked string, n int) []string { return ClosestIn(Catalog(), asked, n) }
+
+// ClosestIn is Closest among es alone: what a caller may be told of, as a
+// gateway key held to some models is told only those (aiandcloud on X).
+func ClosestIn(es []Entry, asked string, n int) []string {
 	words := nameWords(asked)
 	if len(words) == 0 || n <= 0 {
 		return nil
@@ -61,7 +65,7 @@ func Closest(asked string, n int) []string {
 		score int
 	}
 	var hits []scored
-	for _, e := range Catalog() {
+	for _, e := range es {
 		names := slices.Concat(nameWords(e.Name), nameWords(e.Default))
 		model := nameWords(e.Model)
 		var from []string

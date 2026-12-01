@@ -1142,7 +1142,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		p, model, ok = bareVideomaker(f.Model)
 	}
 	if !ok {
-		if off, isOff := provider.SwitchedOff(f.Model); isOff {
+		if off, isOff := provider.SwitchedOff(f.Model); isOff && nameTold(r, f.Model) {
 			fail(404, switchedOff(off, f.Model))
 			return
 		}

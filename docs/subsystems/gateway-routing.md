@@ -41,6 +41,17 @@ request is still 404, and `unknownModel` says the model is gone and to pick
 another for the conversation instead of listing every id
 (`provider.GoneAutoGroup`; canlee886 on X, `TestFoundGroupGoneGoesToItsModel`).
 
+What a refused or unknown model is told never reaches past the gateway
+key's own models. `unknownModel` takes its id list and nearest names
+(`provider.ClosestIn`) from `toldOf`, the catalog as `keyAllowed` shows the
+key, and a key that may use nothing is told so, not every id. A switched-off
+provider, a switched-off, empty or decision group, and a disabled model or
+group (`toldOff`) are named only when `nameTold` says the key may name them;
+any other is told as a model magpie doesn't know. A key's 403 names the model
+as the client sent it unless a stand-in moved it (#4175), so a bare id or
+`auto/<model>` doesn't reveal the provider it resolved to (aiandcloud on X,
+`TestKeyGroupWithNothingLeaksNothing`).
+
 A found group is a model two or more providers serve, unless the user asks
 for groups of one too (`AutoGroupsOfOne` in providers.json,
 `provider.SetAutoGroupsOfOne`: the Routing groups page's Advanced, `magpie

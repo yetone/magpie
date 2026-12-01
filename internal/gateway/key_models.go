@@ -842,8 +842,9 @@ func keyAccountNames(who access.Identity) string {
 // serving it: Anthropic's count_tokens and Gemini's :countTokens, id the
 // model as each asks it, resolved — a bare group's name, an auto group's
 // stand-in — and a group judged as a request to it is (groupAllowed).
-// proto is the API the error is answered on.
-func countHeld(w http.ResponseWriter, r *http.Request, proto provider.Protocol, id string) bool {
+// proto is the API the error is answered on. The refusal names asked,
+// the model as the client named it, not where magpie found it.
+func countHeld(w http.ResponseWriter, r *http.Request, proto provider.Protocol, id, asked string) bool {
 	keyWho, held := keyHolds(r)
 	if !held && !withGatewayKey(r) {
 		return false
@@ -861,6 +862,9 @@ func countHeld(w http.ResponseWriter, r *http.Request, proto provider.Protocol, 
 	g, ms, isGroup := provider.FindGroup(id)
 	if isGroup && !groupGiven(r, keyWho, held, g, ms) || held && !isGroup && !modelAllowed(keyWho, p, model) {
 		st, msg := keyModelRefusal(w, keyWho, id)
+		if st == http.StatusForbidden && !(isGroup && groupBarred(keyWho, g)) && asked != "" && asked != id {
+			msg = keyModelError(keyWho, asked) // as asked, not where magpie found it (aiandcloud on X)
+		}
 		writeError(w, proto, st, msg)
 		return true
 	}
