@@ -1184,6 +1184,20 @@ names every file and owns none.
 
 ## Merging and closing
 
+**A patch on any issue is a pull request in all but name, and is
+reviewed in turn.** PRs are open to collaborators only since 10-09, so a
+contributor's fix arrives as a diff or a branch on the issue. The rule
+for a red's issue (in the code standards) covers bugs too.
+- On 12-01 five open issues had a contributor's patch and no answer:
+  #7752 (VIOLETee0's test fix, 6 days; ported in 65a06f620), #8195
+  (sunimp's fix for a `--last 1d` the help itself promised, carried
+  rebased and green by joei4cm; landed in a94669970), and #8372,
+  #8352 and #8349 (a day each).
+- Each tick lists open issues whose comments carry a diff or a branch
+  from someone else, and reviews them the way a PR is: harm first, red
+  on the old code, siblings, credit.
+- Seen 1× (2026-12-01).
+
 **A change no user can undo gets a real run per vendor before its tag.**
 - 9fcf6a6e7, f9ceac162 and 7d7dba31a (10-16) moved every deprecated
   built-in's accounts onto its plugin, dropped the check that held a move
