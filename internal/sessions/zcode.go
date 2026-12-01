@@ -37,6 +37,34 @@ func zcodeFiles() []file {
 	return nil
 }
 
+// zcodeFileOf is one of ZCode's sessions as a transcript needs it: its
+// row in ZCode's database, without zcodeFiles' join over every session's
+// messages. That join is what the listing wants (a session's size and last
+// activity) and took ~20s on a large database (zcode_titles.go); a
+// transcript reads one session. Only ZCode's own database is opened, and
+// only for an entry the listing could have made of it (<db>#<id>): a
+// session whose path names anything else is no ZCode session, and one
+// gone from the database has no transcript. mu is held by the caller, as
+// openDB's handles expect.
+func zcodeFileOf(s Session) (file, bool) {
+	if !Reads("zcode") || s.ID == "" {
+		return file{}, false
+	}
+	path := zcodeDB()
+	if s.Path != path+"#"+s.ID || !fileExists(path) {
+		return file{}, false
+	}
+	db := openDB(path)
+	if db == nil {
+		return file{}, false
+	}
+	var n int
+	if db.QueryRow(`SELECT COUNT(*) FROM session WHERE id = ?`, s.ID).Scan(&n) != nil || n == 0 {
+		return file{}, false
+	}
+	return file{agent: "zcode", path: s.Path, more: &fileMore{sid: s.ID, oc: zcDB{ocDB{db}}}}, true
+}
+
 // zcDB is ZCode's database: OpenCode's, with a session's title its own only
 // when it was not the default one.
 type zcDB struct{ ocDB }

@@ -270,7 +270,7 @@ func SearchSession(ctx context.Context, s Session, needle string) (Hit, bool, er
 // it.
 func linesFile(s Session) bool {
 	switch s.Agent {
-	case "opencode", "antigravity":
+	case "opencode", "zcode", "antigravity":
 		return false
 	case "cursor":
 		return strings.HasSuffix(s.Path, ".jsonl")
