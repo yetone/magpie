@@ -11,7 +11,8 @@ package sessions
 // The other way Pi can't: it opens a file only when its first line is the
 // session header, and omp's first line is its title, so an omp session is
 // converted for Pi. Claude Code's, Codex's, OpenCode's, Grok Build's, Pi's
-// and omp's sessions are converted for each other (carry_convert.go).
+// and omp's sessions are converted for each other (carry_convert.go), and
+// Raft's, Cindy's and Qoder's for them.
 
 import (
 	"os"
@@ -47,7 +48,8 @@ func carries(s Session) []Carry {
 		return nil
 	}
 	var out []Carry
-	if s.Agent == "pi" && ompThere() {
+	// Raft's and Cindy's agents keep Pi's own files
+	if (s.Agent == "pi" || s.Agent == "raft" || s.Agent == "cindy") && ompThere() {
 		out = append(out, Carry{Agent: "omp", Command: inFolder(s.Cwd, "omp --fork "+argQuote(s.Path))})
 	}
 	for _, to := range convertsTo[s.Agent] {

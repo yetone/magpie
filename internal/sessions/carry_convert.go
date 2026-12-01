@@ -6,7 +6,9 @@ package sessions
 // own folder and form, so its own resume opens it. The source file is only
 // read. OpenCode (carry_opencode.go), Grok Build (carry_grok.go), Pi and
 // oh-my-pi (carry_pi.go) are read and written through the same items, so
-// each of the six goes on in any other.
+// each of the six goes on in any other. Raft's and Cindy's agents (Pi's
+// files) and Qoder's CLI (Claude Code's) are read the same way, and go on
+// in those six.
 //
 // What goes over: what the user and the agent said, a shell command and what
 // it printed as the target's own tool call and result (Claude Code's Bash,
@@ -87,6 +89,13 @@ var convertsTo = map[string][]string{
 	// a Pi session goes on in omp natively too (carries)
 	"pi":  {"claude", "codex", "opencode", "grok"},
 	"omp": {"claude", "codex", "opencode", "grok", "pi"},
+	// read only: Raft's and Cindy's agents are Pi files their app starts,
+	// and Qoder's CLI keeps Claude Code's form, but no line of magpie's
+	// would open a session written for them
+	"raft":     {"claude", "codex", "opencode", "grok", "pi"},
+	"cindy":    {"claude", "codex", "opencode", "grok", "pi"},
+	"qoder":    {"claude", "codex", "opencode", "grok", "pi", "omp"},
+	"qoder-cn": {"claude", "codex", "opencode", "grok", "pi", "omp"},
 }
 
 // agentThere says whether an agent is installed: its command, or its folder.
@@ -183,7 +192,7 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 	var items []carryItem
 	var err error
 	switch s.Agent {
-	case "claude":
+	case "claude", "qoder", "qoder-cn":
 		items, err = claudeCarryItems(s.Path)
 	case "codex":
 		items, err = codexCarryItems(s.Path)
@@ -191,7 +200,7 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 		items, err = openCodeCarryItems(s)
 	case "grok":
 		items, err = grokCarryItems(s.Path)
-	case "pi", "omp":
+	case "pi", "omp", "raft", "cindy":
 		items, err = piCarryItems(s.Path)
 	}
 	if err != nil {

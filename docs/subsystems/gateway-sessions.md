@@ -1069,7 +1069,11 @@ are two kinds:
 - **Converted** (`Carry.Convert`, no command). Claude Code, Codex,
   OpenCode, Grok Build, Pi and omp sessions each go on in any of the other
   five (`convertsTo`; OpenCode, Grok Build, Pi and omp from @Crayon_CN on
-  X), except Pi for omp, which forks it as it is. Offered when that
+  X), except Pi for omp, which forks it as it is. Raft's and Cindy's
+  agents (Pi's own files; omp forks them as it is too) and Qoder's CLI
+  (`qoder`, `qoder-cn`, Claude Code's form) are read the same way and go
+  on in those six; nothing is written for them, since their sessions are
+  opened by their own app or need a sign-in magpie can't try. Offered when that
   agent is installed (`agentThere`: its binary on the PATH or its config
   folder, OpenCode's binary only, checked at most every 30s). Listing converts nothing. When the user picks
   it, `POST /api/sessions/carry` `{agent, id, to, open}` calls
@@ -1192,7 +1196,8 @@ Pi and omp: `TestCarryPiRead`, `TestCarryPiBranchAndEdits`,
 `TestCarryOmpRead`, `TestCarryCodexToOmp`, `TestCarryPiOmpRound`,
 `TestOmpTitleSlot` and `TestOmpFolderName` (a real Pi 1.7.0 session with a
 compaction in `testdata/carry/pi-tools.jsonl`, a real omp 19.3.0 one in
-`omp-tools.jsonl`). Real Claude Code, Codex, OpenCode and Grok Build
+`omp-tools.jsonl`); `TestCarryFromRaftCindyQoder` (qodercli 1.1.89's
+lines in `testdata/qoder-1.1.89`). Real Claude Code, Codex, OpenCode and Grok Build
 sessions were converted to Pi and omp and resumed in Pi 1.7.0 and omp
 19.3.0, and real Pi and omp sessions converted to the other four and
 resumed in OpenCode, Grok Build, Codex and Pi, against a local fake
