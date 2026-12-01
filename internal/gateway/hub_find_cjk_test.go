@@ -100,7 +100,9 @@ func TestHubFindNotFoundNamesEveryTool(t *testing.T) {
 }
 
 // What an English query matches is what it matched before words in
-// Chinese were (results of 14b6b9555).
+// Chinese were (results of 14b6b9555), but for a word in the tool's own
+// name ranking it over a tool with that word in its server's name only
+// (#5257): search_files before list_directory for "files".
 func TestHubFindEnglishAsBefore(t *testing.T) {
 	ts := realHubTools()
 	for q, want := range map[string][]string{
@@ -116,12 +118,12 @@ func TestHubFindEnglishAsBefore(t *testing.T) {
 		"issue":                       {"github__create_issue", "github__list_issues", "linear__save_issue", "linear__list_issues"},
 		"issues":                      {"github__create_issue", "github__list_issues", "linear__save_issue", "linear__list_issues"},
 		"search":                      {"github__search_code", "filesystem__search_files", "linear__search_documentation"},
-		"file":                        {"github__get_file_contents", "filesystem__read_file", "filesystem__write_file", "filesystem__list_directory", "filesystem__search_files", "magpie-image__generate_image"},
+		"file":                        {"github__get_file_contents", "filesystem__read_file", "filesystem__write_file", "filesystem__search_files", "filesystem__list_directory", "magpie-image__generate_image"},
 		"list":                        {"github__list_issues", "filesystem__list_directory", "linear__list_issues", "magpie-browser__browser"},
 		"create":                      {"github__create_issue", "github__create_pull_request", "filesystem__write_file", "linear__save_issue"},
 		"repository":                  {"github__create_issue", "github__list_issues", "github__create_pull_request", "github__get_file_contents"},
 		"directory listing":           {"filesystem__list_directory"},
-		"search files in a directory": {"filesystem__list_directory", "filesystem__search_files", "github__get_file_contents"},
+		"search files in a directory": {"filesystem__search_files", "filesystem__list_directory", "github__get_file_contents"},
 		"Linear documentation":        {"linear__search_documentation"},
 		"screenshot":                  {"magpie-browser__browser"},
 		"take a screenshot":           {"magpie-browser__browser"},
@@ -132,7 +134,7 @@ func TestHubFindEnglishAsBefore(t *testing.T) {
 		"contents of a file":          {"github__get_file_contents", "filesystem__read_file", "filesystem__write_file"},
 		"image":                       {"magpie-image__generate_image"},
 		"pull request":                {"github__create_pull_request"},
-		"find files":                  {"filesystem__list_directory", "filesystem__search_files"},
+		"find files":                  {"filesystem__search_files", "filesystem__list_directory"},
 		"edit images":                 {"magpie-image__generate_image"},
 	} {
 		if got := hubToolNames(hubMatches(ts, q)); !slices.Equal(got, want) && !(len(got) == 0 && len(want) == 0) {

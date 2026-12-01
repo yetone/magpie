@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -108,4 +109,64 @@ func hubToolNames(ts []hubTool) []string {
 		out[i] = t.name
 	}
 	return out
+}
+
+func TestHubFindGenerationRanksAction(t *testing.T) {
+	ts := hubNamed([]HubTool{
+		{Server: "magpie-image", Tool: "generation_result", Spec: map[string]json.RawMessage{
+			"description": json.RawMessage(`"Get the result of an image or video generation task"`),
+		}},
+		{Server: "magpie-image", Tool: "generate_video", Spec: map[string]json.RawMessage{
+			"description": json.RawMessage(`"Generate a video from a text prompt"`),
+		}},
+		{Server: "magpie-image", Tool: "generate_image", Spec: map[string]json.RawMessage{
+			"description": json.RawMessage(`"Generate an image from a text prompt"`),
+		}},
+	})
+	for _, tc := range []struct{ query, first string }{
+		{"image generation", "magpie-image__generate_image"},
+		{"IMAGE GENERATIONS", "magpie-image__generate_image"},
+		{"generating images", "magpie-image__generate_image"},
+		{"generate image", "magpie-image__generate_image"},
+		{"video generation", "magpie-image__generate_video"},
+		{"generation result", "magpie-image__generation_result"},
+		{"generation_result", "magpie-image__generation_result"},
+		{"general image", ""},
+		{"image genealogy", ""},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			for range 2 {
+				got := hubMatches(ts, tc.query)
+				if tc.first == "" {
+					if len(got) != 0 {
+						t.Errorf("unrelated query matched %v", hubToolNames(got))
+					}
+				} else if len(got) == 0 || got[0].name != tc.first {
+					t.Errorf("%q matched %v, want %s first", tc.query, hubToolNames(got), tc.first)
+				}
+				slices.Reverse(ts)
+			}
+		})
+	}
+}
+
+func TestHubFindActionNouns(t *testing.T) {
+	for _, tc := range []struct {
+		tool, query string
+		match       bool
+	}{
+		{"create_image", "image creation", true},
+		{"validate_schema", "schema validation", true},
+		{"validate_schema", "schema validations", true},
+		{"create_image", "creating images", true},
+		{"state_data", "station data", false},
+		{"general_info", "generation info", false},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			ts := hubNamed([]HubTool{{Server: "tools", Tool: tc.tool}})
+			if got := hubMatches(ts, tc.query); (len(got) != 0) != tc.match {
+				t.Errorf("%q matched %v, want match %v", tc.query, hubToolNames(got), tc.match)
+			}
+		})
+	}
 }

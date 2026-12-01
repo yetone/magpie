@@ -402,7 +402,7 @@ func hubNonASCII(s string) bool {
 // or more, the start of one (repo is repository's, open is opens'), or one
 // of four letters or more is w's start (issues has issue). A word of a
 // spaceless script is as hubPhraseIn finds it; another not in ASCII is
-// anywhere in text.
+// anywhere in text. An -ate action and its -ation noun share a stem.
 func hubWordIn(w string, words []string, text string) bool {
 	if hubSpaceless([]rune(w)[0]) {
 		return hubPhraseIn(w, text)
@@ -410,12 +410,25 @@ func hubWordIn(w string, words []string, text string) bool {
 	if hubNonASCII(w) {
 		return strings.Contains(text, w)
 	}
+	stem := hubWordStem(w)
 	for _, x := range words {
-		if x == w || len(w) >= 4 && strings.HasPrefix(x, w) || len(x) >= 4 && strings.HasPrefix(w, x) {
+		if x == w || len(w) >= 4 && strings.HasPrefix(x, w) || len(x) >= 4 && strings.HasPrefix(w, x) || hubWordStem(x) == stem {
 			return true
 		}
 	}
 	return false
+}
+
+// hubWordStem joins generate/generation, create/creation and their
+// inflections. Keep at least three letters before the suffix, so state
+// and station stay separate.
+func hubWordStem(w string) string {
+	for _, suffix := range []string{"ations", "ation", "ating", "ated", "ates", "ate"} {
+		if len(w) >= len(suffix)+3 && strings.HasSuffix(w, suffix) {
+			return strings.TrimSuffix(w, suffix) + "at"
+		}
+	}
+	return w
 }
 
 // hubMatch is how well t matches query: how many of its key words are in
@@ -423,9 +436,9 @@ func hubWordIn(w string, words []string, text string) bool {
 // description only, of keys, the key words that count for t.
 // exact is the query being t's name, or its own.
 type hubMatch struct {
-	t                  hubTool
-	names, descs, keys int
-	exact              bool
+	t                             hubTool
+	names, toolNames, descs, keys int
+	exact                         bool
 }
 
 // hubMatchOf is t's hubMatch for query, with keys its key words. A key
@@ -438,8 +451,10 @@ func hubMatchOf(t hubTool, query string, keys []string) hubMatch {
 	q := strings.TrimSpace(query)
 	m.exact = q != "" && (strings.EqualFold(t.name, q) || strings.EqualFold(t.Tool, q))
 	name := strings.ToLower(t.name + " " + t.Server)
+	tool := strings.ToLower(t.Tool)
 	desc := strings.ToLower(hubDesc(t))
 	nw, dw := hubWords(name), hubWords(desc)
+	tw := hubWords(tool)
 	own := hubNonASCII(name) || hubNonASCII(desc)
 	for _, w := range keys {
 		if !own && hubNonASCII(w) {
@@ -447,6 +462,9 @@ func hubMatchOf(t hubTool, query string, keys []string) hubMatch {
 		}
 		m.keys++
 		switch {
+		case hubWordIn(w, tw, tool):
+			m.names++
+			m.toolNames++
 		case hubWordIn(w, nw, name):
 			m.names++
 		case hubWordIn(w, dw, desc):
@@ -471,9 +489,10 @@ func (m hubMatch) clears() bool {
 }
 
 // score orders the matches: the query as a name first, then a word in
-// the name counting three and in the description one.
+// the name counting three and in the description one. A word in the
+// tool's own name counts once more than one in its server's name.
 func (m hubMatch) score() int {
-	n := 3*m.names + m.descs
+	n := 3*m.names + m.toolNames + m.descs
 	if m.exact {
 		n += 100
 	}
