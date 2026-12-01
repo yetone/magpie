@@ -210,7 +210,7 @@ func init() {
 	// the plugin reads cursor-agent's token as the built-in does.
 	movers["cursor"] = &mover{
 		pkg:    "@magpie-community/opencode-cursor-auth",
-		min:    "0.2.61", // 0.2.61: with Estimate tool steps on, a conversation Cursor hasn't counted a step of yet, as OpenCode's compaction starts one (its first user message becomes a <conversation-checkpoint>), is scaled by the last factor of the same account and session, else of the same account and model, before the plain estimate; each kept for the 256 counted last (plugins#1615, infinitr0us); the reasons for earlier mins are in this line's git history
+		min:    "0.2.62", // 0.2.62: a usage-limit refusal of Auto (Cursor Router's auto-smart) or of a model Other Models counts, while the account's last reading says Other Models is used up and Cursor Models isn't, says so after Cursor's words and names the Cursor Models models that still answer; nothing is asked again in their place (plugins#1785, gtk96); the reasons for earlier mins are in this line's git history
 		agents: []string{"cursor"},
 		out: func() ([]Moving, error) {
 			if CursorExecutable() == "" || cursorSignedOut() {
