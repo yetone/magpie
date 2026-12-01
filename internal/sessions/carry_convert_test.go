@@ -90,7 +90,7 @@ func TestCarryClaudeToCodex(t *testing.T) {
 	if !ok {
 		t.Fatal("claude session not found")
 	}
-	if len(s.Carry) != 1 || s.Carry[0] != (Carry{Agent: "codex", Convert: true}) {
+	if len(s.Carry) != 3 || s.Carry[0] != (Carry{Agent: "codex", Convert: true}) || s.Carry[1].Agent != "opencode" || s.Carry[2].Agent != "grok" {
 		t.Fatalf("carry %+v", s.Carry)
 	}
 	r, err := CarryOver(s, "codex")
@@ -246,7 +246,7 @@ func TestCarryCodexToClaude(t *testing.T) {
 		t.Fatalf("listed %+v (found %v)", c, ok)
 	}
 	// and it is carried back the way it came
-	if len(c.Carry) != 1 || c.Carry[0].Agent != "codex" {
+	if len(c.Carry) != 3 || c.Carry[0].Agent != "codex" {
 		t.Fatalf("carry back %+v", c.Carry)
 	}
 }
@@ -256,22 +256,35 @@ func TestCarryCodexToClaude(t *testing.T) {
 func TestCarryConvertOffered(t *testing.T) {
 	carrySetup(t)
 	base := Session{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl"}
-	if c := carries(base); len(c) != 1 || c[0] != (Carry{Agent: "codex", Convert: true}) {
+	if c := carries(base); len(c) != 3 || c[0] != (Carry{Agent: "codex", Convert: true}) || c[1] != (Carry{Agent: "opencode", Convert: true}) || c[2] != (Carry{Agent: "grok", Convert: true}) {
 		t.Fatalf("carries %+v", c)
+	}
+	for agent, want := range map[string]string{"codex": "claude,opencode,grok", "opencode": "claude,codex,grok", "grok": "claude,codex,opencode"} {
+		var got []string
+		for _, c := range carries(Session{Agent: agent, ID: "x", Cwd: "/w", Path: "/w/x"}) {
+			got = append(got, c.Agent)
+		}
+		if strings.Join(got, ",") != want {
+			t.Fatalf("%s carries to %v", agent, got)
+		}
 	}
 	for _, s := range []Session{
 		{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl", ReadOnly: true},
 		{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl", WSL: "Ubuntu"},
 		{Agent: "claude", ID: "c", Path: "/w/c.jsonl"},
-		{Agent: "opencode", ID: "o", Cwd: "/w", Path: "/w/o"},
+		{Agent: "cursor", ID: "o", Cwd: "/w", Path: "/w/o"},
 	} {
 		if c := carries(s); c != nil {
 			t.Fatalf("%+v carried: %+v", s, c)
 		}
 	}
-	agentThere = func(a string) bool { return a != "codex" }
+	agentThere = func(a string) bool { return a == "claude" }
 	if c := carries(base); c != nil {
-		t.Fatalf("carried with no codex: %+v", c)
+		t.Fatalf("carried with no codex, OpenCode or Grok Build: %+v", c)
+	}
+	agentThere = func(a string) bool { return a == "grok" }
+	if c := carries(base); len(c) != 1 || c[0].Agent != "grok" {
+		t.Fatalf("carried with Grok Build alone: %+v", c)
 	}
 	if _, err := CarryOver(base, "codex"); err == nil {
 		t.Fatal("converted what wasn't offered")

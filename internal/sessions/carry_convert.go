@@ -75,8 +75,14 @@ type CarryResult struct {
 	Command string `json:"command"`
 }
 
-// convertsTo are the agents a session of an agent can be converted for.
-var convertsTo = map[string]string{"claude": "codex", "codex": "claude"}
+// convertsTo are the agents a session of an agent can be converted for,
+// in the order they are offered.
+var convertsTo = map[string][]string{
+	"claude":   {"codex", "opencode", "grok"},
+	"codex":    {"claude", "opencode", "grok"},
+	"opencode": {"claude", "codex", "grok"},
+	"grok":     {"claude", "codex", "opencode"},
+}
 
 // agentThere says whether an agent is installed: its command, or its folder.
 // A var so tests can say. Answers are kept a little while, as the listing
@@ -93,6 +99,11 @@ var agentThere = func(agent string) bool {
 		ok = lookOK("claude") || dirOK(ClaudeDir())
 	case "codex":
 		ok = lookOK("codex") || dirOK(CodexDir())
+	case "opencode":
+		// a session is made by OpenCode's own importer
+		ok = lookOK("opencode")
+	case "grok":
+		ok = lookOK("grok") || dirOK(GrokDir())
 	}
 	thereAt[agent] = there{ok, time.Now()}
 	return ok
@@ -145,24 +156,32 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 	if !ok {
 		return CarryResult{}, fmt.Errorf("a %s session can't be carried over to %s", s.Agent, to)
 	}
-	st, err := os.Stat(s.Path)
-	if err != nil {
+	// an OpenCode session's path is its database's and #<id>: the session's
+	// own time stands for its file's
+	key := carryKey{path: s.Path, to: to, mod: s.Last}
+	if st, err := os.Stat(s.Path); err == nil {
+		key.size, key.mod = st.Size(), st.ModTime()
+	} else if s.Agent != "opencode" {
 		return CarryResult{}, err
 	}
-	key := carryKey{s.Path, to, st.Size(), st.ModTime()}
 	carriedMu.Lock()
 	defer carriedMu.Unlock()
 	if r, ok := carried[key]; ok {
-		if _, err := os.Stat(r.Path); err == nil {
+		if _, err := os.Stat(storePath(r.Path)); err == nil {
 			return r, nil
 		}
 	}
 	var items []carryItem
+	var err error
 	switch s.Agent {
 	case "claude":
 		items, err = claudeCarryItems(s.Path)
 	case "codex":
 		items, err = codexCarryItems(s.Path)
+	case "opencode":
+		items, err = openCodeCarryItems(s)
+	case "grok":
+		items, err = grokCarryItems(s.Path)
 	}
 	if err != nil {
 		return CarryResult{}, err
@@ -177,6 +196,10 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 		r, err = writeClaudeCarry(s.Cwd, items, time.Now())
 	case "codex":
 		r, err = writeCodexCarry(CodexDir(), s.Cwd, items, time.Now())
+	case "opencode":
+		r, err = writeOpenCodeCarry(s.Agent, s.Cwd, s.Title, items, time.Now())
+	case "grok":
+		r, err = writeGrokCarry(GrokDir(), s.Cwd, s.Title, items, time.Now())
 	}
 	if err != nil {
 		return CarryResult{}, err
@@ -184,6 +207,15 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 	r.Command = resumeCommand("", to, r.ID, s.Cwd, r.Path)
 	carried[key] = r
 	return r, nil
+}
+
+// storePath is the file a session's path is in: an OpenCode session's is
+// its database's.
+func storePath(p string) string {
+	if db, _, ok := strings.Cut(p, "#"); ok && fileExists(db) {
+		return db
+	}
+	return p
 }
 
 func saysSomething(items []carryItem) bool {

@@ -6,7 +6,8 @@
 // server made, or says it is opening in the session terminal. The details
 // say a new session is made, and their copy button converts too. App menu,
 // never a <select>; no click moves the page. In every language, Chromium
-// and WebKit.
+// and WebKit. An OpenCode session offers Claude Code, Codex and Grok Build
+// (@Crayon_CN on X), and the menu of all three fits a narrow window.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -21,7 +22,13 @@ const sess = (agent, id, title, min, extra) => ({
   resume: `cd '/work/app' && claude --resume ${id}`, path: `~/.claude/projects/-work-app/${id}.jsonl`, size: 4096, messages: 6, files: 1, deletable: true, ...extra,
 });
 
-function serve(lang, calls) {
+const OC = sess("opencode", "ses_dcdcc590effeKu5CWf3gLQBEW3", "Run a command", 5, {
+  resume: "cd '/work/app' && opencode --session ses_dcdcc590effeKu5CWf3gLQBEW3", path: "~/.local/share/opencode/opencode.db#ses_dcdcc590effeKu5CWf3gLQBEW3",
+  carry: ["claude", "codex", "grok"].map((agent) => ({ agent, convert: true })),
+});
+const GROK = "cd '/work/app' && grok --resume 01a23247-a762-7449-b472-64f2acc1ff73";
+
+function serve(lang, calls, oc) {
   const store = { claude: [sess("claude", "c-1", "My dog is called Biscuit", 5, { carry: [{ agent: "codex", convert: true }] })] };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
@@ -33,6 +40,17 @@ function serve(lang, calls) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
+    if (url.pathname === "/api/sessions/manage" && oc) {
+      return json({
+        agents: [
+          { agent: "claude", count: 0, deletable: true, name: "Claude Code", icon: "claude" },
+          { agent: "codex", count: 0, deletable: true, name: "Codex", icon: "codex" },
+          { agent: "opencode", count: 1, deletable: true, name: "OpenCode", icon: "opencode" },
+          { agent: "grok", count: 0, deletable: true, name: "Grok Build", icon: "grok" },
+        ],
+        agent: "opencode", sessions: [OC], terminal: true, trash: [], trashDir: "~/trash",
+      });
+    }
     if (url.pathname === "/api/sessions/manage") {
       return json({
         agents: [
@@ -44,6 +62,7 @@ function serve(lang, calls) {
     }
     if (url.pathname === "/api/sessions/carry") {
       calls.push({ path: "carry", body: route.request().postDataJSON() });
+      if (oc) return json({ agent: "grok", id: "01a23247-a762-7449-b472-64f2acc1ff73", command: GROK });
       return json({ agent: "codex", id: "01a17137-db85-7b7d-9a5c-2df13858b071", command: RESUME });
     }
     if (url.pathname === "/api/copy") {
@@ -150,6 +169,62 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await still("the details' copy", () => line.locator("button.copy").click());
       await wait(2);
       assert.deepEqual(calls.map((c) => c.path), ["carry", "copy"]);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+    test(`${engine} ${lang}: an OpenCode session goes on in Claude Code, Codex or Grok Build, in a narrow window`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      const page = await (await browser.newContext({ viewport: { width: 560, height: 600 }, reducedMotion: "reduce" })).newPage();
+      t.after(() => browser.close());
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("dialog", (d) => { errors.push("a browser dialog: " + d.message()); d.dismiss(); });
+      const calls = [];
+      await page.route("**/*", serve(lang, calls, true));
+      await page.goto("http://magpie.test/?view=sessions");
+      const tr = (k, v) => page.evaluate(([k, v]) => t(k, v), [k, v]);
+      await page.waitForFunction(() => typeof t === "function" && typeof I18N === "object");
+      const view = page.locator("#view-sessions");
+      const row = view.locator(`.row.sm-sess[data-id="${OC.id}"]`);
+      if (!(await row.count())) {
+        await page.locator("#nav").getByRole("button", { name: words[lang]?.nav || await tr("Sessions"), exact: true }).click();
+      }
+      await row.waitFor();
+      assert.deepEqual(calls, [], "listing converts nothing");
+      const carry = row.locator(".sess-carry");
+      assert(await carry.isVisible(), "Continue in shows in a narrow window");
+      await carry.click();
+      const menu = page.locator(".proto-menu.sess-carry-menu");
+      await menu.waitFor();
+      assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["Claude Code", "Claude Code", "Codex", "Codex", "Grok Build", "Grok Build"]);
+      assert.equal(await menu.locator(".pm-item").nth(4).getAttribute("title"), await tr("A new {agent} session is made from this conversation", { agent: "Grok Build" }));
+      // the menu is in the window; an item below its fold is scrolled to
+      const vw = await page.evaluate(() => [innerWidth, innerHeight]);
+      const inWindow = async (what) => {
+        const r = await menu.evaluate((m) => { const r = m.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+        assert(r[0] >= 0 && r[1] >= 0 && r[2] <= vw[0] && r[3] <= vw[1], `${what}: the menu is out of the window: ${r} in ${vw}`);
+      };
+      await inWindow("opened");
+      const grok = menu.locator(".pm-item").nth(4);
+      await grok.scrollIntoViewIfNeeded();
+      await inWindow("scrolled");
+      const [m, g] = await Promise.all([menu, grok].map((l) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })));
+      assert(g[0] >= m[0] && g[1] <= m[1] + 1, `Grok Build is in the menu once scrolled to: ${g} in ${m}`);
+      assert.equal(await page.locator("select").count(), 0, "no native select");
+      assert.deepEqual(calls, [], "opening the menu converts nothing");
+      await grok.click();
+      for (let i = 0; i < 40 && calls.length < 2; i++) await page.waitForTimeout(50);
+      assert.deepEqual(calls, [
+        { path: "carry", body: { agent: "opencode", id: OC.id, to: "grok", open: false } },
+        { path: "copy", body: { text: GROK } },
+      ]);
+      await page.locator("#status", { hasText: await tr("Made a new {agent} session from this one, and copied the command that opens it", { agent: "Grok Build" }) }).waitFor();
       assert.deepEqual(errors, []);
     });
   }

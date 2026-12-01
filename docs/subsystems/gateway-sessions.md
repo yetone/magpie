@@ -1066,10 +1066,11 @@ are two kinds:
 
 - **From the file as it is.** oh-my-pi forks a Pi session: `Carry.Command`
   is `omp --fork <file>` run in the session's folder (#845).
-- **Converted** (`Carry.Convert`, no command). A Claude Code session can go
-  on in Codex, and a Codex one in Claude Code, when the other agent is
-  installed (`agentThere`: its binary on the PATH or its config folder,
-  checked at most every 30s). Listing converts nothing. When the user picks
+- **Converted** (`Carry.Convert`, no command). Claude Code, Codex,
+  OpenCode and Grok Build sessions each go on in any of the other three
+  (`convertsTo`; OpenCode and Grok Build from @Crayon_CN on X), when that
+  agent is installed (`agentThere`: its binary on the PATH or its config
+  folder, OpenCode's binary only, checked at most every 30s). Listing converts nothing. When the user picks
   it, `POST /api/sessions/carry` `{agent, id, to, open}` calls
   `sessions.CarryOver`
   ([`carry_convert.go`](../../internal/sessions/carry_convert.go)). It writes
@@ -1086,16 +1087,30 @@ What a conversion carries:
   caveat. For Codex, the `response_item`s, or a `compacted` line's
   `replacement_history` in place of what came before it. Codex's
   `<environment_context>`, `<user_instructions>`, AGENTS.md and developer
-  messages are left out.
+  messages are left out. For OpenCode
+  ([`carry_opencode.go`](../../internal/sessions/carry_opencode.go)),
+  OpenCode 2's `session_message` rows in order, or OpenCode 1's messages
+  and parts; a completed compaction's summary stands for what came before
+  it, and synthetic and system rows and a skill's text are left out. For
+  Grok Build ([`carry_grok.go`](../../internal/sessions/carry_grok.go)),
+  `chat_history.jsonl` beside the listed `updates.jsonl`: a user line's
+  `<user_query>` only (the rest is Grok Build's folder, rules and saved
+  paths), and no line with no `prompt_index`, a `synthetic_reason`, or of
+  type system or reasoning.
 - **Pasted images**, as data URLs, into the target's own image block.
 - **Shell calls**, in the target's native shape with their output: Claude
-  Code's Bash and Codex's `exec_command`, `shell`, `shell_command` and
-  `local_shell_call`. Any other tool (Read, Edit, Write, `apply_patch` as a
+  Code's Bash, Codex's `exec_command`, `shell`, `shell_command` and
+  `local_shell_call`, OpenCode's `shell` (`bash` in OpenCode 1, and a `!`
+  command the user ran) and Grok Build's `run_terminal_command`. A
+  failed shell call stays failed, except from Grok Build, whose results
+  have no error flag. Any other tool (Read, Edit, Write, `apply_patch` as a
   custom tool, MCP tools) is written as the agent's own text: its name,
   input and result in fences. A result is cut at 64 KiB.
 - **Not carried:** thinking, reasoning, signatures and encrypted content, and
-  a compaction encrypted by OpenAI. Of compactions, only magpie's own
-  summary is read.
+  a compaction encrypted by OpenAI. Of Claude Code and Codex compactions,
+  only magpie's own summary is read. OpenCode's attached files that aren't
+  images, and images Grok Build dropped (it keeps only a notice of them in
+  `chat_history.jsonl`). The model: every target goes on with its own.
 
 What it writes:
 
@@ -1111,6 +1126,23 @@ What it writes:
   `response_item`s are written, plus the `event_msg` user and agent messages
   the TUI shows as history. Codex indexes the file into its state database
   itself on resume, so magpie writes no index. `codex resume <id>` opens it.
+- **OpenCode:** its database is written by OpenCode alone, so the
+  conversation goes to its own importer, `opencode session import
+  --standalone --directory <cwd> <file>` (OpenCode 2), as a session export
+  in a temp file that is removed after. Ids are minted as OpenCode mints
+  them, and the importer must say the one magpie made. Assistant messages
+  have model `carried` under the source agent's id, with no tokens or
+  cost; the session has no model, so OpenCode goes on with its own.
+  `CarryResult.Path` is `<opencode.db>#<id>`. `opencode --session <id>`
+  opens it. OpenCode 1, with no importer, gets the importer's error.
+- **Grok Build:** `<GROK_HOME>/sessions/<cwd with every byte but A-Z a-z
+  0-9 - . _ ~ %-escaped>/<uuidv7>/`: `chat_history.jsonl` (what it resumes
+  from, the prompt in `<user_query>`), `summary.json` (with
+  `current_model_id`, without which `grok --resume` says the session
+  doesn't exist: the newest session's model, else config.toml's
+  `[models].default`, else `default`) and `updates.jsonl` last, which its
+  history view and magpie's listing read. No `turn_completed` is written,
+  so nothing counts as spent. `grok --resume <id>` opens it.
 
 The source file is only read. The new file is written to a temp file
 beside it, synced and renamed, and is never written over an existing path.
@@ -1118,14 +1150,20 @@ beside it, synced and renamed, and is never written over an existing path.
 the new file exists, so asking twice for an unchanged session gives the
 same one.
 
-Not converted: Pi, omp, OpenCode, Kimi, Cursor and the other agents, and
-sessions in WSL.
+Not converted: Pi, omp, Kimi, Cursor and the other agents, and sessions
+in WSL. Grok Build's sessions still have no transcript (`TranscriptOf`).
 
 Verification: `TestCarryClaudeToCodex`, `TestCarryCodexToClaude` (real
 Claude Code 2.1.310 and Codex 0.162.1 files in `testdata/carry`),
-`TestCarryConvertOffered`, `TestCarryImagesAndCompaction` and
-`TestCarryPiToOmp`; browser `sessions-convert.test.cjs` and
-`sessions-talk.test.cjs`.
+`TestCarryConvertOffered`, `TestCarryImagesAndCompaction`,
+`TestCarryPiToOmp`; `TestCarryGrokRead`, `TestCarryGrokToCodexAndClaude`,
+`TestCarryClaudeToGrok`, `TestGrokCarryModel`, `TestCarryOpenCodeRead`,
+`TestCarryOpenCodeOut`, `TestCarryToOpenCode`, `TestOpenCodeImportedID`
+and `TestCarryGrokCutAndEmpty` (a real Grok Build 1.0.67 session in
+`testdata/carry/grok-tools` and real OpenCode 2.3.2 rows in
+`opencode-v2.jsonl`); browser `sessions-convert.test.cjs` and
+`sessions-talk.test.cjs`. Each direction was opened and continued once in
+the real Grok Build 1.0.67 and OpenCode 2.3.2 against a local fake model.
 
 ## Usage over the gateway, and subagents
 

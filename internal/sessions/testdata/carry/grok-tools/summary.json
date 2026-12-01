@@ -1,0 +1,25 @@
+{
+  "info": {
+    "id": "01a23232-dbee-7501-aed3-989e897c0f4e",
+    "cwd": "/Volumes/ERAZER PSSD P800 2TB Media/dev/wt/magpie-continue-opencode-grok-scratch/work"
+  },
+  "agent_id": "ag1.5f23d8d11dcb4dfc867d6f32090809fa",
+  "attempt_id": "at1.d5ef06fa969541dbb9f919eb5f2798e6",
+  "session_summary": "Fake title",
+  "created_at": "2026-12-01T15:22:03.640361Z",
+  "updated_at": "2026-12-01T15:22:24.723724Z",
+  "num_messages": 36,
+  "num_chat_messages": 19,
+  "current_model_id": "fake-model",
+  "next_trace_turn": 6,
+  "chat_format_version": 1,
+  "session_kind": "headless",
+  "request_id": "858e2bc1-f924-417c-94b9-c59fcc4c00bf",
+  "grok_home": "/Users/yetone/xdev/wt/magpie-continue-opencode-grok-scratch/home/.grok",
+  "last_active_at": "2026-12-01T15:22:24.715475Z",
+  "generated_title": "Fake title",
+  "agent_name": "grok-build-plan",
+  "sandbox_profile": "off",
+  "last_turn_summary": "Fake title",
+  "last_turn_summary_prompt_id": "858e2bc1-f924-417c-94b9-c59fcc4c00bf"
+}
