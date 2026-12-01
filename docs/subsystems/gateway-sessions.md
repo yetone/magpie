@@ -703,7 +703,16 @@ and the session keeps it as the first text block of its first
 `input/message`. The gateway keys a Dim route by it (`Route.Conv` =
 `sessions.DimConv`, read from the body as Dim sent it, `dimConv`), the
 session lists the same id among its `Convs`, and the Routing page names
-the route by it as it does dsh's (`convAgents`; quentin_hsu on X). Two
+the route by it as it does dsh's (`convAgents`; quentin_hsu on X). The
+listing that names such routes (`routeSessions`) is made in the
+background, never in the page's trace: a first listing, or one after an
+upgrade that parses every session again, took seconds to minutes over a
+large history, and the Routing page stayed blank waiting for it
+(yyhhyyyyyy on X). A trace waits `convsWait` (1s) for it, then goes out
+with the owners known so far and their listing's `owners` count; the page
+sends that back, and a listing come since sends every kept route again,
+named (`TestRoutingTraceNeverWaitsForTheListing`,
+`routing-owners-again.test.cjs`). Two
 sessions opened with the same words name neither; a fork repeats its
 source's first prompt, so its requests and its source's name neither
 once both are listed; a member's requests (its task) and Dim's own
