@@ -30,6 +30,11 @@ package agent
 // other than it is the user's. baseUrl and apiKey are the wiring, put back
 // at every sync.
 //
+// droid looks each turn's model up in customModels, re-read whenever
+// settings.json changes, and moves a session whose custom model is gone
+// onto a Factory model, billed to the Factory account: an entry for a
+// found group the gateway still stands in for stays (droidStoodIn).
+//
 // A model that reasons is given reasoningEffort, the effort droid starts
 // it at: droid offers a custom model it doesn't know as one of its own
 // models no levels at all (droid 1.3.0's B3: ["none"], and no reasoning
@@ -333,6 +338,19 @@ func droidMerge(gw string, e droidEntry, had gjson.Result, last map[string]json.
 	return json.RawMessage(sb.String())
 }
 
+// droidStoodIn reports whether ref, the model of one of magpie's entries
+// no longer in the catalog, is a group magpie found that is gone while
+// the gateway still serves its model (provider.AutoStandInFor: a provider
+// removed, or its list without the model). dannykkg on X: a droid
+// session on auto/claude-sonnet-5-5 was told "Custom model
+// magpie/auto/claude-sonnet-5-5 is not configured in the current
+// settings. Switching to Opus 5.5." once a sync took the entry out, and
+// ran into Factory's own usage limit.
+func droidStoodIn(ref string) bool {
+	_, ok := provider.AutoStandInFor("droid", ref)
+	return ok
+}
+
 // droidSlug is droid's own spelling of a display name in a model id.
 func droidSlug(s string) string {
 	return strings.Join(strings.FieldsFunc(strings.TrimSpace(s), unicode.IsSpace), "-")
@@ -415,9 +433,11 @@ func droidIn(at place) *Agent {
 	setModels := func(with bool) error {
 		var ms []any
 		had := map[string]gjson.Result{}
+		var hadIDs []string
 		for _, c := range droidCustoms(path, droidModels) {
 			if strings.HasPrefix(c.id, droidID) {
 				had[c.id] = gjson.ParseBytes(c.raw)
+				hadIDs = append(hadIDs, c.id)
 				continue
 			}
 			ms = append(ms, c.raw)
@@ -434,6 +454,19 @@ func droidIn(at place) *Agent {
 					ms = append(ms, droidMerge(gw, e, h, last[e.ID]))
 				} else {
 					ms = append(ms, e)
+				}
+			}
+			// a found group gone from the catalog stays while the gateway
+			// stands in for it (droidStoodIn): droid looks every turn's
+			// model up in customModels, re-read as the file changes, and
+			// a session on one no longer there goes to Factory's own model
+			for _, id := range hadIDs {
+				if _, ok := wrote[id]; ok || !droidStoodIn(strings.TrimPrefix(id, droidID)) {
+					continue
+				}
+				ms = append(ms, json.RawMessage(had[id].Raw))
+				if l, ok := last[id]; ok {
+					wrote[id] = l
 				}
 			}
 			if b, _ := json.Marshal(wrote); string(b) != saved {

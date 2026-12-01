@@ -500,3 +500,79 @@ func TestDroidReasoningEffort(t *testing.T) {
 	}
 	check("after apply", want)
 }
+
+// dannykkg on X: a droid session on magpie/auto/claude-sonnet-5-5 was
+// switched to Factory's own Opus ("Custom model … is not configured in
+// the current settings") and ran into Factory's usage limit. droid looks
+// each turn's model up in customModels, re-read whenever settings.json
+// changes, so a sync that took a found group's entry out (one of its two
+// providers gone) took it out from under the running session. The entry
+// stays while the gateway stands in for the group, and goes with the
+// model.
+func TestDroidKeepsAGoneFoundGroupItStandsInFor(t *testing.T) {
+	_, path := droidHome(t)
+	for _, id := range []string{"one", "two"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k", Anthropic: "http://127.0.0.1:1", Models: []string{"claude-sonnet-5-5"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := droid(os.Getenv("HOME"))
+	if err := a.Apply("model", "magpie/auto/claude-sonnet-5-5"); err != nil {
+		t.Fatal(err)
+	}
+	const id = "custom:magpie/auto/claude-sonnet-5-5"
+	ms, _, _ := droidFile(t, path)
+	if ms[id] == nil {
+		t.Fatalf("no %s:\n%s", id, readFile(path))
+	}
+
+	// one of the two providers goes: no group, its model served by one
+	if err := provider.Delete("two"); err != nil {
+		t.Fatal(err)
+	}
+	if sid, ok := provider.AutoStandInFor("droid", "auto/claude-sonnet-5-5"); !ok || sid != "one/claude-sonnet-5-5" {
+		t.Fatalf("stand-in %q %v", sid, ok)
+	}
+	SyncCatalog()
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	ms, order, _ := droidFile(t, path)
+	e := ms[id]
+	if e == nil {
+		t.Fatalf("%s taken out while the gateway stands in for it: %v", id, order)
+	}
+	if e["model"] != "auto/claude-sonnet-5-5" || e["baseUrl"] != gateway.URL() || e["provider"] != "anthropic" {
+		t.Errorf("kept entry: %v", e)
+	}
+	if ms["custom:magpie/one/claude-sonnet-5-5"] == nil {
+		t.Errorf("the catalog's own entries: %v", order)
+	}
+	// it is still magpie's: stepping out takes it with the rest
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if _, order2, _ := droidFile(t, path); strings.Join(order2, ",") != strings.Join(order, ",") {
+		t.Errorf("a second sync moved entries: %v then %v", order, order2)
+	}
+
+	// the model goes too: nothing serves the entry, and it goes
+	if err := provider.Delete("one"); err != nil {
+		t.Fatal(err)
+	}
+	SyncCatalog()
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if ms, order, _ := droidFile(t, path); ms[id] != nil {
+		t.Errorf("%s kept with no provider serving its model: %v", id, order)
+	}
+	if err := a.Apply("model", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range droidCustoms(path, droidModels) {
+		if strings.HasPrefix(c.id, droidID) {
+			t.Errorf("magpie's entry %s left after stepping out", c.id)
+		}
+	}
+}
