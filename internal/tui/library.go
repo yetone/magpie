@@ -24,7 +24,7 @@ import (
 
 // libRow is one line of the page.
 type libRow struct {
-	kind  string // instructions, mcp, skill, found-mcp, found-skill, rtk
+	kind  string // instructions, mcp, skill, found-mcp, found-skill, same-skill, rtk
 	name  string
 	about string   // what it runs, or what it is
 	on    []string // the agents that get it (or have it, when found)
@@ -92,6 +92,11 @@ func (m *model) reloadLibrary() {
 	for _, f := range v.FoundSkills {
 		m.lib = append(m.lib, libRow{kind: "found-skill", name: f.Name, about: f.Description, on: f.Agents, kept: f.Link == ""})
 	}
+	// an agent's own by a library skill's name, which isn't one to bring
+	// in, still the agent's (629911dw on X)
+	for _, f := range v.SameNameSkills {
+		m.lib = append(m.lib, libRow{kind: "same-skill", name: f.Name, about: f.Description, on: f.Agents})
+	}
 	if rv := library.ReadRTK(); rv.Path != "" || len(rv.Agents) > 0 {
 		r := libRow{kind: "rtk", name: "RTK"}
 		switch {
@@ -110,6 +115,15 @@ func (m *model) reloadLibrary() {
 		m.lib = append(m.lib, r)
 	}
 	m.lrow = clamp(m.lrow, len(m.lib))
+}
+
+// libNames are agents' names, by their ids.
+func (m model) libNames(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, m.libName(id))
+	}
+	return out
 }
 
 // libName is an agent's name, by its id.
@@ -168,6 +182,8 @@ func (m model) updateLibrary(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch r.kind {
 		case "instructions", "mcp", "skill", "rtk":
 			m.openLibAgents(r)
+		case "same-skill":
+			m.flash, m.flashOK = trf("the library has another %s · u gives these agents the library's in its place, their own kept with the backups", r.name), true
 		case "found-mcp", "found-skill":
 			m.flash, m.flashOK = trf("i brings %s into the library, for magpie to give it to other agents too", r.name), true
 			if !r.own {
@@ -182,6 +198,16 @@ func (m model) updateLibrary(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.openServer(r.name)
 		}
 	case "u":
+		if r.kind == "same-skill" {
+			// set aside with the backups, never deleted: the library's in
+			// its place
+			own := map[string][]string{}
+			for _, id := range r.on {
+				own[id] = []string{r.name}
+			}
+			return m, libCmd(func() (*library.Result, error) { return library.SettleOwnSkills(own, true) },
+				trf("%s has the library's %s now; its own is kept with the backups", strings.Join(m.libNames(r.on), ", "), r.name))
+		}
 		if r.kind != "skill" {
 			return m, nil
 		}
@@ -608,6 +634,7 @@ func (m model) viewLibrary() string {
 		"skill":        tr("skills · a adds some from GitHub or a folder, u fetches one from GitHub again"),
 		"found-mcp":    tr("mcp servers in your agents, not in the library"),
 		"found-skill":  tr("skills in your agents, not in the library"),
+		"same-skill":   tr("your agents' own skills by a library skill's name · u uses the library's"),
 		"rtk":          tr("rtk · its hook in each agent, by RTK's own installer"),
 	}
 	// the rows around the cursor, as many as fit

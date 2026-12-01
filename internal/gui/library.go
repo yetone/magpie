@@ -241,6 +241,10 @@ func revealable(v *library.View) []string {
 	for _, s := range v.FoundSkills {
 		out = append(out, s.Link, s.Shared)
 	}
+	// an agent's own by a library skill's name, and where it links to
+	for _, s := range v.SameNameSkills {
+		out = append(out, s.Path, s.Link)
+	}
 	for _, h := range v.FoundHooks {
 		out = append(out, h.File)
 	}

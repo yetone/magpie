@@ -7056,7 +7056,7 @@ magpie.plugin("library", (ctx) => {
     const all = skillAgents();
     // one agent's, while it can still be picked: with no skill in the
     // library, while the agent still has some of its own
-    if (all.length < 2 || !all.some((a) => a.id === skillAgent) || !lib.skills.length && !lib.partial && !foundShown().length) skillAgent = "";
+    if (all.length < 2 || !all.some((a) => a.id === skillAgent) || !lib.skills.length && !lib.partial && !foundShown().length && !sameShown().length) skillAgent = "";
     // the skill router first, over the install card and the list (the
     // owner, 11-21: at the foot of a long list nobody found it), and
     // always: hidden while the library had no skill, the owner (11-23)
@@ -7168,7 +7168,7 @@ magpie.plugin("library", (ctx) => {
       rh.setAttribute("aria-busy", "true");
       rh.append(el("span", "label", t("In your agents")), el("span", "grow"), el("span", "note", t("Looking through the agents' skill folders…")));
       body.append(rh);
-    } else if (foundShown().length) {
+    } else if (foundShown().length || sameShown().length) {
       const found = foundShown(), fnames = lib.foundSkills.map((f) => f.name);
       if (pickFound && fnames.length < 2) endFoundPick();
       for (const n of foundPicked) if (!fnames.includes(n)) foundPicked.delete(n);
@@ -7195,8 +7195,11 @@ magpie.plugin("library", (ctx) => {
       }
       body.append(rh);
       // picking, every row is there to be picked
-      body.append(foldedFound("skills", found.map(foundSkillRow), pickFound));
+      if (found.length) body.append(foldedFound("skills", found.map(foundSkillRow), pickFound));
       if (pickFound) body.append(foundPickBar());
+      // an agent's own by a library skill's name is its own still, the
+      // library's given to it or not (629911dw on X), and settled here
+      if (sameShown().length) body.append(foldedFound("same-name", sameShown().map(sameNameRow)));
     }
     if (lib.skills.length || lib.projects.length) renderProjects(body, "skills");
     const skip = shownAgents().filter((a) => !a.skills);
@@ -7494,11 +7497,18 @@ magpie.plugin("library", (ctx) => {
     || (agentOf(id)?.skillsAlso || []).some((o) => (s.agents || []).includes(o));
   const foundHas = (f, id) => f.agents.includes(id) || !!f.copies?.includes(id);
   const foundShown = () => (skillAgent ? lib.foundSkills.filter((f) => foundHas(f, skillAgent)) : lib.foundSkills);
+  // the agents' own skills by the library's skills' names (sameNameSkills):
+  // the agent picked has its own, in its folder, given the library's or not
+  const sameShown = () => (lib.partial ? [] : (lib.sameNameSkills || []).filter((f) => !skillAgent || f.agents.includes(skillAgent)));
   // the app's menu, each agent with its icon and how many it has, as
   // Sessions' agent menu is; the button says the agent picked
   function skillAgentPick(all) {
     const found = lib.partial ? [] : lib.foundSkills;
-    const n = (id) => lib.skills.filter((s) => hasSkill(s, id)).length + found.filter((f) => foundHas(f, id)).length;
+    const same = lib.partial ? [] : lib.sameNameSkills || [];
+    // its own by a library skill's name counts once: as the library's when
+    // that's ticked for it, as its own when not
+    const n = (id) => lib.skills.filter((s) => hasSkill(s, id)).length + found.filter((f) => foundHas(f, id)).length
+      + same.filter((f) => f.agents.includes(id) && !lib.skills.some((s) => s.name === f.name && hasSkill(s, id))).length;
     const agents = all.map((a) => ({ v: a.id, name: a.name, icon: a.icon, note: String(n(a.id)), literalName: true })).filter((o) => o.note !== "0" || o.v === skillAgent);
     const cur = agents.find((o) => o.v === skillAgent);
     const b = menuButton(cur ? cur.name : t("All agents"), "lib-skillagent" + (cur ? " set" : ""), () => {
@@ -9988,7 +9998,7 @@ magpie.plugin("library", (ctx) => {
     rm.append(svg(GLYPH.trash, 13, 1.4));
     rm.title = t("Remove");
     acts.append(rm);
-    row.append(mark(s.icon, GLYPH.skill), who, acts, agentChips(withGone(all, s.agents), s.agents, chipsChange("skills/agents", s.name, "skills", (x) => skillRow(x, all)), { problems: s.problems, via: viaFor(s), all: true, always: alwaysFor(s) }));
+    row.append(mark(s.icon, GLYPH.skill), who, acts, agentChips(withGone(all, s.agents), s.agents, ownFirst(s.name, chipsChange("skills/agents", s.name, "skills", (x) => skillRow(x, all))), { problems: s.problems, via: viaFor(s), all: true, always: alwaysFor(s) }));
     if (picking) return pickRow(row, s.name);
     row.onclick = () => viewSkill(s);
     row.title = t("Read {name}'s SKILL.md", { name: s.name });
@@ -10390,6 +10400,94 @@ magpie.plugin("library", (ctx) => {
     if (pickFound) return foundPickRow(row, f.name);
     row.append(b, rm);
     return row;
+  }
+
+  // An agent's own skill by a library skill's name: its own, with where it
+  // is, and the two ways to settle it. Use the library's sets its own aside
+  // with the backups; Keep takes the library's off the agent, when it's
+  // given, and is needed only then.
+  function sameNameRow(f) {
+    const row = el("div", "row lib-row lib-found lib-samename");
+    const who = el("div", "who");
+    const nm = el("div", "name", f.name);
+    if (skillProblem(f)) nm.append(frontmatterTag(f));
+    if (f.manual) nm.append(manualTag(f.name));
+    who.append(nm);
+    const sub = el("div", "sub", skillProblem(f) || f.description || "");
+    sub.title = skillProblem(f) || f.description || "";
+    who.append(sub);
+    const src = el("div", "lib-src");
+    if (f.link) src.append(el("span", "", t("linked from")));
+    src.append(pathLink(f.link || f.path));
+    who.append(src);
+    const have = el("div", "lib-have");
+    for (const id of f.agents) { const a = agentOf(id); if (a) { const i = agentIcon(a.icon); i.title = a.name; have.append(i); } }
+    const agents = f.agents.map(nameOf).join(", ");
+    row.append(glyph(GLYPH.skills), who, have);
+    row.append(f.same
+      ? tag(t("same as the library's"), "", t("{agents} has a copy of the library's {name}, the very same files", { agents, name: f.name }))
+      : tag(t("not the library's"), "warn", t("The library has another skill called {name}; this one is {agents}'s own", { agents, name: f.name })));
+    const own = (ids) => Object.fromEntries(ids.map((id) => [id, [f.name]]));
+    const use = button(t("Use the library's"), "action", () => change("skills/use-library-all", { own: own(f.agents) },
+      t("{agent} has the library's {name} now; its own is kept with the backups", { agent: agents, name: f.name })));
+    use.title = t("Sets {agent}'s own {name} aside with the backups and gives it the library's in its place", { agent: agents, name: f.name });
+    row.append(use);
+    // given the library's, it is in the agent's way: kept, it isn't given
+    if (f.given?.length) {
+      const given = f.given.map(nameOf).join(", ");
+      const keep = button(t("Keep {agent}'s", { agent: given }), "action", () => change("skills/keep-own-all", { own: own(f.given) },
+        t("{agent} keeps its own {name}", { agent: given, name: f.name })));
+      row.append(keep);
+    }
+    return row;
+  }
+
+  // A skill's chips, asking first when an agent lit has a skill of its own
+  // by that name (629911dw on X): keep its own, the library's not given to
+  // it, or the library's in its place, its own set aside with the backups.
+  // Nothing the user made is written over without that choice.
+  function ownFirst(name, go) {
+    const differs = (id) => (lib.sameNameSkills || []).some((f) => f.name === name && !f.same && f.agents.includes(id));
+    const w = (next, c) => {
+      const lit = litOf(c.parentElement);
+      const ask = next.filter((id) => !lit.includes(id) && differs(id));
+      if (!ask.length) return go(next, c);
+      const rest = next.filter((id) => !ask.includes(id));
+      const moved = () => [...rest].sort().join() !== [...lit].sort().join();
+      confirmOwnSkill(name, ask, async () => { if (moved()) await go(rest, c); }, async () => {
+        if (moved()) await go(rest, c);
+        const agents = ask.map(nameOf).join(", ");
+        return change("skills/use-library-all", { own: Object.fromEntries(ask.map((id) => [id, [name]])) },
+          t("{agent} has the library's {name} now; its own is kept with the backups", { agent: agents, name }));
+      });
+    };
+    w.rows = go.rows;
+    return w;
+  }
+
+  function confirmOwnSkill(name, ids, keep, use) {
+    const agents = ids.map(nameOf).join(", ");
+    const ed = el("div", "editor lib-editor lib-ownask");
+    const head = el("div", "ehead");
+    head.append(glyph(GLYPH.skills), el("b", "", t("{agents} has its own {name}", { agents, name })));
+    ed.append(head);
+    for (const id of ids) {
+      const f = (lib.sameNameSkills || []).find((x) => x.name === name && x.agents.includes(id));
+      if (!f) continue;
+      const src = el("div", "lib-src");
+      if (f.link) src.append(el("span", "", t("linked from")));
+      src.append(pathLink(f.link || f.path));
+      ed.append(src);
+    }
+    ed.append(el("p", "lib-confirm", t("Keep: {agents} goes on with its own, and isn't given the library's.", { agents })));
+    ed.append(el("p", "lib-confirm", t("Use the library's: its own is moved to magpie's backups, where you can get it back, and the library's goes in its place.")));
+    const bar = el("div", "bar");
+    const k = button(ids.length > 1 ? t("Keep their own") : t("Keep {agent}'s", { agent: agents }), "primary", async () => { closeLibModal(true); await keep(); });
+    const go = button(t("Use the library's"), "", async () => { if (await use()) closeLibModal(true); });
+    bar.append(el("span", "grow"), k, go);
+    ed.append(bar);
+    modal = { save: () => k.click() }; // the safe one: nothing the user made moves
+    openLib(ed);
   }
 
   // ---------- some found skills, picked, out of the agents at once ----------

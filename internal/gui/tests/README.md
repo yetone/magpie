@@ -1679,6 +1679,17 @@ One agent's own Keep says what it did, not the other agents' own skills
 still listed. One agent alone, or a write that failed beside them, gets
 no menu. All five languages, Chromium and WebKit, at 980px and 360px; the API is faked.
 
+`same-name-skill.test.cjs` has Claude Code's own aside-browser beside the
+library's aside-browser given to Codex alone (629911dw on X): with Claude
+Code picked, In your agents lists its own, "not the library's", with Use
+the library's, which posts `skills/use-library-all`, and Keep Claude
+Code's too while the library's is given to it (`skills/keep-own-all`).
+Lighting Claude Code's chip on the library's row asks first: Keep posts
+nothing and leaves the chip dark, Use the library's posts
+`skills/use-library-all` and the chip lights; Gemini CLI, with none of its
+own, is given it at once through `skills/agents`. All five languages,
+Chromium and WebKit, at 980px and 420px; the API is faked.
+
 `library-sections.test.cjs` hides the Library's tabs from Plugins ›
 Built-in (lantian_x on X): the Library row's Sections link opens a menu of
 the tabs, each ticked; unticking Hooks and Environment variables posts the

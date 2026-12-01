@@ -130,6 +130,11 @@ var zh = map[string]string{
 	"mcp servers in your agents, not in the library":                                "Agent 里有、资源库里没有的 MCP 服务器",
 	"skills in your agents, not in the library":                                     "Agent 里有、资源库里没有的技能",
 	"rtk · its hook in each agent, by RTK's own installer":                          "rtk · 由 RTK 自己的安装程序装进各 Agent 的钩子",
+
+	// an agent's own skill by a library skill's name (629911dw on X)
+	"your agents' own skills by a library skill's name · u uses the library's":                                      "Agent 自己的、与资源库技能同名的技能 · u 换成资源库的",
+	"the library has another %s · u gives these agents the library's in its place, their own kept with the backups": "资源库里有另一个 %s · u 让这些 Agent 换成资源库的，它们自己的放进备份",
+	"%s has the library's %s now; its own is kept with the backups":                                                 "%s 已换成资源库的 %s，它自己的已放进备份",
 	"%s's own":                         "%s 自带",
 	"no agent":                         "无 Agent",
 	"kept in %s":                       "保存在 %s",
