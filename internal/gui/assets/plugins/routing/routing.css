@@ -1041,6 +1041,23 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-cx:hover { color: var(--fg); border-color: var(--muted); }
 .rt-c:hover > .rt-cx, .rt-c:focus-within > .rt-cx { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .rt-cx { opacity: 1; pointer-events: auto; } }
+/* a rule's models are dragged into order by their chips (dragCards): the
+   grip in the gap before a chip shows on hover, dragged or from the
+   keyboard only; the others make room, a slot shows where it lands */
+.rt-uses > .rt-ud > .rt-model { touch-action: none; }
+.rt-uses > .rt-ud::before { content: ""; position: absolute; left: -6px; top: 50%; width: 5px; height: 11px; margin-top: -5.5px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3.5px 3.75px; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+@media (hover: hover) and (pointer: fine) { .rt-uses:not(.sorting) > .rt-ud:hover::before { opacity: 1; } }
+.rt-uses > .rt-ud.dragging::before { opacity: 1; }
+/* apart: Safari before 15.4 drops a whole selector list with :focus-visible in it */
+.rt-uses > .rt-ud:has(> .rt-model:focus-visible)::before { opacity: 1; }
+.rt-uses.sorting { position: relative; user-select: none; -webkit-user-select: none; }
+.rt-uses.sorting > .rt-ud { transition: transform .15s cubic-bezier(.23, 1, .32, 1); }
+.rt-uses.sorting .rt-model { cursor: grabbing; }
+.rt-uses.sorting .rt-cx { opacity: 0; pointer-events: none; }
+.rt-uses > .rt-ud.dragging { z-index: 2; transition: none; }
+.rt-uses > .rt-ud.dragging > .rt-model { box-shadow: 0 4px 12px rgba(20, 22, 30, .14), 0 0 0 1px var(--line); }
+.rt-uses > .drag-slot { border-radius: 999px; transition-duration: .15s; }
+@media (prefers-reduced-motion: reduce) { .rt-uses.sorting > .rt-ud, .rt-uses > .drag-slot { transition: none; } }
 /* the quiet + that adds a condition (in words while the rule has none),
    and the one that adds the rule's next model */
 .rt-addc, .rt-adduse {
