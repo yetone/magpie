@@ -7069,7 +7069,11 @@ magpie.plugin("library", (ctx) => {
       const rh = el("div", "row-head lib-skillshead");
       rh.append(el("span", "label", t("In the library")));
       const box = el("div", "lib-groups");
+      // with the filter gone (eight skills or fewer left after a removal
+      // made while filtering) what it held goes too, or nothing it hid
+      // could be shown again
       if (lib.skills.length > 8) rh.append(skillFilter(box, all));
+      else skillQuery = "";
       if (all.length > 1) rh.append(skillAgentPick(all));
       const fresh = lib.skills.filter((s) => s.kind === "github" || s.kind === "git" || s.origin);
       rh.append(el("span", "grow"));
