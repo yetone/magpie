@@ -810,6 +810,15 @@ Two habits from them:
   TestProviderListReadsSettingsOnce's 2s bar, now a count of parses
   (a36319d60), and TestCursorEditorCopiedOncePerChange's 100ms linger
   (2efb71ea0).
+- 12-01: one macOS CI run (46570658711, a library-only change) had
+  three such reds in internal/plugin and internal/gui. A 15s hook budget
+  that also counted the host's start (#8416): 0659dc66f had warmed the
+  host for the default-budget test and left its slow-recall sibling, so
+  "a fix reaches every sibling" was missed too (34b93f6d4). A 2s GET
+  that read a slow answer as "reached pid 0" (#8419, 5627aa0b8). A 1.5s
+  margin over a 3s hook meant to show two accounts listed side by side
+  (#8420); 8df38f7ee has the hooks wait for each other and write down
+  whether they met, red with the listing made serial by hand.
 
 **What a started process's reader goes by is set before the process
 starts, not after the call that started it returns.**
