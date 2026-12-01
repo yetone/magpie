@@ -97,7 +97,7 @@ func init() {
 	// names, as the built-in does: the homes stay where they are.
 	movers["grok"] = &mover{
 		pkg:    "@magpie-community/opencode-grok-auth",
-		min:    "0.2.9", // 0.2.9: a renewal that failed is not tried again until a wait has passed (1 minute, doubling to an hour), and a sign-in Grok ended is marked expired once instead of running Grok Build on every pass (plugins#1711); the reasons for earlier mins are in this line's git history
+		min:    "0.2.10", // 0.2.10: where Grok Build updated itself to its unified build (agent-host, which renews nothing in auth.json), the sign-in is renewed and made with the native grok-1.x build left in ~/.grok/downloads, and with none left the failure says how to put it back and keep it (plugins#1771); the reasons for earlier mins are in this line's git history
 		agents: []string{"grok"},
 		out: func() ([]Moving, error) {
 			var out []Moving
