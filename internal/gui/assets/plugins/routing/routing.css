@@ -1362,7 +1362,9 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gal-like.on { color: var(--red); }
 .rt-gal-like.on svg path { fill: currentColor; }
 .rt-gal-none { font-size: 12px; padding: 6px 0; }
-.rt-gal-more { justify-self: center; }
+/* the next page: room under it, so it never sits on the window's edge */
+.rt-gal-more { justify-self: center; margin-bottom: 12px; overflow-anchor: none; }
+.rt-gal-more.busy { color: var(--muted); cursor: default; }
 /* a group opened: what it is, how it routes, its models as they'd be here */
 .rt-gal-dhead { display: flex; align-items: center; height: 26px; }
 .rt-gal-back { white-space: nowrap; }
@@ -1373,6 +1375,8 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gal-how { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 12.5px; }
 .rt-gal-how dt { color: var(--muted); }
 .rt-gal-how dd { margin: 0; }
+.rt-gal-rules { display: grid; gap: 4px; margin: 0; padding-left: 1.4em; overflow-wrap: anywhere; }
+.rt-gal-rules li::marker { color: var(--muted); }
 .rt-gal-sub { margin-top: 4px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .rt-gal-models .rt-gimp-m.wait .dot { background: var(--line); }
 .rt-gal-models .rt-gimp-m .from { max-width: 50%; }
