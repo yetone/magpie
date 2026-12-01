@@ -63,25 +63,45 @@ func TestPagesPastTheirTurnReadNothing(t *testing.T) {
 	case <-time.After(time.Minute):
 		t.Fatal("no page began pairing")
 	}
+	// every ask has reached the gate before a reader goes: those past the
+	// waiting places told busy, the places full. An ask that hadn't got
+	// there yet would answer its reader's going instead (#8228: 26 of 165
+	// had on a macOS runner).
+	answered, busy, gone := 0, 0, 0
+	answer := func(err error) {
+		answered++
+		switch {
+		case errors.Is(err, ErrQueryBusy):
+			busy++
+		case errors.Is(err, context.Canceled):
+			gone++
+		default:
+			t.Errorf("an ask answered %v while the first page still paired", err)
+		}
+	}
+	deadline := time.After(time.Minute)
+	for busy < asks-queryRunning-queryWaiting || queryWaiters.Load() < queryWaiting {
+		select {
+		case err := <-errs:
+			answer(err)
+		case <-deadline:
+			t.Fatalf("%d told busy and %d waiting before any reader went, want %d and %d", busy, queryWaiters.Load(), asks-queryRunning-queryWaiting, queryWaiting)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if gone != 0 || busy != asks-queryRunning-queryWaiting {
+		t.Fatalf("%d told busy and %d gone before any reader went, want %d and none", busy, gone, asks-queryRunning-queryWaiting)
+	}
 	// every reader goes away
 	for _, cancel := range cancels {
 		cancel()
 	}
 	// all but the pages being worked out answer at once
-	answered, busy, gone := 0, 0, 0
-	deadline := time.After(20 * time.Second)
+	deadline = time.After(20 * time.Second)
 	for answered < asks-queryRunning {
 		select {
 		case err := <-errs:
-			answered++
-			switch {
-			case errors.Is(err, ErrQueryBusy):
-				busy++
-			case errors.Is(err, context.Canceled):
-				gone++
-			default:
-				t.Errorf("an ask answered %v while the first page still paired", err)
-			}
+			answer(err)
 		case <-deadline:
 			t.Fatalf("%d of %d asks still wait after their readers went (%d goroutines over %d at the start), and %d read their blocks: want %d waiting, %d read",
 				asks-answered, asks, runtime.NumGoroutine()-base, base, read.Load(), queryRunning, queryRunning)
@@ -90,8 +110,8 @@ func TestPagesPastTheirTurnReadNothing(t *testing.T) {
 	if n := read.Load(); n > queryRunning {
 		t.Fatalf("%d asks read their blocks, want %d at most", n, queryRunning)
 	}
-	if busy < asks-queryRunning-queryWaiting {
-		t.Errorf("%d asks told busy, want %d or more past %d waiting", busy, asks-queryRunning-queryWaiting, queryWaiting)
+	if gone != queryWaiting {
+		t.Errorf("%d let go of their place when their reader went, want the %d waiting", gone, queryWaiting)
 	}
 	if queryWaiters.Load() != 0 {
 		t.Errorf("%d still counted as waiting", queryWaiters.Load())
