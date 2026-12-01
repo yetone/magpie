@@ -151,13 +151,24 @@ func (ho *handover) failed(err error) {
 // stay lets this magpie run on: the restart's new version couldn't be
 // started either, so quitting would leave nothing running. A later
 // restart is let through again.
+//
+// The caller's quit is waited for while the handover is still pending:
+// every restart that begins one leaves on a goroutine of its own (go
+// leave(app.Quit)), and when neither start runs the handover gives up
+// at once, so that leave can come after. Found with nothing pending, it
+// quit, with nothing started to come back (#4983's case, red on ubuntu
+// CI at 6d6798ba8).
 func (ho *handover) stay() {
-	pending.Store(nil)
 	select {
 	case <-ho.quit: // the caller's quit, not made
-	default:
+	case <-time.After(stayWait):
 	}
+	pending.Store(nil)
 }
+
+// stayWait bounds how long stay waits for the caller's quit, which
+// comes right after its beginHandover.
+var stayWait = time.Minute
 
 // leave quits once a handover under way is done, else at once.
 func leave(quit func()) {

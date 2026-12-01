@@ -383,29 +383,44 @@ func TestHandedOverQuitsByItsDeadline(t *testing.T) {
 // nothing to bring it back. When neither starts, this one stays up and
 // says why, as a restart without a handover does.
 func TestHandoverNeitherStartsStaysUpAndSaysSo(t *testing.T) {
-	gw := handoverSandbox(t, "http://127.0.0.1:1")
-	o := updates
-	updates = &updater{state: "ready"}
-	defer func() { updates = o }()
-	startBeside = func(string, bool, string) error { return errors.New("the shell that opens the new version didn't run") }
-	relaunchBinary = func(string, string, bool, string) error {
-		return errors.New("the shell that opens the new version didn't run")
-	}
-	if !beginHandover("", startExe, false, "", false) {
-		t.Fatal("the restart didn't try to hand over")
-	}
-	quit := make(chan struct{})
-	leave(func() { close(quit) })
-	eventually2(t, 10*time.Second, "the restart never gave up", func() bool { return pending.Load() == nil })
-	select {
-	case <-quit:
-		t.Fatal("quit with nothing started to come back")
-	case <-time.After(200 * time.Millisecond):
-	}
-	if pid, err := answeredBy(gw.Addr(), 30*time.Second); pid != os.Getpid() {
-		t.Errorf("the gateway isn't this one's any more: pid %d, %v", pid, err)
-	}
-	if j := updates.json(); !strings.Contains(j.Error, "couldn't be started") {
-		t.Errorf("nothing says why: %+v", j)
+	// the caller's leave as it comes: at once, or after the handover has
+	// given up, since a restart leaves on a goroutine of its own
+	for _, late := range []bool{false, true} {
+		t.Run(map[bool]string{false: "leave at once", true: "leave after it gave up"}[late], func(t *testing.T) {
+			gw := handoverSandbox(t, "http://127.0.0.1:1")
+			o := updates
+			updates = &updater{state: "ready"}
+			defer func() { updates = o }()
+			startBeside = func(string, bool, string) error { return errors.New("the shell that opens the new version didn't run") }
+			relaunchBinary = func(string, string, bool, string) error {
+				return errors.New("the shell that opens the new version didn't run")
+			}
+			if !beginHandover("", startExe, false, "", false) {
+				t.Fatal("the restart didn't try to hand over")
+			}
+			quit := make(chan struct{})
+			if late {
+				eventually2(t, 10*time.Second, "the restart never gave up", func() bool {
+					return strings.Contains(updates.json().Error, "couldn't be started")
+				})
+				// past the give-up: without stay's wait, nothing is pending
+				// by now (the pause only makes the old order likelier; the
+				// fix passes in either)
+				time.Sleep(100 * time.Millisecond)
+			}
+			leave(func() { close(quit) })
+			eventually2(t, 10*time.Second, "the restart never gave up", func() bool { return pending.Load() == nil })
+			select {
+			case <-quit:
+				t.Fatal("quit with nothing started to come back")
+			case <-time.After(200 * time.Millisecond):
+			}
+			if pid, err := answeredBy(gw.Addr(), 30*time.Second); pid != os.Getpid() {
+				t.Errorf("the gateway isn't this one's any more: pid %d, %v", pid, err)
+			}
+			if j := updates.json(); !strings.Contains(j.Error, "couldn't be started") {
+				t.Errorf("nothing says why: %+v", j)
+			}
+		})
 	}
 }
