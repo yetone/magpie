@@ -678,8 +678,20 @@ function renderConnect() {
     ? "Choose a gateway key to use as {env}; usage is tracked by key."
     : "{env}=magpie. The gateway trusts everything on loopback, so any value works.", { env: f.keyEnv })));
 
+  // the snippets' model is picked right here, in the one model picker
+  // (aiandcloud on X): the list below can be folded or far down, and a
+  // routing group made on the Routing page is among its rows
   const m = el("div", "val");
-  m.append(el("code", "", model), copyBtn(model, t("Model id")));
+  if (models.length) {
+    const b = modelButton("val connect-model", { value: model, name: model, models: models.map(exampleRef), any: false, onPick: (id) => useExampleModel(id, !!f.decide) });
+    b.id = "connectModel";
+    b.title = model;
+    b.setAttribute("aria-label", t("Model"));
+    // the id as the other values here are shown: what the client sends
+    b.children[1].replaceWith(el("code", "", model));
+    m.append(b);
+  } else m.append(el("code", "", model));
+  m.append(copyBtn(model, t("Model id")));
   box.append(...field(t("Model"), m, f.decide
     ? t(models.length ? "A decision model (Jev, Clef), as listed below. Click one there to put it in the snippets." : "No decision models yet. Add a System One, Jev or Workers AI provider.")
     : t(models.length ? "provider/model, as listed below. Click a model there to put it in the snippets." : "No models yet. Add a provider, or sign in to Codex or Copilot.")));
@@ -715,6 +727,19 @@ function renderConnect() {
   if (secret) wrap.append(copyBtn(code, t("Snippet")));
   ex.append(wrap);
   box.append(...field(t("Example"), ex, snipLang === "shell" ? t("Put these in the shell (or the tool's settings) and the tool talks to magpie instead of the vendor.") : ""));
+}
+
+// exampleRef is a Gateway model as the model picker takes one (modelRef):
+// a routing group has no provider, so the picker lists it with the groups
+const exampleRef = (m) => ({ id: m.id, name: m.name, providerName: m.provider.name, provider: m.group ? "" : m.provider.id,
+  icon: m.group ? "" : m.provider.icon || "generic", icons: m.icons, context: m.context });
+
+// useExampleModel puts a model in the snippets: a decision model in System
+// One's, any other in the other APIs'; kept, and lit in the list below
+function useExampleModel(id, so) {
+  if (so) { decideModel = id; localStorage.setItem("magpie.decideModel", id); }
+  else { exampleModel = id; localStorage.setItem("magpie.model", id); }
+  renderConnect(); renderGatewayModels();
 }
 
 let modelQuery = "";
@@ -818,10 +843,8 @@ function renderGatewayModels() {
       const selection = window.getSelection();
       if (selection && !selection.isCollapsed && row.contains(selection.anchorNode)) return;
       const so = decideEntry(m);
-      if (so) { decideModel = m.id; localStorage.setItem("magpie.decideModel", m.id); }
-      else { exampleModel = m.id; localStorage.setItem("magpie.model", m.id); }
       if (so !== !!FLAVORS[flavor]?.decide) { flavor = so ? "systemone" : "openai"; localStorage.setItem("magpie.flavor", flavor); }
-      renderConnect(); renderGatewayModels();
+      useExampleModel(m.id, so);
     };
     list.append(row);
   }

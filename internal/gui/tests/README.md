@@ -151,6 +151,13 @@ Discord). With no local network address yet, this computer's is shown, and
 the pick comes back once the address does. It runs on both engines, at 1100
 and 420 wide, in every language.
 
+`connect-model-pick.test.cjs` checks that Connect's Model is picked right in
+the example (aiandcloud on X), in the one model picker: a routing group or a
+model, the snippet following at once with the list below folded away, the
+pick kept across a reload and lit in the list once unfolded. System One's
+snippets pick among the decision models alone. No click moves the page. It
+runs on both engines, at 1100 and 420 wide, in every language.
+
 `gateway-takeover.test.cjs` checks the Gateway card's button: with an older
 magpie serving the gateway it reads "Quit magpie {v} and take over" and posts
 `/api/gateway/take-over`; once this magpie serves it is "Restart gateway" and
