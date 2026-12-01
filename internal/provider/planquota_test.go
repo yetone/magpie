@@ -337,6 +337,11 @@ func TestPlanQuotas(t *testing.T) {
 			w.Write([]byte(zhipuResetList))
 		case "open.bigmodel.cn/api/biz/customer-package-reset/list glm-b":
 			w.Write([]byte(`{"code":1000,"msg":"身份验证失败。","success":false}`))
+		case "open.bigmodel.cn/api/biz/boosterPack/usage/remaining glm-a":
+			// no booster packs (zhipu_booster_test.go has them)
+			w.Write([]byte(`{"code":200,"data":{"remainingPercent":null,"unusedPackCount":0},"success":true}`))
+		case "open.bigmodel.cn/api/biz/boosterPack/usage/remaining glm-b":
+			w.Write([]byte(`{"code":1000,"msg":"身份验证失败。","success":false}`))
 		case "api.minimaxi.com/v1/token_plan/remains Bearer sk-cp-k":
 			w.Write([]byte(`{"model_remains":[{"model_name":"general","current_interval_remaining_percent":75,"current_interval_status":1,
 				"current_weekly_remaining_percent":96,"current_weekly_status":1}],"base_resp":{"status_code":0,"status_msg":"success"}}`))

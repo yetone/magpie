@@ -153,6 +153,74 @@ func readZhipuPlan(b []byte) (string, []QuotaWindow, error) {
 	return r.Data.Level, out, nil
 }
 
+// zhipuBoosterPath is where bigmodel.cn's usage page reads a GLM Coding
+// Plan's booster packs (加油包, its BoostPackCard: /biz/boosterPack/usage/
+// remaining under the console's /api). Z.ai's console sells none and asks
+// nothing like it, so only open.bigmodel.cn is asked.
+const zhipuBoosterPath = "/api/biz/boosterPack/usage/remaining"
+
+// zhipuBooster reads a GLM Coding Plan's booster packs, as the console's
+// BoostPackCard does:
+//
+//	{"code":200,"msg":"操作成功","data":{"remainingPercent":85.5,
+//	  "totalMagnitude":30000,"totalBalance":25650,"unusedPackCount":1,
+//	  "nearestExpireTime":…},"success":true}
+//
+// the card's "积分 used / total" being totalMagnitude less totalBalance
+// over totalMagnitude, and no remainingPercent meaning no packs ("0个
+// 可使用"). Zhipu spends the packs once the plan's five hours or week is
+// used up (docs.bigmodel.cn/cn/coding-plan/credits-pack: "套餐的 5 小时额度
+// 或周额度耗尽后，将自动使用加油包额度继续提供服务"), counted in the plan's
+// credits. ok is false when the key has no packs or they can't be read.
+func zhipuBooster(ctx context.Context, root, key string) (QuotaWindow, bool) {
+	var d struct {
+		Percent any `json:"remainingPercent"`
+		Total   any `json:"totalMagnitude"`
+		Left    any `json:"totalBalance"`
+	}
+	if zcodeGet(ctx, root+zhipuBoosterPath, key, &d) != nil {
+		return QuotaWindow{}, false
+	}
+	pct, ok := zcodeNum(d.Percent)
+	if !ok {
+		return QuotaWindow{}, false
+	}
+	left, ok := zcodeNum(d.Left)
+	if !ok {
+		total, has := zcodeNum(d.Total)
+		if !has {
+			return QuotaWindow{}, false
+		}
+		left = math.Round(total*pct) / 100
+	}
+	left = max(0, left)
+	return QuotaWindow{Name: "Booster pack", Balance: &left, Unit: "credits", Aside: true}, true
+}
+
+// withZhipuBooster is ws, a GLM Coding Plan key's windows at
+// open.bigmodel.cn, with its booster packs (zhipuBooster) as a row of
+// their own, set aside: while they hold credits Zhipu goes on past a used
+// up window on them, so each window that stops the key is on credits
+// (QuotaWindow.Credits) and routing doesn't hold the key till it renews
+// (larchsis on X: a pack bought after the plan ran out showed nowhere).
+func withZhipuBooster(ctx context.Context, quotaURL, key string, ws []QuotaWindow) []QuotaWindow {
+	if !strings.EqualFold(hostOf(quotaURL), "open.bigmodel.cn") {
+		return ws
+	}
+	b, ok := zhipuBooster(ctx, zcodeRoot(quotaURL), key)
+	if !ok {
+		return ws
+	}
+	if *b.Balance > 0 {
+		for i := range ws {
+			if !ws[i].Aside {
+				ws[i].Credits = true
+			}
+		}
+	}
+	return append(ws, b)
+}
+
 // readCommandCodePlan reads a Command Code key's /alpha/billing/credits
 // (see cmdCredits) for its plan's 5-hour and weekly windows. The key's
 // card is cmdKeyWindows, which adds the month's credits once it knows the
@@ -763,6 +831,10 @@ func planKeyWindows(ctx context.Context, p Provider, src planQuotaSource, key st
 		if tplan, tws, terr := zhipuKeyTeamWindows(ctx, src.url, key, p.ZhipuTeam); terr == nil && len(tws) > 0 {
 			return tplan, tws, true, nil
 		}
+	} else if zhipu && err == nil {
+		// a person's plan's booster packs; a team's plan has none
+		// (credits-pack: "团队套餐暂不支持购买加油包")
+		ws = withZhipuBooster(ctx, src.url, key, ws)
 	}
 	return plan, ws, false, err
 }

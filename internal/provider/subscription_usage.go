@@ -109,9 +109,10 @@ type QuotaWindow struct {
 	// credits (has_credits with a balance left, or unlimited): using the
 	// window up doesn't stop it, the vendor spends the credits instead
 	// (codexGoesOnCredits); and on each of a Kimi Code key's while its
-	// booster holds money (kimiBooster). Routing reads it
-	// (Allowance.OnCredits); kept
-	// with the reading, so one shown from before still says it.
+	// booster holds money (kimiBooster), and of a GLM Coding Plan key's
+	// while its booster packs hold credits (withZhipuBooster). Routing
+	// reads it (Allowance.OnCredits); kept with the reading, so one shown
+	// from before still says it.
 	Credits bool `json:"credits,omitempty"`
 	// Extra is set on a Claude account's "Usage credits" window
 	// (claudeExtraWindow): the extra usage Anthropic bills past the plan,
