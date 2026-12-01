@@ -159,7 +159,7 @@ func (l *Library) editState(s *Skill, targets []*Target) (edited, known bool) {
 		}
 	}
 	for _, t := range targets {
-		if t.Skills == "" || t.Desktop != nil || !s.gives(t.Agent.ID) {
+		if t.Skills == "" || t.indexed() || !s.gives(t.Agent.ID) {
 			continue
 		}
 		p := filepath.Join(t.Skills, s.Name)

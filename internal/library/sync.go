@@ -207,7 +207,11 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 			l.syncMCP(t, b, res)
 			l.syncHooks(t, b, res)
 			l.syncEnv(t, b, res)
-			l.syncSkills(t, res, all)
+			if t.OMB != "" {
+				l.syncOMBSkills(t, res, all)
+			} else {
+				l.syncSkills(t, res, all)
+			}
 		})
 	}
 	// ~/.agents/skills first: an agent that reads it too gets no second
@@ -221,6 +225,12 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 			case t.Desktop != nil:
 				if !first {
 					steps = append(steps, func(l *Library) { l.syncDesktopSkills(t, res) })
+				}
+			case t.OMB != "":
+				// after Claude Code's and Codex's, whose folders its
+				// entries name (ombFrom)
+				if !first {
+					steps = append(steps, func(l *Library) { l.syncOMBSkills(t, res, all) })
 				}
 			case (t.Skills != "" && realDir(t.Skills) == shared) == first:
 				steps = append(steps, func(l *Library) {

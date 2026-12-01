@@ -52,7 +52,7 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 		var edits []edit
 		seen := map[string]bool{}
 		for _, t := range targets {
-			if t.Skills == "" || t.Desktop != nil || t.Unreached != nil || !s.gives(t.Agent.ID) {
+			if t.Skills == "" || t.indexed() || t.Unreached != nil || !s.gives(t.Agent.ID) {
 				continue
 			}
 			p := filepath.Join(t.Skills, s.Name)

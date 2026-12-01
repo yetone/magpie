@@ -95,7 +95,7 @@ func lockNames(path string) (names map[string]bool, there, ok bool) {
 func cliStillHas(name string) bool {
 	dirs := []string{sharedSkillsDir()}
 	for _, t := range Targets() {
-		if t.Skills != "" && t.Desktop == nil {
+		if t.Skills != "" && !t.indexed() {
 			dirs = append(dirs, t.Skills)
 		}
 	}

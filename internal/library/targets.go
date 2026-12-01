@@ -63,6 +63,10 @@ type Target struct {
 	// account (desktop_skills.go): each gets a copy of the skills and their
 	// entries in its manifest.json. Skills is the first one's skills.
 	Desktop []string
+	// OMB is OpenMausBot's data folder, whose imported-skills store
+	// (Skills) takes a copy of each skill with its entry in the store's
+	// index (openmausbot_skills.go).
+	OMB string
 	// Settings is Claude Code's settings.json, whose permissions.deny
 	// leaves out the tools of a server turned off (mcp_tools_off.go)
 	Settings string
@@ -790,6 +794,15 @@ func targetOf(a *agent.Agent) *Target {
 		// 2026.11.6 docs/cli/mcp.md, config-reload-plan "mcp" hot;
 		// JeffreyCalm on X)
 		t.MCP = &mcpFile{Path: a.Path, Format: fmtOpenClaw}
+	case "openmausbot":
+		// OpenMausBot offers every bot, whatever its engine, the skills
+		// in its imported-skills store, a copy each with its entry in
+		// the store's index; its own skill folders are read by its
+		// Claude and Codex engines alone (server/imported-skills.ts
+		// nativeSkillFolders, OpenMausBot 0.1.188; j8qrlPuu2Rd8myv on X)
+		t.OMB = a.Dir
+		t.Skills = filepath.Join(a.Dir, "imported-skills")
+		t.Copy = true
 	case "claude-desktop":
 		// Claude Desktop reads only commands from its file: a remote server
 		// is added in its own Connectors settings, or, on magpie's gateway,
@@ -1389,6 +1402,12 @@ func since(v, first string) bool { return v != "" && !agent.Newer(first, v) }
 
 // readsSharedDir is whether the agent reads ~/.agents/skills besides its
 // own folder, so a skill kept there reaches it whatever is ticked.
+// indexed is an agent whose skills are listed in a file of its own
+// besides their folders (Claude Desktop's manifest, OpenMausBot's index):
+// each is given a copy by a sync of its own, and its folder's skills
+// that magpie didn't put there are its own, kept there.
+func (t *Target) indexed() bool { return t.Desktop != nil || t.OMB != "" }
+
 func (t *Target) readsSharedDir() bool {
 	return t.SharedToo || slices.Contains(readsShared, t.Agent.ID)
 }

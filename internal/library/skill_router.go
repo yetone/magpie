@@ -266,7 +266,7 @@ func routerEntry(p string) bool {
 // or why it keeps each skill's own link.
 func (l *Library) routerWhy(t *Target, cp bool) string {
 	switch {
-	case cp || t.Store != "" || t.Desktop != nil:
+	case cp || t.Store != "" || t.indexed():
 		return routerCopies
 	case t.Agent.ID == "liveagent":
 		return routerLiveAgent
