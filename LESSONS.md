@@ -426,20 +426,8 @@ variable of its own.**
 - Seen 1× (2026-11-12).
 
 **Work added to a path every request or poll takes is costed at that
-rate and at its largest input.**
-- 644f4316f's Codex model/effort consumption was read again on every 15s
-  Sessions poll. 019199e0f reads it again only when a call, price or
-  identity changed, before a release.
-- b14784c03 (10-18) put `failure(hw.code(), hw.errBody())` in an if's
-  init in serve, so it ran on every try, a passing one too. A JSON reply
-  is held whole, and `failure` over a 24MB one took 1m45s, so
-  TestPluginStreamLargeReplies' JSON cases waited past their client's
-  timeout on ubuntu and macOS CI. 7ac20247a reads the body only once
-  the try is known to have failed, as every other `failure` call in
-  serve does.
-- Put a body scan after the cheap checks that rule it out, and time it
-  on the largest reply a test has.
-- Seen 2× (2026-10-14, 2026-10-18).
+rate and at its largest input** is in the code standards since 12-02. See
+[Moved to the code standards](#moved-to-the-code-standards).
 
 **A new route, setting or agent runs the packages whose guards list
 them.** TestEveryRouteHasACommandOrIsNamed (internal/cli) lists every
@@ -1437,6 +1425,13 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **Work on a path every request or poll takes is costed at that rate
+  and its largest input** (10-14, 10-18, 12-02). On 12-02 ggbdpq's #8491
+  patch read and parsed every synced day of every other computer since a
+  balance was typed, on each ask, and /api/providers and the Usage
+  page's cards ask on every poll. Caught at the port: 1cdf1dac0 keeps the
+  sum with the days' path, size and time written, and its test is red on
+  the patch alone (5 reads for 5 asks).
 - **A record is written once its run has ended** (10-17, 10-28,
   11-18). On 11-18 97e0ecdaa was pushed with the GUI suite at 3736
   tests and 127 red, "the rest" of them left to another session.
