@@ -498,6 +498,9 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		// and the task the conversation began with, which the two
 		// latest messages of a long session seldom say
 		prev.Task = openingTask(req)
+		// and how many images the message comes with, which its words
+		// alone don't say
+		prev.Images = saidImages(req)
 		// and how the agent's latest tool calls went: "fix it" after a
 		// failed build is more work than its words say (Switchyard's
 		// judge sees them too)

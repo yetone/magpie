@@ -426,3 +426,79 @@ func TestJevIsToldTheOpeningTaskMasked(t *testing.T) {
 		t.Fatalf("opening_task went to Jev unmasked: %q", task)
 	}
 }
+
+// The classifier is told how many images the user's message comes with,
+// never the images: its words alone ("what's wrong here") read as easy.
+// None, nothing is said; the count is part of the question asked, so an
+// answer kept for the words without images isn't reused for them with.
+func TestClassifierIsToldTheMessagesImages(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		said string
+	}{{0, ""}, {1, "comes with an image, not shown"}, {3, "comes with 3 images, not shown"}} {
+		prev := before{Images: c.n}
+		for name, b := range map[string][]byte{
+			"intent": classifyBody("m", "", []string{"x", "y"}, prev, "what's wrong here"),
+			"effort": effortBody("m", "", prev, "what's wrong here"),
+		} {
+			got := strings.Contains(string(b), "comes with")
+			if c.said == "" && got || c.said != "" && !strings.Contains(string(b), c.said) {
+				t.Errorf("%d images, %s: %s", c.n, name, b)
+			}
+		}
+		var jev struct {
+			State     map[string]string `json:"state"`
+			Questions map[string]struct {
+				Instructions string `json:"instructions"`
+			} `json:"questions"`
+		}
+		if err := json.Unmarshal(jevBody("jev-latest", []string{"simple task", "complex task"}, nil, prev, true, "what's wrong here"), &jev); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[int]string{0: "", 1: "1", 3: "3"}[c.n]; jev.State["message_images"] != want {
+			t.Errorf("%d images: state %v", c.n, jev.State)
+		}
+		for _, q := range []string{"intent", "level", "effort"} {
+			if told := strings.Contains(jev.Questions[q].Instructions, "`message_images`"); told != (c.n > 0) {
+				t.Errorf("%d images, %s: %q", c.n, q, jev.Questions[q].Instructions)
+			}
+		}
+	}
+	resetClassified(t)
+	n := 0
+	ask := func(_ access.Identity, _ string, _ []string, prev before, _ bool, _ string) (verdict, error) {
+		n++
+		return verdict{Intent: map[bool]string{false: "x", true: "y"}[prev.Images > 0]}, nil
+	}
+	for _, imgs := range []int{0, 2} {
+		v, cached, err := classify(ask, access.Identity{}, t.Name(), []string{"x", "y"}, before{Images: imgs}, false, "what's wrong here")
+		if err != nil || cached || v.Intent != map[bool]string{false: "x", true: "y"}[imgs > 0] {
+			t.Fatalf("%d images: %+v cached %v %v", imgs, v, cached, err)
+		}
+	}
+}
+
+// Through the gateway: the images counted are the user's message's own,
+// not a tool's result's or an earlier message's, and their bytes never
+// reach Jev.
+func TestJevIsToldHowManyImagesTheMessageHas(t *testing.T) {
+	s, _, _, j := jevved(t, "", provider.Rule{Use: "b/big", Intent: "debugging"})
+	img := func(c string) string {
+		return `{"type":"image_url","image_url":{"url":"data:image/png;base64,` + c + `"}}`
+	}
+	body := `{"model":"group/r","messages":[` +
+		`{"role":"user","content":[{"type":"text","text":"look at this"},` + img("QUFBQQ==") + `]},` +
+		`{"role":"assistant","content":"done"},` +
+		`{"role":"user","content":[{"type":"text","text":"what's wrong in these two"},` + img("QkJCQg==") + `,` + img("Q0NDQw==") + `]}]}`
+	postOK(t, s, "s1", body)
+	turns := j.turns()
+	st := turns[len(turns)-1]["state"].(map[string]any)
+	if st["message_images"] != "2" {
+		t.Fatalf("state %v", st)
+	}
+	for _, turn := range turns {
+		if b, _ := json.Marshal(turn); strings.Contains(string(b), "QkJCQg") || strings.Contains(string(b), "base64") {
+			t.Fatalf("an image went to Jev: %s", b)
+		}
+	}
+}
