@@ -199,3 +199,51 @@ func TestRelistedAlikeCountsTheSame(t *testing.T) {
 		}
 	}
 }
+
+// A file that went while its agent's calls were read by an older parser
+// (magpie updated since, callParseVersions raised, before a sweep saw it
+// gone: Claude Code's cleanup runs when it starts, magpie's sweep when
+// something reads the calls) keeps what that parser read. Its shard was
+// the only record of it, and it was swept away unread, so Usage's All
+// went down by the file's calls (maoye_eth on X).
+func TestGoneFileKeepsItsCallsAcrossAParseRaise(t *testing.T) {
+	for _, tc := range []struct {
+		agent string
+		path  func(claude, codex string) string
+	}{
+		{"claude", func(claude, _ string) string {
+			return filepath.Join(claude, "projects", "-work-app", mgCC+".jsonl")
+		}},
+		{"codex", func(_, codex string) string { return mgCXRollout(codex) }},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			claude, codex := manageSetup(t)
+			Reset()
+			before := spentBy(tc.agent)
+			if before.calls == 0 {
+				t.Fatal("no calls to begin with")
+			}
+			was, had := callParseVersions[tc.agent]
+			t.Cleanup(func() {
+				if had {
+					callParseVersions[tc.agent] = was
+				} else {
+					delete(callParseVersions, tc.agent)
+				}
+			})
+			// magpie stops; the file goes; magpie starts again, updated
+			if err := os.Remove(tc.path(claude, codex)); err != nil {
+				t.Fatal(err)
+			}
+			callParseVersions[tc.agent] = was + 1
+			Reset()
+			if got := spentBy(tc.agent); got != before {
+				t.Fatalf("after the file went and the parser was raised: %+v, want %+v", got, before)
+			}
+			Reset()
+			if got := sourcesSpent(tc.agent); got != before {
+				t.Fatalf("read as sources: %+v, want %+v", got, before)
+			}
+		})
+	}
+}

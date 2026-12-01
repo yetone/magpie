@@ -1506,8 +1506,12 @@ moved, archived or put back is listed again under its new name, and the
 calls it has are taken out of the kept ones as soon as they are read:
 `dropRelisted` in `callSourcesOf`, before the Requests page reads its
 sources, and `withKept` (`keptDrop`) for the other readers, so nothing
-counts twice. A call-cache version raise that drops every shard keeps
-nothing of files already gone. See `TestGoneFileKeepsItsCalls`,
+counts twice. A shard written before its agent's `callParseVersions` was
+raised is kept as that parser read it (`loadGoneCalls`): a file gone
+between a sweep and an update can't be read again, and the shard is its
+only record (maoye_eth on X, `TestGoneFileKeepsItsCallsAcrossAParseRaise`).
+A call-cache version raise that drops every shard keeps nothing of files
+already gone. See `TestGoneFileKeepsItsCalls`,
 `TestMovedFileCountsOnce`, `TestGoneInWSLKeepsNothing` and
 `TestGoneUnknownKeepsNothing`.
 

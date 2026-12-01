@@ -695,7 +695,17 @@ func (k *frameBuffer) frame() *callFrame {
 	return &k.f
 }
 
-func loadCalls(f file) *callFile {
+func loadCalls(f file) *callFile { return readCallFrames(f, false) }
+
+// loadGoneCalls is what magpie last read of a session file that is gone,
+// by whichever parser read it: nothing reads the file again, so a shard an
+// older callParseVersions wrote is the only record of what it spent, and
+// its numbers beat none (keepGone).
+func loadGoneCalls(f file) *callFile { return readCallFrames(f, true) }
+
+// readCallFrames reads f's cached calls; anyParser takes frames an older
+// parser of f's agent wrote too.
+func readCallFrames(f file, anyParser bool) *callFile {
 	var in io.Reader
 	if sf, err := os.Open(callCachePath(f.path)); err == nil {
 		defer sf.Close()
@@ -739,7 +749,7 @@ func loadCalls(f file) *callFile {
 			return nil
 		}
 		frame := k.frame()
-		if decodeFrame(data, frame) != nil || frame.State.Path != f.path || frame.State.Agent != f.agent || frame.State.Parser != callParseVersions[f.agent] {
+		if decodeFrame(data, frame) != nil || frame.State.Path != f.path || frame.State.Agent != f.agent || !anyParser && frame.State.Parser != callParseVersions[f.agent] {
 			return nil
 		}
 		if st != nil && frame.State.Off < st.Off {

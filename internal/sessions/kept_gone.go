@@ -94,7 +94,9 @@ func keepGone(root string, on map[string]struct{}, shards map[string]bool) (hold
 	}
 	var calls []Call
 	for _, g := range all {
-		if st := loadCalls(file{path: g.path, agent: g.agent}); st != nil {
+		// written by an older parser of its agent too: a raise since it
+		// was read can't read the file again (loadGoneCalls)
+		if st := loadGoneCalls(file{path: g.path, agent: g.agent}); st != nil {
 			calls = append(calls, st.Calls...)
 		}
 	}
