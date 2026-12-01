@@ -68,10 +68,10 @@ func TestVercelLiveList(t *testing.T) {
 		by[m.ID] = m
 	}
 	chat := catalog.Chat(ms)
-	if len(chat) != 1 || chat[0].ID != "anthropic/claude-sonnet-4.6" || chat[0].Context != 1000000 {
+	if len(chat) != 2 || chat[0].ID != "anthropic/claude-sonnet-4.6" || chat[0].Context != 1000000 || !chat[1].Decides || chat[1].ID != "liquid/d1" {
 		t.Fatalf("chat: %+v", chat)
 	}
-	for _, id := range []string{"anthropic/claude-sonnet-4.6-batch", "liquid/d1", "spacexai/grok-voice-3.0"} {
+	for _, id := range []string{"anthropic/claude-sonnet-4.6-batch", "spacexai/grok-voice-3.0"} {
 		if _, ok := by[id]; ok {
 			t.Fatalf("%s kept: %+v", id, by[id])
 		}

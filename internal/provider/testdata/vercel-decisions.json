@@ -1,0 +1,178 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "typesafe-ai/jev",
+      "object": "model",
+      "created": 1755815280,
+      "released": 1789430400,
+      "owned_by": "typesafe-ai",
+      "name": "Jev",
+      "description": "Jev is TypeSafe AI’s System One decision model for fast, structured decisions in software. It evaluates shared state against typed questions and returns choices, scores, and boolean probabilities, supporting classification, routing, rubric-based assessment, and automated verification. Multiple questions can be evaluated in parallel within a single request.",
+      "context_window": 32000,
+      "max_tokens": 0,
+      "type": "evaluation",
+      "zdr": "all",
+      "no_training": "all",
+      "regions": [
+        "us"
+      ],
+      "supported_specifications": [
+        "v4"
+      ],
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "pricing": {
+        "input": "0.000000042",
+        "output": "0",
+        "regional": {
+          "us": {
+            "input": "0.000000042"
+          }
+        }
+      }
+    },
+    {
+      "id": "nace-ai/drex-max-v1.2",
+      "object": "model",
+      "created": 1755815280,
+      "released": 1795564800,
+      "owned_by": "nace-ai",
+      "name": "Drex Max v1.2",
+      "description": "Drex Max v1.2 is Nace AI's multimodal evaluation model for boolean, choice, and score questions over text and images. It returns structured answers and probability distributions. Its 262,144-token limit applies to the whole packed request, including shared state, images, all questions, formatting, and decision markers.",
+      "context_window": 262144,
+      "max_tokens": 0,
+      "type": "evaluation",
+      "zdr": "none",
+      "no_training": "none",
+      "tags": [
+        "vision"
+      ],
+      "regions": [
+        "us"
+      ],
+      "supported_specifications": [
+        "v4"
+      ],
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "pricing": {
+        "input": "0.00000003",
+        "output": "0",
+        "regional": {
+          "us": {
+            "input": "0.00000003"
+          }
+        }
+      }
+    },
+    {
+      "id": "anthropic/claude-sonnet-4.6",
+      "object": "model",
+      "created": 1755815280,
+      "released": 1771286400,
+      "owned_by": "anthropic",
+      "name": "Claude Sonnet 4.6",
+      "description": "Claude Sonnet 4.6 is the most capable Sonnet-class model yet, with frontier performance across coding, agents, and professional work. It excels at iterative development, complex codebase navigation, end-to-end project management with memory, polished document creation, and confident computer use for web QA and workflow automation.",
+      "context_window": 1000000,
+      "max_tokens": 128000,
+      "type": "language",
+      "zdr": "all",
+      "no_training": "all",
+      "tags": [
+        "file-input",
+        "reasoning",
+        "tool-use",
+        "vision",
+        "explicit-caching",
+        "web-search",
+        "structured-output"
+      ],
+      "regions": [
+        "eu",
+        "us"
+      ],
+      "supported_specifications": [
+        "v2",
+        "v3",
+        "v4"
+      ],
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "supported_parameters": [
+        "max_tokens",
+        "temperature",
+        "stop",
+        "tools",
+        "tool_choice",
+        "reasoning",
+        "include_reasoning",
+        "response_format",
+        "structured_outputs"
+      ],
+      "temperature": true,
+      "reasoning_options": [
+        {
+          "type": "toggle"
+        },
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "type": "budget_tokens"
+        }
+      ],
+      "knowledge": "2025-08-31",
+      "interleaved": true,
+      "pricing": {
+        "input": "0.000003",
+        "output": "0.000015",
+        "input_cache_read": "0.0000003",
+        "input_cache_write": "0.00000375",
+        "web_search": "10",
+        "regional": {
+          "eu": {
+            "input": "0.0000033",
+            "output": "0.0000165",
+            "input_cache_read": "0.00000033",
+            "input_cache_write": "0.000004125"
+          },
+          "us": {
+            "input": "0.0000033",
+            "output": "0.0000165",
+            "input_cache_read": "0.00000033",
+            "input_cache_write": "0.000004125"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1099,7 +1099,9 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 				continue
 			}
 			switch r.Type {
-			case "evaluation", "realtime":
+			case "evaluation":
+				decision, drawer, films, serves = true, false, false, ""
+			case "realtime":
 				continue
 			case "image":
 				drawer, films, serves = true, false, ""

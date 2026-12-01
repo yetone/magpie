@@ -235,6 +235,7 @@ func TestDecideGateways(t *testing.T) {
 		"https://ai-gateway.vercel.sh/typesafe/v1/":          "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
 		"https://ai-gateway.vercel.sh/typesafe/v1/systemone": "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
 		"https://ai-gateway.vercel.sh/v1":                    "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+		"https://ai-gateway.vercel.sh/v1/decisions":          "https://ai-gateway.vercel.sh/v1/decisions",
 		"https://ai-gateway.vercel.sh":                       "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
 		"https://ai-gateway.vercel.sh/v4/ai":                 "https://ai-gateway.vercel.sh/v4/ai/evaluation-model",
 		// Workers AI with the account in it, as Cloudflare's docs give it

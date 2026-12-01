@@ -194,7 +194,7 @@ magpie codex vercel/openai/gpt-5.5</pre></div>
     <p>Claude のモデルは、エージェントがどの API で話しても Vercel の Anthropic Messages に送ります。両方を提供する中継は Chat で <code>cache_control</code> を落とし、毎ターンがキャッシュなしで課金され、思考も同様に影響を受けたためです。ほかのモデルはエージェント自身の API で送ります。Codex は Responses、Chat クライアントは Chat Completions です。</p>
     <h2 id="models"><a class="anchor" href="#models">モデル一覧</a></h2>
     <p>Vercel の <code>/v1/models</code> は各行の種類を返し、magpie はそれで分けます。</p>
-    <ul><li>チャットモデルはエージェントのモデル選択に出ます。コンテキスト長は Vercel の <code>context_window</code> から取ります。</li><li>画像・動画モデルは magpie の画像・動画生成に、埋め込み・リランクモデルは <code>/v1/embeddings</code> と <code>/v1/rerank</code> に、音声合成・文字起こしモデルは <code>/v1/audio</code> に使います。</li><li>評価モデル（<code>typesafe-ai/jev</code> など）とリアルタイム音声はチャットに答えないので一覧から外します。</li><li><code>-batch</code> の ID は Vercel のバッチ API 専用で同期リクエストは受け付けないため、これも外します。</li></ul>
+    <ul><li>チャットモデルはエージェントのモデル選択に出ます。コンテキスト長は Vercel の <code>context_window</code> から取ります。</li><li>画像・動画モデルは magpie の画像・動画生成に、埋め込み・リランクモデルは <code>/v1/embeddings</code> と <code>/v1/rerank</code> に、音声合成・文字起こしモデルは <code>/v1/audio</code> に使います。</li><li><code>typesafe-ai/jev</code> や <code>nace-ai/drex-max-v1.2</code> などの評価モデルは決定モデルとルーティング分類器の選択に表示されます。同じキーで <code>/v1/decisions</code> に <code>vercel/typesafe-ai/jev</code> または <code>vercel/nace-ai/drex-max-v1.2</code> を指定します。</li><li>リアルタイム音声と <code>-batch</code> ID は同期モデル一覧から外します。</li></ul>
     <h2 id="notes"><a class="anchor" href="#notes">補足</a></h2>
     <ul><li>Vercel AI Gateway は中継です。OpenRouter や提供元自身のアカウントと一緒にルーティンググループに入れれば、1 つが失敗しても次のメンバーが答えます。</li><li>Vercel の課金とクレジットは Vercel ダッシュボードで確認します。magpie の使用量にはリクエストごとのトークンが記録されます。</li></ul>
 

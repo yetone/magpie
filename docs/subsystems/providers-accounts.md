@@ -409,6 +409,17 @@ with none lists none, and no Jev is made up for it. An oMLX, MLX-Serve or
 Ollama provider saved before the preset had a decision base gets its chat
 base as one.
 
+Vercel AI Gateway's `vercel` preset serves decisions on the chat key at
+`/v1/decisions`, using the OpenAI Decisions wire format (`ViaOpenAI`).
+Its `/v1/models` entries marked `evaluation`, including `typesafe-ai/jev`
+and `nace-ai/drex-max-v1.2`, are kept with `Decides` set, their windows
+and input modalities intact. They appear in `DecisionModels` and the
+routing classifier picker. Existing `vercel` presets gain the decision
+base when none was set. The base is `/v1/decisions` by name: a bare `/v1`
+on Vercel's host is still its `/typesafe` System One API, as a user may
+have set it. The dedicated `vercel-jev` preset uses that API. `TestVercelDecisionsDiscovery`,
+`TestVercelDecisionsSavedPreset`.
+
 A Remote magpie's agents' models are followed here (KoiLx0 on X: several
 computers on one remote magpie, each setting every agent's models again by
 hand, and again after each change there). The remote tells, for each agent

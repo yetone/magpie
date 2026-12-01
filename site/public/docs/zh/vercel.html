@@ -194,7 +194,7 @@ magpie codex vercel/openai/gpt-5.5</pre></div>
     <p>Claude 模型无论 Agent 说的是哪种协议，magpie 都发到 Vercel 的 Anthropic Messages 接口：同时提供两种接口的中转站在 Chat 上会丢掉 <code>cache_control</code>，每一轮都按没命中缓存计费，思考也一样受影响。其他模型按 Agent 自己的协议走：Codex 走 Responses，Chat 客户端走 Chat Completions。</p>
     <h2 id="models"><a class="anchor" href="#models">模型列表</a></h2>
     <p>Vercel 的 <code>/v1/models</code> 会写出每一行是什么类型，magpie 按它来分：</p>
-    <ul><li>聊天模型出现在 Agent 的模型选择里；上下文长度取自 Vercel 给的 <code>context_window</code>。</li><li>生图和视频模型给 magpie 的生图、生成视频用，向量和重排模型走 <code>/v1/embeddings</code> 和 <code>/v1/rerank</code>，语音合成和转写模型走 <code>/v1/audio</code>。</li><li>评估模型（如 <code>typesafe-ai/jev</code>）和实时语音模型不回答聊天，不放进列表。</li><li>带 <code>-batch</code> 的 id 只给 Vercel 的批量接口用，同步请求不接受，也不放进列表。</li></ul>
+    <ul><li>聊天模型出现在 Agent 的模型选择里；上下文长度取自 Vercel 给的 <code>context_window</code>。</li><li>生图和视频模型给 magpie 的生图、生成视频用，向量和重排模型走 <code>/v1/embeddings</code> 和 <code>/v1/rerank</code>，语音合成和转写模型走 <code>/v1/audio</code>。</li><li><code>typesafe-ai/jev</code> 和 <code>nace-ai/drex-max-v1.2</code> 等评估模型出现在决策模型和路由分类器的选择中，使用同一供应商的 Key 调用 <code>/v1/decisions</code>，模型填写 <code>vercel/typesafe-ai/jev</code> 或 <code>vercel/nace-ai/drex-max-v1.2</code></li><li>实时语音和 <code>-batch</code> id 不放进同步模型列表</li></ul>
     <h2 id="notes"><a class="anchor" href="#notes">几点说明</a></h2>
     <ul><li>Vercel AI Gateway 是中转站：它可以和 OpenRouter、厂商自己的账号一起放进路由组，一个失败了，组里的下一个接着回答。</li><li>Vercel 的计费和额度在 Vercel 控制台查看；magpie 的用量页记录每次请求的 Token。</li></ul>
 

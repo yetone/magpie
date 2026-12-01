@@ -638,7 +638,7 @@ var presets = []PresetDef{
 	// every model (vercel.com/docs/ai-gateway/sdks-and-apis); its /v1/models
 	// says each row's type (catalog.VercelGateway)
 	{ID: "vercel", Name: "Vercel AI Gateway", Icon: "vercel", Kind: KindRelay, Catalog: "vercel",
-		Chat: "https://ai-gateway.vercel.sh/v1", Responses: "https://ai-gateway.vercel.sh/v1", Anthropic: "https://ai-gateway.vercel.sh",
+		Chat: "https://ai-gateway.vercel.sh/v1", Responses: "https://ai-gateway.vercel.sh/v1", Anthropic: "https://ai-gateway.vercel.sh", Decide: "https://ai-gateway.vercel.sh/v1/decisions",
 		Website: "https://vercel.com/docs/ai-gateway", KeysURL: "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys"},
 	// GMI Cloud (aiandcloud on X): OpenAI-compatible chat completions at
 	// api.gmi-serving.com/v1, its model list at /v1/models, the key as Bearer

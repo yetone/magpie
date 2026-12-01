@@ -2307,8 +2307,9 @@ func normalize(p Provider) Provider {
 	// a Zen or Go provider saved before its preset had System One for its
 	// decision models (01huadalang: Zen's Jev was asked as a chat model,
 	// and failed), an OpenRouter one before its decision models were listed
-	// (ARNO)
-	if (p.Preset == "opencode-zen" || p.Preset == "opencode-go" || p.Preset == "openrouter") && p.Decide == "" && p.Chat != "" {
+	// (ARNO), or a Vercel one before its evaluation models were offered at
+	// the OpenAI-compatible Decisions API (#8377)
+	if (p.Preset == "opencode-zen" || p.Preset == "opencode-go" || p.Preset == "openrouter" || p.Preset == "vercel") && p.Decide == "" && p.Chat != "" {
 		if pr := Preset(p.Preset); pr != nil {
 			p.Decide = pr.Decide
 		}

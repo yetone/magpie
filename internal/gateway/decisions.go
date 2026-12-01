@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -68,7 +69,7 @@ func (d *decisionRequest) refuses(p provider.Provider) string {
 	if canDecide(p) {
 		return ""
 	}
-	return fmt.Sprintf("%s can't serve OpenAI's Decisions API (/v1/decisions): only an OpenAI API key, Azure OpenAI and another magpie serve it", p.Name)
+	return fmt.Sprintf("%s can't serve OpenAI's Decisions API (/v1/decisions): only an OpenAI API key, Azure OpenAI, Vercel AI Gateway and another magpie serve it", p.Name)
 }
 
 // counted is what the answer's usage says: input_tokens has the cached
@@ -94,8 +95,7 @@ func (d *decisionRequest) counted(b []byte) Usage {
 
 // canDecide is whether p can serve OpenAI's Decisions API: OpenAI's own
 // API with a key (a ChatGPT sign-in's backend has no such route), Azure
-// OpenAI, which serves it on its v1 API, or another magpie, which routes
-// it on. A relay or a plugin, whatever models it lists, is none.
+// OpenAI, Vercel AI Gateway, or another magpie, which routes it on.
 func canDecide(p provider.Provider) bool {
 	if p.IsPlugin() {
 		return false
@@ -103,7 +103,8 @@ func canDecide(p provider.Provider) bool {
 	if p.IsRemoteMagpie() || p.IsAzure() {
 		return true
 	}
-	return p.Account == nil && p.Key != "" && provider.HostOf(p.Base(provider.Chat)) == "api.openai.com"
+	base := p.Base(provider.Chat)
+	return p.Account == nil && p.Key != "" && (provider.HostOf(base) == "api.openai.com" || catalog.VercelGateway(base))
 }
 
 // servesDecision is servesKind's for the Decisions API: a provider that
@@ -113,6 +114,9 @@ func canDecide(p provider.Provider) bool {
 func servesDecision(p provider.Provider, model string) bool {
 	if !canDecide(p) {
 		return false
+	}
+	if catalog.VercelGateway(p.Base(provider.Chat)) {
+		return p.DecidesModel(model)
 	}
 	if !offChatList(p, model) {
 		return true

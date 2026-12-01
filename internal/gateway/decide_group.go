@@ -399,7 +399,7 @@ func (s *Server) askDecider(wait time.Duration, who access.Identity, p provider.
 // X: every Codex turn went to the group's first member, gpt-6-luna
 // itself, with no record of the classifier's calls).
 func decisionsUnserved(p provider.Provider, status int, body []byte) bool {
-	if p.DecideVia() != provider.ViaOpenAI {
+	if p.DecideVia() != provider.ViaOpenAI || provider.HostOf(p.Decide) != "api.openai.com" {
 		return false
 	}
 	switch status {

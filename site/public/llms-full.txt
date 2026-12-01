@@ -9832,8 +9832,8 @@ Vercel's `/v1/models` says each row's type, and magpie sorts by it:
 
 - Chat models show in agents' model pickers, their window from Vercel's `context_window`.
 - Image and video models serve magpie's image and video generation; embedding and reranking models go on `/v1/embeddings` and `/v1/rerank`; speech and transcription models on `/v1/audio`.
-- Evaluation models (`typesafe-ai/jev`, say) and realtime voices answer no chat and are left out.
-- A `-batch` id is for Vercel's batch API alone, which synchronous requests don't accept, and is left out too.
+- Evaluation models such as `typesafe-ai/jev` and `nace-ai/drex-max-v1.2` appear in decision model and routing classifier pickers. Call `/v1/decisions` with `vercel/typesafe-ai/jev` or `vercel/nace-ai/drex-max-v1.2` using the same provider key.
+- Realtime voices and `-batch` ids are left out of synchronous model lists.
 
 ## Notes
 
