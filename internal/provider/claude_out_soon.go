@@ -396,7 +396,7 @@ const claudeSwitchSettles = time.Minute
 // Code's requests from its accounts: a refusal is then the gateway's, of
 // whichever accounts it tried.
 func keepClaudeRefusal(user string, since, now time.Time) {
-	if ClaudeThroughMagpie() && !SwitchOnly("claude") {
+	if claudeOnGateway("claude") {
 		return
 	}
 	r := &claudeRefused

@@ -4,12 +4,15 @@
 // (Claude Code 2.1.32x records the account a session began on). Claude's
 // accounts note said "Sessions already running keep theirs until
 // restarted", which Claude Code's don't: it takes the new sign-in up as it
-// runs. Wherever magpie moves Claude Code's sign-in (not routed, or routed
-// with only its sign-in switched) its note says a session begun on another
-// account may ask, and that Copy to … and continue keeps the conversation.
-// Routed through the gateway, the sign-in stays and the note doesn't say
-// it; Codex's note is as it was. In English, Chinese (both), Japanese and
-// German, Chromium and WebKit, at 1100 and 420 wide.
+// runs. Wherever magpie moves Claude Code's sign-in by itself (not on the
+// gateway, or with only its sign-in switched: provider.SignInMovesOf) its
+// note says a session begun on another account may ask, that Copy to … and
+// continue goes on in a copy (their follow-up: it branches, the original
+// stays), and how to go on in the session itself. On the gateway the
+// sign-in stays where the user put it, whatever Routing is, and the note
+// doesn't say it; Routing alone said "on the gateway" before. Codex's note
+// is as it was. In English, Chinese (both), Japanese and German, Chromium
+// and WebKit, at 1100 and 420 wide.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -17,8 +20,8 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const sub = (id, name, agentName, plan, { routing = "", switchOnly = false } = {}) => ({
-  id, name, icon: `${id}-color`, chat: "", responses: "", anthropic: "", catalog: "", routing, switchOnly,
+const sub = (id, name, agentName, plan, { routing = "", switchOnly = false, signInMoves } = {}) => ({
+  id, name, icon: `${id}-color`, chat: "", responses: "", anthropic: "", catalog: "", routing, switchOnly, signInMoves,
   models: [{ id: "m", name: "M", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
   account: {
     agent: id, agentName, user: "work@example.com", plan,
@@ -45,14 +48,14 @@ function serve(lang, list) {
 }
 
 const first = "{agent} signs in to the first. Tick more and magpie moves on to the next when the one before it is out of quota.";
-const asks = "A session begun on another account may ask first; Copy to … and continue keeps the conversation.";
+const asks = "A session begun on another account may ask: Copy to … goes on in a copy; switch back to resume it.";
 const keeps = "{agent} signs in to the first. Tick more and magpie moves on to the next when the one before it is out of quota. Sessions already running keep theirs until restarted.";
 const words = {
-  en: { asks: /A session begun on another account may ask first; Copy to … and continue keeps the conversation\./, keeps: /Sessions already running keep theirs until restarted\./ },
-  zh: { asks: /在其他账号上开始的会话继续前可能会先询问，选「Copy to … and continue」会带着完整对话继续。/, keeps: /已在运行的会话保持原账号，重启后切换。/ },
-  "zh-TW": { asks: /在其他帳號上開始的會話繼續前可能會先詢問，選「Copy to … and continue」會帶著完整對話繼續。/, keeps: /已在執行的會話保持原帳號，重啟後切換。/ },
-  ja: { asks: /別のアカウントで始めたセッションは続ける前に確認されることがあり、「Copy to … and continue」で会話をそのまま引き継げます。/, keeps: /実行中のセッションは再起動するまで元のアカウントのままです。/ },
-  de: { asks: /Eine mit einem anderen Konto begonnene Sitzung fragt eventuell vor dem Weitermachen nach; „Copy to … and continue“ übernimmt das Gespräch\./, keeps: /Laufende Sitzungen behalten ihres bis zum Neustart\./ },
+  en: { asks: /A session begun on another account may ask: Copy to … goes on in a copy; switch back to resume it\./, keeps: /Sessions already running keep theirs until restarted\./ },
+  zh: { asks: /在其他账号上开始的会话可能会先询问：选「Copy to …」会在副本里继续；切回原账号即可恢复原会话。/, keeps: /已在运行的会话保持原账号，重启后切换。/ },
+  "zh-TW": { asks: /在其他帳號上開始的會話可能會先詢問：選「Copy to …」會在副本裡繼續；切回原帳號即可恢復原會話。/, keeps: /已在執行的會話保持原帳號，重啟後切換。/ },
+  ja: { asks: /別のアカウントで始めたセッションは確認されることがあります。「Copy to …」ではコピーで続き、元のアカウントに戻せば元のセッションを再開できます。/, keeps: /実行中のセッションは再起動するまで元のアカウントのままです。/ },
+  de: { asks: /Eine mit einem anderen Konto begonnene Sitzung fragt eventuell nach: „Copy to …“ macht in einer Kopie weiter; wechseln Sie zurück, um sie fortzusetzen\./, keeps: /Laufende Sitzungen behalten ihres bis zum Neustart\./ },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -81,7 +84,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       test(`${engine} ${width} ${lang}: where magpie moves Claude Code's sign-in, its note says an open session may ask`, async (t) => {
         const open = await launch(t);
-        for (const how of [{}, { switchOnly: true }, { routing: "order", switchOnly: true }]) {
+        const moves = { mode: "moves", share: 100, byMagpie: true };
+        for (const how of [
+          { signInMoves: moves },
+          { switchOnly: true, signInMoves: moves },
+          { routing: "order", switchOnly: true, signInMoves: moves },
+          // Routing set, Claude Code not on the gateway: magpie moves it
+          { routing: "order", signInMoves: { ...moves, back: true } },
+          { signInMoves: { mode: "kept", byMagpie: true } },
+        ]) {
           const { page, errors, note } = await open([sub("claude", "Claude", "Claude Code", "MAX", how)], "Claude");
           assert.match(note, w.asks, JSON.stringify(how));
           assert.doesNotMatch(note, w.keeps, `Claude Code's running sessions take the new sign-in up (${JSON.stringify(how)})`);
@@ -93,14 +104,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
       });
 
-      test(`${engine} ${width} ${lang}: routed, Claude Code keeps its sign-in and nothing is said; Codex's running sessions keep theirs`, async (t) => {
+      test(`${engine} ${width} ${lang}: on the gateway, Claude Code keeps its sign-in and nothing is said; Codex's running sessions keep theirs`, async (t) => {
         const open = await launch(t);
-        const routed = await open([sub("claude", "Claude", "Claude Code", "MAX", { routing: "order" })], "Claude");
-        assert.doesNotMatch(routed.note, w.asks);
+        const errors = [];
+        // whatever Routing is, Smart ("") among them, or kept there
+        for (const how of [
+          { routing: "order", signInMoves: { mode: "gateway" } },
+          { signInMoves: { mode: "gateway" } },
+          { signInMoves: { mode: "kept", routed: true } },
+          { signInMoves: { mode: "off" } },
+        ]) {
+          const routed = await open([sub("claude", "Claude", "Claude Code", "MAX", how)], "Claude");
+          assert.doesNotMatch(routed.note, w.asks, JSON.stringify(how));
+          errors.push(...routed.errors);
+        }
         const codex = await open([sub("codex", "Codex", "Codex", "PLUS")], "Codex");
         assert.match(codex.note, w.keeps);
         assert.doesNotMatch(codex.note, w.asks);
-        assert.deepEqual([...routed.errors, ...codex.errors], []);
+        assert.deepEqual([...errors, ...codex.errors], []);
       });
     }
   }

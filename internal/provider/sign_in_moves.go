@@ -24,6 +24,11 @@ type SignInMoves struct {
 	// the switch on moves requests, not its sign-in (mode "gateway"
 	// then). Only "kept".
 	Routed bool `json:"routed,omitempty"`
+	// ByMagpie: magpie may move the sign-in by itself ("moves", or "kept"
+	// off the gateway), so an open Claude Code session begun on another
+	// account may ask whose it is (its session-ownership check). Never on
+	// the gateway: nothing magpie does moves it there (claudeOnGateway).
+	ByMagpie bool `json:"byMagpie,omitempty"`
 }
 
 // SignInMovesOf is SignInMoves for agent; nil for one whose sign-in magpie
@@ -36,12 +41,12 @@ func SignInMovesOf(agent string) *SignInMoves {
 		return &SignInMoves{Mode: "off"}
 	}
 	share, keep := loginSwitching(agent)
-	routed := agent == "claude" && ClaudeThroughMagpie() && !SwitchOnly(agent)
+	routed := claudeOnGateway(agent)
 	switch {
 	case keep:
-		return &SignInMoves{Mode: "kept", Routed: routed}
+		return &SignInMoves{Mode: "kept", Routed: routed, ByMagpie: !routed}
 	case routed:
 		return &SignInMoves{Mode: "gateway"}
 	}
-	return &SignInMoves{Mode: "moves", Share: share, Back: returnsToFirst(agent)}
+	return &SignInMoves{Mode: "moves", Share: share, Back: returnsToFirst(agent), ByMagpie: true}
 }

@@ -1458,8 +1458,9 @@ func loginRoom(agent string) func(user string) (known, spent bool) {
 // it began on (its transcript's "session-owner" line): one resumed or
 // running under another may stop and ask, Copy to … and continue going on
 // in a copy under the new account. That is Claude Code's own guard, never
-// answered or rewritten here. magpie's own switch leaves a Claude Code
-// routed through the gateway on its sign-in (NextLogin).
+// answered or rewritten here. Nothing magpie does by itself moves the
+// sign-in of a Claude Code on the gateway (claudeOnGateway); a switch the
+// user makes there asks only while it keeps its own claude.ai sign-in.
 func SwitchLogin(agent, user string) error {
 	if settings.AccountDiscoveryOff() {
 		return errAccountDiscoveryOff

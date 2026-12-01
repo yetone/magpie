@@ -78,12 +78,14 @@ func TestSignInMovesSaysWhatSwitchDoes(t *testing.T) {
 		mode               string
 		share              float64
 		back, kRouted      bool
+		byMagpie           bool
 	}{
-		{name: "not routed", mode: "moves", share: SpentShare},
-		{name: "not routed, in order", routing: Ordered, mode: "moves", share: 100, back: true},
+		{name: "not routed", mode: "moves", share: SpentShare, byMagpie: true},
+		{name: "not routed, in order", routing: Ordered, mode: "moves", share: 100, back: true, byMagpie: true},
 		{name: "routed", routed: true, mode: "gateway"},
-		{name: "routed, switch only", routed: true, only: true, mode: "moves", share: SpentShare},
-		{name: "kept on the first", keep: true, mode: "kept"},
+		{name: "routed, in order", routed: true, routing: Ordered, mode: "gateway"},
+		{name: "routed, switch only", routed: true, only: true, mode: "moves", share: SpentShare, byMagpie: true},
+		{name: "kept on the first", keep: true, mode: "kept", byMagpie: true},
 		{name: "kept, routed", keep: true, routed: true, mode: "kept", kRouted: true},
 	}
 	for _, c := range cases {
@@ -105,8 +107,8 @@ func TestSignInMovesSaysWhatSwitchDoes(t *testing.T) {
 		// themselves stays while spent (TestOwnSignInToASpentAccountStays)
 		signedInByMagpie("claude", "a@example.com")
 		m := SignInMovesOf("claude")
-		if m == nil || m.Mode != c.mode || m.Share != c.share || m.Back != c.back || m.Routed != c.kRouted {
-			t.Fatalf("%s: says %+v, want mode %s share %g back %v", c.name, m, c.mode, c.share, c.back)
+		if m == nil || m.Mode != c.mode || m.Share != c.share || m.Back != c.back || m.Routed != c.kRouted || m.ByMagpie != c.byMagpie {
+			t.Fatalf("%s: says %+v, want mode %s share %g back %v by magpie %v", c.name, m, c.mode, c.share, c.back, c.byMagpie)
 		}
 		to := switched()
 		if moved := to != ""; moved != (c.mode == "moves") {

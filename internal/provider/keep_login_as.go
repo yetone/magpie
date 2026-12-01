@@ -177,8 +177,12 @@ func rankLogins(agent string, order []string) error {
 
 // signInToFirst signs agent in to the first of its accounts in use, as the
 // gateway orders them, when it is on another: let go of one of the user's
-// choosing, the one signed in to is the first again.
+// choosing, the one signed in to is the first again. Not Claude Code on the
+// gateway, whose sign-in stays where it is (claudeOnGateway).
 func signInToFirst(agent string) error {
+	if claudeOnGateway(agent) {
+		return nil
+	}
 	for _, l := range Logins(agent) {
 		if (l.Active || l.On) && !l.Paused && l.Lapsed == "" && !l.Token && !l.AccessOnly {
 			if l.Active {
