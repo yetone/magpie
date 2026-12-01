@@ -33,7 +33,7 @@ type blockPricer struct {
 	wires           map[string]string
 	price           func(Record) *catalog.Price
 	priceAndWindows func(Record) (*catalog.Price, []provider.RateWindow)
-	by              map[[4]string]pricedAs
+	by              map[[5]string]pricedAs
 	agents          map[string][2]string
 	// meta names what prices and names a call (requestState.meta): the
 	// blocks priced of it are shared with the other queries reading now
@@ -155,18 +155,57 @@ func (b *blockPricer) release() {
 }
 
 func newBlockPricer(renames provider.Renames, wires map[string]string, price func(Record) *catalog.Price) *blockPricer {
-	return &blockPricer{renames: renames, wires: wires, price: price, by: map[[4]string]pricedAs{}, agents: map[string][2]string{}}
+	return &blockPricer{renames: renames, wires: wires, price: price, by: map[[5]string]pricedAs{}, agents: map[string][2]string{}}
 }
 
 func newBlockPricerWithWindows(renames provider.Renames, wires map[string]string, price func(Record) (*catalog.Price, []provider.RateWindow)) *blockPricer {
-	return &blockPricer{renames: renames, wires: wires, priceAndWindows: price, by: map[[4]string]pricedAs{}, agents: map[string][2]string{}}
+	return &blockPricer{renames: renames, wires: wires, priceAndWindows: price, by: map[[5]string]pricedAs{}, agents: map[string][2]string{}}
+}
+
+// rowTierSent and rowTierServed are the Texts of a row's service tiers,
+// sent and served (rowText)
+const (
+	rowTierSent   = 31
+	rowTierServed = 32
+)
+
+// billedAt is the service tier a gateway call is billed at, as its row
+// says it (Record.billedTier): the tiers sent and served, the call's time
+// for a tier whose rate changes on a date (catalog.TierTimes), and key,
+// what the ledger's pricer keys the tier by (Record.tierKey). The zero
+// value is the standard tier.
+type billedAt struct {
+	sent, served string
+	at           time.Time
+	key          string
+	era          uint32 // 1 + the dated rate's index, 0 for none
+}
+
+// billedOf is the tier a row of model (served, as the reply named it) is
+// billed at, from its shape's tiers, at its time.
+func billedOf(sent, servedTier, model, served string, at time.Time) billedAt {
+	r := Record{Model: model, TierSent: sent, TierServed: servedTier, Time: at}
+	tier := r.billedTier()
+	if tier == "" {
+		return billedAt{}
+	}
+	b := billedAt{sent: sent, served: servedTier, at: at, key: r.tierKey(tier, served)}
+	for _, m := range []string{served, model} {
+		if _, era := catalog.TierTimes(m, tier, at); m != "" && era >= 0 {
+			b.era = uint32(era + 1)
+			break
+		}
+	}
+	return b
 }
 
 // as is priceRow's answer for a gateway call of these names, prov the
-// id the provider has now without a merge (Renames.Own): what it is
-// shown under does not change what it cost.
-func (b *blockPricer) as(prov, model, served, effort string) pricedAs {
-	k := [4]string{prov, model, served, effort}
+// id the provider has now without a merge (Renames.Own), at the tier it
+// was billed at: a Fast or Ultrafast call costs more than the standard
+// tier, on the Requests page as in the ledger (FunnyPartMent on X). What
+// it is shown under does not change what it cost.
+func (b *blockPricer) as(prov, model, served, effort string, tier billedAt) pricedAs {
+	k := [5]string{prov, model, served, effort, tier.key}
 	if a, ok := b.by[k]; ok {
 		return a
 	}
@@ -178,7 +217,7 @@ func (b *blockPricer) as(prov, model, served, effort string) pricedAs {
 	if GroupRouted(sent, served) {
 		a.flags |= 32
 	}
-	r := Record{Provider: prov, Model: model, Served: served, Effort: effort}
+	r := Record{Provider: prov, Model: model, Served: served, Effort: effort, TierSent: tier.sent, TierServed: tier.served, Time: tier.at}
 	if b.priceAndWindows != nil {
 		a.price, a.windows = b.priceAndWindows(r)
 	} else {
@@ -285,9 +324,9 @@ func (b *blockPricer) priceBlock(packed *rowChunk) (*rowChunk, *[]packedRow) {
 		price   *catalog.Price
 		windows []provider.RateWindow
 	}
-	names := map[[6]uint32]ids{}
+	names := map[[9]uint32]ids{}
 	agents := map[uint32][2]uint32{}
-	shapes := map[[3]uint32]ids{}
+	shapes := map[[4]uint32]ids{}
 	// the provider each shape names, as it is now: one an id was given
 	// away from since has its calls told by when each was made, so its
 	// rows take the shape per provider they go to (Renames.Timed)
@@ -313,14 +352,21 @@ func (b *blockPricer) priceBlock(packed *rowChunk) (*rowChunk, *[]packedRow) {
 			shown, own := b.renames.Both(c.Strings[raw], p.Time())
 			to.to, to.own = intern(shown, raw), intern(own, raw)
 		}
-		sk := [3]uint32{p.Shape, to.to, to.own}
+		// a call at a service tier is priced at its tier, and one whose
+		// tier's rate changes on a date at its day's (billedOf): only
+		// such a row's time is read here
+		var tier billedAt
+		if t := &c.Shapes[p.Shape]; t[rowTierSent]|t[rowTierServed] != 0 {
+			tier = billedOf(c.Strings[t[rowTierSent]], c.Strings[t[rowTierServed]], c.Strings[t[5]], c.Strings[t[7]], p.Time())
+		}
+		sk := [4]uint32{p.Shape, to.to, to.own, tier.era}
 		got, ok := shapes[sk]
 		if !ok {
 			t := c.Shapes[p.Shape]
-			k := [6]uint32{t[1], t[5], t[7], t[8], to.to, to.own}
+			k := [9]uint32{t[1], t[5], t[7], t[8], to.to, to.own, t[rowTierSent], t[rowTierServed], tier.era}
 			named, ok := names[k]
 			if !ok {
-				a := b.as(c.Strings[k[5]], c.Strings[k[1]], c.Strings[k[2]], c.Strings[k[3]])
+				a := b.as(c.Strings[k[5]], c.Strings[k[1]], c.Strings[k[2]], c.Strings[k[3]], tier)
 				named = ids{k[4], a.flags, a.price, a.windows}
 				names[k] = named
 			}
