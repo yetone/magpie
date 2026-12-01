@@ -3399,7 +3399,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		case "keyspendcap":
 			var c *provider.SpendCap
 			if req.Spend != nil && (req.Spend.USD > 0 || req.Spend.CNY != nil) {
-				c = &provider.SpendCap{USD: req.Spend.USD, CNY: req.Spend.CNY, Period: req.Spend.Period}
+				c = &provider.SpendCap{USD: req.Spend.USD, CNY: req.Spend.CNY, Period: req.Spend.Period, Monthly: req.Spend.Monthly}
 			}
 			if err := provider.SetKeySpendCap(in.ID, req.Account, c); err != nil {
 				fail(rw, err)

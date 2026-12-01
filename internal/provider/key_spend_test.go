@@ -68,6 +68,13 @@ func TestKeySpendCapSet(t *testing.T) {
 	if c, _ := capOf(spare); c.Period != SpendMonth || !c.Since.IsZero() {
 		t.Fatalf("a month's cap %+v", c)
 	}
+	if err := SetKeySpendCap("relay", spare, &SpendCap{USD: 150, Period: SpendMonth,
+		Monthly: &SpendMonthlyReset{Day: 17, Hour: 16, Minute: 30, Zone: " Asia/Shanghai "}}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := capOf(spare); c.Monthly == nil || *c.Monthly != (SpendMonthlyReset{Day: 17, Hour: 16, Minute: 30, Zone: "Asia/Shanghai"}) {
+		t.Fatalf("the month's own reset %+v", c.Monthly)
+	}
 	for _, bad := range []SpendCap{{USD: 0, Period: SpendDay}, {USD: -1, Period: SpendDay}, {USD: MaxSpendCap + 1, Period: SpendDay}, {USD: 5, Period: "week"}} {
 		if err := SetKeySpendCap("relay", spare, &bad); err == nil {
 			t.Fatalf("%+v was taken", bad)
@@ -108,6 +115,66 @@ func TestSpendCapWindow(t *testing.T) {
 	s, r = SpendCap{USD: 1, Period: SpendTotal, Since: since}.Window(now)
 	if !s.Equal(since) || !r.IsZero() {
 		t.Fatalf("in all %v %v", s, r)
+	}
+}
+
+// A monthly cap may name its own reset day, time and zone (#8308): the
+// current window begins at the latest such reset and ends at the next.
+// Days 29-31 clamp to a shorter month instead of skipping it.
+func TestSpendCapCustomMonthlyWindow(t *testing.T) {
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Skip(err)
+	}
+	utc := time.UTC
+	c := SpendCap{USD: 20, Period: SpendMonth, Monthly: &SpendMonthlyReset{
+		Day: 17, Hour: 16, Minute: 30, Zone: "Asia/Shanghai",
+	}}
+	after := time.Date(2026, 11, 30, 12, 0, 0, 0, utc) // 20:00 in Shanghai
+	start, reset := c.Window(after)
+	if want := time.Date(2026, 11, 17, 16, 30, 0, 0, shanghai); !start.Equal(want) {
+		t.Errorf("after reset: start %v, want %v", start, want)
+	}
+	if want := time.Date(2026, 12, 17, 16, 30, 0, 0, shanghai); !reset.Equal(want) {
+		t.Errorf("after reset: reset %v, want %v", reset, want)
+	}
+	before := time.Date(2026, 11, 5, 2, 0, 0, 0, utc) // 10:00 in Shanghai
+	start, reset = c.Window(before)
+	if want := time.Date(2026, 10, 17, 16, 30, 0, 0, shanghai); !start.Equal(want) {
+		t.Errorf("before reset: start %v, want %v", start, want)
+	}
+	if want := time.Date(2026, 11, 17, 16, 30, 0, 0, shanghai); !reset.Equal(want) {
+		t.Errorf("before reset: reset %v, want %v", reset, want)
+	}
+	c.Monthly.Day = 31
+	start, reset = c.Window(time.Date(2026, 2, 15, 0, 0, 0, 0, shanghai))
+	if want := time.Date(2026, 1, 31, 16, 30, 0, 0, shanghai); !start.Equal(want) {
+		t.Errorf("short month: start %v, want %v", start, want)
+	}
+	if want := time.Date(2026, 2, 28, 16, 30, 0, 0, shanghai); !reset.Equal(want) {
+		t.Errorf("short month: reset %v, want %v", reset, want)
+	}
+}
+
+// A custom reset belongs only to a monthly cap, and every part is checked.
+func TestSpendCapCustomMonthlyValidation(t *testing.T) {
+	good := SpendCap{USD: 5, Period: SpendMonth, Monthly: &SpendMonthlyReset{Day: 31, Hour: 23, Minute: 59, Zone: "UTC"}}
+	if err := checkSpendCap(good); err != nil {
+		t.Fatalf("good custom reset: %v", err)
+	}
+	bad := []SpendCap{
+		{USD: 5, Period: SpendDay, Monthly: &SpendMonthlyReset{Day: 1}},
+		{USD: 5, Period: SpendMonth, Monthly: &SpendMonthlyReset{Day: 0}},
+		{USD: 5, Period: SpendMonth, Monthly: &SpendMonthlyReset{Day: 32}},
+		{USD: 5, Period: SpendMonth, Monthly: &SpendMonthlyReset{Day: 1, Hour: 24}},
+		{USD: 5, Period: SpendMonth, Monthly: &SpendMonthlyReset{Day: 1, Minute: 60}},
+		{USD: 5, Period: SpendMonth, Monthly: &SpendMonthlyReset{Day: 1, Zone: "Mars/Olympus"}},
+		{USD: 5, Period: SpendMonth, Monthly: &SpendMonthlyReset{Day: 1, Zone: "Local"}},
+	}
+	for _, c := range bad {
+		if err := checkSpendCap(c); err == nil {
+			t.Errorf("custom reset %+v was taken", c.Monthly)
+		}
 	}
 }
 
@@ -172,6 +239,26 @@ func TestKeySpendCapInYuan(t *testing.T) {
 	}
 	if amount, cur := c.Amount(); amount != 72 || cur != "cny" {
 		t.Fatalf("Amount() = %v %q, want 72 cny", amount, cur)
+	}
+	resetAt := SpendMonthlyReset{Day: 31, Hour: 16, Minute: 30, Zone: "Asia/Shanghai"}
+	if err := SetKeySpendCap("relay", "Team", &SpendCap{CNY: &yuan, Period: SpendMonth, Monthly: &resetAt}); err != nil {
+		t.Fatal(err)
+	}
+	p, err = Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok = p.KeySpendCap(KeyID("sk-first"))
+	if !ok || c.CNY == nil || *c.CNY != 72 || c.USD != 10 || c.Rate != 7.2 || c.Monthly == nil || *c.Monthly != resetAt {
+		t.Fatalf("custom monthly yuan cap after reload: %+v", c)
+	}
+	start, reset := c.Window(time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC))
+	if !start.Equal(time.Date(2026, 1, 31, 8, 30, 0, 0, time.UTC)) || !reset.Equal(time.Date(2026, 2, 28, 8, 30, 0, 0, time.UTC)) {
+		t.Fatalf("custom monthly yuan window: %v to %v", start, reset)
+	}
+	badReset := SpendMonthlyReset{Day: 32}
+	if err := SetKeySpendCap("relay", "Team", &SpendCap{CNY: &yuan, Period: SpendMonth, Monthly: &badReset}); err == nil {
+		t.Fatal("a cap in yuan accepted a reset on day 32")
 	}
 	// the CLI's words for yuan, saved through the same path
 	parsed, err := ParseSpendCap("¥140", "month")

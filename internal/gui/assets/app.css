@@ -3397,6 +3397,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .accts .acc.resting { flex-wrap: wrap; row-gap: 3px; }
 .acc .key-rest-line { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 25px; }
 .acc .key-rest-line .key-rest { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.acc .key-rest-line .key-spend-next { color: var(--muted); background: var(--pill-hover); }
 .acc .key-rest-line .key-unrest { flex: none; white-space: nowrap; }
 .acc .key-rest-line .key-rest-said { flex: 1 1 0; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc .proto { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 5px 0 7px; font: inherit; font-size: 11px; color: var(--muted); border: 0; border-radius: 5px; background: var(--pill); white-space: nowrap; cursor: default; transition: opacity .15s, background .12s, color .12s; }
@@ -3450,6 +3451,11 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .sess-menu .pm-note.soon { color: var(--amber); }
 /* a grant's amount and last day, added together */
 .pop.abal-form { width: 248px; padding: 0 12px 12px; }
+.pop.spend-reset-form { width: 300px; }
+.spend-reset-form .spend-reset-note { margin: 2px 0 8px 82px; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.spend-reset-form .spend-reset-zone { min-width: 150px; }
+.spend-reset-form .aspend-cur { flex: none; display: inline-flex; align-items: center; gap: 1px; margin-left: 4px; padding: 0 3px 0 5px; color: var(--muted); border: 0; border-radius: 5px; background: none; box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
+.spend-reset-form .aspend-cur:hover, .spend-reset-form .aspend-cur.open { color: var(--fg); background: var(--pill-hover); }
 .abal-form .abal-f-h { padding: 10px 0 8px; font-size: 12px; font-weight: 600; }
 .abal-form .abal-f { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .abal-form .abal-f-l { flex: none; width: 72px; font-size: 12px; color: var(--muted); }

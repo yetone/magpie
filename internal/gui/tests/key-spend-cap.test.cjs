@@ -61,11 +61,11 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { k1: "$7.50 of $20.00 today", k2: "$6.00 of $5.00 this month", none: "No spend cap", held: "At its spend cap · back ", menu: "Spend cap", month: "Per month…", k3: "$0.00 of $12.50 this month", k4: "¥20.16 of ¥100.00 today", k3yuan: "¥0.00 of ¥100.00 this month", bad: "A spend cap is an amount in USD or in yuan (¥) above 0, up to 1,000,000" },
-  zh: { k1: "今日 $7.50 / $20.00", k2: "本月 $6.00 / $5.00", none: "无消费上限", held: "已达消费上限 · ", menu: "消费上限", month: "每月…", k3: "本月 $0.00 / $12.50", k4: "今日 ¥20.16 / ¥100.00", k3yuan: "本月 ¥0.00 / ¥100.00", bad: "消费上限是大于 0、不超过 1,000,000 的美元或人民币（¥）金额" },
-  "zh-TW": { k1: "今日 $7.50 / $20.00", k2: "本月 $6.00 / $5.00", none: "無消費上限", held: "已達消費上限 · ", menu: "消費上限", month: "每月…", k3: "本月 $0.00 / $12.50", k4: "今日 ¥20.16 / ¥100.00", k3yuan: "本月 ¥0.00 / ¥100.00", bad: "消費上限是大於 0、不超過 1,000,000 的美元或人民幣（¥）金額" },
-  ja: { k1: "今日 $7.50 / $20.00", k2: "今月 $6.00 / $5.00", none: "支出上限なし", held: "支出上限に到達 · ", menu: "支出上限", month: "1か月あたり…", k3: "今月 $0.00 / $12.50", k4: "今日 ¥20.16 / ¥100.00", k3yuan: "今月 ¥0.00 / ¥100.00", bad: "支出上限は 0 より大きく 1,000,000 以下の USD または人民元（¥）金額です" },
-  de: { k1: "Heute $7.50 von $20.00", k2: "Diesen Monat $6.00 von $5.00", none: "Kein Ausgabenlimit", held: "Am Ausgabenlimit · zurück ", menu: "Ausgabenlimit", month: "Pro Monat…", k3: "Diesen Monat $0.00 von $12.50", k4: "Heute ¥20.16 von ¥100.00", k3yuan: "Diesen Monat ¥0.00 von ¥100.00", bad: "Ein Ausgabenlimit ist ein Betrag in USD oder Yuan (¥) über 0, bis 1.000.000" },
+  en: { k1: "$7.50 of $20.00 today", k2: "$6.00 of $5.00 this month", none: "No spend cap", held: "At its spend cap · back ", menu: "Spend cap", month: "Per month…", custom: "Per month with a custom reset…", k3: "$0.00 of $12.50 this month", k4: "¥20.16 of ¥100.00 today", k3yuan: "¥0.00 of ¥100.00 this month", bad: "A spend cap is an amount in USD or in yuan (¥) above 0, up to 1,000,000" },
+  zh: { k1: "今日 $7.50 / $20.00", k2: "本月 $6.00 / $5.00", none: "无消费上限", held: "已达消费上限 · ", menu: "消费上限", month: "每月…", custom: "每月，自定义重置…", k3: "本月 $0.00 / $12.50", k4: "今日 ¥20.16 / ¥100.00", k3yuan: "本月 ¥0.00 / ¥100.00", bad: "消费上限是大于 0、不超过 1,000,000 的美元或人民币（¥）金额" },
+  "zh-TW": { k1: "今日 $7.50 / $20.00", k2: "本月 $6.00 / $5.00", none: "無消費上限", held: "已達消費上限 · ", menu: "消費上限", month: "每月…", custom: "每月，自訂重置…", k3: "本月 $0.00 / $12.50", k4: "今日 ¥20.16 / ¥100.00", k3yuan: "本月 ¥0.00 / ¥100.00", bad: "消費上限是大於 0、不超過 1,000,000 的美元或人民幣（¥）金額" },
+  ja: { k1: "今日 $7.50 / $20.00", k2: "今月 $6.00 / $5.00", none: "支出上限なし", held: "支出上限に到達 · ", menu: "支出上限", month: "1か月あたり…", custom: "1か月ごと、リセット日時を指定…", k3: "今月 $0.00 / $12.50", k4: "今日 ¥20.16 / ¥100.00", k3yuan: "今月 ¥0.00 / ¥100.00", bad: "支出上限は 0 より大きく 1,000,000 以下の USD または人民元（¥）金額です" },
+  de: { k1: "Heute $7.50 von $20.00", k2: "Diesen Monat $6.00 von $5.00", none: "Kein Ausgabenlimit", held: "Am Ausgabenlimit · zurück ", menu: "Ausgabenlimit", month: "Pro Monat…", custom: "Pro Monat mit eigenem Zurücksetzen…", k3: "Diesen Monat $0.00 von $12.50", k4: "Heute ¥20.16 von ¥100.00", k3yuan: "Diesen Monat ¥0.00 von ¥100.00", bad: "Ein Ausgabenlimit ist ein Betrag in USD oder Yuan (¥) über 0, bis 1.000.000" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -191,6 +191,50 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         p = await posted(n);
         assert.deepEqual(p.body, { id: "relay", account: "k1", spend: { usd: 20, period: "month" } });
         await page.waitForTimeout(250);
+
+        // k3: the same monthly cap, with its own day, time and zone (#8308)
+        await still("k3");
+        await item(w.custom).click();
+        const form = page.locator(".spend-reset-form");
+        await form.waitFor();
+        n = posts.length;
+        const fields = form.locator("input");
+        await fields.nth(0).fill("20");
+        await fields.nth(1).fill("17");
+        await fields.nth(2).fill("16:30");
+        await fields.nth(3).fill("Asia/Shanghai");
+        await form.locator("button.primary").click();
+        p = await posted(n);
+        assert.deepEqual(p.body, { id: "relay", account: "k3", spend: { usd: 20, period: "month", monthly: { day: 17, hour: 16, minute: 30, zone: "Asia/Shanghai" } } });
+        await row("k3").locator(".key-spend-next").waitFor();
+
+        await still("k3");
+        await item(w.custom).click();
+        await form.waitFor();
+        n = posts.length;
+        await fields.nth(0).fill("720");
+        await fields.nth(1).fill("31");
+        await fields.nth(2).fill("08:45");
+        await fields.nth(3).fill("UTC");
+        await form.locator(".aspend-cur").click();
+        await page.locator(".proto-menu .pm-item", { has: page.locator(".pm-name", { hasText: /^¥ CNY$/ }) }).click();
+        await form.waitFor();
+        assert.equal(await fields.nth(1).inputValue(), "31");
+        assert.equal(await fields.nth(2).inputValue(), "08:45");
+        assert.equal(await fields.nth(3).inputValue(), "UTC");
+        await form.locator("button.primary").click();
+        p = await posted(n);
+        assert.deepEqual(p.body, { id: "relay", account: "k3", spend: { cny: 720, period: "month", monthly: { day: 31, hour: 8, minute: 45, zone: "UTC" } } });
+        await row("k3").locator(".key-spend-next").waitFor();
+        assert.equal(await row("k3").evaluate((e) => e.classList.contains("resting")), false);
+        // Per month… on it again, the same amount: the calendar month back
+        n = posts.length;
+        await still("k3");
+        await item(w.month).click();
+        await row("k3").locator("input.aspend-in").press("Enter");
+        p = await posted(n);
+        assert.deepEqual(p.body, { id: "relay", account: "k3", spend: { cny: 720, period: "month" } });
+        await row("k3").locator(".key-spend-next").waitFor({ state: "detached" });
 
         // k1's cap taken off
         await still("k1");
