@@ -471,9 +471,13 @@ func TestInstallPluginKeepsTheUsersPin(t *testing.T) {
 	}
 	writeList(`{"plugins":[{"spec":"fake@0.1.5"}]}`)
 	writeInstalled("0.1.5")
-	oldAdd, oldUp := addPlugin, upgradePlugin
-	t.Cleanup(func() { addPlugin, upgradePlugin = oldAdd, oldUp })
+	oldAdd, oldUp, oldRaise := addPlugin, upgradePlugin, raisePlugin
+	t.Cleanup(func() { addPlugin, upgradePlugin, raisePlugin = oldAdd, oldUp, oldRaise })
 	var asked []string
+	raisePlugin = func(_ context.Context, name, version string) error {
+		asked = append(asked, "raise "+name+" "+version)
+		return nil
+	}
 	addPlugin = func(_ context.Context, spec string) (plugin.Entry, error) {
 		asked = append(asked, "add "+spec)
 		return plugin.Entry{}, nil
@@ -503,6 +507,30 @@ func TestInstallPluginKeepsTheUsersPin(t *testing.T) {
 	if strings.Join(asked, " ") != "upgrade fake" {
 		t.Fatalf("an unpinned plugin below the move's min: asked %v, want upgrade fake", asked)
 	}
+
+	// one whose automatic updates the user switched off (@ApocalypseYun
+	// on X) is raised to the version the move needs and no further: npm's
+	// newest waits for them; switched on, it is npm's newest as before
+	writeList(`{"plugins":[{"spec":"fake@latest","autoUpdate":"off"}]}`)
+	asked = nil
+	_ = installPlugin(context.Background(), "fake", "0.2.0")
+	if strings.Join(asked, " ") != "raise fake 0.2.0" {
+		t.Fatalf("a plugin held where it is, below the move's min: asked %v, want raise fake 0.2.0", asked)
+	}
+	writeList(`{"plugins":[{"spec":"fake@latest","autoUpdate":"on"}]}`)
+	asked = nil
+	_ = installPlugin(context.Background(), "fake", "0.2.0")
+	if strings.Join(asked, " ") != "upgrade fake" {
+		t.Fatalf("a plugin that updates by itself, below the move's min: asked %v, want upgrade fake", asked)
+	}
+	// at min already, held or not, nothing is installed
+	writeInstalled("0.2.0")
+	writeList(`{"plugins":[{"spec":"fake@latest","autoUpdate":"off"}]}`)
+	asked = nil
+	if err := installPlugin(context.Background(), "fake", "0.2.0"); err != nil || len(asked) != 0 {
+		t.Fatalf("a held plugin at the move's min: asked %v, %v", asked, err)
+	}
+	writeInstalled("0.1.5")
 
 	// a git one is reinstalled from its own repository, not swapped for
 	// npm's; the plugins folder's package.json is what names it

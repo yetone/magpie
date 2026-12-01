@@ -7,6 +7,10 @@
 .pm-mirror .lib-switch { width: 28px; height: 16px; }
 .pm-mirror .lib-switch i { width: 12px; height: 12px; }
 .pm-mirror .lib-switch.on i { transform: translateX(12px); }
+.pm-fact .lib-switch.pm-auto { width: 28px; height: 16px; padding: 0; border: 0; margin-top: 1px; cursor: pointer; }
+.pm-fact .lib-switch.pm-auto i { width: 12px; height: 12px; }
+.pm-fact .lib-switch.pm-auto.on i { transform: translateX(12px); }
+.pm-fact .lib-switch.pm-auto:disabled { opacity: .6; cursor: default; }
 .pm-find {
   display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; width: min(280px, 46%);
   border-radius: 8px; background: var(--pill); color: var(--muted);

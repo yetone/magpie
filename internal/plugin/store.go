@@ -59,6 +59,9 @@ type Entry struct {
 	// Options are handed to the plugin as its second argument, as
 	// OpenCode's ["name", {options}] does.
 	Options map[string]any `json:"options,omitempty"`
+	// AutoUpdate is the user's own choice of whether magpie updates it by
+	// itself: "on", "off", or "" for magpie's default (AutoUpdates).
+	AutoUpdate string `json:"autoUpdate,omitempty"`
 }
 
 // List is plugins.json.
@@ -682,8 +685,10 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 		return x.Spec == spec || n == name
 	}); i >= 0 {
 		e.Options = l.Plugins[i].Options
-		// whether they turned it off, which an add never changes
+		// whether they turned it off, which an add never changes, and
+		// whether it updates by itself
 		e.Off = l.Plugins[i].Off
+		e.AutoUpdate = l.Plugins[i].AutoUpdate
 		// a provider id the user picked it for stays its (another version,
 		// or its package from a git repository in place of npm's)
 		for id, s := range l.Prefer {

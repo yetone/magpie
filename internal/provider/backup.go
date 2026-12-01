@@ -252,6 +252,10 @@ func AddPlugins(ctx context.Context, es []plugin.Entry) (added []string, failed 
 		if err == nil && len(e.Options) > 0 {
 			err = plugin.SetOptions(got.Spec, e.Options)
 		}
+		// whether it updates by itself, as the user set it there
+		if err == nil && e.AutoUpdate != "" && !plugin.Pinned(got.Spec) {
+			err = plugin.SetAutoUpdate(got.Spec, e.AutoUpdate)
+		}
 		if err != nil {
 			if failed == nil {
 				failed = map[string]error{}

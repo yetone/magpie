@@ -284,6 +284,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li><b>Updates.</b>
         <ul>
           <li>The community’s packages (<code>@magpie-community/*</code>) update by themselves a little after magpie starts, then every hour.</li>
+          <li>Each plugin’s page has an <span class="ui">Automatic updates</span> switch: off keeps a community package on the version it has, on lets any other package (or a git repository) update by itself the same way. <code>magpie plugin autoupdate &lt;name&gt; on|off|default</code> does the same. A package a subscription was moved onto is still raised to the version that subscription needs, and no further, while its switch is off.</li>
           <li>Any other package with a newer version shows a dot on <span class="ui">Plugins</span>, and in the sidebar <span class="ui">Installed</span> reads “1 update”. Plugins then opens on Installed, which names the plugins with a newer version at the top beside <span class="ui">Update all</span>; the user updates them with a click or <code>magpie plugin update</code>.</li>
           <li>A spec pinned to a version (<code>name@1.2.3</code>) stays on it until the user updates it: <span class="ui">Update to …</span>, <span class="ui">Update all</span> and <code>magpie plugin update</code> install the newest version and unpin it.</li>
           <li>A git repository has no version to compare. It shows an update when its branch or tag (the default branch without <code>#ref</code>) is at another commit than the one Bun installed: GitHub is asked through its API, any other host with <code>git ls-remote</code>, at most every ten minutes, and the hourly check asks again. A spec pinned to a commit never has one. The row shows the commit installed.</li>
@@ -817,7 +818,7 @@ m plugin logout acme</pre>
         <ul>
           <li>Put it under <code>packages/&lt;name&gt;</code>, named <code>@magpie-community/opencode-&lt;name&gt;-auth</code> (a provider) , <code>@magpie-community/middleware-&lt;name&gt;</code> (middleware or a routing strategy), <code>@magpie-community/tools-&lt;name&gt;</code> (tools), <code>@magpie-community/page-&lt;name&gt;</code> (a page) or <code>@magpie-community/agent-&lt;name&gt;</code> (an agent), with no runtime dependencies unless one is really needed.</li>
           <li>Pushing a version bump to <code>main</code> publishes it.</li>
-          <li>These packages update by themselves in every magpie.</li>
+          <li>These packages update by themselves in every magpie, unless the user switched a plugin’s automatic updates off.</li>
         </ul></li>
     </ul>
 

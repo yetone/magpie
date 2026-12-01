@@ -284,6 +284,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li><b>更新。</b>
         <ul>
           <li>コミュニティのパッケージ（<code>@magpie-community/*</code>）は、magpie の起動から少し後に自動で更新され、その後は 1 時間ごとに更新されます。</li>
+          <li>各プラグインのページに<span class="ui">自動アップデート</span>のスイッチがあります。オフにするとコミュニティのパッケージは今のバージョンのままになり、オンにするとほかのパッケージ（や git リポジトリ）も同じように自動で更新されます。<code>magpie plugin autoupdate &lt;名前&gt; on|off|default</code> でも同じです。スイッチがオフでも、そのプラグインに移したサブスクリプションが必要とするバージョンまでは上げられます（それより先には上げません）。</li>
           <li>そのほかのパッケージは、新しいバージョンがあると <span class="ui">プラグイン</span> にドットが表示され、サイドバーの <span class="ui">インストール済み</span> に「1 件のアップデート」と出ます。このときプラグインを開くとインストール済みが開き、新しいバージョンのあるプラグインが上部に <span class="ui">すべてアップデート</span> と並んで表示されます。ユーザーはクリックか <code>magpie plugin update</code> で更新します。</li>
           <li>バージョンを固定した指定（<code>name@1.2.3</code>）は、ユーザーが更新するまでそのバージョンのままです。<span class="ui">… にアップデート</span>、<span class="ui">すべてアップデート</span>、<code>magpie plugin update</code> は最新版をインストールし、固定を外します。</li>
           <li>git リポジトリには比べるバージョンがありません。ブランチやタグ（<code>#ref</code> がなければデフォルトブランチ）が Bun のインストールしたコミットと違うときだけ、アップデートが表示されます。GitHub のものは GitHub の API に、ほかのホストは <code>git ls-remote</code> で、最大 10 分に 1 回問い合わせ、1 時間ごとのチェックでも問い合わせます。コミットに固定した指定にはアップデートはありません。行にはインストールしたコミットが表示されます。</li>
@@ -817,7 +818,7 @@ m plugin logout acme</pre>
         <ul>
           <li><code>packages/&lt;name&gt;</code> に置き、名前はプロバイダなら <code>@magpie-community/opencode-&lt;name&gt;-auth</code>、ミドルウェアやルーティング戦略なら <code>@magpie-community/middleware-&lt;name&gt;</code>、ツールなら <code>@magpie-community/tools-&lt;name&gt;</code>、ページなら <code>@magpie-community/page-&lt;name&gt;</code>、エージェントなら <code>@magpie-community/agent-&lt;name&gt;</code> とします。本当に必要でない限り、ランタイムの依存は持たせないでください。</li>
           <li>バージョンを上げて <code>main</code> にプッシュすると公開されます。</li>
-          <li>これらのパッケージは、どの magpie でも自動で更新されます。</li>
+          <li>これらのパッケージは、どの magpie でも自動で更新されます（ユーザーがそのプラグインの自動アップデートをオフにした場合を除きます）。</li>
         </ul></li>
     </ul>
 

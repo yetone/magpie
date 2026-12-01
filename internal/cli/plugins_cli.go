@@ -27,6 +27,7 @@ const pluginUsage = `usage: magpie plugin [list] [--json]
        magpie plugin rm <name>                     remove one
        magpie plugin update                        install the newest version of each
        magpie plugin on|off <name>                 turn one on or off
+       magpie plugin autoupdate <name> [on|off|default] show or set whether magpie updates it by itself (default: the magpie community's do, anyone else's wait for you)
        magpie plugin options <name> [<json> | off] show or set what a plugin is handed: the switches it declares for its provider (as its editor's Plugin options), else a middleware's ctx.options
        magpie plugin use <name> <provider>         have this plugin serve a provider another plugin signs in to as well
        magpie plugin login <provider> [<method>]   sign in to a provider a plugin adds
@@ -113,6 +114,11 @@ func pluginCmd(args []string) error {
 			}
 		}
 		return nil
+	case "autoupdate", "auto-update":
+		if len(rest) < 1 || len(rest) > 2 {
+			return errors.New(pluginUsage)
+		}
+		return pluginAutoUpdate(rest[0], rest[1:])
 	case "options", "config":
 		if len(rest) < 1 || len(rest) > 2 {
 			return errors.New(pluginUsage)
@@ -927,4 +933,40 @@ func registryFrom(r plugin.RegistryInUse) string {
 		return "the 国内镜像 switch on the Plugins page"
 	}
 	return "npm's own"
+}
+
+// pluginAutoUpdate shows whether magpie updates the plugin named by
+// itself, or keeps the user's choice: on, off, or default for magpie's.
+func pluginAutoUpdate(name string, set []string) error {
+	name = installedName(name)
+	if len(set) == 1 {
+		v := strings.ToLower(set[0])
+		if v == "default" {
+			v = ""
+		}
+		if err := plugin.SetAutoUpdate(name, v); err != nil {
+			return err
+		}
+	}
+	l := plugin.Load()
+	i := slices.IndexFunc(l.Plugins, func(e plugin.Entry) bool { return e.Spec == name || plugin.Name(e.Spec) == name })
+	if i < 0 {
+		return fmt.Errorf("no plugin %q", name)
+	}
+	e := l.Plugins[i]
+	state, how := "off", "you update it"
+	if plugin.AutoUpdates(e) {
+		state, how = "on", "magpie updates it by itself within the hour"
+	}
+	if e.AutoUpdate == "" {
+		how += ", magpie's default"
+	}
+	if len(set) == 1 {
+		fmt.Print(green.Render("✓"), " ")
+	}
+	fmt.Printf("%s automatic updates: %s (%s)\n", e.Spec, state, how)
+	if state == "off" && len(provider.MovedOnto(plugin.Name(e.Spec))) > 0 {
+		fmt.Println(faint.Render("  a subscription moved onto it still gets the version it needs"))
+	}
+	return nil
 }

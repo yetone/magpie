@@ -134,6 +134,12 @@ type pluginEntryJSON struct {
 	Serves []string `json:"serves,omitempty"`
 	// AutoUpdated is the update magpie made to it by itself lately
 	AutoUpdated *plugin.Updated `json:"autoUpdated,omitempty"`
+	// Auto is whether magpie updates it by itself (plugin.AutoUpdates):
+	// the user's own choice (Entry's autoUpdate), else magpie's default
+	Auto bool `json:"auto"`
+	// Pinned is whether its spec names a version (plugin.Pinned): it
+	// stays at it, and takes no automatic updates choice
+	Pinned bool `json:"pinned,omitempty"`
 	// Middleware is the gateway middleware it has, run in the gateway
 	// rather than the host: its hooks, how often they ran and how long
 	// they took, and why it didn't load
@@ -331,7 +337,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		}
 	}
 	for _, e := range l.Plugins {
-		j := pluginEntryJSON{Entry: e, Error: errs[e.Spec], Providers: names[e.Spec], Version: plugin.Installed(e.Spec), Named: answered, OwnName: plugin.InstalledName(e.Spec)}
+		j := pluginEntryJSON{Entry: e, Error: errs[e.Spec], Providers: names[e.Spec], Version: plugin.Installed(e.Spec), Named: answered, OwnName: plugin.InstalledName(e.Spec), Auto: plugin.AutoUpdates(e), Pinned: plugin.Pinned(e.Spec)}
 		if plugin.Gateway(plugin.Target(e.Spec)) != "" {
 			j.IsGateway = true
 			j.GatewayOnly = plugin.GatewayOnly(plugin.Target(e.Spec))
@@ -811,7 +817,8 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, map[string]any{"registry": registryJSON()})
 	})
-	// add, remove, update, turn on or off: each answers with the list
+	// add, remove, update, turn on or off, update by itself or not: each
+	// answers with the list
 	mux.HandleFunc("POST /api/plugins/{op}", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Spec    string
@@ -819,6 +826,8 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 			Options map[string]any
 			// prefer's: the provider id the plugin is to serve
 			Provider string
+			// autoupdate's: "on", "off", or "" for magpie's default
+			Value string
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil && err != io.EOF {
 			fail(rw, err)
@@ -846,6 +855,8 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 			err = plugin.SetOptions(in.Spec, in.Options)
 		case "prefer":
 			err = plugin.Prefer(in.Spec, in.Provider)
+		case "autoupdate":
+			err = plugin.SetAutoUpdate(in.Spec, in.Value)
 		case "leftover":
 			err = dropLeftover(ctx, in.Spec)
 		default:

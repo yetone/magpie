@@ -11432,6 +11432,7 @@ Agents now reach its models as `acme/acme-coder`, the same way as any other prov
 - A path to a folder or file is loaded where it is.
 
 - The community’s packages (`@magpie-community/*`) update by themselves a little after magpie starts, then every hour.
+- Each plugin’s page has an Automatic updates switch: off keeps a community package on the version it has, on lets any other package (or a git repository) update by itself the same way. `magpie plugin autoupdate <name> on|off|default` does the same. A package a subscription was moved onto is still raised to the version that subscription needs, and no further, while its switch is off.
 - Any other package with a newer version shows a dot on Plugins, and in the sidebar Installed reads “1 update”. Plugins then opens on Installed, which names the plugins with a newer version at the top beside Update all; the user updates them with a click or `magpie plugin update`.
 - A spec pinned to a version (`name@1.2.3`) stays on it until the user updates it: Update to …, Update all and `magpie plugin update` install the newest version and unpin it.
 - A git repository has no version to compare. It shows an update when its branch or tag (the default branch without `#ref`) is at another commit than the one Bun installed: GitHub is asked through its API, any other host with `git ls-remote`, at most every ten minutes, and the hourly check asks again. A spec pinned to a commit never has one. The row shows the commit installed.
@@ -11983,7 +11984,7 @@ m plugin logout acme
 - **A GitHub topic..** A repository tagged `magpie-plugin` on GitHub is shown under Plugins → Discover → Unofficial, on GitHub, the most starred first, marked as reviewed by no one. Keep `package.json` at the repository’s root. Published to npm with `repository` naming the repository, it is installed from npm; otherwise from the repository as it stands, so the file it loads must be committed: one whose `dist` is built only to publish is left out. Forks, archived repositories and magpie-community’s own are left out too. magpie asks GitHub at most every ten minutes, so a repository shows within minutes of being tagged. Its card shows the icon `"magpie": { "icon": "…" }` in its `package.json` gives, else a puzzle piece. Its licence is the one GitHub reads from the repository’s `LICENSE` file; when GitHub can’t match the file to a licence (it says `NOASSERTION`, as for MIT’s text with a line added) or there is none, the card shows `package.json`’s `license`. A plugin installed from npm shows `package.json`’s.
 - **The community packages..** To contribute one to [magpie-community/plugins](https://github.com/magpie-community/plugins): Put it under `packages/<name>`, named `@magpie-community/opencode-<name>-auth` (a provider) , `@magpie-community/middleware-<name>` (middleware or a routing strategy), `@magpie-community/tools-<name>` (tools), `@magpie-community/page-<name>` (a page) or `@magpie-community/agent-<name>` (an agent), with no runtime dependencies unless one is really needed.
 - Pushing a version bump to `main` publishes it.
-- These packages update by themselves in every magpie.
+- These packages update by themselves in every magpie, unless the user switched a plugin’s automatic updates off.
 
 ## Async gateway request hooks
 

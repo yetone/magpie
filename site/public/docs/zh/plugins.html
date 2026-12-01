@@ -284,6 +284,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li><b>更新。</b>
         <ul>
           <li>社区的包（<code>@magpie-community/*</code>）在 magpie 启动后不久自动更新，之后每小时一次。</li>
+          <li>每个插件的页面上有<span class="ui">自动更新</span>开关：关掉后，社区的包停在现有版本；打开后，其他包（或 git 仓库）也会这样自动更新。<code>magpie plugin autoupdate &lt;名称&gt; on|off|default</code> 效果相同。开关关着时，已迁移到该插件的订阅仍会把它升到所需的版本，不会更高。</li>
           <li>其他包有新版本时，<span class="ui">插件</span>上会出现一个小圆点，侧栏里的<span class="ui">已安装</span>显示“1 个更新”。这时打开插件会直接到已安装，顶部列出有新版本的插件和<span class="ui">全部更新</span>；用户点一下或运行 <code>magpie plugin update</code> 更新。</li>
           <li>固定了版本的写法（<code>name@1.2.3</code>）会停在那个版本，直到用户自己更新：<span class="ui">更新到 …</span>、<span class="ui">全部更新</span>和 <code>magpie plugin update</code> 会装上最新版并取消固定。</li>
           <li>git 仓库没有版本号可比。它的分支或标签（不写 <code>#ref</code> 时是默认分支）指向的提交和 Bun 装的那个不一样时，才显示有更新：GitHub 上的通过 GitHub API 查询，其他主机用 <code>git ls-remote</code>，最多每十分钟问一次，每小时的检查也会再问。固定到某个提交的写法不会有更新。这一行会显示已安装的提交。</li>
@@ -817,7 +818,7 @@ m plugin logout acme</pre>
         <ul>
           <li>放在 <code>packages/&lt;name&gt;</code> 下，包名为 <code>@magpie-community/opencode-&lt;name&gt;-auth</code>（供应商）、<code>@magpie-community/middleware-&lt;name&gt;</code>（中间件或路由策略）、<code>@magpie-community/tools-&lt;name&gt;</code>（工具）、<code>@magpie-community/page-&lt;name&gt;</code>（页面）或 <code>@magpie-community/agent-&lt;name&gt;</code>（Agent），除非确实需要，不要有运行时依赖。</li>
           <li>把版本号的改动推到 <code>main</code> 就会发布。</li>
-          <li>这些包在每个 magpie 里都会自动更新。</li>
+          <li>这些包在每个 magpie 里都会自动更新，除非用户关掉了该插件的自动更新。</li>
         </ul></li>
     </ul>
 

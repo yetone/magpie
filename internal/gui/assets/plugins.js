@@ -421,21 +421,9 @@
       }
       checked = { at: r.at, by };
       merge();
-      const asked = (r.plugins || []).filter((c) => c.status === "update" || c.status === "current" || c.status === "unknown");
-      const ups = asked.filter((c) => c.status === "update" && !c.off).length;
-      const unknown = asked.filter((c) => c.status === "unknown");
-      if (asked.length && unknown.length === asked.length) {
-        status(t("Couldn't check for updates: {error}", { error: whyText(unknown[0]) }), "err", 8000);
-      } else {
-        // with some not checked, "every plugin" isn't known to be up to
-        // date: only the ones checked are (#1942)
-        let msg = ups ? (ups === 1 ? t("1 plugin has an update") : t("{n} plugins have updates", { n: ups }))
-          : unknown.length ? t("No updates for the plugins checked") : t("Every plugin is up to date");
-        if (unknown.length) {
-          msg += " · " + t("{n} couldn't be checked: {error}", { n: unknown.length, error: whyText(unknown[0]) });
-          status(msg, "warn", 8000);
-        } else status(msg, "ok");
-      }
+      // what it found, said once (pluginupdates.js)
+      await import("./pluginupdates.js");
+      pmChecked(r.plugins || [], whyText);
     } catch (e) {
       status(t("Couldn't check for updates: {error}", { error: e.message }), "err", 8000);
     }
@@ -553,8 +541,9 @@
     b.disabled = busy.size > 0 || checking;
     if (npm) {
       b.title = t("Update to {v}", { v: "v" + e.latest });
-      // the community's would come by itself: Update brings it now
-      if (pkg.startsWith("@magpie-community/") && !/@(?!latest$)[^@/]+$/.test(e.spec.slice(pkg.length))) b.title += "\n" + t("magpie updates it by itself within the hour; Update does it now");
+      // one magpie updates by itself would come within the hour: Update
+      // brings it now
+      if (e.auto) b.title += "\n" + t("magpie updates it by itself within the hour; Update does it now");
     } else b.title = t("Fetches it from {repo} again", { repo: e.spec }) + "\n" + t("{have} installed, {repo} is at {head}", { have: e.commit, repo: e.spec, head: e.head });
     b.onclick = (ev) => {
       ev.stopPropagation();
@@ -1981,6 +1970,8 @@
     const upd = el("span", "v", "…");
     fact(t("Updated"), upd);
     if (l.providers?.length) fact(t("Signs in to"), l.providers.join(t(", ")));
+    // an installed one's own Automatic updates switch (pluginupdates.js)
+    import("./pluginupdates.js").then(() => pmAuto(fact, l.package, { entryOf, refresh, isPath }), () => {});
     main.append(facts);
     const links = el("div", "pm-links");
     const link = (label, href) => {

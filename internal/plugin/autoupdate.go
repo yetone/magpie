@@ -1,0 +1,83 @@
+package plugin
+
+// Whether magpie updates a plugin by itself, each plugin's own switch on
+// its page (@ApocalypseYun on X: 插件能不能允许用户来设置是否自动更新呢？第三方的
+// 插件现在必须手动点击更新，社区的又是自动更新不能锁版本). The hourly look
+// (CheckUpdates) and the reader's Check for updates (CheckNow) ask
+// AutoUpdates; a plugin it doesn't update waits for the reader, with the
+// dot on Plugins and its Update button, as before.
+//
+// The version a moved built-in subscription needs (provider's
+// keepMovedCurrent, its mover's min) is not an automatic update in this
+// sense: a min is a fix the subscription needs, so a plugin below it is
+// raised to it, and to it alone when its switch is off.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+)
+
+// The values of Entry.AutoUpdate the user can set: "" is magpie's default.
+const (
+	AutoUpdateOn  = "on"
+	AutoUpdateOff = "off"
+)
+
+// AutoUpdates is whether magpie updates e by itself. Never one switched
+// off, pinned to a version (the user chose it) or from a folder (it has no
+// versions). Otherwise the user's own choice, and with none magpie's
+// default: the community's npm packages update by themselves, anyone
+// else's, or one from a git repository, waits for the reader.
+func AutoUpdates(e Entry) bool {
+	if e.Off || IsPath(e.Spec) || Pinned(e.Spec) {
+		return false
+	}
+	switch e.AutoUpdate {
+	case AutoUpdateOn:
+		return true
+	case AutoUpdateOff:
+		return false
+	}
+	return !IsGit(e.Spec) && Official(Name(e.Spec))
+}
+
+// SetAutoUpdate keeps the user's choice of whether magpie updates the
+// plugin named by itself: "on", "off", or "" for magpie's default. A
+// folder has no versions and one pinned to a version stays on it, so
+// neither takes a choice; nor does a value it doesn't know.
+func SetAutoUpdate(name, value string) error {
+	if !slices.Contains([]string{"", AutoUpdateOn, AutoUpdateOff}, value) {
+		return fmt.Errorf("automatic updates are %q, %q or default, not %q", AutoUpdateOn, AutoUpdateOff, value)
+	}
+	listFileMu.Lock()
+	listMu.Lock()
+	defer listMu.Unlock()
+	defer listFileMu.Unlock()
+	l, err := LoadNow()
+	if err != nil {
+		return err
+	}
+	i := indexOf(l, name)
+	if i < 0 {
+		return fmt.Errorf("no plugin %q", name)
+	}
+	switch spec := l.Plugins[i].Spec; {
+	case IsPath(spec):
+		return fmt.Errorf("%s is a folder: it has no versions to update to", name)
+	case Pinned(spec):
+		return errors.New(spec + " is pinned to a version, which stays until you update it")
+	}
+	l.Plugins[i].AutoUpdate = value
+	return save(l)
+}
+
+// InstallVersion installs the version given of the npm plugin named, its
+// spec kept as it is: what a moved subscription needs (its mover's min)
+// when the user turned the plugin's automatic updates off, so it is raised
+// to that version and no further.
+func InstallVersion(ctx context.Context, name, version string) error {
+	_, err := add(ctx, Name(WithoutUser(name)), version)
+	return err
+}
