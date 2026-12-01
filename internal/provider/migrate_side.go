@@ -97,7 +97,7 @@ func init() {
 	// names, as the built-in does: the homes stay where they are.
 	movers["grok"] = &mover{
 		pkg:    "@magpie-community/opencode-grok-auth",
-		min:    "0.2.12", // 0.2.12: a token Grok turns away hours before its expires_at is renewed, as `grok models` alone renews only one in its last 5 minutes (plugins#1778); the reasons for earlier mins are in this line's git history
+		min:    "0.2.13", // 0.2.13: a renewal Grok Build logs as Failed(SelfHealing) (auth.x.ai slow or unreachable within its ~5 s) is told as one that passes by itself, after 30 min, once, and the backoff survives a restart (plugins#1711); the reasons for earlier mins are in this line's git history
 		agents: []string{"grok"},
 		out: func() ([]Moving, error) {
 			var out []Moving
