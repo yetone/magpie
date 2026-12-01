@@ -47,6 +47,7 @@ func TestMain(m *testing.M) {
 		testenv.Offline()
 		hostThenExit(how)
 	}
+	testenv.NoTestLog() // #8401
 	os.Exit(testenv.RunIn(m, func(string) { testenv.Offline() }))
 }
 

@@ -33,5 +33,6 @@ func TestMain(m *testing.M) {
 		fx.SetRateURL("http://" + addr + "/")
 		os.Setenv("MAGPIE_NOTES_FEED", "http://"+addr+"/") // no test asks the site for notes
 	}
+	testenv.NoTestLog() // #8401
 	os.Exit(testenv.Run(m))
 }

@@ -15,6 +15,7 @@ package testenv
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -51,6 +52,28 @@ var folderVars = []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_CACHE_H
 // ALL_PROXY alone for that reason), and Offline's refused hosts are carried
 // for real by the machine's proxy standing on loopback.
 var proxyVars = []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"}
+
+// NoTestLog keeps a package's tests from writing go test's test log, the
+// list of every file they stat or open that go test reads back after the
+// binary exits, to key a cached result. A package whose tests stat
+// millions of paths in their temp homes calls it in its TestMain, before
+// the tests run. go test holds that whole log in memory and resolves each
+// line's symlinks before it prints the package's line or any after it.
+// internal/library's 32.3M lines took 426s after a 353s run on mica, with
+// the go command at 6.8 GB, and kept macOS CI's 1/3 shard silent to its
+// 45 minute cap (#8401). A cache hit reads the same log again, so it was
+// no faster than a run. Without the log go test doesn't cache the
+// package, as with -count=1. TestHeavyLogsAreOff lists who calls it.
+// A binary started again by one of the tests (Marker set) keeps the flag:
+// go test never reads its log, and a test that asks for one reads it
+// itself (TestWSLColdPlaceOpensNothing).
+func NoTestLog() {
+	if os.Getenv(Marker) != "" {
+		return
+	}
+	flag.Parse()
+	flag.Set("test.testlogfile", "")
+}
 
 // ClearProxy unsets the machine's proxy variables. Isolate calls it before
 // the tests run; a package that isolates itself in its own TestMain calls
