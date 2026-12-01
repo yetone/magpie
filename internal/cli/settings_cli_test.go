@@ -59,6 +59,12 @@ func TestSettingsSetGetReset(t *testing.T) {
 		{"checkinAt", "9:30", "09:30"},
 		{"checkinAt", "", `""`},
 		{"refusalRetries", "2", "2"},
+		// how long and how much recorded gateway conversations are kept
+		// (wangdepan on X): -1 for ever, or no limit
+		{"gatewayKeepDays", "-1", "-1"},
+		{"gatewayKeepDays", "30", "30"},
+		{"gatewayKeepMB", "-1", "-1"},
+		{"gatewayKeepMB", "4096", "4096"},
 		{"otel", `{"enabled":true,"endpoint":"http://127.0.0.1:4318"}`, ""},
 	} {
 		if _, err := runOut(t, "settings", "set", c.key, c.value); err != nil {
@@ -95,6 +101,8 @@ func TestSettingsRefusesAndWritesNothing(t *testing.T) {
 		{"settings", "set", "usageAlert", "lots"},
 		{"settings", "set", "usageAlert", "200"}, // the save's own range
 		{"settings", "set", "trayUsageEvery", "4"},
+		{"settings", "set", "gatewayKeepDays", "36501"},
+		{"settings", "set", "gatewayKeepMB", "-2"},
 		{"settings", "set", "checkinAt", "25:00"},
 		{"settings", "set", "vision", "nobody/nothing"},
 		{"settings", "set", "otel", `{"bogus":1}`},

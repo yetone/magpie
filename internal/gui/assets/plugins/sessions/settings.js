@@ -104,3 +104,59 @@ function loadSessionReads() {
     renderSessionReads(prefs);
   }).catch(() => {}); // the row drawn from the settings stays
 }
+
+// renderGatewayKeep: how long, and how much of the disk, the gateway
+// conversations magpie records are kept (wangdepan on X). Privacy's
+// Advanced, open when either isn't the default; 0 is the default (7 days,
+// 256 MiB), -1 keeps for ever or has no limit. A value set some other way
+// (magpie settings set) is in its menu too. The Sessions page words its
+// recording card and trash note from the same (gatewayKeepWords).
+const gatewayKeepDays = (s) => s?.gatewayKeepDays || 7;
+const gatewayKeepMB = (s) => s?.gatewayKeepMB || 256;
+const gatewayDaysName = (n) => n < 0 ? t("Forever") : n === 1 ? t("1 day") : t("{n} days", { n });
+const gatewaySizeName = (n) => n < 0 ? t("No limit") : n >= 1024 && n % 1024 === 0 ? n / 1024 + " GiB" : n + " MiB";
+window.gatewayKeepWords = (s) => {
+  const d = gatewayKeepDays(s), m = gatewayKeepMB(s);
+  const days = gatewayDaysName(d), size = gatewaySizeName(m);
+  return d < 0 ? (m < 0 ? t("with no time or size limit") : t("with no time limit, up to {size}", { size }))
+    : m < 0 ? t("for up to {days}, with no size limit", { days }) : t("for up to {days} ({size})", { days, size });
+};
+// the days the trash keeps them too, or 0 for ever
+window.gatewayKeepDaysOf = (s) => Math.max(gatewayKeepDays(s), 0);
+function renderGatewayKeep(s, keep) {
+  const box = $("#gatewayKeepList");
+  if (!box) return;
+  const pick = (id, name, now, list, word, save) => {
+    const rw = el("div", "row pref");
+    rw.id = id;
+    const who = el("div", "who");
+    const nm = el("div", "name", t(name));
+    nm.dataset.en = name; // found by its English name too (finder.js)
+    who.append(nm);
+    const b = el("button", "sess-pick pref-pick");
+    b.type = "button";
+    b.setAttribute("aria-label", t(name));
+    menuOpener(b);
+    b.append(el("span", "", word(now)), svg(CHEV, 11, 1.6));
+    const opts = [...new Set([...list, now])].sort((a, c) => (a < 0) - (c < 0) || a - c);
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (b.classList.contains("open")) return closeProtoMenu();
+      openProtoMenu(b, opts.map((v) => ({ v, name: word(v), note: "", literalName: true })), now, (v) => {
+        if (v === now) return;
+        b.firstChild.textContent = word(v);
+        save(v);
+      }, name, "sess-menu");
+    };
+    const val = el("div", "val");
+    val.append(b);
+    rw.append(who, val);
+    return rw;
+  };
+  box.replaceChildren(
+    pick("gatewayKeepDaysRow", "Keep recorded gateway conversations", gatewayKeepDays(s), [1, 3, 7, 14, 30, 90, 365, -1], gatewayDaysName,
+      (v) => savePrefs({ ...keep, gatewayKeepDays: v })),
+    pick("gatewayKeepMBRow", "Disk space for recorded gateway conversations", gatewayKeepMB(s), [64, 256, 1024, 4096, 16384, -1], gatewaySizeName,
+      (v) => savePrefs({ ...keep, gatewayKeepMB: v })));
+  if (s?.gatewayKeepDays || s?.gatewayKeepMB) $("#privacyMore").open = true;
+}

@@ -91,6 +91,39 @@ func TestGatewayConversationAPI(t *testing.T) {
 	}
 }
 
+// The recording card says how long and how much is kept as the user set
+// it (wangdepan on X): the listing carries both, 0 for the defaults.
+func TestGatewayKeepListed(t *testing.T) {
+	sandboxHome(t)
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	mux := http.NewServeMux()
+	sessionManageRoutes(mux, folderOnly{})
+	kept := func() (days, mb int) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/sessions/manage", nil))
+		var got struct {
+			Days *int `json:"keepDays"`
+			MB   *int `json:"keepMB"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Days == nil || got.MB == nil {
+			t.Fatalf("no keepDays and keepMB: %v %s", err, w.Body)
+		}
+		return *got.Days, *got.MB
+	}
+	if d, m := kept(); d != 0 || m != 0 {
+		t.Fatalf("defaults listed as %d days, %d MiB", d, m)
+	}
+	s := settings.Load()
+	s.GatewayKeepDays, s.GatewayKeepMB = -1, 4096
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if d, m := kept(); d != -1 || m != 4096 {
+		t.Fatalf("set to for ever and 4096 MiB, listed as %d days, %d MiB", d, m)
+	}
+}
+
 func TestGatewaySessionHistoryAndCalendar(t *testing.T) {
 	sandboxHome(t)
 	sessions.Reset()

@@ -22,9 +22,9 @@ import (
 // to the last request it had; Restore moves the text back and shows the row
 // again. The usage ledger is never touched, so Usage's totals stay as they
 // were, and a request under the same session after the delete lists it
-// again. Trashed text still expires with the recording's 7 days, and
-// clearing the recorded conversations clears it too: the recording promises
-// that much.
+// again. Trashed text still expires as the recording does
+// (GatewayKeepDays), and clearing the recorded conversations clears it too:
+// the recording promises that much.
 
 // gatewayTrash is the trash folder (and key prefix) of deleted gateway
 // sessions; no agent has this id.

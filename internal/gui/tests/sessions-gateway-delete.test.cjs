@@ -65,7 +65,7 @@ const KEYS = {
   some: "Sessions under \"Seen through the gateway\" have no {agent} files on this computer, so they can't be resumed here. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent.",
   size: "{size} recorded",
   confirm: "A session seen only through the gateway leaves this list, and any conversation magpie recorded of it is moved to magpie's trash ({dir}): Trash puts it back. {agent}'s own files elsewhere are not touched, and Usage keeps what it spent. One with a request in the last minute is left alone.",
-  expire: "Conversations magpie recorded through the gateway still expire after 7 days here, and Delete saved conversations… erases them too.",
+  expire: "Conversations magpie recorded through the gateway still expire after {days} here, and Delete saved conversations… erases them too.",
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -140,7 +140,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const trow = view.locator(".sm-trash .row").filter({ hasText: A });
       await trow.waitFor();
       assert((await trow.locator(".sub").textContent()).includes(await tr(KEYS.seen)), "marked as seen through the gateway");
-      assert.equal((await view.locator(".sm-gw-trash-note").textContent()).trim(), await tr(KEYS.expire));
+      assert.equal((await view.locator(".sm-gw-trash-note").textContent()).trim(), await tr(KEYS.expire, { days: await tr("{n} days", { n: 7 }) }));
 
       for (const width of [1000, 390]) {
         await page.setViewportSize({ width, height: 700 });

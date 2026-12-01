@@ -340,7 +340,7 @@ func TestGatewayConversationQuotaRunsInBackground(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = f.Truncate(gatewayStoreMax/2 + 1)
+		err = f.Truncate(gatewaySessionMax/2 + 1)
 		f.Close()
 		if err != nil {
 			t.Fatal(err)

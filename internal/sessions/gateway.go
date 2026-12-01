@@ -24,11 +24,53 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-const GatewayRetention = 7 * 24 * time.Hour
 const gatewayTurnMax = 1 << 20
 const gatewayReadMax = 128
-const gatewayStoreMax = 256 << 20
-const gatewaySessionMax = gatewayStoreMax
+
+// gatewaySessionMax is the most one session's turns of a day take, and
+// the largest such file read back, whatever the store may hold.
+const gatewaySessionMax = settings.GatewayKeepMBDefault << 20
+
+// gatewayCutoff is the oldest a recorded turn may be at now, as the user
+// set (settings.GatewayKeepDays); the zero time when they are kept for
+// ever.
+func gatewayCutoff(s settings.Settings, now time.Time) time.Time {
+	keep, ok := s.GatewayKeep()
+	if !ok {
+		return time.Time{}
+	}
+	return now.Add(-keep)
+}
+
+// gatewayDayGone says whether a day's folder (its UTC date) is all
+// before cutoff.
+func gatewayDayGone(day string, cutoff time.Time) bool {
+	if cutoff.IsZero() {
+		return false
+	}
+	date, err := time.Parse(time.DateOnly, day)
+	return err == nil && !date.Add(24*time.Hour).After(cutoff)
+}
+
+// gatewayDays are the day folders of root that may hold turns after
+// cutoff, newest first.
+func gatewayDays(root string, cutoff time.Time) ([]string, error) {
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var days []string
+	for _, e := range entries {
+		if _, err := time.Parse(time.DateOnly, e.Name()); err == nil && e.IsDir() && !gatewayDayGone(e.Name(), cutoff) {
+			days = append(days, e.Name())
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(days)))
+	return days, nil
+}
 
 var gatewayMu sync.Mutex
 var gatewayGeneration uint64 = 1
@@ -83,7 +125,7 @@ func saveGatewayTurn(turn GatewayTurn, generation uint64) error {
 	if turn.Time.IsZero() {
 		turn.Time = time.Now()
 	}
-	if turn.Time.Before(time.Now().Add(-GatewayRetention)) {
+	if cutoff := gatewayCutoff(settings.Shared(), time.Now()); turn.Time.Before(cutoff) {
 		return nil
 	}
 	bound := func(parts []Part) []Part {
@@ -149,7 +191,12 @@ func saveGatewayTurn(turn GatewayTurn, generation uint64) error {
 	if err != nil {
 		return err
 	}
-	if end+int64(len(b))+1 > gatewaySessionMax {
+	// and no more than the whole store may take, when that is less
+	most := int64(gatewaySessionMax)
+	if store, ok := settings.Shared().GatewayKeepBytes(); ok {
+		most = min(most, store)
+	}
+	if end+int64(len(b))+1 > most {
 		return errors.New("gateway session exceeds storage limit")
 	}
 	// A process interrupted mid-append must not poison all later turns.
@@ -227,15 +274,18 @@ func HasGatewayConversations() bool {
 }
 
 // PruneGatewayConversations removes expired date buckets even while recording is
-// off. Reads enforce the exact cutoff too, between periodic cleanup passes.
+// off, and the oldest files while the store takes more than its limit, both
+// as the user set them (settings.GatewayKeepDays, GatewayKeepMB): kept for
+// ever, nothing expires, and with no limit nothing is removed for its size.
+// Reads enforce the exact cutoff too, between periodic cleanup passes.
 func PruneGatewayConversations(now time.Time) error {
+	s := settings.Shared()
+	cutoff := gatewayCutoff(s, now)
+	limit, limited := s.GatewayKeepBytes()
 	gatewayMu.Lock()
 	root, generation := gatewayDir(), gatewayGeneration
 	// a deleted session's text in magpie's trash expires as it would have
-	trashErr := clearGatewayTrash(func(d string) bool {
-		date, err := time.Parse(time.DateOnly, d)
-		return err == nil && !date.Add(24*time.Hour).After(now.Add(-GatewayRetention))
-	})
+	trashErr := clearGatewayTrash(func(d string) bool { return gatewayDayGone(d, cutoff) })
 	gatewayMu.Unlock()
 	if trashErr != nil {
 		return trashErr
@@ -269,8 +319,7 @@ func PruneGatewayConversations(now time.Time) error {
 		if err != nil {
 			return err
 		}
-		date, err := time.Parse(time.DateOnly, strings.Split(rel, string(filepath.Separator))[0])
-		expired := err == nil && !date.Add(24*time.Hour).After(now.Add(-GatewayRetention))
+		expired := gatewayDayGone(strings.Split(rel, string(filepath.Separator))[0], cutoff)
 		files = append(files, saved{path, info, expired})
 		total += info.Size()
 		return nil
@@ -285,7 +334,7 @@ func PruneGatewayConversations(now time.Time) error {
 		return files[i].info.ModTime().Before(files[j].info.ModTime())
 	})
 	for _, f := range files {
-		if !f.expired && total <= gatewayStoreMax {
+		if !f.expired && (!limited || total <= limit) {
 			continue
 		}
 		gatewayMu.Lock()
@@ -317,12 +366,17 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 	if agent == "" || id == "" {
 		return out, errors.New("no such session")
 	}
+	now := time.Now()
+	cutoff := gatewayCutoff(settings.Shared(), now)
 	gatewayMu.Lock()
 	defer gatewayMu.Unlock()
-	now := time.Now()
+	days, err := gatewayDays(gatewayDir(), cutoff)
+	if err != nil {
+		return out, err
+	}
 	var paths []string
-	for d := 0; d <= 7; d++ {
-		dir := filepath.Join(gatewayDir(), now.UTC().AddDate(0, 0, -d).Format(time.DateOnly), gatewayIdentity(agent, id))
+	for _, day := range days {
+		dir := filepath.Join(gatewayDir(), day, gatewayIdentity(agent, id))
 		entries, err := os.ReadDir(dir)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -338,7 +392,7 @@ func GatewayTranscript(agent, id string) (Transcript, error) {
 	}
 	var turns []GatewayTurn
 	keep := func(turn GatewayTurn) {
-		if turn.Agent != agent || turn.Session != id || turn.Time.Before(now.Add(-GatewayRetention)) {
+		if turn.Agent != agent || turn.Session != id || turn.Time.Before(cutoff) {
 			return
 		}
 		turns = append(turns, turn)

@@ -443,7 +443,7 @@ a request in the last minute is refused as active. Restore moves the text back
 again on the same day is refused rather than overwritten) and unhides it; it
 accepts only items that are that session's identity folders in the store.
 Delete forever keeps it hidden. The recording's promises hold in the trash:
-the hourly cleanup erases trashed gateway text past the seven days, "Delete
+the hourly cleanup erases trashed gateway text past the days kept, "Delete
 saved conversations…" erases it too (the notes stay, so Restore can still
 list the session), and `HasGatewayConversations` counts it.
 Implementation: [`internal/sessions/gateway_delete.go`](../../internal/sessions/gateway_delete.go),
@@ -740,7 +740,8 @@ conversation was read), `TestHermesSessionsRead` in memdistill.
 The Sessions page offers an explicit, default-off recording switch. Confirmation
 discloses that prompts, replies and tool results can contain private files and
 code. The switch is a card above the session list that says what is kept and
-where (this computer only, up to 7 days and 256 MiB). It shows only where it
+where (this computer only, and for how long and how much, `gatewayKeepWords`
+in `plugins/sessions/settings.js`). It shows only where it
 applies: on an agent whose list has gateway sessions (`gateway` on a
 `/api/sessions/manage` row), in gateway mode, or while recording is on or text
 is kept. Its "Delete saved conversations…" shows while
@@ -786,20 +787,39 @@ stored. Known secrets and secret-named JSON
 fields are scrubbed, but arbitrary sensitive text is not guaranteed removable.
 Response capture uses an 8 MiB temporary spool; input is bounded to 8 MiB too.
 Normalized turns are bounded to 1 MiB on disk, individual parts to 64 KiB,
-and each daily session file to 256 MiB. A full daily session file rejects further
-recording that day. Hourly background cleanup removes expired buckets and the
-oldest files above 256 MiB; this is a soft store limit between cleanup passes.
+and each daily session file to 256 MiB, or the store's limit when that is
+lower. A full daily session file rejects further recording that day. Hourly
+background cleanup removes expired buckets and the oldest files above the
+store's limit; this is a soft store limit between cleanup passes.
 Saving a turn does not rescan the whole store, and background traversal and
 sorting do not hold the save lock.
 Capture, parsing or persistence failure does not change the model response;
 filesystem failures are logged without conversation bodies.
 
-Content older than seven days is excluded from reads. The serving gateway
+Content older than the days kept is excluded from reads. The serving gateway
 cleans up expired UTC-day buckets at startup and hourly, including with recording
 off; the daily layout means physical cleanup can lag the read cutoff by one day.
 Disable-and-clear and writes share a lock and recheck the consent generation,
 preventing an in-flight request from refilling a cleared store even if recording
 is enabled again before that request completes.
+
+How long and how much is kept is the user's (wangdepan on X):
+`Settings.GatewayKeepDays` and `GatewayKeepMB`, machine-local (`KeepOwn`),
+0 for the defaults (7 days, 256 MiB) and -1 for for ever or no limit, up to
+36500 days and 1 TiB (`Save` refuses past them). They are set in Settings ›
+Privacy's Advanced (`renderGatewayKeep`), which the Sessions page's
+Settings › names wherever the recording card shows, gateway mode included,
+and with `magpie settings set gatewayKeepDays|gatewayKeepMB`. A save that
+doesn't send them keeps them (`settingsapi.Merge`). Fewer days hide what
+falls outside at once (reads, titles), and the next hourly cleanup removes
+it, with the oldest files over a lowered size; raising either removes
+nothing, and with for ever nothing expires, the trash's text included. With no day limit the reads list the store's day
+folders instead of counting back seven, and a listing's titles index the
+store once (`gatewayWhere`). Tests: `internal/sessions/gateway_keep_test.go`,
+`TestGatewayKeepKeptAndBounded`, `TestGatewayKeepKeptUnlessSent`,
+`TestGatewayKeepListed` (the Sessions listing's `keepDays`/`keepMB`, which
+the recording card and the trash note word); browser
+`gateway-keep.test.cjs`, `sessions-to-settings.test.cjs`.
 
 `GET /api/sessions/transcript` still prefers a matching native session. Otherwise
 it reads a known gateway session's last 128 retained exchanges. A full exact
@@ -910,7 +930,7 @@ Discord). Verification: `TestCountedCountsTheWholeFile`,
 
 A gateway session without a saved Desktop name is titled by what it was
 first asked (YOU on Discord), not its `ses_…` id: `sessions.GatewayTitle` reads the first 8 complete turns of
-the oldest recorded file of it in the 7 days kept, takes the first user text
+the oldest recorded file of it in the days kept, takes the first user text
 part that isn't a `<…>` context tag, `# AGENTS.md` or an image, and makes it one
 line (`untagged`). A finished file's answer is cached by path; a growing
 `turns.jsonl` with no title yet is read again. With nothing recorded at all

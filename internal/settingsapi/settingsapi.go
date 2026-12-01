@@ -40,7 +40,7 @@ var Keys = []string{
 	"proxy", "pluginProxy", "updateProxy", "updateSource",
 	// privacy
 	"redact", "redactPersonal", "redactKinds", "redactWords", "redactWordsAnyCase", "redactWordsWhole", "redactShape",
-	"hideRequestText", "noStats", "noUsageStats", "otel",
+	"hideRequestText", "noStats", "noUsageStats", "otel", "gatewayKeepDays", "gatewayKeepMB",
 	// warm-ups and check-ins
 	"codexWarmup", "claudeWarmup", "codexWarmAt", "claudeWarmAt", "codexWarmAts", "claudeWarmAts",
 	"workbuddyCheckin", "traeCheckin", "minimaxCheckin", "qoderCheckin", "checkinAt",
@@ -234,6 +234,14 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor how long a routing group's classifier is given (#2934)
 	if _, sent := fields["classifyTimeout"]; !sent {
 		in.ClassifyTimeout = cur.ClassifyTimeout
+	}
+	// nor how long and how much recorded gateway conversations are kept,
+	// which a page or a CLI from before them never sends
+	if _, sent := fields["gatewayKeepDays"]; !sent {
+		in.GatewayKeepDays = cur.GatewayKeepDays
+	}
+	if _, sent := fields["gatewayKeepMB"]; !sent {
+		in.GatewayKeepMB = cur.GatewayKeepMB
 	}
 	// nor what every routing group does that says nothing of its own,
 	// which the Routing groups page sets (jiezhengj on Discord)

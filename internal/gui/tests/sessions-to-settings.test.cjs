@@ -3,10 +3,12 @@
 // and the Sessions page it is about didn't lead there once its first ask was
 // answered (the scattered settings audit after netube99 on X). Its head now
 // has a Settings › that opens Privacy at those rows, lit, with Back to
-// Sessions; gateway mode, which reads no agent's history, has none. Where
-// a session can open in a terminal (a Mac, or a terminal found), General's
-// Session terminal is Sessions' too, so Settings › is a menu of both, and
-// each reaches its row lit. Every
+// Sessions. Where gateway conversations are recorded, how long and how
+// much of them is kept is Privacy's Advanced (wangdepan on X), and where a
+// session can open in a terminal (a Mac, or a terminal found), General's
+// Session terminal is Sessions' too: Settings › is then a menu, and each
+// reaches its row lit, its fold open. Gateway mode reads no agent's
+// history, so there it goes straight to how long recordings are kept. Every
 // language, Chromium and WebKit, at 1100 and 420 wide, nothing past the
 // window's edge or over the head's other buttons.
 const assert = require("node:assert/strict");
@@ -66,6 +68,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
         const tr = (page, s) => page.evaluate((s) => t(s), s);
 
+        const pick = async (page, name) => {
+          await page.locator(".sm-head .sm-toset").click();
+          const menu = page.locator(".proto-menu");
+          await menu.waitFor();
+          await menu.locator(".pm-item").filter({ has: page.locator(".pm-name", { hasText: await tr(page, name) }) }).click();
+        };
         let page = await open(false);
         const go = page.locator(".sm-head .sm-toset");
         await go.waitFor();
@@ -77,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const b = await page.locator(".sm-head " + sel).boundingBox();
           assert(!b || b.x + b.width <= gb.x + 0.5 || b.x >= gb.x + gb.width - 0.5 || b.y + b.height <= gb.y + 0.5 || b.y >= gb.y + gb.height - 0.5, sel + " lies over Settings ›");
         }
-        await go.click();
+        await pick(page, "Agents' session history");
         await page.locator("#view-settings #sessionReadsList .row.flash").first().waitFor();
         // the page stays where it is: Settings' held-out lines sat against the
         // window, so reaching the row scrolled the whole page and cut its top
@@ -93,17 +101,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#view-sessions .sm-head").waitFor();
         assert.deepEqual(page.errors, []);
 
-        // on a Mac a session opens in a terminal: Settings › names both
-        // places, and each one reaches its row, lit, the page unmoved
-        for (const [tab, row, name] of [["privacy", "#sessionReadsList .row", "Agents' session history"], ["general", "#sessionTerminalRow", "Session terminal"]]) {
+        // on a Mac a session opens in a terminal: Settings › names all
+        // three places, and each one reaches its row, lit, the page unmoved
+        const places = [["privacy", "#sessionReadsList .row", "Agents' session history"], ["privacy", "#gatewayKeepDaysRow", "Keep recorded gateway conversations"], ["general", "#sessionTerminalRow", "Session terminal"]];
+        for (const [tab, row, name] of places) {
           page = await open(false, "MacIntel");
           const top = await page.locator(".sm-head").evaluate((h) => h.getBoundingClientRect().top);
           await page.locator(".sm-head .sm-toset").click();
           const menu = page.locator(".proto-menu");
           await menu.waitFor();
           const items = menu.locator(".pm-item");
-          assert.equal(await items.count(), 2);
-          assert.deepEqual(await items.locator(".pm-name").allTextContents(), [await tr(page, "Agents' session history"), await tr(page, "Session terminal")]);
+          assert.equal(await items.count(), 3);
+          assert.deepEqual(await items.locator(".pm-name").allTextContents(), await Promise.all(places.map((p) => tr(page, p[2]))));
           assert.equal(await page.locator(".sm-head").evaluate((h) => h.getBoundingClientRect().top), top, "opening the menu moved nothing");
           const mb = await menu.boundingBox();
           assert(mb.x >= 0 && mb.x + mb.width <= width + 1, "the menu inside the window");
@@ -112,14 +121,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await item.locator(".pm-note").textContent(), set);
           await item.click();
           await page.locator(`#view-settings ${row}.flash`).first().waitFor();
+          assert(await page.locator(`#view-settings ${row}`).first().isVisible(), name + " is shown, its fold open");
           assert.equal(await page.locator("#setTab-" + tab).getAttribute("aria-selected"), "true");
           assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), 0, "the window itself is not scrolled");
           assert.deepEqual(page.errors, []);
         }
 
-        // gateway mode reads no agent's history: no link
+        // gateway mode reads no agent's history: Settings › goes straight
+        // to how long its recordings are kept
         page = await open(true);
-        assert.equal(await page.locator(".sm-head .sm-toset").isVisible(), false, "no Settings › in gateway mode");
+        await page.locator(".sm-head .sm-toset").click();
+        await page.locator("#view-settings #gatewayKeepDaysRow.flash").waitFor();
+        assert(await page.locator("#gatewayKeepDaysRow").isVisible(), "Privacy's Advanced is open");
+        assert.equal(await page.locator("#sessionReadsList").isVisible(), false, "no agent's history in gateway mode");
+        assert.equal(await page.evaluate(() => document.scrollingElement.scrollTop), 0, "the window itself is not scrolled");
         assert.deepEqual(page.errors, []);
       });
     }

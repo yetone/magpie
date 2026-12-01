@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // Hit is where a session said what was searched for: a few words either
@@ -318,18 +320,46 @@ func GatewayTitler() func(agent, id string) string {
 		// nothing recorded at all, as for most
 		return func(string, string) string { return "" }
 	}
-	return func(agent, id string) string { return gatewayTitleIn(root, agent, id) }
+	// which days each session was recorded on, read once a listing, when
+	// its first title is asked: kept for ever (wangdepan on X), there may be
+	// years of day folders, more than each session can look in
+	cutoff := gatewayCutoff(settings.Shared(), time.Now())
+	var once sync.Once
+	var where map[string][]string
+	return func(agent, id string) string {
+		if agent == "" || id == "" {
+			return ""
+		}
+		once.Do(func() { where = gatewayWhere(root, cutoff) })
+		return gatewayTitleIn(root, where[gatewayIdentity(agent, id)], agent, id)
+	}
 }
 
-func gatewayTitleIn(root, agent, id string) string {
-	if agent == "" || id == "" {
+// gatewayWhere is each recorded session's days after cutoff, by its
+// identity, oldest first.
+func gatewayWhere(root string, cutoff time.Time) map[string][]string {
+	where := map[string][]string{}
+	days, _ := gatewayDays(root, cutoff)
+	for i := len(days) - 1; i >= 0; i-- {
+		entries, _ := os.ReadDir(filepath.Join(root, days[i]))
+		for _, e := range entries {
+			if e.IsDir() {
+				where[e.Name()] = append(where[e.Name()], days[i])
+			}
+		}
+	}
+	return where
+}
+
+// gatewayTitleIn is the title of a session recorded on days (oldest first).
+func gatewayTitleIn(root string, days []string, agent, id string) string {
+	if len(days) == 0 {
 		return ""
 	}
 	gatewayMu.Lock()
 	defer gatewayMu.Unlock()
-	now := time.Now().UTC()
-	for d := 7; d >= 0; d-- {
-		dir := filepath.Join(root, now.AddDate(0, 0, -d).Format(time.DateOnly), gatewayIdentity(agent, id))
+	for _, day := range days {
+		dir := filepath.Join(root, day, gatewayIdentity(agent, id))
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
