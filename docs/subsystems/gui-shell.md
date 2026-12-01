@@ -1137,8 +1137,36 @@ on `#view-groups`, cleared once the page is hidden) and always where the
 header has no tab of its own for the page; beside the sidebar, opened from
 its own tab, it has none. Escape does the same while the button shows and
 nothing on the page takes it: not in a field, nor with a group's editor,
-Import or Select open, nor under a modal. The app has no ⌘[ anywhere, so
-none here (`routing-groups-back.test.cjs`).
+Import or Select open, nor under a modal (`routing-groups-back.test.cjs`).
+⌘[ and the mouse's Back take it too, as every sub-page's back control
+(below).
+The mouse's side buttons go Back and Forward through the window's sub-pages
+as a browser's do (xMopf7RF on X: Usage › Requests › a request, whose
+`‹ Requests` the Back button didn't take), and so do ⌘[ / ⌘] on the Mac and
+Alt+← / Alt+→ elsewhere, outside a text field. The app keeps no history
+(`show` only replaces the URL), so one handler, `backforward.js` (imported
+by app.js in the window, not the panel or a browser page), takes Back as
+the back control in sight: an element marked `data-back`, a page's own
+before the header's `#navBack` (a request's `.led-req-back`, a redaction's
+detail, Routing's `.rt-gback` and a shared group's). It runs the control's
+`onclick` with the reader's event, so the page's own guard asks before
+unsaved work goes (Routing's group editor, the provider editor through
+`show`) and `scrollOnPurpose` puts the list back where it was. A control's
+`forward()`, read before Back runs, says how to open again what Back closed;
+Forward is offered only while the page is still the one Back left, so
+anything opened meanwhile drops it. Nothing happens, and nothing scrolls,
+with no back control in sight, under a dialog or menu, or while one runs.
+`#navBack`'s click moved into the module too. Engines differ in what they
+hand the page: Chromium (WebView2) sends button 3 and 4 and would go back in
+its own history on the mouseup, so that is cancelled; the Mac's WebKit
+sends button 3 and 4 as mousedown, mouseup and auxclick (tried on mote with
+CGEvent's other buttons); WebKitGTK 2.52 sends both as button 0 with only
+an auxclick (its `WebEventFactory` knows buttons 1 to 3), so on the GTK 3
+build `side_buttons` in [`titlebar_gtk3.go`](../../internal/gui/titlebar_gtk3.go)
+connects to the web view's `button-press-event`, which runs before
+WebKit's, and sets `window.magpieSide` to which button it was for the
+auxclick that follows. The GTK 4 build and native WebView2 weren't tried.
+See `back-forward.test.cjs`.
 The page's New group goes through `newGroup`, which asks before replacing a
 dirty group draft; Cancel retains the draft and Discard opens the new editor.
 `newGroupWith` applies the same guard when creating a group from a model and

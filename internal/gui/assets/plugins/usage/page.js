@@ -2257,6 +2257,9 @@ function renderLedReq() {
   back.type = "button";
   back.append(svg("m9.5 3.5-4.5 4.5 4.5 4.5", 12, 1.7), el("span", "", t("Requests")));
   back.onclick = (e) => ledReqClose(e);
+  // the mouse's Back takes it, and Forward opens it again (backforward.js)
+  back.dataset.back = "";
+  back.forward = () => (e) => ledReqOpen(r, e);
   bar.append(back);
   const head = el("div", "led-req-head");
   const title = el("h2", "led-req-title", r.served || r.model || r.req || t(r.agentName || r.agent || "—"));

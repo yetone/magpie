@@ -23806,15 +23806,8 @@ function renderBack() {
   b.hidden = !on;
   fitTop();
 }
-$("#navBack").onclick = async () => {
-  const b = backTo;
-  if (!b) return;
-  if (b.edit) await openProvider(b.edit);
-  else if (!await show(b.view)) return;
-  if (!b.tab) return;
-  setSetTab(b.tab);
-  if (b.q) { $("#setQ").value = b.q; searchSettings(b.q); }
-};
+// its click, the mouse's Back and Forward buttons and their keys
+mode == "window" && import("./backforward.js");
 // openSettingsAt: Settings at a row, in sight and lit; e is the click
 async function openSettingsAt(e, tab, row) {
   const go = scrollOnPurpose(e, 3000);

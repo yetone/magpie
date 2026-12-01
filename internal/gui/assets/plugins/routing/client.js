@@ -6684,6 +6684,9 @@ function routingPage(part) {
   gBack.type = "button";
   gBack.append("‹ ", el("span", "", t("Routing")));
   gBack.onclick = () => groupsBack();
+  // the mouse's Back takes it, and Forward comes back (backforward.js)
+  gBack.dataset.back = "";
+  gBack.forward = () => { const from = gFrom; return async () => { if (await window.show("groups")) openedFrom(from); }; };
   gHead.append(gBack);
   async function groupsBack() {
     const from = gFrom;
@@ -8188,6 +8191,9 @@ function routingPage(part) {
     back.type = "button";
     back.append("‹ ", el("span", "", t("Group gallery")));
     back.onclick = closeShared;
+    // the mouse's Back takes it, and Forward opens it again (backforward.js)
+    back.dataset.back = "";
+    back.forward = () => () => openShared(c);
     const top = el("div", "rt-gal-dhead");
     top.append(back);
     const card = el("div", "list rt-gal-detail");
