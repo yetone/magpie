@@ -94,6 +94,13 @@ var biliURLLanes = map[string]biliURLLane{
 		on:  func(a *agent.Agent) bool { return strings.HasPrefix(agent.QoderURL(a), biliPrefix) },
 		set: agent.QoderThrough,
 	},
+	// Grok Build writes one magpie model table per catalog model, each with
+	// its own base_url. A local proxy's prefix in those addresses keeps
+	// billion-context folding the session across model picks and syncs (#8369).
+	"grok": {
+		on:  func(a *agent.Agent) bool { return strings.HasPrefix(agent.GrokURL(a), biliPrefix) },
+		set: agent.GrokThrough,
+	},
 }
 
 // biliServing says bili start answers at biliOrigin: its health is
