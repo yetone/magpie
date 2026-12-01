@@ -238,6 +238,16 @@ var others = []*Agent{
 	// icon is the app's own, CatPawAI.icns of catpawai.dmg, cut to its tile
 	// (KenyonCode on X)
 	{ID: "catpaw", Name: "CatPaw", Icon: "catpaw"},
+	// Infinitary (infinitary-labs/infinitary-apps) reaches the gateway as a
+	// Custom API connection the user adds in its Settings, with no config
+	// magpie can write: the connection and its key are kept in its own
+	// account store, checked and read at start, and a connection file
+	// carries no key and waits for the user's approval. Its requests go out
+	// through node:http with no User-Agent (src/core/pi/customApiTransport.ts),
+	// so it is known by its key, magpie-infinitary, or by its address,
+	// <gateway>/agent/infinitary/v1, as memory is by its token. Its icon is
+	// the app's own packaging/build/icon.png at 64px, inside an SVG (#8465).
+	{ID: "infinitary", Name: "Infinitary", Icon: "infinitary-color"},
 	// Magpie Memory reading conversations into memories: its requests are
 	// made as memdistill.Agent, by its token and never a User-Agent, and
 	// drawn with the brain the Library's Memory tab has (the owner, 11-12)
