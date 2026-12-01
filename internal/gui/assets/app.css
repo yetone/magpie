@@ -2449,6 +2449,11 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 .pq-sub.pq-line { display: flex; align-items: baseline; min-width: 0; }
 .pq-line > .pq-say { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pq-line > .quota-refresh { flex: none; }
+/* the line cuts off what runs past it, and the open refresh hangs 2px out
+   of its end (its -2px right margin), so once the words fill the line it
+   lost its right edge (@cool_zjy on X). Room for that hang, inside the
+   line; a balance's name line too */
+.pq-sub.pq-line, .pq-sub.pq-bn { padding-right: 2px; }
 .pq-sub.err.pq-line > .pq-say { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .pq-rings { grid-row: 1 / 3; grid-column: 2; display: flex; gap: 12px; }
 .pq-rings.many { gap: 7px; }

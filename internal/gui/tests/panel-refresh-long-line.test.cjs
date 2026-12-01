@@ -8,6 +8,12 @@
 // with its pace, a long error and an unlimited plan, in every language,
 // Chromium and WebKit, at the tray's widths. No backend: the API is faked
 // here, and a click reads that account alone.
+// @cool_zjy on X (12-01, a Cursor card in Chinese): "刷新图标右边被切掉了".
+// The line clips what runs past it, and the open refresh's -2px right
+// margin hung its last 2px out of the line once the words filled it, so
+// the line cut the button's right edge. Each refresh is now checked
+// against every box between it and its card that clips, a balance's name
+// line included.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -31,6 +37,8 @@ function fixtures(now) {
         windows: [{ name: "Weekly", used: 70, startsAt: iso(start), resetsAt: iso(reset) }] },
       { provider: "kimi", name: "Kimi", error: "this account has no GLM Coding Plan, and ZCode's Start Plan has ended or was never started", windows: [] },
       { provider: "unlimited", name: "Unlimited plan", readAt: iso(now - 60e3), windows: [{ name: "Requests", unlimited: true }] },
+      // a balance whose name fills its line, its refresh at the end
+      { provider: "deepseek", name: "A balance whose provider's name fills its line", icon: "deepseek-color", readAt: iso(now - 60e3), windows: [], balance: "¥88.00" },
     ],
     history: [{ provider: "codex", user: "pace@example.com", lines: [{ name: "Weekly", points }] }],
     posts: [],
@@ -60,12 +68,21 @@ function serve(lang, data) {
   };
 }
 
-// where the open refresh is, against the card it is in, and
-// what the pointer finds at its middle
+// where the open refresh is, against the card it is in and each box up to
+// the card that cuts off what runs past it, and what the pointer finds at
+// its middle
 const place = (b) => b.evaluate((x) => {
-  const r = x.getBoundingClientRect(), card = x.closest(".pq-card").getBoundingClientRect();
+  const r = x.getBoundingClientRect(), box = x.closest(".pq-card"), card = box.getBoundingClientRect();
   const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  return { width: r.width, opacity: getComputedStyle(x).opacity, insideCard: r.left >= card.left && r.right <= card.right, hit: !!hit && x.contains(hit) };
+  let clippedBy = "";
+  for (let a = x.parentElement; a && !clippedBy; a = a === box ? null : a.parentElement) {
+    const s = getComputedStyle(a);
+    if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+    const o = a.getBoundingClientRect(), left = o.left + a.clientLeft, top = o.top + a.clientTop;
+    const out = [left - r.left, r.right - (left + a.clientWidth), top - r.top, r.bottom - (top + a.clientHeight)];
+    if (out.some((d) => d > 0.5)) clippedBy = `${a.className} by ${out.map((d) => d.toFixed(1))}`;
+  }
+  return { width: r.width, opacity: getComputedStyle(x).opacity, insideCard: r.left >= card.left && r.right <= card.right, clippedBy, hit: !!hit && x.contains(hit) };
 });
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -99,14 +116,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           })).jsonValue();
           assert.ok(over[0] > over[1] + 1, `the zh deadline's words are wider than their line (the case of #3569): ${over}`);
         }
-        for (const id of ["codex|pace@example.com", "kimi", "unlimited"]) {
-          const card = page.locator(`.pq-card[data-card="${id}"]`);
+        for (const id of ["codex|pace@example.com", "kimi", "unlimited", "bal"]) {
+          const card = page.locator(id === "bal" ? ".pq-card.bal" : `.pq-card[data-card="${id}"]`);
           const button = card.locator(".quota-refresh");
           assert.equal(await button.count(), 1, `${id} has its own refresh`);
           await card.hover();
           await page.waitForFunction((b) => b.getBoundingClientRect().width >= 12, await button.elementHandle());
           const at = await place(button);
           assert.ok(at.insideCard, `${id}'s refresh sits inside its card: ${JSON.stringify(at)}`);
+          assert.equal(at.clippedBy, "", `${id}'s refresh is whole, not cut off by a box it sits in: ${JSON.stringify(at)}`);
           assert.ok(at.hit, `${id}'s refresh is what the pointer finds at its middle: ${JSON.stringify(at)}`);
           assert.equal(at.opacity, "1");
         }
