@@ -191,6 +191,8 @@ async function loadUsage(asked, range) {
   // tab asks no vendor, nor reads their history, beside its own read and
   // the page's way in (#4064)
   if (asked && usageTab === "usage") quotasOpened();
+  // the Requests' read waiting left for another tab: the head's sum is that tab's
+  if (usageTab !== "requests") ledPending(false);
   if (usageTab === "sessions") return loadSessions();
   if (usageTab === "requests") return loadLedger(asked && ledger && ledgerWant === ledParams({ offset: ledOffset, limit: LED_PAGE }) ? "open" : false);
   if (usageTab === "context") return window.loadContext?.();
@@ -2216,8 +2218,12 @@ async function loadLedger(quiet) {
   else if (!quiet) ledPending(true);
   loadLedHeat().catch(() => {});
   const want = ledParams({ offset: ledOffset, limit: LED_PAGE });
+  const read = ledRead("page", "usage/requests?", want);
+  // a pick, or the page opened, read past a moment turns the refresh, as
+  // the timer's read does (a timer's own read is turned by refreshUsage)
+  if (quiet !== true) usageReading(read, $("#usageReload"));
   let l;
-  try { l = await ledRead("page", "usage/requests?", want); } catch (e) {
+  try { l = await read; } catch (e) {
     if (ledAborted(e)) return; // another page or filter was picked, and is read instead
     ledPending(false);
     throw e;
@@ -2244,9 +2250,13 @@ function navSettled() {
   });
 }
 
+// The figures of the range on hand wait dimmed too, the sum in the head
+// with them: a 7 days' were left as they were while the 30 days' took a
+// minute to read, as if the pick hadn't been (@xiaoyuZorro on X). The
+// heatmap stays: it is the year's, whatever the range.
 function ledPending(on) {
   const wrap = $("#ledWrap");
-  wrap.classList.toggle("led-pending", on);
+  for (const e of [wrap, $("#ledDash"), $("#ledSum"), $("#ledVia"), $("#usageCost")]) e.classList.toggle("led-pending", on);
   if (on) wrap.setAttribute("aria-busy", "true");
   else wrap.removeAttribute("aria-busy");
 }

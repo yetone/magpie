@@ -1896,8 +1896,9 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 /* the table scrolls sideways in its own box, never the page */
 .led-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .led-wrap.none { overflow: visible; }
-.led-wrap.led-pending > * { opacity: .55; transition: opacity .15s; }
-@media (prefers-reduced-motion: reduce) { .led-wrap.led-pending > * { transition: none; } }
+.led-wrap > *, .led-dash > *, .led-vias, .led-sum, .usage-cost { transition: opacity .15s cubic-bezier(.23, 1, .32, 1); }
+:is(.led-wrap, .led-dash).led-pending > *, :is(.led-vias, .led-sum, .usage-cost).led-pending { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .led-wrap > *, .led-dash > *, .led-vias, .led-sum, .usage-cost { transition: none; } }
 /* its own scrollbar is at the table's foot, fifty rows down and out of
    sight (#799): this one stands in for it, held at the bottom of the window
    while the table is in it, and drawn always, the Mac's overlay one too */
@@ -5532,6 +5533,9 @@ body.panel .modal { padding: 16px 12px; }
 .usage-refresh { display: inline-flex; align-items: center; gap: 2px; margin-right: 10px; }
 .usage-refresh .icon { width: 24px; height: 24px; }
 .usage-refresh .icon.busy svg > *, .usage-refresh .icon.reading svg > * { transform-box: view-box; transform-origin: 50% 50%; animation: spin .8s linear infinite; }
+/* still, the read shows as a fade instead of a turn */
+@media (prefers-reduced-motion: reduce) { .usage-refresh .icon:is(.busy, .reading) svg > * { animation: reading-fade .8s linear infinite alternate; } }
+@keyframes reading-fade { to { opacity: .35; } }
 .usage-refresh .sess-pick { height: 24px; }
 .led-rank .rk .rk-b { overflow-wrap: anywhere; }
 
