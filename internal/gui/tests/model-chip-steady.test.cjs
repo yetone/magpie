@@ -7,7 +7,8 @@
 // in the provider editor's list moves or changes size when one is picked,
 // unpicked, or picked first out of none picked (#681's path, which flips
 // every served chip at once). Chromium and WebKit, wide and narrow, in
-// every language; the API is faked here.
+// every language; the API is faked here. With some picked, the chips are
+// measured once "Show the other n" has drawn them all (#4388).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -69,6 +70,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator(".row.provider", { hasText: "Relay" }).first().click();
           const chips = editor.locator(".mchips .mchip");
           await chips.first().waitFor();
+          // with some picked the editor draws the picks alone (Picked only,
+          // 9b538a3f3) and the rest behind "Show the other n"; a pick is
+          // made with them all drawn, so the list is let out first
+          if (chosen.length) {
+            await editor.locator(".mchips-rest").click();
+            await page.waitForFunction((n) => document.querySelectorAll("#modal:not([hidden]) .editor .mchips .mchip").length === n, models.length);
+          }
           // each chip's box within the list's own content, so that a scroll
           // of the page or the list (the click brings a chip into view at
           // 420px) is not counted as a chip moving
