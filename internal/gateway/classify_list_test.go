@@ -109,12 +109,15 @@ func TestClassifierListAnswerIsNotPassedOver(t *testing.T) {
 // wait, and is rested for it as for a 502.
 func TestClassifierListSharesTheWait(t *testing.T) {
 	was := classifyUnit
-	classifyUnit = 100 * time.Millisecond // 15 seconds unset are 1.5s
+	// 15 seconds unset are 6s: the first is given 4s of it, and the next
+	// the 2s left, room for an answer on a busy machine (#8717: with 100ms,
+	// d had 0.5s and gave none under load)
+	classifyUnit = 400 * time.Millisecond
 	t.Cleanup(func() { classifyUnit = was })
 	s, c, d := clsListed(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
 	c.set("1", 0)
 	c.mu.Lock()
-	c.wait = 10 * time.Second
+	c.wait = 30 * time.Second
 	c.mu.Unlock()
 	d.set("1", 0)
 	t0 := time.Now()
@@ -123,7 +126,7 @@ func TestClassifierListSharesTheWait(t *testing.T) {
 	if !strings.Contains(out, "from kb") || cl.By != "d/cls2" || cl.Intent != "refactoring" || len(cl.Tried) != 1 || !strings.Contains(cl.Tried[0].Error, "no answer in its") {
 		t.Fatalf("the first hanging: %s %+v", out, cl)
 	}
-	if took := time.Since(t0); took > 5*time.Second {
+	if took := time.Since(t0); took > 15*time.Second { // the 6s wait, not the first's 30s hang
 		t.Fatalf("took %s", took)
 	}
 	asked := c.n()
