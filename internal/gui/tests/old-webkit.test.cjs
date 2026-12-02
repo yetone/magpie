@@ -199,7 +199,20 @@ test("compat.js is the first of the page's own scripts", async () => {
   // loaded on demand too: headerpresets.js, navpages.js and pasteread.js
   // were each left out of this list and turned it red on main (#6030)
   const lazy = new Set();
-  for (const f of await scripts()) for (const m of (await read(f)).matchAll(/import\(\s*["']\.\/([\w.-]+\.js)["']\s*\)/g)) lazy.add(m[1]);
+  for (const f of await scripts()) {
+    const code = await read(f);
+    const record = (specifier) => {
+      if (specifier?.startsWith("./") || specifier?.startsWith("../")) {
+        lazy.add(path.posix.join(path.posix.dirname(f), specifier));
+      }
+    };
+    for (const m of code.matchAll(/import\(\s*["']([^"']+\.js)["']\s*\)/g)) record(m[1]);
+    for (const m of code.matchAll(/import\(new URL\(["']([\w./-]+\.js)["'],\s*document\.baseURI\)\.href\)/g)) lazy.add(path.posix.normalize(m[1]));
+    // A lazy module can also import its dependencies statically (#8510).
+    if (/^\s*(?:import|export)\b/m.test(code)) {
+      for (const node of babelParse(code, f, false).program.body) record(node.source?.value);
+    }
+  }
   for (const f of await scripts()) if (!lazy.has(f) && !["webfonts.js", "cfgblocked.js", "signsheets.js", "ruleedit.js", "ratewindows.js", "traywindows.js", "autoresetown.js", "registry.js", "navlamp.js", "whatsnew.js", "claudemode.js", "ctxtext.js", "resetask.js", "quotaall.js", "quotatable.js", "quitask.js", "checkinnow.js", "proxies.js", "autobackup.js", "scrollends.js", "profilerename.js", "settingshints.js", "keyspend.js", "syncfiles.js", "agentcompact.js", "agentwindow.js", "balfound.js", "passerrors.js", "tlscerts.js", "keybalance.js", "modellimits.js", "notices.js", "videogen.js", "provlinks.js", "setfeats.js", "pageshare.js", "panelfirst.js", "panelarrange.js", "modelfind.js", "agentsmanager.js", "agentsuffix.js", "phonetabs.js", "pluginmd.js", "bark.js", "acctexport.js", "plugincounts.js", "navicons.js", "autoswitchtip.js", "codexprojects.js", "pipecheck.js", "relaycheck.js", "addfloat.js", "plugingrid.js", "plugininstalled.js", "rotfig.js", "ompadvisor.js", "kimisub.js", "agentspeed.js", "claudemagpie.js", "keyrates.js", "maximages.js", "qianwenplan.js", "qianfanplan.js", "agymove.js", "updatetrust.js", "currencyprefs.js", "appearance.js", "mirroredit.js", "navorder.js", "instancename.js", "tzshim.js", "passkeys.js"].includes(f)) assert(all.includes(f), f + " is not loaded by index.html, and no script imports it");
 });
 
