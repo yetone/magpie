@@ -64,6 +64,9 @@ func TestUnroutedTrickledBodyAnswered408(t *testing.T) {
 	if res.StatusCode != http.StatusRequestTimeout || !strings.Contains(string(b), "its body was still arriving") || !strings.Contains(string(b), "of 400 bytes, the last") {
 		t.Fatalf("a body still arriving at unroutedMost was answered %d %s", res.StatusCode, b)
 	}
+	if !strings.Contains(string(b), "fixed upload allowance") {
+		t.Errorf("408 does not explain whether the upload deadline is configurable: %s", b)
+	}
 	// the connection ends with the answer, long before the body would
 	if _, err := br.ReadByte(); err != io.EOF && !isClosedConn(err) {
 		t.Fatalf("after the 408 the connection read %v, not its end", err)

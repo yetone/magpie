@@ -774,7 +774,11 @@ rule. This changes the trace, not the candidates' routing order.
   Codex's own path: `codexBodyLimit`) still apply ([`request_bounds.go`](../../internal/gateway/request_bounds.go)).
   An upload that exhausts its allowance is answered 408 with its received
   byte count and advice to check the link or proxy, compact the conversation
-  or reduce inline images. An internal hold remains a 504; waiting for
+  or reduce inline images. The message gives the allowance (two minutes,
+  plus a second for each 32 KiB received, up to eight more). It is fixed:
+  the request is still arriving from the client, so a longer upstream
+  response timeout doesn't extend it (#8563). An internal hold remains
+  a 504; waiting for
   body room is internal, including before the first read (#4511).
   Between two reads a body is still arriving while less has come than
   its Content-Length says or, chunked, until a read has met its end
