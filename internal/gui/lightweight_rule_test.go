@@ -45,6 +45,29 @@ func TestPanelOnFirstOpen(t *testing.T) {
 	}
 }
 
+// The Mac's panel is made ahead of its first click once it has been
+// opened there, the icon opens it and lightweight mode is off; elsewhere it
+// is made at start anyway.
+func TestPanelAhead(t *testing.T) {
+	for _, c := range []struct {
+		goos, tray  string
+		used, light bool
+		want        bool
+	}{
+		{"darwin", "", true, false, true},
+		{"darwin", "panel", true, false, true},
+		{"darwin", "", false, false, false},
+		{"darwin", "window", true, false, false},
+		{"darwin", "", true, true, false},
+		{"linux", "", true, false, false},
+		{"windows", "", true, false, false},
+	} {
+		if got := panelAhead(c.goos, c.used, c.tray, c.light); got != c.want {
+			t.Errorf("panelAhead(%s, used %v, tray %q, light %v) = %v, want %v", c.goos, c.used, c.tray, c.light, got, c.want)
+		}
+	}
+}
+
 func TestMainOnFirstOpen(t *testing.T) {
 	for _, c := range []struct {
 		goos     string

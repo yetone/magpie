@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -274,6 +275,44 @@ func (h *host) lighten() {
 			w.Close()
 		}
 	}
+}
+
+// panelUsed is the file that says the tray panel has been opened on this
+// computer (panelAhead).
+func panelUsed() string { return filepath.Join(settings.Dir(), "panel-opened") }
+
+// usedPanel notes that the panel has been opened, once a run; on any thread.
+func (h *host) usedPanel() {
+	h.panelUsedOnce.Do(func() {
+		go func() {
+			if _, err := os.Stat(panelUsed()); os.IsNotExist(err) {
+				os.WriteFile(panelUsed(), nil, 0o600)
+			}
+		}()
+	})
+}
+
+// makePanelAhead makes the Mac's panel, hidden, after magpie is ready and
+// waits after, so the click that opens it finds its page drawn
+// (panelAhead). Nothing is made when a click made it first, or once this
+// magpie has handed the gateway over: it is about to end.
+func (h *host) makePanelAhead(after time.Duration) {
+	_, err := os.Stat(panelUsed())
+	s := settings.Load()
+	if !panelAhead(runtime.GOOS, err == nil, s.Tray, s.LightweightOn()) {
+		return
+	}
+	h.whenReady(func() {
+		time.Sleep(after)
+		if handedOver.Load() {
+			return
+		}
+		application.InvokeSync(func() {
+			if h.panel == nil && !h.makingPanel {
+				h.panelWin()
+			}
+		})
+	})
 }
 
 // panelWin is the panel, made again if lightweight mode let it go; on the
