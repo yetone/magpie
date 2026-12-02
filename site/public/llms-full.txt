@@ -3696,7 +3696,7 @@ No. Saving applies from the next turn. A turn whose rule you removed, or pointed
 
 ### Can the classifier be a routing group, or one of the group’s own models?
 
-It can’t be a group: it must be one model, `provider/model`, which magpie checks when you save. It can be any model magpie has, including one of the group’s members, a subscription model or a local model.
+Yes. Choose a model with `provider/model`, including a member of this group, or choose another group with `group/<id>`. The classifier group must exist, be visible and enabled. A chat group can also use a decision-only group as its classifier. A group cannot classify itself.
 
 ### Can I use a reasoning model?
 

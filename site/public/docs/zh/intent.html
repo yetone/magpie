@@ -365,7 +365,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
     <p>不会。保存后从下一轮开始生效。如果决定当前这一轮的规则被删除了，或者改成发往别的模型，这一轮会留在原处直到结束，路由记录里写着规则等下一轮再判断。</p>
 
     <h3>判断模型可以是一个路由组吗？可以是组里的成员吗？</h3>
-    <p>不能是路由组：它必须是单个模型（<code>provider/model</code>），保存时 magpie 会校验。它可以是 magpie 里的任何模型，包括组里的成员、订阅里的模型或本地模型。</p>
+    <p>可以。填 <code>provider/model</code> 选一个模型，组里的成员也行；填 <code>group/&lt;id&gt;</code> 选另一个路由组，它须已存在、没有隐藏也没有停用，聊天组也可以拿纯决策组当分类器。组不能给自己分类。</p>
 
     <h3>可以用推理模型吗？</h3>
     <p>可以，只要它能在设定的超时时间内回答（默认 15 秒）。magpie 会要它最低的推理档位（有 <code>none</code> 用 <code>none</code>，否则用最低一档），并留 2048 个 token，思考不会挤掉答案。不过小而快的模型仍是更好的选择：更便宜，而且每一轮都要等它。</p>

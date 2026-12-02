@@ -365,7 +365,7 @@ The user's message comes with numbered kinds. Answer with the number of the kind
     <p>No. Saving applies from the next turn. A turn whose rule you removed, or pointed at another model, keeps where it is until then; the trace says the rules wait.</p>
 
     <h3>Can the classifier be a routing group, or one of the group’s own models?</h3>
-    <p>It can’t be a group: it must be one model, <code>provider/model</code>, which magpie checks when you save. It can be any model magpie has, including one of the group’s members, a subscription model or a local model.</p>
+    <p>Yes. Choose a model with <code>provider/model</code>, including a member of this group, or choose another group with <code>group/&lt;id&gt;</code>. The classifier group must exist, be visible and enabled. A chat group can also use a decision-only group as its classifier. A group cannot classify itself.</p>
 
     <h3>Can I use a reasoning model?</h3>
     <p>Yes, if it answers within the configured timeout (15 s by default). magpie asks it for the least reasoning it has (<code>none</code>, else its lowest level) and leaves 2048 tokens, so thinking doesn’t crowd out the answer. A small, fast model is still the better choice: cheaper, and every turn waits for it.</p>
