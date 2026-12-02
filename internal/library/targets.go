@@ -43,6 +43,13 @@ type Target struct {
 	// SkillsAlso are agents whose skills this one reads as well, as
 	// OpenCode reads Claude Code's.
 	SkillsAlso []string
+	// SameSkills are the other agents whose skills folder is this one's,
+	// links followed, and SameMCP those whose MCP file is this one's
+	// (twins): Antigravity's app and agy, both in ~/.gemini/config. A
+	// skill or server given to one is the other's too, so the library
+	// gives it to all or none (twins.go, ggbr on Discord).
+	SameSkills []string
+	SameMCP    []string
 	// MCPVia is the extension the agent reads its MCP servers through, for
 	// one that has none of its own.
 	MCPVia string
@@ -1315,6 +1322,7 @@ func targetsAsleepNow(gone bool) ([]*Target, []*agent.Agent) {
 	}
 	agySharedBoth(out)
 	readsWith(out)
+	sameWith(out)
 	for _, t := range out {
 		if t.Agent.WSL != "" {
 			keepShape(t)

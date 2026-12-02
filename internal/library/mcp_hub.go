@@ -110,11 +110,12 @@ func ServerHub(name string, direct bool) (*Result, error) {
 // another machine (a WSL distro under NAT, a computer on the LAN).
 func (l *Library) hubServerFor(t *Target) *Server {
 	base := strings.TrimRight(gatewayOf(t), "/")
-	s := &Server{Name: HubEntry, Transport: "http", URL: base + gateway.HubMCPPath + url.PathEscape(t.Agent.ID)}
+	id := hubID(t) // twins share one (twins.go)
+	s := &Server{Name: HubEntry, Transport: "http", URL: base + gateway.HubMCPPath + url.PathEscape(id)}
 	if k := agent.KeyAt(base); k != gateway.Token {
 		s.Headers = map[string]string{"Authorization": "Bearer " + k}
 	}
-	ss := l.hubServers(t.Agent.ID)
+	ss := l.hubServers(id)
 	s.CallTimeout = hubEntryCall(ss)
 	// the hub's tools/list waits up to gateway.HubListWait for servers
 	// still starting, which agents' own bounds for the start are under:

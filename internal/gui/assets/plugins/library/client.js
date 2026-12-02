@@ -152,9 +152,13 @@ magpie.plugin("library", (ctx) => {
   const tabsAgentless = () => lib ? agentless() : gatewayPage() || wasAgentless;
   const AGENTLESS_TABS = ["instructions", "mcp", "skills"];
   const withGone = (all, on) => [...all, ...lib.agents.filter((a) => (a.gone || a.unseen && !isHidden(a)) && (on || []).includes(a.id) && !all.some((x) => x.id === a.id))];
-  const mcpAgents = () => [...shownAgents().filter((a) => a.mcp)
+  // Twins read the very same MCP file, or skills folder (Antigravity's
+  // app and agy, both in ~/.gemini/config): one can't have a server or a
+  // skill without the other, so they are one chip (ggbr on Discord).
+  const twinned = (list, key) => list.map((a) => a[key]?.length ? { ...a, twins: a[key] } : a);
+  const mcpAgents = () => [...twinned(shownAgents().filter((a) => a.mcp), "sameMCP")
     .map((a) => a.mcpVia ? { ...a, aside: t("{agent} reads MCP servers through the {ext} extension", { agent: a.name, ext: a.mcpVia }) } : a), ...remoteAgents()];
-  const skillAgents = () => shownAgents().filter((a) => a.skills);
+  const skillAgents = () => twinned(shownAgents().filter((a) => a.skills), "sameSkills");
   // the MCP hub's agents: not a stopped distro's, whose files say what it
   // has of the hub, and can't be read without starting it; nor one on
   // another computer, which connects itself
@@ -406,10 +410,11 @@ magpie.plugin("library", (ctx) => {
     // that opens a menu of them, not one icon each (Yanzhongixuy on X: 20
     // Hermes glyphs in a row)
     const fams = onChange.rows ? profileFamilies(all) : new Map();
-    const shown = [], made = new Set();
+    const shown = [], made = new Set(), twins = twinGroups(all);
     for (const a of all) {
-      const f = familyOf(a.id);
-      if (!fams.has(f)) shown.push({ a });
+      const f = familyOf(a.id), tw = twins.get(a.id);
+      if (tw) { if (!made.has(tw)) { made.add(tw); shown.push({ twins: tw }); } }
+      else if (!fams.has(f)) shown.push({ a });
       else if (!made.has(f)) { made.add(f); shown.push({ family: f, members: fams.get(f) }); }
     }
     box.style.setProperty("--lib-agent-count", shown.length);
@@ -423,6 +428,7 @@ magpie.plugin("library", (ctx) => {
     });
     for (const [i, g] of shown.entries()) {
       if (g.family) { box.append(profileChip(g, i, shown.length, all, on, onChange, opts)); continue; }
+      if (g.twins) { box.append(twinChip(g.twins, i, shown.length, all, on, onChange, opts)); continue; }
       const a = g.a;
       const always = opts.always?.(a) || "";
       const has = on.includes(a.id) || !!always;
@@ -467,6 +473,50 @@ magpie.plugin("library", (ctx) => {
     }
     if (opts.all) allChip(box, all, on, onChange, opts);
     return box;
+  }
+
+  // Twins shown together, each a group of all its twins: not one asleep
+  // or gone, whose chip says so on its own.
+  function twinGroups(all) {
+    const by = new Map();
+    for (const a of all) {
+      if (!a.twins?.length || by.has(a.id) || a.gone || a.unseen || a.asleep) continue;
+      const g = [a, ...a.twins.map((id) => all.find((x) => x.id === id)).filter((x) => x && !x.gone && !x.unseen && !x.asleep && !by.has(x.id))];
+      if (g.length > 1) for (const x of g) by.set(x.id, g);
+    }
+    return by;
+  }
+  // Twins' one chip, named for the shortest of their names (Antigravity,
+  // not Antigravity CLI): a click gives the item to all of them, or takes
+  // it from all of them.
+  function twinChip(ms, i, count, all, on, onChange, opts) {
+    const main = ms.reduce((m, a) => (a.name.length < m.name.length ? a : m));
+    const ids = ms.map((a) => a.id);
+    const always = ms.map((a) => opts.always?.(a)).find(Boolean) || "";
+    const c = el("button", "lib-ag twins" + (always ? " always" : ""));
+    c.dataset.members = ids.join("\t");
+    c.dataset.fixed = always ? c.dataset.members : "";
+    c.style.setProperty("--k", count - 1 - i);
+    c.append(agentIcon(main.icon));
+    if (opts.names) c.append(el("span", "n", main.name));
+    paintProfiles(c, always ? [] : ids.filter((id) => on.includes(id)));
+    const has = c.classList.contains("on");
+    const problem = !always && ms.map((a) => opts.problems?.[a.id]).find(Boolean);
+    const blocked = always || ms.map((a) => opts.blocked?.(a)).find(Boolean);
+    let tip = has ? t("{agent} has it — click to take it away", { agent: main.name }) : t("Give it to {agent}", { agent: main.name });
+    if (problem) { c.classList.add("warn"); tip = main.name + ": " + problem; }
+    if (blocked) { c.classList.add("blocked"); c.setAttribute("aria-disabled", "true"); tip = blocked; }
+    c.title = tip + "\n" + t("{agents} read the same files: this one switch is for all of them", { agents: ms.map((a) => a.name).join(", ") });
+    c.onclick = (e) => {
+      e.stopPropagation();
+      const me = e.currentTarget;
+      if (cannot(me)) { status(me.title, "warn", 8000); return; }
+      const lit = litOf(me.parentElement);
+      const kept = keptOf(me.parentElement, all, on);
+      const off = memberOn(me).length > 0;
+      onChange([...kept, ...(off ? lit.filter((x) => !ids.includes(x)) : [...new Set([...lit, ...ids])])], me);
+    };
+    return c;
   }
 
   // The agent a profile belongs to: hermes#coder and hermes are Hermes,
@@ -8463,7 +8513,7 @@ magpie.plugin("library", (ctx) => {
   // which go in. A row whose chips are switched off stays till the card is
   // closed, so it doesn't vanish under the pointer.
   const projectShown = new Map(); // project dir → the skills its open card lists
-  const projectAgents = () => shownAgents().filter((a) => a.projectSkills);
+  const projectAgents = () => projectTwinned(shownAgents().filter((a) => a.projectSkills), "sameSkills", "projectSkills");
   const projectSkillBlocked = (p, a) => p.dshRoot && a.id.split("@")[0] === "dsh"
     ? t("DeepSeek Harness reads project skills at {root}, not in this subfolder", { root: p.dshRoot }) : "";
   // An old local choice can still be removed, but never added back while
@@ -8488,7 +8538,15 @@ magpie.plugin("library", (ctx) => {
   }
   // a project's file may take less than the agent's own: Pi's .pi/mcp.json
   // no SSE, whatever extension its user-wide file is for
-  const projectMCPAgents = () => shownAgents().filter((a) => a.projectMCP).map((a) => (a.projectNoSSE ? { ...a, noSSE: true } : a));
+  const projectMCPAgents = () => projectTwinned(shownAgents().filter((a) => a.projectMCP), "sameMCP", "projectMCP").map((a) => (a.projectNoSSE ? { ...a, noSSE: true } : a));
+  // twins in a project too when they read one folder or file there
+  function projectTwinned(list, key, where) {
+    return twinned(list, key).map((a) => {
+      if (!a.twins) return a;
+      const twins = a.twins.filter((id) => list.find((x) => x.id === id)?.[where] === a[where]);
+      return twins.length ? { ...a, twins } : { ...a, twins: undefined };
+    });
+  }
   const projectFiles = () => [...new Set(projectMCPAgents().map((a) => a.projectMCP))].join(", ");
 
   function renderProjects(body, kind) {
@@ -8799,7 +8857,7 @@ magpie.plugin("library", (ctx) => {
       ? t("{item} is off in {name} for {agents}", { item: item.name, name: p.name, agents: next.map(nameOf).join(", ") })
       : t("{item} is back on in {name}", { item: item.name, name: p.name }), true);
     const change = (next, c) => {
-      if (!global(c.dataset.agent)) return add(next.filter((id) => !global(id)), c);
+      if (!global(c.dataset.agent || idsOf(c)[0])) return add(next.filter((id) => !global(id)), c);
       return off(all.filter((a) => global(a.id) && canOff(a) && !next.includes(a.id)).map((a) => a.id), c);
     };
     const always = (a) => global(a.id) && !canOff(a) ? opts.cantOff?.(a, item) || t("{agent} has it from the Library, and can't have it turned off in one project", { agent: a.name }) : "";
