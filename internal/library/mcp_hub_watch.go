@@ -137,6 +137,13 @@ var errNoStream = errors.New("it offers no event stream")
 // reads it until ctx ends or it does: opened once it is open, changed for
 // each notifications/tools/list_changed.
 func (c *httpSession) listen(ctx context.Context, opened, changed func()) error {
+	c.mu.Lock()
+	md := c.md
+	c.mu.Unlock()
+	if md != nil {
+		// a server of the versions with no initialize has no GET stream
+		return errNoStream
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.s.URL, nil)
 	if err != nil {
 		return err

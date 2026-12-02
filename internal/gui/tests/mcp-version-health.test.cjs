@@ -5,6 +5,9 @@
 // its tooltip to turn off Through the MCP router in its editor, which
 // has that switch even with the router off; given to each agent directly,
 // it is one magpie can't check, as the agents' own clients connect.
+// One magpie opened at 2026-07-28 (rackpad's, LagunAPaTa on Discord) is
+// fine, and its tooltip says the agents' own clients may not speak it,
+// and to turn on the MCP router.
 // Every language, Chromium and WebKit, 1100 and 390 wide; nothing scrolls
 // sideways. No backend: the API is faked here.
 const assert = require("node:assert/strict");
@@ -27,11 +30,15 @@ const WORDS = [
   "It speaks only MCP {v}, which the MCP router doesn't speak yet. Turn off Through the MCP router in its editor, so each agent connects to it itself",
   "MCP {v}",
   "magpie can't check it: it speaks only MCP {v}, which magpie doesn't speak yet. The agents given it connect to it themselves",
+  "It speaks only MCP {v}. The agents given it connect with their own clients, which may not speak it yet: turn on the MCP router, and magpie speaks it for them",
+  "It speaks only MCP {v}. The agents given it directly connect with their own clients, which may not speak it yet: turn on Through the MCP router in its editor, and magpie speaks it for them",
+  "{n} tools",
 ];
 const found = {
   ngfx: { state: "error", why: "version", detail: V },
   "ngfx-own": { state: "error", why: "version-direct", detail: V },
   files: { state: "ok", tools: 12 },
+  rackpad: { state: "ok", tools: 9, stateless: V },
 };
 
 function server(lang, calls) {
@@ -43,6 +50,7 @@ function server(lang, calls) {
       { name: "ngfx", transport: "stdio", command: "C:\\Program Files\\NVIDIA Corporation\\Nsight Graphics 2026.4.0\\host\\windows-desktop-nomad-x64\\ngfx-mcp.exe", agents: ["claude"] },
       { name: "ngfx-own", transport: "stdio", command: "ngfx-mcp", agents: ["codex"], hub: "direct" },
       { name: "files", transport: "stdio", command: "npx", args: ["files-mcp"], agents: ["claude"] },
+      { name: "rackpad", transport: "http", url: "https://rackpad.example/mcp", agents: ["claude"] },
     ],
   };
   return async (route) => {
@@ -99,7 +107,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.goto("http://magpie.test/");
           await page.locator('button[data-view="library"]').click();
           const status = (name) => page.locator(`#view-library .lib-health[data-server="${name}"]`);
-          await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-health").length === 3 && !document.querySelector("#view-library .lib-health.checking"));
+          await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-health").length === 4 && !document.querySelector("#view-library .lib-health.checking"));
 
           // through the router: the version, and what to do
           assert.equal(await status("ngfx").textContent(), w(WORDS[0], { v: V }));
@@ -110,6 +118,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.ok((await status("ngfx-own").getAttribute("title")).startsWith(w(WORDS[3], { v: V })), await status("ngfx-own").getAttribute("title"));
           assert.equal(await status("ngfx-own").evaluate((b) => b.classList.contains("unknown")), true);
           assert.ok((await status("files").getAttribute("title")).startsWith(w("It started and listed its tools")));
+          // opened at 2026-07-28: fine, and the agents' own clients may
+          // not speak it
+          assert.equal(await status("rackpad").textContent(), w(WORDS[6], { n: 9 }) + " · MCP " + V);
+          assert.ok((await status("rackpad").getAttribute("title")).startsWith(w(WORDS[4], { v: V }) + "\n"), await status("rackpad").getAttribute("title"));
+          assert.equal(await status("rackpad").evaluate((b) => b.classList.contains("err") || b.classList.contains("unknown")), false);
 
           const rowOf = (name) => page.locator("#view-library .lib-server", { has: page.locator(`.lib-health[data-server="${name}"]`) });
           const ed = page.locator("#modal .lib-editor");

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -84,8 +85,13 @@ type ServerHealth struct {
 	// project folder, where the agents given it directly start it
 	// (inProject); Detail is what it said in home. Why "home" is that
 	// command run by magpie for its agents, in home (inHome).
-	Project bool  `json:"project,omitempty"`
-	At      int64 `json:"at"` // when it was checked, unix ms
+	Project bool `json:"project,omitempty"`
+	// Stateless is the MCP version with no initialize a server was opened
+	// at, with server/discover (mcp_modern.go), when an agent given it
+	// connects to it with its own client, which may not speak that
+	// version (allThroughMagpie).
+	Stateless string `json:"stateless,omitempty"`
+	At        int64  `json:"at"` // when it was checked, unix ms
 }
 
 // Each step of a check (initialize, notifications/initialized, tools/list)
@@ -266,6 +272,12 @@ func checkServer(ctx context.Context, s *Server, own ownSignIns) ServerHealth {
 	// magpie's check can't stand for
 	if h.Why == "version" && !throughMagpie(s) {
 		h.Why = "version-direct"
+	}
+	// one magpie opened at a stateless version: its router and its run
+	// proxy speak it for the agents given it through magpie; the others'
+	// own clients may not
+	if h.Stateless != "" && allThroughMagpie(s) {
+		h.Stateless = ""
 	}
 	h.At = time.Now().UnixMilli()
 	if s.Transport == "http" {
@@ -854,6 +866,26 @@ func throughMagpie(s *Server) bool {
 	return err == nil && l.MCPHub && inHub(s, "")
 }
 
+// allThroughMagpie is whether every agent given s reaches it through
+// magpie's own client: the router, or Codex on magpie for a command that
+// is Codex's alone.
+func allThroughMagpie(s *Server) bool {
+	if s.Hub != HubDirect {
+		mu.Lock()
+		l, err := load()
+		mu.Unlock()
+		if err == nil && l.MCPHub && inHub(s, "") {
+			return true
+		}
+	}
+	if s.Transport != "stdio" || len(s.Agents) == 0 || slices.ContainsFunc(s.Agents, func(a string) bool { return a != "codex" }) {
+		return false
+	}
+	runs.Lock()
+	defer runs.Unlock()
+	return runs.wired["codex"]
+}
+
 // checkStdioIn is checkStdioAt with the command started in dir ("" for
 // home).
 func checkStdioIn(ctx context.Context, s *Server, distro, dir string) ServerHealth {
@@ -902,7 +934,7 @@ func checkStdioIn(ctx context.Context, s *Server, distro, dir string) ServerHeal
 	// process that ended may still have lines to read, the reply among
 	// them, so its output is read to the end first.
 	out, gone, ended := msgs, exited, false
-	await := func(id int) (*rpcMsg, *ServerHealth) {
+	await := func(ctx context.Context, id int) (*rpcMsg, *ServerHealth) {
 		for {
 			select {
 			case m, ok := <-out:
@@ -930,32 +962,43 @@ func checkStdioIn(ctx context.Context, s *Server, distro, dir string) ServerHeal
 			}
 		}
 	}
-	if err := send(initializeReq()); err != nil {
-		if _, h := await(1); h != nil {
-			return *h
+	ask := func(ctx context.Context, id int, method string, params any) (*rpcMsg, *ServerHealth) {
+		if err := send(request(id, method, params)); err != nil {
+			if _, h := await(ctx, id); h != nil {
+				return nil, h
+			}
+			h := failed("start", err.Error())
+			return nil, &h
 		}
-		return failed("start", err.Error())
+		return await(ctx, id)
 	}
-	m, h := await(1)
-	if h != nil {
-		return *h
+	op, bad := openServer(ctx, checkOpening(stdioKey(s, distro), map[string]any{}), ask)
+	if bad != nil {
+		return *bad
 	}
-	if v := versionAsked(m, mcpProtocol); v != "" {
-		if err := send(initializeAt(initAgainID, v)); err != nil {
-			return failed("start", err.Error())
+	if op.md == nil {
+		_ = send(initializedNote)
+	}
+	h := listTools(ctx, func(id int, req []byte) (*rpcMsg, *ServerHealth) {
+		if op.md != nil {
+			req = op.md.body(req)
 		}
-		if m, h = await(initAgainID); h != nil {
-			return *h
-		}
-	}
-	if h := initError(m); h != nil {
-		return *h
-	}
-	_ = send(initializedNote)
-	return listTools(ctx, func(id int, req []byte) (*rpcMsg, *ServerHealth) {
 		_ = send(req)
-		return await(id)
+		return await(ctx, id)
 	})
+	if op.md != nil {
+		h.Stateless = op.md.version
+	}
+	return h
+}
+
+// checkOpening is how a check, or the hub (caps), opens the server of key.
+func checkOpening(key string, caps map[string]any) opening {
+	return opening{key: key, again: true, caps: caps, client: clientInfo(), initAt: func(v string) any {
+		p := initParamsAt(v)
+		p["capabilities"] = caps
+		return p
+	}}
 }
 
 func exitHealth(err error, errs *tail) ServerHealth {
@@ -1066,6 +1109,11 @@ type httpSession struct {
 	// hub: the session is the hub's, which says it answers what it asks
 	// of the agents (hubInitParamsAt)
 	hub bool
+	// md: the server speaks only versions with no initialize, and has no
+	// session (mcp_modern.go); params are its tools' arguments it takes
+	// as headers too, by tool (x-mcp-header)
+	md     *modern
+	params map[string][]headerParam
 }
 
 func newHTTPSession(ctx context.Context, s *Server) (*httpSession, *ServerHealth) {
@@ -1089,7 +1137,7 @@ func (c *httpSession) post(ctx context.Context, body []byte) (*http.Response, er
 	for k, v := range c.hdr {
 		req.Header[k] = slices.Clone(v)
 	}
-	session, version := c.session, c.version
+	session, version, params := c.session, c.version, c.params
 	c.mu.Unlock()
 	if req.Header.Get(gateway.RouterHeader) != "" {
 		// the routers this request's call came through, not the dial's: a
@@ -1098,7 +1146,13 @@ func (c *httpSession) post(ctx context.Context, body []byte) (*http.Response, er
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	if session != "" {
+	if hs := modernHeaders(body, params); hs != nil {
+		// a request of a version with no initialize says its version,
+		// method and name in headers, and no session
+		for k, v := range hs {
+			req.Header.Set(k, v)
+		}
+	} else if session != "" {
 		req.Header.Set("Mcp-Session-Id", session)
 		req.Header.Set("MCP-Protocol-Version", version)
 	}
@@ -1126,6 +1180,12 @@ func (c *httpSession) answerer(ctx context.Context) func(context.Context, []byte
 // stream; what else the stream says about it goes to ctx's call
 // (mcp_hub_notes.go).
 func (c *httpSession) call(ctx context.Context, id int, body []byte) (*rpcMsg, *ServerHealth) {
+	c.mu.Lock()
+	md := c.md
+	c.mu.Unlock()
+	if md != nil {
+		body = md.body(body)
+	}
 	res, err := c.post(ctx, body)
 	if err != nil {
 		h := netHealth(ctx, err)
@@ -1156,10 +1216,17 @@ func (c *httpSession) call(ctx context.Context, id int, body []byte) (*rpcMsg, *
 		return nil, &h
 	}
 	if res.StatusCode/100 != 2 {
+		// a server of the versions with no initialize refuses a request
+		// with a 4xx whose body is the JSON-RPC error
+		// (streamable-http.mdx): m, beside the status
 		h := statusHealth(res)
-		return nil, &h
+		m := errorBody(res)
+		if m != nil && md != nil {
+			return m, nil
+		}
+		return m, &h
 	}
-	if sid := res.Header.Get("Mcp-Session-Id"); sid != "" {
+	if sid := res.Header.Get("Mcp-Session-Id"); sid != "" && md == nil {
 		c.mu.Lock()
 		c.session = sid
 		c.mu.Unlock()
@@ -1173,25 +1240,90 @@ func (c *httpSession) call(ctx context.Context, id int, body []byte) (*rpcMsg, *
 		h := failed("protocol", err.Error())
 		return nil, &h
 	}
+	if md != nil && m.Error == nil && methodOf(body) == "tools/list" {
+		m.Result = c.headerTools(body, m.Result)
+	}
 	return m, nil
 }
 
-// initialize opens the session: initialize, and the note that it is.
-func (c *httpSession) initialize(ctx context.Context, init []byte) *ServerHealth {
-	m, h := c.call(ctx, 1, init)
+// errorBody is the JSON-RPC error a refused request's body is, nil for
+// one that isn't.
+func errorBody(res *http.Response) *rpcMsg {
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
+	var m rpcMsg
+	if json.Unmarshal(b, &m) != nil || m.Error == nil {
+		return nil
+	}
+	return &m
+}
+
+// headerTools is a page of tools/list from a server with no session, with
+// each tool whose x-mcp-header annotations are invalid left out, as an
+// HTTP client of its versions must; the others' are kept, for a call's
+// headers (streamable-http.mdx, "Custom Headers from Tool Parameters").
+func (c *httpSession) headerTools(body []byte, result json.RawMessage) json.RawMessage {
+	var r map[string]json.RawMessage
+	var tools []json.RawMessage
+	if json.Unmarshal(result, &r) != nil || json.Unmarshal(r["tools"], &tools) != nil {
+		return result
+	}
+	var asked struct {
+		Params struct {
+			Cursor string `json:"cursor"`
+		} `json:"params"`
+	}
+	_ = json.Unmarshal(body, &asked)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if asked.Params.Cursor == "" || c.params == nil {
+		c.params = map[string][]headerParam{}
+	}
+	kept := make([]json.RawMessage, 0, len(tools))
+	for _, t := range tools {
+		var tool struct {
+			Name   string          `json:"name"`
+			Schema json.RawMessage `json:"inputSchema"`
+		}
+		_ = json.Unmarshal(t, &tool)
+		hp, err := headerParamsOf(tool.Schema)
+		if err != nil {
+			log.Printf("library: %s's tool %s is left out: %v", c.s.Name, tool.Name, err)
+			continue
+		}
+		if len(hp) > 0 {
+			c.params[tool.Name] = hp
+		}
+		kept = append(kept, t)
+	}
+	r["tools"], _ = json.Marshal(kept)
+	out, err := json.Marshal(r)
+	if err != nil {
+		return result
+	}
+	return out
+}
+
+// initialize opens the session: initialize, and the note that it is; or,
+// for a server of the versions with no initialize, server/discover
+// (openServer).
+func (c *httpSession) initialize(ctx context.Context) *ServerHealth {
+	caps := map[string]any{}
+	if c.hub {
+		caps = map[string]any{"elicitation": map[string]any{}}
+	}
+	op, h := openServer(ctx, checkOpening("http "+c.s.URL, caps), func(ctx context.Context, id int, method string, params any) (*rpcMsg, *ServerHealth) {
+		return c.call(ctx, id, request(id, method, params))
+	})
 	if h != nil {
 		return h
 	}
-	asked := mcpProtocol
-	if v := versionAsked(m, mcpProtocol); v != "" {
-		if m, h = c.call(ctx, initAgainID, c.initializeAt(initAgainID, v)); h != nil {
-			return h
-		}
-		asked = v
+	if op.md != nil {
+		c.mu.Lock()
+		c.md, c.init, c.version, c.session = op.md, op.md.result, op.md.version, ""
+		c.mu.Unlock()
+		return nil
 	}
-	if h := initError(m); h != nil {
-		return h
-	}
+	m, asked := op.init, op.asked
 	var r struct {
 		ProtocolVersion string `json:"protocolVersion"`
 	}
@@ -1228,11 +1360,15 @@ func checkHTTP(ctx context.Context, s *Server) ServerHealth {
 	if bad != nil {
 		return *bad
 	}
-	if h := c.initialize(ctx, initializeReq()); h != nil {
+	if h := c.initialize(ctx); h != nil {
 		return *h
 	}
 	defer c.end()
-	return listTools(ctx, func(id int, body []byte) (*rpcMsg, *ServerHealth) { return c.call(ctx, id, body) })
+	h := listTools(ctx, func(id int, body []byte) (*rpcMsg, *ServerHealth) { return c.call(ctx, id, body) })
+	if c.md != nil {
+		h.Stateless = c.md.version
+	}
+	return h
 }
 
 // endSession tells the server the check is done with its session, as a

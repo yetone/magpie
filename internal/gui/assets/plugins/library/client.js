@@ -4719,6 +4719,14 @@ magpie.plugin("library", (ctx) => {
     // agent starts it (fff-mcp, math_milian on Discord): fine for agents
     // that start it themselves, not those magpie runs it for, in home
     if (h.state === "ok" && h.project) return [count(h.tools), more(t("It started in a project folder and listed its tools, as an agent starts it there. It exits when started in your home folder"))];
+    // it speaks only MCP 2026-07-28 on, which magpie speaks to it; an
+    // agent given it directly connects with its own client
+    if (h.state === "ok" && h.stateless) {
+      const tip = lib.mcpHub
+        ? t("It speaks only MCP {v}. The agents given it directly connect with their own clients, which may not speak it yet: turn on Through the MCP router in its editor, and magpie speaks it for them", { v: h.stateless })
+        : t("It speaks only MCP {v}. The agents given it connect with their own clients, which may not speak it yet: turn on the MCP router, and magpie speaks it for them", { v: h.stateless });
+      return [count(h.tools) + " · MCP " + h.stateless, tip];
+    }
     if (h.state === "ok") return [count(h.tools), t("It started and listed its tools")];
     // an agent signed in to it on its own (Claude Code's /mcp, in WSL too)
     // uses it, though magpie's check, without that sign-in, was asked for

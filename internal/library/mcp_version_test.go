@@ -7,8 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,60 +247,5 @@ func TestVersionAsked(t *testing.T) {
 	}
 	if versionAsked(nil, mcpProtocol) != "" || versionAsked(&rpcMsg{Result: json.RawMessage(`{}`)}, mcpProtocol) != "" {
 		t.Error("a reply with no error asks again")
-	}
-}
-
-// A server that takes only MCP 2026-07-28, which has no initialize, isn't
-// asked initialize again at it, and its row says so (#6137: NVIDIA Nsight
-// Graphics 2026.4's ngfx-mcp, which the Library called "bad reply").
-// Through the router it is "version", with what to do; given to each
-// agent directly, whose own clients connect to it, "version-direct". The
-// router tells an agent calling it the same.
-func TestServerOfStatelessVersion(t *testing.T) {
-	hubSandbox(t)
-	asked := filepath.Join(t.TempDir(), "asked")
-	fake := fakeStdio(t, "ok", map[string]string{"MAGPIE_FAKE_MCP_STATELESS": "1", "MAGPIE_FAKE_MCP_ASKED": asked})
-	fake.Agents = []string{"claude"}
-	ok(t)(SaveServer("", *fake))
-	once := func(what string) {
-		t.Helper()
-		b, _ := os.ReadFile(asked)
-		os.Remove(asked)
-		if string(b) != mcpProtocol+"\n" {
-			t.Errorf("%s: initialize was asked at %q, want once at %s", what, b, mcpProtocol)
-		}
-	}
-	got := CheckServer(context.Background(), fake)
-	if got.State != "error" || got.Why != "version-direct" || got.Detail != "2026-07-28" {
-		t.Fatalf("given directly: got %+v, want version-direct 2026-07-28", got)
-	}
-	once("given directly")
-	ok(t)(SetMCPHub(true))
-	if got = CheckServer(context.Background(), fake); got.Why != "version" || got.Detail != "2026-07-28" {
-		t.Fatalf("through the router: got %+v, want version 2026-07-28", got)
-	}
-	once("through the router")
-	_, err := dialHub(context.Background(), fake, nil)
-	if err == nil || !strings.Contains(err.Error(), "only MCP 2026-07-28") || !strings.Contains(err.Error(), "router <name> direct") {
-		t.Fatalf("the router's dial: %v, want it to say the version and how to keep it direct", err)
-	}
-	once("the router's dial")
-	// on streamable HTTP too
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var m affinityMsg
-		json.NewDecoder(r.Body).Decode(&m)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32022,"message":"This MCP requires protocol 2026-07-28 and server/discover; initialize is unsupported.","data":{"requested":%q,"supported":["2026-07-28"]}}}`, m.ID, m.Params.ProtocolVersion)
-	}))
-	defer srv.Close()
-	web := &Server{Name: "ngfx-web", Transport: "http", URL: srv.URL, Agents: []string{"claude"}}
-	ok(t)(SaveServer("", *web))
-	if got = CheckServer(context.Background(), web); got.Why != "version" || got.Detail != "2026-07-28" {
-		t.Fatalf("http, through the router: got %+v, want version 2026-07-28", got)
-	}
-	ok(t)(ServerHub(web.Name, true))
-	web.Hub = HubDirect
-	if got = CheckServer(context.Background(), web); got.Why != "version-direct" {
-		t.Fatalf("http, kept direct: got %+v, want version-direct", got)
 	}
 }
