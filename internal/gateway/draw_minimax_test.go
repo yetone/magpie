@@ -27,9 +27,13 @@ type minimaxImages struct {
 	answer string // what image_generation answers, one image if ""
 }
 
+const minimaxKeptImage = "https://cdn.example/minimax.png"
+
 func (f *minimaxImages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	body, _ := io.ReadAll(r.Body)
+	var sent map[string]any
+	_ = json.Unmarshal(body, &sent)
 	f.mu.Lock()
 	f.paths = append(f.paths, r.URL.Path)
 	f.bodies = append(f.bodies, string(body))
@@ -42,7 +46,11 @@ func (f *minimaxImages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/v1/image_generation":
 		if answer == "" {
-			answer = `{"id":"03ff3cd0820949eb8a410056b5f21d38","data":{"image_base64":["` + base64.StdEncoding.EncodeToString(pngBytes) + `"]},"metadata":{"failed_count":"0","success_count":"1"},"base_resp":{"status_code":0,"status_msg":"success"}}`
+			if sent["response_format"] == "url" {
+				answer = `{"id":"03ff3cd0820949eb8a410056b5f21d38","data":{"image_urls":["` + minimaxKeptImage + `"]},"metadata":{"failed_count":"0","success_count":"1"},"base_resp":{"status_code":0,"status_msg":"success"}}`
+			} else {
+				answer = `{"id":"03ff3cd0820949eb8a410056b5f21d38","data":{"image_base64":["` + base64.StdEncoding.EncodeToString(pngBytes) + `"]},"metadata":{"failed_count":"0","success_count":"1"},"base_resp":{"status_code":0,"status_msg":"success"}}`
+			}
 		}
 		io.WriteString(w, answer)
 	case "/v1/images/generations", "/v1/images/edits":
@@ -127,6 +135,13 @@ func TestMiniMaxDrawsOnImageGeneration(t *testing.T) {
 			}
 			if _, ok := m["size"]; ok {
 				t.Fatalf("sent OpenAI's size: %v", m)
+			}
+			code, _, raw = postImages(t, s, "/v1/images/generations", "application/json", `{"model":"`+preset+`/image-01","prompt":"a cat","response_format":"url"}`)
+			if code != 200 || !strings.Contains(raw, `"url":"`+minimaxKeptImage+`"`) {
+				t.Fatalf("URL image: %d %s", code, raw)
+			}
+			if m := f.sent(t); m["response_format"] != "url" {
+				t.Fatalf("URL image sent %v", m)
 			}
 		})
 	}

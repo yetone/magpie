@@ -26,7 +26,7 @@ import (
 // WorkBuddy's CLI asks them, at <site>/v2/images/generations and
 // /v2/images/edits, in JSON, an edit's images as data URLs; the answer is
 // OpenAI's wrapped in WorkBuddy's {code, msg, data}. Hunyuan answers with
-// an image's URL, GPT Image with its bytes when asked for b64_json. Each
+// an image's URL, GPT Image with its bytes or URL as the caller asks. Each
 // image costs the plan's credits, so AutoDrawer never picks one.
 //
 // It is the same for the built-in and for a WorkBuddy moved onto its
@@ -225,21 +225,10 @@ func wbDrawers(p provider.Provider) []catalog.Model {
 	return out
 }
 
-// drawWorkBuddy asks WorkBuddy's images API as its CLI does: GPT Image with
-// OpenAI's parameters and b64_json, Hunyuan with the prompt, n and size
-// alone; an edit goes to the model that edits (wbEditor), its images as
-// data URLs.
-func (s *Server) drawWorkBuddy(ctx context.Context, p provider.Provider, model string, d drawing) (drawn, int, error) {
-	target := model
-	if len(d.Images) > 0 {
-		ms, err := wbImageModelsOf(ctx, s.client, p, true)
-		if err != nil {
-			return drawn{}, 502, err
-		}
-		if target = wbEditor(ms, model); target == "" {
-			return drawn{}, 400, fmt.Errorf("%s draws %s from a prompt only: its config lists no model to edit images with", p.Name, model)
-		}
-	}
+// wbImageBody is d as WorkBuddy takes it for target: GPT Image gets OpenAI's
+// fields and the caller's response format, Hunyuan the prompt, n and size
+// alone.
+func wbImageBody(target string, d drawing) map[string]any {
 	gpt := strings.Contains(strings.ToLower(target), "gpt-image")
 	req := map[string]any{"model": target, "prompt": d.Prompt, "n": d.N}
 	if d.Size != "" && (gpt || d.Size != "auto") {
@@ -251,8 +240,28 @@ func (s *Server) drawWorkBuddy(ctx context.Context, p provider.Provider, model s
 				req[k] = v
 			}
 		}
-		req["response_format"] = "b64_json"
+		req["response_format"] = imagesFormat(d.Want)
 	}
+	return req
+}
+
+// drawWorkBuddy asks WorkBuddy's images API as its CLI does: GPT Image with
+// OpenAI's parameters and response format, Hunyuan with the prompt, n and
+// size alone; an edit goes to the model that edits (wbEditor), its images
+// as data URLs.
+func (s *Server) drawWorkBuddy(ctx context.Context, p provider.Provider, model string, d drawing) (drawn, int, error) {
+	target := model
+	if len(d.Images) > 0 {
+		ms, err := wbImageModelsOf(ctx, s.client, p, true)
+		if err != nil {
+			return drawn{}, 502, err
+		}
+		if target = wbEditor(ms, model); target == "" {
+			return drawn{}, 400, fmt.Errorf("%s draws %s from a prompt only: its config lists no model to edit images with", p.Name, model)
+		}
+	}
+	req := wbImageBody(target, d)
+	gpt := strings.Contains(strings.ToLower(target), "gpt-image")
 	url := strings.TrimRight(p.Base(provider.Chat), "/") + "/images/generations"
 	if len(d.Images) > 0 {
 		var imgs []string

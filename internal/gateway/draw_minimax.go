@@ -6,7 +6,7 @@ package gateway
 // <host>/v1/image_generation, Bearer the same key, of
 //
 //	{"model": "image-01", "prompt": …, "aspect_ratio": "16:9" | "width":
-//	 W, "height": H, "n": 1…9, "response_format": "base64",
+//	 W, "height": H, "n": 1…9, "response_format": "url" | "base64",
 //	 "subject_reference": [{"type": "character", "image_file": <URL or
 //	 data URL>}]}
 //
@@ -216,7 +216,11 @@ func minimaxDrawBody(model string, d drawing) ([]byte, error) {
 	if d.Markup != nil {
 		return nil, errors.New("MiniMax's image models take no markup layer: say in the prompt what to change")
 	}
-	req := map[string]any{"model": model, "prompt": d.Prompt, "n": max(d.N, 1), "response_format": "base64"}
+	format := "base64"
+	if strings.EqualFold(d.Want, "url") {
+		format = "url"
+	}
+	req := map[string]any{"model": model, "prompt": d.Prompt, "n": max(d.N, 1), "response_format": format}
 	for k, v := range minimaxShape(model, d.Size) {
 		req[k] = v
 	}
