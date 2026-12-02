@@ -1115,6 +1115,12 @@ cause:
     was go test reading internal/library's 2.7 GB test log
     (2af7afb83, #8401), found by tracing the go command. A red with no
     output is measured before it is filed under a known issue.
+  - Later on 12-02, once more: joei4cm's patch for #8085
+    (TestDownloadStallEveryTimeSaysSo counting tries in the server
+    while the stall timer can end a try before it leaves) sat on its
+    fork for three days, until ubuntu CI went red at e2837854e. It
+    landed unchanged in 3ff812e63, red 3 of 3 on the old test with a
+    60ms late request.
   - One test's subtests were filed three times: #2169, #2711 and #2737
     are all TestTranslatedStreamKeepsClientAlive. Search the test's name
     before filing, and file per test.
