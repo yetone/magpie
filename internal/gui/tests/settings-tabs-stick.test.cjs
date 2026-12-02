@@ -6,7 +6,11 @@
 // don't show through, and a tab there still opens its part. At the page's
 // top nothing moved. The Library's and the Plugins' tabs already stayed
 // (.lib-head); the Library's is checked the same way. With the sidebar the
-// tabs are in the title bar as before. Chromium and WebKit, a wide and a
+// tabs are in the title bar as before. A control reached with Tab while
+// it lies under one of the three heads comes out from under it, as one
+// brought into view does: the view's scroll-padding-top is the head's
+// height (#8669; WebKit's click in gateway-caller-keys waited on Settings'
+// LAN switch under the search box). Chromium and WebKit, a wide and a
 // narrow window, every language; no backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -14,7 +18,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const HOME = "/Users/aimer";
 const agent = (id, name) => ({ id, name, icon: "", skills: `${HOME}/.${id}/skills`, mcp: `${HOME}/.${id}/mcp.json` });
 const lib = {
@@ -34,6 +38,12 @@ const settings = (lang) => ({
   fx: { rate: 7.2, at: new Date().toISOString(), stale: false },
 });
 
+const listings = Array.from({ length: 40 }, (_, i) => ({
+  package: "@magpie-community/opencode-p" + i + "-auth", name: "Plan " + i, community: true, providers: ["p" + i],
+  summary: { en: "Signs in to plan " + i + " and serves its models" }, npm: { version: "0.1." + i },
+}));
+const plugins = { bun: true, bunVersion: "1.3.0", plugins: [], picker: true, registry: { url: "https://registry.npmjs.org", from: "npmrc", path: "~/.npmrc" } };
+
 function server(lang) {
   return async (route) => {
     const url = new URL(route.request().url());
@@ -43,7 +53,11 @@ function server(lang) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/settings") return json(settings(lang));
     if (url.pathname === "/api/library") return json(lib);
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
+    if (url.pathname === "/api/plugins") return json(plugins);
+    if (url.pathname === "/api/plugins/listings") return json({ listings });
+    if (url.pathname === "/api/plugins/market") return json({ listings, state: plugins });
+    if (url.pathname === "/api/plugins/github") return json({ repos: [], topic: "magpie-plugin" });
+    if (url.pathname === "/api/plugins/search") return json({ hits: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname === "/api/window/fit") return route.fulfill({ status: 204 });
@@ -82,6 +96,41 @@ const headAt = (page, v, head) => page.evaluate(([v, head]) => {
   });
   return { gap: hr.top - (vr.top + view.clientTop), top: hr.top, controls: hit.length, under: hit.every(Boolean) };
 }, [v, head]);
+// A control lying wholly under the head, wheeled up to one from where the
+// view is, is reached with Tab from the one before it: it comes out from
+// under the head, the thing under its own middle (#8669). Without the
+// view's scroll-padding-top it stayed under the head in both engines, the
+// focus on a control no one could see.
+const focusables = (v, head) => [...document.querySelector(v).querySelectorAll("button, input, a[href], [tabindex]")]
+  .filter((e) => e.getClientRects().length && e.tabIndex >= 0 && !e.disabled && !e.closest(head));
+async function tabOut(page, v, head, where) {
+  const box = await page.locator(v).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  let i = -1;
+  for (let k = 0; k < 60 && i < 1; k++) {
+    if (k) { await page.mouse.wheel(0, -13); await page.waitForTimeout(60); }
+    i = await page.evaluate(([v, head, f]) => {
+      const h = document.querySelector(v).querySelector(head).getBoundingClientRect();
+      return eval(f)(v, head).findIndex((e) => { const r = e.getBoundingClientRect(); return r.top > h.top && r.bottom < h.bottom - 1; });
+    }, [v, head, focusables.toString()]);
+  }
+  assert.ok(i >= 1, `${where}: a control under the head to reach`);
+  await page.waitForTimeout(300);
+  await page.evaluate(([v, head, f, i]) => {
+    const all = eval(f)(v, head);
+    window.tabTo = all[i];
+    all[i - 1].focus({ preventScroll: true });
+  }, [v, head, focusables.toString(), i]);
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(() => document.activeElement === window.tabTo);
+  await page.waitForTimeout(300);
+  const got = await page.evaluate(([v, head]) => {
+    const f = document.activeElement, r = f.getBoundingClientRect(), h = document.querySelector(v).querySelector(head).getBoundingClientRect();
+    const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { seen: !!e && (e === f || f.contains(e)), top: r.top, headBottom: h.bottom };
+  }, [v, head]);
+  assert.ok(got.seen && got.top >= got.headBottom, `${where}: a control reached with Tab comes out from under the head: ${JSON.stringify(got)}`);
+}
 // the strip's paint: a row scrolled beneath must not show through it
 // and where it reaches: from the view's visible top to past the head's margin
 const strip = (page, sel) => page.locator(sel).evaluate((h) => {
@@ -157,6 +206,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(s.over, "the strip covers from the view's top to the part under the head");
       assert.ok(await page.locator(`${set} .set-head`).evaluate((h) => h.classList.contains("stuck")), "a hairline once something is beneath");
       assert.ok(await page.locator("#setQ").isVisible(), "the search box is there");
+      await tabOut(page, set, ".set-head", "Settings");
 
       // a tab there opens its part
       await page.locator("#setTab-general").click();
@@ -174,12 +224,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const la = await headAt(page, libv, ".lib-head");
       assert.ok(la.gap >= -2.5 && la.gap <= 1, `the Library's tabs at the top of the view: ${la.gap}`);
       assert.ok(la.under, "nothing over the Library's tabs");
+      await tabOut(page, libv, ".lib-head", "the Library");
       await page.locator(`${libv} .lib-tabs > button`).nth(0).click();
       await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-tabs > button")[0]?.classList.contains("on"));
       // and the Plugins' head is the same strip
       await page.locator('#nav button[data-view="plugins"]').click();
       await page.locator("#view-plugins .pm-head").waitFor();
       assert.equal((await strip(page, "#view-plugins .pm-head")).position, "sticky", "the Plugins' tabs stay too");
+      // a kind picked shows every card of it, a list long enough to scroll
+      await page.locator("#view-plugins .pm-bar .pm-kinds .opt").nth(1).click();
+      await page.waitForFunction((n) => document.querySelectorAll("#view-plugins .pm-card").length >= n, listings.length);
+      await toFoot(page, "#view-plugins");
+      await tabOut(page, "#view-plugins", ".pm-head", "Plugins");
 
       assert.deepEqual(page.errors, []);
       await page.context().close();

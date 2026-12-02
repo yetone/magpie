@@ -1001,6 +1001,7 @@
   // place: the field is never taken out of the page, or a key an IME
   // commits while it is out lands twice (#1055)
   const headBox = el("div", "lib-head pm-head");
+  headRoom.observe(headBox);
   const find = el("label", "pm-find");
   const q = el("input");
   q.type = "search";

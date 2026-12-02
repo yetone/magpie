@@ -4615,6 +4615,11 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
    window's view is padded 2px at the top: the head stops over it */
 body:not(.side-nav) #view-settings .set-head { position: sticky; top: 0; z-index: 5; }
 body.window:not(.side-nav) #view-settings .set-head { top: -2px; }
+/* a control reached with Tab, or brought into view, stops under the held
+   head and its strip, not behind them (#8669): the room is the head's
+   height (--head-h, app.js headRoom), the strip's 6px under it and 6px
+   more */
+body:not(.side-nav) #view-settings { scroll-padding-top: calc(var(--head-h, 26px) + 12px); }
 body:not(.side-nav) #view-settings .set-head::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   top: -6px; bottom: -6px; left: -13px; right: -6px; border-radius: 0 0 13px 13px;

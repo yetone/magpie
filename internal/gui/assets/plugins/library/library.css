@@ -24,6 +24,11 @@
 }
 /* the window's view is padded 2px at the top: the strip reaches over it */
 body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; }
+/* a control reached with Tab, or brought into view, stops under the head
+   and its strip, not behind them (#8669): the room is the head's height
+   (--head-h, app.js headRoom) and 6px more. Beside the sidebar the head
+   is in the title bar, over nothing */
+body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc(var(--head-h, 0px) + 6px); }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .lib-head {
     flex-wrap: wrap;

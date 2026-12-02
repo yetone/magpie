@@ -1225,8 +1225,12 @@ magpie.plugin("library", (ctx) => {
 
   // the tabs and the Library folder; without the library yet (lib is null
   // while it loads) the tabs have no counts and the folder waits
+  // the one drawn last is the one watched for its height (headRoom, #8669)
+  let heldHead;
   function libHead(counts, on = tab) {
     const head = el("div", "lib-head");
+    if (heldHead) headRoom.unobserve(heldHead);
+    headRoom.observe(heldHead = head);
     const n = (k) => (counts?.[k] ? " · " + counts[k] : "");
     const tabs = segs(shownTabs(n), on, openTab);
     tabs.classList.add("lib-tabs");
