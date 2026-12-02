@@ -278,6 +278,9 @@
       <tr><td>MAGPIE_ADDR=… sets the gateway’s whole address, host:port: unset it to set the port here</td><td>Unset <code>MAGPIE_ADDR</code>, or change it.</td></tr>
     </table></div>
 
+    <h3 id="loopback-proxy">The first request to the local gateway loses its connection</h3>
+    <p>If Pi reports <code>UND_ERR_SOCKET</code> when connecting to magpie on the same computer, check the destination and outbound rule in your proxy log. A request to <code>127.0.0.1:3425</code> should go direct. In Clash, put <code>IP-CIDR,127.0.0.1/32,DIRECT,no-resolve</code> before the matching catch-all rule, retry and check the new connection in the log. For a client that honors <code>NO_PROXY</code>, add the gateway host to its existing list. In WSL, containers or remote setups, use the address the client actually connects to.</p>
+
     <h2 id="wsl"><a class="anchor" href="#wsl">Agents in WSL</a></h2>
     <p>On Windows, magpie looks in running WSL distros for agents such as Claude Code, Codex, OpenCode, Kimi Code and Qwen Code. Each one it finds gets a row of its own on the Agents page, and magpie sets it up as it does on Windows. It never starts a stopped distro.</p>
     <ul>

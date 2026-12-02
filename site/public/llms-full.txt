@@ -8820,6 +8820,10 @@ The gateway listens on `127.0.0.1:3425`. To move it, open Settings › Network a
 | Windows reserves port … for Hyper-V, WSL or Docker | No program holds it, so netstat shows nothing. Move the gateway to another port, or run `net stop winnat` then `net start winnat` as administrator. `netsh interface ipv4 show excludedportrange protocol=tcp` lists the reserved ranges. |
 | MAGPIE_ADDR=… sets the gateway’s whole address, host:port: unset it to set the port here | Unset `MAGPIE_ADDR`, or change it. |
 
+### The first request to the local gateway loses its connection
+
+If Pi reports `UND_ERR_SOCKET` when connecting to magpie on the same computer, check the destination and outbound rule in your proxy log. A request to `127.0.0.1:3425` should go direct. In Clash, put `IP-CIDR,127.0.0.1/32,DIRECT,no-resolve` before the matching catch-all rule, retry and check the new connection in the log. For a client that honors `NO_PROXY`, add the gateway host to its existing list. In WSL, containers or remote setups, use the address the client actually connects to.
+
 ## Agents in WSL
 
 On Windows, magpie looks in running WSL distros for agents such as Claude Code, Codex, OpenCode, Kimi Code and Qwen Code. Each one it finds gets a row of its own on the Agents page, and magpie sets it up as it does on Windows. It never starts a stopped distro.

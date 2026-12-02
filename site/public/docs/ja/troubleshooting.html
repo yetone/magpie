@@ -278,6 +278,9 @@
       <tr><td>MAGPIE_ADDR=… がゲートウェイのアドレス全体を設定しています</td><td><code>MAGPIE_ADDR</code> を外すか変更します。</td></tr>
     </table></div>
 
+    <h3 id="loopback-proxy">ローカルゲートウェイへの最初の接続が切れる</h3>
+    <p>同じコンピュータの magpie に接続した Pi が <code>UND_ERR_SOCKET</code> を返したら、プロキシのログで宛先と適用ルールを確認します。<code>127.0.0.1:3425</code> への接続は DIRECT になるはずです。Clash では <code>IP-CIDR,127.0.0.1/32,DIRECT,no-resolve</code> を包括ルールの前に置き、再試行してログを確認します。<code>NO_PROXY</code> に対応するクライアントでは、既存のリストにゲートウェイのホストを追加できます。WSL、コンテナ、リモート環境ではクライアントが実際に接続するアドレスを使います。</p>
+
     <h2 id="wsl"><a class="anchor" href="#wsl">WSL のエージェント</a></h2>
     <p>Windows では、magpie は実行中の WSL ディストリビューションから Claude Code、Codex、OpenCode、Kimi Code、Qwen Code などのエージェントを探します。見つかったものはそれぞれエージェントページに自分の行を持ち、Windows と同じように設定されます。停止中のディストリビューションを起動することはありません。</p>
     <ul>

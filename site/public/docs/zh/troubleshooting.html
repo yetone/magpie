@@ -278,6 +278,10 @@
       <tr><td>MAGPIE_ADDR=… 设置了网关的完整地址</td><td>取消或修改 <code>MAGPIE_ADDR</code>。</td></tr>
     </table></div>
 
+    <h3 id="loopback-proxy">访问本机网关，第一条请求就断开</h3>
+    <p>如果 Pi 连接同一台电脑上的 magpie 时报 <code>UND_ERR_SOCKET</code>，先在代理日志里看这条连接的目标地址和走的规则：发往 <code>127.0.0.1:3425</code> 的连接应该直连。</p>
+    <p>用 Clash 时，把 <code>IP-CIDR,127.0.0.1/32,DIRECT,no-resolve</code> 放在兜底规则之前，重试后在日志里确认新连接走了 DIRECT。支持 <code>NO_PROXY</code> 的客户端，也可以把网关的主机加进已有的列表。WSL、容器和远程部署里，以客户端实际连接的地址为准。</p>
+
     <h2 id="wsl"><a class="anchor" href="#wsl">WSL 里的 Agent</a></h2>
     <p>在 Windows 上，magpie 会在正在运行的 WSL 发行版里查找 Claude Code、Codex、OpenCode、Kimi Code、Qwen Code 等 Agent。找到的每个都在 Agent 页有自己的一行，magpie 像在 Windows 上一样配置它。magpie 不会启动已停止的发行版。</p>
     <ul>
