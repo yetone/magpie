@@ -3726,8 +3726,20 @@ download address fails, usemagpie.ai's feed points each file at
 older magpie can update too.
 
 Mac releases are signed and notarised; the Windows and Linux builds are not
-signed yet (Windows SmartScreen may ask before the first run). Every build
-keeps itself current: the app
+signed yet (Windows SmartScreen may ask before the first run).
+
+On the Mac an MCP server, agent or tool that magpie starts and that drives
+another app through Apple Events (AppleScript, JXA, appscript) asks under
+magpie's name: macOS shows "magpie wants access to control …" the first
+time, and Privacy & Security › Automation keeps the answer. The app is
+signed with the `com.apple.security.automation.apple-events` entitlement
+([`build/darwin/magpie.entitlements`](../build/darwin/magpie.entitlements))
+and says why in `NSAppleEventsUsageDescription`. Releases up to v0.1.5371 had
+neither, and macOS refused every such event with -1743 without asking. An
+answer of Don't Allow stays until it is turned on there, or until
+`tccutil reset AppleEvents com.yetone.magpie` makes macOS ask again.
+
+Every build keeps itself current: the app
 downloads a new version in the background and installs it when you restart
 (*Restart to Update* in the menu) or quit; `magpie update` does the same from
 a terminal. A restart first asks for a release newer than the one
