@@ -11,6 +11,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -121,6 +122,111 @@ func TestCodexKeptSocketSendsTheDelta(t *testing.T) {
 	}
 	if f.turn(3).socket != 1 {
 		t.Errorf("turn on socket %d, want the kept one", f.turn(3).socket)
+	}
+}
+
+// A client of another API does not send the Responses reasoning item back
+// with the final answer. The kept socket still carries on from that answer
+// as its new input alone, because the backend keeps the reasoning itself.
+func TestCodexKeptSocketDeltaAfterTranslatedFinalReasoning(t *testing.T) {
+	socketOn(t)
+	f := &fakeSocketBackend{keep: true}
+	reply := keptReply(f)
+	const reasoning = `{"type":"reasoning","id":"rs_hidden","summary":[],"encrypted_content":"sealed"}`
+	f.frames = func(turn socketTurn) []string {
+		frames := reply(turn)
+		withReasoning := []string{
+			frames[0],
+			`{"type":"response.output_item.done","output_index":0,"item":` + reasoning + `}`,
+		}
+		return append(withReasoning, frames[1:]...)
+	}
+	relaySocket(t, f, provider.SocketAuto)
+	s := New()
+	post := func(body string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "pong") {
+			t.Fatalf("%d, a reply without its answer: %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	post(`{"model":"relay/m1","stream":true,"prompt_cache_key":"conv-1","messages":[{"role":"user","content":"ping"}]}`)
+	post(`{"model":"relay/m1","stream":true,"prompt_cache_key":"conv-1","messages":[{"role":"user","content":"ping"},{"role":"assistant","content":"pong"},{"role":"user","content":"again"}]}`)
+
+	if posts, sockets := f.counts(); posts != 0 || sockets != 2 || f.opened() != 1 {
+		t.Fatalf("%d posts, %d turns on %d sockets; want both turns on one socket", posts, sockets, f.opened())
+	}
+	next := gjson.ParseBytes(f.turn(1).msg)
+	if id := next.Get("previous_response_id").String(); id != "resp-1" {
+		t.Errorf("next turn carries on from %q: %s", id, f.turn(1).msg)
+	}
+	if in := next.Get("input").Array(); len(in) != 1 || in[0].Get("content.0.text").String() != "again" {
+		t.Errorf("the next turn is not its new input alone: %s", f.turn(1).msg)
+	}
+}
+
+// A Responses client that sends different reasoning has edited the history,
+// so that turn goes whole rather than leaving the reasoning out of a delta.
+func TestCodexKeptSocketOtherReasoningGoesWhole(t *testing.T) {
+	socketOn(t)
+	f := &fakeSocketBackend{keep: true}
+	reply := keptReply(f)
+	const reasoning = `{"type":"reasoning","id":"rs_hidden","summary":[],"encrypted_content":"sealed"}`
+	f.frames = func(turn socketTurn) []string {
+		frames := reply(turn)
+		withReasoning := []string{
+			frames[0],
+			`{"type":"response.output_item.done","output_index":0,"item":` + reasoning + `}`,
+		}
+		return append(withReasoning, frames[1:]...)
+	}
+	chatgpt(t, f.ServeHTTP)
+
+	keptPost(t, "acct-1", keptTurn("conv-1", "gpt-5.5", userPing))
+	other := strings.Replace(reasoning, "sealed", "different", 1)
+	keptPost(t, "acct-1", keptTurn("conv-1", "gpt-5.5", userPing, other, asstPong, userAgain))
+	if _, sockets := f.counts(); sockets != 2 || f.opened() != 1 {
+		t.Fatalf("%d turns on %d sockets; want both on the kept one", sockets, f.opened())
+	}
+	second := gjson.ParseBytes(f.turn(1).msg)
+	if second.Get("previous_response_id").Exists() || len(second.Get("input").Array()) != 4 {
+		t.Errorf("a turn with other reasoning went as a delta: %s", f.turn(1).msg)
+	}
+}
+
+func TestCodexKeptDeltaDoesNotIgnoreDifferentReasoning(t *testing.T) {
+	first, ok := codexShape([]byte(`{"model":"gpt-5.5","input":[` + userPing + `]}`))
+	if !ok {
+		t.Fatal("first turn is not a shape")
+	}
+	const reasoning = `{"type":"reasoning","id":"rs_hidden","summary":[],"encrypted_content":"sealed"}`
+	other := strings.Replace(reasoning, "sealed", "different", 1)
+	second, ok := codexShape([]byte(`{"model":"gpt-5.5","input":[` + userPing + `,` + other + `,` + asstPong + `,` + userAgain + `]}`))
+	if !ok {
+		t.Fatal("second turn is not a shape")
+	}
+	reasoningSum, _ := codexSocketItem([]byte(reasoning))
+	messageSum, _ := codexSocketItem([]byte(asstPong))
+	k := &codexKept{
+		replyID: "resp-1",
+		fields:  first.fields,
+		input:   first.sums,
+		output:  []itemSum{reasoningSum, messageSum},
+		sealed:  []bool{true, false},
+	}
+	if delta, ok := k.delta([]byte(`{"model":"gpt-5.5","input":[`+userPing+`,`+other+`,`+asstPong+`,`+userAgain+`]}`), second, true); ok {
+		t.Errorf("different reasoning went as a delta: %s", delta)
+	}
+	without := []byte(`{"model":"gpt-5.5","input":[` + userPing + `,` + asstPong + `,` + userAgain + `]}`)
+	shape, ok := codexShape(without)
+	if !ok {
+		t.Fatal("native input is not a shape")
+	}
+	if delta, ok := k.delta(without, shape, false); ok {
+		t.Fatalf("native request that removed reasoning went as a delta: %s", delta)
 	}
 }
 

@@ -78,11 +78,11 @@ type codexKept struct {
 	fields map[string]string
 	input  []itemSum
 	output []itemSum
-	// sealed says which of output are reasoning items, which a Copilot
-	// turn may come back without: Copilot's reasoning ids are Base64,
-	// + and / in them, and plainItemIDs leaves such reasoning out of the
-	// next turn. Copilot keeps the response's reasoning itself, so a
-	// turn that carries on from it without that item is still a delta.
+	// sealed says which of output are reasoning items, which a turn may
+	// come back without: another API's client keeps no Responses reasoning
+	// item, and Copilot leaves one out whose Base64 id has + or / in it.
+	// The backend keeps the response's reasoning itself, so a turn that
+	// carries on from it without those items is still a delta.
 	sealed  []bool
 	replyID string
 	copilot bool // Copilot's socket (copilotCreate)
@@ -330,7 +330,7 @@ func codexSocketItemBare(v any) any {
 
 // delta is body as its new input after previous_response_id, when s
 // carries on from k's last turn.
-func (k *codexKept) delta(body []byte, s *codexTurnShape) ([]byte, bool) {
+func (k *codexKept) delta(body []byte, s *codexTurnShape, translated bool) ([]byte, bool) {
 	if k.replyID == "" || k.fields == nil || len(s.fields) != len(k.fields) {
 		return nil, false
 	}
@@ -353,7 +353,7 @@ func (k *codexKept) delta(body []byte, s *codexTurnShape) ([]byte, bool) {
 			n++
 			continue
 		}
-		if k.copilot && i < len(k.sealed) && k.sealed[i] {
+		if (translated || k.copilot) && i < len(k.sealed) && k.sealed[i] {
 			continue
 		}
 		return nil, false
