@@ -8,7 +8,9 @@
 // decimals before anything is posted. A provider of one API has no lines
 // and posts none, so the server keeps what it had. In every language, and
 // the lines fit a narrow window. ARTIFACT_DIR keeps a Chinese screenshot
-// from each engine.
+// from each engine. Drawing the lines changes nothing: an editor opened
+// and left untouched asks no Discard (@iXerol on X), at any width, beside
+// every other rate field drawn once its module loads; a rate typed does.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -30,9 +32,17 @@ const base = {
 const router = { ...base, id: "router", name: "Router", gemini: "https://router.example.com/v1beta", rateEndpoints: ["chat", "gemini"], endpointPriceRates: { gemini: 0.5 } };
 const fresh = { ...base, id: "fresh", name: "Fresh", anthropic: "https://fresh.example.com", rateEndpoints: ["chat", "anthropic"] };
 const single = { ...base, id: "single", name: "Single" };
+const key = (id, name) => ({ id, name, masked: `sk-…${id.slice(0, 3)}`, active: id === "aaaaaaaaaa", on: true });
+// every rate field the editor draws late: an API's, a key's, the top-up
+// rate's with its factors and hours, the rate windows, and billing
+const full = { ...base, id: "full", name: "Full", anthropic: "https://full.example.com", gemini: "https://full.example.com/v1beta",
+  rateEndpoints: ["chat", "anthropic", "gemini"], endpointPriceRates: { chat: 0.9, gemini: 1.2 }, priceRate: 0.8, billing: "payg",
+  keyList: [key("aaaaaaaaaa", "Cheap"), key("bbbbbbbbbb", "Pro")], keyPriceRates: { bbbbbbbbbb: 0.3 }, topUpRate: 0.07, rateReadHours: 3,
+  keyGroupRates: { aaaaaaaaaa: 1, bbbbbbbbbb: 2.5 }, keyRateFactors: { aaaaaaaaaa: 1.5 },
+  rateWindows: [{ days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", rate: 3 }] };
 
 function serve(lang, posts) {
-  const providers = { providers: [router, fresh, single], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const providers = { providers: [router, fresh, single, full], presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -162,5 +172,50 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       }
       assert.deepEqual(errors, []);
     });
+
+    for (const width of [900, 420]) {
+      test(`${engine} ${lang} ${width}: an editor left untouched asks no Discard; a rate typed does`, async (t) => {
+        const { page, errors, posts } = await open(t, "Router", width);
+        const modal = page.locator("#modal"), ask = page.getByRole("alertdialog");
+        // every late field drawn, as the reader sees the editor
+        const drawn = async (name) => {
+          await page.locator(".editor input.ep-price-rate").first().waitFor({ state: "attached" });
+          if (name === "Full") {
+            await page.locator(".editor input.key-rate-factor").first().waitFor({ state: "attached" });
+            await page.locator(".editor .rate-windows > *").first().waitFor({ state: "attached" });
+          }
+          await page.waitForTimeout(100);
+        };
+        const leave = async (asked) => {
+          await page.keyboard.press("Escape");
+          await Promise.race([modal.waitFor({ state: "hidden" }), ask.waitFor()]);
+          assert.equal(await ask.count(), asked ? 1 : 0, asked ? "Discard asked" : "no Discard asked");
+        };
+        await drawn("Router");
+        await leave(false);
+        for (const name of ["Fresh", "Full", "Router"]) {
+          await page.locator(".row.provider", { hasText: name }).click();
+          await drawn(name);
+          await leave(false);
+        }
+        // Advanced unfolded and the lines on screen, still nothing changed
+        await page.locator(".row.provider", { hasText: "Full" }).click();
+        await unfold(page);
+        await drawn("Full");
+        await rate(page, "gemini").scrollIntoViewIfNeeded();
+        assert.equal(await rate(page, "gemini").inputValue(), "1.2");
+        await page.locator(".editor .bar .ed-cancel").click();
+        await Promise.race([modal.waitFor({ state: "hidden" }), ask.waitFor()]);
+        assert.equal(await ask.count(), 0, "Close asks no Discard");
+        // a rate typed is a change
+        await page.locator(".row.provider", { hasText: "Router" }).click();
+        await unfold(page);
+        await rate(page, "chat").fill("2");
+        await rate(page, "chat").blur();
+        await leave(true);
+        assert.equal(posts.length, 0);
+        assert.deepEqual(errors, []);
+      });
+    }
   }
 }

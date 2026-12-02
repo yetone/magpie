@@ -11430,7 +11430,11 @@ magpie.plugin("library", (ctx) => {
     // the whole repository, as Find skills reads it; the list's picks
     // carried over by the folder name the market installs by
     // read before: the sheet opens on it, as its card counts it
-    const adopt = (p) => {
+    // the list drawn again as read: unchanged till the reader ticks a box,
+    // so a sheet no one touched closes without asking Discard (@iXerol on
+    // X, the provider editor's late fields)
+    const settled = (f) => { const clean = !modalFormDirty(); f(); if (clean && ed.isConnected) markModalSaved(); };
+    const adopt = (p) => settled(() => {
       const byId = (id) => p.candidates.find((c) => c.name === id) || p.candidates.find((c) => c.path.split("/").pop() === id);
       const pick = new Set();
       for (const k of r.pick) {
@@ -11441,13 +11445,13 @@ magpie.plugin("library", (ctx) => {
       Object.assign(r, { found: p, pick });
       drawList();
       draw();
-    };
+    });
     const key = g.repo.toLowerCase();
     if (repoRead.has(key)) adopt(repoRead.get(key));
     api("library/skills/probe", { source: g.repo }).then((p) => {
       if (!p.candidates.length) {
         repoRead.delete(key);
-        if (ed.isConnected) { r.found = null; r.error = t("No SKILL.md found there"); draw(); }
+        if (ed.isConnected) settled(() => { r.found = null; r.error = t("No SKILL.md found there"); draw(); });
         return;
       }
       repoRead.set(key, p);
@@ -11456,8 +11460,7 @@ magpie.plugin("library", (ctx) => {
       if (ed.isConnected) adopt(p);
     }, (e) => {
       if (!ed.isConnected || r.found) return;
-      r.error = e.message;
-      draw();
+      settled(() => { r.error = e.message; draw(); });
     });
   }
 
@@ -11758,6 +11761,8 @@ magpie.plugin("library", (ctx) => {
     redraw: () => { if (lib) render(); },
     // the reader leaving the page: its dialog closed, and what isn't saved
     close: () => { if (modal) closeLibModal(true); else closeModal(); },
+    // whether its open dialog has changes to lose, as its own Cancel asks
+    modalDirty: () => !!(modal?.dirty?.() ?? modalFormDirty()),
     dirty: () => !!lib && (dirty() || memDirty()),
     discard: () => discard(true),
   });
