@@ -918,6 +918,20 @@ started under the old one.**
 - Seen 3× (2026-10-17, 2026-11-15, 2026-11-27); moved into the code
   standards' "Whatever a test starts ends when the test does".
 
+**A test that gives itself new folders also drops what the process
+loaded from the old ones.**
+- #8705 (12-02): TestDreamDefaultReasoningThroughGateway's "levels
+  unknown" case set a fresh XDG_CACHE_HOME but never reset the catalog,
+  which is loaded once per process (cleared only by catalog.Reset). A
+  DeepSeek list an earlier test left loaded gave deepseek-v4.1-flash its
+  line's levels, so the first request asked one. Red in full runs on
+  Linux, then on macOS CI (46970854310); green alone. Loading the
+  DeepSeek fixture before the case turned it red with CI's message;
+  88a2ce179 resets the catalog at the start and end of each case.
+- A case asserting "nothing is known" about a real model's name is the
+  one the leftover state reaches: a made-up id (m1) borrows nothing.
+- Seen 1× (2026-12-03).
+
 **A request the page sends on its own is looked for in every GUI test
 that counts the page's requests, before it lands.**
 - 4623f5419 (11-10) had every Settings draw send `GET
