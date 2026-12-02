@@ -335,10 +335,11 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 	}
 	for _, e := range es {
 		pkg, have, now := Name(e.Spec), Installed(e.Spec), latest[Name(e.Spec)]
-		looked[e.Spec] = nil
-		if now == "" || !npmAnswered(pkg, start) {
-			// with no answer now, infoWithin's is what npm said last
-			looked[e.Spec] = errUnanswered
+		// with no answer now, infoWithin's is what npm said last: why
+		// none came is kept, as a Check keeps it
+		looked[e.Spec] = npmSaid(pkg, start)
+		if now == "" && looked[e.Spec] == nil {
+			looked[e.Spec] = errUnanswered // its answer came too late to compare
 		}
 		if now == "" {
 			unknown[e.Spec] = true
@@ -568,7 +569,7 @@ func CheckNow(ctx context.Context, only ...string) VersionChecks {
 				npmMu.Unlock()
 			}
 			if err == nil && info.Version == "" {
-				err = errors.New("npm named no version")
+				err = errNoVersion
 			}
 			if err != nil {
 				c.Status, c.Why, c.Error = "unknown", whyNot(err), err.Error()
@@ -630,18 +631,31 @@ func CheckNow(ctx context.Context, only ...string) VersionChecks {
 	return VersionChecks{At: now, Plugins: out}
 }
 
-// errUnanswered is npm not answering the hourly look for a package: it
-// tells no more than that
+// errUnanswered is npm not answering the hourly look for a package in
+// time: it tells no more than that
 var errUnanswered = errors.New("npm didn't answer")
 
-// npmAnswered is whether npm answered for the package since the time
-// given, as its answers are kept (infoWithin keeps what it said last when
-// it doesn't answer now). Tests stub it.
-var npmAnswered = func(pkg string, since time.Time) bool {
+// errNoVersion is an answer from npm that names no version
+var errNoVersion = errors.New("npm named no version")
+
+// npmSaid is what npm's answer for the package since the time given was,
+// as its answers are kept (infoWithin keeps what it said last when it
+// doesn't answer now): nil for an answer with a version, errNotFound
+// when it has no such package (nor the dist branch), the error of an ask
+// that got none, or errUnanswered when none ended.
+func npmSaid(pkg string, since time.Time) error {
 	npmMu.Lock()
 	defer npmMu.Unlock()
-	e, ok := npmCached()[pkg]
-	return ok && !e.At.Before(since)
+	if e, ok := npmCached()[pkg]; ok && !e.At.Before(since) {
+		if e.Info.Version == "" {
+			return errNotFound
+		}
+		return nil
+	}
+	if f, ok := npmFailed[pkg]; ok && !f.at.Before(since) {
+		return f.err
+	}
+	return errUnanswered
 }
 
 // lookErr is a check's answer that got none, as a Look keeps it: its
