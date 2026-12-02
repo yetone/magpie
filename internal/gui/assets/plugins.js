@@ -1021,9 +1021,12 @@
   q.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === "Escape" && q.value) { q.value = ""; q.oninput(); } };
   find.append(glyph(SEARCH, 13, 1.6), q);
 
+  // the page's tabs, [id, name]; the phone's More lists them before the
+  // page is drawn (phonetabs.js)
+  window.pmTabs = () => [["builtin", t("Built-in")], ["discover", t("Discover")], ["installed", t("Installed")]];
   function head() {
     const n = mine?.plugins?.length || 0;
-    const tabs = segs([["builtin", t("Built-in")], ["discover", t("Discover")], ["installed", t("Installed") + (n ? " · " + n : "")]], tab, (id) => {
+    const tabs = segs(pmTabs().map(([id, name]) => [id, id === "installed" && n ? name + " · " + n : name]), tab, (id) => {
       tab = id;
       try { localStorage.setItem("magpie.pluginTab", id); } catch {}
       searchShown();

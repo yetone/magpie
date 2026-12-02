@@ -11726,6 +11726,9 @@ magpie.plugin("library", (ctx) => {
       window.addEventListener("focus", quietLoad);
     },
     open: () => { askedTab = ""; return (loading = load("open")); },
+    // the tabs it shows, [id, name], for the phone's More before the page
+    // has drawn them (phonetabs.js)
+    tabs: () => shownTabs(),
     relang: () => load(),
     // one of the market's servers up close, from another page (Settings ›
     // Images' Magpie Image, #2091, Magpie Image Recognition, and Settings ›

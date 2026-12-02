@@ -36,19 +36,99 @@ function fit() {
 const watch = new MutationObserver(fit);
 // a page shown or left out, the one open, a dot, a language's words
 watch.observe(nav, { childList: true, attributes: true, subtree: true, attributeFilter: ["class", "hidden", "data-replaced"] });
-matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1024px)").addEventListener?.("change", fit);
+matchMedia(PHONE_NAV).addEventListener?.("change", fit);
 
+// More is the whole map, as the sidebar is: every page in the sidebar's
+// groups, the bar's four too, and each page's own tabs under it, so the
+// Library's Skills or Settings' Network is one tap from anywhere
+// (gaubeebangeel on X). It scrolls when it is taller than the window.
+import("./navicons.js").catch(() => {}); // the tabs' marks (navSubIc)
+const STRIPS = { library: "#view-library .lib-tabs", usage: "#usageTab", plugins: "#view-plugins .lib-tabs", settings: "#setTabs" };
+const subKey = (v) => (v === "settings" ? "set" : "seg");
+// a page's tabs, [id, name, open]: its strip's as drawn, or, for a page not
+// opened yet, the ones it would draw (its tabs hook); counts are left off
+function subsOf(v) {
+  const drawn = navSubItems(v); // app.js
+  if (drawn.length) return drawn.map((b) => [b.dataset[subKey(v)] || "", b.textContent.trim().split(" · ")[0], b.classList.contains("on")]).filter(([id]) => id);
+  const list = v === "plugins" ? window.pmTabs?.() : magpie.call(v, "tabs");
+  return Array.isArray(list) ? list.map(([id, name]) => [id, name.split(" · ")[0], false]) : [];
+}
+// every row: a group's name, a page, a page's tab
+function rows() {
+  const out = [];
+  let group = "";
+  for (const n of nav.children) {
+    if (n.matches(".nav-gl")) { group = n.textContent.trim(); continue; }
+    if (!n.matches("button[data-view]") || n.hidden || n.dataset.replaced) continue;
+    if (group) { out.push({ head: group }); group = ""; }
+    const v = n.dataset.view;
+    out.push({ v, name: n.textContent.trim(), ic: n.querySelector(".nav-ic") });
+    for (const [id, name, on] of subsOf(v)) out.push({ v, sub: id, name, on });
+  }
+  const prefs = $("#prefs");
+  if (prefs && !prefs.hidden) {
+    out.push({ head: "" });
+    out.push({ v: "settings", name: t("Settings"), ic: prefs.querySelector("svg") });
+    for (const [id, name, on] of subsOf("settings")) out.push({ v: "settings", sub: id, name, on });
+  }
+  return out;
+}
+// a tab of a page shown a moment ago is drawn once the page is (a plugin
+// page's strip, as finder.js drawn waits for it)
+async function toSub(v, id) {
+  const sel = `${STRIPS[v]} > button[data-${subKey(v)}="${CSS.escape(id)}"]`;
+  for (let i = 0; i < 60 && view === v; i++) {
+    const b = document.querySelector(sel);
+    if (b && !b.hidden) { if (!b.classList.contains("on")) b.click(); return; }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+function go(v, sub) {
+  if (view !== v) (v === "settings" ? openSettings() : nav.querySelector(`:scope > button[data-view="${CSS.escape(v)}"]`)?.click());
+  if (sub) toSub(v, sub);
+}
 more.onclick = () => {
   if (more.classList.contains("open")) return closeProtoMenu();
-  const open = over.find((b) => b.classList.contains("on"));
-  openProtoMenu(more, over.map((b) => ({ v: b.dataset.view, name: b.textContent.trim(), literalName: true })), open?.dataset.view ?? "",
-    (v) => over.find((b) => b.dataset.view === v)?.click(), "More pages", "nav-more-menu", "right");
-  // each page with its tab's mark, as an iPhone's More list has
+  const all = rows(), items = all.filter((r) => r.head === undefined);
+  const key = (r) => r.v + (r.sub ? ":" + r.sub : "");
+  // where the reader is: the open page's open tab, or the page
+  const cur = items.find((r) => r.v === view && r.on) || items.find((r) => r.v === view && !r.sub);
+  openProtoMenu(more, items.map((r) => ({ v: key(r), name: r.name, literalName: true })), "",
+    (k) => { const r = items.find((x) => key(x) === k); if (r) go(r.v, r.sub); }, "More pages", "nav-more-menu", "right");
   const box = document.querySelector(".nav-more-menu");
-  box?.querySelectorAll(".pm-item").forEach((item, i) => {
-    const ic = over[i]?.querySelector(".nav-ic");
-    if (ic) item.querySelector(".pm-words").before(ic.cloneNode(true));
-  });
+  if (!box) return;
+  const els = [...box.querySelectorAll(".pm-item")];
+  let i = 0;
+  for (const r of all) {
+    if (r.head !== undefined) {
+      const h = el("div", r.head ? "nm-head" : "nm-gap", r.head);
+      h.setAttribute("aria-hidden", "true");
+      els[i]?.before(h);
+      continue;
+    }
+    const item = els[i++];
+    if (!item) break;
+    item.dataset.v = key(r);
+    const words = item.querySelector(".pm-words");
+    if (r.sub) {
+      item.classList.add("nm-sub");
+      const ic = window.navSubIc?.(r.v, { dataset: { [subKey(r.v)]: r.sub } });
+      words.before(ic || el("i", "nav-s-ic"));
+    } else if (r.ic) {
+      const ic = r.ic.cloneNode(true);
+      ic.classList.add("nav-ic");
+      ic.removeAttribute("width"); ic.removeAttribute("height");
+      words.before(ic);
+    }
+    if (r === cur) { item.classList.add("cur"); item.setAttribute("aria-current", "page"); }
+  }
+  // placed again at its full height, and the reader's place in sight
+  box.placed?.();
+  const at = els[items.indexOf(cur)];
+  if (at) {
+    at.focus({ preventScroll: true });
+    if (at.offsetTop + at.offsetHeight > box.clientHeight) box.scrollTop = at.offsetTop - (box.clientHeight - at.offsetHeight) / 2;
+  }
 };
 fit();
 
@@ -111,5 +191,5 @@ const pageWatch = new MutationObserver(() => {
   subPages();
 });
 if (!document.querySelector("#view-library")) pageWatch.observe(document.body, { childList: true });
-matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1024px)").addEventListener?.("change", subMenus);
+matchMedia(PHONE_NAV).addEventListener?.("change", subMenus);
 subPages();

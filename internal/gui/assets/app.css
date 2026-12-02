@@ -399,8 +399,9 @@ body:not(.side-nav) #nav button:is([data-view="groups"], [data-view="gallery"], 
    the icons in the header, the pages a tab bar at the foot, as an iPhone
    app's: each tab its mark over its word, five at most, the fifth More
    when there are more (phonetabs.js). A strip that slid sideways hid the
-   pages past its edge (geraldpppppp on X) */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+   pages past its edge (geraldpppppp on X). The query is app.js PHONE_NAV:
+   a tablet's touch screen has the sidebar */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) and (max-height: 500px) {
   body.web:not(.panel) { --tabbar: calc(50.5px + env(safe-area-inset-bottom)); padding-bottom: var(--tabbar); }
   body.web .top {
     height: auto; min-height: 48px; gap: 4px 8px;
@@ -433,7 +434,7 @@ body:not(.side-nav) #nav button:is([data-view="groups"], [data-view="gallery"], 
    second bar of wrapped lines over the tab bar (phonetabs.js subMenus;
    gandli on X) */
 .sub-menu { display: none; }
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) and (max-height: 500px) {
   body.web .sub-as-menu { display: none !important; }
   body.web .sub-menu {
     position: relative; display: inline-flex; flex: none; align-items: center; gap: 4px; max-width: 100%;
@@ -446,11 +447,21 @@ body:not(.side-nav) #nav button:is([data-view="groups"], [data-view="gallery"], 
   body.web .set-searching .sub-menu { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .sub-menu svg { transition: none; } }
-/* More's menu: each page with its tab's mark */
+/* More's menu: the whole map, as the sidebar is (phonetabs.js): the
+   pages in their groups, each with its tab's mark, and a page's own tabs
+   under its name, as tall as the window leaves it and scrolled past that */
+.pop.proto-menu.nav-more-menu { width: 280px; max-height: min(640px, calc(100dvh - var(--tabbar, 0px) - 64px)); gap: 0; }
 .nav-more-menu .pm-head { display: none; }
-.nav-more-menu .pm-item { align-items: center; gap: 10px; padding: 9px 10px; }
+.nav-more-menu .pm-item { align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; }
 .nav-more-menu .nav-ic { display: block; flex: none; width: 20px; height: 20px; color: var(--fg-2); }
 .nav-more-menu .pm-name { font-size: 14px; }
+.nav-more-menu .pm-item.nm-sub { min-height: 40px; gap: 9px; padding-left: 34px; }
+.nav-more-menu .nm-sub > :is(svg, .nav-s-ic) { display: block; flex: none; width: 14px; height: 14px; color: var(--muted); }
+.nav-more-menu .nm-sub .pm-name { font-size: 13.5px; color: var(--fg-2); }
+.nav-more-menu .pm-item.cur :is(.pm-name, .nav-ic, svg, .nav-s-ic) { color: var(--mark); }
+.nav-more-menu .nm-head { padding: 14px 10px 4px; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); letter-spacing: .04em; color: var(--muted); }
+.nav-more-menu .pm-head + .nm-head { padding-top: 6px; }
+.nav-more-menu .nm-gap { margin: 6px 10px; border-top: .5px solid var(--line); }
 @keyframes update-in { from { opacity: 0; max-width: 0; margin-right: 0; padding: 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 

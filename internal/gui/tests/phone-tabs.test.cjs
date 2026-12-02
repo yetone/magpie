@@ -3,7 +3,8 @@
 // 以及资源库之类的那些入口？). The pages were a strip that scrolled sideways
 // with nothing saying it did, and Agents and the Library lay past its edge.
 // Now they are a tab bar at the window's foot, as an iPhone app's: five tabs,
-// the fifth More when more pages show, its menu the rest with their icons.
+// the fifth More when more pages show, its menu every page with its icon
+// (and each page's own tabs, phone-more-all.test.cjs).
 // Every page is a tap or two away, the bar covers no part of a page or its
 // status line, and nothing scrolls sideways. In gateway mode (Agents left
 // out) and with every page; in every language; at 390px.
@@ -91,20 +92,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.locator(`#nav > button[data-view="${v}"]`).tap();
           await page.waitForSelector("#view-" + v, { state: "visible" });
         }
-        // the rest are in More's list, each with its icon, and open from it
+        // More lists every page, the bar's too, each with its icon; the
+        // rest open from it
         const rest = all.filter((v) => !onBar.includes(v));
         assert.ok(rest.length >= 1);
         for (const v of rest) {
           await page.locator("#nav .nav-more").tap();
           const menu = page.locator(".nav-more-menu");
           await menu.waitFor({ state: "visible" });
-          const items = await menu.locator(".pm-item").count();
-          assert.equal(items, rest.length, "More lists every page the bar hasn't");
-          assert.equal(await menu.locator(".pm-item .nav-ic").count(), rest.length, "each with its tab's icon");
+          const listed = await menu.locator(".pm-item:not(.nm-sub)").evaluateAll((xs) => xs.map((x) => x.dataset.v));
+          for (const p of all) assert.ok(listed.includes(p), `More lists ${p}: ${listed}`);
+          assert.equal(await menu.locator(".pm-item:not(.nm-sub) .nav-ic").count(), listed.length, "each page with its tab's icon");
           const mb = await menu.boundingBox(), more = await page.locator("#nav .nav-more").boundingBox();
           assert.ok(mb.y + mb.height <= more.y + 1, "the menu opens above the bar");
           assert.ok(mb.x >= 0 && mb.x + mb.width <= vw + 0.5, "inside the window");
-          await menu.locator(".pm-item").nth(rest.indexOf(v)).tap();
+          await menu.locator(`.pm-item[data-v="${v}"]`).tap();
           await page.waitForSelector("#view-" + v, { state: "visible" });
           assert.equal(await page.locator(".nav-more-menu").count(), 0, "the menu closes");
           const now = await tabs(page);

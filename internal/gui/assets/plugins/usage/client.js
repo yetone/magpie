@@ -152,6 +152,9 @@ magpie.plugin("usage", (ctx) => {
     reload() { return refreshUsage(true); },
     costs() { renderCosts(); },
     tab() { return usageTab; },
+    // its tabs, [id, name], for the phone's More before the page has drawn
+    // them (phonetabs.js)
+    tabs() { return USAGE_TABS.map(([id, name]) => [id, t(name)]); },
     // the reader goes to another page: the Requests give back what a
     // click lent them (ledLeave)
     leave() { if (usageTab === "requests") ledLeave(true); },

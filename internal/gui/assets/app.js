@@ -23774,9 +23774,14 @@ function wag() {
 document.querySelector(".brand")?.addEventListener("mouseenter", wag);
 setTimeout(wag, 250);
 
-// magpie web on a phone, or a browser as narrow: the tabs are a bar at the foot
-function phoneWeb() { return document.body.classList.contains("web") && matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1024px)").matches; }
-matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1024px)").addEventListener?.("change", () => { layoutNav(); fitTop(); });
+// magpie web on a phone, or a browser as narrow: the tabs are a bar at the
+// foot. A phone on its side keeps it, as an iPhone app does; a tablet,
+// upright or not, has the sidebar's room (tabletQuery; gaubeebangeel on X:
+// an iPad held upright had a phone's tab bar). app.css and phonetabs.js
+// ask the same.
+var PHONE_NAV = "(max-width: 760px), (pointer: coarse) and (max-width: 1024px) and (max-height: 500px)";
+function phoneWeb() { return document.body.classList.contains("web") && matchMedia(PHONE_NAV).matches; }
+matchMedia(PHONE_NAV).addEventListener?.("change", () => { layoutNav(); fitTop(); });
 
 // A narrow window has no room for the whole header: the name goes, leaving
 // the magpie, and Update becomes its arrow; narrower still, the tabs stop
@@ -23839,11 +23844,15 @@ function markNav(v) {
 // sidebar does. It is the same #nav, moved between the two.
 var SIDE_AT = 1024;
 var sideQuery = matchMedia(`(min-width: ${SIDE_AT}px)`);
+// magpie web on a touch screen wider than a phone (an iPad upright is 768
+// to 834): the sidebar, where it had a phone's tab bar
+var tabletQuery = matchMedia("(pointer: coarse) and (min-width: 761px)");
+function sideFits() { return sideQuery.matches || (document.body.classList.contains("web") && tabletQuery.matches); }
 function sideNav() { return document.body.classList.contains("side-nav"); }
 // the reader's own layout, picked with the title bar's button
 // (toggleSideNav) and kept for the window as a Mac app keeps its sidebar
 // shown or hidden: "side" or "top" at every width, the sidebar narrower in a
-// narrow window (app.css); none picked, the sidebar from SIDE_AT
+// narrow window (app.css); none picked, the sidebar from SIDE_AT (sideFits)
 var navPick = "";
 try { navPick = localStorage.getItem("magpie.navLayout") || ""; } catch { /* by the width, then */ }
 if (navPick !== "side" && navPick !== "top") navPick = "";
@@ -23851,7 +23860,7 @@ function layoutNav() {
   if (mode !== "window") return;
   // magpie web on a phone has its own tab bar (phonetabs.js) and no title bar
   if (phoneWeb()) import("./phonetabs.js").catch(() => {});
-  const on = !phoneWeb() && (navPick ? navPick === "side" : sideQuery.matches);
+  const on = !phoneWeb() && (navPick ? navPick === "side" : sideFits());
   if (layoutNav.done && on === sideNav()) {
     // the button goes with the phone's layout all the same
     const was = $("#sideToggle").hidden;
@@ -24325,6 +24334,7 @@ function renderSideGw(g) {
 if (mode === "window") {
   $("#sideGw").onclick = () => { show("gateway"); $("#sideGw").blur(); };
   sideQuery.addEventListener?.("change", layoutNav);
+  tabletQuery.addEventListener?.("change", layoutNav);
   layoutNav();
   $("#sideToggle").onclick = toggleSideNav;
   sideDrag($("#sideEdge"));

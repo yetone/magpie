@@ -2206,6 +2206,15 @@ flick's scrolls after the finger lifts stay the reader's (they were put back,
 the page jerking), while a tap's click is no flick. A desktop browser and the
 app's window keep the one-row header. Chromium and WebKit.
 
+`phone-more-all.test.cjs` opens magpie web on a 390px touch screen
+(gaubeebangeel on X) and checks that More lists every page in the sidebar's
+groups, the bar's too, with each page's own tabs under it (the Library's
+dozen, Usage's four, Plugins' three, Settings') before those pages were
+opened. The list scrolls inside the window over the bar, and a pick opens
+that page on that tab. A touch screen at 768x1024, 820x1180, 1024x1366 and
+1024x768 keeps the sidebar; a phone upright or on its side keeps the tab
+bar. In all five languages, in Chromium and WebKit.
+
 `usage-alert.test.cjs` sets the usage alerts (#368) on the Settings page:
 "Allowance alert" and "Low balance alert" start Off; On saves 80% (and 5 for a
 balance), the field beside it saves the number typed and puts back a share
