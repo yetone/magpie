@@ -97,28 +97,63 @@ func mistralKeyKind(ctx context.Context, key string) (string, error) {
 	return k, nil
 }
 
+// Since 2026-12-01 Mistral counts a Vibe key's requests against the plan's
+// Vibe month only when they come from Mistral's own Vibe harness, and
+// accepts that harness run over ACP by another tool (#7727). magpie's own
+// requests with the key go to the API, so they count against the
+// organization's api_budget: a Vibe key's card shows that month beside the
+// Vibe month, and says where its requests go. The Mistral Vibe plugin
+// (@magpie-community/opencode-mistral-vibe-auth) serves the plan through
+// vibe-acp, on the Vibe month.
+const (
+	mistralDirectName = "Requests from magpie"
+	mistralDirectSays = "Count toward API · Month from 12-01"
+)
+
 // readMistralBudget is a Mistral key's month: what share of the budget
 // its kind spends is used (vibe_budget for a Vibe key, api_budget for a
 // Studio key), in the currency billing names, and when it resets. A
 // budget billing doesn't name, or of 0, has no windows, and no card; a
 // currency it doesn't name is left unsaid rather than guessed. With
-// pay-as-you-go on (the budget's own, else payg, the subscription's),
-// what goes past the budget is billed rather than stopped, so the window
-// doesn't stop the models. The Studio month is "API · Month", so the
-// accounts' strip never adds it to a Vibe month.
-func readMistralBudget(b []byte, kind string, payg *bool) ([]QuotaWindow, error) {
+// pay-as-you-go on (the budget's own, else the subscription's for that
+// budget), what goes past the budget is billed rather than stopped, so
+// the window doesn't stop the models. The Studio month is "API · Month",
+// so the accounts' strip never adds it to a Vibe month. A Vibe key's
+// card has its API month too, when billing names one, and a row that
+// says magpie's requests count toward it (above).
+func readMistralBudget(b []byte, kind string, sub *mistralSubscription) ([]QuotaWindow, error) {
 	var r mistralBudget
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
 	}
-	v, name := r.Vibe, "Month"
-	if kind == mistralAPIKey {
-		v, name = r.API, "API · Month"
-	} else if kind != mistralChatKey {
-		v = nil
+	var vibePayg, apiPayg *bool
+	if sub != nil {
+		vibePayg, apiPayg = sub.VibePaygEnabled, sub.PaygEnabled
 	}
+	switch kind {
+	case mistralAPIKey:
+		if w, ok := mistralMonth(r.API, "API · Month", apiPayg); ok {
+			return []QuotaWindow{w}, nil
+		}
+	case mistralChatKey:
+		w, ok := mistralMonth(r.Vibe, "Month", vibePayg)
+		if !ok {
+			break
+		}
+		ws := []QuotaWindow{w}
+		if api, ok := mistralMonth(r.API, "API · Month", apiPayg); ok {
+			ws = append(ws, api)
+		}
+		return append(ws, QuotaWindow{Name: mistralDirectName, Display: mistralDirectSays, Text: true, Aside: true}), nil
+	}
+	return []QuotaWindow{}, nil
+}
+
+// mistralMonth is one budget's window, named name; false for a budget
+// billing doesn't name, or of 0.
+func mistralMonth(v *mistralBudgetDetail, name string, payg *bool) (QuotaWindow, bool) {
 	if v == nil || v.InitialBudget <= 0 {
-		return []QuotaWindow{}, nil
+		return QuotaWindow{}, false
 	}
 	used := max(0, v.UsagePercentage)
 	w := QuotaWindow{Name: name, Used: min(100, used), Limit: v.InitialBudget,
@@ -131,7 +166,7 @@ func readMistralBudget(b []byte, kind string, payg *bool) ([]QuotaWindow, error)
 		payg = v.PaygEnabled
 	}
 	w.Aside = payg != nil && *payg
-	return []QuotaWindow{w}, nil
+	return w, true
 }
 
 // readMistralPlan is the source's reader without a key to ask whoami
@@ -164,11 +199,7 @@ func mistralKeyWindows(ctx context.Context, src planQuotaSource, key string) (st
 	}
 	var sub mistralSubscription
 	if sb, err := planBody(ctx, planQuotaSource{url: mistralSubscriptionURL, bearer: true}, key); err == nil && json.Unmarshal(sb, &sub) == nil {
-		payg := sub.VibePaygEnabled
-		if kind == mistralAPIKey {
-			payg = sub.PaygEnabled
-		}
-		ws, _ = readMistralBudget(b, kind, payg)
+		ws, _ = readMistralBudget(b, kind, &sub)
 	}
 	name := strings.ToUpper(strings.TrimSpace(sub.PlanName))
 	plan := mistralPlanTitles[name]

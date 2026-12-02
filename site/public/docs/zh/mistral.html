@@ -259,7 +259,7 @@ magpie opencode mistral/mistral-large-4</pre></div>
 
     <h2 id="cost"><a class="anchor" href="#cost">Vibe、费用与用量</a></h2>
     <ul>
-      <li><b>Vibe 月度额度。</b>Le Chat 套餐（Pro、Student 或 Team）附带一个月的 Mistral Vibe。它的 Vibe Key 那一行会显示本月额度用了多少（按 Mistral 计费的币种）、什么时候重置，以及套餐名称。</li>
+      <li><b>Vibe 月度额度。</b>Le Chat 套餐（Pro、Student 或 Team）附带一个月的 Mistral Vibe。它的 Vibe Key 那一行会显示本月额度用了多少（按 Mistral 计费的币种）、什么时候重置，以及套餐名称。从 12 月 1 日起，Mistral 只把通过 Mistral 自己的 Vibe 发出的使用计入 Vibe 月度额度，所以这一行也会显示组织的 API 月度额度：magpie 直接用这个 Key 发出的请求计入它。想用 Vibe 月度额度，请在插件页安装 Mistral Vibe 插件，它通过 Vibe 本身来用你的套餐。</li>
       <li><b>API 月度额度。</b>在控制台创建的 Studio Key 显示组织的 API 额度，名为 “API · Month”，和 Vibe 的额度分开。额度是整个组织的，所以同一个组织的每个 Key 显示的数字都一样。没有额度的 Key 不显示卡片。</li>
       <li><b>按量付费。</b>开了按量付费时，超出额度的部分照常计费而不会被停掉，所以用完当月额度也不会让这个 Key 的模型停用。</li>
       <li><b>缓存 token。</b>回复里报告了缓存命中的提示 token 时，<span class="ui">用量</span> 页会把它们和其余的提示分开统计。</li>

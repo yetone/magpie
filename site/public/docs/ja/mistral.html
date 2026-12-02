@@ -259,7 +259,7 @@ magpie opencode mistral/mistral-large-4</pre></div>
 
     <h2 id="cost"><a class="anchor" href="#cost">Vibe・費用・使用量</a></h2>
     <ul>
-      <li><b>Vibe の月間予算。</b>Le Chat プラン（Pro・Student・Team）には Mistral Vibe の 1 か月分が付いています。その Vibe キーの行には、その月の予算の使用量（Mistral が請求する通貨で）、リセット日、プラン名が表示されます。</li>
+      <li><b>Vibe の月間予算。</b>Le Chat プラン（Pro・Student・Team）には Mistral Vibe の 1 か月分が付いています。その Vibe キーの行には、その月の予算の使用量（Mistral が請求する通貨で）、リセット日、プラン名が表示されます。12 月 1 日から、Mistral は Mistral 自身の Vibe を通した利用だけを Vibe の月間予算に数えるので、この行には組織の API の月間予算も表示されます。magpie がそのキーで直接送るリクエストはこちらに数えられます。Vibe の月間予算を使うには、プラグインページから Mistral Vibe プラグインを入れてください。Vibe そのものを通してプランを使います。</li>
       <li><b>API の月間予算。</b>コンソールで作った Studio キーには、組織の API 予算が “API · Month” として、Vibe の月とは別に表示されます。予算は組織のものなので、同じ組織のキーはどれも同じ数字になります。予算のないキーにはカードが出ません。</li>
       <li><b>従量課金。</b>従量課金をオンにしていると、予算を超えた分は止まらずに請求されるので、その月の予算を使い切ってもキーのモデルは止まりません。</li>
       <li><b>キャッシュのトークン。</b>返答がキャッシュ済みのプロンプトトークンを報告すると、<span class="ui">使用量</span> タブはそれをプロンプトの残りと分けて数えます。</li>

@@ -71,7 +71,7 @@ func TestMistralVibeBudget(t *testing.T) {
 	budget = reply{200, vibe}
 	sub = reply{200, `{"plan_name":"EDU","payg_enabled":true,"vibe_payg_enabled":true,"enterprise":false}`}
 	plan, ws, err := read()
-	if err != nil || plan != "Student" || len(ws) != 1 {
+	if err != nil || plan != "Student" || len(ws) != 3 {
 		t.Fatalf("student: %q %+v %v", plan, ws, err)
 	}
 	w := ws[0]
@@ -82,6 +82,15 @@ func TestMistralVibeBudget(t *testing.T) {
 	if w.Aside {
 		t.Error("the budget's own payg_enabled false is the window's, over the subscription's")
 	}
+	// beside it the API month magpie's own requests count toward since
+	// 12-01 (#7727), billed past it as the subscription's payg_enabled
+	// says, and the row that says so
+	if api := ws[1]; api.Name != "API · Month" || api.Used != 3 || api.Limit != 50 || api.Amount != 1.5 || api.Unit != "EUR" || api.ResetsAt == nil || !api.Aside {
+		t.Errorf("API month: %+v", api)
+	}
+	if row := ws[2]; row.Name != mistralDirectName || row.Display != mistralDirectSays || !row.Text || !row.Aside || row.Used != 0 {
+		t.Errorf("the row on magpie's own requests: %+v", row)
+	}
 	want := []string{"console.mistral.ai Bearer vibe-key", "api.mistral.ai Bearer vibe-key", "api.mistral.ai Bearer vibe-key"}
 	if strings.Join(auths, "|") != strings.Join(want, "|") {
 		t.Errorf("asked %q, want whoami at the console, then the budget and the subscription, the key as a Bearer", auths)
@@ -90,13 +99,13 @@ func TestMistralVibeBudget(t *testing.T) {
 	// pay-as-you-go the subscription's alone: billed past the budget
 	budget = reply{200, `{"vibe_budget":{"usage_percentage":120,"initial_budget":300.0,"currency":"EUR","reset_at":"2026-11-01T00:00:00Z"}}`}
 	sub = reply{200, `{"plan_name":"INDIVIDUAL","vibe_payg_enabled":true}`}
-	if plan, ws, err := read(); err != nil || plan != "Pro" || len(ws) != 1 || !ws[0].Aside || ws[0].Used != 100 || ws[0].Amount != 360 {
+	if plan, ws, err := read(); err != nil || plan != "Pro" || len(ws) != 2 || !ws[0].Aside || ws[0].Used != 100 || ws[0].Amount != 360 || ws[1].Name != mistralDirectName {
 		t.Errorf("pro, payg: %q %+v %v", plan, ws, err)
 	}
 
 	// the subscription unread: the window stands, with no plan name
 	budget, sub = reply{200, vibe}, reply{500, `{"message":"boom"}`}
-	if plan, ws, err := read(); err != nil || plan != "" || len(ws) != 1 || ws[0].Used != 42.5 {
+	if plan, ws, err := read(); err != nil || plan != "" || len(ws) != 3 || ws[0].Used != 42.5 || ws[1].Aside {
 		t.Errorf("no subscription: %q %+v %v", plan, ws, err)
 	}
 
@@ -183,7 +192,7 @@ func TestMistralStudioBudget(t *testing.T) {
 	}
 
 	plan, vibe, err := read("vibe-key")
-	if err != nil || plan != "Student" || len(vibe) != 1 {
+	if err != nil || plan != "Student" || len(vibe) != 3 || vibe[1].Name != "API · Month" || vibe[1].Limit != 15 {
 		t.Fatalf("vibe key: %q %+v %v", plan, vibe, err)
 	}
 	if w := vibe[0]; w.Name != "Month" || w.Limit != 150 || w.Unit != "USD" || w.Aside {
