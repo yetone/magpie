@@ -24,6 +24,14 @@ import (
 // a check asked for tries it once more.
 func TestUpdateThatWontStart(t *testing.T) {
 	body := []byte("new magpie")
+	if runtime.GOOS == "windows" {
+		// Get past the installer's executable check to exercise the failed relaunch.
+		var err error
+		body, err = os.ReadFile(filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	sum := sha256.Sum256(body)
 	var downloads atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
