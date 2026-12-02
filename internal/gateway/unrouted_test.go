@@ -720,17 +720,17 @@ func TestUnroutedCodexPathShowsItsModel(t *testing.T) {
 		resp.Body.Close()
 		got <- resp.StatusCode
 	}()
-	u := watchedHold(t, s)
+	watchedHold(t, s)
+	// the show timer can begin the route before the handler has read the
+	// model from the body (#8492); noteAsked gives it the model then, so
+	// wait for the route that names it
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		u.f.mu.Lock()
-		shown := u.shown
-		u.f.mu.Unlock()
-		if shown != nil {
+		if rs := routesOf(s, "probe/text"); len(rs) == 1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the held Codex request never showed on the Routing page")
+			t.Fatalf("the held Codex request never showed its model on the Routing page: %+v", s.Trace(context.Background(), 0, 0).Routes)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
