@@ -17,16 +17,17 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// advisedUpstream is a Chat Completions upstream serving two models: the
-// executor, which calls advisor() once it is offered and answers once the
-// advice is back, and the advisor model (adv-pro), which answers with
-// advice, or fails with fail when that is set.
+// advisedUpstream is a Chat Completions upstream serving executor models,
+// which call advisor() once offered, and advisor models (adv-pro and the
+// group test's adv-long), which answer with advice, or fail with fail when
+// that is set.
 type advisedUpstream struct {
-	mu      sync.Mutex
-	exec    []string // the executor's requests
-	advisor []string // the advisor model's
-	fail    int      // the advisor model's status, 0 = answers
-	empty   bool     // the advisor model answers 200 with no text
+	mu        sync.Mutex
+	exec      []string // the executor's requests
+	advisor   []string // the advisor model's
+	fail      int      // the advisor model's status, 0 = answers
+	empty     bool     // the advisor model answers 200 with no text
+	truncated bool     // the advisor model spends its budget on thinking
 }
 
 func (u *advisedUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +40,7 @@ func (u *advisedUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	w.Header().Set("Content-Type", "text/event-stream")
-	if q.Get("model").String() == "adv-pro" || q.Get("model").String() == "gemini-4-hydrogen" {
+	if model := q.Get("model").String(); model == "adv-pro" || model == "adv-long" || model == "gemini-4-hydrogen" {
 		u.advisor = append(u.advisor, string(b))
 		if u.fail != 0 {
 			w.WriteHeader(u.fail)
@@ -48,6 +49,12 @@ func (u *advisedUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if u.empty {
 			io.WriteString(w, chatSSE("", "", ""))
+			return
+		}
+		if u.truncated {
+			io.WriteString(w, `data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"reasoning_content":"thinking"},"finish_reason":null}]}`+"\n\n")
+			io.WriteString(w, `data: {"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}`+"\n\n")
+			io.WriteString(w, "data: [DONE]\n\n")
 			return
 		}
 		io.WriteString(w, chatSSE("Check the tests first.", "", ""))
@@ -212,8 +219,9 @@ func TestAdvisorServedForAVendorModel(t *testing.T) {
 }
 
 // A Copilot Gemini advisor gets the same thinking room as an ordinary
-// Copilot request. adviceFor starts at 4096, then the translated Chat
-// request must leave room for Gemini's default thinking.
+// Copilot request. Its model has no published output limit in the fixture,
+// so adviceFor starts at the 4096 fallback before the translated Chat
+// request leaves room for Gemini's default thinking.
 func TestAdvisorCopilotGeminiGetsThinkingRoom(t *testing.T) {
 	u, apiURL := advisedSetupWithURL(t)
 	os.MkdirAll(filepath.Dir(provider.Path()), 0o755)
@@ -242,6 +250,86 @@ func TestAdvisorCopilotGeminiGetsThinkingRoom(t *testing.T) {
 	}
 	if got := gjson.Get(u.advisor[0], "max_tokens").Int(); got != adviceMaxTokens+24000 {
 		t.Fatalf("advisor max_tokens %d, want %d: %s", got, adviceMaxTokens+24000, u.advisor[0])
+	}
+}
+
+// #8333: the advisor uses its model's configured Max output instead of a
+// fixed 4096 budget, and a max_tokens reply with no text is a normal,
+// well-formed advisor result rather than the catch-all unavailable error.
+func TestAdvisorUsesModelOutputLimitAndReturnsTruncation(t *testing.T) {
+	u := advisedSetup(t)
+	if err := provider.SetModelOutput("adv/adv-pro", 8192); err != nil {
+		t.Fatal(err)
+	}
+	if got := advisorMaxTokens("adv/adv-pro"); got != 8192 {
+		t.Fatalf("advisor limit %d, want 8192", got)
+	}
+	u.truncated = true
+	blocks := sendAdvised(t, New(), advisorTurn("v/glm-5.1", "adv/adv-pro"), false)
+	if got := blockTypes(blocks); got != "text,server_tool_use,advisor_tool_result,text" {
+		t.Fatalf("blocks %s: %v", got, blocks)
+	}
+	u.mu.Lock()
+	advisor := gjson.Parse(u.advisor[0])
+	u.mu.Unlock()
+	if got := advisor.Get("max_tokens").Int(); got != 8192 {
+		t.Fatalf("advisor max_tokens %d, want 8192: %s", got, advisor.Raw)
+	}
+	content, _ := blocks[2]["content"].(map[string]any)
+	if content["type"] != "advisor_result" || !strings.Contains(content["text"].(string), "truncated") {
+		t.Fatalf("truncated result %v", blocks[2])
+	}
+}
+
+// A group advisor reads the output limits of its actual members, not the
+// first member's id through Resolve. A max_tokens reply that spends the
+// budget on thinking is still returned to the executor as a normal,
+// explicitly truncated advisor result (#8333).
+func TestAdvisorGroupUsesMemberOutputLimitAndReturnsTruncation(t *testing.T) {
+	u, apiURL := advisedSetupWithURL(t)
+	if err := provider.SetModelOutput("adv/adv-pro", 8192); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Save(provider.Provider{
+		ID: "adv2", Name: "Adv 2", Key: "k", Chat: apiURL + "/v1", Models: []string{"adv-long"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModelOutput("adv2/adv-long", 16384); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{
+		ID:      "advisor",
+		Name:    "Advisor",
+		Members: []string{"adv/adv-pro", "adv2/adv-long"},
+		Routing: provider.Ordered,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := advisorMaxTokens("group/advisor"); got != 16384 {
+		t.Fatalf("group advisor limit %d, want 16384", got)
+	}
+	u.truncated = true
+	blocks := sendAdvised(t, New(), advisorTurn("v/glm-5.1", "group/advisor"), false)
+	if got := blockTypes(blocks); got != "text,server_tool_use,advisor_tool_result,text" {
+		t.Fatalf("blocks %s: %v", got, blocks)
+	}
+	u.mu.Lock()
+	asked := append([]string(nil), u.advisor...)
+	u.mu.Unlock()
+	if len(asked) != 2 {
+		t.Fatalf("%d group members asked, want both: %v", len(asked), asked)
+	}
+	first, second := gjson.Parse(asked[0]), gjson.Parse(asked[1])
+	if got := first.Get("max_tokens").Int(); got != 8192 || first.Get("model").String() != "adv-pro" {
+		t.Fatalf("first group member max_tokens %d model %q, want its own 8192: %s", got, first.Get("model").String(), first.Raw)
+	}
+	if got := second.Get("max_tokens").Int(); got != 16384 || second.Get("model").String() != "adv-long" {
+		t.Fatalf("second group member max_tokens %d model %q, want its own 16384: %s", got, second.Get("model").String(), second.Raw)
+	}
+	content, _ := blocks[2]["content"].(map[string]any)
+	if content["type"] != "advisor_result" || !strings.Contains(content["text"].(string), "truncated") {
+		t.Fatalf("truncated group result %v", blocks[2])
 	}
 }
 
