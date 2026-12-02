@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openLibTab } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/me";
@@ -77,16 +78,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#view-library .lib-row.lib-skill").first().waitFor();
         const tr = (words, vars) => page.evaluate(([w, v]) => w.map((x) => t(x, v)), [words, vars]);
 
-        const check = async (head, menu, vars) => {
+        const check = async (sel, menu, vars) => {
+          const head = page.locator(sel);
           // the bar: the order, Select and ⋯, none of the moved buttons
           assert.equal(await head.locator(MOVED).count(), 0, "a moved button is still on the bar");
           await head.locator(".lib-select").waitFor();
           const more = head.locator("button.lib-barmore");
           assert.equal(await more.getAttribute("aria-label"), (await tr(["More"]))[0]);
-          const tops = await head.locator(":scope > :not(.label):not(.grow)").evaluateAll((els) => els.filter((e) => e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().top)));
-          if (width >= 1180) assert.equal(new Set(tops).size, 1, "the bar is one line: " + tops);
-          const hb = await head.boundingBox(), mb = await more.boundingBox();
-          assert.ok(mb.x + mb.width <= hb.x + hb.width + 0.5, "⋯ is inside the heading");
+          // the bar's line and the ⋯ against the heading, read in one task of
+          // the page: opening MCP servers reads /api/library/native and draws
+          // the tab again on the reply (client.js loadNative), and a
+          // locator's boundingBox, evaluate or evaluateAll finds its node in
+          // one call and reads it in the next, so a redraw between the two
+          // reads a node that is gone
+          const at = await page.evaluate((sel) => {
+            const h = document.querySelector(sel), m = h.querySelector("button.lib-barmore");
+            const box = (e) => e.getBoundingClientRect();
+            return {
+              tops: [...h.querySelectorAll(":scope > :not(.label):not(.grow)")].filter((e) => e.offsetParent).map((e) => Math.round(box(e).top)),
+              head: { width: box(h).width, right: box(h).right }, more: { width: box(m).width, right: box(m).right },
+            };
+          }, sel);
+          if (width >= 1180) assert.equal(new Set(at.tops).size, 1, "the bar is one line: " + at.tops);
+          assert.ok(at.head.width > 0 && at.more.width > 0, "the heading and its ⋯ are drawn: " + JSON.stringify(at));
+          assert.ok(at.more.right <= at.head.right + 0.5, "⋯ is inside the heading");
 
           await more.click();
           const box = page.locator(".row-menu");
@@ -101,8 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           return more;
         };
 
-        const skills = page.locator("#view-library .lib-skillshead");
-        const more = await check(skills, SKILL_MENU, { n: 2 });
+        const more = await check("#view-library .lib-skillshead", SKILL_MENU, { n: 2 });
         // every skill has every agent: Turn all on is greyed, as its button was
         await more.click();
         await page.locator(".row-menu .rm-item.lib-check").waitFor();
@@ -121,10 +135,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posts, ["/api/library/skills/check"]);
 
         const mcp = (await tr(["MCP servers"]))[0];
-        await page.locator(":is(#view-library .lib-tabs .opt, .nav-s):visible", { hasText: mcp }).click(); // the tabs, or the side nav's at a wide window
+        await openLibTab(page, mcp); // the tabs, the side nav's at a wide window, or a phone's menu
         const servers = page.locator("#view-library .lib-serverhead");
         await servers.waitFor();
-        await check(servers, SERVER_MENU, {});
+        await check("#view-library .lib-serverhead", SERVER_MENU, {});
 
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways");
         assert.deepEqual(errors, []);

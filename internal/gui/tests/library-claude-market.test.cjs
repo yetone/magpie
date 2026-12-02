@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openLibTab } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/ada";
@@ -115,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/");
         await page.locator('button[data-view="library"]').click();
         const v = page.locator("#view-library");
-        await v.locator(".lib-tabs").getByText(w.tab, { exact: true }).click();
+        await openLibTab(page, w.tab);
 
         // nothing installed: the empty state, and the market under it
         await v.getByText(w.none, { exact: true }).waitFor();

@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openLibTab } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/aimer";
@@ -79,12 +80,12 @@ async function open(page, lang, st) {
   await page.route("**/*", server(lang, st));
   await page.goto("http://magpie.test/");
   await page.locator('button[data-view="library"]').click();
-  const tabs = page.locator(":is(#view-library .lib-tabs .opt, .nav-s):visible");
-  await tabs.first().waitFor();
+  // the tabs, the side nav's, or a phone's menu (phonetabs.js)
+  await page.locator(":is(#view-library .lib-tabs .opt, .nav-s, #view-library .sub-menu):visible").first().waitFor();
   await page.waitForFunction(() => !document.querySelector(".nav-sub .nav-s") || window.navSections);
   // by its name, not its place: the sidebar's list can be drawn after the
   // tabs are read, in its own order, and an index then names another tab
-  await tabs.filter({ hasText: /^billion-context$/ }).click();
+  await openLibTab(page, "billion-context");
   // the first page of a fresh WebKit loads every script cold: room for
   // that, not a bar on it
   await page.locator("#view-library .lib-bili-set").waitFor({ timeout: 30000 });

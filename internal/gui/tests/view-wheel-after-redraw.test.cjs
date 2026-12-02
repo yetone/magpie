@@ -119,17 +119,23 @@ const CASES = {
     await p.locator('#agents .row.agent[data-id="a1"] > .ag-exp').waitFor({ state: "detached" });
     await follows(p, view, "an agent closed");
   },
-  // Settings' tabs stay at the top as the page scrolls under them (narrow)
+  // Settings' head stays at the top as the page scrolls under it (narrow);
+  // at 420 in magpie web it holds the tabs' menu, not the tabs
+  // (phonetabs.js, efdc4c158), and a pick there draws the parts again
   async settings(p) {
     const view = p.locator("#view-settings");
     await p.goto("http://magpie.test/?view=settings");
-    await p.locator("#setTab-network").waitFor();
+    const menu = p.locator("#view-settings .sub-menu");
+    await menu.waitFor();
+    // General, picked by its words in the menu, not its place
+    const general = (await p.locator("#setTab-general").textContent()).trim();
     await tall(view);
     await rested(p, view);
     await view.evaluate((v) => { v.scrollTop = 300; });
     await rested(p, view);
     await p.waitForTimeout(1100);
-    await p.locator("#setTab-general").click();
+    await menu.click();
+    await p.locator(".sub-menu-pop .pm-item", { has: p.locator(".pm-name", { hasText: new RegExp(`^\\s*${general.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) }).click();
     await follows(p, view, "a Settings tab");
   },
 };

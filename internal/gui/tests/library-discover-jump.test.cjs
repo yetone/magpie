@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openLibTab } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/tester";
@@ -69,7 +70,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         for (const kind of ["skills", "mcp"]) {
           if (kind === "mcp") {
-            await view.page().locator(":is(.lib-tabs .opt, .nav-s):visible", { hasText: words[lang].tabs[1] }).click();
+            await openLibTab(view.page(), words[lang].tabs[1]); // the tabs, the side nav's, or a phone's menu
             await view.locator('.mk[data-market="mcp"] .mk-card').first().waitFor();
           }
           await t.test(`${kind}: the market is far down, and the button takes the reader there`, async () => {
@@ -104,7 +105,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
 
         await t.test("the Instructions tab has no Discover button", async () => {
-          await view.page().locator(":is(.lib-tabs .opt, .nav-s):visible", { hasText: words[lang].tabs[0] }).click();
+          await openLibTab(view.page(), words[lang].tabs[0]);
           await view.locator(".lib-body").first().waitFor();
           assert.equal(await head.locator(".lib-discover").count(), 0);
         });
