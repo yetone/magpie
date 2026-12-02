@@ -4028,6 +4028,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// a key's own account's access key (action accesskey): a
 			// blank Secret keeps the saved one for the same ID
 			AccessKeyID, Secret string
+			// Hours is how long a key turned off stays off, 0 for until
+			// it is turned on again (infiniter on Discord), as login/off
+			Hours float64
 		}
 		var added, had, removed int
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -4078,7 +4081,12 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// account's (key_access_key.go)
 			err = provider.SetKeyAccessKey(in.ID, in.Ref, in.AccessKeyID, in.Secret, in.Clear)
 		case "on", "off":
-			moved, err = agent.Reseat(func() error { return provider.SetKeyOn(in.ID, in.Ref, r.PathValue("action") == "on") })
+			moved, err = agent.Reseat(func() error {
+				if r.PathValue("action") == "off" && in.Hours > 0 {
+					return provider.SetKeyOffFor(in.ID, in.Ref, time.Now().Add(time.Duration(in.Hours*float64(time.Hour))))
+				}
+				return provider.SetKeyOn(in.ID, in.Ref, r.PathValue("action") == "on")
+			})
 		default:
 			http.NotFound(rw, r)
 			return

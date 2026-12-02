@@ -25,6 +25,10 @@ type KeyAccount struct {
 	Name string `json:"name,omitempty"`
 	Key  string `json:"key"`
 	Off  bool   `json:"off,omitempty"`
+	// OffUntil is when a key turned off for a while is used again by
+	// itself, RFC 3339 (key_off_until.go); "" for one off until turned on
+	// again. A string, as an account's is: one that doesn't read is due.
+	OffUntil string `json:"offUntil,omitempty"`
 	// Protocol, when set, is the only one the key works with: some relays
 	// give out one key for Anthropic and another for OpenAI. Empty is any.
 	Protocol Protocol `json:"protocol,omitempty"`
@@ -46,6 +50,9 @@ type KeyInfo struct {
 	Masked string `json:"masked"`
 	Active bool   `json:"active"` // the first, where requests go
 	On     bool   `json:"on"`     // in use: the first, or next in line
+	// OffUntil is when a key stopped for a while is used again by itself;
+	// nil while it is on, or off until turned on again
+	OffUntil *time.Time `json:"offUntil,omitempty"`
 
 	Protocol Protocol `json:"protocol,omitempty"` // the only one it works with
 	Weight   int      `json:"weight,omitempty"`   // its share when routing is Weighted
@@ -177,7 +184,7 @@ func (p Provider) KeyList() []KeyInfo {
 		out = append(out, KeyInfo{ID: keyID(p.Key), Name: p.KeyName, Masked: Mask(p.Key), Active: true, On: true, Protocol: p.KeyProtocol, Weight: p.KeyWeight, Plan: p.KeyPlan, BalanceAuth: p.keyBalanceAuthInfo(p.Key), AccessKey: p.keyAccessKeyInfo(p.Key)})
 	}
 	for _, k := range p.Keys {
-		out = append(out, KeyInfo{ID: keyID(k.Key), Name: k.Name, Masked: Mask(k.Key), On: !k.Off, Protocol: k.Protocol, Weight: k.Weight, Plan: k.Plan, BalanceAuth: p.keyBalanceAuthInfo(k.Key), AccessKey: p.keyAccessKeyInfo(k.Key)})
+		out = append(out, KeyInfo{ID: keyID(k.Key), Name: k.Name, Masked: Mask(k.Key), On: !k.Off, OffUntil: keyOffUntil(k), Protocol: k.Protocol, Weight: k.Weight, Plan: k.Plan, BalanceAuth: p.keyBalanceAuthInfo(k.Key), AccessKey: p.keyAccessKeyInfo(k.Key)})
 	}
 	return out
 }
@@ -597,8 +604,14 @@ func promote(p *Provider) (old KeyAccount, ok bool) {
 	return KeyAccount{}, false
 }
 
-// SetKeyOn turns a key on or off. The last key that's on stays on.
-func SetKeyOn(id, keyRef string, on bool) error {
+// SetKeyOn turns a key on or off. The last key that's on stays on. Either
+// way a time it was off until is gone: on is on, off is off until turned
+// on again (SetKeyOffFor).
+func SetKeyOn(id, keyRef string, on bool) error { return setKeyOn(id, keyRef, on, "") }
+
+// setKeyOn is SetKeyOn, the key turned off until the time until (RFC 3339)
+// when there is one.
+func setKeyOn(id, keyRef string, on bool, until string) error {
 	p, err := Find(id)
 	if err != nil {
 		return err
@@ -610,12 +623,16 @@ func SetKeyOn(id, keyRef string, on bool) error {
 	switch {
 	case i >= 0:
 		p.Keys[i].Off = !on
+		p.Keys[i].OffUntil = ""
+		if !on {
+			p.Keys[i].OffUntil = until
+		}
 	case !on:
 		old, ok := promote(p)
 		if !ok {
 			return errors.New("that's the only key in use; turn another on first")
 		}
-		old.Off = true
+		old.Off, old.OffUntil = true, until
 		p.Keys = append([]KeyAccount{old}, p.Keys...)
 	default:
 		return nil
