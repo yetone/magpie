@@ -166,8 +166,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(await speed("gpt-6.1-sol", L["Ultrafast"]), [L["Standard speed"], L["Fast"], L["Ultrafast"]]);
       assert.equal(await fast("gpt-6.1-sol").textContent(), L["Ultrafast"]);
       assert.equal(await fast("gpt-6.1-sol").getAttribute("class"), "rt-cond rt-fixed rt-fast on");
-      // a member whose account has no Ultrafast is offered two
-      assert.deepEqual(await speed("gpt-6.1-mini", L["Standard speed"]), [L["Standard speed"], L["Fast"]]);
+      // a member whose account has no Ultrafast is offered Fast, and its
+      // Ultrafast row is dimmed, not to pick (an X report read the reason
+      // on Fast's row as Fast turned away)
+      await fast("gpt-6.1-mini").click();
+      await option(L["Standard speed"]).waitFor();
+      assert.equal(await option(L["Ultrafast"]).getAttribute("aria-disabled"), "true");
+      assert.equal(await option(L["Fast"]).getAttribute("aria-disabled"), null);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.querySelector("#pop").hidden);
+      assert.deepEqual(await speed("gpt-6.1-mini", L["Standard speed"]), [L["Standard speed"], L["Fast"], L["Ultrafast"]]);
       assert.equal(await fast("gpt-6.1-mini").textContent(), L["Standard speed"]);
       await speed("gpt-6.1-mini", L["Fast"]);
       assert.equal(await fast("gpt-6.1-mini").textContent(), L["Fast"]);

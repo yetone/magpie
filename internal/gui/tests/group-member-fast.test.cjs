@@ -11,7 +11,12 @@
 // (ownFast, #1615) has the button too, off until picked, and its title says
 // fast is asked of the provider; one OpenAI offers Ultrafast on (ultraOK)
 // offers Ultrafast, and its title says that is asked for. A group's
-// card says "· Ultrafast" of a member sent so, not "· fast" (OoopsHh on X). In English and Chinese, Chromium and WebKit.
+// card says "· Ultrafast" of a member sent so, not "· fast" (OoopsHh on X).
+// A model no account offers Ultrafast on has Fast to pick all the same:
+// its Fast row says what Fast is, and Ultrafast's row, dimmed and not
+// pickable, says why it isn't there (an X report read the reason on
+// Fast's row as Fast turned away: "无法打开fast模式"). In every language,
+// Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -44,14 +49,23 @@ const groups = () => ({
 
 const words = {
   en: { edit: "Edit", save: "Save", fast: "Fast", std: "Standard speed", label: "gpt-6.1-sol · high reasoning · fast", ultraLabel: "gpt-6.2-sol · Ultrafast", codexLabel: "gpt-6-astra · Ultrafast", remove: "Remove",
-    ownOff: "Sent as the agent asks", noUltra: "No account here offers Ultrafast on this model",
+    ownOff: "Sent as the agent asks", noUltra: "No account here offers Ultrafast on this model", quick: "quicker, at a higher price",
     ownOn: 'Asked for OpenAI\'s fast mode (service_tier "priority") whatever the agent asks: quicker, at a higher price, where your provider serves it. One that turns it away is asked without it',
     ultra: "Ultrafast", ownUltra: 'Asked for service_tier "ultrafast" whatever the agent asks, where your provider serves it. One that turns it away is asked without it' },
   zh: { edit: "编辑", save: "保存", fast: "快速", std: "标准速度", label: "gpt-6.1-sol · high 推理强度 · 快速", ultraLabel: "gpt-6.2-sol · 极速", codexLabel: "gpt-6-astra · 极速", remove: "移除",
-    ownOff: "按 Agent 的请求发送", noUltra: "这里没有账号在这个模型上提供极速",
+    ownOff: "按 Agent 的请求发送", noUltra: "这里没有账号在这个模型上提供极速", quick: "更快，价格更高",
     ownOn: '无论代理怎么请求，都向服务商请求 OpenAI 的快速模式（service_tier "priority"）：服务商支持时更快，价格更高。服务商拒绝这个字段时，会去掉它再请求一次',
     ultra: "极速", ownUltra: '无论 Agent 要求什么，都向你的服务商请求极速（service_tier "ultrafast"），前提是它支持；不接受的会改为不带该字段重新请求' },
 };
+
+// the other languages' words, as the page has them
+const wordsIn = (page, lang) => words[lang] ? words[lang] : page.evaluate(([lang, en]) => {
+  const T = (k) => I18N[lang][k] || k;
+  const level = T("{level} reasoning").replace("{level}", "high");
+  return { edit: T("Edit"), save: T("Save"), fast: T("Fast"), std: T("Standard speed"), remove: T("Remove"),
+    label: `gpt-6.1-sol · ${level} · ${T("fast")}`, ultraLabel: `gpt-6.2-sol · ${T("Ultrafast")}`, codexLabel: `gpt-6-astra · ${T("Ultrafast")}`,
+    ownOff: T(en.ownOff), noUltra: T(en.noUltra), quick: T(en.quick), ownOn: T(en.ownOn), ultra: T("Ultrafast"), ownUltra: T(en.ownUltra) };
+}, [lang, words.en]);
 
 function serve(lang, posts) {
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/codex", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
@@ -81,8 +95,7 @@ function serve(lang, posts) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  for (const lang of ["en", "zh"]) {
-    const w = words[lang];
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     test(`${engine} ${lang}: a group's member is sent fast`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       const page = await (await browser.newContext({ viewport: { width: 1100, height: 1400 }, reducedMotion: "reduce" })).newPage();
@@ -101,6 +114,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=groups");
       const card = page.locator('.rt-group[data-id="sol"]');
       await card.waitFor();
+      const w = await wordsIn(page, lang);
       assert((await card.locator(".mem").textContent()).includes(w.label), "the card says the member is sent fast");
       const ultraCard = (await page.locator('.rt-group[data-id="astra"]').locator(".mem").textContent());
       assert(ultraCard.includes(w.ultraLabel), `the card says the member is sent Ultrafast: ${ultraCard}`);
@@ -141,11 +155,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForTimeout(200);
       const at = () => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e.id || e.className, e.scrollTop]).join(";") + "|" + Math.round(document.querySelector(".rt-gedit").getBoundingClientRect().top));
       const before = await at();
-      // no account offers Ultrafast on it: the menu has two, and says why
+      // no account offers Ultrafast on it: Fast is offered as Fast, and
+      // Ultrafast's own row, dimmed, says why it isn't
       await fast("claude-opus-5-5").click();
       await option(w.std).waitFor();
-      assert.deepEqual(await opts(), [w.std, w.fast]);
-      assert((await option(w.fast).textContent()).includes(w.noUltra), "Fast says why there is no Ultrafast");
+      assert.deepEqual(await opts(), [w.std, w.fast, w.ultra]);
+      const fastRow = await option(w.fast).textContent();
+      assert(fastRow.includes(w.quick) && !fastRow.includes(w.noUltra), `Fast's row reads as Fast offered: ${fastRow}`);
+      assert((await option(w.ultra).textContent()).includes(w.noUltra), "Ultrafast's row says why it isn't offered");
+      assert.equal(await option(w.ultra).getAttribute("aria-disabled"), "true");
+      assert.equal(await option(w.fast).getAttribute("aria-disabled"), null);
+      await option(w.ultra).click(); // not picked: the menu stays, Fast still to pick
+      assert.equal(await page.evaluate(() => document.querySelector("#pop").hidden), false);
+      assert.equal(await fast("claude-opus-5-5").textContent(), w.std);
       await option(w.fast).click();
       await page.waitForFunction(() => document.querySelector("#pop").hidden);
       assert.equal(await fast("claude-opus-5-5").textContent(), w.fast);
@@ -188,7 +210,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         "fast", "Fast", "Ultrafast", "Standard speed", "Sent in its vendor's fast mode, as the group says",
         "Sent Ultrafast where the account offers it, as the group says",
         "Sent in its vendor's fast mode whatever the agent asks: quicker, at a higher price",
-        "Sent at its vendor's usual speed", "as the agent asks", "No account here offers Ultrafast on this model",
+        "Sent at its vendor's usual speed", "as the agent asks", "No account here offers Ultrafast on this model", "quicker, at a higher price",
         "Asked for Ultrafast, sent fast (service tier {tier}): the account it went on has no Ultrafast on this model in its plan",
         'Asked for OpenAI\'s fast mode (service_tier "priority") whatever the agent asks: quicker, at a higher price, where your provider serves it. One that turns it away is asked without it',
         "Sent as the agent asks", "Sent Ultrafast where the account offers it, and fast where it doesn't, whatever the agent asks",
