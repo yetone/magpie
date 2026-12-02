@@ -856,6 +856,7 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-pool .ctl { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 6px 8px; min-width: 0; max-width: 100%; }
 .rt-pool .segs { max-width: 100%; flex-wrap: wrap; }
 .rt-pool .lab { display: contents; }
+.rt-pool .hint-row { min-width: 0; max-width: 100%; }
 .rt-pool .lab small { font-size: 11px; color: var(--muted); }
 /* narrow, a row keeps only its routing, which switches from here */
 @media (max-width: 560px) { body:not(.web) .rt-group .tags > :not(.rt-groute) { display: none; } }
