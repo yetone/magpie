@@ -44,7 +44,7 @@ func TestModelsOffRule(t *testing.T) {
 		// named for Opus, bound to nothing: the name says nothing
 		{"a window named for a model, not bound to it", []QuotaWindow{{Name: "7 days Opus"}}, 0, nil, false},
 	} {
-		got := modelsOff(c.ws, c.ws[c.at], all, func(m string) bool { return slices.Contains(c.serves, m) })
+		got := modelsOff(c.ws, c.ws[c.at], all, func(m string) bool { return slices.Contains(c.serves, m) }, localIDs{})
 		if got != c.off {
 			t.Errorf("%s: off %v, want %v", c.why, got, c.off)
 		}
@@ -166,5 +166,56 @@ func TestWithModelsOffKeepsTheProvider(t *testing.T) {
 		if off(q) != 0 {
 			t.Fatalf("the cached cards were written: %s %q", q.Provider, q.User)
 		}
+	}
+}
+
+// Axel Burks on Discord: a model listed by an id of the user's
+// (SetModelID: the plugin's openrouter-4o listed as claude-opus-5.5) is
+// checked on an account whose week the plugin binds to its own ids. The
+// week counts it, so it stays on that account's card; read by the listed
+// id alone it counted only openrouter-max, unchecked, and went. A quota
+// group picked from the list binds the listed id, and holds as before.
+func TestModelsOffReadsAModelByItsOwnID(t *testing.T) {
+	foldHome(t)
+	relay := Provider{ID: "relay", Name: "Relay", Key: "k1", KeyName: "one", Chat: "https://relay.example.com/v1",
+		Models: []string{"openrouter-4o", "openrouter-mini", "openrouter-max"},
+		Keys:   []KeyAccount{{Name: "two", Key: "k2"}},
+		AccountModels: map[string][]string{
+			keyID("k1"): {"openrouter-4o"},
+			keyID("k2"): {"openrouter-mini"},
+		}}
+	saveAll(t, relay)
+	if _, _, err := SetModelID("relay/openrouter-4o", "claude-opus-5.5"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Find("relay"); err != nil || !slices.Contains(p.AccountModels[keyID("k1")], "claude-opus-5.5") {
+		t.Fatalf("key one's list after SetModelID: %v (%v)", p.AccountModels, err)
+	}
+	windows := func() []QuotaWindow {
+		week := QuotaWindow{Name: "Week"}
+		week.matches, week.models, week.notModels = windowMatches([]string{"openrouter-4o", "openrouter-max"}, nil)
+		// a quota group's, as quotaGroupWindow binds it
+		g := QuotaWindow{Name: "Opus"}
+		g.matches, g.models, g.notModels = windowMatches([]string{"claude-opus-5.5"}, nil)
+		return []QuotaWindow{{Name: "5 hours"}, week, g}
+	}
+	qs := []SubscriptionQuota{
+		{Provider: "relay", User: "one", Windows: windows()},
+		{Provider: "relay", User: "two", Windows: windows()},
+	}
+	out := WithModelsOff(qs)
+	for i, want := range [][]string{nil, {"Week", "Opus"}} {
+		var got []string
+		for _, w := range out[i].Windows {
+			if w.ModelsOff {
+				got = append(got, w.Name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("key %q: off %v, want %v", out[i].User, got, want)
+		}
+	}
+	if ws := ModelsShown(qs)[0].Windows; len(ws) != 3 {
+		t.Errorf("the menu bar's card of key one: %+v, want 5 hours, Week and Opus", ws)
 	}
 }

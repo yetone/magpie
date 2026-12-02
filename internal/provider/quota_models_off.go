@@ -38,9 +38,10 @@ func WithModelsOff(qs []SubscriptionQuota) []SubscriptionQuota {
 		if !ok {
 			continue
 		}
+		ids := p.ids()
 		var ws []QuotaWindow
 		for j, w := range q.Windows {
-			if modelsOff(q.Windows, w, all, serves) {
+			if modelsOff(q.Windows, w, all, serves, ids) {
 				if ws == nil {
 					ws = slices.Clone(q.Windows)
 				}
@@ -118,14 +119,16 @@ func modelScoped(w QuotaWindow) bool {
 // none of all (a link to models the provider doesn't list, a pool with no
 // members known) isn't: what it counts isn't known, so it stays. The
 // window's own binding (CountsIn, as routing reads it) decides, never its
-// name.
-func modelsOff(ws []QuotaWindow, w QuotaWindow, all []string, serves func(string) bool) bool {
+// name, and by either id of a model the user lists by an id of their own
+// (ids, SetModelID): a plugin's window names the vendor's id, a quota
+// group's the one the model is listed by (countsAs).
+func modelsOff(ws []QuotaWindow, w QuotaWindow, all []string, serves func(string) bool, ids localIDs) bool {
 	if !modelScoped(w) {
 		return false
 	}
 	bound := false
 	for _, m := range all {
-		if !w.CountsIn(ws, m) {
+		if !w.countsAs(ws, m, ids) {
 			continue
 		}
 		if serves(m) {
@@ -134,6 +137,25 @@ func modelsOff(ws []QuotaWindow, w QuotaWindow, all []string, serves func(string
 		bound = true
 	}
 	return bound
+}
+
+// countsAs is CountsIn for model, one of a provider's models as it lists
+// them, whose ids the user may have given (ids): a window counts it when
+// it counts the model by the id it is listed by or by the vendor's own
+// (OwnModelID). Axel Burks on Discord: a plugin's model listed as
+// claude-opus-5.5, its week bound to the plugin's own id; read by the
+// listed id alone, the week counted only the models still listed by the
+// plugin's ids, all of them unchecked, and went from the Overview while
+// claude-opus-5.5 was checked.
+func (w QuotaWindow) countsAs(ws []QuotaWindow, model string, ids localIDs) bool {
+	if w.CountsIn(ws, model) {
+		return true
+	}
+	if own := ids.ownOf(model); own != model && w.CountsIn(ws, own) {
+		return true
+	}
+	local, ok := ids.local[model]
+	return ok && w.CountsIn(ws, local)
 }
 
 // cardModels are the models of q's account, p's: every one the provider
