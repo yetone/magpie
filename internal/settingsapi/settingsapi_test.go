@@ -339,6 +339,26 @@ func TestReplyModelSaves(t *testing.T) {
 	})
 }
 
+// Concise output is drawn by the gateway's settings script, not the core
+// page. A save from a page or script that doesn't send the switch leaves it
+// as it is rather than resetting it to off (#8530).
+func TestConciseOutputSurvivesASaveThatDoesNotSendIt(t *testing.T) {
+	home(t)
+	videoModel(t)
+	cur := settings.Load()
+	cur.ConciseOutput = true
+	if err := settings.Save(cur); err != nil {
+		t.Fatal(err)
+	}
+	in, _, err := Apply([]byte(`{"theme":"light"}`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.ConciseOutput || !settings.Load().ConciseOutput {
+		t.Error("a theme save reset conciseOutput to off")
+	}
+}
+
 // Put agents back when quitting: a save from a page that doesn't send
 // restoreOnQuit (the tray panel, or a page from before it) keeps it, and
 // one that sends it false turns it off.

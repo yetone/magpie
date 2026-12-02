@@ -3,30 +3,35 @@ package gateway
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
-// A model's own system prompt (liucl on X): the text the user gave one
-// model in its Model settings (provider.ModelSystemPrompt) is added to
-// every request for that model, whichever agent sends it, on every route
-// that asks it (chat on each API, count_tokens), a signed-in account's and
-// a plugin's included: it is added in the agent's own API before the
+const conciseOutputPrompt = "When you give the final answer, be concise: lead with the result and omit greetings, restatement of the request, process narration, and repeated summaries. Keep all code, commands, paths, URLs, numbers, caveats, assumptions, and necessary steps complete."
+
+// System prompts magpie appends: the text the user gave one model in its
+// Model settings (provider.ModelSystemPrompt, liucl on X), then the global
+// final-answer rule when ConciseOutput is on (#8530). They go to every
+// request for that model, whichever agent sends it, on every route that
+// asks it (chat on each API, count_tokens), a signed-in account's and a
+// plugin's included: they are added in the agent's own API before the
 // request is translated or handed to a plugin's fetch.
 //
-// It is only ever added after what the agent says, never in its place and
+// They are only ever added after what the agent says, never in its place and
 // never before it, so an identity the agent's prompt starts with (Claude
 // Code's) stays first and Codex's base_instructions are never changed:
 //   - Anthropic: a text block after the last of system's blocks, or a
 //     paragraph after a system that is one string; a request with none
-//     gets it as its system.
+//     gets the combined text as its system.
 //   - Chat: a paragraph at the end of the last of the system (or
 //     developer) messages the conversation starts with; a conversation
 //     starting with none gets a system message of its own first.
-//   - Responses: instructions are never changed; a developer message of
-//     its own goes after the system and developer items input starts
+//   - Responses: instructions are never changed; one developer message
+//     containing them goes after the system and developer items input starts
 //     with (first when there are none), the same place every turn, so the
 //     prefix before it stays cached. A turn that goes on from a stored
 //     response (previous_response_id still set) is left as it is: its
@@ -35,16 +40,42 @@ import (
 //   - Gemini: a part after systemInstruction's, or a systemInstruction of
 //     its own.
 //
-// Prepending is not offered. A model with no prompt of its own is sent the
-// body byte for byte as the agent wrote it. magpie's own asks (titles, the
-// router's classifier, search and vision stand-ins) go without it: their
+// Prepending is not offered. A request with neither prompt is sent the body
+// byte for byte as the agent wrote it. magpie's own asks (titles, the
+// router's classifier, search and vision stand-ins) go without them: their
 // replies are magpie's to read, in a shape the text could break.
 func withModelSystem(r *http.Request, p provider.Provider, model string, from provider.Protocol, body []byte) []byte {
-	text := provider.ModelSystemPrompt(p.ID, model)
-	if text == "" || magpiesOwnAsk(r) {
+	if magpiesOwnAsk(r) {
 		return body
 	}
-	return addSystem(from, body, text)
+	var prompts []string
+	if own := provider.ModelSystemPrompt(p.ID, model); own != "" {
+		prompts = append(prompts, own)
+	}
+	if settings.Shared().ConciseOutput && !hasCallerVerbosity(from, body) {
+		prompts = append(prompts, conciseOutputPrompt)
+	}
+	if len(prompts) == 0 {
+		return body
+	}
+	return addSystem(from, body, strings.Join(prompts, "\n\n"))
+}
+
+// hasCallerVerbosity is whether the client asked for an output verbosity in
+// its own API. That is the caller's final-answer instruction, so the global
+// concise rule yields to it; a model's user-written system prompt is still
+// added by withModelSystem.
+func hasCallerVerbosity(from provider.Protocol, body []byte) bool {
+	var value gjson.Result
+	switch from {
+	case provider.Chat:
+		value = topGet(body, "verbosity")
+	case provider.Responses:
+		value = gjson.GetBytes(body, "text.verbosity")
+	default:
+		return false
+	}
+	return value.Type == gjson.String && strings.TrimSpace(value.String()) != ""
 }
 
 // magpiesOwnAsk says r is a request magpie makes of a model for itself.

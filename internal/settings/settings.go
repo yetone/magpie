@@ -593,6 +593,13 @@ type Settings struct {
 	// replyNamingOf). A request's X-Magpie-Response-Model says it for
 	// that request alone. "asked" is read as "".
 	ReplyModel string `json:"replyModel,omitempty"`
+	// ConciseOutput asks every model to compress only its final answer:
+	// the fixed rule says to lead with the result and omit greetings,
+	// restatement, process narration and repeated summaries while keeping
+	// code, commands, paths, URLs, numbers, caveats, assumptions and
+	// necessary steps complete. It does not change the model, route,
+	// reasoning or provider parameters.
+	ConciseOutput bool `json:"conciseOutput,omitempty"`
 	// MemberModel is ReplyModel "member" as a magpie before ReplyModel
 	// kept it: read as that when ReplyModel isn't set, and written beside
 	// it for such a magpie (normal).

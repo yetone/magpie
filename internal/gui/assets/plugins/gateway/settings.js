@@ -5,6 +5,21 @@
 // Run after app.js, whose helpers it shares (el, segs, input, api,
 // writingPrefs), and before start.js draws Settings.
 
+// Settings › Models › Replies' Concise output (#8530): only the final answer
+// is asked to be shorter; model, route, reasoning and provider parameters
+// stay as the agent and user set them. The core Settings page draws the row
+// before ours, and app.js calls this wrapper after each redraw.
+const renderRepliesWithoutConcise = renderReplies;
+renderReplies = function (s, keep) {
+  renderRepliesWithoutConcise(s, keep);
+  const after = $("#replyModelRow");
+  if (!after) return;
+  after.after(segRow("conciseOutputRow", t("Concise output"),
+    t("Ask for a shorter final answer without changing the model, route, reasoning or provider settings"),
+    [["off", t("Off")], ["on", t("On")]], s.conciseOutput ? "on" : "off",
+    (v) => savePrefs({ ...keep, conciseOutput: v === "on" })));
+};
+
 // renderPort: the gateway's address on this computer (Magic_zero on Discord:
 // 3425 taken by another program, or one easier to tell apart). Only its
 // port, 1024 up, is typed here; magpie moves its gateway there and every

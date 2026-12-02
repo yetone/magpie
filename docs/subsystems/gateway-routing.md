@@ -4577,14 +4577,29 @@ text already masked.
 ## A model's own system prompt
 
 The system prompt the user gave one model (`provider.ModelSystemPrompt`,
-liucl on X) is added to every request for that model, after the agent's own
-(`withModelSystem` in
-[`model_system.go`](../../internal/gateway/model_system.go)). It is added
+liucl on X) and the Concise output rule (`settings.ConciseOutput`, #8530)
+are added to requests after the agent's own (`withModelSystem` in
+[`model_system.go`](../../internal/gateway/model_system.go)). They are added
 in the agent's protocol in `serve`'s candidate loop, after `triedOn` and
 before any translation or a plugin's fetch, so chat, Messages, Responses,
-Gemini and a plugin's model all get it once, on the candidate that serves
-it: a fallback to another model gets that model's own, or none.
-`count_tokens` adds it too (`countOn`), so the count is of what is sent.
+Gemini and a plugin's model all get them once, on the candidate that serves
+it: a fallback to another model gets that model's own prompt, or none, and
+the rule when it is on.
+`count_tokens` adds them too (`countOn`), so the count is of what is sent.
+
+Concise output (Settings, Models, Replies; `conciseOutput` in the settings
+API) is off by default. When it is on, one fixed rule for the final answer
+goes after the model's own prompt: lead with the result, leave out
+greetings, restating the request, narrating the process and repeated
+summaries, and keep code, commands, paths, URLs, numbers, caveats and
+needed steps whole. It changes no model, route, reasoning setting, output
+limit or other parameter. A caller that set a verbosity itself (Chat
+`verbosity`, Responses `text.verbosity`) has chosen its answer's length, so
+the rule is left out for it; the model's own prompt still goes.
+`TestConciseOutputAfterTheAgentsPrompt`,
+`TestConciseOutputKeepsModelAndReasoning`,
+`TestConciseOutputYieldsToCallerVerbosity` in
+[`concise_output_test.go`](../../internal/gateway/concise_output_test.go).
 
 It is only ever appended. Codex's `base_instructions`, Claude Code's
 identity block and any agent's own prompt stay first and unchanged:
@@ -4626,8 +4641,8 @@ go test -tags nogui ./internal/gateway ./internal/gui -run 'TestBare(ModelIDs|ID
 node --test internal/gui/tests/bare-ids.test.cjs
 go test -tags nogui ./internal/gateway -run 'TestTextWritten|TestGLMTextCall|TestPluginTextWrittenCall|TestQuietWholeReplyStreamed|TestDSMLAlma'
 go test -tags nogui ./internal/gateway -run 'TestAutoMode|TestClaudeBridgeSafeguard|TestSafeguardsRefused'
-go test -tags nogui ./internal/gateway ./internal/gui -run 'TestModelSystem|TestProviderSaveModelPrefs'
-node --test internal/gui/tests/model-system-prompt.test.cjs
+go test -tags nogui ./internal/gateway ./internal/gui -run 'TestModelSystem|TestConciseOutput|TestProviderSaveModelPrefs'
+node --test internal/gui/tests/model-system-prompt.test.cjs internal/gui/tests/concise-output-setting.test.cjs
 go test -tags nogui ./internal/gateway -run 'TestCreditsExhaustedIsOutOfCredit|TestOutOfCreditLeavesFreeModels'
 go test -tags nogui ./internal/gateway ./internal/usage -run 'TestRetriedRequestCountsOnce|TestRequestsCountedOnceWithTheirRetries'
 go test -tags nogui ./internal/gateway -run 'TestRemoteMagpie|TestRedactedKinds|TestKeyLimitTellsOnlyTheCaller'
