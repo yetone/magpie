@@ -423,6 +423,12 @@ func TestDimNotReadUnlessAllowed(t *testing.T) {
 func TestDimBusyKeepsLastRead(t *testing.T) {
 	setup(t)
 	_, w := dimFixture(t, "delete")
+	closeReaders := func() {
+		mu.Lock()
+		closeDBs()
+		mu.Unlock()
+	}
+	t.Cleanup(closeReaders)
 	first := List(0)
 	a := dimListed(t, first, dimShop)
 	var shop file
@@ -478,6 +484,10 @@ func TestDimBusyKeepsLastRead(t *testing.T) {
 	// the file gone: no sessions, and no listing kept for it
 	conn.Close()
 	w.db.Close()
+	// dimFiles and parseDim are reads too. This test calls them directly,
+	// without List or Stats' useDBs scope, so give their handles back before
+	// Windows removes the database.
+	closeReaders()
 	home, _ := os.UserHomeDir()
 	if err := os.RemoveAll(filepath.Join(home, ".dimcode-alpha")); err != nil {
 		t.Fatal(err)
