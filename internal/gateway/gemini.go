@@ -926,8 +926,8 @@ func grounding(parts []Part) map[string]any {
 	return g
 }
 
-// geminiModels is GET /v1beta/models: the catalog in Google's shape.
-func geminiModel(id, name string) map[string]any {
-	return map[string]any{"name": "models/" + id, "displayName": name, "description": name + " via magpie",
+// geminiModel is a model of GET /v1beta/models, in Google's shape.
+func geminiModel(id, name, description string) map[string]any {
+	return map[string]any{"name": "models/" + id, "displayName": name, "description": description,
 		"supportedGenerationMethods": []string{"generateContent", "streamGenerateContent", "countTokens"}}
 }

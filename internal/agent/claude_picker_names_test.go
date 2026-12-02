@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,7 +19,9 @@ import (
 // modelPicker labelled every model by its name alone. Each row is now
 // labelled as every agent's list names the model (provider.Labels), and
 // written again when the setting changes; a description that would repeat
-// the provider the label says is left "via magpie".
+// the provider the label says is left "via magpie". Under Model IDs as
+// names (#8645) each row is its id, "relay/glm-4.6", which says the
+// provider too.
 func TestClaudePickerFollowsSuffixMode(t *testing.T) {
 	home := syncHome(t)
 	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"glm-4.6", "glm-5"}}); err != nil {
@@ -60,6 +63,7 @@ func TestClaudePickerFollowsSuffixMode(t *testing.T) {
 		{provider.SuffixOn, "GLM-4.6 · Relay", "My GLM · Relay", "Mix · routing group", "via magpie", "via magpie"},
 		{provider.SuffixOwn, "GLM-4.6 · Relay", "My GLM", "Mix", "via magpie", "routing group · via magpie"},
 		{provider.SuffixOff, "GLM-4.6", "My GLM", "Mix", "Relay · via magpie", "routing group · via magpie"},
+		{provider.SuffixID, "relay/glm-4.6", "My GLM", "group/mix", "via magpie", "routing group · via magpie"},
 		{provider.SuffixOn, "GLM-4.6 · Relay", "My GLM · Relay", "Mix · routing group", "via magpie", "via magpie"},
 	} {
 		if err := provider.SetSuffixMode(c.mode); err != nil {
@@ -91,7 +95,10 @@ func TestClaudePickerFollowsSuffixMode(t *testing.T) {
 // its account and not its provider once the label was left plain (Off, or
 // a name the user gave), so two subscriptions' models were told apart only
 // by remembering whose email is whose. The provider is in every row: in
-// the label by default, before the account in the description otherwise.
+// the label by default, in the description otherwise. The account isn't
+// (#8645, imty42: "ChatGPT · user@example.com · via magpie" beside
+// "codex/gpt-6.2-sol"): it is said only where two rows read alike
+// (TestPickerNote), and every row of one subscription said the same email.
 func TestClaudePickerSubscriptionSaysItsProvider(t *testing.T) {
 	home := syncHome(t)
 	claims := func(m map[string]any) string {
@@ -116,8 +123,9 @@ func TestClaudePickerSubscriptionSaysItsProvider(t *testing.T) {
 	catalog.Changed = SyncCatalog
 	t.Cleanup(func() { catalog.Changed = nil })
 	for _, c := range []struct{ mode, label, note string }{
-		{provider.SuffixOn, "GPT-5.5 · ChatGPT", "me@example.com · via magpie"},
-		{provider.SuffixOff, "GPT-5.5", "ChatGPT · me@example.com · via magpie"},
+		{provider.SuffixOn, "GPT-5.5 · ChatGPT", "via magpie"},
+		{provider.SuffixOff, "GPT-5.5", "ChatGPT · via magpie"},
+		{provider.SuffixID, "codex/gpt-5.5", "via magpie"},
 	} {
 		if err := provider.SetSuffixMode(c.mode); err != nil {
 			t.Fatal(err)
@@ -140,6 +148,44 @@ func TestClaudePickerSubscriptionSaysItsProvider(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("%s: no codex/gpt-5.5 row: %+v", c.mode, p.Options)
+		}
+	}
+}
+
+// #8645 (imty42): a row's description says what its label doesn't, and
+// "via magpie", which is how magpie knows the rows it wrote. An account
+// is said only where another row reads the same.
+func TestPickerNote(t *testing.T) {
+	key := Option{Ref: "relay/glm-5", Group: "Relay", Note: "Relay · via magpie"}
+	sub := Option{Ref: "codex/gpt-5.5", Group: "ChatGPT", Note: "me@example.com · via magpie"}
+	grp := Option{Ref: "group/mix", Group: RoutingGroups, Note: "routing group · via magpie"}
+	for _, c := range []struct {
+		o     Option
+		label string
+		alike bool
+		want  string
+	}{
+		{key, "GLM-5 · Relay", false, "via magpie"},
+		{key, "GLM-5 · Relay › OpenRouter", false, "via magpie"},
+		{key, "GLM-5", false, "Relay · via magpie"},
+		{key, "relay/glm-5", false, "via magpie"},
+		{key, "relayer/glm-5", false, "Relay · via magpie"},
+		{key, "GLM-5", true, "Relay · via magpie"},
+		{sub, "GPT-5.5 · ChatGPT", false, "via magpie"},
+		{sub, "GPT-5.5", false, "ChatGPT · via magpie"},
+		{sub, "codex/gpt-5.5", false, "via magpie"},
+		{sub, "GPT-5.5 · ChatGPT", true, "me@example.com · via magpie"},
+		{sub, "GPT-5.5", true, "ChatGPT · me@example.com · via magpie"},
+		{grp, "Mix · routing group", false, "via magpie"},
+		{grp, "Mix", false, "routing group · via magpie"},
+		{grp, "group/mix", false, "routing group · via magpie"},
+		{Option{Ref: "x/y", Group: "X", Note: "the user's own"}, "Y", false, "the user's own"},
+	} {
+		if got := pickerNote(c.o, c.label, c.alike); got != c.want {
+			t.Errorf("%q (alike %v) of %+v: %q, want %q", c.label, c.alike, c.o, got, c.want)
+		}
+		if got := pickerNote(c.o, c.label, c.alike); c.o.Note != "the user's own" && !strings.HasSuffix(got, " · via magpie") && got != "via magpie" {
+			t.Errorf("%q: %q is not marked magpie's", c.label, got)
 		}
 	}
 }

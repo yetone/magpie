@@ -2929,7 +2929,9 @@ func (s *Server) geminiCount(w http.ResponseWriter, model string, body []byte) {
 func (s *Server) geminiModels(w http.ResponseWriter, r *http.Request) {
 	models := []map[string]any{}
 	for _, e := range catalogFor(r) {
-		models = append(models, geminiModel(e.ID, e.Name))
+		// its description what its name doesn't say (#8645), not the
+		// name again
+		models = append(models, geminiModel(e.ID, e.Name, provider.ViaNote(e, e.Name)))
 	}
 	writeJSON(w, 200, map[string]any{"models": models})
 }

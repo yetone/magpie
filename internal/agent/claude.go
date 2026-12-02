@@ -1302,31 +1302,23 @@ func claudeIn(at place) *Agent {
 		// each row's label is the model's name as every agent's list calls
 		// it, by the Provider in model names setting (provider.Labels): the
 		// picker took the name alone, so none of the setting's three ways
-		// changed /model (love1sbug on X). A description that would say the
-		// provider the label already says is left "via magpie".
+		// changed /model (love1sbug on X). Its description is what the
+		// label doesn't say (pickerNote).
 		labels := listLabels("claude")
 		rows := []any{}
+		via := viaMagpieShared(at.list("claude"), "")
+		alike := map[string]int{}
+		for _, o := range via {
+			alike[cmp.Or(labels[o.Ref], o.Label, o.Value)]++
+		}
 		// named is the label and description of o's row
 		named := func(o Option) (label, note string) {
-			label, note = cmp.Or(labels[o.Ref], o.Label, o.Value), o.Note
-			// a subscription's note is its account alone, so a label left
-			// without its provider (Off, or a name the user gave) named
-			// neither in /model; the provider goes before the account then,
-			// as an API key's note says it (#1136, cjyrainbow)
-			if by, ok := strings.CutSuffix(note, " · via magpie"); ok {
-				switch {
-				case label != o.Label && strings.HasSuffix(label, " · "+by):
-					note = "via magpie"
-				case o.Group != "" && o.Group != RoutingGroups && by != o.Group && !strings.HasSuffix(label, " · "+o.Group):
-					note = o.Group + " · " + note
-				}
-			}
-			return label, note
+			label = cmp.Or(labels[o.Ref], o.Label, o.Value)
+			return label, pickerNote(o, label, alike[label] > 1)
 		}
 		sameAs := func(v string, o Option) bool {
 			return claudeSameModel(v, o.Value) || claudeSameModel(v, spell(o.Value))
 		}
-		via := viaMagpieShared(at.list("claude"), "")
 		for _, o := range via {
 			if slices.ContainsFunc(onTier, func(v string) bool { return sameAs(v, o) }) {
 				continue
@@ -1337,7 +1329,7 @@ func claudeIn(at place) *Agent {
 		// a tier's row is named as its model's would be, with the tier
 		for _, t := range tierWords {
 			v := env(tierEnv(t))
-			label, note := v, "via magpie"
+			label, note := v, provider.ViaMagpie
 			if i := slices.IndexFunc(via, func(o Option) bool { return sameAs(v, o) }); i >= 0 {
 				label, note = named(via[i])
 			}

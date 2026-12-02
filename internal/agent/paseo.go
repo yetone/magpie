@@ -28,7 +28,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-const paseoMark = "via magpie"
+const paseoMark = provider.ViaMagpie
 
 // paseoModels are magpie's models as Paseo's additionalModels entries.
 func paseoModels() []map[string]any {
@@ -36,18 +36,27 @@ func paseoModels() []map[string]any {
 	labels := listLabels("paseo")
 	rows := []map[string]any{}
 	seen := map[string]bool{}
-	for _, o := range viaMagpie("paseo", "") {
+	via := viaMagpieShared("paseo", "")
+	alike := map[string]int{}
+	for _, o := range via {
+		alike[cmp.Or(labels[o.Ref], o.Label, o.Value)]++
+	}
+	for _, o := range via {
 		id := provider.ClaudeSpelled(mark1M(o.Value))
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
-		note := strings.TrimSuffix(o.Note, " · "+paseoMark)
-		desc := paseoMark
-		if note != "" && note != paseoMark {
-			desc = note + " · " + paseoMark
+		// what the label doesn't say, as Claude Code's /model (#8645)
+		label := cmp.Or(labels[o.Ref], o.Label, o.Value)
+		desc := pickerNote(o, label, alike[label] > 1)
+		if !paseoOurs(map[string]any{"description": desc}) {
+			desc = cmp.Or(desc, paseoMark)
+			if desc != paseoMark {
+				desc += " · " + paseoMark
+			}
 		}
-		rows = append(rows, map[string]any{"id": id, "label": cmp.Or(labels[o.Ref], o.Label, o.Value), "description": desc})
+		rows = append(rows, map[string]any{"id": id, "label": label, "description": desc})
 	}
 	return rows
 }

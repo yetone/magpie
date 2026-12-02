@@ -187,6 +187,31 @@ func buildVia(agent, prefix string) []Option {
 	return append(groups, out...)
 }
 
+// pickerNote is the description an agent's model list gives o, one of
+// magpie's, beside label (#8645, imty42): its provider (or "routing
+// group") unless the label says it, then "via magpie". A subscription's
+// account goes after the provider only when another row has the same
+// label: it tells two subscriptions of one vendor apart (#1136,
+// cjyrainbow), and otherwise every row of the subscription said the
+// user's email again, in a file of the agent's, while what it says (the
+// account tried first) changes as magpie rotates. magpie's own picker
+// still says it (Option.Note).
+func pickerNote(o Option, label string, alike bool) string {
+	by, ok := strings.CutSuffix(o.Note, " · "+provider.ViaMagpie)
+	if !ok {
+		return o.Note
+	}
+	if o.Group == "" || o.Group == RoutingGroups {
+		return provider.ViaNoteOf(label, "", by)
+	}
+	id, _, _ := strings.Cut(o.Ref, "/")
+	acct := ""
+	if alike && by != o.Group {
+		acct = by
+	}
+	return provider.ViaNoteOf(label, id, o.Group, acct)
+}
+
 // listLabels are the names the agent's own list calls the catalog's models
 // by, by id: provider.Labels, which follows the Provider in model names
 // setting, where an Option's Label is the name alone for magpie's picker.
