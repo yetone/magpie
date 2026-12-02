@@ -53,6 +53,9 @@ var Vars = []string{
 	"PRIME_AGENT_CODING_AGENT_DIR",
 	// mu's agent folder (agentDirFor in kyrn/bin/mu.mjs), KYRN_ its old name
 	"MU_AGENT_DIR", "KYRN_AGENT_DIR", "MU_CODING_AGENT_DIR", "KYRN_CODING_AGENT_DIR",
+	// the folder Feynman's .feynman goes in (getFeynmanHome in
+	// src/config/paths.ts)
+	"FEYNMAN_HOME",
 	// StepCode: config root resolution and folder overrides, and the folder
 	// it keeps its sessions in instead
 	"STEP_CODING_AGENT_DIR", "STEPCODE_CONFIG_DIR", "STEP_CODING_AGENT_SESSION_DIR",

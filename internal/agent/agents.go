@@ -383,6 +383,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		omo(home),
 		primeAgent(home),
 		mu(home),
+		feynman(home),
 		goose(home, cfg),
 		cursor(home),
 		cursorLocal(),
@@ -987,8 +988,11 @@ func objectPairs(raw []byte) orderedJSON {
 //     the same folder through a host of its own (desktop/scripts/kyrn,
 //     qybaihe/mu b71cd18) that magpie hasn't tried with Gemini's API, so
 //     it goes the way Pi's folder does.
+//   - Feynman (feynman.go) runs its bundled Pi 1.7.0 on its own folder,
+//     with extensions of its own (Pi packages it installs) that magpie
+//     hasn't tried with Gemini's API, so it goes the way Pi's folder does.
 func piAsked(agentID string, m catalog.Model) catalog.Model {
-	if agentID == "stepcode" || agentID == "pi" || agentID == "mu" {
+	if agentID == "stepcode" || agentID == "pi" || agentID == "mu" || agentID == "feynman" {
 		m.APIs = slices.DeleteFunc(slices.Clone(m.APIs), func(a string) bool { return a == string(provider.Gemini) })
 	}
 	return m

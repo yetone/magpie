@@ -262,6 +262,10 @@ var cliSpecs = map[string]cliSpec{
 		self: func(bin, real string) []string { return []string{bin, "update"} }},
 	// mu-agent from npm: its own `mu update` updates Pi packages, not mu
 	"mu": {npm: []string{"mu-agent"}},
+	// @companion-ai/feynman from npm: its own `feynman update` updates its
+	// Pi packages, not Feynman (src/cli.ts), and points to npm or its
+	// installer for that
+	"feynman": {npm: []string{"@companion-ai/feynman"}},
 }
 
 // updater is how an installed CLI is brought up to date.
