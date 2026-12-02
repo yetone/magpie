@@ -1965,7 +1965,8 @@ magpie.plugin("library", (ctx) => {
     const acts = el("div", "lib-acts");
     if (d.on) {
       acts.append(memModelPick(d), ...[memEffortPick(d)].filter(Boolean), memRangePick(d));
-      if (!d.running) acts.append(button(t("Read now"), "action lib-distnow", () => distChange("memory/distill/run", {})));
+      if (d.canRunHere === false) w.append(el("div", "sub", t("Run by the magpie serving the gateway")));
+      else if (!d.running) acts.append(button(t("Read now"), "action lib-distnow", () => distChange("memory/distill/run", {})));
       else if (d.of > 1) acts.append(button(t("Stop"), "action lib-diststop", () => distChange("memory/distill/stop", {})));
     }
     acts.append(toggle(d.on, t("Learn from conversations"), (on) => distChange("memory/distill", { on, model: d.model || "" })));
@@ -1993,7 +1994,8 @@ magpie.plugin("library", (ctx) => {
     const acts = el("div", "lib-acts");
     if (ch.length && !d.undone && !d.dreaming) acts.append(button(t("Undo"), "action lib-dreamundo", () => distChange("memory/dream/undo", {}, true)));
     if (d.dream && !d.on) acts.append(memModelPick(d), ...[memEffortPick(d)].filter(Boolean));
-    if (d.dream && !d.dreaming && !d.running) acts.append(button(t("Tidy now"), "action lib-dreamnow", () => distChange("memory/dream/run", {})));
+    if (d.dream && d.canRunHere === false) w.append(el("div", "sub", t("Run by the magpie serving the gateway")));
+    else if (d.dream && !d.dreaming && !d.running) acts.append(button(t("Tidy now"), "action lib-dreamnow", () => distChange("memory/dream/run", {})));
     acts.append(toggle(d.dream, t("Tidy up every night"), (on) => distChange("memory/dream", { on })));
     r.append(glyph(GLYPH.backup), w, acts);
     return r;

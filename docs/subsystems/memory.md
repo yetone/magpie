@@ -404,7 +404,13 @@ further (`State.Since`), unless a range is picked.
   `{on, model, effort?, days?, keep?}` (switching on, a new model, or a
   longer range reads at once; keep reads nothing; a bad level or range is
   a 400, `TestDistillRangeAndEffortRoutes`, `TestDistillKeepRoute`) and
-  `POST /api/memory/distill/run`. The row polls every 2s while a run
+  `POST /api/memory/distill/run`. Only the magpie serving the gateway offers
+  Read now and Tidy now (`canRunHere`): another one (the app beside
+  `magpie serve`, `magpie web` beside the app) says "Run by the magpie
+  serving the gateway" in their place, saves the settings without reading
+  at once, and answers both run routes 409 before starting anything or
+  writing the last run (`TestManualMemoryRunsRequireGateway`, #8204).
+  The row polls every 2s while a run
   goes and reloads the memories when it ends. Search by meaning's row
   polls the same way while the model downloads or memories wait to be
   read. A poll that reads nothing new draws nothing; one that does

@@ -23,9 +23,10 @@ import (
 // from, the last run, and whether one is going.
 type distillView struct {
 	memdistill.State
-	Auto    string     `json:"auto"`
-	Models  []modelRef `json:"models"`
-	Running bool       `json:"running"`
+	Auto       string     `json:"auto"`
+	Models     []modelRef `json:"models"`
+	Running    bool       `json:"running"`
+	CanRunHere bool       `json:"canRunHere"`
 	// Dreaming is a tidy going (Running is conversations being read)
 	Dreaming bool `json:"dreaming"`
 	// Efforts are the reasoning levels of the model in use (picked or
@@ -47,6 +48,9 @@ func readDistill() (*distillView, error) {
 	}
 	st.Done = nil // the marks are the run's, not the page's
 	v := &distillView{State: st, Auto: distillAuto(), Models: []modelRef{}, Running: memdistill.Running() && !memdistill.Dreaming(), Dreaming: memdistill.Dreaming(), Ranges: memdistill.Ranges}
+	// a magpie that doesn't serve the gateway can't read or tidy: its
+	// page says which one does instead of offering buttons that fail (#8204)
+	v.CanRunHere = served.Load() != nil
 	if v.Running {
 		v.Doing, v.Of = memdistill.Progress()
 	}
@@ -328,7 +332,7 @@ func memoryDistillRoutes(mux *http.ServeMux) {
 			fail(rw, err)
 			return
 		}
-		read := in.On && (!was.On || was.Model != in.Model || longer)
+		read := served.Load() != nil && in.On && (!was.On || was.Model != in.Model || longer)
 		if read {
 			distillNow()
 		}
@@ -341,6 +345,10 @@ func memoryDistillRoutes(mux *http.ServeMux) {
 		writeJSON(rw, v)
 	})
 	mux.HandleFunc("POST /api/memory/distill/run", func(rw http.ResponseWriter, r *http.Request) {
+		if served.Load() == nil {
+			adminError(rw, http.StatusConflict, "the gateway isn't served by this magpie")
+			return
+		}
 		distillNow()
 		v, err := readDistill()
 		if err != nil {
@@ -380,6 +388,10 @@ func memoryDistillRoutes(mux *http.ServeMux) {
 		writeJSON(rw, v)
 	})
 	mux.HandleFunc("POST /api/memory/dream/run", func(rw http.ResponseWriter, r *http.Request) {
+		if served.Load() == nil {
+			adminError(rw, http.StatusConflict, "the gateway isn't served by this magpie")
+			return
+		}
 		dreamNow()
 		v, err := readDistill()
 		if err != nil {

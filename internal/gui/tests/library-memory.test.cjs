@@ -146,6 +146,23 @@ const words = {
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: Memory names the gateway owner when manual runs are unavailable here`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 980, height: 860 }, reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("magpie.libTab", "memory"));
+    const dist = { ...distill(), on: true, dream: true, canRunHere: false };
+    await page.route("**/*", server("en", memories(), [], dist, semantic()));
+    await page.goto("http://magpie.test/");
+    await page.locator('button[data-view="library"]').click();
+    for (const row of [".lib-memdistill", ".lib-memdream"]) {
+      const settings = page.locator(`${view} ${row}`);
+      await settings.locator("button.lib-switch").waitFor();
+      assert.match(await settings.textContent(), /magpie serving the gateway/);
+      assert.equal(await settings.locator(".lib-distnow, .lib-dreamnow").count(), 0);
+    }
+  });
+
   test(engine + ": the Library's Memory tab lists, searches, adds, edits, keeps and deletes memories", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
