@@ -541,10 +541,14 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   // A flick up deals the card in the hand: it flies off as thrown, the
   // camera follows it out, it lands on its edge on the floor and comes to
   // rest standing, the camera low and its view kicked in at the landing,
-  // and holds it face on, large, the bar out of the way. A touch brings camera and card back. A flick deals after the
-  // finger rested first, and up at a slant; a slow drag, or a flick that
-  // stopped before the finger lifted, only turns it, and so does any flick
-  // with reduced motion. A harder flick throws it further.
+  // and holds it face on, large, the bar out of the way. A touch brings
+  // camera and card back. A flick deals after the finger rested first, and
+  // up at a slant; a fast one deals before the finger lifts, which a
+  // trackpad does late and a phone's edge swipe never; ↑ deals too, and a
+  // touch on the strip beside the card's buttons reaches the card. A slow
+  // drag, or a middling one that stopped before the finger lifted, only
+  // turns it, and so does any flick or ↑ with reduced motion. A harder
+  // flick throws it further.
   for (const [width, motion] of [[1280, "no-preference"], [390, "no-preference"], [1280, "reduce"]]) {
     const name = `${ename}-${width}-deal${motion === "reduce" ? "-still" : ""}`, H = width > 600 ? 820 : 844;
     runs++;
@@ -596,14 +600,32 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       await fling(cx, cy, 0, -8, 12, 30);
       assert.equal(await dealt(), null, "a slow drag dealt the card");
       await still();
-      // a flick that stopped before the finger lifted: a turn
-      await fling(cx, cy + 80, 0, -45, 4, 0, 0, 250);
-      assert.equal(await dealt(), null, "a flick the finger stopped before lifting dealt the card");
+      // a middling drag that stopped before the finger lifted: a turn
+      await fling(cx, cy + 80, 0, -8, 8, 16, 0, 250);
+      assert.equal(await dealt(), null, "a middling drag the finger stopped before lifting dealt the card");
       await still();
+      // the strip the card's buttons sit in reaches the card beside them
+      const strip = await page.evaluate(() => { const r = document.querySelector(".dk-acts").getBoundingClientRect(); return [6, r.top + r.height / 2]; });
+      assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, strip), "dk-gl", "the buttons' strip covers the card beside them");
       if (motion !== "reduce") {
         // the finger rests first, then flicks: a deal
         await fling(cx, cy + 80, 0, -45, 4, 0, 600);
         assert.ok(await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 }).catch(() => null), "a flick after the finger rested didn't deal the card");
+        await undeal();
+        // fast, and the finger never lifts (a trackpad's late click, a
+        // phone's edge swipe): a deal at once, and the lift then is nothing
+        await page.mouse.move(cx, cy + 80);
+        await page.mouse.down();
+        for (let k = 1; k <= 4; k++) await page.mouse.move(cx, cy + 80 - k * 45);
+        assert.ok(await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 }).catch(() => null), "a fast flick didn't deal before the finger lifted");
+        await page.mouse.move(cx + 200, cy - 300);
+        await page.mouse.up();
+        await page.waitForTimeout(100);
+        assert.ok(await dealt(), "the lift after a deal undid it");
+        await undeal();
+        // ↑: a deal
+        await page.keyboard.press("ArrowUp");
+        assert.ok(await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 }).catch(() => null), "↑ didn't deal the card");
         await undeal();
         // up at a slant: a deal
         await fling(cx - 60, cy + 80, 36, -40, 4, 0);
@@ -626,6 +648,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       if (motion === "reduce") {
         await page.waitForTimeout(300);
         assert.equal(await page.evaluate(() => window.__deck.state.deal), null, "dealt with reduced motion");
+        await page.keyboard.press("ArrowUp");
+        await page.waitForTimeout(300);
+        assert.equal(await page.evaluate(() => window.__deck.state.deal), null, "↑ dealt with reduced motion");
         console.log(`ok ${name}`);
         await ctx.close();
         continue;

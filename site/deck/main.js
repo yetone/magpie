@@ -587,8 +587,8 @@ function start(cards, renderer, canvas, MC, bird) {
     out.sh = 1;
   }
 
-  // ---- dealt: a flick up throws the card in the hand away, and the
-  // camera goes after it. The throw is the flick's: the card leaves at the
+  // ---- dealt: a flick up (or ↑) throws the card in the hand away, and
+  // the camera goes after it. The throw is the flick's: the card leaves at the
   // finger's speed, mostly away from the eye with some lift, under gravity
   // and the air's drag, spinning in its plane as fast as it was thrown, so
   // a harder flick goes further, higher and longer. It comes down to a
@@ -871,12 +871,18 @@ function start(cards, renderer, canvas, MC, bird) {
     // browser saw, for its speed as it lets go
     for (const c of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e])) drag.hist.push([c.clientX, c.clientY, c.timeStamp]);
     while (drag.hist.length > 2 && drag.hist[1][2] < e.timeStamp - 150) drag.hist.shift();
+    if (drag.dealt) return;
     const now = performance.now(), dt = Math.max(1, now - drag.t), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     drag.vx = mix(drag.vx, dx / dt, 0.4); drag.vy = mix(drag.vy, dy / dt, 0.4);
     drag.x = e.clientX; drag.y = e.clientY; drag.t = now;
     if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6) drag.moved = true;
     if (!drag.moved) return;
     if (state.held >= 0) {
+      // a throw deals it at once, before the finger lifts: a trackpad's
+      // click lets go after the finger has stopped, and a swipe from a
+      // phone's bottom edge never lifts here at all
+      const f = speedOf(drag.hist);
+      if (!still && f.up > 0.9 && f.dy > 40 && f.up > Math.abs(f.vx) * 0.47) { drag.dealt = true; dealOut(f.vx, f.vy); return; }
       // turn the card in the hand, as a ball under the finger
       const k = 0.0105;
       hand.q.premultiply(tmpQ.setFromEuler(tmpE.set(dy * k, dx * k, 0)));
@@ -895,6 +901,12 @@ function start(cards, renderer, canvas, MC, bird) {
     if (lift[0] !== last[0] || lift[1] !== last[1]) h.push(lift);
     const end = h[h.length - 1];
     if (h.length < 2 || lift[2] - end[2] > 50 || (end === lift && lift[2] - last[2] > 50)) return { vx: 0, vy: 0, up: 0, dy: 0 };
+    return speedOf(h);
+  }
+  // the speed over the last 80ms of points h, px/ms, and how far up
+  function speedOf(h) {
+    const end = h[h.length - 1];
+    if (h.length < 2) return { vx: 0, vy: 0, up: 0, dy: 0 };
     let k = h.length - 1;
     while (k > 0 && h[k - 1][2] >= end[2] - 80) k--;
     if (k === h.length - 1) k--;
@@ -906,6 +918,7 @@ function start(cards, renderer, canvas, MC, bird) {
     canvas.classList.remove("dk-drag");
     const d = drag;
     drag = null;
+    if (d.dealt) return;
     if (!d.moved) {
       if (d.quiet) return;
       const i = pick(e);
@@ -953,6 +966,8 @@ function start(cards, renderer, canvas, MC, bird) {
     if (state.held >= 0) {
       if (deal.on) { if (e.key === " " || e.key === "Enter") { e.preventDefault(); dealEnd(); } return; }
       if (e.key === " " || e.key === "f") { e.preventDefault(); hand.ft = hand.ft ? 0 : 1; }
+      // up deals it, as a flick up of middling speed would
+      else if (e.key === "ArrowUp" && !still) { e.preventDefault(); dealOut(0, -2.2); }
       return;
     }
     if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); state.ft = clamp(Math.round(state.ft) + 1, 0, N - 1); }
