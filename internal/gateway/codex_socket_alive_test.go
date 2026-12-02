@@ -173,6 +173,7 @@ type thinkingBackend struct {
 	posts      int
 	hold       time.Duration
 	pause      time.Duration
+	pongDelay  time.Duration
 	// closeIdle closes the socket this long after a reply, as the backend
 	// ending a connection that waits for its next turn
 	closeIdle time.Duration
@@ -191,7 +192,14 @@ func (f *thinkingBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			`event: response.completed`+"\n"+`data: {"type":"response.completed","response":{"id":"h1","usage":{"input_tokens":7,"output_tokens":1}}}`))
 		return
 	}
-	c, err := websocket.Accept(w, r, nil)
+	opts := &websocket.AcceptOptions{}
+	if f.pongDelay > 0 {
+		opts.OnPingReceived = func(context.Context, []byte) bool {
+			time.Sleep(f.pongDelay)
+			return true
+		}
+	}
+	c, err := websocket.Accept(w, r, opts)
 	if err != nil {
 		return
 	}
@@ -403,19 +411,39 @@ func TestCodexKeptSocketClosedWhileKeptIsLetGo(t *testing.T) {
 // goes unanswered.
 func TestCodexKeptSocketGoneWhileKeptIsLetGo(t *testing.T) {
 	socketOn(t)
-	aliveKnobs(t, 100*time.Millisecond, 200*time.Millisecond, time.Minute)
-	f := &thinkingBackend{}
+	aliveKnobs(t, 100*time.Millisecond, time.Second, time.Minute)
+	f := &thinkingBackend{pongDelay: 300 * time.Millisecond}
 	h := behindHole(t, f)
 
 	code, body, _ := alivePost(t, "acct-1", keptTurn("conv-1", "gpt-5.5", userPing), 10*time.Second)
 	wholeTurn(t, code, body)
-	// pings answered: still kept
-	time.Sleep(time.Second)
+	kept := codexKeptSocket(t)
+	heard := kept.heard.Load()
+	// A loaded machine can hold the pong past the old 200 ms test bound.
+	// Wait for the answer itself rather than infer what pings did from a sleep.
+	waitFor(t, "a delayed pong kept the socket", func() bool {
+		if codexKeptCount() == 0 {
+			t.Fatalf("the live socket was let go before its delayed pong")
+		}
+		return kept.heard.Load() != heard
+	})
 	if codexKeptCount() != 1 {
 		t.Fatalf("%d sockets kept on a live path", codexKeptCount())
 	}
 	h.cut()
 	waitFor(t, "the socket whose path died let go", func() bool { return codexKeptCount() == 0 })
+}
+
+// codexKeptSocket is the one socket kept, for a test that watches it.
+func codexKeptSocket(t *testing.T) *codexKept {
+	t.Helper()
+	codexKeepMu.Lock()
+	defer codexKeepMu.Unlock()
+	for _, k := range codexKeepPool {
+		return k
+	}
+	t.Fatal("no socket kept")
+	return nil
 }
 
 // aliveKnobs sets the socket's liveness bounds for one test.
