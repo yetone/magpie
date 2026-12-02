@@ -8008,7 +8008,7 @@ function pluginOptionsField(sub, top) {
     row.append(text, draw());
     box.append(row);
   }
-  box.classList.toggle("top", !!top);
+  box.classList.toggle("plugin-top", !!top);
   return field(t("Plugin options"), box, first ? t("{plugin} declares these and reads them as it works; nothing runs on its own when one changes.", { plugin: sub.plugin.name || sub.plugin.pid }) : "");
 }
 // a plugin option's words in the window's language (plugins#590)

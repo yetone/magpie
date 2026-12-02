@@ -498,8 +498,10 @@ wide, every language.
 `placement: "top"` (#5269): drawn under the accounts, above Routing, while
 the rest stay under the models; a plugin with no placement, or one magpie
 doesn't know, drawn as before; the note with the first block only; the top
-switch saved like any other. Chromium and WebKit, 1100 and 420 wide, every
-language.
+switch saved like any other; eight long top options reserving their full
+height above the models with each description left and switch right.
+Chromium and WebKit, 1100 and 420 wide, every language for the first block
+and both widths for the crowded one.
 
 `plugin-agent-settings.test.cjs` checks the settings a plugin's agent
 declares (`agent.settings`, FremontDango's claude-split): the everyday ones
