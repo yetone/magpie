@@ -12,8 +12,8 @@ const HEADER_PRESETS = [
   { name: "OpenCode", headers: [["User-Agent", "opencode/latest/2.2.7/cli"]] },
   // Kilo-Org/kilocode request.ts and kilo-gateway headers.ts; @kilocode/cli 7.8.27 on npm
   { name: "Kilo Code", headers: [["HTTP-Referer", "https://kilocode.ai"], ["X-Title", "Kilo Code"], ["User-Agent", "Kilo-Code/7.8.27"], ["X-KILOCODE-EDITORNAME", "Kilo CLI 7.8.27"]] },
-  // cline/cline sdk/packages/llms/src/providers/cline-client-headers.ts, desktop client
-  { name: "Cline", headers: [["HTTP-Referer", "https://cline.bot"], ["X-Title", "Cline"], ["X-IS-MULTIROOT", "false"], ["X-CLIENT-TYPE", "cline-desktop"], ["X-CLIENT-VERSION", "3.5.54"], ["User-Agent", "Cline/3.5.54"]] },
+  // cline/cline sdk/packages/llms/src/providers/request-headers.ts with the desktop's client context; Desktop 0.0.51 on SDK 0.2.2 (2026-11-26), as provider.ClineVersion
+  { name: "Cline", headers: [["HTTP-Referer", "https://cline.bot"], ["X-Title", "Cline"], ["X-IS-MULTIROOT", "false"], ["X-CLIENT-TYPE", "cline-desktop"], ["X-CLIENT-VERSION", "0.0.51"], ["User-Agent", "Cline/0.0.51"], ["X-PLATFORM", "Cline Desktop"], ["X-PLATFORM-VERSION", "0.0.51"], ["X-CORE-VERSION", "0.2.2"]] },
   // RooCodeInc/Roo-Code src/api/providers/constants.ts DEFAULT_HEADERS; src/package.json 3.53.0
   { name: "Roo Code", headers: [["HTTP-Referer", "https://github.com/RooVetGit/Roo-Cline"], ["X-Title", "Roo Code"], ["User-Agent", "RooCode/3.53.0"]] },
   // CherryHQ/cherry-studio src/main/utils/http.ts defaultAppHeaders

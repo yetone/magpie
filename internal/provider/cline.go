@@ -12,23 +12,41 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 )
 
-// ClineVersion is the Cline desktop release magpie says it is to the Cline
-// API.
-const ClineVersion = "3.5.54"
+// ClineVersion and ClineCoreVersion are the Cline desktop release magpie
+// says it is to the Cline API, and the @cline/core it was built with:
+// Desktop v0.0.51 and SDK v0.2.2, released together on 2026-11-26
+// (cline/cline apps/examples/desktop-app/package.json and
+// sdk/packages/core/package.json at the desktop-v0.0.51 tag). The
+// desktop's update feed (releases/download/desktop-latest/latest.json)
+// names its own version alone, not the core's beside it, so a version
+// read from it would pair the two as no release of Cline did; both are
+// moved here together.
+const (
+	ClineVersion     = "0.0.51"
+	ClineCoreVersion = "0.2.2"
+)
 
-// clineHeaders are what Cline's desktop app sends the Cline API (cline/cline
-// sdk/packages/llms/src/providers/cline-client-headers.ts, with the
-// desktop's client type). The cline-free/ models are answered 403 "only
-// available via Cline product surfaces" without them, and X-CLIENT-TYPE is
-// what the recommended-models feed keys its free list on: cline-desktop is
-// given the desktop's.
+// clineHeaders are what Cline's desktop app sends the Cline API: its
+// client context (apps/examples/desktop-app/sidecar/client-context.ts:
+// name cline-desktop, platform "Cline Desktop", not multi-root) as
+// resolveProviderRequestHeaders turns it into headers (sdk/packages/llms/
+// src/providers/request-headers.ts, buildClineRequestHeaders). A task id
+// (X-Task-ID) is sent only for a task, and magpie has none to give. The
+// cline-free/ models are answered 403 "only available via Cline product
+// surfaces" without them, and X-CLIENT-TYPE is what the recommended-models
+// feed keys its free list on: cline-desktop is given the desktop's. None
+// of them is what lets a key in: Cline's own docs send ClinePass a key
+// with no client headers at all (docs/getting-started/clinepass.mdx).
 var clineHeaders = map[string]string{
-	"HTTP-Referer":     "https://cline.bot",
-	"X-Title":          "Cline",
-	"X-IS-MULTIROOT":   "false",
-	"X-CLIENT-TYPE":    "cline-desktop",
-	"X-CLIENT-VERSION": ClineVersion,
-	"User-Agent":       "Cline/" + ClineVersion,
+	"HTTP-Referer":       "https://cline.bot",
+	"X-Title":            "Cline",
+	"X-IS-MULTIROOT":     "false",
+	"X-CLIENT-TYPE":      "cline-desktop",
+	"X-CLIENT-VERSION":   ClineVersion,
+	"User-Agent":         "Cline/" + ClineVersion,
+	"X-PLATFORM":         "Cline Desktop",
+	"X-PLATFORM-VERSION": ClineVersion,
+	"X-CORE-VERSION":     ClineCoreVersion,
 }
 
 // ClineClient makes a request to the Cline API carry the desktop app's
