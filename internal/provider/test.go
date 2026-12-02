@@ -27,6 +27,13 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
+// AccountModelsForTest is p as a signed-in agent whose model list is models,
+// so a test can count how often the list is read.
+func AccountModelsForTest(p Provider, models func() []catalog.Model) Provider {
+	p.Account = &Account{Agent: p.ID, models: models, magpieList: true}
+	return p
+}
+
 // Result is what a probe of one endpoint came back with.
 type Result struct {
 	Account  string   `json:"account,omitempty"`
