@@ -82,6 +82,29 @@ func TestAccountPinned(t *testing.T) {
 	}
 }
 
+func TestPinnedAccountLocalModelList(t *testing.T) {
+	heads := twoAccounts(t)
+	const who = "spare@example.com"
+	if err := provider.SetAccountModels("codex", who, []string{"gpt-5.4-mini"}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	for _, on := range []bool{true, false} {
+		if !on {
+			if err := provider.SetLoginOn("codex", who, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, body := pinnedPost(t, s, "/v1/responses", "codex/gpt-5.5", who)
+		if code != http.StatusBadRequest || !strings.Contains(body, who) || !strings.Contains(body, "gpt-5.5") || !strings.Contains(body, "account-models") || strings.Contains(body, "plan doesn't list") {
+			t.Errorf("account on=%t: %d %s", on, code, body)
+		}
+	}
+	if len(*heads) != 0 {
+		t.Errorf("local model list rejection reached the vendor %d times", len(*heads))
+	}
+}
+
 // An account magpie doesn't have is an error, not another account's reply.
 func TestAccountPinnedUnknown(t *testing.T) {
 	heads := twoAccounts(t)
