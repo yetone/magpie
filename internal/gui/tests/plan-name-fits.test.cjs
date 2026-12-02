@@ -117,7 +117,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(plan.title, plan.text, `${at} row ${i}: the plan's tooltip`);
         });
         // "All accounts": its windows by plan, named as the rows name them
-        const all = await page.locator(codex + " .quota-all-name").allTextContents();
+        const names = page.locator(codex + " .quota-all-name");
+        await names.first().waitFor();
+        const all = await names.allTextContents();
         assert.ok(all.length && all.every((s) => !s.includes("_")), `${at}: the strip names no plan id (${all.join(" | ")})`);
         assert.ok(all.some((s) => s.includes("Business")), `${at}: the strip says Business`);
 
