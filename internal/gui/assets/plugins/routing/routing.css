@@ -155,7 +155,7 @@
 /* an account's bar is Usage's .quota-track (app.css), its colours the
    same in either theme (normalcoder_ on X: grey and black here, blue
    there); only its size and place are the stage's */
-.rt-accts .bar { grid-column: 2 / 4; height: 3px; }
+.rt-accts .bar { grid-column: 2 / 4; height: var(--px3); }
 .rt-accts .bar i { width: 0; transition: width .4s; }
 .rt-accts li.nobar .bar { display: none; }
 /* an account's every window, under its status: name, what is used or left,
@@ -253,7 +253,7 @@
 .rt-ctx-s[aria-pressed="true"] { background: var(--card-2); color: var(--fg); }
 .rt-ctx-s .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: calc(500 + var(--ui-shift, 0)); }
 .rt-ctx-s .sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.rt-ctx-s .ctx-stack { display: flex; max-width: none; width: 100%; height: 4px; border-radius: 2px; }
+.rt-ctx-s .ctx-stack { display: flex; max-width: none; width: 100%; height: var(--px4); border-radius: 2px; }
 .rt-log-head { display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; font-size: 12px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
 .rt-log-head .grow { flex: 1; }
 /* a request's request and response, opened from the story's head */
@@ -284,7 +284,7 @@
 .rt-time-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--fg-2); }
 .rt-time-who { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .rt-time-who::before, .rt-time-parts li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--rt-time); }
-.rt-time-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); gap: 1px; }
+.rt-time-bar { display: flex; height: var(--px6); border-radius: 3px; overflow: hidden; background: var(--line); gap: 1px; }
 .rt-time-bar span { min-width: 2px; background: var(--rt-time); }
 .rt-time-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .rt-time-parts li { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; }
@@ -630,7 +630,7 @@ button.rt-session { cursor: pointer; }
 .rt-act .wq .v { flex: 0 0 auto; min-width: min(var(--wv, 0px), 100%); max-width: 100%; }
 .rt-act .wq .r { flex: 1 0 auto; min-width: min(var(--wr, 0px), 100%); max-width: 100%; text-align: right; }
 .rt-act .wq .k, .rt-act .wq .r { color: var(--muted); }
-.rt-act .wq .quota-track { height: 3px; }
+.rt-act .wq .quota-track { height: var(--px3); }
 /* rows too narrow for a bar beside what is used (slim, set by
    client.js): the figures alone */
 .rt-acts:where(.slim) .wq .b { display: none; }
@@ -648,7 +648,7 @@ button.rt-session { cursor: pointer; }
 /* under the cell, in its bottom padding: every cell keeps its height. In
    the flow, not absolute: Chromium put an absolute bar of a row in a
    column's unbroken block (.rt-lead) over the row above it */
-.rt-act .bar { height: 2px; margin: 2px 0 -4px; }
+.rt-act .bar { height: var(--px2); margin: 2px 0 -4px; }
 .rt-act:has(> .bar) { padding-bottom: 8px; }
 /* a provider's keys summed up in one row (#1319), opened to each */
 .rt-act.rt-keys { cursor: pointer; user-select: none; }
@@ -745,7 +745,7 @@ button.rt-session { cursor: pointer; }
 .rt-gplan .pv { display: flex; align-items: center; min-width: 0; }
 .rt-gplan .pv .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-gplan .pv::after { content: ""; flex: 1 1 0; min-width: 6px; margin-left: 6px; border-bottom: 1px dotted var(--line-2); transform: translateY(2px); }
-.rt-gplan .rt-pbar { display: block; height: 6px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+.rt-gplan .rt-pbar { display: block; height: var(--px6); border-radius: 3px; box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
 .rt-gplan .rt-pbar i { display: block; height: 100%; border-radius: inherit; background: var(--fg-2); opacity: .5; }
 .rt-gplan .rt-pbar.none { visibility: hidden; }
 .rt-gplan .fig { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1454,7 +1454,7 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 @keyframes rtgfhit { 20% { transform: translateX(-5px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-2px); } 80% { transform: translateX(1px); } }
 .rt-gf-rows .tag { position: absolute; right: 10px; top: -10px; padding: 1px 8px; border-radius: 6px; background: var(--fg); color: var(--card); font: var(--code-style, normal) calc(600 + var(--code-shift, 0)) 10.5px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); opacity: 0; transform: translateY(4px) scale(.95); transition: opacity .2s ease, transform .2s cubic-bezier(.23, 1, .32, 1); pointer-events: none; }
 .rt-gf-rows li.tagged .tag { opacity: 1; transform: none; }
-.rt-gf-rows .bar { grid-column: 2 / 4; display: none; height: 4px; border-radius: 2px; background: var(--card-2); overflow: hidden; }
+.rt-gf-rows .bar { grid-column: 2 / 4; display: none; height: var(--px4); border-radius: 2px; background: var(--card-2); overflow: hidden; }
 .rt-gf.bars .bar { display: block; }
 .rt-gf-rows .bar > i { display: block; height: 100%; background: var(--muted); transform-origin: left; transition: transform .3s cubic-bezier(.23, 1, .32, 1), background-color .2s ease; }
 .rt-gf-rows li.on .bar > i { background: var(--fg); }

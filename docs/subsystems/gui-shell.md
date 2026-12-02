@@ -375,7 +375,15 @@ chevron's column, and in a list 460 to 560px wide `.max560` held it to
 the name's column, 202px short of the end beside the fold's long figure
 in a 960px window, which read as a thinner bar beside the longer words a
 lit fold has, naming the account that answered (chen on Discord, v0.1.5332;
-`routing-fold-bar-size.test.cjs`). It is the Usage page's readings of its
+`routing-fold-bar-size.test.cjs`). That was not all of it: at a screen
+scale or text size that isn't whole a 3px bar is a fraction of device
+pixels tall (4.5 at 150%), which Chromium paints 4 or 5 rows tall by where
+it falls, and the lit fold's longer words moved it so that it painted 4
+rows to the others' 5. Every thin bar in the GUI is now a whole number of
+device pixels tall (app.css's `--px2` to `--px6`, `round()` to layout.js's
+`--dpx`, one device pixel at this scale and zoom; an engine without
+`round()` keeps the CSS pixels), so it paints as many rows wherever it is
+(`thin-bar-device-rows.test.cjs`). It is the Usage page's readings of its
 accounts (`cardOf`)
 put together by quotaall.js's `mergeQuotas`, the same as the Usage page's
 "All N accounts" strip. The figure and the bar are the plan's window

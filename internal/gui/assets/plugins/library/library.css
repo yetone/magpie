@@ -1288,7 +1288,7 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 .lib-mcpmore { align-self: center; margin-top: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: none; color: var(--accent); font-size: 12px; }
 @media (hover: hover) and (pointer: fine) { .lib-mcpmore:hover { background: var(--accent-soft); } }
 /* who called: each agent's share under its name */
-.lib-mcpmeter { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+.lib-mcpmeter { height: var(--px4); margin-top: 6px; border-radius: 2px; background: var(--pill); overflow: hidden; }
 .lib-mcpmeter > i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--accent) 70%, var(--card)); }
 .lib-mcpagent .lib-mcpc:last-child { width: auto; min-width: 58px; }
 .lib-mcpnote { margin: -6px 12px 0; }

@@ -71,7 +71,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-health.ok { background: var(--green-soft); color: var(--green); }
 .ctx-health.warn { background: var(--amber-soft); color: var(--amber); }
 .ctx-health.bad { background: var(--red-soft); color: var(--red); }
-.ctx-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--k-free); overflow: hidden; }
+.ctx-bar { position: relative; display: block; height: var(--px6); border-radius: 3px; background: var(--k-free); overflow: hidden; }
 .ctx-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--green); transform-origin: left; animation: ctx-grow .7s var(--ease, ease) backwards; }
 .ctx-cache .ctx-bar { margin: 3px 0 2px; }
 .ctx-cache .ctx-bar i { transition: width .3s var(--ease, ease); }
@@ -178,7 +178,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-card.shut.max420 .ctx-state { padding: 0 7px; }
 .ctx-card.shut.max420 .ctx-state-w { display: none; }
 .ctx-card.shut.max420 .ctx-short { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ctx-stack { display: none; flex: 1 1 0; min-width: 24px; max-width: 360px; height: 6px; border-radius: 3px; background: var(--k-free); overflow: hidden; }
+.ctx-stack { display: none; flex: 1 1 0; min-width: 24px; max-width: 360px; height: var(--px6); border-radius: 3px; background: var(--k-free); overflow: hidden; }
 .ctx-card.shut .ctx-stack { display: flex; }
 .ctx-stack i { flex: none; height: 100%; background: var(--k); transition: width .3s var(--ease, ease); }
 @media (prefers-reduced-motion: reduce) { .ctx-stack i { transition: none; } }
@@ -212,7 +212,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-ring b { color: var(--fg); }
 .ctx-scores { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
 .ctx-score { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: 11.5px; color: var(--fg-2); cursor: default; }
-.ctx-score .ctx-bar { height: 4px; }
+.ctx-score .ctx-bar { height: var(--px4); }
 .ctx-score .ctx-bar i { background: var(--green); }
 .ctx-score.warn .ctx-bar i { background: var(--amber); }
 .ctx-score.bad .ctx-bar i { background: var(--red); }

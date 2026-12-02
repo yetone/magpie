@@ -1295,7 +1295,17 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .quota-reset .quota-holds > span { white-space: normal; min-width: 0; }
 .quota-reset .quota-holds-cost { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 .quota-reset .quota-holds-why { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
-.quota-track { height: 4px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+/* a thin bar is a whole number of device pixels tall: --px2 to --px6 are
+   2px to 6px rounded to them, --dpx being one device pixel at this
+   screen's scale and text size (layout.js). At 150% a 3px bar is 4.5
+   device pixels, which Chromium draws 4 or 5 rows tall by where the bar
+   falls, so a list's bars differed and the row routing had changed
+   (chen on Discord). An engine without round() keeps the CSS pixels */
+:root { --px2: 2px; --px3: 3px; --px4: 4px; --px5: 5px; --px6: 6px; }
+@supports (height: round(1px, 1px)) {
+  :root { --px2: round(2px, var(--dpx, 1px)); --px3: round(3px, var(--dpx, 1px)); --px4: round(4px, var(--dpx, 1px)); --px5: round(5px, var(--dpx, 1px)); --px6: round(6px, var(--dpx, 1px)); }
+}
+.quota-track { height: var(--px4); border-radius: 2px; background: var(--pill); overflow: hidden; }
 .quota-track i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 /* how much of a window's time has gone by (fysly on X): a faint tick
    across its meter, past it top and bottom so it shows on the fill too.
@@ -1310,7 +1320,7 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .quota-all-w { flex: 1 1 130px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; min-width: 0; cursor: help; }
 .quota-all-name { min-width: 0; overflow-wrap: anywhere; }
 .quota-all-n { min-width: 0; color: var(--fg-2); font-weight: calc(600 + var(--ui-shift, 0)); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.quota-all-bar { flex-basis: 100%; height: 3px; margin-top: 2px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+.quota-all-bar { flex-basis: 100%; height: var(--px3); margin-top: 2px; border-radius: 2px; background: var(--pill); overflow: hidden; }
 .quota-all-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .quota-all-bar.full i { background: var(--amber); }
 .quota-all-out { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
@@ -1696,7 +1706,7 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-strip .led-jump { text-align: start; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
 .led-strip .led-jump.bad { color: var(--red); }
 .led-strip .led-jump:hover, .led-strip .led-jump.on { text-decoration-style: solid; }
-.led-strip .meter { height: 5px; margin-top: 8px; border-radius: 3px; background: var(--pill); overflow: hidden; }
+.led-strip .meter { height: var(--px5); margin-top: 8px; border-radius: 3px; background: var(--pill); overflow: hidden; }
 .led-strip .meter i { display: block; height: 100%; border-radius: 3px; background: var(--green); }
 .led-trend { padding: 10px 14px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 /* what the bytes sent upstream were made of, opened from the Requests card's ↑ */
@@ -1717,7 +1727,7 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-up-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 24px; margin-top: 12px; }
 .led-up-by td.nm { position: relative; }
 .led-up-by td.nm > span { display: block; overflow: hidden; text-overflow: ellipsis; }
-.led-up-meter { display: block; height: 2px; margin-top: 3px; border-radius: 1px; background: var(--c1); opacity: .55; }
+.led-up-meter { display: block; height: var(--px2); margin-top: 3px; border-radius: 1px; background: var(--c1); opacity: .55; }
 .led-speed { margin-top: 10px; padding: 10px 14px 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .led-speed[hidden] { display: none; }
 .led-spd-t { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); }
@@ -1818,7 +1828,7 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-rank .rk-nm > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .led-rank .rk-nm > .rk-at { width: 0; flex-grow: 1; white-space: pre; }
 .led-rank .rk-val { margin-left: auto; padding-left: 8px; font-weight: calc(600 + var(--ui-shift, 0)); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.led-rank .rk-bar { height: 4px; margin: 5px 0 4px 15px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+.led-rank .rk-bar { height: var(--px4); margin: 5px 0 4px 15px; border-radius: 2px; background: var(--pill); overflow: hidden; }
 .led-rank .rk.on .rk-bar { background: var(--card); }
 .led-rank .rk-bar i { display: block; height: 100%; border-radius: 2px; }
 .led-rank .rk-b { margin-left: 15px; font-size: 10.5px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -2188,7 +2198,7 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-bar:hover { background: var(--pill); }
 .sess-bar.on { background: var(--pill); color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); }
 .sess-bar .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sess-bar .track { height: 6px; border-radius: 3px; background: var(--pill); overflow: hidden; }
+.sess-bar .track { height: var(--px6); border-radius: 3px; background: var(--pill); overflow: hidden; }
 .sess-bar.on .track, .sess-bar:hover .track { background: var(--card); }
 .sess-bar .track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); opacity: .75; }
 .sess-bar .v { font-variant-numeric: tabular-nums; color: var(--fg-2); font-weight: calc(400 + var(--ui-shift, 0)); }
@@ -2235,7 +2245,7 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 .sess-skill:hover { background: var(--pill); }
 .sess-skill .line { display: grid; grid-template-columns: minmax(0, var(--sb0, max-content)) minmax(5em, 1fr) var(--sb2, auto); align-items: center; gap: 10px; font-size: 12px; }
 .sess-skill .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); }
-.sess-skill .track { height: 6px; border-radius: 3px; background: var(--pill); overflow: hidden; }
+.sess-skill .track { height: var(--px6); border-radius: 3px; background: var(--pill); overflow: hidden; }
 .sess-skill:hover .track { background: var(--card); }
 .sess-skill .track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); opacity: .75; }
 .sess-skill .v { font-variant-numeric: tabular-nums; color: var(--fg-2); }
@@ -3781,7 +3791,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .acc .aq-until { white-space: nowrap; }
 /* an account's own Check in now, at its usage line's end (xwoffice_91592) */
 .acc .aq > .ci-acct { flex: none; margin: -2px 0 -2px auto; padding: 1px 7px; font-size: 10.5px; }
-.acc .aq-track { width: 54px; height: 4px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+.acc .aq-track { width: 54px; height: var(--px4); border-radius: 2px; background: var(--pill); overflow: hidden; }
 .acc .aq-track i { display: block; height: 100%; border-radius: inherit; background: var(--fg-2); }
 /* the account's usage cap: a tick across the meter where it stands */
 .acc .aq-track.capped { position: relative; overflow: visible; }

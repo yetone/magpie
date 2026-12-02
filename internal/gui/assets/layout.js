@@ -23,4 +23,22 @@
   function bar() { var p = document.createElement("div"); p.className = "view"; p.style.cssText = "position:absolute;visibility:hidden;height:9px"; document.body.appendChild(p); document.documentElement.style.setProperty("--bar", p.offsetWidth - p.clientWidth + "px"); p.remove(); }
   bar();
   addEventListener("resize", bar);
+  // --dpx: one device pixel, in CSS pixels, at this screen's scale and text
+  // size (a zoom changes devicePixelRatio; webzoom.js's root zoom is in it
+  // too). A thin bar is a whole number of them tall (app.css, --px3). Read
+  // again when the window goes to a screen of another scale, and on a zoom
+  var dpr, mq, de = document.documentElement;
+  function dpx() {
+    if (devicePixelRatio === dpr) return;
+    dpr = devicePixelRatio || 1;
+    de.style.setProperty("--dpx", 1 / dpr + "px");
+    // the screen's own resolution, without webzoom.js's zoom; in dpi, so
+    // webzoom.js leaves the query as it is
+    var r = dpr / (parseFloat(de.style.zoom) || 1) * 96;
+    if (mq) mq.onchange = null;
+    mq = matchMedia("(min-resolution: " + (r - .5) + "dpi) and (max-resolution: " + (r + .5) + "dpi)");
+    mq.onchange = dpx;
+  }
+  dpx();
+  addEventListener("resize", dpx);
 })();
