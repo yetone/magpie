@@ -151,8 +151,7 @@ func TestPiSubagentKeepsTheUsersOwn(t *testing.T) {
 }
 
 // The subagents on magpie keep its provider while the main model leaves
-// it, and the last of them takes it out; Disconnect leaves the files as
-// they were before magpie.
+// it; Disconnect leaves the files as they were before magpie.
 func TestPiSubagentHoldsTheProvider(t *testing.T) {
 	const was = "{\n  \"packages\": [\"npm:pi-subagents\"],\n  \"defaultProvider\": \"anthropic\",\n  \"defaultModel\": \"claude-sonnet-4-5\"\n}\n"
 	home, dir := piSubagentsHome(t, was)
@@ -189,8 +188,102 @@ func TestPiSubagentHoldsTheProvider(t *testing.T) {
 	}
 }
 
+// Clearing the last model field must not take away the catalog explicit
+// --model launches still use: Disconnect restores the files, but an empty
+// current-model field is not a request to unpublish providers.magpie.
+func TestPiCatalogSurvivesClearingTheLastReference(t *testing.T) {
+	t.Run("main model", func(t *testing.T) {
+		home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"],"defaultProvider":"magpie","defaultModel":"p/m"}`)
+		models := filepath.Join(dir, "models.json")
+		a := pi(home)
+		if err := a.Field("model").Set("magpie/p/m"); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Field("model").Set(""); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := edit.GetJSON(models, "providers.magpie"); !ok {
+			t.Fatalf("providers.magpie dropped: %s", readFile(models))
+		}
+	})
+
+	t.Run("subagent model", func(t *testing.T) {
+		home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"],"defaultProvider":"magpie","defaultModel":"p/m","subagents":{"defaultModel":"magpie/p/small"}}`)
+		models := filepath.Join(dir, "models.json")
+		a := pi(home)
+		if err := a.Field("model").Set("magpie/p/m"); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Field("model").Set("anthropic/claude-sonnet-4-5"); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Field("subagent").Set("anthropic/claude-haiku-4-5"); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := edit.GetJSON(models, "providers.magpie"); !ok {
+			t.Fatalf("providers.magpie dropped: %s", readFile(models))
+		}
+	})
+}
+
+// The catalog the last model field leaves behind keeps Pi connected, so
+// Disconnect still takes it out and puts the user's files back (#8392):
+// the main model cleared, or moved to one of Pi's own with the subagents
+// after it, as the Agents page picks them.
+func TestPiDisconnectTakesTheKeptCatalog(t *testing.T) {
+	const was = "{\n  \"packages\": [\"npm:pi-subagents\"],\n  \"defaultProvider\": \"anthropic\",\n  \"defaultModel\": \"claude-sonnet-4-5\"\n}\n"
+	for name, leave := range map[string]func(a *Agent) error{
+		"main model cleared": func(a *Agent) error { return a.Pick("model", "") },
+		"subagents moved off last": func(a *Agent) error {
+			if err := a.Pick("model", "anthropic/claude-sonnet-4-5"); err != nil {
+				return err
+			}
+			return a.Pick("subagent", "anthropic/claude-haiku-4-5")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, dir := piSubagentsHome(t, was)
+			settings, models := filepath.Join(dir, "settings.json"), filepath.Join(dir, "models.json")
+			if err := pi(home).Pick("model", "magpie/p/m"); err != nil {
+				t.Fatal(err)
+			}
+			if err := pi(home).Pick("subagent", "magpie/p/small"); err != nil {
+				t.Fatal(err)
+			}
+			if err := leave(pi(home)); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := edit.GetJSON(models, "providers.magpie"); !ok {
+				t.Fatalf("providers.magpie dropped: %s", readFile(models))
+			}
+			if !pi(home).Wired() {
+				t.Fatal("not connected while providers.magpie is kept")
+			}
+			if err := pi(home).Disconnect(); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := edit.GetJSON(models, "providers.magpie"); ok {
+				t.Fatalf("providers.magpie left after Disconnect: %s", readFile(models))
+			}
+			// the subagents moved to one of Pi's own leave an empty
+			// subagents object behind (#8551); the main model's case is
+			// the file as before magpie
+			if got := readFile(settings); got != was && name == "main model cleared" {
+				t.Fatalf("settings.json not as before magpie:\n%s", got)
+			}
+			if v, _ := edit.GetJSON(settings, "defaultProvider"); v != "anthropic" {
+				t.Fatalf("main model not put back:\n%s", readFile(settings))
+			}
+			if pi(home).Wired() {
+				t.Fatal("still connected after Disconnect")
+			}
+		})
+	}
+}
+
 // Reset with nothing of the user's to put back, the key goes, and the
 // subagents object with it when magpie made it; one the user had stays.
+// The provider remains available to explicit --model launches.
 func TestPiSubagentResetLeavesNoObject(t *testing.T) {
 	home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
 	settings := filepath.Join(dir, "settings.json")
@@ -204,8 +297,8 @@ func TestPiSubagentResetLeavesNoObject(t *testing.T) {
 	if _, ok := edit.GetJSONRaw(settings, "subagents"); ok {
 		t.Fatalf("magpie's subagents object left: %s", readFile(settings))
 	}
-	if _, ok := edit.GetJSON(filepath.Join(dir, "models.json"), "providers.magpie"); ok {
-		t.Fatal("providers.magpie left with nothing on it")
+	if _, ok := edit.GetJSON(filepath.Join(dir, "models.json"), "providers.magpie"); !ok {
+		t.Fatal("providers.magpie left with explicit --model launches still depending on it")
 	}
 	os.WriteFile(settings, []byte(`{"packages":["npm:pi-subagents"],"subagents":{}}`), 0o644)
 	f = pi(home).Field("subagent")

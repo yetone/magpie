@@ -90,9 +90,11 @@ func piOnMagpie(v string) bool {
 // ("Same as model"), or by Disconnect. Reset with nothing kept, the key
 // goes, and the subagents object with it when magpie made it.
 //
-// writeMagpie writes providers.magpie; dropMagpie takes it out when the
-// main model isn't on it; models lists what the field offers.
-func piSubagentField(at place, id, dir, path string, writeMagpie, dropMagpie func() error, models func(cur string) []Option) Field {
+// writeMagpie writes providers.magpie; models lists what the field offers.
+// The provider stays when the last field leaves magpie: Pi sessions started
+// with --model magpie/... still need its catalog, as they do when the main
+// model is cleared (#8392). Disconnect takes it out (Unwire).
+func piSubagentField(at place, id, dir, path string, writeMagpie func() error, models func(cur string) []Option) Field {
 	was := at.key(id + ".subagent.was")
 	made := at.key(id + ".subagent.made")
 	get := func() string { v, _ := edit.GetJSON(path, piSubagentKey); return v }
@@ -116,9 +118,6 @@ func piSubagentField(at place, id, dir, path string, writeMagpie, dropMagpie fun
 				} else if err := edit.SetJSON(path, edit.KV{Path: piSubagentKey, Value: v}); err != nil {
 					return err
 				}
-				if piOnMagpie(cur) {
-					return dropMagpie()
-				}
 				return nil
 			}
 			if piOnMagpie(v) {
@@ -138,9 +137,6 @@ func piSubagentField(at place, id, dir, path string, writeMagpie, dropMagpie fun
 			}
 			if err := edit.SetJSON(path, edit.KV{Path: piSubagentKey, Value: v}); err != nil {
 				return err
-			}
-			if piOnMagpie(cur) && !piOnMagpie(v) {
-				return dropMagpie()
 			}
 			return nil
 		},

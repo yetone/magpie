@@ -1042,6 +1042,12 @@ func (a *Agent) Disconnect() (err error) {
 	b, _ := json.Marshal(back)
 	stash(map[string]string{a.ID + ".reconnect": string(b)})
 	a.forgetSetUp()
+	// the file it rewrote and the model it left, for whoever traces a
+	// config that changed under them (#8392)
+	if len(a.Fields) > 0 {
+		f := a.Fields[0]
+		log.Printf("%s: disconnected from magpie, %s written: %s %s, was %s", a.Name, a.Path, f.Label, orDefault(back.Left[f.Key]), orDefault(before[f.Key]))
+	}
 	return nil
 }
 

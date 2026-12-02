@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -82,6 +83,36 @@ func TestOmo(t *testing.T) {
 	// its requests say omo/<version>
 	if got := usage.AgentOf("omo/5.1.4 (darwin; bun/1.3.0; arm64)"); got != "omo" {
 		t.Fatalf("user agent: %q", got)
+	}
+}
+
+// A Pi fork keeps magpie's catalog when its model is cleared, as Pi
+// does, and Disconnect still takes it out (#8392).
+func TestOmoDisconnectTakesTheKeptCatalog(t *testing.T) {
+	home := syncHome(t)
+	t.Setenv("OMO_CODING_AGENT_DIR", "")
+	t.Setenv("SENPI_CODING_AGENT_DIR", "")
+	dir := filepath.Join(home, ".omo", "agent")
+	models := filepath.Join(dir, "models.json")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"defaultProvider": "xai", "defaultModel": "grok-4.6"}`), 0o644)
+	if err := provider.Save(provider.Provider{ID: "p", Name: "P", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := omo(home).Pick("model", "magpie/p/m"); err != nil {
+		t.Fatal(err)
+	}
+	if err := omo(home).Pick("model", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := edit.GetJSON(models, "providers.magpie"); !ok || !omo(home).Wired() {
+		t.Fatalf("providers.magpie dropped, or not connected with it kept (%t): %s", ok, readFile(models))
+	}
+	if err := omo(home).Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := edit.GetJSON(models, "providers.magpie"); ok || omo(home).Wired() {
+		t.Fatalf("providers.magpie left after Disconnect: %s", readFile(models))
 	}
 }
 
