@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -88,6 +89,26 @@ func TestOrcaCodexIsCodex(t *testing.T) {
 	for _, ua := range []string{orca, lobe, lobeOwn, kettu, claude} {
 		if a := usage.AgentOf(ua); a == "codex" {
 			t.Fatalf("%q alone reads as %q: the test can't tell the cases apart", ua, a)
+		}
+	}
+}
+
+// TestOrcaCodexHostIsNamed: the Routing page names the app that ran a
+// Codex turn under its own name (#8590), Orca, LobeHub and Kettu too.
+func TestOrcaCodexHostIsNamed(t *testing.T) {
+	for ua, want := range map[string]string{
+		"orca_desktop/0.172.0 (Mac OS 26.2.0; arm64) ghostty (orca_desktop; 0.0.0)":        "orca",
+		"lobehub-desktop/0.172.0 (Mac OS 26.2.0; arm64) ghostty (lobehub-desktop; 2.1.40)": "lobehub",
+		"Kettu/0.172.0 (Mac OS 26.2.0; arm64) ghostty (Kettu; 0.1.10)":                     "kettu",
+	} {
+		h := http.Header{}
+		h.Set("User-Agent", ua)
+		if got := codexHostOf(h); got != "" {
+			t.Errorf("%s without codex's turn headers: host %q, want none", ua, got)
+		}
+		h.Set("X-Codex-Window-Id", "01a23b57-1bc6-7802-9bc0-bdb6123427f8:0")
+		if got := codexHostOf(h); got != want {
+			t.Errorf("%s: host %q, want %q", ua, got, want)
 		}
 	}
 }

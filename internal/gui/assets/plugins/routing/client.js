@@ -883,11 +883,14 @@ function routingPage(part) {
   // as one node, with nothing to say which asked (jzing.draw on Discord).
   // The stage's nodes say the computer on their small line (whoName,
   // computerOf), where a narrow node's cut name can't lose it.
+  // A Codex turn another app ran (r.agentHost: T3 Code, Claude Code's
+  // Codex plugin) is named by both, "T3 Code · Codex", and is a node apart
+  // from Codex run on its own (#8590).
   function whoName(r) {
     const k = r.callerKey && (callerKeys.find((x) => x.id === r.callerKey)?.name || r.callerKeyName);
-    if (!k) return agentName(r.agent);
-    const ag = agentOf(r.agent);
-    return ag?.name && ag.name !== k ? `${ag.name} · ${k}` : k;
+    const ag = r.agentHost ? `${agentName(r.agentHost)} · ${agentName(r.agent)}` : agentOf(r.agent)?.name;
+    if (!k) return ag || agentName(r.agent);
+    return ag && ag !== k ? `${ag} · ${k}` : k;
   }
   // A request a proxy passed on (r.clientFwd: magpie in a cluster behind
   // an ingress, which every client reached it through, named by the
@@ -907,11 +910,11 @@ function routingPage(part) {
   // name gives the computer's name, or what the proxy reported
   const callerLines = (r) => {
     const c = callerName(r), a = agentName(r.agent);
-    return [...(c === a || c.startsWith(a + " · ") ? [c] : [c, a]), ...(r.clientFwd ? [proxyReported(r)] : r.client && r.clientName ? [r.client] : [])];
+    return [...(r.agentHost || c === a || c.startsWith(a + " · ") ? [c] : [c, a]), ...(r.clientFwd ? [proxyReported(r)] : r.client && r.clientName ? [r.client] : [])];
   };
   // one proxy's clients each their own; a proxy's word never joins a
   // computer that reached magpie itself (the "\u0003")
-  const srcOf = (r) => (r.callerKey ? r.agent + "\u0001" + r.callerKey : r.agent) + (r.client ? "\u0002" + (r.clientFwd ? "\u0003" + r.clientFwd : r.client) : "");
+  const srcOf = (r) => (r.callerKey ? r.agent + "\u0001" + r.callerKey : r.agent) + (r.client ? "\u0002" + (r.clientFwd ? "\u0003" + r.clientFwd : r.client) : "") + (r.agentHost ? "\u0004" + r.agentHost : "");
   // userShown is an account of provider as the user named it in magpie
   // (provider.AccountNames, #1515), else as its plugin's usage names it
   // (accountUsers, #4416), else as its vendor names it. The name

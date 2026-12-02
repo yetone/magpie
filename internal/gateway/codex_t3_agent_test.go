@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -58,9 +59,25 @@ func TestT3CodeCodexIsCodex(t *testing.T) {
 				req.Header.Set(k, v)
 			}
 		}
-		New().Handler().ServeHTTP(rec, req)
+		s := New()
+		s.Handler().ServeHTTP(rec, req)
 		if rec.Code != 200 {
 			t.Fatalf("%s: %d %s", c.name, rec.Code, rec.Body.String())
+		}
+		route, err := json.Marshal(lastRoute(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var source struct{ Agent, AgentHost string }
+		if err := json.Unmarshal(route, &source); err != nil {
+			t.Fatal(err)
+		}
+		wantHost := ""
+		if c.codexTurn {
+			wantHost = "t3code"
+		}
+		if source.Agent != c.want || source.AgentHost != wantHost {
+			t.Errorf("%s: route agent %q, host %q; want %q, %q", c.name, source.Agent, source.AgentHost, c.want, wantHost)
 		}
 		var got []usage.Record
 		for range 100 {

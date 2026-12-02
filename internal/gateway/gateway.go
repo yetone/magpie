@@ -169,24 +169,37 @@ func claudeCodeInside(r *http.Request, agent string) bool {
 // those is Codex's. Only these hosts' names are taken back this way: an app
 // that runs Codex as its one engine and names it after itself (Lody) is
 // counted as that app.
-func codexForHost(h http.Header) bool {
+func codexForHost(h http.Header) bool { return codexHostOf(h) != "" }
+
+// codexHostOf is the agent id of the app that ran h's Codex turn under its
+// own name (codexForHost), "" for any other request. The Routing page
+// names it beside Codex, so T3 Code's Codex is told apart from Codex run
+// on its own (#8590).
+func codexHostOf(h http.Header) string {
 	if !codexTurnHeaders(h) {
-		return false
+		return ""
 	}
 	for _, v := range []string{h.Get("User-Agent"), h.Get("Originator")} {
 		v = strings.ToLower(strings.TrimSpace(v))
 		for _, host := range codexHosts {
-			if strings.HasPrefix(v, host) {
-				return true
+			if strings.HasPrefix(v, host.name) {
+				return host.agent
 			}
 		}
 	}
-	return false
+	return ""
 }
 
 // codexHosts are the names, lower-cased, that codexForHost takes a Codex
-// turn under as Codex's.
-var codexHosts = []string{"claude code", "t3 code", "t3code", "orca_desktop", "lobehub-desktop", "kettu"}
+// turn under as Codex's, and the agent each one is.
+var codexHosts = []struct{ name, agent string }{
+	{"claude code", "claude"},
+	{"t3 code", "t3code"},
+	{"t3code", "t3code"},
+	{"orca_desktop", "orca"},
+	{"lobehub-desktop", "lobehub"},
+	{"kettu", "kettu"},
+}
 
 // codexTurnHeaders is whether h carries the headers Codex puts on every
 // Responses turn it sends, to any provider and whoever runs it

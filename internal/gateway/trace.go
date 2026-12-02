@@ -85,6 +85,7 @@ type Route struct {
 	ID            int64        `json:"id"`
 	Time          time.Time    `json:"time"`
 	Agent         string       `json:"agent"`
+	AgentHost     string       `json:"agentHost,omitempty"`     // the app that ran this Codex turn (codexHostOf): t3code, claude
 	ParentSession string       `json:"parentSession,omitempty"` // title helper's explicit originating chat; does not affect routing
 	Session       string       `json:"session,omitempty"`       // the client's session id, never inferred from its model or account
 	TitleLink     *TitleLink   `json:"titleLink,omitempty"`     // digests only; display evidence, never account affinity
@@ -854,6 +855,12 @@ func (t *trace) changed() {
 func (t *trace) beginFor(req *http.Request, r Route) *Route {
 	r.CallerKey, r.CallerKeyName = callerKeyOf(req.Context())
 	r.Client, r.ClientName, r.ClientFwd = clientOf(req)
+	// a Codex turn another app ran (codexForHost) is Codex's, and the
+	// Routing page names the app beside it: "T3 Code · Codex" apart from
+	// a Codex run on its own (#8590)
+	if r.Agent == "codex" {
+		r.AgentHost = codexHostOf(req.Header)
+	}
 	rt := t.begin(r)
 	noteRoute(req.Context(), rt)
 	return rt

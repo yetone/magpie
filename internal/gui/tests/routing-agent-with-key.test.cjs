@@ -15,23 +15,35 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 
-function fixture() {
+function req(id, agent, key) {
   const now = Date.now(), at = (s) => new Date(now - s * 1000).toISOString();
   const seat = { id: "sf", provider: "stepfun-cn", name: "StepFun (China)", who: "k1", kind: "key", model: "step-5-preview" };
-  const req = (id, agent, key) => ({ id, seq: id, time: at(5 - id), agent,
+  return { id, seq: id, time: at(5 - id), agent,
     ...(key ? { callerKey: key.id, callerKeyName: key.name } : {}),
     model: "auto/step-5-preview", provider: "stepfun-cn", order: [seat], tries: [{ id: seat.id, model: "step-5-preview", start: at(4), done: false }],
     group: { name: "Step 5 Preview", members: [] },
-    done: false, status: 0 });
+    done: false, status: 0 };
+}
+function fixture() {
   return [
     req(1, "dimcode", { id: "k-magpie", name: "Magpie" }),
     req(2, "Python-urllib", { id: "k-nightly", name: "nightly" }),
   ];
 }
+// Codex run on its own, and Codex turns T3 Code and Claude Code ran
+// (agentHost, #8590): three nodes, each named for who ran it. The stage
+// shows four agents at most, so these have a fixture of their own.
+function codexFixture() {
+  return [
+    req(1, "codex", null),
+    { ...req(2, "codex", null), agentHost: "t3code" },
+    { ...req(3, "codex", null), agentHost: "claude" },
+  ];
+}
 const keys = [{ id: "k-magpie", name: "Magpie" }, { id: "k-nightly", name: "nightly" }];
-const clients = [{ id: "claude", name: "Claude Code", icon: "claude-color" }, { id: "dimcode", name: "DimCode", icon: "dim-color" }];
+const clients = [{ id: "claude", name: "Claude Code", icon: "claude-color" }, { id: "dimcode", name: "DimCode", icon: "dim-color" }, { id: "codex", name: "Codex", icon: "openai" }, { id: "t3code", name: "T3 Code", icon: "t3code" }];
 
-function serve(lang) {
+function serve(lang, routes = fixture) {
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -40,7 +52,7 @@ function serve(lang) {
     if (url.pathname === "/api/state") return json({ agents: [{ id: "claude", name: "Claude Code", fields: [] }], clients, profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.has("wait") || Number(url.searchParams.get("after"))) return new Promise(() => {});
-      return json({ mine: true, now: new Date().toISOString(), seq: 2, totals: { requests: 2, rerouted: 0, errors: 0 }, routes: fixture() });
+      return json({ mine: true, now: new Date().toISOString(), seq: routes().length, totals: { requests: routes().length, rerouted: 0, errors: 0 }, routes: routes() });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/caller-keys") return json({ keys, accountNames: {} });
@@ -103,6 +115,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
     }
+  }
+
+  for (const width of [1100, 420]) {
+    test(`${engine} ${width}: Codex that another app ran is named by that app and Codex`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const errors = [];
+      const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", serve("en", codexFixture));
+      await page.goto("http://magpie.test/?view=routing");
+      await page.waitForFunction(() => document.querySelectorAll(".rt-src").length === 3);
+      const nodes = await page.locator(".rt-src").evaluateAll((es) => es.map((e) => ({ name: e.querySelector("b").textContent, title: e.title })));
+      assert.deepEqual(nodes.map((n) => n.name).sort(), ["Claude Code · Codex", "Codex", "T3 Code · Codex"], JSON.stringify(nodes));
+      // the tooltip names it once, with no second "Codex" line
+      const t3 = nodes.find((n) => n.name === "T3 Code · Codex");
+      assert.match(t3.title, /^T3 Code · Codex\nauto\/step-5-preview/, t3.title);
+      const inside = await page.locator(".rt-src").evaluateAll((es) => es.every((e) => {
+        const b = e.querySelector("b").getBoundingClientRect(), n = e.getBoundingClientRect();
+        return b.right <= n.right + 1 && b.left >= n.left - 1;
+      }));
+      assert(inside, "each name inside its node");
+      assert.deepEqual(errors, []);
+    });
   }
 
   test(`${engine}: the tray panel reads an agent's keyed request as the agent and the key`, async (t) => {
