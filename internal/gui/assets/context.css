@@ -5,6 +5,9 @@
   --k-files: var(--c3); --k-chat: var(--c1);
   --k-free: color-mix(in srgb, var(--fg) 7%, transparent);
 }
+/* the default palette's --c2 is amber and --c5 cyan (#8403): tools keep
+   their sky and memory its amber, away from results' orange */
+:root:not([data-colorblind="1"]) { --k-tools: var(--c5); --k-memory: var(--c2); }
 /* results in orange, its own hue: the palette's pink sank to maroon on a
    dark tile. Colorblind mode keeps its palette's */
 :root { --k-results: #ea580c; }
@@ -203,12 +206,10 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 @keyframes ctx-arc { from { stroke-dashoffset: 163.36; } }
 .ctx-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 16px; font-weight: calc(650 + var(--ui-shift, 0)); letter-spacing: -.02em; }
 .ctx-ring.great, .ctx-grade-word.great { --tone: var(--green); color: var(--green); }
-.ctx-ring.good, .ctx-grade-word.good { --tone: var(--c2); color: var(--c2); }
+/* good is a blue, each palette's --c1: --c2 is amber, as fair's (#2073, #8403) */
+.ctx-ring.good, .ctx-grade-word.good { --tone: var(--c1); color: var(--c1); }
 .ctx-ring.fair, .ctx-grade-word.fair { --tone: var(--amber); color: var(--amber); }
 .ctx-ring.poor, .ctx-grade-word.poor { --tone: var(--red); color: var(--red); }
-/* colorblind mode turns --c2 amber, as fair's; good keeps a blue, its
-   palette's --c1 (#2073) */
-:root[data-colorblind="1"] :is(.ctx-ring, .ctx-grade-word).good { --tone: var(--c1); color: var(--c1); }
 .ctx-ring b { color: var(--fg); }
 .ctx-scores { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
 .ctx-score { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: 11.5px; color: var(--fg-2); cursor: default; }
