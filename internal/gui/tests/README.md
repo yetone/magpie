@@ -6,6 +6,15 @@ in all five languages at 1100px and 420px on Chromium and WebKit (#6635).
 `model-context-tooltip.test.cjs` runs the production model-list insertion
 without a browser, including unknown windows and existing tooltip text.
 
+`media-select-all.test.cjs` checks that a provider editor's Image models
+and Video models each have the chat models' Select all / Select none row
+(jimlee0824v2 on X: ~35 image models unticked one by one), in the same
+classes and computed style. Select none unticks only its own list, Select
+all ticks it back, Save writes hiddenDrawers / hiddenVideomakers, a hidden
+id the list no longer has stays hidden, and a list of one has no row. In
+all five languages at 1000px and 360px on Chromium and WebKit; the API is
+faked, and `MAGPIE_ASSETS` selects older assets to see it fail.
+
 `routing-codex-own-quota.test.cjs` draws Routing's Accounts and keys with a
 turn on Codex's own sign-in (kdEdw5K1b842289 on X: "what's left not known
 yet" while Usage showed the week) and checks the row shows the Usage card's

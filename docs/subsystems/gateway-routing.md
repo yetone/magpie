@@ -3750,6 +3750,14 @@ offered to agents to chat with, and the allow list would make hiding one
 picking every chat model by hand. A Save that leaves `hiddenDrawers` out
 keeps the old list; `[]` ticks them all again.
 
+A list of two or more has the chat models' Select all / Select none row
+above its chips (jimlee0824v2 on X: ~35 image models unticked one by
+one). Select none adds every listed id to the hidden list, Select all
+takes them out, and a hidden id the list no longer has stays hidden. The
+chips and the row are `mediaChips` in modelorder.js, which the editor
+waits for (`advMod`), out of app.js's core budget;
+`media-select-all.test.cjs`.
+
 `gateway.OfferedDrawers` is `Drawers` less the hidden ones. It is what
 lists image models to pick from or picks among: `AutoDrawer`,
 `drawerObjects` (another magpie's `X-Magpie-Drawers` list) and Aside's
