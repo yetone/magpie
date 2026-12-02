@@ -72,8 +72,10 @@ func setUp(t *testing.T) {
 	for _, p := range []provider.Provider{
 		{ID: "acme", Name: "Acme", Chat: "https://acme.example.com/v1", Key: "sk-acme", Icon: icon,
 			BalanceToken: "balance-acme", AccessKeyID: "AK-acme", SecretAccessKey: "SK-acme", SessionToken: "ST-acme",
-			Keys:    []provider.KeyAccount{{Name: "second", Key: "sk-acme-2"}},
-			Headers: map[string]string{"X-Team": "a", "X-Api-Key": "hdr-secret"}},
+			Keys: []provider.KeyAccount{{Name: "second", Key: "sk-acme-2"}},
+			// the second key's own account's access key (KeyAccessKeys)
+			KeyAccessKeys: map[string]provider.KeyAccessKey{provider.KeyID("sk-acme-2"): {ID: "AK-acme-2", Secret: "SK-acme-2"}},
+			Headers:       map[string]string{"X-Team": "a", "X-Api-Key": "hdr-secret"}},
 		// one of the user's whose certificate isn't checked (#2383)
 		{ID: "beta", Name: "Beta", Chat: "https://beta.example.com/v1", Key: "sk-beta", BalanceToken: "balance-beta", InsecureTLS: true},
 	} {
@@ -100,7 +102,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"sk-acme", "balance-acme", "SK-acme", "hdr-secret", "acme.example.com", "work"} {
+	for _, secret := range []string{"sk-acme", "balance-acme", "SK-acme", "SK-acme-2", "hdr-secret", "acme.example.com", "work"} {
 		if strings.Contains(string(data), secret) {
 			t.Fatalf("%q readable in the file", secret)
 		}
@@ -123,7 +125,8 @@ func TestRoundTrip(t *testing.T) {
 	}
 	p, err := provider.Find("acme")
 	if err != nil || p.Key != "sk-acme" || len(p.Keys) != 1 || p.BalanceToken != "balance-acme" || p.Headers["X-Api-Key"] != "hdr-secret" ||
-		p.AccessKeyID != "AK-acme" || p.SecretAccessKey != "SK-acme" || p.SessionToken != "ST-acme" {
+		p.AccessKeyID != "AK-acme" || p.SecretAccessKey != "SK-acme" || p.SessionToken != "ST-acme" ||
+		p.KeyAccessKeys[provider.KeyID("sk-acme-2")] != (provider.KeyAccessKey{ID: "AK-acme-2", Secret: "SK-acme-2"}) {
 		t.Fatalf("acme: %+v %v", p, err)
 	}
 	if b, err := provider.Find("beta"); err != nil || !b.InsecureTLS {
@@ -151,7 +154,7 @@ func TestNoKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range b.Providers {
-		if p.Key != "" || len(p.Keys) != 0 || p.BalanceToken != "" || p.AccessKeyID != "" || p.SecretAccessKey != "" || p.SessionToken != "" {
+		if p.Key != "" || len(p.Keys) != 0 || p.BalanceToken != "" || p.AccessKeyID != "" || p.SecretAccessKey != "" || p.SessionToken != "" || p.KeyAccessKeys != nil {
 			t.Fatalf("key in a keyless backup: %+v", p)
 		}
 		if _, ok := p.Headers["X-Api-Key"]; ok {

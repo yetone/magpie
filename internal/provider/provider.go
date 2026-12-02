@@ -82,6 +82,12 @@ type Provider struct {
 	AccessKeyID     string `json:"accessKeyID,omitempty"`
 	SecretAccessKey string `json:"secretAccessKey,omitempty"`
 	SessionToken    string `json:"sessionToken,omitempty"`
+	// KeyAccessKeys is, by KeyID, the Volcengine access key of the account
+	// a key belongs to, where it isn't AccessKeyID's (keys of several
+	// accounts in one provider): that key's plan is read with it, on a
+	// card of its own (see key_access_key.go). A key not in it is read
+	// with the provider's. Kept, backed up and synced as AccessKeyID is.
+	KeyAccessKeys map[string]KeyAccessKey `json:"keyAccessKeys,omitempty"`
 
 	// KeyName names the key in use, and Keys are the provider's other
 	// accounts: keys saved to switch to (see keys.go).
@@ -1155,6 +1161,7 @@ func (p Provider) clone() Provider {
 	p.KeyRateFactors = maps.Clone(p.KeyRateFactors)
 	p.EndpointPriceRates = maps.Clone(p.EndpointPriceRates)
 	p.KeyBalanceAuth = maps.Clone(p.KeyBalanceAuth)
+	p.KeyAccessKeys = maps.Clone(p.KeyAccessKeys)
 	p.QuotaGroups = cloneQuotaGroups(p.QuotaGroups)
 	p.AgentAccounts = maps.Clone(p.AgentAccounts)
 	if p.AccountWindowCaps != nil {
@@ -1844,6 +1851,9 @@ func AddCopy(p Provider, from string) (string, error) {
 		if p.KeyBalanceAuth == nil {
 			p.KeyBalanceAuth = maps.Clone(src.KeyBalanceAuth)
 		}
+		if p.KeyAccessKeys == nil {
+			p.KeyAccessKeys = maps.Clone(src.KeyAccessKeys)
+		}
 	}
 	// the access key as the copy's editor showed it: the form sends its ID
 	// but never the saved Secret, which went missing from the copy (#1821)
@@ -2223,6 +2233,7 @@ func normalize(p Provider) Provider {
 	p.EndpointPriceRates = normalEndpointPriceRates(p)
 	p.AgentAccounts = normalAgentAccounts(p.AgentAccounts)
 	p.KeyBalanceAuth = normalKeyBalanceAuth(p.KeyBalanceAuth, p)
+	p.KeyAccessKeys = normalKeyAccessKeys(p.KeyAccessKeys, p)
 	p.QuotaGroups = normalQuotaGroups(p.QuotaGroups)
 	if TopUpRateOK(p.TopUpRate) != "" {
 		p.TopUpRate = 0

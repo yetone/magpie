@@ -74,6 +74,10 @@ type KeyInfo struct {
 	// BalanceAuth is the balance query of its own account, where it isn't
 	// the provider's (key_balance_auth.go); nil with none.
 	BalanceAuth *KeyBalanceAuthInfo `json:"balanceAuth,omitempty"`
+	// AccessKey is the access key of its own account its plan is read
+	// with, where it isn't the provider's (key_access_key.go); nil with
+	// none.
+	AccessKey *KeyAccessKeyInfo `json:"accessKey,omitempty"`
 }
 
 // KeySpend is a key's spend cap as its row tells it: the cap, what magpie
@@ -170,10 +174,10 @@ func KeyID(key string) string { return keyID(key) }
 func (p Provider) KeyList() []KeyInfo {
 	var out []KeyInfo
 	if p.Key != "" {
-		out = append(out, KeyInfo{ID: keyID(p.Key), Name: p.KeyName, Masked: Mask(p.Key), Active: true, On: true, Protocol: p.KeyProtocol, Weight: p.KeyWeight, Plan: p.KeyPlan, BalanceAuth: p.keyBalanceAuthInfo(p.Key)})
+		out = append(out, KeyInfo{ID: keyID(p.Key), Name: p.KeyName, Masked: Mask(p.Key), Active: true, On: true, Protocol: p.KeyProtocol, Weight: p.KeyWeight, Plan: p.KeyPlan, BalanceAuth: p.keyBalanceAuthInfo(p.Key), AccessKey: p.keyAccessKeyInfo(p.Key)})
 	}
 	for _, k := range p.Keys {
-		out = append(out, KeyInfo{ID: keyID(k.Key), Name: k.Name, Masked: Mask(k.Key), On: !k.Off, Protocol: k.Protocol, Weight: k.Weight, Plan: k.Plan, BalanceAuth: p.keyBalanceAuthInfo(k.Key)})
+		out = append(out, KeyInfo{ID: keyID(k.Key), Name: k.Name, Masked: Mask(k.Key), On: !k.Off, Protocol: k.Protocol, Weight: k.Weight, Plan: k.Plan, BalanceAuth: p.keyBalanceAuthInfo(k.Key), AccessKey: p.keyAccessKeyInfo(k.Key)})
 	}
 	return out
 }
@@ -737,6 +741,7 @@ func ReplaceKey(id, keyRef, key string) (was, now string, err error) {
 	moveKeyed(p.KeyPriceRates, keyRef, now)
 	moveKeyed(p.KeyRateFactors, keyRef, now)
 	moveKeyed(p.KeyBalanceAuth, keyRef, now)
+	moveKeyed(p.KeyAccessKeys, keyRef, now)
 	for agent, ref := range p.AgentAccounts {
 		if strings.EqualFold(ref, keyRef) {
 			p.AgentAccounts[agent] = now // the agent set to the key keeps it

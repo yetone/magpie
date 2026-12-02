@@ -376,6 +376,10 @@ type providerJSON struct {
 	// a key can carry its own account's balance query, where the
 	// provider's token is another account's (provider.KeyBalanceAuth)
 	KeyBalanceAuth bool `json:"keyBalanceAuth,omitempty"`
+	// a key can carry its own account's Volcengine access key, which its
+	// plan's windows are read with where the provider's is another
+	// account's (provider.KeyAccessKeys)
+	KeyAccessKey bool `json:"keyAccessKey,omitempty"`
 	// a StepFun provider's Step Plan windows, told to its key or to a
 	// platform sign-in: which site's, whether one is kept, and whether the
 	// key is told them
@@ -1199,6 +1203,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	}
 	out.BalanceToken.Takes, out.BalanceToken.Set = provider.TakesBalanceToken(p), p.BalanceToken != ""
 	out.KeyBalanceAuth = provider.TakesKeyBalanceAuth(p)
+	out.KeyAccessKey = provider.TakesKeyAccessKey(p)
 	if provider.TakesZhipuTeam(p) {
 		out.ZhipuTeam = &provider.ZhipuTeam{}
 		if p.ZhipuTeam != nil {
@@ -3030,6 +3035,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 					in.KeySpendCaps = old.KeySpendCaps     // with keyspendcap
 					in.KeyOwnBalances = old.KeyOwnBalances // with keyownbalance
 					in.KeyBalanceAuth = old.KeyBalanceAuth // with keys/balance
+					in.KeyAccessKeys = old.KeyAccessKeys   // with keys/accesskey
 				}
 				// the image models unticked in its editor likewise: []
 				// shows them all (321sssrt on X)
@@ -4009,6 +4015,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// a blank token keeps the saved one, Clear drops both
 			Token, User string
 			Clear       bool
+			// a key's own account's access key (action accesskey): a
+			// blank Secret keeps the saved one for the same ID
+			AccessKeyID, Secret string
 		}
 		var added, had, removed int
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -4053,6 +4062,11 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// the access token and user id of the account the key is
 			// of, where it isn't the provider's (key_balance_auth.go)
 			err = provider.SetKeyBalanceAuth(in.ID, in.Ref, in.Token, in.User, in.Clear)
+		case "accesskey":
+			// the AccessKey ID and Secret of the account the key is of,
+			// which its plan is read with where the provider's is another
+			// account's (key_access_key.go)
+			err = provider.SetKeyAccessKey(in.ID, in.Ref, in.AccessKeyID, in.Secret, in.Clear)
 		case "on", "off":
 			moved, err = agent.Reseat(func() error { return provider.SetKeyOn(in.ID, in.Ref, r.PathValue("action") == "on") })
 		default:

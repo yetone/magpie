@@ -98,8 +98,12 @@ func accountPlanOf(p Provider) string {
 		return ""
 	}
 	keyed := p.AccessKeyID != "" && p.SecretAccessKey != ""
-	if _, _, _, ok := volcPlanOf(p); ok && keyed {
-		return "volc"
+	if _, _, _, ok := volcPlanOf(p); ok {
+		// the key's own account's access key, else the provider's
+		// (key_access_key.go)
+		if v := withKeyAccessKey(p); v.AccessKeyID != "" && v.SecretAccessKey != "" {
+			return "volc"
+		}
 	}
 	if _, ok := tencentPlanRegion(p); ok && keyed {
 		return "tencent"
@@ -127,6 +131,7 @@ func accountPlanWindows(ctx context.Context, q Provider) (keyReading, error) {
 	switch accountPlanOf(q) {
 	case "volc":
 		action, plan, region, _ := volcPlanOf(q)
+		q = withKeyAccessKey(q) // the key's own account's, if it has one
 		c = volcPlanQuota(q.Via(ctx), q, action, plan, region)
 	case "tencent":
 		region, _ := tencentPlanRegion(q)
@@ -353,8 +358,10 @@ func keyCardTag(p Provider) string {
 		// (volcPlanQuotas), named for the first provider on it
 		switch accountPlanOf(p) {
 		case "volc":
+			// the access key it is read with: its own account's, if it
+			// has one (key_access_key.go)
 			action, _, _, _ := volcPlanOf(p)
-			return keyTag("volc "+action, p.AccessKeyID)
+			return keyTag("volc "+action, withKeyAccessKey(p).AccessKeyID)
 		case "tencent":
 			return keyTag("tencent", p.AccessKeyID)
 		case "alibaba":

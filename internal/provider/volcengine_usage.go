@@ -89,13 +89,18 @@ func volcRegion(host string) string {
 
 // volcPlanQuotas is a card for each Volcengine Ark plan a provider in use
 // is on and has the account's AccessKey ID and Secret for: one for each
-// access key and plan, named for the first such provider. A plan no
-// provider on it has the access key for is a card that says so
-// (accessKeyCard, #1821): it was left out with nothing said.
+// access key and plan, named for the first such provider. A provider
+// whose keys are of several accounts, keys carrying their own account's
+// access key (KeyAccessKeys, HeavenZhi on X), has a card for each, named
+// for its first key as a key's balance card is; one whose keys all go by
+// one access key has the one card it always had. A plan no provider on
+// it has the access key for is a card that says so (accessKeyCard,
+// #1821): it was left out with nothing said.
 func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 	type job struct {
 		p                    Provider
 		action, plan, region string
+		user                 string
 	}
 	seen := map[string]bool{}
 	var jobs []job
@@ -109,19 +114,26 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 		if !ok {
 			continue
 		}
-		if p.AccessKeyID == "" || p.SecretAccessKey == "" {
+		accounts := volcAccounts(p)
+		if len(accounts) == 0 {
 			// a custom provider is asked for none (AsksAccessKey)
 			if AsksAccessKey(p) != "" {
-				keyless = append(keyless, job{p, action, plan, region})
+				keyless = append(keyless, job{p, action, plan, region, ""})
 			}
 			continue
 		}
 		keyed[action] = true
-		if seen[p.AccessKeyID+" "+action] || !wantsCard(ctx, p.ID, "") {
-			continue
+		for _, a := range accounts {
+			user := ""
+			if len(accounts) > 1 {
+				user = a.name
+			}
+			if seen[a.p.AccessKeyID+" "+action] || !wantsCard(ctx, p.ID, user) {
+				continue
+			}
+			seen[a.p.AccessKeyID+" "+action] = true
+			jobs = append(jobs, job{a.p, action, plan, region, user})
 		}
-		seen[p.AccessKeyID+" "+action] = true
-		jobs = append(jobs, job{p, action, plan, region})
 	}
 	var missing []SubscriptionQuota
 	for _, j := range keyless {
@@ -138,6 +150,7 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 		go func() {
 			defer wg.Done()
 			out[i] = volcPlanQuota(j.p.Via(ctx), j.p, j.action, j.plan, j.region)
+			out[i].User = j.user
 			if out[i].Error == "" {
 				// what routing goes by, read just now (KeyAllowance)
 				noteKeyAllowance(j.p, out[i].Windows, time.Now())
@@ -148,6 +161,44 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 	}
 	wg.Wait()
 	return append(out, missing...)
+}
+
+// volcAccount is one account among a provider's keys: the provider at
+// the first key of it, with the access key it is read with, and the name
+// its card goes by when there are several.
+type volcAccount struct {
+	p    Provider
+	name string
+}
+
+// volcAccounts is the accounts p's keys in use are of, first to last: a
+// key with its own access key (KeyAccessKeys) is that account's, a key
+// without one the provider's access key's. Keys of one access key are one
+// account, read once. None when no key has an access key to be read with.
+func volcAccounts(p Provider) []volcAccount {
+	if p.Key == "" || len(p.KeyAccessKeys) == 0 {
+		if p.AccessKeyID == "" || p.SecretAccessKey == "" {
+			return nil
+		}
+		return []volcAccount{{p: p}}
+	}
+	var out []volcAccount
+	at := map[string]bool{}
+	for _, k := range p.KeysOn() {
+		q := p
+		q.setFirst(k)
+		q = withKeyAccessKey(q)
+		if q.AccessKeyID == "" || q.SecretAccessKey == "" || at[q.AccessKeyID] {
+			continue
+		}
+		at[q.AccessKeyID] = true
+		name := k.Name
+		if name == "" {
+			name = Mask(k.Key)
+		}
+		out = append(out, volcAccount{q, name})
+	}
+	return out
 }
 
 // volcPlanQuota is p's plan as a card, read with its access key.
