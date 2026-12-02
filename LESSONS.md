@@ -540,9 +540,14 @@ back every line after it, and the log moves in bursts.
   with `page.setDefaultTimeout(5000)` and no 60s navigation timeout, and
   ran only their own file. nav-timeout.test.cjs (#4787's guard) failed
   CI's cli job from cf20df721 for ~2h until 2acc2660e.
+- 12-02: 40f1d7728 (focus-ring-room) and 62ccc5d52 (font-weight-follows)
+  did it again with a 10s default; the cli job was red from da9782739
+  until 9ce54e4d8. Both were pushed with the whole GUI suite still
+  queued or running, and nav-timeout, which takes under a second, was
+  not among the files they ran.
 - Run `node --test internal/gui/tests/nav-timeout.test.cjs` and the
   other whole-folder guards with any new file there.
-- Seen 1× (2026-11-18).
+- Seen 2× (2026-11-18, 2026-12-02).
 
 **A new test, a ported one too, runs with -count on every OS it can
 fail on before it lands.**
