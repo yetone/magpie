@@ -2821,7 +2821,10 @@ body .foot .status.lift { white-space: normal; overflow-wrap: anywhere; text-ove
 .pop li .v { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .pop li .badge.free, .pop li .badge.ctx, .pop li .badge.rate, .pop li .badge.path { flex: none; margin-left: -4px; padding: 0 4px; font-size: 9px; line-height: 14px; align-self: center; }
 .pop li .badge.mtag { flex: 0 100 auto; min-width: 2em; }
-.pop li .mtell { flex: none; margin-left: -4px; font-size: 11px; color: var(--muted); }
+/* the name keeps its room: a tell can be a whole id, so it takes only the
+   room left over (basis 0, never wider than its words), not a share of the
+   name's; its hover says all of it */
+.pop li .mtell { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: -4px; font-size: 11px; color: var(--muted); }
 .pop li .n { flex: 1 1 0; min-width: 0; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .pop li .favorite { display: none; align-items: center; justify-content: center; color: var(--faint); width: 24px; height: 24px; border-radius: 6px; flex: none; }
 .pop li:hover .favorite, .pop li .favorite.on { display: inline-flex; }

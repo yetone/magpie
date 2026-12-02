@@ -5479,7 +5479,10 @@ function modelTells(items, label = (x) => x.name || x.id, id = (x) => x.id, key 
 // tellTag: a model's tell (modelTells), quiet and after its name on a chip
 // or a picker's row
 function tellTag(tell) {
-  return tell ? el("span", "mtell", tell) : null;
+  if (!tell) return null;
+  const e = el("span", "mtell", tell);
+  e.title = tell;
+  return e;
 }
 
 // contextTag: the small grey 1M by a model that holds a million tokens or

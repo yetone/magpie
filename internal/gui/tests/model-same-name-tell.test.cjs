@@ -7,8 +7,9 @@
 // tells them apart (modelTells); a name no other model has is drawn as it
 // was. Checked on the provider editor's chips and in a model picker, and
 // modelTells itself for ids with no prefix, one prefix shared, and ids
-// that differ deeper in. Chromium and WebKit, wide and narrow, in every
-// language.
+// that differ deeper in. A tell that is a whole id gives way before the
+// name in a crowded picker row. Chromium and WebKit, wide and narrow, in
+// every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -132,6 +133,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         ["DeepSeek-V4.1-Flash", "cline"],
         ["GLM-5.2", null],
         ["DeepSeek-V4.1-Flash", null],
+      ]);
+      await page.keyboard.press("Escape");
+
+      // a tell that is a whole id gives way before the name does: the owner's "DeepSee…" beside a whole
+      // auto/deepseek-v4.1-flash-free. The name reads whole, the tell is
+      // the one cut, and its hover says all of it
+      const tail = "deepseek-v4.1-flash-free-and-a-tail-long-enough-to-crowd-the-row";
+      await page.evaluate((tail) => {
+        const b = document.querySelector("#tellAnchor");
+        const opt = (id) => ({ value: id, label: "DeepSeek V4.1 Flash", icon: "generic", group: "Routing groups", ref: id, free: true });
+        openPicker({ id: "alma", name: "Alma", fields: [] }, { key: "tellCrowd", label: "model", value: "", onPick: () => {}, options: [opt("auto/" + tail), opt(tail)] }, b, { stopPropagation() {} });
+      }, tail);
+      await page.locator("#list li:not(.group) .mtell").nth(1).waitFor();
+      const crowd = await page.locator("#list li:not(.group)").evaluateAll((ls) => ls.map((l) => {
+        const v = l.querySelector(".v"), m = l.querySelector(".mtell");
+        return { name: v.scrollWidth <= v.clientWidth + 0.5, tellCut: m.scrollWidth > m.clientWidth + 0.5, inRow: m.getBoundingClientRect().right <= l.getBoundingClientRect().right + 0.5, title: m.title };
+      }));
+      // the first is told by "auto", short and whole; the second by all of
+      // its id, which is what gets cut
+      assert.deepEqual(crowd, [
+        { name: true, tellCut: false, inRow: true, title: "auto" },
+        { name: true, tellCut: true, inRow: true, title: tail },
       ]);
       await page.keyboard.press("Escape");
 
