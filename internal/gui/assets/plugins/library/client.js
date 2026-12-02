@@ -4333,9 +4333,12 @@ magpie.plugin("library", (ctx) => {
     who.append(nm, healthEl(s.name));
     const sub = el("div", "sub mono", serverLine(s));
     sub.title = serverLine(s);
-    who.append(noteSub(s.note, sub, serverLine(s)), ...(s.bridge ? [twinsEl(s.name)] : []), toolsEl(s.name));
-    // its calls this week, where magpie sees them; a click shows them
-    row.append(mark(s.icon, s.transport === "stdio" ? GLYPH.cmd : GLYPH.web), who, ...(picking ? [] : [callsEl(s)]), ...removeAct(() => confirmRemoveServer(s)),
+    who.append(noteSub(s.note, sub, serverLine(s)), ...(s.bridge ? [twinsEl(s.name)] : []));
+    // its calls this week, where magpie sees them; a click shows them.
+    // The tools its status opens are a line of their own under the row,
+    // the row's width (KwenSiu on X: in the name's column they took about
+    // half of it, beside nothing)
+    row.append(mark(s.icon, s.transport === "stdio" ? GLYPH.cmd : GLYPH.web), who, toolsEl(s.name), ...(picking ? [] : [callsEl(s)]), ...removeAct(() => confirmRemoveServer(s)),
       // no agent to give it to: other apps reach it through the router
       ...(agentless() && !all.length ? [] : [agentChips(withGone(all, s.agents), s.agents, chipsChange("servers/agents", s.name, "servers", (x) => serverRow(x, all)), { problems: s.problems, blocked: sseBlocked(s), all: true })]),
       ...serverSwitch(s));
@@ -4568,11 +4571,7 @@ magpie.plugin("library", (ctx) => {
     // the click moves until the answer comes
     if (health.get(name) && !health.get(name).h && !box.hidden) return;
     box.hidden = !(toolsOpen.has(name) && list.length);
-    if (box.hidden) {
-      liftRow(box);
-      return box.replaceChildren();
-    }
-    toolsLift.observe(box);
+    if (box.hidden) return box.replaceChildren();
     const ul = el("ul", "lib-toollist");
     const off = toolsOffOf(name);
     for (const tl of list) {
@@ -4594,39 +4593,6 @@ magpie.plugin("library", (ctx) => {
     foot.append(el("span", "grow"), button(t("Check again"), "", () => recheck(name)));
     parts.push(foot);
     box.replaceChildren(...parts);
-  }
-  // A server's chips and switch stay where they were when its tools open
-  // (the owner): the list makes the row taller, and the row centres what
-  // it holds, so they would sit half the list lower. Those on the name's
-  // line are moved back up by what the row grew past its closed height;
-  // on a narrow window they are on a line of their own and stay there.
-  // translate moves them without changing the row, so measuring again
-  // sees the same layout.
-  const toolsLift = new ResizeObserver((entries) => entries.forEach((e) => liftRow(e.target)));
-  function liftRow(box) {
-    const who = box.parentElement, row = who?.parentElement;
-    if (!row || !box.isConnected) return toolsLift.unobserve(box);
-    const others = [...row.children].filter((c) => c !== who);
-    let up = 0, line = [];
-    if (!box.hidden) {
-      toolsLift.observe(box);
-      const cs = getComputedStyle(row), top = box.getBoundingClientRect().top, w = who.getBoundingClientRect(), wt = w.top;
-      // centred beside the name's column (the picture sits at the top
-      // already), not on a line under it
-      const centred = (c) => { const a = getComputedStyle(c).alignSelf; return a === "center" || (a === "auto" || a === "normal") && cs.alignItems === "center"; };
-      const beside = others.filter((c) => c.getBoundingClientRect().top + (c._lift || 0) < w.bottom);
-      line = beside.filter(centred);
-      const pad = cs.boxSizing === "border-box" ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : 0;
-      const head = top - wt - parseFloat(getComputedStyle(box).marginTop);
-      const closed = Math.max(head, (parseFloat(cs.minHeight) || 0) - pad, ...beside.map((c) => c.offsetHeight));
-      up = Math.max(0, Math.round(who.offsetHeight - closed) / 2);
-    } else toolsLift.unobserve(box);
-    for (const c of others) {
-      const by = line.includes(c) ? up : 0;
-      if ((c._lift || 0) === by) continue;
-      c._lift = by;
-      c.style.translate = by ? `0 ${-by}px` : "";
-    }
   }
   // Each tool has a switch (nf1qaz2w on Discord): one turned off is left
   // out by the agents given the server that can leave out a single tool.

@@ -7,7 +7,7 @@
 // unset in their view) are named under the list, never shown as following
 // the switches. In every language, both engines, a wide and a narrow window.
 // Opening the list leaves the row's chips and switch where they were
-// (the owner). No backend: the API is faked here.
+// (the owner), and it goes under them. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -99,24 +99,24 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const pill = page.locator('#view-library .lib-health[data-server="filesystem"]');
         await page.waitForFunction(() => document.querySelector('#view-library .lib-health[data-server="filesystem"]')?.classList.contains("has-list"));
         const list = page.locator('#view-library .lib-tools[data-server="filesystem"]');
-        // the row's chips and switch: where each is, from the row's top, and
-        // whether it is beside the name's column or on a line under it
+        // the row's chips and switch: where each is, from the row's top
         const marks = () => page.evaluate(async () => {
           // after the frame's layout and resize observers, as it is painted
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           const row = document.querySelector('#view-library .lib-row[data-server="filesystem"]'), who = row.querySelector(":scope > .who");
-          const r = row.getBoundingClientRect(), w = who.getBoundingClientRect(), box = who.querySelector(".lib-tools");
-          return { under: box.hidden ? null : box.getBoundingClientRect().bottom - r.top, at: [...row.children].filter((c) => c !== who).map((c) => {
+          const r = row.getBoundingClientRect(), box = row.querySelector(":scope > .lib-tools");
+          return { list: box.hidden ? null : box.getBoundingClientRect().top - r.top, at: [...row.children].filter((c) => c !== who && c !== box && c.getClientRects().length).map((c) => {
             const b = c.getBoundingClientRect();
-            return { cls: c.className, top: b.top - r.top, beside: b.top < w.bottom };
+            return { cls: c.className, top: b.top - r.top, bottom: b.bottom - r.top };
           }) };
         });
         const closed = await marks();
         assert.ok(closed.at.length >= 2, "the row has its chips and switch");
         const level = (now, why) => closed.at.forEach((c, i) => {
-          // beside the name they stay put; under it they go under the list
-          if (c.beside || now.under == null) assert.ok(Math.abs(now.at[i].top - c.top) <= 1, `${why}: ${c.cls} moved from ${c.top} to ${now.at[i].top}`);
-          else assert.ok(now.at[i].top >= now.under - 1, `${why}: ${c.cls} at ${now.at[i].top} is over the list (to ${now.under})`);
+          // beside the name or on a line under it, they stay put, and the
+          // list is under them
+          assert.ok(Math.abs(now.at[i].top - c.top) <= 1, `${why}: ${c.cls} moved from ${c.top} to ${now.at[i].top}`);
+          if (now.list != null) assert.ok(now.list >= now.at[i].bottom - 1, `${why}: ${c.cls} (to ${now.at[i].bottom}) is over the list (from ${now.list})`);
         });
         await pill.click();
         await list.waitFor();

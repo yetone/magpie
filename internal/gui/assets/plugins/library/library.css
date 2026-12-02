@@ -723,7 +723,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 /* a server that listed its tools: its status opens them, a chevron says so */
 .lib-health.has-list::after { content: ""; flex: none; width: 4px; height: 4px; margin: 0 1px 2px 1px; border: solid currentColor; border-width: 0 1.2px 1.2px 0; transform: rotate(45deg); opacity: .7; transition: transform .14s var(--ease); }
 .lib-health.has-list[aria-expanded="true"]::after { transform: rotate(-135deg); margin-bottom: -2px; }
-.lib-tools { margin-top: 6px; min-width: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); cursor: auto; }
+.lib-tools { min-width: 0; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); cursor: auto; }
 .lib-tools[hidden] { display: none; }
 .lib-toollist { list-style: none; margin: 0; padding: 4px 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 .lib-toollist li { display: flex; align-items: center; gap: 10px; padding: 4px 10px; min-width: 0; user-select: text; }
@@ -954,6 +954,18 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-list .lib-row { --lib-indent: 37px; }
 body.window .lib-list .lib-row { --lib-indent: 38px; }
 @media not all and (max-width: 560px) { .lib-row.lib-asking > .who { flex-basis: 0; } }
+/* a server's tools, opened from its status, are a line of their own the
+   same way (KwenSiu on X: in the name's column the card took about half
+   the row, with nothing under the chips beside it). The line above keeps
+   its height, so the chips and switch stay where they were (the owner);
+   on a narrow window, where they are a line of their own, the list goes
+   under them. */
+.lib-list .lib-row:has(> .lib-tools:not([hidden])) { flex-wrap: wrap; }
+@media not all and (max-width: 560px) {
+  .lib-list .lib-row:has(> .lib-tools:not([hidden])) { row-gap: 6px; }
+  .lib-list .lib-row:has(> .lib-tools:not([hidden])) > .who { flex-basis: 0; }
+}
+.lib-row > .lib-tools { order: 1; flex: 0 0 calc(100% - var(--lib-indent)); margin-left: var(--lib-indent); }
 .lib-browserask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; order: 1; flex: 0 0 calc(100% - var(--lib-indent)); margin-left: var(--lib-indent); min-width: 0; font-size: 12px; color: var(--fg-2); cursor: default; }
 .lib-browserask[hidden] { display: none; }
 .lib-browserask-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; }
