@@ -27,6 +27,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, process.env.MAGPIE_ASSETS || "../assets");
 // pairs drawn otherwise on purpose: a piece of the icon's or the words'
@@ -327,10 +328,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
                 continue;
               }
               tall++;
-              // brought into view, and both read again where they are now
-              const q = await page.evaluate((i) => {
+              if (view === "add sheet") {
+                // the app puts back the sheet's programmatic scroll; wheel
+                // the row clear as the reader does before measuring it
+                // (#8453)
+                await page.evaluate((i) => window.ittPairs[i][0].setAttribute("data-itt-pair", String(i)), i);
+                await reach(page, page.locator(`[data-itt-pair="${i}"]`));
+              }
+              // both read again where they are now
+              const q = await page.evaluate(({ i, scroll }) => {
                 const [e, , tn, pe] = window.ittPairs[i];
-                e.scrollIntoView({ block: "center" });
+                if (scroll) e.scrollIntoView({ block: "center" });
                 // the line's capitals, read off an H put before its words
                 // for the shot: the words' own letters stand at different
                 // heights, an O over the line and a y under it
@@ -340,7 +348,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
                 rg.setStart(tn, 0); rg.setEnd(tn, 1);
                 const f = rg.getBoundingClientRect();
                 return { ib: { x: r.left, y: r.top, w: r.width, h: r.height }, top: pe.getBoundingClientRect().top, line: { x: f.left, y: f.top, w: f.width, h: f.height } };
-              }, i);
+              }, { i, scroll: view !== "add sheet" });
               const words = () => page.evaluate((i) => { window.ittPairs[i][2].data = window.ittWords; }, i);
               // a glyph no taller than the line is centred on the first line
               if (q.ib.h <= q.line.h + 2) {
