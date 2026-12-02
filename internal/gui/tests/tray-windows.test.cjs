@@ -26,6 +26,8 @@ const quotas = [
   { provider: "copilot", name: "Copilot", icon: "githubcopilot", windows: [{ name: "Premium", used: 63, trayKind: "month" }] },
   { provider: "cursor", name: "Cursor", icon: "cursor", user: "c@d.e",
     windows: [{ name: "Weekly", used: 30, trayKind: "7d" }, { name: "Grok Bot", used: 64, trayKind: "7d:grok bot", trayExtra: true }, { name: "Total", used: 30, trayKind: "name:total", trayExtra: true }] },
+  { provider: "opencode-go", name: "OpenCode Go", icon: "opencode", user: "k1",
+    windows: [{ name: "5 hours", used: 8, trayKind: "5h" }, { name: "7 days", used: 21, trayKind: "7d" }, { name: "Month", used: 90, trayKind: "month" }] },
 ];
 
 function server(lang, posts, over) {
@@ -180,6 +182,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => document.querySelector("#trayWindowsPick button")?.textContent.trim() === "Claude Code · All windows");
       // another subscription's pick, not ticked now, is left as it was
       assert.deepEqual(posts.at(-1).trayWindows, { codex: ["5h"] });
+      await context.close();
+    });
+
+    // a pick saved by name while the window's span wasn't told is that
+    // window still (#8594: OpenCode Go's month, "name:month", is "month")
+    await t.test("a pick saved by the window's name", async () => {
+      const posts = [];
+      const { context, page } = await open(browser, "en", posts, { over: { trayUsages: ["opencode-go"], trayUsage: "opencode-go", trayWindows: { "opencode-go": ["name:month"] } } });
+      await page.waitForFunction(() => document.querySelector("#trayWindowsPick button")?.textContent.trim() === "OpenCode Go · Month");
+      await page.locator("#trayWindowsPick button").click();
+      const items = page.locator(".proto-menu .pm-item");
+      await items.first().waitFor();
+      assert.deepEqual(await items.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-checked"))), ["false", "false", "false", "true"]);
+      await page.keyboard.press("Escape");
+      assert.equal(posts.length, 0, "nothing is saved unasked");
       await context.close();
     });
 

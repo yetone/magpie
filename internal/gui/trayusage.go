@@ -224,12 +224,38 @@ func sameTrayWindow(a, b provider.QuotaWindow) bool {
 // none was chosen or none chosen is among cs now, so a card is never left
 // empty.
 func trayShownKinds(cs []trayChoice, kinds []string) []string {
+	kinds = trayKindsNow(cs, kinds)
 	for _, c := range cs {
 		if slices.Contains(kinds, c.kind) {
 			return kinds
 		}
 	}
 	return nil
+}
+
+// trayKindsNow is kinds with a pick saved by a window's name alone, when
+// its span wasn't told ("name:month"), as the kind that window has now
+// that it is (OpenCode Go's month, #8594), so the user's pick still holds.
+func trayKindsNow(cs []trayChoice, kinds []string) []string {
+	var out []string
+	for i, k := range kinds {
+		n, ok := strings.CutPrefix(k, "name:")
+		if !ok || slices.ContainsFunc(cs, func(c trayChoice) bool { return c.kind == k }) {
+			continue
+		}
+		j := slices.IndexFunc(cs, func(c trayChoice) bool { return strings.ToLower(strings.TrimSpace(c.w.Name)) == n })
+		if j < 0 {
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(kinds)
+		}
+		out[i] = cs[j].kind
+	}
+	if out == nil {
+		return kinds
+	}
+	return out
 }
 
 // withTrayKinds is qs with each window the menu bar can show named by its

@@ -29,7 +29,10 @@ window.trayWindowsRow = function trayWindowsRow(s, keep, ids, mac) {
   $("#trayWindowsRow").hidden = !subs.length;
   if (!quotas && ids.some((id) => !id.startsWith("usage:"))) loadQuotas().then(() => box.isConnected && trayWindowsRow(s, keep, ids, mac));
   box.replaceChildren(...subs.map(([pid, name, ws]) => {
-    const on = (pick[pid] || []).filter((k) => ws.some((w) => w.v === k)), b = el("button", "proto pick" + (on.length ? " set" : ""));
+    // a pick saved by name while the window's span wasn't told
+    // ("name:month") is that window's kind now (gui.trayKindsNow, #8594)
+    const kindNow = (k) => ws.some((w) => w.v === k) ? k : ws.find((w) => k === "name:" + String(w.name).trim().toLowerCase())?.v;
+    const on = (pick[pid] || []).map(kindNow).filter(Boolean), b = el("button", "proto pick" + (on.length ? " set" : ""));
     b.type = "button";
     b.append(el("span", "", name + " · " + (on.length ? on.map((k) => t(ws.find((w) => w.v === k).name)).join(" · ") : t("All windows"))), svg(CHEV, 11, 1.6));
     b.onclick = (e) => {

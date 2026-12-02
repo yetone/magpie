@@ -167,3 +167,22 @@ func TestTrayWindowsPickAside(t *testing.T) {
 		t.Fatalf("Tokens alone: %q", cells[0].Rows)
 	}
 }
+
+// A pick saved by a window's name while its span wasn't told stays the
+// pick once the span is (#8594: OpenCode Go's month, saved as
+// "name:month", is a 30-day window now): the card still shows the month
+// alone, not every window.
+func TestTrayWindowsPickByNameOnceSpanTold(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	gocard := provider.SubscriptionQuota{Provider: "opencode-go", Name: "OpenCode Go", User: "k1", Windows: []provider.QuotaWindow{
+		{Name: "5 hours", Used: 8, Span: 5 * time.Hour},
+		{Name: "7 days", Used: 21, Span: 7 * 24 * time.Hour},
+		{Name: "Month", Used: 90, Span: 30 * 24 * time.Hour},
+	}}
+	for _, pick := range [][]string{{"name:month"}, {"month"}} {
+		cells, _, _ := trayCardsView("en", []provider.SubscriptionQuota{gocard}, now, false, false, map[string][]string{"opencode-go": pick})
+		if got := cells[0].Rows; !slices.Equal(got, []string{"90%"}) {
+			t.Errorf("picked %q: %q, want the month alone", pick, got)
+		}
+	}
+}
