@@ -221,6 +221,13 @@ func TestGatewayHookCannotChangeModelOrStream(t *testing.T) {
 func TestGatewayRunCapacityAndRelease(t *testing.T) {
 	sandbox(t)
 	gatewayFixture(t, `export function onRequest(body){return body}`)
+	// Capacity is what this test checks. Warm the host outside GatewayBegin's
+	// eleven-second first-request bound, which a busy machine can spend on setup.
+	warm, cancelWarm := context.WithTimeout(t.Context(), time.Minute)
+	defer cancelWarm()
+	if err := Warm(warm); err != nil {
+		t.Fatalf("warming the plugin host: %v", err)
+	}
 	runs := make([]*GatewayRun, 0, 128)
 	t.Cleanup(func() {
 		for _, run := range runs {
