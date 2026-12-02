@@ -85,13 +85,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const missing = await page.evaluate(([l, keys]) => keys.filter((k) => !I18N[l][k]), [lang, KEYS]);
           assert.deepEqual(missing, [], lang + " has every string");
         }
-        const open = async (name) => {
-          await page.locator(".row.provider", { hasText: name }).first().click();
-          await page.locator(".editor").waitFor();
-          await page.waitForTimeout(250);
-        };
         const fold = () => page.locator(".editor details.adv-fold.advanced");
         const box = () => page.locator(".editor input.first-token");
+        const open = async (id) => {
+          await page.locator(`.row.provider[data-id="${id}"]`).click({ timeout: 30000 });
+          await box().waitFor({ state: "attached" });
+        };
         const save = () => page.locator(".editor .bar .ed-save, .editor .bar button.primary").last();
         const saves = () => posts.filter((p) => p.action === "save");
         // a save closes the editor once its answer is in
@@ -101,7 +100,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         };
 
         // nothing set: Advanced folded, the field in it empty, after Queue wait
-        await open("Relay");
+        await open("relay");
         assert.equal(await fold().evaluate((d) => d.open), false, "Advanced folded with nothing set");
         assert.equal(await box().inputValue(), "");
         assert.equal(await box().getAttribute("placeholder"), await tr("Default"));
@@ -131,7 +130,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await closed();
 
         // set: Advanced opens with it, empty saves 0
-        await open("Relay Two");
+        await open("relay2");
         assert.equal(await fold().evaluate((d) => d.open), true, "Advanced opens when it is set");
         assert.equal(await box().inputValue(), "20");
         await box().fill("");
@@ -142,7 +141,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await closed();
 
         // a signed-in subscription's editor has it too
-        await open("Codex");
+        await open("codex");
         assert.equal(await box().inputValue(), "45");
         assert.equal(await page.locator("select").count(), 0, "no native select");
         assert.deepEqual(errors, []);
