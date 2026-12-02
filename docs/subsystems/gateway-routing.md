@@ -4179,12 +4179,17 @@ serves it on `/v1/responses`, `/responses` and the Codex backend's
   `response.incomplete`; one naming another reply, or none in flight,
   `response.interrupt.failed`. Before an accepted interruption is
   acknowledged, the socket keeps its input under that specific response
-  id, with no discarded reply items, so an incremental turn naming it can
-  continue on the same socket (#6443, MiracleCrane;
-  `TestResponsesSocketInterruptedResponseContinues`). This uses the same
-  copied input and bounded, per-socket retention as completed turns;
-  ordinary client disconnects and failed replies add no interrupted turn.
-  Other frames during a turn wait for it.
+  id, with the tool calls delivered to the client (an item is recorded
+  only once its `response.output_item.done` frame was sent) and the
+  reasoning items before the last of them, but none of the discarded
+  message output (`interruptedCalls`, #8430), so an incremental turn
+  naming it, with a call's result, can continue on the same socket
+  (#6443, MiracleCrane;
+  `TestResponsesSocketInterruptedResponseContinues`,
+  `TestResponsesSocketInterruptedResponseKeepsCompletedToolCalls`). This
+  uses the same copied input and bounded, per-socket retention as completed
+  turns; ordinary client disconnects and failed replies add no interrupted
+  turn. Other frames during a turn wait for it.
 - An upstream cut the gateway tells as `response.failed` goes back as
   that frame, and the reply isn't kept; a stream that still ends with no
   terminal event closes the socket 1011, as an HTTP stream would be cut

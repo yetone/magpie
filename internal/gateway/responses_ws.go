@@ -427,6 +427,31 @@ func (rs *responsesSocket) keep(id string, prior, fresh, reply []json.RawMessage
 	}
 }
 
+// interruptedCalls is what an interrupted reply leaves of its delivered
+// items (#8430): the tool calls the client may have run, whose results
+// its next turn can name, and the reasoning items before the last of them,
+// which a call is replayed with as a turn that wasn't interrupted has it
+// (OpenAI refuses a call without its reasoning item). The reply's message
+// output was discarded, and is not replayed.
+func interruptedCalls(items []json.RawMessage) []json.RawMessage {
+	isCall := func(item json.RawMessage) bool {
+		return strings.HasSuffix(topGet(item, "type").String(), "_call") && topGet(item, "call_id").String() != ""
+	}
+	last := -1
+	for i, item := range items {
+		if isCall(item) {
+			last = i
+		}
+	}
+	var kept []json.RawMessage
+	for _, item := range items[:last+1] {
+		if isCall(item) || topGet(item, "type").String() == "reasoning" {
+			kept = append(kept, item)
+		}
+	}
+	return kept
+}
+
 // ownItems are items copied into one buffer of their own.
 func ownItems(items []json.RawMessage) []json.RawMessage {
 	n := 0
@@ -524,10 +549,9 @@ func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []b
 		interruptedID := t.interruptedID
 		t.mu.Unlock()
 		if interruptedID != "" {
-			// The interrupt acknowledgement sends an empty output, so keep only
-			// the input so naming this response continues the conversation
-			// without replaying discarded partial output
-			rs.keep(interruptedID, held, fresh, nil)
+			// A continuation can carry results for calls the client already ran,
+			// so those calls stay beside the input while other output is discarded
+			rs.keep(interruptedID, held, fresh, interruptedCalls(out.items))
 		}
 		return
 	}
@@ -849,10 +873,14 @@ func (w *socketTurnWriter) event(data []byte) error {
 	case "response.created", "response.in_progress":
 		w.note(topGet(e.Response, "id").String())
 	case "response.output_item.done":
-		// in the order they came, as Codex adds them to its side
+		// Only a delivered item can be part of the client's next turn.
+		if err := w.send(data); err != nil {
+			return err
+		}
 		if len(e.Item) > 0 {
 			w.items = append(w.items, append(json.RawMessage(nil), e.Item...))
 		}
+		return nil
 	case "response.completed":
 		w.note(topGet(e.Response, "id").String())
 		w.ended, w.completed = true, true
