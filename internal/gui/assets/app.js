@@ -885,7 +885,13 @@ function renderAgents() {
 function renderProfiles() {
   const chips = $("#profiles");
   if (!state.profiles.some((p) => p.name === profileOpen)) profileOpen = null;
-  chips.replaceChildren();
+  // Keep a profile's button under a press while fresh state replaces the cached read.
+  const names = new Set(state.profiles.map((p) => p.name));
+  const kept = new Map();
+  for (const child of [...chips.children]) {
+    if (names.has(child._profile)) kept.set(child._profile, child);
+    else child.remove();
+  }
   $(".profiles > .chip-input")?.remove(); // a name field open goes with the list it was for
   $(".profiles").classList.remove("naming", "detailed");
   $("#save").textContent = t("＋ Save current");
@@ -898,36 +904,41 @@ function renderProfiles() {
   n.classList.toggle("cur", !!cur);
   n.title = cur ? t("In use") : "";
   if (!state.profiles.length) chips.append(el("span", "hint", t("none yet · save the agents' settings and the Library's picks to switch back in one click")));
-  for (const p of state.profiles) {
-    const c = el("button", "chip");
-    c._profile = p.name;
-    if (profilePending.has(p.name)) c.classList.add("pending");
+  for (const [i, p] of state.profiles.entries()) {
+    const c = kept.get(p.name) || profileChip(p.name);
+    if (chips.children[i] !== c) chips.insertBefore(c, chips.children[i] || null);
+    c.classList.toggle("pending", profilePending.has(p.name));
     const lib = profileLibrary(p.library);
     c.title = tipLines(p.inUse && t("In use"), p.summary, lib);
     // the one the setup is now, ticked as a menu ticks the item in effect
-    if (p.inUse) {
-      c.classList.add("cur");
-      c.setAttribute("aria-current", "true");
-      c.append(el("span", "cur-tick", "✓"));
-    }
-    c.append(el("span", "", p.name));
-    if (lib) c.append(el("span", "lib"));
-    // the setup as it is now, saved over this profile; it, and ×, on a
-    // second click (#478)
-    const u = el("span", "x");
-    u._arm = "save";
-    u.onclick = (ev) => { ev.stopPropagation(); armOrDo(p.name, "save"); };
-    const x = el("span", "x");
-    x._arm = "delete";
-    x.onclick = (ev) => { ev.stopPropagation(); armOrDo(p.name, "delete"); };
-    c.append(u, x);
+    c.classList.toggle("cur", !!p.inUse);
+    if (p.inUse) c.setAttribute("aria-current", "true");
+    else c.removeAttribute("aria-current");
+    const tick = c.querySelector(".cur-tick"), mark = c.querySelector(".lib");
+    if (p.inUse && !tick) c.prepend(el("span", "cur-tick", "✓"));
+    if (!p.inUse) tick?.remove();
+    if (lib && !mark) c.querySelector(".x").before(el("span", "lib"));
+    if (!lib) mark?.remove();
     paintArm(c);
+    c.classList.remove("on");
     c.setAttribute("aria-expanded", "false");
     c.onclick = () => toggleProfile(c, p);
-    chips.append(c);
   }
   const open = state.profiles.find((p) => p.name === profileOpen);
   if (open) showProfile([...chips.children].find((c) => c._profile === open.name), open);
+}
+
+function profileChip(name) {
+  const c = el("button", "chip");
+  c._profile = name;
+  c.append(el("span", "", name));
+  for (const action of ["save", "delete"]) {
+    const x = el("span", "x");
+    x._arm = action;
+    x.onclick = (ev) => { ev.stopPropagation(); armOrDo(name, action); };
+    c.append(x);
+  }
+  return c;
 }
 
 // profileArm is a chip's ↻ or × clicked once: it then reads "Overwrite?"

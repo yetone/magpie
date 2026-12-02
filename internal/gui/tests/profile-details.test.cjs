@@ -43,7 +43,7 @@ const work = {
   ],
 };
 
-function server(lang, calls, count) {
+function server(lang, calls, count, freshProfiles) {
   const profiles = [...Array.from({ length: count }, (_, i) => filler(i)), work, filler(99)];
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
@@ -51,7 +51,14 @@ function server(lang, calls, count) {
     const state = () => ({ agents: [agent("codex", "Codex"), agent("claude", "Claude Code")], profiles, settings: { lang, theme: "light", guideHidden: true } });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/state") return route.fulfill({ json: state() });
+    if (url.pathname === "/api/state") {
+      const data = state();
+      if (freshProfiles) {
+        if (url.searchParams.has("last")) data.last = true;
+        else data.profiles = await freshProfiles;
+      }
+      return route.fulfill({ json: data });
+    }
     if (url.pathname.startsWith("/api/profile/")) {
       calls.push(url.pathname.slice("/api/profile/".length) + " " + (req.postDataJSON()?.name || ""));
       return route.fulfill({ json: { ...state(), changed: 2 } });
@@ -86,11 +93,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await browser.close();
     });
 
+    await t.test("a press on a cached profile opens its fresh details", async () => {
+      const page = await browser.newPage({ viewport: { width: 900, height: 560 } });
+      try {
+        const calls = [];
+        let deliver;
+        const fresh = new Promise((resolve) => { deliver = resolve; });
+        await page.route("**/*", server("en", calls, 0, fresh));
+        await page.goto("http://magpie.test/");
+        const chip = page.locator("#profiles .chip", { hasText: /^work/ });
+        await chip.getByText("work", { exact: true }).hover();
+        await page.mouse.down();
+        deliver([{ ...work, agents: [agent("codex", "Fresh Codex")] }, filler(99), filler(100)]);
+        await page.getByText("profile-100", { exact: true }).waitFor();
+        await page.mouse.up();
+        assert.equal(await chip.getAttribute("aria-expanded"), "true", "refresh lost the click on work");
+        assert.deepEqual(await page.locator(".prof-detail .pd-gn").allTextContents(), ["Fresh Codex"]);
+        assert.deepEqual(calls, []);
+      } finally { await page.close(); }
+    });
+
     for (const lang of ["en", "zh"]) for (const panel of [false, true]) {
-      await t.test(`${lang}, ${panel ? "panel" : "window"}`, async () => {
+      await t.test(`${lang}, ${panel ? "panel" : "window"}`, async (t) => {
         const w = words[lang], calls = [], errors = [];
         const page = await (await browser.newContext({ viewport: panel ? { width: 440, height: 420 } : { width: 900, height: 560 } })).newPage();
-        pages.push(page);
+        if (process.env.ARTIFACT_DIR) pages.push(page);
+        else t.after(() => page.context().close());
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
@@ -167,10 +195,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       de: ["Modellliste=alle angezeigt", "Modellliste=8 ausgeblendet", "Modellliste=nur die 3 ausgewählten"],
     };
     for (const [lang, want] of Object.entries(lists)) {
-      await t.test(`${lang}, the model lists`, async () => {
+      await t.test(`${lang}, the model lists`, async (t) => {
         const errors = [];
         const page = await (await browser.newContext({ viewport: { width: 900, height: 560 } })).newPage();
-        pages.push(page);
+        if (process.env.ARTIFACT_DIR) pages.push(page);
+        else t.after(() => page.context().close());
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
