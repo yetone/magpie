@@ -111,6 +111,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ticked = await open(t, { switchOnly: true });
         assert.equal(await ticked.page.locator(".editor .accts .switch-only input").isChecked(), true);
         const one = await open(t, { spare: false });
+        // switchticks.js draws it after the accounts, from its own import
+        await one.page.locator(".editor .accts .switch-only").waitFor();
         assert.equal(await one.page.locator(".editor .accts .switch-only").count(), 1);
         assert.deepEqual([...ticked.errors, ...one.errors], []);
       });
