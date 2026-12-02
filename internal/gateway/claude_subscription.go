@@ -2832,21 +2832,20 @@ func (b *subscriptionBridge) keepIdle(r *subscriptionRun, key, conv string) bool
 // waiting let go first: each is a file of its conversation.
 const shelfMost = 64
 
-// savedSession is the saved Claude Code session of a run let go past idleMost,
-// kept for its conversation's next turn as long as the run would have
-// waited. That turn starts Claude Code with --resume on it, told only the
-// messages since, so Anthropic is asked the conversation as the run would
-// have asked it, a prefix it has cached; a run started anew is told the
-// whole conversation in one message, and writes all of it to the cache
-// again (X, AncientTwo: a Claude subscription's limits went much faster
-// through magpie than in Claude Code — with more than idleMost
+// savedSession is the saved Claude Code session of a run let go past
+// idleMost or stopped in its turn. Its conversation's next turn resumes it,
+// told only the messages since, so Anthropic is asked the conversation as
+// the run would have asked it, a prefix it has cached; a run started anew
+// is told the whole conversation in one message, and writes all of it to
+// the cache again (X, AncientTwo: a Claude subscription's limits went much
+// faster through magpie than in Claude Code — with more than idleMost
 // conversations going, each turn of each wrote its whole conversation).
 type savedSession struct {
 	session  string
 	sessions []string // Claude Code's project folders it is saved in
 	owner    string
 	conv     string // its conversation whatever the model (convKey)
-	key      string // where it is on the shelf (turnKey)
+	key      string // where it is on the shelf (turnKey, or run:<token> at a stop)
 	// behind is where the conversation's next turn comes by when the run
 	// went on with a side question after its last turn (behindKey): the
 	// session carries that exchange, and the next turn leaves it out, so
@@ -2859,9 +2858,18 @@ type savedSession struct {
 	behindTurn string
 	behindLine string
 	behindMsg  string
-	loose      *looseTurn
-	tools      map[string]bool // the tools its agent was told of
-	at         time.Time       // since when it waits
+	// back is where a run that ended or was parked during its turn began:
+	// a turn sent again after a restart is cut there and told alone
+	backKey  string
+	backLine string
+	backMsg  string
+	// told is the history before its turn, and started when the run began:
+	// retryBranch uses them to choose the latest matching saved turn
+	told    string
+	started time.Time
+	loose   *looseTurn
+	tools   map[string]bool // the tools its agent was told of
+	at      time.Time       // since when it waits
 	// until, when set, is when it is let go, in place of idleLongest
 	// after at: a session kept past a turn refused for the account's
 	// limit waits for the limit to reset (keepForReset, #6292)
@@ -3021,6 +3029,41 @@ func (b *subscriptionBridge) shelve(run *subscriptionRun) {
 	run.mu.Unlock()
 	b.shelfTimer(s)
 	b.trimShelf()
+}
+
+// shelveStopped keeps a run that ended in its turn, or is parked on the
+// client's tool results, as the gateway stops. A normal turn is not one:
+// the run remains live and its session goes when it ends.
+func (b *subscriptionBridge) shelveStopped(run *subscriptionRun, at time.Time, parked bool) {
+	run.mu.Lock()
+	if run.shelved || run.clientMarks || run.rewound || run.handed ||
+		(parked && (run.closed || run.parkedAt.IsZero() || run.idleKey != "")) {
+		run.mu.Unlock()
+		return
+	}
+	sid, sessions := run.sessionID, slices.Clone(run.sessions)
+	conv, backKey, backLine, backMsg := run.convKey, run.backKey, run.backLine, run.backMsg
+	told, started := run.told, run.started
+	tui, appended, lean, prefix := run.tui, run.appended, run.lean, run.cachePrefix
+	tools := maps.Clone(run.tools)
+	lines, seq := newestLines(run.lines, linesMost), run.lineSeq
+	run.mu.Unlock()
+	if sid == "" || len(sessions) == 0 || (len(lines) == 0 && backLine == "" && backMsg == "") || run.token == "" {
+		return
+	}
+	key := "run:" + run.token
+	if old := b.shelf[key]; old != nil {
+		go old.discard()
+	}
+	s := &savedSession{session: sid, sessions: sessions, owner: run.owned(), conv: conv, key: key,
+		backKey: backKey, backLine: backLine, backMsg: backMsg, told: told, started: started,
+		tools: tools, at: at, tui: tui, appended: appended, cachePrefix: prefix, lean: lean}
+	s.lines, s.lineSeq = lines, seq
+	b.shelf[key] = s
+	run.mu.Lock()
+	run.shelved = true
+	run.mu.Unlock()
+	b.shelfTimer(s)
 }
 
 // shelfTimer lets s go from the shelf once it has waited as long as it
@@ -3414,6 +3457,7 @@ func (b *subscriptionBridge) retryBranch(req *Request, owner string) *savedSessi
 	if key, _ := nextTurn(req, owner); key == "" {
 		return nil
 	}
+	b.loadShelf()
 	keys, want := conversationKeys(owner, req.Messages), historyKey(req.Messages)
 	b.mu.Lock()
 	runs := make([]*subscriptionRun, 0, len(b.runs))
@@ -3433,9 +3477,16 @@ func (b *subscriptionBridge) retryBranch(req *Request, owner string) *savedSessi
 			runs = append(runs, run)
 		}
 	}
+	shelved := make([]*savedSession, 0, len(b.shelf))
+	for _, s := range b.shelf {
+		if s.owner == owner {
+			shelved = append(shelved, s)
+		}
+	}
 	b.mu.Unlock()
 	var found *savedSession
 	var foundEnded *subscriptionRun
+	var foundShelved *savedSession
 	var at time.Time
 	for _, run := range runs {
 		_, gone := ended[run]
@@ -3467,15 +3518,49 @@ func (b *subscriptionBridge) retryBranch(req *Request, owner string) *savedSessi
 		key, since := turnFrom(req, owner, backKey)
 		found, at = &savedSession{session: cut, sessions: sessions, owner: owner, key: key, at: time.Now(), since: since, tui: tui, appended: appended, cachePrefix: prefix}, started
 		foundEnded = nil
+		foundShelved = nil
 		if gone {
 			foundEnded = run
 		}
+	}
+	for _, s := range shelved {
+		s.mu.Lock()
+		gone, sid, conv, sessions := s.gone, s.session, s.conv, slices.Clone(s.sessions)
+		backKey, backLine, backMsg := s.backKey, s.backLine, s.backMsg
+		started, told := s.started, s.told
+		tui, appended, lean, prefix := s.tui, s.appended, s.lean, s.cachePrefix
+		s.mu.Unlock()
+		if started.IsZero() {
+			started = s.at
+		}
+		if gone || sid == "" || conv == "" || !slices.Contains(keys, conv) || backLine == "" && backMsg == "" || len(sessions) == 0 ||
+			told != want || lean != req.leanPrompt || !tui && wantTUI(req) {
+			continue
+		}
+		if found != nil && !started.After(at) {
+			continue
+		}
+		cut, err := cutReply(sessions, sid, backLine, backMsg)
+		if err != nil {
+			log.Printf("claude: the saved run's session couldn't be cut before the turn sent again (%v)", err)
+			continue
+		}
+		if found != nil {
+			found.discard()
+		}
+		key, since := turnFrom(req, owner, backKey)
+		found, at = &savedSession{session: cut, sessions: sessions, owner: owner, key: key, at: time.Now(), since: since, tui: tui, appended: appended, cachePrefix: prefix}, started
+		foundEnded, foundShelved = nil, s
 	}
 	if found == nil {
 		return nil
 	}
 	if foundEnded != nil {
 		log.Printf("claude: a turn sent again after its run ended answering it (%s ago: %s) goes on in a branch of the session kept, cut before the turn", time.Since(ended[foundEnded]).Round(time.Second), foundEnded.whyLost())
+		return found
+	}
+	if foundShelved != nil {
+		log.Printf("claude: a turn sent again after its run ended or the gateway stopped while it was in the turn goes on in a branch of the saved session, cut before the turn")
 		return found
 	}
 	log.Printf("claude: a turn sent again while its run is busy answering it goes on in a branch of its session, cut before the turn")
@@ -7492,7 +7577,8 @@ func (r *subscriptionRun) abortFor(why string) {
 // to be interrupted with it.
 func (b *subscriptionBridge) abortAll() {
 	b.keepShelf() // the next gateway resumes what waits for a next turn (#6292)
-	// the sessions of runs that ended go, and those ending now aren't kept
+	// the sessions of runs that ended go unless keepShelf wrote them to
+	// the shelf (#8522), and those ending now aren't kept
 	b.dropAllEnded()
 	b.mu.Lock()
 	runs := make([]*subscriptionRun, 0, len(b.runs))

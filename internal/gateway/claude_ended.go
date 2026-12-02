@@ -20,8 +20,8 @@ import (
 //
 // endedMost is how many ended runs are kept so; endedLongest how long each
 // is, as long as Anthropic's cache keeps what it asked (claudeCacheTTL).
-// The gateway stopping keeps none (abortAll), and its files are swept at
-// the next start (sweepSessions).
+// The gateway stopping writes them to the shelf for its successor
+// (keepShelf).
 const endedMost = 16
 
 var endedLongest = idleLongest
@@ -81,10 +81,18 @@ func (b *subscriptionBridge) dropEnded(run *subscriptionRun) {
 	b.mu.Lock()
 	e, ok := b.ended[run]
 	delete(b.ended, run)
+	shelved := false
+	if ok {
+		run.mu.Lock()
+		shelved = run.shelved
+		run.mu.Unlock()
+	}
 	b.mu.Unlock()
 	if ok {
 		e.timer.Stop()
-		run.removeFiles()
+		if !shelved {
+			run.removeFiles()
+		}
 	}
 }
 
@@ -97,7 +105,12 @@ func (b *subscriptionBridge) dropAllEnded() {
 	b.mu.Unlock()
 	for run, e := range ended {
 		e.timer.Stop()
-		run.removeFiles()
+		run.mu.Lock()
+		shelved := run.shelved
+		run.mu.Unlock()
+		if !shelved {
+			run.removeFiles()
+		}
 	}
 }
 

@@ -43,11 +43,11 @@ type shelfFile struct {
 	Entries []shelfEntry `json:"entries"`
 }
 
-// shelfEntry is a savedSession as the file has it. The conversation's
-// fingerprint is Key (turnKey, which holds the account, the model, the
-// settings and the messages), the folders are Claude Code's project
-// folders under its config folder (HOME or CLAUDE_CONFIG_DIR) for the work
-// folder, Owner the account.
+// shelfEntry is a savedSession as the file has it. Key is turnKey for a
+// run waiting for its next turn. A run stopped in its turn uses
+// run:<token>, as it is for branch or retry to find, not to resume. The
+// folders are Claude Code's project folders under its config folder (HOME
+// or CLAUDE_CONFIG_DIR) for the work folder, Owner the account.
 type shelfEntry struct {
 	Session    string          `json:"session"`
 	Sessions   []string        `json:"sessions"`
@@ -58,6 +58,11 @@ type shelfEntry struct {
 	BehindTurn string          `json:"behindTurn,omitempty"`
 	BehindLine string          `json:"behindLine,omitempty"`
 	BehindMsg  string          `json:"behindMsg,omitempty"`
+	BackKey    string          `json:"backKey,omitempty"`
+	BackLine   string          `json:"backLine,omitempty"`
+	BackMsg    string          `json:"backMsg,omitempty"`
+	Told       string          `json:"told,omitempty"`
+	Started    time.Time       `json:"started,omitzero"`
 	Tools      []string        `json:"tools,omitempty"`
 	At         time.Time       `json:"at"`
 	Until      time.Time       `json:"until,omitzero"` // set for a session kept till a limit resets (keepForReset)
@@ -93,10 +98,11 @@ func shelfPath() string { return filepath.Join(filepath.Dir(provider.Path()), "c
 // turn that finds nothing looks at the file again only when it changed.
 var shelfRead sync.Map
 
-// keepShelf shelves the runs waiting for their next turn, and writes the
+// keepShelf shelves the runs waiting for their next turn, the runs that
+// ended in a turn, and the runs parked on tool results, then writes the
 // shelf to the file for the next gateway (b.mu not held). Called as the
-// gateway ends, before its runs are ended: a shelved run's session is
-// left on disk when it ends.
+// gateway ends, before its runs are ended: a shelved run's session is left
+// on disk when it ends.
 func (b *subscriptionBridge) keepShelf() {
 	b.mu.Lock()
 	b.waitCancelled(context.Background(), "")
@@ -105,6 +111,13 @@ func (b *subscriptionBridge) keepShelf() {
 			b.shelve(run)
 		}
 	}
+	for run, ended := range b.ended {
+		b.shelveStopped(run, ended.at, false)
+	}
+	for _, run := range b.runs {
+		b.shelveStopped(run, time.Now(), true)
+	}
+	b.trimShelf()
 	var entries []shelfEntry
 	for _, s := range b.shelf {
 		s.mu.Lock()
@@ -115,6 +128,7 @@ func (b *subscriptionBridge) keepShelf() {
 		}
 		e := shelfEntry{Session: s.session, Sessions: s.sessions, Owner: s.owner, Conv: s.conv, Key: s.key,
 			Behind: s.behind, BehindTurn: s.behindTurn, BehindLine: s.behindLine, BehindMsg: s.behindMsg,
+			BackKey: s.backKey, BackLine: s.backLine, BackMsg: s.backMsg, Told: s.told, Started: s.started,
 			At: s.at, Until: s.until, TUI: s.tui, Appended: s.appended, Lean: s.lean,
 			Cache: shelfEntryCache{s.cachePrefix.count, s.cachePrefix.floor, s.cachePrefix.ttl}}
 		lines, seq := s.savedLines()
@@ -220,6 +234,7 @@ func (e shelfEntry) saved() *savedSession {
 	}
 	s := &savedSession{session: e.Session, sessions: e.Sessions, owner: e.Owner, conv: e.Conv, key: e.Key,
 		behind: e.Behind, behindTurn: e.BehindTurn, behindLine: e.BehindLine, behindMsg: e.BehindMsg,
+		backKey: e.BackKey, backLine: e.BackLine, backMsg: e.BackMsg, told: e.Told, started: e.Started,
 		at: e.At, until: e.Until, tui: e.TUI, appended: e.Appended, lean: e.Lean, cachePrefix: cachePrefix{e.Cache.Count, e.Cache.Floor, e.Cache.TTL}}
 	// a line with no uuid has no place to cut at, and a count below its
 	// lines' is a misreading: neither is taken
