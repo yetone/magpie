@@ -657,15 +657,26 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       }
       await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 });
       const at = (t) => page.waitForFunction((t) => { const d = window.__deck; return d.state.deal && d.state.t - d.state.deal.t0 > t; }, t, { timeout: 8000, polling: "raf" });
-      // on its way out the camera follows it: it is well away from where
-      // it was thrown, and still in the frame
-      for (const t of [0.25, 0.5]) {
+      // it is a while in the air, and the camera goes with it from the
+      // start: the card in the middle of the frame, the camera about as
+      // near it as in the hand, and gone about as far as it has
+      const d0 = await dealt();
+      assert.ok(d0.land >= 1.8, `the card isn't long in the air: ${d0.land}s`);
+      const near = await page.evaluate((p) => window.__deck.camera.position.distanceTo(new window.__deck.P[0].constructor(...p)), heldAt0);
+      for (const t of [0.25, 0.3 * d0.land, 0.5 * d0.land, 0.7 * d0.land]) {
         await at(t);
-        const fly = await view(), gone = await page.evaluate((p) => window.__deck.P[window.__deck.state.held].distanceTo(new window.__deck.P[0].constructor(...p)), heldAt0);
-        if (shots) await page.screenshot({ path: `${shots}/${name}-${t}.png` });
+        const fly = await view();
+        const [gone, far, went] = await page.evaluate(([p, c]) => {
+          const d = window.__deck, V = d.P[0].constructor, i = d.state.held;
+          return [d.P[i].distanceTo(new V(...p)), d.camera.position.distanceTo(d.P[i]), d.camera.position.distanceTo(new V(...c))];
+        }, [heldAt0, before.cam]);
+        if (shots) await page.screenshot({ path: `${shots}/${name}-${t.toFixed(2)}.png` });
         assert.ok(gone > 0.3, `at ${t}s the card hasn't gone far: ${gone}`);
-        assert.ok(Math.abs(fly.cx) < 0.85 && Math.abs(fly.cy) < 0.85, `at ${t}s the camera lost the card: ${JSON.stringify(fly)}`);
-        assert.ok(fly.cam.some((v, k) => Math.abs(v - before.cam[k]) > 0.1), `at ${t}s the camera hasn't moved after it: ${JSON.stringify(fly.cam)}`);
+        assert.ok(went > gone * 0.4, `at ${t}s the camera hasn't gone with it: ${went} of ${gone}`);
+        if (t === 0.25) continue;
+        assert.ok(Math.abs(fly.cx) < 0.35 && Math.abs(fly.cy) < 0.35, `at ${t}s the card isn't in the middle: ${JSON.stringify(fly)}`);
+        assert.ok(far < near * 1.4, `at ${t}s the camera fell behind: ${far} from it, ${near} in the hand`);
+        assert.ok(went > gone * 0.7, `at ${t}s the camera hasn't gone with it: ${went} of ${gone}`);
       }
       // it lands: on its edge on the floor, standing, then still, the
       // camera low under its middle, and the view kicks in as it lands

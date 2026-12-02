@@ -595,7 +595,9 @@ function start(cards, renderer, canvas, MC, bird) {
   // floor below the hand, seen only in its reflection, righting itself on
   // the way, and lands standing on its edge, turned a little off the
   // camera and leaning back: it slides on a touch, rocks once and stands.
-  // The camera follows it out a moment behind, and as it comes down swoops
+  // It is always a while in the air, even thrown softly. It leaves the
+  // hand first, then the camera chases it, behind it, above and to one
+  // side, rising and falling with it; as it comes down the camera swoops
   // round and low to it while its world slows; at the landing the world
   // runs again, the shot punches in and shakes once, and a ring runs out
   // over the floor. Then it holds, closing in and coming round to the
@@ -603,13 +605,17 @@ function start(cards, renderer, canvas, MC, bird) {
   // it: the camera comes back and the card to the hand; Escape puts it
   // back in the deck. Never with reduced motion.
   const V3 = () => new THREE.Vector3();
-  const deal = { on: false, t0: 0, side: 1, s: 1, tall: false, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, S: null, spin: 0, lean: 0, reach: 0, land: 1, sl: 1, end: 4, fy: 0, hp: 0.3, ra: 0, rs: 1, kick: 0, OFF: V3(), right: V3(), P0: V3(), Q0: new THREE.Quaternion(), A0: V3(), Qb: new THREE.Quaternion(), nz: V3(), B0: V3(), vh: V3(), C: V3(), dir: V3(), at: V3(), lx: 0.5 };
+  const deal = { on: false, t0: 0, side: 1, s: 1, tall: false, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, S: null, spin: 0, lean: 0, reach: 0, land: 1, sl: 1, end: 4, fy: 0, hp: 0.3, ra: 0, rs: 1, kick: 0, OFF: V3(), right: V3(), P0: V3(), Q0: new THREE.Quaternion(), A0: V3(), Qb: new THREE.Quaternion(), nz: V3(), B0: V3(), vh: V3(), C: V3(), dir: V3(), at: V3(), fh: V3(), lx: 0.5 };
   const back = { t: -1, p: V3(), at: V3(), fov: 34 };
   const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), ZA = new THREE.Vector3(0, 0, 1);
-  // the swoop's start before the landing, the hold after it
-  const SW = 0.7, HOLD = 2.4, DT = 1 / 240;
-  // the air: gravity, linear and square drag, curl; the drop to the floor
-  const GRAV = 4, K1 = 0.6, K2 = 0.25, CURL = 0.02, DROP = 0.6;
+  // the swoop's longest run before the landing, the hold after it
+  const SW = 0.9, HOLD = 2.4, DT = 1 / 240;
+  // the air: gravity, linear and square drag, curl; the drop to the floor;
+  // the least it is thrown up, so even a soft flick is a while in the air
+  const GRAV = 2.2, K1 = 0.4, K2 = 0.14, CURL = 0.02, DROP = 0.6, MINUP = 1.7;
+  // the chase: how long behind the card in time, how long it takes to come
+  // round behind it, and how far out to the side
+  const LAG = 0.1, ROUND = 0.9, SIDE = 0.3;
   // the pose: leaning back, turned off the camera's last look, which is
   // round to one side and a little up at it
   const LEAN = 0.07, TURN = 0.28, SWING = 0.5, LOW = 0.09, SLIDE = 2.6;
@@ -640,6 +646,7 @@ function start(cards, renderer, canvas, MC, bird) {
     deal.on = true; deal.t0 = state.t; deal.side = vx >= 0 ? 1 : -1; deal.s = S[i];
     deal.A0.copy(cam.at); deal.P0.copy(P[i]); deal.Q0.copy(Q[i]); deal.right.copy(right);
     deal.OFF.copy(camera.position).sub(P[i]);
+    deal.fh.copy(fh);
     // the finger's speed on the screen, as the card's in the world: the
     // world's width of a pixel where the card is held
     const ppu = (canvas.clientHeight || innerHeight) / (2 * deal.OFF.length() * Math.tan((camera.fov * Math.PI) / 360));
@@ -653,9 +660,9 @@ function start(cards, renderer, canvas, MC, bird) {
     const hc = deal.hp * Math.cos(LEAN);
     deal.fy = deal.P0.y - hc - DROP;
     // up the screen is away from the eye, with some lift
-    const v = V3().addScaledVector(rh, sx).addScaledVector(UP, sy * 0.55).addScaledVector(fh, Math.max(sy, 0) * 0.95);
+    const v = V3().addScaledVector(rh, sx).addScaledVector(UP, Math.max(MINUP, sy * 0.8)).addScaledVector(fh, Math.max(sy, 0) * 0.9);
     const p = deal.P0.clone(), a = V3(), c = V3(), curl = CURL * -deal.side * (4 + sp);
-    const max = Math.ceil(5 / DT);
+    const max = Math.ceil(8 / DT);
     deal.X = new Float32Array(max); deal.Y = new Float32Array(max); deal.Z = new Float32Array(max); deal.S = new Float32Array(max);
     let s = 0, k = 0;
     for (; k < max - 1; k++) {
@@ -699,6 +706,7 @@ function start(cards, renderer, canvas, MC, bird) {
     deal.dist = Math.max((sw * deal.s) / (fw * 2 * tn * camera.aspect), (sh * deal.s) / (fht * 2 * tn));
     deal.dir.copy(fh).negate().applyAxisAngle(UP, -deal.side * SWING).multiplyScalar(Math.cos(LOW)).addScaledVector(UP, -Math.sin(LOW));
     deal.end = deal.land + 0.05 + HOLD;
+    strewMotes();
     state.deal = { t0: state.t, speed: sp, reach: deal.reach, land: deal.land, floor: deal.fy };
     document.documentElement.classList.add("dk-deal");
   }
@@ -731,12 +739,25 @@ function start(cards, renderer, canvas, MC, bird) {
     p.copy(ca.b).addScaledVector(UP, deal.hp * Math.cos(th)).addScaledVector(deal.nz, deal.hp * Math.sin(th));
   }
   // where the camera is, at deal time t
-  const dc = { a: V3(), b: V3(), k: V3(), p: V3(), d: V3(), q: new THREE.Quaternion() };
+  const dc = { a: V3(), b: V3(), k: V3(), p: V3(), d: V3(), h: V3(), o: V3(), q: new THREE.Quaternion() };
+  // with the card from the first frame, a beat late, as high over it as in
+  // the hand; round behind it on its way and out to the side it was thrown
+  // to, so it rises and falls with it
+  function chase(t, o) {
+    flight(t - LAG, o);
+    flight(t - LAG + 0.1, dc.h).sub(o).setY(0);
+    if (dc.h.lengthSq() < 1e-8) dc.h.copy(deal.fh);
+    dc.h.normalize();
+    const hl = Math.hypot(deal.OFF.x, deal.OFF.z), e = inOut(clamp(t / ROUND, 0, 1));
+    dc.o.copy(dc.h).negate().addScaledVector(dc.d.crossVectors(dc.h, UP), deal.side * SIDE).setLength(hl);
+    dc.o.lerp(dc.d.copy(deal.OFF).setY(0), 1 - e).setLength(hl);
+    return o.add(dc.o).addScaledVector(UP, deal.OFF.y);
+  }
   function dealCam(t) {
-    const L = deal.land, t1 = Math.max(0.15, L - SW), tau = t - L;
+    const L = deal.land, t1 = L - Math.min(SW, 0.45 * L), tau = t - L;
     const e2 = inOut(clamp((t - t1) / (L + 0.05 - t1), 0, 1)), e3 = inOut(clamp((tau - 0.05) / HOLD, 0, 1));
-    // after it, a moment behind and backing off a little as it goes
-    flight(t - 0.16, dc.a).addScaledVector(deal.OFF, 1 + 0.35 * outC(clamp(t / 0.5, 0, 1)));
+    // it leaves the hand first, and the camera goes after it
+    chase(t, dc.a);
     // low before it where it comes to rest, closing in and coming round to its face
     dc.d.copy(deal.dir).applyAxisAngle(UP, deal.side * 0.14 * e3);
     dc.b.copy(deal.C).addScaledVector(dc.d, deal.dist * (1 - 0.07 * e3));
@@ -788,7 +809,39 @@ function start(cards, renderer, canvas, MC, bird) {
     scene.add(m);
     return m;
   });
+  // dust in the air the card flies through, there only while it flies:
+  // with nothing else out there, it is what shows the camera going after it
+  const MOTES = 700;
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MOTES * 3), 3));
+  const moteDot = (() => {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 32;
+    const x = cv.getContext("2d"), g = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.35, "rgba(255,255,255,0.5)"); g.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = g; x.fillRect(0, 0, 32, 32);
+    return new THREE.CanvasTexture(cv);
+  })();
+  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xc8c8cc, map: moteDot, size: 0.03, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  // drawn with the deck, under the card, so none sits on its face
+  motes.visible = false; motes.frustumCulled = false;
+  scene.add(motes);
+  // strewn about its way, from the hand to past where it lands
+  function strewMotes() {
+    const a = moteGeo.attributes.position.array;
+    for (let j = 0; j < MOTES; j++) {
+      const u = Math.random() * 1.15, k = Math.min(deal.n - 1, Math.floor(u * (deal.n - 1)));
+      const r = 0.4 + 2 * Math.sqrt(Math.random()), th = Math.random() * 2 * Math.PI;
+      a[j * 3] = deal.X[k] + r * Math.cos(th) + (u > 1 ? deal.vh.x * (u - 1) * 4 : 0);
+      a[j * 3 + 1] = Math.max(deal.fy + 0.05, deal.Y[k] + (Math.random() - 0.4) * 2.2);
+      a[j * 3 + 2] = deal.Z[k] + r * Math.sin(th) + (u > 1 ? deal.vh.z * (u - 1) * 4 : 0);
+    }
+    moteGeo.attributes.position.needsUpdate = true;
+  }
   function floorAt(t, k) {
+    // the dust: in as it leaves, out as the shot holds
+    const mo = deal.on ? 0.8 * outC(clamp(t / 0.3, 0, 1)) * (1 - clamp((t - deal.land - 0.2) / 0.6, 0, 1)) : 0;
+    motes.visible = mo > 0.003; motes.material.opacity = mo;
     refl.floor.value = deal.fy; refl.fade.value = deal.hp * 1.6; refl.k.value = 0.26 * k;
     MIR.makeScale(1, -1, 1); MIR.elements[13] = 2 * deal.fy;
     for (let j = 0; j < 2; j++) {
