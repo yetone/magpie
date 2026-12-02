@@ -607,6 +607,11 @@ type Try struct {
 	Reviewed string `json:"reviewed,omitempty"`
 	Rest     *Rest  `json:"rest,omitempty"`  // how long it now sits out; none when it was the last to try
 	Again    int64  `json:"again,omitempty"` // ms waited before it was tried again, the last one left
+	// Passed: it failed with others left, and its provider passes errors
+	// to the agent as they come (provider.Provider.PassErrors): nobody
+	// else was asked and nobody rests for that setting, whatever the
+	// error was
+	Passed bool `json:"passed,omitempty"`
 	// Kept: Again was waited though others were left, because the
 	// conversation is kept on this one for what its vendor cached of it,
 	// so it is asked once more before it moves (keptAgain, jiabubu)

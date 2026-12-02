@@ -6681,6 +6681,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// member's reasoning is held again (holdsThinking, #4512)
 			s.thoughtRefused(c)
 		}
+		// its provider passes errors on as they come (errors=pass): the
+		// others weren't asked for that, not for the error itself, and the
+		// Routing page says so (Boss_Xiaoyin on X: a Token Harbor key's
+		// spent allowance read as "an error another account wouldn't fix")
+		try.Passed = pass && !last && try.Fail != ""
 		s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
 		break
 	}

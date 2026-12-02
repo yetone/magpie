@@ -2040,6 +2040,11 @@ function routingPage(part) {
     // otherwise: the agent was told that one's error (Try.Earlier)
     if (tr.earlier && !next)
       return t("{who} answered {status} and nobody is left to try. {agent} gets the error an earlier try gave, not this used-up allowance, so it doesn't stop as if every account were out.", { who: name, status: tr.status, agent });
+    // its provider passes errors on as they come (Try.Passed): the
+    // setting stopped it here, not the error (Boss_Xiaoyin on X)
+    if (tr.passed && !next)
+      return t("{who} answered {status}. Its provider's Errors is set to Pass through, so {agent} gets the error as it came: no other account is asked, and nobody rests.",
+        { who: name, status: tr.status, agent });
     // the error came, and nothing after it is known yet
     if (!next && !r.done) return t("{who} answered {status}.", { who: name, status: tr.status });
     const how = tr.rest && restHow(tr.rest, at(tr.start) + (tr.ms || 0));
