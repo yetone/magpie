@@ -314,6 +314,9 @@ type state struct {
 	Local  map[string]string `json:"local,omitempty"`
 	Remote map[string]string `json:"remote,omitempty"`
 	Usage  *usageState       `json:"usage,omitempty"`
+	// Agents is this computer's agents as put, and the others' brought in
+	// (agents.go)
+	Agents *agentsState `json:"agents,omitempty"`
 	// Undo is the file the last Restore kept this computer's setup in, from
 	// just before it: Undo brings it back
 	Undo string `json:"undo,omitempty"`
@@ -673,11 +676,12 @@ func Off() error {
 			os.Remove(path("sync-state.json"))
 			os.Remove(path(cacheName))
 		} else {
-			st.Error, st.Notice, st.Undo, st.Usage, st.Applied = "", nil, "", nil, nil
+			st.Error, st.Notice, st.Undo, st.Usage, st.Applied, st.Agents = "", nil, "", nil, nil, nil
 			saveState(st)
 		}
-		usage.DropAllShared()   // the others' usage came by sync: it goes with it (#542)
-		defer filememo.Forget() // read again, where a request holds it
+		usage.DropAllShared()          // the others' usage came by sync: it goes with it (#542)
+		library.SetElsewhere(nil, nil) // and so did the others' agents (agents.go)
+		defer filememo.Forget()        // read again, where a request holds it
 		if err := os.Remove(path("sync.json")); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -1012,6 +1016,7 @@ func syncNow(ctx context.Context, force bool, expect string) error {
 	} else {
 		st.Last = time.Now()
 		shareUsage(ctx, c, &st, force)
+		shareAgents(ctx, c, &st, force)
 	}
 	saveState(st)
 	return err

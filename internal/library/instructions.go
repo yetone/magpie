@@ -619,6 +619,9 @@ type AgentInstructions struct {
 	// Unseen: magpie never saw where it keeps its instructions
 	Asleep string `json:"asleep,omitempty"`
 	Unseen bool   `json:"unseen,omitempty"`
+	// Elsewhere are the other computers it is on, not being on this one
+	// (elsewhere.go): its row is what they told of it
+	Elsewhere []string `json:"elsewhere,omitempty"`
 }
 
 // InstructionsView is the Instructions page.
@@ -684,6 +687,8 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 			v.Agents = append(v.Agents, ai)
 		}
 	}
+	// an agent on another computer syncing this library (elsewhere.go)
+	v.Agents = append(v.Agents, l.elsewhereInstructions(onHere(targets, asleep))...)
 	return v
 }
 

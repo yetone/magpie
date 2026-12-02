@@ -375,6 +375,8 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-ag.blocked:hover { background: none; }
 /* a stopped WSL distro's agent: shown as last seen, quietly greyer */
 .lib-ag.asleep .ic, .lib-row.asleep > .ic { opacity: .55; filter: grayscale(1); }
+/* another computer's agent: quieter than this one's */
+.lib-ag.elsewhere .ic, .lib-row.elsewhere > .ic { opacity: .6; }
 .lib-row.asleep .lib-path:hover { color: var(--muted); text-decoration: none; }
 .lib-row.asleep .lib-switch[aria-disabled="true"] { opacity: .35; cursor: default; }
 .lib-localbox .lib-switch[aria-disabled="true"] { opacity: .35; cursor: default; }

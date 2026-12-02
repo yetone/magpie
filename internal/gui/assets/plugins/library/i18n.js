@@ -3,6 +3,10 @@
 magpie.strings({
   zh: {
     "Front matter": "Frontmatter",
+    "{agent} on {computer} has it — click to take it away": "{computer} 上的 {agent} 已启用 — 点击移除",
+    "Give it to {agent} on {computer}": "给 {computer} 上的 {agent} 启用",
+    "{agent} is on {computer}: a server kept to this computer doesn't reach it": "{agent} 在 {computer} 上：只留在这台电脑的服务器用不到它",
+    "{computer} writes the change into {agent}'s file at its next sync": "{computer} 下次同步时把改动写进 {agent} 的文件",
     "Not written into the agents' files: {keys}": "不写入 Agent 的文件：{keys}",
     "Couldn't read the MCP calls": "未能读取 MCP 调用",
     "1 call in the last 7 days": "近 7 天 1 次调用",
@@ -1390,6 +1394,10 @@ magpie.strings({
   },
   "zh-TW": {
     "Front matter": "Frontmatter",
+    "{agent} on {computer} has it — click to take it away": "{computer} 上的 {agent} 已啟用 — 點選移除",
+    "Give it to {agent} on {computer}": "給 {computer} 上的 {agent} 啟用",
+    "{agent} is on {computer}: a server kept to this computer doesn't reach it": "{agent} 在 {computer} 上：只留在這台電腦的伺服器用不到它",
+    "{computer} writes the change into {agent}'s file at its next sync": "{computer} 下次同步時會把變更寫進 {agent} 的檔案",
     "Not written into the agents' files: {keys}": "不寫入 Agent 的檔案：{keys}",
     "Couldn't read the MCP calls": "無法讀取 MCP 呼叫",
     "1 call in the last 7 days": "近 7 天 1 次呼叫",
@@ -2777,6 +2785,10 @@ magpie.strings({
   },
   ja: {
     "Front matter": "フロントマター",
+    "{agent} on {computer} has it — click to take it away": "{computer} の {agent} で有効 — クリックで削除",
+    "Give it to {agent} on {computer}": "{computer} の {agent} で有効にする",
+    "{agent} is on {computer}: a server kept to this computer doesn't reach it": "{agent} は {computer} にあります：このコンピューターだけのサーバーは届きません",
+    "{computer} writes the change into {agent}'s file at its next sync": "{computer} は次の同期で {agent} のファイルに変更を書き込みます",
     "Not written into the agents' files: {keys}": "エージェントのファイルには書き込まれません：{keys}",
     "Couldn't read the MCP calls": "MCP 呼び出しを読み込めませんでした",
     "1 call in the last 7 days": "過去 7 日間に 1 回の呼び出し",
@@ -4164,6 +4176,10 @@ magpie.strings({
   },
   de: {
     "Front matter": "Frontmatter",
+    "{agent} on {computer} has it — click to take it away": "{agent} auf {computer} hat es – zum Entfernen klicken",
+    "Give it to {agent} on {computer}": "Für {agent} auf {computer} aktivieren",
+    "{agent} is on {computer}: a server kept to this computer doesn't reach it": "{agent} ist auf {computer}: Ein Server, der auf diesem Computer bleibt, erreicht ihn nicht",
+    "{computer} writes the change into {agent}'s file at its next sync": "{computer} schreibt die Änderung beim nächsten Sync in die Datei von {agent}",
     "Not written into the agents' files: {keys}": "Nicht in die Dateien der Agenten geschrieben: {keys}",
     "Couldn't read the MCP calls": "MCP-Aufrufe konnten nicht gelesen werden",
     "1 call in the last 7 days": "1 Aufruf in den letzten 7 Tagen",

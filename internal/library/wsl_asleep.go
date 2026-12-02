@@ -40,6 +40,9 @@ type shape struct {
 	Startup      bool     `json:"startup,omitempty"`
 	// Subagents is the folder its subagents are written to
 	Subagents string `json:"subagents,omitempty"`
+	// Windows: an agent on another computer that runs on Windows itself,
+	// not in WSL (elsewhere.go), which a Windows program path reaches
+	Windows bool `json:"windows,omitempty"`
 }
 
 // shapeKey is the key a WSL agent's shape is kept under in its distro's
@@ -52,19 +55,7 @@ func shapeKey(id string) string {
 // keepShape remembers t's shape, t being an agent in a running distro.
 func keepShape(t *Target) {
 	a := t.Agent
-	sh := shape{Instructions: t.Instructions, Skills: t.Skills, SkillsAlso: t.SkillsAlso, MCPVia: t.MCPVia}
-	if t.MCP != nil {
-		sh.MCP = t.MCP.Path
-		sh.NoSSE = t.MCP.supports(&Server{Transport: "sse"}) != nil
-		sh.NoRemote = t.MCP.supports(&Server{Transport: "http"}) != nil
-		sh.CommandsOnly = t.MCP.Format == fmtScience
-		sh.NoEnvRefs = t.MCP.refsOf() == envSyntax{}
-		sh.ToolsOff = toolsOffOf(t) != toolsNone
-		sh.Startup = t.MCP.Format == fmtCodex
-	}
-	if sp, _ := subagentSpecOf(t); sp != nil {
-		sh.Subagents = sp.dir
-	}
+	sh := shapeFrom(t)
 	b, err := json.Marshal(sh)
 	if err != nil {
 		return
@@ -97,7 +88,7 @@ func (sh *shape) reaches(s *Server) bool {
 		return false
 	case sh.NoEnvRefs && (s.Remote() && hasRef(s.Headers) || !s.Remote() && hasRef(s.Env)):
 		return false
-	case !s.Remote() && windowsPath.MatchString(s.Command) && !isBuiltinWSL(s):
+	case !s.Remote() && windowsPath.MatchString(s.Command) && !isBuiltinWSL(s) && !sh.Windows:
 		return false
 	}
 	return true

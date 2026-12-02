@@ -596,6 +596,11 @@ type AgentView struct {
 	// can't be shown or changed until the distro runs
 	Asleep string `json:"asleep,omitempty"`
 	Unseen bool   `json:"unseen,omitempty"`
+	// Elsewhere are the other computers syncing this library that the
+	// agent is on, not being on this one (elsewhere.go): it is listed by
+	// what its computer told of it, and what is ticked for it is given it
+	// there, at that computer's next sync; nothing is written here
+	Elsewhere []string `json:"elsewhere,omitempty"`
 }
 
 // ServerView is a library server, and what each agent it's on made of it.
@@ -986,6 +991,8 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	}
 	// an agent on another computer using the router (remote_agents.go)
 	v.Agents = append(v.Agents, l.remoteViews(v.Agents)...)
+	// an agent on another computer syncing this library (elsewhere.go)
+	v.Agents = append(v.Agents, l.elsewhereViews(v.Agents)...)
 	of := func(what string) map[string]string {
 		m := map[string]string{}
 		for _, p := range problems {
@@ -1263,8 +1270,12 @@ func serversAgents(names, agents []string, on bool) (*Result, error) {
 // supports it, a stopped distro's by what magpie last knew of them, and
 // one on another computer (remote_agents.go) any the router serves.
 type reach struct {
-	mcp      map[string]*mcpFile
-	shapes   map[string]*shape
+	mcp    map[string]*mcpFile
+	shapes map[string]*shape
+	// away are the agents on another computer syncing this library
+	// (elsewhere.go), in shapes: a server kept to this one (Local) never
+	// reaches them
+	away     map[string]bool
 	remote   []string
 	order    []string // every agent it knows, as found
 	hub      bool
@@ -1272,7 +1283,7 @@ type reach struct {
 }
 
 func reachNow(l *Library) reach {
-	r := reach{mcp: map[string]*mcpFile{}, shapes: map[string]*shape{}, hub: l.MCPHub, hubReady: map[string]bool{}}
+	r := reach{mcp: map[string]*mcpFile{}, shapes: map[string]*shape{}, away: map[string]bool{}, hub: l.MCPHub, hubReady: map[string]bool{}}
 	ts, asleep := targetsAsleep(false)
 	for _, t := range ts {
 		if t.MCP != nil {
@@ -1301,6 +1312,17 @@ func reachNow(l *Library) reach {
 			}
 		}
 	}
+	for _, a := range awayAgents(func(id string) bool {
+		return r.mcp[id] != nil || r.shapes[id] != nil || slices.Contains(l.RemoteAgents, id)
+	}) {
+		id := a.ID
+		r.shapes[id] = a.Shape
+		r.away[id] = true
+		r.order = append(r.order, id)
+		if l.MCPHub {
+			r.hubReady[id] = l.server(HubEntry) == nil
+		}
+	}
 	for _, id := range l.RemoteAgents {
 		if r.mcp[id] == nil && r.shapes[id] == nil {
 			r.remote = append(r.remote, id)
@@ -1311,6 +1333,9 @@ func reachNow(l *Library) reach {
 }
 
 func (r reach) takes(a string, s *Server) bool {
+	if r.away[a] && s.Local {
+		return false
+	}
 	if r.mcp[a] != nil && r.mcp[a].supports(s) == nil || r.shapes[a] != nil && r.shapes[a].reaches(s) ||
 		slices.Contains(r.remote, a) && inHub(s, a) {
 		return true

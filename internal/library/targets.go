@@ -1583,6 +1583,11 @@ func Takes(q, kind string) (string, error) {
 	if kind == "mcp" && a.WSL == "" && isRemote(a.ID) && targetByID(a.ID) == nil {
 		return a.ID, nil
 	}
+	// one on another computer syncing this library (elsewhere.go) is
+	// given it there, when that computer told of a place for it
+	if a.WSL == "" && elsewhereTakes(a.ID, kind) && targetByID(a.ID) == nil {
+		return a.ID, nil
+	}
 	// an app found by its program alone (Kiro CLI), or by its own folder
 	// (TRAE CN), that isn't here: told so, not recorded and then given
 	// nothing, as Targets leaves it out

@@ -261,7 +261,9 @@ func PluginServerOn(pluginName string, on bool) (*Result, error) {
 		if len(want) == 0 {
 			hidden := settings.Load().AgentsHidden
 			for _, a := range r.order {
-				if !slices.Contains(hidden, a) {
+				// another computer's agent (elsewhere.go) is given it
+				// there, by a tick of its own
+				if !slices.Contains(hidden, a) && !r.away[a] {
 					want = append(want, a)
 				}
 			}

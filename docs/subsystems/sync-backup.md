@@ -48,6 +48,24 @@ clone a working tree or synchronize arbitrary files.
   `held`, which no reader reads, and comes back when what counted it goes
   (`TestReportedCallCountedOnceAcrossComputers`,
   `TestReportedCopiesKeptBeforeSettledOnce`).
+- [`agents.go`](../../internal/davsync/agents.go) puts this computer's
+  agents, with where each keeps its instructions, MCP servers, skills and
+  subagents (`library.Mine`), at `usage/<id>.magpie-agents`, gzipped and
+  sealed as usage is, whenever the library part is synced, sharing usage or
+  not, and following the server or not. It is put when it changes, or
+  weekly so the others can tell a computer still syncing, and looked at
+  every 15 minutes (`agentsEvery`; a forced sync looks at once). A computer
+  writes and removes only its own record; the others' are read (a record
+  must name the id its file does) and kept in `elsewhere.json` for the
+  Library to list (`library.SetElsewhere`; see the
+  [Library](library.md)'s Another synced computer's agents). With the
+  library part off it removes its own record and keeps none of the others';
+  `Off` drops them too. The record and `elsewhere.json` carry the parts
+  each computer leaves out (`libOff`), so skills or MCP servers either
+  side doesn't sync aren't offered across; a part switched here looks
+  again at once. The record is no part of the backup, nor of a
+  sync's hash: a tick for another computer's agent goes in the library as
+  any tick does (`TestAgentOnAnotherComputerThroughSync`).
 - [`restore.go`](../../internal/davsync/restore.go) replaces local parts from
   the remote bundle, first keeping the local setup for Undo.
 - [`backup.go`](../../internal/gui/backup.go), the Settings form in

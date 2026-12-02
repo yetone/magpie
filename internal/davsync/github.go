@@ -752,7 +752,7 @@ func (g *github) list(ctx context.Context) (map[string]string, error) {
 	out := map[string]string{}
 	for _, e := range entries {
 		if e.Type == "file" && pathpkg.Base(e.Name) == e.Name &&
-			(strings.HasSuffix(e.Name, usageExt) || strings.HasSuffix(e.Name, quotasExt)) {
+			(strings.HasSuffix(e.Name, usageExt) || strings.HasSuffix(e.Name, quotasExt) || strings.HasSuffix(e.Name, agentsExt)) {
 			if e.SHA == "" {
 				return nil, errors.New("GitHub returned a usage file without its version")
 			}
