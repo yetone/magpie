@@ -12,7 +12,9 @@ import (
 // be asked for. It is marked ModelsOff, and those two views leave it out;
 // the provider's editor, routing, caps, alerts, history and what another
 // magpie is told read the card whole. A display mark alone: no reading or
-// rule changes with it.
+// rule changes with it. It never takes a provider away: when every card
+// of one would be left with nothing, none of its windows is marked
+// (keepEachProvider).
 
 // WithModelsOff is qs with ModelsOff set on each window the card's account
 // serves none of the models of (modelsOff). Another magpie's cards are as
@@ -53,7 +55,32 @@ func WithModelsOff(qs []SubscriptionQuota) []SubscriptionQuota {
 		}
 		out[i].Windows = ws
 	}
+	if copied {
+		keepEachProvider(qs, out)
+	}
 	return out
+}
+
+// keepEachProvider takes the marks back off every card of a provider that
+// would have none left to show (FakeshadowzZ on X: Devin's day and week
+// count every model but its free ones, and with only free ones served its
+// one card went from the tray panel, whose Arrange then called it hidden
+// with a Show that could bring nothing back). The marks take an account's
+// windows away, or an account beside others of its provider, never a
+// subscription: what is left of it is drawn whole. out is WithModelsOff's copy
+// of qs, which stays as it was.
+func keepEachProvider(qs, out []SubscriptionQuota) {
+	shown := map[string]bool{}
+	for _, q := range out {
+		if q.Error != "" || q.Balance != "" || slices.ContainsFunc(q.Windows, func(w QuotaWindow) bool { return !w.ModelsOff }) {
+			shown[q.Provider] = true
+		}
+	}
+	for i, q := range out {
+		if !shown[q.Provider] {
+			out[i].Windows = qs[i].Windows
+		}
+	}
 }
 
 // ModelsShown is qs less the windows WithModelsOff marks, for a view that

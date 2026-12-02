@@ -1673,7 +1673,8 @@ function withoutHiddenRows(q) {
 // Discord), on the Overview and in the tray panel alone. Unlike a row the
 // user hid, these go even when none is left, and a card left with no row
 // and no balance goes with them (modelsAllOff): the account serves none of
-// what they count.
+// what they count. Never a provider's every card: the server leaves those
+// unmarked (keepEachProvider).
 const modelsAllOff = (q) => !q.error && !q.balance && q.windows?.length > 0 && q.windows.every((w) => w.modelsOff);
 function withoutModelsOff(q) {
   if (!q.windows?.some((w) => w.modelsOff)) return q;
@@ -6115,14 +6116,17 @@ if (mode === "window" && params.get("view") === "usage") {
 // a plan hidden leaves its balance and a balance hidden leaves its plan's
 // card without it, and their hidden rows gone, but for what peek asks for;
 // gone says whether this page hides a vendor's every card, which the
-// panel's Arrange calls hidden, for list as read or as keyCards puts it;
+// panel's Arrange calls hidden, for list as read or as keyCards puts it
+// (never one it has no card of);
 // away is the vendors the panel leaves out, those and the ones its own
 // Arrange hid (hidden). Here, not in the core, as page.js is in every
 // window.
 function panelPageCut(list, peek = () => false, hidden = new Set()) {
   const hid = hiddenCards();
   list = sharedBalances((list || []).filter((q) => !modelsAllOff(q))).filter((q) => q.balance || q.error || q.windows?.length);
-  const gone = (p) => list.every((q) => q.provider !== p || cardHideKeys(q).every((k) => hid.has(k)));
+  // only what this page hid: a vendor left with no card for another reason
+  // isn't, as Show could bring nothing back (FakeshadowzZ on X)
+  const gone = (p) => list.some((q) => q.provider === p) && list.every((q) => q.provider !== p || cardHideKeys(q).every((k) => hid.has(k)));
   const kept = list.filter((q) => !hid.has(cardHideKey(q)) || peek(q));
   const cards = byUsageOrder(keyCards(kept)).map(withoutHiddenRows);
   const peeked = (p) => list.some((q) => q.provider === p && peek(q));

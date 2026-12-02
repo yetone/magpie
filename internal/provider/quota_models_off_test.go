@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -99,5 +100,71 @@ func TestWithModelsOffByAccount(t *testing.T) {
 	}
 	if len(qs[0].Windows) != 3 {
 		t.Fatalf("ModelsShown wrote the cached card: %+v", qs[0].Windows)
+	}
+}
+
+// FakeshadowzZ on X: Devin's day and week count every model but its free
+// ones (a plugin's notModels), and an account that serves only free ones
+// had both marked, so its one card went from the tray panel, the Overview
+// and the menu bar, and the panel's Arrange called it hidden with a Show
+// that did nothing. The marks never take a provider away: a provider whose
+// every card would be left with nothing is drawn whole, while an account
+// beside another of its provider that still shows goes as before (Axel
+// Burks), and so does one beside a card with a balance or an error.
+func TestWithModelsOffKeepsTheProvider(t *testing.T) {
+	foldHome(t)
+	ms := []string{"swe-1.5", "claude-sonnet-4.6", "gpt-5.3"}
+	free := []string{"swe-1.5"}
+	// solo stands for Devin, whose id a test can't take
+	solo := Provider{ID: "solo", Name: "Solo", Key: "d1", KeyName: "me", Chat: "https://solo.example.com/v1", Models: ms,
+		AccountModels: map[string][]string{keyID("d1"): free}}
+	pair := Provider{ID: "pair", Name: "Pair", Key: "p1", KeyName: "one", Chat: "https://pair.example.com/v1", Models: ms,
+		Keys:          []KeyAccount{{Name: "two", Key: "p2"}},
+		AccountModels: map[string][]string{keyID("p1"): free}}
+	bal := Provider{ID: "bal", Name: "Bal", Key: "b1", KeyName: "one", Chat: "https://bal.example.com/v1", Models: ms,
+		Keys:          []KeyAccount{{Name: "two", Key: "b2"}},
+		AccountModels: map[string][]string{keyID("b1"): free, keyID("b2"): free}}
+	saveAll(t, solo, pair, bal)
+	paid := func() []QuotaWindow {
+		var ws []QuotaWindow
+		for _, n := range []string{"1 day", "7 days"} {
+			w := QuotaWindow{Name: n}
+			w.matches, w.models, w.notModels = windowMatches(nil, free)
+			ws = append(ws, w)
+		}
+		return ws
+	}
+	qs := []SubscriptionQuota{
+		{Provider: "solo", Windows: paid()},
+		{Provider: "pair", User: "one", Windows: paid()},
+		{Provider: "pair", User: "two", Windows: paid()},
+		{Provider: "bal", User: "one", Windows: paid()},
+		{Provider: "bal", User: "two", Balance: "$3.00"},
+	}
+	off := func(q SubscriptionQuota) (n int) {
+		for _, w := range q.Windows {
+			if w.ModelsOff {
+				n++
+			}
+		}
+		return n
+	}
+	out := WithModelsOff(qs)
+	for i, want := range []int{0, 2, 0, 2, 0} {
+		if got := off(out[i]); got != want {
+			t.Errorf("card %d (%s %q): %d windows off, want %d", i, out[i].Provider, out[i].User, got, want)
+		}
+	}
+	var shown []string
+	for _, q := range ModelsShown(qs) {
+		shown = append(shown, fmt.Sprintf("%s %q %d", q.Provider, q.User, len(q.Windows)))
+	}
+	if want := []string{`solo "" 2`, `pair "two" 2`, `bal "two" 0`}; !slices.Equal(shown, want) {
+		t.Errorf("the menu bar's cards (provider, account, windows): %q, want %q", shown, want)
+	}
+	for _, q := range qs {
+		if off(q) != 0 {
+			t.Fatalf("the cached cards were written: %s %q", q.Provider, q.User)
+		}
 	}
 }
