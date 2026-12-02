@@ -208,7 +208,13 @@ func (p Provider) ListedAPIs(model string) []Protocol {
 	// models.dev says which, in the list of the gateway its URL is at,
 	// whatever catalog the provider was saved with (#1215)
 	if p.IsOpenCode() {
-		for _, c := range p.openCodeCatalogs() {
+		cats := p.openCodeCatalogs()
+		if p.ZenFreeOnGo(model) {
+			// one of Zen's free models, asked at Zen's free tier
+			// (opencode_go_zen.go)
+			cats = []string{"opencode"}
+		}
+		for _, c := range cats {
 			if a := catalog.APIOf(c, model); a != "" {
 				return []Protocol{Protocol(a)}
 			}

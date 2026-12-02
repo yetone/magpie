@@ -51,7 +51,9 @@ func (p Provider) Available() []catalog.Model {
 }
 
 func (p Provider) available() []catalog.Model {
-	return p.withoutOpenCodeDeprecated(p.listed())
+	// an OpenCode Go key's list with Zen's free models, which OpenCode
+	// shows beside it (opencode_go_zen.go)
+	return p.withZenFree(p.withoutOpenCodeDeprecated(p.listed()))
 }
 
 // listed is available's list before what OpenCode retired leaves it.

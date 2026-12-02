@@ -876,7 +876,10 @@ func (p Provider) testModel(q Provider, proto Protocol, skip ...string) string {
 	} {
 		for _, pool := range pools {
 			for _, m := range pool {
-				if public && !p.OpenCodeFree(m.ID) {
+				if public && !p.OpenCodeFree(m.ID) || !public && p.ZenFreeOnGo(m.ID) {
+					// a Go key is tested on a model Go serves it, never
+					// on one of Zen's free models it lists, which the
+					// public key answers whatever the key (opencode_go_zen.go)
 					continue
 				}
 				if !p.DecidesModel(m.ID) && !off(p.ID, m.ID) && !slices.Contains(skip, m.ID) && want(m.ID) && sees(m.ID) {

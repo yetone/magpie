@@ -65,7 +65,9 @@ func TestOpenCodeDeprecatedLeavesTheList(t *testing.T) {
 	if err := catalog.SaveLive("go", OpenCodeGoChat, []catalog.Model{{ID: "glm-5.3"}, {ID: "hungerg-free", Free: true}, {ID: "beam-free", Free: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := availableIDs(goKey); !slices.Equal(got, []string{"glm-5.3", "beam-free"}) {
+	// and Zen's free hy4-flash-free after them, asked at Zen
+	// (opencode_go_zen.go)
+	if got := availableIDs(goKey); !slices.Equal(got, []string{"glm-5.3", "beam-free", "hy4-flash-free"}) {
 		t.Errorf("from the fetched list: %v", got)
 	}
 
@@ -161,10 +163,13 @@ func TestOpenCodeListFetchedOnSchedule(t *testing.T) {
 	}
 	p, _ = Find("go")
 	got := availableIDs(*p)
-	for _, gone := range []string{"hungerg-free", "hy4-flash-free"} {
-		if slices.Contains(got, gone) {
-			t.Errorf("%s still listed: %v", gone, got)
-		}
+	if slices.Contains(got, "hungerg-free") {
+		t.Errorf("hungerg-free still listed: %v", got)
+	}
+	// hy4-flash-free is Zen's free model now, listed as Zen's and asked
+	// there (opencode_go_zen.go), no longer as Go's
+	if !p.ZenFreeOnGo("hy4-flash-free") {
+		t.Errorf("hy4-flash-free is still Go's")
 	}
 	for _, came := range []string{"step-5", "hy4-flash", "glm-5.3"} {
 		if !slices.Contains(got, came) {

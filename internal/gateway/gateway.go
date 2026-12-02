@@ -7402,8 +7402,18 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// a Mistral Vibe key's completion said to be Vibe's, as Vibe sends it,
 	// so it is billed to the Vibe month (mistral_vibe.go); after the user's
 	// own fields, whose metadata it joins
-	body = p.VibeAttributed(ctx, base+path, body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, nil)
+	target := base + path
+	// one of Zen's free models an OpenCode Go key lists is asked at Zen's
+	// free tier, signed with the public key, as OpenCode asks it, never at
+	// Go, which doesn't serve it (opencode_go_zen.go)
+	signer := p
+	if zenFree && to != provider.Gemini && p.ZenFreeOnGo(topGet(body, "model").String()) {
+		if u := provider.ZenFreeOnGoURL(target, to); u != "" {
+			target, signer = u, p.ZenFreeSigner()
+		}
+	}
+	body = p.VibeAttributed(ctx, target, body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -7575,7 +7585,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		passOnUA(req, ua)
 		markSearching(ctx, req)
 	}
-	if err := p.Sign(ctx, req, to, body); err != nil {
+	if err := signer.Sign(ctx, req, to, body); err != nil {
 		return nil, err
 	}
 	// the turn's routing goes on to the account that was given it, as
