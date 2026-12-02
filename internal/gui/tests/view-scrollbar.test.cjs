@@ -76,6 +76,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       return h;
     });
     assert.equal(foot, 8, "a wide page's bar across its foot is as thin as the one at its side");
+    // and so does any box that scrolls inside a page, not only the page:
+    // Agents' install commands had the engine's thick grey bar (the owner)
+    const inner = await page.evaluate(() => {
+      const code = document.createElement("code");
+      code.className = "ag-install-cmd";
+      code.style.cssText = "display: block; width: 200px; overflow-x: auto; white-space: nowrap";
+      code.textContent = "npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code";
+      document.querySelector("#view-groups").prepend(code);
+      const h = code.offsetHeight - code.clientHeight;
+      code.remove();
+      return h;
+    });
+    assert.equal(inner, 8, "a box scrolling sideways inside a page has the thin bar too");
     const thumb = await page.evaluate(() => getComputedStyle(document.querySelector("#view-groups"), "::-webkit-scrollbar-thumb").backgroundColor);
     assert.notEqual(thumb, "rgba(0, 0, 0, 0)", "the thumb is drawn in no colour");
     assert.deepEqual(errors, []);
