@@ -133,7 +133,7 @@ func joinRefusal(r *http.Request) string {
 func (s *Server) joinKey(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if why := joinRefusal(r); why != "" {
-		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, why)
+		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, PeerText(r), why)
 		writeError(w, provider.Chat, http.StatusForbidden, why)
 		return
 	}
@@ -158,18 +158,25 @@ func (s *Server) joinKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !access.JoinPasswordOK(in.Password) {
-		log.Printf("refused %s %s from %s: wrong join password", r.Method, r.URL.Path, r.RemoteAddr)
+		log.Printf("refused %s %s from %s: wrong join password", r.Method, r.URL.Path, PeerText(r))
 		writeError(w, provider.Chat, http.StatusUnauthorized, "wrong password")
 		return
 	}
-	name := joinKeyName(in.Name, clientIP(r))
+	// a computer that joins through a proxy is named by the client the
+	// proxy says it passed on, beside the proxy's own address: only a name,
+	// which the joiner could have typed anyway
+	from := clientIP(r)
+	if f := clientFwd(r); f != "" {
+		from = f + " via " + from
+	}
+	name := joinKeyName(in.Name, from)
 	secret, err := access.Update("add-key", access.Change{Name: name})
 	if err != nil {
 		writeError(w, provider.Chat, http.StatusInternalServerError, err.Error())
 		return
 	}
 	who, _ := access.Authenticate(secret)
-	log.Printf("made gateway key %s (%s) for a computer that joined from %s", who.KeyID, name, r.RemoteAddr)
+	log.Printf("made gateway key %s (%s) for a computer that joined from %s", who.KeyID, name, PeerText(r))
 	writeJSON(w, http.StatusCreated, map[string]string{"key": secret, "id": who.KeyID, "name": name})
 }
 

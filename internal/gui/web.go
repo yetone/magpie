@@ -358,13 +358,13 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 			}
 			c, back, err := pk.signIn(rw, r)
 			if err != nil {
-				log.Printf("magpie web: a passkey sign-in from %s was turned away: %v", r.RemoteAddr, err)
+				log.Printf("magpie web: a passkey sign-in from %s was turned away: %v", gateway.PeerText(r), err)
 				rw.Header().Set("Content-Type", "application/json")
 				rw.WriteHeader(http.StatusUnauthorized)
 				json.NewEncoder(rw).Encode(map[string]string{"error": err.Error()})
 				return
 			}
-			log.Printf("magpie web: %s signed in with the passkey %q", r.RemoteAddr, c.Name)
+			log.Printf("magpie web: %s signed in with the passkey %q", gateway.PeerText(r), c.Name)
 			setCookie(rw, r)
 			writeJSON(rw, map[string]string{"back": back})
 			return
@@ -412,7 +412,7 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 			http.Error(rw, lead+why, http.StatusUnauthorized)
 			return
 		}
-		log.Printf("magpie web: turned away %s from %s: %s", r.URL.Path, r.RemoteAddr, short)
+		log.Printf("magpie web: turned away %s from %s: %s", r.URL.Path, gateway.PeerText(r), short)
 		webTurnedAwayAt(rw, r, r.URL.RequestURI(), why, where, pk)
 	})
 }

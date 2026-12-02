@@ -25,7 +25,9 @@ import (
 // write one, and magpie keeps no list of proxies to believe. A proxy or
 // tunnel on this computer reaches magpie from loopback, so what it passes
 // on is let in here, and still needs a gateway key (proxied); limit who
-// reaches such a proxy at the proxy.
+// reaches such a proxy at the proxy. The client a forwarding header names
+// is only shown, beside the connection's address, as the proxy's word
+// (forwardedFor): the Routing page, the Usage page's rows and log lines.
 
 // AllowIPsEnv names the environment variable that sets the list, in place
 // of Settings' (for Docker and `magpie web`).

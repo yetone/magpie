@@ -18,13 +18,13 @@ func clientIP(r *http.Request) string {
 }
 
 // withoutClientIPs is a ledger page with the address each call came from
-// taken out: the gateway's usage API answers other computers (Remote
+// taken out, and the one a proxy said it passed on: the gateway's usage API answers other computers (Remote
 // magpie, a shared gateway's key holders), and where this computer's
 // clients connect from stays on it. The Usage page reads it from the GUI's
 // own /api/usage/requests.
 func withoutClientIPs(l usageapi.Ledger) usageapi.Ledger {
 	for i := range l.Rows {
-		l.Rows[i].ClientIP = ""
+		l.Rows[i].ClientIP, l.Rows[i].ClientFwd = "", ""
 	}
 	return l
 }

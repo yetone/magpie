@@ -57,8 +57,13 @@ type Route struct {
 	// address and its name when known; none for one made on this
 	// computer. The Routing page draws each computer's agent apart. The
 	// trace is told to this computer alone (gatewayTrace).
-	Client        string `json:"client,omitempty"`
-	ClientName    string `json:"clientName,omitempty"`
+	Client     string `json:"client,omitempty"`
+	ClientName string `json:"clientName,omitempty"`
+	// ClientFwd: the client the proxy at Client says it passed on (a
+	// forwarding header's address, forwardedFor), which the Routing page
+	// names the request by, as the proxy's word. Only shown: access and
+	// limits are judged by Client.
+	ClientFwd     string `json:"clientFwd,omitempty"`
 	imageTurn     string
 	imageCaller   string
 	imageProvider string
@@ -841,7 +846,7 @@ func (t *trace) changed() {
 // told it: one begun without (begin alone) is told to no held key.
 func (t *trace) beginFor(req *http.Request, r Route) *Route {
 	r.CallerKey, r.CallerKeyName = callerKeyOf(req.Context())
-	r.Client, r.ClientName = clientOf(req)
+	r.Client, r.ClientName, r.ClientFwd = clientOf(req)
 	rt := t.begin(r)
 	noteRoute(req.Context(), rt)
 	return rt

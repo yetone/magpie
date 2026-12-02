@@ -76,7 +76,7 @@ func (s *Server) dumpFirst(next http.Handler) http.Handler {
 // GoroutineStats in GoroutineStatsHeader.
 func (s *Server) goroutineDump(w http.ResponseWriter, r *http.Request) {
 	if why := goroutinesRefused(r); why != "" {
-		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, why)
+		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, PeerText(r), why)
 		writeError(w, provider.Chat, http.StatusForbidden, why)
 		return
 	}

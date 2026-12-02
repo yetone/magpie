@@ -45,7 +45,7 @@ func (s *Server) oidcIssueKey(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, why)
+		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, PeerText(r), why)
 		writeError(w, provider.Chat, http.StatusUnauthorized, why)
 	}
 	if token == "" {

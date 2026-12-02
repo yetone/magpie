@@ -49,7 +49,7 @@ func isHex(s string, least, most int) bool {
 
 func (s *Server) prove(w http.ResponseWriter, r *http.Request) {
 	if fromBrowser(r) {
-		log.Printf("refused %s %s from %s: a browser asked for a proof", r.Method, r.URL.Path, r.RemoteAddr)
+		log.Printf("refused %s %s from %s: a browser asked for a proof", r.Method, r.URL.Path, PeerText(r))
 		writeError(w, provider.Chat, http.StatusForbidden, "only a magpie asks this")
 		return
 	}

@@ -52,6 +52,6 @@ func (s *Server) remoteUpdate(w http.ResponseWriter, r *http.Request) {
 		out = (*f)(want)
 	}
 	out.Version = Version
-	log.Printf("update to follow %q asked by gateway key %q from %s: %s %s", want, who.KeyName, r.RemoteAddr, out.State, out.Why)
+	log.Printf("update to follow %q asked by gateway key %q from %s: %s %s", want, who.KeyName, PeerText(r), out.State, out.Why)
 	writeJSON(w, http.StatusOK, out)
 }

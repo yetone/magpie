@@ -822,7 +822,7 @@ func identifyCaller(w http.ResponseWriter, r *http.Request) (*http.Request, bool
 		// on every route, from this computer too: a sandbox's agent on
 		// loopback holding a key that has run out is not let on as one
 		// with no key, which would hand it everything its key held it from
-		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, refused.Why)
+		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, PeerText(r), refused.Why)
 		writeError(w, provider.Chat, http.StatusUnauthorized, refused.Why)
 		return r, false
 	}
@@ -836,7 +836,7 @@ func identifyCaller(w http.ResponseWriter, r *http.Request) (*http.Request, bool
 			return r, false
 		}
 		msg := refusedKey(callerKey(r))
-		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, msg)
+		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, PeerText(r), msg)
 		writeError(w, provider.Chat, http.StatusUnauthorized, msg)
 		return r, false
 	}
@@ -882,7 +882,7 @@ func appendUsage(r *http.Request, rec usage.Record) {
 	who := access.Caller(r.Context())
 	rec.CallerKeyID, rec.CallerKeyName, rec.CallerIssuerID = who.KeyID, who.KeyName, who.IssuerID()
 	rec.Local = local(r)
-	rec.ClientIP = clientIP(r)
+	rec.ClientIP, rec.ClientFwd = clientIP(r), clientFwd(r)
 	if r.Context().Value(observedKey{}) != nil {
 		rec.Watched = true
 	}

@@ -141,7 +141,7 @@ func (s *Server) usageFeed(w http.ResponseWriter, r *http.Request, cursor string
 		return
 	}
 	for i := range out.Rows {
-		out.Rows[i].ClientIP = ""
+		out.Rows[i].ClientIP, out.Rows[i].ClientFwd = "", ""
 	}
 	writeJSON(w, 200, out)
 }

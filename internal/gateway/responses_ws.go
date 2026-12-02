@@ -203,7 +203,7 @@ func (s *Server) serveResponsesSocket(w http.ResponseWriter, r *http.Request) bo
 	}
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
-		log.Printf("responses socket from %s: %v", r.RemoteAddr, err)
+		log.Printf("responses socket from %s: %v", PeerText(r), err)
 		return true
 	}
 	// a turn on a new socket is the conversation whole (codexBodyLimit)

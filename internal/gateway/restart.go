@@ -89,7 +89,7 @@ func restartRefused(r *http.Request) string {
 
 func (s *Server) restartToUpdate(w http.ResponseWriter, r *http.Request) {
 	if why := restartRefused(r); why != "" {
-		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, why)
+		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, PeerText(r), why)
 		writeError(w, provider.Chat, http.StatusForbidden, why)
 		return
 	}
@@ -109,6 +109,6 @@ func (s *Server) restartToUpdate(w http.ResponseWriter, r *http.Request) {
 		reply = (*f)(in.Version)
 		reply.Version = Version
 	}
-	log.Printf("restart to update to %q asked from %s: %s", in.Version, r.RemoteAddr, reply.State)
+	log.Printf("restart to update to %q asked from %s: %s", in.Version, PeerText(r), reply.State)
 	writeJSON(w, http.StatusOK, reply)
 }

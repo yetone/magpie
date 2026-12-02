@@ -1263,6 +1263,12 @@ out, so it never leaves this computer. CSV export, OTel and middleware
 points name their columns and don't carry it. `rowText` packs it, or the
 ledger's cache reads it back empty
 (`TestUsageRowsKeepTheClientsAddress`, `TestClientIPKeptHereNotShared`).
+Beside it, `Record.ClientFwd` keeps the client a proxy said it passed on
+(`clientFwd`, a forwarding header's address; justforlxz on X, magpie in a
+cluster behind an ingress). It is only shown, on the request's page as
+"192.168.50.5 via 10.42.0.7" with "as the proxy reported it" under the
+pointer, and is kept and left out wherever `ClientIP` is. Adding it to
+`rowText` re-keys the request cache, so every ledger rebuilds it once.
 A held key is refused (`refuseHeld`, 403 `provider.KeyHeldCode`) the
 quotas, their history, kept cards and refresh, and `/v1/magpie/concurrency`
 (#1981); `/v1/magpie/route` tells it only routes whose `callerKey` is its

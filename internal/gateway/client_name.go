@@ -22,12 +22,25 @@ import (
 // (jzing.draw on Discord). A request made on this computer has neither.
 // The name is never waited for: the first request from a computer shows
 // its address, and the name once a lookup (clientNames) has found it.
-func clientOf(req *http.Request) (addr, name string) {
+//
+// fwd is the client a proxy says it passed on (forwardedFor), shown beside
+// the proxy's address and never looked up: magpie behind a cluster's
+// ingress drew every client as the ingress's pod (justforlxz on X). A
+// proxy on this computer (a tunnel to loopback) has its own address said
+// too, so the client it passed on isn't drawn as this computer's.
+func clientOf(req *http.Request) (addr, name, fwd string) {
 	a, ok := peerAddr(req)
-	if !ok || !a.IsValid() || a.IsLoopback() || a.IsUnspecified() || ownAddr(a) {
-		return "", ""
+	if !ok || !a.IsValid() {
+		return "", "", ""
 	}
-	return a.String(), clientNames.of(a)
+	fwd = forwardedFor(req, a)
+	if a.IsLoopback() || a.IsUnspecified() || ownAddr(a) {
+		if fwd == "" {
+			return "", "", ""
+		}
+		return a.String(), "", fwd
+	}
+	return a.String(), clientNames.of(a), fwd
 }
 
 // clientNames are the names of the computers on this network that called

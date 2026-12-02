@@ -3157,3 +3157,13 @@ boundaries, with every API served by the local fixture.
 ```sh
 node --test internal/gui/tests/routing-balances.test.cjs
 ```
+
+`routing-fwd-client.test.cjs` draws requests an ingress passed on (a
+route's `clientFwd`): each client its own Routing node named "client via
+proxy", the proxy's word under the pointer, in the request rows, the tray
+panel and the Usage page's request, in all five languages at 1100px and
+420px on Chromium and WebKit. The APIs are fixtures.
+
+```sh
+node --test internal/gui/tests/routing-fwd-client.test.cjs
+```

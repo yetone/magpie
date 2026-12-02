@@ -76,7 +76,7 @@ func cpuRefused(r *http.Request) string {
 // that hangs up ends the recording, and nothing is sent.
 func (s *Server) cpuProfile(w http.ResponseWriter, r *http.Request) {
 	if why := cpuRefused(r); why != "" {
-		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, why)
+		log.Printf("refused %s %s from %s: %s", r.Method, r.URL.Path, PeerText(r), why)
 		writeError(w, provider.Chat, http.StatusForbidden, why)
 		return
 	}
@@ -108,7 +108,7 @@ func (s *Server) cpuProfile(w http.ResponseWriter, r *http.Request) {
 	case <-t.C:
 	case <-r.Context().Done():
 		pprof.StopCPUProfile()
-		log.Printf("CPU profile for %s ended early: the caller went away", r.RemoteAddr)
+		log.Printf("CPU profile for %s ended early: the caller went away", PeerText(r))
 		return
 	}
 	goroutines := runtime.NumGoroutine()

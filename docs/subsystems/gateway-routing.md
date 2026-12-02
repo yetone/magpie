@@ -1132,6 +1132,33 @@ request alone. `Server.gatewayTrace` in
 `TestHeldKeyToldNoAccounts` in
 [`quotas_held_key_test.go`](../../internal/gateway/quotas_held_key_test.go).
 
+A route names the computer it came from (`clientOf` in
+[`client_name.go`](../../internal/gateway/client_name.go)): `client`, the
+connection's address, and `clientName`, its name once the network's DNS or
+the computer itself has said it (`clientNames`, never for a public
+address). A request a proxy passed on also has `clientFwd`, the client the
+proxy says it came from (`forwardedFor` in
+[`client_fwd.go`](../../internal/gateway/client_fwd.go)): the first of
+`Cf-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, `X-Forwarded-For` and
+`Forwarded`'s `for=` that names an address, the left-most of a list; none
+when it names the proxy itself, or loopback beside a loopback proxy (magpie
+web's page port). Behind a cluster's ingress every client was the
+ingress's pod, by its cluster name (justforlxz on X); the Routing page now
+draws each apart, its node by `clientFwd` alone (`nodeComputer`), and a
+request's row by `clientFwd` "via" the proxy's address (`computerOf`), with
+"as the proxy at … reported it" under the pointer (`proxyReported`, in the
+Routing plugin). A route through a tunnel on this computer says
+`client` 127.0.0.1 then, so it isn't drawn as this computer's. These
+headers are anyone's to write, so `clientFwd` is only shown: it is never
+looked up, and the allow list, `lanGuard`, `proxied`, the trace's
+loopback check, keys, limits and the rate and dictionary identities read
+the connection's address alone. Log lines that name a requester say both
+(`PeerText`: "10.42.0.7:51234, forwarded for 192.168.50.5"), and a joined
+computer's default key name says it too. `TestRouteNamesTheForwardedClient`,
+`TestForwardedClientGainsNothing` and `TestForwardedForReads` in
+[`client_fwd_test.go`](../../internal/gateway/client_fwd_test.go), and
+`internal/gui/tests/routing-fwd-client.test.cjs`.
+
 `GET /v1/models` with `X-Magpie-List-Wait: <seconds>` is another magpie
 waiting for this one's list to change (KaCli on Discord). It is answered
 with an `ETag` once the list it would be answered is other than the one

@@ -16,8 +16,10 @@ import (
 
 // A request's row says where it came from (geesehowardt7 on X): the
 // connection's address, loopback for this computer, never one a forwarding
-// header claims. The Usage page reads it from its own ledger; the
-// gateway's usage API, which answers other computers, leaves it out.
+// header claims. That one is kept beside it as the proxy's word
+// (ClientFwd, justforlxz on X). The Usage page reads both from its own
+// ledger; the gateway's usage API, which answers other computers, leaves
+// them out.
 func TestUsageRowsKeepTheClientsAddress(t *testing.T) {
 	fresh(t)
 	t.Setenv("MAGPIE_ADDR", "")
@@ -55,6 +57,9 @@ func TestUsageRowsKeepTheClientsAddress(t *testing.T) {
 	got := map[string]bool{}
 	for _, r := range usage.Load(time.Time{}) {
 		got[r.ClientIP] = true
+		if want := map[bool]string{true: "10.9.9.9"}[r.ClientIP == "192.168.1.9"]; r.ClientFwd != want {
+			t.Fatalf("the row from %s says it was forwarded for %q", r.ClientIP, r.ClientFwd)
+		}
 	}
 	if len(got) != 3 || !got["127.0.0.1"] || !got["192.168.1.9"] || !got["fe80::1"] {
 		t.Fatalf("addresses kept: %v", got)
@@ -66,6 +71,9 @@ func TestUsageRowsKeepTheClientsAddress(t *testing.T) {
 	for _, r := range own.Rows {
 		if r.ClientIP != "" {
 			n++
+		}
+		if (r.ClientIP == "192.168.1.9") != (r.ClientFwd == "10.9.9.9") {
+			t.Fatalf("the Usage page's row from %s: forwarded for %q", r.ClientIP, r.ClientFwd)
 		}
 	}
 	if n != 3 {
@@ -79,7 +87,7 @@ func TestUsageRowsKeepTheClientsAddress(t *testing.T) {
 		if c != 200 || json.Unmarshal([]byte(b), &page) != nil || len(page.Rows) != 3 {
 			t.Fatal("requests from", from, c, b)
 		}
-		if strings.Contains(b, "client_ip") || strings.Contains(b, "192.168.1.9") {
+		if strings.Contains(b, "client_ip") || strings.Contains(b, "192.168.1.9") || strings.Contains(b, "client_fwd") || strings.Contains(b, "10.9.9.9") {
 			t.Fatal("the gateway's usage API told an address to", from, b)
 		}
 	}
