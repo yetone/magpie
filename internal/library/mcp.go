@@ -811,6 +811,10 @@ type callKey struct {
 	per, most int
 	def       int
 	self      bool
+	// start: the key bounds the start and tools/list too, and the
+	// agent's own bound for them is under the hub's tools/list wait, so
+	// the hub's entry is given one past it (hubServerFor)
+	start bool
 }
 
 // callKeys are the agents' callKey, by format. An agent not here has no
@@ -862,7 +866,10 @@ var callKeys = map[mcpFormat]callKey{
 	fmtQwen: {key: "timeout", per: 1000},
 	// OpenCode's mcp: timeout, in milliseconds, for a call, the start
 	// and the tool list (packages/opencode/src/mcp; v2 reads the number
-	// as all three too, config/migrate.ts migrateMcpTimeout)
+	// as all three too, config/migrate.ts migrateMcpTimeout). Not start:
+	// a number there bounds a call too, which v2 otherwise gives 12 hours
+	// (core/src/mcp/client.ts), and the hub holds a call while its
+	// server asks the user something (hub_ask.go)
 	fmtOpenCode: {key: "timeout", per: 1000},
 	// Copilot CLI's mcpServers: timeout, in milliseconds (180000 unless
 	// set; `copilot mcp add --timeout`)
@@ -877,7 +884,7 @@ var callKeys = map[mcpFormat]callKey{
 	// pi-mcp-adapter's and pi-mcp-extension's requestTimeoutMs, in
 	// milliseconds, a call's and the start's (docs/servers.md;
 	// config-compat.ts, 30000 unless set)
-	fmtPi: {key: "requestTimeoutMs", per: 1000},
+	fmtPi: {key: "requestTimeoutMs", per: 1000, start: true},
 	// omp's timeout, in milliseconds, for every request it sends the
 	// server (src/mcp/timeout.ts, a call ten minutes unless set); Qoder
 	// reads the same key for a call (qodercli's bundle, MCP_TOOL_TIMEOUT
@@ -886,10 +893,12 @@ var callKeys = map[mcpFormat]callKey{
 	// @deepseek-ai/dsh-mcp-client's config: toolCallTimeoutMs, a tool
 	// call's (lib/index.js, 60000 unless set)
 	fmtDsh: {key: "toolCallTimeoutMs", per: 1000},
-	// PI-Desktop's timeoutSeconds, 1 to 600: the start's bound, and a
-	// call's where it is over the 100 seconds a call has unless set
-	// (user-mcp.ts createEntry; mcp_servers.rs validate_config)
-	fmtPIDesktop: {key: "timeoutSeconds", per: 1, most: 600, self: true},
+	// PI-Desktop's timeoutSeconds, 1 to 600: the start's bound, tools/list's
+	// (each page is given the start's, 10s unless set: plugin-mcp.ts
+	// handshake, MCP_CONNECT_TIMEOUT_MS), and a call's where it is over
+	// the 100 seconds a call has unless set (user-mcp.ts createEntry;
+	// mcp_servers.rs validate_config)
+	fmtPIDesktop: {key: "timeoutSeconds", per: 1, most: 600, self: true, start: true},
 }
 
 // OmO's mcp.json takes requestTimeoutMs, in milliseconds, for a call
@@ -900,7 +909,7 @@ var omoCallKey = callKey{key: "requestTimeoutMs", per: 1000}
 // AtomCode's mcp.json takes timeout_ms, in milliseconds, for every
 // request (crates/atomcode-capabilities/src/mcp/config.rs, 30000 unless
 // set), not omp's timeout.
-var atomCallKey = callKey{key: "timeout_ms", per: 1000}
+var atomCallKey = callKey{key: "timeout_ms", per: 1000, start: true}
 
 // callKey is the agent's callKey, if it reads one.
 func (f *mcpFile) callKey() (callKey, bool) {

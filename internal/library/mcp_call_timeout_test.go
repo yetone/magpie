@@ -284,3 +284,54 @@ func TestCallTimeoutOwnKeys(t *testing.T) {
 		t.Errorf("dsh kept the timeout taken off:\n%s", s)
 	}
 }
+
+// connor_yang on Discord: PI-Desktop's magpie went "failed" often. On the
+// first list after magpie starts, the hub's tools/list waits up to
+// gateway.HubListWait for servers still starting, and PI-Desktop gives
+// tools/list the 10s of its start unless its timeoutSeconds is set; Codex
+// gives the start and the list 30s unless startup_timeout_sec is. Each
+// marked the whole hub failed when a server took longer. The hub's entry
+// now outwaits the hub: Codex's startup key past the list's wait, and
+// PI-Desktop's one key past the list's and a call's alike. Claude Code,
+// whose timeout is a call's alone, is given none, and a value the user
+// wrote on the hub's entry stays.
+func TestHubEntryOutwaitsHubList(t *testing.T) {
+	h := hubSandbox(t)
+	piDesktopHere(t, h)
+	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, Agents: []string{"claude", "codex", "pi-desktop"}}))
+	ok(t)(SetMCPHub(true))
+	list := int(gateway.HubListWait().Seconds())
+	call := int(gateway.HubCallWait().Seconds())
+
+	pd := entryOf(t, "pi-desktop", HubEntry)
+	if pd == nil || numberOf(pd["timeoutSeconds"]) <= max(list, call) {
+		t.Fatalf("PI-Desktop's hub entry: timeoutSeconds %v, not past the hub's %ds list and %ds call waits: %v", pd["timeoutSeconds"], list, call, pd)
+	}
+	cx := entryOf(t, "codex", HubEntry)
+	if cx == nil || numberOf(cx["startup_timeout_sec"]) <= list {
+		t.Fatalf("Codex's hub entry: startup_timeout_sec %v, not past the hub's %ds list wait: %v", cx["startup_timeout_sec"], list, cx)
+	}
+	if cx["tool_timeout_sec"] != nil {
+		t.Errorf("Codex's hub entry was given a call timeout: %v", cx)
+	}
+	if e := entryOf(t, "claude", HubEntry); e == nil || e["timeout"] != nil {
+		t.Errorf("Claude Code's hub entry: %v", e)
+	}
+
+	// a longer call timeout behind the hub still wins
+	ok(t)(SaveServer("fs", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, CallTimeout: 300, Agents: []string{"claude", "codex", "pi-desktop"}}))
+	if e := entryOf(t, "pi-desktop", HubEntry); !isNumber(e["timeoutSeconds"], 300+hubCallMargin) {
+		t.Errorf("PI-Desktop's hub entry with a 300s server: %v", e["timeoutSeconds"])
+	}
+
+	// PI-Desktop's own on the hub's entry
+	p := filepath.Join(h, ".agents", "servers", HubEntry+".json")
+	m := readPIDesktopServer(t, p)
+	m["timeoutSeconds"] = 45
+	b, _ := json.MarshalIndent(m, "", "  ")
+	write(t, p, string(b))
+	ok(t)(SaveServer("fs", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, Agents: []string{"claude", "codex", "pi-desktop"}}))
+	if e := entryOf(t, "pi-desktop", HubEntry); !isNumber(e["timeoutSeconds"], 45) {
+		t.Errorf("the user's timeoutSeconds on PI-Desktop's hub entry became %v", e["timeoutSeconds"])
+	}
+}

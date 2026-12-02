@@ -553,6 +553,9 @@ var (
 // call timeout of its own.
 func HubCallWait() time.Duration { return hubCallWait }
 
+// HubListWait is how long the hub's tools/list waits for the servers.
+func HubListWait() time.Duration { return hubListWait }
+
 // hubWait is how long a call of a server whose own call timeout is d
 // waits: d, else hubCallWait.
 func hubWait(d time.Duration) time.Duration {

@@ -116,6 +116,19 @@ func (l *Library) hubServerFor(t *Target) *Server {
 	}
 	ss := l.hubServers(t.Agent.ID)
 	s.CallTimeout = hubEntryCall(ss)
+	// the hub's tools/list waits up to gateway.HubListWait for servers
+	// still starting, which agents' own bounds for the start are under:
+	// PI-Desktop gives tools/list 10s and Codex 30s, and either marks the
+	// whole hub failed when a server takes longer on the first list after
+	// magpie starts (connor_yang on Discord: PI-Desktop's magpie "failed"
+	// often). Agents with a key for it are given one past the hub's wait
+	s.StartupTimeout = hubEntryStart()
+	if t.MCP != nil {
+		if k, ok := t.MCP.callKey(); ok && k.start && s.CallTimeout == 0 {
+			// one key for the start and a call: past the call's wait too
+			s.CallTimeout = hubEntryOne()
+		}
+	}
 	// Pi connects to a server it doesn't wait for (the hub's, reached by
 	// codemode) while the first prompt is already written, so only a
 	// description gives that prompt its line of what the hub serves
@@ -152,6 +165,21 @@ func hubEntryCall(ss []*Server) int {
 		return 0
 	}
 	return most + hubCallMargin
+}
+
+// hubEntryStart is the startup timeout of the hub's entry, in seconds:
+// the hub's tools/list wait and hubCallMargin, so the agent is given the
+// tools the hub lists by then rather than reaching its own bound first.
+// It goes to the agents with a startup key of their own (startupKey).
+func hubEntryStart() int {
+	return int(gateway.HubListWait()/time.Second) + hubCallMargin
+}
+
+// hubEntryOne is the timeout of the hub's entry for an agent whose one
+// key bounds the start and a call alike (callKey.start): past both the
+// hub's tools/list wait and its call wait.
+func hubEntryOne() int {
+	return int(max(gateway.HubListWait(), gateway.HubCallWait())/time.Second) + hubCallMargin
 }
 
 // HubLink is the link that adds the hub to app, at this computer's
