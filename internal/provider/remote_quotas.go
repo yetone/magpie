@@ -599,10 +599,26 @@ func remoteBodyTagged(ctx context.Context, p Provider, method, path string, wait
 	return b, res.Header.Get("ETag"), err
 }
 
+// bodyCut is a remote's reply that was coming when its time ran out: the
+// remote answered, and its body didn't all arrive (#8502). Its text is
+// the time-out's own.
+type bodyCut struct{ error }
+
+func (e bodyCut) Unwrap() error { return e.error }
+
+// RemoteBodyCut is whether err is a remote magpie's reply cut off by its
+// time limit while its body was coming, which a slow link repeats each
+// time it is asked; a remote that never answered (asleep, unreachable)
+// is not.
+func RemoteBodyCut(err error) bool {
+	var c bodyCut
+	return errors.As(err, &c) && errors.Is(err, context.DeadlineExceeded)
+}
+
 func remoteBodyRead(ctx context.Context, p Provider, res *http.Response, max int64, noShare string) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(res.Body, max))
 	if err != nil && ctx.Err() != nil {
-		return nil, fmt.Errorf("%s %s: %w", errRemoteUnreachable, remoteName(p), ctx.Err())
+		return nil, fmt.Errorf("%s %s: %w", errRemoteUnreachable, remoteName(p), bodyCut{ctx.Err()})
 	}
 	var e struct {
 		Error struct {

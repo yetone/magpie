@@ -40,6 +40,67 @@ func init() {
 // whole by an older magpie is taken in only when it changed (borrowSeen).
 var borrowEvery = time.Minute
 
+// A large Library on a slow Remote magpie can time out before its body
+// arrives. Repeated whole-body reads then fill the remote's outbound
+// bandwidth without completing (#8502), so a reply cut off by its time
+// limit backs off per magpie. A remote that never answered (asleep,
+// offline) sent nothing and is read again each round, as before.
+const (
+	borrowRetryBase = 5 * time.Minute
+	borrowRetryMost = 24 * time.Hour
+)
+
+type borrowRetry struct {
+	failures int
+	next     time.Time
+}
+
+type borrowBackoff struct {
+	sync.Mutex
+	retries map[string]borrowRetry
+	now     func() time.Time
+}
+
+var borrowRetries = &borrowBackoff{
+	retries: map[string]borrowRetry{},
+	now:     time.Now,
+}
+
+func (b *borrowBackoff) paused(id string) time.Duration {
+	b.Lock()
+	defer b.Unlock()
+	retry := b.retries[id]
+	wait := retry.next.Sub(b.now())
+	if wait <= 0 {
+		return 0
+	}
+	return wait
+}
+
+func (b *borrowBackoff) failed(id string, err error) (time.Duration, bool) {
+	if !provider.RemoteBodyCut(err) {
+		return 0, false
+	}
+	b.Lock()
+	defer b.Unlock()
+	retry := b.retries[id]
+	retry.failures = min(retry.failures+1, 9)
+	wait := borrowRetryBase
+	steps := retry.failures - 1
+	for range steps {
+		wait = min(wait*6, borrowRetryMost)
+	}
+	retry.next = b.now().Add(wait)
+	b.retries[id] = retry
+	return wait, true
+}
+
+func (b *borrowBackoff) succeeded(id string) {
+	b.Lock()
+	delete(b.retries, id)
+	b.Unlock()
+}
+
 var lastBorrow struct {
 	sync.Mutex
 	at time.Time
@@ -271,6 +332,7 @@ func BorrowedOn() map[string]bool {
 // it and not changed since is taken out.
 func SetBorrow(id string, on bool) (*Result, error) {
 	setSeenBorrow(id, "")
+	borrowRetries.succeeded(id)
 	if on {
 		return change(func(l *Library) error {
 			if !slices.Contains(l.BorrowOn, id) {
@@ -550,6 +612,12 @@ func setBorrowNote(id, note string) {
 	borrowNotes.Unlock()
 }
 
+func clearBorrowRetryNote(id string) {
+	if strings.Contains(BorrowNote(id), "; next automatic retry in ") {
+		setBorrowNote(id, "")
+	}
+}
+
 // UseRemoteLibrary reads the Library of the Remote magpie id and keeps it
 // here (Borrow).
 func UseRemoteLibrary(ctx context.Context, id string) (*BorrowResult, error) {
@@ -563,6 +631,8 @@ func UseRemoteLibrary(ctx context.Context, id string) (*BorrowResult, error) {
 		setBorrowNote(id, err.Error())
 		return nil, err
 	}
+	borrowRetries.succeeded(id)
+	clearBorrowRetryNote(id)
 	if body == nil { // 304: still what was taken in last
 		return &BorrowResult{}, nil
 	}
@@ -601,10 +671,26 @@ func UseRemoteLibrary(ctx context.Context, id string) (*BorrowResult, error) {
 // on.
 func UseRemoteLibraries(ctx context.Context) {
 	for _, id := range slices.Sorted(maps.Keys(BorrowedOn())) {
-		cctx, cancel := context.WithTimeout(ctx, 2*provider.RemoteLibraryWait)
-		if _, err := UseRemoteLibrary(cctx, id); err != nil {
-			log.Printf("library: the Library of %s: %v", id, err)
-		}
-		cancel()
+		borrowRemoteIfDue(ctx, id)
 	}
 }
+
+func borrowRemoteIfDue(ctx context.Context, id string) {
+	if borrowRetries.paused(id) > 0 {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*provider.RemoteLibraryWait)
+	_, err := useRemoteLibrary(cctx, id)
+	cancel()
+	if err == nil {
+		borrowRetries.succeeded(id)
+		clearBorrowRetryNote(id)
+		return
+	}
+	log.Printf("library: the Library of %s: %v", id, err)
+	if wait, backedOff := borrowRetries.failed(id, err); backedOff {
+		setBorrowNote(id, fmt.Sprintf("%s; next automatic retry in %s", err, wait))
+	}
+}
+
+var useRemoteLibrary = UseRemoteLibrary
