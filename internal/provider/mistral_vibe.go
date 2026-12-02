@@ -63,16 +63,24 @@ func (p Provider) VibeAttributed(ctx context.Context, url string, body []byte) [
 	return withVibeSource(body)
 }
 
-// mistralVibeKey says whoami told key's kind as a Vibe key's ("chat").
-// A kind not known yet is asked of whoami when ask is set, once for every
+// mistralVibeKey says whoami told key's kind as a Vibe key's ("chat"),
+// asked as mistralKindOf asks it.
+func mistralVibeKey(ctx context.Context, key string, ask bool) bool {
+	return mistralKindOf(ctx, key, ask) == mistralChatKey
+}
+
+// mistralKindOf is the kind whoami told of key, "" while it is unknown. A
+// kind not known yet is asked of whoami when ask is set, once for every
 // request of the key that waits on it, for no longer than
 // mistralKindWait or ctx; a failed ask is unknown, not a kind, and isn't
 // asked again for mistralKindRetry.
-func mistralVibeKey(ctx context.Context, key string, ask bool) bool {
+func mistralKindOf(ctx context.Context, key string, ask bool) string {
 	h := sha256.Sum256([]byte(key))
-	known := func() bool {
-		k, ok := mistralKeyKinds.Load(h)
-		return ok && k.(string) == mistralChatKey
+	known := func() string {
+		if k, ok := mistralKeyKinds.Load(h); ok {
+			return k.(string)
+		}
+		return ""
 	}
 	if _, ok := mistralKeyKinds.Load(h); ok || !ask {
 		return known()
@@ -80,7 +88,7 @@ func mistralVibeKey(ctx context.Context, key string, ask bool) bool {
 	mistralAsking.Lock()
 	if t, ok := mistralAsking.failed[h]; ok && time.Since(t) < mistralKindRetry {
 		mistralAsking.Unlock()
-		return false
+		return ""
 	}
 	ch, ok := mistralAsking.out[h]
 	if !ok {

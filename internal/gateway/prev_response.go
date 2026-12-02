@@ -273,8 +273,10 @@ func prevVendorKeeps(p provider.Provider) bool {
 // names the response it was sent after (prevEchoed), as OpenAI's does;
 // one that doesn't, or turns the field away (prevRefused), is sent each
 // turn whole for prevDeltaLapse.
+// Mistral's is none: its responses are not stored, as its docs say
+// (provider.MistralResponses), so its turns are sent whole from the first.
 func prevRelay(p provider.Provider) bool {
-	return p.Account == nil && p.PluginProvider() == "" && !p.IsRemoteMagpie() && !prevVendorKeeps(p)
+	return p.Account == nil && p.PluginProvider() == "" && !p.IsRemoteMagpie() && !prevVendorKeeps(p) && !p.MistralResponses()
 }
 
 // prevDeltaLapse is how long a relay that answered a delta not as one is

@@ -84,9 +84,10 @@ func openAIHost(host string) bool {
 
 // TakesSocket says p can have its turns go over the Responses WebSocket
 // (Socket): a provider of a key with a Responses URL. A signed-in account
-// or a plugin's provider has its own way there.
+// or a plugin's provider has its own way there, and Mistral's Responses
+// API has no socket (MistralResponses).
 func (p Provider) TakesSocket() bool {
-	return p.Account == nil && p.Responses != "" && !p.IsVertex()
+	return p.Account == nil && p.Responses != "" && !p.IsVertex() && !p.MistralResponses()
 }
 
 type socketKey struct{}

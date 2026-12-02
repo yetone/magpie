@@ -423,6 +423,20 @@ with none lists none, and no Jev is made up for it. An oMLX, MLX-Serve or
 Ollama provider saved before the preset had a decision base gets its chat
 base as one.
 
+The `mistral` preset has Mistral's Responses API (`/v1/responses`) beside
+its Chat Completions at the same base, and a Mistral provider saved before
+it had one gets it on load where its Chat is Mistral's own
+(`mistralResponsesFilled` in `normalize`); one pointed at another address
+keeps what it has. `Base(Responses)` gives it only to a key whoami has told
+as a Studio key's (`api`): a Vibe key's, whose Chat requests carry
+`call_source` (`VibeAttributed`) and which nothing says Mistral's
+Responses API serves, and one not placed yet ask Chat for every request,
+probe and list, as before (`mistralResponsesHeld` in
+[`mistral_responses.go`](../../internal/provider/mistral_responses.go)).
+Mistral's has no Responses WebSocket (`TakesSocket`, so its editor has no row) and carries no
+Codex compaction (`CarriesCompaction`). `TestMistralResponsesFilled`,
+`TestMistralResponsesBase`.
+
 Vercel AI Gateway's `vercel` preset serves decisions on the chat key at
 `/v1/decisions`, using the OpenAI Decisions wire format (`ViaOpenAI`).
 Its `/v1/models` entries marked `evaluation`, including `typesafe-ai/jev`

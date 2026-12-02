@@ -6,7 +6,11 @@
 // another magpie (remote); there it opens ticked, saves off unticked and
 // "" ticked again. app.js imports this when it draws the editor, so it
 // weighs nothing on the core; show is handed the row's showSocket.
-window.socketRow = function ({ p, draft, at, socketable, addressOf, remote, show }) {
+// Vertex's and Mistral's Responses APIs have no socket (provider.TakesSocket),
+// so their editors have no row and save none, saved or picked from the
+// preset (pr): it returns socketable narrowed so, for app.js's save.
+window.socketRow = function ({ p, pr, draft, at, socketable: can, addressOf, remote, show }) {
+  const socketable = () => !["google-vertex", "mistral"].includes(p?.preset || pr?.id) && can();
   const def = () => !remote() && /^\s*https:\/\/[^\s/?#]/i.test(addressOf("responses"));
   const [stk, scb] = tick(t("Send Responses turns over WebSocket"), draft.socket ? draft.socket !== "off" : def());
   stk.classList.add("socket-tick");
@@ -17,4 +21,5 @@ window.socketRow = function ({ p, draft, at, socketable, addressOf, remote, show
     for (const e of srow) e.style.display = socketable() ? "" : "none";
     if (!draft.socket) scb.checked = def();
   });
+  return socketable;
 };

@@ -27,6 +27,8 @@ const remote = { ...base, id: "office", name: "Office Magpie", preset: "remote-m
 const kept = { ...base, id: "kept", name: "Kept Hub", responses: "https://kept.example/v1", takesSocket: true, socket: "on" };
 const oai = { ...base, id: "oai", name: "OpenAI Key", responses: "https://api.openai.com/v1", takesSocket: true, socket: "" };
 const chat = { ...base, id: "chat", name: "Chat Hub", chat: "https://chat.example/v1", takesSocket: false };
+// Mistral's Responses API has no socket (provider.TakesSocket)
+const mistral = { ...base, id: "mistral", name: "Mistral", preset: "mistral", chat: "https://api.mistral.ai/v1", responses: "https://api.mistral.ai/v1", takesSocket: false, socket: "" };
 const codex = {
   id: "codex", name: "Codex", icon: "codex-color", chat: "", responses: "", anthropic: "", catalog: "",
   models: [{ id: "gpt-6", name: "GPT-6", on: true }], agents: [], fallback: [], headers: {}, keyList: [],
@@ -35,7 +37,7 @@ const codex = {
 };
 
 function serve(lang, posts) {
-  const providers = { providers: [relay, secure, remote, kept, oai, chat, codex], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const providers = { providers: [relay, secure, remote, kept, oai, chat, mistral, codex], presets: [], excluded: [], gateway: { running: true, window: true } };
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -175,11 +177,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
 
-      test(`${engine} ${lang} ${width}: a provider without a Responses URL and a sign-in have no row, nor send one`, async (t) => {
+      test(`${engine} ${lang} ${width}: a provider without a Responses URL, Mistral's and a sign-in have no row, nor send one`, async (t) => {
         {
           const { page, errors, posts, w } = await open(t, "Chat Hub");
           await unfold(page);
           assert.equal(await row(page, w).isVisible(), false);
+          const saved = await save(page, posts, w);
+          assert.equal("socket" in saved.body, false, `sent: ${JSON.stringify(saved.body)}`);
+          assert.deepEqual(errors, []);
+        }
+        {
+          const { page, errors, posts, w } = await open(t, "Mistral");
+          await unfold(page);
+          assert.equal(await row(page, w).isVisible(), false, "Mistral's Responses API has no socket");
           const saved = await save(page, posts, w);
           assert.equal("socket" in saved.body, false, `sent: ${JSON.stringify(saved.body)}`);
           assert.deepEqual(errors, []);

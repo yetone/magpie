@@ -6860,6 +6860,16 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		r, model = r.WithContext(p.Via(provider.WithModel(ctx, p.ID, m))), m
 		noteMember(w, r, p, model)
 	}
+	// Mistral's Responses API, for a Studio key alone: the key's kind is
+	// asked of whoami for a Responses request, as a Chat one asks it, and
+	// a request with more images than Mistral takes goes on Chat, where
+	// the oldest are left out (mistral_responses.go)
+	if from == provider.Responses && p.MistralResponses() {
+		p.MistralKindAsked(r.Context())
+		if mistralImagesOver(body) {
+			p.Responses = ""
+		}
+	}
 	// a backend that only streams gets a non-streaming request translated
 	// (the provider is always streamed on that path) rather than relayed,
 	// except a plugin's on Responses, which is relayed streamed and given
@@ -6969,6 +6979,11 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		// nothing tells magpie what to learn from. They go as functions
 		// from the first ask.
 		grok := p.Account != nil && p.Account.Agent == "copilot" && grokModel(model)
+		// Mistral's, which takes functions alone, by its schema: any other
+		// tool goes the same way (mistral_responses.go)
+		if p.MistralResponses() {
+			return mistralToolsOff(body)
+		}
 		if !grok && s.fits(p.ID, customToolRefused(model), from) {
 			return false
 		}
@@ -6980,8 +6995,10 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	// and input items a model turned away before (input_kinds.go: a
 	// subagent's agent_message to a server that knows OpenAI's first
 	// items alone)
+	// Mistral's takes those first items alone from the first ask
+	// (mistral_responses.go)
 	itemsOff := func() bool {
-		return from == provider.Responses && !inCompaction(r.Context()) && !s.fits(p.ID, inputKindsRefused(model), from) && hasOtherItem(body)
+		return from == provider.Responses && !inCompaction(r.Context()) && (p.MistralResponses() || !s.fits(p.ID, inputKindsRefused(model), from)) && hasOtherItem(body)
 	}
 	if relay && !keep && itemsOff() {
 		relay, ownAPI = false, true
@@ -7856,13 +7873,16 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// the name it goes out as, for ${modelProvider} and ${modelName} in
 	// the user's headers (modelparts.go)
 	r = r.WithContext(provider.WithSentName(r.Context(), p.ID, upstream))
-	if proto == provider.Chat {
+	if proto == provider.Chat || proto == provider.Responses {
 		body = withMistralCacheKey(p, r.Header, body)
 	}
 	if proto == provider.Responses {
 		// Claude's blocks magpie gave a Responses client go back to Claude
 		// alone; to this API the item is its summary, as before
 		body = withoutClaudeSeals(body)
+		// and Mistral's takes only the values its schema has room for
+		// (mistral_responses.go)
+		body = mistralResponsesFit(p, body)
 	}
 	// a Messages client that asked for one body, of a remote magpie:
 	// asked streamed, so a proxy in front of it (a Cloudflare Tunnel's 524
@@ -10456,7 +10476,7 @@ func mistralAffinity(p provider.Provider, in http.Header, session string) string
 	return hex.EncodeToString(sum[:16])
 }
 
-// withMistralCacheKey gives a Chat body bound for Mistral the
+// withMistralCacheKey gives a Chat or Responses body bound for Mistral the
 // prompt_cache_key Mistral routes a conversation by to where its prompt is
 // cached (daoche_wuzui on X: poor cache hits). The key is a hash of the
 // session or conversation, never the id itself, and a key the client sent,
@@ -11483,7 +11503,13 @@ func buildFor(p provider.Provider, proto provider.Protocol, r *Request, model st
 		c.signer = p.ID
 		r = &c
 	}
-	return build(proto, r, model, buildHost(p), p.RejectsTemperature(model))
+	out, err := build(proto, r, model, buildHost(p), p.RejectsTemperature(model))
+	if err == nil && proto == provider.Responses {
+		// Mistral's takes only the values its schema has room for
+		// (mistral_responses.go)
+		out = mistralResponsesFit(p, out)
+	}
+	return out, err
 }
 
 func build(proto provider.Protocol, r *Request, model, host string, rejectTemp bool) ([]byte, error) {

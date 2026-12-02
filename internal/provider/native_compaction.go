@@ -17,7 +17,8 @@ func (p Provider) CarriesCompaction() bool {
 	if p.Account != nil {
 		return !p.IsPlugin() && (p.Account.Agent == "codex" || p.Account.Agent == "copilot") && p.Base(Responses) != ""
 	}
-	return p.Base(Responses) != ""
+	// Mistral's Responses API takes no compaction item (mistral_responses.go)
+	return p.Base(Responses) != "" && !p.MistralResponses()
 }
 
 // CompactsOn says whether a Codex compaction for model at p goes to it as
