@@ -26,8 +26,8 @@ func TestSentAndBackInMemory(t *testing.T) {
 	if got, ok := SentOf(first.Key); !ok || got != body {
 		t.Fatalf("SentOf: %q %v", got, ok)
 	}
-	Restored(first.Key, map[string]int{p: 2})
-	Restored(first.Key, map[string]int{p: 1})
+	Restored(first.Key, map[string]int{p: 2}, 0)
+	Restored(first.Key, map[string]int{p: 1}, 0)
 	got, ok := Get(first.Key)
 	if !ok || got.Back[p] != 3 || got.Took != 812 || got.Sent != "" {
 		t.Fatalf("Get: %+v", got)
@@ -95,7 +95,7 @@ func TestSentAndBackInMemory(t *testing.T) {
 		t.Fatal("a body within sentBudget dropped")
 	}
 	// a key nobody has
-	Restored(12345, map[string]int{p: 1})
+	Restored(12345, map[string]int{p: 1}, 0)
 	if _, ok := SentOf(12345); ok {
 		t.Fatal("SentOf an unknown key")
 	}

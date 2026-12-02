@@ -1801,13 +1801,17 @@ var (
 // braces, or changes the case. Any of those is put back too when what is
 // left names a placeholder this magpie made: its kind and the 8 of its
 // hash, which no other text has by chance (shensmart on Discord).
-func Restore(s string, escaped bool) string { return restore(s, escaped, nil) }
+func Restore(s string, escaped bool) string { return restore(s, escaped, nil, nil) }
 
 // restore is Restore, counting in put, when it isn't nil, each
-// placeholder it put a value back for.
-func restore(s string, escaped bool, put map[string]int) string {
+// placeholder it put a value back for, and in unresolved each placeholder
+// it no longer has a value for.
+func restore(s string, escaped bool, put map[string]int, unresolved *int) string {
 	mu.RLock()
 	defer mu.RUnlock()
+	if unresolved != nil {
+		*unresolved += unresolvedIn(s)
+	}
 	if len(values) == 0 {
 		return s
 	}
@@ -1855,6 +1859,22 @@ func restore(s string, escaped bool, put map[string]int) string {
 	}
 	b.WriteString(s[last:])
 	return b.String()
+}
+
+// unresolvedIn counts placeholders in s that values has no value for.
+// A canonical placeholder is enough to know magpie made one: its kind and
+// eight-letter hash are not ordinary text (canonical).
+func unresolvedIn(s string) int {
+	if !strings.Contains(s, "{{") || !strings.Contains(s, "_") {
+		return 0
+	}
+	n := 0
+	for _, p := range placeholderRe.FindAllString(s, -1) {
+		if _, ok := values[p]; !ok {
+			n++
+		}
+	}
+	return n
 }
 
 // canonical is the placeholder Mask wrote for body, whatever its case.

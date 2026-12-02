@@ -19,12 +19,13 @@ import (
 // places of the answer had each value put back: the 脱敏 page reads them.
 func TestMaskedRecordKeepsSentAndBack(t *testing.T) {
 	const key = "sk-proj-abcdEFGH1234ijklMNOP5678qrst"
+	const forgotten = "{{API_KEY_zzzz2222}}"
 	ph := regexp.MustCompile(`\{\{API_KEY_[0-9a-z]{8}\}\}`)
 	var got []byte
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got, _ = io.ReadAll(r.Body)
 		p := ph.FindString(string(got))
-		b, _ := json.Marshal(p + " and " + p)
+		b, _ := json.Marshal(p + " then " + forgotten + " and " + p)
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"id":"c1","model":"m1","choices":[{"index":0,"message":{"role":"assistant","content":`+string(b)+`},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
 	}))
@@ -37,11 +38,14 @@ func TestMaskedRecordKeepsSentAndBack(t *testing.T) {
 	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
 		t.Fatal(err)
 	}
+	// the day's counts hold what the package's other tests masked too, so
+	// this request's share is what it added
+	before := maskrec.Sum(1)
 	s := New()
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"fake/m1","messages":[{"role":"user","content":"key `+key+`"}]}`)))
 	p := ph.FindString(string(got))
-	if rec.Code != 200 || p == "" || strings.Count(rec.Body.String(), key) != 2 {
+	if rec.Code != 200 || p == "" || strings.Count(rec.Body.String(), key) != 2 || !strings.Contains(rec.Body.String(), forgotten) {
 		t.Fatalf("%d, sent %s, answered %s", rec.Code, got, rec.Body)
 	}
 	rs, _ := maskrec.List(0, 1, maskrec.Filter{})
@@ -51,6 +55,9 @@ func TestMaskedRecordKeepsSentAndBack(t *testing.T) {
 	r, ok := maskrec.Get(rs[0].Key)
 	if !ok || r.Back[p] != 2 || r.Took <= 0 {
 		t.Fatalf("record: %+v", r)
+	}
+	if sum := maskrec.Sum(1); sum.PutBack-before.PutBack != 2 || sum.NotPutBack-before.NotPutBack != 1 {
+		t.Fatalf("summary: %+v, before this request %+v", sum, before)
 	}
 	sent, ok := maskrec.SentOf(r.Key)
 	if !ok || !strings.Contains(sent, p) || strings.Contains(sent, key) {

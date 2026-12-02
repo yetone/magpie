@@ -37,7 +37,7 @@ function summary(days) {
   const per = [0, 3, 0, 7, 5, 12, 15];
   return {
     days: Array.from({ length: days }, (_, i) => { const n = per[(i + 7 - days % 7) % 7]; return { day: day(days - 1 - i), requests: n ? 2 : 0, n, distinct: n ? 1 : 0 }; }),
-    requests: 9, n: 42, distinct: 11, blocked: 1, hours: [],
+    requests: 9, n: 42, distinct: 11, blocked: 1, putBack: 4, notPutBack: 2, hours: [],
     kinds: [{ name: "API_KEY", n: 20, distinct: 3 }, { name: "EMAIL", n: 12, distinct: 4 }, { name: "PERSON", n: 10, distinct: 4 }],
     by: { rule: 7, model: 4 },
     agents: [{ name: "claude", n: 30, distinct: 8 }, { name: "codex", n: 12, distinct: 3 }],
@@ -102,7 +102,7 @@ function serve(lang, sum, asked, opts = {}) {
     }
     if (url.pathname === "/api/masking/summary") {
       const s = sum(+url.searchParams.get("days"));
-      return json(cleared ? { ...s, days: s.days.map((d) => ({ ...d, requests: 0, n: 0, distinct: 0 })), requests: 0, n: 0, distinct: 0, blocked: 0, kinds: [], by: {}, agents: [], providers: [], values: [], checked: [] } : s);
+      return json(cleared ? { ...s, days: s.days.map((d) => ({ ...d, requests: 0, n: 0, distinct: 0 })), requests: 0, n: 0, distinct: 0, blocked: 0, putBack: 0, notPutBack: 0, kinds: [], by: {}, agents: [], providers: [], values: [], checked: [] } : s);
     }
     if (url.pathname === "/api/masking/records") {
       asked.push(url.search);
@@ -160,7 +160,7 @@ async function until(ok, ms = 8000) {
 const shot = (page, name) => process.env.MASK_SHOTS && page.screenshot({ path: path.join(process.env.MASK_SHOTS, name + ".png"), fullPage: true });
 
 // English that a translated page must not show
-const english = ["Kept from vendors", "By request", "By value", "masked these on this computer", "Different values", "values masked", "Held back",
+const english = ["Kept from vendors", "By request", "By value", "masked these on this computer", "Different values", "values masked", "Held back", "Put back", "Not put back",
   "Request content", "How it was masked", "What happened", "Side by side", "Only the parts masking changed", "parts unchanged", "Found by", "In the answer",
   "This request was not sent", "Mask it instead", "See the rules", "Nothing to put back", "no longer in memory", "never on disk", "Masked most", "Local model"];
 const untranslated = async (page, lang) => {
@@ -224,6 +224,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const card = page.locator("#maskCard"), list = page.locator("#maskList");
         await card.locator(".msk-num").waitFor();
         assert.equal(await card.locator(".msk-num").textContent(), "42");
+        assert.deepEqual(await card.locator(".msk-stats b").allTextContents(), ["11", "9", "1", "4", "2"], "masking and reply counts");
         assert.equal(await card.locator(".msk-days .msk-day").count(), 7, "a bar a day");
         assert.equal(await card.locator(".msk-days .msk-day.zero").count(), 2, "a day with nothing, a dot");
         assert.deepEqual(await card.locator(".mo-col.agent .nm").allTextContents(), ["Claude Code", "Codex"]);

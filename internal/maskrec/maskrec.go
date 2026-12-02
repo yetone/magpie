@@ -378,13 +378,17 @@ func withSnips(r Record) Record {
 }
 
 // Restored tells the record of key what its answer put back: by
-// placeholder, the places. Memory only, as the snips are.
-func Restored(key int64, put map[string]int) {
-	if key == 0 || len(put) == 0 {
+// placeholder, the places, and how many placeholders had no value left to
+// put back. The map stays in memory with the snips; the two totals are
+// added to the day's checked counts, which keep them for the summary.
+func Restored(key int64, put map[string]int, notPut int) {
+	if key == 0 || len(put) == 0 && notPut == 0 {
 		return
 	}
 	store.mu.Lock()
-	defer store.mu.Unlock()
+	var agent string
+	var when time.Time
+	total := 0
 	if i := at(key); i >= 0 {
 		back := map[string]int{}
 		for p, n := range store.snips[i].Back {
@@ -392,8 +396,17 @@ func Restored(key int64, put map[string]int) {
 		}
 		for p, n := range put {
 			back[p] += n
+			total += n
 		}
 		store.snips[i].Back = back
+		agent, when = store.snips[i].Agent, store.snips[i].Time
+	}
+	store.mu.Unlock()
+	if !when.IsZero() {
+		countDay(when.Local().Format(dayForm), agent, func(c *tally) {
+			c.PutBack += total
+			c.NotPutBack += notPut
+		})
 	}
 }
 

@@ -117,7 +117,11 @@ func toldBack(rw http.ResponseWriter, done func(), h *maskHits) func() {
 	h.key = key
 	return func() {
 		done()
-		maskrec.Restored(*key, c.Put())
+		missed := 0
+		if c, ok := rw.(interface{ Unresolved() int }); ok {
+			missed = c.Unresolved()
+		}
+		maskrec.Restored(*key, c.Put(), missed)
 	}
 }
 

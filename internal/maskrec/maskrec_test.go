@@ -113,6 +113,30 @@ func TestSum(t *testing.T) {
 	}
 }
 
+// A reply's put-back and unresolved counts are numbers on the request,
+// summed over its days and kept on disk, so the 7/30-day page reports
+// them after a restart too (#8214).
+func TestRestoredCountsSurviveRestart(t *testing.T) {
+	now := time.Date(2026, 11, 30, 18, 0, 0, 0, time.Local)
+	sandbox(t, now)
+	resetChecked()
+	t.Cleanup(resetChecked)
+	const p = "{{API_KEY_aaaa2222}}"
+	rec, done := Hold(Record{Time: now, N: 1, Values: []Value{{Placeholder: p, Kind: "API_KEY", By: "rule", Len: 16}}})
+	done("openai", "m1")
+	Restored(rec.Key, map[string]int{p: 2}, 3)
+	if sum := Sum(7); sum.PutBack != 2 || sum.NotPutBack != 3 {
+		t.Fatalf("before restart: %d put back, %d not put back", sum.PutBack, sum.NotPutBack)
+	}
+
+	store.mu.Lock()
+	store.snips, store.days = nil, nil // after a restart: what disk has
+	store.mu.Unlock()
+	if sum := Sum(7); sum.PutBack != 2 || sum.NotPutBack != 3 {
+		t.Fatalf("after restart: %d put back, %d not put back", sum.PutBack, sum.NotPutBack)
+	}
+}
+
 // Days older than keepDays go.
 func TestPrune(t *testing.T) {
 	now := time.Date(2026, 10, 20, 15, 0, 0, 0, time.Local)

@@ -21,6 +21,8 @@ import (
 // A day's counts are a file of their own beside its records,
 // checked-<day>.json, written over whole (temp and rename) at most every
 // checkedEvery while turns come in, kept and cleared as the records are.
+// Restored adds two reply counts to it: places put back, and placeholders
+// it no longer had a value for.
 
 // checkedEvery is how long a count waits in memory before its day's file
 // is written again.
@@ -46,6 +48,9 @@ type tally struct {
 	Masked int `json:"masked,omitempty"`
 	Whole  int `json:"whole,omitempty"`
 	Rules  int `json:"rules,omitempty"`
+	// PutBack and NotPutBack are places in an answer, told by Restored.
+	PutBack    int `json:"putBack,omitempty"`
+	NotPutBack int `json:"notPutBack,omitempty"`
 }
 
 var checked struct {
@@ -87,16 +92,21 @@ func RulesAlone(agent string) {
 // count adds to agent's counts for today what add does, and has the
 // day's file written.
 func count(agent string, add func(*tally)) {
+	countDay(clock().Local().Format(dayForm), agent, add)
+}
+
+// countDay adds to agent's counts for day what add does, and has the day's
+// file written.
+func countDay(day, agent string, add func(*tally)) {
 	if agent == "" {
 		agent = "other"
 	}
-	d := clock().Local().Format(dayForm)
 	checked.mu.Lock()
 	defer checked.mu.Unlock()
-	c := checkedDay(d)[agent]
+	c := checkedDay(day)[agent]
 	if c == nil {
 		c = &tally{}
-		checked.days[d][agent] = c
+		checked.days[day][agent] = c
 	}
 	add(c)
 	if inTest() {
@@ -105,10 +115,24 @@ func count(agent string, add func(*tally)) {
 	if checked.dirty == nil {
 		checked.dirty = map[string]bool{}
 	}
-	checked.dirty[d] = true
+	checked.dirty[day] = true
 	if checked.timer == nil {
 		checked.timer = time.AfterFunc(checkedEvery, flushChecked)
 	}
+}
+
+// restoredOver is the places answers put back, and the placeholders they
+// could not, over days.
+func restoredOver(days []string) (putBack, notPutBack int) {
+	checked.mu.Lock()
+	defer checked.mu.Unlock()
+	for _, d := range days {
+		for _, c := range checkedDay(d) {
+			putBack += c.PutBack
+			notPutBack += c.NotPutBack
+		}
+	}
+	return putBack, notPutBack
 }
 
 // checkedDay is day d's counts, read from its file the first time;
