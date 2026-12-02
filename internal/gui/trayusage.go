@@ -408,7 +408,9 @@ func trayUsageCards(ctx context.Context, lang string, ids []string) []provider.S
 	}
 	var cards []provider.SubscriptionQuota
 	if slices.ContainsFunc(ids, func(id string) bool { return !strings.HasPrefix(id, trayTotal) }) {
-		cards = slices.Clip(provider.Quotas(ctx)) // appended to below: never into the cache's array
+		// less the windows of models the account doesn't serve, as the
+		// Overview leaves them out (Axel Burks on Discord)
+		cards = slices.Clip(provider.ModelsShown(provider.Quotas(ctx))) // appended to below: never into the cache's array
 	}
 	var currency string
 	var rate float64

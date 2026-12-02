@@ -1577,7 +1577,7 @@ function redrawSpendCards() {
 // the hidden left out
 function overviewCards(list) {
   const hid = hiddenCards();
-  list = sharedBalances(list);
+  list = sharedBalances(list.filter((q) => !modelsAllOff(q)));
   list = hid.size ? list.filter((q) => !hid.has(cardHideKey(q)) || cardPeeked(q)) : list;
   return list.map(withoutHiddenRows);
 }
@@ -1657,6 +1657,7 @@ const windowGroup = (w) => w.pool || w.family || w.name;
 const windowHideKey = (q, g) => q.provider + "|" + g;
 const hiddenRows = () => new Set(state.settings?.usageWindowsHidden || []);
 function withoutHiddenRows(q) {
+  q = withoutModelsOff(q);
   const hid = hiddenRows();
   if (!hid.size || q.error || !q.windows?.length) return q;
   const gone = (w) => hid.has(windowHideKey(q, windowGroup(w)));
@@ -1667,12 +1668,27 @@ function withoutHiddenRows(q) {
   const pools = [q.daily, ...(q.moreDaily || [])].filter((d) => d && !q.windows.some((w) => w.name === d.window && gone(w)));
   return { ...q, windows: ws, daily: pools[0], moreDaily: pools.slice(1) };
 }
+// withoutModelsOff: q less the windows that count only models its account
+// was set not to serve (modelsOff, provider.WithModelsOff; Axel Burks on
+// Discord), on the Overview and in the tray panel alone. Unlike a row the
+// user hid, these go even when none is left, and a card left with no row
+// and no balance goes with them (modelsAllOff): the account serves none of
+// what they count.
+const modelsAllOff = (q) => !q.error && !q.balance && q.windows?.length > 0 && q.windows.every((w) => w.modelsOff);
+function withoutModelsOff(q) {
+  if (!q.windows?.some((w) => w.modelsOff)) return q;
+  const ws = q.windows.filter((w) => !w.modelsOff);
+  // a window's credits a day go with it, as with a row hidden
+  const pools = [q.daily, ...(q.moreDaily || [])].filter((d) => d && (ws.some((w) => w.name === d.window) || !q.windows.some((w) => w.name === d.window)));
+  return { ...q, windows: ws, daily: pools[0], moreDaily: pools.slice(1) };
+}
 // hiddenRowList: the rows the Overview leaves out, one a provider and group,
 // those of a card with every row named showing again excepted
 function hiddenRowList() {
   const hid = hiddenRows(), out = [], seen = new Set();
   if (!hid.size) return out;
-  for (const q of quotas || []) {
+  for (const raw of quotas || []) {
+    const q = withoutModelsOff(raw);
     if (q.error || !q.windows?.length) continue;
     const gone = q.windows.filter((w) => hid.has(windowHideKey(q, windowGroup(w))));
     if (gone.length === q.windows.length) continue;
@@ -6109,7 +6125,7 @@ if (mode === "window" && params.get("view") === "usage") {
 // window.
 function panelPageCut(list, peek = () => false, hidden = new Set()) {
   const hid = hiddenCards();
-  list = sharedBalances(list || []).filter((q) => q.balance || q.error || q.windows?.length);
+  list = sharedBalances((list || []).filter((q) => !modelsAllOff(q))).filter((q) => q.balance || q.error || q.windows?.length);
   const gone = (p) => list.every((q) => q.provider !== p || cardHideKeys(q).every((k) => hid.has(k)));
   const kept = list.filter((q) => !hid.has(cardHideKey(q)) || peek(q));
   const cards = byUsageOrder(keyCards(kept)).map(withoutHiddenRows);

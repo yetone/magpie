@@ -68,6 +68,7 @@ func TestQuotaSpanCarriesEveryWindowField(t *testing.T) {
 		"trayKind":  "the GUI's menu bar picker (gui.withTrayKinds)",
 		"trayExtra": "the GUI's menu bar picker (gui.withTrayKinds)",
 		"heldBy":    "the GUI's all-accounts sum (WithHeldWindows)",
+		"modelsOff": "the GUI's Overview and menu bar, by this magpie's account lists (WithModelsOff)",
 		"alertAt":   "the usage alert's own share (dueAlerts)",
 	}
 	names := func(t reflect.Type) map[string]bool {
