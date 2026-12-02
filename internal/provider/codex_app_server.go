@@ -74,6 +74,23 @@ var CodexAppRoute func() (route string, out, known bool)
 // app-servers from before are restarted for it once, as for a Connect.
 var CodexAppDesk func() time.Time
 
+// CodexAppDeskList is set by the agent package: the models magpie's list
+// for the Codex app names now, "" while that isn't known. An app-server
+// started on the list it names now is not ended for a later naming of the
+// same list (plugins#1884).
+var CodexAppDeskList func() string
+
+// codexAppDeskGap is how long after magpie ended the Codex app's
+// app-server for a list named (CodexAppDesk) another naming waits to end
+// it again. A list that kept changing, as a provider's models went and
+// came back, ended the app's app-server ten times in 24 minutes with the
+// app idle (AlanWu-lab, plugins#1884); the app is ended at most once a
+// gap for it now, and the list it is left on is the newest.
+var codexAppDeskGap = 30 * time.Minute
+
+// codexAppDeskWhy is what the log line says of an end for a list named.
+const codexAppDeskWhy = "magpie's model list was named for the Codex app after its app-server started"
+
 // CodexBeforeAppEnd is set by the agent package: it is called with Codex's
 // home just before the app's app-server is ended for a change of where
 // Codex goes, to put the chats the app has open onto the provider Codex is
@@ -318,6 +335,12 @@ var codexApp struct {
 	spent bool
 	// desk: magpie's list named for the app as last handled (CodexAppDesk)
 	desk time.Time
+	// deskEnded: when magpie last ended the app's app-servers for a list
+	// named, and deskRead the models that list named (CodexAppDeskList),
+	// read by the app-servers started since; deskNext the models of the
+	// naming the app-servers in stale are to be ended for
+	deskEnded          time.Time
+	deskRead, deskNext string
 	// ended: the app-servers ended and no new one seen since, and by when
 	// one has to start (codexAppBackWait after the last end)
 	ended  map[int]bool
@@ -580,7 +603,7 @@ func codexAppStep(ctx context.Context, now time.Time, busy func() (int, time.Tim
 	} else {
 		checkCodexAppBack(ctx, now, home)
 	}
-	if !changed && !codexAppDeskStep(ctx, out || wasOut, home) {
+	if !changed && !codexAppDeskStep(ctx, now, out || wasOut, home) {
 		return nil
 	}
 	if changed {
@@ -731,6 +754,9 @@ func codexAppStep(ctx context.Context, now time.Time, busy func() (int, time.Tim
 		c.ended[p], c.backBy, c.endedAt = true, now.Add(codexAppBackWait), now
 	}
 	if len(ended) > 0 {
+		if c.why == codexAppDeskWhy {
+			c.deskEnded, c.deskRead = now, c.deskNext
+		}
 		log.Printf("codex: ended the Codex app's app-server %v for the app to start another: %s", ended, c.why)
 		watchCodexAppCrashLocked(now)
 		c.crashSpent = c.crashSpent || spent
@@ -746,7 +772,12 @@ func codexAppStep(ctx context.Context, now time.Time, busy func() (int, time.Tim
 // again as it ends and the app is left on the takeover's app-server
 // (c.back) as the reset leaves it (#4550): that naming is noted and
 // nothing ended for it. A start that can't be read is not counted.
-func codexAppDeskStep(ctx context.Context, takeover bool, home string) bool {
+//
+// Within codexAppDeskGap of an end for a naming, a new naming waits, and
+// is taken up after; and app-servers that started since that end are
+// left when the list names the models it named then: they read it
+// (plugins#1884).
+func codexAppDeskStep(ctx context.Context, now time.Time, takeover bool, home string) bool {
 	if CodexAppDesk == nil {
 		return true
 	}
@@ -757,9 +788,15 @@ func codexAppDeskStep(ctx context.Context, takeover bool, home string) bool {
 	if fresh && (takeover || c.back != nil) {
 		c.desk, fresh = at, false
 	}
+	held := fresh && !c.deskEnded.IsZero() && now.Sub(c.deskEnded) < codexAppDeskGap
+	ended, read := c.deskEnded, c.deskRead
 	c.Unlock()
-	if !fresh {
+	if !fresh || held {
 		return true
+	}
+	list := ""
+	if CodexAppDeskList != nil {
+		list = CodexAppDeskList()
 	}
 	lctx, cancel := context.WithTimeout(ctx, codexAppListWait)
 	pids, err := codexAppServersOn(lctx, home)
@@ -771,9 +808,16 @@ func codexAppDeskStep(ctx context.Context, takeover bool, home string) bool {
 	}
 	var before []int
 	for _, p := range pids {
-		if t, err := codexServerStart(p); err == nil && !t.IsZero() && t.Before(at) {
-			before = append(before, p)
+		t, err := codexServerStart(p)
+		if err != nil || t.IsZero() || !t.Before(at) {
+			continue
 		}
+		// started after the last end for a naming, on the list named
+		// then, which this naming names again
+		if list != "" && list == read && !t.Before(ended) {
+			continue
+		}
+		before = append(before, p)
 	}
 	c.Lock()
 	defer c.Unlock()
@@ -781,7 +825,7 @@ func codexAppDeskStep(ctx context.Context, takeover bool, home string) bool {
 	if len(before) == 0 {
 		return true
 	}
-	c.why = "magpie's model list was named for the Codex app after its app-server started"
+	c.why, c.deskNext = codexAppDeskWhy, list
 	if c.stale == nil {
 		c.stale = map[int]int{}
 	}

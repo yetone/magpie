@@ -2179,6 +2179,16 @@ func codexIn(at place) *Agent {
 			}
 			return time.Unix(0, n)
 		},
+		DeskList: func() string {
+			if !deskCatalog(get("model_catalog_json")) {
+				return ""
+			}
+			b, err := edit.Read(deskPath)
+			if err != nil {
+				return ""
+			}
+			return deskSlugs(b)
+		},
 		HoldMatters: func() bool {
 			return stashShared()[at.key("codex.login")] == "" && chatGPT() &&
 				(viaBase() || asProvider() && stashShared()[at.key("codex.out")] == "1")

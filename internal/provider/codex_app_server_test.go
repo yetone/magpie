@@ -50,6 +50,7 @@ func stubCodexApp(t *testing.T) *codexAppStub {
 		codexApp.back, codexApp.backAt = nil, time.Time{}
 		codexApp.crashSince, codexApp.crashBy, codexApp.snag, codexApp.snagPids = time.Time{}, time.Time{}, false, nil
 		codexApp.crashSpent, codexApp.desk = false, time.Time{}
+		codexApp.deskEnded, codexApp.deskRead, codexApp.deskNext = time.Time{}, "", ""
 		codexApp.Unlock()
 	}
 	oldCrashed, oldRelaunch, oldOff := CodexAppCrashed, CodexAppRelaunch, CodexTakeoverOff
@@ -1408,6 +1409,74 @@ func TestCodexAppRestartedWhenTheTakeoverIsTurnedOff(t *testing.T) {
 	}
 }
 
+// AlanWu-lab (plugins#1884): magpie's list for the Codex app kept
+// changing, and each change ended the idle app's app-server, ten times in
+// 24 minutes, the log saying "magpie's model list was named for the
+// Codex app after its app-server started" each time. After an end for a
+// naming, the next waits codexAppDeskGap and the app is ended once for
+// what changed in it; and a naming of the list the app-server started
+// on ends nothing.
+func TestCodexAppListNamedOftenEndsItOnce(t *testing.T) {
+	signIn(t)
+	s := stubCodexApp(t)
+	codexRestartsApp = func() bool { return false }
+	oldDesk, oldList, oldStart := CodexAppDesk, CodexAppDeskList, codexServerStart
+	t.Cleanup(func() { CodexAppDesk, CodexAppDeskList, codexServerStart = oldDesk, oldList, oldStart })
+	var desk time.Time
+	list := "a"
+	CodexAppDesk = func() time.Time { return desk }
+	CodexAppDeskList = func() string { return list }
+	starts := map[int]time.Time{}
+	codexServerStart = func(pid int) (time.Time, error) { return starts[pid], nil }
+	now := time.Now()
+	idle := func() (int, time.Time) { return 0, now.Add(-time.Hour) }
+	var ended []int
+	step := func() {
+		ended = append(ended, codexAppStep(context.Background(), now, idle)...)
+	}
+	// the app's app-server, started before magpie's list was named
+	s.running = []int{60}
+	starts[60] = now.Add(-time.Hour)
+	step()
+	desk = now
+	step()
+	if !slices.Equal(ended, []int{60}) {
+		t.Fatalf("the list named after the app-server started: ended %v, want [60]", ended)
+	}
+	// the app starts another on list a, which then changes back and
+	// forth every couple of minutes, with the app idle
+	s.running = []int{61}
+	starts[61] = now.Add(2 * time.Second)
+	for i, l := range []string{"b", "a", "b", "a", "b", "a", "b"} {
+		now = now.Add(2 * time.Minute)
+		desk, list = now, l
+		step()
+		step()
+		if len(ended) != 1 {
+			t.Fatalf("change %d of the list, %s after the end: ended %v, want [60] alone", i+1, 2*time.Minute*time.Duration(i+1), ended)
+		}
+	}
+	// past the gap: the app-server is ended once for the list it lacks
+	now = starts[61].Add(codexAppDeskGap)
+	desk = now.Add(-time.Second)
+	step()
+	step()
+	if !slices.Equal(ended, []int{60, 61}) {
+		t.Fatalf("past the gap with the list changed: ended %v, want [60 61]", ended)
+	}
+	// and its successor, started on list b, is left for a naming of b
+	// after the next gap: it read it
+	s.running = []int{62}
+	starts[62] = now.Add(time.Second)
+	now = now.Add(codexAppDeskGap + time.Minute)
+	desk = now
+	step()
+	step()
+	if !slices.Equal(ended, []int{60, 61}) {
+		t.Fatalf("the list the app-server started on, named again: ended %v, want [60 61]", ended)
+	}
+}
+
 // The chat open in the Codex app is moved to the provider Codex is on by
 // CodexBeforeAppEnd, and that happens before the app-server is ended, since
 // the next app-server resumes the chat at once.
@@ -1487,8 +1556,10 @@ func TestCodexAppRestartedForTheListNamed(t *testing.T) {
 	desk = later()
 	starts[100] = later()
 	ends("the list named after the app-server started", 60)
-	// named again (a Disconnect and a Connect): the app-server from
-	// before that naming lists the old way
+	// named again (a Disconnect and a Connect), after the gap a naming
+	// waits within (plugins#1884): the app-server from before that
+	// naming lists the old way
+	now = now.Add(codexAppDeskGap)
 	desk = later()
 	starts[101] = later()
 	ends("named again", 100)

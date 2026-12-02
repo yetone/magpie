@@ -236,6 +236,10 @@ type Agent struct {
 	// was kept). The app-server reads the list only as it starts, so one
 	// running from before shows Codex's own models alone (CodexAppDesk).
 	DeskAt func() time.Time
+	// DeskList is the models that list names now, "" while it names none
+	// or can't be read: an app-server started on it is left for a later
+	// naming of the same models (CodexAppDeskList, plugins#1884).
+	DeskList func() string
 	// HoldMatters reports Codex takes magpie's models beside a ChatGPT
 	// sign-in, so that magpie is its provider while the Codex app holds
 	// the account (out), or is that already: what the app holds is read
