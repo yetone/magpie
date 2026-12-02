@@ -128,6 +128,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(posts.length, 0, "saved with no chat");
         assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.type), "text", "the empty chat is asked for");
         await chat.fill("123456789");
+        await page.evaluate(() => window.barkPaint(prefs));
+        assert.ok(await chat.evaluate((i) => i === document.activeElement), "settings repaint keeps the chat ID focused");
+        // Bark's own row, not set, keeps its device key the same way
+        const barkKey = page.locator("#barkBox .bark-key-input");
+        await barkKey.fill("devkey");
+        await page.evaluate(() => window.barkPaint(prefs));
+        assert.ok(await barkKey.evaluate((i) => i === document.activeElement && i.value === "devkey"), "settings repaint keeps Bark's device key focused");
+        await barkKey.fill("");
         await chat.press("Enter");
         assert.deepEqual(await posted(1), { path: "channels", telegramToken: TOKEN, telegramChat: "123456789" });
 
