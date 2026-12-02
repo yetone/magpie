@@ -3380,6 +3380,10 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 :where(html[data-fonts]) .acc .plan.mono { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .acc.adding { display: grid; gap: 8px; padding: 10px 10px 8px 11px; background: var(--card-2); }
 .acc.adding .kf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px; }
+/* Show/Hide sits in the key's field, so the field keeps its width */
+.acc.adding .kw { position: relative; min-width: 0; }
+.acc.adding .kw input { padding-inline-end: 96px; }
+.acc.adding .kw button { position: absolute; inset-inline-end: 3px; top: 50%; transform: translateY(-50%); }
 .acc.adding .kb { display: flex; align-items: center; gap: 4px; }
 .acc.adding .kb .grow { flex: 1; }
 .acc + .acc.adding { border-top: 1px solid var(--line-2); }

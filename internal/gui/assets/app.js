@@ -7683,6 +7683,12 @@ function samePrice(a, b) {
     (p.tiers || []).map((x) => [x.above, x.input, x.output, x.cache_read || 0, x.cache_write || 0, x.cache_write_1h || 0])]);
   return norm(a) === norm(b);
 }
+// keyEye: Show/Hide for a key (#8205), its click in keyeye.js
+function keyEye(key, read, typed) {
+  const eye = el("button", "text", t("Show"));
+  eye.onclick = () => import("./keyeye.js").then(() => keyEyeClick(key, eye, read, typed), statusErr);
+  return eye;
+}
 function input(value, placeholder, type = "text") {
   const i = el("input");
   i.type = type;
@@ -9976,21 +9982,7 @@ function drawEditor(p, presetID) {
   key.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter" && isNew) save(); else if (e.key === "Escape") cancelEdit(); };
   const side = el("div", "side");
   side.append(keyCount);
-  const eye = el("button", "text", t("Show"));
-  let revealed = false; // the saved key is in the box, not a draft
-  eye.onclick = async () => {
-    if (key.type === "password") {
-      if (!key.value && p?.key.set) {
-        try { key.value = (await api("provider/key", { id: p.id })).key; revealed = true; } catch (e) { statusErr(e); return; }
-      }
-      key.type = "text"; eye.textContent = t("Hide");
-    } else {
-      if (revealed && !draft.key) key.value = "";
-      revealed = false;
-      key.type = "password"; eye.textContent = t("Show");
-    }
-  };
-  side.append(eye);
+  side.append(keyEye(key, p?.key.set && (async () => (await api("provider/key", { id: p.id })).key), () => draft.key));
   const keysUrl = p?.keysUrl || pr?.keysUrl;
   // the link follows the plan picked: a region's keysUrl goes with its
   // endpoints, and one without falls back to the preset's own page
@@ -11126,9 +11118,7 @@ function renderImport(im) {
   key.oninput = () => { im.key = key.value; };
   key.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") add(); else if (e.key === "Escape") cancelEdit(); };
   const side = el("div", "side");
-  const eye = el("button", "text", t("Show"));
-  eye.onclick = () => { const on = key.type === "password"; key.type = on ? "text" : "password"; eye.textContent = t(on ? "Hide" : "Show"); };
-  side.append(eye);
+  side.append(keyEye(key));
   if (p.keysUrl && !p.key) { const b = el("button", "link", t("Get a key ↗")); b.onclick = () => api("open", { url: p.keysUrl }); side.append(b); }
   const keyWrap = el("div", "pair");
   keyWrap.append(key, side);
@@ -15355,8 +15345,9 @@ function renderKeyAccounts(p) {
     for (const i of [name, key]) i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") go(); else if (e.key === "Escape") { addingKey = null; renderProviders(); } };
     const x = el("button", "text", t("Cancel"));
     x.onclick = () => { addingKey = null; renderProviders(); };
-    const fields = el("div", "kf");
-    fields.append(name, key);
+    const fields = el("div", "kf"), keyWrap = el("div", "kw");
+    keyWrap.append(key, keyEye(key));
+    fields.append(name, keyWrap);
     const proto = protoPicker(p, addingKey.protocol || "", (v) => { addingKey.protocol = v; });
     const bar = el("div", "kb");
     if (p.keysUrl) { const g = el("button", "link", t("Get a key ↗")); g.onclick = () => api("open", { url: p.keysUrl }); bar.append(g); }
