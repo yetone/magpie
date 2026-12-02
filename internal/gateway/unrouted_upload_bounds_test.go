@@ -24,7 +24,8 @@ import (
 // answered 504 at unroutedMost, as before the upload credit.
 func TestUnroutedFastUploadBanksNothing(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	unroutedLimits(t, 20*time.Millisecond, 500*time.Millisecond)
+	const hold = 500 * time.Millisecond
+	unroutedLimits(t, 20*time.Millisecond, time.Hour)
 	unknownLimit(t, time.Hour)
 	s, up := slowEyed(t, 0)
 	srv := httptest.NewServer(s.Handler())
@@ -37,6 +38,19 @@ func TestUnroutedFastUploadBanksNothing(t *testing.T) {
 	body := unroutedHi + strings.Repeat(" ", 2<<20)
 	got := posted(srv, strings.NewReader(body))
 	u := watchedHold(t, s)
+	// Start the hold this test measures once the whole upload has been
+	// read. Otherwise a runnable reader under load can lose the timer's
+	// race with a request the client had already sent.
+	for deadline := time.Now().Add(10 * time.Second); !u.bodyEnded.Load() || u.bodyRead.Load() != int64(len(body)); {
+		if time.Now().After(deadline) {
+			t.Fatalf("upload read %d of %d bytes; ended=%t", u.bodyRead.Load(), len(body), u.bodyEnded.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	u.wmu.Lock()
+	unroutedMost = hold
+	u.most.Reset(hold)
+	u.wmu.Unlock()
 	var r unroutedReply
 	select {
 	case r = <-got:
