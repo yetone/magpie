@@ -137,6 +137,13 @@ func TestPluginPageSharesAPicture(t *testing.T) {
 	if w.Code != 200 || !strings.HasSuffix(w.Body.String(), `magpie 2026-11-09-2.png"}`+"\n") {
 		t.Errorf("a second save: %d %s", w.Code, w.Body)
 	}
+	// the save above stamped the page as it began, and on a busy machine it
+	// can take past the half second itself (a full run on WSL): the page is
+	// stamped as asking just now, so the copy is within it whatever the
+	// save took (the window itself is checked at this test's end)
+	pageImages.Lock()
+	pageImages.at[on] = time.Now()
+	pageImages.Unlock()
 	if w := pagePost(h, "/api/plugin-pages/image", map[string]any{"spec": on, "action": "copy", "png": pic}); w.Code != http.StatusTooManyRequests {
 		t.Errorf("within half a second: %d", w.Code)
 	}
