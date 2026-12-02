@@ -66,12 +66,21 @@ func (g Group) IsFast(id string) bool {
 //
 // A model the user said serves Fast (FastOffered, #8107) has it too,
 // whatever its vendor's list says.
+//
+// model is the id p lists it by, which may be one the user gave it
+// (SetModelID); what the vendor offers is read by the vendor's own id
+// (OwnModelID), so a model listed as "luna" is gpt-6-luna to Codex, and a
+// routing group's member of that id can be set Fast.
 func CanFast(p Provider, model string) bool {
 	return FastOffered(p, model) || listedFast(p, model)
 }
 
-// listedFast is CanFast by what magpie knows of the vendor alone.
+// listedFast is CanFast by what magpie knows of the vendor alone, asked by
+// the id p lists the model by.
 func listedFast(p Provider, model string) bool {
+	// the vendor's id: what its rules and lists below name the model by
+	// (pluginModel and RemoteTiers read either)
+	own := p.OwnModelID(model)
 	if p.IsPlugin() {
 		pp, ok := PluginOf(p.ID)
 		if !ok {
@@ -96,10 +105,10 @@ func listedFast(p Provider, model string) bool {
 		if listed && m.Fast {
 			return true
 		}
-		if strings.HasSuffix(model, "-fast") {
+		if strings.HasSuffix(own, "-fast") {
 			return false
 		}
-		_, ok = pluginModel(pp, model+"-fast")
+		_, ok = pluginModel(pp, own+"-fast")
 		return ok
 	}
 	if p.IsRemoteMagpie() {
@@ -113,16 +122,16 @@ func listedFast(p Provider, model string) bool {
 	if p.Account != nil {
 		switch p.Account.Agent {
 		case "codex":
-			return strings.HasPrefix(model, "gpt-")
+			return strings.HasPrefix(own, "gpt-")
 		case ChatGPTAPIID:
 			// OpenAI's API, where its list for the sign-in says so: the
 			// same "priority" Codex's /fast asks for (#7493)
-			return slices.Contains(siwcTiers(model), "priority")
+			return slices.Contains(siwcTiers(own), "priority")
 		case "cursor":
-			if strings.HasSuffix(model, "-fast") {
+			if strings.HasSuffix(own, "-fast") {
 				return false
 			}
-			_, ok := CursorVariants(model + "-fast")
+			_, ok := CursorVariants(own + "-fast")
 			return ok
 		}
 		return false
@@ -132,10 +141,10 @@ func listedFast(p Provider, model string) bool {
 	}
 	// on OpenAI's Responses API: a request translated for its Chat API is
 	// told no tier (TestCursorPluginFast)
-	if HostOf(p.Responses) == "api.openai.com" && openAIFast.MatchString(model) {
+	if HostOf(p.Responses) == "api.openai.com" && openAIFast.MatchString(own) {
 		return true
 	}
-	if HostOf(p.Anthropic) == "api.anthropic.com" && ClaudeFast(model) {
+	if HostOf(p.Anthropic) == "api.anthropic.com" && ClaudeFast(own) {
 		return true
 	}
 	return OwnFast(p, model)
@@ -161,7 +170,9 @@ func RemoteTiers(p Provider, model string) []string {
 // and asks for it all the same when the user switches it fast. Not where
 // CanFast knows the vendor's (OpenAI's own API). A model the user said
 // serves Fast (FastOffered) is asked for it so too, on a preset's
-// provider as well, and on OpenAI's own API.
+// provider as well, and on OpenAI's own API. model is the id p lists it
+// by, as FastOffered keeps it; whether it is a GPT model is read by the
+// provider's own id of it (OwnModelID).
 func OwnFast(p Provider, model string) bool {
 	if FastOffered(p, model) {
 		return true
@@ -169,7 +180,7 @@ func OwnFast(p Provider, model string) bool {
 	if !p.AddedByAddress() || p.IsBedrock() || HostOf(p.Responses) == "api.openai.com" {
 		return false
 	}
-	return (p.Responses != "" || p.Chat != "") && openAIFast.MatchString(modelSlug(model))
+	return (p.Responses != "" || p.Chat != "") && openAIFast.MatchString(modelSlug(p.OwnModelID(model)))
 }
 
 // AddedByAddress reports whether the user added the provider by its

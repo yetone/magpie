@@ -1152,7 +1152,9 @@ func CodexTiersWith(m *catalog.Model, e Entry, members func(id string) []Member,
 	if e.Group != "" {
 		fast, ultrafast := false, false
 		for _, mb := range members(e.ID) {
-			if a := mb.Provider.Account; a != nil && a.Agent == "codex" && strings.HasPrefix(mb.Model, "gpt-") {
+			// by the vendor's id: a member listed by one the user gave it
+			// (SetModelID) is still Codex's GPT model
+			if a := mb.Provider.Account; a != nil && a.Agent == "codex" && strings.HasPrefix(mb.Provider.OwnModelID(mb.Model), "gpt-") {
 				m.Fast = true
 			}
 			fast = fast || CanFast(mb.Provider, mb.Model)

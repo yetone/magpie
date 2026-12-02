@@ -684,7 +684,13 @@ by `OwnModelID`: a plugin's model (`pluginModel`, so its API, tiers and
 prices), Claude Code's run on a Claude account, Code Assist's and
 Antigravity's variant (`codeAssistBody`, `SentNameOnIn`), and an
 account's own list, levels and tiers (`Account.Lists` in the fallback,
-`Levels`, `Tiers`, `AccountServes`). One id is one model of a provider: the latest given it has it,
+`Levels`, `Tiers`, `AccountServes`), and whether the model has a fast mode
+(`CanFast`, `CanUltra`, `OwnFast`: a Codex account's GPT model, an OpenAI
+or Anthropic key's, a relay's GPT, Cursor's -fast variant). Before, those
+read the given id, so a Codex model listed as `luna` had no Fast, and a
+routing group refused it as a Fast or Ultrafast member
+(`TestFastModesByTheVendorsID`). What the user said of the model is kept
+by the id it is listed by, `ModelFastOffered` (#8107) too. One id is one model of a provider: the latest given it has it,
 and the one before is listed by its own id again (the CLI names it; the
 editor refuses two rows given one id in one save). A model of the
 provider's own id that another is listed by (`grok-4.6` beside
