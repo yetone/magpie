@@ -272,7 +272,7 @@
       x.font = `500 ${sm(12, w.contributor)}px ${SANS}`;
       x.fillStyle = DIM;
       spaced(x, caps(w.contributor), W - M, 90, 5, "right");
-      // where a chip would be: the person, in grey
+      // where a chip would be: the person
       const ax = M, ay = 176, as = 86, ar = 15;
       x.save();
       round(x, ax, ay, as, as, ar);
@@ -439,8 +439,11 @@
     });
   }
 
-  // the picture in grey, as engraved; left in colour if it can't be read
-  function grey(im) {
+  // the picture in its own colours (in grey it read as a memorial
+  // portrait: @biubiubiuzone on X), squared, a little quieter and darker
+  // so a photo sits in the metal instead of on it; as it is if it can't
+  // be read
+  function portrait(im) {
     const s = 256, o = document.createElement("canvas");
     o.width = o.height = s;
     const ox = o.getContext("2d");
@@ -450,8 +453,7 @@
       const d = ox.getImageData(0, 0, s, s), p = d.data;
       for (let i = 0; i < p.length; i += 4) {
         const l = 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
-        const v = Math.max(0, Math.min(255, (l - 128) * 1.08 + 120));
-        p[i] = p[i + 1] = p[i + 2] = v;
+        for (let j = 0; j < 3; j++) p[i + j] = (l + (p[i + j] - l) * 0.86) * 0.94;
       }
       ox.putImageData(d, 0, 0);
     } catch (e) {}
@@ -603,7 +605,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     return cv;
   }
 
-  window.magpieCard = { art, tierOf, FINISH, load, grey, holo, lights, foilShot, foilOver, GLSL };
+  window.magpieCard = { art, tierOf, FINISH, load, portrait, holo, lights, foilShot, foilOver, GLSL };
 
   const data = document.getElementById("cc-data");
   const card = document.querySelector(".cc-card");
@@ -672,7 +674,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
   }
   const ready = Promise.all([
     load("/img/magpie-small.svg").then((im) => { assets.bird = im; }),
-    c.pic ? load(c.pic, true).then((im) => { if (im) assets.face = grey(im); }) : null,
+    c.pic ? load(c.pic, true).then((im) => { if (im) assets.face = portrait(im); }) : null,
   ]).then(() => { draw(); card.dataset.ready = "1"; });
 
   // and this page's own band behind the card, the same ground around the

@@ -7,7 +7,7 @@
 // Thousands of cards: every side is drawn small, without its picture,
 // into one atlas on the GPU, a row at a time, the rows nearest the reader
 // first; the few cards nearest the eye are drawn again at full size, with
-// the person's picture in grey, and shown over their small ones.
+// the person's picture, and shown over their small ones.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -202,12 +202,12 @@ function start(cards, renderer, canvas, MC, bird) {
   scene.add(mesh);
 
   // ---- the cards nearest the eye, drawn at full size with their pictures ----
-  const faces = new Map(); // i -> grey picture, null when there is none, or a promise
+  const faces = new Map(); // i -> picture, null when there is none, or a promise
   function faceOf(i) {
     if (faces.has(i)) return faces.get(i);
     const c = cards[i];
     if (!c.pic) { faces.set(i, null); return null; }
-    const p = MC.load(c.pic, true).then((im) => { const g = im ? MC.grey(im) : null; faces.set(i, g); return g; });
+    const p = MC.load(c.pic, true).then((im) => { const g = im ? MC.portrait(im) : null; faces.set(i, g); return g; });
     faces.set(i, p);
     return p;
   }

@@ -150,9 +150,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
             return worst;
           }).catch(() => null);
           if (hue !== null) assert.ok(hue <= 24, `the foil has a colour that isn't its metal's: ${hue}`);
-          // the picture: GitHub's in grey (the fake is red), X's a letter
+          // the picture: GitHub's in its colours (the fake is red), X's a letter
           const face = await pixel(page, ".cc-front canvas", 64 + 22, 176 + 12);
-          if (who.github) assert.ok(face[0] === face[1] && face[1] === face[2] && face[0] > 60, `the picture isn't drawn in grey: ${face}`);
+          if (who.github) assert.ok(face[0] > 140 && face[0] > 2.5 * face[1] && face[0] > 2.5 * face[2], `the picture isn't drawn in its colours: ${face}`);
           else assert.ok(near(face, K.chip, 40), `a missing picture isn't left as the chip (${K.chip}): ${face}`);
           // everything credited is listed as text
           assert.equal(await page.locator(".cc-list li").count(), who.lines.length);
