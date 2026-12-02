@@ -72,13 +72,13 @@ function serve(lang, theme, data) {
     catch { await route.fulfill({ status: 404, body: "" }); }
   };
 }
-async function open(t, engine, lang, width, theme = "light") {
+async function open(t, engine, lang, width, theme = "light", more = []) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce", colorScheme: theme });
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
-  const errors = [], data = { quotas: fixtures(), posts: [] };
+  const errors = [], data = { quotas: [...fixtures(), ...more], posts: [] };
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/*", serve(lang, theme, data));
   await page.goto("http://magpie.test/?mode=panel");
@@ -182,6 +182,47 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
       });
     }
+  }
+}
+
+// a window at 0 used tells its reset as the full card does, a month's
+// on a date of its own; one not started does not: a ChatGPT window starts
+// at the first request, and till then its reset is a whole window from
+// the reading, moving on with each one (Axel Burks on Discord: Minimal
+// left every reset at 0 used out)
+function unused() {
+  const now = Date.now(), H = 3600000, read = now - 60000;
+  return [
+    { provider: "copilot", name: "GitHub Copilot", user: "c@example.com", plan: "Pro", readAt: iso(now), windows: [
+      { name: "Month", used: 0, period: 30 * 24 * 3600, startsAt: iso(now - 27 * 24 * H), resetsAt: iso(now + 3 * 24 * H + 10000) },
+    ] },
+    { provider: "codex", name: "Codex", user: "d@example.com", plan: "Plus", readAt: iso(read), windows: [
+      { name: "5 hours", used: 0, period: 5 * 3600, resetsAt: iso(read + 5 * H) },
+      { name: "7 days", used: 10, period: 7 * 24 * 3600, startsAt: iso(now - 4 * 24 * H), resetsAt: iso(now + 3 * 24 * H + 10000) },
+    ] },
+  ];
+}
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [lang, w] of Object.entries(words)) {
+    test(`${engine} ${lang}: Minimal tells a reset at 0 used, but not a window's not started`, async (t) => {
+      const more = unused();
+      const { page, errors } = await open(t, engine, lang, 440, "light", more);
+      await page.locator("#panelQuota .pq-compact").click();
+      const COP = '.pq-card[data-card="copilot|c@example.com"]', CDX = '.pq-card[data-card="codex|d@example.com"]';
+      await page.locator(`${COP}.pq-compact-card`).waitFor();
+      const [month] = await lines(page, COP);
+      assert.equal(month.pct, "0%");
+      assert.ok(month.reset.endsWith(" · " + w.d), `a month at 0 used resets ${w.d}, got ${JSON.stringify(month.reset)}`);
+      const [five, week] = await lines(page, CDX);
+      assert.equal(five.reset, "", "a window not started has no reset to tell");
+      assert.ok(week.reset.endsWith(" · " + w.d), `the week resets ${w.d}, got ${JSON.stringify(week.reset)}`);
+      // as the full card's ring tells the month's
+      await page.locator("#panelQuota .pq-compact").click();
+      await page.locator(`${COP} .pq-ring`).waitFor();
+      const tip = await page.evaluate((at) => resetTip(new Date(at)), more[0].windows[0].resetsAt);
+      assert.ok((await page.locator(`${COP} .pq-ring`).getAttribute("title")).includes(tip), "the full card's ring tells the month's reset");
+      assert.deepEqual(errors, []);
+    });
   }
 }
 

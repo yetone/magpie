@@ -47,9 +47,21 @@ function compactName(w) {
   return [...rest, ...spans].join(" · ") || winName(w);
 }
 
+// idle: a window not started yet, whose reset says nothing. A ChatGPT
+// (Codex) window starts at the account's first request, and until then
+// the backend gives as its reset a whole window from the reading, which
+// moves on with every read (idle in provider/codex_warmup.go); Claude's
+// gives none at all. Any other window at 0 used, a month's or a day's
+// that resets on a date of its own, tells its reset, as the full card's
+// rings, the Usage page and the menu bar do (Axel Burks on Discord).
+function idle(w, q) {
+  const from = Date.parse(q.readAt || q.asOf) || Date.now();
+  return !(w.used > 0) && w.period > 0 && Math.abs(Date.parse(w.resetsAt) - from - w.period * 1000) < 600e3;
+}
+
 // a window's line: name, meter, share and reset, each its own cell of the
 // card's grid, so the meters of every line start and end together
-function compactRow(w) {
+function compactRow(w, q) {
   const cells = [];
   const name = el("span", "pc-name", compactName(w));
   cells.push(name);
@@ -61,7 +73,7 @@ function compactRow(w) {
     const fill = track.appendChild(el("i"));
     fill.style.width = quotaFill(w) + "%";
     elapsedMark(track, w);
-    const reset = at && w.used > 0 ? (at <= Date.now() ? t("Reset time passed") : resetClock(at) + " · " + untilText(at)) : "";
+    const reset = at && !idle(w, q) ? (at <= Date.now() ? t("Reset time passed") : resetClock(at) + " · " + untilText(at)) : "";
     cells.push(track, el("b", "pc-pct", quotaFill(w) + "%"), el("span", "pc-reset", reset));
   }
   const tip = winName(w) + " · " + quotaText(w)
@@ -105,7 +117,7 @@ function compactCard(q, first) {
   // a family's each on its own line
   const shared = q.windows.filter((w) => !w.unlimited && !quotaNoShare(w));
   const ws = (shared.some(isPool) ? poolWindows(shared) : shared).flatMap((w) => w.tiers || [w]);
-  for (const w of [...ws, ...q.windows.filter((w) => w.unlimited || quotaNoShare(w))]) card.append(...compactRow(w));
+  for (const w of [...ws, ...q.windows.filter((w) => w.unlimited || quotaNoShare(w))]) card.append(...compactRow(w, q));
   if (q.balance) card.append(balanceRow(q, "What is left on the account besides its windows", false));
   if (q.asOf) card.append(el("span", "pq-sub pq-asof pc-wide", asOfText(q, true)));
   return card;
