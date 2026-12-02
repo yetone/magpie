@@ -5147,6 +5147,13 @@ body.window.mac .modal-grip { top: calc(-1 * var(--grip-h)); }
 .modal .editor.framed > .ebody {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   display: grid; grid-template-columns: inherit; gap: 10px 14px; align-items: first baseline; padding: 14px 18px;
+  /* each row at least as tall as what it holds, so a body taller than the
+     dialog scrolls: a box that scrolls or clips itself (Sync's preview's
+     list of changes, a provider's panel) has no least height of its own,
+     so a short window gave its row less than it drew and it lay over the
+     rows round it (doodlehuang on X at ~596px; #7570 and #735 were the
+     same, fixed in their own editors) */
+  grid-auto-rows: minmax(min-content, auto);
 }
 .modal .editor.framed > .ehead, .modal .editor.framed > .bar { flex: none; min-height: 48px; margin: 0; padding: 0 18px; }
 .modal .editor.framed > .ehead { border-bottom: 1px solid var(--line-2); }
