@@ -1639,7 +1639,7 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 				continue
 			}
 			model, effort := memberEffortIn(entries, id)
-			p, m, ok := resolveIn(entries, model)
+			p, m, ok := resolveAlso(entries, model, also)
 			if ok && unpicked(find, p, m) {
 				m = listedSpelling(entries, p.ID, m)
 			}
@@ -1678,6 +1678,26 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 		return nil // none, as before it was made at its size
 	}
 	return out
+}
+
+// resolveAlso resolves a group member that a media route says belongs to p
+// even though Select none keeps p out of resolveIn: its own id still serves
+// the embedding, rerank, speech, transcription, image or video model. also
+// is the route's check for that kind, and a chat group passes nil, so Select
+// none still stays out of chat groups.
+func resolveAlso(entries []Entry, id string, also func(p Provider, model string) bool) (Provider, string, bool) {
+	if p, model, ok := resolveIn(entries, id); ok || also == nil {
+		return p, model, ok
+	}
+	pid, model, ok := strings.Cut(id, "/")
+	if !ok {
+		return Provider{}, "", false
+	}
+	p := lookIn(sharedAll(), pid)
+	if p == nil || !p.On() || !also(*p, model) {
+		return Provider{}, "", false
+	}
+	return p.clone(), model, true
 }
 
 // unpicked reports whether p's model m is one the user unchecked in p's
