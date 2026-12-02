@@ -302,7 +302,8 @@ func nextAgyLogin(ctx context.Context) (from, to string, ok bool, why string) {
 	}
 	share, _ := loginSwitching(agyCLIID)
 	now := time.Now()
-	// the one reading of agy's usage magpie makes (usageWithheld)
+	// the one reading of agy's usage magpie makes by itself (usageWithheld),
+	// as printOnly: agy -p /usage alone (pluginLoginQuota)
 	ctx = agySwitchReading(ctx)
 	q, known := someLoginUsage(ctx, agyCLIID, from)[from]
 	// agy's ACP server refused a turn on from's quota since the last

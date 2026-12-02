@@ -55,6 +55,13 @@ const errAgyNotOn = "agy isn't signed in to this account: magpie reads the usage
 // `agy -p /usage` alone.
 var errAgyPluginOld = fmt.Sprintf("agy-cli's plugin is older than %s, which reads agy's usage with agy -p /usage alone: update it under Plugins", agyPrintOnlyMin)
 
+// agyPluginOld says pp, agy-cli, is older than agyPrintOnlyMin or of no
+// known version: it isn't asked for agy's usage.
+func agyPluginOld(pp plugin.Provider) bool {
+	v := agyPluginVersion(pp)
+	return v == "" || update.Newer(agyPrintOnlyMin, v)
+}
+
 // agyPluginVersion is the agy-cli installed (tests set it).
 var agyPluginVersion = func(pp plugin.Provider) string { return plugin.Version(pp.Spec) }
 
@@ -165,7 +172,7 @@ func agyAskedCard(ctx context.Context, pp plugin.Provider, ls []Login, user stri
 	if why != "" {
 		return SubscriptionQuota{Provider: PluginID(pp.ID), Windows: []QuotaWindow{}, Error: why}, user
 	}
-	if v := agyPluginVersion(pp); v == "" || update.Newer(agyPrintOnlyMin, v) {
+	if agyPluginOld(pp) {
 		return refused(on, errAgyPluginOld)
 	}
 	forgetLoginReading(on)

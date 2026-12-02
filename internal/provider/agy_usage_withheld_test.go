@@ -89,8 +89,12 @@ func TestAgyUsageNotAsked(t *testing.T) {
 		t.Error("UsageWithheldCard(claude): magpie reads Claude's usage")
 	}
 
-	// Switch automatically's own reading, of the account agy is on
+	// Switch automatically's own reading, of the account agy is on, with
+	// an agy-cli that reads it with agy -p /usage alone
 	forget()
+	oldVersion := agyPluginVersion
+	agyPluginVersion = func(plugin.Provider) string { return agyPrintOnlyMin }
+	t.Cleanup(func() { agyPluginVersion = oldVersion })
 	q, ok := someLoginUsage(agySwitchReading(ctx), agyCLIID, user)[user]
 	if !ok || q.Error != "" || q.Plan != "Antigravity Pro" || asked.Load() != 1 {
 		t.Fatalf("Switch automatically's reading: %+v, %v; asked %d", q, ok, asked.Load())

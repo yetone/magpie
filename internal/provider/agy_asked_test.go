@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -188,5 +189,38 @@ func TestAgyUsageNotReadInBackground(t *testing.T) {
 	}
 	if cs := ToldRouting([]SubscriptionQuota{{Provider: card, Windows: []QuotaWindow{{Name: "Gemini", Used: 10}}}}); cs[0].Routing != nil {
 		t.Fatalf("agy-cli's card is told to another magpie for routing: %+v", cs[0])
+	}
+}
+
+// Switch automatically, which the user turns on, reads agy's usage by
+// itself: the account agy is on, and the spares once it is spent
+// (nextAgyLogin). It reads as a refresh the user asks for does, as
+// printOnly (agy -p /usage alone), never through agy acp or agy's TUI,
+// and an agy-cli too old to be asked so isn't asked.
+func TestAgySwitchReadsPrintOnly(t *testing.T) {
+	ctx, on, other, reads := agyAskedWorld(t)
+	u := someLoginUsage(agySwitchReading(ctx), agyCLIID, on, other)
+	got := reads()
+	slices.Sort(got)
+	if want := []string{on, other}; !slices.Equal(got, want) {
+		t.Fatalf("Switch automatically read %q, want %q: each as printOnly", got, want)
+	}
+	for _, user := range []string{on, other} {
+		if q := u[user]; q.Error != "" || q.Plan != "Antigravity Pro" {
+			t.Fatalf("Switch automatically's reading of %s: %+v", user, q)
+		}
+	}
+
+	agyPluginVersion = func(plugin.Provider) string { return "0.1.185" }
+	forgetLoginReading(Login{Agent: "plugin:" + agyCLIID, User: on})
+	loginUsageCache.Lock()
+	loginUsageCache.m, loginUsageCache.pending = nil, nil
+	loginUsageCache.Unlock()
+	q := someLoginUsage(agySwitchReading(ctx), agyCLIID, on)[on]
+	if got := reads(); len(got) != 2 {
+		t.Fatalf("an agy-cli older than %s was asked by Switch automatically: %q", agyPrintOnlyMin, got)
+	}
+	if !strings.Contains(q.Error+q.ReadError, "older than "+agyPrintOnlyMin) {
+		t.Fatalf("Switch automatically's reading with an old agy-cli: %+v", q)
 	}
 }
