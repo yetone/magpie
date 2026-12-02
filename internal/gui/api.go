@@ -669,6 +669,10 @@ type settingsJSON struct {
 	// whether Pushover's token and user key are set; never either
 	// (VersunPan on X)
 	PushoverSet bool `json:"pushoverSet,omitempty"`
+	// whether a DingTalk robot's webhook and a ServerChan SendKey are set;
+	// never either, nor the robot's signing secret (yingxianyu on X)
+	DingTalkSet   bool `json:"dingtalkSet,omitempty"`
+	ServerChanSet bool `json:"serverChanSet,omitempty"`
 	// the update webhook a container calls to be updated (update.Hook):
 	// its host alone, never its path, query or token; UpdateHookEnv, it
 	// is MAGPIE_UPDATE_HOOK's; UpdateHookShow, magpie runs in a container,
@@ -995,6 +999,8 @@ func settingsState() settingsJSON {
 	s.DiscordSet, s.DiscordWebhook = strings.TrimSpace(s.DiscordWebhook) != "", ""
 	s.PushoverSet = strings.TrimSpace(s.PushoverToken) != "" && strings.TrimSpace(s.PushoverUser) != ""
 	s.PushoverToken, s.PushoverUser = "", ""
+	s.DingTalkSet, s.DingTalkWebhook, s.DingTalkSecret = strings.TrimSpace(s.DingTalkWebhook) != "", "", ""
+	s.ServerChanSet, s.ServerChanKey = strings.TrimSpace(s.ServerChanKey) != "", ""
 	if h := update.HookOf(s.Settings); h.On() {
 		s.UpdateHookHost, s.UpdateHookTokenSet, s.UpdateHookEnv = h.Host(), h.Token != "", h.Env
 	}
@@ -3283,13 +3289,16 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, map[string]bool{"ok": true})
 	})
-	// a Telegram bot's token and chat, a Discord webhook (gandli on X) and
-	// Pushover's token and user key (VersunPan on X), that every alert and
-	// the daily summary also go to. A field left out stays; "" takes it
-	// away. The tokens, the webhook and the user key are written and never
-	// read back by the page. telegramAPI is the Bot API server Telegram's
-	// go to, "" Telegram's own (Hexguu on X); it is no secret, and Save
-	// checks it and keeps it with no slash at its end.
+	// a Telegram bot's token and chat, a Discord webhook (gandli on X),
+	// Pushover's token and user key (VersunPan on X), a DingTalk robot's
+	// webhook and signing secret and a ServerChan SendKey (yingxianyu on
+	// X), that every alert and the daily summary also go to. A field left
+	// out stays; "" takes it away, and DingTalk's webhook taken away takes
+	// its secret too. The tokens, the webhooks, the user key, the secret
+	// and the SendKey are written and never read back by the page.
+	// telegramAPI is the Bot API server Telegram's go to, "" Telegram's own
+	// (Hexguu on X); it is no secret, and Save checks it and keeps it with
+	// no slash at its end.
 	mux.HandleFunc("POST /api/settings/alert-channels", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			TelegramToken  *string `json:"telegramToken"`
@@ -3298,6 +3307,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			DiscordWebhook *string `json:"discordWebhook"`
 			PushoverToken  *string `json:"pushoverToken"`
 			PushoverUser   *string `json:"pushoverUser"`
+			DingTalkHook   *string `json:"dingtalkWebhook"`
+			DingTalkSecret *string `json:"dingtalkSecret"`
+			ServerChanKey  *string `json:"serverChanKey"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -3322,6 +3334,17 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if in.PushoverUser != nil {
 			s.PushoverUser = *in.PushoverUser
 		}
+		if in.DingTalkSecret != nil {
+			s.DingTalkSecret = *in.DingTalkSecret
+		}
+		if in.DingTalkHook != nil {
+			if s.DingTalkWebhook = *in.DingTalkHook; strings.TrimSpace(s.DingTalkWebhook) == "" {
+				s.DingTalkSecret = ""
+			}
+		}
+		if in.ServerChanKey != nil {
+			s.ServerChanKey = *in.ServerChanKey
+		}
 		if err := settings.CheckTelegram(s.TelegramToken, s.TelegramChat); err != nil {
 			fail(rw, err)
 			return
@@ -3331,6 +3354,14 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		if err := settings.CheckPushover(s.PushoverToken, s.PushoverUser); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := settings.CheckDingTalk(s.DingTalkWebhook, s.DingTalkSecret); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := settings.CheckServerChan(s.ServerChanKey); err != nil {
 			fail(rw, err)
 			return
 		}
@@ -3373,8 +3404,8 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// a message to the saved Telegram chat, Discord webhook or Pushover
-	// user, to see that it arrives
+	// a message to the saved Telegram chat, Discord webhook, Pushover user,
+	// DingTalk robot or ServerChan SendKey, to see that it arrives
 	mux.HandleFunc("POST /api/alert-channels/test", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			To string `json:"to"`
@@ -3390,7 +3421,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 				c = &x
 			}
 		}
-		name := map[string]string{"telegram": "Telegram", "discord": "Discord", "pushover": "Pushover"}[in.To]
+		name := channelName(in.To, "en")
 		if name == "" {
 			fail(rw, fmt.Errorf("no such alert channel: %q", in.To))
 			return
@@ -3399,7 +3430,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			fail(rw, fmt.Errorf("%s isn't set", name))
 			return
 		}
-		title, body := barkTestText(trayLang(s.Lang, systemLang), name)
+		title, body := barkTestText(trayLang(s.Lang, systemLang), channelName(in.To, trayLang(s.Lang, systemLang)))
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
 		if err := c.send(ctx, title, body); err != nil {
@@ -3727,6 +3758,7 @@ func stateSettings(s settings.Settings) settings.Settings {
 	s.Proxies, s.LANKey, s.BarkKey, s.GitHubToken = nil, "", "", ""
 	s.TelegramToken, s.DiscordWebhook = "", ""
 	s.PushoverToken, s.PushoverUser = "", ""
+	s.DingTalkWebhook, s.DingTalkSecret, s.ServerChanKey = "", "", ""
 	s.UpdateHook, s.UpdateHookToken = "", ""
 	return s
 }

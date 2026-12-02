@@ -970,6 +970,15 @@ type Settings struct {
 	// both, kept as the Telegram token is.
 	PushoverToken string `json:"pushoverToken,omitempty"`
 	PushoverUser  string `json:"pushoverUser,omitempty"`
+	// DingTalkWebhook and DingTalkSecret are a DingTalk group's custom
+	// robot: its webhook address (with its access_token) and its signing
+	// secret (加签, SEC…; "" for a robot that checks a keyword or an IP
+	// instead). ServerChanKey is a ServerChan (Server酱) SendKey: Turbo's
+	// SCT…, Server酱³'s sctp<uid>t… or Max's scx-<uid>-… (yingxianyu on
+	// X). Secrets all three, kept as the Telegram token is.
+	DingTalkWebhook string `json:"dingtalkWebhook,omitempty"`
+	DingTalkSecret  string `json:"dingtalkSecret,omitempty"`
+	ServerChanKey   string `json:"serverChanKey,omitempty"`
 	// PlainNames has the model lists magpie gives agents name each model
 	// by its name alone, without its provider's or "routing group" after it
 	// (#335) — but for two in one list that would read the same, which keep
@@ -3118,6 +3127,12 @@ func saveOwn(s Settings, recording, reads bool) error {
 	if err := CheckPushover(s.PushoverToken, s.PushoverUser); err != nil {
 		return err
 	}
+	if err := CheckDingTalk(s.DingTalkWebhook, s.DingTalkSecret); err != nil {
+		return err
+	}
+	if err := CheckServerChan(s.ServerChanKey); err != nil {
+		return err
+	}
 	if math.IsNaN(s.BalanceAlert) || math.IsInf(s.BalanceAlert, 0) || s.BalanceAlert < 0 {
 		return fmt.Errorf("a balance alert is at an amount of 0 or more (0 for off), not %v", s.BalanceAlert)
 	}
@@ -3448,6 +3463,8 @@ func (s Settings) normal() Settings {
 	s.DiscordWebhook = strings.TrimSpace(s.DiscordWebhook)
 	s.UpdateHook, s.UpdateHookToken = strings.TrimSpace(s.UpdateHook), strings.TrimSpace(s.UpdateHookToken)
 	s.PushoverToken, s.PushoverUser = strings.TrimSpace(s.PushoverToken), strings.TrimSpace(s.PushoverUser)
+	s.DingTalkWebhook, s.DingTalkSecret = strings.TrimSpace(s.DingTalkWebhook), strings.TrimSpace(s.DingTalkSecret)
+	s.ServerChanKey = strings.TrimSpace(s.ServerChanKey)
 	// a reply's model name: memberModel, as a magpie before replyModel
 	// kept it, when replyModel isn't set, and kept beside it for that
 	// magpie

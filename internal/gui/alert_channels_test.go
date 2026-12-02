@@ -5,9 +5,11 @@ package gui
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -391,5 +393,167 @@ func TestPushoverAlertChannel(t *testing.T) {
 	}
 	if code, body = call("POST", "/api/settings/alert-channels", `{"pushoverToken":"","pushoverUser":""}`); code != http.StatusOK || settings.Load().PushoverToken != "" || settings.Load().PushoverUser != "" || settings.Load().BarkDaily != "" || strings.Contains(body, `"pushoverSet"`) {
 		t.Fatalf("remove Pushover: %d %s %+v", code, body, settings.Load())
+	}
+}
+
+// fakeCN is a DingTalk robot and a ServerChan server in one: it keeps what
+// it was sent and where, and answers both errcode and code with code.
+type fakeCN struct {
+	mu   sync.Mutex
+	got  []map[string]any
+	url  []string
+	code int
+	*httptest.Server
+}
+
+func newFakeCN(t *testing.T) *fakeCN {
+	f := &fakeCN{}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var m map[string]any
+		json.Unmarshal(b, &m)
+		f.mu.Lock()
+		f.got, f.url = append(f.got, m), append(f.url, r.URL.String())
+		code := f.code
+		f.mu.Unlock()
+		if code == 0 {
+			w.Write([]byte(`{"errcode":0,"errmsg":"ok","code":0,"message":"","data":{}}`))
+			return
+		}
+		fmt.Fprintf(w, `{"errcode":%d,"errmsg":"down","code":%d,"message":"down"}`, code, code)
+	}))
+	old := chatpush.ServerChanAPI
+	chatpush.ServerChanAPI = f.URL + "/sc/"
+	t.Cleanup(func() { chatpush.ServerChanAPI = old; f.Close() })
+	return f
+}
+
+func (f *fakeCN) sent() ([]map[string]any, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.got...), append([]string(nil), f.url...)
+}
+
+// Settings' DingTalk and ServerChan (yingxianyu on X) are saved with the
+// robot's webhook, its signing secret and the SendKey kept away from the
+// page, checked before they are, tested, kept by a save of the Settings
+// page, sent every alert, and the daily summary goes with the last one
+// taken away. A DingTalk webhook taken away takes its secret with it.
+func TestDingTalkServerChanAlertChannels(t *testing.T) {
+	barkSandbox(t)
+	f := newFakeCN(t)
+	const token, secret, key = "guiDingTalkAccessTokenForTestsOnly0123", "SECguiDingTalkSecretForTestsOnly", "SCT77TguiServerChanKeyForTestsOnly"
+	hook := f.URL + "/robot/send?access_token=" + token
+	call := func(method, path, body string) (int, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+	hidden := func(b string) bool {
+		return !strings.Contains(b, token) && !strings.Contains(b, secret) && !strings.Contains(b, key)
+	}
+	for _, to := range []string{"dingtalk", "serverchan"} {
+		if code, _ := call("POST", "/api/alert-channels/test", `{"to":"`+to+`"}`); code == http.StatusOK {
+			t.Fatalf("a test to %s with nothing set sent", to)
+		}
+	}
+	for _, bad := range []string{
+		`{"dingtalkSecret":"` + secret + `"}`,
+		`{"dingtalkWebhook":"` + f.URL + `/robot/send"}`,
+		`{"dingtalkWebhook":"` + f.URL + `/elsewhere?access_token=` + token + `"}`,
+		`{"dingtalkWebhook":"` + hook + `","dingtalkSecret":"notASecret"}`,
+		`{"serverChanKey":"` + key + ` x"}`,
+		`{"serverChanKey":"sctp12"}`,
+	} {
+		code, body := call("POST", "/api/settings/alert-channels", bad)
+		if code == http.StatusOK || !hidden(body) {
+			t.Errorf("%s: %d %s", bad, code, body)
+		}
+	}
+	if s := settings.Load(); s.DingTalkWebhook != "" || s.DingTalkSecret != "" || s.ServerChanKey != "" {
+		t.Fatalf("a refused one was saved: %+v", s)
+	}
+	code, body := call("POST", "/api/settings/alert-channels", `{"dingtalkWebhook":" `+hook+` ","dingtalkSecret":" `+secret+` ","serverChanKey":" `+key+` "}`)
+	if s := settings.Load(); code != http.StatusOK || s.DingTalkWebhook != hook || s.DingTalkSecret != secret || s.ServerChanKey != key {
+		t.Fatalf("set: %d %s, saved %+v", code, body, s)
+	}
+	_, got := call("GET", "/api/settings", "")
+	_, state := call("GET", "/api/state", "")
+	for _, b := range []string{body, got, state} {
+		if !hidden(b) {
+			t.Errorf("the page was told a webhook, secret or key: %s", b)
+		}
+	}
+	if !strings.Contains(got, `"dingtalkSet":true`) || !strings.Contains(got, `"serverChanSet":true`) {
+		t.Errorf("the page wasn't told they are set: %s", got)
+	}
+	// a Settings save, with the fields blank as the page has them, keeps them
+	if code, body = call("POST", "/api/settings", `{"theme":"dark","dingtalkWebhook":"","dingtalkSecret":"","serverChanKey":""}`); code != http.StatusOK {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	if s := settings.Load(); s.DingTalkWebhook != hook || s.DingTalkSecret != secret || s.ServerChanKey != key {
+		t.Fatalf("a Settings save changed them: %+v", s)
+	}
+	for _, to := range []string{"dingtalk", "serverchan"} {
+		if code, body = call("POST", "/api/alert-channels/test", `{"to":"`+to+`"}`); code != http.StatusOK {
+			t.Fatalf("test %s: %d %s", to, code, body)
+		}
+	}
+	g, at := f.sent()
+	if len(g) != 2 {
+		t.Fatalf("sent %v", g)
+	}
+	// each test names its channel in the language magpie speaks
+	lang := trayLang(settings.Load().Lang, systemLang)
+	ding, _ := url.Parse(at[0])
+	if text, _ := g[0]["text"].(map[string]any); ding.Path != "/robot/send" || ding.Query().Get("access_token") != token ||
+		ding.Query().Get("sign") == "" || ding.Query().Get("timestamp") == "" || g[0]["msgtype"] != "text" ||
+		!strings.Contains(fmt.Sprint(text["content"]), "magpie") || !strings.Contains(fmt.Sprint(text["content"]), channelName("dingtalk", lang)) {
+		t.Errorf("DingTalk was sent %v at %s", g[0], at[0])
+	}
+	if at[1] != "/sc/"+key+".send" || g[1]["title"] != "magpie" || !strings.Contains(fmt.Sprint(g[1]["desp"]), channelName("serverchan", lang)) {
+		t.Errorf("ServerChan was sent %v at %s", g[1], at[1])
+	}
+	// an alert goes to both
+	n := &notifier{err: errors.New("no notifications here")}
+	n.once.Do(func() {})
+	n.send("Allowance", "Claude 5h is at 90%")
+	for deadline := time.Now().Add(5 * time.Second); len(g) < 4 && time.Now().Before(deadline); g, at = f.sent() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(g) != 4 {
+		t.Fatalf("the alert went as %v", g)
+	}
+	for i := 2; i < 4; i++ {
+		if strings.HasPrefix(at[i], "/sc/") {
+			if g[i]["title"] != "Allowance" || g[i]["desp"] != "Claude 5h is at 90%" {
+				t.Errorf("ServerChan got %v", g[i])
+			}
+		} else if text, _ := g[i]["text"].(map[string]any); text["content"] != "magpie · Allowance\nClaude 5h is at 90%" {
+			t.Errorf("DingTalk got %v", g[i])
+		}
+	}
+	// a failed test says why, never the token, the secret or the key
+	f.mu.Lock()
+	f.code = 310000
+	f.mu.Unlock()
+	for _, to := range []string{"dingtalk", "serverchan"} {
+		if code, body = call("POST", "/api/alert-channels/test", `{"to":"`+to+`"}`); code == http.StatusOK || !strings.Contains(body, "down") || !hidden(body) {
+			t.Errorf("failed test %s: %d %s", to, code, body)
+		}
+	}
+	// the summary is on with these alone, and goes with the last taken away
+	if code, _ = call("POST", "/api/settings/bark", `{"daily":"21:00"}`); code != http.StatusOK || settings.Load().BarkDaily != "21:00" {
+		t.Fatalf("daily on: %d %+v", code, settings.Load())
+	}
+	if code, body = call("POST", "/api/settings/alert-channels", `{"dingtalkWebhook":""}`); code != http.StatusOK || strings.Contains(body, `"dingtalkSet"`) {
+		t.Fatalf("remove DingTalk: %d %s", code, body)
+	}
+	if s := settings.Load(); s.DingTalkWebhook != "" || s.DingTalkSecret != "" || s.ServerChanKey != key || s.BarkDaily != "21:00" {
+		t.Fatalf("after DingTalk went: %+v", s)
+	}
+	if code, body = call("POST", "/api/settings/alert-channels", `{"serverChanKey":""}`); code != http.StatusOK || settings.Load().ServerChanKey != "" || settings.Load().BarkDaily != "" {
+		t.Fatalf("remove ServerChan: %d %s %+v", code, body, settings.Load())
 	}
 }

@@ -12,13 +12,15 @@ import (
 // the credentials /api/settings keeps on disk: a saved proxy's password,
 // the old LAN key, the Bark key, the GitHub token, and a Telegram bot's
 // token and a Discord webhook (gandli on X), and Pushover's token and user
-// key (VersunPan on X). Neither does the
+// key (VersunPan on X), a DingTalk robot's webhook and secret and a
+// ServerChan SendKey (yingxianyu on X). Neither does the
 // last state served at start (?last=1), which has today's settings.
 func TestStateSendsNoCredentials(t *testing.T) {
 	sandboxHome(t)
 	const pass, lan, bark, gh = "hunter2-proxy-pass", "sk-magpie-statelanstatelanstatelan0123", "bark-state-key-0123", "ghp_statetokenstatetoken0123"
 	const tg, dc = "7123:state-telegram-token", "https://discord.com/api/webhooks/1/state-discord-hook"
 	const poToken, poUser = "aStatePushoverTokenForTests001", "uStatePushoverUserKeyForTest01"
+	const ding, dingSec, sck = "https://oapi.dingtalk.com/robot/send?access_token=stateDingTalkToken0123", "SECstateDingTalkSecret0123", "SCT1TstateServerChanKey0123"
 	h := Handler(nil, nil)
 	call := func(method, path, body string) string {
 		t.Helper()
@@ -37,6 +39,7 @@ func TestStateSendsNoCredentials(t *testing.T) {
 	s.LANKey, s.BarkKey, s.GitHubToken = lan, bark, gh
 	s.TelegramToken, s.TelegramChat, s.DiscordWebhook = tg, "12345", dc
 	s.PushoverToken, s.PushoverUser = poToken, poUser
+	s.DingTalkWebhook, s.DingTalkSecret, s.ServerChanKey = ding, dingSec, sck
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +48,14 @@ func TestStateSendsNoCredentials(t *testing.T) {
 		if path == "/api/state?last=1" && body == "null\n" {
 			t.Fatal("no state was kept for the next start")
 		}
-		for _, secret := range []string{pass, lan, bark, gh, tg, dc, "state-discord-hook", poToken, poUser} {
+		for _, secret := range []string{pass, lan, bark, gh, tg, dc, "state-discord-hook", poToken, poUser, "stateDingTalkToken0123", dingSec, sck} {
 			if strings.Contains(body, secret) {
 				t.Errorf("%s carries %q", path, secret)
 			}
 		}
 	}
-	if s := settings.Load(); s.Proxies[0].Pass != pass || s.LANKey != lan || s.BarkKey != bark || s.GitHubToken != gh || s.TelegramToken != tg || s.DiscordWebhook != dc || s.PushoverToken != poToken || s.PushoverUser != poUser {
+	if s := settings.Load(); s.Proxies[0].Pass != pass || s.LANKey != lan || s.BarkKey != bark || s.GitHubToken != gh || s.TelegramToken != tg || s.DiscordWebhook != dc || s.PushoverToken != poToken || s.PushoverUser != poUser ||
+		s.DingTalkWebhook != ding || s.DingTalkSecret != dingSec || s.ServerChanKey != sck {
 		t.Fatal("the credentials on disk were changed")
 	}
 }

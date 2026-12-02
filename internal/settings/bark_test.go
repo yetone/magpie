@@ -96,3 +96,68 @@ func TestCheckTelegramAPI(t *testing.T) {
 		}
 	}
 }
+
+// A DingTalk robot's webhook is the address its settings copy, with its
+// access_token, and its signing secret, optional, starts with SEC; an error
+// names neither, and a secret alone is refused (yingxianyu on X).
+func TestCheckDingTalk(t *testing.T) {
+	const tok = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const hook = "https://oapi.dingtalk.com/robot/send?access_token=" + tok
+	const sec = "SEC1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b"
+	for _, c := range []struct {
+		hook, secret string
+		ok           bool
+	}{
+		{"", "", true},
+		{hook, "", true},
+		{" " + hook + " ", " " + sec + " ", true},
+		{"https://oapi.dingtalk.io/robot/send?access_token=" + tok, sec, true},
+		{"", sec, false},
+		{"https://oapi.dingtalk.com/robot/send", "", false},
+		{"https://oapi.dingtalk.com/robot/send?access_token=", "", false},
+		{"oapi.dingtalk.com/robot/send?access_token=" + tok, "", false},
+		{"https://oapi.dingtalk.com/other?access_token=" + tok, "", false},
+		{"https://u:p@oapi.dingtalk.com/robot/send?access_token=" + tok, "", false},
+		{hook, sec[3:], false},
+		{hook, sec + " x", false},
+	} {
+		err := CheckDingTalk(c.hook, c.secret)
+		if (err == nil) != c.ok {
+			t.Errorf("%q %q: %v", c.hook, c.secret, err)
+		}
+		if err != nil && (strings.Contains(err.Error(), tok[:12]) || strings.Contains(err.Error(), sec[:12])) {
+			t.Errorf("the error names a secret: %v", err)
+		}
+	}
+}
+
+// A ServerChan SendKey is Turbo's SCT…, Server酱³'s sctp<uid>t… or Max's
+// scx-<uid>-…, as its SDK tells them apart, and nothing that would leave its
+// place in the address; an error never names it.
+func TestCheckServerChan(t *testing.T) {
+	for _, c := range []struct {
+		key string
+		ok  bool
+	}{
+		{"", true},
+		{"SCT123456TAbCdEfGhIjKlMnOpQrStUvWx", true},
+		{" sctp12345tAbCdEfGhIjKlMnOpQrStUvWxYz ", true},
+		{"scx-42-AbCdEfGhIjKlMnOpQrStUvWx", true},
+		{"sctpAbCdEf", false},
+		{"sctp12345t", false},
+		{"scx-042-AbCdEf", false},
+		{"scx-42-", false},
+		{"SCT12/../x", false},
+		{"SCT12 34", false},
+		{"https://sctapi.ftqq.com/SCT123456TAbCdEf.send", false},
+		{"AbCdEfGhIjKlMnOp", false},
+	} {
+		err := CheckServerChan(c.key)
+		if (err == nil) != c.ok {
+			t.Errorf("%q: %v", c.key, err)
+		}
+		if err != nil && len(c.key) > 6 && strings.Contains(err.Error(), c.key) {
+			t.Errorf("the error names the key: %v", err)
+		}
+	}
+}

@@ -2,17 +2,22 @@ package chatpush
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
-// fake is a Telegram, Discord or Pushover server: it records each request and
+// fake is a Telegram, Discord, Pushover, DingTalk or ServerChan server: it records each request and
 // answers with code and say.
 type fake struct {
 	mu   sync.Mutex
@@ -43,9 +48,14 @@ func newFake(t *testing.T, code int, say string) *fake {
 	}))
 	t.Cleanup(f.Close)
 	old, api, po := client, TelegramAPI, PushoverAPI
+	sc, sc3, scm := ServerChanAPI, ServerChan3API, ServerChanMaxAPI
 	client = &http.Client{} // the test's own: never the system proxy, never the network
 	TelegramAPI, PushoverAPI = f.URL, f.URL+"/1/messages.json"
-	t.Cleanup(func() { client, TelegramAPI, PushoverAPI = old, api, po })
+	ServerChanAPI, ServerChan3API, ServerChanMaxAPI = f.URL+"/", f.URL+"/sc3/%s/send/", f.URL+"/max/%s/"
+	t.Cleanup(func() {
+		client, TelegramAPI, PushoverAPI = old, api, po
+		ServerChanAPI, ServerChan3API, ServerChanMaxAPI = sc, sc3, scm
+	})
 	return f
 }
 
@@ -55,6 +65,17 @@ const (
 	// Pushover's own examples' shape: 30 letters and digits each
 	appToken = "azGDORePK8gMaC0QOYAMyEEuzJnyUi"
 	userKey  = "uQiRzpo4DXghDmr9QzzfQu27cmVRsG"
+	// a DingTalk robot's access_token (64 hex digits) and signing secret
+	dingToken = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+	// DingTalk's sample's inputs (timestamp 1577262236757, secret "this is
+	// secret") signed by its Python sample code: hmac.new(secret,
+	// "{ts}\n{secret}", sha256), base64
+	dingKnownSign = "hmPWwU+7lVdm3ZZz0r9tSfx0L4Q26jWOZr9+Gs6EZQM="
+	dingSecret    = "SECfakeSecretForTestsOnly0123456789abcdef0123456789abcdef01234567"
+	// ServerChan SendKeys of each kind
+	sctKey  = "SCT123456TfakeSendKeyForTestsOnly"
+	sctpKey = "sctp4321tfakeSendKeyForTestsOnly"
+	scxKey  = "scx-77-fakeSendKeyForTestsOnly"
 )
 
 // A message goes to Telegram as the Bot API documents sendMessage: a POST
@@ -286,8 +307,197 @@ func TestMessageCutToLimit(t *testing.T) {
 			t.Errorf("Pushover %s is %d UTF-16 units", k, n)
 		}
 	}
+	dt := newFake(t, 200, `{"errcode":0,"errmsg":"ok"}`)
+	if err := PushDingTalk(context.Background(), DingTalk{Webhook: dt.URL + "/robot/send?access_token=" + dingToken}, "magpie · today", long); err != nil {
+		t.Fatal(err)
+	}
+	tx, _ := dt.got[0]["text"].(map[string]any)
+	if v, _ := tx["content"].(string); len(utf16.Encode([]rune(v))) > dingtalkMax || len(utf16.Encode([]rune(v))) < dingtalkMax-4 || !strings.HasSuffix(v, "…") || strings.ContainsRune(v, '�') {
+		t.Errorf("DingTalk content is %d UTF-16 units", len(utf16.Encode([]rune(v))))
+	}
 	// a short one goes whole
 	if got := text("t", "b", 10); got != "t\nb" {
 		t.Errorf("short: %q", got)
+	}
+}
+
+// A DingTalk robot's message is a POST of JSON to its webhook, msgtype text
+// with the title over the body. With a signing secret the address also
+// carries timestamp and sign: HMAC-SHA256 keyed with the secret over
+// "<timestamp ms>\n<secret>", in base64, as DingTalk's security settings
+// page documents it (its Python sample's answer for these inputs, worked
+// out by hand below).
+func TestDingTalkSignedText(t *testing.T) {
+	f := newFake(t, 200, `{"errcode":0,"errmsg":"ok"}`)
+	oldNow := now
+	now = func() time.Time { return time.UnixMilli(1764300000123) }
+	t.Cleanup(func() { now = oldNow })
+	hook := f.URL + "/robot/send?access_token=" + dingToken
+	if err := PushDingTalk(context.Background(), DingTalk{Webhook: " " + hook + " ", Secret: " " + dingSecret + " "}, "magpie · Allowance", "Claude 5h is at 90%"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.reqs) != 1 || !strings.HasPrefix(f.ct[0], "application/json") {
+		t.Fatalf("requests %v %v", f.reqs, f.ct)
+	}
+	u, _ := url.Parse(strings.TrimPrefix(f.reqs[0], "POST "))
+	q := u.Query()
+	m := hmac.New(sha256.New, []byte(dingSecret))
+	m.Write([]byte("1764300000123\n" + dingSecret))
+	want := base64.StdEncoding.EncodeToString(m.Sum(nil))
+	if u.Path != "/robot/send" || q.Get("access_token") != dingToken || q.Get("timestamp") != "1764300000123" || q.Get("sign") != want {
+		t.Errorf("address %s, sign want %s", f.reqs[0], want)
+	}
+	// the sign goes URL-encoded, as DingTalk's sample's quote_plus has it
+	if raw := u.RawQuery; strings.Contains(want, "+") && !strings.Contains(raw, "%2B") || strings.Contains(want, "/") && !strings.Contains(raw, "%2F") {
+		t.Errorf("sign not encoded: %s", raw)
+	}
+	g := f.got[0]
+	tx, _ := g["text"].(map[string]any)
+	if g["msgtype"] != "text" || tx["content"] != "magpie · Allowance\nClaude 5h is at 90%" || len(g) != 2 {
+		t.Errorf("sent %v", g)
+	}
+	// with no secret, the webhook goes as written; errcode as a string is
+	// taken too, as DingTalk's own example writes it
+	f.say = `{"errcode":"0","errmsg":"ok"}`
+	if err := PushDingTalk(context.Background(), DingTalk{Webhook: hook}, "Balance", "OpenRouter is down to $4.80"); err != nil {
+		t.Fatal(err)
+	}
+	if f.reqs[1] != "POST /robot/send?access_token="+dingToken {
+		t.Errorf("unsigned address %s", f.reqs[1])
+	}
+	// a text that doesn't name magpie is headed with it, so a robot whose
+	// keyword is magpie takes it
+	if tx, _ := f.got[1]["text"].(map[string]any); tx["content"] != "magpie · Balance\nOpenRouter is down to $4.80" {
+		t.Errorf("keyword head: %v", f.got[1])
+	}
+}
+
+// The signature matches the one DingTalk's own sample code makes: for
+// timestamp 1577262236757 and secret "this is secret" the base64 HMAC-SHA256
+// below, worked out with Python's hmac as the sample does.
+func TestDingTalkSignKnownAnswer(t *testing.T) {
+	if got := dingtalkSign(1577262236757, "this is secret"); got != dingKnownSign {
+		t.Errorf("sign %s, want %s", got, dingKnownSign)
+	}
+}
+
+// DingTalk's refusal (a 200 with an errcode) is said with its errcode and
+// errmsg, never the access_token, the webhook or the secret, and nothing is
+// sent without a webhook.
+func TestDingTalkRefusalHidesSecrets(t *testing.T) {
+	f := newFake(t, 200, `{"errcode":310000,"errmsg":"sign not match, more: [https://ding-doc.dingtalk.com/doc#/serverapi2/qf2nxq] access_token=`+dingToken+`"}`)
+	d := DingTalk{Webhook: f.URL + "/robot/send?access_token=" + dingToken, Secret: dingSecret}
+	err := PushDingTalk(context.Background(), d, "t", "b")
+	if err == nil || !strings.Contains(err.Error(), "310000") || !strings.Contains(err.Error(), "sign not match") || strings.Contains(err.Error(), dingToken) || strings.Contains(err.Error(), dingSecret) {
+		t.Fatalf("error %v", err)
+	}
+	f.say = `{"errcode":300001,"errmsg":"token is not exist"}`
+	if err := PushDingTalk(context.Background(), d, "t", "b"); err == nil || !strings.Contains(err.Error(), "token is not exist") {
+		t.Fatalf("300001: %v", err)
+	}
+	// a 200 with no errcode isn't a message sent
+	f.say = `{}`
+	if err := PushDingTalk(context.Background(), d, "t", "b"); err == nil {
+		t.Fatal("a 200 with no errcode passed")
+	}
+	f.code, f.say = 502, `bad gateway`
+	if err := PushDingTalk(context.Background(), d, "t", "b"); err == nil || !strings.Contains(err.Error(), "Bad Gateway") {
+		t.Fatalf("502: %v", err)
+	}
+	n := len(f.reqs)
+	if PushDingTalk(context.Background(), DingTalk{Webhook: " ", Secret: dingSecret}, "t", "b") == nil || len(f.reqs) != n {
+		t.Errorf("sent with no webhook")
+	}
+	f.Close()
+	if err := PushDingTalk(context.Background(), d, "t", "b"); err == nil || strings.Contains(err.Error(), dingToken) || strings.Contains(err.Error(), dingSecret) {
+		t.Fatalf("unreachable: %v", err)
+	}
+}
+
+// Each kind of SendKey goes where ServerChan's SDK sends it: Turbo's SCT…
+// to sctapi.ftqq.com/<key>.send, Server酱³'s sctp<uid>t… to
+// <uid>.push.ft07.com/send/<key>.send and Max's scx-<uid>-… to
+// <uid>.max.ft07.com/<key>.send; an sctp or scx- key with no uid goes
+// nowhere.
+func TestServerChanURL(t *testing.T) {
+	for key, want := range map[string]string{
+		sctKey:              "https://sctapi.ftqq.com/" + sctKey + ".send",
+		" " + sctpKey + " ": "https://4321.push.ft07.com/send/" + sctpKey + ".send",
+		scxKey:              "https://77.max.ft07.com/" + scxKey + ".send",
+		"sctpXt1":           "",
+		"scx-0-abc":         "",
+		"scx-77":            "",
+	} {
+		if got := ServerChanURL(key); got != want {
+			t.Errorf("%q: %q, want %q", key, got, want)
+		}
+	}
+}
+
+// A ServerChan push is a POST of JSON with title and desp: the title on one
+// line, cut to 32 characters with the whole of it over the body then, and
+// the body's lines each a Markdown paragraph. It is sent only on code 0.
+func TestServerChanSend(t *testing.T) {
+	f := newFake(t, 200, `{"code":0,"message":"","data":{"pushid":"1","readkey":"r","error":"SUCCESS","errno":0}}`)
+	if err := PushServerChan(context.Background(), ServerChan{Key: " " + sctKey + " "}, "Allowance", "Claude 5h is at 90%\nCodex weekly is at 80%"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.reqs) != 1 || f.reqs[0] != "POST /"+sctKey+".send" || !strings.HasPrefix(f.ct[0], "application/json") {
+		t.Fatalf("requests %v %v", f.reqs, f.ct)
+	}
+	if g := f.got[0]; g["title"] != "Allowance" || g["desp"] != "Claude 5h is at 90%\n\nCodex weekly is at 80%" || len(g) != 2 {
+		t.Errorf("sent %v", g)
+	}
+	f.say = `{"code":0,"message":"SUCCESS","data":{"pushid":"2"}}`
+	long := "magpie · " + strings.Repeat("额度", 30) + "\nsecond line"
+	if err := PushServerChan(context.Background(), ServerChan{Key: sctpKey}, long, "body"); err != nil {
+		t.Fatal(err)
+	}
+	g := f.got[1]
+	title, _ := g["title"].(string)
+	if f.reqs[1] != "POST /sc3/4321/send/"+sctpKey+".send" || len(utf16.Encode([]rune(title))) > serverChanTitleMax || !strings.HasSuffix(title, "…") || strings.Contains(title, "\n") {
+		t.Errorf("Server酱³: %s %q", f.reqs[1], title)
+	}
+	if desp, _ := g["desp"].(string); !strings.HasPrefix(desp, "magpie · 额度") || !strings.Contains(desp, "second line\n\nbody") {
+		t.Errorf("a cut title isn't over the body: %q", desp)
+	}
+	if err := PushServerChan(context.Background(), ServerChan{Key: scxKey}, "t", "b"); err != nil || f.reqs[2] != "POST /max/77/"+scxKey+".send" {
+		t.Errorf("Max: %v %v", err, f.reqs)
+	}
+}
+
+// ServerChan's refusal is said with its message, never the SendKey, and a
+// 200 is sent only with code 0.
+func TestServerChanRefusalHidesKey(t *testing.T) {
+	f := newFake(t, 200, `{"code":40001,"message":"bad pushtoken `+sctKey+`","data":null}`)
+	c := ServerChan{Key: sctKey}
+	err := PushServerChan(context.Background(), c, "t", "b")
+	if err == nil || !strings.Contains(err.Error(), "bad pushtoken") || strings.Contains(err.Error(), sctKey) {
+		t.Fatalf("error %v", err)
+	}
+	f.say = `{"code":20001,"message":""}`
+	if err := PushServerChan(context.Background(), c, "t", "b"); err == nil || !strings.Contains(err.Error(), "code 20001") {
+		t.Fatalf("code only: %v", err)
+	}
+	f.say = `{"message":"ok"}`
+	if err := PushServerChan(context.Background(), c, "t", "b"); err == nil {
+		t.Fatal("a 200 with no code passed")
+	}
+	f.code, f.say = 500, `oops`
+	if err := PushServerChan(context.Background(), c, "t", "b"); err == nil || !strings.Contains(err.Error(), "Internal Server Error") {
+		t.Fatalf("500: %v", err)
+	}
+	n := len(f.reqs)
+	for _, k := range []string{" ", "sctpnouid", "scx-0-x"} {
+		if PushServerChan(context.Background(), ServerChan{Key: k}, "t", "b") == nil {
+			t.Errorf("%q sent", k)
+		}
+	}
+	if len(f.reqs) != n {
+		t.Errorf("a request went with no usable SendKey")
+	}
+	f.Close()
+	if err := PushServerChan(context.Background(), c, "t", "b"); err == nil || strings.Contains(err.Error(), sctKey) {
+		t.Fatalf("unreachable: %v", err)
 	}
 }
