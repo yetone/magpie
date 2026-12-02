@@ -1149,6 +1149,25 @@ func withOffline(scope string, supported []string) string {
 	return scope + " offline_access"
 }
 
+// askGoogleForRefreshToken asks Google for a refresh token on every sign-in.
+// A Web OAuth client gets one only with access_type=offline, and a repeat
+// sign-in needs prompt=consent even when the first one already granted the
+// scopes. Google's metadata doesn't list offline_access, so withOffline
+// cannot discover this from scopes_supported.
+func askGoogleForRefreshToken(q url.Values, endpoint *url.URL) {
+	if endpoint == nil || endpoint.Scheme != "https" || !strings.EqualFold(endpoint.Hostname(), "accounts.google.com") {
+		return
+	}
+	q.Set("access_type", "offline")
+	prompts := slices.DeleteFunc(strings.Fields(q.Get("prompt")), func(prompt string) bool {
+		return prompt == "none"
+	})
+	if !slices.Contains(prompts, "consent") {
+		prompts = append(prompts, "consent")
+	}
+	q.Set("prompt", strings.Join(prompts, " "))
+}
+
 func contains(l []string, s string) bool {
 	for _, x := range l {
 		if x == s {
@@ -1401,6 +1420,7 @@ func start(ctx context.Context, name, serverURL string, app *App, add *string) (
 	for k, v := range q {
 		aq[k] = v
 	}
+	askGoogleForRefreshToken(aq, au)
 	au.RawQuery = aq.Encode()
 
 	f := &flow{done: make(chan struct{}), redirect: redirect, oauth: state, st: State{ID: randomToken(9), Server: name, URL: au.String(), State: "waiting", PasteCallback: true}}
