@@ -8,6 +8,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
+const { reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/me";
@@ -146,8 +147,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await candidate.locator(".lib-tag.warn").textContent()).trim(), warn);
         assert.equal(await candidate.locator(".lib-tag.warn").getAttribute("title"), why);
         assert.equal(await candidate.locator("input").isChecked(), true);
-        await page.locator("#view-library .lib-pick").filter({ hasText: "Listed A" }).locator("input").uncheck();
-        await page.locator("#view-library .lib-pick").filter({ hasText: "Listed B" }).locator("input").uncheck();
+        for (const description of ["Listed A", "Listed B"]) {
+          const box = page.locator("#view-library .lib-pick").filter({ hasText: description }).locator("input");
+          // Bring the box clear of the stuck list head the way a reader
+          // does, with the wheel, before the pointer action (#8572): under
+          // load the row can sit under the head, and the page puts back a
+          // scroll it didn't take from the reader (#6996).
+          await reach(page, box);
+          await box.uncheck();
+        }
         await page.locator("#view-library .lib-probefoot button.primary").click();
         await page.waitForFunction(() => [...document.querySelectorAll("#view-library .lib-skill .name")].some((el) => el.firstChild.textContent.trim() === "space-skill"));
         assert.deepEqual(posts.map((p) => p.paths), [["skills/listed-a", "skills/listed-b"], ["skills/space skill"]], "the picker submits candidate paths, not display labels");
