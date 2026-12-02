@@ -660,3 +660,34 @@ func TestSettleDeclinedElsewhereIsKept(t *testing.T) {
 		t.Fatalf("another copy opens %q (%v), want the installed one", to, err)
 	}
 }
+
+// An update ended between moving magpie.exe aside and moving the new
+// version in (Windows ending magpie at a shutdown, xiaoyuZorro on X)
+// left magpie.exe.old and no magpie.exe. Opened again from the download,
+// magpie puts the newest copy kept aside back where it was, rather than
+// asking where to install as if it never had been.
+func TestSettlePutsBackAnExeLeftAside(t *testing.T) {
+	f := newInstallFixture(t)
+	f.installed(t, "MZ installed", 7)
+	old, older := f.to+".old", f.to+".old-2"
+	os.Rename(f.to, old)
+	os.WriteFile(older, []byte("MZ an older one"), 0o755)
+	f.versions[old], f.versions[older] = 7, 6
+	f.versions[f.exe] = 7
+	to, ok := installed()
+	if !ok || to != f.to {
+		t.Fatalf("installed() = %q, %v; want %q put back", to, ok, f.to)
+	}
+	if got := readString(t, f.to); got != "MZ installed" {
+		t.Fatalf("put back %q, want the newest kept aside", got)
+	}
+	if exists(old) {
+		t.Error("magpie.exe.old is still there")
+	}
+	if _, err := settle(f.exe); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.asked) != 0 {
+		t.Fatalf("asked where to install: %v", f.asked)
+	}
+}

@@ -112,8 +112,10 @@ func TestInstallBinaryReportsFailedRestore(t *testing.T) {
 	shortWaits(t)
 	exe, staged := rollbackFiles(t)
 	holdForRollbackTest(t, staged)
-	rename := renameFile
-	t.Cleanup(func() { renameFile = rename })
+	rename, link := renameFile, linkFile
+	t.Cleanup(func() { renameFile, linkFile = rename, link })
+	// a volume with no hard links: the exe is moved aside, and back
+	linkFile = func(string, string) error { return syscall.Errno(50) } // ERROR_NOT_SUPPORTED
 	var aside string
 	renameFile = func(from, to string) error {
 		err := os.Rename(from, to)

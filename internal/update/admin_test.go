@@ -93,6 +93,52 @@ func TestSwapScript(t *testing.T) {
 	}
 }
 
+// The script InstallBinaryAsAdmin runs as root copies the download, from
+// magpie's cache on what may be another volume, in beside the program
+// first and renames it over the program after: a mv across volumes is a
+// copy onto the program, and one ended part way (a shutdown) left a
+// half-written program at its path. Run here as the user, in a folder
+// they own.
+func TestAdminSwapScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the swap runs as root under /bin/sh, on a Mac or Linux")
+	}
+	dir := filepath.Join(t.TempDir(), `it's "a" \ $(dir) `)
+	exe, staged := filepath.Join(dir, "bin", "magpie"), filepath.Join(dir, "cache", "magpie.new")
+	os.MkdirAll(filepath.Dir(exe), 0o755)
+	os.MkdirAll(filepath.Dir(staged), 0o755)
+	os.WriteFile(exe, []byte("old"), 0o755)
+	os.WriteFile(staged, []byte("new"), 0o644)
+	script := adminSwapScript(staged, exe)
+	if !strings.Contains(script, "mv -f "+strings.TrimSuffix(shellQuote(filepath.Dir(exe)+string(filepath.Separator)), "'")) {
+		t.Errorf("the program is replaced from elsewhere than its own folder: %s", script)
+	}
+	if b, err := exec.Command("/bin/sh", "-c", script).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "new" {
+		t.Errorf("exe = %q", b)
+	}
+	if fi, err := os.Stat(exe); err != nil || fi.Mode().Perm()&0o111 == 0 {
+		t.Errorf("exe can't be run: %v %v", fi, err)
+	}
+	if left, _ := os.ReadDir(filepath.Dir(exe)); len(left) != 1 {
+		t.Errorf("left beside the program: %v", left)
+	}
+
+	// a failed copy leaves the program as it was, and nothing beside it
+	os.Remove(staged)
+	if exec.Command("/bin/sh", "-c", adminSwapScript(staged, exe)).Run() == nil {
+		t.Error("the swap succeeded without a download")
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "new" {
+		t.Errorf("exe = %q after a failed swap", b)
+	}
+	if left, _ := os.ReadDir(filepath.Dir(exe)); len(left) != 1 {
+		t.Errorf("left beside the program: %v", left)
+	}
+}
+
 // On a Mac the script goes to osascript as an AppleScript string, and a
 // dismissed prompt is ErrCanceled.
 func TestAsAdmin(t *testing.T) {

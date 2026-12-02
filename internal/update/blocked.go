@@ -181,14 +181,19 @@ func said(marker string) bool {
 }
 
 // putBack puts old in exe's place, the new version that was there out of
-// the way (removed, else kept as exe.blocked).
+// the way: replaced in one rename, so exe is never missing; where that
+// can't be, removed, else kept as exe.blocked (RemoveOld clears it), and
+// old moved in after.
 func putBack(exe, old string) error {
+	if moveIn(old, exe) == nil {
+		return nil
+	}
 	var err error
 	for i := 0; ; i++ {
-		if err = os.Remove(exe); err == nil || os.IsNotExist(err) {
+		if err = removeFile(exe); err == nil || os.IsNotExist(err) {
 			break
 		}
-		if err = os.Rename(exe, exe+".blocked"); err == nil {
+		if err = renameFile(exe, exe+".blocked"); err == nil {
 			break
 		}
 		if i == len(asideWaits) {
@@ -196,7 +201,7 @@ func putBack(exe, old string) error {
 		}
 		time.Sleep(asideWaits[i])
 	}
-	if err := os.Rename(old, exe); err != nil {
+	if err := renameFile(old, exe); err != nil {
 		return fmt.Errorf("couldn't put %s back from %s: %w", filepath.Base(exe), old, err)
 	}
 	return nil
