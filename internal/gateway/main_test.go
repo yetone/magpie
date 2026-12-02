@@ -10,12 +10,14 @@ import (
 
 	"github.com/yetone/magpie/internal/agentenv"
 	"github.com/yetone/magpie/internal/budget"
+	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/coderun"
 	"github.com/yetone/magpie/internal/gwbudget"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/gwtool"
 	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/middleware"
+	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/routes"
 	"github.com/yetone/magpie/internal/testenv"
@@ -99,8 +101,11 @@ func isolatedTests(m *testing.M) (int, error) {
 	// and speak HTTP: codex_socket_test's fakes speak the WebSocket
 	codexSocketOff.Store(true)
 	// Finding an inert CLI also prevents discovery from falling back to
-	// one installed at an absolute system path. Tests can prepend their
-	// own fakes, as fakeClaude does, and still use ordinary shell tools.
+	// one installed at an absolute system path. A machine's own Claude
+	// Code is passed over too: FindTools would otherwise compare its
+	// version with a test's fake by running the fake, which turns that
+	// version probe into an extra bridge run (#8274). Its PATH folder
+	// stays, so the other tools beside it remain usable.
 	// A test binary this one starts again (the cold-start redaction tests)
 	// runs the stand-ins its parent made: on macOS a newly written program
 	// waits for the system's first-run check, and under a full suite's load
@@ -122,6 +127,17 @@ func isolatedTests(m *testing.M) (int, error) {
 	if err := os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
 		return 1, err
 	}
+	findClaude := func() string {
+		if p, err := proc.LookPath("claude"); err == nil {
+			return p
+		}
+		p, _ := claudecode.Downloaded()
+		return p
+	}
+	claudeFind = findClaude
+	restoreClaude := provider.ClaudeExecutableForTest(findClaude)
+	defer restoreClaude()
+	proc.Forget()
 	// no route is written to disk behind a test's back; the history's own
 	// tests call saveRoute themselves
 	keepRoutes = false

@@ -925,6 +925,14 @@ func writeClaudeCredential(loc claudeCredentialLocation, c claudeCredentials) er
 // (claudecode.Find); a var so tests can fake it.
 var claudeExecutable = claudecode.Find
 
+// ClaudeExecutableForTest has the account-status read use find until the
+// returned restore is called.
+func ClaudeExecutableForTest(find func() string) (restore func()) {
+	old := claudeExecutable
+	claudeExecutable = find
+	return func() { claudeExecutable = old }
+}
+
 // claudeIdentity asks Claude Code itself which account is active. Its credential
 // blob intentionally contains tokens and plan metadata but no display identity;
 // `claude auth status --json` is the authoritative, non-secret view shown by the
