@@ -2466,6 +2466,15 @@ Enter) enlarging the plot and another taking it back without moving the
 page, no curve for a key of one reading, and the allowances' Off taking it
 away, in Chinese and English, light and dark.
 
+`segs-contrast.test.cjs` reads every Off / On control on Settings › Privacy
+(big_yooooo on X: in the dark theme the chosen side couldn't be told from
+the other). In dark the chosen option's thumb is lighter than its track by
+1.5:1 or more (it was darker, 1.14:1), in light it stands off by its edge,
+and its word reads at 4.5:1 and more strongly than the other's; the context
+card's look buttons and the import sheet's app tabs are read the same way.
+Light, dark and system dark, English and Chinese, Chromium and WebKit; the
+API is faked, `MAGPIE_ASSETS` selects older assets to see it fail.
+
 With Node.js and Playwright available, `make test-ui` manually runs the whole suite:
 every `internal/gui/tests/*.test.cjs`, discovered automatically. Files are
 independent and run a few at a time (`UI_TEST_CONCURRENCY`, default 2); set

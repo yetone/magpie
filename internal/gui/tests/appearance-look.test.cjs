@@ -170,11 +170,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const before = await settled(page, sel);
       same(before, before.fg, "magpie's own look: what is chosen is in the text's ink");
       // 「主题深色依然还是灰色」: the chosen option's thumb is tinted too,
-      // and is its own grey, exactly as before, with no accent
+      // and with no accent is the raised grey the header switch's is
+      // (--seg-thumb: the card's white in light, lighter than its track in
+      // dark, where the card's grey read as the side not chosen; big_yooooo)
       const thumbs = ["#themeSegs .segs > .thumb", "#birdSegs .segs > .thumb", "#reduceMotionSegs .segs > .thumb"];
       const grounds = () => page.evaluate((sel) => sel.map((s) => { const e = document.querySelector(s); return e ? getComputedStyle(e).backgroundColor : "missing " + s; }), thumbs);
-      const card = await page.evaluate(() => { const p = document.createElement("i"); p.style.background = "var(--card)"; document.body.append(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; });
-      assert.deepEqual(await grounds(), thumbs.map(() => card), "magpie's own look: the thumb is the card's grey");
+      const card = await page.evaluate(() => { const p = document.createElement("i"); p.style.background = "var(--seg-thumb)"; document.body.append(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; });
+      assert.deepEqual(await grounds(), thumbs.map(() => card), "magpie's own look: the thumb is its raised grey");
       const rgbOf = (h) => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
       for (const v of ["#0d9488", "#db2777"]) {
         await page.locator(`#accentPick .swatch[data-accent="${v}"]`).click();

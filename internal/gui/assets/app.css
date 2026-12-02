@@ -4290,7 +4290,10 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
   transition: opacity .15s; /* the glide is slide()'s, which only it starts */
   pointer-events: none;
 }
-.segs .thumb { border-radius: 5px; }
+/* the chosen option's thumb is raised off its track, as the header
+   switch's is: in dark a --card thumb was darker than the --pill track,
+   and the chosen side read as the other one (big_yooooo on X) */
+.segs .thumb { border-radius: 5px; background: var(--mark-fill, var(--seg-thumb)); box-shadow: var(--seg-edge); }
 /* a strip too wide for the window scrolls in itself: the regions,
    Connect's five APIs on a narrow one, and Usage → Sessions' agents,
    which #929 left widening the whole page until its last agent's
@@ -5413,7 +5416,7 @@ body.panel .modal { padding: 16px 12px; }
 .editor.importapps .apptabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--pill); overflow-x: auto; scrollbar-width: none; }
 .editor.importapps .apptab { flex: 1 1 0; min-width: max-content; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 12px; border-radius: 7px; font-size: 12.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); white-space: nowrap; }
 .editor.importapps .apptab:hover { color: var(--fg); }
-.editor.importapps .apptab.on { background: var(--mark-fill, var(--card)); color: var(--mark); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.editor.importapps .apptab.on { background: var(--mark-fill, var(--seg-thumb)); color: var(--mark); box-shadow: var(--seg-edge); }
 .editor.importapps .apptab.missing .applogo { filter: grayscale(1); opacity: .5; }
 .editor.importapps .apptab .count { min-width: 16px; padding: 0 5px; border-radius: 8px; font-size: 10.5px; line-height: 16px; text-align: center; color: var(--fg-2); background: var(--line); }
 .editor.importapps .apptab.missing .count { background: none; color: var(--faint); }
