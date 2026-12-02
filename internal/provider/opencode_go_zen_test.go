@@ -1,12 +1,18 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/catalog"
 )
 
@@ -126,5 +132,98 @@ func TestOpenCodeGoListsZenFreeModels(t *testing.T) {
 	zen := Provider{ID: "zen", Name: "OpenCode Zen", Preset: "opencode-zen", Catalog: "opencode", Chat: "https://opencode.ai/zen/v1", Key: OpenCodeAnonymousKey}
 	if zen.ZenFreeOnGo("hy4-flash-free") {
 		t.Error("Zen's own free model read as Zen's on Go")
+	}
+}
+
+// goModelTestAsk is a request a model test sent: where, and with which key.
+type goModelTestAsk struct{ url, auth, apiKey, model string }
+
+// CorrectRoad on X, the second report: on an OpenCode Go provider the
+// model test (测试模型) of deepseek-v4.1-flash-free, which the provider
+// lists as one of Zen's free models, said "400 · Model
+// deepseek-v4.1-flash-free isn't included in OpenCode Go", while
+// OpenCode itself answered it. The gateway asked it at Zen's free tier;
+// the test asked Go with the user's Go key. It asks where the gateway
+// asks now: Zen's free tier, with the public key. Go's own models stay on
+// Go with the key, and a free model Go's stale list still has, which Go
+// turns away, is asked once more at Zen, as the gateway asks it.
+func TestOpenCodeGoModelTestAsksZenFreeAtZen(t *testing.T) {
+	autolistHome(t)
+	modelsDevZenFree(t)
+	var mu sync.Mutex
+	var asked []goModelTestAsk
+	rt := openCodeTransport(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		model := gjson.GetBytes(b, "model").String()
+		mu.Lock()
+		asked = append(asked, goModelTestAsk{r.URL.Host + r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("x-api-key"), model})
+		mu.Unlock()
+		h := http.Header{"Content-Type": {"application/json"}}
+		reply, status := `{"id":"c","object":"chat.completion","model":"`+model+`","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`, 200
+		if strings.HasPrefix(r.URL.Path, "/inference/go/") && model != "glm-5.3" {
+			// Go's refusal as the reporter's screenshot has it
+			reply, status = `{"type":"error","error":{"type":"ModelError","message":"Model `+model+` isn't included in OpenCode Go. See the models it includes at https://opencode.ai/console/go"}}`, 400
+		}
+		return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
+	})
+	oldT, oldC := http.DefaultTransport, http.DefaultClient.Transport
+	http.DefaultTransport, http.DefaultClient.Transport = rt, rt
+	t.Cleanup(func() { http.DefaultTransport, http.DefaultClient.Transport = oldT, oldC })
+	take := func() []goModelTestAsk {
+		mu.Lock()
+		defer mu.Unlock()
+		a := asked
+		asked = nil
+		return a
+	}
+
+	goKey := Provider{ID: "go", Name: "OpenCode Go", Preset: "opencode-go", Catalog: "opencode-go", Key: "sk-go-users-own",
+		Chat: OpenCodeGoChat, Responses: OpenCodeGoChat, Anthropic: OpenCodeGoAnthropic}
+	if err := Save(goKey); err != nil {
+		t.Fatal(err)
+	}
+	goListed(t, "go", OpenCodeGoChat)
+	p, _ := Find("go")
+	if !p.ZenFreeOnGo("deepseek-v4.1-flash-free") {
+		t.Fatal("deepseek-v4.1-flash-free isn't one of Zen's free models on Go")
+	}
+
+	for _, m := range []string{"deepseek-v4.1-flash-free", "hy4-flash-free"} {
+		r := p.TestModels(context.Background(), []string{m})[0]
+		a := take()
+		if !r.OK {
+			t.Errorf("%s: %+v (asked %+v)", m, r, a)
+			continue
+		}
+		if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer "+OpenCodeAnonymousKey ||
+			strings.Contains(a[0].auth+a[0].apiKey, "sk-go") || a[0].model != m {
+			t.Errorf("%s asked %+v", m, a)
+		}
+	}
+	r := p.TestModels(context.Background(), []string{"glm-5.3"})[0]
+	if a := take(); !r.OK || len(a) != 1 || a[0].url != "opencode.ai/inference/go/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" {
+		t.Errorf("glm-5.3: %+v asked %+v", r, a)
+	}
+
+	// Go's list as fetched before it dropped hy4-flash-free: asked at Go,
+	// turned away, and asked at Zen's free tier with the public key
+	stale := goKey
+	stale.ID = "go-stale"
+	if err := Save(stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive(stale.ID, OpenCodeGoChat, []catalog.Model{{ID: "glm-5.3"}, {ID: "hy4-flash-free"}}); err != nil {
+		t.Fatal(err)
+	}
+	q, _ := Find(stale.ID)
+	if q.ZenFreeOnGo("hy4-flash-free") {
+		t.Fatal("a model Go's own list has is read as Zen's alone")
+	}
+	r = q.TestModels(context.Background(), []string{"hy4-flash-free"})[0]
+	a := take()
+	if !r.OK || len(a) != 2 || a[0].url != "opencode.ai/inference/go/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" ||
+		a[1].url != "opencode.ai/inference/openai/v1/chat/completions" || a[1].auth != "Bearer "+OpenCodeAnonymousKey {
+		t.Errorf("hy4-flash-free on a stale list: %+v asked %+v", r, a)
 	}
 }

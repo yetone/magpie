@@ -3,6 +3,7 @@ package gateway
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -94,5 +95,54 @@ func TestOpenCodeGoServesZenFreeModels(t *testing.T) {
 	}
 	if a := asked()[n:]; len(a) != 1 || a[0].url != "opencode.ai/inference/go/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" {
 		t.Fatalf("glm-5.3 asked %+v", a)
+	}
+}
+
+// The same models asked on Messages and on Responses (Claude Code's and
+// Codex's APIs) go to Zen's free tier too, at the API Zen serves them on,
+// with the public key: forwardOnce is where each of them leaves.
+func TestOpenCodeGoZenFreeOnEveryAPI(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	writeCatalog(t, zenFreeCatalog)
+	if err := provider.Save(provider.Provider{ID: "go", Name: "OpenCode Go", Preset: "opencode-go", Catalog: "opencode-go", Key: "sk-go-users-own",
+		Chat: provider.OpenCodeGoChat, Responses: provider.OpenCodeGoChat, Anthropic: provider.OpenCodeGoAnthropic}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []goAsk
+	s := New()
+	s.client = &http.Client{Transport: countTransport(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		mu.Lock()
+		got = append(got, goAsk{r.URL.Host + r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("x-api-key"), string(b)})
+		mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/inference/go/") {
+			return &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(goUnavailable))}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader(streamFor(r.URL.Path, "from zen")))}, nil
+	})}
+	for _, c := range []struct{ path, body string }{
+		{"/v1/messages", `{"model":"go/deepseek-v4.1-flash-free","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hello"}]}`},
+		{"/v1/responses", `{"model":"go/deepseek-v4.1-flash-free","stream":true,"input":"hello"}`},
+	} {
+		mu.Lock()
+		got = nil
+		mu.Unlock()
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", c.path, strings.NewReader(c.body)))
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "from zen") {
+			t.Errorf("%s answered %d %s", c.path, rec.Code, rec.Body)
+		}
+		mu.Lock()
+		a := append([]goAsk(nil), got...)
+		mu.Unlock()
+		if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer public" ||
+			strings.Contains(a[0].auth+a[0].apiKey, "sk-go") || !strings.Contains(a[0].body, `"model":"deepseek-v4.1-flash-free"`) {
+			t.Errorf("%s asked %+v", c.path, a)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"net/http"
 	"slices"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -55,6 +56,16 @@ func (p Provider) ZenFreeSigner() Provider {
 	q := p
 	q.Key, q.Keys, q.KeyName = OpenCodeAnonymousKey, nil, ""
 	return q
+}
+
+// zenFreeSigner is p as it signs req: ZenFreeSigner when p is an OpenCode
+// Go provider and req goes to Zen's free tier (one of Zen's free models it
+// lists, tiny), so the user's Go key never goes there; else p.
+func (p Provider) zenFreeSigner(req *http.Request) Provider {
+	if p.atOpenCodeGo() && zenFreeTier(req) && openCodeGateway(req.URL.String()) == "zen" {
+		return p.ZenFreeSigner()
+	}
+	return p
 }
 
 // withZenFree is ms with Zen's free models added on an OpenCode Go key
