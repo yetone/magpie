@@ -1309,6 +1309,11 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 		// page's row tells a /fast turn (priority) apart (Anotiaww on X)
 		tier := bodyTier(provider.Responses, body)
 		seat := Weighed{ID: "codex", Provider: "openai", Name: "OpenAI", Icon: "openai", Who: who, Kind: "account", Agent: "codex", Model: model}
+		// whose sign-in it is, for the Routing page to find the account's
+		// card on the Usage page by: what is left of it
+		if p, ok := codexRelayedAccount(base, r.Header, on); ok {
+			seat.User = p.Account.User
+		}
 		link := s.titlePrompts.observe(r, body, metadata, kind, start)
 		captureTitle = link != nil && isTitleKind(kind)
 		turn, scan := agentTurnOf(r, kind)

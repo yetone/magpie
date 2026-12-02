@@ -639,6 +639,7 @@ type Tally struct {
 	Icon     string         `json:"icon,omitempty"`
 	Preset   string         `json:"preset,omitempty"`
 	Who      string         `json:"who,omitempty"`
+	User     string         `json:"user,omitempty"` // Weighed.User
 	Kind     string         `json:"kind"`
 	Agent    string         `json:"agent,omitempty"`
 	Plan     string         `json:"plan,omitempty"`
@@ -785,7 +786,7 @@ func foldTally(tallies map[string]*Tally, line []byte) {
 		}
 		if a.seen == 0 || ms >= a.seen { // how the latest request weighed it
 			a.ID, a.Provider, a.Name, a.Icon, a.Preset = w.ID, w.Provider, w.Name, w.Icon, w.Preset
-			a.Who, a.Kind, a.Agent, a.Plan, a.Model, a.Routing, a.Rank = w.Who, w.Kind, w.Agent, w.Plan, w.Model, w.Routing, w.Rank
+			a.Who, a.User, a.Kind, a.Agent, a.Plan, a.Model, a.Routing, a.Rank = w.Who, w.User, w.Kind, w.Agent, w.Plan, w.Model, w.Routing, w.Rank
 			a.seen = ms
 		}
 		// a rest on one model alone says nothing of the account (#1960),

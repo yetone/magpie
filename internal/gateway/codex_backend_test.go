@@ -1478,3 +1478,67 @@ func TestCodexListWithOwnModelsOff(t *testing.T) {
 		t.Errorf("switched on again: %v, ETag %q, was %q", got, back, before)
 	}
 }
+
+// A turn on Codex's own sign-in says whose sign-in it is beside its name
+// ("Codex's own sign-in"), in the trace and in the day's tallies, so the
+// Routing page finds that account's card on the Usage page
+// (kdEdw5K1b842289 on X: "what's left not known yet" there while Usage
+// showed its week): the account the Usage ledger counts the turn to. A
+// token of another ChatGPT account names none.
+func TestCodexOwnSignInSeatNamesItsAccount(t *testing.T) {
+	setup(t, provider.Chat, &fake{t: t})
+	chatgpt(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, sse(`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":9,"output_tokens":2}}}`))
+	})
+	codexChatGPTAuth(t, "me@example.com")
+	s := New()
+	turn := func(acct string) Weighed {
+		t.Helper()
+		before := len(s.Trace(t.Context(), 0, 0).Routes)
+		req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":"hi"}`))
+		req.Header.Set("Authorization", "Bearer chatgpt-token")
+		if acct != "" {
+			req.Header.Set("chatgpt-account-id", acct)
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		rs := s.Trace(t.Context(), 0, 0).Routes // in the order they came
+		if len(rs) != before+1 || len(rs[before].Order) != 1 {
+			t.Fatalf("routes %+v", rs)
+		}
+		w := rs[before].Order[0]
+		// the account the ledger counts the turn to, whose card it is
+		if u := usage.Load(time.Time{}); len(u) != before+1 || u[before].ProviderAccount != w.User {
+			t.Fatalf("seat %+v, ledger %+v", w, u)
+		}
+		return w
+	}
+	w := turn("acct-synthetic")
+	if w.Who != "Codex's own sign-in" || w.User != "me@example.com" || w.Provider != "openai" || w.Agent != "codex" {
+		t.Fatalf("own sign-in's seat %+v", w)
+	}
+	if w := turn(""); w.User != "me@example.com" {
+		t.Fatalf("a turn naming no account, on the one sign-in: %+v", w)
+	}
+	// a token of another ChatGPT account (a Codex in WSL) is no card here
+	if w := turn("acct-elsewhere"); w.Who != "Codex's own sign-in" || w.User != "" {
+		t.Fatalf("another account's token named as the sign-in's: %+v", w)
+	}
+	// the day's tallies carry it, for a page opened after the request
+	line, _ := json.Marshal(tallied{Time: time.Now(), Order: []Weighed{w, {ID: "codex", Provider: "openai", Who: "Codex's own sign-in", User: "me@example.com", Kind: "account", Agent: "codex"}},
+		Tries: []Try{{ID: "codex", Done: true, Status: 200, Start: time.Now()}}})
+	tallies := map[string]*Tally{}
+	foldTally(tallies, line)
+	if len(tallies) != 1 {
+		t.Fatalf("tallies %+v", tallies)
+	}
+	for _, a := range tallies {
+		if a.User != "me@example.com" || a.Who != "Codex's own sign-in" || a.OK != 1 {
+			t.Fatalf("tally %+v", a)
+		}
+	}
+}

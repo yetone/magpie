@@ -6,6 +6,13 @@ in all five languages at 1100px and 420px on Chromium and WebKit (#6635).
 `model-context-tooltip.test.cjs` runs the production model-list insertion
 without a browser, including unknown windows and existing tooltip text.
 
+`routing-codex-own-quota.test.cjs` draws Routing's Accounts and keys with a
+turn on Codex's own sign-in (kdEdw5K1b842289 on X: "what's left not known
+yet" while Usage showed the week) and checks the row shows the Usage card's
+windows, from a live request and from the day's tallies alone, in all five
+languages at 1100px and 420px on Chromium and WebKit. The API is faked;
+`MAGPIE_ASSETS` selects older assets to see it fail.
+
 `plugin-page-disclosure.test.cjs` checks a page's same-line disclosure of
 hooks and local services alongside API reads, before enabling and after
 the real switch request, in all five languages at 980px and 420px on

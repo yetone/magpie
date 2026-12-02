@@ -451,7 +451,12 @@ the route's account to app.js's `quotas`: a card of this computer (no
 this computer's cards with no kind; only a remote's are told one, so asking
 for `subscription` alone matched none in the app) whose provider is the account's `agent` (a plugin's
 provider id) or its provider, and whose user is the account's, ignoring
-case. `winsOf` names them with `familyWindows`, `quotaText` and
+case. A seat named for what it is rather than whose (Codex's own sign-in,
+provider `openai`, `who` "Codex's own sign-in") carries `user`, the
+account the sign-in is (`Weighed.User`, set by `codexUpstreamOn` from
+`codexRelayedAccount` and kept in `DayTallies`), and is matched by that;
+a token of another ChatGPT account names none (see
+`routing-codex-own-quota.test.cjs`). `winsOf` names them with `familyWindows`, `quotaText` and
 `resetInText`. Nothing new is read: opening Routing asks
 `/api/usage/quotas` in the ordinary way (`show`, when the readings are
 missing or over a minute old), never `?asked=1`. A kept day's list shows

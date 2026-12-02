@@ -5415,7 +5415,10 @@ function routingPage(part) {
   }
   function cardFor(w) {
     if (w.kind !== "account" || !Array.isArray(quotas)) return null;
-    const user = (w.who || "").trim().toLowerCase();
+    // a seat named for what it is (Codex's own sign-in) by whose it is
+    // (kdEdw5K1b842289 on X: "what's left not known yet" on Routing, the
+    // week's window on Usage)
+    const user = (w.user || w.who || "").trim().toLowerCase();
     // this computer's own cards come with no kind (SubscriptionQuota.Kind
     // is "" here, only a remote magpie's are told one), so asking for
     // "subscription" matched none of them in the app (Sdsi134a on X: a

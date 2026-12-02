@@ -352,8 +352,9 @@ type Weighed struct {
 	Name     string  `json:"name"` // the provider's
 	Icon     string  `json:"icon,omitempty"`
 	Preset   string  `json:"preset,omitempty"`
-	Who      string  `json:"who,omitempty"` // the account, or the key's name or its masked self
-	Kind     string  `json:"kind"`          // "account", "key", or "provider" when it has one
+	Who      string  `json:"who,omitempty"`  // the account, or the key's name or its masked self
+	User     string  `json:"user,omitempty"` // whose a seat Who names by what it is ("Codex's own sign-in"): its Usage card's user
+	Kind     string  `json:"kind"`           // "account", "key", or "provider" when it has one
 	Agent    string  `json:"agent,omitempty"`
 	Plan     string  `json:"plan,omitempty"`
 	Model    string  `json:"model"`
