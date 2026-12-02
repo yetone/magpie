@@ -13,10 +13,12 @@ import (
 
 // The usage log, as the Usage page reads it (HoGee_xxl on X: an app of
 // their own reading magpie's usage over its gateway, as they can't over
-// the GUI's /api/usage): GET /v1/magpie/usage is the page's summary of a
-// ?period=, the same JSON as /api/usage, and GET /v1/magpie/usage/requests
-// its requests a page at a time, with /api/usage/requests' filters. Both
-// are read-only, and what was said in a call is not told here.
+// the GUI's /api/usage): GET /v1/magpie/usage is the page's gateway summary
+// of a ?period=, the same JSON as /api/usage, and GET
+// /v1/magpie/usage/requests its complete request ledger a page at a time,
+// including calls read from agents' own session files, with
+// /api/usage/requests' filters. Both are read-only, and what was said in a
+// call is not told here.
 //
 // They name accounts, keys and sessions, so, as /v1/magpie/quotas, they
 // answer this machine, and another only with an enabled gateway key while

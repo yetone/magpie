@@ -3322,11 +3322,17 @@ read-only key is refused 403 `gateway_key_read_only` and a held key 403
 `gateway_key_held`.
 
 An app of your own can read the Usage page's numbers too.
-`GET /v1/magpie/usage?period=<today|week|month|all>` is the page's summary,
+`GET /v1/magpie/usage?period=<today|7d|30d|all>` is the gateway summary,
 the same JSON as the window's `/api/usage` (`path` is left out for another
 machine), with every session in `sessions` where the window's lists the
-top 100 by tokens; `sessionCount` is how many there are. `GET /v1/magpie/usage/requests` is its requests a page at a time
-(`offset`, `limit` up to 500), with the same filters as the Requests log:
+top 100 by tokens; `sessionCount` is how many there are. It counts calls
+that went through magpie alone, not the agents' own calls read from their
+session files. The complete request ledger is `GET
+/v1/magpie/usage/requests`. With `period=<period>&limit=1`, its `total`,
+`by.agent`, `through` and `direct` still cover every matching request,
+including the session-file calls, while `rows` holds one row. Without
+`limit=1`, the same route returns the rows a page at a time (`offset`,
+`limit` up to 500), with the same filters as the Requests log:
 `period`, `day`, `agent`, `provider`, `model`, `account`, `callerKey`,
 `purpose`, `failed`, `retried`, `q`, `via`, `computer`. `callerKey=none`
 keeps the calls no gateway key made, and `by.callerKey` splits the page's

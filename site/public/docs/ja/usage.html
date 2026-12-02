@@ -222,9 +222,9 @@ magpie model prices                                       # every model you pric
 # → claude/claude-opus-5-5 | claude a@example.com* 5h 62% 7d 41% | claude B 5h 8% 7d 30%</pre></div>
     <p>自分のステータスライン（claude-hud やスクリプト）は上書きされません。Claude Code がゲートウェイにどうサインインしていても使えます。</p>
     <h2 id="api"><a class="anchor" href="#api">他のプログラムから読む</a></h2>
-    <p>使用量ページの集計とリクエスト一覧は、ゲートウェイからも読み取り専用で取得できます。会話の内容は含みません。</p>
+    <p><code>GET /v1/magpie/usage</code> はゲートウェイの集計で、magpie を通ったリクエストだけを数えます。<code>GET /v1/magpie/usage/requests</code> はエージェント自身のセッションファイルから読んだものも含む、すべてのリクエストです。合計と内訳は一致したすべてを数え、<code>limit=1</code> は一覧だけを 1 行にします。どちらも読み取り専用で、会話の内容は含みません。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="use-api">コピー</button><pre id="use-api">GET /v1/magpie/usage
-GET /v1/magpie/usage/requests</pre></div>
+GET /v1/magpie/usage/requests?period=today&amp;limit=1</pre></div>
     <p>別のコンピューターからはゲートウェイキーが必要です。予算・モデル・アカウントで制限されたキーは集計を読めず、一覧には自分のリクエストだけが入ります。</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">よくある質問</a></h2>

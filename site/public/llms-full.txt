@@ -9450,11 +9450,11 @@ A status line of your own (claude-hud, a script) is never written over. It works
 
 ## From other programs
 
-The Usage page's summary and request list are served by the gateway too, read-only and without conversation text:
+`GET /v1/magpie/usage` is the gateway's summary: calls that went through magpie only. `GET /v1/magpie/usage/requests` is every call, those read from the agents' own session files too; its totals and splits count every match, and `limit=1` keeps only the list to one row. Both are read-only and carry no conversation text.
 
 ```
 GET /v1/magpie/usage
-GET /v1/magpie/usage/requests
+GET /v1/magpie/usage/requests?period=today&limit=1
 ```
 
 From another computer they need a gateway key. A key held to a budget, models or accounts is refused the summary and gets only its own requests in the list.
@@ -10839,8 +10839,8 @@ The Library’s other MCP servers through the MCP router: a key with a model, ac
 
 What the Usage page shows is also served as JSON, to this computer and, while magpie is shared, to a request with a gateway key. A key held to a budget, models or accounts is told only its own calls and limit, and the quotas of what it may use once its owner turns on Quotas for it (`magpie gateway-key quotas <id> on`).
 
-- `/v1/magpie/usage?period=today|7d|30d|all`: totals, by model, agent, provider, account and gateway key.
-- `/v1/magpie/usage/requests`: the request log, with `period`, `day`, `offset`, `limit`, and filters `model`, `agent`, `provider`, `account`, `callerKey`, `failed=1`, `retried=1` and `q`.
+- `/v1/magpie/usage?period=today|7d|30d|all`: the gateway-only summary, with totals and splits by model, agent, provider, account and gateway key. Calls read from the agents' own session files are not in it.
+- `/v1/magpie/usage/requests`: the complete request log, including session-file calls, with `period`, `day`, `offset`, `limit`, and filters `model`, `agent`, `provider`, `account`, `callerKey`, `failed=1`, `retried=1`, `q` and `via`. Its totals, `through`, `direct` and `by` cover every match even with `limit=1`.
 - `/v1/magpie/usage/requests?cursor=start`: the same requests as changes for a ledger of your own: `rows` to upsert by a stable `id` (with `original_ids`), `deleted` ids, `next_cursor` and `has_more`; `cursor=now` reads only what comes after, and a cursor magpie cannot resume from is refused with a `code`, never skipped.
 - `/v1/magpie/quotas`: each subscription’s windows (`?kept=1` without asking the vendors); `/v1/magpie/quotas/history?days=`: what was left over time, 45 days at most.
 - `/v1/magpie/limit`: the key’s own limits, its expiry, and its issuer’s limits; for a held key, what holds it (`heldTo`), its `models`, and whether it is told quotas (`quotas`, `quotaProviders`).
@@ -11318,7 +11318,7 @@ A vendor’s own fields: `/v1/images/generations` and `/v1/videos` take OpenAI�
 
 ### Optional
 
-Send `X-Magpie-Session: <id>` with a conversation’s requests and `GET /v1/magpie/route?session=<id>` says which model a routing group picked for the turn and the fallbacks it tried, before the first token (long-poll with `after=<seq>&wait=<s>`). `GET /v1/magpie/quotas` lists the user’s subscription allowances, and `GET /v1/magpie/usage` and `/v1/magpie/usage/requests` the Usage page’s numbers and its requests (with `session`, and `subagent`/`parent_agent` for a Claude Code subagent’s call). They answer only this machine, or another with a gateway key; a key held to a budget, models or accounts sees its own calls and routes alone, and is refused the quotas unless its owner lets it see those of what it may use (`magpie gateway-key quotas <id> on`; its own limit is `GET /v1/magpie/limit`). Calls your app makes to its vendor itself can be reported with `POST /v1/magpie/usage/requests` (one record or up to 5000 a post, in `usage.jsonl`’s shape, each with a `rid`; past times are kept, so a history can be backfilled). They show on the Usage page as reported, and never count against a key’s limit. The [reference](https://github.com/yetone/magpie/blob/main/docs/reference.md#connecting-anything-else) has the details.
+Send `X-Magpie-Session: <id>` with a conversation’s requests and `GET /v1/magpie/route?session=<id>` says which model a routing group picked for the turn and the fallbacks it tried, before the first token (long-poll with `after=<seq>&wait=<s>`). `GET /v1/magpie/quotas` lists the user’s subscription allowances. `GET /v1/magpie/usage` is the gateway summary alone. `GET /v1/magpie/usage/requests?limit=1` returns the complete totals and breakdowns, including calls read from the agents’ own session files, while limiting `rows` to one, and without `limit=1` it pages the complete request log (with `session`, and `subagent`/`parent_agent` for a Claude Code subagent’s call). They answer only this machine, or another with a gateway key; a key held to a budget, models or accounts sees its own calls and routes alone, and is refused the quotas unless its owner lets it see those of what it may use (`magpie gateway-key quotas <id> on`; its own limit is `GET /v1/magpie/limit`). Calls your app makes to its vendor itself can be reported with `POST /v1/magpie/usage/requests` (one record or up to 5000 a post, in `usage.jsonl`’s shape, each with a `rid`; past times are kept, so a history can be backfilled). They show on the Usage page as reported, and never count against a key’s limit. The [reference](https://github.com/yetone/magpie/blob/main/docs/reference.md#connecting-anything-else) has the details.
 
 > **Keep the user’s providers.** Add magpie as one more provider (named Magpie) beside the ones the user set up in your app, rather than replacing them, so turning magpie off is picking another provider.
 

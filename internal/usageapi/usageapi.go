@@ -74,8 +74,9 @@ type Usage struct {
 	Providers []Group `json:"providers"`
 }
 
-// State is the Usage page's summary of a period: what /api/usage and the
-// gateway's GET /v1/magpie/usage answer.
+// State is the Usage page's gateway summary of a period: what /api/usage
+// and the gateway's GET /v1/magpie/usage answer. Calls read from agents'
+// own session files are in the request ledger instead (LedgerPage).
 func State(p usage.Period) Usage { return stateOf(usage.Summarize(p)) }
 
 // PageSessions is how many sessions Page lists: the Usage page draws none of

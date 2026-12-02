@@ -222,9 +222,9 @@ magpie model prices                                       # every model you pric
 # → claude/claude-opus-5-5 | claude a@example.com* 5h 62% 7d 41% | claude B 5h 8% 7d 30%</pre></div>
     <p>你自己的状态栏（claude-hud 或脚本）不会被覆盖。不论 Claude Code 怎么登录网关都能用。</p>
     <h2 id="api"><a class="anchor" href="#api">从其他程序读取</a></h2>
-    <p>用量页的汇总和请求列表也能通过网关读取，只读，不含对话内容：</p>
+    <p><code>GET /v1/magpie/usage</code> 是网关的汇总，只算经过 magpie 的请求。<code>GET /v1/magpie/usage/requests</code> 是全部请求，也包括从 agent 自己的会话文件读到的；总数和分项算全部匹配的请求，<code>limit=1</code> 只让列表留一行。两者都只读，不含对话内容。</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="use-api">复制</button><pre id="use-api">GET /v1/magpie/usage
-GET /v1/magpie/usage/requests</pre></div>
+GET /v1/magpie/usage/requests?period=today&amp;limit=1</pre></div>
     <p>从其他电脑读取需要网关密钥。限定了预算、模型或账号的密钥读不到汇总，请求列表只含它自己的请求。</p>
 
     <h2 id="faq"><a class="anchor" href="#faq">常见问题</a></h2>

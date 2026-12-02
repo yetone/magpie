@@ -1323,13 +1323,20 @@ model.
 the Usage page's summary and request ledger from the same builders as the
 window's `/api/usage` and `/api/usage/requests`
 ([`internal/usageapi`](../../internal/usageapi/usageapi.go)), read-only and
-without conversation text. They follow `/v1/magpie/quotas`' guard: this
+without conversation text. The summary is the gateway's calls alone
+(`usageapi.State` and `usage.Summarize`). The complete request ledger
+includes the agents' own calls read from their session files, and its
+totals, `through`, `direct` and `by` cover every matching request even
+when `limit=1` limits `rows` to one. They follow `/v1/magpie/quotas`'
+guard: this
 machine, or another with an enabled gateway key, behind the same Host check.
 A key that is held (`heldKey`: a budget, models or accounts) is refused the
 summary and gets the ledger filtered to its own `CallerKey`, with its filter
 lists cut to its own rows (`usageapi.OwnPage`): the ledger's facets are drawn
 from every call in the period, so without the cut they would name other keys.
 `TestUsageOverGateway` covers both, and a red when either cut is removed.
+`TestUsageSummaryIsGatewayOnlyAndRequestsIncludeSessions` fixes the two
+scopes over the real gateway handlers and `lanGuard` (#8311, zane668).
 A page of the ledger, the heatmap and a key's own page take a turn before
 they read anything (`usage.QueryPageContext`, `HeatmapOfContext`,
 [`query_gate.go`](../../internal/usage/query_gate.go)): three are worked
