@@ -791,8 +791,9 @@ dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .rt-cap { box-sizing: border-box; margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); min-height: calc(3.2em + 13px); font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
 .rt-cap.in { animation: rtin .3s cubic-bezier(.23, 1, .32, 1); }
 @keyframes rtin { from { opacity: 0; transform: translateY(4px); } }
-.mc { display: inline-flex; align-items: center; gap: 6px; height: 22px; max-width: 100%; padding: 0 9px 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 12.5px; color: var(--ink2); white-space: nowrap; transition: border-color .2s ease, color .2s ease; }
+.mc { display: inline-flex; align-items: center; gap: 6px; height: 22px; max-width: 100%; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 12.5px; color: var(--ink2); white-space: nowrap; transition: border-color .2s ease, color .2s ease; }
 .mc .ic { width: 14px; height: 14px; flex: none; }
+.mc > .ic:first-child { margin-left: -3px; }
 .mc .ic.t { display: grid; place-items: center; border-radius: 4px; background: var(--bg2); font-size: 9px; font-weight: 600; }
 .mc .mn { overflow: hidden; text-overflow: ellipsis; }
 .mc .eff, .mc .ix { color: var(--ink3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
