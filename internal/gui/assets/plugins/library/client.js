@@ -1707,9 +1707,9 @@ magpie.plugin("library", (ctx) => {
 
     if (memStatus === "active" && !words.length && !memScope && !memPicking && (mem.suggestions || []).length) body.append(memSuggestions());
     // what is learned waits here unseen by agents, which read and search
-    // only what is kept, or what a second conversation proposed too (#8712;
+    // only what is approved, or what a second conversation proposed too (#8712;
     // af3g453f on X took 378 of these for memories in use)
-    if (memStatus === "candidate" && shown.length) body.append(el("p", "lib-intro lib-memreview", t("Agents don't use these until you keep them or a second conversation says the same.")));
+    if (memStatus === "candidate" && shown.length) body.append(el("p", "lib-intro lib-memreview", t("Agents don't use these until you approve them or a second conversation says the same.")));
     const list = el("div", "list lib-list lib-mems" + (memPicking ? " picking" : ""));
     if (memOpen === "new") list.append(memDetail(null));
     // the one open to edit is drawn wherever it is in the list
@@ -1882,7 +1882,7 @@ magpie.plugin("library", (ctx) => {
         if (ok) { memPicked.clear(); memAnchor = null; memSure = false; render(); }
       };
       // what the status shown moves them to: kept, archived or brought back
-      const to = memStatus === "candidate" ? ["active", t("Keep"), t("{n} kept", { n })]
+      const to = memStatus === "candidate" ? ["active", t("Approve for use"), t("{n} approved for use", { n })]
         : memStatus === "active" ? ["archived", t("Archive"), t("{n} archived", { n })]
         : ["active", t("Restore"), t("{n} restored", { n })];
       bar.append(button(to[1], "action lib-updall lib-memto", () => act("memory/status", { ids, status: to[0] }, to[2])));
@@ -2195,7 +2195,7 @@ magpie.plugin("library", (ctx) => {
     const acts = el("div", "lib-acts");
     if (m) {
       acts.append(button(m.pinned ? t("Unpin") : t("Pin"), "action", () => memChange("memory", { id: m.id, pinned: !m.pinned })));
-      if (m.status === "candidate") acts.append(button(t("Keep"), "action", () => memChange("memory", { id: m.id, status: "active" }, t("Kept"))));
+      if (m.status === "candidate") acts.append(button(t("Approve for use"), "action", () => memChange("memory", { id: m.id, status: "active" }, t("Approved for use"))));
       else if (m.status === "active") acts.append(button(t("Archive"), "action", () => { memOpen = null; memChange("memory", { id: m.id, status: "archived" }, t("Archived")); }));
       else acts.append(button(t("Restore"), "action", () => { memOpen = null; memChange("memory", { id: m.id, status: "active" }, t("Restored")); }));
       const sure = memRemoving === m.id;

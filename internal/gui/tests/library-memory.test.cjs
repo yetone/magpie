@@ -298,10 +298,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // reader's language (af3g453f on X took them for memories in use)
           const note = page.locator(`${view} .lib-memreview`);
           assert.equal(await note.count(), 1);
-          if (lang === "en") assert.equal(await note.textContent(), "Agents don't use these until you keep them or a second conversation says the same.");
+          if (lang === "en") assert.equal(await note.textContent(), "Agents don't use these until you approve them or a second conversation says the same.");
           else assert.doesNotMatch(await note.textContent(), /Agents don't/);
           await guessed.click();
-          await page.locator(`${view} .lib-memdetail .lib-acts button`).nth(1).click();
+          const approve = page.locator(`${view} .lib-memdetail .lib-acts button`).nth(1);
+          if (lang === "zh") assert.equal(await approve.textContent(), "确认使用");
+          await approve.click();
           await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-mems .lib-mem").length === 0);
           assert.equal(await note.count(), 0, "the note stays over an empty list");
           s = sent.findLast((x) => x.path === "/api/memory");

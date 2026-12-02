@@ -138,7 +138,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await fits();
 
         // kept, the three in one request
-        await page.locator(`${view} .lib-mempickbar .lib-memto`).click();
+        const approve = page.locator(`${view} .lib-mempickbar .lib-memto`);
+        if (lang === "zh") assert.equal(await approve.textContent(), "确认使用");
+        await approve.click();
         await count(2);
         assert.deepEqual(sent.filter((x) => x.path === "/api/memory/status").map((x) => x.body), [{ ids: ["c1", "c2", "c3"], status: "active" }]);
         assert.equal(await page.locator(`${view} .lib-mems .lib-pickbox`).count(), 2, "Select ended with memories left");
