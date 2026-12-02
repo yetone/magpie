@@ -56,7 +56,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
-      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("pageerror", (e) => {
+        // Navigating to Settings can cancel the previous view's lanes read in WebKit (#5832).
+        if (engine === "webkit" && /\/magpie\.test\/api\/lanes due to access control checks\.?$/.test(e.message)) return;
+        errors.push(e.message);
+      });
       const saved = [];
       await page.route("**/*", serve(lang, saved));
       await openProvPrefs(page, "claude");
