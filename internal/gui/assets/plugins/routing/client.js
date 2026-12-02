@@ -8372,7 +8372,7 @@ function routingPage(part) {
       const h = hereOf(s), mc = el("span", "rt-gf-mc" + (h ? "" : " none"));
       mc.title = h ? memberLabel(planGroup, h) : `${sharedModel(s)} · ${t("Not in your magpie")}`;
       mc.append(h ? memberIcon(h) : icon("generic"), el("span", "mn", h ? memberParts(planGroup, h).mn : sharedModel(s)));
-      if (eff) mc.append(el("span", "eff", eff));
+      if (eff) mc.append(el("span", "rt-gf-ef", eff));
       return mc;
     };
     const S = el("section", "rt-gf" + (sim ? " sim" : ""));
@@ -8407,8 +8407,8 @@ function routingPage(part) {
         rows.push(li);
       });
       if (!rows.some((x) => x.dataset.k === "always")) {
-        const mc = el("span", "rt-gf-mc");
-        mc.append(el("span", "mn", how), el("span", "eff", t("{n} models", { n: members.length })));
+        const mc = el("span", "rt-gf-mc bare");
+        mc.append(el("span", "mn", how), el("span", "rt-gf-ef", t("{n} models", { n: members.length })));
         const li = row("·", el("b", "", t("Any other turn")), mc);
         li.dataset.k = "rest";
         Object.assign(li, { turn: t("Any other turn"), m: how });

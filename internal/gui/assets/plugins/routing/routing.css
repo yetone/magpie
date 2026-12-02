@@ -1405,6 +1405,9 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .rt-gf-ag { width: 26px; height: 26px; margin-bottom: 3px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .rt-gf .rt-hub i { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-gf .rt-node small { min-height: 15px; }
+/* the agent here is anyone's: its mark says it, not the Routing page's colour dot,
+   which would push its name off the node's centre */
+.rt-gf .rt-src b::before { content: none; }
 .rt-gf-rows { position: relative; z-index: 1; min-width: 0; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .rt-gf-rows li { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 6px; padding: 7px 8px 7px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; transition: border-color .2s ease, background-color .2s ease, opacity .3s ease; }
 .rt-gf:not(.sim) .rt-gf-rows li { cursor: pointer; user-select: none; }
@@ -1434,7 +1437,8 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .rt-gf-mc { display: inline-flex; align-items: center; gap: 6px; height: 22px; max-width: 100%; min-width: 0; box-sizing: border-box; padding: 0 9px 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-size: 12px; color: var(--fg-2); white-space: nowrap; transition: border-color .2s ease, color .2s ease; }
 .rt-gf-mc .ic, .rt-gf-mc .ic img, .rt-gf-mc .ic svg { width: 14px; height: 14px; flex: none; }
 .rt-gf-mc .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rt-gf-mc .eff { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rt-gf-mc.bare { padding-left: 9px; }
+.rt-gf-mc .rt-gf-ef { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .rt-gf-mc.none { border-style: dashed; color: var(--muted); }
 .rt-gf-mc.none .ic { opacity: .5; }
 .rt-gf-cap { box-sizing: border-box; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
