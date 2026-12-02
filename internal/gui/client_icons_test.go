@@ -78,7 +78,7 @@ func TestEveryClientHasNameAndIcon(t *testing.T) {
 	}
 	// the ids the gateway gives a request by more than its User-Agent
 	// (gateway.agentOf), and those it names by one: each is a client
-	for _, id := range []string{"claude-desktop", gateway.ScienceID, "cursor-local", "codex", "magpie", "kimi", "kimi-code-desktop", "infinitary", memdistill.Agent} {
+	for _, id := range []string{"claude-desktop", gateway.ScienceID, "cursor-local", "codex", "magpie", "kimi", "kimi-code-desktop", "infinitary", "proval", memdistill.Agent} {
 		if !clients[id] {
 			t.Errorf("the gateway records requests as %s, which isn't among the clients", id)
 		}
