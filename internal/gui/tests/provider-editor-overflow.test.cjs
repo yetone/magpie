@@ -43,6 +43,8 @@ async function open(t, engine, lang, width, web = false) {
   const errors = [];
   page.on("pageerror", (e) => {
     if (engine === "webkit" && /due to access control checks/.test(e.message)) return;
+    // WebKit under load reports a ResizeObserver loop as a page error (#8283)
+    if (engine === "webkit" && e.message === "ResizeObserver loop completed with undelivered notifications.") return;
     errors.push(e.message);
   });
   await page.route("**/*", serve(lang, web));
