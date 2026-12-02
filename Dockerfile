@@ -42,9 +42,15 @@ RUN apt-get update \
     && groupadd -g 65532 nonroot \
     && useradd -u 65532 -g nonroot -d /config/home -s /bin/bash nonroot
 
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-COPY --from=uv /uv /uvx /usr/local/bin/
+# --link: each of these layers is made on its own, not on top of the
+# apt-get layer above, so a build that runs apt-get again (a cold build
+# cache) leaves them as they were. With docker.yml's fixed
+# SOURCE_DATE_EPOCH and rewrite-timestamp, a layer whose files are the same
+# is the same blob, and an image update downloads only the layer that
+# changed: /magpie's, not 60MB of node and uv again (chen on Discord).
+COPY --link --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --link --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --link --from=uv /uv /uvx /usr/local/bin/
 # python and python3 are uv's own Python, downloaded once, so a server
 # started as `python3 server.py` runs too. uv takes only its own Pythons
 # (UV_PYTHON_PREFERENCE below): one found on PATH would be this script,
@@ -55,11 +61,11 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && chmod 755 /usr/local/bin/python3 \
     && ln -s python3 /usr/local/bin/python
 
-COPY --from=build /out/magpie /magpie
+COPY --link --from=build /out/magpie /magpie
 # magpie on PATH, so `magpie accounts add …` works in that terminal
 RUN ln -s /magpie /usr/local/bin/magpie
 USER nonroot
-COPY --from=build --chown=65532:65532 /config /config
+COPY --link --from=build --chown=65532:65532 /config /config
 
 # Everything magpie and the sign-ins it manages write goes into the volume:
 # its own files (/config/magpie, with the Bun plugins run on in
