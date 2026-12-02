@@ -1,9 +1,11 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -436,6 +438,77 @@ func TestKeepMovedCurrent(t *testing.T) {
 	keepMovedCurrent(context.Background())
 	if strings.Join(asked, " ") != "fake@0.2.0" {
 		t.Fatalf("asked %v, want fake@0.2.0", asked)
+	}
+}
+
+// A moved built-in whose plugin the user turned off in Plugins is left
+// alone without a word: AlanWu-lab (plugins#1886) turned antigravity's
+// off, and "updating antigravity's plugin: ... is turned off in Plugins"
+// was logged every hour. One the user pinned below the version its move
+// needs is said once, not every hour.
+func TestKeepMovedCurrentQuietForTheUsersChoice(t *testing.T) {
+	claudeHome(t)
+	real := installPlugin
+	fakeMover(t)
+	installPlugin = real
+	movers["fakeco"].min = "0.2.0"
+	_ = setMigration("fakeco", func(m *Migration) { m.State = MovePlugin })
+	list := filepath.Join(filepath.Dir(plugin.Dir()), "plugins.json")
+	if err := os.MkdirAll(filepath.Dir(list), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pkg := filepath.Join(plugin.Dir(), "node_modules", "fake")
+	if err := os.MkdirAll(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"name":"fake","version":"0.1.5"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldAdd, oldUp, oldRaise := addPlugin, upgradePlugin, raisePlugin
+	t.Cleanup(func() { addPlugin, upgradePlugin, raisePlugin = oldAdd, oldUp, oldRaise })
+	var asked []string
+	addPlugin = func(_ context.Context, spec string) (plugin.Entry, error) {
+		asked = append(asked, "add "+spec)
+		return plugin.Entry{}, nil
+	}
+	upgradePlugin = func(_ context.Context, name string) error {
+		asked = append(asked, "upgrade "+name)
+		return nil
+	}
+	raisePlugin = func(_ context.Context, name, version string) error {
+		asked = append(asked, "raise "+name+" "+version)
+		return nil
+	}
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	t.Cleanup(func() { heldSaid.Delete("fakeco") })
+	hourly := func(body string, hours int) string {
+		t.Helper()
+		if err := os.WriteFile(list, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		logged.Reset()
+		for range hours {
+			keepMovedCurrent(context.Background())
+		}
+		return logged.String()
+	}
+
+	if said := hourly(`{"plugins":[{"spec":"fake@latest","off":true}]}`, 3); said != "" {
+		t.Fatalf("a plugin the user turned off was said of: %q", said)
+	}
+	if len(asked) != 0 {
+		t.Fatalf("a plugin the user turned off was installed: %v", asked)
+	}
+	said := hourly(`{"plugins":[{"spec":"fake@0.1.5"}]}`, 3)
+	if strings.Count(said, "updating fakeco's plugin: fake is pinned at fake@0.1.5; moving needs 0.2.0 or newer") != 1 {
+		t.Fatalf("a pin below the move's version, three hours: %q, want it said once", said)
+	}
+	// the user lets it go and pins it again: said again
+	hourly(`{"plugins":[{"spec":"fake@latest","off":true}]}`, 1)
+	if said := hourly(`{"plugins":[{"spec":"fake@0.1.5"}]}`, 1); !strings.Contains(said, "is pinned at") {
+		t.Fatalf("a pin made again was not said: %q", said)
 	}
 }
 
