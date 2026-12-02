@@ -421,6 +421,16 @@ func buildModels(agent string) []catalog.Model {
 		inputs, outputs := e.Modalities()
 		m := catalog.Model{ID: e.ID, Name: labels[i], Provider: firstOf(e.Provider.Catalogs()), Efforts: efforts, Images: e.Images || seen, ImageInput: e.ImageInput, InputModalities: inputs, OutputModalities: outputs, Context: e.Context, Output: e.Output, OutputSet: e.OutputSet, AgentsV2: e.AgentsV2, Reasoning: e.Thinks(),
 			AlwaysThinks: e.AlwaysThinks, DynamicTools: e.DynamicTools, DefaultEffort: e.DefaultEffort}
+		if e.Group == "" {
+			m.ImageCountBudget = e.Provider.ImageCapOf(e.Provider.ListedModelID(e.Model))
+		} else {
+			for _, member := range members(e.ID) {
+				cap := member.Provider.ImageCapOf(member.Provider.ListedModelID(member.Model))
+				if cap > 0 && (m.ImageCountBudget == 0 || cap < m.ImageCountBudget) {
+					m.ImageCountBudget = cap
+				}
+			}
+		}
 		// where Codex and Claude Code compact it (#876): a threshold the
 		// user set on the model or on its provider, else a window they
 		// typed whole (#1809), else the one for every model, which codexcat

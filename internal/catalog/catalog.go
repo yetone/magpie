@@ -62,6 +62,10 @@ type Model struct {
 	Images bool `json:",omitempty"`
 	// ImageInput is the source's explicit answer; nil means it did not say.
 	ImageInput *bool `json:",omitempty"`
+	// ImageCountBudget is the least number of images one request may carry,
+	// from the user's provider limits: a model's own provider limit, or the
+	// least known limit among a group's current members. 0 is not known.
+	ImageCountBudget int `json:"-"`
 	// InputModalities and OutputModalities are what the model takes and
 	// gives (text, image, audio, video, pdf) as its source listed them;
 	// nil is not said. Images (and the user's override of it) still

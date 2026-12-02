@@ -598,7 +598,11 @@ type ompModel struct {
 	Thinking  *ompThinking `yaml:"thinking,omitempty"`
 	Context   int          `yaml:"contextWindow,omitempty"`
 	MaxTokens int          `yaml:"maxTokens,omitempty"`
-	Input     []string     `yaml:"input,omitempty"`
+	// ImageCountBudget is how many images one request may carry. omp trims
+	// older images before sending past it (18.11.3); its gateway-side
+	// withinImageCap still applies as the final defense.
+	ImageCountBudget int      `yaml:"imageCountBudget,omitempty"`
+	Input            []string `yaml:"input,omitempty"`
 	// Kind is what the model is for when it isn't chat: "image" for one
 	// that draws, which omp's image role takes and no chat role does
 	// (ompImageModels)
@@ -725,9 +729,13 @@ func ompProvider() ompProviderEntry { return ompProviderAt(gateway.URL(), ompVer
 // reaches the gateway at gw.
 func ompProviderAt(gw, version string) ompProviderEntry {
 	takesMax := ompTakesMax(version)
+	takesImageCountBudget := version != "" && !Newer(ompImageCountBudgetSince, version)
 	ms := []ompModel{}
 	for _, m := range sharedModels("omp") {
 		e := ompModel{ID: m.ID, Name: m.Name, Context: m.Context, MaxTokens: maxTokens(m)}
+		if takesImageCountBudget {
+			e.ImageCountBudget = m.ImageCountBudget
+		}
 		if p := m.Price; p != nil {
 			e.Cost = &ompCost{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheWrite: p.CacheWrite}
 		}
@@ -808,6 +816,10 @@ func ompProviderAt(gw, version string) ompProviderEntry {
 	}
 	return e
 }
+
+// ompImageCountBudgetSince is the first omp whose custom model schema takes
+// imageCountBudget and trims a request before sending it.
+const ompImageCountBudgetSince = "18.11.3"
 
 // ompKindSince is the first omp whose models.yml takes a model's kind and
 // a runner API such as openai-images (pi-coding-agent 18.7.0,
