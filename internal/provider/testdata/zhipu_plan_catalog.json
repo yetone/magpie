@@ -212,6 +212,105 @@
    }
   }
  },
+ "zai": {
+  "id": "zai",
+  "env": [
+   "ZHIPU_API_KEY"
+  ],
+  "npm": "@ai-sdk/openai-compatible",
+  "api": "https://api.z.ai/api/paas/v4",
+  "name": "Z.AI",
+  "doc": "https://docs.z.ai/guides/overview/pricing",
+  "models": {
+   "glm-5.3": {
+    "id": "glm-5.3",
+    "name": "GLM-5.3",
+    "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
+    "family": "glm",
+    "attachment": false,
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "effort",
+      "values": [
+       "low",
+       "high",
+       "max"
+      ]
+     }
+    ],
+    "tool_call": true,
+    "interleaved": {
+     "field": "reasoning_content"
+    },
+    "structured_output": true,
+    "temperature": true,
+    "release_date": "2026-08-14",
+    "last_updated": "2026-08-14",
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "open_weights": true,
+    "limit": {
+     "context": 1000000,
+     "output": 131072
+    },
+    "cost": {
+     "input": 1.4,
+     "output": 4.4,
+     "cache_read": 0.26,
+     "cache_write": 0
+    },
+    "canonical_model_id": "zhipuai/glm-5.3"
+   },
+   "glm-5-turbo": {
+    "id": "glm-5-turbo",
+    "name": "GLM-5-Turbo",
+    "description": "Faster GLM-5 lane for coding agents that need lower latency",
+    "family": "glm-turbo",
+    "attachment": false,
+    "reasoning": true,
+    "reasoning_options": [
+     {
+      "type": "toggle"
+     }
+    ],
+    "tool_call": true,
+    "interleaved": {
+     "field": "reasoning_content"
+    },
+    "structured_output": true,
+    "temperature": true,
+    "release_date": "2026-03-16",
+    "last_updated": "2026-03-16",
+    "modalities": {
+     "input": [
+      "text"
+     ],
+     "output": [
+      "text"
+     ]
+    },
+    "open_weights": false,
+    "limit": {
+     "context": 202752,
+     "output": 131072
+    },
+    "cost": {
+     "input": 1.2,
+     "output": 4,
+     "cache_read": 0.24,
+     "cache_write": 0
+    },
+    "canonical_model_id": "zhipuai/glm-5-turbo"
+   }
+  }
+ },
  "zai-coding-plan": {
   "id": "zai-coding-plan",
   "name": "Z.AI Coding Plan",

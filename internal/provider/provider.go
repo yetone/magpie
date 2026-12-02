@@ -2446,9 +2446,12 @@ func normalize(p Provider) Provider {
 			p.KeysURL = cmp.Or(r.KeysURL, p.KeysURL)
 			p.Website = cmp.Or(r.Website, p.Website)
 			// the catalog follows the region unless the user gave one
-			// of their own: the preset's or a region's is magpie's
+			// of their own: the preset's or a region's is magpie's, and
+			// so are Z.ai's from before it read its own dollar prices
+			// (#8599), Zhipu's yuan catalog alone
+			oldZai := p.Preset == "zai" && (p.Catalog == "zhipuai" || p.Catalog == "zai-coding-plan, zhipuai")
 			if slices.ContainsFunc(pr.Regions, func(x Region) bool { return x.Catalog != "" }) &&
-				(p.Catalog == pr.Catalog || slices.ContainsFunc(pr.Regions, func(x Region) bool { return x.Catalog == p.Catalog })) {
+				(oldZai || p.Catalog == pr.Catalog || slices.ContainsFunc(pr.Regions, func(x Region) bool { return x.Catalog == p.Catalog })) {
 				p.Catalog = cmp.Or(r.Catalog, pr.Catalog)
 			}
 		}

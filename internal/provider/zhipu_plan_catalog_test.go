@@ -12,7 +12,9 @@ import (
 // useZhipuPlanCatalog puts testdata/zhipu_plan_catalog.json in the catalog
 // cache: models.dev's zhipuai, zhipuai-coding-plan, zai-coding-plan and
 // openrouter entries for the GLM models below, as synced 2026-11-23, the
-// day GLM-5.4 reached the Coding Plan (and the plans' catalogs alone).
+// day GLM-5.4 reached the Coding Plan (and the plans' catalogs alone),
+// and models.dev's zai entries for glm-5.3 and glm-5-turbo, Z.ai's own
+// dollar prices, as in the copy shipped on 2026-12-02 (#8599).
 func useZhipuPlanCatalog(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
@@ -102,6 +104,13 @@ func TestZhipuPlanModelsFromPlanCatalog(t *testing.T) {
 		}
 		// a call is priced at pay as you go's price, never the plan's $0
 		want := catalog.Price{Input: 1.19516, Output: 4.18306, CacheRead: 0.29879}
+		if c.preset == "zai" {
+			want = catalog.Price{Input: 1.4, Output: 4.4, CacheRead: 0.26}
+			turbo := catalog.Price{Input: 1.2, Output: 4, CacheRead: 0.24}
+			if pr, ok := got.ListPrice("glm-5-turbo"); !ok || !pr.Same(turbo) {
+				t.Errorf("%s/%s: glm-5-turbo priced %+v %v, want %+v", c.preset, c.region, pr, ok, turbo)
+			}
+		}
 		if pr, ok := got.ListPrice("glm-5.3"); !ok || !pr.Same(want) {
 			t.Errorf("%s/%s: glm-5.3 priced %+v %v, want %+v", c.preset, c.region, pr, ok, want)
 		}
@@ -144,7 +153,7 @@ func TestZhipuRegionCatalogs(t *testing.T) {
 	useZhipuPlanCatalog(t)
 	want := map[string]map[string][]string{
 		"zhipu": {"coding": {"zhipuai-coding-plan", "zhipuai"}, "api": {"zhipuai"}},
-		"zai":   {"coding": {"zai-coding-plan", "zhipuai"}, "api": {"zhipuai"}},
+		"zai":   {"coding": {"zai-coding-plan", "zai", "zhipuai"}, "api": {"zai", "zhipuai"}},
 	}
 	for preset, regions := range want {
 		pr := Preset(preset)
@@ -154,6 +163,9 @@ func TestZhipuRegionCatalogs(t *testing.T) {
 				t.Fatalf("%s region %q isn't known to the test", preset, r.ID)
 			}
 			froms := []string{pr.Catalog}
+			if preset == "zai" {
+				froms = append(froms, "zhipuai", "zai-coding-plan, zhipuai")
+			}
 			for _, x := range pr.Regions {
 				froms = append(froms, x.Catalog)
 			}

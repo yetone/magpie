@@ -39,6 +39,8 @@ func TestPricesInYuan(t *testing.T) {
 		{"a relay made from deepseek's preset", Provider{ID: "deepseek", Preset: "deepseek", Chat: "https://relay.example/v1"}, false},
 		{"zhipu", Provider{ID: "zhipu", Preset: "zhipu", Chat: "https://open.bigmodel.cn/api/paas/v4", Catalog: "zhipuai"}, true},
 		{"z.ai shares zhipu's catalog", Provider{ID: "zai", Preset: "zai", Chat: "https://api.z.ai/api/paas/v4", Catalog: "zhipuai"}, false},
+		{"z.ai, its own dollar catalog before zhipu's", Provider{ID: "zai", Preset: "zai", Chat: "https://api.z.ai/api/paas/v4", Catalog: "zai, zhipuai"}, false},
+		{"z.ai's coding plan", Provider{ID: "zai", Preset: "zai", Chat: "https://api.z.ai/api/coding/paas/v4", Catalog: "zai-coding-plan, zai, zhipuai"}, false},
 		{"kimi china", Provider{ID: "moonshot-cn", Preset: "moonshot-cn", Chat: "https://api.moonshot.cn/v1", Catalog: "moonshotai"}, true},
 		{"kimi", Provider{ID: "moonshot", Preset: "moonshot", Chat: "https://api.moonshot.ai/v1", Catalog: "moonshotai"}, false},
 		{"kimi code china", Provider{ID: "kimi-code-cn", Preset: "kimi-code-cn", Chat: "https://api.kimi.com/coding/v1", Catalog: "kimi-code-plan-cn"}, true},
