@@ -1206,8 +1206,13 @@
     vg?.now();
   }
 
-  // what a plugin is to the reader, and how one is written, under the list
+  // what a plugin is to the reader, and how one is written, under the list.
+  // Listings redraw around it, so the footer and its link stay the same nodes
+  // (#7140); a language change alone makes them again.
+  let discoverFooter = null, discoverFooterLang = "";
   function footer() {
+    const language = lang();
+    if (discoverFooter && discoverFooterLang === language) return discoverFooter;
     const box = el("div", "pm-foot");
     const trust = el("p", "pm-trust");
     trust.append(glyph(SHIELD, 12, 1.5), el("span", "", t("A plugin is someone else's code with your sign-in or your requests: install the ones you trust.")));
@@ -1218,6 +1223,8 @@
     how.append(el("span", "", t("Write a plugin")), glyph(OUTL, 11, 1.5));
     how.onclick = (ev) => { ev.preventDefault(); api("open", { url: how.href }).catch(() => {}); };
     box.append(trust, how);
+    discoverFooter = box;
+    discoverFooterLang = language;
     return box;
   }
 
