@@ -243,6 +243,19 @@ the http(s) names it expects.**
   without a key.
 - Seen 2× (2026-10-10, 2026-10-14).
 
+**A sign-in step answers alike for an address with an account and one
+without, until the code is right.**
+- 7f937d4fc (12-02) added email sign-in to shared pages. Its verify
+  answered "a visitor needs a name" for an unknown address before it
+  judged the code, and "that isn't the code" for a known one. Anyone can
+  ask a code for any address, so with no code at all the two answers told
+  who has a usemagpie.ai sign-in. 72e2e694e (record in 25136e869) asks
+  for the name only after the code is right. The feature was still off in
+  production.
+- Test each step, wrong code and no code included, with a known and an
+  unknown address, and assert the answers are the same.
+- Seen 1× (2026-12-02).
+
 **A file another process rewrites is read as possibly half-written.**
 - #1928's host.js `mdev()` read models.json while catalog.Sync rewrote it
   in place, and could drop the catalog on a half-written read (194b2fd3c).
