@@ -87,7 +87,9 @@ async function open(t, engine, lang, width = 1100) {
   await ready();
   // send sends the gateway's next trace update
   const send = (...routes) => {
-    const d = { mine: true, now: new Date().toISOString(), seq: ++live.seq, totals: { requests: live.seq }, routes };
+    const seq = ++live.seq;
+    // A route first listed by this trace belongs to this trace, not to its id.
+    const d = { mine: true, now: new Date().toISOString(), seq, totals: { requests: seq }, routes: routes.map((r) => ({ ...r, seq })) };
     const r = live.pending.shift();
     if (r) r.fulfill({ json: d }); else live.queued.push(d);
   };
@@ -186,6 +188,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       send(r3);
       await page.waitForFunction((want) => document.querySelector(".rt-fold em").textContent.includes(want), await say("{n} resting", { n: 3 }));
       assert.equal(await em(), [`agnes-key-09: ${answering}`, await say("{n} available", { n: 50 }), await say("{n} resting", { n: 3 })].join(" · "));
+      await page.waitForFunction(() => document.querySelector(".rt-accts li.rt-fold .tag")?.textContent.startsWith("429 · "));
       assert.match(await fold.locator(".tag").textContent(), /^429 · /);
       // opened while it answers: agnes-key-09's own row is lit, its fold's too, the resting dashed
       await fold.click();
