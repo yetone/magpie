@@ -1674,14 +1674,16 @@ function withoutHiddenRows(q) {
 // user hid, these go even when none is left, and a card left with no row
 // and no balance goes with them (modelsAllOff): the account serves none of
 // what they count. Never a provider's every card: the server leaves those
-// unmarked (keepEachProvider).
+// unmarked (keepEachProvider). The windows gone stay with it
+// (modelsOffWindows), for a provider's accounts together to know who else
+// has them (mergeQuotas).
 const modelsAllOff = (q) => !q.error && !q.balance && q.windows?.length > 0 && q.windows.every((w) => w.modelsOff);
 function withoutModelsOff(q) {
   if (!q.windows?.some((w) => w.modelsOff)) return q;
   const ws = q.windows.filter((w) => !w.modelsOff);
   // a window's credits a day go with it, as with a row hidden
   const pools = [q.daily, ...(q.moreDaily || [])].filter((d) => d && (ws.some((w) => w.name === d.window) || !q.windows.some((w) => w.name === d.window)));
-  return { ...q, windows: ws, daily: pools[0], moreDaily: pools.slice(1) };
+  return { ...q, windows: ws, modelsOffWindows: q.windows.filter((w) => w.modelsOff), daily: pools[0], moreDaily: pools.slice(1) };
 }
 // hiddenRowList: the rows the Overview leaves out, one a provider and group,
 // those of a card with every row named showing again excepted

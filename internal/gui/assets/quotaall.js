@@ -19,7 +19,12 @@
 // account's window alone is that account's, already below: only what two
 // or more have goes together (a Plus and a Pro account have no 5 hours in
 // common). The windows keep their family and pool, so familyWindows folds
-// them as an account's. accounts: those with a reading; unknown: those
+// them as an account's. A window an account serves none of the models of,
+// which the Overview and the tray panel leave out (withoutModelsOff), is
+// that account's in common all the same (Axel Burks on Discord: five
+// accounts' week, four of them set off its models): it adds nothing, and
+// the one account still serving it is the window's figure, off saying how
+// many more have it. accounts: those with a reading; unknown: those
 // without. A counted window or a wallet also adds up what its accounts
 // lose within a week, as magpie calls soon (expiresIn), apart from the
 // reset (runsOut, 煮酒 on Discord): runsOut, and runsOutAt the first of
@@ -39,14 +44,24 @@ function mergeQuotas(subs, now = Date.now()) {
   const unknown = subs.length - read.length;
   const plans = new Set(read.map((q) => q.plan || ""));
   const by = new Map();
+  const entry = (q, w) => {
+    if (w.text) return null;
+    const kind = w.unlimited ? "u" : w.limit > 0 ? "c" : w.balance != null ? "b" : w.used != null ? "p:" + (q.plan || "") : "";
+    if (!kind) return null;
+    const k = JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || "", kind]);
+    let m = by.get(k);
+    if (!m) by.set(k, (m = { w, kind, plan: q.plan || "", n: 0, off: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null, out: 0, outAt: null }));
+    return m;
+  };
   for (const q of read) {
+    for (const w of q.modelsOffWindows || []) {
+      const m = entry(q, w);
+      if (m) m.off++;
+    }
     for (const w of q.windows || []) {
-      if (w.text) continue;
-      const kind = w.unlimited ? "u" : w.limit > 0 ? "c" : w.balance != null ? "b" : w.used != null ? "p:" + (q.plan || "") : "";
-      if (!kind) continue;
-      const k = JSON.stringify([w.name, w.family || "", w.pool || "", w.unit || "", kind]);
-      let m = by.get(k);
-      if (!m) by.set(k, (m = { w, kind, plan: q.plan || "", n: 0, stale: 0, held: 0, amount: 0, limit: 0, balance: 0, used: 0, soon: null, out: 0, outAt: null }));
+      const m = entry(q, w);
+      if (!m) continue;
+      const { kind } = m;
       if (q.asOf && w.resetsAt && Date.parse(w.resetsAt) <= now) { m.stale++; continue; }
       m.n++;
       const held = w.heldBy && kind !== "u" && kind !== "b";
@@ -65,10 +80,13 @@ function mergeQuotas(subs, now = Date.now()) {
   }
   const windows = [];
   for (const m of by.values()) {
-    if (m.n < 2) continue; // one account's is already below
-    if (m.kind === "u" && m.n < read.length) continue;
+    // one account's is already below, unless others have it and serve
+    // none of its models
+    if (m.n < 1 || m.n + m.off < 2) continue;
+    if (m.kind === "u" && m.n + m.off < read.length) continue;
     const { w } = m;
     const out = { name: w.name, family: w.family, pool: w.pool, unit: w.unit, accounts: m.n, unknown: m.stale, held: m.held, how: m.kind[0] };
+    if (m.off) out.off = m.off;
     if (m.kind === "u") out.unlimited = true;
     else if (m.kind === "c") Object.assign(out, { amount: m.amount, limit: m.limit, used: (100 * m.amount) / m.limit });
     else if (m.kind === "b") out.balance = m.balance;
@@ -121,7 +139,8 @@ function quotaAll(subs, cls = "", max = Infinity) {
     if (w.runsOut) item.append(el("span", "quota-all-out", t("{n} expire within 7 days", { n: countFormat.format(w.runsOut) + (w.unit ? " " + t(w.unit) : "") })));
     item.title = tipLines(
       name + " · " + quotaText(w),
-      t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }),
+      w.accounts > 1 ? t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts }) : t("One account's alone"),
+      w.off && t("{n} more serve none of its models: left out", { n: w.off }),
       w.unknown && t("{n} more read before it started again: left out", { n: w.unknown }),
       w.held && t("{n} of them can't spend theirs before a longer window used up starts again: counted as none left", { n: w.held }),
       w.firstReset && t("The first of them starts again {when}", { when: resetClock(new Date(w.firstReset)) }),
