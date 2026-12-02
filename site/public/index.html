@@ -162,7 +162,7 @@ nav.open .menu .i-close { display: block; }
 .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
 .btn svg { width: 16px; height: 16px; }
 
-.hero { padding: 80px 0 32px; display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: center; }
+.hero { padding: 80px 0 32px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 56px; align-items: center; }
 .hero h1 { font-size: clamp(40px, 6vw, 64px); line-height: 1.04; letter-spacing: -.035em; font-weight: 700; margin: 0 0 22px; }
 .hero h1 span { color: var(--ink3); }
 /* Japanese breaks between phrases only, at the <wbr>s, never inside a word */
@@ -173,7 +173,11 @@ nav.open .menu .i-close { display: block; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .meta { margin-top: 14px; font-size: 13px; color: var(--ink3); }
 .meta a { color: var(--ink2); }
+.hero .meta a { text-decoration: none; }
+.hero .meta a:hover { text-decoration: underline; }
 .shot { position: relative; }
+/* the picker ends partway down its list, so it fades out rather than cut a group in half */
+.hero .shot { max-height: 440px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); }
 .shot picture img { width: 100%; height: auto; height: auto; max-width: 440px; display: block; margin: 0 auto; border-radius: 14px; box-shadow: var(--shadow); border: 1px solid var(--line); }
 
 .sponsor { padding: 24px 0 8px; text-align: center; }
@@ -271,7 +275,7 @@ footer a:hover { color: var(--ink); }
 .shot.stack { position: relative; }
 .shot img.pick { width: 100%; height: auto; height: auto; max-width: 440px; display: block; margin: 0 auto; border-radius: 14px; box-shadow: var(--shadow); border: 1px solid var(--line); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 30px; }
-.chip { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--ink2); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px 5px 8px; }
+.chip { white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--ink2); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px 5px 8px; }
 .chip img { width: 17px; height: 17px; }
 .chip b { color: var(--ink); font-weight: 580; }
 .chip i { font-style: normal; color: var(--ink3); }
@@ -455,11 +459,10 @@ footer a:hover { color: var(--ink); }
   <header class="hero">
     <div>
       <h1 data-i18n="hero.h1">All your plans, one pool. <span>Any agent.</span></h1>
-      <p class="lede" data-i18n="hero.lede">Claude Max, ChatGPT Pro, GitHub Copilot, GLM Coding Plan, Kimi Code, Volcengine Coding Plan — add every plan you pay for to magpie, and Claude Code, Codex, Claude Desktop or any other agent can use all of them. No plan stays locked to the agent you bought it for, and when one runs out, the next takes over. Pay-as-you-go keys and local models join the same pool.</p>
+      <p class="lede" data-i18n="hero.lede">Add every plan you pay for to magpie, and any agent can use them all.<br>When one runs out, the next takes over.</p>
       <div class="chips">
         <span class="chip"><img src="/icons/claudecode-color.svg" alt=""><b>Claude Code</b><i>→</i><img class="bird" src="/icons/openai.svg" alt="">ChatGPT Pro</span>
         <span class="chip"><img src="/icons/codex-color.svg" alt=""><b>Codex</b><i>→</i><img src="/icons/claude-color.svg" alt="">Claude Max</span>
-        <span class="chip"><img src="/icons/claude-color.svg" alt=""><b>Claude Desktop</b><i>→</i><img src="/icons/zhipu-color.svg" alt="">GLM Coding Plan</span>
       </div>
       <div class="cta">
         <a class="btn dl" href="/download">
@@ -470,7 +473,7 @@ footer a:hover { color: var(--ink); }
         </a>
         <a class="btn ghost" href="#cli" data-i18n="hero.term">Install from terminal</a>
       </div>
-      <div class="meta"><span class="ver" data-i18n="hero.free">Free</span><span class="to-stable" hidden> · <a href="#get"><span data-i18n="chan.stable">Stable</span> <span class="stable-v"></span></a></span> · <a href="https://github.com/yetone/magpie" data-i18n="hero.oss">Open source</a> · <span class="os-note">macOS 12+ · <a class="alt" href="/download/mac-intel">Intel Mac</a></span> · <a href="#get" data-i18n="hero.other">Windows &amp; Linux</a></div>
+      <div class="meta"><span data-i18n="hero.free">Free</span> · <a href="https://github.com/yetone/magpie" data-i18n="hero.oss">Open source</a> · <span class="os-note">macOS 12+</span> · <a href="#get" data-i18n="hero.other">Other versions</a></div>
     </div>
     <div class="shot">
       <img loading="lazy" class="pick for-light" src="/img/picker-light.png" width="440" height="555" data-i18n-attr="alt:alt.picker" alt="Codex's model picker in magpie, listing DeepSeek, Kimi and GLM models">
