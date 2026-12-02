@@ -570,6 +570,14 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-md { margin: 0; max-height: min(60vh, 520px); overflow: auto; font: var(--code-style, normal) var(--code-weight, 400) 12px/1.6 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card-2); border-radius: 8px; padding: 12px 14px; user-select: text; -webkit-user-select: text; }
 .lib-reader .bar .lib-path { max-width: 70%; }
 /* a skill's files: Markdown as it reads, its front matter as rows, edited in place */
+/* a skill's files take the window's height, its width as a roomy dialog's,
+   and the file alone scrolls between the fixed note and bar (ZeeJune1112,
+   #8550) */
+.modal.lib .dialog:has(> .lib-skillfile) { width: min(max(600px, 56vw), 880px, 100%); height: min(90dvh, 100%); }
+.modal.lib .dialog > .lib-skillfile { flex: 1; }
+.modal.lib .lib-skillfile.framed > .ebody { display: flex; flex-direction: column; align-items: stretch; overflow: hidden; }
+.lib-skillbody { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overscroll-behavior: contain; }
+.lib-skillbody > :is(.lib-mdview, .lib-md, .lib-text.lib-skilltext) { flex: 1; width: 100%; min-width: 0; height: 100%; max-height: none; min-height: 0; overscroll-behavior: contain; resize: none; }
 .lib-skillfile .ehead { min-width: 0; }
 .lib-filepick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 50%; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg-2); font: inherit; font-size: 12px; cursor: pointer; }
 .lib-filepick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
