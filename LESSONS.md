@@ -545,6 +545,11 @@ back every line after it, and the log moves in bursts.
   until 9ce54e4d8. Both were pushed with the whole GUI suite still
   queued or running, and nav-timeout, which takes under a second, was
   not among the files they ran.
+- Later on 12-02, a third time: 922882660 (modal-centred-resize) ran
+  78 GUI tests and the 24 files that resize a dialog, but not
+  nav-timeout. The cli job was red from 2e5267ae6 until a771504c9.
+  Three files in one day means the rule in this file is not holding;
+  a GUI run that leaves out these guards should be refused.
 - Run `node --test internal/gui/tests/nav-timeout.test.cjs` and the
   other whole-folder guards with any new file there.
 - Seen 2× (2026-11-18, 2026-12-02).
