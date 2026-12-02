@@ -173,10 +173,24 @@ func TestHubRootsOfACodexThread(t *testing.T) {
 	codex := t.TempDir()
 	t.Setenv("CODEX_HOME", codex)
 	const id = "019a1111-2222-7333-8444-555566667777"
+	// These are absolute on Windows too, unlike the Unix paths this fixture
+	// used before.
+	proj := filepath.Join(t.TempDir(), "proj")
 	day := filepath.Join(codex, "sessions", "2026", "10", "30")
-	os.MkdirAll(day, 0o755)
-	os.WriteFile(filepath.Join(day, "rollout-2026-10-30T09-00-00-"+id+".jsonl"),
-		[]byte(`{"timestamp":"2026-10-30T09:00:00Z","type":"session_meta","payload":{"id":"`+id+`","cwd":"/work/proj"}}`+"\n"), 0o644)
+	if err := os.MkdirAll(day, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rollout, err := json.Marshal(map[string]any{
+		"timestamp": "2026-10-30T09:00:00Z",
+		"type":      "session_meta",
+		"payload":   map[string]any{"id": id, "cwd": proj},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(day, "rollout-2026-10-30T09-00-00-"+id+".jsonl"), append(rollout, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	f, got := rootsHub(t)
 	f.tools["codex"] = f.tools["claude"]
 	srv := httptest.NewServer(lanGuard(New().Handler()))
@@ -187,18 +201,37 @@ func TestHubRootsOfACodexThread(t *testing.T) {
 	ask := nextEvent(t, ev, "roots/list")
 	hubPostTo(t, srv.URL+HubMCPPath+"codex", `{"jsonrpc":"2.0","id":`+string(ask.ID)+`,"result":{"roots":[]}}`, bothAccept, "codex-mcp-client/0.165.0")
 	nextEvent(t, ev, "the call's result")
-	if c := <-got; strings.Join(c.Roots, " ") != "file:///work/proj" || c.Client != "codex-mcp-client/0.165.0" {
+	if c := <-got; strings.Join(c.Roots, " ") != fileURI(proj) || c.Client != "codex-mcp-client/0.165.0" {
 		t.Fatalf("called for %+v, want the thread's folder", c)
 	}
 
 	// in a git repository Codex names it in the turn's metadata, which is
 	// read before any rollout (a thread this computer has none of here)
-	inRepo := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"magpie-image__generate_image","arguments":{},"_meta":{"threadId":"019a0000-0000-7000-8000-000000000000","x-codex-turn-metadata":{"workspaces":{"/work/repo":{"has_changes":false},"relative":{}}}}}}`
+	repo := filepath.Join(t.TempDir(), "repo")
+	inRepoBytes, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      4,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "magpie-image__generate_image",
+			"arguments": map[string]any{},
+			"_meta": map[string]any{
+				"threadId": "019a0000-0000-7000-8000-000000000000",
+				"x-codex-turn-metadata": map[string]any{
+					"workspaces": map[string]any{repo: map[string]any{"has_changes": false}, "relative": map[string]any{}},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inRepo := string(inRepoBytes)
 	ev = hubEvents(t, hubPostTo(t, srv.URL+HubMCPPath+"codex", inRepo, bothAccept, "codex-mcp-client/0.165.0"))
 	ask = nextEvent(t, ev, "roots/list")
 	hubPostTo(t, srv.URL+HubMCPPath+"codex", `{"jsonrpc":"2.0","id":`+string(ask.ID)+`,"result":{"roots":[]}}`, bothAccept, "codex-mcp-client/0.165.0")
 	nextEvent(t, ev, "the call's result")
-	if c := <-got; strings.Join(c.Roots, " ") != "file:///work/repo" {
+	if c := <-got; strings.Join(c.Roots, " ") != fileURI(repo) {
 		t.Fatalf("called for %+v, want the turn's workspace", c)
 	}
 

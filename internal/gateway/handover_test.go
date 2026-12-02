@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,11 +44,22 @@ func listening(t *testing.T, s *Server) (stop context.CancelFunc, done <-chan er
 	return cancel, ch
 }
 
+// requireSocketHandover skips Windows, where internal/handoff never offers
+// the gateway's listener to another process. Call it only where a test takes
+// a listener as an os.File; Handover=true needs no such file.
+func requireSocketHandover(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows can't take the gateway's listener from a file (#8406)")
+	}
+}
+
 // A restart to update hands the gateway's socket to the new magpie: a
 // reply streaming through the old one when it does finishes there — the
 // old one's end waits for it, rather than 2s — while new requests are
 // answered by the new one, and none is refused on the way.
 func TestHandedOverGatewayFinishesItsStream(t *testing.T) {
+	requireSocketHandover(t)
 	fresh(t)
 	release := make(chan struct{})
 	var upstreamCalls atomic.Int32
@@ -239,6 +251,7 @@ func answerOn(c net.Conn) (string, error) {
 // closed its listener, and closed it unanswered when it read the request
 // after that end began (#3568).
 func TestHandedOffGatewayTakesNoNewConnection(t *testing.T) {
+	requireSocketHandover(t)
 	old, addr, stopOld, oldDone := handOffSandbox(t)
 	defer func() {
 		stopOld()
@@ -292,6 +305,9 @@ func TestHandedOffGatewayAnswersAConnectionItTook(t *testing.T) {
 			name = "make dev"
 		}
 		t.Run(name, func(t *testing.T) {
+			if !dev {
+				requireSocketHandover(t)
+			}
 			was := Handover
 			Handover = dev
 			defer func() { Handover = was }()
@@ -364,6 +380,9 @@ func TestHandedOffGatewayAnswersAKeptAliveConnection(t *testing.T) {
 			name = "make dev"
 		}
 		t.Run(name, func(t *testing.T) {
+			if !dev {
+				requireSocketHandover(t)
+			}
 			was := Handover
 			Handover = dev
 			defer func() { Handover = was }()
@@ -473,6 +492,9 @@ func TestHandedOffGatewayAnswersAConnectionStillAnswering(t *testing.T) {
 			name = "make dev"
 		}
 		t.Run(name, func(t *testing.T) {
+			if !dev {
+				requireSocketHandover(t)
+			}
 			was := Handover
 			Handover = dev
 			defer func() { Handover = was }()
