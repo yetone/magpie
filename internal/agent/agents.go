@@ -234,6 +234,8 @@ var others = []*Agent{
 	// Sessions lists those as Raft's (internal/sessions/raft.go), while
 	// their requests say "pi (…)" and are Pi's
 	{ID: "raft", Name: "Raft", Icon: "generic"},
+	// The Amp usage plugin reports its calls under this client ID (#6158)
+	{ID: "amp", Name: "Amp", Icon: "amp-color"},
 	// CatPaw (Meituan's CatPaw IDE) runs its agent on its own models;
 	// Sessions lists its conversations (internal/sessions/catpaw.go). Its
 	// icon is the app's own, CatPawAI.icns of catpawai.dmg, cut to its tile
