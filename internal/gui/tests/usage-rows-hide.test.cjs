@@ -74,10 +74,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const lang of Object.keys(L)) {
       for (const { width, web } of SIZES) {
         const w = L[lang];
-        await t.test(`${lang} ${width}${web ? " web" : ""}`, async () => {
+        await t.test(`${lang} ${width}${web ? " web" : ""}`, async (t) => {
           const errors = [];
           const saved = { hidden: [] }, posts = [];
           const ctx = await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce", hasTouch: web, isMobile: web && engine === "chromium" });
+          t.after(() => ctx.close());
+          const rowNames = '#subscriptionUsage > [data-provider="antigravity"] .quota-name';
           const open = async () => {
             const p = await ctx.newPage();
             p.setDefaultTimeout(5000);
@@ -85,11 +87,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             p.on("pageerror", (e) => errors.push(e.message));
             await p.route("**/*", server(lang, web, saved, posts));
             await p.goto("http://magpie.test/?view=usage");
-            await p.locator("#subscriptionUsage .subscription-card").first().waitFor({ timeout: 20000 });
+            await p.locator(rowNames).first().waitFor({ timeout: 20000 });
             return p;
           };
-          const groups = (p) => p.locator('#subscriptionUsage > [data-provider="antigravity"] .quota-name').evaluateAll((qs) => qs.map((q) => q.textContent.split(" · ")[0]));
-          const items = (p) => p.locator(".row-menu .rm-item").allTextContents();
+          const groups = (p) => p.locator(rowNames).evaluateAll((qs) => qs.map((q) => q.textContent.split(" · ")[0]));
+          // Match the translated actions for any group name or hidden count.
+          // Other card actions can share this menu.
+          const hideGroup = new RegExp(`^${w.hide(".+")}$`);
+          const showHidden = new RegExp(`^${w.more("[0-9]+")}$`);
+          const hideItems = async (p) => (await p.locator(".row-menu .rm-item").allTextContents())
+            .filter((text) => text === w.card || hideGroup.test(text) || showHidden.test(text));
           const savedAs = async (want) => {
             for (const end = Date.now() + 5000; !isDeepStrictEqual(saved.hidden, want) && Date.now() < end;) await new Promise((ok) => setTimeout(ok, 20));
             assert.deepEqual(saved.hidden, want);
@@ -111,12 +118,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await p.locator("#quotaHid").isHidden(), true);
           // a card with one row offers no hiding of it
           await menuOn(p, p.locator('#subscriptionUsage > [data-provider="claude"] .quota'));
-          assert.deepEqual(await items(p), [w.card]);
+          assert.deepEqual(await hideItems(p), [w.card]);
           await p.keyboard.press("Escape");
 
           // a row's own menu: its group alone
           await menuOn(p, p.locator('#subscriptionUsage > [data-provider="antigravity"] .quota', { hasText: "Claude & GPT" }).first());
-          assert.deepEqual(await items(p), [w.card, w.hide("Claude & GPT")]);
+          assert.deepEqual(await hideItems(p), [w.card, w.hide("Claude & GPT")]);
           await p.locator(".row-menu .rm-item", { hasText: w.hide("Claude & GPT") }).click();
           await p.waitForFunction(() => document.querySelectorAll('[data-provider="antigravity"] .quota').length === 2);
           assert.deepEqual(await groups(p), ["Gemini", "Gemini"]);
@@ -127,7 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
           // the last group can't be hidden
           await menuOn(p, p.locator('#subscriptionUsage > [data-provider="antigravity"] .quota').first());
-          assert.deepEqual(await items(p), [w.card, w.more(1)]);
+          assert.deepEqual(await hideItems(p), [w.card, w.more(1)]);
           await p.keyboard.press("Escape");
 
           // still hidden when the page is opened again
@@ -149,9 +156,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await reader.inView(p, more);
           await more.click({ force: true });
           await p.locator(".row-menu").waitFor();
-          assert.deepEqual(await items(p), [w.card, w.hide("Gemini"), w.hide("Claude & GPT")]);
+          assert.deepEqual(await hideItems(p), [w.card, w.hide("Gemini"), w.hide("Claude & GPT")]);
           assert.deepEqual(errors, []);
-          await ctx.close();
         });
       }
     }
