@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,9 +31,12 @@ func TestWebBackendKeepsMemory(t *testing.T) {
 	}
 	home := t.TempDir()
 	cmd := exec.Command(self, "-test.run=^$")
+	// Let the child bind an ephemeral port itself. Picking one here, closing
+	// it, and passing its number leaves a gap in which another process can
+	// take it and answer the post-Close check.
 	cmd.Env = append(os.Environ(),
 		webMemoryEnv+"=1",
-		"MAGPIE_ADDR=127.0.0.1:"+strconv.Itoa(freePort(t)),
+		"MAGPIE_ADDR=127.0.0.1:0",
 		"HOME="+home, "USERPROFILE="+home,
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
 		"XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
@@ -60,8 +62,12 @@ func webMemoryChild() int {
 		fmt.Fprintf(os.Stderr, "web memory: "+format+"\n", a...)
 		return 1
 	}
+	withinTemp := func(path string) bool {
+		path, tmp := filepath.Clean(path), filepath.Clean(os.TempDir())
+		return path == tmp || strings.HasPrefix(path, tmp+string(os.PathSeparator))
+	}
 	for _, v := range []string{"HOME", "XDG_CONFIG_HOME", "APPDATA"} {
-		if !strings.HasPrefix(os.Getenv(v), os.TempDir()) && os.Getenv(v) != "" {
+		if os.Getenv(v) != "" && !withinTemp(os.Getenv(v)) {
 			return fail("%s=%q is outside the temporary folder", v, os.Getenv(v))
 		}
 	}
@@ -90,13 +96,24 @@ func webMemoryChild() int {
 			return fail("a minute after StartWeb, the candidate past retention is still a candidate")
 		}
 	}
+	// The gateway's actual address, once :0 has become its port.
+	var addr string
+	for deadline := time.Now().Add(5 * time.Second); addr == ""; time.Sleep(20 * time.Millisecond) {
+		if gw := ServedGateway(); gw != nil {
+			addr = gw.Addr()
+		}
+		if time.Now().After(deadline) {
+			w.Close()
+			return fail("the gateway never listened")
+		}
+	}
 	w.Close()
 	select {
 	case <-memoryKept:
 	case <-time.After(time.Minute):
 		return fail("a minute after Close, the memory workers still run")
 	}
-	if _, err := net.Dial("tcp", os.Getenv("MAGPIE_ADDR")); err == nil {
+	if _, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 		return fail("the gateway still answers after Close")
 	}
 	fmt.Println("web memory: ok")
