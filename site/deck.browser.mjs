@@ -382,6 +382,87 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     }
     await ctx.close();
   }
+
+  // a black gold card's sides are black too, as the card page draws them:
+  // held, alone over one bright colour, and turned by a drag until it is
+  // narrowest (edge on), the ends of each of its rows are its side (the
+  // rest, in perspective, a sliver of a face), and they are dark and have
+  // no gold in them
+  {
+    const name = `${ename}-black-side`;
+    runs++;
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 });
+    await fakePictures(ctx);
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+      const i = await page.evaluate(() => window.__deck.cards.findIndex((c) => window.magpieCard.tierOf(c) === "black"));
+      assert.ok(i >= 0, "no black gold card in the deck");
+      await page.evaluate((i) => { window.__deck.find(i); window.__deck.take(i); }, i);
+      await settle(page);
+      await page.waitForFunction(() => window.__deck.state.hand < 2e-4, null, { timeout: 30000, polling: 100 });
+      await page.evaluate(() => { window.__deck.state.solo = true; document.body.style.background = "#f0f"; });
+      await page.$eval("#dk-gl", (c) => { c.style.visibility = "hidden"; });
+      const none = (await page.screenshot()).toString("base64");
+      await page.$eval("#dk-gl", (c) => { c.style.visibility = ""; });
+      // in the page: of a shot against the one without the canvas, the
+      // card's columns, and where it covers the magenta whole (its
+      // outline's smoothing is magenta mixed in) the 6 pixels at each end
+      // of each row: how many, the gold ones among them and the brightest
+      const measure = (b64) => page.evaluate(async (b64s) => {
+        const [w, b] = await Promise.all(b64s.map(async (b64) => {
+          const im = new Image();
+          im.src = "data:image/png;base64," + b64;
+          await im.decode();
+          const cv = document.createElement("canvas");
+          cv.width = im.width; cv.height = im.height;
+          const x = cv.getContext("2d");
+          x.drawImage(im, 0, 0);
+          return x.getImageData(0, 0, im.width, im.height).data;
+        }));
+        const W = 1280, cols = new Set();
+        let n = 0, gold = 0, light = 0;
+        const on = (j) => Math.abs(w[j] - b[j]) + Math.abs(w[j + 1] - b[j + 1]) + Math.abs(w[j + 2] - b[j + 2]) >= 160;
+        for (let y = 0; y < w.length / 4 / W; y++) {
+          const row = [];
+          for (let x = 0; x < W; x++) if (on((y * W + x) * 4)) { row.push(x); cols.add(x); }
+          for (const x of new Set([...row.slice(0, 6), ...row.slice(-6)])) {
+            const j = (y * W + x) * 4;
+            n++;
+            if (w[j] - w[j + 2] > 14) gold++;
+            light = Math.max(light, w[j] + w[j + 1] + w[j + 2]);
+          }
+        }
+        return { cols: cols.size, n, gold, light };
+      }, [b64, none]);
+      const shot = async (path) => (await page.screenshot(path ? { path } : {})).toString("base64");
+      const frames = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      // a drag across turns it; step until it is narrowest, then back to there
+      await page.mouse.move(640, 410);
+      await page.mouse.down();
+      let best = { cols: Infinity }, at = 0;
+      for (let x = 0; x <= 300; x += 5) {
+        await page.mouse.move(640 + x, 410);
+        await frames();
+        const m = await measure(await shot());
+        if (m.cols < best.cols) { best = m; at = x; }
+        else if (m.cols > best.cols + 40) break;
+      }
+      await page.mouse.move(640 + at, 410);
+      await frames();
+      const m = await measure(await shot(shots && `${shots}/${name}.png`));
+      await page.mouse.up();
+      assert.ok(m.cols < 120, `the card never turned edge on: ${m.cols} columns wide at best`);
+      assert.ok(m.n > 1500, `the card's side isn't drawn: ${m.n} px`);
+      assert.ok(m.gold / m.n < 0.03, `the black gold card's side is gold: ${m.gold} of its ${m.n} px`);
+      console.log(`ok ${name} (${m.cols} px wide, ${m.gold} of ${m.n} px gold, brightest ${m.light})`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message}`);
+    }
+    await ctx.close();
+  }
   await browser.close();
 }
 

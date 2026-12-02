@@ -159,9 +159,9 @@ function start(cards, renderer, canvas, MC, bird) {
   for (const l of [key, amb]) { l.layers.enableAll(); scene.add(l); }
 
   // each finish's edge: platinum's and gold's bright metal, black gold's
-  // dark gold (card.js light() for the page's)
+  // black, as an anodized card's sides are (card.js light() for the page's)
   const lin = (hex) => new THREE.Color(hex).toArray().map((v) => v.toFixed(4)).join(", ");
-  const RIM = { plat: 0xb4b5ba, black: 0x4a3d27, gold: 0xb8955a };
+  const RIM = { plat: 0xb4b5ba, black: 0x222224, gold: 0xb8955a };
   const TIER = { plat: 0, black: 1, gold: 2 };
   // per card: its two cells, how lit (1 = as is, lower = dimmed), and its
   // finish (card.js tierOf: 0 platinum, 1 black gold, 2 gold), for its edge
