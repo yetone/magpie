@@ -141,19 +141,32 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           const near = (px, h, d) => rgb(h).every((v, i) => Math.abs(px[i] - v) <= d);
           const bodyPx = await pixel(page, ".cc-front canvas", 500, 20);
           assert.ok(near(bodyPx, K.body, 40) && bodyPx[3] === 255, `the body isn't ${tier} metal (${K.body}): ${bodyPx}`);
-          // the foil is the metal's light, never a rainbow: no point of it
-          // has one channel far over the others but as gold has red over blue
+          // the foil's rainbow is the seal's, a hologram's; everywhere else
+          // it is mostly the metal's own light, the spectrum only showing
+          // through: past the seal, no point of it has green or blue over
+          // red by more than about half what the seal has
           const hue = await page.$eval(".cc-front .cc-foil", (f) => {
             const cv = document.createElement("canvas");
             cv.width = f.width; cv.height = f.height;
             const x = cv.getContext("2d");
             x.drawImage(f, 0, 0);
             const d = x.getImageData(0, 0, cv.width, cv.height).data;
-            let worst = 0;
-            for (let i = 0; i < d.length; i += 4) if (d[i + 3]) worst = Math.max(worst, d[i + 1] - d[i], d[i + 2] - d[i]);
-            return worst;
+            // the seal (card.js SEAL, in a side's 1000 units)
+            const k = cv.width / 1000, [sx, sy, sr] = [876, 219, 60].map((v) => v * k);
+            let out = 0, seal = 0;
+            for (let i = 0; i < d.length; i += 4) {
+              if (!d[i + 3]) continue;
+              const p = i / 4, px = p % cv.width, py = Math.floor(p / cv.width);
+              const v = Math.max(d[i + 1] - d[i], d[i + 2] - d[i]);
+              if (Math.hypot(px - sx, py - sy) <= sr + 2 * k) seal = Math.max(seal, v);
+              else out = Math.max(out, v);
+            }
+            return { out, seal };
           }).catch(() => null);
-          if (hue !== null) assert.ok(hue <= 24, `the foil has a colour that isn't its metal's: ${hue}`);
+          if (hue !== null) {
+            assert.ok(hue.out <= hue.seal * 0.6, `the foil past the seal is as coloured as the seal: ${hue.out} of ${hue.seal}`);
+            assert.ok(hue.seal >= 40, `the seal's foil shows no hologram's colours: ${hue.seal}`);
+          }
           // the picture: GitHub's in its colours (the fake is red), X's a letter
           const face = await pixel(page, ".cc-front canvas", 64 + 22, 176 + 12);
           if (who.github) assert.ok(face[0] > 140 && face[0] > 2.5 * face[1] && face[0] > 2.5 * face[2], `the picture isn't drawn in its colours: ${face}`);

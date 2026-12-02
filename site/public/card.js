@@ -195,8 +195,8 @@
       x.fill();
       x.clip();
       const [rx, ry, rr] = ROS[side];
-      rosette(x, ringSeed(side), rx, ry, rr, (k) => (k % 4 ? "rgb(0,0,0)" : "rgb(64,64,0)"), 1);
-      micro(x, side ? 168 : H - 24, "rgb(70,0,0)");
+      rosette(x, ringSeed(side), rx, ry, rr, (k) => (k % 4 ? "rgb(34,34,0)" : "rgb(120,120,0)"), 1.1);
+      micro(x, side ? 168 : H - 24, "rgb(110,0,0)");
       if (side) return;
       const [cx, cy, r] = SEAL;
       x.save();
@@ -213,7 +213,7 @@
       ringText(x, sealText(), cx, cy, r - 7, "#000");
       // the number, in ink that turns colour as an OVI numeral does
       x.font = `400 40px ${MONO}`;
-      x.fillStyle = "rgb(60,0,0)";
+      x.fillStyle = "rgb(95,0,0)";
       spaced(x, no, M + 96, 372, 14);
     }
 
@@ -397,7 +397,7 @@
   const FINISH = {
     black: {
       body: "#0b0b0c", brush: [0.6, 2.4], vignette: 0.44, bevel: "rgba(217,190,136,0.18)",
-      ring: (major) => `rgba(217,190,136,${major ? 0.016 : 0})`,
+      ring: (major) => `rgba(217,190,136,${major ? 0.03 : 0.011})`,
       ink: "#d9c08c", dim: "#9a8660", role: "#b5a074", label: "#7d6c4c", value: "#c7b083",
       no: ["#8d7a55", "#e4cd9a"], text: "#dccdab", foot: "#9a8660", micro: "#2c261c",
       emboss: ["rgba(0,0,0,0.8)", 2.2, "rgba(255,236,200,0.16)", 1.1],
@@ -409,7 +409,7 @@
     },
     plat: {
       body: "#d3d5d9", brush: [1.3, 0.9], vignette: 0.14, bevel: "rgba(255,255,255,0.7)",
-      ring: (major) => `rgba(36,38,44,${major ? 0.03 : 0})`,
+      ring: (major) => `rgba(36,38,44,${major ? 0.045 : 0.014})`,
       ink: "#24252a", dim: "#6a6c72", role: "#4b4d53", label: "#7b7d83", value: "#36383d",
       no: ["#808288", "#2e3035"], text: "#2a2c30", foot: "#606268", micro: "#b4b6ba",
       emboss: ["rgba(0,0,0,0.12)", 1.3, "rgba(255,255,255,0.8)", 1],
@@ -419,7 +419,7 @@
     },
     gold: {
       body: "#c9a967", brush: [1.2, 1], vignette: 0.2, bevel: "rgba(255,240,205,0.6)",
-      ring: (major) => `rgba(80,56,16,${major ? 0.035 : 0})`,
+      ring: (major) => `rgba(80,56,16,${major ? 0.05 : 0.016})`,
       ink: "#35280f", dim: "#6b5528", role: "#4d3c1b", label: "#77602f", value: "#3b2e14",
       no: ["#7a6433", "#33270e"], text: "#33270e", foot: "#5c4920", micro: "#b39651",
       emboss: ["rgba(70,48,10,0.16)", 1.3, "rgba(255,244,214,0.5)", 1],
@@ -495,11 +495,15 @@ vec3 foilLight(vec4 k, vec2 q, vec3 eye, vec3 lit, vec2 ca, vec2 cb, float metal
     g = normalize(mat2(cos(a), sin(a), -sin(a), cos(a)) * r + 1e-3);
   }
   float x = abs(dot(t, g)) * (kind < .25 ? 1700. : 1300.);
-  // the grating's bands in the one metal, no rainbow: each as bright as
-  // its light, from the metal's shade where dim to its shine where brightest
-  float y = dot(.72 * foilWave(x) + .4 * foilWave(x * .5), vec3(.42, .46, .12)) + .03;
+  // the grating's bands: in the seal, a hologram's full spectrum; in the
+  // guilloché, the microprint and the number, mostly the metal's own light
+  // (its shade where dim, its shine where brightest) with the spectrum
+  // only showing through, so the card stays one metal
+  vec3 spec = .72 * foilWave(x) + .4 * foilWave(x * .5);
+  float y = dot(spec, vec3(.42, .46, .12)) + .03;
   vec3 lo = mix(vec3(.78, .46, .14), vec3(.5, .53, .58), metal), hi = mix(vec3(1., .9, .68), vec3(1.), metal);
-  vec3 c = s * y * 1.3 * mix(lo, hi, clamp(y * 1.7, 0., 1.));
+  vec3 mono = y * 1.3 * mix(lo, hi, clamp(y * 1.7, 0., 1.));
+  vec3 c = s * mix(mono, spec + .04 * hi, kind > .25 && kind < .75 ? .7 : .34);
   // the metal itself: a faint sheen where the light falls
   c += hi * pow(max(h.z, 0.), 24.) * .04;
   // flakes in the metal, each lit at its own angle
