@@ -384,6 +384,16 @@ func current(dir string, l Listing) bool {
 	return true
 }
 
+// Changed says something in each of dirs changed, as the system's word
+// would: a file magpie moved itself, which the watch can tell late or not
+// at all. The next Stats of each lists it again; other folders' listings
+// are kept.
+func Changed(dirs ...string) {
+	if len(dirs) > 0 {
+		heard(dirs, false)
+	}
+}
+
 // forget drops what the watch knows of listings let go.
 func forgetListed() {
 	watched.Lock()

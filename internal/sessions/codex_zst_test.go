@@ -222,3 +222,48 @@ func TestCodexPackedDelete(t *testing.T) {
 		}
 	}
 }
+
+// A filesystem watch may miss the move that takes a packed rollout and its
+// plain twin out of the day folder. Seed the listing kept for that folder as
+// the stale event would, then check that Delete drops it instead of relying
+// on a later directory event.
+func TestCodexPackedDeleteForgetsMissedDirectoryEvents(t *testing.T) {
+	_, codex := manageSetup(t)
+	files := rollouts(t, codex)
+	for _, p := range files {
+		z := pack(t, p, true)
+		old := time.Now().Add(-24 * time.Hour)
+		os.Chtimes(z, old, old)
+	}
+	if n := len(ListAgent("codex")); n != 1 {
+		t.Fatalf("%d sessions before delete", n)
+	}
+	root := filepath.Join(codex, "sessions")
+	day := filepath.Dir(files[0])
+	key := "rollouts\x00" + root
+	stale := []file{{agent: "codex", key: "codex:" + mgCX, path: files[0], main: true}}
+	listsKept.Store(key, stale)
+	rolloutsSeen.Store(day, stale)
+	// another day's listing has nothing moved in it, and stays
+	other := filepath.Join(root, "2026", "01", "01")
+	rolloutsSeen.Store(other, []file{})
+	t.Cleanup(func() {
+		forgetListsKept()
+		rolloutsSeen.Clear()
+	})
+	if _, err := Delete("codex", mgCX); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(ListAgent("codex")); n != 0 {
+		t.Fatalf("%d sessions left", n)
+	}
+	if _, ok := listsKept.Load(key); ok {
+		t.Fatal("the pre-delete rollout listing was kept")
+	}
+	if _, ok := rolloutsSeen.Load(day); ok {
+		t.Fatal("the pre-delete day-folder listing was kept")
+	}
+	if _, ok := rolloutsSeen.Load(other); !ok {
+		t.Fatal("another day's listing was let go too: every folder would be listed again")
+	}
+}

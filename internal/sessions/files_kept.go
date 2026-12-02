@@ -1,10 +1,13 @@
 package sessions
 
 import (
+	"path/filepath"
 	"slices"
 	"sync"
 	"unsafe"
 	"weak"
+
+	"github.com/yetone/magpie/internal/dirent"
 )
 
 // filesKept is the last list of every agent's session files a pass made,
@@ -35,6 +38,12 @@ func (k *filesKept) last() []file {
 		return nil
 	}
 	return unsafe.Slice(p, k.n)
+}
+
+func (k *filesKept) forget() {
+	k.Lock()
+	k.first, k.n = weak.Pointer[file]{}, 0
+	k.Unlock()
 }
 
 // distinct is distinctOf(lists...), given as the last list it made when
@@ -179,4 +188,34 @@ func concatKept(key string, lists ...[]file) []file {
 func forgetListsKept() {
 	listsKept.Clear()
 	ccScratch.Clear()
+}
+
+// forgetSessionListings drops the listings a move of paths, a session's
+// files that magpie moved itself, has made stale (#7082): the next read
+// lists their folders again rather than wait for the filesystem watch,
+// which can tell it late or not at all, and a deleted packed rollout's
+// plain twin would still name its thread. Only the moved files' folders
+// are listed again; every other folder's listing is kept.
+func forgetSessionListings(paths []string) {
+	forgetWarmListing()
+	held.Lock()
+	held.lists = nil
+	held.Unlock()
+	dirs := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if d := filepath.Dir(p); !slices.Contains(dirs, d) {
+			dirs = append(dirs, d)
+			rolloutsSeen.Delete(d)
+			// a folder under a linked one is listed at its real path
+			if real, err := filepath.EvalSymlinks(d); err == nil && real != d {
+				dirs = append(dirs, real)
+			}
+		}
+	}
+	forgetListsKept()
+	ccListed.Clear()
+	for i := range allKept {
+		allKept[i].forget()
+	}
+	dirent.Changed(dirs...)
 }
