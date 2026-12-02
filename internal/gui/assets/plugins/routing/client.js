@@ -5170,16 +5170,34 @@ function routingPage(part) {
   // moved on) is taken out first: left where it was, every row after it was
   // put in again in front of it, ~40 rows moved and laid out on each of the
   // updates a busy gateway sends a second (#3164).
-  function placeRows(els) {
+  //
+  // The row the reader is at stays where it is on the screen: a request
+  // come in above it (one each time a magpie sets off) moves the rows
+  // above, not the one read. Put back to where the list was scrolled, a
+  // row the browser's own anchoring had kept still was pushed down one
+  // row's height each request, and scrolling the list down through them
+  // the rows jumped back against the scroll (@shittosurunano on X: 喜鹊飞
+  // 的时候上下滚动，页面来回上下闪烁抽搐). At its top, the list stays at
+  // its top, the newest coming in there. A windowed list keeps its own
+  // (drawList), measured before its gaps change.
+  function placeRows(els, keepRead) {
     const kids = reqs.children;
     if (kids.length === els.length && els.every((e, i) => kids[i] === e)) return;
     rowsMoved = true;
-    const listTop = reqs.scrollTop;
+    const listTop = reqs.scrollTop, want = new Set(els);
+    let anchor = null, anchorAt = 0;
+    if (keepRead && listTop >= 1) {
+      const top = reqs.getBoundingClientRect().top;
+      for (const e of kids) {
+        if (!want.has(e) || e === sizer || e.classList.contains("rt-gap")) continue;
+        const r = e.getBoundingClientRect();
+        if (r.bottom > top) { anchor = e; anchorAt = r.top; break; }
+      }
+    }
     let kept = 0;
     for (const e of els) if (e.parentNode === reqs) kept++;
     if (kept * 2 < els.length) reqs.replaceChildren(...els);
     else {
-      const want = new Set(els);
       for (const e of [...kids]) if (!want.has(e)) e.remove();
       let at = reqs.firstElementChild;
       for (const e of els) {
@@ -5188,14 +5206,19 @@ function routingPage(part) {
       }
       while (at) { const n = at.nextElementSibling; at.remove(); at = n; }
     }
-    if (reqs.scrollTop !== listTop) reqs.scrollTop = listTop;
+    // written only when the browser hasn't kept it there itself: a write
+    // while the reader's scroll plays on fights it
+    if (anchor) {
+      const by = anchor.getBoundingClientRect().top - anchorAt;
+      if (Math.abs(by) >= 0.5) reqs.scrollTop += by;
+    } else if (reqs.scrollTop !== listTop) reqs.scrollTop = listTop;
   }
   function drawList() {
     const n = listItems.length;
     fillSizer(listItems.filter((x) => !isHead(x)));
     if (n < WIN_MIN) {
       reqs.classList.remove("win");
-      return placeRows([...listItems.map(itemEl), sizer]);
+      return placeRows([...listItems.map(itemEl), sizer], true);
     }
     reqs.classList.add("win");
     // out of sight (another view, the window hidden) nothing has a height:

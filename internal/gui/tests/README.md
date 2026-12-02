@@ -2729,6 +2729,19 @@ English and Chinese, on Chromium and WebKit.
 node --test internal/gui/tests/routing-scroll-end.test.cjs internal/gui/tests/context-scroll-end.test.cjs
 ```
 
+`routing-scroll-while-flying.test.cjs` wheels the Routing request list down
+while a request comes in every 600ms, the magpies flying (@shittosurunano
+on X), then holds it still as more come. Frame by frame, the row in sight
+must never move down on the screen, the page must not move under the
+list's wheel, and a list back at its top stays there. The tray panel's
+Routing tab, scrolled down, must keep its scroll as requests come. Chromium
+and WebKit, at 986 and 560 pixels, in English, Chinese, Traditional
+Chinese, Japanese and German; `MAGPIE_ASSETS` points it at other assets.
+
+```sh
+node --test internal/gui/tests/routing-scroll-while-flying.test.cjs
+```
+
 ## Automatic Codex title grouping
 
 `routing-sessions.test.cjs` checks automatic grouping after a Codex title write,
