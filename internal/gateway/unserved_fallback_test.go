@@ -79,3 +79,56 @@ func TestGroupFailsOverAModelWithNoProvider(t *testing.T) {
 		t.Errorf("modelRefused false: the model wouldn't rest alone on its key")
 	}
 }
+
+// xjUnknownModel400 is the 400 a relay answers when the channel a request
+// landed on doesn't know the model, on and off for hours while the relay's
+// other channels serve it: its code is invalid_model, its words Chinese
+// ("the upstream doesn't know this model").
+const xjUnknownModel400 = `{"error":{"message":"上游不认识这个模型","type":"invalid_request_error","code":"invalid_model","param":null}}`
+
+// A member whose relay says it doesn't know the model hands the request to
+// the group's next one. Neither invalid_model (an underscore, not "invalid
+// model") nor 不认识 was read as the model's, so the group ended at its
+// first member and every agent turn on it failed while the relay's bad
+// channel was in rotation.
+func TestGroupFailsOverAModelTheRelayDoesNotKnow(t *testing.T) {
+	fresh(t)
+	a := &scripted{replies: []reply{{400, "", xjUnknownModel400}}}
+	b := &scripted{replies: []reply{{200, "", chatOK}}}
+	scriptedOn(t, "xj", provider.Chat, a)
+	scriptedOn(t, "b", provider.Chat, b)
+	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"xj/m", "b/m"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	code, body := postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"hi"}]}`)
+	if code != 200 || !strings.Contains(body, "hello") || a.n != 1 || b.n != 1 {
+		t.Fatalf("%d %s (xj %d, b %d)", code, body, a.n, b.n)
+	}
+	// the model rests on the relay's key alone, never the key itself: the
+	// relay serves its other models as before
+	r := s.trace.routes[len(s.trace.routes)-1]
+	if rest := r.Tries[0].Rest; rest == nil || rest.Key != "xj/m" {
+		t.Fatalf("the model alone was to rest: %+v", r.Tries[0].Rest)
+	}
+
+	for _, x := range []struct {
+		body string
+		want bool
+	}{
+		{xjUnknownModel400, true},
+		{`{"error":{"message":"bad request","code":"invalid_model"}}`, true},
+		{`{"error":{"message":"上游不认识这个模型"}}`, true},
+		{`{"error":{"message":"无法识别的模型：claude-x"}}`, true},
+		{`{"error":{"message":"模型无法识别"}}`, true},
+		// a request at fault stays the agent's
+		{`{"error":{"message":"无法识别的参数：messages.3.content"}}`, false},
+	} {
+		if got := retryable(400, []byte(x.body)); got != x.want {
+			t.Errorf("retryable(400, %s) = %v", x.body, got)
+		}
+	}
+	if !modelRefused(400, []byte(xjUnknownModel400)) {
+		t.Errorf("modelRefused false: the model wouldn't rest alone on its key")
+	}
+}
