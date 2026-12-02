@@ -1439,6 +1439,30 @@ prefers a whole-key limit, and a remote's key card leaves such limits out
 asks it with each of its remote-magpie keys for that key's card on its
 Usage page (#1547), a window per limit's cap.
 
+Every key, limited or not, also says what it has used today, this month
+and in all (CorrectRoad on X: each key's spend in dollars, as sub2api
+shows it). `budget.AllWithSpend` sums a `day`, a `month` and a `total`
+window beside the key's own limits in `AllOf`'s one pass over the usage
+log (`statusesOf`), so its limits come out the same, and gives each key a
+`budget.Spending` of `Spend` (calls, tokens, cost, unpriced). A window
+counts what a limit would: the key's own calls and those of the keys
+issued under it, not a call turned away, reported by an app, a probe or
+another computer's; tokens are input, output and cache writes (no cache
+reads, as a limit by default), and the cost is `usage.NewCoster`'s, the
+Usage page's prices, a call with no known price counted apart. Day and
+month follow Settings' zone and day start. `withLimits` puts it on each
+row of `/api/caller-keys` and every key action's answer as `spend`, and
+the Gateway page draws it under the key's row (`gatewaySpendLine`:
+Today, This month, In all, each tokens · cost in Settings' currency, the
+call counts in its tooltip; nothing for a key never used), reading it
+again every 15s while a key is on and the page is in sight. The Usage
+page's breakdown by key is its own: the Gateway keys section and the
+Requests ledger's Gateway key split count a key's own calls
+(`CallerKeyID`) over the page's period. Tests:
+`TestAllWithSpendSumsEveryKeysWindows` in `internal/budget`,
+`TestCallerKeysListSpendWithoutALimit` in `internal/gui`,
+`gateway-key-spend.test.cjs`.
+
 A key's `MaxConcurrency` (young02036 on Discord; `access.Key`, set by the
 `concurrency-key` action, the key row's "at once" badge or `magpie
 gateway-key concurrency <id> <n>|off`, 0 to 1000, 0 or unset for no limit)

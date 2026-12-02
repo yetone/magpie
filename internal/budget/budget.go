@@ -425,6 +425,67 @@ func All(k access.Key, now time.Time) []Status {
 // after them. The gateway's own count (sumsFor) is the one a limit is
 // held by, and still reads the file on its own.
 func AllOf(keys []access.Key, now time.Time) [][]Status {
+	lists := make([][]*access.Limit, len(keys))
+	for i, k := range keys {
+		lists[i] = k.Limits()
+	}
+	return statusesOf(keys, lists, now)
+}
+
+// Spend is what a key has used in a window, its limits or none: its
+// calls, their tokens as a limit counts them (uncached input, output and
+// cache writes) and their estimated cost at the Usage page's prices, with
+// how many calls had no known price and aren't in it.
+type Spend struct {
+	Calls    int     `json:"calls"`
+	Tokens   int64   `json:"tokens"`
+	Cost     float64 `json:"cost"`
+	Unpriced int     `json:"unpriced,omitempty"`
+}
+
+// Spending is what a key has used today, this month and in all, as the
+// Gateway page shows it under every key (CorrectRoad on X: each key's
+// spend in dollars, as sub2api shows it, with no limit set). The calls
+// are those a limit counts: the key's own, and those of keys issued
+// under it.
+type Spending struct {
+	Today Spend `json:"today"`
+	Month Spend `json:"month"`
+	Total Spend `json:"total"`
+}
+
+// spendWindows are Spending's windows as limits with no cap: today and
+// this month in the Usage page's days (Settings' time zone and day
+// start), and from the first call on.
+var spendWindows = []*access.Limit{{Period: "day"}, {Period: "month"}, {Period: "total"}}
+
+// AllWithSpend is AllOf, and each key's Spending, from the same pass
+// over the ledger; a window a limit shares with one of Spending's (a day
+// limit never reset) is counted once.
+func AllWithSpend(keys []access.Key, now time.Time) ([][]Status, []Spending) {
+	lists := make([][]*access.Limit, len(keys))
+	for i, k := range keys {
+		lists[i] = append(k.Limits(), spendWindows...)
+	}
+	all := statusesOf(keys, lists, now)
+	spend := make([]Spending, len(keys))
+	of := func(st Status) Spend {
+		return Spend{Calls: st.Calls, Tokens: st.Tokens, Cost: st.Cost, Unpriced: st.Unpriced}
+	}
+	for i := range all {
+		n := len(all[i]) - len(spendWindows)
+		w := all[i][n:]
+		spend[i] = Spending{Today: of(w[0]), Month: of(w[1]), Total: of(w[2])}
+		if all[i] = all[i][:n:n]; n == 0 {
+			all[i] = nil // as AllOf has none
+		}
+	}
+	return all, spend
+}
+
+// statusesOf is each key's status of each of lists' limits, lists[i]
+// being keys[i]'s, from one pass over the ledger (AllOf).
+func statusesOf(keys []access.Key, lists [][]*access.Limit, now time.Time) [][]Status {
 	type want struct {
 		w      window
 		prefix sums // the full blocks' rows
@@ -439,7 +500,7 @@ func AllOf(keys []access.Key, now time.Time) [][]Status {
 	var all []*want
 	for i, k := range keys {
 		seen := map[window]*want{}
-		for _, l := range k.Limits() {
+		for _, l := range lists[i] {
 			start, reset := l.Window(now)
 			resets[i] = append(resets[i], reset)
 			shares[i] = append(shares[i], shareOf(l, now))
@@ -466,6 +527,11 @@ func AllOf(keys []access.Key, now time.Time) [][]Status {
 			wants[i] = append(wants[i], x)
 		}
 	}
+	// what is kept is let go past a bound, but never below this pass's
+	// own windows: three a key for its Spending, and a list of hundreds
+	// of keys would let go each pass and read the log from its first call
+	// on every poll
+	keep := max(1024, 2*len(all))
 	if len(all) > 0 {
 		cost := usage.NewCoster()
 		// the windows that stopped at the same place read together
@@ -486,10 +552,14 @@ func AllOf(keys []access.Key, now time.Time) [][]Status {
 					since = x.prefix.start
 				}
 			}
-			ofGroup := map[string][]*want{}
+			inGroup := make(map[*want]bool, len(group))
 			for _, x := range group {
-				for id, ws := range byKey {
-					if slices.Contains(ws, x) {
+				inGroup[x] = true
+			}
+			ofGroup := map[string][]*want{}
+			for id, ws := range byKey {
+				for _, x := range ws {
+					if inGroup[x] {
 						ofGroup[id] = append(ofGroup[id], x)
 					}
 				}
@@ -538,7 +608,7 @@ func AllOf(keys []access.Key, now time.Time) [][]Status {
 					x.total = &c
 				}
 				kept.Lock()
-				if len(kept.of) > 1024 {
+				if len(kept.of) > keep {
 					clear(kept.of)
 				}
 				kept.of[x.w] = keptSums{prefix: x.prefix, cur: next}
@@ -549,7 +619,7 @@ func AllOf(keys []access.Key, now time.Time) [][]Status {
 	state.Lock()
 	defer state.Unlock()
 	for i, k := range keys {
-		for j, l := range k.Limits() {
+		for j, l := range lists[i] {
 			x := wants[i][j]
 			out[i] = append(out[i], status(k.ID, l, x.total, state.held[x.w], resets[i][j], shares[i][j]))
 		}

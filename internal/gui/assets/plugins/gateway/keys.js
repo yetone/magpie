@@ -78,9 +78,10 @@ async function loadGatewayKeys() {
   }
 }
 
-// refreshGatewayKeys reads the keys again for what each has used of its
-// limits, which only a visit to the page read before: left open, a reset
-// key's line said $0.00 however much was spent after it (Young on Discord).
+// refreshGatewayKeys reads the keys again for what each has used, of its
+// limits and in all, which only a visit to the page read before: left
+// open, a reset key's line said $0.00 however much was spent after it
+// (Young on Discord).
 // It runs as the page is drawn again (the window back, a Refresh) and on
 // a timer while the page is in sight; the list is drawn again only when
 // it changed, and not while a key is being added, renamed or its limit
@@ -99,14 +100,15 @@ async function refreshGatewayKeys() {
   if (gatewayKeyDraft === null && gatewayLimit === null && !$("#gatewayKeys .rename-in")) renderGatewayKeys();
 }
 // the timer: only while the Gateway page is in sight, as a look with
-// nothing to do wakes the web content process all the same (#3185)
+// nothing to do wakes the web content process all the same (#3185), and
+// while a key is on, as each on key's spend line can change
 let gatewayKeysTick = 0;
 function gatewayKeysTicks() {
   const page = $("#view-gateway");
   if (!page || page.hidden || document.hidden) { clearInterval(gatewayKeysTick); gatewayKeysTick = 0; return; }
   gatewayKeysTick ||= setInterval(() => {
     if ($("#view-gateway").hidden || document.hidden) return gatewayKeysTicks();
-    if (view === "gateway" && gatewayKeys?.some((k) => !k.off && keyUsed(k).length)) refreshGatewayKeys();
+    if (view === "gateway" && gatewayKeys?.some((k) => !k.off)) refreshGatewayKeys();
   }, 15e3);
 }
 
@@ -235,7 +237,7 @@ function renderGatewayKeys() {
     // the copy sits by the key it copies (the owner: stranded among the
     // badges it read as nobody's); Rotate and Remove wait in the row's menu
     row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
-    const under = gatewayLimit?.id === k.id ? [gatewayLimitEditor(k)] : keyUsed(k).map((u) => gatewayLimitLine(k, u));
+    const under = gatewayLimit?.id === k.id ? [gatewayLimitEditor(k)] : [...keyUsed(k).map((u) => gatewayLimitLine(k, u)), ...gatewaySpendLine(k)];
     if (under.length) row.classList.add("with-limit"), row.append(...under);
     list.append(row);
   }
@@ -1341,6 +1343,25 @@ function gatewayLimitLine(k, u) {
       : t("Counted from {start}; resets {when}", { start: new Date(u.start).toLocaleString(intlLang()), when: at.toLocaleString(intlLang()) }))
     + (u.unpriced ? "\n" + t("{n} calls without a known price aren't in the cost", { n: u.unpriced }) : "");
   return line;
+}
+
+// gatewaySpendLine says what a key has used today, this month and in
+// all, limited or not (CorrectRoad on X: each key's spend in dollars, as
+// sub2api shows it): its tokens as a limit counts them, and their cost at
+// the Usage page's prices, in its currency. A key never used says nothing.
+const SPEND_WINDOWS = [["today", "Today"], ["month", "This month"], ["total", "In all"]];
+function gatewaySpendLine(k) {
+  if (!k.spend?.total?.calls) return [];
+  const line = el("div", "key-spend");
+  for (const [w, name] of SPEND_WINDOWS) {
+    const x = k.spend[w] || {}, cost = x.calls ? fmtCost(x) : "";
+    const seg = el("span", "", el("span", "ks-when", t(name)));
+    seg.append(" " + (x.calls ? t("{n} tokens", { n: fmtN(x.tokens) }) + (cost ? " · " + cost : "") : "—"));
+    seg.title = t(x.calls === 1 ? "{n} call" : "{n} calls", { n: x.calls || 0 })
+      + (x.unpriced ? "\n" + t("{n} calls without a known price aren't in the cost", { n: x.unpriced }) : "");
+    line.append(seg);
+  }
+  return [line];
 }
 
 // gatewayLimitEditor stages a key's limit: nothing is sent until Save.

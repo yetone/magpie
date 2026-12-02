@@ -3622,6 +3622,10 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 #gatewayKeys .amodels.limit.spent { color: var(--red); background: var(--red-soft); }
 #gatewayKeys .key-limit { flex-basis: 100%; min-width: 0; padding: 0 0 2px 25px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #gatewayKeys .key-limit.spent { color: var(--red); }
+/* what a key used today, this month and in all, each part kept whole
+   when the line wraps */
+#gatewayKeys .key-spend { flex-basis: 100%; min-width: 0; display: flex; flex-wrap: wrap; column-gap: 14px; padding: 0 0 2px 25px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#gatewayKeys .key-spend .ks-when { color: var(--fg-2); }
 #gatewayKeys .key-limit-ed .key-limit { padding-left: 0; }
 #gatewayKeys .klf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 #gatewayKeys .klf-field { display: grid; gap: 3px; min-width: 0; }
