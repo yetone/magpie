@@ -29,9 +29,10 @@ import (
 // did, and answers one with room. It records each request's max_tokens
 // (0: none named).
 type voidRelay struct {
-	mu    sync.Mutex
-	asked []int64
-	srv   *httptest.Server
+	mu       sync.Mutex
+	asked    []int64
+	srv      *httptest.Server
+	noFigure bool // the refusal names no limit
 }
 
 func newVoidRelay(t *testing.T, refuseOver int64) *voidRelay {
@@ -48,6 +49,13 @@ func newVoidRelay(t *testing.T, refuseOver int64) *voidRelay {
 		if refuseOver > 0 && n > refuseOver {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(400)
+			v.mu.Lock()
+			noFigure := v.noFigure
+			v.mu.Unlock()
+			if noFigure {
+				io.WriteString(w, `{"error":{"message":"max_tokens is more than this model takes","type":"invalid_request_error"}}`)
+				return
+			}
 			io.WriteString(w, `{"error":{"message":"max_tokens must be at most 16384","type":"invalid_request_error"}}`)
 			return
 		}
@@ -146,12 +154,36 @@ func TestVoidUnderNamedLimitStays(t *testing.T) {
 	}
 }
 
-// An API that turns the room away as more than its model takes is asked
-// naming none again, as the client did, and the room isn't asked for
-// there again: no ask loops between the void and the refusal.
+// An API that turns the room away as more than its model takes, naming
+// what it takes, is asked again within that (#6399's refit), and from then
+// on the room is asked within it at once: no ask loops between the void
+// and the refusal, one ask a request after the first.
+func TestVoidRoomRefusedIsAskedWithinIt(t *testing.T) {
+	fresh(t)
+	v := newVoidRelay(t, 16384)
+	if err := provider.Save(provider.Provider{ID: "rl", Name: "Relay", Key: "k", Models: []string{"gemini-4-hydrogen"}, Chat: v.srv.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	h := New()
+	body := `{"model":"rl/gemini-4-hydrogen","stream":true,"messages":[{"role":"user","content":"hi"}]}`
+	_, got := postTo(t, h, "/v1/chat/completions", body)
+	asked := v.take()
+	if !strings.Contains(got, "cut at its length") || len(asked) != 3 || asked[0] != 0 || asked[1] != voidRoomUnknown || asked[2] != 16384 {
+		t.Errorf("void, room refused: asked %v, want [0 %d 16384] and the void's error: %s", asked, voidRoomUnknown, got)
+	}
+	_, got = postTo(t, h, "/v1/chat/completions", body)
+	asked = v.take()
+	if !strings.Contains(got, "cut at its length") || len(asked) != 1 || asked[0] != 16384 {
+		t.Errorf("after the refusal: asked %v, want [16384]: %s", asked, got)
+	}
+}
+
+// An API that turns the room away naming no figure is asked naming none
+// again, as the client did, and the room isn't asked for there again.
 func TestVoidRoomRefusedIsForgotten(t *testing.T) {
 	fresh(t)
 	v := newVoidRelay(t, 16384)
+	v.noFigure = true
 	if err := provider.Save(provider.Provider{ID: "rl", Name: "Relay", Key: "k", Models: []string{"gemini-4-hydrogen"}, Chat: v.srv.URL + "/v1"}); err != nil {
 		t.Fatal(err)
 	}
