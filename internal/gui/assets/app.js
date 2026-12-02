@@ -15457,7 +15457,10 @@ function restLineOf(r, model, title, name, lifted) {
   };
   const line = el("div", "key-rest-line");
   line.append(s);
-  if (r.error) line.append(Object.assign(el("span", "key-rest-said", r.error), { title: r.error }));
+  if (r.error) {
+    line.classList.add("said");
+    line.append(el("span", "key-rest-said", r.error));
+  }
   if (!r.notice) line.append(go);
   return line;
 }
