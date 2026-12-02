@@ -330,8 +330,8 @@
    accounts beside it, German ran 38px past a 560px window (#6669) */
 #view-routing > .row-head .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-gnew { display: inline-flex; align-items: center; gap: 4px; }
-/* the way to the gallery: a globe and its words; the globe alone where
-   the toolbar is tight (German and Japanese ran past a 560px page) */
+/* the way to the gallery, beside Import: a globe and its words; the globe
+   alone where the toolbar is tight (German and Japanese ran past a 560px page) */
 .rt-togallery { display: inline-flex; align-items: center; gap: 5px; }
 .rt-togallery svg { flex: none; }
 :where(.rt-gpage.max720) .rt-togallery > span { display: none; }
@@ -1371,6 +1371,8 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gal { display: grid; gap: 10px; min-width: 0; }
 .rt-gal-head { gap: 8px; }
 .rt-gal-head .rt-gal-q { flex: 0 1 240px; width: auto; min-width: 0; margin: 0; }
+/* back to the groups (galUp), at the toolbar's leading edge */
+.rt-gal-head .rt-gal-up { flex: none; }
 .rt-gal.open .rt-gal-head { display: none; }
 .rt-galpage.max520 .rt-gal-head .rt-gal-q { flex: 1 1 auto; }
 .rt-galpage.max520 .rt-gal-detail { padding: 14px; }

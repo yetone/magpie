@@ -190,9 +190,10 @@ window.setFind = function () {
 
 // a place's words: its English and the reader's language, lower case
 const say = (...s) => s.filter(Boolean).map((x) => x + " " + t(x)).join(" ").toLowerCase();
-// the pages the sidebar has: one switched off is not offered
+// the pages the sidebar has, and those under one's tab (tabOf): one
+// switched off is not offered
 const pageOn = (v) => {
-  const b = $(`#nav button[data-view="${v}"]`);
+  const b = $(`#nav button[data-view="${tabOf(v)}"]`);
   return !!b && !b.hidden && !featureHides(b);
 };
 // a place found lit, once more on a second Open

@@ -1236,6 +1236,16 @@ nothing on the page takes it: not in a field, nor with a group's editor,
 Import or Select open, nor under a modal (`routing-groups-back.test.cjs`).
 ⌘[ and the mouse's Back take it too, as every sub-page's back control
 (below).
+The groups others shared (the Group gallery, `view=gallery`) are a page
+with no tab, opened from Group gallery beside Import on the groups
+page's toolbar (chen on Discord: a tab and a "Shared by others" link were
+two ways to one place). Its page part says `under: "groups"`, and
+`tabOf` reads it: `markNav` lights the groups' tab, `renderCrumb` reads
+Models › Routing groups › Group gallery, `offView` hides it with the
+groups, and finder.js offers it while they show. Its toolbar starts with
+`‹ Routing groups` (`.rt-gal-up`), which Escape and the mouse's Back take
+when no group is open and the search isn't focused
+(`group-share.test.cjs`).
 The mouse's side buttons go Back and Forward through the window's sub-pages
 as a browser's do (xMopf7RF on X: Usage › Requests › a request, whose
 `‹ Requests` the Back button didn't take), and so do ⌘[ / ⌘] on the Mac and

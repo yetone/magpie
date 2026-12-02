@@ -48,10 +48,13 @@ magpie.plugin("routing", (ctx) => {
   });
   // The groups others shared on usemagpie.ai, a page of their own (11-30):
   // inside the groups page's Import they went unseen, and a box there had
-  // no room to look one over. The same script draws it (galSec).
+  // no room to look one over. The same script draws it (galSec). It has no
+  // tab: it is opened beside Import on the groups page, whose tab stays
+  // lit (under), and its toolbar leads back there (chen on Discord).
   ctx.slots.add("page", {
     key: "gallery",
     title: "Group gallery",
+    under: "groups",
     loads: "providers",
     html: `<div class="rt-galpage" id="rtGallery"></div>`,
     mount(main) { window.routingGalleryHome?.(main); },
@@ -7724,14 +7727,14 @@ function routingPage(part) {
       // their own, a menu by New group after
       if (!gSel) {
         if (own && tpls.length) head.push(templateButton(tpls));
-        // the groups others shared, on their own page (galSec)
-        // (a globe alone where the toolbar is tight: max720)
+        // the groups others shared, on their own page (galSec), beside
+        // Import (a globe alone where the toolbar is tight: max720)
         const gal = el("button", "text rt-togallery", "");
         gal.type = "button";
-        gal.title = t("Shared by others");
+        gal.title = t("Group gallery");
         gal.setAttribute("aria-label", gal.title);
-        gal.append(svg(GLOBE, 13, 1.5), el("span", "", t("Shared by others") + " ›"));
-        gal.onclick = () => { jumpFrom("gallery"); window.show("gallery"); };
+        gal.append(svg(GLOBE, 13, 1.5), el("span", "", gal.title));
+        gal.onclick = () => window.show("gallery");
         head.push(gal);
         const imp = el("button", "text rt-gimportbtn", t("Import"));
         imp.type = "button";
@@ -8257,11 +8260,20 @@ function routingPage(part) {
     }
     return galNear;
   };
+  // the way back to the groups, at the toolbar's leading edge as gBack is
+  // on theirs; Escape and the mouse's Back take it too
+  const galUp = el("button", "text rt-gal-back rt-gal-up");
+  galUp.type = "button";
+  galUp.append("‹ ", el("span", "", t("Routing groups")));
+  galUp.onclick = () => window.show("groups");
+  galUp.dataset.back = "";
+  galUp.forward = () => () => window.show("gallery");
   function renderGallery() {
     galSec.classList.toggle("open", !!galShown);
     if (galShown) return replaceKeeping(galBody, galDetail(galShown));
+    galUp.lastChild.textContent = t("Routing groups"); // in the language now
     // the search first, as the groups page's filter; the page's title names it
-    if (!galHead.firstChild) galHead.append(galQ, el("span", "grow"));
+    if (!galHead.firstChild) galHead.append(galUp, galQ, el("span", "grow"));
     galHead.querySelector(".segs")?.remove();
     galHead.append(galSort());
     const parts = [];
@@ -8802,12 +8814,14 @@ function routingPage(part) {
     if (plan?.empty) card.append(el("div", "rt-gimport-missing", t("None of its models is in your magpie: add a provider that serves one first")));
     return [top, card];
   }
-  // Escape on an open group goes back to the list
+  // Escape on an open group goes back to the list, and on the list to
+  // the groups, as long as the search isn't taking it
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !galShown || galView()?.hidden || e.defaultPrevented) return;
+    if (e.key !== "Escape" || !galView() || galView().hidden || e.defaultPrevented || e.repeat) return;
     if (!$("#modal").hidden || agentMenu) return;
+    if (!galShown && e.target.closest?.("input, textarea, [contenteditable]")) return;
     e.preventDefault();
-    closeShared();
+    galShown ? closeShared() : galUp.click();
   });
   // the window opened on it: shown before this script ran
   if (galView() && !galView().hidden) window.routingGalleryOpen();

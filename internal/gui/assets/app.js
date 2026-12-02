@@ -23451,9 +23451,9 @@ function setGatewayMode(on) {
 // offView: v, or the page a plugin switched off sends it to (yyddbds)
 function offView(v) {
   // a page left out of the sidebar (navMine) still opens when asked for
-  const gone = (x) => featureHides($(`#nav button[data-view="${x}"]`));
+  const gone = (x) => featureHides($(`#nav button[data-view="${tabOf(x)}"]`));
   if (!gone(v)) return v;
-  if (/^g(roups|allery)$/.test(v) && !gone("routing")) return "routing";
+  if (tabOf(v) === "groups" && !gone("routing")) return "routing";
   return gatewayMode || gone("agents") ? "providers" : "agents";
 }
 // a list the sidebar keeps: the pages hidden (navpages.js), the lists folded (navicons.js navFold)
@@ -23820,10 +23820,14 @@ document.fonts?.ready.then(fitTop);
 // a font picked later (Settings' Font) can still be loading when it's applied
 document.fonts?.addEventListener("loadingdone", fitTop);
 
+// the tab a page with none of its own is under (a plugin page's under:
+// the group gallery is opened from Routing groups' toolbar)
+function tabOf(v) { return magpie.page(v)?.under || v; }
 // the shown page's tab; in the header's row, which has no room for theirs
 // (app.css), Routing's for its groups and Library's for Artifacts
 function markNav(v) {
-  const tab = sideNav() ? v : { groups: "routing", gallery: "routing", artifacts: "library" }[v] || v;
+  v = tabOf(v);
+  const tab = sideNav() ? v : { groups: "routing", artifacts: "library" }[v] || v;
   for (const b of $("#nav").querySelectorAll("button[data-view]")) {
     const on = b.dataset.view === tab;
     b.classList.toggle("on", on);
@@ -24280,12 +24284,14 @@ function renderCrumb(items) {
   const parts = [];
   if (view === "settings") parts.push($("#prefs .side-l").textContent);
   else {
-    const b = $(`#nav button[data-view="${view}"]`);
+    const b = $(`#nav button[data-view="${tabOf(view)}"]`);
     let gl = b?.previousElementSibling;
     while (gl && !gl.matches(".nav-gl")) gl = gl.previousElementSibling;
     if (gl) parts.push(gl.textContent);
     // a plugin's page's tab has its own title, not one translated here
     if (b) parts.push((b.querySelector("span[data-t]") || b.querySelector("span"))?.textContent || "");
+    // a page under another's tab follows it (Routing groups / Group gallery)
+    if (b && b.dataset.view !== view) parts.push(t(pageName(view)));
   }
   const on = items.find((b) => b.classList.contains("on"));
   if (on) parts.push(on.textContent.trim().split(" · ")[0]);

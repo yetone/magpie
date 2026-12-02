@@ -108,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(pages.at(-1).v, "settings", "Settings at the end: " + JSON.stringify(pages.slice(-3)));
       for (const r of rows) if (r.head === undefined) assert.ok(r.v && r.name, "a row with its page and words: " + JSON.stringify(r));
       assert.ok(want.length >= 14, "the groups and every page: " + want.length);
-      for (const v of ["library", "artifacts", "groups", "gallery", "usage", "plugins"]) assert.ok(pages.some((r) => r.v === v), v + " is listed");
+      for (const v of ["library", "artifacts", "groups", "usage", "plugins"]) assert.ok(pages.some((r) => r.v === v), v + " is listed");
       // a page's tabs follow it, as its strip will draw them
       const subs = {};
       for (const r of rows.filter((r) => r.sub)) (subs[r.v.split(":")[0]] ||= []).push({ id: r.v.split(":")[1], name: r.name });

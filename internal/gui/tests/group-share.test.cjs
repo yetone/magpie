@@ -9,7 +9,7 @@
 // provider's same model or left out from its menu, and Import adds what
 // the preview showed (groups/import, with the picks). The groups others
 // shared (groups/community) are a page of their own, the gallery, opened
-// from the groups page's Shared by others and the sidebar: ♥ likes a card,
+// beside Import on the groups page, under its tab: ♥ likes a card,
 // a card opens its group with each model as it would be here, Import takes
 // it to the groups page's preview, whose Back goes back to the gallery. A
 // group taken down is said in the reader's language (the server's said
@@ -47,7 +47,7 @@ const KEYS = ["Share…", "Shared…", "Share {name}", "{name} is shared", "Titl
   "by {name}", "Its page", "Left out", "Leave out", "Not in your magpie", "1 model left out: not in your magpie",
   "{n} models left out: not in your magpie", "1 rule left out with them", "Added {name}", "Done", "Replaced {name}",
   "Not in your magpie, left out: {models}", "The same model from your own provider: {models}",
-  "Shared by others", "Group gallery", "Search shared groups", "Most used", "Newest", "Like", "{here} of {n} models in your magpie",
+  "Group gallery", "Search shared groups", "Most used", "Newest", "Like", "{here} of {n} models in your magpie",
   "used by 1", "used by {n}", "Yours", "Imported", "No shared group matches", "No group is shared yet",
   "This group is no longer shared: its author stopped sharing it, or it was taken down", "Sharing isn't available in this magpie",
   "Couldn't reach usemagpie.ai: {error}", "None of its models is in your magpie: add a provider that serves one first",
@@ -377,19 +377,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   }
 }
 
-// the gallery beside the sidebar: its tab after Routing groups, the cards
-// of a row level at the top and at their feet whatever each has to say, a
-// card's words at one left edge (the cards' feet sat indented, 11-30)
+// the gallery beside the sidebar: no tab of its own but opened beside
+// Import on the groups page, whose tab stays lit, with the way back at its
+// toolbar's leading edge (chen on Discord: it had its own tab and a
+// "Shared by others" link, two ways to the same place); the cards of a row
+// level at the top and at their feet whatever each has to say, a card's
+// words at one left edge (the cards' feet sat indented, 11-30)
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of LANGS) {
-    test(`${engine} ${lang}: the gallery is a page of its own, its cards in line`, async (t) => {
-      const { page, errors, snap } = await open(t, engine, lang, "", 1200);
-      const tab = page.locator('#nav button[data-view="gallery"]');
-      assert(await tab.isVisible(), "no gallery in the sidebar");
-      assert(await page.evaluate(() => document.querySelector('#nav button[data-view="groups"]').nextElementSibling?.dataset.view === "gallery"), "the gallery isn't after Routing groups");
-      await tab.click();
+    test(`${engine} ${lang}: the gallery is opened beside Import, under Routing groups, its cards in line`, async (t) => {
+      const { page, errors, say, snap } = await open(t, engine, lang, "", 1200);
+      assert.equal(await page.locator('#nav button[data-view="gallery"]').count(), 0, "the gallery has a tab of its own");
+      const imp = page.locator(".rt-gimportbtn");
+      const gal = page.locator(".rt-togallery");
+      assert(await gal.isVisible(), "no way to the gallery on the groups page");
+      assert(await gal.evaluate((b) => b.nextElementSibling?.classList.contains("rt-gimportbtn")), "the gallery isn't beside Import");
+      assert.equal((await gal.textContent()).trim(), await say("Group gallery"));
+      const [gb, ib] = [await gal.boundingBox(), await imp.boundingBox()];
+      assert.equal(Math.round(gb.y + gb.height / 2), Math.round(ib.y + ib.height / 2), "the gallery and Import aren't on one line");
+      await snap("groups-toolbar", "#view-groups .row-head:has(.rt-togallery)");
+      await gal.click();
       const cards = page.locator("#view-gallery .rt-gal-card");
       await cards.nth(1).waitFor();
+      // the groups' tab is the one lit, and the trail says where under it
+      assert.deepEqual(await page.locator("#nav button[data-view].on").evaluateAll((bs) => bs.map((b) => b.dataset.view)), ["groups"]);
       await snap("gallery-wide", "#view-gallery .rt-gal");
       const box = await cards.evaluateAll((cs) => cs.map((c) => {
         const r = c.getBoundingClientRect(), f = c.querySelector(".rt-gal-facts").getBoundingClientRect(), b = c.querySelector(".hd b").getBoundingClientRect();
@@ -399,7 +410,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(box[0].bottom, box[1].bottom, "a row's cards differ in height");
       assert.equal(box[0].factsBottom, box[1].factsBottom, "a row's feet aren't level");
       for (const b of box) assert.equal(b.factsLeft, b.titleLeft, "a card's foot is indented from its title");
-      assert.equal(await page.evaluate(() => document.querySelector("#pageTitle").textContent), await page.evaluate(() => t("Group gallery")));
+      assert.equal(await page.evaluate(() => document.querySelector("#pageTitle").textContent), await say("Group gallery"));
+      // its way back leads to the groups, and so does Escape
+      const up = page.locator("#view-gallery .rt-gal-up");
+      assert.equal((await up.textContent()).replace(/\s+/g, " ").trim(), "‹ " + (await say("Routing groups")));
+      await up.click();
+      await page.locator("#view-groups").waitFor();
+      assert(await page.locator("#view-gallery").isHidden());
+      await gal.click();
+      await cards.nth(1).waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("#view-gallery").waitFor({ state: "hidden" });
+      assert(await page.locator("#view-groups").isVisible(), "Escape didn't go back to the groups");
       assert.deepEqual(errors, []);
     });
   }
