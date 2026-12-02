@@ -620,19 +620,23 @@ magpie.plugin("sessions", (ctx) => {
   let laterBusy = false;
 
   function laterCard(found) {
-    const card = el("div", "sm-consent sm-later");
+    const card = el("div", "list sm-consent sm-later");
     const title = el("b", "sm-consent-title", t("Show these agents' sessions too?"));
     title.id = "smLaterTitle";
     card.setAttribute("role", "group");
     card.setAttribute("aria-labelledby", title.id);
-    card.append(title);
-    const list = el("div", "list sm-consent-list");
+    // the agents are a row of chips beside the buttons, as wide as the
+    // cards under it (an X user at 1860px: a narrow column in the middle
+    // of the page); in a narrow window the buttons go under them
+    const words = el("div", "sm-later-words");
+    const list = el("div", "sm-consent-list");
     for (const x of found) {
-      const row = el("div", "row sm-consent-row");
+      const row = el("div", "sm-consent-row");
       row.append(icon(x.icon), el("span", "sm-consent-name", x.name));
       list.append(row);
     }
-    card.append(list);
+    words.append(title, list);
+    card.append(words);
     const acts = el("div", "sm-consent-acts");
     const save = async (on) => {
       laterBusy = true;

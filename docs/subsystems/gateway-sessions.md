@@ -569,8 +569,9 @@ Privacy row, `magpie sessions read off <agent>`) records it in
 agent found after the first choice, and one left off in that choice's
 list (Antigravity 2.0 beside agy CLI: baysonfox on X, whose app calls
 made without magpie were counted nowhere), are asked about once more:
-on the Sessions page (`laterCard`: Show their sessions sends each
-`true`, Keep off `false`) and above Usage › Requests' rows (`readsLater`
+on the Sessions page (`laterCard`, a card as wide as the gateway
+conversations card under it, its agents a wrapping row of chips beside
+the buttons: Show their sessions sends each `true`, Keep off `false`) and above Usage › Requests' rows (`readsLater`
 in the usage plugin's `page.js`: Count / Don't count, the same posts).
 An agent turned off in Settings before `kept` existed has no entry and
 is asked once (`TestSessionReadsUncheckedAgentAskedAgain`,

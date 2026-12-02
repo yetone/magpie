@@ -16,7 +16,8 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+// MAGPIE_ASSETS: older assets, to see a test fail on them
+const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const at = (min) => new Date(Date.now() - min * 60e3).toISOString();
 const found = () => [
   { agent: "claude", name: "Claude Code", icon: "claudecode-color", on: false },
@@ -54,7 +55,9 @@ function serve(lang, store, posts) {
       const agents = on.map((f) => ({ agent: f.agent, count: 1, deletable: true, name: f.name, icon: f.icon }));
       const agent = agents[0]?.agent || "";
       const sessions = agent ? [{ agent, id: agent + "-1", cwd: "/work/app", title: "a " + agent + " chat", start: at(10), last: at(5), models: [], resume: "", path: "/x/" + agent, size: 10, messages: 2, files: 1, deletable: true }] : [];
-      return json({ agents, agent, sessions, terminal: false, trash: [], trashDir: "", reads: { asked: store.asked, all: store.all, found: store.found } });
+      // store.recording: the gateway conversations card shows under the asks
+      const rec = typeof store.recording === "boolean" ? { recording: store.recording, recorded: true } : {};
+      return json({ agents, agent, sessions, terminal: false, trash: [], trashDir: "", ...rec, reads: { asked: store.asked, all: store.all, found: store.found } });
     }
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -165,6 +168,50 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.reload();
         await page.locator('#view-sessions .row.sm-sess[data-id="claude-1"]').waitFor();
         assert.equal(await page.locator("#view-sessions .sm-later").count(), 0);
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
+  // Seven agents found later, in a wide window (an X user's 1860px
+  // screenshot: the ask was a narrow column in the middle of the page, over
+  // a full-width gateway conversations card). The ask is as wide as the
+  // card under it, its agents sit in one row, and its buttons on the same
+  // line; in a narrow window the agents wrap and nothing is cut off.
+  const seven = [["antigravity-cli", "Antigravity CLI", "antigravity-color"], ["claude", "Claude Code", "claudecode-color"], ["codebuddy", "CodeBuddy", "codebuddy-color"], ["deepseek", "DeepSeek Harness", "deepseek-color"], ["pi", "Pi", "pi"], ["raft", "Raft", "agent"], ["workbuddy", "WorkBuddy", "workbuddy-color"]];
+  for (const lang of Object.keys(words)) {
+    for (const width of [1860, 390]) {
+      test(`${engine} ${lang} ${width}px: agents found later use the page's width`, async (t) => {
+        const { page, errors } = await open(engine, width, t);
+        const store = {
+          asked: true, all: false, named: { codex: true }, recording: false,
+          found: [{ agent: "codex", name: "Codex", icon: "codex", on: true }, ...seven.map(([agent, name, icon]) => ({ agent, name, icon, on: false }))],
+        }, posts = [];
+        await page.route("**/*", serve(lang, store, posts));
+        await page.goto("http://magpie.test/?view=sessions");
+        const card = page.locator("#view-sessions .sm-later");
+        await card.waitFor();
+        await page.locator("#view-sessions .sm-record").waitFor();
+        assert.deepEqual(await card.locator(".sm-consent-name").allTextContents(), seven.map((x) => x[1]));
+        await fits(page, "#view-sessions .sm-later");
+        const m = await page.evaluate(() => {
+          const box = (e) => e.getBoundingClientRect();
+          const card = document.querySelector("#view-sessions .sm-later"), rec = box(document.querySelector("#view-sessions .sm-record"));
+          const chips = [...card.querySelectorAll(".sm-consent-row")].map(box), acts = box(card.querySelector(".sm-consent-acts")), title = box(card.querySelector(".sm-consent-title"));
+          const cut = [...card.querySelectorAll(".sm-consent-name, .sm-consent-title, button")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+          const c = box(card);
+          return { left: c.left, right: c.right, height: c.height, recLeft: rec.left, recRight: rec.right, tops: [...new Set(chips.map((r) => Math.round(r.top)))], inside: chips.every((r) => r.left >= c.left && r.right <= c.right + 0.5), titleTop: title.top, actsTop: acts.top, actsBottom: acts.bottom, cut };
+        });
+        assert.ok(Math.abs(m.left - m.recLeft) < 1 && Math.abs(m.right - m.recRight) < 1, "as wide as the card under it: " + JSON.stringify(m));
+        assert.ok(m.inside, JSON.stringify(m));
+        assert.deepEqual(m.cut, [], "no name or button is cut off");
+        if (width > 1000) {
+          assert.equal(m.tops.length, 1, "the agents sit in one row: " + JSON.stringify(m));
+          assert.ok(m.actsTop < m.tops[0] + 30 && m.actsBottom > m.titleTop, "the buttons beside the agents: " + JSON.stringify(m));
+          assert.ok(m.height < 110, "compact: " + m.height);
+        } else {
+          // a few agents a line, not one a line
+          assert.ok(m.tops.length < seven.length - 1, "the agents wrap, several a line: " + JSON.stringify(m));
+        }
         assert.deepEqual(errors, []);
       });
     }

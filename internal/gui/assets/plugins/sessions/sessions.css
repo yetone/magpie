@@ -201,7 +201,18 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 .sm-consent-row .lib-switch { flex: none; cursor: pointer; padding: 0; border: 0; }
 .sm-consent-row .lib-switch:disabled { opacity: .5; cursor: default; }
 .sm-consent-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-.sm-later .sm-consent-row { cursor: default; }
+/* the ask about agents found later is a card like the gateway conversations
+   one under it, as wide: its agents a wrapping row of chips, its buttons
+   beside them, or under them when the window is narrow (an X user at
+   1860px: a narrow column in the middle of the page) */
+.sm-later { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 16px; max-width: none; margin: 0; padding: 12px 12px 12px 14px; box-shadow: none; }
+.sm-later-words { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sm-later .sm-consent-title { font-size: 13px; }
+.sm-later .sm-consent-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.sm-later .sm-consent-row { display: inline-flex; gap: 6px; min-width: 0; max-width: 100%; min-height: 0; height: 26px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: 999px; cursor: default; }
+.sm-later .sm-consent-row > svg, .sm-later .sm-consent-row > img { width: 14px; height: 14px; }
+.sm-later .sm-consent-name { flex: 0 1 auto; font-size: 12px; }
+.sm-later .sm-consent-acts { flex: none; margin: 0 0 0 auto; }
 /* a session's output speed (session_speed.go): its last two minutes and
    tokens a second now, opening the round's numbers */
 .row.sm-sess .sm-speed { flex: none; display: inline-flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color .15s ease; }
