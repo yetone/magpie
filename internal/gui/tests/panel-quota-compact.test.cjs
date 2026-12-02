@@ -1,0 +1,198 @@
+// Run with Node's test runner and Playwright on the module path; see README.md.
+// The tray panel's Allowances tab in Minimal (Axel Burks on Discord): off
+// until the foot's pill turns it on, kept across a reload, and then each
+// account is a card with its name and one line a window the account has
+// (its name and span, a meter with the window's time gone by on it, the
+// share and when it resets), the meters of a card in one column, no rings
+// and no heads. A window of models the account doesn't serve stays out, a
+// pool is one line and a family's models are a line each. The refresh
+// after the name opens on hover or focus and reads that account alone.
+// Both engines, every language, at 440 and 360px; the API is faked.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+
+const assets = process.env.MAGPIE_QUOTA_ASSETS || path.resolve(__dirname, "../assets");
+const iso = (n) => new Date(n).toISOString();
+const words = {
+  en: { minimal: "Minimal", h: "in 2h", d: "in 3d", label: "Refresh this card" },
+  zh: { minimal: "极简", h: "2 小时后", d: "3 天后", label: "刷新这张卡片" },
+  "zh-TW": { minimal: "極簡", h: "2 小時後", d: "3 天后", label: "重新整理這張卡片" },
+  ja: { minimal: "シンプル", h: "2 時間後", d: "3 日後", label: "このカードを更新" },
+  de: { minimal: "Minimal", h: "in 2 Std.", d: "in 3 T.", label: "Diese Karte aktualisieren" },
+};
+function fixtures() {
+  const now = Date.now(), H = 3600000;
+  const win = (name, used, hours, gone, more = {}) => ({ name, used, period: hours * 3600, startsAt: iso(now - gone * H), resetsAt: iso(now - gone * H + hours * H + 10000), ...more });
+  return [
+    { provider: "claude", name: "Claude Code", icon: "claude-color", user: "a@example.com", plan: "Pro", readAt: iso(now), windows: [
+      win("5 hours", 28, 5, 3),
+      win("7 days", 64, 7 * 24, 4 * 24),
+      win("7 days · Opus", 92, 7 * 24, 4 * 24),
+      win("7 days · Sonnet", 50, 7 * 24, 4 * 24, { modelsOff: true }),
+    ] },
+    { provider: "antigravity", name: "Antigravity", icon: "antigravity-color", user: "b@example.com", plan: "Pro", readAt: iso(now), windows: [
+      win("5 hours", 40, 5, 3, { pool: "Gemini" }),
+      win("Gemini 3 Flash", 40, 5, 3, { pool: "Gemini", family: "Gemini" }),
+      win("Claude Opus 4.6", 30, 5, 3, { family: "Claude" }),
+      win("Claude Sonnet 4.6", 20, 5, 3, { family: "Claude" }),
+    ] },
+    { provider: "kimi", name: "Kimi", error: "HTTP 503", windows: [] },
+    { provider: "unlimited", name: "Unlimited plan", readAt: iso(now), windows: [{ name: "Requests", unlimited: true }] },
+  ];
+}
+function serve(lang, theme, data) {
+  const settings = { theme, lang, tray: "panel", quotaLeft: false, currency: "usd" };
+  return async (route) => {
+    const url = new URL(route.request().url()), json = (body) => route.fulfill({ json: body });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme, web: true })};` });
+    if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings });
+    if (url.pathname === "/api/settings") return json(settings);
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
+    if (url.pathname === "/api/usage/quotas") return json(data.quotas);
+    if (url.pathname === "/api/usage/quotas/refresh") {
+      assert.equal(route.request().method(), "POST");
+      data.posts.push(url.search);
+      const q = data.quotas.find((q) => q.provider === url.searchParams.get("provider") && (q.user || "") === (url.searchParams.get("user") || ""));
+      assert.ok(q, "refresh addressed a different account");
+      q.windows[0].used = 61;
+      return json(data.quotas);
+    }
+    if (url.pathname === "/api/usage/quotas/history") return json([]);
+    if (url.pathname === "/api/usage") return json({ calls: 0, cost: 0, days: [], agents: [], models: [], keys: [] });
+    if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
+    if (url.pathname === "/api/plugins") return json({ plugins: [] });
+    if (url.pathname.startsWith("/api/")) return json({});
+    const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+    const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
+    try { await route.fulfill({ body: await fs.readFile(file), contentType }); }
+    catch { await route.fulfill({ status: 404, body: "" }); }
+  };
+}
+async function open(t, engine, lang, width, theme = "light") {
+  const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width, height: 720 }, reducedMotion: "reduce", colorScheme: theme });
+  page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(60000);
+  const errors = [], data = { quotas: fixtures(), posts: [] };
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", serve(lang, theme, data));
+  await page.goto("http://magpie.test/?mode=panel");
+  await page.locator('#ptabs [data-ptab="usage"]').click();
+  await page.locator('.pq-card[data-card="claude|a@example.com"]').waitFor();
+  return { page, data, errors };
+}
+const CLAUDE = '.pq-card[data-card="claude|a@example.com"]', AGY = '.pq-card[data-card="antigravity|b@example.com"]';
+const shown = (b) => b.evaluate((x) => x.getBoundingClientRect().width >= 12 && getComputedStyle(x).opacity === "1");
+// each line of a card: its cells' texts, and where its meter sits
+const lines = (page, card) => page.locator(card).evaluate((c) => [...c.querySelectorAll(".pc-name")].map((n) => {
+  const cells = [n];
+  for (let x = n.nextElementSibling; x && !x.matches(".pc-name, .pq-sub, .quota-balance"); x = x.nextElementSibling) cells.push(x);
+  const track = cells.find((x) => x.matches(".pc-track")), r = track?.getBoundingClientRect(), fill = track?.querySelector("i");
+  return {
+    name: n.textContent, top: Math.round(n.getBoundingClientRect().top),
+    tops: cells.map((x) => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2)),
+    pct: cells.find((x) => x.matches(".pc-pct"))?.textContent, reset: cells.find((x) => x.matches(".pc-reset"))?.textContent,
+    text: cells.find((x) => x.matches(".pc-text"))?.textContent,
+    full: !!track?.classList.contains("full"), tick: !!track?.querySelector(".q-elapsed"),
+    left: r && Math.round(r.left), right: r && Math.round(r.right), width: r && Math.round(r.width),
+    fill: fill && Math.round((100 * fill.getBoundingClientRect().width) / r.width),
+  };
+}));
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [lang, w] of Object.entries(words)) {
+    for (const width of [440, 360]) {
+      test(`${engine} ${lang} ${width}px: Minimal is off until its pill, then a line a window, kept across a reload`, async (t) => {
+        const { page, data, errors } = await open(t, engine, lang, width);
+        const pill = page.locator("#panelQuota .pq-foot .pq-compact");
+        await pill.waitFor();
+        // off: the cards in full, as before
+        assert.equal(await pill.textContent(), w.minimal);
+        assert.equal(await pill.getAttribute("aria-pressed"), "false");
+        assert.equal(await page.locator(".pq-compact-card").count(), 0, "off by default");
+        assert.ok(await page.locator(`${CLAUDE} .pq-dial`).count() > 0, "off, the card has its rings");
+
+        await pill.click();
+        assert.equal(await pill.getAttribute("aria-pressed"), "true");
+        assert.ok(await pill.evaluate((b) => b === document.activeElement), "the pill keeps the focus through the redraw");
+        await page.locator(`${CLAUDE}.pq-compact-card`).waitFor();
+        assert.equal(await page.locator("#panelQuota .pq-dial, #panelQuota .pq-rings").count(), 0, "no rings");
+        assert.equal(await page.locator("#panelQuota th, #panelQuota [role=columnheader]").count(), 0, "no heads");
+
+        const claude = await lines(page, CLAUDE);
+        assert.deepEqual(claude.map((l) => l.name), ["5h", "7d", "Opus · 7d"], "a line a window it has, the one of a model it doesn't serve left out");
+        assert.deepEqual(claude.map((l) => l.pct), ["28%", "64%", "92%"]);
+        assert.deepEqual(claude.map((l) => l.fill), [28, 64, 92], "each meter filled to its share");
+        assert.deepEqual(claude.map((l) => l.full), [false, false, true], "a window almost used up in amber");
+        assert.ok(claude.every((l) => l.tick), "each meter has the window's time gone by on it");
+        assert.ok(claude[0].reset.endsWith(" · " + w.h), `the 5 hours resets ${w.h}, got ${claude[0].reset}`);
+        assert.ok(claude[1].reset.endsWith(" · " + w.d), `the week resets ${w.d}, got ${claude[1].reset}`);
+        for (const l of claude) {
+          assert.ok(Math.max(...l.tops) - Math.min(...l.tops) <= 2, `${l.name}: its name, meter, share and reset on one line (${l.tops})`);
+          assert.equal(l.left, claude[0].left, "the meters start together");
+          assert.equal(l.right, claude[0].right, "and end together");
+          assert.ok(l.width >= 28, `${l.name}'s meter has room (${l.width}px)`);
+        }
+        assert.ok(claude[0].top < claude[1].top && claude[1].top < claude[2].top, "in the account's order");
+
+        const agy = await lines(page, AGY);
+        assert.deepEqual(agy.map((l) => l.name), ["Gemini · 5h", "Claude Opus 4.6 · 5h", "Claude Sonnet 4.6 · 5h"], "a pool one line, a family's models a line each");
+        assert.deepEqual(await lines(page, '.pq-card[data-card="unlimited"]').then((ls) => ls.map((l) => [!!l.name, l.text, l.pct])), [[true, await page.evaluate(() => t("Unlimited")), undefined]], "an unlimited window says so, with no meter");
+        assert.equal(await page.locator('.pq-card[data-card="kimi"] .pq-sub.err').count(), 1, "an error is said");
+
+        // the refresh after the name: closed at rest, open on hover or focus
+        const card = page.locator(CLAUDE), button = card.locator(".pq-who > .quota-refresh");
+        assert.equal(await button.getAttribute("aria-label"), w.label);
+        await page.mouse.move(1, 1);
+        assert.equal(await shown(button), false, "the refresh is closed until the card is hovered");
+        await card.hover({ position: { x: 20, y: 40 } });
+        await page.waitForFunction((b) => b.getBoundingClientRect().width >= 12, await button.elementHandle());
+        assert.ok(await shown(button), "hovering anywhere on the card opens it");
+        const [name, refresh] = await Promise.all([card.locator(".pq-user"), button].map((x) => x.evaluate((e) => e.getBoundingClientRect().toJSON())));
+        assert.ok(refresh.left >= name.right - 1 && refresh.left - name.right < 12, "right after the name");
+        assert.ok(Math.abs(refresh.top + refresh.height / 2 - (name.top + name.height / 2)) <= 2, "on the name's line");
+        await page.mouse.move(1, 1);
+        const tab = engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+        for (let i = 0; i < 60 && !(await button.evaluate((b) => b === document.activeElement)); i++) await page.keyboard.press(tab);
+        assert.ok(await button.evaluate((b) => b === document.activeElement), "the refresh is reachable by keyboard");
+        assert.ok(await shown(button), "focused, it is in sight");
+        await page.keyboard.press("Enter");
+        await card.locator(".pc-pct", { hasText: "61%" }).waitFor();
+        assert.deepEqual(data.posts, ["?provider=claude&user=a%40example.com"], "that account alone");
+        assert.ok(await page.locator(`${CLAUDE} .quota-refresh`).evaluate((b) => b === document.activeElement), "the redraw keeps the focus");
+        assert.deepEqual((await lines(page, AGY)).map((l) => l.pct), ["40%", "30%", "20%"], "another account left as it was");
+
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing wider than the panel");
+        const over = await page.locator("#panelQuota .pq-compact-card").evaluateAll((cs) => cs.filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.dataset.card));
+        assert.deepEqual(over, [], "no card runs past its edge");
+
+        // kept: a reload opens it as it was left, and off is the cards in full again
+        assert.equal(await page.evaluate(() => localStorage.getItem("magpie.panelCompact")), "true");
+        await page.reload();
+        await page.locator(`${CLAUDE}.pq-compact-card`).waitFor();
+        await page.locator("#panelQuota .pq-compact").click();
+        await page.locator(`${CLAUDE} .pq-dial`).first().waitFor();
+        assert.equal(await page.locator(".pq-compact-card").count(), 0);
+        assert.equal(await page.evaluate(() => localStorage.getItem("magpie.panelCompact")), "false");
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
+}
+
+// pictures for the review, light and dark (ARTIFACT_DIR)
+for (const theme of ["light", "dark"]) {
+  test(`chromium zh 380px ${theme}: Minimal, pictured`, { skip: !process.env.ARTIFACT_DIR }, async (t) => {
+    const { page } = await open(t, "chromium", "zh", 380, theme);
+    await page.locator("#panelQuota .pq-compact").click();
+    await page.locator(`${CLAUDE}.pq-compact-card`).waitFor();
+    await page.locator(CLAUDE).hover();
+    await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+    await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `panel-minimal-${theme}.png`) });
+  });
+}

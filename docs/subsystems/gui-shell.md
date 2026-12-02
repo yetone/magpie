@@ -105,6 +105,21 @@ with a sixth, the rings go under the lines and wrap inside the card
 an engine without `:has()` keeps them beside the name).
 `panel-rings-wrap.test.cjs` covers 5, 6 and 13 rings in both engines, all
 five languages, at 440 and 360px.
+The tab's foot has a Minimal pill (`aria-pressed`), off by default and
+kept in `magpie.panelCompact` on this computer. On, each account is a card
+with its name, the same `quotaRefresh` right after it, and one line per
+window: the window's name and span ("Opus · 7d", a pool's "Gemini · 5h",
+each model of a family on its own line), a meter with the elapsed-time
+tick (`elapsedMark`), the share as Used or Left, and the reset
+(`resetClock` · `untilText`). The meters of a card share one grid column.
+Rings, the cycle spark, pace, Codex's reset and credit controls and the
+card's actions stay in the full card only. The cards are
+[`panelcompact.js`](../../internal/gui/assets/panelcompact.js)'s
+`panelCard`, which `renderPanelQuota` loads before it draws the tab and
+which falls back to `panelQuotaCard` if the file fails to load. Usage ›
+Allowances in the window has its own cards and table and doesn't follow
+it. `panel-quota-compact.test.cjs` covers it in both engines, all five
+languages, at 440 and 360px (Axel Burks on Discord).
 Redrawing the cards preserves their refresh controls and any running turn.
 A read of every card (`loadQuotas`) draws the cards again in one go, as
 their reset countdowns need, but keeps each card's logo node

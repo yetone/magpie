@@ -1,0 +1,112 @@
+// The tray panel's Allowances tab, account by account: app.js's
+// renderPanelQuota loads this before it draws the tab, and draws each
+// account with panelCard. Off, that is panelQuotaCard, the card in full;
+// on (the foot's Minimal, Axel Burks on Discord), a card with the
+// account's name and one line a window: its name and span, a meter with
+// the window's time gone by on it, the share and when it starts again.
+// The panel's alone: the Usage page has its own cards and table.
+
+window.panelCompact = kept("panelCompact", false);
+
+window.panelCard = (q, first) => (panelCompact ? compactCard(q, first) : panelQuotaCard(q, first));
+
+// compactToggle is the foot's pill that turns it on and off, kept for the
+// next time the panel opens
+window.compactToggle = () => {
+  const b = el("button", "pq-more pq-compact", t("Minimal"));
+  b.type = "button";
+  b.title = t("Show each window on one line");
+  b.setAttribute("aria-pressed", String(panelCompact));
+  b.onclick = () => {
+    panelCompact = !panelCompact;
+    keep("panelCompact", panelCompact);
+    renderPanelQuota();
+    $("#panelQuota .pq-compact")?.focus(NO_SCROLL);
+  };
+  return b;
+};
+
+// a window's length said short ("5h", "7d"), from what magpie knows it
+// runs (period, in seconds); "" when not known
+function spanOf(s) {
+  const h = s / 3600;
+  return !(h > 0) ? "" : h < 24 ? Math.round(h) + "h" : h % 168 === 0 && h < 672 ? h / 168 + "w" : Math.round(h / 24) + "d";
+}
+const SPAN = /^(\d+)\s*(minute|hour|day|week|month)s?$/i;
+const SPAN_WORD = /^(daily|weekly|monthly|day|week|month|today|this week|this month)$/i;
+
+// compactName: the window's own name, then its span: "Opus · 7d" for
+// "7 days · Opus", "5h", a pool's "Gemini · 5h", a model's window
+// "Gemini 3 Flash · 5h"
+function compactName(w) {
+  if (w.group) return w.name;
+  const parts = w.window ? [w.pool, w.window] : String(w.name || "").split(" · ");
+  const spans = parts.filter((p) => SPAN.test(p)).map(shortWindow);
+  const rest = parts.filter((p) => !SPAN.test(p)).map((p) => t(p));
+  if (!spans.length && !rest.some((p) => SPAN_WORD.test(p)) && spanOf(w.period)) spans.push(spanOf(w.period));
+  return [...rest, ...spans].join(" · ") || winName(w);
+}
+
+// a window's line: name, meter, share and reset, each its own cell of the
+// card's grid, so the meters of every line start and end together
+function compactRow(w) {
+  const cells = [];
+  const name = el("span", "pc-name", compactName(w));
+  cells.push(name);
+  if (w.unlimited || quotaNoShare(w)) {
+    cells.push(el("span", "pc-text", w.unlimited ? t("Unlimited") : quotaText(w)));
+  } else {
+    const at = w.resetsAt && new Date(w.resetsAt);
+    const track = el("span", "quota-track pc-track" + (to100(w.used) >= 90 ? " full" : ""));
+    const fill = track.appendChild(el("i"));
+    fill.style.width = quotaFill(w) + "%";
+    elapsedMark(track, w);
+    const reset = at && w.used > 0 ? (at <= Date.now() ? t("Reset time passed") : resetClock(at) + " · " + untilText(at)) : "";
+    cells.push(track, el("b", "pc-pct", quotaFill(w) + "%"), el("span", "pc-reset", reset));
+  }
+  const tip = winName(w) + " · " + quotaText(w)
+    + (w.resetsAt ? "\n" + resetTip(new Date(w.resetsAt)) + (new Date(w.resetsAt) > Date.now() ? " · " + untilText(new Date(w.resetsAt)) : "") : "")
+    + (elapsedTip(w) && "\n" + elapsedTip(w))
+    + (w.members ? "\n\n" + poolTip(w) : "");
+  for (const c of cells) c.title = tip;
+  return cells;
+}
+
+function compactCard(q, first) {
+  const card = el("div", "pq-card pq-compact-card");
+  card.dataset.card = trayCardID(q);
+  if (q.balanceCard) card.dataset.balCard = q.balanceCard;
+  if (first) card.classList.add("first");
+  card.title = [q.name, q.named && q.alias, planName(q.plan), q.until ? planTerm(q) : ""].filter(Boolean).join(" · ");
+  // the account's name, its refresh right after it (open while the card
+  // is hovered or the refresh has the keyboard's focus, always on a
+  // touch screen), and its eye while Hide accounts is on
+  const who = el("span", "pq-who");
+  if (first) {
+    const tick = el("span", "pq-first");
+    tick.append(svg(CHECK, 10, 2.2));
+    tick.title = t("First");
+    who.append(tick);
+  }
+  const user = panelWho(q);
+  user.title = [q.user, q.seat && q.seat !== q.alias && "≡ " + q.seat, q.asOf && asOfText(q)].filter(Boolean).join(" · ");
+  who.append(user, quotaRefresh(q));
+  if ((q.user || q.alias) && window.hideAccounts) who.append(hideAccounts.eye(q.user || q.alias, q.provider));
+  card.append(who);
+  if (q.error) {
+    card.classList.add("err");
+    const e = el("span", "pq-sub err pc-wide", quotaError(q.error, q));
+    e.title = q.error;
+    card.append(e);
+    return card;
+  }
+  if (q.asOf) card.classList.add("stale");
+  // every window the account has, a pool's as one (its models share it),
+  // a family's each on its own line
+  const shared = q.windows.filter((w) => !w.unlimited && !quotaNoShare(w));
+  const ws = (shared.some(isPool) ? poolWindows(shared) : shared).flatMap((w) => w.tiers || [w]);
+  for (const w of [...ws, ...q.windows.filter((w) => w.unlimited || quotaNoShare(w))]) card.append(...compactRow(w));
+  if (q.balance) card.append(balanceRow(q, "What is left on the account besides its windows", false));
+  if (q.asOf) card.append(el("span", "pq-sub pq-asof pc-wide", asOfText(q, true)));
+  return card;
+}

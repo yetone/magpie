@@ -2482,6 +2482,22 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
    engine without :has() keeps them beside the name */
 .pq-card:has(> .pq-rings > .pq-ring:nth-child(6)) { grid-template-columns: minmax(0, 1fr); }
 .pq-card:has(> .pq-rings > .pq-ring:nth-child(6)) > .pq-rings { grid-row: auto; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 7px; margin-top: 2px; }
+/* Minimal (panelcompact.js, the foot's pill): an account's name, then a
+   line a window, its name, meter, share and reset each a column of the
+   card, so every meter starts and ends with the others */
+.pq-card.pq-compact-card { grid-template-columns: fit-content(40%) minmax(28px, 1fr) auto auto; gap: 5px 8px; }
+.pq-compact-card > .pq-who, .pq-compact-card > .pc-wide, .pq-compact-card > .quota-balance { grid-column: 1 / -1; }
+.pq-compact-card > .pq-who { margin-bottom: 2px; }
+.pq-who > .quota-refresh { flex: none; }
+.pc-name, .pc-text, .pc-reset { min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pc-name { color: var(--fg-2); }
+.pc-text { grid-column: 2 / -1; }
+.pc-pct { font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg-2); text-align: right; font-variant-numeric: tabular-nums; }
+.pc-reset { text-align: right; }
+/* the meter's rest as a ring's, which the card's ground would otherwise
+   swallow in the light look */
+.pc-track { background: color-mix(in srgb, var(--fg) 9%, transparent); }
+.pq-compact[aria-pressed="true"] { background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); }
 .pq-ring { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
 .pq-dial { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--fg-2) calc(var(--p) * 1%), color-mix(in srgb, var(--fg) 9%, transparent) 0); }
 /* the time gone by on a ring: the same tick, across the ring at its
