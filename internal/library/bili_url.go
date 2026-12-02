@@ -125,6 +125,48 @@ var biliServer struct {
 	sync.Mutex
 	ctx    context.Context
 	cancel context.CancelFunc
+	// done is closed when it has exited; heard is when it last answered,
+	// or was started
+	done  chan struct{}
+	heard time.Time
+}
+
+// biliDeadAfter is how long magpie's own bili start, still running, may
+// go without answering before it is taken for stuck and started again. A
+// bili busy for a few seconds (a fold, a large session read on its one
+// thread) misses a health check while it still serves the replies in
+// flight through it; ending it then cut every one of them short, which an
+// agent reads as the proxy closing the connection (connor_yang on
+// Discord: PI-Desktop's "other side closed" through bili's /bili/ prefix).
+// A var for tests.
+var biliDeadAfter = 3 * time.Minute
+
+// biliAnswers waits up to d for bili start to answer at biliOrigin,
+// giving up early when done, its process having exited, is closed.
+func biliAnswers(done chan struct{}, d time.Duration) bool {
+	for end := time.Now().Add(d); ; {
+		if biliServing() {
+			return true
+		}
+		if !time.Now().Before(end) {
+			return false
+		}
+		select {
+		case <-done:
+			return biliServing()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// exited is whether done, a bili start's, is closed.
+func exited(done chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
 }
 
 func biliServeLog() string { return filepath.Join(settings.Dir(), "bili-start.log") }
@@ -138,12 +180,24 @@ var biliServe = func(bin string) error {
 	biliServer.Lock()
 	defer biliServer.Unlock()
 	if biliServing() {
+		biliServer.heard = time.Now()
 		return nil
 	}
 	if biliServer.cancel != nil {
-		// magpie's own, which stopped answering
+		// magpie's own, which didn't answer: still running, it is busy or
+		// starting and is waited for, unless it has gone unanswered past
+		// biliDeadAfter; ended only when it exited or is stuck
+		if !exited(biliServer.done) {
+			if biliAnswers(biliServer.done, biliWait) {
+				biliServer.heard = time.Now()
+				return nil
+			}
+			if !exited(biliServer.done) && time.Since(biliServer.heard) < biliDeadAfter {
+				return fmt.Errorf("bili start is running but didn't answer at %s yet", biliOrigin)
+			}
+		}
 		biliServer.cancel()
-		biliServer.cancel = nil
+		biliServer.cancel, biliServer.done = nil, nil
 	}
 	parent := biliServer.ctx
 	if parent == nil {
@@ -172,19 +226,17 @@ var biliServe = func(bin string) error {
 		out.Close()
 		close(done)
 	}()
-	biliServer.cancel = cancel
-	for end := time.Now().Add(biliWait); time.Now().Before(end); {
-		if biliServing() {
-			return nil
-		}
-		select {
-		case <-done:
-			end = time.Time{}
-		case <-time.After(250 * time.Millisecond):
-		}
+	biliServer.cancel, biliServer.done, biliServer.heard = cancel, done, time.Now()
+	if biliAnswers(done, biliWait) {
+		return nil
+	}
+	if !exited(done) {
+		// still starting (bili reads its sessions first): kept, and
+		// waited for again from the next check
+		return fmt.Errorf("bili start is running but didn't answer at %s yet", biliOrigin)
 	}
 	cancel()
-	biliServer.cancel = nil
+	biliServer.cancel, biliServer.done = nil, nil
 	said, _ := os.ReadFile(biliServeLog())
 	why := lastLines(strings.TrimSpace(string(said)), 3)
 	if why == "" {
@@ -200,7 +252,7 @@ var biliStop = func() {
 	defer biliServer.Unlock()
 	if biliServer.cancel != nil {
 		biliServer.cancel()
-		biliServer.cancel = nil
+		biliServer.cancel, biliServer.done = nil, nil
 	}
 }
 
@@ -259,7 +311,14 @@ func keepBiliServe(ctx context.Context) {
 		return
 	}
 	bin := biliPath()
-	if bin == "" || biliServing() {
+	if bin == "" {
+		return
+	}
+	if biliServing() {
+		// the answer biliDeadAfter counts from
+		biliServer.Lock()
+		biliServer.heard = time.Now()
+		biliServer.Unlock()
 		return
 	}
 	if err := biliServe(bin); err != nil {

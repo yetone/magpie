@@ -301,3 +301,71 @@ func TestUpdateBiliRestartsMagpiesServe(t *testing.T) {
 		t.Fatalf("ran %q", ran)
 	}
 }
+
+// TestBiliServeKeepsABusyBili: magpie's own bili start that misses a
+// health check while it runs is busy, not gone (a fold, a large session
+// read on its one thread), and serves the replies in flight through it.
+// It was ended and started again, which cut each of them short: an agent
+// read "other side closed" (connor_yang on Discord, PI-Desktop through
+// bili's /bili/ prefix). It is ended only once it has exited, or has gone
+// unanswered past biliDeadAfter.
+func TestBiliServeKeepsABusyBili(t *testing.T) {
+	sandbox(t)
+	serving, wait, dead := biliServing, biliWait, biliDeadAfter
+	t.Cleanup(func() {
+		biliServing, biliWait, biliDeadAfter = serving, wait, dead
+		biliStop()
+	})
+	biliWait = 2 * time.Second
+	ours := func() context.Context {
+		ctx, cancel := context.WithCancel(context.Background())
+		biliServer.Lock()
+		biliServer.cancel = cancel
+		biliServer.Unlock()
+		return ctx
+	}
+	missed := 0
+	biliServing = func() bool { missed++; return missed > 2 }
+	bin := filepath.Join(t.TempDir(), "no-bili")
+
+	// busy for a moment: answers within biliWait
+	ctx := ours()
+	if err := biliServe(bin); err != nil {
+		t.Fatalf("a busy bili start that answered: %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("magpie ended its own bili start, still running, over a missed health check")
+	}
+
+	// busy past biliWait, answered lately: kept, and said
+	biliServing = func() bool { return false }
+	if err := biliServe(bin); err == nil || !strings.Contains(err.Error(), "running but didn't answer") {
+		t.Fatalf("a bili start busy past the wait: %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("magpie ended its own bili start, answered lately")
+	}
+
+	// unanswered past biliDeadAfter: stuck, started again
+	biliDeadAfter = 0
+	if err := biliServe(bin); err == nil || !strings.Contains(err.Error(), "bili start:") {
+		t.Fatalf("a stuck bili start: %v", err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("magpie kept a bili start that went unanswered past biliDeadAfter")
+	}
+
+	// exited: started again at once
+	biliDeadAfter = time.Hour
+	ctx = ours()
+	biliServer.Lock()
+	biliServer.done = make(chan struct{})
+	close(biliServer.done)
+	biliServer.Unlock()
+	if err := biliServe(bin); err == nil || !strings.Contains(err.Error(), "bili start:") {
+		t.Fatalf("an exited bili start: %v", err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("an exited bili start wasn't let go")
+	}
+}
