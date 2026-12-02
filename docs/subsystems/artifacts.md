@@ -1023,7 +1023,10 @@ usemagpie.ai, so its visitors use it together
   its own key (`visitor_keys`); `DELETE /api/visitors/me` ends that
   one. A guest who signs in to an address with no account yet carries
   their id over, so what they wrote stays theirs; an address that has
-  an account gets that one. Codes are held to 5 an hour per address
+  an account gets that one. Whether an address has an account is
+  never said before its code is right: a new account's missing name is
+  answered only then, and the code is kept for the try with one.
+  Codes are held to 5 an hour per address
   and 20 an hour per network address, checks to 60 an hour.
   site/live.test.mjs covers it; site/signin.browser.mjs drives the
   sheet in Chromium and WebKit, in each language, by hand.

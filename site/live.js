@@ -401,13 +401,20 @@ export async function api(req, env, ctx, now = Date.now()) {
     const guest = !known && typeof b.visitor === "string" ? await visitorOf(db, b.visitor) : null;
     const carry = guest && !guest.signed ? guest : null;
     const name = cleanName(b.name);
-    if (!known && !carry && !name) return refuse(400, "a visitor needs a name");
     // a try is counted before it is judged, so tries at once can't pass five
     const got = await db.prepare("UPDATE mailcodes SET tries = tries + 1 WHERE id = ?1 AND exp > ?2 AND tries < ?3 RETURNING code, tries").bind(cid, now, MAIL_TRIES).first();
     if (!got) return refuse(400, "that code has ended; ask for a new one");
     if (!/^[0-9]{6}$/.test(b.code.trim()) || !same(await codeMAC(env, b.challenge, b.code.trim()), got.code)) {
       if (got.tries >= MAIL_TRIES) await db.prepare("DELETE FROM mailcodes WHERE id = ?1").bind(cid).run();
       return refuse(400, got.tries >= MAIL_TRIES ? "that code has ended; ask for a new one" : "that isn't the code");
+    }
+    // a new account needs a name, said only once the code is right: said
+    // before, a challenge without a name told anyone who had asked a
+    // code for an address whether it has an account. The code is kept
+    // for the try with a name.
+    if (!known && !carry && !name) {
+      if (got.tries >= MAIL_TRIES) await db.prepare("DELETE FROM mailcodes WHERE id = ?1").bind(cid).run();
+      return refuse(400, got.tries >= MAIL_TRIES ? "that code has ended; ask for a new one" : "a visitor needs a name");
     }
     if (!(await db.prepare("DELETE FROM mailcodes WHERE id = ?1 RETURNING id").bind(cid).first())) return refuse(400, "that code has ended; ask for a new one");
     let id;

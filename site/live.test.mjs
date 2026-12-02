@@ -212,8 +212,10 @@ test("live: a visitor signs in by an emailed code, as one account on every devic
   assert.match(c.mail.html, new RegExp(c.code));
   // neither the address nor the code is kept, only their hashes
   for (const x of ["example.com", "ann.lee", c.code, c.challenge]) assert.equal(dump(s).toLowerCase().includes(x), false, x);
-  // a new account needs a name, and asking without one spends no try
-  assert.equal((await verify(s, { challenge: c.challenge, code: c.code })).status, 400);
+  // a new account needs a name; the right code without one is kept
+  const nameless = await verify(s, { challenge: c.challenge, code: c.code });
+  assert.equal(nameless.status, 400);
+  assert.match((await nameless.json()).error, /needs a name/);
   const r = await verify(s, { challenge: c.challenge, code: " " + c.code + " ", name: "Ann" });
   assert.equal(r.status, 201, await r.clone().text());
   const a = await r.json();
@@ -246,6 +248,30 @@ test("live: a visitor signs in by an emailed code, as one account on every devic
   assert.equal((await session(s, sh.id, { visitor: b.key })).viewer.level, "view");
   assert.equal((await session(s, sh.id, { visitor: a.key })).viewer.id, a.id);
   assert.equal((await signIn(s, "ann.lee@example.com")).id, a.id);
+});
+
+test("live: a code asked for an address doesn't tell whether the address has an account", async () => {
+  const s = setup();
+  await signIn(s, "kim@example.com", { name: "Kim" });
+  // anyone can ask a code for an address; without the code, a try with
+  // no name answers the same whether the address has an account or not
+  const answer = async (email) => {
+    const c = await ask(s, email);
+    const wrong = c.code === "000000" ? "000001" : "000000";
+    const out = [];
+    for (const body of [{}, { code: wrong }, { code: "" }]) {
+      const r = await verify(s, { challenge: c.challenge, code: wrong, ...body });
+      out.push([r.status, (await r.json()).error]);
+    }
+    return out;
+  };
+  const known = await answer("kim@example.com");
+  const unknown = await answer("lee@example.com");
+  assert.deepEqual(unknown, known);
+  for (const [status, error] of known) {
+    assert.equal(status, 400);
+    assert.doesNotMatch(error, /name/);
+  }
 });
 
 test("live: a guest who signs in by email keeps their id, and the data they wrote", async () => {
