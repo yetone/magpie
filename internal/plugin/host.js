@@ -359,14 +359,25 @@ const loaders = new Map() // account → options the auth loader returned
 // (setProviderOptions) or a new models.dev catalog; a listing (providers)
 // puts its own in.
 const infos = new Map() // account → {gen, md, info}
-let infoGen = 0
+const infoBuilds = new Map() // account → {gen, md, p}: a build under way, which the requests that come meanwhile share
+let infoGen = 0 // the options' turn: every account's info goes with it
+const signInGens = new Map() // account → its sign-in's turn: that account's info goes with it
+
+// genOf is the turn an info built for the account now is of: another
+// account's sign-in saved again leaves it be (#8734: every account's info
+// went with any one's, and zen-free's models hook, which downloads its
+// 2.6 MB catalog, was asked again for the next request).
+function genOf(key) {
+  return `${infoGen}.${signInGens.get(key) ?? 0}`
+}
 
 // forgetAccount drops what was made of the sign-in at key: its loader's
 // options and its info, which the next request makes again.
 function forgetAccount(key) {
   loaders.delete(key)
   infos.delete(key)
-  infoGen++
+  infoBuilds.delete(key)
+  signInGens.set(key, (signInGens.get(key) ?? 0) + 1)
 }
 const sessions = new Map() // oauth sign-in in progress → its authorize result
 const inflight = new Map() // fetch id → its lifecycle and owned resources
@@ -2424,19 +2435,30 @@ async function info(id, key, strict, limit, quiet, signal) {
 // shared: the caller must not change it.
 async function infoOf(id, key) {
   const md = mdev()
+  const gen = genOf(key)
   const had = infos.get(key)
-  if (had && had.gen === infoGen && had.md === md) return had.info
-  const gen = infoGen
-  const p = await info(id, key)
-  // a sign-in changed while it was built: the next request builds it again
-  if (gen === infoGen) infos.set(key, { gen, md, info: p })
-  return p
+  if (had && had.gen === gen && had.md === md) return had.info
+  // one build at a time for an account: the requests that find its info
+  // gone wait for the one under way rather than each asking the models
+  // hook (and its vendor) again
+  const under = infoBuilds.get(key)
+  if (under && under.gen === gen && under.md === md) return under.p
+  const build = { gen, md, p: info(id, key) }
+  infoBuilds.set(key, build)
+  try {
+    const p = await build.p
+    // a sign-in changed while it was built: the next request builds it again
+    if (gen === genOf(key)) infos.set(key, { gen, md, info: p })
+    return p
+  } finally {
+    if (infoBuilds.get(key) === build) infoBuilds.delete(key)
+  }
 }
 
-// keepInfo keeps p, info(id, key) just built by a listing, for the
-// account's requests.
+// keepInfo keeps p, info(id, key) just built by a listing begun at the
+// account's turn gen, for the account's requests.
 function keepInfo(key, p, gen) {
-  if (gen === infoGen && !p.failed && !p.late) infos.set(key, { gen, md: mdev(), info: p })
+  if (gen === genOf(key) && !p.failed && !p.late) infos.set(key, { gen, md: mdev(), info: p })
 }
 
 // shown is a plugin's string as magpie shows it: trimmed and at most n
@@ -2747,7 +2769,9 @@ async function providers({ proxies, off } = {}, signal) {
   const row = async ([id, a]) => {
     const keys = accountsOf(stored, id)
     const through = (k) => proxies?.[id]?.[k ?? keys[0] ?? ""] ?? proxies?.[id]?.[""] ?? ""
-    const gen = infoGen
+    // each account's turn as the listing began: an info built from a
+    // sign-in that changed meanwhile isn't kept
+    const gens = new Map([keys[0] ?? id, ...keys.slice(1)].map((k) => [k, genOf(k)]))
     if (quiet.has(id)) {
       const p = await info(id, undefined, false, listWait, true)
       return rowOf(id, a, keys, stored, p, [])
@@ -2757,12 +2781,12 @@ async function providers({ proxies, off } = {}, signal) {
     // listWaits back to back took one provider past refreshDeadline twice
     // over (#4065)
     const [p, own] = await Promise.all([
-      via.run(through(), () => info(id, undefined, false, listWait, false, signal)).then((q) => (keepInfo(keys[0] ?? id, q, gen), q)),
+      via.run(through(), () => info(id, undefined, false, listWait, false, signal)).then((q) => (keepInfo(keys[0] ?? id, q, gens.get(keys[0] ?? id)), q)),
       // each account's own models, as the built-ins read each account's: a
       // plan may serve fewer, or others, than the first account's. One that
       // can't be read is taken to have them all, or the ones it was last
       // told to have, as a built-in account whose fetch failed keeps its own.
-      Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal)).then((q) => (keepInfo(k, q, gen), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
+      Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal)).then((q) => (keepInfo(k, q, gens.get(k)), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
     ])
     return rowOf(id, a, keys, stored, p, own)
   }
@@ -3998,6 +4022,7 @@ const handlers = {
     chosen = p?.options ?? {}
     // a models hook may list by them
     infos.clear()
+    infoBuilds.clear()
     infoGen++
     return null
   },
