@@ -215,6 +215,12 @@ type Provider struct {
 	AuthType      string  `json:"authType"`
 	AccountID     string  `json:"accountId"`
 	Models        []Model `json:"models"`
+	// ListKept says Models are the last good list, kept because this
+	// answer fell back (keepListed). The relist loop asks soon once, then
+	// leaves a plugin that keeps falling back on its normal interval.
+	// Never written: an answer kept so lists the same as the one before,
+	// with no change to tell (sameList).
+	ListKept bool `json:"-"`
 	// FellBack says the plugin's models hook couldn't fetch its vendor's
 	// list and gave the default one back.
 	FellBack bool `json:"fellBack,omitempty"`
@@ -377,6 +383,7 @@ type Account struct {
 	// Models are the ids of the provider's models this account has, when
 	// the provider has more than one account; none, it has them all.
 	Models    []string `json:"models,omitempty"`
+	ListKept  bool     `json:"-"` // the last good list, kept as Provider.ListKept says
 	FellBack  bool     `json:"fellBack,omitempty"`
 	ListError string   `json:"listError,omitempty"`
 }
@@ -943,6 +950,7 @@ func keepListed(ps, last []Provider) []Provider {
 		}
 		if p.FellBack && !l.FellBack && len(l.Models) > 0 {
 			ps[i].Models, ps[i].FellBack, ps[i].ListError = l.Models, false, ""
+			ps[i].ListKept = true
 			// the first account's list is the provider's: it is kept with it
 			if len(ps[i].Accounts) > 0 && ps[i].Accounts[0].Models == nil {
 				ps[i].Accounts[0].FellBack, ps[i].Accounts[0].ListError = false, ""
@@ -955,6 +963,7 @@ func keepListed(ps, last []Provider) []Provider {
 			for _, b := range l.Accounts {
 				if b.Key == a.Key && !b.FellBack && len(b.Models) > 0 {
 					ps[i].Accounts[j].Models, ps[i].Accounts[j].FellBack, ps[i].Accounts[j].ListError = b.Models, false, ""
+					ps[i].Accounts[j].ListKept = true
 				}
 			}
 		}
