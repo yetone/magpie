@@ -19,6 +19,30 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
+func TestRetryAfterUnknownLength(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		stopReason    string
+		text          string
+		unknownLevels bool
+		attempt       int
+		want          int
+	}{
+		{"unknown stops empty", "max_tokens", "", true, 0, distillRetryReplyLimit},
+		{"unknown stops with whitespace", "max_tokens", " \n\t", true, 0, distillRetryReplyLimit},
+		{"unknown answered", "max_tokens", "plan", true, 0, 0},
+		{"unknown did not reach the limit", "end_turn", "", true, 0, 0},
+		{"levels known", "max_tokens", "", false, 0, 0},
+		{"already retried", "max_tokens", "", true, 1, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := retryAfterUnknownLength(c.stopReason, c.text, c.unknownLevels, c.attempt); got != c.want {
+				t.Fatalf("got %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
 // A nightly tidy with no picked effort must leave an answer after thinking
 // (#6731). The loopback Chat consumer spends 4142 tokens on default
 // reasoning, as in the report, before it can return the tidy plan.
@@ -27,19 +51,23 @@ func TestDreamDefaultReasoningThroughGateway(t *testing.T) {
 		name, wantEffort string
 		levels           []string
 		wantLimit        int64
+		wantAttempts     int
 	}{
-		{"can disable", "none", []string{"none", "low", "high"}, 4096},
-		{"cannot disable", "low", []string{"low", "high"}, 8192},
-		{"high only", "high", []string{"high"}, 28096},
+		{"can disable", "none", []string{"none", "low", "high"}, 4096, 1},
+		{"cannot disable", "low", []string{"low", "high"}, 8192, 1},
+		{"high only", "high", []string{"high"}, 28096, 1},
+		{"levels unknown", "", nil, 8192, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			var mu sync.Mutex
 			var sent []byte
+			attempts := 0
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body, _ := io.ReadAll(r.Body)
 				mu.Lock()
+				attempts++
 				sent = append([]byte(nil), body...)
 				mu.Unlock()
 				q := gjson.ParseBytes(body)
@@ -96,10 +124,14 @@ func TestDreamDefaultReasoningThroughGateway(t *testing.T) {
 			}
 			mu.Lock()
 			got := append([]byte(nil), sent...)
+			gotAttempts := attempts
 			mu.Unlock()
 			q := gjson.ParseBytes(got)
 			if q.Get("reasoning_effort").String() != tc.wantEffort || q.Get("max_tokens").Int() != tc.wantLimit {
 				t.Fatalf("memory did not fit default reasoning and leave answer room: %s", got)
+			}
+			if gotAttempts != tc.wantAttempts {
+				t.Fatalf("memory made %d attempts, want %d", gotAttempts, tc.wantAttempts)
 			}
 		})
 	}

@@ -11247,6 +11247,11 @@ func cutVoid(stop string, saidNothing bool, spent, cappedAt int) bool {
 // after a moment for it (passing), though a group's next member still is.
 const cutVoidWords = "cut at its length, the whole output spent on reasoning"
 
+// CutVoid tells whether a failed reply's body is a reply cut at its length
+// having said nothing (cutVoidFailed), for a caller inside magpie that can
+// ask again with more room.
+func CutVoid(body []byte) bool { return bytes.Contains(body, []byte(cutVoidWords)) }
+
 // cutVoidFailed is what a reply cut at its length that said nothing fails
 // with: the empty reply's error — a group asks its next member for one
 // and rests nobody (#1221) — said with why, for the agent to try again or
