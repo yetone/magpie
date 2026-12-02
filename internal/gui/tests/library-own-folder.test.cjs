@@ -96,7 +96,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await browser.close();
     });
     const open = async (lang, posts) => {
-      const ctx = await browser.newContext({ viewport: { width: 980, height: 800 } });
+      // 900 tall: the Update by themselves switch sits over the list since
+      // #8487, and the clicks below are made where the rows are, unscrolled
+      const ctx = await browser.newContext({ viewport: { width: 980, height: 900 } });
       await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);

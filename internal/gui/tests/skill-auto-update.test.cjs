@@ -1,10 +1,10 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // 0xYaCo on X: "skill 能自动化升级吗？". The Skills tab has a switch, Update
-// by themselves, under the list while a skill came from GitHub or git: it
-// posts skills/auto-update and shows the state the library answers. A
-// library of the user's own folders only has nothing to update and no
-// switch. In every language, in Chromium and WebKit. No backend: the API is
-// faked here.
+// by themselves, under the list whether or not a skill came from GitHub or
+// git: it posts skills/auto-update and shows the state the library answers.
+// The switch stays after it is off and with no skill to update from GitHub
+// or git (TrongChen, #8487: off, it couldn't be found again). In every
+// language, in Chromium and WebKit. No backend: the API is faked here.
 // CHENGJIAHEGOXIS on X: switched on, the skills kept their old content.
 // Switching on looks at once, and a check while it is on updates what it
 // finds: the page says which skills that updated.
@@ -40,7 +40,7 @@ function server(lang, posts, st) {
       if (what === "auto-update") st.on = body.on;
       // switched on, the library looked at once and updated pdf; a check
       // with it on updated docx and pdf
-      const updated = what === "auto-update" && body.on ? ["pdf"] : what === "check" && st.on ? ["docx", "pdf"] : [];
+      const updated = what === "auto-update" && body.on && st.github ? ["pdf"] : what === "check" && st.on && st.github ? ["docx", "pdf"] : [];
       return route.fulfill({ json: { ...lib(st), result: { changed: [], updated } } });
     }
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
@@ -55,11 +55,11 @@ function server(lang, posts, st) {
 }
 
 const words = {
-  en: { name: "Update by themselves", on: "pdf is updated · Skills update by themselves now", off: "Skills wait for you to update them now", check: "updated: docx, pdf" },
-  zh: { name: "自动更新", on: "pdf 已更新 · 技能现在会自动更新", off: "技能现在等你手动更新", check: "已更新：docx, pdf" },
-  "zh-TW": { name: "自動更新", on: "pdf 已更新 · 技能現在會自動更新", off: "技能現在等你手動更新", check: "已更新：docx, pdf" },
-  ja: { name: "自動で更新", on: "pdf を更新しました · スキルは自動で更新されるようになりました", off: "スキルは手動で更新するようになりました", check: "更新しました：docx, pdf" },
-  de: { name: "Selbst aktualisieren", on: "pdf wurde aktualisiert · Skills aktualisieren sich jetzt selbst", off: "Skills warten jetzt, bis du sie aktualisierst", check: "aktualisiert: docx, pdf" },
+  en: { name: "Update by themselves", on: "pdf is updated · Skills update by themselves now", onNone: "Skills update by themselves now", off: "Skills wait for you to update them now", check: "updated: docx, pdf" },
+  zh: { name: "自动更新", on: "pdf 已更新 · 技能现在会自动更新", onNone: "技能现在会自动更新", off: "技能现在等你手动更新", check: "已更新：docx, pdf" },
+  "zh-TW": { name: "自動更新", on: "pdf 已更新 · 技能現在會自動更新", onNone: "技能現在會自動更新", off: "技能現在等你手動更新", check: "已更新：docx, pdf" },
+  ja: { name: "自動で更新", on: "pdf を更新しました · スキルは自動で更新されるようになりました", onNone: "スキルは自動で更新されるようになりました", off: "スキルは手動で更新するようになりました", check: "更新しました：docx, pdf" },
+  de: { name: "Selbst aktualisieren", on: "pdf wurde aktualisiert · Skills aktualisieren sich jetzt selbst", onNone: "Skills aktualisieren sich jetzt selbst", off: "Skills warten jetzt, bis du sie aktualisierst", check: "aktualisiert: docx, pdf" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -105,12 +105,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.off);
         assert.deepEqual(posts, [{ what: "auto-update", body: { on: true } }, { what: "check", body: {} }, { what: "auto-update", body: { on: false } }]);
 
-        // nothing from GitHub or git: nothing to update, no switch
+        // off and nothing from GitHub or git: the setting stays visible and
+        // can be switched on before a source is added
         st.github = false;
         await page.reload();
         await page.locator('button[data-view="library"]').click();
         await v.locator(".lib-skill").first().waitFor();
-        assert.equal(await v.locator(".lib-skillauto").count(), 0);
+        const local = v.locator(".lib-skillauto .lib-row");
+        await local.waitFor();
+        assert.equal(await local.locator('[role="switch"]').getAttribute("aria-checked"), "false");
+        const beforeLocal = posts.length;
+        await local.locator('[role="switch"]').click();
+        await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.onNone);
+        assert.deepEqual(posts.slice(beforeLocal), [{ what: "auto-update", body: { on: true } }]);
+        await local.locator('[role="switch"]').click();
+        await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.off);
+
         await ctx.close();
       });
     }
