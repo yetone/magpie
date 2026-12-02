@@ -447,6 +447,30 @@ func TestChatPageSearchesAndReadsLinks(t *testing.T) {
 	}
 }
 
+// A file the page can't send (a Word document) is answered 415, and the
+// page says what it takes and what to save the file as, where it said
+// "upload failed"; its own check of a file's name says the same, no longer
+// that DOC, XLSX and PPT are taken (#8544).
+func TestChatPageUnsupportedFileExplainsFormats(t *testing.T) {
+	files, err := chatPageFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := string(files[chatDemoMain])
+	for _, want := range []string{
+		`S=e=>415===e?.status?{key:"uploadUnsupportedFormat"}:"serverBusy"`,
+		`uploadUnsupportedFormat:"` + chatUnsupportedZh + `"`,
+		`uploadUnsupportedFormat:"` + chatUnsupportedEn + `"`,
+	} {
+		if strings.Count(main, want) != 1 {
+			t.Errorf("the page's upload error doesn't say %q once", want)
+		}
+	}
+	if strings.Contains(main, "DOC, XLSX, PPT") || strings.Contains(main, "DOC、XLSX、PPT") {
+		t.Error("the page still says DOC, XLSX and PPT are taken")
+	}
+}
+
 // A file the page uploads is kept for its own caller, as what a model
 // can take: an image, a PDF or text; anything else is refused with what
 // to do instead, and the page's DELETE drops it.

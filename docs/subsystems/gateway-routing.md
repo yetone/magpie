@@ -2538,7 +2538,11 @@ corner (`TestChatPageMenuClasses`, `chat-page-history-menu.test.cjs`).
   `TestChatPageOrigin`, `chat-page-images.test.cjs`).
 - Files the page uploads (`/anthropic/v1/files`) are kept in memory for
   the key that uploaded them until magpie restarts: images, PDFs and
-  text; Word, PowerPoint and EPUB files are refused.
+  text; Word, PowerPoint and EPUB files are refused with a 415. The page
+  said "upload failed" for that, beside its own list of DOC, XLSX and PPT
+  as taken; now it says what it takes, and to save a Word or PowerPoint
+  file as PDF and a spreadsheet as CSV first (`chatPageEdits`, #8544,
+  `TestChatPageUnsupportedFileExplainsFormats`).
 - Voice input and read-aloud (`/v1/tools/asr`, `/v1/tools/tts`) use the
   first speech-to-text or text-to-speech model a provider serves, and say
   so when there is none.

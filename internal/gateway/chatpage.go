@@ -64,13 +64,28 @@ const (
 const chatPageName = "magpie chat"
 
 // chatPageEdits are the release's bytes served otherwise, by file, each
-// found exactly once: the API it calls, and its name.
+// found exactly once: the API it calls, its name, and what a file it
+// can't send says. chatFileUpload takes an image, a PDF or text, and
+// answers anything else 415; the page said "upload failed" for that, and
+// its own check of a file's name listed DOC, XLSX and PPT as taken
+// (#8544). A 415 now says what the format check says, and that says
+// what is taken and what to save a document as.
 var chatPageEdits = []struct{ file, from, to string }{
 	{chatDemoMain, chatDemoOrigin, chatOrigin},
 	{chatDemoMain, `appName:"API 使用 demo"`, `appName:"` + chatPageName + `"`},
 	{chatDemoMain, `appName:"API usage demo"`, `appName:"` + chatPageName + `"`},
+	{chatDemoMain, `S=e=>"serverBusy"`, `S=e=>415===e?.status?{key:"uploadUnsupportedFormat"}:"serverBusy"`},
+	{chatDemoMain, `uploadUnsupportedFormat:"上传的文件包含暂未支持的文件格式，请转换文件格式后重试。支持 PDF、DOC、XLSX、PPT、图片、文本、代码等。"`, `uploadUnsupportedFormat:"` + chatUnsupportedZh + `"`},
+	{chatDemoMain, `uploadUnsupportedFormat:"The selected files include unsupported formats. Please convert them and try again. Supported: PDF, DOC, XLSX, PPT, images, text, code, and more."`, `uploadUnsupportedFormat:"` + chatUnsupportedEn + `"`},
 	{"index.html", `<title>API 使用 demo</title>`, `<title>` + chatPageName + `</title>`},
 }
+
+// chatUnsupportedEn and chatUnsupportedZh are the page's words, in its
+// two languages, for a file chatFileUpload doesn't take (#8544).
+const (
+	chatUnsupportedEn = "Use an image, PDF, or text file. Save Word or PowerPoint documents as PDF, and spreadsheets as CSV, first."
+	chatUnsupportedZh = "请上传图片、PDF 或文本文件。Word 和 PowerPoint 文件请先另存为 PDF，表格请另存为 CSV。"
+)
 
 // chatPageKeyAgent is the key the page is given on this computer, so its
 // calls are counted under a name of their own (TokenFor).
