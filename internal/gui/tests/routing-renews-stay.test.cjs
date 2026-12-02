@@ -58,7 +58,7 @@ const renews = {
   zh: ["12 小时后重置", "20 小时后重置", "30 小时后重置"],
   "zh-TW": ["12 小時後重置", "20 小時後重置", "30 小時後重置"],
   ja: ["12 時間 後に更新", "20 時間 後に更新", "30 時間 後に更新"],
-  de: ["erneuert sich in 12 h", "erneuert sich in 20 h", "erneuert sich in 30 h"],
+  de: ["Reset in 12 h", "Reset in 20 h", "Reset in 30 h"],
 };
 
 const rowText = (page, who) => page.locator(".rt-accts > li", { hasText: who }).first().locator(".st, em").first();

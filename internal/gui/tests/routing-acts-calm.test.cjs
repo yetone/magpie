@@ -23,7 +23,7 @@ const rest = (why, until, status) => ({ key: "r-" + why + until, why, until: iso
 const cx = (u, plan, extra, tally) => ({ seat: { id: "codex@" + u, provider: "codex", name: "Codex", who: u + "@example.com", kind: "account", agent: "codex", model: "gpt-5.5", plan, ...extra }, tally });
 const fine = (n, ago) => ({ tried: n, ok: n, fails: {}, last: now - ago });
 const seats = [
-  cx("main", "Pro", { known: true, used: 34, renews: [iso(now + 3 * H)], usedRenews: iso(now + 3 * H) }, fine(120, 20e3)),
+  cx("main", "Pro", { known: true, used: 34, renews: [iso(now + 3 * H - M)], usedRenews: iso(now + 3 * H - M) }, fine(120, 20e3)),
   cx("alice", "Plus", { rest: rest("quota", now + 2 * H, 429) }, { tried: 30, ok: 26, fails: { quota: 4 }, last: now - 50 * M }),
   cx("bob", "Plus", { rest: rest("quota", now + 28 * H, 429) }, { tried: 22, ok: 20, fails: { quota: 2 }, last: now - 3 * H }),
   cx("carol", "Plus", { rest: rest("quota", now + 72 * H, 429) }, { tried: 18, ok: 15, fails: { quota: 3 }, last: now - 5 * H }),
@@ -79,6 +79,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", serve(lang));
+          if (lang === "de" && width === 1100) {
+            await page.addInitScript(() => localStorage.setItem("magpie.fonts", JSON.stringify({
+              uiFont: { family: "monospace", name: "Monospace", weight: 400, style: "normal", stretch: 100 },
+            })));
+          }
           // the reader opened Codex's accounts
           await page.addInitScript(() => { try { localStorage.setItem("magpie.routingKeysOpen", JSON.stringify(["codex/@"])); } catch {} });
           await page.goto("http://magpie.test/?view=routing");
