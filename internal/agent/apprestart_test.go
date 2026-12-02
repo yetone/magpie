@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -218,7 +219,9 @@ func TestWorkBuddyRestartOnWindows(t *testing.T) {
 // slower than quitting by hand) is ended once its windows are gone, not
 // after the whole wait for one still showing a window. One that shows a
 // window still is given that wait, and one that ends by itself in the
-// grace is never ended.
+// grace is never ended. The checks use appTrayGrace 100ms and appCloseWait
+// 3s under synctest's clock, so both bounds stay meaningful while a loaded
+// runner cannot make a process read consume the wait.
 func TestRestartEndsAppInTrayAtOnce(t *testing.T) {
 	const exe = `C:\Program Files\WorkBuddy\WorkBuddy.exe`
 	cases := []struct {
@@ -239,56 +242,58 @@ func TestRestartEndsAppInTrayAtOnce(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			home := restartSandbox(t)
-			restartOnWindows = true
-			appCloseWait, appBackWait, appTrayGrace = 3*time.Second, time.Second, 100*time.Millisecond
-			start := time.Now().Add(-time.Hour)
-			alive := true
-			var closed time.Time
-			winProcs = func(name string) []winProc {
-				if !closed.IsZero() && c.endsBy > 0 && time.Since(closed) >= c.endsBy {
-					alive = false
+			synctest.Test(t, func(t *testing.T) {
+				restartOnWindows = true
+				appCloseWait, appBackWait, appTrayGrace = 3*time.Second, time.Second, 100*time.Millisecond
+				start := time.Now().Add(-time.Hour)
+				alive := true
+				var closed time.Time
+				winProcs = func(name string) []winProc {
+					if !closed.IsZero() && c.endsBy > 0 && time.Since(closed) >= c.endsBy {
+						alive = false
+					}
+					if !alive || !strings.EqualFold(name, "WorkBuddy.exe") {
+						return nil
+					}
+					return []winProc{
+						{pid: 10, parent: 4, image: exe, start: start},
+						{pid: 11, parent: 10, image: exe, start: start.Add(time.Second)},
+					}
 				}
-				if !alive || !strings.EqualFold(name, "WorkBuddy.exe") {
+				winShown = func([]int) bool { return closed.IsZero() || c.shown(time.Since(closed)) }
+				var did []string
+				winClose = func(pids []int) error {
+					slices.Sort(pids)
+					did = append(did, "close "+strings.Trim(fmt.Sprint(pids), "[]"))
+					closed = time.Now()
 					return nil
 				}
-				return []winProc{
-					{pid: 10, parent: 4, image: exe, start: start},
-					{pid: 11, parent: 10, image: exe, start: start.Add(time.Second)},
+				winEnd = func(pid int) error {
+					did = append(did, fmt.Sprint("end ", pid))
+					alive = false
+					return nil
 				}
-			}
-			winShown = func([]int) bool { return closed.IsZero() || c.shown(time.Since(closed)) }
-			var did []string
-			winClose = func(pids []int) error {
-				slices.Sort(pids)
-				did = append(did, "close "+strings.Trim(fmt.Sprint(pids), "[]"))
-				closed = time.Now()
-				return nil
-			}
-			winEnd = func(pid int) error {
-				did = append(did, fmt.Sprint("end ", pid))
-				alive = false
-				return nil
-			}
-			winLaunch = func(p winProc) error {
-				did = append(did, "open "+p.image)
-				alive, start, closed = true, time.Now(), time.Time{}
-				return nil
-			}
-			a := workbuddy(home)
-			if err := a.Field("provider").Set("magpie"); err != nil {
-				t.Fatal(err)
-			}
-			began := time.Now()
-			if err := a.RestartApp(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			took := time.Since(began)
-			if !slices.Equal(did, c.want) {
-				t.Fatalf("did %q, want %q", did, c.want)
-			}
-			if took < c.atLeast || took >= c.under {
-				t.Fatalf("took %v, want at least %v and under %v", took, c.atLeast, c.under)
-			}
+				winLaunch = func(p winProc) error {
+					did = append(did, "open "+p.image)
+					alive, start, closed = true, time.Now(), time.Time{}
+					return nil
+				}
+				a := workbuddy(home)
+				if err := a.Field("provider").Set("magpie"); err != nil {
+					t.Fatal(err)
+				}
+				began := time.Now()
+				if err := a.RestartApp(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				took := time.Since(began)
+				if !slices.Equal(did, c.want) {
+					t.Fatalf("did %q, want %q", did, c.want)
+				}
+				if took < c.atLeast || took >= c.under {
+					t.Fatalf("took %v, want at least %v and under %v", took, c.atLeast, c.under)
+				}
+			})
 		})
 	}
 }
