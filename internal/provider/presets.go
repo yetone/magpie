@@ -169,7 +169,9 @@ func bailianWorkspace(region string) string {
 // 快速开始 1928261), ark-code-latest first. doubao-seed-2.1-turbo and
 // kimi-k2.7-code are gone from the plans (xyenon, 10-29). minimax-m3 is
 // marked 即将下线 and stays until it goes (11-02, as reported), as the
-// accounts that have it are still served it.
+// accounts that have it are still served it. models.dev listed glm-5.4
+// here on 11-29, but these Volcengine pages did not; a catalog is not a
+// vendor's documentation, so it stays out until those pages name it (#8169).
 var arkPlanModels = []string{"ark-code-latest", "doubao-seed-evolving", "doubao-seed-2.1-pro", "doubao-seed-2.1-lite",
 	"doubao-seed-2.0-mini", "minimax-m3", "glm-5.3", "glm-5.3-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "deepseek-v4-flash", "deepseek-v4-pro",
 	"kimi-k2.8-preview", "kimi-k3", "kimi-k3.1-pro"}
@@ -381,16 +383,17 @@ var presets = []PresetDef{
 	// /plan/anthropic (个人版 product/1823/130060, 130119, its Codex page
 	// 130071 with wire_api "responses"; 企业版 130659), the key telling the
 	// plan. China's is one region for both, so its models are the two
-	// plans' together; 企业版 alone is sold in Singapore too. models.dev
-	// lists just the plans' Hy models, so they are given here, and none of
-	// its catalogs names them. magpie asks the plan's /models first, and
-	// these are what an editor shows when it lists none, as it did for
-	// big_yooooo on X (11-28). They are the model tables of 130060 (通用
-	// and Hy) and 130659 (广州, 新加坡), both updated 2026-11-25, read on
-	// 11-28: each model's first id, without the dashed aliases (glm-5-3,
-	// minimax-m-3-0) or the 原厂直供 deepseek/… ids, and without a model
-	// taken off or going within two weeks (minimax-m2.7 off 11-17,
-	// hy4-preview 12-07, deepseek-v4-flash-202605 12-10).
+	// plans' together; 企业版 alone is sold in Singapore too. models.dev's
+	// tencent-token-plan is China's, so only that region reads it, before
+	// tencent-tokenhub for the shared models it leaves out. magpie asks the
+	// plan's /models first, and these are what an editor shows when it
+	// lists none, as it did for big_yooooo on X (11-28). They are the
+	// model tables of 130060 (通用 and Hy) and 130659 (广州, 新加坡), both
+	// updated 2026-11-25, read on 11-28: each model's first id, without
+	// the dashed aliases (glm-5-3, minimax-m-3-0) or the 原厂直供
+	// deepseek/… ids, and without a model taken off or going within two
+	// weeks (minimax-m2.7 off 11-17, hy4-preview 12-07,
+	// deepseek-v4-flash-202605 12-10).
 	// 个人版 was at api.lkeap.cloud.tencent.com
 	// until Tencent moved it (ysm119 on Discord, 11-02): a provider saved
 	// there is moved (movedEndpoints).
@@ -410,6 +413,7 @@ var presets = []PresetDef{
 		KeyPlans: true, Regions: []Region{
 			{ID: "plan", Name: "Plan · China", Chat: "https://tokenhub.tencentmaas.com/plan/v3", Responses: "https://tokenhub.tencentmaas.com/plan/v3", Anthropic: "https://tokenhub.tencentmaas.com/plan/anthropic",
 				Website: "https://cloud.tencent.com/document/product/1823/130060", KeysURL: "https://console.cloud.tencent.com/tokenhub/tokenplan",
+				Catalog: "tencent-token-plan, tencent-tokenhub",
 				Models: []string{"tc-code-latest", "auto", "hy4", "hy4-flash", "hy3",
 					"glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.2",
 					"kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6",

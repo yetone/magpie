@@ -2400,7 +2400,8 @@ func normalize(p Provider) Provider {
 		// a region's own key page goes with its endpoints (Qianfan's pay
 		// as you go makes its keys on the IAM page, the plans at the
 		// plan console), and its own docs and catalog (Tencent Cloud's
-		// TokenHub, models.dev's tencent-tokenhub, beside its plan's none)
+		// TokenHub, models.dev's tencent-tokenhub, beside China's
+		// tencent-token-plan)
 		if r := p.regionOf(pr); r != nil {
 			p.KeysURL = cmp.Or(r.KeysURL, p.KeysURL)
 			p.Website = cmp.Or(r.Website, p.Website)

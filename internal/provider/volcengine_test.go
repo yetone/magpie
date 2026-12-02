@@ -187,6 +187,10 @@ func TestVolcenginePlanModelsAsDocumented(t *testing.T) {
 				t.Errorf("%s: %s is offline but listed", r.ID, id)
 			}
 		}
+		// models.dev listed it on 11-29, but these plan pages did not.
+		if slices.Contains(r.Models, "glm-5.4") {
+			t.Errorf("%s: glm-5.4 has no Volcengine plan documentation", r.ID)
+		}
 	}
 	// The Agent Plan's image and video models, as its 套餐概览 lists them
 	// (read 11-22; doubao-seedream-5.5 reported by yuushabu_buyinn on X).

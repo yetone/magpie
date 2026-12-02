@@ -189,6 +189,7 @@ func useConflictingPlanCatalogs(t *testing.T) {
 	const data = `{
 		"volcengine-coding-plan":{"id":"volcengine-coding-plan","name":"Plan","models":{
 			"glm-5.3-flash":{"id":"glm-5.3-flash","name":"Plan GLM","limit":{"context":1000000,"output":131072},"modalities":{"input":["text"],"output":["text"]}},
+				"glm-5.4":{"id":"glm-5.4","name":"Catalog GLM","limit":{"context":1000000,"output":131072},"modalities":{"input":["text","image"],"output":["text"]}},
 			"deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"Plan DeepSeek","limit":{"context":1000000,"output":131072},"modalities":{"input":["text","image"],"output":["text"]}}
 		}},
 		"volcengine":{"id":"volcengine","name":"API","models":{
@@ -228,6 +229,24 @@ func TestPlanCatalogFallbackUsesOwnLimits(t *testing.T) {
 			if m.Context != 1000000 || m.Output != 131072 || m.Images != c.images {
 				t.Errorf("%s %s has limits %d/%d and images %v, want plan limits 1000000/131072 and region images %v", surface.name, c.model, m.Context, m.Output, m.Images, c.images)
 			}
+		}
+	}
+}
+
+// models.dev listed glm-5.4 for Volcengine's plans on 11-29, while the
+// vendor's plan pages cached in the comments above still stopped at
+// glm-5.3. A catalog-only model is not a documented plan model and must
+// not be offered until Volcengine names it (#8169, second item).
+func TestPlanCatalogDoesNotAddVolcengineCatalogOnlyGLM54(t *testing.T) {
+	useConflictingPlanCatalogs(t)
+	p := normalize(planRegionProvider(t, "volcengine", "coding", "unused"))
+	p.Models = nil
+	for _, surface := range []struct {
+		name   string
+		models []catalog.Model
+	}{{"Available", p.Available()}, {"Exposed", p.Exposed()}} {
+		if slices.ContainsFunc(surface.models, func(m catalog.Model) bool { return m.ID == "glm-5.4" }) {
+			t.Errorf("%s added glm-5.4 from models.dev without Volcengine documentation", surface.name)
 		}
 	}
 }
@@ -296,5 +315,89 @@ func TestPlanCatalogZeroPricesAreNotModelPrices(t *testing.T) {
 	p := Provider{ID: "plan", Catalog: "tencent-token-plan, tencent-tokenhub"}
 	if price, ok := p.ListPrice("glm-5.3-flash"); !ok || price.Input != 0.12010468 {
 		t.Errorf("Tencent Token Plan price = %+v %v", price, ok)
+	}
+}
+
+func useTencentPlanCatalogAliases(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	const data = `{
+		"tencent-token-plan":{"id":"tencent-token-plan","models":{
+			"glm-5-3":{"id":"glm-5-3","name":"GLM","limit":{"context":110000,"output":12000},"cost":{"input":1.1}},
+			"minimax-m-3-0":{"id":"minimax-m-3-0","name":"MiniMax","limit":{"context":310000,"output":32000},"cost":{"input":2.2}},
+			"deepseek/deepseek-flash":{"id":"deepseek/deepseek-flash","name":"DeepSeek Flash","limit":{"context":510000,"output":52000},"cost":{"input":3.3}},
+			"catalog-only":{"id":"catalog-only","name":"Catalog Only","limit":{"context":710000,"output":72000},"cost":{"input":4.4}}
+		}},
+		"tencent-tokenhub":{"id":"tencent-tokenhub","models":{
+			"glm-5.3":{"id":"glm-5.3","name":"GLM fallback","limit":{"context":910000,"output":92000},"cost":{"input":9.1}},
+			"minimax-m3":{"id":"minimax-m3","name":"MiniMax fallback","limit":{"context":930000,"output":94000},"cost":{"input":9.3}}
+		}}
+	}`
+	if err := os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(catalog.CachePath(), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+}
+
+// models.dev's China Token Plan catalog is the China plan's alone. Its
+// aliases describe documented ids without adding its catalog-only models,
+// and Global Enterprise keeps the documented list with no China catalog.
+func TestTencentPlanReadsCatalogAliases(t *testing.T) {
+	useTencentPlanCatalogAliases(t)
+	china := planRegionProvider(t, "tencent-cloud", "plan", "unused")
+	china.Models = nil
+	china = normalize(china)
+	if got := china.Catalogs(); !slices.Equal(got, []string{"tencent-token-plan", "tencent-tokenhub"}) {
+		t.Fatalf("China catalogs = %v", got)
+	}
+	models := china.Available()
+	if len(models) != len(Preset("tencent-cloud").Regions[0].Models) {
+		t.Fatalf("China offers %d models, want %d documented", len(models), len(Preset("tencent-cloud").Regions[0].Models))
+	}
+	for _, c := range []struct {
+		model      string
+		context    int
+		output     int
+		inputPrice float64
+	}{
+		{"glm-5.3", 110000, 12000, 1.1},
+		{"minimax-m3", 310000, 32000, 2.2},
+		{"deepseek-v4.1-flash-1017", 510000, 52000, 3.3},
+	} {
+		i := slices.IndexFunc(models, func(m catalog.Model) bool { return m.ID == c.model })
+		if i < 0 {
+			t.Errorf("China omitted documented model %s", c.model)
+			continue
+		}
+		if m := models[i]; m.Context != c.context || m.Output != c.output {
+			t.Errorf("%s = context %d output %d, want %d/%d", c.model, m.Context, m.Output, c.context, c.output)
+		}
+		if price, ok := china.ListPrice(c.model); !ok || price.Input != c.inputPrice {
+			t.Errorf("%s price = %+v %v, want input %g", c.model, price, ok, c.inputPrice)
+		}
+	}
+	if slices.ContainsFunc(models, func(m catalog.Model) bool { return m.ID == "catalog-only" }) {
+		t.Error("China offers a catalog-only model")
+	}
+
+	global := planRegionProvider(t, "tencent-cloud", "enterprise-intl", "unused")
+	global.Models = nil
+	global = normalize(global)
+	if got := global.Catalogs(); len(got) != 0 {
+		t.Errorf("Global Enterprise catalogs = %v, want none", got)
+	}
+	if got := global.Available(); len(got) != len(Preset("tencent-cloud").Regions[3].Models) {
+		t.Errorf("Global Enterprise offers %d models, want %d documented", len(got), len(Preset("tencent-cloud").Regions[3].Models))
+	}
+	if price, ok := global.ListPrice("minimax-m3"); ok {
+		t.Errorf("Global Enterprise took China plan's price: %+v", price)
 	}
 }

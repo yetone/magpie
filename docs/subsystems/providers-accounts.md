@@ -905,9 +905,13 @@ defaults, while the region's explicit image-input declarations and a
 fetched list's own limits stay authoritative. This applies only while the
 catalog list is the selected preset region's default; a user's replacement
 catalog list offers its own models without the preset's documented list.
-Tencent Cloud's plan regions read no catalog: their lists are Tencent's
-11-25 tables, and models.dev's `tencent-token-plan` spells some of the same
-models otherwise (`glm-5-3` for `glm-5.3`).
+Tencent Cloud's China plan reads `tencent-token-plan` before
+`tencent-tokenhub`; Global Enterprise reads neither, since models.dev's
+plan catalog is China's. An alias table maps its alternate ids to Tencent's
+documented ids (`glm-5-3` for `glm-5.3`, `minimax-m-3-0` for `minimax-m3`,
+and the `deepseek/` forms). The documented lists remain the offer, so a
+catalog-only model is not added, and the zero-price rule below still lets
+the Token Plan catalog price its tokens.
 
 The zero-rate membership catalogs of Volcengine, MiniMax, Alibaba, Tencent's
 former Coding Plan, Kuae, SCnet and Umans are excluded from price lookup,
@@ -923,7 +927,8 @@ presets are added for vendors that only have a models.dev catalog.
 `TestPlanCatalogZeroPricesAreNotModelPrices` exercise these rules against
 saved models.dev records, without fetching a live catalog.
 `TestPlanCatalogKeepsDocumentedFallback` checks that the documented list is
-all a plan offers. `TestPlanCatalogFallbackUsesOwnLimits` and
+all a plan offers. `TestTencentPlanReadsCatalogAliases` checks the China and
+Global boundary and its aliases. `TestPlanCatalogFallbackUsesOwnLimits` and
 `TestPlanCatalogLiveLimitsStayAuthoritative` cover differing plan and
 all-provider limits, explicit region input declarations and fetched limits.
 `TestPlanCatalogUserOverrideOffersOnlyItsModels` covers a user replacing

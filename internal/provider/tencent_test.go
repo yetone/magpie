@@ -37,16 +37,16 @@ var tcRegions = []struct {
 	chat, responses, anthropic string
 	catalog, keys, website     string
 }{
-	{"tencent-token-plan", "plan", tcPlanChat, tcPlanChat, tcPlanMsgs, "", tcPlanKeys, tcPlanDocs},
+	{"tencent-token-plan", "plan", tcPlanChat, tcPlanChat, tcPlanMsgs, "tencent-token-plan, tencent-tokenhub", tcPlanKeys, tcPlanDocs},
 	{"tencent-tokenhub-cn", "cn", tcCNHost + "/v1", tcCNHost + "/v1", tcCNHost, "tencent-tokenhub", tcCNKeys, tcCNDocs},
 	{"tencent-tokenhub", "intl", tcIntlHost + "/v1", tcIntlHost + "/v1", tcIntlHost, "tencent-tokenhub", tcIntlKeys, tcIntlDocs},
 }
 
 // Tencent Cloud is one preset (Jorben on Discord), its Token Plan and
 // TokenHub's China and global pay as you go its regions, each as its own
-// preset had it: the plan's sk-tp- endpoints under /plan with no
-// Responses and its own models, TokenHub's at its hosts with Responses,
-// models.dev's tencent-tokenhub and no models given.
+// preset had it: the plan's sk-tp- endpoints under /plan with its own
+// models, TokenHub's at its hosts with Responses, models.dev's
+// tencent-tokenhub and no models given.
 func TestTencentCloud(t *testing.T) {
 	var tc []PresetDef
 	for _, pr := range Presets() {
@@ -86,7 +86,8 @@ func TestTencentCloud(t *testing.T) {
 	}
 	// the default is the plan, as the add sheet's Tencent Cloud was
 	p, _ := FromPreset("tencent-cloud")
-	if p.Chat != tcPlanChat || p.Anthropic != tcPlanMsgs || p.Responses != tcPlanChat || p.Catalog != "" || p.KeysURL != tcPlanKeys {
+	p = normalize(p)
+	if p.Chat != tcPlanChat || p.Anthropic != tcPlanMsgs || p.Responses != tcPlanChat || p.Catalog != tcRegions[0].catalog || p.KeysURL != tcPlanKeys {
 		t.Fatalf("default: %+v", p)
 	}
 	for _, id := range pr.Regions[0].Models {
@@ -124,6 +125,7 @@ func TestTencentCloud(t *testing.T) {
 		}
 		for _, e := range es {
 			im, _ := imported("Tencent", "sk-x", e, nil)
+			im = normalize(im)
 			if im.Preset != "tencent-cloud" || im.Icon != "tencentcloud-color" || im.Catalog != c.catalog || im.KeysURL != c.keys {
 				t.Fatalf("imported from %+v: %+v", e, im)
 			}
@@ -161,9 +163,9 @@ func TestTencentCloud(t *testing.T) {
 // the same hosts stays where it was.
 func TestTencentCloudEnterprisePlan(t *testing.T) {
 	pr := Preset("tencent-cloud")
-	for _, c := range []struct{ region, host, keys, docs, first string }{
-		{"plan", tcCNHost, tcPlanKeys, tcPlanDocs, "tc-code-latest"},
-		{"enterprise-intl", tcIntlHost, "https://console.tencentcloud.com/tokenhub/tokenplan", "https://cloud.tencent.com/document/product/1823/130659", "auto"},
+	for _, c := range []struct{ region, host, keys, docs, catalog, first string }{
+		{"plan", tcCNHost, tcPlanKeys, tcPlanDocs, "tencent-token-plan, tencent-tokenhub", "tc-code-latest"},
+		{"enterprise-intl", tcIntlHost, "https://console.tencentcloud.com/tokenhub/tokenplan", "https://cloud.tencent.com/document/product/1823/130659", "", "auto"},
 	} {
 		var r *Region
 		for i := range pr.Regions {
@@ -172,7 +174,7 @@ func TestTencentCloudEnterprisePlan(t *testing.T) {
 			}
 		}
 		if r == nil || r.Chat != c.host+"/plan/v3" || r.Responses != c.host+"/plan/v3" || r.Anthropic != c.host+"/plan/anthropic" ||
-			r.Catalog != "" || r.KeysURL != c.keys || r.Website != c.docs ||
+			r.Catalog != c.catalog || r.KeysURL != c.keys || r.Website != c.docs ||
 			len(r.Models) == 0 || r.Models[0] != c.first {
 			t.Fatalf("%s: %+v", c.region, r)
 		}
@@ -183,7 +185,8 @@ func TestTencentCloudEnterprisePlan(t *testing.T) {
 		}
 		for _, e := range []endpoints{{chat: r.Chat}, {responses: r.Responses}, {anthropic: r.Anthropic}} {
 			im, _ := imported("Tencent", "sk-x", e, nil)
-			if im.Preset != "tencent-cloud" || im.KeysURL != c.keys || im.Catalog != "" {
+			im = normalize(im)
+			if im.Preset != "tencent-cloud" || im.KeysURL != c.keys || im.Catalog != c.catalog {
 				t.Fatalf("imported from %+v: %+v", e, im)
 			}
 			if got := im.regionOf(pr); got == nil || got.ID != c.region {
@@ -198,14 +201,14 @@ func TestTencentCloudEnterprisePlan(t *testing.T) {
 			t.Fatalf("%s's models: %+v", c.region, got)
 		}
 		// pay as you go at the same host moved here takes the plan's key
-		// page and docs, and no catalog
+		// page, docs and default catalog
 		q, _ := FromPreset("tencent-cloud")
 		q.Chat, q.Responses, q.Anthropic, q.Catalog, q.KeysURL, q.Website = c.host+"/v1", c.host+"/v1", c.host, "tencent-tokenhub", "", ""
 		if got := q.regionOf(pr); got == nil || got.ID == c.region {
 			t.Fatalf("pay as you go at %+v", got)
 		}
 		q.Chat, q.Responses, q.Anthropic, q.Catalog = r.Chat, r.Responses, r.Anthropic, ""
-		if n := normalize(q); n.KeysURL != c.keys || n.Website != r.Website || n.Catalog != "" {
+		if n := normalize(q); n.KeysURL != c.keys || n.Website != r.Website || n.Catalog != c.catalog {
 			t.Fatalf("moved to %s: %+v", c.region, n)
 		}
 	}
@@ -291,7 +294,7 @@ func TestTencentCloudOldPresetsKeepWorking(t *testing.T) {
 	}
 	p, _ = Find("tencent-tokenhub-cn")
 	p.Chat, p.Responses, p.Anthropic, p.Website, p.KeysURL = tcPlanChat, "", tcPlanMsgs, "", ""
-	if n := normalize(*p); n.Catalog != "" || n.KeysURL != tcPlanKeys || n.Website != tcPlanDocs {
+	if n := normalize(*p); n.Catalog != tcRegions[0].catalog || n.KeysURL != tcPlanKeys || n.Website != tcPlanDocs {
 		t.Fatalf("to the plan: %+v", n)
 	}
 	// a catalog the user gave stays wherever it is
