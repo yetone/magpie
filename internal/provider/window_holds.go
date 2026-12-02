@@ -78,10 +78,17 @@ func (w QuotaWindow) Bounds(readAt time.Time) (start, end time.Time, ok bool) {
 	if span <= 0 {
 		return time.Time{}, time.Time{}, false
 	}
+	return cycleStart(end, span), end, true
+}
+
+// cycleStart is when a window that ends at end and runs span began: a
+// month's window (30 days, as vendors and windowSpan say a month) began on
+// the same day a month before, not 30 days before.
+func cycleStart(end time.Time, span time.Duration) time.Time {
 	if span == 30*24*time.Hour {
-		return end.AddDate(0, -1, 0), end, true
+		return end.AddDate(0, -1, 0)
 	}
-	return end.Add(-span), end, true
+	return end.Add(-span)
 }
 
 // Counts is whether a call to model counts against w: every model, or
