@@ -201,6 +201,11 @@ type memberJSON struct {
 	// "<provider>/<id>" as Accounts has them ("provider/model#<id>",
 	// EastonXvii on X); "" for every one the group allows
 	Account string `json:"account,omitempty"`
+	// Cards, on a member a Remote magpie serves, is the id here of the
+	// cards of the provider serving it there (provider.RemoteCardOf,
+	// "office/codex"), which the Routing page draws its plan bar from as
+	// it does a provider's own (baranwang on X); "" for any other member
+	Cards string `json:"cards,omitempty"`
 	// Billing is how its provider bills: plan, payg or mixed, "" when
 	// unknown (provider.BillingKind; EV_John_Liu on X)
 	Billing string `json:"billing,omitempty"`
@@ -573,6 +578,7 @@ func groupsState() groupsJSON {
 				if m.Account != "" {
 					m.On = 1 // its own account alone
 				}
+				m.Cards = provider.RemoteCardOf(p, model)
 				m.CanFast = provider.CanFast(p, model)
 				m.OwnFast = m.CanFast && provider.OwnFast(p, model)
 				m.Fast = m.CanFast && g.IsFast(id)

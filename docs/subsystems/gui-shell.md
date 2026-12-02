@@ -649,6 +649,20 @@ line said WorkBuddy's plan credits, used up. Each part has
 a column of one width on every row, so the bars line up down the page.
 Every window and the account count are in the line's tooltip. A
 provider with one account read shows that account's own windows.
+A member another computer's magpie serves (a Remote magpie provider)
+has the line of the remote's provider that serves it there, from the
+cards this computer already reads from the remote (`RemoteCards`, kept
+30s, refreshed with the local ones): `/api/groups` names them in
+`memberInfo.cards` (`provider.RemoteCardOf`: "office/codex" for
+office's "codex/gpt-6"), `memberCards` takes that id or its nearest
+parent with a card read, and the line is named as on Usage ("ChatGPT ·
+Office"). A member with no remote card read (an unread account, a
+model with no provider before its name there, a routing group of the
+remote's) has no line and stays on the members line. Neither the line
+nor its hover names an account, local or remote, though the remote's
+cards carry `user` (baranwang on X,
+`TestGroupMemberOnARemoteNamesItsCards`,
+`routing-group-remote-plans.test.cjs`).
 Hide plans hides these lines and nothing else
 (`routing-group-planbars.test.cjs`). `quotaAll` and `mergeQuotas` are in `quotaall.js`, which app.js imports
 once a provider has two accounts (`quotaAllJS`) and the Routing page

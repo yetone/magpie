@@ -80,6 +80,23 @@ func cardWantedFor(ids []string) func(id string) bool {
 	return func(id string) bool { return paths[id] }
 }
 
+// RemoteCardOf is the id here of the cards of the remote's provider that
+// serves model, a model the Remote magpie p serves as p lists it
+// ("codex/gpt-6"): p's id, a slash and the model's provider path there
+// ("office/codex"), as namedRemoteCards names them. A card at a parent of
+// it ("office/relay" for "relay/strata/m") is cardWantedFor's too, so the
+// Routing page's groups look there next (baranwang on X: a group's member
+// served by a Remote magpie showed none of the remote's quotas). "" for
+// another provider, or a model with no provider before its name there (a
+// routing group of the remote's, its members on several of them).
+func RemoteCardOf(p Provider, model string) string {
+	i := strings.LastIndex(model, "/")
+	if !p.IsRemoteMagpie() || i <= 0 || strings.HasPrefix(model, GroupPrefix) {
+		return ""
+	}
+	return p.ID + "/" + model[:i]
+}
+
 // withoutLoops is cards less those whose way comes back to this magpie.
 func withoutLoops(cards []SubscriptionQuota) []SubscriptionQuota {
 	if !slices.ContainsFunc(cards, func(q SubscriptionQuota) bool { return catalog.Loops(q.Via) }) {
