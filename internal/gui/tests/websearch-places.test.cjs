@@ -123,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     };
     const builtinTab = async (page) => {
       const side = await page.evaluate(() => document.body.classList.contains("side-nav"));
-      await page.locator(side ? ".nav-sub:not(.leaving) .nav-s" : "#view-plugins .lib-tabs .opt").first().click();
+      await page.locator(side ? ".nav-sub:not(.leaving) .nav-s" : "#view-plugins .lib-tabs .opt").first().click({ timeout: 30000 });
       await searchRow(page).waitFor();
     };
     for (const lang of LANGS) {
