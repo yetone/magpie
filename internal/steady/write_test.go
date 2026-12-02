@@ -101,3 +101,39 @@ func TestWriteFileReapsStaleTemps(t *testing.T) {
 		}
 	}
 }
+
+// Given several files, RemoveStaleTemps reaps each one's stale temps, in
+// whichever folder it is, as it does for one: a file's name that ends in
+// digits, or is hidden, is told apart from another file's temp.
+func TestRemoveStaleTempsOfMany(t *testing.T) {
+	d1, d2 := t.TempDir(), t.TempDir()
+	old := time.Now().Add(-time.Hour)
+	temps := []struct {
+		dir, name string
+		stays     bool
+	}{
+		{d1, ".x.md.11.tmp", false},
+		{d1, ".v2.22", false},       // v2's
+		{d1, ".v2.33.44.tmp", true}, // no file v2.33 written
+		{d1, ".v2.tmp", true},       // no digits
+		{d1, "..env.55.tmp", false}, // .env's
+		{d2, ".x.md.66", false},
+		{d2, ".y.md.77.tmp", true}, // y.md isn't written
+	}
+	for _, tt := range temps {
+		f := filepath.Join(tt.dir, tt.name)
+		if err := os.WriteFile(f, []byte("half"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	RemoveStaleTemps(filepath.Join(d1, "x.md"), filepath.Join(d1, "v2"), filepath.Join(d1, ".env"), filepath.Join(d2, "x.md"))
+	for _, tt := range temps {
+		_, err := os.Stat(filepath.Join(tt.dir, tt.name))
+		if stays := err == nil; stays != tt.stays {
+			t.Errorf("%s: stays %v, want %v", tt.name, stays, tt.stays)
+		}
+	}
+}

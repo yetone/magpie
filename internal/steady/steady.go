@@ -196,30 +196,41 @@ const staleTemps = 10 * time.Minute
 // it. Should a write stall longer than that (a laptop asleep mid-write)
 // and lose its temp file here, its rename fails and leaves the file as it
 // was, or, writing in place, it only loses the spare copy of its text.
-func RemoveStaleTemps(path string) {
-	dir, prefix := filepath.Dir(path), "."+filepath.Base(path)+"."
-	es, err := os.ReadDir(dir)
-	if err != nil {
-		return
+//
+// Given several paths, it lists each folder once.
+func RemoveStaleTemps(paths ...string) {
+	bases := map[string]map[string]bool{}
+	for _, p := range paths {
+		dir := filepath.Dir(p)
+		if bases[dir] == nil {
+			bases[dir] = map[string]bool{}
+		}
+		bases[dir][filepath.Base(p)] = true
 	}
-	for _, e := range es {
-		mid, ok := strings.CutPrefix(e.Name(), prefix)
-		if !ok {
+	for dir, of := range bases {
+		es, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		// os.CreateTemp puts digits for the *: this package's temps are
-		// digits alone, edit.WriteAtomic's digits and ".tmp" (which the
-		// reaping of one file's temps takes with the other's, the two
-		// writers sharing the folder); anything else is another file's,
-		// say .models.yml.bak.1.tmp is models.yml.bak's
-		if t, hasTmp := strings.CutSuffix(mid, ".tmp"); hasTmp {
-			mid = t
-		}
-		if mid == "" || strings.Trim(mid, "0123456789") != "" {
-			continue
-		}
-		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > staleTemps {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
+		for _, e := range es {
+			// ".<base>.<mid>": os.CreateTemp puts digits for the *: this
+			// package's temps are digits alone, edit.WriteAtomic's digits
+			// and ".tmp" (which the reaping of one file's temps takes with
+			// the other's, the two writers sharing the folder); anything
+			// else is another file's, say .models.yml.bak.1.tmp is
+			// models.yml.bak's
+			rest, ok := strings.CutPrefix(e.Name(), ".")
+			if !ok {
+				continue
+			}
+			rest, _ = strings.CutSuffix(rest, ".tmp")
+			base := strings.TrimRight(rest, "0123456789")
+			if len(base) == len(rest) || !strings.HasSuffix(base, ".") || !of[base[:len(base)-1]] {
+				continue
+			}
+			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > staleTemps {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
 		}
 	}
 }
