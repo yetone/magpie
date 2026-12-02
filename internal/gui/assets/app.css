@@ -1,5 +1,10 @@
 /* magpie — one quiet surface, real logos, controls that read as pop-up buttons. */
 :root {
+  /* the keyboard's focus ring, drawn outside its box; a box that scrolls
+     clips at its own edge, so a page keeps this much room at its top */
+  --ring-w: 2px;
+  --ring-off: 1px;
+  --ring-room: calc(var(--ring-w) + var(--ring-off));
   /* a page's own search box to the list or empty box under it, on every
      page that has one (search-list-gap.test.cjs) */
   --find-gap: 10px;
@@ -198,7 +203,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: def
 /* the text button's base, before any rule naming one: a later .text won over
    .led-spd-check's 0 padding, and 检查… sat low in its 20px */
 .text { font-size: 12px; color: var(--ctl-fg); padding: 3px 7px; border-radius: 6px; transition: background .12s, color .12s; white-space: nowrap; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:focus-visible, input:focus-visible { outline: var(--ring-w) solid var(--accent); outline-offset: var(--ring-off); }
 input { font: inherit; color: var(--fg); }
 /* a text field no rule names still looks like the app's own (input.words),
    never the browser's white inset box; :where keeps every named rule ahead */
@@ -733,7 +738,7 @@ body:not(.side-nav) .side-toggle .st-pane { opacity: 0; }
    the same width. Its width depends on the engine and the system, so
    layout.js measures it into --bar, again on a resize (a text-size zoom
    comes as one) */
-.view { flex: 1; min-height: 0; overflow-y: scroll; padding: 0 max(0px, calc(12px - var(--bar, 0px))) 4px 12px; display: flex; flex-direction: column; animation: view-in .24s var(--ease); }
+.view { flex: 1; min-height: 0; overflow-y: scroll; padding: var(--ring-room) max(0px, calc(12px - var(--bar, 0px))) 4px 12px; display: flex; flex-direction: column; animation: view-in .24s var(--ease); }
 /* a box that scrolls in a page, marked by app.js while it overflows: the
    wheel at its ends stays with it (contain keeps the Mac's bounce on it).
    Only then: Chromium holds the wheel even in a box that doesn't overflow.
@@ -747,7 +752,7 @@ body:not(.side-nav) .side-toggle .st-pane { opacity: 0; }
 :where(.view) > * { flex-shrink: 0; }
 @keyframes view-in { from { opacity: 0; transform: translateY(5px); } }
 @media (prefers-reduced-motion: reduce) { .view { animation-name: fade-in; } }
-body.window .view { padding: 2px max(0px, calc(16px - var(--bar, 0px))) 8px 16px; }
+body.window .view { padding: var(--ring-room) max(0px, calc(16px - var(--bar, 0px))) 8px 16px; }
 /* every page keeps to a width the eye can follow across, centred in a
    maximized window, rather than its name at one edge and its switch at the
    other (#860); Routing, Usage and Sessions too, so a large screen doesn't
@@ -2277,9 +2282,9 @@ details.cx-part[open] > summary .cx-h { margin-bottom: 2px; }
 /* ---- the panel's tabs: agents, usage, profiles ---------------------------- */
 /* outside the scrolling page, so they stay put under the header */
 .ptabs { position: relative; display: flex; flex: none; gap: 2px; margin: 0 12px 8px; }
-/* the view scrolls, so it clips at its own top: the card's edge is a ring
-   outside its box and needs the 2px the tabs give up to be drawn whole */
-body.panel .view { padding-top: 2px; }
+/* the view scrolls, so it clips at its own top: the card's edge and the
+   focus ring are drawn outside their box and need the room to be whole */
+body.panel .view { padding-top: var(--ring-room); }
 .ptabs > .thumb { top: 0; bottom: 0; border-radius: 7px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), var(--card-edge); }
 .ptabs[hidden] { display: none; }
 .ptabs button { position: relative; z-index: 1; flex: 1; display: flex; align-items: center; justify-content: center; gap: 3px; height: 26px; border-radius: 7px; font-size: 12px; color: var(--muted); transition: color .15s, background-color .15s; }
@@ -4213,6 +4218,9 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .editor .segs { max-width: 100%; flex-wrap: wrap; }
 .opt { position: relative; z-index: 1; white-space: nowrap; height: 22px; padding: 0 10px; border-radius: 5px; font-size: 12px; color: var(--muted); transition: color .18s var(--ease), transform .14s var(--ease); }
 .opt.on { color: var(--mark); }
+/* a choice's ring is drawn inside it: the strip's 2px is less than a ring
+   outside, and a strip that scrolls sideways clips at its edges */
+.segs .opt:focus-visible { outline-offset: calc(-1 * var(--ring-w)); }
 /* how often magpie checks for updates, while it doesn't by itself */
 .update-every-row.off .segs, .update-restart-row.off .segs, .search-all-row.off .segs { opacity: .55; }
 /* Command line: each shell's `magpie`, a dot for whether it runs this app */
@@ -5185,7 +5193,7 @@ body.panel .modal { padding: 16px 12px; }
   body.web .view {
     --view-left: max(12px, env(safe-area-inset-left));
     --view-right: max(12px, env(safe-area-inset-right));
-    padding: 2px max(0px, calc(var(--view-right) - var(--bar, 0px))) 12px var(--view-left); /* the tab bar keeps the home indicator clear */
+    padding: var(--ring-room) max(0px, calc(var(--view-right) - var(--bar, 0px))) 12px var(--view-left); /* the tab bar keeps the home indicator clear */
   }
   body.web .foot .status { min-width: 0; overflow-wrap: anywhere; }
   body.web .row-head { height: auto; min-height: 40px; flex-wrap: wrap; gap: 4px; }
