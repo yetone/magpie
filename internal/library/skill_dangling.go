@@ -121,7 +121,7 @@ func (l *Library) dropRemovedByCLI() bool {
 		}
 	}
 	for _, name := range gone {
-		if err := removeSkillHow(l, name, "", false); err != nil {
+		if _, err := removeSkillHow(l, name, "", false); err != nil {
 			log.Printf("library: %s, removed by the skills CLI, stays: %v", name, err)
 		}
 	}
