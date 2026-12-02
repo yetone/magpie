@@ -186,6 +186,8 @@ for (const engine of engines) {
           }
           await page.locator(".rt-req").nth(i).evaluate((e) => e.click());
           await page.waitForFunction((i) => document.querySelectorAll(".rt-req")[i]?.getAttribute("aria-pressed") === "true", i);
+          if (s) await page.locator(".rt-steps li").filter({ hasText: s }).first().waitFor({ state: "attached" });
+          else await page.locator(".rt-steps li").first().waitFor({ state: "attached" });
           const story = await page.locator(".rt-steps").textContent();
           const stood = await page.locator(".rt-steps li.stood .kind").allTextContents();
           if (!s) {
