@@ -190,29 +190,34 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 }
 
 /* the consent (RustCats on X): which agents' sessions may be read, asked
-   before any is; a plain grouped list of switches, as System Settings */
-.sm-consent { display: flex; flex-direction: column; gap: 10px; max-width: 560px; margin: 8px auto 16px; padding: 18px 18px 16px; border-radius: 12px; background: var(--card, var(--bg)); box-shadow: 0 0 0 0.5px var(--line); }
-.sm-consent-title { font-size: 14px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
+   before any is, and the ask about agents found later (laterCard). Each
+   is a card like the gateway conversations one under it, as wide: its
+   agents a wrapping row of chips, the first ask's each with its own
+   switch, and its buttons beside them (the first ask's under them), or
+   under them when the window is narrow (an X user at 1860px: a narrow column in the middle of the
+   page) */
+.sm-consent { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 12px 12px 14px; }
+.sm-consent-words { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sm-consent-title { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
+.sm-consent-words > .sm-consent-title + .sm-consent-sub { margin-top: -4px; }
 .sm-consent-sub, .sm-consent-none { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
-.sm-consent-list { margin: 2px 0 0; }
-.sm-consent-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 12px; cursor: pointer; }
-.sm-consent-row > svg, .sm-consent-row > img { flex: none; width: 16px; height: 16px; }
-.sm-consent-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--fg); }
-.sm-consent-row .lib-switch { flex: none; cursor: pointer; padding: 0; border: 0; }
+.sm-consent-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.sm-consent-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 26px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: 999px; }
+.sm-consent-row > svg, .sm-consent-row > img { flex: none; width: 14px; height: 14px; }
+.sm-consent-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); }
+/* the first ask reads as a question: its words, its agents across the
+   whole card, and the buttons under them at its right, so in German or
+   Japanese the buttons don't push an agent onto a second line */
+.sm-consent:not(.sm-later) .sm-consent-words { flex-basis: 100%; }
+/* the first ask's chips are pressed to flip their switch */
+.sm-consent:not(.sm-later) .sm-consent-row { height: 30px; padding: 0 6px 0 9px; cursor: pointer; transition: background-color .15s ease; }
+.sm-consent:not(.sm-later) .sm-consent-name { margin-right: 2px; }
+@media (hover: hover) and (pointer: fine) { .sm-consent:not(.sm-later) .sm-consent-row:hover { background: var(--line-2); } }
+.sm-consent-row .lib-switch { flex: none; width: 28px; height: 16px; cursor: pointer; padding: 0; border: 0; }
+.sm-consent-row .lib-switch i { width: 12px; height: 12px; }
+.sm-consent-row .lib-switch.on i { transform: translateX(12px); }
 .sm-consent-row .lib-switch:disabled { opacity: .5; cursor: default; }
-.sm-consent-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-/* the ask about agents found later is a card like the gateway conversations
-   one under it, as wide: its agents a wrapping row of chips, its buttons
-   beside them, or under them when the window is narrow (an X user at
-   1860px: a narrow column in the middle of the page) */
-.sm-later { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 16px; max-width: none; margin: 0; padding: 12px 12px 12px 14px; box-shadow: none; }
-.sm-later-words { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.sm-later .sm-consent-title { font-size: 13px; }
-.sm-later .sm-consent-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.sm-later .sm-consent-row { display: inline-flex; gap: 6px; min-width: 0; max-width: 100%; min-height: 0; height: 26px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: 999px; cursor: default; }
-.sm-later .sm-consent-row > svg, .sm-later .sm-consent-row > img { width: 14px; height: 14px; }
-.sm-later .sm-consent-name { flex: 0 1 auto; font-size: 12px; }
-.sm-later .sm-consent-acts { flex: none; margin: 0 0 0 auto; }
+.sm-consent-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: none; margin: 0 0 0 auto; }
 /* a session's output speed (session_speed.go): its last two minutes and
    tokens a second now, opening the round's numbers */
 .row.sm-sess .sm-speed { flex: none; display: inline-flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color .15s ease; }

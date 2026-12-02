@@ -559,7 +559,10 @@ choice and the agents found (`sessions.Found`, by a stat of each agent's
 folder, nothing in it read; WSL distros are not looked into, Allow all
 covers them), and `sessions/manage` carries the same as `reads`. While
 `asked` is false the Sessions page shows the consent (`consentCard` in
-the sessions plugin): each agent found with a switch, off; Allow selected
+the sessions plugin, a card as wide as the gateway conversations card,
+which shows beside it since manage lists gateway sessions before any
+agent is read): each agent found a chip with its own switch, off, in a
+wrapping row, the buttons under it; Allow selected
 saves `all: false` with each agent picked or not, Allow all `all: true`.
 A choice with `all` false reads no agent it doesn't name. An agent off
 and found here is `new` in `found` unless it was turned off on its own:

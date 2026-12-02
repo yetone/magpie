@@ -216,6 +216,63 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+  // The first ask, with the gateway conversations card under it (the
+  // gateway's sessions are listed before any agent's files are read, and
+  // the card shows for them): as wide as that card, its agents a wrapping
+  // row of chips, each with its own switch, the buttons under them at the
+  // card's right; wide, the agents in one row; narrow, several a line and
+  // nothing cut off.
+  for (const lang of Object.keys(words)) {
+    for (const width of [1860, 390]) {
+      test(`${engine} ${lang} ${width}px: the first ask uses the page's width, a switch per agent`, async (t) => {
+        const w = words[lang];
+        const { page, errors } = await open(engine, width, t);
+        const store = { asked: false, all: false, named: {}, recording: false, found: seven.map(([agent, name, icon]) => ({ agent, name, icon, on: false })) }, posts = [];
+        await page.route("**/*", serve(lang, store, posts));
+        await page.goto("http://magpie.test/?view=sessions");
+        const card = page.locator("#view-sessions .sm-consent");
+        await card.waitFor();
+        await page.locator("#view-sessions .sm-record").waitFor();
+        assert.deepEqual(await card.locator(".sm-consent-name").allTextContents(), seven.map((x) => x[1]));
+        await fits(page, "#view-sessions .sm-consent");
+        const m = await page.evaluate(() => {
+          const box = (e) => e.getBoundingClientRect();
+          const card = document.querySelector("#view-sessions .sm-consent"), rec = box(document.querySelector("#view-sessions .sm-record"));
+          const chips = [...card.querySelectorAll(".sm-consent-row")];
+          const rows = chips.map(box), acts = box(card.querySelector(".sm-consent-acts"));
+          const cut = [...card.querySelectorAll(".sm-consent-name, .sm-consent-title, button:not(.lib-switch)")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+          // each chip holds its own switch
+          const own = chips.every((c) => { const sw = c.querySelector('[role="switch"]'); if (!sw) return false; const b = box(sw), r = box(c); return b.left >= r.left && b.right <= r.right + 0.5 && b.top >= r.top - 0.5 && b.bottom <= r.bottom + 0.5; });
+          const c = box(card);
+          return { left: c.left, right: c.right, height: c.height, recLeft: rec.left, recRight: rec.right, tops: [...new Set(rows.map((r) => Math.round(r.top)))], inside: rows.every((r) => r.left >= c.left && r.right <= c.right + 0.5), own, actsTop: acts.top, actsRight: acts.right, chipsBottom: Math.max(...rows.map((r) => r.bottom)), cut };
+        });
+        assert.ok(Math.abs(m.left - m.recLeft) < 1 && Math.abs(m.right - m.recRight) < 1, "as wide as the card under it: " + JSON.stringify(m));
+        assert.ok(m.inside && m.own, "each agent a chip with its switch inside it: " + JSON.stringify(m));
+        assert.deepEqual(m.cut, [], "no name or button is cut off");
+        assert.ok(m.actsTop >= m.chipsBottom && m.right - m.actsRight < 20, "the buttons under the agents, at the card's right: " + JSON.stringify(m));
+        if (width > 1000) {
+          assert.equal(m.tops.length, 1, "the agents sit in one row: " + JSON.stringify(m));
+          assert.ok(m.height < 200, "compact: " + m.height);
+        } else {
+          assert.ok(m.tops.length < seven.length - 1, "the agents wrap, several a line: " + JSON.stringify(m));
+        }
+        if (process.env.ARTIFACT_DIR) {
+          await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+          await page.screenshot({ fullPage: true, path: path.join(process.env.ARTIFACT_DIR, `${t.name.replace(/[^\w-]+/g, "-")}-asked.png`) });
+        }
+        // a click on a chip's name flips its own switch, and only that one
+        const sw = (name) => card.getByRole("switch", { name, exact: true });
+        await card.locator(".sm-consent-row", { hasText: "Pi" }).locator(".sm-consent-name").click();
+        assert.equal(await sw("Pi").getAttribute("aria-checked"), "true");
+        assert.equal(await sw("Raft").getAttribute("aria-checked"), "false");
+        await sw("Raft").click();
+        await card.getByRole("button", { name: w.some, exact: true }).click();
+        await card.waitFor({ state: "detached" });
+        assert.deepEqual(posts, [{ all: false, agents: Object.fromEntries(seven.map(([a]) => [a, a === "pi" || a === "raft"])) }]);
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
   test(`${engine} en 390px: Allow all reads every agent, those found later too`, async (t) => {
     const { page, errors } = await open(engine, 390, t);
     const store = { asked: false, all: false, found: found(), named: {} }, posts = [];
