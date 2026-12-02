@@ -606,16 +606,17 @@ function start(cards, renderer, canvas, MC, bird) {
   // ends it: the camera comes back and the card to the hand; Escape puts
   // it back in the deck. Never with reduced motion.
   const V3 = () => new THREE.Vector3();
-  const deal = { on: false, t0: 0, side: 1, s: 1, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, spin: 0, lean: 0, reach: 0, land: 1, end: 4, kick: 0, OFF: V3(), right: V3(), P0: V3(), Q0: new THREE.Quaternion(), A0: V3(), Qb: new THREE.Quaternion(), nz: V3(), C: V3(), dir: V3(), at: V3(), fh: V3(), lx: 0.5 };
+  const deal = { on: false, t0: 0, side: 1, s: 1, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, spin: 0, turns: 0, lean: 0, reach: 0, land: 1, end: 4, kick: 0, OFF: V3(), right: V3(), P0: V3(), Q0: new THREE.Quaternion(), A0: V3(), Qb: new THREE.Quaternion(), nz: V3(), C: V3(), dir: V3(), at: V3(), fh: V3(), lx: 0.5 };
   const back = { t: -1, p: V3(), at: V3(), fov: 34 };
   const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), ZA = new THREE.Vector3(0, 0, 1);
   // the swoop's longest run before the stop; the wait after it, the turn
   // round it and the hold after that
   const SW = 0.9, WAIT = 0.3, ORBIT = 4.6, HOLD = 1.2, DT = 1 / 240;
-  // the air: gravity, linear and square drag, curl; the least it is thrown
-  // up, so even a soft flick is a while in the air; how hard the air holds
-  // it past the top, how long it takes to, and the speed it stops at
-  const GRAV = 2.2, K1 = 0.4, K2 = 0.14, CURL = 0.02, MINUP = 1.7, GRIPK = 3.2, GRIP = 0.45, STOP = 0.02;
+  // the throw: how much faster than the finger, and the most; the air:
+  // gravity, linear and square drag, curl; the least it is thrown up, so
+  // even a soft flick is long in the air; how hard the air holds it past
+  // the top, how long it takes to, and the speed it stops at
+  const GAIN = 2.2, FAST = 26, GRAV = 1.5, K1 = 0.2, K2 = 0.05, CURL = 0.02, MINUP = 3.2, GRIPK = 1.4, GRIP = 0.7, STOP = 0.06;
   // the chase: how long behind the card in time, how long it takes to come
   // round behind it, and how far out to the side
   const LAG = 0.1, ROUND = 0.9, SIDE = 0.3;
@@ -652,13 +653,15 @@ function start(cards, renderer, canvas, MC, bird) {
     // world's width of a pixel where the card is held
     const ppu = (canvas.clientHeight || innerHeight) / (2 * deal.OFF.length() * Math.tan((camera.fov * Math.PI) / 360));
     let sx = (vx * 1000) / ppu, sy = (-vy * 1000) / ppu;
-    const sp0 = Math.hypot(sx, sy), cap = Math.min(1, 14 / (sp0 || 1));
+    // thrown harder than the finger moved, so it goes a long way
+    sx *= GAIN; sy *= GAIN;
+    const sp0 = Math.hypot(sx, sy), cap = Math.min(1, FAST / (sp0 || 1));
     sx *= cap; sy *= cap;
     const sp = sp0 * cap;
     // up the screen is away from the eye, with some lift
     const v = V3().addScaledVector(rh, sx).addScaledVector(UP, Math.max(MINUP, sy * 0.8)).addScaledVector(fh, Math.max(sy, 0) * 0.9);
-    const p = deal.P0.clone(), a = V3(), c = V3(), curl = CURL * -deal.side * (4 + sp);
-    const max = Math.ceil(9 / DT);
+    const p = deal.P0.clone(), a = V3(), c = V3(), curl = CURL * -deal.side * (4 + Math.min(sp, 8));
+    const max = Math.ceil(12 / DT);
     deal.X = new Float32Array(max); deal.Y = new Float32Array(max); deal.Z = new Float32Array(max);
     let k = 0, b = -1;
     for (; k < max - 1; k++) {
@@ -676,8 +679,10 @@ function start(cards, renderer, canvas, MC, bird) {
     deal.n = k + 1; deal.land = k * DT;
     deal.C.copy(p);
     deal.reach = deal.C.distanceTo(deal.P0);
-    // whole turns, faster the harder it was thrown, slowing to a stop as it stops
-    deal.spin = -deal.side * Math.min(3, 1 + Math.round(sp / 4)) * 2 * Math.PI;
+    // whole turns, one and a half or more a second on the way, more the harder it was
+    // thrown; fastest as it leaves the hand, slowing to a stop as it stops
+    deal.turns = clamp(Math.round(deal.land * (1.5 + sp / 6)), 3, 16);
+    deal.spin = -deal.side * deal.turns * 2 * Math.PI;
     deal.lean = Math.min(1, sp / 3);
     // the pose: its face turned a little off where the camera ends, which
     // is round to the far side of the throw and a little below its middle
@@ -692,7 +697,7 @@ function start(cards, renderer, canvas, MC, bird) {
     deal.dir.copy(fh).negate().applyAxisAngle(UP, -deal.side * SWING).multiplyScalar(Math.cos(LOW)).addScaledVector(UP, -Math.sin(LOW));
     deal.end = deal.land + WAIT + ORBIT + HOLD;
     strewMotes();
-    state.deal = { t0: state.t, speed: sp, reach: deal.reach, land: deal.land, wait: WAIT, orbit: ORBIT, at: deal.C.toArray(), from: deal.P0.toArray() };
+    state.deal = { t0: state.t, speed: sp, reach: deal.reach, land: deal.land, turns: deal.turns, wait: WAIT, orbit: ORBIT, at: deal.C.toArray(), from: deal.P0.toArray() };
     document.documentElement.classList.add("dk-deal");
   }
   function dealEnd() {
@@ -779,7 +784,7 @@ function start(cards, renderer, canvas, MC, bird) {
   // dust in the air the card flies through, there while it flies and the
   // camera goes round it: with nothing else out there, it is what shows
   // the camera moving
-  const MOTES = 700;
+  const MOTES = 1600;
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MOTES * 3), 3));
   const moteDot = (() => {

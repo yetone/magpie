@@ -661,7 +661,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       // start: the card in the middle of the frame, the camera about as
       // near it as in the hand, and gone about as far as it has
       const d0 = await dealt();
-      assert.ok(d0.land >= 1.8, `the card isn't long in the air: ${d0.land}s`);
+      assert.ok(d0.land >= 3.2, `the card isn't long in the air: ${d0.land}s`);
+      assert.ok(d0.reach >= 3, `the card doesn't go far: ${d0.reach}`);
+      assert.ok(d0.turns / d0.land >= 1.5, `the card doesn't spin fast: ${d0.turns} turns in ${d0.land}s`);
       const near = await page.evaluate((p) => window.__deck.camera.position.distanceTo(new window.__deck.P[0].constructor(...p)), heldAt0);
       for (const t of [0.25, 0.3 * d0.land, 0.5 * d0.land, 0.7 * d0.land]) {
         await at(t);
