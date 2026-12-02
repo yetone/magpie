@@ -240,17 +240,28 @@ func TuneTakeOver(home, agent string) error {
 // codexOwnLimit is the model_auto_compact_token_limit Codex's config.toml
 // has at its top, as a token count: ok when there is one magpie can take.
 func codexOwnLimit(home string) (int, bool) {
-	p := tunePlace{path: filepath.Join(here(tuneHome(home)).codexHome(), "config.toml"), key: codexCompactKey, toml: true}
-	v, has := p.get()
-	if !has {
-		return 0, false
-	}
-	n, err := strconv.Atoi(compactValue(strings.Trim(v, `"'`)))
-	return n, err == nil && n > 0
+	return codexOwnLimitAt(hostCodexPlace(home))
+}
+
+// hostCodexPlace is this computer's Codex config.toml, at its top's
+// model_auto_compact_token_limit.
+func hostCodexPlace(home string) tunePlace {
+	return tunePlace{path: hostCodexConfig(home), key: codexCompactKey, toml: true}
+}
+
+// hostCodexConfig is this computer's Codex config.toml.
+func hostCodexConfig(home string) string {
+	return filepath.Join(here(tuneHome(home)).codexHome(), "config.toml")
+}
+
+// hostCodexSyncKey is where Codex sync keeps what it wrote in this
+// computer's config.toml.
+func hostCodexSyncKey(home string) string {
+	return here(tuneHome(home)).key("codex.async")
 }
 
 func compactTakeOver(home string) error {
-	p := tunePlace{path: filepath.Join(here(tuneHome(home)).codexHome(), "config.toml"), key: codexCompactKey, toml: true}
+	p := hostCodexPlace(home)
 	raw, _ := p.get()
 	n, ok := codexOwnLimit(home)
 	if !ok {
@@ -268,20 +279,7 @@ func compactTakeOver(home string) error {
 // conversations as it was, and the limit the user let magpie take
 // (tuneFileKey) back in config.toml, unless either changed since.
 func codexLongUndo(home string) error {
-	ours := longOurs(settings.Load(), "codex")
-	raw := stashShared()[tuneFileKey]
-	if err := longUndo("codex"); err != nil {
-		return err
-	}
-	if raw == "" {
-		return nil
-	}
-	defer forget(tuneFileKey)
-	p := tunePlace{path: filepath.Join(here(tuneHome(home)).codexHome(), "config.toml"), key: codexCompactKey, toml: true}
-	if _, has := p.get(); !ours || has {
-		return nil
-	}
-	return edit.SetTOMLTop(p.path, edit.KV{Path: p.key, Value: tomlRaw(compactValue(strings.Trim(raw, `"'`)))})
+	return codexLongUndoAt(hostCodexPlace(home), tuneFileKey, stashShared()[tuneFileKey])
 }
 
 // tuneStash is what a setting was before tune put one in.
@@ -799,7 +797,11 @@ type tuneAsyncStash struct {
 }
 
 func asyncStashed() (tuneAsyncStash, bool) {
-	raw := stashShared()[tuneAsyncKey]
+	return asyncStashedAt(tuneAsyncKey)
+}
+
+func asyncStashedAt(key string) (tuneAsyncStash, bool) {
+	raw := stashShared()[key]
 	var st tuneAsyncStash
 	if raw == "" || json.Unmarshal([]byte(raw), &st) != nil {
 		return tuneAsyncStash{}, false
@@ -808,7 +810,11 @@ func asyncStashed() (tuneAsyncStash, bool) {
 }
 
 func asyncOurs(s settings.Settings) bool {
-	st, ok := asyncStashed()
+	return asyncOursAt(s, tuneAsyncKey)
+}
+
+func asyncOursAt(s settings.Settings, key string) bool {
+	st, ok := asyncStashedAt(key)
 	return ok && s.CodexAsyncCompact && s.CodexAsyncCompactPercent == st.Set
 }
 
@@ -816,61 +822,17 @@ func asyncOurs(s settings.Settings) bool {
 // is off, 65 for Codex's own. One the user has in config.toml comes first
 // (codexAsyncOwn), and is Locked.
 func asyncRead(home string) TuneSetting {
-	out := TuneSetting{Source: TuneAsyncSource}
-	if own := codexAsyncOwn(home); own != "" {
-		out.Locked = own
-		_, _, out.Take = asyncTakeable(home)
-		return out
-	}
-	s := settings.Load()
-	if s.CodexAsyncCompact {
-		p := s.CodexAsyncCompactPercent
-		if p == 0 {
-			p = 65
-		}
-		out.Value = strconv.Itoa(p)
-	}
-	out.Ours = asyncOurs(s)
-	return out
+	return asyncReadAt(hostCodexConfig(home), hostCodexSyncKey(home), tuneAsyncKey)
 }
 
 func asyncApply(home, value string) error {
-	n, err := strconv.Atoi(value)
-	if err != nil || n < 1 || n > 100 {
-		return fmt.Errorf("Codex compacts in the background past 1 to 100%% of a model's window, not %q", value)
-	}
-	if own := codexAsyncOwn(home); own != "" {
-		return fmt.Errorf("Codex's config.toml sets %s, which comes before magpie's: take it out first", own)
-	}
-	s := settings.Load()
-	st, ok := asyncStashed()
-	if !ok {
-		st = tuneAsyncStash{On: s.CodexAsyncCompact, Percent: s.CodexAsyncCompactPercent}
-	}
-	st.Set = n
-	b, _ := json.Marshal(st)
-	stash(map[string]string{tuneAsyncKey: string(b)})
-	return provider.SetCodexAsyncCompact(true, n)
+	return asyncApplyAt(hostCodexConfig(home), hostCodexSyncKey(home), tuneAsyncKey, value)
 }
 
 // asyncUndo puts Background compaction back as it was before tune, unless
 // the user changed it since: then it is theirs, and only forgotten.
 func asyncUndo(home string) error {
-	st, ok := asyncStashed()
-	if !ok {
-		return fmt.Errorf("magpie didn't set Codex's background compaction")
-	}
-	defer forget(tuneAsyncKey)
-	if !asyncOurs(settings.Load()) {
-		return nil
-	}
-	if err := provider.SetCodexAsyncCompact(st.On, st.Percent); err != nil {
-		return err
-	}
-	if st.Own > 0 {
-		return asyncGiveBack(home, st)
-	}
-	return nil
+	return asyncUndoAt(hostCodexConfig(home), hostCodexSyncKey(home), tuneAsyncKey)
 }
 
 // asyncTakeable is the background compaction threshold of the user's that
@@ -879,22 +841,7 @@ func asyncUndo(home string) error {
 // take it over (asyncTakeOver). enabled: the table's enabled = true is the
 // user's too.
 func asyncTakeable(home string) (n int, enabled, ok bool) {
-	if codexAsyncOwn(home) != codexAsyncTable+"."+codexAsyncPercent {
-		return 0, false, false
-	}
-	at := here(tuneHome(home))
-	feature, _, err := codexAsyncNow(filepath.Join(at.codexHome(), "config.toml"))
-	t, _ := feature.(map[string]any)
-	p, isInt := t[codexAsyncPercent].(int64)
-	if err != nil || !isInt || p < 1 || p > 100 {
-		return 0, false, false
-	}
-	var cs codexAsyncStash
-	if raw := stashShared()[at.key("codex.async")]; raw != "" {
-		json.Unmarshal([]byte(raw), &cs)
-	}
-	e, _ := t["enabled"].(bool)
-	return int(p), e && !cs.Enabled, true
+	return asyncTakeableAt(hostCodexConfig(home), hostCodexSyncKey(home))
 }
 
 // asyncTakeOver makes the user's threshold Background compaction's: the
@@ -902,73 +849,13 @@ func asyncTakeable(home string) (n int, enabled, ok bool) {
 // magpie wrote (codexAsyncSync's stash), so it is changed and taken out
 // with the setting from now on. Nothing in the file changes.
 func asyncTakeOver(home string) error {
-	n, enabled, ok := asyncTakeable(home)
-	if !ok {
-		return fmt.Errorf("Codex's config.toml sets no background compaction threshold magpie can take over")
-	}
-	s := settings.Load()
-	st, had := asyncStashed()
-	if !had {
-		st = tuneAsyncStash{On: s.CodexAsyncCompact, Percent: s.CodexAsyncCompactPercent}
-	}
-	st.Set, st.Own, st.OwnEnabled = n, n, enabled
-	b, _ := json.Marshal(st)
-	stash(map[string]string{tuneAsyncKey: string(b)})
-	key := here(tuneHome(home)).key("codex.async")
-	var cs codexAsyncStash
-	if raw := stashShared()[key]; raw != "" {
-		json.Unmarshal([]byte(raw), &cs)
-	}
-	cs.Percent = n
-	if enabled {
-		cs.Enabled = true
-	}
-	b, _ = json.Marshal(cs)
-	stash(map[string]string{key: string(b)})
-	return provider.SetCodexAsyncCompact(true, n)
+	return asyncTakeOverAt(hostCodexConfig(home), hostCodexSyncKey(home), tuneAsyncKey)
 }
 
 // asyncGiveBack puts the threshold (and enabled = true) the user let magpie
 // take back in config.toml as theirs, unless they changed the file since.
 func asyncGiveBack(home string, st tuneAsyncStash) error {
-	at := here(tuneHome(home))
-	path, key := filepath.Join(at.codexHome(), "config.toml"), at.key("codex.async")
-	var cs codexAsyncStash
-	if raw := stashShared()[key]; raw != "" {
-		json.Unmarshal([]byte(raw), &cs)
-	}
-	feature, _, err := codexAsyncNow(path)
-	if err != nil {
-		return err
-	}
-	if feature != nil {
-		if _, isTable := feature.(map[string]any); !isTable {
-			return nil // the user's own spelling of it since
-		}
-	}
-	t, _ := feature.(map[string]any)
-	if cur, has := t[codexAsyncPercent]; has && (cs.Percent == 0 || cur != int64(cs.Percent)) {
-		return nil // a threshold the user wrote since
-	}
-	if err := edit.SetTOMLKey(path, codexAsyncTable, codexAsyncPercent, st.Own); err != nil {
-		return err
-	}
-	cs.Percent = 0
-	if st.OwnEnabled {
-		if t["enabled"] == nil {
-			if err := edit.SetTOMLKey(path, codexAsyncTable, "enabled", true); err != nil {
-				return err
-			}
-		}
-		cs.Enabled = false
-	}
-	if cs == (codexAsyncStash{}) {
-		forget(key)
-		return nil
-	}
-	b, _ := json.Marshal(cs)
-	stash(map[string]string{key: string(b)})
-	return nil
+	return asyncGiveBackAt(hostCodexConfig(home), hostCodexSyncKey(home), st)
 }
 
 // ClaudeCacheSet is one of Claude Code's prompt-cache lifetimes as the

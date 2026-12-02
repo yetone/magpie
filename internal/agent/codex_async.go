@@ -439,38 +439,5 @@ func CodexAsyncHeldHere(home string) []CodexReader {
 // in it, or a threshold of their own. "" when magpie's threshold is what
 // Codex would read.
 func codexAsyncOwn(home string) string {
-	at := here(tuneHome(home))
-	path := filepath.Join(at.codexHome(), "config.toml")
-	feature, _, err := codexAsyncNow(path)
-	if err != nil || feature == nil {
-		return ""
-	}
-	var st codexAsyncStash
-	if raw := stashShared()[at.key("codex.async")]; raw != "" {
-		json.Unmarshal([]byte(raw), &st)
-	}
-	bare := "features.async_compaction"
-	switch f := feature.(type) {
-	case bool:
-		if f && st.Bool {
-			return ""
-		}
-		return bare
-	case map[string]any:
-		if t, err := edit.GetTOMLTable(path, codexAsyncTable); err != nil || t == nil {
-			return bare
-		}
-		if e, has := f["enabled"]; has {
-			if on, _ := e.(bool); !on {
-				return codexAsyncTable + ".enabled"
-			}
-		}
-		if p, has := f[codexAsyncPercent]; has {
-			if n, _ := p.(int64); st.Percent == 0 || int64(st.Percent) != n {
-				return codexAsyncTable + "." + codexAsyncPercent
-			}
-		}
-		return ""
-	}
-	return bare
+	return codexAsyncOwnAt(hostCodexConfig(home), hostCodexSyncKey(home))
 }
