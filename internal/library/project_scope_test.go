@@ -183,6 +183,7 @@ func TestProjectSetThroughRouter(t *testing.T) {
 func TestProjectSkillOff(t *testing.T) {
 	_, proj := projectLib(t)
 	ok(t)(SkillAgents("pdf", []string{"claude", "codex"}))
+	ok(t)(SkillAgents("docx", []string{"claude"}))
 	if _, err := ProjectSkillsOff(proj, []string{"pdf"}, []string{"codex"}); err == nil {
 		t.Error("codex was taken")
 	}
@@ -206,6 +207,58 @@ func TestProjectSkillOff(t *testing.T) {
 	ok(t)(ProjectSkillsOff(proj, []string{"pdf"}, []string{"claude"}))
 	ok(t)(ProjectSkillsOff(proj, []string{"pdf"}, nil))
 	gone(t, f)
+}
+
+func TestProjectSkillOffFollowsGlobal(t *testing.T) {
+	for _, how := range []string{"single", "group", "all", "removed", "saved"} {
+		t.Run(how, func(t *testing.T) {
+			_, dir := projectLib(t)
+			ok(t)(SkillAgents("pdf", []string{"claude", "codex"}))
+			ok(t)(SkillAgents("docx", []string{"claude"}))
+			ok(t)(ProjectSkillsOff(dir, []string{"pdf", "docx"}, []string{"claude"}))
+			file := filepath.Join(dir, ".claude", "settings.local.json")
+			if got := servers(t, file, "skillOverrides"); got["pdf"] != "off" || got["docx"] != "off" {
+				t.Fatalf("initial overrides: %v", got)
+			}
+			write(t, file, `{"skillOverrides":{"pdf":"off","docx":"off","mine":"off"},"other":true}`)
+			switch how {
+			case "single":
+				ok(t)(SkillAgents("pdf", []string{"codex"}))
+			case "group":
+				ok(t)(SomeSkillsAgents([]string{"pdf"}, []string{"claude"}, false))
+			case "all":
+				ok(t)(EverySkillAgents([]string{"claude"}, false))
+			case "removed":
+				ok(t)(RemoveSkill("pdf"))
+			case "saved":
+				// A library written before exclusions followed the global switch.
+				l := loaded(t)
+				l.skill("pdf").Agents = nil
+				if err := l.save(); err != nil {
+					t.Fatal(err)
+				}
+				ok(t)(Sync())
+			}
+			l, err := readSaved()
+			if err != nil {
+				t.Fatal(err)
+			}
+			off := l.project(dir).SkillsOff
+			if _, kept := off["pdf"]; kept || slices.Contains(off["docx"], "claude") != (how != "all") {
+				t.Errorf("saved exclusions: %v", off)
+			}
+			got := servers(t, file, "skillOverrides")
+			if got["pdf"] != nil || (got["docx"] == "off") != (how != "all") || got["mine"] != "off" {
+				t.Errorf("project overrides: %v", got)
+			}
+			if how != "removed" {
+				ok(t)(SkillAgents("pdf", []string{"claude"}))
+				if got := servers(t, file, "skillOverrides"); got["pdf"] != nil {
+					t.Errorf("re-enabling Claude restored its old exclusion: %v", got)
+				}
+			}
+		})
+	}
 }
 
 // A new git worktree follows the main project's set (WhyULose0 on X):

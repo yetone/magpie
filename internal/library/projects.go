@@ -197,6 +197,7 @@ func (l *Library) syncProjects(res *Result) {
 }
 
 func (l *Library) syncProject(p *Project, res *Result) {
+	l.pruneSkillsOff(p)
 	if fi, err := os.Stat(p.Dir); err != nil || !fi.IsDir() {
 		if len(p.Skills) > 0 || len(p.Servers) > 0 || len(p.Subagents) > 0 || len(p.Plugins) > 0 || len(p.Hooks) > 0 || len(p.ClaudePlugins) > 0 || len(p.Pi) > 0 || len(p.ServersOff) > 0 || len(p.SkillsOff) > 0 || p.Instr != "" && len(p.InstrAgents) > 0 || p.holds() {
 			res.Problems = append(res.Problems, Problem{Agent: p.Dir, What: "project:", Error: "the folder is gone"})

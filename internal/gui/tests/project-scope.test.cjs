@@ -24,6 +24,7 @@ const sk = (name, agents, more = {}) => ({ name, description: name + " things", 
 
 function server(lang, posts) {
   const st = { serversOff: {}, servers: {}, skillsOff: {}, skills: { pdf: ["codex"] } };
+  const novel = sk("novel", ["claude"], { router: "direct" });
   const lib = () => ({
     dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME, skillRouter: true,
     agents: [
@@ -32,7 +33,7 @@ function server(lang, posts) {
       agent("gemini", "Gemini CLI", { projectSkills: ".agents/skills", projectMCP: ".gemini/settings.json" }),
     ],
     instructions: { agents: [] }, servers: [sv("search", ["claude", "codex", "gemini"]), sv("erp", [])],
-    skills: [sk("novel", ["claude"], { router: "direct" }), sk("pdf", ["claude"])], foundServers: [], foundSkills: [],
+    skills: [novel, sk("pdf", ["claude"])], foundServers: [], foundSkills: [],
     projects: [{ dir: DIR, name: "design", copy: false, skills: { ...st.skills }, placed: [], servers: { ...st.servers }, serversOff: { ...st.serversOff }, skillsOff: { ...st.skillsOff }, wrote: {} }],
   });
   return async (route) => {
@@ -41,6 +42,13 @@ function server(lang, posts) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
     if (url.pathname === "/api/library") return route.fulfill({ json: lib() });
+    if (url.pathname === "/api/library/skills/agents") {
+      const b = req.postDataJSON();
+      assert.equal(b.name, "novel");
+      novel.agents = b.agents;
+      delete st.skillsOff.novel;
+      return route.fulfill({ json: { ...lib(), result: { changed: [], problems: [] } } });
+    }
     const kind = { "/api/library/projects/server-off": "serversOff", "/api/library/projects/server": "servers", "/api/library/projects/skill-off": "skillsOff" }[url.pathname];
     if (kind) {
       const b = req.postDataJSON();
@@ -156,6 +164,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           { path: "projects/skill-off", dir: DIR, names: ["novel"], agents: ["claude"] },
           { path: "projects/skill-off", dir: DIR, name: "novel", agents: [] },
         ]);
+        const menuNovel = menu.locator(".pm-item", { hasText: "novel" });
+        const toggleNovel = async () => {
+          await card.locator(".lib-projpick").click();
+          await menuNovel.click();
+          await page.keyboard.press("Escape");
+        };
+        await toggleNovel();
+        await said(page, w.skill);
+        await toggleNovel();
+        await said(page, w.back);
+        assert.equal(await srow("novel").count(), 0, "restoring inheritance in the menu removes the exception row");
+        await toggleNovel();
+        await said(page, w.skill);
+        const global = page.locator(".lib-row.lib-skill", { has: page.locator(".name", { hasText: /^novel/ }) });
+        await global.locator('.lib-ag[data-agent="claude"]').press("Enter");
+        await srow("novel").waitFor({ state: "detached" });
+        assert.deepEqual(await lit(srow("pdf")), ["claude", "codex"]);
+        await card.locator(".lib-projhead").click();
+        await card.locator(".lib-projhead").click();
+        await card.locator(".lib-projpick").click();
+        assert.equal(await menuNovel.getAttribute("aria-checked"), "false");
+        assert.equal(await srow("novel").count(), 0);
         assert.deepEqual(errors, []);
         await ctx.close();
       });

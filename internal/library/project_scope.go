@@ -373,6 +373,23 @@ func (l *Library) syncCodexOff(p *Project, fail func(what string, err error)) {
 // own settings for it from, which it keeps out of git itself.
 const claudeSettingsRel = ".claude/settings.local.json"
 
+// pruneSkillsOff lets a project's off go once the skill isn't on for that
+// agent in the library any more (turned off, or the skill removed): left,
+// it hung on as an empty row and came back when the agent was given the
+// skill again (Morganwan90, #8592). Overrides stays as it is, for
+// syncSkillsOff to take magpie's own skillOverrides entries out of the file.
+func (l *Library) pruneSkillsOff(p *Project) {
+	for name, ids := range p.SkillsOff {
+		s := l.skill(name)
+		ids = slices.DeleteFunc(ids, func(id string) bool { return s == nil || !slices.Contains(s.Agents, id) })
+		if len(ids) == 0 {
+			delete(p.SkillsOff, name)
+		} else {
+			p.SkillsOff[name] = ids
+		}
+	}
+}
+
 // syncSkillsOff keeps skillOverrides.<skill> = "off" in the project's
 // .claude/settings.local.json for each skill the project turns off for
 // Claude Code; one the user set there themselves stays theirs.
