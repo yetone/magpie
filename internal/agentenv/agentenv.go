@@ -174,6 +174,9 @@ var Vars = []string{
 	// cargo's folder, whose bin holds an rtk cargo installed: the Library
 	// finds rtk there and upgrades it with cargo (cargoBins)
 	"CARGO_HOME",
+	// claude-mem's data folder, its claude-mem.db in it, which the Memory
+	// page imports from (internal/claudemem); ~/.claude-mem without it
+	"CLAUDE_MEM_DATA_DIR",
 	// Google Cloud's credentials file and gcloud's folder, which Vertex AI's
 	// tokens are minted from (and Gemini CLI's own, on Vertex AI)
 	"GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG",

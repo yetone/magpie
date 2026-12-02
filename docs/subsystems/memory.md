@@ -396,6 +396,9 @@ off until switched on under Memory → Tidy up every night.
   by it. A stale memory is archived with the model's reason.
 - An inferred candidate left unreviewed for 30 days (`Unreviewed`) is
   archived as well, with no request needed.
+- An import waiting under To review (`memory.Waiting`) isn't shown to the
+  model: an import can be thousands of memories, so it waits for the user.
+  Kept, it is tidied like any other (`TestDreamLeavesImportsWaiting`).
 - Retention (`memory.Prune`, [prune.go](../../internal/memory/prune.go))
   runs on every hourly tick of `Keep`, with distilling and tidying on or
   off. A candidate unchanged for 30 days (`memory.Keep`) is archived; an
@@ -404,7 +407,8 @@ off until switched on under Memory → Tidy up every night.
   holds it doesn't bring it back, and a distilled one's text is dismissed
   so it isn't proposed again. What the user wrote or pinned
   (`memory.Fixed`) is never archived or removed by it
-  (`TestPruneKeepsTheUsersAndTheRecent`). Undo keeps a merged memory
+  (`TestPruneKeepsTheUsersAndTheRecent`), nor is an import waiting under
+  To review (`memory.Waiting`, `TestPruneLeavesImportsWaiting`). Undo keeps a merged memory
   whose member was removed since: it is all that is left of it
   (`TestUntidyKeepsAMergeWhoseMemberWasPruned`).
 - A failed request changes nothing and is kept to show
@@ -591,13 +595,71 @@ over the In use list, unsearched and not narrowed to a scope
   on another computer either. A global suggestion's key is its memories'
   ids, so another project joining it is a new suggestion.
 
+### Import from claude-mem
+
+claude-mem (the Claude Code memory plugin, github.com/thedotmack/claude-mem)
+keeps its memories in one SQLite database, `claude-mem.db`, in its data
+folder: `CLAUDE_MEM_DATA_DIR`, else the one `~/.claude-mem/settings.json`
+names (at its root, or under `env` when `env` holds its keys), else
+`~/.claude-mem` ([internal/claudemem](../../internal/claudemem/claudemem.go),
+`TestDirIsClaudeMems`). The Memory tab imports them (ApocalypseYun, #8642):
+
+- Read only: nothing in claude-mem's folder is written or added. A
+  read-only SQLite connection still makes a WAL database's `-wal` and
+  `-shm`, so with no WAL (claude-mem stopped) it is opened `immutable`;
+  with a WAL and its index (claude-mem running) read-only, through the
+  index as any reader of it; with a WAL and no index (stopped mid-write)
+  the database and WAL are copied to a temp folder and the copy is read.
+  It is read again when that changed while it was read
+  (`TestReadLeavesTheStoreAsItWas`).
+- Columns came in over claude-mem's migrations, so each is read only when
+  its table has it: rows from before v21 hold `text`, later ones `title`,
+  `subtitle`, `narrative` and `facts` (`TestMemoriesOfAnOldStore`,
+  `TestMemoriesOfACurrentStore`). Rows of a session in
+  `deleted_memory_sessions` are left out.
+- Each observation and session summary is one memory, origin imported,
+  To review: its title, then its narrative (else its facts, else its
+  subtitle), cut at `MaxText`; a summary's request, learned, completed
+  and notes. Its kind follows the observation's type: decision, bugfix,
+  feature, change and refactor are episodes (what was decided or done,
+  the tab's "Decision"), the rest facts. Tags are `claude-mem` and the
+  type (`summary` for a summary). It keeps claude-mem's time as created
+  and updated.
+- Its project is the repository of the folder its sessions ran in
+  (`sdk_sessions.cwd`, newest first, `memory.ProjectOf`), else the one
+  project magpie knows by that name, else it holds everywhere with the
+  project's name as a tag. `merged_into_project` wins over `project`.
+- Its id is made from the row (table, project, time) and its text, so the
+  same row imported again is the same memory. `memory.Import` adds only
+  what isn't here: not an id here or deleted (`removed`), not a text
+  already in its scope in any state, not one repeated in the import, not
+  one whose file is broken (`TestImportAddsOnlyWhatIsNew`). It adds 500
+  at a time, each a change of its own, so a search waits for one chunk
+  and not the whole import; one cut off is finished by importing again
+  (`TestImportInChunks`). A change's files are written as one
+  `edit.Batch`, which reaps stale temp files once per folder at the end:
+  reaping after each file listed the folder each time, and 18,000
+  memories took 3m26s on mica, 1m08s after (`TestImportReapsStaleTemps`).
+- A database that can't be read is an error, never "nothing to import";
+  no database is nothing (`TestUnreadableStoreIsAnError`).
+
+| Route | Does |
+| --- | --- |
+| `GET /api/memory/claudemem` | `{found, new, error?}`: how many `Import` would add; `error` when it couldn't be told |
+| `POST /api/memory/claudemem` | imports them; the memory view with `imported` |
+
+The tab's memory card shows a claude-mem row while some aren't here yet
+(or why it couldn't read them). Import says Importing… until it is done,
+then opens To review on what came in (`claudeMemRow`, `TestClaudeMemImportRoutes`,
+`library-memory-claudemem.test.cjs`).
+
 ## Verification
 
 ```sh
-mote-run go test ./internal/memory ./internal/backup ./internal/davsync ./internal/memdistill ./internal/memembed ./internal/library
+mote-run go test ./internal/memory ./internal/backup ./internal/davsync ./internal/memdistill ./internal/memembed ./internal/library ./internal/claudemem ./internal/edit ./internal/steady
 mote-run sh -c 'MAGPIE_EMBED_DIR=$HOME/models/pml go test -run Embedder ./internal/pii/guard'
-mote-run go test -run 'Distill|Dream|MemoryStats' ./internal/gui
+mote-run go test -run 'Distill|Dream|MemoryStats|ClaudeMem' ./internal/gui
 mote-run go test -tags nogui -run 'MemoryMCP|OwnMCP' ./internal/gateway
 mote-run go test ./internal/browsermcp ./internal/cli
-mote-run node --test internal/gui/tests/library-memory.test.cjs internal/gui/tests/library-memory-select.test.cjs internal/gui/tests/library-memory-suggest.test.cjs internal/gui/tests/library-memory-stats.test.cjs
+mote-run node --test internal/gui/tests/library-memory.test.cjs internal/gui/tests/library-memory-select.test.cjs internal/gui/tests/library-memory-suggest.test.cjs internal/gui/tests/library-memory-stats.test.cjs internal/gui/tests/library-memory-claudemem.test.cjs
 ```

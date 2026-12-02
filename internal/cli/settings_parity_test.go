@@ -472,6 +472,8 @@ var notYet = map[string]string{
 	"POST /api/memory/promote":                   L,  // memory.go
 	"POST /api/memory/skill":                     L,  // memory.go
 	"POST /api/memory/decline":                   L,  // memory.go
+	"GET /api/memory/claudemem":                  L,  // memory_claudemem.go
+	"POST /api/memory/claudemem":                 L,  // memory_claudemem.go
 	"POST /api/memory/dream":                     L,  // memory_distill.go
 	"POST /api/memory/dream/run":                 L,  // memory_distill.go
 	"POST /api/memory/dream/undo":                L,  // memory_distill.go

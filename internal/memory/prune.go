@@ -10,7 +10,9 @@ import (
 // so for Keep more is removed. What the user wrote or pinned (Fixed) is
 // never removed, whatever its state, and a removal is recorded (Removed)
 // so a sync from another computer doesn't bring it back. A distilled
-// text removed is dismissed too: it is never proposed again.
+// text removed is dismissed too: it is never proposed again. What was
+// imported in bulk waits for its review as long as the user lets it
+// (Waiting): set aside unseen, thousands would be gone a month later.
 
 // Keep is how long a candidate waits to be reviewed, and how long an
 // archived or superseded memory is kept, before Prune moves it on.
@@ -29,7 +31,7 @@ func Prune() (Pruned, error) {
 		t := now()
 		cut := t.Add(-Keep)
 		f.Memories = slices.DeleteFunc(f.Memories, func(m *Memory) bool {
-			if Fixed(m) || !m.Updated.Before(cut) {
+			if Fixed(m) || Waiting(m) || !m.Updated.Before(cut) {
 				return false
 			}
 			switch m.Status {

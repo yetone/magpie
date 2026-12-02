@@ -140,3 +140,29 @@ func TestDreamsOnceANight(t *testing.T) {
 		}
 	}
 }
+
+// What was imported and not reviewed yet isn't shown to a model: an
+// import can be thousands of memories. Once kept, it is like any other.
+func TestDreamLeavesImportsWaiting(t *testing.T) {
+	sb := newSandbox(t)
+	imp := func(id, text string) *memory.Memory {
+		return &memory.Memory{ID: id, Text: text, Kind: memory.Fact, Scope: memory.Global, Origin: memory.FromImported, Status: memory.Candidate, Created: sb.at}
+	}
+	if n, err := memory.Import([]*memory.Memory{imp("m_cm1", "Ships on Tuesdays"), imp("m_cm2", "Releases go out each Tuesday")}, nil); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+	asked := 0
+	tidy := func(context.Context, string, string, string, string) (string, error) {
+		asked++
+		return `{"merge":[],"stale":[]}`, nil
+	}
+	if _, err := Dream(context.Background(), "a/m", tidy); err != nil || asked != 0 {
+		t.Fatalf("%v, asked %d times", err, asked)
+	}
+	if _, err := memory.SetStatus(memory.Active, "m_cm1", "m_cm2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Dream(context.Background(), "a/m", tidy); err != nil || asked != 1 {
+		t.Fatalf("kept: %v, asked %d times", err, asked)
+	}
+}
