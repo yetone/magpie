@@ -1167,7 +1167,10 @@ function gatewayRoutingBadge(k) {
 
 // A key's masking (y0ngb1n on X): as Settings › Privacy says, always on, or
 // off for a device the user trusts. A request with no key (this
-// computer's own) follows the settings.
+// computer's own) follows the settings. A key that follows them says what
+// they do now (CNSA0422 on X: a bare "Masking" read as off, while the
+// key's requests were masked), styled as not set; "Masking" only while
+// the settings aren't read yet.
 const KEY_REDACT = [
   { v: "", name: "Follow Settings", note: "" },
   { v: "on", name: "On", note: "" },
@@ -1178,7 +1181,9 @@ function gatewayRedactBadge(k) {
   const cur = KEY_REDACT.find((o) => o.v === own) || KEY_REDACT[0];
   const b = el("button", "amodels key-redact" + (own ? " set" : ""));
   b.type = "button";
-  b.textContent = t(own === "on" ? "Masking on" : own === "off" ? "Masking off" : "Masking");
+  const s = prefs || state?.settings;
+  const now = own || (s ? (s.redact || s.redactPersonal || s.redactWords?.length ? "on" : "off") : "");
+  b.textContent = t(now === "on" ? "Masking on" : now === "off" ? "Masking off" : "Masking");
   b.title = t(own === "on" ? "This key's requests are always masked" : own === "off" ? "This key's requests are never masked" : "This key's requests are masked as Settings › Privacy says");
   b.setAttribute("aria-label", t("Masking"));
   b.setAttribute("aria-haspopup", "menu");

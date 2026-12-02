@@ -1524,7 +1524,10 @@ A key's `Redact` (y0ngb1n on X; `access.Key`, set by the `redact-key` action,
 the key row's masking badge or `magpie gateway-key redact <id>
 follow|on|off`; stored as "", "on" or "off") decides whether Settings ›
 Privacy's masking applies to its requests. Unset follows the settings, as a
-request with no key (this computer's own) always does. Off sends the key's
+request with no key (this computer's own) always does, and its badge says
+what they do now, on or off, styled as not set (`gatewayRedactBadge`;
+CNSA0422 on X: a bare "Masking" read as off while the key's requests were
+masked). Off sends the key's
 requests as written, for a device the user trusts; on masks them where the
 settings mask nothing too, with the default rules for secrets and personal
 data (`masking.WithForced`). Every place that masks what goes to a vendor

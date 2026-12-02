@@ -45,7 +45,9 @@ function fixture(lang, theme, events, options = {}) {
     lanURLs: lan ? lanURLs : [], ...lanPublic(), ...(container().container ? { lanContainer: true } : {}),
     ...(container().containerHost ? { lanContainerHost: container().containerHost } : {}),
     ...(lan && options.lazyCat ? { lanLazyCat: options.lazyCat, ...(options.lazyCatBox ? { lanLazyCatBox: true } : {}) } : {}), fx: { rate: 7.2, at: new Date().toISOString() },
-    ...(options.publicURL ? { gateway: "http://127.0.0.1:3999", ...publicURL() } : {}) });
+    ...(options.publicURL ? { gateway: "http://127.0.0.1:3999", ...publicURL() } : {}),
+    // options.settings: more of settings.json, as Settings › Privacy's masking
+    ...(options.settings || {}) });
   const rows = [
     { callerKeyId: "laptop", callerKeyName: "Laptop", in: 100, out: 10, cost: 0.1 },
     { callerKeyId: "server", callerKeyName: "Server", in: 200, out: 20, cost: 0.2 },
@@ -80,7 +82,7 @@ function fixture(lang, theme, events, options = {}) {
         ...(lan ? { lan, lanURLs } : {}), ...container(), ...publicURL() } } : {}) })};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/favicon.ico") return route.fulfill({ status: 204 });
-    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme } });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme, ...(options.settings || {}) } });
     if (url.pathname === "/api/providers") return json({
       providers: [{ id: "relay", name: "Relay", icon: "generic", models: [{ id: "m", name: "Model", on: true }], agents: [] }],
       gateway: { running: true, window: true, mine: true, url: "http://127.0.0.1:3999", lan, lanURLs: lan ? lanURLs : [], ...lanPublic(), ...container(), ...publicURL(), calls: [], groups: [] },
