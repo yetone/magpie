@@ -32,6 +32,7 @@ var skillsCounted = map[string]struct {
 	"pi":             {test: "TestPiSkillRead"},
 	"raft":           {parser: "pi"},
 	"cindy":          {parser: "pi"},
+	"stepcode":       {parser: "pi"},
 	"omp":            {parser: "pi"},
 	"grok":           {test: "TestGrokToolsAndSkills"},
 	"alma":           {test: "TestAlmaSessions"},

@@ -251,6 +251,7 @@ func Found() []string {
 	add("pi", PiDir())
 	add("raft", filepath.Join(SlockDir(), "agents"))
 	add("cindy", cindySessionDirs()...)
+	add("stepcode", filepath.Join(StepCodeDir(), "sessions"), stepcodeSessionDir())
 	add("zcode", zcodeDB())
 	add("dsh", filepath.Join(DshDir(), "sessions"))
 	add("cline", ClineSessionDir())

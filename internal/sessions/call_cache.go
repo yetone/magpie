@@ -315,6 +315,7 @@ var lineCallReaders = map[string]lineCallReader{
 	"pi":           {piCallsBegin, readPiCallLine, piCallsKept}, // #1951
 	"raft":         {piCallsBegin, readPiCallLine, piCallsKept},
 	"cindy":        {piCallsBegin, readPiCallLine, piCallsKept},
+	"stepcode":     {piCallsBegin, readPiCallLine, piCallsKept},
 	"omp":          {piCallsBegin, readPiCallLine, piCallsKept},
 	"grok":         {grokCallsBegin, grokCallLine, grokCallsKept}, // #4423
 	"workbuddy":    {buddyCallsBegin, buddyCallLine, buddyCallsKept},

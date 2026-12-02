@@ -84,6 +84,7 @@ var wslAgents = []struct{ agent, dir string }{
 	{"pi", filepath.Join(".pi", "agent")},
 	{"raft", ".slock"},
 	{"omp", filepath.Join(".omp", "agent")},
+	{"stepcode", filepath.Join(".stepcode", "agent")},
 	{"kimi", ".kimi-code"},
 	{"antigravity", filepath.Join(".gemini", "antigravity")},
 	{"antigravity", filepath.Join(".gemini", "antigravity-insiders")},
@@ -109,6 +110,8 @@ func wslScan(h WSLHome) []file {
 			out = append(out, raftFilesIn(dir)...)
 		case "omp":
 			out = append(out, ompFilesIn(dir)...)
+		case "stepcode":
+			out = append(out, stepcodeFilesIn(dir, "")...)
 		case "kimi":
 			out = append(out, kimiFilesIn(filepath.Join(dir, "sessions"))...)
 		case "antigravity":
