@@ -5476,6 +5476,12 @@ function modelTells(items, label = (x) => x.name || x.id, id = (x) => x.id, key 
   return out;
 }
 
+// rawId: a model's id, said quietly after its name on a chip (#8645:
+// "Kimi K3" is asked for as kimi-k3-max), unless the name says it already
+// but for case and what isn't a letter or digit; it tells models alike
+// apart too, in place of their tell (modelTells)
+const idKey = (v) => v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+function rawId(m) { return m.name && !idKey(m.name).includes(idKey(m.id)) ? m.id : ""; }
 // tellTag: a model's tell (modelTells), quiet and after its name on a chip
 // or a picker's row
 function tellTag(tell) {
@@ -11281,7 +11287,7 @@ function addFormModels(ex) {
       if (shown >= 120 && !f && !showAll && !on) { hidden++; continue; }
       const c = el("button", "mchip pick" + (on ? " on" : ""));
       c.append(el("span", "", m.name || m.id));
-      const tell = tellTag(tells.get(m.id));
+      const tell = tellTag(rawId(m) || tells.get(m.id));
       if (tell) c.append(tell);
       if (m.name) c.title = m.id;
       c.dataset.model = m.id;
@@ -11730,7 +11736,7 @@ function renderModels(p) {
       const c = el("button", "mchip pick" + (on ? " on" : served.has(m.id) ? " auto" : "") + (noAPI(m) || off ? " noapi" : ""));
       c.append(el("span", "", m.name && m.name !== m.id ? m.name : m.id));
       if (off) c.append(el("span", "badge", t("disabled")));
-      const tell = tellTag(tells.get(m.id));
+      const tell = tellTag(rawId(m) || tells.get(m.id));
       if (tell) c.append(tell);
       // which keys list it, when not all do (keysTag, in keyrates.js)
       if (m.keys) import("./keyrates.js").then(() => c.append(keysTag(p, m)), () => {});

@@ -4465,6 +4465,9 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 /* what tells a model from others of the same name (modelTells): quiet,
    after the name, never in the accent of a pick */
 .mchip .mtell { color: var(--muted); font-weight: calc(400 + var(--ui-shift, 0)); font-size: 10.5px; }
+/* a long raw id (#8645) is cut, its chip kept to the line */
+.mchips .mchip { max-width: 100%; }
+.mchip .mtell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mchip.own.on::before { content: "＋"; }
 /* served with none picked: the vendor's list stands in for the picks. Drawn
    apart from a pick (no tick, no accent): a click picks it alone (#681) */

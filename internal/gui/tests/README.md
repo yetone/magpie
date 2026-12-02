@@ -899,6 +899,13 @@ turns it off, the fold stays open through the redraw and opens by itself when
 it is saved on, no click scrolls the page, and the row fits at 900px and
 560px. Every language, Chromium and WebKit.
 
+`model-same-name-tell.test.cjs` checks that models named alike say what
+tells them apart (sunset on Discord) in a model picker and on the Routing
+page, and that a provider editor's chips say the raw model id after a name
+that doesn't say it (#8645: Hy4 is hy4std), which tells the alike apart too,
+none after one that does but for case and spelling, and an id too long for
+a narrow editor cut short inside its chip.
+
 `bare-ids.test.cjs` checks Settings › Network and sharing › "Model ids
 without the provider" (love1sbug on X): off by default, On posts
 `settings/bare-ids` with `on: true` on its own and lights On, Off posts it
