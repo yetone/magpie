@@ -49,10 +49,15 @@ func TestCodexNativeModelsTakeSetWindows(t *testing.T) {
 		req := httptest.NewRequest("GET", CodexPath+"/models", nil)
 		req.Header.Set("Authorization", "Bearer chatgpt-token")
 		New().Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("model list: HTTP %d: %s", rec.Code, rec.Body.String())
+		}
 		var got struct {
 			Models []map[string]any `json:"models"`
 		}
-		json.Unmarshal(rec.Body.Bytes(), &got)
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("model list: %v", err)
+		}
 		out := map[string]map[string]any{}
 		for _, m := range got.Models {
 			s, _ := m["slug"].(string)
@@ -66,6 +71,10 @@ func TestCodexNativeModelsTakeSetWindows(t *testing.T) {
 		return int(c), int(x)
 	}
 
+	// The first request can return a fallback while the backend fetch is
+	// still running. Check the window overrides on the fetched list.
+	list()
+	codexLists.asking.Wait()
 	got, set := list()
 	if c, x := window(got["gpt-6.1-sol"]); c != 600000 || x != 872000 {
 		t.Errorf("gpt-6.1-sol %d/%d, want 600000/872000", c, x)
@@ -111,6 +120,7 @@ func TestCodexNativeModelsTakeSetWindows(t *testing.T) {
 	down = true
 	forgetCodexLists(t) // its list, kept codexListFor, gone too
 	got, _ = list()
+	codexLists.asking.Wait()
 	if c, x := window(got["gpt-6.1-sol"]); c != 272000 || x != 872000 {
 		t.Errorf("cached gpt-6.1-sol %d/%d, want 272000/872000", c, x)
 	}
