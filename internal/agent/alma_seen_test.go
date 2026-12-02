@@ -59,15 +59,15 @@ func TestAlmaProvidersSeenDecodeOnce(t *testing.T) {
 	// the same answer asked for again, past the time one is kept, is not
 	// decoded again either
 	almaReadFor = 0
-	if n := leastAllocs(5, func() {
-		if ps, err := almaProvidersSeen(); err != nil || len(ps) != 1 {
-			t.Fatal(err, ps)
-		}
-	}); n > 400 {
-		t.Errorf("a look at the same answer asked again allocates %v times", n)
+	again, err := almaProvidersSeen()
+	if err != nil || len(again) != 1 {
+		t.Fatal(err, again)
 	}
-	if g := asked(); g < 6 {
-		t.Fatalf("Alma asked %d times with nothing kept", g)
+	if g := asked(); g != 2 {
+		t.Fatalf("Alma asked %d times, want a second HTTP request", g)
+	}
+	if &again[0] != &ps[0] {
+		t.Error("a second request for the same answer did not reuse the decoded providers")
 	}
 	almaReadFor = time.Minute
 	mu.Lock()
