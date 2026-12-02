@@ -302,7 +302,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const { page, errors } = await open(engine, width, t);
       const store = { asked: true, all: true, found: found().map((f) => ({ ...f, on: true })), named: {} }, posts = [];
       await page.route("**/*", serve(lang, store, posts));
-      await page.goto("http://magpie.test/?view=settings&tab=privacy");
+      // Privacy fetches the per-agent switches after selecting the tab.
+      const [reads] = await Promise.all([
+        page.waitForResponse((res) => new URL(res.url()).pathname === "/api/sessions/reads" && res.request().method() === "GET", { timeout: 60000 }),
+        page.goto("http://magpie.test/?view=settings&tab=privacy"),
+      ]);
+      assert.equal(reads.status(), 200);
       const list = page.locator("#sessionReadsList");
       await page.locator("#setPage-privacy .row-head .label", { hasText: w.head }).waitFor();
       const row = (sel) => list.locator(sel);
