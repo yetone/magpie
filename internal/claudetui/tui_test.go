@@ -1255,6 +1255,47 @@ func TestShimGoesThroughOnboarding(t *testing.T) {
 	}
 }
 
+// shimNoPrompt is the helper's verdict on a Claude Code that drew no prompt
+// by its caller's deadline.
+const shimNoPrompt = "claude-tui: Claude Code showed no prompt in the "
+
+// shimCaseNotUp is whether a TestShimEndsAtItsCallersDeadline run ended
+// before Claude Code reached what its case is about, and so says nothing
+// of the case: the case's screen isn't in stderr, or the verdict is "no
+// prompt" in a case that expects another. The screen is dumped after the
+// verdict, so a slow start can draw the case's screen in between: the
+// verdict "no prompt", then the trust question below it (#8417).
+func shimCaseNotUp(stderr, why, screen string) bool {
+	return !strings.HasPrefix(why, "showed no prompt") && strings.Contains(stderr, shimNoPrompt) ||
+		screen != "" && !strings.Contains(stderr, screen)
+}
+
+// The verdict and the screen below it, as a full WSL run had them (#8417):
+// run again, not failed; a case that expects "no prompt" isn't run again
+// for it, and one whose screen has its question is judged.
+func TestShimCaseNotUp(t *testing.T) {
+	wd, _ := os.Getwd()
+	const late = "claude-tui: Claude Code showed no prompt in the 3s its caller waits for it: nothing on its screen (0 bytes read); it runs no command, 8 MiB resident\n" +
+		"claude-tui: screen| Accessing workspace:\nclaude-tui: screen| /private/tmp/magpie-trust-fixture\n" +
+		"claude-tui: screen| Yes, I trust this folder\nclaude-tui: screen| Enter to confirm · Esc to cancel\n"
+	trust := "asked whether to trust " + wd + ", not answered in the"
+	for _, c := range []struct {
+		name, stderr, why, screen string
+		want                      bool
+	}{
+		{"no prompt, the trust question drawn after", late, trust, "trust this folder", true},
+		{"the trust question told", "claude-tui: Claude Code " + trust + " 3s its caller waits for it\nclaude-tui: screen| Yes, I trust this folder\n", trust, "trust this folder", false},
+		{"the trust question not drawn", "claude-tui: Claude Code " + trust + " 3s its caller waits for it\nclaude-tui: screen| Accessing workspace:\n", trust, "trust this folder", true},
+		{"no prompt, as its case expects", shimNoPrompt + "3s its caller waits for it\nclaude-tui: screen| Starting up\n", "showed no prompt in the", "Starting up", false},
+		{"no prompt, no /usage panel expected", shimNoPrompt + "3s its caller waits for it\n", "hadn't drawn /usage's panel in the", "", true},
+		{"no /usage panel told", "claude-tui: Claude Code hadn't drawn /usage's panel in the 3s its caller waits for it\n", "hadn't drawn /usage's panel in the", "", false},
+	} {
+		if got := shimCaseNotUp(c.stderr, c.why, c.screen); got != c.want {
+			t.Errorf("%s: not up = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // A one-off run's caller (a /usage read, a test's "hi") tells the helper
 // when it stops waiting (DeadlineEnv), and the helper ends then on its
 // own, saying what Claude Code hadn't done and what it last drew. Killed
@@ -1304,8 +1345,7 @@ func TestShimEndsAtItsCallersDeadline(t *testing.T) {
 				if err == nil || strings.Contains(out, `"type":"result"`) {
 					t.Fatalf("ended %v, wrote %q", err, out)
 				}
-				notUp := c.screen == "" && strings.Contains(stderr, "claude-tui: Claude Code showed no prompt in the ") ||
-					c.screen != "" && !strings.Contains(stderr, c.screen)
+				notUp := shimCaseNotUp(stderr, c.why, c.screen)
 				if notUp && wait < 12*time.Second {
 					t.Logf("not up in %s, again with %s: %q", wait, 2*wait, stderr)
 					continue
