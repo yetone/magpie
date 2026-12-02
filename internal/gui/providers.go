@@ -1926,7 +1926,9 @@ func providersState() providersJSON {
 	s.CodexApp = provider.CodexAppStale()
 	s.CodexProjects = provider.CodexAppProjectsShort()
 	s.Plugins = pluginSubs()
-	s.Fetching = provider.FetchingNew()
+	// and a plugin's, listed again after a sign-in (#8562): it may wait
+	// its turn longer than FetchNewBehind waits for it
+	s.Fetching = provider.FetchingNew() || provider.PluginListsComing()
 	return s
 }
 

@@ -492,7 +492,13 @@ function renderAgentsLoading() {
 }
 
 let agentArranging = false, agentRenderPending = false;
+// A plugin's account's models on their way after its sign-in
+// (state.fetching): read again until they are in, an open picker with
+// them (#8562). modelsfresh.js, imported only then, does it.
+const stateWhileFetching = () => state?.fetching && import("./modelsfresh.js").then(() => modelsFreshNow(), () => {});
+
 function renderAgents() {
+  stateWhileFetching();
   renderCodexMemories(); // the Codex sheet's row is the same field
   renderCodexSubagentModel(); // and this one
   if (agentArranging) { agentRenderPending = true; return; }
@@ -2700,22 +2706,9 @@ function paintUpdateAll(fresh = false) {
   bar.replaceChildren(...parts);
 }
 
-async function updateAllCLIs() {
-  if (cliAll && cliAll.done < cliAll.n) return;
-  const ups = updatable();
-  if (!ups.length) return;
-  cliAll = { n: ups.length, done: 0, now: ups[0].name, failed: [], changed: [] };
-  for (const a of ups) {
-    cliAll.now = a.name;
-    paintUpdateAll();
-    const err = await updateCLI(a, null, true);
-    if (err) cliAll.failed.push({ name: a.name, msg: err });
-    cliAll.done++;
-  }
-  paintUpdateAll();
-  if (!cliAll.failed.length) status(updatedSay(), "ok");
-  else status(cliAll.failed.map((f) => f.msg).join(" · "), "err", 12000);
-}
+// Update all updates every agent behind in turn (updateAllNow, in
+// agentsupdateall.js, loaded when it is clicked)
+const updateAllCLIs = () => import("./agentsupdateall.js").then(() => updateAllNow(), statusErr);
 
 // how an Update all went, with each agent's versions from and to
 function updatedSay() {
@@ -4894,6 +4887,37 @@ function openPicker(agent, field, anchor, ev, only) {
   const again = pick?.anchor === anchor;
   closePicker();
   if (again) return;
+  const { options, groups, modelPicker, effortPicker } = pickerOptions(agent, field, only);
+  pick = { agent, field, options, groups, anchor, only, cursor: 0, free: !only && !field.menu && field.any !== false, modelPicker, effortPicker, groupFilter: "all" };
+  if (modelPicker) { readSpeeds(); readLoads(); }
+  anchor.classList.add("open");
+  const pop = $("#pop");
+  pop.classList.toggle("model-picker", modelPicker);
+  pop.classList.toggle("effort-picker", effortPicker);
+  // a choice explained in a sentence (Codex's sign-in) shows all of it
+  pop.classList.toggle("explained", field.label === "sign-in");
+  pop.hidden = false;
+  $("#effortControl").hidden = !effortPicker;
+  pop.querySelector(".search").hidden = effortPicker;
+  pop.querySelector(".picker-body").hidden = effortPicker;
+  placePop(anchor, ...pickSize(pick));
+  if (effortPicker) {
+    renderEffortPicker();
+    $("#effortRange").focus();
+    return;
+  }
+  const q = $("#q");
+  q.value = "";
+  q.placeholder = field.placeholder || (modelPicker && extra(field) ? t("{field} — filter, or type any model id…", { field: t(field.label) }) : modelPicker ? t("Filter, or type any model id…") : t("Filter {field}…", { field: t(field.label) }));
+  filter();
+  // On touch screens leave the keyboard closed until the filter is tapped,
+  // so opening a model list leaves room to browse its choices.
+  if (!web || !matchMedia("(pointer: coarse)").matches) q.focus();
+}
+
+// pickerOptions are what a picker of field offers, in its order, with the
+// rows a picker adds of its own (Default, Disconnect from magpie).
+function pickerOptions(agent, field, only) {
   const cur = field.value;
   let options = field.options.filter((o) => !only || only(o));
   // the picker's own choices, routing groups, each provider's, then the
@@ -4965,31 +4989,7 @@ function openPicker(agent, field, anchor, ev, only) {
     options.splice(at < 0 ? options.length : at, 0, { value: "\0disconnect", label: t("Disconnect from magpie"), note: t("put back what {agent} had before magpie", { agent: agent.name }), svg: UNPLUG, reset: true, run: () => askDisconnect(agent) });
   }
   const modelPicker = (["model", "small", "large", MEMORIES, SUB_MODEL, AUTO_MODE, ADVISOR, COMPACT_MODEL, "executor", "planner", ...ROLE_MODELS].includes(field.label) || hermesBot(field)) && !only;
-  pick = { agent, field, options, groups, anchor, cursor: 0, free: !only && !field.menu && field.any !== false, modelPicker, effortPicker, groupFilter: "all" };
-  if (modelPicker) { readSpeeds(); readLoads(); }
-  anchor.classList.add("open");
-  const pop = $("#pop");
-  pop.classList.toggle("model-picker", modelPicker);
-  pop.classList.toggle("effort-picker", effortPicker);
-  // a choice explained in a sentence (Codex's sign-in) shows all of it
-  pop.classList.toggle("explained", field.label === "sign-in");
-  pop.hidden = false;
-  $("#effortControl").hidden = !effortPicker;
-  pop.querySelector(".search").hidden = effortPicker;
-  pop.querySelector(".picker-body").hidden = effortPicker;
-  placePop(anchor, ...pickSize(pick));
-  if (effortPicker) {
-    renderEffortPicker();
-    $("#effortRange").focus();
-    return;
-  }
-  const q = $("#q");
-  q.value = "";
-  q.placeholder = field.placeholder || (modelPicker && extra(field) ? t("{field} — filter, or type any model id…", { field: t(field.label) }) : modelPicker ? t("Filter, or type any model id…") : t("Filter {field}…", { field: t(field.label) }));
-  filter();
-  // On touch screens leave the keyboard closed until the filter is tapped,
-  // so opening a model list leaves room to browse its choices.
-  if (!web || !matchMedia("(pointer: coarse)").matches) q.focus();
+  return { options, groups, modelPicker, effortPicker };
 }
 
 function pickSize(p) {

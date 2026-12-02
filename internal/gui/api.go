@@ -405,6 +405,11 @@ type stateJSON struct {
 	// GatewayHeld: the program that has the gateway's port when this magpie
 	// couldn't listen on it, as far as it could be read (gateway.PortHeld)
 	GatewayHeld *gateway.PortHeld `json:"gatewayHeld,omitempty"`
+	// Fetching: a plugin's account offers the models from before its
+	// sign-in or the plugins changed while they are listed again
+	// (provider.PluginListsComing); the page reads again until they are
+	// in, an open model picker with them (#8562)
+	Fetching bool `json:"fetching,omitempty"`
 	// OptionLists are the fields' option lists, each once, that a field's
 	// List names (shareOptions), as indexes into Options, where each option
 	// is once: with real accounts 13 agents' model pickers offered the same
@@ -3751,6 +3756,7 @@ func state() stateJSON {
 		s.FX = costFX(s.Settings)
 	}
 	s.Unlisted = unlistedModels()
+	s.Fetching = provider.PluginListsComing()
 	s.CLIBehind = cliBehind()
 	s.ConfigBlocked = configBlocked()
 	if served.Load() == nil {

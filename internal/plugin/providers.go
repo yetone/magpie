@@ -680,6 +680,17 @@ func WaitListed(ctx context.Context) {
 	}
 }
 
+// Relisting is whether the plugins are being listed again after a change
+// of them or their sign-ins, and the answer isn't in: what Cached gives
+// meanwhile is the list from before the change. A sign-in just made had
+// its provider offer the models from before it, its defaults, until a
+// page read again once the listing was in (#8562).
+func Relisting() bool {
+	provMu.Lock()
+	defer provMu.Unlock()
+	return provBusy && !provGood
+}
+
 // ProxyFor is the proxy choice (netproxy.With's) of the provider's
 // account at key, or of the provider for key "": set by the providers
 // magpie keeps, which know them.

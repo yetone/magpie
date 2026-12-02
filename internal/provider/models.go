@@ -750,15 +750,20 @@ func fetchNewGo(timeout time.Duration) {
 		run(func() { FetchNew(timeout) })
 		return
 	}
-	due, _ := newDue(All())
-	if len(due) == 0 {
+	ps := All()
+	due, _ := newDue(ps)
+	relist := pluginListDue(ps)
+	if len(due) == 0 && !relist {
 		newFetches.Unlock()
 		fetchingNew.Store(false)
 		return
 	}
 	run(func() {
-		defer newFetches.Unlock()
 		fetchDue(context.Background(), due, timeout)
+		newFetches.Unlock()
+		if relist {
+			waitPluginLists(context.Background(), timeout)
+		}
 	})
 }
 
@@ -786,8 +791,15 @@ func FetchNew(timeout time.Duration) (missing bool) {
 	newRunning.Add(1)
 	defer newRunning.Add(-1)
 	newFetches.Lock()
-	defer newFetches.Unlock()
-	return fetchNewHeld(context.Background(), timeout)
+	missing = fetchNewHeld(context.Background(), timeout)
+	newFetches.Unlock()
+	// the plugins' listing, one every caller shares, is waited for
+	// outside the lock: a page's read after a sign-in isn't held behind
+	// start-up's wait, nor start-up's fetches behind the page's
+	if pluginListDue(All()) && !waitPluginLists(context.Background(), timeout) {
+		missing = true
+	}
+	return missing
 }
 
 // fetchNewHeld is FetchNew with newFetches held.
@@ -803,6 +815,42 @@ func fetchNewHeld(ctx context.Context, timeout time.Duration) (missing bool) {
 		}
 	}
 	return missing
+}
+
+// pluginListDue is whether a plugin's account offers the models listed
+// before the plugins or their sign-ins last changed: a sign-in just made
+// is listed with its vendor's models only once the plugins answer again,
+// and its provider offered the plugin's defaults until then (#8562).
+// plugin-providers.json being there (Listed) says nothing of it.
+func pluginListDue(ps []Provider) bool {
+	if plugin.Answered() {
+		return false
+	}
+	for _, p := range ps {
+		if p.IsPlugin() && !p.Off {
+			return true
+		}
+	}
+	return false
+}
+
+// waitPluginLists waits, up to timeout, for the plugins' listing under
+// way (or the one it begins), the one every caller shares, and says
+// whether the list kept is their answer now.
+func waitPluginLists(ctx context.Context, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	plugin.WaitListed(ctx)
+	return plugin.Answered()
+}
+
+// PluginListsComing is whether a plugin's account offers the models
+// listed before its sign-in or the plugins changed, while the plugins are
+// asked again: a page reads again until they are in (#8562).
+func PluginListsComing() bool {
+	// first: All may ask Cached, which begins the listing when none is
+	// under way
+	return pluginListDue(All()) && plugin.Relisting()
 }
 
 // newFetch is a provider FetchNew asks for its list, and whether for its
