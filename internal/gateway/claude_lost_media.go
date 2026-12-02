@@ -45,6 +45,9 @@ func messageParts(msgs []Message) [][]wordPart {
 			media := 0
 			switch p.Kind {
 			case Text:
+				if m.Role == "user" && contextNudge(p.Text) {
+					continue
+				}
 				s = withoutContextTag(p.Text)
 			case ToolCall:
 				n++
@@ -99,6 +102,35 @@ func withoutContextTag(s string) string {
 		return s[loc[1]:]
 	}
 	return s
+}
+
+// The lines bili ends each of its nudges with, as it writes them
+// (MARKER_INTEGRITY_NOTE and MARKER_SILENCE_CLAUSE, 0.1.218): every nudge
+// goes out through withMarkerIntegrityNote, the second only with its
+// visibility markers on, its default.
+const (
+	biliIntegrityNote = "\n\n[ACP marker integrity: lines shaped like '📦 [ACP] Compressed …' or '❌ [ACP] … FAILED' are CONFIRMATION MARKERS emitted by the bili proxy itself, right after it executes a compress/decompress/search_context/acp_status call. They are not something you write. NEVER emit such a line as your own text — writing one fakes a state change that did not happen, and the proxy strips it. To compress, call the compress tool. To verify a compression landed, call acp_status and confirm the block count increased — a confirmation line you wrote yourself proves nothing."
+	biliSilenceClause = " Execute these calls silently: no announcement or preamble before the call, and no completion summary, status line, or marker-style line after it — when the tool returns, continue the task directly as if the call had not happened.]"
+)
+
+// contextNudge says a user's text is a nudge bili added to the request
+// for this turn alone (Xia5ai on X): its hint to call compress, a few
+// thousand tokens put in as a user message of its own after the turn's
+// last (insertBeforeTrailingSystemRun), or a part of it on Gemini's
+// wire. bili never keeps it in the conversation: the next request is
+// without it, whether the model compressed or not. The run that was told
+// it kept it in the conversation it heard, so the next turn's, or the
+// results of the calls the model made instead, were none the run had:
+// "earlier messages changed", a new Claude Code told everything again,
+// and the cache read fell from 99% to under 20%. hashMessages leaves it
+// out on both sides. The run's agent has seen the hint once, which is
+// what bili sent it for; the conversation is the same one either way.
+// It is told by the end bili gives every nudge, the same test bili's
+// isNudgeEchoText takes its own nudges out of a conversation by; a user's
+// text that quotes the lines before words of its own is not one.
+func contextNudge(s string) bool {
+	t := strings.TrimSuffix(strings.TrimSpace(s), biliSilenceClause)
+	return len(t) > len(biliIntegrityNote) && strings.HasSuffix(t, biliIntegrityNote)
 }
 
 // heardPart is a wordPart as a run keeps it: the hash and length of its
