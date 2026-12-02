@@ -24,6 +24,8 @@ const { watchSettingsReads, settingsDrawn, wheelTo } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const fetched = new Date(Date.now() - 3600e3).toISOString();
+const saveResponseTimeout = 60000;
+const busyLoadResponseDelay = Math.max(0, Number(process.env.BUSY_LOAD_RESPONSE_DELAY_MS) || 0);
 const inhouse = {
   id: "inhouse", name: "In-house", icon: "generic", host: "llm.example.com", chat: "https://llm.example.com/v1", responses: "", anthropic: "", catalog: "",
   models: [
@@ -66,6 +68,7 @@ function server(lang, posted, over = {}) {
       const body = req.postDataJSON();
       posted.push(["busy-load", body]);
       cur = { ...cur, busyLoad: body.at };
+      if (busyLoadResponseDelay) await new Promise((resolve) => setTimeout(resolve, busyLoadResponseDelay));
       return json(cur);
     }
     if (url.pathname === "/api/settings") {
@@ -197,6 +200,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await settingsDrawn(page);
         const row = page.locator("#busyLoadRow"), sub = row.locator(".sub"), field = row.locator("input.busy-load-at");
         const custom = row.locator(".opt", { hasText: w.custom }), apply = row.locator("#busyLoadSegs .val button").first();
+        // waitForResponse inherits page.setDefaultTimeout's 5s too. Give
+        // this response wait the navigation budget, then let the picked
+        // choice keep its ordinary DOM timeout after the save resolves
+        const saved = (at) => page.waitForResponse((response) => {
+          const req = response.request(), url = new URL(req.url());
+          return url.pathname === "/api/settings/busy-load" && req.postDataJSON()?.at === at;
+        }, { timeout: saveResponseTimeout });
         // a press on what is in sight moves the page no more than the row
         // grew or shrank by (its sub says more while the field is open):
         // wheeled to first, so Playwright's own scrolling isn't counted
@@ -237,7 +247,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(posted, []);
         await still("Custom…", custom, () => custom.click(), () => field.waitFor());
         await field.fill("150");
-        await still("Apply", apply, () => apply.click(), () => row.locator(".opt.on", { hasText: w.over(150) }).waitFor());
+        await still("Apply", apply, async () => {
+          const response = saved(150);
+          await apply.click();
+          await response;
+        }, () => row.locator(".opt.on", { hasText: w.over(150) }).waitFor());
         assert.deepEqual(posted, [["busy-load", { at: 150 }]]);
         assert.deepEqual((await row.locator(".opt").allTextContents()).map((s) => s.trim()), [w.off, w.over(50), w.over(70), w.over(80), w.over(90), w.over(150), w.custom]);
         assert((await sub.textContent()).includes(w.sub), "the sub is back");
@@ -247,7 +261,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await still("Custom…", custom, () => custom.click(), () => field.waitFor());
         assert.equal(await field.inputValue(), "150");
         await field.fill("2000");
+        const response = saved(2000);
         await field.press("Enter");
+        await response;
         await row.locator(".opt.on", { hasText: w.over(2000) }).waitFor();
         assert.deepEqual(posted, [["busy-load", { at: 150 }], ["busy-load", { at: 2000 }]]);
         assert.deepEqual(errors, []);
