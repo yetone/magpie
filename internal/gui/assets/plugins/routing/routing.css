@@ -203,6 +203,11 @@
    to head them, as a group in the group heads its models */
 .rt-accts li.rt-fold { grid-template-columns: 10px minmax(0, max-content) minmax(min(14em, 40%), 1fr) auto; cursor: pointer; user-select: none; }
 .rt-accts li.rt-fold em { white-space: normal; text-align: right; }
+/* its bar runs from its name to the row's end, as its accounts' do. It
+   stopped short of the chevron, and held to the name's column
+   (.max560 .bar) it ended 202px short beside what the fold says, which
+   read as a thinner bar (chen on Discord) */
+.rt-accts li.rt-fold > .bar { grid-column: 2 / -1; }
 .rt-accts li.rt-fold .chev { display: inline-flex; color: var(--muted); transition: transform .2s; }
 .rt-accts li.rt-fold:hover .chev { color: var(--fg); }
 .rt-accts li.rt-fold.open { background: var(--card-2); }

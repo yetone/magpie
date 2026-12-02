@@ -354,7 +354,14 @@ into one `.rt-keys` row each with their summed tally.
 
 A folded fold of accounts, live, also says what they have left together,
 first in its line, with a bar under it like an account row's (`foldQuota`,
-chen2652 on Discord): the Usage page's readings of its accounts (`cardOf`)
+chen2652 on Discord), as tall as theirs and as long: from where its name
+starts to the row's end, lit by routing or not. It stopped short of the
+chevron's column, and in a list 460 to 560px wide `.max560` held it to
+the name's column, 202px short of the end beside the fold's long figure
+in a 960px window, which read as a thinner bar beside the longer words a
+lit fold has, naming the account that answered (chen on Discord, v0.1.5332;
+`routing-fold-bar-size.test.cjs`). It is the Usage page's readings of its
+accounts (`cardOf`)
 put together by quotaall.js's `mergeQuotas`, the same as the Usage page's
 "All N accounts" strip. The figure and the bar are the plan's window
 (`planWindow`): of the windows that say a share and stop the accounts, as
