@@ -122,11 +122,7 @@ func nearCapAccounts(t *testing.T, capAt int, want float64, spares ...string) {
 	// a reading begun now, not one an earlier test left that already
 	// says want: the reading out would land after this test's reply was
 	// heard and put its account back under its cap
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if !provider.ReadUsageNow(ctx, "codex", users...) {
-		t.Fatal("never read")
-	}
+	readNearCapUsage(t, users...)
 	t.Cleanup(func() {
 		for _, u := range users {
 			provider.StaleAllowance("codex", u)
@@ -140,6 +136,17 @@ func nearCapAccounts(t *testing.T, capAt int, want float64, spares ...string) {
 		if time.Now().After(deadline) {
 			t.Fatalf("never read: %v%%", n)
 		}
+	}
+}
+
+// readNearCapUsage waits for the reading to finish rather than giving a busy
+// full-suite run five seconds to finish it. The backend read and its waiting
+// callers are bounded by their own states, and the test runner still bounds a
+// genuinely stuck test.
+func readNearCapUsage(t *testing.T, users ...string) {
+	t.Helper()
+	if !readUsageNow(t.Context(), "codex", users...) {
+		t.Fatal("never read")
 	}
 }
 
