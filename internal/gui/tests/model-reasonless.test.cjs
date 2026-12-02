@@ -73,11 +73,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: await tr("Model settings"), exact: true }).click();
         const row = (id) => page.locator(".mname", { has: page.locator("code", { hasText: id }) });
-        const boxes = (id) => row(id).locator(".mlevels input[type=checkbox]");
-        const hint = (id) => row(id).locator(".mlevels .mnone");
+        const offered = (id) => row(id).locator(":scope > .mlevels");
+        const boxes = (id) => offered(id).locator("input[type=checkbox]");
+        const hint = (id) => offered(id).locator(".mnone");
         const ticked = (id) => boxes(id).evaluateAll((bs) => bs.map((b) => b.checked));
         const none = await tr("No reasoning field sent");
-        assert.equal(await row("model-1").locator(".mlevels").getAttribute("title"), await tr(keys[1]));
+        assert.equal(await offered("model-1").getAttribute("title"), await tr(keys[1]));
 
         // model-1: both unticked, no error, the hint shows
         assert.deepEqual(await ticked("model-1"), [true, true]);
@@ -102,7 +103,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // model-3, levels not known: none ticked is as it was, no hint
         assert(!(await hint("model-3").isVisible()));
 
-        const rect = await row("model-1").locator(".mlevels").boundingBox();
+        const rect = await offered("model-1").boundingBox();
         assert(rect.x >= 0 && rect.x + rect.width <= width, `levels in the window: ${JSON.stringify(rect)}`);
         assert.deepEqual(posts, [], "nothing is sent before the Save");
         await page.getByRole("button", { name: await tr("Save"), exact: true }).click();
