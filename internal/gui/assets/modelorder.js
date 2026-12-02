@@ -16,8 +16,8 @@
 // editor waits for, and app.js when it draws a provider's models without
 // it (they show in the vendor's order for that moment), and an agent's
 // model list as it opens (makerGroups); it weighs nothing on the core.
-// It also holds a model's API menu (modelAPIPick), opened from a chip's
-// right-click.
+// It also holds a model chip's right-click items (modelActs): its API
+// menu (modelAPIPick) and its proxy (modelProxyPick), with its tag.
 
 // the makers, in the order their groups go, by the logo the server names
 const MAKERS = {
@@ -157,4 +157,64 @@ window.agentGroups = function (models, maker, ordered) {
   if (!ordered) for (const g of groups) if (g.name !== ROUTING_GROUPS) newestFirst(g.models);
   if (maker) groups.push(...makerGroups(models.filter((m) => !own(m)), ordered));
   return groups;
+};
+
+// modelActs: a model chip's right-click items after Copy model ID, which
+// the editor's menu takes from here as it opens (it weighs nothing on the
+// core): the API it is asked on, its image input, its kind, and its proxy.
+window.modelActs = function (c, p, id, { apis, apiNow, draw, setImages }) {
+  const acts = [], decides = decidesModel(p, id), m = p.models.find((x) => x.id === id) || {};
+  if (apis.length && (!decides || apiNow(id) === "decide")) {
+    const now = apiNow(id);
+    acts.push({ name: now ? t("Asked on {api}…", { api: apiLabel(now) }) : t("Asked on: Auto…"), icon: "M2.5 5h11M2.5 11h11M10.5 2.5 13.5 5l-3 2.5M5.5 8.5 2.5 11l3 2.5", tip: t("Pick the API this model is asked on"), run: () => modelAPIPick(c, p, id, apis, apiNow, draw) });
+  }
+  if (!decides) {
+    const x = draft.modelPrefs?.[id];
+    const on = x?.ownImages ? !!m.ownImages : x?.images ?? !!m.images;
+    acts.push({ name: on ? "Turn off image input" : "Turn on image input", icon: "M2.5 3.5h11v9h-11zM2.5 10.5l3-3 2.5 2.5 2-2 3 3", tip: t("Whether agents are told {id} can see images", { id }), run: () => setImages(id, m, !on) });
+  }
+  if (p.marksKinds && !decides) acts.push(kindAct(c, p, id, draw));
+  const now = modelProxyNow(p, id);
+  acts.push({ name: t("Proxy: {proxy}", { proxy: now ? modelProxyName(now) : t("Provider's proxy") }) + "…", icon: "M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM1.5 8h13M8 1.5c-2 2-2 11 0 13M8 1.5c2 2 2 11 0 13", tip: t("Where this model's requests go out, whatever the provider's other models do"), run: () => modelProxyPick(c, p, id, draw) });
+  return acts;
+};
+
+// modelProxyPick: the way one model's requests go out (rigentei on X: a
+// vendor's model only some regions are served), over its provider's:
+// the provider's, direct, the proxy in Settings, or a saved proxy; staged
+// as Model settings stages it.
+function modelProxyPick(c, p, id, draw) {
+  const m = p.models.find((x) => x.id === id) || {}, now = modelProxyNow(p, id);
+  // what the provider's is, unless its keys or accounts have their own
+  const opts = [{ v: "", name: "Provider's proxy", note: Object.keys(p.accountProxies || {}).length ? "" : proxyName(p.proxy || "") },
+    { v: "direct", name: "Direct", note: "Through no proxy" },
+    { v: "global", name: "Global proxy", note: "Follows the proxy in Settings" },
+    ...savedProxyList().map((x) => ({ v: "@" + x.id, name: x.name, literalName: true, note: "" }))];
+  if (now && !opts.some((o) => o.v === now)) opts.push({ v: now, name: modelProxyName(now), literalName: true, note: "" });
+  openProtoMenu(c, opts, now, (v) => {
+    if (v === now) return;
+    const prefs = draft.modelPrefs = draft.modelPrefs || {}, x = prefs[id] = prefs[id] || {};
+    if (v === (m.proxy || "")) delete x.proxy; else x.proxy = v;
+    if (!Object.keys(x).length) delete prefs[id];
+    draw();
+    draft.onModelPrefs?.();
+    status(t("{model} goes through {proxy} once saved", { model: id, proxy: v ? modelProxyName(v) : t("Provider's proxy") }), "ok");
+  }, "Proxy", "model-proxy-menu");
+}
+
+// the model's proxy, staged or saved: "" for the provider's
+function modelProxyNow(p, id) {
+  return draft.modelPrefs?.[id]?.proxy ?? p.models.find((x) => x.id === id)?.proxy ?? "";
+}
+function modelProxyName(v) {
+  return v === "global" ? t("Global proxy") : proxyName(v);
+}
+
+// modelProxyTag: a model chip's tag while it has a proxy of its own
+window.modelProxyTag = function (c, p, id) {
+  const v = modelProxyNow(p, id);
+  if (!v) return;
+  const tag = el("span", "badge mapi-tag mproxy-tag", modelProxyName(v));
+  tag.title = t("Proxy: {proxy}", { proxy: modelProxyName(v) }) + "\n" + t("Right-click to change");
+  c.append(tag);
 };

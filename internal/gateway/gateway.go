@@ -6772,8 +6772,9 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		return writePrevNotFound(w, id)
 	}
 	// every request to the provider goes through its own proxy, if it has
-	// one (#237)
-	r = r.WithContext(p.Via(r.Context()))
+	// one (#237), or the model's own (rigentei on X): Via reads the model
+	// off the ctx, so it is said first
+	r = r.WithContext(p.Via(provider.WithModel(r.Context(), p.ID, model)))
 	// the reply says who answered it (#822)
 	noteMember(w, r, p, model)
 	// A Claude Code subscription must run through the genuine binary. Direct
@@ -6801,7 +6802,8 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 		msg := nameOnce(p, err.Error())
 		return writeError(w, from, 502, msg), msg
 	} else if m != model {
-		r, model = r.WithContext(ctx), m
+		// the model Auto picked, through its own proxy if it has one
+		r, model = r.WithContext(p.Via(provider.WithModel(ctx, p.ID, m))), m
 		noteMember(w, r, p, model)
 	}
 	// a backend that only streams gets a non-streaming request translated

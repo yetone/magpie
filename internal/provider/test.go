@@ -1114,6 +1114,9 @@ func (p Provider) v1Missable(proto Protocol) string {
 
 func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body []byte, model string, wait time.Duration) (r Result) {
 	ctx = WithModel(ctx, p.ID, model) // the model's own headers, as its requests carry
+	if ModelProxy(p.ID, model) != "" {
+		ctx = p.Via(ctx) // and its own proxy (modelproxy.go)
+	}
 	r = Result{Protocol: proto, Model: model}
 	if model == "" {
 		r.Error = "no model to try: expose one, or refresh the model list"

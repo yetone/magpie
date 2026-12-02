@@ -1295,12 +1295,16 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.record(call)
 	if remote {
-		obj, _ := asOurs(b, p, remoteVideoID(p, theirs, start))
+		ours := remoteVideoID(p, theirs, start)
+		keepVideoModel(ours, model)
+		obj, _ := asOurs(b, p, ours)
 		writeJSON(w, 200, obj)
 		return
 	}
 	if custom {
-		obj, _ := asOurs(b, p, customVideoID(p, theirs, start))
+		ours := customVideoID(p, theirs, start)
+		keepVideoModel(ours, model)
+		obj, _ := asOurs(b, p, ours)
 		if _, ok := obj["model"]; !ok {
 			obj["model"] = p.ID + "/" + model
 		}
@@ -1311,6 +1315,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	if onKey {
 		id = strings.TrimSuffix(id, "."+signer(p)) + "." + keyMark(p)
 	}
+	keepVideoModel(id, model)
 	writeJSON(w, 200, videoObject(id, p.ID+"/"+model, start, videoState{}, f))
 }
 
@@ -1572,6 +1577,8 @@ func (s *Server) videosGet(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := drawWithin(r.Context(), videoTimeout)
 	defer cancel()
+	// asked after through the proxy its model's start went through
+	ctx = provider.WithModel(ctx, p.ID, videoModelOf(id))
 	var heard heardHeaders
 	var said time.Duration
 	ctx = withWaitSink(withReplySink(ctx, p.ID, heard.put), &said)
@@ -1633,6 +1640,8 @@ func (s *Server) videosContent(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := drawWithin(r.Context(), videoTimeout)
 	defer cancel()
+	// its bytes fetched through the proxy its model's start went through
+	ctx = provider.WithModel(ctx, p.ID, videoModelOf(id))
 	var heard heardHeaders
 	ctx = withReplySink(ctx, p.ID, heard.put)
 	if filmsOpenAI(p) {
@@ -1679,7 +1688,7 @@ func (s *Server) videosContent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, provider.Chat, 502, p.Name+" made the video but gave no URL for it")
 		return
 	}
-	req, err := http.NewRequestWithContext(p.Via(ctx), http.MethodGet, st.Video.URL, nil)
+	req, err := http.NewRequestWithContext(p.Via(provider.WithModel(ctx, p.ID, cmp.Or(videoModelOf(id), st.Model))), http.MethodGet, st.Video.URL, nil)
 	if err != nil {
 		writeError(w, provider.Chat, 502, err.Error())
 		return

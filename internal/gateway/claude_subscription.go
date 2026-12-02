@@ -7656,7 +7656,8 @@ func (s *Server) serveClaudeSubscription(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	start := func(ctx context.Context, req *Request) (*subscriptionRun, <-chan Event, error) {
-		ctx = p.Via(ctx) // the account's own proxy, its CLI run's too
+		// the account's own proxy, its CLI run's too, or the model's own
+		ctx = p.Via(provider.WithModel(ctx, p.ID, model))
 		if run, events := s.subscription.resume(req, owner); run != nil {
 			return run, events, nil
 		}

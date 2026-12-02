@@ -1473,6 +1473,13 @@ type Settings struct {
 	// (weir2009 on X). Absent is OpenRouter's own choice
 	// (provider.SetModelUpstream).
 	ModelUpstreams map[string]string `json:"modelUpstreams,omitempty"`
+	// ModelProxies is the way out the user picked for one model, by
+	// "<provider id>/<model id>": "direct", "global" (the proxy above), a
+	// saved proxy ("@id") or an address, over the provider's own for that
+	// model's requests alone (rigentei on X: a vendor serving some models
+	// only in some regions). Absent is the provider's
+	// (provider.SetModelProxy).
+	ModelProxies map[string]string `json:"modelProxies,omitempty"`
 	// The main window's size as it last settled, width and height, so it
 	// opens at it again after a restart: the size it is restored to, kept as
 	// it was while it is maximised, and a side fitted to a smaller screen
