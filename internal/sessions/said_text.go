@@ -68,6 +68,9 @@ func SaidText(found SaidFound, needle string, how TextHow) string {
 		b.WriteString(ss.Last.Local().Format("2006-01-02 15:04"))
 		fmt.Fprintf(&b, "\n   %s: %s[%s]%s\n", h.Hit.Role, strings.TrimLeft(snipTail(flat(h.Hit.Before), 200), " "), flat(h.Hit.Match), strings.TrimRight(snipHead(flat(h.Hit.After), 300), " "))
 	}
+	if len(found.LeftOut) > 0 {
+		fmt.Fprintf(&b, "\nLeft out: %s, the session this search was run from.", strings.Join(found.LeftOut, ", "))
+	}
 	if found.Cut {
 		fmt.Fprintf(&b, "\nThere may be more: %s, or more words.", how.More)
 	}

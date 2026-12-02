@@ -64,6 +64,9 @@ type SaidFound struct {
 	Total   int       `json:"total"`
 	Cut     bool      `json:"cut,omitempty"`
 	Listing bool      `json:"listing,omitempty"`
+	// LeftOut are the sessions that ran the search (SearchSaidSince's
+	// not) and say it too, as agent:id
+	LeftOut []string `json:"left_out,omitempty"`
 }
 
 // ErrNoWords: a search with no letter or digit to look for.
@@ -122,9 +125,11 @@ func SearchSaid(ctx context.Context, needle, agent string, limit int) (SaidFound
 }
 
 // SearchSaidSince is SearchSaid of the sessions last used at since or
-// after (`magpie sessions search --days`).
-func SearchSaidSince(ctx context.Context, needle, agent string, since time.Time, limit int) (SaidFound, error) {
-	return saidIdx.searchSince(ctx, needle, agent, since, limit)
+// after (`magpie sessions search --days`), leaving out the sessions it
+// is run from (not, CallersOf): those that say needle are named in
+// LeftOut instead.
+func SearchSaidSince(ctx context.Context, needle, agent string, since time.Time, limit int, not ...Caller) (SaidFound, error) {
+	return saidIdx.searchSince(ctx, needle, agent, since, limit, not...)
 }
 
 // SaidReady brings the index up to date as a search does, but waits for
@@ -588,7 +593,7 @@ func (x *saidIndex) search(ctx context.Context, needle, agent string, limit int)
 	return x.searchSince(ctx, needle, agent, time.Time{}, limit)
 }
 
-func (x *saidIndex) searchSince(ctx context.Context, needle, agent string, since time.Time, limit int) (SaidFound, error) {
+func (x *saidIndex) searchSince(ctx context.Context, needle, agent string, since time.Time, limit int, not ...Caller) (SaidFound, error) {
 	out := SaidFound{Hits: []SaidHit{}}
 	terms := saidTerms(needle)
 	if len(terms) == 0 {
@@ -607,10 +612,16 @@ func (x *saidIndex) searchSince(ctx context.Context, needle, agent string, since
 		return out, err
 	}
 	x.mu.Lock()
-	var found []saidSession
+	var found, self []saidSession
 	for k := range keys {
 		if ss, ok := x.sessions[k]; ok && (agent == "" || ss.s.Agent == agent) && !ss.s.Last.Before(since) && Reads(ss.s.Agent) {
-			found = append(found, ss)
+			// left out before the reads, so that limit counts other
+			// sessions only
+			if calledFrom(ss.s, not) {
+				self = append(self, ss)
+			} else {
+				found = append(found, ss)
+			}
 		}
 	}
 	out.Indexed, out.Total, out.Listing = x.indexed, x.total, !x.listed
@@ -621,6 +632,11 @@ func (x *saidIndex) searchSince(ctx context.Context, needle, agent string, since
 		}
 		return found[i].s.ID < found[j].s.ID
 	})
+	for _, ss := range self {
+		if _, ok, err := SearchSession(ctx, ss.s, needle); err == nil && ok {
+			out.LeftOut = append(out.LeftOut, SessionRef(ss.s))
+		}
+	}
 	until := time.Now().Add(saidReadMost)
 	for _, ss := range found {
 		if len(out.Hits) == limit || time.Now().After(until) {
