@@ -428,11 +428,15 @@ func armStaleSweep() {
 }
 
 // staleArmLocked arms the sweep d from now, unless one is armed sooner.
-// staleFor is held.
+// staleFor is held. A next already past is armed over: a sweep armed
+// inside a test's synctest bubble is on the bubble's clock (from
+// 2000-01-01) and never runs once the bubble ends, and its next, always
+// before now outside it, would keep every later arm from arming.
 func staleArmLocked(d time.Duration) {
 	d = max(d, 10*time.Millisecond)
-	at := time.Now().Add(d)
-	if !staleFor.next.IsZero() && !at.Before(staleFor.next) {
+	now := time.Now()
+	at := now.Add(d)
+	if !staleFor.next.IsZero() && staleFor.next.After(now) && !at.Before(staleFor.next) {
 		return
 	}
 	staleFor.next = at
