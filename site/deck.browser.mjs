@@ -537,6 +537,101 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     }
     await ctx.close();
   }
+
+  // A quick flick up deals the card in the hand: it flies off, the camera
+  // goes after it and holds it face on, large, the bar out of the way. A
+  // touch brings camera and card back. A slow drag only turns it; with
+  // reduced motion a flick only turns it too.
+  for (const [width, motion] of [[1280, "no-preference"], [390, "no-preference"], [1280, "reduce"]]) {
+    const name = `${ename}-${width}-deal${motion === "reduce" ? "-still" : ""}`, H = width > 600 ? 820 : 844;
+    runs++;
+    const ctx = await browser.newContext({ viewport: { width, height: H }, locale: "en", deviceScaleFactor: 2, reducedMotion: motion });
+    await fakePictures(ctx);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    try {
+      await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+      await settle(page);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => { const d = window.__deck; return d.big.has(d.state.held) && d.big.get(d.state.held).w >= 640; }, null, { timeout: 8000 });
+      const still = () => page.waitForFunction(() => window.__deck.state.hand < 2e-4, null, { timeout: 30000, polling: 100 });
+      await settle(page);
+      await still();
+      const held = await page.evaluate(() => window.__deck.state.held);
+      const view = () => page.evaluate(() => {
+        const d = window.__deck, i = d.state.held, c = d.camera;
+        let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          const v = d.P[i].clone().set((x * d.CW) / 2, (y * d.CH) / 2, 0).multiplyScalar(d.S[i]).applyQuaternion(d.Q[i]).add(d.P[i]).project(c);
+          x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+        }
+        const n = d.P[i].clone().set(0, 0, 1).applyQuaternion(d.Q[i]), to = c.position.clone().sub(d.P[i]).normalize();
+        return { w: (x1 - x0) / 2, h: (y1 - y0) / 2, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, face: n.dot(to), fov: c.fov, cam: c.position.toArray() };
+      });
+      const before = await view();
+      const cx = width / 2, cy = H / 2;
+      // slow, up the card: a turn
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      for (let k = 1; k <= 12; k++) { await page.mouse.move(cx, cy - k * 8); await page.waitForTimeout(30); }
+      await page.mouse.up();
+      assert.equal(await page.evaluate(() => window.__deck.state.deal), null, "a slow drag dealt the card");
+      await still();
+      // quick, short, up: a deal
+      await page.mouse.move(cx, cy + 80);
+      await page.mouse.down();
+      for (let k = 1; k <= 4; k++) await page.mouse.move(cx + k * 8, cy + 80 - k * 45);
+      await page.mouse.up();
+      if (motion === "reduce") {
+        await page.waitForTimeout(300);
+        assert.equal(await page.evaluate(() => window.__deck.state.deal), null, "dealt with reduced motion");
+        console.log(`ok ${name}`);
+        await ctx.close();
+        continue;
+      }
+      await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 });
+      const at = (t) => page.waitForFunction((t) => { const d = window.__deck; return d.state.deal && d.state.t - d.state.deal.t0 > t; }, t, { timeout: 8000, polling: "raf" });
+      // on its way out it leaves the frame
+      await at(0.5);
+      const fly = await view();
+      if (shots) await page.screenshot({ path: `${shots}/${name}-0.5.png` });
+      assert.ok(Math.abs(fly.cx) > 0.8 || Math.abs(fly.cy) > 0.8, `on its way the card is still in the middle: ${JSON.stringify(fly)}`);
+      await at(1.2);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-1.2.png` });
+      await at(3);
+      const shot = await view();
+      if (shots) await page.screenshot({ path: `${shots}/${name}-3.png` });
+      // the shot: large, in the middle, face on, larger than in the hand
+      assert.ok(shot.w > 0.6 && shot.w < 0.95 && shot.h < 0.95, `the card isn't large in the shot: ${JSON.stringify(shot)}`);
+      // larger by area: on a tall screen the shot turns it on its side, so
+      // it is as wide as in the hand and much taller
+      assert.ok(shot.w * shot.h > before.w * before.h * 1.1, `the card is no larger than in the hand: ${JSON.stringify([shot, before])}`);
+      assert.ok(Math.abs(shot.cx) < 0.15 && Math.abs(shot.cy) < 0.2, `the card isn't in the middle of the shot: ${JSON.stringify(shot)}`);
+      assert.ok(shot.face > 0.9, `the card doesn't face the camera: ${shot.face}`);
+      assert.ok(shot.fov < before.fov - 1, `the camera didn't narrow: ${shot.fov}`);
+      assert.equal(await page.$eval(".dk-bar", (b) => getComputedStyle(b).visibility), "hidden");
+      assert.equal(await page.$eval(".dk-acts", (b) => getComputedStyle(b).visibility), "hidden", "the card's buttons are over the shot");
+      // a touch: both come back, the card still in the hand, not turned over
+      await page.mouse.click(cx, cy);
+      await page.waitForFunction(() => window.__deck.state.deal === null, null, { timeout: 2000 });
+      await settle(page);
+      await still();
+      const after = await view();
+      assert.equal(await page.evaluate(() => window.__deck.state.held), held, "the touch put the card down");
+      assert.ok(Math.abs(after.fov - before.fov) < 0.05 && after.cam.every((v, k) => Math.abs(v - before.cam[k]) < 1e-3), `the camera didn't come back: ${JSON.stringify([before, after])}`);
+      assert.ok(Math.abs(after.w - before.w) < 0.02 && after.face > 0.99, `the card isn't back in the hand: ${JSON.stringify([before, after])}`);
+      assert.equal(await page.$eval(".dk-bar", (b) => getComputedStyle(b).visibility), "visible");
+      assert.equal(await page.$eval(".dk-acts", (b) => getComputedStyle(b).visibility), "visible");
+      assert.deepEqual(errors, []);
+      console.log(`ok ${name} (shot ${shot.w.toFixed(2)} wide, hand ${before.w.toFixed(2)})`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message}`);
+    }
+    await ctx.close();
+  }
   await browser.close();
 }
 

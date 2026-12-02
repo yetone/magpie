@@ -44,6 +44,9 @@ body { color: var(--ink); font-family: var(--sans); background: radial-gradient(
 .dk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
 .dk-n { white-space: nowrap; }
 .dk-held .dk-read { opacity: 0; }
+/* dealt (deck.js dealOut): the shot has the screen to itself */
+.dk-bar { transition: opacity .2s var(--out); }
+.dk-deal .dk-bar, .dk-held.dk-deal .dk-acts { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s var(--out), visibility 0s .15s; }
 .dk-acts { position: fixed; left: 0; right: 0; bottom: max(26px, env(safe-area-inset-bottom)); z-index: 21; display: flex; justify-content: center; gap: 10px; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .15s var(--out), transform .15s var(--out), visibility 0s .15s; }
 .dk-held .dk-acts { opacity: 1; visibility: visible; transform: none; transition: opacity .2s var(--out), transform .2s var(--out); }
 .dk-acts a, .dk-acts button { height: 36px; padding: 0 16px; border: 0; border-radius: 9px; display: inline-flex; align-items: center; font: 500 14px var(--sans); white-space: nowrap; cursor: pointer; text-decoration: none; transition: background .15s ease, transform .12s var(--out); }
