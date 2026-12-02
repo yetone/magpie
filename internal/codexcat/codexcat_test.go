@@ -20,7 +20,7 @@ func TestCodexCatalogKeepsOwnEntries(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
 	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"), []byte(`{"models":[
-		{"slug":"gpt-5.5","display_name":"GPT-5.5","priority":3,"visibility":"list","input_modalities":["text","image"],
+		{"slug":"gpt-5.5","display_name":"GPT-5.5","priority":3,"visibility":"list","supported_in_api":false,"input_modalities":["text","image"],
 		 "context_window":272000,"upgrade":{"model":"gpt-6"},"availability_nux":{"message":"new"}}]}`), 0o644)
 
 	var got struct {
@@ -40,6 +40,9 @@ func TestCodexCatalogKeepsOwnEntries(t *testing.T) {
 		own["context_window"] != float64(272000) || len(own["input_modalities"].([]any)) != 2 {
 		t.Errorf("own entry: %v", own)
 	}
+	if own["supported_in_api"] != true {
+		t.Errorf("own entry not listed for Codex with an API key (#8381): %v", own["supported_in_api"])
+	}
 	if own["base_instructions"] != codexOwn(t)["gpt-5.5"] {
 		t.Error("own entry without Codex's own base_instructions for it")
 	}
@@ -48,6 +51,42 @@ func TestCodexCatalogKeepsOwnEntries(t *testing.T) {
 	}
 	if _, ok := own["availability_nux"]; ok {
 		t.Error("start-up notice kept")
+	}
+}
+
+// A vendor's Codex-shaped row can say its model isn't in that vendor's API.
+// Once magpie serves it through Codex, that field describes magpie's API and
+// must list the model (#8381).
+func TestCodexCatalogListsVendorEntriesInAPI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	raw := json.RawMessage(`{
+		"slug":"glm-4.6",
+		"display_name":"GLM 4.6",
+		"base_instructions":"Be useful.",
+		"supported_reasoning_levels":[{"effort":"high"}],
+		"shell_type":"shell_command",
+		"visibility":"list",
+		"supported_in_api":false,
+		"priority":1,
+		"support_verbosity":false,
+		"truncation_policy":{"mode":"tokens","limit":10000},
+		"experimental_supported_tools":[],
+		"input_modalities":["text"]
+	}`)
+	var got struct {
+		Models []struct {
+			Slug        string `json:"slug"`
+			SupportedIn bool   `json:"supported_in_api"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(Catalog([]catalog.Model{{
+		ID: "relay/glm-4.6", Name: "GLM 4.6", Codex: raw,
+	}}), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Models) != 1 || got.Models[0].Slug != "relay/glm-4.6" || !got.Models[0].SupportedIn {
+		t.Fatalf("vendor entry: %+v", got.Models)
 	}
 }
 

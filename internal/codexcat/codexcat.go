@@ -1288,6 +1288,14 @@ func ownEntry(raw map[string]any, id, name string, priority int) map[string]any 
 		e["effective_context_window_percent"] = effectivePct
 	}
 	e["slug"], e["display_name"], e["priority"], e["visibility"] = id, name, priority, "list"
+	// supported_in_api is Codex's word for a model it may use when it isn't
+	// signed in to ChatGPT: with an API key it keeps only those
+	// (ModelPreset::filter_by_auth in codex-rs protocol/src/openai_models.rs,
+	// and the guardian reviewer's catalog). The vendor's false is about its
+	// own API; here the model is in magpie's, which serves it to Codex,
+	// so it is true whatever the vendor wrote (#8381), as on every entry
+	// magpie makes itself: a relay's (listedEntry) and Codex's own.
+	e["supported_in_api"] = true
 	if s, _ := e["base_instructions"].(string); s == "" {
 		// an entry with model_messages alone carries its instructions
 		// there; one with neither, those official Codex sends its model
