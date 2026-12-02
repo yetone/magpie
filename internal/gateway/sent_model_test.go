@@ -47,7 +47,7 @@ func TestUpstreamNameSentIsKept(t *testing.T) {
 	t.Cleanup(other.Close)
 
 	for _, p := range []provider.Provider{
-		{ID: "relay-b", Name: "Relay B", Key: "k", Models: []string{"model-2"}, Chat: relay.URL},
+		{ID: "relay-b", Name: "Relay B", Key: t.Name(), Models: []string{"model-2"}, Chat: relay.URL},
 		{ID: "other", Name: "Other", Key: "k", Models: []string{"model-2"}, Chat: other.URL},
 	} {
 		if err := provider.Save(p); err != nil {

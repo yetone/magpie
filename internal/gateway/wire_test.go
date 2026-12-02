@@ -28,10 +28,21 @@ type asked struct {
 	models []string
 }
 
-func (a *asked) add(model string) {
+// record takes the model from a fake vendor's request and records it only
+// when the request carries this test's key. Other local clients can reach
+// the fake's port (#6535). A request with the key and no model still counts.
+func (a *asked) record(r *http.Request, key string) string {
+	if !sentByTest(r.Header, key) {
+		return ""
+	}
+	var b struct {
+		Model string `json:"model"`
+	}
+	json.NewDecoder(r.Body).Decode(&b)
 	a.mu.Lock()
-	a.models = append(a.models, model)
+	a.models = append(a.models, b.Model)
 	a.mu.Unlock()
+	return b.Model
 }
 
 func (a *asked) all() []string {
@@ -73,13 +84,9 @@ func asking(t *testing.T, a *asked) *httptest.Server {
 			io.WriteString(w, `{"data":[{"id":"model-2"},{"id":"model-3"}]}`)
 			return
 		}
-		var b struct {
-			Model string `json:"model"`
-		}
-		json.NewDecoder(r.Body).Decode(&b)
-		a.add(b.Model)
+		model := a.record(r, t.Name())
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, `data: {"id":"x","model":`+strconv.Quote(b.Model)+
+		io.WriteString(w, `data: {"id":"x","model":`+strconv.Quote(model)+
 			`,"choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],`+
 			`"usage":{"prompt_tokens":5,"completion_tokens":3}}`+"\n\n")
 		io.WriteString(w, "data: [DONE]\n\n")
@@ -116,8 +123,8 @@ func TestUpstreamNameReachesTheVendorOnly(t *testing.T) {
 	relay, other := asking(t, &seen), asking(t, &seen)
 
 	for _, p := range []provider.Provider{
-		{ID: "relay-b", Name: "Relay B", Key: "k", Models: []string{"model-2"}, Chat: relay.URL},
-		{ID: "other", Name: "Other", Key: "k", Models: []string{"model-2"}, Chat: other.URL},
+		{ID: "relay-b", Name: "Relay B", Key: t.Name(), Models: []string{"model-2"}, Chat: relay.URL},
+		{ID: "other", Name: "Other", Key: t.Name(), Models: []string{"model-2"}, Chat: other.URL},
 	} {
 		if err := provider.Save(p); err != nil {
 			t.Fatal(err)
@@ -189,6 +196,12 @@ func TestUpstreamNameReachesTheVendorOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask("relay-b/model-2")
+	// A local Herdr client can hit a fake vendor's port (#6535).
+	resp, err := relay.Client().Get(relay.URL + "/ws/herdr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
 	if got := seen.all(); got[len(got)-1] != "model-2" {
 		t.Fatalf("after --reset the relay was asked for %q", got[len(got)-1])
 	}
@@ -208,7 +221,7 @@ func TestUpstreamNameDroppedWithItsProvider(t *testing.T) {
 	was, now := asking(t, &gone), asking(t, &here)
 
 	for _, p := range []provider.Provider{
-		{ID: "relay-b", Name: "Relay B", Key: "k", Models: []string{"model-2"}, Chat: was.URL},
+		{ID: "relay-b", Name: "Relay B", Key: t.Name(), Models: []string{"model-2"}, Chat: was.URL},
 	} {
 		if err := provider.Save(p); err != nil {
 			t.Fatal(err)
@@ -223,7 +236,7 @@ func TestUpstreamNameDroppedWithItsProvider(t *testing.T) {
 	// the name outlived the provider that had it, and the id is free: a
 	// relay taking it is asked for the model under the deleted one's
 	// vendor's name, which is the hazard the removal is for
-	if err := provider.Save(provider.Provider{ID: "relay-b", Name: "Relay B", Key: "k",
+	if err := provider.Save(provider.Provider{ID: "relay-b", Name: "Relay B", Key: t.Name(),
 		Models: []string{"model-2"}, Chat: now.URL}); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +283,7 @@ func TestUpstreamNameDroppedUnderAProviderShownAsTheGoneId(t *testing.T) {
 	var here, that asked
 	now, other := asking(t, &here), asking(t, &that)
 
-	if err := provider.Save(provider.Provider{ID: "b", Name: "B", Key: "k",
+	if err := provider.Save(provider.Provider{ID: "b", Name: "B", Key: t.Name(),
 		Models: []string{"model-2"}, Chat: now.URL}); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +293,7 @@ func TestUpstreamNameDroppedUnderAProviderShownAsTheGoneId(t *testing.T) {
 	if err := provider.Delete("b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := provider.Save(provider.Provider{ID: "b", Name: "B Two", Key: "k",
+	if err := provider.Save(provider.Provider{ID: "b", Name: "B Two", Key: t.Name(),
 		Models: []string{"model-2"}, Chat: now.URL}); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +324,7 @@ func TestUpstreamNameDroppedUnderAProviderShownAsTheGoneId(t *testing.T) {
 	if err := provider.Delete("b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := provider.Save(provider.Provider{ID: "c", Name: "B", Key: "k",
+	if err := provider.Save(provider.Provider{ID: "c", Name: "B", Key: t.Name(),
 		Models: []string{"model-2"}, Chat: other.URL}); err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +353,7 @@ func TestUpstreamNameDroppedUnderAProviderShownAsTheGoneId(t *testing.T) {
 	if got := here.all(); len(got) != 1 {
 		t.Errorf("the relay that took the id was asked for %v again; nothing sends to it now", got)
 	}
-	if err := provider.Save(provider.Provider{ID: "b", Name: "B Two", Key: "k",
+	if err := provider.Save(provider.Provider{ID: "b", Name: "B Two", Key: t.Name(),
 		Models: []string{"model-2"}, Chat: now.URL}); err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +372,7 @@ func TestUpstreamWildcardNamesEachModel(t *testing.T) {
 
 	var seen asked
 	relay := asking(t, &seen)
-	if err := provider.Save(provider.Provider{ID: "relay-b", Name: "Relay B", Key: "k",
+	if err := provider.Save(provider.Provider{ID: "relay-b", Name: "Relay B", Key: t.Name(),
 		Models: []string{"model-2", "model-3"}, Chat: relay.URL}); err != nil {
 		t.Fatal(err)
 	}
@@ -427,17 +440,13 @@ func TestUpstreamNameOnNativeAndCountPaths(t *testing.T) {
 			var seen asked
 			// the vendor's own reply, naming the model it was asked for
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var b struct {
-					Model string `json:"model"`
-				}
-				json.NewDecoder(r.Body).Decode(&b)
-				seen.add(b.Model)
+				model := seen.record(r, t.Name())
 				w.Header().Set("Content-Type", "application/json")
 				if strings.HasSuffix(r.URL.Path, "count_tokens") {
 					io.WriteString(w, `{"input_tokens":7}`)
 					return
 				}
-				io.WriteString(w, `{"id":"x","model":`+strconv.Quote(b.Model)+
+				io.WriteString(w, `{"id":"x","model":`+strconv.Quote(model)+
 					`,"content":[{"type":"text","text":"hi"}],`+
 					`"usage":{"input_tokens":5,"output_tokens":3}}`)
 			}))
@@ -445,7 +454,7 @@ func TestUpstreamNameOnNativeAndCountPaths(t *testing.T) {
 			// an Anthropic base, so /v1/messages is the provider's own
 			// protocol and the request is relayed rather than rebuilt
 			if err := provider.Save(provider.Provider{
-				ID: "relay", Name: "Relay", Key: "k",
+				ID: "relay", Name: "Relay", Key: t.Name(),
 				Models:    []string{"sol"},
 				Anthropic: up.URL,
 			}); err != nil {
@@ -622,7 +631,7 @@ func TestProviderTestsAskTheWireName(t *testing.T) {
 	fresh(t)
 	var seen asked
 	relay := asking(t, &seen)
-	if err := provider.Save(provider.Provider{ID: "relay-b", Name: "Relay B", Key: "k",
+	if err := provider.Save(provider.Provider{ID: "relay-b", Name: "Relay B", Key: t.Name(),
 		Models: []string{"model-2", "model-3"}, Chat: relay.URL}); err != nil {
 		t.Fatal(err)
 	}
@@ -674,11 +683,7 @@ func TestProviderDrawingTestsAskTheCanonicalName(t *testing.T) {
 	fresh(t)
 	var seen asked
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var b struct {
-			Model string `json:"model"`
-		}
-		json.NewDecoder(r.Body).Decode(&b)
-		seen.add(b.Model)
+		model := seen.record(r, t.Name())
 		if strings.HasSuffix(r.URL.Path, "/images/generations") {
 			// not served here, so the chat fallback is taken as the
 			// gateway takes it
@@ -686,13 +691,13 @@ func TestProviderDrawingTestsAskTheCanonicalName(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, `data: {"id":"x","model":`+strconv.Quote(b.Model)+
+		io.WriteString(w, `data: {"id":"x","model":`+strconv.Quote(model)+
 			`,"choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],`+
 			`"usage":{"prompt_tokens":5,"completion_tokens":3}}`+"\n\n")
 		io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	t.Cleanup(relay.Close)
-	if err := provider.Save(provider.Provider{ID: "relay-b", Name: "Relay B", Key: "k",
+	if err := provider.Save(provider.Provider{ID: "relay-b", Name: "Relay B", Key: t.Name(),
 		Models: []string{"imagine-2"}, Chat: relay.URL}); err != nil {
 		t.Fatal(err)
 	}
