@@ -89,7 +89,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const box = await b.boundingBox();
           assert.ok(box && box.x >= 0 && box.x + box.width <= width, `the button is on the screen at ${width}px: ${JSON.stringify(box)}`);
           await b.click();
-          await page.locator("#view-providers").waitFor({ state: "visible" });
+          // a busy host can keep the Providers page loading past the 5s default (#8348)
+          await page.locator("#view-providers").waitFor({ state: "visible", timeout: 15000 });
           for (let i = 0; i < 50 && !signins.length; i++) await page.waitForTimeout(100);
           // the account the card is of (a page served remotely signs Codex
           // in by its device code, as the editor's button does)
