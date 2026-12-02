@@ -374,7 +374,13 @@ func Collect(keys bool, app string) (Bundle, error) {
 	if len(ps) > 0 {
 		b.Profiles = ps
 	}
-	if snap := profile.Fields(); len(snap) > 0 {
+	// an agent whose look hasn't answered stops it too: unknown, not
+	// missing from the backup's agents
+	snap, err := profile.FieldsKnown()
+	if err != nil {
+		return b, fmt.Errorf("agents: %w", err)
+	}
+	if len(snap) > 0 {
 		b.Agents = snap
 	}
 	if b.Library, err = library.Collect(); err != nil {

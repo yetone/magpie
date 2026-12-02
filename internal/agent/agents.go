@@ -2288,8 +2288,10 @@ func copilot(home, cfg string) *Agent {
 		// Copilot's, kept with VS Code or the plugin alone here
 		shared: "GitHub Copilot",
 		synced: copilotSynced,
+		// it runs inside SharedRead's look, so VS Code's are looked at
+		// there (detected), not in a look of their own (detectwait.go)
 		sharedApp: func() bool {
-			return copilotJBInstalled(home) || vscode(home, cfg).Detected() || vscodeInsidersAgent(home, cfg).Detected()
+			return copilotJBInstalled(home) || vscode(home, cfg).detected() || vscodeInsidersAgent(home, cfg).detected()
 		},
 		// VS Code 1.143 ships a copilot launcher of its own in
 		// bin\copilot-shim in its install folder, which is on the user's

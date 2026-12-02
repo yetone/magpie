@@ -574,7 +574,15 @@ func (a *Agent) SharedName() string {
 // linked there, made Codex a target with no Codex, Codex app or Cindy
 // here (TomXPRIME, #7994).
 func (a *Agent) SharedHere() bool {
-	return a.shared != "" && a.WSL == "" && a.Dir != "" && !Taken(a.Dir) && (agentDirBut(a.Dir, a.notSign) || a.SharedRead())
+	if a.shared == "" || a.WSL != "" || a.Dir == "" {
+		return false
+	}
+	// SharedRead's check runs inside this look, not in a look of its own
+	// (detectwait.go)
+	ok, _ := a.answer("shared here", func() bool {
+		return !Taken(a.Dir) && (agentDirBut(a.Dir, a.notSign) || a.sharedRead())
+	})
+	return ok
 }
 
 // SharedRead reports whether an app of the agent's vendor that reads its
@@ -582,11 +590,26 @@ func (a *Agent) SharedHere() bool {
 // plugin, for Copilot CLI's ~/.copilot. A folder left by the CLI's
 // uninstall is then no leftover: that app still reads it.
 func (a *Agent) SharedRead() bool {
+	if a.shared == "" || a.WSL != "" || a.Dir == "" || a.sharedApp == nil {
+		return false
+	}
+	ok, _ := a.answer("shared read", a.sharedRead)
+	return ok
+}
+
+func (a *Agent) sharedRead() bool {
 	return a.shared != "" && a.WSL == "" && a.Dir != "" && a.sharedApp != nil && !Taken(a.Dir) && a.sharedApp()
 }
 
 // Detected reports whether the agent seems to be installed or configured.
+// A look that hasn't answered in detectWait gives the last answer, or
+// false with none (answer; DetectedKnown tells that case apart).
 func (a *Agent) Detected() bool {
+	ok, _ := a.answer("detected", a.detected)
+	return ok
+}
+
+func (a *Agent) detected() bool {
 	if a.detect != nil {
 		return a.detect()
 	}

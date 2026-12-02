@@ -149,8 +149,23 @@ func store(ps map[string]Profile) error {
 // Fields captures the current value of every detected agent's fields,
 // including empty values that restore the agent's own defaults.
 func Fields() map[string]string {
+	return fieldsOf(agent.Detected())
+}
+
+// FieldsKnown is Fields, or an error when an agent's look hasn't answered
+// (agent.DetectedKnown): what writes the fields down as the whole setup
+// (a backup, a sync, a profile) would write that agent as not here.
+func FieldsKnown() (map[string]string, error) {
+	as, err := agent.DetectedKnown()
+	if err != nil {
+		return nil, err
+	}
+	return fieldsOf(as), nil
+}
+
+func fieldsOf(as []*agent.Agent) map[string]string {
 	p := map[string]string{}
-	for _, a := range agent.Detected() {
+	for _, a := range as {
 		for k, v := range a.Values() {
 			// the user's own setting of the agent's isn't a profile's
 			if f := a.Field(k); f != nil && f.Own {
@@ -176,7 +191,11 @@ func ModelLists() map[string]provider.ModelList {
 // Snapshot captures every detected agent's fields and model list, and the
 // library's setup unless the library is empty.
 func Snapshot() (Profile, error) {
-	p := Profile{Fields: Fields(), Models: ModelLists()}
+	fields, err := FieldsKnown()
+	if err != nil {
+		return Profile{}, err
+	}
+	p := Profile{Fields: fields, Models: ModelLists()}
 	s, err := library.Snapshot()
 	if err != nil {
 		return p, err
