@@ -53,9 +53,14 @@ func routingUntold(next http.Handler) http.Handler {
 	})
 }
 
-// ownCaller: r is from an agent on this computer with no gateway key.
+// ownCaller: r is from an agent on this computer with no gateway key. A
+// request from another computer is known by what lanGuard, in front of
+// every listener, found (sharedWith: it came with a key from the LAN, a
+// tunnel or Tailscale), not by its address again here: a request handed
+// to Handler without lanGuard (httptest's, at 192.0.2.1) is this
+// computer's own.
 func ownCaller(r *http.Request) bool {
-	return local(r) && access.Caller(r.Context()).KeyID == ""
+	return !sharedWith(r) && access.Caller(r.Context()).KeyID == ""
 }
 
 // untoldWriter takes notes off the reply's header as it goes out.
