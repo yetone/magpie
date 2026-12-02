@@ -4285,7 +4285,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// the group's reviewer (provider.Group.Review, review.go): another
 	// member's answer is held for it to read while one of its candidates
 	// is left, and a turn whose answer it sent back goes to it first
-	reviewer, reviewKey, reviewTurnN := "", "", 0
+	reviewer, reviewKey, reviewTurnN, reviewOpen := "", "", 0, ""
+	reviewAnswer, reviewStalled := false, false
 	var reviewReq *Request
 	if isGroup && g.Review != "" && !wantWhole && reviews(from) && !ownReview(r) {
 		reviewReq = ruleReq
@@ -4295,14 +4296,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if reviewReq != nil {
 			key := ruleKey(g, r.Header, reviewReq)
 			turn, _, at := turnBegun(reviewReq)
-			now := time.Now()
-			if redone(key, turn, now) {
+			open := turnOpening(reviewReq, at)
+			t := reviewedOf(key, turn, open, time.Now())
+			if t.redo {
 				cands = reviewerFirst(cands, 0, g.Review)
+			} else {
+				// only a turn of work is reviewed, and a turn once: an
+				// answer to a question streams as it comes. A turn of
+				// many steps is checked once for a stall, its next
+				// reply held whole whatever it is
+				reviewAnswer = turnResults(reviewReq, at) >= reviewLeast && !t.answer
+				reviewStalled = turnRounds(reviewReq, at) >= reviewStall && !t.stall
 			}
-			// only a turn of work is reviewed, and a turn once: an
-			// answer to a question streams as it comes
-			if turnResults(reviewReq, at) >= reviewLeast && !reviewedIn(key, turn, now) {
-				reviewer, reviewKey, reviewTurnN = g.Review, key, turn
+			if reviewAnswer || reviewStalled {
+				reviewer, reviewKey, reviewTurnN, reviewOpen = g.Review, key, turn, open
 			}
 		}
 	}
@@ -4615,6 +4622,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// error halfway to go to the next candidate (#2274)
 		hw.wantWhole = (wantWhole || reviewed) && !pass
 		hw.review = reviewed
+		hw.reviewCalls = reviewed && reviewStalled
 		// a group member's reply that said nothing at all goes to the
 		// next member while one is left (emptyEnded, #6712); the last
 		// one's goes as it came
@@ -5274,20 +5282,32 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		reviewedAs := ""
 		if hw.review && !hw.passing && hw.failure == 0 && hw.code() >= 200 && hw.code() < 300 && r.Context().Err() == nil {
 			// an answer that ends the turn, held whole: the reviewer reads
-			// it before the agent has it
-			if said, ok := finalAnswer(from, hw.held.Bytes()); ok {
-				redo, why, err := s.review(r.Context(), reviewReq, said, reviewer, reviewRoom(cands, reviewer))
+			// it before the agent has it. Or the next step of a long
+			// turn's work, read for a stall
+			var ask *Request
+			what, sentBack := "", ""
+			said, final := finalAnswer(from, hw.held.Bytes())
+			switch {
+			case final && reviewAnswer:
+				ask, what, sentBack = reviewFor(reviewReq, said, reviewRoom(cands, reviewer)), reviewedAnswer, reviewRedo
+			case reviewStalled:
+				if step, ok := stepOf(from, hw.held.Bytes()); ok {
+					ask, what, sentBack = stallFor(reviewReq, step, reviewRoom(cands, reviewer)), reviewedStall, reviewStuck
+				}
+			}
+			if ask != nil {
+				redo, why, err := s.review(r.Context(), ask, reviewer)
 				switch {
 				case err != nil:
-					// not counted: a later answer of the turn is reviewed
+					// not counted: a later reply of the turn is read
 					reviewedAs = "unreviewed"
 				case redo:
 					reviewedAs = "redo"
-					hw.failure, hw.failMsg = http.StatusBadGateway, reviewRedo+": "+why
-					noteReviewed(reviewKey, reviewTurnN, true, time.Now())
+					hw.failure, hw.failMsg = http.StatusBadGateway, sentBack+": "+why
+					noteReviewed(reviewKey, reviewTurnN, reviewOpen, what, true, time.Now())
 				default:
 					reviewedAs = "approved"
-					noteReviewed(reviewKey, reviewTurnN, false, time.Now())
+					noteReviewed(reviewKey, reviewTurnN, reviewOpen, what, false, time.Now())
 				}
 			}
 		}

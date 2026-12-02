@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,7 +31,7 @@ type reviewUp struct {
 
 func (u *reviewUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
-	asked := strings.Contains(string(b), "Before the assistant's last answer")
+	asked := strings.Contains(string(b), "Before the assistant's last answer") || strings.Contains(string(b), "The assistant has taken many steps")
 	stream := strings.Contains(string(b), `"stream":true`)
 	u.mu.Lock()
 	if asked {
@@ -510,7 +511,7 @@ func TestReviewCut(t *testing.T) {
 			}
 		}
 	}
-	if c := reviewCut(q, 8000); c == q || !strings.HasSuffix(text(c.Messages[1]), reviewCutNote) {
+	if c := reviewCut(q, 8000, true); c == q || !strings.HasSuffix(text(c.Messages[1]), reviewCutNote) {
 		t.Fatal("not cut")
 	}
 	if ps := q.Messages[1].Parts; len(ps) != 1 || ps[:2][1].Text != "" {
@@ -537,5 +538,205 @@ func TestReviewRoom(t *testing.T) {
 	}
 	if got := reviewRoom(cs[:1], "b/big"); got != reviewMost {
 		t.Fatalf("unknown window: %d", got)
+	}
+}
+
+// work is a conversation of first and steps tool calls since, each its
+// own: the same call again and again is a loop magpie stops itself.
+func work(first string, steps int, extra string) string {
+	ms := []string{`{"role":"user","content":` + quote(first) + `}`}
+	for i := range steps {
+		id := fmt.Sprintf("c%d", i)
+		ms = append(ms, `{"role":"assistant","content":null,"tool_calls":[{"id":"`+id+`","type":"function","function":{"name":"read","arguments":`+quote(fmt.Sprintf(`{"path":"f%d.go"}`, i))+`}}]}`,
+			`{"role":"tool","tool_call_id":"`+id+`","content":`+quote(fmt.Sprintf("file %d", i))+`}`)
+	}
+	return `{"model":"group/r"` + extra + `,"messages":[` + strings.Join(ms, ",") + `]}`
+}
+
+// A turn of many steps is checked once for a stall: its next reply is held
+// whole, tool calls and all, and the reviewer reads it as the next step.
+// Approved, the step goes as it was; the turn's next steps stream again,
+// and its answer is still reviewed.
+func TestReviewStallChecksTheStep(t *testing.T) {
+	s, a, b := reviewGroup(t)
+	a.tool = true
+	code, out := postAs(t, s, "s1", work("fix the parser", reviewStall, `,"stream":true`))
+	if code != 200 || !strings.Contains(out, "tool_calls") || !strings.Contains(out, `"arguments":"{}"`) {
+		t.Fatalf("%d %s", code, out)
+	}
+	if r := groupRoute(t, s); len(r.Tries) != 1 || r.Tries[0].Reviewed != "approved" {
+		t.Fatalf("%+v", r.Tries)
+	}
+	if _, asks := b.counts(); asks != 1 {
+		t.Fatalf("reviewed %d", asks)
+	}
+	ask := b.asks[0]
+	at := strings.Index(ask, "The assistant has taken many steps")
+	if at < 0 || !strings.Contains(ask, "[calls ls: {}]") || !strings.Contains(ask, "fix the parser") {
+		t.Fatalf("the stall check asked: %s", ask)
+	}
+	for _, name := range []string{"magpie", "Magpie"} {
+		if strings.Contains(ask[at:], name) {
+			t.Fatalf("the ask names %s: %s", name, ask[at:])
+		}
+	}
+	// checked once: the turn's next step goes as it comes
+	if code, out := postAs(t, s, "s1", work("fix the parser", reviewStall+1, `,"stream":true`)); code != 200 || !strings.Contains(out, "tool_calls") {
+		t.Fatalf("next step: %d %s", code, out)
+	}
+	if r := groupRoute(t, s); r.Tries[0].Reviewed != "" {
+		t.Fatalf("next step: %+v", r.Tries)
+	}
+	// and the turn's answer is reviewed as any
+	a.tool = false
+	if code, out := postAs(t, s, "s1", work("fix the parser", reviewStall+2, "")); code != 200 || !strings.Contains(out, "from ka") {
+		t.Fatalf("answer: %d %s", code, out)
+	}
+	if r := groupRoute(t, s); r.Tries[0].Reviewed != "approved" {
+		t.Fatalf("answer: %+v", r.Tries)
+	}
+	if _, asks := b.counts(); asks != 2 || !strings.Contains(b.asks[1], "Before the assistant's last answer") {
+		t.Fatalf("reviewed %d", asks)
+	}
+	// a turn short of reviewStall steps isn't checked
+	a.tool = true
+	if code, _ := postAs(t, s, "s2", work("fix the lexer", reviewStall-1, `,"stream":true`)); code != 200 || groupRoute(t, s).Tries[0].Reviewed != "" {
+		t.Fatalf("a short turn: %+v", groupRoute(t, s).Tries)
+	}
+}
+
+// A step the reviewer finds stuck is taken by the reviewer instead, nobody
+// rested, and the rest of the turn goes to it first.
+func TestReviewStallRedo(t *testing.T) {
+	s, a, b := reviewGroup(t)
+	a.tool = true
+	b.verdict = "REDO: it lists the same folder again and again."
+	code, out := postAs(t, s, "s1", work("fix the parser", reviewStall, `,"stream":true`))
+	if code != 200 || !strings.Contains(out, "from kb") || strings.Contains(out, "tool_calls") {
+		t.Fatalf("%d %s", code, out)
+	}
+	r := groupRoute(t, s)
+	if len(r.Tries) != 2 || r.Tries[0].Reviewed != "redo" || !strings.Contains(r.Tries[0].Error, reviewStuck+": it lists the same folder") ||
+		r.Tries[0].Fail != failOther || r.Tries[0].Rest != nil {
+		t.Fatalf("%+v", r.Tries)
+	}
+	if code, out := postAs(t, s, "s1", work("fix the parser", reviewStall+1, "")); code != 200 || !strings.Contains(out, "from kb") {
+		t.Fatalf("next step: %d %s", code, out)
+	}
+	if answers, _ := a.counts(); answers != 1 {
+		t.Fatalf("a asked again within the turn: %d", answers)
+	}
+}
+
+// A conversation the agent compacted counts its turns afresh: a turn of
+// the number of one reviewed before, begun with other words, is another
+// turn, and is reviewed.
+func TestReviewTurnAfterCompaction(t *testing.T) {
+	s, _, b := reviewGroup(t)
+	if code, _ := postAs(t, s, "s1", chat("fix the bug", []string{"and the other one"}, reviewLeast, "")); code != 200 || groupRoute(t, s).Tries[0].Reviewed != "approved" {
+		t.Fatalf("%+v", groupRoute(t, s).Tries)
+	}
+	// the same turn, a step on: reviewed already
+	if code, _ := postAs(t, s, "s1", chat("fix the bug", []string{"and the other one"}, reviewLeast+1, "")); code != 200 || groupRoute(t, s).Tries[0].Reviewed != "" {
+		t.Fatalf("the same turn: %+v", groupRoute(t, s).Tries)
+	}
+	// compacted: its second turn is now another one
+	if code, _ := postAs(t, s, "s1", chat("fix the bug", []string{"now write the docs"}, reviewLeast, "")); code != 200 || groupRoute(t, s).Tries[0].Reviewed != "approved" {
+		t.Fatalf("after compaction: %+v", groupRoute(t, s).Tries)
+	}
+	if _, asks := b.counts(); asks != 2 {
+		t.Fatalf("reviewed %d", asks)
+	}
+}
+
+// One part too big for the reviewer, beside the answer, is cut in its
+// middle: the rest of the conversation keeps its room, the answer and the
+// ask are whole, and the agent's request is left as it was.
+func TestReviewCutsAHugePart(t *testing.T) {
+	big := "HEAD " + long(30000) + " TAIL"
+	args := `{"path":"a.go","content":"` + long(30000) + `"}`
+	q := &Request{Messages: []Message{
+		{Role: "user", Parts: []Part{{Kind: Text, Text: "THE TASK: fix the parser"}}},
+		{Role: "assistant", Parts: []Part{{Kind: ToolCall, ID: "w", Name: "write", Args: []byte(args)}}},
+		{Role: "user", Parts: []Part{{Kind: ToolResult, CallID: "w", Text: "ok"}}},
+		{Role: "assistant", Parts: []Part{{Kind: ToolCall, ID: "r", Name: "read", Args: []byte(`{"path":"a.go"}`)}}},
+		{Role: "user", Parts: []Part{{Kind: ToolResult, CallID: "r", Text: big}}},
+	}}
+	const most = 10000
+	c := reviewFor(q, "done", most)
+	if n := estimate(c); n > most {
+		t.Fatalf("%d tokens", n)
+	}
+	ms := c.Messages
+	if len(ms) != len(q.Messages)+2 {
+		t.Fatalf("%d messages", len(ms))
+	}
+	res := ms[4].Parts[0].Text
+	if !strings.HasPrefix(res, "HEAD ") || !strings.HasSuffix(res, " TAIL") || !strings.Contains(res, reviewPartNote) || tokensOf(res) > most/4 {
+		t.Fatalf("the result: %d tokens", tokensOf(res))
+	}
+	var in map[string]string
+	if err := json.Unmarshal(ms[1].Parts[0].Args, &in); err != nil || !strings.HasPrefix(in["input"], `{"path":"a.go"`) {
+		t.Fatalf("the call's input: %v %.80s", err, ms[1].Parts[0].Args)
+	}
+	if ms[5].Role != "assistant" || ms[5].Parts[0].Text != "done" {
+		t.Fatalf("the answer: %+v", ms[5])
+	}
+	if q.Messages[4].Parts[0].Text != big || string(q.Messages[1].Parts[0].Args) != args {
+		t.Fatal("the agent's request was changed")
+	}
+	// an answer too long for the room is kept whole
+	if c := reviewFor(q, big, most); c.Messages[len(c.Messages)-2].Parts[0].Text != big {
+		t.Fatal("the answer was cut")
+	}
+	// a step under a stall check is cut to stepMost; the ask keeps it
+	c = stallFor(q, "[calls read: {}]", most)
+	last := c.Messages[len(c.Messages)-1]
+	if ask := last.Parts[len(last.Parts)-1].Text; !strings.Contains(ask, "<next_step>\n[calls read: {}]\n</next_step>") {
+		t.Fatalf("the ask: %s", ask)
+	}
+	if n := estimate(c); n > most {
+		t.Fatalf("stall: %d tokens", n)
+	}
+}
+
+// A held reply read back as a step: its words and its calls, one line
+// each, each cut to its share.
+func TestStepOf(t *testing.T) {
+	held := sse(
+		`data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Let me look again."}}]}`,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"ls","arguments":"{\"path\":\"src\"}"}}]}}]}`,
+		`data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		`data: [DONE]`,
+	)
+	step, ok := stepOf(provider.Chat, []byte(held))
+	if !ok || step != "Let me look again.\n[calls ls: {\"path\":\"src\"}]" {
+		t.Fatalf("%v %q", ok, step)
+	}
+	if _, ok := stepOf(provider.Chat, []byte(sse(`data: {"choices":[{"index":0,"delta":{"content":"fo"}}]}`))); ok {
+		t.Fatal("a cut reply read as a step")
+	}
+	huge := `{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"write","arguments":` + quote(`{"content":"`+long(5000)+`"}`) + `}}]},"finish_reason":"tool_calls"}]}`
+	if step, ok := stepOf(provider.Chat, []byte(huge)); !ok || len([]rune(step)) > stepCallMost+40 {
+		t.Fatalf("%v %d", ok, len(step))
+	}
+	// the other two protocols a group reviews read the same way
+	anth := sse(
+		`event: message_start`+"\n"+`data: {"type":"message_start","message":{"id":"m","type":"message","role":"assistant","content":[],"model":"x","usage":{"input_tokens":1,"output_tokens":0}}}`,
+		`event: content_block_start`+"\n"+`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`event: content_block_delta`+"\n"+`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me look again."}}`,
+		`event: content_block_stop`+"\n"+`data: {"type":"content_block_stop","index":0}`,
+		`event: content_block_start`+"\n"+`data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"ls","input":{}}}`,
+		`event: content_block_delta`+"\n"+`data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"src\"}"}}`,
+		`event: content_block_stop`+"\n"+`data: {"type":"content_block_stop","index":1}`,
+		`event: message_delta`+"\n"+`data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}`,
+		`event: message_stop`+"\n"+`data: {"type":"message_stop"}`,
+	)
+	if step, ok := stepOf(provider.Anthropic, []byte(anth)); !ok || !strings.Contains(step, "Let me look again.") || !strings.Contains(step, `[calls ls: {"path":"src"}]`) {
+		t.Fatalf("anthropic: %v %q", ok, step)
+	}
+	resp := `{"id":"r","object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Let me look again."}]},{"type":"function_call","call_id":"c1","name":"ls","arguments":"{\"path\":\"src\"}"}]}`
+	if step, ok := stepOf(provider.Responses, []byte(resp)); !ok || !strings.Contains(step, "Let me look again.") || !strings.Contains(step, `[calls ls: {"path":"src"}]`) {
+		t.Fatalf("responses: %v %q", ok, step)
 	}
 }

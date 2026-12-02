@@ -1115,13 +1115,30 @@ conversation when it is long.
   of the reviewer's candidates is left after it (`reviewsAfter`), when
   the request's turn (`ruleKey`, `turnBegun`) has had `reviewLeast` (3)
   tool results (`turnResults`) and had no answer reviewed yet
-  (`reviewedIn`). An answer to a question, or after a look or two, and a
-  turn's answers after its first review stream as they come. A held
-  reply gets `: keepalive` lines while it waits.
+  (`reviewedOf`'s `answer`), or has taken `reviewStall` (30) steps
+  (`turnRounds`, the assistant's replies since the turn began) and had
+  no stall check yet (`stall`). An answer to a question, or after a look
+  or two, and a turn's answers after its first review stream as they
+  come. A held reply gets `: keepalive` lines while it waits. A turn is
+  told from another of its number by what began it (`turnOpening`, a
+  hash of the user's words): an agent that compacts its conversation
+  counts its turns from one again, and its new turn 2 isn't taken for
+  the old one, reviewed already (`TestReviewTurnAfterCompaction`).
 - A reply that begins a call of one of the agent's tools (`callBegins`:
   Anthropic's `tool_use` block, a Chat delta's `tool_calls` or
   `function_call`, a Responses item the agent runs) stops being held at
-  that event and streams on, so only the turn's answer waits.
+  that event and streams on, so only the turn's answer waits. Not while
+  the turn is due its stall check (`holdWriter.reviewCalls`, Switchyard's
+  `gate_stall_turns`, at the 30 it benchmarked best with): that reply is
+  held whole whatever it is, read back as a step (`stepOf`: its words and
+  each call with its input, one line each, cut to `stepMost`), and the
+  reviewer is asked whether the work still makes progress or is stuck,
+  repeating calls or drifting off the request (`stallFor`, `stallAsk`,
+  the step in the ask). APPROVE lets the step go as it was; REDO fails it
+  as `reviewStuck` and the reviewer takes the step, as with an answer
+  sent back. A held reply that is the turn's answer, due its review, is
+  reviewed as an answer instead. A turn is checked for a stall once
+  (`TestReviewStallChecksTheStep`, `TestReviewStallRedo`).
 - The held answer (`finalAnswer`: whole, words, no tool) goes to the
   reviewer with the conversation as the agent sent it (`reviewFor`,
   through `consultFor`), cut in the middle to `reviewRoom` tokens
@@ -1130,20 +1147,24 @@ conversation when it is long.
   before the first answer, where agents put the task, a note
   (`reviewCutNote`) where the middle was, and the latest messages that
   fit from an answer on, so each result kept has its call; the answer
-  under review and the ask are kept whatever they take. It is asked for `APPROVE` or `REDO: <why>` in one line
+  under review and the ask are kept whatever they take. No other part
+  takes more than a quarter of the room (`reviewParts`): a file read
+  whole beside the answer is cut in its middle (`reviewPartNote`), and a
+  call's input too, kept an object (`{"input": …}`), so the rest of the
+  conversation keeps its room (`TestReviewCutsAHugePart`). It is asked for `APPROVE` or `REDO: <why>` in one line
   (`reviewerAsk`, which names neither magpie nor a vendor), at most
   `reviewMaxTokens`, waiting `reviewWait` (2m). The try's trace says
   `reviewed`: `approved`, `redo` or `unreviewed`.
 - A REDO fails the try as `reviewRedo` with the reason, rests nobody, and
   puts the reviewer's candidates next (`reviewerFirst`); the rest of that
-  turn of that conversation (`ruleKey`, `turnBegun`) goes to the reviewer
-  first (`reviewedTurns`, which keeps each reviewed turn, sent back or
-  not, for `reviewedLife`, 2h, after its last request), as a turn moved
+  turn of that conversation (`ruleKey`, `turnBegun`, `turnOpening`) goes
+  to the reviewer first (`reviewedTurns`, which keeps each reviewed turn,
+  sent back or not, for `reviewedLife`, 2h, after its last request), as a turn moved
   up stays on the strong member. The next turn begins on the
   group's order again.
 - The review fails open: a reviewer that can't be asked, times out, or
-  answers neither verdict lets the answer go as it came, and isn't
-  counted: the turn's next answer is reviewed. A reviewer that
+  answers neither verdict lets the answer or step go as it came, and
+  isn't counted: the turn's next answer, or step, is read. A reviewer that
   fails after a REDO leaves the turn to the members after it, unreviewed:
   the first answer, sent back, is not offered again.
 - The reviewer's own answers, and a group with no reviewer, are never
@@ -1156,7 +1177,9 @@ conversation when it is long.
 `TestGroupReviewIsAMember`, `TestReviewApprovedGoesOn`,
 `TestReviewRedoGoesToTheReviewer`, `TestReviewLetsToolCallsGo`,
 `TestReviewFailsOpen`, `TestReviewOnlyOthersAnswers`, `TestReviewVerdict`,
-`TestCallBegins`, `TestGroupReviewField`, `group-review.test.cjs`.
+`TestCallBegins`, `TestReviewStallChecksTheStep`, `TestReviewStallRedo`,
+`TestReviewTurnAfterCompaction`, `TestReviewCutsAHugePart`, `TestStepOf`,
+`TestGroupReviewField`, `group-review.test.cjs`.
 
 ## Remote magpie APIs
 
