@@ -1697,7 +1697,23 @@ func AccountCalls(ctx context.Context, provider, account string, since time.Time
 
 // AccountUsage asks the plugin for account's usage of provider.
 func AccountUsage(ctx context.Context, provider, account string) (Usage, error) {
+	return accountUsage(ctx, provider, account, false)
+}
+
+// AccountUsagePrintOnly is AccountUsage with printOnly in the hook's
+// options: agy-cli reads with `agy -p /usage` alone then, never agy acp
+// or agy's TUI (plugins#1824). magpie asks so for the one reading of agy's
+// usage the user asks for; a plugin that doesn't know it reads as usual.
+func AccountUsagePrintOnly(ctx context.Context, provider, account string) (Usage, error) {
+	return accountUsage(ctx, provider, account, true)
+}
+
+func accountUsage(ctx context.Context, provider, account string, printOnly bool) (Usage, error) {
 	var u Usage
-	err := Call(ctx, "usage", map[string]any{"provider": provider, "account": account, "proxy": proxyOf(ctx)}, &u)
+	params := map[string]any{"provider": provider, "account": account, "proxy": proxyOf(ctx)}
+	if printOnly {
+		params["printOnly"] = true
+	}
+	err := Call(ctx, "usage", params, &u)
 	return u, err
 }
