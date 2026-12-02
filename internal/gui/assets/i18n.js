@@ -4687,6 +4687,8 @@ const I18N = {
     "Up to date": "已是最新",
     "Up to date on Stable": "稳定版已是最新",
     "Daily": "每日版",
+    // a window's word, not the update channel's (winWord)
+    "window: Daily": "每日",
     "Up to date on Daily": "每日版已是最新",
     "Newer than {c}'s {d}; it updates once {c} passes it": "比{c}的 {d} 新，{c}超过它后才会更新",
     "{v} is out on Every version": "尝鲜版已有 {v}",
@@ -10657,6 +10659,8 @@ const I18N = {
     "Up to date": "已是最新",
     "Up to date on Stable": "穩定版已是最新",
     "Daily": "每日版",
+    // a window's word, not the update channel's (winWord)
+    "window: Daily": "每日",
     "Up to date on Daily": "每日版已是最新",
     "Newer than {c}'s {d}; it updates once {c} passes it": "比{c}的 {d} 新，{c}超過它後才會更新",
     "{v} is out on Every version": "搶先版已有 {v}",
@@ -16635,6 +16639,8 @@ const I18N = {
     "Up to date": "最新です",
     "Up to date on Stable": "安定版では最新です",
     "Daily": "デイリー版",
+    // a window's word, not the update channel's (winWord)
+    "window: Daily": "日次",
     "Up to date on Daily": "デイリー版では最新です",
     "Newer than {c}'s {d}; it updates once {c} passes it": "{c}の {d} より新しいため、{c}が追い越すまで更新されません",
     "{v} is out on Every version": "先行版では {v} が出ています",
@@ -22636,6 +22642,8 @@ const I18N = {
     "Up to date": "Aktuell",
     "Up to date on Stable": "Aktuell auf Stabil",
     "Daily": "Täglich",
+    // a window's word, not the update channel's (winWord)
+    "window: Daily": "Täglich",
     "Up to date on Daily": "Aktuell auf Täglich",
     "Newer than {c}'s {d}; it updates once {c} passes it": "Neuer als {d} auf {c}; Updates kommen, sobald {c} diese Version überholt",
     "{v} is out on Every version": "Unter Jede Version ist {v} erschienen",
@@ -24177,6 +24185,12 @@ function t(s, vars) {
   if (vars) for (const k in vars) out = out.split("{" + k + "}").join(vars[k]);
   return out;
 }
+
+// winWord is a window's name in the reader's language. A word with a
+// window's sense of its own is kept as "window: <word>": "Daily" is a
+// day's allowance (每日), not the update channel (每日版, Axel Burks on
+// Discord).
+function winWord(s) { return I18N[locale]?.["window: " + s] ?? t(s); }
 
 // tNotice is an agent's advice after a change (state.notice) in the
 // reader's language (#1508). magpie writes it from the templates in

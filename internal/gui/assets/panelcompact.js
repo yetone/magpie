@@ -33,17 +33,32 @@ function spanOf(s) {
   return !(h > 0) ? "" : h < 24 ? Math.round(h) + "h" : h % 168 === 0 && h < 672 ? h / 168 + "w" : Math.round(h / 24) + "d";
 }
 const SPAN = /^(\d+)\s*(minute|hour|day|week|month)s?$/i;
-const SPAN_WORD = /^(daily|weekly|monthly|day|week|month|today|this week|this month)$/i;
+const SPAN_SHORT = /^(\d+)\s*(m|min|h|hr|d|w|wk|mo)$/i;
+const SPAN_WORD = { daily: "1d", day: "1d", today: "1d", weekly: "7d", week: "7d", "this week": "7d", monthly: "1mo", month: "1mo", "this month": "1mo" };
+const SHORT = { m: "m", min: "m", h: "h", hr: "h", d: "d", w: "w", wk: "w", mo: "mo" };
 
-// compactName: the window's own name, then its span: "Opus · 7d" for
+// spanName: a part of a window's name that is its span, said short ("5h",
+// "7d"), read before anything is translated: "1 day", "1d" and "Daily"
+// are each "1d"; "" for any other part
+function spanName(p) {
+  p = String(p ?? "").trim();
+  if (SPAN.test(p)) return shortWindow(p);
+  const m = SPAN_SHORT.exec(p);
+  return m ? m[1] + SHORT[m[2].toLowerCase()] : SPAN_WORD[p.toLowerCase()] || "";
+}
+
+// compactName: the window's own name, then its span once: "Opus · 7d" for
 // "7 days · Opus", "5h", a pool's "Gemini · 5h", a model's window
-// "Gemini 3 Flash · 5h"
+// "Gemini 3 Flash · 5h", "gpt-5.6-sol · 1d" for "gpt-5.6-sol · Daily",
+// "· 1d" or "· 1 day" in every language (Axel Burks on Discord: the span
+// was looked for in the translated name, so 每日版 and "1d" got a second
+// "1d", and "Daily" read as the update channel)
 function compactName(w) {
   if (w.group) return w.name;
   const parts = w.window ? [w.pool, w.window] : String(w.name || "").split(" · ");
-  const spans = parts.filter((p) => SPAN.test(p)).map(shortWindow);
-  const rest = parts.filter((p) => !SPAN.test(p)).map((p) => t(p));
-  if (!spans.length && !rest.some((p) => SPAN_WORD.test(p)) && spanOf(w.period)) spans.push(spanOf(w.period));
+  const spans = parts.map(spanName).filter(Boolean);
+  const rest = parts.filter((p) => !spanName(p)).map(winWord);
+  if (!spans.length && spanOf(w.period)) spans.push(spanOf(w.period));
   return [...rest, ...spans].join(" · ") || winName(w);
 }
 

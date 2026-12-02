@@ -14757,7 +14757,7 @@ function quotaFill(w) {
 }
 // winName is a window's name as shown: a quota group's as the user named
 // it, never taken for a word to translate ("Month" is not 本月)
-function winName(w) { return w.group ? w.name : t(w.name); }
+function winName(w) { return w.group ? w.name : winWord(w.name); }
 function quotaText(w) {
   if (w.unlimited) return t("Unlimited");
   if (w.balance != null) return t("{n} left", { n: (countFormat.format(w.balance) + " " + t(w.unit || "")).trim() });
@@ -14924,7 +14924,7 @@ let quotaView = kept("quotaView", "cards");
 const quotaTableJS = () => (quotaTableJS.p ||= import("./quotatable.js").then(() => renderQuotas(), () => {}));
 // tiersText: a family's windows, one a line, for its tooltip.
 function tiersText(w) {
-  return (w.tiers || []).map((x) => t(x.name) + " " + quotaText(x)
+  return (w.tiers || []).map((x) => winName(x) + " " + quotaText(x)
     + (x.resetsAt && x.used > 0 ? " · " + resetInText(new Date(x.resetsAt)) : "")).join("\n");
 }
 
@@ -17965,7 +17965,7 @@ function asOfText(q, short = false) {
 // shortWindow: "5 hours" as 5h, "7 days" as 7d; any other name as it is.
 function shortWindow(name) {
   const m = /^(\d+)\s*(minute|hour|day|week|month)s?$/i.exec(name || "");
-  return m ? m[1] + { minute: "m", hour: "h", day: "d", week: "w", month: "mo" }[m[2].toLowerCase()] : t(name);
+  return m ? m[1] + { minute: "m", hour: "h", day: "d", week: "w", month: "mo" }[m[2].toLowerCase()] : winWord(name);
 }
 
 // panelWho names a card's account; a name the user gave it is their own

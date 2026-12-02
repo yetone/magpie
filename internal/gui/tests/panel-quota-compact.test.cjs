@@ -226,6 +226,37 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   }
 }
 
+// a window's span is told once, read from the name as reported and not
+// from its translation, and "Daily" is a day's allowance, not the update
+// channel (Axel Burks on Discord: zh read "gpt-5.6-sol · 每日版 · 1d" and
+// every language "gpt-5.6-sol · 1d · 1d")
+const DAILY = { en: "Daily", zh: "每日", "zh-TW": "每日", ja: "日次", de: "Täglich" };
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of Object.keys(words)) {
+    test(`${engine} ${lang}: a window's span is said once, a day's as a day's`, async (t) => {
+      const now = Date.now(), H = 3600000;
+      const day = (name, used) => ({ name, used, period: 86400, startsAt: iso(now - 10 * H), resetsAt: iso(now + 14 * H) });
+      const { page, errors } = await open(t, engine, lang, 440, "light", [
+        { provider: "sol", name: "Sol", user: "e@example.com", readAt: iso(now), windows: [
+          day("Daily", 40), day("gpt-5.6-sol · Daily", 10), day("gpt-5.6-sol · 1d", 20), day("gpt-5.6-sol · 1 day", 30),
+        ] },
+      ]);
+      const SOL = '.pq-card[data-card="sol|e@example.com"]';
+      await page.locator("#panelQuota .pq-compact").click();
+      await page.locator(`${SOL}.pq-compact-card`).waitFor();
+      assert.deepEqual((await lines(page, SOL)).map((l) => l.name), ["1d", "gpt-5.6-sol · 1d", "gpt-5.6-sol · 1d", "gpt-5.6-sol · 1d"]);
+      // the full card's rings (three at most) name a "Daily" window as a window's
+      await page.locator("#panelQuota .pq-compact").click();
+      await page.locator(`${SOL} .pq-ring`).first().waitFor();
+      const titles = await page.locator(`${SOL} .pq-ring`).evaluateAll((rs) => rs.map((r) => r.title.split("\n")[0]));
+      assert.ok(titles[0].startsWith(DAILY[lang] + " · "), `a ring named ${DAILY[lang]}, got ${JSON.stringify(titles)}`);
+      const channel = await page.evaluate(() => t("Daily"));
+      if (channel !== DAILY[lang]) assert.ok(!(await page.locator(SOL).textContent()).includes(channel) && !titles.join().includes(channel), `no ${channel} on the card`);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
+
 // pictures for the review, light and dark (ARTIFACT_DIR)
 for (const theme of ["light", "dark"]) {
   test(`chromium zh 380px ${theme}: Minimal, pictured`, { skip: !process.env.ARTIFACT_DIR }, async (t) => {
