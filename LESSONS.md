@@ -920,6 +920,21 @@ that counts the page's requests, before it lands.**
   and without it, 30 of the files gave 640 and 641 reds.
 - Seen 1× (2026-11-15).
 
+**A row added to an editor runs every GUI file that opens that editor,
+not only the files named for the row.**
+- 5bcdf706d (12-02) added the Review row to the Routing group editor and
+  ran group-review, group-redact, group-classify-prompt and i18n-keys.
+  The editor grew, so the Routing view ran past an 1800px window in
+  chromium en, and menu-input-scroll went red (#8605): a native scroll
+  after the click, put back three times by the click hold, was given
+  back by `puttingBack` as unheard wheels and closed the menu. The same
+  scroll moved 1px at its parent.
+- 97 test files match `rt-gedit`; a change to the editor's height runs
+  them all in both engines, or the whole suite. A test that passes only
+  while the page fits its window shows the page's behaviour on a shorter
+  screen, so the issue says so rather than the window being lengthened.
+- Seen 1× (2026-12-02).
+
 **A test that breaks a shared file puts its bytes back, and its cleanup
 checks the write.**
 - ea3dee96a (10-16) had TestFetchPrivateEntries write "{not json" to the
