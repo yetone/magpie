@@ -588,41 +588,57 @@ function start(cards, renderer, canvas, MC, bird) {
   }
 
   // ---- dealt: a flick up throws the card in the hand away, and the
-  // camera goes after it for a close look. The throw is the flick's: the
-  // card leaves at the finger's speed, mostly away from the eye, lifts and
-  // falls under a light gravity, slows in the air, spins as fast as it was
-  // thrown and curls a little the way it spins, so a harder flick goes
-  // further, higher and longer. The camera follows it out, a moment behind,
-  // always looking at it. As it slows, its world slows to a stop (bullet
-  // time) while the camera swings round to its face, narrowing (1.2s, the
-  // strong ease-in-out), and holds it face on, a light passing over its
-  // foil. A touch (or Space) ends it: the camera comes back and the card to
-  // the hand; Escape puts it back in the deck. Never with reduced motion.
-  const deal = { on: false, t0: 0, side: 1, s: 1, tall: false, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, R: null, spin: 1, lean: 0, reach: 0, OFF: new THREE.Vector3(), right: new THREE.Vector3(), P0: new THREE.Vector3(), Q0: new THREE.Quaternion(), A: new THREE.Vector3(), W: new THREE.Vector3(), Qs: new THREE.Quaternion(), at: new THREE.Vector3(), lx: 0.5 };
-  const back = { t: -1, p: new THREE.Vector3(), at: new THREE.Vector3(), fov: 34 };
-  const SW0 = 0.45, SW = 1.2, HOLD = 2.6, END = SW0 + SW + HOLD, DT = 1 / 240;
-  // the air: gravity, linear and square drag, the spin's slowing and curl
-  const GRAV = 1.6, K1 = 0.9, K2 = 0.3, KW = 0.9, CURL = 0.025;
+  // camera goes after it. The throw is the flick's: the card leaves at the
+  // finger's speed, mostly away from the eye with some lift, under gravity
+  // and the air's drag, spinning in its plane as fast as it was thrown, so
+  // a harder flick goes further, higher and longer. It comes down to a
+  // floor below the hand, seen only in its reflection, righting itself on
+  // the way, and lands standing on its edge, turned a little off the
+  // camera and leaning back: it slides on a touch, rocks once and stands.
+  // The camera follows it out a moment behind, and as it comes down swoops
+  // round and low to it while its world slows; at the landing the world
+  // runs again, the shot punches in and shakes once, and a ring runs out
+  // over the floor. Then it holds, closing in and coming round to the
+  // card's face, a light passing over its foil. A touch (or Space) ends
+  // it: the camera comes back and the card to the hand; Escape puts it
+  // back in the deck. Never with reduced motion.
+  const V3 = () => new THREE.Vector3();
+  const deal = { on: false, t0: 0, side: 1, s: 1, tall: false, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, S: null, spin: 0, lean: 0, reach: 0, land: 1, sl: 1, end: 4, fy: 0, hp: 0.3, ra: 0, rs: 1, kick: 0, OFF: V3(), right: V3(), P0: V3(), Q0: new THREE.Quaternion(), A0: V3(), Qb: new THREE.Quaternion(), nz: V3(), B0: V3(), vh: V3(), C: V3(), dir: V3(), at: V3(), lx: 0.5 };
+  const back = { t: -1, p: V3(), at: V3(), fov: 34 };
+  const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), ZA = new THREE.Vector3(0, 0, 1);
+  // the swoop's start before the landing, the hold after it
+  const SW = 0.7, HOLD = 2.4, DT = 1 / 240;
+  // the air: gravity, linear and square drag, curl; the drop to the floor
+  const GRAV = 4, K1 = 0.6, K2 = 0.25, CURL = 0.02, DROP = 0.6;
+  // the pose: leaning back, turned off the camera's last look, which is
+  // round to one side and a little up at it
+  const LEAN = 0.07, TURN = 0.28, SWING = 0.5, LOW = 0.09, SLIDE = 2.6;
   const outC = (u) => 1 - (1 - u) ** 3;
   const inOut = (u) => (u < 0.5 ? 8 * u ** 4 : 1 - (-2 * u + 2) ** 4 / 2); // ≈ cubic-bezier(.77,0,.175,1)
   const bez = (o, a, b, c, u) => o.copy(a).multiplyScalar((1 - u) ** 2).addScaledVector(b, 2 * u * (1 - u)).addScaledVector(c, u * u);
-  // how fast the card's world runs: real while it flies, slowing to a
-  // stop as the camera comes round
-  const rate = (t) => (t < SW0 ? 1 : t < SW0 + 0.8 ? mix(1, 0.06, inOut((t - SW0) / 0.8)) : 0.06 * (1 - outC(clamp((t - SW0 - 0.8) / 1.6, 0, 1))));
-  // where the card is at deal time t, from the flight worked out at the throw
+  // where the card's middle is at deal time t, on the flight worked out at
+  // the throw (240 steps a second, up to the landing), and the flight's own
+  // time there, which runs slow just before the landing
   function flight(t, o) {
-    const u = clamp(t, 0, END) / DT, k = Math.min(Math.floor(u), deal.n - 2), f = u - k;
+    const u = clamp(t, 0, deal.land) / DT, k = Math.min(Math.floor(u), deal.n - 2), f = u - k;
     return o.set(mix(deal.X[k], deal.X[k + 1], f), mix(deal.Y[k], deal.Y[k + 1], f), mix(deal.Z[k], deal.Z[k + 1], f));
   }
-  const spun = (t) => { const u = clamp(t, 0, END) / DT, k = Math.min(Math.floor(u), deal.n - 2); return mix(deal.R[k], deal.R[k + 1], u - k) * deal.spin; };
+  const simAt = (t) => { const u = clamp(t, 0, deal.land) / DT, k = Math.min(Math.floor(u), deal.n - 2); return mix(deal.S[k], deal.S[k + 1], u - k); };
+  // standing on its edge, leaning back by -th about its own across
+  const poseQ = (th, q) => { q.copy(deal.Qb).multiply(tmpQ.setFromAxisAngle(XA, th)); if (deal.tall) q.multiply(tmpQ.setFromAxisAngle(ZA, Math.PI / 2)); return q; };
   // vx, vy: the finger's speed as it let go, px/ms, y down the screen
   function dealOut(vx, vy) {
     const i = state.held;
     if (i < 0 || still) return;
-    const fwd = tmpV.copy(cam.at).sub(camera.position).normalize().clone();
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    const fwd = V3().subVectors(cam.at, camera.position).normalize();
+    const right = V3().set(1, 0, 0).applyQuaternion(camera.quaternion);
+    // away from the eye along the ground, and across it
+    const fh = fwd.clone().setY(0);
+    if (fh.lengthSq() < 1e-4) fh.set(0, 1, 0).applyQuaternion(camera.quaternion).setY(0);
+    fh.normalize();
+    const rh = V3().crossVectors(fh, UP).normalize();
     deal.on = true; deal.t0 = state.t; deal.side = vx >= 0 ? 1 : -1; deal.s = S[i];
-    deal.A.copy(cam.at); deal.P0.copy(P[i]); deal.Q0.copy(Q[i]); deal.right.copy(right);
+    deal.A0.copy(cam.at); deal.P0.copy(P[i]); deal.Q0.copy(Q[i]); deal.right.copy(right);
     deal.OFF.copy(camera.position).sub(P[i]);
     // the finger's speed on the screen, as the card's in the world: the
     // world's width of a pixel where the card is held
@@ -631,42 +647,59 @@ function start(cards, renderer, canvas, MC, bird) {
     const sp0 = Math.hypot(sx, sy), cap = Math.min(1, 14 / (sp0 || 1));
     sx *= cap; sy *= cap;
     const sp = sp0 * cap;
+    // on a tall screen it stands on its short edge, as tall as it can be
+    deal.tall = camera.aspect < 1;
+    deal.hp = ((deal.tall ? CW : CH) * deal.s) / 2;
+    const hc = deal.hp * Math.cos(LEAN);
+    deal.fy = deal.P0.y - hc - DROP;
     // up the screen is away from the eye, with some lift
-    const v = new THREE.Vector3().addScaledVector(right, sx).addScaledVector(up, sy * 0.45).addScaledVector(fwd, Math.max(sy, 0) * 0.95);
-    const p = deal.P0.clone(), g = new THREE.Vector3(0, -GRAV, 0), wu = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), c = new THREE.Vector3();
-    let w = -deal.side * (7 + sp * 2.2), th = 0;
-    deal.n = Math.ceil(END / DT) + 2;
-    deal.X = new Float32Array(deal.n); deal.Y = new Float32Array(deal.n); deal.Z = new Float32Array(deal.n); deal.R = new Float32Array(deal.n);
-    for (let k = 0; k < deal.n; k++) {
-      deal.X[k] = p.x; deal.Y[k] = p.y; deal.Z[k] = p.z; deal.R[k] = th;
-      const h = rate(k * DT) * DT, s = v.length();
-      a.copy(g).addScaledVector(v, -(K1 + K2 * s)).add(c.crossVectors(wu, v).multiplyScalar(CURL * w));
-      v.addScaledVector(a, h); p.addScaledVector(v, h);
-      th += w * h; w *= Math.exp(-KW * h);
+    const v = V3().addScaledVector(rh, sx).addScaledVector(UP, sy * 0.55).addScaledVector(fh, Math.max(sy, 0) * 0.95);
+    const p = deal.P0.clone(), a = V3(), c = V3(), curl = CURL * -deal.side * (4 + sp);
+    const max = Math.ceil(5 / DT);
+    deal.X = new Float32Array(max); deal.Y = new Float32Array(max); deal.Z = new Float32Array(max); deal.S = new Float32Array(max);
+    let s = 0, k = 0;
+    for (; k < max - 1; k++) {
+      deal.X[k] = p.x; deal.Y[k] = p.y; deal.Z[k] = p.z; deal.S[k] = s;
+      // its world slows as it nears the floor, and runs again as it lands
+      const hgt = p.y - deal.fy - hc, slow = v.y < 0 ? Math.sin(Math.PI * clamp((0.5 - hgt) / 0.45, 0, 1)) : 0;
+      const h = DT * (1 - 0.55 * slow), sv = v.length();
+      a.set(0, -GRAV, 0).addScaledVector(v, -(K1 + K2 * sv)).add(c.crossVectors(UP, v).multiplyScalar(curl));
+      v.addScaledVector(a, h); p.addScaledVector(v, h); s += h;
+      if (p.y <= deal.fy + hc && v.y < 0) {
+        // back along the step to where it touched
+        const u = (deal.fy + hc - p.y) / (-v.y * h);
+        p.addScaledVector(v, -h * u); s -= h * u;
+        break;
+      }
     }
-    // whole turns, so it ends upright: the flight's own turn, rounded
-    const turns = Math.max(1, Math.round(Math.abs(th) / (2 * Math.PI)));
-    deal.spin = th ? (turns * 2 * Math.PI) / Math.abs(th) : 1;
-    deal.lean = Math.min(1, sp / 3);
-    const D = flight(END, new THREE.Vector3());
+    k = Math.min(k + 1, max - 1);
+    deal.X[k] = p.x; deal.Y[k] = p.y; deal.Z[k] = p.z; deal.S[k] = s;
+    deal.n = k + 1; deal.land = k * DT; deal.sl = s;
+    const D = p.clone();
     deal.reach = D.distanceTo(deal.P0);
-    // the camera ends a three-quarter look at it, from its side and a little below
-    deal.W.copy(fwd).addScaledVector(right, deal.side * 0.5).addScaledVector(up, 0.14).normalize();
+    // whole turns, faster the harder it was thrown, slowing to a stop as it lands
+    deal.spin = -deal.side * Math.min(3, 1 + Math.round(sp / 4)) * 2 * Math.PI;
+    deal.lean = Math.min(1, sp / 3);
+    // the pose: its face turned a little off where the camera ends, which
+    // is round to the far side of the throw and a little below its middle
+    deal.nz.copy(fh).negate().applyAxisAngle(UP, -deal.side * (SWING - TURN));
+    tmpM.makeBasis(c.crossVectors(UP, deal.nz), UP, deal.nz);
+    deal.Qb.setFromRotationMatrix(tmpM);
+    // where its edge touched, and where it slides to on the floor
+    deal.B0.copy(D).addScaledVector(UP, -deal.hp * Math.cos(LEAN)).addScaledVector(deal.nz, deal.hp * Math.sin(LEAN));
+    deal.vh.copy(v).setY(0);
+    if (deal.vh.length() > 1) deal.vh.setLength(1);
+    const vl = deal.vh.length();
+    // it rocks the way it was going, more the faster
+    deal.ra = 0.06 + 0.05 * vl; deal.rs = deal.vh.dot(deal.nz) >= 0 ? 1 : -1;
+    deal.C.copy(deal.B0).addScaledVector(deal.vh, vl > 1e-4 ? vl / (2 * SLIDE) : 0).addScaledVector(UP, hc).addScaledVector(deal.nz, -deal.hp * Math.sin(LEAN));
     deal.fov0 = camera.fov; deal.fov1 = camera.fov * 0.78;
     const tn = Math.tan((deal.fov1 * Math.PI) / 360);
-    // on a tall screen it is shown on its side, as a phone turned to look
-    // at it would: its long side along the screen's, so it can be larger
-    deal.tall = camera.aspect < 1;
-    const [sw, sh, fw, fh] = deal.tall ? [CH, CW, 0.84, 0.8] : [CW, CH, 0.8, 0.62];
-    deal.dist = Math.max((sw * deal.s) / (fw * 2 * tn * camera.aspect), (sh * deal.s) / (fh * 2 * tn));
-    // face on and upright in the camera's last frame: it looks with the
-    // world's up (camera.lookAt), so the card does too, not with the tilt
-    // of the camera it was dealt from, which leaves it rolled in the shot
-    tmpM.lookAt(c.copy(D).addScaledVector(deal.W, -deal.dist), D, camera.up);
-    deal.Qs.setFromRotationMatrix(tmpM);
-    // on its side, its top to the left: a phone turned clockwise reads it
-    if (deal.tall) deal.Qs.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));
-    state.deal = { t0: state.t, speed: sp, reach: deal.reach };
+    const [sw, sh, fw, fht] = deal.tall ? [CH, CW, 0.84, 0.8] : [CW, CH, 0.8, 0.62];
+    deal.dist = Math.max((sw * deal.s) / (fw * 2 * tn * camera.aspect), (sh * deal.s) / (fht * 2 * tn));
+    deal.dir.copy(fh).negate().applyAxisAngle(UP, -deal.side * SWING).multiplyScalar(Math.cos(LOW)).addScaledVector(UP, -Math.sin(LOW));
+    deal.end = deal.land + 0.05 + HOLD;
+    state.deal = { t0: state.t, speed: sp, reach: deal.reach, land: deal.land, floor: deal.fy };
     document.documentElement.classList.add("dk-deal");
   }
   function dealEnd() {
@@ -676,37 +709,97 @@ function start(cards, renderer, canvas, MC, bird) {
     hand.q.identity(); hand.w.set(0, 0);
     document.documentElement.classList.remove("dk-deal");
   }
+  // where the card is, and how turned, at deal time t
+  const ca = { b: V3() };
+  function cardAt(t, p, q) {
+    if (t < deal.land) {
+      flight(t, p);
+      const s = simAt(t), u = clamp(s / deal.sl, 0, 1);
+      // it leans back into its flight, flatter the harder it was thrown,
+      // spins, and over the second half rights itself into the pose
+      const eR = inOut(clamp((u - 0.4) / 0.6, 0, 1));
+      const tilt = 0.8 * deal.lean * outC(clamp(s / 0.2, 0, 1)) * (1 - eR);
+      q.copy(deal.Q0).slerp(poseQ(-LEAN, tmpQ2), eR).multiply(tmpQ.setFromEuler(tmpE.set(tilt, 0, deal.spin * (1 - (1 - u) ** 2.4))));
+      return;
+    }
+    // landed: a slide to a stop on its edge, and a rock that dies away
+    const tau = t - deal.land, vl = deal.vh.length(), tt = vl > 1e-4 ? Math.min(tau, vl / SLIDE) : 0;
+    ca.b.copy(deal.B0);
+    if (tt > 0) ca.b.addScaledVector(deal.vh, tt - (SLIDE * tt * tt) / (2 * vl));
+    const th = -LEAN + deal.rs * deal.ra * Math.exp(-6 * tau) * Math.max(0, 1 - tau) * Math.sin(13 * tau);
+    poseQ(th, q);
+    p.copy(ca.b).addScaledVector(UP, deal.hp * Math.cos(th)).addScaledVector(deal.nz, deal.hp * Math.sin(th));
+  }
   // where the camera is, at deal time t
-  const dc = { a: new THREE.Vector3(), b: new THREE.Vector3(), k: new THREE.Vector3(), p: new THREE.Vector3() };
+  const dc = { a: V3(), b: V3(), k: V3(), p: V3(), d: V3(), q: new THREE.Quaternion() };
   function dealCam(t) {
-    const e2 = inOut(clamp((t - SW0) / SW, 0, 1)), e3 = inOut(clamp((t - SW0 - SW) / HOLD, 0, 1));
-    const card = flight(t, dc.p);
+    const L = deal.land, t1 = Math.max(0.15, L - SW), tau = t - L;
+    const e2 = inOut(clamp((t - t1) / (L + 0.05 - t1), 0, 1)), e3 = inOut(clamp((tau - 0.05) / HOLD, 0, 1));
     // after it, a moment behind and backing off a little as it goes
     flight(t - 0.16, dc.a).addScaledVector(deal.OFF, 1 + 0.35 * outC(clamp(t / 0.5, 0, 1)));
-    // round to its face, closing in through the hold
-    dc.b.copy(card).addScaledVector(deal.W, -deal.dist * (1 - 0.07 * e3));
+    // low before it where it comes to rest, closing in and coming round to its face
+    dc.d.copy(deal.dir).applyAxisAngle(UP, deal.side * 0.14 * e3);
+    dc.b.copy(deal.C).addScaledVector(dc.d, deal.dist * (1 - 0.07 * e3));
     // it swings out on the far side first, so it comes round to the card
-    dc.k.copy(dc.a).add(dc.b).multiplyScalar(0.5).addScaledVector(deal.right, -deal.side * 0.5 * deal.dist);
+    dc.k.copy(dc.a).add(dc.b).multiplyScalar(0.5).addScaledVector(deal.right, -deal.side * 0.45 * deal.dist);
     bez(camera.position, dc.a, dc.k, dc.b, e2);
-    // eyes on the card from the first frame
-    deal.at.copy(deal.A).lerp(flight(t - 0.04 * (1 - e2), dc.k), outC(clamp(t / 0.18, 0, 1)));
+    // eyes on the card from the first frame; once it stands, on where it stands
+    cardAt(t - 0.04 * (1 - e2), dc.p, dc.q);
+    if (tau > 0) dc.p.lerp(deal.C, 0.6);
+    deal.at.copy(deal.A0).lerp(dc.p, outC(clamp(t / 0.18, 0, 1)));
+    // the landing: a punch in, and one shake
+    deal.kick = tau > 0 ? (1 - Math.exp(-tau / 0.025)) * Math.exp(-tau / 0.22) : 0;
+    if (tau > 0 && tau < 0.8) {
+      dc.k.set(Math.sin(tau * 75), 0.7 * Math.sin(tau * 94 + 1.3), 0).multiplyScalar(0.012 * deal.dist * Math.exp(-7 * tau)).applyQuaternion(camera.quaternion);
+      camera.position.add(dc.k); deal.at.add(dc.k);
+    }
     camera.lookAt(deal.at);
-    const fov = mix(deal.fov0, deal.fov1, e2);
+    const fov = mix(deal.fov0, deal.fov1, e2) * (1 - 0.06 * deal.kick);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-    // a light passes over it as the camera comes in, right to left
-    deal.lx = mix(1.25, -0.2, clamp((t - 0.9) / 1.8, 0, 1));
+    // a light passes over it from the landing, right to left
+    deal.lx = mix(1.25, -0.2, clamp((tau + 0.15) / 1.8, 0, 1));
   }
-  // where the card is, at deal time t
   function dealAt(t) {
-    const e1 = outC(clamp(t / 0.2, 0, 1)), e2 = inOut(clamp((t - SW0) / SW, 0, 1)), e3 = inOut(clamp((t - SW0 - SW) / HOLD, 0, 1));
-    flight(t, out.p);
-    // it leans back into its flight, flatter the harder it was thrown,
-    // and spins as the air lets it
-    const tilt = 0.8 * deal.lean * e1 * (1 - e2);
-    const yaw = deal.side * mix(-0.24, 0.08, e3) * e2;
-    out.q.copy(deal.Q0).slerp(deal.Qs, e2)
-      .multiply(tmpQ.setFromEuler(tmpE.set(tilt, yaw, spun(t))));
+    cardAt(t, out.p, out.q);
     out.s = deal.s; out.sh = 1;
+  }
+  // the floor shows only in the card's reflection, a faint light that
+  // fades with depth below it, and in the ring its landing sends out
+  const refl = { floor: { value: 0 }, fade: { value: 0.5 }, k: { value: 0 } };
+  const reflMat = (o) => {
+    const m = new THREE.MeshBasicMaterial({ ...o, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    m.onBeforeCompile = (s) => {
+      s.uniforms.uFloor = refl.floor; s.uniforms.uFade = refl.fade; s.uniforms.uRefl = refl.k;
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying float vFy;").replace("#include <project_vertex>", "#include <project_vertex>\nvFy = (modelMatrix * vec4(transformed, 1.0)).y;");
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFy;\nuniform float uFloor;\nuniform float uFade;\nuniform float uRefl;")
+        .replace("#include <dithering_fragment>", "float fall = clamp(1.0 - (uFloor - vFy) / uFade, 0.0, 1.0);\ngl_FragColor.rgb *= uRefl * fall * fall;\n#include <dithering_fragment>");
+    };
+    m.customProgramCacheKey = () => "refl";
+    return m;
+  };
+  const mir = new THREE.Mesh(plain, [reflMat({ map: blank }), reflMat({ map: blank }), reflMat({ color: 0x4a4a4e })]);
+  const MIR = new THREE.Matrix4();
+  mir.matrixAutoUpdate = false; mir.frustumCulled = false; mir.layers.set(FRONT); mir.visible = false; mir.renderOrder = 1;
+  scene.add(mir);
+  const ringGeo = new THREE.RingGeometry(0.94, 1, 96).rotateX(-Math.PI / 2);
+  const rings = [0, 1].map(() => {
+    const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    m.layers.set(FRONT); m.visible = false; m.renderOrder = 2; m.frustumCulled = false;
+    scene.add(m);
+    return m;
+  });
+  function floorAt(t, k) {
+    refl.floor.value = deal.fy; refl.fade.value = deal.hp * 1.6; refl.k.value = 0.26 * k;
+    MIR.makeScale(1, -1, 1); MIR.elements[13] = 2 * deal.fy;
+    for (let j = 0; j < 2; j++) {
+      const m = rings[j], u = (t - deal.land - j * 0.09) / (1 - j * 0.2);
+      m.visible = deal.on && u > 0 && u < 1;
+      if (!m.visible) continue;
+      const r = mix(0.15, j ? 1.1 : 1.6, outC(u)) * CW * deal.s;
+      m.position.copy(deal.B0).setY(deal.fy + 0.002);
+      m.scale.set(r, 1, r);
+      m.material.opacity = (j ? 0.12 : 0.22) * (1 - u) ** 2;
+    }
   }
 
   // each layout names the width that has to show; a tall screen backs the
@@ -954,16 +1047,19 @@ function start(cards, renderer, canvas, MC, bird) {
     camera.position.copy(cam.p);
     if (!still && state.held < 0) { camera.position.x += (light.x - 0.5) * 0.12; camera.position.y += (light.y - 0.5) * -0.06; }
     let fov = cam.fov, lx = light.x, ly = light.y;
-    if (deal.on) { dealCam(state.t - deal.t0); fov = camera.fov; lx = deal.lx; ly = 0.32; }
+    let fk = 0;
+    if (deal.on) { const t = state.t - deal.t0; dealCam(t); fov = camera.fov; lx = deal.lx; ly = 0.32; fk = outC(clamp(t / 0.4, 0, 1)); floorAt(t, fk); }
     else if (back.t >= 0) {
       // back from a deal: the camera returns to the deck's
       const k = outC(clamp((state.t - back.t) / 0.7, 0, 1));
+      fk = 1 - k; floorAt(0, fk);
       camera.position.lerpVectors(back.p, camera.position, k);
       camera.lookAt(tmpV.lerpVectors(back.at, cam.at, k));
       fov = mix(back.fov, cam.fov, k);
       if (k >= 1) back.t = -1;
     } else camera.lookAt(cam.at);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    key.intensity = 1.6 * (1 + (deal.on ? 0.5 * deal.kick : 0));
     key.position.copy(camera.position).add(tmpV.set((lx - 0.5) * 3.2, (0.5 - ly) * 2.2 + 0.6, -0.4).applyQuaternion(camera.quaternion));
 
     // the held card turns on, slowing, and settles face on once stopped
@@ -986,7 +1082,8 @@ function start(cards, renderer, canvas, MC, bird) {
       if (i === state.held) { if (deal.on) dealAt(state.t - deal.t0); else heldAt(); }
       else {
         lay.at(i);
-        if (state.held >= 0) out.sh *= 0.28;
+        // the deck steps back from the card in the hand, further from a dealt one
+        if (state.held >= 0) out.sh *= deal.on ? 0.1 : 0.28;
         if (H[i] > 1e-3) {
           // under the pointer it slides out a little in its own plane, so it
           // never cuts into the cards beside it: up off the drum, else toward you
@@ -1108,6 +1205,7 @@ function start(cards, renderer, canvas, MC, bird) {
     const dpr = renderer.getPixelRatio();
     let drew = false;
     one.visible = lifted >= 0;
+    mir.visible = false;
     for (const i of want) {
       const need = i === state.held ? Math.min(deal.on ? 2048 : 1600, Math.max(640, Math.round(canvas.clientWidth * dpr * (deal.on ? 0.85 : 0.6) / 128) * 128)) : 512;
       const b = big.get(i);
@@ -1143,11 +1241,17 @@ function start(cards, renderer, canvas, MC, bird) {
       m.visible = !state.solo || i === state.held;
       m.layers.set(i === lifted ? FRONT : 0);
       if (i === lifted) one.visible = false;
+      // a dealt card's reflection in the floor
+      if (i === lifted && fk > 0) {
+        mir.material[0].map = got.tex[0]; mir.material[1].map = got.tex[1];
+        mir.matrix.multiplyMatrices(MIR, m.matrix); mir.matrixWorldNeedsUpdate = true;
+        mir.visible = true;
+      }
       mesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
     }
 
     // the camera going to a dealt card, and back from it, is motion too
-    if ((deal.on && state.t - deal.t0 < SW0 + SW + HOLD) || back.t >= 0) mv = Math.max(mv, 1);
+    if ((deal.on && state.t - deal.t0 < deal.end) || back.t >= 0) mv = Math.max(mv, 1);
     state.motion = mv; state.hand = hm;
     mesh.instanceMatrix.needsUpdate = true;
     aShade.needsUpdate = true;

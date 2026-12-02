@@ -539,8 +539,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   }
 
   // A flick up deals the card in the hand: it flies off as thrown, the
-  // camera follows it out and holds it face on, large, the bar out of the
-  // way. A touch brings camera and card back. A flick deals after the
+  // camera follows it out, it lands on its edge on the floor and comes to
+  // rest standing, the camera low and its view kicked in at the landing,
+  // and holds it face on, large, the bar out of the way. A touch brings camera and card back. A flick deals after the
   // finger rested first, and up at a slant; a slow drag, or a flick that
   // stopped before the finger lifted, only turns it, and so does any flick
   // with reduced motion. A harder flick throws it further.
@@ -641,9 +642,30 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         assert.ok(Math.abs(fly.cx) < 0.85 && Math.abs(fly.cy) < 0.85, `at ${t}s the camera lost the card: ${JSON.stringify(fly)}`);
         assert.ok(fly.cam.some((v, k) => Math.abs(v - before.cam[k]) > 0.1), `at ${t}s the camera hasn't moved after it: ${JSON.stringify(fly.cam)}`);
       }
-      await at(1.2);
-      if (shots) await page.screenshot({ path: `${shots}/${name}-1.2.png` });
-      await at(3);
+      // it lands: on its edge on the floor, standing, then still, the
+      // camera low under its middle, and the view kicks in as it lands
+      const d = await dealt();
+      assert.ok(typeof d.land === "number" && typeof d.floor === "number", `the card never lands: ${JSON.stringify(d)}`);
+      const rest = () => page.evaluate(() => {
+        const d = window.__deck, i = d.state.held, c = d.camera, q = d.Q[i];
+        let lo = 9;
+        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) lo = Math.min(lo, d.P[i].clone().set((x * d.CW) / 2, (y * d.CH) / 2, 0).multiplyScalar(d.S[i]).applyQuaternion(q).add(d.P[i]).y);
+        return { lo: lo - d.state.deal.floor, ny: d.P[i].clone().set(0, 0, 1).applyQuaternion(q).y, p: d.P[i].toArray(), q: q.toArray(), y: d.P[i].y - d.state.deal.floor, camy: c.position.y - d.state.deal.floor, fov: c.fov };
+      });
+      await at(d.land + 0.05);
+      const kick = await rest();
+      if (shots) await page.screenshot({ path: `${shots}/${name}-land.png` });
+      await at(d.land + 1.1);
+      const r1 = await rest();
+      await at(d.land + 1.5);
+      const r2 = await rest();
+      assert.ok(Math.abs(r1.lo) < 0.01 && Math.abs(r2.lo) < 0.01, `the card isn't on the floor: ${JSON.stringify([r1, r2])}`);
+      assert.ok(Math.abs(r2.ny) < 0.2, `the card doesn't stand: ${JSON.stringify(r2)}`);
+      const turned = 2 * Math.acos(Math.min(1, Math.abs(r1.q.reduce((a, v, k) => a + v * r2.q[k], 0))));
+      assert.ok(r1.p.every((v, k) => Math.abs(v - r2.p[k]) < 1e-4) && turned < 1e-3, `the card hasn't come to rest: ${JSON.stringify([r1, r2])}`);
+      assert.ok(r2.camy > 0 && r2.camy < r2.y, `the camera isn't low: ${JSON.stringify(r2)}`);
+      assert.ok(kick.fov < r1.fov * 0.99, `the view didn't kick in at the landing: ${JSON.stringify([kick.fov, r1.fov])}`);
+      await at(Math.max(3, d.land + 1.6));
       const shot = await view();
       if (shots) await page.screenshot({ path: `${shots}/${name}-3.png` });
       // the shot: large, in the middle, face on, larger than in the hand
