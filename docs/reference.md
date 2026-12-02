@@ -2015,6 +2015,51 @@ at start-up. A session already running therefore keeps the window it began with,
 while the gateway's own `/models` and every request from then on are right at
 once.
 
+#### Context window and compaction in a routing group
+
+A routing group's **Context** is the window its client is told for the
+group. Its members' windows still decide whether each member can take a
+request. For a group, those values are resolved in this order:
+
+1. The group's `context=`, when it is set: a size such as `200k`, or
+   `smallest`, the smallest known member window, worked out again as
+   members change.
+2. With no `context=`, the group is told its largest known member window.
+3. A member's effective window is its own `magpie model context`,
+   then its provider's `"*"` window, then the provider's list, then
+   models.dev.
+4. A window set for one agent with `magpie model window` is applied last
+   and wins for that agent, including for a `group/<id>` entry.
+
+For example, this tells clients that `group/work` holds 200K tokens:
+
+```sh
+magpie group set work context=200k
+```
+
+The group window changes the advertised entry, not what an upstream model
+can take. A request that no longer fits the member routing would choose is
+still moved to another member that can hold it when one is available. A
+group set to its largest member can therefore use a long member for a long
+conversation, while `context=smallest` asks the client to stay within every
+member's window.
+
+**Compact at** is separate. `compact=` tells Codex and Claude Code where
+they compact on the group. It comes before the smallest Compact at set on
+its members or their providers, and either of those comes before Long
+conversations. It does not change the group's advertised Context and is
+not an OpenCode compaction setting.
+
+OpenCode uses the effective group window from its magpie provider entry.
+For a group set to `context=200k`, OpenCode receives
+`limit.context: 200000` and applies its own automatic-compaction policy to
+that window.
+
+Choose `group/work` in the OpenCode row for a file magpie writes, or in
+the OpenCode configuration or plugin that selects its model. OpenCode
+reads a changed limit when it next starts. A lower Context is the
+supported way to make OpenCode compact earlier for a cost budget.
+
 #### All of a model at once: `magpie model spec`
 
 `magpie model spec` sets a model's window, reply limit, vision and reasoning
@@ -2227,6 +2272,11 @@ the vendor's cache of it is worth keeping), `session`, `turn`, `off` or
 its errors go to the agent).
 `models=` replaces the whole list, in order; a bare model id works when only
 one provider serves it.
+
+`context=` sets the window the group advertises and `compact=` sets where
+Codex and Claude Code compact on it. [Context window and compaction in a
+routing group](#context-window-and-compaction-in-a-routing-group) gives
+the precedence, mixed-window behavior and the OpenCode effect.
 
 `listed=no` (the group editor's **Model lists: The group alone**) keeps the
 models a group names, and those its patterns match, out of `magpie models`,
