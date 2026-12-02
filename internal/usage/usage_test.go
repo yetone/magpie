@@ -329,3 +329,19 @@ func TestIsLibrary(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserUserAgentNeedsAnAgentName(t *testing.T) {
+	old := PluginAgents
+	PluginAgents = func() []Known { return []Known{{ID: "test-editor", Names: []string{"test-editor"}}} }
+	t.Cleanup(func() { PluginAgents = old })
+	for ua, want := range map[string]string{
+		"Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/144 Safari/537.36": "other",
+		"Mozilla/5.0 (test-editor/2)":                                         "other",
+		"Mozilla/5.0 (Macintosh) test-editor/2":                               "test-editor",
+		"MyApp/2.0 (Linux)":                                                   "MyApp",
+	} {
+		if got := AgentOf(ua); got != want {
+			t.Errorf("AgentOf(%q) = %q, want %q", ua, got, want)
+		}
+	}
+}

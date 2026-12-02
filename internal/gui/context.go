@@ -559,10 +559,12 @@ func contextOfRecsFor(routes []ctxRec, days int, only string) ctxJSON {
 	// each route's own agent
 	scripts := map[string]int{}
 	for i := range routes {
-		if a := routes[i].Agent; a == "other" || usage.IsLibrary(a) {
-			if a != "other" {
-				scripts[a]++
-			}
+		a := routes[i].Agent
+		switch {
+		case a == "other", strings.EqualFold(a, "Mozilla"): // Older records kept the browser's UA prefix
+			routes[i].Agent = scriptsAgent
+		case usage.IsLibrary(a):
+			scripts[a]++
 			routes[i].Agent = scriptsAgent
 		}
 	}

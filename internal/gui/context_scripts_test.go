@@ -43,6 +43,7 @@ func TestContextScriptsAreOneCard(t *testing.T) {
 	add("Bun", "b1", 2)
 	add("curl", "", 1)
 	add("other", "", 1)
+	add("Mozilla", "legacy-browser", 1)
 	add("OpenAI", "o1", 1)
 	add("claude", "c1", 3)
 	dir := gateway.HistoryDir()
@@ -60,7 +61,7 @@ func TestContextScriptsAreOneCard(t *testing.T) {
 			t.Fatalf("round %d: cards %v", round, ids)
 		}
 		s := out.Agents[0]
-		if s.Requests != 9 || !slices.Equal(s.Clients, []string{"python-httpx", "Bun", "OpenAI", "curl"}) {
+		if s.Requests != 10 || !slices.Equal(s.Clients, []string{"python-httpx", "Bun", "OpenAI", "curl"}) {
 			t.Fatalf("round %d: scripts' card %+v", round, s)
 		}
 		for _, x := range out.Sessions {

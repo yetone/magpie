@@ -550,7 +550,8 @@ func AgentOf(ua string) string {
 			return k.ID
 		}
 	}
-	if libraries[l] {
+	browser := l == "mozilla" && len(ua) > len(name) && ua[len(name)] == '/'
+	if browser || libraries[l] {
 		// an SDK's own User-Agent first, the app's after it: DSH's Gemini
 		// route goes out as "google-genai-sdk/2.32.0 gl-node/v25.8.2,
 		// deepseek-harness/0.2.2-rc.5 (+https://…) dsh-profile/headless"
@@ -558,7 +559,7 @@ func AgentOf(ua string) string {
 			return id
 		}
 	}
-	if name == "" {
+	if name == "" || browser {
 		return "other"
 	}
 	return name
