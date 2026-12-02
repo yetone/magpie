@@ -9031,7 +9031,7 @@ $("#modal").addEventListener("keydown", (e) => {
 });
 // A dialog stays centred while it fills in, until the reader's first press
 // or key (the owner 10-24); then it holds what was last pressed in place.
-const modalHold = { off: 0, at: null, y: 0, cap: null, capSet: "", touched: false, copy: null };
+const modalHold = { off: 0, at: null, y: 0, cap: null, capSet: "", touched: false, copy: null, box: "" };
 // openModal giving a redraw's focus back: not a new place to hold
 let modalRefocus = false;
 // how far down the dialog an element sits, its animation left out: one
@@ -9114,13 +9114,13 @@ function holdModal(later) {
   if (!modalHold.touched) {
     // untouched: centred, as it opened, over what it holds now; measured
     // by its layout, as content that comes while it opens is measured
-    // under the open's scale
+    // under the open's scale. No cap from its place: capped by it, a dialog
+    // growing from short would take a frame a step to reach the middle, and
+    // one let go by a resize would be centred at its held height
+    d.style.maxHeight = "100%";
     modalHold.off = Math.max(0, (space - Math.min(d.offsetHeight, space)) / 2);
     modalHold.cap = null;
-    // no cap from its place: capped by it, a dialog growing from short would
-    // take a frame a step to reach the middle
     d.style.top = modalHold.off + "px";
-    d.style.maxHeight = "100%";
     modalHold.capSet = "";
     if (y != null) modalHold.y = modalDepth(modalHold.at, d) ?? y;
     modalHold.screen = modalHold.off + modalHold.y + modalScrolled(modalHold.at);
@@ -9164,7 +9164,15 @@ function holdModal(later) {
 {
   const m = $("#modal"), d = m.firstElementChild, later = () => holdModal(true);
   new ResizeObserver(later).observe(d);
-  new ResizeObserver(later).observe(m);
+  // the window resized: held or not, the dialog is centred again over what
+  // it holds, until the next press (normalcoder_ on X: held at its first
+  // top, a shorter window squeezed it from below)
+  new ResizeObserver(() => {
+    const box = m.hidden ? "" : m.clientWidth + "x" + m.clientHeight;
+    if (box && modalHold.box && box !== modalHold.box) modalHold.touched = false;
+    modalHold.box = box;
+    later();
+  }).observe(m);
   new MutationObserver(() => holdModal()).observe(d, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "hidden", "open"] });
   // the reader's own press or key: from here the dialog holds its place
   m.addEventListener("pointerdown", (e) => { modalHold.touched = true; modalMark(e.target); }, true);
