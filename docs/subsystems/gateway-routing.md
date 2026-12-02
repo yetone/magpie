@@ -311,6 +311,19 @@ higher effort, an error naming no levels, and the provider's `errors=pass`
 keep the reply as it came (`TestStreamEffortRefusalRetriesBeforeContent`,
 `TestStreamEffortRefusalRetryBoundaries`,
 `TestStreamOtherFailuresDoNotLearnEffort`).
+A higher level a provider with no accounts turns away with a 400 that
+names reasoning effort and lists the levels it takes (`effortRefused`,
+English or Chinese, quoted or not: a relay's "不支持的 reasoning.effort:
+'xhigh' (可选: high, low, medium, minimal)", @EmotionAurora on X) is asked
+again once at the nearest listed level (`effortClamp` in
+[`effort_clamp.go`](../../internal/gateway/effort_clamp.go)), relayed or
+translated. The list is remembered for that provider and model until
+magpie restarts, and later requests go at the nearest of it from the start
+(`fitTaken`). Nothing rests. A refusal that lists the level sent, or names
+another field, goes back as it came
+(`TestEffortClampedToTheLevelsListed`, `TestEffortNotClampedForOtherRefusals`).
+An account's refusal stays with #520's other accounts and error
+(`effort_accounts.go`), which now read the same words.
 Any other 400 goes back as it came (`TestOtherBadRequestNotAskedAgainAtLow`). A session on Codex's
 own model sends them to ChatGPT as Codex sent them, whatever the config says
 (`TestCodexAppSideTurnsStayWithAnOwnModelSession`); so does a session model

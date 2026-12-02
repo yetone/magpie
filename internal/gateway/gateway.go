@@ -603,6 +603,9 @@ type Server struct {
 	// unfit remembers the endpoints each provider's models were turned away
 	// from, so every later turn goes straight to one that takes them.
 	unfit map[string]bool
+	// effortsTaken is the reasoning levels each provider's model was said
+	// to take by a refusal of another (effort_clamp.go)
+	effortsTaken map[string][]string
 	// voidRooms is the reply limit each provider's model is asked for
 	// when a request names none, once its API's own default cut a reply
 	// that said nothing (voidRoom)
@@ -8050,7 +8053,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// reasoning off at a level the model turned away before (below), at its
 	// lowest
 	asked := bodyEffort(proto, body)
-	effort := fitFor(p, model, asked)
+	effort := s.fitTaken(p, model, fitFor(p, model, asked))
 	if offEffort(effort) && s.turnedAway(p, model, effort, proto) {
 		effort = onEffort(p, model)
 	}
@@ -8556,6 +8559,25 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			if nb, ok := withoutReasoningOff(body); ok {
 				offRetried = true
 				if res, err = s.forward(r.Context(), p, proto, path, p.Prepare(nb), r.Header); err != nil {
+					return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
+				}
+			}
+		}
+	}
+	if e := bodyEffort(proto, body); res.StatusCode == http.StatusBadRequest && e != "" && !offEffort(e) {
+		// a level the vendor doesn't take on the model, turned away with
+		// the ones it does (effort_clamp.go): asked again once at the
+		// nearest of those, and so from then on
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		res.Body.Close()
+		res.Body = io.NopCloser(bytes.NewReader(b))
+		if to, ok := s.effortClamp(p, model, e, res.StatusCode, b); ok {
+			if nb := withBodyEffort(proto, body, to); !bytes.Equal(nb, body) {
+				body = nb
+				if at, _ := r.Context().Value(wireAtKey{}).(*wireAt); at != nil {
+					at.effort, at.set = to, true
+				}
+				if res, err = s.forward(r.Context(), p, proto, path, p.Prepare(body), r.Header); err != nil {
 					return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
 				}
 			}
@@ -9569,6 +9591,9 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 	var beforeOff *Request
 	var toolsRefusal []byte
 	offAsked := false
+	// a level the vendor turned away was asked again at one it takes
+	// (effortClamp); once
+	effortClamped := false
 	// the reply limit was filled in, the client having named none
 	// (fillsOutput)
 	filledOutput := false
@@ -9615,6 +9640,11 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		if offEffort(req.Effort) && s.turnedAway(p, model, req.Effort, to) {
 			r := *req
 			r.Effort, req = onEffort(p, model), &r
+		}
+		if e := s.fitTaken(p, model, req.Effort); e != req.Effort {
+			// at a level the vendor said the model takes (effortClamp)
+			r := *req
+			r.Effort, req = e, &r
 		}
 		if to == provider.Anthropic && req.ThinkOff && !s.fits(p.ID, offRefused(model), to) {
 			req = thinkingBackOn(p, model, req)
@@ -10058,6 +10088,15 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			s.markUnfit(p.ID, formatRefused(model), to)
 			req = req.inSystem()
 			continue
+		}
+		if !effortClamped {
+			if _, ok := s.effortClamp(p, model, req.Effort, res.StatusCode, b); ok {
+				// a level the vendor doesn't take on the model, turned
+				// away with the ones it does: asked again once at the
+				// nearest of those (fitTaken, above), and so from then on
+				effortClamped = true
+				continue
+			}
 		}
 		if offEffort(req.Effort) && res.StatusCode == http.StatusBadRequest && (effortLevelsNamed.Match(b) || p.IsVertex() && geminiRefusedLevel(b) != "") {
 			// reasoning turned off, which the model refuses naming the
