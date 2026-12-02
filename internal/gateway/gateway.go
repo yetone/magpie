@@ -1186,8 +1186,10 @@ func (s *Server) Handler() http.Handler {
 	// the goroutine dump first, ahead of every lock the rest can be stuck
 	// on (dumpFirst)
 	// a socket's turns go through all of it again (socketEntry); the
-	// agent's Retry-After is bounded on the way out (retryCapped)
-	return socketEntry(s.dumpFirst(retryCapped(s.counted(headerLogged(holdCatalog(corsGuard(callerGuard(readOnlyGuard(mux, keySurfaceGuard(mux, withCaller(keptBodyRequests(keyLimited(agentHeld(s.keySessions(mux, s.keySlots(mux, mux))))))))))))))))
+	// agent's Retry-After is bounded on the way out (retryCapped); a
+	// caller the gateway is shared with isn't told how it was routed
+	// (routingUntold)
+	return socketEntry(s.dumpFirst(retryCapped(s.counted(headerLogged(holdCatalog(corsGuard(callerGuard(routingUntold(readOnlyGuard(mux, keySurfaceGuard(mux, withCaller(keptBodyRequests(keyLimited(agentHeld(s.keySessions(mux, s.keySlots(mux, mux)))))))))))))))))
 }
 
 // routes are the client APIs, each by its pattern: readOnlyGuard reads

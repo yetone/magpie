@@ -6,7 +6,8 @@ package gateway
 // counts usage by it puts every provider's glm-5.3-flash in one bucket.
 //
 // Every reply carries X-Magpie-Provider (the provider's id) and
-// X-Magpie-Model (magpie's provider/model id of the member that answered).
+// X-Magpie-Model (magpie's provider/model id of the member that answered),
+// except one to a caller the gateway is shared with (routingUntold).
 // The body's model is the one the agent asked for whenever the request
 // went out under another name — a group's member, an alias, a fallback,
 // a provider/model id, a name the user gave the model upstream — since

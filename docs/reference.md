@@ -2959,7 +2959,10 @@ models are named `provider/model`.
   the answer is audio, so a masked value is read aloud as its
   placeholder.
 - Every reply names who answered in `X-Magpie-Provider` (the provider)
-  and `X-Magpie-Model` (`provider/model`), and so does the usage log.
+  and `X-Magpie-Model` (`provider/model`), and so does the usage log. A
+  caller with a gateway key, or from another computer, isn't told: its
+  replies carry neither, nor a vendor's names for your organization or
+  account (`Openai-Organization`, `Anthropic-Organization-Id`).
 
 Anything with a base-URL setting can use it:
 
