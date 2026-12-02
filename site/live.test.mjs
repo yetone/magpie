@@ -580,11 +580,19 @@ test("live: one viewer's sockets, and a page's joins, are bounded", async () => 
   const r = obj.open(who);
   assert.equal(r.status, 429);
   assert.equal((await r.json()).error.code, "limit_reached");
-  // joins spend the page's rate like emits
+  // joins spend the page's rate like emits. The rate refills with time
+  // (40 a second), so the clock is held: 81 messages taking over 25ms
+  // on a busy machine would earn the last one a token back
   const A = await open(s, sh.id, await session(s, sh.id, { visitor: (await visitor(s, "Bo")).key }));
-  for (let i = 0; i < 80; i++) await A.say({ t: i % 2 ? "leave" : "join", room: "r" });
-  A.take();
-  await A.say({ t: "join", room: "r", ref: 9 });
+  const now = Date.now, t = now();
+  Date.now = () => t;
+  try {
+    for (let i = 0; i < 80; i++) await A.say({ t: i % 2 ? "leave" : "join", room: "r" });
+    A.take();
+    await A.say({ t: "join", room: "r", ref: 9 });
+  } finally {
+    Date.now = now;
+  }
   assert.equal(A.take()[0].code, "rate_limited");
 });
 
