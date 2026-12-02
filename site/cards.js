@@ -168,7 +168,8 @@ async function lookOf(env, url) {
 async function ogKey(env, url, text, lang) {
   const look = await lookOf(env, url);
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${text}\n${look}\n${lang}`));
-  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+  const key = Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+  return { key, look };
 }
 
 // headless Chrome on Cloudflare loads the card's ?og page, where card.js
@@ -178,21 +179,35 @@ export async function browserShot(env, at) {
   const browser = await puppeteer.launch(env.BROWSER);
   try {
     const tab = await browser.newPage();
+    const script = new URL("/card.js", at).href;
+    let look = "";
+    tab.on("response", (res) => {
+      if (res.url() === script && res.request().resourceType() === "script") look = res.headers().etag || "";
+    });
     await tab.setViewport({ width: 1000, height: 800, deviceScaleFactor: 1 });
     await tab.goto(at, { waitUntil: "load", timeout: 20000 });
     await tab.waitForFunction("typeof window.__og === 'string'", { timeout: 20000 });
     const got = await tab.evaluate("window.__og");
     const m = /^data:image\/jpeg;base64,(.+)$/.exec(got || "");
     if (!m) throw new Error("card.js gave no picture");
-    return Uint8Array.from(atob(m[1]), (ch) => ch.charCodeAt(0));
+    return { bytes: Uint8Array.from(atob(m[1]), (ch) => ch.charCodeAt(0)), look };
   } finally {
     await browser.close().catch(() => {});
   }
 }
 
+// sameLook is whether two ETags of card.js name the same bytes, the weak
+// form (W/"…", what a compressed reply carries) as the strong; unknown,
+// never the same, when either is missing.
+export function sameLook(a, b) {
+  const tag = (e) => (e || "").replace(/^W\//, "");
+  return !!tag(a) && tag(a) === tag(b);
+}
+
 // one drawing per picture at a time in this isolate
 const drawing = new Map();
-async function ensure(env, url, id, key, lang, shoot) {
+async function ensure(env, url, id, { key, look }, lang, shoot) {
+  if (!look) throw new Error("unknown card.js version");
   const at = `og/${key}.jpg`;
   const have = await env.CARDS.get(at);
   if (have) return have.body;
@@ -200,7 +215,13 @@ async function ensure(env, url, id, key, lang, shoot) {
   if (!drawing.has(at)) {
     drawing.set(at, (async () => {
       try {
-        const bytes = await shoot(env, `${url.origin}/c/${encodeURIComponent(id)}?og=1&lang=${lang}`);
+        const shot = await shoot(env, `${url.origin}/c/${encodeURIComponent(id)}?og=1&lang=${lang}`);
+        // the card.js the browser drew with is the one the key names
+        // (#8516): an instance on the other side of a deploy computes the
+        // key of one card.js while the browser loads the other. Edge
+        // compression weakens the browser's ETag (W/"…"), the bytes the same.
+        if (!sameLook(shot.look, look)) throw new Error("card.js changed while drawing the preview");
+        const bytes = shot.bytes;
         await env.CARDS.put(at, bytes, { httpMetadata: { contentType: "image/jpeg" } });
         return bytes;
       } finally { drawing.delete(at); }
@@ -266,11 +287,11 @@ export async function page(req, env, ctx, shoot = browserShot) {
   // the preview's picture; drawn now, in the background, when it isn't yet,
   // so it is there by the time the link is shared (not for the drawing's
   // own load of this page)
-  const key = await ogKey(env, url, got.text, lang);
+  const preview = await ogKey(env, url, got.text, lang);
   if (req.method === "GET" && !url.searchParams.has("og") && env.CARDS && ctx && ctx.waitUntil) {
-    ctx.waitUntil(ensure(env, url, card.id, key, lang, shoot).catch((e) => console.log(`card picture for ${card.id} not drawn: ${e && e.message}`)));
+    ctx.waitUntil(ensure(env, url, card.id, preview, lang, shoot).catch((e) => console.log(`card picture for ${card.id} not drawn: ${e && e.message}`)));
   }
-  const pic = `${SITE}/c/${encodeURIComponent(card.id)}/og.jpg?lang=${lang}&amp;v=${key.slice(0, 12)}`;
+  const pic = `${SITE}/c/${encodeURIComponent(card.id)}/og.jpg?lang=${lang}&amp;v=${preview.key.slice(0, 12)}`;
   const og = `<meta property="og:image" content="${pic}">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">

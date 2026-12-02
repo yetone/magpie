@@ -1043,10 +1043,28 @@ test("contributor card: the link preview shows the card itself, drawn once and k
   } } };
   const shots = [];
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
-  const shoot = async (_, at) => { shots.push(at); return jpeg; };
+  const shoot = async (_, at) => { shots.push(at); return { bytes: jpeg, look }; };
   const waits = [];
   const ctx = { waitUntil: (p) => { waits.push(p); } };
   const v = async (path) => (await (await cardPage(new Request("https://usemagpie.ai" + path), env, ctx, shoot)).text()).match(/og\.jpg\?lang=\w+&amp;v=([0-9a-f]{12})"/)[1];
+
+  // The browser can reach an instance from the other side of a deploy.
+  const mixed = await ogImage(new Request("https://usemagpie.ai/c/ada/og.jpg?lang=zh"), env, ctx,
+    async () => ({ bytes: jpeg, look: '"other-worker"' }));
+  assert.equal(mixed.status, 302, "a mismatched drawing is not served");
+  assert.equal(env.CARDS.objs.size, 0, "a mismatched drawing is not cached");
+  // nor one whose card.js the browser couldn't tell
+  const untold = await ogImage(new Request("https://usemagpie.ai/c/ada/og.jpg?lang=zh"), env, ctx,
+    async () => ({ bytes: jpeg, look: "" }));
+  assert.equal(untold.status, 302);
+  assert.equal(env.CARDS.objs.size, 0);
+  // the browser's card.js came compressed through the edge, its ETag
+  // weak: the same bytes, kept
+  const weak = await ogImage(new Request("https://usemagpie.ai/c/ada/og.jpg?lang=en"), env, ctx,
+    async () => ({ bytes: jpeg, look: "W/" + look }));
+  assert.equal(weak.status, 200, "a weak ETag of the same card.js is the same look");
+  assert.equal(env.CARDS.objs.size, 1);
+  env.CARDS.objs.clear();
 
   // a view of the page draws its picture in the background, once
   const v1 = await v("/c/ada?lang=zh");
