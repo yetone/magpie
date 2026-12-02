@@ -40,9 +40,11 @@ const (
 	// the points a trend is drawn from, and fitted over
 	balanceShowSpan = 14 * 24 * time.Hour
 	balanceFitSpan  = 7 * 24 * time.Hour
-	// a fit needs this many points, this far apart first to last
+	// a fit needs this many points, this far apart first to last: a day,
+	// as a morning's spending carried around the clock runs out days
+	// early (skytechfyh, plugins#1845, a window's pace the same way)
 	balanceFitPoints = 3
-	balanceFitMin    = time.Hour
+	balanceFitMin    = 24 * time.Hour
 	// a runs-out further than this isn't said
 	balanceRunsOutMax = 365 * 24 * time.Hour
 )

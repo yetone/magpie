@@ -111,6 +111,26 @@ func TestBalanceTrendRunsOut(t *testing.T) {
 	}
 }
 
+// TestBalanceTrendNotFromAMorning: a balance spent through a working
+// morning, $5 of $100 in five hours, isn't said to run out in four days, the
+// morning's pace carried through the night; its points are drawn, and a day
+// of readings, the night's rest in it, is fitted (as plugins#1845's window
+// pace, skytechfyh).
+func TestBalanceTrendNotFromAMorning(t *testing.T) {
+	now := time.Date(2026, 12, 2, 5, 45, 0, 0, time.UTC)
+	h := func(n float64) time.Time { return now.Add(time.Duration(-n * float64(time.Hour))) }
+	morning := []BalancePoint{{h(5), 100}, {h(3.5), 98.6}, {h(2), 97.1}, {h(0), 95}}
+	tr := balanceTrend(morning, now)
+	if tr == nil || len(tr.Points) != 4 || tr.RunsOut != nil || tr.FitFrom != nil {
+		t.Fatalf("a morning's trend = %+v, want its points and no runs-out", tr)
+	}
+	day := append([]BalancePoint{{h(29), 102}, {h(24), 100.5}, {h(17), 100}}, morning...)
+	tr = balanceTrend(day, now)
+	if tr == nil || tr.RunsOut == nil || tr.RunsOut.Sub(now) < 10*24*time.Hour {
+		t.Fatalf("a day's trend = %+v, want a runs-out more than ten days off", tr)
+	}
+}
+
 // TestBalanceHistoryTwoCurrencies (gakki on Discord): DeepSeek tells an
 // account's CNY and USD balances in an order that changes between reads.
 // The card says them in one order every time, the money left first, and
