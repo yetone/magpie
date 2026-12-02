@@ -1057,6 +1057,12 @@ cause:
   in five packages, each a binary held 45 to 49 minutes after its
   tests passed. 6da24041b bounded the waits. A wait that only saves
   time (a warm-up, a cache fill) has a deadline from its first commit.
+- 12-02: and again. qq01-hub posted a fix for #8329
+  (TestWebBackendKeepsMemory, a port freed by freePort and taken before
+  the child bound it) on 11-30, with a red reproduction. It sat for two
+  days until the test went red on macOS CI at 6b6292a0b. 7f67a5fed
+  landed it unchanged. The tick that sees a patch on a red issue
+  reviews it.
   - The same day's macOS CI red at 0d78451cb (share 1 at its 45-minute
     cap, no line printed) was first put down to #5267 by the review. It
     was go test reading internal/library's 2.7 GB test log
