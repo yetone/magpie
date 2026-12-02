@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -121,7 +122,10 @@ func TestKeptCallsHoldNoText(t *testing.T) {
 				t.Fatalf("%q kept in %s", w, b)
 			}
 		}
-		if fi, _ := os.Stat(p); fi.Mode().Perm()&0o077 != 0 {
+		// Windows only reports the read-only bit, so it can't check Unix mode bits.
+		if fi, err := os.Stat(p); err != nil {
+			t.Fatal(err)
+		} else if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 			t.Fatalf("kept file mode %v", fi.Mode())
 		}
 	}
