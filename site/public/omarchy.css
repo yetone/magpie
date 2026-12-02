@@ -41,8 +41,10 @@ html.omarchy .shot picture img, html.omarchy .shot img.pick, html.omarchy .split
 html.omarchy .community .glyph { background: var(--om-accent); color: var(--bg); }
 html.omarchy .install code::before { content: "❯ "; color: var(--om-accent); }
 html.omarchy .grid code, html.omarchy article :not(pre) > code { color: var(--om-accent); }
-html.omarchy pre .k { color: var(--om-accent); }
+html.omarchy pre .k, html.omarchy pre .t { color: var(--om-accent); }
 html.omarchy pre .s { color: var(--om-green); }
+html.omarchy pre .n { color: var(--om-yellow); }
+html.omarchy pre .p, html.omarchy pre .f { color: var(--ink); }
 html.omarchy .url .n { color: var(--om-accent); }
 html.omarchy .note { border-left-width: 1px; }
 html.omarchy .callout::before { background: var(--om-accent); }

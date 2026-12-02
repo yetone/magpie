@@ -11,6 +11,11 @@
   --btn-ink: #fafafa;
   --code: #f4f4f5;
   --warn: #8a5a00;
+  --hl-k: #b0306b;
+  --hl-s: #2b7a3d;
+  --hl-n: #a14e00;
+  --hl-p: #1d5fa6;
+  --hl-f: #6a45bd;
   --shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 40px -12px rgba(0,0,0,.18);
 }
 :root[data-theme="dark"] {
@@ -25,6 +30,11 @@
   --btn-ink: #0b0b0c;
   --code: #131315;
   --warn: #e0b35c;
+  --hl-k: #f08cb6;
+  --hl-s: #9ad295;
+  --hl-n: #e6b36b;
+  --hl-p: #8dbbf0;
+  --hl-f: #bba5f5;
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 20px 60px -20px rgba(0,0,0,.8);
 }
 @media (prefers-color-scheme: dark) {
@@ -40,6 +50,11 @@
     --btn-ink: #0b0b0c;
     --code: #131315;
     --warn: #e0b35c;
+    --hl-k: #f08cb6;
+    --hl-s: #9ad295;
+    --hl-n: #e6b36b;
+    --hl-p: #8dbbf0;
+    --hl-f: #bba5f5;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 20px 60px -20px rgba(0,0,0,.8);
   }
 }
@@ -143,9 +158,13 @@ article :not(pre) > code { font-size: .86em; background: var(--code); border: 1p
 pre { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; overflow-x: auto; font-size: 13.5px; line-height: 1.75; color: var(--ink); }
 .code .lang ~ pre { padding-top: 42px; }
 .code > .copy ~ pre { padding-right: 84px; }
+/* code colour, painted by docs.js from each block's label */
 pre .c { color: var(--ink3); }
-pre .k { color: var(--ink); font-weight: 600; }
-pre .s { color: var(--ink2); }
+pre .k, pre .t { color: var(--hl-k); }
+pre .s { color: var(--hl-s); }
+pre .n { color: var(--hl-n); }
+pre .p { color: var(--hl-p); }
+pre .f { color: var(--hl-f); }
 .copy { height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--ink2); font: inherit; font-size: 12.5px; cursor: pointer; }
 .copy:hover { color: var(--ink); border-color: var(--ink3); }
 .code > .copy { position: absolute; top: 8px; right: 8px; }

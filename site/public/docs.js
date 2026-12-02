@@ -1,3 +1,137 @@
+// Code colour: each <pre> is coloured by the language its label names (a file
+// name, "Shell", "Terminal"…), or, with a label that names none, by what it
+// holds. The text is read whole and painted again, so the copy buttons, which
+// read textContent, copy the same bytes.
+(() => {
+  const sticky = (src) => new RegExp(src, "y");
+  const words = (list) => sticky("(?:" + list.split(" ").join("|") + ")(?![\\w$])");
+  const STR = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`;
+  const NUM = sticky(String.raw`-?(?:0x[\da-fA-F]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w.])`);
+
+  // a rule: [class, sticky regex, when(state)?, then(state, text)?]; the
+  // first that matches at the cursor wins, else one character goes plain
+  const JS = [
+    ["c", sticky(String.raw`\/\/[^\n]*|\/\*[\s\S]*?\*\/`)],
+    ["p", sticky(`(?:${STR})(?=\\s*:)`)],
+    ["s", sticky(`${STR}|\`(?:[^\`\\\\]|\\\\.)*\``)],
+    ["k", words("async await break case catch class const continue default delete do else export extends finally for from function if import in instanceof let new of return static super switch this throw try typeof var void while yield")],
+    ["n", words("true false null undefined NaN Infinity")],
+    ["n", NUM],
+    ["f", sticky(String.raw`[A-Za-z_$][\w$]*(?=\s*\()`)],
+    ["p", sticky(String.raw`[A-Za-z_$][\w$]*(?=\s*:(?!:))`)],
+    [null, sticky(String.raw`[A-Za-z_$][\w$]*`)],
+  ];
+  const PY = [
+    ["c", sticky("#[^\\n]*")],
+    ["p", sticky(`(?:${STR})(?=\\s*:)`)],
+    ["s", sticky(`[rbfRBF]{0,2}(?:"""[\\s\\S]*?"""|${STR})`)],
+    ["k", words("and as assert async await break class continue def del elif else except finally for from global if import in is lambda not or pass raise return try while with yield")],
+    ["n", words("True False None")],
+    ["n", NUM],
+    ["f", sticky(String.raw`[A-Za-z_]\w*(?=\()`)],
+    [null, sticky(String.raw`[A-Za-z_]\w*`)],
+  ];
+  const cmdAgain = (st) => { st.cmd = true; };
+  const SH = [
+    ["c", sticky("#[^\\n]*")],
+    ["s", sticky(STR)],
+    [null, sticky(String.raw`\$\(|[|;(){}]|&&`), null, cmdAgain],
+    ["n", sticky(String.raw`\$(?:\{[^}\n]*\}|[A-Za-z_]\w*|[@*#?$!0-9])`)],
+    ["k", words("if then else elif fi for while until do done case esac in function export local return sudo"), (st) => st.cmd],
+    ["p", sticky(String.raw`[A-Za-z_][\w-]*=`)],
+    ["f", sticky(String.raw`[^\s"'$|;&(){}<>\\#=][^\s"'$|;&(){}<>\\]*`), (st) => st.cmd],
+    ["p", sticky(String.raw`--?[A-Za-z][\w-]*`)],
+    [null, sticky(String.raw`[^\s"'$|;&(){}<>\\]+`)],
+  ];
+  const YAML = [
+    ["c", sticky("#[^\\n]*")],
+    ["p", sticky(String.raw`[\w.\/-]+(?=:(?:[ \t\n]|$))`), (st) => st.lineStart],
+    ["s", sticky(STR)],
+    ["n", sticky(String.raw`(?:true|false|null|yes|no|~|-?\d+(?:\.\d+)?)(?=[ \t]*(?:\n|$|[#,\]}]))`)],
+    [null, sticky(String.raw`[^\s#,\[\]{}"']+`)],
+  ];
+  const TOML = [
+    ["c", sticky("#[^\\n]*")],
+    ["t", sticky(String.raw`\[\[?[^\]\n]*\]\]?`), (st) => st.lineStart],
+    ["p", sticky(String.raw`[\w."-]+(?=\s*=)`), (st) => st.lineStart],
+    ["s", sticky(`"""[\\s\\S]*?"""|${STR}`)],
+    ["n", words("true false")],
+    ["n", NUM],
+    [null, sticky(String.raw`\w+`)],
+  ];
+  const inTag = (st) => st.tag, outTag = (st) => !st.tag;
+  const HTML = [
+    ["c", sticky("<!--[\\s\\S]*?-->"), outTag],
+    ["t", sticky(String.raw`<[!\/]?[A-Za-z][\w-]*`), outTag, (st) => { st.tag = true; }],
+    ["t", sticky(String.raw`\/?>`), inTag, (st) => { st.tag = false; }],
+    ["p", sticky(String.raw`[^\s"'=<>\/]+`), inTag],
+    ["s", sticky(STR), inTag],
+  ];
+  const MD = [
+    ["c", sticky("<!--[\\s\\S]*?-->")],
+    ["k", sticky(String.raw`#{1,6} [^\n]*`), (st) => st.lineStart],
+    ["s", sticky(String.raw`(?<=\]\()[^)\s]+`)],
+    ["s", sticky(String.raw`\x60[^\x60\n]+\x60`)],
+  ];
+
+  const byLabel = (label) => {
+    const l = label.trim().toLowerCase();
+    if (/^(shell|terminal|bash|zsh|sh|终端|ターミナル)$/.test(l)) return SH;
+    if (l === "yaml" || /\.ya?ml$/.test(l)) return YAML;
+    if (l === "toml" || /\.toml$/.test(l)) return TOML;
+    if (l === "html" || /\.html?$/.test(l)) return HTML;
+    if (l === "python" || /\.py$/.test(l)) return PY;
+    if (l === "markdown" || /\.md\b/.test(l)) return MD;
+    if (/^(javascript|typescript|json)$/.test(l) || /\.(m?js|cjs|ts|json)$/.test(l) || /^(get|post|put|patch|delete) /.test(l)) return JS;
+    return null;
+  };
+  // a label that names no language (a hook's name, "usage result", "Output"):
+  // code when it reads as JavaScript or JSON, else the plain text it shows
+  const byText = (t) => (/=>|\b(?:const|let|async|await|export|function|return)\b/.test(t) || /^\s*[{[]/.test(t) ? JS : null);
+
+  function paint(pre, rules) {
+    const text = pre.textContent;
+    const st = { cmd: true, tag: false, lineStart: true };
+    const frag = document.createDocumentFragment();
+    let plain = "";
+    const flush = () => { if (plain) frag.append(plain); plain = ""; };
+    for (let i = 0; i < text.length; ) {
+      let hit = null;
+      for (const r of rules) {
+        if (r[2] && !r[2](st)) continue;
+        r[1].lastIndex = i;
+        const m = r[1].exec(text);
+        if (m && m[0]) { hit = [r, m[0]]; break; }
+      }
+      if (!hit) {
+        const ch = text[i++];
+        plain += ch;
+        if (ch === "\n") {
+          st.lineStart = true;
+          // a line that ends in a backslash goes on with the same command
+          if (!/\\[ \t]*\n$/.test(text.slice(Math.max(0, i - 8), i))) st.cmd = true;
+        } else if (!/[ \t-]/.test(ch)) st.lineStart = false; // "- key:" is a key too
+        continue;
+      }
+      const [[cls, , , then], s] = hit;
+      if (cls) { flush(); const sp = document.createElement("span"); sp.className = cls; sp.textContent = s; frag.append(sp); }
+      else plain += s;
+      i += s.length;
+      st.lineStart = false;
+      if (rules === SH && cls !== "p") st.cmd = false;
+      if (then) then(st);
+    }
+    flush();
+    pre.replaceChildren(frag);
+  }
+
+  for (const pre of document.querySelectorAll("pre")) {
+    const label = pre.parentElement.querySelector(":scope > .lang");
+    const rules = (label && byLabel(label.textContent)) || byText(pre.textContent);
+    if (rules) paint(pre, rules);
+  }
+})();
+
 // The docs' contents, language menu, search and reading position, shared by
 // every language. Each page's aside.toc lists its own sections; this adds the other
 // pages around them, follows the reading position, and on a phone turns the
