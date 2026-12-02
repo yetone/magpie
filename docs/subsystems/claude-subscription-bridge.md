@@ -1200,6 +1200,37 @@ lifetime with `runTTLFor`:
   `"ttl":"5m"` is still kept.
 - Else `claudeRunTTL`.
 
+A caller that is Claude Code itself already sends a whole Claude Code
+prompt, so its run is lean with the setting off too
+(`sendsClaudeCodePrompt`). Its User-Agent is Claude Code's
+(`claudeCodeAsks`, which takes the one another magpie names), and its
+instructions, the billing line left out, are laid out as Claude Code's
+own (`isClaudeCodePrompt`), each part matched whole and in its place: one
+of the three identity lines on a line of its own, one of Claude Code's
+openings (its default, the Output Style one and 2.1.316's rewrite), the whole security paragraph on its own lines, and a `# `
+section after it. Kept, the run's own prompt went before the caller's,
+which is the same prompt again: Anthropic was sent Claude Code's prompt
+twice on every request. Lean, it is sent once, the caller's whole, with
+whatever its user appended (`--append-system-prompt`, an SDK preset's
+`append`), and the run's billing and identity lines stay; the CLAUDE.md
+Claude Code puts in its first message is told as before. Measured by the
+contributor (#7474) on 2026-11-22 with Claude Code 2.1.330 as both the
+client and the run, the same request as `-p` captured both ways and
+counted on Opus 5.5: 7,812 input tokens appended, 5,627 lean (2,185
+fewer). Everything else keeps the run's prompt, the caller's told after
+it whole: a title ask or a subagent (the identity line before another
+prompt), an Agent SDK app's own system prompt, a prompt that names
+Claude Code or quotes its security line, Claude Code's cut short or
+edited inside the security paragraph, and the same prompt sent by any
+other client. A Claude Code release that rewords any of these parts is
+missed, which costs the duplicate tokens again and nothing else; one
+cut short after its first section still counts. A conversation's run
+started before this, with Claude Code's prompt, takes no more of its
+turns: the next one starts a lean run told the history, once ("system
+prompt mode changed"). The run's identity line is followed by the
+client's, as with the setting on.
+Tested by `TestClaudeCodeClientPromptIsNotSentTwice`.
+
 Claude Code marks five minutes with no ttl, whether its user picked them
 or it is its default off a subscription (2.1.316: the marker names a ttl
 only for an hour). So marks can't tell a 5m pick from no pick, and an
@@ -2708,7 +2739,7 @@ turn alone), `TestQuotaShelfFor`.
 ```sh
 go test -tags nogui ./internal/gateway/ -run 'TestClaudeSyntheticResume|TestClaudeResumePrefix' -count=1
 go test -tags nogui ./internal/gateway/ -run '^TestClaudeClientCache' -count=1
-go test -tags nogui ./internal/gateway/ -run '^TestClaudeLeanPrompt' -count=1
+go test -tags nogui ./internal/gateway/ -run '^(TestClaudeLeanPrompt|TestClaudeCodeClientPromptIsNotSentTwice)' -count=1
 go test -tags nogui ./internal/gateway/ -run '^TestClaudeTUIChosen$' -count=1
 go test ./internal/claudetui/ ./internal/tuidrive/ -count=1
 go test -tags nogui ./internal/claudecode/ -count=1

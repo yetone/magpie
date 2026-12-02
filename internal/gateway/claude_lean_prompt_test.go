@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -72,6 +74,9 @@ func (h *resumeHarness) post(body string, header ...string) {
 	}
 	for i := 0; i+1 < len(header); i += 2 {
 		r.Header.Set(header[i], header[i+1])
+	}
+	if h.who != nil {
+		r = r.WithContext(context.WithValue(r.Context(), callerCtx{}, *h.who))
 	}
 	var u Usage
 	if code, msg := h.s.serveClaudeSubscription(httptest.NewRecorder(), r, provider.Anthropic, h.p, "claude-sonnet-5", []byte(body), &u); code != 200 {
@@ -233,6 +238,117 @@ func TestClaudeCallerEnvironmentInAMessageIsNamedByItsFolder(t *testing.T) {
 		}
 		if two := two.log[strings.Index(two.log, "\ntold "):]; strings.Contains(two, last) || !strings.Contains(two, "every tool runs in. Where an environment given before") {
 			t.Fatalf("environment in the instructions: %s", two)
+		}
+	}
+}
+
+// A client Claude Code's instructions are Claude Code's system prompt
+// already: its run is started with them as its system prompt, setting
+// off, so Anthropic is sent Claude Code's prompt once and not the run's
+// own beside the client's. The prompt is the one Claude Code 2.1.327
+// sent (testdata, captured), and every case keeps all of the caller's:
+// the run's system prompt begins with the client's whole prompt, what its
+// user appended included, and the CLAUDE.md in its message is told. Any
+// prompt that is not laid out as Claude Code's own keeps the run's
+// prompt, the caller's told after it whole: the same prompt from another
+// client, a title ask, an SDK app's own prompt, one that names Claude Code
+// and quotes its security line, and Claude Code's cut short or edited.
+func TestClaudeCodeClientPromptIsNotSentTwice(t *testing.T) {
+	raw, err := os.ReadFile("testdata/claude-code-2.1.327-toolsearch.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var captured struct {
+		System []struct{ Text string } `json:"system"`
+	}
+	if err := json.Unmarshal(raw, &captured); err != nil || len(captured.System) != 3 {
+		t.Fatalf("captured system: %v %d", err, len(captured.System))
+	}
+	billing, sdk, main := captured.System[0].Text, captured.System[1].Text, captured.System[2].Text
+	const (
+		cliUA    = "claude-cli/2.1.327 (external, cli)"
+		sdkUA    = "claude-cli/2.1.327 (external, sdk-cli)"
+		cli      = "You are Claude Code, Anthropic's official CLI for Claude."
+		preset   = "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK."
+		appended = "\n\nProject rule from the user: answer in French and sign as ZEBRA-APPEND-7."
+		claudeMD = "Contents of /Users/someone/proj/CLAUDE.md: always run make lint (RULE-FROM-CLAUDE-MD)."
+		title    = "You are naming a coding session so the user can pick it out of a long list of sessions."
+	)
+	opening, security := claudeCodeOpenings[0], claudeCodeSecurityLine
+	if !strings.HasPrefix(main, "\n"+opening+"\n\n"+security+"\n\n# Harness") {
+		t.Fatalf("the captured prompt is not laid out as this test takes it: %.400q", main)
+	}
+	cut := strings.Index(main, "Refuse requests")
+	style := strings.Replace(main, opening, claudeCodeOpenings[1], 1)
+	body := func(say string, blocks ...string) string {
+		sys := []map[string]string{{"type": "text", "text": billing}}
+		for _, b := range blocks {
+			sys = append(sys, map[string]string{"type": "text", "text": b})
+		}
+		s, _ := json.Marshal(sys)
+		m, _ := json.Marshal("<system-reminder>\n" + claudeMD + "\n</system-reminder>\n" + say)
+		return `{"model":"claude-sonnet-5","max_tokens":100,"system":` + string(s) + `,"messages":[{"role":"user","content":` + string(m) + `}]}`
+	}
+	h, runs := newLeanHarness(t)
+	h.from = "127.0.0.1:51000"
+	leanSetting(t, false)
+
+	lean := map[string]string{
+		"turn-sdk":      sdk + main,
+		"turn-cli":      cli + main,
+		"turn-appended": preset + main + appended,
+		"turn-style":    cli + style,
+		"turn-relayed":  sdk + main,
+	}
+	h.post(body("turn-sdk", sdk, main), "User-Agent", sdkUA)
+	h.post(body("turn-cli", cli, main), "User-Agent", cliUA)
+	h.post(body("turn-appended", preset, main+appended), "User-Agent", sdkUA)
+	h.post(body("turn-style", cli, style), "User-Agent", cliUA)
+
+	kept := map[string]string{
+		"turn-curl":     opening,
+		"turn-title":    title,
+		"turn-own":      "You are Aria, a notes assistant.",
+		"turn-mentions": "You are a release bot that runs inside Claude Code",
+		"turn-cut":      opening,
+		"turn-no-rest":  security,
+		"turn-edited":   opening,
+	}
+	h.post(body("turn-curl", cli, main), "User-Agent", "curl/8.7.1")
+	h.post(body("turn-title", sdk, title), "User-Agent", sdkUA)
+	h.post(body("turn-own", sdk, "You are Aria, a notes assistant."), "User-Agent", sdkUA)
+	h.post(body("turn-mentions", sdk, "\nYou are a release bot that runs inside Claude Code, Anthropic's official CLI for Claude.\n\n"+security+"\n\n# Rules\n - Tag after a green run."), "User-Agent", sdkUA)
+	h.post(body("turn-cut", sdk, main[:cut]), "User-Agent", sdkUA)
+	edited := strings.Replace(main, security, security[:strings.Index(security, " Dual-use")], 1)
+	h.post(body("turn-edited", sdk, edited), "User-Agent", sdkUA)
+	h.post(body("turn-no-rest", sdk, "\n"+opening+"\n\n"+security+"\n"), "User-Agent", sdkUA)
+
+	h.who = &caller{ua: sdkUA, relayed: true}
+	h.post(body("turn-relayed", sdk, main), "User-Agent", "magpie/0.1.2400")
+
+	for say, prompt := range lean {
+		r := told(t, runs(), say)
+		if !r.hasSys || !strings.HasPrefix(r.system, prompt) || strings.Contains(r.system, "x-anthropic-billing-header") {
+			t.Errorf("%s: the run's system prompt is not the client Claude Code's whole prompt (given %t): %.300q\n%s", say, r.hasSys, r.system, r.log)
+			continue
+		}
+		said := r.log[strings.Index(r.log, "\ntold "):]
+		if strings.Contains(said, "external_system_instructions") || strings.Contains(said, security) {
+			t.Errorf("%s: the run was told the client's prompt in its message too:\n%s", say, r.log)
+			continue
+		}
+		if !strings.Contains(said, "RULE-FROM-CLAUDE-MD") {
+			t.Errorf("%s: the run was not told the CLAUDE.md in the client's message:\n%s", say, r.log)
+		}
+	}
+	for say, own := range kept {
+		r := told(t, runs(), say)
+		if r.hasSys || strings.Contains(r.log, "--system-prompt-file") || !strings.Contains(r.log, "external_system_instructions") {
+			t.Errorf("%s: the run did not keep Claude Code's own prompt (given %t):\n%s", say, r.hasSys, r.log)
+			continue
+		}
+		if !strings.Contains(r.log, own) || !strings.Contains(r.log, "RULE-FROM-CLAUDE-MD") {
+			t.Errorf("%s: the run was not told the caller's instructions:\n%s", say, r.log)
 		}
 	}
 }
