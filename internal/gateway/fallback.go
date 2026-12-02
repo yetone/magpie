@@ -71,6 +71,12 @@ type candidate struct {
 	rank int
 	// capped is set on an account left out as held at its usage cap
 	capped *capHold
+	// letPast is set on an account a reset was just spent for
+	// (autoReset): let in past its usage cap on purpose, so not held
+	// there as it is tried though a reading still says it is at it.
+	// Another account at its cap as its try begins came to it after it
+	// was planned, and is held (#6958)
+	letPast bool
 	// pastCap is set on one at or past the usage cap set on it, which
 	// holds no request that passes the caps (provider.Provider.CapsPassed)
 	pastCap bool

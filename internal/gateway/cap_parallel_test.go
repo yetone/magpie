@@ -348,3 +348,16 @@ func TestCapHoldsWithAPauseAfterTheCheck(t *testing.T) {
 	t.Cleanup(func() { nearChecked = nil })
 	TestCapHoldsUnderParallelSessions(t)
 }
+
+// #6958 again, on ubuntu CI at eadb13f2e: 93% of a 90% cap. A session's
+// next turn was planned on a reading under the cap, and reached its
+// near-cap check only once another turn's reading had found the account
+// at it. Taken as an account let in past its cap on purpose (a reset
+// spent for it), it was sent, counted out nowhere, and a second session's
+// turn went the same way. Each try here pauses between its plan and that
+// check, as a busy machine pauses it.
+func TestCapHoldsWithAPauseBeforeTheCheck(t *testing.T) {
+	nearPlanned = func() { time.Sleep(200 * time.Millisecond) }
+	t.Cleanup(func() { nearPlanned = nil })
+	TestCapHoldsUnderParallelSessions(t)
+}

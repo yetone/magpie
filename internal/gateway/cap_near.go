@@ -33,6 +33,11 @@ import (
 // it, before the try is counted out on the account.
 var nearChecked func(near bool)
 
+// nearPlanned, for tests, runs as each try's account is about to be
+// checked near its cap, after the request was planned on its reading:
+// the pause a busy machine puts there.
+var nearPlanned func()
+
 // nearCapPoints is how many points under a cap an account takes one turn at a
 // time: as careful caps read again (carefulNear), a turn of a big model
 // on a small plan spending a few points.

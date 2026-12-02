@@ -49,6 +49,7 @@ func (s *Server) autoReset(ctx context.Context, cands []candidate, c candidate, 
 		if out, ok := autoResetOf(ctx, a.Agent, a.User); ok {
 			s.Unrest(x.restKey())
 			x.capped = nil // its windows started again: held no more
+			x.letPast = true
 			return x, out, true
 		}
 	}

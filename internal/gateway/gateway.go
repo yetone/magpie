@@ -4391,6 +4391,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 		var nearUsed, nearAhead float64
 		var near bool
+		if nearPlanned != nil {
+			nearPlanned()
+		}
 		if _, _, watched := capWatched(c); watched {
 			// a turn found not near its cap is out on the account from
 			// its check, not from its lane, and the check and that count
@@ -4416,96 +4419,110 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				nearChecked(near)
 			}
 		}
-		if near && aff.Why != "strict" && (len(cands) > 1 || userCapped(c)) && capHeld(c.p, c.p, c.model, time.Now()) == nil {
+		// an account at its cap as its try begins was let in past it on
+		// purpose when a reset was spent for it (letPast), and goes. Any
+		// other was planned under its cap and came to it since, as the
+		// turns of other sessions came back and were read: it is held
+		// now, not sent as though let in, counted out nowhere (#6958: two
+		// sessions' turns planned at 88.5% of a 90% cap, checked once a
+		// reading said 90%, both went, to 93%)
+		var atCap *capHold
+		gate := near && aff.Why != "strict" && (len(cands) > 1 || userCapped(c))
+		if gate {
+			atCap = capHeld(c.p, c.p, c.model, time.Now())
+		}
+		if gate && (atCap == nil || !c.letPast) {
 			// within nearCapPoints of its usage cap, the account takes one
 			// turn at a time (dyzdyz010 on Discord): busy, the turn goes to
 			// the next one first, this one kept behind them, else waits for
 			// the turn before it and is held by what that one left. A
 			// conversation kept strictly on it goes on past its cap, as
-			// strictKeep keeps it, and an account already held when its try
-			// begins was let in past its cap on purpose (a reset spent for
-			// it, its credits), so is not held again here.
-			//
-			// The slot of its gateway key's is taken first, as every try
-			// takes it before its lane: a turn kept on this account after
-			// a passing failure holds the key's slot, and one that took
-			// the account's turn it gave back, then waited for the key's,
-			// left each waiting for the other's till the agents hung up
-			// (ox0pine on X: a key held to one provider stuck in routing)
-			waited, err := keySlot(r.Context())
-			nearInKey += waited
-			if err != nil {
-				call.Status, call.Error = canceled(r.Context())
-				break
-			}
-			done, ok := s.nearCap.tryTake(c.who())
-			// a slot of its lane this request took already, handed it
-			// as it left another's queue (waitMate), is its own turn,
-			// not one out on the account
-			own := 0
-			if handed.release != nil && handed.who == c.who() {
-				own = 1
-			}
-			out, _, _ := s.lanes.out(c.who())
-			if (!ok || out > own) && i < len(cands)-1 && !nearBehind[c.who()] {
-				if ok {
-					done()
-				}
-				nearBehind[c.who()] = true
-				cands = append(slices.Delete(slices.Clone(cands), i, i+1), c)
-				i--
-				continue
-			}
-			held := false
-			if !ok {
-				// the wait is a known one (noteWait), and the Routing page
-				// says the turn is queued, not that routing goes on
-				// (tmr11235 on X: "路由中" until the turn before it ended)
-				stopQueue := s.showQueued(r.Context(), tr)
-				done, err = s.nearCap.take(r.Context(), c.who())
-				stopQueue()
-				if err != nil {
-					// the agent went away while it waited: nothing was sent
-					call.Status, call.Error = canceled(r.Context())
-					break
-				}
-				held = true
-			}
-			if out, _, _ := s.lanes.out(c.who()); out > own {
-				// turns sent before it came near its cap are still out
-				// on it, other sessions' among them: no reading has what
-				// they spend, so they end first (yalifesign on X: capped
-				// at 90%, five sessions at once, used to 100%)
-				stopQueue := s.showQueued(r.Context(), tr)
-				err = s.lanes.idle(r.Context(), c.who(), own)
-				stopQueue()
-				if err != nil {
-					done()
-					call.Status, call.Error = canceled(r.Context())
-					break
-				}
-				held = true
-			}
-			_, ended, back := s.lanes.out(c.who())
-			if nearCapAgain(r.Context(), c, nearUsed, nearAhead, held, ended) {
-				// every turn back before it was read is in it
-				s.lanes.readThrough(c.who(), back)
-			}
-			nearDone = done
-			// let in, the turn is out on the account from here, as a turn
-			// found far from its cap is from its check: a turn checked
-			// before this one took its lane saw none out, was found far
-			// at a reading 6 points under its cap, and the two went past
-			// it together. One step with the far turns' check and count
-			s.nearCap.check.Lock()
-			h := s.nearCapHeld(c, time.Now())
+			// strictKeep keeps it.
+			h := atCap
 			if h == nil {
-				onWay = s.lanes.plan(c.who())
+				// The slot of its gateway key's is taken first, as every try
+				// takes it before its lane: a turn kept on this account after
+				// a passing failure holds the key's slot, and one that took
+				// the account's turn it gave back, then waited for the key's,
+				// left each waiting for the other's till the agents hung up
+				// (ox0pine on X: a key held to one provider stuck in routing)
+				waited, err := keySlot(r.Context())
+				nearInKey += waited
+				if err != nil {
+					call.Status, call.Error = canceled(r.Context())
+					break
+				}
+				done, ok := s.nearCap.tryTake(c.who())
+				// a slot of its lane this request took already, handed it
+				// as it left another's queue (waitMate), is its own turn,
+				// not one out on the account
+				own := 0
+				if handed.release != nil && handed.who == c.who() {
+					own = 1
+				}
+				out, _, _ := s.lanes.out(c.who())
+				if (!ok || out > own) && i < len(cands)-1 && !nearBehind[c.who()] {
+					if ok {
+						done()
+					}
+					nearBehind[c.who()] = true
+					cands = append(slices.Delete(slices.Clone(cands), i, i+1), c)
+					i--
+					continue
+				}
+				held := false
+				if !ok {
+					// the wait is a known one (noteWait), and the Routing page
+					// says the turn is queued, not that routing goes on
+					// (tmr11235 on X: "路由中" until the turn before it ended)
+					stopQueue := s.showQueued(r.Context(), tr)
+					done, err = s.nearCap.take(r.Context(), c.who())
+					stopQueue()
+					if err != nil {
+						// the agent went away while it waited: nothing was sent
+						call.Status, call.Error = canceled(r.Context())
+						break
+					}
+					held = true
+				}
+				if out, _, _ := s.lanes.out(c.who()); out > own {
+					// turns sent before it came near its cap are still out
+					// on it, other sessions' among them: no reading has what
+					// they spend, so they end first (yalifesign on X: capped
+					// at 90%, five sessions at once, used to 100%)
+					stopQueue := s.showQueued(r.Context(), tr)
+					err = s.lanes.idle(r.Context(), c.who(), own)
+					stopQueue()
+					if err != nil {
+						done()
+						call.Status, call.Error = canceled(r.Context())
+						break
+					}
+					held = true
+				}
+				_, ended, back := s.lanes.out(c.who())
+				if nearCapAgain(r.Context(), c, nearUsed, nearAhead, held, ended) {
+					// every turn back before it was read is in it
+					s.lanes.readThrough(c.who(), back)
+				}
+				nearDone = done
+				// let in, the turn is out on the account from here, as a turn
+				// found far from its cap is from its check: a turn checked
+				// before this one took its lane saw none out, was found far
+				// at a reading 6 points under its cap, and the two went past
+				// it together. One step with the far turns' check and count
+				s.nearCap.check.Lock()
+				h = s.nearCapHeld(c, time.Now())
+				if h == nil {
+					onWay = s.lanes.plan(c.who())
+				}
+				s.nearCap.check.Unlock()
 			}
-			s.nearCap.check.Unlock()
 			if h != nil {
-				nearDone()
-				nearDone = nil
+				if nearDone != nil {
+					nearDone()
+					nearDone = nil
+				}
 				c.capped = h
 				ws := barredOf([]candidate{c}, c.p, false, from, nil)
 				msg, back := cappedError(call.Model, ws, time.Now())
