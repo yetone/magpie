@@ -210,7 +210,7 @@ func init() {
 	// the plugin reads cursor-agent's token as the built-in does.
 	movers["cursor"] = &mover{
 		pkg:    "@magpie-community/opencode-cursor-auth",
-		min:    "0.2.62", // 0.2.62: a usage-limit refusal of Auto (Cursor Router's auto-smart) or of a model Other Models counts, while the account's last reading says Other Models is used up and Cursor Models isn't, says so after Cursor's words and names the Cursor Models models that still answer; nothing is asked again in their place (plugins#1785, gtk96); the reasons for earlier mins are in this line's git history
+		min:    "0.2.63", // 0.2.63: asked with own, the plugin lists its own conversations' calls marked own, which magpie keeps as served by its gateway and shares with the computers reading the same account, so they don't count them again (plugins#1835, fivvvvvv); the reasons for earlier mins are in this line's git history
 		agents: []string{"cursor"},
 		out: func() ([]Moving, error) {
 			if CursorExecutable() == "" || cursorSignedOut() {
