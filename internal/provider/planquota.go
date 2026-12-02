@@ -4,16 +4,18 @@ package provider
 // Kimi Code, OpenCode Go, a Command Code plan, MiniMax's Coding (Token)
 // Plan, Ollama Cloud's included allowance, a Le Chat plan's month of Mistral
 // Vibe, Synthetic's subscription plans, StepFun's Step Plan, Volcengine Ark's
-// Coding and Agent Plans and Tencent Cloud's Token Plan 企业版 — has windows
-// of allowance like a subscription's, which the vendor tells to the key
-// (StepFun only to a sign-in, stepfun_plan.go, as is the Qwen AI platform's
-// Token Plan, qianwen_plan.go; Volcengine and Tencent Cloud only to the
+// Coding and Agent Plans, Tencent Cloud's Token Plan 企业版 and Xiaomi
+// MiMo's Token Plans — has windows of allowance like a subscription's,
+// which the vendor tells to the key (StepFun only to a sign-in,
+// stepfun_plan.go, as is the Qwen AI platform's Token Plan,
+// qianwen_plan.go; Volcengine and Tencent Cloud only to the
 // account's access key, volcengine_usage.go and tencent_usage.go): the
 // Usage page shows them beside the subscriptions'.
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -70,6 +72,8 @@ func planQuotaSourceOf(p Provider) (planQuotaSource, bool) {
 			// Ollama Cloud's included allowance (#1888); a key with none
 			// gets no card
 			return planQuotaSource{ollamaBalanceURL, true, readOllamaPlan, false}, true
+		case "token-plan-cn.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com":
+			return planQuotaSource{"https://" + hostOf(base) + "/v1/platform/token_plan", true, readXiaomiTokenPlan, true}, true
 		case "api.mistral.ai":
 			// a Le Chat plan's Vibe key is told its month of Vibe
 			// (mistral_plan.go); a key with no Vibe budget gets no card
@@ -81,6 +85,54 @@ func planQuotaSourceOf(p Provider) (planQuotaSource, bool) {
 		}
 	}
 	return planQuotaSource{}, false
+}
+
+// readXiaomiTokenPlan reads a MiMo Token Plan's current period:
+//
+//	{"plan_code":"pro","period":{"start_at":"2026-09-21 23:59:59",
+//	  "end_at":"2027-09-21 23:59:59"},"quota":{"total_credits":10000000,
+//	  "used_credits":1500000,"remaining_credits":8500000}}
+//
+// Its times are UTC. The remaining credits are the documented
+// max(0, total-used), so the card keeps the counted amounts and their share.
+func readXiaomiTokenPlan(b []byte) (string, []QuotaWindow, error) {
+	var r struct {
+		Plan   string `json:"plan_code"`
+		Period struct {
+			StartAt string `json:"start_at"`
+			EndAt   string `json:"end_at"`
+		} `json:"period"`
+		Quota struct {
+			Total any `json:"total_credits"`
+			Used  any `json:"used_credits"`
+		} `json:"quota"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return "", nil, err
+	}
+	total, tok := number(r.Quota.Total)
+	used, uok := number(r.Quota.Used)
+	if !tok || !uok || total <= 0 {
+		return "", nil, errors.New("no token plan quota in the reply")
+	}
+	used = max(0, used)
+	w := QuotaWindow{
+		Name:   "Credits",
+		Used:   min(100, used/total*100),
+		Amount: used,
+		Limit:  total,
+		Unit:   "credits",
+	}
+	const layout = "2006-01-02 15:04:05"
+	start, startErr := time.ParseInLocation(layout, strings.TrimSpace(r.Period.StartAt), time.UTC)
+	end, endErr := time.ParseInLocation(layout, strings.TrimSpace(r.Period.EndAt), time.UTC)
+	if endErr == nil {
+		w.ResetsAt = &end
+	}
+	if startErr == nil && endErr == nil && end.After(start) {
+		w.Span = end.Sub(start)
+	}
+	return r.Plan, []QuotaWindow{w}, nil
 }
 
 // readZhipuPlan reads
