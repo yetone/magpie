@@ -66,3 +66,12 @@ func (f *inFlight) ended() (ended <-chan struct{}, stop func()) {
 		f.mu.Unlock()
 	}
 }
+
+// isOver says the work has ended, without waiting: for a caller that
+// gives up on ended but takes what the work gave if it is there, which a
+// channel from ended, closed by a goroutine of its own, may not say yet.
+func (f *inFlight) isOver() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.over
+}
