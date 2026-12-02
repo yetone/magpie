@@ -172,7 +172,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await names(p), ["claude-sonnet-5", "gpt-6-sol", "gpt-6-luna"]);
         await p.locator("#ledSplit .opt").nth(SPLIT.provider).click(); // exercise provider ranking below
         assert.deepEqual(await names(p), ["Claude", "Relay", "Codex"]);
-        assert.deepEqual(await p.locator("#ledRank .rk-sw").evaluateAll((s) => s.map((x) => x.style.background)), ["var(--c1)", "var(--c2)", "var(--c3)"]);
+        // each in the palette's slot its id picks, not its place (#3361)
+        assert.deepEqual(await p.locator("#ledRank .rk-sw").evaluateAll((s) => s.map((x) => x.style.background)), ["var(--c6)", "var(--c4)", "var(--c7)"]);
+        // and kept when the ranking turns over, seven apart as before
+        const turned = await p.evaluate(() => {
+          const row = (id, n) => ({ id, name: id, calls: n, input: n * 100, output: 0, cache_read: 0, cache_write: 0, cost: 0 });
+          const ids = ["claude-sonnet-5", "gpt-6-sol", "gpt-6-luna", "deepseek-v4", "glm-5", "kimi-k3", "qwen-4"];
+          const col = (rows) => Object.fromEntries(ledCategories({ by: { model: rows } }, "model", "tokens").top.map((x) => [x.id, x.color]));
+          return [col(ids.map((id, i) => row(id, 9 - i))), col(ids.map((id, i) => row(id, i + 1))), col(ids.slice(0, 3).reverse().map((id, i) => row(id, i + 1)))];
+        });
+        assert.deepEqual(turned[1], turned[0], "the same colours after the ranking turned over");
+        assert.equal(new Set(Object.values(turned[0])).size, 7, "seven apart");
+        for (const [id, c] of Object.entries(turned[2])) assert.equal(c, turned[0][id], id + " keeps its colour with fewer shown");
         assert(/\d+%/.test(await p.locator("#ledRank .rk-b").first().textContent()), "a share");
         assert((await p.locator("#ledRank .rk").nth(1).locator(".rk-b .rk-bad").textContent()).includes("3"), "Relay's failures");
 

@@ -19203,7 +19203,15 @@ function ledAxis(max) {
 function ledCategories(l, split, metric, chart) {
   const v = chart && ledMean(metric) ? (x) => ledValue(metric, x) > 0 ? x.decode_n || x.timed || 1 : 0 : (x) => ledRankValue(metric, x);
   const list = (l.by?.[split] || []).slice().sort((a, b) => v(b) - v(a) || allTokens(b) - allTokens(a));
-  const top = list.slice(0, LED_SHOWN).map((x, i) => ({ ...x, color: `var(--c${i + 1})` }));
+  const top = list.slice(0, LED_SHOWN).map((x) => ({ ...x })), used = [];
+  // each keeps its own colour through a reload or a change of rank (#3361):
+  // the palette's slot its id hashes to, or the next free one, taken in id
+  // order so two that hash alike don't swap when they swap places
+  for (const x of top.slice().sort((a, b) => a.id < b.id ? -1 : 1)) {
+    let s = [...String(x.id)].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0) % LED_SHOWN;
+    while (used[s]) s = (s + 1) % LED_SHOWN;
+    used[s] = x.color = `var(--c${s + 1})`;
+  }
   return { top, rest: list.slice(LED_SHOWN), list };
 }
 // a speed's (or a first token's) point's timed ones past the colours, faint
