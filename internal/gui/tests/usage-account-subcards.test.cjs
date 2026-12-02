@@ -96,10 +96,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ag = page.locator('#subscriptionUsage .subscription-card[data-provider="antigravity"]');
         const boxes = ag.locator(".subscription-acct");
         assert.equal(await boxes.count(), 3, "a box an account");
-        const look = await ag.evaluate((card) => {
+        // A quota refresh can replace the card between locator resolution and
+        // evaluation (#8660). Read the current card and its styles together,
+        // retrying empty styles while keeping the border assertions below.
+        const measured = await page.waitForFunction(() => {
+          const card = document.querySelector('#subscriptionUsage .subscription-card[data-provider="antigravity"]');
+          if (!card) return false;
           const bs = [...card.querySelectorAll(":scope > .subscription-acct")];
+          if (bs.length !== 3) return false;
           const cs = (e) => getComputedStyle(e);
-          return {
+          const look = {
             accounts: bs.map((b) => b.querySelectorAll(".subscription-account").length),
             firsts: bs.map((b) => b.firstElementChild.classList.contains("subscription-account")),
             card: cs(card).backgroundColor,
@@ -110,7 +116,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             }),
             inside: (() => { const r = card.getBoundingClientRect(); return bs.every((b) => { const x = b.getBoundingClientRect(); return x.left >= r.left && x.right <= r.right + 0.5; }); })(),
           };
+          return look.boxes.every((b) => b.widths.every((w) => w !== "")) && look;
         });
+        const look = await measured.jsonValue();
+        await measured.dispose();
         assert.deepEqual(look.accounts, [1, 1, 1], "each box holds one account");
         assert.deepEqual(look.firsts, [true, true, true], "each box starts with its account's name");
         assert.ok(look.inside, "the boxes stay inside the provider's card");
