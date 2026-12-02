@@ -33,9 +33,13 @@ import (
 // Skill is a folder with a SKILL.md, kept in the library and linked into
 // the agents that get it.
 type Skill struct {
-	Name   string   `json:"name"`
-	Bundle string   `json:"bundle,omitempty"` // the plugin it came with (plugin.go)
-	Source *Source  `json:"source,omitempty"`
+	Name   string  `json:"name"`
+	Bundle string  `json:"bundle,omitempty"` // the plugin it came with (plugin.go)
+	Source *Source `json:"source,omitempty"`
+	// Shared is the folder another computer links the skill from, when
+	// this computer links its own (skill_os.go): Collect carries it in
+	// Source's place, so the others keep theirs. This computer's own.
+	Shared *Source  `json:"shared,omitempty"`
 	Agents []string `json:"agents"`
 	// Hash is of the skill's files as last fetched from GitHub, and Commit
 	// the last commit to have touched its folder there, once a check has

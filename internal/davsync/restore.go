@@ -104,7 +104,7 @@ func Restore(ctx context.Context) ([]string, error) {
 		}
 		// an agent's picks kept here are no change, nor are the providers'
 		// settings kept here
-		here := withSettings(withHere(nil, hereOf(c, local)), c.ProviderSettingsHere)
+		here := withLib(withSettings(withHere(nil, hereOf(c, local)), c.ProviderSettingsHere), c.libOff())
 		L, R := hashesOwn(local, here), hashesOwn(remote, here)
 		for _, p := range c.parts() {
 			if L[p] == R[p] || !c.syncs(p) || (p == "library" && remote.Library == nil) || (p == agentFilesPart && remote.AgentFiles == nil) {
@@ -114,7 +114,7 @@ func Restore(ctx context.Context) ([]string, error) {
 		}
 		st := loadState()
 		if st.Key != stateKey(c) {
-			st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Here: st.Here, Settings: st.Settings}
+			st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Here: st.Here, Settings: st.Settings, LibHere: st.LibHere}
 		}
 		if len(brought) > 0 {
 			kept, err := keepHere(c)
@@ -157,8 +157,8 @@ func Restore(ctx context.Context) ([]string, error) {
 		}
 		// as a sync that brought them in leaves it: the next one has
 		// nothing to push back
-		st.Here, st.Settings = hereOf(c, local), c.ProviderSettingsHere
-		own := withSettings(withHere(st.Own, st.Here), st.Settings)
+		st.Here, st.Settings, st.LibHere = hereOf(c, local), c.ProviderSettingsHere, c.libOff()
+		own := withLib(withSettings(withHere(st.Own, st.Here), st.Settings), st.LibHere)
 		st.Local, st.Remote, st.Sum, st.Server = hashesOwn(local, own), hashesOwn(remote, own), sum(data), ver
 		st.Blind = nil // what is here now is what the server has
 		remember(data)
@@ -218,10 +218,14 @@ func Upload(ctx context.Context) error {
 		// computer read it whole before, else unset: never this computer's,
 		// and never an empty one over what the others have when it can be helped
 		b := c.only(local)
-		if st := loadState(); st.Key == stateKey(c) && len(c.left()) > 0 {
+		if st := loadState(); st.Key == stateKey(c) && len(c.left())+len(c.libOff()) > 0 {
 			if prev, err := backup.Open(cached(st.Sum), c.Passphrase); err == nil {
 				for _, p := range c.left() {
 					take(&b, prev, p)
+				}
+				// and the library's parts left out, as the server had them
+				for _, p := range c.libOff() {
+					b.Library = b.Library.With(p, prev.Library)
 				}
 			}
 		}
@@ -239,11 +243,11 @@ func Upload(ctx context.Context) error {
 		}
 		st := loadState()
 		if st.Key != stateKey(c) {
-			st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Here: st.Here, Settings: st.Settings}
+			st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Here: st.Here, Settings: st.Settings, LibHere: st.LibHere}
 		}
 		// as the first sync to an empty server leaves it
-		st.Here, st.Settings = hereOf(c, local), c.ProviderSettingsHere
-		own := withSettings(withHere(st.Own, st.Here), st.Settings)
+		st.Here, st.Settings, st.LibHere = hereOf(c, local), c.ProviderSettingsHere, c.libOff()
+		own := withLib(withSettings(withHere(st.Own, st.Here), st.Settings), st.LibHere)
 		st.Local, st.Remote, st.Sum, st.Server = hashesOwn(local, own), hashesOwn(b, own), sum(sealed), v
 		st.Blind = nil   // it replaced what wasn't a backup: nothing to merge again
 		st.ended(ctx, d) // and no write of this computer's is under way
@@ -359,6 +363,7 @@ func (c Config) only(b backup.Bundle) backup.Bundle {
 	if !c.syncs("profiles") {
 		b.Profiles = nil
 	}
+	b.Library = b.Library.Leaving(c.libOff()...)
 	return b
 }
 

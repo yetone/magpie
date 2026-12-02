@@ -52,6 +52,16 @@ type AutoConfig struct {
 	// user turns it on.
 	SignIns    bool   `json:"signIns,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
+	// NoSkills and NoMCP leave the Library's skills or MCP servers out
+	// of each scheduled backup (GenevaVelm7852 on X): a restore of one
+	// keeps this computer's. In unless the user turns one off.
+	NoSkills bool `json:"noSkills,omitempty"`
+	NoMCP    bool `json:"noMCP,omitempty"`
+}
+
+// libraryOff is the Library's parts the scheduled backups leave out.
+func (c AutoConfig) libraryOff() []string {
+	return LibraryOff(new(!c.NoSkills), new(!c.NoMCP))
 }
 
 // On by default: losing the setup is what this is for, and a user who
@@ -266,7 +276,7 @@ func writeAuto(dir, reason string, b Bundle, si autoSealed, now time.Time) (Auto
 	if err != nil {
 		return AutoBackup{}, err
 	}
-	f := autoFile{Format: autoFormat, Version: 1, Reason: reason, Made: now.UTC(), App: b.App,
+	f := autoFile{Format: autoFormat, Version: sealVersion(b), Reason: reason, Made: now.UTC(), App: b.App,
 		Providers: len(b.Providers), Library: b.Library != nil, Sum: sum, Bundle: raw,
 		SignIns: si.data, SignInsSum: si.sum}
 	data, err := json.Marshal(f)
@@ -321,7 +331,7 @@ func readAuto(path string) (AutoBackup, autoFile, error) {
 	if err := json.Unmarshal(data, &f); err != nil || f.Format != autoFormat {
 		return AutoBackup{}, f, ErrCorrupt
 	}
-	if f.Version != 1 {
+	if f.Version < 1 || f.Version > 2 {
 		return AutoBackup{}, f, errors.New("this backup was made by a newer magpie; update magpie to open it")
 	}
 	s := sha256.Sum256(f.Bundle)
@@ -458,9 +468,13 @@ func pruneAuto(dir, reason string, keep int, now time.Time) {
 
 // autoCollect is the setup as an export without keys holds it, and the
 // proxies (plugin downloads' too) taken out: it may name a password, the file isn't sealed, and
-// a restore keeps this computer's own proxy (KeepOwn) anyway.
-func autoCollect(app string) (Bundle, error) {
+// a restore keeps this computer's own proxy (KeepOwn) anyway. The
+// Library leaves off out (AutoConfig.libraryOff).
+func autoCollect(app string, off []string) (Bundle, error) {
 	b, err := Collect(false, app)
+	if err == nil {
+		b.Library = b.Library.Leaving(off...)
+	}
 	if err == nil && b.Settings != nil {
 		s := *b.Settings
 		s.Proxy, s.ProxyCustom = "", ""
@@ -506,7 +520,7 @@ func AutoTick(now time.Time, app string) (*AutoBackup, error) {
 	if !last.IsZero() && !now.Before(last) && now.Sub(last) < c.every() {
 		return nil, nil
 	}
-	b, err := autoCollect(app)
+	b, err := autoCollect(app, c.libraryOff())
 	if err != nil {
 		return nil, err
 	}
@@ -535,7 +549,7 @@ func AutoNow(app string) (AutoBackup, error) {
 	if err != nil {
 		return AutoBackup{}, err
 	}
-	b, err := autoCollect(app)
+	b, err := autoCollect(app, c.libraryOff())
 	if err != nil {
 		return AutoBackup{}, err
 	}
@@ -586,7 +600,7 @@ func AutoRestore(name, app string) (Result, AutoBackup, error) {
 			locked = true
 		}
 	}
-	cur, err := autoCollect(app)
+	cur, err := autoCollect(app, nil) // the whole of it, to undo the restore
 	if err != nil {
 		return Result{}, AutoBackup{}, fmt.Errorf("couldn't back up the setup here first, so nothing was put back: %w", err)
 	}
@@ -623,13 +637,18 @@ type AutoView struct {
 	// passphrase set (never sent: Passphrase says one is).
 	SignIns    bool `json:"signIns,omitempty"`
 	Passphrase bool `json:"passphrase,omitempty"`
+	// Skills and MCP: the Library's skills and MCP servers are in each
+	// backup (AutoConfig.NoSkills, NoMCP)
+	Skills bool `json:"skills"`
+	MCP    bool `json:"mcp"`
 }
 
 // AutoStatus is the setup and the backups in its folder.
 func AutoStatus() AutoView {
 	c, err := LoadAuto()
 	v := AutoView{On: !c.Off, Hours: int(c.every() / time.Hour), Keep: c.keep(), Dir: c.dir(), Custom: c.Dir != "", Backups: []AutoBackup{},
-		Inside: inside(c.dir(), settings.Dir()), SignIns: c.SignIns, Passphrase: c.Passphrase != ""}
+		Inside: inside(c.dir(), settings.Dir()), SignIns: c.SignIns, Passphrase: c.Passphrase != "",
+		Skills: !c.NoSkills, MCP: !c.NoMCP}
 	if err != nil {
 		v.On, v.Error = false, err.Error()
 		return v

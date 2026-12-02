@@ -365,6 +365,64 @@ it does, and take it back.
   Settings → Sync → Undo the last sync, `magpie <kind> undo-sync`.
   Restore's Undo (`davsync/undo`) is unchanged: it undoes a Restore.
 
+## The library's skills and MCP servers, and other systems' paths
+
+GenevaVelm7852 on X: one library on Ubuntu and on Windows 11, whose skills
+and MCP servers name each system's paths. Two parts to it:
+
+- **Paths, every bundle.** What comes in is fitted to this computer in
+  `library.Put` ([`mcp_os.go`](../../internal/library/mcp_os.go),
+  [`skill_os.go`](../../internal/library/skill_os.go)), the way `KeepOwn`
+  keeps a computer's own settings. A server start written for the other
+  system (`C:\…`, `x.exe`, `cmd /c …` on a Mac or Linux; `/usr/…` on
+  Windows) never replaces one this computer runs, nor does its own start
+  written the other system's way; a path in another computer's home is
+  read in this one's when the file is there; a new `cmd /c x` server
+  comes in as `x` on a Mac or Linux. A folder skill whose folder isn't
+  here keeps this computer's folder (the same path in this home, or the
+  one it had). What came in is kept as `Server.Shared` / `Skill.Shared` and
+  carried on in place of this computer's, so neither computer sends its
+  own back over the other's (`TestServersLinuxIntoWindows`,
+  `TestServersWindowsIntoLinux`, `TestServerPathInOtherHome`,
+  `TestSkillFolderBetweenSystems`, `TestSkillFolderInOtherHome`). Not
+  fitted: hook commands and an MCP server's env values beyond a home path
+  (#8742).
+- **Left out, by choice.** `library.Bundle.Without` names the parts a
+  bundle leaves out (`PartSkills`, `PartMCP`; [`carry_parts.go`](../../internal/library/carry_parts.go)),
+  and `Put` leaves this computer's of those as they are, so an empty list
+  never reads as every one removed. A bundle that leaves one out is sealed
+  as envelope version 2 (`sealVersion`); version 1, every file made before
+  and every whole one since, reads as before, and a magpie before this
+  refuses version 2 as "made by a newer magpie" rather than removing
+  skills or servers. Every surface has the switch, on unless turned off:
+  - Sync: `Config.Skills`, `MCP` (`*bool`, nil yes), under the form's
+    Advanced while Library is ticked; `set skills=no mcp=no` in the CLI.
+    This computer's choice, never in the setup text. A computer that
+    leaves a part out neither reads nor writes it: `keepServersOwn` puts
+    the server's part back into what goes up, and the file says `Without`
+    only when every writer left it out. The preview names no item of it.
+    `state.LibHere` records the choice; a part turned back on joins by
+    name both ways (`library.Joined`, `turnedOn`): the server's come here,
+    this computer's go up, this computer's winning a shared name, and the
+    rest of the library is the newer side's as before
+    (`TestSyncLeavesMCPOut`, `TestSyncFirstWriterLeftMCPOut`,
+    `TestSyncSkillsOffAndBackOn`).
+  - Export and Import: an Advanced fold under the ticks (`skills`, `mcp` in
+    `/api/backup/{export,import}`); `magpie backup|restore --no-skills
+    --no-mcp`. Import leaves this computer's of a part not ticked, from a
+    whole file too (`TestBackupLeavesLibraryParts`,
+    `TestBackupLibraryPartsRoutes`, `TestBackupRestoreLibraryPartsCLI`).
+  - Back up by itself: `AutoConfig.NoSkills`, `NoMCP`, the "Skills and MCP
+    servers" row (`/api/autobackup/set {skills, mcp}`). The backup made
+    before a restore is whole, so its undo puts all of it back
+    (`TestAutoBackupLeavesLibraryParts`).
+  The GUI is checked by `sync-library-parts.test.cjs`.
+- **Files already on a server** are version 1 and whole. Nothing changes
+  until a computer turns a part off: its own stays, and the server's goes
+  on for the others. Not handled: a part turned back on brings back what
+  another computer deleted meanwhile, since there is no record of a
+  deletion while the part was off.
+
 ## Backups by themselves
 
 [`auto.go`](../../internal/backup/auto.go) writes the setup into a folder on

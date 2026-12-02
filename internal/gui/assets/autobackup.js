@@ -94,6 +94,15 @@ function autoBackupRows(v) {
     // pointed at, Off and On each say their own (coldin04 on X)
     row(t("Sign-ins in backups"), said[v.signIns ? 1 : 0], segsSay(pick, said));
     if (asking) rows.push(autoBackupPhraseForm());
+    // the Library's skills and MCP servers, each left out on its own
+    // (GenevaVelm7852 on X: Ubuntu and Windows 11, each with servers of
+    // its own); a restore keeps this computer's of one left out
+    const lib = v.skills !== false ? (v.mcp !== false ? "both" : "skills") : v.mcp !== false ? "mcp" : "none";
+    const libSaid = [t("The Library's skills and MCP servers go in each backup"), t("MCP servers stay out: a restore keeps this computer's"),
+      t("Skills stay out: a restore keeps this computer's"), t("Skills and MCP servers stay out: a restore keeps this computer's")];
+    row(t("Skills and MCP servers"), libSaid[["both", "skills", "mcp", "none"].indexOf(lib)],
+      segsSay(segs([["both", t("All")], ["skills", t("Skills only")], ["mcp", t("MCP servers only")], ["none", t("None")]], lib,
+        (x) => autoBackupDo("set", { skills: x === "both" || x === "skills", mcp: x === "both" || x === "mcp" })), libSaid)).classList.add("wraps", "auto-backup-library");
   }
   if (on || v.backups?.length) {
     const tools = [btn(t("Change…"), (b) => autoBackupDo("choose", {}, b)), btn(t("Show"), () => api("autobackup/reveal", {}).catch(statusErr))];

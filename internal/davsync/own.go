@@ -7,6 +7,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/backup"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/profile"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -58,6 +59,7 @@ func withoutOwn(b backup.Bundle, own map[string]bool) backup.Bundle {
 		}
 		b.Providers = ps
 	}
+	b.Library = b.Library.Leaving(libOf(own)...)
 	if len(own) == 0 || b.Agents == nil {
 		return b
 	}
@@ -111,6 +113,62 @@ func withSettings(own map[string]bool, on bool) map[string]bool {
 	return out
 }
 
+// libOwn, in an own set, names a part of the library kept on this
+// computer (Config.Skills, MCP): libOwn+library.PartSkills and so on. As
+// settingsOwn, it is made for each sync and never kept in Own; the state
+// keeps the parts the last sync left out (LibHere).
+const libOwn = "\x00library:"
+
+// withLib is own with the library's parts off in it.
+func withLib(own map[string]bool, off []string) map[string]bool {
+	if len(off) == 0 {
+		return own
+	}
+	out := maps.Clone(own)
+	if out == nil {
+		out = map[string]bool{}
+	}
+	for _, p := range off {
+		out[libOwn+p] = true
+	}
+	return out
+}
+
+// libOf is the library's parts own keeps here, in library.Parts' order.
+func libOf(own map[string]bool) []string {
+	var off []string
+	for _, p := range library.Parts {
+		if own[libOwn+p] {
+			off = append(off, p)
+		}
+	}
+	return off
+}
+
+// turnedOn is the library's parts the last sync left out (was) that
+// this one syncs (off being what it leaves out now).
+func turnedOn(was, off []string) []string {
+	var on []string
+	for _, p := range was {
+		if !slices.Contains(off, p) {
+			on = append(on, p)
+		}
+	}
+	return on
+}
+
+// fillLibrary gives merged's library this computer's of each part it
+// syncs that merged leaves out: a file whose only writers left that part
+// out carries none of it (library.Bundle.Without), and an empty list there
+// would read as every one removed.
+func fillLibrary(merged *backup.Bundle, local backup.Bundle, off []string) {
+	for _, p := range library.Parts {
+		if !slices.Contains(off, p) && merged.Library.Leaves(p) && local.Library != nil {
+			merged.Library = merged.Library.With(p, local.Library)
+		}
+	}
+}
+
 // isOwn is whether field k is in own: by itself, or as its agent's.
 func isOwn(own map[string]bool, k string) bool {
 	if own[k] {
@@ -151,6 +209,19 @@ func keepServersOwn(merged *backup.Bundle, remote backup.Bundle, own map[string]
 			}
 		}
 		merged.Providers = ps
+	}
+	if p == "library" && merged.Library != nil {
+		// the server's skills or servers go on as they were for the
+		// others; a file with no such part (an older magpie's, or one
+		// only computers leaving it out wrote) says it is left out, so a
+		// computer that syncs it puts its own in rather than taking none
+		for _, part := range libOf(own) {
+			if r := remote.Library; r != nil && !r.Leaves(part) {
+				merged.Library = merged.Library.Leaving(part).With(part, r)
+			} else {
+				merged.Library = merged.Library.Leaving(part)
+			}
+		}
 	}
 	if p != "agents" || len(own) == 0 {
 		return

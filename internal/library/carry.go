@@ -74,6 +74,9 @@ type Bundle struct {
 	// prompts are ticked for none there, and a magpie that takes them
 	// gives one ticked for none to the agents a new one goes to (Borrow).
 	NoAgents bool `json:"noAgents,omitempty"`
+	// Without are the parts the bundle leaves out (PartSkills, PartMCP):
+	// Put keeps this computer's (carry_parts.go).
+	Without []string `json:"without,omitempty"`
 }
 
 // CarriedSkill is a skill with its folder's files.
@@ -211,7 +214,7 @@ func Collect() (*Bundle, error) {
 		if s.Source == nil || s.Source.Kind == "folder" {
 			c.From = tr.repoOf(s)
 		}
-		c.Name, c.Source, c.Agents, c.Called, c.Note, c.Router = s.Name, s.Source, orNone(slices.Sorted(slices.Values(s.Agents))), s.Called, s.Note, s.Router
+		c.Name, c.Source, c.Agents, c.Called, c.Note, c.Router = s.Name, carriedSource(s), orNone(slices.Sorted(slices.Values(s.Agents))), s.Called, s.Note, s.Router
 		b.Skills = append(b.Skills, c)
 	}
 	subs := []*Subagent{}
@@ -671,122 +674,144 @@ func Put(b *Bundle) (*Result, error) {
 			b = held.without(b)
 		}
 
-		keep, link := map[string]bool{}, map[string]string{}
-		// a skill carried as its source (skill_carry.go)
-		bySrc := map[string]*fromSource{}
-		for _, s := range b.Skills {
-			p := l.fromSourceHere(s)
-			if p != nil {
-				bySrc[s.Name] = p
-				if p.keep {
-					keep[s.Name] = true
+		// a bundle that leaves the skills out keeps this computer's
+		// (Leaving, carry_parts.go)
+		if !b.Leaves(PartSkills) {
+			keep, link := map[string]bool{}, map[string]string{}
+			// a skill carried as its source (skill_carry.go)
+			bySrc := map[string]*fromSource{}
+			// this computer's own folder for one from another's (skill_os.go)
+			ownSrc := map[string]*Source{}
+			for _, s := range b.Skills {
+				if own, linked := l.ownFolder(s); own != nil {
+					ownSrc[s.Name] = own
+					if linked {
+						if linksTo(skillDir(s.Name), own.Dir) {
+							keep[s.Name] = true
+						} else {
+							link[s.Name] = own.Dir
+						}
+						continue
+					}
+				}
+				p := l.fromSourceHere(s)
+				if p != nil {
+					bySrc[s.Name] = p
+					if p.keep {
+						keep[s.Name] = true
+						continue
+					}
+				}
+				// the same files from the same source, or into this
+				// computer's own copy of a folder
+				if cur := l.skill(s.Name); cur != nil && (sameSource(cur.Source, s.Source) || ownSrc[s.Name] != nil) {
+					if have := readSkills([]string{realDir(skillDir(s.Name))})[0]; sameFiles(have, s) {
+						keep[s.Name] = true
+						continue
+					}
+				}
+				if src := s.Source; src != nil && src.Kind == "folder" && src.Dir != "" && isDir(src.Dir) {
+					if to, err := os.Readlink(skillDir(s.Name)); err == nil && filepath.Clean(to) == filepath.Clean(src.Dir) {
+						keep[s.Name] = true
+					} else {
+						link[s.Name] = src.Dir
+					}
 					continue
 				}
-			}
-			if cur := l.skill(s.Name); cur != nil && sameSource(cur.Source, s.Source) {
-				if have := readSkills([]string{realDir(skillDir(s.Name))})[0]; sameFiles(have, s) {
-					keep[s.Name] = true
-					continue
+				if err := writeSkill(filepath.Join(stage, s.Name), s); err != nil {
+					return fmt.Errorf("skill %s: %w", s.Name, err)
+				}
+				if err := keepLeft(filepath.Join(stage, s.Name), realDir(skillDir(s.Name)), s); err != nil {
+					return fmt.Errorf("skill %s: %w", s.Name, err)
+				}
+				if p != nil {
+					p.whole(filepath.Join(stage, s.Name), s)
 				}
 			}
-			if src := s.Source; src != nil && src.Kind == "folder" && src.Dir != "" && isDir(src.Dir) {
-				if to, err := os.Readlink(skillDir(s.Name)); err == nil && filepath.Clean(to) == filepath.Clean(src.Dir) {
-					keep[s.Name] = true
-				} else {
-					link[s.Name] = src.Dir
-				}
-				continue
-			}
-			if err := writeSkill(filepath.Join(stage, s.Name), s); err != nil {
-				return fmt.Errorf("skill %s: %w", s.Name, err)
-			}
-			if err := keepLeft(filepath.Join(stage, s.Name), realDir(skillDir(s.Name)), s); err != nil {
-				return fmt.Errorf("skill %s: %w", s.Name, err)
-			}
-			if p != nil {
-				p.whole(filepath.Join(stage, s.Name), s)
-			}
-		}
 
-		// every skill's files are ready: out with the old ones
-		aside := filepath.Join(BackupDir(), time.Now().Format("2006-01-02_15-04-05.000"), "skills")
-		out := func(name string) error {
-			p := skillDir(name)
-			fi, err := os.Lstat(p)
-			if err != nil {
-				return nil
-			}
-			if linkEntry(fi) {
-				return os.Remove(p) // a folder of the user's: only the link goes
-			}
-			if err := os.MkdirAll(aside, 0o700); err != nil {
-				return err
-			}
-			return move(p, filepath.Join(aside, name))
-		}
-		for _, s := range l.Skills {
-			if !keep[s.Name] {
-				if err := out(s.Name); err != nil {
+			// every skill's files are ready: out with the old ones
+			aside := filepath.Join(BackupDir(), time.Now().Format("2006-01-02_15-04-05.000"), "skills")
+			out := func(name string) error {
+				p := skillDir(name)
+				fi, err := os.Lstat(p)
+				if err != nil {
+					return nil
+				}
+				if linkEntry(fi) {
+					return os.Remove(p) // a folder of the user's: only the link goes
+				}
+				if err := os.MkdirAll(aside, 0o700); err != nil {
 					return err
 				}
+				return move(p, filepath.Join(aside, name))
 			}
-		}
-		skills := []*Skill{}
-		for _, s := range b.Skills {
-			// turned off here stays off here: that is this computer's own
-			off := l.skill(s.Name) != nil && l.skill(s.Name).OffHere
-			n := &Skill{Name: s.Name, Source: s.Source, Agents: slices.Clone(orNone(s.Agents)), OffHere: off, Called: s.Called, Note: s.Note, Router: s.Router}
-			// where it came from: the other computer's trace, else what
-			// this one has found itself (Group again) for the same skill,
-			// which a bundle from before From was carried says nothing of
-			n.From = s.From
-			if cur := l.skill(s.Name); cur != nil && sameSource(cur.Source, s.Source) {
-				if n.From == "" {
-					n.From = cur.From
-				}
-				n.Gone = cur.Gone // kept on this computer only
-				n.Home = cur.Home // where it was in this computer's agents
-				if keep[s.Name] {
-					// the same files: what was fetched is still known
-					n.Hash, n.Own, n.Commit = cur.Hash, cur.Own, cur.Commit
-				}
-			}
-			if len(s.Left) > 0 {
-				dir := filepath.Join(stage, s.Name)
-				if keep[s.Name] {
-					dir = realDir(skillDir(s.Name))
-				}
-				n.Missing = notIn(dir, s.Left)
-			}
-			if p := bySrc[s.Name]; p != nil {
-				n.Hash, n.Own, n.Commit, n.Pending = p.hash, p.own, p.commit, p.pending
-				if p.fetch {
-					fetchS = append(fetchS, s.Name)
-				}
-				if p.changed {
-					skProblems = append(skProblems, changedHere(s.Name))
-				}
-			}
-			skills = append(skills, n)
-			if keep[s.Name] {
-				continue
-			}
-			if err := out(s.Name); err != nil { // one of no skill's, in the way
-				return err
-			}
-			if dir, ok := link[s.Name]; ok {
-				if err := dirLink(dir, skillDir(s.Name)); err != nil {
-					if err := copyDir(dir, skillDir(s.Name)); err != nil {
+			for _, s := range l.Skills {
+				if !keep[s.Name] {
+					if err := out(s.Name); err != nil {
 						return err
 					}
 				}
-				continue
 			}
-			if err := os.Rename(filepath.Join(stage, s.Name), skillDir(s.Name)); err != nil {
-				return err
+			skills := []*Skill{}
+			for _, s := range b.Skills {
+				// turned off here stays off here: that is this computer's own
+				off := l.skill(s.Name) != nil && l.skill(s.Name).OffHere
+				n := &Skill{Name: s.Name, Source: s.Source, Agents: slices.Clone(orNone(s.Agents)), OffHere: off, Called: s.Called, Note: s.Note, Router: s.Router}
+				// where it came from: the other computer's trace, else what
+				// this one has found itself (Group again) for the same skill,
+				// which a bundle from before From was carried says nothing of
+				n.From = s.From
+				if own := ownSrc[s.Name]; own != nil {
+					n.Source, n.Shared = own, s.Source
+				}
+				if cur := l.skill(s.Name); cur != nil && sameSource(cur.Source, n.Source) {
+					if n.From == "" {
+						n.From = cur.From
+					}
+					n.Gone = cur.Gone // kept on this computer only
+					n.Home = cur.Home // where it was in this computer's agents
+					if keep[s.Name] {
+						// the same files: what was fetched is still known
+						n.Hash, n.Own, n.Commit = cur.Hash, cur.Own, cur.Commit
+					}
+				}
+				if len(s.Left) > 0 {
+					dir := filepath.Join(stage, s.Name)
+					if keep[s.Name] {
+						dir = realDir(skillDir(s.Name))
+					}
+					n.Missing = notIn(dir, s.Left)
+				}
+				if p := bySrc[s.Name]; p != nil {
+					n.Hash, n.Own, n.Commit, n.Pending = p.hash, p.own, p.commit, p.pending
+					if p.fetch {
+						fetchS = append(fetchS, s.Name)
+					}
+					if p.changed {
+						skProblems = append(skProblems, changedHere(s.Name))
+					}
+				}
+				skills = append(skills, n)
+				if keep[s.Name] {
+					continue
+				}
+				if err := out(s.Name); err != nil { // one of no skill's, in the way
+					return err
+				}
+				if dir, ok := link[s.Name]; ok {
+					if err := dirLink(dir, skillDir(s.Name)); err != nil {
+						if err := copyDir(dir, skillDir(s.Name)); err != nil {
+							return err
+						}
+					}
+					continue
+				}
+				if err := os.Rename(filepath.Join(stage, s.Name), skillDir(s.Name)); err != nil {
+					return err
+				}
 			}
+			l.Skills = skills
 		}
-		l.Skills = skills
 
 		// the instructions: every text here that b hasn't goes, kept first
 		kept := newBackups()
@@ -843,8 +868,10 @@ func Put(b *Bundle) (*Result, error) {
 			}
 		}
 
-		l.putServers(b.MCP)
-		l.Icons = maps.Clone(b.Icons)
+		if !b.Leaves(PartMCP) {
+			l.putServers(b.MCP)
+			l.Icons = maps.Clone(b.Icons)
+		}
 		// the agents are written on the sync change runs: what magpie
 		// wrote here (Applied) decides, file by file, what is its own
 		if b.Subagents != nil {

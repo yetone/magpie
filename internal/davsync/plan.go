@@ -96,7 +96,7 @@ func Preview(ctx context.Context) (Plan, error) {
 		}
 		st := loadState()
 		if st.Key != stateKey(c) {
-			st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Follow: st.Follow, Here: st.Here, Settings: st.Settings}
+			st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Follow: st.Follow, Here: st.Here, Settings: st.Settings, LibHere: st.LibHere}
 		}
 		var err error
 		p, err = preview(ctx, c, st)
@@ -121,7 +121,7 @@ func PreviewWith(ctx context.Context, c Config) (Plan, error) {
 		}
 		st := loadState()
 		if st.Key != stateKey(c) {
-			st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Follow: st.Follow, Here: st.Here, Settings: st.Settings}
+			st = state{Key: stateKey(c), Brought: st.Brought, Replaced: st.Replaced, Own: st.Own, Follow: st.Follow, Here: st.Here, Settings: st.Settings, LibHere: st.LibHere}
 		}
 		var err error
 		p, err = preview(ctx, c, st)
@@ -152,7 +152,7 @@ func preview(ctx context.Context, c Config, st state) (Plan, error) {
 // previewed fills pv from what syncOnce decided.
 func previewed(pv *Plan, c Config, local, remote, merged backup.Bundle, bringIn, here, there, goneThere []string, prevSignIns map[string]string) error {
 	// the provider settings kept here are neither brought nor taken up
-	kept := withSettings(nil, c.ProviderSettingsHere)
+	kept := withLib(withSettings(nil, c.ProviderSettingsHere), c.libOff())
 	local, remote, merged = withoutOwn(local, kept), withoutOwn(remote, kept), withoutOwn(merged, kept)
 	M := hashes(merged)
 	Rh := hashes(remote)
@@ -286,7 +286,7 @@ func itemsOf(b backup.Bundle, p string) map[string]item {
 		j, _ := json.Marshal(b.Library)
 		json.Unmarshal(j, &top)
 		for k, v := range top {
-			if k == "icons" {
+			if k == "icons" || k == "without" {
 				continue
 			}
 			var x any
@@ -442,7 +442,7 @@ func UndoSync(force bool) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		ownNow := withSettings(withHere(st.Own, st.Here), st.Settings)
+		ownNow := withLib(withSettings(withHere(st.Own, st.Here), st.Settings), st.LibHere)
 		H := hashesOwn(local, ownNow)
 		if !force {
 			var since []string

@@ -52,6 +52,15 @@ window.davForm = function (v) {
   const [agentsL, agents] = tick(t("Agents' models"), v.agents !== false);
   const [libL, lib] = tick(t("Library: instructions, MCP servers, skills, hooks, subagents and Claude plugins"), v.library !== false);
   const [memL, mem] = tick(t("Memory: what the agents know, merged memory by memory"), v.memory !== false);
+  // the library's skills and MCP servers, each left out on its own
+  // (GenevaVelm7852 on X: Ubuntu and Windows 11, each with servers of its
+  // own): one left out stays as it is here and the server's goes on for
+  // the others. This computer's choice, never in the setup text
+  const [skL, sk] = tick(t("Skills"), v.skills !== false);
+  const [mcpL, mcp] = tick(t("MCP servers"), v.mcp !== false);
+  const libShow = () => { skL.hidden = mcpL.hidden = !lib.checked; };
+  libShow();
+  lib.onchange = libShow;
   // rarely changed: under Advanced, open when one is set away from its default
   // only the providers' list and keys sync, each provider's settings stay
   // on this computer (StudyingPython on X). This computer's choice, never
@@ -111,8 +120,8 @@ window.davForm = function (v) {
   asDefault.onclick = () => { gitName.value = def.name || ""; gitEmail.value = def.email || ""; defShow(); };
   const what = el("div", "stack");
   what.append(provL, keysL, setL, agentsL, libL, memL);
-  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName });
-  advIn.append(commitL, commitSay, ownL, profL, useL, siL, exL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
+  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName });
+  advIn.append(commitL, commitSay, ownL, profL, skL, mcpL, useL, siL, exL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
   const davFields = [...field(t("Address"), url, t("A folder named magpie is made in it.")),
     ...field(t("User"), user),
     ...field(t("Password"), pass)];
@@ -183,6 +192,7 @@ window.davForm = function (v) {
     // left out only when the setup says so: one from before the choice syncs them
     prov.checked = s.providers !== false; sets.checked = s.settings !== false; prof.checked = s.profiles !== false;
     keysShow();
+    libShow();
     if (!prof.checked || use.checked || si.checked || af.checked) adv.open = true;
     siShow();
     afShow();
@@ -238,7 +248,7 @@ window.davForm = function (v) {
     // so a setup from before the choice is saved as it was
     const outs = {};
     for (const [k, c] of [["providers", prov], ["settings", sets], ["profiles", prof]]) if (!c.checked || v[k] === false) outs[k] = c.checked;
-    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}) };
+    return { ...where, passphrase: phrase.value, keys: keys.checked, agents: agents.checked, library: lib.checked, memory: mem.checked, ...outs, ...(!sk.checked || v.skills === false ? { skills: sk.checked } : {}), ...(!mcp.checked || v.mcp === false ? { mcp: mcp.checked } : {}), ...(use.checked || v.usage ? { usage: use.checked } : {}), ...(si.checked || v.signIns ? { signIns: si.checked } : {}), ...(af.checked || v.agentFiles ? { agentFiles: af.checked } : {}), ...(own.checked || v.providerSettingsHere ? { providerSettingsHere: own.checked } : {}), ...(except.length || v.signInsExcept?.length ? { signInsExcept: except } : {}) };
   };
   peek.onclick = async () => {
     if (!(await openPasted())) return;
@@ -267,6 +277,21 @@ window.davForm = function (v) {
   return ed;
 };
 
+// libraryParts: Export's and Import's Advanced, the library's skills and
+// MCP servers each left out on its own (GenevaVelm7852 on X: Ubuntu and
+// Windows 11, each with servers of its own); one left out of an import
+// stays as it is here. Shown while the library is ticked.
+function libraryParts(lib) {
+  const [skL, sk] = tick(t("Skills"), true);
+  const [mcpL, mcp] = tick(t("MCP servers"), true);
+  const [adv, inner] = advFold({ cls: "advanced sync-library-parts", editor: true, inner: "stack" });
+  inner.append(skL, mcpL);
+  const show = () => { adv.hidden = !lib.checked; };
+  show();
+  lib.onchange = show;
+  return [adv, sk, mcp];
+}
+
 window.exportForm = function () {
   const ed = el("div", "editor sync-form");
   const p1 = input("", t("passphrase"), "password");
@@ -281,13 +306,14 @@ window.exportForm = function () {
   const [afL, af] = tick(t("With the agents' own settings: Claude Code, Codex and Pi"), false);
   const what = el("div", "stack");
   what.append(keysL, libL, memL, useL, siL, afL);
+  const [libAdv, sk, mcp] = libraryParts(lib);
   const passF = field(t("Passphrase"), p1, t("Needed to open the file. Subscriptions aren't in it: sign in to them on the other computer."));
   const passSay = passF[1].querySelector(".hint");
   si.onchange = () => {
     passSay.textContent = si.checked ? t("Needed to open the file. The sign-ins are in it: anyone with the file and the passphrase can use those accounts, so pick a strong one.")
       : t("Needed to open the file. Subscriptions aren't in it: sign in to them on the other computer.");
   };
-  ed.append(...passF, ...field("", p2), ...field("", what));
+  ed.append(...passF, ...field("", p2), ...field("", what), libAdv);
   const go = el("button", "text primary", t("Export"));
   const cancel = el("button", "text", t("Cancel"));
   const say = syncBar(ed, "", el("span", "grow"), cancel, go);
@@ -297,7 +323,7 @@ window.exportForm = function () {
     if (p1.value !== p2.value) return say(t("The two passphrases differ"));
     go.classList.add("busy");
     try {
-      const r = await api("backup/export", { pass: p1.value, keys: keys.checked, library: lib.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, agentFiles: af.checked });
+      const r = await api("backup/export", { pass: p1.value, keys: keys.checked, library: lib.checked, skills: sk.checked, mcp: mcp.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, agentFiles: af.checked });
       ed.replaceChildren(el("div", "done", t("Saved to {path}", { path: r.path })));
     } catch (e) {
       go.classList.remove("busy");
@@ -346,7 +372,8 @@ window.importForm = function () {
   const [afL, af] = tick(t("Bring in the agents' own settings too, when the file has them"), true);
   const what = el("div", "stack");
   what.append(agentsL, libL, memL, useL, siL, afL);
-  ed.append(...field(t("File"), pf), ...field(t("Passphrase"), pass), ...field("", what, t("Providers with the same id are replaced; one that came without a key keeps the key it has here. The library replaces the one here, which is kept with its backups.")));
+  const [libAdv, sk, mcp] = libraryParts(lib);
+  ed.append(...field(t("File"), pf), ...field(t("Passphrase"), pass), ...field("", what, t("Providers with the same id are replaced; one that came without a key keeps the key it has here. The library replaces the one here, which is kept with its backups.")), libAdv);
   const go = el("button", "text primary", t("Import"));
   const cancel = el("button", "text", t("Cancel"));
   const say = syncBar(ed, "", el("span", "grow"), cancel, go);
@@ -355,7 +382,7 @@ window.importForm = function () {
     if (!data) return say(t("Choose a file first"));
     go.classList.add("busy");
     try {
-      const r = await api("backup/import", { data, pass: pass.value, agents: agents.checked, library: lib.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, agentFiles: af.checked });
+      const r = await api("backup/import", { data, pass: pass.value, agents: agents.checked, library: lib.checked, skills: sk.checked, mcp: mcp.checked, memory: mem.checked, usage: use.checked, signIns: si.checked, agentFiles: af.checked });
       const lines = [t("Providers: {added} added, {replaced} replaced; {profiles} profiles; {agents} agent settings changed", { added: r.Added, replaced: r.Replaced, profiles: r.Profiles, agents: r.Agents })];
       if (r.NeedKey?.length) lines.push(t("Needs a key: {names}", { names: r.NeedKey.join(", ") }));
       if (r.SignIns) lines.push(...signInsSaid(r.SignIns));

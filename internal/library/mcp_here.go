@@ -48,13 +48,29 @@ func carriedStart(s *Server) *Server {
 
 // keepStart gives a server that came in this computer's own start, when
 // this computer had one for the server by its name: what came in becomes
-// the synced start.
+// the synced start. So does one this computer runs when what came in is
+// written for the other system, or is the same start written its way
+// (mcp_os.go); and a server's start is fitted to this computer, the
+// start that came in kept as the synced one, when it names another
+// computer's home or (on a Mac or Linux) is wrapped in cmd.exe.
 func keepStart(c, here *Server) {
 	c.Shared = nil
-	if here == nil || here.Shared == nil || c.Transport != "stdio" {
+	if c.Transport != "stdio" {
 		return
 	}
-	c.Shared = startOf(c)
+	in := startOf(c)
+	switch {
+	case here != nil && here.Shared != nil:
+	case here != nil && here.Transport == "stdio" && !foreignStart(startOf(here)) &&
+		(foreignStart(in) || !sameStart(in, startOf(here)) && sameWritten(in, startOf(here))):
+	default:
+		if fit := startHere(in); !sameStart(fit, in) {
+			c.Shared = in
+			c.Command, c.Args, c.Env = fit.Command, fit.Args, fit.Env
+		}
+		return
+	}
+	c.Shared = in
 	c.Command, c.Args, c.Env = here.Command, slices.Clone(here.Args), maps.Clone(here.Env)
 }
 

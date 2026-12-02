@@ -14,20 +14,26 @@ import (
 
 	"github.com/yetone/magpie/internal/backup"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/library"
 )
 
 // backupCmd writes every provider, setting, profile and agent model, and
 // the library, and the usage history, to one file sealed with a passphrase:
-// magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins]
-// [--agent-settings] [file].
+// magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp]
+// [--no-usage] [--sign-ins] [--agent-settings] [file].
 func backupCmd(args []string) error {
 	keys, lib, use, signIns, agentFiles, file := true, true, true, false, false, ""
+	skills, mcp := true, true
 	for _, a := range args {
 		switch {
 		case a == "--no-keys":
 			keys = false
 		case a == "--no-library":
 			lib = false
+		case a == "--no-skills":
+			skills = false
+		case a == "--no-mcp":
+			mcp = false
 		case a == "--no-usage":
 			use = false
 		case a == "--sign-ins":
@@ -35,11 +41,11 @@ func backupCmd(args []string) error {
 		case a == "--agent-settings":
 			agentFiles = true
 		case strings.HasPrefix(a, "-"):
-			return fmt.Errorf("unknown flag %s (magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins] [--agent-settings] [file])", a)
+			return fmt.Errorf("unknown flag %s (magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--sign-ins] [--agent-settings] [file])", a)
 		case file == "":
 			file = a
 		default:
-			return errors.New("usage: magpie backup [--no-keys] [--no-library] [--no-usage] [--sign-ins] [--agent-settings] [file]")
+			return errors.New("usage: magpie backup [--no-keys] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--sign-ins] [--agent-settings] [file]")
 		}
 	}
 	if file == "" {
@@ -52,6 +58,7 @@ func backupCmd(args []string) error {
 	if !lib {
 		b.Library = nil
 	}
+	b.Library = b.Library.Leaving(backup.LibraryOff(&skills, &mcp)...)
 	if use {
 		if err := backup.WithUsage(&b); err != nil {
 			return fmt.Errorf("the usage history couldn't be read, so no backup was made (magpie backup --no-usage leaves it out): %w", err)
@@ -84,7 +91,18 @@ func backupCmd(args []string) error {
 	fmt.Printf("%s %s: %d providers %s, %d profiles, %d agent settings",
 		green.Render("saved"), file, len(b.Providers), what, len(b.Profiles), len(b.Agents))
 	if l := b.Library; l != nil {
-		fmt.Printf("; library: %d MCP servers, %d skills", len(l.MCP), len(l.Skills))
+		fmt.Print("; library: ")
+		var in []string
+		if !l.Leaves(library.PartMCP) {
+			in = append(in, fmt.Sprintf("%d MCP servers", len(l.MCP)))
+		}
+		if !l.Leaves(library.PartSkills) {
+			in = append(in, fmt.Sprintf("%d skills", len(l.Skills)))
+		}
+		if len(in) == 0 {
+			in = append(in, "no skills or MCP servers")
+		}
+		fmt.Print(strings.Join(in, ", "))
 		if l.Subagents != nil && len(*l.Subagents) > 0 {
 			fmt.Printf(", %d subagents", len(*l.Subagents))
 		}
@@ -121,15 +139,21 @@ func backupCmd(args []string) error {
 }
 
 // restoreCmd puts a backup in: magpie restore [--no-agents] [--no-library]
-// [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>.
+// [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins]
+// [--no-agent-settings] <file>.
 func restoreCmd(args []string) error {
 	parts, file := backup.All, ""
+	skills, mcp := true, true
 	for _, a := range args {
 		switch {
 		case a == "--no-agents":
 			parts.Agents = false
 		case a == "--no-library":
 			parts.Library = false
+		case a == "--no-skills":
+			skills = false
+		case a == "--no-mcp":
+			mcp = false
 		case a == "--no-usage":
 			parts.Usage = false
 		case a == "--no-sign-ins":
@@ -137,15 +161,15 @@ func restoreCmd(args []string) error {
 		case a == "--no-agent-settings":
 			parts.AgentFiles = false
 		case strings.HasPrefix(a, "-"):
-			return fmt.Errorf("unknown flag %s (magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>)", a)
+			return fmt.Errorf("unknown flag %s (magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>)", a)
 		case file == "":
 			file = a
 		default:
-			return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
+			return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
 		}
 	}
 	if file == "" {
-		return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
+		return errors.New("usage: magpie restore [--no-agents] [--no-library] [--no-skills] [--no-mcp] [--no-usage] [--no-sign-ins] [--no-agent-settings] <file>")
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -159,6 +183,7 @@ func restoreCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	b.Library = b.Library.Leaving(backup.LibraryOff(&skills, &mcp)...)
 	r, err := backup.Restore(b, parts)
 	if err != nil {
 		return err
