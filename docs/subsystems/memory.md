@@ -403,9 +403,11 @@ off until switched on under Memory → Tidy up every night.
   by it. A stale memory is archived with the model's reason.
 - An inferred candidate left unreviewed for 30 days (`Unreviewed`) is
   archived as well, with no request needed.
-- An import waiting under To review (`memory.Waiting`) isn't shown to the
-  model: an import can be thousands of memories, so it waits for the user.
-  Kept, it is tidied like any other (`TestDreamLeavesImportsWaiting`).
+- An import the user hasn't changed (`memory.Untouched`: origin imported,
+  no `edited`) isn't shown to the model: an import can be thousands of
+  memories, a hundred and more requests a night. Kept, edited or set
+  aside by the user, it is tidied like any other
+  (`TestDreamLeavesUntouchedImports`).
 - Retention (`memory.Prune`, [prune.go](../../internal/memory/prune.go))
   runs on every hourly tick of `Keep`, with distilling and tidying on or
   off. A candidate unchanged for 30 days (`memory.Keep`) is archived; an
@@ -414,10 +416,11 @@ off until switched on under Memory → Tidy up every night.
   holds it doesn't bring it back, and a distilled one's text is dismissed
   so it isn't proposed again. What the user wrote or pinned
   (`memory.Fixed`) is never archived or removed by it
-  (`TestPruneKeepsTheUsersAndTheRecent`), nor is an import waiting under
-  To review (`memory.Waiting`, `TestPruneLeavesImportsWaiting`). Undo keeps a merged memory
-  whose member was removed since: it is all that is left of it
-  (`TestUntidyKeepsAMergeWhoseMemberWasPruned`).
+  (`TestPruneKeepsTheUsersAndTheRecent`), nor is an import an older magpie
+  left under To review (`memory.Waiting`, `TestPruneLeavesImportsWaiting`):
+  it keeps claude-mem's dates, so it would be archived unseen. Undo keeps
+  a merged memory whose member was removed since: it is all that is left
+  of it (`TestUntidyKeepsAMergeWhoseMemberWasPruned`).
 - A failed request changes nothing and is kept to show
   (`TestDreamFailureChangesNothing`).
 - What the last tidy did is kept in `distill.json` (`changes`). Undo puts
@@ -630,9 +633,11 @@ names (at its root, or under `env` when `env` holds its keys), else
   `TestMemoriesOfACurrentStore`). Rows of a session in
   `deleted_memory_sessions` are left out.
 - Each observation and session summary is one memory, origin imported,
-  To review: its title, then its narrative (else its facts, else its
-  subtitle), cut at `MaxText`; a summary's request, learned, completed
-  and notes. Its kind follows the observation's type: decision, bugfix,
+  in use (active): the user picked the store and clicked Import, so it
+  is their call, not one per memory (18,750 of them waited under To
+  review for ApocalypseYun on X). Its text is its title, then its
+  narrative (else its facts, else its subtitle), cut at `MaxText`; a
+  summary's request, learned, completed and notes. Its kind follows the observation's type: decision, bugfix,
   feature, change and refactor are episodes (what was decided or done,
   the tab's "Decision"), the rest facts. Tags are `claude-mem` and the
   type (`summary` for a summary). It keeps claude-mem's time as created
@@ -652,6 +657,13 @@ names (at its root, or under `env` when `env` holds its keys), else
   `edit.Batch`, which reaps stale temp files once per folder at the end:
   reaping after each file listed the folder each time, and 18,000
   memories took 3m26s on mica, 1m08s after (`TestImportReapsStaleTemps`).
+- What an import from cab9c8ae2 on left To review (`memory.Waiting`) is
+  put in use when a backend starts (`memory.KeepImports` in
+  `keepMemory`), 500 at a time like an import, as magpie and not the
+  user, so it stays untouched for the tidy and keeps its dates
+  (`TestKeepImports`, `TestWebBackendKeepsMemory`). A computer still on
+  an older magpie can sync one back To review (the same `updated`, and
+  the tie goes to it); the next start puts it in use again.
 - A database that can't be read is an error, never "nothing to import";
   no database is nothing (`TestUnreadableStoreIsAnError`).
 
@@ -662,7 +674,7 @@ names (at its root, or under `env` when `env` holds its keys), else
 
 The tab's memory card shows a claude-mem row while some aren't here yet
 (or why it couldn't read them). Import says Importing… until it is done,
-then opens To review on what came in (`claudeMemRow`, `TestClaudeMemImportRoutes`,
+then opens In use on what came in (`claudeMemRow`, `TestClaudeMemImportRoutes`,
 `library-memory-claudemem.test.cjs`).
 
 ## Verification

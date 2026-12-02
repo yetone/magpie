@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/memdistill"
+	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -229,6 +231,13 @@ func keepMemory(ctx context.Context, gw func() *gateway.Server) <-chan struct{} 
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
+		// what an import left To review before imports were kept goes
+		// in use at start, not an hour on (ApocalypseYun on X)
+		if n, err := memory.KeepImports(); err != nil {
+			log.Println("memory: keeping imports:", err)
+		} else if n > 0 {
+			log.Printf("memory: %d imported memories in use", n)
+		}
 		keepDistilling(ctx, gw)
 	}()
 	go func() {

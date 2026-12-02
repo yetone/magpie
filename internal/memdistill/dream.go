@@ -134,9 +134,9 @@ func ask(ctx context.Context, model, effort string, complete Complete) (memory.P
 	scopes := map[string][]*memory.Memory{}
 	var order []string
 	for _, m := range all {
-		// what was imported in bulk waits for the user, not a model: an
-		// import can be thousands of requests a night
-		if m.Status != memory.Active && m.Status != memory.Candidate || memory.Waiting(m) {
+		// what was imported in bulk is left as it came until the user
+		// changes it: an import can be thousands of requests a night
+		if m.Status != memory.Active && m.Status != memory.Candidate || memory.Untouched(m) {
 			continue
 		}
 		if _, ok := scopes[m.Scope]; !ok {

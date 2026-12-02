@@ -237,7 +237,7 @@ func TestMemoriesOfACurrentStore(t *testing.T) {
 		if m.Text != c.text || m.Kind != c.kind || m.Scope != c.scope || !m.Created.Equal(c.at) || !m.Updated.Equal(c.at) || !slices.Equal(m.Tags, c.tags) {
 			t.Errorf("%q:\n got %q %s %s %v %v\nwant %q %s %s %v %v", c.prefix, m.Text, m.Kind, m.Scope, m.Created, m.Tags, c.text, c.kind, c.scope, c.at, c.tags)
 		}
-		if m.Origin != memory.FromImported || m.Status != memory.Candidate || len(m.Sources) != 1 || m.Sources[0].Agent != "claude-mem" || m.Sources[0].File != p {
+		if m.Origin != memory.FromImported || m.Status != memory.Active || len(m.Sources) != 1 || m.Sources[0].Agent != "claude-mem" || m.Sources[0].File != p {
 			t.Errorf("%q: %s %s %+v", c.prefix, m.Origin, m.Status, m.Sources)
 		}
 	}

@@ -14,7 +14,7 @@ import (
 )
 
 // The Memory tab offers claude-mem's memories when claude-mem keeps some
-// (#8642): how many aren't here yet, then adds them To review; again,
+// (#8642): how many aren't here yet, then adds them in use; again,
 // none. No store is nothing to offer; one that can't be read says why
 // and is never "nothing new".
 func TestClaudeMemImportRoutes(t *testing.T) {
@@ -80,7 +80,7 @@ func TestClaudeMemImportRoutes(t *testing.T) {
 		t.Fatalf("import: %d %v", code, v["imported"])
 	}
 	ms, _, _ := memory.All()
-	if len(ms) != 2 || ms[0].Origin != memory.FromImported || ms[0].Status != memory.Candidate {
+	if len(ms) != 2 || ms[0].Origin != memory.FromImported || ms[0].Status != memory.Active {
 		t.Fatalf("%+v", ms)
 	}
 	if code, v := do("GET"); code != 200 || v["new"] != float64(0) {

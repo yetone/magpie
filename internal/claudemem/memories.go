@@ -34,8 +34,8 @@ var kinds = map[string]string{
 }
 
 // Memories are the store's observations and session summaries as magpie
-// memories, each waiting to be reviewed (Candidate) as imported, with the
-// time claude-mem saved it. A project's memories go to the project its
+// memories, imported and in use (the user asked for them), with the time
+// claude-mem saved it. A project's memories go to the project its
 // sessions' folders are in, else to the one of known whose name is the
 // project's when only one is, else everywhere (tagged with the project's
 // name). Each has an id made from what claude-mem holds, so a second
@@ -68,7 +68,7 @@ func Memories(s *Store, known map[string]*memory.Project) ([]*memory.Memory, []*
 			Kind:   kind,
 			Scope:  memory.Global,
 			Origin: memory.FromImported,
-			Status: memory.Candidate,
+			Status: memory.Active,
 			Tags:   tags,
 		}
 		if p, ok := scopeOf(project); ok {

@@ -1,8 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The Library's Memory tab imports claude-mem's memories (#8642): while
 // claude-mem keeps some that aren't here, a claude-mem row in the memory
-// card says how many and Import adds them in one request, To review, which
-// the list then shows; with none left the row is gone. A store that can't
+// card says how many and Import adds them in one request, in use (the user
+// asked for them; ApocalypseYun on X had 18,750 To review), which the list
+// then shows; with none left the row is gone. A store that can't
 // be read says why and offers nothing; no store, no row. Every language,
 // wide and narrow, Chromium and WebKit; no backend, the API is faked here.
 const assert = require("node:assert/strict");
@@ -44,7 +45,7 @@ function server(lang, mem, store, sent) {
       if (route.request().method() === "POST") {
         sent.push(url.pathname);
         await store.gate;
-        const add = theirs.filter((m) => !mem.memories.some((x) => x.id === m.id)).map((m) => ({ ...m, origin: "imported", status: "candidate", sources: [{ agent: "claude-mem", at: m.created }] }));
+        const add = theirs.filter((m) => !mem.memories.some((x) => x.id === m.id)).map((m) => ({ ...m, origin: "imported", status: "active", sources: [{ agent: "claude-mem", at: m.created }] }));
         mem.memories.push(...add);
         store.new = 0;
         return route.fulfill({ json: { ...mem, imported: add.length } });
@@ -64,15 +65,15 @@ function server(lang, mem, store, sent) {
 
 const view = "#view-library";
 const words = {
-  en: { import: "Import", importing: "Importing…", review: "To review", offer: "3 memories to import", done: "Imported 3 memories to review" },
-  zh: { import: "导入", importing: "导入中…", review: "待确认", offer: "3 条记忆可导入", done: "已导入 3 条记忆，待确认" },
-  "zh-TW": { import: "匯入", importing: "匯入中…", review: "待確認", offer: "3 則記憶可匯入", done: "已匯入 3 則記憶，待確認" },
-  ja: { import: "インポート", importing: "インポート中…", review: "確認待ち", offer: "インポートできる記憶が 3 件", done: "3 件の記憶をインポートしました（確認待ち）" },
-  de: { import: "Importieren", importing: "Wird importiert…", review: "Zu prüfen", offer: "3 Erinnerungen zum Importieren", done: "3 Erinnerungen importiert, zu prüfen" },
+  en: { import: "Import", importing: "Importing…", review: "To review", inUse: "In use", offer: "3 memories to import", done: "Imported 3 memories" },
+  zh: { import: "导入", importing: "导入中…", review: "待确认", inUse: "使用中", offer: "3 条记忆可导入", done: "已导入 3 条记忆" },
+  "zh-TW": { import: "匯入", importing: "匯入中…", review: "待確認", inUse: "使用中", offer: "3 則記憶可匯入", done: "已匯入 3 則記憶" },
+  ja: { import: "インポート", importing: "インポート中…", review: "確認待ち", inUse: "使用中", offer: "インポートできる記憶が 3 件", done: "3 件の記憶をインポートしました" },
+  de: { import: "Importieren", importing: "Wird importiert…", review: "Zu prüfen", inUse: "In Verwendung", offer: "3 Erinnerungen zum Importieren", done: "3 Erinnerungen importiert" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(engine + ": the Memory tab imports claude-mem's memories to review", async (t) => {
+  test(engine + ": the Memory tab imports claude-mem's memories in use", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     const errors = [];
@@ -124,10 +125,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         release();
         await page.locator("#status", { hasText: w.done }).waitFor();
         assert.deepEqual(sent, ["/api/memory/claudemem"]);
-        // To review, with what was imported in it; nothing left to offer
-        await page.locator(`${view} .lib-memstatus .opt.on`, { hasText: w.review }).waitFor();
-        await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-mems .lib-mem").length === 3);
-        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#view-library .lib-mems .lib-mem")].map((r) => r.dataset.id).sort()), ["m_cm1", "m_cm2", "m_cm3"]);
+        // In use, with what was imported in it beside the user's own; nothing
+        // To review, nothing left to offer
+        await page.locator(`${view} .lib-memstatus .opt.on`, { hasText: w.inUse }).waitFor();
+        await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-mems .lib-mem").length === 4);
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#view-library .lib-mems .lib-mem")].map((r) => r.dataset.id).sort()), ["a1", "m_cm1", "m_cm2", "m_cm3"]);
+        assert.equal(await page.locator(`${view} .lib-memstatus .opt`, { hasText: w.review }).count(), 0, "an import waits To review");
         await row.waitFor({ state: "detached" });
         await ctx.close();
 

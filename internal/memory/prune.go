@@ -10,9 +10,9 @@ import (
 // so for Keep more is removed. What the user wrote or pinned (Fixed) is
 // never removed, whatever its state, and a removal is recorded (Removed)
 // so a sync from another computer doesn't bring it back. A distilled
-// text removed is dismissed too: it is never proposed again. What was
-// imported in bulk waits for its review as long as the user lets it
-// (Waiting): set aside unseen, thousands would be gone a month later.
+// text removed is dismissed too: it is never proposed again. An import
+// still waiting under To review (Waiting) stays until KeepImports puts it
+// in use: it keeps the time it was saved, so it would be set aside unseen.
 
 // Keep is how long a candidate waits to be reviewed, and how long an
 // archived or superseded memory is kept, before Prune moves it on.

@@ -1,16 +1,70 @@
 package memory
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // Importing another memory tool's memories (internal/claudemem): many at
 // once, each with an id its importer makes from the record it was read
 // from, so the same record imported again is the same memory.
 
-// Waiting is a memory imported in bulk that the user hasn't reviewed: an
-// imported candidate. It waits under To review for as long as the user
-// lets it: Prune doesn't set it aside, nor a tidy send it to a model (an
-// import can be thousands of them).
+// An import is the user's own doing: they picked the store and clicked
+// Import, so what it brings is in use (Active) at once, not To review
+// one by one (ApocalypseYun on X: 18,750 of claude-mem's waited there).
+
+// Waiting is an imported candidate: what an import added To review
+// before imports went in use (cab9c8ae2 to this change). KeepImports puts
+// it in use at start; until then Prune leaves it where it is.
 func Waiting(m *Memory) bool { return m.Origin == FromImported && m.Status == Candidate }
+
+// Untouched is an imported memory the user hasn't changed since: a tidy
+// doesn't send it to a model, since an import can be thousands of them,
+// a hundred and more requests a night. One the user edited, kept or set
+// aside is tidied like any other.
+func Untouched(m *Memory) bool { return m.Origin == FromImported && m.Edited.IsZero() }
+
+// KeepImports puts in use every import still waiting under To review
+// (Waiting), as magpie and not the user: one kept so is still Untouched.
+// It returns how many. Like Import it goes importChunk at a time, since
+// each memory is a file written and synced (18,750 took minutes), and a
+// search or a save waits for a chunk, not for all of them.
+func KeepImports() (int, error) {
+	kept, left := 0, -1
+	for {
+		n := 0
+		err := change(func(f *file) error {
+			var wait []*Memory
+			for _, m := range f.Memories {
+				if Waiting(m) && !f.broken[m.ID] {
+					wait = append(wait, m)
+				}
+			}
+			if len(wait) == 0 {
+				return errSkip
+			}
+			// each chunk leaves fewer: one the user changed by hand since
+			// it was read isn't written over, and stays To review
+			if left >= 0 && len(wait) >= left {
+				return fmt.Errorf("memory: %d imported memories couldn't be put in use", len(wait))
+			}
+			left = len(wait)
+			for _, m := range wait[:min(len(wait), importChunk)] {
+				m.Status = Active
+				n++
+			}
+			return nil
+		})
+		if err == errSkip {
+			return kept, nil
+		}
+		if err != nil {
+			return kept, err
+		}
+		kept += n
+		between(kept)
+	}
+}
 
 // Importable is how many of ms Import would add now.
 func Importable(ms []*Memory) (int, error) {
@@ -21,8 +75,8 @@ func Importable(ms []*Memory) (int, error) {
 	return len(newOnes(f, ms)), nil
 }
 
-// Import adds the memories of ms that aren't here yet and notes the
-// projects of the ones added. One isn't added when a memory with its id
+// Import adds the memories of ms that aren't here yet, in use, and notes
+// the projects of the ones added. One isn't added when a memory with its id
 // is here or was deleted (Removed), or the same text is in its scope in
 // any state, or it isn't a valid memory. It returns how many were added.
 //
@@ -96,12 +150,12 @@ func newOnes(f *file, ms []*Memory) []*Memory {
 		}
 		ids[m.ID], texts[k] = true, true
 		c := *m
-		c.Origin = FromImported
+		c.Origin, c.Status, c.Edited = FromImported, Active, time.Time{}
 		if c.Created.IsZero() {
 			c.Created = t
 		}
-		// as it was then: To review lists it among the others by when it
-		// was saved, and Prune leaves it be (Waiting)
+		// as it was then: the list puts it among the others by when it
+		// was saved
 		c.Updated = c.Created
 		out = append(out, &c)
 	}

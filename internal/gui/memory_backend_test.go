@@ -22,8 +22,9 @@ const webMemoryEnv = "MAGPIE_TEST_WEB_MEMORY"
 // app, and kept no memory before: nothing read from conversations, no
 // nightly tidy, no retention and no reading for search by meaning
 // (#7399). StartWeb in a home of its own now applies retention, a
-// candidate left past memory.Keep archived, and its memory workers end
-// when it is closed, as the app's do when it quits.
+// candidate left past memory.Keep archived, puts in use an import an
+// older magpie left To review (ApocalypseYun on X), and its memory
+// workers end when it is closed, as the app's do when it quits.
 func TestWebBackendKeepsMemory(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
@@ -80,20 +81,30 @@ func webMemoryChild() int {
 	if err := os.WriteFile(filepath.Join(memory.Dir(), "tabs.md"), []byte(seed), 0o644); err != nil {
 		return fail("%v", err)
 	}
+	imp := "---\nkind: fact\nstatus: candidate\norigin: imported\ncreated: " + long + "\nupdated: " + long +
+		"\n---\n\nBuilds with make.\n"
+	if err := os.WriteFile(filepath.Join(memory.Dir(), "m_cm1.md"), []byte(imp), 0o644); err != nil {
+		return fail("%v", err)
+	}
 	if m, err := memory.Get("tabs"); err != nil || m.Status != memory.Candidate {
 		return fail("the candidate wasn't seeded: %+v %v", m, err)
+	}
+	if m, err := memory.Get("m_cm1"); err != nil || !memory.Waiting(m) {
+		return fail("the import wasn't seeded: %+v %v", m, err)
 	}
 	w, err := StartWeb("127.0.0.1:0", "test")
 	if err != nil {
 		return fail("StartWeb: %v", err)
 	}
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
-		if m, err := memory.Get("tabs"); err == nil && m.Status == memory.Archived {
+		m, err := memory.Get("tabs")
+		cm, cmErr := memory.Get("m_cm1")
+		if err == nil && m.Status == memory.Archived && cmErr == nil && cm.Status == memory.Active {
 			break
 		}
 		if time.Now().After(deadline) {
 			w.Close()
-			return fail("a minute after StartWeb, the candidate past retention is still a candidate")
+			return fail("a minute after StartWeb, the candidate past retention is %+v, the import %+v", m, cm)
 		}
 	}
 	// The gateway's actual address, once :0 has become its port.

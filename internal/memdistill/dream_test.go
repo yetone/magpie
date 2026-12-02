@@ -141,12 +141,13 @@ func TestDreamsOnceANight(t *testing.T) {
 	}
 }
 
-// What was imported and not reviewed yet isn't shown to a model: an
-// import can be thousands of memories. Once kept, it is like any other.
-func TestDreamLeavesImportsWaiting(t *testing.T) {
+// What was imported isn't shown to a model until the user changes it: an
+// import can be thousands of memories, in use at once. One the user kept
+// or edited is like any other.
+func TestDreamLeavesUntouchedImports(t *testing.T) {
 	sb := newSandbox(t)
 	imp := func(id, text string) *memory.Memory {
-		return &memory.Memory{ID: id, Text: text, Kind: memory.Fact, Scope: memory.Global, Origin: memory.FromImported, Status: memory.Candidate, Created: sb.at}
+		return &memory.Memory{ID: id, Text: text, Kind: memory.Fact, Scope: memory.Global, Origin: memory.FromImported, Status: memory.Active, Created: sb.at}
 	}
 	if n, err := memory.Import([]*memory.Memory{imp("m_cm1", "Ships on Tuesdays"), imp("m_cm2", "Releases go out each Tuesday")}, nil); n != 2 || err != nil {
 		t.Fatal(n, err)

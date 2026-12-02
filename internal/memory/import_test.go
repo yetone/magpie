@@ -13,7 +13,7 @@ func imported(id, text, scope string, at time.Time) *Memory {
 		Sources: []Source{{Agent: "claude-mem", At: at}}}
 }
 
-// An import adds what isn't here, in one change, as it was then; again,
+// An import adds what isn't here, in use, as it was then; again,
 // it adds nothing. What the user deleted doesn't come back, and a text
 // already in the scope, in any state, isn't added twice.
 func TestImportAddsOnlyWhatIsNew(t *testing.T) {
@@ -45,7 +45,8 @@ func TestImportAddsOnlyWhatIsNew(t *testing.T) {
 		t.Fatalf("%d memories, want 3", len(all))
 	}
 	m := get(t, "m_cm1")
-	if m.Origin != FromImported || m.Status != Candidate || !m.Created.Equal(then) || !m.Updated.Equal(then) || len(m.Sources) != 1 {
+	// in use at once: the user asked for the import (ApocalypseYun on X)
+	if m.Origin != FromImported || m.Status != Active || !m.Edited.IsZero() || !Untouched(m) || !m.Created.Equal(then) || !m.Updated.Equal(then) || len(m.Sources) != 1 {
 		t.Fatalf("%+v", m)
 	}
 	if ps["github.com/acme/widgets"] == nil || ps["github.com/other/unused"] != nil {
@@ -68,15 +69,28 @@ func TestImportAddsOnlyWhatIsNew(t *testing.T) {
 	}
 }
 
-// An imported memory waits under To review for as long as the user lets
-// it: a month on, Prune leaves it where it was. One the user kept, then
-// archived, goes as any other.
+// waiting writes memories as an import before this change left them:
+// imported, To review.
+func waiting(t *testing.T, ms ...*Memory) {
+	t.Helper()
+	if err := change(func(f *file) error {
+		for _, m := range ms {
+			m.Origin, m.Status = FromImported, Candidate
+			f.Memories = append(f.Memories, m)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What an import left under To review before imports went in use waits
+// there as before: a month on, Prune leaves it. One the user archived goes
+// as any other.
 func TestPruneLeavesImportsWaiting(t *testing.T) {
 	at := fresh(t)
 	then := at.AddDate(-1, 0, 0)
-	if n, err := Import([]*Memory{imported("m_cmA", "Waits", Global, then), imported("m_cmB", "Dropped", Global, then)}, nil); n != 2 || err != nil {
-		t.Fatal(n, err)
-	}
+	waiting(t, imported("m_cmA", "Waits", Global, then), imported("m_cmB", "Dropped", Global, then))
 	if _, err := SetStatus(Archived, "m_cmB"); err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +101,52 @@ func TestPruneLeavesImportsWaiting(t *testing.T) {
 	}
 	if get(t, "m_cmA").Status != Candidate {
 		t.Fatal("an import waiting for review was set aside")
+	}
+}
+
+// KeepImports puts in use, a chunk at a time, every import an older
+// magpie left To review, and nothing else: a candidate magpie learned
+// waits for the user, and one the user set aside stays aside. Put in use
+// by magpie, an import is still untouched, with its dates. Again, it
+// writes nothing.
+func TestKeepImports(t *testing.T) {
+	at := fresh(t)
+	then := at.AddDate(-1, 0, 0)
+	defer func(n int) { importChunk = n }(importChunk)
+	importChunk = 2
+	learned := &Memory{ID: "m_learned", Text: "Learned, waits for the user", Kind: Fact, Scope: Global, Origin: FromInferred, Status: Candidate, Created: then, Updated: then}
+	if err := change(func(f *file) error { f.Memories = append(f.Memories, learned); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var ws []*Memory
+	for _, id := range []string{"m_cm1", "m_cm2", "m_cm3", "m_cm4", "m_cm5"} {
+		ws = append(ws, imported(id, "Text of "+id, Global, then))
+	}
+	waiting(t, ws...)
+	if _, err := SetStatus(Archived, "m_cm5"); err != nil {
+		t.Fatal(err)
+	}
+	defer func(f func(int)) { between = f }(between)
+	var seen []int
+	between = func(kept int) { seen = append(seen, kept) }
+	if n, err := KeepImports(); n != 4 || err != nil {
+		t.Fatalf("kept %d %v", n, err)
+	}
+	if want := []int{2, 4}; !slices.Equal(seen, want) {
+		t.Fatalf("kept after each chunk: %v, want %v", seen, want)
+	}
+	for _, id := range []string{"m_cm1", "m_cm2", "m_cm3", "m_cm4"} {
+		m := get(t, id)
+		if m.Status != Active || !Untouched(m) || !m.Updated.Equal(then) {
+			t.Fatalf("%s: %+v", id, m)
+		}
+	}
+	if get(t, "m_cm5").Status != Archived || get(t, learned.ID).Status != Candidate {
+		t.Fatal("put in use what the user set aside, or what magpie learned")
+	}
+	before := Modified()
+	if n, err := KeepImports(); n != 0 || err != nil || !Modified().Equal(before) {
+		t.Fatalf("again: %d %v", n, err)
 	}
 }
 

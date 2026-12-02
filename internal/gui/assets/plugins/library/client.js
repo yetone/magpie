@@ -1907,8 +1907,8 @@ magpie.plugin("library", (ctx) => {
     }, 2000);
   }
   // claude-mem's memories (#8642): offered while some aren't here yet,
-  // imported To review with their dates and projects; one that can't be
-  // read says why
+  // imported in use with their dates and projects, since the user asked
+  // for them; one that can't be read says why
   function claudeMemRow() {
     const r = el("div", "row lib-row lib-memclaudemem");
     const w = el("div", "who");
@@ -1925,8 +1925,8 @@ magpie.plugin("library", (ctx) => {
       try {
         if (await memChange("memory/claudemem", {}, "")) {
           n = mem.imported || 0;
-          status(n === 1 ? t("Imported 1 memory to review") : t("Imported {n} memories to review", { n }), "ok", 6000);
-          if (n) { memStatus = "candidate"; memLimit = MEM_PAGE; }
+          status(n === 1 ? t("Imported 1 memory") : t("Imported {n} memories", { n }), "ok", 6000);
+          if (n) { memStatus = "active"; memLimit = MEM_PAGE; }
         }
         cm = await api("memory/claudemem").catch(() => null);
       } finally {
