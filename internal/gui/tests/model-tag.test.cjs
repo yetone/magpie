@@ -135,7 +135,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("http://magpie.test/**", serve(lang, picked));
         await page.goto("http://magpie.test/");
-        await page.locator('#nav [data-view="agents"]').click();
+        // "/" opens Agents; clicking its current nav button is a no-op that
+        // waits on the main thread under load (#8237)
         const field = page.locator('#agents [data-key="model"]').first();
         await field.locator(".v").waitFor();
         if (picked !== "inhouse/long") await field.locator(".badge.load").waitFor();
@@ -180,7 +181,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("http://magpie.test/**", serve(lang, "inhouse/wide", cur, asked));
         await page.goto("http://magpie.test/");
-        await page.locator('#nav [data-view="agents"]').click();
         const field = page.locator('#agents [data-key="model"]').first();
         await field.locator(".badge.load").waitFor();
         assert.equal(await field.locator(".mtag").textContent(), "1M context");
