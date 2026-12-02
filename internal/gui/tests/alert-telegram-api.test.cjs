@@ -146,16 +146,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const box = await api.boundingBox();
         assert.ok(box.width >= 120, "the field is too narrow to type in: " + box.width);
 
-        // cleared with Save: Telegram's own again. The click waits for the
-        // row to hold still, as the repaint after a save can move it
+        // A settings repaint between pressing and releasing Save must still
+        // submit the draft once, restoring Telegram's own server.
         await api.fill("");
         const go = page.locator("#telegramApiBox .bark-save");
         await reach(page, go);
-        await go.evaluate((b) => new Promise((done) => {
-          let last = "";
-          const look = () => { const r = JSON.stringify(b.getBoundingClientRect()); if (r === last) return done(); last = r; requestAnimationFrame(() => requestAnimationFrame(look)); };
-          look();
-        }));
+        await go.hover();
+        await page.mouse.down();
+        await page.mouse.move(1, 1);
+        await page.mouse.up();
+        assert.equal(posts.length, 3, "dragging away cancels Save");
+        await go.evaluate((b) => b.addEventListener("mousedown", () => renderSettings(), { once: true }));
         await go.click();
         assert.deepEqual(await posted(4), { path: "channels", telegramAPI: "" });
         await page.waitForFunction(() => !document.querySelector("#telegramApiBox input").value);

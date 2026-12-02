@@ -135,14 +135,41 @@ function tgApiPaint(s) {
   const box = $("#telegramApiBox");
   const saved = s.telegramAPI || "";
   if (saved) $("#alertMore").open = true;
+  // Keep the active input and the button receiving a mouse press through
+  // a repaint caused by another alert setting being saved.
+  const field = box.querySelector(".tg-api-input");
+  if (field) {
+    const value = tgApiDraft ?? saved;
+    if (field.value !== value) field.value = value;
+    field.setAttribute("aria-label", t("Telegram API server"));
+    const go = box.querySelector(".bark-save"), label = t("Save");
+    if (go.textContent !== label) go.textContent = label;
+    return;
+  }
   const i = input(tgApiDraft ?? saved, "https://api.telegram.org", "url");
   i.className = "words tg-api-input";
   i.setAttribute("aria-label", t("Telegram API server"));
   i.oninput = () => { tgApiDraft = i.value; };
   const go = el("button", "text bark-save", t("Save"));
-  go.onclick = () => writingPrefs(api("settings/alert-channels", { telegramAPI: i.value.trim() }))
+  // A settings repaint may scroll the button away from a stationary pointer.
+  // Keep the press on it unless the user moves out of the button.
+  let pressed;
+  go.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    pressed = go.getBoundingClientRect();
+    go.setPointerCapture(e.pointerId);
+  };
+  go.onpointercancel = () => { pressed = null; };
+  const save = () => writingPrefs(api("settings/alert-channels", { telegramAPI: i.value.trim() }))
     .then((ns) => { tgApiDraft = null; barkSaved(ns); })
     .catch((e) => statusTErr(e));
-  i.addEventListener("keydown", (e) => { if (e.key === "Enter") go.onclick(); });
+  go.onclick = (e) => {
+    const start = pressed;
+    pressed = null;
+    if (start && e.detail && !go.contains(document.elementFromPoint(e.clientX, e.clientY)) &&
+        (e.clientX < start.left || e.clientX >= start.right || e.clientY < start.top || e.clientY >= start.bottom)) return;
+    save();
+  };
+  i.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
   box.replaceChildren(i, go);
 }
