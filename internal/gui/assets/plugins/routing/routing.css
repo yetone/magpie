@@ -859,6 +859,29 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-pool .lab small { font-size: 11px; color: var(--muted); }
 /* narrow, a row keeps only its routing, which switches from here */
 @media (max-width: 560px) { body:not(.web) .rt-group .tags > :not(.rt-groute) { display: none; } }
+/* a list narrower than a wide window's (a half-screen window beside the
+   sidebar, ethandong06 on X at ~980px) puts a row's tags on a line of
+   their own under its words, Edit and the switch staying on its first
+   line: beside them, the tags' half of the row left the words a column
+   that cut a plan's provider to "W…". The switch keeps its column in a
+   row without one, so every row's Edit stands at one x; and a list
+   narrower still says a plan's figure on its name's line, the bar under
+   them, as a phone does (below), so the figure isn't cut */
+.list.rt-groups { container: rt-groups / inline-size; }
+@container rt-groups (max-width: 1000px) {
+  .rt-groups > .rt-group { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 32px; column-gap: 12px; row-gap: 6px; }
+  .rt-groups > .rt-group > .tags { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; max-width: none; }
+  .rt-groups > .rt-group > button.text { grid-column: 3; grid-row: 1; }
+  .rt-groups > .rt-group > button.text:last-child { margin-right: 0; }
+  .rt-groups > .rt-group > .rt-gon { grid-column: 4; grid-row: 1; }
+  .rt-groups > .rt-group .nm { flex-wrap: wrap; }
+}
+@container rt-groups (max-width: 640px) {
+  .rt-groups:not(.rt-noplans) .rt-group .mem.rt-gplan { grid-template-columns: minmax(min(7em, 45%), 1fr) minmax(0, auto); grid-template-areas: "pv fig" "bar bar"; gap: 3px 6px; margin-top: 6px; }
+  .rt-groups .rt-gplan .pv { grid-area: pv; }
+  .rt-groups .rt-gplan .rt-pbar { grid-area: bar; }
+  .rt-groups .rt-gplan .fig { grid-area: fig; text-align: end; }
+}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .rt-group {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; /* the logos as wide as they are */
@@ -866,6 +889,7 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
   }
   body.web .rt-group .tags { justify-content: flex-start; max-width: none; grid-column: 2 / -1; grid-row: 2; }
   body.web .rt-group > .text { grid-column: 3; grid-row: 1; }
+  body.web .rt-group > .rt-gon { grid-column: auto; grid-row: auto; } /* where it was before the list's own narrow rows */
   body.web .rt-group > button.text:last-child { margin-right: 0; }
   body.web .rt-group .nm { flex-wrap: wrap; }
   body.web .rt-group .mem { white-space: normal; overflow-wrap: anywhere; }
