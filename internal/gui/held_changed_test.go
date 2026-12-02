@@ -27,6 +27,7 @@ func TestHeldDropsOnlyForWrites(t *testing.T) {
 		{http.MethodPost, "/_magpie/plugin/x/do", true},
 		{http.MethodDelete, "/api/provider", true},
 		{http.MethodPost, "/api/page-away", false},
+		{http.MethodPost, "/api/egress/check", false},
 	} {
 		before := filememo.Gen()
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(c.method, c.path, nil))

@@ -3697,9 +3697,11 @@ func held(h http.Handler) http.Handler {
 			// 5x the CPU.
 			defer tightenGC()()
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.Path != "/api/update/using" && r.URL.Path != "/api/page-away" {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.Path != "/api/update/using" && r.URL.Path != "/api/page-away" && r.URL.Path != "/api/egress/check" {
 			// anything that may have written drops what was held, once it
-			// has answered with it (a page's word of input writes nothing).
+			// has answered with it (a page's word of input writes nothing,
+			// nor does a way-out lookup, which Claude's editor makes as it
+			// opens and whose result the providers' rows read live: #8072).
 			// A GET writes nothing, under /api or not: the page's own
 			// files, icons and logos each dropped every provider's, agent's
 			// and catalog's lists, ~90 a page open, and the next read
