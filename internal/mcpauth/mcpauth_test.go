@@ -110,6 +110,91 @@ func TestSignInPage(t *testing.T) {
 	}
 }
 
+// The loopback OAuth callback answers the browser with magpie's HTML card,
+// not the server's return page or one line of text.
+func TestLoopbackCallbackCard(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	st, err := mcpauth.Start(t.Context(), "neon", f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mcpauth.Cancel(st.ID)
+	resp, err := http.Get(st.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	body := string(b)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/html; charset=utf-8" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("status %d, headers %v:\n%s", resp.StatusCode, resp.Header, body)
+	}
+	for _, want := range []string{"<!doctype html>", `class="card"`, "<h1>Signed in to neon</h1>", `M5 12.5l4.5 4.5L19 7.5`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the callback card is missing %q:\n%s", want, body)
+		}
+	}
+	if got, _ := mcpauth.Progress(st.ID); got.State != "done" {
+		t.Fatalf("state %s after the callback", got.State)
+	}
+	if f.Exchanged != 1 {
+		t.Fatalf("exchanged %d times", f.Exchanged)
+	}
+	if r, ok := mcpauth.Get("neon"); !ok || r.Access == "" || r.Refresh == "" {
+		t.Fatalf("record after the callback = %+v", r)
+	}
+}
+
+// A callback with another sign-in's state is refused at the loopback port
+// with the card too, and leaves this sign-in waiting.
+func TestLoopbackCallbackWrongStateCard(t *testing.T) {
+	home(t)
+	f := mcpauthtest.New(t)
+	st, err := mcpauth.Start(t.Context(), "neon", f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mcpauth.Cancel(st.ID)
+	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := cl.Get(st.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	back, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := back.Query()
+	q.Set("state", "not-this-signins-state")
+	back.RawQuery = q.Encode()
+	resp, err = http.Get(back.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	body := string(b)
+	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Content-Type") != "text/html; charset=utf-8" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("status %d, headers %v:\n%s", resp.StatusCode, resp.Header, body)
+	}
+	for _, want := range []string{"<!doctype html>", `class="card"`, "<h1>This link is out of date</h1>", `M7 7l10 10M17 7L7 17`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the refused callback card is missing %q:\n%s", want, body)
+		}
+	}
+	if got, _ := mcpauth.Progress(st.ID); got.State != "waiting" {
+		t.Fatalf("state %s after the wrong-state callback", got.State)
+	}
+	if f.Exchanged != 0 {
+		t.Fatalf("the wrong-state callback exchanged the code %d times", f.Exchanged)
+	}
+	if r, ok := mcpauth.Get("neon"); ok {
+		t.Fatalf("the wrong-state callback kept a sign-in: %+v", r)
+	}
+}
+
 // A server that answers without a sign-in has nothing to sign in to.
 func TestNothingToSignIn(t *testing.T) {
 	home(t)
