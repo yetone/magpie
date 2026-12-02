@@ -1436,6 +1436,20 @@ See `TestWhatsNewSinceLastUpdateSurvivesRestart`,
 `TestWhatsNewUnreadableRangeMarkerKeepsFiles` and
 `TestWhatsNewRangeWriteFailureKeepsLastVersion`.
 
+The notes put what the user uses first (neko1990 on X). `wnTies` in
+[`whatsnew.js`](../../internal/gui/assets/whatsnew.js) gathers the names
+of agents connected or set up (`agentUsed`), providers added, subscriptions
+with accounts (and the agent of the same id), and plugins installed and
+on, against the names of those that aren't. `wnFocus` matches each list
+line by name (whole words, longest first, case as written; names under
+three letters and protocol or magpie words in `WN_LOOSE` tie nothing):
+a line naming one of the user's comes first in its section, a line naming
+only unused ones moves under a closed Other changes fold under its
+heading, and a line naming none stays. With nothing used, or the lists
+not had within 1.5 s, the notes are drawn as before. The dialog after an
+update, Settings' and the update's ask all do it. See
+`whats-new-focus.test.cjs`.
+
 ### When an update downloads
 
 With downloads automatic (`NoAutoDownload` off, the default), a version
