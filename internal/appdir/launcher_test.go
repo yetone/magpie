@@ -16,7 +16,7 @@ func TestLauncherNamesTheProfilesLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := filepath.Join(root, "store") + "/"
+	store := filepath.ToSlash(filepath.Join(root, "store")) + "/"
 	pkg := filepath.Join(root, "store", "abc-magpie-0.1.4674")
 	real := filepath.Join(pkg, "libexec", "magpie", "magpie")
 	wrapper := filepath.Join(pkg, "bin", "magpie")
