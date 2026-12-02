@@ -52,7 +52,7 @@ function serve(lang, posts) {
     if (pathname === "/api/usage/quotas") return json([]);
     if (pathname === "/api/groups") return json({ groups: [], models: [] });
     if (pathname === "/api/plugins") return json({ plugins: [] });
-    if (pathname === "/api/providers") return json({ providers: subs, presets: [] });
+    if (pathname === "/api/providers") return json({ providers: subs.map((p) => ({ ...p, key: { set: false }, models: [], agents: [] })), presets: [], excluded: [], gateway: { running: false } });
     if (pathname === "/api/davsync") return json(sync);
     if (pathname === "/api/davsync/save") {
       const b = request.postDataJSON();
@@ -81,6 +81,26 @@ async function noneWider(page) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: Sync opens from the keyboard as the sidebar icons arrive`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, reducedMotion: "reduce" });
+    await page.route("**/*", serve("de", []));
+    let release;
+    const icons = new Promise((resolve) => { release = resolve; });
+    await page.route("**/navicons.js", async (route) => { await icons; await route.fallback(); });
+    try {
+      await page.goto("http://magpie.test/");
+      await page.locator("#prefs").click();
+      const sync = page.locator('.nav-s[data-of="setTab-sync"]');
+      await sync.focus();
+      release();
+      await sync.locator("svg").waitFor();
+      await page.keyboard.press("Enter");
+      assert(await page.locator("#setPage-sync").isVisible(), "Sync stayed hidden after Enter on its sidebar tab");
+      await page.locator("#syncList .row.pref").first().waitFor();
+    } finally { release(); }
+  });
   for (const width of [1100, 420]) {
     for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
       const w = (k, vars) => tr(lang, k, vars);

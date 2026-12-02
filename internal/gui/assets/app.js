@@ -24070,6 +24070,8 @@ function navSubs() {
       box.parentElement.classList.add("with-sub");
     }
     box.setAttribute("aria-label", (at.querySelector("span[data-t]") || at.querySelector("span"))?.textContent || "");
+    // A late icon read redraws the list while someone may be about to press Enter.
+    const focusedTab = box.contains(document.activeElement) && document.activeElement.dataset.of;
     for (const s of box.querySelectorAll(".nav-s, .nav-sl")) s.remove();
     (window.navSections?.(view, items, t) || items.map((b, i) => [b, i])).forEach(([b, i, head]) => {
       if (head) box.append(el("span", "nav-sl", head));
@@ -24103,6 +24105,7 @@ function navSubs() {
         if (other && scrollOnPurpose(e)) $("#view-" + view).scrollTop = 0;
       };
       box.append(s);
+      if (focusedTab && focusedTab === b.id) s.focus(NO_SCROLL);
     });
     navSubMark(box, !fresh);
     if (fresh && !navSubs.quiet) navSubEnter(box);
