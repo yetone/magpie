@@ -29,18 +29,43 @@ import (
 // proxy on this computer (a tunnel to loopback) has its own address said
 // too, so the client it passed on isn't drawn as this computer's.
 func clientOf(req *http.Request) (addr, name, fwd string) {
+	return clientSeenOf(req).shown()
+}
+
+// clientSeen is what clientOf reads of a request: its connection's
+// address and the client a proxy says it passed on. It is read on the
+// request's handler goroutine and kept, for one that shows the request
+// later from another goroutine (the unrouted hold's timer): the handler
+// changes the request's headers as it reads the body (decodedBody), and a
+// header read beside that is a concurrent map read and write (#8560).
+type clientSeen struct {
+	addr netip.Addr
+	fwd  string
+}
+
+// clientSeenOf reads req's clientSeen; on req's handler goroutine only.
+func clientSeenOf(req *http.Request) clientSeen {
 	a, ok := peerAddr(req)
 	if !ok || !a.IsValid() {
+		return clientSeen{}
+	}
+	return clientSeen{addr: a, fwd: forwardedFor(req, a)}
+}
+
+// shown is clientOf's answer for c. The name is the one learnt by now, so
+// it is asked when the request is shown, not when c was read.
+func (c clientSeen) shown() (addr, name, fwd string) {
+	a := c.addr
+	if !a.IsValid() {
 		return "", "", ""
 	}
-	fwd = forwardedFor(req, a)
 	if a.IsLoopback() || a.IsUnspecified() || ownAddr(a) {
-		if fwd == "" {
+		if c.fwd == "" {
 			return "", "", ""
 		}
-		return a.String(), "", fwd
+		return a.String(), "", c.fwd
 	}
-	return a.String(), clientNames.of(a), fwd
+	return a.String(), clientNames.of(a), c.fwd
 }
 
 // clientNames are the names of the computers on this network that called

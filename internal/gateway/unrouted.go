@@ -230,6 +230,14 @@ type unroutedHold struct {
 	shown  *Route       // under f.mu
 	ended  bool         // under f.mu: answered by magpie
 	over   bool         // under f.mu: its handler returned
+
+	// client is who it is shown as from (clientSeenOf), read as it comes
+	// as agent is: forwardedFor reads its headers, which decodedBody
+	// changes as the body is read (#8560). The caller's key is read with
+	// it, so the show timer reads nothing of the request.
+	client                 clientSeen
+	callerKey, callerKeyAs string
+
 	// saved is closed once giveUp, having answered, has written its
 	// report: a test waits for it before its temp HOME goes
 	saved chan struct{}
@@ -619,7 +627,8 @@ func (s *Server) watchUnrouted(w http.ResponseWriter, r *http.Request, f *inflig
 		return w, r, func() {}
 	}
 	ctx, cancel := context.WithCancelCause(r.Context())
-	u := &unroutedHold{s: s, f: f, w: newHeldWriter(w), cancel: cancel, agent: callerFrom(r).agent, saved: make(chan struct{}), gid: goroutineID()}
+	u := &unroutedHold{s: s, f: f, w: newHeldWriter(w), cancel: cancel, agent: callerFrom(r).agent, client: clientSeenOf(r), saved: make(chan struct{}), gid: goroutineID()}
+	u.callerKey, u.callerKeyAs = callerKeyOf(r.Context())
 	// The timers and the context reach u through held alone, let go as
 	// the handler returns. A stopped timer is not gone: the runtime keeps
 	// it, and its func, in the timer heap of the P that set it until its
@@ -708,8 +717,8 @@ func (u *unroutedHold) showLocked() {
 	if u.f.redacting() {
 		rt.Phase = phaseRedact
 	}
-	rt.CallerKey, rt.CallerKeyName = callerKeyOf(u.r.Context())
-	rt.Client, rt.ClientName, rt.ClientFwd = clientOf(u.r)
+	rt.CallerKey, rt.CallerKeyName = u.callerKey, u.callerKeyAs
+	rt.Client, rt.ClientName, rt.ClientFwd = u.client.shown()
 	u.shown = u.s.trace.begin(rt)
 }
 

@@ -684,3 +684,38 @@ func TestUnroutedContextLetsGoOfRequest(t *testing.T) {
 	}
 	runtime.KeepAlive(ctx)
 }
+
+// TestUnroutedShowsTheClientAsItCame: the show timer draws a held request
+// by who sent it as the request came, read on its handler's goroutine.
+// It read the forwarding headers itself (clientOf), while the handler,
+// reading a gzip body, deleted Content-Encoding from the same header map:
+// a concurrent map read and write, red under -race on CI (#8560). The
+// header the proxy wrote is gone here before the timer runs, as a write
+// the handler makes meanwhile, and the route still names the client.
+func TestUnroutedShowsTheClientAsItCame(t *testing.T) {
+	unroutedLimits(t, time.Hour, time.Hour)
+	f := &inflight{}
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(unroutedHi))
+	r.RemoteAddr = "127.0.0.1:51234" // a proxy on this computer: nothing is looked up
+	r.Header.Set("X-Forwarded-For", "192.168.50.5")
+	_, r, unwatch := (&Server{}).watchUnrouted(httptest.NewRecorder(), r, f)
+	defer unwatch()
+	f.mu.Lock()
+	u := f.unrouted
+	f.mu.Unlock()
+	r.Header.Del("X-Forwarded-For")
+	done := make(chan struct{})
+	go func() { // as the timer does
+		defer close(done)
+		u.show()
+	}()
+	<-done
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if u.shown == nil {
+		t.Fatal("the held request was never shown")
+	}
+	if u.shown.Client != "127.0.0.1" || u.shown.ClientFwd != "192.168.50.5" {
+		t.Errorf("shown from %q for %q, want 127.0.0.1 for 192.168.50.5, as it came", u.shown.Client, u.shown.ClientFwd)
+	}
+}
