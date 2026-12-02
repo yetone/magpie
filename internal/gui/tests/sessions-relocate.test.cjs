@@ -69,7 +69,6 @@ function serve(lang, calls) {
   };
 }
 
-const navs = { en: "Sessions", zh: "会话", "zh-TW": "會話", ja: "セッション", de: "Sitzungen" };
 const keys = ["Relocate project", "Relocate Claude Code project", "New absolute project path", "Preview relocation", "Confirm relocation",
   "Close Claude Code and its editor sessions first. This moves the entire project's sessions, not just filtered or selected rows. Existing target storage is never overwritten. Desktop-only sessions are not changed.",
   "Relocation complete. Original files and recovery manifest: {dir}",
@@ -95,10 +94,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("dialog", (d) => { errors.push("a browser dialog: " + d.message()); d.dismiss(); });
         const calls = [];
         await page.route("**/*", serve(lang, calls));
-        await page.goto("http://magpie.test/?view=providers");
-        const nav = page.locator("#nav").getByRole("button", { name: navs[lang], exact: true });
-        if (await nav.isVisible()) await nav.click();
-        else await page.evaluate(() => show("sessions"));
+        await page.goto("http://magpie.test/?view=sessions");
         const view = page.locator("#view-sessions");
         const tr = (k, vars) => page.evaluate(([k, vars]) => t(k, vars), [k, vars]);
         const folder = (name) => view.locator(".row.sm-folder").filter({ has: page.locator(".fold .name", { hasText: new RegExp("^" + name + "$") }) });
