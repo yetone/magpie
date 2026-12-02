@@ -662,6 +662,16 @@ var presets = []PresetDef{
 	{ID: "nebius", Name: "Nebius Token Factory", Short: "Nebius", Icon: "nebius", Kind: KindRelay, Catalog: "nebius",
 		Chat:    "https://api.tokenfactory.nebius.com/v1",
 		Website: "https://docs.tokenfactory.nebius.com", KeysURL: "https://tokenfactory.nebius.com/project/api-keys"},
+	// Synthetic (dev.synthetic.new/docs/api/overview): open-weights models
+	// hosted on Synthetic's own infrastructure, OpenAI-compatible chat
+	// completions and /models at /openai/v1 and Anthropic-compatible
+	// Messages at /anthropic. No Responses endpoint (/openai/v1/responses
+	// returns 404). Keys work for subscriptions and usage-based billing
+	// alike on the same endpoints; subscription windows are read at
+	// /v2/quotas (planquota.go).
+	{ID: "synthetic", Name: "Synthetic", Icon: "synthetic", Kind: KindRelay, Catalog: "synthetic",
+		Chat: "https://api.synthetic.new/openai/v1", Anthropic: "https://api.synthetic.new/anthropic",
+		Website: "https://dev.synthetic.new/docs/api/overview", KeysURL: "https://synthetic.new/settings/api"},
 	{ID: "opencode-go", Name: "OpenCode Go", Icon: "opencode", Kind: KindRelay, Catalog: "opencode-go",
 		Chat: OpenCodeGoChat, Responses: OpenCodeGoChat, Anthropic: OpenCodeGoAnthropic,
 		// Go's decision models (Jev 1.14, Gemini Decision 1 and GPT-6 Luna
