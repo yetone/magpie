@@ -139,7 +139,7 @@ func init() {
 
 	movers[CommandCodePlanID] = &mover{
 		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.22", // 0.1.22: reflection/beam (and a model the Provider API asks the same of) is sent each earlier assistant message's reasoning back as reasoning_content, "." where there is none, so its second turn isn't turned away with "Missing required parameter: 'messages[N].reasoning_content'" (EDwinpzy on Discord); the reasons for earlier mins are in this line's git history
+		min:    "0.1.27", // 0.1.27: the 12 models Command Code runs the web search tool for (#1590) say searchTool, so a client's web_search reaches them as sent (plugins#1836); the reasons for earlier mins are in this line's git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving
