@@ -539,9 +539,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   }
 
   // A flick up deals the card in the hand: it flies off as thrown, the
-  // camera follows it out, it lands on its edge on the floor and comes to
-  // rest standing, the camera low and its view kicked in at the landing,
-  // and holds it face on, large, the bar out of the way. A touch brings
+  // camera follows it out, it stops up in the air wide side level, the
+  // view kicked in at the stop, and holds still while the camera goes once
+  // round it, then holds it face on, large, the bar out of the way. A touch brings
   // camera and card back. A flick deals after the finger rested first, and
   // up at a slant; a fast one deals before the finger lifts, which a
   // trackpad does late and a phone's edge swipe never; ↑ deals too, and a
@@ -678,36 +678,46 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         assert.ok(far < near * 1.4, `at ${t}s the camera fell behind: ${far} from it, ${near} in the hand`);
         assert.ok(went > gone * 0.7, `at ${t}s the camera hasn't gone with it: ${went} of ${gone}`);
       }
-      // it lands: on its edge on the floor, standing, then still, the
-      // camera low under its middle, and the view kicks in as it lands
+      // it stops in the air, over where it left the hand, its wide side
+      // level and standing up, and holds still while the camera, after the
+      // punch in at the stop, goes once round it and comes back before its
+      // face, low under its middle
       const d = await dealt();
-      assert.ok(typeof d.land === "number" && typeof d.floor === "number", `the card never lands: ${JSON.stringify(d)}`);
+      assert.ok(typeof d.land === "number" && Array.isArray(d.at), `the card never stops: ${JSON.stringify(d)}`);
       const rest = () => page.evaluate(() => {
-        const d = window.__deck, i = d.state.held, c = d.camera, q = d.Q[i];
-        let lo = 9;
-        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) lo = Math.min(lo, d.P[i].clone().set((x * d.CW) / 2, (y * d.CH) / 2, 0).multiplyScalar(d.S[i]).applyQuaternion(q).add(d.P[i]).y);
-        return { lo: lo - d.state.deal.floor, ny: d.P[i].clone().set(0, 0, 1).applyQuaternion(q).y, p: d.P[i].toArray(), q: q.toArray(), y: d.P[i].y - d.state.deal.floor, camy: c.position.y - d.state.deal.floor, fov: c.fov };
+        const d = window.__deck, i = d.state.held, c = d.camera, q = d.Q[i], V = d.P[0].constructor;
+        const x = new V(1, 0, 0).applyQuaternion(q), n = new V(0, 0, 1).applyQuaternion(q), to = c.position.clone().sub(d.P[i]);
+        return { xy: x.y, ny: n.y, p: d.P[i].toArray(), q: q.toArray(), y: d.P[i].y, camy: c.position.y, fov: c.fov, a: Math.atan2(to.z, to.x), far: to.length() };
       });
       await at(d.land + 0.05);
       const kick = await rest();
-      if (shots) await page.screenshot({ path: `${shots}/${name}-land.png` });
-      await at(d.land + 1.1);
-      const r1 = await rest();
-      await at(d.land + 1.5);
+      if (shots) await page.screenshot({ path: `${shots}/${name}-stop.png` });
+      const go = [kick];
+      for (const o of [0.25, 0.5, 0.75]) {
+        await at(d.land + d.wait + o * d.orbit);
+        go.push(await rest());
+        if (shots) await page.screenshot({ path: `${shots}/${name}-round-${o}.png` });
+      }
+      await at(d.land + d.wait + d.orbit + 0.3);
       const r2 = await rest();
-      assert.ok(Math.abs(r1.lo) < 0.01 && Math.abs(r2.lo) < 0.01, `the card isn't on the floor: ${JSON.stringify([r1, r2])}`);
-      assert.ok(Math.abs(r2.ny) < 0.2, `the card doesn't stand: ${JSON.stringify(r2)}`);
+      go.push(r2);
+      const r1 = go[1];
+      assert.ok(r2.y > d.from[1] + 0.2, `the card didn't stop up in the air: at ${r2.y}, thrown from ${d.from[1]}`);
+      assert.ok(Math.abs(r2.xy) < 0.15 && Math.abs(r2.ny) < 0.3, `the card isn't wide side level and standing: ${JSON.stringify(r2)}`);
       const turned = 2 * Math.acos(Math.min(1, Math.abs(r1.q.reduce((a, v, k) => a + v * r2.q[k], 0))));
-      assert.ok(r1.p.every((v, k) => Math.abs(v - r2.p[k]) < 1e-4) && turned < 1e-3, `the card hasn't come to rest: ${JSON.stringify([r1, r2])}`);
-      assert.ok(r2.camy > 0 && r2.camy < r2.y, `the camera isn't low: ${JSON.stringify(r2)}`);
-      assert.ok(kick.fov < r1.fov * 0.99, `the view didn't kick in at the landing: ${JSON.stringify([kick.fov, r1.fov])}`);
-      await at(Math.max(3, d.land + 1.6));
+      assert.ok(r1.p.every((v, k) => Math.abs(v - r2.p[k]) < 1e-4) && r1.p.every((v, k) => Math.abs(v - d.at[k]) < 1e-4) && turned < 1e-3, `the card didn't hold still: ${JSON.stringify([r1, r2])}`);
+      // once round: each step the same way, a quarter or more, and all of them a whole turn
+      let way = 0;
+      const steps = go.slice(1).map((g, k) => { let s = g.a - go[k].a; while (s > Math.PI) s -= 2 * Math.PI; while (s < -Math.PI) s += 2 * Math.PI; return s; });
+      for (const s of steps) way += s;
+      assert.ok(steps.every((s) => Math.sign(s) === Math.sign(steps[0]) && Math.abs(s) > 0.6) && Math.abs(Math.abs(way) - 2 * Math.PI) < 0.1, `the camera didn't go once round it: ${JSON.stringify(steps)}`);
+      assert.ok(go.every((g) => g.far > r2.far * 0.95 && g.far < r2.far * 1.15), `the camera didn't keep its distance going round: ${JSON.stringify(go.map((g) => g.far))}`);
+      assert.ok(r2.camy < r2.y, `the camera isn't low: ${JSON.stringify(r2)}`);
+      assert.ok(kick.fov < r2.fov * 0.99, `the view didn't kick in at the stop: ${JSON.stringify([kick.fov, r2.fov])}`);
       const shot = await view();
       if (shots) await page.screenshot({ path: `${shots}/${name}-3.png` });
       // the shot: large, in the middle, face on, larger than in the hand
       assert.ok(shot.w > 0.6 && shot.w < 0.95 && shot.h < 0.95, `the card isn't large in the shot: ${JSON.stringify(shot)}`);
-      // larger by area: on a tall screen the shot turns it on its side, so
-      // it is as wide as in the hand and much taller
       assert.ok(shot.w * shot.h > before.w * before.h * 1.1, `the card is no larger than in the hand: ${JSON.stringify([shot, before])}`);
       assert.ok(Math.abs(shot.cx) < 0.15 && Math.abs(shot.cy) < 0.2, `the card isn't in the middle of the shot: ${JSON.stringify(shot)}`);
       assert.ok(shot.face > 0.9, `the card doesn't face the camera: ${shot.face}`);
