@@ -239,7 +239,7 @@ The number of the kind that fits it best (0 only if none does):</pre>
     </div>
     <ul>
       <li><b>只发你最新的一条消息。</b>magpie 只发送最后一条用户消息里的文字部分：不含之前的轮次、系统提示词、工具定义或文件。</li>
-      <li><b>不发送图片。</b>只有图片的消息没有文字可判断，所有意图都不命中。想按图片路由，请用规则的<span class="ui">带图片</span>条件。</li>
+      <li><b>图片只报张数，不发送。</b>消息带图时，只告诉判断模型有几张：只有图片的消息没有文字可判断，所有意图都不命中。想按图片路由，请用规则的<span class="ui">带图片</span>条件。想让判断模型看图，把<span class="ui">高级 › 图像</span>设为<span class="ui">附一张小图</span>，或运行 <code>magpie group set &lt;group&gt; classify-image=yes</code>：能看图的判断模型还会看到消息的第一张图，长边缩到 384 px，以低细节 JPEG 发给它的服务商。不能看图的模型、以链接发送的图片和决策模型（Jev）仍只知道张数。默认关闭，别人分享给你的分组里也是关闭的。</li>
       <li><b>去掉 Agent 插入的提醒。</b>Claude Code 附加在消息里的 <code>&lt;system-reminder&gt;…&lt;/system-reminder&gt;</code> 会被去掉；Agent 放在同一条消息里的其他文字会保留。</li>
       <li><b>长消息会截短。</b>超过 4000 个字符时，保留前 3000 个和后 1000 个，中间用 <code>…</code> 连接。请求想做什么，一般在开头和结尾都能看出来。</li>
       <li><b>请求参数。</b>OpenAI 格式的 chat completion，不流式，<code>temperature 0</code>，<code>max_tokens 2048</code>，User-Agent 为 <code>magpie-router/1</code>。magpie 知道判断模型支持哪些推理档位时，会要最低的一档：支持 <code>none</code> 就用 <code>none</code>，否则用它最低的档位（比如 <code>low</code>）；不知道档位时不传，由厂商默认。magpie 会像处理其他请求一样把它转换成判断模型所属供应商的协议，所以 Anthropic、Gemini 等模型也能用。</li>

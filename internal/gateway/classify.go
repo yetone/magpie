@@ -76,11 +76,18 @@ type before struct {
 	// "" for none
 	Tools string
 	// Images: how many images the user's message comes with (saidImages),
-	// which the classifier is told it is not shown: "what's wrong in this
-	// screenshot" reads as easy by its words alone. Switchyard's judge is
-	// sent the images themselves; magpie's classifier reads text only, so
-	// it costs no image tokens and no image of the user's leaves for it
+	// which the classifier is told: "what's wrong in this screenshot"
+	// reads as easy by its words alone. It is not shown them unless the
+	// group asks for it (Thumb), so by default it costs no image tokens
+	// and no image of the user's leaves for it
 	Images int
+	// Thumb: the first image the message sends inline, made small
+	// (saidThumb), as a data URL, when the group shows its classifier
+	// the image (provider.Group.ClassifyImage); "" otherwise. Shown only
+	// to a classifier asked in words that takes images (classifierSees,
+	// askClassifierIn); one that doesn't is told the count alone. Part
+	// of the question, so of classify's key.
+	Thumb string
 	// Then: how many of the group's classifiers are left to ask after
 	// this one should it not answer (Group.Classifiers). One with others
 	// after it is given part of the request's wait, not all of it, and
@@ -214,7 +221,7 @@ func classify(ask classifier, held access.Identity, model string, intents []stri
 		rest += "\x00" + strings.Join(held.Accounts, "\x00")
 	}
 	h := sha256.New()
-	h.Write([]byte(model + "\x00" + strings.ToLower(strings.Join(intents, "\x00")) + "\x00" + prev.Intent + "\x00" + prev.Effort + "\x00" + prev.Task + "\x00" + prev.User + "\x00" + prev.Reply + "\x00" + prev.Tools + "\x00" + strconv.Itoa(prev.Images) + "\x00" + prev.Prompt + "\x00" + strconv.FormatBool(effort) + "\x00" + text))
+	h.Write([]byte(model + "\x00" + strings.ToLower(strings.Join(intents, "\x00")) + "\x00" + prev.Intent + "\x00" + prev.Effort + "\x00" + prev.Task + "\x00" + prev.User + "\x00" + prev.Reply + "\x00" + prev.Tools + "\x00" + strconv.Itoa(prev.Images) + "\x00" + prev.Thumb + "\x00" + prev.Prompt + "\x00" + strconv.FormatBool(effort) + "\x00" + text))
 	key := hex.EncodeToString(h.Sum(nil))
 	now := time.Now()
 	classified.Lock()
@@ -476,9 +483,14 @@ func saidImages(req *Request) int {
 }
 
 // imagesNote is what a classifier asked in words is told of the images
-// the message comes with (before.Images), after it; "" for none.
-func imagesNote(n int) string {
+// the message comes with (before.Images), after it, shown the first of
+// them made small (before.Thumb) or not; "" for none.
+func imagesNote(n int, shown bool) string {
 	switch {
+	case n == 1 && shown:
+		return "The message comes with an image, shown after this text, made small.\n\n"
+	case n > 1 && shown:
+		return fmt.Sprintf("The message comes with %d images; the first is shown after this text, made small.\n\n", n)
 	case n == 1:
 		return "The message comes with an image, not shown here.\n\n"
 	case n > 1:
@@ -554,7 +566,7 @@ func classifyBody(model, effort string, intents []string, prev before, text stri
 	b.WriteString("\nThe user's message:\n<message>\n")
 	b.WriteString(text)
 	b.WriteString("\n</message>\n\n")
-	b.WriteString(imagesNote(prev.Images))
+	b.WriteString(imagesNote(prev.Images, prev.Thumb != ""))
 	if strings.TrimSpace(prev.Prompt) == "" {
 		b.WriteString("The number of the kind that fits it best (0 only if none does):")
 	} else {
@@ -562,9 +574,9 @@ func classifyBody(model, effort string, intents []string, prev before, text stri
 	}
 	req := map[string]any{
 		"model": model,
-		"messages": []map[string]string{
+		"messages": []map[string]any{
 			{"role": "system", "content": classifySystem(prev.Prompt)},
-			{"role": "user", "content": b.String()},
+			{"role": "user", "content": classifyContent(b.String(), prev.Thumb)},
 		},
 		"stream":      false,
 		"temperature": 0,
@@ -805,6 +817,11 @@ func (s *Server) askClassifierIn(wait time.Duration, who access.Identity, model 
 	if v, ok, err := s.askDecisionGroup(wait, who, model, intents, prev, effort, text); ok {
 		return v, err
 	}
+	if prev.Thumb != "" && !s.classifierSees(model) {
+		// the group shows its classifier the image, and this one takes
+		// none: told how many there are, as with the group's own off
+		prev.Thumb = ""
+	}
 	var v verdict
 	var ierr, eerr error
 	var wg sync.WaitGroup
@@ -866,13 +883,13 @@ func effortBody(model, effort string, prev before, text string) []byte {
 	b.WriteString("\nThe user's message:\n<message>\n")
 	b.WriteString(text)
 	b.WriteString("\n</message>\n\n")
-	b.WriteString(imagesNote(prev.Images))
+	b.WriteString(imagesNote(prev.Images, prev.Thumb != ""))
 	b.WriteString("The number of the level it needs:")
 	req := map[string]any{
 		"model": model,
-		"messages": []map[string]string{
+		"messages": []map[string]any{
 			{"role": "system", "content": effortPrompt},
-			{"role": "user", "content": b.String()},
+			{"role": "user", "content": classifyContent(b.String(), prev.Thumb)},
 		},
 		"stream":      false,
 		"temperature": 0,

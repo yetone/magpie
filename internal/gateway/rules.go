@@ -528,6 +528,12 @@ func ruleFor(key string, g provider.Group, ms []provider.Member, req *Request, a
 		// and how many images the message comes with, which its words
 		// alone don't say
 		prev.Images = saidImages(req)
+		if g.ClassifyImage && prev.Images > 0 {
+			// and the first of them, made small, when the group shows
+			// its classifier the image (a classifier that takes none is
+			// told the count alone: askClassifierIn)
+			prev.Thumb = saidThumb(req)
+		}
 		// and how the agent's latest tool calls went: "fix it" after a
 		// failed build is more work than its words say (Switchyard's
 		// judge sees them too)

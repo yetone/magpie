@@ -68,6 +68,7 @@ func sharedGroup(id string) (SharedGroup, error) {
 	withoutMemberAccounts(&g) // a member's own account too
 	g.Keys = nil              // this magpie's gateway keys, the same
 	g.Redact = ""             // and whether it masks: the receiver's call
+	g.ClassifyImage = false   // and whether its images go to the classifier, the same
 	g.Template = ""           // the picks as they are: made of this magpie's models
 	g.Seen = nil              // what this magpie found: another finds its own
 	g.Former = nil            // the ids it had here: another magpie's requests never asked them
@@ -295,11 +296,12 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 	} else if err := json.Unmarshal(raw, &g); err != nil {
 		return g, Imported{}, err
 	}
-	g.Accounts = nil    // another magpie's accounts, never this one's
-	g.Keys = []string{} // its gateway keys too; over, the user's are kept below
-	g.Redact = ""       // whether it masks is the receiver's call, never a text's
-	g.Template = ""     // the picks as written, made of the sender's models
-	g.Former = nil      // the sender's old ids: a request here asking one means another group
+	g.Accounts = nil        // another magpie's accounts, never this one's
+	g.Keys = []string{}     // its gateway keys too; over, the user's are kept below
+	g.Redact = ""           // whether it masks is the receiver's call, never a text's
+	g.ClassifyImage = false // and whether its images go to the classifier
+	g.Template = ""         // the picks as written, made of the sender's models
+	g.Former = nil          // the sender's old ids: a request here asking one means another group
 	g.RoutedAt = time.Time{}
 	withoutMemberAccounts(&g) // and a member's own account (a text made before ShareGroup dropped them)
 	entries := providerEntries()
@@ -412,6 +414,7 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 		g.Accounts = old.Accounts
 		g.Keys = slices.Clone(old.Keys)
 		g.Redact = old.Redact
+		g.ClassifyImage = old.ClassifyImage
 		for _, r := range old.Rules {
 			if !r.ByFolder() {
 				continue

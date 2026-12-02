@@ -239,7 +239,7 @@ The number of the kind that fits it best (0 only if none does):</pre>
     </div>
     <ul>
       <li><b>最新のメッセージだけ。</b>magpie が送るのは最後のユーザーメッセージのテキスト部分だけです。それより前のターン、システムプロンプト、ツール定義、ファイルは送りません。</li>
-      <li><b>画像は送りません。</b>画像だけのメッセージには判定する言葉がないので、どのインテントも一致しません。画像でルーティングしたいときは、ルールの <span class="ui">has an image</span> 条件を使ってください。</li>
+      <li><b>画像は枚数だけ伝え、送りません。</b>メッセージに画像が付いているとき、判定モデルには枚数だけを伝えます。画像だけのメッセージには判定する言葉がないので、どのインテントも一致しません。画像でルーティングしたいときは、ルールの <span class="ui">has an image</span> 条件を使ってください。判定モデルに画像を見せたいときは、<span class="ui">詳細設定 › 画像</span>を<span class="ui">小さな画像を添える</span>にするか、<code>magpie group set &lt;group&gt; classify-image=yes</code> を実行します。画像を読める判定モデルには、メッセージの 1 枚目を長辺 384 px の低精細 JPEG にして見せ、そのプロバイダーへ送ります。画像を読めないモデル、リンクで送られた画像、決定モデル（Jev）には引き続き枚数だけを伝えます。既定ではオフで、共有されたグループでもオフになります。</li>
       <li><b>エージェントのリマインダーは取り除きます。</b>Claude Code がメッセージに付け加える <code>&lt;system-reminder&gt;…&lt;/system-reminder&gt;</code> ブロックは削除します。エージェントが同じメッセージに入れたそれ以外のテキストは残ります。</li>
       <li><b>長いメッセージは短縮します。</b>4,000 文字を超える場合、最初の 3,000 文字と最後の 1,000 文字を <code>…</code> でつないで送ります。何を求めているかは、たいてい最初と最後に書かれているからです。</li>
       <li><b>リクエストの設定。</b>OpenAI 形式の chat completion で、ストリーミングなし、<code>temperature 0</code>、<code>max_tokens 2048</code>、User-Agent は <code>magpie-router/1</code> です。判定モデルの推理レベルがわかっていれば、最も低いものを指定します。<code>none</code> があればそれを、なければ最低のレベル（例：<code>low</code>）です。レベルが不明なら何も送らず、ベンダーのデフォルトに任せます。ほかのリクエストと同じく判定モデルのプロバイダ向けに変換するので、Anthropic や Gemini などのモデルも使えます。</li>
