@@ -1218,6 +1218,14 @@ cause:
     `gh run list -w Test`. Of the 12 Test runs before 9bcdcfb7d, 7 were
     cancelled by the next push, and #6764 was filed for the same test
     as #6761 the same hour: search the test's name before filing.
+  - 12-03: fc3ab6ac3 added segs-contrast.test.cjs with a 10s default
+    timeout and no navigation timeout. nav-timeout.test.cjs, a guard
+    that runs with no browser and reads every file in tests/, went red.
+    The commit ran 146 GUI files chosen for what they draw, not the
+    guards over the folder. Its own run was cancelled by later pushes,
+    and the red showed three commits on at f865375fb (fixed in
+    6efe2547e). A new test file runs the guards that read the folder:
+    nav-timeout, i18n-keys and the other no-browser files.
   - 11-13: 459d668b3 (#6428) edited docs/sync.html and did not run
     `node llms-full.mjs`. site's "llms-full.txt is current" test went
     red at 21:05. Every Test run after it was cancelled by the next
