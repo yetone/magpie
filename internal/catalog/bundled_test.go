@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -281,5 +282,29 @@ func TestFailedFetchRetriedSoon(t *testing.T) {
 	}
 	if el := time.Since(start); el > 10*time.Second {
 		t.Fatalf("fetch waited %v past its bound", el)
+	}
+}
+
+// GLM-5.4's pay-as-you-go price reached models.dev on 2026-12-02 (an X
+// user: "GLM 5.4's API price is out"). A network that can't reach
+// models.dev, where most of Zhipu's users are, reads the shipped copy, so
+// it carries the price: Zhipu's ¥8 in, ¥28 out and ¥2 cache hit a million
+// (https://docs.bigmodel.cn/cn/guide/start/pricing.md, in dollars as
+// models.dev converts them, so 8 : 28 : 2) and Z.ai's $1.4, $4.4 and $0.26
+// (https://docs.z.ai/guides/overview/pricing).
+func TestShippedCopyPricesGLM54(t *testing.T) {
+	urls := unreachable(t)
+	freshCache(t)
+	pointAt(t, urls["cut"])
+	shipped(t, true)
+	zh, ok := PriceOf("zhipuai", "glm-5.4")
+	if !ok || zh.Input <= 0 {
+		t.Fatalf("zhipuai glm-5.4 unpriced offline: %+v %v", zh, ok)
+	}
+	if math.Abs(zh.Output/zh.Input-28.0/8) > 1e-3 || math.Abs(zh.CacheRead/zh.Input-2.0/8) > 1e-3 || len(zh.Tiers) != 0 {
+		t.Errorf("zhipuai glm-5.4 %+v isn't ¥8 : ¥28 : ¥2 with no tiers", zh)
+	}
+	if za, ok := PriceOf("zai", "glm-5.4"); !ok || !za.Same(Price{Input: 1.4, Output: 4.4, CacheRead: 0.26}) {
+		t.Errorf("zai glm-5.4 %+v %v, want $1.4 / $4.4 / $0.26", za, ok)
 	}
 }

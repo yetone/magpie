@@ -33,7 +33,7 @@ import (
 var bundledGz []byte
 
 // bundledAt is when bundled/api.json.gz was fetched from models.dev.
-var bundledAt = time.Date(2026, 11, 10, 10, 11, 0, 0, time.UTC)
+var bundledAt = time.Date(2026, 12, 2, 7, 46, 0, 0, time.UTC)
 
 // bundledOn is whether the shipped copy answers. A test binary has it off,
 // so a test's catalog is the one it wrote, or none; the tests of the copy
