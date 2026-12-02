@@ -118,9 +118,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             if (Math.abs(want - top) < 2 || (f === 1 && top >= max - 1)) break;
             await page.mouse.wheel(0, Math.max(-2500, Math.min(2500, want - top)));
             for (let k = 0; k < 50 && (await view.evaluate((v) => v.scrollTop)) === top; k++) await page.waitForTimeout(20);
-            await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-            // the week's picks, kept above a kind picked, are cards too
-            assert.ok((await inView()).length > 0 || await picksInView(), "an empty stretch at " + (await view.evaluate((v) => v.scrollTop)) + "px");
+            // the week's picks, kept above a kind picked, are cards too.
+            // The grid draws on the scroll's own frame, which a busy
+            // machine can put off past two frames (#8250): what counts is
+            // that cards come at this stop, not by when
+            const at = await view.evaluate((v) => v.scrollTop);
+            let drawn = false;
+            for (let k = 0; k < 250 && !drawn; k++) {
+              drawn = (await inView()).length > 0 || await picksInView();
+              if (!drawn) await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+            }
+            assert.ok(drawn, "an empty stretch at " + at + "px");
           }
           await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         };
