@@ -7513,7 +7513,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 			// display to the provider
 			extra = s.withoutRefusedShapes(p, s.thinkingAsTaken(p, extra))
 		}
-		body = extra
+		// StepFun's step-5 asked for its reasoning where Chat clients
+		// read it, unless the client or the user's fields chose (#8408)
+		body = p.WithStepFunReasoningFormat(extra, to)
 	}
 	if !countsTokens(path) {
 		// the tier it goes at, the user's own fields in it (#1784), and a

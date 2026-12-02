@@ -78,6 +78,18 @@ func StepFunSite(p Provider) string {
 	return ""
 }
 
+// stepFunChatSite is StepFunSite for the provider's Chat endpoint alone,
+// by its host name whatever the port or case (#8408).
+func stepFunChatSite(p Provider) string {
+	switch strings.ToLower(hostnameOf(p.Chat)) {
+	case "api.stepfun.ai":
+		return "ai"
+	case "api.stepfun.com":
+		return "com"
+	}
+	return ""
+}
+
 // StepFunSignInURL is the page the user signs in on, for the site.
 func StepFunSignInURL(site string) string {
 	s, ok := stepfunSites[site]
