@@ -989,8 +989,12 @@ type Settings struct {
 	// it (#92: "Opus 5.5", not "Opus 5.5 · Claude Code"), the vendor's names
 	// keeping their provider's after them (see provider.Labels).
 	PlainOwnNames bool `json:"plainOwnNames,omitempty"`
+	// IDNames has those lists name each model by its id, "codex/gpt-5.5",
+	// over PlainNames and PlainOwnNames, which it keeps for when it is
+	// turned off (#8645; provider.SuffixID). A name the user gave stays.
+	IDNames bool `json:"idNames,omitempty"`
 	// AgentSuffix is an agent's own Provider in model names, by the id
-	// its lists are kept by (lower-cased): "on", "own" or "off", over
+	// its lists are kept by (lower-cased): "on", "own", "off" or "id", over
 	// PlainNames and PlainOwnNames for that agent alone (KillTry27355 on
 	// X). An agent it doesn't name follows those two (provider.LabelsFor).
 	AgentSuffix map[string]string `json:"agentSuffix,omitempty"`

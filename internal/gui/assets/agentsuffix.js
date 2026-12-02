@@ -1,9 +1,10 @@
 // An agent's own Provider in model names (KillTry27355 on X: one switch
 // for every agent was too few), in its Details: As in Settings follows the
-// one for every agent (""), or On, Not on names I set or Off for this agent
-// alone (settings.AgentSuffix). app.js imports this when it opens an
-// agent's Details, so it weighs nothing on the core.
-const SUFFIX_NAMES = { on: "On", own: "Not on names I set", off: "Off" };
+// one for every agent (""), or On, Not on names I set, Off or Model IDs as
+// names (#8645) for this agent alone (settings.AgentSuffix). app.js
+// imports this when it opens an agent's Details, so it weighs nothing on
+// the core.
+const SUFFIX_NAMES = { on: "On", own: "Not on names I set", off: "Off", id: "Model IDs as names" };
 window.agentSuffixPick = function (a) {
   // kept by the id its lists are kept by (Agent.ListsFor)
   const id = kindOf(a).split("#")[0].toLowerCase();
@@ -20,7 +21,7 @@ window.agentSuffixPick = function (a) {
   b.onclick = (e) => {
     e.stopPropagation();
     if (b.classList.contains("open")) return closeProtoMenu();
-    const opts = [{ v: "", name: every, note: "" }, ...["on", "own", "off"].map((v) => ({ v, name: t(SUFFIX_NAMES[v]), note: "" }))];
+    const opts = [{ v: "", name: every, note: "" }, ...["on", "own", "off", "id"].map((v) => ({ v, name: t(SUFFIX_NAMES[v]), note: "" }))];
     openProtoMenu(b, opts, own, (v) => {
       if (v === own) return;
       writingPrefs(api("settings/agent-suffix", { agent: a.id, mode: v }))

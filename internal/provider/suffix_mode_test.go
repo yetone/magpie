@@ -129,3 +129,78 @@ func TestAgentSuffix(t *testing.T) {
 		t.Fatal("took a bad mode or no agent")
 	}
 }
+
+// Model IDs as names (#8645): the agents' lists name each model by the id
+// it is asked for by, a routing group by its own (one the user made and
+// named too), and a name the user gave a model just as they wrote it. It is set over the mode before and keeps it, so
+// turning it off gives that mode back; another mode turns it off. One
+// agent can have it alone, and a name the user gave that the list has as
+// another model's id is that model's id too.
+func TestSuffixModeID(t *testing.T) {
+	prefsHome(t)
+	touched := 0
+	catalog.Changed = func() { touched++ }
+	t.Cleanup(func() { catalog.Changed = nil })
+	if err := SetModelName("a/sol", "My Sol"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetSuffixMode(SuffixOwn); err != nil {
+		t.Fatal(err)
+	}
+	touched = 0
+	codex := func() []string {
+		var out []string
+		for _, m := range CodexListed() {
+			out = append(out, m.ID+"="+m.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	if err := SetSuffixMode(SuffixID); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); SuffixMode() != SuffixID || !s.IDNames || !s.PlainOwnNames || touched != 1 {
+		t.Fatalf("id: %q %+v, told %d", SuffixMode(), s, touched)
+	}
+	if got := codex(); !slices.Equal(got, []string{"a/sol=My Sol", "auto/sol=auto/sol", "b/sol=b/sol"}) {
+		t.Fatalf("id: %q", got)
+	}
+	if err := SetSuffixMode(SuffixID); err != nil || touched != 1 {
+		t.Fatal(err, touched)
+	}
+	// a name the user gave that is b's id reads as a's id, not as b
+	if err := SetModelName("a/sol", "b/sol"); err != nil {
+		t.Fatal(err)
+	}
+	if got := codex(); !slices.Equal(got, []string{"a/sol=a/sol", "auto/sol=auto/sol", "b/sol=b/sol"}) {
+		t.Fatalf("a name that is an id: %q", got)
+	}
+	if err := SetModelName("a/sol", "My Sol"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Own again, as it was before ID
+	if err := SetSuffixMode(SuffixOwn); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); SuffixMode() != SuffixOwn || s.IDNames {
+		t.Fatalf("own again: %q %+v", SuffixMode(), s)
+	}
+	if got := codex(); !slices.Equal(got, []string{"a/sol=My Sol", "auto/sol=Sol · routing group", "b/sol=Sol · B"}) {
+		t.Fatalf("own again: %q", got)
+	}
+
+	// one agent alone
+	if err := SetAgentSuffix("pi", SuffixID); err != nil {
+		t.Fatal(err)
+	}
+	es := []Entry{{ID: "relay/glm-5", Name: "GLM-5", Provider: &Provider{ID: "relay", Name: "Relay"}}}
+	work := Entry{ID: "group/work", Name: "Work", Group: "work", Named: true, Provider: &Provider{ID: "group", Name: "Work"}}
+	if got := LabelsFor("pi", append(es, work)); !slices.Equal(got, []string{"relay/glm-5", "group/work"}) {
+		t.Fatalf("pi %q", got)
+	}
+	if got := LabelsFor("codex", es); !slices.Equal(got, []string{"GLM-5 · Relay"}) {
+		t.Fatalf("codex %q", got)
+	}
+}

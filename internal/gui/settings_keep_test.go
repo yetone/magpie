@@ -176,6 +176,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		UsageBound:           map[string]string{"relay-quota": "relay"},
 		PlainNames:           true,
 		PlainOwnNames:        true,
+		IDNames:              true,
 		AgentSuffix:          map[string]string{"pi": "off"},
 		BareModelIDs:         true,
 		CodexAgentsV1:        true,

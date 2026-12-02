@@ -9551,8 +9551,9 @@ function routingPage(part) {
       while (groups.groups.some((x) => x.id === id)) id = `${base}-${++n}`;
       return id;
     };
+    const refOf = () => g?.ref && idOf() === g.id ? g.ref : "group/" + idOf();
     const showId = () => {
-      idHint.textContent = t("Agents pick it as {id}", { id: g?.ref && idOf() === g.id ? g.ref : "group/" + idOf() }) +
+      idHint.textContent = t("Agents pick it as {id}", { id: refOf() }) +
         (g && idOf() !== g.id ? " · " + t("an agent set to {id} needs setting again", { id: g.ref || "group/" + g.id }) : "");
     };
     // what the agents' lists will call it (#868: an agent's narrow menu
@@ -9561,7 +9562,9 @@ function routingPage(part) {
     // here (PAMI on Discord); a group saved here is one the user made
     const sfxSaid = el("span", "hint");
     const sayLabel = () => {
-      sfxSaid.textContent = t("Agents’ lists show “{label}”", { label: (d.name.trim() || t("New group")) + (suffixMode() === "on" ? " · routing group" : "") }) +
+      // Model IDs as names (#8645): its id, as a model's
+      const mode = suffixMode();
+      sfxSaid.textContent = t("Agents’ lists show “{label}”", { label: mode === "id" ? refOf() : (d.name.trim() || t("New group")) + (mode === "on" ? " · routing group" : "") }) +
         " · " + t("“· routing group” is set for every group, under the list");
     };
     name.oninput = () => { d.name = name.value; showId(); sayLabel(); };
@@ -9580,8 +9583,8 @@ function routingPage(part) {
     sayLabel();
     ed.append(el("label", "", t("In agents’ lists")), sw);
     if (idIn) {
-      idIn.oninput = () => { d.id = idIn.value; showId(); };
-      idIn.onblur = () => { d.id = idIn.value = idOf(); showId(); };
+      idIn.oninput = () => { d.id = idIn.value; showId(); sayLabel(); };
+      idIn.onblur = () => { d.id = idIn.value = idOf(); showId(); sayLabel(); };
       const iw = el("div");
       iw.append(idIn, idHint);
       ed.append(el("label", "", t("ID")), iw);

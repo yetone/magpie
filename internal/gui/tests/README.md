@@ -886,9 +886,18 @@ the row at 900px and 560px. English and Chinese, Chromium and WebKit.
 `agent-suffix.test.cjs` checks an agent's own "Provider in model names" in
 its Details (KillTry27355 on X): it reads "As in Settings · Off" while every
 agent's is Off, On posts `settings/agent-suffix` with `{agent, mode: "on"}`
-and then reads On, the first item posts `mode: ""` back, an agent whose list
+and then reads On, Model IDs as names posts `mode: "id"` and reads so
+(#8645), the first item posts `mode: ""` back, an agent whose list
 takes no names of magpie's (noNames) has no such row, and the page doesn't
 scroll sideways at 1180px and 390px. Every language, Chromium and WebKit.
+
+`id-names.test.cjs` checks Settings › General › Advanced › "Model IDs as
+names" (模型名用模型 ID, #8645): Off while the fold is closed, On posts
+`settings/plain-names` with `mode: "id"` and leaves no way of "Provider in
+model names" lit, Off posts the mode that row had (`own`), a pick in that row
+turns it off, the fold stays open through the redraw and opens by itself when
+it is saved on, no click scrolls the page, and the row fits at 900px and
+560px. Every language, Chromium and WebKit.
 
 `bare-ids.test.cjs` checks Settings › Network and sharing › "Model ids
 without the provider" (love1sbug on X): off by default, On posts

@@ -7,7 +7,8 @@
 // equal to the pick as none (so the pick goes on applying), is left out of
 // other settings' saves, and names the WEBKIT_* variables the user set
 // instead of offering a choice they would override. Off Linux (no `gpu` in
-// the settings) and in a browser's page there is no Advanced fold at all.
+// the settings) and in a browser's page there is no GPU row; the fold is
+// there for Model IDs as names (#8645, id-names.test.cjs).
 // Every language, both engines, with the API faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -150,8 +151,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const web of [false, true]) {
         const st = web ? { gpu: { auto: false, now: false } } : {};
         const { page, errors } = await open(engine, lang, web, [], st, t);
-        assert.equal(await page.locator("#generalMore").isHidden(), true, web ? "in a browser's page" : "without gpu");
-        assert.equal(await page.locator("#gpuRow").isVisible(), false);
+        await page.locator("#idNamesSegs .opt").first().waitFor({ state: "attached" });
+        assert.equal(await page.locator("#gpuRow").evaluate((r) => r.hidden), true, web ? "in a browser's page" : "without gpu");
         assert.deepEqual(errors, []);
       }
     });

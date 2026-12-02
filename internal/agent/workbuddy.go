@@ -410,7 +410,7 @@ func buddyWriteAt(path, agent string, on bool, where place) error {
 // "name:id" whenever the two differ (its renderer's getModelDisplayName,
 // 5.5.6), so magpie's catalog id put the provider back after every name
 // the user had asked to see without it ("GLM-5.3:workbuddy/glm-5.3",
-// elis_pina on X). With Provider in model names Off or Own (LabelsFor),
+// elis_pina on X). With Provider in model names Off, Own or ID (LabelsFor),
 // WorkBuddy and WorkBuddy AI are given the name as the id too, and show
 // it alone; the gateway takes a name back to its model by the agent's key
 // (provider.AgentNamed). Else, and for a magpie on another machine (whose
@@ -422,7 +422,7 @@ func buddyIDs(agent string, models []catalog.Model, away bool) func(catalog.Mode
 	if agent != "workbuddy" && agent != "workbuddy-ai" || away {
 		return catalogID
 	}
-	if mode := provider.SuffixModeFor(agent); mode != provider.SuffixOff && mode != provider.SuffixOwn {
+	if mode := provider.SuffixModeFor(agent); mode != provider.SuffixOff && mode != provider.SuffixOwn && mode != provider.SuffixID {
 		return catalogID
 	}
 	// a name two models share, or one that is another model's id, stays

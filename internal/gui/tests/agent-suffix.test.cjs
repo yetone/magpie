@@ -1,9 +1,10 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // KillTry27355 on X: Provider in model names was one switch for every
 // agent. An agent's Details now has its own: As in Settings (every agent's,
-// named), On, Not on names I set or Off, saved for that agent by the id its
-// lists are kept by (settings.AgentSuffix). An agent whose list doesn't take
-// magpie's names (noNames) has none. Every language, narrow too.
+// named), On, Not on names I set, Off or Model IDs as names (#8645), saved
+// for that agent by the id its lists are kept by (settings.AgentSuffix). An
+// agent whose list doesn't take magpie's names (noNames) has none. Every
+// language, narrow too.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -13,11 +14,11 @@ const { agentRow } = require("./reader.cjs");
 
 const assets = process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets");
 const words = {
-  en: { every: "As in Settings · Off", on: "On", off: "Off", label: "Provider in model names" },
-  zh: { every: "跟随设置 · 关闭", on: "开启", off: "关闭", label: "模型名带供应商" },
-  "zh-TW": { every: "跟隨設定 · 關閉", on: "開啟", off: "關閉", label: "模型名帶供應商" },
-  ja: { every: "設定に従う · オフ", on: "オン", off: "オフ", label: "モデル名にプロバイダ" },
-  de: { every: "Wie in Einstellungen · Aus", on: "An", off: "Aus", label: "Anbieter in Modellnamen" },
+  en: { every: "As in Settings · Off", on: "On", off: "Off", id: "Model IDs as names", label: "Provider in model names" },
+  zh: { every: "跟随设置 · 关闭", on: "开启", off: "关闭", id: "模型名用模型 ID", label: "模型名带供应商" },
+  "zh-TW": { every: "跟隨設定 · 關閉", on: "開啟", off: "關閉", id: "模型名稱用模型 ID", label: "模型名帶供應商" },
+  ja: { every: "設定に従う · オフ", on: "オン", off: "オフ", id: "モデル名に ID を使う", label: "モデル名にプロバイダ" },
+  de: { every: "Wie in Einstellungen · Aus", on: "An", off: "Aus", id: "Modell-IDs als Namen", label: "Anbieter in Modellnamen" },
 };
 const row = (id) => `.row.agent[data-id="${id}"]`;
 const withModels = (a) => ({ ...a, models: { shown: 1, listed: 1, by: [{ name: "Relay", icon: "generic", n: 1 }] } });
@@ -88,6 +89,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => document.querySelector('.row.agent[data-id="opencode"] .ag-suffix')?.dataset.mode === "on");
       assert.deepEqual(posts, [{ agent: "opencode", mode: "on" }]);
       assert.equal((await page.locator(row("opencode") + " .ag-suffix").textContent()).trim(), w.on);
+
+      // Model IDs as names for this agent alone (#8645)
+      await page.locator(row("opencode") + " .ag-suffix").click();
+      await page.locator(".sess-menu .pm-item", { hasText: w.id }).click();
+      await page.waitForFunction(() => document.querySelector('.row.agent[data-id="opencode"] .ag-suffix')?.dataset.mode === "id");
+      assert.deepEqual(posts.at(-1), { agent: "opencode", mode: "id" });
+      assert.equal((await page.locator(row("opencode") + " .ag-suffix").textContent()).trim(), w.id);
+      assert.equal(await overflows(page), false, "the page scrolls sideways");
 
       // back to every agent's
       await page.locator(row("opencode") + " .ag-suffix").click();

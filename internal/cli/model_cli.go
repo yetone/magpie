@@ -99,12 +99,13 @@ const modelUsage = `usage:
                                                  every route (403). Quote a glob: a shell reads a bare *
   magpie model enable <model> [<model>...]       take them off the disabled list, as written there
   magpie model disabled                          the disabled list, and the models each one turns off now
-  magpie model suffix [on|own|off]               whether the agents' lists name each model with its provider
-  magpie model suffix <agent> [on|own|off|every] one agent's own, or every agent's again
+  magpie model suffix [on|own|off|id]            whether the agents' lists name each model with its provider
+  magpie model suffix <agent> [<mode>|every]     one agent's own, or every agent's again
                                                  (or "routing group") after it: on, as by default, "Sol · OpenAI";
                                                  own, a name you gave a model just as you wrote it, "Opus 5.5",
                                                  the others as on; off, "Sol" alone — but two a list would name
-                                                 the same keep it
+                                                 the same keep it; id, each by the id it is asked for by,
+                                                 "openai/sol", a name you gave as you wrote it
   magpie model compact [on|off|<size>]           whether Codex, Claude Code and Grok Build compact a long
                                                  conversation at 272K: on, as by default, for a model of a
                                                  longer window (in Claude Code, a Claude model runs to its
@@ -738,7 +739,7 @@ func modelPrices() error {
 // providers' after them, all but the names the user gave (#92), or none
 // (#335), or sets it.
 func modelSuffix(args []string) error {
-	if len(args) > 0 && !slices.Contains([]string{"on", "yes", "true", "own", "mine", "off", "no", "false"}, strings.ToLower(args[0])) {
+	if len(args) > 0 && !slices.Contains([]string{"on", "yes", "true", "own", "mine", "off", "no", "false", "id", "ids"}, strings.ToLower(args[0])) {
 		if a, err := agent.Find(args[0]); err == nil {
 			return agentSuffix(a, args[1:])
 		}
@@ -748,9 +749,11 @@ func modelSuffix(args []string) error {
 		case provider.SuffixOff:
 			fmt.Println("off", muted.Render("· agents' lists name a model alone, \"Sol\" · magpie model suffix on|own"))
 		case provider.SuffixOwn:
-			fmt.Println("own", muted.Render("· a name you gave a model just as you wrote it, \"Opus 5.5\"; the others \"Sol · OpenAI\" · magpie model suffix on|off"))
+			fmt.Println("own", muted.Render("· a name you gave a model just as you wrote it, \"Opus 5.5\"; the others \"Sol · OpenAI\" · magpie model suffix on|off|id"))
+		case provider.SuffixID:
+			fmt.Println("id", muted.Render("· agents' lists name a model by its id, \"openai/sol\"; a name you gave as you wrote it · magpie model suffix on|own|off"))
 		default:
-			fmt.Println("on", muted.Render("· agents' lists name a model with its provider, \"Sol · OpenAI\" · magpie model suffix own|off"))
+			fmt.Println("on", muted.Render("· agents' lists name a model with its provider, \"Sol · OpenAI\" · magpie model suffix own|off|id"))
 		}
 		return nil
 	}
@@ -761,8 +764,10 @@ func modelSuffix(args []string) error {
 		mode = provider.SuffixOwn
 	case "off", "no", "false":
 		mode = provider.SuffixOff
+	case "id", "ids":
+		mode = provider.SuffixID
 	default:
-		return fmt.Errorf("magpie model suffix on|own|off, not %q", args[0])
+		return fmt.Errorf("magpie model suffix on|own|off|id, not %q", args[0])
 	}
 	if err := provider.SetSuffixMode(mode); err != nil {
 		return err
@@ -772,6 +777,8 @@ func modelSuffix(args []string) error {
 		fmt.Println(green.Render("✓"), "agents' lists name each model alone", muted.Render("· two that would read the same keep their provider's"))
 	case provider.SuffixOwn:
 		fmt.Println(green.Render("✓"), "agents' lists name a model you named just as you wrote it", muted.Render("· the others with their provider"))
+	case provider.SuffixID:
+		fmt.Println(green.Render("✓"), "agents' lists name each model by its id", muted.Render("· a model you named as you wrote it"))
 	default:
 		fmt.Println(green.Render("✓"), "agents' lists name each model with its provider again")
 	}
@@ -785,7 +792,7 @@ func agentSuffix(a *agent.Agent, args []string) error {
 	if len(args) == 0 {
 		mode := provider.SuffixModeFor(id)
 		if provider.AgentSuffix(id) == "" {
-			fmt.Println("every", muted.Render(fmt.Sprintf("· %s follows every agent's (%s) · magpie model suffix %s on|own|off", id, mode, id)))
+			fmt.Println("every", muted.Render(fmt.Sprintf("· %s follows every agent's (%s) · magpie model suffix %s on|own|off|id", id, mode, id)))
 		} else {
 			fmt.Println(mode, muted.Render(fmt.Sprintf("· %s's own · magpie model suffix %s every", id, id)))
 		}
@@ -800,8 +807,10 @@ func agentSuffix(a *agent.Agent, args []string) error {
 		mode = provider.SuffixOwn
 	case "off", "no", "false":
 		mode = provider.SuffixOff
+	case "id", "ids":
+		mode = provider.SuffixID
 	default:
-		return fmt.Errorf("magpie model suffix %s on|own|off|every, not %q", id, args[0])
+		return fmt.Errorf("magpie model suffix %s on|own|off|id|every, not %q", id, args[0])
 	}
 	if err := provider.SetAgentSuffix(id, mode); err != nil {
 		return err
