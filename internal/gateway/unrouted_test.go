@@ -256,6 +256,60 @@ func TestUnroutedSlowBodyNotCutOff(t *testing.T) {
 	}
 }
 
+// #8668: a request shown on the Routing page before its model was read
+// (its body still arriving past unroutedShow) is given the model once it
+// is read, not left a row with none for as long as it waits.
+func TestUnroutedShownBeforeItsModelNamesIt(t *testing.T) {
+	unroutedLimits(t, 20*time.Millisecond, time.Hour)
+	unknownLimit(t, time.Hour)
+	s, _ := slowEyed(t, 0)
+	heldSight(t, s)
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { pw.Close() })
+	got := posted(srv, pr)
+	half := len(pastedImage) / 2
+	if _, err := pw.Write([]byte(pastedImage[:half])); err != nil {
+		t.Fatal(err)
+	}
+	shown := func() []Route {
+		var out []Route
+		for _, r := range s.Trace(context.Background(), 0, 0).Routes {
+			if r.Provider == "magpie" && !r.Done {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(shown()) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a request whose body was still arriving was never shown")
+		}
+	}
+	if r := shown()[0]; r.Model != "" {
+		t.Fatalf("shown with a model before its body was in: %+v", r)
+	}
+	if _, err := pw.Write([]byte(pastedImage[half:])); err != nil {
+		t.Fatal(err)
+	}
+	pw.Close()
+	// held now by the image's description, so still shown, not routed
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if len(routesOf(s, "probe/text")) > 0 {
+			break
+		}
+		select {
+		case r := <-got:
+			t.Fatalf("answered %d %q %v while the image was described", r.code, r.body, r.err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the shown route never named the model it asked for: %+v", shown())
+		}
+	}
+}
+
 // gatedMasker is masking that waits for the local model until gate is
 // closed, then sends the body as it came.
 type gatedMasker struct {

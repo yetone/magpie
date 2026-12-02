@@ -295,10 +295,24 @@ func unroutedOf(ctx context.Context) *unroutedHold {
 }
 
 // noteAsked tells ctx's watch the model its request asked for, for the
-// route that shows it.
+// route that shows it. A route shown before the model was read (a body
+// still arriving past unroutedShow) is given it now, or its Routing row
+// would name no model for as long as it waits, and after it is stopped
+// (#8668).
 func noteAsked(ctx context.Context, model string) {
-	if u := unroutedOf(ctx); u != nil {
-		u.asked.Store(model)
+	u := unroutedOf(ctx)
+	if u == nil {
+		return
+	}
+	u.asked.Store(model)
+	u.f.mu.Lock()
+	defer u.f.mu.Unlock()
+	if u.shown != nil {
+		u.s.trace.update(u.shown, func(r *Route) {
+			if r.Model == "" {
+				r.Model = model
+			}
+		})
 	}
 }
 
