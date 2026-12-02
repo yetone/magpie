@@ -141,6 +141,14 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           const near = (px, h, d) => rgb(h).every((v, i) => Math.abs(px[i] - v) <= d);
           const bodyPx = await pixel(page, ".cc-front canvas", 500, 20);
           assert.ok(near(bodyPx, K.body, 40) && bodyPx[3] === 255, `the body isn't ${tier} metal (${K.body}): ${bodyPx}`);
+          // black gold's rim is black, as its anodizing goes round the edge:
+          // the bevel's hairline catches white light, not gold
+          if (tier === "black") {
+            for (const x of [300, 500, 700]) {
+              const rim = await pixel(page, ".cc-front canvas", x, 1.5);
+              assert.ok(rim[0] - rim[2] <= 2, `the black card's rim is gold at ${x}: ${rim}`);
+            }
+          }
           // the foil's rainbow is the seal's, a hologram's; everywhere else
           // it is mostly the metal's own light, the spectrum only showing
           // through: past the seal, no point of it has green or blue over
@@ -212,7 +220,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
             const tick = () => {
               const m = new DOMMatrix(getComputedStyle(q(".cc-flip")).transform);
               const v = (s, k) => +q(s).style.getPropertyValue(k);
-              f.push({ m11: m.m11, lift: m.m43, past: q(".cc-card").classList.contains("cc-past"), dimBack: v(".cc-back", "--dim"), glareFront: v(".cc-front", "--glare"), sx: v(".cc-ground", "--sx") });
+              f.push({ m11: m.m11, lift: m.m43, past: q(".cc-card").classList.contains("cc-past"), dimBack: v(".cc-back", "--dim"), glareFront: v(".cc-front", "--glare"), sx: v(".cc-ground", "--sx"), edge: q(".cc-flip").style.getPropertyValue("--edge") });
               // until a while after the turn has ended, however long a busy
               // machine takes over it
               const now = performance.now();
@@ -250,6 +258,11 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           assert.ok(Math.max(...fr.map((f) => f.glareFront)) > 0.15, "no glare crosses the front");
           assert.ok(Math.min(...fr.map((f) => f.sx)) < 0.5, "the shadow doesn't narrow");
           assert.ok(Math.max(...fr.map((f) => f.lift)) > 10, "the card doesn't lift to turn");
+          // and its thickness, seen as it turns, is black too
+          if (tier === "black") {
+            const sides = fr.map((f) => (f.edge.match(/\d+/g) || []).map(Number)).filter((c) => c.length === 3);
+            assert.ok(sides.length && sides.every((c) => Math.max(...c) <= 70 && Math.max(...c) - Math.min(...c) <= 6), `the black card's edge isn't black: ${[...new Set(fr.map((f) => f.edge))].slice(0, 4)}`);
+          }
           if (shots) await page.screenshot({ path: `${shots}/${ename}-${width}-${lang}-${who.id}-back.png` });
           seen = await side();
           assert.equal(seen, "back", `turned over, the screen shows the ${seen}`);

@@ -396,7 +396,9 @@
   };
   const FINISH = {
     black: {
-      body: "#0b0b0c", brush: [0.6, 2.4], vignette: 0.44, bevel: "rgba(217,190,136,0.18)",
+      // black all round, edges too, as anodized metal is: its bevel catches
+      // only a little white light, never the gold of its lettering
+      body: "#0b0b0c", brush: [0.6, 2.4], vignette: 0.44, bevel: "rgba(255,255,255,0.05)",
       ring: (major) => `rgba(217,190,136,${major ? 0.03 : 0.011})`,
       ink: "#d9c08c", dim: "#9a8660", role: "#b5a074", label: "#7d6c4c", value: "#c7b083",
       no: ["#8d7a55", "#e4cd9a"], text: "#dccdab", foot: "#9a8660", micro: "#2c261c",
@@ -760,9 +762,10 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     // the edge that shows is the one turned toward the screen
     const e = Math.sin(b) > 0 ? [-Math.cos(b), 0, Math.sin(b)] : [Math.cos(b), 0, -Math.sin(b)];
     const k = Math.max(0, e[0] * L[0] + e[2] * L[2]);
-    // the edge in the card's metal: black gold's dark gold, platinum's
-    // and gold's bright
-    const [v0, dv, tone] = { black: [34, 130, [1, 0.8, 0.52]], plat: [120, 115, [1, 1, 1.02]], gold: [110, 120, [1, 0.84, 0.55]] }[A.tier];
+    // the edge in the card's metal: black gold's black, the anodizing
+    // going round it (only a little light, and no gold); platinum's and
+    // gold's bright
+    const [v0, dv, tone] = { black: [14, 44, [1, 1, 1.04]], plat: [120, 115, [1, 1, 1.02]], gold: [110, 120, [1, 0.84, 0.55]] }[A.tier];
     const v = v0 + k * dv;
     flip.style.setProperty("--edge", `rgb(${tone.map((t) => Math.round(Math.min(255, v * t))).join(", ")})`);
     card.classList.toggle("cc-past", Math.cos(b) < 0);
