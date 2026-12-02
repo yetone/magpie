@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -52,11 +53,14 @@ func send(t *testing.T, w io.Writer, v any) {
 	}
 }
 
-// until reads lines until one passes ok, failing after 10s or when the
-// helper says it is done first.
+// The wait covers starting another test binary and its tool server, which
+// passed the old 10s limit in a loaded full suite (#8489). It returns as soon
+// as the line arrives; the cap only turns a real hang into a failure.
+const outputWait = 2 * time.Minute
+
 func until(t *testing.T, lines <-chan out, what string, ok func(out) bool) out {
 	t.Helper()
-	end := time.After(10 * time.Second)
+	end := time.After(outputWait)
 	for {
 		select {
 		case o, open := <-lines:
@@ -67,13 +71,36 @@ func until(t *testing.T, lines <-chan out, what string, ok func(out) bool) out {
 				return o
 			}
 		case <-end:
-			t.Fatalf("%s: not in 10s", what)
+			t.Fatalf("%s: not in %s", what, outputWait)
 		}
 	}
 }
 
 func shows(s string) func(out) bool {
 	return func(o out) bool { return o.Screen != nil && strings.Contains(*o.Screen, s) }
+}
+
+// The tools listing starts another test binary and its tool server. A loaded
+// full suite passed the old 10s limit before the agent's screen arrived
+// (#8489). The fake clock makes that delay real to the wait without slowing
+// the test.
+func TestUntilTakesLateAgentScreen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// On the old 10s timeout the fatal exit runs this before the bubble
+		// ends, so the 10.25s sender can finish and the assertion is the only
+		// failure.
+		defer time.Sleep(time.Second)
+		lines := make(chan out, 1)
+		go func() {
+			time.Sleep(10*time.Second + 250*time.Millisecond)
+			screen := "ready with 1 tools"
+			lines <- out{Screen: &screen}
+		}()
+		got := until(t, lines, "the agent's tools", shows("ready with 1 tools"))
+		if !shows("ready with 1 tools")(got) {
+			t.Fatalf("got %+v", got)
+		}
+	})
 }
 
 // A program started is told on, what it draws comes as screens, what is
