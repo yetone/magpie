@@ -562,7 +562,15 @@ var proxyDown = lazyre.New(`proxyconnect |socks connect `)
 // is dead, and the vendor never read a request it could answer. netproxy's
 // recordError reads the same words from an error to speak HTTP/1.1 to the
 // host after one.
-var recordWords = lazyre.New(`bad record MAC|received record with version|oversized record received`)
+//
+// A plugin's fetch says the same in Bun's words: from Bun 1.4.4 any TLS
+// error on a connection, a record mangled mid-reply as much as a server
+// that doesn't speak TLS, is "EPROTO: The TLS handshake failed. Does the
+// server speak TLS on this port?", where 1.4.3 said ECONNRESET. A Devin
+// reply broken off so (buaoye on Discord) rested the account as its own
+// failure. Node says EPROTO for a TLS record error too; Go never does, so
+// recordError needs no such word.
+var recordWords = lazyre.New(`bad record MAC|received record with version|oversized record received|\bEPROTO\b`)
 
 // wordsOf is catalog.Words: an error body as its words are matched, with
 // the strings of a JSON body that escapes what isn't ASCII decoded (#1669).

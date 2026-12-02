@@ -336,6 +336,11 @@ func TestWorkBuddyCheckinPluginResetRetriesSoon(t *testing.T) {
 		t.Fatalf("a minute on: %+v", rs)
 	}
 
+	// Bun 1.4.4's words for a TLS stream mangled under the fetch, which
+	// 1.4.3 said as the ECONNRESET above
+	if r := wbCheckinFailed(errors.New("EPROTO: The TLS handshake failed. Does the server speak TLS on this port?")); !r.Offline {
+		t.Errorf("Bun's EPROTO read as answered")
+	}
 	for _, msg := range []string{"plugin fetch: HTTP 500", "WorkBuddy refused: code 11140", "Unable to parse the reply"} {
 		if r := wbCheckinFailed(errors.New(msg)); r.Offline {
 			t.Errorf("%q read as never answered", msg)
