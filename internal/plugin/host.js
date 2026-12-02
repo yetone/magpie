@@ -2322,6 +2322,9 @@ async function info(id, key, strict, limit, quiet, signal) {
       ...(typeof m.decides === "boolean" ? { decides: m.decides } : was?.decides !== undefined ? { decides: was.decides } : {}),
       // and one that searches the web by itself, asked in plain words
       ...(typeof m.searches === "boolean" ? { searches: m.searches } : was?.searches !== undefined ? { searches: was.searches } : {}),
+      // and one its upstream runs a web search tool for, offered on its
+      // Anthropic or Responses API (#1836)
+      ...(typeof m.searchTool === "boolean" ? { searchTool: m.searchTool } : was?.searchTool !== undefined ? { searchTool: was.searchTool } : {}),
       // and its own few words (tagOf), as the models hook's are
       ...(typeof m.tag === "string" ? { tag: m.tag } : was?.tag !== undefined ? { tag: was.tag } : {}),
       // and the other APIs its vendor serves it on, by their AI SDK packages
@@ -2868,6 +2871,11 @@ function rowOf(id, a, keys, stored, p, own) {
         // a model that searches the web by itself, asked in plain
         // words, which magpie may search with for other models
         searches: m.searches === true,
+        // a model its upstream runs the web search tool a client offers
+        // for, on its Anthropic or Responses API, where the provider's
+        // other models don't (Command Code's, #1836): searches below
+        // the provider, model by model
+        searchTool: m.searchTool === true,
         // its own few words, drawn by its load badge ("" for none)
         tag: tagOf(m.tag),
         // the other APIs its vendor serves it on besides npm's, by their AI

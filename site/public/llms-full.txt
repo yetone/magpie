@@ -11528,6 +11528,8 @@ When the provider’s `api` is the API of a vendor magpie has a preset for (`htt
 
 When your plugin sits in front of Anthropic’s or OpenAI’s own API, which runs the hosted web search tool itself, set `searches: true` on the provider in the `config` hook. A client’s web search (Claude Code’s WebSearch, Codex’s `web_search`) then reaches your `fetch` as it was sent, on the provider’s Anthropic or Responses models, rather than going through magpie’s own search. Its Chat models are unaffected. magpie doesn’t search with it for other models by itself, but it can be named as the searcher in Settings.
 
+When only some of your provider’s models run the web search tool, mark those models instead: `searchTool: true` on the model, in the `config` hook or on the `models` hook’s list. A client’s web search to a marked model reaches your `fetch` as it was sent on the model’s Anthropic or Responses API (its `npm` or `also`); the other models, and chat completions, keep magpie’s search. magpie can also search with a marked model for other models.
+
 ### A decision API (System One)
 
 A plugin can serve TypeSafe’s System One API for its provider, so its models can be a [routing group’s classifier](https://usemagpie.ai/docs/intent). Set `decide: true` on the provider in the `config` hook, and `decides: true` on each model that answers questions rather than a conversation, in the `config` hook or on the `models` hook’s list. magpie then posts each question as `POST {baseURL}/systemone` through your loader’s `fetch`, with the account’s sign-in, as it sends any other request. The body is `{"model", "questions", "state"}`; answer `{"model", "answers": {"<question>": {"choice", "score", "confidence"}}}`.

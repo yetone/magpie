@@ -209,6 +209,12 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // $FAKE_SEARCHES: the provider's upstream searches by itself (#2027),
     // as a plugin in front of Claude's API says
     if (process.env.FAKE_SEARCHES) cfg.provider[ID].searches = true
+    // $FAKE_SEARCH_TOOL: the models (by id, comma-separated) whose upstream
+    // runs the web search tool, the rest not, as Command Code's plan marks
+    // its searching models (#1836)
+    for (const id of (process.env.FAKE_SEARCH_TOOL || "").split(",").filter(Boolean)) {
+      if (cfg.provider[ID].models[id]) cfg.provider[ID].models[id].searchTool = true
+    }
     // $FAKE_DEFERRED: the provider's upstream takes Claude Code's deferred
     // tools in place, as Anthropic's API does (#7350)
     if (process.env.FAKE_DEFERRED) cfg.provider[ID].deferredTools = true
