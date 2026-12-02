@@ -561,6 +561,12 @@ func (t codexSocket) turn(req *http.Request, k *codexKept, msg []byte, shape *co
 		trace.WroteRequest(httptrace.WroteRequestInfo{})
 	}
 	header := k.header.Clone()
+	if reused {
+		// the handshake's cookies were kept from its first turn; said
+		// again on a later one they would put back what a reply since
+		// changed (codex_cookies.go)
+		header.Del("Set-Cookie")
+	}
 	body := &codexSocketBody{ctx: req.Context(), k: k, shape: shape}
 	for i := range codexSocketPrelude {
 		frame, err := body.frame()
