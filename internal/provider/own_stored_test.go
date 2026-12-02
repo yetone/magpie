@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
@@ -42,6 +43,14 @@ func TestOwnProvidersParsedOncePerFile(t *testing.T) {
 	if err := Save(Provider{ID: "two", Name: "Two", Chat: "https://two.example/v1", Key: "k", Models: []string{"b"}}); err != nil {
 		t.Fatal(err)
 	}
+	synctest.Test(t, testOwnProvidersSeeAnotherProcessWrite)
+}
+
+func testOwnProvidersSeeAnotherProcessWrite(t *testing.T) {
+	now := time.Now()
+	if err := os.Chtimes(Path(), now, now); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := findIn(allProviders(), "two"); err != nil {
 		t.Fatal("a provider saved is missing from the next build")
 	}
@@ -52,7 +61,10 @@ func TestOwnProvidersParsedOncePerFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fi, _ := os.Stat(Path())
+	fi, err := os.Stat(Path())
+	if err != nil {
+		t.Fatal(err)
+	}
 	nb := []byte(string(b)) // "Two" → "Twx"
 	for k := 0; k < len(nb)-2; k++ {
 		if string(nb[k:k+3]) == "Two" {
@@ -63,7 +75,9 @@ func TestOwnProvidersParsedOncePerFile(t *testing.T) {
 	if err := os.WriteFile(Path(), nb, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Chtimes(Path(), time.Now(), fi.ModTime())
+	if err := os.Chtimes(Path(), time.Now(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
 	if p, _ := findIn(allProviders(), "two"); p.Name != "Twx" {
 		t.Fatalf("another process's write unseen: %q", p.Name)
 	}
