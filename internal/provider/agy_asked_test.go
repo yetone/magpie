@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -157,6 +158,92 @@ func TestAgyUsageReadWhenAsked(t *testing.T) {
 	if len(subs) != 1 || !strings.Contains(subs[0].Error+subs[0].ReadError, "older than "+agyPrintOnlyMin) {
 		t.Fatalf("a refresh with an old agy-cli: %+v", subs)
 	}
+}
+
+// The reading a refresh of agy-cli's card makes is kept as of that
+// refresh, and the card and the account rows say so: its time, in any
+// zone the machine keeps (run with TZ=UTC, TZ=Asia/Shanghai and
+// TZ=Pacific/Kiritimati), is the refresh's, and it is marked as the
+// reading the user asked for (readWhenAsked), so the app doesn't say it
+// wasn't refreshed this time. Zhenbao TONG on Discord (UTC+8) refreshed
+// at 12:55 and read 「截至 2026/12/1 20:55:24，本次未主动刷新」: the time
+// was 12:55 in US Pacific, the zone the page shows times in there, and
+// the words said no refresh had been made. A refresh since that reads
+// nothing keeps the reading, marked the same, and says why.
+func TestAgyKeptReadingIsAsOfItsRefresh(t *testing.T) {
+	ctx, on, _, reads := agyAskedWorld(t)
+	card := PluginID(agyCLIID)
+	before := time.Now()
+	RefreshUsage(ctx, card, "")
+	after := time.Now()
+	if got := reads(); len(got) != 1 {
+		t.Fatalf("the refresh read %q", got)
+	}
+	// what the app is sent of q: its time, and whether it is the reading
+	// the user asked for
+	sent := func(what string, q any) {
+		t.Helper()
+		b, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m struct {
+			AsOf          *time.Time `json:"asOf"`
+			ReadWhenAsked bool       `json:"readWhenAsked"`
+		}
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.AsOf == nil || m.AsOf.Before(before.Truncate(time.Millisecond)) || m.AsOf.After(after) {
+			t.Errorf("%s (%s): as of %v, want the refresh's time, %s to %s", what, time.Local, m.AsOf, before.Format(time.RFC3339Nano), after.Format(time.RFC3339Nano))
+		}
+		if !m.ReadWhenAsked {
+			t.Errorf("%s: %s, not marked as the reading the user asked for: the app says it wasn't refreshed this time", what, b)
+		}
+	}
+	for _, restart := range []bool{false, true} {
+		if restart { // nothing in memory: the reading kept in quotas.json
+			lastQuotas.Lock()
+			lastQuotas.m, lastQuotas.loaded = nil, false
+			lastQuotas.Unlock()
+			loginUsageCache.Lock()
+			loginUsageCache.m, loginUsageCache.pending = nil, nil
+			loginUsageCache.Unlock()
+			subscriptionUsageCache.Lock()
+			subscriptionUsageCache.data = nil
+			subscriptionUsageCache.Unlock()
+		}
+		q, ok := LoginUsageShown(ctx, agyCLIID)[on]
+		if !ok || q.Plan != "Antigravity Pro" {
+			t.Fatalf("the row of the account agy is on: %+v, %v", q, ok)
+		}
+		sent(fmt.Sprintf("the account row (restart %v)", restart), q)
+		var shown []SubscriptionQuota
+		for _, q := range fetchSubscriptionUsage(ctx) {
+			if q.Provider == card && strings.EqualFold(q.User, on) {
+				shown = append(shown, q)
+			}
+		}
+		if len(shown) != 1 {
+			t.Fatalf("agy-cli's card: %+v", shown)
+		}
+		sent(fmt.Sprintf("the card (restart %v)", restart), shown[0])
+		if r := quotaReport(shown, nil, nil, time.Now()); len(r) == 1 {
+			sent(fmt.Sprintf("the card's report (restart %v)", restart), r[0])
+		} else {
+			t.Fatalf("the card's report: %+v", r)
+		}
+	}
+	if got := reads(); len(got) != 1 {
+		t.Fatalf("showing the kept reading read again: %q", got)
+	}
+
+	agyPluginVersion = func(plugin.Provider) string { return "0.1.185" }
+	subs, _, _ := refreshCards(oneCardAsked(ctx), card, "")
+	if len(subs) != 1 || !strings.Contains(subs[0].ReadError, "older than "+agyPrintOnlyMin) {
+		t.Fatalf("a refresh with an old agy-cli: %+v", subs)
+	}
+	sent("a refresh that read nothing", subs[0])
 }
 
 // Nothing reads agy's usage on its own: the account rows, the Usage

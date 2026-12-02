@@ -17932,10 +17932,14 @@ function panelBalances(bals) {
 
 // asOfText dates a cached allowance and distinguishes a deliberate skip
 // from a failed read (such as the vendor rate limiting its usage endpoint).
+// A reading kept until the user asks again (q.readWhenAsked, agy-cli's) is
+// as of that refresh, neither put off nor failed: it says when alone, and
+// why a refresh since read nothing.
 function asOfText(q, short = false) {
+  const said = q.readWhenAsked || !q.readDeferred;
   const text = short ? t("As of {when}", { when: stamp(q.asOf) })
-    : t(q.readDeferred ? "As of {when} — not refreshed this time" : "As of {when} — couldn't be read just now", { when: new Date(q.asOf).toLocaleString(intlLang()) })
-      + (!q.readDeferred && q.readError ? " · " + (agyReason(q.readError) || q.readError) : "");
+    : t(q.readWhenAsked ? "As of {when}" : q.readDeferred ? "As of {when} — not refreshed this time" : "As of {when} — couldn't be read just now", { when: new Date(q.asOf).toLocaleString(intlLang()) })
+      + (said && q.readError ? " · " + (agyReason(q.readError) || q.readError) : "");
   return q.windows?.some((w) => w.resetsAt && new Date(w.resetsAt).getTime() <= Date.now())
     ? text + " · " + t("A cached window has expired; current allowance is unknown") : text;
 }

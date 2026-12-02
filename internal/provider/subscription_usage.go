@@ -255,6 +255,12 @@ type SubscriptionQuota struct {
 	// ReadDeferred distinguishes a reading deliberately not requested from
 	// a request that failed. AsOf and ReadAt still date the cached values.
 	ReadDeferred bool `json:"readDeferred,omitempty"`
+	// ReadWhenAsked says the reading AsOf is the one the user last asked
+	// for, kept until the next (agy-cli's, keptAgyUsage): its time is that
+	// refresh's, and nothing was put off, so the app doesn't say the
+	// reading wasn't refreshed this time (Zhenbao TONG on Discord: right
+	// after a refresh it said 本次未主动刷新).
+	ReadWhenAsked bool `json:"readWhenAsked,omitempty"`
 	// ReadError is why the reading AsOf stands in for failed, so a
 	// stand-in that has lasted days says why (tmr11235 on X: agy-cli's
 	// quota "as of" four days back, with no reason given).

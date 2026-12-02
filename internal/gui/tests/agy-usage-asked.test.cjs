@@ -6,8 +6,11 @@
 // says only the account agy is on is read. Opening the editor reads
 // nothing: login/usage answers what was kept. The refresh asks
 // usage/quotas/refresh for that account alone, and the reading kept after
-// it shows with its time. In every language, at a narrow width too, in
-// Chromium and WebKit.
+// it shows with its time. That reading is the one the refresh made
+// (readWhenAsked): it says when, and not that it wasn't refreshed this
+// time (Zhenbao TONG on Discord: 「截至 …，本次未主动刷新」 right after a
+// refresh). In every language, at a narrow width too, in Chromium and
+// WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -50,7 +53,8 @@ function server(lang, seen) {
       seen.usage.push(url.searchParams.get("agent"));
       if (!seen.refreshes.length) return json({ [ON]: { error: notAsked }, [OTHER]: notOn });
       const resetsAt = new Date(Date.now() + 72 * 3600e3).toISOString();
-      return json({ [ON]: { plan: "Antigravity Pro", asOf: seen.readAt, readDeferred: true, windows: [{ name: "7 days", used: 40, resetsAt }] }, [OTHER]: notOn });
+      // what provider.keptAgyUsage answers once the refresh's reading is kept
+      return json({ [ON]: { plan: "Antigravity Pro", asOf: seen.readAt, readDeferred: true, readWhenAsked: true, windows: [{ name: "7 days", used: 40, resetsAt }] }, [OTHER]: notOn });
     }
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -94,7 +98,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await on.locator(".quota-refresh").click();
         await on.locator(".aq .aq-w .aq-track").first().waitFor();
         assert.deepEqual(seen.refreshes, [`agy-cli|${ON}`]);
-        assert.ok(await on.locator(".aq.stale .aq-asof").count(), "the reading says when it was made");
+        const asOf = (await on.locator(".aq.stale .aq-asof").textContent()).trim();
+        const when = await page.evaluate((at) => t("As of {when}", { when: new Date(at).toLocaleString(intlLang()) }), seen.readAt);
+        assert.equal(asOf, when, "the reading says when the refresh made it, and nothing else");
+        // a refresh since that read nothing keeps the reading and says why
+        const why = "agy-cli's plugin is older than 0.1.186, which reads agy's usage with agy -p /usage alone: update it under Plugins";
+        assert.equal(await page.evaluate(([at, why]) => asOfText({ asOf: at, readDeferred: true, readWhenAsked: true, readError: why }), [seen.readAt, why]), when + " · " + why);
         assert.equal(await on.locator(".aq-none", { hasText: want.asked }).count(), 0);
         assert.equal((await other.locator(".aq .aq-none").textContent()).trim(), want.notOn);
         assert.deepEqual(errors, []);

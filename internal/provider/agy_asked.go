@@ -149,7 +149,7 @@ func agyCardFetches(ctx context.Context, via func(string) context.Context, hidde
 func agyAskedCard(ctx context.Context, pp plugin.Provider, ls []Login, user string) (SubscriptionQuota, string) {
 	on, why := agyOnAmong(ls)
 	refused := func(l Login, err string) (SubscriptionQuota, string) {
-		q := keepLast(cutShort(l, errAgyNotAsked), l.User)
+		q := keptAgyReading(l)
 		if q.AsOf == nil {
 			q.Error = err
 		} else {
@@ -187,12 +187,20 @@ func keptAgyUsage(ls []Login) map[string]SubscriptionQuota {
 	on, _ := agyOnAmong(ls)
 	out := map[string]SubscriptionQuota{}
 	for _, l := range ls {
-		q := keepLast(cutShort(l, errAgyNotAsked), l.User)
+		q := keptAgyReading(l)
 		if q.AsOf != nil || on.User != "" && strings.EqualFold(l.User, on.User) {
 			out[l.User] = q
 		}
 	}
 	return out
+}
+
+// keptAgyReading is the reading kept of l, as of the refresh that made
+// it: the last one the user asked for, not one put off this time.
+func keptAgyReading(l Login) SubscriptionQuota {
+	q := keepLast(cutShort(l, errAgyNotAsked), l.User)
+	q.ReadWhenAsked = q.AsOf != nil
+	return q
 }
 
 // isAgyCard is whether q is agy-cli's card: agy's usage, read only when
