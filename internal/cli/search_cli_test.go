@@ -86,6 +86,40 @@ func TestSearchCLIYouWithoutKey(t *testing.T) {
 	}
 }
 
+// Ollama is named by both help pages and the empty list, and add and rm
+// take it through the same path as magpie's other keyed search APIs.
+func TestSearchCLIOllama(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for name, text := range map[string]string{"search help": searchUsage, "root help": usage} {
+		if !strings.Contains(strings.ToLower(text), "ollama") {
+			t.Errorf("%s doesn't name Ollama", name)
+		}
+	}
+	out, err := stdoutOf(t, func() error { return searchCmd(nil) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "ollama") {
+		t.Fatalf("the empty list doesn't name Ollama:\n%s", out)
+	}
+
+	if err := searchCmd([]string{"add", "ollama", "ollama-key"}); err != nil {
+		t.Fatal(err)
+	}
+	if as := provider.StoredSearchAPIs(); len(as) != 1 ||
+		!reflect.DeepEqual(as[0], provider.SearchAPI{Vendor: "ollama", Key: "ollama-key"}) {
+		t.Fatalf("after add %+v", as)
+	}
+	if err := searchCmd([]string{"rm", "ollama"}); err != nil {
+		t.Fatal(err)
+	}
+	if as := provider.StoredSearchAPIs(); len(as) != 0 {
+		t.Fatalf("after rm %+v", as)
+	}
+}
+
 // magpie search off keeps an API, key and all, out of every search, on
 // puts it back, and move puts it at another place in the order (#2286).
 func TestSearchCLIOffAndMove(t *testing.T) {

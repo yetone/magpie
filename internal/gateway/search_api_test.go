@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -699,6 +700,67 @@ func TestJinaSearchAPI(t *testing.T) {
 	}
 	if v, ok := provider.SearchVendorOf("jina"); !ok || v.Name != "Jina" || v.Base != "https://s.jina.ai" || v.KeyOptional ||
 		v.KeysURL != "https://jina.ai/api-dashboard/key-manager" {
+		t.Errorf("vendor %+v", v)
+	}
+}
+
+// TestOllamaSearchAPI: Ollama's web search is asked at its documented
+// endpoint with the user's count capped to its maximum of 10, and a larger
+// reply is cut to the count the search asked for.
+func TestOllamaSearchAPI(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var mu sync.Mutex
+	var bodies []struct {
+		Query      string `json:"query"`
+		MaxResults int    `json:"max_results"`
+	}
+	var requests []string
+	f := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Query      string `json:"query"`
+			MaxResults int    `json:"max_results"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		bodies = append(bodies, body)
+		requests = append(requests, r.Method+" "+r.URL.Path+" "+r.Header.Get("Content-Type")+" "+r.Header.Get("Authorization"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"results":[
+			{"title":"Go downloads","url":"https://go.dev/dl/","content":"Go 1.27.1 is out."},
+			{"title":"Go release history","url":"https://go.dev/doc/devel/release","content":"Every Go release is listed here."},
+			{"title":"Go blog","url":"https://go.dev/blog/","content":"News from the Go project."},
+			{"title":"Go source","url":"https://go.dev/src/","content":"Browse the Go source."}
+		]}`)
+	}))
+	t.Cleanup(f.Close)
+
+	s := New()
+	a := provider.SearchAPI{Vendor: "ollama", Key: "ollama-k", URL: f.URL}
+	pages, err := s.askSearchAPI(withSearchCount(context.Background(), 3), a, "latest go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pages) != 3 || pages[0].Title != "Go downloads" || pages[0].URL != "https://go.dev/dl/" ||
+		pages[0].Text != "Go 1.27.1 is out." || pages[2].URL != "https://go.dev/blog/" {
+		t.Fatalf("pages %+v", pages)
+	}
+	if _, err := s.askSearchAPI(withSearchCount(context.Background(), 12), a, "all go"); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requests) != 2 || requests[0] != "POST /api/web_search application/json Bearer ollama-k" ||
+		requests[1] != requests[0] {
+		t.Fatalf("requests %q", requests)
+	}
+	if bodies[0].Query != "latest go" || bodies[0].MaxResults != 3 ||
+		bodies[1].Query != "all go" || bodies[1].MaxResults != 10 {
+		t.Fatalf("bodies %+v", bodies)
+	}
+	if v, ok := provider.SearchVendorOf("ollama"); !ok || v.Base != "https://ollama.com" ||
+		v.KeysURL != "https://ollama.com/settings/keys" || !slices.Equal(v.Paths, []string{"/api/web_search"}) {
 		t.Errorf("vendor %+v", v)
 	}
 }
