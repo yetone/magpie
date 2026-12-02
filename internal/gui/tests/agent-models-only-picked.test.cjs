@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { saved, currentState, redrawn } = require("./agent-models-waits.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -107,20 +108,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await pop.waitFor();
         };
         const close = async () => {
+          const before = await currentState(page);
           await page.keyboard.press("Escape");
           await pop.waitFor({ state: "detached" });
           // the state is read again once the writes are in
-          await page.waitForTimeout(200);
+          await redrawn(page, before);
         };
         const sw = pop.locator(".am-only .lib-switch");
         const ticked = async (name) => (await pop.locator(".am-mr", { hasText: name }).first().getAttribute("aria-checked")) === "true";
-        const settle = () => page.waitForTimeout(150);
+        const settle = () => saved(page);
 
         await open();
         // the foot: the switch and its words, off, on the screen whole beside
         // Hide all · Show all
         const only = pop.locator(".am-only");
-        assert.equal(await only.innerText(), w.only);
+        assert.equal((await only.innerText()).trim(), w.only);
         assert.equal(await sw.getAttribute("aria-checked"), "false");
         assert.equal(await sw.getAttribute("role"), "switch");
         const pb = await pop.boundingBox(), ob = await only.boundingBox(), rb = await pop.locator(".am-foot .am-hide").boundingBox();
@@ -145,7 +147,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(!(await ticked("Relay m2")) && (await ticked("Relay m1")));
         // under it, its own row, off, its words whole inside the box
         assert(await join.isVisible());
-        assert.equal(await join.innerText(), w.join);
+        assert.equal((await join.innerText()).trim(), w.join);
         assert.equal(await joinSw.getAttribute("aria-checked"), "false");
         const jb = await join.boundingBox(), nb = await pop.boundingBox(), fb = await pop.locator(".am-foot .am-hide").boundingBox(), js = await join.locator("span").evaluate((e) => e.scrollWidth <= e.clientWidth);
         assert(jb.y >= fb.y + fb.height - 1 && jb.x >= nb.x && jb.x + jb.width <= nb.x + nb.width, `join ${JSON.stringify(jb)} under ${JSON.stringify(fb)} in ${JSON.stringify(nb)}`);

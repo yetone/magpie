@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { saved, currentState, redrawn } = require("./agent-models-waits.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -25,7 +26,7 @@ const list = [
 ];
 
 function fixture(lang) {
-  let ownHidden = false, late = 0;
+  let ownHidden = false, stateGate = Promise.resolve(), releaseState = () => {};
   const posts = [];
   const count = { shown: list.length, listed: list.length, by: [{ name: "Routing groups", icons: ["codex-color"], n: 1 }, { name: "Codex", icon: "codex-color", n: 3 }] };
   // the server's agent.Picks: the agent's own left out, but served ones
@@ -46,7 +47,7 @@ function fixture(lang) {
     if (url.pathname === "/api/state") {
       // the state read after a switch comes late, so what the picker
       // offers before it is the page's own doing
-      if (Date.now() < late) await new Promise((r) => setTimeout(r, late - Date.now()));
+      await stateGate;
       return json(state());
     }
     const m = url.pathname.match(/^\/api\/agent-models\/(\w+)$/);
@@ -56,7 +57,7 @@ function fixture(lang) {
         posts.push({ id: m[1], ...body });
         if (body.ownHidden !== undefined) {
           ownHidden = body.ownHidden;
-          late = Date.now() + 1500;
+          stateGate = new Promise((resolve) => { releaseState = resolve; });
           return json({ ownHidden });
         }
         return json({ models: list, count });
@@ -70,7 +71,7 @@ function fixture(lang) {
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
     await route.fulfill({ body: await fs.readFile(file), contentType });
   }
-  return { serve, posts };
+  return { serve, posts, releaseState: () => releaseState() };
 }
 
 const W = {
@@ -92,6 +93,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const fx = fixture(lang);
         await page.route("**/*", fx.serve);
         t.after(async () => {
+          fx.releaseState();
           if (process.env.ARTIFACT_DIR) {
             await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
             await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-own-served.png`) });
@@ -127,10 +129,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await entry.click();
         await pop.waitFor();
         const box = pop.locator(".am-own");
-        assert.equal(await box.innerText(), W[lang].show);
+        assert.equal((await box.innerText()).trim(), W[lang].show);
         await box.locator(".lib-switch").click();
-        await page.waitForTimeout(250);
+        await saved(page);
         assert.deepEqual(fx.posts.at(-1), { id: "codex", ownHidden: true });
+        const before = await currentState(page);
         await page.keyboard.press("Escape");
         await pop.waitFor({ state: "detached" });
 
@@ -139,7 +142,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(!at(rows, "gpt-oss-lone"), "Codex's own not served still offered");
         has(rows);
         // and in the state read again
-        await page.waitForTimeout(1800);
+        fx.releaseState();
+        await redrawn(page, before);
         rows = await picked();
         assert(!at(rows, "gpt-oss-lone"));
         has(rows);

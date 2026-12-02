@@ -8,6 +8,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { saved } = require("./agent-models-waits.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const IDS = ["m1", "m2", "m3"];
@@ -15,6 +16,7 @@ const IDS = ["m1", "m2", "m3"];
 function fixture(lang) {
   const list = IDS.map((m, i) => ({ id: "relay/" + m, name: m.toUpperCase(), group: "Relay", icon: "generic", inUse: i === 0 }));
   const posts = [];
+  const nextState = Promise.withResolvers();
   let states = 0;
   const count = () => ({ shown: list.filter((m) => !m.hidden).length, listed: list.length, by: [{ name: "Relay", icon: "generic", n: list.filter((m) => !m.hidden).length }] });
   const state = () => ({
@@ -34,7 +36,7 @@ function fixture(lang) {
     if (url.pathname === "/api/state") {
       // the state after the list closes is slow to come: the picker opened
       // meanwhile has only what the row holds
-      if (states++ > 0) await new Promise((r) => setTimeout(r, 3000));
+      if (states++ > 0) await nextState.promise;
       return json(state()).catch(() => {});
     }
     if (url.pathname === "/api/agent-models/" + encodeURIComponent("claude@wsl:Ubuntu")) {
@@ -53,7 +55,7 @@ function fixture(lang) {
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
     await route.fulfill({ body: await fs.readFile(file), contentType });
   }
-  return { serve, posts };
+  return { serve, posts, releaseState: nextState.resolve };
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -67,7 +69,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.on("pageerror", (e) => errors.push(e.message));
       const fx = fixture(lang);
       await page.route("**/*", fx.serve);
-      t.after(() => browser.close());
+      t.after(() => { fx.releaseState(); return browser.close(); });
       await page.goto("http://magpie.test/");
       const row = page.locator('.row.agent[data-id="claude@wsl:Ubuntu"]');
       const picker = row.locator('.field[data-key="model"]').first();
@@ -85,7 +87,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await pop.waitFor();
       await pop.locator(".am-mr", { hasText: "M2" }).click();
       await pop.locator(".am-mr", { hasText: "M3" }).click();
-      await page.waitForTimeout(150);
+      await saved(page);
       assert.deepEqual(fx.posts.at(-1), ["relay/m2", "relay/m3"]);
 
       // the click on the picker closes the list and opens the picker

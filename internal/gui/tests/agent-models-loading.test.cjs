@@ -8,6 +8,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { watchOpens, opensDone } = require("./agent-models-waits.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const list = [
@@ -16,7 +17,7 @@ const list = [
   { id: "zai/glm-5.2", name: "GLM-5.2", group: "Z.ai", icon: "zai", context: 1e6 },
 ];
 
-async function serve(route) {
+async function serve(route, listGate) {
   const req = route.request();
   const url = new URL(req.url());
   const json = (data) => route.fulfill({ json: data });
@@ -31,7 +32,7 @@ async function serve(route) {
     profiles: [], settings: { lang: "en", theme: "light" },
   });
   if (url.pathname === "/api/agent-models/codex") {
-    await new Promise((r) => setTimeout(r, 400)); // a long list, slow to put together
+    await listGate;
     return json({ models: list });
   }
   if (url.pathname === "/api/groups") return json({ groups: [] });
@@ -50,9 +51,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     page.setDefaultNavigationTimeout(60000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.route("**/*", serve);
+    let gate;
+    await page.route("**/*", (route) => serve(route, gate?.promise));
     t.after(() => browser.close());
     await page.goto("http://magpie.test/");
+    await watchOpens(page);
     // the list opens from Pick in the connected row, opened
     await page.locator('.row.agent[data-id="codex"] .ag-link').click();
     // "elsewhere" is the page's lead line: the opened row holds Codex's own
@@ -64,25 +67,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const boxes = () => page.locator(".am-pop:not(.leaving)").count();
 
     // two clicks while it loads: open, then taken back — no box
+    gate = Promise.withResolvers();
     await entry.click();
     await entry.click();
-    await page.waitForTimeout(1000);
+    gate.resolve();
+    await opensDone(page);
     assert.equal(await boxes(), 0, "the second click takes it back");
 
     // three: one box, and it closes
+    gate = Promise.withResolvers();
     await entry.click();
     await entry.click();
     await entry.click();
-    await page.waitForTimeout(1000);
+    gate.resolve();
+    await opensDone(page);
     assert.equal(await boxes(), 1, "one box at most");
     await away();
-    await page.waitForTimeout(500);
+    await page.locator(".am-pop:not(.leaving)").waitFor({ state: "detached" });
     assert.equal(await boxes(), 0, "a click elsewhere closes it");
 
     // a click elsewhere while it loads: it doesn't come up
+    gate = Promise.withResolvers();
     await entry.click();
     await away();
-    await page.waitForTimeout(1000);
+    gate.resolve();
+    await opensDone(page);
     assert.equal(await boxes(), 0, "a click away while it loads takes it back");
 
     // the rows sit under their group: a model's icon in the group icon's column

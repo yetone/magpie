@@ -148,10 +148,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${where}-agent-models-left-list.png`) });
         // Open: the list closes and the provider's editor opens, in the
         // window itself, or from the panel in the window
+        const openedWindow = where === "panel" ? page.waitForResponse((response) => new URL(response.url()).pathname === "/api/window/main") : null;
         await onai.locator(".am-lo-d button").click();
         await page.waitForFunction(() => !document.querySelector(".am-pop:not(.leaving)"));
         if (where === "panel") {
-          for (let i = 0; i < 100 && !fx.posts.length; i++) await page.waitForTimeout(20);
+          await openedWindow;
           assert.deepEqual(fx.posts, ["/api/window/main?view=providers&edit=0-onaiproxy"]);
         } else {
           await page.waitForFunction(() => new URLSearchParams(location.search).get("edit") === "0-onaiproxy");
