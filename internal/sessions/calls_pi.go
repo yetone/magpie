@@ -113,12 +113,15 @@ type piCarry struct {
 	Cwd             string
 	Since           time.Time
 	Provider, Model string
+	// StepTimes: a Step Code file read since its calls take their time
+	// from step.usage_provenance (stepcodeTimed)
+	StepTimes bool
 }
 
 // piCallsBegin starts a session file read from its start.
 func piCallsBegin(st *callFile, f file) {
 	st.Session = strings.TrimPrefix(f.key, f.agent+":")
-	st.Pi = &piCarry{}
+	st.Pi = &piCarry{StepTimes: f.agent == "stepcode"}
 }
 
 // piCallsKept is whether st holds what reading on needs: a disk shard
@@ -128,6 +131,10 @@ func piCallsKept(st *callFile) bool { return st.Pi != nil }
 
 // readPiCallLine reads one line of a Pi or omp session file.
 func readPiCallLine(st *callFile, b []byte) {
+	if st.Agent == "stepcode" && len(b) <= maxLine && bytes.Contains(b, stepProvenance) {
+		stepcodeTimed(st, b)
+		return
+	}
 	if len(b) == 0 || len(b) > maxLine || !(bytes.Contains(b, piUsed) || bytes.Contains(b, piHeader) || bytes.Contains(b, piModel)) {
 		return
 	}

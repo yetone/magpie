@@ -1,6 +1,8 @@
 package sessions
 
 import (
+	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,4 +210,110 @@ func TestStepCodeChildWithNoLead(t *testing.T) {
 	Reset()
 	stepcodeLeads.Delete(p)
 	find(t, List(0), "stepcode", stepChild)
+}
+
+// stepcodeTimes is each Step Code call's Millis by its output tokens, and
+// fails when one has a TTFT.
+func stepcodeTimes(t *testing.T) map[int]int64 {
+	t.Helper()
+	got := map[int]int64{}
+	for _, c := range Calls(time.Time{}) {
+		if c.Agent != "stepcode" {
+			continue
+		}
+		if c.TTFT != 0 {
+			t.Errorf("a TTFT from Step's ttftMs, its headers' time: %+v", c)
+		}
+		got[c.Tokens.Output] = c.Millis
+	}
+	return got
+}
+
+// Each Step Code call takes how long it took from the step.usage_provenance
+// line Step writes after it, by the reply's entry id (kiva_sir on X asked
+// for Step Code calls' times on Usage). Its ttftMs, the time to the
+// response's headers, is not taken as the first token's.
+func TestStepCodeCallTimes(t *testing.T) {
+	manageSetup(t)
+	home, _ := os.UserHomeDir()
+	stepcodeSetup(t, filepath.Join(home, ".stepcode", "agent"), false)
+	// by output tokens: "say ping", "again", the lead's two and its
+	// subagent's, each its own line's durationMs
+	want := map[int]int64{31: 78, 32: 196, 41: 44, 43: 13, 42: 46}
+	if got := stepcodeTimes(t); !maps.Equal(got, want) {
+		t.Fatalf("Step Code calls' ms %v, want %v", got, want)
+	}
+}
+
+// A file read between a reply's line and its provenance line has its call
+// timed when it is read on, and the time is kept in the call's shard.
+func TestStepCodeCallTimeReadOn(t *testing.T) {
+	manageSetup(t)
+	home, _ := os.UserHomeDir()
+	dir := filepath.Join(home, ".stepcode", "agent")
+	stepcodeSetup(t, dir, false)
+	p := filepath.Join(dir, "sessions", "--work-step--", "2026-12-02T04-36-49-006Z_"+stepPing+".jsonl")
+	whole, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := bytes.Index(whole, []byte(`{"type":"custom","customType":"step.usage_provenance"`))
+	if cut < 0 {
+		t.Fatal("no provenance line in the fixture")
+	}
+	os.WriteFile(p, whole[:cut], 0o600)
+	os.Chtimes(p, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour))
+	Reset()
+	if got := stepcodeTimes(t); got[31] != 0 || len(got) != 4 {
+		t.Fatalf("before its provenance line: %v", got)
+	}
+	os.WriteFile(p, whole, 0o600)
+	if got := stepcodeTimes(t); got[31] != 78 || got[32] != 196 {
+		t.Fatalf("read on: %v", got)
+	}
+	resetCalls() // from the shard on disk
+	if got := stepcodeTimes(t); got[31] != 78 || got[32] != 196 {
+		t.Fatalf("from its shard: %v", got)
+	}
+}
+
+// A shard a build before the times wrote holds its calls untimed: kept so
+// while its file is the same (the call parse version isn't raised for it,
+// which would have every user read every agent's shards again), and read
+// whole again, timed, once the file changes.
+func TestStepCodeUntimedShardReadAgain(t *testing.T) {
+	manageSetup(t)
+	home, _ := os.UserHomeDir()
+	dir := filepath.Join(home, ".stepcode", "agent")
+	real := lineCallReaders["stepcode"]
+	t.Cleanup(func() { lineCallReaders["stepcode"] = real })
+	// the reader as it was: no StepTimes, provenance lines not read
+	lineCallReaders["stepcode"] = lineCallReader{
+		func(st *callFile, f file) { piCallsBegin(st, f); st.Pi.StepTimes = false },
+		func(st *callFile, b []byte) {
+			if !bytes.Contains(b, stepProvenance) {
+				readPiCallLine(st, b)
+			}
+		},
+		piCallsKept,
+	}
+	stepcodeSetup(t, dir, false)
+	if got := stepcodeTimes(t); len(got) != 5 || got[31] != 0 {
+		t.Fatalf("the old reader: %v", got)
+	}
+	lineCallReaders["stepcode"] = real
+	resetCalls()
+	if got := stepcodeTimes(t); got[31] != 0 {
+		t.Fatalf("an unchanged file's old shard: %v", got)
+	}
+	p := filepath.Join(dir, "sessions", "--work-step--", "2026-12-02T04-36-49-006Z_"+stepPing+".jsonl")
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"type":"custom","customType":"step.activity_capabilities","data":{"version":1},"id":"9a9a9a9a","parentId":"1b1a18c1","timestamp":"2026-12-02T04:37:10.000Z"}` + "\n")
+	f.Close()
+	if got := stepcodeTimes(t); got[31] != 78 || got[32] != 196 || got[41] != 0 {
+		t.Fatalf("after its file changed (the lead's unchanged): %v", got)
+	}
 }
