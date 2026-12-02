@@ -3547,6 +3547,10 @@ function routingPage(part) {
       // rest with it (#1960)
       const r = src().get(row.rid) || pinned || cur, { answered, rests, gave, went } = findings(r);
       const w = row.w, rest = rests.get(w.id) || rests.get(w.id + "\u0000" + (w.model || "")), resting = rest && at(rest.until) > n;
+      // v: w as its bar says it, the plan's window (planSeat); f: the
+      // window its words say, v but where routing held it back by its own
+      const v = planSeat(w);
+      let f = v;
       const smart = r.order[0] && id === seat(r.order[0]) && smartFor(r), said = smart ? t("picked for “{intent}”", { intent: smart }) : "";
       // the session it answers or answered, by its title, so which one
       // has the account shows (connor_yang on Discord): the request's
@@ -3571,7 +3575,7 @@ function routingPage(part) {
       else if (answered.has(id)) { s = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said); named = titleOf(r); }
       else if (gave.has(id)) s = t("{status} · {fail} · passed to {agent}", { status: gave.get(id).status, fail: failWord(gave.get(id).fail, gave.get(id).rest), agent: agentName(r.agent) });
       else if (went.has(id)) s = wentSay(went.get(id));
-      else if (spreadPast(r, w)) s = w.known ? quota(w, "{n} used · other sessions on it · a new one went to one with fewer", "{n} left · other sessions on it · a new one went to one with fewer") : t("other sessions on it · a new one went to one with fewer");
+      else if (spreadPast(r, w)) s = w.known ? quota(v, "{n} used · other sessions on it · a new one went to one with fewer", "{n} left · other sessions on it · a new one went to one with fewer") : t("other sessions on it · a new one went to one with fewer");
       else if (w.noURL) s = noURLWord(w);
       else if (w.reserve) s = t("in reserve · {n} at once", { n: w.reserve });
       else if (w.sunk && !lifted(sunkKey(w), at(w.sunk))) s = t("rate limited at {time} · at the back", { time: clock(w.sunk) });
@@ -3582,17 +3586,22 @@ function routingPage(part) {
       // used" and its bar said the seat that always can answer was spent
       // (#3763). The gateway says .free under a routing that weighs by it.
       else if (w.free) s = t("free · costs nothing");
+      // its figure is the plan's window, as its bar (v), but where the
+      // words are why routing held it back, of the window it went by: the
+      // row names that one ("5h 2% left · all but used up"), as a resting
+      // row says its own in red
       else if (w.known) {
-        const soon = usedRenews(w);
-        s = w.creditsLast && !r.order[0]?.creditsLast ? quota(w, "{n} used · on credits · after the others", "{n} left · on credits · after the others")
-          : tiered(w) && group(w) === "spent" && w.credits ? quota(w, "{n} used · on credits", "{n} left · on credits")
-          : tiered(w) && group(w) === "spent" ? quota(w, "{n} used · all but used up", "{n} left · all but used up")
-          : tiered(w) && group(w) === "low" ? quota(w, "{n} used · kept for last", "{n} left · kept for last")
-          : (b = behindWhy(r, w)) === "kept" ? quota(w, "{n} used · conversation kept on another", "{n} left · conversation kept on another")
-          : b === "sooner" && soon ? quota(w, "{n} used · renews in {d} · one renewing sooner goes first", "{n} left · renews in {d} · one renewing sooner goes first", { d: dur(soon - n) })
-          : b === "expires" && soon ? quota(w, "{n} used · renews in {d} · one whose credits expire sooner goes first", "{n} left · renews in {d} · one whose credits expire sooner goes first", { d: dur(soon - n) })
-          : b === "sooner" ? quota(w, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
-          : soon ? quota(w, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : quota(w, "{n} used", "{n} left");
+        if ((w.creditsLast && !r.order[0]?.creditsLast) || (tiered(w) && group(w) !== "fine")) f = w;
+        const soon = usedRenews(f);
+        s = w.creditsLast && !r.order[0]?.creditsLast ? quota(f, "{n} used · on credits · after the others", "{n} left · on credits · after the others")
+          : tiered(w) && group(w) === "spent" && w.credits ? quota(f, "{n} used · on credits", "{n} left · on credits")
+          : tiered(w) && group(w) === "spent" ? quota(f, "{n} used · all but used up", "{n} left · all but used up")
+          : tiered(w) && group(w) === "low" ? quota(f, "{n} used · kept for last", "{n} left · kept for last")
+          : (b = behindWhy(r, w)) === "kept" ? quota(f, "{n} used · conversation kept on another", "{n} left · conversation kept on another")
+          : b === "sooner" && soon ? quota(f, "{n} used · renews in {d} · one renewing sooner goes first", "{n} left · renews in {d} · one renewing sooner goes first", { d: dur(soon - n) })
+          : b === "expires" && soon ? quota(f, "{n} used · renews in {d} · one whose credits expire sooner goes first", "{n} left · renews in {d} · one whose credits expire sooner goes first", { d: dur(soon - n) })
+          : b === "sooner" ? quota(f, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
+          : soon ? quota(f, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : quota(f, "{n} used", "{n} left");
       } else if (w.kind === "account") s = (!day && winsOf(w)[0]) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
       else if (w.routing === "usage") s = t("{n} tokens lately", { n: tokens(w.tokens || 0) });
       else if (w.aside) s = t("{api} only · after the others", { api: API[w.speaks] || w.speaks || t("any API") });
@@ -3603,7 +3612,7 @@ function routingPage(part) {
       // A resting row says when it is back instead, a free one has nothing
       // to renew, and a row that says it already isn't told twice.
       if (!resting && !w.unlisted && w.known && !w.free) {
-        const soon = usedRenews(w), renew = soon > n ? t("renews in {d}", { d: dur(soon - n) }) : "";
+        const soon = usedRenews(f), renew = soon > n ? t("renews in {d}", { d: dur(soon - n) }) : "";
         if (renew && !s.includes(renew)) s += " · " + renew;
       }
       // the title in a span of its own, one line cut short however the
@@ -3641,7 +3650,7 @@ function routingPage(part) {
       }
       const bar = w.known && !w.free && w.balance == null;
       row.li.classList.toggle("nobar", !bar);
-      row.bi.style.width = bar ? fill(w) : "0";
+      row.bi.style.width = bar ? fill(v) : "0";
       // on: the row answers or answered the request shown; flying: a
       // request is with it now. Only that moves (the dot's pulse, the
       // wire's flow): an answer that is over stays lit, still, or a
@@ -5462,14 +5471,40 @@ function routingPage(part) {
     const ws = (q.windows || []).filter((w) => !w.aside || isPool(w));
     return ws.some((w) => !w.unlimited && !w.text && (w.limit > 0 || w.used != null)) ? { ...q, windows: ws } : q;
   }
+  // planWindow: the window a plan's bar is, of ws that say a share: the
+  // longest-running (windowHours: credits, a month, a week), the tightest
+  // of those as long. Not a short one used up: chen on Discord, a Command
+  // Code account's 5 hours used up left its bar empty over 35.9% of its
+  // credits and 39.1% of its week, while its row said in red that it
+  // was used up and when it is back. Null with none
+  function planWindow(ws) {
+    const has = ws.filter((w) => !w.unlimited && !quotaNoShare(w));
+    return has.length ? has.reduce((a, b) => {
+      const ha = windowHours(a), hb = windowHours(b);
+      return hb > ha || (hb === ha && b.used > a.used) ? b : a;
+    }) : null;
+  }
+  // planSeat: w as its row's bar and figure say it, the plan's window
+  // (planWindow) of what the Usage page read for the account that stops
+  // it, in place of the fullest one routing weighed it by, so the row's
+  // words name the window its bar is. w itself on a kept day, with no card
+  // or when the two are one window; routing's tiers and order still go by w
+  function planSeat(w) {
+    const q = day || w.kind !== "account" || w.free || w.balance != null ? null : cardOf(w);
+    const ws = q ? familyWindows(stopping(q).windows) || [] : [];
+    const x = planWindow(ws);
+    if (!x || x.name === (w.usedWindow || (ws.length === 1 ? x.name : ""))) return w;
+    const count = x.limit > 0 ? { amount: x.amount, limit: x.limit, unit: x.unit } : { amount: undefined, limit: undefined, unit: undefined };
+    return { ...w, used: x.used, usedWindow: (familyWindows(q.windows) || []).length > 1 ? x.name : "", ...count, usedRenews: x.resetsAt || "", renews: [] };
+  }
   // foldQuota: what a fold's accounts have left together, from the Usage
   // page's readings (mergeQuotas), as its strip of all of a provider's
   // accounts says it: only when every account in it was read, and all are
   // on one plan, so their windows are alike; a window only some of them
-  // have is left out (mergeQuotas). The figure and the bar are the
-  // tightest window that says a share of those that stop the accounts
-  // (stopping); the rest, and when the first of them starts again, are on
-  // hover. Null when nothing adds up.
+  // have is left out (mergeQuotas). The figure and the bar are the plan's
+  // window (planWindow) of those that say a share and stop the accounts
+  // (stopping), as each account's row has it; the rest, and when the
+  // first of them starts again, are on hover. Null when nothing adds up.
   // Hide plans on the groups page (magpie.routingGroupPlans) is that
   // page's own and leaves this alone (#6861, chen2652: clicked once, it
   // took every fold's bar away here for good, with no word of why)
@@ -5485,8 +5520,9 @@ function routingPage(part) {
     // an account with only its plan's credits (WorkBuddy AI's with no extra
     // ones) has them stop it; with fewer than two such, they aren't added up
     const stops = (familyWindows(mergeQuotas(cards.map(stopping)).windows) || []).filter(hasShare);
-    const from = stops.length ? stops : shares;
-    const bar = from.length ? from.reduce((a, b) => (b.used > a.used ? b : a)) : null;
+    // the bar is the plan's window of them (planWindow), its credits added
+    // up over the accounts, not a 5 hours one of them used up (chen)
+    const bar = planWindow(stops.length ? stops : shares);
     const top = bar || ws[0];
     const same = (w) => w.name === top.name && (w.pool || "") === (top.pool || "");
     const line = (w) => t(w.name) + " " + quotaText(w);
