@@ -39,7 +39,7 @@
 .cc-flip { position: absolute; inset: 0; transform-style: preserve-3d; }
 .cc-face, .cc-edge { position: absolute; inset: 0; border-radius: 3.8% / 6.02%; }
 .cc-face {
-  overflow: hidden; background: #0d0d0f;
+  overflow: hidden; background: #0b0b0c;
   -webkit-backface-visibility: hidden; backface-visibility: hidden;
   /* the bevel: a lit top rim, a darker bottom one */
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .5);
@@ -51,6 +51,9 @@
 /* the side's foil lit as the card is turned (card.js holo): light only,
    added over the side, so where there is no foil it adds nothing */
 .cc-face .cc-foil { position: absolute; inset: 0; mix-blend-mode: screen; pointer-events: none; }
+/* each finish's metal under its drawing (card.js FINISH) */
+.cc-plat .cc-face { background: #d3d5d9; }
+.cc-gold .cc-face { background: #c9a967; }
 /* the card's thickness: slices of metal between the faces, lit by how far
    the card has turned toward the light (--edge) */
 .cc-edge { background: var(--edge, #2a2a2e); transform: translateZ(calc(var(--t) * var(--z, 0))); }

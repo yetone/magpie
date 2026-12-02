@@ -1,5 +1,7 @@
 // A contributor's card (cards.js serves the page, its data in #cc-data):
-// a black metal card drawn on two canvases, front and back. The front has
+// a metal card drawn on two canvases, front and back, in one of three
+// finishes (tierOf): black gold for those who built the most, platinum,
+// then gold. The front has
 // the bird, the person's picture where a chip would be, their number by
 // when they were first credited, their name with what magpie calls them
 // under it (cards.js titleOf) and since when; the back what they built,
@@ -16,7 +18,8 @@
     const W = 1000, H = 631, R = 38, M = 64;
     const SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif';
     const MONO = 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace';
-    const PLAT = "#dedee0", DIM = "#8e8e93", FAINT = "#5f5f64";
+    const tier = tierOf(c), K = FINISH[tier];
+    const PLAT = K.ink, DIM = K.dim;
     const no = String(c.no).padStart(4, "0");
 
     function seeded(s) {
@@ -38,26 +41,26 @@
       x.closePath();
     }
 
-    // black metal: a deep, even body, brushed finely across, a little darker
+    // the metal: an even body, brushed finely across, a little darker
     // towards the edge
     function body(x, rand, lite) {
       round(x, 0, 0, W, H, R);
       x.clip();
-      x.fillStyle = "#0d0d0f";
+      x.fillStyle = K.body;
       x.fillRect(0, 0, W, H);
       for (let y = 0; y < H && !lite; y += 1) {
         const a = rand() * 0.02;
-        x.fillStyle = rand() < 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a * 3})`;
+        x.fillStyle = rand() < 0.5 ? `rgba(255,255,255,${a * K.brush[0]})` : `rgba(0,0,0,${a * K.brush[1]})`;
         x.fillRect(0, y, W, 1);
       }
       const v = x.createRadialGradient(W * 0.42, H * 0.3, H * 0.2, W * 0.5, H * 0.5, W * 0.72);
       v.addColorStop(0, "rgba(0,0,0,0)");
-      v.addColorStop(1, "rgba(0,0,0,0.38)");
+      v.addColorStop(1, `rgba(0,0,0,${K.vignette})`);
       x.fillStyle = v;
       x.fillRect(0, 0, W, H);
       // a hairline just inside the edge, as a machined bevel catches light
       round(x, 1.5, 1.5, W - 3, H - 3, R - 1.5);
-      x.strokeStyle = "rgba(255,255,255,0.07)";
+      x.strokeStyle = K.bevel;
       x.lineWidth = 1.5;
       x.stroke();
     }
@@ -78,7 +81,7 @@
           const px = cx + rr * Math.cos(t), py = cy + rr * Math.sin(t);
           if (i) x.lineTo(px, py); else x.moveTo(px, py);
         }
-        x.strokeStyle = ink ? ink(k) : `rgba(255,255,255,${0.016 + 0.012 * (k % 4 === 0)})`;
+        x.strokeStyle = ink ? ink(k) : K.ring(k % 4 === 0);
         x.stroke();
       }
     }
@@ -100,9 +103,10 @@
 
     // pressed into the metal: a shadow under, a catch of light over
     function emboss(x, draw, ink) {
+      const [lo, dl, hi, dh] = K.emboss;
       x.save();
-      x.fillStyle = "rgba(0,0,0,0.75)"; x.translate(0, 2.2); draw(); x.translate(0, -2.2);
-      x.fillStyle = "rgba(255,255,255,0.22)"; x.translate(0, -1.1); draw(); x.translate(0, 1.1);
+      x.fillStyle = lo; x.translate(0, dl); draw(); x.translate(0, -dl);
+      x.fillStyle = hi; x.translate(0, -dh); draw(); x.translate(0, dh);
       x.fillStyle = ink; draw();
       x.restore();
     }
@@ -166,18 +170,18 @@
       x.save();
       x.beginPath();
       x.arc(cx, cy, r, 0, Math.PI * 2);
-      x.fillStyle = "#18181b";
+      x.fillStyle = K.seal[0];
       x.fill();
       x.clip();
       x.lineWidth = 0.7;
-      x.strokeStyle = "rgba(255,255,255,0.045)";
+      x.strokeStyle = K.seal[1];
       for (let rr = 3; rr < r - 12 && !lite; rr += 3) { x.beginPath(); x.arc(cx, cy, rr, 0, Math.PI * 2); x.stroke(); }
       x.restore();
-      bird(x, cx - 25, cy - 27, 50, "#2a2a2e");
-      if (!lite) ringText(x, sealText(), cx, cy, r - 7, "rgba(255,255,255,0.2)");
+      bird(x, cx - 25, cy - 27, 50, K.seal[2]);
+      if (!lite) ringText(x, sealText(), cx, cy, r - 7, K.seal[3]);
       x.beginPath();
       x.arc(cx, cy, r - 0.5, 0, Math.PI * 2);
-      x.strokeStyle = "rgba(255,255,255,0.12)";
+      x.strokeStyle = K.seal[4];
       x.lineWidth = 1;
       x.stroke();
     }
@@ -191,8 +195,8 @@
       x.fill();
       x.clip();
       const [rx, ry, rr] = ROS[side];
-      rosette(x, ringSeed(side), rx, ry, rr, (k) => (k % 4 ? "rgb(60,60,0)" : "rgb(190,190,0)"), 1.15);
-      micro(x, side ? 168 : H - 24, "rgb(150,0,0)");
+      rosette(x, ringSeed(side), rx, ry, rr, (k) => (k % 4 ? "rgb(0,0,0)" : "rgb(64,64,0)"), 1);
+      micro(x, side ? 168 : H - 24, "rgb(70,0,0)");
       if (side) return;
       const [cx, cy, r] = SEAL;
       x.save();
@@ -209,7 +213,7 @@
       ringText(x, sealText(), cx, cy, r - 7, "#000");
       // the number, in ink that turns colour as an OVI numeral does
       x.font = `400 40px ${MONO}`;
-      x.fillStyle = "rgb(110,0,0)";
+      x.fillStyle = "rgb(60,0,0)";
       spaced(x, no, M + 96, 372, 14);
     }
 
@@ -259,7 +263,7 @@
       if (!lite) rosette(x, ringSeed(0), ...ROS[0]);
       x.textBaseline = "alphabetic";
       seal(x, lite);
-      if (!lite) micro(x, H - 24, "#3a3a3f");
+      if (!lite) micro(x, H - 24, K.micro);
       // the house: a small bird and its name, set wide
       bird(x, M - 2, 62, 38, PLAT);
       x.fillStyle = PLAT;
@@ -273,7 +277,7 @@
       x.save();
       round(x, ax, ay, as, as, ar);
       x.clip();
-      x.fillStyle = "#1a1a1d";
+      x.fillStyle = K.chip[0];
       x.fillRect(ax, ay, as, as);
       if (assets.face) x.drawImage(assets.face, ax, ay, as, as);
       else {
@@ -285,13 +289,13 @@
       }
       x.restore();
       round(x, ax + 0.5, ay + 0.5, as - 1, as - 1, ar);
-      x.strokeStyle = "rgba(255,255,255,0.16)";
+      x.strokeStyle = K.chip[1];
       x.lineWidth = 1;
       x.stroke();
       // the number, pressed in lightly
       x.font = `400 40px ${MONO}`;
-      emboss(x, () => spaced(x, "No.", M, 372, 1), "#7c7c82");
-      emboss(x, () => spaced(x, no, M + 96, 372, 14), "#c9c9cd");
+      emboss(x, () => spaced(x, "No.", M, 372, 1), K.no[0]);
+      emboss(x, () => spaced(x, no, M + 96, 372, 14), K.no[1]);
       // the name, in a card's capitals, and what magpie calls them under it
       let size = 36;
       const name = caps(c.name);
@@ -300,12 +304,12 @@
       emboss(x, () => line(x, name, M, 456, 2.2, W - 2 * M), PLAT);
       if (w.role) {
         x.font = `400 ${sm(15, w.role)}px ${SANS}`;
-        x.fillStyle = "#a4a4a9";
+        x.fillStyle = K.role;
         line(x, caps(w.role), M, 492, 3, W - 2 * M);
       }
       // since, how many, who
-      const label = (s, px, align) => { x.font = `500 ${sm(11, s)}px ${SANS}`; x.fillStyle = "#6e6e74"; spaced(x, caps(s), px, 548, 3, align); };
-      const value = (s, px, align) => { x.font = `400 18px ${MONO}`; x.fillStyle = "#b4b4b9"; x.textAlign = align || "left"; x.fillText(s, px, 576); x.textAlign = "left"; };
+      const label = (s, px, align) => { x.font = `500 ${sm(11, s)}px ${SANS}`; x.fillStyle = K.label; spaced(x, caps(s), px, 548, 3, align); };
+      const value = (s, px, align) => { x.font = `400 18px ${MONO}`; x.fillStyle = K.value; x.textAlign = align || "left"; x.fillText(s, px, 576); x.textAlign = "left"; };
       let at = M;
       if (since) {
         label(w.since, at);
@@ -327,7 +331,7 @@
       x.save();
       body(x, rand, lite);
       // the stripe
-      x.fillStyle = "#040405";
+      x.fillStyle = K.stripe;
       x.fillRect(0, 64, W, 86);
       for (let y = 64; y < 150 && !lite; y += 2) {
         x.fillStyle = `rgba(255,255,255,${rand() * 0.018})`;
@@ -335,7 +339,7 @@
       }
       if (!lite) rosette(x, ringSeed(1), ...ROS[1]);
       x.textBaseline = "alphabetic";
-      if (!lite) micro(x, 168, "#3a3a3f");
+      if (!lite) micro(x, 168, K.micro);
       x.font = `500 ${sm(12, w.built)}px ${SANS}`;
       x.fillStyle = DIM;
       spaced(x, caps(w.built), M, 214, 4);
@@ -343,11 +347,11 @@
       let y = 266;
       for (const l of shown) {
         x.font = `400 15px ${MONO}`;
-        x.fillStyle = "#6e6e74";
+        x.fillStyle = K.label;
         x.fillText(l.v, M, y);
         const vw = Math.max(x.measureText(l.v).width + 24, 124);
         x.font = `400 21px ${SANS}`;
-        x.fillStyle = "#cfcfd3";
+        x.fillStyle = K.text;
         x.fillText(fit(x, l.t, W - 2 * M - vw), M + vw, y);
         y += 54;
       }
@@ -358,12 +362,12 @@
         x.fillText(w.more.replace("{n}", String(more)), M, y - 6);
       }
       x.font = `400 16px ${MONO}`;
-      x.fillStyle = "#8a8a8f";
+      x.fillStyle = K.foot;
       x.fillText(fit(x, "usemagpie.ai/c/" + c.id, W - M * 2 - 240), M, H - 50);
       x.textAlign = "right";
       x.fillText(`No. ${no}`, W - M, H - 50);
       x.textAlign = "left";
-      bird(x, W - M - x.measureText(`No. ${no}`).width - 36, H - 71, 26, "#8a8a8f");
+      bird(x, W - M - x.measureText(`No. ${no}`).width - 36, H - 71, 26, K.foot);
       x.restore();
     }
 
@@ -374,10 +378,56 @@
     function lay(x, w, h, r, cx = w * 0.5, cy = h * 0.5) {
       x.fillStyle = "#1e1e24";
       x.fillRect(0, 0, w, h);
-      rosette(x, seeded(c.id + "/og"), cx, cy, r);
+      rosette(x, seeded(c.id + "/og"), cx, cy, r, (k) => `rgba(255,255,255,${0.016 + 0.012 * (k % 4 === 0)})`);
     }
-    return { W, H, R, assets, front, back, lay, round, foil, SEAL, ROS };
+    return { W, H, R, assets, front, back, lay, round, foil, SEAL, ROS, tier, K };
   }
+
+  // the three finishes, as a charge card's: black gold (a Centurion's
+  // black, its ink and its foil's light gold) for ten lines or more, as
+  // many as make magpie call them Chief (cards.js titleOf), about one in
+  // twenty-five; platinum, engraved in graphite, its light silver, for
+  // three or more; satin gold, engraved in bronze, for everyone else (the
+  // owner asked for the three, 12-02). Each quiet: the guilloché barely
+  // there until the light crosses it, no colour but the metal's
+  const tierOf = (c) => {
+    const n = c.count || (c.lines || []).length;
+    return n >= 10 ? "black" : n >= 3 ? "plat" : "gold";
+  };
+  const FINISH = {
+    black: {
+      body: "#0b0b0c", brush: [0.6, 2.4], vignette: 0.44, bevel: "rgba(217,190,136,0.18)",
+      ring: (major) => `rgba(217,190,136,${major ? 0.016 : 0})`,
+      ink: "#d9c08c", dim: "#9a8660", role: "#b5a074", label: "#7d6c4c", value: "#c7b083",
+      no: ["#8d7a55", "#e4cd9a"], text: "#dccdab", foot: "#9a8660", micro: "#2c261c",
+      emboss: ["rgba(0,0,0,0.8)", 2.2, "rgba(255,236,200,0.16)", 1.1],
+      chip: ["#17150f", "rgba(217,190,136,0.24)"], stripe: "#030303",
+      // disc, its rings, the bird, the words round it, its rim
+      seal: ["#16140f", "rgba(217,190,136,0.05)", "#3f3628", "rgba(217,190,136,0.3)", "rgba(217,190,136,0.3)"],
+      // the foil's light: 0 gold, 1 silver; and the colour under the card
+      metal: 0, under: "#0b0b0c",
+    },
+    plat: {
+      body: "#d3d5d9", brush: [1.3, 0.9], vignette: 0.14, bevel: "rgba(255,255,255,0.7)",
+      ring: (major) => `rgba(36,38,44,${major ? 0.03 : 0})`,
+      ink: "#24252a", dim: "#6a6c72", role: "#4b4d53", label: "#7b7d83", value: "#36383d",
+      no: ["#808288", "#2e3035"], text: "#2a2c30", foot: "#606268", micro: "#b4b6ba",
+      emboss: ["rgba(0,0,0,0.12)", 1.3, "rgba(255,255,255,0.8)", 1],
+      chip: ["#c2c4c8", "rgba(0,0,0,0.14)"], stripe: "#1a1a1d",
+      seal: ["#c9cbcf", "rgba(0,0,0,0.05)", "#a7a9ae", "rgba(30,30,36,0.4)", "rgba(0,0,0,0.16)"],
+      metal: 1, under: "#d3d5d9",
+    },
+    gold: {
+      body: "#c9a967", brush: [1.2, 1], vignette: 0.2, bevel: "rgba(255,240,205,0.6)",
+      ring: (major) => `rgba(80,56,16,${major ? 0.035 : 0})`,
+      ink: "#35280f", dim: "#6b5528", role: "#4d3c1b", label: "#77602f", value: "#3b2e14",
+      no: ["#7a6433", "#33270e"], text: "#33270e", foot: "#5c4920", micro: "#b39651",
+      emboss: ["rgba(70,48,10,0.16)", 1.3, "rgba(255,244,214,0.5)", 1],
+      chip: ["#b7964f", "rgba(60,40,0,0.18)"], stripe: "#1c170e",
+      seal: ["#c0a05d", "rgba(60,40,0,0.06)", "#a3843f", "rgba(60,44,12,0.42)", "rgba(60,40,0,0.2)"],
+      metal: 0, under: "#c9a967",
+    },
+  };
 
   function load(src, cors) {
     return new Promise((ok) => {
@@ -427,8 +477,9 @@ vec3 foilWave(float w) {
   vec3 c = max(1. - y * y, 0.) - vec3(.02320775, .15936245, .53520021);
   return max(c, 0.) * smoothstep(380., 430., w) * (1. - smoothstep(670., 720., w));
 }
-// k the mask, q where in the side, all in its units
-vec3 foilLight(vec4 k, vec2 q, vec3 eye, vec3 lit, vec2 ca, vec2 cb) {
+// k the mask, q where in the side, all in its units; metal 0 for gold
+// foil, 1 for silver
+vec3 foilLight(vec4 k, vec2 q, vec3 eye, vec3 lit, vec2 ca, vec2 cb, float metal) {
   vec3 v = normalize(eye - vec3(q, 0.)), l = normalize(lit - vec3(q, 0.)), h = normalize(v + l);
   vec2 t = v.xy + l.xy;
   float s = k.r, kind = k.g / max(k.r, .004);
@@ -442,16 +493,18 @@ vec3 foilLight(vec4 k, vec2 q, vec3 eye, vec3 lit, vec2 ca, vec2 cb) {
     g = normalize(mat2(cos(a), sin(a), -sin(a), cos(a)) * r + 1e-3);
   }
   float x = abs(dot(t, g)) * (kind < .25 ? 1700. : 1300.);
-  vec3 c = s * (.72 * foilWave(x) + .4 * foilWave(x * .5) + .06);
-  // the metal itself: a faint pearl where the light falls, its tint
-  // turning with the angle as a thin film's does
-  float f = 1. - v.z;
-  c += (.5 + .5 * cos(6.2832 * (f * 3. + q.x * .0007 - q.y * .0004) + vec3(0., 2.1, 4.2))) * pow(max(h.z, 0.), 24.) * .05;
+  // the grating's bands in the one metal, no rainbow: each as bright as
+  // its light, from the metal's shade where dim to its shine where brightest
+  float y = dot(.72 * foilWave(x) + .4 * foilWave(x * .5), vec3(.42, .46, .12)) + .03;
+  vec3 lo = mix(vec3(.78, .46, .14), vec3(.5, .53, .58), metal), hi = mix(vec3(1., .9, .68), vec3(1.), metal);
+  vec3 c = s * y * 1.3 * mix(lo, hi, clamp(y * 1.7, 0., 1.));
+  // the metal itself: a faint sheen where the light falls
+  c += hi * pow(max(h.z, 0.), 24.) * .04;
   // flakes in the metal, each lit at its own angle
   vec2 cell = floor(q / 1.8);
   vec3 n = normalize(vec3(foilHash(cell + 7.1) - .5, foilHash(cell + 3.7) - .5, 2.6));
-  float glint = step(.93, foilHash(cell)) * pow(max(dot(n, h), 0.), 1400.);
-  c += glint * mix(vec3(.8), foilWave(1500. * abs(dot(t, normalize(n.xy + 1e-3)))), .5) * .45;
+  float glint = step(.95, foilHash(cell)) * pow(max(dot(n, h), 0.), 1400.);
+  c += glint * hi * .35;
   return c;
 }`;
   const FS = `precision highp float;
@@ -459,10 +512,11 @@ varying vec2 u;
 uniform sampler2D m;
 uniform vec2 size, ca, cb;
 uniform vec3 eye, lit;
+uniform float metal;
 ${GLSL}
 // none outside the card's rounded edge (the mask's alpha): a blend
 // isolated from the page, as Safari's is, would show black corners
-void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * size, eye, lit, ca, cb) * k.a, k.a); }`;
+void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * size, eye, lit, ca, cb, metal) * k.a, k.a); }`;
   function holo(cv) {
     let gl = null;
     try { gl = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true }); } catch (e) {}
@@ -488,7 +542,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     const U = {};
-    ["size", "eye", "lit", "ca", "cb"].forEach((n) => { U[n] = gl.getUniformLocation(pg, n); });
+    ["size", "eye", "lit", "ca", "cb", "metal"].forEach((n) => { U[n] = gl.getUniformLocation(pg, n); });
     return {
       mask(m) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, m); },
       // size, the side in card units; eye and lit in them too (lean)
@@ -499,6 +553,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
         gl.uniform3fv(U.lit, o.lit);
         gl.uniform2f(U.ca, o.ca[0], o.ca[1]);
         gl.uniform2f(U.cb, o.cb[0], o.cb[1]);
+        gl.uniform1f(U.metal, o.metal || 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       },
     };
@@ -516,8 +571,16 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
   // as far as the page's perspective puts it, in card units
   const LIGHT = (() => { const l = Math.hypot(0.4, -0.5, 0.77); return [0.4 / l, -0.5 / l, 0.77 / l]; })();
   function lights(a, x, b, dist, side) {
-    const { W, H, SEAL, ROS } = a;
-    return { size: [W, H], eye: lean([0, 0, dist], x, b, W, H), lit: lean(LIGHT.map((v) => v * dist * 1.2), x, b, W, H), ca: SEAL, cb: ROS[side] };
+    const { W, H, SEAL, ROS, K } = a;
+    return { size: [W, H], eye: lean([0, 0, dist], x, b, W, H), lit: lean(LIGHT.map((v) => v * dist * 1.2), x, b, W, H), ca: SEAL, cb: ROS[side], metal: K.metal };
+  }
+
+  // lays a side's foil (foilShot) over the side drawn in x: light, added
+  function foilOver(x, a, f) {
+    if (!f) return;
+    x.globalCompositeOperation = "screen";
+    x.drawImage(f, 0, 0, a.W, a.H);
+    x.globalCompositeOperation = "source-over";
   }
 
   // a side's foil as one still picture, at scale, the card turned by x, b
@@ -540,7 +603,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     return cv;
   }
 
-  window.magpieCard = { art, load, grey, holo, lights, foilShot, GLSL };
+  window.magpieCard = { art, tierOf, FINISH, load, grey, holo, lights, foilShot, foilOver, GLSL };
 
   const data = document.getElementById("cc-data");
   const card = document.querySelector(".cc-card");
@@ -550,6 +613,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
   const c = got.card, w = got.w;
   const A = art(c, w);
   const { W, H, R, assets, front, back, lay, round } = A;
+  card.classList.add("cc-" + A.tier);
 
   const canvases = [card.querySelector(".cc-front canvas"), card.querySelector(".cc-back canvas")];
   // each side's foil, over it (holo), and the mask it reads
@@ -645,16 +709,11 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
       x.translate((OW - W * s) / 2, (OH - H * s) / 2);
       x.scale(s, s);
       round(x, 0, 0, W, H, R);
-      x.fillStyle = "#121214";
+      x.fillStyle = A.K.under;
       x.fill();
       front(x);
       // the foil as it catches the light with the card a little turned
-      const f = foilShot(A, 0, s * k, -3 * D, 6 * D);
-      if (f) {
-        x.globalCompositeOperation = "screen";
-        x.drawImage(f, 0, 0, W, H);
-        x.globalCompositeOperation = "source-over";
-      }
+      foilOver(x, A, foilShot(A, 0, s * k, -3 * D, 6 * D));
       window.__og = o.toDataURL("image/jpeg", 0.92);
     });
   }
@@ -695,8 +754,11 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
     // the edge that shows is the one turned toward the screen
     const e = Math.sin(b) > 0 ? [-Math.cos(b), 0, Math.sin(b)] : [Math.cos(b), 0, -Math.sin(b)];
     const k = Math.max(0, e[0] * L[0] + e[2] * L[2]);
-    const v = Math.round(30 + k * 120);
-    flip.style.setProperty("--edge", `rgb(${v}, ${v}, ${v + 4})`);
+    // the edge in the card's metal: black gold's dark gold, platinum's
+    // and gold's bright
+    const [v0, dv, tone] = { black: [34, 130, [1, 0.8, 0.52]], plat: [120, 115, [1, 1, 1.02]], gold: [110, 120, [1, 0.84, 0.55]] }[A.tier];
+    const v = v0 + k * dv;
+    flip.style.setProperty("--edge", `rgb(${tone.map((t) => Math.round(Math.min(255, v * t))).join(", ")})`);
     card.classList.toggle("cc-past", Math.cos(b) < 0);
     ground.style.setProperty("--sx", Math.max(0.05, Math.abs(Math.cos(a * D))).toFixed(3));
     ground.style.setProperty("--lift", Math.abs(Math.sin(a * D)).toFixed(3));
@@ -772,13 +834,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
       x.setTransform(k, 0, 0, k, 0, 0);
       lay(x, SW, SH, SH * 0.5);
       x.translate(pad, pad);
-      const lit = (side, xr, br) => {
-        const f = foilShot(A, side, k, xr * D, br * D);
-        if (!f) return;
-        x.globalCompositeOperation = "screen";
-        x.drawImage(f, 0, 0, W, H);
-        x.globalCompositeOperation = "source-over";
-      };
+      const lit = (side, xr, br) => foilOver(x, A, foilShot(A, side, k, xr * D, br * D));
       front(x);
       lit(0, -3, 6);
       x.translate(0, H + gap);

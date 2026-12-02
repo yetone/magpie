@@ -74,8 +74,12 @@ async function fakePictures(ctx) {
   await ctx.route(/^https:\/\/pbs\.twimg\.com\//, (r) => r.fulfill({ status: 404, body: "" }));
 }
 
+// one of each finish (card.js tierOf): black gold at ten lines or more,
+// platinum at three, gold below
 const GH = all.get("xiaozhu1337"), XP = all.get("tmr11235"), CJK = [...all.values()].find((c) => c.name === "小八");
-assert.ok(GH && XP && CJK, "the cards this test reads aren't in the data");
+const GOLD = [...all.values()].find((c) => c.github && c.lines.length === 1 && !c.count);
+assert.ok(GH && XP && CJK && GOLD, "the cards this test reads aren't in the data");
+const TIERS = new Map([[GH, "black"], [XP, "black"], [CJK, "plat"], [GOLD, "gold"]]);
 const words = { en: ["Turn over", "Copied", "Card"], zh: ["翻面", "已复制", "贡献卡"], ja: ["裏返す", "コピーしました", "カード"] };
 let fails = 0, runs = 0;
 
@@ -89,8 +93,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   const browser = await engine.launch();
   for (const width of [1280, 390]) {
     for (const [lang, [flip, copied, link]] of Object.entries(words)) {
-      for (const who of [GH, XP, CJK]) {
+      for (const who of [GH, XP, CJK, GOLD]) {
         if (who !== GH && (width !== 1280 || lang !== "en") && !(who === CJK && lang === "zh")) continue;
+        const tier = TIERS.get(who);
         const name = `${ename} ${width} ${lang} ${who.id}`;
         runs++;
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: lang, acceptDownloads: true, deviceScaleFactor: 2 });
@@ -110,7 +115,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           const dims = await page.$eval(".cc-front canvas", (cv) => ({ w: cv.width, h: cv.height, cw: cv.clientWidth, ch: cv.clientHeight }));
           assert.ok(Math.abs(dims.w - dims.cw * 2) <= 1, `canvas not at the screen's pixels: ${JSON.stringify(dims)}`);
           assert.ok(Math.abs(dims.cw / dims.ch - 1000 / 631) < 0.01, `not a card's ratio: ${JSON.stringify(dims)}`);
-          // the corner is cut round, the body black, the bird and name light
+          // the corner is cut round
           assert.equal((await pixel(page, ".cc-front canvas", 2, 2))[3], 0, "the corner isn't round");
           // and so is every layer over it: WebKit composites a canvas and
           // what is drawn over it apart from the face, unclipped by its
@@ -125,12 +130,30 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
             return Array.from(x.getImageData(2, 2, 1, 1).data);
           }).catch(() => null);
           if (foilCorner) assert.equal(foilCorner[3], 0, `the foil isn't clear past the round corner: ${foilCorner}`);
+          // its finish: the card says which, and its body is that metal
+          assert.ok(await page.$eval(".cc-card", (el, t) => el.classList.contains("cc-" + t), tier), `not a ${tier} card`);
+          const K = await page.evaluate((t) => { const k = window.magpieCard.FINISH[t]; return { body: k.body, chip: k.chip[0] }; }, tier);
+          const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+          const near = (px, h, d) => rgb(h).every((v, i) => Math.abs(px[i] - v) <= d);
           const bodyPx = await pixel(page, ".cc-front canvas", 500, 20);
-          assert.ok(bodyPx[0] < 40 && bodyPx[3] === 255, `the body isn't black metal: ${bodyPx}`);
+          assert.ok(near(bodyPx, K.body, 40) && bodyPx[3] === 255, `the body isn't ${tier} metal (${K.body}): ${bodyPx}`);
+          // the foil is the metal's light, never a rainbow: no point of it
+          // has one channel far over the others but as gold has red over blue
+          const hue = await page.$eval(".cc-front .cc-foil", (f) => {
+            const cv = document.createElement("canvas");
+            cv.width = f.width; cv.height = f.height;
+            const x = cv.getContext("2d");
+            x.drawImage(f, 0, 0);
+            const d = x.getImageData(0, 0, cv.width, cv.height).data;
+            let worst = 0;
+            for (let i = 0; i < d.length; i += 4) if (d[i + 3]) worst = Math.max(worst, d[i + 1] - d[i], d[i + 2] - d[i]);
+            return worst;
+          }).catch(() => null);
+          if (hue !== null) assert.ok(hue <= 24, `the foil has a colour that isn't its metal's: ${hue}`);
           // the picture: GitHub's in grey (the fake is red), X's a letter
           const face = await pixel(page, ".cc-front canvas", 64 + 22, 176 + 12);
           if (who.github) assert.ok(face[0] === face[1] && face[1] === face[2] && face[0] > 60, `the picture isn't drawn in grey: ${face}`);
-          else assert.ok(face[0] < 40, `a missing picture isn't left dark: ${face}`);
+          else assert.ok(near(face, K.chip, 40), `a missing picture isn't left as the chip (${K.chip}): ${face}`);
           // everything credited is listed as text
           assert.equal(await page.locator(".cc-list li").count(), who.lines.length);
           if (shots) await page.screenshot({ path: `${shots}/${ename}-${width}-${lang}-${who.id}-front.png` });
@@ -139,7 +162,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           let sides = 0;
           const side = async () => {
             const shot = (await page.locator(".cc-card").screenshot(shots ? { path: `${shots}/${ename}-${width}-${lang}-${who.id}-side${++sides}.png` } : {})).toString("base64");
-            return page.evaluate(async (b64) => {
+            return page.evaluate(async ([b64, body]) => {
               const im = new Image();
               im.src = "data:image/png;base64," + b64;
               await im.decode();
@@ -147,15 +170,19 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
               cv.width = im.width; cv.height = im.height;
               const x = cv.getContext("2d");
               x.drawImage(im, 0, 0);
-              let l = 0, r = 0;
+              let l = 0, r = 0, all = 0;
               for (const [x0, x1] of [[0.13, 0.3], [0.7, 0.87]]) {
                 const d = x.getImageData(Math.round(im.width * x0), Math.round(im.height * 0.11), Math.round(im.width * (x1 - x0)), Math.round(im.height * 0.06)).data;
                 let n = 0;
-                for (let i = 0; i < d.length; i += 4) if (d[i] > 150) n++;
+                all = d.length / 4;
+                for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] + d[i + 1] + d[i + 2] - body) > 240) n++;
                 if (x0 < 0.5) l = n; else r = n;
               }
+              // the back's stripe fills both on a light card (on black
+              // gold it is as dark as the body), the wordmark is a few strokes
+              if (l > all * 0.6 && r > all * 0.6) return "back";
               return l > 20 ? "front" : r > 20 ? "mirrored front" : "back";
-            }, shot);
+            }, [shot, rgb(K.body).reduce((a, b) => a + b)]);
           };
           let seen = await side();
           assert.equal(seen, "front", `at first the screen shows the ${seen}`);
@@ -357,7 +384,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
 
   // the link preview's picture, as headless Chrome on Cloudflare reads it
   // (cards.js browserShot): ?og leaves a 2400x1260 JPEG in window.__og
-  for (const who of [GH, CJK]) {
+  for (const who of [GH, CJK, GOLD]) {
     const name = `${ename} preview picture ${who.id}`;
     runs++;
     try {
@@ -392,7 +419,11 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       // with no shadow around the card
       assert.ok(got.corner.every((v) => v >= 24 && v <= 46), `the ground is dark graphite: ${got.corner}`);
       assert.ok(Math.max(...got.left) - Math.min(...got.left) >= 3, `the ground carries the rosette: ${Math.min(...got.left)}..${Math.max(...got.left)}`);
-      assert.ok(got.middle.every((v) => v < 60), `the card is black: ${got.middle}`);
+      // the card in its own metal
+      const body = await page.evaluate((t) => window.magpieCard.FINISH[t].body, TIERS.get(who));
+      const lum = (v) => v.reduce((a, b) => a + b) / 3;
+      const want = lum([1, 3, 5].map((i) => parseInt(body.slice(i, i + 2), 16)));
+      assert.ok(Math.abs(lum(got.middle) - want) < 60, `the card isn't its metal (${body}): ${got.middle}`);
       assert.deepEqual(errors, []);
       if (shots) await writeFile(`${shots}/${ename}-og-${who.id}.jpg`, Buffer.from((await page.evaluate(() => window.__og)).split(",")[1], "base64"));
       await ctx.close();
