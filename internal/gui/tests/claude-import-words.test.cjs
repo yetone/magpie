@@ -83,7 +83,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", serve(lang));
       await page.goto("http://magpie.test/?view=providers");
       await page.waitForFunction(() => typeof importSay === "function");
-      const say = await page.evaluate(() => { const s = importSay("claude"); return { from: s.from, intro: s.intro }; });
+      // the sheet's words load with it (acctimport.js)
+      const say = await page.evaluate(async () => { await import("./acctimport.js"); const s = importSheetSay("claude"); return { from: s.from, intro: s.intro }; });
       if (lang === "en") {
         assert.match(say.from, /Claude Code's \.credentials\.json or claude-swap's export/);
         assert.match(say.intro, /setup-token/);

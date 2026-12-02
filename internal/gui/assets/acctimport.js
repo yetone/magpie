@@ -4,12 +4,48 @@
 
 const importStatus = { added: "Added", updated: "Updated with this sign-in", exists: "Already in magpie", failed: "Not added" };
 
+// importSheetSay: the sheet's words, beside importSay's (app.js): its
+// title, what it takes, what it does to the tool the file came from, and
+// what it says while it checks
+const sheetSay = {
+  factory: () => ({
+    title: t("Add Factory accounts by API key"),
+    intro: t("Paste one or more Factory API keys (fk-…, from app.factory.ai/settings/api-keys), one a line, or choose a file with them. Each key is checked with Factory before it is added."),
+    checking: t("Checking the keys with Factory…"),
+    checks: t("Each key is asked whose account it is, as Droid does with FACTORY_API_KEY."),
+  }),
+  codex: () => ({
+    intro: t("Choose or paste one or more files: Codex's auth.json, codexbar's config.json (in ~/.codexbar), or an export from Cockpit Tools, CLIProxyAPI or Sub2API. Each account's sign-in is refreshed with ChatGPT before it is added."),
+    spent: t("This takes the sign-in over: the tool the file came from (Codex on another computer, codexbar, Cockpit Tools, CLIProxyAPI) is signed out of that account and has to sign in again. The file itself is only read."),
+    kept: t("Each account is kept with the file's access token and never renewed, so the tool it came from stays signed in. Once that token expires, import it again."),
+    checking: t("Checking the accounts with {vendor}…", { vendor: "ChatGPT" }),
+    checks: t("Each account's sign-in is refreshed and its account looked up, as signing in does."),
+  }),
+  // nothing is asked of Anthropic: the sign-in is kept as the file has it
+  claude: () => ({
+    intro: t("Choose or paste CLIProxyAPI's auth files (JSON), Claude Code's .credentials.json, claude-swap's export or a setup-token (claude setup-token). Each account is kept as the file has it."),
+    spent: t("A refresh token is renewed on first use, so the tool it came from must sign in again. A setup-token is never renewed: that tool keeps working."),
+    checking: t("Adding the accounts…"),
+    checks: t("Each account is kept as the file has it; nothing is asked of Claude."),
+  }),
+  antigravity: () => ({
+    intro: t("Choose or paste an export from Antigravity Cockpit, Antigravity Manager or CLIProxyAPI — JSON, or refresh tokens one a line. Each account is checked with Google before it is added."),
+    checking: t("Checking the accounts with Google…"),
+    checks: t("Each account's sign-in is refreshed and its project looked up, as signing in does."),
+  }),
+};
+window.importSheetSay = function (agent) {
+  const say = importSay(agent), pl = importPlugin(agent);
+  if (pl) return { ...say, intro: say.from, checking: t("Checking the accounts with {vendor}…", { vendor: pl.name }), checks: t("Each account's sign-in is refreshed and its account looked up, as signing in does.") };
+  return { ...say, ...(sheetSay[agent] || sheetSay.antigravity)() };
+};
+
 window.renderLoginImport = function (sub) {
   const box = el("div", "signing import");
   const tt = el("span", "tt");
   if (signing.state === "importing") {
     box.append(el("span", "spinner"));
-    const say = importSay(sub.agent);
+    const say = importSheetSay(sub.agent);
     tt.append(el("span", "n", say.checking), el("span", "s", say.checks));
     box.append(tt);
     return box;
@@ -38,7 +74,7 @@ window.renderLoginImport = function (sub) {
     return box;
   }
   box.append(el("span", "mark", "↑"));
-  const say = importSay(sub.agent);
+  const say = importSheetSay(sub.agent);
   tt.append(el("span", "n", say.title || t("Import {name} accounts", { name: sub.name })), el("span", "s", say.intro));
   if (say.spent) {
     const spent = el("span", "s", signing.accessOnly ? say.kept : say.spent);
