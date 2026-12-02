@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"testing"
@@ -60,9 +61,27 @@ func tree(t *testing.T, root string) map[string]string {
 	return out
 }
 
-// runOut runs magpie with args and gives what it printed; a run that
-// doesn't come back in time (a gateway started, a window waited on) fails
-// the test.
+// runHung is how long a run a test started may take before it is called
+// hung (a gateway started, a window waited on): far past what a loaded
+// machine takes, where 20s wasn't (#8611, load ~140 on 32 cores).
+const runHung = 5 * time.Minute
+
+// endHung ends the test binary when a run a test started never came back,
+// as go test's -timeout does, with every goroutine's stack. A test can't
+// fail and go on beside its run: the run outlives the fakes the test's
+// Cleanup takes back and calls the real ones under the tests after it
+// (#8611: the real plugin.EndHosts ended the plugin hosts of every later
+// test). The panic is raised off the test's goroutine, so no Cleanup runs
+// under the run either.
+func endHung(what string) {
+	debug.SetTraceback("all")
+	go func() { panic(what + " didn't come back in " + runHung.String()) }()
+	select {}
+}
+
+// runOut runs magpie with args and gives what it printed. It waits for
+// the run however long a loaded machine takes, so the run never outlives
+// the test's fakes; one that doesn't come back in runHung ends the binary.
 func runOut(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -82,9 +101,9 @@ func runOut(t *testing.T, args ...string) (string, error) {
 	go func() { done <- run(args) }()
 	select {
 	case err = <-done:
-	case <-time.After(20 * time.Second):
+	case <-time.After(runHung):
 		os.Stdout = old
-		t.Fatalf("magpie %s didn't come back: it ran", strings.Join(args, " "))
+		endHung("magpie " + strings.Join(args, " "))
 	}
 	w.Close()
 	os.Stdout = old

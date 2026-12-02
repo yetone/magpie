@@ -92,8 +92,17 @@ func TestLogFollows(t *testing.T) {
 	writeLog(t, "old\n")
 	var mu syncBuf
 	stop := make(chan struct{})
-	done := make(chan error)
+	done := make(chan error, 1)
 	go func() { done <- tailLog(&mu, applog.Path(), 1, true, stop) }()
+	// the follow ends with the test, a failed one's too, not reading on
+	// in a folder the next test is given (#8611)
+	stopped := false
+	defer func() {
+		if !stopped {
+			close(stop)
+			<-done
+		}
+	}()
 	until(t, &mu, "old\n")
 	f, err := os.OpenFile(applog.Path(), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -107,6 +116,7 @@ func TestLogFollows(t *testing.T) {
 	os.WriteFile(applog.Path(), []byte("rotated\n"), 0o600)
 	until(t, &mu, "old\nappended\nrotated\n")
 	close(stop)
+	stopped = true
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

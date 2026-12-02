@@ -42,15 +42,26 @@ func TestServeWaitsForTheGatewayBeforeStartingUp(t *testing.T) {
 		defer close(ended)
 		_ = run([]string{"serve"})
 	}()
+	// the run ends before the Cleanup takes startUp back, a failed test's
+	// too (#8611): with the port free it goes on to the stub, which ends
+	// it, instead of serving for real under the tests after this one
+	defer func() {
+		app.Close()
+		select {
+		case <-ended:
+		case <-time.After(runHung):
+			endHung("magpie serve")
+		}
+	}()
 
 	// the app is asked who serves, and asked again: magpie serve waits
-	deadline := time.After(30 * time.Second)
+	deadline := time.After(runHung)
 	for asked.Load() < 3 {
 		select {
 		case <-started:
 			t.Fatal("magpie serve ran the start-up moves while another magpie served the gateway")
 		case <-deadline:
-			t.Fatalf("the magpie serving was asked %d times in 30s", asked.Load())
+			t.Fatalf("the magpie serving was asked %d times in %s", asked.Load(), runHung)
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
@@ -64,10 +75,9 @@ func TestServeWaitsForTheGatewayBeforeStartingUp(t *testing.T) {
 	app.Close()
 	select {
 	case <-started:
-	case <-time.After(30 * time.Second):
+	case <-time.After(runHung):
 		t.Fatal("magpie serve didn't start up once the port was free")
 	}
-	<-ended
 }
 
 // Only magpie serve for the gateway waits: --web shows the gateway another
