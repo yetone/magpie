@@ -6,8 +6,8 @@
 // and one about to expire (#2078, alanwalk): Off for every account to begin
 // with, a pick posts settings/codex-auto-reset for that account and that
 // time and turns that switch alone, and with no Codex account the row isn't
-// there. Five languages, 1100 and 420 wide,
-// both engines; the API is faked here.
+// there. Each time's words stand clear of its switch. Five languages, 1100
+// and 420 wide, both engines; the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -136,6 +136,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
         assert.deepEqual(over, []);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
+        // each time's words clear of its Off/On: at 420 the words were
+        // shrunk past their longest and ran under the switch ("when" read
+        // "whe"); the words' own lines are read, as they spill out of
+        // their box
+        const under = await page.evaluate(() => [...document.querySelectorAll(".ar-own-case")].flatMap((c) => {
+          const s = c.querySelector(".segs").getBoundingClientRect(), r = document.createRange();
+          r.selectNodeContents(c.querySelector(".ar-own-say"));
+          return [...r.getClientRects()].filter((w) => w.width > 0 && w.left < s.right - 0.5 && w.right > s.left + 0.5 && w.top < s.bottom - 0.5 && w.bottom > s.top + 0.5)
+            .map((w) => `${c.closest(".ar-own").dataset.user} ${c.dataset.case}: words to ${w.right.toFixed(1)}, switch from ${s.left.toFixed(1)}`);
+        }));
+        assert.deepEqual(under, [], "the words lie under their switch");
         assert.equal(await head.evaluate((e) => getComputedStyle(e).borderLeftWidth), "0px");
         assert.equal(await page.locator(".editor select").count(), 0, "no native select");
 

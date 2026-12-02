@@ -8,8 +8,9 @@
 // 3–7 to 10–20 is never 10–7 on the way; Escape puts a field back; a pair
 // out of order or range is said and not posted. An account's card then
 // says "not auto-used" for the reset that runs out first when it is out
-// of those days, with why in its title. Five languages, 1100 and 420
-// wide, both engines; the API is faked here.
+// of those days, with why in its title. The pair stands beside its name,
+// never over it. Five languages, 1100 and 420 wide, both engines; the API
+// is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -118,6 +119,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         // after the lead, under the accounts' switches
         assert.equal(await page.evaluate(() => !!(document.querySelector("#codexResetLeadRow").compareDocumentPosition(document.querySelector("#codexResetDaysRow")) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+        // the pair beside its name, never over it (at 420 it covered part of
+        // the name, ja's 使う among them)
+        const onName = await row.evaluate((r) => {
+          const n = r.querySelector(".name").getBoundingClientRect(), p = r.querySelector(".reset-days").getBoundingClientRect();
+          return p.left < n.right - 0.5 && p.top < n.bottom - 0.5 && p.bottom > n.top + 0.5 ? [n.right, p.left] : null;
+        });
+        assert.equal(onName, null, "the days lie over their name");
         const [least, most] = [row.locator("input").nth(0), row.locator("input").nth(1)];
         assert.deepEqual(await values(page), ["", ""], "unset is any");
         assert.equal(await least.getAttribute("placeholder"), "0");
