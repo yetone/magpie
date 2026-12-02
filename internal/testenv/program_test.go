@@ -113,3 +113,27 @@ func TestFirstRunThatNeverEndsIsLetGo(t *testing.T) {
 		}
 	}
 }
+
+// A stand-in written over right after StandIns made it never runs the
+// script written over it: on macOS StandIns runs each stand-in once in the
+// background, and a run that started after the test wrote its own fake
+// there ran that fake, which a fake recording its runs logged as a call
+// (seen as #8274's test going red 4 of 15 on macOS).
+func TestStandInWrittenOverRunsNoWarmUp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell scripts")
+	}
+	t.Cleanup(RemovePrograms)
+	for i := range 30 {
+		bin := t.TempDir()
+		if err := StandIns(bin, []string{"claude", "codex", "devin", "grok"}); err != nil {
+			t.Fatal(err)
+		}
+		ran := filepath.Join(t.TempDir(), "ran")
+		Program(t, filepath.Join(bin, "claude"), "#!/bin/sh\nprintf ran >> '"+ran+"'\n")
+		warming.Wait()
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("round %d: the background warm-up ran the test's own fake", i)
+		}
+	}
+}

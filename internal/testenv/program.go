@@ -58,6 +58,9 @@ func WriteProgram[S ~string | ~[]byte](path string, script S) error {
 		// on macOS (#3640)
 		return os.Chmod(path, 0o755)
 	}
+	// a stand-in StandIns is still running once in the background would
+	// run this script instead, if its start came after the write
+	warming.Wait()
 	if !ran(path) {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
