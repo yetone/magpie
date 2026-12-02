@@ -890,8 +890,19 @@ the other window to gain focus; a released lightweight webview uses boot
 settings when recreated. An in-flight local save ignores the notification
 and finishes its own queue.
 The selected family precedes the existing platform fallback stack. The
-interface and code traits apply independently; explicit component weights
-still mark emphasis. A choice takes precedence over Omarchy's font, while
+interface and code traits apply independently. A chosen face's weight is
+where Regular text sits, and every weight the stylesheets give moves with
+it: `fonts.js` sets `--ui-shift` and `--code-shift` (the face's weight less
+400), and each authored weight is `calc(N + var(--ui-shift, 0))`, or
+`--code-shift` where the text is drawn in the code font, so a label's 500
+stays one step above the text beside it. Until 12-02 those weights stayed
+put, and a Bold face drew the sidebar's pages Bold beside Settings' Medium
+labels, an ExtraLight one the other way round (Yi_timeL on X). Every
+family names the chosen font first (`var(--ui-font, var(--font))`,
+`var(--code-font, var(--code))`). `font-weight-follows.test.cjs` checks
+every word Settings and the sidebar show against the same words with no
+font chosen, and every stylesheet's weights and families.
+A choice takes precedence over Omarchy's font, while
 restoring the default follows the theme again. If discovery finds a saved
 face missing, the page retains its name, explains the fallback and uses the
 default until the face is available or the user chooses another. A discovery

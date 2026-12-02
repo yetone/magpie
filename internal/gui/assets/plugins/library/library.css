@@ -100,11 +100,11 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; }
 .lib-hubstack > * { flex: none; box-shadow: 0 0 0 2px var(--card); border-radius: 7px; background: var(--card); }
 .lib-hubstack > * + * { margin-left: -7px; }
 .lib-hubroute .lib-hubstack > :is(.ic, .lib-glyph, .lib-logo) { width: 24px; height: 24px; }
-.lib-hubmore { display: grid; place-items: center; min-width: 24px; padding: 0 5px; border-radius: 7px; background: var(--pill); color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lib-hubmore { display: grid; place-items: center; min-width: 24px; padding: 0 5px; border-radius: 7px; background: var(--pill); color: var(--muted); font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); font-variant-numeric: tabular-nums; }
 .lib-hubwire { flex: 1; min-width: 12px; height: 1px; margin: 0 8px; background: linear-gradient(90deg, var(--line), var(--faint), var(--line)); }
 .lib-hubnode { flex: none; width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; color: var(--fg); background: var(--card); box-shadow: 0 0 0 0.5px var(--line), 0 1px 2px rgb(0 0 0 / 6%), 0 4px 12px -4px rgb(0 0 0 / 12%); }
-.lib-hubsheet .lib-hublead { margin: 0; font-size: 13px; font-weight: 500; color: var(--fg); text-wrap: balance; font-variant-numeric: tabular-nums; }
-.lib-hubsheet .lib-hubapps { align-self: center; text-align: center; font-weight: 400; color: var(--fg-2); }
+.lib-hubsheet .lib-hublead { margin: 0; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); text-wrap: balance; font-variant-numeric: tabular-nums; }
+.lib-hubsheet .lib-hubapps { align-self: center; text-align: center; font-weight: calc(400 + var(--ui-shift, 0)); color: var(--fg-2); }
 .lib-hubsub { margin: 0; font-size: 12px; color: var(--muted); text-wrap: balance; }
 .lib-hubsub > span { display: inline-block; }
 /* a label in an .editor: its form rows' padding-top, right-aligned 12px
@@ -117,13 +117,13 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; }
 .lib-hubsearch:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* a group: a quiet heading, its count, a fold; then its inset list */
 .lib-hubgrp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.lib-hubsheet .lib-hubsec { display: flex; align-items: baseline; gap: 6px; padding: 0 12px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.lib-hubsheet .lib-hubsec { display: flex; align-items: baseline; gap: 6px; padding: 0 12px; font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
 .lib-hubn { color: var(--faint); font-variant-numeric: tabular-nums; }
 .lib-hubsec .lib-hubfold { margin-left: auto; height: auto; padding: 0; border: 0; background: none; color: var(--accent); font-size: 11.5px; }
 .lib-hubsheet .lib-list .row { min-height: 40px; padding: 6px 12px; gap: 10px; flex-wrap: nowrap; }
 .lib-hubsheet .lib-list .row + .row { border-top: 0; box-shadow: inset 44px 0 0 var(--card), inset 0 1px 0 var(--line-2); }
 .lib-hubsheet .lib-list .row > .ic { width: 22px; height: 22px; flex: none; }
-.lib-hubagent .name, .lib-hubapp .name { font-weight: 400; }
+.lib-hubagent .name, .lib-hubapp .name { font-weight: calc(400 + var(--ui-shift, 0)); }
 .lib-hubagent .sub { white-space: normal; text-wrap: pretty; }
 .lib-hubkept .name { color: var(--muted); }
 .lib-hubkept > .ic { opacity: .7; }
@@ -143,7 +143,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-hubaddr code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-2); user-select: all; }
 .lib-hubcap { margin: -10px 12px 0; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 .lib-hubapp .sub { white-space: normal; text-wrap: pretty; }
-.lib-hubpill { flex: none; height: 24px; padding: 0 11px; border: 0; border-radius: 12px; background: var(--pill); color: var(--fg); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.lib-hubpill { flex: none; height: 24px; padding: 0 11px; border: 0; border-radius: 12px; background: var(--pill); color: var(--fg); font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; }
 .lib-hubpill:hover { background: var(--pill-hover); }
 .lib-hubpill.lib-hubadd { background: var(--accent-soft); color: var(--accent); }
 .lib-hubpill.quiet { background: none; color: var(--muted); padding: 0 6px; }
@@ -167,7 +167,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 /* cards: the shared text, the skill finder */
 .lib-card { display: flex; flex-direction: column; }
 .lib-cardhead { display: flex; align-items: center; gap: 9px; padding: 9px 12px 0; }
-.lib-cardhead b { font-weight: 600; font-size: 13px; }
+.lib-cardhead b { font-weight: calc(600 + var(--ui-shift, 0)); font-size: 13px; }
 .lib-cardhead .note { font-size: 11px; color: var(--faint); }
 .lib-text {
   display: block; width: 100%; box-sizing: border-box; resize: none; border: 0; outline: none; background: none; color: var(--fg);
@@ -200,7 +200,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-row.with-agents > .who { min-width: min(140px, 32%); }
 /* a server's or skill's picture sits level with the top of its name */
 .lib-row > .lib-logo, .lib-row > .lib-glyph { align-self: flex-start; margin-top: 1px; }
-.lib-row .name.mono, .lib-pick .name.mono { font: var(--code-style, normal) 500 12.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
+.lib-row .name.mono, .lib-pick .name.mono { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 12.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
 .lib-row .sub { max-width: 100%; }
 .lib-row .sub.mono, .lib-pick .sub.mono { font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); }
 .lib-row .chev { flex: none; color: var(--faint); transition: transform .2s var(--ease); display: grid; place-items: center; }
@@ -249,7 +249,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-tag.warn { color: var(--amber); background: var(--amber-soft); }
 .lib-tag.warn::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 /* what a check for updates found, beside a skill's name */
-.lib-row .name .lib-tag { height: 17px; padding: 0 6px; margin-left: 7px; font-size: 10.5px; font-weight: 500; vertical-align: 1px; }
+.lib-row .name .lib-tag { height: 17px; padding: 0 6px; margin-left: 7px; font-size: 10.5px; font-weight: calc(500 + var(--ui-shift, 0)); vertical-align: 1px; }
 /* a tag that can be clicked wraps under a long name instead of being cut off
    by its ellipsis, where a narrow window or a long translation needs it */
 .lib-row .name:has(> .lib-tag.link) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
@@ -259,7 +259,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-tag.lib-bundle.link { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .lib-tag.lib-bundle.link:hover { color: var(--fg); } }
 .lib-tag.lib-new.link:hover { background: color-mix(in srgb, var(--accent) 22%, var(--accent-soft)); }
-.lib-tag.lib-unchecked { color: var(--faint); font-weight: 400; }
+.lib-tag.lib-unchecked { color: var(--faint); font-weight: calc(400 + var(--ui-shift, 0)); }
 .lib-tag.lib-unchecked.link { cursor: pointer; }
 .lib-tag.lib-unchecked.link:hover { color: var(--fg-2); }
 /* through the MCP router or each agent's own entry, turned from the row */
@@ -300,7 +300,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 
 /* the sets of shared instructions, each switched on or off */
 .lib-sets .lib-cardhead { padding-bottom: 8px; }
-.lib-set.on .name { font-weight: 600; }
+.lib-set.on .name { font-weight: calc(600 + var(--ui-shift, 0)); }
 .lib-sets .lib-detail { padding-left: 11px; }
 .lib-setagents { padding: 0; min-height: 0; }
 .lib-sets > .lib-cardhead + .row, .lib-sets .lib-detail + .row, .lib-sets .lib-detail + .lib-setadd, .lib-sets .row + .lib-setadd { border-top: 1px solid var(--line-2); }
@@ -327,7 +327,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
    Try again and the × go to a line of their own, at its end (German on a
    320px phone broke "Bibliothek" with the × beside it) */
 .lib-problems-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.lib-problems-head b { flex: 1 1 10em; font-weight: 600; min-width: 0; overflow-wrap: break-word; }
+.lib-problems-head b { flex: 1 1 10em; font-weight: calc(600 + var(--ui-shift, 0)); min-width: 0; overflow-wrap: break-word; }
 .lib-problems-head .action { flex: none; margin-left: auto; }
 .lib-problems-head .lib-problems-all { margin-left: auto; height: 24px; }
 .lib-problems-head .lib-x { margin: -4px -6px -4px -2px; color: var(--muted); }
@@ -379,7 +379,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .editor .lib-ag.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--fg) 30%, transparent); }
 .lib-probefoot .lib-agents { max-width: none; justify-content: flex-start; }
 /* All, ahead of a picker's chips (#1531): a word, set a little apart */
-.lib-agents > .lib-ag.all { padding: 0 8px; margin-right: 4px; font-weight: 500; }
+.lib-agents > .lib-ag.all { padding: 0 8px; margin-right: 4px; font-weight: calc(500 + var(--ui-shift, 0)); }
 .lib-agents > .lib-ag.all.on { color: var(--fg); }
 
 /* in a list row they sit stacked like a hand of cards, on one line, and fan
@@ -431,7 +431,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-row.click:hover > .lib-agents .lib-ag:not(:focus-visible) { outline-color: var(--card-2); }
 .lib-row.click:hover > .lib-agents:hover .lib-ag:not(:focus-visible) { outline-color: transparent; }
 /* All, ahead of the hand: a word, apart from the chips it lights */
-.lib-row > .lib-agents .lib-ag.all { width: auto; padding: 0 7px; margin-right: 6px; justify-content: center; font-size: 11px; font-weight: 500; color: var(--muted); }
+.lib-row > .lib-agents .lib-ag.all { width: auto; padding: 0 7px; margin-right: 6px; justify-content: center; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
 .lib-row > .lib-agents .lib-ag.all.on { color: var(--fg); }
 .lib-row > .lib-agents .lib-ag.all + .lib-ag { margin-left: 0; }
 @media not all and (max-width: 560px) {
@@ -484,7 +484,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .editor label.lib-pick { text-align: start; }
 .lib-pick input { margin: 2px 0 0; accent-color: var(--fg); flex: none; }
 .lib-pick .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.lib-pick .name { font-size: 13px; font-weight: 500; }
+.lib-pick .name { font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); }
 .lib-pick .sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* "adds as skill-creator-openai": a name can be 64 letters long, so the
    tag gives way to the skill's own name and is cut short, its title whole */
@@ -494,7 +494,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 
 /* nothing yet */
 .lib-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 34px 20px 30px; text-align: center; background: var(--card); border: 1px dashed var(--line); border-radius: 12px; }
-.lib-empty b { font-weight: 600; font-size: 13px; }
+.lib-empty b { font-weight: calc(600 + var(--ui-shift, 0)); font-size: 13px; }
 .lib-empty p { margin: 0 0 8px; font-size: 12px; color: var(--muted); max-width: 380px; line-height: 1.5; }
 .lib-none { padding: 14px; font-size: 12px; color: var(--muted); }
 .lib-none.lib-left { padding: 4px 4px 2px; overflow-wrap: anywhere; }
@@ -625,12 +625,12 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .mk-icon img { position: relative; width: 100%; height: 100%; object-fit: cover; display: block; }
 .mk-icon.svg img { width: 72%; height: 72%; object-fit: contain; }
 .mk-icon.mono { background: var(--pill); box-shadow: none; }
-.mk-mono { font-size: 15px; font-weight: 600; color: var(--fg-2); }
+.mk-mono { font-size: 15px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg-2); }
 .mk-icon.skeleton { box-shadow: none; }
 :root[data-theme="dark"] .mk-icon:not(.mono):not(.skeleton) { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mk-icon:not(.mono):not(.skeleton) { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); } }
 .mk-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.mk-name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.2; }
+.mk-name { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); line-height: 1.2; }
 .mk-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-name.big { font-size: 15px; }
 .mk-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--muted); }
@@ -708,7 +708,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-srvwho > .lib-health { justify-self: start; max-width: min(220px, 100%); }
 .lib-srvwho > :not(.name):not(.lib-health) { grid-column: 1 / -1; }
 .lib-health { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 5px; max-width: 220px; height: 17px; margin-left: 7px; padding: 0 6px; border-radius: 6px;
-  font: var(--ui-style, normal) 400 11px var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%); color: var(--muted); white-space: nowrap; transition: background .14s var(--ease); }
+  font: var(--ui-style, normal) calc(400 + var(--ui-shift, 0)) 11px var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%); color: var(--muted); white-space: nowrap; transition: background .14s var(--ease); }
 .lib-health > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lib-health[hidden] { display: none; }
 .lib-health:hover { background: var(--pill); }
@@ -736,7 +736,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-tool.off .lib-tooltxt { opacity: .5; }
 .lib-tool.off .lib-toolname { text-decoration: line-through; }
 .lib-toolcant { margin: 0; padding: 6px 10px; border-top: 1px solid var(--line-2); font-size: 11px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
-.lib-toolname { font: var(--code-style, normal) 500 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); overflow-wrap: anywhere; }
+.lib-toolname { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); overflow-wrap: anywhere; }
 .lib-tooldesc { font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
 .lib-toolfoot { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; border-top: 1px solid var(--line-2); }
 .lib-toolfoot .note { font-size: 11px; color: var(--faint); }
@@ -766,7 +766,8 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
    its repository in bold, its chips cut out of the shade */
 .lib-row.lib-grouphead { background: var(--card-2); }
 .lib-row.lib-grouphead.click:hover { background: color-mix(in srgb, var(--card-2) 70%, var(--pill)); }
-.lib-grouphead .name, .lib-grouphead .name.mono { font-weight: 600; }
+.lib-grouphead .name { font-weight: calc(600 + var(--ui-shift, 0)); }
+.lib-grouphead .name.mono { font-weight: calc(600 + var(--code-shift, 0)); }
 .lib-grouphead > .lib-agents .lib-ag:not(:focus-visible) { outline-color: var(--card-2); }
 .lib-grouphead .sub { font-size: 11px; }
 .lib-grouphead > .lib-logo, .lib-grouphead > .lib-glyph { align-self: center; margin-top: 0; }
@@ -844,7 +845,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-vl > .row.lib-subhead { height: 36px; min-height: 0; padding: 0 12px 0 14px; gap: 8px; }
 .lib-subhead { background: var(--card-2); }
 .lib-subhead .name { font-size: 12px; color: var(--fg-2); }
-.lib-subhead .name.mono { font: var(--code-style, normal) 500 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
+.lib-subhead .name.mono { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
 .lib-subhead .sub { margin: 0; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .lib-subhead .lib-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
 .lib-row.lib-subhead:hover { background: color-mix(in srgb, var(--card-2) 70%, var(--pill)); }
@@ -859,14 +860,14 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-list > .row.lib-subagent.picked { background: var(--accent-soft); }
 .lib-pickbar { position: sticky; bottom: 12px; z-index: 3; margin-top: 8px; min-height: 44px; flex-wrap: wrap; row-gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
 .lib-pickall { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
-.lib-pickn { font-size: 12px; font-weight: 500; color: var(--fg); white-space: nowrap; }
-.lib-pickn.none { font-weight: 400; color: var(--faint); white-space: normal; }
+.lib-pickn { font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); white-space: nowrap; }
+.lib-pickn.none { font-weight: calc(400 + var(--ui-shift, 0)); color: var(--faint); white-space: normal; }
 .lib-pickbar .lib-updall { height: 24px; padding: 0 9px; font-size: 12px; flex: none; }
 /* one the bar's Remove left (#1852): why, in its line's place */
 .lib-row .sub.lib-pickerr { color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-subhead > .lib-agents { margin-left: auto; }
 .lib-pickbar .lib-groupname { flex: 1 1 140px; min-width: 100px; max-width: 240px; margin: 0; }
-.lib-grouphead .lib-grouprename-in { height: 24px; margin: 0; max-width: 260px; font-weight: 500; }
+.lib-grouphead .lib-grouprename-in { height: 24px; margin: 0; max-width: 260px; font-weight: calc(500 + var(--ui-shift, 0)); }
 
 /* Safari before 15.4 has no :focus-visible and drops the chips' rings
    above: there they go by :focus */
@@ -942,7 +943,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .mk-sheet .mk-browser-folder { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; max-width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--card); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
 .mk-sheet .mk-browser-folder[hidden] { display: none; }
 .mk-sheet .mk-browser-folder > svg { grid-row: span 2; color: var(--fg-2); }
-.mk-sheet .mk-browser-folder-name { font-size: 12.5px; font-weight: 500; }
+.mk-sheet .mk-browser-folder-name { font-size: 12.5px; font-weight: calc(500 + var(--ui-shift, 0)); }
 .mk-sheet .mk-browser-folder-path { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 /* the ask is a line of its own under the row, from the name's left edge
    to the row's right one (tao0194: in the name's column it was squeezed
@@ -1006,7 +1007,7 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 .lib-memstats { margin-bottom: 12px; }
 .lib-memstats.wait .ms-tiles { opacity: .55; }
 .lib-memstats .ms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 2px 16px; }
-.lib-memstats .ms-title { min-width: 0; font-size: 12px; font-weight: 500; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-memstats .ms-title { min-width: 0; font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-memstats .ms-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 4px 6px 6px; transition: opacity .15s ease; }
 .lib-memstats .ms-tile { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 8px 10px 10px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
 @media (hover: hover) and (pointer: fine) { .lib-memstats .ms-tile:hover { background: var(--pill); } }
@@ -1015,8 +1016,8 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 .lib-memstats .ms-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .lib-memstats .ms-name { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-memstats .ms-value { display: flex; align-items: baseline; gap: 3px; margin-top: 3px; color: var(--fg); white-space: nowrap; }
-.lib-memstats .ms-value span { font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.15; }
-.lib-memstats .ms-value small { font-size: 12px; color: var(--muted); font-weight: 500; }
+.lib-memstats .ms-value span { font-size: 22px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; line-height: 1.15; }
+.lib-memstats .ms-value small { font-size: 12px; color: var(--muted); font-weight: calc(500 + var(--ui-shift, 0)); }
 .lib-memstats .ms-sub { margin-top: 1px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-memstats .ms-spark { display: flex; align-items: flex-end; gap: 2px; height: 22px; margin-top: 9px; box-shadow: inset 0 -1px 0 var(--line-2); }
 .lib-memstats .ms-spark span { flex: 1 1 0; min-width: 1px; height: 100%; display: flex; align-items: flex-end; }
@@ -1056,8 +1057,8 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 .lib-memstats .ms-none { display: flex; align-items: center; justify-content: center; height: 96px; font-size: 12px; color: var(--muted); text-align: center; }
 .lib-memstats .ms-read { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 2px; min-height: 34px; margin-top: 2px; font-size: 11.5px; line-height: 16px; color: var(--fg-2); }
 .lib-memstats .ms-read .ms-about { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.lib-memstats .ms-read b { font-weight: 500; color: var(--muted); }
-.lib-memstats .ms-read strong { font-size: 13px; font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+.lib-memstats .ms-read b { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
+.lib-memstats .ms-read strong { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); font-variant-numeric: tabular-nums; }
 .lib-memstats .ms-read em { font-style: normal; color: var(--fg); font-variant-numeric: tabular-nums; }
 .lib-memstats .ms-read .ms-muted { color: var(--muted); }
 /* narrow: two tiles a row */
@@ -1073,7 +1074,7 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 .lib-membar .lib-memq { flex: 1 1 180px; min-width: 0; max-width: 320px; height: 28px; }
 .lib-membar .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }
 .lib-membar .lib-menu > span:first-child, .lib-memline .lib-menu > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lib-mems .lib-mem > .who .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 400; }
+.lib-mems .lib-mem > .who .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: calc(400 + var(--ui-shift, 0)); }
 .lib-mems .lib-mem.open > .who .name { -webkit-line-clamp: unset; white-space: pre-wrap; }
 .lib-mems .lib-mem > .who .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-memdetail { padding-left: 12px; }
@@ -1197,14 +1198,14 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .lib-mcpfigs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line-2); }
 .lib-mcpfig { min-width: 0; padding: 13px 16px 14px; }
 .lib-mcpfig + .lib-mcpfig { box-shadow: inset 1px 0 0 var(--line-2); }
-.lib-mcpfl { font-size: 11.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lib-mcpfv { margin-top: 3px; font-size: 22px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpfl { font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpfv { margin-top: 3px; font-size: 22px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; line-height: 1.15; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-mcpfig.bad .lib-mcpfv { color: var(--red); }
 .lib-mcpff { margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the chart: a readout, the bars, three dates under them */
 .lib-mcpchart { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 16px 12px; }
 .lib-mcpread { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 18px; font-size: 12px; }
-.lib-mcpwhen { min-width: 0; color: var(--fg); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mcpwhen { min-width: 0; color: var(--fg); font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-mcpwhat { flex: none; display: inline-flex; gap: 10px; color: var(--fg-2); }
 .lib-mcpwhat .bad { color: var(--red); }
 .lib-mcpplot { position: relative; display: flex; align-items: stretch; gap: 4px; height: 132px; padding-top: 14px; border-bottom: 1px solid var(--line); }
@@ -1223,13 +1224,13 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .lib-mcpaxis { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--faint); white-space: nowrap; }
 /* a group: a quiet heading and its count over an inset list */
 .lib-mcpgrp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.lib-mcpsec { display: flex; align-items: baseline; gap: 6px; padding: 0 12px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.lib-mcpsec { display: flex; align-items: baseline; gap: 6px; padding: 0 12px; font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
 .lib-mcpn { color: var(--faint); }
 .lib-mcpcalls .lib-mcplist .row { min-height: 44px; padding: 7px 12px; gap: 10px; flex-wrap: nowrap; }
 .lib-mcpcalls .lib-mcplist > .row { border-top: 0; }
 .lib-mcpcalls .lib-mcplist > .row:not(:first-child) { box-shadow: inset 0 1px 0 var(--line-2); }
 .lib-mcpcalls .lib-mcplist .row > :is(.ic, .lib-glyph, .lib-logo) { width: 24px; height: 24px; flex: none; }
-.lib-mcpcalls .lib-mcplist .name { font-weight: 400; }
+.lib-mcpcalls .lib-mcplist .name { font-weight: calc(400 + var(--ui-shift, 0)); }
 /* a server's figures in columns, under a line naming them */
 .lib-mcpservers { display: flex; flex-direction: column; gap: 4px; }
 .lib-mcpcols { display: flex; gap: 10px; padding: 0 13px; font-size: 11px; color: var(--faint); }
@@ -1263,7 +1264,7 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 .lib-mcpfailrow > .lib-glyph.lib-mcpbadic { color: var(--red); background: var(--red-soft); }
 .lib-mcpsrvname { color: var(--muted); }
 .lib-mcpwhenat { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 1px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.lib-mcpx { padding: 0 6px; height: 18px; line-height: 18px; border-radius: 9px; background: var(--pill); color: var(--fg-2); font-size: 11px; font-weight: 500; }
+.lib-mcpx { padding: 0 6px; height: 18px; line-height: 18px; border-radius: 9px; background: var(--pill); color: var(--fg-2); font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); }
 .lib-mcpfaildet { padding: 2px 12px 12px 46px; background: var(--card-2); box-shadow: inset 0 1px 0 var(--line-2); overflow: hidden; }
 .lib-mcpfaildet[hidden] { display: none; }
 .lib-mcperrfull { margin: 10px 0 8px; max-height: 168px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); font-size: 11.5px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
@@ -1280,7 +1281,7 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 .lib-mcpagent .lib-mcpc:last-child { width: auto; min-width: 58px; }
 .lib-mcpnote { margin: -6px 12px 0; }
 .lib-mcpnone { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: auto; padding: 36px 12px; text-align: center; color: var(--muted); }
-.lib-mcpnone > b { color: var(--fg); font-weight: 600; font-size: 14px; }
+.lib-mcpnone > b { color: var(--fg); font-weight: calc(600 + var(--ui-shift, 0)); font-size: 14px; }
 .lib-mcpnone > p { margin: 0; max-width: 380px; font-size: 12.5px; line-height: 1.5; text-wrap: balance; }
 .lib-glyph.lib-mcpnoneic { width: 40px; height: 40px; border-radius: 11px; margin-bottom: 6px; }
 .lib-glyph.lib-mcpnoneic svg { width: 20px; height: 20px; }

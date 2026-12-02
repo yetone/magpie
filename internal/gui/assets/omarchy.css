@@ -35,8 +35,8 @@ html.omarchy .modal { background: color-mix(in srgb, var(--bg) 55%, transparent)
 html.omarchy .modal .dialog { background: var(--bg); border: var(--om-border) solid var(--om-edge); }
 
 /* labels as Omarchy's shell sets its headings: uppercase, spaced out */
-html.omarchy :is(.label, .pop li.group, .kpi span, .editor .ehead + * .k) { letter-spacing: .12em; text-transform: uppercase; font-weight: 500; }
-html.omarchy .brand { letter-spacing: 0; font-weight: 700; }
+html.omarchy :is(.label, .pop li.group, .kpi span, .editor .ehead + * .k) { letter-spacing: .12em; text-transform: uppercase; font-weight: calc(500 + var(--ui-shift, 0)); }
+html.omarchy .brand { letter-spacing: 0; font-weight: calc(700 + var(--ui-shift, 0)); }
 
 /* the tabs: no track, the chosen one a faint square with its text in the accent */
 html.omarchy .seg { background: transparent; }

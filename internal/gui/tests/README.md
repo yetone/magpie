@@ -101,10 +101,13 @@ no scroll on click in Chromium and WebKit, in English and Chinese.
 `ARTIFACT_DIR` retains screenshots; `MAGPIE_FONT_ASSETS` can point to an older
 asset directory to verify that the test fails on the missing picker.
 `font-cascade.test.cjs` checks that a reset restores the original weights
-under bold parents, while explicit component emphasis survives a choice.
+under bold parents, while explicit component emphasis keeps its distance
+from a chosen weight. `font-weight-follows.test.cjs` reads every word Settings
+and the sidebar show with no font and with a Bold and an ExtraLight choice,
+and holds every stylesheet's weights and families to the chosen fonts.
 
 ```sh
-node --test internal/gui/tests/fonts.test.cjs internal/gui/tests/font-cascade.test.cjs internal/gui/tests/win-fonts.test.cjs
+node --test internal/gui/tests/fonts.test.cjs internal/gui/tests/font-cascade.test.cjs internal/gui/tests/font-weight-follows.test.cjs internal/gui/tests/win-fonts.test.cjs
 go test -v ./internal/fonts
 go test -tags nogui ./internal/settings ./internal/gui -run '^TestFont'
 ```

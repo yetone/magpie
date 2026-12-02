@@ -26,7 +26,7 @@
 /* the week's picks: the day's plugin, the most downloaded, the most starred */
 .pm-recs { gap: 10px; }
 .pm-rectitle { display: flex; align-items: baseline; gap: 8px; padding: 0 2px; }
-.pm-rectitle h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.pm-rectitle h2 { margin: 0; font-size: 15px; font-weight: calc(650 + var(--ui-shift, 0)); letter-spacing: -.01em; }
 .pm-rectitle span { font-size: 11.5px; color: var(--muted); }
 .pm-rec { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; align-items: stretch; }
 .pm-rec.two { grid-template-columns: 1.3fr 1fr; }
@@ -34,7 +34,7 @@
 .pm-hero { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; cursor: pointer; transition: border-color .14s ease, box-shadow .14s ease; }
 .pm-hero:hover { border-color: color-mix(in srgb, var(--fg) 16%, var(--line)); box-shadow: 0 4px 14px rgba(20, 22, 30, .07); }
 .pm-hero:focus-visible, .pm-rrow:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); }
-.pm-eyebrow { font-size: 11px; font-weight: 600; color: var(--accent); }
+.pm-eyebrow { font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--accent); }
 .pm-htop { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pm-logo.hero { width: 52px; height: 52px; border-radius: 14px; }
 .pm-logo.hero .ic { width: 30px; height: 30px; }
@@ -42,22 +42,22 @@
 .pm-hsum { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .pm-stats { display: flex; gap: 22px; margin-top: auto; padding-top: 2px; }
 .pm-stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.pm-stat b { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pm-stat b { font-size: 14px; font-weight: calc(650 + var(--ui-shift, 0)); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pm-stat span { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .pm-hact { display: flex; align-items: center; gap: 8px; }
 .pm-act.ghost { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-2); }
 .pm-act.ghost:hover { background: var(--pill); color: var(--fg); }
 .pm-rank { display: flex; flex-direction: column; padding: 12px 8px 8px; }
 .pm-rhead { display: flex; align-items: baseline; gap: 7px; padding: 0 8px 6px; }
-.pm-rhead b { font-size: 12.5px; font-weight: 650; }
+.pm-rhead b { font-size: 12.5px; font-weight: calc(650 + var(--ui-shift, 0)); }
 .pm-rhead span { font-size: 11px; color: var(--muted); }
 .pm-rrow { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 9px; cursor: pointer; transition: background .14s ease; }
 .pm-rrow:hover { background: var(--pill); }
-.pm-rnum { flex: none; width: 14px; text-align: center; font-size: 11.5px; font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
+.pm-rnum { flex: none; width: 14px; text-align: center; font-size: 11.5px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--faint); font-variant-numeric: tabular-nums; }
 .pm-rrow .pm-logo { width: 28px; height: 28px; border-radius: 8px; }
 .pm-rrow .pm-logo .ic { width: 16px; height: 16px; }
 .pm-rwho { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.pm-rwho b { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-rwho b { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-rwho span { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-rec.ghost .pm-hero, .pm-rec.ghost .pm-rank { cursor: default; gap: 10px; padding: 16px; min-height: 196px; }
 .pm-rec.ghost .sk { height: 10px; border-radius: 5px; background: var(--pill); animation: pm-pulse 1.4s linear infinite; }
@@ -71,7 +71,7 @@
 .pm-bar .segs .opt.on em { color: var(--muted); }
 .pm-bar .grow { flex: 1; }
 .pm-pop { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: none; box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; transition: background .14s ease, color .14s ease; }
-.pm-pop b { font-weight: 500; color: var(--fg); }
+.pm-pop b { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
 .pm-pop:hover { background: var(--pill); }
 .pm-pop:active { transform: scale(.97); }
 .pm-sechead .pm-n { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
@@ -95,7 +95,7 @@
 /* sections of cards */
 .pm-sec { display: flex; flex-direction: column; gap: 9px; }
 .pm-sechead { display: flex; align-items: baseline; gap: 8px; padding: 0 2px; flex-wrap: wrap; }
-.pm-sechead h3 { margin: 0; font-size: 12.5px; font-weight: 650; }
+.pm-sechead h3 { margin: 0; font-size: 12.5px; font-weight: calc(650 + var(--ui-shift, 0)); }
 .pm-sechead span { font-size: 11.5px; color: var(--muted); }
 .pm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(262px, 1fr)); gap: 10px; }
 /* a long list draws only the rows near the view (plugingrid.js) */
@@ -124,10 +124,10 @@
 .pm-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pm-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .pm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pm-name b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-name b { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pm-by { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pm-by > span { overflow: hidden; text-overflow: ellipsis; }
-.pm-verified { display: inline-flex; align-items: center; gap: 3px; color: var(--green); font-weight: 500; }
+.pm-verified { display: inline-flex; align-items: center; gap: 3px; color: var(--green); font-weight: calc(500 + var(--ui-shift, 0)); }
 .pm-verified svg, .pm-dl svg { flex: none; }
 .pm-sum {
   margin: 0; font-size: 12px; line-height: 1.45; color: var(--fg-2); min-height: 2.9em;
@@ -136,7 +136,7 @@
 .pm-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 18px; }
 .pm-dl { display: inline-flex; align-items: center; gap: 3px; }
 .pm-ver { font: var(--code-style, normal) var(--code-weight, 400) 10.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); }
-.pm-chip { display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: 500; background: var(--pill); color: var(--fg-2); }
+.pm-chip { display: inline-flex; align-items: center; height: 17px; padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: calc(500 + var(--ui-shift, 0)); background: var(--pill); color: var(--fg-2); }
 .pm-chip.up { background: var(--accent-soft); color: var(--accent); }
 button.pm-chip { border: 0; font-family: inherit; cursor: pointer; }
 button.pm-chip.up:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); }
@@ -152,7 +152,7 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
 .pm-row .sub.ask { color: var(--fg); }
 /* unofficial: a hairline and a small amber dot, quiet beside the rest
    of the line (yetone: 这些配色有点丑，一点都不优雅精致) */
-.pm-chip.warn { gap: 5px; background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-2); font-weight: 400; }
+.pm-chip.warn { gap: 5px; background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-2); font-weight: calc(400 + var(--ui-shift, 0)); }
 .pm-chip.warn .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); flex: none; }
 /* a provider two installed plugins sign in to: a line that wraps, never clipped */
 .pm-row .sub.pm-clash { display: block; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
@@ -163,7 +163,7 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
 .pm-foot .pm-check .spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
 /* what a plugin is reads as the line's other facts do (stars, version):
    its glyph and its word, no fill of its own */
-.pm-chip.kind { gap: 4px; flex: none; padding: 0; background: none; color: var(--fg-2); font-weight: 400; }
+.pm-chip.kind { gap: 4px; flex: none; padding: 0; background: none; color: var(--fg-2); font-weight: calc(400 + var(--ui-shift, 0)); }
 .pm-chip.kind svg { flex: none; }
 /* yet the two kinds part at a glance (yetone: 中间件和供应商稍微有点区分吧):
    each its own hue on the glyph and word, softened toward the text;
@@ -180,7 +180,7 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
 .pm-act {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   height: 26px; min-width: 64px; padding: 0 12px; border-radius: 13px;
-  font-size: 12px; font-weight: 600; white-space: nowrap;
+  font-size: 12px; font-weight: calc(600 + var(--ui-shift, 0)); white-space: nowrap;
   background: var(--pill); color: var(--fg-2); transition: background .14s ease, color .14s ease, filter .14s ease;
 }
 .pm-act:hover:not(:disabled) { background: var(--pill-hover); color: var(--fg); }
@@ -200,7 +200,7 @@ button.pm-chip:disabled { cursor: default; opacity: .6; }
 .pm-act.primary:hover:not(:disabled), .pm-dact .pm-act.go:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); filter: brightness(1.08); }
 .pm-act.done { background: none; color: var(--green); padding: 0 8px; min-width: 0; }
 .pm-act.done:hover:not(:disabled) { background: var(--green-soft); color: var(--green); }
-.pm-act.busy { color: var(--muted); font-weight: 500; }
+.pm-act.busy { color: var(--muted); font-weight: calc(500 + var(--ui-shift, 0)); }
 .pm-act:disabled:not(.busy):not(.done) { opacity: .55; }
 .pm-act .spin { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
 
@@ -294,7 +294,7 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-row .pm-logo { width: 32px; height: 32px; border-radius: 9px; }
 .pm-row .pm-logo .ic { width: 18px; height: 18px; }
 .pm-row .who { flex: 1 1 150px; min-width: 0; }
-.pm-row .name { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; font-size: 13px; font-weight: 500; }
+.pm-row .name { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); }
 .pm-row .name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pm-row .sub { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; margin-top: 2px; font-size: 11.5px; color: var(--muted); }
 .pm-row .sub.bad { color: var(--red); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -323,7 +323,7 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-row.off .who, .pm-row.off .pm-logo { opacity: .5; }
 .pm-foot { display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 11px; color: var(--faint); }
 .pm-none { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 44px 16px; text-align: center; }
-.pm-none b { font-size: 13.5px; font-weight: 600; margin-top: 4px; }
+.pm-none b { font-size: 13.5px; font-weight: calc(600 + var(--ui-shift, 0)); margin-top: 4px; }
 .pm-none p { margin: 0 0 6px; font-size: 12px; color: var(--muted); max-width: 320px; line-height: 1.5; }
 
 /* a plugin's page */
@@ -336,7 +336,7 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-dsum { margin: 0; font-size: 13px; line-height: 1.5; color: var(--fg); }
 .pm-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 1px; border-radius: 10px; overflow: hidden; background: var(--line-2); border: 1px solid var(--line-2); }
 .pm-fact { display: flex; flex-direction: column; gap: 2px; padding: 8px 11px; background: var(--card); min-width: 0; }
-.pm-fact .k { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.pm-fact .k { font-size: 10.5px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .pm-fact .v { font-size: 12.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .pm-links { display: flex; gap: 6px; flex-wrap: wrap; }
 .pm-link { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 7px; background: var(--pill); color: var(--fg-2); font-size: 11.5px; text-decoration: none; }
@@ -354,9 +354,9 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-md { font-size: 12.5px; line-height: 1.6; color: var(--fg-2); overflow-wrap: anywhere; }
 .pm-md > :first-child { margin-top: 0; }
 .pm-md h3, .pm-md h4, .pm-md h5, .pm-md h6 { color: var(--fg); margin: 16px 0 6px; line-height: 1.3; text-wrap: balance; }
-.pm-md h3 { font-size: 15px; font-weight: 650; }
-.pm-md h4 { font-size: 13.5px; font-weight: 650; }
-.pm-md h5, .pm-md h6 { font-size: 12.5px; font-weight: 600; }
+.pm-md h3 { font-size: 15px; font-weight: calc(650 + var(--ui-shift, 0)); }
+.pm-md h4 { font-size: 13.5px; font-weight: calc(650 + var(--ui-shift, 0)); }
+.pm-md h5, .pm-md h6 { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); }
 .pm-md p { margin: 0 0 9px; }
 .pm-md ul, .pm-md ol { margin: 0 0 9px; padding-left: 20px; }
 .pm-md li + li { margin-top: 2px; }
@@ -370,7 +370,7 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-table { overflow-x: auto; margin: 0 0 10px; }
 .pm-md table { border-collapse: collapse; font-size: 12px; }
 .pm-md th, .pm-md td { padding: 5px 9px; border: 1px solid var(--line-2); text-align: left; vertical-align: top; }
-.pm-md th { background: var(--card-2); font-weight: 600; color: var(--fg); }
+.pm-md th { background: var(--card-2); font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
 
 /* the add sheet's row to Plugins */
 .tile.more-plugins { color: var(--accent); }
@@ -431,5 +431,5 @@ body.window .pm-manual { --bleed-l: 16px; }
 .pm-chg-h { display: flex; align-items: baseline; gap: 8px; }
 .pm-chg-day { font-size: 11px; color: var(--muted); }
 .pm-chg .pm-md { font-size: 12px; line-height: 1.5; margin-top: 2px; }
-.pm-chg .pm-md :is(h3, h4, h5, h6) { font-size: 12px; font-weight: 600; margin: 6px 0 2px; }
+.pm-chg .pm-md :is(h3, h4, h5, h6) { font-size: 12px; font-weight: calc(600 + var(--ui-shift, 0)); margin: 6px 0 2px; }
 .pm-chg .pm-md > :last-child { margin-bottom: 0; }

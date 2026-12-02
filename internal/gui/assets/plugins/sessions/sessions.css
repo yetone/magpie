@@ -24,13 +24,13 @@
 .sm-note { margin: 0 2px; }
 /* where a session said what was searched for, the words themselves marked */
 .row .sub.sm-hit { color: var(--fg-2); }
-.sm-hit mark { background: var(--accent-soft); color: var(--fg); border-radius: 3px; padding: 0 1px; font-weight: 500; }
+.sm-hit mark { background: var(--accent-soft); color: var(--fg); border-radius: 3px; padding: 0 1px; font-weight: calc(500 + var(--ui-shift, 0)); }
 /* a hit's words open the conversation at them */
 button.sub.sm-hit { display: block; width: 100%; height: auto; margin: 1px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 11.5px; line-height: inherit; text-align: left; cursor: pointer; border-radius: 0; }
 @media (hover: hover) and (pointer: fine) { button.sub.sm-hit:hover { color: var(--fg); background: none; } }
 /* the same words in other agents' sessions, after the agent's own */
 .sm-else-head { min-height: 32px; gap: 8px; }
-.sm-else-head .name { flex: 1; font-size: 12px; font-weight: 500; color: var(--faint); }
+.sm-else-head .name { flex: 1; font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--faint); }
 .sm-else-head .note { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .sm-else > .row + .row { border-top: 1px solid var(--line-2); }
 button.row.sm-else-row { width: 100%; gap: 10px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
@@ -62,7 +62,7 @@ button.row.sm-else-row { width: 100%; gap: 10px; text-align: left; cursor: point
 .row.sm-folder:hover, .row.sm-others-row:hover { background: color-mix(in srgb, var(--pill) 40%, transparent); }
 .sm-fwords { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
 .sm-fline { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-.sm-fline .name, .sm-others-row .name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--fg); }
+.sm-fline .name, .sm-others-row .name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
 .row.sm-folder .sm-path { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
 .sm-latest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .sm-when { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
@@ -83,7 +83,7 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 /* a control's room on a row without it (the icons' are .copy, as wide), so every row's columns line up
    (ysm119 on Discord); and Resume is as wide when it says Copied */
 .sm-slot { visibility: hidden; pointer-events: none; }
-.sm-slot-resume { flex: none; height: 24px; padding: 0 10px; border: 0; border-radius: 7px; font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.sm-slot-resume { flex: none; height: 24px; padding: 0 10px; border: 0; border-radius: 7px; font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; }
 .row.sm-sess .sm-slot-carry { height: 24px; }
 .row.sm-sess [data-wide]::before, .row.sm-sess [data-wide]::after { content: attr(data-wide); display: block; height: 0; overflow: hidden; visibility: hidden; }
 .row.sm-sess [data-wide]::after { content: attr(data-wide2); }
@@ -164,7 +164,7 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 .sm-record .lib-switch { cursor: pointer; padding: 0; border: 0; }
 .sm-record .lib-switch:disabled { opacity: .5; cursor: default; }
 .sm-record-words { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sm-record-name { font-size: 12.5px; font-weight: 500; color: var(--fg); }
+.sm-record-name { font-size: 12.5px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); }
 .sm-record-sub { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 .sm-record-clear { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
 .sm-record-clear:hover:not(:disabled) { color: var(--red); background: var(--red-soft); }
@@ -192,7 +192,7 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 /* the consent (RustCats on X): which agents' sessions may be read, asked
    before any is; a plain grouped list of switches, as System Settings */
 .sm-consent { display: flex; flex-direction: column; gap: 10px; max-width: 560px; margin: 8px auto 16px; padding: 18px 18px 16px; border-radius: 12px; background: var(--card, var(--bg)); box-shadow: 0 0 0 0.5px var(--line); }
-.sm-consent-title { font-size: 14px; font-weight: 600; color: var(--fg); }
+.sm-consent-title { font-size: 14px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); }
 .sm-consent-sub, .sm-consent-none { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .sm-consent-list { margin: 2px 0 0; }
 .sm-consent-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 12px; cursor: pointer; }
@@ -212,7 +212,7 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 .sm-speed .sm-curve { display: block; flex: none; }
 .sm-speed-val { min-width: 72px; text-align: right; }
 .sm-speed-val.live { color: var(--fg); }
-.sm-speed-val b { font-size: 13px; font-weight: 600; }
+.sm-speed-val b { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); }
 .sm-speed-val small { font-size: 11px; color: var(--muted); }
 .sm-curve-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 .sm-curve-fill { fill: var(--accent); fill-opacity: .08; }
@@ -224,7 +224,7 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 .pop.sm-speed-pop { width: min(340px, calc(100vw - 16px)); max-height: none; padding: 14px 16px; gap: 10px; transform-origin: right top; font-variant-numeric: tabular-nums; }
 .pop.sm-speed-pop.up { transform-origin: right bottom; }
 .sm-sp-head { display: flex; align-items: baseline; gap: 6px; }
-.sm-sp-big { font-size: 28px; font-weight: 600; letter-spacing: -.02em; color: var(--fg); }
+.sm-sp-big { font-size: 28px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); }
 .sm-sp-unit { font-size: 12px; color: var(--muted); }
 .sm-sp-chart { position: relative; height: 72px; }
 .sm-sp-chart .sm-curve { width: 100%; }
@@ -233,7 +233,7 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
 .sm-sp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-2); }
 .sm-sp-stats > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sm-sp-k { font-size: 11px; color: var(--muted); }
-.sm-sp-v { font-size: 13px; font-weight: 500; color: var(--fg); white-space: nowrap; }
+.sm-sp-v { font-size: 13px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); white-space: nowrap; }
 
 /* a conversation in a sheet of its own: the turns, top and bottom in its head */
 .modal .editor.sess-sheet { height: min(760px, calc(100vh - 80px)); }
@@ -245,7 +245,7 @@ body.window .row.sm-sub-row { min-height: 42px; padding-left: calc(14px + var(--
    answer read as the conversation; the steps between fold to one line,
    and each step to its first lines */
 .sess-talk .sess-ask:not(:first-child) { margin-top: 16px; }
-.sess-talk .sess-ask .cx-t, .sess-talk .sess-final .cx-t { padding: 9px 12px; border-radius: 10px; font: 13px/1.55 var(--font); color: var(--fg); }
+.sess-talk .sess-ask .cx-t, .sess-talk .sess-final .cx-t { padding: 9px 12px; border-radius: 10px; font: var(--ui-style, normal) var(--ui-weight, 400) 13px/1.55 var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%); color: var(--fg); }
 .sess-talk .sess-ask .cx-t { border-color: transparent; background: var(--accent-soft); }
 .sess-steps { margin: 0 0 6px; }
 .sess-steps > summary { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px 0 8px; border-radius: 6px; list-style: none; font-size: 11.5px; color: var(--muted); cursor: pointer; user-select: none; -webkit-user-select: none; }

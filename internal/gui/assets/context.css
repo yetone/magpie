@@ -28,14 +28,14 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
    own, where the id ends in an ellipsis */
 .ctx-end { display: flex; flex: 1 1 auto; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
 .ctx-head .grow, .ctx-foot .grow, .ctx-contents-head .grow, .ctx-agent-head .grow, .ctx-agent-foot .grow, .ctx-sess-head .grow { flex: 1; }
-.ctx-title { flex: none; font-size: 13px; font-weight: 600; color: var(--fg); white-space: nowrap; }
+.ctx-title { flex: none; font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); white-space: nowrap; }
 .ctx-route, .ctx-who, .ctx-what { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 /* the title never gives way: the model id does, down to its ellipsis, and
    past that the route is cut at its own edge, so nothing in it is drawn
    over the title or the state (packinggoods on Discord: in a narrow window
    the provider's icon sat on the end of "Context window") */
 .ctx-route { gap: 6px; font-size: 12px; overflow: hidden; }
-.ctx-who { flex: none; color: var(--fg-2); font-weight: 500; white-space: nowrap; }
+.ctx-who { flex: none; color: var(--fg-2); font-weight: calc(500 + var(--ui-shift, 0)); white-space: nowrap; }
 /* the line's middle is the text's, but its letters sit lower in it: an
    icon goes down to them, the model's to its lowercase id's middle, the
    agent's between its name's capitals and lowercase (the owner) */
@@ -44,7 +44,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-sep { flex: none; color: var(--faint); }
 :where(.ctx-card.max420) :is(.ctx-who-n, .ctx-sep) { display: none; }
 .ctx-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--code-font, var(--code)); font-size: 11px; color: var(--muted); }
-.ctx-state { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 500; background: var(--pill); color: var(--fg-2); }
+.ctx-state { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); background: var(--pill); color: var(--fg-2); }
 .ctx-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
 .ctx-state.counted i { background: var(--green); }
 .ctx-state.live { background: var(--green-soft); color: var(--green); }
@@ -56,7 +56,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-state-w > span:not(.on) { visibility: hidden; }
 @keyframes ctx-pulse { 50% { opacity: .35; transform: scale(.8); } }
 
-.ctx-k { display: flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.ctx-k { display: flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 :root[lang="zh"] .ctx-k, :root[lang="ja"] .ctx-k { letter-spacing: .02em; }
 .ctx-top { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px 28px; }
 .ctx-top > :only-child { grid-column: 1 / -1; }
@@ -64,7 +64,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 /* the figure and its words apart: a flex item's leading space is dropped,
    so the gap is the space ("—命中" read as one, dumplings on Discord) */
 .ctx-big { display: flex; align-items: baseline; gap: .35em; white-space: nowrap; color: var(--muted); font-size: 13px; }
-.ctx-big b { font-size: 28px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; color: var(--fg); }
+.ctx-big b { font-size: 28px; line-height: 1.1; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); }
 .ctx-sub { font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :root[lang="zh"] .ctx-sub, :root[lang="ja"] .ctx-sub { letter-spacing: .02em; }
 .ctx-health { height: 17px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 9px; font-size: 10px; letter-spacing: .03em; }
@@ -105,7 +105,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-tip-head span:last-child { color: var(--muted); }
 .ctx-tip-row { display: flex; gap: 10px; color: var(--fg-2); }
 .ctx-tip-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-tip-row.on { color: var(--fg); font-weight: 500; }
+.ctx-tip-row.on { color: var(--fg); font-weight: calc(500 + var(--ui-shift, 0)); }
 .ctx-tip-more { color: var(--muted); font-size: 10.5px; }
 
 .ctx-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: -4px; }
@@ -123,7 +123,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 6px; margin: 0 -6px; border-radius: 6px; font-size: 12px; }
 .ctx-row:hover { background: var(--pill); }
 .ctx-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; overflow: hidden; white-space: nowrap; }
-.ctx-name b { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }
+.ctx-name b { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }
 .ctx-name small { color: var(--faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; min-width: 0; }
 .ctx-x { font-size: 11px; color: var(--muted); }
 .ctx-tag { flex: none; font-family: var(--code-font, var(--code)); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--pill); color: var(--muted); }
@@ -190,10 +190,10 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-who-box { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .ctx-who-box .ctx-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ctx-who-box .ctx-who .ic { width: 20px; height: 20px; flex: none; }
-.ctx-who-box .ctx-who b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-who-box .ctx-who b { font-size: 14px; font-weight: calc(600 + var(--ui-shift, 0)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-who-sub { font-size: 11px; color: var(--muted); }
 .ctx-grade { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
-.ctx-grade-word { font-size: 10.5px; font-weight: 600; }
+.ctx-grade-word { font-size: 10.5px; font-weight: calc(600 + var(--ui-shift, 0)); }
 .ctx-ring { position: relative; width: 52px; height: 52px; --tone: var(--accent); }
 .ctx-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ctx-ring circle { fill: none; stroke-width: 5; stroke-linecap: round; }
@@ -201,7 +201,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-ring .arc { stroke: var(--tone); stroke-dashoffset: var(--to); animation: ctx-arc .9s var(--ease, ease) backwards; }
 .ctx-pane.still .ctx-waffle > i, .ctx-pane.still .ctx-bar i, .ctx-pane.still .ctx-ring .arc { animation: none; }
 @keyframes ctx-arc { from { stroke-dashoffset: 163.36; } }
-.ctx-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.ctx-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 16px; font-weight: calc(650 + var(--ui-shift, 0)); letter-spacing: -.02em; }
 .ctx-ring.great, .ctx-grade-word.great { --tone: var(--green); color: var(--green); }
 .ctx-ring.good, .ctx-grade-word.good { --tone: var(--c2); color: var(--c2); }
 .ctx-ring.fair, .ctx-grade-word.fair { --tone: var(--amber); color: var(--amber); }
@@ -219,7 +219,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-score .v { color: var(--muted); font-size: 10.5px; }
 .ctx-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .ctx-tags:empty { display: none; }
-.ctx-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 11.5px; font-weight: 500; background: var(--pill); color: var(--fg-2); cursor: default; }
+.ctx-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 11.5px; font-weight: calc(500 + var(--ui-shift, 0)); background: var(--pill); color: var(--fg-2); cursor: default; }
 .ctx-chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--c7); }
 .ctx-chip.good { background: var(--green-soft); color: var(--green); }
 .ctx-chip.good i { background: var(--green); }
@@ -228,7 +228,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-chip.info i { background: var(--accent); }
 .ctx-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 10px 0 2px; border-top: 1px solid var(--line); }
 .ctx-fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: default; }
-.ctx-fact b { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.ctx-fact b { font-size: 15px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; }
 .ctx-fact .ctx-k { font-size: 9.5px; overflow: hidden; text-overflow: ellipsis; display: block; }
 .ctx-mix { display: flex; flex-direction: column; gap: 6px; }
 .ctx-share { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; background: var(--k-free); }
@@ -249,11 +249,11 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-sess-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ctx-sess-row .ic { width: 18px; height: 18px; }
 .ctx-sess-name { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-.ctx-sess-name b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-sess-name b.raw { font-family: var(--code-font, var(--code)); font-weight: 500; letter-spacing: .02em; }
+.ctx-sess-name b { font-weight: calc(500 + var(--ui-shift, 0)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-sess-name b.raw { font-family: var(--code-font, var(--code)); font-weight: calc(500 + var(--code-shift, 0)); letter-spacing: .02em; }
 .ctx-sess-name code { font-family: var(--code-font, var(--code)); font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-sess-row .ctx-spark { height: 24px; }
-.ctx-sess-peak { justify-self: end; font-weight: 600; }
+.ctx-sess-peak { justify-self: end; font-weight: calc(600 + var(--ui-shift, 0)); }
 .ctx-sess-peak.ok { color: var(--green); }
 .ctx-sess-peak.warn { color: var(--amber); }
 .ctx-sess-peak.bad { color: var(--red); }
@@ -269,7 +269,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
   .ctx-top { grid-template-columns: 1fr; }
 }
 .ctx-none { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 48px 16px; color: var(--muted); font-size: 12.5px; text-align: center; background: var(--card); border: 1px dashed var(--line); border-radius: 14px; }
-.ctx-none b { color: var(--fg); font-size: 13.5px; font-weight: 600; }
+.ctx-none b { color: var(--fg); font-size: 13.5px; font-weight: calc(600 + var(--ui-shift, 0)); }
 
 @media (prefers-reduced-motion: reduce) {
   .ctx-waffle > i, .ctx-bar i, .ctx-ring .arc, .ctx-state.live i { animation: none; }
@@ -287,17 +287,17 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 
 /* tuned for you */
 .ctx-tune { gap: 10px; }
-.ctx-tune-total { font-size: 12px; font-weight: 600; color: var(--green); background: var(--green-soft); border-radius: 11px; padding: 3px 10px; white-space: nowrap; }
+.ctx-tune-total { font-size: 12px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--green); background: var(--green-soft); border-radius: 11px; padding: 3px 10px; white-space: nowrap; }
 .ctx-tune-row { display: flex; flex-direction: column; gap: 10px; padding: 14px 0 4px; border-top: 1px solid var(--line); min-width: 0; }
 .ctx-tune-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.ctx-tune-title b { font-size: 13px; font-weight: 600; flex: none; }
+.ctx-tune-title b { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); flex: none; }
 .ctx-tunes { align-items: start; }
 .ctx-tunes > :only-child { grid-column: 1 / -1; }
 .ctx-tune-title code { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ctx-tune-vals { display: flex; align-items: flex-end; gap: 12px; min-width: 0; }
 .ctx-tune-val { display: flex; flex-direction: column; gap: 2px; flex: none; }
 .ctx-tune-val .ctx-k { font-size: 9.5px; }
-.ctx-tune-val b { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.ctx-tune-val b { font-size: 18px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; }
 .ctx-tune-val.now b { color: var(--fg-2); }
 .ctx-tune-row:not(.done) .ctx-tune-val.now b { text-decoration: line-through; text-decoration-color: var(--muted); text-decoration-thickness: 1px; color: var(--muted); }
 .ctx-tune-val.best b { color: var(--green); }
@@ -317,17 +317,17 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-tc-dot.now { background: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 22%, transparent); width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; }
 .ctx-tc-dot.worst { background: color-mix(in srgb, var(--red) 55%, var(--card)); }
 .ctx-tc-dot.best { background: var(--green); box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 22%, transparent), 0 0 14px color-mix(in srgb, var(--green) 60%, transparent); width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; }
-.ctx-tc-tag { position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; white-space: nowrap; color: var(--red); letter-spacing: -.01em; }
+.ctx-tc-tag { position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: calc(700 + var(--ui-shift, 0)); white-space: nowrap; color: var(--red); letter-spacing: -.01em; }
 .ctx-tc-dot.best .ctx-tc-tag { color: var(--green); }
-.ctx-tc-dot.worst .ctx-tc-tag { font-weight: 600; opacity: .8; }
+.ctx-tc-dot.worst .ctx-tc-tag { font-weight: calc(600 + var(--ui-shift, 0)); opacity: .8; }
 .ctx-tc-tag.start { left: -4px; transform: none; }
 .ctx-tc-tag.end { left: auto; right: -4px; transform: none; }
 .ctx-tc-x { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; font-size: 10px; color: var(--muted); }
 .ctx-tc-x span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .ctx-tc-x span.start { transform: none; margin-left: -6px; }
 .ctx-tc-x span.end { transform: translateX(-100%); margin-left: 6px; }
-.ctx-tc-x span.best { color: var(--green); font-weight: 600; }
-.ctx-tc-x span.now { color: var(--red); font-weight: 600; }
+.ctx-tc-x span.best { color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
+.ctx-tc-x span.now { color: var(--red); font-weight: calc(600 + var(--ui-shift, 0)); }
 .ctx-pane.tune-still .ctx-tune-chart :is(svg, .ctx-tc-dot) { animation: none; }
 @media (prefers-reduced-motion: reduce) { .ctx-tune-chart :is(svg, .ctx-tc-dot) { animation: none; } }
 .ctx-tune-note { padding: 0 4px 12px; }
@@ -366,7 +366,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 .ctx-piece { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ctx-piece-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
 .ctx-piece-head .grow { flex: 1; }
-.ctx-role { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ctx-role { font-size: 10.5px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .ctx-piece-name { font-family: var(--code-font, var(--code)); font-size: 11px; color: var(--fg-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-piece-note { font-size: 11.5px; color: var(--muted); }
 .ctx-text-box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
@@ -390,7 +390,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
   transition: left .4s var(--t-ease), top .4s var(--t-ease), width .4s var(--t-ease), height .4s var(--t-ease),
     background-color .22s ease, box-shadow .22s ease, opacity .24s ease;
 }
-.ctx-tile .n { font-size: 11.5px; font-weight: 550; line-height: 1.25; color: color-mix(in srgb, var(--k) 72%, var(--fg)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-tile .n { font-size: 11.5px; font-weight: calc(550 + var(--ui-shift, 0)); line-height: 1.25; color: color-mix(in srgb, var(--k) 72%, var(--fg)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-tile .v { font-size: 10.5px; line-height: 1.25; color: color-mix(in srgb, var(--k) 42%, var(--muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-tile.low { padding-top: 5px; padding-bottom: 5px; }
 .ctx-tile.low .v { display: none; }
@@ -407,7 +407,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--fg) 5.5%, transparent) 0 1px, transparent 1px 6px), color-mix(in srgb, var(--fg) 1.5%, var(--card));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 9%, transparent);
 }
-.ctx-tile.free .n { color: var(--muted); font-weight: 500; }
+.ctx-tile.free .n { color: var(--muted); font-weight: calc(500 + var(--ui-shift, 0)); }
 .ctx-tile.free .v { color: color-mix(in srgb, var(--muted) 78%, transparent); }
 .ctx-tile.gone { pointer-events: none; }
 .ctx-map[data-f] > .ctx-tile { opacity: .32; }
