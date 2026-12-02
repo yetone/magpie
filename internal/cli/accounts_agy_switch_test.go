@@ -141,7 +141,8 @@ func TestAccountsAgyCLIShowsAgysOwnSignIn(t *testing.T) {
 }
 
 // agy-cli's rows had "windows": [] and nothing more, which reads as a
-// reading that failed (#1762): each says why there is none.
+// reading that failed (#1762): each says why there is none, and how to
+// read the account agy is on (agy_asked.go).
 func TestAccountsAgyCLISaysWhyNoWindows(t *testing.T) {
 	agyCLIHome(t, true)
 	out, err := said(t, func() error { return accountsCmd([]string{"accounts", "agy-cli", "--json"}) })
@@ -156,7 +157,7 @@ func TestAccountsAgyCLISaysWhyNoWindows(t *testing.T) {
 		t.Fatalf("rows %+v", rows)
 	}
 	for _, r := range rows {
-		if len(r.Windows) != 0 || !strings.Contains(r.Error, "usage not read") {
+		if len(r.Windows) != 0 || !strings.Contains(r.Error, "magpie quota refresh agy-cli") {
 			t.Fatalf("row %+v; want no windows and why", r)
 		}
 	}

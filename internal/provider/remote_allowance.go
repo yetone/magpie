@@ -34,7 +34,9 @@ import (
 func ToldRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 	out := make([]SubscriptionQuota, len(cs))
 	for i, q := range cs {
-		if len(q.Windows) > 0 {
+		// agy's usage, read only when the user asks (agy_asked.go), routes
+		// nothing, here or on the magpie it is told to
+		if len(q.Windows) > 0 && !isAgyCard(q) {
 			q.Routing = make([]lastWindow, len(q.Windows))
 			for j, w := range q.Windows {
 				q.Routing[j] = lastWindow{Span: w.Span, Model: w.Model, Aside: w.Aside}

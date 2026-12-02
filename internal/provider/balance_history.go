@@ -335,6 +335,25 @@ func round4(v float64) float64 { return math.Round(v*1e4) / 1e4 }
 // (corddis_114 on Discord). A card with windows keeps its windows' curve
 // alone.
 func noteCardHistory(qs []SubscriptionQuota, now time.Time) {
+	if slices.ContainsFunc(qs, isAgyCard) {
+		// agy's usage, read only when the user asks (agy_asked.go), keeps
+		// no history; the other cards are noted, and set, as ever
+		var idx []int
+		for i, q := range qs {
+			if !isAgyCard(q) {
+				idx = append(idx, i)
+			}
+		}
+		sub := make([]SubscriptionQuota, len(idx))
+		for j, i := range idx {
+			sub[j] = qs[i]
+		}
+		noteCardHistory(sub, now)
+		for j, i := range idx {
+			qs[i] = sub[j]
+		}
+		return
+	}
 	noteQuotaHistory(qs, now)
 	var idx []int
 	for i, q := range qs {

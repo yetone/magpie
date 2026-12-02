@@ -477,6 +477,10 @@ func accountRows(ls []provider.Login, now time.Time) []accountRow {
 				r.Plan = cmp.Or(q.Plan, r.Plan)
 			}
 			r.Error, r.Resets, r.AsOf, r.ReadAt, r.Balance = q.Error, q.Resets, q.AsOf, q.ReadAt, q.Balance
+			if q.Error == provider.ErrUsageNotAsked.Error() || q.Error == provider.ErrUsageNotOn {
+				// agy-cli's, read when asked: how to ask (agy_asked.go)
+				r.Error = provider.UsageUnread(l.Agent)
+			}
 			// a pool's own windows stand in for the models' drawing on it,
 			// as the usage page shows them
 			for _, w := range provider.PooledWindows(q.Windows) {

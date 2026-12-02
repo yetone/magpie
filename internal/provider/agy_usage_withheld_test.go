@@ -18,9 +18,10 @@ import (
 )
 
 // xuanwo on X: reading agy's usage puts the account at risk, several
-// developers said. magpie asks the agy-cli plugin for no account's usage:
-// not for an account row, a usage card or routing. Switch automatically,
-// which the user turns on, is the one reading left (usageWithheld).
+// developers said. magpie asks the agy-cli plugin for no account's usage
+// on its own: not for an account row, a usage card or routing. Switch
+// automatically, which the user turns on, reads it, and so does a refresh
+// the user asks for (agy_asked_test.go).
 func TestAgyUsageNotAsked(t *testing.T) {
 	bun := testenv.Bun(t)
 	claudeHome(t)
@@ -68,8 +69,9 @@ func TestAgyUsageNotAsked(t *testing.T) {
 			t.Errorf("%s: usage read %+v", agent, u)
 		}
 	}
+	// its card says it is read when the user refreshes it (agy_asked.go)
 	for _, q := range fetchSubscriptionUsage(ctx) {
-		if q.Provider == agyCLIID {
+		if q.Provider == agyCLIID && (q.Error != errAgyNotAsked.Error() || len(q.Windows) != 0) {
 			t.Errorf("a usage card for agy-cli: %+v", q)
 		}
 	}
@@ -100,13 +102,14 @@ func TestAgyUsageNotAsked(t *testing.T) {
 }
 
 // `magpie accounts` says why an Antigravity account has no windows
-// (#1762): agy-cli's usage is withheld, Switch by itself reads it and
-// logs why it didn't switch, and the retired built-in's accounts, with no
-// plugin of their own, serve nothing. Another provider's says nothing.
+// (#1762): agy-cli's usage is read only when the user asks (agy_asked.go),
+// Switch by itself reads it and logs why it didn't switch, and the retired
+// built-in's accounts, with no plugin of their own, serve nothing. Another
+// provider's says nothing.
 func TestUsageUnreadSaysWhy(t *testing.T) {
 	agyWorld(t, true)
 	for _, agent := range []string{agyCLIID, "plugin:" + agyCLIID} {
-		if got := UsageUnread(agent); !strings.Contains(got, "usage not read") || strings.Contains(got, "app.log") {
+		if got := UsageUnread(agent); !strings.Contains(got, "magpie quota refresh agy-cli") || strings.Contains(got, "app.log") {
 			t.Fatalf("UsageUnread(%q) = %q", agent, got)
 		}
 	}

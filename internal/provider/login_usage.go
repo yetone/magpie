@@ -173,6 +173,19 @@ func LoginUsageShown(ctx context.Context, agent string) map[string]SubscriptionQ
 }
 
 func loginUsageShown(ctx context.Context, agent string) map[string]SubscriptionQuota {
+	// agy's usage is read only when the user refreshes it: its rows show
+	// what was kept, and an account agy isn't on with none says only the
+	// one agy is on is read (agy_asked.go)
+	if pp, ok := pluginOfAgent(agent); ok && pp.ID == agyCLIID && !settings.AccountDiscoveryOff() {
+		ls := pluginAskableLogins(pp)
+		out := keptAgyUsage(ls)
+		for _, l := range ls {
+			if _, ok := out[l.User]; !ok {
+				out[l.User] = SubscriptionQuota{Provider: PluginID(pp.ID), User: l.User, Windows: []QuotaWindow{}, Error: errAgyNotOn}
+			}
+		}
+		return out
+	}
 	if !settings.AccountDiscoveryOff() && leftAlone(agent) {
 		if logins, ok := usageLogins(agent); ok {
 			return keptLoginUsage(logins)

@@ -49,6 +49,7 @@ var trayZh = map[string]string{
 
 	// a ticked card magpie reads no usage of (trayWithheld, plugins#1761)
 	"magpie doesn't read its usage: reading it can get the account suspended": "magpie 不读取它的额度：读取可能导致账号被封",
+	"magpie reads its usage only when you refresh it":                         "magpie 只在你刷新时读取它的额度",
 }
 
 // trayZhTW is the tray menu in Traditional Chinese, with Taiwan's words.
@@ -91,6 +92,7 @@ var trayZhTW = map[string]string{
 
 	// a ticked card magpie reads no usage of (trayWithheld, plugins#1761)
 	"magpie doesn't read its usage: reading it can get the account suspended": "magpie 不讀取它的額度：讀取可能導致帳號被停權",
+	"magpie reads its usage only when you refresh it":                         "magpie 只在你重新整理時讀取它的額度",
 }
 
 // trayJa is the tray menu in Japanese.
@@ -133,6 +135,7 @@ var trayJa = map[string]string{
 
 	// a ticked card magpie reads no usage of (trayWithheld, plugins#1761)
 	"magpie doesn't read its usage: reading it can get the account suspended": "magpie はこの利用枠を読み取りません：読み取るとアカウントが停止されるおそれがあります",
+	"magpie reads its usage only when you refresh it":                         "magpie はこの利用枠を更新したときだけ読み取ります",
 }
 
 // trayDe is the tray menu in German.
@@ -175,6 +178,7 @@ var trayDe = map[string]string{
 
 	// a ticked card magpie reads no usage of (trayWithheld, plugins#1761)
 	"magpie doesn't read its usage: reading it can get the account suspended": "magpie liest dieses Kontingent nicht: Das Lesen kann das Konto sperren lassen",
+	"magpie reads its usage only when you refresh it":                         "magpie liest dieses Kontingent nur, wenn du es aktualisierst",
 }
 
 // trayWords are the tray menu's and the tray icon's tooltip's

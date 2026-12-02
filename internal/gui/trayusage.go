@@ -424,17 +424,41 @@ func trayUsageCards(ctx context.Context, lang string, ids []string) []provider.S
 		}
 		cards = append(cards, trayTotalCard(lang, id, trayMoney(trayTotalSum(p), noCost), currency, rate))
 	}
-	shown := trayShown(cards, ids, time.Now(), settings.Shared())
+	shown := trayNotAsked(lang, trayShown(cards, ids, time.Now(), settings.Shared()))
 	return append(shown, trayWithheld(lang, ids, shown)...)
 }
+
+// trayNotAsked is cards with the line of each one magpie reads only when
+// the user refreshes it, and hasn't read yet, in the tray's words.
+func trayNotAsked(lang string, cards []provider.SubscriptionQuota) []provider.SubscriptionQuota {
+	if !slices.ContainsFunc(cards, provider.UsageNotAsked) {
+		return cards
+	}
+	cards = slices.Clone(cards) // never into the cache's array
+	for i, q := range cards {
+		if provider.UsageNotAsked(q) {
+			cards[i].Error = trayText(lang, trayAskedOnly)
+		}
+	}
+	return cards
+}
+
+// trayAskedOnly is the tooltip's line for a card whose usage magpie reads
+// only when the user refreshes it (agy-cli's, provider.UsageReadWhenAsked)
+// and hasn't read yet.
+const trayAskedOnly = "magpie reads its usage only when you refresh it"
 
 // trayWithheldCard is a usage card's name when magpie reads none of that
 // provider's usage (provider.UsageWithheldCard); a var for tests.
 var trayWithheldCard = provider.UsageWithheldCard
 
+// trayReadWhenAsked is provider.UsageReadWhenAsked; a var for tests.
+var trayReadWhenAsked = provider.UsageReadWhenAsked
+
 // trayWithheld are the cards ticked of a provider whose usage magpie
-// doesn't read (Antigravity's since v0.1.5042), one a provider, each with
-// only its tooltip line saying so: the card left the menu bar and the
+// doesn't read on its own (Antigravity's since v0.1.5042; agy-cli's is
+// read when the user refreshes it), one a provider, each with only its
+// tooltip line saying so: the card left the menu bar and the
 // tooltip without a word, and its user watched an empty tray for hours
 // (plugins#1761).
 func trayWithheld(lang string, ids []string, shown []provider.SubscriptionQuota) []provider.SubscriptionQuota {
@@ -449,7 +473,11 @@ func trayWithheld(lang string, ids []string, shown []provider.SubscriptionQuota)
 			continue
 		}
 		if name, ok := trayWithheldCard(pid); ok {
-			out = append(out, provider.SubscriptionQuota{Provider: pid, Name: name, Error: trayText(lang, "magpie doesn't read its usage: reading it can get the account suspended")})
+			why := "magpie doesn't read its usage: reading it can get the account suspended"
+			if trayReadWhenAsked(pid) {
+				why = trayAskedOnly
+			}
+			out = append(out, provider.SubscriptionQuota{Provider: pid, Name: name, Error: trayText(lang, why)})
 		}
 	}
 	return out

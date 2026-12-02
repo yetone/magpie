@@ -729,6 +729,9 @@ type accountJSON struct {
 	// (provider.UsageWithheld), so each row says why, not "No allowance
 	// reported" (KorwinTeo on X)
 	NoUsage bool `json:"noUsage,omitempty"`
+	// AskedUsage: read only when the user refreshes it, the account agy
+	// is on alone (provider.UsageReadWhenAsked): its row has the refresh
+	AskedUsage bool `json:"askedUsage,omitempty"`
 	// agy-cli's: the account agy and the Antigravity app are really
 	// signed in to, which its row is marked by (provider.MarkAgyOn, #1762)
 	provider.AgySignIn
@@ -1341,7 +1344,8 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		if pp, ok := provider.PluginOf(p.ID); ok && p.IsPlugin() {
 			// a plugin's sign-in: the page follows it by the provider's id
 			out.Account.Agent, out.Account.Builtin = p.ID, pp.ID
-			out.Account.NoUsage = provider.UsageWithheld(pp.ID)
+			out.Account.AskedUsage = provider.UsageReadWhenAsked(p.ID)
+			out.Account.NoUsage = provider.UsageWithheld(pp.ID) && !out.Account.AskedUsage
 			out.Account.Logins = provider.Logins(p.ID)
 			if pp.ID == provider.AgyCLIID {
 				out.Account.AgySignIn = markAgyOn(out.Account.Logins)

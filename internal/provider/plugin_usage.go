@@ -94,9 +94,10 @@ func pluginAskableLogins(pp plugin.Provider) []Login {
 // `agy -p`, the one way of running agy that Google can tell apart from its
 // own TUI; developers said it puts the account at risk (xuanwo on X). T3
 // Code, which runs agy as agy-cli does (agy acp), asks Google nothing of
-// its own either. No card, account row, routing or warm-up reads it; only
-// "Switch agy's account automatically", which the user turns on, reads the
-// account agy is on (agySwitchReading).
+// its own either. No card, account row, routing or warm-up reads it on its
+// own. "Switch agy's account automatically", which the user turns on, reads
+// the account agy is on (agySwitchReading), and a refresh of agy-cli's
+// card or account row reads it once (agy_asked.go).
 var usageWithheld = map[string]bool{agyCLIID: true, "agy-tui": true, "antigravity": true}
 
 // UsageWithheld says magpie asks plugin provider id for no account's
@@ -129,6 +130,10 @@ func UsageUnread(agent string) string {
 			return ""
 		}
 		why := "usage not read: asking Google for it every few minutes puts the account at risk"
+		if pp.ID == agyCLIID {
+			// read when the user asks, the account agy is on (agy_asked.go)
+			why = "usage read only when you ask, for the account agy is on: magpie quota refresh agy-cli"
+		}
 		if pp.ID == agyCLIID && agyAutoSwitching() {
 			why += "; Switch by itself reads the account agy is on, and app.log says why it didn't switch"
 		}
@@ -171,7 +176,8 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 		q.Error = "no such plugin provider"
 		return q
 	}
-	if usageWithheld[pp.ID] && !isAgySwitchReading(ctx) {
+	asked := pp.ID == agyCLIID && isAgyAsked(ctx)
+	if usageWithheld[pp.ID] && !isAgySwitchReading(ctx) && !asked {
 		q.Error = errUsageWithheld
 		return q
 	}
@@ -188,7 +194,11 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	began := pluginSignInAt()
-	u, err := plugin.AccountUsage(ctx, pp.ID, key)
+	read := plugin.AccountUsage
+	if asked {
+		read = plugin.AccountUsagePrintOnly // agy -p /usage alone (agy_asked.go)
+	}
+	u, err := read(ctx, pp.ID, key)
 	if err != nil {
 		q.Error = err.Error()
 		return q

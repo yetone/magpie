@@ -8,7 +8,8 @@
 // its tooltip, in the reader's language; the editor asks login/usage
 // nothing for it and draws no refresh. Another plugin's accounts are read
 // and say "No allowance reported" as before. In every language, at a
-// narrow width too, in Chromium and WebKit.
+// narrow width too, in Chromium and WebKit. agy-cli's is read when the
+// user refreshes it (agy-usage-asked.test.cjs), so agy-tui stands for them.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -31,7 +32,7 @@ function rowOf(id, name, noUsage) {
   };
 }
 
-const plugins = [["agy-cli", "Antigravity (local agy CLI)", "@magpie-community/opencode-agy-cli-auth"], ["other-plug", "Other Plugin", "opencode-other-plug"]]
+const plugins = [["agy-tui", "Antigravity TUI", "@magpie-community/opencode-agy-tui-auth"], ["other-plug", "Other Plugin", "opencode-other-plug"]]
   .map(([id, name, spec]) => ({ id, pid: id, name, icon: "generic", spec, signedIn: true, models: 1, methods: [{ type: "oauth", label: "Sign in" }] }));
 
 function server(lang, asked) {
@@ -45,7 +46,7 @@ function server(lang, asked) {
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/providers") {
-      return json({ providers: [rowOf("agy-cli", "Antigravity (local agy CLI)", true), rowOf("other-plug", "Other Plugin")], presets: [], excluded: [],
+      return json({ providers: [rowOf("agy-tui", "Antigravity TUI", true), rowOf("other-plug", "Other Plugin")], presets: [], excluded: [],
         gateway: { running: true, window: true }, plugins });
     }
     if (url.pathname === "/api/login/usage") { asked.push(url.searchParams.get("agent")); return json({}); }
@@ -76,7 +77,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           for (const k of ["line", "why"]) assert.notEqual(want[k], K[k], `${lang} has its own words for ${K[k]}`);
         }
 
-        const agy = page.locator(".row.provider", { hasText: "Antigravity (local agy CLI)" }).first();
+        const agy = page.locator(".row.provider", { hasText: "Antigravity TUI" }).first();
         await agy.waitFor({ timeout: 60000 });
         await agy.click();
         const aq = page.locator(".accts .acc .aq").first();
@@ -88,7 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator(".accts .acc .quota-refresh").count(), 0, "no refresh to ask one");
         const box = await aq.boundingBox();
         assert.ok(box.x >= 0 && box.x + box.width <= width, `the line fits across ${width}`);
-        assert.ok(!asked.includes("agy-cli"), `login/usage asked for agy-cli: ${asked}`);
+        assert.ok(!asked.includes("agy-tui"), `login/usage asked for agy-tui: ${asked}`);
 
         // another plugin's account is read, and says No allowance reported
         await page.keyboard.press("Escape");
@@ -98,7 +99,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".accts .acc .aq-none", { hasText: want.none }).waitFor();
         assert.equal(await page.locator(".accts .acc .aq-none", { hasText: want.line }).count(), 0, "another plugin's account says what Antigravity's does");
         assert.ok(asked.includes("other-plug"), `login/usage not asked for another plugin: ${asked}`);
-        assert.ok(!asked.includes("agy-cli"), `login/usage asked for agy-cli: ${asked}`);
+        assert.ok(!asked.includes("agy-tui"), `login/usage asked for agy-tui: ${asked}`);
         assert.deepEqual(errors, []);
       });
     }
