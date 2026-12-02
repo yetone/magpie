@@ -39,6 +39,14 @@ function libWay(name, label, cls) {
   return [line];
 }
 
+// agentEnvActs: an agent row's menu item on the Agents page (app.js
+// openAgentMenu) that adds a variable for that agent alone (SecSummers on
+// X), for an agent magpie can give one (agentJSON.Env); with its settings,
+// as one more of its own
+window.agentEnvActs = (a) => a.env && !gatewayMode && !featuresOff.has("library")
+  ? [{ name: t("Add environment variable"), literal: true, icon: "M5.5 3.5h-1.5v9h1.5 M10.5 3.5h1.5v9h-1.5 M6.5 8h3", sep: !agentPrefsOf(a) && !a.fields.length, run: async () => { if (await show("library") !== false) magpie.call("library", "env", a.id); } }]
+  : [];
+
 magpie.plugin("library", (ctx) => {
   let page = null;
   let loading = null;    // the read open started, which server waits for
@@ -5749,9 +5757,11 @@ magpie.plugin("library", (ctx) => {
     row.title = t("Edit {name}", { name: v.name });
     return row;
   }
-  function editEnv(v) {
+  // editEnv: v's editor, or a new variable's for every agent that can take
+  // one, or for those in only (an agent's own, from its row's menu)
+  function editEnv(v, only) {
     const all = envAgents();
-    const d = v ? { name: v.name, value: v.value, agents: [...(v.agents || [])] } : { name: "", value: "", agents: all.filter((a) => !envBlocked()(a)).map((a) => a.id) };
+    const d = v ? { name: v.name, value: v.value, agents: [...(v.agents || [])] } : { name: "", value: "", agents: all.filter((a) => !envBlocked()(a) && (!only || only.includes(a.id))).map((a) => a.id) };
     const ed = el("div", "editor lib-editor lib-envedit");
     const head = el("div", "ehead");
     head.append(glyph(GLYPH.hook), el("b", "", v ? v.name : t("New environment variable")));
@@ -11789,6 +11799,15 @@ magpie.plugin("library", (ctx) => {
       await loading;
       if (MCP_PERIODS.some(([k]) => k === period)) mcpPeriod = period;
       if (!page.hidden && lib) openMCPCalls();
+    },
+    // a new variable for one agent, from its row's menu on the Agents page
+    // (agentEnvActs): the editor over the Environment variables tab, that
+    // agent alone picked
+    env: async (id) => {
+      askedTab = "env";
+      if (tab !== "env") openTab("env");
+      await loading;
+      if (!page.hidden && lib) editEnv(null, [id]);
     },
     // drawn again as it is: the agents hidden are known only from the state,
     // which can come after the page was drawn (it counted them, and Turn all

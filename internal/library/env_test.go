@@ -9,6 +9,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
+	"github.com/yetone/magpie/internal/agent"
 )
 
 func claudeEnv(t *testing.T, p string) map[string]string {
@@ -324,5 +325,28 @@ func TestEnvPi(t *testing.T) {
 	}
 	if len(res.Problems) != 1 || read(t, ext) != own {
 		t.Errorf("the user's own magpie-env.ts: %+v\n%s", res.Problems, read(t, ext))
+	}
+}
+
+// The Agents page offers a variable on an agent's row menu (SecSummers on
+// X) only where the Library's tab can write one: Claude Code, Codex and
+// Pi on this computer, not one in WSL nor one with no setting for it.
+func TestGivesEnvAsTheTabOffers(t *testing.T) {
+	h := sandbox(t)
+	for _, c := range []struct {
+		a    *agent.Agent
+		want bool
+	}{
+		{&agent.Agent{ID: "claude", Name: "Claude Code"}, true},
+		{&agent.Agent{ID: "codex", Name: "Codex"}, true},
+		{&agent.Agent{ID: "pi", Name: "Pi", Dir: filepath.Join(h, ".pi/agent")}, true},
+		{&agent.Agent{ID: "pi", Name: "Pi"}, false},
+		{&agent.Agent{ID: "claude", Name: "Claude Code", WSL: "Ubuntu"}, false},
+		{&agent.Agent{ID: "cursor", Name: "Cursor"}, false},
+		{&agent.Agent{ID: "gemini", Name: "Gemini CLI"}, false},
+	} {
+		if got := GivesEnv(c.a); got != c.want {
+			t.Errorf("GivesEnv(%s, wsl %q, dir %q) = %v, want %v", c.a.ID, c.a.WSL, c.a.Dir, got, c.want)
+		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -99,6 +100,13 @@ func envFile(t *Target) (string, string) {
 		return piEnvPath(t.Agent.Dir), ""
 	}
 	return filepath.Join(codexDir(), "config.toml"), ""
+}
+
+// GivesEnv is whether magpie can give a an environment variable (envFile),
+// for its row menu on the Agents page to offer one.
+func GivesEnv(a *agent.Agent) bool {
+	f, _ := envFile(&Target{Agent: a})
+	return f != ""
 }
 
 // the table Codex's variables are in
