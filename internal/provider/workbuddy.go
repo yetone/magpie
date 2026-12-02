@@ -12,10 +12,11 @@ package provider
 
 // A WorkBuddy subscription is Tencent's CodeBuddy plan, which WorkBuddy
 // (its desktop app, packaged from CodeBuddy Code) signs in to. WorkBuddy's
-// own account is read, never changed, from its auth store,
-// <shared data>/auth/workbuddy-desktop.info (plain JSON while credential
-// protection is off, which it is by default); accounts magpie signed in
-// keep their tokens in logins.json.
+// own account is read from its auth store, <shared
+// data>/auth/workbuddy-desktop.info (plain JSON while credential protection
+// is off, which it is by default), and changed only when the user switches
+// the app to another of its sign-ins (wb_appswitch.go); accounts magpie
+// signed in keep their tokens in logins.json.
 //
 // WorkBuddy AI, the international build (www.workbuddy.ai, the CodeBuddy
 // plan sold at www.codebuddy.ai), is its own subscription, workbuddy-ai: the
@@ -123,7 +124,7 @@ type wbAccount struct {
 func wbAuthPath(w *wbSite) string {
 	home, _ := os.UserHomeDir()
 	var base string
-	switch runtime.GOOS {
+	switch wbOS {
 	case "darwin":
 		base = filepath.Join(home, "Library", "Application Support", "CodeBuddyExtension")
 	case "windows":
@@ -133,6 +134,9 @@ func wbAuthPath(w *wbSite) string {
 	}
 	return filepath.Join(base, "Data", "Public", "auth", w.authID+".info")
 }
+
+// wbOS is the system wbAuthPath is for; a test forces another.
+var wbOS = runtime.GOOS
 
 // wbStoredSession is the shape of the auth store's session: the account and
 // its tokens. The tokens are plain strings while credential protection is

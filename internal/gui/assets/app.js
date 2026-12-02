@@ -1411,7 +1411,7 @@ function connectLine(a, kind) {
     else say(t("Not added · {agent} asks to add magpie when its link opens", { agent: a.name }));
     return line;
   }
-  if (kind === "empty" && !switchable(a)) { say(t("Add a key or a subscription first; then there are models to connect")); return line; }
+  if (kind === "empty" && !switchable(a) && !a.signIns) { say(t("Add a key or a subscription first; then there are models to connect")); return line; }
   if (a.appSnag) { say(t("The {agent} app hit an error · quit it and open it again", { agent: a.name }), "wait"); return line; }
   if (!a.wired && a.native && a.native.provider !== "disconnected") {
     say(t(a.native.detail), "bad");
@@ -1664,27 +1664,17 @@ function switchable(a) {
 }
 
 function switchEntry(a) {
+  // WorkBuddy's own sign-in (Kevendryr on X): the accounts its app has been
+  // signed in to, which magpie keeps (provider.AppSignIns), none when it is
+  // connected; its menu is in appsignin.js
+  if (a.signIns) return { p: {}, button: whoButton(a, a.signIns.find((l) => l.active)?.user, (b) => import("./appsignin.js").then(() => appSignInMenu(a, b), statusErr)) };
   const p = switchable(a);
   if (!p) return null;
   // agy's with Only switch off: magpie's order isn't agy's sign-in, so none is said
   const held = agyShares(a) && !p.switchOnly;
   // agy's: the account its keyring names, in magpie's list or not (#1762)
   const ls = loginsInOrder(p.account, p), cur = held ? "" : ls.find((l) => l.active)?.user || (agyShares(a) && p.account.agyOn) || "", ag = { agent: a.name };
-  // the panel's a line of its opened row
-  const pn = mode === "panel", b = el("button", pn ? "field ag-who" : "ag-acc ag-who"), cx = a.id === "codex";
-  b.type = "button";
-  menuOpener(b);
-  if (cur) b.title = t("Switch accounts only: {agent} is signed in as {user}. Pick another of its accounts to sign {agent} in to it, without connecting it to magpie.", { ...ag, user: cur });
-  b.append(pn ? el("span", "k", t("account")) : svg(EXTRA_GLYPH["sign-in"], 12, 1.5), el("span", "v", cur || t(held ? "Switch accounts only" : "Not signed in")));
-  const ago = performance.now() - (accountSwitched?.at || -1e9);
-  if (accountSwitched?.agent === a.id && accountSwitched.user === cur && ago < 5000) {
-    const ok = el("span", "ok");
-    ok.append(svg(CHECK, 10, 2.2), el("span", "", t("Switched")));
-    b.append(ok);
-    b.classList.add("done");
-    setTimeout(() => b.classList.remove("done"), 5000 - ago);
-  }
-  b.append(pn ? el("span", "chev", svg(CHEV, 11, 1.7)) : svg(CHEV, 10, 1.6));
+  const pn = mode === "panel", cx = a.id === "codex";
   const opts = ls.filter((l) => !l.token && !l.accessOnly).map((l) => ({ v: "u:" + l.user, name: l.user, literalName: true, note: l.lapsed ? "Sign-in required" : accountPlan({ ...l, agent: a.id }) }));
   const on = cx ? t("magpie only switches {agent}'s sign-in; its requests go straight to OpenAI", ag) : t("magpie serves no requests on these accounts");
   // agy's sign-in is agy's own, whichever row (agy, or the Antigravity app) it is picked from
@@ -1692,9 +1682,7 @@ function switchEntry(a) {
   // the Only switch setting, where the accounts page offers it
   if (!cx || ls.filter((l) => !l.lapsed && (l.active || l.on)).length > 1) opts.push({ v: "only", name: t("Only switch {agent}'s sign-in", ag), literalName: true, ticked: !!p.switchOnly, note: on });
   opts.push({ v: "manage", name: "Manage accounts…", note: "" });
-  b.onclick = async (e) => {
-    e.stopPropagation();
-    if (b.classList.contains("open")) return closeProtoMenu();
+  return { p, button: whoButton(a, cur, async (b) => {
     const s = pn && panelAccts?.last && await api("providers").catch(() => null);
     if (s) {
       panelAccts = s;
@@ -1710,8 +1698,34 @@ function switchEntry(a) {
       else if (l && held) import("./switchticks.js").then(() => switchTurningOn(a, p, l.user, ag), statusErr);
       else if (l && l.user !== cur) switchAccountTo(a, p, l.user);
     }, "Switch accounts only", "sess-menu", "right");
+  }, held && "Switch accounts only") };
+}
+
+// whoButton: the account an agent not connected is signed in to, as the
+// button its Switch accounts only menu opens from; the panel's is a line
+// of its opened row. With no account it says none, or Not signed in.
+// Switched shows for 5s after a switch to cur; a click opens its menu with
+// open(b), or puts it away.
+function whoButton(a, cur, open, none) {
+  const pn = mode === "panel", b = el("button", pn ? "field ag-who" : "ag-acc ag-who");
+  b.type = "button";
+  menuOpener(b);
+  if (cur) b.title = t("Switch accounts only: {agent} is signed in as {user}. Pick another of its accounts to sign {agent} in to it, without connecting it to magpie.", { agent: a.name, user: cur });
+  b.append(pn ? el("span", "k", t("account")) : svg(EXTRA_GLYPH["sign-in"], 12, 1.5), el("span", "v", cur || t(none || "Not signed in")));
+  const ago = performance.now() - (accountSwitched?.at || -1e9);
+  if (accountSwitched?.agent === a.id && accountSwitched.user === cur && ago < 5000) {
+    const ok = el("span", "ok");
+    ok.append(svg(CHECK, 10, 2.2), el("span", "", t("Switched")));
+    b.append(ok);
+    b.classList.add("done");
+    setTimeout(() => b.classList.remove("done"), 5000 - ago);
+  }
+  b.append(pn ? el("span", "chev", svg(CHEV, 11, 1.7)) : svg(CHEV, 10, 1.6));
+  b.onclick = (e) => {
+    e.stopPropagation();
+    b.classList.contains("open") ? closeProtoMenu() : open(b);
   };
-  return { p, button: b };
+  return b;
 }
 
 async function switchAccountTo(a, p, user) {

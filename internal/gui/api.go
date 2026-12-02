@@ -325,6 +325,11 @@ type agentJSON struct {
 	// OpenApp: its row menu opens the desktop app, not only a terminal
 	// (Codex, by the setting codexOpen, Yink88564391 on X)
 	OpenApp bool `json:"openApp,omitempty"`
+	// SignIns: the accounts its app has been signed in to, which magpie
+	// keeps and signs the app in to again (provider.AppSignIns: WorkBuddy,
+	// WorkBuddy AI; Kevendryr on X). Not connected only, as Claude Code's
+	// switch is: none when it is.
+	SignIns []provider.AppSignIn `json:"signIns,omitempty"`
 	// Env: magpie can give it an environment variable from the Library
 	// (library.GivesEnv), which its row menu offers (SecSummers on X)
 	Env bool `json:"env,omitempty"`
@@ -1689,6 +1694,30 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
 		if err := a.RestartApp(ctx); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, state())
+	})
+	// its app signed in to another of the accounts it has been, or one of
+	// them forgotten (provider.SwitchAppSignIn: WorkBuddy's own sign-in)
+	mux.HandleFunc("POST /api/agents/signin/{id}", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Action, UID string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		var err error
+		switch in.Action {
+		case "switch":
+			err = provider.SwitchAppSignIn(r.PathValue("id"), in.UID)
+		case "forget":
+			err = provider.ForgetAppSignIn(r.PathValue("id"), in.UID)
+		default:
+			http.NotFound(rw, r)
+			return
+		}
+		if err != nil {
 			fail(rw, err)
 			return
 		}
@@ -3902,6 +3931,9 @@ func state() stateJSON {
 		aj.Command = agentLine(a, aj.Launch, runtime.GOOS)
 		aj.Terminal = terminalHere() && aj.Command != ""
 		aj.OpenApp = a.ID == "codex" && codexOpensApp()
+		if !aj.Wired {
+			aj.SignIns = provider.AppSignIns(a.ID)
+		}
 		aj.Env = library.GivesEnv(a)
 		if a.Native != nil {
 			native := a.Native.Read()

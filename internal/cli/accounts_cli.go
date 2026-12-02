@@ -27,13 +27,14 @@ import (
 // `magpie accounts alias <agent> <email> [<name>|--clear]`
 // `magpie accounts switch-only <codex|claude|agy-cli> [on|off]`
 // `magpie accounts auto-switch agy-cli [on|off]`
+// `magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]`
 // — the subscriptions magpie remembers, how much of each one's allowance is
 // used, and switching the agent between them.
 func accountsCmd(args []string) error {
 	if len(args) > 1 && args[1] == "discovery" {
 		return accountsDiscoveryCmd(args[2:])
 	}
-	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch agy-cli [on|off]"
+	const usage = "usage: magpie accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | magpie accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | magpie accounts add copilot [--host <name>.ghe.com] | magpie accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | magpie accounts import codex <file>... --access-only [--yes] | magpie accounts access-only codex <email> [on|off] | magpie accounts refresh [--json] | magpie accounts checkin [--json] | magpie accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | magpie accounts switch <claude|codex> next | magpie accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | magpie accounts project <gemini|antigravity> <email> <gcp-project-id> | magpie accounts alias <agent|<plugin>> <email> [<name>|--clear] | magpie accounts switch-only <codex|claude|agy-cli> [on|off] | magpie accounts auto-switch agy-cli [on|off] | magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
 	agentID := func(s string) (string, error) {
 		switch strings.ToLower(s) {
 		case "claude", "cc":
@@ -121,6 +122,9 @@ func accountsCmd(args []string) error {
 	}
 	if len(args) > 1 && args[1] == "auto-switch" {
 		return autoSwitchCmd(args[2:])
+	}
+	if len(args) > 1 && args[1] == "signin" {
+		return appSignInCmd(args[2:])
 	}
 	if len(args) > 1 && args[1] == "import" {
 		return importAccounts(args[2:])
@@ -1378,6 +1382,56 @@ func autoSwitchCmd(args []string) error {
 		fmt.Println(green.Render("✓"), "when the account agy is on runs low, magpie signs agy in to the next Antigravity CLI account with room; while agy or the Antigravity app runs, it waits until they have quit")
 	} else {
 		fmt.Println(green.Render("✓"), "agy's account changes only when you pick one (magpie accounts switch agy-cli <email>)")
+	}
+	return nil
+}
+
+// appSignInCmd is `magpie accounts signin <workbuddy|workbuddy-ai>
+// [switch|forget <name>]`: the accounts the app has been signed in to,
+// which magpie keeps, and signing the app in to one of them again
+// (provider.SwitchAppSignIn); no request goes through magpie.
+func appSignInCmd(args []string) error {
+	const usage = "usage: magpie accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
+	if len(args) != 1 && len(args) != 3 {
+		return fmt.Errorf("%s", usage)
+	}
+	id := strings.ToLower(args[0])
+	if id != "workbuddy" && id != "workbuddy-ai" {
+		return fmt.Errorf("%s", usage)
+	}
+	name := map[string]string{"workbuddy": "WorkBuddy", "workbuddy-ai": "WorkBuddy AI"}[id]
+	if len(args) == 1 {
+		ls := provider.AppSignIns(id)
+		if len(ls) == 0 {
+			fmt.Printf("magpie keeps no %s sign-in yet: sign in to %s, and each account it is signed in to is kept\n", name, name)
+			return nil
+		}
+		for _, l := range ls {
+			mark := "  "
+			if l.Active {
+				mark = green.Render("✓") + " "
+			}
+			note := ""
+			if l.Lapsed {
+				note = "  (sign-in required)"
+			}
+			fmt.Printf("%s%s%s\n", mark, l.User, note)
+		}
+		return nil
+	}
+	switch strings.ToLower(args[1]) {
+	case "switch":
+		if err := provider.SwitchAppSignIn(id, args[2]); err != nil {
+			return err
+		}
+		fmt.Println(green.Render("✓"), name, "is now signed in as", args[2]+"; magpie serves no requests on it")
+	case "forget":
+		if err := provider.ForgetAppSignIn(id, args[2]); err != nil {
+			return err
+		}
+		fmt.Println(green.Render("✓"), "magpie no longer keeps", args[2])
+	default:
+		return fmt.Errorf("%s", usage)
 	}
 	return nil
 }
