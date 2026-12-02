@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -12,7 +13,8 @@ import (
 
 // The install commands are the vendors' own (#727): the installer their
 // docs give first, then the package, the one the update uses, installed
-// with npm where magpie knows no other Node.js package manager; per OS.
+// with npm where magpie knows no other Node.js package manager (npm.cmd on
+// Windows, the one PowerShell runs by default); per OS.
 func TestInstallCommands(t *testing.T) {
 	cmds := func(id, goos string) []string {
 		var out []string
@@ -26,15 +28,15 @@ func TestInstallCommands(t *testing.T) {
 		want     []string
 	}{
 		{"claude", "darwin", []string{"script: curl -fsSL https://claude.ai/install.sh | bash", "npm: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code"}},
-		{"claude", "windows", []string{"powershell: irm https://claude.ai/install.ps1 | iex", "npm: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code"}},
+		{"claude", "windows", []string{"powershell: irm https://claude.ai/install.ps1 | iex", "npm: npm.cmd install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code"}},
 		{"codex", "darwin", []string{"script: curl -fsSL https://chatgpt.com/codex/install.sh | sh", "brew: brew install --cask codex", "npm: npm install -g @openai/codex"}},
 		{"codex", "linux", []string{"script: curl -fsSL https://chatgpt.com/codex/install.sh | sh", "npm: npm install -g @openai/codex"}},
 		{"gemini", "linux", []string{"brew: brew install gemini-cli", "npm: npm install -g @google/gemini-cli"}},
-		{"gemini", "windows", []string{"npm: npm install -g @google/gemini-cli"}},
+		{"gemini", "windows", []string{"npm: npm.cmd install -g @google/gemini-cli"}},
 		{"opencode", "darwin", []string{"script: curl -fsSL https://opencode.ai/v2/install | bash", "npm: npm install -g --allow-scripts=@opencode/cli @opencode/cli"}},
-		{"opencode", "windows", []string{"npm: npm install -g --allow-scripts=@opencode/cli @opencode/cli"}},
+		{"opencode", "windows", []string{"npm: npm.cmd install -g --allow-scripts=@opencode/cli @opencode/cli"}},
 		{"deveco", "darwin", []string{"npm: npm install -g --allow-scripts=@deveco/deveco-code @deveco/deveco-code"}},
-		{"deveco", "windows", []string{"npm: npm install -g --allow-scripts=@deveco/deveco-code @deveco/deveco-code"}},
+		{"deveco", "windows", []string{"npm: npm.cmd install -g --allow-scripts=@deveco/deveco-code @deveco/deveco-code"}},
 		{"deveco", "linux", nil}, // no Linux build in its package
 		{"pi", "linux", []string{"npm: npm install -g @earendil-works/pi-coding-agent"}},
 		{"cursor", "darwin", nil}, // no command magpie knows
@@ -88,6 +90,9 @@ func TestInstallsOnlyMissing(t *testing.T) {
 // is here; Yarn 2 and later are passed over, having no global command, and
 // with none here the page gets npm's commands and no package manager.
 func TestPackageManager(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a #! script is no program on Windows: TestInstallPackageManagerSelection has its shapes")
+	}
 	for _, c := range []struct {
 		progs map[string]string
 		want  string
@@ -114,6 +119,9 @@ func TestPackageManager(t *testing.T) {
 // The page's npm commands are the package manager's here, and with none
 // here they are npm's, which the page says to get Node.js for.
 func TestInstallsPackageManager(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a #! script is no program on Windows: TestInstallPackageManagerSelection has its shapes")
+	}
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	testenv.Program(t, filepath.Join(bin, "bun"), "#!/bin/sh\n")

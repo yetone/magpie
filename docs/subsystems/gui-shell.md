@@ -36,8 +36,12 @@ and `packageManager` (#4122). `agent.Installs` chooses the first installed
 manager in the order bun, Yarn Classic, pnpm, npm. Yarn 2 and later are
 passed over because they have no global install command. Each package
 command uses that manager and the install script permission already used
-by its updater (`withScripts` in `internal/agent/cliupdate.go`). Vendor
-installers and Homebrew commands are offered as before.
+by its updater (`withScripts` in `internal/agent/cliupdate.go`). On
+Windows a manager found as a `.cmd` (Node.js's `npm.cmd`, npm's `pnpm.cmd`
+and `yarn.cmd`) is written with `.cmd`, and npm's command with no manager
+found is `npm.cmd` (`pmWord`): PowerShell runs the `.ps1` beside it first,
+which its default execution policy refuses. Vendor installers and Homebrew
+commands are offered as before.
 
 When no manager is found, `packageManager` is empty and the commands use
 npm. One note asks the user to install Node.js from nodejs.org first.

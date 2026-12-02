@@ -113,8 +113,9 @@ var vendorInstall = map[string]func(goos string) []InstallCmd{
 
 // installCommands is how to install the agent with the given id on goos:
 // the vendor's installer first, then the package, the one cliSpecs updates,
-// installed with pm, the Node.js package manager here; nil for one magpie
-// knows no command for.
+// installed with pm, the Node.js package manager here, by the word a
+// terminal runs it by (pmWord: "npm.cmd" on Windows for Node.js's own);
+// nil for one magpie knows no command for. With pm "" the command is npm's.
 func installCommands(id, goos, pm string) []InstallCmd {
 	var out []InstallCmd
 	if only := cliSpecs[id].only; len(only) > 0 && !slices.Contains(only, goos) {
@@ -125,22 +126,26 @@ func installCommands(id, goos, pm string) []InstallCmd {
 	}
 	if spec, ok := cliSpecs[id]; ok && len(spec.npm) > 0 {
 		if pm == "" {
-			pm = "npm"
+			pm = pmWord("npm", "", goos)
 		}
-		args := withScripts(strings.Fields(packageManagers[pm]), pm, spec.npm[0], spec.scripts)
-		args[len(args)-1] = spec.npm[0]
-		out = append(out, InstallCmd{Via: pm, Command: strings.Join(args, " ")})
+		via := strings.TrimSuffix(pm, ".cmd")
+		pkg := spec.npm[0]
+		// the flags the update gives it (withScripts), for the package
+		// itself: an install takes the latest without "@latest"
+		args := withScripts(append([]string{pm}, packageManagers[via]...), via, pkg, spec.scripts)
+		args[len(args)-1] = pkg
+		out = append(out, InstallCmd{Via: via, Command: strings.Join(args, " ")})
 	}
 	return out
 }
 
 // packageManagers are how each Node.js package manager installs a package
-// globally, by the name the command runs under.
-var packageManagers = map[string]string{
-	"npm":  "npm install -g ",
-	"pnpm": "pnpm add -g ",
-	"yarn": "yarn global add ",
-	"bun":  "bun add -g ",
+// globally, after its name.
+var packageManagers = map[string][]string{
+	"npm":  {"install", "-g"},
+	"pnpm": {"add", "-g"},
+	"yarn": {"global", "add"},
+	"bun":  {"add", "-g"},
 }
 
 // packageManagerOrder is the order magpie looks for a Node.js package
@@ -149,8 +154,14 @@ var packageManagerOrder = []string{"bun", "yarn", "pnpm"}
 
 // packageManager is the Node.js package manager the agents' commands run
 // with here: the first of packageManagerOrder this machine has, else npm
-// where nodeHere; "" when none is, and the page says to get Node.js first.
+// where npmPath finds it; "" when none is, and the page says to get Node.js first.
 func packageManager() string {
+	name, _ := findPackageManager()
+	return name
+}
+
+// findPackageManager is packageManager with the program it found.
+func findPackageManager() (name, path string) {
 	for _, name := range packageManagerOrder {
 		p, ok := toolPath(name)
 		if !ok {
@@ -160,12 +171,29 @@ func packageManager() string {
 		if name == "yarn" && !yarnClassic(p) {
 			continue
 		}
+		return name, p
+	}
+	if p, ok := npmPath(); ok {
+		return "npm", p
+	}
+	return "", ""
+}
+
+// pmWord is the word a terminal runs the package manager name by, found
+// at path ("" when it isn't here): on Windows a .cmd's name with .cmd.
+// PowerShell takes the npm.ps1 beside Node.js's npm.cmd (and npm's
+// pnpm.ps1, yarn.ps1) first, and its default execution policy refuses to
+// run it ("running scripts is disabled on this system"), so the command
+// says npm.cmd; Node.js from nodejs.org, which the page says to get when
+// there is none, has both. bun.exe, or a mise shim's npm.exe, is its name.
+func pmWord(name, path, goos string) string {
+	if goos != "windows" {
 		return name
 	}
-	if nodeHere() {
-		return "npm"
+	if path == "" && name == "npm" || strings.EqualFold(filepath.Ext(path), ".cmd") {
+		return name + ".cmd"
 	}
-	return ""
+	return name
 }
 
 var yarnVersions memo
@@ -186,19 +214,18 @@ func yarnClassic(yarn string) bool {
 	return strings.HasPrefix(v, "1.")
 }
 
-// nodeHere says whether this machine has Node.js's npm: on PATH, in one
-// of the folders a user's tools go in (nvm's, fnm's, mise's, volta's,
-// Homebrew's, …) or, on Windows, in the PATH a terminal opened now has
-// and in Node.js's installer's own folder.
-func nodeHere() bool {
+// npmPath is where this machine has Node.js's npm: on PATH, in one of the
+// folders a user's tools go in (nvm's, fnm's, mise's, volta's, Homebrew's,
+// …) or, on Windows, in the PATH a terminal opened now has and in
+// Node.js's installer's own folder.
+func npmPath() (string, bool) {
 	var dirs []string
 	if runtime.GOOS == "windows" {
 		if pf := os.Getenv("ProgramFiles"); pf != "" {
 			dirs = proc.SystemDirs(filepath.Join(pf, "nodejs"))
 		}
 	}
-	_, ok := toolPath("npm", dirs...)
-	return ok
+	return toolPath("npm", dirs...)
 }
 
 // toolPath is where this machine has the program name: on PATH, in one of
@@ -246,8 +273,8 @@ func toolNames(name, goos string) []string {
 // machine, in the Agents page's order, with the Node.js package manager
 // their commands run with here.
 func Installs() InstallSet {
-	pm := packageManager()
-	set := InstallSet{Agents: installsOf(All(), runtime.GOOS, pm), PackageManager: pm}
+	pm, path := findPackageManager()
+	set := InstallSet{Agents: installsOf(All(), runtime.GOOS, pmWord(pm, path, runtime.GOOS)), PackageManager: pm}
 	if pm == "npm" && adminNPM {
 		npmNeedsAdmin(set.Agents, npmGlobalPrefix())
 	}
@@ -305,6 +332,8 @@ func npmGlobalPrefix() string {
 	})
 }
 
+// installsOf is Installs' list of all on goos, pm the word the package
+// manager here runs by (installCommands).
 func installsOf(all []*Agent, goos, pm string) []Install {
 	out := []Install{}
 	for _, a := range all {
