@@ -69,9 +69,10 @@ func TestDevinPluginGetsEarlierReasoning(t *testing.T) {
 }
 
 // Devin is given a turn's reasoning without the placeholder a tool turn
-// with none gets where the upstream asks for one on each (DeepSeek, and
-// the plugins of Command Code and Qoder): swe-2 would be told a thought
-// it never had. Every other Chat upstream is built as before.
+// with none gets where the upstream asks for one on each (DeepSeek, the
+// plugins of Command Code and Qoder, and an official Moonshot or Kimi
+// host): swe-2 would be told a thought it never had. Every other Chat
+// upstream is built as before.
 func TestDevinReasoningWithoutPlaceholder(t *testing.T) {
 	r := &Request{Messages: []Message{
 		{Role: "user", Parts: []Part{{Kind: Text, Text: "go"}}},
@@ -99,9 +100,10 @@ func TestDevinReasoningWithoutPlaceholder(t *testing.T) {
 		provider.CommandCodePlanID: {"first", noReasoning},
 		"qoder":                    {"first", noReasoning},
 		"qoder-cn":                 {"first", noReasoning},
+		"api.moonshot.cn":          {"first", noReasoning},
+		"api.kimi.com":             {"first", noReasoning},
 		"api.openai.com":           {nil, nil},
 		"cursor":                   {nil, nil},
-		"api.moonshot.cn":          {nil, nil},
 	} {
 		if got := reasoning(host); !jsonEqual(got, want) {
 			t.Errorf("%s: reasoning_content %q, want %q", host, got, want)

@@ -8185,7 +8185,8 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		body = toolPairsOut(body)
 		if mistral := p.VendorPreset() == "mistral" || p.VendorHost() == "api.mistral.ai"; !mistral && (chatWantsReasoning(buildHost(p), model) || chatWantsReasoning(buildHost(p), upstream)) {
 			// a tool call the client kept no thinking for, which DeepSeek
-			// turns the whole request away for (#1462)
+			// turns the whole request away for (#1462), and which an
+			// official Moonshot or Kimi host asks back the same way
 			body = withReasoningOnToolTurns(body)
 		}
 		// a client that took the gateway for an Ollama server (its
