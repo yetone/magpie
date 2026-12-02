@@ -16963,7 +16963,12 @@ const quotaEtaSpan = 7 * 86400e3;
 // quotaEta: the readings since the last refill (within a week) fitted to a
 // line carried to zero: {out} that hour, {lasts} whether it is after the
 // reset. null with under three readings, an hour of them, nothing left, a
-// line not falling or already past zero (#2079).
+// line not falling or already past zero (#2079). A window longer than a day
+// needs a day of readings: a morning's work carried around the clock said
+// a month of Kiro credits, 4.5% used in a day and a half, ran out in two
+// weeks (skytechfyh, plugins#1845). Short of a day, a falling cycle whose
+// start the vendor told, a day or more ago, is paced from that start, full,
+// to its last reading: the cycle's average so far.
 function quotaEta(l, now) {
   const c = l.cycle || quotaCycle(l, now);
   // a cycle already over (a past one picked) has no pace left to tell
@@ -16971,16 +16976,25 @@ function quotaEta(l, now) {
   const cycle = l.points.filter((p) => p.at >= c.start && p.at <= now);
   let i = cycle.length - 1;
   while (i > 0 && cycle[i - 1].left >= cycle[i].left && now - cycle[i - 1].at <= quotaEtaSpan) i--;
-  const pts = cycle.slice(i), last = pts[pts.length - 1];
-  if (pts.length < 3 || !last || !(last.left > 0) || last.at - pts[0].at < 3600e3) return null;
-  const t0 = pts[0].at, n = pts.length;
-  let sx = 0, sy = 0, sxx = 0, sxy = 0;
-  for (const p of pts) { const x = (p.at - t0) / 86400e3; sx += x; sy += p.left; sxx += x * x; sxy += x * p.left; }
-  const den = n * sxx - sx * sx;
-  if (!(den > 0)) return null;
-  const slope = (n * sxy - sx * sy) / den; // what is left a day, falling
+  const pts = cycle.slice(i), last = pts[pts.length - 1], D = 86400e3;
+  if (!last || !(last.left > 0)) return null;
+  const long = c.reset != null && c.reset - c.start > D;
+  let t0, y0, slope;
+  if (pts.length >= 3 && last.at - pts[0].at >= (long ? D : 3600e3)) {
+    t0 = pts[0].at;
+    const n = pts.length;
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (const p of pts) { const x = (p.at - t0) / D; sx += x; sy += p.left; sxx += x * x; sxy += x * p.left; }
+    const den = n * sxx - sx * sx;
+    if (!(den > 0)) return null;
+    slope = (n * sxy - sx * sy) / den; // what is left a day, falling
+    y0 = (sy - slope * sx) / n;
+  } else if (long && i === 0 && last.start != null && last.at - c.start >= D) {
+    t0 = c.start; y0 = 100;
+    slope = (last.left - 100) / ((last.at - c.start) / D);
+  } else return null;
   if (!(slope < 0)) return c.reset ? { lasts: true, out: null } : null;
-  const out = t0 + (-(sy - slope * sx) / n / slope) * 86400e3;
+  const out = t0 + (-y0 / slope) * D;
   if (!(out > now)) return null;
   return { out, lasts: !!c.reset && out >= c.reset };
 }

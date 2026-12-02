@@ -249,6 +249,47 @@ test("quotaEta: said only from a falling run of this cycle, never for one that i
   assert.equal(eta(line(past, [-5, 60], [-4, 50], [-3, 40]), now), null);
 });
 
+// skytechfyh (plugins#1845): a Kiro month that began December 1 08:00 (UTC+8)
+// and resets January 1, 4.51% used by December 2 13:45. Fitted to that
+// morning's readings alone, 1.8% in five hours, it said the credits run out
+// December 15 06:26. A window longer than a day is paced from a day of
+// readings, or, short of that, from its start: 4.51% in 1.24 days is 3.6% a
+// day, out about December 28, before the reset.
+test("quotaEta: a month is paced from a day of readings or from its start, never from a morning (plugins#1845)", async () => {
+  const source = await fs.readFile(path.join(assets, "app.js"), "utf8");
+  const start = source.indexOf("const quotaEtaSpan");
+  const end = source.indexOf("\n}\n", source.indexOf("function quotaEta(l, now) {"));
+  const inVm = vm.runInNewContext(source.slice(start, end + 2) + "; quotaEta");
+  const eta = (l, now) => JSON.parse(JSON.stringify(inVm(l, now)));
+  const T = (s) => Date.parse(s);
+  const month = T("2026-12-01T08:00:00+08:00"), reset = T("2027-01-01T08:00:00+08:00"), now = T("2026-12-02T13:45:00+08:00");
+  const line = (begun, pts) => ({ cycle: { start: begun, reset },
+    points: pts.map(([at, left]) => ({ at: T(at + "+08:00"), left, start: begun, reset })) });
+  const morning = [["2026-12-02T08:30:00", 97.3], ["2026-12-02T10:00:00", 96.8], ["2026-12-02T11:30:00", 96.2],
+    ["2026-12-02T12:45:00", 95.8], ["2026-12-02T13:45:00", 95.49]];
+  // the morning alone, its month begun this morning (as history kept it, 30 days before the reset): nothing to say
+  assert.equal(eta(line(T("2026-12-02T08:00:00+08:00"), morning), now), null);
+  // the morning alone, the month begun December 1: paced from its start
+  const r = eta(line(month, morning), now);
+  assert.equal(r.lasts, false);
+  assert.equal(new Date(r.out).toISOString().slice(0, 10), "2026-12-28", new Date(r.out).toISOString());
+  // December 1's readings too: fitted over the day and a half, the night's
+  // rest in it, 2.5% a day, which lasts past the reset
+  const both = eta(line(month, [["2026-12-01T09:00:00", 99.6], ["2026-12-01T12:00:00", 98.5], ["2026-12-01T16:00:00", 97.6],
+    ["2026-12-01T20:00:00", 97.3], ...morning]), now);
+  assert.equal(both.lasts, true, new Date(both.out).toISOString());
+  // a start not told, or a cycle that rose on the way: no pace from it
+  const untold = line(month, morning);
+  for (const p of untold.points) delete p.start;
+  assert.equal(eta(untold, now), null);
+  assert.equal(eta(line(month, [["2026-12-02T08:00:00", 96], ["2026-12-02T08:30:00", 97.3], ...morning.slice(1)]), now), null);
+  // a 5-hour window keeps its hour
+  const five = { cycle: { start: now - 2.5 * 3600e3, reset: now + 2.5 * 3600e3 },
+    points: [[-2, 80], [-1.5, 70], [-1, 60]].map(([h, left]) => ({ at: now + h * 3600e3, left })) };
+  assert.equal(eta(five, now).lasts, false);
+  assert.ok(Math.abs(eta(five, now).out - (now + 2 * 3600e3)) < 60e3);
+});
+
 test("quotaCycle: an early reset starts the cycle though the card's reset has milliseconds history doesn't (steven_4422)", async () => {
   const source = await fs.readFile(path.join(assets, "app.js"), "utf8");
   const piece = (from, to) => source.slice(source.indexOf(from), source.indexOf("\n}\n", source.indexOf(to)) + 2);
