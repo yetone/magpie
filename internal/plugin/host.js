@@ -3715,12 +3715,18 @@ async function checkinOf(provider, account) {
 // calls are the account's calls made outside magpie (the vendor's own
 // editor or CLI) from since on, for magpie's Usage page, as the plugin's
 // auth.calls gives them (magpie's own hook, which OpenCode ignores):
-//   auth.calls(getAuth, provider, {since, signal}) → {calls: [{
+//   auth.calls(getAuth, provider, {since, own, signal}) → {calls: [{
 //     rid (the vendor's id of the call: magpie counts each once),
 //     t (epoch ms), model, in (input tokens, cache apart), out,
 //     cache_read, cache_write, cost? (USD, as the vendor priced it),
-//     session? (the conversation it was part of)
+//     session? (the conversation it was part of),
+//     own? (true: a call this plugin made for magpie's gateway, which
+//     counted it already)
 //   }]}
+// own is always true from this host: a plugin may then list its own calls
+// too, marked own, so magpie can tell the other computers sharing its
+// usage that the account's listing of them is counted here (plugins#1835).
+// A plugin given no own (an older magpie) leaves them out.
 // A call without an rid or a time is dropped. A hook that throws fails
 // the reading: magpie asks again from the same time.
 // Run in the account's scope, a token it renews is saved to that account.
@@ -3735,7 +3741,7 @@ async function callsOf(provider, account, since, signal) {
   if (!readAuth()[key]) throw new Error("not signed in")
   await fresh(provider, key)
   const p = await infoOf(provider, key)
-  const r = (await inScope(provider, key, () => a.calls(async () => authCopy(key), JSON.parse(JSON.stringify(p)), { since: Number(since) || 0, ...(signal === undefined ? {} : { signal }) }))) ?? {}
+  const r = (await inScope(provider, key, () => a.calls(async () => authCopy(key), JSON.parse(JSON.stringify(p)), { since: Number(since) || 0, own: true, ...(signal === undefined ? {} : { signal }) }))) ?? {}
   const num = (v) => (typeof v === "number" && isFinite(v) ? Math.max(0, v) : 0)
   const text = (v) => (typeof v === "string" ? v : "")
   return {
@@ -3751,6 +3757,7 @@ async function callsOf(provider, account, since, signal) {
         cache_write: Math.round(num(c.cache_write)),
         cost: typeof c.cost === "number" && isFinite(c.cost) && c.cost >= 0 ? c.cost : null,
         session: text(c.session),
+        own: c.own === true,
       })),
   }
 }

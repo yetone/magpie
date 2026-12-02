@@ -57,6 +57,10 @@ type usageState struct {
 	// Quotas the others' brought in, each at the version listed
 	QuotasSent string            `json:"quotasSent,omitempty"`
 	Quotas     map[string]string `json:"quotas,omitempty"`
+	// Served are the rids each day put said its gateway served through a
+	// plugin that lists its account's calls (usage.ServedDays), hashed: a
+	// day's that changed is made again, before yesterday too
+	Served map[string]string `json:"served,omitempty"`
 }
 
 // files are a remote's usage files: listed with a version each, read,
@@ -116,11 +120,29 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 	if u.Got == nil {
 		u.Got = map[string]string{}
 	}
-	for day, calls := range usage.OwnDays(since) {
+	if u.Served == nil {
+		u.Served = map[string]string{}
+	}
+	// the calls the plugins listed as their own (plugins#1835) go with
+	// their day, so the other computers reading the same account count
+	// them by this one's gateway rows; such a day put before is made again
+	served := usage.ServedDays(first)
+	for day, rids := range served {
+		if at, err := time.ParseInLocation(time.DateOnly, day, time.Local); err == nil && at.Before(since) && u.Served[day] != sum([]byte(strings.Join(rids, "\n"))) {
+			since = at
+		}
+	}
+	days := usage.OwnDays(since)
+	for day := range served {
+		if _, ok := days[day]; !ok && day >= since.Format(time.DateOnly) {
+			days[day] = []usage.SharedCall{}
+		}
+	}
+	for day, calls := range days {
 		if day < from {
 			continue
 		}
-		plain, err := json.Marshal(usage.SharedDay{Computer: id, Name: name, Day: day, Calls: calls})
+		plain, err := json.Marshal(usage.SharedDay{Computer: id, Name: name, Day: day, Calls: calls, Served: served[day]})
 		if err != nil {
 			return err
 		}
@@ -140,6 +162,11 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 			return err
 		}
 		u.Sent[day] = h
+	}
+	for day := range days {
+		if rids := served[day]; len(rids) > 0 {
+			u.Served[day] = sum([]byte(strings.Join(rids, "\n")))
+		}
 	}
 	u.Whole = true
 
@@ -183,6 +210,11 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 			delete(u.Sent, day)
 		}
 	}
+	for day := range u.Served {
+		if day < from {
+			delete(u.Served, day)
+		}
+	}
 	// what the server no longer has goes here too, in the window only. A
 	// day past it was taken away by its owner for the window's end, not
 	// for being wrong, and it stays here: the Usage page's All would
@@ -200,6 +232,8 @@ func shareWith(ctx context.Context, c Config, u *usageState, fs files) error {
 			delete(u.Got, f)
 		}
 	}
+	// a reported call read on several computers counts once (plugins#1835)
+	usage.SettleShared()
 	return shareQuotas(ctx, c, u, fs, listed, id)
 }
 

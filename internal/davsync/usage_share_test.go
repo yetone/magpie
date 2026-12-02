@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -372,5 +374,96 @@ func TestUsageSharedThroughS3(t *testing.T) {
 	f.mu.Unlock()
 	if still || lists < 4 {
 		t.Fatalf("a's old day still there: %v; %d listings", still, lists)
+	}
+}
+
+// One Cursor account on three computers (fivvvvvv, plugins#1835): c read
+// a call of the account as made outside magpie, which a's gateway served
+// through the plugin. a learns it was its own later (a plugin that lists
+// its own calls, 30 days back), after its day had gone up: that day,
+// older than yesterday, is put again with the call said served, and b
+// counts the call by a's gateway, not by c's reported copy. a's next sync
+// puts nothing again.
+func TestUsageServedCallsShared(t *testing.T) {
+	old := usageEvery
+	usageEvery = 0
+	t.Cleanup(func() { usageEvery = old })
+	fake := &usageDAV{fakeDAV: &fakeDAV{files: map[string][]byte{}, etags: map[string]string{}, dirs: map[string]bool{"/dav": true}}}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	ctx := context.Background()
+	cfg := Config{URL: srv.URL + "/dav/", User: "me", Password: "pw", Passphrase: "correct horse", Keys: true, Agents: true, Usage: true}
+	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local)
+	oldClock := usage.Clock
+	usage.Clock = func() time.Time { return now }
+	t.Cleanup(func() { usage.Clock = oldClock })
+	sync := func(t *testing.T) {
+		t.Helper()
+		if err := Now(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if v := Status(); v.UsageError != "" || !v.Usage {
+			t.Fatalf("usage not shared: %+v", v)
+		}
+	}
+	at := now.AddDate(0, 0, -3)
+	day := at.Format(time.DateOnly)
+	const rid = "cursor:ev-a"
+
+	a, b, c := newComputer(t), newComputer(t), newComputer(t)
+	a.use(t)
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	usage.Append(usage.Record{Time: at, Agent: "claude", Provider: "cursor", Model: "auto", Input: 100, Output: 10, Status: 200})
+	usage.Append(call(now.Add(-time.Minute), "deepseek-chat", 5))
+	sync(t)
+	aID, _ := usage.Computer()
+
+	c.use(t)
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	usd := 0.7
+	if _, err := usage.IngestReported([]usage.Record{{Time: at, Agent: "cursor", Provider: "cursor", Model: "auto", Input: 100, Output: 10, Status: 200, RequestID: rid, OwnCost: &usd}}); err != nil {
+		t.Fatal(err)
+	}
+	sync(t)
+
+	b.use(t)
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	sync(t)
+	reported := func() int {
+		return usage.QueryPage(usage.All, usage.Filter{}, 0, 100).Reported.Calls
+	}
+	if n := reported(); n != 1 {
+		t.Fatalf("b before a said it served the call: %d reported", n)
+	}
+
+	// a's plugin lists the call as its own
+	a.use(t)
+	served := fmt.Sprintf(`{%q:%d}`, rid, at.UnixMilli())
+	if err := os.WriteFile(filepath.Join(filepath.Dir(usage.Path()), "plugin-served.json"), []byte(served), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	name := "/dav/magpie/usage/" + aID + "-" + day + usageExt
+	before := fake.etags[name]
+	sync(t)
+	if fake.etags[name] == before {
+		t.Fatalf("a's day of %s not put again", day)
+	}
+	again := fake.etags[name]
+	sync(t)
+	if fake.etags[name] != again {
+		t.Fatal("a's day put again with nothing new")
+	}
+
+	b.use(t)
+	sync(t)
+	p := usage.QueryPage(usage.All, usage.Filter{}, 0, 100)
+	if p.Reported.Calls != 0 || p.Total != 2 {
+		t.Fatalf("b after a said it served the call: %d rows, %d reported", p.Total, p.Reported.Calls)
 	}
 }

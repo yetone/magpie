@@ -427,7 +427,7 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // "calls-throw" can't reach the vendor
     ...(process.env.FAKE_CALLS
       ? {
-          calls: async (getAuth, provider, { since }) => {
+          calls: async (getAuth, provider, { since, own }) => {
             const a = await getAuth()
             if (a.key === "calls-throw") throw new Error("FakeCo's usage events answered 503")
             return {
@@ -437,6 +437,14 @@ export const FakePlugin = async ({ client, magpie }) => ({
                 { t: since + 2000, model: "fake-1", in: 1 },
                 { rid: "ev-no-time", model: "fake-1" },
                 { rid: "ev-2", t: since + 3000, model: "fake-2", in: "9", out: -1, cost: "1" },
+                // the plugin's own, listed when magpie asks for them;
+                // own read as true only when it is
+                ...(own === true
+                  ? [
+                      { rid: "ev-own", t: since + 4000, model: "fake-1", in: 5, own: true, session: "conv-own" },
+                      { rid: "ev-own-not", t: since + 5000, model: "fake-1", own: "yes" },
+                    ]
+                  : []),
               ],
             }
           },

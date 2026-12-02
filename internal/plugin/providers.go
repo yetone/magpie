@@ -1689,6 +1689,8 @@ func AccountCheckin(ctx context.Context, provider, account string) (Checkin, err
 // auth.calls said it: RID is the vendor's id of it, T its time (epoch ms),
 // In the input tokens with the cache apart, Cost its USD price as the
 // vendor gave it (nil when not said), Session the conversation it was in.
+// Own is a call the plugin made for magpie's gateway, listed only so magpie
+// knows the account's listing of it is counted here (plugins#1835).
 type OutsideCall struct {
 	RID        string   `json:"rid"`
 	T          int64    `json:"t"`
@@ -1699,6 +1701,7 @@ type OutsideCall struct {
 	CacheWrite int64    `json:"cache_write"`
 	Cost       *float64 `json:"cost"`
 	Session    string   `json:"session"`
+	Own        bool     `json:"own"`
 }
 
 // AccountCalls asks the plugin for account's calls of provider made

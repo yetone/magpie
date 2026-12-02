@@ -37,6 +37,17 @@ clone a working tree or synchronize arbitrary files.
   on X). Only a day inside the window, two days of room left for the
   owner's time zone, goes here when the server no longer lists it
   (`TestOtherComputersDaysPastTheWindowStay`).
+  A day also carries `served`, the rids of the calls a plugin listed as its
+  own (`usage.ServedDays`, plugins#1835); a day older than yesterday whose
+  list changed is put again (`usageState.Served`,
+  `TestUsageServedCallsShared`). After each sync `usage.SettleShared`
+  ([`shared_settle.go`](../../internal/usage/shared_settle.go)) counts each
+  reported call once across the kept days: this computer's own row first,
+  then a gateway that served it, then the largest copy (cost, tokens, then
+  the smaller computer id). A copy held back moves to the kept file's
+  `held`, which no reader reads, and comes back when what counted it goes
+  (`TestReportedCallCountedOnceAcrossComputers`,
+  `TestReportedCopiesKeptBeforeSettledOnce`).
 - [`restore.go`](../../internal/davsync/restore.go) replaces local parts from
   the remote bundle, first keeping the local setup for Undo.
 - [`backup.go`](../../internal/gui/backup.go), the Settings form in

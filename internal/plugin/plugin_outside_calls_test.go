@@ -41,15 +41,23 @@ func TestPluginOutsideCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 2 {
-		t.Fatalf("%d calls, want 2: %+v", len(calls), calls)
+	if len(calls) != 4 {
+		t.Fatalf("%d calls, want 4: %+v", len(calls), calls)
 	}
 	c := calls[0]
 	if c.RID != "ev-1" || c.T != since.UnixMilli()+1000 || c.Model != "fake-1" || c.In != 12 || c.Out != 3 || c.CacheRead != 40 || c.CacheWrite != 2 ||
 		c.Cost == nil || *c.Cost != 0.004 || c.Session != "conv-1" {
 		t.Fatalf("first call %+v", c)
 	}
-	if c := calls[1]; c.RID != "ev-2" || c.In != 0 || c.Out != 0 || c.Cost != nil {
+	if c := calls[1]; c.RID != "ev-2" || c.In != 0 || c.Out != 0 || c.Cost != nil || c.Own {
 		t.Fatalf("second call %+v", c)
+	}
+	// the host asks for the plugin's own calls (plugins#1835), and takes
+	// own as true only when it is
+	if c := calls[2]; c.RID != "ev-own" || !c.Own || c.Session != "conv-own" {
+		t.Fatalf("the plugin's own call %+v", c)
+	}
+	if c := calls[3]; c.RID != "ev-own-not" || c.Own {
+		t.Fatalf("own not true %+v", c)
 	}
 }
