@@ -2292,9 +2292,9 @@ body.panel .view { padding-top: var(--ring-room); }
 .ptabs button.on { color: var(--mark); font-weight: 550; }
 .ptabs button[hidden] { display: none; }
 .ptabs em { font-style: normal; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
-body.panel[data-ptab="usage"] :is(#agents, #panelRouting, #panelUsage),
-body.panel[data-ptab="stats"] :is(#agents, #panelRouting, #panelQuota),
-body.panel[data-ptab="routing"] :is(#agents, #panelQuota, #panelUsage),
+body.panel[data-ptab="usage"] :is(#agents, #panelArt, #panelRouting, #panelUsage),
+body.panel[data-ptab="stats"] :is(#agents, #panelArt, #panelRouting, #panelQuota),
+body.panel[data-ptab="routing"] :is(#agents, #panelArt, #panelQuota, #panelUsage),
 body.panel[data-ptab="agents"] :is(#panelQuota, #panelRouting, #panelUsage) { display: none; }
 
 /* ---- the panel's agents: one quiet line each, opened in place ------------ */

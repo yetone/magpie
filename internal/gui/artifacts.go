@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,10 +24,15 @@ import (
 // The user shares one on usemagpie.ai (artifact.ShareLatest), where anyone
 // with its link opens it, and stops sharing it.
 //
-//   - GET /api/artifacts lists them;
+//   - GET /api/artifacts lists them, and ?recent=N only the N newest
+//     (the tray panel's few, read each time it is shown, with no agents'
+//     names for an empty list);
 //   - POST /api/artifacts/delete {"id"} deletes one;
 //   - POST /api/artifacts/share {"id"} shares one, answering {"url"};
 //   - POST /api/artifacts/unshare {"id"} takes its shared link down.
+
+// recentMax is the most ?recent= lists.
+const recentMax = 20
 
 type artifactVersionJSON struct {
 	N     int       `json:"n"`
@@ -58,11 +64,15 @@ type artifactJSON struct {
 // artifactsJSON is the artifacts as the Library's page lists them, at
 // this computer's address wherever agents' links point (SetArtifactsAt):
 // the app opens them here, and artifacts.js moves them to the page's own
-// address in a browser on another computer.
-func artifactsJSON() ([]artifactJSON, error) {
+// address in a browser on another computer. A limit over 0 keeps only
+// that many, the newest.
+func artifactsJSON(limit int) ([]artifactJSON, error) {
 	list, err := artifact.List()
 	if err != nil {
 		return nil, err
+	}
+	if limit > 0 && len(list) > limit {
+		list = list[:limit]
 	}
 	out := make([]artifactJSON, 0, len(list))
 	names := map[string]string{}
@@ -126,14 +136,18 @@ func artifactsAgentNames() []string {
 
 func artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/artifacts", func(rw http.ResponseWriter, r *http.Request) {
-		list, err := artifactsJSON()
+		// the panel's few (panelart.js): at most recentMax, and nothing
+		// the page alone draws
+		recent, _ := strconv.Atoi(r.URL.Query().Get("recent"))
+		recent = min(max(recent, 0), recentMax)
+		list, err := artifactsJSON(recent)
 		if err != nil {
 			fail(rw, err)
 			return
 		}
 		out := map[string]any{"artifacts": list}
 		// with none yet, the page says which agents can make one
-		if len(list) == 0 {
+		if len(list) == 0 && recent == 0 {
 			out["agents"] = artifactsAgentNames()
 		}
 		writeJSON(rw, out)

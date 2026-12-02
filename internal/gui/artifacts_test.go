@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -80,6 +82,52 @@ func TestArtifactsAPI(t *testing.T) {
 	}
 	if c := del(a.ID); c != http.StatusOK {
 		t.Fatalf("deleting it again: %d", c)
+	}
+}
+
+// The tray panel's few (?recent=N): only the N newest, in the page's
+// order, with no agents' names when there are none; a count past the
+// most is held to it, and one that isn't a count lists them all.
+func TestArtifactsRecent(t *testing.T) {
+	dir := t.TempDir()
+	was := artifact.Dir
+	artifact.Dir = func() string { return dir }
+	t.Cleanup(func() { artifact.CloseDBs(); artifact.Dir = was })
+	srv := webPageHandler(t, webHost{func() {}}, nil)
+	get := func(q string) (ids []string, agents bool) {
+		rw := httptest.NewRecorder()
+		srv.ServeHTTP(rw, httptest.NewRequest("GET", "/api/artifacts"+q, nil))
+		var out struct{ Artifacts []artifactJSON }
+		var keys map[string]json.RawMessage
+		if rw.Code != http.StatusOK || json.Unmarshal(rw.Body.Bytes(), &out) != nil || json.Unmarshal(rw.Body.Bytes(), &keys) != nil {
+			t.Fatalf("/api/artifacts%s: %d %s", q, rw.Code, rw.Body)
+		}
+		for _, a := range out.Artifacts {
+			ids = append(ids, a.ID)
+		}
+		_, agents = keys["agents"]
+		return ids, agents
+	}
+	if ids, agents := get("?recent=5"); len(ids) != 0 || agents {
+		t.Fatalf("none yet: %v, agents %v", ids, agents)
+	}
+	if _, agents := get(""); !agents {
+		t.Fatal("the page's empty list lost its agents")
+	}
+	n := recentMax + 3
+	for i := range n {
+		if _, err := artifact.PublishPage(artifact.Publish{Page: []byte("<title>Page " + strconv.Itoa(i) + "</title>x")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, _ := get("")
+	if len(all) != n {
+		t.Fatalf("listed %d of %d", len(all), n)
+	}
+	for q, k := range map[string]int{"?recent=5": 5, "?recent=1": 1, "?recent=999": recentMax, "?recent=-2": n, "?recent=x": n} {
+		if ids, _ := get(q); !slices.Equal(ids, all[:k]) {
+			t.Errorf("%s: %v, want the newest %d %v", q, ids, k, all[:k])
+		}
 	}
 }
 

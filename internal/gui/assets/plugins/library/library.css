@@ -1304,3 +1304,13 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 .lib-list .row.lib-newfound-row { flex-wrap: nowrap; align-items: center; }
 .lib-newfound-row .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-newfound-row > button { flex: none; }
+
+/* The tray panel's newest artifacts (panelart.js), under the Agents tab's
+   list: rows as tall as the agents', the glyph where their icon is */
+.panel-art { flex: none; display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding: 0 0 6px; }
+.panel-art[hidden] { display: none; }
+.panel-art .row-head { padding: 0 2px 0 4px; }
+.panel-art .pa-all { flex: none; margin-left: auto; }
+.pa-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 36px; padding: 0 12px; }
+.pa-row .art-ic { justify-content: center; }
+.pa-ago { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }

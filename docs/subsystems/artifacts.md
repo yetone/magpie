@@ -816,6 +816,22 @@ them. The
 Library's settings stay on its first page (`builtinsState` takes the first
 `nav.page`).
 
+The tray panel's Agents tab shows the five newest under its list
+(`#panelArt`, [plugins/library/panelart.js](../../internal/gui/assets/plugins/library/panelart.js);
+asked on X by @WJaunita45604): each row is the page's glyph, its title
+cut to the panel's width and when it was last updated, and a click or
+Enter opens it in the browser as a row of the page does. *Open Artifacts*
+in its head opens the window on the page (`window/main?view=artifacts`).
+With none, or with the Library off (`data-feature="library"`, and then
+nothing is read), the section isn't there. It reads
+`GET /api/artifacts?recent=5` each time the panel is shown, at most once
+in two seconds: `recent` (held to 20) keeps the newest that many and
+leaves out an empty list's `agents`, so a show reads no Library
+(`TestArtifactsRecent`). What it shows is what the page shows, read from
+this computer. The section is the Agents tab's alone: `fit` counts it for
+that tab only, and app.css hides it on the others
+(`panel-artifacts.test.cjs`).
+
 `magpie artifacts` does the same in a terminal
 ([internal/cli/artifacts_cli.go](../../internal/cli/artifacts_cli.go)):
 the list (`--json` with every version's address, and `shared`),
