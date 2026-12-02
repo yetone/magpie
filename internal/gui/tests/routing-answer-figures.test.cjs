@@ -28,7 +28,7 @@ const order = [
 // the reporter's request: 41 s, 197.5k tokens, its first token at 35 s,
 // 240 written in the 6 s after it (40 tok/s), 98% of its prompt cached
 const first = (done) => ({
-  id: 1, seq: 1, time: ago(42), agent: "codex", model: M, provider: "codex", done, status: done ? 200 : 0, ms: done ? 41000 : 0,
+  id: 1, time: ago(42), agent: "codex", model: M, provider: "codex", done, status: done ? 200 : 0, ms: done ? 41000 : 0,
   tokens: done ? 197500 : 0, out: done ? 240 : 0, effort: "high",
   usage: done ? [{ in: 3950, cache_read: 193310, out: 240 }] : [],
   order,
@@ -37,7 +37,7 @@ const first = (done) => ({
 // the next: another account, no first token told (so no speed), nothing
 // cached that the vendor counted
 const second = (done) => ({
-  id: 2, seq: 2, time: ago(3), agent: "codex", model: M, provider: "codex", done, status: done ? 200 : 0, ms: done ? 2100 : 0,
+  id: 2, time: ago(3), agent: "codex", model: M, provider: "codex", done, status: done ? 200 : 0, ms: done ? 2100 : 0,
   tokens: done ? 900 : 0, out: done ? 60 : 0, effort: "low",
   usage: done ? [{ in: 840, out: 60, cache_unknown: true }] : [],
   order: [order[1], order[0]],
@@ -91,7 +91,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const live = { pending: [], queued: [], seq: 0 };
         await page.route("**/*", serve(lang, live));
         const send = (...routes) => {
-          const d = { mine: true, now: new Date().toISOString(), seq: ++live.seq, totals: { requests: live.seq, rerouted: 0, errors: 0 }, routes };
+          const seq = ++live.seq;
+          // A route's seq is the trace count when it last changed. The poller
+          // uses it to tell a new request from an old one sent again.
+          const d = { mine: true, now: new Date().toISOString(), seq, totals: { requests: seq, rerouted: 0, errors: 0 }, routes: routes.map((r) => ({ ...r, seq })) };
           const r = live.pending.shift();
           if (r) r.fulfill({ json: d }); else live.queued.push(d);
         };
