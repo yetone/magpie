@@ -136,6 +136,7 @@ func TestRemoteMagpiePricesTold(t *testing.T) {
 		}
 		if ask {
 			r.Header.Set(provider.PricesHeader, "1")
+			r.Header.Set("User-Agent", "magpie") // as a Remote magpie's list asks
 		}
 		w := httptest.NewRecorder()
 		lanGuard(New().Handler()).ServeHTTP(w, r)

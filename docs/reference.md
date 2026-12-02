@@ -2962,7 +2962,12 @@ models are named `provider/model`.
   and `X-Magpie-Model` (`provider/model`), and so does the usage log. A
   caller with a gateway key, or from another computer, isn't told: its
   replies carry neither, nor a vendor's names for your organization or
-  account (`Openai-Organization`, `Anthropic-Organization-Id`).
+  account (`Openai-Organization`, `Anthropic-Organization-Id`). Its
+  `/v1/models` gives each model in the fields clients read alone (`id`,
+  `object`, `created`, `owned_by`, `display_name`, the window, reply
+  limit, reasoning levels, modalities, tools and `pricing`), without
+  magpie's own (`magpie_label`, `magpie_via`, `native_endpoints`,
+  `service_tiers` and the rest).
 
 Anything with a base-URL setting can use it:
 

@@ -2342,6 +2342,9 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			data = append(data, m)
 		}
 	}
+	// a caller the gateway is shared with is told each in the fields
+	// clients read alone (models_told.go)
+	toldModels(r, data...)
 	// the names the calling key gives models, where the models were
 	aliasNames(r, data)
 	// ?format=text: the ids one a line, to paste into a client that takes
@@ -2375,13 +2378,16 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 			if agentOf(r) == ScienceID {
 				// by the alias it asked by, which it keeps what it reads
 				// under
-				writeJSON(w, 200, scienceObject(e, provider.LabelsFor(ScienceID, []provider.Entry{e})[0]))
+				o := scienceObject(e, provider.LabelsFor(ScienceID, []provider.Entry{e})[0])
+				toldModels(r, o)
+				writeJSON(w, 200, o)
 				return
 			}
 			o := pricedModelObject(r, e)
 			if name, ok := access.Caller(r.Context()).AliasOf(e.ID); ok {
 				o["id"] = name
 			}
+			toldModels(r, o)
 			writeJSON(w, 200, o)
 			return
 		}
@@ -2389,7 +2395,9 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 	// by its bare id, as the list gives it with that setting on
 	if provider.BareModelIDs() {
 		if e, ok := provider.BareEntry(shown, id); ok {
-			writeJSON(w, 200, pricedModelObject(r, e))
+			o := pricedModelObject(r, e)
+			toldModels(r, o)
+			writeJSON(w, 200, o)
 			return
 		}
 	}
