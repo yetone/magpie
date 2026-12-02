@@ -12538,16 +12538,11 @@ function routingOfDraft(p) {
   if (draft?.sink !== undefined && draft.sink !== !!p.sink) out.sink = draft.sink;
   return out;
 }
-// how magpie moves the agent's sign-in (provider.SignInMovesOf)
-function signInMovesLine(p, agent) {
-  const m = p.signInMoves;
-  if (!m) return "";
-  if (m.mode === "gateway") return t("{agent}'s requests go through magpie, which sends each one to an account with room; its own sign-in stays where you put it.", { agent });
-  if (m.mode !== "moves") return "";
-  const on = m.share >= 100
-    ? t("When the account {agent} is signed in to is used up, magpie signs it in to the next ticked account with room.", { agent })
-    : t("When the account {agent} is signed in to reaches {share}%, magpie signs it in to the next ticked account with room.", { agent, share: m.share });
-  return on + (locale === "zh" || locale === "zh-TW" || locale === "ja" ? "" : " ") + (m.back ? t("It goes back to the first once that has room again.") : t("It stays on that one till it runs low too."));
+// what magpie says of the agent's sign-in under the gateway
+// (provider.SignInMovesOf); the rest of signInMovesLine is in
+// autoswitchtip.js, with the switch that shows it
+function gatewayMovesLine(agent) {
+  return t("{agent}'s requests go through magpie, which sends each one to an account with room; its own sign-in stays where you put it.", { agent });
 }
 function renderRouting(p) {
   const routingNow = () => draft.routing ?? (p.routing || "");
@@ -12561,7 +12556,7 @@ function renderRouting(p) {
   // — at 98%, In order once used up (#530), never when kept on the first (#524)
   const own = (routing) => !a || (a.agent !== "codex" && a.agent !== "claude") ? ""
     : " " + (p.signInMoves?.mode === "gateway" && !keptLogin(p) && !p.keepLogin
-      ? signInMovesLine(p, a.agentName)
+      ? gatewayMovesLine(a.agentName)
       : keptLogin(p)
       ? t("Routing picks the account for each request through magpie, in the accounts' order; {agent} on its own stays signed in to {user}, whatever it has left.", { agent: a.agentName, user: keptLogin(p) })
       : p.keepLogin && !p.switchOnly
@@ -13871,61 +13866,11 @@ function renderAccounts(a, p) {
     if (amBox) row.append(amBox);
     list.append(row);
   }
-  // the owner, 11-11; off: the account kept (#524)
+  // the owner, 11-11; off: the account kept (#524); drawn by autoswitchtip.js
   if ((a.agent === "codex" || a.agent === "claude") && several && p) {
-    const autoOnly = a.agent === "codex" && p.switchOnly;
-    const box = el("div", "auto-switch"), on = autoOnly ? p.autoSwitch !== false : !!p.switchOnly || !p.keepLogin;
-    const head = el("label", "as-head");
-    const name = el("span", "as-name", t("Switch {agent}'s account automatically", { agent: a.agentName }));
-    const sw = libSwitch("use-credits", on, name.textContent);
-    if (p.switchOnly && !autoOnly) {
-      sw.disabled = true;
-      sw.title = t("Always on while magpie only switches {agent}'s sign-in", { agent: a.agentName });
-    }
-    head.append(name, sw);
-    box.append(head);
-    import("./autoswitchtip.js").then(() => autoSwitchTip(box, head, p), () => {});
-    let keepAs = kept;
-    const post = (keepLogin) => {
-      const body = { id: p.id, keepLogin };
-      if (keepLogin && keepAs) body.keepLoginAs = keepAs;
-      accountAction("provider/keeplogin", body, !keepLogin ? t("magpie moves {agent} to an account with room again", { agent: a.agentName })
-        : keepAs ? t("{agent} stays signed in to {user}", { agent: a.agentName, user: keepAs }) : t("{agent} stays signed in to the first account", { agent: a.agentName }));
-    };
-    sw.onclick = () => {
-      sw.disabled = true;
-      if (autoOnly) accountAction("provider/autoswitch", { id: p.id, autoSwitch: !on }, t("Saved"));
-      else post(on);
-    };
-    if (on) {
-      const say = signInMovesLine(p, a.agentName);
-      if (say) box.append(el("div", "sign-in-moves", say));
-    } else if (!autoOnly) {
-      const opts = [{ v: "", name: t("the first account"), note: "", literalName: true }];
-      for (const l of ls) if (!l.lapsed && !l.accessOnly) opts.push({ v: l.user, name: l.user, note: "", literalName: true });
-      const as = el("button", "sess-pick keep-as" + (keepAs ? " set" : ""));
-      as.type = "button";
-      as.title = t("The account {agent} stays signed in to", { agent: a.agentName });
-      as.dataset.value = keepAs;
-      menuOf(as);
-      as.append(el("span", "", keepAs || t("the first account")), svg(CHEV, 11, 1.6));
-      as.onclick = (e) => {
-        e.stopPropagation();
-        if (as.classList.contains("open")) return closeProtoMenu();
-        openProtoMenu(as, opts, keepAs, (v) => {
-          if (v === keepAs) return;
-          keepAs = v;
-          as.dataset.value = v;
-          as.classList.toggle("set", !!v);
-          as.firstChild.textContent = v || t("the first account");
-          post(true);
-        }, "Account to stay signed in to", "sess-menu");
-      };
-      const keepRow = el("div", "as-keep");
-      keepRow.append(el("span", "", t("Keep {agent} signed in to", { agent: a.agentName })), as);
-      box.append(keepRow);
-    }
-    list.append(box);
+    const at = el("div");
+    if (window.autoSwitchBox) list.append(autoSwitchBox(a, p, ls, kept));
+    else list.append(at), import("./autoswitchtip.js").then(() => at.isConnected && at.replaceWith(autoSwitchBox(a, p, ls, kept)), () => {});
   }
   // Only switch {agent}'s sign-in, agy's Switch automatically (#1908) and
   // Restart the Codex app, in switchticks.js: drawn here alone
