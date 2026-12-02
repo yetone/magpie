@@ -11219,9 +11219,9 @@ function renderEndpoints(p, src) {
           s.className = "res " + (x.ok ? "ok" : "bad");
           s.replaceChildren();
           s.append(svg(x.ok ? CHECK : "M4.5 4.5l7 7M11.5 4.5l-7 7", 10, 2));
-          const result = x.ok ? ledTook(x.ms) : x.status ? `${x.status} · ${x.error}` : x.error;
+          const result = x.ok ? ledTook(x.ms) : x.status ? `${x.status} · ${tHint(x.error)}` : tHint(x.error);
           s.append(el("span", "", x.account ? t("Tested {user}: {result}", { user: x.account, result }) : result));
-          s.title = x.ok ? t("model {model}", { model: x.model }) : x.error;
+          s.title = x.ok ? t("model {model}", { model: x.model }) : tHint(x.error);
           // a failed test's words can be copied whole, to hand to an agent
           // (imwritingbugs on X)
           s.nextElementSibling?.classList.contains("copy") && s.nextElementSibling.remove();
@@ -11518,6 +11518,9 @@ async function provTest(id, body) {
   catch (e) { e.stopped = ac.signal.aborted; throw e; }
   finally { on.delete(run); testBtns(id); }
 }
+// tHint is a test's error with the hint magpie put after the vendor's
+// words (" — ", provider.RefusalHint) in the reader's language
+const tHint = (e) => { const i = (e || "").lastIndexOf(" — "); return i < 0 ? e : e.slice(0, i + 3) + t(e.slice(i + 3)); };
 const testErr = (e) => e.stopped ? status(t("Test stopped")) : statusErr(e);
 function testBtns(id) {
   const on = testsOn[id]?.size;
@@ -11592,7 +11595,7 @@ function renderModels(p) {
     // the API it was asked on said, where the answer says (01huadalang:
     // 右键选择测试只能测试出是不是通的，不能说什么协议是通的)
     const via = x?.protocol ? apiLabel(x.protocol) : "";
-    c.title = !x ? t("Testing…") : x.queued ? queuedSaid(x) : x.ok ? (via ? t("Answered via {api} in {took}", { api: via, took: ledTook(x.ms) }) : t("Answered in {took}", { took: ledTook(x.ms) })) : (via ? via + " · " : "") + (x.status ? x.status + " · " : "") + x.error;
+    c.title = !x ? t("Testing…") : x.queued ? queuedSaid(x) : x.ok ? (via ? t("Answered via {api} in {took}", { api: via, took: ledTook(x.ms) }) : t("Answered in {took}", { took: ledTook(x.ms) })) : (via ? via + " · " : "") + (x.status ? x.status + " · " : "") + tHint(x.error);
   };
   // a chip's right-click tests that model alone (yonghe); off, saying why, where it can't be (ARNO)
   const noTest = modelTestWhy(p);
@@ -12370,7 +12373,7 @@ function renderModels(p) {
     try {
       const r = await provTest(p.id, { ...asTyped(), test: [id], as, account });
       const x = got[id] = r.results[0];
-      const api = x.protocol ? apiLabel(x.protocol) : "", took = ledTook(x.ms), model = id, error = (x.status ? x.status + " · " : "") + x.error;
+      const api = x.protocol ? apiLabel(x.protocol) : "", took = ledTook(x.ms), model = id, error = (x.status ? x.status + " · " : "") + tHint(x.error);
       status((x.queued ? model + ": " + queuedSaid(x) : x.ok ? (api ? t("{model} answered via {api} in {took}", { model, api, took }) : t("{model} answered in {took}", { model, took }))
         : api ? t("{model} didn't answer via {api}: {error}", { model, api, error }) : t("{model} didn't answer: {error}", { model, error })) + (p.testPicks && x.account ? " · " + x.account : ""), x.queued ? "" : x.ok ? "ok" : "err");
     } catch (e) { delete got[id]; testErr(e); }

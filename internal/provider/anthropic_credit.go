@@ -27,6 +27,17 @@ const AnthropicNoCreditHint = "Anthropic pays an API key's requests from the API
 // server.
 var anthropicOwnHosts = map[string]bool{"api.anthropic.com": true}
 
+// RefusalHint is what magpie says after a vendor's refusal of p's request,
+// when it knows what the user can do about it: a key at Anthropic's own
+// API out of credit (NoCreditHint), or a ClinePass key Cline doesn't take
+// (ClineKeyHint). "" when it knows nothing to add.
+func (p Provider) RefusalHint(status int, body []byte) string {
+	if hint := p.NoCreditHint(status, body); hint != "" {
+		return hint
+	}
+	return p.clineKeyRefused(status)
+}
+
 // NoCreditHint is AnthropicNoCreditHint for Anthropic's refusal of p's
 // key (anthropicNoCredit), when p is a key at Anthropic's own API; "" for
 // any other reply or provider. A relay passing the same words on speaks of

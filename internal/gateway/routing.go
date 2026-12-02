@@ -1883,10 +1883,11 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	// account's fault (vendorOverloaded)
 	overloaded := why == failOther && !unserved && c.model != "" && vendorOverloaded(status, body)
 	r := Rest{Why: why, Status: status, By: "cooldown", Error: restError(status, body)}
-	if hint := c.p.NoCreditHint(status, body); hint != "" {
+	if hint := c.p.RefusalHint(status, body); hint != "" {
 		// a key at Anthropic's own API out of its organization's
-		// credit: the key's row says what that means, after the
-		// vendor's words (provider.NoCreditHint)
+		// credit, or a ClinePass key Cline doesn't take: the key's row
+		// says what that means, after the vendor's words
+		// (provider.RefusalHint)
 		r.Error += " — " + hint
 	}
 	// out of allowance or credit for as long as magpie guessed: the vendor

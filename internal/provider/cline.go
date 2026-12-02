@@ -49,6 +49,29 @@ var clineHeaders = map[string]string{
 	"X-CORE-VERSION":     ClineCoreVersion,
 }
 
+// ClineKeyHint is what a 401 from the Cline API means for a provider with
+// a key of its own: Cline doesn't take the key. Cline's words for it
+// ("Please make sure you're using the latest version of Cline and
+// re-authenticate your Cline account") are written for its own app, whose
+// runtime reads any 401 as a sign-in to refresh (isLikelyAuthError, then
+// onAuthError in sdk/packages/core/src/runtime/orchestration/
+// session-runtime-orchestrator.ts). Nothing in Cline gates on a version:
+// its client sends "unknown" when it can't tell its own (request-headers.ts,
+// resolveClineClientVersion). So a newer version doesn't help; a new key
+// does, made where Cline's docs make one (docs/getting-started/
+// clinepass.mdx: app.cline.bot, Settings › API Keys).
+const ClineKeyHint = "Cline didn't take this provider's API key: it is mistyped, deleted, or not a Cline API key. Its advice to update applies to Cline's own app, not to magpie; make a key at app.cline.bot under Settings › API Keys and paste it into this provider"
+
+// clineKeyRefused is ClineKeyHint when status is the Cline API's refusal
+// of p's own key, else "". A plugin's or a signed-in account's 401 (an
+// Account) is about its sign-in, which its own code renews and words.
+func (p Provider) clineKeyRefused(status int) string {
+	if status != http.StatusUnauthorized || p.Account != nil || !p.IsCline() {
+		return ""
+	}
+	return ClineKeyHint
+}
+
 // ClineClient makes a request to the Cline API carry the desktop app's
 // headers.
 func ClineClient(h http.Header) {
