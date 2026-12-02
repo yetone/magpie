@@ -4265,10 +4265,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			reviewReq, _ = parse(from, body)
 		}
 		if reviewReq != nil {
-			reviewer, reviewKey = g.Review, ruleKey(g, r.Header, reviewReq)
-			reviewTurnN, _, _ = turnBegun(reviewReq)
-			if redone(reviewKey, reviewTurnN, time.Now()) {
-				cands = reviewerFirst(cands, 0, reviewer)
+			key := ruleKey(g, r.Header, reviewReq)
+			turn, _, at := turnBegun(reviewReq)
+			now := time.Now()
+			if redone(key, turn, now) {
+				cands = reviewerFirst(cands, 0, g.Review)
+			}
+			// only a turn of work is reviewed, and a turn once: an
+			// answer to a question streams as it comes
+			if turnResults(reviewReq, at) >= reviewLeast && !reviewedIn(key, turn, now) {
+				reviewer, reviewKey, reviewTurnN = g.Review, key, turn
 			}
 		}
 	}
@@ -5242,15 +5248,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// an answer that ends the turn, held whole: the reviewer reads
 			// it before the agent has it
 			if said, ok := finalAnswer(from, hw.held.Bytes()); ok {
-				redo, why, err := s.review(r.Context(), reviewReq, said, reviewer)
+				redo, why, err := s.review(r.Context(), reviewReq, said, reviewer, reviewRoom(cands, reviewer))
 				switch {
 				case err != nil:
+					// not counted: a later answer of the turn is reviewed
 					reviewedAs = "unreviewed"
 				case redo:
 					reviewedAs = "redo"
 					hw.failure, hw.failMsg = http.StatusBadGateway, reviewRedo+": "+why
+					noteReviewed(reviewKey, reviewTurnN, true, time.Now())
 				default:
 					reviewedAs = "approved"
+					noteReviewed(reviewKey, reviewTurnN, false, time.Now())
 				}
 			}
 		}
@@ -5438,7 +5447,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
 			}
 			cands = reviewerFirst(cands, i+1, reviewer)
-			noteRedone(reviewKey, reviewTurnN, time.Now())
 			try.Fail = failOther
 			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
 			skipped = append(skipped, c.label()+": "+call.Error)

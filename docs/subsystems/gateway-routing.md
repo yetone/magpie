@@ -1072,6 +1072,10 @@ A routing group may name one of its members to review the others' final
 answers before the agent has them (`Group.Review`, an Advisor Gate as
 Switchyard calls it): for a group of weaker models with one stronger
 member. It is off unless picked, because a reviewed answer can't stream.
+What a review costs is bounded as Switchyard bounds its gate's
+(`gate_min_tool_results`, `max_reviews`, `transcript_max_chars`): only a
+turn of work is reviewed, once, and the reviewer reads a cut
+conversation when it is long.
 
 - `provider.SaveGroup` keeps it only when it is one of the group's members
   and the group has another (`" magpie/b/x "` is stored as `b/x`); a rename
@@ -1087,7 +1091,11 @@ member. It is off unless picked, because a reviewed answer can't stream.
   Anthropic, Chat or Responses (`reviews`) that isn't magpie's own ask
   (`ownReview`: a review's, an advisor's, a classifier's) has each
   candidate not of the reviewer held whole (`holdWriter.review`) while one
-  of the reviewer's candidates is left after it (`reviewsAfter`). A held
+  of the reviewer's candidates is left after it (`reviewsAfter`), when
+  the request's turn (`ruleKey`, `turnBegun`) has had `reviewLeast` (3)
+  tool results (`turnResults`) and had no answer reviewed yet
+  (`reviewedIn`). An answer to a question, or after a look or two, and a
+  turn's answers after its first review stream as they come. A held
   reply gets `: keepalive` lines while it waits.
 - A reply that begins a call of one of the agent's tools (`callBegins`:
   Anthropic's `tool_use` block, a Chat delta's `tool_calls` or
@@ -1095,18 +1103,26 @@ member. It is off unless picked, because a reviewed answer can't stream.
   that event and streams on, so only the turn's answer waits.
 - The held answer (`finalAnswer`: whole, words, no tool) goes to the
   reviewer with the conversation as the agent sent it (`reviewFor`,
-  through `consultFor`), asked for `APPROVE` or `REDO: <why>` in one line
+  through `consultFor`), cut in the middle to `reviewRoom` tokens
+  (`reviewCut`: `reviewMost`, 100K, or 60% of the least window of the
+  reviewer's candidates, less its verdict, by `estimate`): the messages
+  before the first answer, where agents put the task, a note
+  (`reviewCutNote`) where the middle was, and the latest messages that
+  fit from an answer on, so each result kept has its call; the answer
+  under review and the ask are kept whatever they take. It is asked for `APPROVE` or `REDO: <why>` in one line
   (`reviewerAsk`, which names neither magpie nor a vendor), at most
   `reviewMaxTokens`, waiting `reviewWait` (2m). The try's trace says
   `reviewed`: `approved`, `redo` or `unreviewed`.
 - A REDO fails the try as `reviewRedo` with the reason, rests nobody, and
   puts the reviewer's candidates next (`reviewerFirst`); the rest of that
   turn of that conversation (`ruleKey`, `turnBegun`) goes to the reviewer
-  first (`redoneTurns`, kept `redoneLife`, 2h, after its last request), as
-  a turn moved up stays on the strong member. The next turn begins on the
+  first (`reviewedTurns`, which keeps each reviewed turn, sent back or
+  not, for `reviewedLife`, 2h, after its last request), as a turn moved
+  up stays on the strong member. The next turn begins on the
   group's order again.
 - The review fails open: a reviewer that can't be asked, times out, or
-  answers neither verdict lets the answer go as it came. A reviewer that
+  answers neither verdict lets the answer go as it came, and isn't
+  counted: the turn's next answer is reviewed. A reviewer that
   fails after a REDO leaves the turn to the members after it, unreviewed:
   the first answer, sent back, is not offered again.
 - The reviewer's own answers, and a group with no reviewer, are never

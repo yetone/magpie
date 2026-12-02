@@ -10323,7 +10323,7 @@ function routingPage(part) {
         drawReview();
       }, on);
       const row = el("div", "rt-pickrow");
-      row.append(b, infoTip(t("Every other member's final answer, one that calls no tool, waits for this model to check it before the agent has it, and one it finds wrong or unfinished is answered again by it. Those answers don't stream, so it is for a group of weaker models.")));
+      row.append(b, infoTip(t("When another member ends a turn of work, three or more tool calls, with its answer, this model checks the answer before the agent has it, once a turn, and answers again itself if it finds it wrong or unfinished. Those answers don't stream, so it is for a group of weaker models.")));
       reviewBox.replaceChildren(row);
     };
     drawReview();

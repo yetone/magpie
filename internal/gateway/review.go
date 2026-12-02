@@ -7,12 +7,18 @@ package gateway
 // (holdWriter.review), shown to the reviewer with the conversation, and
 // one the reviewer judges wrong or unfinished fails as reviewRedo: the
 // reviewer's candidates are asked next, nobody rests, and the rest of the
-// turn goes to the reviewer first (redoneTurns). A reply that calls a tool
+// turn goes to the reviewer first (reviewedTurns). A reply that calls a tool
 // goes on as it comes from its first call, so only the turn's last
 // request, the answer, waits on the review.
 //
 // The review fails open: a reviewer that can't be asked, or answers
 // neither APPROVE nor REDO, lets the answer through as it would have gone.
+//
+// What a review costs is bounded as Switchyard bounds its gate's: only a
+// turn of work is reviewed, one whose answer comes after reviewLeast tool
+// results, and a turn once (reviewedIn); the conversation the reviewer
+// reads is cut in the middle to reviewMost tokens, or to what its window
+// takes (reviewRoom, reviewCut).
 
 import (
 	"bytes"
@@ -23,6 +29,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,47 +71,90 @@ func ownReview(r *http.Request) bool {
 	return ownAsked(r)
 }
 
-// redoneTurns keeps, for each conversation of a group (ruleKey), the turn
-// whose answer the reviewer sent back: the rest of that turn goes to the
-// reviewer first, as a turn moved up stays on the strong member.
-var redoneTurns = struct {
-	sync.Mutex
-	m map[string]redoneTurn
-}{m: map[string]redoneTurn{}}
+// reviewLeast is the fewest tool results a turn's answer comes after for
+// it to be reviewed: an answer to a question, or one after a look or two,
+// goes as it comes, streamed. Switchyard's gate_min_tool_results, at the 3
+// it benchmarked best with.
+const reviewLeast = 3
 
-type redoneTurn struct {
+// reviewMost is the most tokens of the conversation a reviewer is shown:
+// its task and its latest work, the middle left out (reviewCut), as
+// Switchyard's transcript_max_chars keeps it. Past that a review costs
+// more than a weak member's answer is worth reading for.
+const reviewMost = 100_000
+
+// reviewedTurns keeps, for each conversation of a group (ruleKey), the
+// turn whose answer was reviewed: a turn is reviewed once, and the rest of
+// one whose answer the reviewer sent back goes to the reviewer first, as a
+// turn moved up stays on the strong member.
+var reviewedTurns = struct {
+	sync.Mutex
+	m map[string]reviewedTurn
+}{m: map[string]reviewedTurn{}}
+
+type reviewedTurn struct {
 	turn int
+	redo bool
 	at   time.Time
 }
 
-// redoneLife is how long a sent-back turn is kept after its last
+// reviewedLife is how long a reviewed turn is kept after its last
 // request: a conversation left that long begins its next turn afresh.
-const redoneLife = 2 * time.Hour
+const reviewedLife = 2 * time.Hour
 
-// redone says whether key's turn had its answer sent back, and keeps it
-// for another redoneLife.
-func redone(key string, turn int, now time.Time) bool {
-	redoneTurns.Lock()
-	defer redoneTurns.Unlock()
-	t, ok := redoneTurns.m[key]
-	if !ok || t.turn != turn || now.Sub(t.at) > redoneLife {
-		return false
+// reviewedOf is key's turn as kept, and keeps it for another reviewedLife.
+func reviewedOf(key string, turn int, now time.Time) (reviewedTurn, bool) {
+	reviewedTurns.Lock()
+	defer reviewedTurns.Unlock()
+	t, ok := reviewedTurns.m[key]
+	if !ok || t.turn != turn || now.Sub(t.at) > reviewedLife {
+		return reviewedTurn{}, false
 	}
 	t.at = now
-	redoneTurns.m[key] = t
-	return true
+	reviewedTurns.m[key] = t
+	return t, true
 }
 
-// noteRedone keeps that key's turn had its answer sent back.
-func noteRedone(key string, turn int, now time.Time) {
-	redoneTurns.Lock()
-	defer redoneTurns.Unlock()
-	for k, t := range redoneTurns.m {
-		if now.Sub(t.at) > redoneLife {
-			delete(redoneTurns.m, k)
+// redone says whether key's turn had its answer sent back.
+func redone(key string, turn int, now time.Time) bool {
+	t, ok := reviewedOf(key, turn, now)
+	return ok && t.redo
+}
+
+// reviewedIn says whether key's turn had an answer reviewed already.
+func reviewedIn(key string, turn int, now time.Time) bool {
+	_, ok := reviewedOf(key, turn, now)
+	return ok
+}
+
+// noteReviewed keeps that key's turn had its answer reviewed, and sent
+// back (redo).
+func noteReviewed(key string, turn int, redo bool, now time.Time) {
+	reviewedTurns.Lock()
+	defer reviewedTurns.Unlock()
+	for k, t := range reviewedTurns.m {
+		if now.Sub(t.at) > reviewedLife {
+			delete(reviewedTurns.m, k)
 		}
 	}
-	redoneTurns.m[key] = redoneTurn{turn: turn, at: now}
+	if t, ok := reviewedTurns.m[key]; ok && t.turn == turn && t.redo {
+		redo = true // a sent-back turn stays sent back
+	}
+	reviewedTurns.m[key] = reviewedTurn{turn: turn, redo: redo, at: now}
+}
+
+// turnResults is how many tool results req's turn, begun at at
+// (turnBegun), has had so far.
+func turnResults(req *Request, at turnAt) int {
+	n := 0
+	for i := at.msg; i < len(req.Messages); i++ {
+		for j, p := range req.Messages[i].Parts {
+			if p.Kind == ToolResult && (i > at.msg || j >= at.part) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // reviewerFirst puts the candidates of the group's member reviewer ahead
@@ -160,9 +210,81 @@ func finalAnswer(proto provider.Protocol, held []byte) (string, bool) {
 }
 
 // reviewFor is the request the reviewer is asked: the conversation as the
-// agent sent it, the answer after it, and the ask (consultFor).
-func reviewFor(q *Request, answer string) *Request {
-	return consultFor(q, []Part{{Kind: Text, Text: answer}}, reviewerAsk, reviewMaxTokens)
+// agent sent it, cut to about most tokens (reviewCut), the answer after
+// it, and the ask (consultFor).
+func reviewFor(q *Request, answer string, most int) *Request {
+	return reviewCut(consultFor(q, []Part{{Kind: Text, Text: answer}}, reviewerAsk, reviewMaxTokens), most)
+}
+
+// reviewCutNote stands where reviewCut left the middle of a conversation
+// out. It goes to a vendor, so it names nobody.
+const reviewCutNote = "[The middle of this conversation is left out here.]"
+
+// reviewCut is c, a review to ask, with its conversation cut to about
+// most tokens (estimate) in the middle: its head, the messages before the
+// first answer, where agents put the task, and as many of its latest
+// messages as fit, from an answer on, so every tool result kept has its
+// call. The last answer and the ask are kept whatever they take; a note
+// says where the middle was. c as it is when it fits, or nothing can go.
+func reviewCut(c *Request, most int) *Request {
+	total := estimate(c)
+	if most <= 0 || total <= most {
+		return c
+	}
+	msgs := c.Messages
+	head := 0
+	for head < len(msgs) && msgs[head].Role != "assistant" {
+		head++
+	}
+	last := -1 // the last answer: the one under review
+	for i := len(msgs) - 1; i >= head; i-- {
+		if msgs[i].Role == "assistant" {
+			last = i
+			break
+		}
+	}
+	if head == 0 || last <= head {
+		return c
+	}
+	size := func(ms []Message) int { return estimate(&Request{Messages: ms}) }
+	room := most - (total - size(msgs)) - size(msgs[:head]) - tokensOf(reviewCutNote)
+	from := last
+	for i := last - 1; i > head; i-- {
+		if msgs[i].Role != "assistant" {
+			continue
+		}
+		if size(msgs[i:]) > room {
+			break
+		}
+		from = i
+	}
+	out := *c
+	out.Messages = make([]Message, 0, head+len(msgs)-from)
+	out.Messages = append(out.Messages, msgs[:head]...)
+	end := &out.Messages[head-1]
+	end.Parts = append(slices.Clone(end.Parts), Part{Kind: Text, Text: reviewCutNote})
+	out.Messages = append(out.Messages, msgs[from:]...)
+	return &out
+}
+
+// reviewRoom is the most tokens of a conversation the group's reviewer is
+// shown: reviewMost, or less when the least window of its candidates is
+// known, with room for its verdict and for an estimate (len/4) that
+// counts a CJK character as less than the token it is.
+func reviewRoom(cs []candidate, reviewer string) int {
+	window := 0
+	for _, c := range cs {
+		if c.member != reviewer {
+			continue
+		}
+		if n := contextOf(c.p, c.model); n > 0 && (window == 0 || n < window) {
+			window = n
+		}
+	}
+	if window == 0 {
+		return reviewMost
+	}
+	return max(min(reviewMost, window*6/10-reviewMaxTokens), 1)
 }
 
 // reviewVerdict reads the reviewer's reply: redo, and why, when it sent the
@@ -183,13 +305,14 @@ func reviewVerdict(said string) (redo bool, why string) {
 	return false, ""
 }
 
-// review asks the group's reviewer, model, whether answer answers q. It
-// fails open: an error lets the answer go.
-func (s *Server) review(ctx context.Context, q *Request, answer, model string) (redo bool, why string, err error) {
+// review asks the group's reviewer, model, whether answer answers q, shown
+// about most tokens of its conversation (reviewRoom). It fails open: an
+// error lets the answer go.
+func (s *Server) review(ctx context.Context, q *Request, answer, model string, most int) (redo bool, why string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
 	began := time.Now()
-	body := buildAnthropic(reviewFor(q, answer), model)
+	body := buildAnthropic(reviewFor(q, answer, most), model)
 	r, err := http.NewRequestWithContext(ownAsk(ctx), http.MethodPost, "http://magpie/v1/messages", nil)
 	if err != nil {
 		return false, "", err

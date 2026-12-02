@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -91,9 +92,9 @@ func (u *reviewUp) counts() (answers, asks int) {
 func reviewGroup(t *testing.T) (*Server, *reviewUp, *reviewUp) {
 	t.Helper()
 	fresh(t)
-	redoneTurns.Lock()
-	redoneTurns.m = map[string]redoneTurn{}
-	redoneTurns.Unlock()
+	reviewedTurns.Lock()
+	reviewedTurns.m = map[string]reviewedTurn{}
+	reviewedTurns.Unlock()
 	a, b := &reviewUp{key: "ka"}, &reviewUp{key: "kb", verdict: "APPROVE"}
 	for _, x := range []struct {
 		id, model string
@@ -137,8 +138,8 @@ func groupRoute(t *testing.T, s *Server) Route {
 // streamed.
 func TestReviewApprovedGoesOn(t *testing.T) {
 	s, a, b := reviewGroup(t)
-	for _, extra := range []string{"", `,"stream":true`} {
-		code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, extra))
+	for i, extra := range []string{"", `,"stream":true`} {
+		code, out := postAs(t, s, fmt.Sprintf("s%d", i), chat("what is 2+2", nil, reviewLeast, extra))
 		if code != 200 || !strings.Contains(out, "from ka") {
 			t.Fatalf("%q: %d %s", extra, code, out)
 		}
@@ -187,7 +188,7 @@ func TestReviewRedoGoesToTheReviewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.verdict = "**REDO:** the answer says 5."
-	code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, `,"stream":true`))
+	code, out := postAs(t, s, "s1", chat("what is 2+2", nil, reviewLeast, `,"stream":true`))
 	if code != 200 || !strings.Contains(out, "from kb") || strings.Contains(out, "from ka") {
 		t.Fatalf("%d %s", code, out)
 	}
@@ -200,7 +201,7 @@ func TestReviewRedoGoesToTheReviewer(t *testing.T) {
 		t.Fatalf("reviewer answered %d, reviewed %d", answers, asks)
 	}
 	// the turn's tool round: the reviewer first, nothing reviewed
-	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 1, "")); code != 200 || !strings.Contains(out, "from kb") {
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, reviewLeast+1, "")); code != 200 || !strings.Contains(out, "from kb") {
 		t.Fatalf("tool round: %d %s", code, out)
 	}
 	if answers, _ := a.counts(); answers != 1 {
@@ -215,7 +216,7 @@ func TestReviewRedoGoesToTheReviewer(t *testing.T) {
 		t.Fatalf("another conversation: %d %s", code, out)
 	}
 	// the next turn is the group's order again
-	if code, out := postAs(t, s, "s1", chat("what is 2+2", []string{"and 3+3?"}, 0, "")); code != 200 || !strings.Contains(out, "from ka") {
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", []string{"and 3+3?"}, reviewLeast, "")); code != 200 || !strings.Contains(out, "from ka") {
 		t.Fatalf("next turn: %d %s", code, out)
 	}
 	if r := groupRoute(t, s); r.Tries[0].Reviewed != "approved" {
@@ -238,7 +239,7 @@ func TestReviewLetsToolCallsGo(t *testing.T) {
 	t.Cleanup(release)
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(chat("list the files", nil, 0, `,"stream":true`)))
+	req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(chat("list the files", nil, reviewLeast, `,"stream":true`)))
 	req.Header.Set("x-session-id", "s1")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -279,7 +280,7 @@ func TestReviewLetsToolCallsGo(t *testing.T) {
 func TestReviewFailsOpen(t *testing.T) {
 	s, a, b := reviewGroup(t)
 	b.failAsk = http.StatusBadRequest
-	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, "")); code != 200 || !strings.Contains(out, "from ka") {
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, reviewLeast, "")); code != 200 || !strings.Contains(out, "from ka") {
 		t.Fatalf("%d %s", code, out)
 	}
 	if r := groupRoute(t, s); len(r.Tries) != 1 || r.Tries[0].Reviewed != "unreviewed" {
@@ -301,14 +302,14 @@ func TestReviewOnlyOthersAnswers(t *testing.T) {
 	if err := provider.SaveGroup(g); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, "")); code != 200 || !strings.Contains(out, "from kb") {
+	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, reviewLeast, "")); code != 200 || !strings.Contains(out, "from kb") {
 		t.Fatalf("%d %s", code, out)
 	}
 	g.Members, g.Review = []string{"a/small", "b/big"}, ""
 	if err := provider.SaveGroup(g); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := postAs(t, s, "s1", chat("what is 2+2", nil, 0, "")); code != 200 || !strings.Contains(out, "from ka") {
+	if code, out := postAs(t, s, "s2", chat("what is 2+2", nil, reviewLeast, "")); code != 200 || !strings.Contains(out, "from ka") {
 		t.Fatalf("%d %s", code, out)
 	}
 	if _, asks := b.counts(); asks != 0 {
@@ -400,5 +401,141 @@ func TestReviewerFirst(t *testing.T) {
 	}
 	if reviews(provider.Gemini) || !reviews(provider.Responses) {
 		t.Fatal("reviews")
+	}
+}
+
+// Only a turn of work is reviewed: an answer after fewer than reviewLeast
+// tool results in its turn goes as it comes, streamed, and results of an
+// earlier turn don't count.
+func TestReviewOnlyTurnsOfWork(t *testing.T) {
+	s, _, b := reviewGroup(t)
+	for i, body := range []string{
+		chat("what is 2+2", nil, 0, `,"stream":true`),
+		chat("what is 2+2", nil, reviewLeast-1, `,"stream":true`),
+		// five results, all before the user's latest words
+		strings.TrimSuffix(chat("what is 2+2", nil, 5, ""), "]}") + `,{"role":"assistant","content":"done"},{"role":"user","content":"thanks"}]}`,
+	} {
+		code, out := postAs(t, s, fmt.Sprintf("s%d", i), body)
+		if code != 200 || !strings.Contains(out, "from ka") {
+			t.Fatalf("%d: %d %s", i, code, out)
+		}
+		if r := groupRoute(t, s); len(r.Tries) != 1 || r.Tries[0].Reviewed != "" {
+			t.Fatalf("%d: %+v", i, r.Tries)
+		}
+	}
+	if _, asks := b.counts(); asks != 0 {
+		t.Fatalf("reviewed %d", asks)
+	}
+	if code, _ := postAs(t, s, "s9", chat("what is 2+2", nil, reviewLeast, "")); code != 200 || groupRoute(t, s).Tries[0].Reviewed != "approved" {
+		t.Fatalf("a turn of work: %d %+v", code, groupRoute(t, s).Tries)
+	}
+}
+
+// A turn is reviewed once: its next answer goes unreviewed. A review that
+// failed isn't counted, and the next turn is reviewed again.
+func TestReviewOnceATurn(t *testing.T) {
+	s, _, b := reviewGroup(t)
+	b.failAsk = http.StatusBadRequest
+	post := func(body, want string) {
+		t.Helper()
+		if code, out := postAs(t, s, "s1", body); code != 200 || !strings.Contains(out, "from ka") {
+			t.Fatalf("%d %s", code, out)
+		}
+		if got := groupRoute(t, s).Tries[0].Reviewed; got != want {
+			t.Fatalf("reviewed %q, want %q", got, want)
+		}
+	}
+	post(chat("fix the bug", nil, reviewLeast, ""), "unreviewed")
+	b.failAsk = 0
+	post(chat("fix the bug", nil, reviewLeast+1, ""), "approved")
+	post(chat("fix the bug", nil, reviewLeast+2, ""), "")
+	if _, asks := b.counts(); asks != 2 {
+		t.Fatalf("reviewed %d", asks)
+	}
+	post(chat("fix the bug", []string{"and the other one"}, reviewLeast, ""), "approved")
+}
+
+// A conversation past what the reviewer is shown is cut in the middle:
+// the task and the latest work are kept, every result kept has its call,
+// and the answer and the ask are there whatever they take.
+func TestReviewCut(t *testing.T) {
+	q := &Request{System: "be brief", Messages: []Message{
+		{Role: "user", Parts: []Part{{Kind: Text, Text: "<env>linux</env>"}}},
+		// room past its end: a cut must not write into the agent's own parts
+		{Role: "user", Parts: append(make([]Part, 0, 4), Part{Kind: Text, Text: "THE TASK: fix the parser"})},
+	}}
+	for i := range 40 {
+		id := fmt.Sprintf("c%d", i)
+		q.Messages = append(q.Messages,
+			Message{Role: "assistant", Parts: []Part{{Kind: ToolCall, ID: id, Name: "read", Args: []byte(`{"path":"` + long(i%4*150) + `"}`)}}},
+			Message{Role: "user", Parts: []Part{{Kind: ToolResult, CallID: id, Text: fmt.Sprintf("result %d ", i) + long(500+i%3*700)}}})
+	}
+	if c := reviewFor(q, "done", 1<<20); len(c.Messages) != len(q.Messages)+2 {
+		t.Fatalf("cut a conversation that fits: %d messages", len(c.Messages))
+	}
+	text := func(m Message) string {
+		var b strings.Builder
+		for _, p := range m.Parts {
+			b.WriteString(p.Text)
+		}
+		return b.String()
+	}
+	// every room, so a cut lands next to a call and next to a result
+	for most := 6000; most <= 14000; most += 250 {
+		c := reviewFor(q, "done", most)
+		if n := estimate(c); n > most {
+			t.Fatalf("%d: %d tokens", most, n)
+		}
+		ms := c.Messages
+		if text(ms[0]) != "<env>linux</env>" || !strings.HasPrefix(text(ms[1]), "THE TASK") || !strings.HasSuffix(text(ms[1]), reviewCutNote) || ms[2].Role != "assistant" {
+			t.Fatalf("%d: head %q %q %s", most, text(ms[0]), text(ms[1]), ms[2].Role)
+		}
+		if !strings.Contains(text(ms[len(ms)-3]), "result 39 ") || text(ms[len(ms)-2]) != "done" || !strings.Contains(text(ms[len(ms)-1]), "Before the assistant's last answer") {
+			t.Fatalf("%d: tail %q", most, text(ms[len(ms)-2]))
+		}
+		if len(ms) < 6 || len(ms) > 40 {
+			t.Fatalf("%d: %d messages kept", most, len(ms))
+		}
+		calls := map[string]bool{}
+		for _, m := range ms {
+			for _, p := range m.Parts {
+				switch p.Kind {
+				case ToolCall:
+					calls[p.ID] = true
+				case ToolResult:
+					if !calls[p.CallID] {
+						t.Fatalf("%d: result %s kept without its call", most, p.CallID)
+					}
+				}
+			}
+		}
+	}
+	if c := reviewCut(q, 8000); c == q || !strings.HasSuffix(text(c.Messages[1]), reviewCutNote) {
+		t.Fatal("not cut")
+	}
+	if ps := q.Messages[1].Parts; len(ps) != 1 || ps[:2][1].Text != "" {
+		t.Fatal("the agent's request was changed")
+	}
+	// an answer too long for the room is kept, and nothing else is cut
+	if c := reviewFor(q, long(20000), 10000); text(c.Messages[len(c.Messages)-2]) != long(20000) || !strings.Contains(text(c.Messages[1]), reviewCutNote) {
+		t.Fatal("a long answer")
+	}
+}
+
+// The reviewer is shown reviewMost tokens at most, less when its
+// candidates' least window is known.
+func TestReviewRoom(t *testing.T) {
+	reviewGroup(t) // a and b, of 64000 tokens each
+	pb, err := provider.Find("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pa, _ := provider.Find("a")
+	cs := []candidate{{member: "a/small", p: *pa, model: "small"}, {member: "b/big", p: *pb, model: "big"}}
+	if got := reviewRoom(cs, "b/big"); got != 64000*6/10-reviewMaxTokens {
+		t.Fatalf("room %d", got)
+	}
+	if got := reviewRoom(cs[:1], "b/big"); got != reviewMost {
+		t.Fatalf("unknown window: %d", got)
 	}
 }
