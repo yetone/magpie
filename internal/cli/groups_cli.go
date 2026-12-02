@@ -35,7 +35,9 @@ const groupUsage = `usage:
                                           a model without the one asked is sent its nearest),
                                           family (a tag: magpie visible shows agents families, not each group),
                                           id (what agents pick it as: id=gpt-6-astra drops auto-; the groups
-                                          it is in follow; an agent set to the old id needs setting again),
+                                          it is in follow; agents magpie set on it move to the new id;
+                                          hand-written or model-list selections may need setting again,
+                                          and a running client may need a restart),
                                           effort=auto (the classifier picks each turn's reasoning; needs classifier=),
                                           effort=agent (the agent's again), classifier=<provider/model>|group/<id>
                                           (or several, a,b: b asked when a can't answer),

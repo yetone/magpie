@@ -320,6 +320,31 @@ func TestGroupSetID(t *testing.T) {
 	}
 }
 
+// `magpie group help` and `magpie group --help` describe the migration an
+// id change performs, and keep the configurations it leaves alone (#5284,
+// coygeek).
+func TestGroupHelpSaysManagedSelectionsFollowAnIDChange(t *testing.T) {
+	groupsHome(t)
+	for _, help := range []string{"help", "--help"} {
+		out, err := runOut(t, "group", help)
+		if err != nil {
+			t.Fatalf("magpie group %s: %v", help, err)
+		}
+		for _, want := range []string{
+			"agents magpie set on it move to the new id",
+			"hand-written or model-list selections may need setting again",
+			"a running client may need a restart",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("magpie group %s did not say %q:\n%s", help, want, out)
+			}
+		}
+		if strings.Contains(out, "an agent set to the old id needs setting again") {
+			t.Errorf("magpie group %s still requires every agent to be set again:\n%s", help, out)
+		}
+	}
+}
+
 // magpie group set <id> name=… says the id stays, and what agents ask for,
 // so a renamed group isn't taken for one with a new id (MOMO on Discord).
 func TestGroupRenameSaysTheIDStays(t *testing.T) {
