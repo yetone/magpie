@@ -25,6 +25,7 @@ type clsUp struct {
 	answer string
 	fail   int
 	wait   time.Duration
+	hold   <-chan struct{}
 	asked  []string
 	agents []string
 }
@@ -33,8 +34,15 @@ func (u *clsUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(r.Body)
 	u.mu.Lock()
 	u.asked = append(u.asked, string(b))
-	answer, fail, wait := u.answer, u.fail, u.wait
+	answer, fail, wait, hold := u.answer, u.fail, u.wait, u.hold
 	u.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if wait > 0 {
 		select {
 		case <-time.After(wait):
@@ -342,27 +350,36 @@ func TestClassifierTimeoutSetting(t *testing.T) {
 // Asked with a real routing prompt they answered in 4 to 10 seconds, past
 // the 8 a classifier was given unset, and every such call was logged 499
 // "the agent canceled the request", though no agent had. Unset, a
-// classifier that answers in 10 seconds now routes the turn, and one past
-// the wait is logged as magpie stopping, a failure.
+// classifier has 15 seconds to answer. Check that policy separately from
+// routing an answer: racing two scaled sleeps left only 250ms of slack
+// under load (#7141). Cancellation and its accounting are checked below.
 func TestReasoningClassifierAnswersInTheWaitUnset(t *testing.T) {
-	was := classifyUnit
-	classifyUnit = 50 * time.Millisecond // 10 seconds are 500ms
-	t.Cleanup(func() { classifyUnit = was })
 	s, _, _, c := intented(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
+	if settings.Shared().ClassifyTimeout != 0 || classifyUnit != time.Second {
+		t.Fatal("the classifier test must start with the unset, unscaled wait")
+	}
+	if got := classifyTimeout(); got != 15*time.Second {
+		t.Fatalf("unset classifier wait = %s, want 15s", got)
+	}
 	c.set("1", 0)
-	c.mu.Lock()
-	c.wait = 10 * classifyUnit
-	c.mu.Unlock()
 	out, r := postOK(t, s, "rs1", chat("rename the parser package and move its tests", nil, 0, ""))
 	if cl := r.Rule.Classified; !strings.Contains(out, "from kb") || r.Rule.N != 1 || cl.Intent != "refactoring" || cl.Error != "" {
-		t.Fatalf("a classifier answering in 10s, unset: %s %+v %+v", out, r.Rule, cl)
+		t.Fatalf("a classifier answering within the unset wait: %s %+v %+v", out, r.Rule, cl)
 	}
-	// past the whole wait it is no answer, and the call magpie stopped is
-	// its failure, not an agent canceling
+}
+
+// The fake cannot answer before cancellation, irrespective of scheduler load.
+func TestReasoningClassifierPastTheWaitIsItsFailure(t *testing.T) {
+	was := classifyUnit
+	classifyUnit = 50 * time.Millisecond
+	t.Cleanup(func() { classifyUnit = was })
+	s, _, _, c := intented(t, provider.Rule{Use: "b/big", Intent: "refactoring"})
+	hold := make(chan struct{})
+	t.Cleanup(func() { close(hold) })
 	c.mu.Lock()
-	c.wait = time.Duration(settings.ClassifyTimeoutMost) * classifyUnit
+	c.hold = hold
 	c.mu.Unlock()
-	out, r = postOK(t, s, "rs2", chat("rename everything under internal", nil, 0, ""))
+	out, r := postOK(t, s, "rs2", chat("rename everything under internal", nil, 0, ""))
 	if cl := r.Rule.Classified; !strings.Contains(out, "from ka") || !strings.Contains(cl.Error, "no answer") {
 		t.Fatalf("a classifier past its wait: %s %+v %+v", out, r.Rule, cl)
 	}
