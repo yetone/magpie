@@ -433,6 +433,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		obsidian(home, cfg),
 		tuanjieCowork(home),
 		newMax(home),
+		popAgent(home),
 		piDesktop(home),
 		liveAgent(home),
 		raycast(home),
