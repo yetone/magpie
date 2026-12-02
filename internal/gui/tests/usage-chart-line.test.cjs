@@ -174,8 +174,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
               assert.deepEqual(d.lines.sort(), MODELS.map((m) => m.id).sort(), "a line for each model");
               assert.equal(d.bands, 2, "stacked: a band under each");
 
-              // stacked: the highest line at 15:00 is where the total's
-              // column top was, for tokens, cost and requests
+              // the highest line at 15:00 is the largest model's own value,
+              // measured against the stacked columns' shared axis
               for (let i = 0; i < 3; i++) {
                 await p.locator("#ledMetric .opt").nth(i).click();
                 await p.locator("#ledChart g.ln").first().waitFor();
@@ -183,7 +183,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
                 await p.locator("#ledStyle .opt").nth(0).click();
                 await p.locator("#ledChart rect.col").first().waitFor();
                 const col = await colTop(p, top[0]);
-                assert(Math.abs(top[1] - col) < 1, `metric ${i}: the top line at ${top[1]}, the column\'s top at ${col}`);
+                const values = MODELS.map((m) => m.per[["tokens", "cost", "calls"][i]]);
+                const zero = Number(await p.locator("#ledChart .grid").last().getAttribute("y1"));
+                const own = zero - (zero - col) * Math.max(...values) / values.reduce((a, b) => a + b, 0);
+                assert(Math.abs(top[1] - own) < 1, `metric ${i}: the largest model at ${own}, the top line at ${top[1]}`);
                 await p.locator("#ledStyle .opt").nth(1).click();
                 await p.locator("#ledChart g.ln").first().waitFor();
               }

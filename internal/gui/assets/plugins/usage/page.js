@@ -3271,9 +3271,8 @@ function ledStyle(host) {
 
 // The chart as lines (drawLedColumns' box.drawn): the columns drawn on its
 // axis are taken away and each one told apart becomes a line through its
-// points. Tokens, cost and requests stay stacked, each line where its part
-// of the column ended, with its band softly filled under it, so the top
-// line is the total as the column's top was; speeds don't add up, so each
+// points. Tokens, cost and requests use each series' own value, with its
+// band softly filled down to zero; speeds don't add up, so each
 // model's line is at its own speed, broken where it had none, over the
 // point's own speed dashed, and so is a first token's wait. The tooltip, the hover, a day's pick and the
 // ranking's emphasis are drawLedColumns' own, over the same slots.
@@ -3310,7 +3309,7 @@ function ledLines(g, Y, x0, slot, segs) {
   const { top, list } = ledCategories(l.chartBy ? { by: l.chartBy } : l, split, metric, true);
   const X = (i) => x0 + slot * i, dot = slot >= 12 ? 4.5 : 3;
   const at = (i, v) => [X(i), Y(v)];
-  // stacked, each one goes under those before it, so a band never covers
+  // each one goes under those before it, so a band never covers
   // the line under it
   let head = null;
   const totals = pts.map((p) => ledValue(metric, p));
@@ -3344,14 +3343,11 @@ function ledLines(g, Y, x0, slot, segs) {
     for (const c of [...top, ...rest.values()]) series(c.id, c.color, pts.map((p) => ledPart(metric, p.by?.[split]?.[c.id] || {}) || null));
     return;
   }
-  // from the bottom up: each one's part on what is under it, "Other" last
-  let under = pts.map(() => 0);
+  const under = pts.map(() => 0);
   const parts = top.map((c) => [c.id, c.color, pts.map((p) => ledPart(metric, p.by?.[split]?.[c.id] || {}))]);
   parts.push(["\0other", "var(--faint)", pts.map((p, i) => Math.max(0, totals[i] - parts.reduce((a, x) => a + x[2][i], 0)))]);
   for (const [key, color, vs] of parts) {
-    const over = under.map((u, i) => u + vs[i]);
-    if (vs.some((v) => v > 0)) series(key, color, over, under);
-    under = over;
+    if (vs.some((v) => v > 0)) series(key, color, vs, under);
   }
 }
 
