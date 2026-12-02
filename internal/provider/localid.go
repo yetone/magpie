@@ -355,6 +355,9 @@ func moveModelRefs(pid, from, to string, account bool) error {
 		for k, ms := range q.AccountModels {
 			q.AccountModels[k] = moved(ms)
 		}
+		for k, ms := range q.AccountModelsSeen {
+			q.AccountModelsSeen[k] = moved(ms)
+		}
 		if n, ok := q.Contexts[from]; ok {
 			if _, has := q.Contexts[to]; !has {
 				q.Contexts[to] = n

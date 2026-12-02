@@ -2423,6 +2423,9 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// the provider's (#474)
 			Account string   `json:"account"`
 			Allow   []string `json:"allow"`
+			// Offered, for accountmodels: every model the picker showed,
+			// kept as what the list was picked from (AccountModelsSeen)
+			Offered []string `json:"offered"`
 			// Agent, for agentaccount: the agent Account is set for, ""
 			// for every one (nb5p on Discord)
 			Agent string `json:"agent"`
@@ -3021,7 +3024,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				// each account's own models are set on their own, with
 				// accountmodels
 				if old != nil {
-					in.AccountModels, in.AccountModelsAll = old.AccountModels, old.AccountModelsAll
+					in.AccountModels, in.AccountModelsAll, in.AccountModelsSeen = old.AccountModels, old.AccountModelsAll, old.AccountModelsSeen
 				}
 				// and their usage caps, with accountcap and windowcap, their
 				// limits on requests at once, with accountconcurrency, and
@@ -3368,7 +3371,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			}
 			agent.SyncCatalogSoon()
 		case "accountmodels":
-			if err := provider.SetAccountModels(in.ID, req.Account, req.Allow); err != nil {
+			if err := provider.SetAccountModels(in.ID, req.Account, req.Allow, req.Offered...); err != nil {
 				fail(rw, err)
 				return
 			}

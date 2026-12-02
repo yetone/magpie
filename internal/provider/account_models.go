@@ -7,6 +7,26 @@ package provider
 // an account without one serves every model the provider does, as before.
 // The gateway never sends a model to an account whose list leaves it out
 // (gateway/fallback.go).
+//
+// A list is the user's pick from the models the provider had then, not a
+// rule about models to come (xybioinfo on X: two Codex accounts each
+// kept for the GPT-6 and GPT-6.1 models it had, and GPT-6.2-Sol and
+// GPT-6.2-Astra, out after, were "set not to serve" on every account:
+// the test failed and every request was refused). A model the vendor
+// added since an account's list was saved is one the user never left
+// out, so it isn't barred by that list when it would otherwise be barred
+// everywhere: when no account or key that's on serves it by its own
+// list, those that never saw it serve it. A list that held every model
+// it was picked from (Select all available) takes the new ones beside
+// its others always, as the provider's own picks do (withNewlyListed).
+// A model the user saw in an account's picker and left un-ticked stays
+// out of that account, whatever else serves it.
+//
+// What the picker offered is kept with the list (AccountModelsSeen) from
+// this change on. A list saved before has no such record: a model is new
+// to it when models.dev dates its release after every model in the list,
+// and a model with no date, or a list with none, is read as seen, so
+// nothing the user may have left out is served.
 
 import (
 	"cmp"
@@ -14,6 +34,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/yetone/magpie/internal/catalog"
 )
 
 // AccountServes says whether the account or key ref (a signed-in
@@ -24,13 +46,138 @@ import (
 //
 // A model the user lists by an id of theirs (SetModelID) is in the list
 // by that id, or by the vendor's own one a list kept from before has.
+//
+// A model the vendor added since the list was saved (newToList) is served
+// when the list held every model it was picked from, or when no account
+// or key that's on serves it by its own list.
 func (p Provider) AccountServes(ref, model string) bool {
+	if p.ownServes(ref, model) {
+		return true
+	}
+	if isNew, _ := p.newToList(ref, model); !isNew {
+		return false
+	}
+	for _, r := range p.refsOn() {
+		if p.ownServes(r, model) {
+			return false // one that's on serves it: the new model goes there
+		}
+	}
+	return true
+}
+
+// ownServes is AccountServes without looking at the others: the list
+// serves the model, or the model is new to a list that held every model
+// it was picked from.
+func (p Provider) ownServes(ref, model string) bool {
+	if p.listServes(ref, model) {
+		return true
+	}
+	isNew, heldAll := p.newToList(ref, model)
+	return isNew && heldAll
+}
+
+// listServes is AccountServes by the list alone: the account or key has
+// none, or it names the model.
+func (p Provider) listServes(ref, model string) bool {
 	ms, ok := p.AccountModels[accountKey(ref)]
 	if !ok || len(ms) == 0 || slices.Contains(ms, model) || codexOwnHidden(p, model) || p.decisionUnlisted(model) {
 		return true
 	}
 	own := p.OwnModelID(model)
 	return own != model && slices.Contains(ms, own)
+}
+
+// newToList says whether model is one the vendor added after the list of
+// the account or key ref was saved, and heldAll whether that list held
+// every model it was picked from. A list kept with what its picker offered
+// (AccountModelsSeen) knows; one saved before goes by models.dev's release
+// dates, and never held all as far as magpie can tell.
+func (p Provider) newToList(ref, model string) (isNew, heldAll bool) {
+	key := accountKey(ref)
+	ms := p.AccountModels[key]
+	ids := p.modelIDs(model)
+	if seen, ok := p.AccountModelsSeen[key]; ok && len(seen) > 0 {
+		if slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(seen, id) }) {
+			return false, false
+		}
+		if !p.listsNow(ids) {
+			return false, false // not one the vendor added: one it doesn't list
+		}
+		heldAll = !slices.ContainsFunc(seen, func(id string) bool {
+			return !slices.ContainsFunc(p.modelIDs(id), func(x string) bool { return slices.Contains(ms, x) })
+		})
+		return true, heldAll
+	}
+	newest := ""
+	for _, m := range ms {
+		newest = max(newest, releasedOf(p, m))
+	}
+	day := releasedOf(p, model)
+	return newest != "" && day != "" && day > newest && p.listsNow(ids), false
+}
+
+// listsNow says whether the provider lists the model now, by any of ids.
+// Read last, when nothing cheaper has settled it: the whole list.
+func (p Provider) listsNow(ids []string) bool {
+	for _, m := range p.Available() {
+		if slices.Contains(ids, m.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// modelIDs is model by every id a list may name it by: as asked, by the
+// vendor's own id, and by the one the provider lists it by.
+func (p Provider) modelIDs(model string) []string {
+	out := []string{model}
+	for _, id := range []string{p.OwnModelID(model), p.ListedModelID(model)} {
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// releasedOf is the day models.dev says model came out, by any id it is
+// known by; "" when it doesn't know.
+func releasedOf(p Provider, model string) string {
+	for _, id := range p.modelIDs(model) {
+		if d := catalog.ReleasedOf(id); d != "" {
+			return d
+		}
+	}
+	return ""
+}
+
+// refsOn are the provider's accounts, or keys, that are on, as
+// AccountModels knows them, as routing takes them (AccountsOn, KeysOn).
+func (p Provider) refsOn() []string {
+	var out []string
+	if p.Account == nil {
+		if p.Key == "" {
+			return nil
+		}
+		for _, k := range append([]KeyAccount{p.first()}, p.Keys...) {
+			if k.Key == "" || k.Off && k.Key != p.Key {
+				continue
+			}
+			if id := keyID(k.Key); !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+		return out
+	}
+	also := p.alsoOn(false)
+	if p.Account.User != "" && (len(also) == 0 || !p.OwnPaused()) {
+		out = append(out, p.Account.User)
+	}
+	for _, q := range also {
+		if q.Account != nil && q.Account.User != "" {
+			out = append(out, q.Account.User)
+		}
+	}
+	return out
 }
 
 // decisionUnlisted says model is the decision model a vendor serves on
@@ -214,7 +361,10 @@ func (p Provider) accountRef(ref string) (string, bool) {
 
 // SetAccountModels gives the account or key ref of the provider id the
 // models it alone serves; none gives it every model the provider has again.
-func SetAccountModels(id, ref string, models []string) error {
+// offered are the models its picker showed beside the provider's (its
+// image and video models), kept with the provider's as the models the
+// user picked from.
+func SetAccountModels(id, ref string, models []string, offered ...string) error {
 	p, err := Find(id)
 	if err != nil {
 		return err
@@ -227,12 +377,34 @@ func SetAccountModels(id, ref string, models []string) error {
 		return fmt.Errorf("%s has no account %q", p.Name, ref)
 	}
 	ms := normalModels(models)
+	// what the picker offered, so a model the vendor adds later is told
+	// apart from one the user left out (AccountServes); unknown, and none
+	// kept, when the provider's list can't be read now
+	var seen []string
+	if len(ms) > 0 {
+		for _, m := range p.Exposed() {
+			seen = append(seen, m.ID)
+		}
+		if seen = normalModels(append(seen, offered...)); len(seen) > 0 {
+			seen = normalModels(append(seen, ms...))
+		}
+	}
 	// a key set to every model by the user is remembered as theirs, so a
 	// Fetch models doesn't tick its own list for it again
 	all := len(ms) == 0 && p.Account == nil
 	if len(ms) == 0 && p.AccountModels[accountKey(r)] == nil && (!all || p.AccountModelsAll[accountKey(r)]) {
 		return nil
 	}
+	sm := maps.Clone(p.AccountModelsSeen)
+	if seen == nil {
+		delete(sm, accountKey(r))
+	} else {
+		if sm == nil {
+			sm = map[string][]string{}
+		}
+		sm[accountKey(r)] = seen
+	}
+	p.AccountModelsSeen = sm
 	am := map[string][]string{}
 	for k, v := range p.AccountModels {
 		am[k] = v
@@ -311,6 +483,23 @@ func normalModelsAll(m map[string]bool, am map[string][]string) map[string]bool 
 			out = map[string]bool{}
 		}
 		out[u] = true
+	}
+	return out
+}
+
+// normalModelsSeen is what each list was picked from as it is kept: in
+// lower case keys, only for accounts and keys with a list in am.
+func normalModelsSeen(m map[string][]string, am map[string][]string) map[string][]string {
+	var out map[string][]string
+	for u, ms := range m {
+		u, ms = accountKey(u), normalModels(ms)
+		if u == "" || len(ms) == 0 || am[u] == nil {
+			continue
+		}
+		if out == nil {
+			out = map[string][]string{}
+		}
+		out[u] = ms
 	}
 	return out
 }

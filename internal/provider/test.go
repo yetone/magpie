@@ -604,7 +604,7 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 	} else {
 		var ok bool
 		if acct, ok = p.accountFor(model); !ok {
-			return Result{Model: model, Error: "every account that's on is set not to serve this model"}
+			return Result{Model: model, Error: AccountsBarred}
 		}
 	}
 	ctx, p = p.loggedAs(ctx, acct), acct
@@ -656,7 +656,11 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 	// a key made for that endpoint, else one made for any, that sees it
 	q, ok := p.keySeeing(proto, model)
 	if !ok {
-		return Result{Protocol: proto, Model: model, Error: "no key that's on sees this model"}
+		why := "no key that's on sees this model"
+		if p.keysBarred(model) {
+			why = KeysBarred
+		}
+		return Result{Protocol: proto, Model: model, Error: why}
 	}
 	if draws {
 		// as the gateway does, one the images API doesn't serve is tried
@@ -712,6 +716,31 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 		}
 	}
 	return r
+}
+
+// AccountsBarred and KeysBarred are why a test of a model went to no
+// account, or key, when every one that's on has a list of models of its
+// own that leaves it out (AccountServes): with where to change that, by
+// the labels the account's row shows. The GUI translates them whole.
+const (
+	AccountsBarred = "every account that's on is set not to serve this model: in Providers, click the model count on an account's row (such as “2 models”), tick this model and Save, or choose All models"
+	KeysBarred     = "every key that's on is set not to serve this model: in Providers, click the model count on a key's row (such as “2 models”), tick this model and Save, or choose All models"
+)
+
+// keysBarred says whether a key that's on sees model, by its plan and its
+// vendor's list, and every such key's own list of models leaves it out.
+func (p Provider) keysBarred(model string) bool {
+	sees := false
+	for _, k := range p.KeysOn() {
+		if !p.Serves(k, model) {
+			continue
+		}
+		if p.AccountServes(keyID(k.Key), model) {
+			return false
+		}
+		sees = true
+	}
+	return sees
 }
 
 // keySeeing is p with the key a test of model on proto goes with: of

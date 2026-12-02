@@ -159,7 +159,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(posts.filter((x) => x.allow).length, 0, "Select all available saved by itself");
         await saveOf(page, "bbbbbbbbbb").click();
         assert(await until(() => posts.some((x) => x.allow)));
-        assert.deepEqual(posts.find((x) => x.allow), { id: "relay", account: "bbbbbbbbbb", allow: ["big", "cheap"] });
+        assert.deepEqual(posts.find((x) => x.allow), { id: "relay", account: "bbbbbbbbbb", allow: ["big", "cheap"], offered: ["big", "cheap", "mid"] });
         assert.deepEqual(errors, []);
       });
 

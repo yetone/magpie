@@ -2,10 +2,15 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/testenv"
 )
@@ -137,5 +142,71 @@ func TestAccountModelsNeverChosen(t *testing.T) {
 	}
 	if !seen["acct-1"] || !seen["acct-2"] {
 		t.Fatalf("unset, rotating, both serve it again: %v", seen)
+	}
+}
+
+// A model out after every account's list was saved isn't barred on
+// every account (xybioinfo on X, 0.1.5295: Codex accounts kept to GPT-6
+// and GPT-6.1 models were each "set not to serve" GPT-6.2-Sol, and every
+// request for it was refused 403). A list saved before what its picker
+// offered was kept goes by release date; one saved since by what it
+// offered, so a model seen and left out of every list stays barred.
+func TestAccountModelsNewModelNotBarred(t *testing.T) {
+	heads := twoAccounts(t)
+	// the ChatGPT account's list, as Codex keeps it, and models.dev's days
+	var own, rows []string
+	for i, m := range [][2]string{{"gpt-6.2-sol", "2026-11-17"}, {"gpt-6.2-astra", "2026-11-17"}, {"gpt-6.1-terra", "2026-10-26"}, {"gpt-6.1-sol", "2026-09-29"}, {"gpt-6-astra", "2026-09-04"}} {
+		own = append(own, fmt.Sprintf(`{"slug":%q,"visibility":"list","priority":%d}`, m[0], i+1))
+		rows = append(rows, `"`+m[0]+`":{"id":"`+m[0]+`","name":"`+m[0]+`","release_date":"`+m[1]+`","tool_call":true,"reasoning":true,"modalities":{"input":["text"],"output":["text"]},"limit":{"context":400000,"output":128000},"cost":{"input":1,"output":2}}`)
+	}
+	os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".codex"), 0o700)
+	os.WriteFile(filepath.Join(os.Getenv("HOME"), ".codex", "models_cache.json"), []byte(`{"etag":"\"v1\"","models":[`+strings.Join(own, ",")+`]}`), 0o600)
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	if err := os.WriteFile(catalog.CachePath(), []byte(`{"openai":{"id":"openai","name":"OpenAI","models":{`+strings.Join(rows, ",")+`}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	s := New()
+	post := func(model string) (int, string) { return pinnedPost(t, s, "/v1/responses", "codex/"+model, "") }
+	kept := []string{"gpt-6.1-terra", "gpt-6.1-sol"}
+	for _, u := range []string{"me@example.com", "spare@example.com"} {
+		if err := provider.SetAccountModels("codex", u, kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := provider.Find("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen := p.AccountModelsSeen["me@example.com"]; !slices.Contains(seen, "gpt-6.2-sol") {
+		t.Fatalf("what the picker offered isn't kept: %v", p.AccountModelsSeen)
+	}
+	// as a list saved before 0.1.5433 is kept: no record of what was offered
+	p.AccountModelsSeen = nil
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+		*heads = nil
+		if code, body := post(m); code != 200 || len(*heads) != 1 {
+			t.Fatalf("%s, out after every list: %d %s", m, code, body)
+		}
+	}
+	// an older model each list left out stays barred, and says where to
+	// let an account serve it
+	*heads = nil
+	if code, body := post("gpt-6-astra"); code != 403 || len(*heads) != 0 || !strings.Contains(body, "own list of models") || !strings.Contains(body, "All models") {
+		t.Fatalf("an older model left out: %d %s", code, body)
+	}
+	// saved since, gpt-6.2-sol among what the picker offered: left out
+	for _, u := range []string{"me@example.com", "spare@example.com"} {
+		if err := provider.SetAccountModels("codex", u, kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	*heads = nil
+	if code, body := post("gpt-6.2-sol"); code != 403 || len(*heads) != 0 {
+		t.Fatalf("a model offered and left out of every list: %d %s", code, body)
 	}
 }

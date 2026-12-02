@@ -10,7 +10,9 @@
 // Save, before the provider's (#2862, LoKi): a Save that closed the editor
 // without them said saved and kept the account's old list. A picker with
 // every model unpicked holds that Save with a warning. A key is offered the
-// provider's image and video models too (#7642). In English and
+// provider's image and video models too (#7642). Each Save sends what the
+// picker offered beside the picks, so a model the vendor adds later isn't
+// taken for one the user left out (xybioinfo on X). In English and
 // Chinese.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -171,7 +173,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(await save.isEnabled());
       let n = posts.length;
       await save.click();
-      assert.deepEqual(await posted(posts, n), { id: "codex", account: "me@example.com", allow: ["gpt-6"] });
+      assert.deepEqual(await posted(posts, n), { id: "codex", account: "me@example.com", allow: ["gpt-6"], offered: ["gpt-6", "gpt-6-mini"] });
       await panel(page, "me@example.com").waitFor({ state: "detached" });
       assert.equal(await pill(page, "me@example.com").textContent(), w.one);
 
@@ -215,7 +217,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await panel(page, "aaaaaaaaaa").locator(".mchip", { hasText: "big" }).click();
       const n = posts.length;
       await panel(page, "aaaaaaaaaa").getByRole("button", { name: w.save, exact: true }).click();
-      assert.deepEqual(await posted(posts, n), { id: "relay", account: "aaaaaaaaaa", allow: ["cheap", "big"] });
+      assert.deepEqual(await posted(posts, n), { id: "relay", account: "aaaaaaaaaa", allow: ["cheap", "big"], offered: ["big", "cheap"] });
       await page.locator(".editor .acct-models").waitFor({ state: "detached" });
       assert.equal(await pill(page, "aaaaaaaaaa").textContent(), w.two);
       assert.equal(await pill(page, "bbbbbbbbbb").textContent(), w.all);
@@ -238,7 +240,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await panel(page, "cccccccccc").locator(".mchip", { hasText: "Qwen Image 2.1" }).click();
       const n = posts.length;
       await panel(page, "cccccccccc").getByRole("button", { name: w.save, exact: true }).click();
-      assert.deepEqual(await posted(posts, n), { id: "qwen", account: "cccccccccc", allow: ["qwen-max", "Qwen-Image-2.1"] });
+      assert.deepEqual(await posted(posts, n), { id: "qwen", account: "cccccccccc", allow: ["qwen-max", "Qwen-Image-2.1"], offered: ["qwen-max", "Qwen-Image-2.1", "wan-video"] });
       await page.locator(".editor .acct-models").waitFor({ state: "detached" });
       assert.equal(await pill(page, "cccccccccc").textContent(), w.two);
       assert.deepEqual(errors, []);
@@ -251,7 +253,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(await chips(page, "Spare@Example.com"), ["gpt-6*", "gpt-6-mini*"]);
       const n = posts.length;
       await editorSave(page).click();
-      assert.deepEqual(await settled(posts, n), [{ id: "codex", account: "Spare@Example.com", allow: ["gpt-6-mini", "gpt-6"] }, { saved: "codex" }]);
+      assert.deepEqual(await settled(posts, n), [{ id: "codex", account: "Spare@Example.com", allow: ["gpt-6-mini", "gpt-6"], offered: ["gpt-6", "gpt-6-mini"] }, { saved: "codex" }]);
       await page.locator(".editor").waitFor({ state: "detached" });
       // opened again, the account has both
       await page.locator(".row.provider", { hasText: "Codex" }).first().click();
@@ -267,7 +269,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await panel(page, "bbbbbbbbbb").locator(".mchip", { hasText: "Cheap one" }).click();
       const n = posts.length;
       await editorSave(page).click();
-      assert.deepEqual(await settled(posts, n), [{ id: "relay", account: "bbbbbbbbbb", allow: ["cheap"] }, { saved: "relay" }]);
+      assert.deepEqual(await settled(posts, n), [{ id: "relay", account: "bbbbbbbbbb", allow: ["cheap"], offered: ["big", "cheap"] }, { saved: "relay" }]);
       await page.locator(".editor").waitFor({ state: "detached" });
       assert.deepEqual(errors, []);
     });
