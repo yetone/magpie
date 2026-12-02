@@ -99,6 +99,28 @@ async function lit(page, name) {
     return n / (p.length / 4);
   }, [a, b]);
 }
+// how light the middle of the screen is, 0 to 255, on the card's face in
+// the hand and in the deal's shot alike; and its glare, the share of a
+// wider middle lit near white
+async function tone(page) {
+  const b64 = (await page.screenshot()).toString("base64");
+  return page.evaluate(async (b64) => {
+    const im = new Image();
+    im.src = "data:image/png;base64," + b64;
+    await im.decode();
+    const cv = document.createElement("canvas");
+    cv.width = im.width; cv.height = im.height;
+    const x = cv.getContext("2d");
+    x.drawImage(im, 0, 0);
+    const box = (fw, fh) => { const w = Math.round(im.width * fw), h = Math.round(im.height * fh); return x.getImageData(Math.round((im.width - w) / 2), Math.round((im.height - h) / 2), w, h).data; };
+    let p = box(0.3, 0.16), t = 0;
+    for (let i = 0; i < p.length; i += 4) t += (p[i] + p[i + 1] + p[i + 2]) / 3;
+    const mean = t / (p.length / 4);
+    p = box(0.56, 0.44), t = 0;
+    for (let i = 0; i < p.length; i += 4) if ((p[i] + p[i + 1] + p[i + 2]) / 3 > 100) t++;
+    return { mean, glare: t / (p.length / 4) };
+  }, b64);
+}
 // Which two cards pass through each other, now: for each pair of cards in
 // sight that aren't near parallel, the line their planes meet on, clipped
 // to each card; a stretch inside both over 2% of a card's width is a
@@ -577,7 +599,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         const n = d.P[i].clone().set(0, 0, 1).applyQuaternion(d.Q[i]), to = c.position.clone().sub(d.P[i]).normalize();
         return { w: (x1 - x0) / 2, h: (y1 - y0) / 2, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, face: n.dot(to), fov: c.fov, cam: c.position.toArray() };
       });
-      const before = await view(), heldAt0 = await page.evaluate(() => window.__deck.P[window.__deck.state.held].toArray());
+      const before = await view(), heldAt0 = await page.evaluate(() => window.__deck.P[window.__deck.state.held].toArray()), hand = await tone(page), handTone = hand.mean;
       const cx = width / 2, cy = H / 2;
       // the finger down, resting `rest` ms, n moves of (dx, dy) `gap` ms
       // apart, resting `stop` ms more, and up
@@ -692,12 +714,13 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         return { xy: x.y, ny: n.y, p: d.P[i].toArray(), q: q.toArray(), y: d.P[i].y, camy: c.position.y, fov: c.fov, a: Math.atan2(to.z, to.x), far: to.length() };
       });
       await at(d.land + 0.05);
-      const kick = await rest();
+      const kick = await rest(), glare = [(await tone(page)).glare];
       if (shots) await page.screenshot({ path: `${shots}/${name}-stop.png` });
       const go = [kick];
       for (const o of [0.25, 0.5, 0.75]) {
         await at(d.land + d.wait + o * d.orbit);
         go.push(await rest());
+        if (o === 0.25) glare.push((await tone(page)).glare);
         if (shots) await page.screenshot({ path: `${shots}/${name}-round-${o}.png` });
       }
       await at(d.land + d.wait + d.orbit + 0.3);
@@ -724,6 +747,14 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.ok(Math.abs(shot.cx) < 0.15 && Math.abs(shot.cy) < 0.2, `the card isn't in the middle of the shot: ${JSON.stringify(shot)}`);
       assert.ok(shot.face > 0.9, `the card doesn't face the camera: ${shot.face}`);
       assert.ok(shot.fov < before.fov - 1, `the camera didn't narrow: ${shot.fov}`);
+      // lit as in the hand: the room's light off its face doesn't wash the
+      // metal and the foil out to grey
+      const got = await tone(page), shotTone = got.mean;
+      glare.push(got.glare);
+      console.log(`  ${name}: face ${shotTone.toFixed(1)} in the shot, ${handTone.toFixed(1)} in the hand; glare ${glare.map((g) => g.toFixed(3))}, ${hand.glare.toFixed(3)} in the hand`);
+      // close up, the key light's glare isn't a white blot on its face
+      assert.ok(Math.max(...glare) < 0.05, `the key light's glare sits on the card's face: ${glare.map((g) => g.toFixed(3))} at the stop, a quarter round and in the shot`);
+      assert.ok(shotTone < handTone * 1.5 + 8, `the card's face is washed out in the shot: ${shotTone.toFixed(1)}, ${handTone.toFixed(1)} in the hand`);
       assert.equal(await page.$eval(".dk-bar", (b) => getComputedStyle(b).visibility), "hidden");
       assert.equal(await page.$eval(".dk-acts", (b) => getComputedStyle(b).visibility), "hidden", "the card's buttons are over the shot");
       // a touch: both come back, the card still in the hand, not turned over

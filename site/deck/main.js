@@ -151,7 +151,8 @@ function start(cards, renderer, canvas, MC, bird) {
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   pm.dispose();
-  scene.environmentIntensity = 0.42;
+  const ROOM = 0.42;
+  scene.environmentIntensity = ROOM;
   scene.fog = new THREE.Fog(0x060607, 3.2, 9);
   const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 60);
   const key = new THREE.PointLight(0xffffff, 1.6, 0, 1.2), amb = new THREE.AmbientLight(0xffffff, 0.15);
@@ -606,12 +607,13 @@ function start(cards, renderer, canvas, MC, bird) {
   // ends it: the camera comes back and the card to the hand; Escape puts
   // it back in the deck. Never with reduced motion.
   const V3 = () => new THREE.Vector3();
-  const deal = { on: false, t0: 0, side: 1, s: 1, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, spin: 0, turns: 0, lean: 0, reach: 0, land: 1, end: 4, kick: 0, OFF: V3(), right: V3(), P0: V3(), Q0: new THREE.Quaternion(), A0: V3(), Qb: new THREE.Quaternion(), nz: V3(), C: V3(), dir: V3(), at: V3(), fh: V3(), lx: 0.5 };
+  const deal = { on: false, t0: 0, side: 1, s: 1, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, spin: 0, turns: 0, lean: 0, reach: 0, land: 1, end: 4, kick: 0, OFF: V3(), right: V3(), P0: V3(), Q0: new THREE.Quaternion(), A0: V3(), Qb: new THREE.Quaternion(), nz: V3(), C: V3(), dir: V3(), at: V3(), fh: V3(), lx: 0.5, env: 1, hi: 0 };
   const back = { t: -1, p: V3(), at: V3(), fov: 34 };
   const UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), ZA = new THREE.Vector3(0, 0, 1);
-  // the swoop's longest run before the stop; the wait after it, the turn
-  // round it and the hold after that
-  const SW = 0.9, WAIT = 0.3, ORBIT = 4.6, HOLD = 1.2, DT = 1 / 240;
+  // how much of the room's light is left on its face when its reflection
+  // turns up to the ceiling; the swoop's longest run before the stop; the
+  // wait after it, the turn round it and the hold after that
+  const DIM = 0.15, SW = 0.9, WAIT = 0.3, ORBIT = 4.6, HOLD = 1.2, DT = 1 / 240;
   // the throw: how much faster than the finger, and the most; the air:
   // gravity, linear and square drag, curl; the least it is thrown up, so
   // even a soft flick is long in the air; how hard the air holds it past
@@ -768,6 +770,16 @@ function start(cards, renderer, canvas, MC, bird) {
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     // a light passes over it from the stop, right to left
     deal.lx = mix(1.25, -0.2, clamp((tau + 0.15) / 1.8, 0, 1));
+    // seen from below, its face would mirror the room's bright ceiling and
+    // go flat grey: the room dims as the reflection turns up, so the metal
+    // and the foil show, as in the hand
+    dc.h.set(0, 0, 1).applyQuaternion(dc.q);
+    dc.o.subVectors(dc.p, camera.position).normalize();
+    const up = clamp((dc.o.y - 2 * dc.o.dot(dc.h) * dc.h.y - 0.05) / 0.17, 0, 1);
+    deal.env = 1 - (1 - DIM) * e2 * up * up * (3 - 2 * up);
+    // and the key light goes up over it as the camera comes in: from beside
+    // the camera, its glare would sit on the face, close up, as a white blot
+    deal.hi = e2;
   }
   function dealAt(t) {
     cardAt(t, out.p, out.q);
@@ -1087,8 +1099,8 @@ function start(cards, renderer, canvas, MC, bird) {
     // a slight drift with the pointer, so the room has depth
     camera.position.copy(cam.p);
     if (!still && state.held < 0) { camera.position.x += (light.x - 0.5) * 0.12; camera.position.y += (light.y - 0.5) * -0.06; }
-    let fov = cam.fov, lx = light.x, ly = light.y;
-    if (deal.on) { const t = state.t - deal.t0; dealCam(t); fov = camera.fov; lx = deal.lx; ly = 0.32; airAt(t); }
+    let fov = cam.fov, lx = light.x, ly = light.y, env = 1, hi = 0;
+    if (deal.on) { const t = state.t - deal.t0; dealCam(t); fov = camera.fov; lx = deal.lx; ly = 0.32; env = deal.env; hi = deal.hi; airAt(t); }
     else if (back.t >= 0) {
       // back from a deal: the camera returns to the deck's
       const k = outC(clamp((state.t - back.t) / 0.7, 0, 1));
@@ -1096,11 +1108,14 @@ function start(cards, renderer, canvas, MC, bird) {
       camera.position.lerpVectors(back.p, camera.position, k);
       camera.lookAt(tmpV.lerpVectors(back.at, cam.at, k));
       fov = mix(back.fov, cam.fov, k);
+      env = mix(deal.env, 1, k);
+      hi = deal.hi * (1 - k);
       if (k >= 1) back.t = -1;
     } else camera.lookAt(cam.at);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-    key.intensity = 1.6 * (1 + (deal.on ? 0.5 * deal.kick : 0));
-    key.position.copy(camera.position).add(tmpV.set((lx - 0.5) * 3.2, (0.5 - ly) * 2.2 + 0.6, -0.4).applyQuaternion(camera.quaternion));
+    scene.environmentIntensity = ROOM * env;
+    key.intensity = 1.6 * (1 + 0.4 * hi) * (1 + (deal.on ? 0.5 * deal.kick : 0));
+    key.position.copy(camera.position).add(tmpV.set((lx - 0.5) * 3.2, (0.5 - ly) * 2.2 + 0.6 + 1.6 * hi, -0.4 - 0.8 * hi).applyQuaternion(camera.quaternion));
 
     // the held card turns on, slowing, and settles face on once stopped
     if (state.held >= 0 && !drag && !deal.on) {
