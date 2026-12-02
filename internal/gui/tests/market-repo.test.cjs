@@ -55,7 +55,7 @@ function serve(lang, st) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     const library = () => ({
       dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
-      agents: [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json` }],
+      agents: st.agents || [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json` }],
       instructions: { agents: [], sets: [] }, servers: [], foundServers: [], projects: [], foundSkills: [], skills: [], problems: [],
     });
     if (url.pathname === "/api/library") return json(library());
@@ -70,7 +70,7 @@ function serve(lang, st) {
       st.probed.push(route.request().postDataJSON().source);
       await st.probeGate;
       if (st.tooBig) return json({ error: "mattpocock/skills is too big to download" }, 400);
-      return json({ source: "mattpocock/skills", kind: "github", candidates: structuredClone(candidates) });
+      return json({ source: "mattpocock/skills", kind: "github", candidates: structuredClone(st.candidates || candidates) });
     }
     if (url.pathname === "/api/library/skills/install" || url.pathname === "/api/library/market/skill") {
       st.installs.push([url.pathname.replace("/api/library/", ""), route.request().postDataJSON()]);
@@ -105,6 +105,29 @@ async function open(engine, lang, t, st, width = 420) {
 const gate = () => { let go; const p = new Promise((ok) => { go = ok; }); return [p, go]; };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: the last skill stays visible above wrapped agent choices`, async (t) => {
+    const agents = Object.entries({ claude: "Claude Code", codex: "Codex", agy: "Antigravity CLI", antigravity: "Antigravity", opencode: "OpenCode", pi: "Pi", cursor: "Cursor", copilot: "GitHub Copilot", kimi: "Kimi Code", grok: "Grok Build", trae: "TRAE CN" })
+      .map(([id, name]) => ({ id, name, skills: `${HOME}/.${id}/skills` }));
+    const many = Array.from({ length: 68 }, (_, i) => ({ name: `skill-${i}`, path: `skills/${i}`, description: `Description of skill ${i}` }));
+    const { page } = await open(engine, "zh", t, { agents, candidates: many, about: [], probed: [] }, 610);
+    await page.locator('#view-library .mk-card[data-id="repo:mattpocock/skills"]').click();
+    const sheet = page.locator("#modal .mk-reposheet");
+    await sheet.getByText("Description of skill 67", { exact: true }).waitFor({ state: "attached" });
+    for (const height of [490, 630]) {
+      await page.setViewportSize({ width: 610, height });
+      const bounds = await sheet.evaluate((s) => {
+        const list = s.querySelector(".lib-picks");
+        list.scrollTop = list.scrollHeight;
+        const sub = list.lastElementChild.querySelector(".sub");
+        const last = sub.getBoundingClientRect();
+        const agents = s.querySelector(".lib-agents").getBoundingClientRect();
+        return { visible: sub.contains(document.elementFromPoint(last.left + 2, last.bottom - 1)),
+          listBottom: list.getBoundingClientRect().bottom, agentsTop: agents.top, agentsBottom: agents.bottom, footerTop: s.querySelector(".bar").getBoundingClientRect().top };
+      });
+      assert(bounds.visible, `last description is covered at ${height}px: ${JSON.stringify(bounds)}`);
+      assert(bounds.listBottom <= bounds.agentsTop + 1 && bounds.agentsBottom <= bounds.footerTop + 1, `agent choices overlap at ${height}px: ${JSON.stringify(bounds)}`);
+    }
+  });
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
     const w = words[lang];
     test(`${engine} ${lang}: a repository's skills are one card, opened to pick all or a few`, async (t) => {
