@@ -1568,6 +1568,22 @@ agent's launch command (the gateway's variables and `--model`) with
 Subagents (`parent_conversation_id`) are not read. On Windows, agy's
 conversations in a WSL distro's `~/.gemini/antigravity-cli` are read with
 the distro's other sessions (`wslScan`, `TestWSLAntigravityApp`).
+Cindy runs agy ACP as a plugin with an isolated data folder for each
+Antigravity account. `cindyAgyDirs` lists
+`<Cindy data>/owners/*/plugin-engine-accounts/_root__cindy-antigravity-acp/agy/*/.gemini/antigravity-cli`,
+for both the `Cindy` and `CindyGlobal` builds, under the exact plugin id.
+Their conversations are sessions and call sources as agy's own are, and
+`Dirs`, `Found` and Memory's listed-conversation reader take them from the
+same `agySessionDirs`/`agyDataDirs` path (sevenqcx, #8547,
+`TestCindyIsolatedAgySessions`). Each account's conversation ids have a
+stable `cindy-<path hash>-` prefix, and agy parent links are folded inside
+one data folder alone, so equal ids or a parent id from another account
+stay separate (`TestCindyIsolatedAgyAccountsKeepParentsAndIDsApart`).
+Calls carry the prefixed session and their transcript path, and Memory
+reads each from that transcript. They are read only and offer no resume,
+since plain `agy --conversation` would open agy's own account rather than
+the isolated one Cindy selected. A sibling Cindy plugin's agy-shaped folder
+is not read.
 agy's calls are also read from the profile T3 Code gives each of its
 Antigravity instances (`t3AgyDirs`): T3 Code runs `agy acp --gemini-dir
 <profile> --app-data-dir antigravity-acp` on the instance's own Google

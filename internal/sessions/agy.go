@@ -230,8 +230,40 @@ func agyTranscripts(dir string) []file {
 
 // agyFiles are agy's conversations on this computer, each with its row of
 // conversation_summaries.db: rev is that row, so a title agy writes after
-// the transcript reads the conversation again, and only that one.
-func agyFiles() []file { return agyFold(agyFilesIn(AgyDir(), runtime.GOOS)) }
+// the transcript reads the conversation again, and only that one. Cindy's
+// isolated accounts (agySessionDirs) are listed read only: agy's usual
+// --conversation would open its own account, not the one Cindy kept.
+func agyFiles() []file {
+	var out []file
+	// Parent ids are only meaningful inside one agy data folder. Cindy may
+	// have the same conversation id in several isolated accounts, and one
+	// account's child may name a parent id that exists only in another.
+	for i, dir := range agySessionDirs() {
+		fs := agyFold(agyFilesIn(dir, runtime.GOOS))
+		if i > 0 {
+			prefix := cindyAgyPrefix(dir)
+			for j := range fs {
+				fs[j].readOnly = true
+				scopeCindyAgyFile(&fs[j], prefix)
+			}
+		}
+		out = append(out, fs...)
+	}
+	return out
+}
+
+// scopeCindyAgyFile gives one isolated account's conversation and its
+// parent a prefix, while the id in agy's summaries stays bare.
+func scopeCindyAgyFile(f *file, prefix string) {
+	f.key = "agy:" + prefix + strings.TrimPrefix(f.key, "agy:")
+	m := f.w()
+	if m.sid != "" {
+		m.sid = prefix + m.sid
+	}
+	if m.parent != "" {
+		m.parent = prefix + m.parent
+	}
+}
 
 // agyFold files each subagent's conversation under the conversation at
 // the top of it (JohnRee97129809 on X: every subagent agy ran was listed

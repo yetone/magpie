@@ -1178,7 +1178,7 @@ func Dirs() []string {
 	out := ClaudeDirs()
 	out = append(out, CodexDirs()...)
 	var named []os.FileInfo
-	for _, d := range []struct{ dir, sessions string }{
+	dirs := []struct{ dir, sessions string }{
 		{OpenCodeDir(), OpenCodeDir()},
 		{PiDir(), PiDir()},
 		{SlockDir(), filepath.Join(SlockDir(), "agents")},
@@ -1206,8 +1206,11 @@ func Dirs() []string {
 		{KimiCodeDir(), kimiSessions()},
 		{AntigravityAppDir(), antigravityConversations()},
 		{AntigravityInsidersDir(), filepath.Join(AntigravityInsidersDir(), "conversations")},
-		{AgyDir(), filepath.Join(AgyDir(), "brain")},
-	} {
+	}
+	for _, d := range agySessionDirs() {
+		dirs = append(dirs, struct{ dir, sessions string }{d, filepath.Join(d, "brain")})
+	}
+	for _, d := range dirs {
 		if _, err := os.Stat(d.sessions); err != nil {
 			continue
 		}

@@ -1,8 +1,14 @@
 package sessions
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/yetone/magpie/internal/dirent"
 )
 
 // Cindy (a desktop app that runs Claude Code, Codex and Pi) starts Pi with
@@ -32,6 +38,52 @@ func cindySessionDirs() []string {
 		out = append(out, filepath.Join(d, "pi-agent-home", "sessions"))
 	}
 	return out
+}
+
+// cindyAgyDirs are the isolated agy data folders Cindy makes for its
+// Antigravity ACP accounts: <Cindy data>/owners/<owner>/plugin-engine-accounts/
+// _root__cindy-antigravity-acp/agy/<account>/.gemini/antigravity-cli. Each
+// account keeps the same brain, conversation databases and summaries as a
+// plain agy folder. sevenqcx reported #8547 after Cindy's sessions, calls and
+// Memory conversations were absent.
+func cindyAgyDirs() []string {
+	var out []string
+	for _, cindy := range CindyDirs() {
+		owners := filepath.Join(cindy, "owners")
+		entries, _ := os.ReadDir(owners)
+		for _, owner := range entries {
+			if !dirent.IsFolder(owners, owner) {
+				continue
+			}
+			accounts := filepath.Join(
+				owners,
+				owner.Name(),
+				"plugin-engine-accounts",
+				"_root__cindy-antigravity-acp",
+				"agy",
+			)
+			entries, _ := os.ReadDir(accounts)
+			for _, account := range entries {
+				if dirent.IsFolder(accounts, account) {
+					out = append(out, filepath.Join(accounts, account.Name(), ".gemini", "antigravity-cli"))
+				}
+			}
+		}
+	}
+	return out
+}
+
+// cindyAgyPrefix keys an isolated account's conversation ids apart from
+// agy's own and every other Cindy account. The path hash stays the same
+// when accounts are listed in another order, while Windows' case-insensitive
+// paths name one store.
+func cindyAgyPrefix(dir string) string {
+	name := filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		name = strings.ToLower(name)
+	}
+	sum := sha256.Sum256([]byte(name))
+	return "cindy-" + hex.EncodeToString(sum[:8]) + "-"
 }
 
 func cindyFiles() []file { return cindyFilesIn(cindySessionDirs()) }
