@@ -191,6 +191,81 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       }
     }
   }
+  // The card in the hand, turned far round, is never cut by the deck behind
+  // it: inside its own outline (the card drawn alone) the whole scene draws
+  // what it draws. 1920x960 is where 翻阅's pile is nearest it (a wider
+  // screen doesn't back the camera off); turned some 70 degrees, as a drag or
+  // a 翻面 on its way turns it, its far edge went into the pile.
+  for (const m of ["book", "wheel", "spread", "sky"]) {
+    const name = `${ename}-1920-${m}-turned`, most = m === "sky" ? 0.25 : 0.01;
+    runs++;
+    const ctx = await browser.newContext({ viewport: { width: 1920, height: 960 }, locale: "zh-CN", deviceScaleFactor: 1 });
+    await fakePictures(ctx);
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${base}/cards?lang=zh`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+      await page.click(`.dk-modes button[data-m=${m}]`);
+      await settle(page, most);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => { const d = window.__deck; return d.big.has(d.state.held) && d.big.get(d.state.held).w >= 640; }, null, { timeout: 8000 });
+      // the card itself still too (its turn as it came up), each time the
+      // same pose
+      const still = () => page.waitForFunction(() => window.__deck.state.hand < 2e-4, null, { timeout: 30000, polling: 100 });
+      await settle(page, most);
+      await still();
+      // a drag across the card turns it 0.0105 rad a pixel; held there
+      await page.mouse.move(960, 480);
+      await page.mouse.down();
+      for (let k = 1; k <= 10; k++) await page.mouse.move(960 + k * 12, 480);
+      await settle(page, most);
+      await still();
+      const shot = async (path) => (await page.screenshot(path ? { path } : {})).toString("base64");
+      const whole = await shot(shots && `${shots}/${name}.png`);
+      // alone, over a page of one bright colour (the canvas is see-through),
+      // so its outline is all of it, the black card's dark face too
+      await page.evaluate(() => { window.__deck.state.solo = true; document.body.style.background = "#f0f"; });
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      const alone = await shot(shots && `${shots}/${name}-alone.png`);
+      await page.evaluate(() => { window.__deck.state.solo = false; });
+      await page.$eval("#dk-gl", (c) => { c.style.visibility = "hidden"; });
+      const none = await shot();
+      await page.$eval("#dk-gl", (c) => { c.style.visibility = ""; });
+      await page.evaluate(() => { document.body.style.background = ""; });
+      await page.mouse.up();
+      const [card, off] = await page.evaluate(async (b64s) => {
+        let W = 0;
+        const [w, a, n] = await Promise.all(b64s.map(async (b64) => {
+          const im = new Image();
+          im.src = "data:image/png;base64," + b64;
+          await im.decode();
+          const cv = document.createElement("canvas");
+          cv.width = W = im.width; cv.height = im.height;
+          const x = cv.getContext("2d");
+          x.drawImage(im, 0, 0);
+          return x.getImageData(0, 0, im.width, im.height).data;
+        }));
+        const d = (p, q, i) => Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]);
+        // the card's outline, less its edge (smoothed over what is behind it)
+        const M = new Uint8Array(w.length / 4);
+        for (let j = 0; j < M.length; j++) M[j] = d(a, n, j * 4) > 24;
+        let card = 0, off = 0;
+        for (let j = 2 * W; j < M.length - 2 * W; j++) {
+          if (!(M[j] && M[j - 2] && M[j + 2] && M[j - 2 * W] && M[j + 2 * W])) continue;
+          card++;
+          if (d(w, a, j * 4) > 24) off++;
+        }
+        return [card, off];
+      }, [whole, alone, none]);
+      assert.ok(card > 20000, `the card in the hand isn't drawn: ${card} px`);
+      assert.ok(off / card < 0.01, `the deck cuts into the card in the hand: ${off} of its ${card} px`);
+      console.log(`ok ${name} (${off} of ${card} px differ)`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message}`);
+    }
+    await ctx.close();
+  }
   await browser.close();
 }
 
