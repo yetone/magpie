@@ -152,8 +152,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         const log = [];
         await page.route("**/*", serve(lang, log));
-        await page.goto("http://magpie.test/?view=providers");
-        await page.locator('#nav [data-view="sessions"]').first().click();
+        await page.goto("http://magpie.test/?view=sessions");
         const view = page.locator("#view-sessions");
         const row = (id) => view.locator(`.row.sm-sess[data-id="${id}"]`);
         await row("ses_03").waitFor();
