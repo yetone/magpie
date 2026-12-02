@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/maskrec"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -111,5 +112,78 @@ func TestPiTurnsCountedAsChecked(t *testing.T) {
 	send("/v1/chat/completions", chat("fake/m1", "hello there"))
 	if c := checkedOf("pi"); c.Looked-before.Looked != 4 || c.Whole-before.Whole != 1 {
 		t.Fatalf("masking off, counted: %+v", c)
+	}
+}
+
+// A key or group the user set to go unmasked is a turn sent as written,
+// counted on the Masking page beside one sent to an unmasked provider. A
+// key that follows Settings is checked as before (#8213).
+func TestKeyAndGroupSetUnmaskedAreCounted(t *testing.T) {
+	fresh(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"c1","model":"m1","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
+	}))
+	defer up.Close()
+	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Models: []string{"m1"}, Chat: up.URL + "/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{ID: "off", Name: "Off", Members: []string{"fake/m1"}, Redact: provider.RedactOff}); err != nil {
+		t.Fatal(err)
+	}
+	keys, secrets := newCaller(t, "Off", "Follow")
+	if _, err := access.Update("redact-key", access.Change{Key: keys[0].ID, Redact: access.RedactOff}); err != nil {
+		t.Fatal(err)
+	}
+	s := settings.Load()
+	s.Redact, s.RedactWords = true, []string{"acmecorp"}
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	gw := lanServer(t, New())
+	send := func(secret, model string) {
+		t.Helper()
+		body := `{"model":"` + model + `","messages":[{"role":"user","content":"a note about acmecorp"}]}`
+		req, _ := http.NewRequest("POST", gw.URL+"/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+secret)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "pi/0.70.2")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d", model, res.StatusCode)
+		}
+	}
+	before := checkedOf("pi")
+
+	send(secrets[0], "fake/m1")
+	if c := checkedOf("pi"); c.Whole-before.Whole != 1 || c.Looked != before.Looked {
+		t.Fatalf("a key set off was not counted as sent as written: before %+v, after %+v", before, c)
+	}
+
+	send(secrets[1], "group/off")
+	if c := checkedOf("pi"); c.Whole-before.Whole != 2 || c.Looked != before.Looked {
+		t.Fatalf("a group set off was not counted as sent as written: before %+v, after %+v", before, c)
+	}
+
+	send(secrets[1], "fake/m1")
+	if c := checkedOf("pi"); c.Looked-before.Looked != 1 || c.Whole-before.Whole != 2 {
+		t.Fatalf("a key following Settings was not checked: before %+v, after %+v", before, c)
+	}
+
+	// masking off in Settings: a key set off is nothing to count either
+	// (sharing stays on, as newCaller set it)
+	s = settings.Load()
+	s.Redact, s.RedactPersonal, s.RedactWords = false, false, nil
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	send(secrets[0], "fake/m1")
+	if c := checkedOf("pi"); c.Looked-before.Looked != 1 || c.Whole-before.Whole != 2 {
+		t.Fatalf("masking off, a key set off was counted: before %+v, after %+v", before, c)
 	}
 }
