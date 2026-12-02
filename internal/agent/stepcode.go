@@ -312,7 +312,15 @@ func stepcodeIn(at place) *Agent {
 	modelsPath := filepath.Join(dir, "models.json")
 	authPath := filepath.Join(dir, "auth.json")
 
-	block := theirsKept(modelsPath, "providers."+magpieID, func() any { return stepcodeProvider(at) }, "models")
+	// an api the user set for the provider or a model is theirs (#8316),
+	// kept as in Pi's own models.json (piAPIsKept; not the whole
+	// piBlockKept, whose maxTokens and session-affinity rules are another
+	// change)
+	block := theirsKept(modelsPath, "providers."+magpieID, func() any {
+		v := stepcodeProvider(at)
+		piAPIsKept(modelsPath, v)
+		return v
+	}, "models")
 	// the entries of enabledModels a sync took out (scope_gone.go)
 	gone := at.key("stepcode.scope.gone")
 

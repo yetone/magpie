@@ -311,12 +311,13 @@ func qoderPreferences(prefs, model, effort string) (out map[string]any, drop boo
 // firstPayloadTimeoutMs and streamIdleTimeoutMs, type, authType and
 // anthropic block, none of which magpie writes, and a sync wrote them away
 // on every start, as T3 Code's did (#2030). A name the user gave it is
-// theirs too. Its address, key, model and model list are magpie's.
+// theirs too, and so is a protocol they set (protocolKept). Its address,
+// key, model and model list are magpie's.
 func qoderKept(path, slot string, want map[string]any) any {
 	if name, ok := edit.GetJSON(path, slot+".displayName"); ok && strings.TrimSpace(name) != "" {
 		want["displayName"] = name
 	}
-	return theirsKept(path, slot, func() any { return want }, "models")()
+	return theirsKept(path, slot, protocolKept(path, slot, "protocol", qoderServed, func() any { return want }), "models")()
 }
 
 // qoderLevels are the efforts Qoder can ask for.
@@ -353,6 +354,7 @@ func qoderProviderAt(agent, model, v1 string) map[string]any {
 		}
 		ms = append(ms, e)
 	}
+	// a protocol the user set in place of openai stays (protocolKept)
 	return map[string]any{"displayName": "magpie", "protocol": "openai", "baseUrl": v1,
 		"apiKey": agentKeyAt(agent, v1), "model": model, "models": ms}
 }

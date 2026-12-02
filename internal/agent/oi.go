@@ -54,7 +54,8 @@ func oi(cfg string) *Agent {
 		_, has := entry()
 		return ok && has && isMagpie(ref)
 	}
-	value := theirsKept(path, oiEntry, func() any { return oiProviderJSON(v1()) }, "models")
+	// an api the user set on magpie's entry is theirs (protocolKept)
+	value := theirsKept(path, oiEntry, protocolKept(path, oiEntry, "api", oiServed, func() any { return oiProviderJSON(v1()) }), "models")
 	setModel := func(v string) error {
 		if v == "" {
 			if !isFile(path) {
@@ -179,6 +180,7 @@ func oiProviderJSON(v1 string) any {
 		}
 		ms[m.ID] = e
 	}
+	// an api the user set in place of openai-completions stays (protocolKept)
 	return map[string]any{"name": "magpie", "api": "openai-completions", "base_url": v1, "models": ms}
 }
 
