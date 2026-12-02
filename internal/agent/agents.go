@@ -1975,6 +1975,8 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 		a.Fields = append(a.Fields, piSubagentEffortField(at, id, dir, path))
 		// the protocol it asks magpie's models on (pi_protocol.go)
 		a.Fields = append(a.Fields, piProtocolField(at, modelsPath, writeMagpie, viaExt))
+		// prompt cache and session-affinity provider settings (pi_compat.go)
+		a.Fields = append(a.Fields, piCompatFields(at, modelsPath, viaExt)...)
 	}
 	return a
 }

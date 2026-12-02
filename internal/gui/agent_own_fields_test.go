@@ -3,6 +3,7 @@ package gui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -36,5 +37,32 @@ func TestClaudePermissionModeSentAsOwn(t *testing.T) {
 	own := ownFields(a, vals)
 	if len(own) != 1 || own[0].Key != "permission_mode" || own[0].Value != "bypassPermissions" || len(own[0].Options) != 6 {
 		t.Fatalf("the agent's own settings: %+v", own)
+	}
+}
+
+// Pi's prompt cache key mode and session affinity format (#8313) are set on
+// the CLI and carried by a sync: Pi has both fields, and the Agents page
+// gets neither, among its pickers or its own settings.
+func TestPiCompatFieldsNotDrawn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	a, err := agent.Find("pi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{"prompt_cache_key_mode", "session_affinity_format"}
+	for _, k := range keys {
+		if f := a.Field(k); f == nil || !f.CLI {
+			t.Fatalf("Pi's %s: %+v", k, f)
+		}
+	}
+	vals := a.Values()
+	for _, f := range append(agentFields(a, vals), ownFields(a, vals)...) {
+		if slices.Contains(keys, f.Key) {
+			t.Errorf("the Agents page gets Pi's %s", f.Key)
+		}
 	}
 }

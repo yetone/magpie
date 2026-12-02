@@ -172,7 +172,7 @@ func fieldsOf(a *agent.Agent, vals map[string]string, own bool) []fieldJSON {
 	// read once an agent, for a field that offers routing groups
 	unserved := sync.OnceValue(func() []provider.UnservedGroup { return provider.UnservedGroups(a.ListsFor()) })
 	for i, f := range a.Fields {
-		if f.Own != own {
+		if f.Own != own || f.CLI {
 			continue
 		}
 		opts := a.Picks(f, vals)

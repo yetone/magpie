@@ -120,6 +120,10 @@ type Field struct {
 	// ("model" for Claude Code's tiers and subagents): a profile's details
 	// say so, and Drift reads the field as on that one's model (#1050).
 	Follows string
+	// CLI fields are set with `magpie <agent> <key> <value>` and carried by
+	// a profile sync, but no picker on the Agents page draws them (Pi's
+	// compat knobs, pi_compat.go).
+	CLI bool
 	// Own fields are the user's own settings of the agent's, never
 	// magpie's wiring (Claude Code's permission mode): magpie writes one
 	// only when the user picks it, so Disconnect, Reapply and a restore

@@ -476,6 +476,8 @@ var zh = map[string]string{
 	"folders":                              "文件夹",
 	"tokens":                               "token",
 	"cost":                                 "费用",
+	"prompt cache key mode":                "提示缓存键模式",
+	"session affinity format":              "会话亲和格式",
 	"Trae CN refused this check-in (9074: too many taking part); check in in the Trae CN app": "Trae CN 拒绝了这次签到（9074 当前参与用户太多），请在 Trae CN App 里签到",
 	"thinking":           "思考",
 	"small":              "小模型",
