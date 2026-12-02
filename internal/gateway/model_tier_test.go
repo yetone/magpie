@@ -93,3 +93,31 @@ func TestGroupMemberUltrafast(t *testing.T) {
 		t.Errorf("fast member tried %s", got)
 	}
 }
+
+// Ultrafast asked of a member listed by an id the user gave the model
+// (SetModelID) goes first to the account whose list offers it, as it does
+// for one listed by the vendor's id: the account without it is not asked
+// for priority while another of the member's accounts has Ultrafast.
+func TestUltrafastFindsTheAccountByGivenID(t *testing.T) {
+	proOut := false
+	tried := tierAccounts(t, &proOut, nil)
+	to, _ := url.Parse(provider.CodexBase)
+	provider.CodexBase = "https://chatgpt.com/backend-api/codex"
+	s := New()
+	s.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r.URL.Scheme, r.URL.Host = to.Scheme, to.Host
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	if _, _, err := provider.SetModelID("codex/gpt-6-luna", "luna"); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SaveGroup(provider.Group{ID: "u", Name: "U", Members: []string{"codex/luna"}, Routing: provider.Ordered}); err != nil {
+		t.Fatal(err)
+	}
+	for _, model := range []string{"group/u", "codex/luna"} {
+		postFrom(t, s, "omp", "/v1/responses", `{"model":"`+model+`","input":"ping","service_tier":"ultrafast"}`)
+		if got := strings.Join(tried(), ","); got != "acct-pro:ultrafast" {
+			t.Errorf("%s at ultrafast tried %s, want acct-pro:ultrafast", model, got)
+		}
+	}
+}

@@ -195,13 +195,16 @@ func takesTier(c candidate, t string) bool {
 }
 
 // tierMate is the first of left that is another account of c's member
-// whose list offers tier t on the model, or -1.
+// whose list offers tier t on the model, or -1. Its list names the model
+// by the vendor's id, as takesTier asks it: a member listed by an id the
+// user gave it (SetModelID) found no mate, and went as priority on an
+// account without Ultrafast while another of its accounts had it.
 func tierMate(left []candidate, c candidate, t string) int {
 	return slices.IndexFunc(left, func(x candidate) bool {
 		if x.p.Account == nil || x.p.ID != c.p.ID || x.model != c.model || x.effort != c.effort || x.who() == c.who() {
 			return false
 		}
-		tiers, ok := x.p.Account.Tiers(x.model)
+		tiers, ok := x.p.Account.Tiers(x.p.OwnModelID(x.model))
 		return ok && slices.Contains(tiers, t)
 	})
 }
