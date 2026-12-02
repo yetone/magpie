@@ -205,6 +205,12 @@ after every Refresh (CryptoSarom on X,
 `TestRemoteFetchNamesPicksSetAsideBefore`). A pick typed by hand, never
 listed, still stays: the other magpie answers a model it doesn't list.
 
+The cards a Remote magpie is told omit subscription accounts the user left
+off. The Usage page and the status line still keep their readings, but
+`/v1/magpie/quotas/cards` does not offer them to another magpie for routing,
+so an unchecked account cannot attract traffic there
+(`PeerCards`, `TestPeerCardsOnlyOnAccounts`).
+
 A `remote-magpie` provider derives Chat, Responses, Messages and System One
 bases from one address (`remoteMagpieEndpoints` in
 [`remote_magpie.go`](../../internal/provider/remote_magpie.go)). Its model

@@ -137,7 +137,9 @@ func (s *quotaScope) cards(cs []provider.SubscriptionQuota) []provider.Subscript
 // shows the key's own limit, not that nothing was read here, which a
 // refresh wouldn't change.
 func writeCards(w http.ResponseWriter, r *http.Request, s *quotaScope) {
-	all := provider.CachedCards(time.Now())
+	// without the accounts left off here, which routing here never picks
+	// (#8353)
+	all := provider.PeerCards(time.Now())
 	cs := s.cards(all)
 	if len(cs) == 0 && len(all) > 0 {
 		refuseHeld(w, r, heldRefused)
