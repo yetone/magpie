@@ -50,8 +50,8 @@ type QuotaGroup struct {
 	Alert int `json:"alert,omitempty"`
 }
 
-// quotaGroupsMax is how many groups a provider keeps.
-const quotaGroupsMax = 12
+// QuotaGroupsMax is how many groups a provider keeps.
+const QuotaGroupsMax = 12
 
 // quotaGroupPeriods are the periods a group runs for.
 var quotaGroupPeriods = map[string]time.Duration{
@@ -98,7 +98,7 @@ func normalQuotaGroups(gs []QuotaGroup) []QuotaGroup {
 		g.Models = models
 		g.Alert = min(max(g.Alert, 0), 100)
 		out = append(out, g)
-		if len(out) == quotaGroupsMax {
+		if len(out) == QuotaGroupsMax {
 			break
 		}
 	}

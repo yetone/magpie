@@ -58,8 +58,15 @@ token goes only to the Balance URL's host. A provider with none reads,
 saves and routes as before, and a save that leaves the field out keeps
 them (`TestOldBalanceConfigUnchanged`, `TestProviderSaveQuotaGroups`).
 The GUI is `quotagroups.js`, loaded with the editor, which also holds
-Check balance; a group's name is shown as typed, never translated
-(`winName`). `TestQuotaGroupsOnTheCard`, `TestQuotaGroupsHoldOnlyTheirModels`,
+Check balance. `magpie provider set <id>` writes the same fields as
+`quota.<name>.used`, `.limit`, `.url`, `.method`, `.reset`, `.period`,
+`.models`, `.stats` and `.alert`; an empty `quota.<name>=` removes one, and
+`magpie provider show` lists each group. In the TUI, `g` on a provider with
+an API key asks its name, Used and Limit, then offers its rare fields as one
+folded Advanced step. A group's name is shown as typed, never translated
+(`winName`). `TestProviderSetQuotaGroups`,
+`TestProviderSetQuotaGroupsRefusesBadValues`, `TestTUIEditsProviderQuotaGroup`,
+`TestQuotaGroupsOnTheCard`, `TestQuotaGroupsHoldOnlyTheirModels`,
 `TestQuotaGroupsKeptInHistory`, `TestQuotaGroupAlerts`,
 [`quota-groups.test.cjs`](../../internal/gui/tests/quota-groups.test.cjs).
 A source of quotas kept as a provider of its own (a relay's quota card, a

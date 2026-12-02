@@ -56,6 +56,8 @@ func helpFor(args []string) string {
 		return "  " + libraryUsage
 	case "plugin", "plugins":
 		return pluginUsage
+	case "provider", "providers":
+		return providerUsage
 	case "agent", "agents":
 		if cmd == "agent" || len(args) > 1 && args[1] == "config" {
 			return agentConfigUsage

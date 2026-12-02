@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,7 @@ var pageNames = []string{"agents", "providers", "routing", "usage", "sessions", 
 type ask struct {
 	crumbs  []string
 	hint    string
+	problem string
 	input   textinput.Model
 	empty   bool // enter with nothing typed is an answer too
 	onEnter func(string) tea.Cmd
@@ -206,6 +208,13 @@ func (m model) updateProviders(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			onEnter: func(v string) tea.Cmd {
 				return saveProvider(p.ID, func(p *provider.Provider) { p.Family = v }, trf("%s family %s", p.Name, dash(v)))
 			}})
+	case "g":
+		if p.Account != nil {
+			m.flash, m.flashOK = trf("%s is a signed-in account: quota groups are for a provider with an API key", p.Name), false
+			return m, nil
+		}
+		m.openAsk(quotaGroupAsk(quotaGroupEditor{providerID: p.ID, step: quotaGroupNameStep}))
+		return m, nil
 	case "u":
 		on := !p.Unlisted
 		what := tr("its models are listed")
@@ -239,6 +248,246 @@ func (m model) updateProviders(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, reseatCmd(func() error { return provider.Delete(id) }, trf("removed %s", p.Name))
 	}
 	return m, nil
+}
+
+type quotaGroupStep int
+
+const (
+	quotaGroupNameStep quotaGroupStep = iota
+	quotaGroupUsedStep
+	quotaGroupLimitStep
+	quotaGroupAdvancedStep
+	quotaGroupURLStep
+	quotaGroupMethodStep
+	quotaGroupResetStep
+	quotaGroupPeriodStep
+	quotaGroupModelsStep
+	quotaGroupStatsStep
+	quotaGroupAlertStep
+	quotaGroupDoneStep
+)
+
+type quotaGroupEditor struct {
+	providerID string
+	original   string
+	group      provider.QuotaGroup
+	step       quotaGroupStep
+}
+
+func quotaGroupAsk(e quotaGroupEditor) ask {
+	in := newInput("")
+	a := ask{input: in, empty: true}
+	a.crumbs = []string{tr("providers"), tr("quota group")}
+	switch e.step {
+	case quotaGroupNameStep:
+		a.crumbs = []string{tr("providers"), tr("quota group")}
+		in.Placeholder = tr("a quota group's name")
+		a.hint = tr("enter one you already have to change it, or a new name")
+		a.empty = false
+	case quotaGroupUsedStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("used"))
+		in.Placeholder = tr("$data.month.used")
+		in.SetValue(e.group.Used)
+		a.hint = tr("a balance field or a share ending in %")
+		a.empty = false
+	case quotaGroupLimitStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("limit"))
+		in.Placeholder = "100"
+		in.SetValue(e.group.Limit)
+		a.hint = tr("a field or a number; empty keeps no limit")
+	case quotaGroupAdvancedStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("advanced"))
+		in.Placeholder = tr("advanced fields? yes")
+		a.hint = tr("its URL, method, reset, period, models, statistics-only flag and alert stay folded until yes is typed")
+	case quotaGroupURLStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("URL"))
+		in.Placeholder = tr("https://relay.example.com/month")
+		in.SetValue(e.group.URL)
+		a.hint = tr("empty reads the provider's Balance URL")
+	case quotaGroupMethodStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("method"))
+		in.Placeholder = tr("POST or GET")
+		in.SetValue(e.group.Method)
+		a.hint = tr("GET is the default")
+	case quotaGroupResetStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("resets at"))
+		in.Placeholder = tr("data.month.resets_at@")
+		in.SetValue(e.group.Reset)
+		a.hint = tr("a path in the reply; empty uses the period")
+	case quotaGroupPeriodStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("renewal"))
+		in.Placeholder = tr("day, week, month, or none")
+		in.SetValue(e.group.Period)
+		a.hint = tr("the period renews on this computer's clock")
+	case quotaGroupModelsStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("models"))
+		in.Placeholder = tr("claude-opus-5-5,gpt-5.5")
+		in.SetValue(strings.Join(e.group.Models, ","))
+		a.hint = tr("comma-separated model ids; empty counts every model")
+	case quotaGroupStatsStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("statistics only"))
+		in.Placeholder = tr("statistics only? no")
+		if e.group.StatsOnly {
+			in.Placeholder = tr("statistics only? yes")
+		}
+		a.hint = tr("yes shows and keeps the group without stopping the key")
+	case quotaGroupAlertStep:
+		a.crumbs = append(a.crumbs, e.group.Name, tr("alert"))
+		in.Placeholder = "80"
+		if e.group.Alert > 0 {
+			in.SetValue(strconv.Itoa(e.group.Alert))
+		}
+		a.hint = tr("a percentage from 0 to 100; empty follows Settings")
+	}
+	a.input = in
+	a.onEnter = func(v string) tea.Cmd {
+		next, err := quotaGroupAtStep(e, v)
+		if err != nil {
+			return func() tea.Msg {
+				retry := quotaGroupAsk(e)
+				retry.input.SetValue(v)
+				retry.problem = err.Error()
+				return askMsg{retry}
+			}
+		}
+		if next.step == quotaGroupDoneStep {
+			return quotaGroupSave(next)
+		}
+		return func() tea.Msg { return askMsg{quotaGroupAsk(next)} }
+	}
+	return a
+}
+
+func quotaGroupAtStep(e quotaGroupEditor, value string) (quotaGroupEditor, error) {
+	switch e.step {
+	case quotaGroupNameStep:
+		p, err := provider.Find(e.providerID)
+		if err != nil {
+			return e, err
+		}
+		if i := slices.IndexFunc(p.QuotaGroups, func(g provider.QuotaGroup) bool {
+			return strings.EqualFold(g.Name, value)
+		}); i >= 0 {
+			e.group = p.QuotaGroups[i]
+			e.group.Models = slices.Clone(e.group.Models)
+			e.original = p.QuotaGroups[i].Name
+		} else if len(provider.NormalQuotaGroups(p.QuotaGroups)) >= provider.QuotaGroupsMax {
+			return e, fmt.Errorf("%s", trf("a provider keeps at most %d quota groups", provider.QuotaGroupsMax))
+		} else {
+			e.group = provider.QuotaGroup{Name: value}
+		}
+		e.step = quotaGroupUsedStep
+	case quotaGroupUsedStep:
+		if strings.TrimSpace(value) == "" {
+			return e, fmt.Errorf("%s", tr("Used needs a balance field or a share ending in %"))
+		}
+		e.group.Used = value
+		e.step = quotaGroupLimitStep
+	case quotaGroupLimitStep:
+		e.group.Limit = value
+		e.step = quotaGroupAdvancedStep
+	case quotaGroupAdvancedStep:
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "", "no", "false", "off":
+			e.step = quotaGroupDoneStep
+		case "yes", "true", "on":
+			e.step = quotaGroupURLStep
+		default:
+			return e, fmt.Errorf("%s", tr("type yes to open the folded fields, or enter to save"))
+		}
+	case quotaGroupURLStep:
+		e.group.URL = strings.TrimSpace(value)
+		e.step = quotaGroupMethodStep
+	case quotaGroupMethodStep:
+		switch strings.ToUpper(strings.TrimSpace(value)) {
+		case "", "GET":
+			e.group.Method = ""
+		case "POST":
+			e.group.Method = "POST"
+		default:
+			return e, fmt.Errorf("%s", tr("the method is GET or POST"))
+		}
+		e.step = quotaGroupResetStep
+	case quotaGroupResetStep:
+		e.group.Reset = strings.TrimSpace(value)
+		e.step = quotaGroupPeriodStep
+	case quotaGroupPeriodStep:
+		switch period := strings.ToLower(strings.TrimSpace(value)); period {
+		case "", "none":
+			e.group.Period = ""
+		case "day", "week", "month":
+			e.group.Period = period
+		default:
+			return e, fmt.Errorf("%s", tr("the period is day, week, month, or none"))
+		}
+		e.step = quotaGroupModelsStep
+	case quotaGroupModelsStep:
+		e.group.Models = nil
+		for id := range strings.SplitSeq(value, ",") {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(e.group.Models, id) {
+				e.group.Models = append(e.group.Models, id)
+			}
+		}
+		e.step = quotaGroupStatsStep
+	case quotaGroupStatsStep:
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "":
+		case "no", "false", "off":
+			e.group.StatsOnly = false
+		case "yes", "true", "on":
+			e.group.StatsOnly = true
+		default:
+			return e, fmt.Errorf("%s", tr("statistics only is yes or no"))
+		}
+		e.step = quotaGroupAlertStep
+	case quotaGroupAlertStep:
+		value = strings.TrimSpace(value)
+		if value == "" {
+			e.group.Alert = 0
+		} else {
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 0 || n > 100 {
+				return e, fmt.Errorf("%s", tr("the alert is a whole percentage from 0 to 100"))
+			}
+			e.group.Alert = n
+		}
+		e.step = quotaGroupDoneStep
+	}
+	return e, nil
+}
+
+func quotaGroupSave(e quotaGroupEditor) tea.Cmd {
+	return func() tea.Msg {
+		p, err := provider.Find(e.providerID)
+		if err != nil {
+			return flashMsg{text: err.Error()}
+		}
+		groups := provider.NormalQuotaGroups(p.QuotaGroups)
+		if e.original == "" {
+			if slices.ContainsFunc(groups, func(g provider.QuotaGroup) bool {
+				return strings.EqualFold(g.Name, e.group.Name)
+			}) {
+				return flashMsg{text: trf("%s already exists · choose another quota group name", e.group.Name)}
+			}
+			if len(groups) >= provider.QuotaGroupsMax {
+				return flashMsg{text: trf("a provider keeps at most %d quota groups; this one was not saved", provider.QuotaGroupsMax)}
+			}
+			groups = append(groups, e.group)
+		} else {
+			i := slices.IndexFunc(groups, func(g provider.QuotaGroup) bool {
+				return strings.EqualFold(g.Name, e.original)
+			})
+			if i < 0 {
+				return flashMsg{text: trf("%s changed while you were editing it; start again", e.original)}
+			}
+			groups[i] = e.group
+		}
+		p.QuotaGroups = groups
+		if err := provider.Save(*p); err != nil {
+			return flashMsg{text: err.Error()}
+		}
+		return flashMsg{text: trf("A quota group %s saved", e.group.Name), ok: true}
+	}
 }
 
 // reseatCmd makes a change that may take models away from the agents on
@@ -1608,6 +1857,7 @@ func (m model) updateAsk(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = m.back
 		return m, m.ask.onEnter(v)
 	}
+	m.ask.problem = ""
 	var cmd tea.Cmd
 	m.ask.input, cmd = m.ask.input.Update(msg)
 	return m, cmd
@@ -1618,6 +1868,9 @@ func (m model) viewAsk() string {
 	b.WriteString(m.header(m.ask.crumbs...))
 	b.WriteString("\n\n")
 	b.WriteString(pad + sCursor.Render("❯ ") + m.ask.input.View())
+	if m.ask.problem != "" {
+		b.WriteString("\n\n" + pad + "  " + sBad.Render("! "+m.ask.problem))
+	}
 	if m.ask.hint != "" {
 		b.WriteString("\n")
 		for _, line := range strings.Split(m.ask.hint, "\n") {

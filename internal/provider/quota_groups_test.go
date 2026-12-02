@@ -327,8 +327,8 @@ func TestNormalQuotaGroups(t *testing.T) {
 	for i := range 20 {
 		many = append(many, QuotaGroup{Name: string(rune('a' + i)), Used: "x"})
 	}
-	if n := len(normalQuotaGroups(many)); n != quotaGroupsMax {
-		t.Errorf("%d kept, want %d", n, quotaGroupsMax)
+	if n := len(normalQuotaGroups(many)); n != QuotaGroupsMax {
+		t.Errorf("%d kept, want %d", n, QuotaGroupsMax)
 	}
 	// a clone shares nothing
 	c := cloneQuotaGroups(got)

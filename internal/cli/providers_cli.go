@@ -36,6 +36,7 @@ const providerUsage = `usage:
   magpie providers                        list providers, keys and who uses them
   magpie presets                          list the vendors magpie knows out of the box
   magpie provider <id>                    show one provider and its models
+  magpie provider show <id>               the same
   magpie provider add <preset> <key>      add a preset vendor   e.g. magpie provider add deepseek sk-…
                                           again, it adds another (deepseek-2); k=v pairs too: id, name, header.X-Foo
   magpie provider add <name> k=v…         add a custom vendor   k: url, anthropic, responses, gemini, decide, key, models, catalog, icon, header.X-Foo, balance, balance.path, balance.method, balance.token, models.url, media.url, media.api, list, search, user-agent,
@@ -43,6 +44,12 @@ const providerUsage = `usage:
                                           on Amazon Bedrock an AWS access key, which signs requests in place of an API key),
                                           access.token (a temporary AWS access key's session token)
   magpie provider set <id> k=v…           change a provider's settings, with the same k=v pairs as add;
+                                          quota.<name>.used=$data.month.used quota.<name>.limit=100
+                                          quota.<name>.url=… quota.<name>.method=GET|POST quota.<name>.reset=…
+                                          quota.<name>.period=day|week|month quota.<name>.models=a,b
+                                          quota.<name>.stats=true quota.<name>.alert=80
+                                          (an allowance the vendor keeps apart under this key; quota.<name>= with
+                                          an empty value removes one)
                                           codex=as-sent sends Codex's Responses requests as Codex sent them
                                           (a relay that checks they are Codex's own), codex=default fits them;
                                           user-agent=agent, the default, sends the User-Agent the agent gave
@@ -560,6 +567,22 @@ func providerCmd(args []string) error {
 	}
 	verb, rest := args[1], args[2:]
 	switch verb {
+	case "show":
+		if len(rest) == 0 {
+			p, err := provider.Find(verb)
+			if err != nil {
+				return err
+			}
+			return showProvider(*p)
+		}
+		if len(rest) != 1 {
+			return fmt.Errorf("magpie provider show <id>")
+		}
+		p, err := provider.Find(rest[0])
+		if err != nil {
+			return err
+		}
+		return showProvider(*p)
 	case "add":
 		return addProvider(rest)
 	case "set":
@@ -1182,6 +1205,9 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 		}
 	}
 	cancel()
+	for _, g := range p.QuotaGroups {
+		kv("quota", quotaGroupText(g))
+	}
 	for _, k := range slices.Sorted(maps.Keys(p.Headers)) {
 		kv("header", k+": "+muted.Render(p.Headers[k]))
 	}
@@ -1249,6 +1275,7 @@ func atAddress(p *provider.Provider, addr string) error {
 
 func applyPairs(p *provider.Provider, pairs []string) error {
 	workspace := ""
+	quotaEdits := map[string]quotaGroupEdit{}
 	for _, kv := range pairs {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok {
@@ -1270,6 +1297,12 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			// that its Google token goes nowhere else: one given here would
 			// be dropped without a word
 			return fmt.Errorf("%s is asked at its Google Cloud project's own address (project= and location= say where), or at url= with an API key", p.Name)
+		}
+		if len(k) > len("quota.") && strings.EqualFold(k[:len("quota.")], "quota.") {
+			if err := setQuotaGroupPair(p, k[len("quota."):], v, quotaEdits); err != nil {
+				return err
+			}
+			continue
 		}
 		switch strings.ToLower(k) {
 		case "id":
@@ -1742,7 +1775,147 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 		}
 		p.Decide = strings.ReplaceAll(p.Decide, provider.WorkspaceID, workspace)
 	}
+	if len(quotaEdits) > 0 {
+		normal := provider.NormalQuotaGroups(p.QuotaGroups)
+		for _, edit := range quotaEdits {
+			if !edit.want {
+				continue
+			}
+			if !slices.ContainsFunc(normal, func(g provider.QuotaGroup) bool {
+				return strings.EqualFold(g.Name, edit.name)
+			}) {
+				return fmt.Errorf("quota.%s: used= needs a value, and a provider keeps at most %d groups", edit.name, provider.QuotaGroupsMax)
+			}
+		}
+	}
 	return nil
+}
+
+type quotaGroupEdit struct {
+	name string
+	want bool
+}
+
+// setQuotaGroupPair changes one field of a custom provider's quota group.
+// Its name is everything between quota. and the last known field, so a
+// quoted name can hold spaces or dots.
+func setQuotaGroupPair(p *provider.Provider, rest, value string, edits map[string]quotaGroupEdit) error {
+	rest = strings.TrimSpace(rest)
+	field := ""
+	name := rest
+	if i := strings.LastIndex(rest, "."); i >= 0 && quotaGroupField(rest[i+1:]) {
+		name, field = strings.TrimSpace(rest[:i]), strings.ToLower(strings.TrimSpace(rest[i+1:]))
+	}
+	if name == "" {
+		return fmt.Errorf("quota group: quota.<name>.<field>=, with a name between quota. and .%s", field)
+	}
+	if field == "" {
+		if value != "" {
+			return fmt.Errorf("quota.%s= removes a group and takes no value; set quota.%s.<field>= to change one", name, name)
+		}
+		p.QuotaGroups = slices.DeleteFunc(p.QuotaGroups, func(g provider.QuotaGroup) bool {
+			return strings.EqualFold(g.Name, name)
+		})
+		edits[strings.ToLower(name)] = quotaGroupEdit{name: name}
+		return nil
+	}
+	i := slices.IndexFunc(p.QuotaGroups, func(g provider.QuotaGroup) bool {
+		return strings.EqualFold(g.Name, name)
+	})
+	if i < 0 {
+		p.QuotaGroups = append(p.QuotaGroups, provider.QuotaGroup{Name: name})
+		i = len(p.QuotaGroups) - 1
+	}
+	g := &p.QuotaGroups[i]
+	switch field {
+	case "used":
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("quota.%s.used= needs a balance field or share; quota.%s= with an empty value removes the group", name, name)
+		}
+		g.Used = value
+	case "limit":
+		g.Limit = value
+	case "url":
+		g.URL = value
+	case "method":
+		switch strings.ToUpper(strings.TrimSpace(value)) {
+		case "", "GET":
+			g.Method = ""
+		case "POST":
+			g.Method = "POST"
+		default:
+			return fmt.Errorf("quota.%s.method=GET|POST, not %q", name, value)
+		}
+	case "reset":
+		g.Reset = value
+	case "period":
+		switch period := strings.ToLower(strings.TrimSpace(value)); period {
+		case "", "day", "week", "month":
+			g.Period = period
+		default:
+			return fmt.Errorf("quota.%s.period=day|week|month, or empty for none, not %q", name, value)
+		}
+	case "models":
+		g.Models = splitIDs(value, nil)
+	case "stats":
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "", "false", "no", "off", "0":
+			g.StatsOnly = false
+		case "true", "yes", "on", "1":
+			g.StatsOnly = true
+		default:
+			return fmt.Errorf("quota.%s.stats=true|false, not %q", name, value)
+		}
+	case "alert":
+		value = strings.TrimSpace(value)
+		if value == "" {
+			g.Alert = 0
+			break
+		}
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 || n > 100 {
+			return fmt.Errorf("quota.%s.alert= a whole percentage from 0 to 100, not %q", name, value)
+		}
+		g.Alert = n
+	default:
+		return fmt.Errorf("quota.%s.%s: unknown field", name, field)
+	}
+	edits[strings.ToLower(name)] = quotaGroupEdit{name: g.Name, want: true}
+	return nil
+}
+
+func quotaGroupField(field string) bool {
+	return slices.Contains([]string{"used", "limit", "url", "method", "reset", "period", "models", "stats", "alert"}, strings.ToLower(field))
+}
+
+func quotaGroupText(g provider.QuotaGroup) string {
+	parts := []string{g.Name, "used " + g.Used}
+	if g.Limit != "" {
+		parts = append(parts, "limit "+g.Limit)
+	}
+	if g.URL != "" {
+		url := g.URL
+		if g.Method != "" {
+			url = g.Method + " " + url
+		}
+		parts = append(parts, "URL "+url)
+	}
+	if g.Reset != "" {
+		parts = append(parts, "reset "+g.Reset)
+	}
+	if g.Period != "" {
+		parts = append(parts, "period "+g.Period)
+	}
+	if len(g.Models) > 0 {
+		parts = append(parts, "models "+strings.Join(g.Models, ","))
+	}
+	if g.StatsOnly {
+		parts = append(parts, "statistics only")
+	}
+	if g.Alert > 0 {
+		parts = append(parts, fmt.Sprintf("alert %d%%", g.Alert))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // setContext sets the context agents are told model takes ("*" for all
