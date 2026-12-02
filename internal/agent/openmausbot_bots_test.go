@@ -269,9 +269,10 @@ func TestOpenMausBotBotsMovedOnRestart(t *testing.T) {
 	restartOnMac = true
 	appFolders = func() []string { return []string{apps} }
 	alive, up := true, time.Hour
+	exe := filepath.Join(bundle, "Contents", "MacOS", "OpenMausBot")
 	running = func(pat string) []runningProc {
-		if alive && regexp.MustCompile(pat).MatchString(bundle+"/Contents/MacOS/OpenMausBot") {
-			return []runningProc{{up, bundle + "/Contents/MacOS/OpenMausBot"}}
+		if alive && regexp.MustCompile(pat).MatchString(exe) {
+			return []runningProc{{up, exe}}
 		}
 		return nil
 	}
