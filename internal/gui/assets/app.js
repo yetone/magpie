@@ -15820,6 +15820,7 @@ function renderMove(p) {
       delete moveSaid[p.id];
       draft = null; // the provider changed under it
       renderProviders(); // the editor stays open, turned over, where it was
+      await import("./unmoved.js"); // movedSay
       await movedSay(p);
     } catch (e) {
       moveSaid[p.id] = { state: m.state, why: t("It stays built-in: {error}", { error: moveWhy({ why: e.why, error: e.message }, p) }) };
@@ -15895,18 +15896,6 @@ function doneSaving(b) {
   if (b.dataset.label !== undefined) { b.textContent = b.dataset.label; delete b.dataset.label; }
 }
 
-// a move done: what now runs on the plugin said, the agents read again
-async function movedSay(p) {
-  const now = providers.providers.find((x) => x.id === p.id);
-  const accts = now?.account?.logins?.length || 0, models = (now?.models || []).filter((x) => x.on).length;
-  saidMoved(t("{name} now runs on its plugin — {accounts}, {models}.", {
-    name: p.name,
-    accounts: t(accts === 1 ? "{n} account" : "{n} accounts", { n: accts }),
-    models: t(models === 1 ? "{n} model" : "{n} models", { n: models }),
-  }));
-  state = await api("state");
-  renderAgents();
-}
 // saidMoved says what was done, and which agents it moved off models it
 // took away (a provider switched off or removed, the last account signed
 // out: #200), each to the same model elsewhere or back to its default.

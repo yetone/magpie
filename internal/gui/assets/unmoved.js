@@ -29,3 +29,18 @@ window.unmovedLine = function (p) {
   card.dataset.id = p.id;
   return card;
 };
+
+// a move done, here or from a subscription's editor (renderMove, which
+// imports this file for it): what now runs on the plugin said, the agents
+// read again
+window.movedSay = async function (p) {
+  const now = providers.providers.find((x) => x.id === p.id);
+  const accts = now?.account?.logins?.length || 0, models = (now?.models || []).filter((x) => x.on).length;
+  saidMoved(t("{name} now runs on its plugin — {accounts}, {models}.", {
+    name: p.name,
+    accounts: t(accts === 1 ? "{n} account" : "{n} accounts", { n: accts }),
+    models: t(models === 1 ? "{n} model" : "{n} models", { n: models }),
+  }));
+  state = await api("state");
+  renderAgents();
+};
