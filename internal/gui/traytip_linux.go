@@ -3,8 +3,10 @@
 package gui
 
 import (
+	"image"
 	"log"
 	"reflect"
+	"time"
 	"unsafe"
 
 	"github.com/godbus/dbus/v5"
@@ -154,5 +156,69 @@ func watchTrayScheme(f func(light bool)) {
 		if ns == "org.freedesktop.appearance" && key == "color-scheme" && ok {
 			f(portalLight(v))
 		}
+	}
+}
+
+// setTrayBirds puts the bird at every size it is drawn for (trayLinux) in
+// the item's IconPixmap, in the colour for the desktop's scheme, and sends
+// NewIcon. Wails (v3.0.0-beta.24) sends one pixmap, the icon it was given,
+// and the host scales it: GNOME's AppIndicator takes the smallest pixmap of
+// 16px a scale or more, Quickshell the smallest that fits and KDE the
+// nearest, so each gets the size hinted for it; XFCE and waybar take the
+// largest and scale it down, as before. Wails also sends the colour
+// premultiplied where the item's ARGB is straight, which dimmed every
+// soft edge; these are straight. false until the tray is up.
+func setTrayBirds(tray *application.SystemTray, light bool) (ok bool) {
+	props := trayProps(tray)
+	if props == nil {
+		return false
+	}
+	var px []application.PX
+	for _, b := range linuxTrayBirds(linuxTrayColour(light)) {
+		px = append(px, trayPixmap(b))
+	}
+	if len(px) == 0 {
+		return false
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Println("tray: icon:", r)
+			ok = false
+		}
+	}()
+	props.SetMust("org.kde.StatusNotifierItem", "IconPixmap", px)
+	conn, err := dbus.SessionBus() // the connection Wails' tray is on
+	if err != nil {
+		return false
+	}
+	if err := conn.Emit("/StatusNotifierItem", "org.kde.StatusNotifierItem.NewIcon"); err != nil {
+		log.Println("tray: icon signal:", err)
+	}
+	return true
+}
+
+// trayPixmap is an image as a StatusNotifierItem pixmap: ARGB32 in
+// network byte order, the colour not premultiplied.
+func trayPixmap(img *image.NRGBA) application.PX {
+	b := img.Bounds()
+	pix := make([]byte, 0, b.Dx()*b.Dy()*4)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := img.NRGBAAt(x, y)
+			pix = append(pix, c.A, c.R, c.G, c.B)
+		}
+	}
+	return application.PX{W: b.Dx(), H: b.Dy(), Pix: pix}
+}
+
+// keepTrayBirds gives the tray every size of the bird (setTrayBirds) once
+// it is up, a moment after the app has started, as dropTrayName waits for
+// it, in the colour for the scheme the desktop prefers by then.
+func keepTrayBirds(tray *application.SystemTray) {
+	for range 120 {
+		if setTrayBirds(tray, traySchemeLight()) {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
 }

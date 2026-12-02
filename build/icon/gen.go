@@ -10,6 +10,7 @@
 //
 //	go run build/icon/gen.go tray internal/gui/tray.png     # 44px black template icon (macOS menu bar)
 //	go run build/icon/gen.go tray-flap internal/gui/trayflap # its frames when clicked (a size after the folder for a bigger look)
+//	go run build/icon/gen.go tray-linux internal/gui/traylinux # the Linux tray's bird, one PNG for each size a bar asks for
 //	go run build/icon/gen.go app 64 internal/gui/icon.png   # app icon at a given size
 //	go run build/icon/gen.go win 256 build/windows/icon-256.png # the Windows tile, filling its square
 //	go run build/icon/gen.go win-ico internal/gui/icon-windows.ico # it at the tray's sizes, one .ico
@@ -56,6 +57,12 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	case len(os.Args) == 3 && os.Args[1] == "tray-linux":
+		if err := trayLinux(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	case len(os.Args) == 4 && os.Args[1] == "glyph":
 		n, _ := strconv.Atoi(os.Args[2])
 		img = glyph(n)
@@ -92,16 +99,241 @@ func main() {
 // 感觉这只鸟有些大); at .8 it is about 18pt by 14pt, centred.
 const trayK = 0.8
 
-// tray draws the silhouette as a macOS template image (black + alpha).
+// tray draws the silhouette as a macOS template image (black + alpha),
+// 22pt at 2x. Its belly is a ring 0.6 of a unit wide, half a pixel here
+// and a quarter on a 1x screen, which draws it at 22px: hinted, the ring is
+// a pixel at least (everyxlol on X: 喜鹊肚子那里的细线直接没了).
 func tray() image.Image {
 	const S = 44
 	off := S / 2 * (1 - trayK)
-	cov := coverage(parse(smallSVG), S, 8, trayK, off, off)
-	img := image.NewNRGBA(image.Rect(0, 0, S, S))
+	k := float64(S) * trayK / 44
+	return black(S, hinted(S, k, off, off, macHint(S)))
+}
+
+// macHint is trayHint for the menu bar's bird, which moves up or down only:
+// with its belly's right edge on a pixel edge too, the frame whose tail
+// swings furthest is 37 columns wide, over the bar's 18pt (TestTrayIconSize).
+// Its rim keeps the ring solid without it.
+func macHint(n int) hint {
+	h := trayHint(n)
+	h.upright = true
+	return h
+}
+
+// black is a coverage grid as a black glyph on transparency.
+func black(n int, cov []float64) image.Image {
+	img := image.NewNRGBA(image.Rect(0, 0, n, n))
 	for i, a := range cov {
-		img.SetNRGBA(i%S, i/S, color.NRGBA{0, 0, 0, uint8(a*255 + 0.5)})
+		img.SetNRGBA(i%n, i/n, color.NRGBA{0, 0, 0, uint8(a*255 + 0.5)})
 	}
 	return img
+}
+
+// trayHint is how the bird is hinted on an n-pixel square: the rim round
+// its belly and shoulder a pixel wide at least, a 32nd of the square from
+// 64px; under 32px the tail's slits, thinner than a pixel there, filled,
+// and the coverage pulled a fifth towards clear or solid, so the edges that
+// are left read sharp rather than grey.
+func trayHint(n int) hint {
+	h := hint{rim: max(1, float64(n)/32)}
+	if n < 32 {
+		h.close, h.sharp = 0.5, 0.2
+	}
+	return h
+}
+
+// linuxTrayK is the bird's size in the Linux tray's square. A bar gives an
+// icon its own padding, and at 16px every pixel of the bird counts, so it
+// fills more of it than the Mac's (trayK).
+const linuxTrayK = 0.9
+
+// linuxTraySizes are the sizes of the Linux tray's bird: a
+// StatusNotifierItem's IconPixmap holds them all, and the host takes the
+// one it draws at: GNOME's AppIndicator 16px a scale (32 at 2x), XFCE's
+// and KDE's panels their own size, 16 to 24 at 1x, waybar and Quickshell
+// what the bar is set to. A size drawn for is pixel-hinted; a bar between
+// them scales the next one down.
+var linuxTraySizes = []int{16, 20, 22, 24, 32, 40, 44, 48, 64}
+
+// trayLinux writes the Linux tray's bird at each of linuxTraySizes,
+// bird-<n>.png, black on transparency: magpie tints it to the bar.
+func trayLinux(dir string) error {
+	for _, n := range linuxTraySizes {
+		k := float64(n) * linuxTrayK / 44
+		off := float64(n) / 2 * (1 - linuxTrayK)
+		f, err := os.Create(fmt.Sprintf("%s/bird-%d.png", dir, n))
+		if err != nil {
+			return err
+		}
+		err = png.Encode(f, black(n, hinted(n, k, off, off, trayHint(n))))
+		f.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// hint is how hinted fits the bird to the pixel grid, in pixels.
+type hint struct {
+	rim   float64 // the narrowest the rim round a hole may be
+	close float64 // tail slits narrower than twice it are filled
+	sharp float64 // coverage under it is clear, over 1-sharp solid
+	// upright moves the bird up or down only, leaving the belly's right
+	// edge where it falls
+	upright bool
+}
+
+// hinted is coverage for the small bird, made legible at a small size: its
+// bottom and (unless h.upright) the right of its belly moved onto pixel
+// edges (at most half a pixel), the black rim round each hole widened to
+// h.rim where it is thinner, measured in from the outline, and the tail's
+// thin slits filled when h.close says so.
+func hinted(n int, k, ox, oy float64, h hint) []float64 {
+	bird := parse(smallSVG)
+	sx, oy := snapped(bird, k, ox, oy)
+	if !h.upright {
+		ox = sx
+	}
+	const ss = 8
+	N := n * ss
+	K := k * ss
+	at := func(rings [][][2]float64) [][][2]float64 { return moved(rings, ox/k, oy/k) }
+	m := rimmed(mask(at(bird), N, K), mask(at(bird[:1]), N, K), N, h.rim*ss)
+	if h.close > 0 {
+		m = closed(m, mask(at(parse(`d="`+clipTail+`"`)), N, K), N, h.close*ss)
+	}
+	cov := make([]float64, n*n)
+	per := 1 / float64(ss*ss)
+	for y := range N {
+		for x := range N {
+			if m[y*N+x] {
+				cov[(y/ss)*n+x/ss] += per
+			}
+		}
+	}
+	if t := h.sharp; t > 0 {
+		for i, a := range cov {
+			cov[i] = math.Max(0, math.Min(1, (a-t)/(1-2*t)))
+		}
+	}
+	return cov
+}
+
+// snapped moves the bird, scaled by k and drawn at (ox, oy), by under half
+// a pixel each way so that its bottom and the right of its belly, the ring
+// the eye follows, lie on pixel edges.
+func snapped(bird [][][2]float64, k, ox, oy float64) (float64, float64) {
+	bottom, right := 0.0, 0.0
+	for _, p := range bird[0] {
+		bottom = math.Max(bottom, p[1])
+		if p[1] > 20 && p[1] < 34 { // the belly's height
+			right = math.Max(right, p[0])
+		}
+	}
+	return ox + math.Round(ox+right*k) - (ox + right*k), oy + math.Round(oy+bottom*k) - (oy + bottom*k)
+}
+
+// moved is rings shifted by (dx, dy).
+func moved(rings [][][2]float64, dx, dy float64) [][][2]float64 {
+	out := make([][][2]float64, len(rings))
+	for i, r := range rings {
+		out[i] = make([][2]float64, len(r))
+		for j, p := range r {
+			out[i][j] = [2]float64{p[0] + dx, p[1] + dy}
+		}
+	}
+	return out
+}
+
+// rimmed is fill, an N×N grid of samples, with every sample inside the
+// outline (outer) and within r samples of the outside filled too: a hole
+// keeps a rim r wide at least, the hole giving way where it comes closer.
+func rimmed(fill, outer []bool, N int, r float64) []bool {
+	if r <= 0 {
+		return fill
+	}
+	out := make([]bool, len(outer))
+	for i, v := range outer {
+		out[i] = !v
+	}
+	d := edt(out, N)
+	m := append([]bool(nil), fill...)
+	for i := range m {
+		if outer[i] && d[i] <= r*r {
+			m[i] = true
+		}
+	}
+	return m
+}
+
+// closed fills the gaps of fill narrower than 2r inside where (a
+// morphological closing, kept to where): the tail's slits.
+func closed(fill, where []bool, N int, r float64) []bool {
+	d := edt(fill, N)
+	far := make([]bool, len(fill))
+	for i := range fill {
+		far[i] = d[i] > r*r
+	}
+	de := edt(far, N)
+	m := append([]bool(nil), fill...)
+	for i := range m {
+		if where[i] && de[i] > r*r {
+			m[i] = true
+		}
+	}
+	return m
+}
+
+// edt is the squared distance from each sample of an N×N grid to the
+// nearest one set (Felzenszwalb and Huttenlocher's, a row then a column at
+// a time).
+func edt(set []bool, N int) []float64 {
+	const inf = 1e20
+	f := make([]float64, N*N)
+	for i, s := range set {
+		if !s {
+			f[i] = inf
+		}
+	}
+	d := make([]float64, N)
+	v := make([]int, N)
+	z := make([]float64, N+1)
+	g := make([]float64, N)
+	pass := func(get func(i int) float64, put func(i int, x float64)) {
+		for i := range N {
+			g[i] = get(i)
+		}
+		k := 0
+		v[0], z[0], z[1] = 0, -inf, inf
+		for q := 1; q < N; q++ {
+			s := ((g[q] + float64(q*q)) - (g[v[k]] + float64(v[k]*v[k]))) / float64(2*q-2*v[k])
+			for s <= z[k] {
+				k--
+				s = ((g[q] + float64(q*q)) - (g[v[k]] + float64(v[k]*v[k]))) / float64(2*q-2*v[k])
+			}
+			k++
+			v[k], z[k], z[k+1] = q, s, inf
+		}
+		k = 0
+		for q := range N {
+			for z[k+1] < float64(q) {
+				k++
+			}
+			dq := float64(q - v[k])
+			d[q] = dq*dq + g[v[k]]
+		}
+		for i := range N {
+			put(i, d[i])
+		}
+	}
+	for x := range N {
+		pass(func(i int) float64 { return f[i*N+x] }, func(i int, v float64) { f[i*N+x] = v })
+	}
+	for y := range N {
+		pass(func(i int) float64 { return f[y*N+i] }, func(i int, v float64) { f[y*N+i] = v })
+	}
+	return f
 }
 
 // The tray bird's flap is the header logo's (internal/gui/assets/app.css,
@@ -133,13 +365,22 @@ var (
 
 // trayFlap writes the frames the tray icon plays when it is clicked,
 // flap-01.png on, one every flapEvery of the animation, the still bird at
-// both ends left out.
+// both ends left out. Each is hinted as tray() is: moved as far onto the
+// grid, and each piece's rim as wide, so the ring doesn't thin as it flaps.
 func trayFlap(dir string, S int) error {
 	bird := parse(smallSVG)
 	body, tail, wing := parse(`d="`+clipBody+`"`), parse(`d="`+clipTail+`"`), parse(`d="`+clipWing+`"`)
 	n := int(math.Round(flapSecs / flapEvery))
 	const ss = 8
 	k := float64(S) / 44
+	off := float64(S) / 2 * (1 - trayK)
+	h := macHint(S)
+	sx, sy := snapped(bird, k*trayK, off, off)
+	if h.upright {
+		sx = off
+	}
+	sx, sy = (sx-off)/k, (sy-off)/k // in the drawing's units
+	rim := h.rim * ss
 	for f := 1; f < n; f++ {
 		t := float64(f) / float64(n)
 		bob, tl, wg := keyed(bobKeys, t), keyed(tailKeys, t), keyed(wingKeys, t)
@@ -152,17 +393,21 @@ func trayFlap(dir string, S int) error {
 				for j, p := range r {
 					q := turn(turn(p, at, deg), bobAt, bob)
 					// shrunk about the middle, as tray() draws the still bird
-					moved[i][j] = [2]float64{22 + (q[0]-22)*trayK, 22 + (q[1]-22)*trayK}
+					moved[i][j] = [2]float64{22 + (q[0]-22)*trayK + sx, 22 + (q[1]-22)*trayK + sy}
 				}
 			}
 			return mask(moved, S*ss, k*ss)
 		}
-		pieces := [][2][]bool{
-			{m(bird, tailAt, 0), m(body, tailAt, 0)},
-			{m(bird, tailAt, tl), m(tail, tailAt, tl)},
-			{m(bird, wingAt, wg), m(wing, wingAt, wg)},
-		}
 		N := S * ss
+		// the bird turned as a piece is, its holes' rims widened
+		b := func(at [2]float64, deg float64) []bool {
+			return rimmed(m(bird, at, deg), m(bird[:1], at, deg), N, rim)
+		}
+		pieces := [][2][]bool{
+			{b(tailAt, 0), m(body, tailAt, 0)},
+			{b(tailAt, tl), m(tail, tailAt, tl)},
+			{b(wingAt, wg), m(wing, wingAt, wg)},
+		}
 		img := image.NewNRGBA(image.Rect(0, 0, S, S))
 		for py := 0; py < S; py++ {
 			for px := 0; px < S; px++ {
@@ -311,6 +556,10 @@ func tile(n int, inset, radius float64, dark bool) image.Image {
 		shape = smallSVG
 	}
 	bird := coverage(parse(shape), n, ss, k, o, o)
+	if n < 64 {
+		// the belly's ring would be a grey haze: hinted, as the tray's is
+		bird = hinted(n, k, o, o, trayHint(n))
+	}
 	bg1, bg2 := 0xff, 0xec // top, bottom
 	ink := 0x16
 	if dark {
