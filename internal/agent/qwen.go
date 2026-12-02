@@ -53,9 +53,23 @@ package agent
 // are stashed and put back when magpie steps out. A wiring of magpie's
 // older self — 0.x's entries, key and model.baseUrl in a file a 1.x qwen
 // now reads — goes whenever magpie next wires the file, either way.
+//
+// Each model also says what it takes (#8363), or Qwen Code takes one of
+// magpie's for a model that sees no image and doesn't think. 1.x reads
+// models[].capabilities (parseCapabilities in parser.ts; its built-in
+// answers are for Alibaba's models alone): vision, and thinking {modes,
+// supportsEffort, supportedEffortLevels}, written as Qwen Code's own
+// preset installer writes them (qwen1xCapsOf). 0.x reads
+// generationConfig.modalities {image, pdf, audio, video} and with none
+// guesses from the model's name, text alone for a name it doesn't know
+// (defaultModalities; qwenModalities). 0.x's generationConfig.reasoning is
+// the effort the user chose (false, or {effort, budget_tokens}), not what
+// the model can do, so magpie writes none. A value the user wrote by hand
+// in one of these on a model of magpie's stays (qwenKept).
 
 import (
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -65,6 +79,7 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -150,9 +165,36 @@ type qwenEntry struct {
 	Name       string   `json:"name"`
 }
 
-// qwenGen is the generationConfig a model's entry may carry.
+// qwenGen is the generationConfig a model's entry may carry: its window,
+// and the kinds of input it takes, magpie's (qwenModalities) or the
+// user's own as they wrote it (qwenEntriesKept).
 type qwenGen struct {
-	ContextWindowSize int `json:"contextWindowSize,omitempty"`
+	ContextWindowSize int             `json:"contextWindowSize,omitempty"`
+	Modalities        json.RawMessage `json:"modalities,omitempty"`
+}
+
+// qwenKinds are the input kinds 0.x's generationConfig.modalities names
+// (InputModalities in core/contentGenerator.ts), in its order.
+var qwenKinds = []string{"image", "pdf", "audio", "video"}
+
+// qwenModalities is generationConfig.modalities for m, each kind it takes
+// as true: image when it sees (Images, Vision's stand-in included), and
+// the pdf, audio and video its source listed, as openCodeInputs decides
+// them. None is {} when its input is known, which 0.x reads as text
+// alone, and nil, left out, when it isn't, so 0.x keeps its guess from
+// the model's name.
+func qwenModalities(m catalog.Model) json.RawMessage {
+	in := orderedJSON{}
+	for _, k := range qwenKinds {
+		if k == "image" && m.Images || k != "image" && slices.Contains(m.InputModalities, k) {
+			in = append(in, jsonPair{k, true})
+		}
+	}
+	if len(in) == 0 && m.InputModalities == nil && m.ImageInput == nil {
+		return nil
+	}
+	b, _ := json.Marshal(in)
+	return b
 }
 
 // qwenEntriesAt are magpie's entries for a qwen reaching the gateway at
@@ -165,8 +207,8 @@ func qwenEntriesAt(v1 string) []qwenEntry {
 		// in model names setting (magpie/<id> before, which none of the
 		// setting's ways changed)
 		e := qwenEntry{ID: m.ID, Name: m.Name, BaseURL: v1, EnvKey: qwenEnvKey}
-		if m.Context > 0 {
-			e.Generation = &qwenGen{ContextWindowSize: m.Context}
+		if in := qwenModalities(m); m.Context > 0 || in != nil {
+			e.Generation = &qwenGen{ContextWindowSize: max(m.Context, 0), Modalities: in}
 		}
 		out = append(out, e)
 	}
@@ -176,9 +218,72 @@ func qwenEntriesAt(v1 string) []qwenEntry {
 // qwen1xModel is one providers.magpie.models member magpie writes, fields
 // as Qwen Code 1.x orders its own.
 type qwen1xModel struct {
-	Model         string `json:"model"`
-	DisplayName   string `json:"displayName,omitempty"`
-	ContextWindow int    `json:"contextWindow,omitempty"`
+	Model         string      `json:"model"`
+	DisplayName   string      `json:"displayName,omitempty"`
+	ContextWindow int         `json:"contextWindow,omitempty"`
+	Capabilities  *qwen1xCaps `json:"capabilities,omitempty"`
+}
+
+// qwen1xCaps is a model's capabilities as 1.x reads them
+// (parseCapabilities in parser.ts): vision, false when left out, and
+// thinking, off when left out. Each is magpie's (qwen1xCapsOf) or the
+// user's own as they wrote it (qwen1xKept).
+type qwen1xCaps struct {
+	Vision   json.RawMessage `json:"vision,omitempty"`
+	Thinking json.RawMessage `json:"thinking,omitempty"`
+}
+
+// qwen1xThinking is capabilities.thinking as magpie writes it, the
+// members Qwen Code's own preset installer writes for a model
+// (buildModelEntry in presets/install.ts). 1.x takes a model for one that
+// thinks when modes has a member (enabled or adaptive; an object without
+// modes is refused), and offers the levels of supportedEffortLevels,
+// which it takes only beside supportsEffort true; supportsEffort true
+// with no list is every level, so the two are written together or not at
+// all.
+type qwen1xThinking struct {
+	Modes                 []string `json:"modes"`
+	SupportsEffort        bool     `json:"supportsEffort,omitempty"`
+	SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
+}
+
+// qwen1xEffortOrder is the reasoning levels 1.x takes in
+// supportedEffortLevels, weakest first
+// (CUSTOM_PROVIDER_REASONING_EFFORT_LEVELS). Any other word there is an
+// issue, and one issue makes 1.x leave the whole provider out.
+var qwen1xEffortOrder = []string{"low", "medium", "high", "xhigh", "max"}
+
+// qwen1xEfforts are the levels of in that 1.x names, in its order, read
+// lower case: a vendor's light is low and extra_high is xhigh
+// (catalog.EffortLevel), which the gateway fits back; none, minimal,
+// ultra and words it doesn't name are left out.
+func qwen1xEfforts(in []string) []string {
+	var out []string
+	for _, l := range qwen1xEffortOrder {
+		if slices.ContainsFunc(in, func(e string) bool { return catalog.EffortLevel(strings.ToLower(strings.TrimSpace(e))) == l }) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// qwen1xCapsOf is the capabilities to write for m, nil for none: vision
+// when it takes images (Images, Vision's stand-in included), and thinking
+// when it thinks, with the levels 1.x names. A model that thinks with a
+// switch alone, or at levels 1.x has no name for, is one that thinks with
+// no levels to offer.
+func qwen1xCapsOf(m catalog.Model) *qwen1xCaps {
+	var c qwen1xCaps
+	if m.Images {
+		c.Vision = json.RawMessage("true")
+	}
+	if levels := qwen1xEfforts(m.Efforts); m.Reasoning || len(levels) > 0 {
+		c.Thinking, _ = json.Marshal(qwen1xThinking{Modes: []string{"enabled"}, SupportsEffort: len(levels) > 0, SupportedEffortLevels: levels})
+	}
+	if c.Vision == nil && c.Thinking == nil {
+		return nil
+	}
+	return &c
 }
 
 // qwen1xProvider is the providers.magpie member magpie writes: baseUrl
@@ -212,7 +317,7 @@ func qwen1xEntriesAt(v1, key, pick string) qwen1xProvider {
 		}
 		seen[m.ID] = true
 		// displayName is what /model shows, as 0.x's name was
-		e := qwen1xModel{Model: m.ID, DisplayName: m.Name}
+		e := qwen1xModel{Model: m.ID, DisplayName: m.Name, Capabilities: qwen1xCapsOf(m)}
 		if m.Context > 0 {
 			e.ContextWindow = m.Context
 		}
@@ -223,6 +328,177 @@ func qwen1xEntriesAt(v1, key, pick string) qwen1xProvider {
 		model = ms[0].Model
 	}
 	return qwen1xProvider{BaseURL: v1, APIKey: key, Model: model, Models: ms}
+}
+
+// qwenWantedKey is where the stash keeps what magpie has written into
+// each model's capability fields in the settings.json at path, as JSON:
+// {model: {field: [value, …]}}, each value as qwenSame spells it, newest
+// last.
+func qwenWantedKey(path string) string { return "qwen:" + path + ":wanted" }
+
+// qwenKept tells the user's own capability values from magpie's in the
+// settings.json at path (#8363), as openBotKept does for OpenBot's file.
+// want is what magpie writes now and have what the file holds, each by
+// model and by field of fields, as qwenSame spells a value ("" or no
+// member: left out). A value in the file is the user's when it is none
+// magpie has written there: magpie wrote none of these fields before, so
+// with no record a value in the file is the user's too. Those are named
+// in what it returns, for the caller to write in place of magpie's. The
+// user's word in magpie on the same thing (the model's Images or
+// reasoning levels in the editor) is written over theirs, as outputsKept
+// does. It records what magpie wrote.
+func qwenKept(path string, fields []string, want, have map[string]map[string]string) map[string]map[string]bool {
+	key := qwenWantedKey(path)
+	rec := map[string]map[string][]string{}
+	if v := stashShared()[key]; v != "" && json.Unmarshal([]byte(v), &rec) != nil {
+		rec = map[string]map[string][]string{}
+	}
+	next := map[string]map[string][]string{}
+	own := map[string]map[string]bool{}
+	var s *settings.Settings
+	for id, w := range want {
+		for _, f := range fields {
+			was := rec[id][f]
+			kept := false
+			if file, has := have[id][f]; has && file != w[f] && !slices.Contains(was, file) {
+				if s == nil {
+					l := settings.Load()
+					s = &l
+				}
+				if kept = !qwenSetIn(*s, f, id); kept {
+					if own[id] == nil {
+						own[id] = map[string]bool{}
+					}
+					own[id][f] = true
+				}
+			}
+			if !kept && w[f] != "" && !slices.Contains(was, w[f]) {
+				was = append(slices.Clone(was), w[f])
+				if len(was) > outputsRemembered {
+					was = was[len(was)-outputsRemembered:]
+				}
+			}
+			if len(was) > 0 {
+				if next[id] == nil {
+					next[id] = map[string][]string{}
+				}
+				next[id][f] = was
+			}
+		}
+	}
+	if !maps.EqualFunc(rec, next, func(a, b map[string][]string) bool { return maps.EqualFunc(a, b, slices.Equal) }) {
+		b, _ := json.Marshal(next)
+		if len(next) == 0 {
+			b = nil
+		}
+		stash(map[string]string{key: string(b)})
+	}
+	return own
+}
+
+// qwenSame is raw, a JSON value, spelled one way: no spaces, and every
+// object's members in key order, so a value Qwen Code or an editor wrote
+// back with its members in another order is still the value magpie
+// wrote. "" for none, and raw itself when it isn't JSON.
+func qwenSame(raw string) string {
+	var v any
+	if raw == "" || json.Unmarshal([]byte(raw), &v) != nil {
+		return raw
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return string(b)
+}
+
+// qwenSetIn says the user set, in magpie, what field f of the model Qwen
+// Code lists as id says: whether it takes images, or its reasoning
+// levels.
+func qwenSetIn(s settings.Settings, f, id string) bool {
+	if f == "thinking" {
+		_, ok := s.ModelEfforts[id]
+		return ok || s.ModelReasonless[id]
+	}
+	_, ok := s.ModelImages[id]
+	return ok
+}
+
+// qwen1xKept keeps, in ms (the models magpie writes into providers.magpie
+// of the file at path), a capabilities.vision or capabilities.thinking
+// the user wrote by hand on one of them, where have is magpie's models in
+// the file now (qwenKept). thinking is kept whole: its members are valid
+// together or not at all. A value of a type 1.x refuses (it takes a
+// boolean and an object) is not kept.
+func qwen1xKept(path string, ms []qwen1xModel, have gjson.Result) {
+	want, file, raw := map[string]map[string]string{}, map[string]map[string]string{}, map[string]gjson.Result{}
+	for _, m := range ms {
+		w := map[string]string{}
+		if c := m.Capabilities; c != nil {
+			w["vision"], w["thinking"] = qwenSame(string(c.Vision)), qwenSame(string(c.Thinking))
+		}
+		want[m.Model] = w
+	}
+	for _, c := range have.Array() {
+		id, f := c.Get("model").String(), map[string]string{}
+		if v := c.Get("capabilities.vision"); v.IsBool() {
+			f["vision"] = qwenSame(v.Raw)
+		}
+		if v := c.Get("capabilities.thinking"); v.IsObject() {
+			f["thinking"] = qwenSame(v.Raw)
+		}
+		file[id], raw[id] = f, c.Get("capabilities")
+	}
+	own := qwenKept(path, []string{"vision", "thinking"}, want, file)
+	for i := range ms {
+		o, was := own[ms[i].Model], raw[ms[i].Model]
+		if len(o) == 0 {
+			continue
+		}
+		if ms[i].Capabilities == nil {
+			ms[i].Capabilities = &qwen1xCaps{}
+		}
+		if o["vision"] {
+			ms[i].Capabilities.Vision = json.RawMessage(was.Get("vision").Raw)
+		}
+		if o["thinking"] {
+			ms[i].Capabilities.Thinking = json.RawMessage(was.Get("thinking").Raw)
+		}
+	}
+}
+
+// qwenEntriesKept keeps, in es (the entries magpie writes into
+// modelProviders.openai of the file at path), a generationConfig.modalities
+// the user wrote by hand on one of them, where have is magpie's entries
+// in the file now (qwenKept). One that is no object, which 0.x takes, is
+// not kept.
+func qwenEntriesKept(path string, es []qwenEntry, have []json.RawMessage) {
+	want, file, raw := map[string]map[string]string{}, map[string]map[string]string{}, map[string]string{}
+	for _, e := range es {
+		w := map[string]string{}
+		if e.Generation != nil {
+			w["modalities"] = qwenSame(string(e.Generation.Modalities))
+		}
+		want[e.ID] = w
+	}
+	for _, h := range have {
+		c := gjson.ParseBytes(h)
+		id, f := c.Get("id").String(), map[string]string{}
+		if v := c.Get("generationConfig.modalities"); v.IsObject() {
+			f["modalities"], raw[id] = qwenSame(v.Raw), v.Raw
+		}
+		file[id] = f
+	}
+	own := qwenKept(path, []string{"modalities"}, want, file)
+	for i := range es {
+		if !own[es[i].ID]["modalities"] {
+			continue
+		}
+		if es[i].Generation == nil {
+			es[i].Generation = &qwenGen{}
+		}
+		es[i].Generation.Modalities = json.RawMessage(raw[es[i].ID])
+	}
 }
 
 // qwenCustom is one modelProviders.openai member as it is in the file:
@@ -473,9 +749,11 @@ func qwenIn(at place) *Agent {
 		}
 		var ms []any
 		var had bool
+		var ours []json.RawMessage
 		for _, c := range qwenCustoms(path) {
 			if c.ours {
 				had = true
+				ours = append(ours, c.raw)
 				continue
 			}
 			ms = append(ms, c.raw)
@@ -487,7 +765,9 @@ func qwenIn(at place) *Agent {
 			if err := setAuth(true); err != nil {
 				return err
 			}
-			for _, e := range entries() {
+			es := entries()
+			qwenEntriesKept(path, es, ours)
+			for _, e := range es {
 				ms = append(ms, e)
 			}
 		} else if !had {
@@ -524,9 +804,11 @@ func qwenIn(at place) *Agent {
 	setProviders1x := func(with bool, pick string) error {
 		keep := map[string]json.RawMessage{}
 		var had bool
+		var ours json.RawMessage
 		for _, c := range qwen1xCustoms(path, key1x(), at.v1()) {
 			if c.ours {
 				had = true
+				ours = c.raw
 				continue
 			}
 			keep[c.id] = c.raw
@@ -535,7 +817,9 @@ func qwenIn(at place) *Agent {
 			if err := setAuth(true); err != nil {
 				return err
 			}
-			e, err := json.Marshal(entries1x(pick))
+			mp := entries1x(pick)
+			qwen1xKept(path, mp.Models, gjson.GetBytes(ours, "models"))
+			e, err := json.Marshal(mp)
 			if err != nil {
 				return err
 			}
