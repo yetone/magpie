@@ -2,13 +2,16 @@ package gateway
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -407,92 +410,121 @@ func TestQueuedUpstreamKeepsResponsesClientAlive(t *testing.T) {
 	t.Cleanup(func() { keepHeldAfter, watchEvery, agentQuietMost, translatedQuietLongest = k, w, q, l })
 	const idleFor = 600 * time.Millisecond
 	fresh(t)
-	release := make(chan struct{})
-	var comments atomic.Int32
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		f := w.(http.Flusher)
-		f.Flush()
-		tick := time.NewTicker(20 * time.Millisecond)
-		defer tick.Stop()
-		for {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-tick.C:
-				if _, err := io.WriteString(w, ": queued in Qoder\n\n"); err != nil {
-					return
-				}
-				comments.Add(1)
-				f.Flush()
-			case <-release:
-				io.WriteString(w, "data: "+`{"id":"c1","model":"m1","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":null}]}`+"\n\n")
-				io.WriteString(w, "data: "+`{"id":"c1","model":"m1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
-				f.Flush()
-				return
-			}
-		}
-	}))
-	defer up.Close()
-	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "fixture", Models: []string{"m1"}, Chat: up.URL + "/v1"}); err != nil {
+	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "fixture", Models: []string{"m1"}, Chat: "http://fake/v1"}); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(New().Handler())
-	defer server.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "POST", server.URL+"/v1/responses", strings.NewReader(`{"model":"fake/m1","stream":true,"input":"hi"}`))
-	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	lines := make(chan string, 4096)
-	go func() {
-		defer close(lines)
-		sc := bufio.NewScanner(res.Body)
-		for sc.Scan() {
-			lines <- sc.Text()
+	synctest.Test(t, func(t *testing.T) {
+		var release atomic.Bool
+		upBody := &queuedSSEBody{
+			release: &release,
+			gap:     20 * time.Millisecond,
+			tail: []byte("data: " + `{"id":"c1","model":"m1","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":null}]}` + "\n\n" +
+				"data: " + `{"id":"c1","model":"m1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"),
 		}
-	}()
-	// the queue holds the request until the client has heard 40 events of
-	// its own (40 x 20ms, several times every bound above); each must come
-	// within idleFor of the one before
-	idle := time.NewTimer(idleFor)
-	defer idle.Stop()
-	events, released, completed, text := 0, false, false, false
-	for !completed {
-		select {
-		case line, ok := <-lines:
-			if !ok {
-				t.Fatalf("the stream ended after %d events, completed=%v", events, completed)
+		s := New()
+		s.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body:       upBody,
+				Request:    r,
+			}, nil
+		})}
+		rec := &timedSSERecorder{ResponseRecorder: httptest.NewRecorder(), release: &release, last: time.Now()}
+		req := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"fake/m1","stream":true,"input":"hi"}`))
+		req.Header.Set("Content-Type", "application/json")
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.Handler().ServeHTTP(rec, req)
+		}()
+		<-done
+		synctest.Wait()
+
+		body := rec.Body.String()
+		if rec.beforeAnswer < 40 || rec.span <= translatedQuietLongest || rec.maxGap > idleFor {
+			t.Fatalf("the client heard %d events before the answer over %v, widest gap %v; upstream comments %d", rec.beforeAnswer, rec.span, rec.maxGap, upBody.sent)
+		}
+		if !strings.Contains(body, `"delta":"hello"`) || !strings.Contains(body, `"type":"response.completed"`) || strings.Contains(body, `"type":"response.failed"`) {
+			t.Fatalf("the queued reply did not complete after the keepalives:\n%s", body)
+		}
+		t.Logf("events=%d span=%v widest_gap=%v upstream_comments=%d", rec.events, rec.span, rec.maxGap, upBody.sent)
+	})
+}
+
+// queuedSSEBody writes comments at a test-controlled pace before its reply.
+// It is read in a synctest bubble, so scheduler load cannot make a ready
+// comment appear later than the request's quiet timeout.
+type queuedSSEBody struct {
+	release *atomic.Bool
+	sent    int
+	gap     time.Duration
+	tail    []byte
+	pending []byte
+}
+
+func (b *queuedSSEBody) Read(p []byte) (int, error) {
+	if len(b.pending) == 0 {
+		switch {
+		case !b.release.Load():
+			if b.sent == 120 {
+				return 0, io.ErrUnexpectedEOF
 			}
-			if !strings.HasPrefix(line, "data:") {
-				continue
-			}
-			idle.Reset(idleFor)
-			events++
-			if strings.Contains(line, `"delta":"hello"`) {
-				text = true
-			}
-			if strings.Contains(line, `"type":"response.completed"`) {
-				completed = true
-			}
-			if events >= 40 && !released {
-				released = true
-				close(release)
-			}
-		case <-idle.C:
-			t.Fatalf("the client heard no event for %v after %d (upstream comments %d)", idleFor, events, comments.Load())
+			time.Sleep(b.gap)
+			b.sent++
+			b.pending = []byte(": queued in Qoder\n\n")
+		case len(b.tail) > 0:
+			b.pending, b.tail = b.tail, nil
+		default:
+			return 0, io.EOF
 		}
 	}
-	if !released || !text {
-		t.Fatalf("released=%v text=%v after %d events", released, text, events)
+	n := copy(p, b.pending)
+	b.pending = b.pending[n:]
+	return n, nil
+}
+
+func (b *queuedSSEBody) Close() error { return nil }
+
+// timedSSERecorder records the Responses events written to its client and
+// the widest gap between them.
+type timedSSERecorder struct {
+	*httptest.ResponseRecorder
+	mu           sync.Mutex
+	events       int
+	beforeAnswer int
+	answered     bool
+	release      *atomic.Bool
+	first        time.Time
+	last         time.Time
+	span         time.Duration
+	maxGap       time.Duration
+}
+
+func (r *timedSSERecorder) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n, err := r.ResponseRecorder.Write(p)
+	if bytes.Contains(p, []byte("data:")) {
+		if bytes.Contains(p, []byte(`"delta":"hello"`)) {
+			r.answered = true
+		}
+		if !r.answered {
+			r.beforeAnswer++
+			if r.beforeAnswer == 40 {
+				r.release.Store(true)
+			}
+		}
+		now := time.Now()
+		if r.first.IsZero() {
+			r.first = now
+		}
+		r.maxGap = max(r.maxGap, now.Sub(r.last))
+		r.last = now
+		r.span = now.Sub(r.first)
+		r.events++
 	}
-	t.Logf("events=%d upstream_comments=%d", events, comments.Load())
+	return n, err
 }
 
 // A translated reply's reader can outlive the request that started it: a
