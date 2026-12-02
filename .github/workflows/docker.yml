@@ -78,6 +78,7 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           provenance: false
           push: ${{ github.event_name != 'pull_request' }}
           build-args: |
@@ -145,7 +146,7 @@ jobs:
           fi
           DIGEST_ARGS=()
           for d in *; do DIGEST_ARGS+=("$IMAGE@sha256:$d"); done
-          docker buildx imagetools create "${TAGS[@]}" "${DIGEST_ARGS[@]}"
+          docker buildx imagetools create --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "${TAGS[@]}" "${DIGEST_ARGS[@]}"
           docker buildx imagetools inspect "$IMAGE:$REF_TAG"
           DIGEST=$(docker buildx imagetools inspect "$IMAGE:$REF_TAG" --format '{{json .}}' | jq -r '.manifest.digest')
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"

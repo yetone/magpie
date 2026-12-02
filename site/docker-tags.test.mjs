@@ -22,6 +22,12 @@ function tagsIn(page) {
 
 const pages = ["./public/docs/docker.html", "./public/docs/zh/docker.html", "./public/docs/ja/docker.html"];
 
+test("the platform images and their shared index identify the source repository", () => {
+  const build = read("../.github/workflows/docker.yml");
+  assert.match(build, /labels: org\.opencontainers\.image\.source=\$\{\{ github\.server_url \}\}\/\$\{\{ github\.repository \}\}/);
+  assert.match(build, /imagetools create --annotation "index:org\.opencontainers\.image\.source=\$GITHUB_SERVER_URL\/\$GITHUB_REPOSITORY"/);
+});
+
 test("every language's docs name the same tags, daily among them", () => {
   const en = tagsIn(pages[0]);
   assert.ok(en.includes("daily"), "daily isn't in the Tags row: " + en);
