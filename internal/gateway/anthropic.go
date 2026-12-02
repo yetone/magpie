@@ -603,8 +603,18 @@ func claudeVersionOf(model string) (major, minor int, ok bool) {
 // asked for unless the request names its own display. A provider that
 // refuses display has it taken out after (withoutRefusedShapes).
 func adaptiveThinking(body []byte) []byte {
+	if !adaptiveOnly(topGet(body, "model").String()) {
+		return body
+	}
+	return asAdaptive(body)
+}
+
+// asAdaptive is body's thinking "enabled" made adaptive as adaptiveThinking
+// makes it, whatever the model's name: for a model its upstream said takes
+// thinking adaptively alone (adaptiveNeededRefusal).
+func asAdaptive(body []byte) []byte {
 	th := topGet(body, "thinking")
-	if th.Get("type").String() != "enabled" || !adaptiveOnly(topGet(body, "model").String()) {
+	if th.Get("type").String() != "enabled" {
 		return body
 	}
 	thinking := map[string]any{"type": "adaptive", "display": "summarized"}

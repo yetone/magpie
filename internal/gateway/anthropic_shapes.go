@@ -137,7 +137,7 @@ func (s *Server) refuseShapes(p provider.Provider, errBody, body []byte) bool {
 		}
 	}
 	// the display as forwardOnce sends it: a budget turned adaptive asks one
-	if d := gjson.GetBytes(adaptiveThinking(body), "thinking.display"); d.Exists() {
+	if d := gjson.GetBytes(s.thinkingAsTaken(p, body), "thinking.display"); d.Exists() {
 		if displayRefused.Match(errBody) {
 			mark(shapeDisplay)
 		} else if displayValueRefused.Match(errBody) && !knownDisplay(d.String()) {

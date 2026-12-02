@@ -7202,7 +7202,10 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		sent := s.withoutRefusedShapes(p, body)
 		betas := len(s.refuseBetas(p, b)) > 0
 		shapes := s.refuseShapes(p, b, body)
-		if bound := s.refuseBoundThinking(p, b, sent); !betas && !shapes && !bound {
+		bound := s.refuseBoundThinking(p, b, sent)
+		// thinking "enabled" turned away for a model that thinks
+		// adaptively alone (thinking_needed.go)
+		if adaptive := s.refuseEnabledThinking(p, b, body); !betas && !shapes && !bound && !adaptive {
 			return res, nil
 		}
 		res, err = s.forwardOnce(ctx, p, to, path, body, in)
@@ -7266,11 +7269,10 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// what every path to an Anthropic endpoint sends, relayed or
 		// built, with the model named as the vendor names it; before the
 		// shapes a provider refused are taken out, as it asks a display
-		if m := modelOf(body); m == "" || s.fits(p.ID, thinkingNeeded(m), to) {
-			// not for a model whose upstream said thinking must be
-			// "enabled" (thinkingNeededRefusal): that type it keeps
-			body = adaptiveThinking(body)
-		}
+		// not for a model whose upstream said thinking must be "enabled"
+		// (thinkingNeededRefusal): that type it keeps, unless its upstream
+		// turned "enabled" away since (adaptiveNeededRefusal)
+		body = s.thinkingAsTaken(p, body)
 		// display is Claude's: pi-ai (DeepSeek Harness) asks it of every
 		// model that reasons, and Alibaba Cloud's Qwen turns it away
 		body = withoutForeignDisplay(body)
@@ -7332,7 +7334,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 			// a thinking budget the user's fields put in is fitted to a
 			// model that thinks only adaptively as the agent's is, its
 			// display to the provider
-			extra = s.withoutRefusedShapes(p, adaptiveThinking(extra))
+			extra = s.withoutRefusedShapes(p, s.thinkingAsTaken(p, extra))
 		}
 		body = extra
 	}

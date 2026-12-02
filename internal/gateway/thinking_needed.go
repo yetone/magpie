@@ -61,3 +61,52 @@ func (s *Server) markThinkingNeeded(p provider.Provider, to provider.Protocol, m
 		s.markUnfit(p.ID, thinkingNeeded(wire), to)
 	}
 }
+
+// adaptiveNeededRefusal is an upstream turning thinking "enabled" away for
+// a model that thinks adaptively alone: Anthropic's own `"thinking.type.
+// enabled" is not supported for this model. Use "thinking.type.adaptive"
+// and "output_config.effort"…`, and a relay's `claude-opus-5-5 requires
+// adaptive thinking; omit thinking or use thinking.type=adaptive and
+// output_config.effort` (elonnzhang on Discord, his own xxAPI provider).
+// Its thinking "enabled" was magpie's: a model by a name adaptiveOnly
+// doesn't know, or one its upstream said takes thinking "enabled" alone
+// (thinkingNeededRefusal), which a relay in front of several channels can
+// say of one model in both ways.
+var adaptiveNeededRefusal = lazyre.New(`(?i)thinking\.type\.enabled\W+is not supported|requires adaptive thinking\W+omit thinking|use\W+thinking\.type\W?[=.:]\W?adaptive\b`)
+
+// adaptiveNeeded is how unfit remembers an upstream that takes model's
+// thinking adaptively alone (adaptiveNeededRefusal), over what
+// thinkingNeeded remembers of it.
+func adaptiveNeeded(model string) string { return "adaptive needed\x00" + model }
+
+// thinkingAsTaken is a Messages body's thinking as forwardOnce sends it to
+// p: "enabled" made adaptive for a model that thinks adaptively alone
+// (adaptiveThinking), unless its upstream said it takes "enabled" alone
+// (thinkingNeeded); whatever its name, for one its upstream turned
+// "enabled" away for (adaptiveNeeded), which is the later word.
+func (s *Server) thinkingAsTaken(p provider.Provider, body []byte) []byte {
+	m := modelOf(body)
+	switch {
+	case m != "" && !s.fits(p.ID, adaptiveNeeded(m), provider.Anthropic):
+		return asAdaptive(body)
+	case m == "" || s.fits(p.ID, thinkingNeeded(m), provider.Anthropic):
+		return adaptiveThinking(body)
+	}
+	return body
+}
+
+// refuseEnabledThinking learns, from a Messages 400, that p's upstream
+// takes body's model thinking adaptively alone: body sent thinking
+// "enabled" (thinkingAsTaken) and the refusal says to send it adaptive.
+// true when that is new, so the request is made again, adaptive.
+func (s *Server) refuseEnabledThinking(p provider.Provider, errBody, body []byte) bool {
+	m := modelOf(body)
+	if m == "" || !adaptiveNeededRefusal.Match(errBody) || !s.fits(p.ID, adaptiveNeeded(m), provider.Anthropic) {
+		return false
+	}
+	if topGet(s.thinkingAsTaken(p, body), "thinking").Get("type").String() != "enabled" {
+		return false
+	}
+	s.markUnfit(p.ID, adaptiveNeeded(m), provider.Anthropic)
+	return true
+}
