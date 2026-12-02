@@ -121,8 +121,15 @@ func TestDetectProtocols(t *testing.T) {
 					t.Fatalf("%s asked for %v tokens", a.path, n)
 				}
 			}
-			if a.body["stream"] == true {
-				t.Fatalf("%s streamed", a.path)
+			switch a.path {
+			case "/v1/chat/completions", "/v1/responses", "/v1/messages":
+				if a.body["stream"] != true {
+					t.Fatalf("%s was not streamed as the gateway asks: %v", a.path, a.body)
+				}
+			default:
+				if a.body["stream"] != nil {
+					t.Fatalf("%s has a stream field: %v", a.path, a.body)
+				}
 			}
 		}
 		slices.Sort(posts)

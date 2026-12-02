@@ -188,6 +188,8 @@ it through the provider's maker and list prices.
 
 The provider editor's Test models, a model's right-click Test and `magpie provider test` draw a Copilot model listed with an image capability at the account's `/images/generations`, as the gateway draws it (`drawsOnImages` in [`test.go`](../../internal/provider/test.go); #5377). The saved image list (`catalog.LiveDrawers`) decides which models draw, including a name that does not say image; chat models keep their chat endpoint. The test sends one image of "a dot", with low quality for GPT Image, through the account's usual signing; a failed image request keeps that API's error and is not retried as a chat request.
 
+For a key provider, Test, Test models and Detect ask Chat, Responses and Messages streamed by default, as the gateway's real requests are. A provider set to Advanced › Routing › Streaming off has those probe bodies kept whole, and a stream-required refusal does not override that setting. Signed-in accounts keep their own clients' streaming choice, while Gemini's probe keeps its `generateContent` endpoint. `TestProviderTestFollowsStreamOff`, `TestProviderTestAsClientFollowsStreamOff` and `TestProbeStreamsUnlessHeldWhole` cover this (#8324).
+
 ## Remote magpie
 
 The `remote-magpie` preset is of its own kind, `KindRemote` (`remote`), not

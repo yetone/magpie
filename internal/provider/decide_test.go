@@ -611,19 +611,35 @@ func TestAPIErrorUnsaid(t *testing.T) {
 	}
 }
 
-// A backend that only streams is tested with a streamed request: WorkBuddy
-// refuses any other with 400 (#124).
-func TestTinyStreamsStreamOnly(t *testing.T) {
+// The probe asks the three JSON-streamed APIs as the gateway does by
+// default, and leaves them whole when the provider's Stream switch is off.
+// A signed-in account keeps its own client's stream choice.
+func TestTinyFollowsProviderStreaming(t *testing.T) {
 	p := Provider{Chat: "https://x/v1", Responses: "https://x/v1", Anthropic: "https://x"}
 	for _, proto := range []Protocol{Chat, Responses, Anthropic} {
-		if _, b := tiny(context.Background(), p, proto, "m"); strings.Contains(b, "stream") {
-			t.Errorf("%s: %s", proto, b)
-		}
-		p.Account = &Account{Stream: true}
 		_, b := tiny(context.Background(), p, proto, "m")
 		var v map[string]any
-		if err := json.Unmarshal([]byte(b), &v); err != nil || v["stream"] != true || v["model"] != "m" {
+		if err := json.Unmarshal([]byte(b), &v); err != nil || v["stream"] != true {
+			t.Errorf("%s by default: %s", proto, b)
+		}
+		p.StreamOff = true
+		_, b = tiny(context.Background(), p, proto, "m")
+		var whole map[string]any
+		if err := json.Unmarshal([]byte(b), &whole); err != nil || whole["stream"] != nil {
+			t.Errorf("%s whole: %s", proto, b)
+		}
+		p.StreamOff = false
+		p.Account = &Account{Stream: true}
+		_, b = tiny(context.Background(), p, proto, "m")
+		var accountStream map[string]any
+		if err := json.Unmarshal([]byte(b), &accountStream); err != nil || accountStream["stream"] != true || accountStream["model"] != "m" {
 			t.Errorf("%s: %s", proto, b)
+		}
+		p.Account = &Account{}
+		_, b = tiny(context.Background(), p, proto, "m")
+		var accountWhole map[string]any
+		if err := json.Unmarshal([]byte(b), &accountWhole); err != nil || accountWhole["stream"] != nil {
+			t.Errorf("%s account without stream: %s", proto, b)
 		}
 		p.Account = nil
 	}

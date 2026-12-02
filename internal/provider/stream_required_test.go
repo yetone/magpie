@@ -49,20 +49,29 @@ func sandboxHome(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 }
 
-// A model's test on a backend that only streams is asked once more
-// streamed, and is green: the editor's Test models, one model at a time.
-func TestProbeStreamsWhereTheBackendOnlyStreams(t *testing.T) {
-	for _, plain := range []bool{false, true} {
+// A key provider's model test is streamed by default, and held whole
+// when StreamOff is on even if the vendor's words would otherwise make
+// the probe retry streamed.
+func TestProbeStreamsUnlessHeldWhole(t *testing.T) {
+	for _, c := range []struct {
+		plain, streamOff, ok bool
+		on, off              int
+	}{
+		{plain: false, ok: true, on: 2},
+		{plain: true, ok: true, on: 2},
+		{plain: false, streamOff: true, off: 2},
+	} {
 		sandboxHome(t)
-		srv, asked := crsStreamOnly(t, plain)
-		p := Provider{ID: "relay", Name: "My Relay", Responses: srv.URL + "/v1", Key: "k", Models: []string{"gpt-6-sol", "gpt-6.1-sol"}}
+		srv, asked := crsStreamOnly(t, c.plain)
+		p := Provider{ID: "relay", Name: "My Relay", Responses: srv.URL + "/v1", Key: "k",
+			Models: []string{"gpt-6-sol", "gpt-6.1-sol"}, StreamOff: c.streamOff}
 		rs := p.TestModels(context.Background(), []string{"gpt-6-sol", "gpt-6.1-sol"})
 		if len(rs) == 0 {
-			t.Fatalf("plain=%v: no results", plain)
+			t.Fatalf("%+v: no results", c)
 		}
 		for _, r := range rs {
-			if !r.OK {
-				t.Errorf("plain=%v: %+v", plain, r)
+			if r.OK != c.ok {
+				t.Errorf("%+v: %+v", c, r)
 			}
 		}
 		on, off := 0, 0
@@ -73,8 +82,8 @@ func TestProbeStreamsWhereTheBackendOnlyStreams(t *testing.T) {
 				off++
 			}
 		}
-		if on != 2 || off != 2 {
-			t.Errorf("plain=%v: %d streamed, %d not: %v", plain, on, off, asked())
+		if on != c.on || off != c.off {
+			t.Errorf("%+v: %d streamed, %d not: %v", c, on, off, asked())
 		}
 	}
 }
@@ -83,7 +92,7 @@ func TestProbeStreamsWhereTheBackendOnlyStreams(t *testing.T) {
 // endpoint is found.
 func TestDetectFindsAStreamOnlyBackend(t *testing.T) {
 	sandboxHome(t)
-	srv, _ := crsStreamOnly(t, false)
+	srv, asked := crsStreamOnly(t, false)
 	p := Provider{ID: "relay", Name: "My Relay", Responses: srv.URL + "/v1", Key: "k"}
 	ds, err := p.Detect(context.Background(), srv.URL+"/v1", "gpt-6-sol")
 	if err != nil {
@@ -97,6 +106,19 @@ func TestDetectFindsAStreamOnlyBackend(t *testing.T) {
 	}
 	if !ok {
 		t.Errorf("%+v", ds)
+	}
+	responses := 0
+	for _, body := range asked() {
+		if !gjson.Get(body, "input").Exists() {
+			continue
+		}
+		responses++
+		if !gjson.Get(body, "stream").Bool() {
+			t.Errorf("Responses probe was not streamed: %s", body)
+		}
+	}
+	if responses != 1 {
+		t.Errorf("asked %d Responses probes, want one: %v", responses, asked())
 	}
 }
 
