@@ -666,7 +666,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const row = page.locator("#colorblindRow");
       await row.waitFor();
       assert.equal(await row.locator(".name").innerText(), w.label);
-      assert.deepEqual(await row.locator("#colorblindSegs .opt").allInnerTexts(), [w.off, w.on]);
+      const options = row.locator("#colorblindSegs .opt");
+      await options.nth(1).waitFor();
+      assert.deepEqual(await options.allInnerTexts(), [w.off, w.on]);
       assert.equal(await row.locator("#colorblindSegs .opt.on").innerText(), w.off, "off by default");
       const scroll0 = await page.locator("#view-settings").evaluate((v) => v.scrollTop);
       await row.locator("#colorblindSegs .opt", { hasText: w.on }).click();
