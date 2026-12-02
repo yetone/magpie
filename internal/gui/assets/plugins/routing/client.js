@@ -7320,11 +7320,19 @@ function routingPage(part) {
     return ms.map((m, i) => [m, at.get(m.provider ?? m.providerName), i]).sort(([a, x, i], [b, y, j]) => x - y || (b.released || "").localeCompare(a.released || "") || i - j).map(([m]) => m);
   };
   const groupIcons = (g) => { const shown = shownMembers(g); return [...new Map((g.memberInfo || []).filter((i) => i.icon && shown.includes(i.id)).map((i) => [i.provider || i.icon, i.icon])).values()]; };
-  // offOf: a member whose provider is switched off (groupsState's
+  // offOf: a member whose provider takes no request (groupsState's
   // providerOff), said by its provider's name and model rather than a bare
-  // id: the group skips it until the provider is on again
+  // id: the group skips it until the provider does. offShort and offWords
+  // say why (its offWhy) and what puts it back: an Antigravity CLI kept to
+  // agy's own sign-in was said as switched off while its switch in
+  // Providers was on (Kelen_Yc on X)
   const offOf = (id) => groupIndexOf().off.get(id);
-  const offWords = (i) => t("{name} is switched off: the group skips it until it is on again", { name: i.name });
+  const offShort = (i) => i.offWhy === "kept" ? t("only switching {agent}'s sign-in", { agent: i.keptTo })
+    : i.offWhy === "unready" ? t("setup isn't finished") : i.offWhy === "self" ? t("it is this same magpie") : t("switched off");
+  const offWords = (i) => i.offWhy === "kept" ? t("{name} only switches {agent}'s sign-in, so no request goes to it through magpie and the group skips it. To use it here, untick Only switch {agent}'s sign-in under its accounts in Providers", { name: i.name, agent: i.keptTo })
+    : i.offWhy === "unready" ? t("{name} isn't set up, so the group skips it: finish setting it up in Providers", { name: i.name })
+      : i.offWhy === "self" ? t("{name} is this magpie itself, so the group skips it: tick Use it anyway on it in Providers to send to it", { name: i.name })
+        : t("{name} is switched off: the group skips it until it is on again", { name: i.name });
   const memberIcon = (id) => { const s = subOf(id); return s ? stackIcon(groupIcons(s)) : icon(modelOf(id)?.icon || offOf(id)?.icon || "generic"); };
   // models of one provider that would read alike (several "DeepSeek-V4.1-Flash"
   // of a plugin's sources) are said with what tells them apart (app.js's
@@ -7337,7 +7345,7 @@ function routingPage(part) {
   };
   const modelName = (m) => { const tell = tellOf(m); return (m.name || m.id) + (tell ? " · " + tell : ""); };
   const memberName = (id) => { const s = subOf(id), m = modelOf(id), o = !m && offOf(id); return s ? s.name : m ? modelName(m) : o ? o.model : id; };
-  const memberNote = (id) => { const o = !subOf(id) && !modelOf(id) && offOf(id); return subOf(id) ? t("routing group") : [modelOf(id)?.providerName || o && `${o.name} · ${t("switched off")}`, memberAccount(id)?.name, drawerOf(id) && t("Image model"), fixedOf(id) && fixedWords(fixedOf(id))].filter(Boolean).join(" · "); };
+  const memberNote = (id) => { const o = !subOf(id) && !modelOf(id) && offOf(id); return subOf(id) ? t("routing group") : [modelOf(id)?.providerName || o && `${o.name} · ${offShort(o)}`, memberAccount(id)?.name, drawerOf(id) && t("Image model"), fixedOf(id) && fixedWords(fixedOf(id))].filter(Boolean).join(" · "); };
   // a member the group sends in its vendor's fast mode (Group.Fast)
   const fastIn = (g, id) => !!g?.fast?.includes(id) && !subOf(id);
   // the word for a member's speed where it is said in a line: Ultrafast
@@ -7359,7 +7367,7 @@ function routingPage(part) {
     const acct = memberAccount(id);
     const at = (acct ? ` · ${acct.name}` + (memberOut(g?.accounts, id) ? ` (${t("not allowed in this group")})` : "") : "") + (f ? ` · ${fixedWords(f)}` : "") + (fastIn(g, id) ? ` · ${speedIn(g, id)}` : "") + (freeIn(g, id) ? ` · ${t("free")}` : "");
     if (m) return { pv: m.providerName, mn: modelName(m), at };
-    if (i?.providerOff) return { pv: i.name, mn: i.model, at: `${at} (${t("switched off")})` };
+    if (i?.providerOff) return { pv: i.name, mn: i.model, at: `${at} (${offShort(i)})` };
     return i?.name ? { pv: i.name, mn: i.model, at } : { pv: "", mn: id, at: "" };
   }
   function memberLabel(g, id) {
@@ -9254,7 +9262,8 @@ function routingPage(part) {
     }
     const offs = manual ? [] : offIn(g);
     if (offs.length && shownMembers(g).length < g.members.length) {
-      const k = el("span", "tag idle rt-goff", t("{n} switched off", { n: offs.length }));
+      // switched off, every one; otherwise skipped, each with why on hover
+      const k = el("span", "tag idle rt-goff", t(offs.every((i) => (i.offWhy || "off") === "off") ? "{n} switched off" : "{n} skipped", { n: offs.length }));
       k.title = offs.map(offWords).join("\n");
       tags.append(k);
     }
@@ -9763,7 +9772,7 @@ function routingPage(part) {
         n.append(nm);
         const out = m && !s && memberOut(d.accounts, id);
         if (m || s) n.append(el("small", "", subOf(id) || drawerOf(id) ? memberNote(id) : [m.providerName, memberAccount(id)?.name, out && t("not allowed in this group")].filter(Boolean).join(" · ")));
-        else if (info?.providerOff) n.append(el("small", "", `${info.name} · ${t("switched off")}`));
+        else if (info?.providerOff) n.append(el("small", "", `${info.name} · ${offShort(info)}`));
         if (info?.free && !s) {
           const fr = el("small", "rt-free", t("free"));
           fr.title = t("Free first uses it before paid ones, and Cheapest first counts it as costing nothing");

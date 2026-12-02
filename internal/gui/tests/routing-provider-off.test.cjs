@@ -5,7 +5,10 @@
 // and in the editor, where its row is greyed and says why — the group skips
 // it until the provider is on again (Discord: a found group's members of
 // a provider switched off or removed stayed, to be taken out by hand).
-// One whose provider is gone still says no provider serves it. Every
+// One whose provider is gone still says no provider serves it. One whose
+// provider is on but takes no request says why, not "switched off"
+// (groupsState's offWhy): Antigravity CLI kept to agy's own sign-in
+// (Kelen_Yc on X: 明明打开且有额度), and one not set up. Every
 // language, 1100 and 420 wide; the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -14,7 +17,8 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const models = [{ id: "a/sol", name: "sol", providerName: "A Cloud", icon: "generic" }, { id: "a/luna", name: "luna", providerName: "A Cloud", icon: "openai" }];
+const models = [{ id: "a/sol", name: "sol", providerName: "A Cloud", icon: "generic" }, { id: "a/luna", name: "luna", providerName: "A Cloud", icon: "openai" }, { id: "a/neon", name: "neon", providerName: "A Cloud", icon: "generic" }];
+const AGY = "Antigravity (local agy CLI)";
 const info = [
   { id: "a/sol", ready: true, provider: "a", name: "A Cloud", model: "sol", on: 1 },
   { id: "b/sol", ready: false, providerOff: true, provider: "b", name: "B Cloud", icon: "generic", model: "sol", on: 0 },
@@ -33,6 +37,18 @@ const groups = { models, pools: [], groups: [
   // every member's provider off: nothing left to show, so they are said
   { id: "auto-terra", name: "Terra", auto: true, routing: "order", ready: false, offers: [], shared: [],
     members: ["b/terra"], memberInfo: [{ id: "b/terra", ready: false, providerOff: true, provider: "b", name: "B Cloud", icon: "anthropic", model: "terra", on: 0 }] },
+  // its provider's switch is on, but its accounts only switch agy's sign-in
+  { id: "neon", name: "Neon", routing: "order", ready: true, offers: [], shared: [],
+    members: ["a/neon", "agy-cli/neon"], memberInfo: [
+      { id: "a/neon", ready: true, provider: "a", name: "A Cloud", model: "neon", on: 1 },
+      { id: "agy-cli/neon", ready: false, providerOff: true, offWhy: "kept", keptTo: "agy", provider: "agy-cli", name: AGY, icon: "generic", model: "neon", on: 0 },
+    ] },
+  // found, with a member whose provider isn't set up: skipped, not off
+  { id: "auto-vega", name: "Vega", auto: true, routing: "order", ready: true, offers: [], shared: [],
+    members: ["a/vega", "v/vega"], memberInfo: [
+      { id: "a/vega", ready: true, provider: "a", name: "A Cloud", icon: "openai", model: "vega", on: 1 },
+      { id: "v/vega", ready: false, providerOff: true, offWhy: "unready", provider: "v", name: "V Cloud", icon: "anthropic", model: "vega", on: 0 },
+    ] },
 ] };
 
 function serve(lang) {
@@ -78,9 +94,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.notEqual(why, "", "the string");
         if (lang !== "en") assert.ok(!why.startsWith("{name} is switched off"), `${lang} has it in its own words`);
 
+        // a card says each member as its provider then its model, apart
+        // by the space between their spans (f1a4de736; #7016)
         const card = page.locator(".rt-group", { hasText: "Sol" }).first();
         await card.waitFor();
-        assert.equal(await card.locator(".mem").first().textContent(), `A Cloud · sol → B Cloud · sol (${off}) → c/sol`);
+        assert.equal(await card.locator(".mem").first().textContent(), `A Cloud sol → B Cloud sol (${off}) → c/sol`);
         // a manual group's pick says why it is skipped
         const hand = page.locator(".rt-group", { hasText: "Hand" });
         const pick = hand.locator('.rt-pick[data-member="b/sol"]');
@@ -95,7 +113,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // its logos are theirs: the switched-off one is counted in a tag
         // that says why when hovered
         const found = page.locator(".rt-group", { hasText: "Luna" }).first();
-        assert.equal(await found.locator(".mem").first().textContent(), "A Cloud · luna");
+        assert.equal(await found.locator(".mem").first().textContent(), "A Cloud luna");
         const tag = found.locator(".tag.rt-goff");
         assert.equal(await tag.textContent(), await say("{n} switched off", { n: 1 }));
         if (lang !== "en") assert.notEqual(await tag.textContent(), "1 switched off", `${lang} has it in its own words`);
@@ -103,7 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const logos = await found.locator(".rt-ghandle").innerHTML();
         assert.ok(!logos.includes("anthropic"), "no logo of the provider switched off: " + logos);
         const terra = page.locator(".rt-group", { hasText: "Terra" }).first();
-        assert.equal(await terra.locator(".mem").first().textContent(), `B Cloud · terra (${off})`);
+        assert.equal(await terra.locator(".mem").first().textContent(), `B Cloud terra (${off})`);
         assert.equal(await terra.locator(".tag.rt-goff").count(), 0);
         // its editor still has the member, greyed with why
         await found.locator("button", { hasText: await say("Edit") }).dispatchEvent("click");
@@ -111,6 +129,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await fed.locator(".fbrow", { has: page.locator(".n small", { hasText: `B Cloud · ${off}` }) }).count(), 1);
         await fed.locator("button", { hasText: await say("Cancel") }).first().dispatchEvent("click");
         await fed.waitFor({ state: "detached" });
+
+        // kept to agy's own sign-in: said as that, with how to use it, never
+        // as switched off
+        const kept = await say("only switching {agent}'s sign-in", { agent: "agy" });
+        const keptWhy = await say("{name} only switches {agent}'s sign-in, so no request goes to it through magpie and the group skips it. To use it here, untick Only switch {agent}'s sign-in under its accounts in Providers", { name: AGY, agent: "agy" });
+        if (lang !== "en") assert.ok(!keptWhy.startsWith("{name} only"), `${lang} has it in its own words`);
+        assert.ok(keptWhy.includes(await say("Only switch {agent}'s sign-in", { agent: "agy" })), "names the tick as Providers says it: " + keptWhy);
+        assert.ok(keptWhy.includes(await say("Providers")), "names Providers as its page says it: " + keptWhy);
+        const neon = page.locator(".rt-group", { hasText: "Neon" }).first();
+        assert.equal(await neon.locator(".mem").first().textContent(), `A Cloud neon → ${AGY} neon (${kept})`);
+        await neon.locator("button", { hasText: await say("Edit") }).dispatchEvent("click");
+        const ned = page.locator(".rt-gedit");
+        const krow = ned.locator(".fbrow", { has: page.locator(".n small", { hasText: `${AGY} · ${kept}` }) });
+        assert.equal(await krow.count(), 1);
+        assert.equal(await krow.getAttribute("title"), keptWhy);
+        assert.equal(await krow.evaluate((r) => r.classList.contains("off")), true);
+        assert.ok(!(await krow.textContent()).includes(off), "not said as switched off: " + await krow.textContent());
+        await ned.locator("button", { hasText: await say("Cancel") }).first().dispatchEvent("click");
+        await ned.waitFor({ state: "detached" });
+        // not set up, in a found group: counted as skipped, with why
+        const vega = page.locator(".rt-group", { hasText: "Vega" }).first();
+        assert.equal(await vega.locator(".mem").first().textContent(), "A Cloud vega");
+        const vtag = vega.locator(".tag.rt-goff");
+        assert.equal(await vtag.textContent(), await say("{n} skipped", { n: 1 }));
+        if (lang !== "en") assert.notEqual(await vtag.textContent(), "1 skipped", `${lang} has it in its own words`);
+        assert.equal(await vtag.getAttribute("title"), await say("{name} isn't set up, so the group skips it: finish setting it up in Providers", { name: "V Cloud" }));
 
         // the editor: its row muted, saying why
         // the page puts back a scroll the reader didn't make, so at 420 the

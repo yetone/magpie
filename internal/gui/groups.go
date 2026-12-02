@@ -178,6 +178,28 @@ var groupDeciding = gateway.GroupDeciding
 // groupCorrections is gateway.GroupCorrections, which a test stands in for
 var groupCorrections = gateway.GroupCorrections
 
+// offWhy is why p, which a member names, takes no request
+// (Provider.On), as the Routing page says it: "off", switched off in
+// Providers; "unready", not set up (no key or sign-in, a Vertex project
+// missing); "kept", its accounts kept to its agent's own sign-in
+// (Provider.KeptToAgent, "Only switch agy's sign-in"; agent names that
+// agent), whose switch in Providers stays on; "self", a Remote magpie that
+// is this one (Provider.SelfLeftOut). Kelen_Yc on X saw an Antigravity CLI
+// member said as switched off while its switch was on and it had allowance.
+func offWhy(p provider.Provider) (why, agent string) {
+	switch {
+	case p.Off:
+		return "off", ""
+	case !p.Ready():
+		return "unready", ""
+	case p.KeptToAgent():
+		return "kept", p.KeptAgentName()
+	case p.SelfLeftOut():
+		return "self", ""
+	}
+	return "off", ""
+}
+
 // groupMoves is gateway.GroupMoves, which a test stands in for
 var groupMoves = gateway.GroupMoves
 
@@ -190,9 +212,12 @@ type memberJSON struct {
 	Model    string `json:"model,omitempty"` // what the vendor is asked for
 	On       int    `json:"on"`              // its keys or accounts on
 	Group    bool   `json:"group,omitempty"` // a routing group in the group; Name is its
-	// ProviderOff: its provider is switched off, so the group skips it
-	// until it is on again; Provider, Name, Icon and Model are still said
-	ProviderOff bool `json:"providerOff,omitempty"`
+	// ProviderOff: its provider takes no request, so the group skips it
+	// until it does; Provider, Name, Icon and Model are still said, and
+	// OffWhy why (offWhy), KeptTo the agent when that is "kept"
+	ProviderOff bool   `json:"providerOff,omitempty"`
+	OffWhy      string `json:"offWhy,omitempty"`
+	KeptTo      string `json:"keptTo,omitempty"`
 	// Of is the model's id without the effort the member is fixed at, and
 	// Effort that effort ("provider/model:low"); "" for one without
 	Of     string `json:"of,omitempty"`
@@ -606,6 +631,7 @@ func groupsState() groupsJSON {
 			} else if pid, model, ok := strings.Cut(of, "/"); ok {
 				if p, err := provider.Find(pid); err == nil && !p.On() {
 					m.ProviderOff, m.Provider, m.Name, m.Icon, m.Model = true, p.ID, p.Name, p.Icon, model
+					m.OffWhy, m.KeptTo = offWhy(*p)
 					m.ModelTest = testWhyOf(*p, model)
 				}
 			}
