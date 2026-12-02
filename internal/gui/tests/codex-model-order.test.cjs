@@ -67,6 +67,18 @@ const W = {
   zh: { entry: "已隐藏 1 个", order: "排序", unorder: "恢复默认顺序", note: "拖动排列 Codex 列表中的顺序；新模型排在最后", handed: "拖动排列 magpie 交给 Claude Code 的模型顺序；新模型排在最后" },
 };
 
+// the order last posted and the names the list shows after a key, a drag or
+// a click: waited on, never a fixed sleep, as Default order redraws the list
+// only from its save's answer, which a loaded box can take longer for
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+async function saved(fx, names, posted, shown) {
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
+    if (same(fx.posts.at(-1), posted) && same(await names(), shown)) break;
+  }
+  assert.deepEqual(fx.posts.at(-1), posted);
+  assert.deepEqual(await names(), shown);
+}
+
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
     test(`${engine} ${lang}: Codex's models in the user's order`, async (t) => {
@@ -119,9 +131,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // Alt+↓ moves one down, saved at once, and keeps the keys
       await pop.locator(".am-or").first().focus();
       await page.keyboard.press("Alt+ArrowDown");
-      await page.waitForTimeout(150);
-      assert.deepEqual(fx.posts.at(-1), ["codex-acc/gpt-5-codex", "codex-acc/gpt-5.5", "relay/claude-opus-5.5", "relay/claude-sonnet-4-5"]);
-      assert.deepEqual(await names(), ["gpt-5-codex", "gpt-5.5", "claude-opus-5.5", "claude-sonnet-4-5"]);
+      await saved(fx, names, ["codex-acc/gpt-5-codex", "codex-acc/gpt-5.5", "relay/claude-opus-5.5", "relay/claude-sonnet-4-5"], ["gpt-5-codex", "gpt-5.5", "claude-opus-5.5", "claude-sonnet-4-5"]);
       assert.equal(await page.evaluate(() => document.activeElement?.dataset.id), "codex-acc/gpt-5.5");
       assert(!(await unorder.isDisabled()));
 
@@ -132,9 +142,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.mouse.down();
       for (let i = 1; i <= 12; i++) await page.mouse.move(last.x + 20, last.y + last.height / 2 - (last.y - top.y + 10) * i / 12);
       await page.mouse.up();
-      await page.waitForTimeout(250);
-      assert.deepEqual(fx.posts.at(-1), ["relay/claude-sonnet-4-5", "codex-acc/gpt-5-codex", "codex-acc/gpt-5.5", "relay/claude-opus-5.5"]);
-      assert.deepEqual(await names(), ["claude-sonnet-4-5", "gpt-5-codex", "gpt-5.5", "claude-opus-5.5"]);
+      await saved(fx, names, ["relay/claude-sonnet-4-5", "codex-acc/gpt-5-codex", "codex-acc/gpt-5.5", "relay/claude-opus-5.5"], ["claude-sonnet-4-5", "gpt-5-codex", "gpt-5.5", "claude-opus-5.5"]);
       assert.deepEqual(await scroll(), was, "nothing scrolls");
 
       // All shows every one again, the hidden among them, in that order
@@ -145,11 +153,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // Default order puts magpie's back
       await unorder.click();
-      await page.waitForTimeout(150);
-      assert.deepEqual(fx.posts.at(-1), []);
-      assert.deepEqual(await names(), ["gpt-5.5", "gpt-5-codex", "claude-opus-5.5", "claude-sonnet-4-5"]);
+      await saved(fx, names, [], ["gpt-5.5", "gpt-5-codex", "claude-opus-5.5", "claude-sonnet-4-5"]);
       assert(await unorder.isDisabled());
       assert.deepEqual(await scroll(), was, "nothing scrolls");
+      assert.deepEqual(fx.posts, [["codex-acc/gpt-5-codex", "codex-acc/gpt-5.5", "relay/claude-opus-5.5", "relay/claude-sonnet-4-5"], ["relay/claude-sonnet-4-5", "codex-acc/gpt-5-codex", "codex-acc/gpt-5.5", "relay/claude-opus-5.5"], []], "one save each");
       assert.deepEqual(errors, []);
     });
   }
@@ -198,14 +205,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await pop.locator(".am-foot").innerText().then((s) => s.includes(w.handed)), true);
       await pop.locator(".am-or").first().focus();
       await page.keyboard.press("Alt+ArrowDown");
-      await page.waitForTimeout(150);
-      assert.deepEqual(fx.posts.at(-1), ["relay/claude-sonnet-4-5", "relay/claude-opus-5.5", "codex-acc/gpt-5.5", "codex-acc/gpt-5-codex"]);
-      assert.deepEqual(await names(), ["claude-sonnet-4-5", "claude-opus-5.5", "gpt-5.5", "gpt-5-codex"]);
+      await saved(fx, names, ["relay/claude-sonnet-4-5", "relay/claude-opus-5.5", "codex-acc/gpt-5.5", "codex-acc/gpt-5-codex"], ["claude-sonnet-4-5", "claude-opus-5.5", "gpt-5.5", "gpt-5-codex"]);
       const unorder = pop.locator(".am-foot .am-reset", { hasText: w.unorder });
       await unorder.click();
-      await page.waitForTimeout(150);
-      assert.deepEqual(fx.posts.at(-1), []);
+      await saved(fx, names, [], ["claude-opus-5.5", "claude-sonnet-4-5", "gpt-5.5", "gpt-5-codex"]);
       assert.deepEqual(await scroll(), was, "nothing scrolls");
+      assert.deepEqual(fx.posts, [["relay/claude-sonnet-4-5", "relay/claude-opus-5.5", "codex-acc/gpt-5.5", "codex-acc/gpt-5-codex"], []], "one save each");
       assert.deepEqual(errors, []);
     });
   }
