@@ -116,8 +116,10 @@
 .cc-list h1 span { margin-left: 8px; color: var(--ink3); font: 500 15px ui-monospace, "SF Mono", Menlo, monospace; vertical-align: 3px; }
 .cc-sub { margin: 8px 0 20px; color: var(--ink2); font-size: 14px; }
 .cc-sub strong { color: var(--ink); font-weight: 600; }
-.cc-list ul { margin: 0; padding: 0; list-style: none; }
-.cc-list li { display: grid; grid-template-columns: auto 1fr; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.5; color: var(--ink); }
+/* every line's version in one column, as wide as the widest, so the
+   words start at one place down the list (elonnzhang on Discord) */
+.cc-list ul { display: grid; grid-template-columns: auto 1fr; margin: 0; padding: 0; list-style: none; }
+.cc-list li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.5; color: var(--ink); }
 .cc-list li:first-child { border-top: 0; }
 .cc-list li code { margin-right: 12px; color: var(--ink3); font-size: 12.5px; }
 .cc-list li a { text-decoration: none; }
