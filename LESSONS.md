@@ -1083,6 +1083,13 @@ cause:
   qq01-hub alone had about 80 fix branches. The same day 4eb7a2940
   landed #8360's, a GUI test red 20 of 20 on main for three days.
   The tick that sees a patch on a red issue reviews it.
+  - Also 12-02: #4388 (model-chip-steady, 20 of 20 red, deterministic)
+    was red for five weeks under four "also red here" and "Not taking
+    it" comments. Its cause was 9b538a3f3 (10-29), whose body said "the
+    whole GUI suite is still running; any red in it gets an issue" and
+    nothing followed. The fix was a test line (e256ef22b). A red that
+    is the same every run is a bug the first commenter takes, and a body
+    that says a run is still going names where its result will be.
   - The same day's macOS CI red at 0d78451cb (share 1 at its 45-minute
     cap, no line printed) was first put down to #5267 by the review. It
     was go test reading internal/library's 2.7 GB test log
