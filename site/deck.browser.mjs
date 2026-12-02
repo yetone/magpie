@@ -330,10 +330,21 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       const still = () => page.waitForFunction(() => window.__deck.state.hand < 2e-4, null, { timeout: 30000, polling: 100 });
       await settle(page, most);
       await still();
-      // a drag across the card turns it 0.0105 rad a pixel; held there
+      // a drag across the card turns it 0.0105 rad a pixel; held there.
+      // Until the page has taken the moves the card is still where it was,
+      // and still too, so it is waited for to have turned (most of the
+      // 1.26 rad) before it is waited for to stop: WebKit under load gave
+      // it a shot face on
+      const turn = () => { const d = window.__deck; return d.Q[d.state.held].toArray(); };
+      const q0 = await page.evaluate(turn);
       await page.mouse.move(960, 480);
       await page.mouse.down();
       for (let k = 1; k <= 10; k++) await page.mouse.move(960 + k * 12, 480);
+      await page.waitForFunction((q0) => {
+        const d = window.__deck, q = d.Q[d.state.held];
+        const dot = Math.abs(q.x * q0[0] + q.y * q0[1] + q.z * q0[2] + q.w * q0[3]);
+        return 2 * Math.acos(Math.min(1, dot)) > 1;
+      }, q0, { timeout: 30000, polling: 100 });
       await settle(page, most);
       await still();
       const shot = async (path) => (await page.screenshot(path ? { path } : {})).toString("base64");
