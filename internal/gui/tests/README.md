@@ -1,5 +1,11 @@
 # Dropdown browser regression
 
+`provider-model-context.test.cjs` checks the provider editor's exact context
+counts in model tooltips, including 128K, 200K, 256K, 300K, 960K and 1M,
+in all five languages at 1100px and 420px on Chromium and WebKit (#6635).
+`model-context-tooltip.test.cjs` runs the production model-list insertion
+without a browser, including unknown windows and existing tooltip text.
+
 `plugin-page-disclosure.test.cjs` checks a page's same-line disclosure of
 hooks and local services alongside API reads, before enabling and after
 the real switch request, in all five languages at 980px and 420px on

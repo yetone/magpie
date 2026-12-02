@@ -13,6 +13,12 @@ Plugin ownership of the deprecated built-in subscriptions is in
 [Provider and plugin ownership](provider-plugins.md). How the gateway orders
 keys and accounts per request is in [Gateway routing and fallback](gateway-routing.md).
 
+Every model in the provider editor with a known context window includes
+its exact token count in the model button's tooltip (`modelOrder` in
+[`modelorder.js`](../../internal/gui/assets/modelorder.js), #6635). The tooltip also keeps
+the model id, default alias and routing hints. Million-token windows keep
+their compact badge, while smaller windows expose their count on hover.
+
 A custom balance field's part ending in `@` reads a date rather than an
 amount (`Reset: quota.resetsAt@`, #6420): Unix seconds or milliseconds,
 including numeric strings, RFC 3339, or a local date/time. `readBalanceTime`

@@ -94,6 +94,8 @@ window.modelOrder = function (models, chips) {
   return {
     list,
     put(c, m) {
+      // The compact badge marks large windows; every known window has a tip
+      if (m.context > 0) c.title = [c.title, t("holds {n} tokens", { n: m.context.toLocaleString(intlLang()) })].filter(Boolean).join("\n");
       const k = makerOf(m);
       if (many && k !== last) chips.append(el("div", "mmaker", k ? t(MAKERS[k]) : t("Other")));
       last = k;
