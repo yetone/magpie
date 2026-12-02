@@ -54,7 +54,8 @@ function serve(lang, posted, st) {
   };
 }
 
-async function open(engine, lang, width, tab, posted, st, t, touch = false) {
+// platform: navigator.platform as a Mac's or Windows' page reads it
+async function open(engine, lang, width, tab, posted, st, t, touch = false, platform = "") {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   t.after(() => browser.close());
   const page = await (await browser.newContext({ viewport: { width, height: 1000 }, hasTouch: touch })).newPage();
@@ -63,6 +64,7 @@ async function open(engine, lang, width, tab, posted, st, t, touch = false) {
   const errors = [];
   page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
   await page.route("**/*", serve(lang, posted, st));
+  if (platform) await page.addInitScript((p) => Object.defineProperty(Navigator.prototype, "platform", { get: () => p }), platform);
   await watchSettingsReads(page);
   await page.goto("http://magpie.test/?view=settings&tab=" + tab);
   await settingsDrawn(page); // rows found are the ones that stay (#1659)
@@ -295,6 +297,100 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
     }
   }
+
+  // Some controls are drawn only on a Mac or on Windows: the menu bar
+  // card's Claude logo and Windows' tray icon number (traywindows.js). A
+  // redraw draws every visible control anew at once, as the sweep above
+  // needs, there too: drawn a moment later, the old one stayed under a
+  // press. Each tab with its own controls, English, 900px.
+  for (const platform of ["Win32", "MacIntel"]) test(`${engine} ${platform}: a redraw draws every Settings control anew at once`, async (t) => {
+    const st = { trayUsages: ["codex|a@example.test", "claude|c@example.test"], lan: true, lanURLs: ["http://192.168.1.2:3999"] };
+    const { page, errors } = await open(engine, "en", 900, "general", [], st, t, false, platform);
+    // the rows drawn by the modules the first draw imports, so a redraw
+    // is the one that may draw them late
+    await page.waitForFunction(() => typeof window.trayWindowsRow === "function" && window.currencyPrefs);
+    const left = [], seen = [];
+    for (const tab of ["general", "usage", "network", "models", "privacy", "otel", "sync", "about"]) {
+      await page.evaluate((tab) => document.querySelector("#setTab-" + tab).click(), tab);
+      await page.locator(`#setPage-${tab}`).waitFor();
+      await settle(page);
+      const r = await page.evaluate((tab) => {
+        const boxes = [...document.querySelectorAll(`#setPage-${tab} .segs`)].filter((x) => x.checkVisibility());
+        const name = (x) => x.parentElement.closest("[id]").id;
+        const names = boxes.map(name);
+        renderSettings();
+        return [names, boxes.filter((x) => x.isConnected).map(name)];
+      }, tab);
+      seen.push(...r[0]);
+      left.push(...r[1]);
+    }
+    // the platform's own, so this tested what it is for
+    assert(seen.includes(platform === "Win32" ? "trayNumberSegs" : "trayClaudeSegs"), `not drawn: ${seen.join(", ")}`);
+    assert.deepEqual(left, [], "controls the redraw left in place");
+    assert.deepEqual(errors, []);
+  });
+
+  // About is drawn anew on every redraw. A part of it drawn a moment later
+  // (Download source's line, by updatesource.js) left the page shorter for
+  // a frame: a reader at its foot was moved up, the press let go off its
+  // option, and nothing was clicked (#8061). Pressed there through a
+  // redraw, the option is clicked once and the page doesn't move.
+  test(`${engine}: an About option pressed at the page's foot through a redraw clicks its new self once, the page held still`, async (t) => {
+    const posted = [];
+    const { page, errors } = await open(engine, "en", 900, "about", posted, {}, t);
+    await page.locator("#about .update-restart-row .segs .opt").first().waitFor();
+    await settle(page);
+    // the window sized from the page, so About runs some 50px past it
+    // whatever the fonts make its height
+    const [sh, ch] = await page.evaluate(() => { const v = document.getElementById("view-settings"); return [v.scrollHeight, v.clientHeight]; });
+    await page.setViewportSize({ width: 900, height: page.viewportSize().height - ch + sh - 50 });
+    await settle(page);
+    // to its foot by the reader's wheel
+    for (let i = 0; i < 20; i++) {
+      await page.mouse.move(450, 300);
+      const was = await page.evaluate(() => document.getElementById("view-settings").scrollTop);
+      await page.mouse.wheel(0, 300);
+      await landed(page, was);
+      if (await page.evaluate((was) => document.getElementById("view-settings").scrollTop === was, was)) break;
+    }
+    const atFoot = () => page.evaluate(() => { const v = document.getElementById("view-settings"); return [v.scrollTop, v.scrollHeight - v.clientHeight]; });
+    let foot = await atFoot();
+    assert(foot[0] > 0 && foot[0] >= foot[1] - 1, `not at About's foot: ${foot}`);
+    // Restart automatically's other option, as the sweep presses it
+    const opts = page.locator("#about .update-restart-row .segs > .opt");
+    const i = (await opts.evaluateAll((os) => os.findIndex((o) => o.classList.contains("on"))) + 1) % await opts.count();
+    await page.mouse.move(...mid(await reveal(page, opts.nth(i))));
+    foot = await atFoot();
+    assert(foot[0] >= foot[1] - 1, `brought into sight, no longer at the foot: ${foot}`);
+    await page.evaluate(() => {
+      const v = document.getElementById("view-settings");
+      window.moved = [];
+      v.addEventListener("scroll", () => moved.push(v.scrollTop));
+      window.optClicks = [];
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest?.(".segs > .opt");
+        if (!b) return;
+        e.stopPropagation();
+        optClicks.push({ restart: !!b.closest(".update-restart-row"), i: [...b.parentElement.children].filter((x) => x.matches(".opt")).indexOf(b), live: b.isConnected });
+      }, true);
+    });
+    await page.mouse.down();
+    // the page's height before, and at the redraw's first layout, once the
+    // work it queued at once is done: a frame may be drawn from then on
+    const [swapped, before, first] = await page.evaluate(() => new Promise((ok) => {
+      const v = document.getElementById("view-settings"), was = document.querySelector("#about .update-restart-row .segs"), h = v.scrollHeight;
+      renderSettings();
+      queueMicrotask(() => ok([!was.isConnected, h, v.scrollHeight]));
+    }));
+    assert(swapped, "the redraw left the pressed control in place, so this tested nothing");
+    assert.equal(first, before, "About drawn again was shorter at first");
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => moved), [], "the redraw moved the page under the pointer");
+    assert.deepEqual(await page.evaluate(() => optClicks), [{ restart: true, i, live: true }]);
+    assert.deepEqual(posted, [], "a stopped click saved something");
+    assert.deepEqual(errors, []);
+  });
 
   // The same, for a list of rows drawn again by what was saved (Library's
   // way each agent gets its skills): a row gone or come in above the one
