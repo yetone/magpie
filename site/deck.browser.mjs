@@ -474,6 +474,69 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     }
     await ctx.close();
   }
+  // a pile is layers: two cards lying one on the other never share a
+  // depth, or their sides fight, and a black gold card in the pile shows
+  // the gold of the ones over and under it. Both books, wide and narrow,
+  // after turning a few pages, and a shot of a black gold card on top
+  for (const width of [1280, 390]) {
+    const name = `${ename}-${width}-pile-layers`;
+    runs++;
+    const ctx = await browser.newContext({ viewport: { width, height: width > 600 ? 820 : 844 }, deviceScaleFactor: 2 });
+    await fakePictures(ctx);
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${base}/cards?lang=en`, { waitUntil: "load" });
+      await page.waitForFunction(() => window.__deck && window.__deck.big.size > 0, null, { timeout: 15000 });
+      const i = await page.evaluate(() => { const d = window.__deck, t = (k) => window.magpieCard.tierOf(d.cards[k]); for (let k = 8; k < d.cards.length - 1; k++) if (t(k) === "black" && t(k + 1) !== "black") return k; return -1; });
+      assert.ok(i >= 0, "no black gold card over another in the deck");
+      await page.evaluate((i) => window.__deck.find(i), i);
+      await settle(page);
+      // every card in sight lies in its place, at its size: one still
+      // sliding in is a few mm off for a moment
+      await page.waitForFunction(() => { const d = window.__deck; if (!d.pin) return true; for (let k = 0; k < d.cards.length; k++) if (d.S[k] > 0.5 && (!d.pin[k] || d.S[k] < 0.995)) return false; return true; }, null, { timeout: 30000, polling: 100 });
+      if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
+      const bad = await page.evaluate((i) => {
+        const d = window.__deck, T = d.T ?? 0.011, th = (k) => (d.TH ? d.TH[k] : 1);
+        const n = (k) => { const q = d.Q[k], x = q.x, y = q.y, z = q.z, w = q.w; return [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]; };
+        const on = [];
+        for (let k = 0; k < d.cards.length; k++) if (d.S[k] > 0.5) on.push(k);
+        const out = [];
+        for (const a of on) for (const b of on) {
+          if (b <= a) continue;
+          const na = n(a), nb = n(b);
+          if (Math.abs(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) < 0.999) continue;
+          const v = [d.P[b].x - d.P[a].x, d.P[b].y - d.P[a].y, d.P[b].z - d.P[a].z];
+          const along = v[0] * na[0] + v[1] * na[1] + v[2] * na[2];
+          const flat = Math.hypot(v[0] - along * na[0], v[1] - along * na[1], v[2] - along * na[2]);
+          if (flat > d.CH * 0.9 * Math.min(d.S[a], d.S[b])) continue;
+          const need = ((th(a) * d.S[a] + th(b) * d.S[b]) / 2) * T;
+          if (Math.abs(along) < need - 1e-5) out.push([a, b, +Math.abs(along).toFixed(5), +need.toFixed(5)]);
+        }
+        // the three under the top one stay inside its outline
+        const inv = (q, v) => { const x = -q.x, y = -q.y, z = -q.z, w = q.w, tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]); return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx]; };
+        const rot = (q, v) => inv({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, v);
+        let peek = 0;
+        for (let k = i + 1; k <= i + 3 && k < d.cards.length; k++)
+          for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+            const c = rot(d.Q[k], [(cx * d.CW * d.S[k]) / 2, (cy * d.CH * d.S[k]) / 2, 0]);
+            const l = inv(d.Q[i], [d.P[k].x + c[0] - d.P[i].x, d.P[k].y + c[1] - d.P[i].y, d.P[k].z + c[2] - d.P[i].z]);
+            peek = Math.max(peek, Math.abs(l[0]) - (d.CW * d.S[i]) / 2, Math.abs(l[1]) - (d.CH * d.S[i]) / 2);
+          }
+        return { n: on.length, out, top: d.TH ? d.TH[i] : 1, peek };
+      }, i);
+      assert.ok(bad.n > 20, `the piles aren't drawn: ${bad.n} cards`);
+      assert.equal(bad.out.length, 0, `cards lying one on another share a depth: ${bad.out.length} pairs, e.g. ${JSON.stringify(bad.out.slice(0, 3))}`);
+      // the black gold card on top shows a side of its own, not a hair
+      assert.ok(bad.top > 0.99, `the card on top is ${bad.top.toFixed(2)} of a card thick`);
+      // nor does the face of one under it show out from under its side
+      assert.ok(bad.peek < 1e-4, `a card under the one on top shows ${(bad.peek * 100).toFixed(2)}% of a card past its edge`);
+      console.log(`ok ${name} (${bad.n} cards in sight, under it ${(bad.peek * 100).toFixed(3)}% out)`);
+    } catch (e) {
+      fails++;
+      console.log(`FAIL ${name}: ${e.message}`);
+    }
+    await ctx.close();
+  }
   await browser.close();
 }
 

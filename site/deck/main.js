@@ -315,6 +315,10 @@ function start(cards, renderer, canvas, MC, bird) {
   const P = cards.map(() => new THREE.Vector3(0, -3, -2)), V = cards.map(() => new THREE.Vector3());
   const Q = cards.map(() => new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)));
   const S = new Float32Array(N).fill(1), SH = new Float32Array(N).fill(0);
+  // how thick, of T: a card in a pile is as thick as its place in it, so
+  // its side never shares the depth of the ones over and under it (the
+  // sides would fight, and a black gold card's would show their gold)
+  const TH = new Float32Array(N).fill(1);
   const due = new Float32Array(N); // when a card starts toward a new layout
   const pin = new Uint8Array(N); // 1: in its place, moving with its layout
   const H = new Float32Array(N); // under the pointer: 0 to 1
@@ -332,7 +336,7 @@ function start(cards, renderer, canvas, MC, bird) {
 
   const state = { mode: "book", f: 0, ft: 0, fv: 0, held: -1, hover: -1, t: 0, narrow: false, aspect: 1, solo: false, hand: 0 };
   const tmpE = new THREE.Euler(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpM = new THREE.Matrix4();
-  const out = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: 1, sh: 1 };
+  const out = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: 1, sh: 1, th: 1 };
   const qe = (x, y, z) => out.q.setFromEuler(tmpE.set(x, y, z));
   const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
 
@@ -350,10 +354,20 @@ function start(cards, renderer, canvas, MC, bird) {
         const n = state.narrow, g = n ? 0.36 : 0.58, K = 36, lay = 0.0042;
         const u = clamp(state.f - i, 0, 1); // 0: still to read, 1: turned over
         const dd = u >= 1 ? state.f - 1 - i : i - state.f;
-        const y = (K - clamp(dd, 0, K)) * lay;
-        const a = u * Math.PI, sway = (1 - Math.sin(a)) * Math.min(clamp(dd, 0, 8), 8) / 8;
+        // the one on top, the page being read, is a whole card thick and
+        // rests on the pile: its own side is what shows under its face
+        const top = 1 - clamp(dd, 0, 1);
+        const y = (K - clamp(dd, 0, K)) * lay + ((T - lay) / 2) * top;
+        // the few right under the top one lie square with it: one turned a
+        // little shows its face's colour out from under the top one's side,
+        // which then reads as that side's
+        const a = u * Math.PI, sway = (1 - Math.sin(a)) * clamp(dd - 3, 0, 9) / 9;
         const flat = tmpQ.setFromEuler(tmpE.set(-Math.PI / 2, 0, jit[i][2] * 0.035 * sway));
-        const lift = Math.max(y, K * lay * Math.min(1, u * 8, (1 - u) * 8)) + g * Math.sin(a);
+        const up = Math.min(1, u * 8, (1 - u) * 8);
+        const lift = Math.max(y, K * lay * up) + g * Math.sin(a);
+        // under the top one it is one layer thick; it takes its own
+        // thickness as it comes to the top or lifts to turn
+        out.th = mix(mix(lay / T, 1, top), 1, clamp(up, 0, 1));
         if (n) {
           // a flip pad: from the pile near you over to the one beyond, half
           // turning in its own plane on the way so its back reads the right
@@ -370,8 +384,10 @@ function start(cards, renderer, canvas, MC, bird) {
           out.p.set(g * Math.cos(a) + jit[i][0] * 0.008 * sway, lift, jit[i][1] * 0.008 * sway);
           out.q.setFromAxisAngle(Z, a).multiply(flat);
         }
-        // a pile shows its top few dozen; those under them stay put
-        out.s = dd > K + 4 ? 0.0001 : 1;
+        // a pile shows its top few dozen. One past them goes out of sight
+        // about its middle as it goes under: lying where the last one lies,
+        // at full size their sides would share a depth
+        out.s = clamp(K + 1 - dd, 0.0001, 1);
         out.sh = dd > 12 ? 0.5 : 1;
       },
       // which comes in first: a pile is laid from the bottom up (a card
@@ -801,6 +817,7 @@ function start(cards, renderer, canvas, MC, bird) {
     const sk = still ? 900 : 140, sd = 2 * Math.sqrt(sk), hk = 1 - Math.exp(-dt * 14);
     for (let i = 0; i < N; i++) {
       H[i] = mix(H[i], i === state.hover && state.held < 0 ? 1 : 0, hk);
+      out.th = 1;
       if (i === state.held) heldAt();
       else {
         lay.at(i);
@@ -872,6 +889,7 @@ function start(cards, renderer, canvas, MC, bird) {
       }
       TP[i].copy(out.p); TQ[i].copy(out.q); tok[i] = i === state.held ? 0 : 1;
       SH[i] = mix(SH[i], out.sh, 1 - Math.exp(-dt * 8));
+      TH[i] = still || pin[i] ? out.th : mix(TH[i], out.th, 1 - Math.exp(-dt * 10));
       if (S[i] > 0.05 || out.s > 0.05) mv = Math.max(mv, state.t < due[i] ? 1 : P[i].distanceTo(out.p) / Math.max(out.s, 0.1));
       // the card in the hand's own way still to go, its turn too
       if (i === state.held) hm = Math.max(P[i].distanceTo(out.p), Q[i].angleTo(out.q));
@@ -888,7 +906,7 @@ function start(cards, renderer, canvas, MC, bird) {
       if (stall[i] > 0.8) gone[i] = 1;
     }
     for (let i = 0; i < N; i++) {
-      tmpM.compose(P[i], Q[i], tmpV.setScalar(S[i]));
+      tmpM.compose(P[i], Q[i], tmpV.set(S[i], S[i], S[i] * TH[i]));
       if (i === lifted) {
         one.setMatrixAt(0, tmpM);
         geo1.attributes.aCell.setXYZW(0, aCell.getX(i), aCell.getY(i), aCell.getZ(i), aCell.getW(i));
@@ -934,7 +952,7 @@ function start(cards, renderer, canvas, MC, bird) {
       if (!m) continue;
       if (m.material[0].map !== got.tex[0]) { m.material[0].map = got.tex[0]; m.material[1].map = got.tex[1]; }
       m.userData.i = i;
-      m.matrix.compose(P[i], Q[i], tmpV.setScalar(S[i]));
+      m.matrix.compose(P[i], Q[i], tmpV.set(S[i], S[i], S[i] * TH[i]));
       m.matrixWorldNeedsUpdate = true;
       if (got.mask.length) {
         inv.copy(m.matrix).invert();
@@ -987,7 +1005,7 @@ function start(cards, renderer, canvas, MC, bird) {
   for (let i = 0; i < N; i++) { P[i].set(jit[i][0] * 0.02, -1.4 - Math.min(i, 200) * 0.002, 0.6); due[i] = still ? 0 : 0.25 + Math.min(i, 40) * 0.012; }
   requestAnimationFrame((t) => { last = t; frame(t); });
   const filled = () => done.every(Boolean);
-  return { setMode, find, take, drop, flip: () => { hand.ft = hand.ft ? 0 : 1; }, cards, state, filled, big, pool, P, Q, S, CW, CH, lifted: () => lifted };
+  return { setMode, find, take, drop, flip: () => { hand.ft = hand.ft ? 0 : 1; }, cards, state, filled, big, pool, P, Q, S, TH, T, pin, CW, CH, lifted: () => lifted };
 }
 
 function wire(deck) {
