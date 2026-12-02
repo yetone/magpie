@@ -217,11 +217,15 @@ func Held[T any](key string, build func() T) T { return heldOf(key, build) }
 
 // heldCall is a build in flight, for the callers that miss it together.
 type heldCall struct {
-	done chan struct{}
+	// building ends with the build. heldFlight is the whole process's, so
+	// its waiters can be outside a test's synctest bubble the build is in,
+	// or in one it isn't: they wait through inFlight, not on a channel the
+	// builder made (#8086).
+	building *inFlight
 	// v is what it built, and fresh says nothing was written meanwhile
 	// (Changed, a plugin's change, filememo.Forget, another environment):
 	// what a caller waiting on it would have built itself. Both are set
-	// before done is closed.
+	// before building is unlocked.
 	v     any
 	fresh bool
 }
@@ -279,7 +283,7 @@ func heldOf[T any](key string, build func() T) T {
 			return build()
 		}
 	}
-	c := &heldCall{done: make(chan struct{})}
+	c := &heldCall{building: newInFlight()}
 	heldFlight[key] = c
 	gen, fgen, env := held.gen, filememo.Gen(), held.env
 	held.Unlock()
@@ -291,7 +295,7 @@ func heldOf[T any](key string, build func() T) T {
 			delete(heldFlight, key)
 		}
 		held.Unlock()
-		close(c.done)
+		c.building.end()
 	}()
 	v := build()
 	held.Lock()
@@ -311,12 +315,16 @@ func heldOf[T any](key string, build func() T) T {
 }
 
 // wait waits for the build to end, for d at most, and says whether it
-// ended.
+// ended. A waiter in a synctest bubble waits on a lock (inFlight), which is
+// never durably blocked: the bubble's clock stands still until the build
+// ends, so d never runs out there, and synctest.Wait blocks until then.
 func (c *heldCall) wait(d time.Duration) bool {
+	ended, stop := c.building.ended()
+	defer stop()
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
-	case <-c.done:
+	case <-ended:
 		return true
 	case <-t.C:
 		return false
