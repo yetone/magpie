@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { api as shareAPI, page } from "./shares.js";
-import { api, ShareLive, mint, claimsOf, TOKEN_TTL, placeOf } from "./live.js";
+import { api, ShareLive, mint, claimsOf, TOKEN_TTL, placeOf, MAIL_TTL, MAIL_TRIES } from "./live.js";
 import { LEVEL } from "./livedb.js";
 import { bucket } from "./r2stub.mjs";
 import { d1 } from "./d1stub.mjs";
@@ -97,8 +97,19 @@ function namespace() {
   };
 }
 
+// the send_email binding: what it was given to send
+function mailer() {
+  const m = { sent: [], fail: null };
+  m.send = async (msg) => {
+    if (m.fail) throw m.fail;
+    m.sent.push(msg);
+    return { messageId: "m" + m.sent.length };
+  };
+  return m;
+}
+
 function setup() {
-  const env = { SHARES_DB: d1(), SHARES: bucket(), LIVE: namespace(), LIVE_KEY: "test-live-key-0123456789", SHARE_ADMIN: "admin-secret-token" };
+  const env = { SHARES_DB: d1(), SHARES: bucket(), LIVE: namespace(), LIVE_KEY: "test-live-key-0123456789", SHARE_ADMIN: "admin-secret-token", EMAIL: mailer() };
   const waits = [];
   const ctx = { waitUntil: (p) => waits.push(p) };
   return { env, ctx, settle: () => Promise.all(waits.splice(0)) };
@@ -157,10 +168,157 @@ test("live: a visitor signs in by name alone, and can rename", async () => {
   assert.equal((await call(s, "/api/visitors", { json: { name: " ​ " } })).status, 400);
   assert.equal((await call(s, "/api/visitors", { json: { name: "x".repeat(100) } })).status, 201);
   const me = await call(s, "/api/visitors/me", { method: "GET", token: v.key });
-  assert.deepEqual(await me.json(), { id: v.id, name: "Ann Lee" });
+  assert.deepEqual(await me.json(), { id: v.id, name: "Ann Lee", guest: true });
   const ren = await call(s, "/api/visitors/me", { method: "PATCH", token: v.key, json: { name: "Ann" } });
-  assert.deepEqual(await ren.json(), { id: v.id, name: "Ann" });
+  assert.deepEqual(await ren.json(), { id: v.id, name: "Ann", guest: true });
   assert.equal((await call(s, "/api/visitors/me", { method: "GET", token: "not-a-key" })).status, 401);
+});
+
+// email sign-in: ask for a code, and the code the mail carried
+async function ask(s, email, opts = {}) {
+  const r = await call(s, "/api/visitors/email", { json: { email, lang: opts.lang }, ip: opts.ip });
+  if (opts.status) {
+    assert.equal(r.status, opts.status, await r.clone().text());
+    return null;
+  }
+  assert.equal(r.status, 200, await r.clone().text());
+  const { challenge } = await r.json();
+  const mail = s.env.EMAIL.sent.at(-1);
+  return { challenge, code: mail.text.match(/\b([0-9]{6})\b/)[1], mail };
+}
+const verify = (s, body, opts = {}) => call(s, "/api/visitors/email/verify", { json: body, ip: opts.ip });
+async function signIn(s, email, body = {}) {
+  const c = await ask(s, email);
+  const r = await verify(s, { challenge: c.challenge, code: c.code, ...body });
+  assert.equal(r.status, 201, await r.clone().text());
+  return r.json();
+}
+// everything the site's database holds, as text
+const dump = (s) =>
+  JSON.stringify(
+    s.env.SHARES_DB.raw
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map(({ name }) => s.env.SHARES_DB.raw.prepare(`SELECT * FROM "${name}"`).all()),
+  );
+
+test("live: a visitor signs in by an emailed code, as one account on every device", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const c = await ask(s, "  Ann.Lee@Example.COM ", { lang: "ja-JP" });
+  assert.equal(c.mail.to, "ann.lee@example.com");
+  assert.deepEqual(c.mail.from, { email: "noreply@usemagpie.ai", name: "magpie" });
+  assert.match(c.mail.subject, /サインインコード：[0-9]{6}$/);
+  assert.match(c.mail.html, new RegExp(c.code));
+  // neither the address nor the code is kept, only their hashes
+  for (const x of ["example.com", "ann.lee", c.code, c.challenge]) assert.equal(dump(s).toLowerCase().includes(x), false, x);
+  // a new account needs a name, and asking without one spends no try
+  assert.equal((await verify(s, { challenge: c.challenge, code: c.code })).status, 400);
+  const r = await verify(s, { challenge: c.challenge, code: " " + c.code + " ", name: "Ann" });
+  assert.equal(r.status, 201, await r.clone().text());
+  const a = await r.json();
+  assert.match(a.id, /^[a-z2-7]{16}$/);
+  assert.equal(a.name, "Ann");
+  assert.equal(a.guest, false);
+  // good once
+  assert.equal((await verify(s, { challenge: c.challenge, code: c.code, name: "Ann" })).status, 400);
+  // the session: not a guest, and nothing of the address
+  const vs = await session(s, sh.id, { visitor: a.key });
+  assert.deepEqual(vs.viewer, { id: a.id, name: "Ann", level: "interact", guest: false, owner: false });
+  assert.equal(vs.mail, true);
+  assert.equal((await claimsOf(s.env, vs.token, sh.id)).g, false);
+  assert.equal(JSON.stringify(vs).toLowerCase().includes("example"), false);
+  const prof = await (await call(s, `/api/shares/${sh.id}/rt/profiles`, { json: { t: vs.token, ids: [a.id] } })).json();
+  assert.deepEqual(prof.profiles[a.id], { id: a.id, name: "Ann", guest: false });
+  // another device: the same account, by its own key; the name it typed
+  // doesn't rename it
+  const b = await signIn(s, "ann.lee@example.com", { name: "Someone" });
+  assert.equal(b.id, a.id);
+  assert.equal(b.name, "Ann");
+  assert.notEqual(b.key, a.key);
+  for (const k of [a.key, b.key]) assert.deepEqual(await (await call(s, "/api/visitors/me", { method: "GET", token: k })).json(), { id: a.id, name: "Ann", guest: false });
+  // renamed on one device, named so on the other
+  await call(s, "/api/visitors/me", { method: "PATCH", token: b.key, json: { name: "Ann L" } });
+  assert.equal((await session(s, sh.id, { visitor: a.key })).viewer.name, "Ann L");
+  // signing one device out ends its key, not the account
+  assert.equal((await call(s, "/api/visitors/me", { method: "DELETE", token: b.key })).status, 204);
+  assert.equal((await call(s, "/api/visitors/me", { method: "GET", token: b.key })).status, 401);
+  assert.equal((await session(s, sh.id, { visitor: b.key })).viewer.level, "view");
+  assert.equal((await session(s, sh.id, { visitor: a.key })).viewer.id, a.id);
+  assert.equal((await signIn(s, "ann.lee@example.com")).id, a.id);
+});
+
+test("live: a guest who signs in by email keeps their id, and the data they wrote", async () => {
+  const s = setup();
+  const sh = await share(s);
+  const bo = await visitor(s, "Bo");
+  const gs = await session(s, sh.id, { visitor: bo.key });
+  assert.equal(gs.viewer.guest, true);
+  assert.equal((await db(s, sh.id, gs.token, { op: "set", path: "votes/" + bo.id, data: { pick: "b" } })).status, 200);
+  const got = await signIn(s, "bo@example.org", { visitor: bo.key, name: "ignored" });
+  assert.equal(got.id, bo.id);
+  assert.equal(got.name, "Bo");
+  // the old key and the new are both Bo, signed in
+  for (const k of [bo.key, got.key]) assert.deepEqual((await session(s, sh.id, { visitor: k })).viewer, { id: bo.id, name: "Bo", level: "interact", guest: false, owner: false });
+  // what they wrote as a guest is theirs to change, on the new key
+  const ns = await session(s, sh.id, { visitor: got.key });
+  assert.deepEqual((await (await db(s, sh.id, ns.token, { op: "get", path: "votes/" + bo.id })).json()).doc.data, { pick: "b" });
+  const w = await db(s, sh.id, ns.token, { op: "set", path: "votes/" + bo.id, data: { pick: "c" } });
+  assert.equal(w.status, 200, await w.clone().text());
+  // a guest signing in to an address with an account is that account;
+  // the guest stays as they were
+  const cy = await visitor(s, "Cy");
+  assert.equal((await signIn(s, "bo@example.org", { visitor: cy.key })).id, bo.id);
+  assert.deepEqual((await session(s, sh.id, { visitor: cy.key })).viewer, { id: cy.id, name: "Cy", level: "interact", guest: true, owner: false });
+  // a signed-in account is never carried to another address
+  const other = await signIn(s, "other@example.org", { visitor: got.key, name: "Ot" });
+  assert.notEqual(other.id, bo.id);
+  assert.equal(other.name, "Ot");
+});
+
+test("live: an emailed code takes five tries, ends in ten minutes, and is sent so often", async () => {
+  const s = setup();
+  // five tries, then the code is gone, the right one too
+  const c = await ask(s, "dee@example.net");
+  const wrong = c.code === "000000" ? "000001" : "000000";
+  for (let i = 1; i <= MAIL_TRIES; i++) {
+    const r = await verify(s, { challenge: c.challenge, code: wrong, name: "Dee" });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, i < MAIL_TRIES ? /isn't the code/ : /ended/);
+  }
+  assert.equal((await verify(s, { challenge: c.challenge, code: c.code, name: "Dee" })).status, 400);
+  assert.equal(s.env.SHARES_DB.raw.prepare("SELECT COUNT(*) AS n FROM mailcodes").get().n, 0);
+  // ten minutes
+  const late = await ask(s, "dee@example.net");
+  const at = (now) => api(req("POST", "/api/visitors/email/verify", { json: { challenge: late.challenge, code: late.code, name: "Dee" } }), s.env, s.ctx, now);
+  assert.equal((await at(Date.now() + MAIL_TTL + 1000)).status, 400);
+  assert.equal((await at(Date.now())).status, 201);
+  // a new code ends the one before
+  const first = await ask(s, "eve@example.net");
+  const second = await ask(s, "eve@example.net");
+  assert.equal((await verify(s, { challenge: first.challenge, code: first.code, name: "Eve" })).status, 400);
+  assert.equal((await verify(s, { challenge: second.challenge, code: second.code, name: "Eve" })).status, 201);
+  // not an address
+  for (const bad of ["", "eve", "eve@", "@x.com", "a b@x.com", "eve@x", "x".repeat(250) + "@x.com", 42]) await ask(s, bad, { status: 400 });
+  // so many codes an hour to one address, from any address
+  for (let i = 0; i < 5; i++) await ask(s, "fay@example.net", { ip: "203.0.113." + i });
+  await ask(s, "fay@example.net", { ip: "203.0.113.9", status: 429 });
+  // and from one address, to any
+  for (let i = 0; i < 20; i++) await ask(s, `g${i}@example.net`, { ip: "192.0.2.1" });
+  await ask(s, "h@example.net", { ip: "192.0.2.1", status: 429 });
+  // a mail that can't go keeps no code
+  s.env.EMAIL.fail = Object.assign(new Error("not verified"), { code: "E_SENDER_NOT_VERIFIED" });
+  const before = s.env.SHARES_DB.raw.prepare("SELECT COUNT(*) AS n FROM mailcodes").get().n;
+  await ask(s, "ivy@example.net", { ip: "198.51.100.99", status: 502 });
+  assert.equal(s.env.SHARES_DB.raw.prepare("SELECT COUNT(*) AS n FROM mailcodes").get().n, before);
+});
+
+test("live: without the mail binding, email sign-in is off and the page says so", async () => {
+  const s = setup();
+  delete s.env.EMAIL;
+  const sh = await share(s);
+  assert.equal((await session(s, sh.id)).mail, false);
+  assert.equal((await call(s, "/api/visitors/email", { json: { email: "a@example.com" } })).status, 503);
 });
 
 test("live: a session names the viewer: nobody, a visitor, or the owner by a one-time code", async () => {

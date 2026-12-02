@@ -169,10 +169,11 @@ export function same(a, b) {
 }
 
 // held counts the caller's ask of a kind (shares, visitors: sign-ins
-// don't spend what sharing has), and reports whether it has made RATE
-// this hour already
-export async function held(db, req, now, kind = "shares", most = RATE) {
-  const who = (await sha256("magpie-" + kind + ":" + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 24);
+// don't spend what sharing has), and reports whether it has made most
+// (RATE) this hour already. The caller is the address, or by: an email
+// sign-in counts codes to one mailbox by its hash too
+export async function held(db, req, now, kind = "shares", most = RATE, by = req.headers.get("CF-Connecting-IP") || "") {
+  const who = (await sha256("magpie-" + kind + ":" + by)).slice(0, 24);
   const row = await db
     .prepare("INSERT INTO asks (who, hour, n) VALUES (?1, ?2, 1) ON CONFLICT (who, hour) DO UPDATE SET n = n + 1 RETURNING n")
     .bind(who, Math.floor(now / 36e5))
@@ -484,7 +485,7 @@ ${live ? LIVE_CSS : ""}</style>
 <body>
 <header><h1 title="${title}">${title}</h1>${live ? `<span class="peers" hidden></span><button class="me" type="button" hidden></button>` : ""}<a class="brand" href="${SITE}/" target="_blank" rel="noopener"><img src="${SITE}/img/magpie-small.svg" alt="">magpie</a><a href="${esc(report)}">Report</a></header>
 <iframe src="${esc(live ? src + "#magpie-share=" + key : src)}" title="${title}" sandbox="${SANDBOX}" allow="clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
-${live ? `<form class="sheet" hidden><input maxlength="40" autocomplete="nickname" placeholder="Name others see" required><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>
+${live ? `<form class="sheet" hidden><input class="nm" maxlength="40" autocomplete="nickname" placeholder="Name others see" required><input class="em" type="email" maxlength="254" autocomplete="email" placeholder="Email, to sign in on any device" hidden><input class="cd" maxlength="6" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" placeholder="Code from the email" hidden><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>
 <script nonce="${nonce}">var __name = (f) => f;(${shell.toString()})(${JSON.stringify({ id: m[1], key })})</script>
 ` : ""}</body>
 </html>
@@ -510,6 +511,7 @@ const LIVE_CSS = `.me{flex:none;font:inherit;background:none;border:0;padding:0;
 .sheet{position:fixed;top:44px;right:12px;z-index:1;display:flex;flex-wrap:wrap;gap:8px;width:240px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.16);transform-origin:top right;transition:opacity .18s cubic-bezier(.23,1,.32,1),transform .18s cubic-bezier(.23,1,.32,1)}
 .sheet[hidden]{display:none}
 .sheet.in{opacity:0;transform:scale(.95)}
+.sheet input[hidden]{display:none}
 .sheet input{flex:1 1 100%;font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg)}
 .sheet button{font:inherit;padding:5px 12px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
 .sheet button[type=submit]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
@@ -519,7 +521,8 @@ const LIVE_CSS = `.me{flex:none;font:inherit;background:none;border:0;padding:0;
 
 // shell runs in the link's page of a live share, as its own script (its
 // source is sent, so it reads nothing from here). It signs the viewer in
-// by name, opens a session (live.js), shows who else has the page open,
+// by name, or by a code emailed to them when the site sends mail (the
+// session's mail), opens a session (live.js), shows who else has the page open,
 // and holds the one socket, which it relays to the frame:
 //   frame → here  {magpie: "artifact-share", type: "hello", key} + a port
 //   on the port:
@@ -545,7 +548,24 @@ export function shell(cfg) {
   const base = frame.getAttribute("src").split("#")[0];
   let key = cfg.key, reopened = [];
   const me = document.querySelector(".me"), peersEl = document.querySelector(".peers"), sheet = document.querySelector(".sheet");
-  const field = sheet.querySelector("input");
+  const field = sheet.querySelector(".nm"), mail = sheet.querySelector(".em"), digits = sheet.querySelector(".cd"), submit = sheet.querySelector("[type=submit]");
+  // the sheet's words, in the viewer's language (the site's: en, zh,
+  // zh-tw, ja, de)
+  const WORDS = {
+    en: ["Sign in", "Name others see", "Email, to sign in on any device", "Code from the email", "Join", "Save", "Send code", "Sign out", "Couldn't sign in; try again", "That isn't the code", "That code has ended; send a new one", "Too many tries; try again later", "That isn't an email address", "Couldn't send the code; try again later"],
+    zh: ["登录", "别人看到的名字", "邮箱，在任何设备上登录", "邮件里的验证码", "加入", "保存", "发送验证码", "退出登录", "登录失败，请重试", "验证码不对", "验证码已失效，请重新发送", "尝试次数太多，请稍后再试", "这不是邮箱地址", "验证码没发出去，请稍后再试"],
+    "zh-tw": ["登入", "別人看到的名字", "電子郵件，在任何裝置上登入", "郵件裡的驗證碼", "加入", "儲存", "傳送驗證碼", "登出", "登入失敗，請再試一次", "驗證碼不對", "驗證碼已失效，請重新傳送", "嘗試次數太多，請稍後再試", "這不是電子郵件地址", "驗證碼沒寄出去，請稍後再試"],
+    ja: ["サインイン", "ほかの人に見える名前", "メール（どのデバイスでもサインイン）", "メールに届いたコード", "参加", "保存", "コードを送信", "サインアウト", "サインインできませんでした。もう一度お試しください", "コードが違います", "このコードは使えません。新しいコードを送ってください", "試行回数が多すぎます。しばらくしてからお試しください", "メールアドレスではありません", "コードを送れませんでした。しばらくしてからお試しください"],
+    de: ["Anmelden", "Name, den andere sehen", "E-Mail, um dich überall anzumelden", "Code aus der E-Mail", "Beitreten", "Speichern", "Code senden", "Abmelden", "Anmelden fehlgeschlagen; versuch es noch einmal", "Das ist nicht der Code", "Der Code gilt nicht mehr; fordere einen neuen an", "Zu viele Versuche; versuch es später noch einmal", "Das ist keine E-Mail-Adresse", "Der Code konnte nicht gesendet werden; versuch es später noch einmal"],
+  };
+  const LANG = String((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase();
+  const lang = /^zh-(tw|hk|mo|hant)/.test(LANG) ? "zh-tw" : WORDS[LANG.split("-")[0]] ? LANG.split("-")[0] : "en";
+  const [IN, NAME, MAIL, CODE, JOIN, SAVE, SEND, OUT, FAIL, WRONG, ENDED, BUSY, BAD, UNSENT] = WORDS[lang];
+  field.placeholder = NAME;
+  mail.placeholder = MAIL;
+  digits.placeholder = CODE;
+  sheet.querySelector(".out").textContent = OUT;
+  let pending = null; // an emailed code's challenge, and the name typed
   const store = {
     get(k) {
       try {
@@ -588,7 +608,8 @@ export function shell(cfg) {
     if (!r.ok) return later(open);
     session = await r.json();
     if (session.ownerKey) store.set(OWNER, session.ownerKey);
-    if (v && !session.viewer.guest && !session.viewer.owner) store.set(VISITOR, null); // a visitor no more
+    if (v && !session.viewer.id) store.set(VISITOR, null); // a visitor no more
+    else if (v && !v.signed && !session.viewer.owner && !session.viewer.guest) store.set(VISITOR, Object.assign({}, v, { signed: true }));
     bar();
     give();
     // the token ends at exp: a new one ten minutes before, and a socket
@@ -709,45 +730,91 @@ export function shell(cfg) {
 
   function bar() {
     const v = session.viewer;
-    me.textContent = v.name || "Sign in";
+    me.textContent = v.name || IN;
     me.hidden = false;
   }
+  // the sheet's two steps: a name, and an email for a guest when the
+  // site sends mail; then the emailed code
+  function step(code) {
+    const v = store.get(VISITOR);
+    if (!code) pending = null;
+    field.hidden = !!code;
+    field.required = !code;
+    mail.hidden = !!code || !(session && session.mail) || !!(v && v.signed);
+    digits.hidden = !code;
+    digits.required = !!code;
+    digits.value = "";
+    label();
+    (code ? digits : field).focus();
+  }
+  function label() {
+    const v = store.get(VISITOR);
+    submit.textContent = pending ? JOIN : !mail.hidden && mail.value.trim() ? SEND : v ? SAVE : JOIN;
+  }
+  mail.addEventListener("input", label);
   function show(on) {
     if (on === !sheet.hidden) return;
     if (!on) return (sheet.hidden = true);
     const v = store.get(VISITOR);
     field.value = (v && v.name) || "";
+    mail.value = "";
     sheet.querySelector(".out").hidden = !v && !store.get(OWNER);
-    sheet.querySelector("[type=submit]").textContent = v ? "Save" : "Join";
     sheet.classList.add("in");
     sheet.hidden = false;
+    step(false);
     requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.remove("in")));
-    field.focus();
   }
   me.addEventListener("click", () => show(sheet.hidden));
   addEventListener("keydown", (e) => e.key === "Escape" && show(false));
   addEventListener("pointerdown", (e) => !sheet.hidden && !sheet.contains(e.target) && e.target !== me && show(false));
+  const say = (input, words) => {
+    input.setCustomValidity(words);
+    input.reportValidity();
+    input.addEventListener("input", () => input.setCustomValidity(""), { once: true });
+  };
+  const send = (path, body, method, key) =>
+    fetch(path, {
+      method: method || "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, key ? { Authorization: "Bearer " + key } : {}),
+      body: JSON.stringify(body),
+    }).catch(() => null);
+  const why = async (r) => String(((r && (await r.json().catch(() => null))) || {}).error || "");
   sheet.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const v = store.get(VISITOR);
+    if (pending) {
+      // the code back: this device's guest, if it is one, keeps its id
+      const r = await send("/api/visitors/email/verify", { challenge: pending.challenge, code: digits.value.trim(), name: pending.name, visitor: (v && v.key) || undefined });
+      if (!r || !r.ok) {
+        if (r && r.status === 400 && /ended/.test(await why(r))) {
+          step(false);
+          return say(mail, ENDED);
+        }
+        return say(digits, !r ? FAIL : r.status === 429 ? BUSY : r.status === 400 ? WRONG : FAIL);
+      }
+      const got = await r.json();
+      store.set(VISITOR, { key: got.key, name: got.name, signed: true });
+      return location.reload();
+    }
     const name = field.value.trim();
     if (!name) return;
-    const v = store.get(VISITOR);
-    const r = await fetch(v ? "/api/visitors/me" : "/api/visitors", {
-      method: v ? "PATCH" : "POST",
-      headers: Object.assign({ "Content-Type": "application/json" }, v ? { Authorization: "Bearer " + v.key } : {}),
-      body: JSON.stringify({ name }),
-    }).catch(() => null);
-    if (!r || !r.ok) {
-      field.setCustomValidity((r && (await r.json().catch(() => null))?.error?.message) || "Couldn't sign in; try again");
-      field.reportValidity();
-      field.addEventListener("input", () => field.setCustomValidity(""), { once: true });
-      return;
+    const address = !mail.hidden && mail.value.trim();
+    if (address) {
+      const r = await send("/api/visitors/email", { email: address, lang: LANG });
+      if (!r || !r.ok) return say(mail, r && r.status === 400 ? BAD : r && r.status === 429 ? BUSY : UNSENT);
+      pending = { challenge: (await r.json()).challenge, name };
+      return step(true);
     }
+    const r = await send(v ? "/api/visitors/me" : "/api/visitors", { name }, v ? "PATCH" : "POST", v && v.key);
+    if (!r || !r.ok) return say(field, FAIL);
     const got = await r.json();
-    store.set(VISITOR, { key: v ? v.key : got.key, name: got.name });
+    store.set(VISITOR, { key: v ? v.key : got.key, name: got.name, signed: !!(v && v.signed) });
     location.reload();
   });
-  sheet.querySelector(".out").addEventListener("click", () => {
+  sheet.querySelector(".out").addEventListener("click", async () => {
+    const v = store.get(VISITOR);
+    // a signed-in device's key ends here; the account stays
+    if (v && v.signed) await fetch("/api/visitors/me", { method: "DELETE", headers: { Authorization: "Bearer " + v.key } }).catch(() => null);
     store.set(VISITOR, null);
     store.set(OWNER, null);
     location.reload();

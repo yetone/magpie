@@ -8,6 +8,12 @@
 //   - a visitor, signed in by name alone (POST /api/visitors, which
 //     answers a key the link's page keeps in its own storage): level
 //     interact, guest, in the room;
+//   - a visitor signed in by an emailed code (POST /api/visitors/email,
+//     then /api/visitors/email/verify): level interact, not a guest, and
+//     the same id on every device. An account's sign-ins are its
+//     identities (provider, subject): "email" and a hash of the address
+//     now, another provider later beside it on the same account. The
+//     address itself is never kept, and never reaches a page;
 //   - the owner, the magpie user who shared it: magpie asks for a
 //     one-time code with the share's token (POST /api/shares/<id>/owner)
 //     and opens the link with #owner=<code>; the link's page trades it
@@ -62,6 +68,10 @@ import { json, refuse, sha256, randomToken, same, held, schema, capsOf, SITE } f
 export const TOKEN_TTL = 12 * 36e5;
 const CODE_TTL = 10 * 6e4;
 const MAX_NAME = 40;
+export const MAIL_TTL = 10 * 6e4; // an emailed code's life
+export const MAIL_TRIES = 5; // tries one code takes
+const MAIL_ASKS = 5; // codes one address is sent an hour
+const MAIL_FROM = { email: "noreply@usemagpie.ai", name: "magpie" };
 const MAX_MESSAGE = 64 << 10;
 const MAX_DATA = 4096; // an emit's data, and a merged presence, in bytes
 const MAX_DEPTH = 8;
@@ -83,6 +93,17 @@ const LIVE_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS visitors (id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS owners (share TEXT NOT NULL, key TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (share, key))",
   "CREATE TABLE IF NOT EXISTS codes (code TEXT PRIMARY KEY, share TEXT NOT NULL, exp INTEGER NOT NULL)",
+  // an account's sign-ins: provider ("email"; "github", "wechat" later)
+  // and its subject there (for email, a hash of the address), so one
+  // account can have several
+  "CREATE TABLE IF NOT EXISTS identities (provider TEXT NOT NULL, subject TEXT NOT NULL, visitor TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (provider, subject))",
+  "CREATE INDEX IF NOT EXISTS identities_visitor ON identities (visitor)",
+  // a signed-in account's keys, one a device (a name-only visitor has
+  // the one in visitors)
+  "CREATE TABLE IF NOT EXISTS visitor_keys (key TEXT PRIMARY KEY, visitor TEXT NOT NULL, created INTEGER NOT NULL)",
+  // an emailed code, by its challenge: the code's HMAC, never the code,
+  // and how many tries it has had
+  "CREATE TABLE IF NOT EXISTS mailcodes (id TEXT PRIMARY KEY, subject TEXT NOT NULL, code TEXT NOT NULL, exp INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)",
 ];
 const made = new WeakMap();
 function liveSchema(db) {
@@ -154,6 +175,65 @@ function cleanName(s) {
 }
 
 const bearer = (req) => (req.headers.get("Authorization") || "").match(/^Bearer\s+(\S+)$/)?.[1] || "";
+
+// visitorOf is the visitor a key is: a name-only visitor's own key, or
+// one of a signed-in account's device keys; signed when the account has
+// an identity (it isn't a guest)
+async function visitorOf(db, key) {
+  if (!key) return null;
+  const h = await sha256(key);
+  return db
+    .prepare(
+      "SELECT v.id, v.name, EXISTS (SELECT 1 FROM identities i WHERE i.visitor = v.id) AS signed FROM visitors v WHERE v.key = ?1 OR v.id = (SELECT visitor FROM visitor_keys WHERE key = ?1)",
+    )
+    .bind(h)
+    .first();
+}
+
+// addressOf is an email address as it is compared, or "" for one that
+// isn't one
+function addressOf(s) {
+  if (typeof s !== "string") return "";
+  const a = s.trim().toLowerCase();
+  return a.length <= 254 && /^[^\s@"<>()\[\],;:\\]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(a) ? a : "";
+}
+// an address's subject: what is kept of it, a hash
+const subjectOf = (address) => sha256("magpie-email:" + address);
+async function codeMAC(env, challenge, code) {
+  return b64u(new Uint8Array(await crypto.subtle.sign("HMAC", await hmac(env), enc("mailcode:" + challenge + ":" + code))));
+}
+function sixDigits() {
+  // 0..999999 without a bias: 4,294,000,000 is the last multiple of a
+  // million a Uint32 reaches
+  for (;;) {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0];
+    if (n < 4294000000) return String(n % 1e6).padStart(6, "0");
+  }
+}
+
+// the mail with a code, in the viewer's language
+const MAIL = {
+  en: ["Your magpie sign-in code: %s", "Your code to sign in on usemagpie.ai is %s.", "It works for 10 minutes. If you didn't ask for it, you can ignore this email."],
+  zh: ["你的 magpie 登录验证码：%s", "你在 usemagpie.ai 登录的验证码是 %s。", "10 分钟内有效。如果不是你本人操作，忽略这封邮件即可。"],
+  "zh-tw": ["你的 magpie 登入驗證碼：%s", "你在 usemagpie.ai 登入的驗證碼是 %s。", "10 分鐘內有效。如果不是你本人操作，忽略這封郵件即可。"],
+  ja: ["magpie のサインインコード：%s", "usemagpie.ai にサインインするコードは %s です。", "10 分間有効です。心当たりがなければ、このメールは無視してください。"],
+  de: ["Dein magpie-Anmeldecode: %s", "Dein Code für die Anmeldung auf usemagpie.ai ist %s.", "Er gilt 10 Minuten. Wenn du ihn nicht angefordert hast, ignoriere diese E-Mail einfach."],
+};
+function mailLang(lang) {
+  const l = typeof lang === "string" ? lang.toLowerCase() : "";
+  if (/^zh-(tw|hk|mo|hant)/.test(l)) return "zh-tw";
+  return MAIL[l.split("-")[0]] ? l.split("-")[0] : "en";
+}
+function mailOf(to, code, lang) {
+  const [subject, line, note] = MAIL[mailLang(lang)].map((t) => t.replace("%s", code));
+  return {
+    to,
+    from: MAIL_FROM,
+    subject,
+    text: line + "\n\n" + note + "\n",
+    html: `<p>${line.replace(code, `<b style="font-size:20px;letter-spacing:2px">${code}</b>`)}</p><p style="color:#6e6e73">${note}</p>`,
+  };
+}
 
 async function bodyOf(req, max = 1 << 20) {
   const text = await req.text();
@@ -245,11 +325,11 @@ async function isShareToken(env, row, token) {
 export async function api(req, env, ctx, now = Date.now()) {
   const url = new URL(req.url);
   const path = url.pathname;
-  const vis = path === "/api/visitors" || path === "/api/visitors/me";
+  const vis = /^\/api\/visitors(\/me|\/email|\/email\/verify)?$/.test(path);
   const sm = path.match(/^\/api\/shares\/([a-z2-7]{16})\/(session|owner|data|rt\/db|rt\/profiles|rt\/live)$/);
   if (!vis && !sm) return null;
   if (req.method === "OPTIONS")
-    return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Allow-Methods": "GET, POST, PATCH", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "86400" } });
+    return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "86400" } });
   const db = env.SHARES_DB;
   if (!db || !env.LIVE || !env.LIVE_KEY) return refuse(503, "live sharing isn't set up here");
   await liveSchema(db);
@@ -265,14 +345,86 @@ export async function api(req, env, ctx, now = Date.now()) {
     return json({ id, key, name }, 201);
   }
   if (path === "/api/visitors/me") {
-    if (req.method !== "PATCH" && req.method !== "GET") return refuse(405, "GET reads, PATCH renames the visitor");
-    const row = await db.prepare("SELECT id, name FROM visitors WHERE key = ?1").bind(await sha256(bearer(req))).first();
+    if (!["GET", "PATCH", "DELETE"].includes(req.method)) return refuse(405, "GET reads, PATCH renames the visitor, DELETE signs this device out");
+    const row = await visitorOf(db, bearer(req));
     if (!row) return refuse(401, "no such visitor");
-    if (req.method === "GET") return json(row);
+    const guest = !row.signed;
+    if (req.method === "GET") return json({ id: row.id, name: row.name, guest });
+    // a device key goes; a name-only visitor's one key is all they are,
+    // and stays for the device that forgets it
+    if (req.method === "DELETE") {
+      await db.prepare("DELETE FROM visitor_keys WHERE key = ?1").bind(await sha256(bearer(req))).run();
+      return new Response(null, { status: 204 });
+    }
     const name = cleanName((await bodyOf(req, 4096))?.name);
     if (!name) return refuse(400, "a visitor needs a name");
     await db.prepare("UPDATE visitors SET name = ?1 WHERE id = ?2").bind(name, row.id).run();
-    return json({ id: row.id, name });
+    return json({ id: row.id, name, guest });
+  }
+  // sign-in by email: a code to the address, then the code back
+  if (path === "/api/visitors/email") {
+    if (req.method !== "POST") return refuse(405, "POST sends a sign-in code");
+    if (!env.EMAIL) return refuse(503, "email sign-in isn't set up here");
+    const b = await bodyOf(req, 4096);
+    const address = addressOf(b?.email);
+    if (!address) return refuse(400, "that isn't an email address");
+    if (await held(db, req, now, "mailcodes", 20)) return refuse(429, "too many codes asked for from here this hour; try again later");
+    const subject = await subjectOf(address);
+    if (await held(db, req, now, "mailto", MAIL_ASKS, subject)) return refuse(429, "too many codes sent to that address this hour; try again later");
+    const challenge = randomToken(), code = sixDigits();
+    // a new code ends the address's earlier ones, so their tries don't add up
+    await db.batch([
+      db.prepare("DELETE FROM mailcodes WHERE exp < ?1 OR subject = ?2").bind(now, subject),
+      db.prepare("INSERT INTO mailcodes (id, subject, code, exp) VALUES (?1, ?2, ?3, ?4)").bind(await sha256(challenge), subject, await codeMAC(env, challenge, code), now + MAIL_TTL),
+    ]);
+    try {
+      await env.EMAIL.send(mailOf(address, code, b.lang));
+    } catch (e) {
+      await db.prepare("DELETE FROM mailcodes WHERE id = ?1").bind(await sha256(challenge)).run();
+      console.error("sign-in mail:", e?.code || "", e?.message || e);
+      return refuse(502, "the code couldn't be sent; try again later");
+    }
+    return json({ challenge, exp: now + MAIL_TTL });
+  }
+  if (path === "/api/visitors/email/verify") {
+    if (req.method !== "POST") return refuse(405, "POST signs in with the code");
+    const b = await bodyOf(req, 4096);
+    if (!b || typeof b.challenge !== "string" || typeof b.code !== "string") return refuse(400, "a challenge and its code");
+    if (await held(db, req, now, "mailverify", 60)) return refuse(429, "too many tries from here this hour; try again later");
+    const cid = await sha256(b.challenge);
+    const pending = await db.prepare("SELECT subject FROM mailcodes WHERE id = ?1 AND exp > ?2 AND tries < ?3").bind(cid, now, MAIL_TRIES).first();
+    if (!pending) return refuse(400, "that code has ended; ask for a new one");
+    // who it signs in, found before the code is spent: an account the
+    // address has, or the name-only visitor this device is, who keeps
+    // their id; else a new account, which needs a name
+    const known = await db.prepare("SELECT visitor FROM identities WHERE provider = 'email' AND subject = ?1").bind(pending.subject).first();
+    const guest = !known && typeof b.visitor === "string" ? await visitorOf(db, b.visitor) : null;
+    const carry = guest && !guest.signed ? guest : null;
+    const name = cleanName(b.name);
+    if (!known && !carry && !name) return refuse(400, "a visitor needs a name");
+    // a try is counted before it is judged, so tries at once can't pass five
+    const got = await db.prepare("UPDATE mailcodes SET tries = tries + 1 WHERE id = ?1 AND exp > ?2 AND tries < ?3 RETURNING code, tries").bind(cid, now, MAIL_TRIES).first();
+    if (!got) return refuse(400, "that code has ended; ask for a new one");
+    if (!/^[0-9]{6}$/.test(b.code.trim()) || !same(await codeMAC(env, b.challenge, b.code.trim()), got.code)) {
+      if (got.tries >= MAIL_TRIES) await db.prepare("DELETE FROM mailcodes WHERE id = ?1").bind(cid).run();
+      return refuse(400, got.tries >= MAIL_TRIES ? "that code has ended; ask for a new one" : "that isn't the code");
+    }
+    if (!(await db.prepare("DELETE FROM mailcodes WHERE id = ?1 RETURNING id").bind(cid).first())) return refuse(400, "that code has ended; ask for a new one");
+    let id;
+    if (known) id = known.visitor;
+    else {
+      id = carry ? carry.id : viewerID();
+      const writes = [];
+      if (!carry) writes.push(db.prepare("INSERT INTO visitors (id, key, name, created) VALUES (?1, ?2, ?3, ?4)").bind(id, await sha256(randomToken()), name, now));
+      writes.push(db.prepare("INSERT INTO identities (provider, subject, visitor, created) VALUES ('email', ?1, ?2, ?3) ON CONFLICT DO NOTHING").bind(pending.subject, id, now));
+      await db.batch(writes);
+      // two sign-ins of one new address at once: the first made it
+      id = (await db.prepare("SELECT visitor FROM identities WHERE provider = 'email' AND subject = ?1").bind(pending.subject).first())?.visitor || id;
+    }
+    const key = randomToken();
+    await db.prepare("INSERT INTO visitor_keys (key, visitor, created) VALUES (?1, ?2, ?3)").bind(await sha256(key), id, now).run();
+    const v = await db.prepare("SELECT name FROM visitors WHERE id = ?1").bind(id).first();
+    return json({ id, key, name: v?.name || name, guest: false }, 201);
   }
 
   const [, id, what] = sm;
@@ -312,9 +464,7 @@ export async function api(req, env, ctx, now = Date.now()) {
     }
     if (!owner && typeof b.owner === "string" && b.owner)
       owner = !!(await db.prepare("SELECT 1 AS y FROM owners WHERE share = ?1 AND key = ?2").bind(id, await sha256(b.owner)).first());
-    let visitor = null;
-    if (typeof b.visitor === "string" && b.visitor)
-      visitor = await db.prepare("SELECT id, name FROM visitors WHERE key = ?1").bind(await sha256(b.visitor)).first();
+    const visitor = typeof b.visitor === "string" ? await visitorOf(db, b.visitor) : null;
     let viewer;
     if (owner) {
       let oid = row.owner_id;
@@ -326,11 +476,11 @@ export async function api(req, env, ctx, now = Date.now()) {
       const name = visitor?.name || row.owner_name || "";
       if (visitor && visitor.name !== row.owner_name) await db.prepare("UPDATE shares SET owner_name = ?1 WHERE id = ?2").bind(visitor.name, id).run();
       viewer = { id: oid, name, level: "owner", guest: false, owner: true };
-    } else if (visitor) viewer = { id: visitor.id, name: visitor.name, level: "interact", guest: true, owner: false };
+    } else if (visitor) viewer = { id: visitor.id, name: visitor.name, level: "interact", guest: !visitor.signed, owner: false };
     else viewer = { id: "", name: "", level: "view", guest: false, owner: false };
     const exp = now + TOKEN_TTL;
     const token = await mint(env, { s: id, v: viewer.id, n: viewer.name, l: LEVEL[viewer.level], g: viewer.guest, e: exp });
-    return json({ api: `${SITE}/api/shares/${id}/rt`, token, exp, viewer, caps, ...(ownerKey ? { ownerKey } : {}) });
+    return json({ api: `${SITE}/api/shares/${id}/rt`, token, exp, viewer, caps, mail: !!env.EMAIL, ...(ownerKey ? { ownerKey } : {}) });
   }
 
   // the frame's runtime: the token in the body, or for the socket in the
@@ -358,10 +508,16 @@ export async function api(req, env, ctx, now = Date.now()) {
     const names = !!(caps.user && Array.isArray(caps.user.scopes) && caps.user.scopes.includes("profile"));
     const profiles = {};
     for (const x of ids) profiles[x] = { id: x, name: "", guest: x !== row.owner_id };
-    if (names && ids.length) {
-      const got = await db.prepare("SELECT id, name FROM visitors WHERE id IN (SELECT value FROM json_each(?1))").bind(JSON.stringify(ids)).all();
-      for (const r of got.results || []) profiles[r.id].name = r.name;
-      if (row.owner_id && profiles[row.owner_id]) profiles[row.owner_id].name = row.owner_name || "";
+    if (ids.length) {
+      const got = await db
+        .prepare("SELECT id, name, EXISTS (SELECT 1 FROM identities i WHERE i.visitor = v.id) AS signed FROM visitors v WHERE id IN (SELECT value FROM json_each(?1))")
+        .bind(JSON.stringify(ids))
+        .all();
+      for (const r of got.results || []) {
+        if (names) profiles[r.id].name = r.name;
+        if (r.signed) profiles[r.id].guest = false;
+      }
+      if (names && row.owner_id && profiles[row.owner_id]) profiles[row.owner_id].name = row.owner_name || "";
     }
     return cors(json({ profiles }));
   }
