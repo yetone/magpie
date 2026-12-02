@@ -28,11 +28,17 @@
 .cc-card:focus-visible .cc-face { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink3); }
 /* the shadow on the ground: narrows as the card goes edge-on, and spreads
    as it lifts to turn (card.js sets --sx, --lift). Held close under the
-   card, so it fades out above the buttons, even with the card tilted */
+   card, so it fades out above the buttons. It lies on the stage, flat,
+   outside the card's 3D: inside it, a card turning through its plane
+   went behind its own shadow, a black band across platinum and gold.
+   Placed by the card's width (--cw, as .cc-card's) */
 .cc-ground {
-  position: absolute; left: 7%; right: 7%; top: 14%; bottom: 1%;
+  --cw: min(500px, 100% - 48px);
+  position: absolute; left: 50%; top: 44px;
+  width: calc(var(--cw) * .86); aspect-ratio: 860 / 536;
+  margin: calc(var(--cw) * .0883) 0 0 calc(var(--cw) * -.43);
   border-radius: 8% / 14%; background: rgba(0, 0, 0, .7); filter: blur(16px);
-  transform: translateZ(-40px) scaleX(var(--sx, 1)); opacity: calc(1 - var(--lift, 0) * .35);
+  transform: scaleX(var(--sx, 1)); opacity: calc(1 - var(--lift, 0) * .35);
   pointer-events: none;
 }
 /* card.js turns it (rotateY), lifting it on the way */
@@ -67,7 +73,11 @@
 /* each face's light as it turns: a shade as it faces away from the light,
    a glare crossing it where the light glances off (--dim, --glare, --gx) */
 .cc-shade, .cc-glare { position: absolute; inset: 0; pointer-events: none; }
+/* the shade is the metal's own, deep: black would turn gold and platinum
+   a dirty grey as they face away */
 .cc-shade { background: #000; opacity: var(--dim, 0); }
+.cc-plat .cc-shade { background: #3c3f46; }
+.cc-gold .cc-shade { background: #3d2c0d; }
 .cc-glare {
   opacity: var(--glare, 0); mix-blend-mode: screen;
   background: linear-gradient(105deg, rgba(255, 255, 255, 0) calc(var(--gx, 50%) - 22%), rgba(255, 255, 255, .5) var(--gx, 50%), rgba(255, 255, 255, 0) calc(var(--gx, 50%) + 22%));
@@ -87,7 +97,6 @@
   .cc-stage { animation-name: cc-fade; }
   .cc-card, .cc-card:active { transform: none; }
   .cc-flip { transform: none !important; }
-  .cc-ground { transform: translateZ(-40px); }
   .cc-edge { display: none; }
   .cc-front, .cc-back, .cc-past .cc-front, .cc-past .cc-back { transform: none; visibility: visible; }
   .cc-back { opacity: 0; }
@@ -115,6 +124,6 @@
 .cc-gone { max-width: 560px; margin: 18vh auto; padding: 0 24px; text-align: center; color: var(--ink2); }
 @media (max-width: 520px) {
   .cc-stage { padding: 28px 16px 42px; }
-  .cc-ground { filter: blur(12px); }
+  .cc-ground { --cw: min(500px, 100% - 32px); top: 28px; filter: blur(12px); }
   .cc-list h1 { font-size: 22px; }
 }

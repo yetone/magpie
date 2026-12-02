@@ -130,6 +130,10 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
             return Array.from(x.getImageData(2, 2, 1, 1).data);
           }).catch(() => null);
           if (foilCorner) assert.equal(foilCorner[3], 0, `the foil isn't clear past the round corner: ${foilCorner}`);
+          // the shadow lies flat on the stage, outside the card's 3D: inside
+          // it, the turning card passed through its plane and went behind it,
+          // a black band across a platinum or gold card mid-turn
+          assert.ok(await page.evaluate(() => !document.querySelector(".cc-card .cc-ground") && !!document.querySelector(".cc-stage > .cc-ground")), "the card's shadow is inside its 3D");
           // its finish: the card says which, and its body is that metal
           assert.ok(await page.$eval(".cc-card", (el, t) => el.classList.contains("cc-" + t), tier), `not a ${tier} card`);
           const K = await page.evaluate((t) => { const k = window.magpieCard.FINISH[t]; return { body: k.body, chip: k.chip[0] }; }, tier);

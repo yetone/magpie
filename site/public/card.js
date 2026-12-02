@@ -727,7 +727,7 @@ void main() { vec4 k = texture2D(m, u); gl_FragColor = vec4(foilLight(k, u * siz
   // it narrows as it goes edge-on.
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const mouse = matchMedia("(hover: hover) and (pointer: fine)");
-  const flip = card.querySelector(".cc-flip"), ground = card.querySelector(".cc-ground");
+  const flip = card.querySelector(".cc-flip"), ground = stage.querySelector(".cc-ground");
   const faces = [card.querySelector(".cc-front"), card.querySelector(".cc-back")];
   const RX = 0, RY = 0, TURN = 560, D = Math.PI / 180;
   const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
