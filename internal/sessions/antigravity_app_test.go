@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -281,13 +282,17 @@ func TestAntigravityAppFolder(t *testing.T) {
 	if _, err := db.Exec(antigravitySummariesSchema); err != nil {
 		t.Fatal(err)
 	}
-	for id, ws := range map[string]string{site: `["file:///work/site"]`, api: `["file:///work/api","file:///work/site"]`, bare: `[]`} {
+	workURI, workDir := "file:///work", "/work"
+	if runtime.GOOS == "windows" {
+		workURI, workDir = "file:///c%3A/My%20Work", `C:\My Work`
+	}
+	for id, ws := range map[string]string{site: `["` + workURI + `/site"]`, api: `["` + workURI + `/api","` + workURI + `/site"]`, bare: `[]`} {
 		if _, err := db.Exec("INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, project_id, last_user_input_time, app_data_dir) VALUES (?, 'A talk', 'A talk', 2, '2026-11-07 00:12:46.60116+00:00', ?, 'CASCADE_RUN_STATUS_IDLE', 'default-project', '2026-11-07 00:12:43.784481+00:00', 'antigravity')", id, ws); err != nil {
 			t.Fatal(err)
 		}
 	}
 	ss := List(0)
-	for id, want := range map[string]string{site: "/work/site", api: "/work/api", bare: "", none: ""} {
+	for id, want := range map[string]string{site: filepath.Join(workDir, "site"), api: filepath.Join(workDir, "api"), bare: "", none: ""} {
 		if s := find(t, ss, "antigravity", id); s.Cwd != want {
 			t.Errorf("%s: folder %q, want %q", id, s.Cwd, want)
 		}
