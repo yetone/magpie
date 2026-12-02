@@ -7527,7 +7527,7 @@ function subTile(x) {
     markAdded(b, x.single ? 1 : n);
     b.title += "\n" + (x.single ? t("Signed in") : t(n === 1 ? "1 account" : "{n} accounts", { n })) + " · " + t(x.single ? "signed in · click to switch account" : "click to add another account");
   }
-  b.onclick = () => startSignIn(x.agent);
+  b.onclick = () => startSignIn(x.agent, false, undefined, { where: 1 });
   return b;
 }
 
@@ -12859,9 +12859,13 @@ async function startSignIn(agent, risky, site, o = {}) {
   if (signingOpen()) api("signin/" + signing.id + "/cancel", {}).catch(() => {});
   if (signing?.behind) api("signin/" + signing.behind + "/cancel", {}).catch(() => {});
   if (subOf(agent)?.risk && !risky && !o.user && !hasLogins(agent)) {
-    signing = { agent, state: "risk", forUser: o.user, picked: o.proxy };
-    renderProviders();
-    return;
+    return signAsk({ agent, state: "risk", forUser: o.user, picked: o.proxy });
+  }
+  // the Add sheet's Claude and ChatGPT ask where first, as nothing has
+  // opened yet (0xYaCo on X); nothing opens here when Settings keeps
+  // sign-in pages to their link, or for a page on another computer
+  if (o.where && !site && awayOf(subOf(agent)) && !remotePage && !(prefs || state?.settings)?.signInLinkOnly) {
+    return signAsk({ agent, state: "where", forUser: o.user, picked: o.proxy });
   }
   if (agent === "codex" && !site && remotePage) site = "device";
   // one on more than one site says which first
@@ -13337,38 +13341,20 @@ function codexWay(sub, device, o) {
 }
 // awayWay: the sign-in kept to its link, for a browser on another computer,
 // as the accounts' "Sign in on another computer…" row starts it. The first
-// account has no such row, so its sign-in offers it too (0xYaCo on X).
-function awayWay(sub) {
-  if (sub.plugin || sub.agent !== "claude" && sub.agent !== "codex") return null;
+// account has no such row, so its sign-in offers it too (0xYaCo on X): a
+// button of the row before anything opens (cls "text"), else a link.
+const awayOf = (sub) => sub && !sub.plugin && (sub.agent === "claude" || sub.agent === "codex");
+function awayWay(sub, cls = "link") {
+  if (!awayOf(sub)) return null;
   const flow = signing;
-  const b = el("button", "link another-computer", t("Sign in on another computer…"));
+  const b = el("button", cls + " another-computer", t("Sign in on another computer…"));
   b.onclick = () => startSignIn(sub.agent, true, flow.site, { user: flow.forUser, proxy: flow.picked, linkOnly: 1 });
   return b;
 }
 function renderSigning(sub) {
   const box = el("div", "signing" + (signing.state === "failed" ? " failed" : ""));
   const tt = el("span", "tt");
-  if (signing.state === "risk") {
-    box.append(el("span", "mark", "!"));
-    tt.append(el("span", "n", t("{name} accounts can be suspended", { name: sub.name })));
-    if (sub.hint) tt.append(el("span", "s", t(sub.hint)));
-    tt.append(el("span", "s", t(sub.riskNote || AGY_RISK)));
-    const away = awayWay(sub);
-    if (away) tt.append(el("span", "acts", away));
-    box.append(tt);
-    const go = el("button", "text primary", t("Sign in anyway"));
-    const o = { user: signing.forUser, proxy: signing.picked };
-    go.onclick = () => startSignIn(sub.agent, true, undefined, o);
-    const close = el("button", "text", t("Cancel"));
-    close.onclick = cancelSignIn;
-    if (sub.importable) {
-      const imp = el("button", "text", importSay(sub.agent).instead || t("Import instead…"));
-      imp.title = importSay(sub.agent).from;
-      imp.onclick = () => startImport(sub.agent);
-      box.append(close, imp, go);
-    } else box.append(close, go);
-    return box;
-  }
+  if (signing.state === "risk" || signing.state === "where") return window.chooseSheet(sub);
   if (signing.state === "site") return window.siteSheet(sub);
   if (signing.state === "ghe") return window.copilotGHESheet();
   if (signing.state === "token") return window.claudeTokenSheet();

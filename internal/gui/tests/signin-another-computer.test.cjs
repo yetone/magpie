@@ -13,6 +13,8 @@
 // opens the page at once, in the window that waits on it. Either starts the
 // sign-in again kept to its link, and the window says to copy the link to
 // the other computer, not that Settings kept it there.
+// Since 0xYaCo's second report ChatGPT's asks where before its page opens
+// too, so neither starts a sign-in before the choice.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -102,8 +104,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   }
 }
 
-// first: no account yet, so the Add sheet; each sign-in by its id, s1 the
-// ordinary one (its page opened here), s2 kept to its link
+// first: no account yet, so the Add sheet; each sign-in by its id, kept
+// to its link when its post asked
 function serveFirst(lang, id, posts, cancels) {
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   let n = 0;
@@ -122,7 +124,7 @@ function serveFirst(lang, id, posts, cancels) {
     }
     const m = url.pathname.match(/^\/api\/signin\/(s\d)(\/cancel)?$/);
     if (m && m[2]) { cancels.push(m[1]); return json({}); }
-    if (m) return json(st(m[1], m[1] !== "s1"));
+    if (m) return json(st(m[1], posts[Number(m[1].slice(1)) - 1]?.linkOnly));
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -154,17 +156,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await sheet.locator(`.tile[data-pick="${tile}"]`).click();
             const box = sheet.locator(".signing");
             const away = box.locator("button.another-computer");
-            if (id === "claude") {
-              // its ban warning comes first: the way is offered there,
-              // before any page is opened
-              await away.waitFor();
-              assert.equal(posts.length, 0, "nothing started under the warning");
-            } else {
-              // ChatGPT's page opens at once: the window waiting on it offers it
-              await box.locator(".signlink code").waitFor();
-              await away.waitFor();
-              assert.deepEqual(posts, [{ agent: "codex" }]);
-            }
+            // Claude's ban warning, or ChatGPT's ask of where, comes
+            // first: the way is offered there, before any page is opened
+            // (signin-away-before-open.test.cjs)
+            await away.waitFor();
+            assert.equal(posts.length, 0, "nothing started before the choice");
             assert.equal(await away.count(), 1, "the first account is offered it");
             assert.equal(await away.textContent(), awayLabel[lang]);
             const r = await away.boundingBox();
@@ -173,11 +169,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await box.locator(".tt > .s", { hasText: copyThere[lang] }).first().waitFor();
             await box.locator(".signlink code").waitFor();
             assert.deepEqual(posts.at(-1), { agent: id, linkOnly: true });
-            if (id === "codex") {
-              assert.equal(posts.length, 2);
-              for (let i = 0; i < 50 && !cancels.length; i++) await page.waitForTimeout(50);
-              assert.deepEqual(cancels, ["s1"], "the sign-in opened here is ended");
-            } else assert.equal(posts.length, 1);
+            assert.equal(posts.length, 1);
+            assert.deepEqual(cancels, [], "none was started here to end");
             assert.equal(await box.locator("button.another-computer").count(), 0, "not offered again once kept to its link");
             assert.equal(await box.locator(".tt > .s > button", { hasText: /›/ }).count(), 0, "no Settings link: Settings didn't keep it");
             assert.equal(await box.locator(".callback-form").count(), 1, "the address the other browser ends on is pasted back");

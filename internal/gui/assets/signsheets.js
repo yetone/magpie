@@ -93,6 +93,41 @@ function siteChoices(sub) {
   return (sub.sites || []).filter(([, label, , word]) => sub.plugin.methods.some((m) => (m.label || "").includes(word || label)));
 }
 
+// Before anything opens (startSignIn): a subscription's ban warning, or, for
+// the Add sheet's Claude and ChatGPT, where it is signed in, this computer or
+// another (0xYaCo on X)
+window.chooseSheet = function (sub) {
+  const box = el("div", "signing");
+  const tt = el("span", "tt");
+  const risk = signing.state === "risk";
+  if (risk) {
+    box.append(el("span", "mark", "!"));
+    tt.append(el("span", "n", t("{name} accounts can be suspended", { name: sub.name })));
+    if (sub.hint) tt.append(el("span", "s", t(sub.hint)));
+    tt.append(el("span", "s", t(sub.riskNote || AGY_RISK)));
+  } else tt.append(el("span", "n", t("Sign in to {name}", { name: sub.name })));
+  box.append(tt);
+  const go = el("button", "text primary", t(risk ? "Sign in anyway" : "Sign in on this computer"));
+  const o = { user: signing.forUser, proxy: signing.picked };
+  go.onclick = () => startSignIn(sub.agent, true, undefined, o);
+  const close = el("button", "text", t("Cancel"));
+  close.onclick = cancelSignIn;
+  const away = awayWay(sub, "text");
+  const imp = sub.importable && risk;
+  // its buttons go under the words once they're more than two
+  if (away || imp) box.classList.add("choose");
+  box.append(close);
+  if (imp) {
+    const b = el("button", "text", importSay(sub.agent).instead || t("Import instead…"));
+    b.title = importSay(sub.agent).from;
+    b.onclick = () => startImport(sub.agent);
+    box.append(b);
+  }
+  if (away) box.append(away);
+  box.append(go);
+  return box;
+};
+
 // ZCode's sites, asked before its sign-in starts (startSignIn)
 window.siteSheet = function (sub) {
   const box = el("div", "signing");

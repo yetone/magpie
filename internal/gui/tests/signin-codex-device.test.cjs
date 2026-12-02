@@ -121,6 +121,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang}: on this computer, the browser's way first and a code a link away`, async (t) => {
       const { box, errors, started } = await open(t, engine, lang, "localhost", "signin-codex-local");
+      // the Add sheet asks where first (signin-away-before-open): nothing
+      // has started until this computer is chosen
+      await box.locator("button.another-computer").waitFor();
+      assert.deepEqual(started, []);
+      await box.locator(":scope > button.primary").click();
       await box.getByRole("textbox", { name: w.field }).waitFor();
       assert.deepEqual(started, [{ agent: "codex" }]);
       await box.getByRole("button", { name: w.code }).click();
