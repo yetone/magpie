@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ombHome makes OpenMausBot's data folder in the sandbox, with one skill
@@ -176,7 +177,19 @@ func TestOpenMausBotEditedCopyAndBadIndex(t *testing.T) {
 	}
 	cp := filepath.Join(d, "imported-skills", "pdf")
 	entry := ombEntries(t, d)["pdf"]
-	write(t, filepath.Join(cp, "scripts", "run.sh"), "echo edited\n")
+	edit := filepath.Join(cp, "scripts", "run.sh")
+	write(t, edit, "echo edited\n")
+	// dated after the mark: an edit at the mark's own time is taken for
+	// the copy as made (copyIsFresh), and the file clock can give both
+	// the same time
+	made, marked := copiedAt(cp)
+	if !marked {
+		t.Fatal("the copy has no mark")
+	}
+	later := made.Add(time.Minute)
+	if err := os.Chtimes(edit, later, later); err != nil {
+		t.Fatal(err)
+	}
 	r, err := Sync()
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +197,7 @@ func TestOpenMausBotEditedCopyAndBadIndex(t *testing.T) {
 	if len(r.Problems) != 1 || r.Problems[0].What != "skill:pdf" || r.Problems[0].Own {
 		t.Fatalf("problems: %+v", r.Problems)
 	}
-	if read(t, filepath.Join(cp, "scripts", "run.sh")) != "echo edited\n" {
+	if read(t, edit) != "echo edited\n" {
 		t.Error("the edit was written over")
 	}
 	if fmt.Sprint(ombEntries(t, d)["pdf"]) != fmt.Sprint(entry) {
