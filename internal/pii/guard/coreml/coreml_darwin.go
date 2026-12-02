@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build darwin && arm64 && cgo
 
 // Package coreml runs a compiled CoreML program with an input x
 // [1, s, h] and mask [1, 1, 1, s] and an output logits [1, s, k]: the
