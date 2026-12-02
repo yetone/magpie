@@ -2075,7 +2075,12 @@ func codexIn(at place) *Agent {
 		ID: "codex", Name: "Codex", Icon: "codex-color", Bin: "codex", Dir: dir, Path: path, signIn: "auth.json",
 		synced: codexSynced, syncedKeys: codexSyncedKeys,
 		Telemetry: codexTelemetry(at, path),
-		UA:        []string{"codex", "acp-extension-codex"}, // The ACP adapter's default client name becomes Codex's originator.
+		// Zed's ACP adapter's default client name becomes Codex's
+		// originator. The official adapter's, a scoped npm name
+		// (@agentclientprotocol/codex-acp), can't be listed here:
+		// usage.AgentOf reads a name up to its first "/". The gateway
+		// names it Codex's (gateway.codexNames).
+		UA: []string{"codex", "acp-extension-codex"},
 		// Codex as it was before magpie: its default puts it back as
 		// installed, OpenAI and its default model, where this brings back
 		// the provider and model the user had
