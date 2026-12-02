@@ -3000,6 +3000,49 @@ func HostOf(u string) string {
 	return strings.ToLower(u)
 }
 
+// UpstreamOrigin is the scheme://host[:port] every endpoint p is sent to shares,
+// for a middleware's onProvider to tell where a try goes whatever the
+// provider is called (#8519). It carries no userinfo, path, query or
+// fragment, so nothing a URL can hold a secret in. It is "" when p's
+// protocols go to different hosts (the try's protocol isn't chosen yet
+// when onProvider runs), for a plugin, whose transport is its own, and
+// when a base isn't an http(s) URL.
+func (p Provider) UpstreamOrigin() string {
+	if p.IsPlugin() {
+		return ""
+	}
+	origin := ""
+	for pr := range p.speaking {
+		o := urlOrigin(p.Base(pr))
+		if o == "" || origin != "" && o != origin {
+			return ""
+		}
+		origin = o
+	}
+	return origin
+}
+
+// urlOrigin is u's lower-cased scheme://host[:port], an IPv6 host in
+// brackets; "" when u isn't an http(s) URL with a host.
+func urlOrigin(u string) string {
+	v, err := url.Parse(strings.TrimSpace(u))
+	if err != nil || v.Hostname() == "" {
+		return ""
+	}
+	scheme := strings.ToLower(v.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	host := strings.ToLower(v.Hostname())
+	if port := v.Port(); port != "" {
+		return scheme + "://" + net.JoinHostPort(host, port)
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return scheme + "://" + host
+}
+
 // Mask hides all but the ends of a secret.
 func Mask(s string) string {
 	if len(s) <= 8 {

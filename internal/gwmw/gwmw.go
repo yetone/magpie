@@ -81,6 +81,10 @@ type To struct {
 	Name    string `json:"name"`
 	Account string `json:"account,omitempty"` // the subscription's kind (claude, antigravity, …); empty for a key
 	Model   string `json:"model"`             // the model asked of it, by its id there
+	// Origin is the scheme://host[:port] the provider is sent to, with no
+	// userinfo, path, query or fragment (provider.UpstreamOrigin); empty for a
+	// plugin, or a provider whose protocols go to different hosts.
+	Origin string `json:"origin,omitempty"`
 }
 
 // Tried is a Run that also changes the body each provider the request is

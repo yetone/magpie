@@ -106,7 +106,7 @@ func triedOn(ctx context.Context, p provider.Provider, model string, body []byte
 	if len(runs.tried) == 0 {
 		return body
 	}
-	to := gwmw.To{ID: p.ID, Name: p.Name, Account: accountAgent(p), Model: model}
+	to := gwmw.To{ID: p.ID, Name: p.Name, Account: accountAgent(p), Model: model, Origin: p.UpstreamOrigin()}
 	for _, t := range runs.tried {
 		body = t.Tried(body, to)
 	}
