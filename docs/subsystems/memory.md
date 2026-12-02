@@ -58,7 +58,7 @@ A memory is one short text (`MaxText` runes) with:
 | `kind` | profile, preference, rule, reference, fact, procedure, episode | how long it stays true and where it goes in the digest. A field of its own, not a tag. |
 | `tags` | free words (`CleanTags`) | the user's own grouping. |
 | `origin` | user, agent, imported, inferred | who wrote it. An agent's save never changes text the user wrote (`TestUsersMemoryNotChangedByAnAgentsSave`). |
-| `status` | active, candidate, archived, superseded | only active ones are searched by default and digested. Candidates wait under "To review", whose list says agents don't use them until kept (`.lib-memreview`). |
+| `status` | active, candidate, archived, superseded | only active ones are searched by default and digested. Candidates wait under "To review", whose list says agents don't use them until kept or a second conversation says the same (`.lib-memreview`). |
 | `pinned` | bool | first in lists and digests. |
 
 Times (`created`, `updated`) are RFC3339 in the zone the memory was saved
@@ -277,7 +277,7 @@ further (`State.Since`), unless a range is picked.
   `TestStopEndsTheRun`). Before, every run read 10, and 400 took 40
   hours (RealZeroP27 on X).
 - State is `distill.json` beside the `memory` folder (`memdistill.Path`):
-  the switch, the model, the reasoning level, the range, the
+  the switch, the model, the reasoning level, the range, Keep, the
   conversations done, and the last run's time, counts, error and how
   many it left. A
   conversation's mark is dropped once it is before `Since`, or older
@@ -360,14 +360,43 @@ further (`State.Since`), unless a range is picked.
   conversation. A proposal whose quote isn't in what the user wrote
   (letters and digits compared, `bare`) is dropped: on real
   conversations those were the assistant's own instructions said back. A text the user deleted or archived is never proposed
-  again (`memory.Dismissed`, `TestDeletedNotProposedAgain`).
+  again (`memory.Dismissed`, `TestDeletedNotProposedAgain`). The
+  instructions ask to keep the user's hedging ("for now", "maybe", "I
+  think") instead of making a firm rule of a tentative remark.
+- A second conversation confirms (#8712, ApocalypseYun on X: every
+  finding waited for the user's hand). The memories shown to the model as
+  already known are the ones in use only (`known`); a candidate isn't
+  shown, so another conversation that says the same proposes it again.
+  `memory.Save` merges a distilled proposal into the waiting candidate of
+  the same scope and `norm` text, adding its conversation as a source,
+  and once the sources come from `memory.Confirms` (2) distinct
+  conversations (agent and session) the candidate is in use, still
+  inferred. The same conversation read again adds no source and confirms
+  nothing (`fromSession`); a dismissed text or one set aside stays out
+  however many conversations say it (`TestSecondConversationConfirms`,
+  `TestSecondConversationPutsItInUse`). Before, candidates were shown as
+  known, so they were never proposed again.
+- Keep what is learned at once (`State.Keep`, `SetKeep`, off by default):
+  under the memory card's Advanced (`lib-memmore`, shown while
+  conversations are read or the summary is on, open while Keep is on),
+  what is found is saved in use at once, still inferred, so the tidy and
+  retention treat it as before; after a read made with it on
+  (`State.Kept`), the row says "{k} new in use"
+  (`TestKeepPutsWhatIsFoundInUse`, `TestDistillKeepRoute`,
+  `library-memory-keep.test.cjs`). Switching it on leaves the candidates
+  already waiting where they are.
+- Upgrading: candidates from before stay To review. One is in use the
+  next time a conversation proposes it again, when its sources (the old
+  ones too) then span two conversations; with Keep on, the first
+  re-proposal puts it in use (`Save` makes a candidate active when an
+  active save of it comes).
 - A failed request stops the run, records the error for the row, and
   leaves the conversation to be read again next time
   (`TestFailureAndCap`).
 - Routes: `GET /api/memory/distill`, `POST /api/memory/distill`
-  `{on, model, effort?, days?}` (switching on, a new model, or a longer
-  range reads at once; a bad level or range is a 400,
-  `TestDistillRangeAndEffortRoutes`) and
+  `{on, model, effort?, days?, keep?}` (switching on, a new model, or a
+  longer range reads at once; keep reads nothing; a bad level or range is
+  a 400, `TestDistillRangeAndEffortRoutes`, `TestDistillKeepRoute`) and
   `POST /api/memory/distill/run`. The row polls every 2s while a run
   goes and reloads the memories when it ends. Search by meaning's row
   polls the same way while the model downloads or memories wait to be
@@ -685,5 +714,5 @@ mote-run sh -c 'MAGPIE_EMBED_DIR=$HOME/models/pml go test -run Embedder ./intern
 mote-run go test -run 'Distill|Dream|MemoryStats|ClaudeMem' ./internal/gui
 mote-run go test -tags nogui -run 'MemoryMCP|OwnMCP' ./internal/gateway
 mote-run go test ./internal/browsermcp ./internal/cli
-mote-run node --test internal/gui/tests/library-memory.test.cjs internal/gui/tests/library-memory-select.test.cjs internal/gui/tests/library-memory-suggest.test.cjs internal/gui/tests/library-memory-stats.test.cjs internal/gui/tests/library-memory-claudemem.test.cjs
+mote-run node --test internal/gui/tests/library-memory.test.cjs internal/gui/tests/library-memory-select.test.cjs internal/gui/tests/library-memory-suggest.test.cjs internal/gui/tests/library-memory-stats.test.cjs internal/gui/tests/library-memory-claudemem.test.cjs internal/gui/tests/library-memory-keep.test.cjs
 ```

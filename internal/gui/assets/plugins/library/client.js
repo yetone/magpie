@@ -1530,16 +1530,29 @@ magpie.plugin("library", (ctx) => {
       card.append(r);
     }
     body.append(card);
-    // what few change, folded under Advanced below the card while the
-    // summary is in the instructions: whether it gives each memory's why
-    // (#7780). Open while it doesn't, or while the user keeps it open.
-    if (mem.digest) {
-      const [more, list] = advFold({ cls: "lib-memmore", open: memMore || !!mem.digestOmitWhy, keep: (o) => { memMore = o; }, inner: "list lib-list" });
-      const r = el("div", "row lib-row lib-memwhy");
-      const w = el("div", "who");
-      w.append(el("div", "name", t("Include reasons in summary")));
-      r.append(glyph(GLYPH.rule), w, toggle(!mem.digestOmitWhy, t("Include reasons in summary"), (on) => memChange("memory/digest", { omitWhy: !on }, on ? t("Reasons are shown in the memories' summary") : t("Reasons are left out of the memories' summary"))));
-      list.append(r);
+    // what few change, folded under Advanced below the card: while the
+    // summary is in the instructions, whether it gives each memory's why
+    // (#7780); while conversations are read, whether what is learned is
+    // in use at once (#8712). Open while one isn't its default, or while
+    // the user keeps it open.
+    const keepRow = !!dist?.on;
+    if (mem.digest || keepRow) {
+      const [more, list] = advFold({ cls: "lib-memmore", open: memMore || !!mem.digestOmitWhy || !!(keepRow && dist.keep), keep: (o) => { memMore = o; }, inner: "list lib-list" });
+      if (mem.digest) {
+        const r = el("div", "row lib-row lib-memwhy");
+        const w = el("div", "who");
+        w.append(el("div", "name", t("Include reasons in summary")));
+        r.append(glyph(GLYPH.rule), w, toggle(!mem.digestOmitWhy, t("Include reasons in summary"), (on) => memChange("memory/digest", { omitWhy: !on }, on ? t("Reasons are shown in the memories' summary") : t("Reasons are left out of the memories' summary"))));
+        list.append(r);
+      }
+      if (keepRow) {
+        const d = dist;
+        const r = el("div", "row lib-row lib-memkeep");
+        const w = el("div", "who");
+        w.append(el("div", "name", t("Keep what is learned at once")));
+        r.append(glyph(GLYPH.search), w, toggle(!!d.keep, t("Keep what is learned at once"), (on) => distChange("memory/distill", { on: d.on, model: d.model || "", keep: on })));
+        list.append(r);
+      }
       body.append(more);
     }
 
@@ -1588,8 +1601,9 @@ magpie.plugin("library", (ctx) => {
 
     if (memStatus === "active" && !words.length && !memScope && !memPicking && (mem.suggestions || []).length) body.append(memSuggestions());
     // what is learned waits here unseen by agents, which read and search
-    // only what is kept (af3g453f on X took 378 of these for memories in use)
-    if (memStatus === "candidate" && shown.length) body.append(el("p", "lib-intro lib-memreview", t("Agents don't use these until you keep them.")));
+    // only what is kept, or what a second conversation proposed too (#8712;
+    // af3g453f on X took 378 of these for memories in use)
+    if (memStatus === "candidate" && shown.length) body.append(el("p", "lib-intro lib-memreview", t("Agents don't use these until you keep them or a second conversation says the same.")));
     const list = el("div", "list lib-list lib-mems" + (memPicking ? " picking" : ""));
     if (memOpen === "new") list.append(memDetail(null));
     // the one open to edit is drawn wherever it is in the list
@@ -1826,14 +1840,14 @@ magpie.plugin("library", (ctx) => {
     const r = el("div", "row lib-row lib-memdistill");
     const w = el("div", "who");
     w.append(el("div", "name", t("Learn from conversations")));
-    let line = t("Reads each finished conversation for what to remember. You review each one before agents see it.");
+    let line = t("Reads each finished conversation for what to remember. Agents use what you keep, or what a second conversation says too.");
     let err = false;
     // a run's progress, and what one left, so a long backlog is seen
     // going and Read now reads the rest (RealZeroP27 on X)
     const left = d.left ? " · " + t("{n} not read yet", { n: d.left }) : "";
     if (d.on && d.running) line = d.of ? t("Reading conversations… {n} of {m}", { n: d.doing || 0, m: d.of }) : t("Reading conversations…");
     else if (d.on && d.error) { line = t("Stopped {when}: {error}", { when: ago(d.last), error: d.error }) + left; err = true; }
-    else if (d.on && d.last) line = t("Read {when} · {k} new to review", { when: ago(d.last), k: d.added || 0 }) + left;
+    else if (d.on && d.last) line = (d.kept ? t("Read {when} · {k} new in use", { when: ago(d.last), k: d.added || 0 }) : t("Read {when} · {k} new to review", { when: ago(d.last), k: d.added || 0 })) + left;
     else if (d.on) line = t("Reads conversations quiet for 30 minutes, every hour");
     w.append(el("div", "sub" + (err ? " err" : ""), line));
     const acts = el("div", "lib-acts");

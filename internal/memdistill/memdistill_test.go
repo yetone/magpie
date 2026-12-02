@@ -642,3 +642,117 @@ func TestKeepReadsOnlyWhereTheGatewayIsServed(t *testing.T) {
 	}()
 	<-asked // the round after, waited on and not timed
 }
+
+// With Keep on, what is found is in use at once, still inferred and
+// from where it came; off (the default), it waits To review, and turning
+// Keep on leaves what waits where it is. The run records which it did, for
+// the row's line (#8712).
+func TestKeepPutsWhatIsFoundInUse(t *testing.T) {
+	sb := newSandbox(t)
+	on(t, "")
+	if st, _ := Load(); st.Keep {
+		t.Fatal("Keep is on by default")
+	}
+	sb.reply = func(user string) (string, error) {
+		_, conv, _ := strings.Cut(user, "Conversation:\n\n")
+		if strings.HasPrefix(conv, "User: a") {
+			return `[{"text":"Uses pnpm for now","kind":"preference","scope":"global","quote":"pnpm for now"}]`, nil
+		}
+		return `[{"text":"Answers in Chinese","kind":"preference","scope":"global","quote":"answer in Chinese"}]`, nil
+	}
+	sb.session("a", time.Hour, "a: pnpm for now", "ok")
+	if res, err := Run(context.Background(), "a/m", sb.complete); err != nil || res.Added != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if st, _ := Load(); st.Kept {
+		t.Fatalf("a run with Keep off says its finding is in use: %+v", st)
+	}
+	if st, err := SetKeep(true); err != nil || !st.Keep {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if st, _ := Load(); !st.Keep || !st.On {
+		t.Fatalf("not kept: %+v", st)
+	}
+	sb.session("b", time.Hour, "b: answer in Chinese", "ok")
+	if res, err := Run(context.Background(), "a/m", sb.complete); err != nil || res.Added != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if st, _ := Load(); !st.Kept || st.Added != 1 {
+		t.Fatalf("the row isn't told this run's finding is in use: %+v", st)
+	}
+	want := map[string]string{"Uses pnpm for now": memory.Candidate, "Answers in Chinese": memory.Active}
+	for _, m := range memories(t) {
+		if want[m.Text] != m.Status || m.Origin != memory.FromInferred || len(m.Sources) != 1 {
+			t.Errorf("%+v", m)
+		}
+		delete(want, m.Text)
+	}
+	if len(want) != 0 {
+		t.Fatalf("not saved: %v", want)
+	}
+}
+
+// What waits To review isn't shown to the model as known, so a second
+// conversation that says the same proposes it again, and that puts it in
+// use; the same conversation read again doesn't, and one the user threw
+// away stays away however many say it (#8712). The instructions keep the
+// user's hedging.
+func TestSecondConversationPutsItInUse(t *testing.T) {
+	sb := newSandbox(t)
+	on(t, "")
+	var users []string
+	sb.reply = func(user string) (string, error) {
+		users = append(users, user)
+		return `[{"text":"Uses pnpm for now","kind":"preference","scope":"global","quote":"pnpm for now"},
+			{"text":"Likes tabs","kind":"preference","scope":"global","quote":"tabs"}]`, nil
+	}
+	sb.session("a", time.Hour, "pnpm for now, and tabs", "ok")
+	if res, err := Run(context.Background(), "a/m", sb.complete); err != nil || res.Added != 2 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	for _, m := range memories(t) {
+		if m.Status != memory.Candidate {
+			t.Fatalf("first conversation: %+v", m)
+		}
+		if m.Text == "Likes tabs" {
+			if err := memory.Remove(m.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// a goes on and is read again: still one conversation
+	sb.at = sb.at.Add(time.Hour)
+	sb.list[0].Last = sb.at.Add(-40 * time.Minute)
+	if res, err := Run(context.Background(), "a/m", sb.complete); err != nil || res.Read != 1 || res.Added != 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if ms := memories(t); len(ms) != 1 || ms[0].Status != memory.Candidate || len(ms[0].Sources) != 1 {
+		t.Fatalf("a read again: %+v", ms[0])
+	}
+	sb.session("b", time.Hour, "pnpm for now, and tabs", "ok")
+	if res, err := Run(context.Background(), "a/m", sb.complete); err != nil || res.Read != 1 || res.Added != 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	last := users[len(users)-1]
+	if known, _, _ := strings.Cut(last, "Conversation:"); strings.Contains(known, "pnpm") {
+		t.Fatalf("a candidate was shown as known:\n%s", known)
+	}
+	ms := memories(t)
+	if len(ms) != 1 || ms[0].Text != "Uses pnpm for now" || ms[0].Status != memory.Active || ms[0].Origin != memory.FromInferred || len(ms[0].Sources) != 2 {
+		t.Fatalf("after a second conversation: %+v", ms)
+	}
+	// in use now, it is known and shown
+	sb.session("c", time.Hour, "pnpm for now, and tabs", "ok")
+	if _, err := Run(context.Background(), "a/m", sb.complete); err != nil {
+		t.Fatal(err)
+	}
+	if known, _, _ := strings.Cut(users[len(users)-1], "Conversation:"); !strings.Contains(known, "- Uses pnpm for now") {
+		t.Fatalf("in use, not shown as known:\n%s", known)
+	}
+	if n := len(memories(t)); n != 1 {
+		t.Fatalf("%d memories: a deleted one came back", n)
+	}
+	if !strings.Contains(prompt, `Keep the user's hedging in the text ("for now", "maybe", "I think")`) {
+		t.Fatal("the instructions don't keep the user's hedging")
+	}
+}

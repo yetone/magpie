@@ -2,7 +2,9 @@
 // model what in them is worth remembering: a preference the user stated,
 // a rule learned from a correction, a fact of the project the code
 // doesn't say. What it finds waits in memory as a candidate (To review)
-// until the user keeps it; nothing it proposes reaches an agent before.
+// until the user keeps it or a second conversation proposes it again
+// (memory.Save); nothing it proposes reaches an agent before. With Keep
+// switched on, what it finds is in use at once.
 //
 // It runs when switched on (State.On), on sessions quiet for Quiet, each
 // once for what it held when read: a session that goes on is read again
@@ -85,6 +87,9 @@ type State struct {
 	// Effort is the reasoning level the model is asked at, reading and
 	// tidying, fitted to its own levels as it is sent; "" its default
 	Effort string `json:"effort,omitempty"`
+	// Keep saves what is found in use (active) at once, not To review;
+	// still inferred, so the tidy and retention treat it as before (#8712)
+	Keep bool `json:"keep,omitempty"`
 	// Since is when it was switched on or the range picked, less the
 	// range: older sessions aren't read. Zero with All
 	Since time.Time `json:"since,omitzero"`
@@ -97,7 +102,10 @@ type State struct {
 	LastModel string    `json:"lastModel,omitempty"`
 	Read      int       `json:"read,omitempty"`
 	Added     int       `json:"added,omitempty"`
-	Error     string    `json:"error,omitempty"`
+	// Kept is the last run's Added saved in use (Keep was on), not To
+	// review, so the row says which they were
+	Kept  bool   `json:"kept,omitempty"`
+	Error string `json:"error,omitempty"`
 	// Left is how many were due and not read when the last run ended:
 	// stopped, failed or past PerRun
 	Left int `json:"left,omitempty"`
@@ -266,6 +274,13 @@ func SetEffort(effort string) (State, error) {
 	return change(func(s *State) { s.Effort = effort })
 }
 
+// SetKeep picks whether what is found is in use at once (on) or waits
+// To review until kept or proposed again from another conversation (off,
+// the default). What waits already stays where it is.
+func SetKeep(on bool) (State, error) {
+	return change(func(s *State) { s.Keep = on })
+}
+
 // efforts are the levels SetEffort takes (gateway's effortRank).
 var efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
@@ -334,6 +349,7 @@ func runUpTo(ctx context.Context, auto string, complete Complete, limit int) (Re
 	}
 	_, err = change(func(s *State) {
 		s.Last, s.LastModel, s.Read, s.Added, s.Error, s.Left = now().UTC(), model, res.Read, res.Added, "", res.left
+		s.Kept = st.Keep
 		if runErr != nil {
 			s.Error = runErr.Error()
 		}
@@ -487,7 +503,7 @@ func run(ctx context.Context, st State, model, effort string, complete Complete,
 		}
 		r.Read++
 		r.done[key(s)] = s.Last
-		r.Added += keep(parse(reply), s, proj, said(tr))
+		r.Added += keep(parse(reply), s, proj, said(tr), st.Keep)
 	}
 	return r, nil
 }
@@ -528,7 +544,9 @@ func cut(s string, max int) string {
 func cutBytes(s string) string { return strings.ToValidUTF8(s, "") }
 
 // known are the memories the model is shown, so it proposes none of them
-// again: the active and waiting ones everyone has, and the project's.
+// again: the ones in use everyone has, and the project's. The ones waiting
+// To review aren't shown: one proposed again from another conversation is
+// what confirms it (memory.Save, #8712), and shown, it never was.
 func known(proj *memory.Project) []string {
 	ms, _, err := memory.All()
 	if err != nil {
@@ -536,7 +554,7 @@ func known(proj *memory.Project) []string {
 	}
 	var out []string
 	for _, m := range ms {
-		if m.Status != memory.Active && m.Status != memory.Candidate {
+		if m.Status != memory.Active {
 			continue
 		}
 		if m.Scope == memory.Global || proj != nil && m.Scope == "project:"+proj.Key {
@@ -588,6 +606,8 @@ Keep only what stays true beyond this conversation and that a later assistant co
 
 Each item rests on words the user wrote in this conversation: quote them exactly. Leave out what only the assistant said, such as rules it follows from its own instructions or notes.
 
+Keep the user's hedging in the text ("for now", "maybe", "I think") rather than turning a tentative remark into a firm rule.
+
 A rule or convention of one project belongs in the project's own instruction files and docs, which the user keeps up to date, not here: leave it out unless it is about how this user works everywhere. Never keep an item that disagrees with what the project's files say in the conversation.
 
 Leave out: the task itself and its progress, anything about this conversation alone, code details visible in the repository, what the project's instruction files or docs say, secrets (keys, tokens, passwords), and anything already in "Already known". When nothing is worth keeping, answer [].
@@ -636,13 +656,14 @@ func parse(reply string) []found {
 	return out
 }
 
-// keep saves what was found as candidates, each from s, and counts the
-// new ones. Each rests on words the user wrote (in their, as bare gives
-// it): one without is the assistant's own instructions or notes said back,
-// or made up, and is dropped. A kind not known is a fact; a project scope
+// keep saves what was found as candidates, or in use at once with active
+// (State.Keep), each from s, and counts the new ones. Each rests on words
+// the user wrote (in their, as bare gives it): one without is the
+// assistant's own instructions or notes said back, or made up, and is
+// dropped. A kind not known is a fact; a project scope
 // without a project is everyone's, and a scope not said is the kind's
 // (memory.DefaultScope).
-func keep(fs []found, s sessions.Session, proj *memory.Project, their string) int {
+func keep(fs []found, s sessions.Session, proj *memory.Project, their string, active bool) int {
 	n := 0
 	for i, f := range fs {
 		if i >= MaxPerSession {
@@ -674,6 +695,9 @@ func keep(fs []found, s sessions.Session, proj *memory.Project, their string) in
 			p = proj
 		}
 		why, status := cut(strings.TrimSpace(f.Why), 300), memory.Candidate
+		if active {
+			status = memory.Active
+		}
 		src := &memory.Source{Agent: s.Agent, Session: s.ID, Dir: s.Cwd, Quote: cut(strings.TrimSpace(f.Quote), 300)}
 		_, added, err := memory.Save(memory.Input{Text: &text, Kind: &kind, Scope: &scope, Why: &why, Status: &status}, memory.FromInferred, src, p)
 		if err == nil && added {
