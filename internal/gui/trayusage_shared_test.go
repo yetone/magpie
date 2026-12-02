@@ -148,3 +148,43 @@ func TestTraySetAsideWindows(t *testing.T) {
 		t.Fatalf("claude %+v", cells)
 	}
 }
+
+// plugins#1891 (keleus): Settings named the menu bar's windows from the
+// whole card, while the menu bar draws the card less the windows of
+// models the account doesn't serve (provider.ModelsShown). With the
+// Claude & GPT pool off, Gemini's two windows were "5h" and "7d" to the
+// menu bar but "5h:gemini · 5 hours" and "7d:gemini · 7 days" to
+// Settings, so Gemini's 7 days picked alone matched nothing and the card
+// showed all it had. Settings offers the windows the menu bar has, by
+// the kinds it reads them by.
+func TestTrayKindsFollowTheShownWindows(t *testing.T) {
+	now := time.Date(2026, 12, 3, 0, 40, 0, 0, time.UTC)
+	q := antigravityStarter()
+	q.Windows = slices.DeleteFunc(q.Windows, func(w provider.QuotaWindow) bool { return w.Pool != "" })
+	week, five := 7*24*time.Hour, 5*time.Hour
+	q.Windows = append(q.Windows,
+		provider.QuotaWindow{Name: "7 days", Pool: "Gemini", Used: 20.6, Span: week, Aside: true},
+		provider.QuotaWindow{Name: "5 hours", Pool: "Gemini", Used: 2.8, Span: five, Aside: true},
+		provider.QuotaWindow{Name: "7 days", Pool: "Claude & GPT", Span: week, Aside: true, ModelsOff: true},
+		provider.QuotaWindow{Name: "5 hours", Pool: "Claude & GPT", Span: five, Aside: true, ModelsOff: true})
+	for i := range q.Windows {
+		if q.Windows[i].Family != "" && q.Windows[i].Family != "Gemini" {
+			q.Windows[i].ModelsOff = true
+		}
+	}
+	var picked string
+	for _, w := range withTrayKinds([]provider.SubscriptionQuota{q})[0].Windows {
+		if w.ModelsOff && w.TrayKind != "" {
+			t.Errorf("Settings offers %s · %s, which the menu bar doesn't show, as %q", w.Pool, w.Name, w.TrayKind)
+		}
+		if w.Pool == "Gemini" && w.Name == "7 days" {
+			picked = w.TrayKind
+		}
+	}
+	shown := q
+	shown.Windows = slices.DeleteFunc(slices.Clone(q.Windows), func(w provider.QuotaWindow) bool { return w.ModelsOff })
+	cells, _, _ := trayCardsView("en", []provider.SubscriptionQuota{shown}, now, true, false, map[string][]string{"antigravity": {picked}})
+	if len(cells) != 1 || !slices.Equal(cells[0].Rows, []string{"79%"}) {
+		t.Fatalf("Gemini's 7 days picked alone (%q): %+v", picked, cells)
+	}
+}
