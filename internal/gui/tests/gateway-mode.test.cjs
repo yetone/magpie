@@ -37,9 +37,10 @@ function settingsPayload(over) {
 // agents says whether magpie found agents here: Automatic is on without
 // notice is the warning on Codex's subagents row, when the answer
 // carries one
-function server(lang, posts, { web = true, gateway = true, agents = false, notice } = {}) {
-  const why = (mode) => (mode === "on" || mode === "off" ? mode : agents ? "" : "no-agents");
-  const on = (mode) => web && (mode === "on" || (mode !== "off" && !agents));
+// box: magpie runs in a container, in gateway mode with agents found too
+function server(lang, posts, { web = true, gateway = true, agents = false, notice, box = false } = {}) {
+  const why = (mode) => (mode === "on" || mode === "off" ? mode : box ? "container" : agents ? "" : "no-agents");
+  const on = (mode) => web && (mode === "on" || (mode !== "off" && (box || !agents)));
   let cur = settingsPayload({ lang, web, gatewayMode: "", gatewayOn: web && gateway, gatewayWhy: web && gateway ? why("") : "", ...(notice ? { notice, codexAgentsV1: true } : {}) });
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
@@ -203,6 +204,43 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, [], where);
         await context.close();
       }
+    }
+  });
+}
+
+// meili145 on X: the Docker image's page showed Agents, as a CLI a
+// subscription's sign-in installed in the container was found as an agent.
+// A container is in gateway mode by itself (gatewaymode.go): no Agents tab
+// with an agent found, an address kept for it opening Providers, and
+// Settings saying why in every language, at a narrow window too. Sessions
+// and Artifacts stay: other computers' agents fill them through the
+// gateway.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a container's page`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    const said = { en: "Now on: magpie runs in a container", zh: "当前开启：magpie 运行在容器中", "zh-TW": "目前開啟：magpie 執行於容器中", ja: "現在オン：magpie はコンテナで動いています", de: "Jetzt an: magpie läuft in einem Container" };
+    for (const lang of Object.keys(said)) for (const width of [1100, 420]) {
+      const where = `${engine} ${lang} ${width}`;
+      const context = await browser.newContext({ viewport: { width, height: 720 }, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", server(lang, [], { agents: true, box: true }));
+      await page.goto("http://magpie.test/?view=agents");
+      await page.waitForSelector("#nav button.on");
+      assert.deepEqual(await viewShown(page), ["view-providers"], `${where}: ?view=agents`);
+      const left = await page.evaluate(() => [...document.querySelectorAll("#nav button[data-view]")].filter((b) => !b.hidden).map((b) => b.dataset.view));
+      assert.deepEqual(left, KEPT, `${where}: the tabs`);
+      await page.locator("#prefs").click();
+      await page.waitForSelector("#gatewayModeSegs .opt");
+      const sub = await page.locator("#gatewayModeSub").textContent();
+      assert.ok(sub.includes(said[lang]), `${where}: why: ${sub}`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${where}: the page scrolls sideways`);
+      assert.deepEqual(errors, [], where);
+      await context.close();
     }
   });
 }

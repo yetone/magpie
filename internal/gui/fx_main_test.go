@@ -34,5 +34,8 @@ func TestMain(m *testing.M) {
 		os.Setenv("MAGPIE_NOTES_FEED", "http://"+addr+"/") // no test asks the site for notes
 	}
 	testenv.NoTestLog() // #8401
+	// a run in a container (CI's Go in Docker) is not a magpie in one: the
+	// tests of gateway mode say when they are
+	containerKept = func() bool { return false }
 	os.Exit(testenv.Run(m))
 }

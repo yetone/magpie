@@ -26,9 +26,13 @@ import (
 // windows show everything whatever it says.
 //
 // Settings' choice (settings.GatewayMode, "on" or "off") wins; with none,
-// `magpie web --gateway` turns it on, and so does a magpie web with no
-// agent on its machine (a container, a NAS). Settings › General turns it
-// off again, which brings the pages back.
+// `magpie web --gateway` turns it on, and so do a magpie web in a
+// container and one with no agent on its machine (a NAS). A container is
+// a gateway whatever is found in it: a CLI a subscription's sign-in
+// installed there (Cursor's cursor-agent, Devin's) is detected as an
+// agent, and the Docker page showed Agents, which can do nothing there
+// (meili145 on X). Settings › General turns it off again, which brings
+// the pages back.
 
 // WebGateway is `magpie web --gateway`'s.
 var WebGateway atomic.Bool
@@ -38,8 +42,9 @@ var WebGateway atomic.Bool
 var webPage atomic.Bool
 
 // gatewayMode says whether the page is in gateway mode, and why: "on" or
-// "off" (Settings' choice), "flag" (magpie web --gateway), "no-agents", or
-// "" (the app's windows, or magpie web on a machine with agents).
+// "off" (Settings' choice), "flag" (magpie web --gateway), "container",
+// "no-agents", or "" (the app's windows, or magpie web on a machine with
+// agents).
 func gatewayMode(web bool) (bool, string) {
 	if !web {
 		return false, ""
@@ -50,6 +55,9 @@ func gatewayMode(web bool) (bool, string) {
 	}
 	if WebGateway.Load() {
 		return true, "flag"
+	}
+	if containerKept() {
+		return true, "container"
 	}
 	if !agentsHere() {
 		return true, "no-agents"
@@ -62,6 +70,11 @@ func gatewayMode(web bool) (bool, string) {
 // WSL's agents are those last listed: a hung wsl.exe doesn't hold the
 // Sessions page (sessions.Dirs asks this). A test's own.
 var agentsHere = func() bool { return slices.ContainsFunc(agent.AllKnown(), (*agent.Agent).Detected) }
+
+// containerKept is inContainer asked once: a process doesn't move into or
+// out of a container, and ownSessionsOff asks on every read of a session.
+// A test's own.
+var containerKept = sync.OnceValue(func() bool { return inContainer() })
 
 // gatewayModeRoutes: POST /api/settings/gateway-mode {"mode": "on" | "off"
 // | ""} sets Settings' choice, "" leaving it to magpie again.
@@ -108,7 +121,7 @@ func ownSessionsOff() bool {
 			on = true
 		case "off":
 		default:
-			on = WebGateway.Load() || !agentsHereKept()
+			on = WebGateway.Load() || containerKept() || !agentsHereKept()
 		}
 	}
 	ownTurned(on)
