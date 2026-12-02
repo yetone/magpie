@@ -8923,7 +8923,10 @@ function routingPage(part) {
     for (const id of g.members) {
       const info = g.memberInfo?.find((x) => x.id === id);
       const on = id === picked;
-      const b = el("button", "rt-pick" + (on ? " on" : "") + (info && !info.ready ? " off" : ""));
+      // a member no provider serves now stays picked till another is; it
+      // says so in words and a strike-through, not a fainter chip alone (#7337)
+      const unavailable = !!info && !info.ready;
+      const b = el("button", "rt-pick" + (on ? " on" : "") + (unavailable ? " off" : ""));
       b.type = "button";
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(on));
@@ -8931,10 +8934,12 @@ function routingPage(part) {
       b.append(el("span", "dot"), memberIcon(id), el("span", "n", memberName(id)));
       const note = [memberNote(id), speedIn(g, id), freeIn(g, id) && t("free")].filter(Boolean).join(" · ");
       if (note) b.append(el("small", "", note));
-      b.title = on ? t("Every request goes to {name}", { name: memberLabel(g, id) })
-        : info?.providerOff ? offWords(info)
-        : info && !info.ready ? t("No provider serves {id} now; it is skipped", { id })
+      // a provider switched off is said by its note already
+      if (unavailable && !info.providerOff) b.append(el("small", "rt-pick-unavailable", t("no provider serves it now")));
+      const why = info?.providerOff ? offWords(info) : unavailable ? t("No provider serves {id} now; it is skipped", { id }) : "";
+      const action = on ? t("Every request goes to {name}", { name: memberLabel(g, id) })
         : t("Send every request to {name}", { name: memberLabel(g, id) });
+      b.title = [why, action].filter(Boolean).join("\n");
       b.onclick = (e) => {
         e.stopPropagation(); // the card opens the editor; this picks
         if (on) return;

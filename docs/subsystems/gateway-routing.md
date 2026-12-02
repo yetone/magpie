@@ -139,6 +139,14 @@ It sends repeat health pings every 25 seconds while the connection is silent.
 This keeps idle-sensitive proxy routes open as OpenAI renders the image.
 Other vendors and non-image OpenAI requests retain the standard ping interval.
 
+A Manual group's card keeps its saved pick when no provider serves that
+member any more: the member's chip (`pickRow` in
+[`plugins/routing/client.js`](../../internal/gui/assets/plugins/routing/client.js))
+strikes its name through, greys its logo and says "no provider serves it
+now" (or, by its note, that its provider is switched off), picked or not,
+and its tooltip gives the reason before what a click does. Picking another member saves the group with its members unchanged
+(#7337; `TestManualPickUnavailable`, `group-pick-unavailable.test.cjs`).
+
 ## Routing recipes
 
 A routing group's templates (`provider.Templates` in

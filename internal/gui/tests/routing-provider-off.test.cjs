@@ -86,9 +86,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const pick = hand.locator('.rt-pick[data-member="b/sol"]');
         assert.equal(await pick.locator(".n").textContent(), "sol");
         assert.equal(await pick.locator("small").textContent(), `B Cloud · ${off}`);
-        assert.equal(await pick.getAttribute("title"), why);
+        // why it is skipped comes first, then what a click does (#7337)
+        assert.equal((await pick.getAttribute("title")).split("\n")[0], why);
         assert.equal(await pick.evaluate((b) => b.classList.contains("off")), true);
-        assert.equal(await hand.locator('.rt-pick[data-member="c/sol"]').getAttribute("title"), await say("No provider serves {id} now; it is skipped", { id: "c/sol" }));
+        assert.equal((await hand.locator('.rt-pick[data-member="c/sol"]').getAttribute("title")).split("\n")[0], await say("No provider serves {id} now; it is skipped", { id: "c/sol" }));
 
         // a group magpie found lists only the members it can send to, and
         // its logos are theirs: the switched-off one is counted in a tag

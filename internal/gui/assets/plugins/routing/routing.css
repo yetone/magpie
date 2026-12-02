@@ -771,7 +771,11 @@ button.rt-session { cursor: pointer; }
 .rt-pick small { color: var(--faint); font-size: 10.5px; white-space: nowrap; }
 .rt-pick.on { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); cursor: default; }
 .rt-pick.on .dot { background: var(--accent); box-shadow: none; }
-.rt-pick.off { opacity: .55; }
+.rt-pick.off { opacity: .8; }
+.rt-pick.off.on { border-color: color-mix(in srgb, var(--amber, var(--muted)) 65%, var(--line)); }
+.rt-pick.off .n { text-decoration: line-through; text-decoration-thickness: 1px; }
+.rt-pick.off .ic, .rt-pick.off .ic-stack { filter: grayscale(1); opacity: .7; }
+.rt-pick .rt-pick-unavailable { color: var(--amber, var(--muted)); font-weight: 600; }
 .rt-pick:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
 .rt-gnone { padding: 14px; font-size: 12px; line-height: 1.5; }
 /* the routing groups switched off: where they were, a line of why and the
