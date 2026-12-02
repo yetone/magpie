@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -16,6 +17,10 @@ import (
 // Codex's sync had just written read 150 times over (226 MB). A write of
 // the same size and time is still seen.
 func TestRecentFileReadAgainIntoOneBuffer(t *testing.T) {
+	synctest.Test(t, testRecentFileReadAgainIntoOneBuffer)
+}
+
+func testRecentFileReadAgainIntoOneBuffer(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.toml")
 	big := bytes.Repeat([]byte("model = \"gpt-5.5\"\n"), 1<<16)
 	if err := os.WriteFile(p, big, 0o600); err != nil {
