@@ -2,6 +2,9 @@ package plugin
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -68,5 +71,24 @@ func TestPluginOwnIconAndKeyHint(t *testing.T) {
 		if p.ID == "lemon" && p.Icon != lemon.Icon {
 			t.Errorf("cached icon = %.60q", p.Icon)
 		}
+	}
+}
+
+func TestInstalledIconFromAPathUsesTheEntrysPackage(t *testing.T) {
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "index.js")
+	if err := os.WriteFile(entry, []byte("export default async () => ({})\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	icon := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte("small fixture"))
+	pkg, err := json.Marshal(map[string]any{"magpie": map[string]string{"icon": icon}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), pkg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := InstalledIcon(entry); got != icon {
+		t.Fatalf("InstalledIcon of a path to an entry file = %q, want its package's %q", got, icon)
 	}
 }

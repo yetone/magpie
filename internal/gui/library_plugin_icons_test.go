@@ -141,3 +141,75 @@ func TestLibraryPluginIconsCacheBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestLibraryPluginIconFromALocalEntry(t *testing.T) {
+	cfg := pluginsSandbox(t)
+	if err := os.MkdirAll(cfg, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "index.js")
+	if err := os.WriteFile(entry, []byte("export default async () => ({})\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var imageData bytes.Buffer
+	if err := png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	icon := "data:image/png;base64," + base64.StdEncoding.EncodeToString(imageData.Bytes())
+	fixtures := map[string]any{
+		filepath.Join(dir, "package.json"): map[string]any{
+			"magpie": map[string]string{"icon": icon},
+		},
+		filepath.Join(cfg, "plugins.json"): map[string]any{"plugins": []map[string]string{{"spec": entry}}},
+		filepath.Join(cfg, "library.json"): map[string]any{
+			"mcp": []map[string]string{{
+				"name":      "local-tools",
+				"transport": "http",
+				"url":       strings.TrimRight(gateway.URL(), "/") + gateway.ToolsMCPOne + gateway.ToolPrefix(entry),
+				"plugin":    plugin.Name(entry),
+			}},
+		},
+	}
+	for path, fixture := range fixtures {
+		b, err := json.Marshal(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, read := range map[string]func() []library.ServerView{
+		"Library": func() []library.ServerView {
+			view, err := libraryRead(nil, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return view.Servers
+		},
+		"MCP-only": func() []library.ServerView {
+			view, err := mcpView(&library.Result{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.MCP == nil {
+				t.Fatal("MCP-only answer has no Library")
+			}
+			return view.MCP.Servers
+		},
+	} {
+		servers := read()
+		if len(servers) != 1 {
+			t.Fatalf("%s servers: %+v", name, servers)
+		}
+		file, ok := strings.CutPrefix(servers[0].Icon, "file:")
+		if !ok {
+			t.Fatalf("%s local plugin icon = %q, want a cached file icon", name, servers[0].Icon)
+		}
+		b, err := os.ReadFile(provider.IconFile(file))
+		if err != nil || !bytes.Equal(b, imageData.Bytes()) {
+			t.Fatalf("%s reading cached local plugin icon: %v, image matches: %v", name, err, bytes.Equal(b, imageData.Bytes()))
+		}
+	}
+}

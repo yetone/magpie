@@ -870,7 +870,11 @@ func installedOwn(spec string) (own struct {
 	Icon string `json:"icon"`
 	Name string `json:"name"`
 }) {
-	b, err := os.ReadFile(filepath.Join(Target(spec), "package.json"))
+	target := Target(spec)
+	if st, err := os.Stat(target); err == nil && !st.IsDir() {
+		target = filepath.Dir(target)
+	}
+	b, err := os.ReadFile(filepath.Join(target, "package.json"))
 	if err != nil {
 		return own
 	}
