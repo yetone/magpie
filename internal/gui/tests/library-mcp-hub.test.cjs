@@ -45,6 +45,9 @@ const fixture = (on, st = {}) => ({
     { id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json`, ...(on ? { hub: "on" } : {}) },
     { id: "codex", name: "Codex", icon: "codex-color", mcp: `${HOME}/.codex/config.toml`, ...(on ? { hub: "own" } : {}) },
     { id: "claude-desktop", name: "Claude Desktop", icon: "claude-color", mcp: `${HOME}/Library/Application Support/Claude/claude_desktop_config.json`, noRemote: true, ...(on ? { hub: "no-remote" } : {}) },
+    // Claude Science: it starts a server only as a command (its remote ones
+    // are in its own database), so it keeps each server's own entry
+    ...(st.science ? [{ id: "claude-science", name: "Claude Science", icon: "claude-color", skills: `${HOME}/.claude-science/skills`, mcp: `${HOME}/.claude-science/mcp/local-mcp.json`, noRemote: true, commandsOnly: true, ...(on ? { hub: "commands" } : {}) }] : []),
     ...(st.conflict ? [{ id: "agy", name: "Antigravity", icon: "antigravity-color", mcp: `${HOME}/.agy/mcp.json`, noEnvRefs: true, ...(on ? { hub: st.conflictState || "taken" } : {}) }] : []),
     // given none of the library's servers yet: Connect gives it them
     ...(st.cursor ? [{ id: "cursor", name: "Cursor", icon: "cursor", mcp: `${HOME}/.cursor/mcp.json`, ...(on && st.cursorOn ? { hub: "on" } : {}) }] : []),
@@ -456,6 +459,75 @@ test("router entry conflicts block the affected server chip", async (t) => {
             assert.deepEqual(st.all, [{ agents: ["claude", "codex", "claude-desktop", "agy"], on: true }]);
             assert.equal(await agy.getAttribute("aria-disabled"), "true", "the conflicting router chip stopped being blocked");
             assert.equal(await direct.getAttribute("aria-disabled"), null, "a directly supported server stopped being selectable");
+          } finally {
+            await ctx.close();
+          }
+        });
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
+// Claude Science (xxxh155279 on X): a Library agent for its skills and its
+// local servers. It runs only a server it starts as a command, so a remote
+// server's chip is blocked with why, and with the router on it is named
+// among the agents that keep each server's own entry, why in full too.
+test("Claude Science takes commands only", async (t) => {
+  I18N = strings().I18N;
+  for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    try {
+      for (const width of [1100, 420]) for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+        await t.test(`${engine} ${lang} ${width}px`, async () => {
+          const w = (key, vars) => tr(lang, key, vars);
+          const st = { on: false, sent: [], opened: [], all: [], copied: [], conflict: true, science: true, docsAgents: ["claude"], directAgents: ["claude"], web: width < 800 };
+          const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+          try {
+            const page = await ctx.newPage();
+            page.setDefaultTimeout(5000);
+            page.setDefaultNavigationTimeout(60000);
+            const errors = [];
+            page.on("pageerror", (e) => errors.push(e.message));
+            await page.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
+            await page.route("**/*", server(lang, st));
+            await page.goto("http://magpie.test/");
+            await page.locator('button[data-view="library"]').click();
+            const v = page.locator("#view-library");
+            // a command: given; a remote server: blocked, with why (its
+            // warning then covers the foot, so it goes last)
+            const tools = v.locator('.lib-server[data-server="my-tools"] .lib-ag[data-agent="claude-science"]');
+            await tools.waitFor();
+            assert.equal(await tools.getAttribute("aria-disabled"), null);
+            const given = page.waitForResponse((r) => r.url().endsWith("/servers/agents") && r.request().method() === "POST");
+            await tools.click();
+            await given;
+            assert.deepEqual(st.sent, [{ name: "my-tools", agents: ["claude", "claude-science"] }]);
+            st.sent.length = 0;
+            const docs = v.locator('.lib-server[data-server="docs"] .lib-ag[data-agent="claude-science"]');
+            assert.equal(await docs.getAttribute("aria-disabled"), "true");
+            assert.equal(await docs.getAttribute("title"), w("{agent} runs only a server it starts as a command: it keeps remote ones in its own database, which magpie doesn't write", { agent: "Claude Science" }));
+            await docs.dispatchEvent("click");
+            assert.deepEqual(st.sent, []);
+            assert.deepEqual(await sideways(page), [], "sideways scroll, off");
+
+            // the router on: named with why, kept in the sheet
+            await v.locator(".lib-hub .lib-switch").click();
+            await page.waitForFunction(() => document.querySelector("#view-library .lib-hub .lib-switch")?.getAttribute("aria-checked") === "true");
+            const why = v.locator('.lib-hub-why[data-why="commands"]');
+            assert.equal((await why.textContent()).trim(), w("{agents} runs only servers it starts as a command, so it keeps each server's own entry.", { agents: "Claude Science" }));
+            await v.locator(".lib-hubat .lib-hubconnect").click();
+            const sheet = page.locator(".lib-hubsheet");
+            await sheet.waitFor();
+            const row = sheet.locator('.lib-hubagent[data-agent="claude-science"]');
+            assert.equal(await row.getAttribute("data-state"), "commands");
+            assert.equal(await row.locator(".lib-switch").count(), 0);
+            assert.equal((await row.locator(".lib-hubtag").textContent()).trim(), w("Own entries"));
+            await row.locator(".lib-hubinfo").click();
+            assert.equal((await sheet.locator('.lib-hubwhy[data-why="commands"]').textContent()).trim(), w("It runs only servers it starts as a command, so it keeps each server's own entry"));
+            assert.deepEqual(await sideways(page), [], "sideways scroll, on");
+            assert.deepEqual(errors, []);
           } finally {
             await ctx.close();
           }

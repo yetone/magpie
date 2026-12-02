@@ -425,6 +425,9 @@ const (
 	// no type, and a credential only as a {"env": NAME} reference
 	// (egoist/oi src/plane/mcp.zig, docs/mcp.md)
 	fmtOi
+	// fmtScience is Claude Science's local-mcp.json: a list of servers,
+	// each by its name, a command alone (science.go)
+	fmtScience
 )
 
 // mcpFile is the file an agent keeps its user-wide MCP servers in.
@@ -521,6 +524,11 @@ func (f *mcpFile) supports(s *Server) error {
 	}
 	if f.Format == fmtOi {
 		if err := oiTakes(s); err != nil {
+			return err
+		}
+	}
+	if f.Format == fmtScience {
+		if err := scienceTakes(s); err != nil {
 			return err
 		}
 	}
@@ -1267,6 +1275,12 @@ func (f *mcpFile) encode(s *Server) ordered {
 			}
 			optional("env", s.Env)
 		}
+	case fmtScience:
+		// as Claude Science's own save writes one (LocalMcpStore, its
+		// schema's defaults filled in): the name goes first (sciencePut)
+		add("command", s.Command)
+		add("args", list(s.Args))
+		add("env", strs(s.Env))
 	case fmtPIDesktop:
 		// as PI-Desktop's own save writes one (McpConfig): its label, then
 		// stdio's command, args and env, or http's url and headers, each
@@ -1628,6 +1642,9 @@ func (f *mcpFile) decode(name string, m map[string]any) (*Server, bool) {
 		case t == "stdio" || t == "":
 			local(str(m, "command"), m["args"], m["env"])
 		}
+	case fmtScience:
+		// a command alone (iCn)
+		local(str(m, "command"), m["args"], m["env"])
 	case fmtPIDesktop:
 		// its two transports, by name (createEntry); another is none it
 		// connects to
@@ -1671,6 +1688,9 @@ func (f *mcpFile) entries() (map[string]map[string]any, error) {
 	}
 	if f.Format == fmtLiveAgent {
 		return liveAgentEntries(f.Path)
+	}
+	if f.Format == fmtScience {
+		return scienceEntries(f.Path)
 	}
 	if f.Format == fmtPIDesktop {
 		return piDesktopEntries(f.Path)
@@ -1947,6 +1967,9 @@ var owned = map[mcpFormat][]string{
 	// the label, description and a timeoutSeconds magpie didn't write
 	// (callKeys) are the user's
 	fmtPIDesktop: {"transport", "url", "headers", "command", "args", "env"},
+	// a description, origin and the rest of what its own add records
+	// are the user's
+	fmtScience: {"command", "args", "env"},
 	// enabled, cwd, the timeouts, auth, oauth, toolFilter, sslVerify and
 	// the client certificate are the user's; a type is the alias OpenClaw
 	// rewrites to transport
@@ -2109,6 +2132,8 @@ func (f *mcpFile) putEntry(s *Server, o ordered) error {
 		return nil
 	case fmtLiveAgent:
 		return liveAgentPut(f.Path, s.Name, o)
+	case fmtScience:
+		return sciencePut(f.Path, s.Name, o)
 	case fmtPIDesktop:
 		return piDesktopPut(f.Path, s.Name, o)
 	}
@@ -2160,6 +2185,8 @@ func (f *mcpFile) del(name string) error {
 		return delCodex(f.Path, name, true)
 	case fmtLiveAgent:
 		return liveAgentDel(f.Path, name)
+	case fmtScience:
+		return scienceDel(f.Path, name)
 	case fmtPIDesktop:
 		return piDesktopDel(f.Path, name)
 	case fmtGoose:

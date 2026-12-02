@@ -534,6 +534,10 @@ type AgentView struct {
 	Note            string   `json:"note,omitempty"`
 	NoSSE           bool     `json:"noSSE,omitempty"`
 	NoRemote        bool     `json:"noRemote,omitempty"`
+	// CommandsOnly: it runs only a server it starts as a command, and
+	// keeps every remote one in a store of its own that magpie doesn't
+	// write (Claude Science, science.go)
+	CommandsOnly bool `json:"commandsOnly,omitempty"`
 	// NoEnvRefs: it reads no ${NAME} from its MCP config, so a server
 	// whose headers or environment have one isn't given to it (envref.go)
 	NoEnvRefs bool `json:"noEnvRefs,omitempty"`
@@ -930,6 +934,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 			av.MCP = t.MCP.Path
 			av.NoSSE = t.MCP.supports(&Server{Transport: "sse"}) != nil
 			av.NoRemote = t.MCP.supports(&Server{Transport: "http"}) != nil
+			av.CommandsOnly = t.MCP.Format == fmtScience
 			av.NoEnvRefs = t.MCP.refsOf() == envSyntax{}
 			av.ToolsOff = toolsOffOf(t) != toolsNone
 			av.Startup = t.MCP.startupKey() != ""

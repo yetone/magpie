@@ -1191,6 +1191,17 @@ func WSLOpen(a *Agent, path string) (string, error) {
 	return c.open(path)
 }
 
+// WSLLocal is linux, an absolute path as the distro of a spells it
+// (one an agent's own config names), where magpie opens it: through the
+// distro's root, below a link where the link leads (WSLOpen).
+func WSLLocal(a *Agent, linux string) (string, error) {
+	d, err := agentDistro(a)
+	if err != nil {
+		return "", err
+	}
+	return d.open(d.local(linux))
+}
+
 // asleep is a stopped distro's agent: its fields read what magpie last
 // saw, their options come from magpie alone, and it has no files to check,
 // sync or migrate (Path and Dir are empty); setting a field goes to the

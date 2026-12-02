@@ -986,6 +986,15 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 			}
 			continue
 		}
+		if isScience(id) && scienceShipped(p) {
+			// one Claude Science ships, which it puts back over any other
+			// at each start (science.go): the library's isn't given it
+			if s.gives(id) {
+				res.Problems = append(res.Problems, Problem{Agent: id, What: "skill:" + s.Name,
+					Error: fmt.Sprintf("%s has a skill of its own called %s, which it puts back each time it starts: give the library's another name to have it there", t.Agent.Name, s.Name)})
+			}
+			continue
+		}
 		if _, err := os.Lstat(p); err == nil {
 			// the agent has one of its own by that name: the very one, or
 			// a copy of it (what installed it put it back, or copied it
@@ -2741,6 +2750,11 @@ func foundSkills(l *Library) []FoundSkill {
 				continue
 			}
 			p := filepath.Join(pl.dir, name)
+			// Claude Science's own, which it puts back at each start, and
+			// its plugins' (science.go)
+			if isScience(pl.agent) && scienceOwn(p) {
+				continue
+			}
 			f := byName[name]
 			// magpie's link to the library's folder is an agent having the
 			// one found there

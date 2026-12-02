@@ -580,12 +580,13 @@ func libraryStatus() error {
 			}
 		}
 		fmt.Printf("  %s → %s\n", bold.Render("magpie")+muted.Render(" (one server in place of these, at "+v.HubPath+"<agent>)"), on(given))
-		for _, why := range []string{"no-remote", "taken", "own"} {
+		for _, why := range []string{"no-remote", "commands", "taken", "own"} {
 			if len(keep[why]) == 0 {
 				continue
 			}
 			say := map[string]string{
 				"no-remote": "keeps each server's own entry, so its servers stay when it leaves magpie's gateway",
+				"commands":  "runs only servers it starts as a command, so it keeps each server's own entry",
 				"taken":     "a library server is called magpie, so each agent keeps each server's own entry",
 				"own":       "has an MCP server called magpie of its own, so it keeps each server's own entry",
 			}[why]

@@ -59,17 +59,18 @@ const scienceVar = "ANTHROPIC_BASE_URL"
 var scienceBin = func() string {
 	scienceSeen.Lock()
 	defer scienceSeen.Unlock()
-	if time.Since(scienceSeen.at) > 30*time.Second {
-		home, _ := os.UserHomeDir()
-		scienceSeen.bin, scienceSeen.at = findScience(home), time.Now()
+	// kept for its home: another home (a test's) is looked at anew
+	home, _ := os.UserHomeDir()
+	if home != scienceSeen.home || time.Since(scienceSeen.at) > 30*time.Second {
+		scienceSeen.bin, scienceSeen.home, scienceSeen.at = findScience(home), home, time.Now()
 	}
 	return scienceSeen.bin
 }
 
 var scienceSeen struct {
 	sync.Mutex
-	bin string
-	at  time.Time
+	bin, home string
+	at        time.Time
 }
 
 // findScience is where claude-science is installed for home: in the Mac

@@ -34,6 +34,7 @@ type shape struct {
 	MCPVia       string   `json:"mcpVia,omitempty"`
 	NoSSE        bool     `json:"noSSE,omitempty"`
 	NoRemote     bool     `json:"noRemote,omitempty"`
+	CommandsOnly bool     `json:"commandsOnly,omitempty"`
 	NoEnvRefs    bool     `json:"noEnvRefs,omitempty"`
 	ToolsOff     bool     `json:"toolsOff,omitempty"`
 	Startup      bool     `json:"startup,omitempty"`
@@ -56,6 +57,7 @@ func keepShape(t *Target) {
 		sh.MCP = t.MCP.Path
 		sh.NoSSE = t.MCP.supports(&Server{Transport: "sse"}) != nil
 		sh.NoRemote = t.MCP.supports(&Server{Transport: "http"}) != nil
+		sh.CommandsOnly = t.MCP.Format == fmtScience
 		sh.NoEnvRefs = t.MCP.refsOf() == envSyntax{}
 		sh.ToolsOff = toolsOffOf(t) != toolsNone
 		sh.Startup = t.MCP.Format == fmtCodex
@@ -118,7 +120,7 @@ func (l *Library) asleepView(a *agent.Agent) (AgentView, bool) {
 		return av, l.names(a.ID)
 	}
 	av.MCP, av.Skills, av.SkillsAlso, av.MCPVia = sh.MCP, sh.Skills, sh.SkillsAlso, sh.MCPVia
-	av.NoSSE, av.NoRemote, av.NoEnvRefs, av.ToolsOff, av.Startup = sh.NoSSE, sh.NoRemote, sh.NoEnvRefs, sh.ToolsOff, sh.Startup
+	av.NoSSE, av.NoRemote, av.NoEnvRefs, av.ToolsOff, av.Startup, av.CommandsOnly = sh.NoSSE, sh.NoRemote, sh.NoEnvRefs, sh.ToolsOff, sh.Startup, sh.CommandsOnly
 	if l.MCPHub && !sh.NoRemote && l.server(HubEntry) != nil && slices.ContainsFunc(l.MCP, func(s *Server) bool { return inHub(s, a.ID) }) {
 		av.Hub = hubTaken
 	}
