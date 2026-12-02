@@ -187,6 +187,26 @@ func TestArrange(t *testing.T) {
 	}
 }
 
+// A card shown inside another's on the Usage Overview (UsageBound) is kept
+// by its two providers' ids as given, trimmed; a pair missing either, or
+// naming one provider twice, says nothing and isn't kept, and none left
+// keeps no map at all, so the file reads as it did before there were any.
+func TestUsageBoundKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := Save(Settings{UsageBound: map[string]string{" relay-quota ": " relay", "self": "self", "": "x", "gone": " "}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().UsageBound; !reflect.DeepEqual(got, map[string]string{"relay-quota": "relay"}) {
+		t.Fatalf("kept %v", got)
+	}
+	if err := Save(Settings{UsageBound: map[string]string{"self": " self "}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().UsageBound; got != nil {
+		t.Fatalf("kept %#v, want none", got)
+	}
+}
+
 // setPerModel puts key, with a value of each field's own type, into every
 // per-model map of s and returns the fields it did so in. The fields come
 // from the settings' own walk of them (perModelFields), so a map added

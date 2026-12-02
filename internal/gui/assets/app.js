@@ -16446,7 +16446,8 @@ function renderQuotas(lazy) {
   // an agent with several accounts is one card, a section per account
   const groups = [];
   keepIcons(...was);
-  for (const sub of byUsageOrder(keyCards(shown))) {
+  // a provider's cards bound into another's go on that one (boundCards)
+  for (const sub of boundCards(byUsageOrder(keyCards(shown)), cards)) {
     const g = sub.user && groups.find((x) => x[0].user && x[0].provider === sub.provider);
     if (g) g.push(sub); else groups.push([sub]);
   }
@@ -16486,22 +16487,24 @@ function renderQuotas(lazy) {
     // folded cards are packed to one height (PILIHU2023 on X): one account,
     // or several under All N accounts, a row; several in brief, whole rows.
     // One with no figures (a plan alone) has nothing to fold
-    const figures = !several && (first.windows?.length || first.balance);
+    const figures = !several && (first.windows?.length || first.balance || first.bound);
     const lone = figures && !usageAcctOpen(first, subs);
     if (lone || shut || several && !keys && subs.every((q) => !usageAcctOpen(q, subs))) card.dataset.folded = several && !shut ? "n" : 1;
-    for (const sub of subs) {
-      if (sub.spend) { card.append(spendRow(sub)); continue; }
-      if (folded.has(sub)) continue;
+    // an account's figures; a provider bound into the card (drawBound)
+    // draws its own in its own box
+    const part = (sub, subs, into, brief = !usageAcctOpen(sub, subs)) => {
+      if (sub.spend) return card.append(spendRow(sub));
+      if (folded.has(sub)) return;
+      const several = subs.length > 1;
       // "Every model" by the account, or the card's name: where the click
       // was, whichever way the meters under it grow or shrink
-      const brief = !usageAcctOpen(sub, subs);
       const history = !brief && quotaHistoryView(sub);
       const shownSub = history ? quotaHistoryCard(sub, history) : sub;
       const [meters, every] = history ? [quotaWindows(shownSub), null] : familyQuota(sub);
       // of several, each account a card of its own in the provider's
       // (normalcoder_ on X: a hairline between them didn't tell them
       // apart); a provider's keys, a balance a line, stay lines
-      const box = several && !keys ? card.appendChild(el("div", "subscription-acct")) : card;
+      const box = into || (several && !keys ? card.appendChild(el("div", "subscription-acct")) : card);
       if (sub.user) {
         const who = el("div", "subscription-account" + (brief ? " brief" : ""));
         who.dataset.card = trayCardID(sub);
@@ -16517,7 +16520,7 @@ function renderQuotas(lazy) {
         if (every) who.append(every);
         if (several) who.append(usageAcctFold(sub, !brief));
         box.append(who);
-      } else if (every) head.append(every);
+      } else if (every) (into?.firstChild || head).append(every);
       // in brief: each window's name, figure and bar, when it resets in
       // its tooltip; the curve and the rest only in full
       if (brief) meters.classList.add("brief");
@@ -16574,7 +16577,9 @@ function renderQuotas(lazy) {
       // and on its credits, when its windows run out
       const credits = !brief && !history && creditsRow(sub, "quota-credits");
       if (credits) box.append(credits);
-    }
+    };
+    for (const sub of subs) part(sub, subs);
+    if (first.bound) drawBound(card, first, part);
     // in the head, of the keys in sight (the foot's has the folded)
     if (several) {
       const m = head.appendChild(usageMore(folded.size && !shut ? subs.filter((q) => !folded.has(q)) : subs, "text quota-more"));
@@ -16715,25 +16720,6 @@ function byUsageOrder(list) {
   const order = state.settings?.usageOrder || [];
   const rank = (q) => { const i = order.indexOf(q.provider); return i < 0 ? order.length : i; };
   return list.map((q, i) => [q, i]).sort(([a, i], [b, j]) => rank(a) - rank(b) || i - j).map(([q]) => q);
-}
-
-// keyCards puts a key's balance on its plan's card (#1658); a failed one
-// keeps its own. balanceCard is its id, for the menu bar.
-function keyCards(list) {
-  list = sharedBalances(list);
-  const plan = (q) => q.windows?.length && !q.balance && !q.error;
-  const bal = (q) => q.balance && !q.windows?.length && !q.plan;
-  const merged = new Map(), gone = new Set();
-  for (const p of list) {
-    if (!plan(p)) continue;
-    const of = list.filter((b) => b.provider === p.provider && (b.from || "") === (p.from || "") && bal(b));
-    const b = of.find((x) => p.user && x.user === p.user)
-      || (!p.user && of.length === 1 && list.filter((x) => x.provider === p.provider && plan(x)).length === 1 ? of[0] : null);
-    if (!b || b.error || b.asOf || gone.has(b)) continue;
-    gone.add(b);
-    merged.set(p, { ...p, balance: b.balance, balanceParts: b.balanceParts, balanceSplit: b.balanceSplit, balanceTrend: b.balanceTrend, balanceCard: trayCardID(b) });
-  }
-  return gone.size ? list.filter((q) => !gone.has(q)).map((q) => merged.get(q) || q) : list;
 }
 
 // usageHandle: a card's logo is its handle (drag, or Alt+arrows); a grip

@@ -61,11 +61,11 @@ function server(lang, web, saved) {
 }
 
 const L = {
-  en: { hide: "Hide from Overview", agentHide: "Hide from this list", more: (n) => `Show ${n} Hidden`, show: "Show in Overview", n: (n) => `${n} hidden`, unhide: "Unhide" },
-  zh: { hide: "从概览中隐藏", agentHide: "从列表中隐藏", more: (n) => `显示已隐藏的 ${n} 个`, show: "在概览中显示", n: (n) => `已隐藏 ${n} 个`, unhide: "取消隐藏" },
-  "zh-TW": { hide: "從概覽中隱藏", agentHide: "從列表中隱藏", more: (n) => `顯示已隱藏的 ${n} 個`, show: "在概覽中顯示", n: (n) => `已隱藏 ${n} 個`, unhide: "取消隱藏" },
-  ja: { hide: "概要から隠す", agentHide: "この一覧から隠す", more: (n) => `非表示の ${n} 件を表示`, show: "概要に表示", n: (n) => `${n} 件非表示`, unhide: "再表示" },
-  de: { hide: "In der Übersicht ausblenden", agentHide: "In dieser Liste ausblenden", more: (n) => `${n} ausgeblendete anzeigen`, show: "In der Übersicht einblenden", n: (n) => `${n} ausgeblendet`, unhide: "Einblenden" },
+  en: { merge: "Merge into…", hide: "Hide from Overview", agentHide: "Hide from this list", more: (n) => `Show ${n} Hidden`, show: "Show in Overview", n: (n) => `${n} hidden`, unhide: "Unhide" },
+  zh: { merge: "合并到…", hide: "从概览中隐藏", agentHide: "从列表中隐藏", more: (n) => `显示已隐藏的 ${n} 个`, show: "在概览中显示", n: (n) => `已隐藏 ${n} 个`, unhide: "取消隐藏" },
+  "zh-TW": { merge: "合併到…", hide: "從概覽中隱藏", agentHide: "從列表中隱藏", more: (n) => `顯示已隱藏的 ${n} 個`, show: "在概覽中顯示", n: (n) => `已隱藏 ${n} 個`, unhide: "取消隱藏" },
+  ja: { merge: "統合先…", hide: "概要から隠す", agentHide: "この一覧から隠す", more: (n) => `非表示の ${n} 件を表示`, show: "概要に表示", n: (n) => `${n} 件非表示`, unhide: "再表示" },
+  de: { merge: "Zusammenführen mit…", hide: "In der Übersicht ausblenden", agentHide: "In dieser Liste ausblenden", more: (n) => `${n} ausgeblendete anzeigen`, show: "In der Übersicht einblenden", n: (n) => `${n} ausgeblendet`, unhide: "Einblenden" },
 };
 const SIZES = [{ width: 1200, web: false }, { width: 560, web: false }, { width: 390, web: true }];
 
@@ -144,7 +144,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
           // the menu that hides a card shows the hidden ones
           await cardMenu(p, "claude");
-          assert.deepEqual(await items(p), [w.hide, w.more(1)]);
+          assert.deepEqual(await items(p), [w.hide, w.merge, w.more(1)]);
           await p.locator(".row-menu .rm-item", { hasText: w.more(1) }).click();
           await p.waitForFunction(() => document.querySelector("#quotaHid .us-hidline").getAttribute("aria-expanded") === "true");
           assert.equal(await p.evaluate(() => document.activeElement?.matches("#quotaHid .us-hidline")), true, "the keyboard is on the line");
@@ -156,7 +156,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await p.locator("#quotaHid").isHidden(), true);
           // nothing hidden, nothing to show
           await cardMenu(p, "claude");
-          assert.deepEqual(await items(p), [w.hide]);
+          assert.deepEqual(await items(p), [w.hide, w.merge]);
           await p.keyboard.press("Escape");
 
           // the Agents list's menu, the same

@@ -184,7 +184,7 @@ const usageZoneQ = () => (usageZone() ? "&tz=" + encodeURIComponent(usageZone())
 // The Overview's reads share one count: only the newest draws, and only for the
 // period and tab the page is on, whether a pick or the timer asked for it.
 let usageRead = 0;
-async function loadUsage(asked) {
+async function loadUsage(asked, range) {
   renderUsageTab();
   renderUsageEvery(); // the refresh's tooltip says what it reads on this tab
   // only the Overview shows the allowances: the page opened on another
@@ -200,7 +200,9 @@ async function loadUsage(asked) {
   // (jiabubu on Discord)
   if (asked && usage && usageFor === usageKey() && !$("#view-usage").classList.contains("loading")) return refreshUsage();
   renderUsageLoading();
-  if (!asked) loadQuotas();
+  // a range picked reads its own figures alone: the allowances go by
+  // each provider's own periods
+  if (!asked && !(range && quotas)) loadQuotas();
   const p = period, k = usageKey(), read = ++usageRead;
   const next = await api("usage?period=" + encodeURIComponent(p) + usageZoneQ());
   if (read !== usageRead || view !== "usage" || usageTab !== "usage" || period !== p) return;
@@ -312,7 +314,7 @@ function renderPeriod(loading) {
 function pickPeriod(id) {
   period = id; ledDay = ""; ledOffset = 0;
   if (keptPeriod(id)) try { localStorage.setItem("magpie.usagePeriod", id); } catch {}
-  loadUsage().catch((e) => status(e.message, "err"));
+  loadUsage(false, true).catch((e) => status(e.message, "err"));
 }
 
 const dayKeyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -646,6 +648,24 @@ function sharedBalances(list) {
     out.push(of.length > 1 ? { ...q, sharedKeys: of.map((x) => x.user) } : q);
   }
   return out;
+}
+// keyCards (renderQuotas, the panel's and the table's) puts a key's balance on its plan's card (#1658); a failed one
+// keeps its own. balanceCard is its id, for the menu bar.
+function keyCards(list) {
+  list = sharedBalances(list);
+  const plan = (q) => q.windows?.length && !q.balance && !q.error;
+  const bal = (q) => q.balance && !q.windows?.length && !q.plan;
+  const merged = new Map(), gone = new Set();
+  for (const p of list) {
+    if (!plan(p)) continue;
+    const of = list.filter((b) => b.provider === p.provider && (b.from || "") === (p.from || "") && bal(b));
+    const b = of.find((x) => p.user && x.user === p.user)
+      || (!p.user && of.length === 1 && list.filter((x) => x.provider === p.provider && plan(x)).length === 1 ? of[0] : null);
+    if (!b || b.error || b.asOf || gone.has(b)) continue;
+    gone.add(b);
+    merged.set(p, { ...p, balance: b.balance, balanceParts: b.balanceParts, balanceSplit: b.balanceSplit, balanceTrend: b.balanceTrend, balanceCard: trayCardID(b) });
+  }
+  return gone.size ? list.filter((q) => !gone.has(q)).map((q) => merged.get(q) || q) : list;
 }
 // beside such a card's key, how many more keys its balance is for, and on
 // hover which
@@ -1559,6 +1579,73 @@ function overviewCards(list) {
   list = hid.size ? list.filter((q) => !hid.has(cardHideKey(q)) || cardPeeked(q)) : list;
   return list.map(withoutHiddenRows);
 }
+// A provider's cards can be shown inside another's on the Overview
+// (FrankYa25198244 on X: a relay's own quota source, a custom provider
+// kept for its numbers, on the card of the provider it pays for), from the
+// card's menu (Merge into…), kept in magpie's settings (usageBound, from's
+// provider id to the one whose card takes it). Only what the Overview
+// draws: routing, keys, alerts and the quota history keep each apart, and
+// the table, the tray panel and the menu bar draw them apart. Each keeps
+// its own rows, resets and curves in a box of its own under the card's;
+// the card adds what magpie counted of its provider in the period, which a
+// range picked draws again while the allowances stay as read.
+// knownProviders: the providers magpie has, the Providers page's list or
+// the one read in the background since the start (prefetchProviders), the
+// page not opened yet; null until one is in
+const knownProviders = () => (providers || providersEarly?.got)?.providers || null;
+// usageBoundTo: the provider q's card goes on, or "": one bound to itself,
+// to one bound on, or to one magpie no longer has is shown on its own
+function usageBoundTo(q) {
+  const on = state.settings?.usageBound || {}, to = !q.spend && on[q.provider], list = knownProviders();
+  return to && to !== q.provider && !on[to] && (!list || list.some((p) => p.id === to) || quotas?.some((x) => x.provider === to)) ? to : "";
+}
+// boundCards: the Overview's cards in order, each bound provider's on the
+// first card of the one it is bound to, as bound (a list a provider);
+// that one hidden, they go with it; with no card of its own, one is made
+// for it where the first of them was (made: its Hide hides theirs)
+function boundCards(list, all) {
+  if (!list.some(usageBoundTo)) return list;
+  const by = new Map();
+  for (const q of list) {
+    const to = usageBoundTo(q);
+    if (!to) continue;
+    const of = by.get(to) || by.set(to, new Map()).get(to);
+    of.set(q.provider, [...(of.get(q.provider) || []), q]);
+  }
+  const out = [], done = new Set();
+  for (const q of list) {
+    let to = usageBoundTo(q), host = q;
+    if (to) {
+      if (done.has(to) || list.some((x) => x.provider === to) || all?.some((x) => x.provider === to)) continue;
+      const p = knownProviders()?.find((x) => x.id === to) || quotas?.find((x) => x.provider === to) || {};
+      host = { provider: to, name: p.name || to, icon: p.icon || "generic", windows: [], made: true };
+    } else to = !done.has(q.provider) && by.has(q.provider) && q.provider;
+    if (to) { done.add(to); host = { ...host, bound: [...by.get(to).values()] }; }
+    out.push(host);
+  }
+  return out;
+}
+// drawBound: under the card's own (renderQuotas' part), each bound
+// provider in a box named in its head, drawn as its own card would be,
+// folded with the card; then the card's provider's cost, calls and tokens
+// through magpie in the period, once the period is read
+function drawBound(card, first, part) {
+  for (const subs of first.bound) {
+    const q = subs[0];
+    const box = card.appendChild(el("div", "subscription-acct subscription-bound"));
+    box.dataset.bound = q.provider;
+    const head = el("div", "subscription-account");
+    head.append(icon(q.icon), el("b", "", quotaName(q)));
+    if (!q.user && (q.plan || q.until)) head.append(planSpan(q));
+    box.append(head);
+    for (const s of subs) part(s, subs, box, !!card.dataset.folded || !usageAcctOpen(s, subs));
+  }
+  if (!usage) return;
+  card.querySelector(".quota-spend")?.remove();
+  const row = spendRow({ provider: first.provider, spend: usage.providers?.find((g) => g.id === first.provider) || { calls: 0 } });
+  row.title = t("Calls through magpie in this period");
+  card.append(row);
+}
 // A card's quota rows can be hidden one by one (wangshaowei39 on X:
 // Antigravity's Claude & GPT rows unwanted), by provider and row group, a
 // pool's or family's name else the window's (windowGroup), in
@@ -1653,6 +1740,18 @@ function quotaCardMore(card, subs) {
   return b;
 }
 function quotaCardMenu(target, card, subs, from) {
+  // a provider bound into the card: its own menu, from its box
+  const box = target.closest?.(".subscription-bound");
+  const bound = box && subs[0].bound?.find((g) => g[0].provider === box.dataset.bound);
+  if (bound) {
+    const anchor = from || box.firstElementChild, again = agentMenu?.anchor === anchor;
+    closeAgentMenu();
+    if (!again) openRowMenu(anchor, [
+      { name: "Show on its own", icon: MOVE_UP, run: () => bindQuotaCard(box.dataset.bound, "") },
+      { name: "Hide from Overview", icon: EYE_OFF, run: () => hideQuotaCards(bound.flatMap(cardHideKeys), true) },
+    ]);
+    return;
+  }
   let part = [...card.children].find((c) => c.contains(target));
   // an account's own card in the provider's: its first row names it
   if (part?.classList.contains("subscription-acct")) part = part.firstElementChild;
@@ -1671,10 +1770,14 @@ function quotaCardMenu(target, card, subs, from) {
   const rows = peeked.length ? [] : quotaRowMenuItems(card, target, of);
   openRowMenu(anchor, [
     ...(peeked.length ? [{ name: "Show in Overview", icon: EYE, run: () => hideQuotaCards(peeked, false) }]
-      : [{ name: who && subs.length > 1 ? "Hide this account from Overview" : "Hide from Overview", icon: EYE_OFF, run: () => hideQuotaCards(of.flatMap(cardHideKeys), true) }]),
+      : [{ name: who && subs.length > 1 ? "Hide this account from Overview" : "Hide from Overview", icon: EYE_OFF, run: () => hideQuotaCards((one?.made ? one.bound.flat() : of).flatMap(cardHideKeys), true) }]),
     // a plan's card showing its key's balance: the balance alone
     ...(one?.balanceCard && !peeked.length ? [{ name: "Hide its balance from Overview", icon: EYE_OFF, run: () => hideQuotaCards([one.balanceCard + "|balance"], true) }] : []),
     ...rows,
+    // a card shown inside another's, or the ones shown inside this one
+    // their way back (boundCards)
+    ...(subs[0].bound || []).map((g, i) => ({ name: t("Show {name} on its own", { name: quotaName(g[0]) }), literal: true, icon: MOVE_UP, sep: !i, run: () => bindQuotaCard(g[0].provider, "") })),
+    ...(subs[0].bound || subs[0].spend || who || peeked.length ? [] : [{ name: "Merge into…", icon: MERGE_INTO, sep: true, run: () => pickBound(anchor, subs[0]) }]),
     // the ones hidden already, from the menu that hid them
     ...(others ? [{ name: t("Show {n} Hidden", { n: others }), literal: true, icon: EYE, sep: true, run: (e) => openHidden(e, "quotaHid", () => { quotaHidOpen = true; renderQuotaHid(); }) }] : []),
   ]);
@@ -1913,6 +2016,34 @@ async function hideQuotaCards(keys, hide) {
     again();
     status(e.message, "err");
   }
+}
+
+// pickBound: the providers q's card can go inside, from the provider
+// picker; one shown inside another, or this one, isn't offered
+const MERGE_INTO = "M3 3h4v4H3zM9 9h4v4H9zM5 7v3a1 1 0 0 0 1 1h3";
+async function pickBound(anchor, q) {
+  const on = state.settings?.usageBound || {}, seen = new Set([q.provider]);
+  const list = knownProviders() || (await (providersEarly?.read || api("providers")).catch(() => null))?.providers || [];
+  const items = [...list.map((p) => ({ id: p.id, name: p.name, icon: p.icon })), ...(quotas || []).map((x) => ({ id: x.provider, name: x.name, icon: x.icon }))]
+    .filter((x) => !seen.has(x.id) && !on[x.id] && seen.add(x.id))
+    .map((x) => ({ ...x, note: x.name === x.id ? "" : x.id }));
+  provCombo("provPop", anchor, { items, head: "Merge into", pick: (to) => bindQuotaCard(q.provider, to) });
+}
+// bindQuotaCard shows from's cards inside to's on the Overview, or on
+// their own again (to ""): drawn at once, put back if the save fails
+async function bindQuotaCard(from, to) {
+  const prev = state.settings || {}, usageBound = { ...prev.usageBound };
+  if (to) usageBound[from] = to; else delete usageBound[from];
+  state.settings = { ...prev, usageBound };
+  renderQuotas();
+  try {
+    const s = await api("usage/arrange", { bound: { from, to } });
+    state.settings = { ...state.settings, usageBound: s.usageBound || {} };
+  } catch (e) {
+    state.settings = prev;
+    status(e.message, "err");
+  }
+  renderQuotas();
 }
 
 // ---------- requests ----------

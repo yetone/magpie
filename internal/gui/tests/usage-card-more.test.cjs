@@ -55,11 +55,11 @@ function server(lang, web, saved, posts) {
 }
 
 const L = {
-  en: { hide: "Hide from Overview", n: (n) => `${n} hidden`, all: "Show all", label: "Actions for OpenCode Zen" },
-  zh: { hide: "从概览中隐藏", n: (n) => `已隐藏 ${n} 个`, all: "全部显示", label: "OpenCode Zen 的操作" },
-  "zh-TW": { hide: "從概覽中隱藏", n: (n) => `已隱藏 ${n} 個`, all: "全部顯示" },
-  ja: { hide: "概要から隠す", n: (n) => `${n} 件非表示`, all: "すべて表示" },
-  de: { hide: "In der Übersicht ausblenden", n: (n) => `${n} ausgeblendet`, all: "Alle anzeigen" },
+  en: { merge: "Merge into…", hide: "Hide from Overview", n: (n) => `${n} hidden`, all: "Show all", label: "Actions for OpenCode Zen" },
+  zh: { merge: "合并到…", hide: "从概览中隐藏", n: (n) => `已隐藏 ${n} 个`, all: "全部显示", label: "OpenCode Zen 的操作" },
+  "zh-TW": { merge: "合併到…", hide: "從概覽中隱藏", n: (n) => `已隱藏 ${n} 個`, all: "全部顯示" },
+  ja: { merge: "統合先…", hide: "概要から隠す", n: (n) => `${n} 件非表示`, all: "すべて表示" },
+  de: { merge: "Zusammenführen mit…", hide: "In der Übersicht ausblenden", n: (n) => `${n} ausgeblendet`, all: "Alle anzeigen" },
 };
 const SIZES = [{ width: 1200, web: false }, { width: 560, web: false }, { width: 390, web: true }];
 
@@ -118,7 +118,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const at = await top();
           await more.click();
           await p.locator(".row-menu").waitFor();
-          assert.deepEqual(await p.locator(".row-menu .rm-item").allTextContents(), [w.hide]);
+          assert.deepEqual(await p.locator(".row-menu .rm-item").allTextContents(), [w.hide, w.merge]);
           // a second click on ⋯ closes the menu, a third opens it again
           await more.click();
           await p.locator(".row-menu").waitFor({ state: "detached" });

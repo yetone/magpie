@@ -1202,6 +1202,13 @@ body.panel .row.pref.flash { border-radius: 10px; }
 .subscription-acct { min-width: 0; padding: 6px 9px 7px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card-2); }
 .subscription-acct + .subscription-acct { margin-top: 5px; }
 .subscription-acct > :last-child { margin-bottom: 0; }
+/* a provider bound into another's card (boundCards): a box of its own
+   under the card's figures, named in its head, the card's calls after */
+.subscription-bound { margin-top: 9px; }
+.subscription-bound > .subscription-account { align-items: center; }
+.subscription-bound > .subscription-account .ic { width: 14px; height: 14px; }
+.subscription-bound > .subscription-account b { color: var(--fg); font-weight: 600; }
+.subscription-bound + .quota-spend { margin-top: 9px; }
 .subscription-account .user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* an account the user named (#1515): the name, then the account and the
    key plan it stands in for, muted, giving their room up first */

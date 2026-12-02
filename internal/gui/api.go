@@ -2949,9 +2949,10 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// the Usage page's order of its cards, which the tray panel's Allowances
 	// tab follows, what that tab leaves out, the clients the page's Agents
 	// list leaves out, the allowance cards its Overview leaves out
-	// (CardsHidden), and a client it counts as one of the agents (Count,
-	// #1958; As "" counts it on its own again), in magpie's settings; one
-	// not sent stays as it is
+	// (CardsHidden), a client it counts as one of the agents (Count,
+	// #1958; As "" counts it on its own again), and a provider whose cards
+	// it shows inside another's (Bound; To "" shows them on their own
+	// again), in magpie's settings; one not sent stays as it is
 	mux.HandleFunc("POST /api/usage/arrange", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Order         *[]string
@@ -2960,6 +2961,7 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			CardsHidden   *[]string
 			WindowsHidden *[]string
 			Count         *struct{ Client, As string }
+			Bound         *struct{ From, To string }
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -2973,6 +2975,14 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 				return
 			}
 			s.ClientAgents = m
+		}
+		if in.Bound != nil {
+			m, err := bindUsage(s.UsageBound, in.Bound.From, in.Bound.To)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			s.UsageBound = m
 		}
 		if in.Order != nil {
 			s.UsageOrder = *in.Order
@@ -4319,6 +4329,38 @@ func editRedactRule(rules []redact.Rule, at int, was, to redact.Rule) ([]redact.
 	next := slices.Clone(rules)
 	next[at] = tidy[0]
 	return next, nil
+}
+
+// bindUsage is the user's UsageBound with from's cards shown inside to's
+// on the Overview, or on their own again when to is "". One level only: a
+// provider is not bound to itself, to one bound on, nor while others are
+// shown inside its own card.
+func bindUsage(m map[string]string, from, to string) (map[string]string, error) {
+	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+	if from == "" {
+		return nil, fmt.Errorf("no provider to bind")
+	}
+	out := maps.Clone(m)
+	if out == nil {
+		out = map[string]string{}
+	}
+	if to == "" {
+		delete(out, from)
+		return out, nil
+	}
+	if to == from {
+		return nil, fmt.Errorf("%s can't be shown inside its own card", from)
+	}
+	if on, ok := out[to]; ok {
+		return nil, fmt.Errorf("%s is shown inside %s already", to, on)
+	}
+	for k, v := range out {
+		if v == from {
+			return nil, fmt.Errorf("%s shows %s inside its card", from, k)
+		}
+	}
+	out[from] = to
+	return out, nil
 }
 
 // countClient is the user's ClientAgents with client counted as the agent

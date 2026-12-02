@@ -1255,6 +1255,16 @@ type Settings struct {
 	// every row is named, all show. Only what is shown, there, in the tray
 	// panel, the menu bar and the TUI's Usage page.
 	UsageWindowsHidden []string `json:"usageWindowsHidden,omitempty"`
+	// UsageBound shows one provider's allowance cards inside another's on
+	// the Usage page's Overview (FrankYa25198244 on X: a relay's own quota
+	// source on the card of the provider it pays for), keyed by the
+	// provider id whose cards are moved to the provider id of the card that
+	// takes them. Only what the Overview shows: routing, key holds, alerts
+	// and the quota history keep each provider apart, the tray panel, menu
+	// bar and TUI draw them apart, and a pair taken out shows the cards on
+	// their own again. A provider bound to itself or to one that is bound
+	// on is shown on its own.
+	UsageBound map[string]string `json:"usageBound,omitempty"`
 	// ClientAgents counts a client magpie doesn't know as one of the agents
 	// it does, on the Usage and Sessions pages (#1958, NorethSea): a bridge
 	// that starts Codex's app-server under a name of its own
@@ -3259,6 +3269,7 @@ func saveOwn(s Settings, recording, reads bool) error {
 	s.UsageCardsHidden = ids(s.UsageCardsHidden)
 	s.UsageWindowsHidden = ids(s.UsageWindowsHidden)
 	s.ClientAgents = clientAgents(s.ClientAgents)
+	s.UsageBound = usageBound(s.UsageBound)
 	s.UsageCleared = usageCleared(s.UsageCleared)
 	s.TrayUsages = ids(s.TrayUsages)
 	s.TrayWindows = trayWindows(s.TrayWindows)
@@ -3531,6 +3542,22 @@ func clientAgents(m map[string]string) map[string]string {
 	for k, v := range m {
 		k, v = strings.ToLower(strings.TrimSpace(k)), strings.TrimSpace(v)
 		if k != "" && v != "" {
+			out[k] = v
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// usageBound is UsageBound as kept: each id trimmed, a pair with an empty
+// side or bound to itself left out.
+func usageBound(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if k != "" && v != "" && k != v {
 			out[k] = v
 		}
 	}

@@ -62,6 +62,12 @@ Check balance; a group's name is shown as typed, never translated
 (`winName`). `TestQuotaGroupsOnTheCard`, `TestQuotaGroupsHoldOnlyTheirModels`,
 `TestQuotaGroupsKeptInHistory`, `TestQuotaGroupAlerts`,
 [`quota-groups.test.cjs`](../../internal/gui/tests/quota-groups.test.cjs).
+A source of quotas kept as a provider of its own (a relay's quota card, a
+plugin's, a sub2api balance) can instead be shown inside another
+provider's card on Usage › Overview, with that provider's calls in the
+period under it (`settings.UsageBound`, *Merge into…* on the card's menu;
+[GUI shell](gui-shell.md)). That is display only: each provider routes,
+holds keys, alerts and keeps its history as before.
 
 ## Responsibilities and sources of truth
 

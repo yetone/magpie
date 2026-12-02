@@ -23,7 +23,7 @@ const files = [];
 const src = Object.fromEntries(files.map((f) => [path.relative(root, f).split(path.sep).join("/"), fs.readFileSync(f, "utf8")]));
 
 // calls: each call of name in s, from its name to its closing paren,
-// strings and template literals skipped over
+// strings, template literals and comments skipped over
 function calls(s, name) {
   const out = [];
   for (let i = s.indexOf(name + "("); i >= 0; i = s.indexOf(name + "(", i + 1)) {
@@ -32,6 +32,9 @@ function calls(s, name) {
     for (; j < s.length; j++) {
       const c = s[j];
       if (q) { if (c === "\\") j++; else if (c === q) q = null; continue; }
+      // a comment's apostrophe (Overview's) opens no string
+      if (c === "/" && s[j + 1] === "/") { j = s.indexOf("\n", j); if (j < 0) j = s.length; continue; }
+      if (c === "/" && s[j + 1] === "*") { j = s.indexOf("*/", j + 2) + 1 || s.length; continue; }
       if (c === '"' || c === "'" || c === "`") q = c;
       else if ("([{".includes(c)) depth++;
       else if (")]}".includes(c)) { if (!depth) break; depth--; }
@@ -86,6 +89,7 @@ const SITES = [
   ["plugins/usage/page.js", /provCombo\("provPick", \$\("#ledProvider"\),/, "Usage › requests › Provider filter"],
   ["plugins/usage/page.js", /provCombo\("provPop", b, \{[^]*?head: "Merged providers"/, "Usage › a provider's merged ones (Separate)"],
   ["plugins/usage/page.js", /provCombo\("provPop", b, \{[^]*?head: "Merge into"/, "Usage › a deleted provider › Merge into…"],
+  ["plugins/usage/page.js", /provCombo\("provPop", anchor, \{ items, head: "Merge into"/, "Usage › Overview › a card's Merge into…"],
   ["plugins/redact/page.js", /provCombo\("provPick", pv,[^]*?all: "Every provider"/, "Privacy › requests › Provider filter"],
   ["plugins.js", /provCombo\("provPop", b, \{[^]*?head: "Sign in to which subscription"/, "Plugins › Sign in (a plugin with several subscriptions)"],
 ];
