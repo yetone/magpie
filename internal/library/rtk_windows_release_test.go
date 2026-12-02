@@ -315,6 +315,14 @@ func TestRTKWingetFolderWithoutRecord(t *testing.T) {
 	t.Setenv("PATH", links+string(os.PathListSeparator)+filepath.Join(h, "tools"))
 	newRTK := strings.ReplaceAll(versionedRTK, `"VERSION"`, `"`+ver+`"`)
 	newRTK = strings.ReplaceAll(newRTK, "$(/bin/cat \""+ver+"\")", "0.51.0")
+	// The release's version is known from the verified download. Its binary
+	// need not answer another version probe after it replaces the old one.
+	newRTK = strings.Replace(
+		newRTK,
+		`--version) echo "rtk 0.51.0"; exit 0 ;;`,
+		`--version) exit 1 ;;`,
+		1,
+	)
 	rtkDownloadBase = fakeRTKRelease(t, newRTK, false)
 
 	// winget has records, none of them this folder

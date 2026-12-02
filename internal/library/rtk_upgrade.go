@@ -787,7 +787,8 @@ func UpgradeRTK() (*RTKView, error) {
 		}
 		return nil, fmt.Errorf("magpie can't tell how the rtk at %s was installed — update it the way you installed it", bin)
 	}
-	before := rtkVersion()
+	before := ""
+	installed := ""
 	none := false
 	if c[0] == rtkWindowsRelease {
 		// no package manager and no installer to run: magpie downloads
@@ -799,7 +800,9 @@ func UpgradeRTK() (*RTKView, error) {
 		if err := installRTKWindowsRelease(version, c[1]); err != nil {
 			return nil, err
 		}
+		installed = version
 	} else {
+		before = rtkVersion()
 		var env []string
 		if c[0] == "sh" {
 			env = []string{"RTK_INSTALL_DIR=" + c[3]}
@@ -825,7 +828,7 @@ func UpgradeRTK() (*RTKView, error) {
 			}
 		}
 	}
-	v := ReadRTK()
+	v := readRTK(installed)
 	// an upgrade through a package manager leaves it with the newest it
 	// has; the release path above has no package manager to record for
 	rtkChannelHas(c, v.Version)

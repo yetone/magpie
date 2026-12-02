@@ -828,6 +828,12 @@ func rtkAgents(agents []*agent.Agent) []*agent.Agent {
 // ReadRTK says whether rtk is installed, what it saved, and which agents
 // have it.
 func ReadRTK() *RTKView {
+	return readRTK("")
+}
+
+// readRTK is ReadRTK with version already known, as after installing a
+// release whose version was verified. It doesn't ask the binary again.
+func readRTK(version string) *RTKView {
 	v := &RTKView{Agents: []RTKAgent{}, URL: RTKURL, Path: rtkPath()}
 	if v.Path == "" {
 		if c := rtkInstaller(); c != nil {
@@ -864,7 +870,9 @@ func ReadRTK() *RTKView {
 		v.OffPath = true
 		v.PathDir, v.PathLink = rtkPathDir(v.Path)
 	}
-	if out, err := rtkRun(v.Path, "--version"); err == nil {
+	if version != "" {
+		v.Version = version
+	} else if out, err := rtkRun(v.Path, "--version"); err == nil {
 		v.Version = strings.TrimSpace(strings.TrimPrefix(out, "rtk"))
 	}
 	if c := upgraderOf(v.Path); c != nil {
