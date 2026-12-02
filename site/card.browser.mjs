@@ -208,32 +208,43 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           await page.evaluate(() => {
             const f = window.__frames = [], q = (s) => document.querySelector(s);
             const t0 = performance.now();
+            let end = 0;
             const tick = () => {
               const m = new DOMMatrix(getComputedStyle(q(".cc-flip")).transform);
               const v = (s, k) => +q(s).style.getPropertyValue(k);
               f.push({ m11: m.m11, lift: m.m43, past: q(".cc-card").classList.contains("cc-past"), dimBack: v(".cc-back", "--dim"), glareFront: v(".cc-front", "--glare"), sx: v(".cc-ground", "--sx") });
-              if (performance.now() - t0 < 1500) requestAnimationFrame(tick);
+              // until a while after the turn has ended, however long a busy
+              // machine takes over it
+              const now = performance.now();
+              if (!end && m.m11 < -0.999) end = now;
+              if ((!end || now - end < 300) && now - t0 < 15000) requestAnimationFrame(tick);
+              else f.done = true;
             };
             requestAnimationFrame(tick);
           });
           await page.click(".cc-card");
           assert.equal(await page.getAttribute(".cc-card", "aria-pressed"), "true");
-          if (shots) {
-            await page.waitForFunction(() => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector(".cc-flip")).transform).m11) < 0.4, null, { polling: "raf", timeout: 2000 });
+          // a busy machine can skip every frame of the turn's middle: the
+          // picture of it is for reading, so a turn seen only at its ends
+          // goes without one
+          if (shots && await page.waitForFunction(() => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector(".cc-flip")).transform).m11) < 0.4, null, { polling: "raf", timeout: 2000 }).then(() => true, () => false)) {
             await page.locator(".cc-stage").screenshot({ path: `${shots}/${ename}-${width}-${lang}-${who.id}-mid.png` });
           }
-          await page.waitForTimeout(650);
-          const turned = await page.$eval(".cc-flip", (el) => new DOMMatrix(getComputedStyle(el).transform).m11);
+          // waits on the turn's end, not on its length: a loaded machine
+          // takes longer than the 600ms it is drawn in
+          const turned = await page.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector(".cc-flip")).transform).m11 < -0.99, null, { timeout: 15000 }).then(() => -1, () => page.$eval(".cc-flip", (el) => new DOMMatrix(getComputedStyle(el).transform).m11));
           assert.ok(turned < -0.99, `not turned over: ${turned}`);
           // the light follows the turn: the card lifts and its shadow narrows,
           // a glare crosses the front as it swings toward the light (above
           // right), and the back comes round dark, turned from it, and lights
           // up as it faces the screen
-          await page.waitForFunction(() => window.__frames.length && window.__frames.at(-1).m11 < -0.999, null, { timeout: 2000 });
+          await page.waitForFunction(() => window.__frames.done, null, { timeout: 20000 });
           const fr = await page.evaluate(() => window.__frames);
           // (the turn is fastest edge-on, so a frame may never land within a few
-          // degrees of it: look at the first part of the back's way round)
-          const edge = fr.filter((f) => f.past && f.m11 > -0.8);
+          // degrees of it: look at the first part of the back's way round,
+          // as far as the back is still shaded over 0.2, to about -0.9, so a
+          // busy machine's sparse frames still land in it)
+          const edge = fr.filter((f) => f.past && f.m11 > -0.88);
           assert.ok(edge.length && Math.max(...edge.map((f) => f.dimBack)) > 0.2, `the back doesn't come round dark: ${edge.map((f) => f.dimBack)}`);
           assert.ok(fr.at(-1).dimBack < 0.1, `the back stays dark: ${fr.at(-1).dimBack}`);
           assert.ok(Math.max(...fr.map((f) => f.glareFront)) > 0.15, "no glare crosses the front");
@@ -244,7 +255,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           assert.equal(seen, "back", `turned over, the screen shows the ${seen}`);
           await page.click(".cc-card");
           assert.equal(await page.getAttribute(".cc-card", "aria-pressed"), "false");
-          await page.waitForTimeout(650);
+          await page.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector(".cc-flip")).transform).m11 > 0.999, null, { timeout: 15000 });
           seen = await side();
           assert.equal(seen, "front", `turned back, the screen shows the ${seen}`);
           // saves both sides as one picture
