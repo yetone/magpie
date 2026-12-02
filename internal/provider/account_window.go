@@ -83,6 +83,67 @@ func accountWindow(account, name string, now time.Time) (start, reset time.Time,
 	return time.Time{}, time.Time{}, false
 }
 
+// AccountWindowUsed is how much of the window named name of account is
+// used, in percent (0 to 100), as the account's last good reading tells
+// it, and when the window resets (zero when the reading doesn't say).
+// known is false when there is no such reading, it has no such window,
+// or the window's reset has passed with no reading since: what is used
+// of the window running now is then not known.
+//
+// Like AccountWindow it asks no vendor itself. When the share isn't
+// known, or the reading is old (a minute, near stop; ten minutes, else),
+// the accounts are read again in the background, at most once a minute.
+// stop is the share the caller holds a key at, 0 for none.
+func AccountWindowUsed(account, name string, stop float64, now time.Time) (used float64, reset time.Time, known bool) {
+	return accountWindowUsedVia(account, name, stop, now)
+}
+
+var accountWindowUsedVia = accountWindowUsed
+
+// AccountWindowUsedVia has AccountWindowUsed answer with f until restore
+// is called: a test's shares, with no reading and no vendor.
+func AccountWindowUsedVia(f func(account, name string, stop float64, now time.Time) (used float64, reset time.Time, known bool)) (restore func()) {
+	was := accountWindowUsedVia
+	accountWindowUsedVia = f
+	return func() { accountWindowUsedVia = was }
+}
+
+func accountWindowUsed(account, name string, stop float64, now time.Time) (used float64, reset time.Time, known bool) {
+	pid, user, ok := strings.Cut(account, "/")
+	if !ok || pid == "" || user == "" || strings.TrimSpace(name) == "" {
+		return 0, time.Time{}, false
+	}
+	var readAt time.Time
+	defer func() {
+		age := now.Sub(readAt)
+		if !known || age >= 10*time.Minute || (age >= time.Minute && used >= stop-20) {
+			readAccountWindows(now)
+		}
+	}()
+	c := &lastQuotas
+	c.Lock()
+	c.load()
+	e, had := c.m[strings.ToLower(pid)+"/"+strings.ToLower(user)]
+	c.Unlock()
+	if !had {
+		return 0, time.Time{}, false
+	}
+	readAt = e.At
+	for _, w := range e.Q.Windows {
+		// a text row's Used is no reading
+		if w.Text || !sameWindowName(w, name) {
+			continue
+		}
+		end := resetOf(w, e.At)
+		if !end.IsZero() && !end.After(now) {
+			// over, and the next one not read yet
+			return 0, time.Time{}, false
+		}
+		return min(max(w.Used, 0), 100), end, true
+	}
+	return 0, time.Time{}, false
+}
+
 // resetOf is when w, read at readAt, resets; zero when not told.
 func resetOf(w QuotaWindow, readAt time.Time) time.Time {
 	switch {

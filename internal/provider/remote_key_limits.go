@@ -89,6 +89,12 @@ type remoteKeyLimit struct {
 	Spent      bool      `json:"spent"`
 	// Models are the models a limit counts, none for the whole key
 	Models []string `json:"models"`
+	// UsedPct is an "account" limit's stop at a share of the account's
+	// window there, AccountUsed that share as last read there, and
+	// AccountUsedUnknown says the remote has no reading of it
+	UsedPct            int     `json:"usedPct"`
+	AccountUsed        float64 `json:"accountUsed"`
+	AccountUsedUnknown bool    `json:"accountUsedUnknown"`
 }
 
 type remoteKeyRead struct {
@@ -219,6 +225,15 @@ func keyLimitCard(a *remoteKeyAnswer) (*GatewayKeyLimit, []QuotaWindow) {
 		if x.CostLimit > 0 {
 			ws = append(ws, QuotaWindow{Name: keyWindowName("Spend", x.Period), Used: share(x.Cost, x.CostLimit), ResetsAt: resets,
 				Amount: math.Round(x.Cost*100) / 100, Limit: x.CostLimit, Unit: "USD"})
+		}
+		if x.UsedPct > 0 {
+			// how near the account's window is to the key's stop; one the
+			// remote can't read holds the key, as a stop reached does
+			used := 100.0
+			if !x.AccountUsedUnknown {
+				used = share(x.AccountUsed, float64(x.UsedPct))
+			}
+			ws = append(ws, QuotaWindow{Name: keyWindowName("Account use", x.Period), Used: used, ResetsAt: resets})
 		}
 	}
 	if l.TokenLimit > 0 {

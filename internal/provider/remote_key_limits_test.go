@@ -24,6 +24,29 @@ func TestKeyLimitCardOneLimit(t *testing.T) {
 	}
 }
 
+// A key held only by an account limit's stop (pppuuu on Discord) shows
+// on a Remote magpie's card as how near the account is to that stop,
+// never "unlimited"; one the other magpie can't read is shown full, as
+// that key is refused until it can.
+func TestKeyLimitCardAccountStop(t *testing.T) {
+	for _, c := range []struct {
+		body string
+		used float64
+	}{
+		{`{"period":"account","account":"codex/me@example.com","accountWindow":"Weekly","usedPct":80,"accountUsed":40,"reset":"2030-01-01T00:00:00Z"}`, 50},
+		{`{"period":"account","accountWindow":"Weekly","usedPct":80,"accountUsedUnknown":true,"stopped":true,"spent":true,"reset":"2030-01-01T00:00:00Z"}`, 100},
+	} {
+		var a remoteKeyAnswer
+		if err := json.Unmarshal([]byte(`{"limited":true,"key":"Friend","limit":`+c.body+`,"limits":[`+c.body+`]}`), &a); err != nil {
+			t.Fatal(err)
+		}
+		g, ws := keyLimitCard(&a)
+		if !g.Limited || len(ws) != 1 || ws[0].Unlimited || ws[0].Name != "Account use this cycle" || ws[0].Used != c.used || ws[0].ResetsAt == nil {
+			t.Fatalf("%s: %+v %+v", c.body, g, ws)
+		}
+	}
+}
+
 // RemoteKeyFull is true only when every key a Remote magpie uses is told
 // "full" by the magpie it reaches (starballl on X): a key held to
 // anything, a magpie too old to say, one that refuses or isn't there,

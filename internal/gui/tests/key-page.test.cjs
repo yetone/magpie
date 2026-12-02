@@ -209,6 +209,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
   }
 
+  // pppuuu on Discord: a key that stops at 80% of an account's week shows
+  // how near that week is to the stop, and one whose use can't be read
+  // says so, as a full bar: it is refused until it can
+  const STOPS = [
+    { period: "account", start: "2026-11-28T00:00:00Z", reset: "2026-12-05T00:00:00Z", calls: 2, tokens: 10, cost: 0, tokensLeft: 0, costLeft: 0, spent: false, accountWindow: "Weekly", usedPct: 80, accountUsed: 40 },
+    { period: "account", start: "2026-11-28T00:00:00Z", reset: "2026-12-05T00:00:00Z", calls: 2, tokens: 10, cost: 0, tokensLeft: 0, costLeft: 0, spent: true, stopped: true, accountWindow: "5h", usedPct: 50, accountUsedUnknown: true },
+  ];
+  const STOPPED = {
+    en: ["Account 40% used, stops at 80%", "Stops at 50% of the account; its use can't be read now"],
+    zh: ["账号已用 40%，到 80% 时停用", "账号用到 50% 时停用；现在读不到账号用量"],
+    "zh-TW": ["帳號已用 40%，到 80% 時停用", "帳號用到 50% 時停用；現在讀不到帳號用量"],
+    ja: ["アカウント 40% 使用済み、80% で停止", "アカウント 50% で停止。今は使用率を読めません"],
+    de: ["Konto zu 40% genutzt, stoppt bei 80%", "Stoppt bei 50% des Kontos; Nutzung gerade nicht lesbar"],
+  };
+  for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+    test(`${engine} ${lang}: a key's stop at the account's use`, async (t) => {
+      const { browser, page, seen } = await open(engine, lang, { ...ME, limits: STOPS });
+      t.after(() => browser.close());
+      await signIn(page, KEY);
+      await page.locator("#info").waitFor();
+      const bars = page.locator("#limits .bar");
+      assert.equal(await bars.count(), 2);
+      assert.equal(await bars.nth(0).getAttribute("aria-valuenow"), "50");
+      assert.equal(await bars.nth(1).getAttribute("aria-valuenow"), "100");
+      assert.deepEqual(await page.locator("#limits .limit .sub.num").allTextContents(), STOPPED[lang]);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.deepEqual(seen.errors, []);
+    });
+  }
+
   test(`${engine}: a read-only key is shown its usage and no setup`, async (t) => {
     const { browser, page } = await open(engine, "en", { ...ME, readOnly: true, models: [], limits: [] });
     t.after(() => browser.close());

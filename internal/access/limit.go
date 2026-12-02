@@ -53,6 +53,13 @@ type Limit struct {
 	// does. Empty for the others.
 	Account       string `json:"account,omitempty"`
 	AccountWindow string `json:"accountWindow,omitempty"`
+	// UsedPct is an "account" limit's stop (pppuuu on Discord): the key
+	// is refused once the account's window is UsedPct percent used, as
+	// the vendor last reported it, whatever the key itself has spent, so
+	// the rest is left for the account's owner. 1 to 100; 0 for none and
+	// for every other period. A reading magpie doesn't have holds the key
+	// too (budget's refusal says so): a key limit fails closed.
+	UsedPct int `json:"usedPct,omitempty"`
 }
 
 // Scoped: l counts only some models' calls (Limit.Models).
@@ -164,7 +171,7 @@ func (l *Limit) cycle() time.Duration {
 }
 
 // Limited: l caps something.
-func (l *Limit) Limited() bool { return l != nil && (l.Tokens > 0 || l.Cost > 0) }
+func (l *Limit) Limited() bool { return l != nil && (l.Tokens > 0 || l.Cost > 0 || l.UsedPct > 0) }
 
 // Valid is l as it is kept: nil for no limit, an error for one that
 // can't be. Since is left as it came; Update decides it.
@@ -174,6 +181,12 @@ func (l *Limit) Valid() (*Limit, error) {
 	}
 	if l.Tokens < 0 || l.Cost < 0 || math.IsNaN(l.Cost) || math.IsInf(l.Cost, 0) {
 		return nil, errors.New("A limit can't be negative")
+	}
+	if l.UsedPct < 0 || l.UsedPct > 100 {
+		return nil, errors.New("A limit's stop at the account's use is a whole percent from 1 to 100")
+	}
+	if l.UsedPct > 0 && l.Period != "account" {
+		return nil, errors.New("Only a limit that follows an account's window can stop at a share of that window's use")
 	}
 	if !l.Limited() {
 		return nil, nil
