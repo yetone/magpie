@@ -544,6 +544,18 @@ back every line after it, and the log moves in bursts.
   other whole-folder guards with any new file there.
 - Seen 1× (2026-11-18).
 
+**A new test, a ported one too, runs with -count on every OS it can
+fail on before it lands.**
+- qq01-hub's TestClaudeSandboxIgnoresMachineClaude (#8274) was green
+  in its author's -count=3 on Windows and in one run on macOS. At
+  -count=15 on mote it was red 4 of 15 with the fix in place: testenv's
+  background warm-up of a stand-in ran the recording fake the test had
+  just written over it. 4f7654684 fixed the test, and 46d873672 fixed
+  the class in testenv.Program.
+- A fake that records its runs logs its args and parent when it goes
+  red; that found the caller in one run.
+- Seen 1× (2026-12-02).
+
 **A suite's log is kept whole until its reds are named.**
 - 5b12407e8 (10-17) piped a full run through tail, lost which
   internal/gateway test failed at 2559s, and shipped with an unnamed red.
