@@ -803,6 +803,23 @@ rule. This changes the trace, not the candidates' routing order.
   report below. What is left is magpie's own work
   (the catalog, parsing, planning, reading the usage log), ~8.5s at its
   slowest (a cold catalog sync), so 30s gives it room on a loaded machine.
+  Time magpie stood still counts toward neither limit: with the computer
+  asleep, the app suspended or starved of CPU, nothing runs, its timers
+  included, and Go's clock on Windows counts sleep as time gone by, so a
+  request found on resume was answered 504 for time magpie never ran in
+  (connor_yang on Discord: held 1m12s, 0.3s in known waits, the 30s timer
+  fired 42s late). The unknown and most timers are set at most
+  `unroutedStep` (5s) at a time (`armUnknown`, `armMost`), and a firing
+  more than `unroutedLate` (1s) past its time adds that lateness, less any
+  part inside a wait that already doesn't count, to `ustood` or `mstood`
+  (`stoodStill`), which `unknownLocked` and `unmaskedLocked` leave out. At
+  most a step of a stall is still counted; a hold on magpie's own work
+  fires its timers on time and is answered as before.
+  `TestUnroutedStoodStillNotCountedUnknown`,
+  `TestUnroutedStoodStillNotCountedMost` and
+  `TestUnroutedReportSaysStoodStill` fire the first timer late through
+  `unroutedAfter`
+  ([`unrouted_stood_test.go`](../../internal/gateway/unrouted_stood_test.go)).
   With no route and nothing written, the error is sent in its client's
   protocol, whole (`Content-Length`, `Connection: close`) so the client
   has it while the handler may still be held; its context ends with
@@ -824,7 +841,8 @@ rule. This changes the trace, not the candidates' routing order.
   request was routed or answered meanwhile), written through a temp file and renamed,
   the newest `heldKept` (5) kept. It has the time, version and system,
   method and path, the model and agent, how long it was held, each kind
-  of known wait and its time ("(under way)" for the one it was in), the
+  of known wait and its time ("(under way)" for the one it was in), how
+  long magpie stood still (`stood still:`, also in the log line), the
   body room's state, the requests in flight, where the request itself
   stood (`stood at:`, the first of magpie's own functions on its
   handler's stack and what it waited in, and that stack in full under

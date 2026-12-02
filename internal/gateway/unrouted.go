@@ -72,6 +72,49 @@ const unroutedUploadRate = 32 << 10
 
 var unroutedUploadGrace = 8 * time.Minute
 
+// Time magpie stood still is not time it held a request. The process can
+// be given no CPU at all: the computer asleep or hibernating with the
+// request half done, a laptop's lid closed, Windows suspending the app,
+// or paging and other programs starving it. Go's clock on Windows counts
+// sleep and hibernation as time gone by (the interrupt time), so on
+// resume such a request is found held past unroutedUnknown in no wait
+// magpie knows of and answered 504, though magpie did nothing in that
+// time (connor_yang on Discord: held 1m12s, 0.3s of it in known waits,
+// its 30s timer run 42s late, every goroutine standing where the
+// resumed process found it). Nothing runs while the process stands
+// still, timers included, so a timer that fires past its time by more
+// than unroutedLate measures it: unknown's and most's timers are set for
+// at most unroutedStep at a time, and the time each ran late is left
+// out of the hold they judge (ustood, mstood), at most a step short of
+// the whole of it. A hold that stands on magpie's own work fires its
+// timers on time and is answered as before.
+const unroutedLate = time.Second
+
+// unroutedStep is the longest unknown's and most's timers are set for at
+// once: five seconds, or a sixth of the limit a test makes shorter.
+func unroutedStep(limit time.Duration) time.Duration { return min(5*time.Second, limit/6) }
+
+// unroutedAfter is time.AfterFunc for unknown's and most's timers; a test
+// fires them late, as a process that stood still does.
+var unroutedAfter = time.AfterFunc
+
+// stoodStill is how long magpie stood still before a timer due at due
+// fired at now: how late it fired, when that is past unroutedLate, and
+// only up to since when a wait that already leaves its time out began
+// then (in).
+func stoodStill(now, due time.Time, in bool, since time.Time) time.Duration {
+	if due.IsZero() {
+		return 0
+	}
+	if in && since.Before(now) {
+		now = since
+	}
+	if late := now.Sub(due); late > unroutedLate {
+		return late
+	}
+	return 0
+}
+
 // unroutedWatched is whether a request to path is an agent's turn, which
 // is given a route once magpie knows where it goes: Chat, Responses,
 // Messages, Gemini and Codex's own backend. A compaction or a model list
@@ -262,6 +305,10 @@ type unroutedHold struct {
 	excused time.Duration
 	due     bool
 	unknown *time.Timer
+	// when unknown's timer is due, and the time magpie stood still that
+	// its firings found outside a known wait (stoodStill)
+	udue   time.Time
+	ustood time.Duration
 	// each kind of known wait it was in, in the order first met, for the
 	// report of where it was held (heldReport)
 	kinds []*waitKind
@@ -274,6 +321,9 @@ type unroutedHold struct {
 	mexcused time.Duration
 	mdue     bool
 	most     *time.Timer
+	// the same for most's timer, outside a masking
+	mdueAt time.Time
+	mstood time.Duration
 	// gid is its handler's goroutine, whose own stack the report puts
 	// first (heldOwn): a report cut short, or pasted in part, still says
 	// where the request itself stood (wilsonxuuuu on X: 30s in no wait
@@ -354,14 +404,14 @@ func (u *unroutedHold) masked() {
 	u.mexcused += now.Sub(u.msince)
 	if u.mdue {
 		u.mdue = false
-		u.most.Reset(max(unroutedMost-u.unmaskedLocked(now), 0))
+		u.armMost(now, max(unroutedMost-u.unmaskedLocked(now), 0))
 	}
 }
 
 // unmaskedLocked is how long the request has been held other than
 // masking and the upload time earned by received bytes; wmu is held.
 func (u *unroutedHold) unmaskedLocked(now time.Time) time.Duration {
-	d := now.Sub(u.f.start) - u.mexcused
+	d := now.Sub(u.f.start) - u.mexcused - u.mstood
 	if u.mwaits > 0 {
 		d -= now.Sub(u.msince)
 	}
@@ -391,13 +441,16 @@ func (u *unroutedHold) unmaskedLocked(now time.Time) time.Duration {
 // as long as the body kept coming.
 func (u *unroutedHold) checkMost() {
 	u.wmu.Lock()
+	now := time.Now()
+	u.mstood += stoodStill(now, u.mdueAt, u.mwaits > 0, u.msince)
+	u.mdueAt = time.Time{}
 	if u.mwaits > 0 {
 		u.mdue = true
 		u.wmu.Unlock()
 		return
 	}
-	if left := unroutedMost - u.unmaskedLocked(time.Now()); left > 0 {
-		u.most.Reset(max(left, unroutedRecheck()))
+	if left := unroutedMost - u.unmaskedLocked(now); left > 0 {
+		u.armMost(now, max(left, unroutedRecheck()))
 		u.wmu.Unlock()
 		return
 	}
@@ -409,6 +462,29 @@ func (u *unroutedHold) checkMost() {
 // second, or an eighth of unroutedMost when a test makes that shorter. A
 // hold is answered at most that late.
 func unroutedRecheck() time.Duration { return min(time.Second, unroutedMost/8) }
+
+// armMost sets most's timer for d from now, at most a step; wmu is held.
+func (u *unroutedHold) armMost(now time.Time, d time.Duration) {
+	d = min(d, unroutedStep(unroutedMost))
+	u.mdueAt = now.Add(d)
+	u.most.Reset(d)
+}
+
+// armUnknown sets unknown's timer for d from now, at most a step; wmu is
+// held.
+func (u *unroutedHold) armUnknown(now time.Time, d time.Duration) {
+	d = min(d, unroutedStep(unroutedUnknown))
+	u.udue = now.Add(d)
+	u.unknown.Reset(d)
+}
+
+// stood is how long magpie stood still while it held the request, as
+// its timers found it (stoodStill).
+func (u *unroutedHold) stood() time.Duration {
+	u.wmu.Lock()
+	defer u.wmu.Unlock()
+	return max(u.ustood, u.mstood)
+}
 
 // noteWait tells ctx's watch its request is in a wait magpie knows of
 // until the func it answers is called: the time it spends there counts
@@ -485,14 +561,14 @@ func (u *unroutedHold) waited() {
 	u.excused += now.Sub(u.since)
 	if u.due {
 		u.due = false
-		u.unknown.Reset(max(unroutedUnknown-u.unknownLocked(now), 0))
+		u.armUnknown(now, max(unroutedUnknown-u.unknownLocked(now), 0))
 	}
 }
 
-// unknownLocked is how long the request has been held in no known wait;
-// wmu is held.
+// unknownLocked is how long the request has been held in no known wait,
+// other than while magpie stood still; wmu is held.
 func (u *unroutedHold) unknownLocked(now time.Time) time.Duration {
-	d := now.Sub(u.f.start) - u.excused
+	d := now.Sub(u.f.start) - u.excused - u.ustood
 	if u.waits > 0 {
 		d -= now.Sub(u.since)
 	}
@@ -515,13 +591,16 @@ func (u *unroutedHold) excusedFor() time.Duration {
 // it ends, and one with time left, when that is up.
 func (u *unroutedHold) checkUnknown() {
 	u.wmu.Lock()
+	now := time.Now()
+	u.ustood += stoodStill(now, u.udue, u.waits > 0, u.since)
+	u.udue = time.Time{}
 	if u.waits > 0 {
 		u.due = true
 		u.wmu.Unlock()
 		return
 	}
-	if left := unroutedUnknown - u.unknownLocked(time.Now()); left > 0 {
-		u.unknown.Reset(left)
+	if left := unroutedUnknown - u.unknownLocked(now); left > 0 {
+		u.armUnknown(now, left)
 		u.wmu.Unlock()
 		return
 	}
@@ -676,8 +755,11 @@ func (s *Server) watchUnrouted(w http.ResponseWriter, r *http.Request, f *inflig
 		}
 	}
 	u.wmu.Lock()
-	u.unknown = time.AfterFunc(unroutedUnknown, via((*unroutedHold).checkUnknown))
-	u.most = time.AfterFunc(unroutedMost, via((*unroutedHold).checkMost))
+	now := time.Now()
+	du, dm := unroutedStep(unroutedUnknown), unroutedStep(unroutedMost)
+	u.udue, u.mdueAt = now.Add(du), now.Add(dm)
+	u.unknown = unroutedAfter(du, via((*unroutedHold).checkUnknown))
+	u.most = unroutedAfter(dm, via((*unroutedHold).checkMost))
 	u.wmu.Unlock()
 	show := time.AfterFunc(unroutedShow, via((*unroutedHold).show))
 	return u.w, r, func() {
@@ -781,7 +863,7 @@ func (u *unroutedHold) giveUp(unknown bool) {
 	asked, _ := u.asked.Load().(string)
 	who := cmpOr(u.agent, cmpOr(f.agent, "?"))
 	said := cmpOr(where, " not masking it")
-	waits := u.waitsSaid()
+	waits := u.waitsSaid() + stoodSaid(u.stood())
 	own := heldOwn(u.gid)
 	report := u.s.heldReport(u, held, status, who, asked, said, own)
 	// Saved before it is answered too, so the route the answer finds
@@ -832,6 +914,15 @@ func (u *unroutedHold) giveUp(unknown bool) {
 	}
 	u.cancel(errUnrouted)
 	log.Printf("gateway: %s %s for %s from %s held %s before routing,%s%s, standing at %s; stopped with %d%s%s", u.r.Method, u.r.URL.Path, cmpOr(asked, "?"), who, held, said, waits, cmpOr(own.at, "?"), status, saved, unroutedStacks())
+}
+
+// stoodSaid says, "; " before it, how long magpie stood still while it
+// held the request, or "" when its timers found it never did.
+func stoodSaid(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("; magpie stood still %s of it, not counted", d.Round(100*time.Millisecond))
 }
 
 // unroutedMsg is the error of a request held for held before routing:
