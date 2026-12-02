@@ -7766,6 +7766,14 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// alone; to this API the item is its summary, as before
 		body = withoutClaudeSeals(body)
 	}
+	// a Messages client that asked for one body, of a remote magpie:
+	// asked streamed, so a proxy in front of it (a Cloudflare Tunnel's 524
+	// at about 100s) sees the remote's keepalives while the model is
+	// quiet, and the stream gathered into the body (gatherMessages, #8484)
+	wholeMessages := proto == provider.Anthropic && p.IsRemoteMagpie() && !streamOf(body)
+	if wholeMessages {
+		body = withFields(body, map[string]any{"stream": true})
+	}
 	// a client that asked for one body, of an account that only streams:
 	// asked streamed, the stream read here (gathered)
 	var gather *gathered
@@ -8616,6 +8624,31 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	}
 	defer res.Body.Close()
 	u.RequestID = requestID(res.Header)
+	if wholeMessages && res.StatusCode < 400 {
+		// the stream a client that asked for one body was relayed
+		// (wholeMessages), gathered into that body: the reply, or the
+		// error its stream ended with as the status a JSON reply would
+		// have had, and from here on either is read as one
+		// (gather_messages.go)
+		gb, sse := eventStream(res)
+		if !sse {
+			res.Body = io.NopCloser(gb)
+		} else {
+			message, status, err := gatherMessages(gb)
+			if err != nil {
+				msg := nameOnce(p, err.Error())
+				if r.Context().Err() != nil {
+					status = 499
+				}
+				return writeError(w, proto, status, msg), msg, true
+			}
+			res.StatusCode = status
+			res.Status = strings.TrimSpace(strconv.Itoa(status) + " " + http.StatusText(status))
+			res.ContentLength = int64(len(message))
+			res.Header.Set("Content-Type", "application/json")
+			res.Body = io.NopCloser(bytes.NewReader(message))
+		}
+	}
 	if res.StatusCode >= 400 {
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		msg := explained(p, model, res, b)

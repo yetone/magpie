@@ -4202,6 +4202,49 @@ whole conversation every turn. Codex says `store: false`, so
 - Tools and instructions still go every turn. The other magpie's kept
   turns are in memory only.
 
+### Whole Messages replies through a remote magpie
+
+When a Messages client asks for one JSON reply (`stream: false`), the
+passthrough to a Remote magpie asks for a stream instead
+(`wholeMessages` in [`Server.passthrough`](../../internal/gateway/gateway.go)).
+A reply asked whole has nothing to send until it is done, so a proxy in
+front of the remote (a Cloudflare Tunnel, about 100s) hung up with 524
+on a long generation; streamed, the remote sends its 200 and
+`: keepalive` comments after `keepHeldAfter` while the model is quiet.
+Only this hop changes: every other provider is asked as the client
+asked, and a client that streams is relayed its stream.
+
+The local gateway reads the stream to `message_stop` and gathers it
+([`gatherMessages`](../../internal/gateway/gather_messages.go)) into the
+Message a whole reply would be: each content block in order, text,
+thinking and its signature, citations and a tool call's input from
+their deltas, server tool results and redacted thinking as they came,
+the stop reason and the rest of `message_delta` (`safeguard_results`),
+and the usage, `message_delta`'s counts over `message_start`'s. It then
+goes through the whole-reply path as a JSON reply from the remote would.
+
+- An `error` event (the remote failed after its 200) is that error with
+  the status it names or its words stand for (`namedEventStatus`,
+  `streamStatus`), handled as the same error answered as JSON: the
+  fallback to another endpoint, `Retry-After` and the error's type.
+- A stream that ends before `message_stop`, a block left open, a tool
+  input that isn't JSON, or a delta of a kind not known here is a 502,
+  and no part of the reply reaches the client: never half a tool call.
+- A remote that answers JSON anyway is read as before.
+- Memory is what a whole reply costs: one gathered Message, one event
+  at most 32 MB (`readSSE`).
+- With the stream, a remote that fails after the model began to answer
+  ends the request with that error instead of trying another account
+  itself, as a streaming client's request already does.
+
+Chat Completions, Responses and Gemini asked whole through a remote are
+still asked whole (#8543).
+Tests: `TestRemoteMessagesWholeAcrossQuietProxy` (a proxy with a
+one-second header timeout, 524 on the old code),
+`TestRemoteMessagesWholeErrorInStream`, `TestRemoteMessagesWholeOnlyToRemote`,
+`TestRemoteMessagesImmediateRetryAfterCut` and the `TestRemoteMessagesGather*`
+tests in [`gather_messages_test.go`](../../internal/gateway/gather_messages_test.go).
+
 ### Bodies to another magpie, against the one before
 
 Every request an agent makes is its whole conversation, and the hop to a
