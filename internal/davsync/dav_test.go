@@ -269,6 +269,9 @@ func TestDAVShortWrite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// the server keeps one file whatever the name: the writes here go
+		// straight to it, as on a server that can't move one over another
+		d.noMove = true
 		return d, &writes
 	}
 	ctx := context.Background()

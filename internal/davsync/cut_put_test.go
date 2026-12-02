@@ -29,16 +29,21 @@ import (
 // the rebuild from the cached copy didn't take the half file: it is a cut of
 // the write this computer was sending, not of the copy it last read.
 
-// cutPUT is a WebDAV server that takes the next write of the backup only
-// halfway, keeps what came of it under the real name as fnOS did, and then
-// the magpie writing it quits: its context ends mid-upload, as an update's
-// does.
+// cutPUT is a WebDAV server that takes the next write in magpie's folder
+// only halfway, keeps what came of it under the name it went to as fnOS
+// did, and then the magpie writing it quits: its context ends mid-upload,
+// as an update's does. keep, when set, is how much of the write it keeps
+// instead of half: Koofr keeps nothing, an empty file.
 type cutPUT struct {
 	*fakeDAV
 	mu    sync.Mutex
 	armed bool
 	quit  context.CancelFunc
 	onCut func() // as the write is cut, before magpie quits
+	keep  func(size int64) int64
+	// cutAt is where the last cut write went, and cutKept what of it stayed
+	cutAt   string
+	cutKept []byte
 }
 
 func (s *cutPUT) arm(quit context.CancelFunc, onCut func()) {
@@ -49,15 +54,15 @@ func (s *cutPUT) arm(quit context.CancelFunc, onCut func()) {
 
 func (s *cutPUT) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	armed := s.armed && r.Method == http.MethodPut && r.URL.Path == backupFile
+	armed := s.armed && r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/dav/magpie/") && !strings.Contains(r.URL.Path, "/usage/")
 	if armed {
 		s.fakeDAV.mu.Lock()
-		if m := r.Header.Get("If-Match"); m != "" && m != s.etags[backupFile] {
+		if m := r.Header.Get("If-Match"); m != "" && m != s.etags[r.URL.Path] {
 			armed = false // refused as changed meanwhile, as fakeDAV does
 		}
 		s.fakeDAV.mu.Unlock()
 	}
-	quit, onCut := s.quit, s.onCut
+	quit, onCut, keep := s.quit, s.onCut, s.keep
 	if armed {
 		s.armed = false
 	}
@@ -66,13 +71,20 @@ func (s *cutPUT) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fakeDAV.ServeHTTP(w, r)
 		return
 	}
-	half := make([]byte, r.ContentLength/2)
+	n := r.ContentLength / 2
+	if keep != nil {
+		n = keep(r.ContentLength)
+	}
+	half := make([]byte, n)
 	if _, err := io.ReadFull(r.Body, half); err != nil {
 		panic(err)
 	}
+	s.mu.Lock()
+	s.cutAt, s.cutKept = r.URL.Path, half
+	s.mu.Unlock()
 	s.fakeDAV.mu.Lock()
 	s.fakeDAV.n++
-	s.files[backupFile], s.etags[backupFile] = half, fmt.Sprintf(`"%d"`, s.fakeDAV.n)
+	s.files[r.URL.Path], s.etags[r.URL.Path] = half, fmt.Sprintf(`"%d"`, s.fakeDAV.n)
 	s.fakeDAV.mu.Unlock()
 	if onCut != nil {
 		onCut()
@@ -114,6 +126,10 @@ func damagedKept() int {
 // half file, still never rebuilds it. "killed": the quit came before the
 // sync saved its state at the end, so only what was saved as the write
 // began is on disk.
+//
+// The server here can't move a file over another, so the write goes to the
+// real name and the cut is left there; one that can never has it there
+// (TestCutUploadKeepsTheLastBackup).
 func TestSyncHealsAWriteCutOffByQuitting(t *testing.T) {
 	for _, killed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "quit", true: "killed"}[killed], func(t *testing.T) {

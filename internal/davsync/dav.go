@@ -47,6 +47,12 @@ type version struct {
 	// a GET sent with If-None-Match 500 (#4993) — so no read asks it with
 	// one again; the ETag stays, for the write to go over
 	NoCondRead bool `json:"noCondRead,omitempty"`
+	// NoMove: the server can't move a file over another (MOVE answered
+	// as not done, or the real file's version can't be told before one),
+	// so a write goes straight to the real name, as every write did
+	// before they went through a temporary file; kept, so an upload isn't
+	// made twice on every write
+	NoMove bool `json:"noMove,omitempty"`
 }
 
 // conditions are the headers that ask for the file only when it isn't v.
@@ -153,6 +159,8 @@ type dav struct {
 	// on it (#4993), so no read of it is sent with one again, this run —
 	// and the version says so, for the runs after
 	noCondRead bool
+	// noMove: writes go straight to the real name (version.NoMove)
+	noMove bool
 }
 
 func newDAV(c Config) (*dav, error) {
@@ -289,6 +297,9 @@ func (d *dav) get(ctx context.Context, have version) (data []byte, v version, er
 	if have.NoCondRead {
 		d.noCondRead = true
 	}
+	if have.NoMove {
+		d.noMove = true
+	}
 	cond := have.conditions()
 	// a server that can't be asked with a condition is asked whether the
 	// file changed with a HEAD (or PROPFIND) instead: a request, where a
@@ -371,7 +382,7 @@ func (d *dav) fetch(ctx context.Context, have version, cond map[string]string) (
 	// the marking rides on every version read here, so the next sync
 	// doesn't ask this server with a condition again
 	v = versionOf(res.Header)
-	v.NoCondRead = d.noCondRead
+	v.NoCondRead, v.NoMove = d.noCondRead, d.noMove
 	return data, v, nil
 }
 
@@ -408,17 +419,170 @@ func weakETag(e string) string {
 }
 
 // put writes the backup, only over the version read (etag) when there was
-// one, making the folder if the server has none. Relays and tunnels cut
-// long writes short, and the half that lands reads back as "not a magpie
-// backup" on every sync after, so what a write kept is read back and
-// compared; a short write is tried again and told as itself in the end.
+// one, making the folder if the server has none. A write cut off on the way
+// (magpie quitting for an update, a dropped line) leaves the server what
+// came of it under the name it went to: 0 bytes on Koofr (char1es_lu on
+// X), half of it on fnOS (#8129). Under the real name that is the last
+// whole backup gone, and every sync after stops on it. So a write over a
+// version read goes up under a temporary name first, is checked whole
+// there, and is moved over the real one (MOVE, Overwrite: T): the server's
+// file is the last whole backup until the move, and the new one after it.
+// A first write, and a server that can't move one file over another, are
+// written straight, as before.
 func (d *dav) put(ctx context.Context, data []byte, etag string) (version, error) {
+	if !d.noMove {
+		if v, done, err := d.putMoved(ctx, data, etag); done {
+			return v, err
+		}
+	}
+	v, err := d.putAs(ctx, file, data, etag)
+	v.NoMove = d.noMove
+	return v, err
+}
+
+// tempName is the temporary file a write of data goes up as: named by its
+// head, which holds its random nonce, so no other write (another
+// computer's at the same moment) ever goes to it, and the next sync can
+// remove the one a write cut off left (dropTemp).
+func tempName(data []byte) string {
+	h := sum(data)
+	if s := sendingOf(data, ""); s != nil {
+		h = s.Head
+	}
+	return tempFor(h)
+}
+
+func tempFor(head string) string { return file + "." + head[:min(len(head), 16)] + ".part" }
+
+// dropTemp removes the temporary file the write s went up as, if a cut
+// left one there.
+func (d *dav) dropTemp(ctx context.Context, s *sending) {
+	if s == nil || d.noMove {
+		return
+	}
+	d.drop(ctx, tempFor(s.Head))
+}
+
+// drop removes name from magpie's folder: best effort, on its own short
+// clock, so a write whose context ended still has its temporary file
+// removed when the line is there.
+func (d *dav) drop(ctx context.Context, name string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	if res, err := d.send(ctx, http.MethodDelete, d.url(folder, name), nil, nil); err == nil {
+		res.Body.Close()
+	}
+}
+
+// moveRefused is a MOVE answer that says the server can't do it here: not
+// as asked (400), not allowed (403, 405), not done (501), not to that
+// place (502), not over a file there (412), or the temporary file not
+// found under its name (404, 409: a cloud drive behind the server that
+// files an upload later). The write then goes straight to the real name.
+func moveRefused(code int) bool {
+	switch code {
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed,
+		http.StatusConflict, http.StatusPreconditionFailed, http.StatusNotImplemented, http.StatusBadGateway:
+		return true
+	}
+	return false
+}
+
+// putMoved is put through a temporary file; done false when it goes
+// straight to the real name instead: nothing written yet, and no temporary
+// file left.
+func (d *dav) putMoved(ctx context.Context, data []byte, etag string) (v version, done bool, err error) {
+	// With no version read there is no whole backup there to keep (a first
+	// write, or over a file that wasn't one): it goes straight, and a cut
+	// first write is made again by its writer (TestSyncHealsAFirstWriteCutOffByQuitting).
+	if etag == "" {
+		return version{}, false, nil
+	}
+	real := d.url(folder, file)
+	// A move can't be made only over the version read, as a PUT's
+	// If-Match is: the real file's version is asked right before it, and
+	// the write is told blind (version.Blind), so the next sync finds
+	// another computer's write in the moment between (#1776). When the
+	// version can't be told, or isn't the one read, the server judges: the
+	// write goes straight, If-Match and all, and a 412 is another
+	// computer's write, as it always was.
+	e, err := d.etagOf(ctx, real)
+	if err != nil {
+		return version{}, false, nil
+	}
+	if e == "" {
+		d.noMove = true // its versions can't be told before a move
+		return version{}, false, nil
+	}
+	if weakETag(e) != weakETag(etag) {
+		return version{}, false, nil
+	}
+	tmp := tempName(data)
+	if _, err := d.putAs(ctx, tmp, data, ""); err != nil {
+		d.drop(ctx, tmp)
+		return version{}, true, err
+	}
+	res, err := d.send(ctx, "MOVE", d.url(folder, tmp), nil, map[string]string{"Destination": real, "Overwrite": "T"})
+	if err != nil {
+		// whether it moved is unknown: the real file is whole either way,
+		// the old one or this one, and the next sync reads which
+		return version{}, true, err
+	}
+	res.Body.Close()
+	switch {
+	case res.StatusCode >= 200 && res.StatusCode < 300:
+	case moveRefused(res.StatusCode):
+		d.drop(ctx, tmp)
+		d.noMove = true
+		return version{}, false, nil
+	default:
+		d.drop(ctx, tmp)
+		return version{}, true, fmt.Errorf("moving %s into place on the WebDAV server: HTTP %d", file, res.StatusCode)
+	}
+	if _, err := d.check(ctx, real, file, len(data)); err != nil {
+		return version{}, true, err
+	}
+	// Only an ETag the MOVE answered is this write's version, as only the
+	// PUT's is in putAs: one read after it may be another computer's
+	// write since. With none, the next sync reads the file in full.
+	return version{ETag: res.Header.Get("ETag"), NoCondRead: d.noCondRead, Blind: true}, true, nil
+}
+
+// etagOf is the file at u's ETag, as a HEAD says it or else PROPFIND's
+// getetag; "" when neither says one, and an error when the server
+// couldn't be asked.
+func (d *dav) etagOf(ctx context.Context, u string) (string, error) {
+	res, err := d.send(ctx, http.MethodHead, u, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	res.Body.Close()
+	if res.StatusCode >= 500 && res.StatusCode != http.StatusNotImplemented {
+		return "", fmt.Errorf("asking the WebDAV server for %s: HTTP %d", file, res.StatusCode)
+	}
+	if res.StatusCode == http.StatusOK {
+		if e := res.Header.Get("ETag"); e != "" {
+			return e, nil
+		}
+	}
+	_, _, e := d.stat(ctx, u)
+	return e, nil
+}
+
+// putAs PUTs data as name in magpie's folder, only over the version etag
+// when there is one, making the folder if the server has none. Relays and
+// tunnels cut long writes short, and the half that lands reads back as
+// "not a magpie backup" on every sync after, so what a write kept is read
+// back and compared; a short write is tried again and told as itself in
+// the end.
+func (d *dav) putAs(ctx context.Context, name string, data []byte, etag string) (version, error) {
 	h := map[string]string{"Content-Type": "application/octet-stream"}
 	if etag != "" {
 		h["If-Match"] = etag
 	}
+	u := d.url(folder, name)
 	for try, writes := 0, 0; ; try++ {
-		res, err := d.send(ctx, http.MethodPut, d.url(folder, file), data, h)
+		res, err := d.send(ctx, http.MethodPut, u, data, h)
 		if err != nil {
 			return version{}, err
 		}
@@ -426,7 +590,7 @@ func (d *dav) put(ctx context.Context, data []byte, etag string) (version, error
 		switch {
 		case res.StatusCode >= 200 && res.StatusCode < 300:
 			writes++
-			he, cerr := d.check(ctx, d.url(folder, file), file, len(data))
+			he, cerr := d.check(ctx, u, name, len(data))
 			if cerr != nil {
 				if writes < 3 {
 					// the half file is a new version: the retry matches
@@ -462,7 +626,7 @@ func (d *dav) put(ctx context.Context, data []byte, etag string) (version, error
 		case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusConflict:
 			return version{}, d.nowhere(ctx, res.StatusCode)
 		}
-		return version{}, fmt.Errorf("writing %s to the WebDAV server: HTTP %d", file, res.StatusCode)
+		return version{}, fmt.Errorf("writing %s to the WebDAV server: HTTP %d", name, res.StatusCode)
 	}
 }
 

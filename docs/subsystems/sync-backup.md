@@ -235,21 +235,49 @@ can replace it with this computer's setup, keeping the old file first.
 HTML and XML are not offered for replacement. GitHub diagnostics name the
 repository and `magpie github upload`, rather than WebDAV's recovery path.
 
-A file cut short is rebuilt, without a stop, by the computer that wrote
-it. Each write first saves `state.Sending`: a hash of the sealed file up
-to its `"data"` key (the salt and nonce before it tie it to that one
-write), its size, and the version it is written over. A write that ends
-clears it. When the next sync reads a damaged file that begins with those
-bytes and is shorter than that write, the write was cut off: magpie quit
+A WebDAV write over a whole backup never goes straight to the real name
+when the server can help it (`dav.put`). The sealed backup goes up as
+`magpie.magpie-backup.<head>.part`, named by its head so no other write
+shares it, is checked whole there, and is moved over the real file (`MOVE`,
+`Overwrite: T`). A write cut off on the way leaves the last whole backup in
+place, and the writer's next sync removes the temporary file
+(`state.ended`, `dav.dropTemp`). A move can't carry `If-Match`, so the real
+file's version is asked (HEAD, else PROPFIND's getetag) before the upload,
+and the write is told blind (`version.Blind`, as S3's). Only an ETag the
+MOVE answered is taken as the write's version, as only the PUT's is for a
+straight write; with none, the next sync reads the file in full. When the
+version isn't the one read, the write goes straight with `If-Match`, and a
+412 is another computer's write as before. A first write (no version read)
+goes straight, as there is no backup to keep. A server that answers MOVE as
+not allowed or not done, or that tells no version, is written straight from
+then on; `version.NoMove` keeps that, so later writes go up once
+(`TestCutUploadKeepsTheLastBackup`, `TestNoMoveServerIsWrittenStraight`).
+
+A file cut short under the real name (a server written straight, or one
+written by a magpie before the move) is rebuilt, without a stop, by the
+computer that wrote it. Each write first saves `state.Sending`: a hash of
+the sealed file up to its `"data"` key (the salt and nonce before it tie it
+to that one write), those bytes themselves (`Begin`), its size, and the
+version it is written over. A write that ends clears it, and so do a read
+of the server's file whole, a 412, and Upload. When the next sync reads a
+damaged file that is shorter than that write and begins with its head, or
+is a beginning of the head, or is empty, the write was cut off: magpie quit
 mid-upload, as an update does (#8129, a 52.7 MB backup on fnOS kept at
-13 MB). The bad file is kept in the sync folder, and the merge is made
-again from the cached copy of the version written over, or, for a cut
-first write, written again as from an empty server. A damaged file that is
-a prefix of the cached copy this computer last read is rebuilt the same
-way. Any other computer still stops on it, as it can't tell what the file
-held (`TestSyncHealsAWriteCutOffByQuitting`, its "killed" case with only
-the state saved as the write began,
-`TestSyncHealsAFirstWriteCutOffByQuitting`).
+13 MB), or the line dropped and the server kept nothing (Koofr, a 0-byte
+file, char1es_lu on X). The bad file is kept in the sync folder (an empty
+one isn't), and the merge is made again from the cached copy of the version
+written over, or, for a cut first write, written again as from an empty
+server. A state saved before `Begin` was kept takes a short file that
+begins like a backup. A damaged file that is a prefix of the cached copy
+this computer last read is rebuilt the same way. Any other computer still
+stops on it, as it can't tell what the file held
+(`TestSyncHealsAWriteCutOffByQuitting`, its "killed" case with only the
+state saved as the write began, `TestSyncHealsAFirstWriteCutOffByQuitting`,
+`TestSyncHealsACutLeftEmptyOrInsideTheHead`). One case is left: a write of
+this computer's that never reached the server, then another computer's
+write cut short, before this computer read the file whole again; it is
+taken for this computer's own and rebuilt over (`TestAWholeReadEndsTheWriteRecord`
+holds the record's end).
 
 A local file that is there but can't be read is unknown, never empty or the
 defaults. `backup.Collect` stops on an unreadable providers.json (with its groups
