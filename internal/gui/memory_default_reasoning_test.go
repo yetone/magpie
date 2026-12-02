@@ -61,6 +61,11 @@ func TestDreamDefaultReasoningThroughGateway(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			// the catalog is the process's, loaded once: one an earlier
+			// test left loaded (a DeepSeek list) gave deepseek-v4.1-flash
+			// its line's levels, so "levels unknown" asked low (#8705)
+			catalog.Reset()
+			t.Cleanup(catalog.Reset)
 			var mu sync.Mutex
 			var sent []byte
 			attempts := 0
