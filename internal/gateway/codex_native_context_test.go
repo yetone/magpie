@@ -130,6 +130,70 @@ func TestCodexNativeModelsTakeSetWindows(t *testing.T) {
 	}
 }
 
+func TestCodexDesktopCatalogTakesAgentWindow(t *testing.T) {
+	codexSignedIn(t)
+	codexDeskReset(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"models":[{"slug":"gpt-6-luna","context_window":272000,"max_context_window":872000},{"slug":"other","context_window":64000}]}`)
+	}))
+	defer up.Close()
+	was := provider.CodexBase
+	provider.CodexBase = up.URL + "/backend-api/codex"
+	defer func() { provider.CodexBase = was }()
+	CodexDesktopCatalog()
+	codexDeskAsked(t)
+	for _, c := range []struct {
+		key            string
+		window, other  int
+		providerWindow int
+	}{
+		{"gpt-6-luna", 512000, 64000, 0},
+		{"", 272000, 64000, 0},
+		{"codex/gpt-6-luna", 512000, 64000, 350000},
+		{"codex/*", 512000, 512000, 350000},
+		{"*", 128000, 64000, 350000},
+		{"", 350000, 64000, 350000},
+	} {
+		if c.providerWindow > 0 {
+			if err := provider.Save(provider.Provider{ID: "codex", Contexts: map[string]int{"gpt-6-luna": c.providerWindow}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := codexListTag()
+		var windows map[string]int
+		if c.key != "" {
+			windows = map[string]int{c.key: c.window}
+		}
+		if err := provider.SetAgentContexts("codex", windows); err != nil {
+			t.Fatal(err)
+		}
+		if codexListTag() == before {
+			t.Errorf("%q: unchanged model list tag", c.key)
+		}
+		b, ok := CodexDesktopCatalog()
+		var list struct {
+			Models []struct {
+				Slug   string
+				Window int `json:"context_window"`
+				Max    int `json:"max_context_window"`
+			}
+		}
+		if err := json.Unmarshal(b, &list); !ok || err != nil {
+			t.Fatalf("desktop catalog: ok=%t, err=%v", ok, err)
+		}
+		got := map[string]int{}
+		for _, m := range list.Models {
+			got[m.Slug] = m.Window
+			if m.Slug == "gpt-6-luna" && m.Max != 872000 {
+				t.Errorf("%q: maximum window changed to %d", c.key, m.Max)
+			}
+		}
+		if got["gpt-6-luna"] != c.window || got["other"] != c.other {
+			t.Errorf("%q: windows %d/%d, want %d/%d", c.key, got["gpt-6-luna"], got["other"], c.window, c.other)
+		}
+	}
+}
+
 // A ChatGPT account's model in a catalog magpie writes (model_catalog_json)
 // takes its entry from Codex's cache under magpie's id, with the window
 // magpie resolved for it, not the one the cache kept (#674).
