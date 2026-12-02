@@ -3072,8 +3072,8 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 #view-providers .pv-none { margin: 18px 2px; }
 #view-providers .off-head .fold:disabled { cursor: default; opacity: 1; }
 @media (max-width: 520px) { #view-providers .pv-q { flex: 1 1 100%; } }
-/* the Models head folds the list away: a chevron, the label, how many */
-.fold { display: inline-flex; align-items: center; gap: 5px; margin-left: -4px; padding: 3px 6px 3px 4px; border-radius: 6px; color: var(--faint); transition: background .12s, color .12s; }
+/* the Models head folds the list away: the label, how many, then the chevron (the owner, 12-02: 带旋转的 icon 放在文字后面) */
+.fold { display: inline-flex; align-items: center; gap: 5px; margin-left: -6px; padding: 3px 6px; border-radius: 6px; color: var(--faint); transition: background .12s, color .12s; }
 .fold:hover { background: var(--pill); color: var(--muted); }
 .fold svg { flex: none; transform: rotate(90deg); transition: transform .15s ease-out; }
 .fold[aria-expanded="false"] svg { transform: none; }
@@ -5910,13 +5910,13 @@ body.window .row + .row.agent.conn > .who { min-height: 41px; } /* the line abov
 details.adv-fold { display: block; }
 .adv-fold > summary { font-size: 12px; line-height: 18px; color: var(--fg-2); list-style: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; border-radius: 4px; cursor: pointer; transition: color .12s ease; }
 .adv-fold > summary::-webkit-details-marker { display: none; }
-.adv-fold > summary::before { content: ""; flex: none; width: 10px; height: 10px; background: var(--muted); transition: transform .2s var(--ease-out), background-color .12s ease;
+.adv-fold > summary::after { content: ""; flex: none; width: 10px; height: 10px; background: var(--muted); transition: transform .2s var(--ease-out), background-color .12s ease;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.6 1.6 7 5 3.6 8.4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.6 1.6 7 5 3.6 8.4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
-.adv-fold[open]:not(.closing) > summary::before { transform: rotate(90deg); }
-@media (hover: hover) and (pointer: fine) { .adv-fold > summary:hover { color: var(--fg); } .adv-fold > summary:hover::before { background: var(--fg-2); } }
+.adv-fold[open]:not(.closing) > summary::after { transform: rotate(90deg); }
+@media (hover: hover) and (pointer: fine) { .adv-fold > summary:hover { color: var(--fg); } .adv-fold > summary:hover::after { background: var(--fg-2); } }
 .adv-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .adv-fold > summary, .adv-fold > summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .adv-fold > summary, .adv-fold > summary::after { transition: none; } }
 .adv-fold.more > summary { margin-left: var(--ed-at, 0px); }
 /* the Claude Magpie app's own Claude Code folder (#6459), in its agent's line */
 .prefs-more.ag-iso-more { margin: 0; }
@@ -5927,13 +5927,13 @@ details.adv-fold { display: block; }
 .prefs-more > summary { margin-left: 2px; }
 .prefs-more > .list { margin-top: 6px; }
 /* an Advanced fold inside a card (Privacy's Models folder): a line of the
-   card's own, ruled like its rows, its chevron's ink on the labels' left
-   edge (the chevron's path starts 2.8px into its box; a row's label 14px
-   in, its first letter's ink about a pixel more) */
+   card's own, ruled like its rows, its label's ink on the other labels'
+   left edge (a row's label 14px in, its first letter's ink a little more;
+   the chevron follows the label, as every fold's does) */
 .list > .row-fold { border-top: 1px solid var(--line-2); }
 .list > .row-fold > .prefs-more { margin: 0; }
-.list > .row-fold > .prefs-more > summary { display: flex; margin: 0; padding: 13px 12px 13px 11.5px; border-radius: 0; }
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) { body.web .list > .row-fold > .prefs-more > summary { padding-left: 9.75px; } } /* the rows' 12px there */
+.list > .row-fold > .prefs-more > summary { display: flex; margin: 0; padding: 13px 12px 13px 14px; border-radius: 0; }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) { body.web .list > .row-fold > .prefs-more > summary { padding-left: 12.25px; } } /* the rows' 12px there */
 .list > .row-fold > .prefs-more > summary:focus-visible { outline-offset: -2px; }
 .list > .row-fold > .prefs-more > .row { border-top: 1px solid var(--line-2); }
 /* which copy is left on the old list: a sentence that wraps as one, under the warning's words */

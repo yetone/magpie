@@ -62,7 +62,7 @@ test("one rule set lays out every fold's summary", () => {
   for (const f of css) {
     const src = fs.readFileSync(f, "utf8"), rel = path.relative(assets, f);
     // a chevron drawn by hand on an Advanced fold's summary, outside .adv-fold's set
-    for (const m of src.matchAll(/^([^{}\n]*summary::before[^{}\n]*)\{/gm)) {
+    for (const m of src.matchAll(/^([^{}\n]*summary::(?:before|after)[^{}\n]*)\{/gm)) {
       const sel = m[1];
       if (/(?:prefs-more|ag-iso-more|lib-bili-more|\.more\b|proxy-advanced|key-bal-auth)/.test(sel) && !/^\s*\.adv-fold/.test(sel)) bad.push(`${rel}: ${sel.trim()}`);
     }

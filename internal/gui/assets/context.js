@@ -739,7 +739,7 @@
         fold.setAttribute("aria-expanded", String(!card.classList.contains("shut")));
         const tw = el("span", "tw");
         tw.append(svg(CHEV, 10, 1.7));
-        fold.append(tw, title);
+        fold.append(title, tw);
         // the head is morphed, so the button that is there is the target
         fold.onclick = (e) => {
           ctxShut = !card.classList.contains("shut");

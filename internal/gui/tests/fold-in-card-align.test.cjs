@@ -1,10 +1,11 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // An Advanced fold inside a settings card (Privacy's Models folder, under
-// the local model's rows) is a line of the card: its chevron's ink starts
+// the local model's rows) is a line of the card: its label's ink starts
 // where the rows' labels' ink starts, it is ruled off like a row, and it is
 // the card's last line, after Rules, never between two rows (the owner,
 // 11-21: 这个高级没有左对齐，这个位置看起来好让人难受). Measured on the
-// rendered pixels at 4x: the chevron's ink against the Confidence
+// rendered pixels at 4x: the fold's first ink (its label; the chevron
+// follows it, the owner 12-02) against the Confidence
 // threshold label's, in all five languages, at 1280px and 600px in the
 // app and 600px in a browser, light and dark, Chromium and WebKit. And a
 // late answer for a draw already replaced leaves the fold on screen alone.
@@ -88,14 +89,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.mouse.move(0, 0);
         const card = page.locator("#pmFolderRow").locator("xpath=..");
         const label = page.locator("#pmScoreRow .name");
-        const [chev, text] = await inkLefts(page, card, [sum, label]);
+        const [fold, text] = await inkLefts(page, card, [sum, label]);
         const shape = await page.evaluate(() => {
           const box = document.getElementById("pmFolderRow"), s = box.querySelector("summary");
           return { last: box.parentNode.lastElementChild === box, rule: parseFloat(getComputedStyle(box).borderTopWidth), height: s.getBoundingClientRect().height };
         });
-        if (process.env.SHOW) console.log(engine, lang, width, web, theme, chev, text, JSON.stringify(shape));
-        assert(chev >= 0 && text >= 0, "nothing drawn");
-        assert(Math.abs(chev - text) <= 0.75, `the chevron's ink starts at ${chev.toFixed(2)}px, the labels' at ${text.toFixed(2)}px`);
+        if (process.env.SHOW) console.log(engine, lang, width, web, theme, fold, text, JSON.stringify(shape));
+        assert(fold >= 0 && text >= 0, "nothing drawn");
+        assert(Math.abs(fold - text) <= 0.75, `the fold's ink starts at ${fold.toFixed(2)}px, the labels' at ${text.toFixed(2)}px`);
         assert(shape.last, "Advanced is the card's last line");
         assert.equal(shape.rule, 1, "Advanced is ruled off like a row");
         assert(shape.height >= 36, `the fold's line is ${shape.height}px tall`);

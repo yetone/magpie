@@ -1056,7 +1056,7 @@ function maskContent(r, o, info) {
       const b = el("button", "msk-foldb");
       b.type = "button";
       b.setAttribute("aria-expanded", String(o.open.has(i)));
-      b.append(svg(CHEV_R, 10, 1.8), el("span", "", t(it.fold.length === 1 ? "1 part unchanged" : "{n} parts unchanged", { n: fmtN(it.fold.length) })), el("span", "msk-size", fmtBytes(size)));
+      b.append(el("span", "", t(it.fold.length === 1 ? "1 part unchanged" : "{n} parts unchanged", { n: fmtN(it.fold.length) })), svg(CHEV_R, 10, 1.8), el("span", "msk-size", fmtBytes(size)));
       b.onclick = () => { if (o.open.has(i)) o.open.delete(i); else o.open.add(i); drawMaskOne(); };
       f.append(b);
       if (o.open.has(i)) {

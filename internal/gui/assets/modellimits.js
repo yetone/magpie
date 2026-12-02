@@ -118,7 +118,7 @@ function modelListFill(at, m, changed) {
   const listed = m.override ? m.listedEfforts || [] : m.efforts || [];
   const levelsNow = () => prefs[id]?.override ?? saved;
   const fastNow = () => prefs[id]?.fastOffered ?? !!m.fastOffered;
-  const d = el("details", "mmore");
+  const d = el("details", "mmore adv-fold");
   d.open = !!(m.override || m.fastOffered);
   d.append(el("summary", "", t("Not in its list")));
   const out = [];

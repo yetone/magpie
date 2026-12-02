@@ -130,7 +130,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: Advanced grows open and shrinks shut, its arrow turning`, async (t) => {
       const { page, errors } = await open(t, "Plain", true);
       const inner = fold(page).locator(":scope > .inner");
-      const arrow = () => fold(page).locator(":scope > summary").evaluate((s) => getComputedStyle(s, "::before").transform);
+      const arrow = () => fold(page).locator(":scope > summary").evaluate((s) => getComputedStyle(s, "::after").transform);
       const y = await page.evaluate(() => scrollY);
       await fold(page).locator(":scope > summary").click();
       assert.equal(await isOpen(page), true, "open from the click on");

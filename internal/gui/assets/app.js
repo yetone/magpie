@@ -6292,7 +6292,7 @@ function renderProvidersLoading() {
 // Providers switched off fold below the ones on (01huadalang on Discord).
 let offFolded = true;
 try { offFolded = localStorage.getItem("magpie.offProvidersOpen") !== "1"; } catch {}
-$("#foldOff").prepend(svg(CHEV_R, 11, 1.6));
+$("#foldOff").append(svg(CHEV_R, 11, 1.6));
 $("#foldOff").onclick = () => {
   offFolded = !offFolded;
   try { localStorage.setItem("magpie.offProvidersOpen", offFolded ? "0" : "1"); } catch {}

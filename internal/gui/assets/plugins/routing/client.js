@@ -8788,7 +8788,7 @@ function routingPage(part) {
     if (flow) {
       const fold = el("button", "rt-gal-sub");
       fold.type = "button";
-      fold.append(svg("M9 6l6 6-6 6", 10, 2.4), t("Models"));
+      fold.append(t("Models"), svg("m6.8 5.5 2.5 2.5-2.5 2.5", 12, 1.8));
       fold.setAttribute("aria-expanded", String(galModels));
       list.hidden = !galModels;
       fold.onclick = () => { galModels = !galModels; fold.setAttribute("aria-expanded", String(galModels)); list.hidden = !galModels; };

@@ -3392,7 +3392,7 @@ magpie.plugin("library", (ctx) => {
       fold.type = "button";
       fold.setAttribute("aria-controls", offList.id);
       const offCount = el("span", "note");
-      fold.append(svg(CHEV_R, 11, 1.6), el("span", "label", t("Servers turned off")), offCount);
+      fold.append(el("span", "label", t("Servers turned off")), offCount, svg(CHEV_R, 11, 1.6));
       offHead.append(fold);
       const syncFold = () => {
         const offs = offList.childElementCount, open = !!picking || !serversOffFolded;
@@ -7138,7 +7138,7 @@ magpie.plugin("library", (ctx) => {
     const commands = (p.commands || []).map((c) => "/" + c.name);
     const rows = [[t("Skills"), p.skills], [t("MCP servers"), p.mcp], [t("Hooks"), p.hooks], [t("Subagents"), p.subagents], [t("Slash commands"), commands], [t("Pi extensions"), p.extensions]].filter(([, v]) => v?.length);
     for (const [label, names] of rows) {
-      const d = el("details", "lib-plgroup");
+      const d = el("details", "lib-plgroup adv-fold");
       d.append(el("summary", "", label + " " + names.length), el("div", "mono lib-plnames", names.join(", ")));
       ed.append(d);
     }

@@ -1461,7 +1461,7 @@ magpie.plugin("sessions", (ctx) => {
       const fold = el("button", "fold sm-subs-fold");
       fold.type = "button";
       fold.setAttribute("aria-expanded", String(open));
-      fold.append(svg(CHEV_R, 10, 1.6), el("span", "", words.join(" · ")));
+      fold.append(el("span", "", words.join(" · ")), svg(CHEV_R, 10, 1.6));
       fold.onclick = (e) => {
         e.stopPropagation();
         if (subsOpen.has(k)) subsOpen.delete(k); else subsOpen.add(k);

@@ -151,7 +151,7 @@ i.dot.free { background: var(--k-free); box-shadow: inset 0 0 0 1px color-mix(in
 /* Routing: the card under the story of the request */
 .rt-log .ctx-card { margin-top: 12px; }
 /* folded: its head alone, how full it is beside the title */
-.ctx-fold { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 22px; margin: -1px 0 -1px -4px; padding: 0 6px 0 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ctx-fold { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 22px; margin: -1px 0 -1px -6px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .ctx-fold:hover { background: var(--pill); }
 .ctx-fold .tw { display: inline-flex; width: 10px; flex: none; color: var(--faint); }
 .ctx-fold .tw svg { transition: transform .2s var(--ease, ease); }

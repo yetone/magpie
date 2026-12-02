@@ -40,7 +40,7 @@ const serve = (lang, theme) => async (route) => {
 // how a fold's summary looks: cursor, label and chevron colours and size,
 // where it starts against the fields
 const look = (page, sel) => page.evaluate((sel) => {
-  const s = document.querySelector(sel), cs = getComputedStyle(s), b = getComputedStyle(s, "::before");
+  const s = document.querySelector(sel), cs = getComputedStyle(s), b = getComputedStyle(s, "::after");
   // the grid the fold sits in, and its first label beside a field
   const g = s.parentElement.parentElement, label = [...g.children].find((c) => c.tagName === "LABEL" && c.offsetWidth && !c.classList.contains("tick"));
   const lab = getComputedStyle(label);
@@ -84,7 +84,7 @@ for (const [engine, browserType] of [["chromium", chromium], ["webkit", webkit]]
       // it still opens and turns its chevron down
       await sum.click();
       await page.waitForFunction((sel) => document.querySelector(sel).parentElement.open, sel);
-      const turned = await page.evaluate((sel) => getComputedStyle(document.querySelector(sel), "::before").transform, sel);
+      const turned = await page.evaluate((sel) => getComputedStyle(document.querySelector(sel), "::after").transform, sel);
       assert.notEqual(turned, "none", `${at}: the chevron doesn't turn when open`);
       assert.deepEqual(errors, []);
       await context.close();

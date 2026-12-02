@@ -989,7 +989,7 @@ magpie.plugin("gateway", (ctx) => {
 <div class="list prefs gw-own" id="gwOwn"></div>
 `,
     mount() {
-      $("#foldConnect").prepend(svg(CHEV_R, 11, 1.6));
+      $("#foldConnect").append(svg(CHEV_R, 11, 1.6));
       $("#foldConnect").onclick = () => {
         connectFolded = !connectFolded;
         try { localStorage.setItem("magpie.gwConnectFolded", connectFolded ? "1" : "0"); } catch {}
@@ -997,7 +997,7 @@ magpie.plugin("gateway", (ctx) => {
         backToReader($("#view-gateway"));
       };
       menuOf($("#agentsFor"));
-      $("#foldModels").prepend(svg(CHEV_R, 11, 1.6));
+      $("#foldModels").append(svg(CHEV_R, 11, 1.6));
       $("#foldModels").onclick = () => {
         modelsFolded = !modelsFolded;
         try { localStorage.setItem("magpie.gwModelsFolded", modelsFolded ? "1" : "0"); } catch {}
