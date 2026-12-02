@@ -203,6 +203,8 @@ magpie opencode volcengine/glm-5.3</pre></div>
     </table></div>
     <p>The plans' paths carry their version and are used as written; no <code>/v1</code> goes on them. Each key in the provider names its own plan, so one provider can hold Coding Plan, Agent Plan and pay-as-you-go keys, and each key's requests go to its own plan's endpoint.</p>
 
+    <p>To use an Agent Plan alongside pay as you go, add both keys to the same provider, click the plan on each key's row, and choose <span class="ui">Agent Plan</span> for one and <span class="ui">Pay as you go</span> for the other. A key is asked only for its own plan's models.</p>
+
     <h2 id="models"><a class="anchor" href="#models">The plans' models</a></h2>
     <p>Both plans list the same models. Their <code>/models</code> doesn't give them (the Coding Plan's lists Ark's general catalog, the Agent Plan's answers 404), so magpie uses the text models Ark's plan docs list, ark-code-latest first: ark-code-latest, doubao-seed-evolving, doubao-seed-2.1-pro, doubao-seed-2.1-lite, doubao-seed-2.0-mini, glm-5.3, deepseek-v4-pro, deepseek-v4.1-flash, kimi-k3 and kimi-k3.1-pro, among others. Which of them take images is the docs' word too: glm-5.3-flash and deepseek-v4.1-flash take an image as it is. A pay-as-you-go key reads Ark's own model list.</p>
 

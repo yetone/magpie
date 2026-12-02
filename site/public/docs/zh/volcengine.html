@@ -203,6 +203,8 @@ magpie opencode volcengine/glm-5.3</pre></div>
     </table></div>
     <p>套餐的地址带版本号，magpie 原样使用，不会再加 <code>/v1</code>。供应商里的每个 Key 都标明自己的套餐，所以一个供应商可以同时放 Coding Plan、Agent Plan 和按量付费的 Key，每个 Key 的请求都发到它自己套餐的地址。</p>
 
+    <p>同时使用 Agent Plan 和按量付费时，把两把 Key 加到同一个供应商里，点每把 Key 所在行的套餐名，一把选 <span class="ui">Agent Plan</span>，另一把选 <span class="ui">按量付费</span>。每把 Key 只用于它那个套餐的模型。</p>
+
     <h2 id="models"><a class="anchor" href="#models">套餐里的模型</a></h2>
     <p>两个套餐的模型列表相同。套餐的 <code>/models</code> 不返回套餐里的模型（Coding Plan 返回的是方舟的通用目录，Agent Plan 返回 404），所以 magpie 用火山方舟套餐文档里列的文本模型，ark-code-latest 排第一：ark-code-latest、doubao-seed-evolving、doubao-seed-2.1-pro、doubao-seed-2.1-lite、doubao-seed-2.0-mini、glm-5.3、deepseek-v4-pro、deepseek-v4.1-flash、kimi-k3、kimi-k3.1-pro 等。哪些模型能看图也按文档来，比如 glm-5.3-flash 和 deepseek-v4.1-flash 支持图片输入，工具发来的图片会直接交给它们。按量付费的 Key 则读取方舟自己的模型列表。</p>
 
