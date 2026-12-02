@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,5 +170,26 @@ func TestMemoryDigestOmitWhyRoute(t *testing.T) {
 
 	if code, _ := req("POST", "/api/memory/digest", `{}`); code != http.StatusBadRequest {
 		t.Fatalf("empty body: code=%d, want 400", code)
+	}
+}
+
+// The Memory tab's Add takes a new memory's place from /api/memory's
+// globalKinds, so it is the rule memory_save keeps (memory.DefaultScope,
+// #8188), not a copy of it.
+func TestMemoryRouteNamesGlobalKinds(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	mux := http.NewServeMux()
+	memoryRoutes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/memory", nil))
+	var v struct {
+		GlobalKinds []string `json:"globalKinds"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); rec.Code != 200 || err != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if !slices.Equal(v.GlobalKinds, memory.GlobalKinds) || len(v.GlobalKinds) == 0 {
+		t.Fatalf("globalKinds %v, want %v", v.GlobalKinds, memory.GlobalKinds)
 	}
 }

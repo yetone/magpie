@@ -297,3 +297,26 @@ func TestSetStatusOfSome(t *testing.T) {
 		t.Fatalf("none of them there: %v", err)
 	}
 }
+
+// A new memory with no scope holds everywhere when it says who the user
+// is or how they want things, else in its project; with no project,
+// everywhere (#8188). memory_save, memdistill and the Memory tab's Add
+// all take this rule.
+func TestDefaultScopeByKind(t *testing.T) {
+	if !slices.Equal(GlobalKinds, []string{Profile, Preference, Rule}) {
+		t.Fatalf("GlobalKinds %v: memory_save's description names profile, preference and rule", GlobalKinds)
+	}
+	p := &Project{Key: "github.com/yetone/magpie"}
+	for _, k := range Kinds {
+		want := "project:github.com/yetone/magpie"
+		if k == Profile || k == Preference || k == Rule {
+			want = Global
+		}
+		if got := DefaultScope(k, p); got != want {
+			t.Errorf("%s in a project: %s, want %s", k, got, want)
+		}
+		if got := DefaultScope(k, nil); got != Global {
+			t.Errorf("%s with no project: %s", k, got)
+		}
+	}
+}

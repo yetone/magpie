@@ -59,6 +59,22 @@ const (
 // "project:" and its key (ProjectOf), an agent's "agent:" and its id.
 const Global = "global"
 
+// GlobalKinds are the kinds a new memory with no scope given holds
+// everywhere: who the user is and how they want things. The others hold
+// in the project they were saved in. memory_save, memdistill and the
+// Memory tab's Add (from /api/memory) all default this way (#8188).
+var GlobalKinds = []string{Profile, Preference, Rule}
+
+// DefaultScope is where a new memory of kind goes when no scope is given:
+// everywhere for GlobalKinds, else p's scope. With no project it holds
+// everywhere.
+func DefaultScope(kind string, p *Project) string {
+	if s := ScopeOf(p); s != "" && !slices.Contains(GlobalKinds, kind) {
+		return s
+	}
+	return Global
+}
+
 // MaxText is the longest a memory's text may be: one fact, not a document.
 const MaxText = 2000
 

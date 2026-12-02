@@ -69,6 +69,12 @@ memory saved earlier, stored as UTC, reads the same way.
 `Save` keeps one memory per scope and text (`TestSaveKeepsOneOfTheSameText`)
 and refuses empty or over-long text, an unknown kind and a bad scope
 (`TestSaveRefusesWhatIsntAMemory`).
+A new memory given no scope goes where `DefaultScope` says: everywhere for
+`GlobalKinds` (profile, preference, rule), else the project it is saved in,
+and everywhere when there is none (`TestDefaultScopeByKind`). `memory_save`
+(where a save naming no kind holds everywhere), memdistill (a finding that
+says neither global nor project, `TestUnsaidScopeFollowsKind`) and the
+Memory tab's Add all default this way (nonamelane, #8188).
 `Forget` archives; `Remove` deletes.
 
 ## Runtime paths
@@ -210,7 +216,7 @@ the memory, its file and the tab (`TestDigestOmitWhy`,
 
 | Route | Does |
 | --- | --- |
-| `GET /api/memory` | `{memories, projects, digest, agents}` |
+| `GET /api/memory` | `{memories, projects, digest, agents, suggestions, globalKinds}`; `globalKinds` is `memory.GlobalKinds`, so Add takes the server's rule (`TestMemoryRouteNamesGlobalKinds`) |
 | `POST /api/memory` | `{id?, …Input}`: `Edit` with an id, else `Save` as the user's |
 | `POST /api/memory/remove` | `{ids}` |
 | `POST /api/memory/status` | `{ids, status}`: `SetStatus`, in one write, as `Edit` by the user per memory (`TestSetStatusOfSome`, `TestMemoryStatusRouteActsOnSome`) |
@@ -220,6 +226,12 @@ the memory, its file and the tab (`TestDigestOmitWhy`,
 A reply after a change carries `problem` when publishing the digest
 failed. The tab is in [plugins/library/client.js](../../internal/gui/assets/plugins/library/client.js)
 (`renderMemory`), tested by `internal/gui/tests/library-memory.test.cjs`.
+Add's "Where it applies" starts where `DefaultScope` would put the kind:
+everywhere for `globalKinds`, else the project the list is narrowed to, or
+everywhere when it is narrowed to none or to an agent. The list's filter
+finds memories and doesn't place them. Changing the kind moves the place
+along until the user picks one, and a place picked stays; a memory edited
+keeps its own (`memNewScope`, `library-memory-scope.test.cjs`).
 The search input stays connected while typing or an asynchronous read or
 semantic-ranking reply redraws the tab, so an IME commits its text once
 (`library-memory-ime.test.cjs`; Chromium uses CDP composition commands,

@@ -179,6 +179,31 @@ func TestReadsQuietSessionsOnce(t *testing.T) {
 	}
 }
 
+// A finding that says no scope goes where memory_save would put it
+// (memory.DefaultScope, #8188): how the user wants things everywhere, a
+// fact in the conversation's project.
+func TestUnsaidScopeFollowsKind(t *testing.T) {
+	sb := newSandbox(t)
+	on(t, "")
+	sb.session("quiet", time.Hour, "quiet: we deploy with make ship", "answer me in Chinese")
+	sb.reply = func(user string) (string, error) {
+		return `[
+			{"text":"Answers in Chinese","kind":"preference","quote":"answer me in Chinese"},
+			{"text":"Deploys go out with make ship","kind":"fact","quote":"we deploy with make ship"}
+		]`, nil
+	}
+	if res, err := Run(context.Background(), "auto/m", sb.complete); err != nil || res.Added != 2 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	proj := memory.ProjectOf(filepath.Join(sb.dir, "proj"))
+	want := map[string]string{"Answers in Chinese": memory.Global, "Deploys go out with make ship": "project:" + proj.Key}
+	for _, m := range memories(t) {
+		if want[m.Text] != m.Scope {
+			t.Errorf("%s: kept in %s, want %s", m.Text, m.Scope, want[m.Text])
+		}
+	}
+}
+
 // What the model is sent: the user's and the assistant's words, not
 // thinking or tool calls; the memories already known; and instructions
 // that name neither the app nor a vendor.

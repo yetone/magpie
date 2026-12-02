@@ -614,8 +614,10 @@ func memorySave(c memoryCaller, a memoryArgs) (string, error) {
 		}
 	}
 	if which == "" && a.ID == "" {
+		// by kind (memory.DefaultScope); a save naming no kind holds
+		// everywhere
 		which = "global"
-		if c.project != nil && !slices.Contains([]string{"", memory.Profile, memory.Preference, memory.Rule}, kind) {
+		if kind != "" && memory.DefaultScope(kind, c.project) != memory.Global {
 			which = "project"
 		}
 	}
