@@ -132,6 +132,18 @@ const claudeHeard = time.Hour
 // read, after a restart as kept on disk (quotas.json), so the week isn't
 // lost to an answer that didn't name it (ifccod7391564 on X).
 func NoteClaudeLimits(user string, ls []ClaudeLimit) {
+	noteClaudeLimits(user, ls, nil)
+}
+
+// NoteClaudeLimitsWithOverage is NoteClaudeLimits with whether the same
+// rate_limit_event said the account is spending overage. nil means the event
+// did not say. A true reading adds Claude's "Extra usage" window until one of
+// the used-up windows it follows renews, or a later event says false.
+func NoteClaudeLimitsWithOverage(user string, ls []ClaudeLimit, usingOverage *bool) {
+	noteClaudeLimits(user, ls, usingOverage)
+}
+
+func noteClaudeLimits(user string, ls []ClaudeLimit, usingOverage *bool) {
 	var heard []QuotaWindow
 	said := map[string]claudeStatusTold{}
 	for _, l := range ls {
@@ -155,7 +167,7 @@ func NoteClaudeLimits(user string, ls []ClaudeLimit) {
 			said[l.Kind] = claudeStatusTold{status: st, used: w.Used, resetsAt: l.ResetsAt}
 		}
 	}
-	if len(heard) == 0 {
+	if len(heard) == 0 && usingOverage == nil {
 		return
 	}
 	key := strings.ToLower(user)
@@ -177,6 +189,12 @@ func NoteClaudeLimits(user string, ls []ClaudeLimit) {
 		}
 	}
 	ws = append(ws, heard...)
+	if usingOverage != nil {
+		ws = slices.DeleteFunc(ws, func(w QuotaWindow) bool { return w.Name == "Extra usage" })
+		if *usingOverage {
+			ws = append(ws, claudeOveragesWindow(ws))
+		}
+	}
 	slices.SortStableFunc(ws, func(a, b QuotaWindow) int { return claudeKindOrder(a) - claudeKindOrder(b) })
 	// a window told again without its status has none known now; the
 	// map is new, as a copy of e read outside the lock may hold the old
@@ -192,6 +210,30 @@ func NoteClaudeLimits(user string, ls []ClaudeLimit) {
 	c.m[key] = e
 	c.Unlock()
 	StaleAllowance("claude", user)
+}
+
+// ClaudeUsingOverage says whether the latest allowance kept for user has it
+// spending overage: Claude Code's isUsingOverage in a rate_limit_event, or
+// its /usage saying "You are currently using your overages". A kept overage
+// window ends when the last used-up window it follows renews.
+func ClaudeUsingOverage(user string) bool {
+	key := strings.ToLower(user)
+	now := time.Now()
+	claudeUsage.Lock()
+	e, ok := claudeUsage.m[key]
+	claudeUsage.Unlock()
+	var ws []QuotaWindow
+	if ok {
+		ws = e.windows(now)
+	} else {
+		ws = elapsed(keptClaudeWindows(key), now)
+	}
+	for _, w := range ws {
+		if w.Name == "Extra usage" && w.Used >= 100 {
+			return true
+		}
+	}
+	return false
 }
 
 // KeptClaudeLimits is what is kept of user's allowance as of now, in the

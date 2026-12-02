@@ -1150,14 +1150,18 @@ main conversation (`claudeRunTTL`): `FORCE_PROMPT_CACHING_5M`, then
 `CLAUDE_CODE_PROMPT_CACHE_TTL`, in magpie's environment or settings.json's
 `env`, then settings.json's `promptCacheTtl` (the Agents page's "Prompt
 cache · main conversation"), and an hour with none of them, as Claude Code
-writes it on a subscription within its limits. The run is given it as
-`CLAUDE_CODE_PROMPT_CACHE_TTL` (`cleanClaudeEnvTTL`; a saved account's
-Claude Code reads its own folder's settings, not the user's), and magpie's
-mark in the first message is as long (`Request.runMark`), since Anthropic
-refuses a 1h mark after a 5m one. A session a run goes on from keeps the
-lifetime it started with (`cachePrefix.ttl`; one saved before it was kept
-is an hour's). Until 11-07 every run was given 1h whatever the pick
-(linkaww). `TestClaudeRunKeepsTheUsersCacheTTL`. Every `savedSession`
+writes it on a subscription within its limits. With no pick, a run uses
+five minutes when Claude Code last said the account is spending overage
+(`isUsingOverage` in its `rate_limit_event`, kept by
+`NoteClaudeLimitsWithOverage`) and an hour otherwise. The run is given its
+lifetime as `CLAUDE_CODE_PROMPT_CACHE_TTL` (`cleanClaudeEnvTTL`; a saved
+account's Claude Code reads its own folder's settings, not the user's), and
+magpie's mark in the first message is as long (`Request.runMark`), since
+Anthropic refuses a 1h mark after a 5m one. A session a run goes on from
+keeps the lifetime it started with (`cachePrefix.ttl`; one saved before it
+was kept is an hour's). Until 11-07 every run was given 1h whatever the pick
+(linkaww). `TestClaudeRunKeepsTheUsersCacheTTL`,
+`TestClaudeOverageStartsWithoutPickAtFiveMinutes`. Every `savedSession`
 carries its run's `cachePrefix`: the shelf's (`shelve`), and the branches
 cut from a live run's session for a fork's turn (`branch`), a turn sent
 again while its run is busy (`retryBranch`) and the turn after the
@@ -1197,8 +1201,11 @@ lifetime with `runTTLFor`:
   request to a Remote magpie whose caller is Claude Code here, or that
   came with it. `callerFrom` takes it from a `magpie/` request alone, and
   `withCaller` takes it off what comes in, so no vendor is sent it.
-  `default` gives `claudeRunTTL`: this computer's own pick, or an hour,
-  as Claude Code keeps it on a subscription.
+  `default` gives `claudeRunTTLFor`: this computer's own pick, else five
+  minutes when the account was last seen spending overage, else an hour,
+  as Claude Code keeps it on a subscription. The overage state comes from
+  Claude Code's earlier `rate_limit_event` or `/usage`; a first run with
+  neither has no overage to read.
 - Else the marks decide, five minutes for a mark with no ttl. That
   reading is Claude Code's alone (by its `claude-cli/` User-Agent, or
   the agent another magpie named), whose 5m pick is a mark with no ttl,

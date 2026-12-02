@@ -100,7 +100,11 @@ func replaySession(dirs []string, work, model string, req *Request) *savedSessio
 	log.Printf("claude: a new Claude Code goes on with the conversation from a transcript of it (%d messages, %d images), typed the last turn's %d", split, countImages(req.Messages[:split]), len(req.Messages)-split)
 	// its first message has no marks: the run keeps its cache as the user
 	// picked (runTTLFor)
-	return &savedSession{session: sid, sessions: dirs, since: req.Messages[split:], tui: true, appended: req.appendPrompt, cachePrefix: cachePrefix{ttl: runTTLFor(req, os.Environ())}}
+	ttl := req.cacheTTL
+	if ttl == "" {
+		ttl = runTTLFor(req, os.Environ())
+	}
+	return &savedSession{session: sid, sessions: dirs, since: req.Messages[split:], tui: true, appended: req.appendPrompt, cachePrefix: cachePrefix{ttl: ttl}}
 }
 
 // replyWords is what a reply says, its thinking left out.

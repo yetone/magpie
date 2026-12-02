@@ -147,6 +147,63 @@ func TestClaudeRunKeepsTheUsersCacheTTL(t *testing.T) {
 	}
 }
 
+// Claude Code uses five-minute caches while a subscription is spending
+// overage. Magpie kept the hour Claude Code says within a plan, then stated
+// it in the next run's environment, over the choice Claude Code would have
+// made itself (#8414). A run started after Claude Code told us it was on
+// overage keeps the same five-minute lifetime in its environment and first
+// message.
+func TestClaudeOverageStartsWithoutPickAtFiveMinutes(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", "")
+	t.Setenv("FORCE_PROMPT_CACHING_5M", "")
+	h := newScriptHarness(t, "ok", `echo "ttl ${CLAUDE_CODE_PROMPT_CACHE_TTL-unset} force ${FORCE_PROMPT_CACHING_5M-unset}" >> $log
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","isUsingOverage":true,"rateLimitType":"five_hour","utilization":1,"resetsAt":4102444800}}'`)
+	h.p.Account.User = "overage-8414@example.com"
+	h.ask("first conversation", "prime")
+	before := h.runs()
+
+	h.ask("second conversation", "write")
+	var log string
+	for name, run := range h.runs() {
+		if _, existed := before[name]; !existed {
+			log = run
+		}
+	}
+	if log == "" {
+		t.Fatal("the second conversation did not start a run")
+	}
+	if !strings.Contains(log, "ttl 5m force unset") {
+		t.Fatalf("the overage run's environment, want 5m:\n%s", log)
+	}
+	var told string
+	for _, line := range strings.Split(log, "\n") {
+		if strings.HasPrefix(line, "told ") {
+			told = line
+			break
+		}
+	}
+	if !strings.Contains(told, `"ttl":"5m"`) || strings.Contains(told, `"ttl":"1h"`) {
+		t.Fatalf("the overage run's first-message mark, want 5m: %s", told)
+	}
+
+	// Overage changes the automatic choice. A lifetime the user picked still
+	// wins, as it does when the account is within its plan.
+	if err := os.WriteFile(filepath.Join(h.config, "settings.json"), []byte(`{"promptCacheTtl":"1h"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before = h.runs()
+	h.ask("third conversation", "picked")
+	log = ""
+	for name, run := range h.runs() {
+		if _, existed := before[name]; !existed {
+			log = run
+		}
+	}
+	if !strings.Contains(log, "ttl 1h force unset") {
+		t.Fatalf("the overage run with a 1h pick:\n%s", log)
+	}
+}
+
 // The TTL a Messages request asks for is its longest mark's, wherever it
 // is: Claude Code marks its system blocks and its last message (Linka).
 // bare: the five minutes come only from marks naming no ttl (#8260).

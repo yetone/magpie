@@ -1211,6 +1211,10 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 		req.appendPrompt = appendsPrompt(req, binary)
 	}
 	req.replayed = false
+	if from == nil {
+		user, _ := ownerAccount(owner)
+		req.cacheTTL = runTTLForAccount(req, os.Environ(), user)
+	}
 	if from == nil && !req.told && sessions != nil && claudePrintWhy(req, binary) == "" {
 		// the interactive mode is given the conversation as Claude Code's
 		// own transcript, and typed its last turn (replaySession)
@@ -1262,7 +1266,6 @@ func (b *subscriptionBridge) startRun(ctx context.Context, req *Request, model, 
 		prefix = from.cachePrefix
 		prompt = renderClaudeTurn(req.Messages[len(req.Messages)-len(from.since):], req.Tools)
 	} else {
-		req.cacheTTL = runTTLFor(req, os.Environ())
 		prompt, err = renderClaudePrompt(req)
 		if err != nil {
 			cleanup()
@@ -4392,8 +4395,18 @@ func claudeForced5m(env []string) bool {
 // account's Claude Code reads the settings of the account's folder, not
 // the user's (linkaww: 5m picked, every relayed write an hour's).
 func claudeRunTTL(env []string) string {
+	return claudeRunTTLFor("", env)
+}
+
+// claudeRunTTLFor is claudeRunTTL for user's account: with no pick, Claude
+// Code writes five minutes while the account is spending overage and an hour
+// while it is within the plan.
+func claudeRunTTLFor(user string, env []string) string {
 	if ttl := claudePickedTTL(env); ttl != "" {
 		return ttl
+	}
+	if provider.ClaudeUsingOverage(user) {
+		return "5m"
 	}
 	return "1h"
 }
@@ -4448,9 +4461,16 @@ func claudeSettingsKnown() bool {
 //     remote magpie's relay was given the hour of its own setting, never
 //     the Mac's, Linka); only Claude Code's: another client's marks that
 //     name no ttl pick nothing (bareMarksNoPick, #8260);
-//   - else, for a request with no marks, this computer's pick or an hour
-//     (claudeRunTTL).
+//   - else, for a request with no marks, this computer's pick, else five
+//     minutes when Claude Code last said the account is spending overage,
+//     else an hour (claudeRunTTLFor).
 func runTTLFor(req *Request, env []string) string {
+	return runTTLForAccount(req, env, "")
+}
+
+// runTTLForAccount is runTTLFor where user is the account the run uses, ""
+// when unknown.
+func runTTLForAccount(req *Request, env []string, user string) string {
 	if claudeForced5m(env) {
 		return "5m"
 	}
@@ -4462,13 +4482,13 @@ func runTTLFor(req *Request, env []string) string {
 		case "5m", "1h":
 			return req.pickedTTL
 		case "default":
-			return claudeRunTTL(env)
+			return claudeRunTTLFor(user, env)
 		}
 		if req.askedTTL != "" {
 			return req.askedTTL
 		}
 	}
-	return claudeRunTTL(env)
+	return claudeRunTTLFor(user, env)
 }
 
 func cleanClaudeEnv(env []string) []string {
@@ -5123,7 +5143,7 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 			// Claude Code is signed in to by now: switched off the
 			// owner's, what it says is another's (nil_1024)
 			if user, own := ownerAccount(r.owned()); user != "" && !(own && provider.ClaudeCodeMovedOff(user)) {
-				provider.NoteClaudeLimits(user, claudeLimits(envelope.RateLimitInfo))
+				provider.NoteClaudeLimitsWithOverage(user, claudeLimits(envelope.RateLimitInfo), claudeUsingOverage(envelope.RateLimitInfo))
 			}
 			refusedTill = rejectedTill(envelope.RateLimitInfo, time.Now())
 			return
@@ -5535,6 +5555,18 @@ func claudeLimits(raw json.RawMessage) []provider.ClaudeLimit {
 		}
 	}
 	return out
+}
+
+// claudeUsingOverage is a rate_limit_event's isUsingOverage, nil when the
+// event did not say.
+func claudeUsingOverage(raw json.RawMessage) *bool {
+	var info struct {
+		UsingOverage *bool `json:"isUsingOverage"`
+	}
+	if json.Unmarshal(raw, &info) != nil {
+		return nil
+	}
+	return info.UsingOverage
 }
 
 // rejectedTill is when the limit a rate_limit_event's info says turned the

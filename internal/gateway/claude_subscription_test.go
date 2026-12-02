@@ -348,6 +348,17 @@ func TestClaudeLimits(t *testing.T) {
 	if got := claudeLimits(json.RawMessage(`{"status":"allowed"}`)); len(got) != 0 {
 		t.Fatalf("nothing said: %+v", got)
 	}
+	using := claudeUsingOverage(json.RawMessage(`{"isUsingOverage":true}`))
+	if using == nil || !*using {
+		t.Fatalf("using overage: %v", using)
+	}
+	using = claudeUsingOverage(json.RawMessage(`{"isUsingOverage":false}`))
+	if using == nil || *using {
+		t.Fatalf("overage ended: %v", using)
+	}
+	if using = claudeUsingOverage(json.RawMessage(`{"status":"allowed"}`)); using != nil {
+		t.Fatalf("overage not said: %v", using)
+	}
 }
 
 // A conversation switched to another model and back (KevinXC on Discord)

@@ -111,6 +111,47 @@ func TestNoteClaudeLimitsKeepsTheWeekOnDisk(t *testing.T) {
 	}
 }
 
+// Claude Code tells a run's next start whether the account is spending
+// overage. An event that didn't say leaves the previous state alone, one that
+// says false clears it, and the kept row stops when the used-up window it
+// follows renews.
+func TestClaudeOverageIsKeptForTheNextRun(t *testing.T) {
+	reset := func() { claudeUsage.Lock(); claudeUsage.m = nil; claudeUsage.Unlock() }
+	reset()
+	t.Cleanup(reset)
+	user := "overage-next-run@example.com"
+	future := time.Now().Add(time.Hour).Truncate(time.Second)
+	limits := []ClaudeLimit{{Kind: "five_hour", Used: 1, ResetsAt: future.Unix()}}
+
+	using := true
+	NoteClaudeLimitsWithOverage(user, limits, &using)
+	if !ClaudeUsingOverage(user) {
+		t.Fatal("an overage answer was not kept")
+	}
+	NoteClaudeLimits(user, limits)
+	if !ClaudeUsingOverage(user) {
+		t.Fatal("an answer that did not mention overage cleared it")
+	}
+
+	using = false
+	NoteClaudeLimitsWithOverage(user, limits, &using)
+	if ClaudeUsingOverage(user) {
+		t.Fatal("a later answer saying overage ended kept it")
+	}
+
+	using = true
+	NoteClaudeLimitsWithOverage(user, limits, &using)
+	claudeUsage.Lock()
+	e := claudeUsage.m[user]
+	past := time.Now().Add(-time.Minute)
+	e.ws = []QuotaWindow{{Name: "Extra usage", Used: 100, Text: true, ResetsAt: &past}}
+	claudeUsage.m[user] = e
+	claudeUsage.Unlock()
+	if ClaudeUsingOverage(user) {
+		t.Fatal("a renewed overage window was still in use")
+	}
+}
+
 // gakiclin1 on X: a reply said each window's share and reset, not its
 // status. The status Claude Code told of a window is kept with it, and
 // stands only while the window kept is the one it was told of: told again
