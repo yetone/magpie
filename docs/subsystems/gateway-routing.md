@@ -1536,8 +1536,13 @@ magpie as masked (`ownMaskedAs`), whichever way it was set, so the remote
 masks by its own settings. An issued key keeps its own setting, and its
 issuer's `on` holds for it (`Identity.Redact`). Records of requests kept
 locally (`maskedCopy`) stay masked by the settings. `InUse` of the redact
-plugin counts a key set on. Tests: `TestKeyRedactSetting`,
-`TestKeyRedactEveryRoute`, `TestKeyRedact` in `internal/access`,
+plugin counts a key set on. A caller that isn't an agent magpie knows
+(an app such as Nowledge Mem, from another computer on the LAN or the
+tailnet) is masked by the same rules on every route that sends its text to
+a vendor; masking is what the vendor sees, and the caller is given its own
+words back in the reply (`redactedHits`), so it never sees a placeholder.
+Tests: `TestKeyRedactSetting`, `TestKeyRedactEveryRoute`,
+`TestSharedCallerMaskedOnEveryRoute`, `TestKeyRedact` in `internal/access`,
 `TestGatewayKeyRedactCLI`, `gateway-key-redact.test.cjs`.
 
 `GET /me` is the key page: a gateway key's holder opens it in a browser at
