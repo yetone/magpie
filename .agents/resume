@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Runs each time an orb wakes. magpie needs no services or sign-ins to build
+# and test, so this only reports the toolchain .agents/setup installed.
+set -euo pipefail
+command -v go >/dev/null || { echo "go missing: rerun .agents/setup" >&2; exit 1; }
+go version
