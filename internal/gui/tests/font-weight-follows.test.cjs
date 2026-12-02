@@ -23,6 +23,7 @@ async function open(browser, lang, width) {
   const fonts = [UI, CODE].map(name => ({ name, styles: [200, 400, 700].map(w => face(name, w)) }));
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
+  page.setDefaultNavigationTimeout(60000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", async route => {

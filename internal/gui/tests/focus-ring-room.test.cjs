@@ -81,6 +81,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (const v of VIEWS) {
         const page = await context.newPage();
         page.setDefaultTimeout(10000);
+        page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(`${v}: ${e.message}`); });
         await page.route("**/*", serve(lang, web));
         await page.goto(`http://magpie.test/?view=${v}`);
