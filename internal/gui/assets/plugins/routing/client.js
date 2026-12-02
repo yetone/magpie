@@ -2184,14 +2184,23 @@ function routingPage(part) {
   const src = () => rp ? rp.routes : routes; // the routes the stage plays from
   const LINGER = 12e3;      // how long an agent's last request stays on the stage
   let gen = 0, trips = [], waiters = [];
-  // a dot let go at an account waits there while it answers: it stays at
-  // the end of the wire to it as the stage is laid out again, the window
-  // resized or the view coming back narrow then wide (#1859: posed once,
-  // it stayed where the account had been)
-  const holds = new Map(); // packet → the row it waits at
+  // a dot let go at an account waits there while it answers (held: it
+  // fades, slowTick), and between flights a dot waits where the last one
+  // ended: at magpie for routing to pick, or for the next try after one
+  // failed, or at the account for the reply's tokens. Wherever it waits it
+  // stays at the end of the wires it waits by as the stage is laid out
+  // again, another agent coming onto it, the window resized or the view
+  // coming back narrow then wide (#1859: posed once, it stayed where the
+  // account had been). Only a held dot followed, so one back at magpie
+  // for a try a minute later stayed where magpie had been, floating off
+  // every wire (@shittosurunano on X, 12-02). The wires are looked up
+  // each time: a stage built again has new ones.
+  const holds = new Set(); // packets held at the row that answers
+  const rests = new Map(); // packet → the legs it waits at the end of, as they are now
   function holdAll() {
-    for (const [dot, row] of holds) pose({ dot, legs: wiresTo(row).map((p) => ({ p })) }, 1);
+    for (const [dot, legs] of rests) pose({ dot, legs: legs() }, 1);
   }
+  const rest = (dot, legs) => { rests.set(dot, legs); pose({ dot, legs: legs() }, 1); };
   let capQ = [], capAt = -1e9, capLo = false, flipUntil = 0;
   // the frame loop's own state; see frame below
   let seen = false, lastFrame = 0, ticking = 0;
@@ -2212,6 +2221,7 @@ function routingPage(part) {
   // fly carries a dot along paths one after another, as one flight — and
   // the magpie holding it in its beak, if there is one
   const fly = (dot, bird, legs, ms) => new Promise((res) => {
+    rests.delete(dot); // it waits no more: it flies
     if (!shown()) { res(); return; } // no hidden frame is needed to finish it
     const tr = { dot, bird, legs, t0: performance.now(), ms: still() ? 0 : ms, res, g: gen };
     pose(tr, 0);
@@ -6079,7 +6089,8 @@ function routingPage(part) {
       if (aside) say(aside, true);
     }
     renderAll();
-    const A = agents.get(srcOf(r));
+    const who = srcOf(r);
+    let A = agents.get(who);
     // an agent past the stage's four (staged) isn't drawn: its request is
     // listed, not flown
     if (!A) {
@@ -6093,24 +6104,32 @@ function routingPage(part) {
     // rt: the route as the gateway has it now — or, dropped from what it
     // keeps, as it was last, over
     const rt = () => routes.get(id) || { ...r, done: true, tries: r.tries.map((x) => ({ ...x, done: true })) };
+    // the agent's node, the seat's row and the wires to them as the stage
+    // has them now: one built again (a request picked) has new ones
+    const agentNow = () => agents.get(who) || A;
+    const legsIn = () => { const a = agents.get(who); return a ? [{ p: a.wire }] : []; };
+    const wiresNow = (seat) => { const w = shownRow(seat); return w ? wiresTo(w) : []; };
     try {
       tick(A.node);
       if (!r.tries.length) { // routing hasn't picked yet: to magpie, to wait there
         await fly(dot, carrier, [{ p: A.wire }], 620);
-        from = tip(A.wire, true);
+        rest(dot, legsIn);
+        from = () => { const a = agents.get(who); return a ? tip(a.wire, true)() : null; };
         tick(hub);
       }
       for (let i = 0; g === gen; ) {
         r = rt();
         if (!routes.has(id)) break;
+        A = agentNow();
         if (i >= r.tries.length) {
           if (r.done) break;
           await until(() => g !== gen || rt().tries.length > i || rt().done);
           continue;
         }
-        const row = shownRow(tryseat(r, r.tries[i])); // a folded key's fold
+        const seat = tryseat(r, r.tries[i]);
+        let row = shownRow(seat); // a folded key's fold
         if (!row) { i++; continue; }
-        flying.set(dot, { id: tryseat(r, r.tries[i]), agent: srcOf(r) });
+        flying.set(dot, { id: seat, agent: srcOf(r) });
         if (!carrier) carrier = bird("req");
         if (from) tick(hub);
         const ws = wiresTo(row);
@@ -6121,8 +6140,8 @@ function routingPage(part) {
         away(carrier);
         carrier = null;
         dot.classList.add("held");
-        holds.set(dot, row);
-        holdAll();
+        holds.add(dot);
+        rest(dot, () => wiresNow(seat).map((p) => ({ p })));
         slowMove();
         await until(() => g !== gen || rt().tries[i].done);
         holds.delete(dot);
@@ -6131,6 +6150,8 @@ function routingPage(part) {
         if (!routes.has(id)) break;
         const tr = r.tries[i];
         dot.classList.remove("held");
+        row = shownRow(seat) || row;
+        A = agentNow();
         if (tryOk(tr)) {
           // the reply's tokens are counted once the route is done
           await until(() => g !== gen || rt().done);
@@ -6141,6 +6162,7 @@ function routingPage(part) {
           dot.classList.add("back");
           dot.setAttribute("r", 4);
           back = bird("res");
+          row = shownRow(seat) || row; A = agentNow();
           await fly(dot, back, home(row, A), 1400);
           flying.delete(dot);
           away(back);
@@ -6170,12 +6192,14 @@ function routingPage(part) {
           tick(A.node);
           break;
         }
-        // back to magpie, which hands the request on to the next
-        await fly(dot, back, [...ws].reverse().map((p) => ({ p, rev: true })), 620);
+        // back to magpie, which hands the request on to the next: it waits
+        // there for it, a minute when the try is put off that long
+        await fly(dot, back, [...wiresTo(row)].reverse().map((p) => ({ p, rev: true })), 620);
         flying.delete(dot);
         away(back);
         dot.classList.remove("back", "err");
-        from = tip(ws[0], false, true);
+        rest(dot, () => [...wiresNow(seat)].reverse().map((p) => ({ p, rev: true })));
+        from = () => { const w = wiresNow(seat)[0]; return w ? tip(w, false, true)() : null; };
         i++;
       }
     } finally { // however it ended, nothing of it stays behind
@@ -6183,6 +6207,7 @@ function routingPage(part) {
       away(back);
       flying.delete(dot);
       holds.delete(dot);
+      rests.delete(dot);
       dot.remove();
       if (playing.get(id) === g) playing.delete(id);
       renderAll();
@@ -6198,7 +6223,7 @@ function routingPage(part) {
   // stopPlays ends whatever is flying: each play sees its gen gone and
   // clears up after itself
   function stopPlays() {
-    gen++; flying.clear(); holds.clear(); playing.clear();
+    gen++; flying.clear(); holds.clear(); rests.clear(); playing.clear();
     for (const p of sky.querySelectorAll(".pkt, .rt-flier")) p.remove();
     wake();
   }
@@ -6369,7 +6394,13 @@ function routingPage(part) {
       const l = tr.legs[i];
       return pointAt(l.p, l.rev ? lens[i] - d : d);
     };
-    if (!total) return;
+    // nowhere to be (its wires gone from the stage, or not laid out yet):
+    // not drawn, rather than left where they were
+    if (!total) {
+      setAttr(tr.dot, "visibility", "hidden");
+      if (tr.bird) setAttr(tr.bird, "visibility", "hidden");
+      return;
+    }
     // every wire ends at a card, and the sky is under the cards: a flight
     // starts and ends a dot clear of them, so a dot held at its seat or
     // waiting at magpie is seen whole
@@ -6379,6 +6410,7 @@ function routingPage(part) {
     tr.dot.removeAttribute("visibility");
     const b = tr.bird;
     if (!b) return;
+    b.removeAttribute("visibility");
     const p0 = point(d - 3), p1 = point(d + 3);
     let vx = p1.x - p0.x, vy = p1.y - p0.y;
     if (Math.abs(vx) + Math.abs(vy) < .01) { vx = b._vx ?? (tr.legs[0].rev ? -1 : 1); vy = 0; }
@@ -11110,6 +11142,11 @@ function routingPage(part) {
   const pNodes = new Map();         // "a:<agent>" / "d:<provider>" → { node, wire }
   const pPlays = new Set();         // the requests flying
   let pTrips = [], pWait = [], pRaf = 0;
+  // pAt: where each dot waits between flights, the wire its last one was
+  // on and which end: the stage laid out again (another agent or provider
+  // taking a place) puts it at that end as it is now, as the Routing
+  // page's rests do
+  const pAt = new Map(); // dot → { n, back }
   // pSeat is where a try went: its place, the provider, and the account
   // or key there
   function pSeat(r, tr) {
@@ -11206,6 +11243,17 @@ function routingPage(part) {
       const mx = (x1 + x2) / 2;
       n.wire.setAttribute("d", `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`);
     }
+    for (const [dot, at] of pAt) pPut(dot, at.n, at.back ? 0 : 1);
+  }
+  // pPut puts a dot e of the way along n's wire; with no wire to be on
+  // (its place gone from the stage), it isn't drawn
+  function pPut(dot, n, e) {
+    const L = pathLength(n.wire);
+    if (!L) { dot.setAttribute("visibility", "hidden"); return; }
+    const pt = pointAt(n.wire, e * L);
+    dot.setAttribute("cx", pt.x);
+    dot.setAttribute("cy", pt.y);
+    dot.removeAttribute("visibility");
   }
   new ResizeObserver(pLayout).observe(pStage);
   // pFly carries a dot along a wire (back: from its end), lighting the wire
@@ -11214,6 +11262,7 @@ function routingPage(part) {
     n.lit++;
     if (n.wire.classList.contains("ps-out")) n.wire.style.setProperty("--agent", dot.style.getPropertyValue("--agent"));
     n.wire.classList.add("on");
+    pAt.delete(dot);
     return new Promise((res) => {
       pTrips.push({ dot, n, back, t0: performance.now(), ms, res });
       if (!pRaf) pRaf = requestAnimationFrame(pTick);
@@ -11225,14 +11274,8 @@ function routingPage(part) {
     for (const tr of pTrips) {
       const k = pShown() && !still() ? Math.min(1, Math.max(0, (ts - tr.t0) / tr.ms)) : 1;
       const e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-      const L = pathLength(tr.n.wire);
-      if (L) {
-        const pt = pointAt(tr.n.wire, (tr.back ? 1 - e : e) * L);
-        tr.dot.setAttribute("cx", pt.x);
-        tr.dot.setAttribute("cy", pt.y);
-        tr.dot.removeAttribute("visibility");
-      }
-      if (k >= 1) tr.res(); else going.push(tr);
+      pPut(tr.dot, tr.n, tr.back ? 1 - e : e);
+      if (k >= 1) { pAt.set(tr.dot, tr); tr.res(); } else going.push(tr);
     }
     pTrips = going;
     if (pTrips.length) pRaf = requestAnimationFrame(pTick);
@@ -11297,6 +11340,7 @@ function routingPage(part) {
         break;
       }
     } finally {
+      pAt.delete(dot);
       dot.classList.add("gone");
       setTimeout(() => dot.remove(), 300);
       pPlays.delete(id);

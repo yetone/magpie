@@ -381,6 +381,16 @@ kept account says its day's twelve over the kept ten, and the note says
 the counts are today's. Chromium and WebKit, in English, Chinese,
 Traditional Chinese, Japanese and German.
 
+`routing-dots-on-wires.test.cjs` checks that every request's dot stays on a
+wire as the Routing stage moves (@shittosurunano on X): a request turned
+away 429 waits at magpie to be tried again, another is held at the key, a
+third waits for routing to pick; then a fourth agent comes onto the stage,
+and the window narrows to 560px and widens again. The tray panel's Routing
+tab is checked too: a dot waiting at a provider stays on its wire when
+another agent and provider take places. Chromium and WebKit, motion on and
+reduced, in English, Chinese, Traditional Chinese, Japanese and German;
+`MAGPIE_ASSETS` points it at other assets.
+
 `dates-gui-lang.test.cjs` checks that dates and times read in the GUI's
 language, not the system's (#1843): English on a zh-CN browser, English on
 en-GB (the system's own English kept), and Chinese, Traditional Chinese,
