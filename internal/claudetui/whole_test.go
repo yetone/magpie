@@ -225,3 +225,111 @@ func TestImageSources(t *testing.T) {
 		}
 	}
 }
+
+// The recorded spellings here come from Claude Code 2.1.334's offline
+// paste expansion. The surrounding paste tags are Claude Code's own.
+func TestWholeInNeutralizedPaste(t *testing.T) {
+	const open = "<pasted_content id=\"a123\">\n"
+	const close = "\n</pasted_content id=\"a123\">"
+	const literal = "<pasted_content id=\"doc\">\nexample\n</pasted_content id=\"doc\">"
+	for _, tc := range []struct {
+		name, sent, got string
+		ok              bool
+	}{
+		{"bare", "中文 <pasted_content> 😀", `中文 <\pasted_content> 😀`, true},
+		{"closing", "</pasted_content>", `<\/pasted_content>`, true},
+		{"nested ids", `<pasted_content id="ab"><pasted_content>x</pasted_content></pasted_content id="ab">`, `<\pasted_content id="ab"><\pasted_content>x<\/pasted_content><\/pasted_content id="ab">`, true},
+		{"literal pair inside wrapper", literal, literal, true},
+		{"literal pair with wrapper id", open + "example" + close, open + "example" + close, true},
+		{"changed inner id", literal, strings.ReplaceAll(literal, "doc", "other"), false},
+		{"lost inner tags", literal, "example", false},
+		{"lost inner text", literal, strings.ReplaceAll(literal, "example", ""), false},
+		{"mixed", `typed <pasted_content> and <pasted_content id="abc">`, `typed <pasted_content> and <\pasted_content id="abc">`, true},
+		{"already escaped", `<\pasted_content> <pasted_content>`, `<\pasted_content> <\pasted_content>`, true},
+		{"extra slash", `<\pasted_content>`, `<\\pasted_content>`, false},
+		{"slash removed", `<\pasted_content>`, `<pasted_content>`, false},
+		{"uppercase", "<PASTED_CONTENT>", `<\PASTED_CONTENT>`, true},
+		{"hyphen", "<pasted-content>", `<\pasted-content>`, true},
+		{"spaced close", "< /pasted_content>", `<\ /pasted_content>`, true},
+		{"punctuation", "<pasted_content.foo>", `<\pasted_content.foo>`, true},
+		{"wide", "＜ｐａｓｔｅｄ＿ｃｏｎｔｅｎｔ＞", `<\ｐａｓｔｅｄ＿ｃｏｎｔｅｎｔ＞`, true},
+		{"format inside name", "〈p\u200basted–content>", "<\\p\u200basted–content>", true},
+		{"nonbreaking space", "<pasted_content\u00a0id=x>", "<\\pasted_content\u00a0id=x>", true},
+		{"colon", "<pasted_content:abc>", `<\pasted_content:abc>`, true},
+		{"deleted literal", `before <pasted_content id="a"> after`, "before after", false},
+		{"changed literal id", `<pasted_content id="a">`, `<pasted_content id="b">`, false},
+		{"spurious marker", "hello", `hello </pasted_content id="b">`, false},
+		{"ordinary angle quote", "《pasted_content>", `<\pasted_content>`, false},
+		{"longer hyphenated name", "<pasted_content-x>", `<\pasted_content-x>`, false},
+		{"space inside name", "<p asted_content>", `<\p asted_content>`, false},
+		{"different id", `<pasted_content id="ab">`, `<\pasted_content id="ac">`, false},
+		{"missing word", `a <pasted_content> b`, `a <\pasted_content>`, false},
+		{"different word", `a <pasted_content> b`, `a <\pasted_content> c`, false},
+		{"unrelated slash", `a\b <pasted_content>`, `ab <\pasted_content>`, false},
+		{"other tag", `<pasted_contentx>`, `<\pasted_contentx>`, false},
+		{"changed Unicode suffix", `<pasted_content文>`, `<\pasted_content字>`, false},
+		{"partial name", `<pasted_conten`, `<\pasted_conten`, false},
+		{"truncated tag", `<pasted_content>`, `<\pasted_content`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := wholeIn(tc.sent, 0, []heardRow{{open + tc.got + close, 0}}, nil)
+			if (err == nil) != tc.ok {
+				t.Fatalf("wholeIn = %v, want accepted %v", err, tc.ok)
+			}
+		})
+	}
+	const sent = "look at /tmp/image.png <pasted_content>"
+	row := heardRow{open + `look at <\pasted_content>` + close, 2}
+	if err := wholeIn(sent, 1, []heardRow{row}, []string{"/tmp/image.png"}); err != nil {
+		t.Fatal(err)
+	}
+	row.images--
+	if err := wholeIn(sent, 1, []heardRow{row}, []string{"/tmp/image.png"}); err == nil {
+		t.Fatal("accepted a missing image")
+	}
+}
+
+// TestWholeInCutPasteCount: a paste Claude Code wrapped and recorded cut
+// is told as the characters it lost, its wrapper's tags not counted as the
+// message's: they were left out of the count before the wrapper was read
+// by its pairs, and the error's "N of M characters" says what was lost.
+func TestWholeInCutPasteCount(t *testing.T) {
+	long := strings.Repeat("line of words 中文 ", 400)
+	row := "\n\n<pasted_content id=\"a1b2\">\n" + long[:len(long)-20] + "\n</pasted_content id=\"a1b2\">\n"
+	err := wholeIn(long, 0, []heardRow{{row, 0}}, nil)
+	var cut *messageCut
+	if !errors.As(err, &cut) {
+		t.Fatalf("wholeIn = %v, want a messageCut", err)
+	}
+	if cut.got >= cut.sent || cut.got != letters(long[:len(long)-20], nil) {
+		t.Fatalf("got %d of %d characters, want the paste's own %d", cut.got, cut.sent, letters(long[:len(long)-20], nil))
+	}
+}
+
+// TestWholeInEscapedWrapper: a caller that is Claude Code itself sends a
+// paste it was given, wrapper and all, and Claude Code 2.1.334 escapes
+// that wrapper's tags as its own paste's text, typed or pasted (#8631).
+// The rows are what 2.1.334's own neutralizer and wrapper make of it, run
+// on the sent bytes; a word lost inside is still a cut message.
+func TestWholeInEscapedWrapper(t *testing.T) {
+	const sent = "look at this:\n<pasted_content id=\"a1b2\">\nhello there\n</pasted_content id=\"a1b2\">\nand answer"
+	const typed = "look at this:\n<\\pasted_content id=\"a1b2\">\nhello there\n<\\/pasted_content id=\"a1b2\">\nand answer"
+	pasted := "\n\n<pasted_content id=\"c3d4\">\n" + typed + "\n</pasted_content id=\"c3d4\">\n"
+	for _, c := range []struct {
+		name, row string
+		whole     bool
+	}{
+		{"typed", typed, true},
+		{"pasted", pasted, true},
+		{"typed, a word lost", strings.Replace(typed, "there", "", 1), false},
+		{"pasted, a word lost", strings.Replace(pasted, "there", "", 1), false},
+		{"pasted, its end lost", pasted[:strings.Index(pasted, "and answer")] + "\n</pasted_content id=\"c3d4\">\n", false},
+		{"pasted, the inner id changed", strings.Replace(pasted, "a1b2", "a1b3", 1), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := wholeIn(sent, 0, []heardRow{{c.row, 0}}, nil); (err == nil) != c.whole {
+				t.Fatalf("wholeIn = %v, want whole %v", err, c.whole)
+			}
+		})
+	}
+}

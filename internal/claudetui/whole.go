@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -32,21 +33,29 @@ const wholeWait = 2 * time.Second
 
 // words reads a message's words one space apart, as Claude Code keeps what
 // is pasted whatever it trims, wraps, numbers or takes out: a run of white
-// space, a paste tag or an image mark is a space, none at the ends, and a
+// space, an image mark or a tag of the wrapper Claude Code put round a
+// paste (wrappers, a transcript's) is a space, none at the ends, and a
 // format character (a zero-width space) is nothing. It reads in place, so
 // two messages are compared without a copy of either.
 type words struct {
-	s     string
-	i     int
-	began bool // a letter was read
-	space bool // a space comes before the next letter
+	s        string
+	i        int
+	began    bool        // a letter was read
+	space    bool        // a space comes before the next letter
+	wrappers []pasteSpan // paired delimiters in the transcript
 }
 
 // next is the next rune, ' ' for a space, -1 at the end.
 func (w *words) next() rune {
 	for w.i < len(w.s) {
 		c := w.s[w.i]
-		if c == '<' || c == '[' {
+		if len(w.wrappers) > 0 && w.i == w.wrappers[0].start {
+			w.i = w.wrappers[0].end
+			w.wrappers = w.wrappers[1:]
+			w.space = w.began
+			continue
+		}
+		if c == '[' {
 			if n := markAt(w.s[w.i:]); n > 0 {
 				w.i += n
 				w.space = w.began
@@ -117,39 +126,105 @@ func markAt(s string) int {
 func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 func isWord(c byte) bool  { return isDigit(c) || c == '_' || 'a' <= c|0x20 && c|0x20 <= 'z' }
 
-// sameWords is whether a and b have the same words, read as words reads
-// them; it stops at the first that differs.
-func sameWords(a, b string) bool {
-	x, y := words{s: a}, words{s: b}
-	for {
-		r := x.next()
-		if r != y.next() {
-			return false
-		}
-		if r < 0 {
-			return true
-		}
-	}
-}
+type pasteSpan struct{ start, end int }
 
-// sameWordsBut is sameWords with any of taken, each once, left out of a
-// where b doesn't hold it: an image file's path Claude Code took as the
-// image, as it says in a row after the message's (imageSources). n is
-// how many were left out. With none taken it is sameWords, no copy made.
-func sameWordsBut(a, b string, taken []string) (same bool, n int) {
-	if len(taken) == 0 {
-		return sameWords(a, b), 0
+// Claude's generated opening tag ends a line, and its matching closing
+// tag starts one. Remember their byte offsets without copying the paste.
+func pasteWrappers(s string) []pasteSpan {
+	// Pair tags by id first. A paste can contain literal tag lines, even
+	// ones with the same id as the generated wrapper.
+	type pair struct {
+		open, close pasteSpan
+		previous    int // preceding unmatched opening with this id, one-based
 	}
-	used := make([]bool, len(taken))
-	x, y := words{s: a}, words{s: b}
-	for {
-		if end := takenAt(x, y, taken, used); end > 0 {
-			x.i, x.space = end, x.began
-			n++
+	var pairs []pair
+	pending := make(map[string]int)
+	for pos := 0; pos < len(s); {
+		i := strings.IndexByte(s[pos:], '<')
+		if i < 0 {
+			break
+		}
+		i += pos
+		pos = i + 1
+		n := markAt(s[i:])
+		if n == 0 {
 			continue
 		}
-		r := x.next()
-		if r != y.next() {
+		end := i + n
+		tag := s[i:end]
+		_, value, _ := strings.Cut(tag, `id="`)
+		if tag[1] != '/' {
+			if strings.HasPrefix(s[end:], "\n") || strings.HasPrefix(s[end:], "\r\n") {
+				pairs = append(pairs, pair{open: pasteSpan{i, end}, previous: pending[value]})
+				pending[value] = len(pairs)
+			}
+		} else if last := pending[value]; last > 0 && i > 0 && s[i-1] == '\n' {
+			p := &pairs[last-1]
+			p.close = pasteSpan{i, end}
+			pending[value] = p.previous
+		}
+		pos = end
+	}
+	// Only the outer pair is Claude's wrapper. Everything inside it is
+	// compared against the sent text, including any nested pairs.
+	var spans []pasteSpan
+	end := 0
+	for _, p := range pairs {
+		if p.close.end > 0 && p.open.start >= end {
+			spans = append(spans, p.open, p.close)
+			end = p.close.end
+		}
+	}
+	return spans
+}
+
+// Claude can replace a lookalike opening angle with ASCII '<' when it
+// inserts the escape. The rest of the original spelling must compare equal.
+const pasteAngles = "<˂ᐸᚲ‹≮≺⊀⋖〈❬❮❰⟨⦑⦓⧼⩹⪦〈︿﹤＜𝈶≪⋘⪡⫷⟪︽"
+const closeAngles = ">˃ᐳ›≯≻⊁⋗〉❭❯❱⟩⧽〉﹀﹥＞𝈷"
+
+var pasteName = func() *regexp.Regexp {
+	var pattern strings.Builder
+	pattern.WriteString("^[^a-zA-Z0-9_" + pasteAngles + closeAngles + "-]*")
+	for i, c := range "pasted_content" {
+		if i > 0 {
+			pattern.WriteString(`[\p{Cf}\p{Mn}]*`)
+		}
+		if c == '_' {
+			pattern.WriteString(`[\p{Pc}\p{Pd}−]`)
+		} else {
+			fmt.Fprintf(&pattern, "(?i:[%c%c])", c, c+0xfee0)
+		}
+	}
+	pattern.WriteString(`(?:[^a-zA-Z0-9_-]|$)`)
+	return regexp.MustCompile(pattern.String())
+}()
+
+// sameWordsBut is whether a, the words sent, and b, a row's, have the same
+// words, with any of taken, each once, left out of a where b doesn't hold
+// it: an image file's path Claude Code took as the image, as it says in a
+// row after the message's (imageSources). n is how many were left out. A
+// paste tag in a is compared as its words; only b can add a wrapper
+// (wrappers, b's) or the backslash Claude Code escapes such a tag with.
+func sameWordsBut(a, b string, taken []string, wrappers []pasteSpan) (bool, int) {
+	x, y := words{s: a}, words{s: b, wrappers: wrappers}
+	used := make([]bool, len(taken))
+	n := 0
+	for {
+		if len(taken) > 0 {
+			if end := takenAt(x, y, taken, used); end > 0 {
+				x.i, x.space = end, x.began
+				n++
+				continue
+			}
+		}
+		r, t := x.next(), y.next()
+		if t == '<' && strings.HasPrefix(y.s[y.i:], `\`) && strings.ContainsRune(pasteAngles, r) &&
+			!strings.HasPrefix(x.s[x.i:], `\`) && pasteName.MatchString(x.s[x.i:]) {
+			y.i++
+			continue
+		}
+		if r != t {
 			return false, n
 		}
 		if r < 0 {
@@ -203,9 +278,10 @@ func sameUpTo(x, y words, stop int) bool {
 	return true
 }
 
-// letters counts s's characters as words reads them, its spaces aside.
-func letters(s string) int {
-	w, n := words{s: s}, 0
+// letters counts s's characters as words reads them, its spaces and the
+// paste wrappers Claude Code added (pasteWrappers) aside.
+func letters(s string, wrappers []pasteSpan) int {
+	w, n := words{s: s, wrappers: wrappers}, 0
 	for r := w.next(); r >= 0; r = w.next() {
 		if r != ' ' {
 			n++
@@ -252,9 +328,15 @@ func wholeIn(sent string, images int, said []heardRow, taken []string) error {
 			unexplained = true
 			continue
 		}
-		same, n := sameWordsBut(sent, h.words, taken)
+		same, n := sameWordsBut(sent, h.words, taken, nil)
+		var wrappers []pasteSpan
+		if !same && strings.Contains(h.words, `<pasted_content id="`) {
+			if wrappers = pasteWrappers(h.words); len(wrappers) > 0 {
+				same, n = sameWordsBut(sent, h.words, taken, wrappers)
+			}
+		}
 		if !same {
-			got = max(got, letters(h.words))
+			got = max(got, letters(h.words, wrappers))
 			continue
 		}
 		if h.images < 0 || h.images-n >= images {
@@ -265,7 +347,7 @@ func wholeIn(sent string, images int, said []heardRow, taken []string) error {
 	if unexplained {
 		return errUnexplained
 	}
-	cut := &messageCut{got: got, sent: letters(sent), gotImages: gotImages, sentImages: images}
+	cut := &messageCut{got: got, sent: letters(sent, nil), gotImages: gotImages, sentImages: images}
 	if whole {
 		cut.got = cut.sent
 	}

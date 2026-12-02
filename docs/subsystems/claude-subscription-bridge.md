@@ -626,14 +626,25 @@ Code whole (`whole.go`, from 3leg0ocat's patch). It took one as sent once
 a row of it reached the transcript, whatever the row held, so a cut
 message's tail was answered as the message. Now, while a message just sent
 waits for its row, the rows' words (a user row's text, a queued message's)
-are compared with the words pasted, white space, Claude Code's
-`<pasted_content>` tags, `[Image #N]` marks and format characters aside,
-in place with no copy; the paths of images Claude Code says it took
-(`[Image: source: <path>]` meta rows) are left out, and the images are
-counted. What Claude Code answers meanwhile is held (`hold`) for up to
-`wholeWait`. A message that isn't whole ends the turn as `Unpastable`
-before any of its reply, so the bridge asks it again as `-p`, as an image
-not taken; on Windows 10's own ConPTY the error says a `conpty` folder
+are compared with the words pasted, white space, the `<pasted_content>`
+wrapper Claude Code puts round a paste of its own, `[Image #N]` marks and
+format characters aside, in place with no copy; the paths of images Claude
+Code says it took (`[Image: source: <path>]` meta rows) are left out, and
+the images are counted. Only the wrapper is left out (`pasteWrappers`): an
+opening tag that ends a line paired by its id with a closing tag that
+starts one, the outer pair alone. A paste tag in the message's own words,
+a conversation from a client that is Claude Code itself among them, is
+compared as its words, id and all, so one lost or changed is a cut
+message. Claude Code 2.1.334 escapes such a tag, typed or pasted, by
+writing `<\` in place of its opening angle (`<pasted_content>` becomes
+`<\pasted_content>`, a fullwidth `＜` becomes `<\` too); that backslash is
+taken as the angle where the words go on as a paste tag's name, and
+nowhere else (`pasteName`, #8631 by recih; the fixtures are what 2.1.334's
+own neutralizer makes of them). A cut message's error counts its
+characters without the wrapper (`letters`). What Claude Code answers
+meanwhile is held (`hold`) for up to `wholeWait`. A message that isn't
+whole ends the turn as `Unpastable` before any of its reply, so the bridge
+asks it again as `-p`, as an image not taken; on Windows 10's own ConPTY the error says a `conpty` folder
 fixes it (`cutHint`). `whole_test.go` holds the comparison and the hold,
 and `TestShimCutMessageIsUnpastable` a fake Claude Code that loses a long
 paste's 1024-byte blocks.
