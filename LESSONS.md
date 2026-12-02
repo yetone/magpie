@@ -571,8 +571,13 @@ fail on before it lands.**
   provider file", named issues for some files and left "the rest" to
   another session's rerun. A red counted before the run ends can't be
   told from one the change made later in the same run.
-- Seen 3× (2026-10-17, 2026-10-28, 2026-11-18); moved to the code
-  standards.
+- 12-02: the review's own check of #8163's port (a7776ef1f) ran
+  internal/plugin under -race through `| tail -3`. It said FAIL at
+  322s and nothing else; three runs after it with the log kept were
+  ok, so a red in that package has no name. A verification script
+  writes each run to its own log file before it greps anything.
+- Seen 4× (2026-10-17, 2026-10-28, 2026-11-18, 2026-12-02); moved to
+  the code standards.
 
 **A red only CI's OS shows is probed on CI's runners, with the
 suspect switched on and off, not rerun.** Start from what changed in
