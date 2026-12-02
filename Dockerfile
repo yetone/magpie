@@ -62,10 +62,10 @@ USER nonroot
 COPY --from=build --chown=65532:65532 /config /config
 
 # Everything magpie and the sign-ins it manages write goes into the volume:
-# its own files (/config/magpie), sign-ins kept where an agent keeps them
-# (~/.codex, ~/.claude…, under HOME), and the cache holding Bun and the
-# model catalog. magpie makes the folders a volume from an older image
-# lacks.
+# its own files (/config/magpie, with the Bun plugins run on in
+# runtimes/bun), sign-ins kept where an agent keeps them (~/.codex,
+# ~/.claude…, under HOME), and the cache holding the model catalog.
+# magpie makes the folders a volume from an older image lacks.
 ENV HOME=/config/home \
     XDG_CONFIG_HOME=/config \
     XDG_CACHE_HOME=/config/cache \

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/appdir"
 )
 
 // caEnv has Bun trust what this machine trusts. Bun checks TLS against
@@ -191,7 +191,7 @@ func rootsFirst(certs [][]byte) [][]byte {
 // a Bun that is running keeps reading the file it was given.
 func writeCAFile(b []byte) string {
 	sum := sha256.Sum256(b)
-	dir := filepath.Join(filepath.Dir(catalog.CachePath()), "bun")
+	dir := appdir.Runtime("bun")
 	p := filepath.Join(dir, "system-ca-"+hex.EncodeToString(sum[:6])+".pem")
 	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, b) {
 		return p

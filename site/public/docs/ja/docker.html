@@ -235,9 +235,9 @@ curl -fsSL -H "Authorization: Bearer $MAGPIE_KEY" http://192.168.1.20:3425/v1/ma
     <p>magpie が書くものはすべて <code>/config</code> の下にあるので、再起動しても、同じボリュームで新しいコンテナを作っても、プロバイダ、キー、サインイン、プラグインは残ります。</p>
     <div class="table-wrap"><table>
       <tr><th>パス</th><th>中身</th></tr>
-      <tr><td><code>/config/magpie</code></td><td>magpie 自身のファイル：<code>settings.json</code>、プロバイダ、ゲートウェイキー、ルーティンググループ</td></tr>
+      <tr><td><code>/config/magpie</code></td><td>magpie 自身のファイル：<code>settings.json</code>、プロバイダ、ゲートウェイキー、ルーティンググループ、そしてプラグインが動く Bun（<code>runtimes/bun</code>、初めてプラグインを使うときにダウンロード）</td></tr>
       <tr><td><code>/config/home</code></td><td>コンテナの <code>HOME</code>：サインインは各エージェントが保存する場所（<code>~/.codex</code>、<code>~/.claude</code>…）に保存されます</td></tr>
-      <tr><td><code>/config/cache</code></td><td>モデルカタログ、プラグインが動く Bun（初めてプラグインを使うときにダウンロード）、<code>magpie claude-code install</code> がダウンロードした Claude Code</td></tr>
+      <tr><td><code>/config/cache</code></td><td>モデルカタログと、<code>magpie claude-code install</code> がダウンロードした Claude Code</td></tr>
       <tr><td><code>/config/data</code>、<code>/config/state</code></td><td>magpie が保存するその他のもの</td></tr>
     </table></div>
     <p>古いイメージで作ったボリュームもそのまま使えます。magpie は起動時に足りないフォルダを作ります。古いイメージで行ったサインイン（ボリュームの外に保存されていたもの）だけはやり直しが必要です。</p>
