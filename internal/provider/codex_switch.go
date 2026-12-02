@@ -305,6 +305,9 @@ func NextLogin(ctx context.Context, agent string) (from, to string, back, ok boo
 	if leftAlone(agent) {
 		return "", "", false, false // magpie has no say in its sign-in, or was told to leave it be
 	}
+	if agent == "codex" && !codexAutoSwitchOn() {
+		return "", "", false, false // #8542: the user keeps the account to the picker
+	}
 	if agent == "claude" && claudeTokenInUse() != "" {
 		// on a setup-token the user switched it to, whose allowance can't
 		// be read: it stays there till they switch it again

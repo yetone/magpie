@@ -23,3 +23,16 @@ func TestKeepSelfIsNoChange(t *testing.T) {
 		t.Fatal("hashing changed the bundle")
 	}
 }
+
+// Codex's automatic-switch choice under Only switch (#8542) is this
+// computer's own too, as AutoSwitch is: Mirror keeps it, so turning it off
+// uploads nothing.
+func TestAutoSwitchChoiceIsNoChange(t *testing.T) {
+	p := provider.Provider{ID: "codex", Name: "Codex", SwitchOnly: true}
+	b := backup.Bundle{Providers: []provider.Provider{p}}
+	p.AutoSwitch, p.AutoSwitchSet = false, true
+	kept := backup.Bundle{Providers: []provider.Provider{p}}
+	if hashes(b)["providers"] != hashes(kept)["providers"] {
+		t.Fatal("turning Codex's automatic switch off changed the providers hash")
+	}
+}

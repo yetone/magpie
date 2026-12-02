@@ -214,11 +214,15 @@ type Provider struct {
 	// used-up account (a switch off it, becoming its provider for it)
 	// restart it either way: the app greys Send there (8b0132b3d).
 	RestartApp bool `json:"restartApp,omitempty"`
-	// AutoSwitch, on Antigravity CLI's subscription with SwitchOnly, has
-	// magpie sign agy in to the next account with room by itself when the
-	// one it is on runs low (SwitchAgyWhenSpent). Off, the default, agy's
-	// account changes only when the user picks one (#1908).
+	// AutoSwitch, under SwitchOnly, has magpie move Codex's own sign-in to
+	// the next account with room (NextLogin), or sign agy in with
+	// SwitchAgyWhenSpent. Codex defaults on for a configuration saved
+	// before the choice existed; agy defaults off (#1908, #8542).
 	AutoSwitch bool `json:"autoSwitch,omitempty"`
+	// AutoSwitchSet distinguishes an explicit AutoSwitch choice from the
+	// old Codex configuration that had no such choice. It is kept on this
+	// computer with SwitchOnly, and lets false stay off after a restart.
+	AutoSwitchSet bool `json:"autoSwitchSet,omitempty"`
 	// KeepSelf, on a Remote magpie that turned out to be this magpie
 	// (SelfAnswered), keeps it in routing anyway: left alone, such a
 	// provider is left out (SelfLeftOut). It is this computer's own, as
@@ -1346,7 +1350,7 @@ func withPicks(a, pk Provider) Provider {
 func accountSettings(a, pk Provider) Provider {
 	a.PickedFrom, a.Delisted, a.DelistedAt = pk.PickedFrom, pk.Delisted, pk.DelistedAt
 	a.Models, a.Unlisted, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
-	a.SwitchOnly, a.RestartApp, a.AutoSwitch = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch
+	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
 	a.Sink, a.NoModels, a.BestInFamily, a.FreeOnly = pk.Sink, pk.NoModels, pk.BestInFamily, pk.FreeOnly
 	a.NativeCompaction = pk.NativeCompaction
 	a.PromptAsWritten = pk.PromptAsWritten

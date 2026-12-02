@@ -8,10 +8,9 @@
 // pick keeps Codex signed in to an account of the user's choosing
 // (keepLoginAs) while the first stays first: that row says Signed in, the
 // first says First, and Make first on it arranges the order rather than
-// signing Codex in. The page doesn't move. #1907: while magpie only
-// switches Codex's sign-in, it always moves it: the switch is held on, and
-// the notes say magpie moves it. In English and Chinese, Chromium and
-// WebKit.
+// signing Codex in. The page doesn't move. #1907/#8542: switch-only starts
+// with the automatic switch on, and the user can turn that switch off
+// without losing only-switch. In English and Chinese, Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -183,11 +182,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
 
     for (const keepLoginAs of ["", "spare@example.com"]) {
-      test(`${engine} ${lang}: switching only Codex's sign-in, kept on ${keepLoginAs || "the first"}, it is moved on all the same`, async (t) => {
+      test(`${engine} ${lang}: switching only Codex's sign-in, kept on ${keepLoginAs || "the first"}, its automatic switch starts on`, async (t) => {
         const { page, errors } = await open(t, { switchOnly: true, keepLogin: true, keepLoginAs });
         const sw = page.locator(".editor .accts .auto-switch [role=switch]");
-        assert.equal(await sw.getAttribute("aria-checked"), "true", "switch-only always moves it");
-        assert.equal(await sw.isDisabled(), true);
+        assert.equal(await sw.getAttribute("aria-checked"), "true", "switch-only's old configuration starts on");
+        assert.equal(await sw.isDisabled(), false, "the user can turn it off");
         assert.equal(await page.locator(".editor .accts .auto-switch .keep-as").count(), 0);
         const only = page.locator(".editor .accts .switch-only label");
         assert.equal((await only.textContent()).trim(), w.switchOnly);
