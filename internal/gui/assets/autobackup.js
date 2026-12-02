@@ -4,6 +4,9 @@
 // backed up first so that can be undone. app.js imports this when Settings
 // draws Sync, so it weighs nothing on the core.
 
+// the passphrase form ends with syncBar, which is syncfiles.js's
+import "./syncfiles.js";
+
 // the server's view, kept over Settings' redraws and read again when it is
 // half a minute old; the read under way, which a redraw while it is out
 // draws with too; what the last restore came to, said once under the

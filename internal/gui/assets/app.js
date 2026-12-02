@@ -20772,15 +20772,6 @@ function tick(label, on) {
   return [l, c];
 }
 
-function syncBar(ed, err, ...tools) {
-  const bar = el("div", "bar");
-  bar.append(...tools);
-  const error = el("div", "editor-error", "");
-  error.setAttribute("role", "alert");
-  ed.append(error, bar);
-  return (msg) => { ed.querySelector(".editor-error").textContent = msg || ""; };
-}
-
 // trayCardID names a Usage page card as settings.TrayUsage does: its
 // provider, and the account when there is one.
 const trayCardID = (q) => q.user ? q.provider + "|" + q.user : q.provider;

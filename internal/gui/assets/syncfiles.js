@@ -4,6 +4,17 @@
 // (#847, #5720). app.js imports this when one of them opens (syncFile), so
 // it weighs nothing on the core.
 
+// syncBar ends a Sync form with its error line and its buttons, and gives
+// back what says the error; autobackup.js's passphrase form uses it too
+window.syncBar = function (ed, err, ...tools) {
+  const bar = el("div", "bar");
+  bar.append(...tools);
+  const error = el("div", "editor-error", "");
+  error.setAttribute("role", "alert");
+  ed.append(error, bar);
+  return (msg) => { ed.querySelector(".editor-error").textContent = msg || ""; };
+};
+
 // davForm: the kind picked shows one set of fields; drafts survive switching.
 // Inactive servers keep their settings for moving sync back.
 window.davForm = function (v) {
