@@ -397,4 +397,15 @@ async function openPage(page, view) {
   await page.locator(`#view-${view}`).waitFor();
 }
 
-module.exports = { openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem };
+// WebKit reports a fixture's /api read that a navigation or reload cut off
+// as an access-control page error. Which reads are still out when it does
+// depends on timing (autobackup and datafolder, passkeys, update?lang=…),
+// so any /api read is let off, in WebKit only.
+function recordNavigationErrors(page, engine, errors) {
+  page.on("pageerror", (e) => {
+    if (engine === "webkit" && /\/magpie\.test\/api\/\S* due to access control checks\.?$/.test(e.message)) return;
+    errors.push(e.message);
+  });
+}
+
+module.exports = { openPage, openRequest, closeRequest, provPrefsProviders, openProvPrefs, inEditor, settled, inView, reach, wheelTo, click, openPart, openLibTab, watchSettingsReads, settingsDrawn, agentRow, openAgentSettings, pickItem, recordNavigationErrors };
