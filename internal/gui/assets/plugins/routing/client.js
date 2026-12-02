@@ -8094,7 +8094,7 @@ function routingPage(part) {
   const galHead = el("div", "row-head rt-gal-head"), galBody = el("div", "rt-gal-body");
   galSec.append(galHead, galBody);
   const gComm = { sort: "top", q: "", page: 0, list: null, more: false, busy: null, err: "", at: 0 };
-  let galShown = null, galPlan = null, galRules = null, galTop = 0; // the group opened, its plan and rules, where the list was
+  let galShown = null, galPlan = null, galGroup = null, galTop = 0, galModels = false; // the group opened, its plan and the group itself, where the list was, the models shown
   const galView = () => $("#view-gallery");
   const galQ = el("input", "sess-filter rt-gal-q");
   galQ.type = "search";
@@ -8256,13 +8256,14 @@ function routingPage(part) {
     galTop = galView()?.scrollTop || 0;
     galShown = c;
     galPlan = null;
-    galRules = null;
+    galGroup = null;
+    galModels = false;
     renderGallery();
     if (galView()) galView().scrollTop = 0;
     galSec.querySelector(".rt-gal-back")?.focus({ preventScroll: true });
     try {
       const p = await api("groups/preview", { source: c.id, into: c.imported || "", use: {} });
-      if (galShown === c) { galPlan = p.plan; galRules = p.shared?.group?.rules || null; renderGallery(); }
+      if (galShown === c) { galPlan = p.plan; galGroup = p.shared?.group || null; renderGallery(); }
     } catch (e) {
       if (galShown === c) { galPlan = { err: e.message }; renderGallery(); }
     }
@@ -8273,6 +8274,366 @@ function routingPage(part) {
     renderGallery();
     if (galView()) galView().scrollTop = galTop;
     galBody.querySelector(`.rt-gal-card[data-id="${CSS.escape(id || "")}"]`)?.focus({ preventScroll: true });
+  }
+  // galFlow: a shared group played as the Routing page plays a request,
+  // as its page on usemagpie.ai plays it (site/groups.js STAGE), with each
+  // model as it would be here. A magpie carries each turn from the agent
+  // to magpie, which checks the rules from the top and sends it on to the
+  // first that matches; another brings the answer back, and the turn's
+  // tool round stays on that model. A group with no rules sends requests
+  // as its routing does: one rate limited passes the request on, one used
+  // up hands over. It rests out of sight and stops once the page lets it
+  // go; a rule clicked opens, and is played next. Kept while the same
+  // group and plan are open: drawn again, it would start over.
+  let galFlowKept = null;
+  function galFlow(c, g, plan) {
+    if (galFlowKept?.c !== c || galFlowKept.plan !== plan || galFlowKept.node?.dataset.gone) galFlowKept = { c, plan, node: flowOf(g, plan) };
+    return galFlowKept.node;
+  }
+  // a rule's intent as its first sentence
+  const gistOf = (s) => s.match(/^(.+?[.。!?！？])(\s|$)/s)?.[1].replace(/[.。]$/, "") || s;
+  const AGENT_MARK = '<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l3 2.5-3 2.5M12.5 15h4"/>';
+  const FLOW_SIM = 5; // a group without rules: its first models, played
+  function flowOf(g, plan) {
+    const rules = (Array.isArray(g.rules) ? g.rules : []).filter((r) => r && typeof r === "object");
+    const members = (Array.isArray(g.members) ? g.members : []).filter((m) => typeof m === "string");
+    const sim = !rules.length, mode = typeof g.routing === "string" ? g.routing : "";
+    if (sim && Math.min(members.length, FLOW_SIM) < 2) return null;
+    const route = GROUP_ROUTE_OPTS.find(([id]) => id === mode);
+    const how = t(route ? route[1] : mode);
+    const hereOf = (s) => plan?.members?.find((m) => m.shared === s)?.here || "";
+    const nameOf = (s) => { const h = hereOf(s); return h ? memberParts(planGroup, h).mn : sharedModel(s); };
+    const labelOf = (s) => { const h = hereOf(s); return h ? memberLabel(planGroup, h) : sharedModel(s); };
+    // a model as a chip: its logo and name here, or the name it was
+    // shared by, dashed, when this magpie has none
+    const chipOf = (s, eff) => {
+      const h = hereOf(s), mc = el("span", "rt-gf-mc" + (h ? "" : " none"));
+      mc.title = h ? memberLabel(planGroup, h) : `${sharedModel(s)} · ${t("Not in your magpie")}`;
+      mc.append(h ? memberIcon(h) : icon("generic"), el("span", "mn", h ? memberParts(planGroup, h).mn : sharedModel(s)));
+      if (eff) mc.append(el("span", "eff", eff));
+      return mc;
+    };
+    const S = el("section", "rt-gf" + (sim ? " sim" : ""));
+    const stage = el("div", "rt-gf-stage");
+    const sv = (cls) => { const e = document.createElementNS(NS, "svg"); e.setAttribute("class", cls); e.setAttribute("aria-hidden", "true"); return e; };
+    const wires = sv("rt-wires"), sky = sv("rt-sky"), ag = sv("rt-gf-ag"), logo = sv("rt-bird");
+    ag.setAttribute("viewBox", "0 0 24 24");
+    ag.innerHTML = AGENT_MARK;
+    logo.setAttribute("viewBox", "0 0 44 44");
+    logo.innerHTML = '<use href="#bird"/>';
+    const match = (Array.isArray(g.match) ? g.match : []).filter((x) => typeof x === "string");
+    const src = el("div", "rt-node rt-src rt-gf-src"), who = el("small", "", match.length ? match[0] + (match.length > 1 ? " …" : "") : "");
+    src.append(ag, el("b", "", t("Your agent")), who);
+    const hub = el("div", "rt-node rt-hub"), pill = el("i", "", sim ? how : t("Rules"));
+    hub.append(logo, el("b", "", "magpie"), pill);
+    const list = el("ol", "rt-gf-rows");
+    const row = (no, lead, end) => {
+      const li = el("li");
+      li.append(el("i", "no", no), lead, el("em", "", ...(end ? [end] : [])));
+      return li;
+    };
+    const rows = [];
+    if (!sim) {
+      rules.forEach((r, i) => {
+        const intent = typeof r.intent === "string" ? r.intent.trim() : "";
+        const said = [intent ? gistOf(intent) : "", ruleText({ ...r, intent: "" })].filter(Boolean).join(" · ");
+        const use = rUses(r).filter((m) => typeof m === "string");
+        const li = row(String(i + 1), el("b", "", said || t("Any other turn")), use.length ? chipOf(use[0], typeof r.useEffort === "string" ? r.useEffort : "") : null);
+        li.append(el("small", "", ruleLine(r, labelOf)));
+        Object.assign(li.dataset, { k: !said ? "always" : intent ? "intent" : "when" });
+        Object.assign(li, { turn: said || t("Any other turn"), m: use.length ? nameOf(use[0]) : "", miss: !!use.length && !hereOf(use[0]) });
+        rows.push(li);
+      });
+      if (!rows.some((x) => x.dataset.k === "always")) {
+        const mc = el("span", "rt-gf-mc");
+        mc.append(el("span", "mn", how), el("span", "eff", t("{n} models", { n: members.length })));
+        const li = row("·", el("b", "", t("Any other turn")), mc);
+        li.dataset.k = "rest";
+        Object.assign(li, { turn: t("Any other turn"), m: how });
+        rows.push(li);
+      }
+      // a rule opens to say all of it, and is played next
+      rows.forEach((li, j) => {
+        li.tabIndex = 0;
+        li.setAttribute("role", "button");
+        li.setAttribute("aria-expanded", "false");
+        const open = () => { li.setAttribute("aria-expanded", String(li.classList.toggle("open"))); cue = j; };
+        li.onclick = open;
+        li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+      });
+    } else {
+      for (const m of members.slice(0, FLOW_SIM)) {
+        const li = row(String(rows.length + 1), chipOf(m, ""), null);
+        const bar = el("i", "bar");
+        bar.append(el("i"));
+        li.append(bar);
+        li.m = nameOf(m);
+        li.w = Math.max(1, Number.isInteger(g.weights?.[m]) ? g.weights[m] : 1);
+        li.pick = g.pick === m;
+        rows.push(li);
+      }
+    }
+    for (const li of rows) li.append(el("span", "tag"));
+    list.append(...rows);
+    stage.append(wires, src, hub, list, sky);
+    const cap = el("p", "rt-gf-cap");
+    cap.setAttribute("aria-live", "polite");
+    S.append(stage, cap);
+
+    // what it says as it plays
+    const say = {
+      intro: sim ? t("Your agent sends each request to magpie.") : t("Your agent sends each turn to magpie. magpie checks the rules from the top, and the first that matches picks the model."),
+      rest: t("No rule matches, so “{mode}” picks from all {count} models.", { mode: how, count: members.length }),
+      newTurn: (s) => t("A new turn: {s}", { s }),
+      rule: (n) => t("Rule {n}", { n }),
+      matched: (n, m) => t("Rule {n} matches, so {m} answers. The rest of the group waits behind it in case it fails.", { n, m }),
+      missing: (n, m) => t("Rule {n} matches, but {m} isn't in your magpie yet.", { n, m }),
+      stay: (m) => t("The turn's tool round stays on {m}; the rules aren't checked again.", { m }),
+      req: (k) => t("Request {k}", { k }),
+      goes: (k, m) => t("Request {k} goes to {m}.", { k, m }),
+      limitedCap: (m) => t("{m} is rate limited. magpie passes the request on; your agent never sees the error.", { m }),
+      usedUpCap: (m) => t("{m} is used up, so the next request goes to the next model.", { m }),
+    };
+    const said = sim ? [say.intro, ...rows.flatMap((r) => [say.goes(999, r.m), say.limitedCap(r.m), say.usedUpCap(r.m)])]
+      : [say.intro, say.rest, ...rows.flatMap((r, i) => [say.newTurn(r.turn), say.matched(i + 1, r.m), say.missing(i + 1, r.m), say.stay(r.m)])];
+    const cls = !sim && typeof g.classifier === "string" && !!g.classifier && rules.some((r) => typeof r.intent === "string" && r.intent);
+    const stays = g.affinity !== "off";
+
+    // the clock: it runs while the stage is in sight
+    let clock = 0, trips = [], seen = false, cue = -1, gone = false, was = false;
+    const wSrc = document.createElementNS(NS, "path");
+    wires.append(wSrc);
+    for (const r of rows) { r.wire = document.createElementNS(NS, "path"); wires.append(r.wire); }
+    const again = (e, c) => { e.classList.remove(c); void e.offsetWidth; e.classList.add(c); };
+    const wait = (ms) => new Promise((res) => trips.push({ t0: clock, dur: ms, res }));
+    const fly = (c, p, rev, ms) => new Promise((res) => trips.push({ c, p, rev, t0: clock, dur: still() ? 0 : ms, res }));
+    function layout() {
+      const r = stage.getBoundingClientRect();
+      if (!r.width) return;
+      const box = (e) => { const b = e.getBoundingClientRect(); return { l: b.left - r.left, r: b.right - r.left, t: b.top - r.top, b: b.bottom - r.top, cx: (b.left + b.right) / 2 - r.left, cy: (b.top + b.bottom) / 2 - r.top }; };
+      for (const e of [wires, sky]) e.setAttribute("viewBox", `0 0 ${r.width} ${r.height}`);
+      const s = box(src), h = box(hub);
+      wSrc.setAttribute("d", h.l > s.r ? `M${s.r} ${s.cy} L${h.l} ${h.cy}` : `M${s.cx} ${s.b} L${h.cx} ${h.t}`);
+      for (const x of rows) {
+        const b = box(x);
+        if (b.l > h.r) { const m = (h.r + b.l) / 2; x.wire.setAttribute("d", `M${h.r} ${h.cy} C${m} ${h.cy} ${m} ${b.cy} ${b.l} ${b.cy}`); }
+        else { const l = b.l - 12; x.wire.setAttribute("d", `M${h.cx} ${h.b} C${h.cx} ${h.b + 24} ${l} ${h.b + 2} ${l} ${h.b + 26} L${l} ${b.cy - 10} Q${l} ${b.cy} ${b.l} ${b.cy}`); }
+      }
+    }
+    function carrier(dot) {
+      if (!dot) {
+        dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("r", 4.5);
+        dot.setAttribute("class", "pkt");
+        dot.setAttribute("visibility", "hidden");
+        sky.append(dot);
+      }
+      const b = document.createElementNS(NS, "g");
+      b.setAttribute("class", "rt-flier" + (still() ? " calm" : ""));
+      b.setAttribute("visibility", "hidden");
+      b.innerHTML = FLIER;
+      sky.append(b);
+      return { dot, b };
+    }
+    function off(c) {
+      const b = c.b;
+      if (!b) return;
+      c.b = null;
+      const w = still() ? 500 : 0;
+      setTimeout(() => b.classList.add("away"), w);
+      setTimeout(() => b.remove(), w + 450);
+    }
+    function pose(tr, e) {
+      const p = tr.p, L = p.getTotalLength();
+      if (!L) return;
+      const d = (tr.rev ? 1 - e : e) * L, pt = p.getPointAtLength(d), c = tr.c;
+      c.dot.setAttribute("cx", pt.x.toFixed(1));
+      c.dot.setAttribute("cy", pt.y.toFixed(1));
+      c.dot.removeAttribute("visibility");
+      const b = c.b;
+      if (!b) return;
+      const a = p.getPointAtLength(Math.max(0, d - 3)), z = p.getPointAtLength(Math.min(L, d + 3)), sg = tr.rev ? -1 : 1;
+      let vx = (z.x - a.x) * sg, vy = (z.y - a.y) * sg;
+      if (Math.abs(vx) + Math.abs(vy) < 0.01) { vx = b._vx || sg; vy = 0; }
+      b._vx = vx;
+      const aim = Math.max(-24, Math.min(24, (Math.atan2(vy, Math.abs(vx)) * 180) / Math.PI)), flip = vx < 0;
+      b._a = b._a === undefined || b._flip !== flip ? aim : b._a + (aim - b._a) * 0.2;
+      b._flip = flip;
+      b.removeAttribute("visibility");
+      b.setAttribute("transform", `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)}) scale(${flip ? -1 : 1} 1) rotate(${b._a.toFixed(1)})`);
+    }
+    const show = (s) => { cap.textContent = s; again(cap, "in"); };
+    // the caption keeps the height of the longest it can say at this width,
+    // so what is under it holds still while it plays
+    let fitW = -1;
+    function fit() {
+      const w = cap.offsetWidth;
+      if (!w || w === fitW) return;
+      fitW = w;
+      const z = cap.cloneNode();
+      z.removeAttribute("aria-live");
+      z.style.cssText = `position:absolute;visibility:hidden;left:0;top:0;min-height:0;width:${w}px`;
+      S.append(z);
+      let h = 0;
+      for (const s of said) { z.textContent = s; h = Math.max(h, z.getBoundingClientRect().height); }
+      z.remove();
+      cap.style.minHeight = Math.ceil(h) + "px";
+    }
+    const lit = (r) => { for (const x of rows) { x.classList.toggle("on", x === r); x.wire.classList.toggle("live", x === r); } wSrc.classList.toggle("live", !!r); };
+    const tag = (r, s) => { r.querySelector(".tag").textContent = s; r.classList.add("tagged"); setTimeout(() => r.classList.remove("tagged"), 1600); };
+    async function home(c, r) {
+      off(c);
+      again(r, "land");
+      await wait(450);
+      const d = carrier(c.dot);
+      d.dot.classList.add("back");
+      d.dot.setAttribute("r", 4);
+      await fly(d, r.wire, true, 380);
+      await fly(d, wSrc, true, 340);
+      off(d);
+      d.dot.remove();
+    }
+    async function trip(r, at) {
+      const c = carrier();
+      again(src, "tick");
+      await fly(c, wSrc, false, 420);
+      again(hub, "tick");
+      if (at) await at();
+      lit(r);
+      await fly(c, r.wire, false, 460);
+      await home(c, r);
+    }
+    const who0 = who.textContent, pill0 = pill.textContent;
+    const last = rows.findIndex((r) => r.dataset.k === "always");
+    async function turn(i) {
+      const r = rows[i], k = r.dataset.k, n = i + 1;
+      who.textContent = who0;
+      pill.textContent = pill0;
+      lit(null);
+      show(say.newTurn(r.turn));
+      await wait(900);
+      await trip(r, async () => {
+        if (k === "intent" && cls) { pill.textContent = t("Classifying…"); await wait(900); }
+        for (let j = 0; j < i && !still(); j++) { rows[j].classList.add("scan"); await wait(110); rows[j].classList.remove("scan"); }
+        pill.textContent = k === "rest" ? r.m : say.rule(n);
+        tag(r, k === "rest" ? r.m : "✓ " + say.rule(n));
+        show(k === "rest" ? say.rest : r.miss ? say.missing(n, r.m) : say.matched(n, r.m));
+      });
+      if (k !== "rest" && stays) {
+        await wait(1100);
+        who.textContent = t("Tool result");
+        pill.textContent = t("Same turn");
+        show(say.stay(r.m));
+        await trip(r);
+      }
+      await wait(1900);
+    }
+    async function byRules() {
+      show(say.intro);
+      await wait(2600);
+      for (let i = 0; !gone;) {
+        if (cue >= 0) { i = cue; cue = -1; }
+        await turn(i);
+        i = last >= 0 && i >= last ? 0 : (i + 1) % rows.length;
+      }
+    }
+    // no rules: requests spread as the routing does
+    const n = rows.length, U = [0.5, 0.2, 0.35, 0.1, 0.42], left = rows.map((_, j) => 1 - j * 0.15), used = rows.map((_, j) => U[j % U.length]);
+    const down = rows.map(() => 0), hits = rows.map(() => 0), cw = rows.map(() => 0);
+    const bars = sim && ["", "drain", "pace", "pace-drain", "usage"].includes(mode);
+    S.classList.toggle("bars", bars);
+    const bar = (j) => { const b = rows[j].querySelector(".bar > i"); if (b) b.style.transform = `scaleX(${Math.max(0, Math.min(1, mode === "usage" ? used[j] : left[j])).toFixed(3)})`; };
+    const st = (j, s) => { rows[j].querySelector("em").textContent = s || ""; };
+    const most = (a) => { let x = -1; a.forEach((v, j) => { if (!down[j] && (x < 0 || v > a[x])) x = j; }); return x < 0 ? 0 : x; };
+    let k = 0;
+    function target() {
+      if (mode === "rotate") { for (let j = 0; j < n; j++) { const x = (k + j) % n; if (!down[x]) return x; } return k % n; }
+      if (mode === "usage") return most(used.map((u) => -u));
+      if (mode === "weight") { const tot = rows.reduce((a, r) => a + r.w, 0); rows.forEach((r, j) => { cw[j] += r.w; }); const x = most(cw); cw[x] -= tot; return x; }
+      if (mode === "manual") return Math.max(0, rows.findIndex((r) => r.pick));
+      if (mode === "pace") return most(left);
+      const lim = mode === "drain" || mode === "pace-drain" ? 0.05 : mode ? -1 : 0.3;
+      const x = left.findIndex((v, j) => !down[j] && v > lim);
+      return x < 0 ? most(left) : x;
+    }
+    async function req() {
+      k++;
+      down.forEach((d, j) => { if (d && !--down[j]) { rows[j].classList.remove("rest"); rows[j].wire.classList.remove("rest"); st(j, ""); } });
+      if (bars && mode !== "usage" && Math.max(...left) < 0.2) left.forEach((_, j) => { left[j] = 1 - j * 0.15; bar(j); st(j, ""); });
+      if (mode === "usage" && Math.min(...used) > 0.85) used.forEach((_, j) => { used[j] = U[j % U.length]; bar(j); });
+      let x = target();
+      const c = carrier();
+      who.textContent = say.req(k);
+      again(src, "tick");
+      await fly(c, wSrc, false, 380);
+      again(hub, "tick");
+      for (let tries = 0; tries < n; tries++) {
+        const r = rows[x];
+        lit(r);
+        if (!tries) show(say.goes(k, r.m));
+        await fly(c, r.wire, false, 420);
+        if (mode === "order" && n > 1 && ++hits[x] % 3 === 0) {
+          again(r, "hit");
+          tag(r, t("429 · rate limited"));
+          down[x] = 3;
+          r.classList.add("rest");
+          r.wire.classList.add("rest");
+          st(x, t("rate limited"));
+          show(say.limitedCap(r.m));
+          c.dot.classList.add("back");
+          await fly(c, r.wire, true, 320);
+          c.dot.classList.remove("back");
+          lit(null);
+          await wait(700);
+          x = target();
+          continue;
+        }
+        if (mode === "usage") used[x] += 0.14;
+        else left[x] = Math.max(0, left[x] - 0.16);
+        bar(x);
+        if (left[x] <= 0.05 && (mode === "drain" || mode === "pace-drain")) { st(x, t("used up")); show(say.usedUpCap(r.m)); }
+        await home(c, r);
+        return;
+      }
+    }
+    async function bySpread() {
+      show(say.intro);
+      await wait(2200);
+      while (!gone) { await req(); await wait(still() ? 900 : 600); }
+    }
+    rows.forEach((_, j) => bar(j));
+    function step() {
+      const now = trips;
+      trips = [];
+      for (const tr of now) {
+        const e = tr.dur ? Math.min(1, (clock - tr.t0) / tr.dur) : 1;
+        if (tr.c) pose(tr, e < 0.5 ? 2 * e * e : 1 - Math.pow(-2 * e + 2, 2) / 2);
+        if (e >= 1) tr.res(); else trips.push(tr);
+      }
+    }
+    // let go: the page drew another group, or none
+    const io = new IntersectionObserver((es) => { seen = es.some((e) => e.isIntersecting); });
+    io.observe(stage);
+    const ro = new ResizeObserver(() => {
+      const w = S.clientWidth;
+      if (!w) return;
+      // set on the next frame, as byWidth does
+      requestAnimationFrame(() => { S.classList.toggle("narrow", w <= 560); layout(); fit(); });
+    });
+    ro.observe(S);
+    let prev = 0;
+    function frame(now) {
+      if (S.isConnected) was = true;
+      else if (was) { gone = true; S.dataset.gone = "1"; io.disconnect(); ro.disconnect(); return; }
+      const dt = Math.min(now - (prev || now), 50);
+      prev = now;
+      if (seen && !document.hidden) { clock += dt; step(); }
+      requestAnimationFrame(frame);
+    }
+    document.fonts?.ready.then(() => { fitW = -1; fit(); });
+    (sim ? bySpread : byRules)();
+    requestAnimationFrame(frame);
+    return S;
   }
   function galDetail(c) {
     const back = el("button", "text rt-gal-back");
@@ -8298,24 +8659,31 @@ function routingPage(part) {
     const how = el("dl", "rt-gal-how");
     const route = GROUP_ROUTE_OPTS.find(([id]) => id === (c.routing || ""));
     how.append(el("dt", "", t("Routing")), el("dd", "", t(route ? route[1] : c.routing)));
-    // its rules, each as the groups page words it, once the group is read
-    // (ApocalypseYun on X: seen only on its page before); its count until then
-    if (galRules?.length) {
-      const ol = el("ol", "rt-gal-rules");
-      for (const r of galRules) ol.append(el("li", "", ruleLine(r, sharedModel)));
-      how.append(el("dt", "", t("Rules")), el("dd", "", ol));
-    } else if (c.rules) how.append(el("dt", "", t("Rules")), el("dd", "", t(c.rules === 1 ? "1 rule" : "{n} rules", { n: c.rules })));
+    // its rules counted; once the group is read, each is played below
+    // (ApocalypseYun on X: seen only on its page before)
+    if (c.rules) how.append(el("dt", "", t("Rules")), el("dd", "", t(c.rules === 1 ? "1 rule" : "{n} rules", { n: c.rules })));
     card.append(how);
-    // its models, each as it would be here once the plan is in
-    const list = el("div", "rt-gimp-list rt-gal-models");
     const plan = galPlan?.members ? galPlan : null;
+    const flow = plan && galGroup ? galFlow(c, galGroup, plan) : null;
+    if (flow) card.append(flow);
+    // its models, each as it would be here once the plan is in; under the
+    // stage, which shows them, folded
+    const list = el("div", "rt-gimp-list rt-gal-models");
     for (const m of plan ? plan.members : (c.members || []).map((shared) => ({ shared, wait: true }))) {
       const row = el("div", "rt-gimp-m" + (m.wait ? " wait" : m.here ? "" : " out"));
       row.append(el("i", "dot"), el("code", "from", m.shared));
       if (!m.wait) row.append(el("span", "to-arrow", "→"), el("span", "to" + (m.here ? "" : " none"), m.here ? memberLabel(planGroup, m.here) : t("Not in your magpie")));
       list.append(row);
     }
-    card.append(el("div", "rt-gal-sub", t("Models")), list);
+    if (flow) {
+      const fold = el("button", "rt-gal-sub");
+      fold.type = "button";
+      fold.append(svg("M9 6l6 6-6 6", 10, 2.4), t("Models"));
+      fold.setAttribute("aria-expanded", String(galModels));
+      list.hidden = !galModels;
+      fold.onclick = () => { galModels = !galModels; fold.setAttribute("aria-expanded", String(galModels)); list.hidden = !galModels; };
+      card.append(fold, list);
+    } else card.append(el("div", "rt-gal-sub", t("Models")), list);
     if (galPlan?.err) card.append(el("div", "note", t(galPlan.err)));
     const acts = el("div", "acts");
     const go = el("button", "text primary rt-gal-import", t("Import"));

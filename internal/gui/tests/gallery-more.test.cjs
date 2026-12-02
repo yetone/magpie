@@ -4,8 +4,8 @@
 // scrolling near the end asks for the next page, and so does the button,
 // now "Load more", "Loading…" while one is asked; a page that fails says
 // so under the list, which stays, and only a press asks again; a group a
-// later page repeats is shown once. A group opened shows its rules, each
-// in a line, where its count was. In every language, Chromium and WebKit,
+// later page repeats is shown once. A group opened plays its rules, each
+// a row on its stage that opens to say all of it. In every language, Chromium and WebKit,
 // in the window at the reporter's size.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -138,11 +138,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(ids, ALL.map((c) => c.id));
       assert.equal(await more.count(), 0, "Load more past the last page");
 
-      // a group opened: its rules in order, in words, where the count was
+      // a group opened: its rules in order, in words, a row each on its
+      // stage, then what the rest go to
       await cards.nth(5).click();
-      const rules = view.locator(".rt-gal-detail .rt-gal-how .rt-gal-rules li");
-      await rules.nth(1).waitFor();
-      assert.deepEqual(await rules.allTextContents(), [`${await say("has an image")} → x, y`, `${await say("compacting")} → y`]);
+      const rows = view.locator(".rt-gal-detail .rt-gf-rows > li");
+      await rows.nth(2).waitFor();
+      assert.deepEqual(await rows.locator("> b").allTextContents(), [await say("has an image"), await say("compacting"), await say("Any other turn")]);
+      await rows.nth(0).click();
+      const line = rows.nth(0).locator("> small");
+      await line.waitFor();
+      assert.equal(await rows.nth(0).getAttribute("aria-expanded"), "true");
+      assert.deepEqual(await rows.locator("> small").allTextContents(), [`${await say("has an image")} → x, y`, `${await say("compacting")} → y`]);
       assert.equal(await view.locator(".rt-gal-how dt").nth(1).textContent(), await say("Rules"));
       await page.keyboard.press("Escape");
       await cards.nth(ALL.length - 1).waitFor();
