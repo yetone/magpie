@@ -1061,8 +1061,11 @@ cause:
   (TestWebBackendKeepsMemory, a port freed by freePort and taken before
   the child bound it) on 11-30, with a red reproduction. It sat for two
   days until the test went red on macOS CI at 6b6292a0b. 7f67a5fed
-  landed it unchanged. The tick that sees a patch on a red issue
-  reviews it.
+  landed it unchanged. The same day, 36 open test issues had a
+  contributor's patch in a comment and none had a commit on main;
+  qq01-hub alone had about 80 fix branches. The same day 4eb7a2940
+  landed #8360's, a GUI test red 20 of 20 on main for three days.
+  The tick that sees a patch on a red issue reviews it.
   - The same day's macOS CI red at 0d78451cb (share 1 at its 45-minute
     cap, no line printed) was first put down to #5267 by the review. It
     was go test reading internal/library's 2.7 GB test log
