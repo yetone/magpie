@@ -624,6 +624,30 @@ type statsKept struct {
 	// used is the memo's ask count when this range was last asked: a count,
 	// not a clock, since Windows' clock can give two asks the same time.
 	used uint64
+	// base is what st's gateway sessions were merged onto; nil for stats
+	// kept without one
+	base *statsBase
+}
+
+// statsBase is a range's stats from the session files alone, the native
+// keys the gateway's sessions were told from, and the usage log's version
+// they were merged at. A call written to the log since is merged again at
+// the next ask (gatewayNow), not by a read behind later: Usage › Sessions
+// lists only the stats' keys, and a gateway session's first call, in the
+// list at once, was left out of it until a later poll's read behind had
+// counted it; a Reload asked again only found the read before's (gakiclin1
+// on X).
+type statsBase struct {
+	native     sessions.Stats
+	nativeKeys map[string]bool
+	log        uint64
+	logKnown   bool
+}
+
+// statsMade is a range's stats and what they were made from.
+type statsMade struct {
+	st   sessions.Stats
+	base *statsBase
 }
 
 // statsMemoMost is how many distinct ?days values the memo keeps: each one is
@@ -802,28 +826,59 @@ func statsForGen(days int) (sessions.Stats, uint64) {
 			go func() {
 				defer rest()
 				defer shared()
-				sts := combinedSessionStatsAll(ranges)
+				made := combinedSessionStatsMade(ranges)
 				statsMemo.Lock()
 				for i, o := range kept {
-					if !sameStats(o.st, sts[i]) {
-						o.st, o.gen = sts[i], statsGen.Add(1)
+					if !sameStats(o.st, made[i].st) {
+						o.st, o.gen = made[i].st, statsGen.Add(1)
 					}
+					o.base = made[i].base
 					o.at, o.busy = time.Now(), false
 				}
 				statsMemo.Unlock()
 			}()
 		}
-		st, gen := k.st, k.gen
 		statsMemo.Unlock()
-		return st, gen
+		return gatewayNow(days, k)
 	}
 	statsMemo.Unlock()
-	return keepStats(days, combinedSessionStats(days))
+	return keepStats(days, combinedSessionStatsMade([]int{days})[0])
 }
 
-// keepStats keeps st as days' stats unless another ask kept them first,
+// gatewayNow is k's stats with the gateway's sessions merged again onto
+// the same native ones when a call was written to the usage log since
+// they were merged: what the gateway served is in the log at once, while
+// the session files are read again behind (statsForGen). The merge is
+// outside the memo's lock, which every ask takes, and kept only if no
+// read stored another base meanwhile.
+func gatewayNow(days int, k *statsKept) (sessions.Stats, uint64) {
+	statsMemo.Lock()
+	st, gen, base := k.st, k.gen, k.base
+	statsMemo.Unlock()
+	if base == nil || !base.logKnown {
+		return st, gen
+	}
+	log, known := usage.LogVersion()
+	if !known || log == base.log {
+		return st, gen
+	}
+	next := withGatewaySessions(base.native, days, base.nativeKeys)
+	statsMemo.Lock()
+	defer statsMemo.Unlock()
+	if k.base != base {
+		return k.st, k.gen
+	}
+	if !sameStats(k.st, next) {
+		k.st, k.gen = next, statsGen.Add(1)
+	}
+	k.base = &statsBase{native: base.native, nativeKeys: base.nativeKeys, log: log, logKnown: true}
+	return k.st, k.gen
+}
+
+// keepStats keeps made as days' stats unless another ask kept them first,
 // and gives what is kept.
-func keepStats(days int, st sessions.Stats) (sessions.Stats, uint64) {
+func keepStats(days int, made statsMade) (sessions.Stats, uint64) {
+	st := made.st
 	gen := statsGen.Add(1)
 	statsMemo.Lock()
 	defer statsMemo.Unlock()
@@ -841,7 +896,7 @@ func keepStats(days int, st sessions.Stats) (sessions.Stats, uint64) {
 			delete(statsMemo.m, oldest)
 		}
 		statsMemo.asks++
-		statsMemo.m[days] = &statsKept{at: time.Now(), st: st, gen: gen, used: statsMemo.asks}
+		statsMemo.m[days] = &statsKept{at: time.Now(), st: st, gen: gen, used: statsMemo.asks, base: made.base}
 	}
 	return st, gen
 }
@@ -868,8 +923,8 @@ func warmStats(days ...int) {
 	if len(todo) == 0 {
 		return
 	}
-	for i, st := range combinedSessionStatsAll(todo) {
-		keepStats(todo[i], st)
+	for i, made := range combinedSessionStatsMade(todo) {
+		keepStats(todo[i], made)
 	}
 }
 
@@ -945,11 +1000,28 @@ func combinedSessionStats(days int) sessions.Stats {
 // combinedSessionStatsAll is combinedSessionStats for each of days, the
 // session files read once for all of them.
 func combinedSessionStatsAll(days []int) []sessions.Stats {
-	sts, nativeKeys := statsAndNative(days)
-	for i := range sts {
-		sts[i] = withGatewaySessions(sts[i], days[i], nativeKeys)
+	made := combinedSessionStatsMade(days)
+	sts := make([]sessions.Stats, len(made))
+	for i := range made {
+		sts[i] = made[i].st
 	}
 	return sts
+}
+
+// combinedSessionStatsMade is combinedSessionStatsAll with what each
+// range's stats were made from. The log's version is read first: a call
+// written while the files are read is merged again at the next ask.
+func combinedSessionStatsMade(days []int) []statsMade {
+	log, known := usage.LogVersion()
+	sts, nativeKeys := statsAndNative(days)
+	made := make([]statsMade, len(sts))
+	for i := range sts {
+		made[i] = statsMade{
+			st:   withGatewaySessions(sts[i], days[i], nativeKeys),
+			base: &statsBase{native: sts[i], nativeKeys: nativeKeys, log: log, logKnown: known},
+		}
+	}
+	return made
 }
 
 func withGatewaySessions(st sessions.Stats, days int, nativeKeys map[string]bool) sessions.Stats {

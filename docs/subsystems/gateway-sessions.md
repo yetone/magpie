@@ -625,7 +625,16 @@ The stats' `keys` name these sessions too (`MergeExternalStats`), since
 Usage › Sessions lists only the keys it is given (linkaww on Discord: a
 Docker magpie in gateway mode listed almost none;
 `TestGatewayStatsNameTheGatewaySessions`,
-`TestGatewayModeStatsNameTheGatewaySessions`). Usage › Context's Tuned for
+`TestGatewayModeStatsNameTheGatewaySessions`). The stats are kept per
+range and read again behind once 10 s old (`statsForGen`), but the
+gateway's part follows the usage log at once: each range keeps its native
+stats, native keys and the log's version they were merged at
+(`statsBase`), and an ask after a call was written merges the gateway's
+sessions again onto them before answering (`gatewayNow`). Before, a new
+gateway session was in `/api/sessions` but not in the kept keys, so the
+page left it out until a later poll, and a Reload within seconds found
+nothing new (gakiclin1 on X: Requests kept updating, Sessions didn't;
+`TestStatsNameANewGatewaySessionAtOnce`). Usage › Context's Tuned for
 you is left out (`/api/tune` says `gateway: true`, and Use and Undo are
 refused): it replays this computer's agent files, so it said Claude Code
 made 0 requests (`TestTuneInGatewayModeIsLeftOut`,
