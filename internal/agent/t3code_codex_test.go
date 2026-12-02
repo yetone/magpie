@@ -64,15 +64,18 @@ func t3CodexRead(t *testing.T, path string) (t3CodexEnvelope, bool) {
 // carried over. ~/.codex is never written.
 func TestT3CodeCodexInstance(t *testing.T) {
 	home := syncHome(t)
-	// a home whose path a shell and TOML both need quoting for
-	base := filepath.Join(home, `T3 "a" $b`)
+	base := filepath.Join(home, `T3 user's $b`)
 	t.Setenv("T3CODE_HOME", base)
 	if err := provider.Save(provider.Provider{ID: "resp", Name: "Resp", Key: "k", Responses: "http://127.0.0.1:1/v1", Models: []string{"gpt-5.5"}}); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(base, "userdata", "settings.json")
-	os.MkdirAll(filepath.Dir(path), 0o755)
-	os.WriteFile(path, []byte(`{"providerInstances":{"codex":{"driver":"codex","config":{"binaryPath":"/opt/codex","homePath":"~/.codex-t3"}}}}`), 0o600)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"providerInstances":{"codex":{"driver":"codex","config":{"binaryPath":"/opt/codex","homePath":"~/.codex-t3"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	a := t3code(home)
 	f := a.Field("provider")
 	if err := f.Set(magpieID); err != nil {
@@ -98,9 +101,6 @@ func TestT3CodeCodexInstance(t *testing.T) {
 	}
 	if got := t3Overrides(t, e.Config.LaunchArgs); !maps.Equal(got, want) {
 		t.Errorf("overrides:\n got %v\nwant %v", got, want)
-	}
-	if !strings.Contains(str(cat), `\"a\"`) {
-		t.Fatalf("the path's quotes aren't TOML-escaped: %s", str(cat))
 	}
 	var list struct {
 		Models []struct {
@@ -151,6 +151,16 @@ func TestT3CodeCodexInstance(t *testing.T) {
 	}
 	if _, ok := edit.GetJSON(path, "providerInstances.codex"); !ok {
 		t.Error("T3's own Codex removed")
+	}
+}
+
+func TestT3CodexCatalogQuotes(t *testing.T) {
+	// T3 can receive this spelling even on hosts that cannot create it.
+	settings := filepath.Join(`T3 "a" $b`, "userdata", "settings.json")
+	got := t3Overrides(t, t3CodexArgs(settings, gateway.URL()))["model_catalog_json"]
+	var path string
+	if err := json.Unmarshal([]byte(got), &path); err != nil || path != t3CodexCatalog(settings) {
+		t.Fatalf("quoted catalog path %q decoded to %q: %v", got, path, err)
 	}
 }
 
