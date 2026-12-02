@@ -18423,7 +18423,8 @@ function checkinRow(q, first, subs) {
   const today = wbToday();
   // a reason an earlier card of the vendor's says is in the tooltip only
   // (leeoswald368: many Qoder accounts, one long reason each)
-  const msg = r?.msg && subs.find((x) => (x.checkinBy || "") === by && x.checkin?.day === today && x.checkin.msg === r.msg) === q ? " · " + r.msg : "";
+  const reason = r?.msg && subs.find((x) => (x.checkinBy || "") === by && x.checkin?.day === today && x.checkin.msg === r.msg) === q ? r.msg : "";
+  const msg = reason ? " · " + reason : "";
   const row = el("div", "wb-checkin");
   row.dataset.feature = "warmups";
   let kind = "", text;
@@ -18444,7 +18445,12 @@ function checkinRow(q, first, subs) {
         break;
       case "ineligible":
       case "inactive":
-        text = t(r.outcome === "inactive" ? "No check-in event now" : "Not eligible for the daily check-in") + msg + (r.again ? " · " + t("magpie asks again later") : "");
+        if (pluginCheckinPending(q)) {
+          kind = "wait";
+          text = reason || t("magpie asks again later");
+        } else {
+          text = t(r.outcome === "inactive" ? "No check-in event now" : "Not eligible for the daily check-in") + msg + (r.again ? " · " + t("magpie asks again later") : "");
+        }
         if (r.msg) row.dataset.why = "";
         break;
       case "captcha":
@@ -18519,7 +18525,12 @@ function checkinRow(q, first, subs) {
   return row;
 }
 
+function pluginCheckinPending(x) {
+  return x.checkinBy?.startsWith("plugin:") && x.checkin?.outcome === "inactive" && !!x.checkin.until;
+}
+
 function checkinDue(x, today = wbToday()) {
+  if (x.checkins && !x.checkinOff && pluginCheckinPending(x)) return true;
   const later = /^(plugin:)?qoder(-cn)?$/.test(x.checkinBy || "");
   return x.checkins && !x.checkinOff && !(x.checkin?.day === today && x.checkin.outcome !== "failed" && !x.checkin.again && !(later && x.checkin.outcome === "inactive"));
 }
