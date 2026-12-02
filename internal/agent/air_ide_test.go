@@ -22,6 +22,15 @@ func jetBrainsConfigs(home string) string {
 	return filepath.Join(home, ".config", "JetBrains")
 }
 
+// jetBrainsPlugins is where an IDE keeps the plugins it installs: beside
+// its config on macOS and Windows, under $XDG_DATA_HOME on Linux.
+func jetBrainsPlugins(home string) string {
+	if runtime.GOOS == "linux" {
+		return filepath.Join(home, ".local", "share", "JetBrains")
+	}
+	return jetBrainsConfigs(home)
+}
+
 // Air in an IDE (the Air plugin, Settings › AI › Air) reads its custom ACP
 // agents from ~/.jetbrains/acp.json, not the Air app's folder: magpie adds
 // its Magpie agent there, keeps what the IDE and the user put in the file
@@ -98,26 +107,76 @@ func TestAirIDEAddsMagpieAgent(t *testing.T) {
 	}
 }
 
-// The Air plugin is bundled from 2026.3 and installable from 2026.2, so an
-// IDE config folder of 2026.2 or later shows the agent; an older IDE, the
-// Air app's folder or ~/.jetbrains alone (AI Assistant's) don't.
-func TestAirIDEDetectedByIDEVersion(t *testing.T) {
-	home, _ := airHome(t, "/opt/bin/opencode")
-	cfg := filepath.Join(home, ".config")
-	base := jetBrainsConfigs(home)
-	for _, d := range []string{"IntelliJIdea2026.1", "Air", "Toolbox", "PyCharm2025.3"} {
-		os.MkdirAll(filepath.Join(base, d), 0o755)
+// An IDE config folder alone isn't Air. The Air plugin installed in a 2026.2
+// IDE, the platform ACP extension enabled, bundled Air in 2026.3, or an
+// acp.json that Air and AI Assistant read says Air can serve ACP. An existing
+// Magpie pick stays visible when those signals go, so its row can repair or
+// clear it (#8307).
+func TestAirIDEDetection(t *testing.T) {
+	fixture := func(t *testing.T) (home, cfg, ide string) {
+		t.Helper()
+		home, _ = airHome(t, "/opt/bin/opencode")
+		cfg = filepath.Join(home, ".config")
+		ide = filepath.Join(jetBrainsConfigs(home), "IntelliJIdea2026.2")
+		os.MkdirAll(ide, 0o755)
+		t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+		return home, cfg, ide
 	}
-	os.MkdirAll(filepath.Join(home, ".jetbrains"), 0o755)
-	if airIDE(home, cfg).Detected() {
-		t.Fatal("detected without an IDE of 2026.2 or later")
+	// the Air plugin as the IDE installs it
+	airPlugin := func(home string) string {
+		return filepath.Join(jetBrainsPlugins(home), "IntelliJIdea2026.2", "plugins", "air-plugin")
 	}
-	for _, d := range []string{"IntelliJIdea2026.3", "GoLand2026.2", "PyCharm2027.1"} {
-		p := filepath.Join(base, d)
-		os.MkdirAll(p, 0o755)
-		if !airIDE(home, cfg).Detected() {
-			t.Fatalf("not detected with %s", d)
+
+	t.Run("IDE config folder without ACP", func(t *testing.T) {
+		home, cfg, ide := fixture(t)
+		writeFile(t, filepath.Join(ide, "disabled_plugins.txt"), "com.intellij.air\ncom.intellij.platform.acp\n")
+		os.MkdirAll(airPlugin(home), 0o755)
+		if airIDE(home, cfg).Detected() {
+			t.Fatal("detected a disabled Air plugin and ACP extension")
 		}
-		os.RemoveAll(p)
-	}
+	})
+
+	t.Run("Air plugin installed", func(t *testing.T) {
+		home, cfg, _ := fixture(t)
+		os.MkdirAll(airPlugin(home), 0o755)
+		if !airIDE(home, cfg).Detected() {
+			t.Fatal("did not detect the Air plugin")
+		}
+	})
+
+	t.Run("ACP configuration exists", func(t *testing.T) {
+		home, cfg, ide := fixture(t)
+		writeFile(t, filepath.Join(ide, "disabled_plugins.txt"), "com.intellij.air\ncom.intellij.platform.acp\n")
+		writeFile(t, filepath.Join(home, ".jetbrains", "acp.json"), `{"agent_servers":{}}`)
+		if !airIDE(home, cfg).Detected() {
+			t.Fatal("did not detect an existing acp.json")
+		}
+	})
+
+	t.Run("bundled Air in 2026.3", func(t *testing.T) {
+		home, cfg, ide := fixture(t)
+		os.MkdirAll(filepath.Join(filepath.Dir(ide), "GoLand2026.3"), 0o755)
+		if !airIDE(home, cfg).Detected() {
+			t.Fatal("did not detect Air bundled in 2026.3")
+		}
+	})
+
+	t.Run("bundled Air with ACP disabled", func(t *testing.T) {
+		home, cfg, _ := fixture(t)
+		ide := filepath.Join(jetBrainsConfigs(home), "GoLand2026.3")
+		os.MkdirAll(ide, 0o755)
+		writeFile(t, filepath.Join(ide, "disabled_plugins.txt"), "com.intellij.platform.acp\n")
+		if airIDE(home, cfg).Detected() {
+			t.Fatal("detected bundled Air with the platform ACP extension disabled")
+		}
+	})
+
+	t.Run("existing Magpie pick", func(t *testing.T) {
+		home, _ := airHome(t, "/opt/bin/opencode")
+		cfg := filepath.Join(home, ".config")
+		writeFile(t, filepath.Join(home, ".jetbrains", "magpie-opencode.json"), `{"model":"magpie/fake/m1"}`)
+		if !airIDE(home, cfg).Detected() {
+			t.Fatal("an existing Magpie pick disappeared")
+		}
+	})
 }

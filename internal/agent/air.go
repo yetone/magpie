@@ -170,43 +170,56 @@ func air(home, cfg string) *Agent {
 func airIDE(home, cfg string) *Agent {
 	dir := filepath.Join(home, ".jetbrains")
 	path := filepath.Join(dir, "acp.json")
+	ocPath := filepath.Join(dir, "magpie-opencode.json")
 	return airAt(home, &Agent{
 		ID: "air-ide", Name: "Air (JetBrains IDEs)", Icon: "air",
 		Aliases: []string{"air-plugin", "air-in-ides", "jetbrains-acp"},
 		Dir:     dir,
-		// ~/.jetbrains is there for AI Assistant's agents too: an IDE of
-		// 2026.2 or later, or magpie's agent already in acp.json, says Air
-		// can be
+		// ~/.jetbrains is there for AI Assistant's agents too: magpie's
+		// pick, an acp.json either app made, the Air plugin, or bundled Air
+		// with the platform ACP extension enabled says Air can serve ACP
 		detect: func() bool {
-			if jetBrainsIDESince(home, cfg, 2026, 2) {
+			if v, _ := edit.GetJSON(path, "agent_servers."+airAgent+".env.OPENCODE_CONFIG"); v == ocPath || isFile(ocPath) || isFile(path) {
 				return true
 			}
-			v, _ := edit.GetJSON(path, "agent_servers."+airAgent+".env.OPENCODE_CONFIG")
-			return v == filepath.Join(dir, "magpie-opencode.json")
+			return jetBrainsAirIDE(home, cfg)
 		},
 	}, path, noticeAirIDE)
 }
 
-// jetBrainsIDESince reports whether a JetBrains IDE of year.minor or later
-// has kept its settings here: a config folder named for the IDE and its
-// version (IntelliJIdea2026.3, PyCharm2026.2, …) under JetBrains' folder
-// (Library/Application Support on macOS, %APPDATA% on Windows,
-// $XDG_CONFIG_HOME on Linux).
-func jetBrainsIDESince(home, cfg string, year, minor int) bool {
-	var base string
+// JetBrains 2026.2 has Air as an installable plugin; 2026.3 bundles it in
+// the IDE. Both need the platform ACP extension, and a plugin can be turned
+// off in disabled_plugins.txt while its folder and the IDE's config remain.
+const (
+	airIDEPlugin = "air-plugin"
+	airIDEACP    = "com.intellij.platform.acp"
+	airIDEID     = "com.intellij.air"
+)
+
+// jetBrainsAirIDE reports whether a JetBrains IDE on this machine can serve
+// Air's ACP agents. A config folder alone is not enough (#8307).
+func jetBrainsAirIDE(home, cfg string) bool {
+	var configBase, pluginBase string
 	switch runtime.GOOS {
 	case "darwin":
-		base = filepath.Join(home, "Library", "Application Support", "JetBrains")
+		configBase = filepath.Join(home, "Library", "Application Support", "JetBrains")
+		pluginBase = configBase
 	case "windows":
 		d := appdir.Getenv("APPDATA")
 		if d == "" {
 			d = filepath.Join(home, "AppData", "Roaming")
 		}
-		base = filepath.Join(d, "JetBrains")
+		configBase = filepath.Join(d, "JetBrains")
+		pluginBase = configBase
 	default:
-		base = filepath.Join(cfg, "JetBrains")
+		configBase = filepath.Join(cfg, "JetBrains")
+		d := appdir.Getenv("XDG_DATA_HOME")
+		if d == "" {
+			d = filepath.Join(home, ".local", "share")
+		}
+		pluginBase = filepath.Join(d, "JetBrains")
 	}
-	es, _ := os.ReadDir(base)
+	es, _ := os.ReadDir(configBase)
 	for _, e := range es {
 		if !e.IsDir() {
 			continue
@@ -217,7 +230,29 @@ func jetBrainsIDESince(home, cfg string, year, minor int) bool {
 		}
 		y, _ := strconv.Atoi(m[1])
 		n, _ := strconv.Atoi(m[2])
-		if y > year || y == year && n >= minor {
+		dir := filepath.Join(configBase, e.Name())
+		if jetBrainsPluginOff(dir, airIDEACP) || jetBrainsPluginOff(dir, airIDEID) {
+			continue
+		}
+		if y > 2026 || y == 2026 && n >= 3 {
+			return true
+		}
+		if y == 2026 && n == 2 && isDir(filepath.Join(pluginBase, e.Name(), "plugins", airIDEPlugin)) {
+			return true
+		}
+	}
+	return false
+}
+
+// jetBrainsPluginOff reports whether id is listed in an IDE's disabled
+// plugins. A missing or unreadable list means its default, enabled.
+func jetBrainsPluginOff(dir, id string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, "disabled_plugins.txt"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == id {
 			return true
 		}
 	}
