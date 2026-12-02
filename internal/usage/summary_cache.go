@@ -116,6 +116,22 @@ func topOf(s Summary, n int) Summary {
 	return s
 }
 
+// CloneSummary is s with slices of its own, for a cache that hands one
+// summary to several readers, each of whom owns what it is given.
+func CloneSummary(s Summary) Summary { return cloneSummary(s) }
+
+// SummaryStateKey is what a summary of a period read in zone (nil, this
+// computer's) depends on besides the log: settings (the user's clears
+// among them), providers, prices, the catalog, the usage names, the
+// agents counted, the day and the zone. A cache that keeps a summary
+// while the log grows keys on it, so no other change waits behind it.
+func SummaryStateKey(zone *time.Location) string {
+	if zone == nil {
+		zone = Zone("")
+	}
+	return usagePriceCacheKey(Clock().In(zone))
+}
+
 // The exported result remains owned by its caller.
 func cloneSummary(s Summary) Summary {
 	s.Series = slices.Clone(s.Series)

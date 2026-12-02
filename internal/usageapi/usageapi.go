@@ -92,7 +92,7 @@ func Page(p usage.Period) Usage { return PageIn(p, nil) }
 // PageIn is Page with the period's days and the chart's hours in zone, the
 // reader's (ZoneOf); nil is this computer's.
 func PageIn(p usage.Period, zone *time.Location) Usage {
-	return stateOf(usage.SummarizeTopIn(p, PageSessions, zone))
+	return stateOf(pageSummary(p, zone))
 }
 
 // ZoneOf is the reader's time zone, which the Usage page names in ?tz= (its
