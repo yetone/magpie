@@ -316,10 +316,22 @@ function start(cards, renderer, canvas, MC, bird) {
   const Q = cards.map(() => new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)));
   const S = new Float32Array(N).fill(1), SH = new Float32Array(N).fill(0);
   const due = new Float32Array(N); // when a card starts toward a new layout
+  const pin = new Uint8Array(N); // 1: in its place, moving with its layout
+  const H = new Float32Array(N); // under the pointer: 0 to 1
+  // leaving its place: which way, and how far still to go before it turns
+  const EX = cards.map(() => new THREE.Vector3()), ex = new Float32Array(N);
+  // where its layout had it last frame (tok: for the layout it has now), so
+  // one on its way moves with the layout as well as toward its place: a
+  // turning sky or a running wheel leaves it no way behind
+  const TP = cards.map(() => new THREE.Vector3()), TQ = cards.map(() => new THREE.Quaternion()), tok = new Uint8Array(N);
+  // one on its way that has come no nearer its place for a while (stall,
+  // and the nearest it got, GD) goes out of sight where it is (gone), and
+  // comes back at its place
+  const stall = new Float32Array(N), gone = new Uint8Array(N), GD = new Float32Array(N).fill(Infinity);
   const jit = cards.map((c) => { const r = seeded(c.id); return [r() * 2 - 1, r() * 2 - 1, r() * 2 - 1]; });
 
   const state = { mode: "book", f: 0, ft: 0, fv: 0, held: -1, hover: -1, t: 0, narrow: false, aspect: 1, solo: false, hand: 0 };
-  const tmpE = new THREE.Euler(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4();
+  const tmpE = new THREE.Euler(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpM = new THREE.Matrix4();
   const out = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: 1, sh: 1 };
   const qe = (x, y, z) => out.q.setFromEuler(tmpE.set(x, y, z));
   const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -343,8 +355,14 @@ function start(cards, renderer, canvas, MC, bird) {
         const flat = tmpQ.setFromEuler(tmpE.set(-Math.PI / 2, 0, jit[i][2] * 0.035 * sway));
         const lift = Math.max(y, K * lay * Math.min(1, u * 8, (1 - u) * 8)) + g * Math.sin(a);
         if (n) {
-          // a flip pad: from the pile near you over to the one beyond
-          out.p.set(jit[i][0] * 0.008 * sway, lift, g * Math.cos(a));
+          // a flip pad: from the pile near you over to the one beyond, half
+          // turning in its own plane on the way so its back reads the right
+          // way up. Every turning card lies in a plane through the hinge, so
+          // two never cross as long as none reaches the hinge: the card goes
+          // out as far from it as its turn needs
+          const e = 0.5 * Math.abs(Math.sin(u * Math.PI)) + (CH / 2) * Math.abs(Math.cos(u * Math.PI));
+          const r = g + e - CH / 2;
+          out.p.set(jit[i][0] * 0.008 * sway, lift + (r - g) * Math.sin(a), r * Math.cos(a));
           out.q.setFromAxisAngle(X, -a).multiply(flat);
           if (u > 0) out.q.multiply(tmpQ2.setFromAxisAngle(Z, u * Math.PI));
         } else {
@@ -355,6 +373,12 @@ function start(cards, renderer, canvas, MC, bird) {
         // a pile shows its top few dozen; those under them stay put
         out.s = dd > K + 4 ? 0.0001 : 1;
         out.sh = dd > 12 ? 0.5 : 1;
+      },
+      // which comes in first: a pile is laid from the bottom up (a card
+      // can't get under one already in its place), the page turning last
+      rank(i) {
+        const u = clamp(state.f - i, 0, 1), dd = u >= 1 ? state.f - 1 - i : i - state.f;
+        return u > 0 && u < 1 ? 41 : 40 - clamp(dd, 0, 40);
       },
     },
     // a rotary file: the cards stand on a drum, the one up front faces you,
@@ -378,11 +402,19 @@ function start(cards, renderer, canvas, MC, bird) {
       at(i) {
         const d = i - state.f, ad = Math.abs(d), gap = state.narrow ? 0.085 : 0.11;
         const x = Math.sign(d) * (Math.min(ad, 1) * 0.42 + Math.max(ad - 1, 0) * gap);
-        const lift = Math.max(0, 1 - ad);
-        out.p.set(x, -0.0006 * d + lift * 0.16, -x * x * 0.09 + lift * 0.3);
-        qe(-Math.PI / 2 + lift * 0.62, 0, -x * 0.18);
+        const lift = Math.max(0, 1 - ad), tilt = lift * 0.62;
+        // its near edge, tilted down, stays over the cards beside it
+        const up = Math.max(lift * 0.16, (CH / 2) * Math.sin(tilt) + T * 1.3 * Math.min(1, lift * 6));
+        out.p.set(x, -0.0006 * d + up, -x * x * 0.09 + lift * 0.3);
+        qe(-Math.PI / 2 + tilt, 0, -x * 0.18);
         out.s = ad > 60 ? 0.0001 : 1;
         out.sh = 1 - clamp((ad - 8) / 30, 0, 0.7);
+      },
+      // each card lies under the one before it, so the line is dealt from
+      // its far end back, and the one drawn out comes last
+      rank(i) {
+        const d = i - state.f;
+        return Math.abs(d) < 1 ? 41 : 40 * clamp((60 - d) / 120, 0, 1);
       },
     },
     // every card at once: a slow galaxy, the first credited at its heart
@@ -396,6 +428,135 @@ function start(cards, renderer, canvas, MC, bird) {
       },
     },
   };
+
+  // ---- no card passes through another ----
+  // A card in its place moves with its layout, and no layout has two cards
+  // cross at any point of the deck (deck.browser.mjs checks each). A card
+  // on its way somewhere is a box a hair thick: wherever it would cut into
+  // another, it is pushed out the shortest way (the separating axis test of
+  // two boxes), and stops going that way. Two cards near parallel may pass:
+  // that is a pile closing up, not one card cutting another.
+  const AX = new Float32Array(N * 9), ord = [], pairs = [];
+  const HT = 0.0003, PAR = 0.05;
+  function axesOf(i) {
+    const { x, y, z, w } = Q[i], o = i * 9;
+    AX[o] = 1 - 2 * (y * y + z * z); AX[o + 1] = 2 * (x * y + w * z); AX[o + 2] = 2 * (x * z - w * y);
+    AX[o + 3] = 2 * (x * y - w * z); AX[o + 4] = 1 - 2 * (x * x + z * z); AX[o + 5] = 2 * (y * z + w * x);
+    AX[o + 6] = 2 * (x * z + w * y); AX[o + 7] = 2 * (y * z - w * x); AX[o + 8] = 1 - 2 * (x * x + y * y);
+  }
+  // the pair under test: offsets into AX, half sizes, centre to centre
+  let oa = 0, ob = 0, a0 = 0, a1 = 0, b0 = 0, b1 = 0, tx = 0, ty = 0, tz = 0, deep = 0, Lx = 0, Ly = 0, Lz = 0;
+  function axis(lx, ly, lz) {
+    const len = Math.hypot(lx, ly, lz);
+    if (len < 1e-6) return true; // edges parallel: the faces' axes decide
+    lx /= len; ly /= len; lz /= len;
+    const A = AX;
+    const ra = a0 * Math.abs(A[oa] * lx + A[oa + 1] * ly + A[oa + 2] * lz) + a1 * Math.abs(A[oa + 3] * lx + A[oa + 4] * ly + A[oa + 5] * lz) + HT * Math.abs(A[oa + 6] * lx + A[oa + 7] * ly + A[oa + 8] * lz);
+    const rb = b0 * Math.abs(A[ob] * lx + A[ob + 1] * ly + A[ob + 2] * lz) + b1 * Math.abs(A[ob + 3] * lx + A[ob + 4] * ly + A[ob + 5] * lz) + HT * Math.abs(A[ob + 6] * lx + A[ob + 7] * ly + A[ob + 8] * lz);
+    const dt_ = tx * lx + ty * ly + tz * lz, d = ra + rb - Math.abs(dt_);
+    if (d <= 0) return false;
+    if (d < deep) { deep = d; const s = dt_ < 0 ? -1 : 1; Lx = lx * s; Ly = ly * s; Lz = lz * s; }
+    return true;
+  }
+  // how deep a cuts into b, with the way out (from a toward b) in L; -1: clear
+  function sat(a, b) {
+    oa = a * 9; ob = b * 9;
+    const A = AX;
+    const cx = A[oa + 7] * A[ob + 8] - A[oa + 8] * A[ob + 7], cy = A[oa + 8] * A[ob + 6] - A[oa + 6] * A[ob + 8], cz = A[oa + 6] * A[ob + 7] - A[oa + 7] * A[ob + 6];
+    if (cx * cx + cy * cy + cz * cz < PAR * PAR) return -1;
+    a0 = (CW / 2) * S[a]; a1 = (CH / 2) * S[a]; b0 = (CW / 2) * S[b]; b1 = (CH / 2) * S[b];
+    tx = P[b].x - P[a].x; ty = P[b].y - P[a].y; tz = P[b].z - P[a].z;
+    deep = Infinity;
+    for (let k = 0; k < 9; k += 3) if (!axis(A[oa + k], A[oa + k + 1], A[oa + k + 2]) || !axis(A[ob + k], A[ob + k + 1], A[ob + k + 2])) return -1;
+    for (let i = 0; i < 9; i += 3) for (let j = 0; j < 9; j += 3) {
+      const ux = A[oa + i], uy = A[oa + i + 1], uz = A[oa + i + 2], vx = A[ob + j], vy = A[ob + j + 1], vz = A[ob + j + 2];
+      if (!axis(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)) return -1;
+    }
+    return deep;
+  }
+  // room around each pair found, so a push within it meets no card unseen
+  const GAP = 0.05, PX = new Float32Array(N * 3);
+  function collide() {
+    ord.length = 0;
+    let moving = false;
+    // the card in the hand is drawn over the deck in a pass of its own, so it
+    // never shows through another, and nothing pushes it off its way
+    for (let i = 0; i < N; i++) if (S[i] > 0.02 && i !== lifted) { ord.push(i); if (!pin[i]) moving = true; }
+    if (!moving) return;
+    for (const i of ord) axesOf(i);
+    // a push can carry one past the pairs found before it: once one has
+    // gone further than the room they were found with, they are found again
+    for (let round = 0; ; round++) {
+      for (const i of ord) { PX[i * 3] = P[i].x; PX[i * 3 + 1] = P[i].y; PX[i * 3 + 2] = P[i].z; }
+      findPairs();
+      if (round === 4) break;
+      push();
+      let far = 0;
+      for (const i of ord) far = Math.max(far, (P[i].x - PX[i * 3]) ** 2 + (P[i].y - PX[i * 3 + 1]) ** 2 + (P[i].z - PX[i * 3 + 2]) ** 2);
+      if (far < (GAP / 2) ** 2) break;
+    }
+    shrinkStuck();
+  }
+  function findPairs() {
+    ord.sort((a, b) => P[a].x - P[b].x);
+    pairs.length = 0;
+    // the sweep stops past the widest card's reach, not the next one's: a
+    // small card further on must not hide a big one beyond it
+    let rm = 0;
+    for (const i of ord) rm = Math.max(rm, S[i]);
+    // and pairs a push could still bring together this frame
+    rm = 0.6 * rm + 0.01 + GAP;
+    for (let x = 0; x < ord.length; x++) {
+      const a = ord[x], ra = 0.6 * S[a] + 0.01;
+      for (let y = x + 1; y < ord.length; y++) {
+        const b = ord[y], rb = 0.6 * S[b] + 0.01;
+        if (P[b].x - P[a].x > ra + rm) break;
+        if (pin[a] && pin[b]) continue;
+        if (P[a].distanceToSquared(P[b]) > (ra + rb + GAP) ** 2) continue;
+        pairs.push(a, b);
+      }
+    }
+  }
+  function push() {
+    for (let it = 0; it < 6; it++) {
+      let hit = false;
+      for (let k = 0; k < pairs.length; k += 2) {
+        const a = pairs[k], b = pairs[k + 1], d = sat(a, b);
+        if (d < 0) continue;
+        hit = true;
+        // the one nearer its place goes on; the other gives way. Pushed
+        // half each, two on their way could hold each other off for good
+        let wa = pin[a] ? 0 : 1, wb = pin[b] ? 0 : 1;
+        if (wa && wb) { if (P[a].distanceToSquared(TP[a]) < P[b].distanceToSquared(TP[b])) wa = 0; else wb = 0; }
+        const m = d + 0.0004;
+        tmpV.set(Lx, Ly, Lz);
+        if (wa) { P[a].addScaledVector(tmpV, -m); const v = V[a].dot(tmpV); if (v > 0) V[a].addScaledVector(tmpV, -v); }
+        if (wb) { P[b].addScaledVector(tmpV, m); const v = V[b].dot(tmpV); if (v < 0) V[b].addScaledVector(tmpV, -v); }
+      }
+      if (!hit) break;
+    }
+  }
+  function shrinkStuck() {
+    // one still caught between two others gives way by growing smaller
+    // for the moment, never by passing through: out of sight if need be,
+    // and then it comes back at its place
+    for (let k = 0; k < pairs.length; k += 2) {
+      const a = pairs[k], b = pairs[k + 1];
+      if (S[a] <= 0.02 || S[b] <= 0.02) continue;
+      while (sat(a, b) >= 0) {
+        const c = pin[a] ? b : pin[b] ? a : S[a] < S[b] ? a : b;
+        S[c] *= 0.8;
+        if (S[c] <= 0.02) { S[c] = 0.01; break; }
+      }
+    }
+  }
+
+  // the way into or out of a card's place: off the drum along it, else up.
+  // A card leaves that way before it turns, and comes in that way once
+  // lined up, so it never turns among the cards beside it
+  function wayOf(m, q, dir) { dir.set(0, 1, 0); if (m === "wheel") dir.applyQuaternion(q); return dir; }
+  const wayLen = (m, s) => (m === "wheel" ? 0.7 : 0.62) * Math.max(s, 0.1);
+  function leave(i, m) { if (pin[i] && S[i] > 0.03) { wayOf(m, Q[i], EX[i]); ex[i] = wayLen(m, S[i]); } }
 
   // the held card, before the eye
   const hand = { q: new THREE.Quaternion(), w: new THREE.Vector2(), flip: 0, ft: 0 };
@@ -424,9 +585,12 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   function setMode(m, quiet) {
     if (!L[m]) return;
+    for (let i = 0; i < N; i++) leave(i, state.mode);
     state.mode = m;
     const now = state.t, f = state.f;
-    for (let i = 0; i < N; i++) due[i] = quiet || still ? now : now + Math.min(Math.abs(i - f), 30) * 0.018;
+    const rank = L[m].rank || ((i) => Math.min(Math.abs(i - f), 30));
+    for (let i = 0; i < N; i++) due[i] = quiet || still ? now : now + rank(i) * (L[m].rank ? 0.013 : 0.018);
+    pin.fill(0); tok.fill(0); stall.fill(0);
     aim();
     ui.mode(m);
     state.motion = Infinity; // until the next frame measures it
@@ -538,13 +702,13 @@ function start(cards, renderer, canvas, MC, bird) {
     hand.q.identity(); hand.flip = 0; hand.ft = 0; hand.w.set(0, 0);
     // a small turn as it comes up, so it arrives alive
     if (!still) hand.w.set(0.9, 0.12);
-    due[i] = state.t;
+    due[i] = state.t; pin[i] = 0; tok[i] = 0;
     ui.held(cards[i]);
   }
   function drop() {
     const i = state.held;
     state.held = -1;
-    if (i >= 0) due[i] = state.t;
+    if (i >= 0) { due[i] = state.t; pin[i] = 0; tok[i] = 0; }
     ui.held(null);
   }
   function find(i) { if (state.held >= 0) drop(); state.ft = i; }
@@ -634,29 +798,96 @@ function start(cards, renderer, canvas, MC, bird) {
     const lay = L[state.mode];
     // how far the furthest card, or the camera, still has to go
     let mv = Math.max(Math.abs(state.ft - state.f), cam.p.distanceTo(cam.pt), cam.at.distanceTo(cam.att)), hm = 0;
-    const sk = still ? 900 : 140, sd = 2 * Math.sqrt(sk);
+    const sk = still ? 900 : 140, sd = 2 * Math.sqrt(sk), hk = 1 - Math.exp(-dt * 14);
     for (let i = 0; i < N; i++) {
+      H[i] = mix(H[i], i === state.hover && state.held < 0 ? 1 : 0, hk);
       if (i === state.held) heldAt();
       else {
         lay.at(i);
         if (state.held >= 0) out.sh *= 0.28;
-        if (i === state.hover && state.held < 0) { out.p.addScaledVector(tmpV.set(0, 0, 1).applyQuaternion(out.q), 0.035); out.sh *= 1.12; }
+        if (H[i] > 1e-3) {
+          // under the pointer it slides out a little in its own plane, so it
+          // never cuts into the cards beside it: up off the drum, else toward you
+          if (state.mode === "wheel") tmpV.set(0, 1, 0).applyQuaternion(out.q);
+          else {
+            const n = tmpV2.set(0, 0, 1).applyQuaternion(out.q);
+            tmpV.copy(camera.position).sub(out.p);
+            tmpV.addScaledVector(n, -tmpV.dot(n));
+          }
+          if (tmpV.lengthSq() > 1e-8) out.p.addScaledVector(tmpV.normalize(), 0.035 * H[i]);
+          out.sh *= 1 + 0.12 * H[i];
+        }
       }
       if (still) {
         // reduced motion: each card is where it goes, at once
         P[i].copy(out.p); V[i].set(0, 0, 0); Q[i].copy(out.q); S[i] = out.s;
-      } else if (state.t >= due[i] || i === state.held) {
-        V[i].addScaledVector(tmpV.copy(out.p).sub(P[i]), sk * dt).multiplyScalar(Math.max(0, 1 - sd * dt));
-        P[i].addScaledVector(V[i], dt);
-        Q[i].slerp(out.q, 1 - Math.exp(-dt * (still ? 40 : 11)));
+      } else if (pin[i]) {
+        // in its place: the layout carries it, and no two places cross
+        P[i].copy(out.p); Q[i].copy(out.q);
         S[i] = mix(S[i], out.s, 1 - Math.exp(-dt * 10));
+      } else if (ex[i] > 0) {
+        // out of its place first, straight, unturned
+        const st = Math.min(ex[i], dt * 3.4);
+        P[i].addScaledVector(EX[i], st); ex[i] -= st;
+        V[i].copy(EX[i]).multiplyScalar(3.4);
+      } else if (out.s < 0.01 && S[i] > 0.03 && i !== state.held) {
+        // going out of sight: it shrinks where it is first
+        S[i] = mix(S[i], 0, 1 - Math.exp(-dt * 14));
+        V[i].set(0, 0, 0);
+      } else if (state.t >= due[i] || i === state.held) {
+        // on its way: it makes for a point out from its place along the way
+        // in, and once lined up and turned to it, slides in
+        if (tok[i] && i !== state.held) {
+          P[i].add(tmpV.copy(out.p).sub(TP[i]));
+          Q[i].premultiply(tmpQ.copy(TQ[i]).invert().premultiply(out.q));
+        }
+        let A = 0;
+        if (i !== state.held) {
+          wayOf(state.mode, out.q, tmpV2);
+          tmpV.copy(P[i]).sub(out.p);
+          const lat = tmpV.addScaledVector(tmpV2, -tmpV.dot(tmpV2)).length();
+          // on a drum the cards beside its place are a few mm off at the
+          // hub: it goes in only once lined up to that, or it could come in
+          // on the wrong side of one
+          const wh = state.mode === "wheel";
+          A = wayLen(state.mode, out.s) * clamp(Math.max(wh ? (lat - 0.002) / 0.006 : lat / 0.06, Q[i].angleTo(out.q) / (wh ? 0.03 : 0.12)), 0, 1);
+        }
+        tmpV.copy(out.p).addScaledVector(tmpV2, A).sub(P[i]);
+        // damped by exp, not (1 - sd·dt): that is 0 from 42ms a frame on,
+        // and a slow device's cards would stop dead on their way
+        V[i].addScaledVector(tmpV, sk * dt).multiplyScalar(Math.exp(-sd * dt));
+        P[i].addScaledVector(V[i], dt);
+        Q[i].slerp(out.q, 1 - Math.exp(-dt * 11));
+        // held up on its way (one in its place lies over where it goes, or
+        // two wait on each other): it goes out of sight where it is, and
+        // comes back at its place. Smaller about its middle, it is inside
+        // what it was, and no two places cross, so neither way cuts a card
+        if (gone[i]) { S[i] = mix(S[i], 0, 1 - Math.exp(-dt * 14)); if (S[i] < 0.02) { gone[i] = 0; stall[i] = 0; } }
+        // one out of sight comes into sight only at its place
+        else if (S[i] > 0.03 || P[i].distanceToSquared(out.p) < 1e-4) S[i] = mix(S[i], out.s, 1 - Math.exp(-dt * 10));
+        // there: from now on it moves with its layout
+        if (i !== state.held && P[i].distanceToSquared(out.p) < 4e-6 && V[i].lengthSq() < 1e-4 && Q[i].angleTo(out.q) < 0.01) {
+          pin[i] = 1; gone[i] = 0; stall[i] = 0; P[i].copy(out.p); Q[i].copy(out.q); V[i].set(0, 0, 0);
+        }
       }
+      TP[i].copy(out.p); TQ[i].copy(out.q); tok[i] = i === state.held ? 0 : 1;
       SH[i] = mix(SH[i], out.sh, 1 - Math.exp(-dt * 8));
       if (S[i] > 0.05 || out.s > 0.05) mv = Math.max(mv, state.t < due[i] ? 1 : P[i].distanceTo(out.p) / Math.max(out.s, 0.1));
       // the card in the hand's own way still to go, its turn too
       if (i === state.held) hm = Math.max(P[i].distanceTo(out.p), Q[i].angleTo(out.q));
       // the card put back lies in its place: back into the deck's own pass
       if (i === lifted && i !== state.held && P[i].distanceTo(out.p) < 0.002 && Q[i].angleTo(out.q) < 0.01 && Math.abs(S[i] - out.s) < 0.005) lifted = -1;
+    }
+    if (!still) collide();
+    // how long each one on its way has come no nearer its place, pushes
+    // and all (a push back and forth between two others is no nearer)
+    for (let i = 0; i < N; i++) {
+      if (still || pin[i] || gone[i] || i === state.held || ex[i] > 0 || state.t < due[i] || S[i] <= 0.03) { stall[i] = 0; GD[i] = Infinity; continue; }
+      const d = P[i].distanceTo(TP[i]);
+      if (d < GD[i] - 0.002) { GD[i] = d; stall[i] = 0; } else stall[i] += dt;
+      if (stall[i] > 0.8) gone[i] = 1;
+    }
+    for (let i = 0; i < N; i++) {
       tmpM.compose(P[i], Q[i], tmpV.setScalar(S[i]));
       if (i === lifted) {
         one.setMatrixAt(0, tmpM);
@@ -756,7 +987,7 @@ function start(cards, renderer, canvas, MC, bird) {
   for (let i = 0; i < N; i++) { P[i].set(jit[i][0] * 0.02, -1.4 - Math.min(i, 200) * 0.002, 0.6); due[i] = still ? 0 : 0.25 + Math.min(i, 40) * 0.012; }
   requestAnimationFrame((t) => { last = t; frame(t); });
   const filled = () => done.every(Boolean);
-  return { setMode, find, take, drop, flip: () => { hand.ft = hand.ft ? 0 : 1; }, cards, state, filled, big, pool };
+  return { setMode, find, take, drop, flip: () => { hand.ft = hand.ft ? 0 : 1; }, cards, state, filled, big, pool, P, Q, S, CW, CH, lifted: () => lifted };
 }
 
 function wire(deck) {
