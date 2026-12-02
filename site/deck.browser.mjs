@@ -538,10 +538,12 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     await ctx.close();
   }
 
-  // A quick flick up deals the card in the hand: it flies off, the camera
-  // goes after it and holds it face on, large, the bar out of the way. A
-  // touch brings camera and card back. A slow drag only turns it; with
-  // reduced motion a flick only turns it too.
+  // A flick up deals the card in the hand: it flies off as thrown, the
+  // camera follows it out and holds it face on, large, the bar out of the
+  // way. A touch brings camera and card back. A flick deals after the
+  // finger rested first, and up at a slant; a slow drag, or a flick that
+  // stopped before the finger lifted, only turns it, and so does any flick
+  // with reduced motion. A harder flick throws it further.
   for (const [width, motion] of [[1280, "no-preference"], [390, "no-preference"], [1280, "reduce"]]) {
     const name = `${ename}-${width}-deal${motion === "reduce" ? "-still" : ""}`, H = width > 600 ? 820 : 844;
     runs++;
@@ -570,20 +572,56 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         const n = d.P[i].clone().set(0, 0, 1).applyQuaternion(d.Q[i]), to = c.position.clone().sub(d.P[i]).normalize();
         return { w: (x1 - x0) / 2, h: (y1 - y0) / 2, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, face: n.dot(to), fov: c.fov, cam: c.position.toArray() };
       });
-      const before = await view();
+      const before = await view(), heldAt0 = await page.evaluate(() => window.__deck.P[window.__deck.state.held].toArray());
       const cx = width / 2, cy = H / 2;
+      // the finger down, resting `rest` ms, n moves of (dx, dy) `gap` ms
+      // apart, resting `stop` ms more, and up
+      const fling = async (x, y, dx, dy, n, gap, rest = 0, stop = 0) => {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        if (rest) await page.waitForTimeout(rest);
+        for (let k = 1; k <= n; k++) { await page.mouse.move(x + k * dx, y + k * dy); if (gap) await page.waitForTimeout(gap); }
+        if (stop) await page.waitForTimeout(stop);
+        await page.mouse.up();
+      };
+      const dealt = () => page.evaluate(() => window.__deck.state.deal);
+      const undeal = async () => {
+        await page.mouse.click(cx, cy);
+        await page.waitForFunction(() => window.__deck.state.deal === null, null, { timeout: 2000 });
+        await settle(page);
+        await still();
+      };
       // slow, up the card: a turn
-      await page.mouse.move(cx, cy);
-      await page.mouse.down();
-      for (let k = 1; k <= 12; k++) { await page.mouse.move(cx, cy - k * 8); await page.waitForTimeout(30); }
-      await page.mouse.up();
-      assert.equal(await page.evaluate(() => window.__deck.state.deal), null, "a slow drag dealt the card");
+      await fling(cx, cy, 0, -8, 12, 30);
+      assert.equal(await dealt(), null, "a slow drag dealt the card");
       await still();
+      // a flick that stopped before the finger lifted: a turn
+      await fling(cx, cy + 80, 0, -45, 4, 0, 0, 250);
+      assert.equal(await dealt(), null, "a flick the finger stopped before lifting dealt the card");
+      await still();
+      if (motion !== "reduce") {
+        // the finger rests first, then flicks: a deal
+        await fling(cx, cy + 80, 0, -45, 4, 0, 600);
+        assert.ok(await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 }).catch(() => null), "a flick after the finger rested didn't deal the card");
+        await undeal();
+        // up at a slant: a deal
+        await fling(cx - 60, cy + 80, 36, -40, 4, 0);
+        assert.ok(await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 }).catch(() => null), "a flick up at a slant didn't deal the card");
+        await undeal();
+        // a harder flick throws it further
+        const reach = async (dy) => {
+          await fling(cx, cy + 100, 0, dy, 6, 16);
+          await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 });
+          const d = await dealt();
+          await undeal();
+          return d;
+        };
+        const soft = await reach(-24), hard = await reach(-70);
+        assert.ok(hard.speed > soft.speed * 1.5 && hard.reach > soft.reach * 1.3, `a harder flick didn't throw it further: ${JSON.stringify([soft, hard])}`);
+        console.log(`  ${name}: soft ${soft.speed.toFixed(1)}/s reaches ${soft.reach.toFixed(2)}, hard ${hard.speed.toFixed(1)}/s reaches ${hard.reach.toFixed(2)}`);
+      }
       // quick, short, up: a deal
-      await page.mouse.move(cx, cy + 80);
-      await page.mouse.down();
-      for (let k = 1; k <= 4; k++) await page.mouse.move(cx + k * 8, cy + 80 - k * 45);
-      await page.mouse.up();
+      await fling(cx, cy + 80, 8, -45, 4, 0);
       if (motion === "reduce") {
         await page.waitForTimeout(300);
         assert.equal(await page.evaluate(() => window.__deck.state.deal), null, "dealt with reduced motion");
@@ -593,11 +631,16 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       }
       await page.waitForFunction(() => window.__deck.state.deal, null, { timeout: 2000 });
       const at = (t) => page.waitForFunction((t) => { const d = window.__deck; return d.state.deal && d.state.t - d.state.deal.t0 > t; }, t, { timeout: 8000, polling: "raf" });
-      // on its way out it leaves the frame
-      await at(0.5);
-      const fly = await view();
-      if (shots) await page.screenshot({ path: `${shots}/${name}-0.5.png` });
-      assert.ok(Math.abs(fly.cx) > 0.8 || Math.abs(fly.cy) > 0.8, `on its way the card is still in the middle: ${JSON.stringify(fly)}`);
+      // on its way out the camera follows it: it is well away from where
+      // it was thrown, and still in the frame
+      for (const t of [0.25, 0.5]) {
+        await at(t);
+        const fly = await view(), gone = await page.evaluate((p) => window.__deck.P[window.__deck.state.held].distanceTo(new window.__deck.P[0].constructor(...p)), heldAt0);
+        if (shots) await page.screenshot({ path: `${shots}/${name}-${t}.png` });
+        assert.ok(gone > 0.3, `at ${t}s the card hasn't gone far: ${gone}`);
+        assert.ok(Math.abs(fly.cx) < 0.85 && Math.abs(fly.cy) < 0.85, `at ${t}s the camera lost the card: ${JSON.stringify(fly)}`);
+        assert.ok(fly.cam.some((v, k) => Math.abs(v - before.cam[k]) > 0.1), `at ${t}s the camera hasn't moved after it: ${JSON.stringify(fly.cam)}`);
+      }
       await at(1.2);
       if (shots) await page.screenshot({ path: `${shots}/${name}-1.2.png` });
       await at(3);

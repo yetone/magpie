@@ -587,49 +587,86 @@ function start(cards, renderer, canvas, MC, bird) {
     out.sh = 1;
   }
 
-  // ---- dealt: a quick flick up throws the card in the hand away, and the
-  // camera goes after it for a close look. It spins off along the flick
-  // (0.6s), the camera swings round to it, narrowing (dolly in, 1.2s, the
+  // ---- dealt: a flick up throws the card in the hand away, and the
+  // camera goes after it for a close look. The throw is the flick's: the
+  // card leaves at the finger's speed, mostly away from the eye, lifts and
+  // falls under a light gravity, slows in the air, spins as fast as it was
+  // thrown and curls a little the way it spins, so a harder flick goes
+  // further, higher and longer. The camera follows it out, a moment behind,
+  // always looking at it. As it slows, its world slows to a stop (bullet
+  // time) while the camera swings round to its face, narrowing (1.2s, the
   // strong ease-in-out), and holds it face on, a light passing over its
-  // foil while it turns a little. A touch (or Space) ends it: the camera
-  // comes back and the card to the hand; Escape puts it back in the deck.
-  // Never with reduced motion.
-  const deal = { on: false, t0: 0, side: 1, s: 1, tall: false, fov0: 34, fov1: 30, dist: 1, P0: new THREE.Vector3(), Q0: new THREE.Quaternion(), D: new THREE.Vector3(), C: new THREE.Vector3(), K: new THREE.Vector3(), A: new THREE.Vector3(), B: new THREE.Vector3(), W: new THREE.Vector3(), Qs: new THREE.Quaternion(), at: new THREE.Vector3(), lx: 0.5 };
+  // foil. A touch (or Space) ends it: the camera comes back and the card to
+  // the hand; Escape puts it back in the deck. Never with reduced motion.
+  const deal = { on: false, t0: 0, side: 1, s: 1, tall: false, fov0: 34, fov1: 30, dist: 1, n: 0, X: null, Y: null, Z: null, R: null, spin: 1, lean: 0, reach: 0, OFF: new THREE.Vector3(), right: new THREE.Vector3(), P0: new THREE.Vector3(), Q0: new THREE.Quaternion(), A: new THREE.Vector3(), W: new THREE.Vector3(), Qs: new THREE.Quaternion(), at: new THREE.Vector3(), lx: 0.5 };
   const back = { t: -1, p: new THREE.Vector3(), at: new THREE.Vector3(), fov: 34 };
-  const FLY = 0.6, SW0 = 0.35, SW = 1.2, HOLD = 2.6;
-  const outC = (u) => 1 - (1 - u) ** 3, outQ = (u) => 1 - (1 - u) ** 5;
+  const SW0 = 0.45, SW = 1.2, HOLD = 2.6, END = SW0 + SW + HOLD, DT = 1 / 240;
+  // the air: gravity, linear and square drag, the spin's slowing and curl
+  const GRAV = 1.6, K1 = 0.9, K2 = 0.3, KW = 0.9, CURL = 0.025;
+  const outC = (u) => 1 - (1 - u) ** 3;
   const inOut = (u) => (u < 0.5 ? 8 * u ** 4 : 1 - (-2 * u + 2) ** 4 / 2); // ≈ cubic-bezier(.77,0,.175,1)
   const bez = (o, a, b, c, u) => o.copy(a).multiplyScalar((1 - u) ** 2).addScaledVector(b, 2 * u * (1 - u)).addScaledVector(c, u * u);
+  // how fast the card's world runs: real while it flies, slowing to a
+  // stop as the camera comes round
+  const rate = (t) => (t < SW0 ? 1 : t < SW0 + 0.8 ? mix(1, 0.06, inOut((t - SW0) / 0.8)) : 0.06 * (1 - outC(clamp((t - SW0 - 0.8) / 1.6, 0, 1))));
+  // where the card is at deal time t, from the flight worked out at the throw
+  function flight(t, o) {
+    const u = clamp(t, 0, END) / DT, k = Math.min(Math.floor(u), deal.n - 2), f = u - k;
+    return o.set(mix(deal.X[k], deal.X[k + 1], f), mix(deal.Y[k], deal.Y[k + 1], f), mix(deal.Z[k], deal.Z[k + 1], f));
+  }
+  const spun = (t) => { const u = clamp(t, 0, END) / DT, k = Math.min(Math.floor(u), deal.n - 2); return mix(deal.R[k], deal.R[k + 1], u - k) * deal.spin; };
+  // vx, vy: the finger's speed as it let go, px/ms, y down the screen
   function dealOut(vx, vy) {
     const i = state.held;
     if (i < 0 || still) return;
-    const fwd = tmpV.copy(cam.at).sub(camera.position).normalize();
+    const fwd = tmpV.copy(cam.at).sub(camera.position).normalize().clone();
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-    const len = Math.hypot(vx, vy) || 1, dir = right.clone().multiplyScalar(vx / len).addScaledVector(up, -vy / len);
     deal.on = true; deal.t0 = state.t; deal.side = vx >= 0 ? 1 : -1; deal.s = S[i];
-    deal.B.copy(camera.position); deal.A.copy(cam.at); deal.P0.copy(P[i]); deal.Q0.copy(Q[i]);
-    // out of the frame along the flick, a little further from the eye
-    deal.D.copy(P[i]).addScaledVector(dir, 2.4).addScaledVector(fwd, 0.7);
+    deal.A.copy(cam.at); deal.P0.copy(P[i]); deal.Q0.copy(Q[i]); deal.right.copy(right);
+    deal.OFF.copy(camera.position).sub(P[i]);
+    // the finger's speed on the screen, as the card's in the world: the
+    // world's width of a pixel where the card is held
+    const ppu = (canvas.clientHeight || innerHeight) / (2 * deal.OFF.length() * Math.tan((camera.fov * Math.PI) / 360));
+    let sx = (vx * 1000) / ppu, sy = (-vy * 1000) / ppu;
+    const sp0 = Math.hypot(sx, sy), cap = Math.min(1, 14 / (sp0 || 1));
+    sx *= cap; sy *= cap;
+    const sp = sp0 * cap;
+    // up the screen is away from the eye, with some lift
+    const v = new THREE.Vector3().addScaledVector(right, sx).addScaledVector(up, sy * 0.45).addScaledVector(fwd, Math.max(sy, 0) * 0.95);
+    const p = deal.P0.clone(), g = new THREE.Vector3(0, -GRAV, 0), wu = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), c = new THREE.Vector3();
+    let w = -deal.side * (7 + sp * 2.2), th = 0;
+    deal.n = Math.ceil(END / DT) + 2;
+    deal.X = new Float32Array(deal.n); deal.Y = new Float32Array(deal.n); deal.Z = new Float32Array(deal.n); deal.R = new Float32Array(deal.n);
+    for (let k = 0; k < deal.n; k++) {
+      deal.X[k] = p.x; deal.Y[k] = p.y; deal.Z[k] = p.z; deal.R[k] = th;
+      const h = rate(k * DT) * DT, s = v.length();
+      a.copy(g).addScaledVector(v, -(K1 + K2 * s)).add(c.crossVectors(wu, v).multiplyScalar(CURL * w));
+      v.addScaledVector(a, h); p.addScaledVector(v, h);
+      th += w * h; w *= Math.exp(-KW * h);
+    }
+    // whole turns, so it ends upright: the flight's own turn, rounded
+    const turns = Math.max(1, Math.round(Math.abs(th) / (2 * Math.PI)));
+    deal.spin = th ? (turns * 2 * Math.PI) / Math.abs(th) : 1;
+    deal.lean = Math.min(1, sp / 3);
+    const D = flight(END, new THREE.Vector3());
+    deal.reach = D.distanceTo(deal.P0);
     // the camera ends a three-quarter look at it, from its side and a little below
     deal.W.copy(fwd).addScaledVector(right, deal.side * 0.5).addScaledVector(up, 0.14).normalize();
     deal.fov0 = camera.fov; deal.fov1 = camera.fov * 0.78;
-    const th = Math.tan((deal.fov1 * Math.PI) / 360);
+    const tn = Math.tan((deal.fov1 * Math.PI) / 360);
     // on a tall screen it is shown on its side, as a phone turned to look
     // at it would: its long side along the screen's, so it can be larger
     deal.tall = camera.aspect < 1;
     const [sw, sh, fw, fh] = deal.tall ? [CH, CW, 0.84, 0.8] : [CW, CH, 0.8, 0.62];
-    deal.dist = Math.max((sw * deal.s) / (fw * 2 * th * camera.aspect), (sh * deal.s) / (fh * 2 * th));
-    deal.C.copy(deal.D).addScaledVector(deal.W, -deal.dist);
-    // it swings out on the far side first, so it comes round to the card
-    deal.K.copy(deal.B).add(deal.C).multiplyScalar(0.5).addScaledVector(right, -deal.side * 0.6).addScaledVector(fwd, -0.3);
+    deal.dist = Math.max((sw * deal.s) / (fw * 2 * tn * camera.aspect), (sh * deal.s) / (fh * 2 * tn));
     // face on and upright in the camera's last frame: it looks with the
     // world's up (camera.lookAt), so the card does too, not with the tilt
     // of the camera it was dealt from, which leaves it rolled in the shot
-    tmpM.lookAt(deal.C, deal.D, camera.up);
+    tmpM.lookAt(c.copy(D).addScaledVector(deal.W, -deal.dist), D, camera.up);
     deal.Qs.setFromRotationMatrix(tmpM);
     // on its side, its top to the left: a phone turned clockwise reads it
     if (deal.tall) deal.Qs.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));
-    state.deal = { t0: state.t };
+    state.deal = { t0: state.t, speed: sp, reach: deal.reach };
     document.documentElement.classList.add("dk-deal");
   }
   function dealEnd() {
@@ -640,10 +677,19 @@ function start(cards, renderer, canvas, MC, bird) {
     document.documentElement.classList.remove("dk-deal");
   }
   // where the camera is, at deal time t
+  const dc = { a: new THREE.Vector3(), b: new THREE.Vector3(), k: new THREE.Vector3(), p: new THREE.Vector3() };
   function dealCam(t) {
-    const e1 = outC(clamp(t / FLY, 0, 1)), e2 = inOut(clamp((t - SW0) / SW, 0, 1)), e3 = inOut(clamp((t - SW0 - SW) / HOLD, 0, 1));
-    bez(camera.position, deal.B, deal.K, deal.C, e2).addScaledVector(deal.W, deal.dist * 0.07 * e3);
-    deal.at.copy(deal.A).lerp(deal.D, 0.25 * e1).lerp(deal.D, e2);
+    const e2 = inOut(clamp((t - SW0) / SW, 0, 1)), e3 = inOut(clamp((t - SW0 - SW) / HOLD, 0, 1));
+    const card = flight(t, dc.p);
+    // after it, a moment behind and backing off a little as it goes
+    flight(t - 0.16, dc.a).addScaledVector(deal.OFF, 1 + 0.35 * outC(clamp(t / 0.5, 0, 1)));
+    // round to its face, closing in through the hold
+    dc.b.copy(card).addScaledVector(deal.W, -deal.dist * (1 - 0.07 * e3));
+    // it swings out on the far side first, so it comes round to the card
+    dc.k.copy(dc.a).add(dc.b).multiplyScalar(0.5).addScaledVector(deal.right, -deal.side * 0.5 * deal.dist);
+    bez(camera.position, dc.a, dc.k, dc.b, e2);
+    // eyes on the card from the first frame
+    deal.at.copy(deal.A).lerp(flight(t - 0.04 * (1 - e2), dc.k), outC(clamp(t / 0.18, 0, 1)));
     camera.lookAt(deal.at);
     const fov = mix(deal.fov0, deal.fov1, e2);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -652,14 +698,14 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   // where the card is, at deal time t
   function dealAt(t) {
-    const e1 = outC(clamp(t / FLY, 0, 1)), e2 = inOut(clamp((t - SW0) / SW, 0, 1)), e3 = inOut(clamp((t - SW0 - SW) / HOLD, 0, 1));
-    out.p.copy(deal.P0).lerp(deal.D, e1);
-    // a dealt card spins flat, two turns, slowing into the camera's look
-    const spin = deal.side * -4 * Math.PI * outQ(clamp(t / (SW0 + SW), 0, 1));
-    const tilt = 0.55 * Math.sin(Math.PI * clamp(t / (SW0 + SW), 0, 1));
-    const yaw = deal.side * mix(-0.24, 0.08, e3);
+    const e1 = outC(clamp(t / 0.2, 0, 1)), e2 = inOut(clamp((t - SW0) / SW, 0, 1)), e3 = inOut(clamp((t - SW0 - SW) / HOLD, 0, 1));
+    flight(t, out.p);
+    // it leans back into its flight, flatter the harder it was thrown,
+    // and spins as the air lets it
+    const tilt = 0.8 * deal.lean * e1 * (1 - e2);
+    const yaw = deal.side * mix(-0.24, 0.08, e3) * e2;
     out.q.copy(deal.Q0).slerp(deal.Qs, e2)
-      .multiply(tmpQ.setFromEuler(tmpE.set(tilt, yaw, spin)));
+      .multiply(tmpQ.setFromEuler(tmpE.set(tilt, yaw, spun(t))));
     out.s = deal.s; out.sh = 1;
   }
 
@@ -718,7 +764,7 @@ function start(cards, renderer, canvas, MC, bird) {
     // a touch while it is dealt brings it back, and is nothing else
     const quiet = deal.on;
     dealEnd();
-    drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), t0: performance.now(), moved: false, vx: 0, vy: 0, quiet };
+    drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), moved: false, vx: 0, vy: 0, quiet, hist: [[e.clientX, e.clientY, e.timeStamp]] };
     canvas.classList.add("dk-drag");
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -728,6 +774,10 @@ function start(cards, renderer, canvas, MC, bird) {
       if (e.pointerType === "mouse") { const i = state.held < 0 ? pick(e) : -1; state.hover = i; canvas.style.cursor = i >= 0 ? "pointer" : ""; }
       return;
     }
+    // where the finger has been, the last moment of it: every point the
+    // browser saw, for its speed as it lets go
+    for (const c of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e])) drag.hist.push([c.clientX, c.clientY, c.timeStamp]);
+    while (drag.hist.length > 2 && drag.hist[1][2] < e.timeStamp - 150) drag.hist.shift();
     const now = performance.now(), dt = Math.max(1, now - drag.t), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     drag.vx = mix(drag.vx, dx / dt, 0.4); drag.vy = mix(drag.vy, dy / dt, 0.4);
     drag.x = e.clientX; drag.y = e.clientY; drag.t = now;
@@ -743,6 +793,21 @@ function start(cards, renderer, canvas, MC, bird) {
       state.ft = clamp(state.ft + along * perOf() * (state.mode === "book" ? 0.55 : 1), 0, N - 1);
     }
   });
+  // the finger's speed as it let go: over its last 80ms of moving, as long
+  // as it was still moving when it lifted (a move within 50ms of the
+  // lift; the lift's own point often comes a frame or two after the last
+  // move, from the same place, and isn't a stop)
+  function flick(d, e) {
+    const h = d.hist.slice(), lift = [e.clientX, e.clientY, e.timeStamp], last = h[h.length - 1];
+    if (lift[0] !== last[0] || lift[1] !== last[1]) h.push(lift);
+    const end = h[h.length - 1];
+    if (h.length < 2 || lift[2] - end[2] > 50 || (end === lift && lift[2] - last[2] > 50)) return { vx: 0, vy: 0, up: 0, dy: 0 };
+    let k = h.length - 1;
+    while (k > 0 && h[k - 1][2] >= end[2] - 80) k--;
+    if (k === h.length - 1) k--;
+    const a = h[k], dt = Math.max(16, end[2] - a[2]), vx = (end[0] - a[0]) / dt, vy = (end[1] - a[1]) / dt;
+    return { vx, vy, up: -vy, dy: a[1] - end[1] };
+  }
   function up(e) {
     if (!drag) return;
     canvas.classList.remove("dk-drag");
@@ -761,9 +826,12 @@ function start(cards, renderer, canvas, MC, bird) {
       return;
     }
     if (state.held >= 0) {
-      // a quick short flick up and away deals it; anything else spins it on
-      const fast = Math.hypot(d.vx, d.vy) > 1.3, short = performance.now() - d.t0 < 320, away = -d.vy > Math.abs(d.vx) * 0.6;
-      if (!still && e.type === "pointerup" && fast && short && away && d.y0 - d.y > 40) dealOut(d.vx, d.vy);
+      // a flick up deals it, however long the finger was down before: its
+      // speed over the last 80ms as it lets go, up the screen give or take
+      // 65°. A finger that stopped before it lifted has no speed left and
+      // only turns it; anything else spins it on
+      const f = flick(d, e);
+      if (!still && e.type === "pointerup" && f.up > 0.45 && Math.hypot(f.vx, f.vy) > 0.55 && f.up > Math.abs(f.vx) * 0.47 && f.dy > 20) dealOut(f.vx, f.vy);
       else hand.w.set(d.vx, d.vy);
       return;
     }
