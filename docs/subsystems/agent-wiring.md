@@ -8,6 +8,12 @@ supported agent: where its config lives, which fields matter and which
 values to offer. It also records what magpie set, so a later change made by
 something else shows up as drift.
 
+`magpie <agent>` shows the current settings. `magpie <agent> disconnect` puts
+a connected agent back on its previous settings and leaves an already
+disconnected agent alone. The older `magpie <agent> default` still disconnects
+a connected agent and resets its primary field when it is already disconnected.
+For agents added through an import link, remove magpie inside the agent itself.
+
 `SyncCatalog` also updates existing managed model catalogs in secondary
 local Codex homes ([`codex_other_homes.go`](../../internal/agent/codex_other_homes.go)).
 Its catalog-only discovery, `appdir.CodexCatalogHomesIn`, includes

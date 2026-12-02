@@ -282,6 +282,54 @@ func TestClaudeUltracodeNamedAsAValue(t *testing.T) {
 	}
 }
 
+// magpie <agent> disconnect (#8553) takes magpie out as default does on
+// a connected agent, says so and writes nothing on one already
+// disconnected, where default would reset its model, and hands an agent
+// added through an import link back to it; it is never a model's name,
+// where magpie codex disconnect set model = "disconnect".
+func TestAgentDisconnect(t *testing.T) {
+	path := codexOnAdvanced(t)
+	// cindy is added through its own link: nothing is opened for it
+	oldOpen, oldLink := openInBrowser, appLink
+	t.Cleanup(func() { openInBrowser, appLink = oldOpen, oldLink })
+	openInBrowser = func(u string) { t.Errorf("opened %s", u) }
+	appLink = func(u string, _ func(string) error) error { t.Errorf("handed %s to its app", u); return nil }
+	// a Codex disconnected has its MCP servers synced, in the background
+	// (library's agent.Rewired): counted here, so nothing writes into
+	// the home after the test looked
+	var rewired []string
+	oldRewired := agent.Rewired
+	t.Cleanup(func() { agent.Rewired = oldRewired })
+	agent.Rewired = func(id string) { rewired = append(rewired, id) }
+	before := homeFiles(t)
+	out, err := printed(t, func() error { return run([]string{"codex"}) })
+	if err != nil || !strings.Contains(out, "group/advanced") || filesChanged(before, homeFiles(t)) != "" {
+		t.Fatalf("show connected Codex: %v\n%s", err, out)
+	}
+	out, err = printed(t, func() error { return run([]string{"codex", "disconnect"}) })
+	b, readErr := os.ReadFile(path)
+	if err != nil || readErr != nil || !strings.Contains(out, "disconnected from magpie") || !strings.Contains(string(b), `model = "gpt-5.5"`) {
+		t.Fatalf("disconnect: %v, read: %v\n%s\n%s", err, readErr, out, b)
+	}
+	if !slices.Equal(rewired, []string{"codex"}) {
+		t.Fatalf("disconnect told %q it was rewired, want codex", rewired)
+	}
+	before = homeFiles(t)
+	out, err = printed(t, func() error { return run([]string{"codex", "DISCONNECT"}) })
+	if err != nil || !strings.Contains(out, "already") || filesChanged(before, homeFiles(t)) != "" {
+		t.Fatalf("disconnect again: %v\n%s", err, out)
+	}
+	if err := run([]string{"cindy", "disconnect"}); err == nil || !strings.Contains(err.Error(), "remove magpie in") {
+		t.Fatalf("disconnect an import-only agent: %v", err)
+	}
+	for _, args := range [][]string{{"--help"}, {"codex", "--help"}} {
+		out, err = printed(t, func() error { return run(args) })
+		if err != nil || !strings.Contains(out, "disconnect") || !strings.Contains(out, "default") {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+}
+
 // magpie codex DEFAULT wrote model = "DEFAULT" into Codex's config, magpie
 // taken out with it, and magpie codex effort Default wrote
 // model_reasoning_effort = "Default". default is magpie's word in any

@@ -76,16 +76,20 @@ func TestPluginOffAndRemovePutTheAgentBack(t *testing.T) {
 // With the plugin deleted on disk, `magpie kilo default` puts kilo.jsonc
 // back from what magpie stashed, where it said "unknown agent".
 func TestGoneAgentDefault(t *testing.T) {
-	path, dir := goneAgentHome(t)
-	os.RemoveAll(dir)
-	os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), []byte(`{"plugins":[]}`), 0o644)
-	agentplug.Reload()
-	if err := run([]string{"kilo", "default"}); err != nil {
-		t.Fatal(err)
-	}
-	fileIs(t, path, goneAgentMine)
-	// nothing left to put back: it is an unknown agent again
-	if err := run([]string{"kilo", "default"}); err == nil {
-		t.Fatal("kilo is known with nothing of it left")
+	for _, verb := range []string{"default", "disconnect"} {
+		t.Run(verb, func(t *testing.T) {
+			path, dir := goneAgentHome(t)
+			os.RemoveAll(dir)
+			os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), []byte(`{"plugins":[]}`), 0o644)
+			agentplug.Reload()
+			if err := run([]string{"kilo", verb}); err != nil {
+				t.Fatal(err)
+			}
+			fileIs(t, path, goneAgentMine)
+			// nothing left to put back: it is an unknown agent again
+			if err := run([]string{"kilo", verb}); err == nil {
+				t.Fatal("kilo is known with nothing of it left")
+			}
+		})
 	}
 }

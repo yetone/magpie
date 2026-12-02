@@ -65,11 +65,12 @@ const usage = `magpie — one place to pick every agent's model
                                   --gateway: gateway mode, no Agents, Sessions or Library (on by itself with no agents here; Settings › General turns it off)
                                   --tls-cert/--tls-key: the page and the gateway over https:// to other computers
   magpie ls                       list detected agents and their settings
-  magpie <agent>                  show one agent
+  magpie <agent>                  show its current settings
   magpie <agent> <model>          set an agent's model   e.g. magpie claude deepseek/deepseek-chat
   magpie <agent> <field>          show one field   e.g. magpie codex effort
   magpie <agent> <field> <value>  set another field   e.g. magpie codex effort high
-  magpie <agent> default          take magpie out: the agent back on what it had before
+  magpie <agent> disconnect       take magpie out and restore the agent's previous settings
+  magpie <agent> default          disconnect if connected, otherwise reset its model
   magpie <agent> <field> default  that field back to the agent's own default
   magpie <command> --help         what a command or an agent takes; -h or --help anywhere does nothing else
 
@@ -786,7 +787,8 @@ func run(args []string) error {
 
 	// the agent of a plugin that is gone (deleted on disk) is no agent
 	// here, but what magpie stashed of its file puts it back (#3810)
-	if len(args) == 2 && strings.EqualFold(args[1], "default") {
+	explicitDisconnect := len(args) == 2 && strings.EqualFold(args[1], "disconnect")
+	if explicitDisconnect || (len(args) == 2 && strings.EqualFold(args[1], "default")) {
 		if g, ok, err := agent.RestoreGone(args[0]); ok {
 			return goneDefault(args[0], g, err)
 		}
@@ -799,6 +801,16 @@ func run(args []string) error {
 	// (`magpie snow --verbose` would take magpie out of Snow, #1457)
 	if f := flagArg(args[1:]); f != "" {
 		return fmt.Errorf("unknown flag %s: nothing was changed\n\n%s", f, strings.TrimRight(agentHelp(a), "\n"))
+	}
+	if explicitDisconnect {
+		if len(a.Fields) == 0 && a.Import != nil {
+			return fmt.Errorf("remove magpie in %s", a.Name)
+		}
+		if !a.Wired() {
+			fmt.Printf("%s is already disconnected from magpie\n", a.Name)
+			return nil
+		}
+		return disconnect(a)
 	}
 	if len(a.Fields) == 0 && a.Import != nil {
 		// `magpie cindy`: it takes magpie through its own link, confirmed there

@@ -148,14 +148,15 @@ func agentHelp(a *agent.Agent) string {
 	var b strings.Builder
 	id := a.ID
 	fmt.Fprintf(&b, "%s\n\n", a.Name)
-	fmt.Fprintf(&b, "  magpie %s                  show it\n", id)
+	fmt.Fprintf(&b, "  magpie %s                  show its current settings\n", id)
 	if len(a.Fields) == 0 {
 		return b.String()
 	}
 	fmt.Fprintf(&b, "  magpie %s <model>          set its model   (magpie models %s lists them)\n", id, id)
 	fmt.Fprintf(&b, "  magpie %s <field>          show one field\n", id)
 	fmt.Fprintf(&b, "  magpie %s <field> <value>  set another field\n", id)
-	fmt.Fprintf(&b, "  magpie %s default          take magpie out: back on what it had before\n", id)
+	fmt.Fprintf(&b, "  magpie %s disconnect       take magpie out and restore its previous settings\n", id)
+	fmt.Fprintf(&b, "  magpie %s default          disconnect if connected, otherwise reset its model\n", id)
 	fmt.Fprintf(&b, "  magpie %s <field> default  that field back to its own default\n", id)
 	if a.Start != nil {
 		bin := a.Start().Bin
