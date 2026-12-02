@@ -85,6 +85,9 @@ func UltraOn(p Provider, model string, ultra map[string]bool) bool {
 		// whose list could say so (OoopsHh on X)
 		return HostOf(p.Responses) == "api.openai.com" && CanFast(p, model) && OpenAIUltra(model)
 	}
+	if p.Account.Agent == ChatGPTAPIID {
+		return CanFast(p, model) && slices.Contains(siwcTiers(model), "ultrafast")
+	}
 	return p.Account.Agent == "codex" && CanFast(p, model) && ultra[model]
 }
 

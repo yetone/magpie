@@ -30,6 +30,7 @@ type fakeOpenAI struct {
 	refuse   string // a refresh refused with this OAuth code
 	modelsOf string // the token /models was asked with
 	sub      string // who the ID token names, "user-1" when ""
+	list     string // /v1/models' answer, the usual one when ""
 	n        int
 }
 
@@ -75,7 +76,12 @@ func newFakeOpenAI(t *testing.T) *fakeOpenAI {
 		if r.URL.Path == "/v1/models" {
 			f.mu.Lock()
 			f.modelsOf = r.Header.Get("Authorization")
+			list := f.list
 			f.mu.Unlock()
+			if list != "" {
+				io.WriteString(w, list)
+				return
+			}
 			io.WriteString(w, `{"models":[
 				{"slug":"gpt-5.5","display_name":"GPT-5.5","visibility":"list","context_window":272000,"input_modalities":["text","image"],"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},
 				{"slug":"gpt-hidden","display_name":"Hidden","visibility":"hide"},
