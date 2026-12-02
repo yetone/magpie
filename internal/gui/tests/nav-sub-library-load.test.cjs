@@ -70,7 +70,7 @@ const still = (page) => page.waitForFunction(() => {
   const b = document.querySelector("#nav .nav-sub:not(.leaving)");
   return b && !document.querySelector("#nav .nav-sub.leaving") && [b, ...b.querySelectorAll("*")].every((e) => e.getAnimations().every((a) => a.playState !== "running"));
 });
-const unrolling = (page) => page.waitForFunction(() => document.querySelector("#nav .nav-sub:not(.leaving)")?.getAnimations().some((a) => a.playState === "running"));
+const unrolling = (page) => page.waitForFunction(() => document.querySelector('#nav .nav-sub[data-view="library"]:not(.leaving)')?.getAnimations().some((a) => a.playState === "running"));
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(`${engine}: the Library's list in the sidebar has no empty room as the library loads`, async (t) => {
@@ -96,9 +96,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(await page.evaluate(() => document.body.classList.contains("side-nav")), "a sidebar");
 
       // the first visit: the library comes while its list unrolls
-      await page.locator('#nav button[data-view="library"]').click();
-      await unrolling(page);
-      gate.open();
+      // Start watching before the click: the unroll can finish before the
+      // driver returns from it. Release the read as soon as the list moves.
+      await Promise.all([
+        unrolling(page).then(() => gate.open()),
+        page.locator('#nav button[data-view="library"]').click(),
+      ]);
       await page.locator("#view-library .lib-row").first().waitFor();
       await page.waitForFunction((n) => document.querySelectorAll("#nav .nav-sub:not(.leaving) .nav-s").length === n, four.length);
       await still(page);

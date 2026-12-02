@@ -570,6 +570,8 @@ body.side-nav #nav button.has-dot.can-fold::after { right: 28px; }
 /* the open page's tabs, under it on a thin line */
 .nav-sub { position: relative; display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 16px; padding-left: 8px; }
 .nav-sub.moving { overflow: hidden; }
+/* The library can replace its tabs before the opening animation is refitted. */
+.nav-sub.moving:not(.leaving) { max-height: max-content; }
 /* a section's name over its rows, as a Mac source list's */
 .nav-sl { position: relative; z-index: 1; padding: 8px 10px 2px; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
 .nav-sl:first-of-type { padding-top: 2px; }
