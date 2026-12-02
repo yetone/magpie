@@ -189,6 +189,27 @@
     </div>
     <p>モデルが <em>「.env の OPENAI_API_KEY を {{API_KEY_srhjgvja}} にしました」</em> と答えると、エージェントにはストリームのテキストでもツール呼び出しの引数でも本物のキーが届き、書き込むファイルにも本物のキーが入ります。モデルが少し書き換えたプレースホルダー（波括弧の中の空白、大文字・小文字の違い）も元に戻ります。</p>
 
+    <h2 id="agent"><a class="anchor" href="#agent">エージェントはプレースホルダーをどう読むか</a></h2>
+    <p>プレースホルダーは参照ではなく、どこかで解決されるものでもありません。値は magpie のメモリにあり、応答の中で元に戻ります。モデルはそれを知りません。もとはトークンがあったツール結果の中で <code>{{SECRET_…}}</code> を読んだエージェントは、それを自分のツールの変数だと思い、中身を探しに行くことがあります。キーチェーン、データベース、環境変数などです。2026-10-26 には DeepSeek のモデルで動くエージェントが実際にそうしました。設定ファイルのトークンをプレースホルダーとして読み、「参照として保存されている」と言って、26 ターンの大半を保存先探しに使い、手元にあるトークンを使いませんでした。</p>
+    <p>そうさせない方法は二つあります。</p>
+    <ul>
+      <li><b>エージェントの指示に書く。</b><code>AGENTS.md</code>、<code>CLAUDE.md</code> またはエージェントのシステムプロンプトに一段落あれば毎ターン読まれ、マスクされた値は謎ではなく「そのまま貼り戻すもの」として読まれます。</li>
+    </ul>
+    <div class="code">
+      <span class="lang">AGENTS.md</span>
+      <pre>Text shaped like {{SECRET_xxxxxxxx}} or {{API_KEY_xxxxxxxx}} is masked by the local proxy.
+Copy it whole into a command or a file: the real value is put back before the command runs
+or the file is written. It is not a reference to a store — don’t look for one, and don’t
+shorten, join or re-case it.
+
+You can’t read a masked value: comparing two, taking its first characters, checking its
+length or decoding it fails. If a task needs that, ask for the value to be unmasked.</pre>
+    </div>
+    <ul>
+      <li><b>タスクが読む値はマスクしない。</b>エージェントが比べる、デコードする、見分ける必要のある値は <span class="ui">マスクしない</span> へ。受け渡すだけの値はマスクしたままで構いません。</li>
+    </ul>
+    <p><span class="ui">キーの形式を保つ</span> は別の方法です。magpie が知っている接頭辞のキー（<code>sk-…</code>、<code>ghp_…</code>）を同じ形式の作り物のキーとして送るので、テキストにプレースホルダーは現れません。</p>
+
     <h2 id="check"><a class="anchor" href="#check">効いているか確かめる</a></h2>
     <ul>
       <li><b>事前に：</b><span class="ui">設定</span> → <span class="ui">プライバシー</span> の <span class="ui">試す</span> が、ベンダーが受け取るテキストと各値の種類を表示します。</li>
@@ -214,7 +235,7 @@
       <li><b>動かなければ送りません。</b>マスクがオンなのに動かないとき（<span class="ui">プライバシーマスキング</span> プラグインを手で止めた、自分でオンにしたローカルモデルが応答しない）、リクエストは何も送らなかったことを示す 503 になります。マスクなしで送ることはありません。既定でオンのモデルが応答しないときは、ルールだけでマスクします。</li>
       <li><b>プロバイダごとに外せます。</b>プロバイダの <span class="ui">リクエストをマスクしない</span> をオンにすると、そのリクエストはそのまま送られます。このコンピュータやローカルネットワーク上のモデル（Ollama、LM Studio）のほか、選べばほかのどのプロバイダでも、サブスクリプションやプラグインのプロバイダでもかまいません。ローカルでないものでオンにすると、エディタはそのベンダーにマスクせずに届くと注意します。まだマスクするプロバイダへフォールバックしうるリクエストはマスクされます。CLI では <code>magpie provider set ollama unmasked=yes</code>。</li>
       <li><b>マスクされるリクエストをそちらへ送ることもできます。</b><span class="ui">設定 › プライバシー</span> の <span class="ui">マスクせずに送る先</span> でそのようなモデルを選ぶと、マスクの対象を含むエージェントのリクエストはそのままそのモデルへ送られ、本当の名前のまま答えられます。マスクするものがないリクエストはこれまでどおりの送り先へ。そのモデルが失敗したらリクエストも失敗し、マスクしてベンダーへ送り直すことはありません。初期設定はオフです。</li>
-      <li><b>モデルにはプレースホルダーしか見えません。</b>マスクされた値を読んだり推論したりはできず、受け渡すだけです。モデルが読む必要のある値は <span class="ui">マスクしない</span> へ。</li>
+      <li><b>モデルにはプレースホルダーしか見えません。</b>マスクされた値を読んだり推論したりはできず、受け渡すだけです。モデルが読む必要のある値は <span class="ui">マスクしない</span> へ。エージェントにはプレースホルダーが何かを伝えます（<a href="#agent">上記</a>）。</li>
       <li><b>ルールは形で見つけます。</b>他の国の形式の電話番号や自由文中の名前には、<span class="ui">ローカルモデルで検出</span>、または自分の <span class="ui">マスクする語</span> と <span class="ui">マスクルール</span> が必要です。まず自分のテキストを <span class="ui">試す</span> で確かめてください。</li>
     </ul>
     <p>magpie が自分で送るものは <a href="/docs/ja/privacy">プライバシー</a> を参照してください。コードは <a href="https://github.com/yetone/magpie/tree/main/internal/redact">internal/redact</a> と <a href="https://github.com/yetone/magpie/blob/main/internal/masking/masking.go">internal/masking</a> です。</p>

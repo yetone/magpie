@@ -189,6 +189,27 @@
     </div>
     <p>模型回复 <em>“我已在 .env 里把 OPENAI_API_KEY 设为 {{API_KEY_srhjgvja}}”</em> 时，Agent 读到的是真实的 key，流式文本和工具调用参数里都一样，所以它写进文件的也是真 key。模型把占位符稍微改了样子（花括号里加了空格、大小写变了）也照样能换回来。</p>
 
+    <h2 id="agent"><a class="anchor" href="#agent">Agent 怎么看占位符</a></h2>
+    <p>占位符不是引用，没有什么地方去解析它：真实的值留在 magpie 的内存里，在回复里换回来。模型并不知道这一点。Agent 在工具结果里原本是 token 的地方读到 <code>{{SECRET_…}}</code>，可能把它当成自己工具链里的变量，转而去找填它的地方：钥匙串、数据库、环境变量。2026-10-26 就有一个用 DeepSeek 模型的 Agent 这样做了：它从配置文件里读到占位符形式的 token，说它们「以引用方式存放」，26 轮里大半都在找这个存储，而没有直接用手上已有的 token。</p>
+    <p>有两种办法让它不走这条路：</p>
+    <ul>
+      <li><b>写进 Agent 的指令。</b>在 <code>AGENTS.md</code>、<code>CLAUDE.md</code> 或 Agent 的系统提示词里加一段，每轮都会读到，被遮掉的值就读作「原样贴回去」，而不是一道谜题：</li>
+    </ul>
+    <div class="code">
+      <span class="lang">AGENTS.md</span>
+      <pre>Text shaped like {{SECRET_xxxxxxxx}} or {{API_KEY_xxxxxxxx}} is masked by the local proxy.
+Copy it whole into a command or a file: the real value is put back before the command runs
+or the file is written. It is not a reference to a store — don’t look for one, and don’t
+shorten, join or re-case it.
+
+You can’t read a masked value: comparing two, taking its first characters, checking its
+length or decoding it fails. If a task needs that, ask for the value to be unmasked.</pre>
+    </div>
+    <ul>
+      <li><b>任务要读的值不要遮。</b>Agent 必须比较、解码或区分的值，放进 <span class="ui">从不脱敏</span>。只需要原样传递的值才可以继续遮掉。</li>
+    </ul>
+    <p><span class="ui">保留密钥格式</span> 是另一条路：magpie 认得前缀的密钥（<code>sk-…</code>、<code>ghp_…</code>）会以同样格式的假密钥发出，文本里根本没有占位符。</p>
+
     <h2 id="check"><a class="anchor" href="#check">怎么确认生效</a></h2>
     <ul>
       <li><b>事前：</b><span class="ui">设置</span> → <span class="ui">隐私</span> 里的 <span class="ui">试一试</span> 会显示厂商收到的文本，以及每个值的类型。</li>
@@ -214,7 +235,7 @@
       <li><b>失败即不发送。</b>脱敏已打开却运行不了（手动关掉了 <span class="ui">隐私遮盖</span> 插件，或你打开的本地模型没响应），请求返回 503，说明什么都没发出，绝不会退回成不脱敏直接发送。默认打开的模型没响应时，只用规则脱敏。</li>
       <li><b>供应商可以跳过。</b>打开供应商的 <span class="ui">请求不脱敏</span>，它的请求就原样发出：本机或局域网的模型（Ollama、LM Studio），以及你选择的任何其他供应商，订阅和插件提供的供应商也可以。对不在本地的供应商打开时，编辑器会提示请求会不脱敏地发给它的服务商。可能回退到仍在脱敏的供应商的请求照样脱敏。命令行是 <code>magpie provider set ollama unmasked=yes</code>。</li>
       <li><b>也可以把会被脱敏的请求改发给它。</b>在 <span class="ui">设置 › 隐私</span> 的 <span class="ui">命中脱敏时改用</span> 里选一个这样的模型。智能体的请求一旦命中脱敏规则，就原样发给它，它能按真实名称回答；没有要脱敏内容的请求照常发往原来的模型。这个模型失败时请求直接失败，绝不会脱敏后改发给云端厂商。默认关闭。</li>
-      <li><b>模型只看到占位符。</b>它无法读懂或推理被遮掉的值，只能原样传递。需要模型读的值放进 <span class="ui">从不脱敏</span>。</li>
+      <li><b>模型只看到占位符。</b>它无法读懂或推理被遮掉的值，只能原样传递。需要模型读的值放进 <span class="ui">从不脱敏</span>，并告诉 Agent 占位符是什么（见<a href="#agent">上文</a>）。</li>
       <li><b>规则按格式匹配。</b>其他国家格式的电话号码、自由文本里的人名，需要 <span class="ui">用本地模型查找</span>，或者自己的 <span class="ui">脱敏词</span> 和 <span class="ui">自定义脱敏规则</span>。先用 <span class="ui">试一试</span> 测一下你自己的文本。</li>
     </ul>
     <p>magpie 自己会发出什么，见 <a href="/docs/zh/privacy">隐私</a>。代码在 <a href="https://github.com/yetone/magpie/tree/main/internal/redact">internal/redact</a> 和 <a href="https://github.com/yetone/magpie/blob/main/internal/masking/masking.go">internal/masking</a>。</p>
