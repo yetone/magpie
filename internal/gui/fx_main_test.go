@@ -26,6 +26,10 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(webMemoryChild())
 	}
+	// started by TestStateWriteGrowsNoBufferItsSize before TestMain's setup
+	if os.Getenv(stateWriteAllocEnv) != "" {
+		os.Exit(stateWriteAllocChild())
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err == nil {
 		addr := l.Addr().String()
