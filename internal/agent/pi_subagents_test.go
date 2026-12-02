@@ -150,6 +150,79 @@ func TestPiSubagentKeepsTheUsersOwn(t *testing.T) {
 	}
 }
 
+// Once the user moves the subagents from magpie to a model of their own,
+// Disconnect leaves that pick and its subagents object, whether magpie made
+// it or the user already had an empty or own-model object (#8551).
+func TestPiSubagentOwnPickAfterMagpieSurvivesDisconnect(t *testing.T) {
+	const own = "anthropic/claude-sonnet-4-5"
+	for name, before := range map[string]string{
+		"no object":            `{"packages":["npm:pi-subagents"]}`,
+		"the user's empty":     `{"packages":["npm:pi-subagents"],"subagents":{}}`,
+		"the user's own model": `{"packages":["npm:pi-subagents"],"subagents":{"defaultModel":"anthropic/claude-haiku-4-5"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, dir := piSubagentsHome(t, before)
+			settings := filepath.Join(dir, "settings.json")
+			a := pi(home)
+			if err := a.Apply("model", "magpie/p/m"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Apply("subagent", "magpie/p/small"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Apply("subagent", own); err != nil {
+				t.Fatal(err)
+			}
+			if err := pi(home).Disconnect(); err != nil {
+				t.Fatal(err)
+			}
+			if v, _ := edit.GetJSON(settings, "subagents.defaultModel"); v != own {
+				t.Fatalf("Disconnect took the user's own pick: %s", readFile(settings))
+			}
+		})
+	}
+}
+
+// The subagents object magpie made stays magpie's after the user picks a
+// model of their own in it: reset to the main model's, it goes with the
+// key (#8551).
+func TestPiSubagentResetAfterTheUsersOwnLeavesNoObject(t *testing.T) {
+	home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
+	settings := filepath.Join(dir, "settings.json")
+	a := pi(home)
+	for _, v := range []string{"magpie/p/small", "anthropic/claude-sonnet-4-5", ""} {
+		if err := a.Apply("subagent", v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if raw, ok := edit.GetJSONRaw(settings, "subagents"); ok {
+		t.Fatalf("magpie's subagents object left as %s: %s", raw, readFile(settings))
+	}
+}
+
+// A magpie model whose provider is gone since is still magpie's, not the
+// user's own: Disconnect takes it out with the provider it named.
+func TestPiSubagentGoneMagpieModelIsNotTheUsers(t *testing.T) {
+	home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
+	settings := filepath.Join(dir, "settings.json")
+	a := pi(home)
+	if err := a.Apply("model", "magpie/p/m"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply("subagent", "magpie/p/small"); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Delete("p"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pi(home).Disconnect(); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := edit.GetJSON(settings, "subagents.defaultModel"); ok {
+		t.Fatalf("Disconnect left magpie's model %q: %s", v, readFile(settings))
+	}
+}
+
 // The subagents on magpie keep its provider while the main model leaves
 // it; Disconnect leaves the files as they were before magpie.
 func TestPiSubagentHoldsTheProvider(t *testing.T) {
