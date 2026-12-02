@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tidwall/gjson"
+
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -50,8 +52,52 @@ func codexSign(token func(context.Context) (tok, accountID string, err error)) f
 		}
 		req.Header.Set("Accept", "text/event-stream")
 		sessionHeaders(req.Header, body)
+		if strings.HasSuffix(req.URL.Path, "/responses") {
+			CodexRoutingHint(req.Header, body)
+		}
 		return nil
 	}
+}
+
+// CodexRoutingHintHeader is the header Codex names a turn's model and
+// service tier in for the ChatGPT backend.
+const CodexRoutingHintHeader = "X-Codex-Routing-Hint"
+
+// CodexRoutingHint says in h the model and service tier body goes out at,
+// as Codex 0.17x says them on each turn to the ChatGPT backend (codex-rs
+// core/src/client.rs build_routing_hint_header, over HTTP and in the
+// WebSocket's handshake): "model=<model>;tier=<service_tier>", or
+// "model=<model>" with no tier. Codex sends none with the guardian's
+// reviews (x-codex-guardian: reviewer), nor with a request through a
+// provider of its own (model_provider = "magpie"), which is how a Codex
+// not signed in to ChatGPT reaches magpie's accounts.
+//
+// It is said from the body that goes, not taken from Codex's: magpie
+// changes the tier on the way (the Codex service tier setting, Ultrafast
+// sent as priority to an account whose plan lacks it, a model without it,
+// the Ultra pick) and the model too (a fallback, a group), and a hint
+// naming the tier or model the body doesn't ask is not what Codex ever
+// sends (PaulT on Discord: gpt-6.2-astra at Ultrafast on two Pro accounts
+// kept answering 529 server_is_overloaded).
+func CodexRoutingHint(h http.Header, body []byte) {
+	h.Del(CodexRoutingHintHeader)
+	if h.Get("X-Codex-Guardian") == "reviewer" {
+		return
+	}
+	model := gjson.GetBytes(body, "model")
+	if model.Type != gjson.String || model.Str == "" {
+		return
+	}
+	v := "model=" + model.Str
+	if tier := gjson.GetBytes(body, "service_tier"); tier.Type == gjson.String && tier.Str != "" {
+		v += ";tier=" + tier.Str
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] > 0x7e {
+			return
+		}
+	}
+	h.Set(CodexRoutingHintHeader, v)
 }
 
 // codexClientHeaders are what every request Codex CLI makes carries,

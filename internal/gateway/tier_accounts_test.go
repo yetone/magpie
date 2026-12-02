@@ -22,6 +22,22 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
+// tierHints is each request tierAccounts' backend was asked, as
+// "account:tier hint" with the x-codex-routing-hint it carried.
+var tierHints struct {
+	sync.Mutex
+	got []string
+}
+
+// takeTierHints is tierHints' requests since it was last taken.
+func takeTierHints() []string {
+	tierHints.Lock()
+	defer tierHints.Unlock()
+	out := tierHints.got
+	tierHints.got = nil
+	return out
+}
+
 // tierAccounts signs Codex in to a Plus ChatGPT account, first, with a Pro
 // one saved beside it, against a fake ChatGPT backend whose model lists
 // offer gpt-6-luna's Ultrafast only to the Pro account. It returns the
@@ -78,6 +94,9 @@ func tierAccounts(t *testing.T, proOut, echo *bool, said ...func(asked string) (
 		mu.Lock()
 		tried = append(tried, acct+":"+q.Tier)
 		mu.Unlock()
+		tierHints.Lock()
+		tierHints.got = append(tierHints.got, acct+":"+q.Tier+" "+r.Header.Get(provider.CodexRoutingHintHeader))
+		tierHints.Unlock()
 		if acct == "acct-pro" && proOut != nil && *proOut {
 			w.WriteHeader(429)
 			io.WriteString(w, `{"error":{"message":"You've hit your usage limit"}}`)
