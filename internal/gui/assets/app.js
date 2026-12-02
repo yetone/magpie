@@ -13743,21 +13743,23 @@ function renderAccounts(a, p) {
     row.dataset.accountId = l.user;
     const dot = el("button", "dot tick");
     if (on) dot.append(svg(CHECK, 10, 2.2));
+    // off: for how long, from the app menu (offfor.js)
+    const offFor = (e) => (e.stopPropagation(), import("./offfor.js").then(() => offForMenu(e, dot, a, l), () => {}));
     if (unusable(l)) {
       dot.disabled = true;
       dot.title = t("Sign in again to use this account");
     } else if (l.active && (pausable || l.paused)) {
       dot.title = l.paused ? t("Resume: the gateway uses this account first again") : t("Pause: the gateway uses the other accounts, {agent} stays signed in to this one", { agent: a.agentName });
-      dot.onclick = () => accountAction("login/" + (l.paused ? "on" : "off"), { agent: a.agent, user: l.user });
+      dot.onclick = (e) => l.paused ? accountAction("login/on", { agent: a.agent, user: l.user }) : offFor(e);
     } else if (l.active && sub?.own && several) {
       dot.title = t("Stop using this account; the next ticked one is used first");
-      dot.onclick = () => accountAction("login/off", { agent: a.agent, user: l.user });
+      dot.onclick = offFor;
     } else if (l.active) {
       dot.title = sub?.own ? t("The gateway uses this account first; tick another to stop using it") : t("{agent} is signed in to this account", { agent: a.agentName });
       dot.classList.add("fixed");
     } else {
       dot.title = on ? t("Stop using this account") : t("Use this account too");
-      dot.onclick = () => accountAction("login/" + (on ? "off" : "on"), { agent: a.agent, user: l.user });
+      dot.onclick = (e) => on ? offFor(e) : accountAction("login/on", { agent: a.agent, user: l.user });
     }
     // one line, First or Make first at its right end (the owner, 10-29)
     const line = el("div", "acc-line");
@@ -13796,6 +13798,8 @@ function renderAccounts(a, p) {
     }
     const held = capHeldOf(quota?.[l.user], capFor);
     if (held) line.append(capHeldNote(held, held.cap, several, direct, !p?.capStop && p?.fallback?.length));
+    // stopped for a while: when it is used again
+    if (l.offUntil) line.append(el("span", "using", t("Back at {time}", { time: restBack(l.offUntil) })));
     line.append(el("span", "grow"));
     if (unusable(l)) {
       row.classList.add("signed-out");

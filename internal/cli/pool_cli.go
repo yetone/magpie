@@ -10,16 +10,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/provider"
 )
 
-const poolUsage = "magpie provider pool <id> [--accounts a,b,…] [--cap percent|off] [--stop on|off] [--careful on|off]"
+const poolUsage = "magpie provider pool <id> [--accounts a,b,… [--for 7d]] [--cap percent|off] [--stop on|off] [--careful on|off]"
 
 // poolCmd shows a subscription's pool, after setting what the flags say:
 // --accounts puts those accounts in use in that order, the rest out of
-// it; --cap caps each account in use (the listed ones, with --accounts);
+// it (for a while with --for: 1h, 1d, 7d, 30d, then in use again by
+// itself); --cap caps each account in use (the listed ones, with --accounts);
 // --stop answers 429 while every account is at its cap rather than going
 // on to the fallbacks (provider.Provider.CapStop); --careful reads usage
 // again near a cap and holds an account whose usage can't be told
@@ -30,6 +32,7 @@ func poolCmd(rest []string) error {
 	var accounts []string
 	accountsSet, capSet := false, false
 	capN := 0
+	var offFor time.Duration
 	var stop, careful *bool
 	onOff := func(v string) (*bool, error) {
 		switch strings.ToLower(strings.TrimSpace(v)) {
@@ -71,6 +74,8 @@ func poolCmd(rest []string) error {
 			if len(accounts) == 0 {
 				return fmt.Errorf("--accounts names at least one account\n%s", poolUsage)
 			}
+		case "--for":
+			offFor, err = parseOffFor(val)
 		case "--cap":
 			capSet = true
 			if capN, err = provider.ParseCap(val); err != nil {
@@ -87,7 +92,7 @@ func poolCmd(rest []string) error {
 			return err
 		}
 	}
-	if id == "" {
+	if id == "" || offFor > 0 && !accountsSet {
 		return usage
 	}
 	p, err := provider.Find(id)
@@ -135,7 +140,11 @@ func poolCmd(rest []string) error {
 				}
 			}
 			for _, u := range order[len(accounts):] {
-				if err := provider.SetLoginOn(agentID, u, false); err != nil {
+				off := func() error { return provider.SetLoginOn(agentID, u, false) }
+				if offFor > 0 {
+					off = func() error { return provider.SetLoginOffFor(agentID, u, time.Now().Add(offFor)) }
+				}
+				if err := off(); err != nil {
 					return err
 				}
 			}
@@ -225,6 +234,9 @@ func printPool(p provider.Provider, ls []provider.Login) {
 				uncapped++
 			}
 		}
+		if l.OffUntil != nil && !poolOn(l) {
+			capText = "back " + l.OffUntil.Local().Format("Jan 2 15:04") + " · " + capText
+		}
 		fmt.Printf("%d. %s %s · %s\n", i+1, mark, l.User, capText)
 	}
 	stop := "on: a request is answered 429 while every account in use is at its cap"
@@ -243,4 +255,18 @@ func printPool(p provider.Provider, ls []provider.Login) {
 	if uncapped > 0 {
 		fmt.Println(muted.Render(fmt.Sprintf("%d account(s) in use have no cap, so nothing holds them before the vendor does: magpie provider pool %s --cap 90", uncapped, p.ID)))
 	}
+}
+
+// parseOffFor reads how long --for keeps an account off: a Go duration
+// (90m, 12h) or whole days (7d).
+func parseOffFor(v string) (time.Duration, error) {
+	v = strings.TrimSpace(strings.ToLower(v))
+	if n, ok := strings.CutSuffix(v, "d"); ok {
+		if d, err := strconv.Atoi(n); err == nil && d > 0 {
+			return time.Duration(d) * 24 * time.Hour, nil
+		}
+	} else if d, err := time.ParseDuration(v); err == nil && d > 0 {
+		return d, nil
+	}
+	return 0, fmt.Errorf("--for %q: a time like 1h, 1d, 7d or 30d\n%s", v, poolUsage)
 }

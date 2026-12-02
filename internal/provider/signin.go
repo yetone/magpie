@@ -943,7 +943,7 @@ func addLoginAs(in *savedLogin, update bool) (using bool, err error) {
 	using = !signedIn || sameLogin(live, l)
 	var had *savedLogin
 	if i := slices.IndexFunc(ls, func(x savedLogin) bool { return sameLogin(x, l) }); update && i >= 0 {
-		had = &savedLogin{On: ls[i].On, Paused: ls[i].Paused}
+		had = &savedLogin{On: ls[i].On, Paused: ls[i].Paused, OffUntil: ls[i].OffUntil}
 	}
 	if had != nil {
 		// an account kept beside the agent's own stays so: the agent is
@@ -996,6 +996,7 @@ func addLoginAs(in *savedLogin, update bool) (using bool, err error) {
 		// as the user left it: one they turned off isn't turned on again
 		l.On = !using && had.On
 		l.Paused = had.Paused
+		l.OffUntil = had.OffUntil
 	}
 	// the credential is stored first: a keychain write that fails (the
 	// login keychain out of reach over ssh, #4563) leaves logins.json as

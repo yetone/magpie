@@ -26,8 +26,17 @@ import (
 var savedTokenMu = filelock.Mutex{Path: func() string { return loginsPath() + ".renew.lock" }}
 
 // SetLoginOn puts a saved account in use beside the agent's own, or takes
-// it out. The account the agent is signed in to is always in use.
+// it out. The account the agent is signed in to is always in use. Either
+// way a time it was off until is gone: on is on, off is off until turned
+// on again (SetLoginOffFor).
 func SetLoginOn(agent, user string, on bool) error {
+	if err := setLoginOn(agent, user, on); err != nil {
+		return err
+	}
+	return setOffUntil(agent, user, "")
+}
+
+func setLoginOn(agent, user string, on bool) error {
 	if discoveryOff() {
 		return errAccountDiscoveryOff
 	}

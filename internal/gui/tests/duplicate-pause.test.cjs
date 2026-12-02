@@ -115,9 +115,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await me.locator(".using").textContent(), w.first);
       let n = posts.length;
       await me.locator(".tick").click();
+      await page.locator(".proto-menu.off-for .pm-item").first().click();
       let p = await posted(page, posts, n);
       assert.equal(p.action, "login/off");
-      assert.deepEqual(p.body, { agent: "codex", user: "me@example.com" });
+      assert.deepEqual(p.body, { agent: "codex", user: "me@example.com", hours: 0 });
       assert.deepEqual(errors, []);
     });
 

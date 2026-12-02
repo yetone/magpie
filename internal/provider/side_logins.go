@@ -140,7 +140,7 @@ func listSideLogins(ls []savedLogin, agent, ownUser string, usable func(savedLog
 			first = len(out)
 		}
 		// a sign-in its vendor revoked shows on the account (signin_revoked.go)
-		out = append(out, sideLogin{Login{Agent: agent, User: l.User, Plan: l.Plan, Seen: l.Seen, On: l.On, Own: l.own(), Lapsed: revokedLapse(l)}, l})
+		out = append(out, sideLogin{Login{Agent: agent, User: l.User, Plan: l.Plan, Seen: l.Seen, On: l.On, Own: l.own(), Lapsed: revokedLapse(l), OffUntil: offUntilOf(l, l.On)}, l})
 	}
 	if len(out) == 0 {
 		return nil
@@ -148,7 +148,7 @@ func listSideLogins(ls []savedLogin, agent, ownUser string, usable func(savedLog
 	if first < 0 {
 		first = 0
 	}
-	out[first].Active, out[first].On = true, true
+	out[first].Active, out[first].On, out[first].OffUntil = true, true, nil
 	return append([]sideLogin{out[first]}, append(out[:first:first], out[first+1:]...)...)
 }
 
