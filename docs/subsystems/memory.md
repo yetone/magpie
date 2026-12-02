@@ -247,6 +247,13 @@ restores (Archived) the ones picked through `/api/memory/status`, and
 deletes them on a second click through `/api/memory/remove`; a search or
 filter unpicks what it hides (RealZeroP27 on X,
 `library-memory-select.test.cjs`).
+The list draws its first 100 (`MEM_PAGE`) and Show more ({n} left) adds
+100 more under them; a search, a filter or another status starts again
+from 100, and ↓ past the last one drawn draws the next. Select's All and
+Shift-click count every memory listed, drawn or not. Drawn whole, 18,750
+imported memories took seconds on every key typed in the search
+(ApocalypseYun on X, `library-memory-paged.test.cjs`). A search looks in a
+memory's words made once a memory and language (`memWords`).
 
 ### Distillation
 
@@ -580,7 +587,12 @@ over the In use list, unsearched and not narrowed to a scope
   memory with the same text already is the one kept. It is the user's
   change, so a sync keeps it (`TestPromoteKeepsTheUsersOwn`,
   `TestPromoteIntoTheGlobalOne`, `TestSuggestGlobalAcrossProjects`,
-  `TestSuggestGlobalBySourceFolder`).
+  `TestSuggestGlobalBySourceFolder`). Only pairs that share one of each
+  side's rarest words (`prefixLen` of them) are compared, which finds
+  every pair `sameWords` would: every pair compared took minutes on
+  each read of the tab with 18,750 imported memories in use
+  (`TestSuggestJoinsWhatEveryPairWould`). The groups are kept until a
+  project memory in use changes (`alikeMemo`).
 - To be a skill (`ToSkill`): an active procedure that searches returned
   five times or more (`skillUses`). Taken (`library.MemorySkill`,
   `POST /api/memory/skill`), it becomes a skill of the library's own: a

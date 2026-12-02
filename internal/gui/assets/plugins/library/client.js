@@ -1356,6 +1356,11 @@ magpie.plugin("library", (ctx) => {
   let memAnchor = null;  // the one picked or unpicked last: a Shift-click's range starts there
   let memSure = false;   // the bar's Delete was clicked once
   let memShown = [];     // the memories listed, in their order
+  // the list draws its first MEM_PAGE and Show more adds as many again:
+  // drawn whole, 18,750 imported memories took seconds a redraw, and one
+  // ran on every key typed in the search (ApocalypseYun on X)
+  const MEM_PAGE = 100;
+  let memLimit = MEM_PAGE;
   const MEM_KINDS = ["profile", "preference", "rule", "reference", "fact", "procedure", "episode"];
   const kindName = (k) => ({ profile: t("About you"), preference: t("Preference"), rule: t("Rule"), reference: t("Reference"), fact: t("Fact"), procedure: t("How-to"), episode: t("Decision") })[k] || k;
   function scopeName(s) {
@@ -1485,22 +1490,27 @@ magpie.plugin("library", (ctx) => {
     }
 
     const all = mem.memories;
-    const count = (st) => all.filter((m) => st === "archived" ? m.status === "archived" || m.status === "superseded" : m.status === st).length;
+    const counts = {};
+    for (const m of all) {
+      const s = m.status === "superseded" ? "archived" : m.status;
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    const count = (st) => counts[st] || 0;
     const bar = el("div", "lib-membar");
     const q = input(memQ, t("Search memories"));
     q.type = "search";
     q.className = "lib-memq";
     q.dataset.lib = "memq";
-    q.oninput = () => { memQ = q.value; render(); rankSoon(); };
+    q.oninput = () => { memQ = q.value; memLimit = MEM_PAGE; render(); rankSoon(); };
     q.onkeydown = (e) => e.stopPropagation();
     const sugg = count("candidate");
     const st = segs([
       ["active", t("In use") + (count("active") ? " · " + count("active") : "")],
       ...(sugg || memStatus === "candidate" ? [["candidate", t("To review") + (sugg ? " · " + sugg : "")]] : []),
       ["archived", t("Archived") + (count("archived") ? " · " + count("archived") : "")],
-    ], memStatus, (v) => { memStatus = v; memOpen = null; render(); rankSoon(); });
+    ], memStatus, (v) => { memStatus = v; memOpen = null; memLimit = MEM_PAGE; render(); rankSoon(); });
     st.classList.add("lib-memstatus");
-    const sc = menuButton(memScope ? scopeName(memScope) : t("All"), "lib-memscope", () => openProtoMenu(sc, [{ v: "", name: t("Everywhere and every project"), literalName: true, note: "" }, ...memScopes(true).filter((s) => all.some((m) => m.scope === s)).map((s) => ({ v: s, name: scopeName(s), literalName: true, note: "" }))], memScope, (v) => { memScope = v; render(); }, "Where it applies"));
+    const sc = menuButton(memScope ? scopeName(memScope) : t("All"), "lib-memscope", () => openProtoMenu(sc, [{ v: "", name: t("Everywhere and every project"), literalName: true, note: "" }, ...memScopes(true).filter((s) => all.some((m) => m.scope === s)).map((s) => ({ v: s, name: scopeName(s), literalName: true, note: "" }))], memScope, (v) => { memScope = v; memLimit = MEM_PAGE; render(); }, "Where it applies"));
     const words = memQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
     // with search by meaning on, what it ranked comes first, best first,
     // then what holds the words typed and it didn't rank
@@ -1508,13 +1518,14 @@ magpie.plugin("library", (ctx) => {
     const at = new Map(ranked.map((id, i) => [id, i]));
     const shown = all.filter((m) => (memStatus === "archived" ? m.status === "archived" || m.status === "superseded" : m.status === memStatus)
       && (!memScope || m.scope === memScope)
-      && (at.has(m.id) || words.every((w) => [m.text, m.why || "", ...(m.tags || []), kindName(m.kind), scopeName(m.scope)].join(" ").toLowerCase().includes(w))))
+      && (at.has(m.id) || words.every((w) => memWords(m).includes(w))))
       .sort((a, b) => (at.has(b.id) - at.has(a.id)) || (at.get(a.id) - at.get(b.id)) || (!!b.pinned - !!a.pinned) || (b.updated > a.updated ? 1 : b.updated < a.updated ? -1 : 0));
     // what's picked is what's listed: a search, a filter or another
     // status leaves the rest unpicked, and an empty list ends Select
     memShown = shown;
-    for (const id of memPicked) if (!shown.some((m) => m.id === id)) memPicked.delete(id);
-    if (memAnchor && !memPicked.has(memAnchor) && !shown.some((m) => m.id === memAnchor)) memAnchor = null;
+    const listed = new Set(shown.map((m) => m.id));
+    for (const id of memPicked) if (!listed.has(id)) memPicked.delete(id);
+    if (memAnchor && !memPicked.has(memAnchor) && !listed.has(memAnchor)) memAnchor = null;
     if (memPicking && !shown.length) endMemPick();
     bar.append(q, sc, st, el("span", "grow"));
     if (memPicking || shown.length > 1) bar.append(memPickButton());
@@ -1527,7 +1538,9 @@ magpie.plugin("library", (ctx) => {
     if (memStatus === "candidate" && shown.length) body.append(el("p", "lib-intro lib-memreview", t("Agents don't use these until you keep them.")));
     const list = el("div", "list lib-list lib-mems" + (memPicking ? " picking" : ""));
     if (memOpen === "new") list.append(memDetail(null));
-    for (const m of shown) list.append(...memRow(m));
+    // the one open to edit is drawn wherever it is in the list
+    const upto = Math.max(memLimit, shown.findIndex((m) => m.id === memOpen) + 1);
+    for (const m of shown.slice(0, upto)) list.append(...memRow(m));
     if (!shown.length && memOpen !== "new") {
       list.append(el("div", "lib-none", words.length || memScope ? t("No memory matches.")
         : memStatus === "candidate" ? t("Nothing to review.")
@@ -1535,7 +1548,32 @@ magpie.plugin("library", (ctx) => {
         : t("Nothing remembered yet. Tell an agent “remember that…”, or add one here.")));
     }
     body.append(list);
+    if (shown.length > upto) body.append(memNext(list, shown, upto));
     if (memPicking) body.append(memPickBar());
+  }
+  // what a search looks in, made once a memory and language, not on each
+  // key typed for every memory
+  const memWordsOf = new WeakMap();
+  function memWords(m) {
+    const lang = intlLang();
+    let w = memWordsOf.get(m);
+    if (!w || w.lang !== lang) memWordsOf.set(m, w = { lang, s: [m.text, m.why || "", ...(m.tags || []), kindName(m.kind), scopeName(m.scope)].join(" ").toLowerCase() });
+    return w.s;
+  }
+  // the next page of the list, added under the rows drawn, which stay as
+  // they are; Select's All and Shift-click count every one listed
+  function memNext(list, shown, from) {
+    const more = button(t("Show more ({n} left)", { n: (shown.length - from).toLocaleString(intlLang()) }), "action lib-memnext", () => {
+      memLimit = from + MEM_PAGE;
+      const rows = [];
+      for (const m of shown.slice(from, memLimit)) rows.push(...memRow(m));
+      list.append(...rows);
+      const next = shown.length > memLimit ? memNext(list, shown, memLimit) : null;
+      if (next) more.replaceWith(next);
+      else more.remove();
+      return rows;
+    });
+    return more;
   }
 
   // the tab's numbers and trend (memstats.js), imported the first time
@@ -1635,8 +1673,12 @@ magpie.plugin("library", (ctx) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     e.stopPropagation();
-    const boxes = [...page.querySelectorAll(".lib-mems .lib-pickbox")];
+    let boxes = [...page.querySelectorAll(".lib-mems .lib-pickbox")];
     const i = boxes.findIndex((b) => b.closest(".lib-mem")?.dataset.id === id);
+    if (e.key === "ArrowDown" && i === boxes.length - 1) {
+      page.querySelector(".lib-memnext")?.click();
+      boxes = [...page.querySelectorAll(".lib-mems .lib-pickbox")];
+    }
     const next = boxes[i + (e.key === "ArrowDown" ? 1 : -1)];
     if (!next) return;
     next.focus({ preventScroll: true });
@@ -1884,7 +1926,7 @@ magpie.plugin("library", (ctx) => {
         if (await memChange("memory/claudemem", {}, "")) {
           n = mem.imported || 0;
           status(n === 1 ? t("Imported 1 memory to review") : t("Imported {n} memories to review", { n }), "ok", 6000);
-          if (n) memStatus = "candidate";
+          if (n) { memStatus = "candidate"; memLimit = MEM_PAGE; }
         }
         cm = await api("memory/claudemem").catch(() => null);
       } finally {

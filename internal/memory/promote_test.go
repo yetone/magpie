@@ -1,7 +1,10 @@
 package memory
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -150,4 +153,124 @@ func TestSuggestSkillAndDecline(t *testing.T) {
 	if got := suggested(t); len(got) != 0 {
 		t.Fatalf("a skill already, suggested: %+v", got)
 	}
+}
+
+// Suggest compares only the pairs that share a rare word, not every pair
+// (18,750 imported memories in use took minutes, ApocalypseYun on X):
+// it joins the same memories every pair compared would, the same text
+// and alike words, across random pools of few words and many.
+func TestSuggestJoinsWhatEveryPairWould(t *testing.T) {
+	for seed := range uint64(40) {
+		r := rand.New(rand.NewPCG(seed, 7))
+		vocab := make([]string, 8+r.IntN(40))
+		for i := range vocab {
+			vocab[i] = fmt.Sprintf("w%d", i)
+		}
+		f := &file{}
+		for i := range 200 + r.IntN(200) {
+			var text string
+			if i > 0 && r.IntN(6) == 0 { // the same text, written another way
+				text = strings.ToUpper(f.Memories[r.IntN(i)].Text) + "."
+			} else {
+				ws := make([]string, 3+r.IntN(10))
+				for k := range ws {
+					ws[k] = vocab[r.IntN(len(vocab))]
+				}
+				text = strings.Join(ws, " ")
+			}
+			st := Active
+			if r.IntN(8) == 0 {
+				st = Candidate
+			}
+			sc := fmt.Sprintf("project:p%d", r.IntN(4))
+			if r.IntN(10) == 0 {
+				sc = Global
+			}
+			f.Memories = append(f.Memories, &Memory{ID: fmt.Sprintf("m%d", i), Text: text, Scope: sc, Status: st})
+		}
+		var want [][]string
+		for _, g := range everyPair(f) {
+			ps := map[string]bool{}
+			var ids []string
+			for _, m := range g {
+				ps[m.Scope] = true
+				ids = append(ids, m.ID)
+			}
+			if len(ps) >= 2 {
+				want = append(want, slices.Sorted(slices.Values(ids)))
+			}
+		}
+		var got [][]string
+		for _, s := range globalSuggestions(f) {
+			got = append(got, slices.Sorted(slices.Values(s.IDs)))
+		}
+		order := func(a, b []string) int { return strings.Compare(strings.Join(a, ","), strings.Join(b, ",")) }
+		slices.SortFunc(want, order)
+		slices.SortFunc(got, order)
+		if !slices.EqualFunc(got, want, slices.Equal) {
+			t.Fatalf("seed %d: joined %v, every pair compared joins %v", seed, got, want)
+		}
+		if seed == 0 && len(want) == 0 {
+			t.Fatal("no pool to join")
+		}
+	}
+}
+
+// The groups kept between reads follow a change: a memory edited to
+// say something else is no longer suggested with the one it matched,
+// and edited back it is again.
+func TestSuggestFollowsAnEdit(t *testing.T) {
+	fresh(t)
+	save(t, "Commits list explicit filenames, never git add -A.", Rule, "project:a")
+	b := save(t, "commits list explicit filenames never git add -A", Rule, "project:b")
+	if got := suggested(t); len(got) != 1 {
+		t.Fatalf("suggested %+v, want one", got)
+	}
+	for _, text := range []string{"Releases are tagged from main only.", "commits list explicit filenames never git add -A"} {
+		if _, err := Edit(b.ID, Input{Text: &text}, true); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := len(suggested(t)), map[bool]int{true: 1, false: 0}[strings.HasPrefix(text, "commits")]; got != want {
+			t.Fatalf("after %q: %d suggested, want %d", text, got, want)
+		}
+	}
+}
+
+// everyPair is the project memories in use joined as Suggest did before
+// it filtered: every pair compared.
+func everyPair(f *file) map[int][]*Memory {
+	var pool []*Memory
+	for _, m := range f.Memories {
+		if m.Status == Active && projectOfScope(m.Scope) != "" {
+			pool = append(pool, m)
+		}
+	}
+	up := make([]int, len(pool))
+	for i := range up {
+		up[i] = i
+	}
+	root := func(i int) int {
+		for up[i] != i {
+			i = up[i]
+		}
+		return i
+	}
+	words := make([][]string, len(pool))
+	for i, m := range pool {
+		w := Words(m.Text)
+		slices.Sort(w)
+		words[i] = slices.Compact(w)
+	}
+	for i := range pool {
+		for j := i + 1; j < len(pool); j++ {
+			if pool[i].Scope != pool[j].Scope && (norm(pool[i].Text) == norm(pool[j].Text) || sameWords(words[i], words[j])) {
+				up[root(j)] = root(i)
+			}
+		}
+	}
+	groups := map[int][]*Memory{}
+	for i, m := range pool {
+		groups[root(i)] = append(groups[root(i)], m)
+	}
+	return groups
 }

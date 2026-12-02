@@ -492,9 +492,10 @@ func editIn(f *file, m *Memory, in Input, byUser bool) error {
 // passed over; n is how many were changed, and none found is ErrNotFound.
 // A status that isn't one changes nothing.
 func SetStatus(status string, ids ...string) (n int, err error) {
+	picked := setOf(ids)
 	err = change(func(f *file) error {
 		for _, m := range f.Memories {
-			if !slices.Contains(ids, m.ID) {
+			if !picked[m.ID] {
 				continue
 			}
 			if err := editIn(f, m, Input{Status: &status}, true); err != nil {
@@ -513,6 +514,16 @@ func SetStatus(status string, ids ...string) (n int, err error) {
 	return n, err
 }
 
+// setOf is ids as a set: the Memory tab's Select sends every memory
+// listed, and a list scanned once a memory took 18,750 × 18,750 compares.
+func setOf(ids []string) map[string]bool {
+	s := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		s[id] = true
+	}
+	return s
+}
+
 // Forget sets the memory with id aside (archived): out of searches and
 // digests, kept to be brought back.
 func Forget(id string) (*Memory, error) {
@@ -522,10 +533,11 @@ func Forget(id string) (*Memory, error) {
 
 // Remove deletes the memories with ids for good.
 func Remove(ids ...string) error {
+	picked := setOf(ids)
 	return change(func(f *file) error {
 		n := len(f.Memories)
 		f.Memories = slices.DeleteFunc(f.Memories, func(m *Memory) bool {
-			if slices.Contains(ids, m.ID) {
+			if picked[m.ID] {
 				f.leaves(m, ByYou)
 				dismiss(f, m)
 				removed(f, m.ID)

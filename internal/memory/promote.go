@@ -1,10 +1,14 @@
 package memory
 
 import (
+	"cmp"
 	"errors"
+	"hash/maphash"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // What memory suggests the user make more of (Suggest): a memory learned
@@ -71,38 +75,9 @@ func globalSuggestions(f *file) []Suggestion {
 			pool = append(pool, m)
 		}
 	}
-	words := make([][]string, len(pool))
-	for i, m := range pool {
-		w := Words(m.Text)
-		slices.Sort(w)
-		words[i] = slices.Compact(w)
-	}
-	// memories that say the same in different projects, joined
-	up := make([]int, len(pool))
-	for i := range up {
-		up[i] = i
-	}
-	var root func(int) int
-	root = func(i int) int {
-		for up[i] != i {
-			up[i] = up[up[i]]
-			i = up[i]
-		}
-		return i
-	}
-	for i := range pool {
-		for j := i + 1; j < len(pool); j++ {
-			if pool[i].Scope == pool[j].Scope {
-				continue
-			}
-			if norm(pool[i].Text) == norm(pool[j].Text) || sameWords(words[i], words[j]) {
-				up[root(j)] = root(i)
-			}
-		}
-	}
 	groups := map[int][]*Memory{}
-	for i, m := range pool {
-		groups[root(i)] = append(groups[root(i)], m)
+	for i, g := range alikeOf(pool) {
+		groups[g] = append(groups[g], pool[i])
 	}
 	var out []Suggestion
 	for _, ms := range groups {
@@ -134,10 +109,143 @@ func globalSuggestions(f *file) []Suggestion {
 	return out
 }
 
+// alikeMemo remembers the last pool's groups: the tab reads them on every
+// change, and they change only when a project memory in use does.
+var alikeMemo struct {
+	sync.Mutex
+	key    uint64
+	groups []int
+}
+
+var alikeSeed = maphash.MakeSeed()
+
+// alikeOf is the group of each of pool's memories, those saying the same
+// in different projects in one: the same text, or alike words.
+func alikeOf(pool []*Memory) []int {
+	var h maphash.Hash
+	h.SetSeed(alikeSeed)
+	for _, m := range pool {
+		h.WriteString(m.ID)
+		h.WriteByte(0)
+		h.WriteString(m.Scope)
+		h.WriteByte(0)
+		h.WriteString(m.Text)
+		h.WriteByte(0)
+	}
+	key := h.Sum64()
+	alikeMemo.Lock()
+	defer alikeMemo.Unlock()
+	if alikeMemo.groups != nil && alikeMemo.key == key && len(alikeMemo.groups) == len(pool) {
+		return alikeMemo.groups
+	}
+	words := make([][]string, len(pool))
+	for i, m := range pool {
+		w := Words(m.Text)
+		slices.Sort(w)
+		words[i] = slices.Compact(w)
+	}
+	// memories that say the same in different projects, joined
+	up := make([]int, len(pool))
+	for i := range up {
+		up[i] = i
+	}
+	var root func(int) int
+	root = func(i int) int {
+		for up[i] != i {
+			up[i] = up[up[i]]
+			i = up[i]
+		}
+		return i
+	}
+	join := func(i, j int) {
+		if pool[i].Scope != pool[j].Scope {
+			up[root(j)] = root(i)
+		}
+	}
+	// the same text: one in another project joins them all
+	byText := map[string][]int{}
+	for i, m := range pool {
+		k := norm(m.Text)
+		byText[k] = append(byText[k], i)
+	}
+	for _, is := range byText {
+		if slices.ContainsFunc(is, func(j int) bool { return pool[j].Scope != pool[is[0]].Scope }) {
+			for _, j := range is[1:] {
+				up[root(j)] = root(is[0])
+			}
+		}
+	}
+	// alike words: only pairs that share one of each one's rarest words
+	// are compared (prefix filtering), which finds every pair sameWords
+	// would. Every pair compared took minutes for 18,750 imported
+	// memories in use (ApocalypseYun on X), on each read of the tab.
+	// Each word is a number, rarest first, so a memory's words in order
+	// are its rarest first and two are compared as numbers.
+	freq := map[string]int{}
+	for _, w := range words {
+		if len(w) >= alikeWords {
+			for _, x := range w {
+				freq[x]++
+			}
+		}
+	}
+	vocab := slices.Collect(maps.Keys(freq))
+	slices.SortFunc(vocab, func(a, b string) int { return cmp.Or(freq[a]-freq[b], strings.Compare(a, b)) })
+	rank := make(map[string]int32, len(vocab))
+	for i, x := range vocab {
+		rank[x] = int32(i)
+	}
+	nums := make([][]int32, len(pool))
+	for i, w := range words {
+		if len(w) >= alikeWords {
+			nums[i] = make([]int32, len(w))
+			for k, x := range w {
+				nums[i][k] = rank[x]
+			}
+			slices.Sort(nums[i])
+		}
+	}
+	index := make([][]int, len(vocab))
+	seen := make([]int, len(pool))
+	for i, w := range nums {
+		for _, x := range w[:prefixLen(len(w))] {
+			for _, j := range index[x] {
+				if seen[j] == i+1 {
+					continue
+				}
+				seen[j] = i + 1
+				if root(i) != root(j) && pool[i].Scope != pool[j].Scope && sameWords(w, nums[j]) {
+					join(i, j)
+				}
+			}
+			index[x] = append(index[x], i)
+		}
+	}
+	groups := make([]int, len(pool))
+	for i := range pool {
+		groups[i] = root(i)
+	}
+	alikeMemo.key, alikeMemo.groups = key, groups
+	return groups
+}
+
+// prefixLen is how many of a set of n words, rarest first, must hold one
+// in common with another set's for the two to be alike: sharing alike of
+// their words, they share at least alike×n, so at least one among the
+// first n-alike×n+1 of each (rounded down, so never too few).
+func prefixLen(n int) int {
+	return min(n, n-int(alike*float64(n))+1)
+}
+
 // sameWords is whether two sorted word sets share alike of their words,
 // both long enough to tell.
-func sameWords(a, b []string) bool {
+func sameWords[T cmp.Ordered](a, b []T) bool {
 	if len(a) < alikeWords || len(b) < alikeWords {
+		return false
+	}
+	// sharing alike of the words of both, the shorter holds alike of
+	// the longer's at least
+	if float64(min(len(a), len(b))) < alike*float64(max(len(a), len(b))) {
 		return false
 	}
 	n := 0

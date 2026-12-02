@@ -652,6 +652,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .mk-card.have .mk-icon { opacity: .9; }
 /* the rest of a long list, a page at a time, across the grid under it */
 .mk-more { grid-column: 1 / -1; justify-self: center; margin-top: 4px; }
+.lib-memnext { display: block; margin: 8px auto 0; }
 .mk-msg { grid-column: 1 / -1; padding: 22px 12px; text-align: center; font-size: 12px; color: var(--muted); }
 .mk-msg.mk-custom { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 12px; overflow-wrap: anywhere; }
 .mk-msg.mk-partial { padding: 4px 2px 2px; text-align: left; line-height: 1.45; overflow-wrap: anywhere; }
