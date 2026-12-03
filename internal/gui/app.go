@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"log"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/applog"
 	"github.com/yetone/magpie/internal/autostart"
 	"github.com/yetone/magpie/internal/ccswitchlink"
 	"github.com/yetone/magpie/internal/gateway"
@@ -471,6 +473,9 @@ func Run(version string, showMain bool, link string) error {
 		// leaves both to it: the failover goes on through the new one, and
 		// so do the threads.
 		OnShutdown: func() {
+			// a quit that never finishes is told from a crash (applog)
+			applog.Quitting()
+			defer applog.Ended("quit")
 			unhookNoActivate()
 			stopEfficiencyMode()
 			stopServing()
@@ -482,8 +487,16 @@ func Run(version string, showMain bool, link string) error {
 			updates.install(false)
 		},
 		// Wails exits on some webview errors; say why before it does.
-		ErrorHandler: func(err error) { webView2Failed(h.app, err) },
+		ErrorHandler: func(err error) {
+			webView2Failed(h.app, err)
+			if fatal := (*application.FatalError)(nil); errors.As(err, &fatal) {
+				applog.Ended("Wails exits on the error above")
+			}
+		},
 	})
+	// past a second launch, which Wails ends inside New: this run is the
+	// app, and keeps a marker while it runs (applog.Running)
+	applog.Running()
 	// Windows without the WebView2 runtime can make no window: Wails would
 	// exit on the first, with nothing on screen to say why (#1806). The
 	// reader is told in a box of Windows' own instead, and the launch ends.

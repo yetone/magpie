@@ -1236,6 +1236,12 @@ func restartAs(web, window bool, view string, bySelf, minimised bool) bool {
 		return false
 	}
 	updatedInApp(version) // its first start leaves the notes to Settings (#525)
+	// the quit that follows is this restart's, as app.log says (applog)
+	how := "asked for"
+	if bySelf {
+		how = "by itself"
+	}
+	log.Printf("update: %s installed; restarting into it (%s)", version, how)
 	if bySelf && !web {
 		markQuietRestart(window && minimised) // it comes back without taking focus
 	} else {
