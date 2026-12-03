@@ -97,15 +97,11 @@ func TestSignInDoneOnceTheAccountIsBack(t *testing.T) {
 		},
 	}} {
 		t.Run(c.agent, func(t *testing.T) {
-			c.setUp(t)
-			if err := Delete(c.agent); err != nil {
-				t.Fatal(err)
-			}
-			if _, ok := find(All(), c.agent); ok {
-				t.Fatal("removed account still listed")
-			}
-
-			// what the sign-in reads as the moment its account is shown again
+			// what the sign-in reads as the moment its account is shown again.
+			// It is watched from before setUp, whose plugin listings tell of
+			// changes in the background: catalog.Changed is set before they
+			// start and, cleanups running last first, put back only once
+			// setUp's plugin.Settle has waited for them (#3100)
 			var mu sync.Mutex
 			id, back := "", ""
 			was := catalog.Changed
@@ -118,6 +114,14 @@ func TestSignInDoneOnceTheAccountIsBack(t *testing.T) {
 				}
 			}
 			t.Cleanup(func() { catalog.Changed = was })
+
+			c.setUp(t)
+			if err := Delete(c.agent); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := find(All(), c.agent); ok {
+				t.Fatal("removed account still listed")
+			}
 
 			st := c.signIn(t)
 			mu.Lock()
