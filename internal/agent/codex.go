@@ -326,7 +326,10 @@ func codexIn(at place) *Agent {
 	// Codex takes on a switch to it. The models Codex used are among the
 	// first 100, which is all the Codex app reads (codexcat.Fit).
 	list := func() []byte {
-		return codexcat.CatalogUsed(magpieModels(at.list("codex")), get("model_reasoning_effort"), usage.CodexUsed())
+		// with the bare slugs of a ChatGPT account's own models, which the
+		// reset after a takeover sets the model back to
+		// (codexcat.WithBareSlugs)
+		return codexcat.WithBareSlugs(codexcat.CatalogUsed(magpieModels(at.list("codex")), get("model_reasoning_effort"), usage.CodexUsed()))
 	}
 	ownList := func() []byte {
 		cur, _ := edit.Read(catalogPath)
