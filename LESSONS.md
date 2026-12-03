@@ -120,6 +120,16 @@ made up.**
   Truncated and empty bodies go in the tests.
 - Seen 1× (2026-10-05).
 
+**A fixture copied from someone else's repo brings its license with it.**
+- 138e68834e (12-04) copied 15 files of GoogleChrome/modern-web-guidance
+  (Apache-2.0) into internal/skillscan/testdata/webguide, and its body
+  named the license, but no copy of it went in. Apache-2.0 asks for one
+  with every redistribution; b8859ea43f added the upstream LICENSE.
+- Copy the upstream LICENSE (and NOTICE, if there is one) into the
+  fixture's folder in the same commit, and run the tests again: a
+  scanner that walks the folder reads it too.
+- Seen 1× (2026-12-04).
+
 **When the vendor refuses magpie but serves its own client on the same
 account, diff every header of the failing request against the official
 client's. Do that before adding retries or fallbacks.**
