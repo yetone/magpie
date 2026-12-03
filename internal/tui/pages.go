@@ -1495,7 +1495,8 @@ func quotaLines(qs []provider.SubscriptionQuota, asked, left bool, width int, no
 		for _, w := range provider.PooledWindows(q.Windows) {
 			cells = append(cells, quotaCell(w, left, now))
 		}
-		if q.Balance != "" {
+		// one a window already tells (a quota group's left) only once
+		if q.Balance != "" && !provider.BalanceRepeated(q) {
 			c := sText.Render(q.Balance) + sMuted.Render(" "+tr("left"))
 			if q.Provider == "codex" && q.User != "" && !provider.CodexCredits(q.User) {
 				c += sFaint.Render(" · " + tr("not spent")) // held once a window is used up

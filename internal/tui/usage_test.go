@@ -77,6 +77,24 @@ func TestQuotaLines(t *testing.T) {
 // fmtCost shows a computed cost at Settings' currency choice — $ (its own,
 // unconverted) by default, ¥ at the cached exchange rate once cny is chosen
 // — never touching a vendor's own balance string (that's quotaLines above).
+// A balance its quota group already tells as left is said once, by the
+// group (FrankYa25198244 on X); one apart from the windows stays.
+func TestQuotaLinesBalanceOnce(t *testing.T) {
+	now := time.Date(2026, 9, 26, 12, 0, 0, 0, time.UTC)
+	month := provider.QuotaWindow{Name: "Month", Group: true, Amount: 12.5, Limit: 100, Unit: "USD", Used: 12.5}
+	qs := []provider.SubscriptionQuota{
+		{Name: "Relay", Balance: "$87.50", Windows: []provider.QuotaWindow{month}},
+		{Name: "Wallet", Balance: "$20.00", Windows: []provider.QuotaWindow{month}},
+	}
+	got := strings.Join(quotaLines(qs, true, false, 200, now), "\n")
+	if strings.Contains(got, "$87.50 left") {
+		t.Errorf("the group's left told again as a balance:\n%s", got)
+	}
+	if !strings.Contains(got, "$20.00 left") {
+		t.Errorf("a balance apart from the group is gone:\n%s", got)
+	}
+}
+
 func TestFmtCostShowsChosenCurrency(t *testing.T) {
 	home(t)
 	// a currency read in the last second (an earlier run's ¥, -count) is

@@ -14319,12 +14319,7 @@ function accountQuota(data, user, capFor = () => 0, settable = null, prov) {
     if (q?.error) line.title = none.title = q.error;
     return line;
   }
-  if (q.balance) {
-    const balance = el("span", "aq-w aq-balance");
-    balance.title = t("What is left on the account besides its windows");
-    balance.append(el("span", "aq-n", t("Balance")), el("b", "", q.balance));
-    line.append(balance);
-  }
+  line.append(...aqBalance(q)); // its balance, unless a window tells it (page.js)
   // every window the account has, each with when it starts again and its
   // own cap (Axel Burks on Discord: past the third a window was in this
   // line's tooltip only, its reset and cap out of reach; CoderMaurice on

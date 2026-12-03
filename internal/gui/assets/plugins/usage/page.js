@@ -651,6 +651,40 @@ function sharedBalances(list) {
   }
   return out;
 }
+// balanceRepeated: q's balance is what one of these windows has left, the
+// same money told twice (FrankYa25198244 on X: a relay's balance beside
+// its monthly quota group's left, each with a curve; Copilot's premium
+// requests, a GCP promo's credits): a window's limit less its amount, or
+// a wallet window's own, at the balance's decimals and in its currency
+// when both name one. One told apart (a ChatGPT account's credits, a
+// ClinePass or Devin account's beside percentage limits) is no window's.
+const SIGN_UNIT = { $: "USD", "¥": "CNY", "€": "EUR", "£": "GBP" };
+function balanceRepeated(q, ws = q.windows) {
+  const m = !q.error && !q.balanceParts?.length && (q.balance || "").match(/^([^\d-]*)(-?\d[\d,]*)(?:\.(\d+))?(\D*)$/);
+  if (!m || /^\s*[kmb万亿]/i.test(m[4])) return false;
+  const n = Number(m[2].replace(/,/g, "") + "." + (m[3] || 0)), near = 0.5 / 10 ** (m[3]?.length || 0) + 1e-9;
+  const cur = SIGN_UNIT[(m[1] + m[4]).trim()], money = Object.values(SIGN_UNIT);
+  return (ws || []).some((w) => {
+    const left = w.balance ?? (w.limit > 0 && !w.text && !w.unlimited ? w.limit - (w.amount || 0) : NaN);
+    return Math.abs(left - n) <= near && (!cur || !money.includes(w.unit) || w.unit === cur);
+  });
+}
+// withoutRepeat: the card as drawn less such a balance, its row and its
+// curve, its windows saying it; the Overview's, the panel's and the
+// table's alike. Only what is shown: routing, keys' sums on Providers and
+// the balance's history keep it. repeats keeps the card's kind for its
+// hide menu (cardHideKind)
+const withoutRepeat = (q, ws) => balanceRepeated(q, ws)
+  ? { ...q, windows: q.windows || [], balance: "", balanceSplit: null, balanceTrend: null, repeats: q.balance } : q;
+// aqBalance: the Agents page's account line's balance (accountQuota),
+// none when one of its windows tells it as its left
+function aqBalance(q) {
+  if (!q.balance || balanceRepeated(q)) return [];
+  const balance = el("span", "aq-w aq-balance");
+  balance.title = t("What is left on the account besides its windows");
+  balance.append(el("span", "aq-n", t("Balance")), el("b", "", q.balance));
+  return [balance];
+}
 // keyCards (renderQuotas, the panel's and the table's) puts a key's balance on its plan's card (#1658); a failed one
 // keeps its own. balanceCard is its id, for the menu bar.
 function keyCards(list) {
@@ -667,7 +701,7 @@ function keyCards(list) {
     gone.add(b);
     merged.set(p, { ...p, balance: b.balance, balanceParts: b.balanceParts, balanceSplit: b.balanceSplit, balanceTrend: b.balanceTrend, balanceCard: trayCardID(b) });
   }
-  return gone.size ? list.filter((q) => !gone.has(q)).map((q) => merged.get(q) || q) : list;
+  return (gone.size ? list.filter((q) => !gone.has(q)).map((q) => merged.get(q) || q) : list).map((q) => withoutRepeat(q));
 }
 // beside such a card's key, how many more keys its balance is for, and on
 // hover which
@@ -1531,7 +1565,7 @@ async function hideUsageAgent(id, hide) {
 let quotaHidOpen = false; // the hidden cards listed under their line
 let usagePeek = ""; // a card a menu bar cell asked for, shown though hidden
 new MutationObserver(() => { if ($("#view-usage").hidden) usagePeek = ""; }).observe($("#view-usage"), { attributes: true, attributeFilter: ["hidden"] });
-const cardHideKind = (q) => q.spend ? "spend" : q.balance && !q.windows?.length && !q.plan ? "balance" : "plan";
+const cardHideKind = (q) => q.spend ? "spend" : (q.balance || q.repeats) && !q.windows?.length && !q.plan ? "balance" : "plan";
 const cardHideKey = (q) => trayCardID(q) + "|" + cardHideKind(q);
 // the keys a card as drawn stands for: a plan's card carrying its key's
 // balance (keyCards) hides both
@@ -1622,7 +1656,15 @@ function boundCards(list, all) {
       const p = knownProviders()?.find((x) => x.id === to) || quotas?.find((x) => x.provider === to) || {};
       host = { provider: to, name: p.name || to, icon: p.icon || "generic", windows: [], made: true };
     } else to = !done.has(q.provider) && by.has(q.provider) && q.provider;
-    if (to) { done.add(to); host = { ...host, bound: [...by.get(to).values()] }; }
+    if (to) {
+      done.add(to);
+      const bound = [...by.get(to).values()];
+      host = { ...host, bound };
+      // a provider's balance one bound into it tells as a group's left: the
+      // groups say it, the card not again (one of several keys keeps it,
+      // for their sum)
+      if (list.filter((x) => x.provider === to).length < 2) host = withoutRepeat(host, bound.flat().flatMap((s) => s.windows || []));
+    }
     out.push(host);
   }
   return out;
@@ -6130,7 +6172,8 @@ function panelPageCut(list, peek = () => false, hidden = new Set()) {
   // isn't, as Show could bring nothing back (FakeshadowzZ on X)
   const gone = (p) => list.some((q) => q.provider === p) && list.every((q) => q.provider !== p || cardHideKeys(q).every((k) => hid.has(k)));
   const kept = list.filter((q) => !hid.has(cardHideKey(q)) || peek(q));
-  const cards = byUsageOrder(keyCards(kept)).map(withoutHiddenRows);
+  // a row hidden first: a balance it repeated is the card's to tell then
+  const cards = byUsageOrder(keyCards(kept.map(withoutHiddenRows)));
   const peeked = (p) => list.some((q) => q.provider === p && peek(q));
   const away = new Set(list.map((q) => q.provider).filter((p) => (hidden.has(p) || gone(p)) && !peeked(p)));
   return { gone, away, cards };

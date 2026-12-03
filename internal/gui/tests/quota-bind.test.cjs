@@ -154,13 +154,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(saved.bound, { "relay-quota": "relay" });
           assert.deepEqual(await cards(), ["relay", "kimi"], "one card");
 
-          // the provider's card keeps its balance, and the source's box its
-          // groups, each with its reset, and its curve
+          // the source's box keeps its groups, each with its reset, and its
+          // curve; the provider's balance, Month's $87.50 left, is told by
+          // Month alone (balanceRepeated)
           const relay = card("relay");
           const box = relay.locator('.subscription-bound[data-bound="relay-quota"]');
           await box.waitFor();
           assert.equal((await box.locator(".subscription-account b").textContent()).trim(), "Relay quota");
-          assert.ok((await relay.textContent()).includes("$87.50"), "the provider's own balance");
+          assert.equal(await relay.locator(":scope > .quota-balance:not(.quota-spend), :scope > .balance-curve").count(), 0, "the group's left not told again as the provider's balance");
           assert.deepEqual(await box.locator(".quota-name").allTextContents(), ["Month", "Overseas"]);
           assert.equal(await box.locator(".quota-reset").count(), 2, "each group its reset");
           const nums = (await box.locator(".quota-n").allTextContents()).join(" ");
