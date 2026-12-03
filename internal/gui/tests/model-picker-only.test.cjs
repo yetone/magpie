@@ -22,6 +22,7 @@ const assets = path.resolve(__dirname, "../assets");
 const KEPT = [
   ["plugins/gateway/keys.js", '"Models this key may use"', "the models, providers' every model, accounts, groups and re: patterns a gateway key is held to: an access list, several at once; moving it onto the shared picker is #2496"],
   ["plugins/gateway/keys.js", '"Models this limit counts"', "the models a key's limit counts, All models and providers' wildcards among them: a scope, several at once"],
+  ["quotagroups.js", '"Models"', "the models a custom provider's quota group counts, All models and several at once: a scope, not a model to use"],
   ["app.js", 't("Compact at {n}"', "which of one provider's model ids a Compact at size applies to, in its editor: a scope, several at once"],
   ["app.js", '"Model name in replies"', "how magpie names a model in its replies, a naming style, not a model"],
   ["app.js", '"What this model makes"', "a model's kind (chat, images…), not a model"],
@@ -128,6 +129,7 @@ const MODEL_SEARCH = /^(search|find|filter)\b(,? (a|for|or type any))? models?\b
 const KEEP_SEARCH = [
   ["app.js", "Filter, or type any model id…", "the model picker's own search"],
   ["app.js", "Search models", "an agent's model list, which models its picker shows, and Compact at's scope (KEPT)"],
+  ["quotagroups.js", "Search models", "a quota group's model scope (KEPT)"],
   ["modelfind.js", "Search models", "Model settings' search over a provider's models, to set them up"],
   ["plugins/gateway/client.js", "Find a model…", "the gateway's model list, to read and copy ids"],
   ["plugins/gateway/keys.js", "Search models, or type re: and a pattern", "a key's access list (KEPT)"],
