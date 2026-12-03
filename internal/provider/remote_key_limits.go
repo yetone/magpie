@@ -284,7 +284,7 @@ func askRemoteKeyLimit(ctx context.Context, p Provider, key string) (*remoteKeyA
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	switch {
 	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusMethodNotAllowed:
-		return nil, errors.New(errRemoteNoKeyLimit)
+		return nil, remoteMissing(ctx, p, res, errRemoteNoKeyLimit)
 	case res.StatusCode == http.StatusForbidden:
 		return nil, remoteRefused(p, res, b)
 	case res.StatusCode == http.StatusUnauthorized:

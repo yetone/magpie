@@ -31,6 +31,10 @@ type fakePeer struct {
 	// accounts (#1981): it answers everything but the key's own limit
 	// with 403 gateway_key_held.
 	held bool
+	// version, when set, is told at GET / to any key, as every magpie
+	// answers there; an old magpie's (0.1.600) has neither the limit nor
+	// the cards to tell
+	version string
 }
 
 // peerCards are the cards the remote has, without its keys' own.
@@ -47,6 +51,10 @@ func peerCards(cs []SubscriptionQuota) []SubscriptionQuota {
 func (f *fakePeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.Lock()
 	defer f.Unlock()
+	if r.Method+" "+r.URL.Path == "GET /" && f.version != "" {
+		json.NewEncoder(w).Encode(map[string]any{"name": "magpie", "version": f.version})
+		return
+	}
 	if r.URL.Path == RemoteKeyLimitPath && f.status == 0 {
 		f.limitAsks++
 		if f.limits == nil {
@@ -228,7 +236,7 @@ func TestRemoteMagpieUnreachable(t *testing.T) {
 	}
 	ForgetRemoteCardsForTest()
 	peer.Lock()
-	peer.status = http.StatusNotFound
+	peer.status, peer.version = http.StatusNotFound, "0.1.600"
 	peer.Unlock()
 	if cs := peerCards(RemoteCards(ctx)); len(cs) != 1 || cs[0].Error != errRemoteNoShare {
 		t.Errorf("an old magpie: %+v", cs)
@@ -407,7 +415,7 @@ func TestRemoteMagpieKeyLimits(t *testing.T) {
 	// a magpie too old to tell a key its limit
 	ForgetRemoteCardsForTest()
 	peer.Lock()
-	peer.status, peer.limits = 0, nil
+	peer.status, peer.limits, peer.version = 0, nil, "0.1.600"
 	peer.Unlock()
 	ks = keyCards(RemoteCards(ctx))
 	if len(ks) != 2 {

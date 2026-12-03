@@ -14157,6 +14157,12 @@ function quotaError(err, q) {
   if (/^couldn't reach the remote magpie/.test(err)) return t("Couldn't reach that computer's magpie — check that it is running and its address");
   // a remote magpie's gateway key card (#1547, remote_key_limits.go)
   if (/^remote magpie is too old to tell this key's limit/.test(err)) return t("That computer's magpie is too old to tell this key's limit — update magpie there");
+  // a 404 or 405 from a magpie whose release serves the read: something in
+  // front of it answered, not an old magpie (remoteMissing; yunma1688 on X)
+  const unpassed = /^remote magpie runs ([^,\s]+), which serves this read, but \S+ answered (\d{3})/.exec(err);
+  if (unpassed) return t("That computer's magpie runs {version} but answered HTTP {status} to this read — a proxy or tunnel in front of it may not pass it; hover for more", { version: unpassed[1], status: unpassed[2] });
+  const notMagpie = /^remote magpie's address answered (\d{3})/.exec(err);
+  if (notMagpie) return t("That address answered HTTP {status} and didn't say it is a magpie — check the address and any proxy or tunnel in front of it; hover for more", { status: notMagpie[1] });
   if (/answered its key's limit in a form magpie doesn't read$/.test(err)) return t("That computer answered this key's limit in a form magpie doesn't read — hover for more");
   // a ClinePass card with its balance but not its limits (#79)
   if (/^ClinePass limits couldn't be read/.test(err)) return t("ClinePass limits couldn't be read — hover for why");

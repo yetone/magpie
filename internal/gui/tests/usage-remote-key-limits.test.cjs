@@ -5,7 +5,10 @@
 // keys · Office"), a section per key: its tokens and spend against its
 // caps, named for the period, when they reset, a cycle of days, its calls
 // and that it is used up; a key with no limit says "Unlimited", and a
-// magpie too old to tell says so, in the reader's language. English,
+// magpie too old to tell says so, in the reader's language. One that runs
+// a release serving the read, behind a tunnel that answered 404 for it
+// (yunma1688 on X), says the release and the status, not "too old"; an
+// address where no magpie answers says that. English,
 // Chinese (both), Japanese and German, wide and at a phone's width; no
 // backend, the API is faked here.
 const assert = require("node:assert/strict");
@@ -17,6 +20,8 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(__dirname, "../assets");
 const H = 3600e3, M = 60e3;
 const iso = (ms) => new Date(ms).toISOString();
+const UNPASSED = "remote magpie runs 0.1.5452, which serves this read, but https://magpie.example.com/v1/magpie/limit answered 404 Not Found: a proxy or tunnel in front of it may not pass this path, or the address may not be magpie's own";
+const NOT_MAGPIE = "remote magpie's address answered 405 Method Not Allowed for https://far.example.com/v1/magpie/limit, and 404 Not Found for GET /v1 and 404 Not Found for GET /, not as a magpie would: check the address, and any proxy or tunnel in front of it";
 
 function fixtures(now) {
   const card = { provider: "office/~keys", name: "Office", icon: "magpie", from: "Office", kind: "plan" };
@@ -32,6 +37,8 @@ function fixtures(now) {
       gatewayKey: { limited: true, period: "days", days: 7, reset: iso(now + 50 * H), calls: 2, tokensLeft: 0, spent: true },
       windows: [{ name: "Tokens this cycle", used: 100, amount: 5000, limit: 5000, unit: "tokens", resetsAt: iso(now + 50 * H) }] },
     { ...card, user: "spare", windows: [], error: "remote magpie is too old to tell this key's limit; update magpie on that computer" },
+    { provider: "tun/~keys", name: "Tunnel", icon: "magpie", from: "Tunnel", kind: "plan", user: "Cloudflare Share", windows: [], error: UNPASSED },
+    { provider: "far/~keys", name: "Far", icon: "magpie", from: "Far", kind: "plan", user: "laptop", windows: [], error: NOT_MAGPIE },
   ];
 }
 
@@ -63,15 +70,15 @@ function serve(lang, state) {
 
 const words = {
   en: { head: "Gateway keys · Office", tokens: "Tokens today", spend: "Spend today", count: "1,050 / 10,000 tokens", cycle: "Tokens this cycle", unlimited: "Unlimited",
-    line: "7-day cycle · 2 calls · Used up: that computer refuses this key until it resets", calls: "3 calls", old: "That computer's magpie is too old to tell this key's limit — update magpie there" },
+    line: "7-day cycle · 2 calls · Used up: that computer refuses this key until it resets", calls: "3 calls", old: "That computer's magpie is too old to tell this key's limit — update magpie there", unpassed: "That computer's magpie runs 0.1.5452 but answered HTTP 404 to this read — a proxy or tunnel in front of it may not pass it; hover for more", notMagpie: "That address answered HTTP 405 and didn't say it is a magpie — check the address and any proxy or tunnel in front of it; hover for more" },
   zh: { head: "网关密钥 · Office", tokens: "今日 Token", spend: "今日花费", count: "1,050 / 10,000 token", cycle: "本周期 Token", unlimited: "无限",
-    line: "7 天周期 · 2 次调用 · 已用完：那台电脑在重置前会拒绝这个密钥", calls: "3 次调用", old: "那台电脑的 magpie 版本太旧，无法告知这个密钥的限额 — 请在那边更新 magpie" },
+    line: "7 天周期 · 2 次调用 · 已用完：那台电脑在重置前会拒绝这个密钥", calls: "3 次调用", old: "那台电脑的 magpie 版本太旧，无法告知这个密钥的限额 — 请在那边更新 magpie", unpassed: "那台电脑的 magpie 是 0.1.5452，但这次读取得到 HTTP 404 — 它前面的代理或隧道可能没有放行；悬停查看详情", notMagpie: "那个地址返回 HTTP 405，也没表明自己是 magpie — 请检查地址，以及它前面的代理或隧道；悬停查看详情" },
   "zh-TW": { head: "閘道金鑰 · Office", tokens: "今日 Token", spend: "今日花費", count: "1,050 / 10,000 token", cycle: "本週期 Token", unlimited: "無限",
-    line: "7 天週期 · 2 次呼叫 · 已用完：那臺電腦在重設前會拒絕這個金鑰", calls: "3 次呼叫", old: "那臺電腦的 magpie 版本太舊，無法告知這個金鑰的限額 — 請在那邊更新 magpie" },
+    line: "7 天週期 · 2 次呼叫 · 已用完：那臺電腦在重設前會拒絕這個金鑰", calls: "3 次呼叫", old: "那臺電腦的 magpie 版本太舊，無法告知這個金鑰的限額 — 請在那邊更新 magpie", unpassed: "那臺電腦的 magpie 是 0.1.5452，但這次讀取得到 HTTP 404 — 它前面的代理或通道可能沒有放行；懸停查看詳情", notMagpie: "那個位址回傳 HTTP 405，也沒表明自己是 magpie — 請檢查位址，以及它前面的代理或通道；懸停查看詳情" },
   ja: { head: "ゲートウェイキー · Office", tokens: "今日のトークン", spend: "今日の費用", count: "1,050 / 10,000 トークン", cycle: "この周期のトークン", unlimited: "無制限",
-    line: "7 日の周期 · 2 回の呼び出し · 使い切りました：リセットまでそのコンピューターはこのキーを拒否します", calls: "3 回の呼び出し", old: "そのコンピューターの magpie は古く、このキーの上限を伝えられません — そちらで magpie を更新してください" },
+    line: "7 日の周期 · 2 回の呼び出し · 使い切りました：リセットまでそのコンピューターはこのキーを拒否します", calls: "3 回の呼び出し", old: "そのコンピューターの magpie は古く、このキーの上限を伝えられません — そちらで magpie を更新してください", unpassed: "そのコンピューターの magpie は 0.1.5452 ですが、この読み取りに HTTP 404 が返りました — 手前のプロキシやトンネルが通していない可能性があります。ホバーで詳細", notMagpie: "そのアドレスは HTTP 405 を返し、magpie だと名乗りませんでした — アドレスと、手前のプロキシやトンネルを確認してください。ホバーで詳細" },
   de: { head: "Zugangsschlüssel · Office", tokens: "Token heute", spend: "Ausgaben heute", count: "1,050 / 10,000 Token", cycle: "Token in diesem Zyklus", unlimited: "Unbegrenzt",
-    line: "7-Tage-Zyklus · 2 Aufrufe · Aufgebraucht: Dieser Computer lehnt den Schlüssel bis zum Zurücksetzen ab", calls: "3 Aufrufe", old: "Das magpie auf diesem Computer ist zu alt, um das Limit dieses Schlüssels zu nennen — aktualisiere magpie dort" },
+    line: "7-Tage-Zyklus · 2 Aufrufe · Aufgebraucht: Dieser Computer lehnt den Schlüssel bis zum Zurücksetzen ab", calls: "3 Aufrufe", old: "Das magpie auf diesem Computer ist zu alt, um das Limit dieses Schlüssels zu nennen — aktualisiere magpie dort", unpassed: "Das magpie dieses Computers läuft auf 0.1.5452, hat diese Abfrage aber mit HTTP 404 beantwortet — ein Proxy oder Tunnel davor lässt sie womöglich nicht durch; für mehr darüberfahren", notMagpie: "Diese Adresse hat mit HTTP 405 geantwortet und sich nicht als magpie ausgewiesen — prüfe die Adresse und einen Proxy oder Tunnel davor; für mehr darüberfahren" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -119,6 +126,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.match(await lines.nth(1).getAttribute("class"), /spent/);
         // a magpie too old to tell
         assert.equal((await card.locator(".subscription-error").textContent()).trim(), w.old);
+        // a current magpie a tunnel didn't pass the read to, and an address
+        // that isn't a magpie: what answered, not "too old"; the whole
+        // error on hover
+        for (const [id, said, raw] of [["tun/~keys", w.unpassed, UNPASSED], ["far/~keys", w.notMagpie, NOT_MAGPIE]]) {
+          const e = page.locator(`.subscription-card[data-provider="${id}"] .subscription-error`);
+          assert.equal((await e.textContent()).trim(), said);
+          assert.equal(await e.getAttribute("title"), raw);
+        }
 
         // Used / Left turns the key's count to what is left
         await page.locator("#quotaMode .opt").nth(1).click();
