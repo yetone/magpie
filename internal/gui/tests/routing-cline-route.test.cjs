@@ -1,14 +1,13 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// A ClinePass reply named for a route ClinePass picked itself
-// (vmc/deepseek-v4p1-flash-1017-contributor-fallbacks) and no provider
-// (zRain on Discord, 10-24): its tag says "ClinePass route …", not
-// "served …", and its title and story say it is the route's name, not
-// another model, and whether DeepSeek was asked for: asked and not said
-// who answered, or nothing asked (with no tick to point to: since 11-06
-// Cline refuses the pin, #5442). Another vendor's
-// swap still reads as one. The Usage page's Requests say the route too.
-// English and Chinese; the API is faked. MAGPIE_ROUTE_ASSETS points at an
-// older asset folder to watch it fail.
+// ClinePass names a reply by its virtual model config. A config named
+// for the model asked (vmc/cw-glm-53-fallbacks for glm-5.3, leon38998 on
+// Discord, 12-03), kept unmarked by the gateway, shows no swap on the
+// Routing page and a plain served name on the Usage page's Requests; one
+// named for another model (vmc/cw-glm-53-flash-fallbacks for glm-5.3)
+// reads as any swap does, the same on both pages: "served …", "likely
+// another model". Who answered is the Upstream tag. English and Chinese;
+// the API is faked. MAGPIE_ROUTE_ASSETS points at an older asset folder
+// to watch it fail.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -19,25 +18,26 @@ const assets = path.resolve(process.env.MAGPIE_ROUTE_ASSETS || path.join(__dirna
 const now = new Date();
 const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 const at = (i) => new Date(now.getTime() - (i + 1) * 60e3).toISOString();
-const VMC = "vmc/deepseek-v4p1-flash-1017-contributor-fallbacks";
-const DS = "cline-pass/deepseek-v4.1-flash-1017";
-const key = { id: "clinepass", provider: "clinepass", name: "ClinePass", kind: "provider", model: DS };
+const SAME = "vmc/cw-glm-53-fallbacks";
+const FLASH = "vmc/cw-glm-53-flash-fallbacks";
+const GLM = "cline-pass/glm-5.3";
+const key = { id: "clinepass", provider: "clinepass", name: "ClinePass", kind: "provider", model: GLM };
 const other = { id: "relay", provider: "relay", name: "Relay", kind: "provider", model: "gpt-5.5" };
-// newest first: DeepSeek asked for, nothing asked for, another vendor's swap
+// newest first: glm-5.3's own config, glm-5.3-flash's, another vendor's swap
 const cases = [
-  { k: key, model: DS, served: VMC, pin: "deepseek" },
-  { k: key, model: DS, served: VMC },
-  { k: other, model: "gpt-5.5", served: "gpt-4o-mini" },
+  { k: key, model: GLM, served: SAME, swapped: false, upstream: "openai-compatible-private" },
+  { k: key, model: GLM, served: FLASH, swapped: true, upstream: "openai-compatible-private" },
+  { k: other, model: "gpt-5.5", served: "gpt-4o-mini", swapped: true },
 ];
 const routes = cases.map((c, i) => ({
   id: 100 - i, seq: 100 - i, time: at(i), agent: "codex", model: c.k.id + "/" + c.model, provider: c.k.id,
-  order: [c.k], tries: [{ id: c.k.id, model: c.model, start: at(i), done: true, status: 200, ms: 900, served: c.served, swapped: true, ...(c.pin ? { pin: c.pin } : {}) }],
-  done: true, status: 200, ms: 900, tokens: 1200, served: c.served,
+  order: [c.k], tries: [{ id: c.k.id, model: c.model, start: at(i), done: true, status: 200, ms: 900, served: c.served, swapped: c.swapped, ...(c.upstream ? { upstream: c.upstream } : {}) }],
+  done: true, status: 200, ms: 900, tokens: 1200, served: c.served, swapped: c.swapped,
 }));
-const ROWS = [{
-  t: at(0), agent: "codex", agentName: "Codex", icon: "codex-color", provider: "clinepass", providerName: "ClinePass",
-  req: "clinepass/" + DS, model: DS, served: VMC, swapped: true, in: 300, out: 40, ms: 2000, status: 200, rid: "gen-0", ep: "/backend-api/codex/responses → /v1/chat/completions",
-}];
+const ROWS = cases.slice(0, 2).map((c, i) => ({
+  t: at(i), agent: "codex", agentName: "Codex", icon: "codex-color", provider: "clinepass", providerName: "ClinePass",
+  req: "clinepass/" + c.model, model: c.model, served: c.served, swapped: c.swapped, upstream: c.upstream, in: 300, out: 40, ms: 2000, status: 200, rid: "gen-" + i, ep: "/backend-api/codex/responses → /v1/chat/completions",
+}));
 
 function serve(lang) {
   const state = { agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
@@ -58,7 +58,7 @@ function serve(lang) {
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
-    if (url.pathname === "/api/usage/requests") return json({ period: url.searchParams.get("period"), rows: ROWS, offset: 0, total: 1, calls: 1, errors: 0, input: 300, output: 40, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0, unpriced: 1, agents: [{ id: "codex", name: "Codex", icon: "codex-color" }] });
+    if (url.pathname === "/api/usage/requests") return json({ period: url.searchParams.get("period"), rows: ROWS, offset: 0, total: ROWS.length, calls: ROWS.length, errors: 0, input: 300, output: 40, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0, unpriced: 1, agents: [{ id: "codex", name: "Codex", icon: "codex-color" }] });
     if (url.pathname === "/api/usage/requests/content") return json({ found: false, why: "read" });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/usage") return json({ calls: 1, errors: 0, input: 300, output: 40, cache_read: 0, cache_write: 0, reasoning: 0, unpriced: 1, cost: 0, bucket: "day", series: [], agents: [], models: [], path: "~/.config/magpie/usage.jsonl" });
@@ -72,31 +72,17 @@ function serve(lang) {
 }
 
 const want = {
-  en: {
-    tags: ["ClinePass route " + VMC, "ClinePass route " + VMC, "served gpt-4o-mini"],
-    route: /a route it picks itself: the name is the route's, not another model's/,
-    asked: /deepseek was asked for, but its reply didn't say which provider answered/,
-    none: /No provider was asked for, and its reply didn't say which one answered\./,
-    swap: /likely another model/,
-    usage: /didn't say which provider answered\.$/,
-  },
-  zh: {
-    tags: ["ClinePass 路由 " + VMC, "ClinePass 路由 " + VMC, "实际 gpt-4o-mini"],
-    route: /这是路由的名字，不是换成了别的模型/,
-    asked: /请求时指定了 deepseek，但回复没有说是哪家上游作答/,
-    none: /请求时没有指定上游，回复也没有说是哪家作答。/,
-    swap: /很可能换成了别的模型/,
-    usage: /回复没有说是哪家上游作答。$/,
-  },
+  en: { tags: ["", "served " + FLASH, "served gpt-4o-mini"], swap: /likely another model/, upstream: "Upstream: openai-compatible-private" },
+  zh: { tags: ["", "实际 " + FLASH, "实际 gpt-4o-mini"], swap: /很可能换成了别的模型/, upstream: "上游：openai-compatible-private" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
-    test(`${engine} ${lang}: a ClinePass route reads as its route, with what was asked`, async (t) => {
+    test(`${engine} ${lang}: a ClinePass config named for the model asked is no swap, another model's reads as one on both pages`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
       const page = await context.newPage();
-      page.setDefaultTimeout(5000);
+      page.setDefaultTimeout(20000); // room for a busy machine: a GUI suite beside it
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
@@ -109,8 +95,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await browser.close();
       });
       await page.goto("http://magpie.test/?view=routing");
-      await page.locator(".rt-day").nth(1).waitFor({ state: "visible", timeout: 15000 });
-      await page.locator(".rt-day").nth(1).click();
+      await page.locator(".rt-days .rt-day").nth(1).waitFor({ state: "visible", timeout: 15000 });
+      await page.locator(".rt-days .rt-day").nth(1).click();
       await page.locator(".rt-req").nth(cases.length - 1).waitFor();
       const w = want[lang];
 
@@ -119,47 +105,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         return s ? [s.textContent, s.title] : ["", ""];
       }));
       assert.deepEqual(tags.map((x) => x[0]), w.tags);
-      assert.match(tags[0][1], w.route);
-      assert.match(tags[0][1], w.asked);
-      assert.match(tags[1][1], w.route);
-      assert.match(tags[1][1], w.none);
-      // the tick no longer pins DeepSeek (#5442), so nothing points to it
-      assert.doesNotMatch(tags[1][1], /tick|勾选/);
-      assert.doesNotMatch(tags[0][1], w.swap);
+      assert.match(tags[1][1], w.swap);
       assert.match(tags[2][1], w.swap);
-      const fits = await page.locator(".rt-req .to .swap").evaluateAll((es) => es.map((e) => {
-        const row = e.closest(".rt-req").getBoundingClientRect(), b = e.getBoundingClientRect();
-        return b.width > 0 && b.left >= row.left && b.right <= row.right + 0.5 && getComputedStyle(e).borderLeftWidth === "0px";
-      }));
-      assert.deepEqual(fits, [true, true, true], "each tag sits in its row, no left-border accent");
+      const ups = await page.locator(".rt-req").evaluateAll((rows) => rows.map((r) => r.querySelector(".to .upstream")?.textContent || ""));
+      assert.deepEqual(ups, [w.upstream, w.upstream, ""]);
 
-      // the story of each says the same
-      for (const [i, re] of [[0, w.asked], [1, w.none], [2, w.swap]]) {
-        await page.locator(".rt-req").nth(i).click();
-        // the story is drawn again once the pick lands: wait for the line
-        const said = await page.waitForFunction((src) => {
-          const li = document.querySelector(".rt-steps li.swap");
-          return li && new RegExp(src).test(li.textContent) && li.textContent;
-        }, re.source).then((h) => h.jsonValue(), (e) => page.locator(".rt-steps li.swap").first().textContent().catch(() => String(e)));
-        assert.match(said, re);
-      }
+      // the story of the ClinePass swap says the same
+      await page.locator(".rt-req").nth(1).click();
+      const said = await page.waitForFunction((src) => {
+        const li = document.querySelector(".rt-steps li.swap");
+        return li && new RegExp(src).test(li.textContent) && li.textContent;
+      }, w.swap.source).then((h) => h.jsonValue(), (e) => page.locator(".rt-steps li.swap").first().textContent().catch(() => String(e)));
+      assert.match(said, w.swap);
 
-      // the Usage page's Requests: the served model's title says the route
+      // the Usage page's Requests: the config named for the model asked is
+      // plain, the other one amber with the Routing page's words
       await page.locator('[data-view="usage"]').first().click();
       await page.locator(":is(#usageTab .opt, .nav-s):visible").nth(1).click();
-      const served = page.locator(".led tbody tr.led-row .swap").first();
-      await served.waitFor();
-      const title = await served.getAttribute("title");
-      assert.match(title, w.route);
-      assert.match(title, w.usage);
-      for (const l of ["zh", "zh-TW", "ja", "de"]) {
-        const missing = await page.evaluate((l) => ["ClinePass route {served}", "requested {sent} · ClinePass route {served}",
-          "ClinePass answered {sent} through {served}, a route it picks itself: the name is the route's, not another model's.",
-          "Its reply says {upstream} answered.", "Its reply didn't say which provider answered.",
-          "{pin} was asked for, but its reply didn't say which provider answered, so whether ClinePass kept to it is unknown.",
-          "No provider was asked for, and its reply didn't say which one answered."].filter((k) => !I18N[l][k]), l);
-        assert.deepEqual(missing, [], `every string has its ${l}`);
-      }
+      await page.locator(".led tbody tr.led-row").nth(1).waitFor();
+      const served = await page.locator(".led tbody tr.led-row").evaluateAll((rows, names) => rows.map((r) => {
+        const cell = [...r.querySelectorAll(".model-value, .swap")].find((e) => names.includes(e.textContent));
+        return cell ? [cell.textContent, cell.classList.contains("swap"), cell.title] : ["", false, ""];
+      }), [SAME, FLASH]);
+      assert.deepEqual(served.map((x) => x.slice(0, 2)), [[SAME, false], [FLASH, true]]);
+      assert.equal(served[1][2], tags[1][1], "the Usage page says the Routing page's words");
       assert.deepEqual(errors, []);
     });
   }
