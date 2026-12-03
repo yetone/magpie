@@ -31,6 +31,10 @@ func agyTUIAskedWorld(t *testing.T) (ctx context.Context, a, b string, reads fun
 		mu.Lock()
 		got = append(got, r.URL.Query().Get("asked"))
 		mu.Unlock()
+		if f, ok := agyFakeReply.Load().(func(http.ResponseWriter)); ok && f != nil {
+			f(w)
+			return
+		}
 		resets := time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
 		fmt.Fprintf(w, `{"windows":[{"name":"7 days","used":40,"resetsAt":%q,"span":604800,"pool":"Claude & GPT","aside":true}]}`, resets)
 	}))
@@ -164,5 +168,75 @@ func TestAgyTUIUsageReadWhenAsked(t *testing.T) {
 	}
 	if why := UsageUnread("plugin:" + agyTUIID); !strings.Contains(why, "magpie quota refresh agy-tui") {
 		t.Fatalf("UsageUnread for agy-tui: %q", why)
+	}
+}
+
+// agy-tui's refresh is a reading routing takes none of either, so what an
+// account's refresh finds room for is told (OnEased) as agy-cli's is
+// (mayne_wong on X): for that account alone, the full model left out,
+// and nothing for a refresh that failed. A refresh naming no account
+// tells each account it read.
+func TestAgyTUIReadingTellsItsRoom(t *testing.T) {
+	ctx, a, b, reads := agyTUIAskedWorld(t)
+	easedHooks.Lock()
+	hooks := easedHooks.fs
+	easedHooks.Unlock()
+	t.Cleanup(func() {
+		easedHooks.Lock()
+		easedHooks.fs = hooks
+		easedHooks.Unlock()
+	})
+	type told struct {
+		who        string
+		opus, gemi bool
+	}
+	var mu sync.Mutex
+	var got []told
+	OnEased(func(agent, user string, room func(string) bool) {
+		mu.Lock()
+		got = append(got, told{agent + "/" + user, room("claude-opus-4-6"), room("gemini-3-pro")})
+		mu.Unlock()
+	})
+	toldNow := func() []told {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]told(nil), got...)
+	}
+	resets := time.Now().Add(115 * time.Hour).UTC().Format(time.RFC3339)
+	agyFakeReply.Store(func(w http.ResponseWriter) {
+		fmt.Fprintf(w, `{"windows":[`+
+			`{"name":"Claude Opus 4.6","family":"Claude","model":"claude-opus-4-6","used":5,"resetsAt":%[1]q,"span":604800},`+
+			`{"name":"Gemini 3 Pro","family":"Gemini","model":"gemini-3-pro","used":100,"resetsAt":%[1]q,"span":604800}]}`, resets)
+	})
+	t.Cleanup(func() { agyFakeReply.Store((func(http.ResponseWriter))(nil)) })
+	card := PluginID(agyTUIID)
+	agent := "plugin:" + agyTUIID
+
+	RefreshUsage(ctx, card, a)
+	if g := toldNow(); len(g) != 1 || g[0] != (told{agent + "/" + a, true, false}) {
+		t.Fatalf("%s's refresh finding Opus roomy and Gemini full told %+v", a, g)
+	}
+
+	agyFakeReply.Store(func(w http.ResponseWriter) { w.WriteHeader(http.StatusUnauthorized) })
+	RefreshUsage(ctx, card, b)
+	if r := reads(); len(r) != 2 {
+		t.Fatalf("the refreshes read %q", r)
+	}
+	if g := toldNow(); len(g) != 1 {
+		t.Fatalf("%s's refresh that failed told %+v", b, g)
+	}
+
+	agyFakeReply.Store(func(w http.ResponseWriter) {
+		fmt.Fprintf(w, `{"windows":[{"name":"Claude Opus 4.6","model":"claude-opus-4-6","used":5,"resetsAt":%q,"span":604800}]}`, resets)
+	})
+	RefreshUsage(ctx, card, "")
+	g := toldNow()[1:]
+	var who []string
+	for _, x := range g {
+		who = append(who, x.who)
+	}
+	slices.Sort(who)
+	if !slices.Equal(who, []string{agent + "/" + a, agent + "/" + b}) {
+		t.Fatalf("a refresh of every agy-tui account told %+v", g)
 	}
 }

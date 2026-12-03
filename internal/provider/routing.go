@@ -1134,6 +1134,7 @@ func readAllowances(agent string) map[string]Allowance {
 				c.read[key] = st
 			}
 			var renewed, restarts, credits []string
+			eased := map[string]func(string) bool{}
 			for user, a := range all {
 				key := agent + "/" + strings.ToLower(user)
 				if c.renewed[key] > began {
@@ -1146,6 +1147,8 @@ func readAllowances(agent string) map[string]Allowance {
 				if was, ok := c.seen[key]; ok {
 					if a.renewedFrom(was.a, was.at, share, now) {
 						renewed = append(renewed, user)
+					} else if a.eased(was.a, now) {
+						eased[user] = a.roomFor(share, now)
 					}
 					if a.startedAgain(was.a, was.at, share, now) {
 						restarts = append(restarts, user)
@@ -1188,6 +1191,9 @@ func readAllowances(agent string) map[string]Allowance {
 			}
 			for _, user := range restarts {
 				tellStarted(agent, user)
+			}
+			for user, room := range eased {
+				tellEased(agent, user, room)
 			}
 			for _, user := range credits {
 				if agent != "codex" || CodexCredits(user) {
@@ -1292,6 +1298,35 @@ func OnStarted(f func(agent, user string)) {
 var startedHooks struct {
 	sync.Mutex
 	fs []func(agent, user string)
+}
+
+// OnEased has f told when a reading finds an account's window clearly
+// roomier than the last did (Allowance.eased) while not telling it
+// renewed, or when a reading the user asked for finds room in an account
+// routing reads nothing of (agy-cli's, agyAskedCard): what the vendor
+// gave the time of is asked once again, its refusal standing otherwise.
+// agent and user are OnRenewed's; room says whether the reading leaves
+// model (or, for "", the whole account) room, so a rest of a model still
+// read full isn't asked for another's window.
+func OnEased(f func(agent, user string, room func(model string) bool)) {
+	easedHooks.Lock()
+	easedHooks.fs = append(easedHooks.fs, f)
+	easedHooks.Unlock()
+}
+
+var easedHooks struct {
+	sync.Mutex
+	fs []func(agent, user string, room func(model string) bool)
+}
+
+// tellEased tells those OnEased asked.
+func tellEased(agent, user string, room func(model string) bool) {
+	easedHooks.Lock()
+	fs := easedHooks.fs
+	easedHooks.Unlock()
+	for _, f := range fs {
+		f(agent, user, room)
+	}
 }
 
 // renewedNow tells those OnRenewed asked, and forgets the account's

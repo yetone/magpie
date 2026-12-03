@@ -83,6 +83,60 @@ func (a Allowance) startedAgain(was Allowance, wasAt time.Time, share float64, n
 	return false
 }
 
+// eased says whether a, read at now, finds a window was, read before it,
+// also had clearly roomier: used at least easedBy points less, or its
+// reset at least easedSooner sooner than it stood. A plan raised, a reset bought
+// or the vendor easing its limit shows so, while the window need not have
+// been read full before: mayne_wong on X (agy-cli), an account refused
+// till a reset 115h on, its plan upgraded, was answered that refusal till
+// magpie restarted, as no reading had found its window full (renewedFrom)
+// and the reset was not a later cycle (startedAgain). Only windows both
+// readings have are weighed: one not read this time, or a reading that
+// failed, tells nothing.
+func (a Allowance) eased(was Allowance, now time.Time) bool {
+	type key struct{ name, model string }
+	before := map[key]Limit{}
+	for _, l := range was {
+		before[key{l.Name, l.Model}] = l
+	}
+	for _, l := range a {
+		w, ok := before[key{l.Name, l.Model}]
+		if !ok {
+			continue
+		}
+		if w.Used-l.Used >= easedBy {
+			return true
+		}
+		if !w.Resets.IsZero() && !l.Resets.IsZero() && w.Resets.After(now) && w.Resets.Sub(l.Resets) >= easedSooner {
+			return true
+		}
+	}
+	return false
+}
+
+// easedBy and easedSooner are how much roomier a window reads for eased:
+// past what a window counting down by itself shows between two readings
+// a minute apart, and past a reset said in seconds from now.
+const (
+	easedBy     = 10.0
+	easedSooner = 10 * time.Minute
+)
+
+// roomFor is whether a, read at now, leaves model room: none of the
+// windows that count it used to share with its reset still ahead, or not
+// known. For "" it is the whole account: no window full at all.
+func (a Allowance) roomFor(share float64, now time.Time) func(model string) bool {
+	return func(model string) bool {
+		model = strings.ToLower(model)
+		for _, l := range a {
+			if (model == "" || l.applies(model)) && l.Used >= share && (l.Resets.IsZero() || l.Resets.After(now)) {
+				return false
+			}
+		}
+		return true
+	}
+}
+
 // fullTill is when the windows in leaves full at share at now renew: the
 // last of their resets, zero when none is full, and far off when one is
 // full with its reset not known.

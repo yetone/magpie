@@ -245,9 +245,9 @@ func readKeyAllowance(p Provider, id string, gen int) {
 		return // forgotten while it was read: read again
 	}
 	e.loading, e.at = false, now
-	var renewed, started bool
+	var renewed, started, eased bool
 	if err == nil {
-		renewed, started = e.keep(a, SpentShareOf(p.Routing), now)
+		renewed, started, eased = e.keep(a, SpentShareOf(p.Routing), now)
 	}
 	if err == nil {
 		r.at, r.seq = now, seq
@@ -264,6 +264,9 @@ func readKeyAllowance(p Provider, id string, gen int) {
 	if started {
 		tellStarted("", id)
 	}
+	if eased {
+		tellEased("", id, a.roomFor(SpentShareOf(p.Routing), now))
+	}
 }
 
 // keep has the key go by a, read at now, and says whether a window it
@@ -271,8 +274,9 @@ func readKeyAllowance(p Provider, id string, gen int) {
 // till sooner — its limit raised, its usage reset, or the window started
 // again — and whether one stands started again in fact, its reset gone
 // by or a new, later cycle (what the vendor itself timed waits for,
-// #2718).
-func (e *keyAllowance) keep(a Allowance, share float64, now time.Time) (renewed, started bool) {
+// #2718); and, when not renewed, whether one reads clearly roomier than
+// before (Allowance.eased).
+func (e *keyAllowance) keep(a Allowance, share float64, now time.Time) (renewed, started, eased bool) {
 	old, wasAt := e.a, e.aAt
 	was := old.Full("", share, now)
 	e.a, e.aAt = a, now
@@ -280,7 +284,8 @@ func (e *keyAllowance) keep(a Allowance, share float64, now time.Time) (renewed,
 		renewed = true
 	}
 	started = a.startedAgain(old, wasAt, share, now)
-	return renewed, started
+	eased = !renewed && a.eased(old, now)
+	return renewed, started, eased
 }
 
 // keyWindows asks the vendor for p's key's windows, as the key's card
@@ -482,7 +487,7 @@ func noteKeyAllowance(p Provider, ws []QuotaWindow, now time.Time) {
 		e = &keyAllowance{}
 		c.m[id] = e
 	}
-	renewed, started := e.keep(a, SpentShareOf(p.Routing), now)
+	renewed, started, eased := e.keep(a, SpentShareOf(p.Routing), now)
 	e.at = now
 	c.Unlock()
 	if renewed {
@@ -490,6 +495,9 @@ func noteKeyAllowance(p Provider, ws []QuotaWindow, now time.Time) {
 	}
 	if started {
 		tellStarted("", id)
+	}
+	if eased {
+		tellEased("", id, a.roomFor(SpentShareOf(p.Routing), now))
 	}
 }
 

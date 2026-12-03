@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/update"
@@ -192,7 +193,29 @@ func agyAskedCard(ctx context.Context, pp plugin.Provider, ls []Login, user stri
 	}
 	forgetLoginReading(on)
 	rctx := context.WithValue(ctx, agyAskedKey{}, true)
-	return keepReading(rctx, readNow(namedFor(on, pluginLoginQuota(rctx, on))), on.User), on.User
+	q := readNow(namedFor(on, pluginLoginQuota(rctx, on)))
+	agyAskedRoom(pp, on.User, q)
+	return keepReading(rctx, q, on.User), on.User
+}
+
+// agyAskedRoom tells the gateway (OnEased) what a reading the user asked
+// for found room for: routing reads none of agy's usage (usageWithheld),
+// so a refusal agy timed (Resets in 115h) was held till that time though
+// the plan was upgraded and the user's refresh showed the room (mayne_wong
+// on X). A model the reading finds room for is asked once again; one it
+// finds full, and every model after a reading that failed or read no
+// window, is not. agy-cli's reading and each agy-tui account's tell it.
+func agyAskedRoom(pp plugin.Provider, user string, q SubscriptionQuota) {
+	if q.Error != "" || len(q.Windows) == 0 {
+		return
+	}
+	now := time.Now()
+	a := allowanceOf(q.Windows, now)
+	if len(a) == 0 {
+		return
+	}
+	agent := pluginAgent(pp)
+	tellEased(agent, user, a.roomFor(renewalShare(agent), now))
 }
 
 // keptAgyUsage is what was kept of agy-cli's accounts ls, asking no one:
@@ -268,7 +291,9 @@ func agyTUICardFetches(ctx context.Context, via func(string) context.Context, hi
 			out = append(out, func() SubscriptionQuota {
 				forgetLoginReading(l)
 				rctx := context.WithValue(via(PluginID(pp.ID)), agyAskedKey{}, true)
-				return named(keepReading(rctx, readNow(namedFor(l, pluginLoginQuota(rctx, l))), l.User), l.User)
+				q := readNow(namedFor(l, pluginLoginQuota(rctx, l)))
+				agyAskedRoom(pp, l.User, q)
+				return named(keepReading(rctx, q, l.User), l.User)
 			})
 		}
 	}
