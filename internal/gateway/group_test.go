@@ -86,6 +86,12 @@ func fresh(t *testing.T) {
 	levelled.Lock()
 	levelled.m = map[string]levelling{}
 	levelled.Unlock()
+	// a turn's state another test's account was told: its fake upstream
+	// numbers states by request, so -count=2 sent the first count's state
+	// on the second count's first request
+	codexTurnStates.Lock()
+	codexTurnStates.byTurn, codexTurnStates.byState = map[string]codexTurnState{}, map[string]codexTurnState{}
+	codexTurnStates.Unlock()
 	provider.ForgetCopilotForTest()
 	provider.ForgetRemoteCardsForTest()
 	provider.ForgetKeptCardsForTest()
