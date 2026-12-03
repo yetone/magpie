@@ -117,7 +117,7 @@ func TestZenFreeClaudeCodeTools(t *testing.T) {
 	if sent["stream"] != true {
 		t.Fatalf("not streamed: %v", sent)
 	}
-	if n := toolNames(sent); strings.Join(n, ",") != "Bash,read,grep,edit,glob,question,shell,skill,subagent,webfetch,websearch,write,execute" {
+	if n := toolNames(sent); strings.Join(n, ",") != zenWireName("Bash", nil)+",read,grep,edit,glob,question,shell,skill,subagent,webfetch,websearch,write,execute" {
 		t.Fatalf("tools %v", n)
 	}
 	tc, _ := json.Marshal(sent["tool_choice"])
@@ -232,7 +232,7 @@ func TestZenFreeZeroCostModels(t *testing.T) {
 		zenSend(t, s, "/v1/chat/completions", strings.Replace(body, "%s", m, 1))
 		sent := got["opencode.ai"][i]
 		free := i < 2
-		if n := strings.Join(toolNames(sent), ","); (n == "Bash,edit,glob,grep,question,read,shell,skill,subagent,webfetch,websearch,write,execute") != free {
+		if n := strings.Join(toolNames(sent), ","); (n == zenWireName("Bash", nil)+",edit,glob,grep,question,read,shell,skill,subagent,webfetch,websearch,write,execute") != free {
 			t.Errorf("%s: tools %s", m, n)
 		}
 		if (sent["stream"] == true) != free {

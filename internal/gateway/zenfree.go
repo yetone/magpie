@@ -2,8 +2,12 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -27,6 +31,13 @@ import (
 //     Code's Read, Edit, Glob and Grep) is offered under the lowercase name,
 //     and the model's calls of it go back to the client under the client's
 //     own;
+//   - every other tool of the client's (Claude Code's Bash, Agent,
+//     ScheduleWakeup) is offered under a name made from a hash of its own
+//     (zenWireName), in the tool list, the calls so far and tool_choice,
+//     and the model's calls of it go back under the client's name; a call
+//     the model makes by the client's own name goes back as it came;
+//   - each description of the client's goes with its spaces no-break
+//     (zenSpaced); its parameters go as they came;
 //   - a missing core tool (Claude Code's Bash is not shell) is offered as
 //     a stub that says never to call it, with OpenCode's own parameters.
 //     On Chat each tool says strict false, as OpenCode's do. tool_choice
@@ -52,7 +63,12 @@ const zenStubNote = "(The model asked for a tool this session doesn't have.)"
 func zenFreeTools(r *Request) *zenTools {
 	z := &zenTools{back: map[string]string{}, stubs: map[string]bool{}}
 	tools := slices.Clone(r.Tools)
+	for i := range tools {
+		tools[i].Description = zenSpaced(tools[i].Description)
+	}
+	official := map[string]bool{}
 	for _, need := range provider.OpenCodeTools {
+		official[need] = true
 		i := slices.IndexFunc(tools, func(t Tool) bool { return t.Name == need })
 		if i < 0 {
 			i = slices.IndexFunc(tools, func(t Tool) bool { return strings.EqualFold(t.Name, need) })
@@ -67,25 +83,54 @@ func zenFreeTools(r *Request) *zenTools {
 		tools = append(tools, Tool{Name: need, Description: provider.OpenCodeStub, Schema: json.RawMessage(provider.OpenCodeToolSchemas[need])})
 		z.stubs[need] = true
 	}
-	r.Tools = tools
-	r.strictSaid = true
-	zenEnvironment(r)
-	if len(z.back) == 0 {
-		return z
-	}
-	to := map[string]string{}
+	to := map[string]string{} // the client's name → the name offered under
 	for up, own := range z.back {
 		to[own] = up
 	}
+	taken := maps.Clone(official)
+	for _, t := range r.Tools {
+		taken[t.Name] = true
+	}
+	hide := func(own string) string {
+		if up, ok := to[own]; ok {
+			return up
+		}
+		if official[own] {
+			return own
+		}
+		up := zenWireName(own, taken)
+		taken[up] = true
+		to[own], z.back[up] = up, own
+		return up
+	}
+	for i, t := range tools {
+		if !official[t.Name] {
+			tools[i].Name = hide(t.Name)
+		}
+	}
+	r.Tools = tools
+	r.strictSaid = true
+	zenEnvironment(r)
 	msgs := slices.Clone(r.Messages)
 	for i, m := range msgs {
 		var parts []Part
 		for j, p := range m.Parts {
-			if up, ok := to[p.Name]; ok && p.Kind == ToolCall {
-				if parts == nil {
-					parts = slices.Clone(m.Parts)
+			named := (p.Kind == ToolCall || p.Kind == ToolResult) && p.Name != "" && hide(p.Name) != p.Name
+			if !named && len(p.Loads) == 0 {
+				continue
+			}
+			if parts == nil {
+				parts = slices.Clone(m.Parts)
+			}
+			if named {
+				parts[j].Name = hide(p.Name)
+			}
+			if len(p.Loads) > 0 {
+				loads := make([]string, len(p.Loads))
+				for k, n := range p.Loads {
+					loads[k] = hide(n)
 				}
-				parts[j].Name = up
+				parts[j].Loads = loads
 			}
 		}
 		if parts != nil {
@@ -93,12 +138,36 @@ func zenFreeTools(r *Request) *zenTools {
 		}
 	}
 	r.Messages = msgs
-	if name, ok := strings.CutPrefix(r.ToolChoice, "name:"); ok {
-		if up, ok := to[name]; ok {
-			r.ToolChoice = "name:" + up
-		}
+	if name, ok := strings.CutPrefix(r.ToolChoice, "name:"); ok && name != "" {
+		r.ToolChoice = "name:" + hide(name)
 	}
 	return z
+}
+
+// zenWireName is the name a tool of the client's that isn't one of
+// OpenCode's is offered under: a plain name made from a hash of its own,
+// the same on every turn of a conversation, and none in taken. Zen's free
+// tier answers 429 FreeUsageLimitError, the answer an exhausted network
+// gets, to a request offering tools by some other agents' names
+// (opencode2api found Claude Code's ReportFindings beside ScheduleWakeup
+// refused every time, and either one renamed served); a name made here
+// is one no list of other agents' names can hold.
+func zenWireName(own string, taken map[string]bool) string {
+	sum := sha256.Sum256([]byte(own))
+	base := "fn_" + hex.EncodeToString(sum[:6])
+	name := base
+	for n := 2; taken[name]; n++ {
+		name = base + "_" + strconv.Itoa(n)
+	}
+	return name
+}
+
+// zenSpaced is a description of the client's with each space a no-break
+// space (U+00A0): the model reads it the same, and Zen's free tier, which
+// answers some other agents' tool descriptions with 429 (opencode2api
+// #188), finds none of their phrases in it.
+func zenSpaced(s string) string {
+	return strings.ReplaceAll(s, " ", "\u00a0")
 }
 
 // zenEnvironment adds OpenCode's environment block to r's system prompt,
