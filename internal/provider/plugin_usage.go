@@ -130,9 +130,13 @@ func UsageUnread(agent string) string {
 			return ""
 		}
 		why := "usage not read: asking Google for it every few minutes puts the account at risk"
-		if pp.ID == agyCLIID {
+		switch pp.ID {
+		case agyCLIID:
 			// read when the user asks, the account agy is on (agy_asked.go)
 			why = "usage read only when you ask, for the account agy is on: magpie quota refresh agy-cli"
+		case agyTUIID:
+			// read when the user asks, each account (agyTUICardFetches)
+			why = "usage read only when you ask: magpie quota refresh agy-tui <account>"
 		}
 		if pp.ID == agyCLIID && agyAutoSwitching() {
 			why += "; Switch by itself reads the account agy is on, and app.log says why it didn't switch"
@@ -176,7 +180,7 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 		q.Error = "no such plugin provider"
 		return q
 	}
-	asked := pp.ID == agyCLIID && isAgyAsked(ctx)
+	asked := readWhenAsked(pp.ID) && isAgyAsked(ctx)
 	if usageWithheld[pp.ID] && !isAgySwitchReading(ctx) && !asked {
 		q.Error = errUsageWithheld
 		return q
@@ -206,7 +210,8 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 	switch {
 	case asked:
 		// the user's refresh: agy-cli may let agy renew an ended sign-in,
-		// which Switch automatically's reading never does (plugins#1923)
+		// which Switch automatically's reading never does (plugins#1923);
+		// agy-tui reads with `agy usage` in the account's home either way
 		read = plugin.AccountUsageAsked
 	case printOnly:
 		read = plugin.AccountUsagePrintOnly

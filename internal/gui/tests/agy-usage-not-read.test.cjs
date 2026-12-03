@@ -8,8 +8,10 @@
 // its tooltip, in the reader's language; the editor asks login/usage
 // nothing for it and draws no refresh. Another plugin's accounts are read
 // and say "No allowance reported" as before. In every language, at a
-// narrow width too, in Chromium and WebKit. agy-cli's is read when the
-// user refreshes it (agy-usage-asked.test.cjs), so agy-tui stands for them.
+// narrow width too, in Chromium and WebKit. agy-cli's and agy-tui's are
+// read when the user refreshes them (agy-usage-asked.test.cjs, and
+// agy-tui's rows have no noUsage since), so the fixture's agy-tui row
+// stands for a provider whose row has noUsage, the withdrawn plugin's.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");

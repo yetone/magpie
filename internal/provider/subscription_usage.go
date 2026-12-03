@@ -711,6 +711,7 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	fetches = append(fetches, pluginUsageFetches(via, hidden, placed)...)
 	// agy's usage, read only when the user refreshes it (agy_asked.go)
 	fetches = append(fetches, agyCardFetches(ctx, via, hidden)...)
+	fetches = append(fetches, agyTUICardFetches(ctx, via, hidden)...)
 	// each fetch keeps what it read (keepLast) itself: an account's
 	// reading, shared with LoginUsage, is kept once
 	out := make([]SubscriptionQuota, len(fetches))

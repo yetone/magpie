@@ -33,16 +33,31 @@ var errAgyNotAsked = errors.New("not read yet: magpie reads allowances only when
 // ErrUsageNotAsked is errAgyNotAsked, for the menu bar's tests.
 var ErrUsageNotAsked = errAgyNotAsked
 
-// UsageReadWhenAsked says a usage card's provider (its PluginID) is read
-// only when the user refreshes it: agy-cli's. The menu bar says so in
-// place of the card's not-read-yet line.
-func UsageReadWhenAsked(cardProvider string) bool { return cardProvider == PluginID(agyCLIID) }
+// agyTUIID is the agy-tui plugin's provider: agy run in its own TUI, each
+// account in a home of its own, so any of them can be read, not only one
+// agy is on.
+const agyTUIID = "agy-tui"
 
-// UsageNotAsked says q is agy-cli's card with no reading yet: nothing kept
-// and none asked for.
-func UsageNotAsked(q SubscriptionQuota) bool {
-	return q.Error == errAgyNotAsked.Error() && UsageReadWhenAsked(q.Provider)
+// errAgyTUINotAsked is what an agy-tui account's card and row say between
+// the readings the user asks for: keepLast shows the one kept under it.
+var errAgyTUINotAsked = errors.New("not read yet: magpie reads allowances only when you ask (for agy, refresh this account)")
+
+// UsageReadWhenAsked says a usage card's provider (its PluginID) is read
+// only when the user refreshes it: agy-cli's and agy-tui's. The menu bar
+// says so in place of the card's not-read-yet line.
+func UsageReadWhenAsked(cardProvider string) bool {
+	return cardProvider == PluginID(agyCLIID) || cardProvider == PluginID(agyTUIID)
 }
+
+// UsageNotAsked says q is agy-cli's or agy-tui's card with no reading
+// yet: nothing kept and none asked for.
+func UsageNotAsked(q SubscriptionQuota) bool {
+	return (q.Error == errAgyNotAsked.Error() || q.Error == errAgyTUINotAsked.Error()) && UsageReadWhenAsked(q.Provider)
+}
+
+// readWhenAsked are the plugin providers (by the plugin's id) whose usage
+// a refresh the user asks for reads (agyAskedKey).
+func readWhenAsked(id string) bool { return id == agyCLIID || id == agyTUIID }
 
 // ErrUsageNotOn is errAgyNotOn, for the CLI.
 const ErrUsageNotOn = errAgyNotOn
@@ -203,20 +218,77 @@ func keptAgyReading(l Login) SubscriptionQuota {
 	return q
 }
 
-// isAgyCard is whether q is agy-cli's card: agy's usage, read only when
-// the user asks, keeps no history (noteCardHistory) and routes nothing
-// (ToldRouting). The prefix is checked first: PluginID reads the saved
-// custom providers.
+// isAgyCard is whether q is agy-cli's or agy-tui's card: agy's usage,
+// read only when the user asks, keeps no history (noteCardHistory) and
+// routes nothing (ToldRouting). The prefix is checked first: PluginID
+// reads the saved custom providers.
 func isAgyCard(q SubscriptionQuota) bool {
-	return strings.HasPrefix(q.Provider, agyCLIID) && q.Provider == PluginID(agyCLIID)
+	return strings.HasPrefix(q.Provider, "agy-") && UsageReadWhenAsked(q.Provider)
 }
 
 // agyCLIPlugin is agy-cli's plugin provider, when it is here.
-func agyCLIPlugin() (plugin.Provider, bool) {
+func agyCLIPlugin() (plugin.Provider, bool) { return cachedPluginProvider(agyCLIID) }
+
+// cachedPluginProvider is the plugin provider id, when it is here.
+func cachedPluginProvider(id string) (plugin.Provider, bool) {
 	for _, pp := range plugin.Cached() {
-		if pp.ID == agyCLIID {
+		if pp.ID == id {
 			return pp, true
 		}
 	}
 	return plugin.Provider{}, false
+}
+
+// agyTUICardFetches are agy-tui's cards, one for each account. agy-tui
+// runs each account's agy in that account's own home, so a refresh of
+// its card the user asked for reads the account it is of (every one, for
+// a refresh naming none), each through its own `agy usage`; otherwise
+// each account shows what was kept of it, or that it is read when the
+// user refreshes it. Only a refresh asks agy (swag15183972801 on X asked
+// where agy-tui's quota is).
+func agyTUICardFetches(ctx context.Context, via func(string) context.Context, hidden map[string]bool) []func() SubscriptionQuota {
+	pp, ok := cachedPluginProvider(agyTUIID)
+	if !ok || hidden[PluginID(pp.ID)] || hidden[pp.ID] {
+		return nil
+	}
+	ls := pluginAskableLogins(pp)
+	face := pluginCardFace(pp)
+	named := func(q SubscriptionQuota, user string) SubscriptionQuota {
+		q.Name, q.Icon, q.User = face.name, face.icon, user
+		return q
+	}
+	r, refresh := agyRefreshed(ctx, pp)
+	var out []func() SubscriptionQuota
+	for _, l := range ls {
+		switch {
+		case !refresh:
+			q := keptAgyTUIReading(l)
+			out = append(out, func() SubscriptionQuota { return named(q, l.User) })
+		case r.user == "" || strings.EqualFold(l.User, r.user):
+			out = append(out, func() SubscriptionQuota {
+				forgetLoginReading(l)
+				rctx := context.WithValue(via(PluginID(pp.ID)), agyAskedKey{}, true)
+				return named(keepReading(rctx, readNow(namedFor(l, pluginLoginQuota(rctx, l))), l.User), l.User)
+			})
+		}
+	}
+	return out
+}
+
+// keptAgyTUIUsage is what was kept of agy-tui's accounts ls, asking no
+// one: each account's last reading the user asked for, or that it is
+// read when they refresh it.
+func keptAgyTUIUsage(ls []Login) map[string]SubscriptionQuota {
+	out := map[string]SubscriptionQuota{}
+	for _, l := range ls {
+		out[l.User] = keptAgyTUIReading(l)
+	}
+	return out
+}
+
+// keptAgyTUIReading is keptAgyReading of an agy-tui account.
+func keptAgyTUIReading(l Login) SubscriptionQuota {
+	q := keepLast(cutShort(l, errAgyTUINotAsked), l.User)
+	q.ReadWhenAsked = q.AsOf != nil
+	return q
 }

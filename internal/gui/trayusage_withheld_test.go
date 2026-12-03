@@ -25,31 +25,39 @@ func TestTrayWithheldCardSaysWhy(t *testing.T) {
 			return "Antigravity CLI", true
 		case "agy-tui":
 			return "Antigravity TUI", true
+		case "antigravity":
+			return "Antigravity Plugin", true
 		}
 		return "", false
 	}
 	trayTotalSum = func(usage.Period) usage.Totals { return usage.Totals{Calls: 3, Input: 1000, Output: 200} }
 	t.Cleanup(func() { trayWithheldCard, trayTotalSum = old, oldSum })
 
-	ids := []string{"agy-cli|a@example.com", "agy-cli|*", "agy-tui|*", "nobody|b@example.com", "usage:today"}
+	ids := []string{"agy-cli|a@example.com", "agy-cli|*", "agy-tui|*", "antigravity|*", "nobody|b@example.com", "usage:today"}
 	if err := settings.Save(settings.Settings{TrayUsages: ids, TrayNoCost: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, lang := range []string{"en", "zh"} {
 		cards := trayUsageCards(context.Background(), lang, ids)
 		cells, label, tip := trayCardsView(lang, cards, time.Now(), false, false, nil)
-		// agy-cli's usage is read when the user refreshes it (#1824)
+		// agy-cli's and agy-tui's usage is read when the user refreshes
+		// it (#1824); the withdrawn Antigravity plugin's never
 		want := "Antigravity CLI: magpie reads its usage only when you refresh it"
-		tui := "Antigravity TUI: magpie doesn't read its usage: reading it can get the account suspended"
+		tui := "Antigravity TUI: magpie reads its usage only when you refresh it"
+		withheld := "Antigravity Plugin: magpie doesn't read its usage: reading it can get the account suspended"
 		if lang == "zh" {
 			want = "Antigravity CLI: magpie 只在你刷新时读取它的额度"
-			tui = "Antigravity TUI: magpie 不读取它的额度：读取可能导致账号被封"
+			tui = "Antigravity TUI: magpie 只在你刷新时读取它的额度"
+			withheld = "Antigravity Plugin: magpie 不读取它的额度：读取可能导致账号被封"
 		}
 		if n := strings.Count(tip, "Antigravity CLI"); n != 1 || !strings.Contains(tip, want) {
 			t.Errorf("%s: tooltip %q, want %q once", lang, tip, want)
 		}
 		if n := strings.Count(tip, "Antigravity TUI"); n != 1 || !strings.Contains(tip, tui) {
 			t.Errorf("%s: tooltip %q, want %q once", lang, tip, tui)
+		}
+		if n := strings.Count(tip, "Antigravity Plugin"); n != 1 || !strings.Contains(tip, withheld) {
+			t.Errorf("%s: tooltip %q, want %q once", lang, tip, withheld)
 		}
 		if strings.Contains(tip, "nobody") {
 			t.Errorf("%s: a provider magpie reads got the line: %q", lang, tip)

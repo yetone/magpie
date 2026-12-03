@@ -1385,8 +1385,13 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		if pp, ok := provider.PluginOf(p.ID); ok && p.IsPlugin() {
 			// a plugin's sign-in: the page follows it by the provider's id
 			out.Account.Agent, out.Account.Builtin = p.ID, pp.ID
-			out.Account.AskedUsage = provider.UsageReadWhenAsked(p.ID)
-			out.Account.NoUsage = provider.UsageWithheld(pp.ID) && !out.Account.AskedUsage
+			// agy-cli's rows are read when asked, the account agy is on
+			// alone; agy-tui's each on its own row's refresh, as any other
+			// plugin's row is refreshed, once its plugin reads usage at all
+			// (0.1.14): before, its rows still say magpie doesn't read it
+			asked := provider.UsageReadWhenAsked(p.ID) && (pp.ID == provider.AgyCLIID || pp.Usage)
+			out.Account.AskedUsage = asked && pp.ID == provider.AgyCLIID
+			out.Account.NoUsage = provider.UsageWithheld(pp.ID) && !asked
 			out.Account.Logins = provider.Logins(p.ID)
 			if pp.ID == provider.AgyCLIID {
 				out.Account.AgySignIn = markAgyOn(out.Account.Logins)

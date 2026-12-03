@@ -480,7 +480,7 @@ func trayNotAsked(lang string, cards []provider.SubscriptionQuota) []provider.Su
 }
 
 // trayAskedOnly is the tooltip's line for a card whose usage magpie reads
-// only when the user refreshes it (agy-cli's, provider.UsageReadWhenAsked)
+// only when the user refreshes it (agy-cli's and agy-tui's, provider.UsageReadWhenAsked)
 // and hasn't read yet.
 const trayAskedOnly = "magpie reads its usage only when you refresh it"
 
