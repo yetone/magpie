@@ -92,3 +92,14 @@ func Loops(via []string) bool { return loops(via) }
 func ViaHere(came []string) []string {
 	return append(slices.Clip(came), Self())
 }
+
+// ByGroup is what a magpie's model list says serves one of its routing
+// groups (magpie_by, provider.Entry.ServedBy), where it names a provider
+// for a model: the group, itself through a chain of magpies too.
+const ByGroup = "routing group"
+
+// RoutingGroup reports whether the model is a routing group of the magpie
+// whose list it came from, as that list said (magpie_by), not as its id
+// or name looks: a Remote magpie's groups are drawn with the routing
+// groups, not among its models' makers (maohy915 on X).
+func (m Model) RoutingGroup() bool { return m.By == ByGroup }

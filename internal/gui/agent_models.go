@@ -142,6 +142,11 @@ type agentModelJSON struct {
 	// (KindRemote), so by maker its models stand under its name, as the
 	// routing groups do, not among the makers' (maohy915 on X)
 	Server bool `json:"server,omitempty"`
+	// Route: one of a Remote magpie's routing groups, as its list said
+	// (provider.Entry.RemoteGroup): still its provider's model here, which
+	// its visibility and order go by, but drawn with the routing groups,
+	// under the provider's name, not among its models (maohy915 on X)
+	Route bool `json:"route,omitempty"`
 }
 
 // takesCatalog reports whether an agent picks among magpie's catalog: some
@@ -369,6 +374,10 @@ func agentModelList(a *agent.Agent) []agentModelJSON {
 				m.Logo = e.Provider.Icon
 			}
 			m.Server = p.Kind == provider.KindLocal || p.Kind == provider.KindRemote
+		}
+		if e.RemoteGroup() {
+			// a group has no maker: a name like a model's doesn't make one
+			m.Route, m.Logo, m.Maker, m.Released = true, "", "", ""
 		}
 		out = append(out, m)
 	}

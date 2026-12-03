@@ -931,11 +931,18 @@ func (e Entry) upstream() string {
 func (e Entry) ServedBy() string {
 	switch {
 	case e.Group != "":
-		return "routing group"
+		return catalog.ByGroup
 	case e.Provider.IsRemoteMagpie() && e.By != "":
 		return e.By
 	}
 	return e.Provider.Name
+}
+
+// RemoteGroup reports whether the entry is one of a Remote magpie's
+// routing groups, as its list said (magpie_by): a model of that provider
+// here, which the GUI draws with the routing groups (maohy915 on X).
+func (e Entry) RemoteGroup() bool {
+	return e.Group == "" && e.Provider != nil && e.Provider.IsRemoteMagpie() && e.By == catalog.ByGroup
 }
 
 // Labels are how an agent's list names each of es, in order: as Label, or,
