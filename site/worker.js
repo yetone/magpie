@@ -71,6 +71,13 @@
 //   /api/groups/like       shared routing groups: a group's page and the
 //                          gallery, and sharing, listing, counting and
 //                          liking them (groups.js)
+//   /r/<id>, /i/<id>, /rules, /instructions, /api/library/<kind>,
+//   /api/library/<kind>/<id>, /api/library/report, /api/library/like
+//                          shared rules and instructions: an item's page and
+//                          the markets, and sharing, listing, counting and
+//                          liking them (libshares.js); /r/<id> is a rule's
+//                          page only for a 12-letter id, so the PostHog
+//                          relay's /r/ paths below are not reached
 //
 // Everything else is the static site in public/.
 
@@ -81,6 +88,7 @@ import { serve as serveFile, held, onR2, mirror, githubFile } from "./files.js";
 import { handle as pluginStats, prune as prunePlugins } from "./pluginstats.js";
 import { api as shareAPI, page as sharePage, content as shareContent, prune as pruneShares, CONTENT as SHARE_HOST } from "./shares.js";
 import { api as groupAPI, page as groupPage, prune as pruneGroups } from "./groups.js";
+import { api as libraryAPI, page as libraryPage, prune as pruneLibrary } from "./libshares.js";
 import { api as liveAPI, ShareLive } from "./live.js";
 import { page as cardPage, ogImage as cardPicture, deckPage } from "./cards.js";
 
@@ -135,6 +143,11 @@ export default {
     if (url.pathname === "/api/groups" || url.pathname.startsWith("/api/groups/")) return groupAPI(req, env, ctx);
     if (url.pathname.startsWith("/g/") || url.pathname === "/groups" || url.pathname === "/groups/") {
       const got = await groupPage(req, env);
+      if (got) return got;
+    }
+    if (url.pathname === "/api/library" || url.pathname.startsWith("/api/library/")) return libraryAPI(req, env, ctx);
+    if (/^\/(r|i)\/[a-z2-7]{12}\/?$/.test(url.pathname) || /^\/(rules|instructions)\/?$/.test(url.pathname)) {
+      const got = await libraryPage(req, env);
       if (got) return got;
     }
     if (url.pathname === "/cards" || url.pathname === "/cards/") {
@@ -266,8 +279,9 @@ export default {
   },
   // the crons (wrangler.jsonc's triggers): every quarter hour the ledger
   // the Stable channel is chosen from, then the day's Daily pick, and
-  // Discover's and shared groups' old counts pruned; every five minutes
-  // the newest, the Stable and the Daily release's files into R2
+  // Discover's, shared groups' and the library's old counts pruned; every
+  // five minutes the newest, the Stable and the Daily release's files into
+  // R2
   async scheduled(event, env, ctx) {
     if (event.cron === MIRROR_CRON) ctx.waitUntil(keepFiles(ctx, env));
     else {
@@ -275,6 +289,7 @@ export default {
       ctx.waitUntil(prunePlugins(env));
       ctx.waitUntil(pruneShares(env).catch((e) => console.log("shares", String(e))));
       ctx.waitUntil(pruneGroups(env).catch((e) => console.log("groups", String(e))));
+      ctx.waitUntil(pruneLibrary(env).catch((e) => console.log("library", String(e))));
     }
   },
 };

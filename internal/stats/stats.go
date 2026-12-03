@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/groupshare"
+	"github.com/yetone/magpie/internal/libshare"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/update"
@@ -153,6 +154,9 @@ func Send(ctx context.Context, version, what string, now time.Time) error {
 		// the shared routing groups imported here, for usemagpie.ai's
 		// gallery
 		_ = groupshare.Report(ctx, id)
+		// and the shared rules and instructions imported here, for its
+		// Rules and Instructions markets
+		_ = libshare.Report(ctx, id)
 	}
 	return os.WriteFile(stamp, []byte(day+"\n"), 0o644)
 }

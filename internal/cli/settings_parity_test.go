@@ -431,6 +431,7 @@ var notYet = map[string]string{
 	"GET /api/library/mcp-signin/{id}":           L,  // library.go
 	"GET /api/library/pi":                        L,  // library.go
 	"GET /api/library/rtk":                       L,  // library.go
+	"GET /api/library/share/state":               L,  // library_share.go: what is shared from here; the market has no command yet
 	"GET /api/library/skill":                     L,  // library.go
 	"POST /api/library/bili":                     L,  // library.go
 	"POST /api/library/bili/install":             L,  // library.go
@@ -456,6 +457,7 @@ var notYet = map[string]string{
 	"POST /api/library/rtk/install":              L,  // library.go
 	"POST /api/library/rtk/path":                 L,  // library.go
 	"POST /api/library/rtk/upgrade":              L,  // library.go
+	"POST /api/library/share/{action}":           L,  // library_share.go: share, unshare, the market and likes; no command yet
 	"POST /api/library/skills/check":             L,  // library.go
 	"POST /api/library/skills/probe":             L,  // library.go
 	"POST /api/library/plugins/probe":            L,  // library.go

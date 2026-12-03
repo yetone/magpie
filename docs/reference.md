@@ -5139,6 +5139,14 @@ and models to look after first, by magpie's own ids only:
   A like on a shared group goes there too. The code is
   [internal/groupshare](../internal/groupshare/groupshare.go) and
   [site/groups.js](../site/groups.js).
+- to usemagpie.ai too, the same way, which of the rules and sets of
+  instructions shared there were imported here from the Rules and
+  Instructions markets and are still here, by their share ids only
+  (`POST /api/library/report`, at most 100). A rule or set of the user's
+  own and what one says here never go; a computer that never imported one
+  sends nothing. A like goes there too. The code is
+  [internal/libshare](../internal/libshare/libshare.go) and
+  [site/libshares.js](../site/libshares.js).
 
 No names, base URLs, accounts, keys, prompts or usage go. Turn that part off
 in Settings → Privacy → Share the agents, providers, models and plugins I use; the

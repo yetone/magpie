@@ -37,6 +37,7 @@ function server(lang, sent, held) {
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === "/api/library") return route.fulfill({ json: library });
+    if (url.pathname === "/api/library/share/state") return route.fulfill({ json: { shared: {}, from: {}, liked: [] } });
     if (url.pathname.startsWith("/api/library/")) {
       const body = route.request().postDataJSON();
       sent.push({ path: url.pathname, body });

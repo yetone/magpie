@@ -822,6 +822,10 @@ magpie.plugin("library", (ctx) => {
   // seconds of each Save on Windows (zysicyj on X).
   const MCP_PART = ["agents", "servers", "foundServers", "projects", "plugins", "mcpHub"];
   function take(v) {
+    // a rule renamed or removed, here or elsewhere, moves its share: the
+    // tags ask again when next drawn. A change to the MCP servers alone
+    // moves none
+    if (v.part !== "mcp") libSharedAsked = false;
     // a part of the page, the rest kept as it is: the instructions' (#1624)
     // or the MCP servers'
     if (v.part) {
@@ -1264,6 +1268,7 @@ magpie.plugin("library", (ctx) => {
 
   function openTab(id) {
     if (id !== askedTab) askedTab = "";
+    for (const m of Object.values(libMkt)) m.open = false;
     tab = id;
     tabPicked = true;
     try { localStorage.setItem("magpie.libTab", id); } catch {}
@@ -1356,6 +1361,17 @@ magpie.plugin("library", (ctx) => {
       go.setAttribute("aria-label", t("Discover"));
       acts.append(go);
     }
+    // the market of shared rules or instructions, in place of the tab's
+    // list until Back (renderLibMarket)
+    if (lib && LIB_KINDS[tab]) {
+      const kind = tab, m = libMkt[kind];
+      const go = button("", "lib-discover lib-tomarket" + (m.open ? " on" : ""), () => (m.open ? closeLibMarket(kind) : openLibMarket(kind)));
+      go.append(glyph(GLYPH.web, "lib-mini"), el("span", "", marketName(kind)));
+      go.setAttribute("aria-label", marketName(kind));
+      go.title = marketName(kind);
+      go.setAttribute("aria-pressed", String(m.open));
+      acts.append(go);
+    }
     const more = button("", "lib-more", () => lib && reveal(lib.dir));
     more.append(glyph(GLYPH.folder, "lib-mini"), el("span", "", t("Library folder")));
     more.setAttribute("aria-label", t("Library folder"));
@@ -1415,7 +1431,8 @@ magpie.plugin("library", (ctx) => {
     shown = tab;
     const fnote = followNote();
     if (fnote) body.append(fnote);
-    if (tab === "instructions") renderInstructions(body);
+    if (LIB_KINDS[tab] && libMkt[tab].open) renderLibMarket(body, tab);
+    else if (tab === "instructions") renderInstructions(body);
     else if (tab === "mcp") renderServers(body);
     else if (tab === "rtk") renderRTK(body);
     else if (tab === "bili") renderBili(body);
@@ -3276,6 +3293,8 @@ magpie.plugin("library", (ctx) => {
     const tags = el("div", "lib-tags");
     if (x.file) tags.append(tag(t("Your file"), "", t("Kept in {path}, not in the library: edits there reach the agents, and Save writes there", { path: tilde(x.file) })));
     if (text !== x.text) tags.append(tag(t("Not saved yet"), "warn"));
+    const sh = sharedOf("instructions", x.id);
+    if (sh) tags.append(tag(t(sh.public ? "In the market" : "Shared"), "", sh.url));
     const chev = el("span", "chev");
     chev.append(svg(CHEV_R, 11, 1.7));
     row.append(who, tags, ...forSome, sw, chev);
@@ -3338,6 +3357,14 @@ magpie.plugin("library", (ctx) => {
       });
       acts.append(rm);
       if (sure) acts.append(button(t("Cancel"), "", () => { removingSet = null; render(); }));
+    }
+    // its text at a link on usemagpie.ai, as saved
+    if ((x.text || "").trim()) {
+      const share = button(t("Share…"), "action lib-setshare", () => {
+        if (texts[x.id] !== undefined && texts[x.id] !== x.text) return status(t("Save it first: what is shared is the set as saved"), "err");
+        shareLib("instructions", x.id, setName(x));
+      });
+      acts.prepend(share);
     }
     if (acts.childElementCount) det.append(acts);
     det.onclick = (e) => e.stopPropagation();
@@ -7088,6 +7115,8 @@ magpie.plugin("library", (ctx) => {
     who.append(el("div", "name mono", r.name));
     const sub = r.paths?.length ? r.paths.join(" · ") : (r.body || "").split("\n").map((x) => x.replace(/^#+\s*/, "").trim()).find(Boolean) || "";
     if (sub) who.append(el("div", "lib-ruledesc" + (r.paths?.length ? " mono" : ""), sub));
+    const sh = sharedOf("rules", r.name);
+    if (sh) who.firstChild.append(" ", tag(t(sh.public ? "In the market" : "Shared"), "", sh.url));
     row.append(glyph(GLYPH.rule), who,
       agentChips(all, r.agents, chipsChange("rules/agents", r.name, "rules", (x) => ruleRow(x, all)), { problems: r.problems, blocked: ruleBlocked, all: true }));
     row.onclick = () => editRule(r);
@@ -7095,13 +7124,15 @@ magpie.plugin("library", (ctx) => {
     return row;
   }
 
-  function editRule(r) {
+  // pre: a shared rule to import (importShared), its name, paths and
+  // text filled in and saved with where it came from
+  function editRule(r, pre) {
     const all = ruleAgents();
     const d = r ? { name: r.name, paths: (r.paths || []).join("\n"), body: r.body, agents: [...(r.agents || [])] }
-      : { name: "", paths: "", body: "", agents: chosenOf(all.filter((a) => !ruleBlocked(a))).map((a) => a.id) };
+      : { name: pre?.name || "", paths: (pre?.paths || []).join("\n"), body: pre?.body || "", agents: chosenOf(all.filter((a) => !ruleBlocked(a))).map((a) => a.id) };
     const ed = el("div", "editor lib-editor lib-ruleedit");
     const head = el("div", "ehead");
-    head.append(glyph(GLYPH.rule), el("b", "", r ? r.name : t("New rule")));
+    head.append(glyph(GLYPH.rule), el("b", "", r ? r.name : pre ? t("Import {name}", { name: pre.from.title || pre.name }) : t("New rule")));
     ed.append(head);
     const err = el("div", "editor-error");
     const name = field2(d.name, t("e.g. testing"), (v) => { d.name = v.trim(); });
@@ -7155,13 +7186,19 @@ magpie.plugin("library", (ctx) => {
       if (!await confirmRemoval(r.name, "It will be removed from the library and the agents it was given to.")) return;
       if (await change("rules/remove", { name: r.name }, t("{name} is out of the library and the agents it was given to", { name: r.name }))) closeLibModal(true);
     }));
+    // the rule at a link on usemagpie.ai, as saved
+    if (r) bar.append(button(t("Share…"), "lib-ruleshare", async () => {
+      if (modal?.dirty?.()) return status(t("Save it first: what is shared is the rule as saved"), "err");
+      shareLib("rules", r.name, r.name);
+    }));
     bar.append(el("span", "grow"), button(t("Cancel"), "", closeLibModal));
     const save = async () => {
       err.textContent = "";
       try {
         const rule = { name: d.name, paths: rulePaths(d.paths), body: d.body, agents: d.agents.filter((id) => !ruleBlocked(agentOf(id) || { id })) };
-        take(await api("library/rules/save", { old: r ? r.name : "", rule }));
-        report(lib.result, r ? t("{name} saved", { name: rule.name }) : "");
+        take(await api("library/rules/save", { old: r ? r.name : "", rule, ...(pre && !r ? { from: pre.from } : {}) }));
+        if (pre?.card) pre.card.imported = "rules:" + rule.name;
+        report(lib.result, r ? t("{name} saved", { name: rule.name }) : pre ? t("{name} imported", { name: rule.name }) : "");
         closeLibModal(true);
         render();
       } catch (e) { err.textContent = e.message; }
@@ -7171,7 +7208,411 @@ magpie.plugin("library", (ctx) => {
     const original = JSON.stringify(d);
     modal = { save, dirty: () => JSON.stringify(d) !== original };
     openLib(ed);
-    if (!r) requestAnimationFrame(() => name.focus());
+    if (!r && !pre) requestAnimationFrame(() => name.focus());
+  }
+
+  // ---------- the rules and instructions markets ----------
+
+  // The rules and sets of instructions others shared on usemagpie.ai
+  // (internal/libshare), opened from the head of their own tab, not the
+  // sidebar: the tab's list gives way to the market, searched, the most
+  // used or the newest first, a card each, and Back (or Escape) brings the
+  // list back where it was. A card opens the item's text; Import makes a
+  // rule a new one in the rule editor, to look over before it is added,
+  // and a set of instructions a set of its own, off until switched on.
+  // The other way, Share… in a rule's editor and on an open set puts it
+  // at a link on usemagpie.ai, in the market or only for who has the link.
+  const LIB_KINDS = { rules: "rules", instructions: "instructions" };
+  const libMkt = {};
+  for (const k of Object.keys(LIB_KINDS)) libMkt[k] = { open: false, sort: "top", q: "", page: 0, list: null, more: false, busy: null, err: "", at: 0, top: 0 };
+  let libShared = null, libSharedAsked = false; // what is shared from here (libshare.Now), asked once
+  const libKey = (kind, name) => kind + ":" + name;
+  async function askLibShared() {
+    const was = JSON.stringify(libShared);
+    try { libShared = await api("library/share/state"); } catch { libShared = libShared || { shared: {}, from: {}, liked: [] }; }
+    if (JSON.stringify(libShared) !== was && page && !page.hidden && lib && LIB_KINDS[tab] && !libMkt[tab].open) render();
+  }
+  // the share of a rule or set, once known: asked for the first time its
+  // tab is drawn
+  function sharedOf(kind, name) {
+    if (!libSharedAsked) { libSharedAsked = true; queueMicrotask(askLibShared); }
+    return libShared?.shared?.[libKey(kind, name)] || null;
+  }
+  const marketName = (kind) => t(kind === "rules" ? "Rules market" : "Instructions market");
+
+  function openLibMarket(kind) {
+    const m = libMkt[kind];
+    m.top = page.scrollTop;
+    m.open = true;
+    render();
+    page.scrollTop = 0;
+    page.querySelector(".lib-mktq")?.focus({ preventScroll: true });
+    if (!m.busy && (!m.list || Date.now() - m.at > 60e3)) askLibMarket(kind, 0);
+  }
+  function closeLibMarket(kind) {
+    const m = libMkt[kind];
+    m.open = false;
+    render();
+    page.scrollTop = m.top;
+  }
+
+  async function askLibMarket(kind, pg) {
+    const m = libMkt[kind], ask = { kind, sort: m.sort, q: m.q, page: pg };
+    m.busy = ask;
+    drawLibMarket(kind);
+    try {
+      const r = await api("library/share/list", ask);
+      if (m.busy !== ask) return; // a newer search went out
+      // a later page read at another time can repeat one the pages before
+      // moved down: shown once
+      const had = new Set(pg ? (m.list || []).map((c) => c.id) : []);
+      m.list = [...(pg ? m.list || [] : []), ...(r.items || []).filter((c) => !had.has(c.id))];
+      m.more = !!r.more;
+      m.page = pg;
+      m.err = "";
+      m.at = Date.now();
+    } catch (e) {
+      if (m.busy !== ask) return;
+      m.err = e.message;
+    }
+    m.busy = null;
+    drawLibMarket(kind);
+  }
+
+  // The market in place of the tab's list: its head (Back, the search, the
+  // order) made once a draw, and the grid under it drawn on its own, so a
+  // search answered doesn't replace the box being typed in.
+  function renderLibMarket(body, kind) {
+    const m = libMkt[kind];
+    const box = el("section", "mk lib-mkt");
+    box.dataset.libmkt = kind;
+    const head = el("div", "lib-mkthead");
+    const back = button("", "text lib-mktback", () => closeLibMarket(kind));
+    back.append("‹ ", el("span", "", t(kind === "rules" ? "Rules" : "Instructions")));
+    head.append(back, el("b", "lib-mkttitle", marketName(kind)), el("span", "grow"));
+    let timer = 0;
+    const sort = segs([["top", t("Most used")], ["new", t("Newest")]], m.sort, (s) => { m.sort = s; askLibMarket(kind, 0); });
+    head.append(sort);
+    box.append(head);
+    const find = el("div", "mk-find");
+    const q = el("input", "lib-mktq");
+    q.type = "search";
+    q.dataset.lib = "libmkt-" + kind;
+    q.placeholder = t(kind === "rules" ? "Search shared rules" : "Search shared instructions");
+    q.setAttribute("aria-label", q.placeholder);
+    q.spellcheck = false;
+    q.autocomplete = "off";
+    q.value = m.q;
+    q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { m.q = q.value.trim(); askLibMarket(kind, 0); }, 300); };
+    q.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); if (q.value) { q.value = ""; q.oninput(); } else closeLibMarket(kind); }
+      else if (e.key === "Enter") { clearTimeout(timer); m.q = q.value.trim(); askLibMarket(kind, 0); }
+    };
+    find.append(glyph(GLYPH.search, "lib-mini"), q, el("span", "mk-spin"));
+    box.append(find, el("div", "mk-grid"));
+    body.append(box);
+    drawLibMarket(kind, box);
+    if (!m.list && !m.busy) queueMicrotask(() => askLibMarket(kind, 0));
+  }
+
+  function drawLibMarket(kind, box = page.querySelector(`.lib-mkt[data-libmkt="${kind}"]`)) {
+    if (!box) return;
+    const m = libMkt[kind];
+    const later = !!m.busy?.page;
+    box.classList.toggle("loading", !!m.busy && !later);
+    const grid = box.querySelector(".mk-grid");
+    grid.replaceChildren();
+    const msg = (s, cls = "") => grid.append(el("div", "mk-msg " + cls, s));
+    if (m.err && !m.list) return msg(t("Couldn't reach usemagpie.ai: {error}", { error: m.err }), "err");
+    if (!m.list) {
+      for (let i = 0; i < 6; i++) {
+        const c = el("div", "mk-card mk-skel");
+        const top = el("div", "mk-top"), lines = el("div", "mk-who");
+        const a = el("span", "skeleton"); a.style.cssText = "width:55%;height:10px";
+        const b = el("span", "skeleton"); b.style.cssText = "width:35%;height:8px";
+        lines.append(a, b);
+        top.append(el("span", "mk-icon skeleton"), lines);
+        const d = el("span", "skeleton"); d.style.cssText = "width:90%;height:8px;margin-top:4px";
+        c.append(top, d);
+        grid.append(c);
+      }
+      return;
+    }
+    if (!m.list.length) return msg(m.q ? t("Nothing matches “{q}”.", { q: m.q }) : t(kind === "rules" ? "No rule is shared yet" : "No set of instructions is shared yet"));
+    for (const c of m.list) grid.append(libCard(kind, c));
+    if (m.err) msg(t("Couldn't reach usemagpie.ai: {error}", { error: m.err }), "err");
+    if (m.more) {
+      const more = button(later ? t("Loading…") : t("Load more"), "mk-more", () => { if (!m.busy) askLibMarket(kind, m.page + 1); });
+      if (later) more.classList.add("busy");
+      grid.append(more);
+    }
+  }
+
+  // ♥ and how many like it; a click likes it or takes the like back
+  function libLike(c) {
+    const like = el("button", "lib-like" + (c.liked ? " on" : ""));
+    like.type = "button";
+    like.setAttribute("aria-pressed", String(!!c.liked));
+    like.setAttribute("aria-label", t("Like"));
+    like.append(svg(HEART, 12, 1.5), el("span", "", String(c.likes || 0)));
+    like.onclick = async (e) => {
+      e.stopPropagation();
+      like.disabled = true;
+      try {
+        const r = await api("library/share/like", { id: c.id, on: !c.liked });
+        c.liked = !c.liked;
+        c.likes = r.likes;
+        like.classList.toggle("on", c.liked);
+        like.setAttribute("aria-pressed", String(c.liked));
+        like.lastChild.textContent = String(c.likes || 0);
+      } catch (err) { status(err.message, "err"); }
+      like.disabled = false;
+    };
+    return like;
+  }
+
+  // what a card or the sheet says of an item here: Yours, or the name it
+  // was imported as while that is still in the library
+  function libHere(kind, c) {
+    if (c.mine) return t("Yours");
+    if (!c.imported) return "";
+    const name = c.imported.slice(kind.length + 1);
+    if (kind === "rules") return (lib.rules || []).some((r) => r.name === name) ? t("Imported as {name}", { name }) : "";
+    const s = (lib.instructions?.sets || []).find((x) => x.id === name);
+    return s ? t("Imported as {name}", { name: setName(s) }) : "";
+  }
+
+  function libCard(kind, c) {
+    const here = libHere(kind, c);
+    const card = el("div", "mk-card click lib-mktcard" + (here ? " have" : ""));
+    card.dataset.id = c.id;
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    const top = el("div", "mk-top");
+    const who = el("div", "mk-who");
+    const nm = el("div", "mk-name");
+    nm.append(el("span", "mk-title", c.title));
+    who.append(nm);
+    const meta = el("div", "mk-meta");
+    meta.append(el("span", "mk-pub", c.author ? t("by {name}", { name: c.author }) : t("Anonymous")));
+    if (kind === "rules" && c.paths?.length) {
+      const p = el("span", "mk-badge", c.paths[0] + (c.paths.length > 1 ? " …" : ""));
+      p.title = c.paths.join("\n");
+      meta.append(p);
+    }
+    who.append(meta);
+    const ic = el("span", "mk-icon mono");
+    ic.append(svg(kind === "rules" ? GLYPH.rule : GLYPH.doc, 18, 1.4));
+    top.append(ic, who);
+    const d = el("p", "mk-desc", c.description || c.excerpt || "");
+    const foot = el("div", "mk-foot");
+    if (c.uses) {
+      const n = el("span", "mk-installs");
+      n.append(svg(GLYPH.person, 11, 1.5), el("span", "", compact(c.uses)));
+      n.title = t(c.uses === 1 ? "used by 1" : "used by {n}", { n: c.uses });
+      foot.append(n);
+    }
+    foot.append(libLike(c), el("span", "grow"));
+    if (here) foot.append(el("span", "mk-have", here));
+    else {
+      const add = button(t("Import"), "action mk-add", async (e, btn) => {
+        e?.stopPropagation?.();
+        btn.disabled = true;
+        btn.classList.add("busy");
+        // a rule waits in its editor, which Cancel can close
+        const ok = await importShared(kind, c);
+        if ((!ok || kind === "rules") && btn.isConnected) { btn.disabled = false; btn.classList.remove("busy"); }
+      });
+      foot.append(add);
+    }
+    card.append(top, d, foot);
+    card.onclick = () => openLibItem(kind, c);
+    card.onkeydown = (e) => { if (e.target === card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openLibItem(kind, c); } };
+    return card;
+  }
+
+  // the item as its page on usemagpie.ai has it (libshare.Fetch), its
+  // text with it; kept on the card once read
+  async function libPage(kind, c) {
+    if (c.page) return c.page;
+    const p = await api("library/share/get", { kind, id: c.id });
+    c.page = p;
+    return p;
+  }
+
+  // An item up close: what it is, who shared it, its text, and Import.
+  async function openLibItem(kind, c) {
+    const ed = el("div", "editor lib-editor mk-sheet lib-mktsheet");
+    const head = el("div", "mk-sheethead");
+    const ic = el("span", "mk-icon mono");
+    ic.append(svg(kind === "rules" ? GLYPH.rule : GLYPH.doc, 22, 1.4));
+    const who = el("div", "mk-who");
+    who.append(el("div", "mk-name big", c.title));
+    const meta = el("div", "mk-meta");
+    meta.append(el("span", "mk-pub", c.author ? t("by {name}", { name: c.author }) : t("Anonymous")));
+    if (c.uses) meta.append(el("span", "mk-badge", t(c.uses === 1 ? "used by 1" : "used by {n}", { n: c.uses })));
+    who.append(meta);
+    head.append(ic, who, libLike(c));
+    ed.append(head);
+    if (c.description) ed.append(el("p", "mk-about", c.description));
+    const paths = el("div", "mono lib-mktpaths");
+    const text = el("pre", "lib-mkttext", "…");
+    if (kind === "rules") ed.append(...field(t("Only for files"), paths));
+    ed.append(...field(t(kind === "rules" ? "Rule" : "Instructions"), text));
+    const src = el("div", "mk-hint");
+    src.append(el("span", "", t("From")), extLink(c.url, c.url.replace(/^https?:\/\//, "")));
+    ed.append(src);
+    const bar = el("div", "bar");
+    const here = libHere(kind, c);
+    bar.append(el("span", "grow"), button(t(here ? "Close" : "Cancel"), "", closeLibModal));
+    let save = () => {};
+    if (here) bar.prepend(el("span", "mk-have", here));
+    else {
+      const go = button(t("Import"), "primary", async () => {
+        go.disabled = true;
+        if (!await importShared(kind, c)) go.disabled = false;
+      });
+      bar.append(go);
+      save = () => go.click();
+    }
+    ed.append(bar);
+    modal = { save };
+    openLib(ed);
+    try {
+      const p = await libPage(kind, c);
+      if (kind === "rules") {
+        const r = p.item.rule;
+        if (r.paths?.length) paths.textContent = r.paths.join("\n");
+        else paths.replaceWith(el("span", "note", t("Every conversation")));
+        text.textContent = r.body;
+      } else text.textContent = p.item.instructions.text;
+    } catch (e) { text.textContent = e.message; }
+  }
+
+  // Import: a rule into the rule editor as a new one, under a name the
+  // library doesn't have (libshare's Free), saved with where it came from;
+  // a set of instructions added as a set of its own, opened on its tab.
+  async function importShared(kind, c) {
+    let p;
+    try { p = await libPage(kind, c); } catch (e) { status(e.message, "err"); return false; }
+    if (kind === "rules") {
+      const r = p.item.rule;
+      editRule(null, { name: p.free || r.name, paths: r.paths || [], body: r.body, from: { id: p.id, version: p.version, title: p.title }, card: c });
+      return true;
+    }
+    const before = new Set((lib.instructions?.sets || []).map((x) => x.id));
+    const read = (lib.instructions?.sets || []).some((x) => x.on && (x.text || "").trim());
+    const name = p.item.instructions.name || p.title;
+    const ok = await change("instructions/from-market", { id: c.id }, read ? t("{name} added — switch it on when it's ready", { name }) : t("{name} added — the agents read it", { name }));
+    if (!ok) return false;
+    const made = (lib.instructions?.sets || []).find((x) => !before.has(x.id));
+    if (made) c.imported = libKey("instructions", made.id);
+    if (modal) await closeLibModal(true);
+    libMkt.instructions.open = false;
+    openSet = made?.id || openSet;
+    render();
+    page.querySelector(".lib-set.open")?.scrollIntoView({ block: "nearest" });
+    return true;
+  }
+
+  // Share…: a rule or a set at a link on usemagpie.ai, in the market or
+  // only for who has the link. Shared, the sheet has the link, Update for
+  // it as it is now, and Stop sharing. What goes out is under Advanced:
+  // the name and text alone, never the agents it is given to; one with
+  // what looks like a key is refused (libshare.Public).
+  async function shareLib(kind, name, label) {
+    if (!libShared) await askLibShared();
+    const mine = sharedOf(kind, name);
+    const ed = el("div", "editor lib-editor lib-share");
+    const head = el("div", "ehead");
+    head.append(glyph(kind === "rules" ? GLYPH.rule : GLYPH.doc), el("b", "", t(mine ? "{name} is shared" : "Share {name}", { name: label })));
+    ed.append(head);
+    const title = el("input");
+    title.value = mine?.title || label;
+    title.maxLength = 80;
+    const about = el("textarea");
+    about.rows = 3;
+    about.maxLength = 500;
+    about.value = mine?.description || "";
+    about.placeholder = t(kind === "rules" ? "What the rule is for" : "What these instructions are for");
+    const by = el("input");
+    by.maxLength = 40;
+    by.value = mine?.author || "";
+    by.placeholder = t("Anonymous");
+    const [ptk, pcb] = window.tick(t(kind === "rules" ? "List it on usemagpie.ai/rules" : "List it on usemagpie.ai/instructions"), mine ? !!mine.public : true);
+    for (const i of [title, about, by]) i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape") closeLibModal(true); };
+    ed.append(...field(t("Title"), title), ...field(t("Description"), about), ...field(t("By"), by), ...field(t("Market"), ptk));
+    if (mine) {
+      const link = el("div", "lib-sharelink");
+      link.append(el("code", "", mine.url), copyBtn(mine.url, t("Link")));
+      ed.append(...field(t("Link"), link));
+    }
+    // what goes out, read from magpie as Share would send it
+    const [adv, inner] = advFold({ cls: "advanced", editor: true });
+    const out = el("pre", "lib-sharejson");
+    inner.append(el("div", "hint expl", t(kind === "rules" ? "What goes to usemagpie.ai: the rule's name, files and text, not the agents it is given to." : "What goes to usemagpie.ai: the set's name and text, not the agents it is given to.")), out);
+    adv.ontoggle = async () => {
+      if (!adv.open || out.textContent) return;
+      try { out.textContent = JSON.stringify((await api("library/share/public", { kind, name })).item, null, 2); }
+      catch (e) { out.textContent = e.message; }
+    };
+    ed.append(adv);
+    const bar = el("div", "bar");
+    if (mine) {
+      const stop = button(t("Stop sharing"), "danger lib-sharestop", async () => {
+        stop.disabled = true;
+        try {
+          libShared = (await api("library/share/unpublish", { kind, name })).state;
+          status(t("{name} is no longer shared", { name: label }), "ok");
+          closeLibModal(true);
+          render();
+        } catch (err) { stop.disabled = false; status(err.message, "err"); }
+      });
+      stop.title = t("Its link stops opening and it leaves the market; copies others imported stay theirs");
+      bar.append(stop);
+    }
+    bar.append(el("span", "grow"), button(t(mine ? "Done" : "Cancel"), "", () => closeLibModal(true)));
+    const go = button(t(mine ? "Update" : "Share"), "primary lib-sharego", async () => {
+      go.disabled = true;
+      go.classList.add("busy");
+      try {
+        const st = await api("library/share/publish", { kind, name, meta: { title: title.value.trim() || label, description: about.value.trim(), author: by.value.trim(), public: pcb.checked } });
+        libShared = st.state;
+        libMkt[kind].list = null; // read again when next opened, with it
+        const url = st.published.url;
+        if (mine) status(t("{name} updated at {url}", { name: label, url }), "ok");
+        else await copy(url, label, null, t("{name} is shared: its link is copied", { name: label }));
+        render();
+        shareLib(kind, name, label);
+      } catch (err) {
+        go.disabled = false;
+        go.classList.remove("busy");
+        status(t(err.message), "err", 8000);
+      }
+    });
+    bar.append(go);
+    ed.append(bar);
+    modal = { save: () => go.click() };
+    openLib(ed);
+  }
+
+  // a magpie://rule or magpie://instructions link (libView in
+  // importlink.go): the market of its kind, with the item open over it
+  async function openLibLink(v) {
+    const [kind, id] = String(v).split(":");
+    if (!LIB_KINDS[kind] || !/^[a-z2-7]{12}$/.test(id || "")) return;
+    askedTab = kind;
+    if (tab !== kind) openTab(kind);
+    await loading;
+    if (!lib || page.hidden) return;
+    if (tab !== kind) openTab(kind);
+    openLibMarket(kind);
+    try {
+      const p = await api("library/share/get", { kind, id });
+      const c = { id: p.id, url: p.url, title: p.title, description: p.description, author: p.author, version: p.version, uses: p.uses, likes: p.likes, liked: p.liked, mine: p.mine, imported: p.imported, page: p };
+      openLibItem(kind, c);
+    } catch (e) { status(t(e.message), "err", 8000); }
   }
 
   // ---------- Claude plugins ----------
@@ -12060,6 +12501,14 @@ magpie.plugin("library", (ctx) => {
 
   ctx.onConfig(() => { if (lib && page && !page.hidden) render(); });
 
+  // a magpie://rule or magpie://instructions link (libView): opened with
+  // the page, once
+  // read here, before app.js's params: a plugin is set up ahead of it
+  const libParams = new URLSearchParams(location.search);
+  let askedLibLink = libParams.get("libshared") || "";
+  if (askedLibLink) { libParams.delete("libshared"); history.replaceState(history.state, "", "?" + libParams + location.hash); }
+  if ((libParams.get("mode") || "window") !== "window") askedLibLink = "";
+
   // Work › Artifacts, the pages agents made (artifacts.js)
   ctx.slots.add("page", artifactsPage());
 
@@ -12085,7 +12534,12 @@ magpie.plugin("library", (ctx) => {
       document.addEventListener("visibilitychange", () => { if (!document.hidden) quietLoad(); });
       window.addEventListener("focus", quietLoad);
     },
-    open: () => { askedTab = ""; return (loading = load("open")); },
+    open: () => {
+      askedTab = "";
+      loading = load("open");
+      if (askedLibLink) { const v = askedLibLink; askedLibLink = ""; openLibLink(v); }
+      return loading;
+    },
     // the tabs it shows, [id, name], for the phone's More before the page
     // has drawn them (phonetabs.js)
     tabs: () => shownTabs(),

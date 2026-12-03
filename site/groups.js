@@ -88,34 +88,34 @@ function schema(db) {
   return made.get(db);
 }
 
-function json(body, status = 200, cache = "no-store") {
+export function json(body, status = 200, cache = "no-store") {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": cache },
   });
 }
-const refuse = (status, error) => json({ error }, status);
+export const refuse = (status, error) => json({ error }, status);
 
 function hex(buf) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-async function sha256(s) {
+export async function sha256(s) {
   return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 }
-function randomID() {
+export function randomID() {
   const a = "abcdefghijklmnopqrstuvwxyz234567";
   return [...crypto.getRandomValues(new Uint8Array(12))].map((b) => a[b & 31]).join("");
 }
-function randomToken() {
+export function randomToken() {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function randomNonce() {
+export function randomNonce() {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
 }
 
 // same is a and b compared in a time that doesn't depend on where they
 // differ
-function same(a, b) {
+export function same(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let d = 0;
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
@@ -124,7 +124,7 @@ function same(a, b) {
 
 // held counts the caller's ask, under kind, and reports whether it has
 // made rate of them this hour already
-async function held(db, req, now, kind, rate) {
+export async function held(db, req, now, kind, rate) {
   const who = (await sha256(kind + (req.headers.get("CF-Connecting-IP") || ""))).slice(0, 24);
   const row = await db
     .prepare("INSERT INTO asks (who, hour, n) VALUES (?1, ?2, 1) ON CONFLICT (who, hour) DO UPDATE SET n = n + 1 RETURNING n")
@@ -135,7 +135,7 @@ async function held(db, req, now, kind, rate) {
 const heldShare = (db, req, now) => held(db, req, now, "magpie-groups:", RATE);
 const heldAsk = (db, req, now) => held(db, req, now, "magpie-group-asks:", ASK_RATE);
 
-const day = (t) => new Date(t).toISOString().slice(0, 10);
+export const day = (t) => new Date(t).toISOString().slice(0, 10);
 export const groupURL = (id) => `${SITE}/g/${id}`;
 
 async function authorized(req, env, row) {
@@ -264,9 +264,9 @@ function query(url) {
   return { sort, q, page };
 }
 
-const edge = () => globalThis.caches?.default;
+export const edge = () => globalThis.caches?.default;
 
-async function bodyOf(req, most = 16 << 10) {
+export async function bodyOf(req, most = 16 << 10) {
   if (+(req.headers.get("Content-Length") || 0) > most) return null;
   const text = await req.text();
   if (text.length > most) return null;
@@ -616,7 +616,7 @@ function row(r, n, t) {
 }
 
 // AGENT is the agent's card's mark: a terminal, in the ink's colour
-const HEART = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>`;
+export const HEART = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>`;
 const AGENT = `<svg class="ag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l3 2.5-3 2.5M12.5 15h4"/></svg>`;
 
 // STAGE plays the group as magpie's Routing page plays a request: a magpie
@@ -708,7 +708,7 @@ const MORE = `(()=>{const b=document.getElementById("more"),m=document.getElemen
 
 // THEME is the site's theme pick, as its pages run it, before the page
 // draws
-const THEME = `(()=>{let m="system";try{m=localStorage.getItem("theme")||"system"}catch{}const q=matchMedia("(prefers-color-scheme: dark)");const a=()=>{const t=m==="system"?(q.matches?"dark":"light"):m;document.documentElement.dataset.theme=t;document.querySelector('meta[name="theme-color"]').content=t==="dark"?"#0b0b0c":"#fafafa"};q.addEventListener("change",()=>m==="system"&&a());a()})();`;
+export const THEME = `(()=>{let m="system";try{m=localStorage.getItem("theme")||"system"}catch{}const q=matchMedia("(prefers-color-scheme: dark)");const a=()=>{const t=m==="system"?(q.matches?"dark":"light"):m;document.documentElement.dataset.theme=t;document.querySelector('meta[name="theme-color"]').content=t==="dark"?"#0b0b0c":"#fafafa"};q.addEventListener("change",()=>m==="system"&&a());a()})();`;
 
 const STYLE = `
 body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
@@ -854,7 +854,7 @@ details .btn { height: 34px; font-size: 14px; }
 @media (max-width: 480px) { .card { padding: 28px 20px 22px; border-radius: 16px; } dl > div { grid-template-columns: 1fr; gap: 4px; } }
 `;
 
-function headers(nonce, cache) {
+export function headers(nonce, cache) {
   return {
     "Content-Type": "text/html; charset=utf-8",
     // no-transform: Cloudflare's injected beacon would be a script the
@@ -913,7 +913,7 @@ const set=on=>b.setAttribute("aria-pressed",on?"true":"false");set(list().includ
 b.addEventListener("click",()=>{if(busy)return;busy=true;const on=b.getAttribute("aria-pressed")!=="true",was=n.textContent;set(on);n.textContent=String(Math.max(0,+was+(on?1:-1)));b.classList.remove("pop");if(on){void b.offsetWidth;b.classList.add("pop")}
 fetch("/api/groups/like",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:me,group:g,on,web:true})}).then(r=>r.ok?r.json():Promise.reject(r.status)).then(j=>{n.textContent=String(j.likes);put(L,JSON.stringify(list().filter(x=>x!==g).concat(on?[g]:[]).slice(-500)))}).catch(()=>{set(!on);n.textContent=was}).finally(()=>{busy=false})})})();`;
 
-const COPY = `(()=>{const b=document.getElementById("copy"),p=document.getElementById("text");if(!b||!p)return;b.addEventListener("click",()=>{navigator.clipboard.writeText(p.textContent).then(()=>{const was=b.textContent;b.textContent=b.dataset.done;setTimeout(()=>{b.textContent=was},1600)})})})();`;
+export const COPY = `(()=>{const b=document.getElementById("copy"),p=document.getElementById("text");if(!b||!p)return;b.addEventListener("click",()=>{navigator.clipboard.writeText(p.textContent).then(()=>{const was=b.textContent;b.textContent=b.dataset.done;setTimeout(()=>{b.textContent=was},1600)})})})();`;
 
 // page answers usemagpie.ai/g/<id> and /groups, or null for another path
 export async function page(req, env, now = Date.now()) {

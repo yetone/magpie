@@ -166,6 +166,9 @@ func (h *host) MainShown() bool { return application.InvokeSyncWithResult(h.main
 func (h *host) Import(link string) {
 	view, ok := groupView(link, time.Now())
 	if !ok {
+		view, ok = libView(link, time.Now())
+	}
+	if !ok {
 		view, ok = pluginView(link, time.Now())
 	}
 	if ok {

@@ -53,6 +53,7 @@ function server(lang, lib, sent) {
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === "/api/library") return route.fulfill({ json: lib });
+    if (url.pathname === "/api/library/share/state") return route.fulfill({ json: { shared: {}, from: {}, liked: [] } });
     if (url.pathname.startsWith("/api/library/")) {
       sent.push({ path: url.pathname, body: route.request().postDataJSON() });
       return route.fulfill({ json: { ...lib, result: { changed: [] } } });
