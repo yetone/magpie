@@ -53,6 +53,11 @@ type Group struct {
 	Name string `json:"name"`
 	Sub  string `json:"sub,omitempty"`  // models: the provider's name
 	Icon string `json:"icon,omitempty"` // a real logo, or "generic" for an unknown client
+	// Asked is the router a model's calls asked for when the model is the
+	// one it picked (usage.Picked): Name says both, "auto → …", and the
+	// row's price and clear act on the router's calls, which is what they
+	// were made under
+	Asked string `json:"asked,omitempty"`
 }
 
 type Usage struct {
@@ -119,7 +124,7 @@ func stateOf(s usage.Summary) Usage {
 	out.Providers = providerGroups(s.Models, all)
 	for _, g := range s.Models {
 		p := which(g.Provider)
-		ug := Group{Group: g, Name: g.Model, Sub: p.Name, Icon: p.Icon}
+		ug := Group{Group: g, Name: g.PickedName(), Sub: p.Name, Icon: p.Icon, Asked: g.Asked()}
 		if g.Host != "" {
 			ug.Sub += " · " + g.Host
 		}

@@ -1405,7 +1405,7 @@ func (m model) usageBlock(b *strings.Builder, s usage.Summary, room int, names m
 	})
 	table(tr("models"), s.Models, func(g usage.Group) string {
 		if g.Provider == usage.UnknownProvider {
-			return g.Model // a session file's call whose provider isn't known
+			return g.PickedName() // a session file's call whose provider isn't known
 		}
 		return g.ID
 	})

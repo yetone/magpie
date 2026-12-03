@@ -294,6 +294,31 @@ Sessions is not cleared. Verification: `TestClearedUsageLeavesThePages`,
 `TestClearUsageKeepsOneMarkAModel`, `TestUsageClearRoute`,
 `usage-clear.test.cjs`.
 
+A router model's calls are counted in the Models list by the model the
+router picked (shisheng00 on X: Fireworks Nexus's `auto` was one row
+whichever model answered). `usage.Picked` (picked.go) says a call's
+`Served` is the router's pick when its model is a router (bare `auto`,
+`default` or `free`, as catalog's `routerIDs`: Nexus's auto, OpenRouter's
+`openrouter/auto`, Copilot's and Cursor's auto) or another magpie's
+`group/` or `auto/` id, and the reply named a model that isn't the router.
+The overview (`summaryCounts.add`) and a page's own summary (`direct`)
+key such a group `provider/router → picked`, with Model the picked one;
+`Group.Asked` reads the router back from it, and usageapi names the row
+`auto → <model>` with the router in `asked`. A call whose reply named no
+model stays the router's row, and a model asked by its own name and
+answered under another (a swap, a dated name) stays under the one asked.
+The row's Set price… and Clear usage… act on the router, which its calls
+were made and are priced under. `/api/model-speeds` sums the picks back
+into the router's ref, the one an agent's picker offers. Only the summary
+changes: picked.go is in neither `rowSource` nor `logSource`, so no row or
+log cache is made again. The Requests page still splits and filters by
+the model asked (its keys are rows' code); its search finds the served
+name, and a request's detail shows it. Verification:
+`TestModelsCountARoutersCallsByTheModelItPicked`, `TestPicked`,
+`TestGroupAskedIsTheRouter`, `TestDirectCountsARoutersCallsByTheModelItPicked`,
+`TestModelsNameTheRouterAndTheModelItPicked`,
+`TestModelSpeedsSumARoutersPicks`, `usage-picked-model.test.cjs`.
+
 Claude Code's sessions are read from every folder it is run in
 (`appdir.ClaudeHomes`, `sessions.ClaudeDirs`): `$CLAUDE_CONFIG_DIR` or
 `~/.claude`, a folder beside it or in the home folder whose name starts with

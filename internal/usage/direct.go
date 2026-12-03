@@ -104,11 +104,8 @@ func direct(p Period, now time.Time, rows []Row) Summary {
 		if a := agents[id]; r.Time.After(a.Last) {
 			a.Last = r.Time
 		}
-		model := r.Model
-		if alias != nil {
-			model = alias(model)
-		}
-		put(models, r.Provider+"/"+model, Group{ID: r.Provider + "/" + model, Provider: r.Provider, Model: model}, r)
+		key, model := pickedKey(r.Provider, r.Model, r.Served, alias)
+		put(models, key, Group{ID: key, Provider: r.Provider, Model: model}, r)
 		if who := r.Account(); who != "" {
 			put(accounts, r.Provider+"@"+who, Group{ID: r.Provider + "@" + who, Provider: r.Provider, Account: who}, r)
 		}

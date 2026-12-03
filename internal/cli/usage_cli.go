@@ -272,7 +272,7 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 	})
 	table("models", s.Models, func(g stats.Group) string {
 		if g.Provider == stats.UnknownProvider {
-			return provider(g.Provider) + "/" + g.Model
+			return provider(g.Provider) + "/" + g.PickedName()
 		}
 		return g.ID
 	})

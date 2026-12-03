@@ -53,3 +53,28 @@ func TestModelSpeedsByRef(t *testing.T) {
 		}
 	}
 }
+
+// A router's calls are listed on the Usage page by the model it picked
+// (usage.Picked), but the picker offers the router: its speed is every
+// one of its calls', whichever model answered, and a model it picked
+// gets none from it (shisheng00 on X, Fireworks Nexus's auto).
+func TestModelSpeedsSumARoutersPicks(t *testing.T) {
+	sandboxHome(t)
+	now := time.Now()
+	for _, r := range []usage.Record{
+		// 200 tokens in 2s after 400ms, and in 2s after 600ms: 100 tok/s
+		{Time: now.Add(-time.Hour), Provider: "nexus", Model: "auto", Served: "kimi-k2p6", Output: 200, Millis: 2400, TTFT: 400, Status: 200},
+		{Time: now.Add(-time.Hour), Provider: "nexus", Model: "auto", Served: "glm-5", Output: 200, Millis: 2600, TTFT: 600, Status: 200},
+	} {
+		usage.Append(r)
+	}
+	got := modelSpeeds()
+	if a := got["nexus/auto"]; a.TTFT != 500 || a.TPS < 99 || a.TPS > 101 || a.N != 2 {
+		t.Errorf("nexus/auto = %+v; want 500ms, 100 tok/s of 2", a)
+	}
+	for _, k := range []string{"nexus/kimi-k2p6", "nexus/glm-5"} {
+		if s, ok := got[k]; ok {
+			t.Errorf("%s says %+v; want nothing: auto's calls are auto's", k, s)
+		}
+	}
+}

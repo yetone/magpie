@@ -291,11 +291,9 @@ func (c *summaryCounts) add(u *summaryRun, k *summaryKeying, r Record) {
 	if r.Time.After(a.Last) {
 		a.Last = r.Time
 	}
-	model := r.Model
-	if u.alias != nil {
-		model = u.alias(model)
-	}
-	key, host := r.Provider+"/"+model, ""
+	// a router's calls by the model that answered (Picked)
+	key, model := pickedKey(r.Provider, r.Model, r.Served, u.alias)
+	host := ""
 	if w := who(r.Host); w != "" && (k.manyHosts[r.Provider] || w != k.goesNow[r.Provider]) {
 		key, host = key+" @ "+w, w
 	}
