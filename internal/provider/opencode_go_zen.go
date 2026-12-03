@@ -62,7 +62,7 @@ func (p Provider) ZenFreeSigner() Provider {
 // Go provider and req goes to Zen's free tier (one of Zen's free models it
 // lists, tiny), so the user's Go key never goes there; else p.
 func (p Provider) zenFreeSigner(req *http.Request) Provider {
-	if p.atOpenCodeGo() && zenFreeTier(req) && openCodeGateway(req.URL.String()) == "zen" {
+	if p.atOpenCodeGo() && zenFreeTier(req) {
 		return p.ZenFreeSigner()
 	}
 	return p

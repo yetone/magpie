@@ -71,22 +71,46 @@ func TestZenFreeTierGoesThroughBun(t *testing.T) {
 }
 
 // Everything else, Zen's paid paths and OpenCode Go included, goes
-// through Go's transport as before.
+// through Go's transport as before. Go's presets' URLs are under
+// /inference too (/inference/go/openai/v1 and beside it): every Go
+// request went through Bun, and where Bun's connection to opencode.ai
+// was reset each one failed (L_8ang on X).
 func TestZenPaidAndOthersStayInGo(t *testing.T) {
 	c, got, dials := zenBunCase(t, nil, true)
-	for _, u := range []string{
+	urls := []string{
 		"https://opencode.ai/zen/v1/chat/completions",
 		"https://opencode.ai/zen/go/v1/chat/completions",
 		"https://opencode.ai/zen/v1/models",
 		"https://api.example.test/inference/openai/v1/chat/completions",
-	} {
+		OpenCodeGoChat + "/chat/completions",
+		OpenCodeGoChat + "/models",
+		OpenCodeGoAnthropic + "/v1/messages",
+		OpenCodeGoGemini + "/models/gemini-3.5-flash:streamGenerateContent?alt=sse",
+		"https://opencode.ai/inference/go/v1/chat/completions",
+		"https://opencode.ai/inference/custom/acme/v1/chat/completions",
+	}
+	for _, u := range urls {
 		req, _ := http.NewRequest("POST", u, strings.NewReader("{}"))
 		if _, err := c.Do(req); err == nil || !strings.Contains(err.Error(), "dialed") {
 			t.Fatalf("%s: %v, want Go's own dial", u, err)
 		}
 	}
-	if len(*got) != 0 || *dials != 4 {
-		t.Fatalf("Bun fetches %d, dials %d: want 0 and 4", len(*got), *dials)
+	if len(*got) != 0 || *dials != len(urls) {
+		t.Fatalf("Bun fetches %d, dials %d: want 0 and %d", len(*got), *dials, len(urls))
+	}
+	// Zen's free tier beside Go's, where a Go key's free models are
+	// asked (openCodeGoToZenFree), still goes through Bun
+	for _, u := range []string{
+		ZenFreeOnGoURL(OpenCodeGoChat+"/chat/completions", Chat),
+		ZenFreeOnGoURL(OpenCodeGoAnthropic+"/v1/messages", Anthropic),
+	} {
+		req, _ := http.NewRequest("POST", u, strings.NewReader("{}"))
+		if _, err := c.Do(req); err != nil || !strings.HasPrefix(u, "https://opencode.ai/inference/") {
+			t.Fatalf("%s: %v, want Bun's fetch", u, err)
+		}
+	}
+	if len(*got) != 2 {
+		t.Fatalf("Bun fetches %d, want 2", len(*got))
 	}
 }
 
