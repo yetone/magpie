@@ -145,6 +145,11 @@ type Settings struct {
 	// window leaves the cache columns out and In otherwise says the whole
 	// prompt (01e13f0e0; JonahFu on X, who wanted In as it was).
 	InUncached bool `json:"inUncached,omitempty"`
+	// CardHide is what the allowance cards leave off a window's reset line
+	// (Yi_timeL on X, who found them cluttered): "pace" its Pace number,
+	// "whole" the whole-window estimate, "cost" that estimate's API price.
+	// The reset time always stays. Empty, every one is shown, as before.
+	CardHide []string `json:"cardHide,omitempty"`
 	// DayStart is the hour a day starts at in usage: 0 is midnight, and 1 to
 	// 6 count the small hours before it with the day before (ssharpcc on X,
 	// who codes past 1am). The Usage page, its daily cards and the gateway
@@ -3304,6 +3309,7 @@ func saveOwn(s Settings, recording, reads bool) error {
 	s.UsageCleared = usageCleared(s.UsageCleared)
 	s.TrayUsages = ids(s.TrayUsages)
 	s.TrayWindows = trayWindows(s.TrayWindows)
+	s.CardHide = cardHide(s.CardHide)
 	for i, u := range s.CodexAutoReset {
 		s.CodexAutoReset[i] = strings.ToLower(u)
 	}
@@ -3545,6 +3551,22 @@ func ids(in []string) []string {
 	for _, x := range in {
 		if x = strings.TrimSpace(x); x != "" && !slices.Contains(out, x) {
 			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// CardParts are what CardHide can leave off an allowance card, in the order
+// the card shows them.
+var CardParts = []string{"pace", "whole", "cost"}
+
+// cardHide is CardHide as kept: the parts it knows, once each, in the
+// card's order; nil when none, as every part is shown.
+func cardHide(in []string) []string {
+	var out []string
+	for _, p := range CardParts {
+		if slices.Contains(in, p) {
+			out = append(out, p)
 		}
 	}
 	return out

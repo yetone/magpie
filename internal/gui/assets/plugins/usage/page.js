@@ -1028,13 +1028,16 @@ function holdsCostText(h, prov) {
 function holdsLine(h, prov) {
   const cost = (c) => wholeCost(c, prov);
   const line = el("span", "quota-holds");
+  // its API price, unless Settings' card details leave it off (cardHide);
+  // the tooltip still says it
+  const priced = h.priced && !cardHide.includes("cost");
   const r = h.routed || {};
   // with the tokens tiles' "with cache" pick, the cache's tokens, read and
   // written, scaled by the same share used (Anotiaww on X)
   const cache = usageWithCache && h.used > 0 ? Math.round(((r.cacheRead || 0) + (r.cacheWrite || 0)) * 100 / h.used) : 0;
   const tokens = fmtN(h.tokens + cache);
-  line.append(el("span", "", t(usageWithCache ? "Whole ≈ {n} tokens with cache" : "Whole ≈ {n} tokens", { n: tokens }) + (h.priced ? " ·" : "")));
-  const two = h.priced && h.baseCost > 0;
+  line.append(el("span", "", t(usageWithCache ? "Whole ≈ {n} tokens with cache" : "Whole ≈ {n} tokens", { n: tokens }) + (priced ? " ·" : "")));
+  const two = priced && h.baseCost > 0;
   if (two) {
     const b = el("button", "quota-holds-cost", holdsCostText(h, prov));
     b.type = "button";
@@ -1048,7 +1051,7 @@ function holdsLine(h, prov) {
       for (const o of document.querySelectorAll(".quota-holds-cost")) if (o._holds) o.textContent = holdsCostText(o._holds, o._prov);
     };
     line.append(" ", b);
-  } else if (h.priced) line.append(" ", el("span", "", "≈ " + cost(h.cost)));
+  } else if (priced) line.append(" ", el("span", "", "≈ " + cost(h.cost)));
   line.title = [
     usageWithCache ? (h.priced ? t("The whole window ≈ {tokens} tokens, cache read and written included, ≈ {cost} at API list prices", { tokens, cost: cost(h.cost) })
       : t("The whole window ≈ {tokens} tokens, cache read and written included; some of its models have no API price", { tokens }))

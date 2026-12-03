@@ -445,3 +445,25 @@ func TestGatewayKeepKeptUnlessSent(t *testing.T) {
 		t.Errorf("sent 30 days and no limit, got %d days, %d MiB", in.GatewayKeepDays, in.GatewayKeepMB)
 	}
 }
+
+// What the allowance cards leave off (Yi_timeL on X): a save that doesn't
+// send cardHide (the tray panel, or a page from before it) keeps it, and
+// one that sends an empty list shows every part again.
+func TestCardHideKeptUnlessSent(t *testing.T) {
+	cur := settings.Defaults()
+	cur.CardHide = []string{"pace", "whole"}
+	in, err := Merge([]byte(`{"theme":"dark"}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(in.CardHide, cur.CardHide) {
+		t.Errorf("a save that didn't send cardHide: %v", in.CardHide)
+	}
+	in, err = Merge([]byte(`{"theme":"dark","cardHide":[]}`), cur, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.CardHide) != 0 {
+		t.Errorf("cardHide sent empty: %v", in.CardHide)
+	}
+}

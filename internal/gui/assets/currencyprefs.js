@@ -1,6 +1,6 @@
 // Settings › Usage › Currency, its Totals in row, Day starts at, and
-// Advanced's Menu bar currency and In without cache, and Advanced's Time
-// zone through timezone.js. app.js imports
+// Advanced's Menu bar currency, Allowance card details and In without
+// cache, and Advanced's Time zone through timezone.js. app.js imports
 // this when Settings draws its usage prefs (renderTrayUsage), so it weighs
 // nothing on the core.
 
@@ -16,6 +16,7 @@ window.currencyPrefs = function currencyPrefs(s, keep) {
   // open when it is set
   $("#trayCurrencySegs").replaceChildren(segs([["", t("Same as totals")], ...two], s.trayCurrency || "", (v) => savePrefs({ ...keep, trayCurrency: v })));
   if (s.trayCurrency) $("#usageMore").open = true;
+  cardDetailsPref(s, keep);
   // Requests' In without cache, and the hour a day starts at
   $("#inUncachedSegs").replaceChildren(segsOO(s.inUncached, (v) => savePrefs({ ...keep, inUncached: v })));
   if (s.inUncached) $("#usageMore").open = true;
@@ -29,3 +30,25 @@ window.currencyPrefs = function currencyPrefs(s, keep) {
   $("#currencySegs").replaceChildren(segsSay(pick, CURRENCIES.map(([id]) => said(id))));
   sub.title = rate ? t("1 USD = {rate} CNY{when}", { rate: rate.toFixed(2), when: s.fx.at ? " · " + (s.fx.stale ? t("last fetched {when}", { when: syncWhen(s.fx.at) }) : t("fetched {when}", { when: syncWhen(s.fx.at) })) : "" }) : "";
 };
+
+// what an allowance card shows beside a window's reset time, which always
+// stays (settings.CardHide, Yi_timeL on X, who found the cards cluttered):
+// every part ticked unless taken off; seldom changed, so under Advanced,
+// open when one is off
+const CARD_PARTS = [["pace", "Pace number"], ["whole", "Whole-window estimate"], ["cost", "Whole-window API price"]];
+function cardDetailsPref(s, keep) {
+  const hide = s.cardHide || [], shown = CARD_PARTS.filter(([v]) => !hide.includes(v)).map(([v]) => v);
+  const b = el("button", "proto pick" + (hide.length ? " set" : ""));
+  b.type = "button";
+  b.append(el("span", "", shown.length === CARD_PARTS.length ? t("All") : !shown.length ? t("Reset time only")
+    : shown.map((v) => t(CARD_PARTS.find(([p]) => p === v)[1])).join(" · ")), svg(CHEV, 11, 1.6));
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (b.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(b, CARD_PARTS.map(([v, name]) => ({ v, name, note: "" })), shown, (on) => {
+      savePrefs({ ...keep, cardHide: CARD_PARTS.map(([v]) => v).filter((v) => !on.includes(v)) });
+    }, "Shown beside the reset time");
+  };
+  $("#cardDetailsPick").replaceChildren(b);
+  if (hide.length) $("#usageMore").open = true;
+}
