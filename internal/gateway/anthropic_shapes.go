@@ -34,9 +34,14 @@ import (
 //
 // Command Code's Provider API turns away a {role: "system"} message inside
 // messages at all, the empty one that only carries a turn's effort too:
-// "Invalid input at messages.1.role" (#1407). A provider that refuses one is
-// sent its system messages' text at the end of the top-level system, and an
-// empty one left out.
+// "Invalid input at messages.1.role" (#1407). Another relay takes a system
+// message with text but not that empty one: "messages.1: system content must
+// contain at least one block" (esc4u_official on X). A refusal that names a
+// message by its index, in any words, where that message as sent
+// (sentShapes) is a system one and no shape below explains it, marks system
+// messages refused; one naming a user or assistant message marks nothing. A
+// provider that refuses one is sent its system messages' text at the end of
+// the top-level system, and an empty one left out.
 //
 // Copilot's Messages API turns away auto mode's `safeguards` (automode.go)
 // on its Claude models: 400 "safeguards: Extra inputs are not permitted"
@@ -121,6 +126,9 @@ var (
 	// tool_definition)
 	refsNamed    = lazyre.New(`(?i)\b(?:got|unknown|unsupported|not supported|invalid|unexpected|not allowed|not permitted|does ?n[o']t support|cannot|can't)\b[^\n{}]{0,40}\btool_reference\b|\btool_reference\b[^\n{}]{0,40}\b(?:not supported|unsupported|not allowed|not permitted|invalid)`)
 	refsExpected = lazyre.New("(?i)expected [`'\"\\\\]*tool_reference\\b")
+	// any refusal naming a message by its index: "messages.1: system content
+	// must contain at least one block", "messages[1].content…"
+	turnRefused = lazyre.New(`\bmessages(?:\.(\d+)|\[(\d+)\])`)
 )
 
 // knownDisplay is a thinking.display every Anthropic endpoint has taken.
@@ -130,7 +138,9 @@ func knownDisplay(d string) bool { return d == "summarized" || d == "omitted" }
 // 400's; true when body has something to leave out on the next try.
 func (s *Server) refuseShapes(p provider.Provider, errBody, body []byte) bool {
 	fresh := false
+	named := false // a refusal one of the shapes below explains
 	mark := func(key string) {
+		named = true
 		if s.fits(p.ID, key, provider.Anthropic) {
 			s.markUnfit(p.ID, key, provider.Anthropic)
 			fresh = true
@@ -184,6 +194,20 @@ func (s *Server) refuseShapes(p provider.Provider, errBody, body []byte) bool {
 		}
 		if msgDeferred(msg) {
 			mark(shapeDeferred)
+		}
+	}
+	// any other refusal naming a message that is a system one as sent, in
+	// whatever words ("messages.1: system content must contain at least one
+	// block", esc4u_official on X, over the empty one that carries a turn's
+	// effort): system messages go on top. One the shapes above explain
+	// (messages.1.output_config refused, a deferred block in it) is theirs,
+	// and one naming a user or assistant message is over something else.
+	if !named {
+		if m := turnRefused.FindSubmatch(errBody); m != nil {
+			i := string(m[1]) + string(m[2])
+			if gjson.GetBytes(s.sentShapes(p, body), "messages."+i+".role").String() == "system" {
+				mark(shapeTurnSystem)
+			}
 		}
 	}
 	return fresh

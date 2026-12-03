@@ -368,3 +368,139 @@ func TestSystemMessageKeptWhereTaken(t *testing.T) {
 		t.Errorf("system = %v, want none added", last["system"])
 	}
 }
+
+// emptyBlockRelay turns away a message whose content has no block, naming
+// it by index and role, in the words esc4u_official's Anthropic-compatible
+// relay answered Claude Code's empty system message (the one that carries
+// only a turn's effort): "messages.1: system content must contain at least
+// one block".
+type emptyBlockRelay struct {
+	mu     sync.Mutex
+	bodies []map[string]any
+}
+
+func (v *emptyBlockRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	var m map[string]any
+	json.Unmarshal(b, &m)
+	v.mu.Lock()
+	v.bodies = append(v.bodies, m)
+	v.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	msgs, _ := m["messages"].([]any)
+	for i, x := range msgs {
+		msg := x.(map[string]any)
+		if c, ok := msg["content"].([]any); ok && len(c) == 0 {
+			w.WriteHeader(400)
+			fmt.Fprintf(w, `{"type":"error","error":{"type":"invalid_request_error","message":"messages.%d: %s content must contain at least one block"}}`, i, msg["role"])
+			return
+		}
+	}
+	io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"OK."}],"stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":5}}`)
+}
+
+func (v *emptyBlockRelay) all() []map[string]any {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.bodies)
+}
+
+func emptyBlockGateway(t *testing.T) (*emptyBlockRelay, func(string) (int, string)) {
+	t.Helper()
+	fresh(t)
+	up := &emptyBlockRelay{}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Anthropic: srv.URL,
+		Models: []string{"claude-sonnet-5-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	h := New().Handler() // one gateway, which learns
+	return up, func(body string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+}
+
+// esc4u_official on X: Claude Code sends a turn's effort as an empty system
+// message, {"role":"system","content":[],"output_config":{"effort":
+// "medium"}}, and a relay answered "messages.1: system content must contain
+// at least one block". The refusal names message 1, a system message as
+// sent, so magpie asks again with the system messages on top (the empty one
+// left out) and sends them so from then on, as it does for "Invalid input at
+// messages.1.role" (#1407).
+func TestEmptySystemMessageRefusedGoesOnTop(t *testing.T) {
+	up, post := emptyBlockGateway(t)
+	roles := func(got map[string]any) string {
+		var rs []string
+		for _, x := range got["messages"].([]any) {
+			rs = append(rs, x.(map[string]any)["role"].(string))
+		}
+		return strings.Join(rs, ",")
+	}
+	body := `{"model":"relay/claude-sonnet-5-5","max_tokens":32,"output_config":{"effort":"medium"},` +
+		`"system":[{"type":"text","text":"You are Claude Code."}],"messages":[` +
+		`{"role":"user","content":[{"type":"text","text":"Say OK."}]},` +
+		`{"role":"system","content":[],"output_config":{"effort":"medium"}},` +
+		`{"role":"assistant","content":[{"type":"text","text":"OK."}]},` +
+		`{"role":"user","content":[{"type":"text","text":"Reply OK."}]},` +
+		`{"role":"system","content":[{"type":"text","text":"# Environment <cwd>"}]}]}`
+	code, out := post(body)
+	if code != 200 {
+		t.Fatalf("status %d: %s", code, out)
+	}
+	sent := up.all()
+	if len(sent) != 2 {
+		t.Fatalf("relay asked %d times, want again once after its 400", len(sent))
+	}
+	got := sent[1]
+	if r := roles(got); r != "user,assistant,user" {
+		t.Errorf("roles = %s, want the system messages out of messages", r)
+	}
+	if sys, _ := marshalPlain(got["system"]); string(sys) != `[{"text":"You are Claude Code.","type":"text"},{"text":"# Environment <cwd>","type":"text"}]` {
+		t.Errorf("system = %s, want the agent's own, then the environment", sys)
+	}
+	if oc, _ := marshalPlain(got["output_config"]); string(oc) != `{"effort":"medium"}` {
+		t.Errorf("output_config = %s, want the request's own kept", oc)
+	}
+
+	// learned: the next turn goes as the relay takes it the first time
+	if code, out = post(body); code != 200 {
+		t.Fatalf("status %d: %s", code, out)
+	}
+	if n := len(up.all()); n != 3 {
+		t.Fatalf("relay asked %d times in all, want once more", n)
+	}
+}
+
+// The same words naming a user message are about that message: the 400 goes
+// back as it came, and system messages are still sent where the agent put
+// them.
+func TestEmptyUserMessageRefusalLearnsNothing(t *testing.T) {
+	up, post := emptyBlockGateway(t)
+	code, out := post(`{"model":"relay/claude-sonnet-5-5","max_tokens":32,"messages":[` +
+		`{"role":"system","content":[{"type":"text","text":"Use concise answers."}]},` +
+		`{"role":"user","content":[]},` +
+		`{"role":"system","content":[],"output_config":{"effort":"medium"}}]}`)
+	if code != 400 || !strings.Contains(out, "messages.1: user content must contain at least one block") {
+		t.Fatalf("status %d: %s, want the relay's refusal passed on", code, out)
+	}
+	if n := len(up.all()); n != 1 {
+		t.Fatalf("relay asked %d times, want once", n)
+	}
+	if code, out = post(`{"model":"relay/claude-sonnet-5-5","max_tokens":32,"messages":[` +
+		`{"role":"user","content":"Say OK."},` +
+		`{"role":"system","content":"Use concise answers."},` +
+		`{"role":"user","content":"Reply OK."}]}`); code != 200 {
+		t.Fatalf("status %d: %s", code, out)
+	}
+	sent := up.all()
+	last := sent[len(sent)-1]
+	if m := last["messages"].([]any); len(m) != 3 || m[1].(map[string]any)["role"] != "system" {
+		t.Errorf("messages = %v, want the system message where it was", m)
+	}
+	if _, ok := last["system"]; ok {
+		t.Errorf("system = %v, want none added", last["system"])
+	}
+}
