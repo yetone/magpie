@@ -36,12 +36,11 @@ func TestRunChild(t *testing.T) {
 	Running()
 	switch how {
 	case "panic":
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			panic("a panic nothing recovered")
-		}()
-		<-done
+		// nothing the panic's deferred calls release may end this run:
+		// they run before its trace is written, and an os.Exit then
+		// would leave no trace in the log (#8846)
+		go func() { panic("a panic nothing recovered") }()
+		time.Sleep(time.Minute)
 	case "fatal":
 		// a fatal error of the runtime's, as concurrent map writes or
 		// running out of memory are: no deferred function runs
