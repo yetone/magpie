@@ -1160,6 +1160,12 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	keyWho, keyHeld := keyHolds(r)
 	if named && (isGroup && !groupGiven(r, keyWho, keyHeld, g, ms) || keyHeld && !isGroup && !modelAllowed(keyWho, p, model)) {
+		// a group's limit spent is its image (video) members', which a
+		// chat's FindGroup leaves out (provider.MakesOnly)
+		if isGroup && !groupBarred(keyWho, g) {
+			fail(keyGroupRefusal(w, keyWho, f.Model, ms))
+			return
+		}
 		fail(keyModelRefusal(w, keyWho, f.Model))
 		return
 	}

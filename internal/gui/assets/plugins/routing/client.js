@@ -7308,6 +7308,16 @@ function routingPage(part) {
   // an image model (jzw690 on X) is in groups.drawers: a group holding it
   // draws on it at the images API, and it takes no reasoning
   const drawerOf = (id) => groupIndexOf().drawers.get(id);
+  // makesOf: "image" or "video" for a model that makes those and answers
+  // no chat (provider.MakesOnly), as the gateway decides it: a group's
+  // chats never go to it, only its image and video tools do (Sun QAQ on
+  // Discord: a chat handed on to Hy-Image-3.5-preview and seedance-2-5)
+  const makesOf = (id, g) => (g && memberInfoOf(g, id)?.makes) || groupIndexOf().models.get(id)?.makes || (drawerOf(id) ? "image" : "");
+  const makesWord = (k) => k === "video" ? t("Video model") : k === "image" ? t("Image model") : "";
+  // skipsChat: a member that makes images or videos in a group that chats
+  // too, which a chat sent to the group passes over
+  const skipsChat = (members, id, g) => !!makesOf(id, g) && members.some((x) => !subOf(x) && !makesOf(x, g)) && !subOf(id);
+  const skipsChatWords = () => t("It makes images or videos and answers no chat, so a chat sent to this group goes on past it. magpie's image and video tools still use it");
   const modelOf = (id) => {
     const ix = groupIndexOf(), exact = ix.models.get(id);
     if (exact) return exact;
@@ -7424,7 +7434,7 @@ function routingPage(part) {
   };
   const modelName = (m) => { const tell = tellOf(m); return (m.name || m.id) + (tell ? " · " + tell : ""); };
   const memberName = (id) => { const s = subOf(id), m = modelOf(id), o = !m && offOf(id); return s ? s.name : m ? modelName(m) : o ? o.model : id; };
-  const memberNote = (id) => { const o = !subOf(id) && !modelOf(id) && offOf(id); return subOf(id) ? t("routing group") : [modelOf(id)?.providerName || o && `${o.name} · ${offShort(o)}`, memberAccount(id)?.name, drawerOf(id) && t("Image model"), fixedOf(id) && fixedWords(fixedOf(id))].filter(Boolean).join(" · "); };
+  const memberNote = (id, g) => { const o = !subOf(id) && !modelOf(id) && offOf(id); return subOf(id) ? t("routing group") : [modelOf(id)?.providerName || o && `${o.name} · ${offShort(o)}`, memberAccount(id)?.name, makesWord(makesOf(id, g)), fixedOf(id) && fixedWords(fixedOf(id))].filter(Boolean).join(" · "); };
   // a member the group sends in its vendor's fast mode (Group.Fast)
   const fastIn = (g, id) => !!g?.fast?.includes(id) && !subOf(id);
   // the word for a member's speed where it is said in a line: Ultrafast
@@ -9550,17 +9560,19 @@ function routingPage(part) {
       // a member no provider serves now stays picked till another is; it
       // says so in words and a strike-through, not a fainter chip alone (#7337)
       const unavailable = !!info && !info.ready;
-      const b = el("button", "rt-pick" + (on ? " on" : "") + (unavailable ? " off" : ""));
+      const skips = skipsChat(g.members, id, g);
+      const b = el("button", "rt-pick" + (on ? " on" : "") + (unavailable || skips ? " off" : ""));
       b.type = "button";
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(on));
       b.dataset.member = id;
       b.append(el("span", "dot"), memberIcon(id), el("span", "n", memberName(id)));
-      const note = [memberNote(id), speedIn(g, id), freeIn(g, id) && t("free")].filter(Boolean).join(" · ");
+      const note = [memberNote(id, g), speedIn(g, id), freeIn(g, id) && t("free")].filter(Boolean).join(" · ");
       if (note) b.append(el("small", "", note));
       // a provider switched off is said by its note already
       if (unavailable && !info.providerOff) b.append(el("small", "rt-pick-unavailable", t("no provider serves it now")));
-      const why = info?.providerOff ? offWords(info) : unavailable ? t("No provider serves {id} now; it is skipped", { id }) : "";
+      else if (skips) b.append(el("small", "rt-pick-unavailable", t("chats skip it")));
+      const why = info?.providerOff ? offWords(info) : unavailable ? t("No provider serves {id} now; it is skipped", { id }) : skips ? skipsChatWords() : "";
       const action = on ? t("Every request goes to {name}", { name: memberLabel(g, id) })
         : t("Send every request to {name}", { name: memberLabel(g, id) });
       b.title = [why, action].filter(Boolean).join("\n");
@@ -9871,7 +9883,7 @@ function routingPage(part) {
         nm.title = memberName(id);
         n.append(nm);
         const out = m && !s && memberOut(d.accounts, id);
-        if (m || s) n.append(el("small", "", subOf(id) || drawerOf(id) ? memberNote(id) : [m.providerName, memberAccount(id)?.name, out && t("not allowed in this group")].filter(Boolean).join(" · ")));
+        if (m || s) n.append(el("small", "", subOf(id) || makesOf(id, g) ? memberNote(id, g) : [m.providerName, memberAccount(id)?.name, out && t("not allowed in this group")].filter(Boolean).join(" · ")));
         else if (info?.providerOff) n.append(el("small", "", `${info.name} · ${offShort(info)}`));
         if (info?.free && !s) {
           const fr = el("small", "rt-free", t("free"));
@@ -9919,7 +9931,7 @@ function routingPage(part) {
         // (blank), or one of its own whatever the agent asks. A group in
         // it reasons as it says.
         // a decision model reasons at no level of the group's or its own
-        if (!s && !deciderOf(id) && !drawerOf(id)) {
+        if (!s && !deciderOf(id) && !makesOf(id, g)) {
           const [model, fixed, acct] = splitMember(id);
           // the member at a level ("" the group's), on its own account still
           const at = (v) => memberId(model, v, acct);
@@ -10097,6 +10109,11 @@ function routingPage(part) {
         row.append(testButton(id));
         if (s) row.title = s.members.map((x) => memberLabel(s, x)).join(memberJoin(s));
         if (!m && !s) { row.classList.add("off"); row.title = info?.providerOff ? offWords(info) : t("No provider serves {id} now; it is skipped", { id }); }
+        else if (skipsChat(d.members, id, g)) {
+          row.classList.add("nochat");
+          row.title = skipsChatWords();
+          n.append(el("small", "rt-nochat", t("chats skip it")));
+        }
         if (i) { const up = el("button", "text", t("Up")); up.onclick = () => moveMember(i, i - 1); row.append(up); }
         if (i < d.members.length - 1) { const down = el("button", "text", t("Down")); down.onclick = () => moveMember(i, i + 1); row.append(down); }
         if (matched) {

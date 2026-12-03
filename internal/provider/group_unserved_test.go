@@ -161,3 +161,36 @@ func TestUnservedGroupsSayWhy(t *testing.T) {
 		})
 	}
 }
+
+// A group of image and video models only is for the images and video
+// routes: no agent's conversation goes to it (MakesOnly), so its lists
+// leave it out without a why, as a decision group's do, while a group
+// that chats too is offered and its chats reach only its chat model (Sun
+// QAQ on Discord).
+func TestMediaGroupOfferedToNoConversation(t *testing.T) {
+	unservedHome(t, "deepseek-agents/deepseek-v4-pro")
+	if err := Save(Provider{ID: "tokenhub", Name: "TokenHub", Key: "k", Chat: "http://th.invalid/v1"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []Group{
+		{ID: "media", Name: "Media", Members: []string{"tokenhub/Hy-Image-3.5-preview", "tokenhub/seedance-2-5"}},
+		{ID: "group-3", Name: "group-3", Members: []string{"tokenhub/Hy4-Flash", "tokenhub/Hy-Image-3.5-preview", "tokenhub/seedance-2-5"}},
+	} {
+		if err := SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := shownGroups("codex"); slices.Contains(got, "media") || !slices.Contains(got, "group-3") {
+		t.Errorf("groups shown %v, want group-3 and not media", got)
+	}
+	if u, ok := whyOf("codex", "media"); ok {
+		t.Errorf("UnservedGroups lists the media group: %+v", u)
+	}
+	if _, ms, ok := FindGroup("group/group-3"); !ok || len(ms) != 1 || ms[0].Model != "Hy4-Flash" {
+		var got []string
+		for _, m := range ms {
+			got = append(got, m.ID)
+		}
+		t.Errorf("group-3's chat members: %v %v", got, ok)
+	}
+}

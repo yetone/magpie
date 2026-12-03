@@ -134,17 +134,23 @@ func mediaModelsFor(r *http.Request, video bool) (all, shown []string, def strin
 		return all, shown, def
 	}
 	for _, ref := range all {
-		if refAllowed(who, ref) {
+		if refAllowed(who, ref, video) {
 			shown = append(shown, ref)
 		}
 	}
 	return all, shown, def
 }
 
-// refAllowed says the key may use ref, a model or a routing group.
-func refAllowed(who access.Identity, ref string) bool {
+// refAllowed says the key may use ref, a model or a routing group, to
+// make an image (or a video): a group's members are those the images
+// (videos) route finds, which a chat's FindGroup leaves its image and
+// video models out of (provider.MakesOnly).
+func refAllowed(who access.Identity, ref string, video bool) bool {
 	if provider.IsGroupRef(ref) {
-		g, ms, ok := provider.FindGroup(ref)
+		g, ms, ok := drawingMembers(ref)
+		if video {
+			g, ms, ok = mediaMembers(ref, provider.KindVideo)
+		}
 		return ok && groupAllowed(who, g, ms)
 	}
 	return allows(who, ref)

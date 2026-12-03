@@ -1686,6 +1686,9 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 			if !ok || unpicked(find, p, m) && (also == nil || !also(p, m)) {
 				continue // none serves it, or the user unchecked it (#3911)
 			}
+			if also == nil && makesOnlyIn(entries, find, p, m) != "" {
+				continue // an image or video model: no chat goes to it (Sun QAQ on Discord)
+			}
 			// on one account of its own (EastonXvii on X): the same model
 			// on another account is another member, asked in its own place
 			_, acct := MemberAccount(id)

@@ -118,6 +118,7 @@ func whyUnserved(entries []Entry, all []Group, g Group) (icons []string, why str
 	find := entriesBy(entries)
 	off := disabledNow()
 	unticked, turnedOff := false, false
+	found, makers := 0, 0
 	for _, id := range g.routes() {
 		if IsGroupRef(id) {
 			continue
@@ -130,6 +131,12 @@ func whyUnserved(entries []Entry, all []Group, g Group) (icons []string, why str
 		if !slices.Contains(icons, p.Icon) {
 			icons = append(icons, p.Icon)
 		}
+		// a group of image and video models is for the images and video
+		// routes, offered to no agent's conversation (MakesOnly)
+		if found++; makesOnlyIn(entries, find, p, m) != "" {
+			makers++
+			continue
+		}
 		// a model turned off is in no provider's entries, so it reads as
 		// unticked too: asked first
 		switch {
@@ -141,6 +148,8 @@ func whyUnserved(entries []Entry, all []Group, g Group) (icons []string, why str
 	}
 	switch {
 	case why != "":
+	case found > 0 && makers == found:
+		return nil, ""
 	case turnedOff:
 		why = WhyGroupTurnedOff
 	case unticked:

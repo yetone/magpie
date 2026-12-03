@@ -37,6 +37,10 @@ const memberNote = () => "";
 const speedIn = () => "";
 const freeIn = () => false;
 const offWords = () => "provider switched off";
+// as client.js's: an image or video member, in a group with a chat member
+const makesOf = (id, g) => g.memberInfo.find((x) => x.id === id)?.makes || "";
+const skipsChat = (members, id, g) => !!makesOf(id, g) && members.some((x) => !makesOf(x, g));
+const skipsChatWords = () => "a chat sent to this group goes on past it";
 const namedOf = g => g.members;
 const groupAction = (action, body) => calls.push({ action, body });
 `+source[start:end]+`
@@ -71,6 +75,8 @@ export function render(g) {
 		// its note says switched off; the label would say it twice
 		{"provider off", `[{"id":"relay/old","ready":false,"providerOff":true}]`, true, "provider switched off", ""},
 		{"available", `[{"id":"relay/old","ready":true}]`, false, "", ""},
+		// an image model a chat goes on past (Sun QAQ on Discord)
+		{"image member", `[{"id":"relay/old","ready":true,"makes":"image"},{"id":"relay/current","ready":true}]`, true, "a chat sent to this group goes on past it", "chats skip it"},
 		{"no readiness data", `[]`, false, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
