@@ -301,8 +301,8 @@ func TestKeptQuotaReportAsksNobody(t *testing.T) {
 	})
 	qs := KeptQuotaReport(time.Now())
 	// a ChatGPT card's image row (#6160, WithImageLane) is made from what
-	// the gateway remembers, not read
-	if len(qs) != 1 || qs[0].Provider != "codex" || qs[0].Kind != "subscription" || len(qs[0].Windows) != 2 || qs[0].Windows[0].Used != 62 || qs[0].Windows[0].ResetsAt == nil || qs[0].Windows[1].Lane != "images" {
+	// the gateway remembers, not read: here nothing, so there is none
+	if len(qs) != 1 || qs[0].Provider != "codex" || qs[0].Kind != "subscription" || len(qs[0].Windows) != 1 || qs[0].Windows[0].Used != 62 || qs[0].Windows[0].ResetsAt == nil {
 		t.Fatalf("report: %+v", qs)
 	}
 	if SubscriptionUsageReading() {

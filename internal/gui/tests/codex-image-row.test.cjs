@@ -1,8 +1,10 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // A ChatGPT account's image allowance (#6160) is a row of its own on the
 // Usage card, beside the 5-hour and weekly windows: "used up" with the time
-// it comes back when a refusal named it, "unknown" when nothing is known,
-// and never a share or a meter. In every language, at the window's width
+// it comes back when a refusal named it, "available" when a drawing's reply
+// told its renewal, and never a share or a meter. With nothing known the
+// server sends no row (Yi_timeL on X: one that always said "unknown" was
+// noise), and the card has none. In every language, at the window's width
 // and a phone's. No backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -17,17 +19,17 @@ const img = (extra) => ({ name: "Image generation", lane: "images", text: true, 
 const chat = [{ name: "5 hours", used: 40, resetSecs: 3600 }, { name: "7 days", used: 10, resetSecs: 86400 }];
 const quotas = [
   { provider: "codex", name: "Codex", icon: "codex-color", user: "spent@example.com", windows: [...chat, img({ display: "Used up", resetsAt: soon, resetSecs: 10800 })] },
-  { provider: "codex", name: "Codex", icon: "codex-color", user: "fresh@example.com", windows: [...chat, img({})] },
+  { provider: "codex", name: "Codex", icon: "codex-color", user: "fresh@example.com", windows: [...chat] },
   // a drawing's 200 told the window's renewal (#6412)
   { provider: "codex", name: "Codex", icon: "codex-color", user: "drew@example.com", windows: [...chat, img({ display: "Available", resetsAt: soon, resetSecs: 10800 })] },
 ];
 
 const words = {
-  en: { name: "Image generation", used: "Used up", unknown: "Unknown", ok: "Available" },
-  zh: { name: "生图模型", used: "已用完", unknown: "未知", ok: "可用" },
-  "zh-TW": { name: "生圖模型", used: "已用完", unknown: "未知", ok: "可用" },
-  ja: { name: "画像生成", used: "使い切り", unknown: "不明", ok: "利用可能" },
-  de: { name: "Bilderzeugung", used: "Aufgebraucht", unknown: "Unbekannt", ok: "Verfügbar" },
+  en: { name: "Image generation", used: "Used up", ok: "Available" },
+  zh: { name: "生图模型", used: "已用完", ok: "可用" },
+  "zh-TW": { name: "生圖模型", used: "已用完", ok: "可用" },
+  ja: { name: "画像生成", used: "使い切り", ok: "利用可能" },
+  de: { name: "Bilderzeugung", used: "Aufgebraucht", ok: "Verfügbar" },
 };
 
 function serve(lang) {
@@ -53,7 +55,7 @@ function serve(lang) {
 }
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(`${engine}: a ChatGPT account's image row says used up until a time, or unknown, in every language`, async (t) => {
+  test(`${engine}: a ChatGPT account's image row says used up or available until a time, and is not there with nothing known, in every language`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
     for (const width of [900, 390]) for (const lang of Object.keys(words)) {
@@ -68,7 +70,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#subscriptionUsage .quota").first().waitFor();
       await page.locator(".quota-more").click();
       const w = words[lang];
-      for (const [user, text, resets] of [["spent@example.com", w.used, true], ["fresh@example.com", w.unknown, false], ["drew@example.com", w.ok, true]]) {
+      for (const [user, text, resets] of [["spent@example.com", w.used, true], ["drew@example.com", w.ok, true]]) {
         const mine = page.locator(`[data-card="codex|${user}"] + .quota-windows`);
         const row = mine.locator(".quota", { hasText: w.name });
         await row.waitFor();
@@ -78,6 +80,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.doesNotMatch(await row.textContent(), /%/, at + " no percent is made up");
       }
       assert.equal(await page.locator('[data-card="codex|spent@example.com"] + .quota-windows .quota-track').count(), 2, at + " the chat windows keep their meters");
+      const fresh = page.locator('[data-card="codex|fresh@example.com"] + .quota-windows');
+      assert.equal(await fresh.locator(".quota").count(), 2, at + " a card told nothing of its images has its two windows alone");
+      assert.equal(await fresh.locator(".quota", { hasText: w.name }).count(), 0, at + " and no image row");
       assert.deepEqual(errors, [], at);
       await page.context().close();
     }

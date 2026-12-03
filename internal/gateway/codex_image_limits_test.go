@@ -26,21 +26,35 @@ func forgetImageHeard(t *testing.T) {
 	t.Cleanup(clear)
 }
 
+// imageCardOf is user's ChatGPT card as it is handed out.
+func imageCardOf(user string) provider.SubscriptionQuota {
+	in := []provider.SubscriptionQuota{{Provider: "codex", User: user, Windows: []provider.QuotaWindow{{Name: "5 hours", Used: 40}, {Name: "7 days", Used: 10}}}}
+	return provider.WithImageLane(in, time.Now())[0]
+}
+
 // imageRowOf is the image row of user's ChatGPT card as it is handed out.
 func imageRowOf(t *testing.T, user string) provider.QuotaWindow {
 	t.Helper()
-	in := []provider.SubscriptionQuota{{Provider: "codex", User: user, Windows: []provider.QuotaWindow{{Name: "5 hours", Used: 40}, {Name: "7 days", Used: 10}}}}
-	out := provider.WithImageLane(in, time.Now())
-	if len(out[0].Windows) != 3 || out[0].Windows[2].Lane != provider.ImageLane {
-		t.Fatalf("windows = %+v", out[0].Windows)
+	q := imageCardOf(user)
+	if len(q.Windows) != 3 || q.Windows[2].Lane != provider.ImageLane {
+		t.Fatalf("windows = %+v", q.Windows)
 	}
-	return out[0].Windows[2]
+	return q.Windows[2]
+}
+
+// noImageRow fails when user's ChatGPT card has an image row: with nothing
+// told of the image allowance it has none (Yi_timeL on X).
+func noImageRow(t *testing.T, user, when string) {
+	t.Helper()
+	if q := imageCardOf(user); len(q.Windows) != 2 {
+		t.Fatalf("%s the card has an image row: %+v", when, q.Windows)
+	}
 }
 
 // #6412 (hqqqqqqqh): a drawing's 200 carries the account's image window,
 // x-codex-active-limit: imagegen_premium with x-codex-primary-* of 1440
 // minutes, as the reporter captured it on a Pro account. The image row
-// then says when it renews, not "unknown"; and those headers are never
+// then says when it renews, where it had none; and those headers are never
 // taken for the account's 5-hour or weekly window.
 func TestCodexImageRowFromA200sHeaders(t *testing.T) {
 	codexSignedIn(t)
@@ -68,9 +82,7 @@ func TestCodexImageRowFromA200sHeaders(t *testing.T) {
 	noteCodexLimits = func(_, _ string, ls []provider.CodexLimit) { mu.Lock(); chat = append(chat, ls...); mu.Unlock() }
 	t.Cleanup(func() { noteCodexLimits = old })
 
-	if w := imageRowOf(t, "me@example.com"); w.Display != "Unknown" || w.ResetsAt != nil {
-		t.Fatalf("before any drawing the row = %+v", w)
-	}
+	noImageRow(t, "me@example.com", "before any drawing")
 	code, _, raw := postImages(t, New(), "/v1/images/generations", "application/json", `{"model":"codex/gpt-image-2","prompt":"a magpie","size":"1024x1024"}`)
 	if code != 200 {
 		t.Fatalf("%d %s", code, raw)
@@ -82,9 +94,7 @@ func TestCodexImageRowFromA200sHeaders(t *testing.T) {
 	if w.ResetSecs < int64(11*time.Hour/time.Second) {
 		t.Fatalf("resets in %ds, want about 12h", w.ResetSecs)
 	}
-	if other := imageRowOf(t, "other@example.com"); other.ResetsAt != nil {
-		t.Fatalf("another account's row took it: %+v", other)
-	}
+	noImageRow(t, "other@example.com", "another account's drawing told it:")
 	mu.Lock()
 	defer mu.Unlock()
 	if len(chat) != 0 {
