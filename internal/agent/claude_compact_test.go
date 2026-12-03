@@ -31,7 +31,7 @@ func TestClaudeCompactWindow(t *testing.T) {
 	path := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, path, `{}`)
 	a := claude(home)
-	compact := func() string { v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); return v }
+	compact := func() string { return claudeHeld(path) }
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -105,7 +105,7 @@ func TestClaudeCompactAt(t *testing.T) {
 	path := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, path, `{}`)
 	a := claude(home)
-	compact := func() string { v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); return v }
+	compact := func() string { return claudeHeld(path) }
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -261,7 +261,7 @@ func TestClaudeGroupCompactWindow(t *testing.T) {
 	path := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, path, `{}`)
 	a := claude(home)
-	compact := func() string { v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); return v }
+	compact := func() string { return claudeHeld(path) }
 	expect := func(what, want string) {
 		t.Helper()
 		if got := compact(); got != want {
@@ -324,7 +324,7 @@ func TestClaudeCompactWindowBedrockClaude(t *testing.T) {
 	path := filepath.Join(home, ".claude", "settings.json")
 	writeFile(t, path, `{}`)
 	a := claude(home)
-	compact := func() string { v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); return v }
+	compact := func() string { return claudeHeld(path) }
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

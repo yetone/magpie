@@ -218,7 +218,7 @@ func TestLargestMemberTypedWindow(t *testing.T) {
 		t.Errorf("Claude Code on the group: compact %q, window %q; want none and 872000", c, w)
 	}
 	must(a.Field("model").Set("group/loose"))
-	if c := env(claudeCompactEnv); c != "272000" {
+	if c := claudeHeld(cpath); c != "272000" {
 		t.Errorf("Claude Code on the loose group: compact %q; want the default 272000", c)
 	}
 

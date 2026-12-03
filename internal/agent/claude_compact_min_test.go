@@ -116,7 +116,7 @@ func TestClaudeSmallTopWindowWritesAcceptedMinimum(t *testing.T) {
 	if err := claudeDesktop(home).Field("provider").Set(""); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := edit.GetJSON(path, "env."+claudeCompactEnv); got != "100000" {
+	if got := claudeHeld(path); got != "100000" {
 		t.Fatalf("the single-model environment threshold is outside the same bounds: %q", got)
 	}
 }

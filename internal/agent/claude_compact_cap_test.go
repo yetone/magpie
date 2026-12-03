@@ -73,7 +73,7 @@ func TestClaudeCompactHeldToClaudeMax(t *testing.T) {
 	if err := a.Field("model").Set("ollama/deepseek-v4.1-flash"); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := edit.GetJSON(path, "env."+claudeCompactEnv); v != "1000000" {
+	if v := claudeHeld(path); v != "1000000" {
 		t.Fatalf("CLAUDE_CODE_AUTO_COMPACT_WINDOW: %q; want 1000000: %s", v, readFile(path))
 	}
 

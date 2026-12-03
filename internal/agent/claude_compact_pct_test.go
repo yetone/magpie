@@ -52,7 +52,7 @@ func TestClaudeCompactPercent(t *testing.T) {
 	must(a.Sync())
 	expect("65 picked", "65")
 	// the window it is a percent of stays magpie's
-	if w, _ := edit.GetJSON(path, "env."+claudeCompactEnv); w != "272000" {
+	if w := claudeHeld(path); w != "272000" {
 		t.Fatalf("the window beside it: %q", w)
 	}
 	must(a.Field("model").Set("v/claude-opus-5-5[1m]"))
