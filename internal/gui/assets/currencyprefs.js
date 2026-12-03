@@ -1,5 +1,6 @@
-// Settings › Usage › Currency, its Totals in row and Advanced's Menu bar
-// currency, and Advanced's Time zone through timezone.js. app.js imports
+// Settings › Usage › Currency, its Totals in row, Day starts at, and
+// Advanced's Menu bar currency and In without cache, and Advanced's Time
+// zone through timezone.js. app.js imports
 // this when Settings draws its usage prefs (renderTrayUsage), so it weighs
 // nothing on the core.
 
@@ -15,6 +16,10 @@ window.currencyPrefs = function currencyPrefs(s, keep) {
   // open when it is set
   $("#trayCurrencySegs").replaceChildren(segs([["", t("Same as totals")], ...two], s.trayCurrency || "", (v) => savePrefs({ ...keep, trayCurrency: v })));
   if (s.trayCurrency) $("#usageMore").open = true;
+  // Requests' In without cache, and the hour a day starts at
+  $("#inUncachedSegs").replaceChildren(segsOO(s.inUncached, (v) => savePrefs({ ...keep, inUncached: v })));
+  if (s.inUncached) $("#usageMore").open = true;
+  $("#dayStartSegs").replaceChildren(segs([...Array(7).keys()].map((h) => [h, h + ":00"]), s.dayStart || 0, (v) => savePrefs({ ...keep, dayStart: v })));
   window.timeZonePref ? timeZonePref(s, keep) : import("./timezone.js").then(() => timeZonePref(s, keep), () => {});
   const rate = s.fx?.rate, sub = $("#currencySub");
   const said = (id) => id === "provider" ? t("Each provider's costs in what it sells in: yuan for DeepSeek, Kimi, Zhipu and other Chinese vendors, dollars for the rest")
