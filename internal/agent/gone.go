@@ -131,11 +131,14 @@ func (a *Agent) cliHeld() (held, known bool) {
 		}
 		return false, !jetBrainsHere(home)
 	case "opencode":
-		// its desktop app: known by its bundle on a Mac only
+		// its desktop apps (opencode_desktop.go), found by HasApp above;
+		// here a bundle of theirs whose Info.plist doesn't say, on a Mac.
+		// Elsewhere a desktop app installed where magpie doesn't look
+		// (an AppImage with no desktop entry) can't be ruled out.
 		if runtime.GOOS != "darwin" {
 			return false, false
 		}
-		return appHere("OpenCode.app", "OpenCode Beta.app", "OpenCode Dev.app"), true
+		return appHere("OpenCode.app", "OpenCode Beta.app", "OpenCode Dev.app", "OpenCode (Rune).app"), true
 	case "goose":
 		// Goose Desktop: known by its bundle on a Mac only
 		if runtime.GOOS != "darwin" {

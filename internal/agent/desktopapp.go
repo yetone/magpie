@@ -211,6 +211,9 @@ var desktopApps = map[string]desktopApp{
 	// GNOME's screen reader has that name.
 	"orca": {id: "com.stablyai.orca", names: []string{"Orca.app"}, win: filepath.Join("orca", "Orca.exe"), guid: "2b325ec9-0ed1-575f-ad70-e08307aee879",
 		onLinux: &linuxApp{dirs: []string{"/opt/Orca"}, exe: "orca-ide", name: "Orca", scheme: "orca"}},
+	// OpenCode Desktop and OpenCode (Rune), each with opencode's CLI
+	// inside (opencode_desktop.go)
+	"opencode": openCodeDesktop,
 }
 
 // removedOS is the system macAppRemoved judges for; a var so a test on

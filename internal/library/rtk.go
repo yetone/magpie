@@ -435,9 +435,10 @@ var rtkVersion = func() string {
 var semver = lazyre.New(`(?:^|[^\w.])v?(\d+\.\d+\.\d+\S*)`)
 
 // openCodeVersion is the version the opencode on this machine says it is,
-// "" when there's none or it doesn't say; a test sets it. OpenCode 2's
-// installer puts it in ~/.opencode/bin as opencode, with opencode2 beside
-// it running it.
+// else that of the one an OpenCode desktop app runs, which loads the same
+// plugins folder (agent.OpenCodeDesktopCLIVersion); "" when there's none or
+// it doesn't say; a test sets it. OpenCode 2's installer puts it in
+// ~/.opencode/bin as opencode, with opencode2 beside it running it.
 var openCodeVersion = func() string {
 	name := "opencode"
 	if runtime.GOOS == "windows" {
@@ -447,7 +448,7 @@ var openCodeVersion = func() string {
 	if err != nil {
 		bin = filepath.Join(home(), ".opencode", "bin", name)
 		if !exists(bin) {
-			return ""
+			return agent.OpenCodeDesktopCLIVersion()
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

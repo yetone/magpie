@@ -244,6 +244,8 @@ func TestCLIMissingSharedFolders(t *testing.T) {
 			goneCase{"claude", ".claude", func(t *testing.T, _, apps string) { mkdirT(t, filepath.Join(apps, "Claude.app")) }, false},
 			goneCase{"opencode", ".opencode-config", nil, true},
 			goneCase{"opencode", ".opencode-config", func(t *testing.T, _, apps string) { mkdirT(t, filepath.Join(apps, "OpenCode.app")) }, false},
+			// OpenCode (Rune), the Rust desktop app (Norethcy on X)
+			goneCase{"opencode", ".opencode-config", func(t *testing.T, _, apps string) { mkdirT(t, filepath.Join(apps, "OpenCode (Rune).app")) }, false},
 		)
 	} else {
 		cases = append(cases, goneCase{"opencode", ".opencode-config", nil, false})
