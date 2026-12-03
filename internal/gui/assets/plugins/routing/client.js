@@ -2213,14 +2213,14 @@ function routingPage(part) {
     for (const [dot, legs] of rests) pose({ dot, legs: legs() }, 1);
   }
   const rest = (dot, legs) => { rests.set(dot, legs); pose({ dot, legs: legs() }, 1); };
-  let capQ = [], capAt = -1e9, capLo = false, flipUntil = 0;
+  let capQ = [], capAt = -1e9, capLo = false, sliding = false;
   // the frame loop's own state; see frame below
   let seen = false, lastFrame = 0, ticking = 0;
   // busy: something on the stage still moves — a flight, a caption waiting
   // its turn, rows sliding to their new places. Only then does the loop
   // ask for frames; an idle stage asks for none (#2827: a frame every
   // vsync, nothing drawn, cost a renderer without a GPU a core and more)
-  const busy = () => trips.length > 0 || capQ.length > 0 || performance.now() < flipUntil;
+  const busy = () => trips.length > 0 || capQ.length > 0 || slides.size > 0 || sliding;
   // kick wakes the loop for new motion. Waking from idle is not a gap in
   // the frames — the page was in sight and still — so the gap resume()
   // looks for counts from now
@@ -2679,28 +2679,61 @@ function routingPage(part) {
 
   // hubBox is magpie's box as layout last read it, on the stage, for via
   let hubBox = null;
-  function layout() {
-    const r = stage.getBoundingClientRect();
+  // slides: the rows sliding to their new places (rebuild's FLIP), each
+  // li → its animation and how far from its place it set off; slid is
+  // how far it is from it now, by the animation's own progress, which the
+  // browser answers without laying the page out
+  const slides = new Map();
+  const slid = (s) => s.dy * (1 - (s.a.effect.getComputedTiming().progress ?? 1));
+  const shifted = (v, d) => d ? { ...v, t: v.t + d, b: v.b + d, cy: v.cy + d } : v;
+  // lastRead is what the last full layout read, a sliding row where it
+  // slides to: { w, h, boxes: element → box }
+  let lastRead = null;
+  const unread = {};
+  // layout(sliding), each frame while rows slide, reads nothing: the
+  // stage, cards and rows are where the last full layout read them, each
+  // sliding row moved by slid. Reading them again there, after the
+  // frame's flights had moved, laid the page out twice a frame: with a
+  // request every 0.4s, 137 layouts a second for 60 frames, now 85
+  // (justforlxz on X).
+  // A box it has no reading of has it lay the stage out as before
+  function layout(sliding) {
+    if (sliding && lastRead) try { return drawWires(sliding); } catch (e) { if (e !== unread) throw e; }
+    return drawWires(false);
+  }
+  function drawWires(quick) {
+    const r = quick ? { width: lastRead.w, height: lastRead.h } : stage.getBoundingClientRect();
     if (!r.width) return;
     // every box is read before any wire is drawn, each once: a wire drawn
     // between two reads had the next read lay the stage out again, and
     // hundreds of keys open (#3164) laid it out once a row, seconds a time
-    const boxes = new Map(), sets = [];
+    const boxes = new Map(), sets = [], read = quick ? null : new Map();
     const b = (e) => {
       let v = boxes.get(e);
       if (v) return v;
-      const at = !e.isConnected && gapOf.get(e);
+      const at = !e.isConnected && gapOf.get(e), s = slides.get(e);
       if (at) { // a key in a gap: where it would be in it
         const g = b(at.run.g), l = g.l + (parseFloat(e.style.getPropertyValue("--depth")) || 0) * 18, t = g.t + at.off;
         v = { l, r: g.r, t, b: t + at.h, cx: (l + g.r) / 2, cy: t + at.h / 2 };
-      } else { const x = e.getBoundingClientRect(); v = { l: x.left - r.left, r: x.right - r.left, t: x.top - r.top, b: x.bottom - r.top, cx: (x.left + x.right) / 2 - r.left, cy: (x.top + x.bottom) / 2 - r.top }; }
+      } else if (quick) {
+        v = lastRead.boxes.get(e);
+        if (!v) throw unread;
+        if (s) v = shifted(v, slid(s));
+      } else {
+        // a row shaking (.hit's translate, routing.css) is read where it
+        // rests: a wire drawn mid-shake stayed a few pixels off its row
+        // until the next layout, and nothing may come for a while
+        const x = e.getBoundingClientRect(), sh = e.classList.contains("hit") && parseFloat(getComputedStyle(e).translate) || 0, L = x.left - r.left - sh;
+        v = { l: L, r: L + x.width, t: x.top - r.top, b: x.bottom - r.top, cx: L + x.width / 2, cy: (x.top + x.bottom) / 2 - r.top };
+        read.set(e, s ? shifted(v, -slid(s)) : v);
+      }
       boxes.set(e, v);
       return v;
     };
     const h = hubBox = b(hub), low = b(srcs).b;
     // a key off screen is not drawn, and its content is as tall as a drawn
-    // key's (routing.css, #3164)
-    let row = list.firstElementChild;
+    // key's (routing.css, #3164); a slide changes no height
+    let row = !quick && list.firstElementChild;
     while (row && (row.matches(".rt-fold, .rt-sub, .idle") || !row.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true }))) row = row.nextElementSibling;
     const pad = row && getComputedStyle(row), rowH = row && Math.round((b(row).b - b(row).t - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom) - parseFloat(pad.borderTopWidth) - parseFloat(pad.borderBottomWidth)) * 100) / 100;
     for (const a of agents.values()) {
@@ -2741,21 +2774,25 @@ function routingPage(part) {
     // set after this frame: the keys not drawn changing size resize the
     // stage, which in its own ResizeObserver WebKit reports as a loop
     if (rowH && list.style.getPropertyValue("--rt-row") !== rowH + "px") requestAnimationFrame(() => list.style.setProperty("--rt-row", rowH + "px"));
-    // read before the wires are set, which lays the stage out again
-    const view = $("#view-routing"), v = view.getBoundingClientRect();
-    scrolled = view.scrollTop;
-    // what place() lays the next list out by: the list's top in the view's
-    // content, and each li's height as it is now
-    listAt = b(list).t + r.top - v.top + scrolled;
-    viewH = v.height;
-    listGap = parseFloat(getComputedStyle(list).rowGap) || 0;
-    for (const e of list.children) {
-      if (e.classList.contains("rt-gap") || e.classList.contains("idle")) continue;
-      const x = b(e), nobar = e.classList.contains("nobar");
-      laidHs.set(e, { h: x.b - x.t, nobar });
-      if (isKey(e) && e.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true })) usual.set(nobar, x.b - x.t);
+    // read before the wires are set, which lays the stage out again; the
+    // view and the rows' heights stay as they were while rows slide
+    if (!quick) {
+      const view = $("#view-routing"), v = view.getBoundingClientRect();
+      scrolled = view.scrollTop;
+      // what place() lays the next list out by: the list's top in the view's
+      // content, and each li's height as it is now
+      listAt = b(list).t + r.top - v.top + scrolled;
+      viewH = v.height;
+      listGap = parseFloat(getComputedStyle(list).rowGap) || 0;
+      for (const e of list.children) {
+        if (e.classList.contains("rt-gap") || e.classList.contains("idle")) continue;
+        const x = b(e), nobar = e.classList.contains("nobar");
+        laidHs.set(e, { h: x.b - x.t, nobar });
+        if (isKey(e) && e.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true })) usual.set(nobar, x.b - x.t);
+      }
+      sight = { at: r.top, scroll: scrolled, lo: Math.max(0, v.top), hi: Math.min(innerHeight, v.bottom) };
+      lastRead = { w: r.width, h: r.height, boxes: read };
     }
-    sight = { at: r.top, scroll: scrolled, lo: Math.max(0, v.top), hi: Math.min(innerHeight, v.bottom) };
     const box = `0 0 ${r.width} ${r.height}`;
     for (const svg of [wires, flows, sky]) if (svg.getAttribute("viewBox") !== box) svg.setAttribute("viewBox", box);
     for (const [p, d] of sets) {
@@ -2765,7 +2802,7 @@ function routingPage(part) {
     flowSoon();
     // the view moved by more than a scroll told of (a row held in place,
     // the stage grown under it): the list made again around where it is
-    if (win) placeSoon();
+    if (win && !quick) placeSoon();
     holdAll();
     return true;
   }
@@ -3322,17 +3359,33 @@ function routingPage(part) {
     const placed = [...[...rows].map(([id, row]) => [id, row.li]), ...[...folds].map(([k, f]) => ["\u0001" + k, f.li])].filter(([, li]) => li.isConnected);
     // each row's place read before any is moved: a row moved between two
     // reads laid the stage out again, once a row of hundreds (#3164)
-    const dys = still() ? [] : placed.map(([id, li]) => before.has(id) ? before.get(id) - li.getBoundingClientRect().top : 0);
+    // (a row still sliding from the last move is read where it slides to)
+    const dys = still() ? [] : placed.map(([id, li]) => before.has(id) ? before.get(id) - li.getBoundingClientRect().top + (slides.has(li) ? slid(slides.get(li)) : 0) : 0);
+    // each slides from there by its transform's transition (routing.css),
+    // which says how far it has come (slid) without the page being laid
+    // out to read it. A slide made with li.animate() instead painted the
+    // rows again each frame of it, which cost the GPU process more than
+    // the layouts saved
+    const go = [];
     placed.forEach(([, li], i) => {
       if (!dys[i]) return;
       moved = true;
       li.style.transition = "none";
       li.style.transform = `translateY(${dys[i]}px)`;
+      go.push([li, dys[i]]);
     });
     if (moved) {
       void list.offsetWidth;
       for (const [, li] of placed) { li.style.transition = ""; li.style.transform = ""; }
-      flipUntil = performance.now() + 520;
+      for (const [li, dy] of go) {
+        const a = li.getAnimations().find((x) => x.transitionProperty === "transform");
+        if (!a) { slides.delete(li); continue; }
+        const s = { a, dy };
+        slides.set(li, s);
+        const end = () => { if (slides.get(li) === s) slides.delete(li); };
+        a.addEventListener("finish", end);
+        a.addEventListener("cancel", end);
+      }
       kick();
     }
     header(cur, ags.length);
@@ -6529,7 +6582,12 @@ function routingPage(part) {
         } catch { tr.res(); continue; } // one that can't be flown ends, and the rest fly on
         if (k >= 1) tr.res(); else trips.push(tr);
       }
-      if (ts < flipUntil) layout();
+      // rows sliding: the wires follow them by slid(); once they are all
+      // where they go, laid out once more for real
+      if (slides.size) {
+        sliding = true;
+        layout(true);
+      } else if (sliding) { sliding = false; layout(); }
       if (capQ.length && ts - capAt > (capLo && !capQ[0].lo ? 500 : 1700)) show(capQ.shift());
     } else pause();
     if (vis && busy() && !ticking) ticking = requestAnimationFrame(frame);
@@ -6542,6 +6600,10 @@ function routingPage(part) {
     leftPick();
     for (const tr of trips) tr.res();
     trips = [];
+    // a slide out of sight is over: resume() lays the rows out as they are
+    for (const s of [...slides.values()]) s.a.finish();
+    slides.clear();
+    sliding = false;
     wake();
     if (capQ.length) { show(capQ[capQ.length - 1]); capQ = []; }
   }
