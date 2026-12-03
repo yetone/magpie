@@ -581,14 +581,20 @@ func listFailed(provider, key string) bool {
 func Providers(ctx context.Context) ([]Provider, error) { return ProvidersAsking(ctx) }
 
 // ProvidersAsking is Providers asking the providers in ids too, though
-// they act only when asked: the user's Fetch models or Refresh of one.
+// they act only when asked: the user's Fetch models or Refresh of one. On
+// a ctx of the user's refresh (UserRefresh), the models hooks of the
+// providers in ids are told refresh: true.
 func ProvidersAsking(ctx context.Context, ids ...string) ([]Provider, error) {
 	provMu.Lock()
 	epoch, scope := provEpoch, listScope{}
 	scope.widen(nil, nil, append(slices.Collect(maps.Keys(provScope.ask)), ids...))
 	provMu.Unlock()
+	args := listingArgs(scope)
+	if userRefresh(ctx) && len(ids) > 0 {
+		args["refresh"] = slices.Compact(slices.Sorted(slices.Values(ids)))
+	}
 	var ps []Provider
-	if err := Call(ctx, "providers", listingArgs(scope), &ps); err != nil {
+	if err := Call(ctx, "providers", args, &ps); err != nil {
 		return nil, err
 	}
 	ps = commitProviders(ps, nil)
@@ -598,6 +604,27 @@ func ProvidersAsking(ctx context.Context, ids ...string) ([]Provider, error) {
 	}
 	provMu.Unlock()
 	return ps, nil
+}
+
+// refreshKey marks a context as the user's own refresh (UserRefresh).
+type refreshKey struct{}
+
+// UserRefresh is ctx marked as the user's own refresh of model lists:
+// the editor's Fetch models, `magpie provider refresh <id>`, and the
+// Refresh of every list (provider.RefreshLists: /api/sync, `magpie
+// sync`). A plugin that keeps its list and asks its vendor again only
+// when told (Antigravity's agy-cli, agy-tui and antigravity) is told
+// refresh: true through it; a listing magpie begins itself (a start's,
+// the hourly one, a new provider's first) never tells it, or the idle
+// traffic Google bans for would be back.
+func UserRefresh(ctx context.Context) context.Context {
+	return context.WithValue(ctx, refreshKey{}, true)
+}
+
+// userRefresh is whether ctx is the user's own refresh (UserRefresh).
+func userRefresh(ctx context.Context) bool {
+	v, _ := ctx.Value(refreshKey{}).(bool)
+	return v
 }
 
 // commitProviders keeps ps for Cached and on disk, with a list a plugin

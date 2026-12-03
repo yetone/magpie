@@ -229,3 +229,57 @@ export const Logco = async () => ({
 		t.Fatal("Restart listed fakeco no more")
 	}
 }
+
+// The agy-cli, agy-tui and antigravity plugins keep each account's list
+// and ask their vendor again only at a sign-in, with no list kept, or
+// when their models hook is told refresh: true. The user's refresh tells
+// the providers it asks (UserRefresh with ProvidersAsking), and nothing
+// else does: a listing magpie begins itself, a fetch that isn't the
+// user's, or the other providers in the user's listing.
+func TestUserRefreshTellsTheModelsHook(t *testing.T) {
+	sandbox(t)
+	var told, plain atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("refresh") == "1" {
+			told.Add(1)
+		} else {
+			plain.Add(1)
+		}
+		fmt.Fprint(w, "extra")
+	}))
+	defer srv.Close()
+	t.Setenv("FAKE_MODELS", srv.URL+"/models")
+	wasOff, wasAsked := ListingOff, ListingAskedOnly
+	t.Cleanup(func() { ListingOff, ListingAskedOnly = wasOff, wasAsked })
+	ListingOff, ListingAskedOnly = nil, nil
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	abs, _ := filepath.Abs("testdata/fake/index.js")
+	if _, err := Add(ctx, abs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := APIKey(ctx, "fakeco", 0, nil, "k1", NewAccount); err != nil {
+		t.Fatal(err)
+	}
+	step := func(what string, list func() error, wantTold bool) {
+		t.Helper()
+		t0, p0 := told.Load(), plain.Load()
+		if err := list(); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if got := told.Load() - t0; (got > 0) != wantTold {
+			t.Fatalf("%s: the hook was told refresh %d times (asked plainly %d)", what, got, plain.Load()-p0)
+		}
+		if told.Load()-t0+plain.Load()-p0 == 0 {
+			t.Fatalf("%s: the hook asked nothing, so the test proves nothing", what)
+		}
+	}
+	listing := func(c context.Context, ids ...string) func() error {
+		return func() error { _, err := ProvidersAsking(c, ids...); return err }
+	}
+	step("magpie's own listing", listing(ctx), false)
+	step("a fetch that isn't the user's", listing(ctx, "fakeco"), false)
+	step("a listing with the user's mark asking no provider", listing(UserRefresh(ctx)), false)
+	step("the user's refresh", listing(UserRefresh(ctx), "fakeco"), true)
+	step("magpie's own listing after it", listing(ctx), false)
+}

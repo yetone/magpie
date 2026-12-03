@@ -877,7 +877,7 @@ func providerCmd(args []string) error {
 			}
 			return showProvider(*p)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(plugin.UserRefresh(context.Background()), 30*time.Second)
 		defer cancel()
 		ms, dropped, taken, err := p.RefetchTaking(ctx)
 		if err != nil {

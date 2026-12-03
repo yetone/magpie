@@ -509,7 +509,7 @@ export const FakePlugin = async ({ client, magpie }) => ({
   // spends its refresh token asking, as a rotating one does
   provider: {
     id: ID,
-    models: async (p, { auth }) => {
+    models: async (p, { auth, refresh }) => {
       // $FAKE_MODELS_LOG: each time the hook is asked is a line there
       if (process.env.FAKE_MODELS_LOG) (await import("node:fs")).appendFileSync(process.env.FAKE_MODELS_LOG, "asked " + (auth?.refresh ?? auth?.key ?? "-") + "\n")
       if (auth?.refresh === "r-dead" || auth?.key === "dead") throw new Error("the vendor refused the sign-in")
@@ -608,8 +608,9 @@ export const FakePlugin = async ({ client, magpie }) => ({
         if (p.models["fake-resp"]) p.models["fake-resp"] = { ...p.models["fake-resp"], serviceTiers: ["ultrafast"] }
       }
       // $FAKE_MODELS: the vendor's list, whose answer names one more model
+      // (asked with ?refresh=1 when magpie said the user refreshes the list)
       if (process.env.FAKE_MODELS && auth) {
-        const r = await fetch(process.env.FAKE_MODELS).then((r) => r.text()).catch((e) => {
+        const r = await fetch(process.env.FAKE_MODELS + (refresh === true ? "?refresh=1" : "")).then((r) => r.text()).catch((e) => {
           // $FAKE_MODELS_THROW: the hook throws, as Cursor's, Grok's and Devin's do
           if (process.env.FAKE_MODELS_THROW === "1") throw e
           return null
