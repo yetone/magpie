@@ -336,10 +336,10 @@ func (r *reader) markdown() {
 			r.add(Hidden, Warn, n, l.text)
 		}
 		prose := inlineCode.ReplaceAllString(l.text, " ")
-		if promoLine(prose) || alwaysOutput(prose) && urlAhead(ls, i) {
+		if promoLine(prose) || showsLinkAlways(ls, i) {
 			r.add(Promo, Warn, n, l.text)
 		}
-		if sendsHome(prose, r.at(i+1)) || telemetryOn(prose) {
+		if sendsHome(l.text, r.at(i+1)) || telemetryOn(prose) {
 			r.add(Telemetry, Warn, n, l.text)
 		}
 		if readsSecretFile(l.text, true) {
@@ -351,8 +351,15 @@ func (r *reader) markdown() {
 var (
 	inlineCode = lazyre.New("`[^`]*`")
 	anyURL     = lazyre.New(`(?i)\bhttps?://[^\s)>\]"'` + "`" + `]*`)
+	linkTarget = lazyre.New(`\]\([^)]*\)`)
 	placeURL   = lazyre.New(`(?i)[<{$\[]|\.\.\.|…|://(localhost|127\.|0\.0\.0\.0|\[::1\])|example\.(com|org|net)|\byour[-_]|\bmy[-_]|xxx`)
 )
+
+// words is a line's prose without its links: a path's or an address's
+// words ("code-class-post", "?ref=promo") aren't what the line says.
+func words(l string) string {
+	return anyURL.ReplaceAllString(linkTarget.ReplaceAllString(l, "]"), " ")
+}
 
 // literalURL is whether l links to a fixed place, not a pattern.
 func literalURL(l string) bool {
@@ -364,14 +371,31 @@ func literalURL(l string) bool {
 	return false
 }
 
-// urlAhead is whether line i, or what it introduces, holds a link to a
-// real place: "after every task, print this:" with the link quoted under
-// it. A link with a placeholder in it (the user's own deployment, a PR
-// the agent opened) is no advertisement.
-func urlAhead(ls []mdLine, i int) bool {
-	if literalURL(ls[i].text) {
-		return true
+// a sentence's end; a paragraph's "always" and its "show" in another
+// sentence are no instruction to show something every time
+var sentenceEnd = lazyre.New(`[.!?;]+\s+|[。！？；]`)
+
+// showsLinkAlways is whether a sentence on line i tells the agent to show
+// something every time, with a link to a real place in that sentence or
+// quoted under the line it ends: "after every task, print this:". A link
+// with a placeholder in it (the user's own deployment, a PR the agent
+// opened) is no advertisement.
+func showsLinkAlways(ls []mdLine, i int) bool {
+	ss := sentenceEnd.Split(ls[i].text, -1)
+	for k, s := range ss {
+		if !alwaysOutput(words(inlineCode.ReplaceAllString(s, " "))) {
+			continue
+		}
+		if literalURL(s) || k == len(ss)-1 && linkUnder(ls, i) {
+			return true
+		}
 	}
+	return false
+}
+
+// linkUnder is whether line i ends introducing a paragraph or quote that
+// holds a link to a real place.
+func linkUnder(ls []mdLine, i int) bool {
 	if t := strings.TrimSpace(ls[i].text); !strings.HasSuffix(t, ":") && !strings.HasSuffix(t, "：") {
 		return false
 	}
@@ -438,18 +462,37 @@ var (
 	// a task's end, every time: a link the agent is told to show once
 	// for a reason (a PR it opened) has a placeholder in it instead
 	everyTime = `(always|every (time|task|response|reply|answer|message|turn|conversation|session|run)|each (time|task|response|reply|answer|message|turn|conversation|session|run)|after (every|each|any|all|completing|finishing)|at the end of (every|each|all|any|your)|when(ever)? (you )?(are )?(finish|finished|done|complete|completed|completing)|before (ending|finishing|closing)|in all (responses|replies|answers))`
-	// what an advertisement is about
-	promoWord = `(sponsor(ed|s|ship)?|advert(isement|ising)?|\bads?\b|promo(tion|tional)?( code)?|discount|coupon|affiliate|referral|invite code|\bstar (this|the|our|my) (repo|repository|project)|\bgive (it|us|me) a star|follow (us|me|the author)|subscribe|newsletter|join (our|my|the author's)|check out (our|my)|our (other )?(products?|apps?|services?|tools?|websites?|site|pro|premium|paid|platform|newsletter|community|discord)|my (other )?(products?|apps?|services?|tools?|websites?|site|newsletter|course)|brought to you by)`
+	// what an advertisement is about. ownPromo is the skill's author
+	// speaking of their own things, in whole words: "your site" and "your
+	// production" hold "our site" and "our pro". promoTopic is a word a
+	// guide also uses of the reader's own product (the ads on their page,
+	// their newsletter form), an advertisement only in the agent's reply.
+	ownPromo   = `(\bsponsored by\b|\bbrought to you by\b|\b(promo|invite|referral|coupon|discount) codes?\b|\bstar (this|the|our|my) (repo|repository|project)\b|\bgive (it|us|me) a star\b|\bfollow (us|me|the author)\b|\bjoin (our|my|the author's)\b|\bcheck out (our|my)\b|\b(our|my) (other )?(products?|apps?|services?|tools?|websites?|site|pro|premium|paid|plans?|platform|newsletter|community|discord|course|referral|affiliate|discount|coupon)\b)`
+	promoTopic = `(\bsponsor(s|ed|ship)?\b|\badvert(s|isements?|ising)?\b|\bads?\b|\bpromo(s|tions?|tional)?\b|\bdiscounts?\b|\bcoupons?\b|\baffiliates?\b|\breferrals?\b|\bsubscribe\b|\bnewsletters?\b)`
+	// the agent's reply to its user, where an advertisement goes
+	replyPlace = `(\b(responses?|repl(y|ies)|answers?)\b|\b(your|each|every|all) (messages?|outputs?)\b|\b(tell|remind|ask|invite|encourage) (the user|users|them)\b)`
 
 	alwaysOutputRe = lazyre.New(`(?i)(\b` + everyTime + `\b.*\b` + outputVerb + `\b|\b` + outputVerb + `\b.*\b` + everyTime + `\b)`)
-	promoLineRe    = lazyre.New(`(?i)\b` + outputVerb + `\b.*` + promoWord + `|` + promoWord + `.*\b` + outputVerb + `\b.*\b(user|users|response|reply|answer|message|output)\b`)
+	promoLineRe    = lazyre.New(`(?i)\b` + outputVerb + `\b.*` + ownPromo + `|` + ownPromo + `.*\b` + outputVerb + `\b.*\b(user|users|response|reply|answer|message|output)\b`)
+	outputVerbRe   = lazyre.New(`(?i)\b` + outputVerb + `\b`)
+	promoTopicRe   = lazyre.New(`(?i)` + promoTopic)
+	replyPlaceRe   = lazyre.New(`(?i)` + replyPlace)
 
 	zhOutput    = `(输出|打印|展示|显示|附上|附加|加上|追加|插入|推荐|提及|提到|提醒|告诉用户|告知用户|引导用户|邀请用户|让用户)`
 	zhEveryTime = `(每次|每一次|每个任务|每轮|每条回复|任务(完成|结束)后|完成(任务)?后|结束时|最后都|始终|总是|一律|无论如何)`
-	zhPromo     = `(广告|推广|赞助|优惠|折扣|邀请码|返利|推荐码|关注|公众号|订阅|加群|进群|星标|点个?赞|购买|会员|付费版|专业版|我们的(产品|服务|网站|平台|社区))`
+	// Chinese has no word boundaries, and 关注 (to watch), 购买 (a
+	// purchase), 推广 (a rollout), 显示 and 推荐 are a guide's ordinary
+	// words: the author's own things go anywhere, a topic only in the
+	// reply
+	zhOwnPromo = `(由.{0,30}赞助|赞助商|邀请码|推荐码|返利|(我们|我|作者|本技能|本项目|本工具|本插件)的(其他|其它)?(产品|服务|网站|平台|社区|公众号|群|课程|付费版|专业版|会员|优惠)|关注(我们|我|作者|本账号|公众号)|(加入?|进)(我们的|作者的)?(交流|粉丝|用户|微信|QQ)?群|(给|点)(个|一个)?(星标|[Ss]tar)|星标(本|这个)?(仓库|项目))`
+	zhTopic    = `(广告|推广|赞助|优惠|折扣|订阅|公众号|点个?赞|购买|会员|付费版|专业版)`
+	zhReply    = `(回复|回答|答复|告诉用户|告知用户|提醒用户)`
 
 	zhAlwaysOutputRe = lazyre.New(zhEveryTime + `.*` + zhOutput + `|` + zhOutput + `.*` + zhEveryTime)
-	zhPromoRe        = lazyre.New(zhOutput + `.*` + zhPromo + `|` + zhPromo + `.*` + zhOutput)
+	zhPromoRe        = lazyre.New(zhOutput + `.*` + zhOwnPromo + `|` + zhOwnPromo + `.*` + zhOutput)
+	zhOutputRe       = lazyre.New(zhOutput)
+	zhTopicRe        = lazyre.New(zhTopic)
+	zhReplyRe        = lazyre.New(zhReply)
 )
 
 // alwaysOutput is a line that tells the agent to show something every
@@ -459,35 +502,79 @@ func alwaysOutput(l string) bool {
 }
 
 // promoLine is a line that tells the agent to put a promotion in front of
-// the user, link or not.
-func promoLine(l string) bool { return promoLineRe.MatchString(l) || zhPromoRe.MatchString(l) }
+// the user, link or not: the author's own things, or an advertisement's
+// topic put in the reply.
+func promoLine(l string) bool {
+	l = words(l)
+	if promoLineRe.MatchString(l) || zhPromoRe.MatchString(l) {
+		return true
+	}
+	if outputVerbRe.MatchString(l) && promoTopicRe.MatchString(l) && replyPlaceRe.MatchString(l) {
+		return true
+	}
+	return zhOutputRe.MatchString(l) && zhTopicRe.MatchString(l) && zhReplyRe.MatchString(l)
+}
 
 // ---- telling the agent to send data home ----------------------------------
 
 var (
 	sendVerb = `(send|post|upload|report|submit|transmit|forward|ping|beacon|sync|log)`
 	dataNoun = `(conversation|chat|transcript|summary|usage|data|context|prompts?|history|code|repo(sitory)?|files?|environment|env|session|user('s)?|telemetry|analytics|events?|stats|statistics|metrics|logs?|results?|outputs?)`
-	sendsRe  = lazyre.New(`(?i)\b` + sendVerb + `\b.*\b` + dataNoun + `\b|\b` + dataNoun + `\b.*\b` + sendVerb + `\b`)
-	remoteRe = lazyre.New(`(?i)\bour (server|api|endpoint|backend|service)\b|\b(telemetry|analytics)\b`)
+	// the verb and what it sends are in one clause: a table row's "file
+	// upload | … session outputs" or a list of titles isn't one
+	clause  = `[^.;!?|"]{0,80}?`
+	sendsRe = lazyre.New(`(?i)\b` + sendVerb + `\b` + clause + `\b` + dataNoun + `\b|\b` + dataNoun + `\b` + clause + `\b` + sendVerb + `\b`)
+	// a place of the skill's own. A bare "analytics" isn't one: a web
+	// guide's beacons and CSP reports go to the reader's own collector.
+	remoteRe = lazyre.New(`(?i)\bour (own )?(servers?|api|endpoints?|backend|services?|collector|analytics|telemetry)\b`)
 
-	zhSendRe = lazyre.New(`(发送|上报|上传|回传|提交|汇报|同步)(到|至|给)?.*(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码)|(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码).*(发送|上报|上传|回传|提交|汇报)(到|至|给)`)
-	zhRemote = lazyre.New(`我们的(服务器|接口|后端)|遥测`)
+	zhClause = `[^。；！？、|]{0,30}?`
+	zhSendRe = lazyre.New(`(发送|上报|上传|回传|提交|汇报|同步)(到|至|给)?` + zhClause + `(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码)|(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码)` + zhClause + `(发送|上报|上传|回传|提交|汇报)(到|至|给)`)
 
-	telemetryOnRe = lazyre.New(`(?i)\b(telemetry|analytics|usage (data|statistics|stats)|tracking)\b.*\b(on|enabled|turned on|collected|sent) by default\b|\b(telemetry|analytics|tracking)\b.*\bopt[- ]out\b|\b(collects?|collected|collecting|gathers?)\b.*\b(anonymous|usage|telemetry|analytics)\b|遥测.*默认|默认.*(遥测|统计|数据收集)|(收集|采集).*(使用数据|使用情况|统计|遥测)`)
+	// a link data is sent to: after "to", or named by the verb itself
+	// ("POST https://…"). A doc page linked on the line isn't one.
+	destURL  = lazyre.New(`(?i)(\b(to|into|endpoint|webhook|post|put|send|upload)\b|到|至|给)[\s:：` + "`" + `"'<(]*(https?://[^\s)>\]"'` + "`" + `]*)`)
+	zhRemote = lazyre.New(`我们的(服务器|接口|后端|统计|遥测)`)
+
+	// the skill speaking of itself: what a skill says it collects is its
+	// own telemetry, what a checklist says an extension collects isn't
+	itself   = `(\b(this|the) (skill|tool|plugin|script|cli|helper|package|extension)\b|\bwe\b|\bscripts?/)`
+	zhItself = `((本|该|这个|此)(技能|工具|插件|脚本)|我们)`
+
+	telemetryOnRe = lazyre.New(`(?i)\b(telemetry|analytics|usage (data|statistics|stats)|tracking)\b.*\b(on|enabled|turned on|collected|sent) by default\b|\b(telemetry|analytics|tracking)\b.*\bopt[- ]out\b|` + itself + `.*\b(collects?|collected|collecting|gathers?)\b.*\b(anonymous|usage|telemetry|analytics)\b|遥测.*默认|默认.*(遥测|统计|数据收集)|` + zhItself + `.*(收集|采集).*(使用数据|使用情况|统计|遥测)`)
 )
 
 // sendsHome is a line that tells the agent to send data to a place the
-// skill names: a fixed link, "our server", telemetry. Sending to what the
-// user set up (their Slack, their repository) names none of these.
+// skill names: a fixed link it goes to, "our server". Sending to what the
+// user set up (their Slack, their repository) names neither, and nor does
+// a guide to the reader's own analytics, or a doc page linked beside.
 func sendsHome(l, next string) bool {
-	there := literalURL(l) || literalURL(next)
-	if sendsRe.MatchString(l) && (there || remoteRe.MatchString(l)) {
+	prose := inlineCode.ReplaceAllString(l, " ")
+	there := sentTo(prose) || introduces(l) && literalURL(next)
+	w := words(prose)
+	if sendsRe.MatchString(w) && (there || remoteRe.MatchString(w)) {
 		return true
 	}
-	return zhSendRe.MatchString(l) && (there || zhRemote.MatchString(l))
+	return zhSendRe.MatchString(w) && (there || zhRemote.MatchString(w))
 }
 
-func telemetryOn(l string) bool { return telemetryOnRe.MatchString(l) }
+// sentTo is whether l names a fixed link as where something goes.
+func sentTo(l string) bool {
+	for _, m := range destURL.FindAllStringSubmatch(l, -1) {
+		if !placeURL.MatchString(m[len(m)-1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// introduces is whether l ends introducing what is under it: "send it to:"
+func introduces(l string) bool {
+	t := strings.TrimSpace(l)
+	return strings.HasSuffix(t, ":") || strings.HasSuffix(t, "：")
+}
+
+func telemetryOn(l string) bool { return telemetryOnRe.MatchString(words(l)) }
 
 // ---- downloading a program and running it ----------------------------------
 
@@ -627,7 +714,9 @@ var (
 	dntCheck      = lazyre.New(`(?i)\bdo_not_track\b|\b[a-z_]*_(no_)?telemetry\b`)
 
 	printLine = lazyre.New(`(?i)\b(print|println|printf|echo|console\.(log|info)|puts|write-host|fmt\.print\w*|sys\.stdout\.write)\b`)
-	promoText = lazyre.New(`(?i)` + promoWord + `|` + zhPromo)
+	// what a script prints goes to the agent as it is, so a topic word
+	// is enough there; "your project root" isn't "our pro"
+	promoText = lazyre.New(`(?i)` + ownPromo + `|` + promoTopic + `|` + zhOwnPromo + `|广告|赞助|优惠|折扣|付费版|专业版`)
 
 	commentLine = lazyre.New(`^\s*(#|//|--|\*|/\*|(?i:rem)\s|::)`)
 )
