@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lastgood"
+	"github.com/yetone/magpie/internal/netguard"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
@@ -1005,8 +1007,10 @@ func wslAgent(k wslKind, d distro) *Agent {
 				return true // stopped since: never started to be asked
 			}
 			ok, told := wslReach(d.Name, base)
-			if told && !ok && d.Gateway != "" && d.Net != "bridged" && gateway.OnWSLNet(base) {
-				// shut from WSL: another of Windows' addresses may answer
+			if (told && !ok || !wslViaFits(hostname(base))) && d.Gateway != "" && d.Net != "bridged" && gateway.OnWSLNet(base) {
+				// shut from WSL: another of Windows' addresses may answer;
+				// or on a via an older magpie took that is never one
+				// (wslViaFits), answering or not: back on the WSL network
 				wslFindVia(d, base)
 			}
 			return ok || !told // can't tell: taken as answering
@@ -2184,7 +2188,7 @@ func parseProbe(name, out string) *distro {
 				d.Gateway = f[2]
 			}
 		case "ns":
-			if f := strings.Fields(v); len(f) >= 2 && net.ParseIP(f[1]) != nil {
+			if f := strings.Fields(v); len(f) >= 2 && wslNameserverHost(f[1]) {
 				ns = f[1]
 			}
 		case "net":
@@ -2230,6 +2234,25 @@ func parseProbe(name, out string) *distro {
 	d.Gateway = wslrun.HostAt(d.Net, d.Gateway, gateway.WSLNets())
 	return d
 }
+
+// wslNameserverHost says ns, a distro's first nameserver, may be Windows,
+// for a distro with no default route: under NAT without DNS tunneling WSL
+// writes Windows' address on vEthernet (WSL) there. Never WSL's DNS
+// tunneling address, 10.255.255.254, which is the distro's own (on its
+// lo) and hands names to Windows' resolver: CyberCaius on Discord had it
+// under NAT. Nor a loopback one (systemd-resolved's 127.0.0.53), an
+// unspecified one, or a fake-ip DNS's (198.18.0.0/15, netguard.FakeIP).
+func wslNameserverHost(ns string) bool {
+	a, err := netip.ParseAddr(ns)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	return a != wslDNSTunnel && !a.IsLoopback() && !a.IsUnspecified() && !a.IsLinkLocalUnicast() && !netguard.FakeIP(a)
+}
+
+// wslDNSTunnel is the nameserver WSL writes under dnsTunneling.
+var wslDNSTunnel = netip.MustParseAddr("10.255.255.254")
 
 // onWindowsDrive is whether path, inside a distro, is on one of Windows'
 // drives: under a mount win lists, or under /mnt/<letter>/ as WSL mounts
@@ -2363,9 +2386,32 @@ var (
 // network's address answers again, the via is dropped. A setting isn't
 // needed: what answers is found.
 
+// wslViaFits says ip, one of Windows' addresses, may be a WSL via: never
+// one in 198.18.0.0/15 (netguard.FakeIP). A TUN proxy's own adapter sits
+// there (Clash Verge's, Mihomo's 198.18.0.1), and its fake-ip DNS answers
+// every name from there too. It answers from WSL only while the proxy runs
+// in TUN mode, and it was taken over Windows' address on vEthernet (WSL),
+// which answered as well: CyberCaius on Discord, with
+// "default via 172.25.160.1" in WSL under NAT, had Codex there pointed at
+// http://198.18.0.x:3425.
+func wslViaFits(ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	return err == nil && !netguard.FakeIP(a)
+}
+
+// hostname is base's host, without its port; "" when it can't be read.
+func hostname(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
 // wslViaCandidates are Windows' own IPv4 addresses off the WSL networks:
 // its LAN's first, other vEthernet adapters' (Hyper-V's Default Switch)
-// last. None off Windows. A var for the tests.
+// last, a TUN proxy's never (wslViaFits). None off Windows. A var for the
+// tests.
 var wslViaCandidates = func() []string {
 	if runtime.GOOS != "windows" {
 		return nil
@@ -2382,7 +2428,7 @@ var wslViaCandidates = func() []string {
 		addrs, _ := i.Addrs()
 		for _, a := range addrs {
 			n, ok := a.(*net.IPNet)
-			if !ok || n.IP.To4() == nil || n.IP.IsLinkLocalUnicast() || n.IP.IsLoopback() || gateway.OnWSLNet(n.IP.String()) {
+			if !ok || n.IP.To4() == nil || n.IP.IsLinkLocalUnicast() || n.IP.IsLoopback() || gateway.OnWSLNet(n.IP.String()) || !wslViaFits(n.IP.String()) {
 				continue
 			}
 			if strings.HasPrefix(i.Name, "vEthernet") {
@@ -2422,9 +2468,14 @@ func wslFindVia(d distro, shut string) {
 	defer wslViaMu.Unlock()
 	port := gateway.Port()
 	url := func(ip string) string { return "http://" + net.JoinHostPort(ip, port) }
-	var old []string
+	// old are the vias held; fit those of them that may be one
+	// (wslViaFits): one that may not is let go, and its agents moved
+	var old, fit []string
 	for _, ip := range gateway.WSLVia() {
 		old = append(old, ip.String())
+		if wslViaFits(ip.String()) {
+			fit = append(fit, ip.String())
+		}
 	}
 	keep := func(via []string) {
 		if slices.Equal(via, old) {
@@ -2474,9 +2525,12 @@ func wslFindVia(d distro, shut string) {
 			log.Printf("wsl: set again to reach magpie from WSL: %v %v", moved, joinErrs(errs))
 		}
 	}
-	if len(old) > 0 && shut != url(old[0]) {
+	if len(fit) > 0 && shut != url(fit[0]) {
 		// found already, by another agent's ask
-		if ok, told := wslReach(d.Name, url(old[0])); ok && told {
+		if ok, told := wslReach(d.Name, url(fit[0])); ok && told {
+			if len(fit) < len(old) {
+				keep(fit)
+			}
 			return
 		}
 	}
@@ -2490,11 +2544,14 @@ func wslFindVia(d distro, shut string) {
 	}
 	var cands []string
 	for _, c := range wslViaCandidates() {
-		if url(c) != shut {
+		if url(c) != shut && wslViaFits(c) {
 			cands = append(cands, c)
 		}
 	}
 	if len(cands) == 0 {
+		if len(fit) < len(old) {
+			keep(fit)
+		}
 		return
 	}
 	if err := gateway.SetWSLVia(old, cands); err != nil {
@@ -2511,7 +2568,7 @@ func wslFindVia(d distro, shut string) {
 			return
 		}
 	}
-	keep(old)
+	keep(fit)
 }
 
 // wslOnGateway are the agents on magpie in distros under NAT, taken
