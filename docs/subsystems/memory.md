@@ -361,18 +361,44 @@ further (`State.Since`), unless a range is picked.
   `gateway.AutoVision()`. A model picked also translates the Library's
   Discover descriptions while reading or the tidy is on
   (`translateModel`, [library.md](library.md)). A reasoning level picked (`State.Effort`,
-  `SetEffort`) is fitted to the model's levels and sent as thinking with
-  room for it (`gateway.WithSideEffort`, as Vision and Searcher do);
+  `SetEffort`) is fitted to the model's levels and sent as thinking
+  (`gateway.WithSideEffortIn`), with room above the 4096-token reply only
+  where a thinking budget reaches the model: Messages (`budget_tokens`)
+  and Gemini (`thinkingConfig`). On Chat and Responses only the level
+  survives, and glm-5.4 filled any room it was given (#8874);
   Max, which a budget can't tell from xhigh, is named in
   `output_config.effort` beside it, so a Codex model that takes max gets
   max and the call is listed at max (`levelBeside`,
   `TestSideMaxReachesCodex`); a Claude before adaptive thinking gets the
   budget alone.
-  Default turns thinking off when the model supports it, else uses its
-  lowest supported level with room above the usual 4096-token reply for
-  that thinking (#6731); unknown levels still leave it to the provider
-  (`gateway.SideEffort`). Run and the nightly tidy both use it
-  (`TestEffortPicked`, `TestDreamDefaultReasoningThroughGateway`).
+  Default (or None) turns thinking off in the form the provider's API
+  takes (`gateway.WithSideOff`): `thinking` disabled on Messages, Gemini's
+  off level, `none` or `minimal` on Chat and Responses where the model
+  has one, and no reasoning field at all where it hasn't. Before, a model
+  without none was asked its lowest level, and glm-5.4 on Zhipu, which
+  that level doesn't bound, spent every tidy reply thinking (#8874). A
+  model that refuses off, or thinks anyway until its reply is cut with
+  nothing said, is remembered per provider and model for the process
+  (`SideOffFailed`, beside the gateway's own `offRefused`) and asked at
+  its least level with room (`gateway.WithSideLeast`), now and from then
+  on: WorkBuddy's deepseek-v4.1-flash thinks whatever it is sent and
+  answers only with room (#6731).
+  A reply cut with nothing said at a picked level is asked once more
+  with thinking off, at 4096 and temperature 0, unless the model is
+  remembered as unable to go without. Each try waits `sideWait` (120s)
+  for the vendor (`gateway.SideDeadline`); a try that runs out counts as
+  cut at a picked level, and fails the call, naming the wait, with
+  thinking off (slowness is not taken as thinking). Run, the nightly tidy
+  and the Library's translation (`completeAs`) all use it
+  (`TestEffortPicked`, `TestDreamDefaultReasoningThroughGateway`,
+  `TestSideCallDefaultIsOffOnChat`, `TestSideCallDefaultIsOffOnMessages`,
+  `TestSideCallCutAskedAgainWithThinkingOff`,
+  `TestSideCallOffThatThinksIsRemembered`,
+  `TestSideCallOffRefusedIsRemembered`,
+  `TestSideCallChatNoneRefusedIsRemembered`, `TestSideCallWaitIsBounded`).
+  An artifact page's sample (`WithSideEffort`) keeps its room on every
+  API, as it has no second try; Image recognition and the searcher keep
+  their own levels (`visionEffort`, `searchEffort`).
 - Each proposal is saved as an inferred candidate (To review) with its
   conversation as the source and the quote it rests on; at most 5 per
   conversation. A proposal whose quote isn't in what the user wrote

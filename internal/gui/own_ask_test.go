@@ -149,7 +149,7 @@ func TestOwnAskInTheProvidersAPI(t *testing.T) {
 
 // A Chat reply cut at its length with nothing said, from a model whose
 // levels aren't known, is asked again with room for its reasoning, as a
-// Messages one was.
+// Messages one was (with no level sent: none is known to go).
 func TestOwnAskChatCutIsAskedAgain(t *testing.T) {
 	sandboxHome(t)
 	var u ownAskUp
@@ -171,7 +171,7 @@ func TestOwnAskChatCutIsAskedAgain(t *testing.T) {
 		t.Fatalf("%q %v", got, err)
 	}
 	_, bodies := u.take()
-	if len(bodies) != 2 || bodies[0]["max_tokens"] != float64(distillReplyLimit) || bodies[1]["max_tokens"] != float64(distillRetryReplyLimit) {
+	if len(bodies) != 2 || bodies[0]["max_tokens"] != float64(distillReplyLimit) || bodies[1]["max_tokens"] != float64(8192) {
 		t.Fatalf("asked %v", bodies)
 	}
 }
