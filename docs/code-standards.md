@@ -202,6 +202,11 @@ applies:
   fixed or filed before the merge.
 - **Docs match the source.** A reference is checked against the code it
   links, and every link must resolve (#889).
+- **Nothing a review found is merged as is.** A PR whose own new test
+  fails is not merged, and a problem a review names is fixed first, or
+  gets an issue in the same merge. "Left as is" in a merge body is neither
+  (#846's known-wrong translations, plugins#1183's untested tool loop,
+  plugins#1949's header comment, fixed after in plugins 39cb7b7b).
 - **Keep the PR to its goal.** Unrelated tests and refactors go in a PR of
   their own. Comments name functions, not line numbers. Fixture names match
   what they stand for (#901).
