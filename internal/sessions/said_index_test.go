@@ -392,10 +392,16 @@ func TestSearchSaidWhileTheSessionsAreFound(t *testing.T) {
 	if !f.Listing || len(f.Hits) != 0 {
 		t.Fatalf("while listing: %+v", f)
 	}
-	letGo()
+	// the run is taken while its listing is held: once let go it can end
+	// and set running to nil before this reads it, and a nil channel is
+	// waited on forever (ubuntu CI, run 47125079187)
 	x.mu.Lock()
 	run := x.running
 	x.mu.Unlock()
+	if run == nil {
+		t.Fatal("no refresh running while its listing is held")
+	}
+	letGo()
 	<-run
 	f, err = x.search(context.Background(), "zanzibar", "", 10)
 	if err != nil || f.Listing || f.Indexed != 1 || f.Total != 1 || len(f.Hits) != 1 {
