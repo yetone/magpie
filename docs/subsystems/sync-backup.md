@@ -506,6 +506,20 @@ clock.
   can't be removed (its agent is on magpie) is tried again next sync. A plugin
   added on one side stays (dolacmeo on X; `TestSyncPluginRemovalSpreads`). Not
   yet: an older sync with no record (`state.Plugins` empty) removes nothing.
+- **Saved proxies:** ride the providers part (`Bundle.Proxies`, taken out of
+  the settings), their passwords and SSH keys only when the providers' keys
+  go. `bring` puts them in before the providers, as `backup.Restore` does, so
+  a provider's, an account's or a model's `@id` choice resolves on the
+  computer it comes to; sync, Restore from the server and Undo all go through
+  it. They are merged (`settings.MergeProxies`): one with the same id takes
+  the sent address, name and login, a keyless one keeping the password set
+  here; one only here stays, so an Undo or a sync never takes a proxy away.
+  Before #8634 `bring` left them out (ManTouMT), so a computer that joined
+  then has the providers naming a proxy it lacks (`provider.ProxyGone`).
+  A state from then has no `proxies` mark (`state.Proxies`); its next sync
+  puts the server's file's proxies in once, though nothing changed on either
+  side, and writes nothing up (`healProxies`, `TestSyncBringsSavedProxies`,
+  `TestSyncPutsInProxiesOlderSyncsLeftOut`, `TestRestoreBringsSavedProxies`).
 - **Memory:** on unless turned off (`Memory`), merged memory by memory in
   `syncOnce` after the sign-ins, never replaced as a part; see
   [Memory's backups and sync](memory.md#backups-and-sync).

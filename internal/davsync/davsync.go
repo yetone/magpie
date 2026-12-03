@@ -380,6 +380,12 @@ type state struct {
 	// yet. Both are said on the Settings page, never a silent success.
 	LibraryLeft     []string          `json:"libraryLeft,omitempty"`
 	LibraryProblems []library.Problem `json:"libraryProblems,omitempty"`
+	// Proxies says the saved proxies the server's file carries were put in
+	// here. A magpie before #8634 brought the providers in without them,
+	// so a provider choosing "@id" was left naming a proxy this computer
+	// lacked; a state from it has this false, and the next sync puts the
+	// server's in once, whatever changed (healProxies).
+	Proxies bool `json:"proxies,omitempty"`
 }
 
 // blind is a write the server didn't check: the file it wrote (Sum), and
@@ -1440,6 +1446,14 @@ func changed(part string, keys bool) time.Time {
 func bring(b backup.Bundle, part string, own map[string]bool) error {
 	switch part {
 	case "providers":
+		// the saved proxies first: the providers' "@id" choices name them,
+		// merged as a backup's are (settings.MergeProxies), their passwords
+		// when the providers' keys came (#8634)
+		if b.Proxies != nil {
+			if err := settings.RestoreProxies(*b.Proxies, providersKeys(b)); err != nil {
+				return fmt.Errorf("putting the saved proxies in: %w", err)
+			}
+		}
 		for name, data := range b.Icons {
 			if f := provider.IconFile(name); f != "" && len(data) <= provider.MaxIcon {
 				if _, err := os.Stat(f); err != nil {
@@ -1510,6 +1524,18 @@ func bring(b backup.Bundle, part string, own map[string]bool) error {
 		return err
 	}
 	return nil
+}
+
+// providersKeys is whether b's providers part carries its credentials.
+func providersKeys(b backup.Bundle) bool {
+	return b.Keys || (b.ProvidersKeys != nil && *b.ProvidersKeys)
+}
+
+// healProxies is whether this sync must put the server's saved proxies in
+// though nothing changed: the last ones, from a magpie before #8634,
+// brought providers in without them (state.Proxies).
+func healProxies(c Config, st *state) bool {
+	return !st.Proxies && st.Local != nil && c.syncs("providers")
 }
 
 // takeAgentFiles is from's agents' settings over to's, an agent's that
@@ -1709,7 +1735,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	}
 	if unchanged {
 		st.ended(ctx, d) // the server's file is the one last read whole
-		if maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 {
+		if maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 && !healProxies(c, st) {
 			return nil // nothing changed on either side
 		}
 		// changed here: merged with the server's file as last seen, or,
@@ -1782,6 +1808,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 			return err
 		}
 		st.Own, st.Here, st.Settings, st.LibHere = after, kept, c.ProviderSettingsHere, libOff
+		st.Proxies = c.syncs("providers")
 		st.Local = hashesOwn(local, afterW)
 		st.SignIns = nil
 		if c.SignIns {
@@ -1798,7 +1825,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 		}
 		return nil
 	}
-	if sum(data) == st.Sum && maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 {
+	if sum(data) == st.Sum && maps.Equal(L, st.Local) && !follow && !moved && len(rejoin) == 0 && !healProxies(c, st) {
 		st.ended(ctx, d)
 		st.Server = ver
 		remember(data)
@@ -2051,6 +2078,18 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 			return fmt.Errorf("bringing in the %s: %w", p, err)
 		}
 	}
+	// the saved proxies an older magpie's syncs left out (#8634), put in
+	// once when the providers aren't brought in now, which puts them in
+	healed := false
+	if healProxies(c, st) && remote.Proxies != nil && !slices.Contains(bringIn, "providers") {
+		if err := settings.RestoreProxies(*remote.Proxies, providersKeys(remote)); err != nil {
+			return fmt.Errorf("putting the saved proxies in: %w", err)
+		}
+		healed = true
+	}
+	if c.syncs("providers") {
+		st.Proxies = true
+	}
 	if follow && c.Agents && !slices.Contains(bringIn, "agents") {
 		// the fields given back to sync take the server's values, the
 		// agents' other fields left as they are here
@@ -2083,7 +2122,7 @@ func syncOnce(ctx context.Context, c Config, st *state, pv *Plan) error {
 	}
 	// the server's file is in; what is pushed next counts as changed here
 	// until the push is done
-	if len(bringIn) > 0 || follow || len(goneThere) > 0 {
+	if len(bringIn) > 0 || follow || len(goneThere) > 0 || healed {
 		if local, err = collect(c); err != nil {
 			return err
 		}
