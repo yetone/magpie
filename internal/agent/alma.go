@@ -335,7 +335,13 @@ func almaModels() (ids []string, known []map[string]any) {
 			}
 			caps["imageOutput"] = true
 		} else {
+			// named as Alma's list names a chat model (#8645: it was the
+			// bare model id whatever Provider in model names said)
 			_, name, _ := strings.Cut(d, "/")
+			ims := gateway.ImageModelsFor("alma")
+			if i := slices.IndexFunc(ims, func(m gateway.ImageModel) bool { return m.ID == d }); i >= 0 {
+				name = ims[i].Name
+			}
 			ids = append(ids, d)
 			known = append(known, map[string]any{"id": d, "name": name, "capabilityOverrides": map[string]any{"imageOutput": true}})
 		}

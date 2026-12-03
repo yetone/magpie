@@ -75,7 +75,7 @@ func piExtensionFor(baseURL, key string) string {
 		classifiers = append(classifiers, piExtensionModel{ID: e.ID, Name: labels[i], Input: piInput(images)})
 	}
 	images := []piExtensionModel{}
-	for _, m := range gateway.ImageModels() {
+	for _, m := range gateway.ImageModelsFor("pi") {
 		images = append(images, piExtensionModel{ID: m.ID, Name: m.Name, Input: piInput(m.Images)})
 	}
 	if len(classifiers) == 0 && len(images) == 0 {

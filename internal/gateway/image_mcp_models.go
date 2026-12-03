@@ -69,19 +69,25 @@ func mediaModels(video bool) (all []string, def string) {
 // image models names it (Pi's, internal/agent/pi_extension.go).
 type ImageModel struct {
 	ID     string // provider/model, what /v1/images takes as model
-	Name   string // the model's name · its provider's, as /v1/models labels it
+	Name   string // as the agent's list names its chat models (provider.LabelsFor)
 	Images bool   // it takes images as input too
 }
 
-// ImageModels are the models generate_image may be asked for
-// (mediaModels), the Settings › Models › Images default first, each with its label;
-// none when image generation is off.
-func ImageModels() []ImageModel {
+// ImageModelsFor are the models generate_image may be asked for
+// (mediaModels), the Settings › Models › Images default first, each named
+// as the agent of that id's list names a chat model (provider.LabelsFor):
+// "GPT Image 2 · ChatGPT", the name the user gave it, or with Model IDs as
+// names "codex/gpt-image-2" (#8645: omp's models.yml still said "GPT Image
+// · ChatGPT" there). None when image generation is off.
+func ImageModelsFor(agent string) []ImageModel {
 	all, _ := mediaModels(false)
 	if len(all) == 0 {
 		return nil
 	}
-	known := map[string]ImageModel{}
+	names := provider.HeldSettings().ModelNames
+	known := map[string]int{}
+	var es []provider.Entry
+	var takes []bool
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
 			continue
@@ -89,14 +95,23 @@ func ImageModels() []ImageModel {
 		// every drawer, so a default the user unticked is labelled too
 		for _, m := range Drawers(p) {
 			ref := p.ID + "/" + m.ID
-			known[ref] = ImageModel{ID: ref, Name: cmp.Or(m.Name, m.ID) + " · " + p.Name, Images: m.Images}
+			if _, ok := known[ref]; ok {
+				continue
+			}
+			e := provider.Entry{ID: ref, Model: m.ID, Name: cmp.Or(m.Name, m.ID), Plain: m.Plain, By: m.By, Provider: &p}
+			if n, ok := names[ref]; ok && n != "" {
+				e.Name, e.Default = n, e.Name
+			}
+			known[ref] = len(es)
+			es, takes = append(es, e), append(takes, m.Images)
 		}
 	}
+	labels := provider.LabelsFor(agent, es)
 	out := make([]ImageModel, 0, len(all))
 	for _, ref := range all {
-		m, ok := known[ref]
-		if !ok {
-			m = ImageModel{ID: ref, Name: ref}
+		m := ImageModel{ID: ref, Name: ref}
+		if i, ok := known[ref]; ok {
+			m.Name, m.Images = labels[i], takes[i]
 		}
 		out = append(out, m)
 	}

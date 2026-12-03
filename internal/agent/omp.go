@@ -844,7 +844,7 @@ func ompImageModels(version string, chat []ompModel) []ompModel {
 		return nil
 	}
 	var out []ompModel
-	for _, m := range gateway.ImageModels() {
+	for _, m := range gateway.ImageModelsFor("omp") {
 		if slices.ContainsFunc(chat, func(c ompModel) bool { return c.ID == m.ID }) {
 			continue
 		}
