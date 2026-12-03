@@ -1159,7 +1159,7 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	if !ask {
 		cancel()
-	} else if amount, ok, err := provider.Balance(ctx, p); ok {
+	} else if amount, untold, ok, err := provider.BalanceUntold(ctx, p); ok {
 		from := ""
 		// where it was asked: a panel's key query when its account query
 		// has no token left to ask with
@@ -1172,7 +1172,13 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 		if err != nil {
 			kv("balance", amber.Render("unavailable")+muted.Render("  "+err.Error())+from)
 		} else {
-			kv("balance", bold.Render(amount)+from)
+			// what the vendor's API leaves out, as the card says it:
+			// "(grants not included)"
+			shown := bold.Render(amount)
+			if len(untold) > 0 {
+				shown += muted.Render(" (" + provider.SplitWords(untold) + ")")
+			}
+			kv("balance", shown+from)
 		}
 	}
 	cancel()

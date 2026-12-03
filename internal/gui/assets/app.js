@@ -17943,7 +17943,7 @@ function panelBalances(bals) {
         card.append(amount);
       }
       // an amount the reply hadn't, "—": why, on hover (#1993)
-      if (p.error) amount.title = p.error;
+      if (p.error) amount.title = t(p.error);
       if (p.percent != null) card.append(balanceMeter(p.percent));
     }
     // standing in for a reading that failed just now: as of when
@@ -18686,7 +18686,7 @@ function balanceRow(sub, why, when = true) {
   for (const [i, p] of (parts || []).entries()) {
     const row = el("div", "bal-part" + (i ? "" : " lead") + (p.soon ? " soon" : ""));
     row.append(el("span", "", p.label || (i ? "" : t("Balance"))), el("b", "", balanceText(p)));
-    if (p.error) row.title = p.error;
+    if (p.error) row.title = t(p.error);
     if (p.percent != null) row.append(balanceMeter(p.percent));
     b.append(row);
   }

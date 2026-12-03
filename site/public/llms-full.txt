@@ -2344,7 +2344,7 @@ If OpenRouter says a model isn’t served on the endpoint magpie chose, magpie b
 - **Cache tokens..** magpie reads cache reads and OpenRouter’s `cache_write_tokens` from each reply, so the Usage tab counts cache hits and writes apart from the rest.
 - **Cost..** The Usage tab prices each call with OpenRouter’s prices from models.dev, or the model maker’s list price when the catalog has none. A model listed at $0, such as one ending in `:free`, shows free beside it in magpie’s pickers.
 - **Which provider answered..** OpenRouter names the provider that served each reply. magpie keeps it, and the call’s details in the Usage tab show it as Upstream provider.
-- **Credits..** The OpenRouter row shows what is left on the account, in dollars: total credits less total usage, read from `/api/v1/credits`. It’s the whole account’s figure, so each key of one account shows the same.
+- **Credits..** The OpenRouter row shows what is left of the credits purchased, in dollars: total credits purchased less total usage, read from `/api/v1/credits`. OpenRouter’s API doesn’t report grants, so credits granted to the account aren’t in the figure, and the card says so. It’s the whole account’s figure, so each key of one account shows the same.
 
 ## Several keys and free models
 
@@ -2400,7 +2400,7 @@ OpenRouter’s free models take 20 requests a minute. Set `magpie provider rpm o
 
 ### Does magpie show my OpenRouter credits?
 
-Yes. magpie reads OpenRouter’s credits endpoint and shows what is left in dollars: total credits less total usage. The figure is for the whole account, so every key of one account shows the same.
+Yes. magpie reads OpenRouter’s credits endpoint and shows what is left of the credits purchased, in dollars: total credits purchased less total usage. OpenRouter’s API doesn’t report grants, so they aren’t included. The figure is for the whole account, so every key of one account shows the same.
 
 ### Why does magpie fetch OpenRouter’s model list from /api/v1?
 

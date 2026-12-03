@@ -9,7 +9,9 @@
 // one amount reads as it did. One the reply hadn't is "—" and says why on
 // hover (#1993). What a vendor says a balance is made of (DeepSeek's
 // granted credit and the money topped up, wwcraft_ on Discord) shows the
-// same way, its labels in the user's language. No left-border accent. English and Chinese,
+// same way, its labels in the user's language. OpenRouter's says its
+// grants aren't in the figure, and why on hover: its API tells only the
+// credits purchased (iamai_omni on X). No left-border accent. English and Chinese,
 // Chromium and WebKit; no backend, the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -25,6 +27,8 @@ const quotas = () => [
   { provider: "other", name: "Other Relay", icon: "generic", windows: [], balance: "$4.20", readAt: ago(120), asOf: ago(120) },
   { provider: "deepseek", name: "DeepSeek", icon: "deepseek", windows: [], balance: "¥110.00", readAt: ago(0),
     balanceSplit: [{ label: "Granted", text: "¥10.00" }, { label: "Topped up", text: "¥100.00" }] },
+  { provider: "openrouter", name: "OpenRouter", icon: "generic", windows: [], balance: "$5.79", readAt: ago(0),
+    balanceSplit: [{ label: "Grants not included", text: "", error: "OpenRouter's API doesn't report grants, so this is the credits purchased less what was used" }] },
   { provider: "plain", name: "Plain", icon: "generic", windows: [], balance: "¥9.00", readAt: ago(0) },
   { provider: "kimi", name: "Kimi", icon: "kimi-color", asOf: ago(45), windows: [{ name: "Weekly", used: 30 }] },
 ];
@@ -50,8 +54,8 @@ function serve(lang, panel) {
 }
 
 const words = {
-  en: { granted: "Granted", topped: "Topped up", balance: "Balance", updated: "Updated 3 minutes ago", stale: /^As of .+ — couldn't be read just now$/, asOf: /^As of / },
-  zh: { granted: "赠送余额", topped: "充值余额", balance: "余额", updated: "3分钟前更新", stale: /^截至 .+，暂时无法获取最新额度$/, asOf: /^截至 / },
+  en: { granted: "Granted", topped: "Topped up", grants: "Grants not included", why: "OpenRouter's API doesn't report grants, so this is the credits purchased less what was used", balance: "Balance", updated: "Updated 3 minutes ago", stale: /^As of .+ — couldn't be read just now$/, asOf: /^As of / },
+  zh: { granted: "赠送余额", topped: "充值余额", grants: "未计入赠送额度", why: "OpenRouter 的 API 不提供赠送额度，所以这里是购买的额度减去已用的部分", balance: "余额", updated: "3分钟前更新", stale: /^截至 .+，暂时无法获取最新额度$/, asOf: /^截至 / },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -112,6 +116,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(await ds.locator(".bal-part > span").allTextContents(), [w.balance, w.granted, w.topped]);
       assert.deepEqual(await ds.locator(".bal-part > b").allTextContents(), ["¥110.00", "¥10.00", "¥100.00"]);
       assert.equal(await ds.locator(".bal-part.lead").count(), 1, "the total is the one that counts");
+      assert.equal(await ds.locator(".bal-part[title]").count(), 0, "DeepSeek's parts say nothing on hover");
+      // OpenRouter's: the figure, then that its grants aren't in it, and
+      // why on hover
+      const or = page.locator(".subscription-card", { hasText: "OpenRouter" });
+      assert.deepEqual(await or.locator(".bal-part > span").allTextContents(), [w.balance, w.grants]);
+      assert.deepEqual(await or.locator(".bal-part > b").allTextContents(), ["$5.79", ""]);
+      assert.equal(await or.locator(".bal-part.lead").count(), 1, "the figure is the one that counts");
+      assert.equal(await or.locator(".bal-part").nth(1).getAttribute("title"), w.why);
       // standing in for one that couldn't be read just now: as of when
       const other = page.locator(".subscription-card", { hasText: "Other Relay" });
       assert.match(await other.locator(".quota-read.stale").textContent(), w.stale);
@@ -136,6 +148,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await dsp.locator(".pq-amt").textContent(), "¥110.00");
       assert.deepEqual(await dsp.locator(".pq-bp > span").allTextContents(), [w.granted, w.topped]);
       assert.deepEqual(await dsp.locator(".pq-bp > b").allTextContents(), ["¥10.00", "¥100.00"]);
+      const orp = panel.locator(".pq-card.bal", { hasText: "OpenRouter" });
+      assert.equal(await orp.locator(".pq-amt").textContent(), "$5.79");
+      assert.deepEqual(await orp.locator(".pq-bp > span").allTextContents(), [w.grants]);
+      assert.equal(await orp.locator(".pq-bp").getAttribute("title"), w.why);
       const stale = panel.locator(".pq-card.bal", { hasText: "Other Relay" });
       assert(await stale.evaluate((e) => e.classList.contains("stale")));
       assert.match(await stale.locator(".pq-asof").textContent(), w.asOf);
@@ -145,7 +161,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(pover, 0, "nothing runs out of a balance's card");
 
       const missing = await page.evaluate(() => ["As of {when}", "Updated {when}", "As of {when} — couldn't be read just now"].filter((k) => !I18N.zh[k])
-        .concat(Object.keys(I18N).flatMap((l) => ["Granted", "Topped up"].filter((k) => !I18N[l][k]).map((k) => l + ":" + k))));
+        .concat(Object.keys(I18N).flatMap((l) => ["Granted", "Topped up", "Grants not included", "OpenRouter's API doesn't report grants, so this is the credits purchased less what was used"].filter((k) => !I18N[l][k]).map((k) => l + ":" + k))));
       assert.deepEqual(missing, [], "every string has its Chinese");
       assert.deepEqual(errors, []);
     });
