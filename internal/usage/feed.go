@@ -25,6 +25,7 @@ package usage
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -43,6 +44,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/sessions"
 )
 
 // FeedKeep is how long a tombstone is kept, and so how long a client may be
@@ -93,6 +95,7 @@ type feedEntry struct {
 	gone bool
 	key  string // the gateway key of the call
 	at   int64  // unix seconds it went, for a tombstone
+	t    int64  // the row's time, unix nanoseconds: known once the ledger was read since a start
 }
 
 type feedLine struct {
@@ -119,9 +122,29 @@ var feed struct {
 	memo    *feedMemo
 	timer   *time.Timer
 	failure error
-	// scanned is the key of the state the last read of the whole ledger
-	// was of (feedStateKey), "" when none is known
+	// scanned is the key of the state the last read of the ledger was of
+	// (feedState), "" when none is known
 	scanned string
+	// base is what that read was of, for the next to read what changed
+	// since (feed_window.go); nil until the whole ledger was read
+	base *feedBase
+	// byTime is the ids of every row there is, by the row's time: the
+	// rows from a time on, which a read from then on finds gone or not
+	byTime []feedTimed
+	// order is the ids by the sequence of their last change, in the order
+	// they were journaled: one whose entry has another sequence now (or
+	// none) was changed again since, and is passed over
+	order []feedSeq
+}
+
+type feedTimed struct {
+	t  int64
+	id string
+}
+
+type feedSeq struct {
+	seq int64
+	id  string
 }
 
 // feedMemo is the rows of a read that left more behind it, for the page
@@ -130,6 +153,7 @@ var feed struct {
 type feedMemo struct {
 	at   time.Time
 	rows map[string]*Row
+	from int64 // rows holds every row from this time on (feedAll: all of them)
 	next int64 // the sequence the page that follows is read from
 }
 
@@ -144,6 +168,7 @@ func ResetFeedForTest() {
 	feed.Lock()
 	defer feed.Unlock()
 	feed.loaded, feed.entries, feed.memo = false, nil, nil
+	feed.base, feed.byTime, feed.order = nil, nil, nil
 }
 
 // feedAgent is the agent that made a row's call, as its record had it
@@ -250,28 +275,34 @@ func FeedReadContext(ctx context.Context, req FeedRequest) (FeedPage, error) {
 	if _, seq, _, ok := feedParse(req.Cursor); ok {
 		follows = seq
 	}
-	// x_iucai (#6060's cursor): a reader that has read every change
-	// polls with the cursor it was last given, and each poll read the
-	// whole ledger again to find nothing. What the ledger is made of
-	// is the request state's key, which the Requests page's cache trusts
-	// too; while it is the key of the last read, nothing changed since,
-	// and a cursor at the newest change (or now) is answered from the
-	// journal alone.
-	key := feedStateKey()
-	var rows map[string]*Row
-	if key == "" || key != feed.scanned || !feedCaughtUp(req.Cursor) {
-		if rows, err = feedRefresh(follows, key); err != nil {
-			return FeedPage{}, err
-		}
-	} else {
-		feedPrune(Clock())
-	}
 	limit := req.Limit
 	if limit <= 0 {
 		limit = 100
 	}
 	limit = min(limit, 500)
 	fp := feedFingerprint(req)
+	// x_iucai (#6060's cursor): a reader that has read every change
+	// polls with the cursor it was last given, and each poll read the
+	// whole ledger again to find nothing. What the ledger is made of
+	// is the request state's key, which the Requests page's cache trusts
+	// too; while it is the key of the last read, nothing changed since,
+	// and a cursor at the newest change (or now) is answered from the
+	// journal alone. Once something changed, what changed is read
+	// (feed_window.go), and the rows of the changes the page lists.
+	st, stated := feedState()
+	key := ""
+	if stated {
+		key = st.key
+	}
+	var rows map[string]*Row
+	from := int64(feedNone)
+	if key == "" || key != feed.scanned || !feedCaughtUp(req.Cursor) {
+		if rows, from, err = feedRefresh(follows, st, stated, feedNeed(req, fp, limit, false)); err != nil {
+			return FeedPage{}, err
+		}
+	} else {
+		feedPrune(Clock())
+	}
 	var after int64
 	switch req.Cursor {
 	case FeedStart:
@@ -293,34 +324,15 @@ func FeedReadContext(ctx context.Context, req FeedRequest) (FeedPage, error) {
 		}
 		after = seq
 	}
-	type cand struct {
-		id string
-		e  *feedEntry
-	}
-	var cands []cand
-	for id, e := range feed.entries {
-		if e.seq > after && (req.Key == "" || e.key == req.Key) && !(e.gone && after == 0) {
-			cands = append(cands, cand{id, e})
+	out, last, short := feedPage(req, after, limit, rows, from, true)
+	if short {
+		// a filter left out more rows than the page's first changes
+		// held: the rows of every change after the cursor
+		if rows, from, err = feedRefresh(-2, st, stated, feedNeed(req, fp, limit, true)); err != nil {
+			return FeedPage{}, err
 		}
+		out, last, _ = feedPage(req, after, limit, rows, from, false)
 	}
-	slices.SortFunc(cands, func(a, b cand) int { return int(a.e.seq - b.e.seq) })
-	out := FeedPage{Items: []FeedItem{}}
-	last := after
-	i := 0
-	for ; i < len(cands) && len(out.Items) < limit; i++ {
-		c := cands[i]
-		last = c.e.seq
-		if c.e.gone {
-			out.Items = append(out.Items, FeedItem{ID: c.id, Seq: c.e.seq, Gone: true})
-			continue
-		}
-		row := rows[c.id]
-		if row == nil || !req.Filter.keepsRow(row) {
-			continue
-		}
-		out.Items = append(out.Items, FeedItem{ID: c.id, Seq: c.e.seq, Row: *row})
-	}
-	out.More = i < len(cands)
 	if !out.More {
 		// every change up to now was looked at, one a filter left out too
 		last = feed.seq
@@ -333,6 +345,94 @@ func FeedReadContext(ctx context.Context, req FeedRequest) (FeedPage, error) {
 		}
 	}
 	return out, nil
+}
+
+// feedAfter is where the changes after cursor begin in feed.order.
+func feedAfter(after int64) int {
+	i, _ := slices.BinarySearchFunc(feed.order, after+1, func(x feedSeq, seq int64) int { return cmp.Compare(x.seq, seq) })
+	return i
+}
+
+// feedNext calls fn with each change after the sequence after that req
+// reads (its key's, and no tombstone when read from the start), until fn
+// says to stop.
+func feedNext(req FeedRequest, after int64, fn func(id string, e *feedEntry) bool) {
+	for _, x := range feed.order[feedAfter(after):] {
+		e := feed.entries[x.id]
+		if e == nil || e.seq != x.seq {
+			continue // changed again since, or pruned
+		}
+		if req.Key != "" && e.key != req.Key || e.gone && after == 0 {
+			continue
+		}
+		if !fn(x.id, e) {
+			return
+		}
+	}
+}
+
+// feedNeed is the time from which a read of req needs the ledger's rows,
+// feedNone for none: the earliest of the rows its page can list. With no
+// filter that is the first limit rows after its cursor; all says (or a
+// filter, which may leave rows out) every row after it.
+func feedNeed(req FeedRequest, fp string, limit int, all bool) int64 {
+	need := int64(feedNone)
+	var after int64
+	switch req.Cursor {
+	case FeedStart:
+	case FeedNow:
+		return need
+	default:
+		epoch, seq, want, ok := feedParse(req.Cursor)
+		if !ok || epoch != feed.epoch || want != fp {
+			return need
+		}
+		after = seq
+	}
+	f := req.Filter
+	f.Zone = nil
+	all = all || f != (Filter{})
+	n := 0
+	feedNext(req, after, func(_ string, e *feedEntry) bool {
+		if e.gone {
+			return true
+		}
+		need = min(need, e.t)
+		n++
+		return all || n < limit
+	})
+	return need
+}
+
+// feedPage is the page of req's changes after the sequence after, with
+// the rows' rows, which hold every row from from on. short says a change
+// whose row is from before from was come to, strict, and the page ends
+// there: rows must be read from further back. Not strict, such a change
+// is passed over, as one whose row is no more.
+func feedPage(req FeedRequest, after int64, limit int, rows map[string]*Row, from int64, strict bool) (out FeedPage, last int64, short bool) {
+	out = FeedPage{Items: []FeedItem{}}
+	last = after
+	feedNext(req, after, func(id string, e *feedEntry) bool {
+		if len(out.Items) == limit {
+			out.More = true
+			return false
+		}
+		last = e.seq
+		if e.gone {
+			out.Items = append(out.Items, FeedItem{ID: id, Seq: e.seq, Gone: true})
+			return true
+		}
+		row := rows[id]
+		if row == nil && e.t < from && strict {
+			short = true
+			return false
+		}
+		if row != nil && req.Filter.keepsRow(row) {
+			out.Items = append(out.Items, FeedItem{ID: id, Seq: e.seq, Row: *row})
+		}
+		return true
+	})
+	return out, last, short
 }
 
 func feedFingerprint(req FeedRequest) string {
@@ -370,15 +470,15 @@ func feedParse(c string) (epoch string, seq int64, fp string, ok bool) {
 	return parts[0], seq, parts[2], true
 }
 
-// feedStateKey is the key of what the ledger is read from now (the
-// gateway's log, the session files, other computers' days, the settings
-// and names they are read under; readRequestState), or "" when a reader
-// of the tests stands in for the session files, which it doesn't know.
-func feedStateKey() string {
+// feedState is what the ledger is read from now (the gateway's log, the
+// session files, other computers' days, the settings and names they are
+// read under; readRequestState), and false when a reader of the tests
+// stands in for the session files, which it doesn't know.
+func feedState() (requestState, bool) {
 	if LogCalls != nil {
-		return ""
+		return requestState{}, false
 	}
-	return readRequestState(Clock()).key
+	return readRequestState(Clock()), true
 }
 
 // feedCaughtUp says a read of cursor needs no rows: it asks for what comes
@@ -392,56 +492,134 @@ func feedCaughtUp(cursor string) bool {
 }
 
 // feedRefresh reads the ledger and journals what changed in it since the
-// last read, answering the rows by id. key is the state the ledger was
-// read from (feedStateKey), kept once what changed is journaled.
-func feedRefresh(follows int64, key string) (map[string]*Row, error) {
+// last read, answering the rows by id and the time from which they are
+// every row. st is the state the ledger is read from (feedState; stated
+// false for none), kept once what changed is journaled. What changed
+// since the last read is read from the time it begins (feedChanged), or
+// from need if that is earlier, the time from which a page needs rows.
+func feedRefresh(follows int64, st requestState, stated bool, need int64) (map[string]*Row, int64, error) {
 	if m := feed.memo; m != nil && m.next == follows && time.Since(m.at) < feedMemoFor {
-		return m.rows, nil
+		if m.from <= need {
+			return m.rows, m.from, nil
+		}
+		// a reader paging back through what it hasn't read: each page
+		// would read further back, so the rows of all of it are read once
+		need = feedAll
 	}
 	now := Clock()
-	rows := LedgerOfAt(All, Filter{}, now).Rows
+	ch := feedChange{whole: true}
+	if stated {
+		ch = feedChanged(feed.base, st)
+	}
+	from := int64(feedAll)
+	if !ch.whole && need != feedAll {
+		from = min(ch.since, need)
+		if from != feedNone {
+			from = max(from, feedAll+int64(feedSkew+feedMargin+24*time.Hour)) - int64(feedSkew)
+		}
+	}
+	var rows []Row
+	var logs []sessions.Call
+	if from != feedNone {
+		since, recsSince := time.Time{}, time.Time{}
+		if from != feedAll {
+			since = time.Unix(0, from-int64(feedMargin))
+			recsSince = since.Add(-24 * time.Hour) // calls ending across since, as ledgerOfAt reads
+		}
+		readCleared() // the user's clears, which keepsRow leaves out
+		snapshot := st.snapshot
+		if snapshot == nil {
+			snapshot = readLogSnapshot()
+		}
+		var recs []Record
+		snapshot.visit(recsSince, func(r Record) { recs = append(recs, r) })
+		reader := LogCalls
+		if reader == nil {
+			reader = sessions.Calls
+		}
+		logs = reader(since)
+		rows, _, _, _ = ledgerWithShared(since, time.Time{}, Filter{}, recs, logs, sharedRecords(since))
+	}
 	byID := make(map[string]*Row, len(rows))
 	seen := map[string]int{}
 	var changes []feedLine
+	var times []int64 // the rows' times of changes, by index
+	timed := make([]feedTimed, 0, len(rows))
 	next := feed.seq
-	stamp := func(l feedLine) {
+	stamp := func(l feedLine, t int64) {
 		next++
 		l.Seq = next
 		changes = append(changes, l)
+		times = append(times, t)
 	}
 	for i := range rows {
 		r := &rows[i]
+		t := r.Time.UnixNano()
+		if t < from {
+			continue // the rows before are read only to be matched as the whole ledger matches them
+		}
 		k := feedKey(r)
 		id := feedID(k, seen[k])
 		seen[k]++
 		byID[id] = r
+		timed = append(timed, feedTimed{t, id})
 		v := feedVersion(r)
 		if e := feed.entries[id]; e != nil && !e.gone && e.ver == v {
+			e.t = t // known now, if it was read from the journal
 			continue
 		}
-		stamp(feedLine{ID: id, Ver: hexOf(v), Key: r.CallerKeyID})
+		stamp(feedLine{ID: id, Ver: hexOf(v), Key: r.CallerKeyID}, t)
 	}
+	// those no more: of every row, or of those from the time read on
 	at := now.Unix()
-	for id, e := range feed.entries {
-		if !e.gone && byID[id] == nil {
-			stamp(feedLine{ID: id, Gone: true, Key: e.key, At: at})
+	cut := 0
+	if from == feedAll {
+		for id, e := range feed.entries {
+			if !e.gone && byID[id] == nil {
+				stamp(feedLine{ID: id, Gone: true, Key: e.key, At: at}, e.t)
+			}
+		}
+	} else if from != feedNone {
+		cut, _ = slices.BinarySearchFunc(feed.byTime, from, func(x feedTimed, t int64) int { return cmp.Compare(x.t, t) })
+		for _, x := range feed.byTime[cut:] {
+			if e := feed.entries[x.id]; e != nil && !e.gone && byID[x.id] == nil {
+				stamp(feedLine{ID: x.id, Gone: true, Key: e.key, At: at}, e.t)
+			}
 		}
 	}
 	// the journal first, then the memory: a cursor never gets ahead of it
 	if len(changes) > 0 {
-		slices.SortFunc(changes, func(a, b feedLine) int { return int(a.Seq - b.Seq) })
 		if err := feedAppend(changes); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		for _, l := range changes {
+		for i, l := range changes {
 			v, _ := strconv.ParseUint(l.Ver, 16, 64)
-			feed.entries[l.ID] = &feedEntry{seq: l.Seq, ver: v, gone: l.Gone, key: l.Key, at: l.At}
+			feed.entries[l.ID] = &feedEntry{seq: l.Seq, ver: v, gone: l.Gone, key: l.Key, at: l.At, t: times[i]}
+			feed.order = append(feed.order, feedSeq{l.Seq, l.ID})
 		}
 		feed.seq = next
 	}
-	feed.scanned = key
+	if from != feedNone {
+		// the rows from the time read on, by time: they were newest first
+		slices.Reverse(timed)
+		if from == feedAll {
+			feed.byTime = timed
+		} else {
+			feed.byTime = append(feed.byTime[:cut], timed...)
+		}
+	}
+	switch {
+	case !stated:
+		feed.base = nil
+	case ch.whole:
+		feed.base = feedBaseOf(st, logs, rows)
+	default:
+		feed.base.moveTo(st, ch)
+		feed.base.noteActors(rows, from)
+	}
+	feed.scanned = st.key
 	feedPrune(now)
-	feed.memo = &feedMemo{at: time.Now(), rows: byID, next: -1}
+	feed.memo = &feedMemo{at: time.Now(), rows: byID, from: from, next: -1}
 	if feed.timer != nil {
 		feed.timer.Stop()
 	}
@@ -452,12 +630,15 @@ func feedRefresh(follows int64, key string) (map[string]*Row, error) {
 			feed.memo = nil
 		}
 	})
-	return byID, nil
+	return byID, from, nil
 }
 
 // feedPrune lets go of tombstones older than FeedKeep (once an hour), and
 // rewrites the journal then, or when it holds twice what it needs.
 func feedPrune(now time.Time) {
+	if len(feed.order) > 2*len(feed.entries)+10000 {
+		feedOrder() // mostly changes changed again since
+	}
 	if now.Sub(feed.pruned) < time.Hour && feed.lines < 2*len(feed.entries)+10000 {
 		return
 	}
@@ -472,6 +653,15 @@ func feedPrune(now time.Time) {
 	if err := feedRewrite(); err != nil {
 		feed.pruned = time.Time{} // try again on the next read
 	}
+}
+
+// feedOrder makes feed.order again of the entries' sequences.
+func feedOrder() {
+	feed.order = make([]feedSeq, 0, len(feed.entries))
+	for id, e := range feed.entries {
+		feed.order = append(feed.order, feedSeq{e.seq, id})
+	}
+	slices.SortFunc(feed.order, func(a, b feedSeq) int { return cmp.Compare(a.seq, b.seq) })
 }
 
 func feedOpen() (*os.File, error) {
@@ -545,6 +735,8 @@ func feedLoad() {
 	feed.entries = map[string]*feedEntry{}
 	feed.seq, feed.floor, feed.lines, feed.memo = 0, 0, 0, nil
 	feed.failure, feed.scanned = nil, ""
+	feed.base, feed.byTime, feed.order = nil, nil, nil
+	defer feedOrder()
 	// a journal read anew hasn't been pruned: when the last one was is
 	// another journal's, and a clock behind it would hold this one's prune off
 	feed.pruned = time.Time{}
