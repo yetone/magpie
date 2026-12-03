@@ -379,6 +379,11 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, err)
 			return
 		}
+		if translateOff() {
+			// turned off in Settings: shown as written
+			writeJSON(rw, map[string]any{"texts": make([]string, len(in.Items))})
+			return
+		}
 		writeJSON(rw, map[string]any{"texts": library.TranslateAbouts(r.Context(), in.Lang, in.Items)})
 	})
 	mux.HandleFunc("GET /api/library/icon", func(rw http.ResponseWriter, r *http.Request) {

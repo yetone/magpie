@@ -348,7 +348,16 @@ further (`State.Since`), unless a range is picked.
 - The request goes through the gateway this process serves
   (`distillComplete`; `completeThrough` for plain serve's own), as `x-api-key: magpie-memory`, so it is routed,
   masked and counted in Usage under the agent `memory`
-  (`TestDistillCompleteThroughGateway`). With no model picked it uses
+  (`TestDistillCompleteThroughGateway`). The ask is written in the API
+  the gateway would relay to the model's provider as written
+  (`gateway.AskProtocol`, `completeAs`): Chat Completions to a provider
+  added by its Chat address, Responses to a Responses one, Anthropic
+  Messages otherwise and for a routing group. A Messages ask to a Chat
+  provider was translated, and the translation adds a `prompt_cache_key`
+  some vendors refuse (Timzevk on X: a 400 where the vendor's own client
+  got 200, `TestOwnAskInTheProvidersAPI`). A Gemini-only provider is
+  still asked in Messages and translated. A leading `<think>` block in a
+  relayed Chat reply is dropped, as the translation drops it. With no model picked it uses
   `gateway.AutoVision()`. A model picked also translates the Library's
   Discover descriptions while reading or the tidy is on
   (`translateModel`, [library.md](library.md)). A reasoning level picked (`State.Effort`,

@@ -128,7 +128,12 @@ func completeVia(gw *gateway.Server, ctx context.Context, model, effort, system,
 }
 
 // completeAs is completeVia sent as agent: memdistill.Agent for memory's
-// work, gateway.OwnAgent for magpie's other own asks.
+// work, gateway.OwnAgent for magpie's other own asks. It is asked in the
+// API the model's provider is asked it on (gateway.AskProtocol), as an
+// agent speaking that API asks it: before, every ask was Anthropic's
+// Messages, which the gateway translated for a Chat or Responses
+// provider, and a vendor that refused what the translation adds turned
+// every one away (Timzevk on X).
 func completeAs(gw *gateway.Server, agent string, ctx context.Context, model, effort, system, user string) (string, error) {
 	if gw == nil {
 		return "", errors.New("the gateway isn't served by this magpie")
@@ -138,24 +143,26 @@ func completeAs(gw *gateway.Server, agent string, ctx context.Context, model, ef
 		effort = gateway.SideEffort(model, "none")
 		unknownLevels = len(gateway.ModelEfforts(model)) == 0
 	}
+	proto := gw.AskProtocol(model)
 	limit := distillReplyLimit
 	for attempt := 0; ; attempt++ {
-		body, err := json.Marshal(map[string]any{
-			"model": model, "max_tokens": limit, "system": system,
-			"messages": []map[string]any{{"role": "user", "content": user}},
-		})
+		body, path, err := askBody(proto, model, limit, system, user)
 		if err != nil {
 			return "", err
 		}
-		body = gateway.WithSideEffort(body, model, effort)
-		req, err := http.NewRequestWithContext(ctx, "POST", gateway.URL()+"/v1/messages", strings.NewReader(string(body)))
+		body = gateway.WithSideEffortIn(proto, body, model, effort)
+		req, err := http.NewRequestWithContext(ctx, "POST", gateway.URL()+path, strings.NewReader(string(body)))
 		if err != nil {
 			return "", err
 		}
 		req.RemoteAddr = "127.0.0.1:0"
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("anthropic-version", "2023-06-01")
-		req.Header.Set("x-api-key", gateway.TokenFor(agent))
+		if proto == provider.Anthropic {
+			req.Header.Set("anthropic-version", "2023-06-01")
+			req.Header.Set("x-api-key", gateway.TokenFor(agent))
+		} else {
+			req.Header.Set("Authorization", "Bearer "+gateway.TokenFor(agent))
+		}
 		rec := httptest.NewRecorder()
 		gw.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -179,29 +186,139 @@ func completeAs(gw *gateway.Server, agent string, ctx context.Context, model, ef
 			}
 			return "", fmt.Errorf("%d: %s", rec.Code, msg)
 		}
-		var out struct {
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-			StopReason string `json:"stop_reason"`
+		text, stop, err := askReply(proto, rec.Body.Bytes())
+		if err != nil {
+			return "", err
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			return "", fmt.Errorf("a reply that isn't a message: %w", err)
-		}
-		var b strings.Builder
-		for _, c := range out.Content {
-			if c.Type == "text" {
-				b.WriteString(c.Text)
-			}
-		}
-		text := b.String()
-		next := retryAfterUnknownLength(out.StopReason, text, unknownLevels, attempt)
+		next := retryAfterUnknownLength(stop, text, unknownLevels, attempt)
 		if next == 0 {
 			return text, nil
 		}
 		limit = next
 	}
+}
+
+// askBody is completeAs's request in proto's API, and the gateway path
+// it goes to: the system prompt and one user message, answered in at
+// most limit tokens, in one reply (not streamed).
+func askBody(proto provider.Protocol, model string, limit int, system, user string) ([]byte, string, error) {
+	switch proto {
+	case provider.Chat:
+		var msgs []map[string]any
+		if system != "" {
+			msgs = append(msgs, map[string]any{"role": "system", "content": system})
+		}
+		msgs = append(msgs, map[string]any{"role": "user", "content": user})
+		b, err := json.Marshal(map[string]any{"model": model, "max_tokens": limit, "messages": msgs})
+		return b, "/v1/chat/completions", err
+	case provider.Responses:
+		v := map[string]any{"model": model, "max_output_tokens": limit, "store": false,
+			"input": []map[string]any{{"role": "user", "content": user}}}
+		if system != "" {
+			v["instructions"] = system
+		}
+		b, err := json.Marshal(v)
+		return b, "/v1/responses", err
+	}
+	b, err := json.Marshal(map[string]any{
+		"model": model, "max_tokens": limit, "system": system,
+		"messages": []map[string]any{{"role": "user", "content": user}},
+	})
+	return b, "/v1/messages", err
+}
+
+// askReply is the text of a reply in proto's API, and its stop reason in
+// Anthropic's words: "max_tokens" for one cut at its length. A Chat
+// reply's leading block of thinking (<think>…</think>), which a relay
+// passes on as the vendor wrote it, is not its text.
+func askReply(proto provider.Protocol, body []byte) (string, string, error) {
+	switch proto {
+	case provider.Chat:
+		var out struct {
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+				} `json:"message"`
+				FinishReason string `json:"finish_reason"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			return "", "", fmt.Errorf("a reply that isn't a chat completion: %w", err)
+		}
+		if len(out.Choices) == 0 {
+			return "", "", nil
+		}
+		c := out.Choices[0]
+		stop := c.FinishReason
+		if stop == "length" {
+			stop = "max_tokens"
+		}
+		return withoutLeadingThought(c.Message.Content), stop, nil
+	case provider.Responses:
+		var out struct {
+			Status            string `json:"status"`
+			IncompleteDetails *struct {
+				Reason string `json:"reason"`
+			} `json:"incomplete_details"`
+			Output []struct {
+				Type    string `json:"type"`
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"output"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			return "", "", fmt.Errorf("a reply that isn't a response: %w", err)
+		}
+		var b strings.Builder
+		for _, o := range out.Output {
+			if o.Type != "message" {
+				continue
+			}
+			for _, c := range o.Content {
+				if c.Type == "output_text" {
+					b.WriteString(c.Text)
+				}
+			}
+		}
+		stop := out.Status
+		if d := out.IncompleteDetails; d != nil && d.Reason == "max_output_tokens" {
+			stop = "max_tokens"
+		}
+		return b.String(), stop, nil
+	}
+	var out struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		StopReason string `json:"stop_reason"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", "", fmt.Errorf("a reply that isn't a message: %w", err)
+	}
+	var b strings.Builder
+	for _, c := range out.Content {
+		if c.Type == "text" {
+			b.WriteString(c.Text)
+		}
+	}
+	return b.String(), out.StopReason, nil
+}
+
+// withoutLeadingThought is text without a block of thinking at its head,
+// between the tags the gateway's Chat decoder reads one between.
+func withoutLeadingThought(text string) string {
+	lead := strings.TrimLeft(text, " \t\r\n")
+	for _, tag := range [][2]string{{"<think>", "</think>"}, {"<thinking>", "</thinking>"}, {"<thought>", "</thought>"}} {
+		if strings.HasPrefix(lead, tag[0]) {
+			if i := strings.Index(lead, tag[1]); i >= 0 {
+				return strings.TrimLeft(lead[i+len(tag[1]):], " \t\r\n")
+			}
+		}
+	}
+	return text
 }
 
 // voidCut is the stop reason of a failed reply that the gateway says was

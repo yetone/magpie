@@ -754,6 +754,13 @@ type Settings struct {
 	// fitted to the model's own levels when it is asked, or empty for
 	// magpie's choice, the least the model has (gateway.visionEffort).
 	VisionEffort string `json:"visionEffort,omitempty"`
+	// Translate is the model the Plugins page's and the Library's listings
+	// are translated into the window's language with (Timzevk on X): a
+	// model's id (provider/model, group/<id>), "off" to show them as
+	// written, or empty for magpie's choice, memory's reading model while
+	// it reads, else Image recognition's, else the automatic one
+	// (gui.translateModel).
+	Translate string `json:"translate,omitempty"`
 	// ImageGen is the model magpie's generate_image tool draws with (the
 	// gateway's /v1/images/generations when a request names no model): a
 	// model's id, "off", or empty for one magpie picks (gateway.drawer).
@@ -3222,6 +3229,10 @@ func saveOwn(s Settings, recording, reads bool) error {
 	s.Vision = strings.TrimSpace(s.Vision)
 	if s.Vision != "" && s.Vision != "off" && !strings.Contains(s.Vision, "/") {
 		return fmt.Errorf("the vision model must be a model's id such as openai/gpt-5-mini, or off, not %q", s.Vision)
+	}
+	s.Translate = strings.TrimSpace(s.Translate)
+	if s.Translate != "" && s.Translate != "off" && !strings.Contains(s.Translate, "/") {
+		return fmt.Errorf("the translation model must be a model's id such as openai/gpt-5-mini, or off, not %q", s.Translate)
 	}
 	s.CodexTitles = strings.TrimSpace(s.CodexTitles)
 	if s.CodexTitles != "" && s.CodexTitles != "off" && !strings.Contains(s.CodexTitles, "/") {

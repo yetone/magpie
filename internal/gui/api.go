@@ -621,6 +621,12 @@ type settingsJSON struct {
 	VisionEffortNow string   `json:"visionEffortNow,omitempty"`
 	// the models Codex's thread titles may be sent to (CodexTitles, #705)
 	TitleModels []modelRef `json:"titleModels"`
+	// the model the listings are translated with when Translate names
+	// none (translateAuto), and the Translate picked that magpie can't
+	// find any more; the row offers TitleModels, every model a side job
+	// can go to
+	TranslateAuto    string `json:"translateAuto,omitempty"`
+	TranslateMissing string `json:"translateMissing,omitempty"`
 	// the models a request masking would change may go to as written
 	// (RedactRouteTo): those whose every route is set to go unmasked
 	// (gateway.MaskRoute)
@@ -1138,6 +1144,8 @@ func settingsState() settingsJSON {
 	}
 	shownRefs(s.Settings, s.VisionModels)
 	shownRefs(s.Settings, s.TitleModels)
+	s.TranslateAuto, _ = translateAuto()
+	s.TranslateMissing = translateMissing(s.Translate)
 	shownRefs(s.Settings, s.MaskRouteModels)
 	searchState(&s)
 	s.ImageGenAuto, s.ImageGenModels, s.ImageGenMissing = gateway.AutoDrawer(), []modelRef{}, gateway.DrawerMissing()

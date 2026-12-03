@@ -125,21 +125,35 @@ func SideEffort(model, want string) string { return sideEffort(model, want) }
 
 // WithSideEffort is an Anthropic Messages request magpie makes on its own
 // with model (memory's reading of conversations and its nightly tidy)
-// asked to reason at want, fitted to the model's levels as SideEffort
-// fits it, as a group's member fixed at a level is asked (withFixedEffort):
-// none turns thinking off, any other level asks for it, with room above
-// the reply's usual limit to think in (replyRoom). Nothing picked, or a
-// model whose levels aren't known: the body as it was.
+// asked to reason at want: WithSideEffortIn on Anthropic's API.
 func WithSideEffort(body []byte, model, want string) []byte {
+	return WithSideEffortIn(provider.Anthropic, body, model, want)
+}
+
+// WithSideEffortIn is a request magpie makes on its own with model, in
+// proto's API (Chat, Responses or Anthropic: AskProtocol), asked to reason
+// at want, fitted to the model's levels as SideEffort fits it, as a
+// group's member fixed at a level is asked (withFixedEffort): none turns
+// thinking off, any other level asks for it, with room above the reply's
+// usual limit to think in (replyRoom). Nothing picked, or a model whose
+// levels aren't known: the body as it was.
+func WithSideEffortIn(proto provider.Protocol, body []byte, model, want string) []byte {
 	e := sideEffort(model, want)
 	if e == "" {
 		return body
 	}
 	var v struct {
 		MaxTokens int `json:"max_tokens"`
+		MaxOutput int `json:"max_output_tokens"`
 	}
-	if decodeJSON(body, &v) == nil && v.MaxTokens > 0 {
-		body = withFields(body, map[string]any{"max_tokens": replyRoom(v.MaxTokens, e)})
+	if decodeJSON(body, &v) == nil {
+		field, n := "max_tokens", v.MaxTokens
+		if proto == provider.Responses {
+			field, n = "max_output_tokens", v.MaxOutput
+		}
+		if n > 0 {
+			body = withFields(body, map[string]any{field: replyRoom(n, e)})
+		}
 	}
-	return withFixedEffort(provider.Anthropic, body, e)
+	return withFixedEffort(proto, body, e)
 }
