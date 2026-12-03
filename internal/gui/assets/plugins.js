@@ -1981,7 +1981,10 @@
     if (sum) main.append(sumIn(el("p", "pm-dsum", sum), l));
     const facts = el("div", "pm-facts");
     const fact = (k, v) => { if (!v) return; const f = el("div", "pm-fact"); f.append(el("span", "k", k), typeof v === "string" ? el("span", "v", v) : v); facts.append(f); };
-    fact(t("Version"), l.npm?.version && "v" + l.npm.version);
+    // the version installed, else npm's (L_8ang on X: a folder plugin's
+    // page showed none)
+    const ver = entryOf(l.package)?.version || l.npm?.version;
+    fact(t("Version"), ver && "v" + ver);
     fact(t("Downloads"), l.npm?.weekly ? t("{n}/week", { n: count(l.npm.weekly) }) : "");
     if (l.github) fact(t("Stars"), count(l.github.stars));
     fact(t("License"), l.npm?.license);

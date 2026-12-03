@@ -851,11 +851,13 @@ func folderReadme(dir string) (Page, error) {
 	return Page{}, fmt.Errorf("%s has no README: add a README.md beside its package.json", dir)
 }
 
-// Installed is the version of the plugin spec installed, "" for a path or
-// one not installed.
+// Installed is the version of the plugin spec installed, "" for one not
+// installed. A plugin of the user's own, a folder or a file in one, has
+// its package.json's, as Version reads it (L_8ang on X: a folder plugin's
+// row and page showed no version anywhere), when it is one short line.
 func Installed(spec string) string {
 	if IsPath(spec) {
-		return ""
+		return ownName(Version(spec))
 	}
 	b, err := os.ReadFile(filepath.Join(Target(spec), "package.json"))
 	if err != nil {
