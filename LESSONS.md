@@ -1426,9 +1426,22 @@ failure behind it.**
 - think-tags 0.1.1 can't publish (E404, publish.yml isn't its trusted
   publisher, plugins#180), so every plugins publish run since b3a860c is
   red, and a new package's failure would look the same.
-- Check each package with `npm view --prefer-online`, not the run's
-  colour, until the known red is fixed.
-- Seen 1× (2026-10-17).
+- Check each package with `npm view --prefer-online --registry
+  https://registry.npmjs.org`, not the run's colour, until the known red
+  is fixed.
+- 12-03: none of the last 40 publish runs is green. The reds are
+  middleware-system-prompt 0.1.1 (plugins#887) and think-tags 0.1.2
+  (#180), both waiting on the owner's `npm trust`. A check of all 125
+  packages against registry.npmjs.org found nothing else stale, but a
+  check through HQ's npm config reads registry.npmmirror.com and showed
+  devin 0.1.51 missing eight hours after it was published. A check that
+  doesn't name the registry can call a published version missing, or a
+  missing one published.
+- 97 of the 125 packages have never reached npm: a first version needs
+  NPM_TOKEN, publish.sh skips them without a red, and magpie installs
+  them from `dist`. That's by design (publish.yml's header), but it means
+  the run's colour says nothing about them at all.
+- Seen 2× (2026-10-17, 2026-12-03).
 
 **A GUI suite with hundreds of known reds is not a baseline.** "The same
 files fail at base" passes any change while main carries that many.

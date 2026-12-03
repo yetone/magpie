@@ -153,8 +153,10 @@ anyone, and file a release whose build failed instead of letting the next
 tag cover it. v0.1.1213 (hdiutil "Resource busy") and v0.1.1218 (notarising
 lost the network) were never published, and nobody noticed the first for
 1.5 hours (#1846). The same holds for a plugin version: `npm view
-<package>@<version> --prefer-online` before a mover's `min` or a reply
-names it. A plugin version published for a moved subscription
+<package>@<version> --prefer-online --registry https://registry.npmjs.org`
+before a mover's `min` or a reply names it. Name the registry: a machine's
+npm may read a mirror (HQ's reads registry.npmmirror.com, which on 12-03
+still had devin 0.1.50 eight hours after 0.1.51 reached npm). A plugin version published for a moved subscription
 raises its mover's `min` to that version the same day, since
 `keepMovedCurrent` installs only `min`: zed 0.1.9 (10-18) and factory
 0.1.38 (10-24, raised 10-28 in 490c0a4ad) reached nobody until a review
