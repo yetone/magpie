@@ -51,10 +51,24 @@ func TestRouteKeptClineServingNameNotSwapped(t *testing.T) {
 	if !r.Swapped || !r.Tries[0].Swapped {
 		t.Fatalf("a real swap was cleared: %+v", r)
 	}
-	// a contributor-fallbacks config is another deployment (plugins#351)
-	r = &Route{Swapped: true, Served: "vmc/deepseek-v4p1-flash-1017-contributor-fallbacks", Tries: []Try{{Model: "cline-pass/deepseek-v4.1-flash-1017", Served: "vmc/deepseek-v4p1-flash-1017-contributor-fallbacks", Swapped: true}}}
+	// ClinePass's config names say nothing of who served: a
+	// contributor-fallbacks one came from DeepSeek too (#3713), and from
+	// 11-30 every reply names a cw-…-fallbacks one (leon38998 on Discord)
+	for _, c := range [][2]string{
+		{"cline-pass/deepseek-v4.1-flash-1017", "vmc/deepseek-v4p1-flash-1017-contributor-fallbacks"},
+		{"cline-pass/deepseek-v4.1-flash-1017", "vmc/cw-deepseek-v41-flash-1017-fallbacks"},
+		{"cline-pass/glm-5.3", "vmc/cw-glm-53-fallbacks"},
+	} {
+		r = &Route{Swapped: true, Served: c[1], Tries: []Try{{Model: c[0], Served: c[1], Swapped: true}}}
+		r.routedAgain()
+		if r.Swapped || r.Tries[0].Swapped {
+			t.Fatalf("%s answered as %s still swapped: %+v", c[0], c[1], r)
+		}
+	}
+	// glm-5.3 answered by glm-5.3-flash's config stays swapped
+	r = &Route{Swapped: true, Served: "vmc/cw-glm-53-flash-fallbacks", Tries: []Try{{Model: "cline-pass/glm-5.3", Served: "vmc/cw-glm-53-flash-fallbacks", Swapped: true}}}
 	r.routedAgain()
 	if !r.Swapped || !r.Tries[0].Swapped {
-		t.Fatalf("a contributor-fallbacks route was cleared: %+v", r)
+		t.Fatalf("a real swap was cleared: %+v", r)
 	}
 }

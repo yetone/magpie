@@ -233,21 +233,43 @@ func ServingName(sent, served string) bool {
 
 // ClineServing reports whether served is ClinePass's name for the virtual
 // model config ("vmc/") serving the cline-pass/ model sent: the model's
-// own name, its version's dot written as "p". ClinePass answers
+// own name, its version's dot written as "p" or dropped, under the
+// config's own words around it. ClinePass answers
 // cline-pass/deepseek-v4.1-flash-1017 as vmc/deepseek-v4p1-flash-1017
 // whichever upstream served it, DeepSeek's own API included
 // (finalProvider "deepseek": hy125245 on X, 10-23), and the swap it was
 // marked read as the request going to another provider (zRain on
-// Discord, 10-24). It holds for ClinePass's models only, and for the same
-// model: vmc/deepseek-v4p1-flash for cline-pass/deepseek-v4-pro is still
-// a swap, as is a vmc/ name for a model not asked of ClinePass.
+// Discord, 10-24). The same request was answered as
+// vmc/deepseek-v4p1-flash-1017-contributor-fallbacks with finalProvider
+// deepseek as well as openai-compatible-private (#3713, plugins#351), so
+// that name doesn't tell a pool either, and from 11-30 every reply names
+// a config "cw-" before the model and "-fallbacks" after it, the dot
+// dropped: vmc/cw-deepseek-v41-flash-1017-fallbacks, vmc/cw-glm-53-fallbacks
+// and vmc/cw-glm-53-flash-fallbacks for deepseek-v4.1-flash-1017, glm-5.3
+// and glm-5.3-flash (leon38998 on Discord, 12-03). Which provider answered
+// is the reply's finalProvider (Upstream), not this name. It holds for
+// ClinePass's models only, and for the same model: vmc/deepseek-v4p1-flash
+// for cline-pass/deepseek-v4-pro, or vmc/cw-glm-53-flash-fallbacks for
+// cline-pass/glm-5.3, is still a swap, as is a vmc/ name for a model not
+// asked of ClinePass.
 func ClineServing(sent, served string) bool {
 	s := strings.ToLower(strings.TrimSpace(served))
 	if !strings.HasPrefix(s, "vmc/") || !strings.Contains(strings.ToLower(sent), "cline-pass/") {
 		return false
 	}
 	a := squash(bareModel(sent))
-	return a != "" && squash(bareModel(vmcPoint.ReplaceAllString(s, "$1.$2"))) == a
+	if a == "" {
+		return false
+	}
+	s = strings.TrimPrefix(vmcPoint.ReplaceAllString(s[len("vmc/"):], "$1.$2"), "cw-")
+	// the config's tail is its own word unless the model's name ends so
+	// (a cline-pass/…-contributor model's own config): each reading is tried
+	for _, name := range []string{s, strings.TrimSuffix(s, "-fallbacks"), strings.TrimSuffix(s, "-contributor-fallbacks")} {
+		if squash(bareModel(name)) == a {
+			return true
+		}
+	}
+	return false
 }
 
 // vmcPoint is a version's dot as ClinePass's vmc/ names write it (v4p1
