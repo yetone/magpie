@@ -171,3 +171,59 @@ func TestWSLNameserverOnlyWhereWindows(t *testing.T) {
 		t.Errorf("vEthernet (WSL)'s nameserver not taken: %+v", d)
 	}
 }
+
+// Codex in CyberCaius's distro, found shut at vEthernet (WSL) once (the
+// gateway not listening there yet), is asked again once the gateway
+// listens there, and stays on 172.25.160.1 when it answers: no address of
+// Windows' LAN is taken as a via over it.
+func TestWSLNetAskedAgainBeforeAVia(t *testing.T) {
+	home, read := codexHome(t, `{"OPENAI_API_KEY":"sk-x"}`, "model = \"gpt-5.5\"\n")
+	d := cyberCaiusDistro(t, home)
+	port := gateway.Port()
+	nat, lan := "http://172.25.160.1:"+port, "http://192.168.1.20:"+port
+	fakeReach(t, map[string]bool{gateway.URL(): true, nat: true, lan: true})
+	fakeVias(t, nil, []string{"192.168.1.20"}, map[string]string{lan: "ok"})
+	var mu sync.Mutex
+	asked, waited := 0, []string{}
+	was := wslRun
+	wslRun = func(dur time.Duration, args ...string) ([]byte, error) {
+		if slices.Contains(args, wslReachScript) && args[len(args)-3] == nat {
+			mu.Lock()
+			defer mu.Unlock()
+			asked++
+			if asked == 1 {
+				return []byte("no\n"), nil
+			}
+			return []byte("ok\n"), nil
+		}
+		return was(dur, args...)
+	}
+	t.Cleanup(func() { wslRun = was })
+	oldN := wslNetListening
+	wslNetListening = func(ip string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		waited = append(waited, ip)
+		return true
+	}
+	t.Cleanup(func() { wslNetListening = oldN })
+	seeDistro(t, &d)
+	a := wslCodex(d)
+	if err := a.Fields[0].Set("fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	if dr := driftSettled(t, a); dr != nil {
+		t.Errorf("answered when asked again, still %+v", dr)
+	}
+	if cfg := read(); !strings.Contains(cfg, `base_url = "`+nat+`/v1"`) || strings.Contains(cfg, "192.168.1.20") {
+		t.Fatalf("moved off vEthernet (WSL):\n%s", cfg)
+	}
+	if v, tr := wslrun.Via(); len(v) != 0 || len(tr) != 0 {
+		t.Errorf("via %v, trying %v", v, tr)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if asked != 2 || !slices.Equal(waited, []string{"172.25.160.1"}) {
+		t.Errorf("asked %d times, waited for %v", asked, waited)
+	}
+}

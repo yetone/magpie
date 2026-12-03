@@ -1011,7 +1011,9 @@ func wslAgent(k wslKind, d distro) *Agent {
 				// shut from WSL: another of Windows' addresses may answer;
 				// or on a via an older magpie took that is never one
 				// (wslViaFits), answering or not: back on the WSL network
-				wslFindVia(d, base)
+				if wslFindVia(d, base) {
+					ok, told = true, true // asked again, it answered
+				}
 			}
 			return ok || !told // can't tell: taken as answering
 		})
@@ -2455,6 +2457,11 @@ var wslViaListening = func(ip string) bool {
 	return false
 }
 
+// wslNetListening waits until the gateway listens at ip, Windows' address
+// on a WSL network, as told from here: wslViaListening. A var for the
+// tests.
+var wslNetListening = func(ip string) bool { return wslViaListening(ip) }
+
 // wslViaMu lets one search for a via run at a time.
 var wslViaMu sync.Mutex
 
@@ -2463,7 +2470,8 @@ var wslViaMu sync.Mutex
 // Windows' addresses (see above), tried one by one while the gateway
 // listens at all of them. The one that answers is kept; the agents of
 // every distro under NAT on magpie then are set again to reach it there.
-func wslFindVia(d distro, shut string) {
+// True when shut, asked again, answers after all.
+func wslFindVia(d distro, shut string) bool {
 	wslViaMu.Lock()
 	defer wslViaMu.Unlock()
 	port := gateway.Port()
@@ -2531,7 +2539,7 @@ func wslFindVia(d distro, shut string) {
 			if len(fit) < len(old) {
 				keep(fit)
 			}
-			return
+			return false
 		}
 	}
 	if len(old) > 0 && shut != url(d.Gateway) {
@@ -2539,7 +2547,24 @@ func wslFindVia(d distro, shut string) {
 		if ok, told := wslReach(d.Name, url(d.Gateway)); ok && told {
 			log.Printf("wsl: WSL %s reaches magpie at %s again", d.Name, url(d.Gateway))
 			keep(nil)
-			return
+			return false
+		}
+	}
+	if shut == url(d.Gateway) && wslNetListening(d.Gateway) {
+		// the WSL network's address, found shut, may have been asked
+		// before the gateway listened there: WSL's adapter comes and goes
+		// with its VM, and the gateway looks for it every 10s
+		// (gateway.serveWSL). It is asked again once the gateway answers
+		// there from Windows, and kept when it answers: a via is only for
+		// a distro that can't reach it. Once taken, a via is let go only
+		// when it shuts, so one taken on a passing failure stayed
+		// (CyberCaius on Discord: Codex in WSL on another of Windows'
+		// addresses while 172.25.160.1 answered)
+		if ok, told := wslReach(d.Name, shut); ok && told {
+			if len(old) > 0 {
+				keep(nil)
+			}
+			return true
 		}
 	}
 	var cands []string
@@ -2552,11 +2577,11 @@ func wslFindVia(d distro, shut string) {
 		if len(fit) < len(old) {
 			keep(fit)
 		}
-		return
+		return false
 	}
 	if err := gateway.SetWSLVia(old, cands); err != nil {
 		log.Printf("wsl: can't listen for WSL beyond its network: %v", err)
-		return
+		return false
 	}
 	for _, c := range cands {
 		if !wslViaListening(c) {
@@ -2565,10 +2590,11 @@ func wslFindVia(d distro, shut string) {
 		if ok, told := wslReach(d.Name, url(c)); ok && told {
 			log.Printf("wsl: WSL %s can't reach magpie at %s; it reaches it at %s", d.Name, shut, c)
 			keep([]string{c})
-			return
+			return false
 		}
 	}
 	keep(fit)
+	return false
 }
 
 // wslOnGateway are the agents on magpie in distros under NAT, taken

@@ -46,6 +46,9 @@ func TestMain(m *testing.M) {
 	// WSL via (wslFindVia); never this machine's, which on a Windows box
 	// would each be waited on for 15s
 	wslViaCandidates = func() []string { return nil }
+	// nor is the gateway's address on a WSL network dialled from here
+	// before the distro is asked again
+	wslNetListening = func(string) bool { return true }
 	// nor what an installer registered there (DeepSeek Harness Desktop's
 	// folder, #2279)
 	windowsRegisteredApp = func(string) (string, string) { return "", "" }
