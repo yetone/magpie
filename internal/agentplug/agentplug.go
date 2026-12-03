@@ -313,7 +313,7 @@ type Places struct {
 // {"mcpServers": {name: {type, command, args, env, url, headers}}}.
 var MCPFormats = []string{
 	"alma", "antigravity", "claude", "cline", "codex", "commandcode", "copilot",
-	"crush", "cursor", "devin", "gemini", "goose", "grok", "hermes", "kimi",
+	"crush", "cursor", "devin", "freehand", "gemini", "goose", "grok", "hermes", "kimi",
 	"omp", "opencode", "zed",
 }
 

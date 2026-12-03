@@ -157,6 +157,10 @@ func (f *mcpFile) refsOf() envSyntax {
 		// url, headers, command, args and env, "" for an unset one
 		// (crates/atomcode-capabilities/src/mcp/config.rs expand_env_vars)
 		return envSyntax{refDollar, refDollar}
+	case fmtFreehand:
+		// FreeHand takes ${NAME} in env and headers from the environment,
+		// an unset one as nothing (freehand/mcp.py expand)
+		return envSyntax{refDollar, refDollar}
 	case fmtHermes:
 		// Hermes reads ${NAME} (and ${env:NAME}) in config.yaml's
 		// mcp_servers, ~/.hermes/.env loaded first, and won't connect a

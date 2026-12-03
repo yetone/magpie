@@ -428,6 +428,11 @@ const (
 	// fmtScience is Claude Science's local-mcp.json: a list of servers,
 	// each by its name, a command alone (science.go)
 	fmtScience
+	// fmtFreehand is FreeHand's ~/.freehand/config.json, the file magpie
+	// sets its model in: mcp_servers of command/args/env or url/headers,
+	// no type or transport, and a url is streamable HTTP alone
+	// (freehand/mcp.py; the file is read with json.loads, session.py)
+	fmtFreehand
 )
 
 // mcpFile is the file an agent keeps its user-wide MCP servers in.
@@ -493,7 +498,7 @@ func (f *mcpFile) key() string {
 	switch f.Format {
 	case fmtOi:
 		return "servers"
-	case fmtCodex, fmtHermes, fmtGrok:
+	case fmtCodex, fmtHermes, fmtGrok, fmtFreehand:
 		return "mcp_servers"
 	case fmtOpenCode, fmtCrush:
 		return "mcp"
@@ -519,7 +524,7 @@ func (f *mcpFile) supports(s *Server) error {
 			return errDesktopURL
 		}
 	}
-	if s.Transport == "sse" && (f.Format == fmtCodex || f.Format == fmtGoose || f.Format == fmtDsh || f.Format == fmtPiNative || f.Format == fmtGrok || f.Format == fmtCommandCode || f.Format == fmtZed || f.Format == fmtKiro || f.Format == fmtTrae || f.Format == fmtLiveAgent || f.Format == fmtPIDesktop || f.Format == fmtOi) {
+	if s.Transport == "sse" && (f.Format == fmtCodex || f.Format == fmtGoose || f.Format == fmtDsh || f.Format == fmtPiNative || f.Format == fmtGrok || f.Format == fmtCommandCode || f.Format == fmtZed || f.Format == fmtKiro || f.Format == fmtTrae || f.Format == fmtLiveAgent || f.Format == fmtPIDesktop || f.Format == fmtOi || f.Format == fmtFreehand) {
 		return errNoSSE
 	}
 	if f.Format == fmtOi {
@@ -581,7 +586,8 @@ var errNoRemote = errors.New("no-remote")
 // type = "sse" is taken, but it speaks streamable HTTP to it all the same,
 // Command Code, whose own add refuses sse, Zed, whose only remote transport
 // POSTs to the url: crates/context_server/src/transport/http.rs, Kiro CLI,
-// whose docs name no SSE at all).
+// whose docs name no SSE at all, FreeHand, whose client speaks streamable
+// HTTP alone: freehand/mcp.py).
 var errNoSSE = errors.New("no-sse")
 
 // ordered is a JSON object that keeps its keys in the order given, so an
@@ -1246,10 +1252,11 @@ func (f *mcpFile) encode(s *Server) ordered {
 				add("env", oiRefs(s.Env))
 			}
 		}
-	case fmtKiro, fmtTrae:
+	case fmtKiro, fmtTrae, fmtFreehand:
 		// as the docs show them: command/args/env, or url/headers — no
 		// type, the entry's shape saying which (kiro.dev/docs/mcp/
-		// configuration); an SSE server never comes this far
+		// configuration); an SSE server never comes this far. FreeHand's
+		// own example writes the same keys (freehand/mcp.py)
 		if s.Remote() {
 			add("url", s.URL)
 			optional("headers", s.Headers)
@@ -1607,10 +1614,11 @@ func (f *mcpFile) decode(name string, m map[string]any) (*Server, bool) {
 		} else {
 			local(str(m, "command"), m["args"], env)
 		}
-	case fmtKiro, fmtTrae:
+	case fmtKiro, fmtTrae, fmtFreehand:
 		// a url is streamable HTTP: the docs give no way to name SSE
 		// (kiro.dev/docs/mcp/configuration), so no transport in the entry
-		// is read as one
+		// is read as one; FreeHand speaks streamable HTTP to a url too
+		// (freehand/mcp.py)
 		if u := str(m, "url"); u != "" {
 			remote("http", u, m["headers"])
 		} else {
@@ -1958,6 +1966,9 @@ var owned = map[mcpFormat][]string{
 	// cwd, oauth, disabled and fromGalleryId are the user's (TRAE CN's
 	// own entries); a transport names nothing TRAE CN reads
 	fmtTrae: {"transport", "url", "headers", "command", "args", "env"},
+	// FreeHand reads neither a type nor a transport: the entry's shape
+	// says which, and a url is streamable HTTP (freehand/mcp.py)
+	fmtFreehand: {"url", "headers", "command", "args", "env"},
 	// description and oauth are the user's; a type or transport names
 	// only SSE to oi, which it refuses
 	fmtOi: {"type", "transport", "url", "headers", "command", "args", "env"},

@@ -950,7 +950,8 @@ var pluginMCP = map[string]mcpFormat{
 	"alma": fmtAlma, "antigravity": fmtAntigravity, "claude": fmtClaude,
 	"cline": fmtCline, "codex": fmtCodex, "commandcode": fmtCommandCode,
 	"copilot": fmtCopilot, "crush": fmtCrush, "cursor": fmtCursor,
-	"devin": fmtDevin, "gemini": fmtGemini, "goose": fmtGoose, "grok": fmtGrok,
+	"devin": fmtDevin, "freehand": fmtFreehand, "gemini": fmtGemini,
+	"goose": fmtGoose, "grok": fmtGrok,
 	"hermes": fmtHermes, "kimi": fmtKimi, "omp": fmtOmp, "opencode": fmtOpenCode,
 	"zed": fmtZed,
 }
