@@ -945,6 +945,14 @@ reached the end. The Markdown export reads the whole file and was never
 cut. Verification: `TestTranscriptAfterReadsTheRest`,
 `TestSessionTextReadsPastTheCut`; browser `sessions-talk-rest.test.cjs`.
 
+A `from` that was given wins over `find`, 0 included (`ReadAsk.FromSet`):
+`--from 0` (or `from: 0`, `"0"` in `read_session`) starts at the first
+message. Without `from` (or with `null`), `find` starts a few messages
+before the words. Before, 0 couldn't be told from no `from`, so `--from 0
+--find …` started at the words and left the session's start out (#8103,
+ManTouMT). Verification: `TestSessionsShowExplicitFromZero`,
+`TestSessionsMCPReadAtTheWords`.
+
 Each part of a transcript is cut to its first `partMax` (8,000)
 characters, its `cut` the characters left off, while the search index
 reads the whole text, so a hit can be past the cut. A read asked

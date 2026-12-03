@@ -60,7 +60,7 @@ func sessionsMCPTools() []any {
 			"name":  sessionsReadTool,
 			"title": "Read session",
 			"description": "Reads a session's conversation as text: the prompts, the replies, and the tools called, shortened. " +
-				"With find, it starts a few messages before where those words were said; from goes on where the last read ended; " +
+				"With from, it starts at that message (0 is the first); otherwise find starts a few messages before the words. " +
 				"full gives each message and tool call whole, where a read otherwise cuts a message at 8000 characters.",
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -79,14 +79,14 @@ func sessionsMCPTools() []any {
 }
 
 type sessionsArgs struct {
-	Query    string    `json:"query"`
-	Agent    string    `json:"agent"`
-	Limit    flexCount `json:"limit"`
-	Session  string    `json:"session"`
-	Find     string    `json:"find"`
-	From     flexCount `json:"from"`
-	MaxChars flexCount `json:"max_chars"`
-	Full     flexFlag  `json:"full"`
+	Query    string          `json:"query"`
+	Agent    string          `json:"agent"`
+	Limit    flexCount       `json:"limit"`
+	Session  string          `json:"session"`
+	Find     string          `json:"find"`
+	From     json.RawMessage `json:"from"`
+	MaxChars flexCount       `json:"max_chars"`
+	Full     flexFlag        `json:"full"`
 }
 
 // flexFlag is a yes or no as a model may write it: true, or "true" or 1;
@@ -199,5 +199,9 @@ func sessionsRead(a sessionsArgs) (string, error) {
 			return fmt.Sprintf("%s with from=%d, full=true", sessionsReadTool, n)
 		}
 	}
-	return sessions.SessionText(s, sessions.ReadAsk{Find: a.Find, From: int(a.From), MaxChars: int(a.MaxChars), Whole: bool(a.Full)}, how)
+	ask := sessions.ReadAsk{Find: a.Find, MaxChars: int(a.MaxChars), Whole: bool(a.Full)}
+	if from := searchCountArg(a.From); from != nil && *from >= 0 {
+		ask.From, ask.FromSet = *from, true
+	}
+	return sessions.SessionText(s, ask, how)
 }

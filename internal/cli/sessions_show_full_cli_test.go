@@ -163,3 +163,29 @@ func TestSessionsShowFullFlag(t *testing.T) {
 		t.Error("the usage doesn't name --full")
 	}
 }
+
+// A caller can include its find term and still request an exact offset
+// of zero, just as it can request any positive offset.
+func TestSessionsShowExplicitFromZero(t *testing.T) {
+	sessionsHome(t)
+	longShowSession(t)
+	args := []string{fixLong, "--find", "message five", "--max-chars", "1000"}
+	assertFirst := func(out string, err error, label string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "[0] user:\nmessage zero") {
+			t.Errorf("%s: message zero missing:\n%.250s", label, out)
+		}
+	}
+	text, err := runSearch(t, true, append(args, "--from", "0")...)
+	assertFirst(text, err, "text --from 0")
+	j := runShowJSON(t, append(args, "--from=0")...)
+	if j.Transcript.From != 0 || len(j.Transcript.Parts) == 0 || j.Transcript.Parts[0].Text != "message zero" {
+		t.Errorf("JSON --from=0 starts at %d, want 0 and message zero", j.Transcript.From)
+	}
+	if j = runShowJSON(t, args...); j.Transcript.From != 2 {
+		t.Errorf("omitted --from starts at %d, want 2 for the find lead-in", j.Transcript.From)
+	}
+}

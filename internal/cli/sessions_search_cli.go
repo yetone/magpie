@@ -42,16 +42,17 @@ var sessionsTextHow = sessions.TextHow{
 var errNotAsked = errors.New(notAskedLine)
 
 type searchOpts struct {
-	words []string
-	agent string
-	days  int // -1: every day
-	limit int
-	wait  time.Duration
-	json  bool
-	find  string
-	from  int
-	most  int
-	full  bool // show: each message whole, never cut at 8000 characters
+	words   []string
+	agent   string
+	days    int // -1: every day
+	limit   int
+	wait    time.Duration
+	json    bool
+	find    string
+	from    int
+	fromSet bool
+	most    int
+	full    bool // show: each message whole, never cut at 8000 characters
 }
 
 // parseSearchArgs reads the arguments of search (or show): words, and
@@ -138,6 +139,7 @@ func parseSearchArgs(args []string, show bool) (searchOpts, error) {
 			o.find = v
 		case "--from":
 			o.from, err = num()
+			o.fromSet = err == nil
 		case "--max-chars":
 			o.most, err = num()
 		}
@@ -236,7 +238,7 @@ func sessionsShowTo(w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
-	ask := sessions.ReadAsk{Find: o.find, From: o.from, MaxChars: o.most, Whole: o.full}
+	ask := sessions.ReadAsk{Find: o.find, From: o.from, FromSet: o.fromSet, MaxChars: o.most, Whole: o.full}
 	how := showHow(o)
 	if o.json {
 		// the parts the text would show, from where it would: --json

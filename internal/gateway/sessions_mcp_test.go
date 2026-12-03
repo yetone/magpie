@@ -130,6 +130,16 @@ func TestSessionsMCPReadAtTheWords(t *testing.T) {
 	if !strings.Contains(text, "(more: "+sessionsReadTool+" with from=") {
 		t.Fatalf("no way on in\n%s", text)
 	}
+	for _, tc := range []struct{ from, want string }{
+		{`0`, "[0] user:\nquestion 0"},
+		{`"0"`, "[0] user:\nquestion 0"},
+		{`null`, "[47] assistant:\nanswer 23"},
+	} {
+		text, isErr := sessionsCall(t, h, sessionsReadTool, `{"session":"claude:s1","find":"zanzibar KEY","from":`+tc.from+`,"max_chars":1000}`)
+		if isErr || !strings.Contains(text, tc.want) {
+			t.Errorf("read_session from %s: missing %q in %.200q", tc.from, tc.want, text)
+		}
+	}
 	whole, _ := sessionsCall(t, h, sessionsReadTool, `{"session":"claude:s1","from":"78"}`)
 	if !strings.Contains(whole, "[79] assistant:\nanswer 39") || strings.Contains(whole, "[77]") {
 		t.Fatalf("from 78:\n%s", whole)
