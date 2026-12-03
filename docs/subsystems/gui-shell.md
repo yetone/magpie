@@ -181,6 +181,28 @@ error stays in the card's tooltip, and the read never falls back to `-p`.
 both engines and all five languages, with an account error in a successful
 HTTP reply, then a successful read after setup and an unrelated card error.
 
+### A Remote magpie's allowances
+
+A Remote magpie's cards (`from` set, `<remote>/<card>` ids) are kept
+apart from this computer's (huige545 on X). On Usage, `remoteGroups` in
+[`plugins/usage/page.js`](../../internal/gui/assets/plugins/usage/page.js)
+puts a remote's cards of several providers on one card named for that
+computer, each provider a box there as a bound one is (`drawBound`),
+named without the computer (`fromName`: "Codex", not "Codex · Office").
+The card has no figures, spend row or "Show on its own" of its own, and
+sits where its first card was; dragged, it is saved by the remote's id,
+which `byUsageOrder` ranks the remote's cards by. A remote with one
+provider's cards keeps that card ("Codex · Office"), and a remote that
+couldn't be read keeps its own card saying why. A card the user merged
+into another, or merged others into, stays as they put it. In the tray
+panel's Allowances tab, `panelPageCut` orders this computer's cards
+first, then unread remotes' own cards, then each read remote's, and
+`panelFrom` puts a remote's groups and balances in a `.pq-remote`
+section under the computer's name and a hairline; a balance run never
+joins two computers. The arranging lists the rows in the same order.
+`usage-remote-group.test.cjs` covers both, in both engines and all five
+languages, at 1000/420px and 440/360px, with the gaps to the cards beside.
+
 ### Streamed output speed
 
 Usage rows and aggregates use `Record.Decode` and `DecodeOf` in

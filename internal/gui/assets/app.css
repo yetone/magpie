@@ -2434,6 +2434,9 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 /* ---- the panel's usage tab: accounts under their vendor, windows as rings -- */
 .panel-quota { flex: none; display: flex; flex-direction: column; gap: 14px; padding: 2px 2px 6px; }
 .pq-group { display: flex; flex-direction: column; gap: 8px; }
+/* a Remote magpie's groups, under its name and a hairline (panelFrom) */
+.pq-remote { display: flex; flex-direction: column; gap: 14px; }
+.pq-rh::after { content: ""; flex: 1 1 auto; min-width: 12px; height: 1px; background: var(--line); }
 .pq-gh { display: flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
 .pq-gh .ic { width: 14px; height: 14px; flex: none; }
 .pq-gn { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

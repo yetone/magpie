@@ -1646,7 +1646,7 @@ function usageBoundTo(q) {
 // that one hidden, they go with it; with no card of its own, one is made
 // for it where the first of them was (made: its Hide hides theirs)
 function boundCards(list, all) {
-  if (!list.some(usageBoundTo)) return list;
+  if (!list.some(usageBoundTo)) return remoteGroups(list);
   const by = new Map();
   for (const q of list) {
     const to = usageBoundTo(q);
@@ -1673,7 +1673,40 @@ function boundCards(list, all) {
     }
     out.push(host);
   }
-  return out;
+  return remoteGroups(out);
+}
+// remoteGroups: a Remote magpie's cards of several providers on one card
+// of its own, named for that computer, each provider in a box there as a
+// bound one is (huige545 on X: they stood among this computer's). Where
+// its first card was, so the order the user dragged holds (byUsageOrder
+// ranks them by the computer's id once the card is dragged). The remote's
+// own card, saying why nothing was read, never comes with others
+// (remoteCards). A card the user merged into another, or with others
+// merged into it, stays as they put it.
+function remoteGroups(list) {
+  const rid = (q) => q.from && q.provider.includes("/") && !q.bound && !usageBoundTo(q) && q.provider.split("/")[0];
+  if (!list.some(rid)) return list;
+  const out = [], by = new Map();
+  for (const q of list) {
+    const r = rid(q);
+    if (!r) { out.push(q); continue; }
+    if (!by.has(r)) by.set(r, out.push({ provider: r, name: q.from, icon: "magpie", windows: [], made: true, bare: true, remote: true, of: new Map() }) - 1);
+    const of = out[by.get(r)].of;
+    of.set(q.provider, [...(of.get(q.provider) || []), q]);
+  }
+  for (const i of by.values()) { out[i].bound = [...out[i].of.values()]; delete out[i].of; }
+  // a computer with one provider's cards: its card, named for both already
+  // ("Codex · Office"), the one it would hold
+  return out.flatMap((q) => q.remote && q.bound.length < 2 ? q.bound[0] : [q]);
+}
+// fromName: a remote's card named on its computer's card, less that
+// computer's name, which the card's head says ("Codex · magpie1" of
+// "Codex · magpie1 · magpie2" on magpie2's); any other, quotaName's
+function fromName(q) {
+  if (!q.from) return quotaName(q);
+  if (isKeyCard(q)) return t("Gateway keys");
+  const end = " · " + q.from;
+  return q.name.endsWith(end) ? q.name.slice(0, -end.length) : q.name;
 }
 // drawBound: under the card's own (renderQuotas' part), each bound
 // provider in a box named in its head, drawn as its own card would be,
@@ -1685,12 +1718,13 @@ function drawBound(card, first, part) {
     const box = card.appendChild(el("div", "subscription-acct subscription-bound"));
     box.dataset.bound = q.provider;
     const head = el("div", "subscription-account");
-    head.append(icon(q.icon), el("b", "", quotaName(q)));
+    head.append(icon(q.icon), el("b", "", first.remote ? fromName(q) : quotaName(q)));
     if (!q.user && (q.plan || q.until)) head.append(planSpan(q));
     box.append(head);
     for (const s of subs) part(s, subs, box, !!card.dataset.folded || !usageAcctOpen(s, subs));
   }
-  if (!usage) return;
+  // a remote's card: its accounts' figures alone
+  if (!usage || first.remote) return;
   card.querySelector(".quota-spend")?.remove();
   const row = spendRow({ provider: first.provider, spend: usage.providers?.find((g) => g.id === first.provider) || { calls: 0 } });
   row.title = t("Calls through magpie in this period");
@@ -1816,7 +1850,8 @@ function quotaCardMenu(target, card, subs, from) {
     const anchor = from || box.firstElementChild, again = agentMenu?.anchor === anchor;
     closeAgentMenu();
     if (!again) openRowMenu(anchor, [
-      { name: "Show on its own", icon: MOVE_UP, run: () => bindQuotaCard(box.dataset.bound, "") },
+      // a remote's card holds its own (remoteGroups), never another's
+      ...(subs[0].remote ? [] : [{ name: "Show on its own", icon: MOVE_UP, run: () => bindQuotaCard(box.dataset.bound, "") }]),
       { name: "Hide from Overview", icon: EYE_OFF, run: () => hideQuotaCards(bound.flatMap(cardHideKeys), true) },
     ]);
     return;
@@ -1845,7 +1880,7 @@ function quotaCardMenu(target, card, subs, from) {
     ...rows,
     // a card shown inside another's, or the ones shown inside this one
     // their way back (boundCards)
-    ...(subs[0].bound || []).map((g, i) => ({ name: t("Show {name} on its own", { name: quotaName(g[0]) }), literal: true, icon: MOVE_UP, sep: !i, run: () => bindQuotaCard(g[0].provider, "") })),
+    ...(subs[0].remote ? [] : subs[0].bound || []).map((g, i) => ({ name: t("Show {name} on its own", { name: quotaName(g[0]) }), literal: true, icon: MOVE_UP, sep: !i, run: () => bindQuotaCard(g[0].provider, "") })),
     ...(subs[0].bound || subs[0].spend || who || peeked.length ? [] : [{ name: "Merge into…", icon: MERGE_INTO, sep: true, run: () => pickBound(anchor, subs[0]) }]),
     // the ones hidden already, from the menu that hid them
     ...(others ? [{ name: t("Show {n} Hidden", { n: others }), literal: true, icon: EYE, sep: true, run: (e) => openHidden(e, "quotaHid", () => { quotaHidOpen = true; renderQuotaHid(); }) }] : []),
@@ -6190,10 +6225,33 @@ function panelPageCut(list, peek = () => false, hidden = new Set()) {
   const gone = (p) => list.some((q) => q.provider === p) && list.every((q) => q.provider !== p || cardHideKeys(q).every((k) => hid.has(k)));
   const kept = list.filter((q) => !hid.has(cardHideKey(q)) || peek(q));
   // a row hidden first: a balance it repeated is the card's to tell then
-  const cards = byUsageOrder(keyCards(kept.map(withoutHiddenRows)));
+  const cards = byUsageOrder(keyCards(kept.map(withoutHiddenRows))).sort(remoteLast);
   const peeked = (p) => list.some((q) => q.provider === p && peek(q));
   const away = new Set(list.map((q) => q.provider).filter((p) => (hidden.has(p) || gone(p)) && !peeked(p)));
   return { gone, away, cards };
+}
+
+// remoteLast: the Allowances tab's order: this computer's cards, then
+// those of a Remote magpie that couldn't be read (its own card, why), then
+// each read one's, under its name (panelFrom)
+const fromRank = (q) => !q.from ? 0 : q.provider.includes("/") ? 2 : 1;
+const remoteLast = (a, b) => fromRank(a) - fromRank(b);
+// panelFrom: where the Allowances tab puts a card's group or balance: a
+// Remote magpie's in a section of that computer's, under its name
+// (huige545 on X), its groups named as on its Usage card (fromName); the
+// remote's own card, saying why nothing was read, is named for it already
+function panelFrom(box, q) {
+  const r = q.from && q.provider.includes("/") && q.provider.split("/")[0];
+  if (!r) return box;
+  let sec = [...box.children].find((c) => c.dataset.from === r);
+  if (!sec) {
+    sec = box.appendChild(el("div", "pq-remote"));
+    sec.dataset.from = r;
+    const head = el("div", "pq-gh pq-rh");
+    head.append(icon("magpie"), el("span", "pq-gn", q.from));
+    sec.append(head);
+  }
+  return sec;
 }
 
 // usageCardsHidden with a vendor's every card shown again, for the panel's
