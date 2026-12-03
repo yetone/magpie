@@ -2070,10 +2070,15 @@ service that is never restarted kept one for days: on a 31 GiB host a
 killer took the machine's other work with it.
 
 Each time a run's reply ends, `oversized` (`claude_rss.go`) reads the
-resident memory of its process tree (`proc.Tree.RSS`: `/proc/<pid>/status`
-VmRSS on Linux, `ps -o rss=` on macOS, the working sets of every process in
-its job on Windows, where an npm install's `claude.cmd` is a cmd.exe with
-the node under it) and logs it with the pid. The budget is an eighth of the
+resident memory of its process tree and logs it with the pid
+(`proc.Tree.RSS`: the command and every process under it, from
+`/proc/<pid>/stat` on Linux and one `ps -A -o pid=,ppid=,rss=` on macOS;
+the working sets of every process in its job on Windows, where an npm
+install's `claude.cmd` is a cmd.exe with the node under it). The whole
+tree counts because an interactive run's command is `magpie
+claude-tui-helper`, with the claude that holds the memory under it: read
+alone, the helper's few MiB kept a bloated claude idle turn after turn.
+The runs list (`magpie claude-code`) shows the same figure. The budget is an eighth of the
 memory magpie may use (`memLimit` on Linux, `proc.MemTotal` elsewhere), at
 least 1 GiB, 4 GiB where neither is known. It is read once per process.
 

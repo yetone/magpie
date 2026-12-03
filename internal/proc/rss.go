@@ -2,9 +2,11 @@ package proc
 
 import "os/exec"
 
-// RSS is the memory the tree holds resident, in bytes: its command's on
-// Unix, every process of its job on Windows, where an npm install's
-// claude.cmd is a cmd.exe with the node under it. False when it can't be
+// RSS is the memory the tree holds resident, in bytes: its command's and
+// every process's under it on Unix, every process of its job on Windows,
+// where an npm install's claude.cmd is a cmd.exe with the node under it.
+// An interactive Claude Code run's command is `magpie claude-tui-helper`,
+// with the claude that holds the memory under it. False when it can't be
 // read, or the command was waited for: its pid may be another process's
 // by then.
 func (t *Tree) RSS() (int64, bool) {

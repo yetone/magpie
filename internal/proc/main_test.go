@@ -5,7 +5,10 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/testenv"
 )
@@ -20,7 +23,20 @@ import (
 //
 // With MAGPIE_PROC_LISTEN set to an address, it listens there first, says
 // "listening" and then runs the same way (holder_test.go).
+//
+// With MAGPIE_PROC_HOLD set to a number of MiB, it holds that much
+// resident until it is killed (rss_unix_test.go).
 func TestMain(m *testing.M) {
+	if mib, err := strconv.Atoi(os.Getenv("MAGPIE_PROC_HOLD")); err == nil && mib > 0 {
+		b := make([]byte, mib<<20)
+		for i := 0; i < len(b); i += 4096 {
+			b[i] = 1
+		}
+		fmt.Println("holding")
+		time.Sleep(time.Hour)
+		runtime.KeepAlive(b)
+		os.Exit(0)
+	}
 	if addr := os.Getenv("MAGPIE_PROC_LISTEN"); addr != "" {
 		ln, err := net.Listen("tcp", addr)
 		if err != nil {
