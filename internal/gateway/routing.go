@@ -546,6 +546,11 @@ const (
 	// failOffline: this computer had no network (offline.go) — nothing
 	// reached the vendor, so the next one is asked, and nobody rests
 	failOffline = "offline"
+	// failUnreached: a subscription account's request got no reply, its
+	// connection to the vendor's host broken or never made (unreached.go)
+	// — the way there failed, not the account, so nobody rests; the same
+	// one is asked again once, then those that go another way
+	failUnreached = "unreached"
 	// failOverflow: the conversation is too long for the member's model
 	// (#700) — another member, with room for it, is asked, and nobody rests
 	failOverflow = "overflow"
@@ -779,7 +784,13 @@ func failureOf(c candidate, status int, body []byte) string {
 	if grokBalanceOut(c.p, status, body) {
 		return failQuota
 	}
-	return failure(status, body)
+	f := failure(status, body)
+	if f == failOther && unreached(c, status, body) {
+		// no reply from the account's host: the way there, not the
+		// account (unreached.go)
+		return failUnreached
+	}
+	return f
 }
 
 // Grok Build's 402 for a plan's allowance spent says "Grok Build usage
@@ -1795,6 +1806,14 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// this computer had no network: the provider is as good as it
 		// was, and is asked again once the network is back (offline.go)
 		return Rest{Why: failOffline, Status: status, By: "off", Until: now}
+	}
+	if why == failUnreached {
+		// a subscription account's request got no reply from its
+		// vendor's host (unreached.go): every account of it goes the same
+		// way and would have failed the same. Rested, each one asked in
+		// turn sat out a minute and more for the network's doing (Conan
+		// on Discord: six ChatGPT Team accounts "502 · failed" on EOF)
+		return Rest{Why: failUnreached, Status: status, By: "off", Until: now}
 	}
 	if lanUnreached(c, status, body) {
 		// a Remote magpie on a network this computer isn't on now: it

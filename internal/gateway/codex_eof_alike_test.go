@@ -113,6 +113,6 @@ func TestCodexEOFOnTwoAccountsAskedAgain(t *testing.T) {
 		t.Fatalf("two accounts' EOF: status %d after posts %s, not asked again: %.300s", code, got, out)
 	}
 	if n := len(strings.Split(got, ",")); n != 3 {
-		t.Errorf("posts %s, want each account once and the last one again", got)
+		t.Errorf("posts %s, want two asks unanswered and a third (unreached.go)", got)
 	}
 }

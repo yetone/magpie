@@ -4148,6 +4148,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	creditsAsked := map[string]bool{}       // Codex accounts asked again onto their credits, once each (creditsAgain)
 	emptied := map[string]map[string]bool{} // a provider's model's accounts whose reply said nothing, this request (emptyAccounts)
 	regionAsked := map[string]int{}         // a provider's model refused for where the request came from, times this request (#5182)
+	unreachedAsked := map[string]int{}      // a way to a subscription's host that gave no reply, times this request (unreached.go)
 	// the subscription/model pairs an account refused as a model it doesn't
 	// serve, for the accounts whose own list lacks it to be asked next
 	// (unlistedNext); none for a request pinned to an account, a
@@ -6036,6 +6037,43 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				last = i == len(cands)-1
 				protected = true
 			}
+		}
+		if !hw.passing && !hw.refused && hw.failed() && unreached(c, hw.code(), hw.errBody()) {
+			// the account's request got no reply, its connection to the
+			// vendor's host broken or never made (unreached.go): the way
+			// there failed, not the account, and nobody rests
+			// (restAfterMarked). The same one is asked again after a
+			// moment, on a new connection, keeping the conversation where
+			// it was, as often as the last one left is (lastRetries);
+			// failing so each time, the subscription's other accounts that
+			// go the same way aren't asked it (Conan on Discord: one conversation went
+			// across six ChatGPT accounts on EOF, each rested in turn).
+			// Another member that goes another way still is; none left,
+			// the agent is told
+			route := wayOf(c)
+			unreachedAsked[route]++
+			if unreachedAsked[route] <= lastRetries && hw.mayAskAgain() {
+				if other == nil {
+					other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
+				}
+				// and not asked once more as the conversation's own
+				// (keptAgain)
+				keptAsked = true
+				try.Fail = failUnreached
+				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+				skipped = append(skipped, c.label()+": "+call.Error)
+				select {
+				case <-time.After(retryPause):
+				case <-r.Context().Done():
+				}
+				i--
+				continue
+			}
+			cands = append(cands[:i+1:i+1], offRoute(cands[i+1:], route)...)
+			busyNow = offRouteBusy(busyNow, route)
+			small, smallW = offRouteWeighed(small, smallW, route)
+			last = i == len(cands)-1
+			protected = true
 		}
 		if !hw.passing && !hw.refused && hw.failed() && riskRefused(c, hw.code(), hw.header, hw.errBody()) {
 			// the vendor's risk control restricted the account (WorkBuddy's
