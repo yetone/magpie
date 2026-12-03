@@ -106,7 +106,15 @@ func sessionReadsTo(w io.Writer, args []string) error {
 		}
 		agents[a] = on
 	}
-	if err := sessions.SetReads(all, agents); err != nil {
+	var err error
+	if all != nil {
+		// every agent, those turned on or off before whose folder is
+		// gone now too (#8794)
+		err = sessions.SetEveryRead(*all, agents)
+	} else {
+		err = sessions.SetReads(nil, agents)
+	}
+	if err != nil {
 		return err
 	}
 	return sessionReadsTo(w, nil)

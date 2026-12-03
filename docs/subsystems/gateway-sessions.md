@@ -596,7 +596,11 @@ Settings › Privacy, *Agents' session history* (`renderSessionReads` in
 the sessions plugin's `settings.js`), has *Agents found later* (`all`, sent with each listed agent
 at the value its row shows) and a row per agent.
 `magpie sessions read [on|off all|<agent>…]` shows and changes the same
-choice from the CLI (`sessionReadsTo`); while it is not asked,
+choice from the CLI (`sessionReadsTo`). Its `on|off all` is every
+agent (`sessions.SetEveryRead`): `all`, each agent found, and each one a
+choice was saved for, its folder there or not, since an agent's own
+entry is asked before `all` (#8794,
+`TestSessionsReadAllIncludesAbsentSavedAgents`). While it is not asked,
 `magpie sessions` says so on stderr and the TUI's empty Sessions page
 says how (`sessNothing`). With no provider set up, Claude Code's and Codex's sessions, and each
 call's tokens and duration, need only this consent: the session files are
