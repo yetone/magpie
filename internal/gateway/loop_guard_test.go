@@ -165,6 +165,40 @@ func TestLoopGuardFindsARunOnLoop(t *testing.T) {
 	}
 }
 
+// A run-on loop whose round is longer than 64 bytes and has more than
+// runOnDistinct words, with no line or sentence's end in it, is found too
+// (asked by Archivemylife on X, of a Codex reply repeating for over half
+// an hour). A unit is cut every unitMost bytes, at a different place in the
+// round each time, so no two units read alike to the window's checks, and
+// a round this long has too many words, or too few for its length in
+// Chinese, to be read as a few words over and over.
+func TestLoopGuardFindsALongRunOnLoop(t *testing.T) {
+	for name, loop := range map[string]string{
+		"english": "and then I will check the config file again before I edit the loader so that ",
+		"chinese": "我需要再仔细检查一下这个配置文件的内容，然后再修改它，",
+		"long":    strings.Repeat("the next step reads the settings, writes the cache and asks the server for its list, ", 11),
+	} {
+		if len(loop) <= 64 {
+			t.Fatalf("%s: a round of %d bytes, which the short check finds", name, len(loop))
+		}
+		for _, field := range []string{"reasoning_content", "content"} {
+			g := &loopGuard{}
+			trip, ok := feedAll(t, g, field, reasoningBefore+" "+strings.Repeat(loop, 200000/len(loop)))
+			if !ok || !trip.runOn || trip.reasoning != (field == "reasoning_content") {
+				t.Errorf("%s (%d bytes a round) as %s: trip %+v %v", name, len(loop), field, trip, ok)
+				continue
+			}
+			if trip.window > 3*unitMost {
+				t.Errorf("%s: found only after %d characters", name, trip.window)
+			}
+			msg := trip.message(langEN)
+			if !strings.Contains(msg, "without a break") || len(msg) > 600 {
+				t.Errorf("%s: message %q", name, msg)
+			}
+		}
+	}
+}
+
 // Every protocol's reasoning and text are read: Anthropic's thinking and
 // text deltas, Responses' reasoning and output text, Chat's
 // reasoning_content and reasoning, Gemini's thought parts.

@@ -398,15 +398,19 @@ func (c *unitCycle) period() (int, int) {
 const runOnUnits = 2
 
 // runOnWords says whether s, written with no break, is the same few words
-// over and over ("mcp mcp mcp …", #1489, or "mcpmcpmcp…"), and which. A
-// long line of prose, code, JSON, base64 or a table row has many different
-// words (its names, numbers and cells) or none.
+// over and over ("mcp mcp mcp …", #1489, or "mcpmcpmcp…"), or one round
+// of a longer piece repeated exactly, and which. A long line of prose,
+// code, JSON, base64 or a table row has many different words (its names,
+// numbers and cells) or none, and doesn't repeat itself byte for byte.
 func runOnWords(s string) ([]string, bool) {
 	if !hasWord(s) {
 		return nil, false
 	}
-	// one piece repeated, a word or a few with no space between
-	for p := 1; p <= 64 && 4*p <= len(s); p++ {
+	// one piece repeated, at least four rounds of it: a word or a few with
+	// no space between, or a clause or a paragraph of any length up to a
+	// quarter of the unit (a round of more than runOnDistinct words, or of
+	// Chinese, too long for the count of its words below)
+	for p := 1; 4*p <= len(s); p++ {
 		i := p
 		for i < len(s) && s[i] == s[i-p] {
 			i++
@@ -415,6 +419,14 @@ func runOnWords(s string) ([]string, bool) {
 			start := 0
 			for start < p && !utf8.RuneStart(s[start]) {
 				start++
+			}
+			if p > 64 {
+				// a long round: the start of one, which the error quotes
+				round := []rune(strings.TrimSpace(s[start : start+p]))
+				if len(round) > 40 {
+					return []string{string(round[:40]) + "…"}, true
+				}
+				return []string{string(round)}, true
 			}
 			// a few rounds of it, which a word cut anywhere is whole in
 			end := min(start+3*p, len(s))
