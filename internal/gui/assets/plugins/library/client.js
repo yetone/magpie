@@ -1913,13 +1913,17 @@ magpie.plugin("library", (ctx) => {
     return bar;
   }
   // the model conversations are read and memory tidied with: the
-  // automatic one or one picked, shared by both rows
+  // automatic one or one picked, shared by both rows. One picked
+  // translates Discover's descriptions too (translateModel, TonyRL on
+  // Discord), which its tooltip says
   function memModelPick(d) {
     const modelName = (id) => { const m = d.models.find((x) => x.id === id); return m ? (m.name || m.id) : id; };
     const auto = d.auto ? t("Automatic") + " · " + modelName(d.auto) : t("Automatic");
-    return modelButton("lib-menu lib-distmodel", { value: d.model || "", models: d.models, name: d.model ? modelName(d.model) : auto,
+    const b = modelButton("lib-menu lib-distmodel", { value: d.model || "", models: d.models, name: d.model ? modelName(d.model) : auto,
       extras: [{ value: "", label: t("Automatic"), note: d.auto ? modelName(d.auto) : t("No models"), icon: d.models.find((x) => x.id === d.auto)?.icon || "generic" }],
       onPick: (v) => distChange("memory/distill", { on: d.on, model: v }) });
+    if (d.model) b.title = t("Also translates Discover's descriptions");
+    return b;
   }
   // the reasoning level the model reads and tidies at, when its levels
   // are known: Default sends none (RealZeroP27 on X)

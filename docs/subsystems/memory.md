@@ -349,7 +349,9 @@ further (`State.Since`), unless a range is picked.
   (`distillComplete`; `completeThrough` for plain serve's own), as `x-api-key: magpie-memory`, so it is routed,
   masked and counted in Usage under the agent `memory`
   (`TestDistillCompleteThroughGateway`). With no model picked it uses
-  `gateway.AutoVision()`. A reasoning level picked (`State.Effort`,
+  `gateway.AutoVision()`. A model picked also translates the Library's
+  Discover descriptions while reading or the tidy is on
+  (`translateModel`, [library.md](library.md)). A reasoning level picked (`State.Effort`,
   `SetEffort`) is fitted to the model's levels and sent as thinking with
   room for it (`gateway.WithSideEffort`, as Vision and Searcher do);
   Max, which a budget can't tell from xhigh, is named in
