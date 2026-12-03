@@ -76,6 +76,7 @@ window.themeTitle = (m) => T("Theme: " + m, "主题：" + { system: "跟随系�
   --btn: #111112;
   --btn-ink: #fafafa;
   --code: #f4f4f5;
+  --glint: #000;
   --shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 40px -12px rgba(0,0,0,.18);
 }
 :root[data-theme="dark"] {
@@ -89,6 +90,7 @@ window.themeTitle = (m) => T("Theme: " + m, "主题：" + { system: "跟随系�
     --btn: #f2f2f3;
     --btn-ink: #0b0b0c;
     --code: #151517;
+    --glint: #fff;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 20px 60px -20px rgba(0,0,0,.8);
 }
 @media (prefers-color-scheme: dark) {
@@ -103,6 +105,7 @@ window.themeTitle = (m) => T("Theme: " + m, "主题：" + { system: "跟随系�
     --btn: #f2f2f3;
     --btn-ink: #0b0b0c;
     --code: #151517;
+    --glint: #fff;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 20px 60px -20px rgba(0,0,0,.8);
   }
 }
@@ -170,6 +173,19 @@ nav.open .menu .i-close { display: block; }
 .final h2 span { display: inline-block; }
 :lang(ja) .final h2 { word-break: keep-all; }
 .hero p.lede { font-size: 19px; color: var(--ink2); margin: 0 0 32px; max-width: 30em; }
+/* A slow, quiet sheen across "Token Max": a narrow glint (white on dark,
+   black on light) crosses the words, once every few seconds. Monochrome, no glow. */
+.lede .max { white-space: nowrap; }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .lede .max {
+    color: transparent;
+    background: linear-gradient(105deg, var(--ink2) 38%, var(--glint) 50%, var(--ink2) 62%) 100% 0 / 300% 100% no-repeat;
+    -webkit-background-clip: text; background-clip: text;
+    animation: max-sheen 7s cubic-bezier(.77, 0, .175, 1) 1.2s infinite;
+  }
+  @keyframes max-sheen { 0% { background-position: 100% 0; } 36%, 100% { background-position: 0 0; } }
+}
+@media (prefers-reduced-motion: reduce) { .lede .max { animation: none; } }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .meta { margin-top: 14px; font-size: 13px; color: var(--ink3); }
 .meta a { color: var(--ink2); }
@@ -459,7 +475,7 @@ footer a:hover { color: var(--ink); }
   <header class="hero">
     <div>
       <h1 data-i18n="hero.h1">All your plans, one pool. <span>Any agent.</span></h1>
-      <p class="lede" data-i18n="hero.lede">Add every plan you pay for to magpie, and any agent can use them all.<br>When one runs out, the next takes over. True Token Max.</p>
+      <p class="lede" data-i18n="hero.lede">Add every plan you pay for to magpie, and any agent can use them all.<br>When one runs out, the next takes over. True <span class="max">Token Max</span>.</p>
       <div class="chips">
         <span class="chip"><img src="/icons/claudecode-color.svg" alt=""><b>Claude Code</b><i>→</i><img class="bird" src="/icons/openai.svg" alt="">ChatGPT Pro</span>
         <span class="chip"><img src="/icons/codex-color.svg" alt=""><b>Codex</b><i>→</i><img src="/icons/claude-color.svg" alt="">Claude Max</span>
