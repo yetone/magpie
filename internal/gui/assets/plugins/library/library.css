@@ -441,6 +441,9 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-row > .lib-agents .lib-ag.all { width: auto; padding: 0 7px; margin-right: 6px; justify-content: center; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
 .lib-row > .lib-agents .lib-ag.all.on { color: var(--fg); }
 .lib-row > .lib-agents .lib-ag.all + .lib-ag { margin-left: 0; }
+/* +n: the agents not chosen on the Agents page, after the hand, not in it */
+.lib-agents > .lib-ag.more { justify-content: center; padding: 0 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.lib-row > .lib-agents .lib-ag.more { width: auto; min-width: 24px; padding: 0 5px; margin-left: 3px; justify-content: center; }
 @media not all and (max-width: 560px) {
   .lib-list > .lib-server > .lib-agents {
     --lib-stack: clamp(-19px, var(--lib-mcp-gap, -7px), -7px);
