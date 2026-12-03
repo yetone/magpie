@@ -7619,6 +7619,8 @@ function markNewPartners() {
     if (title) b.title = title;
     else b.removeAttribute("title");
   }
+  // and Plugins' for a plugin partner (plugindot.js)
+  window.pluginPartnerDot?.();
 }
 
 // partners new when the sheet showed them, each dotted until opened, this
@@ -24131,6 +24133,7 @@ function navSubs() {
         s.title = t("Newer versions of your plugins are out: update them under Installed");
         s.append(up);
       } else if (n) s.append(el("em", "", n));
+      window.navSubNew?.(b, s);
       // the selection goes as the finger comes down, as iOS's does
       s.onpointerdown = (e) => { if (e.button === 0) navSubGlide(box, s); };
       s.onpointercancel = () => navSubGlide(box, box.querySelector(".nav-s.cur"));
@@ -24502,26 +24505,10 @@ window.addEventListener("focus", () => loadBack());
 setInterval(renderUpdateBadge, 15 * 60 * 1000); // a window left open still hears of a new version
 // a browser's page on screen hears of it within a minute (servedAnew)
 if (web) setInterval(() => { if (!document.hidden) renderUpdateBadge(); }, 60e3);
-// renderPluginDot puts a dot on Plugins while a plugin's update waits for
-// the reader (someone else's plugin, or one pinned; the community's update
-// by themselves)
-async function renderPluginDot() {
-  const b = mode === "window" && document.querySelector('#nav button[data-view="plugins"]');
-  if (!b) return;
-  const u = await api("plugins/updates").catch(() => null);
-  const n = u?.waiting?.length || 0;
-  b.classList.toggle("has-dot", n > 0);
-  // the dot says itself where the reader acts on it: Installed, under
-  // Plugins in the sidebar, reads "1 update" in its count's place
-  if (pluginUpdates !== n) { pluginUpdates = n; navSubs(); }
-  if (n) b.title = t(n === 1 ? "An update for {name} is out" : "Updates for {n} plugins are out", { n, name: u.waiting[0].package });
-  else b.removeAttribute("title");
-}
+// the dot on Plugins, for an update or a new plugin partner (plugindot.js,
+// out of the core); navSubs reads pluginUpdates
 var pluginUpdates = 0;
-window.renderPluginDot = renderPluginDot;
-renderPluginDot();
-window.addEventListener("focus", renderPluginDot);
-setInterval(renderPluginDot, 15 * 60 * 1000);
+import("./plugindot.js").catch(() => {});
 // ---------- hiding accounts, for a screenshot to share ----------
 // While on, each account on the page (an address, or a name: a nickname,
 // a phone, a plugin's id, #568) in a row, sentence or tooltip is swapped for

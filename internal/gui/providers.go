@@ -867,6 +867,25 @@ type pluginPartnerJSON struct {
 	Langs    []string          `json:"langs,omitempty"`
 	Website  string            `json:"website,omitempty"`
 	SiteHost string            `json:"siteHost,omitempty"`
+	// New is a partner Discover hasn't shown the user yet, whose plugin
+	// they don't have: Plugins in the sidebar says so (provider.PartnerNoticed)
+	New bool `json:"new,omitempty"`
+}
+
+// pluginPartners are the Plugins page's partners listed now, each new
+// until Discover has shown it, unless its plugin is installed already.
+func pluginPartners() []pluginPartnerJSON {
+	pps := provider.PluginPartners()
+	if len(pps) == 0 {
+		return nil
+	}
+	installed := plugin.Load().Plugins
+	out := make([]pluginPartnerJSON, 0, len(pps))
+	for _, pa := range pps {
+		have := slices.ContainsFunc(installed, func(e plugin.Entry) bool { return plugin.PackageName(e.Spec) == pa.Plugin })
+		out = append(out, pluginPartnerJSON{ID: pa.ID, Name: pa.Name, Plugin: pa.Plugin, Icon: pa.Icon, Notes: pa.Notes, Langs: pa.Langs, Website: pa.Website, SiteHost: pa.SiteHost, New: !have && !provider.PartnerNoticed(pa.ID)})
+	}
+	return out
 }
 
 type gatewayJSON struct {
@@ -1868,9 +1887,7 @@ func providersState() providersJSON {
 		vendor, keyRegions := presetAccessKey(pr)
 		s.Presets = append(s.Presets, presetJSON{PresetDef: pr, Added: have[pr.ID], ZhipuTeam: team, AccessKey: vendor != "", AccessKeyVendor: vendor, AccessKeyRegions: keyRegions, Vertex: pr.ID == provider.VertexPreset, OwnClient: presetOwnClient(pr)})
 	}
-	for _, pa := range provider.PluginPartners() {
-		s.PluginPartners = append(s.PluginPartners, pluginPartnerJSON{ID: pa.ID, Name: pa.Name, Plugin: pa.Plugin, Icon: pa.Icon, Notes: pa.Notes, Langs: pa.Langs, Website: pa.Website, SiteHost: pa.SiteHost})
-	}
+	s.PluginPartners = pluginPartners()
 	cat, models := provider.CatalogGroups()
 	s.Gateway = gatewayJSON{URL: gateway.URL(), OnNetwork: gateway.OnNetwork(), Models: models, Calls: []gateway.Call{}, Groups: []gwGroupJSON{}}
 	s.Gateway.LAN = settings.Shared().LAN || s.Gateway.OnNetwork

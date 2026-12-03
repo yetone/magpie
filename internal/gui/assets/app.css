@@ -594,6 +594,8 @@ body.side-nav #nav button.has-dot.can-fold::after { right: 28px; }
 .nav-sub > button > em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* an update waiting, in the sidebar's dot colour, as the words the dot means */
 .nav-sub > button > em.up { color: var(--accent); font-weight: calc(500 + var(--ui-shift, 0)); }
+/* a new plugin partner: Discover has the still dot Plugins has */
+.nav-sub > button > i.nav-new { flex: none; margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 /* the selection (.nav-hl) is the only shape in the list: a row hovered or
    pressed has no ground of its own, which would show where the finger is
    before the selection slides there */
@@ -4271,6 +4273,8 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 /* a choice's ring is drawn inside it: the strip's 2px is less than a ring
    outside, and a strip that scrolls sideways clips at its edges */
 .segs .opt:focus-visible { outline-offset: calc(-1 * var(--ring-w)); }
+/* and the page's own Discover tab, where there is no sidebar (plugindot.js) */
+#view-plugins.partner-new .lib-tabs > .opt[data-seg="discover"]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 /* how often magpie checks for updates, while it doesn't by itself */
 .update-every-row.off .segs, .update-restart-row.off .segs, .search-all-row.off .segs { opacity: .55; }
 /* Command line: each shell's `magpie`, a dot for whether it runs this app */

@@ -43,7 +43,13 @@ function server(lang, opts) {
     const req = route.request();
     const url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/api/partner") { opts.counted.push(req.postDataJSON()); return route.fulfill({ status: 204, body: "" }); }
+    if (url.pathname === "/api/partner") {
+      const c = req.postDataJSON();
+      opts.counted.push(c);
+      // shown, they are new no more (provider.NoticePartners)
+      if (c.what === "shown") opts.partners = opts.partners.map((p) => (c.ids.includes(p.id) ? { ...p, new: false } : p));
+      return route.fulfill({ status: 204, body: "" });
+    }
     if (url.pathname === "/api/page") { opts.pages.push(req.postDataJSON()); return route.fulfill({ status: 204, body: "" }); }
     if (url.pathname === "/api/open") { opts.opened.push(req.postDataJSON()?.url); return json({}); }
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:false};` });
@@ -200,6 +206,86 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(shown()[1], shown()[0]);
         assert.deepEqual(errors, []);
         await page.context().close();
+      });
+    }
+  });
+
+  // a partner Discover hasn't shown, whose plugin isn't installed, dots
+  // Plugins in the sidebar and Discover under it (yetone: 插件有新的赞助商上线
+  // 的时候…在侧边栏有一个小点), the still dot an update has, until Discover
+  // shows it; read again, the list says it was shown. 1280 has the
+  // sidebar, 900 the page's own tabs.
+  test(engine + ": a new partner dots Plugins and Discover", async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of Object.keys(L)) for (const width of [1280, 900]) {
+      await t.test(lang + " " + width, async () => {
+        const w = L[lang];
+        const fresh = pluginPartners.map((p) => ({ ...p, new: p.id !== "have" }));
+        const opts = { partners: fresh, counted: [], opened: [], added: [], pages: [] };
+        const ctx = await browser.newContext({ viewport: { width, height: 820 } });
+        // Plugins opens on Installed, as left last time
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.pluginTab", "installed"); } catch {} });
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(8000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", server(lang, opts));
+        await page.goto("http://magpie.test/?view=agents");
+        const nav = page.locator('#nav button[data-view="plugins"]');
+        const dotted = () => nav.evaluate((b) => b.classList.contains("has-dot"));
+        await page.waitForFunction(() => document.querySelector('#nav button[data-view="plugins"]')?.classList.contains("has-dot"));
+        const names = w.rows.filter((n) => n !== "Have It").join(", ");
+        const title = await page.evaluate((names) => t("New in Partners: {names}", { names }), names);
+        assert.equal(await nav.getAttribute("title"), title);
+        const side = await page.evaluate(() => document.body.classList.contains("side-nav"));
+        assert.equal(side, width === 1280);
+        const dot = await nav.evaluate((b) => { const s = getComputedStyle(b, "::after"); return { w: s.width, pos: s.position, anim: s.animationName }; });
+        assert.deepEqual(dot, { w: side ? "6px" : "5px", pos: "absolute", anim: "none" });
+
+        // opened on Installed: still new, and Discover says so
+        await nav.click();
+        await page.locator('#view-plugins .lib-tabs > [data-sub="installed"].on').waitFor({ state: "attached" });
+        assert.equal(await dotted(), true);
+        assert.equal(opts.counted.filter((c) => c.what === "shown").length, 0);
+        const discover = await page.evaluate(() => t("Discover"));
+        let to;
+        if (side) {
+          const sub = page.locator(".nav-sub .nav-s", { hasText: discover });
+          await sub.locator("i.nav-new").waitFor();
+          assert.equal(await sub.getAttribute("title"), title);
+          const d = await sub.locator("i.nav-new").evaluate((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(), b = e.parentElement.getBoundingClientRect(); return { w: s.width, anim: s.animationName, inside: r.right <= b.right && r.left >= b.left }; });
+          assert.deepEqual(d, { w: "6px", anim: "none", inside: true });
+          assert.equal(await page.locator(".nav-sub i.nav-new").count(), 1, "only Discover");
+          to = sub;
+        } else {
+          to = page.locator('#view-plugins .lib-tabs > [data-seg="discover"]');
+          const d = await to.evaluate((b) => { const s = getComputedStyle(b, "::after"); return { c: s.content, w: s.width, pos: s.position }; });
+          assert.deepEqual(d, { c: '""', w: "5px", pos: "absolute" });
+        }
+
+        // Discover shows them: the dots go
+        await to.click();
+        await page.locator("#view-plugins .pm-partners").waitFor();
+        await page.waitForFunction(() => !document.querySelector('#nav button[data-view="plugins"]').classList.contains("has-dot"));
+        assert.equal(await nav.getAttribute("title"), null);
+        assert.equal(await page.locator(".nav-sub i.nav-new").count(), 0);
+        assert.equal(await page.locator("#view-plugins.partner-new").count(), 0);
+        assert.equal(await page.locator('#view-plugins .lib-tabs > [data-seg="discover"]').evaluate((b) => getComputedStyle(b, "::after").content), "none");
+        assert.deepEqual(opts.counted.filter((c) => c.what === "shown").map((c) => c.ids), [pluginPartners.filter((p) => w.rows.includes(p.name)).map((p) => p.id)]);
+
+        // read again, the list says they were shown: no dot comes back
+        const read = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/providers");
+        await page.goto("http://magpie.test/?view=agents");
+        await read;
+        await nav.waitFor();
+        await page.waitForFunction(() => typeof window.pluginPartnerDot === "function");
+        await page.waitForTimeout(300);
+        assert.equal(await dotted(), false);
+        assert.equal(await page.locator(".nav-sub i.nav-new, #view-plugins.partner-new").count(), 0);
+        assert.deepEqual(errors, []);
+        await ctx.close();
       });
     }
   });
