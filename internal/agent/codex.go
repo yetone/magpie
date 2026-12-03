@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -2368,6 +2369,15 @@ func codexIn(at place) *Agent {
 					return err
 				}
 			}
+			// in a distro, the base URL magpie wrote where the distro
+			// doesn't reach magpie now follows it (codexWSLStale)
+			if wired() {
+				if u := get("openai_base_url"); codexWSLStale(at, u) {
+					if err := edit.SetTOMLTop(path, edit.KV{Path: "openai_base_url", Value: at.codexURL()}); err != nil {
+						return err
+					}
+				}
+			}
 			// CC Switch's tables, left from before magpie took them over
 			if wired() && routed() {
 				if err := takeTables(); err != nil {
@@ -3085,6 +3095,34 @@ func codexKeptGateway(path string) string {
 		return table
 	}
 	return cmp.Or(kept(base, gateway.CodexPath), table, gateway.URL())
+}
+
+// codexWSLStale says u, the openai_base_url of Codex in a distro, is
+// magpie's gateway where the distro doesn't reach it now: its own
+// 127.0.0.1 under NAT, where that is the distro, not Windows, or an address
+// it reached Windows at before (a via let go, an older WSL network). Sync
+// keeps only an empty one up to date while magpie is Codex's provider, and
+// a move only one at the address moved from, so CyberCaius's (Discord)
+// kept http://127.0.0.1:3425/backend-api/codex in Debian-Trixie under NAT
+// beside a base_url on the via: a thread on Codex's built-in provider went
+// nowhere. One with a path of its own before magpie's is the user's proxy's.
+func codexWSLStale(at place, u string) bool {
+	if at.wsl == nil {
+		return false
+	}
+	base, ok := strings.CutSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), gateway.CodexPath)
+	if !ok || base == at.gw() {
+		return false
+	}
+	p, err := url.Parse(base)
+	if err != nil || p.Scheme != "http" || p.Path != "" || p.User != nil || p.RawQuery != "" || p.Fragment != "" {
+		return false
+	}
+	if h := p.Hostname(); h == "localhost" || net.ParseIP(h).IsLoopback() {
+		// the distro's own: Windows' only where WSL relays it
+		return offLoopback(at.gw()) && p.Port() == gateway.Port()
+	}
+	return wslHost(base)
 }
 
 // codexMoveGateway points Codex's config at to where it names magpie's

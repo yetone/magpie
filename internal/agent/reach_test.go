@@ -24,11 +24,21 @@ func fakeReach(t *testing.T, answers map[string]bool) *sync.Mutex {
 	// a probe an earlier test's Drift left out is waited for, not cut
 	// off: its answer is written into reach.m, so a nil map there panics
 	reachForget()
+	wslBackForget()
 	t.Cleanup(func() {
 		reachForget()
+		wslBackForget()
 		reachProbe, reachAge = was, age
 	})
 	return &mu
+}
+
+// wslBackForget drops when each distro last asked the WSL network's address
+// again from a via (wslViaBack), so the next probe asks it.
+func wslBackForget() {
+	wslBack.Lock()
+	wslBack.at = nil
+	wslBack.Unlock()
 }
 
 // reachForget drops every answer, so the next Drift asks again. A probe
