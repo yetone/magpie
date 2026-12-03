@@ -14196,6 +14196,9 @@ function quotaError(err, q) {
 // Antigravity's quota showed only this English line, or nothing, an hour
 // after the account's last chat (punk2sang on X)
 function agyReason(err) {
+  // from agy-cli 0.1.202 a refresh the user starts has agy renew it
+  // (plugins#1923); before, only the account's next chat did
+  if (/^agy's sign-in is due to be renewed\. Refresh/.test(err)) return t("Refresh to have agy renew its sign-in and read this allowance");
   if (/^agy's sign-in is due to be renewed/.test(err)) return t("agy renews this account's sign-in on its next chat, and reads its allowance after that");
   if (/^agy is still reading this account's quota/.test(err)) return t("agy is still reading this allowance — it shows on the next refresh");
   if (/^agy(?:'s own usage read didn't finish| didn't say its version) in/.test(err)) return t("agy took too long to read its usage — refresh to try again; if this stays, check agy's network or proxy");

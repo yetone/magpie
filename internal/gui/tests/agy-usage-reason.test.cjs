@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// agy-cli's reasons for no reading this time (its usage.mjs at 0.1.147:
+// agy-cli's reasons for no reading this time (its usage.mjs at 0.1.147 and 0.1.202:
 // agy's sign-in due to be renewed, agy still reading, its read too slow, no
 // agy, an agy too old) are said in the user's language on the account's
 // row, the Usage page's card and the tray's card, and beside the last
@@ -34,6 +34,9 @@ function server(lang) {
 const said = [
   ["agy's sign-in is due to be renewed, and agy renews it itself on this account's next chat; the quota is read after that. magpie doesn't run agy just for usage meanwhile: a renewal that fails there can open a Google sign-in in the browser.",
     "agy renews this account's sign-in on its next chat, and reads its allowance after that"],
+  // 0.1.202's (its version number aside): a refresh renews it (plugins#1923)
+  ["agy's sign-in is due to be renewed. Refresh this account's usage in magpie to have agy renew it and read the quota (`magpie quota refresh agy-cli` does too); a chat on this account renews it as well. magpie doesn't renew it in a read it makes by itself: a renewal that fails can open a Google sign-in in the browser.",
+    "Refresh to have agy renew its sign-in and read this allowance"],
   ["agy is still reading this account's quota (its own read takes longer here: a slow network or proxy, or agy's first start). It shows on the next refresh.",
     "agy is still reading this allowance — it shows on the next refresh"],
   ["agy's own usage read didn't finish in 45s. agy asks Google about twelve times, one after another, before it has the quota, which takes longer behind a slow network or proxy. It's asked again in a minute; if this stays, check agy's network or proxy.",

@@ -22,15 +22,25 @@ import (
 // account it was asked as printOnly for, "" for one asked otherwise.
 func agyAskedWorld(t *testing.T) (ctx context.Context, on, other string, reads func() []string) {
 	t.Helper()
+	ctx, on, other, reads, _ = agyAskedWorldWho(t)
+	return ctx, on, other, reads
+}
+
+// agyAskedWorldWho is agyAskedWorld that also tells, for each usage read,
+// the account it was asked for as one the user started (asked), "" for
+// one magpie made by itself.
+func agyAskedWorldWho(t *testing.T) (ctx context.Context, on, other string, reads, asked func() []string) {
+	t.Helper()
 	bun := testenv.Bun(t)
 	claudeHome(t)
 	t.Setenv("MAGPIE_BUN", bun)
 	t.Setenv("FAKE_ID", agyCLIID)
 	var mu sync.Mutex
-	var got []string
+	var got, gotAsked []string
 	vendor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		got = append(got, r.URL.Query().Get("printOnly"))
+		gotAsked = append(gotAsked, r.URL.Query().Get("asked"))
 		mu.Unlock()
 		resets := time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
 		fmt.Fprintf(w, `{"plan":"Antigravity Pro","windows":[{"name":"7 days","used":40,"resetsAt":%q,"span":604800,"pool":"Gemini"}]}`, resets)
@@ -80,10 +90,14 @@ func agyAskedWorld(t *testing.T) (ctx context.Context, on, other string, reads f
 		t.Fatalf("the account agy is on: %q (%s), want %s", l.User, why, on)
 	}
 	return c, on, other, func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]string(nil), got...)
-	}
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]string(nil), got...)
+		}, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]string(nil), gotAsked...)
+		}
 }
 
 func agyCLIPluginOrFail(t *testing.T) plugin.Provider {
@@ -309,5 +323,38 @@ func TestAgySwitchReadsPrintOnly(t *testing.T) {
 	}
 	if !strings.Contains(q.Error+q.ReadError, "older than "+agyPrintOnlyMin) {
 		t.Fatalf("Switch automatically's reading with an old agy-cli: %+v", q)
+	}
+}
+
+// A refresh the user starts tells agy-cli so (asked): an ended sign-in of
+// an account only watched for its quota (nothing chats through magpie to
+// renew it) is renewed by agy then, with the user there if Google asks
+// them to sign in. Switch automatically reads by itself, so it never tells
+// it, nor does any read without a refresh (plugins#1923).
+func TestAgyRefreshTellsItIsAsked(t *testing.T) {
+	ctx, on, other, reads, asked := agyAskedWorldWho(t)
+	card := PluginID(agyCLIID)
+
+	RefreshUsage(ctx, card, "")
+	if got := asked(); len(got) != 1 || got[0] != on {
+		t.Fatalf("a refresh of agy-cli's card read with asked %q, want once, for %s", got, on)
+	}
+	if qs := RefreshReport(ctx, card, "", time.Now()); len(qs) == 0 {
+		t.Fatal("magpie quota refresh agy-cli answered no card")
+	}
+	if got := asked(); len(got) != 2 || got[1] != on {
+		t.Fatalf("magpie quota refresh agy-cli read with asked %q, want a second read, asked, for %s", got, on)
+	}
+
+	// Switch automatically's reading is magpie's own: printOnly, not asked
+	someLoginUsage(agySwitchReading(ctx), agyCLIID, on, other)
+	got, as := reads(), asked()
+	if len(got) != 4 || len(as) != 4 {
+		t.Fatalf("Switch automatically read %q (asked %q), want two more reads", got, as)
+	}
+	for i := 2; i < 4; i++ {
+		if got[i] == "" || as[i] != "" {
+			t.Fatalf("Switch automatically's read %d: printOnly %q, asked %q; want printOnly and not asked", i, got[i], as[i])
+		}
 	}
 }

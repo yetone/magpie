@@ -203,7 +203,12 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 	defer cancel()
 	began := pluginSignInAt()
 	read := plugin.AccountUsage
-	if printOnly {
+	switch {
+	case asked:
+		// the user's refresh: agy-cli may let agy renew an ended sign-in,
+		// which Switch automatically's reading never does (plugins#1923)
+		read = plugin.AccountUsageAsked
+	case printOnly:
 		read = plugin.AccountUsagePrintOnly
 	}
 	u, err := read(ctx, pp.ID, key)

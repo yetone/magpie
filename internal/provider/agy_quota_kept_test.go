@@ -17,6 +17,9 @@ import (
 const (
 	agyDueForRenewal = "agy's sign-in is due to be renewed, and agy renews it itself on this account's next chat; the quota is read after that. " +
 		"magpie doesn't run agy just for usage meanwhile: a renewal that fails there can open a Google sign-in in the browser."
+	// 0.1.202's, its version number aside: a refresh the user starts renews it (plugins#1923)
+	agyDueForRenewalRefresh = "agy's sign-in is due to be renewed. Refresh this account's usage in magpie to have agy renew it and read the quota (`magpie quota refresh agy-cli` does too); a chat on this account renews it as well. " +
+		"magpie doesn't renew it in a read it makes by itself: a renewal that fails can open a Google sign-in in the browser."
 	agyStillReading = "agy is still reading this account's quota (its own read takes longer here: a slow network or proxy, or agy's first start). " +
 		"It shows on the next refresh."
 	agyReadTimeout    = "agy's own usage read didn't finish in 45s. agy asks Google about twelve times, one after another, before it has the quota, which takes longer behind a slow network or proxy. It's asked again in a minute; if this stays, check agy's network or proxy."
@@ -26,7 +29,7 @@ const (
 // Each of agy-cli's reasons for no reading this time passes: the last
 // reading is shown beside it. An account whose sign-in is gone doesn't.
 func TestAgyReasonsPass(t *testing.T) {
-	for _, s := range []string{agyDueForRenewal, agyStillReading, agyReadTimeout, agyVersionTimeout} {
+	for _, s := range []string{agyDueForRenewal, agyDueForRenewalRefresh, agyStillReading, agyReadTimeout, agyVersionTimeout} {
 		if !passing.MatchString(s) {
 			t.Errorf("%q doesn't pass", s)
 		}

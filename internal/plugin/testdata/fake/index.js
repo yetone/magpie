@@ -349,10 +349,12 @@ export const FakePlugin = async ({ client, magpie }) => ({
     usage: async (getAuth, _info, options) => {
       const a = await getAuth()
       // $FAKE_USAGE: the plan is what the vendor's page there says; a read
-      // asked as printOnly (agy-cli's agy -p /usage alone) says so there
+      // asked as printOnly (agy-cli's agy -p /usage alone) says so there,
+      // and one the user started (asked) too
       if (process.env.FAKE_USAGE) {
         const u = new URL(process.env.FAKE_USAGE)
         if (options?.printOnly === true) u.searchParams.set("printOnly", a.accountId ?? "")
+        if (options?.asked === true) u.searchParams.set("asked", a.accountId ?? "")
         const r = await fetch(u)
         // a 401 there: the vendor refused the sign-in
         if (r.status === 401) return { error: "the FakeCo sign-in has expired — sign in again" }
