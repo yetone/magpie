@@ -256,6 +256,20 @@ without, until the code is right.**
   unknown address, and assert the answers are the same.
 - Seen 1× (2026-12-02).
 
+**A value handed to another program as an argument can be read as its
+switch. No shell is not the same as safe.**
+- fe40b803d (#8763) opened a sign-in's link in the browser BROWSER names,
+  as an argument of its own, through exec with no shell. The review
+  called that safe. A link starting "-" (or "/" on Windows) was read as
+  a switch, and Chromium's --gpu-launcher runs a command; open, xdg-open
+  and rundll32 took such an argument too. The links come from vendors
+  and plugins. 7ced5776b opens only a link with a scheme, at the one
+  place every opener passes, with a test red on the old code.
+- Before calling an exec safe, ask what the program does with an
+  argument starting "-", "/" or "@", and where the value came from.
+  Refuse it, or put it after "--" when the program honours that.
+- Seen 1× (2026-12-03).
+
 **A file another process rewrites is read as possibly half-written.**
 - #1928's host.js `mdev()` read models.json while catalog.Sync rewrote it
   in place, and could drop the catalog on a half-written read (194b2fd3c).
