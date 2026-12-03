@@ -677,6 +677,8 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 	}
 	e := Entry{Spec: spec}
 	name := Name(spec)
+	// the plugins listed again: this one, and the one it replaces
+	relist := []string{spec}
 	if i := slices.IndexFunc(l.Plugins, func(x Entry) bool {
 		n, ok := was[x.Spec]
 		if !ok {
@@ -696,6 +698,9 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 				l.Prefer[id] = spec
 			}
 		}
+		if l.Plugins[i].Spec != spec {
+			relist = append(relist, l.Plugins[i].Spec)
+		}
 		l.Plugins[i] = e
 	} else {
 		l.Plugins = append(l.Plugins, e)
@@ -704,7 +709,7 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 		return Entry{}, err
 	}
 	settleWaiting()
-	Restart()
+	RestartFor(relist...)
 	return e, nil
 }
 
@@ -853,7 +858,7 @@ func Remove(ctx context.Context, name string) error {
 			_ = removeDep(ctx, bun, Name(e.Spec))
 		}
 	}
-	Restart()
+	RestartFor(e.Spec)
 	return nil
 }
 
@@ -875,7 +880,7 @@ func SetOff(name string, off bool) error {
 	if err := save(l); err != nil {
 		return err
 	}
-	Restart()
+	RestartFor(l.Plugins[i].Spec)
 	return nil
 }
 
@@ -962,7 +967,7 @@ func SetOptions(name string, opts map[string]any) error {
 	if err := save(l); err != nil {
 		return err
 	}
-	Restart()
+	RestartFor(l.Plugins[i].Spec)
 	return nil
 }
 

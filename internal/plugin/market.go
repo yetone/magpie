@@ -956,7 +956,7 @@ func Upgrade(ctx context.Context, name string) error {
 			if err == nil {
 				settleWaiting()
 			}
-			Restart()
+			RestartFor(e.Spec)
 			return err
 		}
 		if Name(e.Spec) == name && !IsPath(e.Spec) {

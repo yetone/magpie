@@ -879,7 +879,7 @@ func addedOrRemoved(provider, account string) {
 	if _, ok := authRaw()[account]; ok && provider != "" {
 		ask = append(ask, provider)
 	}
-	forgetListing(true, ask...)
+	forgetListing(true, nil, ask...)
 	tellChanged()
 }
 
@@ -926,7 +926,14 @@ func tell(f func()) {
 // as they are now. A host answering calls (a reply streaming, a sign-in
 // waiting for its browser) finishes them first, while the calls made
 // from now on go to the new one: a plugin updating never cuts a reply.
-func Restart() {
+func Restart() { RestartFor() }
+
+// RestartFor is Restart for a change of the plugins in specs alone (an
+// install, an update, a removal, a switch): the next listing asks only
+// their providers, and every other plugin's keep the lists they told
+// (listScope). No spec is every plugin, as Restart. Each update had
+// every plugin listed again, every vendor asked.
+func RestartFor(specs ...string) {
 	// the next host loads the plugins as they are now: what this magpie
 	// installed is not another magpie's change (checkList)
 	seeList(true)
@@ -937,7 +944,11 @@ func Restart() {
 	if h != nil {
 		h.retire()
 	}
-	changed()
+	if len(specs) == 0 {
+		specs = nil
+	}
+	forgetListing(false, specs)
+	tellChanged()
 }
 
 // retireWait is how long a retired host may go on answering its calls.

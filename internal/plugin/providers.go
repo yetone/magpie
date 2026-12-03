@@ -416,15 +416,31 @@ var (
 	provScope listScope
 )
 
-// listScope is what a listing asks of the plugins beyond what it always
-// does: ask are the providers that act only when asked (ListingAskedOnly)
-// to ask anyway, one just signed in to.
+// listScope is what a listing asks of the plugins. Its zero value asks
+// every plugin's providers; with some set, only those of the plugins in
+// specs, and the providers in with whichever plugin serves them now: a
+// plugin installed, updated, removed or switched has its own providers
+// listed again, and every other's keeps the list it told. Every such
+// change asked every vendor, Antigravity's too. ask are the providers
+// that act only when asked (ListingAskedOnly) to ask anyway: one just
+// signed in to.
 type listScope struct {
-	ask map[string]bool
+	some  bool
+	specs map[string]bool
+	with  map[string]bool
+	ask   map[string]bool
 }
 
-// widen adds an invalidation's providers to ask to s.
-func (s *listScope) widen(ask []string) { s.ask = addTo(s.ask, ask) }
+// widen adds an invalidation's scope to s: specs nil is every plugin.
+func (s *listScope) widen(specs, with, ask []string) {
+	if specs == nil {
+		s.some, s.specs, s.with = false, nil, nil
+	} else if s.some {
+		s.specs = addTo(s.specs, specs)
+		s.with = addTo(s.with, with)
+	}
+	s.ask = addTo(s.ask, ask)
+}
 
 // addTo is m with each of add set, made when nil and add isn't empty.
 func addTo(m map[string]bool, add []string) map[string]bool {
@@ -439,12 +455,12 @@ func addTo(m map[string]bool, add []string) map[string]bool {
 
 // clone is s with maps of its own, for a listing to read outside provMu.
 func (s listScope) clone() listScope {
-	s.ask = maps.Clone(s.ask)
+	s.specs, s.with, s.ask = maps.Clone(s.specs), maps.Clone(s.with), maps.Clone(s.ask)
 	return s
 }
 
 // listed is s once a listing that asked it is kept: nothing waiting.
-func (s *listScope) listed() { *s = listScope{} }
+func (s *listScope) listed() { *s = listScope{some: true} }
 
 // What the host tells (a plugin saving a sign-in) starts listings again
 // at this pace at most: the first relistFree of a streak at once, then
@@ -503,13 +519,29 @@ func forgetProviders() { forgetProvidersBy(false) }
 // lets the listing under way end, and the next waits its turn
 // (relistWait): a save a plugin made as it was being listed stopped that
 // listing and began the next, which saved again.
-func forgetProvidersBy(host bool) { forgetListing(host) }
+func forgetProvidersBy(host bool) { forgetListing(host, nil) }
 
-// forgetListing is forgetProvidersBy asking the providers in ask too,
-// though they act only when asked (listScope).
-func forgetListing(host bool, ask ...string) {
+// forgetListing is forgetProvidersBy for the plugins in specs alone (nil
+// every plugin), and the providers they served last, which another
+// plugin may serve now (Prefer); asking the providers in ask too though
+// they act only when asked (listScope).
+func forgetListing(host bool, specs []string, ask ...string) {
+	var with []string
+	if specs != nil {
+		provMu.Lock()
+		last := provCache
+		provMu.Unlock()
+		if last == nil {
+			last = savedProviders()
+		}
+		for _, p := range last {
+			if slices.Contains(specs, p.Spec) {
+				with = append(with, p.ID)
+			}
+		}
+	}
 	provMu.Lock()
-	provScope.widen(ask)
+	provScope.widen(specs, with, ask)
 	provGood = false
 	provTried = false
 	provEpoch++
@@ -553,7 +585,7 @@ func Providers(ctx context.Context) ([]Provider, error) { return ProvidersAsking
 func ProvidersAsking(ctx context.Context, ids ...string) ([]Provider, error) {
 	provMu.Lock()
 	epoch, scope := provEpoch, listScope{}
-	scope.widen(append(slices.Collect(maps.Keys(provScope.ask)), ids...))
+	scope.widen(nil, nil, append(slices.Collect(maps.Keys(provScope.ask)), ids...))
 	provMu.Unlock()
 	var ps []Provider
 	if err := Call(ctx, "providers", listingArgs(scope), &ps); err != nil {
@@ -644,6 +676,11 @@ var (
 var refreshProviders = func(ctx context.Context, epoch uint64) error {
 	provMu.Lock()
 	scope := provScope.clone()
+	if provCache == nil {
+		// no list kept here to keep the other plugins' from (as at a
+		// start: the one on disk may be older): every plugin is asked
+		scope.widen(nil, nil, nil)
+	}
 	provMu.Unlock()
 	var ps []Provider
 	if err := callWithTimeout(ctx, "providers", listingArgs(scope), &ps, refreshDeadline); err != nil {
@@ -783,8 +820,10 @@ var ListingAskedOnly func() []string
 
 // listingArgs is what a providers call is given: the proxies each list is
 // asked through, and the providers not to ask, which keep the list they
-// told last (keepListed): those switched off (ListingOff), and those that
-// act only when asked unless scope asks them.
+// told last (keepListed): those switched off (ListingOff), those that act
+// only when asked unless scope asks them, and with scope.some those of
+// the plugins it doesn't name (only) but for the providers it does
+// (with, ask).
 func listingArgs(scope listScope) map[string]any {
 	args := map[string]any{"proxies": listingProxies()}
 	var off []string
@@ -800,6 +839,19 @@ func listingArgs(scope listScope) map[string]any {
 	}
 	if len(off) > 0 {
 		args["off"] = off
+	}
+	if scope.some {
+		only := slices.Sorted(maps.Keys(scope.specs))
+		if only == nil {
+			only = []string{} // none: null would ask every plugin
+		}
+		args["only"] = only
+		if len(scope.with) > 0 {
+			args["with"] = slices.Sorted(maps.Keys(scope.with))
+		}
+	}
+	if len(scope.ask) > 0 {
+		args["ask"] = slices.Sorted(maps.Keys(scope.ask))
 	}
 	return args
 }

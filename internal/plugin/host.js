@@ -2758,13 +2758,18 @@ function tiersOf(v) {
 // that gave up (signal) has every hook it would still have asked told, so
 // a timed-out listing stops its vendor reads instead of multiplying them
 // (#4678).
-async function providers({ proxies, off } = {}, signal) {
+async function providers({ proxies, off, only, with: also, ask } = {}, signal) {
   const stored = readAuth()
   // a provider switched off in magpie is asked nothing: its models hook
   // (and the sign-in renewal before it) would reach its vendor. It is
   // told as fallen back and quiet, so magpie keeps the list it had. So is
-  // one that acts only when asked, which magpie puts in off.
-  const quiet = new Set(Array.isArray(off) ? off : [])
+  // one that acts only when asked (magpie puts it in off), and, when only
+  // names the plugins to ask (one just installed or updated), one of
+  // another plugin, unless with names it (the changed plugin served it
+  // last) or ask does (signed in just now).
+  const asked = new Set([...(Array.isArray(ask) ? ask : []), ...(Array.isArray(also) ? also : [])])
+  const quietOf = (id, spec) =>
+    off?.includes?.(id) || (Array.isArray(only) && !only.includes(spec) && !asked.has(id))
   // every provider is listed side by side, each models hook given
   // listWait: one whose vendor is stuck holds up no other's row
   const row = async ([id, a]) => {
@@ -2773,7 +2778,7 @@ async function providers({ proxies, off } = {}, signal) {
     // each account's turn as the listing began: an info built from a
     // sign-in that changed meanwhile isn't kept
     const gens = new Map([keys[0] ?? id, ...keys.slice(1)].map((k) => [k, genOf(k)]))
-    if (quiet.has(id)) {
+    if (quietOf(id, a.spec)) {
       const p = await info(id, undefined, false, listWait, true)
       return { ...rowOf(id, a, keys, stored, p, []), quiet: true }
     }

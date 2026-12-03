@@ -304,6 +304,8 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 	var waiting []Waiting
 	var made []Updated
 	var errs []error
+	// the plugins updated, whose providers alone are listed again
+	var updated []string
 	// a git one waits for the reader whoever's it is, unless they switched
 	// its automatic updates on: its repository's newest commit is nobody's
 	// release
@@ -331,6 +333,7 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 			continue
 		}
 		made = append(made, Updated{Package: w.Package, From: w.Version, To: w.Latest, At: time.Now().UTC().Truncate(time.Second)})
+		updated = append(updated, e.Spec)
 		log.Printf("updated the plugin %s from %s to %s", e.Spec, w.Version, w.Latest)
 	}
 	for _, e := range es {
@@ -362,6 +365,7 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 			v = now
 		}
 		made = append(made, Updated{Package: pkg, From: have, To: v, At: time.Now().UTC().Truncate(time.Second)})
+		updated = append(updated, e.Spec)
 		log.Printf("updated the plugin %s from %s to %s", pkg, have, v)
 	}
 	updatesMu.Lock()
@@ -389,8 +393,8 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 		}
 	}
 	updatesMu.Unlock()
-	if len(made) > 0 {
-		Restart()
+	if len(updated) > 0 {
+		RestartFor(updated...)
 	}
 	if len(errs) > 0 {
 		return u, errs[0]
@@ -407,8 +411,8 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 // switched on said so, on Windows). One switched off is installed too, so
 // it loads when it is switched back on.
 func InstallMissing(ctx context.Context) (int, error) {
-	n := 0
 	var errs []error
+	var made []string
 	for _, e := range Load().Plugins {
 		if IsPath(e.Spec) || Installed(e.Spec) != "" {
 			continue
@@ -420,11 +424,12 @@ func InstallMissing(ctx context.Context) (int, error) {
 		if err := ensurePi(ctx, Target(e.Spec)); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", e.Spec, err))
 		}
-		n++
+		made = append(made, e.Spec)
 	}
+	n := len(made)
 	if n > 0 {
 		settleWaiting()
-		Restart()
+		RestartFor(made...)
 	}
 	return n, errors.Join(errs...)
 }

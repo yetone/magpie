@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -136,5 +137,95 @@ func TestAskedOnlyListedWhenAsked(t *testing.T) {
 	before = hits.Load()
 	if _, err = Providers(ctx); err != nil || hits.Load() != before {
 		t.Fatalf("the listing after the sign-in's asked again: %v (hits %d, was %d)", err, hits.Load(), before)
+	}
+}
+
+// A plugin installed, updated or switched has its own providers listed
+// again, and every other plugin's keep the lists they told: each update of
+// any plugin asked every vendor for its models, Antigravity's too.
+func TestRestartForListsTheChangedPlugin(t *testing.T) {
+	sandbox(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		fmt.Fprint(w, "extra")
+	}))
+	defer srv.Close()
+	t.Setenv("FAKE_MODELS", srv.URL+"/models")
+	logf := filepath.Join(t.TempDir(), "logco.log")
+	t.Setenv("LOGCO_LOG", logf)
+	wasOff, wasAsked := ListingOff, ListingAskedOnly
+	t.Cleanup(func() { ListingOff, ListingAskedOnly = wasOff, wasAsked })
+	ListingOff, ListingAskedOnly = nil, nil
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"opencode-logco-auth","version":"1.0.0","type":"module","main":"index.js"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(`import { appendFileSync } from "node:fs"
+export const Logco = async () => ({
+  config: async (cfg) => {
+    cfg.provider ??= {}
+    cfg.provider.logco ??= { name: "Logco", npm: "@ai-sdk/openai-compatible", api: "http://127.0.0.1:9/v1", models: { "log-1": { name: "Log 1" } } }
+  },
+  provider: { id: "logco", async models(p) { appendFileSync(process.env.LOGCO_LOG, "asked\n"); return p.models } },
+  auth: { provider: "logco", methods: [{ type: "api", label: "API key" }] },
+})
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	fake, _ := filepath.Abs("testdata/fake/index.js")
+	if _, err := Add(ctx, fake); err != nil {
+		t.Fatal(err)
+	}
+	logco := filepath.Join(dir, "index.js")
+	if _, err := Add(ctx, logco); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := APIKey(ctx, "fakeco", 0, nil, "k1", NewAccount); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := APIKey(ctx, "logco", 0, nil, "l1", NewAccount); err != nil {
+		t.Fatal(err)
+	}
+	asked := func() int {
+		b, _ := os.ReadFile(logf)
+		return strings.Count(string(b), "asked")
+	}
+	listed := func() []Provider {
+		t.Helper()
+		Cached()
+		Refreshed()
+		return Cached()
+	}
+	ps := listed()
+	if hits.Load() == 0 || asked() == 0 || len(ps) != 2 {
+		t.Fatalf("each plugin listed: fakeco %d, logco %d, %+v", hits.Load(), asked(), ps)
+	}
+
+	// logco added again, as an update installs it: logco alone is asked
+	h, l := hits.Load(), asked()
+	if _, err := Add(ctx, logco); err != nil {
+		t.Fatal(err)
+	}
+	ps = listed()
+	if asked() == l {
+		t.Fatal("logco, added again, wasn't listed: the test asks nothing")
+	}
+	if n := hits.Load() - h; n != 0 {
+		t.Fatalf("logco added again, fakeco was asked %d times", n)
+	}
+	i := slices.IndexFunc(ps, func(p Provider) bool { return p.ID == "fakeco" })
+	if i < 0 || !slices.ContainsFunc(ps[i].Models, func(m Model) bool { return m.ID == "fake-extra" }) || ps[i].FellBack {
+		t.Fatalf("logco added again, fakeco's list went: %+v", ps)
+	}
+
+	// every plugin changed (Restart, as a Bun update): every one is asked
+	h = hits.Load()
+	Restart()
+	listed()
+	if hits.Load() == h {
+		t.Fatal("Restart listed fakeco no more")
 	}
 }
