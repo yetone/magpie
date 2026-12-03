@@ -240,6 +240,12 @@ export const FakePlugin = async ({ client, magpie }) => ({
       // Trae's levels as Our Free Model's plugin lists them (nianshou5)
       cfg.provider[ID].models["fake-trae"] = { name: "Fake Trae", reasoning: true, variants: levels(["light", "high", "extra_high"]), limit: { context: 1000, output: 100 } }
     }
+    // $FAKE_FORMER: a model listed once with its efforts as variants,
+    // which the plugin listed before as one model for each (agy-tui's
+    // claude-opus-5-5-low and -high, baranwang on X)
+    if (process.env.FAKE_FORMER) {
+      cfg.provider[ID].models["fake-think"] = { name: "Fake Think", reasoning: true, variants: { low: {}, high: {} }, former: ["fake-think-low", "fake-think-high"], limit: { context: 1000, output: 100 } }
+    }
     // $FAKE_TEMP: a model whose vendor turns temperature and top_p away,
     // said as Factory 0.1.31's config models say it of its OpenAI route
     // (plugins#154); fake-1 beside it says nothing and takes them

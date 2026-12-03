@@ -154,6 +154,13 @@ type Model struct {
 	// A client's request on one of them is relayed there as it was sent,
 	// not translated to the model's own API (gaubeebangeel on X).
 	Also []string `json:"also,omitempty"`
+	// Former are the ids the plugin listed this model by before (m.former):
+	// a model it lists once with its efforts as variants where it listed
+	// one model for each effort (agy-tui's claude-opus-5-5 for its -low and
+	// -high, baranwang on X). A pick, a routing group's member, an agent's
+	// setting or a key's list naming one is this model's, and a request
+	// for one still reaches the plugin's fetch under that id.
+	Former []string `json:"former,omitempty"`
 }
 
 // Provider is a provider a plugin signs in to.

@@ -84,7 +84,12 @@ func (p Provider) listServes(ref, model string) bool {
 		return true
 	}
 	own := p.OwnModelID(model)
-	return own != model && slices.Contains(ms, own)
+	if own != model && slices.Contains(ms, own) {
+		return true
+	}
+	// an id a plugin's model was listed by before (plugin_former.go)
+	now := p.nowListedAs(model)
+	return now != model && slices.Contains(ms, now)
 }
 
 // newToList says whether model is one the vendor added after the list of

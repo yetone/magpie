@@ -1718,7 +1718,13 @@ func resolveAlso(entries []Entry, id string, also func(p Provider, model string)
 // and a decision model, never in the catalog, is still a decision
 // group's.
 func unpicked(find entryOf, p Provider, m string) bool {
-	return len(p.Models) > 0 && find(p.ID, m) < 0 && !p.DecidesModel(m)
+	if len(p.Models) == 0 || find(p.ID, m) >= 0 || p.DecidesModel(m) {
+		return false
+	}
+	// an id a plugin's model was listed by before is that model's
+	// (plugin_former.go)
+	now := p.nowListedAs(m)
+	return now == m || find(p.ID, now) < 0
 }
 
 // listedSpelling is provider pid's model m as its list spells it, where

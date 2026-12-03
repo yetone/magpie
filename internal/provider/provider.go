@@ -1280,6 +1280,9 @@ func allProviders() []Provider {
 		if a.ID == "antigravity" { // picked before its levels were one model
 			a.Models = antigravityPicks(a.Models)
 		}
+		// a plugin's, picked before its plugin listed them as one model
+		// (plugin_former.go)
+		a = withFormerPicks(a)
 		out = append(out, a)
 	}
 	return ordered(out, own.order)

@@ -338,6 +338,16 @@ func pluginModel(pp plugin.Provider, id string) (plugin.Model, bool) {
 			return m, true
 		}
 	}
+	// an id the plugin listed a model by before (plugin_former.go): that
+	// model, asked under the id, which its plugin still takes
+	if now, ok := pluginNowID(pp, id); ok {
+		for _, m := range pp.Models {
+			if m.ID == now {
+				m.ID, m.APIID = id, id
+				return m, true
+			}
+		}
+	}
 	if len(settings.SharedModelIDs()) == 0 {
 		return plugin.Model{}, false
 	}
@@ -590,7 +600,12 @@ func (a *Account) pluginLists(model string) bool {
 	}
 	for _, ac := range pp.Accounts {
 		if ac.Key == a.pluginKey && toldList(ac) != nil {
-			return slices.Contains(ac.Models, model)
+			if slices.Contains(ac.Models, model) {
+				return true
+			}
+			// an id the plugin listed a model by before (plugin_former.go)
+			now, ok := pluginNowID(pp, model)
+			return ok && slices.Contains(ac.Models, now)
 		}
 	}
 	return true

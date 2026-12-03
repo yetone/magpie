@@ -4584,9 +4584,26 @@ func listedBy() map[string][]*Provider {
 			continue
 		}
 		pp := &p
-		for _, m := range p.Available() {
+		avail := p.Available()
+		for _, m := range avail {
 			if l := out[m.ID]; len(l) == 0 || l[len(l)-1] != pp { // each once
 				out[m.ID] = append(l, pp)
+			}
+		}
+		// an id a plugin's model was listed by before, as that model's
+		// (plugin_former.go): an agent's bare value of it is still served
+		if !p.IsPlugin() {
+			continue
+		}
+		plug, ok := PluginOf(p.ID)
+		if !ok {
+			continue
+		}
+		for id, now := range pluginFormer(plug) {
+			if slices.ContainsFunc(avail, func(m catalog.Model) bool { return m.ID == now }) {
+				if l := out[id]; len(l) == 0 || l[len(l)-1] != pp {
+					out[id] = append(l, pp)
+				}
 			}
 		}
 	}

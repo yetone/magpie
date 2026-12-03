@@ -626,6 +626,26 @@ Presets and plugins list as their vendor says
 `TestRelayEffortFamilyKeepsTheUsersIDs`,
 `TestRelayEffortFamiliesOnlyOnTheUsersRelays`).
 
+A plugin folds its own: agy-tui listed Antigravity's models once per
+level (`claude-opus-5-5-low`, `-high`) and lists each once with its levels
+as variants (baranwang on X). Such a model says the ids it was listed by
+(`former`, `plugin.Model.Former`; host.js keeps it from the models hook),
+and each stays the model's ([`plugin_former.go`](../../internal/provider/plugin_former.go)):
+a pick of one is a pick of the model, read so without rewriting what is
+saved (`withFormerPicks`, in the provider's, `PickedFrom` and each
+account's picks); the relist counts them listed (`pluginListedIDs`), so
+picks aren't set aside as gone; a group member, fallback or agent setting
+naming one isn't taken as unpicked (`unpicked`); a bare old id resolves
+(`listedBy`); an account's list and the user's list for an account take
+it as the model (`pluginLists`, `listServes`); and a request for it goes
+on the model's API under the old id (`pluginModel`), which the plugin
+runs at that level. Old ids are listed nowhere. An id a model lists itself
+is never another's former. Per-model settings keyed by an old id
+(context, headers, preferences) and a key's allow-list naming only old
+ids aren't carried to the model id (`TestPluginFormerIDsStayTheModels`,
+`TestPluginFormerIDServedAsTheModel`, `TestWithFormerPicks`,
+`TestPluginFormerIDsServed`).
+
 The list a magpie gives another magpie also names, as `magpie_by`, the
 provider serving each model there (`Entry.ServedBy`: "routing group" for a
 group, and for a model of its own Remote magpie the provider at the start

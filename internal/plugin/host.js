@@ -2376,6 +2376,8 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
       ...(typeof m.tag === "string" ? { tag: m.tag } : was?.tag !== undefined ? { tag: was.tag } : {}),
       // and the other APIs its vendor serves it on, by their AI SDK packages
       ...(Array.isArray(m.also) ? { also: m.also } : was?.also !== undefined ? { also: was.also } : {}),
+      // and the ids it was listed by before (Model.Former)
+      ...(Array.isArray(m.former) ? { former: m.former } : was?.former !== undefined ? { former: was.former } : {}),
     }
   }
   const server = auths().get(id)?.spec
@@ -2953,6 +2955,10 @@ function rowOf(id, a, keys, stored, p, own) {
         // SDK packages (Open Design's amr-link serves every model on all
         // three), where a client's request is relayed as it was sent
         also: Array.isArray(m.also) ? m.also.filter((x) => typeof x === "string" && x !== "") : [],
+        // the ids it was listed by before, one for each effort it now
+        // has as variants (agy-tui's claude-opus-5-5-low): a pick or a
+        // setting naming one is this model's
+        former: Array.isArray(m.former) ? m.former.filter((x) => typeof x === "string" && x !== "" && x !== m.id) : [],
       })),
   }
 }
