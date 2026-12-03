@@ -77,7 +77,9 @@ func TestAgyCLIQuotaNoticeMidReplyStillRests(t *testing.T) {
 	if !strings.Contains(body, "PARTIAL answer") || !strings.Contains(body, "Individual quota reached") {
 		t.Fatalf("the client got %s", body)
 	}
-	rest, ok := restOf("a")
+	// a key passing the agy-cli plugin's refusal on rests the model on it
+	// (TestRelayAgyQuotaRestsTheModelOnTheKey)
+	rest, ok := restOf("a/m")
 	want := time.Hour + 18*time.Minute + 40*time.Second
 	if !ok || rest.By != "resets" {
 		t.Fatalf("a rests %+v (%v)", rest, ok)

@@ -2374,9 +2374,32 @@ var antigravityPoolQuota = lazyre.New(`(?i)\b(?:individual|third-party) quota re
 // the rest by, and the refusal's own words are what tell it. Only a
 // Google sign-in's (googleSignIn): another vendor's "individual quota
 // reached" says nothing of pools, and rests what it always did.
+//
+// A relay that serves an agy-cli account behind a key (an OpenAI-compatible
+// provider of its own name, another magpie behind a relay that drops
+// magpie's headers) passes the same refusal on in the plugin's own framing,
+// "agy bridge: Antigravity quota reached: …" (agyBridgeQuota), or Code
+// Assist's "exhausted your capacity on this model". That is the model's
+// pool upstream too, not the key's allowance at the relay, so it rests the
+// model on that key (mayne_wong on X, magpie 0.1.5515: a relay's "agy
+// bridge … out of its allowance" 429 rested the whole key for 115h, and
+// every other model on it was answered the kept 429). Antigravity's bare
+// words from any other provider still rest what they always did.
 func antigravityPoolSpent(c candidate, why string, body []byte) bool {
-	return c.model != "" && (why == failQuota || why == failRate) && googleSignIn(c.p) && antigravityPoolQuota.Match(wordsOf(body))
+	if c.model == "" || why != failQuota && why != failRate {
+		return false
+	}
+	words := wordsOf(body)
+	if googleSignIn(c.p) {
+		return antigravityPoolQuota.Match(words)
+	}
+	return agyBridgeQuota.Match(words)
 }
+
+// agyBridgeQuota is the agy-cli plugin's quota refusal as a relay passes it
+// on ("agy bridge: Antigravity quota reached: Individual quota reached. …
+// Resets in 115h…"), or Code Assist's, which names the model itself.
+var agyBridgeQuota = lazyre.New(`(?i)\bagy bridge: antigravity quota reached: (?:individual|third-party) quota reached\b|\bexhausted your capacity on this model\b`)
 
 // modelLimitedBy is modelLimited, and a Claude account's plain rate limit
 // (claudeModelRate) too, which the reply's headers help tell.
