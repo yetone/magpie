@@ -33,12 +33,19 @@ func registerAppPath(exe string) {
 // Windows' own way to remove a program didn't list magpie, so it was
 // deleted by hand, which runs no code: Codex kept openai_base_url on a
 // gateway that was gone (Jevik_AI on X). Its Uninstall runs magpie's own
-// (UninstallCommand), which puts every agent back first. A var so the
-// test writes a key of its own.
-var uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\magpie`
+// (UninstallCommand), which puts every agent back first. Its name is
+// ProductCode, which winget matches packages by. Vars so the test writes
+// keys of its own.
+var (
+	uninstallKey       = uninstallRoot + ProductCode
+	legacyUninstallKey = uninstallRoot + LegacyProductCode
+)
+
+const uninstallRoot = `Software\Microsoft\Windows\CurrentVersion\Uninstall\`
 
 // registerUninstall writes the entry for exe, at every start, so it
-// follows an exe that was moved.
+// follows an exe that was moved, and moves magpie's entry from the name
+// it had before.
 func registerUninstall(exe string) {
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, uninstallKey, registry.SET_VALUE)
 	if err != nil {
@@ -48,22 +55,56 @@ func registerUninstall(exe string) {
 	for name, v := range map[string]string{
 		"DisplayName":     Name,
 		"DisplayIcon":     exe + ",0",
-		"Publisher":       Name,
+		"Publisher":       Publisher,
 		"InstallLocation": filepath.Dir(exe),
 		"UninstallString": UninstallCommand(exe),
 		"URLInfoAbout":    "https://usemagpie.ai",
 	} {
-		_ = k.SetStringValue(name, v)
+		if err := k.SetStringValue(name, v); err != nil {
+			return // the old entry stays until this one is whole
+		}
 	}
 	// Uninstall is the one button: there is nothing to modify or repair
 	_ = k.SetDWordValue("NoModify", 1)
 	_ = k.SetDWordValue("NoRepair", 1)
+	// The entry under the old name goes while it is magpie's. A
+	// newdee.Magpie installed by winget writes over that key, and magpie
+	// wrote over it again at its next start, so its version stayed beside
+	// magpie's uninstall: it goes too, since its uninstall is magpie's.
+	if own(legacyUninstallKey) {
+		_ = registry.DeleteKey(registry.CURRENT_USER, legacyUninstallKey)
+	}
+}
+
+// own reports whether the entry at key is magpie's (OwnUninstall).
+func own(key string) bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, key, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("UninstallString")
+	return err == nil && OwnUninstall(v)
 }
 
 // unregisterUninstall takes the entry out while it is exe's, or its exe
-// is gone; another magpie's stays.
+// is gone; another magpie's stays. One under the old name goes the same
+// way while it is magpie's, and another app's under it stays.
 func unregisterUninstall(exe string) error {
-	k, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.QUERY_VALUE)
+	var errs []error
+	for _, key := range []string{uninstallKey, legacyUninstallKey} {
+		if key == legacyUninstallKey && !own(key) {
+			continue
+		}
+		errs = append(errs, unregisterEntry(key, exe))
+	}
+	return errors.Join(errs...)
+}
+
+// unregisterEntry deletes the entry at key unless it names another exe
+// that is still there.
+func unregisterEntry(key, exe string) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, key, registry.QUERY_VALUE)
 	if err != nil {
 		return nil // none
 	}
@@ -75,7 +116,7 @@ func unregisterUninstall(exe string) error {
 			return nil // another magpie's
 		}
 	}
-	return registry.DeleteKey(registry.CURRENT_USER, uninstallKey)
+	return registry.DeleteKey(registry.CURRENT_USER, key)
 }
 
 func registeredAppPath() bool {

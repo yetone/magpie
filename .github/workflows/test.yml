@@ -232,6 +232,13 @@ jobs:
         if: runner.os == 'Windows'
         run: go test -v -count=1 ./internal/agent -run '^TestVSCodeDetected$'
 
+      # The Installed apps entry is written in HKCU under test-only keys,
+      # and the shortcut in a temporary folder. Run them on Windows: the
+      # entry's name is what winget matches packages by (liushiqi on X).
+      - name: Windows Installed apps entry
+        if: runner.os == 'Windows'
+        run: go test -v -count=1 ./internal/shortcut -run '^Test(Write|InstalledAppsEntry|OwnUninstall)'
+
       # One cache per part: the repo's 10GB of caches is shared with the
       # image builds' layers, so the part's older one is deleted first.
       # Main's runs don't overlap (concurrency above), and a red run's

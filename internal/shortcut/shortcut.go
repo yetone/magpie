@@ -139,6 +139,34 @@ func UninstallCommand(exe string) string {
 	return `"` + exe + `" ` + strings.Join(UninstallArgs, " ")
 }
 
+// ProductCode names magpie's Installed apps entry, the key under
+// …\CurrentVersion\Uninstall. winget reads that name as the app's
+// product code and takes an entry for the package declaring it. Under
+// "magpie", the name it had before, winget took magpie for
+// newdee.Magpie, an unrelated app whose NSIS installer declares product
+// code "magpie" and writes that same key, and `winget upgrade` installed
+// it (liushiqi on X). This one is magpie's own: the app's identity in
+// its Windows manifest (build/windows/winres.json).
+const ProductCode = "ai.usemagpie.magpie"
+
+// LegacyProductCode is the name the entry had before ProductCode. An
+// entry under it is moved, while it is magpie's (OwnUninstall).
+const LegacyProductCode = "magpie"
+
+// Publisher is the entry's publisher: the one winget's own packages of
+// magpie name (yetone.Magpie.CLI). winget also matches an entry to a
+// package by its name and publisher, so this one matches magpie's only.
+const Publisher = "yetone"
+
+// OwnUninstall reports whether cmd, an entry's UninstallString, is the
+// one magpie writes (UninstallCommand): the entry is magpie's. Another
+// app's entry under the same name (newdee.Magpie's runs its
+// uninstall.exe) is not, and stays.
+func OwnUninstall(cmd string) bool {
+	exe, ok := strings.CutSuffix(cmd, `" `+strings.Join(UninstallArgs, " "))
+	return ok && len(exe) > 1 && exe[0] == '"' && !strings.Contains(exe[1:], `"`)
+}
+
 // what Remove asks of the system besides startMenu; the tests put fakes in
 var unregister = unregisterAppPath
 

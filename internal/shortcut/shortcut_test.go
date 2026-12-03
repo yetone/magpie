@@ -1,6 +1,9 @@
 package shortcut
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTarget(t *testing.T) {
 	for in, want := range map[string]string{
@@ -46,5 +49,49 @@ func TestUninstallCommand(t *testing.T) {
 	want := `"C:\Users\Ann Lee\AppData\Local\Programs\magpie\magpie.exe" uninstall --window`
 	if got != want {
 		t.Fatalf("UninstallCommand = %s, want %s", got, want)
+	}
+}
+
+// An entry is magpie's when its UninstallString is the one magpie writes,
+// whatever the path; another app's under the same name is not: Tauri's
+// NSIS installer (newdee.Magpie) runs its uninstall.exe.
+func TestOwnUninstall(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		UninstallCommand(`C:\Users\Ann Lee\AppData\Local\Programs\magpie\magpie.exe`): true,
+		UninstallCommand(`D:\Tools\magpie-windows-amd64.exe`):                         true,
+		`"C:\Users\ann\AppData\Local\magpie\uninstall.exe"`:                           false,
+		`"C:\Users\ann\AppData\Local\magpie\uninstall.exe" /S`:                        false,
+		`C:\Tools\magpie.exe uninstall --window`:                                      false,
+		`"C:\a" "C:\b.exe" uninstall --window`:                                        false,
+		`" uninstall --window`:                                                        false,
+		"":                                                                            false,
+	} {
+		if got := OwnUninstall(cmd); got != want {
+			t.Errorf("OwnUninstall(%s) = %v, want %v", cmd, got, want)
+		}
+	}
+}
+
+// winget takes an Installed apps entry for the package whose product code
+// is the entry's key name, or whose name and publisher are the entry's.
+// Under "magpie" it was newdee.Magpie's (product code "magpie"), and
+// `winget upgrade` installed that app beside magpie (liushiqi on X). The
+// names below are winget's own for packages that aren't magpie, read from
+// its index (cdn.winget.microsoft.com/cache/source2.msix, 2026-12-03).
+func TestInstalledAppsEntryIsNoOtherPackages(t *testing.T) {
+	for _, code := range []string{"magpie"} { // newdee.Magpie
+		if strings.EqualFold(ProductCode, code) {
+			t.Errorf("ProductCode %q is another package's in winget", ProductCode)
+		}
+	}
+	// name "magpie" with publisher "blinue" (Blinue.Magpie) and "dfine"
+	// (newdee.Magpie): the publisher alone tells them apart
+	for _, pub := range []string{"blinue", "dfine"} {
+		if strings.EqualFold(Publisher, pub) {
+			t.Errorf("Publisher %q is another magpie's in winget", Publisher)
+		}
+	}
+	if !strings.EqualFold(LegacyProductCode, "magpie") {
+		t.Errorf("LegacyProductCode = %q: the entry older magpies wrote is magpie", LegacyProductCode)
 	}
 }
