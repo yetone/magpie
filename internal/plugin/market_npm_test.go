@@ -255,7 +255,7 @@ func TestUpdateCheckAsksNPMNow(t *testing.T) {
 	if got := Info(ctx, []string{pkg})[pkg].Version; got != "1.2.3" {
 		t.Fatalf("the page within the hour: %q, want what npm said last", got)
 	}
-	if got := latestOf(ctx, []string{pkg})[pkg]; got != "1.2.4" {
+	if got := latestOf(ctx, []string{pkg})[pkg].Version; got != "1.2.4" {
 		t.Fatalf("the update check: %q, want npm's version now", got)
 	}
 }

@@ -156,18 +156,14 @@ func Pinned(spec string) bool {
 
 var (
 	updatesMu sync.Mutex
-	// latestOf is the version npm has of each package, asked now, "" for
-	// one it never told (tests stub it). Not Info's answer of up to an
+	// latestOf is what npm says of each package's newest version, asked
+	// now, none for one it never told (tests stub it). Not Info's answer of up to an
 	// hour ago: a magpie started after a community fix was published, or
 	// the hourly look, found the version before it and updated nothing
 	// for another hour (ysm119 on Discord: Cursor's 0.2.25 a quarter of an
 	// hour after it was published, on a magpie started since).
-	latestOf = func(ctx context.Context, names []string) map[string]string {
-		out := map[string]string{}
-		for n, i := range infoWithin(ctx, names, 0) {
-			out[n] = i.Version
-		}
-		return out
+	latestOf = func(ctx context.Context, names []string) map[string]NPM {
+		return infoWithin(ctx, names, 0)
 	}
 	// installNewest installs the version of the package npm has as its
 	// newest (installAt; tests stub it)
@@ -293,7 +289,7 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 		}
 	}
 	start := time.Now()
-	latest := map[string]string{}
+	latest := map[string]NPM{}
 	if len(names) > 0 {
 		latest = latestOf(ctx, names)
 	}
@@ -337,7 +333,7 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 		log.Printf("updated the plugin %s from %s to %s", e.Spec, w.Version, w.Latest)
 	}
 	for _, e := range es {
-		pkg, have, now := Name(e.Spec), Installed(e.Spec), latest[Name(e.Spec)]
+		pkg, have, now := Name(e.Spec), Installed(e.Spec), latest[Name(e.Spec)].Version
 		// with no answer now, infoWithin's is what npm said last: why
 		// none came is kept, as a Check keeps it
 		looked[e.Spec] = npmSaid(pkg, start)
@@ -348,6 +344,12 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 			unknown[e.Spec] = true
 		}
 		if e.Off || have == "" || now == "" || !update.Newer(now, have) {
+			continue
+		}
+		if needs := newerThanThis(latest[pkg].Needs); needs != "" {
+			// a version this magpie can't run: the one installed stays,
+			// and no update waits for the reader that would install it
+			log.Printf("the plugin %s stays at %s: %s needs magpie %s, this is %s", pkg, have, now, needs, MagpieVersion)
 			continue
 		}
 		if !AutoUpdates(e) {

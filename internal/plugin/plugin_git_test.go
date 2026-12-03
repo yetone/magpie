@@ -462,9 +462,9 @@ func TestGitPlugin(t *testing.T) {
 	realBun, _ := exec.LookPath("bun")
 	asked := false
 	origLatest := latestOf
-	latestOf = func(ctx context.Context, names []string) map[string]string {
+	latestOf = func(ctx context.Context, names []string) map[string]NPM {
 		asked = asked || slices.Contains(names, "my-oc-plugin")
-		return map[string]string{"my-oc-plugin": "9.0.0"}
+		return map[string]NPM{"my-oc-plugin": {Version: "9.0.0"}}
 	}
 	t.Cleanup(func() { latestOf = origLatest })
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

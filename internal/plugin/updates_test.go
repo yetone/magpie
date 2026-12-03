@@ -54,7 +54,7 @@ func TestCheckUpdates(t *testing.T) {
 	var installed []string
 	was, wasInstall := latestOf, installNewest
 	t.Cleanup(func() { latestOf, installNewest = was, wasInstall })
-	latestOf = func(context.Context, []string) map[string]string { return latest }
+	latestOf = func(context.Context, []string) map[string]NPM { return versionsOnly(latest) }
 	installNewest = func(_ context.Context, pkg, _ string) error {
 		installed = append(installed, pkg)
 		installedAt(t, pkg, latest[pkg])

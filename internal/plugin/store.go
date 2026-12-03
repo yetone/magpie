@@ -642,6 +642,8 @@ func add(ctx context.Context, spec, version string) (Entry, error) {
 			if err := installAt(ctx, Name(spec), version); err != nil {
 				return Entry{}, err
 			}
+		} else if err := refuseLatestTooNew(spec); err != nil {
+			return Entry{}, err
 		} else if err := install(ctx, spec); err != nil {
 			return Entry{}, err
 		}
@@ -787,6 +789,10 @@ func Update(ctx context.Context) error {
 			}
 			var err error
 			switch {
+			case v != "" && tooNew(Name(e.Spec), v) != "":
+				// npm's newest needs a newer magpie: the one installed
+				// stays, as the hourly update leaves it
+				log.Printf("the plugin %s stays at %s: %v", Name(e.Spec), Installed(e.Spec), refuseTooNew(Name(e.Spec), v))
 			case v != "" && Pinned(e.Spec):
 				if update.Newer(v, Installed(e.Spec)) {
 					_, err = add(ctx, Name(e.Spec), v)
@@ -1123,6 +1129,9 @@ func bunAddOnce(ctx context.Context, bun, spec string) error {
 // through restarts and the hourly updates). Asked for the version, bun
 // says why it can't install it.
 func installAt(ctx context.Context, pkg, version string) error {
+	if err := refuseTooNew(pkg, version); err != nil {
+		return err
+	}
 	if err := install(ctx, pkg+"@"+version); err != nil {
 		// what bun said comes first: the page's status line shows the
 		// start of a long message

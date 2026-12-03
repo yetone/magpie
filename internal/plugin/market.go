@@ -77,6 +77,10 @@ type NPM struct {
 	// magpie.icon, as npm has it: magpie checks and keeps it before the
 	// page shows it, as a GitHub-tagged plugin's (the GUI's listings)
 	Icon string `json:"icon,omitempty"`
+	// Needs is the lowest magpie the latest version runs on, from its
+	// package.json's engines.magpie (needsOf): an update or install of it
+	// waits for a magpie that new (tooNew)
+	Needs string `json:"needs,omitempty"`
 }
 
 // ownIcon is a picture a package.json's magpie.icon gives, as host.js's
@@ -467,7 +471,10 @@ type npmLatest struct {
 	NPMUser struct {
 		Name string `json:"name"`
 	} `json:"_npmUser"`
-	Magpie struct {
+	// Engines is read apart (engineMagpie): an old package's engines may
+	// be a list, which mustn't fail reading the rest
+	Engines json.RawMessage `json:"engines"`
+	Magpie  struct {
 		Icon    string          `json:"icon"`
 		Name    string          `json:"name"`
 		Summary json.RawMessage `json:"summary"`
@@ -576,6 +583,7 @@ func npmOf(l npmLatest) NPM {
 	info.Repository = repoURL(l.Repository)
 	info.Publisher = person(l.Author)
 	info.Icon = ownIcon(l.Magpie.Icon)
+	info.Needs = needsOf(engineMagpie(l.Engines))
 	if info.Publisher == "" {
 		info.Publisher = l.NPMUser.Name
 	}

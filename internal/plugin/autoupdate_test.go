@@ -63,7 +63,7 @@ func TestCheckUpdatesFollowsTheUsersChoice(t *testing.T) {
 	var installed, fetched []string
 	was, wasInstall, wasHead, wasReinstall := latestOf, installNewest, gitHeadOf, reinstallGit
 	t.Cleanup(func() { latestOf, installNewest, gitHeadOf, reinstallGit = was, wasInstall, wasHead, wasReinstall })
-	latestOf = func(context.Context, []string) map[string]string { return latest }
+	latestOf = func(context.Context, []string) map[string]NPM { return versionsOnly(latest) }
 	installNewest = func(_ context.Context, pkg, _ string) error {
 		installed = append(installed, pkg)
 		installedAt(t, pkg, latest[pkg])
