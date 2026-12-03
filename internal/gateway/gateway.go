@@ -7645,6 +7645,14 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 				req.Header[k] = slices.Clone(vs)
 			}
 		}
+		// and the Codex client that sent it by its own name, the app's
+		// "Codex Desktop" not magpie's codex_cli_rs, as a turn relayed to
+		// its own sign-in goes; signing keeps it unless a client is set
+		// in Settings (provider.keepCodexClient, AdamLin on Discord)
+		if o, ua := in.Get("originator"), in.Get("User-Agent"); provider.CodexOwnClient(o, ua) {
+			req.Header.Set("originator", o)
+			req.Header.Set("User-Agent", ua)
+		}
 	}
 	if p.IsPlugin() {
 		req.Header.Set(provider.ConversationHeader, conversationID(in, body))

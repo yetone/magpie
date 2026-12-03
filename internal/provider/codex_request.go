@@ -30,7 +30,9 @@ import (
 // /codex/models lists.
 
 // codexSign authenticates a request to the ChatGPT backend with the
-// tokens token hands out, and says it comes from Codex CLI.
+// tokens token hands out, and says it comes from the Codex client whose
+// turn it is (keepCodexClient), else from the one set in Settings, Codex
+// CLI by default.
 func codexSign(token func(context.Context) (tok, accountID string, err error)) func(context.Context, *http.Request, []byte) error {
 	return func(ctx context.Context, req *http.Request, body []byte) error {
 		tok, accountID, err := token(ctx)
@@ -46,7 +48,9 @@ func codexSign(token func(context.Context) (tok, accountID string, err error)) f
 		// the client whose request this is (its version header, relayed)
 		ver := newerVersion(codexVersion(), req.Header.Get("version"))
 		req.Header.Set("version", ver)
-		codexClientHeaders(req.Header, ver)
+		if !keepCodexClient(req.Header, ver) {
+			codexClientHeaders(req.Header, ver)
+		}
 		if body == nil {
 			return nil
 		}
@@ -119,6 +123,52 @@ func codexClientHeaders(h http.Header, ver string) {
 	}
 	h.Set("originator", "codex_cli_rs")
 	h.Set("User-Agent", codexUserAgent(ver))
+}
+
+// CodexOwnClient says originator and ua, a request's, name one of OpenAI's
+// own Codex clients as each sends itself: an originator beginning "codex"
+// (codex_cli_rs, codex_exec, codex_vscode, Codex Desktop…) and a
+// User-Agent beginning with it and its version, as codex-rs builds both
+// (login/src/auth/default_client.rs). An app that runs Codex under its
+// own name (an ACP adapter, VS Code's agent host) is not one.
+func CodexOwnClient(originator, ua string) bool {
+	o := strings.TrimSpace(originator)
+	return strings.HasPrefix(strings.ToLower(o), "codex") && strings.HasPrefix(ua, o+"/")
+}
+
+// keepCodexClient keeps the originator and User-Agent of the Codex client
+// whose turn h carries (CodexOwnClient), its version in the User-Agent
+// made ver, the version header's; false, and nothing changed, when the
+// user chose a client in Settings or the turn names none of Codex's.
+//
+// AdamLin on Discord: the Codex app's turns on gpt-6.2-sol at max, through
+// magpie's four ChatGPT accounts, ended on 529 server_is_overloaded, and
+// never with the app talking to ChatGPT itself. Through the accounts they
+// went out as codex_cli_rs, magpie's default, where the app says "Codex
+// Desktop", and the backend routes some models by the originator
+// (35aaaa4b9, ouhthuo on X). A turn relayed as it came to the app's own
+// sign-in kept the app's name; one magpie's accounts served did not.
+func keepCodexClient(h http.Header, ver string) bool {
+	if CodexClient() != "" {
+		return false
+	}
+	o := strings.TrimSpace(h.Get("originator"))
+	ua := h.Get("User-Agent")
+	if !CodexOwnClient(o, ua) {
+		return false
+	}
+	rest := ua[len(o)+1:]
+	m := claudeSemverRE.FindStringIndex(rest)
+	if m == nil || m[0] != 0 {
+		return false
+	}
+	end := m[1] // past a pre-release's tag too (0.174.0-alpha.2)
+	for end < len(rest) && rest[end] != ' ' {
+		end++
+	}
+	h.Set("originator", o)
+	h.Set("User-Agent", o+"/"+ver+rest[end:])
+	return true
 }
 
 // codexDesktopOriginator is the originator the Codex app gives
