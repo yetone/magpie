@@ -663,6 +663,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         };
         const soft = await reach(-24), hard = await reach(-70);
         assert.ok(hard.speed > soft.speed * 1.5 && hard.reach > soft.reach * 1.3, `a harder flick didn't throw it further: ${JSON.stringify([soft, hard])}`);
+        // a hard one goes a long way, many times its own length off
+        assert.ok(hard.reach > 25, `a hard flick doesn't go far: ${hard.reach.toFixed(2)}`);
         console.log(`  ${name}: soft ${soft.speed.toFixed(1)}/s reaches ${soft.reach.toFixed(2)}, hard ${hard.speed.toFixed(1)}/s reaches ${hard.reach.toFixed(2)}`);
       }
       // the held card's turn, each frame of the deal's flight, for its spin
@@ -728,7 +730,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       });
       await at(d.land + 0.05);
       // it spins fast as it leaves the hand, ten turns a second or so, and
-      // the air brakes it: slow by half way, still as it stops. A turn
+      // keeps much of that half way, the air braking it to still as it
+      // stops. A turn
       // from frames under 1/30s apart, where it can't alias
       const spin = await page.evaluate(() => window.__spin);
       const rate = (a, b) => {
@@ -745,7 +748,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       const w = [rate(0, 0.03), rate(0.45, 0.55), rate(0.9, 1)];
       console.log(`  ${name}: spins ${w.map((x) => x.toFixed(2))} turns/s leaving, half way, stopping`);
       assert.ok(w[0] >= 9, `the card doesn't spin fast as it leaves the hand: ${w[0]} turns/s`);
-      assert.ok(w[1] < w[0] * 0.2, `the air doesn't brake the spin: ${w[1]} turns/s half way, ${w[0]} leaving`);
+      assert.ok(w[1] > w[0] * 0.25, `the spin dies early: ${w[1]} turns/s half way, ${w[0]} leaving`);
+      assert.ok(w[1] < w[0] * 0.6, `the air doesn't brake the spin: ${w[1]} turns/s half way, ${w[0]} leaving`);
       assert.ok(w[2] < 0.5, `the card still spins as it stops: ${w[2]} turns/s`);
       const kick = await rest(), glare = [(await tone(page)).glare];
       if (shots) await page.screenshot({ path: `${shots}/${name}-stop.png` });
@@ -787,7 +791,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       console.log(`  ${name}: face ${shotTone.toFixed(1)} in the shot, ${handTone.toFixed(1)} in the hand; glare ${glare.map((g) => g.toFixed(3))}, ${hand.glare.toFixed(3)} in the hand`);
       // close up, the key light's glare isn't a white blot on its face
       assert.ok(Math.max(...glare) < 0.05, `the key light's glare sits on the card's face: ${glare.map((g) => g.toFixed(3))} at the stop, a quarter round and in the shot`);
-      assert.ok(shotTone < handTone * 1.5 + 8, `the card's face is washed out in the shot: ${shotTone.toFixed(1)}, ${handTone.toFixed(1)} in the hand`);
+      // nor its lacquer's mirror of the room a milky veil over the black:
+      // close up, the black card is darker than in the hand
+      assert.ok(shotTone < handTone * 0.5, `the card's face is washed out in the shot: ${shotTone.toFixed(1)}, ${handTone.toFixed(1)} in the hand`);
       assert.equal(await page.$eval(".dk-bar", (b) => getComputedStyle(b).visibility), "hidden");
       assert.equal(await page.$eval(".dk-acts", (b) => getComputedStyle(b).visibility), "hidden", "the card's buttons are over the shot");
       // a touch: both come back, the card still in the hand, not turned over

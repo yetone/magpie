@@ -193,7 +193,9 @@ function start(cards, renderer, canvas, MC, bird) {
     };
     m.customProgramCacheKey = () => "deck-" + side;
   }
-  const faceMat = (map) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.55, metalness: 0.1, clearcoat: 0.8, clearcoatRoughness: 0.3 });
+  // the lacquer: COAT in the deck and the hand, COAT1 on a dealt card close up
+  const COAT = 0.8, COAT1 = 0.25;
+  const faceMat = (map) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.55, metalness: 0.1, clearcoat: COAT, clearcoatRoughness: 0.3 });
   const mFront = faceMat(atlas), mBack = faceMat(atlas);
   const mRim = new THREE.MeshPhysicalMaterial({ color: 0xb4b5ba, metalness: 1, roughness: 0.28 });
   patch(mFront, "xy"); patch(mBack, "zw"); patch(mRim, "");
@@ -618,14 +620,17 @@ function start(cards, renderer, canvas, MC, bird) {
   // gravity, linear and square drag, curl; the least it is thrown up, so
   // even a soft flick is long in the air; how hard the air holds it past
   // the top, how long it takes to, and the speed it stops at
-  const GAIN = 2.2, FAST = 26, GRAV = 1.5, K1 = 0.2, K2 = 0.05, CURL = 0.02, MINUP = 3.2, GRIPK = 1.4, GRIP = 0.7, STOP = 0.06;
-  // the spin: W0 to W1 turns a second as it leaves the hand, the air
-  // braking it as (1 - u)^(SPIN - 1) to rest as it stops. Under 72° a frame
-  // at 60Hz, so a card, the same turned half round, never looks to spin back
-  const W0 = 10.5, W1 = 12.5, SPIN = 5;
-  // the chase: how long behind the card in time, how long it takes to come
-  // round behind it, and how far out to the side
-  const LAG = 0.1, ROUND = 0.9, SIDE = 0.3;
+  const GAIN = 3, FAST = 26, GRAV = 1.5, K1 = 0.12, K2 = 0.03, CURL = 0.02, MINUP = 3.2, GRIPK = 1.4, GRIP = 0.7, STOP = 0.06;
+  // the spin: at least W0 turns a second as it leaves the hand, faster the
+  // harder it was thrown, braked as (1 - u)^(SPIN - 1) to rest as it stops,
+  // so it keeps most of its speed well into the flight. At most a fifth of
+  // a turn a frame (W1 at 60Hz, twice that at 120Hz): a card, the same
+  // turned half round, never looks to spin back
+  const W0 = 10.5, W1 = 12, SPIN = 2.5;
+  // the chase: how long behind the card in time, or how far behind it if
+  // that is sooner; how long it takes to come round behind it, and how far
+  // out to the side
+  const LAG = 0.1, LAGD = 0.5, ROUND = 0.9, SIDE = 0.3;
   // the pose: leaning back, turned off the camera's last look, which is
   // round to one side and a little up at it, and tipped in its plane
   const LEAN = 0.1, TURN = 0.28, SWING = 0.5, LOW = 0.12, TIP = 0.07;
@@ -687,7 +692,8 @@ function start(cards, renderer, canvas, MC, bird) {
     deal.reach = deal.C.distanceTo(deal.P0);
     // whole turns, so it ends square: fastest as it leaves the hand, the
     // harder it was thrown the faster, and slowing to a stop as it stops
-    deal.turns = clamp(Math.floor((clamp(10 + sp / 4, W0, W1) * deal.land) / SPIN), 4, 16);
+    const top = clamp(0.2 * hz, W1, 2 * W1);
+    deal.turns = clamp(Math.floor((clamp(11 + sp / 3, W0, top) * deal.land) / SPIN), 4, 80);
     deal.spin = -deal.side * deal.turns * 2 * Math.PI;
     deal.lean = Math.min(1, sp / 3);
     // the pose: its face turned a little off where the camera ends, which
@@ -732,12 +738,19 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   // where the camera is, at deal time t
   const dc = { a: V3(), b: V3(), k: V3(), p: V3(), d: V3(), h: V3(), o: V3(), q: new THREE.Quaternion() };
+  // how long ago the card was d behind where it is at t, at most m: a
+  // fast card is chased as near as a slow one
+  function ago(t, d, m) {
+    flight(t, dc.k); flight(t - 0.02, dc.p);
+    return Math.min(m, (0.02 * d) / Math.max(1e-3, dc.k.distanceTo(dc.p)));
+  }
   // with the card from the first frame, a beat late, as high over it as in
   // the hand; round behind it on its way and out to the side it was thrown
   // to, so it rises and falls with it
   function chase(t, o) {
-    flight(t - LAG, o);
-    flight(t - LAG + 0.1, dc.h).sub(o).setY(0);
+    const lag = ago(t, LAGD, LAG);
+    flight(t - lag, o);
+    flight(t - lag + 0.1, dc.h).sub(o).setY(0);
     if (dc.h.lengthSq() < 1e-8) dc.h.copy(deal.fh);
     dc.h.normalize();
     const hl = Math.hypot(deal.OFF.x, deal.OFF.z), e = inOut(clamp(t / ROUND, 0, 1));
@@ -761,7 +774,7 @@ function start(cards, renderer, canvas, MC, bird) {
     dc.k.copy(dc.a).add(dc.b).multiplyScalar(0.5).addScaledVector(deal.right, -deal.side * 0.45 * deal.dist);
     bez(camera.position, dc.a, dc.k, dc.b, e2);
     // eyes on the card from the first frame
-    cardAt(t - 0.04 * (1 - e2), dc.p, dc.q);
+    cardAt(t - ago(t, 0.15, 0.04) * (1 - e2), dc.p, dc.q);
     deal.at.copy(deal.A0).lerp(dc.p, outC(clamp(t / 0.18, 0, 1)));
     // the stop: a punch in, and one shake
     deal.kick = tau > 0 ? (1 - Math.exp(-tau / 0.025)) * Math.exp(-tau / 0.22) : 0;
@@ -1083,11 +1096,13 @@ function start(cards, renderer, canvas, MC, bird) {
   }
   new ResizeObserver(resize).observe(canvas);
 
-  let last = performance.now(), shown = -2, frames = 0;
+  // the screen's frames a second, for the deal's fastest spin
+  let last = performance.now(), shown = -2, frames = 0, hz = 60;
   const scoreOf = new Float32Array(N), want = [], best = [];
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    if (dt > 1 / 250 && dt < 1 / 20) hz = mix(hz, 1 / dt, 0.05);
     state.t += dt;
     frames++;
 
@@ -1296,6 +1311,10 @@ function start(cards, renderer, canvas, MC, bird) {
       m.material[2].color.setHex(RIM[got.a.tier]);
       const sh = Math.min(1, SH[i]);
       m.material[0].color.setScalar(sh); m.material[1].color.setScalar(sh);
+      // the dealt card close up: its lacquer's mirror of the room is a
+      // milky veil over the black, so the coat thins as the camera comes in
+      const coat = i === state.held ? COAT - (COAT - COAT1) * hi : COAT;
+      m.material[0].clearcoat = coat; m.material[1].clearcoat = coat;
       m.visible = !state.solo || i === state.held;
       m.layers.set(i === lifted ? FRONT : 0);
       if (i === lifted) one.visible = false;
