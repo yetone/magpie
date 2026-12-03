@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // A saved rule is held to what netproxy.CheckResolve takes, and only a
@@ -44,13 +46,19 @@ func TestResolveSaved(t *testing.T) {
 // is still asked for that name (SNI and Host). An account of a subscription
 // takes no rule.
 func TestResolveVia(t *testing.T) {
+	isolate(t)
+	// a rule is for a connection made direct, and the machine's system
+	// proxy is still read with the *_PROXY variables cleared
+	if err := settings.Save(settings.Settings{Proxy: "direct"}); err != nil {
+		t.Fatal(err)
+	}
 	outside := dialsOut(t)
 	var sni, host string
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { host = r.Host }))
 	srv.EnableHTTP2 = false
+	srv.TLS = &tls.Config{GetConfigForClient: func(h *tls.ClientHelloInfo) (*tls.Config, error) { sni = h.ServerName; return nil, nil }}
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	srv.TLS.GetConfigForClient = func(h *tls.ClientHelloInfo) (*tls.Config, error) { sni = h.ServerName; return nil, nil }
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	p := Provider{ID: "corp", Name: "Corp", Key: "k", InsecureTLS: true, Chat: "https://gw.invalid:" + port + "/v1",
 		Resolve: map[string][]string{"gw.invalid": {"127.0.0.1"}}}
