@@ -907,6 +907,10 @@ type file struct {
 	// successor's API magpie put beside them once (carrySearch), so one
 	// the user removes after that stays removed.
 	SearchesCarried []string `json:"searchesCarried,omitempty"`
+	// QuietSearchesDropped: the search APIs of a provider that acts only
+	// when asked that magpie had put on the list itself were taken off,
+	// once (dropQuietSearches); one the user adds after stays.
+	QuietSearchesDropped bool `json:"quietSearchesDropped,omitempty"`
 	// NoAutoGroups: the user turned off the groups magpie finds on its
 	// own (SetAutoGroups); the groups they made or changed stay.
 	NoAutoGroups bool `json:"noAutoGroups,omitempty"`

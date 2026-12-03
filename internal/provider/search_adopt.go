@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,16 +19,31 @@ import (
 //
 // A list that holds a withdrawn plugin's search API gets its successor's
 // beside it instead, once (carrySearch).
+//
+// An API of a provider that acts only when asked (askedOnly, Antigravity's)
+// is never added or carried: it is the user's to put on the list. The ones
+// magpie added before are taken off once (dropQuietSearches).
 func AdoptSignedInSearch() (string, error) {
 	f, err := read()
 	if err != nil {
 		return "", err
 	}
+	if !f.QuietSearchesDropped && len(f.Searches) > 0 {
+		// an empty list has nothing to take off, and one the user fills
+		// is marked as theirs (SetSearchAPI), so nothing is written then
+		f.QuietSearchesDropped = true
+		for _, id := range dropQuietSearches(&f) {
+			log.Printf("web search: took off %s, which magpie had added; Antigravity's search is the user's to add", id)
+		}
+		if err := store(f); err != nil {
+			return "", err
+		}
+	}
 	if f.SearchesSet || len(f.Searches) > 0 {
 		return carrySearch(f)
 	}
 	for _, v := range AllSearchVendors()[len(SearchVendors):] {
-		if !signedInSearch(v) {
+		if AskedOnly(v.Auth) || !signedInSearch(v) {
 			continue
 		}
 		if err := SetSearchAPI(SearchAPI{Vendor: v.ID}); err != nil {
@@ -39,21 +55,76 @@ func AdoptSignedInSearch() (string, error) {
 }
 
 // signedInSearch is a plugin's search API that rides its provider's
-// sign-in (Auth, no URL of its own), while that provider is signed in.
+// sign-in (Auth, no URL of its own), while that provider is signed in and
+// on.
 func signedInSearch(v SearchVendor) bool {
 	if v.Auth == "" || v.NeedURL {
 		return false
 	}
 	_, p := SearchSignIn(v)
-	return p != nil
+	return p != nil && !p.Off
+}
+
+// quietSearch says search API id rides the sign-in of a provider that acts
+// only when asked (askedOnly): its vendor's Auth, or, for a plugin not
+// loaded, the plugin's short name its id starts with (agy-cli:agy).
+func quietSearch(id string) bool {
+	if v, ok := SearchVendorOf(id); ok && v.Auth != "" {
+		return AskedOnly(v.Auth)
+	}
+	short, _, ok := strings.Cut(id, ":")
+	return ok && AskedOnly(short)
+}
+
+// bareSearch is an entry as AdoptSignedInSearch and carrySearch put it on
+// the list: its vendor alone, or switched off or mixed as the API it was
+// carried from was.
+func bareSearch(a SearchAPI) bool {
+	return a.Key == "" && len(a.KeyList) == 0 && a.Pick == "" && a.URL == ""
+}
+
+// dropQuietSearches takes off the search APIs of a provider that acts only
+// when asked that magpie put on the list itself, before it held them back
+// (🙌DPRK🙌 on Discord, 12-03): the list's only entry, its vendor alone,
+// as AdoptSignedInSearch added it to a list that had held none (and the
+// list is the user's to fill again, SearchesSet cleared); and the one
+// carrySearch put in front of a withdrawn plugin's, switched off and mixed
+// as that one is. One the user changed (switched off, mixed or moved) is
+// theirs and stays; so does one they added by hand next to another. It
+// gives the ids taken off.
+func dropQuietSearches(f *file) []string {
+	if len(f.Searches) == 1 {
+		a := f.Searches[0]
+		if quietSearch(a.Vendor) && bareSearch(a) && !a.Off && !a.Mix {
+			f.Searches, f.SearchesSet = nil, false
+			return []string{a.Vendor}
+		}
+	}
+	var out []string
+	for i := 0; i+1 < len(f.Searches); i++ {
+		a, old := f.Searches[i], f.Searches[i+1]
+		to, ok := searchSuccessors[old.Vendor]
+		if !ok || !AskedOnly(to) || !slices.Contains(f.SearchesCarried, old.Vendor) {
+			continue
+		}
+		if short, _, _ := strings.Cut(a.Vendor, ":"); short != to {
+			continue
+		}
+		if !bareSearch(a) || a.Off != old.Off || a.Mix != old.Mix {
+			continue
+		}
+		f.Searches = slices.Delete(f.Searches, i, i+1)
+		out = append(out, a.Vendor)
+	}
+	return out
 }
 
 // searchSuccessors are the search APIs of withdrawn plugins, each with the
 // provider whose plugin took their accounts over: the Antigravity plugin's
 // Google Search, which Kayphoon (#7632) had set up by hand while agy-cli
-// had no search, goes on as agy's own search_web (agy-cli:agy). Its
-// direct calls to Google are what got accounts turned away; agy's search
-// goes through agy.
+// had no search, went on as agy's own search_web (agy-cli:agy). agy-cli
+// acts only when asked now (askedOnly), and one whose successor does is
+// carried no more.
 var searchSuccessors = map[string]string{"antigravity:antigravity": agyCLIID}
 
 // carrySearch puts the successor's search API in front of a withdrawn
@@ -69,7 +140,7 @@ func carrySearch(f file) (string, error) {
 	for i := 0; i < len(f.Searches); i++ {
 		old := f.Searches[i]
 		to, ok := searchSuccessors[old.Vendor]
-		if !ok || slices.Contains(f.SearchesCarried, old.Vendor) {
+		if !ok || AskedOnly(to) || slices.Contains(f.SearchesCarried, old.Vendor) {
 			continue
 		}
 		var v SearchVendor

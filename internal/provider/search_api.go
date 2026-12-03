@@ -398,6 +398,7 @@ func SetSearchAPI(a SearchAPI) error {
 	} else {
 		f.Searches = append(f.Searches, a)
 	}
+	f.QuietSearchesDropped = true // the user's list now, dropQuietSearches leaves it
 	return store(f)
 }
 
@@ -514,7 +515,7 @@ func RestoreSearchAPIs(as []SearchAPI) error {
 			out = append(out, a)
 		}
 	}
-	f.Searches = out
+	f.Searches, f.QuietSearchesDropped = out, true
 	return store(f)
 }
 
@@ -538,7 +539,7 @@ func MirrorSearchAPIs(as []SearchAPI) error {
 	if len(out) == 0 && len(f.Searches) == 0 {
 		return nil
 	}
-	f.Searches = out
+	f.Searches, f.QuietSearchesDropped = out, true
 	return store(f)
 }
 

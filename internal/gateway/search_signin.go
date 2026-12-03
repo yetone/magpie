@@ -33,11 +33,14 @@ func (s *Server) askSearchSignedIn(ctx context.Context, a provider.SearchAPI, v 
 	name, p := provider.SearchSignIn(v)
 	var cs []candidate
 	if p != nil {
-		cs = accountsOn(*p, "")
+		cs = searchAccounts(*p)
 	}
 	if len(cs) == 0 {
 		err := fmt.Errorf("not signed in to %s: sign in to it on Providers", name)
-		if p != nil {
+		switch {
+		case p != nil && p.Off:
+			err = fmt.Errorf("%s is switched off on Providers", name)
+		case p != nil:
 			err = fmt.Errorf("no account of %s is on", name)
 		}
 		s.logSearch(ctx, usage.Record{Requested: a.Name()}, query, time.Now(), 0, err)
@@ -82,8 +85,19 @@ func (s *Server) askSearchSignedIn(ctx context.Context, a provider.SearchAPI, v 
 }
 
 // SearchAccountsOn is how many of p's accounts a search that signs in as
-// it may take (accountsOn), for the GUI's row.
-func SearchAccountsOn(p provider.Provider) int { return len(accountsOn(p, "")) }
+// it may take (searchAccounts), for the GUI's row.
+func SearchAccountsOn(p provider.Provider) int { return len(searchAccounts(p)) }
+
+// searchAccounts are the accounts of p a search that signs in as it takes:
+// those on (accountsOn), none while p is switched off. accountsOn reads
+// the accounts' own switches only, and a provider the user switched off
+// searched on as before (provider.SearchSignIn finds it among all).
+func searchAccounts(p provider.Provider) []candidate {
+	if p.Off {
+		return nil
+	}
+	return accountsOn(p, "")
+}
 
 // askPluginSearchAs is askPluginSearch as one account of the provider the
 // API signs in to.

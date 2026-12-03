@@ -3062,13 +3062,25 @@ records that the list held one, set on every read and store where it does,
 so a list the user emptied stays empty. Search APIs are asked only after
 the providers (or first, when the user put them first), so the API added
 adds a way to search and takes none away. A list that holds a withdrawn
-plugin's API (`searchSuccessors`: the Antigravity plugin's
-`antigravity:antigravity`, which users set up by hand while agy-cli had no
-search) gets its successor's (`agy-cli:agy`) in front of it instead, once
-that provider is signed in (`carrySearch`, Kayphoon on #7632): switched off
-and mixed as the old one, the old one kept after it, and each old API
-carried once (`searchesCarried`), so agy removed after that stays removed.
-Covered by `TestWithdrawnSearchCarriedToAgy`.
+plugin's API (`searchSuccessors`) gets its successor's in front of it
+instead, once that provider is signed in (`carrySearch`, Kayphoon on
+#7632): switched off and mixed as the old one, the old one kept after it,
+and each old API carried once (`searchesCarried`). A provider switched off
+is not signed in for this, and its accounts search no more
+(`searchAccounts`: `SearchSignIn` finds it among all providers, and
+`accountsOn` reads only the accounts' own switches).
+
+The API of a provider that acts only when asked (`provider.AskedOnly`:
+agy-cli, agy-tui and the withdrawn Antigravity plugin; Google banned an
+account only added in magpie, 🙌DPRK🙌 on Discord) is never added or
+carried; the user puts it on the list. The Antigravity plugin's
+`antigravity:antigravity`, whose successor is `agy-cli:agy`, is carried
+no more. What magpie added before is taken off once
+(`dropQuietSearches`, marked `quietSearchesDropped`): the list's only entry
+when it is that API alone, or the agy entry carried in front of the old
+API, switched off and mixed as it is. One the user changed, or set up
+next to another, stays; a list the user fills (`SetSearchAPI`, a restore,
+sync) is marked as theirs. Covered by `TestQuietSearchLeftToTheUser`.
 Its pages are cleaned like a built-in's (`searchPlain`, `clipText`, six at
 most). It is asked with the time left of a quarter of the search's limit, and
 `plugin.RunSearch` returns when that is out, though the plugin's own fetch may

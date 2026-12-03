@@ -240,15 +240,15 @@ func TestSignedInSearchAdopted(t *testing.T) {
 	adopt(seek.ID)
 }
 
-// A search list holding the withdrawn Antigravity plugin's search API,
-// which Kayphoon (#7632) set up by hand while agy-cli had none, gets
-// agy-cli's in front of it once agy-cli is signed in, and a search then
-// asks agy: the list was never empty, so the adoption above left it as it
-// was and agy was never used. The old entry stays after it, switched off
-// and mixed as it was, and it is carried once: agy removed by the user
-// stays removed, and one the user put on the list already is not added
-// again.
-func TestWithdrawnSearchCarriedToAgy(t *testing.T) {
+// Antigravity's search API (agy-cli:agy) acts only when the user asks
+// (provider.AskedOnly: Google banned an account only added in magpie,
+// 🙌DPRK🙌 on Discord): with agy-cli signed in, magpie neither puts it on
+// an empty list nor carries the withdrawn Antigravity plugin's API to it.
+// The entries magpie put on the list itself before are taken off once, the
+// sole bare one and the one carried in front of the old API, while one the
+// user changed or adds after stays and is asked. Switched off, agy-cli
+// searches no more.
+func TestQuietSearchLeftToTheUser(t *testing.T) {
 	bun := testenv.Bun(t)
 	fresh(t)
 	t.Setenv("MAGPIE_BUN", bun)
@@ -284,9 +284,12 @@ func TestWithdrawnSearchCarriedToAgy(t *testing.T) {
 	if _, ok := provider.SearchVendorOf(agy); !ok {
 		t.Fatalf("no %s in %+v", agy, provider.AllSearchVendors())
 	}
-	// Kayphoon's list: a SearXNG, then the old plugin's API, whose plugin
-	// is gone; written as magpie wrote it, vendors and all
-	writeList := func(list []map[string]any, carried []string) {
+	later := time.Now().Add(time.Hour).UnixMilli()
+	if _, err := plugin.Import(ctx, "agy-cli", map[string]any{"type": "oauth", "access": "acc", "refresh": "r", "expires": later, "accountId": "k@agy"}); err != nil {
+		t.Fatal(err)
+	}
+	// a list as an earlier magpie wrote it: no mark of the cleanup
+	writeList := func(list []map[string]any, set bool, carried []string) {
 		t.Helper()
 		b, err := os.ReadFile(provider.Path())
 		if err != nil && !os.IsNotExist(err) {
@@ -298,10 +301,17 @@ func TestWithdrawnSearchCarriedToAgy(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		m["searches"], m["searchesSet"] = list, true
-		if carried == nil {
-			delete(m, "searchesCarried")
-		} else {
+		delete(m, "quietSearchesDropped")
+		delete(m, "searchesCarried")
+		delete(m, "searches")
+		delete(m, "searchesSet")
+		if list != nil {
+			m["searches"] = list
+		}
+		if set {
+			m["searchesSet"] = true
+		}
+		if carried != nil {
 			m["searchesCarried"] = carried
 		}
 		b, _ = json.Marshal(m)
@@ -309,12 +319,10 @@ func TestWithdrawnSearchCarriedToAgy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writeList([]map[string]any{{"vendor": "searxng", "url": "https://searx.example"}, {"vendor": old, "mix": true}}, nil)
-	adopt := func(want string) {
+	adopt := func() {
 		t.Helper()
-		id, err := provider.AdoptSignedInSearch()
-		if err != nil || id != want {
-			t.Fatalf("adopted %q %v, want %q", id, err, want)
+		if id, err := provider.AdoptSignedInSearch(); err != nil || id != "" {
+			t.Fatalf("adopted %q %v, want none", id, err)
 		}
 	}
 	list := func() string {
@@ -332,45 +340,72 @@ func TestWithdrawnSearchCarriedToAgy(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 
-	adopt("") // agy-cli not signed in: nothing yet
+	// a list never set up: agy is not added
+	writeList(nil, false, nil)
+	adopt()
+	if got := list(); got != "" {
+		t.Fatalf("a list never set up, agy signed in: %q", got)
+	}
+	// Kayphoon's list (#7632): the old plugin's API is not carried to agy
+	writeList([]map[string]any{{"vendor": "searxng", "url": "https://searx.example"}, {"vendor": old, "mix": true}}, true, nil)
+	adopt()
 	if got := list(); got != "searxng "+old+"(mix)" {
-		t.Fatalf("before the sign-in: %s", got)
-	}
-	later := time.Now().Add(time.Hour).UnixMilli()
-	if _, err := plugin.Import(ctx, "agy-cli", map[string]any{"type": "oauth", "access": "acc", "refresh": "r", "expires": later, "accountId": "k@agy"}); err != nil {
-		t.Fatal(err)
-	}
-	adopt(agy)
-	if got := list(); got != "searxng "+agy+"(mix) "+old+"(mix)" {
-		t.Fatalf("carried: %s", got)
-	}
-	// a search asks agy: the old plugin is gone, so agy is the one API
-	// besides the SearXNG, which is taken out here
-	if err := provider.SwitchSearchAPI("searxng", false); err != nil {
-		t.Fatal(err)
-	}
-	if _, hits, err := New().apiSearch(ctx, "go"); err != nil || len(hits) != 1 || hits[0].Title != "agy k@agy" {
-		t.Fatalf("the search after the carry: %+v %v", hits, err)
-	}
-	adopt("") // once
-	if err := provider.RemoveSearchAPI(agy); err != nil {
-		t.Fatal(err)
-	}
-	adopt("") // removed by the user: stays removed
-	if got := list(); got != "searxng(off) "+old+"(mix)" {
-		t.Fatalf("after removing agy: %s", got)
+		t.Fatalf("not carried: %s", got)
 	}
 
-	// switched off, the old one gives agy switched off; one the user had
-	// put on the list already stays where they put it
-	writeList([]map[string]any{{"vendor": old, "off": true}}, nil)
-	adopt(agy)
-	if got := list(); got != agy+"(off) "+old+"(off)" {
-		t.Fatalf("an old one switched off: %s", got)
+	// agy added by an earlier magpie to an empty list: taken off, and the
+	// list is empty and not the user's
+	writeList([]map[string]any{{"vendor": agy}}, true, nil)
+	adopt()
+	if got := list(); got != "" {
+		t.Fatalf("the adopted agy: %q", got)
 	}
-	writeList([]map[string]any{{"vendor": old}, {"vendor": agy}}, nil)
-	adopt("")
-	if got := list(); got != old+" "+agy {
-		t.Fatalf("agy set up already: %s", got)
+	b, _ := os.ReadFile(provider.Path())
+	if strings.Contains(string(b), `"searchesSet"`) {
+		t.Errorf("the list emptied of what magpie added is still marked set: %s", b)
+	}
+	// carried in front of the old API: taken off, the old one kept
+	writeList([]map[string]any{{"vendor": "searxng", "url": "https://searx.example"}, {"vendor": agy, "mix": true}, {"vendor": old, "mix": true}}, true, []string{old})
+	adopt()
+	if got := list(); got != "searxng "+old+"(mix)" {
+		t.Fatalf("the carried agy: %s", got)
+	}
+	// carried, then switched on by the user: theirs, kept
+	writeList([]map[string]any{{"vendor": agy}, {"vendor": old, "off": true}}, true, []string{old})
+	adopt()
+	if got := list(); got != agy+" "+old+"(off)" {
+		t.Fatalf("a carried agy the user switched on: %s", got)
+	}
+	// beside a SearXNG the user set up: theirs too
+	writeList([]map[string]any{{"vendor": "searxng", "url": "https://searx.example"}, {"vendor": agy}}, true, nil)
+	adopt()
+	if got := list(); got != "searxng "+agy {
+		t.Fatalf("agy beside another: %s", got)
+	}
+
+	// the user adds agy after the cleanup: it stays, and a search asks it
+	writeList(nil, false, nil)
+	adopt()
+	if err := provider.SetSearchAPI(provider.SearchAPI{Vendor: agy}); err != nil {
+		t.Fatal(err)
+	}
+	adopt()
+	if got := list(); got != agy {
+		t.Fatalf("agy the user added: %q", got)
+	}
+	if _, hits, err := New().apiSearch(ctx, "go"); err != nil || len(hits) != 1 || hits[0].Title != "agy k@agy" {
+		t.Fatalf("a search through agy the user added: %+v %v", hits, err)
+	}
+
+	// agy-cli switched off: its search asks it no more
+	id := provider.PluginID("agy-cli")
+	if err := provider.SetOff(id, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, hits, err := New().apiSearch(ctx, "go"); err == nil || len(hits) != 0 || !strings.Contains(err.Error(), "switched off") {
+		t.Fatalf("a search through agy switched off: %+v %v", hits, err)
+	}
+	if p, err := provider.Find(id); err != nil || SearchAccountsOn(*p) != 0 {
+		t.Errorf("accounts a search may take while switched off: %v", err)
 	}
 }

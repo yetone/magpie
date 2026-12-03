@@ -88,9 +88,9 @@ func pluginAskableLogins(pp plugin.Provider) []Login {
 }
 
 // usageWithheld are the plugin providers whose allowance magpie doesn't
-// ask for: Antigravity's (agy-cli, agy-tui, and the withdrawn Antigravity
-// plugin). Reading it is agy's /usage per account, about a dozen calls to
-// Google, asked again every few minutes, and in agy-cli's case through
+// ask for: those that act only when asked (askedOnly), Antigravity's.
+// Reading it is agy's /usage per account, about a dozen calls to Google,
+// asked again every few minutes, and in agy-cli's case through
 // `agy -p`, the one way of running agy that Google can tell apart from its
 // own TUI; developers said it puts the account at risk (xuanwo on X). T3
 // Code, which runs agy as agy-cli does (agy acp), asks Google nothing of
@@ -98,7 +98,7 @@ func pluginAskableLogins(pp plugin.Provider) []Login {
 // own. "Switch agy's account automatically", which the user turns on, reads
 // the account agy is on (agySwitchReading), and a refresh of agy-cli's
 // card or account row reads it once (agy_asked.go).
-var usageWithheld = map[string]bool{agyCLIID: true, "agy-tui": true, "antigravity": true}
+var usageWithheld = askedOnly
 
 // UsageWithheld says magpie asks plugin provider id for no account's
 // usage (usageWithheld), so the editor says so in place of a reading.
