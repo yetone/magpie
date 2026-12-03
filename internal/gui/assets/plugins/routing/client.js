@@ -2253,8 +2253,10 @@ function routingPage(part) {
   // and getTotalLength on each was a quarter of a busy page's time
   // (#3813).
   const measured = new WeakMap(); // path → { d, L, tips, pts, flat, ends }
+  // p is undefined for a row with no wire yet: a folded group in a group
+  // while the stage is rebuilt (#8767)
   function measure(p) {
-    const d = p.isConnected && p.getAttribute("d");
+    const d = p?.isConnected && p.getAttribute("d");
     if (!d) return null;
     let m = measured.get(p);
     if (!m || m.d !== d) measured.set(p, m = { d, tips: [], pts: [] });
