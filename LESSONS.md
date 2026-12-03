@@ -865,6 +865,20 @@ had when it was taken, not when it is looked at.**
   cut's test was green with the fix taken out.
 - Seen 1× (2026-11-17).
 
+**A goroutine that outlives its request takes the swappable values it
+reads when it starts.**
+- #8873 (12-03): ubuntu's -race job went red twice in a row on
+  TestFactoryStandardOutLeavesCore. Its swap of `awaitAllowance` raced
+  a narrowWhenRead goroutine that an earlier Codex test had begun and
+  never waited for. Every test that swaps the var waits on `narrowing`
+  for its own goroutines; none waits for another test's. The issue was
+  filed "not taking it" with the subtest named as the reader, so the
+  first fix to reach for (wait in that subtest) would have missed it.
+- A `var x = pkg.Func, swapped in tests` read off the request is a race
+  with whichever test swaps it next. Hand the goroutine the value when it
+  is started, and test it with a swap that doesn't wait.
+- Seen 1× (2026-12-03).
+
 **A fake or child process a test starts ends when the test does**, and
 **a timing test leaves room on both sides**, are in the code standards
 since 10-11. See [Moved to the code standards](#moved-to-the-code-standards).
