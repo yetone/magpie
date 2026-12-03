@@ -2598,6 +2598,13 @@ the first set. Any other value is dropped (`ClaudeLimitStatus`), as
 Claude Code drops it. The unified `-status`, `-representative-claim` and
 the overage headers aren't said on a reply that succeeded (#7405 is about
 the 429's).
+They are on a failed reply too, and the gateway reads a reply's headers
+for when to try again (`retryAfterSaid` in
+[`routing.go`](../../internal/gateway/routing.go)): a unified window's
+`-reset` counts there only beside its `-status: rejected`. Read as any
+reset header was, the kept 5-hour window's made a passing 502 (Claude
+Code's "temporary network issue") say "hours", so the account wasn't asked
+again after a moment (#8824).
 An event names only some windows (often `five_hour` alone): the rest
 stand as last kept, after a restart as `quotas.json` kept them, when
 they haven't renewed since (`keptClaudeWindows`; ifccod7391564 on X: the

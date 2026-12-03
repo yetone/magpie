@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/testenv"
@@ -187,22 +188,39 @@ func TestClaudeCodeNotLoggedInIsNotAskedAgain(t *testing.T) {
 
 // Claude Code's own word for a moment's failure of its sign-in check,
 // told as authentication_failed too, is a moment's: the account is asked
-// again after a pause, as before, and kept.
+// again after a pause, as before, and kept. So it is with a 5-hour window
+// kept for the account, as Claude Code tells one on every answer: its
+// reply says the window's reset (limitHeaders), which is when the window
+// renews, not when to try again (#8824: red in every full run, after an
+// earlier test's answer on a@example.com had kept one).
 func TestClaudeCodeTemporaryAuthErrorIsAskedAgain(t *testing.T) {
-	claudeMadeFirst(t, false)
-	claudeAlone(t)
-	calls := filepath.Join(t.TempDir(), "calls")
-	claudeSaysAuth(t, calls, "authentication_failed", "Authentication error · This may be a temporary network issue, please try again")
-	s := New()
-	t.Cleanup(s.subscription.abortAll)
-	if rec := askClaudeModel(s, "first"); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "sign in") {
-		t.Fatalf("%d %s", rec.Code, rec.Body.String())
-	}
-	if b, _ := os.ReadFile(calls); strings.Count(string(b), "turn\n") < 2 {
-		t.Fatalf("a moment's failure not asked again: %s", b)
-	}
-	if r := lastRoute(s); r.Tries[0].Fail == failAuth {
-		t.Fatalf("told as the sign-in: %+v", r.Tries)
+	for _, kept := range []string{"none", "allowed", "allowed_warning", "no status"} {
+		t.Run(kept, func(t *testing.T) {
+			claudeMadeFirst(t, false)
+			claudeAlone(t)
+			provider.ForgetClaudeLimitsForTest("a@example.com")
+			t.Cleanup(func() { provider.ForgetClaudeLimitsForTest("a@example.com") })
+			if kept != "none" {
+				status := kept
+				if kept == "no status" {
+					status = ""
+				}
+				provider.NoteClaudeLimits("a@example.com", []provider.ClaudeLimit{{Kind: "five_hour", Used: 0.1, ResetsAt: time.Now().Add(3 * time.Hour).Unix(), Status: status}})
+			}
+			calls := filepath.Join(t.TempDir(), "calls")
+			claudeSaysAuth(t, calls, "authentication_failed", "Authentication error · This may be a temporary network issue, please try again")
+			s := New()
+			t.Cleanup(s.subscription.abortAll)
+			if rec := askClaudeModel(s, "first"); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "sign in") {
+				t.Fatalf("%d %s", rec.Code, rec.Body.String())
+			}
+			if b, _ := os.ReadFile(calls); strings.Count(string(b), "turn\n") < 2 {
+				t.Fatalf("a moment's failure not asked again: %s; tries %+v", b, lastRoute(s).Tries)
+			}
+			if r := lastRoute(s); r.Tries[0].Fail == failAuth {
+				t.Fatalf("told as the sign-in: %+v", r.Tries)
+			}
+		})
 	}
 }
 

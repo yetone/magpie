@@ -2971,6 +2971,16 @@ func retryAfterSaid(h http.Header, now time.Time) time.Duration {
 		if d > 0 || len(vs) == 0 || !strings.Contains(k, "reset") || !strings.Contains(k, "ratelimit") {
 			continue
 		}
+		if base, ok := strings.CutSuffix(k, "-reset"); ok && strings.Contains(base, "ratelimit-unified") && h.Get(base+"-status") != "rejected" {
+			// an allowance window that didn't refuse (allowed,
+			// allowed_warning, or no status said) only says when it
+			// renews, not when to try again: magpie says a Claude
+			// account's kept 5-hour window on every reply of its own
+			// (limitHeaders), and a passing 502 beside it was taken to
+			// say "hours", so it was never asked again after a moment
+			// (#8824). A window Anthropic rejected says when it is back
+			continue
+		}
 		v := vs[0]
 		if t, err := time.Parse(time.RFC3339, v); err == nil {
 			d = max(d, t.Sub(now))

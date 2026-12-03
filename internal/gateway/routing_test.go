@@ -259,6 +259,32 @@ func TestSmartRouting(t *testing.T) {
 	}
 }
 
+// An Anthropic allowance window says when to try again only when it
+// refused: one allowed, near its cap or with no status said only renews
+// then, and magpie says a Claude account's kept window on every reply of
+// its own (#8824).
+func TestUnifiedResetSaysWhenOnlyForARefusal(t *testing.T) {
+	var h http.Header
+	reset := strconv.FormatInt(time.Now().Add(3*time.Hour).Unix(), 10)
+	for status, want := range map[string]bool{"allowed": false, "allowed_warning": false, "": false, "rejected": true} {
+		h = http.Header{}
+		h.Set("Anthropic-Ratelimit-Unified-5h-Reset", reset)
+		h.Set("Anthropic-Ratelimit-Unified-5h-Utilization", "0.1")
+		if status != "" {
+			h.Set("Anthropic-Ratelimit-Unified-5h-Status", status)
+		}
+		if d := retryAfter(h, time.Now()); (d > 0) != want {
+			t.Fatalf("5h window %q: retry after %v", status, d)
+		}
+	}
+	h = http.Header{}
+	h.Set("Anthropic-Ratelimit-Unified-Status", "rejected")
+	h.Set("Anthropic-Ratelimit-Unified-Reset", reset)
+	if d := retryAfter(h, time.Now()); d <= 0 {
+		t.Fatalf("the refusal's own reset not read: %v", d)
+	}
+}
+
 // A Claude account whose allowance isn't known goes before those known,
 // as its answer tells what it has left; one of another agent, after.
 func TestUnknownClaudeGoesFirst(t *testing.T) {
