@@ -24,7 +24,7 @@ func init() {
 func qoderMover(id string) *mover {
 	return &mover{
 		pkg:    "@magpie-community/opencode-qoder-auth",
-		min:    "0.2.88", // 0.2.88: a free account's check-in says Qoder gives free accounts no daily credits since 2026-11-19, instead of to install Qoder (plugins #1926, ReneXiong); the reasons for earlier mins are in this line's git history
+		min:    "0.2.89", // 0.2.89: a free account (personal_standard) shows its plan as Free (plugins #1913, MILTON12321); the reasons for earlier mins are in this line's git history
 		agents: []string{id},
 		out: func() ([]Moving, error) {
 			// nothing else writes the pairs while they are read
