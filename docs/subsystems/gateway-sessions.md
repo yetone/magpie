@@ -333,13 +333,31 @@ The row's Set price… and Clear usage… act on the router, which its calls
 were made and are priced under. `/api/model-speeds` sums the picks back
 into the router's ref, the one an agent's picker offers. Only the summary
 changes: picked.go is in neither `rowSource` nor `logSource`, so no row or
-log cache is made again. The Requests page still splits and filters by
-the model asked (its keys are rows' code); its search finds the served
-name, and a request's detail shows it. Verification:
+log cache is made again.
+
+The Requests page's Model speed table ranks the picks apart too:
+`speedRank.add` (speed_rank.go, in neither list) keys a router's call
+`router → picked` (`rankedModel`), and `ModelSpeed` gives the pick as
+Model and the router as `asked`, in the Models view and at each provider.
+usageapi names such a row as the Models list does, `auto → <model>`. Its
+Check… checks the router, the model a check can ask for, and the router's
+check shows on each of its picks. The counts are kept in page-v1.json,
+so the change raised `settledCountVersion` to 12: each user's settled
+page cells are counted once again on the first start, not the row or log
+caches. The chart's Split by (model, model · provider), its filter and
+the agents' models still go by the model asked: their keys are made in
+request_cells.go, ledger.go and request_page.go, which are rows' and log
+blocks' code, so splitting them would rebuild every user's
+requests-v1.bin and log index on upgrade. The Requests page's search
+finds the served name, and a request's detail shows it. Usage › Sessions
+lists a session's models by the model asked. Verification:
 `TestModelsCountARoutersCallsByTheModelItPicked`, `TestPicked`,
 `TestGroupAskedIsTheRouter`, `TestDirectCountsARoutersCallsByTheModelItPicked`,
 `TestModelsNameTheRouterAndTheModelItPicked`,
-`TestModelSpeedsSumARoutersPicks`, `usage-picked-model.test.cjs`.
+`TestModelSpeedsSumARoutersPicks`, `TestModelSpeedRankByTheModelARouterPicked`,
+`TestSpeedsNameTheRouterAndTheModelItPicked`,
+`TestNexusAutoSpeedsByTheModelItPicked`, `TestSettledCountedAsVersioned`,
+`usage-picked-model.test.cjs`, `usage-speed-picked.test.cjs`.
 
 Claude Code's sessions are read from every folder it is run in
 (`appdir.ClaudeHomes`, `sessions.ClaudeDirs`): `$CLAUDE_CONFIG_DIR` or

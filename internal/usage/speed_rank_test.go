@@ -264,3 +264,79 @@ func TestSpeedHistIsTheMap(t *testing.T) {
 		t.Fatalf("an empty histogram is written: %s", b)
 	}
 }
+
+// A router's calls are ranked by the model it picked, each its own row
+// with the router beside it, on each provider too (shisheng00 on X: Pi's
+// calls to Fireworks Nexus's auto were one auto row whichever model
+// answered). A router call whose reply named no model, or named the
+// router, stays on the router's row, and a model asked by its own name
+// and answered under another is not a pick.
+func TestModelSpeedRankByTheModelARouterPicked(t *testing.T) {
+	pageHome(t)
+	now := holdClock(t, time.Date(2026, 10, 9, 15, 0, 0, 0, time.Local))
+	at := now.Add(-time.Hour)
+	call := func(model, served string, ttft, ms int64) Row {
+		return Row{Record: Record{Time: at, Provider: "fireworks-nexus", Agent: "pi", Model: model, Served: served, Input: 100, Output: 500, TTFT: ttft, Millis: ms, Status: 200}}
+	}
+	const glm, ds = "accounts/fireworks/models/glm-5p3", "accounts/fireworks/models/deepseek-v4p1"
+	rows := []Row{
+		call("auto", glm, 1000, 6000),     // 100 tok/s
+		call("auto", glm, 1000, 6000),     // 100 tok/s
+		call("auto", ds, 2000, 22000),     // 25 tok/s
+		call("auto", "", 3000, 13000),     // no model named
+		call("auto", "auto", 3000, 13000), // the router named itself
+		call("gpt", "gpt-2026-10-01", 500, 5500),
+	}
+	gateway := &rowChunk{}
+	all := Ledgered{Agents: []string{"pi"}, Providers: []string{"fireworks-nexus"}}
+	for i, row := range rows {
+		gateway.add(row, "", int64(i), false)
+		all.Rows = append(all.Rows, row)
+		all.Sum.addRow(row)
+	}
+	type key struct{ asked, model string }
+	for name, query := range map[string]func(Filter) RequestPage{
+		"compact": func(f Filter) RequestPage { return buildRequestPage(Today, f, 0, 1, gateway, nil) },
+		"ledger":  func(f Filter) RequestPage { return pageFromLedger(Today, f, 0, 1, all) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			page := query(Filter{})
+			got := map[key]int{}
+			for _, s := range page.Speeds {
+				got[key{s.Asked, s.Model}] = s.Requests
+			}
+			want := map[key]int{{"auto", glm}: 2, {"auto", ds}: 1, {"", "auto"}: 2, {"", "gpt"}: 1}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("by model: %+v, want %v", page.Speeds, want)
+			}
+			if s := page.Speeds[len(page.Speeds)-1]; s.Asked != "auto" || s.Model != ds {
+				t.Fatalf("the slowest pick last: %+v", page.Speeds)
+			}
+			got = map[key]int{}
+			for _, s := range page.ProviderSpeeds {
+				if s.Provider != "fireworks-nexus" {
+					t.Fatalf("at %q: %+v", s.Provider, s)
+				}
+				got[key{s.Asked, s.Model}] = s.Tries
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("by provider: %+v, want %v", page.ProviderSpeeds, want)
+			}
+			// the rows a filter on the router keeps are its picks
+			if only := query(Filter{Model: "auto"}).Speeds; len(only) != 3 {
+				t.Fatalf("auto alone: %+v", only)
+			}
+		})
+	}
+	// the picks survive the chunks' merge and the file
+	a, b := speedRank{}, speedRank{}
+	a.add(&rows[0])
+	b.add(&rows[2])
+	part := addCells(&chunkPart{speeds: a}, &chunkPart{speeds: b})
+	disk := pageDiskPart(pageDiskEntry{Speeds: part.speeds})
+	for name, rank := range map[string]speedRank{"merged": part.speeds, "file": disk.speeds} {
+		if got := rank.result(); len(got) != 2 || got[0].Asked != "auto" || got[0].Model != glm || got[1].Model != ds {
+			t.Fatalf("%s: %+v", name, got)
+		}
+	}
+}

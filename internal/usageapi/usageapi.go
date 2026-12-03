@@ -597,12 +597,24 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	}
 	out.Speeds = []ModelSpeed{}
 	out.SpeedMin = usage.MinRankTokens
+	// a router's pick after the router, as the Models list names it:
+	// "auto → GLM 5.3"
+	picked := func(s usage.ModelSpeed, name string) string {
+		if s.Asked == "" {
+			return name
+		}
+		asked := s.Asked
+		if pub != nil {
+			asked = pub(asked)
+		}
+		return asked + " → " + name
+	}
 	for _, s := range l.Speeds {
 		name := s.Model
 		if pub != nil {
 			name = pub(name)
 		}
-		name = cmp.Or(models.any[s.Model], name)
+		name = picked(s, cmp.Or(models.any[s.Model], name))
 		out.Speeds = append(out.Speeds, ModelSpeed{ModelSpeed: s, Name: name})
 	}
 	out.ProviderSpeeds = []ProviderSpeed{}
@@ -611,7 +623,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 		if pub != nil {
 			name = pub(name)
 		}
-		name = cmp.Or(models.of(s.Provider, s.Model), name)
+		name = picked(s.ModelSpeed, cmp.Or(models.of(s.Provider, s.Model), name))
 		a := which(s.Provider)
 		out.ProviderSpeeds = append(out.ProviderSpeeds, ProviderSpeed{ProviderSpeed: s, Name: name, ProviderName: a.Name, Icon: a.Icon})
 	}

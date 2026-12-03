@@ -49,3 +49,54 @@ func TestModelsNameTheRouterAndTheModelItPicked(t *testing.T) {
 		t.Fatalf("glm-5's row: %v (all %s)", own, b)
 	}
 }
+
+// The Model speed table names a row of a model auto picked as the Models
+// list does, "auto → <model>", with the router beside it (asked), in its
+// Models view and at each provider; a model asked by its own name keeps
+// its own name.
+func TestSpeedsNameTheRouterAndTheModelItPicked(t *testing.T) {
+	home := t.TempDir()
+	testenv.SetHome(t, home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	now := time.Now()
+	for i, r := range []usage.Record{
+		{Provider: "fireworks-nexus", Model: "auto", Served: "accounts/fireworks/models/kimi-k2p6"},
+		{Provider: "fireworks-nexus", Model: "auto", Served: "accounts/fireworks/models/glm-5p3"},
+		{Provider: "fireworks-nexus", Model: "glm-5", Served: "glm-5"},
+	} {
+		r.Time, r.Agent, r.Status = now.Add(-time.Duration(i+1)*time.Minute), "pi", 200
+		r.Input, r.Output, r.TTFT, r.Millis = 100, 500, 1000, 6000
+		usage.Append(r)
+	}
+	b, err := json.Marshal(LedgerPage(usage.All, usage.Filter{}, 0, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Speeds         []struct{ Model, Asked, Name string } `json:"speeds"`
+		ProviderSpeeds []struct{ Model, Asked, Name string } `json:"provider_speeds"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"auto → accounts/fireworks/models/kimi-k2p6": "auto accounts/fireworks/models/kimi-k2p6",
+		"auto → accounts/fireworks/models/glm-5p3":   "auto accounts/fireworks/models/glm-5p3",
+		"glm-5": " glm-5",
+	}
+	for what, rows := range map[string][]struct{ Model, Asked, Name string }{"speeds": got.Speeds, "provider speeds": got.ProviderSpeeds} {
+		seen := map[string]string{}
+		for _, s := range rows {
+			seen[s.Name] = s.Asked + " " + s.Model
+		}
+		if len(seen) != len(want) {
+			t.Fatalf("%s: %+v", what, rows)
+		}
+		for name, w := range want {
+			if seen[name] != w {
+				t.Errorf("%s: %q is %q, want %q (all %+v)", what, name, seen[name], w, rows)
+			}
+		}
+	}
+}

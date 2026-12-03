@@ -2896,7 +2896,9 @@ function drawLedSpeed(l) {
   ledSpeedLast = l;
   const byProv = ledSpeedBy === "provider";
   const checks = byProv ? ledChecks() : {};
-  const list = ((byProv ? l.provider_speeds : l.speeds) || []).map((x) => byProv ? { ...x, check: checks[x.provider + "\u0000" + x.model] } : x);
+  // a row of a model a router picked is checked as the router: the model
+  // the check can ask for, as the Models list's actions act on it
+  const list = ((byProv ? l.provider_speeds : l.speeds) || []).map((x) => byProv ? { ...x, check: checks[x.provider + "\u0000" + (x.asked || x.model)] } : x);
   box.hidden = !(l.speeds?.length || l.provider_speeds?.length);
   box.replaceChildren();
   if (box.hidden) return;
@@ -2979,10 +2981,11 @@ function drawLedSpeed(l) {
     const act = el("td", "act");
     const go = el("button", "text led-spd-check", t("Check…"));
     go.type = "button";
-    go.title = t("Check {model} on {provider} with a few small real calls", { model: x.name || x.model, provider: x.provider_name || x.provider });
+    const checkName = x.asked ? (x.name || "").split(" \u2192 ")[0] || x.asked : x.name || x.model;
+    go.title = t("Check {model} on {provider} with a few small real calls", { model: checkName, provider: x.provider_name || x.provider });
     go.onclick = async () => {
       try { window.relayCheck || await import(new URL("relaycheck.js", document.baseURI).href); } catch (err) { return status(err.message, "err"); }
-      relayCheck(x.provider, x.model, x.provider_name || x.provider, x.name || x.model);
+      relayCheck(x.provider, x.asked || x.model, x.provider_name || x.provider, checkName);
     };
     act.append(go);
     tr.append(act);
