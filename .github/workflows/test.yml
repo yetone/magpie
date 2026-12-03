@@ -26,13 +26,18 @@ jobs:
     strategy:
       fail-fast: false
       # macOS runs in four parts at once: the packages but the gateway in
-      # three shares (build/pkg-shards.sh), and the gateway with the race
-      # steps. In one job it took ~93 minutes on a 3-core runner, and its
-      # Test step met the 75m cap with no test failing (#6903): the cap was
-      # set when that step took 31. Ubuntu and Windows run whole.
+      # three shares (build/pkg-shards.sh), and the gateway. In one job it
+      # took ~93 minutes on a 3-core runner, and its Test step met the 75m
+      # cap with no test failing (#6903): the cap was set when that step
+      # took 31. Windows runs whole.
+      # The race steps run once, on Linux, in a part of their own. The
+      # gateway has no macOS-only code (cpu_unix.go is shared), and its race
+      # suite ran on both: ~30 of macOS gateway's ~46 minutes, and ~22 of
+      # ubuntu's ~40, the two longest jobs of the run.
       matrix:
         include:
           - os: ubuntu-latest
+          - {os: ubuntu-latest, part: race}
           - os: windows-latest
           - {os: macos-latest, part: '1/3'}
           - {os: macos-latest, part: '2/3'}
@@ -104,7 +109,7 @@ jobs:
       # Unformatted files reached main 8 times from 10-01 to 10-06 and each
       # took a gofmt commit of its own. Linux only: Windows checks out CRLF.
       - name: Gofmt
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part == ''
         shell: bash
         run: |
           bad=$(gofmt -l $(git ls-files '*.go'))
@@ -124,7 +129,7 @@ jobs:
       # cancelled by hand. A share of macOS's packages takes ~20 minutes, and
       # ubuntu's whole run ~11.
       - name: Test
-        if: runner.os != 'Windows' && matrix.part != 'gateway'
+        if: runner.os != 'Windows' && matrix.part != 'gateway' && matrix.part != 'race'
         timeout-minutes: 45
         shell: bash
         env:
@@ -158,7 +163,7 @@ jobs:
           go test -v -count=1 ./internal/plugin/ -run '^(TestHostStartsPastAnOverlongStderrLine|TestDrainStderrKeepsTheChildGoing)$'
 
       - name: Production plugin flow
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part == ''
         timeout-minutes: 10
         env:
           MAGPIE_FLOW_BIG: '1'
@@ -172,7 +177,7 @@ jobs:
       # one process per core at a time, each taking the next chunk when done
       # (#923, #5361); each process isolates its own home.
       - name: Race
-        if: runner.os != 'Windows' && (matrix.part == '' || matrix.part == 'gateway')
+        if: matrix.part == 'race'
         shell: bash
         run: |
           go test -race -c -o "$RUNNER_TEMP/gateway.race" -tags "${{ steps.tags.outputs.tags }}" ./internal/gateway/
@@ -181,7 +186,7 @@ jobs:
 
       # Account usage mixes cached results with concurrent fetches.
       - name: Race account usage
-        if: runner.os != 'Windows' && (matrix.part == '' || matrix.part == 'gateway')
+        if: matrix.part == 'race'
         run: go test -race -tags "${{ steps.tags.outputs.tags }}" ./internal/provider/ -run '^Test(LoginUsage|SubscriptionUsageEachAccount)'
 
       # Some tests fake a home through $HOME, which Windows doesn't read
