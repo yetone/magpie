@@ -31,7 +31,11 @@ func TestStaleLatestIsNotUpToDate(t *testing.T) {
 	oldV := Version
 	Version = "0.1.1402"
 	defer func() { Version = oldV }()
-	u := &updater{} // nothing it may replace: a newer one is "available"
+	// nothing it may replace: a newer one is "available". It asks in the
+	// pages' language: a check in another one (en, CI's system language)
+	// has the first zh read ask the feed again for zh notes (relang),
+	// which isn't the second check this test counts (#6575).
+	u := &updater{lang: "zh"}
 	oldU := updates
 	updates = u
 	defer func() { updates = oldU }()
