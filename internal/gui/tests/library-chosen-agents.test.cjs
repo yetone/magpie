@@ -3,8 +3,9 @@
 // the rest under Not set up), and the Library still listed every agent.
 // It lists the chosen ones now, and any agent an item is on for; the rest
 // wait behind one +n chip, or one folded row, that opens them. A server's
-// row stays open once opened, a click on an agent it opened included. A
-// new server starts with the chosen agents. With none chosen, every agent
+// row stays open once opened, a click on an agent it opened included; so
+// does a set of instructions' row. A new server starts with the chosen
+// agents. With none chosen, every agent
 // is listed as before (the other Library tests). Chromium and WebKit, in
 // English and Chinese, narrow and wide. No backend: the API is faked here.
 const assert = require("node:assert/strict");
@@ -21,10 +22,10 @@ const NAMES = { claude: "Claude Code", codex: "Codex", cursor: "Cursor", windsur
 const field = (value) => ({ key: "model", label: "model", value, options: value ? [{ value, label: value, icon: "generic" }] : [] });
 // claude and codex are set up; the rest have nothing set
 const stateAgents = IDS.map((id, i) => ({ id, name: NAMES[id], path: `~/.${id}/settings.json`, icon: "generic", wired: i < 2, fields: [field(i < 2 ? "m-" + id : "")] }));
-const library = (servers) => ({
+const library = (servers, instructions) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   agents: IDS.map((id) => ({ id, name: NAMES[id], icon: "generic", skills: `${HOME}/.${id}/skills`, mcp: `${HOME}/.${id}/mcp.json`, instructions: `${HOME}/.${id}/AGENTS.md` })),
-  instructions: {
+  instructions: instructions || {
     shared: "Be brief.",
     sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
     // Windsurf reads them, though it isn't chosen
@@ -46,7 +47,13 @@ function server(lang, st, posts) {
       st.servers = st.servers.map((s) => (s.name === body.name ? { ...s, agents: body.agents } : s));
       return json({ ...library(st.servers), result: { changed: body.agents } });
     }
-    if (url.pathname === "/api/library") return json(library(st.servers));
+    if (url.pathname === "/api/library/instructions/save" && req.method() === "POST") {
+      const body = req.postDataJSON();
+      posts.push(body);
+      st.instructions.sets = st.instructions.sets.map((x) => (body.setAgents?.[x.id] ? { ...x, agents: body.setAgents[x.id] } : x));
+      return json({ ...library(st.servers, st.instructions), result: { changed: [] } });
+    }
+    if (url.pathname === "/api/library") return json(library(st.servers, st.instructions));
     if (url.pathname === "/api/library/mcp/check") return json({ servers: {} });
     if (url.pathname === "/api/agents/cli") return json({ agents: {}, pending: false });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -143,6 +150,37 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(await litOf(page, pick), ["claude", "codex"]);
 
           // nothing runs off a narrow window
+          assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, scrollX]), [true, 0]);
+          await ctx.close();
+        });
+
+        await t.test(`${lang} ${width} a set's agents`, async () => {
+          // a set given to Claude Code, which every agent reads
+          const st = {
+            servers: [],
+            instructions: {
+              shared: "Be brief.",
+              sets: [{ id: "default", name: "", on: true, text: "Be brief." }, { id: "team", name: "Team", on: true, text: "Team rules", agents: ["claude"] }],
+              agents: IDS.map((id) => ({ agent: id, name: NAMES[id], icon: "generic", path: `${HOME}/.${id}/AGENTS.md`, on: true, extra: "" })),
+            },
+          };
+          const posts = [];
+          const { ctx, page } = await open(browser, lang, width, "instructions", st, posts);
+          page.on("pageerror", (e) => errors.push(e.message));
+          const chips = `${view} .lib-set:has(.name:text-is("Team")) > .lib-agents`;
+          await page.locator(chips).waitFor();
+          assert.deepEqual(await chipsOf(page, chips), ["claude", "codex", "+4"]);
+          await page.locator(`${chips} > .lib-ag.more`).click();
+          assert.deepEqual(await chipsOf(page, chips), IDS);
+          assert.equal(await page.locator(`${view} .lib-set.open, ${view} .lib-setagents`).count(), 0, "the set didn't open");
+          // one of them given it: written, and the row stays open after the redraw
+          await page.locator(`${chips} > .lib-ag[data-agent="gemini"]`).click();
+          for (let i = 0; i < 100 && !posts.length; i++) await page.waitForTimeout(20);
+          assert.deepEqual(posts[0], { setAgents: { team: ["claude", "gemini"] } });
+          await page.locator(`${chips} > .lib-ag[data-agent="gemini"].on`).waitFor();
+          await page.waitForTimeout(300);
+          assert.deepEqual(await chipsOf(page, chips), IDS);
+          assert.deepEqual(await litOf(page, chips), ["claude", "gemini"]);
           assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, scrollX]), [true, 0]);
           await ctx.close();
         });

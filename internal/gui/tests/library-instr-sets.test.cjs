@@ -129,7 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { ctx, page, posted } = await open(lang, width, library(true, ["codex"]));
           assert.equal((await page.locator(`${view} .lib-reads`).textContent()).trim(), w.both);
           const work = page.locator(`${view} .lib-set`).nth(1);
-          assert.equal((await work.locator(".lib-tag.lib-setfor").textContent()).trim(), "Codex");
+          assert.deepEqual(await work.locator(".lib-setfor .lib-ag[aria-pressed=\"true\"]").evaluateAll((cs) => cs.map((c) => c.dataset.agent)), ["codex"]);
           assert.equal(await page.locator(`${view} .lib-set`).nth(0).locator(".lib-setfor").count(), 0, "a set for every agent names none");
           await work.click();
           const chips = page.locator(`${view} .lib-setagents .lib-ag`);

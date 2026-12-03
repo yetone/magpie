@@ -3219,6 +3219,16 @@ magpie.plugin("library", (ctx) => {
     body.append(bar);
   }
 
+  // a set given to the agents lit; none lit switches it off. Its key keeps
+  // the set's +n open once opened, in its row and its detail alike
+  const giveSet = (x) => {
+    const go = (next) => {
+      const c = next.length ? { setAgents: { [x.id]: next } } : { setsOn: { [x.id]: false } };
+      change("instructions/save", c, next.length ? t("{name} is for {agents}", { name: setName(x), agents: next.map(nameOf).join(", ") }) : t("No agent reads {name} now", { name: setName(x) }));
+    };
+    go.key = "instructions set\n" + x.id;
+    return go;
+  };
   function setRow(x) {
     const isOpen = openSet === x.id;
     const text = texts[x.id] ?? x.text;
@@ -3235,13 +3245,17 @@ magpie.plugin("library", (ctx) => {
     who.append(el("div", "name", setName(x)));
     const first = text.split("\n").find((l) => l.trim()) || "";
     who.append(el("div", "sub", first ? first.replace(/^#+\s*/, "") : t("Empty")));
+    // the agents it is given to, as an MCP server's row shows them: their
+    // icons, each name on its chip's tooltip, not a line of names that
+    // took the row's width (CyberCaius on Discord)
+    const forSome = x.on && given.length ? [agentChips(readers(), given, giveSet(x))] : [];
+    if (forSome.length) forSome[0].classList.add("lib-setfor");
     const tags = el("div", "lib-tags");
-    if (x.on && given.length) tags.append(tag(given.map(nameOf).join(", "), "lib-setfor"));
     if (x.file) tags.append(tag(t("Your file"), "", t("Kept in {path}, not in the library: edits there reach the agents, and Save writes there", { path: tilde(x.file) })));
     if (text !== x.text) tags.append(tag(t("Not saved yet"), "warn"));
     const chev = el("span", "chev");
     chev.append(svg(CHEV_R, 11, 1.7));
-    row.append(who, tags, sw, chev);
+    row.append(who, tags, ...forSome, sw, chev);
     row.onclick = () => { openSet = isOpen ? null : x.id; removingSet = null; render(); };
     if (!isOpen) return [row];
 
@@ -3285,10 +3299,7 @@ magpie.plugin("library", (ctx) => {
       const lit = given.length ? given : all.map((a) => a.id);
       const r = el("div", "row lib-row lib-setagents");
       r.append(el("div", "who"));
-      r.append(agentChips(all, lit, (next) => {
-        const c = next.length ? { setAgents: { [x.id]: next } } : { setsOn: { [x.id]: false } };
-        change("instructions/save", c, next.length ? t("{name} is for {agents}", { name: setName(x), agents: next.map(nameOf).join(", ") }) : t("No agent reads {name} now", { name: setName(x) }));
-      }));
+      r.append(agentChips(all, lit, giveSet(x)));
       det.append(r);
     }
     const acts = el("div", "lib-acts");
