@@ -14665,7 +14665,8 @@ function quotaFill(w) {
 function winName(w) { return w.group ? w.name : winWord(w.name); }
 function quotaText(w) {
   if (w.unlimited) return t("Unlimited");
-  if (w.balance != null) return t("{n} left", { n: (countFormat.format(w.balance) + " " + t(w.unit || "")).trim() });
+  // shown: money as the balances it adds up are written (mergeQuotas)
+  if (w.balance != null) return t("{n} left", { n: w.shown || (countFormat.format(w.balance) + " " + t(w.unit || "")).trim() });
   // a text row used 100 is Claude's overages (claudeOveragesWindow): "In use", said in the reader's language
   if (w.text && w.used >= 100) return t("In use");
   // a Text row's display is said in the reader's language (the image row's "Used up" and "Unknown", #6160)

@@ -39,6 +39,7 @@
 // remembered by provider for the window and the panel alike
 // (magpie.usageAllFolded): quotaAllFolded says whether a provider's are.
 const WEEK = 7 * 864e5;
+const ONE_BALANCE = /^([^\d-]*)(-?\d[\d,]*(?:\.\d+)?)(\D*)$/;
 function mergeQuotas(subs, now = Date.now()) {
   const read = subs.filter((q) => !q.error && (q.windows?.length || q.balance));
   const unknown = subs.length - read.length;
@@ -79,6 +80,26 @@ function mergeQuotas(subs, now = Date.now()) {
     }
   }
   const windows = [];
+  // what is left on the accounts besides their windows, added up: their
+  // balances ("1,200 credits", "$12.50") of one unit, which no window
+  // stands for (CryptoSarom on X: two MiniMax Code accounts' credits read
+  // as one account's, the strip adding their windows and none of their
+  // balances, the panel showing one account under it). A balance a window
+  // of its card tells (withoutRepeat's repeats) counts all the same, so the
+  // sum is every account's, not only those whose window says another
+  // figure; one of them alone, or one every account's window tells
+  // already, is none
+  const bals = new Map();
+  for (const q of read) {
+    const s = q.balance || q.repeats, m = !q.balanceParts?.length && String(s || "").match(ONE_BALANCE);
+    if (!m || /^\s*[kmb万亿]/i.test(m[3])) continue;
+    const k = m[1] + "|" + m[3];
+    if (!bals.has(k)) bals.set(k, { s, n: 0, total: 0, told: 0 });
+    const b = bals.get(k);
+    b.n++;
+    b.total += Number(m[2].replace(/,/g, ""));
+    if (!q.balance || globalThis.balanceRepeated?.(q)) b.told++;
+  }
   for (const m of by.values()) {
     // one account's is already below, unless others have it and serve
     // none of its models
@@ -97,6 +118,14 @@ function mergeQuotas(subs, now = Date.now()) {
     if (m.soon) out.firstReset = new Date(m.soon).toISOString();
     if (m.out > 0) Object.assign(out, { runsOut: m.out, runsOutAt: new Date(m.outAt).toISOString() });
     windows.push(out);
+  }
+  for (const [k, b] of bals) {
+    if (b.n < 2 || b.told === b.n) continue;
+    const [pre, unit] = k.split("|"), total = Math.round(b.total * 100) / 100;
+    // a word after the amount is its unit ("credits"); a sign before it,
+    // money, written as the balances are ("$1,650.50")
+    windows.push({ name: "Balance", balance: total, ...(pre.trim() ? { shown: balanceAmount({ balance: b.s }, total) } : { unit: unit.trim() }),
+      accounts: b.n, unknown: 0, held: 0, how: "b", sum: true });
   }
   return { accounts: read.length, unknown, windows };
 }
@@ -124,8 +153,10 @@ function quotaAll(subs, cls = "", max = Infinity) {
     if (had) document.querySelector(`.quota-all[data-fold="${CSS.escape(p)}"] .quota-all-fold`)?.focus(NO_SCROLL);
     if (mode !== "panel") backToReader($("#view-usage"));
   };
-  const ws = familyWindows(all.windows);
-  for (const w of ws.slice(0, max)) {
+  // the balances added up stay when the windows are cut to max (the
+  // panel's three: an M Plan's 5 hours, week and credits)
+  const ws = familyWindows(all.windows), sums = ws.filter((w) => w.sum);
+  for (const w of [...ws.filter((w) => !w.sum).slice(0, Math.max(0, max - sums.length)), ...sums.slice(0, max)]) {
     const item = el("span", "quota-all-w");
     const name = winName(w) + (w.plan ? " · " + planName(w.plan) : "");
     item.append(el("span", "quota-all-name", name), el("span", "quota-all-n", quotaText(w)));

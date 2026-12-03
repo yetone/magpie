@@ -7562,12 +7562,14 @@ function routingPage(part) {
       seen.add(key);
       if (!subs.length) continue;
       const pv = i.cards ? subs[0].name || key : i.name || i.provider;
-      const read = subs.filter((q) => !q.error && q.windows?.length);
+      // an account with a balance alone is read (memberCards), its
+      // balance added up with the others' (mergeQuotas)
+      const read = subs.filter((q) => !q.error && (q.windows?.length || q.balance));
       // the figure is of the windows that stop the accounts (stopping):
       // a window a plugin sets aside (WorkBuddy's plan and extra credits,
       // beside the Total credits) is on hover only
       let ws, stops, unknown;
-      if (read.length === 1) [ws, stops, unknown] = [read[0].windows, stopping(read[0]).windows, subs.length - 1];
+      if (read.length === 1) [ws, stops, unknown] = [read[0].windows || [], stopping(read[0]).windows || [], subs.length - 1];
       else {
         // mergeQuotas is quotaall.js's: once it is in, the groups are drawn again
         if (!window.mergeQuotas) { quotaAllJS().then(() => { groupsQuotas = null; }); return []; }
@@ -7614,11 +7616,16 @@ function routingPage(part) {
   // magpie told of the provider serving it there, at its path or the
   // nearest parent that has any ("office/relay" for "office/relay/strata"),
   // never the card standing for the remote itself
+  // An account with a balance and no window beside ones with windows (a
+  // MiniMax Code account with no credits batch live, CryptoSarom on X) is
+  // one of them all the same, its balance added up with theirs; keys with
+  // balances alone have no bar
   function memberCards(i) {
     const read = (q) => q.error || q.windows?.length;
-    if (!i.cards) return { key: i.provider, subs: quotas.filter((q) => !q.from && q.provider === i.provider && read(q)) };
+    const of = (list) => list.some(read) ? list.filter((q) => read(q) || q.balance) : [];
+    if (!i.cards) return { key: i.provider, subs: of(quotas.filter((q) => !q.from && q.provider === i.provider)) };
     for (let k = i.cards; k.length > i.provider.length && k.includes("/"); k = k.slice(0, k.lastIndexOf("/"))) {
-      const subs = quotas.filter((q) => q.from && q.provider === k && read(q));
+      const subs = of(quotas.filter((q) => q.from && q.provider === k));
       if (subs.length) return { key: k, subs };
     }
     return { key: i.cards, subs: [] };

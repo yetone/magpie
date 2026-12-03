@@ -752,12 +752,27 @@ each place is drawn again once it is in. All three come from
   it. The tooltip counts how many were held; each account's own card
   still shows the vendor's figure;
 - only what two or more accounts have goes together; family and pool
-  stay, so `familyWindows` folds the result as an account's.
+  stay, so `familyWindows` folds the result as an account's;
+- the accounts' own balances (a card's `balance`, "1,200 credits",
+  "$12.50"), what each has left besides its windows, are added up as a
+  last item, Balance, when two or more have one in one unit: a word
+  after the amount is its unit, a sign before it money, written as the
+  balances are (`shown`, `balanceAmount`). A balance a window of its
+  card tells (`withoutRepeat`'s `repeats`) counts too, so the sum is
+  every account's; when every one is told by a window, there is none.
+  Before, the strip added only windows: two MiniMax Code accounts, one
+  with a credits window and one with its balance alone, had no strip,
+  the panel showed one account under it, and the routing line said the
+  one account's credits (CryptoSarom on X). The panel's strip, cut to
+  three items, keeps it. A routing group's line counts an account with
+  a balance and no window among its provider's others (`memberCards`);
+  a provider of keys with balances alone still has no line.
 
 No account is named in it, and each account stays below it as it was.
 There is no switch: it is additive, and the figure follows used or left
 with the rest. See `usage-merge.test.cjs` (the merge) and
-`usage-all-accounts.test.cjs` (the three places).
+`usage-all-accounts.test.cjs` (the three places), and
+`usage-all-balances.test.cjs` (the balances, in the three places).
 
 In the tray panel each account's card says its own counted allowance
 under its rings (`.pq-own`, `quotaText` as the strip uses it): a window
