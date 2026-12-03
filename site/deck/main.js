@@ -648,17 +648,14 @@ function start(cards, renderer, canvas, MC, bird) {
   // even a soft flick is long in the air; how hard the air holds it past
   // the top, how long it takes to, and the speed it stops at
   const GAIN = 5, FAST = 46, GRAV = 1.5, K1 = 0.11, K2 = 0.025, CURL = 0.02, MINUP = 3.2, GRIPK = 1.4, GRIP = 0.7, STOP = 0.06;
-  // the spin: at least W0 turns a second as it leaves the hand, faster the
-  // harder it was thrown. It keeps that speed a while, is half as fast
-  // half way, and eases to rest as it stops (its speed 1 - 3u² + 2u³ of
-  // the flight u; spun, the share of its turns made by u), so it settles
-  // into the pose and doesn't break off spinning. At most W1 turns a
-  // second at 60Hz (twice that at 120Hz), 0.3 of a turn a frame: smeared
-  // over its turn (smear), it never looks to spin back. Without the smear
-  // (no float target) a fifth of a turn a frame. SPIN: its speed leaving
-  // over its mean speed in the air
-  const W0 = 14, W1 = 18, SPIN = 2;
-  const spun = (u) => 2 * u - 2 * u ** 3 + u ** 4;
+  // the spin: W0 to W1 turns a second as it leaves the hand, faster the
+  // harder it was thrown, and braked by the same air as its flight, KS
+  // times as hard: fastest near the hand, losing most of it early while
+  // the card is fast and the drag strong, slower the further it goes, and
+  // still as it stops. At most 0.3 of a turn a frame: smeared over its
+  // turn (smear), it never looks to spin back. Without the smear (no float
+  // target) a fifth of a turn a frame
+  const W0 = 12, W1 = 16, KS = 0.7;
   // the chase: how long behind the card in time, or how far behind it if
   // that is sooner; how long it takes to come round behind it, and how far
   // out to the side
@@ -674,6 +671,11 @@ function start(cards, renderer, canvas, MC, bird) {
   function flight(t, o) {
     const u = clamp(t, 0, deal.land) / DT, k = Math.min(Math.floor(u), deal.n - 2), f = u - k;
     return o.set(mix(deal.X[k], deal.X[k + 1], f), mix(deal.Y[k], deal.Y[k + 1], f), mix(deal.Z[k], deal.Z[k + 1], f));
+  }
+  // how far round it has spun at deal time t, 0 to 1 of its turns
+  function spun(t) {
+    const u = clamp(t, 0, deal.land) / DT, k = Math.min(Math.floor(u), deal.n - 2);
+    return mix(deal.R[k], deal.R[k + 1], u - k);
   }
   // its wide side level, leaning back, tipped
   const poseQ = (q) => q.copy(deal.Qb).multiply(tmpQ.setFromAxisAngle(XA, -LEAN)).multiply(tmpQ.setFromAxisAngle(ZA, deal.side * TIP));
@@ -706,9 +708,12 @@ function start(cards, renderer, canvas, MC, bird) {
     const p = deal.P0.clone(), a = V3(), c = V3(), curl = CURL * -deal.side * (4 + Math.min(sp, 8));
     const max = Math.ceil(12 / DT);
     deal.X = new Float32Array(max); deal.Y = new Float32Array(max); deal.Z = new Float32Array(max);
-    let k = 0, b = -1;
+    const R = (deal.R = new Float64Array(max));
+    // its spin as it leaves the hand, turns a second
+    const top = acc ? clamp(0.3 * hz, 12, 2 * W1) : clamp(0.2 * hz, 12, 24);
+    let k = 0, b = -1, om = Math.min(clamp(10 + sp / 4, W0, W1), top), th = 0;
     for (; k < max - 1; k++) {
-      deal.X[k] = p.x; deal.Y[k] = p.y; deal.Z[k] = p.z;
+      deal.X[k] = p.x; deal.Y[k] = p.y; deal.Z[k] = p.z; R[k] = th;
       // past the top the air takes hold: gravity and the curl let go, and
       // it slows to a stop
       if (b < 0 && v.y < 0) b = 0;
@@ -716,16 +721,20 @@ function start(cards, renderer, canvas, MC, bird) {
       if (w >= 1 && sv < STOP) break;
       a.set(0, -GRAV * (1 - w), 0).addScaledVector(v, -(K1 + K2 * sv + GRIPK * w)).add(c.crossVectors(UP, v).multiplyScalar(curl * (1 - w)));
       v.addScaledVector(a, DT); p.addScaledVector(v, DT);
+      om -= KS * (K1 + K2 * sv + GRIPK * w) * om * DT; th += om * DT;
       if (b >= 0) b += DT;
     }
-    deal.X[k] = p.x; deal.Y[k] = p.y; deal.Z[k] = p.z;
+    deal.X[k] = p.x; deal.Y[k] = p.y; deal.Z[k] = p.z; R[k] = th;
     deal.n = k + 1; deal.land = k * DT;
     deal.C.copy(p);
     deal.reach = deal.C.distanceTo(deal.P0);
-    // whole turns, so it ends square: fastest as it leaves the hand, the
-    // harder it was thrown the faster, and slowing to a stop as it stops
-    const top = acc ? clamp(0.3 * hz, W1, 2 * W1) : clamp(0.2 * hz, 12, 24);
-    deal.turns = clamp(Math.floor((clamp(14 + sp / 3, Math.min(W0, top), top) * deal.land) / SPIN), 4, 120);
+    // the little spin the air leaves it at the stop is taken off evenly
+    // over the flight, so it comes to rest there; then whole turns, so it
+    // ends square
+    const L = deal.land;
+    for (let j = 0; j <= k; j++) R[j] -= (om * (j * DT) ** 2) / (2 * L || 1);
+    deal.turns = clamp(Math.round(R[k]), 4, 120);
+    for (let j = 0; j <= k; j++) R[j] /= R[k] || 1;
     deal.spin = -deal.side * deal.turns * 2 * Math.PI;
     deal.lean = Math.min(1, sp / 3);
     // the pose: its face turned a little off where the camera ends, which
@@ -760,7 +769,7 @@ function start(cards, renderer, canvas, MC, bird) {
       // spins, and over the second half rights itself into the pose
       const eR = inOut(clamp((u - 0.4) / 0.6, 0, 1));
       const tilt = 0.8 * deal.lean * outC(clamp(t / 0.2, 0, 1)) * (1 - eR);
-      q.copy(deal.Q0).slerp(poseQ(tmpQ2), eR).multiply(tmpQ.setFromEuler(tmpE.set(tilt, 0, deal.spin * spun(u))));
+      q.copy(deal.Q0).slerp(poseQ(tmpQ2), eR).multiply(tmpQ.setFromEuler(tmpE.set(tilt, 0, deal.spin * spun(t))));
       return;
     }
     // stopped: it locks into the pose with one shiver about its upright, and holds

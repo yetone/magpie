@@ -718,7 +718,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       const d0 = await dealt();
       assert.ok(d0.land >= 3.2, `the card isn't long in the air: ${d0.land}s`);
       assert.ok(d0.reach >= 3, `the card doesn't go far: ${d0.reach}`);
-      assert.ok(d0.turns / d0.land >= 7, `the card doesn't spin fast: ${d0.turns} turns in ${d0.land}s`);
+      assert.ok(d0.turns / d0.land >= 3, `the card doesn't spin fast: ${d0.turns} turns in ${d0.land}s`);
       const near = await page.evaluate((p) => window.__deck.camera.position.distanceTo(new window.__deck.P[0].constructor(...p)), heldAt0);
       for (const t of [0.25, 0.3 * d0.land, 0.5 * d0.land, 0.7 * d0.land]) {
         await at(t);
@@ -774,9 +774,12 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         r.sort((x, y) => x - y);
         return r.length >= 3 ? r[r.length >> 1] : NaN;
       };
-      const w = [rate(0, 0.03), rate(0.45, 0.55), rate(0.9, 1)];
-      console.log(`  ${name}: spins ${w.map((x) => x.toFixed(2))} turns/s leaving, half way, stopping`);
-      assert.ok(w[0] >= 15, `the card doesn't spin fast as it leaves the hand: ${w[0]} turns/s`);
+      const w = [rate(0, 0.03), rate(0.45, 0.55), rate(0.9, 1)], qs = [rate(0.22, 0.28)];
+      console.log(`  ${name}: spins ${w.map((x) => x.toFixed(2))} turns/s leaving, half way, stopping; ${qs[0].toFixed(2)} a quarter way`);
+      assert.ok(w[0] >= 12 && w[0] <= 17, `the card doesn't spin fast as it leaves the hand, or spins too fast: ${w[0]} turns/s`);
+      // the air brakes it hardest near the hand, where the card is fast:
+      // it loses more of its spin over the first quarter than the second
+      assert.ok(w[0] - qs[0] > qs[0] - w[1], `the spin isn't braked hardest near the hand: ${w[0]}, ${qs[0]}, ${w[1]} turns/s leaving, a quarter and half way`);
       // that fast, each frame is drawn smeared over its turn, from many
       // turns while it spins fastest, and sharp again as it slows to a stop
       const sub = (a, b) => spin.filter((r) => r[0] >= a * d.land && r[0] <= b * d.land).map((r) => r[5]);
