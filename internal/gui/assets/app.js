@@ -2341,9 +2341,9 @@ function connectPanel(a, { fields, fieldBtn }) {
     holdAgentModels(a, pick);
     chips.append(pick);
     const v = kv(t("Model list"), chips);
-    // the app's menu takes only so many models (modelCountJSON.Menu):
-    // menucap.js
-    if (a.models.shown > a.models.menu) modDraw("menuCaps", () => import("./menucap.js"), () => v.append(...menuCaps(a)));
+    // the app's menu takes only so many models, or has no effort to pick
+    // for some (modelCountJSON.Menu, .Unleveled): menucap.js
+    if (a.models.shown > a.models.menu || a.models.unleveled) modDraw("menuCaps", () => import("./menucap.js"), () => v.append(...menuCaps(a)));
     if (a.id === "claude-desktop") v.append(desktopLongestLine());
     // its own Provider in model names, over Settings' (KillTry27355 on X);
     // an agent whose list doesn't take magpie's names has none

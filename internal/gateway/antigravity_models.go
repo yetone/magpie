@@ -42,10 +42,7 @@ const AntigravityFormat = "antigravity"
 func antigravityModels(w http.ResponseWriter, r *http.Request) {
 	shown := catalogFor(r)
 	labels := provider.LabelsFor(agentOf(r), shown)
-	start := ""
-	if AntigravityStart != nil {
-		start = AntigravityStart()
-	}
+	start := antigravityStartNow()
 	list := make([]map[string]any, 0, AntigravityMenuMax)
 	for _, p := range antigravityFit(shown, start) {
 		e := shown[p.i]
@@ -126,12 +123,36 @@ func antigravityOwn(shown []provider.Entry, start string) (int, []string) {
 // on take beyond its first (antigravityFit).
 func AntigravityMenuModels() int {
 	shown, _ := provider.CatalogFor("antigravity")
-	start := ""
-	if AntigravityStart != nil {
-		start = AntigravityStart()
-	}
-	_, own := antigravityOwn(shown, start)
+	_, own := antigravityOwn(shown, antigravityStartNow())
 	return AntigravityMenuMax - max(len(own)-1, 0)
+}
+
+// AntigravityUnleveled are the models the app's menu lists once by their
+// id though they have levels to pick (antigravityFit gave their levels no
+// room), by the names its picker shows them by. Its picker then has no
+// effort for them, while the ones before them have, with the same
+// efforts on in magpie (Neo on Discord): the Agents page names them.
+func AntigravityUnleveled() []string {
+	shown, _ := provider.CatalogFor("antigravity")
+	var out, labels []string
+	for _, p := range antigravityFit(shown, antigravityStartNow()) {
+		if len(p.levels) > 0 || antigravityLevels(shown[p.i].Efforts) == nil {
+			continue
+		}
+		if labels == nil {
+			labels = provider.LabelsFor("antigravity", shown)
+		}
+		out = append(out, labels[p.i])
+	}
+	return out
+}
+
+// antigravityStartNow is AntigravityStart's model, "" without one.
+func antigravityStartNow() string {
+	if AntigravityStart == nil {
+		return ""
+	}
+	return AntigravityStart()
 }
 
 // antigravityPick is a model the app's catalog lists, shown[i], and the

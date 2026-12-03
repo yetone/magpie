@@ -337,3 +337,114 @@ func TestAntigravityStartModelKeepsItsLevels(t *testing.T) {
 		})
 	}
 }
+
+// Neo on Discord: in Antigravity's picker some models had an effort menu
+// and later ones, with the same efforts on in magpie, had none. Each
+// effort is an entry of the app's 32, so with 23 models, 20 of them at
+// three levels, the first four get theirs and the other sixteen are
+// listed once. AntigravityUnleveled names exactly the models the catalog
+// lists once though they have levels, by the names the app shows; one
+// dragged to the front gets its levels, and with models taken out every
+// one has its levels and none is named.
+func TestAntigravityUnleveledAreTheModelsListedOnce(t *testing.T) {
+	t.Cleanup(provider.AntigravityBuiltinForTest()) // the retired built-in route
+	setup(t, provider.Anthropic, &fake{})
+	t.Cleanup(func() { AntigravityStart = nil })
+	AntigravityStart = func() string { return "" }
+	three := []string{"low", "medium", "high"}
+	var ids []string
+	var models []catalog.Model
+	for i := range 20 {
+		id := fmt.Sprintf("gemini-4-m%02d", i)
+		ids = append(ids, id)
+		models = append(models, catalog.Model{ID: id, Name: fmt.Sprintf("Gemini 4 M%02d", i), Efforts: three})
+	}
+	// one with a single effort, and one with none: no levels to give
+	ids = append(ids, "one", "none")
+	models = append(models, catalog.Model{ID: "one", Efforts: []string{"high"}}, catalog.Model{ID: "none"})
+	if err := provider.Save(provider.Provider{ID: "casa", Name: "casa", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: ids}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("casa", "http://127.0.0.1:1/v1", models); err != nil {
+		t.Fatal(err)
+	}
+	// the models the catalog lists once though they have levels, by name
+	once := func() []string {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/v1/models?format="+AntigravityFormat, nil)
+		req.Header.Set("Authorization", "Bearer "+TokenFor("antigravity"))
+		rec := httptest.NewRecorder()
+		New().Handler().ServeHTTP(rec, req)
+		var got struct {
+			List []struct{ ModelID, DisplayName string } `json:"list"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		if len(got.List) > AntigravityMenuMax {
+			t.Fatalf("%d entries; the app takes %d", len(got.List), AntigravityMenuMax)
+		}
+		var out []string
+		for _, m := range got.List {
+			if !strings.Contains(m.ModelID, ":") && strings.HasPrefix(m.ModelID, "casa/gemini-4-") {
+				out = append(out, m.DisplayName)
+			}
+		}
+		return out
+	}
+	names := func(from, to int) (out []string) {
+		for i := from; i <= to; i++ {
+			out = append(out, fmt.Sprintf("Gemini 4 M%02d", i))
+		}
+		return out
+	}
+	// by the names the app shows, the provider after them or not
+	plain := func(ns []string) (out []string) {
+		for _, n := range ns {
+			n, _, _ = strings.Cut(n, " · ")
+			out = append(out, n)
+		}
+		return out
+	}
+	check := func(when string, want []string) {
+		t.Helper()
+		if got, u := plain(once()), plain(AntigravityUnleveled()); !slices.Equal(got, want) || !slices.Equal(u, want) {
+			t.Errorf("%s: listed once %v\nAntigravityUnleveled() %v\nwant %v", when, got, u, want)
+		}
+	}
+	// the setup's own model is listed too: n models, and the room left
+	// over after one entry each goes two entries a model, in list order
+	shown, _ := provider.CatalogFor("antigravity")
+	n := len(shown)
+	if n < 22 || n > 24 {
+		t.Fatalf("%d models listed", n)
+	}
+	k := (AntigravityMenuMax - n) / 2
+	check(fmt.Sprintf("%d models", n), names(k, 19))
+
+	// dragged to the front, M19 takes the levels of the last one before
+	if err := provider.SetModelOrder("antigravity", []string{"casa/gemini-4-m19"}); err != nil {
+		t.Fatal(err)
+	}
+	check("M19 dragged first", names(k-1, 18))
+	if err := provider.SetModelOrder("antigravity", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// with models taken out, the room left over grows: with nine out, the
+	// last of the eleven left are listed once; with twelve out, every one
+	// has its levels
+	for _, c := range []struct {
+		out  int
+		want []string
+	}{{9, names((AntigravityMenuMax-n+9)/2, 10)}, {12, nil}} {
+		var hide []string
+		for i := range c.out {
+			hide = append(hide, fmt.Sprintf("casa/gemini-4-m%02d", 19-i))
+		}
+		if err := provider.SetHiddenModels("antigravity", hide); err != nil {
+			t.Fatal(err)
+		}
+		check(fmt.Sprintf("%d taken out", c.out), c.want)
+	}
+}

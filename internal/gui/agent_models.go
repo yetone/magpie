@@ -35,6 +35,11 @@ type modelCountJSON struct {
 	// when it takes fewer than magpie may list (agentMenus): the row says
 	// when the rest are left out
 	Menu int `json:"menu,omitempty"`
+	// Unleveled are the models the app's menu lists with no effort to
+	// pick though they have efforts (agentUnleveled), by the names it
+	// shows; Entries is how many entries the menu takes, one an effort
+	Unleveled []string `json:"unleveled,omitempty"`
+	Entries   int      `json:"entries,omitempty"`
 }
 
 // agentMenus is how many models an agent's app's menu takes. The Codex
@@ -58,6 +63,31 @@ func agentMenu(id string) int {
 		return f()
 	}
 	return 0
+}
+
+// agentUnleveled is, for an agent whose app's menu lists each effort of
+// a model as an entry of its own, the models it lists with no effort to
+// pick for want of room, and how many entries it takes. Antigravity's
+// takes 32 (gateway.AntigravityMenuMax): its picker gave efforts to the
+// first models and none to the later ones with the same efforts on,
+// which read as a bug (Neo on Discord).
+var agentUnleveled = map[string]struct {
+	names   func() []string
+	entries int
+}{
+	"antigravity": {gateway.AntigravityUnleveled, gateway.AntigravityMenuMax},
+}
+
+// withMenu sets c's Menu, and its Unleveled while every model fits the
+// menu (past it, the row says first that the menu leaves models out).
+func withMenu(c *modelCountJSON, id string) *modelCountJSON {
+	c.Menu = agentMenu(id)
+	if u, ok := agentUnleveled[id]; ok && (c.Menu == 0 || c.Shown <= c.Menu) {
+		if c.Unleveled = u.names(); len(c.Unleveled) > 0 {
+			c.Entries = u.entries
+		}
+	}
+	return c
 }
 
 // countNames is how many models' names modelCount gives.
@@ -209,16 +239,13 @@ func unservedIn(opts []agent.Option, first bool, unserved func() []provider.Unse
 func agentModelCount(a *agent.Agent, fields []fieldJSON) *modelCountJSON {
 	id := a.ListsFor()
 	if takesCatalog(fields) || a.ListsModels {
-		c := modelCount(id)
-		c.Menu = agentMenu(a.ID)
-		return c
+		return withMenu(modelCount(id), a.ID)
 	}
 	if _, only := provider.PickedModels(id); !only && len(provider.HiddenModels(id)) == 0 && len(provider.AgentsOff()) == 0 {
 		return nil
 	}
 	if c := modelCount(id); c.Shown < c.Listed {
-		c.Menu = agentMenu(a.ID)
-		return c
+		return withMenu(c, a.ID)
 	}
 	return nil
 }
