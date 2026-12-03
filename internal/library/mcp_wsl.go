@@ -1,13 +1,11 @@
 package library
 
-// magpie's own servers for an agent in WSL (#900, #7696): image here, and
-// the rest the same way, without --wsl. The library names
+// magpie's own servers for an agent in WSL (#900, #7696). The library names
 // it by this machine's binary, a Windows program, which the agent starts
 // through WSL's interop all the same: by the binary's path inside the
-// distro (/mnt/d/…/magpie-windows-amd64.exe), with --wsl telling it the
-// distro, so the paths the agent gives (its roots, a reference image, where
-// to save) are opened through \\wsl.localhost and the paths it answers are
-// the distro's. The Windows program reaches the gateway at 127.0.0.1 and
+// distro (/mnt/d/…/magpie-windows-amd64.exe), with --wsl giving the
+// distro to Image, Artifacts and Vision, so they can open its paths.
+// The Windows program reaches the gateway at 127.0.0.1 and
 // reads this machine's settings, as the app does; a Linux magpie in the
 // distro would need neither the gateway's address from inside WSL nor to be
 // the same version, and isn't looked for. A user's own Windows program is
@@ -29,11 +27,16 @@ func isSelf(s *Server) bool {
 	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "image"
 }
 
+// usesWSLPaths is whether the Windows bridge needs the agent's distro.
+func usesWSLPaths(s *Server) bool {
+	return isSelf(s) || ownServer(s) && len(s.Args) >= 2 && (s.Args[1] == "artifacts" || s.Args[1] == "vision")
+}
+
 // isBuiltinWSL is whether s is one of magpie's own `magpie mcp <name>`
 // servers (image, search, artifacts, browser, vision, memory, sessions,
 // api, and any added later), which an agent in WSL starts through interop
-// by the binary's path in the distro (#7696). Only image is told the
-// distro (--wsl); the others take no arguments of that kind.
+// by the binary's path in the distro (#7696). Servers that read Linux
+// paths are told the distro (--wsl).
 func isBuiltinWSL(s *Server) bool {
 	return isSelf(s) || ownServer(s) && len(s.Args) >= 2
 }
@@ -54,8 +57,8 @@ func (f *mcpFile) side(s *Server) (*Server, error) {
 	}
 	c := *s
 	c.Command = exe
-	if isSelf(s) {
-		c.Args = []string{"mcp", "image", "--wsl", f.Distro}
+	if usesWSLPaths(s) {
+		c.Args = []string{"mcp", s.Args[1], "--wsl", f.Distro}
 		if mount != "/mnt/" {
 			c.Args = append(c.Args, "--mount", mount)
 		}

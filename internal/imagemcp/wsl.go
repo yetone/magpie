@@ -28,13 +28,26 @@ var wsl *wslSide
 // options reads what follows "image": --wsl <distro>, --mount <dir>,
 // --home <dir>.
 func options(args []string) (*wslSide, error) {
+	return wslOptions("image", args)
+}
+
+// WSLPathMapper maps files named inside a distro for another MCP bridge.
+func WSLPathMapper(server string, args []string) (func(string) string, error) {
+	w, err := wslOptions(server, args)
+	if w == nil || err != nil {
+		return nil, err
+	}
+	return w.local, nil
+}
+
+func wslOptions(server string, args []string) (*wslSide, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
 	var w wslSide
 	for i := 0; i < len(args); i++ {
 		if i+1 >= len(args) {
-			return nil, errors.New("mcp image: " + args[i] + " needs a value")
+			return nil, errors.New("mcp " + server + ": " + args[i] + " needs a value")
 		}
 		switch v := args[i+1]; args[i] {
 		case "--wsl":
@@ -44,12 +57,12 @@ func options(args []string) (*wslSide, error) {
 		case "--home":
 			w.home = v
 		default:
-			return nil, errors.New("mcp image: unknown option " + args[i])
+			return nil, errors.New("mcp " + server + ": unknown option " + args[i])
 		}
 		i++
 	}
 	if w.distro == "" {
-		return nil, errors.New("mcp image: --mount and --home go with --wsl")
+		return nil, errors.New("mcp " + server + ": --mount and --home go with --wsl")
 	}
 	if w.mount == "" {
 		w.mount = "/mnt/"

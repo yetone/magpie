@@ -64,7 +64,11 @@ reads files the agent names, so a remote caller or a browser page gets 403
 is its stdio bridge, which sends the folder the agent started it in and
 the client name its `initialize` gave, as Magpie Memory's does
 (`withFolder`). It is listed among the gateway's own servers (`ownMCP`),
-so the MCP router offers it too.
+so the MCP router offers it too. A WSL agent on Windows gets the bridge
+directly, with `--wsl` and the distro's drive mount and home from the
+Library. The bridge maps Linux paths and local file URIs in a publish's
+page and supporting files to their Windows paths. Relative paths still
+use the agent's working folder.
 
 Behind the router, the bridge is run once for every agent, in magpie's
 own folder, so the folder and client name it sends are magpie's.
