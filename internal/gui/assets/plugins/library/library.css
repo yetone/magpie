@@ -1374,3 +1374,35 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 .pa-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 36px; padding: 0 12px; }
 .pa-row .art-ic { justify-content: center; }
 .pa-ago { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* the skill check (skillcheck.js): each finding's kind, file:line and
+   words; a warning marked by its tag's dot, never a stripe */
+.lib-scanbox:empty { display: none; }
+.lib-scanbox { flex: none; min-width: 0; }
+.lib-skillfile .lib-scanbox { max-height: min(34dvh, 260px); overflow-y: auto; overscroll-behavior: contain; }
+.lib-scan { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lib-scantitle { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
+.lib-scantitle b { font-weight: calc(600 + var(--ui-shift, 0)); }
+.lib-scanremove { flex: none; }
+.lib-scanlist { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lib-scanlist[hidden] { display: none; }
+.lib-scanitem { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--card-2); }
+.lib-scanhead { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11.5px; }
+.lib-scankind { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.lib-scanitem.warn .lib-scankind { color: var(--amber); }
+.lib-scanitem.warn .lib-scankind::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.lib-scanat { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--code-style, normal) var(--code-weight, 400) 11px var(--code-font, var(--code)); color: var(--muted); background: none; border: 0; padding: 0; text-align: start; }
+button.lib-scanat { cursor: pointer; transition: color .15s ease; }
+@media (hover: hover) and (pointer: fine) { button.lib-scanat:hover { color: var(--fg); text-decoration: underline; } }
+.lib-scantext { display: block; min-width: 0; font: var(--code-style, normal) var(--code-weight, 400) 11.5px/1.45 var(--code-font, var(--code)); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lib-scannotes { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; border: 0; background: none; font: inherit; font-size: 11.5px; color: var(--muted); padding: 2px 0; cursor: pointer; transition: color .15s ease; }
+.lib-scannotes .chev { display: inline-flex; transition: transform .2s cubic-bezier(.23, 1, .32, 1); }
+.lib-scannotes.open .chev { transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .lib-scannotes:hover { color: var(--fg); } }
+.lib-scanmore, .lib-scanwait, .lib-scanclean, .lib-scanerr { font-size: 11.5px; }
+.lib-scanerr { overflow-wrap: anywhere; }
+.lib-tag.lib-scantag { cursor: pointer; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .lib-tag.lib-scantag:hover { background: color-mix(in srgb, var(--amber) 22%, var(--amber-soft)); } }
+.lib-scanunder { margin: 0 6px 6px 32px; }
+.mk-scan { margin-top: 2px; }
+@media (prefers-reduced-motion: reduce) { .lib-scannotes .chev { transition: none; } }

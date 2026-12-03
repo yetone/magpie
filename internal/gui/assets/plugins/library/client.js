@@ -1788,6 +1788,16 @@ magpie.plugin("library", (ctx) => {
     return hold;
   }
 
+  // the skill check (skillcheck.js), imported the first time a skill's
+  // row, sheet or pick is drawn; f runs with it once it is here
+  let checkLoad = null;
+  const loadCheck = () => window.skillCheck ? Promise.resolve(window.skillCheck)
+    : (checkLoad ||= import(new URL("plugins/library/skillcheck.js", document.baseURI).href).then(() => window.skillCheck, () => { checkLoad = null; return null; }));
+  function withCheck(f) {
+    if (window.skillCheck) return f(window.skillCheck);
+    loadCheck().then((c) => c && f(c));
+  }
+
   // what memory suggests (memory.Suggest): a memory learned in several
   // projects to hold everywhere, a procedure searched for often to be a
   // skill; each taken or turned down for good
@@ -10701,6 +10711,7 @@ magpie.plugin("library", (ctx) => {
         else if (x.links) r.append(tag(t("links to GitHub"), "lib-as", t("The library's {name} came from a folder. This one takes its place and it updates from GitHub from then on; files of its own that differ are kept with the backups.", { name: x.name })));
         else if (x.as) r.append(tag(t("adds as {name}", { name: x.as }), "lib-as", t("The library has another skill called {name}, from elsewhere. This one goes in beside it as {as}.", { name: x.name, as: x.as })));
         list.append(r);
+        if (x.scan && !x.have) withCheck((k) => k.pickTag(x.scan, r));
       }
     };
     drawList();
@@ -10776,6 +10787,7 @@ magpie.plugin("library", (ctx) => {
     if (s.pending) nm.append(tag(t("Not fetched yet"), "warn lib-pending", t("Not fetched on this computer yet: Update tries again")));
     if (skillProblem(s)) nm.append(frontmatterTag(s));
     if (s.manual) nm.append(manualTag(s.name));
+    if (!s.missing) withCheck((c) => c.rowTag(s, lib, nm, () => viewSkill(s)));
     if (lib.skillRouter && s.router === "direct" && !s.manual) nm.append(tag(t("Not through the router"), "lib-direct", t("Each agent is given it as its own skill, as with the skill router off.")));
     // turned off on this computer alone: no agent here gets it, the ticks
     // stay what a sync carries to the others, and a sync doesn't turn it
@@ -11109,7 +11121,8 @@ magpie.plugin("library", (ctx) => {
     const noteIn = noteBox(was, t("e.g. For the weekly report; the other PDF skill is for forms"), (v) => { note = v; keep.hidden = !!ta || !noteDirty(); });
     const noteRow = el("div", "lib-skillnote");
     noteRow.append(...field(t("Note"), noteIn, noteHint()));
-    ed.append(head, noteRow, body, bar);
+    const check = el("div", "lib-scanbox");
+    ed.append(head, noteRow, check, body, bar);
     let cur = null, ta = null;
     const lf = (x) => x.replace(/\r\n?/g, "\n");
     const fileDirty = () => !!(ta && cur && ta.value !== lf(cur.text));
@@ -11177,6 +11190,7 @@ magpie.plugin("library", (ctx) => {
     };
     openLib(ed);
     read(file);
+    withCheck((c) => c.viewSection(s.name, check, { open: (f) => swap(f), remove: () => confirmRemoveSkill(s) }));
   }
   // a skill's file as it reads: Markdown drawn, front matter as rows
   // (name, description), anything else as its text
@@ -12087,11 +12101,21 @@ magpie.plugin("library", (ctx) => {
       n.title = t("{n} installs", { n: x.installs.toLocaleString(intlLang()) });
       foot.append(n);
     }
-    foot.append(el("span", "grow"), addButton(x, () => addSkill(x)));
+    foot.append(el("span", "grow"), addButton(x, () => checkedAdd(x)));
     c.append(top, d, foot);
     c.onclick = () => skillSheet(x);
     c.title = t("About {name}", { name: x.name });
     return c;
+  }
+
+  // a card's Add: the skill's files are checked first (fetched as adding
+  // it would, and kept for it); a warning, or a check that couldn't be
+  // made, opens its sheet to show it instead of adding
+  async function checkedAdd(x) {
+    const c = await loadCheck();
+    const r = c && await c.market(x).catch(() => null);
+    if (!r || c.warns(r)) { skillSheet(x); return false; }
+    return addSkill(x);
   }
 
   async function addSkill(x, agents) {
@@ -12178,7 +12202,7 @@ magpie.plugin("library", (ctx) => {
     // the rows: the repository's skills once fetched, else the list's
     const rows = () => r.found
       ? r.found.candidates.map((c) => ({ key: c.path, name: c.name, displayName: c.displayName || c.name, description: c.description,
-        frontmatterError: c.frontmatterError, sub: c.description || c.path || "", have: c.have, as: c.as }))
+        frontmatterError: c.frontmatterError, sub: c.description || c.path || "", have: c.have, as: c.as, scan: c.scan }))
       : g.skills.map((x) => ({ key: "m:" + x.skillId, name: x.name, sub: x.description || "", have: !!x.have, as: x.have && x.have !== x.name ? x.have : "" }));
     const syncGo = () => { const n = r.pick.size; go.textContent = n === 1 ? t("Install 1 skill") : t("Install {n} skills", { n }); go.disabled = !n; };
     const list = el("div", "lib-picks");
@@ -12208,6 +12232,7 @@ magpie.plugin("library", (ctx) => {
         else if (x.have) row.append(tag(t("in the library"), ""));
         else if (x.as) row.append(tag(t("adds as {name}", { name: x.as }), "lib-as", t("The library has another skill called {name}, from elsewhere. This one goes in beside it as {as}.", { name: x.name, as: x.as })));
         list.append(row);
+        if (x.scan && !x.have) withCheck((k) => k.pickTag(x.scan, row));
       }
     };
     const filter = el("input", "lib-filter");
@@ -12456,6 +12481,11 @@ magpie.plugin("library", (ctx) => {
     const src = el("div", "mk-hint");
     src.append(el("span", "", t("From")), extLink("https://github.com/" + x.source, "github.com/" + x.source));
     ed.append(src);
+    if (!x.have) {
+      const check = el("div", "lib-scanbox mk-scan");
+      ed.append(check);
+      withCheck((c) => c.marketSection(x, check));
+    }
     const agentsBox = el("div");
     const drawAgents = () => agentsBox.replaceChildren(agentChips(all, agents, (n) => { agents = n; drawAgents(); }, { names: true, all: true }));
     drawAgents();

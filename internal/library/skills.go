@@ -26,6 +26,7 @@ import (
 
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/internal/source"
 	"gopkg.in/yaml.v3"
 )
@@ -1103,6 +1104,8 @@ type Candidate struct {
 	// this one puts its files and source in that one's place, so it
 	// updates from here (skill_link.go)
 	Links bool `json:"links,omitempty"`
+	// Scan is the skill check of its files (skill_scan.go)
+	Scan *skillscan.Report `json:"scan,omitempty"`
 }
 
 // Probe is what was found at a source.
@@ -1547,7 +1550,16 @@ func skillsCommand(input string) string {
 // (or a folder in one), any other git repository (GitLab, one on a
 // company's own server; fetched with the user's git), a folder on this
 // machine, or a skills CLI command for one of them.
-func ProbeSkills(input string) (*Probe, error) { return probeSkills(input, "") }
+//
+// Each skill offered carries its check, for the page's picks: the probe
+// kept for installing is left as it was.
+func ProbeSkills(input string) (*Probe, error) {
+	p, err := probeSkills(input, "")
+	if err != nil {
+		return nil, err
+	}
+	return scanCandidates(p), nil
+}
 
 // probeSkills is ProbeSkills for the skill called name, when one is
 // wanted: a repository too big to download whole is then fetched only for

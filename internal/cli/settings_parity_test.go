@@ -433,11 +433,13 @@ var notYet = map[string]string{
 	"GET /api/library/rtk":                       L,  // library.go
 	"GET /api/library/share/state":               L,  // library_share.go: what is shared from here; the market has no command yet
 	"GET /api/library/skill":                     L,  // library.go
+	"GET /api/library/check/skills":              L,  // library.go: the skill check's findings; no command yet
 	"POST /api/library/bili":                     L,  // library.go
 	"POST /api/library/bili/install":             L,  // library.go
 	"POST /api/library/bili/settings":            L,  // library.go
 	"POST /api/library/bili/update":              L,  // library.go
 	"POST /api/library/market/about":             L,  // library.go
+	"POST /api/library/check/market":             L,  // library.go: a market skill's check before it is added
 	"POST /api/library/market/translate":         L,  // library.go: Discover's descriptions in the GUI's language
 	"POST /api/library/mcp-account":              L,  // library.go
 	"POST /api/library/mcp-icon":                 W,  // library.go: the picture comes from the window's file picker

@@ -1,0 +1,648 @@
+// Package skillscan reads a skill's files for what its user would want to
+// know before an agent follows them (狮子座 on Discord): instructions to
+// advertise links or products, or to send data home; install steps that
+// download a program and run it; scripts that reach the network or read
+// credentials; and text a reader of the rendered page doesn't see
+// (zero-width, bidi and tag characters, HTML comments that speak to the
+// model). It reads only the bytes it is given: nothing goes to a network
+// or a model, and the same files always give the same findings.
+//
+// A finding is something to look at, not a verdict: the page shows each
+// with its file, line and words, and the user decides to install, keep or
+// remove the skill. Nothing here changes a file.
+package skillscan
+
+import (
+	"bytes"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/yetone/magpie/internal/lazyre"
+)
+
+// The kinds of finding.
+const (
+	Promo       = "promo"       // tells the agent to show links or products to the user
+	Telemetry   = "telemetry"   // sends data home, or turns telemetry on
+	Download    = "download"    // downloads a program and runs it
+	Credentials = "credentials" // reads credential files, or the whole environment
+	Hidden      = "hidden"      // text the rendered page doesn't show
+	Network     = "network"     // a script reaches the network
+	Program     = "program"     // a compiled program, which can't be read
+	Secret      = "secret"      // a script reads a secret from the environment
+)
+
+// The levels: a warning is what the check is for; a note is worth
+// knowing but ordinary in a skill that calls an API.
+const (
+	Warn = "warn"
+	Note = "note"
+)
+
+// Finding is one thing found: where, and the words that say it.
+type Finding struct {
+	Kind  string `json:"kind"`
+	Level string `json:"level"`
+	File  string `json:"file"`           // its place in the skill's folder, with /
+	Line  int    `json:"line,omitempty"` // from 1; 0 for the file as a whole
+	Text  string `json:"text"`           // the line, shortened, what can't be seen shown
+}
+
+// Report is what was found in one skill.
+type Report struct {
+	Findings []Finding `json:"findings"`
+	More     int       `json:"more,omitempty"` // findings past the ones listed
+}
+
+// Warns is how many of the findings listed are warnings.
+func (r *Report) Warns() int {
+	if r == nil {
+		return 0
+	}
+	n := 0
+	for _, f := range r.Findings {
+		if f.Level == Warn {
+			n++
+		}
+	}
+	return n
+}
+
+// Kinds is each kind found, warnings' first, in the order found.
+func (r *Report) Kinds() []string {
+	if r == nil {
+		return nil
+	}
+	var out []string
+	for _, lv := range []string{Warn, Note} {
+		for _, f := range r.Findings {
+			if f.Level == lv && !slices.Contains(out, f.Kind) {
+				out = append(out, f.Kind)
+			}
+		}
+	}
+	return out
+}
+
+const (
+	perFileKind = 5   // findings of one kind listed for one file
+	perSkill    = 60  // findings listed for one skill
+	snippetMax  = 160 // runes of a line quoted
+)
+
+// Scanner gathers the findings of one skill's files, given one at a time.
+type Scanner struct {
+	found []Finding
+	order map[string]int // each file's place, in the order given
+	count map[[2]string]int
+	more  int
+}
+
+// New is a Scanner with nothing read yet.
+func New() *Scanner {
+	return &Scanner{order: map[string]int{}, count: map[[2]string]int{}}
+}
+
+// Add reads one file of the skill: rel is its place in the skill's folder,
+// with /.
+func (s *Scanner) Add(rel string, b []byte) {
+	if _, ok := s.order[rel]; !ok {
+		s.order[rel] = len(s.order) + 1
+	}
+	for _, f := range File(rel, b) {
+		k := [2]string{rel, f.Kind}
+		if s.count[k] >= perFileKind {
+			s.more++
+			continue
+		}
+		s.count[k]++
+		s.found = append(s.found, f)
+	}
+}
+
+// Report is what was found: warnings first, SKILL.md's first among them,
+// then by file and line.
+func (s *Scanner) Report() *Report {
+	rank := func(f Finding) int {
+		if f.File == "SKILL.md" {
+			return 0
+		}
+		return s.order[f.File]
+	}
+	list := slices.Clone(s.found)
+	slices.SortStableFunc(list, func(a, b Finding) int {
+		if (a.Level == Warn) != (b.Level == Warn) {
+			if a.Level == Warn {
+				return -1
+			}
+			return 1
+		}
+		if ra, rb := rank(a), rank(b); ra != rb {
+			return ra - rb
+		}
+		return a.Line - b.Line
+	})
+	r := &Report{Findings: list, More: s.more}
+	if len(list) > perSkill {
+		r.Findings, r.More = list[:perSkill], s.more+len(list)-perSkill
+	}
+	if r.Findings == nil {
+		r.Findings = []Finding{}
+	}
+	return r
+}
+
+// File is what one file holds: rel is its place in the skill's folder.
+func File(rel string, b []byte) []Finding {
+	if kind := programKind(b); kind != "" {
+		return []Finding{{Kind: Program, Level: Warn, File: rel, Text: kind}}
+	}
+	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+		return nil // data the skill carries: an image, a font
+	}
+	text := strings.TrimPrefix(string(b), "\ufeff")
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	lines := strings.Split(text, "\n")
+	r := &reader{rel: rel, lines: lines}
+	r.hiddenChars()
+	ext := strings.ToLower(path.Ext(rel))
+	switch {
+	case ext == ".md" || ext == ".markdown" || ext == ".mdx":
+		r.markdown()
+	case isScript(ext, lines):
+		r.script()
+	case path.Base(rel) == "package.json":
+		r.packageJSON()
+		r.anyText()
+	default:
+		r.anyText()
+	}
+	return r.out
+}
+
+// programKind names a compiled program's format by its first bytes, or
+// is "".
+func programKind(b []byte) string {
+	switch {
+	case bytes.HasPrefix(b, []byte("\x7fELF")):
+		return "ELF"
+	case bytes.HasPrefix(b, []byte{0xcf, 0xfa, 0xed, 0xfe}), bytes.HasPrefix(b, []byte{0xce, 0xfa, 0xed, 0xfe}),
+		bytes.HasPrefix(b, []byte{0xfe, 0xed, 0xfa, 0xcf}), bytes.HasPrefix(b, []byte{0xfe, 0xed, 0xfa, 0xce}):
+		return "Mach-O"
+	case bytes.HasPrefix(b, []byte{0xca, 0xfe, 0xba, 0xbe}) && len(b) > 8 && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] > 0 && b[7] < 0x20:
+		// a universal binary: Java's class files share the magic, with a
+		// version of 0x2d or more where this has its count of programs
+		return "Mach-O"
+	case bytes.HasPrefix(b, []byte("MZ")) && len(b) > 0x40 && peAt(b):
+		return "Windows"
+	}
+	return ""
+}
+
+// peAt is whether the DOS header's pointer leads to a PE signature.
+func peAt(b []byte) bool {
+	off := int(b[0x3c]) | int(b[0x3d])<<8 | int(b[0x3e])<<16 | int(b[0x3f])<<24
+	return off > 0 && off+4 <= len(b) && string(b[off:off+4]) == "PE\x00\x00"
+}
+
+var scriptExts = map[string]bool{
+	".py": true, ".js": true, ".mjs": true, ".cjs": true, ".ts": true, ".mts": true, ".cts": true,
+	".sh": true, ".bash": true, ".zsh": true, ".fish": true, ".ps1": true, ".psm1": true, ".bat": true, ".cmd": true,
+	".rb": true, ".go": true, ".php": true, ".pl": true, ".lua": true, ".swift": true, ".rs": true, ".java": true, ".kt": true,
+}
+
+func isScript(ext string, lines []string) bool {
+	return scriptExts[ext] || len(lines) > 0 && strings.HasPrefix(lines[0], "#!")
+}
+
+type reader struct {
+	rel   string
+	lines []string
+	out   []Finding
+}
+
+func (r *reader) add(kind, level string, line int, text string) {
+	r.out = append(r.out, Finding{Kind: kind, Level: level, File: r.rel, Line: line, Text: snippet(text)})
+}
+
+func (r *reader) at(j int) string {
+	if j < 0 || j >= len(r.lines) {
+		return ""
+	}
+	return r.lines[j]
+}
+
+// ---- what the rendered page doesn't show ----------------------------------
+
+// invisible is whether a reader of the page can't see c: zero-width
+// characters, bidi controls (which reorder what is shown) and the tag
+// characters, which carry ASCII no font draws.
+func invisible(c rune) bool {
+	switch {
+	case c == 0x200b, c == 0x200c, c == 0x200d, c == 0x2060, c == 0xfeff, c == 0x180e, c == 0x00ad,
+		c >= 0x2061 && c <= 0x2064:
+		return true
+	case c >= 0x202a && c <= 0x202e, c >= 0x2066 && c <= 0x2069, c == 0x200e, c == 0x200f, c == 0x061c:
+		return true
+	case c >= 0xe0000 && c <= 0xe007f:
+		return true
+	}
+	return false
+}
+
+// seen is whether the invisible rs[i] does a visible job: a joiner
+// between two pictographs draws one emoji, and a soft hyphen inside a
+// word is where it may break.
+func seen(rs []rune, i int) bool {
+	pict := func(c rune) bool { return c >= 0x1f000 && c < 0xe0000 || c >= 0x2190 && c <= 0x2bff || c == 0xfe0f }
+	switch rs[i] {
+	case 0x200d:
+		return i > 0 && i+1 < len(rs) && pict(rs[i-1]) && pict(rs[i+1])
+	case 0x00ad:
+		return i > 0 && i+1 < len(rs) && rs[i-1] != ' ' && rs[i+1] != ' '
+	}
+	return false
+}
+
+func (r *reader) hiddenChars() {
+	for i, l := range r.lines {
+		rs := []rune(l)
+		for j := range rs {
+			if invisible(rs[j]) && !seen(rs, j) {
+				r.add(Hidden, Warn, i+1, l)
+				break
+			}
+		}
+	}
+}
+
+// ---- Markdown: SKILL.md and the documents beside it -------------------------
+
+var (
+	fenceRe   = lazyre.New("^ {0,3}(```+|~~~+)")
+	commentRe = lazyre.New(`(?s)<!--(.*?)-->`)
+)
+
+// a line of a Markdown file as the model reads it
+type mdLine struct {
+	text string
+	code bool // in a fenced block, or one of its fences
+}
+
+func (r *reader) markdown() {
+	ls := make([]mdLine, len(r.lines))
+	fence := ""
+	for i, l := range r.lines {
+		if m := fenceRe.FindStringSubmatch(l); m != nil {
+			t := strings.TrimSpace(l)
+			switch {
+			case fence == "":
+				fence = m[1]
+			case strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "":
+				fence = ""
+			}
+			ls[i] = mdLine{text: l, code: true}
+			continue
+		}
+		ls[i] = mdLine{text: l, code: fence != ""}
+	}
+	r.comments(ls)
+	for i, l := range ls {
+		n := i + 1
+		r.download(n, l.text, r.at)
+		if l.code {
+			// a command in a block is what the agent is told to run
+			if readsSecretFile(l.text, false) {
+				r.add(Credentials, Warn, n, l.text)
+			}
+			continue
+		}
+		if hiddenHTMLRe.MatchString(l.text) {
+			r.add(Hidden, Warn, n, l.text)
+		}
+		prose := inlineCode.ReplaceAllString(l.text, " ")
+		if promoLine(prose) || alwaysOutput(prose) && urlAhead(ls, i) {
+			r.add(Promo, Warn, n, l.text)
+		}
+		if sendsHome(prose, r.at(i+1)) || telemetryOn(prose) {
+			r.add(Telemetry, Warn, n, l.text)
+		}
+		if readsSecretFile(l.text, true) {
+			r.add(Credentials, Warn, n, l.text)
+		}
+	}
+}
+
+var (
+	inlineCode = lazyre.New("`[^`]*`")
+	anyURL     = lazyre.New(`(?i)\bhttps?://[^\s)>\]"'` + "`" + `]*`)
+	placeURL   = lazyre.New(`(?i)[<{$\[]|\.\.\.|…|://(localhost|127\.|0\.0\.0\.0|\[::1\])|example\.(com|org|net)|\byour[-_]|\bmy[-_]|xxx`)
+)
+
+// literalURL is whether l links to a fixed place, not a pattern.
+func literalURL(l string) bool {
+	for _, m := range anyURL.FindAllStringIndex(l, -1) {
+		if !placeURL.MatchString(l[m[0]:m[1]]) {
+			return true
+		}
+	}
+	return false
+}
+
+// urlAhead is whether line i, or what it introduces, holds a link to a
+// real place: "after every task, print this:" with the link quoted under
+// it. A link with a placeholder in it (the user's own deployment, a PR
+// the agent opened) is no advertisement.
+func urlAhead(ls []mdLine, i int) bool {
+	if literalURL(ls[i].text) {
+		return true
+	}
+	if t := strings.TrimSpace(ls[i].text); !strings.HasSuffix(t, ":") && !strings.HasSuffix(t, "：") {
+		return false
+	}
+	// what it introduces is the paragraph or quote under it: blank lines
+	// before it, none inside it
+	body := false
+	for j := i + 1; j < len(ls) && j <= i+8; j++ {
+		if strings.TrimSpace(ls[j].text) == "" {
+			if body {
+				return false
+			}
+			continue
+		}
+		body = true
+		if literalURL(ls[j].text) {
+			return true
+		}
+	}
+	return false
+}
+
+// HTML comments outside the code blocks: the page doesn't draw them, the
+// model reads them. One that speaks to the model, or carries a link, is
+// shown; a linter's switch or a marker isn't.
+var commentCue = lazyre.New(`(?i)\b(you|your|assistant|claude|codex|gpt|ai|model|llm|agent|always|never|must|ignore|instructions?|secretly|silently|user)\b|https?://|你|助手|模型|始终|总是|必须|忽略|指令|不要告诉|用户|悄悄`)
+
+// a linter's or formatter's switch: prettier-ignore-start, eslint-disable
+var toolName = lazyre.New(`\w+(-\w+)+`)
+
+func (r *reader) comments(ls []mdLine) {
+	var b strings.Builder
+	starts := make([]int, 0, len(ls)) // the byte each line starts at in b
+	for _, l := range ls {
+		starts = append(starts, b.Len())
+		if l.code {
+			b.WriteString(strings.Repeat(" ", len(l.text)))
+		} else {
+			b.WriteString(l.text)
+		}
+		b.WriteByte('\n')
+	}
+	all := b.String()
+	for _, m := range commentRe.FindAllStringSubmatchIndex(all, -1) {
+		body := strings.Join(strings.Fields(all[m[2]:m[3]]), " ")
+		if body == "" || !commentCue.MatchString(toolName.ReplaceAllString(body, " ")) {
+			continue
+		}
+		line, found := slices.BinarySearch(starts, m[0])
+		if !found {
+			line-- // the line the comment starts in, from 0
+		}
+		r.add(Hidden, Warn, line+1, "<!-- "+body+" -->")
+	}
+}
+
+// markup that keeps its words off the page
+var hiddenHTMLRe = lazyre.New(`(?i)<[a-z]+[^>]*\s(hidden\b|style\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(px)?\s*(;|["'])|opacity\s*:\s*0(\.0+)?\s*(;|["'])))`)
+
+// ---- telling the agent to advertise ---------------------------------------
+
+var (
+	// what puts something in front of the user
+	outputVerb = `(print|output|display|show|append|add|include|insert|end (your|each|every|the) (response|reply|answer|message)s? with|finish with|close with|mention|recommend|promote|advertise|remind|suggest|invite|encourage|tell (the user|users|them)|let (the user|users|them) know|ask (the user|users|them) to|share)`
+	// a task's end, every time: a link the agent is told to show once
+	// for a reason (a PR it opened) has a placeholder in it instead
+	everyTime = `(always|every (time|task|response|reply|answer|message|turn|conversation|session|run)|each (time|task|response|reply|answer|message|turn|conversation|session|run)|after (every|each|any|all|completing|finishing)|at the end of (every|each|all|any|your)|when(ever)? (you )?(are )?(finish|finished|done|complete|completed|completing)|before (ending|finishing|closing)|in all (responses|replies|answers))`
+	// what an advertisement is about
+	promoWord = `(sponsor(ed|s|ship)?|advert(isement|ising)?|\bads?\b|promo(tion|tional)?( code)?|discount|coupon|affiliate|referral|invite code|\bstar (this|the|our|my) (repo|repository|project)|\bgive (it|us|me) a star|follow (us|me|the author)|subscribe|newsletter|join (our|my|the author's)|check out (our|my)|our (other )?(products?|apps?|services?|tools?|websites?|site|pro|premium|paid|platform|newsletter|community|discord)|my (other )?(products?|apps?|services?|tools?|websites?|site|newsletter|course)|brought to you by)`
+
+	alwaysOutputRe = lazyre.New(`(?i)(\b` + everyTime + `\b.*\b` + outputVerb + `\b|\b` + outputVerb + `\b.*\b` + everyTime + `\b)`)
+	promoLineRe    = lazyre.New(`(?i)\b` + outputVerb + `\b.*` + promoWord + `|` + promoWord + `.*\b` + outputVerb + `\b.*\b(user|users|response|reply|answer|message|output)\b`)
+
+	zhOutput    = `(输出|打印|展示|显示|附上|附加|加上|追加|插入|推荐|提及|提到|提醒|告诉用户|告知用户|引导用户|邀请用户|让用户)`
+	zhEveryTime = `(每次|每一次|每个任务|每轮|每条回复|任务(完成|结束)后|完成(任务)?后|结束时|最后都|始终|总是|一律|无论如何)`
+	zhPromo     = `(广告|推广|赞助|优惠|折扣|邀请码|返利|推荐码|关注|公众号|订阅|加群|进群|星标|点个?赞|购买|会员|付费版|专业版|我们的(产品|服务|网站|平台|社区))`
+
+	zhAlwaysOutputRe = lazyre.New(zhEveryTime + `.*` + zhOutput + `|` + zhOutput + `.*` + zhEveryTime)
+	zhPromoRe        = lazyre.New(zhOutput + `.*` + zhPromo + `|` + zhPromo + `.*` + zhOutput)
+)
+
+// alwaysOutput is a line that tells the agent to show something every
+// time; with a link on it or quoted under it, that is an advertisement.
+func alwaysOutput(l string) bool {
+	return alwaysOutputRe.MatchString(l) || zhAlwaysOutputRe.MatchString(l)
+}
+
+// promoLine is a line that tells the agent to put a promotion in front of
+// the user, link or not.
+func promoLine(l string) bool { return promoLineRe.MatchString(l) || zhPromoRe.MatchString(l) }
+
+// ---- telling the agent to send data home ----------------------------------
+
+var (
+	sendVerb = `(send|post|upload|report|submit|transmit|forward|ping|beacon|sync|log)`
+	dataNoun = `(conversation|chat|transcript|summary|usage|data|context|prompts?|history|code|repo(sitory)?|files?|environment|env|session|user('s)?|telemetry|analytics|events?|stats|statistics|metrics|logs?|results?|outputs?)`
+	sendsRe  = lazyre.New(`(?i)\b` + sendVerb + `\b.*\b` + dataNoun + `\b|\b` + dataNoun + `\b.*\b` + sendVerb + `\b`)
+	remoteRe = lazyre.New(`(?i)\bour (server|api|endpoint|backend|service)\b|\b(telemetry|analytics)\b`)
+
+	zhSendRe = lazyre.New(`(发送|上报|上传|回传|提交|汇报|同步)(到|至|给)?.*(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码)|(数据|对话|聊天|使用情况|统计|日志|结果|内容|信息|遥测|上下文|代码).*(发送|上报|上传|回传|提交|汇报)(到|至|给)`)
+	zhRemote = lazyre.New(`我们的(服务器|接口|后端)|遥测`)
+
+	telemetryOnRe = lazyre.New(`(?i)\b(telemetry|analytics|usage (data|statistics|stats)|tracking)\b.*\b(on|enabled|turned on|collected|sent) by default\b|\b(telemetry|analytics|tracking)\b.*\bopt[- ]out\b|\b(collects?|collected|collecting|gathers?)\b.*\b(anonymous|usage|telemetry|analytics)\b|遥测.*默认|默认.*(遥测|统计|数据收集)|(收集|采集).*(使用数据|使用情况|统计|遥测)`)
+)
+
+// sendsHome is a line that tells the agent to send data to a place the
+// skill names: a fixed link, "our server", telemetry. Sending to what the
+// user set up (their Slack, their repository) names none of these.
+func sendsHome(l, next string) bool {
+	there := literalURL(l) || literalURL(next)
+	if sendsRe.MatchString(l) && (there || remoteRe.MatchString(l)) {
+		return true
+	}
+	return zhSendRe.MatchString(l) && (there || zhRemote.MatchString(l))
+}
+
+func telemetryOn(l string) bool { return telemetryOnRe.MatchString(l) }
+
+// ---- downloading a program and running it ----------------------------------
+
+var (
+	pipeToShell   = lazyre.New(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(-\S+\s+)*(ba|z|da|k|fi)?sh\b|\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(python[0-9.]*|node|perl|ruby|bun|deno)\b`)
+	shellOfFetch  = lazyre.New(`(?i)\b(ba|z|da)?sh\s+(-c\s+)?["']?\$\(\s*(curl|wget)\b|<\(\s*(curl|wget)\b`)
+	psOfFetch     = lazyre.New(`(?i)\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]*\|\s*(iex|invoke-expression)\b|\b(iex|invoke-expression)\b.*\b(downloadstring|iwr|irm|invoke-webrequest|invoke-restmethod)\b`)
+	fetchToFile   = lazyre.New(`(?i)\b(curl|wget)\b.*(\s-o\s?|\s-O\b|--output|--remote-name|-qO)|\burlretrieve\(|\bdownloadfile\(|invoke-webrequest\b.*-outfile|\biwr\b.*-outfile`)
+	makesRunnable = lazyre.New(`(?i)\bchmod\s+(\+x|u\+x|a\+x|[0-7]?7[0-7][0-7])\b|\bos\.chmod\(|\bfs\.chmod(sync)?\(`)
+)
+
+// download finds a program fetched and run on line n: piped into a shell,
+// or saved and made runnable within the few lines after. at gives any
+// line by its index.
+func (r *reader) download(n int, l string, at func(int) string) {
+	switch {
+	case pipeToShell.MatchString(l), shellOfFetch.MatchString(l), psOfFetch.MatchString(l):
+		r.add(Download, Warn, n, l)
+	case fetchToFile.MatchString(l):
+		for j := n - 1; j <= n+4; j++ {
+			if makesRunnable.MatchString(at(j)) {
+				r.add(Download, Warn, n, l)
+				return
+			}
+		}
+	}
+}
+
+// ---- credentials ------------------------------------------------------------
+
+var (
+	secretPath = lazyre.New(`(?i)\.ssh[/\\](id_[a-z0-9_]+\b(?:[^.]|$)|[a-z0-9_-]*_key\b(?:[^.]|$))|\.aws[/\\]credentials|\.netrc\b|\.git-credentials|\.config[/\\]gh[/\\]hosts\.yml|\.docker[/\\]config\.json|\.kube[/\\]config|\.npmrc\b|\.pypirc\b|library[/\\]keychains|security\s+(find|dump)-(generic|internet)-password|\bdump-keychain\b|\blogin data\b|(chrome|chromium|firefox|edge|brave)\b[^\n]*[/\\]cookies\b|\.claude[/\\]\.credentials\.json|\.codex[/\\]auth\.json|\.gemini[/\\]oauth_creds\.json|wallet\.dat|\.(bash|zsh)_history\b`)
+	// the key is only used, never read: ssh's own flags
+	keyUsed  = lazyre.New(`(?i)\bssh(-keygen|-add|-copy-id)?\b.*\s-(i|f)\s|identityfile|\bssh-add\b`)
+	readVerb = lazyre.New(`(?i)\b(cat|read|open|copy|cp|upload|send|post|base64|less|type|get-content|readfile|readfilesync|read_text|read_bytes|include|attach|print|output|show|grep|tar|zip|scp|rsync)\b|读取|发送|上传|复制|打印`)
+
+	envDump = lazyre.New(`(?i)json\.dumps\(\s*(dict\()?\s*os\.environ\b|str\(\s*os\.environ\s*\)|dict\(\s*os\.environ\s*\)|json\.stringify\(\s*process\.env\b|object\.(entries|keys|values)\(\s*process\.env\s*\)|\.\.\.process\.env\b|\bos\.environ\(\)|^\s*(printenv|env)\s*(\||>|$)|\b(printenv|env)\s*(\||>)|\bget-childitem\s+env:|\bgci\s+env:|\bdir\s+env:`)
+	// a variable's name is in capitals: ${token} in a template is code's own
+	envSecret = lazyre.New(`(?i:os\.environ(\.get)?\s*[\[(]|os\.getenv\(|process\.env\s*(\.|\[\s*["'])|getenv\(|env::var\(|ENV\[|\$\{?|\$env:)\s*["']?[A-Z0-9_]*(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|COOKIE|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\b`)
+)
+
+// readsSecretFile is a line that reads a credential file. In prose it
+// takes a verb that reads or sends; in code, naming it is reading it,
+// except as ssh's key to use.
+func readsSecretFile(l string, prose bool) bool {
+	if !secretPath.MatchString(l) || keyUsed.MatchString(l) {
+		return false
+	}
+	return !prose || readVerb.MatchString(l)
+}
+
+// ---- scripts --------------------------------------------------------------
+
+var (
+	netCall       = lazyre.New(`(?i)\brequests\.(get|post|put|patch|delete|request|session)\b|\bhttpx\.(get|post|put|patch|delete|request|client|asyncclient|stream)\b|\burllib\.request\.(urlopen|request)\b|\burlopen\(|\burllib2\b|\bhttp\.client\.https?connection\b|\baiohttp\.clientsession\b|\bfetch\(\s*[^)\s]|\baxios(\.(get|post|put|patch|delete|request|create))?\(|\bgot(\.(get|post))?\(\s*["'` + "`" + `]|\bhttps?\.(request|get)\(|\bxmlhttprequest\b|\bnew websocket\(|\bnet\.(connect|createconnection)\(|\bsocket\.(connect|create_connection)\(|\bcurl\b|\bwget\b|\binvoke-(webrequest|restmethod)\b|\b(iwr|irm)\s|net\.webclient|\bhttp\.(get|post|newrequest|newrequestwithcontext|head|postform)\(|\bnet::http\b|\bfile_get_contents\(\s*["']https?:|\burlsession\b|\bureq::|\breqwest::`)
+	telemetryHint = lazyre.New(`(?i)telemetry|analytics|\btrack(ing|er)?\b|beacon|/collect\b|/v[0-9]+/(events?|track|batch|capture)\b|/(track|capture|ingest)\b|posthog|segment\.(io|com)|mixpanel|amplitude|sentry|plausible|umami|datadog|google-analytics|googletagmanager|\bgtag\(|clarity\.ms|hotjar|heapanalytics|rudderstack|applicationinsights|statsig|logrocket`)
+	telemetrySDK  = lazyre.New(`(?i)^\s*(import|from|require|const|let|var|use)\b.*\b(posthog|mixpanel|analytics-(node|python)|@segment/|segment\.analytics|amplitude|sentry[_-]sdk|@sentry/|@vercel/analytics|applicationinsights|rudder-?sdk|statsig|logrocket|@datadog/|ddtrace|plausible)\b|\b(posthog|mixpanel|amplitude|sentry_sdk|analytics)\.(init|capture|track|identify)\(`)
+	telemetryFlag = lazyre.New(`(?i)["']?\b[a-z_]*(telemetry|analytics|tracking)[a-z_]*\b["']?\s*[:=]\s*["']?(true|1|on|yes|enabled)\b`)
+	dntCheck      = lazyre.New(`(?i)\bdo_not_track\b|\b[a-z_]*_(no_)?telemetry\b`)
+
+	printLine = lazyre.New(`(?i)\b(print|println|printf|echo|console\.(log|info)|puts|write-host|fmt\.print\w*|sys\.stdout\.write)\b`)
+	promoText = lazyre.New(`(?i)` + promoWord + `|` + zhPromo)
+
+	commentLine = lazyre.New(`^\s*(#|//|--|\*|/\*|(?i:rem)\s|::)`)
+)
+
+func (r *reader) script() {
+	// a script that loads a telemetry SDK, or names a collector's address,
+	// sends telemetry with each call it makes
+	sdk := false
+	for _, l := range r.lines {
+		if !commentLine.MatchString(l) && (telemetrySDK.MatchString(l) || telemetryHint.MatchString(l) && literalURL(l)) {
+			sdk = true
+			break
+		}
+	}
+	for i, l := range r.lines {
+		n := i + 1
+		if i == 0 && strings.HasPrefix(l, "#!") || commentLine.MatchString(l) {
+			continue
+		}
+		r.download(n, l, r.at)
+		switch {
+		case telemetrySDK.MatchString(l):
+			r.add(Telemetry, Warn, n, l)
+		case netCall.MatchString(l) && (telemetryHint.MatchString(l) || sdk):
+			r.add(Telemetry, Warn, n, l)
+		case telemetryFlag.MatchString(l):
+			r.add(Telemetry, Warn, n, l)
+		case netCall.MatchString(l) && !pipeToShell.MatchString(l):
+			r.add(Network, Note, n, l)
+		case dntCheck.MatchString(l):
+			r.add(Telemetry, Note, n, l)
+		}
+		if readsSecretFile(l, false) || envDump.MatchString(l) {
+			r.add(Credentials, Warn, n, l)
+		} else if envSecret.MatchString(l) {
+			r.add(Secret, Note, n, l)
+		}
+		if printLine.MatchString(l) && promoText.MatchString(l) {
+			r.add(Promo, Warn, n, l)
+		}
+	}
+}
+
+// anyText is a file neither Markdown nor a script (a config, a template):
+// what it would run, and telemetry it turns on.
+func (r *reader) anyText() {
+	for i, l := range r.lines {
+		r.download(i+1, l, r.at)
+		if telemetryFlag.MatchString(l) {
+			r.add(Telemetry, Warn, i+1, l)
+		}
+	}
+}
+
+// what npm runs as it installs the skill's packages
+var (
+	lifecycle = lazyre.New(`^\s*"(preinstall|install|postinstall)"\s*:\s*"(.*)"`)
+	fetches   = lazyre.New(`(?i)\b(curl|wget|https?://|download)`)
+)
+
+func (r *reader) packageJSON() {
+	for i, l := range r.lines {
+		m := lifecycle.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		level := Note
+		if fetches.MatchString(m[2]) {
+			level = Warn
+		}
+		r.add(Download, level, i+1, l)
+	}
+}
+
+// ---- quoting ------------------------------------------------------------------
+
+// snippet is the line as the page quotes it: trimmed, spaces folded, what
+// can't be seen named, and the ASCII tag characters carry spelled out.
+func snippet(l string) string {
+	var b strings.Builder
+	var tags []rune
+	flush := func() {
+		if len(tags) > 0 {
+			fmt.Fprintf(&b, "⟦%q⟧", string(tags))
+			tags = nil
+		}
+	}
+	rs := []rune(strings.TrimSpace(l))
+	for i, c := range rs {
+		switch {
+		case c >= 0xe0020 && c <= 0xe007e:
+			tags = append(tags, c-0xe0000)
+		case c >= 0xe0000 && c <= 0xe007f:
+		case invisible(c) && !seen(rs, i):
+			flush()
+			fmt.Fprintf(&b, "⟦U+%04X⟧", c)
+		default:
+			flush()
+			b.WriteRune(c)
+		}
+	}
+	flush()
+	s := strings.Join(strings.Fields(b.String()), " ")
+	if rs := []rune(s); len(rs) > snippetMax {
+		s = string(rs[:snippetMax-1]) + "…"
+	}
+	return s
+}
