@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // keyRow is a gateway key as the Gateway page lists it, with what it has
@@ -258,6 +259,13 @@ func callerKeyRoutes(mux *http.ServeMux) {
 		accounts = append(accounts, remoteAccountsJSON(r.Context())...)
 		// the account groups a key's accounts may name, "@<id>" or "!@<id>"
 		// (LeiWang_2000 on X), each with its accounts
+		// named as magpie's own pickers name them: by their ids with
+		// Model IDs as names on (#8645)
+		if set := settings.Shared(); set.IDNames {
+			for i := range out {
+				out[i].Name = provider.ShownName(set, out[i].ID, out[i].Name)
+			}
+		}
 		writeJSON(w, map[string]any{"models": out, "accounts": accounts, "providers": empty, "groups": accountGroupsJSON()})
 	})
 	// the MCP servers and tools a key may be held to (wakaka on Discord):

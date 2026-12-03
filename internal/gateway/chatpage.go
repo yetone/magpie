@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // ChatPagePath is DeepSeek's open-source web chat page (deepseek-ai/
@@ -237,8 +238,13 @@ const chatModelCookie = "magpie_chat_model"
 func (s *Server) chatPageModels(w http.ResponseWriter, r *http.Request) {
 	shown := catalogFor(r)
 	data := make([]map[string]any, 0, len(shown))
+	set := settings.Shared() // Model IDs as names, as magpie's window names models (#8645)
 	for _, e := range shown {
-		data = append(data, map[string]any{"id": e.ID, "object": "model", "display_name": e.PlainName()})
+		name := e.PlainName()
+		if set.IDNames {
+			name = e.Shown(set)
+		}
+		data = append(data, map[string]any{"id": e.ID, "object": "model", "display_name": name})
 	}
 	_, draws := chatDraws(r)
 	w.Header().Set("Cache-Control", "no-store")

@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // Option is one value the picker offers for a field.
@@ -770,12 +771,42 @@ func (a *Agent) Values() map[string]string {
 // a field that picks among magpie's catalog leaves out the models the agent
 // reaches on its own (DeepSeek Harness's DeepSeek ones), but for its
 // default and the one it is set to.
+//
+// Each of magpie's models is labelled as magpie's own window names it
+// (provider.ShownName): by its provider/model id with Model IDs as names
+// on, as the agents' lists name it (#8645).
 func (a *Agent) Picks(f Field, cur map[string]string) []Option {
-	opts := f.Options(cur)
+	opts := shownLabels(f.Options(cur))
 	if !provider.OwnModelsHidden(a.ListsFor()) || !slices.ContainsFunc(opts, func(o Option) bool { return o.Ref != "" }) {
 		return opts
 	}
 	return slices.DeleteFunc(slices.Clone(opts), func(o Option) bool { return Own(o) && o.Value != cur[f.Key] })
+}
+
+// shownLabels is opts with each of magpie's models (Ref) labelled by
+// provider.ShownName; opts itself, which a field may share, when that
+// changes nothing.
+func shownLabels(opts []Option) []Option {
+	s := settings.Shared()
+	if !s.IDNames {
+		return opts
+	}
+	var out []Option
+	for i, o := range opts {
+		if o.Ref == "" {
+			continue
+		}
+		if l := provider.ShownName(s, o.Ref, o.Label); l != o.Label {
+			if out == nil {
+				out = slices.Clone(opts)
+			}
+			out[i].Label = l
+		}
+	}
+	if out == nil {
+		return opts
+	}
+	return out
 }
 
 // Own reports whether o is a model the agent reaches on its own, not one of

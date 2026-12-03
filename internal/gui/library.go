@@ -65,8 +65,9 @@ type subagentModel struct {
 
 func subagentModels() []subagentModel {
 	out := []subagentModel{}
+	set := settings.Shared() // Model IDs as names, read once for the list
 	for _, e := range provider.CodexSubagentModels() {
-		m := subagentModel{ID: e.ID, Name: e.Name, Note: e.Provider.Name, Group: e.Group != "", Efforts: e.Efforts, Icons: e.Icons, Context: e.Context}
+		m := subagentModel{ID: e.ID, Name: e.Shown(set), Note: e.Provider.Name, Group: e.Group != "", Efforts: e.Efforts, Icons: e.Icons, Context: e.Context}
 		if e.Provider != nil && !m.Group {
 			m.Provider, m.PName, m.Icon = e.Provider.ID, e.Provider.Name, e.Provider.Icon
 		}

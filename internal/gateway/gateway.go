@@ -1997,6 +1997,24 @@ func cursorLocalModel(m map[string]any, e provider.Entry) {
 	m["capabilities"] = c
 }
 
+// mediaNamer names an image, video or retrieval model's row for r: its
+// display_name and magpie_label, name and "name · provider", or with
+// Model IDs as names for the caller (#8645) its provider/model id for
+// both, unless the user named it (provider.ShownName). Another magpie is
+// told the names, as its own user's switch names the models there.
+func mediaNamer(r *http.Request) func(ref, name, pname string) (string, string) {
+	set := settings.Shared()
+	if r.Header.Get(provider.DrawersHeader) != "" || r.Header.Get(provider.VideomakersHeader) != "" ||
+		provider.SuffixModeFor(agentOf(r)) != provider.SuffixID {
+		return func(_, name, pname string) (string, string) { return name, name + " · " + pname }
+	}
+	set.IDNames = true // the caller's own mode, not every agent's
+	return func(ref, name, _ string) (string, string) {
+		n := provider.ShownName(set, ref, name)
+		return n, n
+	}
+}
+
 // drawerObjects are the image models magpie draws with, as another magpie
 // asks for them in its list (provider.DrawersHeader): "kind": "image",
 // which an agent's list never has, so it takes none for a model to chat
@@ -2010,6 +2028,7 @@ func cursorLocalModel(m map[string]any, e provider.Entry) {
 // those readers.
 func drawerObjects(r *http.Request) []map[string]any {
 	who, held := keyListHolds(r)
+	named := mediaNamer(r)
 	var out []map[string]any
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
@@ -2020,9 +2039,9 @@ func drawerObjects(r *http.Request) []map[string]any {
 			if held && (!modelAllowed(who, p, m.ID) || !accountServes(who, p, m.ID)) {
 				continue
 			}
-			name := cmp.Or(m.Name, m.ID)
+			name, label := named(p.ID+"/"+m.ID, cmp.Or(m.Name, m.ID), p.Name)
 			o := map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": "image", "created": 0,
-				"owned_by": p.ID, "display_name": name, "magpie_label": name + " · " + p.Name,
+				"owned_by": p.ID, "display_name": name, "magpie_label": label,
 				"output_modalities": []string{"image"},
 				"modalities":        map[string]any{"input": []string{"text"}, "output": []string{"image"}},
 				"magpie_via":        catalog.ViaHere(m.Via)}
@@ -2048,6 +2067,7 @@ func drawerObjects(r *http.Request) []map[string]any {
 // as its chat list is (#2579).
 func videomakerObjects(r *http.Request) []map[string]any {
 	who, held := keyListHolds(r)
+	named := mediaNamer(r)
 	var out []map[string]any
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
@@ -2057,9 +2077,9 @@ func videomakerObjects(r *http.Request) []map[string]any {
 			if held && (!modelAllowed(who, p, m.ID) || !accountServes(who, p, m.ID)) {
 				continue
 			}
-			name := cmp.Or(m.Name, m.ID)
+			name, label := named(p.ID+"/"+m.ID, cmp.Or(m.Name, m.ID), p.Name)
 			out = append(out, map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": "video", "created": 0,
-				"owned_by": p.ID, "display_name": name, "magpie_label": name + " · " + p.Name,
+				"owned_by": p.ID, "display_name": name, "magpie_label": label,
 				"output_modalities":        []string{"video"},
 				"modalities":               map[string]any{"input": []string{"text", "image"}, "output": []string{"video"}},
 				"supported_endpoint_types": []string{"openai-video"},
@@ -2081,6 +2101,7 @@ func videomakerObjects(r *http.Request) []map[string]any {
 // chat list is (#2579).
 func retrievalObjects(r *http.Request, kind string) []map[string]any {
 	who, held := keyListHolds(r)
+	named := mediaNamer(r)
 	path, ends := "/v1/embeddings", []string{"embeddings"}
 	if kind == catalog.ServesRerank {
 		path, ends = "/v1/rerank", []string{"jina-rerank"}
@@ -2097,9 +2118,9 @@ func retrievalObjects(r *http.Request, kind string) []map[string]any {
 			if held && (!modelAllowed(who, p, m.ID) || !accountServes(who, p, m.ID)) {
 				continue
 			}
-			name := cmp.Or(m.Name, m.ID)
+			name, label := named(p.ID+"/"+m.ID, cmp.Or(m.Name, m.ID), p.Name)
 			o := map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": kind, "created": 0,
-				"owned_by": p.ID, "display_name": name, "magpie_label": name + " · " + p.Name,
+				"owned_by": p.ID, "display_name": name, "magpie_label": label,
 				"native_endpoints": []string{path}, "supported_endpoint_types": ends,
 				"magpie_via": catalog.ViaHere(m.Via)}
 			if m.Context > 0 {
@@ -2305,6 +2326,11 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			// for Claude Code's Gateway Model Discovery: an id it keeps
 			// (claude_discovery.go)
 			discovers, who := !magpie && claudeCodeDiscovers(r), access.Caller(r.Context())
+			// with Model IDs as names for the caller (its own mode, or
+			// every agent's), display_name is the id its label is, as
+			// magpie's own window names the model (#8645, imty42). Not
+			// for another magpie: its user's switch names the models there
+			idNames := !magpie && provider.SuffixModeFor(agent) == provider.SuffixID
 			for i, e := range rows {
 				if agent == "cindy" {
 					e.Efforts = cindyLevels(e.Efforts)
@@ -2359,7 +2385,7 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 				// providers' DeepSeek read the same there (T_t__biu on X);
 				// and for Claude Code's discovery, whose /model names a row
 				// by display_name alone
-				if agent == "cindy" || agent == "dim" || discovers {
+				if agent == "cindy" || agent == "dim" || discovers || idNames {
 					m["display_name"] = labels[i]
 				}
 				if agent == "cursor-local" {

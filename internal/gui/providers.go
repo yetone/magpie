@@ -1484,6 +1484,10 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		if n, ok := names[m.ID]; ok {
 			j.Default = cmp.Or(m.Name, m.ID)
 			j.Name = n
+		} else if held.IDNames {
+			// Model IDs as names: by its id, as the agents' lists name it
+			// (#8645)
+			j.Name = ref
 		} else {
 			j.Plain = m.Plain
 		}
@@ -1650,6 +1654,10 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	// lists them apart, as Settings → Models → Images is where one is picked
 	for _, m := range gateway.DrawersOf(p, func() []catalog.Model { return ls.Available }) {
 		out.DrawIDs = append(out.DrawIDs, m.ID)
+		if held.IDNames {
+			// by its id too, as the chat models above (#8645)
+			m.Name = provider.ShownName(held, p.ID+"/"+m.ID, m.Name)
+		}
 		if m.Name != "" && m.Name != m.ID {
 			if out.DrawNames == nil {
 				out.DrawNames = map[string]string{}

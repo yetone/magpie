@@ -323,6 +323,18 @@ type modelRef struct {
 	Released string `json:"released,omitempty"`
 }
 
+// shownRefs names each of rs as magpie's own pickers name it
+// (provider.ShownName): by its provider/model id with Model IDs as names
+// on, as the agents' lists name it (#8645).
+func shownRefs(s settings.Settings, rs []modelRef) {
+	if !s.IDNames {
+		return
+	}
+	for i := range rs {
+		rs[i].Name = provider.ShownName(s, rs[i].ID, rs[i].Name)
+	}
+}
+
 // servedRef is a served model as the Routing page lists it
 func servedRef(e provider.Entry, s settings.Settings) modelRef {
 	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
@@ -523,6 +535,9 @@ func groupsState() groupsJSON {
 			out.Drawers = append(out.Drawers, modelRef{ID: ref, Name: cmp.Or(m.Name, m.ID), Provider: p.ID, PName: p.Name, Icon: p.Icon, VendorPicks: gateway.VendorPicksDrawer(p), ModelTest: testWhy(p), Released: cmp.Or(m.Released, catalog.ReleasedOf(m.ID))})
 		}
 	}
+	shownRefs(set, out.Models)
+	shownRefs(set, out.Deciders)
+	shownRefs(set, out.Drawers)
 	// every provider's models read once for the groups, not once a group
 	// (#1762)
 	find := provider.GroupFinder()

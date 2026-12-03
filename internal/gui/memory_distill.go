@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/memdistill"
 	"github.com/yetone/magpie/internal/memory"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // distillView is the Memory tab's "learn from conversations" row: the
@@ -80,6 +81,7 @@ func servedModels() []modelRef {
 			ms = append(ms, m)
 		}
 	}
+	shownRefs(settings.Shared(), ms)
 	return ms
 }
 
