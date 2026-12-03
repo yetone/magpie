@@ -59,7 +59,7 @@ func TestKigi(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m["model"] != "deepseek/pro" || m["api_key"] != "magpie" || !strings.HasSuffix(m["base_url"], "/v1") ||
+	if m["model"] != "deepseek/pro" || m["api_key"] != agentKeyAt("kigi", here(home).gw()) || !strings.HasSuffix(m["base_url"], "/v1") ||
 		m["api_backend"] != "chat_completions" || m["context_window"] != "1000000" {
 		t.Fatalf("table:\n%s", read())
 	}

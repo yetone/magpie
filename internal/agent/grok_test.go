@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -52,7 +53,7 @@ func TestGrok(t *testing.T) {
 	}
 	raw := read()
 	m := table(`model."magpie/deepseek/pro"`)
-	if m["model"] != "deepseek/pro" || m["api_key"] != "magpie" || !strings.HasSuffix(m["base_url"], "/v1") ||
+	if m["model"] != "deepseek/pro" || m["api_key"] != agentKeyAt("grok", here(home).gw()) || !strings.HasSuffix(m["base_url"], "/v1") ||
 		m["api_backend"] != "chat_completions" || table(`model."magpie/deepseek/flash"`) == nil {
 		t.Fatalf("tables:\n%s", raw)
 	}
@@ -672,5 +673,59 @@ func TestGrokCompactsAtItsOwnPercentByDefault(t *testing.T) {
 	sync()
 	if big, mid := percents(); big != 90 || mid != -1 {
 		t.Fatalf("big set by hand to 90: big %d%%, mid %d%%", big, mid)
+	}
+}
+
+// Grok Build 2.0's unified channel sends its turns from an agent host of
+// Cursor's local loop, with a User-Agent beginning "Cursor", so on magpie's
+// plain key the gateway counted them as Cursor Private Inference's (#8838,
+// xxm459259 on X). magpie's tables carry a key naming Grok Build, which the
+// gateway reads before the User-Agent; tables an older magpie wrote with
+// the plain key still reach magpie (no drift said) and get the named key on
+// the next sync, the user's own table left as it was.
+func TestGrokTablesKeyNamesGrok(t *testing.T) {
+	home, path := grokSandbox(t)
+	want := gateway.TokenFor("grok")
+	if got := agentKeyAt("grok", here(home).gw()); got != want {
+		t.Fatalf("agentKeyAt(grok) = %q, want %q", got, want)
+	}
+	v1 := here(home).v1()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	old := "[models]\ndefault = \"magpie/deepseek/pro\"\n\n" +
+		"[model.my-own]\nmodel = \"x\"\nbase_url = \"https://x/v1\"\napi_key = \"sk-mine\"\n\n" +
+		"[model.\"magpie/deepseek/pro\"]\nmodel = \"deepseek/pro\"\nbase_url = \"" + v1 + "\"\napi_key = \"" + gateway.Token + "\"\n\n" +
+		"[model.\"magpie/deepseek/flash\"]\nmodel = \"deepseek/flash\"\nbase_url = \"" + v1 + "\"\napi_key = \"" + gateway.Token + "\"\n"
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := grok(home)
+	if msg := a.Check(); msg != "" {
+		t.Fatalf("an older magpie's plain key is said to be off: %s", msg)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	for _, name := range []string{`model."magpie/deepseek/pro"`, `model."magpie/deepseek/flash"`} {
+		m, err := edit.GetTOMLTable(path, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m["api_key"] != want {
+			t.Errorf("%s api_key = %q, want %q\n%s", name, m["api_key"], want, raw)
+		}
+	}
+	if m, _ := edit.GetTOMLTable(path, "model.my-own"); m["api_key"] != "sk-mine" {
+		t.Errorf("the user's own table's key = %q\n%s", m["api_key"], raw)
+	}
+	if msg := a.Check(); msg != "" {
+		t.Fatalf("after sync: %s", msg)
+	}
+	// a pick writes it too
+	if err := a.Field("model").Set("magpie/deepseek/flash"); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := edit.GetTOMLTable(path, `model."magpie/deepseek/flash"`); m["api_key"] != want {
+		t.Errorf("picked: api_key = %q", m["api_key"])
 	}
 }

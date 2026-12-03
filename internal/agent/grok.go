@@ -43,12 +43,19 @@ var grokEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", 
 var grokModelTable = `model."` + magpieID + "/"
 
 // grokModelTables are magpie's model tables for agent (Grok Build, or Kigi,
-// which reads the same tables), for one that reaches the
-// gateway's /v1 at v1, with the context_window and the
-// auto_compact_threshold_percent magpie gives each model (by its catalog
-// id), which the caller stashes. A value the user set in a table themselves
-// (grokOwnWindow, grokOwnPercent: had is what the tables hold now, wrote and
-// wrotePct what magpie last gave them) stays as they set it.
+// which reads the same tables), for one that reaches the gateway's /v1 at
+// v1, with the context_window and the auto_compact_threshold_percent magpie
+// gives each model (by its catalog id), which the caller stashes. A value
+// the user set in a table themselves (grokOwnWindow, grokOwnPercent: had is
+// what the tables hold now, wrote and wrotePct what magpie last gave them)
+// stays as they set it.
+//
+// Each table's key names agent (agentKeyAt). Grok Build 2.0's unified
+// channel runs its turns in an agent host of Cursor's local loop
+// (xai-grok-agent-host.cjs --local-loop), which reaches the gateway with a
+// User-Agent beginning "Cursor" and Cursor's tool names; on magpie's plain
+// key the gateway took those turns for Cursor Private Inference's (#8838,
+// xxm459259 on X). The key is read before the User-Agent (agentOf).
 func grokModelTables(agent, v1, prefix string, had grokHad, wrote, wrotePct map[string]int) ([]edit.Table, map[string]int, map[string]int) {
 	var out []edit.Table
 	st, gave, gavePct := settings.Load().ForAgent(agent), map[string]int{}, map[string]int{}
@@ -57,7 +64,7 @@ func grokModelTables(agent, v1, prefix string, had grokHad, wrote, wrotePct map[
 			{Path: "model", Value: m.ID},
 			{Path: "name", Value: m.Name},
 			{Path: "base_url", Value: prefix + v1},
-			{Path: "api_key", Value: keyAt(v1)},
+			{Path: "api_key", Value: agentKeyAt(agent, v1)},
 			{Path: "api_backend", Value: grokBackend(m)},
 		}
 		window := 0
@@ -400,8 +407,14 @@ func grokLikeIn(k grokKind, at place) *Agent {
 			if t == nil {
 				return k.name + "'s [model." + strconv.Quote(v) + "] (config.toml) is gone, so it no longer reaches magpie"
 			}
+			// the plain key an older magpie wrote still reaches it; the
+			// next sync (magpie's start) writes the one naming the agent
+			key := agentKeyAt(k.id, at.gw())
+			if t["api_key"] == at.gwKey() {
+				key = at.gwKey()
+			}
 			return wiringOff(k.name, path, func(k string) (string, bool) { v, ok := t[k]; return v, ok },
-				"base_url", at.v1(), "api_key", at.gwKey())
+				"base_url", at.v1(), "api_key", key)
 		},
 		Fields: []Field{
 			{

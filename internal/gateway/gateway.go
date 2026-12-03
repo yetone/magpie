@@ -81,12 +81,15 @@ func agentOf(r *http.Request) string {
 		return ScienceID
 	}
 	ua := r.Header.Get("User-Agent")
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(ua)), "cursor") {
+	if cursorUA(ua) {
 		// cursor-agent talks to Cursor's backend alone, never to a
 		// gateway: a Cursor User-Agent here is Cursor Private Inference's
 		// ("Cursor-CLI/…") sent with a key other than its own, the one
 		// typed in its Open configuration or a model's settings ("magpie"),
-		// and it is shown its models as with its key (mamba on Discord)
+		// and it is shown its models as with its key (mamba on Discord).
+		// Cursor's runtime in another agent, Grok Build 2.0's agent host,
+		// is that agent's by the key magpie wrote it, read above (#8838);
+		// one on the plain key, an older magpie's, stays Cursor's here
 		return "cursor-local"
 	}
 	if codexForHost(r.Header) {
@@ -106,6 +109,13 @@ func agentOf(r *http.Request) string {
 		return "codex"
 	}
 	return usage.AgentOf(ua)
+}
+
+// cursorUA says ua is Cursor's: Cursor Private Inference's runtime
+// ("Cursor-CLI/…", "Cursor/…"), or that runtime in another agent, Grok
+// Build 2.0's agent host (#8838), which a key naming that agent tells apart.
+func cursorUA(ua string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(ua)), "cursor")
 }
 
 // codexScoped is whether ua begins with one of codexNames that holds a
@@ -2331,6 +2341,10 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			// magpie's own window names the model (#8645, imty42). Not
 			// for another magpie: its user's switch names the models there
 			idNames := !magpie && provider.SuffixModeFor(agent) == provider.SuffixID
+			// Cursor's runtime picks each model's API and limits from
+			// these fields (cursorLocalModel), Grok Build's agent host
+			// on its own key too (#8838)
+			cursorRuntime := cursorUA(r.Header.Get("User-Agent"))
 			for i, e := range rows {
 				if agent == "cindy" {
 					e.Efforts = cindyLevels(e.Efforts)
@@ -2388,7 +2402,7 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 				if agent == "cindy" || agent == "dim" || discovers || idNames {
 					m["display_name"] = labels[i]
 				}
-				if agent == "cursor-local" {
+				if agent == "cursor-local" || cursorRuntime {
 					cursorLocalModel(m, e)
 				}
 				data = append(data, m)
