@@ -506,4 +506,22 @@ func similar(text string, pool []*memory.Memory) map[string]float64 {
 // inline is how many memories not read yet a search reads itself.
 const inline = 16
 
-func init() { memory.Semantic = similar }
+// stored is memory.Vectors: the vector of each of ms already read, nil
+// for one not read yet, while switched on. It reads none itself: the
+// nightly tidy asks for a whole library, and Keep reads what is missing.
+func stored(ms []*memory.Memory) [][]float32 {
+	if len(ms) == 0 || !On() || !Installed() {
+		return nil
+	}
+	vs := vectors()
+	out := make([][]float32, len(ms))
+	for i, m := range ms {
+		out[i], _ = vs.get(key(m))
+	}
+	return out
+}
+
+func init() {
+	memory.Semantic = similar
+	memory.Vectors = stored
+}

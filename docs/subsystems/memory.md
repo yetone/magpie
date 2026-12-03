@@ -425,11 +425,48 @@ off until switched on under Memory → Tidy up every night.
   03:00 after it was switched on (`Dreams`, `TestDreamsOnceANight`). `Keep`
   runs it after the hourly distill run; Tidy now runs it at once. It
   shares distillation's model, run lock and `distill.json`.
-- What is sent: per scope with two or more active or candidate memories
-  and at least one not fixed, up to 120 (`perAsk`) a request, each as
-  `nN | kind | date | used N× | [fixed |] text — why`. Ids are replaced by
-  the short names, and a name not shown is ignored. The prompt names
-  neither magpie nor the vendor.
+- What is sent: the code finds what may say the same thing and the
+  model judges only that (#8815, ApocalypseYun). Before, each scope went
+  in windows of 120 in kind order, untouched imports in a separate sweep
+  by id, so two memories in different windows were never compared, and
+  every window was a request (25–36k thinking tokens) whether it held a
+  duplicate or not. Now `memory.Alike` ([alike.go](../../internal/memory/alike.go))
+  puts each scope's active and candidate memories in groups, joining the
+  strongest pairs first, none past `MaxGroup` (20):
+  - vectors `dupNear` (cosine 0.75) or nearer, when search by meaning is
+    on, read only from what `vectors.bin` already holds (`memory.Vectors`,
+    memembed's `stored`): no embedding is made for it. Pairs are compared
+    by a 128-bit SimHash first and the cosine only under 45 bits apart;
+    past `vecPairs` pairs each is compared with the newest only;
+  - words: `dupShare` (Jaccard 0.5) of their words, each with 4 or more,
+    by prefix filtering as `alikeOf`;
+  - a conversation's memories one after another (same agent and session
+    in `sources`).
+
+  A group of two or more is shown when it is new or changed (its key,
+  `groupKey`, is its ids with when each last changed) or was last shown
+  30 days ago (`again`); a memory alone, only for stale, once it was
+  written or last shown 30 days ago, the longest unseen first. Groups go
+  up to 120 (`perAsk`) memories a request, never split, groups first, and
+  at most 20 requests a night (`nightAsks`, or `sweepChunks` in
+  `distill.json`); what is left is due the next night
+  (`TestDreamCapsANightAndGoesOn`). When each group was last shown is in
+  `distill.json`'s `tidied`, written only when the tidy went through, and
+  a reply with no answer in it (cut short) marks nothing, so its groups
+  are shown again (`TestDreamCutReplyShownAgain`). A scope with fewer than
+  two memories or only fixed ones, and a group of fixed ones only, are
+  never shown; a library with nothing alike, written in the last month,
+  makes no request (`TestDreamNothingAlikeAsksNothing`). Two alike 126
+  apart are merged in one request of two (`TestDreamComparesAcrossWindows`,
+  red on the old windows). A request lists its groups, a blank line
+  between them, each line `nN | kind | date | used N× | [fixed |] text — why`,
+  numbered on across groups. Ids are replaced by the short names, and a
+  name not shown is ignored. The prompt names neither magpie nor the
+  vendor. Grouping a 4,667-memory scope with every vector takes ~0.2s on
+  mote, 44,760 ~11s with words drawn evenly (prefix filtering's worst
+  case; `TestAlikeLargeScope`). The cost is the new and changed groups
+  plus a thirtieth of the memories alone a night, where it was the whole
+  library.
 - What the user wrote or pinned (`memory.Fixed`) is never rewritten or
   set aside. Merged with others, it is the one kept and the others go into
   it; two fixed ones are never merged (`TestTidyNeverChangesTheUsers`).
@@ -440,19 +477,13 @@ off until switched on under Memory → Tidy up every night.
 - An inferred candidate left unreviewed for 30 days (`Unreviewed`) is
   archived as well, with no request needed.
 - An import the user hasn't changed (`memory.Untouched`: origin imported,
-  no `edited`) is tidied in a sweep (#8754): an import can be thousands of
-  memories, and 44,760 at 120 a request is ~370 requests. A night shows up
-  to `sweepChunks` (20) requests of them, or `sweepChunks` in
-  `distill.json`, after the scope's other memories: in id order from the
-  one after `swept`, each scope's in chunks of 120, never in a chunk with
-  the scope's other memories. `swept` is the last one shown, kept only
-  when the tidy went through, and the sweep that reaches the last starts
-  over (`TestDreamSweepsImportsInCappedChunks`). An import is not fixed, so
-  it can be merged (its tags and sources kept) or set aside
-  (`TestDreamTidiesUntouchedImports`). Before, an untouched import was
-  never shown, and after cab9c8ae2 nothing asks the user to touch one.
-  Kept, edited or set aside by the user, it is tidied with the scope's
-  other memories every night.
+  no `edited`) is grouped and shown as any other memory (#8754; before
+  #8754 it was never shown, then it went in a sweep by id of its own).
+  An import is not fixed, so it can be merged (its tags and sources kept)
+  or set aside (`TestDreamTidiesUntouchedImports`). A 44,760-memory
+  import's memories, alone and dated by claude-mem, are due at once: they
+  go 2,400 a night (20 requests) until all were shown, then each 30 days
+  after it was, ~1,500 (13 requests) a night, as the old sweep's 20.
 - Retention (`memory.Prune`, [prune.go](../../internal/memory/prune.go))
   runs on every hourly tick of `Keep`, with distilling and tidying on or
   off. A candidate unchanged for 30 days (`memory.Keep`) is archived; an

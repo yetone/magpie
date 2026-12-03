@@ -124,13 +124,15 @@ func TestDreamRoutes(t *testing.T) {
 	if v := post("/api/memory/dream", `{"on":true}`); !v.Dream || v.On {
 		t.Fatalf("on: %+v", v.State)
 	}
+	// from one conversation, so the tidy shows them together
 	text, kind, scope, st := "Old", memory.Fact, memory.Global, memory.Candidate
-	m, _, err := memory.Save(memory.Input{Text: &text, Kind: &kind, Scope: &scope, Status: &st}, memory.FromInferred, nil, nil)
+	src := &memory.Source{Agent: "codex", Session: "s1"}
+	m, _, err := memory.Save(memory.Input{Text: &text, Kind: &kind, Scope: &scope, Status: &st}, memory.FromInferred, src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	text2 := "Other"
-	if _, _, err := memory.Save(memory.Input{Text: &text2, Kind: &kind, Scope: &scope, Status: &st}, memory.FromInferred, nil, nil); err != nil {
+	if _, _, err := memory.Save(memory.Input{Text: &text2, Kind: &kind, Scope: &scope, Status: &st}, memory.FromInferred, src, nil); err != nil {
 		t.Fatal(err)
 	}
 	cs, err := memdistill.Dream(context.Background(), "a/m", func(context.Context, string, string, string, string) (string, error) {

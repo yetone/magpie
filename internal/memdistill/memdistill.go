@@ -122,12 +122,13 @@ type State struct {
 	DreamError string          `json:"dreamError,omitempty"`
 	Changes    []memory.Change `json:"changes,omitempty"`
 	Undone     bool            `json:"undone,omitempty"`
-	// Swept is the last untouched import a tidy showed the model, in id
-	// order: the next tidy goes on after it, and "" starts from the
-	// first (#8754)
-	Swept string `json:"swept,omitempty"`
-	// SweepChunks caps the requests a tidy spends on untouched imports;
-	// 0 is sweepChunks (20)
+	// Tidied is when the model was last shown each group of memories
+	// that may say the same thing (dream.go's groupKey), kept for the
+	// groups there are now: a group is shown again when it changes or
+	// is older than again (#8815)
+	Tidied map[string]time.Time `json:"tidied,omitempty"`
+	// SweepChunks caps the requests a tidy makes a night; 0 is nightAsks
+	// (20). What is left is shown the next night
 	SweepChunks int `json:"sweepChunks,omitempty"`
 }
 
@@ -757,10 +758,10 @@ func Keep(ctx context.Context, first, interval time.Duration, auto func() string
 	}
 }
 
-// sweepCap is how many requests a tidy spends on untouched imports.
-func (s State) sweepCap() int {
+// asksCap is how many requests a tidy makes at most.
+func (s State) asksCap() int {
 	if s.SweepChunks > 0 {
 		return s.SweepChunks
 	}
-	return sweepChunks
+	return nightAsks
 }

@@ -233,8 +233,11 @@ func alikeOf(pool []*Memory) []int {
 // in common with another set's for the two to be alike: sharing alike of
 // their words, they share at least alike×n, so at least one among the
 // first n-alike×n+1 of each (rounded down, so never too few).
-func prefixLen(n int) int {
-	return min(n, n-int(alike*float64(n))+1)
+func prefixLen(n int) int { return prefixAt(n, alike) }
+
+// prefixAt is prefixLen for a share of t.
+func prefixAt(n int, t float64) int {
+	return min(n, n-int(t*float64(n))+1)
 }
 
 // sameWords is whether two sorted word sets share alike of their words,
@@ -243,12 +246,17 @@ func sameWords[T cmp.Ordered](a, b []T) bool {
 	if len(a) < alikeWords || len(b) < alikeWords {
 		return false
 	}
-	// sharing alike of the words of both, the shorter holds alike of
-	// the longer's at least
-	if float64(min(len(a), len(b))) < alike*float64(max(len(a), len(b))) {
-		return false
+	n, of := shared(a, b, alike)
+	return n > 0 && float64(n) >= alike*float64(of)
+}
+
+// shared is how many words two sorted sets hold in common, of how many
+// they hold between them (n/of is their Jaccard), or 0 when the shorter
+// can't hold t of the longer's: sharing t of the words of both, it would.
+func shared[T cmp.Ordered](a, b []T, t float64) (n, of int) {
+	if len(a) == 0 || len(b) == 0 || float64(min(len(a), len(b))) < t*float64(max(len(a), len(b))) {
+		return 0, 1
 	}
-	n := 0
 	for i, j := 0, 0; i < len(a) && j < len(b); {
 		switch {
 		case a[i] == b[j]:
@@ -261,7 +269,7 @@ func sameWords[T cmp.Ordered](a, b []T) bool {
 			j++
 		}
 	}
-	return float64(n) >= alike*float64(len(a)+len(b)-n)
+	return n, len(a) + len(b) - n
 }
 
 // projectAt is the key of the project whose folder dir is in, or "".
