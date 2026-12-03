@@ -133,6 +133,10 @@ type Provider struct {
 	// reply has been sent: models as agents pick them (provider/model),
 	// tried in order.
 	Fallback []string `json:"fallback,omitempty"`
+	// alone is set on the copy the gateway routes a request that must stay
+	// on this provider (Alone): no fallback, its own or settings', is
+	// tried for it
+	alone bool
 
 	// Routing is how requests spread over the keys or accounts it has on:
 	// "" smart, the first while it has quota to spare, then whichever has

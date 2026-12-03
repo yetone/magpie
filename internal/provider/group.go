@@ -1376,6 +1376,38 @@ func FallbackGroup(id string) (Group, []Member, bool) {
 	return g.Live(), ms, ok
 }
 
+// Fallbacks are the entries p falls back to, in order: its own Fallback,
+// then the ones every provider falls back to (settings' Fallback,
+// GoldenLoaf12h on X) that its own doesn't name already. The user's own
+// list for p goes first; the shared one is where a request goes on to
+// after it, so a task has somewhere left to go whichever provider fails.
+// A copy made Alone has none.
+func Fallbacks(p Provider) []string {
+	if p.alone {
+		return nil
+	}
+	every := settings.Shared().Fallback
+	if len(every) == 0 {
+		return p.Fallback
+	}
+	out := slices.Clone(p.Fallback)
+	for _, id := range every {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// Alone is p for a request that stays on its own keys and accounts: a
+// token count (another model may count otherwise), a decision, a drawing
+// or a check of the models its keys serve. Neither its fallbacks nor the
+// ones every provider falls back to are tried for it.
+func (p Provider) Alone() Provider {
+	p.Fallback, p.alone = nil, true
+	return p
+}
+
 // FallbackModels are the models p's fallbacks reach, in order: an entry
 // naming a model, that model as routing reaches it (ResolveRoute); one
 // naming a routing group, the group's members. An entry that reaches
@@ -1390,7 +1422,7 @@ func FallbackModels(p Provider) []Member {
 			out = append(out, m)
 		}
 	}
-	for _, id := range p.Fallback {
+	for _, id := range Fallbacks(p) {
 		if _, ms, ok := FallbackGroup(id); ok {
 			for _, m := range ms {
 				add(m)
@@ -2908,6 +2940,20 @@ func renameGroupPicks(from string, old []string, now string) error {
 			}
 			m[agent], moved = out, true
 		}
+	}
+	// and the fallbacks every provider goes on to, as a provider's own
+	// fallbacks name it (mapModelRefs)
+	if slices.ContainsFunc(s.Fallback, was) {
+		var out []string
+		for _, id := range s.Fallback {
+			if was(id) {
+				id = now
+			}
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+		s.Fallback, moved = out, true
 	}
 	// a visibility names a group by its id, group/<id> or auto/<model>
 	// (Entry.Names), in any case

@@ -473,7 +473,7 @@ func afterMembers(p provider.Provider, model string) []provider.Member {
 		return ms
 	}
 	for _, gid := range provider.GroupsAfter(p.ID + "/" + model) {
-		if !slices.Contains(p.Fallback, gid) {
+		if !slices.Contains(provider.Fallbacks(p), gid) {
 			_, gms, _ := provider.FallbackGroup(gid)
 			ms = append(ms, gms...)
 		}

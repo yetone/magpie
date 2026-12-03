@@ -166,7 +166,7 @@ func (s *Server) serveDecisionGroup(w http.ResponseWriter, r *http.Request, body
 // decision group's members do (fflake33 on Discord: a TypeSafe Jev key
 // out of quota was asked on every turn, the next never).
 func (s *Server) decideKeys(p provider.Provider, model string) ([]candidate, planned) {
-	p.Fallback = nil
+	p = p.Alone()
 	cs, pl := s.plan(p, model, provider.Chat)
 	// an OpenAI key's gpt-6-luna is asked at OpenAI's Decisions API
 	// (askClassifierIn): each of its keys there

@@ -47,8 +47,9 @@ var Keys = []string{
 	// models: replies, vision, images, search
 	"replyModel", "conciseOutput", "noLoopGuard", "claudeLeanPrompt", "claudeNoExtraUsage", "claudeRegionHold", "claudeWaysOut", "claudePrintMode", "refusalRetries", "retryAfterCap",
 	"vision", "visionEffort", "imageGen", "videoGen", "imageTimeout", "imageResolution", "classifyTimeout", "translate",
-	// what every routing group does that says nothing of its own
-	"groupSink", "groupFirstToken", "groupPatience",
+	// what every routing group does that says nothing of its own, and
+	// where every provider's requests go on to after its own fallbacks
+	"groupSink", "groupFirstToken", "groupPatience", "fallback",
 	"searcher", "searcherThen", "searcherEffort", "searchFirst",
 	// updates
 	"noUpdatePill", "noAutoUpdate", "updateEvery", "noAutoDownload", "autoRestart", "updateChannel",
@@ -527,6 +528,26 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// empty list clears them
 	if in.SearcherThen == nil {
 		in.SearcherThen = cur.SearcherThen
+	}
+	// the fallbacks every provider goes on to, set in their own row: kept
+	// when a save doesn't send them, cleared by an empty list; one added
+	// must be a model or routing group magpie routes to now
+	if in.Fallback == nil {
+		in.Fallback = cur.Fallback
+	}
+	for _, v := range in.Fallback {
+		if v = strings.TrimSpace(v); v == "" || slices.Contains(cur.Fallback, v) {
+			continue
+		}
+		if !strings.Contains(v, "/") {
+			return in, fmt.Errorf("a fallback is a model's id such as deepseek/deepseek-v4, or a routing group's such as group/coding, not %q", v)
+		}
+		if _, _, ok := provider.FallbackGroup(v); ok {
+			continue
+		}
+		if _, _, ok := provider.ResolveRoute(v); !ok {
+			return in, fmt.Errorf("no model or routing group %s to fall back to", v)
+		}
 	}
 	for _, v := range append([]string{in.Searcher}, in.SearcherThen...) {
 		if v = strings.TrimSpace(v); v != "" && v != "off" && v != cur.Searcher && !slices.Contains(cur.SearcherThen, v) {

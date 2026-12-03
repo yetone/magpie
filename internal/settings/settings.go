@@ -798,6 +798,14 @@ type Settings struct {
 	GroupSink       bool `json:"groupSink,omitempty"`
 	GroupFirstToken int  `json:"groupFirstToken,omitempty"`
 	GroupPatience   int  `json:"groupPatience,omitempty"`
+	// Fallback is where every provider's requests go once the provider and
+	// its own fallbacks can't take them (GoldenLoaf12h on X: one place to
+	// say what a task goes on with, so it never stops): models as agents
+	// pick them ("provider/model") and routing groups ("group/<id>"),
+	// tried in order after a provider's own Fallback, which is tried
+	// first (provider.Fallbacks). A request held to one provider (a token
+	// count, a drawing, a decision) never takes it.
+	Fallback []string `json:"fallback,omitempty"`
 	// BusyLoad puts a model whose plugin reports it busier than this
 	// percent behind the others it could go to (plugin.ModelLoad,
 	// axelburks on Discord): from 1 to BusyLoadMost-1, past 100 for a
@@ -3302,6 +3310,15 @@ func saveOwn(s Settings, recording, reads bool) error {
 		}
 	}
 	s.SearcherThen = then
+	// trimmed, each once (what can be named is checked where it is set,
+	// settingsapi.Merge: a refusal here would hold every other save back)
+	var fallback []string
+	for _, v := range s.Fallback {
+		if v = strings.TrimSpace(v); v != "" && !slices.Contains(fallback, v) {
+			fallback = append(fallback, v)
+		}
+	}
+	s.Fallback = fallback
 	for _, e := range []*string{&s.VisionEffort, &s.SearcherEffort} {
 		if *e = strings.ToLower(strings.TrimSpace(*e)); *e != "" && !slices.Contains(catalog.EffortRank, *e) {
 			return fmt.Errorf("a model's reasoning must be one of %s, or empty for the default, not %q", strings.Join(catalog.EffortRank, ", "), *e)

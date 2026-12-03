@@ -116,6 +116,16 @@ type candidate struct {
 	// to it (pinOff): its failure rests nothing, as a test sent to it
 	// writes nothing, and routing goes on leaving it out
 	off bool
+	// everyOne is set on one only the fallbacks every provider goes on
+	// to (settings' Fallback) reached: the routing groups the user built
+	// around the model asked come before it (onlyEveryOnes)
+	everyOne bool
+}
+
+// onlyEveryOnes says nothing in cs is the provider's own nor one of its
+// own fallbacks: none, or only those every provider falls back to.
+func onlyEveryOnes(cs []candidate) bool {
+	return !slices.ContainsFunc(cs, func(c candidate) bool { return !c.everyOne })
 }
 
 // unmasked says a request to the try goes as written: its groups say so,
@@ -624,7 +634,14 @@ func (s *Server) planPaused(p provider.Provider, model string, from provider.Pro
 		return restLast(out, pl)
 	}
 	seen := map[string]bool{p.ID + "/" + model: true}
-	for _, id := range p.Fallback {
+	// its own fallbacks, then those every provider goes on to; a
+	// fallback's own fallbacks are never followed, so neither list can
+	// lead back to one tried already
+	everyAt := -1
+	for n, id := range provider.Fallbacks(p) {
+		if n == len(p.Fallback) {
+			everyAt = len(out)
+		}
 		if g, ms, ok := provider.FallbackGroup(id); ok {
 			// a routing group: its members as a request to it has them,
 			// in its order, routing and sink, less any model tried
@@ -654,6 +671,11 @@ func (s *Server) planPaused(p provider.Provider, model string, from provider.Pro
 		seen[fp.ID+"/"+fm] = true
 		fp.CapsPassed = p.CapsPassed
 		out = append(out, add(fp, fm, true)...)
+	}
+	if everyAt >= 0 {
+		for i := range out[everyAt:] {
+			out[everyAt+i].everyOne = true
+		}
 	}
 	out, pl.order, pl.left, _ = standInsOut(out, pl.order, pl.left, !p.NoStandIn)
 	return restLast(out, pl)

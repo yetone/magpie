@@ -21882,7 +21882,9 @@ function renderReplies(s, keep) {
   cr.replaceChildren(c, x);
   window.egressRows ? ew() : import("./egress.js").then(ew, () => {});
   $("#claudeRunList").classList.toggle("gw", gatewayMode);
-  $("#routeList").replaceChildren(f, a, k, $("#busyLoadRow"), $("#contextCapRow"));
+  const rl = $("#routeList");
+  rl.replaceChildren(f, a, k, $("#busyLoadRow"), $("#contextCapRow"));
+  modDraw("fallbackAllFill", () => import("./fallbackall.js"), () => fallbackAllFill(rl, s, keep));
 }
 
 // renderDisabledModels: models turned off for every request (#1867), a row per

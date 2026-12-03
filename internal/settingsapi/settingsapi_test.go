@@ -39,6 +39,8 @@ func sample(t reflect.Type, key string, was reflect.Value) reflect.Value {
 			s = "off" // a model is checked against the catalog
 		case "videoGen":
 			s = "studio/clip-1" // a video model, videoModel's
+		case "fallback":
+			s = "studio/chat-1" // a model magpie routes to, videoModel's
 		}
 		for _, c := range Choices[key] {
 			if c != was.String() {

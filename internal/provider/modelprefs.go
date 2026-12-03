@@ -887,7 +887,22 @@ func renameModelPrefs(s *settings.Settings, from, to string) bool {
 			}
 		}
 	}
-	return moved || hidden
+	// and the fallbacks every provider goes on to name it by provider too
+	// (a copy: the loaded slice may be the one settings.Shared reads)
+	fell := false
+	if slices.ContainsFunc(s.Fallback, func(id string) bool { return strings.HasPrefix(id, from+"/") }) {
+		var out []string
+		for _, id := range s.Fallback {
+			if rest, ok := strings.CutPrefix(id, from+"/"); ok {
+				id = to + "/" + rest
+			}
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+		s.Fallback, fell = out, true
+	}
+	return moved || hidden || fell
 }
 
 // Label is how an agent's list names the entry: its name (the user's own,

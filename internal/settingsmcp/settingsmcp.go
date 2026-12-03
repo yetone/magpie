@@ -63,6 +63,7 @@ var Writable = map[string]string{
 	"groupSink":       "whether a routing group sends a request on past a member that is busy, for groups that say nothing of their own",
 	"groupFirstToken": "seconds a group member may take to its first token, 0 to wait, for groups that say nothing of their own",
 	"groupPatience":   "seconds a request is kept while every member of a group is busy, 0 for the default, -1 for off",
+	"fallback":        "where every provider's requests go on to, in order, once the provider and its own fallbacks can't take them: model ids and routing groups (group/<id>) from list_models",
 	"searcher":        "the provider or model a model that can't search the web is searched for with, \"off\" for search APIs only, empty for magpie's pick",
 	"searcherThen":    "the searchers tried next, in order, when the first fails",
 	"searcherEffort":  "how hard the searcher's model thinks, empty for none",
