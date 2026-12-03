@@ -36,7 +36,8 @@ const traceKeep = 60
 // Why, a word the Routing page says it by. A Desktop's own call (desktopMove's
 // reasons), Claude Code's tiers (movedClaudeTier, movedClassifier), an
 // agent's configured stand-in (movedStandIn), Codex's last turn's model
-// (movedCodexTurn) and Privacy's unmasked route (movedPrivacy). Without it
+// (movedCodexTurn), a T3 Code thread's side call on the thread's model
+// (movedT3Thread) and Privacy's unmasked route (movedPrivacy). Without it
 // a row read "asked for chatflowsai/claude-opus-5-5 → agentrouter" with
 // nothing to say a title, not the user's turn, was put on the chat's model
 // (Neo on Discord).

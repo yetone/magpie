@@ -39,7 +39,9 @@ var claudeInheritPrompts = []string{
 // first: a lead's turn costs a header read, a subagent's a scan for the
 // two prompts before the settings are read.
 func claudeSubagentPick(r *http.Request, agent, named, resolved string, body []byte) (pick *SubagentPick, effort string) {
-	if agent != "claude" || ClaudeSubagent == nil {
+	// T3 Code's Claude Code keeps its subagents on the thread's model
+	// (t3_thread.go)
+	if agent != "claude" || ClaudeSubagent == nil || t3ClaudeCode(r) {
 		return nil, ""
 	}
 	if sub, _ := subagentOf(r.Header); sub == "" || !claudeInherits(body) {

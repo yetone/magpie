@@ -295,7 +295,7 @@ func t3InstanceJSON(path, gw string) map[string]any {
 	}
 	environment := []map[string]any{
 		{"name": "ANTHROPIC_BASE_URL", "value": gw, "sensitive": false},
-		{"name": "ANTHROPIC_AUTH_TOKEN", "value": keyAt(gw), "sensitive": false},
+		{"name": "ANTHROPIC_AUTH_TOKEN", "value": t3Key(gw), "sensitive": false},
 	}
 	// auto mode's review off unless every model it lists is one whose
 	// review comes back, as for Claude Code itself (claudeReviewEnv); a value in the
@@ -739,7 +739,20 @@ func t3ClaudeArgs(args, gw string) (string, bool) {
 		env = map[string]any{}
 	}
 	env["ANTHROPIC_BASE_URL"] = gw
-	env["ANTHROPIC_AUTH_TOKEN"] = keyAt(gw)
+	env["ANTHROPIC_AUTH_TOKEN"] = t3Key(gw)
+	// the thread's model for every call Claude Code makes beside its
+	// turns, not the models Claude Code's own settings name (t3Thread); a
+	// value of the user's own here stays
+	for _, k := range t3Thread {
+		if v, ok := env[k]; !ok || v == gateway.T3ThreadModel {
+			env[k] = gateway.T3ThreadModel
+		}
+	}
+	// and its subagents on the thread's model too: an empty model is
+	// none, so the one set in Claude Code's settings.json isn't taken
+	if _, ok := env["CLAUDE_CODE_SUBAGENT_MODEL"]; !ok {
+		env["CLAUDE_CODE_SUBAGENT_MODEL"] = ""
+	}
 	m["env"] = env
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
@@ -754,6 +767,26 @@ func t3ClaudeArgs(args, gw string) (string, bool) {
 	in := []rune(args)
 	return string(in[:s.from]) + arg + string(in[s.to:]), true
 }
+
+// t3Thread is the variables of Claude Code's that name a model for its
+// calls beside a turn: its tiers, its small fast model and its auto mode
+// classifier's. Claude Code reads them from its own settings.json too,
+// where magpie writes them to follow the model Claude Code itself is on
+// (follow), so a T3 thread pinned to one model had its side calls
+// on the providers Claude Code was set to (target_current_ on X). Flag
+// settings win over those; magpie's instance names the thread's model
+// for each (gateway.T3ThreadModel), which the gateway puts on the model
+// the thread's own turns are on. The Fable tier is left as it is: magpie
+// sets it for a Fable model alone (follow).
+var t3Thread = []string{
+	tierEnv("haiku"), tierEnv("sonnet"), tierEnv("opus"),
+	"ANTHROPIC_SMALL_FAST_MODEL", claudeAutoModeEnv,
+}
+
+// t3Key is the key magpie's Claude instance in T3 Code reaches the
+// gateway at gw with: one that names it (gateway.T3Key), which the
+// gateway counts as Claude Code's and keeps on the thread's model.
+func t3Key(gw string) string { return agentKeyAt(gateway.T3Key, gw) }
 
 // t3Quote is v as one argument for T3 Code's tokenizer: in single quotes,
 // where nothing is escaped, unless it has one; else in double quotes, \

@@ -96,27 +96,41 @@ const searchWhy = {
   de: "Claude Code in Claude Desktop hat für WebSearch fake/m1 angefordert; magpie hat die Anfrage mit fake/m2 beantwortet, dem für haiku gewählten Modell.",
 };
 
+// A side call of a T3 Code thread (Claude Code's tiers, its small fast
+// model, named "t3-thread" by magpie's instance) put on the thread's model
+// (target_current_ on X).
+const t3Why = {
+  en: "Claude Code in T3 Code made a call of its own for a thread; magpie served it on fake/m2, the thread's model, so it stays with the provider the thread is on.",
+  zh: "T3 Code 里的 Claude Code 为一个对话发出了它自己的调用；magpie 让 fake/m2 来处理，即这个对话所用的模型，这样它留在对话所在的服务商。",
+  "zh-TW": "T3 Code 裡的 Claude Code 為一個對話發出了它自己的呼叫；magpie 讓 fake/m2 來處理，即這個對話所用的模型，這樣它留在對話所在的服務商。",
+  ja: "T3 Code の Claude Code がスレッドのために自身の呼び出しを行いました。magpie は fake/m2（スレッドのモデル）で応答し、スレッドと同じプロバイダーに留めました。",
+  de: "Claude Code in T3 Code hat einen eigenen Aufruf für einen Thread gemacht; magpie hat ihn mit fake/m2 beantwortet, dem Modell des Threads, damit er beim Anbieter des Threads bleibt.",
+};
+
 const engines = process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"];
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : Object.keys(W);
 
 for (const engine of engines) {
   for (const lang of langs) {
-    test(`${engine} ${lang}: Desktop's WebSearch move names the haiku pick`, async (t) => {
+    for (const [name, one, said] of [
+      ["Desktop's WebSearch move names the haiku pick", req(7, "claude-desktop", "search", "fake/m1", "fake", "m2", { moved: { to: "fake/m2", why: "desktop-search" } }), searchWhy[lang]],
+      ["a T3 Code thread's side call names the thread's model", req(7, "claude", "t3", "t3-thread", "fake", "m2", { moved: { to: "fake/m2", why: "t3-thread" } }), t3Why[lang]],
+    ]) test(`${engine} ${lang}: ${name}`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, reducedMotion: "reduce" });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.route("**/*", serve(lang, [req(7, "claude-desktop", "search", "fake/m1", "fake", "m2", { moved: { to: "fake/m2", why: "desktop-search" } })]));
+      await page.route("**/*", serve(lang, [one]));
       await page.goto("http://magpie.test/?view=routing");
       const row = page.locator(".rt-req");
       await row.waitFor();
-      assert.equal(await row.locator(".kind").getAttribute("title"), searchWhy[lang]);
-      assert((await row.getAttribute("title")).includes(searchWhy[lang]));
+      assert.equal(await row.locator(".kind").getAttribute("title"), said);
+      assert((await row.getAttribute("title")).includes(said));
       await row.evaluate((e) => e.click());
-      await page.waitForFunction((why) => document.querySelector(".rt-steps")?.textContent.includes(why), searchWhy[lang]);
+      await page.waitForFunction((why) => document.querySelector(".rt-steps")?.textContent.includes(why), said);
       const story = await page.locator(".rt-steps").textContent();
-      assert.equal(story.split(searchWhy[lang]).length - 1, 1, story);
+      assert.equal(story.split(said).length - 1, 1, story);
       assert.deepEqual(errors, []);
     });
     for (const width of [1100, 420]) {

@@ -65,6 +65,12 @@ func agentOf(r *http.Request) string {
 		return id
 	}
 	if id, ok := strings.CutPrefix(callerKey(r), Token+"-"); ok && id != "" {
+		if id == T3Key && fromClaudeCode(r.Header) {
+			// the Claude Code T3 Code runs as magpie's instance, given a
+			// key of its own only to be told apart (t3_thread.go): counted
+			// as Claude Code's, as it was with the plain token
+			return "claude"
+		}
 		return usage.AgentOf(id)
 	}
 	if isClaudeDesktop(r) {
@@ -329,6 +335,11 @@ var claudeFamily = lazyre.New(`^claude-(?:[0-9][0-9.-]*-)?(?:opus|sonnet|haiku|f
 // requests were counted as Claude Code's.
 func claudeTierStandIn(r *http.Request, agent, asked string) string {
 	if StandIn == nil || !claudeFamily.MatchString(strings.ToLower(strings.TrimSuffix(asked, "[1m]"))) {
+		return ""
+	}
+	if t3ClaudeCode(r) {
+		// T3 Code's thread on one of Anthropic's ids is on the model
+		// picked for it there, not Claude Code's tier (t3_thread.go)
 		return ""
 	}
 	if agent != "claude" {
@@ -657,6 +668,10 @@ type Server struct {
 	// codexLeads is the model each Codex conversation's own turns last
 	// went on, for its side calls to follow (codexFollowTo)
 	codexLeads codexLeads
+	// t3Leads is the model each Claude Code session T3 Code runs last
+	// asked for on a turn of its own, for its side calls to follow
+	// (t3ThreadTo)
+	t3Leads t3Leads
 	// codexSpawns is the model each Codex subagent thread was spawned on,
 	// which a resumed one goes back on (codexResumeTo)
 	codexSpawns codexSpawns
@@ -2515,7 +2530,10 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 	body = toolBlocksPaired(namelessBlocksOut(body))
 	named := unprefixed(model)
 	stood := false // put on another model, as serve says it moved it
-	if m := claudeTierStandIn(r, agentOf(r), model); m != "" {
+	if m := s.t3ThreadTo(r, model); m != "" {
+		model = m // T3 Code's side call, on its thread's model
+		stood = true
+	} else if m := claudeTierStandIn(r, agentOf(r), model); m != "" {
 		model = m // counted on the model the request will go to
 		stood = true
 	}
@@ -3184,7 +3202,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// Claude Code's auto mode check, which the usage caps set on accounts
 	// and keys don't hold (capsPass), told before the body is changed
 	passCaps := capsPass(r, agent, from, body)
-	if m := classifierStandIn(agent, from, asked, body); m != "" {
+	t3 := t3ClaudeCode(r)
+	if t3 {
+		s.t3Leads.saw(r, call.Model)
+	}
+	if m := s.t3ThreadTo(r, asked); m != "" {
+		// T3 Code's Claude Code naming the thread's model for a tier, its
+		// small calls or its auto mode classifier: the model its thread's
+		// own turns are on, never Claude Code's own settings
+		asked = grouped(at(m))
+		move(m, movedT3Thread)
+	} else if m := classifierStandIn(agent, from, asked, body); m != "" && !t3 {
 		// Claude Code's auto mode classifier on its sonnet tier, which
 		// follows a main model /model has moved: the model it moved to
 		asked = grouped(at(m))

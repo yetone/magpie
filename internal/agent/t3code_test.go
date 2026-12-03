@@ -182,7 +182,7 @@ func TestT3CodeInstance(t *testing.T) {
 	for _, v := range e.Environment {
 		env[v.Name] = v.Value
 	}
-	if env["ANTHROPIC_BASE_URL"] != gateway.URL() || env["ANTHROPIC_AUTH_TOKEN"] != gateway.Token {
+	if env["ANTHROPIC_BASE_URL"] != gateway.URL() || env["ANTHROPIC_AUTH_TOKEN"] != gateway.TokenFor(gateway.T3Key) {
 		t.Errorf("environment: %v", env)
 	}
 	if e.Config.BinaryPath != "/opt/claude/bin/claude" || e.Config.HomePath != "" {
@@ -472,7 +472,7 @@ func TestT3CodeForeignBaseURLInClaudeSettings(t *testing.T) {
 	args, _ := edit.GetJSON(path, t3Instance+".config.launchArgs")
 	s := t3SettingsOf(args)
 	env, _ := s.inline["env"].(map[string]any)
-	if env["ANTHROPIC_BASE_URL"] != gateway.URL() || env["ANTHROPIC_AUTH_TOKEN"] != keyAt(gateway.URL()) {
+	if env["ANTHROPIC_BASE_URL"] != gateway.URL() || env["ANTHROPIC_AUTH_TOKEN"] != t3Key(gateway.URL()) {
 		t.Fatalf("launch arguments %q give Claude Code %v", args, env)
 	}
 
@@ -580,7 +580,10 @@ func TestT3CodeOutside(t *testing.T) {
 func TestT3ClaudeArgs(t *testing.T) {
 	syncHome(t)
 	gw := "http://127.0.0.1:3425"
-	key := keyAt(gw)
+	key := t3Key(gw)
+	if key != gateway.TokenFor(gateway.T3Key) {
+		t.Fatalf("T3's key on loopback is %q", key)
+	}
 	for _, c := range []struct{ in, keep string }{
 		{"", ""},
 		{"--add-dir /work", "--add-dir /work"},
@@ -603,6 +606,17 @@ func TestT3ClaudeArgs(t *testing.T) {
 		if env["ANTHROPIC_BASE_URL"] != gw || env["ANTHROPIC_AUTH_TOKEN"] != key {
 			t.Fatalf("%q -> %q reads as %v", c.in, out, s.inline)
 		}
+		// Claude Code's tiers, small fast model and auto mode classifier
+		// on the thread's model, and its subagents on it too (an empty
+		// value is unset to Claude Code), not Claude Code's own settings
+		for _, k := range t3Thread {
+			if env[k] != gateway.T3ThreadModel {
+				t.Fatalf("%q -> %q: %s = %v", c.in, out, k, env[k])
+			}
+		}
+		if v, ok := env["CLAUDE_CODE_SUBAGENT_MODEL"]; !ok || v != "" {
+			t.Fatalf("%q -> %q: subagent model %v", c.in, out, v)
+		}
 		if strings.Contains(c.in, "permissions") && (env["FOO"] != "it's" || s.inline["permissions"] == nil) {
 			t.Fatalf("%q -> %q lost the user's settings: %v", c.in, out, s.inline)
 		}
@@ -610,6 +624,12 @@ func TestT3ClaudeArgs(t *testing.T) {
 		if again, _ := t3ClaudeArgs(out, gw); again != out {
 			t.Fatalf("%q then %q", out, again)
 		}
+	}
+	// a tier or subagent model the user set in their own --settings stays
+	out, _ := t3ClaudeArgs(`--settings '{"env":{"ANTHROPIC_DEFAULT_HAIKU_MODEL":"fake/h","CLAUDE_CODE_SUBAGENT_MODEL":"fake/s"}}'`, gw)
+	env, _ := t3SettingsOf(out).inline["env"].(map[string]any)
+	if env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] != "fake/h" || env["CLAUDE_CODE_SUBAGENT_MODEL"] != "fake/s" || env["ANTHROPIC_SMALL_FAST_MODEL"] != gateway.T3ThreadModel {
+		t.Fatalf("the user's own models: %v", env)
 	}
 	// a --settings naming a file is the user's
 	if out, ok := t3ClaudeArgs("--settings ./s.json", gw); ok || out != "--settings ./s.json" {

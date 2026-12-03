@@ -83,8 +83,8 @@ func TestGatewayKeyBeyondLoopback(t *testing.T) {
 }
 
 // T3 Code's magpie instance is Claude Code routed with the gateway's
-// address and the token Claude Code is sent with: beyond loopback that is
-// the LAN sharing key, as at.gwKey() routes Claude Code itself.
+// address and a key naming the instance (gateway.T3Key): beyond loopback
+// that is the LAN sharing key, as at.gwKey() routes Claude Code itself.
 // gateway.Token is turned away there, so T3's every call was answered 401
 // (#1647, ggbdpq).
 func TestT3CodeKeyBeyondLoopback(t *testing.T) {
@@ -121,14 +121,17 @@ func TestT3CodeKeyBeyondLoopback(t *testing.T) {
 	if e := env(wsl); e["ANTHROPIC_AUTH_TOKEN"] != lan {
 		t.Errorf("T3 Code at %s: token %q, want the LAN sharing key", wsl, e["ANTHROPIC_AUTH_TOKEN"])
 	}
-	if e := env("http://127.0.0.1:3425"); e["ANTHROPIC_AUTH_TOKEN"] != gateway.Token {
-		t.Errorf("T3 Code on loopback: token %q, want %q", e["ANTHROPIC_AUTH_TOKEN"], gateway.Token)
+	// on this machine, the key naming T3's instance, which the gateway
+	// tells apart from Claude Code's own (gateway.T3Key)
+	t3 := gateway.TokenFor(gateway.T3Key)
+	if e := env("http://127.0.0.1:3425"); e["ANTHROPIC_AUTH_TOKEN"] != t3 {
+		t.Errorf("T3 Code on loopback: token %q, want %q", e["ANTHROPIC_AUTH_TOKEN"], t3)
 	}
 	if err := access.ConfigureLAN(false, false); err != nil {
 		t.Fatal(err)
 	}
-	if e := env(wsl); e["ANTHROPIC_AUTH_TOKEN"] != gateway.Token {
-		t.Errorf("T3 Code at %s with nothing shared: token %q, want %q", wsl, e["ANTHROPIC_AUTH_TOKEN"], gateway.Token)
+	if e := env(wsl); e["ANTHROPIC_AUTH_TOKEN"] != t3 {
+		t.Errorf("T3 Code at %s with nothing shared: token %q, want %q", wsl, e["ANTHROPIC_AUTH_TOKEN"], t3)
 	}
 }
 
