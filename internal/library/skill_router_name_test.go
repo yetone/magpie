@@ -19,6 +19,14 @@ import (
 // outlives a sync, the page reads it, and "" gives magpie-skills back.
 func TestSkillRouterRenamed(t *testing.T) {
 	h := sandbox(t)
+	// the old name said anywhere but in the sandbox's own path, which can
+	// hold it (a checkout called magpie-skillscan)
+	saysOld := func(s string) bool {
+		for _, p := range []string{realDir(h), h} {
+			s = strings.ReplaceAll(s, p, "")
+		}
+		return strings.Contains(s, RouterSkill)
+	}
 	src := filepath.Join(h, "src")
 	skill(t, filepath.Join(src, "pdf"), "pdf", "Read PDFs. Use for any .pdf file")
 	skill(t, filepath.Join(src, "xlsx"), "xlsx", "Edit spreadsheets")
@@ -53,7 +61,7 @@ func TestSkillRouterRenamed(t *testing.T) {
 			t.Fatalf("%s: front matter name %q", id, m.Name)
 		}
 		at := filepath.Join(realDir(dir), "skills-hub", ".skills", "pdf", "SKILL.md")
-		if !strings.Contains(md, "`"+at+"`") || strings.Contains(md, RouterSkill) {
+		if !strings.Contains(md, "`"+at+"`") || saysOld(md) {
 			t.Fatalf("%s: the paths given aren't through skills-hub:\n%s", id, md)
 		}
 		if !strings.Contains(read(t, at), "Read PDFs") {
@@ -69,16 +77,16 @@ func TestSkillRouterRenamed(t *testing.T) {
 	}
 	// Codex's stub, to type a skill by, leads through the new name
 	stub := read(t, filepath.Join(folders["codex"], "pdf", "SKILL.md"))
-	if !strings.Contains(stub, filepath.Join("skills-hub", ".skills", "pdf")) || strings.Contains(stub, RouterSkill) {
+	if !strings.Contains(stub, filepath.Join("skills-hub", ".skills", "pdf")) || saysOld(stub) {
 		t.Fatalf("codex's pdf stub:\n%s", stub)
 	}
 	// Claude Code's command stub too, and its Read rule
 	cmd := read(t, filepath.Join(h, ".claude", "commands", "pdf.md"))
-	if !strings.Contains(cmd, filepath.Join("skills-hub", ".skills", "pdf")) || strings.Contains(cmd, RouterSkill) {
+	if !strings.Contains(cmd, filepath.Join("skills-hub", ".skills", "pdf")) || saysOld(cmd) {
 		t.Fatalf("claude's /pdf stub:\n%s", cmd)
 	}
 	cs := read(t, settingsAt)
-	if !strings.Contains(cs, claudePath(filepath.Join(realDir(folders["claude"]), "skills-hub"))) || strings.Contains(cs, RouterSkill) || !strings.Contains(cs, "Read(//etc/hosts)") {
+	if !strings.Contains(cs, claudePath(filepath.Join(realDir(folders["claude"]), "skills-hub"))) || saysOld(cs) || !strings.Contains(cs, "Read(//etc/hosts)") {
 		t.Fatalf("claude's settings:\n%s", cs)
 	}
 	if got := read(t, filepath.Join(mine, "SKILL.md")); !strings.Contains(got, "description: mine") {
