@@ -243,7 +243,11 @@ func readCommandCodePlan(b []byte) (string, []QuotaWindow, error) {
 //	          "weekly":{…},"monthly":{"status":"rate-limited","percent":100,…}}}
 //
 // A window at 0% gives now plus its length as resetsAt, a time nothing
-// happens at, so it is left out.
+// happens at, so it is left out. The month runs 30 days, as every
+// monthly window here does (cycleStart takes it back to the same day a
+// month before its reset): with no span it read as a rate cap to
+// Allowance.CapUsed, and a key at 90% of its month renewing in two days
+// was kept for last instead of spent first (#8594).
 func readOpenCodeGo(b []byte) (string, []QuotaWindow, error) {
 	type window struct {
 		Percent  *float64 `json:"percent"`
@@ -259,7 +263,7 @@ func readOpenCodeGo(b []byte) (string, []QuotaWindow, error) {
 	for _, x := range []struct {
 		key, name string
 		span      time.Duration
-	}{{"rolling", "5 hours", 5 * time.Hour}, {"weekly", "7 days", 7 * 24 * time.Hour}, {"monthly", "Month", 0}} {
+	}{{"rolling", "5 hours", 5 * time.Hour}, {"weekly", "7 days", 7 * 24 * time.Hour}, {"monthly", "Month", 30 * 24 * time.Hour}} {
 		w, ok := r.Usage[x.key]
 		if !ok || w.Percent == nil {
 			continue
@@ -274,6 +278,16 @@ func readOpenCodeGo(b []byte) (string, []QuotaWindow, error) {
 		return "", nil, fmt.Errorf("OpenCode Go's reply has no rolling, weekly or monthly window: %s", shapeOf(b))
 	}
 	return "", out, nil
+}
+
+// OpenCodeGoAllowanceForTest is the allowance an OpenCode Go key's usage
+// reply gives routing, for the gateway's tests.
+func OpenCodeGoAllowanceForTest(reply []byte, now time.Time) Allowance {
+	_, ws, err := readOpenCodeGo(reply)
+	if err != nil {
+		return nil
+	}
+	return allowanceOf(ws, now)
 }
 
 // readSyntheticPlan reads Synthetic's GET /v2/quotas

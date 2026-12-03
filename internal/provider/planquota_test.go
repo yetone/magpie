@@ -160,11 +160,52 @@ func TestReadOpenCodeGo(t *testing.T) {
 	if ws[1].Name != "7 days" || ws[1].Used != 62 || ws[1].ResetsAt == nil || ws[1].ResetsAt.Day() != 28 {
 		t.Errorf("week: %+v", ws[1])
 	}
-	if ws[2].Name != "Month" || ws[2].Used != 100 {
+	if ws[2].Name != "Month" || ws[2].Used != 100 || ws[2].Span != 30*24*time.Hour {
 		t.Errorf("month: %+v", ws[2])
 	}
 	if _, _, err := readOpenCodeGo([]byte(`{"rollingUsage":{}}`)); err == nil {
 		t.Error("a reply of another shape reads as no windows, silently")
+	}
+}
+
+// YippeeXuXu's keys (#8594), read on 12-02: B at 0% of its five hours and
+// week and 90% of a month renewing in two days. The month is a budget,
+// not a rate cap: what it has left is lost at its reset, so the key is
+// spent by its pace, not held back as near a cap. Its share is still the
+// month's 90%, and the rolling five hours (8% on a key that has used
+// some, qq01-hub's case) are the cap.
+func TestOpenCodeGoMonthIsABudget(t *testing.T) {
+	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	read := func(reply string) Allowance {
+		t.Helper()
+		_, ws, err := readOpenCodeGo([]byte(reply))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return allowanceOf(ws, now)
+	}
+	b := read(`{"usage":{
+		"rolling":{"status":"ok","percent":0,"resetsAt":"2026-12-02T05:00:00.000Z"},
+		"weekly":{"status":"ok","percent":0,"resetsAt":"2026-12-09T00:00:00.000Z"},
+		"monthly":{"status":"ok","percent":90,"resetsAt":"2026-12-04T00:00:00.000Z"}}}`)
+	if c := b.CapUsed("deepseek-v4.1-flash", now); c != 0 {
+		t.Errorf("B's rate caps are %v%% used, want 0: the month read as one", c)
+	}
+	if u, _ := b.For("deepseek-v4.1-flash", now); u != 90 {
+		t.Errorf("B is %v%% used, want the month's 90", u)
+	}
+	if p, due := b.Pace("deepseek-v4.1-flash", now); math.Abs(p-10.0/48) > 1e-9 || !due.Equal(time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("B's pace %v due %v, want 10%% over 48h, due with the month", p, due)
+	}
+	mixed := read(`{"usage":{
+		"rolling":{"status":"ok","percent":8,"resetsAt":"2026-12-02T04:00:00.000Z"},
+		"weekly":{"status":"ok","percent":21,"resetsAt":"2026-12-07T00:00:00.000Z"},
+		"monthly":{"status":"ok","percent":90,"resetsAt":"2026-12-04T00:00:00.000Z"}}}`)
+	if c := mixed.CapUsed("deepseek-v4.1-flash", now); c != 8 {
+		t.Errorf("rate caps %v%% used, want the five hours' 8", c)
+	}
+	if u, _ := mixed.For("deepseek-v4.1-flash", now); u != 90 {
+		t.Errorf("%v%% used, want the month's 90", u)
 	}
 }
 

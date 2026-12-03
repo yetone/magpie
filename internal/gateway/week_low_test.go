@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +86,46 @@ func TestWeekLowIsSpentBeforeItsReset(t *testing.T) {
 	}
 	if w := weighed(got[1], p, wg, false, provider.Chat); w.WeekLow {
 		t.Fatalf("least used: A told weekLow")
+	}
+}
+
+// YippeeXuXu's three OpenCode Go keys under pace-drain (#8594), as read
+// on 12-02: A 8% of its five hours, 21% of its week, 37% of a month
+// renewing 12-26; B 0%, 0%, 90% renewing 12-04; C 3%, 31%, 90% renewing
+// 12-06. The month read as a rate cap, so B and C were kept behind A,
+// though B has the most to lose per hour. Each is now weighed by its
+// pace: B, then A, then C.
+func TestOpenCodeGoMonthAt90IsSpentByPace(t *testing.T) {
+	now := time.Now().UTC()
+	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
+	reply := func(five, week, month float64, weekIn, monthIn time.Duration) provider.Allowance {
+		b := fmt.Sprintf(`{"usage":{"rolling":{"status":"ok","percent":%v,"resetsAt":%q},`+
+			`"weekly":{"status":"ok","percent":%v,"resetsAt":%q},"monthly":{"status":"ok","percent":%v,"resetsAt":%q}}}`,
+			five, at(3*time.Hour), week, at(weekIn), month, at(monthIn))
+		a := provider.OpenCodeGoAllowanceForTest([]byte(b), now)
+		if a == nil {
+			t.Fatalf("unread: %s", b)
+		}
+		return a
+	}
+	day := 24 * time.Hour
+	keyWindows(t, map[string]provider.Allowance{
+		"a": reply(8, 21, 37, 5*day, 24*day),
+		"b": reply(0, 0, 90, 5*day, 2*day),
+		"c": reply(3, 31, 90, 5*day, 4*day),
+	})
+	key := func(k string) candidate {
+		return candidate{p: provider.Provider{ID: "opencode-go", Key: k}, model: "deepseek-v4.1-flash", rest: "opencode-go#" + k}
+	}
+	p := provider.Provider{ID: "opencode-go", Routing: provider.PaceDrain}
+	got, wg := weigh(p, []candidate{key("a"), key("b"), key("c")}, "deepseek-v4.1-flash", provider.Chat)
+	if s := restsOf(got); s != "opencode-go#b opencode-go#a opencode-go#c " {
+		t.Fatalf("order %s, want b a c", s)
+	}
+	for _, c := range got {
+		w := weighed(c, p, wg, false, provider.Chat)
+		if want := c.p.Key != "a"; w.WeekLow != want {
+			t.Errorf("%s: weekLow %v, want %v", c.p.Key, w.WeekLow, want)
+		}
 	}
 }
