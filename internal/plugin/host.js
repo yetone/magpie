@@ -694,7 +694,29 @@ function throwTLS(e, input) {
       e.message = `${e.message} (${e.code}: the plugin host's TLS didn't verify ${h ? h + "'s" : "the server's"} certificate chain against the roots it trusts)`
     } catch {}
   }
-  throw e
+  throw closedSaid(e, input)
+}
+
+// The codes Bun gives a fetch whose connection closed before any reply.
+const closedCodes = new Set(["ECONNRESET", "ConnectionClosed"])
+
+// closedSaid is e, its message saying whose connection closed, when Bun's
+// connection closed before a reply came. Bun says only "The socket
+// connection was closed unexpectedly. For more information, pass `verbose:
+// true` in the second argument to fetch()", which names no host and
+// advises the plugin's code, not the user, and was all a model test said
+// (L_8ang on X). Its code and first sentence stay, which the gateway and
+// magpie's other readers match (linkBroke, unanswered); what follows " — "
+// the GUI says in the reader's language (HINTS).
+function closedSaid(e, input) {
+  if (!e || !closedCodes.has(e.code) || typeof e.message !== "string" || e.message.includes(" — ")) return e
+  const h = hostOf(input)?.host
+  if (!h) return e
+  const said = e.message.replace(/\.? *For more information, pass `verbose: true` in the second argument to fetch\(\)\.?$/, "")
+  try {
+    e.message = `${said} — ${h} or something on the way there (a proxy, VPN or firewall) closed the connection before it answered`
+  } catch {}
+  return e
 }
 
 // proxyRefuses is why the proxy p won't carry a request to input, "" when

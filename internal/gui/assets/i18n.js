@@ -290,6 +290,7 @@ const I18N = {
     "Over Tailscale, which encrypts the connection": "经由 Tailscale，连接已加密",
     "{host}’s certificate isn’t trusted by this computer": "这台电脑不信任 {host} 的证书",
     "{host} doesn’t answer": "{host} 没有响应",
+    "{host} or something on the way there (a proxy, VPN or firewall) closed the connection before it answered": "{host} 或途中的代理、VPN、防火墙在它回复前断开了连接",
     "{host} doesn’t answer as a magpie page: check the address and port (magpie web’s is 3430)": "{host} 的响应不是 magpie 页面：请检查地址和端口（magpie web 默认 3430）",
     "The key is too short": "密钥太短",
     "The key takes letters, digits and - . _ ~ only": "密钥只能包含字母、数字和 - . _ ~",
@@ -6364,6 +6365,7 @@ const I18N = {
     "Over Tailscale, which encrypts the connection": "經由 Tailscale，連線已加密",
     "{host}’s certificate isn’t trusted by this computer": "這台電腦不信任 {host} 的憑證",
     "{host} doesn’t answer": "{host} 沒有回應",
+    "{host} or something on the way there (a proxy, VPN or firewall) closed the connection before it answered": "{host} 或途中的代理、VPN、防火牆在它回覆前中斷了連線",
     "{host} doesn’t answer as a magpie page: check the address and port (magpie web’s is 3430)": "{host} 的回應不是 magpie 頁面：請檢查位址和連接埠（magpie web 預設 3430）",
     "The key is too short": "金鑰太短",
     "The key takes letters, digits and - . _ ~ only": "金鑰只能包含字母、數字和 - . _ ~",
@@ -12422,6 +12424,7 @@ const I18N = {
     "Over Tailscale, which encrypts the connection": "Tailscale 経由のため、通信は暗号化されています",
     "{host}’s certificate isn’t trusted by this computer": "{host} の証明書はこのコンピューターで信頼されていません",
     "{host} doesn’t answer": "{host} が応答しません",
+    "{host} or something on the way there (a proxy, VPN or firewall) closed the connection before it answered": "{host} または途中のプロキシ・VPN・ファイアウォールが、応答の前に接続を切りました",
     "{host} doesn’t answer as a magpie page: check the address and port (magpie web’s is 3430)": "{host} は magpie のページとして応答しません：アドレスとポートを確認してください（magpie web は 3430）",
     "The key is too short": "キーが短すぎます",
     "The key takes letters, digits and - . _ ~ only": "キーに使えるのは英字、数字、- . _ ~ だけです",
@@ -18482,6 +18485,7 @@ const I18N = {
     "Over Tailscale, which encrypts the connection": "Über Tailscale, das die Verbindung verschlüsselt",
     "{host}’s certificate isn’t trusted by this computer": "Das Zertifikat von {host} ist diesem Computer nicht vertraut",
     "{host} doesn’t answer": "{host} antwortet nicht",
+    "{host} or something on the way there (a proxy, VPN or firewall) closed the connection before it answered": "{host} oder etwas auf dem Weg dorthin (ein Proxy, VPN oder eine Firewall) hat die Verbindung vor der Antwort getrennt",
     "{host} doesn’t answer as a magpie page: check the address and port (magpie web’s is 3430)": "{host} antwortet nicht als magpie-Seite: prüfe Adresse und Port (magpie web nutzt 3430)",
     "The key is too short": "Der Schlüssel ist zu kurz",
     "The key takes letters, digits and - . _ ~ only": "Der Schlüssel darf nur Buchstaben, Ziffern und - . _ ~ enthalten",
@@ -24524,6 +24528,28 @@ function tNotice(s) {
     rest = rest.slice(hit.m[0].length).replace(/^ /, "");
   }
   return out.join(/^(zh|ja)/.test(locale) ? "" : " ");
+}
+
+// HINTS are the hints magpie writes after " — " in an error with a name
+// in a {slot} (host.js closedSaid); tHinted says one in the reader's
+// language, and any other as t() does. Each has its translation above.
+const HINTS = [
+  "{host} or something on the way there (a proxy, VPN or firewall) closed the connection before it answered",
+];
+let hintRes;
+function tHinted(s) {
+  const w = t(s);
+  if (w !== s || !I18N[locale]) return w;
+  hintRes ??= HINTS.map((en) => {
+    const names = [];
+    const re = en.split(/\{(\w+)\}/).map((p, i) => (i % 2 ? (names.push(p), "(.+?)") : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
+    return { en, names, re: new RegExp("^" + re + "$") };
+  });
+  for (const h of hintRes) {
+    const m = h.re.exec(s);
+    if (m) return t(h.en, Object.fromEntries(h.names.map((k, i) => [k, m[i + 1]])));
+  }
+  return s;
 }
 
 // tHeading is a release's section heading in the GUI's language (Wei He
