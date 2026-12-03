@@ -21472,6 +21472,9 @@ function renderAgentPrefs() {
   const hb = el("div", "", compactRow), cw = s.codexWindow, hd = (n) => hb.appendChild(el("div", "compact-held", n));
   if (s.codexCompactKeys) hd(el("span", "", t("Codex's config.toml sets {keys}, read before Long conversations", { keys: s.codexCompactKeys }))).appendChild(el("button", "text", t("Take it out"))).onclick = () => prefWrite(api("settings/codex-compact-held/drop", {}));
   if (cw) hd(t("Codex compacts {model} at 90% of its {n} window, before Long conversations; set a larger one in its provider's Context window", cw));
+  // an agent with a Long conversations of its own doesn't follow this row,
+  // said under it (agentcompact.js: Claude Code kept 272K in Docker)
+  if (Object.keys(s.agentCompacts || {}).length) modDraw("compactOwnLines", () => import("./agentcompact.js"), () => compactOwnLines(hb, s));
   $("#fullContextSegs").replaceChildren(hb);
   // Codex's background compaction (#2490): [features.async_compaction] and
   // its threshold, written where magpie routes Codex (codex_async.go)

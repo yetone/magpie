@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // Headless config generation (#7002, Geequlim): an agent's config files
@@ -499,6 +500,7 @@ func Generate(req GenRequest) (GenResult, error) {
 			return GenResult{}, err
 		}
 	}
+	res.Notes = append(res.Notes, genOwnCompact(k.id)...)
 	if req.KeyEnv != "" {
 		notes, err := k.env(run.home, run.key, req.KeyEnv)
 		if err != nil {
@@ -859,4 +861,20 @@ func genLines(path string) []string {
 		}
 	}
 	return out
+}
+
+// genOwnCompact says when the agent has a Long conversations of its own
+// (settings.AgentCompacts), which its files follow in place of the one for
+// every agent: a gateway in Docker shows no Agents page, so nothing there
+// said why Claude Code's stayed at 272K (zjy040525 on X).
+func genOwnCompact(kind string) []string {
+	s := settings.Load()
+	if _, own := s.AgentCompacts[kind]; !own {
+		return nil
+	}
+	what := "the model's whole window"
+	if a := s.ForAgent(kind); !a.FullContext {
+		what = fmt.Sprintf("compacts at %dK", a.Compact()/1000)
+	}
+	return []string{fmt.Sprintf("Long conversations: %s has its own (%s), not every agent's; magpie model compact %s every follows that one", kind, what, kind)}
 }

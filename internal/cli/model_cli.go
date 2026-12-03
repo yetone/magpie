@@ -833,6 +833,7 @@ func modelCompact(args []string) error {
 		} else {
 			fmt.Println("on", muted.Render(fmt.Sprintf("· Codex, Claude Code and Grok Build compact at %dK on a longer window; in Claude Code a Claude model runs to its own · magpie model compact off", s.Compact()/1000)))
 		}
+		ownCompacts()
 		return nil
 	}
 	var full bool
@@ -849,6 +850,7 @@ func modelCompact(args []string) error {
 			return err
 		}
 		fmt.Println(green.Render("✓"), fmt.Sprintf("Codex, Claude Code and Grok Build compact at %dK on a longer window", settings.Load().Compact()/1000))
+		ownCompacts()
 		return nil
 	}
 	if err := provider.SetFullContext(full); err != nil {
@@ -859,7 +861,21 @@ func modelCompact(args []string) error {
 	} else {
 		fmt.Println(green.Render("✓"), fmt.Sprintf("Codex, Claude Code and Grok Build compact at %dK again", settings.Load().Compact()/1000))
 	}
+	ownCompacts()
 	return nil
+}
+
+// ownCompacts names each agent with a Long conversations of its own
+// (settings.AgentCompacts), which the one for every agent doesn't reach:
+// in Docker, Claude Code kept 272K of its own while every agent's was set
+// again and again (zjy040525 on X), and nothing here said so.
+func ownCompacts() {
+	s := settings.Load()
+	for _, agent := range settings.CompactAgents {
+		if _, own := s.AgentCompacts[agent]; own {
+			fmt.Println(" ", agent, "has its own:", compactWords(s.ForAgent(agent)), muted.Render("· magpie model compact "+agent+" every follows this one"))
+		}
+	}
 }
 
 // modelContextCap says or sets the longest context window any model is told

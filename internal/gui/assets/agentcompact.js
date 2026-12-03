@@ -371,6 +371,26 @@ function settingRow(a, f) {
   return row;
 }
 
+// compactOwnLines says, under every agent's Long conversations (box), which
+// agents have one of their own and so don't follow it, each with a way to
+// follow it again. With no Agents page (a gateway in Docker) an agent's own
+// row is nowhere to be seen, and Claude Code kept 272K whatever every
+// agent's said (zjy040525 on X). Not .compact-held: Codex's own row takes
+// those (compactFill).
+window.compactOwnLines = function (box, s) {
+  box.querySelectorAll(".compact-own").forEach((l) => l.remove());
+  for (const [kind, name] of [["codex", "Codex"], ["claude", "Claude Code"], ["grok", "Grok Build"]]) {
+    const own = (s.agentCompacts || {})[kind];
+    if (!own) continue;
+    const what = own.full ? t("Full window") : t("Compact at {n}", { n: contextsText({ "*": own.at || 272000 }).toUpperCase() });
+    const line = box.appendChild(el("div", "compact-own", t("{agent} has its own: {what}", { agent: name, what })));
+    line.dataset.agent = kind;
+    const go = line.appendChild(el("button", "text", t("Follow this one")));
+    go.type = "button";
+    go.onclick = () => prefWrite(api("settings/agent-compact", { agent: kind, own: false }));
+  }
+};
+
 // Its own context windows come in the same sheet, last (agentwindow.js).
 window.agentCompactFill = function (list, a, ids) {
   if (ids.includes("fullContextRow")) compactFill(list, a);
