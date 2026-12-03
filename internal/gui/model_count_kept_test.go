@@ -34,15 +34,23 @@ func TestModelCountKeptWhileNothingChanged(t *testing.T) {
 	if c.Listed < 300 || c.Shown != c.Listed {
 		t.Fatalf("relay's models not counted: %+v", c)
 	}
+	// The least of five rounds: TotalAlloc is the whole process's, and on
+	// CI an earlier test's goroutine still finishing allocated ~4.7MB
+	// inside the one round of kept counts (238800 bytes a call, at
+	// 2bed2a5936). A burst like that lands in one round, not in all five.
 	bytesPer := func(f func()) uint64 {
 		f()
-		var a, b runtime.MemStats
-		runtime.ReadMemStats(&a)
-		for range 20 {
-			f()
+		least := ^uint64(0)
+		for range 5 {
+			var a, b runtime.MemStats
+			runtime.ReadMemStats(&a)
+			for range 20 {
+				f()
+			}
+			runtime.ReadMemStats(&b)
+			least = min(least, (b.TotalAlloc-a.TotalAlloc)/20)
 		}
-		runtime.ReadMemStats(&b)
-		return (b.TotalAlloc - a.TotalAlloc) / 20
+		return least
 	}
 	built := bytesPer(func() { countModels("codex") })
 	kept := bytesPer(func() { modelCount("codex") })
