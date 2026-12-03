@@ -1239,6 +1239,17 @@ request alone. `Server.gatewayTrace` in
 `TestHeldKeyToldNoAccounts` in
 [`quotas_held_key_test.go`](../../internal/gateway/quotas_held_key_test.go).
 
+`POST /v1/magpie/unrest` (`{"key", "all"}`) lifts a rest in this gateway
+(`Unrest`, or `UnrestAll` with `all`) for a magpie on the same computer that
+shows its rests and doesn't serve it: its Try now and a replaced key
+([`unrest_owner.go`](../../internal/gateway/unrest_owner.go)). A lifted rest
+spends the account's next request, so it answers what `RestartPath` answers
+(`unrestRefused`): `local(r)` with a loopback `Host`, and nothing a browser
+sends (`fromBrowser`: an `Origin`, `Sec-Fetch-*` or a `Mozilla/` agent), since
+a page served from the gateway itself passes `corsGuard`. A held key is
+refused with `KeyHeldCode`. `TestUnrestAskedFromThisComputerAlone`,
+`TestOwnerUnrestReachesTheServingMagpie`.
+
 A route names the computer it came from (`clientOf` in
 [`client_name.go`](../../internal/gateway/client_name.go)): `client`, the
 connection's address, and `clientName`, its name once the network's DNS or

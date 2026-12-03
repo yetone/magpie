@@ -682,11 +682,27 @@ func traceRoutes(mux *http.ServeMux) {
 		var in struct {
 			Key string `json:"key"`
 		}
-		gw := served.Load()
-		if json.NewDecoder(r.Body).Decode(&in) != nil || in.Key == "" || gw == nil {
+		if json.NewDecoder(r.Body).Decode(&in) != nil || in.Key == "" {
 			http.Error(rw, "nothing to lift", http.StatusBadRequest)
 			return
 		}
-		writeJSON(rw, map[string]bool{"lifted": gw.Unrest(in.Key)})
+		if gw := served.Load(); gw != nil {
+			writeJSON(rw, map[string]bool{"lifted": gw.Unrest(in.Key)})
+			return
+		}
+		// the rests shown are another magpie's, the one serving the
+		// gateway: lifted there, where requests are routed (mayne_wong on
+		// X: Try now answered "nothing to lift", and only a restart let the
+		// account be asked again)
+		lifted, err := ownerUnrest(r.Context(), in.Key, false)
+		if err != nil {
+			http.Error(rw, err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(rw, map[string]bool{"lifted": lifted})
 	})
 }
+
+// ownerUnrest asks the magpie serving the gateway to lift a rest.
+// Swapped in tests.
+var ownerUnrest = gateway.OwnerUnrest

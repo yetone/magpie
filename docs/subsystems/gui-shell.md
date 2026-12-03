@@ -1359,6 +1359,20 @@ never empty: `OwnerTrace` says so with its second result). See
 `TestGatewayTraceIsLoopbackOnly` in
 [`trace_peer_test.go`](../../internal/gateway/trace_peer_test.go).
 
+Its rests are lifted there too. Try now (`POST /api/gateway/unrest`) in a
+magpie that doesn't serve the gateway asks the serving one's
+`POST /v1/magpie/unrest` on loopback
+([`OwnerUnrest`](../../internal/gateway/unrest_owner.go)), and a replaced
+key's rests (`liftRests` in
+[`key_replace.go`](../../internal/gui/key_replace.go)) go the same way with
+`all`, its models' rests with it. Before, Try now answered a bare 400
+"nothing to lift" and the account waited for a restart (mayne_wong on X).
+When it can't be asked, the 502 says why: nothing answers at the gateway's
+address, the serving magpie is too old to be asked (404), the address isn't
+on loopback, or the serving magpie's own refusal. See
+`TestUnrestReachesTheServingMagpie` in
+[`unrest_owner_test.go`](../../internal/gui/unrest_owner_test.go).
+
 ### A Quit asks while agents go through magpie
 
 Quitting magpie ends the gateway, and each agent wired to it fails until

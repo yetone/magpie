@@ -37,6 +37,9 @@ var keySlotFree = []string{
 	mgmtAPICallPattern, mgmtPattern,
 	// an agent's files for another computer: made here, no model asked
 	"POST " + AgentConfigPath,
+	// Try now from a magpie window beside this one: a program on this
+	// computer alone, never with a gateway key (unrestAsked)
+	"POST " + UnrestPath,
 	// the chat page's files are kept in magpie, never sent to a model
 	"POST " + ChatPagePath + "/anthropic/v1/files", "DELETE " + ChatPagePath + "/anthropic/v1/files/{id}",
 }

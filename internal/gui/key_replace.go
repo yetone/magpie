@@ -1,6 +1,9 @@
 package gui
 
 import (
+	"context"
+	"log"
+
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -37,11 +40,15 @@ func replaceKey(id, ref, key string) error {
 }
 
 // liftRests lifts every rest of each key named, in the gateway this magpie
-// serves; one served by another magpie keeps them. Swapped in tests.
+// serves, or else in the magpie on this computer that serves it. Swapped in
+// tests.
 var liftRests = func(keys []string) {
-	if gw := served.Load(); gw != nil {
-		for _, k := range keys {
+	gw := served.Load()
+	for _, k := range keys {
+		if gw != nil {
 			gw.UnrestAll(k)
+		} else if _, err := ownerUnrest(context.Background(), k, true); err != nil {
+			log.Printf("key replaced: its rests kept: %v", err)
 		}
 	}
 }
