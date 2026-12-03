@@ -10978,10 +10978,11 @@ magpie.plugin("library", (ctx) => {
     ids.forEach((id) => asked.add(id));
     try {
       const about = await api("library/market/about", { ids });
-      for (const x of market.skills.items || []) if (about[x.id]) x.description = about[x.id];
+      const names = new Map();
+      for (const x of market.skills.items || []) if (about[x.id]) { x.description = about[x.id]; names.set(x.id, x.name); }
       for (const [id, d] of Object.entries(about)) {
         const p = page.querySelector(`.mk-card[data-id="${CSS.escape(id)}"] .mk-desc`);
-        if (p && d) { p.textContent = d; p.title = d; p.classList.remove("wait"); }
+        if (p && d) { aboutIn(p, names.get(id), d, true); p.classList.remove("wait"); }
       }
     } catch {}
     for (const p of page.querySelectorAll(".mk-desc.wait")) { p.classList.remove("wait"); p.textContent = ""; }
@@ -11166,6 +11167,18 @@ magpie.plugin("library", (ctx) => {
   const needsKey = (x) => x.inputs?.some((i) => i.required);
   // the featured servers' words are magpie's own, so they're translated
   const about = (x) => (x.featured ? t(x.description) : x.description) || "";
+  // a paragraph of x's description in the GUI's language: magpie's own
+  // words through t(), the market's through aboutIn (abouts.js), which
+  // asks for their translation once they're seen
+  const aboutIn = window.aboutIn || ((p, name, text, title) => { p.textContent = text || ""; if (title) p.title = text || ""; return p; });
+  function descIn(cls, x, title) {
+    const p = el("p", cls);
+    const own = x.featured ? t(x.description || "") : "";
+    if (!own || own === x.description) return aboutIn(p, x.title || x.name, x.description || "", title);
+    p.textContent = own;
+    if (title) p.title = own;
+    return p;
+  }
 
   function addButton(x, onAdd) {
     if (x.have) {
@@ -11199,8 +11212,7 @@ magpie.plugin("library", (ctx) => {
     if (needsKey(x)) { const k = el("span", "mk-badge mk-needs"); k.append(svg(GLYPH.key, 11, 1.5)); k.title = t("Needs {what} to add", { what: x.inputs.filter((i) => i.required).map((i) => t(i.label)).join(", ") }); meta.append(k); }
     who.append(meta);
     top.append(logo(x.icon, x.title || x.name), who);
-    const d = el("p", "mk-desc", about(x));
-    d.title = about(x);
+    const d = descIn("mk-desc", x, true);
     const foot = el("div", "mk-foot");
     const n = usersOf(x);
     if (n) {
@@ -11246,7 +11258,7 @@ magpie.plugin("library", (ctx) => {
     head.append(logo(x.icon, x.title || x.name), who);
     if (x.homepage) head.append(extLink(x.homepage, t("Homepage")));
     ed.append(head);
-    if (x.description) ed.append(el("p", "mk-about", about(x)));
+    if (x.description) ed.append(descIn("mk-about", x));
     if (x.signIn) ed.append(el("p", "mk-hint", t("Each agent asks you to sign in, in the browser, the first time it uses it.")));
     if (x.name === "magpie-browser") {
       ed.append(el("p", "mk-hint", t("Pick the agents that may use your browser: they act in your tabs, signed in as you are.")));
@@ -11436,8 +11448,7 @@ magpie.plugin("library", (ctx) => {
     meta.append(el("span", "mk-pub", x.source));
     who.append(meta);
     top.append(logo(x.icon, x.source), who);
-    const d = el("p", "mk-desc" + (x.description ? "" : " wait"), x.description || "");
-    d.title = x.description || "";
+    const d = descIn("mk-desc" + (x.description ? "" : " wait"), x, true);
     const foot = el("div", "mk-foot");
     // magpie's own skill has no count until skills.sh lists it
     // a trending skill's recent count isn't all its installs: none is told
@@ -11556,7 +11567,10 @@ magpie.plugin("library", (ctx) => {
         const w = el("span", "who");
         const name = el("span", "name", x.displayName || x.name);
         if (skillProblem(x)) name.append(frontmatterTag(x));
-        w.append(name, el("span", "sub", x.sub));
+        const sub = el("span", "sub", x.sub);
+        // the market's own words only: a repository's found SKILL.md may be the user's
+        if (x.key.startsWith("m:") && x.sub) aboutIn(sub, x.name, x.sub);
+        w.append(name, sub);
         row.append(cb, w);
         if (x.have && x.as) row.append(tag(t("In the library as {name}", { name: x.as }), "lib-as", t("In the library as {name}", { name: x.as })));
         else if (x.have) row.append(tag(t("in the library"), ""));
@@ -11669,8 +11683,7 @@ magpie.plugin("library", (ctx) => {
     if (x.version) meta.append(el("span", "mk-badge", "v" + x.version));
     who.append(meta);
     top.append(logo(x.icon, x.name), who);
-    const d = el("p", "mk-desc", x.description || "");
-    d.title = x.description || "";
+    const d = descIn("mk-desc", x, true);
     const foot = el("div", "mk-foot");
     if (x.downloads) {
       const n = el("span", "mk-installs");
@@ -11735,8 +11748,7 @@ magpie.plugin("library", (ctx) => {
     if (x.category) meta.append(el("span", "mk-badge", x.category));
     who.append(meta);
     top.append(logo(x.icon, x.title || x.name), who);
-    const d = el("p", "mk-desc", x.description || "");
-    d.title = x.description || "";
+    const d = descIn("mk-desc", x, true);
     const foot = el("div", "mk-foot");
     if (x.repo) foot.append(extLink(x.repo, t("Source")));
     else if (x.homepage) foot.append(extLink(x.homepage, t("Website")));
@@ -11796,9 +11808,9 @@ magpie.plugin("library", (ctx) => {
     head.append(logo(x.icon, x.source), who);
     if (!x.featured) head.append(extLink("https://skills.sh/" + x.source + "/" + x.skillId, "skills.sh"));
     ed.append(head);
-    const about = el("p", "mk-about", x.description || "…");
+    const about = x.description ? descIn("mk-about", x) : el("p", "mk-about", "…");
     ed.append(about);
-    if (!x.description) api("library/market/about", { ids: [x.id] }).then((r) => { x.description = r[x.id] || ""; about.textContent = x.description || t("No description."); }).catch(() => { about.textContent = ""; });
+    if (!x.description) api("library/market/about", { ids: [x.id] }).then((r) => { x.description = r[x.id] || ""; if (x.description) aboutIn(about, x.name, x.description); else about.textContent = t("No description."); }).catch(() => { about.textContent = ""; });
     const src = el("div", "mk-hint");
     src.append(el("span", "", t("From")), extLink("https://github.com/" + x.source, "github.com/" + x.source));
     ed.append(src);

@@ -118,6 +118,12 @@ func retryAfterUnknownLength(stopReason, text string, unknownLevels bool, attemp
 }
 
 func completeVia(gw *gateway.Server, ctx context.Context, model, effort, system, user string) (string, error) {
+	return completeAs(gw, memdistill.Agent, ctx, model, effort, system, user)
+}
+
+// completeAs is completeVia sent as agent: memdistill.Agent for memory's
+// work, gateway.OwnAgent for magpie's other own asks.
+func completeAs(gw *gateway.Server, agent string, ctx context.Context, model, effort, system, user string) (string, error) {
 	if gw == nil {
 		return "", errors.New("the gateway isn't served by this magpie")
 	}
@@ -143,7 +149,7 @@ func completeVia(gw *gateway.Server, ctx context.Context, model, effort, system,
 		req.RemoteAddr = "127.0.0.1:0"
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("anthropic-version", "2023-06-01")
-		req.Header.Set("x-api-key", gateway.TokenFor(memdistill.Agent))
+		req.Header.Set("x-api-key", gateway.TokenFor(agent))
 		rec := httptest.NewRecorder()
 		gw.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {

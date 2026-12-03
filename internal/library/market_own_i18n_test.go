@@ -56,4 +56,13 @@ func TestOwnServersSaidInEveryLanguage(t *testing.T) {
 	if n == 0 {
 		t.Fatal("no server of magpie's own in the market")
 	}
+	// magpie's own skills too: the page says theirs through t(), and asks
+	// a model for none of them (abouts.js is for the market's own words)
+	for _, s := range featuredSkills {
+		for _, l := range langs {
+			if !tables[l][s.Description] {
+				t.Errorf("skill %s's text isn't in %s:\n%s", s.Name, l, s.Description)
+			}
+		}
+	}
 }

@@ -57,7 +57,9 @@ func agentHeld(next http.Handler) http.Handler {
 //     service (ownAccountOn: Kimi Code's, ChatGPT's, WorkBuddy's; GLM's
 //     keys, glmSearch), the conversation's own provider's too,
 //   - image descriptions for a model that can't see (vision),
-//   - a request a magpie makes of its own, as "magpie" (usage.AgentOf).
+//   - a request a magpie makes of its own, as "magpie" (usage.AgentOf),
+//     the Library market's description translations among them
+//     (translateAbout in internal/gui).
 //
 // Not theirs: the advisor (the agent named its model, and it is asked as
 // the agent), Codex's own titles, summaries and compaction, an image an

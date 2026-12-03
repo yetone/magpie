@@ -65,6 +65,10 @@
   };
   const lang = () => (document.documentElement.lang || "en").slice(0, 2);
   const summary = (l) => l.summary?.[lang()] || l.summary?.en || l.npm?.description || "";
+  // a listing's summary in the GUI's language when it has none in it
+  // (aboutIn, plugins/library/abouts.js); a folder's or a git plugin's
+  // words may be the user's own, and stay as they are
+  const sumIn = (p, l) => (l.summary?.[lang()] || !l.github && (isPath(l.package) || isGit(l.package)) ? p : window.aboutIn?.(p, l.name, summary(l)) || p);
   const count = (n) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n || 0);
   // a repository tagged magpie-plugin is installed by whichever spec
   // names it (github:owner/repo, its page's or a git URL), never by its
@@ -658,7 +662,7 @@
     if (l.github) c.classList.add("gh");
     const go = actionFor(l.package, l.name, l);
     top.append(logo(l.icon || l.npm?.icon, false, kindOf(l)), who, go);
-    const sum = el("p", "pm-sum", summary(l));
+    const sum = sumIn(el("p", "pm-sum", summary(l)), l);
     const meta = el("div", "pm-meta");
     meta.append(kindChip(kindOf(l), l.kind === "hooks" && "Request hook"));
     if (l.own) {
@@ -830,7 +834,7 @@
     more.type = "button";
     more.onclick = (ev) => { ev.stopPropagation(); detail(l); };
     acts.append(actionFor(l.package, l.name, l), more);
-    box.append(el("div", "pm-eyebrow", t("Today's pick")), top, el("p", "pm-hsum", summary(l)), stats, acts);
+    box.append(el("div", "pm-eyebrow", t("Today's pick")), top, sumIn(el("p", "pm-hsum", summary(l)), l), stats, acts);
     return box;
   }
   function rankList(title, note, list, line) {
@@ -1974,7 +1978,7 @@
     ed.append(hd);
     const main = el("div", "pm-dbody");
     const sum = summary(l);
-    if (sum) main.append(el("p", "pm-dsum", sum));
+    if (sum) main.append(sumIn(el("p", "pm-dsum", sum), l));
     const facts = el("div", "pm-facts");
     const fact = (k, v) => { if (!v) return; const f = el("div", "pm-fact"); f.append(el("span", "k", k), typeof v === "string" ? el("span", "v", v) : v); facts.append(f); };
     fact(t("Version"), l.npm?.version && "v" + l.npm.version);

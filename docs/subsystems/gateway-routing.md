@@ -1020,7 +1020,9 @@ every caller does.
   - Memory reading and tidying conversations (`memdistill.Agent`'s token,
     through the Handler): `holdAgent` maps it to `OwnAgent` in
     `agentHeld`. A request counted as "magpie" (another magpie's own,
-    `usage.AgentOf`) is held by its own name already.
+    `usage.AgentOf`) is held by its own name already, as are the
+    Library market's description translations (`TokenFor(OwnAgent)`,
+    `translateAbout` in `internal/gui/market_translate.go`).
   - The asks magpie makes in process while serving an agent's request,
     which reach `serve` past the chain and run in the agent's context:
     web search by a model (`SearchAgent`), image descriptions
