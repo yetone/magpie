@@ -879,6 +879,21 @@ reads when it starts.**
   is started, and test it with a swap that doesn't wait.
 - Seen 1× (2026-12-03).
 
+**A test that passes alone and fails in the full run is reading state an
+earlier test left, and a user's long-running magpie holds that state
+too.**
+- #8824: TestClaudeCodeTemporaryAuthErrorIsAskedAgain was red in every
+  full gateway run on 12-03 and green alone, and got four "seen again"
+  comments, two calling it load. The cause (b57b58f47e): earlier tests
+  left a kept 5h window for the account, every Claude reply then carried
+  its `-reset` header, and retryAfterSaid read that as "try again in
+  hours". So any real Claude account with a kept window never retried a
+  passing 5xx. The flake was the only sign of a user bug.
+- Reproduce it with the order that fails (the files before it, by
+  -run), find the state, then ask what a user's process holds after the
+  same calls. Clearing the state in the test alone hides the bug.
+- Seen 1× (2026-12-04).
+
 **A fake or child process a test starts ends when the test does**, and
 **a timing test leaves room on both sides**, are in the code standards
 since 10-11. See [Moved to the code standards](#moved-to-the-code-standards).
