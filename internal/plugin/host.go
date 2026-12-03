@@ -1351,6 +1351,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 	}
 	res.Plugins = append(res.Plugins, held...)
 	h.loaded = res.Plugins
+	noteLoaded(res.Plugins)
 	noteHanded(opts)
 	noteTools(res.Plugins)
 	noteSearches(res.Plugins)

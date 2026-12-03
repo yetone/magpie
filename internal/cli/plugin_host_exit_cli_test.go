@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/update"
 )
@@ -41,6 +42,13 @@ func TestOneShotCommandsStartNoPluginHost(t *testing.T) {
 	for _, args := range [][]string{
 		{"version"}, {"--version"}, {"-v"}, {"licenses"},
 		{"groups"}, {"group", "fakeco"}, {"models"}, {"providers"}, {"accounts"}, {"agents"},
+		// what prints settings or plugins only (#8770)
+		{"settings"}, {"settings", "list"}, {"settings", "list", "--json"}, {"settings", "get", "signInLinkOnly"},
+		{"plugin"}, {"plugin", "list"}, {"plugin", "ls"}, {"plugin", "list", "--json"}, {"plugin", "--json"},
+		{"plugin", "dump"}, {"plugin", "dump", "--json"}, {"plugin", "registry"}, {"plugin", "builtin"},
+		{"github", "preview"}, {"github"}, {"webdav"}, {"s3"},
+		{"ls"}, {"status"}, {"presets"}, {"visible"}, {"search"}, {"sessions"}, {"gateway-key"},
+		{"library"}, {"artifacts"}, {"profiles"},
 	} {
 		// the host stopped and the plugins not asked since, as in a
 		// magpie just started
@@ -58,6 +66,56 @@ func TestOneShotCommandsStartNoPluginHost(t *testing.T) {
 	plugin.Refreshed()
 	if !plugin.Running() {
 		t.Error("a serving magpie's Cached asked the plugins nothing")
+	}
+}
+
+// magpie plugin list prints what a host last loaded and the plugins
+// last listed: it asks no plugin for its models, so it renews no sign-in
+// and marks none lapsed. Its own host's listing asked the vendor with
+// every account's sign-in beside the running app's host, and an account
+// the vendor turned away there was marked lapsed by a command that only
+// prints (#8770).
+func TestPluginListAsksNoSignIn(t *testing.T) {
+	bun := testenv.Bun(t)
+	cliHome(t)
+	t.Setenv("MAGPIE_BUN", bun)
+	asked := filepath.Join(t.TempDir(), "models.log")
+	t.Setenv("FAKE_MODELS_LOG", asked)
+	t.Cleanup(plugin.Settle)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	abs, _ := filepath.Abs("../plugin/testdata/fake/index.js")
+	if _, err := plugin.Add(ctx, abs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugin.Providers(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// signed in since that listing, as the app's host would find it: the
+	// vendor turns its sign-in away when its models are asked
+	if _, err := plugin.Import(ctx, "fakeco", map[string]any{"type": "oauth", "refresh": "r-models-gone", "access": "a", "expires": 9e15, "accountId": "gone@fake"}); err != nil {
+		t.Fatal(err)
+	}
+	plugin.Settle()
+	os.Remove(asked)
+	logins := filepath.Join(filepath.Dir(provider.Path()), "logins.json")
+	before := readString(logins)
+	for _, args := range [][]string{{"plugin", "list"}, {"plugin", "list", "--json"}} {
+		out, err := printed(t, func() error { return run(args) })
+		plugin.Refreshed()
+		plugin.Settle()
+		if err != nil {
+			t.Fatalf("magpie %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		if !strings.Contains(out, "gone@fake") {
+			t.Errorf("magpie %s doesn't show the account signed in:\n%s", strings.Join(args, " "), out)
+		}
+		if b := readString(asked); b != "" {
+			t.Errorf("magpie %s asked the plugin for its models:\n%s", strings.Join(args, " "), b)
+		}
+		if after := readString(logins); after != before || strings.Contains(after, "apsed") {
+			t.Errorf("magpie %s changed logins.json:\n%s\n→\n%s", strings.Join(args, " "), before, after)
+		}
 	}
 }
 

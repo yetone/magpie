@@ -228,15 +228,26 @@ func listPlugins(ctx context.Context, asJSON bool) error {
 		fmt.Println("No plugins. Add one: magpie plugin add <npm package | git repo | path>")
 		return nil
 	}
+	// what a host last loaded and the plugins last listed, read as they
+	// are noted: asking a host of this command's own renewed every due
+	// sign-in beside the running app's, and marked one the vendor turned
+	// away lapsed, from a command that only prints (#8770). A plugin no
+	// host has loaded yet has its own loaded, which asks it for no sign-in.
 	var loaded []plugin.Loaded
-	var ps []plugin.Provider
-	var lerr, perr error
+	var lerr error
 	if slices.ContainsFunc(l.Plugins, func(e plugin.Entry) bool {
 		return !e.Off && !plugin.InMagpieOnly(plugin.Target(e.Spec))
 	}) {
-		loaded, lerr = plugin.Plugins(ctx)
-		ps, perr = plugin.Providers(ctx)
+		var noted bool
+		loaded, noted = plugin.LastLoaded()
+		if !noted || slices.ContainsFunc(l.Plugins, func(e plugin.Entry) bool {
+			return !e.Off && !plugin.InMagpieOnly(plugin.Target(e.Spec)) &&
+				!slices.ContainsFunc(loaded, func(x plugin.Loaded) bool { return x.Spec == e.Spec })
+		}) {
+			loaded, lerr = plugin.Plugins(ctx)
+		}
 	}
+	ps := plugin.Cached()
 	errs := map[string]string{}
 	for _, p := range loaded {
 		errs[p.Spec] = p.Error
@@ -332,10 +343,7 @@ func listPlugins(ctx context.Context, asJSON bool) error {
 			fmt.Printf("  %s  %s\n", provider.PluginID(c.ID), amber.Render("served by "+c.By+", which signs in to it too · magpie plugin use "+e.Spec+" "+c.ID))
 		}
 	}
-	if lerr != nil {
-		return lerr
-	}
-	return perr
+	return lerr
 }
 
 // pluginOptions prints a plugin's options, or sets them from a JSON

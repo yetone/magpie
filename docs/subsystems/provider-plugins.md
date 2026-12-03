@@ -272,6 +272,8 @@ Both rows stay visible on the Plugins page:
 
 In the CLI, `magpie plugin list` prints the same two lines, and `magpie plugin use <name> <provider>` makes the pick.
 
+`magpie plugin list` starts no plugin host of its own (#8770). It prints how each plugin fared the last time a host loaded it, which every host notes in `plugin-loaded.json` (`plugin.LastLoaded`), and the providers and accounts the plugins last listed (`plugin.Cached`). Its own host used to list every provider's models, which renews the first account's due sign-in and marks an account the vendor turned away lapsed: a command that only prints rewrote sign-ins beside the running app's host. Only a plugin that is on and that no host has loaded yet starts a host, which loads the plugins and lists nothing. `TestOneShotCommandsStartNoPluginHost` and `TestPluginListAsksNoSignIn` guard it.
+
 How the store handles picks and names:
 
 - Removing a plugin drops its picks.
