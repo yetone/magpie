@@ -151,6 +151,40 @@ func forgetSIWCLogin(user string) error {
 	})
 }
 
+// siwcName is the name a ChatGPT API account l goes by among the saved
+// ones ls. OpenAI binds each client id it issues to one user and the
+// workspace picked when it was registered, and asks for a record per
+// client id: an email, and its sub, are the same in every workspace
+// (developers.openai.com/siwc). Kept by email alone, a sign-in to a second
+// ChatGPT Business workspace of one email was written over the first's
+// (AAAblwzw on X). A registration signed in to again (its client id saved)
+// keeps the name it has; a new one takes its email, or, when another
+// registration goes by that, the email with a number after it. A saved
+// one whose credentials can't be read, so no one's registration, is taken
+// over by name, as before. Other agents' names are left as they are.
+func siwcName(ls []savedLogin, l savedLogin) string {
+	c, ok := siwcSaved(l)
+	if l.Agent != ChatGPTAPIID || !ok {
+		return l.User
+	}
+	for _, x := range ls {
+		if xc, ok := siwcSaved(x); ok && x.Agent == ChatGPTAPIID && xc.ClientID == c.ClientID {
+			return x.User
+		}
+	}
+	taken := func(name string) bool {
+		return slices.ContainsFunc(ls, func(x savedLogin) bool {
+			_, ok := siwcSaved(x)
+			return ok && x.Agent == ChatGPTAPIID && strings.EqualFold(x.User, name)
+		})
+	}
+	name := l.User
+	for n := 2; taken(name); n++ {
+		name = fmt.Sprintf("%s · %d", l.User, n)
+	}
+	return name
+}
+
 func siwcLookup(user string) (siwcCreds, bool) {
 	loginsMu.Lock()
 	defer loginsMu.Unlock()
@@ -296,11 +330,13 @@ func siwcSignedIn(ctx context.Context, code, clientID, verifier, redirect, nonce
 	if err != nil {
 		return "", "", err
 	}
+	l := savedLogin{Agent: ChatGPTAPIID, User: user, Plan: plan, Auth: auth}
 	if err := keepLogin(ctx, func() error {
-		return addSideLogin(savedLogin{Agent: ChatGPTAPIID, User: user, Plan: plan, Auth: auth}, "", func(savedLogin) {})
+		return addSideLoginNamed(&l, "", func(savedLogin) {})
 	}); err != nil {
 		return "", "", err
 	}
+	user = l.User // another workspace of the same email reads apart (siwcName)
 	// signed in again: whatever OpenAI refused before is over
 	_ = editSideLogin(ChatGPTAPIID, user, func(ls []savedLogin, i int) ([]savedLogin, error) {
 		ls[i].Lapsed = ""
