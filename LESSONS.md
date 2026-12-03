@@ -1102,6 +1102,20 @@ every route and field, not only its own tests.**
 
 ## Red tests and releases
 
+**An injection that turns the old test red shows the cause could happen,
+not that it did. Check it against CI's own numbers first.**
+- e63902a75b (12-04) blamed another goroutine's burst for
+  TestModelCountKeptWhileNothingChanged on ubuntu CI. An injected 5MB
+  burst turned the old test red, so it shipped. CI then failed twice more
+  with the same 238800 bytes a call, which a burst would not repeat to the
+  byte. The cause was os.Environ() in the stamp, sized to every variable
+  the test process ever set (4824111c37).
+- A number that repeats across runs is deterministic: measure each part
+  of the path on the failing side (here env, stamp, kept) before choosing
+  a story. The first commit's body and the issue both said the wrong thing
+  and had to be corrected.
+- Seen 1× (2026-12-04).
+
 **Flaky tests: find the cause.** "A test that fails on main is a bug to fix
 now" is in the code standards. What the reviews found about finding the
 cause:
