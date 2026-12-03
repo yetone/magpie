@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -12,7 +11,7 @@ import (
 // path to a *.agent.js (or .mjs). only is whether it is nothing else: no
 // OpenCode plugin for the host to load (no main, no exports).
 func Agent(target string) (file string, only bool) {
-	st, err := os.Stat(target)
+	st, err := statAt(target, target)
 	if err != nil {
 		return "", false
 	}
@@ -23,7 +22,7 @@ func Agent(target string) (file string, only bool) {
 		}
 		return "", false
 	}
-	b, err := os.ReadFile(filepath.Join(target, "package.json"))
+	b, err := readAt(target, filepath.Join(target, "package.json"))
 	if err != nil {
 		return "", false
 	}

@@ -93,9 +93,12 @@ func modelsFromPlugin(entry plugin.Entry, previous map[string]*externalModel) []
 	var list []*externalModel
 	for _, v := range versions {
 		id := fmt.Sprintf("%s%x/%s", pluginModelPrefix, owner[:8], v.ID)
+		// weights in a folder of the user's own whose read doesn't come
+		// back (plugin.OnPath) are unavailable, "", as unreadable ones are
+		ws, _ := plugin.OnPath(v.Path, "weights", func() (string, error) { return weightsStamp(v.Path), nil })
 		launch := externalLaunch{
 			Command: command, Args: launcher.Args, Dir: dir, Weights: v.Path,
-			WeightsStamp: weightsStamp(v.Path), WeightsRevision: v.Revision, PackageRevision: packageRevision,
+			WeightsStamp: ws, WeightsRevision: v.Revision, PackageRevision: packageRevision,
 		}
 		identity := launch.generation(id)
 		m := previous[id]

@@ -438,6 +438,12 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 			j.Moved = []string{}
 		}
 		j.Serves = servesBeside(j.Moved, provs[e.Spec])
+		// a plugin of the user's own whose files can't be read now (macOS
+		// holding a folder it hasn't let magpie into): its row says why
+		// and what to do, whichever part of magpie would run it
+		if why := plugin.Held(plugin.Target(e.Spec)); why != "" && !e.Off && j.Error == "" {
+			j.Error = why
+		}
 		s.Plugins = append(s.Plugins, j)
 	}
 	// each plugin's own picture, kept and checked as a listed one's; at

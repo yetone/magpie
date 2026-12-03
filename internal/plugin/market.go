@@ -749,10 +749,13 @@ func ReadmeIn(ctx context.Context, name, lang string) (page Page, err error) {
 		}
 	}
 	if IsPath(name) || IsGit(name) {
-		if p, ok := folderLangReadme(Target(name), lang); ok {
-			return p, nil
-		}
-		return folderReadme(Target(name))
+		t := Target(name)
+		return onPath(t, "readme:"+lang, func() (Page, error) {
+			if p, ok := folderLangReadme(t, lang); ok {
+				return p, nil
+			}
+			return folderReadme(t)
+		})
 	}
 	if !pkgName.MatchString(name) {
 		return Page{}, fmt.Errorf("%q isn't an npm package name", name)
@@ -877,11 +880,12 @@ func installedOwn(spec string) (own struct {
 	Icon string `json:"icon"`
 	Name string `json:"name"`
 }) {
-	target := Target(spec)
-	if st, err := os.Stat(target); err == nil && !st.IsDir() {
+	root := Target(spec)
+	target := root
+	if st, err := statAt(root, target); err == nil && !st.IsDir() {
 		target = filepath.Dir(target)
 	}
-	b, err := os.ReadFile(filepath.Join(target, "package.json"))
+	b, err := readAt(root, filepath.Join(target, "package.json"))
 	if err != nil {
 		return own
 	}

@@ -121,7 +121,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -426,7 +425,7 @@ func stamp() string {
 	b.WriteString(plugin.ListStamp())
 	for _, f := range modules() {
 		b.WriteString("|" + f.file)
-		if fi, err := os.Stat(f.file); err == nil {
+		if fi, err := plugin.StatAt(plugin.Target(f.e.Spec), f.file); err == nil {
 			fmt.Fprint(&b, ":", fi.ModTime().UnixNano(), ":", fi.Size())
 		}
 	}
@@ -459,7 +458,11 @@ func Compile(spec, file string) (*Agent, error) {
 	if t := plugin.Target(spec); t != file {
 		root = t
 	}
-	mod, err := jsmod.Compile(root, file, "an agent plugin")
+	// through plugin.OnPath: a plugin of the user's own whose files
+	// can't be read now keeps the module last compiled from them
+	mod, err := plugin.OnPath(plugin.Target(spec), "agent:"+file, func() (*moejs.Module, error) {
+		return jsmod.Compile(root, file, "an agent plugin")
+	})
 	if err != nil {
 		return nil, err
 	}

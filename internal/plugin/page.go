@@ -3,7 +3,6 @@ package plugin
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -146,11 +145,11 @@ const maxPanels = 8
 // can't be replaced. only is whether it is nothing else: no OpenCode
 // plugin for the host to load (no main, no exports).
 func Window(target string) (w *WindowSpec, only bool) {
-	st, err := os.Stat(target)
+	st, err := statAt(target, target)
 	if err != nil || !st.IsDir() {
 		return nil, false
 	}
-	b, err := os.ReadFile(filepath.Join(target, "package.json"))
+	b, err := readAt(target, filepath.Join(target, "package.json"))
 	if err != nil {
 		return nil, false
 	}
@@ -305,7 +304,7 @@ func htmlInside(dir, rel string) (string, bool) {
 	if !ok || !strings.HasSuffix(strings.ToLower(file), ".html") {
 		return "", false
 	}
-	if st, err := os.Stat(file); err != nil || st.IsDir() {
+	if st, err := statAt(dir, file); err != nil || st.IsDir() {
 		return "", false
 	}
 	return file, true
@@ -348,7 +347,7 @@ func FileIn(dir, rel string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if st, err := os.Stat(f); err != nil || st.IsDir() {
+	if st, err := statAt(dir, f); err != nil || st.IsDir() {
 		return "", false
 	}
 	return f, true

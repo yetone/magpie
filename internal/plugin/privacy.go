@@ -27,10 +27,12 @@ func PrivacyModels(target string) (*PrivacyLauncher, bool) {
 			Privacy *PrivacyLauncher `json:"privacyModels"`
 		} `json:"magpie"`
 	}
-	pkg, err := filememo.Read("privacy-models", filepath.Join(target, "package.json"), func(data []byte) (manifest, error) {
-		var m manifest
-		err := json.Unmarshal(data, &m)
-		return m, err
+	pkg, err := onPath(target, "privacy-models", func() (manifest, error) {
+		return filememo.Read("privacy-models", filepath.Join(target, "package.json"), func(data []byte) (manifest, error) {
+			var m manifest
+			err := json.Unmarshal(data, &m)
+			return m, err
+		})
 	})
 	if err != nil || pkg.Magpie.Privacy == nil || strings.TrimSpace(pkg.Magpie.Privacy.Command) == "" {
 		return nil, false

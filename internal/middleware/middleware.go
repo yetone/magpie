@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -149,7 +148,7 @@ func stamp() string {
 	b.WriteString(plugin.ListStamp())
 	for _, f := range middlewares() {
 		b.WriteString("|" + f.file)
-		if fi, err := os.Stat(f.file); err == nil {
+		if fi, err := plugin.StatAt(plugin.Target(f.e.Spec), f.file); err == nil {
 			fmt.Fprint(&b, ":", fi.ModTime().UnixNano(), ":", fi.Size())
 		}
 	}
@@ -179,7 +178,11 @@ func compile(e plugin.Entry, file string) (*mw, error) {
 	if t := plugin.Target(e.Spec); t != file {
 		root = t
 	}
-	mod, err := jsmod.Compile(root, file, "a middleware")
+	// through plugin.OnPath: a plugin of the user's own whose files
+	// can't be read now keeps the module last compiled from them
+	mod, err := plugin.OnPath(plugin.Target(e.Spec), "middleware:"+file, func() (*moejs.Module, error) {
+		return jsmod.Compile(root, file, "a middleware")
+	})
 	if err != nil {
 		return nil, err
 	}

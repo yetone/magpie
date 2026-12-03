@@ -1299,12 +1299,22 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		Gateway string         `json:"gateway,omitempty"`
 	}
 	var items []item
+	var held []Loaded
 	for _, e := range l.Plugins {
 		// a plugin that is only gateway middleware or an agent runs in
 		// magpie (internal/middleware, internal/agentplug), not here
-		if !e.Off && !InMagpieOnly(Target(e.Spec)) {
-			items = append(items, item{e.Spec, Target(e.Spec), hostOptions(Target(e.Spec), e.Options), Gateway(Target(e.Spec))})
+		if e.Off || InMagpieOnly(Target(e.Spec)) {
+			continue
 		}
+		// one of the user's own whose files can't be read now (onPath)
+		// would hold Bun's import of it, and every plugin with it: it is
+		// left out until it can be read, which changes pathsStamp and
+		// starts the host again
+		if why := Held(Target(e.Spec)); why != "" {
+			held = append(held, Loaded{Spec: e.Spec, Error: why})
+			continue
+		}
+		items = append(items, item{e.Spec, Target(e.Spec), hostOptions(Target(e.Spec), e.Options), Gateway(Target(e.Spec))})
 	}
 	var res struct {
 		Plugins []Loaded `json:"plugins"`
@@ -1339,6 +1349,7 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 		h.stop()
 		return nil, crashed, fmt.Errorf("starting plugins: %w", err)
 	}
+	res.Plugins = append(res.Plugins, held...)
 	h.loaded = res.Plugins
 	noteHanded(opts)
 	noteTools(res.Plugins)

@@ -53,7 +53,20 @@ func pathsStamp() string {
 		if e.Off || !IsPath(e.Spec) {
 			continue
 		}
-		stampPath(&b, Target(e.Spec))
+		// a plugin with a read that doesn't come back (onPath), the walk
+		// or any other, stamps as held beside its last walk: the host
+		// leaves it out while it is, and starts again with it once it can
+		// be read
+		root := Target(e.Spec)
+		files, err := onPath(root, "walk", func() (string, error) {
+			var w strings.Builder
+			stampPath(&w, root)
+			return w.String(), nil
+		})
+		if err != nil || Held(root) != "" {
+			fmt.Fprintf(&b, "%s\x00held\n", root)
+		}
+		b.WriteString(files)
 	}
 	pathsSeen.at, pathsSeen.list, pathsSeen.stamp = time.Now(), ls, b.String()
 	return pathsSeen.stamp
