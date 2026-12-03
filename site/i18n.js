@@ -36,7 +36,7 @@ const zh = {
   "nav.download": "下载",
 
   "hero.h1": "所有套餐，<br><span>一池通用。</span>",
-  "hero.lede": "把买过的套餐都加进 magpie，任何 Agent 都能用。<br>一个用完了，下一个自动接上。",
+  "hero.lede": "把买过的套餐都加进 magpie，任何 Agent 都能用。<br>一个用完了，下一个自动接上，实现真正的 Token Max。",
   "dl.mac": "下载 Mac 版",
   "hero.term": "用终端安装",
   "hero.free": "免费",
@@ -198,7 +198,7 @@ const ja = {
   "nav.download": "ダウンロード",
 
   "hero.h1": "すべてのプランを<wbr>ひとつに。<span>どの<wbr>エージェントでも。</span>",
-  "hero.lede": "契約中のプランをすべて magpie に追加すれば、どのエージェントからでも使えます。<br>ひとつを使い切れば、次が引き継ぎます。",
+  "hero.lede": "契約中のプランをすべて magpie に追加すれば、どのエージェントからでも使えます。<br>ひとつを使い切れば、次が引き継ぎます。本物の Token Max を。",
   "dl.mac": "Mac 版をダウンロード",
   "hero.term": "ターミナルからインストール",
   "hero.free": "無料",
@@ -360,7 +360,7 @@ const de = {
   "nav.download": "Download",
 
   "hero.h1": "Alle Ihre Abos, ein Pool. <span>Jeder Agent.</span>",
-  "hero.lede": "Fügen Sie jedes Abo, das Sie bezahlen, zu magpie hinzu, und jeder Agent kann sie alle nutzen.<br>Ist eines aufgebraucht, übernimmt das nächste.",
+  "hero.lede": "Fügen Sie jedes Abo, das Sie bezahlen, zu magpie hinzu, und jeder Agent kann sie alle nutzen.<br>Ist eines aufgebraucht, übernimmt das nächste. Echtes Token Max.",
   "dl.mac": "Für Mac herunterladen",
   "hero.term": "Im Terminal installieren",
   "hero.free": "Kostenlos",
@@ -520,7 +520,7 @@ const zhTW = {
   "nav.menu": "選單",
   "nav.download": "下載",
   "hero.h1": "所有方案，<br><span>一池通用。</span>",
-  "hero.lede": "把買過的方案都加進 magpie，任何 Agent 都能用。<br>一個用完了，下一個自動接上。",
+  "hero.lede": "把買過的方案都加進 magpie，任何 Agent 都能用。<br>一個用完了，下一個自動接上，實現真正的 Token Max。",
   "dl.mac": "下載 Mac 版",
   "hero.term": "用終端機安裝",
   "hero.free": "免費",
