@@ -392,6 +392,14 @@ type Provider struct {
 	// by its file id (gateway's deepseek_files.go, #5407).
 	ImageFilesOff bool `json:"imageFilesOff,omitempty"`
 
+	// Flex, `flex=on`, asks Volcengine Ark's pay as you go at its Flex
+	// tier (在线推理（低优）, ArkFlexTier): service_tier "flex" goes in
+	// every Chat, Responses and Messages request a key of it sends to
+	// /api/v3, unless the request names a tier of its own. Its Coding and
+	// Agent Plan keys go as before; they don't serve it (ark_flex.go,
+	// gateway's ark_flex.go).
+	Flex bool `json:"flex,omitempty"`
+
 	// UpstreamProviders, on a Remote magpie, `upstream-providers=on`, names each
 	// of its models in the agents' lists by the provider serving it on
 	// the other magpie, the first in a chain of them: "Claude Sonnet 5 ·

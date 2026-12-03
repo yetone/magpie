@@ -76,6 +76,9 @@ const providerUsage = `usage:
                                           image-files=off sends DeepSeek's API an agent's images inline on every
                                           turn; image-files=on, the default, uploads each once (for a day)
                                           and names it by its file id
+                                          flex=on asks Volcengine Ark's pay as you go at its Flex tier
+                                          (service_tier flex, 在线推理（低优）) where a request names no tier;
+                                          flex=off, the default, at Ark's default
                                           addresses=<url>[,<url>…], on a Remote magpie, its other addresses (the same
                                           computer through Tailscale, EasyTier…): a request goes to the one that
                                           last answered, and on to the next when it takes no connection;
@@ -1468,6 +1471,16 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				p.ImageFilesOff = false
 			default:
 				return fmt.Errorf("image-files=on|off, not %q", v)
+			}
+		case "flex":
+			// on: Ark's pay as you go asked at its Flex tier (ark_flex.go)
+			switch strings.ToLower(v) {
+			case "on", "yes":
+				p.Flex = true
+			case "off", "no", "default":
+				p.Flex = false
+			default:
+				return fmt.Errorf("flex=on|off, not %q", v)
 			}
 		case "addresses":
 			// a Remote magpie's other addresses (Provider.Addresses,

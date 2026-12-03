@@ -7327,6 +7327,10 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 	}
 	// the reply limit a vendor turned a larger one away over (maxoutput.go)
 	body = s.withinOutputCap(p, to, model, path, body)
+	if p.Flex && p.ArkFlexAt(to) {
+		// whether a try put Ark's Flex in (ark_flex.go)
+		ctx = context.WithValue(ctx, arkFlexKey{}, &arkFlexTry{})
+	}
 	res, err = s.forwardOnce(ctx, p, to, path, body, in)
 	if err != nil {
 		// a Remote magpie whose computer came back at another address
@@ -7347,6 +7351,12 @@ func (s *Server) forward(ctx context.Context, p provider.Provider, to provider.P
 		// magpie's, so this one is asked again whatever the provider's
 		// errors setting
 		res, err = s.dsRetryGone(ctx, p, to, path, body, in, res)
+	}
+	if err == nil && res.StatusCode >= 400 {
+		// Flex, which magpie put in, turned away for the model: asked
+		// again at the default tier (ark_flex.go), whatever the
+		// provider's errors setting
+		res, err = s.retryArkFlex(ctx, p, to, path, body, in, res)
 	}
 	if p.PassesErrors() {
 		// its errors are the client's to deal with (errors=pass): asked
@@ -7555,6 +7565,9 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		// StepFun's step-5 asked for its reasoning where Chat clients
 		// read it, unless the client or the user's fields chose (#8408)
 		body = p.WithStepFunReasoningFormat(extra, to)
+		// Ark's Flex tier, which the provider is set to, where the body
+		// names no tier of its own (ark_flex.go)
+		body = s.withArkFlex(ctx, p, to, path, body)
 	}
 	if !countsTokens(path) {
 		// the tier it goes at, the user's own fields in it (#1784), and a

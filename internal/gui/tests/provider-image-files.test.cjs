@@ -105,6 +105,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         assert.equal(await adv(page).evaluate((d) => d.open), false, "Advanced stays folded while it is as by default");
         await unfold(page);
+        await row(page).waitFor(); // vendorrows.js draws it once loaded
         assert.equal(await row(page).isVisible(), true);
         assert.equal(await row(page).innerText().then((s) => s.trim()), w["Upload images once and send them by file id"]);
         assert.equal(await box(page).isChecked(), true, "ticked by default");
