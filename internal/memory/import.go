@@ -19,9 +19,9 @@ import (
 func Waiting(m *Memory) bool { return m.Origin == FromImported && m.Status == Candidate }
 
 // Untouched is an imported memory the user hasn't changed since: a tidy
-// doesn't send it to a model, since an import can be thousands of them,
-// a hundred and more requests a night. One the user edited, kept or set
-// aside is tidied like any other.
+// shows it to a model in a capped sweep over the nights, since an import
+// can be thousands of them, a hundred and more requests (memdistill's
+// sweep). One the user edited, kept or set aside is tidied like any other.
 func Untouched(m *Memory) bool { return m.Origin == FromImported && m.Edited.IsZero() }
 
 // KeepImports puts in use every import still waiting under To review

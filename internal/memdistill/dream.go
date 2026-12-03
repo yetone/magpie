@@ -28,9 +28,13 @@ const (
 	// Unreviewed is how long a distilled candidate waits for review before
 	// a tidy sets it aside
 	Unreviewed = 30 * 24 * time.Hour
-	// perAsk caps the memories one request is shown
-	perAsk = 120
+	// sweepChunks is how many requests a night spends on untouched
+	// imports when distill.json doesn't say (SweepChunks)
+	sweepChunks = 20
 )
+
+// perAsk caps the memories one request is shown
+var perAsk = 120
 
 var dreaming atomic.Bool
 
@@ -87,7 +91,7 @@ func Dream(ctx context.Context, auto string, complete Complete) ([]memory.Change
 	if model == "" {
 		model = auto
 	}
-	plan, err := ask(ctx, model, st.Effort, complete)
+	plan, swept, err := ask(ctx, model, st.Effort, st.Swept, st.sweepCap(), complete)
 	var cs []memory.Change
 	if err == nil {
 		plan.Before = now().Add(-Unreviewed)
@@ -98,7 +102,7 @@ func Dream(ctx context.Context, auto string, complete Complete) ([]memory.Change
 			s.DreamError = err.Error()
 			return
 		}
-		s.Dreamt, s.DreamModel, s.DreamError, s.Changes, s.Undone = now().UTC(), model, "", cs, false
+		s.Dreamt, s.DreamModel, s.DreamError, s.Changes, s.Undone, s.Swept = now().UTC(), model, "", cs, false, swept
 	})
 	return cs, errors.Join(err, serr)
 }
@@ -124,19 +128,25 @@ func Undo() (int, error) {
 
 // ask shows the model each scope's memories that could change, perAsk at
 // a time, and gathers what it names. A scope with fewer than two, or with
-// only the user's own, isn't sent.
-func ask(ctx context.Context, model, effort string, complete Complete) (memory.Plan, error) {
+// only the user's own, isn't sent. Untouched imports go in a sweep
+// instead: a night shows up to chunks requests of them, in id order after
+// swept, and the last one shown is returned for the next night to go on
+// from ("" once the sweep reached the end).
+func ask(ctx context.Context, model, effort, swept string, chunks int, complete Complete) (memory.Plan, string, error) {
 	var p memory.Plan
 	all, _, err := memory.All()
 	if err != nil {
-		return p, err
+		return p, swept, err
 	}
 	scopes := map[string][]*memory.Memory{}
 	var order []string
+	var imports []*memory.Memory
 	for _, m := range all {
-		// what was imported in bulk is left as it came until the user
-		// changes it: an import can be thousands of requests a night
-		if m.Status != memory.Active && m.Status != memory.Candidate || memory.Untouched(m) {
+		if m.Status != memory.Active && m.Status != memory.Candidate {
+			continue
+		}
+		if memory.Untouched(m) {
+			imports = append(imports, m)
 			continue
 		}
 		if _, ok := scopes[m.Scope]; !ok {
@@ -144,37 +154,90 @@ func ask(ctx context.Context, model, effort string, complete Complete) (memory.P
 		}
 		scopes[m.Scope] = append(scopes[m.Scope], m)
 	}
+	var shown [][]*memory.Memory
 	for _, sc := range order {
 		ms := scopes[sc]
 		if len(ms) < 2 || !slices.ContainsFunc(ms, func(m *memory.Memory) bool { return !memory.Fixed(m) }) {
 			continue
 		}
-		slices.SortStableFunc(ms, func(a, b *memory.Memory) int {
-			if c := slices.Index(memory.Kinds, a.Kind) - slices.Index(memory.Kinds, b.Kind); c != 0 {
-				return c
-			}
-			return a.Created.Compare(b.Created)
-		})
+		byKind(ms)
 		for i := 0; i < len(ms); i += perAsk {
-			chunk := ms[i:min(i+perAsk, len(ms))]
-			if len(chunk) < 2 {
-				continue
-			}
-			if model == "" {
-				return p, errors.New("no model to tidy memory with: pick one")
-			}
-			if ctx.Err() != nil {
-				return p, ctx.Err()
-			}
-			reply, err := complete(ctx, model, effort, dreamPrompt, listing(chunk))
-			if err != nil {
-				return p, fmt.Errorf("%s: %w", model, err)
-			}
-			mg, st := plan(reply, chunk)
-			p.Merges, p.Stale = append(p.Merges, mg...), append(p.Stale, st...)
+			shown = append(shown, ms[i:min(i+perAsk, len(ms))])
 		}
 	}
-	return p, nil
+	// imports are never in a chunk with the scope's other memories
+	more, next := sweep(imports, swept, chunks)
+	for _, chunk := range more {
+		if slices.ContainsFunc(chunk, func(m *memory.Memory) bool { return !memory.Fixed(m) }) {
+			byKind(chunk)
+			shown = append(shown, chunk)
+		}
+	}
+	for _, chunk := range shown {
+		if len(chunk) < 2 {
+			continue
+		}
+		if model == "" {
+			return p, swept, errors.New("no model to tidy memory with: pick one")
+		}
+		if ctx.Err() != nil {
+			return p, swept, ctx.Err()
+		}
+		reply, err := complete(ctx, model, effort, dreamPrompt, listing(chunk))
+		if err != nil {
+			return p, swept, fmt.Errorf("%s: %w", model, err)
+		}
+		mg, st := plan(reply, chunk)
+		p.Merges, p.Stale = append(p.Merges, mg...), append(p.Stale, st...)
+	}
+	return p, next, nil
+}
+
+// byKind orders ms as the model is shown them: by kind, then oldest first.
+func byKind(ms []*memory.Memory) {
+	slices.SortStableFunc(ms, func(a, b *memory.Memory) int {
+		if c := slices.Index(memory.Kinds, a.Kind) - slices.Index(memory.Kinds, b.Kind); c != 0 {
+			return c
+		}
+		return a.Created.Compare(b.Created)
+	})
+}
+
+// sweep is a night's share of the untouched imports ms: in id order from
+// the first after swept (from the start when none is), each scope's in
+// chunks of perAsk, until chunks are filled. It returns them and the last
+// id taken, or "" when it took the last one, so the next sweep starts
+// over.
+func sweep(ms []*memory.Memory, swept string, chunks int) ([][]*memory.Memory, string) {
+	slices.SortFunc(ms, func(a, b *memory.Memory) int { return strings.Compare(a.ID, b.ID) })
+	i, _ := slices.BinarySearchFunc(ms, swept, func(m *memory.Memory, id string) int { return strings.Compare(m.ID, id) })
+	if i < len(ms) && ms[i].ID == swept {
+		i++
+	}
+	if i == len(ms) {
+		i = 0
+	}
+	var out [][]*memory.Memory
+	filling := map[string]int{}
+	last := ""
+	for ; i < len(ms); i++ {
+		m := ms[i]
+		k, ok := filling[m.Scope]
+		if !ok || len(out[k]) == perAsk {
+			if len(out) == chunks {
+				break
+			}
+			k = len(out)
+			filling[m.Scope] = k
+			out = append(out, nil)
+		}
+		out[k] = append(out[k], m)
+		last = m.ID
+	}
+	if i == len(ms) {
+		last = ""
+	}
+	return out, last
 }
 
 // listing is the memories as the model is shown them, one a line, each

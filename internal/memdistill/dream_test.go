@@ -3,7 +3,9 @@ package memdistill
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -141,29 +143,85 @@ func TestDreamsOnceANight(t *testing.T) {
 	}
 }
 
-// What was imported isn't shown to a model until the user changes it: an
-// import can be thousands of memories, in use at once. One the user kept
-// or edited is like any other.
-func TestDreamLeavesUntouchedImports(t *testing.T) {
+// An import the user hasn't changed is tidied too, in a sweep: two
+// that say the same thing are merged the first night, carrying the
+// import's tags (#8754; before, an untouched import was never shown).
+func TestDreamTidiesUntouchedImports(t *testing.T) {
 	sb := newSandbox(t)
 	imp := func(id, text string) *memory.Memory {
-		return &memory.Memory{ID: id, Text: text, Kind: memory.Fact, Scope: memory.Global, Origin: memory.FromImported, Status: memory.Active, Created: sb.at}
+		return &memory.Memory{ID: id, Text: text, Kind: memory.Fact, Scope: memory.Global, Origin: memory.FromImported, Status: memory.Active, Created: sb.at, Tags: []string{"claude-mem"}}
 	}
 	if n, err := memory.Import([]*memory.Memory{imp("m_cm1", "Ships on Tuesdays"), imp("m_cm2", "Releases go out each Tuesday")}, nil); n != 2 || err != nil {
 		t.Fatal(n, err)
 	}
-	asked := 0
-	tidy := func(context.Context, string, string, string, string) (string, error) {
-		asked++
-		return `{"merge":[],"stale":[]}`, nil
+	var asked []string
+	cs, err := Dream(context.Background(), "a/m", func(_ context.Context, _, _, _, user string) (string, error) {
+		asked = append(asked, user)
+		return `{"merge":[{"ids":["n1","n2"],"text":"Releases ship on Tuesdays","kind":"fact"}],"stale":[]}`, nil
+	})
+	if err != nil || len(asked) != 1 || len(cs) != 1 || !strings.Contains(asked[0], "Ships on Tuesdays") {
+		t.Fatalf("%v, asked %q, %+v", err, asked, cs)
 	}
-	if _, err := Dream(context.Background(), "a/m", tidy); err != nil || asked != 0 {
-		t.Fatalf("%v, asked %d times", err, asked)
+	if status(t, "m_cm1") != memory.Superseded || status(t, "m_cm2") != memory.Superseded {
+		t.Fatal("not merged")
 	}
-	if _, err := memory.SetStatus(memory.Active, "m_cm1", "m_cm2"); err != nil {
+	if m, _ := memory.Get(cs[0].Into); m == nil || m.Status != memory.Active || !slices.Contains(m.Tags, "claude-mem") {
+		t.Fatalf("merged: %+v", m)
+	}
+}
+
+// A night's sweep of untouched imports holds to its cap of requests,
+// the next night goes on from where it stopped, and one that reached
+// the last import starts over; the scope's other memories are shown
+// every night as before (#8754).
+func TestDreamSweepsImportsInCappedChunks(t *testing.T) {
+	sb := newSandbox(t)
+	defer func(n int) { perAsk = n }(perAsk)
+	perAsk = 2
+	if _, err := change(func(s *State) { s.SweepChunks = 2 }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Dream(context.Background(), "a/m", tidy); err != nil || asked != 1 {
-		t.Fatalf("kept: %v, asked %d times", err, asked)
+	var ms []*memory.Memory
+	for i := 1; i <= 6; i++ {
+		ms = append(ms, &memory.Memory{ID: fmt.Sprintf("m_i%d", i), Text: fmt.Sprintf("Imported note %d", i), Kind: memory.Fact, Scope: memory.Global, Origin: memory.FromImported, Status: memory.Active, Created: sb.at})
+	}
+	if n, err := memory.Import(ms, nil); n != 6 || err != nil {
+		t.Fatal(n, err)
+	}
+	note(t, "Own note A", memory.Global, memory.FromAgent)
+	note(t, "Own note B", memory.Global, memory.FromAgent)
+	night := func() (own int, imports []string) {
+		t.Helper()
+		_, err := Dream(context.Background(), "a/m", func(_ context.Context, _, _, _, user string) (string, error) {
+			if strings.Contains(user, "Own note") {
+				own++
+			}
+			for i := 1; i <= 6; i++ {
+				if strings.Contains(user, fmt.Sprintf("Imported note %d", i)) {
+					imports = append(imports, fmt.Sprint(i))
+				}
+			}
+			return `{"merge":[],"stale":[]}`, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return own, imports
+	}
+	swept := func() string { st, _ := Load(); return st.Swept }
+	if own, got := night(); own != 1 || strings.Join(got, "") != "1234" || swept() != "m_i4" {
+		t.Fatalf("first night: own %d, imports %v, cursor %q", own, got, swept())
+	}
+	if own, got := night(); own != 1 || strings.Join(got, "") != "56" || swept() != "" {
+		t.Fatalf("second night: own %d, imports %v, cursor %q", own, got, swept())
+	}
+	if own, got := night(); own != 1 || strings.Join(got, "") != "1234" || swept() != "m_i4" {
+		t.Fatalf("over again: own %d, imports %v, cursor %q", own, got, swept())
+	}
+	// a night that fails moves nothing on
+	if _, err := Dream(context.Background(), "a/m", func(context.Context, string, string, string, string) (string, error) {
+		return "", errors.New("429")
+	}); err == nil || swept() != "m_i4" {
+		t.Fatalf("failed night: %v, cursor %q", err, swept())
 	}
 }

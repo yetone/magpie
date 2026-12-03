@@ -433,10 +433,19 @@ off until switched on under Memory → Tidy up every night.
 - An inferred candidate left unreviewed for 30 days (`Unreviewed`) is
   archived as well, with no request needed.
 - An import the user hasn't changed (`memory.Untouched`: origin imported,
-  no `edited`) isn't shown to the model: an import can be thousands of
-  memories, a hundred and more requests a night. Kept, edited or set
-  aside by the user, it is tidied like any other
-  (`TestDreamLeavesUntouchedImports`).
+  no `edited`) is tidied in a sweep (#8754): an import can be thousands of
+  memories, and 44,760 at 120 a request is ~370 requests. A night shows up
+  to `sweepChunks` (20) requests of them, or `sweepChunks` in
+  `distill.json`, after the scope's other memories: in id order from the
+  one after `swept`, each scope's in chunks of 120, never in a chunk with
+  the scope's other memories. `swept` is the last one shown, kept only
+  when the tidy went through, and the sweep that reaches the last starts
+  over (`TestDreamSweepsImportsInCappedChunks`). An import is not fixed, so
+  it can be merged (its tags and sources kept) or set aside
+  (`TestDreamTidiesUntouchedImports`). Before, an untouched import was
+  never shown, and after cab9c8ae2 nothing asks the user to touch one.
+  Kept, edited or set aside by the user, it is tidied with the scope's
+  other memories every night.
 - Retention (`memory.Prune`, [prune.go](../../internal/memory/prune.go))
   runs on every hourly tick of `Keep`, with distilling and tidying on or
   off. A candidate unchanged for 30 days (`memory.Keep`) is archived; an
