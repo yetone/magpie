@@ -14,6 +14,7 @@
 	<key>LSMinimumSystemVersion</key><string>12.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>NSLocalNetworkUsageDescription</key><string>magpie reaches magpie on your other computers, and models served on your local network.</string>
 	<key>NSAppleEventsUsageDescription</key><string>Tools and agents magpie runs for you, such as MCP servers, can control other apps once you allow it.</string>
 	<key>CFBundleURLTypes</key>
 	<array>

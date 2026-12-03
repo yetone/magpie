@@ -79,6 +79,21 @@ func TestAppSendsAppleEvents(t *testing.T) {
 	}
 }
 
+// macOS asks to let magpie find devices on the local network when it, or
+// a program it starts, first reaches one: a Remote magpie, a model served
+// on the network. The ask says why only with an
+// NSLocalNetworkUsageDescription (Apple's TN3179), which magpie didn't
+// have (dannisun0412, #8280).
+func TestAppSaysWhyItUsesTheLocalNetwork(t *testing.T) {
+	info := plistDict(t, "Info.plist")
+	if info["CFBundleIdentifier"] != "com.yetone.magpie" {
+		t.Fatalf("Info.plist read wrong: CFBundleIdentifier = %q (%v)", info["CFBundleIdentifier"], info)
+	}
+	if strings.TrimSpace(info["NSLocalNetworkUsageDescription"]) == "" {
+		t.Errorf("Info.plist has no NSLocalNetworkUsageDescription (%v)", info)
+	}
+}
+
 // Each entitlement was added on purpose: a new key changes what macOS
 // lets magpie, and everything it starts, do.
 func TestEntitlementsKnown(t *testing.T) {
