@@ -553,8 +553,15 @@ elis_pina on X). Then the version in the name
 shown (else the id), read as `catalog.FamilyOf` reads it and
 compared number by number (5.10 over 5.9, 5 over 4.8), a release before
 its preview, the alias before its dated snapshots, a later snapshot first,
-then the vendor's order. Other compares no versions, since its numbers
-belong to different makers: day, then the vendor's order. Only the order
+then the vendor's order. Other's models belong to different makers, so
+no day or version of one compares with another's: they go by the name
+shown (else the id), case aside and numbers as numbers (model-9 before
+model-10), in the language's collation (`Intl.Collator`, numeric, base
+sensitivity; quentin_hsu on X: the vendor's order was hard to scan;
+`model-makers.test.cjs`), and by maker an agent's model list does the
+same (`agent-models-other-by-name.test.cjs`). A list with no maker magpie
+knows draws no Other label and keeps the day, else the vendor's order,
+which Trae's and Cline's lists use to put theirs first. Only the order
 drawn changes: with
 none picked the vendor's first 24 are still the ones served.
 

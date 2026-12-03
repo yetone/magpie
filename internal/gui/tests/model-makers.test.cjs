@@ -3,7 +3,8 @@
 // (WJaunita45604 on X: 供应商的模型里面应该支持默认按厂商分类，并且按模型里的数字
 // 从大到小排序). A relay serving several makers: each maker's name over its
 // models, makers in a fixed order (Anthropic, OpenAI, Google, DeepSeek…),
-// one magpie doesn't know under Other, last, in the vendor's order; within a maker the version
+// one magpie doesn't know under Other, last, by the name shown, case aside
+// and numbers as numbers (quentin_hsu on X: 其他里的模型按名称统一排序); within a maker the version
 // in its name decides, number by number (gpt-6.1 over gpt-5.10 over
 // gpt-5.9), a release before its preview, the alias before its snapshot.
 // A list of one maker has no labels. Labels are plain small text, no
@@ -26,6 +27,9 @@ const m = (id, maker, name) => ({ id, ...(name ? { name } : {}), on: false, ...(
 const relay = {
   ...base, id: "relay", name: "Relay", host: "relay.example.com", chat: "https://relay.example.com/v1",
   models: [
+    // Other's, out of order, one dated newest: the name decides, not the day
+    { ...m("zeta-9"), released: "2026-11-20" },
+    m("Mystery-10"),
     m("llama-4-maverick"),
     m("gpt-5.9", "openai"),
     m("deepseek-v3.2", "deepseek-color"),
@@ -41,10 +45,8 @@ const relay = {
     m("claude-sonnet-4-5", "claude-color"),
     m("glm-plan", "zhipu-color", "GLM-5.3"),
     m("glm-4.7", "zhipu-color"),
-    m("mystery-model"),
-    // a maker magpie can't place keeps the vendor's order: its numbers are
-    // no version of the others'
-    m("zeta-9"),
+    m("mystery-9"),
+    m("x-abab", "", "abab 7"),
   ],
 };
 const one = {
@@ -80,7 +82,7 @@ const want = (lang) => [
   ["Google"], "gemini-3-pro", "gemini-3-pro-preview",
   ["DeepSeek"], "deepseek-v4.1", "deepseek-v3.2",
   [zhipu[lang]], "GLM-5.3", "glm-4.7",
-  [other[lang]], "llama-4-maverick", "mystery-model", "zeta-9",
+  [other[lang]], "abab 7", "llama-4-maverick", "mystery-9", "Mystery-10", "zeta-9",
 ];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

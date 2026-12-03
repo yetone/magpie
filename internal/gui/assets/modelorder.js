@@ -2,7 +2,12 @@
 // on X: 供应商的模型里面应该支持默认按厂商分类，并且按模型里的数字从大到小排序).
 // Each maker's models stand under its name, a plain small label, makers in
 // the order below; one whose maker magpie doesn't know goes under Other,
-// last, by day, else in the vendor's order. The maker is the server's (modelJSON.Maker: agent.ModelIcon, the
+// last, by the name shown (quentin_hsu on X: 其他里的模型按名称统一排序，上游
+// 返回的顺序很乱不好找), as a list is read: case aside, numbers as
+// numbers (model-9 before model-10), in the reader's language's
+// collation. A list of no maker magpie knows has no Other to read: it
+// keeps its day, else the vendor's order (Trae's and Cline's lists put
+// theirs first). The maker is the server's (modelJSON.Maker: agent.ModelIcon, the
 // logo the agents' pickers draw beside it). A list of one maker has no
 // labels. Within a maker the day it came out decides (modelJSON.Released,
 // elis_pina on X: 根据模型的推出时间进行排序), the newest first and an
@@ -72,14 +77,18 @@ const makerOf = (m) => (RANK.includes(m.maker) ? m.maker : "");
 const released = (a, b) => (b.released || "").localeCompare(a.released || "");
 
 // byMaker: models by maker, then the newest first; kept, in the order
-// they come in (an order the user dragged, which is theirs)
-function byMaker(models, kept) {
+// they come in (an order the user dragged, which is theirs); Other, when
+// labelled, by name
+function byMaker(models, kept, labelled) {
   const rank = (m) => (makerOf(m) ? RANK.indexOf(m.maker) : RANK.length);
   // the name shown, else its id, where it says a version
   const ver = (m) => { const a = versionOf(m.name || m.id); return a.v.length || !m.name ? a : versionOf(m.id); };
-  // Other's numbers are different makers': its versions aren't compared
+  // Other's models are different makers': no day or version of one is
+  // comparable to another's, so under its label they go by the name shown
+  const named = labelled && new Intl.Collator(intlLang(), { numeric: true, sensitivity: "base" });
+  const other = (a, b) => (named ? named.compare(a.name || a.id, b.name || b.id) : released(a, b));
   return models.map((m, i) => [m, rank(m), makerOf(m) && ver(m), i]).sort((a, b) => a[1] - b[1] ||
-    (kept ? 0 : released(a[0], b[0]) || (a[2] && newer(a[2], b[2]))) || a[3] - b[3]).map((x) => x[0]);
+    (kept ? 0 : a[2] ? released(a[0], b[0]) || newer(a[2], b[2]) : other(a[0], b[0])) || a[3] - b[3]).map((x) => x[0]);
 }
 
 // newestFirst: models sorted in place, the newest release first, the
@@ -89,8 +98,8 @@ const newestFirst = (models) => models.sort(released);
 // modelOrder: models in the order drawn, and put(chip, model), which
 // appends a chip to chips under its maker's label
 window.modelOrder = function (models, chips) {
-  const list = byMaker(models);
   const many = new Set(models.map(makerOf)).size > 1;
+  const list = byMaker(models, false, many);
   let last;
   return {
     list,
@@ -130,7 +139,7 @@ window.modelAPIPick = function (c, p, id, apis, apiNow, draw) {
 // name is its key, apart from any provider's.
 function makerGroups(models, kept) {
   const out = [];
-  for (const m of byMaker(models, kept)) {
+  for (const m of byMaker(models, kept, true)) {
     const k = makerOf(m);
     if (out.at(-1)?.key !== k) out.push({ key: k, name: "\0" + k, label: k ? t(MAKERS[k]) : t("Other"), icon: k, models: [] });
     out.at(-1).models.push(m);
