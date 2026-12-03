@@ -564,6 +564,17 @@ Claude Code's `/model` list (`modelPicker`) and Paseo's model list are
 made from the same options, so they follow it too, and the next sync
 writes them once in the new order. An order the user dragged an agent's
 models into (`ModelOrder`, the list's `ordered`) is theirs, and is kept.
+A model it doesn't name, shown or ticked since, goes right after the last
+of its provider's that it does name, the routing groups counting as one
+provider as the list groups them (Discord, 12-03: a ChatGPT model ticked
+after the drag went after every WorkBuddy model); several of one provider
+keep the order they come in, and one whose provider has none named goes
+last, with a ChatGPT account's own ahead of magpie's for Codex. The saved
+order isn't rewritten. `InOrder` and Codex's priorities (`CodexOrder`)
+both place them through `orderPlaces`, and the Order view places a model
+ticked after a drag the same way (`orderJoin` in modelorder.js;
+`TestInOrderPutsANewModelWithItsProvider`,
+`TestCodexModelListInUsersOrder`, `codex-model-order.test.cjs`).
 The models an agent is handed keep the catalog's order: `CatalogFor`
 (what fits a menu cap, /v1/models), the model files magpie writes
 (`magpieModels`) and Codex's catalog (#2106, #5980;

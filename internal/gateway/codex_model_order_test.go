@@ -13,9 +13,12 @@ import (
 
 // Codex's /model lists the models in the order dragged on the Agents page
 // (M3chD09, #855): the account's own and magpie's in one order, a model
-// it doesn't name after them as it stood, and the ETag changes with the
-// order so Codex asks for the list again. Without one, the backend's come
-// first, as before.
+// it doesn't name right after the last of its provider's it does (Discord,
+// 12-03: a ChatGPT model ticked after the order was dragged went after
+// every WorkBuddy model), one with none of its provider's named after them
+// all, and the ETag changes with the order so Codex asks for the list
+// again. Without one, the backend's come first, as before. The catalog
+// magpie writes for Codex (CatalogFor) lists them in the same order.
 func TestCodexModelListInUsersOrder(t *testing.T) {
 	codexSignedIn(t)
 	if err := provider.Save(provider.Provider{ID: "codex", Models: []string{"gpt-5.5", "gpt-5-codex"}}); err != nil {
@@ -67,25 +70,45 @@ func TestCodexModelListInUsersOrder(t *testing.T) {
 	if own == "" {
 		t.Fatal("no catalog entry for the account's gpt-5-codex")
 	}
-	// magpie's sonnet first, then the account's gpt-5-codex; the rest after
+	// the catalog magpie writes for Codex, by the slug Codex lists each
+	// by: it agrees with /models
+	catalogSlugs := func() (out []string) {
+		shown, _ := provider.CatalogFor("codex")
+		for _, e := range shown {
+			if provider.CodexOwn(e) {
+				out = append(out, e.Model)
+			} else {
+				out = append(out, e.ID)
+			}
+		}
+		return out
+	}
+	// magpie's sonnet first, then the account's gpt-5-codex; Relay's opus
+	// with sonnet, the account's gpt-5.5 with gpt-5-codex
 	if err := provider.SetModelOrder("codex", []string{"relay/claude-sonnet-4-5", own}); err != nil {
 		t.Fatal(err)
 	}
 	after, tag2 := list()
-	if want := []string{"relay/claude-sonnet-4-5", "gpt-5-codex", "gpt-5.5", "relay/claude-opus-5.5"}; !slices.Equal(after, want) {
+	if want := []string{"relay/claude-sonnet-4-5", "relay/claude-opus-5.5", "gpt-5-codex", "gpt-5.5"}; !slices.Equal(after, want) {
 		t.Errorf("ordered %v, want %v", after, want)
 	}
 	if tag2 == tag {
 		t.Errorf("the ETag %q didn't change with the order", tag)
 	}
-	// the catalog magpie writes for Codex follows it too
-	shown, _ := provider.CatalogFor("codex")
-	var ids []string
-	for _, e := range shown {
-		ids = append(ids, e.ID)
+	if got := catalogSlugs(); !slices.Equal(got, after) {
+		t.Errorf("CatalogFor(codex) %v, /models %v", got, after)
 	}
-	if len(ids) < 2 || ids[0] != "relay/claude-sonnet-4-5" || ids[1] != own {
-		t.Errorf("CatalogFor(codex) %v", ids)
+	// none of the account's named: its own after magpie's named, as the
+	// backend lists them, in both
+	if err := provider.SetModelOrder("codex", []string{"relay/claude-opus-5.5"}); err != nil {
+		t.Fatal(err)
+	}
+	relayOnly, _ := list()
+	if want := []string{"relay/claude-opus-5.5", "relay/claude-sonnet-4-5", "gpt-5.5", "gpt-5-codex"}; !slices.Equal(relayOnly, want) {
+		t.Errorf("only Relay's named %v, want %v", relayOnly, want)
+	}
+	if got := catalogSlugs(); !slices.Equal(got, relayOnly) {
+		t.Errorf("CatalogFor(codex) %v, /models %v", got, relayOnly)
 	}
 	// another agent's list keeps magpie's own order
 	other, _ := provider.CatalogFor("opencode")

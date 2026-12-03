@@ -5,6 +5,9 @@
 // puts magpie's back. The hidden stay out, and nothing scrolls the page.
 // Every agent's list has the Order (#1052): Claude Code's, which had none,
 // orders and saves the same way, saying it is the order magpie hands it.
+// A model ticked after a drag stands after the last of its provider's, as
+// provider.InOrder lists it, not after every other provider's (Discord,
+// 12-03: GPT-5.6-Luna ticked went after the WorkBuddy models).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -26,7 +29,7 @@ function fixture(lang, agent = { id: "codex", name: "Codex", icon: "codex-color"
   const mine = () => models().map((m) => agent.id === "codex" ? m : { ...m, own: undefined });
   const first = mine();
   let list = mine();
-  const posts = [];
+  const posts = [], hides = [];
   const state = () => ({
     agents: [{
       id: agent.id, name: agent.name, path: "/test/config.toml", icon: agent.icon, wired: true,
@@ -44,7 +47,11 @@ function fixture(lang, agent = { id: "codex", name: "Codex", icon: "codex-color"
     if (url.pathname === "/api/state") return json(state());
     if (url.pathname === "/api/agent-models/" + agent.id) {
       if (req.method() === "POST") {
-        const { order } = req.postDataJSON();
+        const { order, hidden } = req.postDataJSON();
+        if (hidden) {
+          hides.push(hidden);
+          return json({});
+        }
         posts.push(order);
         const at = (m) => order.indexOf(m.id) < 0 ? order.length : order.indexOf(m.id);
         list = order.length ? [...first].sort((x, y) => at(x) - at(y)) : first;
@@ -59,12 +66,12 @@ function fixture(lang, agent = { id: "codex", name: "Codex", icon: "codex-color"
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
     await route.fulfill({ body: await fs.readFile(file), contentType });
   }
-  return { serve, posts };
+  return { serve, posts, hides };
 }
 
 const W = {
-  en: { entry: "1 hidden", order: "Order", unorder: "Default order", note: "Drag to put them in the order Codex lists them; new models go last", handed: "Drag to put them in the order magpie hands them to Claude Code; new models go last" },
-  zh: { entry: "已隐藏 1 个", order: "排序", unorder: "恢复默认顺序", note: "拖动排列 Codex 列表中的顺序；新模型排在最后", handed: "拖动排列 magpie 交给 Claude Code 的模型顺序；新模型排在最后" },
+  en: { entry: "1 hidden", order: "Order", unorder: "Default order", note: "Drag to put them in the order Codex lists them; new models join their provider", handed: "Drag to put them in the order magpie hands them to Claude Code; new models join their provider" },
+  zh: { entry: "已隐藏 1 个", order: "排序", unorder: "恢复默认顺序", note: "拖动排列 Codex 列表中的顺序；新模型排在同一供应商之后", handed: "拖动排列 magpie 交给 Claude Code 的模型顺序；新模型排在同一供应商之后" },
 };
 
 // the order last posted and the names the list shows after a key, a drag or
@@ -206,9 +213,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await pop.locator(".am-or").first().focus();
       await page.keyboard.press("Alt+ArrowDown");
       await saved(fx, names, ["relay/claude-sonnet-4-5", "relay/claude-opus-5.5", "codex-acc/gpt-5.5", "codex-acc/gpt-5-codex"], ["claude-sonnet-4-5", "claude-opus-5.5", "gpt-5.5", "gpt-5-codex"]);
+      // the hidden Relay one ticked under All joins Relay's, not the end,
+      // and the drag's order stays as saved
+      await pop.locator(".am-seg button").first().click();
+      await pop.locator(".am-mr", { hasText: "old" }).click();
+      for (const end = Date.now() + 5000; !fx.hides.length && Date.now() < end; await new Promise((r) => setTimeout(r, 25)));
+      assert.deepEqual(fx.hides, [[]], "nothing hidden now");
+      await seg.click();
+      assert.deepEqual(await names(), ["claude-sonnet-4-5", "claude-opus-5.5", "old", "gpt-5.5", "gpt-5-codex"]);
+      assert.deepEqual(await pop.locator(".am-or .ix").allInnerTexts(), ["1", "2", "3", "4", "5"]);
       const unorder = pop.locator(".am-foot .am-reset", { hasText: w.unorder });
       await unorder.click();
-      await saved(fx, names, [], ["claude-opus-5.5", "claude-sonnet-4-5", "gpt-5.5", "gpt-5-codex"]);
+      await saved(fx, names, [], ["claude-opus-5.5", "claude-sonnet-4-5", "old", "gpt-5.5", "gpt-5-codex"]);
       assert.deepEqual(await scroll(), was, "nothing scrolls");
       assert.deepEqual(fx.posts, [["relay/claude-sonnet-4-5", "relay/claude-opus-5.5", "codex-acc/gpt-5.5", "codex-acc/gpt-5-codex"], []], "one save each");
       assert.deepEqual(errors, []);

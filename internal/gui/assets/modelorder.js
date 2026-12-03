@@ -141,6 +141,17 @@ window.makerGroups = makerGroups;
 // agentGroups: an agent's model list's groups, the routing groups first:
 // by provider, as the list comes (its order), or by maker (makerGroups),
 // each group's models the newest first (elis_pina on X), unless ordered:
+// orderJoin is an agent's models after a drag in its Order view: the shown
+// as dragged, and each of the rest (hidden) right after the last shown of
+// its provider (its group: the routing groups as one), else after them
+// all, in the order they come, as provider.InOrder lists them once the
+// drag is saved. A model ticked next stands where the agent will list it.
+window.orderJoin = function (shown, rest) {
+  const last = new Map(shown.map((m, i) => [m.group, i])), at = shown.map((m) => [m]), end = [];
+  for (const m of rest) (last.has(m.group) ? at[last.get(m.group)] : end).push(m);
+  return [...at.flat(), ...end];
+};
+
 // an order the user dragged stays theirs, in every group. By maker, a
 // server of the user's own (Ollama, another magpie: m.server) keeps its
 // models under its name, after the routing groups (maohy915 on X)
