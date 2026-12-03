@@ -72,7 +72,7 @@ func TestOpenCodeClientIs244(t *testing.T) {
 	// what the gateway and Sign put on beside OpenCodeClient
 	h.Set("Authorization", "Bearer public")
 	h.Set("Content-Type", "application/json")
-	OpenCodeClient(h, "conversation-225", t.TempDir())
+	OpenCodeClient(h, "conversation-225", "", t.TempDir())
 	// and the body, gzipped as the gateway sends it
 	defer OpenCodeGzipForTests(true)()
 	req, _ := http.NewRequest("POST", "https://opencode.ai/inference/openai/v1/chat/completions", nil)
@@ -128,14 +128,14 @@ func TestOpenCodeClientIs244(t *testing.T) {
 	}
 	// the conversation's next request: the same session and trace, a new span
 	h2 := http.Header{}
-	OpenCodeClient(h2, "conversation-225", "")
+	OpenCodeClient(h2, "conversation-225", "", "")
 	b2 := b3.FindStringSubmatch(h2.Get("b3"))
 	if h2.Get("x-opencode-session") != id || b2 == nil || b2[1] != b[1] || b2[2] == b[2] {
 		t.Errorf("next request: session %q b3 %q (first %q)", h2.Get("x-opencode-session"), h2.Get("b3"), h.Get("b3"))
 	}
 	// another conversation: another trace
 	h3 := http.Header{}
-	OpenCodeClient(h3, "conversation-other", "")
+	OpenCodeClient(h3, "conversation-other", "", "")
 	if b3 := b3.FindStringSubmatch(h3.Get("b3")); b3 == nil || b3[1] == b[1] {
 		t.Errorf("another conversation's b3 %q", h3.Get("b3"))
 	}
@@ -260,7 +260,7 @@ func TestOpenCodeToolsAre244s(t *testing.T) {
 		t.Fatalf("tools %v, OpenCode 2.4.4 sent %v", OpenCodeTools, names)
 	}
 	// the Test button's probe offers them so, with the block
-	probe := zenFreeProbe(Chat, `{"model":"m","messages":[{"role":"user","content":"hi"}],"max_tokens":16}`)
+	probe := zenFreeProbe(Chat, `{"model":"m","messages":[{"role":"user","content":"hi"}],"max_tokens":16}`, OpenCodeEnvironment(""))
 	var m struct {
 		Messages []struct{ Role, Content string }
 		Tools    []struct {
@@ -283,7 +283,7 @@ func TestOpenCodeToolsAre244s(t *testing.T) {
 	}
 	for proto, key := range map[Protocol]string{Responses: "instructions", Anthropic: "system"} {
 		var o map[string]any
-		_ = json.Unmarshal([]byte(zenFreeProbe(proto, `{"model":"m"}`)), &o)
+		_ = json.Unmarshal([]byte(zenFreeProbe(proto, `{"model":"m"}`, OpenCodeEnvironment(""))), &o)
 		if s, _ := o[key].(string); !OpenCodeHasEnvironment(s) {
 			t.Errorf("%s probe: %s %v", proto, key, o[key])
 		}

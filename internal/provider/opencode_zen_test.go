@@ -83,7 +83,7 @@ func TestOpenCodeGoOwnFreeModelsAreNotZens(t *testing.T) {
 func TestZenFreeProbe(t *testing.T) {
 	for proto, key := range map[Protocol]string{Chat: "function", Responses: "name", Anthropic: "input_schema"} {
 		var m map[string]any
-		if err := json.Unmarshal([]byte(zenFreeProbe(proto, `{"model":"x-free","max_tokens":1}`)), &m); err != nil {
+		if err := json.Unmarshal([]byte(zenFreeProbe(proto, `{"model":"x-free","max_tokens":1}`, "")), &m); err != nil {
 			t.Fatal(err)
 		}
 		tools, _ := m["tools"].([]any)

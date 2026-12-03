@@ -303,6 +303,12 @@ type Request struct {
 	// (zenFreeTools).
 	strictSaid bool
 
+	// openCodeOut, when not 0, has a Chat request's body go as OpenCode
+	// 2.4.4 sends it (openCodeChatBody), with this max_completion_tokens
+	// when the client named none: Zen's free tier and Go's free models
+	// (zenPrompt).
+	openCodeOut int
+
 	// subagent: the request is from a subagent the agent started, as
 	// Claude Code (x-claude-code-agent-id) and Codex (collab_spawn) tell
 	// it, for a rule's subagent condition. Other agents don't say.

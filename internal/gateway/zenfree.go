@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -45,9 +47,17 @@ import (
 //     it is left out of the reply, and a turn that called nothing else ends
 //     there, with what the model said so far (a short note when it said
 //     nothing), as a plain stop rather than a tool call;
-//   - OpenCode's environment block is added to the system prompt, for the
+//   - OpenCode's own system message goes before the client's system
+//     prompt (zenPrompt): its harness prompt, the model it runs, its Code
+//     Mode catalog, skills, the date and its environment block, for the
 //     folder the agent says it works in (the home folder when it says
-//     none), unless the prompt has one already (OpenCode's own).
+//     none), unless the prompt is OpenCode's already;
+//   - on Chat, the body goes with max_completion_tokens, OpenCode's
+//     output limit when the client named none, and its members in
+//     OpenCode's order (openCodeChatBody).
+//
+// Go's own free models (provider.OpenCodeGoOwnFree) are asked so too, at
+// Go with the Go key, as OpenCode asks them.
 
 // zenTools is how one request's tools were offered to Zen's free tier.
 type zenTools struct {
@@ -110,7 +120,6 @@ func zenFreeTools(r *Request) *zenTools {
 	}
 	r.Tools = tools
 	r.strictSaid = true
-	zenEnvironment(r)
 	msgs := slices.Clone(r.Messages)
 	for i, m := range msgs {
 		var parts []Part
@@ -170,27 +179,31 @@ func zenSpaced(s string) string {
 	return strings.ReplaceAll(s, " ", "\u00a0")
 }
 
-// zenEnvironment adds OpenCode's environment block to r's system prompt,
-// unless the prompt carries one already.
-func zenEnvironment(r *Request) {
-	if provider.OpenCodeHasEnvironment(r.System) {
+// zenPrompt puts OpenCode 2.4.4's own system message for model on p
+// (provider.OpenCodePrompt) in front of r's system prompt, for the folder
+// the agent says it works in (the home folder when it says none), as
+// OpenCode opens every request with it, and a user's instructions after
+// it. A request whose system prompt is OpenCode's already (OpenCode's own,
+// through magpie) is left as it came.
+func zenPrompt(r *Request, p provider.Provider, model string) {
+	if provider.OpenCodeHasPrompt(r.System) {
 		return
 	}
 	for _, m := range r.Messages {
 		if m.Role != "system" && m.Role != "developer" {
 			continue
 		}
-		for _, p := range m.Parts {
-			if p.Kind == Text && provider.OpenCodeHasEnvironment(p.Text) {
+		for _, part := range m.Parts {
+			if part.Kind == Text && provider.OpenCodeHasPrompt(part.Text) {
 				return
 			}
 		}
 	}
-	env := provider.OpenCodeEnvironment(openCodeDir(workDir(r)))
+	prompt := p.OpenCodePrompt(model, openCodeDir(workDir(r)), time.Now())
 	if r.System == "" {
-		r.System = env
+		r.System = prompt
 	} else {
-		r.System += "\n\n" + env
+		r.System = prompt + "\n\n" + r.System
 	}
 }
 
@@ -290,4 +303,139 @@ func zenRound(z *zenTools, ask round) round {
 		}()
 		return out, status, msg
 	}
+}
+
+// openCodeChatTop and openCodeToolFunction are the order OpenCode 2.4.4
+// writes a Chat body's members and each tool's function's in, as it sent
+// them to Zen on 2026-12-02 (packages/ai/src/protocols/openai-chat.ts).
+var (
+	openCodeChatTop      = []string{"model", "messages", "tools", "stream", "stream_options", "max_completion_tokens"}
+	openCodeToolFunction = []string{"name", "description", "parameters", "strict"}
+)
+
+// openCodeChatBody is a Chat body b as OpenCode 2.4.4 sends it: the
+// output limit under max_completion_tokens, out (the model's limit
+// OpenCode asks, provider.OpenCodeOutput) or the client's own when it
+// named a smaller one, never max_tokens, which OpenCode doesn't send, nor
+// a prompt_cache_key, which it didn't send Zen's free models; and its
+// members, and each tool's function's, in OpenCode's order, the rest
+// after them as they were. b as it came when it isn't a JSON object.
+func openCodeChatBody(b []byte, out int) []byte {
+	top, ok := jsonMembers(b)
+	if !ok {
+		return b
+	}
+	limit := out
+	top = slices.DeleteFunc(top, func(m jsonMember) bool {
+		switch m.key {
+		case "max_tokens", "max_completion_tokens":
+			if n, err := strconv.Atoi(string(m.raw)); err == nil && n > 0 && n < limit {
+				limit = n
+			}
+			return true
+		}
+		return m.key == "prompt_cache_key"
+	})
+	top = append(top, jsonMember{"max_completion_tokens", json.RawMessage(strconv.Itoa(limit))})
+	for i, m := range top {
+		if m.key != "tools" {
+			continue
+		}
+		var tools []json.RawMessage
+		if json.Unmarshal(m.raw, &tools) != nil {
+			break
+		}
+		for j, t := range tools {
+			members, ok := jsonMembers(t)
+			if !ok {
+				continue
+			}
+			for k, f := range members {
+				if f.key == "function" {
+					if fn, ok := jsonMembers(f.raw); ok {
+						members[k].raw = writeMembers(inOrder(fn, openCodeToolFunction))
+					}
+				}
+			}
+			tools[j] = writeMembers(inOrder(members, []string{"type", "function"}))
+		}
+		// joined as they are: json.Marshal would escape the descriptions'
+		// < > & on the way
+		top[i].raw = append(append([]byte{'['}, bytes.Join(slicesOfRaw(tools), []byte{','})...), ']')
+	}
+	return writeMembers(inOrder(top, openCodeChatTop))
+}
+
+// jsonMember is one member of a JSON object, its value as it was written.
+type jsonMember struct {
+	key string
+	raw json.RawMessage
+}
+
+// jsonMembers is the members of the JSON object b, in its order.
+func jsonMembers(b []byte) ([]jsonMember, bool) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, false
+	}
+	var out []jsonMember
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		k, _ := t.(string)
+		var raw json.RawMessage
+		if dec.Decode(&raw) != nil {
+			return nil, false
+		}
+		out = append(out, jsonMember{k, raw})
+	}
+	return out, true
+}
+
+// inOrder is members with those named in first ahead, in first's order,
+// and the rest after them as they were.
+func inOrder(members []jsonMember, first []string) []jsonMember {
+	out := make([]jsonMember, 0, len(members))
+	for _, k := range first {
+		if i := slices.IndexFunc(members, func(m jsonMember) bool { return m.key == k }); i >= 0 {
+			out = append(out, members[i])
+		}
+	}
+	for _, m := range members {
+		if !slices.Contains(first, m.key) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// writeMembers is the JSON object of members, in their order.
+func writeMembers(members []jsonMember) []byte {
+	n := 2
+	for _, m := range members {
+		n += len(m.key) + len(m.raw) + 4
+	}
+	out := make([]byte, 0, n)
+	out = append(out, '{')
+	for i, m := range members {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		k, _ := json.Marshal(m.key)
+		out = append(out, k...)
+		out = append(out, ':')
+		out = append(out, m.raw...)
+	}
+	return append(out, '}')
+}
+
+// slicesOfRaw is raws as byte slices.
+func slicesOfRaw(raws []json.RawMessage) [][]byte {
+	out := make([][]byte, len(raws))
+	for i, r := range raws {
+		out[i] = r
+	}
+	return out
 }

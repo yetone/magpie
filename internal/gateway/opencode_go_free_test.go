@@ -146,26 +146,34 @@ func TestOpenCodeGoUnavailableSaysWhere(t *testing.T) {
 	}
 }
 
-// withtee on X: a free model Go lists itself, asked from Claude Code, is
-// asked as Claude Code asked it. Nothing of OpenCode's is added: no
-// environment block ("Prefer /tmp/opencode over …", which the model said
-// back) and no stand-in tools. A Zen free model Go doesn't list still
-// carries both, as Zen's free tier wants them when it is asked there.
-func TestOpenCodeGoOwnFreeModelGetsNothingOfOpenCodes(t *testing.T) {
-	s, asked := goFreeServer(t, []string{"beam-free", "glm-5-free"}, []string{"beam-free"}, 200, "")
-	writeCatalog(t, `{"opencode-go":{"models":{"beam-free":{"id":"beam-free","cost":{"input":0,"output":0}}}}}`)
+// A free model Go lists itself is asked at Go, with the Go key, as
+// OpenCode asks it there: OpenCode's own system message for the
+// opencode-go provider in front of Claude Code's, and OpenCode's tools
+// (CorrectRoad on X: magpie's free requests were told apart from
+// OpenCode's on the same account). withtee on X saw the environment
+// block's "Prefer /tmp/opencode" said back when it was added alone; it
+// now goes inside OpenCode's whole message. A free model Go lists but
+// doesn't serve is asked at Zen after Go's refusal, with the same
+// message, and a paid model of Go's gets nothing of OpenCode's in its
+// body.
+func TestOpenCodeGoOwnFreeModelAsOpenCodeAsksIt(t *testing.T) {
+	s, asked := goFreeServer(t, []string{"beam-free", "glm-5-free", "kimi-k3"}, []string{"beam-free", "kimi-k3"}, 200, "")
+	writeCatalog(t, `{"opencode-go":{"models":{"beam-free":{"id":"beam-free","name":"Beam Free","cost":{"input":0,"output":0}},"kimi-k3":{"id":"kimi-k3","cost":{"input":1,"output":4}}}}}`)
 	if rec := goClaudeAsk(s, "go/beam-free"); rec.Code != 200 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	a := asked()
-	if len(a) != 1 {
+	if len(a) != 1 || !strings.HasPrefix(a[0].url, "opencode.ai/inference/go/") || !strings.Contains(a[0].auth+a[0].apiKey, "sk-go-users-own") {
 		t.Fatalf("asked %+v", a)
 	}
-	// the body is JSON, which writes < as \u003c
-	for _, not := range []string{"/tmp", "<env>", `\u003cenv\u003e`, provider.OpenCodeStub} {
-		if strings.Contains(a[0].body, not) {
-			t.Fatalf("Go's own free model was sent %q: %s", not, a[0].body)
+	sys := systemOf(t, a[0].body)
+	for _, want := range []string{"You are an AI agent running in OpenCode", "- Name: Beam Free\n- Provider ID: opencode-go\n- Model ID: beam-free\n", "<env>"} {
+		if !strings.Contains(sys, want) {
+			t.Fatalf("Go's own free model's system lacks %q: %.300q", want, sys)
 		}
+	}
+	if !strings.Contains(a[0].body, provider.OpenCodeStub) {
+		t.Fatalf("Go's own free model wasn't offered OpenCode's tools: %.300s", a[0].body)
 	}
 	if rec := goClaudeAsk(s, "go/glm-5-free"); rec.Code != 200 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
@@ -179,7 +187,26 @@ func TestOpenCodeGoOwnFreeModelGetsNothingOfOpenCodes(t *testing.T) {
 		tmp = real
 	}
 	prefer, _ := json.Marshal("Prefer " + filepath.Join(tmp, "opencode") + " over generic system temporary directories such as /tmp")
-	if len(a) != 3 || !strings.Contains(a[2].body, strings.Trim(string(prefer), `"`)) || !strings.Contains(a[2].body, provider.OpenCodeStub) {
+	if len(a) != 3 || !strings.Contains(a[2].body, strings.Trim(string(prefer), `"`)) || !strings.Contains(a[2].body, provider.OpenCodeStub) ||
+		!strings.Contains(systemOf(t, a[2].body), "\n- Model ID: glm-5-free\n") {
 		t.Fatalf("Zen's free model at Zen: %+v", a)
 	}
+	n := len(a)
+	if rec := goClaudeAsk(s, "go/kimi-k3"); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	a = asked()[n:]
+	if len(a) != 1 || strings.Contains(a[0].body, "running in OpenCode") || strings.Contains(a[0].body, provider.OpenCodeStub) {
+		t.Fatalf("a paid model of Go's got OpenCode's body: %+v", a)
+	}
+}
+
+// systemOf is the system prompt of the JSON request body b.
+func systemOf(t *testing.T, b string) string {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(b), &m); err != nil {
+		t.Fatalf("%v: %.200s", err, b)
+	}
+	return systemText(m)
 }

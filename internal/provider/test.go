@@ -286,7 +286,7 @@ func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, b
 	if q.Account != nil && q.Account.Stream && body != "" {
 		body = strings.TrimSuffix(body, "}") + `,"stream":true}`
 	}
-	if q.OpenCodeFree(model) && body != "" {
+	if q.OpenCodeShaped(model) && body != "" {
 		if q.ZenFreeOnGo(model) && proto != Gemini {
 			// one of Zen's free models an OpenCode Go key lists, asked at
 			// Zen's free tier as the gateway asks it (forwardOnce), and
@@ -297,7 +297,7 @@ func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, b
 				url = u
 			}
 		}
-		url, body = OpenCodeFreeURL(url, proto), zenFreeProbe(proto, body)
+		url, body = OpenCodeFreeURL(url, proto), zenFreeProbe(proto, body, q.OpenCodePrompt(model, "", time.Now()))
 	}
 	if q.IsCline() && body != "" {
 		body = clineProbe(body)
@@ -1268,7 +1268,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 		req.Header.Set("anthropic-version", "2023-06-01")
 	}
 	if OpenCodeURL(url) {
-		OpenCodeClient(req.Header, "", "") // a session of the probe's own, from the home folder
+		OpenCodeClient(req.Header, "", "", "") // a session of the probe's own, from the home folder
 	}
 	if p.IsCline() {
 		ClineClient(req.Header)

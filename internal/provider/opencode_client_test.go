@@ -58,7 +58,7 @@ func TestOpenCodeSessionIsOpenCodes(t *testing.T) {
 		t.Fatalf("a hashed session went on as %q", got)
 	}
 	h := http.Header{"X-Session-Affinity": {"from-the-agent"}}
-	OpenCodeClient(h, "conversation-a", "")
+	OpenCodeClient(h, "conversation-a", "", "")
 	if h.Get("x-opencode-session") != id || h.Get("x-opencode-session-id") != id || h.Get("User-Agent") != OpenCodeUserAgent() {
 		t.Fatalf("headers %v", h)
 	}

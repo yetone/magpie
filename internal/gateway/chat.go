@@ -800,6 +800,9 @@ func buildChat(r *Request, model, host string, rejectTemp bool) []byte {
 		out["plugins"] = []map[string]any{{"id": "web"}}
 	}
 	b, _ := marshalBody(out, "messages")
+	if r.openCodeOut > 0 {
+		b = openCodeChatBody(b, r.openCodeOut)
+	}
 	return b
 }
 
