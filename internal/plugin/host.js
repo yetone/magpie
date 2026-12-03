@@ -2254,6 +2254,24 @@ const kindsSaid = (c) => !!c && typeof c === "object" && MODALITIES.some((k) => 
 // plugin's models hook gives its own (#4436).
 const inputSaid = (c) => kindsSaid(c) && (Object.keys(c).length > 1 || c.text !== true)
 
+// hooked is a model a provider.models hook gave, with what it says in the
+// config's shape (reasoning, attachment and modalities beside the model)
+// put in its capabilities where those say nothing of it. agy-tui 0.1.13 to
+// 0.1.16 lists a model with its levels as variants and reasoning: true
+// beside them, so the model thought at no level in every agent reading
+// magpie's list, dsh's thinking picker an empty list (lijiho96940561 on
+// X). What the capabilities say stands.
+function hooked(m) {
+  if (!m || typeof m !== "object") return m
+  const caps = m.capabilities && typeof m.capabilities === "object" ? m.capabilities : {}
+  const more = {}
+  if (caps.reasoning === undefined && typeof m.reasoning === "boolean") more.reasoning = m.reasoning
+  if (caps.attachment === undefined && typeof m.attachment === "boolean") more.attachment = m.attachment
+  if (caps.input === undefined && Array.isArray(m.modalities?.input)) more.input = modalities(m.modalities.input)
+  if (caps.output === undefined && Array.isArray(m.modalities?.output)) more.output = modalities(m.modalities.output)
+  return Object.keys(more).length ? { ...m, capabilities: { ...caps, ...more } } : m
+}
+
 // fromModelsDev is a models.dev model as OpenCode's provider list has it.
 // temperature is what models.dev itself said of it, left out where it said
 // nothing: capabilities.temperature is OpenCode's own, and its false is
@@ -2425,7 +2443,7 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
       // why, as far as the host saw it: the editor says so rather than
       // show the plugin's short defaults as if they were the account's
       if (out.fellBack) out.listError = l.said || "the plugin couldn't get its vendor's list"
-      out.models = Object.fromEntries(Object.entries(next ?? {}).map(([k, m]) => [k, { ...m, id: k, providerID: id }]))
+      out.models = Object.fromEntries(Object.entries(next ?? {}).map(([k, m]) => [k, hooked({ ...m, id: k, providerID: id })]))
       refusedLists.delete(k)
       listErrorsSaid.delete(`${h.spec}\n${id}\n${k}`)
     } catch (e) {
