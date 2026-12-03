@@ -2421,6 +2421,33 @@ func saysLength(status int, body []byte) bool {
 	return lengthWords.MatchString(said) && !partWords.MatchString(said) && !paceWords.MatchString(said)
 }
 
+// copilotGeminiMargin is how far into a Gemini model's window a request
+// must be for Copilot's bare 400 "invalid request body" to be taken as too
+// long for it. Copilot answers a Gemini conversation past the model's input
+// limit with that and nothing more: a pi session on gemini-4-neon (983,040
+// tokens) was refused at an estimate of 842,667 and 849,622, every turn,
+// while the same conversation cut to 798,942 was answered; Copilot counts
+// about 1.2 of the estimate. pi, told it as the vendor's error, never
+// compacted. The same words also answer a tool schema Copilot's Gemini
+// can't take (copilotGeminiToolsFit), on a request of any size, so the
+// margin keeps a small request's refusal the vendor's.
+const copilotGeminiMargin = 0.8
+
+// copilotGeminiBare says a failure is Copilot's bare 400 "invalid request
+// body" for one of its Gemini models (copilotGeminiMargin), as Copilot
+// wrote it or with the provider's name before it, as the gateway hands it
+// on ("Copilot: invalid request body").
+func copilotGeminiBare(p provider.Provider, model string, status int, body []byte) bool {
+	if status != 400 || p.Account == nil || p.Account.Agent != "copilot" || !geminiNamed(model) {
+		return false
+	}
+	said := strings.ToLower(strings.TrimSpace(vendorMessage(body)))
+	if head, ok := strings.CutSuffix(said, ": invalid request body"); ok {
+		return !strings.Contains(head, ":")
+	}
+	return said == "invalid request body"
+}
+
 // tooLongUnsaid says a failure that doesn't say why was the request being too
 // long for the model, as a few vendors put it (unsaidOverflows): Devin's
 // 502 "capacity issues", WorkBuddy's 400 "Invalid request parameters",
@@ -2439,10 +2466,12 @@ func saysLength(status int, body []byte) bool {
 // Anthropic may give for something else entirely, aren't magpie's to
 // read as an overflow (#5486, NEKO-CwC: ne9ko9's relay had a 502 at 385K
 // told to Codex as more than gpt-6-astra's 272K, and Codex ended the
-// turn). The one exception is a request error whose own words say the
+// turn). One exception is a request error whose own words say the
 // request is too long (saysLength), from any vendor: the vendor named
 // the cause, and lengthMargin of the window rules out the other things
-// such words are said of. Nor is a failure that is no answer at all
+// such words are said of. The other is Copilot's bare 400 "invalid
+// request body" for a Gemini model, past copilotGeminiMargin of its
+// window (copilotGeminiBare). Nor is a failure that is no answer at all
 // (transportFailed): a dial or read that timed out, a connection reset, a
 // stream cut short, each in magpie's own words. held is the most the
 // model was seen to answer for this provider (Server.heldOf), and the
@@ -2460,7 +2489,8 @@ func tooLongUnsaid(p provider.Provider, model string, tokens, held, status int, 
 		return "", false
 	}
 	length := saysLength(status, raw)
-	if !unsaid && !length {
+	bare := copilotGeminiBare(p, model, status, raw)
+	if !unsaid && !length && !bare {
 		return "", false
 	}
 	if overflowed(status, body) || failure(status, body) != failOther || quotaWords.Match(body) ||
@@ -2473,8 +2503,11 @@ func tooLongUnsaid(p provider.Provider, model string, tokens, held, status int, 
 	}
 	window = max(window, windowMost(p, model), held)
 	margin := unsaidMargin
-	if length {
+	switch {
+	case length:
 		margin = lengthMargin
+	case bare && !unsaid:
+		margin = copilotGeminiMargin
 	}
 	if float64(tokens) < float64(window)*margin {
 		return "", false
