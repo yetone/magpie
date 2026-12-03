@@ -2762,7 +2762,8 @@ async function providers({ proxies, off } = {}, signal) {
   const stored = readAuth()
   // a provider switched off in magpie is asked nothing: its models hook
   // (and the sign-in renewal before it) would reach its vendor. It is
-  // told as fallen back, so magpie keeps the list it had.
+  // told as fallen back and quiet, so magpie keeps the list it had. So is
+  // one that acts only when asked, which magpie puts in off.
   const quiet = new Set(Array.isArray(off) ? off : [])
   // every provider is listed side by side, each models hook given
   // listWait: one whose vendor is stuck holds up no other's row
@@ -2774,7 +2775,7 @@ async function providers({ proxies, off } = {}, signal) {
     const gens = new Map([keys[0] ?? id, ...keys.slice(1)].map((k) => [k, genOf(k)]))
     if (quiet.has(id)) {
       const p = await info(id, undefined, false, listWait, true)
-      return rowOf(id, a, keys, stored, p, [])
+      return { ...rowOf(id, a, keys, stored, p, []), quiet: true }
     }
     // every account is listed side by side, each hook given listWait: a
     // second account no longer waits behind the first, where two

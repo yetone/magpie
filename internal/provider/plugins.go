@@ -640,7 +640,10 @@ func pluginProviderServing(pp plugin.Provider, l pluginLogin, keys []string) Pro
 		return serves(pp)
 	}
 	a.fetch = func(ctx context.Context) ([]catalog.Model, error) {
-		ps, err := plugin.Providers(ctx)
+		// this provider is asked, though it acts only when asked
+		// (AskedOnly): a fetch of its list is the user's, or a
+		// request's routed to it (newDue leaves it alone)
+		ps, err := plugin.ProvidersAsking(ctx, pp.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -1046,6 +1049,7 @@ func init() {
 	// a plugin provider switched off in magpie isn't asked its models:
 	// Off means no request goes to it (ChangQiu on Discord)
 	plugin.ListingOff = pluginsOff
+	plugin.ListingAskedOnly = askedOnlyIDs
 	// a models hook saying its account's sign-in expired marks it, as a
 	// built-in whose model list the vendor refused marked the account
 	plugin.OnSignIn(signInToldByHost)

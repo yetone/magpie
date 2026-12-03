@@ -868,6 +868,21 @@ func savedAgain(provider, account string) {
 	tellChanged()
 }
 
+// addedOrRemoved is changedBy(true) for the host's word that the account
+// at key of the plugin provider named was signed in to or out of: one
+// signed in to is asked its list (listScope.ask), though its provider
+// acts only when asked (ListingAskedOnly). A sign-out asks the provider's
+// other accounts nothing.
+func addedOrRemoved(provider, account string) {
+	var ask []string
+	filememo.Look(AuthPath())
+	if _, ok := authRaw()[account]; ok && provider != "" {
+		ask = append(ask, provider)
+	}
+	forgetListing(true, ask...)
+	tellChanged()
+}
+
 func tellChanged() {
 	changedNow()
 	onChangeMu.Lock()
@@ -1527,7 +1542,7 @@ func (h *host) dispatch(m message) {
 			if m.Again {
 				savedAgain(m.Provider, m.Account)
 			} else {
-				changedBy(true)
+				addedOrRemoved(m.Provider, m.Account)
 			}
 		case "recovered":
 			// the host read plugin-auth.json from its last good

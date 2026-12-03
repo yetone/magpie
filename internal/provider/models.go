@@ -921,6 +921,11 @@ func newDue(ps []Provider) (due, skipped []newFetch) {
 		if _, ok := p.Listed(); ok && !decide {
 			continue
 		}
+		// one that acts only when asked lists its models on its sign-in
+		// and the user's Fetch, never on magpie's start (AskedOnly)
+		if p.IsPlugin() && AskedOnly(p.PluginProvider()) && !decide {
+			continue
+		}
 		if t, ok := newFetches.m[p.ID]; ok && time.Since(t) < newFetchRetry {
 			skipped = append(skipped, newFetch{p, decide})
 			continue
