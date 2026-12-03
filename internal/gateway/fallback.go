@@ -252,11 +252,14 @@ func (c candidate) restID() string {
 
 // pooled says whether the candidate's subscription, refused for its
 // allowance, is out for its model alone (provider.Allowance.Pooled).
-func (c candidate) pooled(now time.Time) bool {
+func (c candidate) pooled(now time.Time) bool { return c.pooledIn(allowances, now) }
+
+// pooledIn is pooled with the account's windows read through read.
+func (c candidate) pooledIn(read func(string) map[string]provider.Allowance, now time.Time) bool {
 	if c.p.Account == nil {
 		return false
 	}
-	return allowances(c.p.Account.UsageAgent())[c.p.Account.User].Pooled(c.model, provider.SpentShareOf(c.p.Routing), now)
+	return read(c.p.Account.UsageAgent())[c.p.Account.User].Pooled(c.model, provider.SpentShareOf(c.p.Routing), now)
 }
 
 // who is the key or account itself, however many the provider has on: a

@@ -1247,12 +1247,15 @@ var narrowing sync.WaitGroup
 // Ziqi-Cui): Factory's Standard pool used up leaves Droid Core's models
 // in. A reading that says nothing of pools, or none in time, leaves the
 // account's rest as it is, and so does a rest lifted or made again since.
-// It waits off the request, which has failed over already.
-func narrowWhenRead(c candidate, r Rest) {
+// It waits off the request, which has failed over already. await and
+// read are awaitAllowance and allowances as they were when the rest was
+// made: a test swaps them, and a goroutine an earlier test left reading
+// the package vars raced the next test's swap (#8873).
+func narrowWhenRead(c candidate, r Rest, await func(context.Context, string, string) bool, read func(string) map[string]provider.Allowance) {
 	defer narrowing.Done()
 	ctx, done := context.WithTimeout(context.Background(), allowanceWait)
 	defer done()
-	if !awaitAllowance(ctx, r.agent, r.user) || !c.pooled(time.Now()) {
+	if !await(ctx, r.agent, r.user) || !c.pooledIn(read, time.Now()) {
 		return
 	}
 	id, rid := c.restKey(), c.restID()
@@ -2340,7 +2343,7 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 	noteLimit(r, header, body, now)
 	if unread && id == c.restKey() && id != c.restID() {
 		narrowing.Add(1)
-		go narrowWhenRead(c, r)
+		go narrowWhenRead(c, r, awaitAllowance, allowances)
 	}
 	return r
 }
