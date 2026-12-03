@@ -32,7 +32,10 @@ import (
 //
 // Its Codex sessions say clientInfo orca_desktop (src/main/codex/
 // app-server/codex-app-server-handshake.ts), which Codex sends as its
-// User-Agent's product: UA names those requests Orca's.
+// User-Agent's product. The gateway counts such a turn, which carries
+// Codex's turn headers, as Codex's (codexForHost; HeavenZhi on X), as it
+// does T3 Code's: UA names the rest, and the calls recorded as Orca's
+// before.
 
 // orcaEngines are the magpie agents Orca's chat runs, in order.
 var orcaEngines = []string{"codex", "claude"}

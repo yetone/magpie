@@ -151,7 +151,18 @@ func claudeCodeInside(r *http.Request, agent string) bool {
 //     (apps/server/src/provider/CodexProvider.ts, CODEX_CLIENT_NAME), and
 //     its Codex threads were counted under T3 Code in Routing and Usage,
 //     where its OpenCode and Pi ones were OpenCode's and Pi's
-//     (eerttreeeert on X).
+//     (eerttreeeert on X);
+//   - Orca names it "orca_desktop", its app-server's clientInfo
+//     (stablyai/orca src/main/codex/app-server/
+//     codex-app-server-handshake.ts), so the Codex it runs was drawn as
+//     Orca beside the Claude Code it runs as Claude Code (its
+//     CLAUDE_CODE_ENTRYPOINT orca, "claude-cli/… (external, orca)") and
+//     beside Antigravity CLI as itself (HeavenZhi on X);
+//   - LobeHub names it "lobehub-desktop" (packages/heterogeneous-agents/
+//     src/adapters/codex/appServer/CodexAppServerClient.ts), one of the
+//     many agents it runs beside its own chat ("lobehub/…"), and Kettu
+//     "Kettu" (src/agent-host/codex/connection.ts), one of the 40 it runs
+//     side by side.
 //
 // Those apps' own requests, if any, never carry the headers Codex puts on
 // each turn (x-codex-window-id, x-codex-turn-metadata), so the name with
@@ -175,7 +186,7 @@ func codexForHost(h http.Header) bool {
 
 // codexHosts are the names, lower-cased, that codexForHost takes a Codex
 // turn under as Codex's.
-var codexHosts = []string{"claude code", "t3 code", "t3code"}
+var codexHosts = []string{"claude code", "t3 code", "t3code", "orca_desktop", "lobehub-desktop", "kettu"}
 
 // codexTurnHeaders is whether h carries the headers Codex puts on every
 // Responses turn it sends, to any provider and whoever runs it

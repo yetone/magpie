@@ -107,8 +107,8 @@ func TestCodexACPHeadersReachRemoteMagpie(t *testing.T) {
 	}
 
 	// Codex run by an app under the app's own name (an ACP client's
-	// clientInfo, LobeHub's): named for the app, but its turn's headers
-	// go on, as they would had it asked the other magpie itself
+	// clientInfo, LobeHub's): its turn's headers go on, as they would had
+	// it asked the other magpie itself
 	hosted := codexACPTurn()
 	hosted.Set("User-Agent", "lobehub-desktop/0.169.0 (Mac OS 26.2.0; arm64) unknown (lobehub-desktop; 2.1.0)")
 	hosted.Set("Originator", "lobehub-desktop")
