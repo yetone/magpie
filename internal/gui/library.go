@@ -802,8 +802,21 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, biliSettingsView{v, servedModels()})
 	})
+	// distro: in that WSL distro, by billion-context's npm install run there
 	mux.HandleFunc("POST /api/library/bili/install", func(rw http.ResponseWriter, r *http.Request) {
-		v, err := library.InstallBili()
+		var in struct{ Distro string }
+		// {} or no body: this computer; a body that can't be read, nowhere
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(rw, "bad body", http.StatusBadRequest)
+			return
+		}
+		var v *library.BiliView
+		var err error
+		if in.Distro != "" {
+			v, err = library.InstallBiliIn(in.Distro)
+		} else {
+			v, err = library.InstallBili()
+		}
 		if err != nil {
 			fail(rw, err)
 			return

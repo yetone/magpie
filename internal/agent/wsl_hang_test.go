@@ -202,3 +202,39 @@ func TestClientsAskNoWSL(t *testing.T) {
 	}
 	mu.Lock()
 }
+
+// An install or a switch the user clicked waits for a slow wsl.exe: on
+// xiaomi-gpu at 100% CPU wsl -l --running took longer than
+// wslRunningWait, and billion-context's install said a running distro
+// wasn't running (Oxidane1 on X). What runs on its own still gives up.
+func TestWSLRunsAskedWaitsForWSL(t *testing.T) {
+	fakeWSL(t, "Ubuntu\r\n", "Ubuntu\r\n", map[string]string{"Ubuntu": "home:/home/me\n"}, nil)
+	wait := wslRunningWait
+	wslRunningWait = 50 * time.Millisecond
+	run := wslRun
+	slow := 300 * time.Millisecond
+	wslRun = func(d time.Duration, args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "-l --running -q" {
+			time.Sleep(slow)
+		}
+		return run(d, args...)
+	}
+	t.Cleanup(func() { wslRunningWait, wslRun = wait, run; wslSettle() })
+	stale := func() {
+		wslSettle()
+		wsl.Lock()
+		wsl.runAt = time.Time{}
+		wsl.Unlock()
+	}
+	stale()
+	if WSLRunning("Ubuntu") {
+		t.Fatalf("WSLRunning waited %v for wsl.exe, past its %v", slow, wslRunningWait)
+	}
+	stale()
+	if !WSLRunsAsked("Ubuntu") {
+		t.Fatal("a running distro was called stopped while wsl.exe was slow to say")
+	}
+	if WSLRunsAsked("Debian") {
+		t.Fatal("a distro wsl.exe doesn't list runs")
+	}
+}

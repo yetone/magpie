@@ -121,6 +121,25 @@ func TestChainsToGateway(t *testing.T) {
 	if !chainsToGateway("http://127.0.0.1:8787/bili/http://127.0.0.1:3425/v1", "http://127.0.0.1:3425/v1") {
 		t.Error("an OpenAI agent's /v1 through bili isn't magpie")
 	}
+	// Claude Code in a NAT WSL distro (Oxidane1 on X): its gateway is
+	// Windows' address there, and the distro's own bili forwards to it
+	nat := "http://172.20.0.1:3425"
+	for v, want := range map[string]bool{
+		"http://127.0.0.1:18787/bili/http://172.20.0.1:3425":           true,
+		"http://127.0.0.1:18787/bili/http://172.20.0.2:3425":           false,
+		"http://127.0.0.1:18787/bili/http://127.0.0.1:3425":            false,
+		"http://127.0.0.1:18787/bili/http://172.20.0.1:3426":           false,
+		"http://127.0.0.1:18787/bili/https://172.20.0.1:3425":          false,
+		"http://127.0.0.1:18787/bili/http://evil.example:3425":         false,
+		"http://172.20.0.1:18787/bili/http://172.20.0.1:3425":          false,
+		"http://127.0.0.1:18787/bili/http://u@172.20.0.1:3425":         false,
+		"http://127.0.0.1:18787/bili/http://172.20.0.1:3425/x":         false,
+		"http://127.0.0.1:18787/bili/anthropic/http://172.20.0.1:3425": true,
+	} {
+		if got := chainsToGateway(v, nat); got != want {
+			t.Errorf("chainsToGateway(%s, %s) = %v, want %v", v, nat, got, want)
+		}
+	}
 }
 
 // The reporter's own: Claude Code behind bili's lane, which isn't running.

@@ -128,7 +128,7 @@ func UpdateBili() (*BiliView, error) {
 		return nil, err
 	}
 	proc.Forget()
-	v := ReadBili()
+	v := readBili(detected())
 	v.CheckLatest()
 	if v.Version != version {
 		why := lastLines(out, 3)

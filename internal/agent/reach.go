@@ -197,8 +197,17 @@ func chainsToGateway(v, want string) bool {
 		return false
 	}
 	w, err := url.Parse(strings.TrimSuffix(want, "/"))
-	if err != nil || onAnotherMachine(want) || onAnotherMachine(rest[i+1:]) {
+	if err != nil {
 		return false
+	}
+	// want on another machine is the gateway as an agent in a NAT WSL
+	// distro reaches it (Windows' address there, 172.x): bili runs in the
+	// distro beside its agent (bili_wsl.go), on the distro's loopback,
+	// and forwards to that address itself. Only that very host is magpie.
+	if onAnotherMachine(want) || onAnotherMachine(rest[i+1:]) {
+		if !onAnotherMachine(want) || !strings.EqualFold(up.Hostname(), w.Hostname()) {
+			return false
+		}
 	}
 	return up.Scheme == w.Scheme && up.Port() == w.Port() && up.Port() != "" &&
 		strings.TrimSuffix(up.Path, "/") == strings.TrimSuffix(w.Path, "/") &&
