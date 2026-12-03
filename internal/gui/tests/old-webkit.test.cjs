@@ -183,6 +183,7 @@ test("compat.js is the first of the page's own scripts", async () => {
   // rotfig.js when a routing's In turn is first shown;
   // ompadvisor.js when an omp's settings first show;
   // kimisub.js when a Kimi Code row's Subagents line first shows;
+  // hermesrows.js when a Hermes row with other profiles or side tasks opens;
   // agentspeed.js when an agent row on a fast model draws its Speed;
   // claudemagpie.js when Claude Desktop's twin button or Advanced fold first shows;
   // keyrates.js when a provider with two or more keys opens;

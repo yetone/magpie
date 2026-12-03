@@ -533,4 +533,21 @@ time=09:00-18:00（22:00-08:00 跨过午夜）· days=mon-fri · tz=Asia/Shangha
 when="effort is not off" · when="tokens < 20k" · when="agent is not codex" · when=subagent · when="message contains …" · when="system matches ^You are a title"
 use-effort=low|medium|high|xhigh|max：不管 Agent 要求什么，都以这个推理强度请求模型
 或 pause=<模型> time=… days=… agents=… folders=… except-folders=…：届时把该模型排除在分组之外，连回退也不用`,
+
+	// Hermes's side tasks (hermes_aux.go), as the GUI says them
+	"Vision":               "视觉",
+	"Compression":          "压缩",
+	"Approval":             "审批",
+	"MCP":                  "MCP",
+	"Title generation":     "标题生成",
+	"Review":               "审查",
+	"Memory query rewrite": "记忆查询改写",
+	"TTS audio tags":       "TTS 音频标签",
+	"Voice chat":           "语音聊天",
+	"Triage specifier":     "分诊细化",
+	"Kanban decomposer":    "看板拆解",
+	"Profile describer":    "Profile 描述",
+	"Curator":              "整理",
+	"Group router":         "群组路由",
+	"Delegation":           "委派",
 }
