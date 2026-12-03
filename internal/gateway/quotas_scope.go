@@ -39,7 +39,9 @@ type quotaScope struct {
 // scopeQuotas is the request's quota scope. It answers a held key that
 // may not be told quotas 403 (refuseHeld) and says so with ok false.
 func scopeQuotas(w http.ResponseWriter, r *http.Request) (*quotaScope, bool) {
-	who := access.Caller(r.Context())
+	// the accounts the key may use, not those its agent was set to use
+	// (#8635): the agent's choice says which serves it, not what it is told
+	who := access.Caller(r.Context()).BeforeAgent()
 	if !heldKey(who) {
 		return nil, true
 	}

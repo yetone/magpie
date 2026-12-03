@@ -27,9 +27,12 @@ import (
 const usageRefused = "magpie's usage is told to another machine only when magpie is shared on the local network (Settings → Network and sharing → Share on local network) and the request carries its API key (Authorization: Bearer <key> or x-api-key: <key>)"
 
 // heldKey: the request's gateway key is held to a budget, models or
-// accounts, and so sees only its own usage.
+// accounts, and so sees only its own usage. The accounts its agent was
+// set to use (agentHeld) are not the key's (access.Identity.BeforeAgent,
+// #8635).
 func heldKey(who access.Identity) bool {
-	return who.KeyID != "" && (who.Limited() || len(who.Models) > 0 || len(who.Accounts) > 0)
+	who = who.BeforeAgent()
+	return who.KeyID != "" && (who.Limited() || who.Restricted())
 }
 
 // heldRefused is what a held key is told where this magpie's own accounts

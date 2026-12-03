@@ -72,7 +72,9 @@ func keyAllows(r *http.Request, p provider.Provider) func(model string) bool {
 // spent limit leaves its models listed, as a spent limit of the whole key
 // does, and a request for one is told why it is refused.
 func keyListHolds(r *http.Request) (access.Identity, bool) {
-	who := access.Caller(r.Context())
+	// the accounts its agent was set to use hold which account serves it,
+	// not the models listed to it (#8635)
+	who := access.Caller(r.Context()).BeforeAgent()
 	who.Spent = nil
 	if !who.Restricted() {
 		return who, false

@@ -211,6 +211,11 @@ const heldToNone = "\x00"
 func (who Identity) HeldToGroup(group string, accounts []string) Identity {
 	if out, ok := who.heldTo(accounts); ok {
 		out.Group, out.agentOnly = group, false
+		if who.agentSet {
+			// the group holds the request without its agent's choice too
+			kept, _ := Identity{Accounts: who.keyAccounts}.heldTo(accounts)
+			out.keyAccounts = kept.Accounts
+		}
 		return out
 	}
 	return who
@@ -224,6 +229,9 @@ func (who Identity) HeldToGroup(group string, accounts []string) Identity {
 func (who Identity) HeldToAgent(agent string, accounts []string) Identity {
 	if out, ok := who.heldTo(accounts); ok {
 		out.Agent, out.agentOnly = agent, len(who.Accounts) == 0 || who.agentOnly
+		if !who.agentSet {
+			out.keyAccounts, out.agentSet = who.Accounts, true
+		}
 		return out
 	}
 	return who
@@ -303,12 +311,28 @@ func (who Identity) RemoteHeld(pid string) ([]string, bool) {
 // set to use (HeldToAgent), none a gateway key's or a routing group's.
 func (who Identity) AgentOnly() bool { return who.agentOnly }
 
+// BeforeAgent is who without the accounts its agent was set to use
+// (HeldToAgent): what its gateway key, and a routing group, hold it to.
+// The agent's choice says which account serves its requests, never what
+// the key is: what it is told of this magpie's quotas, usage and limit,
+// and the models listed to it (#8635: an unrestricted key read 403
+// gateway_key_held on /v1/magpie/quotas from Claude Code set to one key
+// of a relay). who itself when no agent's choice holds it.
+func (who Identity) BeforeAgent() Identity {
+	if !who.agentSet {
+		return who
+	}
+	who.Accounts, who.Agent, who.agentOnly = who.keyAccounts, "", false
+	who.keyAccounts, who.agentSet = nil, false
+	return who
+}
+
 // KeyHeld is Restricted less the accounts an agent was set to use: a key
 // or a group holds who to some models or accounts. A request held by its
 // agent's accounts alone is routed as one held to none, those accounts
 // aside (the gateway's keyHolds).
 func (who Identity) KeyHeld() bool {
-	return len(who.Models) > 0 || len(who.Accounts) > 0 && !who.agentOnly
+	return who.BeforeAgent().Restricted()
 }
 
 // NamesProvider says who's accounts name some account of provider pid.

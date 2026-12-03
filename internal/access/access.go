@@ -381,6 +381,12 @@ type Identity struct {
 	// account serves, never what a key held to some is kept from
 	// (KeyHeld).
 	agentOnly bool
+	// keyAccounts are the accounts the request was held to before its
+	// agent's (HeldToAgent), a group's since included, when agentSet: what
+	// the key and a group hold it to, without the agent's choice
+	// (BeforeAgent).
+	keyAccounts []string
+	agentSet    bool
 	// Spent are the key's limits of some models (Limit.Models) with
 	// nothing left, as the gateway found them for this request: their
 	// models are left out of its candidates, a routing group's members

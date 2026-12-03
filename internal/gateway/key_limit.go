@@ -180,7 +180,8 @@ func protoOfPath(path string) provider.Protocol {
 // "mcp" is the MCP servers and tools a key may use, when its owner chose
 // some. "full" says the caller may use all of this magpie (fullCaller).
 func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
-	who := access.Caller(r.Context())
+	// the key's own hold, not its agent's choice of account (#8635)
+	who := access.Caller(r.Context()).BeforeAgent()
 	out := map[string]any{"limited": false, "key": who.KeyName}
 	if fullCaller(r, who) {
 		out["full"] = true

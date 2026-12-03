@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -371,5 +372,113 @@ func TestOwnAccountOnPicksMagpiesKey(t *testing.T) {
 	p, _ = provider.Find("relay")
 	if q, ok := ownAccountOn(*p); ok {
 		t.Fatalf("off: on %s", q.Key)
+	}
+}
+
+// #8635 (ManTouMT): Claude Code set to one key of a relay (Accounts by
+// agent) and reaching magpie with a gateway key held to nothing was told
+// 403 gateway_key_held by the quotas, the usage and the status line, and
+// /v1/magpie/limit said "heldTo":["accounts"] without "full": the agent's
+// choice of account read as the key's hold. It says which account serves
+// the agent, never what the key is: a key held to nothing is told what it
+// is told with the agent set to none, on every /v1/magpie route that
+// tells a held key less. A key that is held to some accounts is held as
+// before, and its quotas are of the accounts the key may use, not the
+// agent's.
+func TestAgentAccountsDoNotHoldGatewayKey(t *testing.T) {
+	agentRelay(t)
+	// a model the agent's key doesn't serve is still listed to it: the
+	// agent keeps its usual models
+	p, err := provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Models = []string{"m", "n"}
+	if err := provider.Save(*p); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetAccountModels("relay", provider.KeyID("sk-B"), []string{"m"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetAgentAccount("relay", "claude", provider.KeyID("sk-B")); err != nil {
+		t.Fatal(err)
+	}
+	was := usage.PluginAgents
+	usage.PluginAgents = func() []usage.Known {
+		return []usage.Known{{ID: "claude", Names: []string{"claude"}, UA: []string{"claude-cli"}}}
+	}
+	t.Cleanup(func() { usage.PluginAgents = was })
+	keys, secrets := newCaller(t, "Free", "Accounts")
+	if _, err := access.Update("accounts-key", access.Change{Key: keys[1].ID, Accounts: []string{"relay/" + provider.KeyID("sk-A")}}); err != nil {
+		t.Fatal(err)
+	}
+	h := lanGuard(New().Handler())
+	const claudeUA = "claude-cli/2.1.0 (external, cli)"
+	routes := []string{"/v1/magpie/quotas", "/v1/magpie/quotas/history", "/v1/magpie/usage", StatuslinePath,
+		AccountsPath, provider.RemoteCardsPath, "/v1/magpie/concurrency", provider.RemoteAgentModelsPath}
+	type limit struct {
+		Full   bool     `json:"full"`
+		HeldTo []string `json:"heldTo"`
+	}
+	limitOf := func(secret, ua string) (limit, string) {
+		w := keysCall(h, "GET", "/v1/magpie/limit", fromThere, secret, "", "User-Agent", ua)
+		var got limit
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatalf("limit as %s: %d %s", ua, w.Code, w.Body.String())
+		}
+		return got, w.Body.String()
+	}
+	for _, ua := range []string{claudeUA, "curl/8.0"} {
+		for _, path := range routes {
+			w := keysCall(h, "GET", path, fromThere, secrets[0], "", "User-Agent", ua)
+			if w.Code == http.StatusForbidden || strings.Contains(w.Body.String(), provider.KeyHeldCode) {
+				t.Errorf("a free key as %s on %s: %d %s", ua, path, w.Code, w.Body.String())
+			}
+		}
+		if got, body := limitOf(secrets[0], ua); !got.Full || len(got.HeldTo) != 0 {
+			t.Errorf("a free key's limit as %s: %s", ua, body)
+		}
+		if w := keysCall(h, "GET", "/v1/models", fromThere, secrets[0], "", "User-Agent", ua); w.Code != 200 || !strings.Contains(w.Body.String(), `"relay/n"`) {
+			t.Errorf("a free key's models as %s: %d %s", ua, w.Code, w.Body.String())
+		}
+		// a key held to some accounts is held, the agent set or not
+		for _, path := range []string{"/v1/magpie/quotas", "/v1/magpie/usage", StatuslinePath} {
+			w := keysCall(h, "GET", path, fromThere, secrets[1], "", "User-Agent", ua)
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), provider.KeyHeldCode) {
+				t.Errorf("a key held to accounts as %s on %s: %d %s", ua, path, w.Code, w.Body.String())
+			}
+		}
+		if got, body := limitOf(secrets[1], ua); got.Full || !slices.Equal(got.HeldTo, []string{"accounts"}) {
+			t.Errorf("a held key's limit as %s: %s", ua, body)
+		}
+	}
+
+	// the Hub's MCP servers and the native route: the agent's choice
+	// holds no key, a key's own accounts do
+	set := provider.AgentAccounts("claude")
+	if nativeHeld(access.Identity{KeyID: "free"}.HeldToAgent("claude", set)) {
+		t.Error("nativeHeld: a free key held by its agent's account")
+	}
+	if !nativeHeld(access.Identity{KeyID: "held", Accounts: []string{"relay/" + provider.KeyID("sk-A")}}.HeldToAgent("claude", set)) {
+		t.Error("nativeHeld: a key held to accounts let go with its agent set")
+	}
+
+	// a key told its quotas (a budget, Quotas on) is told those of every
+	// relay key it may use, not only the one its agent was set to
+	budgeted := access.Identity{KeyID: keys[0].ID, KeyName: keys[0].Name, Limit: &access.Limit{Period: "day", Tokens: 1_000_000}, Quotas: true}
+	r := httptest.NewRequest("GET", "/v1/magpie/quotas", nil)
+	r = r.WithContext(access.WithIdentity(r.Context(), budgeted.HeldToAgent("claude", set)))
+	scope, ok := scopeQuotas(httptest.NewRecorder(), r)
+	if !ok || scope == nil {
+		t.Fatalf("the budget key's scope: %v %v", scope, ok)
+	}
+	p, err = provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range p.AccountIDs() {
+		if !scope.card("relay", a.User) {
+			t.Errorf("the budget key isn't told the card of %s (%s)", a.User, a.ID)
+		}
 	}
 }

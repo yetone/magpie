@@ -1000,6 +1000,15 @@ every caller does.
   step aside only when the agent's accounts name `codex`
   (`accountHoldsOn`). Models are not held: the agent's list is the
   provider's whole list, narrowed only where a key's would be.
+- Nor does it change what the key is told. `Identity.BeforeAgent` is the
+  identity without the agent's choice (a key's and a group's accounts
+  kept), and every check of what a key may see reads it: `heldKey` (the
+  403 `gateway_key_held` of `/v1/magpie/quotas`, `usage`, `statusline`
+  and the rest), `keyLimit` (`/v1/magpie/limit`'s `full` and `heldTo`),
+  `scopeQuotas` (the quota cards), `keyListHolds` (the model lists) and
+  `nativeHeld` (#8635, ManTouMT: an unrestricted key was refused its
+  quotas from Claude Code set to one key of a relay). Routing still
+  reads the held identity.
 - The native route (`NativePath`) is skipped by `agentHeld`, and takes the
   agent's account itself (`nativeAgentAccount`).
 - One the provider no longer has (a key taken out, an account signed out)
@@ -1059,7 +1068,7 @@ every caller does.
 `TestAgentAccountsRestingKeyFallsBack`, `TestAgentAccountsWithAGatewayKey`,
 `TestOwnRequestsHeldToMagpiesKey`, `TestOwnRequestsRestingKeyFallsBack`,
 `TestOwnAccountOnPicksMagpiesKey`, `TestGLMSearchOnMagpiesKey`,
-`TestHeldToAgent`,
+`TestHeldToAgent`, `TestBeforeAgent`, `TestAgentAccountsDoNotHoldGatewayKey`,
 `TestSetAgentAccount`, `TestAgentAccountRoute`, `agent-accounts.test.cjs`.
 
 ## A route group bound to chosen gateway keys

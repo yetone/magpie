@@ -77,3 +77,37 @@ func TestHeldToAgent(t *testing.T) {
 		t.Fatalf("the key's identity changed: %+v", key)
 	}
 }
+
+// BeforeAgent is what the key and a group hold a request to, without the
+// accounts its agent was set to use (#8635): what the key is told of its
+// quotas and limit and the models listed to it read it, so an agent's
+// choice of account never reads as the key's hold. A group over it, in
+// either order, stays.
+func TestBeforeAgent(t *testing.T) {
+	free := Identity{KeyID: "k"}.HeldToAgent("claude", []string{"relay/kB"})
+	if b := free.BeforeAgent(); b.Restricted() || b.KeyHeld() || b.Agent != "" || b.AgentOnly() || b.KeyID != "k" {
+		t.Fatalf("a free key: %+v", b)
+	}
+	key := Identity{Accounts: []string{"relay/kA", "relay/kB", "codex/me@x.com"}}
+	b := key.HeldToAgent("claude", []string{"relay/kB"}).BeforeAgent()
+	if !slices.Equal(b.Accounts, key.Accounts) || !b.AllowsAccount("relay", "kA") {
+		t.Fatalf("a held key: %v", b.Accounts)
+	}
+	// a group after the agent, and before it
+	after := free.HeldToGroup("Work", []string{"codex/work@x.com"}).BeforeAgent()
+	before := Identity{}.HeldToGroup("Work", []string{"codex/work@x.com"}).HeldToAgent("claude", []string{"relay/kB"}).BeforeAgent()
+	for name, g := range map[string]Identity{"after": after, "before": before} {
+		if !g.KeyHeld() || g.AllowsAccount("codex", "me@x.com") || !g.AllowsAccount("codex", "work@x.com") || !g.AllowsAccount("relay", "kA") {
+			t.Fatalf("a group %s the agent: %v", name, g.Accounts)
+		}
+	}
+	// held by the agent twice (magpie's own asks), the key's are the first's
+	twice := free.HeldToAgent("magpie", []string{"relay/kA"}).BeforeAgent()
+	if twice.Restricted() {
+		t.Fatalf("held twice: %v", twice.Accounts)
+	}
+	// no agent: who itself
+	if b := key.BeforeAgent(); !slices.Equal(b.Accounts, key.Accounts) {
+		t.Fatalf("no agent: %v", b.Accounts)
+	}
+}
