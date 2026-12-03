@@ -4232,8 +4232,28 @@ func KeptToAgent() []Entry {
 // serve, switched off ones too. A model called by its id alone isn't in
 // it. The usage log keeps ids, and the Usage page names them by this when
 // it is read (lcy257 on X: Qoder's jmodel is Step-5 on the Providers
-// page). Shared, only for reading.
+// page). Under Model IDs as names the Providers page names a model by its
+// id, so only the names the user gave are in it (ShownName, #8645).
+// Shared, only for reading.
 func ShownNames() map[string]string {
+	names := listedNames()
+	s := HeldSettings()
+	if !s.IDNames {
+		return names
+	}
+	out := map[string]string{}
+	for ref := range names {
+		if pid, model, ok := strings.Cut(ref, "/"); ok {
+			if n, ok := modelNameIn(s.ModelNames, pid, model); ok {
+				out[ref] = n
+			}
+		}
+	}
+	return out
+}
+
+// listedNames is ShownNames with Model IDs as names off.
+func listedNames() map[string]string {
 	return heldOf("shown names", func() map[string]string {
 		return keptOf("shown names", func() map[string]string {
 			out := map[string]string{}

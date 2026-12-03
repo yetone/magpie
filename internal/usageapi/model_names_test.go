@@ -8,6 +8,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -95,5 +96,59 @@ func TestUsageNamesModelsAsProvidersDo(t *testing.T) {
 	}
 	for _, g := range ov.Models {
 		named("overview model", g.Model, g.Name)
+	}
+}
+
+// TestUsageNamesFollowModelIDsAsNames: under Model IDs as names the
+// Providers page names a model by its provider/model id (#8645), so the
+// Usage page reads a model the user didn't name by its id too, and keeps
+// the name the user gave one.
+func TestUsageNamesFollowModelIDsAsNames(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	const base = "http://127.0.0.1:1/v1"
+	if err := provider.Save(provider.Provider{ID: "qx", Name: "Qx", Key: "k", Chat: base, Models: []string{"jmodel", "qmodel_latest"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("qx", base, []catalog.Model{{ID: "jmodel", Name: "Step-5"}, {ID: "qmodel_latest", Name: "Qwen4-Max"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetModelName("qx/qmodel_latest", "My Qwen"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Edit(func(s *settings.Settings) error { s.IDNames = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i, c := range []struct{ req, model string }{{"qx/jmodel", "jmodel"}, {"qx/qmodel_latest", "qmodel_latest"}} {
+		usage.Append(usage.Record{Time: now.Add(-time.Duration(i+1) * time.Minute), Agent: "codex", Provider: "qx", Model: c.model, Requested: c.req, Served: c.model, Status: 200, Input: 10, Output: 500, TTFT: 2000, Millis: 12000})
+	}
+	b, _ := json.Marshal(LedgerPage(usage.All, usage.Filter{}, 0, 100))
+	var got struct {
+		Rows []struct {
+			Model     string `json:"model"`
+			ModelName string `json:"model_name"`
+			ReqName   string `json:"req_name"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"jmodel": "", "qmodel_latest": "My Qwen"}
+	if len(got.Rows) != 2 {
+		t.Fatalf("%d rows", len(got.Rows))
+	}
+	for _, r := range got.Rows {
+		if r.ModelName != want[r.Model] || r.ReqName != want[r.Model] {
+			t.Errorf("row %s: named %q, asked %q; want %q", r.Model, r.ModelName, r.ReqName, want[r.Model])
+		}
+	}
+	for _, g := range Page(usage.All).Models {
+		if g.Model == "jmodel" && g.Name == "Step-5" {
+			t.Errorf("overview names jmodel %q under Model IDs as names", g.Name)
+		}
 	}
 }

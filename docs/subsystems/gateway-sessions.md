@@ -288,8 +288,11 @@ say it when every provider naming the model gives it one name. The log,
 the request cache (`rowSource`), filters and search keep the ids, so a
 rename shows on earlier calls at once and needs no rebuild; the Requests
 cells and a request's details show the id on hover. A model the user turned
-off isn't in the catalog and is read by its id. The TUI's usage table still lists `provider/model` ids.
-`TestUsageNamesModelsAsProvidersDo`, `usage-model-names.test.cjs`.
+off isn't in the catalog and is read by its id. Under Model IDs as names
+the Providers page names a model by its id, so `ShownNames` keeps only the
+names the user gave (#8645). The TUI's usage table still lists `provider/model` ids.
+`TestUsageNamesModelsAsProvidersDo`, `TestUsageNamesFollowModelIDsAsNames`,
+`usage-model-names.test.cjs`.
 
 The Usage page can clear its figures (CrazyMouse_TT on X): a model's row's
 "…" has "Clear usage…", and "Clear all usage…" sits under the lists. Each
