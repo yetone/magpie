@@ -424,3 +424,46 @@ func TestHandoverNeitherStartsStaysUpAndSaysSo(t *testing.T) {
 		})
 	}
 }
+
+// #8280: the copy the magpie before ran from was removed up to 30 minutes
+// after it quit (KeepRetiredClear), so two versions of magpie stayed on
+// the disk that long after each update. The new one removes it as soon as
+// the one before has exited, and not while it runs.
+func TestRetiredCopyGoesOnceTheOneBeforeQuits(t *testing.T) {
+	before := exec.Command("sleep", "60")
+	if err := before.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var reaped atomic.Bool
+	defer func() {
+		if !reaped.Load() {
+			before.Process.Kill()
+			before.Wait()
+		}
+	}()
+	was := removeRetired
+	t.Cleanup(func() { removeRetired = was })
+	var removed atomic.Value
+	removeRetired = func(bundle string) { removed.Store(bundle) }
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		clearOnceGone(before.Process.Pid, "/Applications/magpie.app")
+	}()
+
+	time.Sleep(time.Second) // five of awaitExit's looks
+	if removed.Load() != nil {
+		t.Fatal("the copy was removed while the magpie before still ran from it")
+	}
+	before.Process.Kill()
+	before.Wait()
+	reaped.Store(true)
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("not removed once the magpie before had quit")
+	}
+	if got, _ := removed.Load().(string); got != "/Applications/magpie.app" {
+		t.Errorf("removed the copies of %q", got)
+	}
+}

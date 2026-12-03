@@ -685,6 +685,8 @@ func Run(version string, showMain bool, link string) error {
 	// leaves the menu bar to it while it finishes its requests: one bird
 	if runtime.GOOS == "darwin" {
 		onHandedOver = h.leaveMenuBar
+		// the copy it ran from goes once it has quit (#8280)
+		go clearOnceGone(before, bundleOf())
 		// a magpie before this fix hid its item for good as it handed
 		// over (leaveMenuBar): once it has quit, bring the icon back
 		if before != 0 && !hiddenAtStart {

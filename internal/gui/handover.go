@@ -339,3 +339,22 @@ func awaitExit(pid int, most time.Duration) {
 		time.Sleep(200 * time.Millisecond)
 	}
 }
+
+// removeRetired is update.RemoveRetired; a test sees it called.
+var removeRetired = update.RemoveRetired
+
+// clearOnceGone removes the copy of bundle the magpie before (pid) ran
+// from, once it has exited, rather than up to 30 minutes after, at
+// KeepRetiredClear's next round: until then two versions of magpie are on
+// the disk, which macOS's local network privacy tells apart badly (#8280;
+// Apple's TN3179 and its forums say so of an app installed twice). One
+// still running past handedOffWait is left to that round.
+func clearOnceGone(pid int, bundle string) {
+	if pid == 0 || bundle == "" {
+		return
+	}
+	awaitExit(pid, handedOffWait)
+	if !handoffAlive(pid) {
+		removeRetired(bundle)
+	}
+}

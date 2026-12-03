@@ -1681,10 +1681,13 @@ first free number (`retiredPath`; `<pid>-<random>` before, a new path
 each update, #8280). That folder is on the app's own volume, and Stage
 doesn't clear it. Its name isn't an app's (#3965). A copy goes once lsof
 finds no process running a program in its `Contents/MacOS`
-(`RemoveRetired`: at start, every 30 minutes (`KeepRetiredClear`), and
-before `Install` picks its place, so an update's copy is `.magpie-old/0`
-unless an older one still runs, `TestRetiredCopyKeepsOneName`). A `magpie
-web` started from the
+(`RemoveRetired`: at start, every 30 minutes (`KeepRetiredClear`), before
+`Install` picks its place, so an update's copy is `.magpie-old/0` unless
+an older one still runs (`TestRetiredCopyKeepsOneName`), and in the new
+magpie as soon as the one before has exited (`clearOnceGone`,
+`TestRetiredCopyGoesOnceTheOneBeforeQuits`): two versions on the disk is
+what Apple's TN3179 names as a source of odd local network privacy
+behaviour). A `magpie web` started from the
 app runs on as the old version after the app updates. The admin install
 removes the unused copies in its own script, since they are root's. Each
 shell `OpenBeside` and `Relaunch` start writes a byte to fd 3 before
