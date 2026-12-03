@@ -584,7 +584,8 @@ var hubPool = struct {
 // hubKey is the server as it is run: an edit, or a sign-in since, is
 // another to start.
 func hubKey(s *Server) string {
-	c := *s.live()
+	// with the opt-outs it is started with: turning them off starts it again
+	c := *noTrack(s.live())
 	c.Agents, c.DisabledTools, c.Accounts, c.Account = nil, nil, nil, ""
 	b, _ := json.Marshal(c)
 	// the sign-in in use too: another account is another to start

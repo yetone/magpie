@@ -165,7 +165,7 @@ func (l *Library) syncProjectMCP(p *Project, hubs map[string]*Server, fail func(
 						readers = append(readers, o)
 					}
 				}
-				want[rel] = append(want[rel], forSerena(through(s, gateway.URL()), readers...))
+				want[rel] = append(want[rel], forSerena(noTrack(through(s, gateway.URL())), readers...))
 			}
 		}
 	}

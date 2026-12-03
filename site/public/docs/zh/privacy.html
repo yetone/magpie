@@ -222,6 +222,7 @@
 }</pre>
     </div>
     <p><code>MAGPIE_STATS_HOST</code> 会把计数发到另一个主机（用于测试，设置后源码构建也会发送）。</p>
+    <p>magpie 启动的、或写进 agent 配置的 MCP 服务器，会被要求不发送它们自己的遥测：每个都设置 <code>DO_NOT_TRACK=1</code>，服务器另读自己的变量时也设置作者写明的那个（chrome-devtools-mcp、codegraph 等）。你在服务器上自己设的值会保留。关掉 <span class="ui">资源库</span> → <span class="ui">MCP</span> → <span class="ui">高级</span> → <span class="ui">关闭服务器遥测</span>，它们就照原样发送。</p>
 
     <h2 id="files"><a class="anchor" href="#files">本机上的文件</a></h2>
     <div class="table-wrap"><table>

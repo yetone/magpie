@@ -59,6 +59,9 @@ func TestCodexOffKeepsAppsOwnConfig(t *testing.T) {
 	for _, imported := range []bool{false, true} {
 		t.Run(map[bool]string{false: "own", true: "imported"}[imported], func(t *testing.T) {
 			h := sandbox(t)
+			// the telemetry opt-outs on, as by default: the app's own
+			// server is left as its app writes it (appOwned)
+			ok(t)(SetMCPNoTrack(true))
 			resetRuns(t)
 			runOn = true
 			wired := true

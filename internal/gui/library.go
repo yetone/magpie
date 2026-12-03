@@ -1019,6 +1019,9 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "servers/hub-code":
 			// the router's run_code (settings.RouterNoCode)
 			err = settings.SetRouterNoCode(!in.On)
+		case "servers/no-track":
+			// the servers' telemetry turned off (settings.MCPTelemetry)
+			res, err = library.SetMCPNoTrack(in.On)
 		case "servers/hub-open":
 			// the hub added to another app through its install link,
 			// built here: the page names the app, never the link

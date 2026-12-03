@@ -21,6 +21,7 @@ import (
 	"github.com/tidwall/jsonc"
 
 	"github.com/yetone/magpie/internal/agentenv"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -73,6 +74,12 @@ func sandbox(t *testing.T) string {
 		".cursor/cli-config.json", ".copilot/settings.json", ".config/crush/crush.json", ".dsh/profiles/web/cordis.patch.yml",
 	} {
 		write(t, filepath.Join(h, f), "")
+	}
+	// each server is written as the library has it: the telemetry
+	// opt-outs, on by default, are turned on by the tests about them
+	// (mcp_notrack_test.go, TestServerEveryFormat)
+	if err := settings.SetMCPTelemetry(true); err != nil {
+		t.Fatal(err)
 	}
 	return h
 }
@@ -294,6 +301,8 @@ func TestServerEveryFormat(t *testing.T) {
 	all := ids(Targets())
 	stdio := Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "@mcp/fs", "/tmp/a b"},
 		Env: map[string]string{"TOKEN": "t\"q"}, Agents: all}
+	// with the telemetry opt-outs, as by default: every format writes them
+	ok(t)(SetMCPNoTrack(true))
 	ok(t)(SaveServer("", stdio))
 	remote := Server{Name: "web", Transport: "http", URL: "https://example.com/mcp", Headers: map[string]string{"Authorization": "Bearer x"}, Agents: all}
 	ok(t)(SaveServer("", remote))
@@ -306,7 +315,7 @@ func TestServerEveryFormat(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tg.Agent.ID, err)
 		}
-		for _, want := range []Server{stdio, remote} {
+		for _, want := range []Server{*withOptOuts(&stdio), remote} {
 			s := got[want.Name]
 			if s == nil || !s.same(&want) {
 				t.Errorf("%s: %s read back as %+v\n%s", tg.Agent.ID, want.Name, s, read(t, tg.MCP.Path))

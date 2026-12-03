@@ -387,6 +387,11 @@ type Settings struct {
 	// that calls its tools and gives back only what the script returns
 	// (gateway.hubCodeOn). This computer's own (KeepOwn).
 	RouterNoCode bool `json:"routerNoCode,omitempty"`
+	// MCPTelemetry lets the MCP servers magpie starts, or writes into an
+	// agent's config, report usage to their makers. Off by default, each
+	// is started with DO_NOT_TRACK=1 and the opt-out its maker documents
+	// (library.noTrack). This computer's own (KeepOwn).
+	MCPTelemetry bool `json:"mcpTelemetry,omitempty"`
 	// Name is what this magpie is called, said in its web page's browser
 	// tab as "<name> · magpie", to tell several deployed ones apart
 	// (starballl on X). "" is MAGPIE_NAME, else none (InstanceName). This
@@ -2196,6 +2201,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.LAN, s.AllowIPs, s.MTLS, s.HTTPS = cur.LAN, cur.AllowIPs, cur.MTLS, cur.HTTPS
 	s.DesktopGateway = cur.DesktopGateway // an address of this computer
 	s.RouterNote, s.RouterAllTools, s.RouterNoCode = cur.RouterNote, cur.RouterAllTools, cur.RouterNoCode
+	s.MCPTelemetry = cur.MCPTelemetry
 	s.Name = cur.Name // what this magpie is called
 	s.FetchPrivate = cur.FetchPrivate
 	s.SessionTerminal = cur.SessionTerminal
@@ -2812,6 +2818,18 @@ func SetRouterNoCode(off bool) error {
 		return err
 	}
 	s.RouterNoCode = off
+	return save(s, true)
+}
+
+// SetMCPTelemetry sets MCPTelemetry alone, from what the file holds now.
+// A settings file that can't be read is left as it is, with the error.
+func SetMCPTelemetry(on bool) error {
+	defer lockFile()()
+	s, err := loadChecked()
+	if err != nil {
+		return err
+	}
+	s.MCPTelemetry = on
 	return save(s, true)
 }
 

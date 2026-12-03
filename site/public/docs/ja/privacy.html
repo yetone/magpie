@@ -222,6 +222,7 @@
 }</pre>
     </div>
     <p><code>MAGPIE_STATS_HOST</code> はカウントを別のホストへ送ります（テスト用で、設定するとソースからのビルドも送ります）。</p>
+    <p>magpie が起動する MCP サーバーと、エージェントの設定に書き込む MCP サーバーには、それ自身のテレメトリーを送らないよう求めます。どれにも <code>DO_NOT_TRACK=1</code> を、別の変数を読むサーバーには作者が示すその変数も設定します（chrome-devtools-mcp、codegraph など）。サーバーに自分で設定した値はそのまま残ります。<span class="ui">ライブラリ</span> → <span class="ui">MCP</span> → <span class="ui">詳細設定</span> → <span class="ui">サーバーのテレメトリーをオフ</span> をオフにすると、元どおり送ります。</p>
 
     <h2 id="files"><a class="anchor" href="#files">コンピューター上のファイル</a></h2>
     <div class="table-wrap"><table>

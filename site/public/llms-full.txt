@@ -12510,6 +12510,8 @@ A change in Settings takes effect at the next hourly look; no restart is needed.
 
 `MAGPIE_STATS_HOST` sends the count to another host instead (it is for testing, and also makes a build from source send).
 
+The MCP servers magpie starts, or writes into an agent’s config, are asked not to send telemetry of their own: each gets `DO_NOT_TRACK=1`, and the variable its maker documents where it reads another (chrome-devtools-mcp, codegraph and others). A value you set on a server is kept. Switching off Library → MCP → Advanced → Turn off server telemetry lets them report as they would.
+
 ## Files on your computer
 
 | File | What it is |

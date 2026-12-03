@@ -222,6 +222,7 @@
 }</pre>
     </div>
     <p><code>MAGPIE_STATS_HOST</code> sends the count to another host instead (it is for testing, and also makes a build from source send).</p>
+    <p>The MCP servers magpie starts, or writes into an agent’s config, are asked not to send telemetry of their own: each gets <code>DO_NOT_TRACK=1</code>, and the variable its maker documents where it reads another (chrome-devtools-mcp, codegraph and others). A value you set on a server is kept. Switching off <span class="ui">Library</span> → <span class="ui">MCP</span> → <span class="ui">Advanced</span> → <span class="ui">Turn off server telemetry</span> lets them report as they would.</p>
 
     <h2 id="files"><a class="anchor" href="#files">Files on your computer</a></h2>
     <div class="table-wrap"><table>
