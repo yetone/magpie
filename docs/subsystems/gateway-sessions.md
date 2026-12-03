@@ -453,6 +453,14 @@ Delete forever keeps it hidden. The recording's promises hold in the trash:
 the hourly cleanup erases trashed gateway text past the days kept, "Delete
 saved conversations…" erases it too (the notes stay, so Restore can still
 list the session), and `HasGatewayConversations` counts it.
+A native session `sessions.Delete` moves to the trash hides the gateway's
+record of it the same way, by every id a request names it by (`GatewayKeys`)
+that the gateway has a record of (`DeleteSeen`), up to the delete
+(`hideGateway`; the note's `hid`): with its files gone, the
+record was listed in its place as seen only through the gateway, and its
+tab kept its count (handy on Discord). Restore takes those entries out
+(`unhideGateway`); a request after the delete lists it again. Test:
+`TestDeletedSessionIsNoGatewayRow`.
 Implementation: [`internal/sessions/gateway_delete.go`](../../internal/sessions/gateway_delete.go),
 `Restore` in [`internal/sessions/manage.go`](../../internal/sessions/manage.go), and
 [`internal/gui/sessions_manage.go`](../../internal/gui/sessions_manage.go).
@@ -462,7 +470,12 @@ rows in the agent's own database or store) and whose command is found nowhere
 registry's PATH, as `proc.FindTool` and the Agents page look) is forgettable (_SekiBetu_ on X): its rows get Delete, which
 only hides them through the same hidden list (`sessions.Forget`, trash note
 marked `forgot`; the agent's own files are not touched), and no Resume
-(`resumeFor`), for any agent with a command (Pi too). Restore unhides. With
+(`resumeFor`), for any agent with a command (Pi too). Restore unhides.
+The tab of such an agent not shown counts its rows as its list does, without
+the hidden ones (`forgottenOffCounts`), and an agent with none left has no
+tab: `agentCounts` counts files, so the tab said 2 after both were deleted,
+0 once clicked and 2 again from another tab (handy on Discord,
+`TestForgottenSessionsLeaveTheirTabsCount`). With
 the command installed nothing changes: a Pi in a Node manager's folder that
 magpie's PATH doesn't reach keeps its Resume (eachgo on Discord).
 Tests: `TestUninstalledAgentSessionsAreForgotten`, `TestCLIFoundOffPath`,

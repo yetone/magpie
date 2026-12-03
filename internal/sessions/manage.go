@@ -202,6 +202,49 @@ func agentCounts(all []file) []AgentCount {
 	return out
 }
 
+// forgottenOffCounts counts again, as their lists show them, the agents
+// magpie can't delete the sessions of that have sessions Forget took off
+// the list (the hidden list, up to their last request): agentCounts counts
+// their files, so the tab of such an agent not shown still counted them
+// while its list, once shown, left them out (handy on Discord: OpenCode's
+// tab said 2 after both were deleted, 0 once clicked, 2 again on another
+// tab). An agent left with none has no tab, as a deletable agent's last
+// delete leaves it. Only an agent with a hidden session is read.
+func forgottenOffCounts(counts []AgentCount, all []file) []AgentCount {
+	hiddenMu.Lock()
+	list := readHidden()
+	hiddenMu.Unlock()
+	some := map[string]bool{}
+	for _, h := range list {
+		some[h.Agent] = true
+	}
+	if !slices.ContainsFunc(counts, func(c AgentCount) bool { return some[c.Agent] && !Deletable(c.Agent) }) {
+		return counts
+	}
+	hidden := hiddenIn(list)
+	out := make([]AgentCount, 0, len(counts))
+	for _, c := range counts {
+		if some[c.Agent] && !Deletable(c.Agent) {
+			// as the manage page lists and counts the agent shown
+			rows := listAgentWith(c.Agent, all, true)
+			rows = slices.DeleteFunc(rows, func(m Managed) bool { return hidden(m.Agent, m.ID, m.Last) })
+			rollUpManaged(rows)
+			c.Count = CountConversations(len(rows), func(i int) *Session { return &rows[i].Session })
+			if c.Count == 0 {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Agent < out[j].Agent
+	})
+	return out
+}
+
 // ListAgent is every session of one agent, the most recently active first,
 // with no limit; one nothing was said in is listed too, to be cleared away.
 func ListAgent(agent string) []Managed {
@@ -258,7 +301,7 @@ func Manage(native map[string]bool, pick func([]AgentCount, map[string]map[strin
 	loadCache()
 	defer useDBs()()
 	all := allFiles()
-	v := ManageView{Agents: agentCounts(all), Native: nativeIDsWith(native, all, true)}
+	v := ManageView{Agents: forgottenOffCounts(agentCounts(all), all), Native: nativeIDsWith(native, all, true)}
 	v.Agent = pick(v.Agents, v.Native)
 	if v.Agent != "" {
 		v.Sessions = listAgentWith(v.Agent, all, true)
@@ -480,6 +523,9 @@ type Trashed struct {
 	// KeptCalls: the month files its calls' numbers were kept in
 	// (kept_calls.go), "<agent>/<YYYY-MM>", taken out of on Restore
 	KeptCalls []string `json:"kept_calls,omitempty"`
+	// Hid: the gateway's records of a native session that Delete hid
+	// (hideGateway), shown again on Restore
+	Hid []hiddenGateway `json:"hid,omitempty"`
 }
 
 // moved is one file or folder of a session moved to the trash: where it
@@ -500,7 +546,12 @@ const manifest = "session.json"
 // touched (ErrActive). One in a WSL distro is moved out of it over
 // \\wsl.localhost the same way, its Claude Code files from the distro's
 // ~/.claude, and Restore puts it back there.
-func Delete(agent, id string) (Trashed, error) {
+func Delete(agent, id string) (Trashed, error) { return DeleteSeen(agent, id, nil) }
+
+// DeleteSeen is Delete, hiding of the gateway's records of the session
+// (hideGateway) those seen names ("<agent>|<id>"), every one for a nil
+// seen: a record the gateway doesn't have would only grow the hidden list.
+func DeleteSeen(agent, id string, seen func(key string) bool) (Trashed, error) {
 	if !Deletable(agent) {
 		return Trashed{}, fmt.Errorf("magpie can't delete %s sessions", agent)
 	}
@@ -550,6 +601,7 @@ func Delete(agent, id string) (Trashed, error) {
 			if c := groups[k]; keeper == key && len(c) > 0 && !c[0].readOnly {
 				paths = append(paths, sessionPaths(agent, sessionID(c), c)...)
 				fs = append(fs[:len(fs):len(fs)], c...)
+				s.Copies = append(s.Copies, sessionID(c))
 			}
 		}
 	}
@@ -631,6 +683,20 @@ func Delete(agent, id string) (Trashed, error) {
 		// the note is kept as it grows, so a crash leaves it naming
 		// every file moved so far
 		writeManifest(dir, t)
+	}
+	// the gateway's record of it, by every id a request names it by,
+	// isn't listed again as a session seen only through the gateway
+	// (handy on Discord: a deleted session went from its agent's rows to
+	// "Seen through the gateway", and its tab kept its count); a request
+	// after the delete lists it again, as for a deleted gateway session
+	keys := GatewayKeys(s)
+	if seen != nil {
+		keys = slices.DeleteFunc(keys, func(k string) bool { return !seen(k) })
+	}
+	if hid, err := hideGateway(keys, now); err != nil {
+		log.Printf("sessions: deleting %s: its gateway record stays listed: %v", t.Key, err)
+	} else {
+		t.Hid = hid
 	}
 	if err := writeManifest(dir, t); err != nil {
 		return Trashed{}, err
@@ -1043,6 +1109,10 @@ func Restore(key string) (Trashed, error) {
 	// its files count its calls again
 	if err := unkeepTrash(t.Key, t.KeptCalls); err != nil {
 		log.Printf("sessions: restoring %s: its kept calls stay: %v", key, err)
+	}
+	// its gateway records are its rows' again
+	if err := unhideGateway(t.Hid); err != nil {
+		log.Printf("sessions: restoring %s: its gateway record stays hidden: %v", key, err)
 	}
 	os.RemoveAll(dir)
 	wslRelistNow(t.Items)

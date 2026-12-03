@@ -87,6 +87,11 @@ func GatewayHidden() func(agent, id string, last time.Time) bool {
 	hiddenMu.Lock()
 	list := readHidden()
 	hiddenMu.Unlock()
+	return hiddenIn(list)
+}
+
+// hiddenIn is GatewayHidden over list, a read of the hidden list.
+func hiddenIn(list []hiddenGateway) func(agent, id string, last time.Time) bool {
 	m := map[string]time.Time{}
 	for _, h := range list {
 		m[h.Agent+"|"+h.ID] = h.Last
@@ -173,6 +178,65 @@ func DeleteGateway(agent, id string, title string, last time.Time) (Trashed, err
 		return Trashed{}, err
 	}
 	return t, nil
+}
+
+// hideGateway hides the gateway sessions keys name ("<agent>|<id>", as
+// GatewayKeys gives them) up to at, for a native session Delete moved to
+// the trash: with its files gone, the gateway's record of the same session
+// was listed as one seen only through the gateway. It gives what it wrote,
+// for Restore to take out (unhideGateway).
+func hideGateway(keys []string, at time.Time) ([]hiddenGateway, error) {
+	var add []hiddenGateway
+	seen := map[string]bool{}
+	for _, k := range keys {
+		agent, id, ok := strings.Cut(k, "|")
+		if !ok || agent == "" || id == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		add = append(add, hiddenGateway{Agent: agent, ID: id, Last: at})
+	}
+	if len(add) == 0 {
+		return nil, nil
+	}
+	hiddenMu.Lock()
+	defer hiddenMu.Unlock()
+	list := readHidden()
+	kept := list[:0]
+	for _, h := range list {
+		if !seen[h.Agent+"|"+h.ID] {
+			kept = append(kept, h)
+		}
+	}
+	if err := writeHidden(append(kept, add...)); err != nil {
+		return nil, err
+	}
+	return add, nil
+}
+
+// unhideGateway takes the entries hideGateway wrote out of the hidden list,
+// those not written over since.
+func unhideGateway(hid []hiddenGateway) error {
+	if len(hid) == 0 {
+		return nil
+	}
+	mine := map[string]time.Time{}
+	for _, h := range hid {
+		mine[h.Agent+"|"+h.ID] = h.Last
+	}
+	hiddenMu.Lock()
+	defer hiddenMu.Unlock()
+	list := readHidden()
+	kept := list[:0]
+	for _, h := range list {
+		if at, ok := mine[h.Agent+"|"+h.ID]; !ok || !at.Equal(h.Last) {
+			kept = append(kept, h)
+		}
+	}
+	if len(kept) == len(list) {
+		return nil
+	}
+	return writeHidden(kept)
 }
 
 // restoreGateway moves a deleted gateway session's text back, what of it

@@ -334,7 +334,11 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		// the gateway sessions as listed: those with no native session
 		native := sessions.NativeIDs(map[string]bool{in.Agent: true})[in.Agent]
 		listed := map[string]usage.GatewaySession{}
+		// every gateway session by its key, whose record a native
+		// session's delete hides (sessions.DeleteSeen)
+		seen := map[string]bool{}
 		for _, g := range listedGateway(usage.GatewaySessions(time.Time{}, nil)) {
+			seen[g.Agent+"|"+g.ID] = true
 			if g.Agent == in.Agent && !native[g.ID] {
 				listed[g.ID] = g
 			}
@@ -359,7 +363,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			} else if !sessions.Deletable(in.Agent) {
 				err = errors.New("magpie can't delete this agent's sessions")
 			} else {
-				_, err = sessions.Delete(in.Agent, id)
+				_, err = sessions.DeleteSeen(in.Agent, id, func(key string) bool { return seen[key] })
 			}
 			if err != nil {
 				out.Refused = append(out.Refused, refused{ID: id, Error: err.Error(), Active: errors.Is(err, sessions.ErrActive)})
