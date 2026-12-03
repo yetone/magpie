@@ -689,6 +689,27 @@ gateway's own record of LiveAgent's calls carries no session, and no
 resume command or delete. Tests: `TestLiveAgentSessions` (the issue's
 literal `session_meta`), `TestLiveAgentTranscript`, `TestLiveAgentRoot`.
 
+Devin CLI's sessions (cryingLiu on X: its calls were counted, but a search
+found nothing it said; [`devin.go`](../../internal/sessions/devin.go)) are
+the sessions its calls are read from (`devinCallFiles`,
+[`calls_devin.go`](../../internal/sessions/calls_devin.go)): a row of
+`<data>/devin/cli/sessions.db` as `sessions.db#<id>`, or a folder store's
+`sessions/<id>/log.jsonl` with `meta.json` beside it, a session in both
+listed once from the one written last. Either is parsed whole. The title
+column (or `meta.json`'s) is its name, the first message with
+`is_user_input` its prompt title, `working_directory` its folder. Devin
+writes a prompt again each time it builds its context
+(`compact/prior_node_ids`) and each reply twice, so a message is read once by
+its `message_id`, and a request's tokens once by its `request_id`, as
+Usage counts them. The transcript has what the user typed (a user message
+Devin wrote itself is context), and the agent's words and tool calls. The
+sessions testdata/devin holds (Devin CLI 3000.11.234) have no other kind
+of message, so what a tool answered and a compaction's summary are not
+read. `linesFile` is false for Devin, since a database row is no file to
+prefilter; the said index reads a changed session whole. No resume command
+or delete. Tests: `TestDevinSessions`, `TestDevinTranscript`,
+`TestDevinSearch`.
+
 CatPaw's sessions (KenyonCode on X,
 [`catpaw.go`](../../internal/sessions/catpaw.go)) are the conversations
 Meituan's CatPaw IDE keeps in `~/.sankuai/CatPawAI/sqliteDB/globalCache.sqlite`

@@ -194,7 +194,7 @@ func readDevinCalls(f file) (*callFile, bool) {
 		}
 	} else {
 		var ok bool
-		if msgs, ok = devinLogMessages(f.path); !ok {
+		if msgs, ok = devinLogMessages(f.path, devinRequest); !ok {
 			return st, false
 		}
 		var meta struct {
@@ -227,8 +227,9 @@ func readDevinCalls(f file) (*callFile, bool) {
 
 var devinRequest = []byte(`"request_id"`)
 
-// devinLogMessages are the messages of a folder store's log.jsonl nodes.
-func devinLogMessages(path string) ([][]byte, bool) {
+// devinLogMessages are the messages of a folder store's log.jsonl nodes:
+// of the lines that hold need, or every line for none.
+func devinLogMessages(path string, need []byte) ([][]byte, bool) {
 	r, err := os.Open(path)
 	if err != nil {
 		return nil, false
@@ -242,7 +243,7 @@ func devinLogMessages(path string) ([][]byte, bool) {
 			break
 		}
 		b = bytes.TrimSpace(b)
-		if len(b) > 0 && len(b) <= maxLine && bytes.Contains(b, devinRequest) {
+		if len(b) > 0 && len(b) <= maxLine && (need == nil || bytes.Contains(b, need)) {
 			var line struct {
 				Kind string `json:"kind"`
 				Node struct {

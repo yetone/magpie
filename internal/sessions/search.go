@@ -267,10 +267,10 @@ func SearchSession(ctx context.Context, s Session, needle string) (Hit, bool, er
 // OpenCode session's is its info (the messages are elsewhere) or a database,
 // and a Cursor chat's a database too, whose newest pages are in its -wal.
 // An Antigravity app conversation's is its database, the transcript beside
-// it.
+// it, and a Devin session's may be its database's rows (db#id).
 func linesFile(s Session) bool {
 	switch s.Agent {
-	case "opencode", "zcode", "antigravity":
+	case "opencode", "zcode", "antigravity", "devin":
 		return false
 	case "cursor":
 		return strings.HasSuffix(s.Path, ".jsonl")
