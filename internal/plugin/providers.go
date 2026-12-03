@@ -414,6 +414,12 @@ var (
 	// provScope is what the next listing asks, gathered from the
 	// invalidations since the last one (listScope)
 	provScope listScope
+	// provKeptAt is when provCache was kept: plugin-providers.json's
+	// time once this magpie wrote it, else when the list was kept. A
+	// file another magpie wrote later is its newer listing
+	// (listedElsewhere); one from before is no news, its own write
+	// having failed (a rename Windows refused) or not.
+	provKeptAt time.Time
 )
 
 // listScope is what a listing asks of the plugins. Its zero value asks
@@ -652,6 +658,7 @@ func keepProviders(ps []Provider, epoch *uint64) (kept, before []Provider) {
 	ps = keepUnloaded(ps, provCache)
 	was := provCache
 	provCache, provGood, provTried = ps, true, true
+	provKeptAt = time.Now()
 	if epoch != nil {
 		provScope.listed()
 	}
@@ -665,7 +672,13 @@ func keepProviders(ps []Provider, epoch *uint64) (kept, before []Provider) {
 				_ = json.Unmarshal(kept, &was)
 			}
 		}
-		_ = writeWhole(providersPath(), b)
+		if writeWhole(providersPath(), b) == nil {
+			if st, err := os.Stat(providersPath()); err == nil {
+				provMu.Lock()
+				provKeptAt = st.ModTime()
+				provMu.Unlock()
+			}
+		}
 	}
 	if err != nil || !sameList(was, b) {
 		listed()
@@ -997,11 +1010,63 @@ func keepUnloaded(ps, last []Provider) []Provider {
 	return ps
 }
 
+// keepListedMeanwhile is what checkList keeps for Cached while the host,
+// started again with the plugins as they are now, lists them: the list
+// kept here, with what another magpie listed since it (listedElsewhere)
+// over it. checkList forgot the list kept here and left Cached the file
+// alone, so whenever the file was missing, unreadable or older than the
+// list (a write Windows refused), a plugin's models left /v1/models, the
+// agents' lists and the pickers until the listing was in, though a
+// request to one was still answered (#7863: two of a plugin's models
+// gone for minutes on Windows as plugins updated in the background). A
+// plugin removed or switched off leaves at once all the same: Cached
+// gives nothing of a plugin plugins.json doesn't have on, and the next
+// listing keeps nothing of one not installed (keepUnloaded).
+func keepListedMeanwhile() {
+	// no listing is kept meanwhile, as it would be lost under this one
+	provWriteMu.Lock()
+	defer provWriteMu.Unlock()
+	provMu.Lock()
+	last, at := provCache, provKeptAt
+	provMu.Unlock()
+	if last == nil {
+		return // nothing kept here: Cached reads the file
+	}
+	saved, mod, ok := listedElsewhere(at)
+	if !ok {
+		return
+	}
+	// a list the other magpie's plugin fell back to is the one told
+	// here, and a plugin it had none of keeps what it listed here
+	ps := keepUnloaded(keepListed(saved, last), last)
+	provMu.Lock()
+	provCache, provKeptAt = ps, mod
+	provMu.Unlock()
+}
+
+// listedElsewhere is plugin-providers.json, and when it was written, when
+// another magpie wrote it after at: false when it was written before (this
+// magpie's own list, or an older one its write didn't replace), is missing
+// or can't be read. What it gives is its own to change.
+func listedElsewhere(at time.Time) ([]Provider, time.Time, bool) {
+	st, err := os.Stat(providersPath())
+	if err != nil || !st.ModTime().After(at) {
+		return nil, time.Time{}, false
+	}
+	b, err := steady.ReadFile(providersPath())
+	var ps []Provider
+	if err != nil || json.Unmarshal(b, &ps) != nil || ps == nil {
+		return nil, time.Time{}, false
+	}
+	return ps, st.ModTime(), true
+}
+
 // UseCached is for tests: Cached answers with ps, as though the plugins
 // had just been asked, without Bun; nil forgets them.
 func UseCached(ps []Provider) {
 	provMu.Lock()
 	provCache, provGood, provTried = ps, ps != nil, ps != nil
+	provKeptAt = time.Now()
 	// a refresh in flight began under what this replaces: what it read
 	// must not go over it
 	provEpoch++

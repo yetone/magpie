@@ -425,8 +425,9 @@ var hostStale atomic.Bool
 
 // checkList notices plugins.json changed by another magpie, or a plugin
 // added by its path edited (pathstamp.go): the host is started again with
-// the plugins as they are, and the providers the other magpie last saw
-// asked for are the ones known meanwhile. It says whether they changed.
+// the plugins as they are, and the providers known meanwhile are the ones
+// listed last, here or by the other magpie (keepListedMeanwhile). It says
+// whether they changed.
 func checkList() bool {
 	st := seenStamp()
 	listSeen.Lock()
@@ -453,9 +454,7 @@ func checkList() bool {
 	if installedPart(st) == installedPart(prev) && was != "" && hp == was {
 		return false
 	}
-	provMu.Lock()
-	provCache = nil
-	provMu.Unlock()
+	keepListedMeanwhile()
 	hostStale.Store(true)
 	changed()
 	return true
