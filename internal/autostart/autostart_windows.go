@@ -2,13 +2,20 @@ package autostart
 
 import (
 	"errors"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/yetone/magpie/internal/update"
 )
 
-const (
+const name = "magpie"
+
+// Where the Run value and Task Manager's switch for it are kept, under
+// HKCU. Vars so the tests keep to keys of their own.
+var (
 	runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
-	name   = "magpie"
 	// where Task Manager's Startup apps keeps an entry switched off: an odd
 	// first byte is off
 	approvedKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
@@ -115,8 +122,71 @@ func disable() error {
 	return nil
 }
 
-// refresh: nothing an older magpie wrote here needs writing again
-func refresh() error { return nil }
+// installedApp is the app update.Settle installed, "" when there is none;
+// a var for the tests.
+var installedApp = update.InstalledApp
+
+// appFor is the app a copy with no GUI at exe names at login: magpie.exe
+// beside it (the app's folder, where a magpie-cli.exe is usually put), else
+// the copy the app installed (%LOCALAPPDATA%\Programs\magpie, or the folder
+// the user chose). Only a program whose headers say it is the app counts,
+// so a renamed magpie-cli.exe is never taken for it.
+func appFor(exe string) string {
+	for _, p := range []string{filepath.Join(filepath.Dir(exe), "magpie.exe"), installedApp()} {
+		if p == "" || samePath(p, exe) {
+			continue
+		}
+		if gui, _ := showsTray(p); gui {
+			return p
+		}
+	}
+	return ""
+}
+
+func samePath(a, b string) bool {
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+// refresh: the app opening repairs a Run value that opens a magpie with no
+// GUI. `magpie autostart on` run from magpie-cli.exe wrote that one before
+// it named the app (#5308): it starts `magpie-cli.exe tray`, which exits at
+// once, so magpie never opened at sign-in. It opens this app instead, with
+// its arguments; the value's name stays, so Task Manager's switch for it
+// does too, and none is written where there was none. A value opening
+// anything else (this app, another copy of the app, a program that isn't
+// there or can't be read) is the user's choice and is left.
+func refresh() error {
+	if !guiBuild {
+		return nil
+	}
+	k, err := openRunKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+	if err != nil {
+		if errors.Is(err, registry.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	v, err := readRunValue(k)
+	k.Close()
+	if err != nil {
+		if errors.Is(err, registry.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	from, _ := runExe(v)
+	if from == "" || !filepath.IsAbs(from) {
+		return nil
+	}
+	if gui, known := showsTray(from); gui || !known {
+		return nil
+	}
+	exe, err := self()
+	if err != nil || samePath(exe, from) {
+		return err
+	}
+	return repoint(from, exe)
+}
 
 // heldBack: nothing here is switched off apart from the record itself
 func heldBack() bool { return false }

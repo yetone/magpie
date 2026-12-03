@@ -44,3 +44,6 @@ func refresh() error { return nil }
 
 // heldBack: nothing here is switched off apart from the record itself
 func heldBack() bool { return false }
+
+// appFor: Android's record starts `serve`, which needs no GUI (program)
+func appFor(exe string) string { return exe }

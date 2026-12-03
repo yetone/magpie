@@ -691,3 +691,46 @@ func TestSettlePutsBackAnExeLeftAside(t *testing.T) {
 		t.Fatalf("asked where to install: %v", f.asked)
 	}
 }
+
+// InstalledApp is where the app is: the folder the user chose, else the
+// default; none when neither has it, and a copy only kept aside by an
+// update is left where it is, not put back.
+func TestInstalledApp(t *testing.T) {
+	f := newInstallFixture(t)
+	if got := InstalledApp(); got != "" {
+		t.Fatalf("nothing installed: %q", got)
+	}
+	writeAt := func(p string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("MZ app"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAt(f.to + ".old-1")
+	if got := InstalledApp(); got != "" {
+		t.Fatalf("a copy kept aside reads as installed: %q", got)
+	}
+	if _, err := os.Stat(f.to); !os.IsNotExist(err) {
+		t.Fatal("InstalledApp put back a copy kept aside")
+	}
+	writeAt(f.to)
+	if got := InstalledApp(); got != f.to {
+		t.Fatalf("installed at the default: %q; want %q", got, f.to)
+	}
+	f.record = filepath.Join(t.TempDir(), "Apps", "magpie")
+	if got := InstalledApp(); got != f.to {
+		t.Fatalf("a chosen folder with no app in it: %q; want the default %q", got, f.to)
+	}
+	chosen := filepath.Join(f.record, exeName)
+	writeAt(chosen)
+	if got := InstalledApp(); got != chosen {
+		t.Fatalf("installed in the chosen folder: %q; want %q", got, chosen)
+	}
+	installTarget = func() string { return "" }
+	if got := InstalledApp(); got != "" {
+		t.Fatalf("off Windows: %q", got)
+	}
+}

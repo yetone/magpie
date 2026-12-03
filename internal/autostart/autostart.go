@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/yetone/magpie/internal/appdir"
@@ -52,16 +53,41 @@ func Enabled() State {
 
 // Set has magpie open at login, or not, as this copy of it; on Linux,
 // where a package's own autostart entry starts magpie, as that package's.
+// A copy with no GUI (magpie-cli) names the app it goes with, since the
+// record opens the tray, which it has none of; with no app to name, it
+// says so and writes nothing.
 func Set(on bool) error {
 	if !on {
 		return disable()
 	}
-	exe, err := self()
+	exe, err := atLogin()
 	if err != nil {
 		return err
 	}
 	return enable(exe)
 }
+
+// ErrNoApp: `magpie autostart on` from a copy with no GUI, with no magpie
+// app found to open at login in its place.
+var ErrNoApp = errors.New("this magpie has no GUI, so it can't open in the tray at login, and no magpie app was found to open instead: install the magpie app, then turn on Open at login in its Settings")
+
+// atLogin is what opens at login: this program when it has a GUI. A build
+// without one (magpie-cli, #5308) exits at once when started with Arg,
+// so the record names the app it goes with (appFor), or none is written.
+// Android's record starts `serve`, which needs no GUI.
+func atLogin() (string, error) {
+	exe, err := self()
+	if err != nil || guiBuild || runtime.GOOS == "android" {
+		return exe, err
+	}
+	if app := appFor(exe); app != "" {
+		return app, nil
+	}
+	return "", ErrNoApp
+}
+
+// executable is this program's path; a var for the tests.
+var executable = os.Executable
 
 // Refresh brings the system's record up to date when magpie opens at
 // login, for a record an older version wrote; it never turns it on.
@@ -78,7 +104,7 @@ func self() (string, error) {
 	if p := appdir.Launcher(); p != "" {
 		return p, nil
 	}
-	exe, err := os.Executable()
+	exe, err := executable()
 	if err != nil {
 		return "", err
 	}
@@ -103,22 +129,27 @@ func Repoint(from, to string) error { return repoint(from, to) }
 // repointed is the Windows Run value v opening to in place of from, with
 // its arguments kept; ok is false when v doesn't open from.
 func repointed(v, from, to string) (string, bool) {
-	v = strings.TrimSpace(v)
-	var exe, rest string
-	if strings.HasPrefix(v, `"`) {
-		i := strings.Index(v[1:], `"`)
-		if i < 0 {
-			return "", false
-		}
-		exe, rest = v[1:1+i], v[2+i:]
-	} else {
-		exe, rest, _ = strings.Cut(v, " ")
-		if rest != "" {
-			rest = " " + rest
-		}
-	}
+	exe, rest := runExe(v)
 	if exe == "" || !strings.EqualFold(filepath.Clean(exe), filepath.Clean(from)) {
 		return "", false
 	}
 	return `"` + to + `"` + rest, true
+}
+
+// runExe splits a Windows Run value into the program it opens and the rest,
+// which keeps its leading space; exe is "" when v names none.
+func runExe(v string) (exe, rest string) {
+	v = strings.TrimSpace(v)
+	if strings.HasPrefix(v, `"`) {
+		i := strings.Index(v[1:], `"`)
+		if i < 0 {
+			return "", ""
+		}
+		return v[1 : 1+i], v[2+i:]
+	}
+	exe, rest, _ = strings.Cut(v, " ")
+	if rest != "" {
+		rest = " " + rest
+	}
+	return exe, rest
 }

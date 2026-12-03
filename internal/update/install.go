@@ -228,6 +228,25 @@ func installed() (to string, ok bool) {
 	return def, false
 }
 
+// InstalledApp is the Windows app Settle installed, where it is: in the
+// folder the user chose, else the default; "" when neither has it, and off
+// Windows. Unlike installed, it only looks: nothing kept aside is put back.
+func InstalledApp() string {
+	def := installTarget()
+	if def == "" {
+		return ""
+	}
+	if d := recordedDir(); d != "" && filepath.IsAbs(d) {
+		if p := filepath.Join(d, exeName); exists(p) {
+			return p
+		}
+	}
+	if exists(def) {
+		return def
+	}
+	return ""
+}
+
 // restoreAside puts back the copy an update kept aside of exe when exe is
 // gone, and says whether it did: what an update ended between moving the
 // running exe aside and moving the new version in left (moveAside, which

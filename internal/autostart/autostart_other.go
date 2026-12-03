@@ -238,7 +238,21 @@ func removeRecord() error {
 	return nil
 }
 
-// refresh: nothing an older magpie wrote here needs writing again
+// appFor: a copy with no GUI names no other program here. install.sh puts
+// the app and the terminal build at one path ($bin/magpie), and which build
+// a program elsewhere is can't be told from its name, so none is guessed:
+// unless a package's own entry starts magpie (enable then writes no path),
+// `magpie autostart on` from it says it can't.
+func appFor(exe string) string {
+	if sys, err := system(); err == nil && starts(sys) {
+		return exe
+	}
+	return ""
+}
+
+// refresh: nothing an older magpie wrote here needs writing again. An entry
+// a terminal build wrote at install.sh's path opens the app once the app
+// is installed there, at the same path.
 func refresh() error { return nil }
 
 // heldBack: nothing here is switched off apart from the record itself

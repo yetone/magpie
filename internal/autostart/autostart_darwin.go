@@ -115,9 +115,32 @@ func associated(exe string) string {
 // launchd refuses the job
 var program = lazyre.New(`<key>ProgramArguments</key>\s*<array><string>([^<]+)</string>`)
 
+// appDirs are the folders the Mac app is kept in, as install.sh looks.
+// A var for the tests.
+var appDirs = func() []string {
+	home, _ := os.UserHomeDir()
+	return []string{"/Applications", filepath.Join(home, "Applications")}
+}
+
+// appFor is the app a copy with no GUI (magpie-cli-darwin) names at login:
+// magpie.app's program in /Applications, else in ~/Applications, where
+// install.sh puts it when /Applications can't be written.
+func appFor(string) string {
+	for _, d := range appDirs() {
+		p := filepath.Join(d, "magpie.app", "Contents", "MacOS", "magpie")
+		if gui, _ := showsTray(p); gui {
+			return p
+		}
+	}
+	return ""
+}
+
 // refresh writes a launch agent an older magpie wrote over as this one
 // would, for the program it names: the path stays the one the user turned
-// it on for, whichever copy of magpie is running now.
+// it on for, whichever copy of magpie is running now. A program with no
+// GUI is the exception: `magpie autostart on` from magpie-cli-darwin wrote
+// that one before it named the app (#5308), and it exits at once at login,
+// so the app opening names itself in its place.
 func refresh() error {
 	p := record()
 	b, err := os.ReadFile(p)
@@ -129,6 +152,11 @@ func refresh() error {
 		return nil // not one magpie wrote
 	}
 	exe := html.UnescapeString(string(m[1]))
+	if gui, known := showsTray(exe); known && !gui && guiBuild {
+		if own, err := self(); err == nil {
+			exe = own
+		}
+	}
 	if associated(exe) == "" && bytes.Contains(b, []byte("<key>AssociatedBundleIdentifiers</key>")) {
 		return nil // the app's Info.plist didn't read this time: not a reason to drop its name
 	}
