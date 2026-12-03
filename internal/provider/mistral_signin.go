@@ -163,9 +163,11 @@ func StartMistralSignIn(ctx context.Context) (id, page string, err error) {
 	mistralFlows.Lock()
 	mistralFlows.m[id] = f
 	mistralFlows.Unlock()
+	exchangeURL := mistralConsoleAPI + "/vibe/sign-in/" + url.PathEscape(r.ProcessID) + "/exchange"
+	pollEvery := mistralSignInPoll
 	go func() {
 		defer cancel()
-		key, err := mistralWait(wait, r.ProcessID, r.PollURL, verifier)
+		key, err := mistralWait(wait, r.PollURL, exchangeURL, verifier, pollEvery)
 		mistralFlows.Lock()
 		defer mistralFlows.Unlock()
 		if mistralFlows.m[id] != f {
@@ -209,8 +211,8 @@ func CancelMistralSignIn(id string) {
 // mistralWait polls the sign-in until the user has signed in, then trades
 // it for the key, as Vibe's _wait_for_completion and exchange do: three
 // polls in a row that fail end it.
-func mistralWait(ctx context.Context, process, poll, verifier string) (string, error) {
-	t := time.NewTimer(mistralSignInPoll)
+func mistralWait(ctx context.Context, poll, exchangeURL, verifier string, pollEvery time.Duration) (string, error) {
+	t := time.NewTimer(pollEvery)
 	defer t.Stop()
 	failed := 0
 	for {
@@ -222,7 +224,7 @@ func mistralWait(ctx context.Context, process, poll, verifier string) (string, e
 			return "", ctx.Err()
 		case <-t.C:
 		}
-		t.Reset(mistralSignInPoll)
+		t.Reset(pollEvery)
 		code, raw, err := mistralAsk(ctx, http.MethodGet, poll, nil)
 		if code == http.StatusGone {
 			return "", errors.New("the sign-in page ran out before you signed in: sign in again")
@@ -252,7 +254,7 @@ func mistralWait(ctx context.Context, process, poll, verifier string) (string, e
 			if r.ExchangeToken == "" {
 				return "", errors.New("you signed in, but Mistral gave nothing to finish it with: sign in again")
 			}
-			return mistralExchange(ctx, process, r.ExchangeToken, verifier)
+			return mistralExchange(ctx, exchangeURL, r.ExchangeToken, verifier)
 		case "expired":
 			return "", errors.New("the sign-in page ran out before you signed in: sign in again")
 		case "denied":
@@ -269,8 +271,8 @@ func mistralWait(ctx context.Context, process, poll, verifier string) (string, e
 }
 
 // mistralExchange trades a finished sign-in for its key.
-func mistralExchange(ctx context.Context, process, token, verifier string) (string, error) {
-	code, raw, err := mistralAsk(ctx, http.MethodPost, mistralConsoleAPI+"/vibe/sign-in/"+url.PathEscape(process)+"/exchange",
+func mistralExchange(ctx context.Context, exchangeURL, token, verifier string) (string, error) {
+	code, raw, err := mistralAsk(ctx, http.MethodPost, exchangeURL,
 		map[string]string{"exchange_token": token, "code_verifier": verifier})
 	if err != nil {
 		return "", fmt.Errorf("couldn't reach Mistral to finish the sign-in: %w", err)
