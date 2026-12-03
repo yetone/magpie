@@ -11,7 +11,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/agent"
@@ -142,7 +141,7 @@ func readEnv(id, path string) (map[string]string, error) {
 		return nil, err
 	}
 	var doc map[string]any
-	if err := toml.Unmarshal(edit.TrimBOM(raw), &doc); err != nil {
+	if err := edit.UnmarshalTOML(raw, &doc); err != nil {
 		return nil, fmt.Errorf("%s isn't TOML magpie can read: it is left as it is", path)
 	}
 	pol, ok := doc[codexEnvTable]
@@ -177,7 +176,7 @@ func codexHasSet(path string) bool {
 	var doc struct {
 		Policy map[string]any `toml:"shell_environment_policy"`
 	}
-	if toml.Unmarshal(edit.TrimBOM(raw), &doc) != nil {
+	if edit.UnmarshalTOML(raw, &doc) != nil {
 		return false
 	}
 	_, ok := doc.Policy["set"]

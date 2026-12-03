@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexcat"
@@ -55,7 +53,7 @@ func syncCodexCatalogIn(dir string) error {
 			Token   string `toml:"experimental_bearer_token"`
 		} `toml:"model_providers"`
 	}
-	if toml.Unmarshal(edit.TOMLWithout(edit.TrimBOM(data), "projects"), &cfg) != nil || cfg.Profile != "" {
+	if edit.UnmarshalTOML(edit.TOMLWithout(data, "projects"), &cfg) != nil || cfg.Profile != "" {
 		return nil
 	}
 	name := "magpie-desktop-models.json"

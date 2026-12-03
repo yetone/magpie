@@ -585,7 +585,7 @@ func readReasonix(path string) (reasonixConfig, error) {
 	var cfg reasonixConfig
 	b, err := edit.Read(path)
 	if err == nil && b != nil {
-		err = toml.Unmarshal(b, &cfg)
+		err = edit.UnmarshalTOML(b, &cfg)
 	}
 	if err != nil {
 		return cfg, fmt.Errorf("Reasonix config.toml: %w", err)

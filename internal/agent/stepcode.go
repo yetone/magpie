@@ -71,7 +71,7 @@ func readStepcodeTOML(path string) (stepcodeTOML, error) {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return out, nil
 	}
-	if err := toml.Unmarshal(b, &out); err != nil {
+	if err := edit.UnmarshalTOML(b, &out); err != nil {
 		return out, fmt.Errorf("%s: %w", path, err)
 	}
 	return out, nil

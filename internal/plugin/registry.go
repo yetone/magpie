@@ -12,8 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	toml "github.com/pelletier/go-toml/v2"
-
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/proc"
@@ -284,7 +283,7 @@ func bunfigRegistry(path string) string {
 			Registry any `toml:"registry"`
 		} `toml:"install"`
 	}
-	if toml.Unmarshal(b, &c) != nil {
+	if edit.UnmarshalTOML(b, &c) != nil {
 		return ""
 	}
 	switch r := c.Install.Registry.(type) {

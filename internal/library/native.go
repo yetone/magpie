@@ -14,8 +14,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/edit"
 )
 
 // What the agents' own plugins and packages declare (jinpwng, #7244). A
@@ -217,7 +218,7 @@ func codexNative() []NativePlugin {
 	var conf codexConf
 	if raw, err := os.ReadFile(filepath.Join(home, "config.toml")); err == nil {
 		// one that doesn't parse says nothing of enabled or sources
-		if toml.Unmarshal(raw, &conf) != nil {
+		if edit.UnmarshalTOML(raw, &conf) != nil {
 			conf = codexConf{}
 		}
 	}
@@ -311,7 +312,7 @@ func codexProjects(trust map[string]struct {
 				continue
 			}
 			var c codexConf
-			if toml.Unmarshal(raw, &c) != nil {
+			if edit.UnmarshalTOML(raw, &c) != nil {
 				continue // one that doesn't parse says nothing
 			}
 			for id, v := range c.Plugins {

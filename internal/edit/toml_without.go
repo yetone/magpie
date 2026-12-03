@@ -17,8 +17,19 @@ import (
 // is given back when there is no such table or it doesn't parse, so a
 // broken file stays broken for the decode that follows.
 func TOMLWithout(raw []byte, name string) []byte {
-	rest, _, _ := tomlUnder(raw, name, false)
+	rest, _, _ := tomlUnder(TrimBOM(raw), name, false)
 	return rest
+}
+
+// UnmarshalTOML is toml.Unmarshal of an agent's or a tool's TOML file as
+// that tool reads it: through a UTF-8 byte order mark at its start, which
+// a Windows editor ("UTF-8 with BOM") or PowerShell 5.1's Set-Content
+// puts there and the agents' own parsers skip. toml.Unmarshal takes the
+// mark for the first key's text ("invalid character at start of key: ï",
+// #8795), so every TOML read outside this package goes through here
+// (TestTOMLReadsGoThroughUnmarshalTOML).
+func UnmarshalTOML(data []byte, v any) error {
+	return toml.Unmarshal(TrimBOM(data), v)
 }
 
 // tomlUnder is raw without name's tables (rest) and, when group is set,

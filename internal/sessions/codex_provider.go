@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
-	toml "github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/appdir"
@@ -115,7 +114,7 @@ type codexConfig struct {
 func readCodexConfig(home string) codexConfig {
 	c, _ := filememo.Read("sessions codex config", filepath.Join(home, "config.toml"), func(b []byte) (codexConfig, error) {
 		var c codexConfig
-		toml.Unmarshal(edit.TOMLWithout(b, "projects"), &c)
+		edit.UnmarshalTOML(edit.TOMLWithout(b, "projects"), &c)
 		return c, nil
 	})
 	return c

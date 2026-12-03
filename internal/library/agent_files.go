@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/agent"
@@ -211,7 +210,7 @@ func parseAgentFile(isTOML bool, raw []byte) (map[string]any, error) {
 		return doc, nil
 	}
 	if isTOML {
-		if err := toml.Unmarshal(raw, &doc); err != nil {
+		if err := edit.UnmarshalTOML(raw, &doc); err != nil {
 			return nil, err
 		}
 		return doc, nil

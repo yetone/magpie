@@ -53,8 +53,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 )
@@ -86,7 +84,7 @@ func sciencePlaces(h, dir string, linux func(string) string) (skills, mcp string
 	case err != nil:
 		return "", "", fmt.Errorf("Claude Science's config.toml can't be read: %w", err)
 	default:
-		if err := toml.Unmarshal(raw, &c); err != nil {
+		if err := edit.UnmarshalTOML(raw, &c); err != nil {
 			return "", "", fmt.Errorf("Claude Science's config.toml can't be read: %w", err)
 		}
 	}

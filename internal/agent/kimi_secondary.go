@@ -30,8 +30,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -114,7 +112,7 @@ func kimiDoc(path string) (sec kimiSec, models map[string]kimiModelInfo, ok bool
 	if err != nil {
 		return kimiSec{}, nil, false
 	}
-	if err := toml.Unmarshal(edit.TrimBOM(b), &doc); err != nil {
+	if err := edit.UnmarshalTOML(b, &doc); err != nil {
 		return kimiSec{}, nil, false
 	}
 	if s := doc.Secondary; s != nil {

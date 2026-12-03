@@ -21,8 +21,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -512,7 +510,7 @@ func kimiThinkingOptions(path, model string) []Option {
 		} `toml:"models"`
 	}
 	b, err := edit.Read(path)
-	if err != nil || toml.Unmarshal(edit.TrimBOM(b), &doc) != nil {
+	if err != nil || edit.UnmarshalTOML(b, &doc) != nil {
 		return static(kimiCommonLevels...)
 	}
 	m, ok := doc.Models[model]

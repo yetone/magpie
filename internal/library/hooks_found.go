@@ -11,8 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
+
+	"github.com/yetone/magpie/internal/edit"
 )
 
 // Hooks the agents run that magpie didn't give them (@InkCoalW on X: read
@@ -175,7 +176,7 @@ func foundHook(l *Library, id string, sp *hookSpec, ev string, e json.RawMessage
 	if sp.toml {
 		blk, _ := grokBlockText(e)
 		var doc map[string]any
-		if toml.Unmarshal([]byte(blk), &doc) == nil {
+		if edit.UnmarshalTOML([]byte(blk), &doc) == nil {
 			hs, _ := doc["hooks"].(map[string]any)
 			list, _ := hs[ev].([]any)
 			if len(list) == 1 {

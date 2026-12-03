@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
@@ -978,7 +977,7 @@ func codexSandboxIn(raw []byte) string {
 		} `toml:"windows"`
 		Features map[string]any `toml:"features"`
 	}
-	if toml.Unmarshal(edit.TOMLWithout(raw, "projects"), &c) != nil || c.SandboxMode == "danger-full-access" {
+	if edit.UnmarshalTOML(edit.TOMLWithout(raw, "projects"), &c) != nil || c.SandboxMode == "danger-full-access" {
 		return ""
 	}
 	switch {

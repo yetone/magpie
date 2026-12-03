@@ -9,9 +9,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
 )
 
@@ -147,7 +146,7 @@ func kimiWorkModels(root string) map[string]kimiWorkModel {
 				Model    string `toml:"model"`
 			} `toml:"models"`
 		}
-		if err := toml.Unmarshal(b, &c); err != nil {
+		if err := edit.UnmarshalTOML(b, &c); err != nil {
 			return nil, err
 		}
 		out := map[string]kimiWorkModel{}

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	toml "github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
 )
 
@@ -172,7 +172,7 @@ func grokGatewayModels() map[string]bool {
 		var c struct {
 			Model map[string]any `toml:"model"`
 		}
-		if err := toml.Unmarshal(b, &c); err != nil {
+		if err := edit.UnmarshalTOML(b, &c); err != nil {
 			return nil, err
 		}
 		out := map[string]bool{}

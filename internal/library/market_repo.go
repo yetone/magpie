@@ -8,8 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -147,7 +146,7 @@ func fromRepo(a repoAt) (MarketServer, bool) {
 		return MarketServer{}, false
 	}
 	var p pyProject
-	if toml.Unmarshal(b, &p) != nil {
+	if edit.UnmarshalTOML(b, &p) != nil {
 		return MarketServer{}, false
 	}
 	prog := p.program()

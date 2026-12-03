@@ -62,7 +62,6 @@ import (
 	"io/fs"
 	"strings"
 
-	toml "github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/jsonc"
 	"gopkg.in/yaml.v3"
 
@@ -324,7 +323,7 @@ func topTelemetryFile(path, tag string, parse func([]byte, *map[string]any) erro
 // tomlTopTelemetryFile is a TOML config's top-level keys.
 func tomlTopTelemetryFile(path string) telemetryFile {
 	return topTelemetryFile(path, "telemetry toml",
-		func(b []byte, m *map[string]any) error { return toml.Unmarshal(b, m) },
+		func(b []byte, m *map[string]any) error { return edit.UnmarshalTOML(b, m) },
 		func(path string, k telemetryKey) error {
 			return edit.SetTOMLTop(path, edit.KV{Path: k.name, Value: k.value})
 		},

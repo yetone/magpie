@@ -13,7 +13,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/agent"
@@ -1225,7 +1224,7 @@ func codexRekey(cfg, hooksPath string, moved map[string]map[int]int) (func() err
 			State map[string]any `toml:"state"`
 		} `toml:"hooks"`
 	}
-	if err := toml.Unmarshal(edit.TOMLWithout(raw, "projects"), &whole); err != nil {
+	if err := edit.UnmarshalTOML(edit.TOMLWithout(raw, "projects"), &whole); err != nil {
 		return nil, fmt.Errorf("%s: %w", cfg, err)
 	}
 	labels := map[string]map[int]int{}

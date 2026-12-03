@@ -20,7 +20,6 @@ import (
 	"slices"
 	"strings"
 
-	toml "github.com/pelletier/go-toml/v2"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/agentplug"
@@ -1043,7 +1042,7 @@ func (f pluggedFile) parsed() any {
 	}
 	var v map[string]any
 	if f.format == "toml" {
-		if toml.Unmarshal(b, &v) == nil && v != nil {
+		if edit.UnmarshalTOML(b, &v) == nil && v != nil {
 			cfg = v
 		}
 	} else if json.Unmarshal(jsonc.ToJSON(b), &v) == nil && v != nil {

@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
 
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
 )
 
@@ -76,7 +76,7 @@ func (a *Agent) syncedOnly(p string) bool {
 // tomlWhole parses a whole TOML document, for its errors.
 func tomlWhole(b []byte) (struct{}, error) {
 	var m map[string]any
-	return struct{}{}, toml.Unmarshal(b, &m)
+	return struct{}{}, edit.UnmarshalTOML(b, &m)
 }
 
 // topKeys parses a TOML or JSON object's top-level keys.
@@ -109,7 +109,7 @@ func topKeys(isTOML bool) func([]byte) ([]string, error) {
 // of a start, each time the file was read again.
 func tomlTopKeys(b []byte) ([]string, error) {
 	var p unstable.Parser
-	p.Reset(b)
+	p.Reset(edit.TrimBOM(b))
 	var keys []string
 	inTable := false
 	for p.NextExpression() {

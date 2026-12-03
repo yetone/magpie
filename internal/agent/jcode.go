@@ -25,8 +25,6 @@ import (
 	"strconv"
 	"strings"
 
-	toml "github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/edit"
 )
 
@@ -87,7 +85,7 @@ func jcodeRead(path string) (jcodeConf, error) {
 	if err != nil {
 		return c, err
 	}
-	if err := toml.Unmarshal(b, &c); err != nil {
+	if err := edit.UnmarshalTOML(b, &c); err != nil {
 		return c, fmt.Errorf("jcode's %s isn't TOML magpie can read; it was left as it is: %w", path, err)
 	}
 	return c, nil

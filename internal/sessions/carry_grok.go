@@ -34,7 +34,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	toml "github.com/pelletier/go-toml/v2"
+
+	"github.com/yetone/magpie/internal/edit"
 )
 
 // ---- reading Grok Build
@@ -201,7 +202,7 @@ func grokModel(dir string) string {
 			Default string `toml:"default"`
 		} `toml:"models"`
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "config.toml")); err == nil && toml.Unmarshal(b, &cfg) == nil && cfg.Models.Default != "" {
+	if b, err := os.ReadFile(filepath.Join(dir, "config.toml")); err == nil && edit.UnmarshalTOML(b, &cfg) == nil && cfg.Models.Default != "" {
 		return cfg.Models.Default
 	}
 	return "default"

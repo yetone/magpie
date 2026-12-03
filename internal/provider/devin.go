@@ -28,10 +28,9 @@ import (
 	"sync"
 	"time"
 
-	toml "github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
@@ -657,7 +656,7 @@ func DevinAuthAt(home string) (key, server string, err error) {
 		Key    string `toml:"windsurf_api_key"`
 		Server string `toml:"api_server_url"`
 	}
-	if err := toml.Unmarshal(b, &c); err != nil {
+	if err := edit.UnmarshalTOML(b, &c); err != nil {
 		return "", "", fmt.Errorf("%s: %w", path, err)
 	}
 	if c.Key == "" {

@@ -1726,7 +1726,7 @@ func (f *mcpFile) parseEntries(raw []byte) (map[string]map[string]any, error) {
 	switch f.Format {
 	case fmtCodex, fmtGrok:
 		// only the servers' tables are read: not Codex's thousands of projects
-		err = toml.Unmarshal(edit.TOMLWithout(raw, "projects"), &doc)
+		err = edit.UnmarshalTOML(edit.TOMLWithout(raw, "projects"), &doc)
 	case fmtGoose, fmtHermes:
 		err = yaml.Unmarshal(raw, &doc)
 	default:
