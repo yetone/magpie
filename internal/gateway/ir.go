@@ -623,9 +623,10 @@ type Usage struct {
 	// conversation, which their own replies couldn't (cUsage's
 	// MagpieDeferred): billed with this one, never told as its prompt
 	Deferred *Usage `json:"deferred,omitempty"`
-	// Estimated is how much of Input and Output above is a plugin's
-	// estimate rather than its vendor's count (cUsage's MagpieEstimated,
-	// plugins#1615): told to the client, never booked (real, billed)
+	// Estimated is how much of the counts above is a plugin's estimate
+	// rather than its vendor's count (cUsage's MagpieEstimated,
+	// plugins#1615; aUsage's Estimated, its cache too, plugins#1917):
+	// told to the client, never booked (real, billed)
 	Estimated *Usage `json:"estimated,omitempty"`
 	// Credits is what the reply said the request cost in its plan's own
 	// credits, nil when it said none: WorkBuddy's usage.credit, the
@@ -696,6 +697,10 @@ func (u Usage) real() Usage {
 	if e := u.Estimated; e != nil {
 		u.Input = max(u.Input-e.Input, 0)
 		u.Output = max(u.Output-e.Output, 0)
+		// a window told as read or written (aUsage's Estimated)
+		u.CacheRead = max(u.CacheRead-e.CacheRead, 0)
+		u.CacheWrite = max(u.CacheWrite-e.CacheWrite, 0)
+		u.CacheWrite1h = min(u.CacheWrite1h, u.CacheWrite)
 		u.Estimated = nil
 	}
 	return u

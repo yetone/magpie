@@ -1601,6 +1601,43 @@ type aUsage struct {
 	// Quota: as cUsage's. It is read, never told: anthropic() leaves it
 	// out.
 	Quota json.RawMessage `json:"quota,omitempty"`
+	// Estimated: how much of the counts above a plugin told the client
+	// without its vendor counting them for this reply, as cUsage's
+	// MagpieEstimated, the cache too: the agy-cli plugin's tool drained
+	// from a generation that already ran is told that generation's
+	// window as read, which Claude Code reads as how full its context
+	// is, while no model call ran for it (plugins#1917, #8773). Told,
+	// never booked (Usage.real). It is read, never told: anthropic()
+	// leaves it out.
+	Estimated *aCounts `json:"magpie_estimated,omitempty"`
+	// Deferred: what a plugin counted of its vendor's calls the counts
+	// above leave out, as cUsage's MagpieDeferred: agy-cli's reply that
+	// spans two native calls tells the latest call's prompt, the
+	// context's size, and the earlier call's comes here. Booked, never
+	// told (Usage.billed); anthropic() leaves it out.
+	Deferred *aCounts `json:"magpie_deferred,omitempty"`
+}
+
+// aCounts is a plugin's private count of a reply's tokens, in Anthropic's
+// names (aUsage's Estimated and Deferred).
+type aCounts struct {
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+}
+
+// usage is c as magpie counts, nil when it counts nothing.
+func (c *aCounts) usage() *Usage {
+	if c == nil {
+		return nil
+	}
+	u := Usage{Input: max(c.InputTokens, 0), Output: max(c.OutputTokens, 0),
+		CacheRead: max(c.CacheReadInputTokens, 0), CacheWrite: max(c.CacheCreationInputTokens, 0)}
+	if u == (Usage{}) {
+		return nil
+	}
+	return &u
 }
 
 // aIteration is one entry of usage.iterations: "message" for the
@@ -1637,6 +1674,7 @@ func (u aUsage) usage() Usage {
 	if d := u.OutputTokensDetails; d != nil {
 		out.Reasoning = d.ThinkingTokens
 	}
+	out.Estimated, out.Deferred = u.Estimated.usage(), u.Deferred.usage()
 	// the list is cumulative, so one with no advisor call in it says
 	// nothing that replaces an earlier one's
 	if len(u.Iterations) > 0 {
