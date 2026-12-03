@@ -1542,6 +1542,16 @@ See `TestWhatsNewSinceLastUpdateSurvivesRestart`,
 `TestWhatsNewUnreadableRangeMarkerKeepsFiles` and
 `TestWhatsNewRangeWriteFailureKeepsLastVersion`.
 
+While an update waits (ready, available, downloading or found), the same
+range is the releases after the one installed up to that update, all
+marked Not installed yet, and nothing older: `waiting` in `whatsnew.go`
+asks the site for them, with the update's own notes when the site can't
+say, and the route sends those alone, with `total` when MostNotes cut
+them. So the dialog's Not installed yet heading and its count line name
+one range (AlanWang1027713 on X: 0.1.5476 – 0.1.5477 over 22 releases
+from 0.1.5456). See `TestWhatsNewListsEveryReleaseUpToTheWaitingUpdate`,
+`TestWhatsNewKeyedByChannel` and `whats-new.test.cjs`.
+
 The notes put what the user uses first (neko1990 on X). `wnTies` in
 [`whatsnew.js`](../../internal/gui/assets/whatsnew.js) gathers the names
 of agents connected or set up (`agentUsed`), providers added, subscriptions

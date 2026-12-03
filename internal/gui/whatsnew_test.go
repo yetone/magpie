@@ -251,8 +251,12 @@ func TestWhatsNewTodayRoute(t *testing.T) {
 // Settings' What's new with an update waiting lists every release after
 // the one running up to it, not the update's alone (小八 on Discord: on
 // 0.1.1398 with 0.1.1409 waiting, it showed 0.1.1409 and then 0.1.1398 and
-// older). The site's list is the shape magpie-releases had that day, with
-// 0.1.1407 never released and each note's Install section.
+// older), and only those: the releases the last update brought are
+// installed (AlanWang1027713 on X: on 0.1.5475 upgraded from 0.1.5455 with
+// 0.1.5477 waiting, Since the last update ran from 0.1.5456 under a Not
+// installed yet heading of 0.1.5476 – 0.1.5477). The site's list is the
+// shape magpie-releases had that day, with 0.1.1407 never released and
+// each note's Install section.
 func TestWhatsNewListsEveryReleaseUpToTheWaitingUpdate(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
@@ -306,18 +310,25 @@ func TestWhatsNewListsEveryReleaseUpToTheWaitingUpdate(t *testing.T) {
 		if !slices.Equal(pending, want) {
 			t.Fatalf("%s: pending %v, want %v", state, pending, want)
 		}
-		if want = append(want, "0.1.1398", "0.1.1397", "0.1.1396"); !slices.Equal(vs, want) {
-			t.Fatalf("%s: listed %v, want %v", state, vs, want)
+		// the installed 0.1.1398 and the 0.1.1396 and 0.1.1397 before it
+		// are not in it
+		if j := ask(); !slices.Equal(vs, want) || j.Total != 0 || j.Current != "0.1.1398" {
+			t.Fatalf("%s: listed %v (total %d, current %s), want %v", state, vs, j.Total, j.Current, want)
 		}
 	}
-	// the site out of reach: the update's own notes, then the kept ones
+	// nothing waiting: the last update's, none pending
+	updates = &updater{state: "latest", notesIn: "en"}
+	if vs, pending := got(ask()); !slices.Equal(vs, []string{"0.1.1398", "0.1.1397", "0.1.1396"}) || pending != nil {
+		t.Fatalf("latest: %v pending %v", vs, pending)
+	}
+	// the site out of reach: the update's own notes alone
 	news.notes = map[string][]update.Note{"en": {{Version: "0.1.1398", Notes: "- fix 1398"}}}
 	srv.Close()
 	updates = &updater{state: "ready", notesIn: "en", latest: &update.Release{Version: "0.1.1409", Notes: "## Bug Fixes\n\n- fix 1409", URL: "u"}}
-	if vs, pending := got(ask()); !slices.Equal(vs, []string{"0.1.1409", "0.1.1398"}) || !slices.Equal(pending, []string{"0.1.1409"}) {
+	if vs, pending := got(ask()); !slices.Equal(vs, []string{"0.1.1409"}) || !slices.Equal(pending, []string{"0.1.1409"}) {
 		t.Fatalf("offline: %v pending %v", vs, pending)
 	}
-	// nothing waiting: the version's own, none pending
+	// nothing waiting, offline: the kept ones
 	updates = &updater{state: "latest", notesIn: "en"}
 	if vs, pending := got(ask()); !slices.Equal(vs, []string{"0.1.1398"}) || pending != nil {
 		t.Fatalf("latest: %v pending %v", vs, pending)

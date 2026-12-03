@@ -149,24 +149,30 @@ func TestWhatsNewKeyedByChannel(t *testing.T) {
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("MAGPIE_NOTES_FEED", "http://127.0.0.1:1/") // never the real one
+	// 150 releases after this one up to the waiting update
+	var list []update.Note
+	for v := 250; v > 100; v-- {
+		list = append(list, update.Note{Version: fmt.Sprintf("0.1.%d", v), Notes: "- x"})
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"releases": list})
+	}))
+	defer srv.Close()
+	t.Setenv("MAGPIE_NOTES_FEED", srv.URL) // never the real one
+	t.Setenv("MAGPIE_UPDATE_FEED", "http://127.0.0.1:1/")
 	oldV := Version
 	Version = "0.1.100"
 	defer func() { Version = oldV }()
-	var list []update.Note
-	for i := range 100 {
-		list = append(list, update.Note{Version: fmt.Sprintf("0.1.%d", 100-i), Notes: "- x"})
-	}
-	waiting := updateJSON{State: "available", Latest: "0.1.200", Notes: "- the next one"}
-	if got := withWaiting(t.Context(), list, waiting, "en"); len(got) != 101 || got[0].Version != "0.1.200" {
-		t.Fatalf("stable keeps %d of 101", len(got))
+	ahead := updateJSON{State: "available", Latest: "0.1.250", Notes: "- the newest"}
+	if got, total := waiting(t.Context(), ahead, "en"); len(got) != 150 || got[0].Version != "0.1.250" || got[149].Version != "0.1.101" || total != 150 {
+		t.Fatalf("stable keeps %d of 150 (total %d)", len(got), total)
 	}
 	s.UpdateChannel = ""
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
-	if got := withWaiting(t.Context(), list, waiting, "en"); len(got) != update.MaxNotes {
-		t.Fatalf("every version keeps %d", len(got))
+	if got, total := waiting(t.Context(), ahead, "en"); len(got) != update.MaxNotes || got[0].Version != "0.1.250" || total != 150 {
+		t.Fatalf("every version keeps %d (total %d)", len(got), total)
 	}
 }
 
