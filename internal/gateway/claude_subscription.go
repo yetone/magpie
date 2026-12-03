@@ -5184,13 +5184,22 @@ func (r *subscriptionRun) readOutput(rd io.Reader) {
 						text += ": " + strings.Join(envelope.Errors, "; ")
 					}
 				}
-				// Anthropic refused the account's sign-in: kept on it, so
-				// it isn't run again on that one (provider/claude_auth.go) —
-				// not when Claude Code's own run went on as another account,
-				// which is read only for such an error
-				if user, own := ownerAccount(r.owned()); user != "" && provider.ClaudeSignInRequired(text) &&
-					!(own && provider.ClaudeCodeMovedOff(user)) {
-					provider.NoteClaudeSignInFailure(user, r.loginVersion, text)
+				// Anthropic refused the account's sign-in, or Claude Code
+				// has none for it (its authentication_failed, as "Not
+				// logged in · Please run /login"): kept on it, so it isn't
+				// run again on that one (provider/claude_auth.go), and the
+				// failure is told as the account's sign-in, which serve
+				// neither asks again after a pause nor rests (failAuth):
+				// as a 502 it was asked six times in a minute, each request
+				// over (gakiclin1 on X) — not when Claude Code's own run
+				// went on as another account, which is read only for such
+				// an error
+				if user, own := ownerAccount(r.owned()); user != "" &&
+					provider.ClaudeCodeSignInLost(errKind, envelope.APIErrorStatus, text) {
+					text = provider.ClaudeSignInLostWords(text)
+					if !(own && provider.ClaudeCodeMovedOff(user)) {
+						provider.NoteClaudeSignInFailure(user, r.loginVersion, text)
+					}
 				}
 				r.emit(Event{Kind: KError, Text: text, Status: envelope.APIErrorStatus, Code: errKind, RequestID: reqID, Resets: refusedTill})
 				r.endSegment()

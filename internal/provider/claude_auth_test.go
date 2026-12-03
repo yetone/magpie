@@ -206,10 +206,49 @@ func TestClaudeSignInRequiredDoesNotBlameTemporaryFailures(t *testing.T) {
 		{"OAuth token refresh failed (HTTP 503)", false},
 		{"Failed to authenticate: network connection timed out", false},
 		{"You've hit your session limit", false},
+		// Claude Code 2.1's own words (gakiclin1 on X)
+		{"Not logged in · Please run /login", true},
+		{"Login expired · Please run /login", true},
+		{"Authentication required · Sign in again to continue", true},
+		{`Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"Invalid bearer token"}}`, true},
+		{"Authentication error · This may be a temporary network issue, please try again", false},
+		{"Could not refresh your login because another Claude Code process is refreshing it (or exited mid-refresh) · Try again in a minute; if it keeps happening, close other Claude Code windows or sign in again with /login", false},
 	} {
 		if got := ClaudeSignInRequired(tc.message); got != tc.want {
 			t.Errorf("%q: got %v, want %v", tc.message, got, tc.want)
 		}
+	}
+}
+
+// Claude Code tells a sign-in it can't use as authentication_failed: that
+// kind is the sign-in whatever its words, but for its word for a moment's
+// failure, and a 403, which may be the organization's or the request's.
+func TestClaudeCodeSignInLostByKind(t *testing.T) {
+	for _, tc := range []struct {
+		kind    string
+		status  int
+		message string
+		want    bool
+	}{
+		{"authentication_failed", 0, "Words a later Claude Code says", true},
+		{"authentication_failed", 401, "Words a later Claude Code says", true},
+		{"authentication_failed", 403, "Please run /login · API Error: 403 forbidden", false},
+		{"authentication_failed", 0, "Authentication error · This may be a temporary network issue, please try again", false},
+		{"authentication_failed", 403, "Authentication error · the gateway refused · signing in again won't change this", false},
+		{"server_error", 0, "Could not refresh your login because another Claude Code process is refreshing it", false},
+		{"rate_limit", 0, "You've hit your limit", false},
+		{"", 0, "Not logged in · Please run /login", true},
+		{"", 0, "Claude Code ended without an answer", false},
+	} {
+		if got := ClaudeCodeSignInLost(tc.kind, tc.status, tc.message); got != tc.want {
+			t.Errorf("%s %d %q: got %v, want %v", tc.kind, tc.status, tc.message, got, tc.want)
+		}
+	}
+	if got := ClaudeSignInLostWords("Not logged in · Please run /login"); got != "Not logged in · Please run /login · sign in to this account again in magpie" || !ClaudeSignInRequired(ClaudeSignInLostWords("anything")) {
+		t.Fatalf("words: %q", got)
+	}
+	if got := ClaudeSignInLostWords(claudeAuthLapse); got != claudeAuthLapse {
+		t.Fatalf("magpie's own words added to: %q", got)
 	}
 }
 

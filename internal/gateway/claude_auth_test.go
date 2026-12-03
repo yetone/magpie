@@ -106,27 +106,132 @@ func TestClaudeAllRefusedSaysSignInAgain(t *testing.T) {
 	}
 }
 
+// claudeSaysAuth has the fake Claude Code fail every turn as Claude Code
+// 2.1 does on a sign-in it can't use: its assistant line's error kind
+// (authentication_failed) and words, with no status, as it says "Not
+// logged in · Please run /login" for a sign-in it doesn't have. Each turn
+// it is asked is a line in calls.
+func claudeSaysAuth(t *testing.T, calls, kind, words string) {
+	t.Helper()
+	script := `#!/bin/sh
+case "$1" in auth) exit 1;; esac
+if [ "$2" = "/usage" ]; then exit 1; fi
+while read -r line; do
+  echo turn >> '` + calls + `'
+  echo '{"type":"assistant","message":{"id":"x","model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"` + words + `"}]},"error":"` + kind + `"}'
+  echo '{"type":"result","subtype":"success","is_error":true,"result":"` + words + `"}'
+done
+`
+	binary := strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0]
+	testenv.Program(t, filepath.Join(binary, "claude"), script)
+}
+
+// claudeAlone leaves Claude Code's own account the only Claude account on.
+func claudeAlone(t *testing.T) {
+	t.Helper()
+	loginFile := filepath.Join(filepath.Dir(provider.Path()), "logins.json")
+	var logins []map[string]any
+	raw, _ := os.ReadFile(loginFile)
+	if err := json.Unmarshal(raw, &logins); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range logins {
+		l["on"] = false
+	}
+	if err := os.WriteFile(loginFile, mustJSON(logins), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gakiclin1 on X: Claude Code said "Not logged in · Please run /login"
+// (authentication_failed, no status), which was told as a 502 and asked
+// of the same account again after a pause, six times in a minute, and
+// each request after did the same. A sign-in Claude Code doesn't have
+// isn't a moment's failure: the account is asked once, the agent is told
+// to sign in again in magpie, and the next request doesn't run Claude
+// Code on it at all. Words Claude Code may say of it later count by its
+// kind too.
+func TestClaudeCodeNotLoggedInIsNotAskedAgain(t *testing.T) {
+	for _, words := range []string{
+		"Not logged in · Please run /login",
+		"Login expired · Please run /login",
+		"Words a later Claude Code says of a sign-in",
+	} {
+		t.Run(words, func(t *testing.T) {
+			claudeMadeFirst(t, false)
+			claudeAlone(t)
+			calls := filepath.Join(t.TempDir(), "calls")
+			claudeSaysAuth(t, calls, "authentication_failed", words)
+			s := New()
+			t.Cleanup(s.subscription.abortAll)
+			rec := askClaudeModel(s, "first")
+			if rec.Code == 200 || !strings.Contains(rec.Body.String(), "sign in to this account again in magpie") {
+				t.Fatalf("first: %d %s", rec.Code, rec.Body.String())
+			}
+			if b, _ := os.ReadFile(calls); strings.Count(string(b), "turn\n") != 1 {
+				t.Fatalf("the account was asked %d times for one request", strings.Count(string(b), "turn\n"))
+			}
+			r := lastRoute(s)
+			if len(r.Tries) != 1 || r.Tries[0].Fail != failAuth || r.Tries[0].Again != 0 || r.Tries[0].Rest != nil {
+				t.Fatalf("tries: %+v", r.Tries)
+			}
+			if rec := askClaudeModel(s, "second"); rec.Code == 200 || !strings.Contains(rec.Body.String(), "sign in again") {
+				t.Fatalf("second: %d %s", rec.Code, rec.Body.String())
+			}
+			if b, _ := os.ReadFile(calls); strings.Count(string(b), "turn\n") != 1 {
+				t.Fatalf("Claude Code run again on a sign-in it doesn't have: %d turns", strings.Count(string(b), "turn\n"))
+			}
+		})
+	}
+}
+
+// Claude Code's own word for a moment's failure of its sign-in check,
+// told as authentication_failed too, is a moment's: the account is asked
+// again after a pause, as before, and kept.
+func TestClaudeCodeTemporaryAuthErrorIsAskedAgain(t *testing.T) {
+	claudeMadeFirst(t, false)
+	claudeAlone(t)
+	calls := filepath.Join(t.TempDir(), "calls")
+	claudeSaysAuth(t, calls, "authentication_failed", "Authentication error · This may be a temporary network issue, please try again")
+	s := New()
+	t.Cleanup(s.subscription.abortAll)
+	if rec := askClaudeModel(s, "first"); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "sign in") {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if b, _ := os.ReadFile(calls); strings.Count(string(b), "turn\n") < 2 {
+		t.Fatalf("a moment's failure not asked again: %s", b)
+	}
+	if r := lastRoute(s); r.Tries[0].Fail == failAuth {
+		t.Fatalf("told as the sign-in: %+v", r.Tries)
+	}
+}
+
 // Another vendor saying a Claude sign-in's words (an OpenCode plugin on
 // Anthropic's OAuth: "OAuth access token has been revoked") isn't a Claude
 // account Anthropic refused: it rests as any failure does, and isn't told
 // as needing a sign-in that magpie would never try again (#716 review).
+// Claude Code's own words (gakiclin1 on X) are a Claude account's alone too.
 func TestSignInWordsFromAnotherVendorRest(t *testing.T) {
-	fresh(t)
-	revoked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		io.WriteString(w, `{"error":{"message":"OAuth access token has been revoked"}}`)
-	})
-	serveOn(t, "a", "ka", []string{"m"}, revoked)
-	serveOn(t, "b", "kb", []string{"m"}, &keyed{})
-	if err := provider.SaveGroup(provider.Group{Name: "Two", Members: []string{"a/m", "b/m"}, Routing: provider.Ordered}); err != nil {
-		t.Fatal(err)
-	}
-	s := New()
-	if code, body := postAs(t, s, "", `{"model":"group/two","messages":[{"role":"user","content":"hi"}]}`); code != 200 || !strings.Contains(body, "from kb") {
-		t.Fatalf("%d %s", code, body)
-	}
-	if r := lastRoute(s); len(r.Tries) != 2 || r.Tries[0].Fail == failAuth || r.Tries[0].Rest == nil {
-		t.Fatalf("not rested as before: %+v", r.Tries)
+	for _, words := range []string{"OAuth access token has been revoked", "Not logged in · Please run /login"} {
+		t.Run(words, func(t *testing.T) {
+			fresh(t)
+			revoked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				io.WriteString(w, `{"error":{"message":"`+words+`"}}`)
+			})
+			serveOn(t, "a", "ka", []string{"m"}, revoked)
+			serveOn(t, "b", "kb", []string{"m"}, &keyed{})
+			if err := provider.SaveGroup(provider.Group{Name: "Two", Members: []string{"a/m", "b/m"}, Routing: provider.Ordered}); err != nil {
+				t.Fatal(err)
+			}
+			s := New()
+			if code, body := postAs(t, s, "", `{"model":"group/two","messages":[{"role":"user","content":"hi"}]}`); code != 200 || !strings.Contains(body, "from kb") {
+				t.Fatalf("%d %s", code, body)
+			}
+			if r := lastRoute(s); len(r.Tries) != 2 || r.Tries[0].Fail == failAuth || r.Tries[0].Rest == nil {
+				t.Fatalf("not rested as before: %+v", r.Tries)
+			}
+		})
 	}
 }
