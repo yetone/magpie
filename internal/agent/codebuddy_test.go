@@ -92,19 +92,30 @@ func TestCodeBuddyCode(t *testing.T) {
 		t.Fatalf("after sync: %v", ms)
 	}
 
-	// back to one of CodeBuddy's own: magpie's models come out
+	// back to one of CodeBuddy's own: the model alone moves, magpie's stay
+	// in /model beside it (joined)
 	if err := f.Set("gpt-5"); err != nil {
+		t.Fatal(err)
+	}
+	if ms, _ = readJSON(t, models)["models"].([]any); len(ms) != 2 {
+		t.Fatalf("after own: %v", ms)
+	}
+	if s = readJSON(t, settings); s["model"] != "gpt-5" || s["language"] != "中文" {
+		t.Fatalf("settings: %v", s)
+	}
+	// its default: CodeBuddy as installed, magpie's models out
+	if err := f.Set(""); err != nil {
 		t.Fatal(err)
 	}
 	m = readJSON(t, models)
 	if ms, _ = m["models"].([]any); len(ms) != 1 || ms[0].(map[string]any)["id"] != "my-model" {
-		t.Fatalf("after own: %v", m)
+		t.Fatalf("after default: %v", m)
 	}
 	if av, _ := json.Marshal(m["availableModels"]); string(av) != `["my-model"]` {
 		t.Fatalf("availableModels: %s", av)
 	}
-	if s = readJSON(t, settings); s["model"] != "gpt-5" || s["language"] != "中文" {
-		t.Fatalf("settings: %v", s)
+	if s = readJSON(t, settings); s["model"] != nil || s["language"] != "中文" {
+		t.Fatalf("settings after default: %v", s)
 	}
 	// a sync leaves it off
 	if err := a.Sync(); err != nil {
@@ -112,12 +123,6 @@ func TestCodeBuddyCode(t *testing.T) {
 	}
 	if ms, _ = readJSON(t, models)["models"].([]any); len(ms) != 1 {
 		t.Fatalf("after sync off: %v", ms)
-	}
-	if err := f.Set(""); err != nil {
-		t.Fatal(err)
-	}
-	if s = readJSON(t, settings); s["model"] != nil || s["language"] != "中文" {
-		t.Fatalf("settings after default: %v", s)
 	}
 }
 
@@ -140,5 +145,70 @@ func TestCodeBuddyCodeNewFile(t *testing.T) {
 	}
 	if s := readJSON(t, filepath.Join(dir, "settings.json")); s["model"] != "deepseek/pro" {
 		t.Fatalf("settings: %v", s)
+	}
+}
+
+// CyberCaius on Discord (CodeBuddy Code in WSL): a model picked with the
+// CLI's /model left the row Not connected though it was. /model saves a
+// model of models.json as "custom-local:<id>" (2.188.1, run in a sandbox
+// HOME), which is still magpie's and shows as magpie's model; one of
+// CodeBuddy's own leaves magpie's models in /model beside it, so the agent
+// stays connected (joined, as dsh and Kimi Code are), and Disconnect then
+// takes magpie's models out and leaves the user's pick. Here and in a WSL
+// distro.
+func TestCodeBuddyModelPickedInCLI(t *testing.T) {
+	for _, wsl := range []bool{false, true} {
+		home := codebuddyHome(t)
+		a := codebuddy(home)
+		dir := filepath.Join(home, ".codebuddy")
+		if wsl {
+			root := t.TempDir()
+			dir = filepath.Join(root, "home", "me", ".codebuddy")
+			os.MkdirAll(dir, 0o755)
+			k := wslKindOf("codebuddy")
+			_, has, versions := wslFinds(k)
+			a = wslAgent(k, distro{Name: "Debian-Trixie", Root: root, Home: "/home/me", Has: has, Versions: versions,
+				Gateway: "172.25.160.1", Running: true})
+		}
+		models, settings := filepath.Join(dir, "models.json"), filepath.Join(dir, "settings.json")
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(settings, []byte(`{"model":"gpt-5","language":"中文"}`), 0o600)
+		if err := a.Pick("model", "magpie/deepseek/pro"); err != nil {
+			t.Fatal(err)
+		}
+		f := a.Field("model")
+		if !a.Wired() || f.Get() != "magpie/deepseek/pro" {
+			t.Fatalf("wsl %v: picked in magpie: wired %v, %q", wsl, a.Wired(), f.Get())
+		}
+		// /model in the CLI, onto magpie's model, as it saves it
+		os.WriteFile(settings, []byte(`{"model":"custom-local:deepseek/pro","language":"中文"}`), 0o600)
+		if !a.Wired() || f.Get() != "magpie/deepseek/pro" {
+			t.Fatalf("wsl %v: /model on magpie's: wired %v, %q", wsl, a.Wired(), f.Get())
+		}
+		if d := a.Drift(); d != nil {
+			t.Fatalf("wsl %v: drift %+v", wsl, d)
+		}
+		// /model onto one of CodeBuddy's own: connected still, on its own
+		os.WriteFile(settings, []byte(`{"model":"glm-4.6","language":"中文"}`), 0o600)
+		if !a.Wired() || a.Joined == nil || !a.Joined() || f.Get() != "glm-4.6" {
+			t.Fatalf("wsl %v: /model on its own: wired %v, %q", wsl, a.Wired(), f.Get())
+		}
+		if d := a.Drift(); d != nil && d.Kind == "replaced" {
+			t.Fatalf("wsl %v: a pick in the CLI read as changed outside magpie: %+v", wsl, d)
+		}
+		// a model of the user's own picked on the Agents page moves the
+		// model alone, as /model does
+		if err := a.Pick("model", "gpt-5"); err != nil {
+			t.Fatal(err)
+		}
+		if !a.Wired() || !workbuddyWired(models) || readJSON(t, settings)["model"] != "gpt-5" {
+			t.Fatalf("wsl %v: own picked in magpie: wired %v\n%s", wsl, a.Wired(), readFile(models))
+		}
+		if err := a.Disconnect(); err != nil {
+			t.Fatal(err)
+		}
+		if s := readJSON(t, settings); a.Wired() || workbuddyWired(models) || s["model"] != "gpt-5" || s["language"] != "中文" {
+			t.Fatalf("wsl %v: disconnected: wired %v, settings %v\n%s", wsl, a.Wired(), s, readFile(models))
+		}
 	}
 }
