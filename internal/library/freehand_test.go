@@ -115,3 +115,41 @@ func TestFreehandPluginMCP(t *testing.T) {
 		}
 	}
 }
+
+// A key the user adds to an entry magpie wrote, FreeHand's own
+// "persistent" or a "cwd", stays when magpie writes the entry again.
+func TestFreehandKeepsUsersKeysOnItsEntry(t *testing.T) {
+	h := sandbox(t)
+	plugAgents(t, h, freehandToy)
+	p := filepath.Join(h, ".fh", "config.json")
+	write(t, p, `{"model":"m"}`)
+	s := Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"a"}, Agents: []string{"fh"}}
+	ok(t)(SaveServer("", s))
+
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(read(t, p)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	fs := doc["mcp_servers"].(map[string]any)["fs"].(map[string]any)
+	fs["persistent"], fs["cwd"] = true, "/w"
+	b, _ := json.Marshal(doc)
+	write(t, p, string(b))
+
+	s.Args = []string{"b"}
+	ok(t)(SaveServer("fs", s))
+	ok(t)(Sync())
+	var got struct {
+		Model   string                    `json:"model"`
+		Servers map[string]map[string]any `json:"mcp_servers"`
+	}
+	if err := json.Unmarshal([]byte(read(t, p)), &got); err != nil {
+		t.Fatal(err)
+	}
+	e := got.Servers["fs"]
+	if e["persistent"] != true || e["cwd"] != "/w" || got.Model != "m" {
+		t.Errorf("the user's keys:\n%s", read(t, p))
+	}
+	if a, _ := e["args"].([]any); len(a) != 1 || a[0] != "b" {
+		t.Errorf("args not rewritten:\n%s", read(t, p))
+	}
+}
