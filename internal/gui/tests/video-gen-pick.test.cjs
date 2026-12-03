@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { pickItem } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -127,7 +128,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert(items[0].startsWith(w.auto), items[0]);
           assert(items.some((x) => x.includes("kling-v3") && x.includes("Studio")), items.join(" | "));
           assert(items.some((x) => x.includes("Grok Imagine Video") && x.includes("Grok")), items.join(" | "));
-          await click(page, page.locator("#list li:not(.group)", { hasText: "kling-v3" }));
+          await pickItem(page, page.locator("#list li:not(.group)", { hasText: "kling-v3" }));
           await page.waitForFunction(() => document.querySelector("#videoGenRow button.rt-cond")?.textContent.includes("kling-v3"));
           assert.equal(posted.length, 1, JSON.stringify(posted));
           assert.equal(posted[0].videoGen, "studio/kling-v3");
@@ -136,7 +137,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await click(page, page.locator("#videoGenRow button.rt-cond"));
           await page.locator("#pop").waitFor({ state: "visible" });
           assert((await page.locator("#list li.cur").innerText()).includes("kling-v3"));
-          await click(page, page.locator("#list li:not(.group):not(.cur)", { hasText: w.auto }));
+          await pickItem(page, page.locator("#list li:not(.group):not(.cur)", { hasText: w.auto }));
           await page.waitForFunction(() => !document.querySelector("#videoGenRow button.rt-cond")?.textContent.includes("kling-v3"));
           assert.equal(posted.at(-1).videoGen, "");
           assert.deepEqual(page.errors, []);
