@@ -1388,6 +1388,52 @@ func claudeIn(at place) *Agent {
 		}
 		return at.id == "" && desktopWiredAny(desktopSets(desktopdir.OS, at.home, os.Getenv))
 	}
+	// reclaim takes back the window and the auto-compact window an older
+	// magpie wrote whose record its stash lost (written before the stash
+	// was locked, 270b52573a, or by a magpie whose stash.json was cleared):
+	// each read as the user's own ever after, so a 272000 held a 1M model
+	// to 272K in Desktop's Code tab whatever was set in magpie, and a 4000
+	// from a 4K model's window (claudeDesktopWindow) stayed in the env
+	// (Discord, 12-03). Only a value nobody else writes is taken back, as
+	// magpiesPicker takes back a /model list (#2046): magpie's working
+	// window or Long conversations' value as written for the auto-compact
+	// window, and for the window one under any Claude Code takes
+	// (claudeCompactMin) that is exactly the least window of the models
+	// Desktop lists. A value with a record, or with none read for sure,
+	// is left to compactOurs and windowOurs.
+	reclaim := func() {
+		cv, wv := env(claudeCompactEnv), env(claudeContextEnv)
+		sh := stashShared()
+		_, hc := sh[compactKey]
+		_, hw := sh[windowKey]
+		if (cv == "" || hc) && (wv == "" || hw) || !routed() && !desktopOn() {
+			return
+		}
+		// the stash read again, for sure: one that can't be read is no
+		// proof a record is gone
+		m, err := stashLoadChecked()
+		if err != nil {
+			return
+		}
+		if v := cv; v != "" {
+			if _, has := m[compactKey]; !has {
+				long := claudeCompactCap(settings.Load().ForAgent("claude").Compact())
+				switch {
+				case long > 0 && v == strconv.Itoa(long):
+					stash(map[string]string{compactKey: v, compactLongKey: "1"})
+				case v == strconv.Itoa(settings.WorkingWindow):
+					stash(map[string]string{compactKey: v})
+				}
+			}
+		}
+		if v := wv; v != "" {
+			if _, has := m[windowKey]; !has {
+				if n, err := strconv.Atoi(v); err == nil && n > 0 && n < claudeCompactMin && n == claudeDesktopLeast() {
+					stash(map[string]string{windowKey: v})
+				}
+			}
+		}
+	}
 	// Desktop's Explore compatibility flag has its own ownership: taking
 	// Claude Code off magpie must leave it while Desktop still needs it.
 	exploreKey := at.key("claude.explore_inherit_cap")
@@ -1646,6 +1692,7 @@ func claudeIn(at place) *Agent {
 	// all. One the user set is theirs.
 	writeWindow := func(main string, tiers map[string]string) error {
 		budgeted = false
+		reclaim()
 		if env(claudeContextEnv) != "" && !windowOurs() {
 			forget(windowKey)
 			return dropBudgets()
@@ -1863,6 +1910,7 @@ func claudeIn(at place) *Agent {
 		if err := dropOutput(); err != nil {
 			return "", err
 		}
+		reclaim()
 		if err := dropCompact(); err != nil {
 			return "", err
 		}
@@ -3287,12 +3335,23 @@ func claudeWindow(main string, tiers map[string]string) int {
 // that (#1458). Left out are a model listed by its "[1m]" id, which is 1M
 // whatever this says, and one named as a Claude model Claude Code knows,
 // which has its own; Claude Code takes one value for all the rest, so it
-// is the least, which none of them outgrows.
-func claudeDesktopWindow() int {
+// is the least, which none of them outgrows. A model whose window is under
+// claudeCompactMin, the least Claude Code takes for one, is left out too:
+// no Claude Code turn fits in it, and a 4K OCR or translation model a
+// relay lists held Claude Code to 4000 on every model it doesn't know by
+// name (Discord, 12-03).
+func claudeDesktopWindow() int { return claudeDesktopLeastFrom(claudeCompactMin) }
+
+// claudeDesktopLeast is the least window claudeDesktopWindow took before
+// it left out the ones too small for Claude Code: what an older magpie
+// wrote, which reclaim knows it by.
+func claudeDesktopLeast() int { return claudeDesktopLeastFrom(1) }
+
+func claudeDesktopLeastFrom(floor int) int {
 	shown, _ := provider.CatalogFor("claude-desktop")
 	w := 0
 	for _, e := range shown {
-		if e.Context <= 0 || gateway.DesktopListed1M(e) || claudeName(gateway.DesktopID(e)) != "" {
+		if e.Context < floor || gateway.DesktopListed1M(e) || claudeName(gateway.DesktopID(e)) != "" {
 			continue
 		}
 		if w == 0 || e.Context < w {
