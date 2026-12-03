@@ -673,6 +673,18 @@ var presets = []PresetDef{
 	{ID: "synthetic", Name: "Synthetic", Icon: "synthetic", Kind: KindRelay, Catalog: "synthetic",
 		Chat: "https://api.synthetic.new/openai/v1", Anthropic: "https://api.synthetic.new/anthropic",
 		Website: "https://dev.synthetic.new/docs/api/overview", KeysURL: "https://synthetic.new/settings/api"},
+	// ai& (jwu323 on X; docs.aiand.com): open models of every maker, as
+	// vendor/model ids, on OpenAI's chat completions at api.aiand.com/v1
+	// and Anthropic's Messages at api.aiand.com (/v1/messages, translated
+	// to chat for the same models), the key as Bearer on both; the list
+	// at /v1/models, with each model's window and prices. Its
+	// /v1/responses keeps nothing (previous_response_id and item_reference
+	// are refused) and routes no video or audio, so Responses is left
+	// unset and a Responses client is translated to chat. Keys are made
+	// in the console's API Keys, per organization.
+	{ID: "aiand", Name: "ai&", Icon: "aiand", Kind: KindRelay, Catalog: "aiand",
+		Chat: "https://api.aiand.com/v1", Anthropic: "https://api.aiand.com",
+		Website: "https://docs.aiand.com", KeysURL: "https://console.aiand.com"},
 	{ID: "opencode-go", Name: "OpenCode Go", Icon: "opencode", Kind: KindRelay, Catalog: "opencode-go",
 		Chat: OpenCodeGoChat, Responses: OpenCodeGoChat, Anthropic: OpenCodeGoAnthropic,
 		// Go's decision models (Jev 1.14, Gemini Decision 1 and GPT-6 Luna
