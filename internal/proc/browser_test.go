@@ -96,3 +96,38 @@ func TestOpenBrowserGoesByBROWSER(t *testing.T) {
 		t.Fatalf("started %q, want only %s with the url", started, self)
 	}
 }
+
+// A link that is a browser's switch is never handed to one: with BROWSER
+// naming Chrome, "--gpu-launcher=…" (or "/gpu-launcher=…", a switch on
+// Windows) from a sign-in's link would run a command. Nothing starts, by
+// BROWSER or by the system's opener.
+func TestOpenBrowserRefusesASwitch(t *testing.T) {
+	var started [][]string
+	old := startBrowser
+	startBrowser = func(cmd *exec.Cmd) error { started = append(started, cmd.Args); return nil }
+	t.Cleanup(func() { startBrowser = old })
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, browser := range []string{`"` + self + `"`, ""} {
+		t.Setenv("BROWSER", browser)
+		for _, u := range []string{"--gpu-launcher=/bin/sh -c id", "-a", "/gpu-launcher=calc.exe", "", "example.test/path"} {
+			if err := OpenBrowser(u); err == nil {
+				t.Errorf("BROWSER=%q: %q opened", browser, u)
+			}
+		}
+	}
+	if len(started) != 0 {
+		t.Fatalf("started %q", started)
+	}
+	t.Setenv("BROWSER", `"`+self+`"`)
+	for _, u := range []string{"https://example.test/a?b=-c", "cindy://import?x=1", "mailto:a@example.test"} {
+		if err := OpenBrowser(u); err != nil {
+			t.Fatalf("%q: %v", u, err)
+		}
+	}
+	if len(started) != 3 {
+		t.Fatalf("started %q, want the three links", started)
+	}
+}

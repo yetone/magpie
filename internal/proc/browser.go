@@ -1,6 +1,8 @@
 package proc
 
 import (
+	"fmt"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +18,16 @@ import (
 // BROWSER, when it names a browser found here, is the one: a sign-in's
 // page opens where the user said, not in the default browser signed in
 // to another account (#8763). BROWSER=none opens nothing.
+//
+// url is opened only when it is a link, with a scheme: a browser reads an
+// argument starting "-" (or "/" on Windows) as a switch, and Chromium's
+// --gpu-launcher or --renderer-cmd-prefix runs a command of the caller's.
+// A sign-in's link comes from a vendor or a plugin, and BROWSER hands it
+// to the browser itself, not to open or xdg-open.
 func OpenBrowser(url string) error {
+	if err := openable(url); err != nil {
+		return err
+	}
 	name, args, ok := userBrowser(os.Getenv("BROWSER"), url, exec.LookPath)
 	if ok && name == "" {
 		return nil
@@ -25,6 +36,15 @@ func OpenBrowser(url string) error {
 		name, args = browserCommand(runtime.GOOS, os.Getenv("SystemRoot"), url)
 	}
 	return startBrowser(Command(name, args...))
+}
+
+// openable says url is a link to open: one whose scheme is its start, so
+// it can't be read as a program's switch.
+func openable(url string) error {
+	if u, err := neturl.Parse(url); err != nil || u.Scheme == "" {
+		return fmt.Errorf("not a link to open: %.80q", url)
+	}
+	return nil
 }
 
 // userBrowser is the program and arguments that open url in the browser
