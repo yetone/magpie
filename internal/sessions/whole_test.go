@@ -55,7 +55,13 @@ func TestCodexConversationIsSummedWhole(t *testing.T) {
 	}
 	t.Cleanup(func() { PriceOf = was })
 
-	now := time.Now().UTC().Truncate(time.Second)
+	// The rollouts sit around noon of yesterday, local time: written at
+	// time.Now() minus up to 50 minutes, the lead conversation fell on two
+	// days in the first 50 minutes after local midnight, and the overview
+	// counted it on both (#8606, after qq01-hub's fork commit 05575e5c).
+	// Yesterday is always inside StatsFor's seven days.
+	y := time.Now().AddDate(0, 0, -1)
+	now := time.Date(y.Year(), y.Month(), y.Day(), 12, 0, 0, 0, y.Location()).UTC()
 	spawn := func(parent string, depth int) string {
 		return fmt.Sprintf(`{"subagent":{"thread_spawn":{"parent_thread_id":%q,"depth":%d}}}`, parent, depth)
 	}
