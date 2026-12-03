@@ -999,13 +999,14 @@ func marketServer(id string) (MarketServer, bool) {
 	return m, ok
 }
 
-// InstallServer adds a market server to the library, filled in with values
-// (by input key), and gives it to the agents named — to every agent that can
-// have it when none are.
-func InstallServer(id string, values map[string]string, agents []string) (*Result, error) {
+// filledServer is the market server id as adding it makes it: magpie's
+// own command put in, and filled in with values (by input key); strict
+// refuses one with a value it needs left out. The check reads this one
+// (ScanMarketServer), so it sees what would be added.
+func filledServer(id string, values map[string]string, strict bool) (MarketServer, Server, error) {
 	m, ok := marketServer(id)
 	if !ok {
-		return nil, fmt.Errorf("the market has no server %s; search for it again", id)
+		return m, Server{}, fmt.Errorf("the market has no server %s; search for it again", id)
 	}
 	s := m.server
 	s.Args = slices.Clone(s.Args)
@@ -1021,8 +1022,8 @@ func InstallServer(id string, values map[string]string, agents []string) (*Resul
 	for _, in := range m.Inputs {
 		v := strings.TrimSpace(values[in.Key])
 		if v == "" {
-			if in.Required {
-				return nil, fmt.Errorf("%s needs %s", m.Title, in.Label)
+			if in.Required && strict {
+				return m, Server{}, fmt.Errorf("%s needs %s", m.Title, in.Label)
 			}
 			continue
 		}
@@ -1044,6 +1045,17 @@ func InstallServer(id string, values map[string]string, agents []string) (*Resul
 		case "arg":
 			s.Args = append(s.Args, expand(v))
 		}
+	}
+	return m, s, nil
+}
+
+// InstallServer adds a market server to the library, filled in with values
+// (by input key), and gives it to the agents named — to every agent that can
+// have it when none are.
+func InstallServer(id string, values map[string]string, agents []string) (*Result, error) {
+	m, s, err := filledServer(id, values, true)
+	if err != nil {
+		return nil, err
 	}
 	if agents == nil && m.OptIn {
 		agents = []string{}

@@ -330,6 +330,44 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, rep)
 	})
+	// the MCP server check (library.ScanServer): every library server's
+	// summary, or one server's findings by its name. Its settings, and the
+	// code it runs where it is on this computer; nothing is fetched.
+	mux.HandleFunc("GET /api/library/check/servers", func(rw http.ResponseWriter, r *http.Request) {
+		if name := r.URL.Query().Get("name"); name != "" {
+			rep, err := library.ScanServer(name)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, rep)
+			return
+		}
+		m, err := library.ScanServers()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, m)
+	})
+	// a market server's check before it is added, filled in as adding it
+	// would: its package is read only where a runner keeps it already
+	mux.HandleFunc("POST /api/library/check/market-server", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID     string
+			Values map[string]string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		rep, err := library.ScanMarketServer(in.ID, in.Values)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, rep)
+	})
 	// the market: what it offers for a search, and each skill's description
 	// once asked for, which skills.sh gives one at a time
 	mux.HandleFunc("GET /api/library/market/servers", func(rw http.ResponseWriter, r *http.Request) {

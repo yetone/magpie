@@ -3,8 +3,10 @@
 // keeping it, as library.ScanSkill reads them on this computer
 // (internal/skillscan, docs/subsystems/library.md). Each finding shows its
 // file, line and words; the user decides, and nothing here changes the
-// skill. client.js imports this when Skills first draws, or a skill's
-// sheet first opens, so it weighs nothing on the page until then.
+// skill. MCP servers have the same check (library.ScanServer): their
+// settings, and the code they run where it is on this computer.
+// client.js imports this when Skills or MCP first draws, or a sheet first
+// opens, so it weighs nothing on the page until then.
 (() => {
   const KINDS = {
     promo: () => t("Ads or promotion"),
@@ -15,7 +17,14 @@
     network: () => t("Uses the network"),
     program: () => t("Program file"),
     secret: () => t("Reads a secret"),
+    plain: () => t("Not encrypted"),
+    unpinned: () => t("Version not pinned"),
   };
+  // where a finding in a server's settings is
+  const AT = { command: () => t("Command"), url: () => "URL", env: () => t("Environment"), headers: () => t("Headers") };
+  const atOf = (f) => (AT[f.file] ? AT[f.file]() : f.file) + (f.line ? ":" + f.line : "");
+  // a secret in a server's settings is one it is given, not one it reads
+  const labelOf = (f) => (f.kind === "secret" && (f.file === "env" || f.file === "headers") ? t("Given a secret") : kindName(f.kind));
   const kindName = (k) => (KINDS[k] ? KINDS[k]() : k);
   const findings = (r) => (Array.isArray(r?.findings) ? r.findings : []);
   const warns = (r) => findings(r).filter((f) => f.level === "warn");
@@ -36,6 +45,7 @@
   }
   const tagText = (fs) => kindName(fs[0].kind);
   const tagTitle = (fs) => t("Found in its files: {kinds}. Click to see where.", { kinds: kindsOf(fs).map(kindName).join(", ") });
+  const serverTitle = (fs) => t("Found in it: {kinds}. Click to see where.", { kinds: kindsOf(fs).map(kindName).join(", ") });
 
   // each finding: what it is, where (a click opens that file when open is
   // given), and its words as the file has them
@@ -44,8 +54,8 @@
     for (const f of fs) {
       const row = el("div", "lib-scanitem" + (f.level === "warn" ? " warn" : ""));
       const head = el("div", "lib-scanhead");
-      const kind = el("span", "lib-scankind", kindName(f.kind));
-      const at = f.file + (f.line ? ":" + f.line : "");
+      const kind = el("span", "lib-scankind", labelOf(f));
+      const at = atOf(f);
       let where;
       if (open) {
         where = el("button", "lib-scanat mono", at);
@@ -62,14 +72,14 @@
 
   // the findings of one skill: its warnings, then what is only of note,
   // folded; nothing when nothing was found
-  function section(r, { open, remove } = {}) {
+  function section(r, { open, remove, title } = {}) {
     const all = findings(r);
     if (!all.length) return null;
     const ws = all.filter((f) => f.level === "warn"), notes = all.filter((f) => f.level !== "warn");
     const box = el("div", "lib-scan");
     if (ws.length) {
       const head = el("div", "lib-scantitle");
-      const h = el("b", "", t("Found in its files"));
+      const h = el("b", "", title || t("Found in its files"));
       h.title = t("Read on this computer, nothing sent. Each is a thing to look at, not a verdict.");
       head.append(h, el("span", "grow"));
       if (remove) {
@@ -112,7 +122,53 @@
     return summary;
   }
 
+  // the library's MCP servers, as the skills above
+  let serversFor = null, servers = null;
+  function serversOf(lib) {
+    if (lib !== serversFor || !servers) {
+      serversFor = lib;
+      servers = api("library/check/servers").then((m) => (m && typeof m === "object" ? m : {}), () => ({}));
+    }
+    return servers;
+  }
+  const serverHow = (how) => ({ ...how, title: t("Found in its settings and code") });
+
+  const server = {
+    // a library server's row: a tag when it has warnings
+    rowTag(s, lib, nm, open) {
+      serversOf(lib).then((m) => {
+        const x = m[s.name];
+        if (!x?.warns || nm.querySelector(".lib-scantag")) return;
+        const fs = (Array.isArray(x.kinds) ? x.kinds : []).map((kind) => ({ kind }));
+        if (fs.length) nm.append(opener(tagText(fs), "lib-scanrow", serverTitle(fs), open));
+      });
+    },
+    // the server's editor: its findings under its name
+    viewSection(name, box, how) {
+      api("library/check/servers?name=" + encodeURIComponent(name)).then((r) => {
+        const s = section(r, serverHow(how));
+        if (s && box.isConnected) box.replaceChildren(s);
+      }, () => {});
+    },
+    // a market server, before it is added, filled in with values: its
+    // package is read where a runner keeps it already, nothing fetched
+    market: (x, values) => api("library/check/market-server", { id: x.id, values: values || {} }),
+    warns: (r) => warns(r).length,
+    // its sheet: the findings, or nothing when there are none; r is a
+    // check made already (the card's Add)
+    marketSection(x, box, r) {
+      const draw = (r) => box.replaceChildren(...[section(r, serverHow())].filter(Boolean));
+      // given a check, the sheet is drawn before it is opened
+      if (r) { draw(r); return Promise.resolve(r); }
+      return this.market(x).then((r) => { if (box.isConnected) draw(r); return r; }, (e) => {
+        if (box.isConnected) box.replaceChildren(el("div", "note lib-scanerr", t("Couldn't check it: {error}", { error: e.message })));
+        return null;
+      });
+    },
+  };
+
   window.skillCheck = {
+    server,
     // a library skill's row: a tag when its files have warnings
     rowTag(s, lib, nm, open) {
       summaryFor(lib).then((m) => {

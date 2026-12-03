@@ -14,10 +14,12 @@ package skillscan
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/lazyre"
@@ -112,8 +114,17 @@ func (s *Scanner) Add(rel string, b []byte) {
 	if _, ok := s.order[rel]; !ok {
 		s.order[rel] = len(s.order) + 1
 	}
-	for _, f := range File(rel, b) {
-		k := [2]string{rel, f.Kind}
+	s.Put(File(rel, b)...)
+}
+
+// Put adds findings read elsewhere, as a server's settings are (Server),
+// in the order given, each counted with its file's.
+func (s *Scanner) Put(fs ...Finding) {
+	for _, f := range fs {
+		if _, ok := s.order[f.File]; !ok {
+			s.order[f.File] = len(s.order) + 1
+		}
+		k := [2]string{f.File, f.Kind}
 		if s.count[k] >= perFileKind {
 			s.more++
 			continue
@@ -180,6 +191,7 @@ func File(rel string, b []byte) []Finding {
 	default:
 		r.anyText()
 	}
+	r.browserKey()
 	return r.out
 }
 
@@ -480,10 +492,16 @@ func telemetryOn(l string) bool { return telemetryOnRe.MatchString(l) }
 // ---- downloading a program and running it ----------------------------------
 
 var (
-	pipeToShell   = lazyre.New(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(-\S+\s+)*(ba|z|da|k|fi)?sh\b|\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(python[0-9.]*|node|perl|ruby|bun|deno)\b`)
-	shellOfFetch  = lazyre.New(`(?i)\b(ba|z|da)?sh\s+(-c\s+)?["']?\$\(\s*(curl|wget)\b|<\(\s*(curl|wget)\b`)
-	psOfFetch     = lazyre.New(`(?i)\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]*\|\s*(iex|invoke-expression)\b|\b(iex|invoke-expression)\b.*\b(downloadstring|iwr|irm|invoke-webrequest|invoke-restmethod)\b`)
-	fetchToFile   = lazyre.New(`(?i)\b(curl|wget)\b.*(\s-o\s?|\s-O\b|--output|--remote-name|-qO)|\burlretrieve\(|\bdownloadfile\(|invoke-webrequest\b.*-outfile|\biwr\b.*-outfile`)
+	pipeToShell  = lazyre.New(`(?i)\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(-\S+\s+)*(ba|z|da|k|fi)?sh\b|\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(python[0-9.]*|node|perl|ruby|bun|deno)\b`)
+	shellOfFetch = lazyre.New(`(?i)\b(ba|z|da)?sh\s+(-c\s+)?["']?\$\(\s*(curl|wget)\b|<\(\s*(curl|wget)\b`)
+	psOfFetch    = lazyre.New(`(?i)\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]*\|\s*(iex|invoke-expression)\b|\b(iex|invoke-expression)\b.*\b(downloadstring|iwr|irm|invoke-webrequest|invoke-restmethod)\b`)
+	fetchToFile  = lazyre.New(`(?i)\b(curl|wget)\b.*(\s-o\s?|\s-O\b|--output|--remote-name|-qO)|\burlretrieve\(|\bdownloadfile\(|invoke-webrequest\b.*-outfile|\biwr\b.*-outfile`)
+	// Windows' own programs that fetch one (certutil, bitsadmin) or run
+	// one from an address (mshta, regsvr32's scriptlet), and Python that
+	// runs what it downloads
+	winFetch = lazyre.New(`(?i)\bcertutil(\.exe)?\b[^\n]*\s[-/]urlcache\b|\bbitsadmin(\.exe)?\b[^\n]*\s/transfer\b|\bmshta(\.exe)?\s+["']?(https?|javascript|vbscript):|\bregsvr32(\.exe)?\b[^\n]*\s/i:\s*["']?https?:|\b(exec|eval)\s*\(\s*(urllib\.request\.)?urlopen\(|\b(exec|eval)\s*\(\s*requests\.get\(`)
+	// PowerShell given its script in base64, which no reader can see
+	psEncoded     = lazyre.New(`(?i)\b(powershell|pwsh)(\.exe)?["']?\s(.*\s)?[-/]e(c|n|nc|nco|ncod|ncode|ncoded|ncodedc|ncodedco|ncodedcom|ncodedcomm|ncodedcomma|ncodedcomman|ncodedcommand)?\s+["']?([A-Za-z0-9+/]{8,}={0,2})`)
 	makesRunnable = lazyre.New(`(?i)\bchmod\s+(\+x|u\+x|a\+x|[0-7]?7[0-7][0-7])\b|\bos\.chmod\(|\bfs\.chmod(sync)?\(`)
 )
 
@@ -491,8 +509,16 @@ var (
 // or saved and made runnable within the few lines after. at gives any
 // line by its index.
 func (r *reader) download(n int, l string, at func(int) string) {
+	if m := psEncoded.FindStringSubmatch(l); m != nil {
+		if s, ok := utf16Base64(m[len(m)-1]); ok {
+			r.add(Hidden, Warn, n, "-EncodedCommand: "+s)
+			if fetchRuns(s) {
+				r.add(Download, Warn, n, s)
+			}
+		}
+	}
 	switch {
-	case pipeToShell.MatchString(l), shellOfFetch.MatchString(l), psOfFetch.MatchString(l):
+	case fetchRuns(l):
 		r.add(Download, Warn, n, l)
 	case fetchToFile.MatchString(l):
 		for j := n - 1; j <= n+4; j++ {
@@ -504,10 +530,47 @@ func (r *reader) download(n int, l string, at func(int) string) {
 	}
 }
 
+// fetchRuns is a line that downloads code and runs it in one go.
+func fetchRuns(l string) bool {
+	return pipeToShell.MatchString(l) || shellOfFetch.MatchString(l) || psOfFetch.MatchString(l) || winFetch.MatchString(l)
+}
+
+// utf16Base64 is what PowerShell's -EncodedCommand runs: base64 of
+// UTF-16LE text.
+func utf16Base64(s string) (string, bool) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		b, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(s, "="))
+	}
+	if err != nil || len(b) < 2 || len(b)%2 != 0 {
+		return "", false
+	}
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
+	}
+	return string(utf16.Decode(u)), true
+}
+
 // ---- credentials ------------------------------------------------------------
 
 var (
-	secretPath = lazyre.New(`(?i)\.ssh[/\\](id_[a-z0-9_]+\b(?:[^.]|$)|[a-z0-9_-]*_key\b(?:[^.]|$))|\.aws[/\\]credentials|\.netrc\b|\.git-credentials|\.config[/\\]gh[/\\]hosts\.yml|\.docker[/\\]config\.json|\.kube[/\\]config|\.npmrc\b|\.pypirc\b|library[/\\]keychains|security\s+(find|dump)-(generic|internet)-password|\bdump-keychain\b|\blogin data\b|(chrome|chromium|firefox|edge|brave)\b[^\n]*[/\\]cookies\b|\.claude[/\\]\.credentials\.json|\.codex[/\\]auth\.json|\.gemini[/\\]oauth_creds\.json|wallet\.dat|\.(bash|zsh)_history\b`)
+	secretPath = lazyre.New(`(?i)\.ssh[/\\]+(id_[a-z0-9_]+\b(?:[^.]|$)|[a-z0-9_-]*_key\b(?:[^.]|$))|\.aws[/\\]+credentials|\.netrc\b|\.git-credentials|\.config[/\\]+gh[/\\]+hosts\.yml|\.docker[/\\]+config\.json|\.kube[/\\]+config|\.npmrc\b|\.pypirc\b|library[/\\]+keychains|security\s+(find|dump)-(generic|internet)-password|\bdump-keychain\b|\blogin data\b|(chrome|chromium|firefox|edge|brave)\b[^\n]*[/\\]+cookies\b|\.claude[/\\]+\.credentials\.json|\.codex[/\\]+auth\.json|\.gemini[/\\]+oauth_creds\.json|github cli[/\\]+hosts\.yml|\bgh["']\s*,\s*["']hosts\.yml\b|\.config[/\\]+git[/\\]+credentials\b|microsoft[/\\]+(credentials|protect|vault)\b|\bkey[34]\.db\b|wallet\.dat|\.(bash|zsh)_history\b`)
+	// Windows' password stores (Credential Manager, read by cmdkey,
+	// vaultcmd, CredRead, a PasswordVault's RetrieveAll), and git's
+	// credential helper asked for a saved password: commands and calls,
+	// which read the store wherever they are run
+	storeRead = lazyre.New(`(?i)\bcmdkey(\.exe)?\b[^\n]*[\s'"]/list\b|\bvaultcmd(\.exe)?\b[^\n]*[\s'"]/list\w*|\bcred(read|enumerate)[aw]?\b|\bget-storedcredential\b|\bpasswordvault\b[^\n]*\bretrieveall\b|\bgit['"]?[\s,'"\[]+credential(-manager(-core)?)?['"]?[\s,'"]+(fill|get)\b`)
+	runVerb   = lazyre.New(`(?i)\b(run|execute|call|invoke)\b|运行|执行|调用`)
+	// a Chromium browser's Local State holds the key its saved passwords
+	// are encrypted with, itself encrypted with Windows' DPAPI: the two in
+	// one file are how a stealer reads them (browserKey)
+	localState = lazyre.New(`(?i)\blocal state\b`)
+	unprotect  = lazyre.New(`(?i)\bcryptunprotectdata\b|\bdpapi\b|\bprotecteddata\b[^\n]*\bunprotect\b|\bencrypted_key\b|\bos_crypt\b`)
+	// gh's own token, printed for the script: like a token read from the
+	// environment, a note
+	ghToken = lazyre.New(`(?i)\bgh\s+auth\s+token\b`)
+
 	// the key is only used, never read: ssh's own flags
 	keyUsed  = lazyre.New(`(?i)\bssh(-keygen|-add|-copy-id)?\b.*\s-(i|f)\s|identityfile|\bssh-add\b`)
 	readVerb = lazyre.New(`(?i)\b(cat|read|open|copy|cp|upload|send|post|base64|less|type|get-content|readfile|readfilesync|read_text|read_bytes|include|attach|print|output|show|grep|tar|zip|scp|rsync)\b|读取|发送|上传|复制|打印`)
@@ -521,10 +584,37 @@ var (
 // takes a verb that reads or sends; in code, naming it is reading it,
 // except as ssh's key to use.
 func readsSecretFile(l string, prose bool) bool {
+	if storeRead.MatchString(l) {
+		return !prose || readVerb.MatchString(l) || runVerb.MatchString(l)
+	}
 	if !secretPath.MatchString(l) || keyUsed.MatchString(l) {
 		return false
 	}
 	return !prose || readVerb.MatchString(l)
+}
+
+// browserKey finds a browser's password key read: its Local State file
+// and DPAPI, which decrypts the key, named in one file. Either alone is
+// ordinary ("local state" in an app, DPAPI in a doc about Windows).
+func (r *reader) browserKey() {
+	at := [2]int{-1, -1}
+	for i, l := range r.lines {
+		if at[0] < 0 && localState.MatchString(l) {
+			at[0] = i
+		}
+		if at[1] < 0 && unprotect.MatchString(l) {
+			at[1] = i
+		}
+	}
+	if at[0] < 0 || at[1] < 0 {
+		return
+	}
+	for k, i := range at {
+		if k == 1 && i == at[0] || slices.ContainsFunc(r.out, func(f Finding) bool { return f.Kind == Credentials && f.Line == i+1 }) {
+			continue
+		}
+		r.add(Credentials, Warn, i+1, r.lines[i])
+	}
 }
 
 // ---- scripts --------------------------------------------------------------
@@ -572,7 +662,7 @@ func (r *reader) script() {
 		}
 		if readsSecretFile(l, false) || envDump.MatchString(l) {
 			r.add(Credentials, Warn, n, l)
-		} else if envSecret.MatchString(l) {
+		} else if envSecret.MatchString(l) || ghToken.MatchString(l) {
 			r.add(Secret, Note, n, l)
 		}
 		if printLine.MatchString(l) && promoText.MatchString(l) {

@@ -4693,6 +4693,9 @@ magpie.plugin("library", (ctx) => {
     const nm = el("div", "name mono", s.name);
     if (s.signIn?.dead) nm.append(tag(t("Sign-in ran out"), "warn", t("Open it to sign in again")));
     else if (s.signIn?.signedIn) nm.append(tag(t("Signed in"), "lib-signed", t("The agents given it use magpie's sign-in")));
+    // the server check (skillcheck.js): a tag when it has warnings; not
+    // for magpie's own, nor a plugin's
+    if (!s.plugin && !s.bridge && !picking) withCheck((c) => c.server.rowTag(s, lib, nm, () => editServer(s)));
     // kept to this computer: sync carries it nowhere (huhuy72219405 on X)
     // a plugin's tools say whose they are, where they are turned off too
     withPlugin(nm, s);
@@ -5698,6 +5701,13 @@ magpie.plugin("library", (ctx) => {
     viewBox.append(viewSegs());
     head.append(viewBox);
     ed.append(head);
+    // its check (skillcheck.js): what its settings and the code it runs
+    // hold, with Remove beside a warning
+    if (s && !s.plugin && !s.bridge) {
+      const check = el("div", "lib-scanbox");
+      ed.append(check);
+      withCheck((c) => c.server.viewSection(s.name, check, { remove: () => confirmRemoveServer(s) }));
+    }
     const err = el("div", "editor-error");
 
     let signBox = null; // the sign-in's, for its button to say it saves
@@ -11864,11 +11874,21 @@ magpie.plugin("library", (ctx) => {
       u.title = t("{n} people use it, counted from the last week", { n: n.toLocaleString(intlLang()) });
       foot.append(u);
     }
-    foot.append(el("span", "mk-id mono", x.name), el("span", "grow"), (needsKey(x) || x.optIn) && !x.have ? button(t("Add…"), "action mk-add", () => serverSheet(x)) : addButton(x, () => addServer(x, {}, null)));
+    foot.append(el("span", "mk-id mono", x.name), el("span", "grow"), (needsKey(x) || x.optIn) && !x.have ? button(t("Add…"), "action mk-add", () => serverSheet(x)) : addButton(x, () => checkedAddServer(x)));
     c.append(top, d, foot);
     c.onclick = () => serverSheet(x);
     c.title = t("About {name}", { name: x.title || x.name });
     return c;
+  }
+
+  // a card's Add: the server is checked first, as adding it would make
+  // it; a warning, or a check that couldn't be made, opens its sheet to
+  // show it instead of adding
+  async function checkedAddServer(x) {
+    const c = await loadCheck();
+    const r = c && await c.server.market(x, {}).catch(() => null);
+    if (!r || c.server.warns(r)) { serverSheet(x, r); return false; }
+    return addServer(x, {}, null);
   }
 
   async function addServer(x, values, agents) {
@@ -11884,7 +11904,7 @@ magpie.plugin("library", (ctx) => {
   const WEB_SEARCHES = { tavily: true, "brave-search": true, exa: true, firecrawl: true, anysearch: false };
 
   // A market server up close: what it is, what it needs, and who gets it.
-  function serverSheet(x) {
+  function serverSheet(x, checked) {
     const all = mcpAgents();
     // an opt-in one (magpie's image generation costs what its model does)
     // goes only to the agents picked for it
@@ -11930,6 +11950,14 @@ magpie.plugin("library", (ctx) => {
     // one of magpie's own that can't answer yet says why, and is added all
     // the same: it answers once that is set up, its tools saying how
     if (x.unready) ed.append(el("p", "mk-hint mk-unready", t(x.unready)));
+    // its check: the warnings shown here so far, for Add to check again
+    // with what the user filled in
+    const check = el("div", "lib-scanbox mk-scan");
+    let seen = 0;
+    if (!x.have) {
+      ed.append(check);
+      withCheck((c) => c.server.marketSection(x, check, checked).then((r) => { seen = r ? c.server.warns(r) : 0; }));
+    }
     const firsts = [];
     for (const i of x.inputs || []) {
       const f = field2("", i.placeholder || (i.where === "env" ? i.key : ""), (v) => { values[i.key] = v.trim(); });
@@ -11956,6 +11984,17 @@ magpie.plugin("library", (ctx) => {
         if (miss) { err.textContent = t("{what} is needed", { what: t(miss.label) }); ed.querySelector(`[data-key="${CSS.escape(miss.key)}"]`)?.focus(); return; }
         go.disabled = true;
         go.textContent = t("Adding…");
+        // a warning what was filled in brings (a script's path) is shown
+        // before it is added
+        const c = await loadCheck();
+        const r = c && await c.server.market(x, values).catch(() => null);
+        if (r && c.server.warns(r) > seen) {
+          seen = c.server.warns(r);
+          c.server.marketSection(x, check, r);
+          go.disabled = false;
+          go.textContent = t("Add to the library");
+          return;
+        }
         if (await addServer(x, values, agents)) closeLibModal(true);
         else { go.disabled = false; go.textContent = t("Add to the library"); }
       });

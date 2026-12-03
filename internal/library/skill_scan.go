@@ -32,7 +32,16 @@ const (
 // The folders installing it makes are left out, as the reader leaves
 // them; hidden ones are read, since an agent can run what is in them.
 func scanFolder(root string) *skillscan.Report {
-	var files []string
+	s := skillscan.New()
+	left, files := scanBytesMax, 0
+	addFolder(s, root, "", &left, &files)
+	return s.Report()
+}
+
+// addFolder reads root's files into s, each by prefix and its place in
+// root, as long as left (bytes) and files (read so far) are in the caps.
+func addFolder(s *skillscan.Scanner, root, prefix string, left, files *int) {
+	var list []string
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || p == root {
 			return nil
@@ -44,17 +53,17 @@ func scanFolder(root string) *skillscan.Report {
 			}
 			return nil
 		}
-		if len(files) >= scanFilesMax {
+		if *files+len(list) >= scanFilesMax {
 			return filepath.SkipAll
 		}
 		if !d.Type().IsRegular() || skipInSkill(name) || fromInstall(name, false, true) {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
-		files = append(files, filepath.ToSlash(rel))
+		list = append(list, filepath.ToSlash(rel))
 		return nil
 	})
-	slices.SortStableFunc(files, func(a, b string) int {
+	slices.SortStableFunc(list, func(a, b string) int {
 		if (a == "SKILL.md") != (b == "SKILL.md") {
 			if a == "SKILL.md" {
 				return -1
@@ -63,14 +72,12 @@ func scanFolder(root string) *skillscan.Report {
 		}
 		return strings.Compare(a, b)
 	})
-	s := skillscan.New()
-	left := scanBytesMax
-	for _, rel := range files {
-		b := readHead(filepath.Join(root, filepath.FromSlash(rel)), min(skillFileMax, max(left, 64)))
-		left -= len(b)
-		s.Add(rel, b)
+	for _, rel := range list {
+		b := readHead(filepath.Join(root, filepath.FromSlash(rel)), min(skillFileMax, max(*left, 64)))
+		*left -= len(b)
+		*files++
+		s.Add(prefix+rel, b)
 	}
-	return s.Report()
 }
 
 // readHead is the first n bytes of the file, ended at a line's end when
