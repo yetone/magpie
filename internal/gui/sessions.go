@@ -931,9 +931,11 @@ func warmStats(days ...int) {
 // statsIdle is how long the Sessions page's stats are kept after the last
 // ask. The page polls every 15 s while it is open; once it has been shut
 // for this long, every range's Stats (a Summary for each session ever:
-// ~15 MB of a 14k-session history), the overviews and the answers' tags
-// go. The parsed session files stay, so the next ask sums them up again
-// (~0.1 s a range) without reading a file.
+// ~15 MB of a 14k-session history), the overviews, the answers' tags and
+// the gateway sessions' projection (usage.ForgetGatewaySessions) go. The
+// parsed session files stay, so the next ask sums them up again (~0.1 s a
+// range) without reading a file; the projection is counted from the log
+// again.
 const statsIdle = 2 * time.Minute
 
 var statsIdleTimer struct {
@@ -990,6 +992,8 @@ func letGoStats() bool {
 	statsTags.m = nil
 	statsTags.Unlock()
 	sessions.ForgetKeptRanges()
+	// what every range's gateway sessions are read out of, built for them
+	usage.ForgetGatewaySessions()
 	return true
 }
 

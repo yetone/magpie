@@ -22,6 +22,12 @@ computed from the usage ledger and is not persisted. Window projections and
 routing summaries reuse versioned log snapshots; appends and rewrites invalidate
 them, and price/provider changes also invalidate priced projections. Single-session
 lookups use the cached identity index. Native exclusions are applied per caller.
+The kept projection goes with the Sessions page's stats, once no page has
+asked for two minutes or the app's page has gone away (`letGoStats`,
+`usage.ForgetGatewaySessions`); the next ask counts the ledger again. It was
+kept for the life of the process, and the start's warm-up builds it, so an
+idle app held it too: ~90 MB of a 140 MB idle heap over 250k calls in 17k
+gateway sessions (`TestForgetGatewaySessionsLetsGo`, `TestIdleStatsLetGo`).
 
 WorkBuddy and CodeBuddy Code name their conversation in `X-Conversation-ID`.
 The gateway reads it as a native session header, after the existing native

@@ -291,6 +291,30 @@ func gatewayProjection() gatewayProjectionEntry {
 	return e
 }
 
+// ForgetGatewaySessions lets go of the kept projection and the prefix it
+// is counted on from, once no page has asked for sessions for a while
+// (the app's statsIdle, or its page gone away). They were kept for the
+// life of the process: the warm-up builds them at start, so a window that
+// never showed Sessions again held them too, ~90 MB of a 140 MB idle heap
+// over 250k calls in 17k gateway sessions (Yuanshennbon32 on X: magpie on
+// Windows settled at ~600 MB). The next ask counts the log again, as a
+// start does. Says whether anything was kept.
+func ForgetGatewaySessions() bool {
+	gatewayCache.Lock()
+	defer gatewayCache.Unlock()
+	kept := gatewayCache.entry != nil || gatewayCache.prefix != nil
+	gatewayCache.entry, gatewayCache.prefix = nil, nil
+	return kept
+}
+
+// GatewaySessionsKept says whether a projection is kept, for the app's
+// tests of what its idle timers let go.
+func GatewaySessionsKept() bool {
+	gatewayCache.Lock()
+	defer gatewayCache.Unlock()
+	return gatewayCache.entry != nil
+}
+
 // gatewayPrefix is the projection's sessions as counted over the log's
 // full blocks, which never change: a new call is counted on from them
 // instead of the whole log again, ~600k calls on every poll (#2278).
