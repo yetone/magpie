@@ -110,6 +110,8 @@ func beginHandover(bundle, exe string, window bool, view string, quiet bool) boo
 	if !handsOver() {
 		return false
 	}
+	// this one runs from the copy an update moved aside now (#8280)
+	pauseReaching()
 	ho := &handover{gw: served.Load(), quit: make(chan func(), 1)}
 	if bundle != "" {
 		ho.fallback = func() error { return update.Relaunch(bundle, window, quiet) }
@@ -164,6 +166,7 @@ func (ho *handover) stay() {
 	case <-time.After(stayWait):
 	}
 	pending.Store(nil)
+	resumeReaching() // it goes on as the app
 }
 
 // stayWait bounds how long stay waits for the caller's quit, which

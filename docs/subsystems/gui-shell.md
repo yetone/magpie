@@ -1697,6 +1697,17 @@ anything else (`startShell`). A shell that ends first, or says nothing in
 `TestRelaunchShellThatNeverRanIsAnError` in
 [`retire_test.go`](../../internal/update/retire_test.go)).
 
+From the moment a handover begins, the old one runs from the copy moved
+aside, and its loops that reach other computers by themselves stop
+(`pauseReaching` in [`reaching.go`](../../internal/gui/reaching.go)): the
+remotes' updates (`provider.KeepRemotesUpdated`), the linked instruction
+sets' sync (which follows a Remote magpie's picks and borrows its skills),
+quota alerts and sign-in alerts. Before, they ran until the ack, and on for
+the up to 15 minutes a handover given up waits (#8280: macOS asked again
+about the local network after every update). A handover that stays
+(neither start ran) runs them again (`resumeReaching`). The gateway's
+requests finish as before.
+
 Once handed over, the old one does nothing beside the new one but finish
 its requests (#4938): its loops end with its backend (`backendCtx`):
 the linked instruction sets' sync (`library.KeepLinked`), quota alerts

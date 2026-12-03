@@ -219,9 +219,10 @@ func (u *updater) start() {
 	u.place(runtime.GOOS, update.GUI)
 	gateway.SetRestarter(u.restartBesideAsked) // magpie update in a terminal
 	gateway.SetForceRestarter(u.restartBesideNow)
-	gateway.SetUpdater(u.updateAsked)                   // a magpie using this one updated
-	go provider.KeepRemotesUpdated(backendCtx, Version) // and this one's remotes
-	go u.followReplaced(backendCtx)                     // the app's or magpie web's update (visamzh on X)
+	gateway.SetUpdater(u.updateAsked) // a magpie using this one updated
+	// and this one's remotes (reaching.go)
+	keepReaching(func(ctx context.Context) { provider.KeepRemotesUpdated(ctx, Version) })
+	go u.followReplaced(backendCtx) // the app's or magpie web's update (visamzh on X)
 	if u.bundle != "" {
 		go update.ForgetOldStaging(u.bundle) // #3965
 		// the app the last update replaced, once nothing runs from it

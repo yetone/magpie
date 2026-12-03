@@ -52,6 +52,8 @@ func TestHandoverSuccessor(t *testing.T) {
 // as the app does, to restart; what it set is put back after.
 func handoverSandbox(t *testing.T, up string) *gateway.Server {
 	t.Helper()
+	resetReaching()
+	t.Cleanup(resetReaching)
 	if err := provider.Save(provider.Provider{ID: "plan", Name: "Plan", Key: "upstream", Chat: up + "/v1", Models: []string{"m1"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -220,8 +222,18 @@ func TestRestartHandsTheGatewayOver(t *testing.T) {
 		}
 	}()
 
+	// a loop that reaches other computers (#8280)
+	var loop aLoop
+	keepReaching(loop.run)
+	waitFor(t, "the loop never ran", func() bool { return loop.running.Load() == 1 })
+
 	if !beginHandover("", startExe, false, "", false) {
 		t.Fatal("the restart didn't hand over")
+	}
+	// ended as the handover begins, from the copy the update moved aside,
+	// not once the new one has taken the gateway
+	if ctx := *loop.ctx.Load(); ctx.Err() == nil {
+		t.Fatal("a loop reaching other computers runs on into the handover")
 	}
 	quit := make(chan struct{})
 	leave(func() { close(quit) })
@@ -395,6 +407,9 @@ func TestHandoverNeitherStartsStaysUpAndSaysSo(t *testing.T) {
 			relaunchBinary = func(string, string, bool, string) error {
 				return errors.New("the shell that opens the new version didn't run")
 			}
+			var loop aLoop
+			keepReaching(loop.run)
+			waitFor(t, "the loop never ran", func() bool { return loop.running.Load() == 1 })
 			if !beginHandover("", startExe, false, "", false) {
 				t.Fatal("the restart didn't try to hand over")
 			}
@@ -421,6 +436,10 @@ func TestHandoverNeitherStartsStaysUpAndSaysSo(t *testing.T) {
 			if j := updates.json(); !strings.Contains(j.Error, "couldn't be started") {
 				t.Errorf("nothing says why: %+v", j)
 			}
+			// it runs on as the app: its loops too (#8280)
+			waitFor(t, "the loops didn't run again once it stayed", func() bool {
+				return loop.starts.Load() == 2 && loop.running.Load() == 1
+			})
 		})
 	}
 }
