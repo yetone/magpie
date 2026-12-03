@@ -466,6 +466,10 @@ type providerJSON struct {
 	// Claude's, the accounts are kept to Claude Code's own sign-in and
 	// serve no request through magpie (myduso on Discord)
 	SwitchOnly bool `json:"switchOnly,omitempty"`
+	// KeptTo: the agent whose own sign-in alone its accounts are kept to
+	// (provider.Provider.KeptToAgent), so it serves no request through
+	// magpie; its row says so in place of its models
+	KeptTo string `json:"keptTo,omitempty"`
 	// SignInMoves: how magpie moves Codex's or Claude Code's own sign-in
 	// between its accounts (provider.SignInMovesOf), said beside them
 	SignInMoves *provider.SignInMoves `json:"signInMoves,omitempty"`
@@ -1180,6 +1184,9 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	}
 	if p.Account != nil && p.Account.Agent == p.ID {
 		out.SignInMoves = provider.SignInMovesOf(p.ID)
+	}
+	if p.KeptToAgent() {
+		out.KeptTo = p.KeptAgentName()
 	}
 	if p.AutoSwitch {
 		out.AgyWait = provider.AgyWaiting()

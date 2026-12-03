@@ -5284,9 +5284,9 @@ function filter(keep) {
     if (!pick.items.includes(listed)) pick.items.push(listed || { ...own, custom: true });
   }
   pick.items = foldSame(pick.items);
-  // a model the filter finds among those kept for routing groups, which
-  // aren't offered: said why, rather than missing without a word
-  pick.kept = pick.modelPicker && q ? (state?.unlisted || []).filter((m) => [m.id, m.name].some((s) => s?.toLowerCase().includes(q))).slice(0, 3) : [];
+  // what a model picker's filter finds that isn't offered, said why
+  // rather than missing without a word (picknotes.js)
+  pick.kept = pick.modelPicker && q;
   pick.cursor = typeof keep === "function" ? Math.max(0, pick.items.findIndex(keep)) : 0;
   renderPickerRail();
   renderList();
@@ -5610,10 +5610,14 @@ function groupHead(o) {
   return { key: o.group + "\0own", li };
 }
 
+// keptNotes: the picker's notes for what its filter finds and doesn't
+// offer, drawn again once picknotes.js is in
+const keptNotes = () => !pick.kept ? [] : window.pickNotes?.(pick.kept) || (import("./picknotes.js").then(() => pick && window.pickNotes && renderList(), () => {}), []);
+
 function renderList() {
   const list = $("#list");
   list.replaceChildren();
-  if (!pick.items.length) { list.append(el("div", "none", t("No matches."))); for (const m of pick.kept || []) list.append(keptNote(m)); return; }
+  if (!pick.items.length) { list.append(el("div", "none", t("No matches.")), ...keptNotes()); return; }
   const hasIcons = pick.items.some((o) => o.icon || o.effortOf);
   const q = $("#q").value.trim();
   let group = null;
@@ -5676,7 +5680,7 @@ function renderList() {
     li.onclick = () => commit(o.value);
     list.append(li);
   });
-  for (const m of pick.kept || []) list.append(keptNote(m));
+  list.append(...keptNotes());
   if (pick.field.foot) list.append(el("li", "menu-foot", t(pick.field.foot)));
   list.querySelector(`li[data-i="${pick.cursor}"]`)?.scrollIntoView({ block: "nearest" });
 }
@@ -5773,37 +5777,6 @@ function foldRow(o, idx, hasIcons) {
   // Enter and Esc go on working
   li.onmousedown = (ev) => ev.preventDefault();
   li.onclick = (ev) => { ev.stopPropagation(); toggleFold(); };
-  return li;
-}
-
-// keptNote: a model of a provider set to "Only through routing groups",
-// found by the picker's filter. It isn't offered: in a group, that group
-// is, picked here at a click; in none, nothing uses it, and a click makes
-// a group of it.
-function keptNote(m) {
-  const li = el("li", "kept");
-  li.append(icon(m.icon || "generic"));
-  const words = el("span", "kept-words");
-  const model = m.name || m.id;
-  words.append(el("b", "", model));
-  const via = m.groups.map((g) => pick.options.find((o) => o.ref === g && o.group === ROUTING_GROUPS)).filter(Boolean);
-  const act = el("button", "text action");
-  if (via.length) {
-    words.append(el("span", "", t("{provider} is used only through routing groups: agents reach {model} by picking {group}.", { provider: m.provider, model, group: via.map((o) => o.label || o.value).join(", ") })));
-    act.textContent = t("Pick {group}", { group: via[0].label || via[0].value });
-    act.onclick = (ev) => { ev.stopPropagation(); commit(via[0].value); };
-  } else {
-    words.append(el("span", "", t("{provider} is used only through routing groups, and {model} is in none, so no agent can use it. Make a group of it, or untick “Only through routing groups” in {provider}'s models.", { provider: m.provider, model })));
-    act.textContent = t("Make a routing group of it");
-    act.dataset.feature = "routing groups";
-    act.onclick = (ev) => {
-      ev.stopPropagation();
-      closePicker();
-      if (mode !== "window") api("window/main?view=groups&newgroup=" + encodeURIComponent(m.id), {}).catch(statusErr);
-      else window.newGroupWith?.(m.id, m.name, ev);
-    };
-  }
-  li.append(words, act);
   return li;
 }
 
@@ -6371,8 +6344,10 @@ function renderProviders(quiet) {
     // on a plan or pay as you go, quietly (EV_John_Liu on X)
     const bill = billingWord(p.billingKind);
     if (bill) name.append(el("span", "badge bill", bill));
-    // a provider that only draws images (Settings → Image generation) says so
-    const models = n ? t(n === 1 ? "{n} model" : "{n} models", { n })
+    // a provider that only draws images (Settings → Image generation) says
+    // so; one that only switches its agent's sign-in serves none of its
+    // models (Zaneyunlive on X: "2 models", none in a group's picker)
+    const models = p.keptTo ? t("only switching {agent}'s sign-in", { agent: p.keptTo }) : n ? t(n === 1 ? "{n} model" : "{n} models", { n })
       : p.draws ? t(p.draws === 1 ? "{n} image model" : "{n} image models", { n: p.draws }) : t(p.noModels ? "usage only" : "no models exposed");
     // every account in use refused by its vendor: signed out, as the
     // accounts list says of each, not a green "signed in"
@@ -6399,7 +6374,7 @@ function renderProviders(quiet) {
       // the row names the vendor: a plan too long for the pill goes without it
       const plan = accountPlan(p.account), bare = plan.startsWith(p.name + " ") ? plan.slice(p.name.length + 1) : "";
       key = el("span", "key acct acct-plan", bare && plan.length > 15 ? bare : plan);
-      key.title = t("{agent} is signed in; its models are here for every other agent", { agent: p.account.agentName });
+      key.title = p.keptTo ? t("magpie only switches {agent}'s own sign-in between these accounts; no requests go through magpie.", { agent: p.keptTo }) : t("{agent} is signed in; its models are here for every other agent", { agent: p.account.agentName });
     } else if (p.vertex && !p.key.set) {
       // Vertex AI signs with the user's Google credentials, never a key;
       // the pill says which: the service account it acts as, else the

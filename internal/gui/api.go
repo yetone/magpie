@@ -396,6 +396,10 @@ type stateJSON struct {
 	// Unlisted are the models kept for routing groups, which the pickers
 	// don't offer: a filter that finds one of them says why it isn't there
 	Unlisted []unlistedJSON `json:"unlisted,omitempty"`
+	// KeptToAgent are the models of the providers that only switch their
+	// agent's sign-in (provider.KeptToAgent), which no picker offers: a
+	// filter that finds one says why, with a way to the provider
+	KeptToAgent []keptJSON `json:"keptToAgent,omitempty"`
 	// Recovered are magpie's files a crash left unreadable (all zero,
 	// #1505) that were read from their last good generation: the page
 	// tells the user once each
@@ -451,6 +455,26 @@ func unlistedModels() []unlistedJSON {
 			gs = []string{}
 		}
 		out = append(out, unlistedJSON{ID: e.ID, Name: e.Name, Provider: e.Provider.Name, Icon: e.Provider.Icon, Groups: gs})
+	}
+	return out
+}
+
+// keptJSON is a model of a provider kept to its agent's own sign-in, and
+// that agent, as a message names it (Provider.KeptAgentName).
+type keptJSON struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Provider   string `json:"provider"`
+	ProviderID string `json:"providerId"`
+	Icon       string `json:"icon,omitempty"`
+	Agent      string `json:"agent"`
+}
+
+// keptModels lists provider.KeptToAgent for the page.
+func keptModels() []keptJSON {
+	var out []keptJSON
+	for _, e := range provider.KeptToAgent() {
+		out = append(out, keptJSON{ID: e.ID, Name: e.Name, Provider: e.Provider.Name, ProviderID: e.Provider.ID, Icon: e.Provider.Icon, Agent: e.Provider.KeptAgentName()})
 	}
 	return out
 }
@@ -3821,6 +3845,7 @@ func state() stateJSON {
 		s.FX = costFX(s.Settings)
 	}
 	s.Unlisted = unlistedModels()
+	s.KeptToAgent = keptModels()
 	s.Fetching = provider.PluginListsComing()
 	s.CLIBehind = cliBehind()
 	s.ConfigBlocked = configBlocked()

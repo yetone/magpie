@@ -4211,6 +4211,21 @@ func Unlisted() []Entry {
 	return out
 }
 
+// KeptToAgent are the models of the providers kept to their agent's own
+// sign-in (Provider.KeptToAgent), which Served leaves out: a model picker
+// whose filter finds one says why it isn't offered (Zaneyunlive on X:
+// Antigravity CLI's models were missing from a routing group's picker
+// without a word).
+func KeptToAgent() []Entry {
+	var out []Entry
+	for _, e := range heldOffEntries() {
+		if e.Provider.KeptToAgent() {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // providerEntries is the catalog without its groups.
 func providerEntries() []Entry {
 	return heldEntries(buildEntries)
