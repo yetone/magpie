@@ -11,8 +11,9 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// gatherMessages reads one Messages stream from a remote magpie. A remote
-// HTTP 200 can still carry an API error, or end before the reply is complete.
+// gatherMessages reads one Messages stream from a remote magpie, or from
+// the relay magpie's searcher asked (#8772). An HTTP 200 can still carry
+// an API error, or end before the reply is complete.
 func gatherMessages(rd io.Reader) ([]byte, int, error) {
 	var message, usage obj
 	content := []obj{}
@@ -81,7 +82,7 @@ func gatherMessages(rd io.Reader) ([]byte, int, error) {
 			}
 		case "message_stop":
 			if message == nil || len(open) != 0 || str(message, "stop_reason") == "" {
-				return errors.New("remote message stopped before it was complete")
+				return errors.New("message stopped before it was complete")
 			}
 			return done
 		}
@@ -91,7 +92,7 @@ func gatherMessages(rd io.Reader) ([]byte, int, error) {
 		if err == nil {
 			err = io.ErrUnexpectedEOF
 		}
-		return nil, 502, fmt.Errorf("incomplete remote Messages stream: %w", err)
+		return nil, 502, fmt.Errorf("incomplete Messages stream: %w", err)
 	}
 	if failure != nil {
 		status := namedEventStatus(string(failure))
@@ -169,7 +170,7 @@ func (b *messageBlock) finish() error {
 	if b.input.Len() > 0 {
 		input := json.RawMessage(b.input.String())
 		if !json.Valid(input) {
-			return errors.New("incomplete tool input in remote reply")
+			return errors.New("incomplete tool input in the reply")
 		}
 		b.fields["input"] = input
 	}

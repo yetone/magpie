@@ -7923,8 +7923,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// a Messages client that asked for one body, of a remote magpie:
 	// asked streamed, so a proxy in front of it (a Cloudflare Tunnel's 524
 	// at about 100s) sees the remote's keepalives while the model is
-	// quiet, and the stream gathered into the body (gatherMessages, #8484)
-	wholeMessages := proto == provider.Anthropic && p.IsRemoteMagpie() && !streamOf(body)
+	// quiet, and the stream gathered into the body (gatherMessages, #8484).
+	// So is magpie's searcher (searching, search.go's searchWith): a relay
+	// that only streams wrote its search's server_tool_use and
+	// web_search_tool_result blocks into a stream alone, and answered
+	// stream:false with the text, so the pages found were lost (#8772);
+	// others turn stream:false away or answer it with nothing
+	wholeMessages := proto == provider.Anthropic && (p.IsRemoteMagpie() || searching(r.Context())) && !streamOf(body)
 	if wholeMessages {
 		body = withFields(body, map[string]any{"stream": true})
 	}

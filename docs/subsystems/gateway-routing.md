@@ -2875,6 +2875,11 @@ in it at all, no `server_tool_use` or `web_search_tool_result`
 ran no search: the tool dropped or left unused, and the model answered
 from what it knew.
 
+The searcher is asked streamed on Messages relays, its stream gathered
+into one reply (#8772, "Whole Messages replies through a remote magpie"
+below): a relay that puts its search's blocks only in a stream answered
+a whole request with the text alone, and its pages were lost.
+
 A searcher magpie picked by itself gives way to the next of `Searchers()`,
 up to three in all (#669). That fallback is not silent: `searchingInstead`
 puts on the search's `CallFor` the searcher asked first (`instead`), and
@@ -4376,8 +4381,24 @@ A reply asked whole has nothing to send until it is done, so a proxy in
 front of the remote (a Cloudflare Tunnel, about 100s) hung up with 524
 on a long generation; streamed, the remote sends its 200 and
 `: keepalive` comments after `keepHeldAfter` while the model is quiet.
-Only this hop changes: every other provider is asked as the client
-asked, and a client that streams is relayed its stream.
+Only this hop changes, and magpie's searcher's (below): every other
+provider is asked as the client asked, and a client that streams is
+relayed its stream.
+
+The searcher's request (`searchWith`'s `stream: false` body, `searching`
+on its context, also another magpie's searcher served here) is asked
+streamed and gathered the same way, to every Messages relay. An
+Anthropic-compatible relay wrote its search's `server_tool_use` and
+`web_search_tool_result` blocks into a stream alone and answered
+`stream: false` with the thinking and text, `usage.server_tool_use`
+still counting the search, so `searchWith` found no page, no `Sources:`
+went on and Claude Code's WebSearch said "No links found" (#8772,
+lixiaoshuang15 on X). A relay that turns `stream: false` away, or
+answers it with an empty 200, searches too. `gatherMessages` keeps
+server tool results whole, so `searchWith` reads the gathered body as
+before. Covered by `TestSearcherAskedStreamed` in
+[`search_stream_test.go`](../../internal/gateway/search_stream_test.go)
+(each of the three, red on the old code).
 
 The local gateway reads the stream to `message_stop` and gathers it
 ([`gatherMessages`](../../internal/gateway/gather_messages.go)) into the
