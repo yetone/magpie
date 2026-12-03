@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -11,7 +13,9 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -101,6 +105,61 @@ type caller struct {
 }
 
 type callerCtx struct{}
+
+// remoteHeld holds a request another magpie sent to the accounts of this
+// magpie's that the request is held to there (provider.RemoteHeldHeader,
+// equinox0253 on Discord: B's key for one of A's ChatGPT accounts), on
+// top of the key this magpie knows it by: access.Identity.HeldByRemote,
+// which only narrows, so a header anyone sends can take nothing more
+// than the key allows. Every route that picks an account asks that one
+// identity, as it asks a routing group's or an agent's hold. The reply
+// says it held (provider.RemoteHoldsHeader): a magpie from before says
+// nothing, and the one asking sends it no request so held.
+func remoteHeld(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		vs := r.Header.Values(provider.RemoteHeldHeader)
+		if len(vs) == 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		r.Header.Del(provider.RemoteHeldHeader)
+		w.Header().Set(provider.RemoteHoldsHeader, "1")
+		var entries []string
+		for _, v := range vs {
+			for _, a := range strings.Split(v, ",") {
+				if a = strings.TrimSpace(a); a != "" && a != provider.RemoteHoldsAsk {
+					entries = append(entries, a)
+				}
+			}
+		}
+		if len(entries) == 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		who := access.Caller(r.Context()).HeldByRemote(entries)
+		next.ServeHTTP(w, r.WithContext(access.WithIdentity(r.Context(), who)))
+	})
+}
+
+// passOnHold puts on req, a request to the Remote magpie p, the accounts
+// of p's own ctx's caller is held to (access.Identity.RemoteHeld), for p
+// to hold it to them (remoteHeld there), and takes off any it carried.
+// It fails, and nothing may be sent, when the caller is held to some of
+// p's accounts and p hasn't said it holds a request to them: a magpie
+// from before would serve the request on any account its key allows.
+func passOnHold(ctx context.Context, req *http.Request, p provider.Provider) error {
+	req.Header.Del(provider.RemoteHeldHeader)
+	held, ok := access.Caller(ctx).RemoteHeld(p.ID)
+	if !ok {
+		return nil
+	}
+	if !provider.RemoteHolds(ctx, p) {
+		name := cmp.Or(p.Name, p.ID)
+		return fmt.Errorf("this request is held to some of %s's own accounts, and %s hasn't said it holds a request to them (a magpie from before, or not reached): update magpie there", name, name)
+	}
+	req.Header.Set(provider.RemoteHeldHeader, strings.Join(held, ","))
+	return nil
+}
 
 // withCaller notes on each request who it is recorded as, and takes the
 // headers that said so off it.

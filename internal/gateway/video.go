@@ -1750,6 +1750,10 @@ func (s *Server) remoteVideoContent(ctx context.Context, w http.ResponseWriter, 
 		req.Header.Set("User-Agent", "magpie/"+Version)
 		passOnCaller(ctx, req)
 		passOnUA(req, callerUA(ctx))
+		if err := passOnHold(ctx, req, p); err != nil {
+			writeError(w, provider.Chat, http.StatusForbidden, err.Error())
+			return
+		}
 	}
 	if err := p.Sign(ctx, req, provider.Chat, nil); err != nil {
 		writeError(w, provider.Chat, 502, err.Error())

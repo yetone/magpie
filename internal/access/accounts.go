@@ -60,17 +60,36 @@ func CleanAccounts(in []string) ([]string, error) {
 		if len(a) > 300 {
 			return nil, errors.New("A key's account is at most 300 characters")
 		}
-		ref, excl := strings.CutPrefix(ref, ExcludeMark)
-		if ref = strings.TrimSpace(ref); ref == "" {
-			return nil, errors.New("A key's account is <provider>/<account> or <provider>/<key id>, like codex/me@example.com: " + a)
-		}
-		kept, err := provider.ResolveAccount(pid, ref)
-		if err != nil {
-			return nil, err
-		}
-		if excl {
-			p, r, _ := strings.Cut(kept, "/")
-			kept = p + "/" + ExcludeMark + r
+		// a Remote magpie's own account, "<remote>/<its provider>/<id>"
+		// (equinox0253 on Discord): resolved against what the remote
+		// lists, the mark before its id
+		var kept string
+		if rpid, rref, remote := strings.Cut(ref, "/"); remote {
+			rref, excl := strings.CutPrefix(strings.TrimSpace(rref), ExcludeMark)
+			if rpid = strings.TrimSpace(rpid); rpid == "" || strings.TrimSpace(rref) == "" || strings.Contains(rref, "/") {
+				return nil, errors.New("A Remote magpie's account is <remote>/<provider>/<account>, like office/codex/me@example.com: " + a)
+			}
+			var err error
+			if kept, err = provider.ResolveRemoteAccount(pid, rpid, strings.TrimSpace(rref)); err != nil {
+				return nil, err
+			}
+			if excl {
+				p, r := cutEntry(kept)
+				kept = p + "/" + ExcludeMark + r
+			}
+		} else {
+			ref, excl := strings.CutPrefix(ref, ExcludeMark)
+			if ref = strings.TrimSpace(ref); ref == "" {
+				return nil, errors.New("A key's account is <provider>/<account> or <provider>/<key id>, like codex/me@example.com: " + a)
+			}
+			var err error
+			if kept, err = provider.ResolveAccount(pid, ref); err != nil {
+				return nil, err
+			}
+			if excl {
+				p, r, _ := strings.Cut(kept, "/")
+				kept = p + "/" + ExcludeMark + r
+			}
 		}
 		if !slices.ContainsFunc(cleaned, func(o string) bool { return strings.EqualFold(o, kept) }) {
 			cleaned = append(cleaned, kept)
@@ -104,11 +123,28 @@ const ExcludeMark = "!"
 // excludedEntry is the provider and account of an entry that keeps an
 // account out, "<provider>/!<ref>".
 func excludedEntry(a string) (pid, ref string, ok bool) {
-	pid, ref, cut := strings.Cut(strings.TrimSpace(a), "/")
-	if ref, ok = strings.CutPrefix(ref, ExcludeMark); !cut || !ok || ref == "" {
+	pid, ref = cutEntry(a)
+	if ref, ok = strings.CutPrefix(ref, ExcludeMark); pid == "" || !ok || ref == "" {
 		return "", "", false
 	}
 	return pid, ref, true
+}
+
+// cutEntry is an account entry's provider and account, cut at its last
+// "/": "codex/<id>" is codex's, and a Remote magpie's own account,
+// "office/codex/<id>" (equinox0253 on Discord), is the provider
+// "office/codex"'s, which no candidate of this magpie is: the entry
+// holds what the remote serves, by the hold this magpie passes on to it
+// (RemoteHeld), never which of this magpie's keys for the remote serves.
+// An account's id is a hash, a key's fingerprint, never with a "/". No
+// "/" is no provider: "", a.
+func cutEntry(a string) (pid, ref string) {
+	a = strings.TrimSpace(a)
+	i := strings.LastIndex(a, "/")
+	if i < 0 {
+		return "", a
+	}
+	return a[:i], a[i+1:]
 }
 
 // Excluded says the entry keeps an account out, "<provider>/!<ref>".
@@ -152,7 +188,7 @@ func (who Identity) AllowsAccount(pid, ref string) bool {
 		}
 		if a == key {
 			used = true
-		} else if p, _, ok := strings.Cut(a, "/"); ok && p == pid {
+		} else if p, _ := cutEntry(a); p != "" && p == pid {
 			named = true
 		}
 	}
@@ -193,6 +229,76 @@ func (who Identity) HeldToAgent(agent string, accounts []string) Identity {
 	return who
 }
 
+// HeldByRemote is who held as well to the accounts another magpie's key
+// is held to on this magpie's (equinox0253 on Discord: B lets a gateway
+// key of its own use one of A's ChatGPT accounts, and passes the hold on
+// with each request it sends A). entries are "<provider>/<ref>" to use,
+// or "<provider>/!<ref>" to keep out, this magpie's providers and
+// accounts. It only ever narrows: an account to use is one who may use
+// already, by HeldToGroup's rule (none of a provider when none of those
+// named is), and one kept out is kept out on top of who's own. An entry
+// with no provider is passed over, and so is every one past the 500th.
+func (who Identity) HeldByRemote(entries []string) Identity {
+	var use, out []string
+	for i, a := range entries {
+		if i >= 500 {
+			break
+		}
+		a = strings.TrimSpace(a)
+		if pid, ref := cutEntry(a); pid == "" || ref == "" || len(a) > 300 {
+			continue
+		}
+		if Excluded(a) {
+			out = append(out, a)
+		} else {
+			use = append(use, a)
+		}
+	}
+	if len(use) == 0 && len(out) == 0 {
+		return who
+	}
+	if len(use) > 0 {
+		held, _ := who.heldTo(use)
+		who.Accounts = held.Accounts
+	}
+	who.Accounts = slices.Clone(who.Accounts)
+	for _, a := range out {
+		if !slices.ContainsFunc(who.Accounts, func(o string) bool { return strings.EqualFold(o, a) }) {
+			who.Accounts = append(who.Accounts, a)
+		}
+	}
+	who.agentOnly = false
+	return who
+}
+
+// RemoteHeld is the entries of who's accounts that name provider pid's
+// own accounts on the Remote magpie pid ("<pid>/<provider>/<ref>", and
+// "<pid>/<provider>/!<ref>" kept out), each as that magpie's own
+// ("<provider>/<ref>"), for the hold passed on with a request to it
+// (HeldByRemote there). A provider of the remote held to none of its
+// accounts is "<provider>/-", an account no magpie has. False when who's
+// accounts name none of the remote's.
+func (who Identity) RemoteHeld(pid string) ([]string, bool) {
+	var out []string
+	head := strings.ToLower(strings.TrimSpace(pid)) + "/"
+	for _, a := range who.Accounts {
+		a = strings.TrimSpace(a)
+		if len(a) <= len(head) || !strings.EqualFold(a[:len(head)], head) {
+			continue
+		}
+		rest := a[len(head):]
+		p, ref := cutEntry(rest)
+		if p == "" || ref == "" {
+			continue // the remote's own key on this magpie, "<pid>/<fingerprint>"
+		}
+		if ref == heldToNone {
+			rest = p + "/-"
+		}
+		out = append(out, rest)
+	}
+	return out, len(out) > 0
+}
+
 // AgentOnly says every account who is held to is the one its agent was
 // set to use (HeldToAgent), none a gateway key's or a routing group's.
 func (who Identity) AgentOnly() bool { return who.agentOnly }
@@ -208,7 +314,7 @@ func (who Identity) KeyHeld() bool {
 // NamesProvider says who's accounts name some account of provider pid.
 func (who Identity) NamesProvider(pid string) bool {
 	for _, a := range who.Accounts {
-		if p, _, ok := strings.Cut(strings.TrimSpace(a), "/"); ok && strings.EqualFold(p, pid) {
+		if p, _ := cutEntry(a); p != "" && strings.EqualFold(p, pid) {
 			return true
 		}
 	}
@@ -222,8 +328,8 @@ func (who Identity) heldTo(accounts []string) (Identity, bool) {
 	var order []string
 	for _, a := range accounts {
 		a = strings.TrimSpace(a)
-		pid, ref, ok := strings.Cut(a, "/")
-		if pid = strings.ToLower(pid); !ok || pid == "" || ref == "" {
+		pid, ref := cutEntry(a)
+		if pid = strings.ToLower(pid); pid == "" || ref == "" {
 			continue
 		}
 		if _, seen := named[pid]; !seen {
@@ -236,14 +342,14 @@ func (who Identity) heldTo(accounts []string) (Identity, bool) {
 	}
 	var out []string
 	for _, a := range who.Accounts {
-		if pid, _, _ := strings.Cut(strings.TrimSpace(a), "/"); named[strings.ToLower(pid)] == nil {
+		if pid, _ := cutEntry(a); named[strings.ToLower(pid)] == nil {
 			out = append(out, a)
 		}
 	}
 	for _, pid := range order {
 		some := false
 		for _, a := range named[pid] {
-			_, ref, _ := strings.Cut(a, "/")
+			_, ref := cutEntry(a)
 			if who.AllowsAccount(pid, ref) && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, a) }) {
 				out, some = append(out, a), true
 			}

@@ -631,6 +631,14 @@ func accountAllowed(who access.Identity, c candidate) bool {
 	if len(who.Accounts) == 0 {
 		return true
 	}
+	// held to some of a Remote magpie's own accounts: it serves only when
+	// it holds the request to them (passOnHold), which one from before
+	// wouldn't
+	if c.p.IsRemoteMagpie() {
+		if _, held := who.RemoteHeld(c.p.ID); held && !provider.RemoteHolds(context.Background(), c.p) {
+			return false
+		}
+	}
 	return who.AllowsAccount(c.p.ID, c.p.AccountID())
 }
 

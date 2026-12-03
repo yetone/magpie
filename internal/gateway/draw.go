@@ -1601,6 +1601,9 @@ func (s *Server) sendWith(ctx context.Context, p provider.Provider, method, url,
 		req.Header.Set("User-Agent", "magpie/"+Version)
 		passOnCaller(ctx, req)
 		passOnUA(req, callerUA(ctx))
+		if err := passOnHold(ctx, req, p); err != nil {
+			return nil, http.StatusForbidden, err
+		}
 	}
 	if sign {
 		if err := p.Sign(ctx, req, provider.Chat, body); err != nil {

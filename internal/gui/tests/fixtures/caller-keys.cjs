@@ -149,10 +149,19 @@ function fixture(lang, theme, events, options = {}) {
         { id: "cf/@cf/cloudflare/clef", name: "Clef", provider: "cf", providerName: "Cloudflare", decides: true },
         { id: "ts/jev-latest", name: "Jev", provider: "ts", providerName: "TypeSafe", decides: true },
       ] : []),
+      // options.remote: a Remote magpie, Office, and its models
+      ...(options.remote ? [{ id: "office/codex/gpt-5.5", name: "GPT-5.5", provider: "office", providerName: "Office" }] : []),
     ], accounts: options.accounts === false ? [] : [
       { id: "relay/me@example.com", name: "me@example.com", provider: "relay", providerName: "Relay", account: true, plan: "Pro" },
       { id: "relay/spare@example.com", name: "spare@example.com", provider: "relay", providerName: "Relay", account: true },
       { id: "openai/k-1a2b3c", name: "k-1a2b3c", provider: "openai", providerName: "OpenAI", key: true },
+      // options.remote: this magpie's key for Office, and Office's own
+      // accounts (equinox0253 on Discord), "<remote>/<provider>/<id>"
+      ...(options.remote ? [
+        { id: "office/k-9f8e7d", name: "k-9f8e7d", provider: "office", providerName: "Office", key: true },
+        { id: "office/codex/acct-a1", name: "a1@example.com", provider: "office/codex", providerName: "Office · Codex", account: true, plan: "Pro", remote: "office" },
+        { id: "office/codex/acct-a2", name: "a2@example.com", provider: "office/codex", providerName: "Office · Codex", account: true, remote: "office" },
+      ] : []),
     ], providers: options.emptyProvider ? [{ id: "later/*", name: "Later", provider: "later", providerName: "Later" }] : [], groups: accountGroups });
     // the MCP servers and tools a key may be held to: magpie's own, then
     // the Library's (wakaka on Discord)

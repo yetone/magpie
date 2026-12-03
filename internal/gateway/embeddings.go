@@ -462,6 +462,9 @@ func (s *Server) retrieveOpen(ctx context.Context, p provider.Provider, proto pr
 		req.Header.Set("User-Agent", "magpie/"+Version)
 		passOnCaller(ctx, req)
 		passOnUA(req, callerUA(ctx))
+		if err := passOnHold(ctx, req, p); err != nil {
+			return nil, nil, "", http.StatusForbidden, err
+		}
 	}
 	if err := p.Sign(ctx, req, proto, body); err != nil {
 		return nil, nil, "", 502, err

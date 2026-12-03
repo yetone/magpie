@@ -624,7 +624,8 @@ async function gatewayAccountGroupsEditor() {
         e.preventDefault();
         e.stopPropagation();
         if (pick.classList.contains("open")) return closeProtoMenu();
-        const opts = (accounts || []).map((a) => ({ v: a.id, name: a.name, note: a.plan ? a.providerName + " · " + planName(a.plan) : a.providerName, literalName: true }));
+        // a Remote magpie's own accounts hold a key, not a group
+        const opts = (accounts || []).filter((a) => !a.remote).map((a) => ({ v: a.id, name: a.name, note: a.plan ? a.providerName + " · " + planName(a.plan) : a.providerName, literalName: true }));
         // one signed out since stays, matching nothing, until it is unticked
         for (const v of g.accounts) if (!opts.some((o) => o.v.toLowerCase() === v.toLowerCase())) opts.push({ v, name: v, note: "Not signed in now", literalName: true });
         openProtoMenu(pick, opts, [...g.accounts], (picked) => {
@@ -729,13 +730,15 @@ function gatewayModelsBadge(k) {
     // names (#905): a provider none of whose accounts is picked is used on
     // every one, and its unticked accounts say so (#2077: unticking all of
     // Codex's left Codex's models served)
-    const named = new Set(as.flatMap((v) => v.startsWith("@") ? (groups || []).find((g) => "@" + g.id === v)?.accounts || [] : [v]).map((v) => v.split("/")[0].toLowerCase()));
+    // (a Remote magpie's own account, "<remote>/<provider>/<id>", names
+    // "<remote>/<provider>")
+    const named = new Set(as.flatMap((v) => v.startsWith("@") ? (groups || []).find((g) => "@" + g.id === v)?.accounts || [] : [v]).map((v) => v.slice(0, v.lastIndexOf("/")).toLowerCase()));
     // a provider the key's models leave out is used on none of its
     // accounts: with no model picked, every provider no account is
     // picked of (access.HeldModels)
     const modelsReach = (pid) => ms.some((m) => {
-      const head = m.split("/")[0].toLowerCase();
-      return head === pid || head.includes("*");
+      const l = m.toLowerCase(), head = l.split("/")[0];
+      return l.startsWith(pid + "/") || head.includes("*") || pid.startsWith(head + "/") && l === head + "/*";
     });
     for (const a of accounts || []) {
       accountsSet.add(a.id);
@@ -746,7 +749,9 @@ function gatewayModelsBadge(k) {
           : t("Not used: no {provider} model or account is picked", { provider: a.providerName }))
         : a.plan ? a.providerName + " · " + planName(a.plan) : a.providerName;
       const o = { v: a.id, name: a.name, note, literalName: true };
-      ofProvider.set(a.provider, [...(ofProvider.get(a.provider) || []), o]);
+      // a Remote magpie's own accounts after that remote's models
+      const under = a.remote || a.provider;
+      ofProvider.set(under, [...(ofProvider.get(under) || []), o]);
     }
     let listed = "";  // the provider whose models the list is in
     const endBlock = () => {
@@ -857,7 +862,8 @@ function gatewayModelsBadge(k) {
 
 // isKeptOut: an account entry "<provider>/!<id>" keeps that account out
 // (access.ExcludeMark): the key uses every other, those signed in later too
-const isKeptOut = (a) => /^[^/]+\/!./.test(a) || a.startsWith("!@");
+// (and "<remote>/<provider>/!<id>", one of a Remote magpie's own)
+const isKeptOut = (a) => /^[^/]+(\/[^/!][^/]*)?\/!./.test(a) || a.startsWith("!@");
 // keptIn is the account a kept-out entry names, "<provider>/<id>"
 const keptIn = (a) => a.startsWith("!@") ? a.slice(1) : a.replace("/!", "/");
 
@@ -873,7 +879,7 @@ async function gatewayKeptOutPick(k, anchor) {
   if (!anchor.isConnected) return;
   const opts = [{ v: "", name: "No account kept out", note: "" }];
   for (const a of accounts || []) {
-    const slash = a.id.indexOf("/");
+    const slash = a.id.lastIndexOf("/");
     opts.push({ v: a.id.slice(0, slash) + "/!" + a.id.slice(slash + 1), name: a.name, note: a.plan ? a.providerName + " · " + planName(a.plan) : a.providerName, literalName: true });
   }
   // a group kept out, each of its accounts as they are now (LeiWang_2000 on X)

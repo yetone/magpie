@@ -92,8 +92,8 @@ func HeldModels(models, accounts []string) []string {
 	}
 	var out []string
 	for _, a := range accounts {
-		pid, _, ok := strings.Cut(strings.TrimSpace(a), "/")
-		if !ok || pid == "" || Excluded(a) {
+		pid, _ := cutEntry(a)
+		if pid == "" || Excluded(a) {
 			continue
 		}
 		m := pid + "/*"

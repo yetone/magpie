@@ -529,7 +529,7 @@ func foldUsed(child, issuer []string) []string {
 	byProvider := func(as []string) map[string][]string {
 		m := map[string][]string{}
 		for _, a := range as {
-			if p, _, ok := strings.Cut(strings.ToLower(strings.TrimSpace(a)), "/"); ok {
+			if p, _ := cutEntry(strings.ToLower(a)); p != "" {
 				m[p] = append(m[p], a)
 			}
 		}
@@ -538,13 +538,13 @@ func foldUsed(child, issuer []string) []string {
 	cs, ps := byProvider(child), byProvider(issuer)
 	var out []string
 	for _, a := range child {
-		p, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(a)), "/")
+		p, _ := cutEntry(strings.ToLower(a))
 		if _, named := ps[p]; !named || slices.ContainsFunc(ps[p], func(x string) bool { return strings.EqualFold(x, a) }) {
 			out = append(out, a)
 		}
 	}
 	for _, a := range issuer {
-		p, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(a)), "/")
+		p, _ := cutEntry(strings.ToLower(a))
 		mine := slices.ContainsFunc(cs[p], func(x string) bool {
 			return slices.ContainsFunc(ps[p], func(y string) bool { return strings.EqualFold(x, y) })
 		})
@@ -561,7 +561,7 @@ func (who Identity) allowsEntry(a string) bool {
 	if Excluded(a) {
 		return true
 	}
-	p, ref, _ := strings.Cut(a, "/")
+	p, ref := cutEntry(a)
 	return who.AllowsAccount(p, ref)
 }
 

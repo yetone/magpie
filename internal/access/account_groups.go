@@ -266,7 +266,7 @@ func expandGroups(accounts []string, read func() ([]AccountGroup, error)) ([]str
 		}
 		for _, m := range gs[i].Accounts {
 			if kept {
-				p, r, _ := strings.Cut(m, "/")
+				p, r := cutEntry(m)
 				add(p + "/" + ExcludeMark + r)
 			} else {
 				add(m)

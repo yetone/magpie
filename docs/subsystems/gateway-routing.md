@@ -1012,6 +1012,16 @@ every caller does.
   The choices are written on Save, before the provider's own save,
   through `POST /api/provider/agentaccount` (`provider.SetAgentAccount`).
 
+- `remoteHeld` in
+  [`remote_magpie.go`](../../internal/gateway/remote_magpie.go), in the
+  chain between `keyLimited` and `agentHeld`, holds a request another
+  magpie sends with `X-Magpie-Held-Accounts` (a key there held to this
+  magpie's own accounts) by `access.Identity.HeldByRemote`: the strict
+  intersection with this key's own list, so the sender narrows and never
+  widens, and the reply says `X-Magpie-Holds-Accounts: 1`. The sending
+  side is `passOnHold`, at every send to a Remote magpie; see
+  [providers-accounts](providers-accounts.md).
+
 - Magpie's own requests are one more agent, `OwnAgent` ("magpie"; nb5p
   on Discord: Claude Code and Codex each on a relay key, memory tidying on
   a third). The editor's Add agent offers it first as "Magpie's own

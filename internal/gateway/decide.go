@@ -686,6 +686,9 @@ func (s *Server) postDecideSent(ctx context.Context, p provider.Provider, model 
 	if p.IsRemoteMagpie() {
 		req.Header.Set("User-Agent", "magpie/"+Version)
 		passOnCaller(ctx, req)
+		if err := passOnHold(ctx, req, p); err != nil {
+			return decided{}, err
+		}
 	}
 	p.DecideHeaders(req.Header)
 	if via == provider.ViaVercelEval {
