@@ -117,7 +117,7 @@ func TestZenFreeClaudeCodeTools(t *testing.T) {
 	if sent["stream"] != true {
 		t.Fatalf("not streamed: %v", sent)
 	}
-	if n := toolNames(sent); strings.Join(n, ",") != "Bash,read,grep,edit,glob,shell" {
+	if n := toolNames(sent); strings.Join(n, ",") != "Bash,read,grep,edit,glob,question,shell,skill,subagent,webfetch,websearch,write,execute" {
 		t.Fatalf("tools %v", n)
 	}
 	tc, _ := json.Marshal(sent["tool_choice"])
@@ -164,7 +164,7 @@ func TestZenFreeCodexStubs(t *testing.T) {
 	rec := zenSend(t, s, "/v1/responses", `{"model":"zen/mimo-v2.6-flash-free","stream":true,"input":"look",`+
 		`"tools":[{"type":"function","name":"shell","parameters":{"type":"object","properties":{"command":{"type":"array"}}}}],"tool_choice":"auto"}`)
 	sent := got["opencode.ai"][0]
-	if n := toolNames(sent); strings.Join(n, ",") != "shell,edit,glob,grep,read" {
+	if n := toolNames(sent); strings.Join(n, ",") != "shell,edit,glob,grep,question,read,skill,subagent,webfetch,websearch,write,execute" {
 		t.Fatalf("tools %v", n)
 	}
 	if sent["tool_choice"] != "auto" {
@@ -232,7 +232,7 @@ func TestZenFreeZeroCostModels(t *testing.T) {
 		zenSend(t, s, "/v1/chat/completions", strings.Replace(body, "%s", m, 1))
 		sent := got["opencode.ai"][i]
 		free := i < 2
-		if n := strings.Join(toolNames(sent), ","); (n == "Bash,edit,glob,grep,read,shell") != free {
+		if n := strings.Join(toolNames(sent), ","); (n == "Bash,edit,glob,grep,question,read,shell,skill,subagent,webfetch,websearch,write,execute") != free {
 			t.Errorf("%s: tools %s", m, n)
 		}
 		if (sent["stream"] == true) != free {
@@ -289,7 +289,7 @@ func TestZenFreeAtInferenceURL(t *testing.T) {
 		t.Fatalf("paths %v", paths)
 	}
 	tools, _ := sent[0]["tools"].([]any)
-	if len(tools) != 5 {
+	if len(tools) != len(provider.OpenCodeTools) {
 		t.Fatalf("tools %v", sent[0]["tools"])
 	}
 	for _, tl := range tools {

@@ -95,7 +95,9 @@ func RetryOpenCodeFreeOnZen(p Provider, proto Protocol, req *http.Request, res *
 	}
 	sent, _ := io.ReadAll(body)
 	body.Close()
-	model := gjson.GetBytes(sent, "model").String()
+	// read plain: the body went gzipped (OpenCodeCompressed), and goes
+	// again to Zen as it went, with its header
+	model := gjson.GetBytes(OpenCodePlain(req.Header, sent), "model").String()
 	hint := fmt.Sprintf("OpenCode Go doesn't serve %s: pick a model the OpenCode Go provider lists", model)
 	zen := openCodeGoToZenFree(req.URL.String(), proto)
 	// Go saying its plan doesn't include the model is its word over

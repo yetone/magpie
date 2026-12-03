@@ -27,18 +27,21 @@ import (
 )
 
 // OpenCodeVersion is the oldest OpenCode release magpie says it is to
-// OpenCode's gateway: 2.2.5, npm's latest @opencode/cli on 2026-11-01.
+// OpenCode's gateway: 2.4.4, npm's latest @opencode/cli on 2026-12-02, and
+// at least 2.4.3, the first to gzip its requests to OpenCode's gateway
+// (OpenCodeCompressed), so a request never says a version that wouldn't
+// send what it sends.
 // Since 2026-10-26 Zen's free tier answers 429 FreeUsageLimitError ("Free
 // models work in OpenCode") to OpenCode 1.19.0's User-Agent whatever the
 // request says (#3491). A fixed version goes stale as OpenCode updates
 // itself, so the one sent is what OpenCode's own updater says is latest
 // (openCodeLatest), never older than this.
-const OpenCodeVersion = "2.2.5"
+const OpenCodeVersion = "2.4.4"
 
 // OpenCodeUserAgent is the User-Agent OpenCode sends on every protocol,
 // opencode/${channel}/${version}/${name} (packages/core/src/app.ts), as
-// @opencode/cli 2.2.5 sent it to Zen on 2026-11-01:
-// opencode/latest/2.2.5/cli.
+// @opencode/cli 2.4.4 sent it to Zen on 2026-12-02:
+// opencode/latest/2.4.4/cli.
 func OpenCodeUserAgent() string {
 	return "opencode/latest/" + openCodeLatest() + "/cli"
 }
@@ -134,8 +137,9 @@ func openCodeAtLeast(a, b string) bool {
 const OpenCodeAnonymousKey = "public"
 
 // OpenCodeClient makes a request to OpenCode's gateway (Zen or Go) carry
-// what OpenCode 2.2.5 itself sends there, as captured on 2026-11-01
-// (testdata/opencode-2.2.5-chat.json): its User-Agent (OpenCodeUserAgent),
+// what OpenCode 2.4.4 itself sends there, as captured on 2026-12-02
+// (testdata/opencode-2.4.4-chat.json; packages/core/src/session/
+// model-request.ts:327-335): its User-Agent (OpenCodeUserAgent),
 // trace headers b3 and traceparent (one trace a session, a new span each
 // request), x-opencode-client cli, the project dir is in
 // (OpenCodeProject), and the session in x-opencode-session,
@@ -146,7 +150,8 @@ const OpenCodeAnonymousKey = "public"
 // reads the session id as OpenCode lays one out (openCodeSession); session
 // names the conversation, whose turns keep one session id, which Zen routes
 // and caches by. dir is the folder the agent works in, the home folder
-// when "". The order 2.2.5 sends them in isn't kept: Go's HTTP/1 writes
+// when "". Its body goes gzipped (OpenCodeCompressed). The order 2.4.4
+// sends them in isn't kept: Go's HTTP/1 writes
 // headers sorted and HTTP/2 in no fixed order.
 func OpenCodeClient(h http.Header, session, dir string) {
 	id := openCodeSession(session)
@@ -267,19 +272,28 @@ func (p Provider) openCodeGoFree(model string) bool {
 // openCodeFreeIDs are Zen's free models whose ids don't end in -free.
 var openCodeFreeIDs = map[string]bool{"big-pickle": true, "grok-code": true}
 
-// OpenCodeTools are OpenCode 2's core tools, which Zen's free tier wants
-// offered, by name: shell, not 1.x's bash (what 2.2.5 sent on 2026-11-01).
-var OpenCodeTools = []string{"edit", "glob", "grep", "read", "shell"}
+// OpenCodeTools are the tools OpenCode 2.4.4 offers a model, by name and
+// in its order (shell, not 1.x's bash), as it sent them to Zen on
+// 2026-12-02 (testdata/opencode-2.4.4-chat.json). Zen's free tier wants
+// OpenCode's tools offered: 2.2.5 offered five, 2.4.4 offers twelve.
+var OpenCodeTools = []string{"edit", "glob", "grep", "question", "read", "shell", "skill", "subagent", "webfetch", "websearch", "write", "execute"}
 
-// OpenCodeToolSchemas are the parameters OpenCode 2.2.5 gives its core
-// tools, as it sent them to Zen (testdata/opencode-2.2.5-chat.json). Zen's
-// free tier answers 403 FreeTierError to one offered with no parameters.
+// OpenCodeToolSchemas are the parameters OpenCode 2.4.4 gives its tools,
+// as it sent them to Zen (testdata/opencode-2.4.4-chat.json). Zen's free
+// tier answers 403 FreeTierError to one offered with no parameters.
 var OpenCodeToolSchemas = map[string]string{
-	"edit":  `{"type":"object","properties":{"path":{"type":"string","description":"File to edit"},"oldString":{"type":"string","description":"Exact text to find and replace"},"newString":{"type":"string","description":"Text to replace oldString with (must differ from oldString)"},"replaceAll":{"type":"boolean","description":"Whether to replace every occurrence of oldString. When false, oldString must match exactly once. Defaults to false."}},"required":["path","oldString","newString"],"additionalProperties":false}`,
-	"glob":  `{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern to match files against"},"path":{"type":"string","description":"Directory to search. Defaults to the current working directory."},"hidden":{"type":"boolean","description":"Include hidden files and directories (default: false)."},"limit":{"type":"integer","exclusiveMinimum":0,"description":"Maximum number of matching files to return (default: 100)"}},"required":["pattern"],"additionalProperties":false}`,
-	"grep":  `{"type":"object","properties":{"pattern":{"type":"string","minLength":1,"description":"Regular expression or literal text to match in file contents."},"path":{"type":"string","description":"File or directory to search. Defaults to the current working directory."},"include":{"type":"string","description":"Glob pattern to filter files (for example, \"*.js\" or \"*.{ts,tsx}\")"},"literal":{"type":"boolean","description":"Treat ` + "`pattern`" + ` as exact text instead of a regular expression (default: false)."},"caseSensitive":{"type":"boolean","description":"Use case-sensitive matching (default: true)."},"limit":{"type":"integer","exclusiveMinimum":0,"description":"Maximum number of matching lines to return (default: 100)"}},"required":["pattern"],"additionalProperties":false}`,
-	"read":  `{"type":"object","properties":{"path":{"type":"string","description":"File or directory to read"},"offset":{"type":"integer","minimum":0,"description":"The line or directory entry to start reading from (1-based)"},"limit":{"type":"integer","minimum":0,"description":"The maximum number of lines or directory entries to read (defaults to and capped at 2000)"}},"required":["path"],"additionalProperties":false}`,
-	"shell": `{"type":"object","properties":{"command":{"type":"string","description":"Shell command string to execute"},"workdir":{"type":"string","description":"Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead."},"timeout":{"type":"integer","minimum":0,"description":"Timeout in milliseconds. Set to 0 to disable the timeout. Defaults to 120000 for foreground commands. Background commands have no timeout by default."},"background":{"type":"boolean","description":"Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion."}},"required":["command"],"additionalProperties":false}`,
+	"edit":      `{"type":"object","properties":{"path":{"type":"string","description":"File to edit"},"oldString":{"type":"string","description":"Exact text to find and replace"},"newString":{"type":"string","description":"Text to replace oldString with (must differ from oldString)"},"replaceAll":{"type":"boolean","description":"Whether to replace every occurrence of oldString. When false, oldString must match exactly once. Defaults to false."}},"required":["path","oldString","newString"],"additionalProperties":false}`,
+	"glob":      `{"type":"object","properties":{"pattern":{"type":"string","description":"Glob pattern to match files against"},"path":{"type":"string","description":"Directory to search. Defaults to the current working directory."},"hidden":{"type":"boolean","description":"Include hidden files and directories (default: false)."},"limit":{"type":"integer","exclusiveMinimum":0,"description":"Maximum number of matching files to return (default: 100)"}},"required":["pattern"],"additionalProperties":false}`,
+	"grep":      `{"type":"object","properties":{"pattern":{"type":"string","minLength":1,"description":"Regular expression or literal text to match in file contents."},"path":{"type":"string","description":"File or directory to search. Defaults to the current working directory."},"include":{"type":"string","description":"Glob pattern to filter files (for example, \"*.js\" or \"*.{ts,tsx}\")"},"literal":{"type":"boolean","description":"Treat ` + "`" + `pattern` + "`" + ` as exact text instead of a regular expression (default: false)."},"caseSensitive":{"type":"boolean","description":"Use case-sensitive matching (default: true)."},"limit":{"type":"integer","exclusiveMinimum":0,"description":"Maximum number of matching lines to return (default: 100)"}},"required":["pattern"],"additionalProperties":false}`,
+	"question":  `{"type":"object","properties":{"questions":{"type":"array","items":{"type":"object","properties":{"question":{"type":"string","description":"Complete question"},"header":{"type":"string","description":"Very short label (max 30 chars)"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string","description":"Display text (1-5 words, concise)"},"description":{"type":"string","description":"Explanation of choice"}},"required":["label","description"],"additionalProperties":false},"description":"Available choices"},"multiple":{"type":"boolean"}},"required":["question","header","options"],"additionalProperties":false},"minItems":1,"description":"Questions to ask"}},"required":["questions"],"additionalProperties":false}`,
+	"read":      `{"type":"object","properties":{"path":{"type":"string","description":"File or directory to read"},"offset":{"type":"integer","description":"The line or directory entry to start reading from (1-based)"},"limit":{"type":"integer","minimum":0,"description":"The maximum number of lines or directory entries to read (defaults to and capped at 2000)"}},"required":["path"],"additionalProperties":false}`,
+	"shell":     `{"type":"object","properties":{"command":{"type":"string","description":"Shell command string to execute"},"workdir":{"type":"string","description":"Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead."},"timeout":{"type":"integer","minimum":0,"description":"Optional timeout in milliseconds (default 120000). When it expires, a foreground command moves to the background and a background command is stopped."},"background":{"type":"boolean","description":"Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion."}},"required":["command"],"additionalProperties":false}`,
+	"skill":     `{"type":"object","properties":{"id":{"type":"string","description":"The ID of an available skill or a skill explicitly referenced by the user"}},"required":["id"],"additionalProperties":false}`,
+	"subagent":  `{"type":"object","properties":{"agent":{"type":"string","description":"The type of specialized agent to use for this task. If the user asks for a subagent by a name that is not one of the available subagents, they most likely mean a model: pick a suitable agent and pass the name through the model parameter instead."},"description":{"type":"string","description":"A short 3-5 word label for the task, displayed to the user"},"prompt":{"type":"string","description":"The task for the subagent to perform"},"model":{"type":"string","description":"NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can't run subagents. The value is written as \"providerID/modelID\", or \"providerID/modelID#variant\" to include a variant. Do not guess the ID: look the model up with the models tool, filtering to your own provider first."},"sessionID":{"type":"string","pattern":"^ses","description":"Send a follow-up to an existing subagent, running or finished. Omit to start a new one."}},"required":["agent","description","prompt"],"additionalProperties":false}`,
+	"webfetch":  `{"type":"object","properties":{"url":{"type":"string","description":"The HTTP or HTTPS URL to fetch content from"},"format":{"type":"string","enum":["text","markdown","html"],"description":"The format to return the content in. Defaults to markdown."},"timeout":{"type":"number","exclusiveMinimum":0,"maximum":120,"description":"Optional timeout in seconds (maximum: 120)"}},"required":["url"],"additionalProperties":false}`,
+	"websearch": `{"type":"object","properties":{"query":{"type":"string","description":"Websearch query"}},"required":["query"],"additionalProperties":false}`,
+	"write":     `{"type":"object","properties":{"path":{"type":"string","description":"Path to the file to write to"},"content":{"type":"string","description":"Content to write to the file"}},"required":["path","content"],"additionalProperties":false}`,
+	"execute":   `{"type":"object","properties":{"code":{"type":"string"}},"required":["code"],"additionalProperties":false}`,
 }
 
 // OpenCodeFreeURL is where a request on proto to Zen's free tier goes,
@@ -370,9 +384,9 @@ func OpenCodeHasEnvironment(system string) bool {
 	return openCodeHasEnvironment.MatchString(system)
 }
 
-// OpenCodeEnvironment is OpenCode 2.2.5's environment block, word for word
+// OpenCodeEnvironment is OpenCode 2.4.4's environment block, word for word
 // (packages/core/src/instructions/builtins.ts, as 2.2.5 sent it to Zen on
-// 2026-11-01), said for dir, the home folder when "". Zen's free tier
+// 2026-11-01 and 2.4.4 on 2026-12-02), said for dir, the home folder when "". Zen's free tier
 // serves a request as OpenCode's own only when a system message carries
 // one; without it a request gets a small allowance a day, then 429
 // FreeUsageLimitError ("Free models work in OpenCode"), and fixed text in

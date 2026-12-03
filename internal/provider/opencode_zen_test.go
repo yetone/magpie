@@ -79,7 +79,7 @@ func TestOpenCodeGoOwnFreeModelsAreNotZens(t *testing.T) {
 }
 
 // The Test button's probe of a free model is streamed and offers
-// OpenCode's five core tools, each in the protocol's own tool shape.
+// OpenCode's tools, each in the protocol's own tool shape.
 func TestZenFreeProbe(t *testing.T) {
 	for proto, key := range map[Protocol]string{Chat: "function", Responses: "name", Anthropic: "input_schema"} {
 		var m map[string]any

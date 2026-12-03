@@ -29,6 +29,9 @@ func TestMain(m *testing.M) {
 		// the fakes of ChatGPT's backend read turns plain; codex_zstd's
 		// tests send them as the real one is sent
 		CodexZstdForTests(false)
+		// and bodies to OpenCode's gateway plain; opencode_gzip's tests send
+		// them gzipped, as OpenCode 2.4.3 and later do
+		OpenCodeGzipForTests(false)
 		// the fakes' device sign-ins give an interval of 0: polled at
 		// once, not a second apart (#2051)
 		devicePollFloor = 10 * time.Millisecond

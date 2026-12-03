@@ -1234,6 +1234,11 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 		r.Error = err.Error()
 		return r
 	}
+	if OpenCodeURL(url) {
+		// gzipped, as the gateway sends it and OpenCode 2.4.3 and later
+		// send theirs (opencode_gzip.go)
+		OpenCodeCompressed(req, body)
+	}
 	if p.chatGPTDraws(model) && strings.HasSuffix(req.URL.Path, "/images/generations") {
 		// as the gateway asks it: the images API answers in JSON, not the
 		// stream Codex's signing asks of its Responses, with Codex CLI's

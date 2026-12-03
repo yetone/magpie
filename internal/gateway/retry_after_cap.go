@@ -106,17 +106,22 @@ func (c *retryCapWriter) Flush() {
 // the connection's own writer (deadlines, Hijack).
 func (c *retryCapWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
-// capRetryAfter writes h's Retry-After, in seconds or as a date, down to
-// RetryAfterCap when it says to wait longer. A shorter one, or none, is
-// left as it is: the cap is never a floor.
+// capRetryAfter writes h's Retry-After, in seconds or as a date, and its
+// retry-after-ms down to RetryAfterCap when they say to wait longer. A
+// shorter one, or none, is left as it is: the cap is never a floor.
+// retry-after-ms is passed on with a vendor's refusal (keepRetry), and
+// OpenCode and OpenAI's and Anthropic's SDKs read it before Retry-After.
 func capRetryAfter(h http.Header, now time.Time) {
-	v := h.Get("Retry-After")
-	if v == "" {
+	v, ms := h.Get("Retry-After"), h.Get("Retry-After-Ms")
+	if v == "" && ms == "" {
 		return
 	}
 	most := settings.Shared().RetryAfterCap
 	if most == nil || *most <= 0 {
 		return
+	}
+	if n, err := strconv.ParseFloat(ms, 64); err == nil && n > float64(*most)*1000 {
+		h.Set("Retry-After-Ms", strconv.Itoa(*most*1000))
 	}
 	var wait time.Duration
 	if n, err := strconv.ParseFloat(v, 64); err == nil {

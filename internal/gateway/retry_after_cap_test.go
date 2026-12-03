@@ -98,17 +98,21 @@ func TestRetryAfterCapLeavesTheRestWhole(t *testing.T) {
 
 // A vendor's own Retry-After, passed on with its 429 (keepRetry), is
 // bounded the same way: Antigravity's quota runs out with a reset hours
-// away, said by the vendor rather than by magpie's rest.
+// away, said by the vendor rather than by magpie's rest. So is its
+// retry-after-ms, passed on beside it (OpenCode's gateway; OpenCode and
+// the OpenAI and Anthropic SDKs read it first).
 func TestRetryAfterCapBoundsTheVendorsOwn(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		cap        int
-		said, want string
+		name           string
+		cap            int
+		said, want     string
+		saidMs, wantMs string
 	}{
-		{"unset", 0, "19821", "19821"},
-		{"over", 60, "19821", "60"},
-		{"under", 60, "30", "30"},
-		{"date", 60, time.Now().Add(5 * time.Hour).UTC().Format(http.TimeFormat), "60"},
+		{"unset", 0, "19821", "19821", "19821000", "19821000"},
+		{"over", 60, "19821", "60", "19821000", "60000"},
+		{"under", 60, "30", "30", "30000", "30000"},
+		{"date", 60, time.Now().Add(5 * time.Hour).UTC().Format(http.TimeFormat), "60", "", ""},
+		{"ms alone", 60, "", "60", "19821000", "60000"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -118,7 +122,12 @@ func TestRetryAfterCapBoundsTheVendorsOwn(t *testing.T) {
 			restingUntil.Unlock()
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("Retry-After", tc.said)
+				if tc.said != "" {
+					w.Header().Set("Retry-After", tc.said)
+				}
+				if tc.saidMs != "" {
+					w.Header().Set("Retry-After-Ms", tc.saidMs)
+				}
 				w.WriteHeader(http.StatusTooManyRequests)
 				w.Write([]byte(`{"error":{"message":"quota exhausted","type":"rate_limit_error"}}`))
 			}))
@@ -135,6 +144,9 @@ func TestRetryAfterCapBoundsTheVendorsOwn(t *testing.T) {
 			}
 			if got := rec.Header().Get("Retry-After"); got != tc.want {
 				t.Errorf("Retry-After %q, want %q", got, tc.want)
+			}
+			if got := rec.Header().Get("Retry-After-Ms"); got != tc.wantMs {
+				t.Errorf("Retry-After-Ms %q, want %q", got, tc.wantMs)
 			}
 		})
 	}

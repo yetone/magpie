@@ -17,10 +17,11 @@ import (
 	"time"
 )
 
-// opencode225 is OpenCode 2.2.5's own chat request to Zen, as a recording
-// proxy saw it on 2026-11-01 (#3491): its headers in order, its core tools
-// and its environment block.
-type opencode225 struct {
+// opencodeChat is OpenCode 2.4.4's own chat request to Zen's free tier, as a
+// recording proxy saw it on 2026-12-02 (CorrectRoad on X; 2.2.5's on
+// 2026-11-01 for #3491): its headers in order, its tools and its
+// environment block.
+type opencodeChat struct {
 	Headers     [][2]string `json:"headers"`
 	Environment string      `json:"environment"`
 	Tools       []struct {
@@ -32,20 +33,20 @@ type opencode225 struct {
 	} `json:"tools"`
 }
 
-func loadOpenCode225(t *testing.T) opencode225 {
+func loadOpenCodeChat(t *testing.T) opencodeChat {
 	t.Helper()
-	b, err := os.ReadFile("testdata/opencode-2.2.5-chat.json")
+	b, err := os.ReadFile("testdata/opencode-2.4.4-chat.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var c opencode225
+	var c opencodeChat
 	if err := json.Unmarshal(b, &c); err != nil {
 		t.Fatal(err)
 	}
 	return c
 }
 
-func (c opencode225) header(name string) string {
+func (c opencodeChat) header(name string) string {
 	for _, h := range c.Headers {
 		if strings.EqualFold(h[0], name) {
 			return h[1]
@@ -61,17 +62,25 @@ func sha1Hex(s string) string {
 
 // #3491: Zen's free tier answers 429 "Free models work in OpenCode" to
 // OpenCode 1.x's request shape. A request to OpenCode's gateway carries
-// the headers OpenCode 2.2.5 sent, by name, with values of the same
-// shape: its User-Agent, one trace a session and a new span a request,
+// the headers OpenCode 2.4.4 sent, by name, with values of the same
+// shape: its User-Agent, Content-Encoding gzip (CorrectRoad on X), one trace a session and a new span a request,
 // one session id in all four session headers, its project, and no 1.x
 // x-opencode-request.
-func TestOpenCodeClientIs225(t *testing.T) {
-	c := loadOpenCode225(t)
+func TestOpenCodeClientIs244(t *testing.T) {
+	c := loadOpenCodeChat(t)
 	h := http.Header{"X-Opencode-Request": {"msg_old"}}
 	// what the gateway and Sign put on beside OpenCodeClient
 	h.Set("Authorization", "Bearer public")
 	h.Set("Content-Type", "application/json")
 	OpenCodeClient(h, "conversation-225", t.TempDir())
+	// and the body, gzipped as the gateway sends it
+	defer OpenCodeGzipForTests(true)()
+	req, _ := http.NewRequest("POST", "https://opencode.ai/inference/openai/v1/chat/completions", nil)
+	req.Header = h
+	OpenCodeCompressed(req, []byte(`{"model":"deepseek-v4.1-flash-free"}`))
+	if h.Get("Content-Encoding") != c.header("Content-Encoding") {
+		t.Errorf("Content-Encoding %q, OpenCode sent %q", h.Get("Content-Encoding"), c.header("Content-Encoding"))
+	}
 
 	transport := map[string]bool{"host": true, "content-length": true, "accept-encoding": true, "connection": true}
 	var want, got []string
@@ -89,7 +98,7 @@ func TestOpenCodeClientIs225(t *testing.T) {
 		t.Fatalf("headers\n got %v\nwant %v", got, want)
 	}
 	if ua := h.Get("User-Agent"); ua != c.header("User-Agent") || ua != OpenCodeUserAgent() {
-		t.Errorf("User-Agent %q, OpenCode 2.2.5 sent %q", ua, c.header("User-Agent"))
+		t.Errorf("User-Agent %q, OpenCode 2.4.4 sent %q", ua, c.header("User-Agent"))
 	}
 	for _, k := range []string{"Accept", "x-opencode-client"} {
 		if h.Get(k) != c.header(k) {
@@ -135,11 +144,11 @@ func TestOpenCodeClientIs225(t *testing.T) {
 // OpenCode's project id (packages/core/src/project.ts): sha1 of
 // git-remote:host/path in a repository with a remote (origin, else the
 // first), else of directory: and the repository's root or the folder.
-func TestOpenCodeProjectIs225s(t *testing.T) {
-	c := loadOpenCode225(t)
+func TestOpenCodeProjectIs244s(t *testing.T) {
+	c := loadOpenCodeChat(t)
 	if runtime.GOOS != "windows" {
-		// the folder 2.2.5 ran in, not a repository: the id it sent
-		if got := OpenCodeProject("/Users/yetone/runs/zencap/home/work"); got != c.header("x-opencode-project") {
+		// the folder 2.4.4 ran in, not a repository: the id it sent
+		if got := OpenCodeProject("/Users/yetone/runs/zencap244/home/work"); got != c.header("x-opencode-project") {
 			t.Errorf("project %q, OpenCode sent %q", got, c.header("x-opencode-project"))
 		}
 	}
@@ -187,11 +196,11 @@ func TestOpenCodeProjectIs225s(t *testing.T) {
 	}
 }
 
-// The environment block is OpenCode 2.2.5's word for word, said for the
+// The environment block is OpenCode 2.4.4's word for word, said for the
 // folder given (#3491: Zen's free tier serves a request as OpenCode's only
 // with one).
-func TestOpenCodeEnvironmentIs225s(t *testing.T) {
-	c := loadOpenCode225(t)
+func TestOpenCodeEnvironmentIs244s(t *testing.T) {
+	c := loadOpenCodeChat(t)
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	t.Setenv("TEMP", tmp)
@@ -204,7 +213,7 @@ func TestOpenCodeEnvironmentIs225s(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "work")
 	os.MkdirAll(dir, 0o755)
 	want := c.Environment
-	want = strings.ReplaceAll(want, "/Users/yetone/runs/zencap/home/work", dir)
+	want = strings.ReplaceAll(want, "/Users/yetone/runs/zencap244/home/work", dir)
 	want = strings.Replace(want, "Platform: darwin", "Platform: "+platform, 1)
 	want = strings.Replace(want, "/private/tmp/opencode", filepath.Join(realTmp, "opencode"), 1)
 	if got := OpenCodeEnvironment(dir); got != want {
@@ -226,10 +235,10 @@ func TestOpenCodeEnvironmentIs225s(t *testing.T) {
 	}
 }
 
-// The core tools a free request offers are OpenCode 2.2.5's, by name and
+// The tools a free request offers are OpenCode 2.4.4's, by name and
 // parameters, strict false on Chat as its are.
-func TestOpenCodeToolsAre225s(t *testing.T) {
-	c := loadOpenCode225(t)
+func TestOpenCodeToolsAre244s(t *testing.T) {
+	c := loadOpenCodeChat(t)
 	var names []string
 	for _, tl := range c.Tools {
 		names = append(names, tl.Function.Name)
@@ -248,7 +257,7 @@ func TestOpenCodeToolsAre225s(t *testing.T) {
 		}
 	}
 	if !slices.Equal(names, OpenCodeTools) {
-		t.Fatalf("tools %v, OpenCode 2.2.5 sent %v", OpenCodeTools, names)
+		t.Fatalf("tools %v, OpenCode 2.4.4 sent %v", OpenCodeTools, names)
 	}
 	// the Test button's probe offers them so, with the block
 	probe := zenFreeProbe(Chat, `{"model":"m","messages":[{"role":"user","content":"hi"}],"max_tokens":16}`)
@@ -266,7 +275,7 @@ func TestOpenCodeToolsAre225s(t *testing.T) {
 	if err := json.Unmarshal([]byte(probe), &m); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Tools) != 5 || m.Tools[0].Function.Strict == nil || *m.Tools[0].Function.Strict || !m.Stream || !m.StreamOptions["include_usage"] {
+	if len(m.Tools) != len(OpenCodeTools) || m.Tools[0].Function.Strict == nil || *m.Tools[0].Function.Strict || !m.Stream || !m.StreamOptions["include_usage"] {
 		t.Fatalf("probe %s", probe)
 	}
 	if len(m.Messages) != 2 || m.Messages[0].Role != "system" || !OpenCodeHasEnvironment(m.Messages[0].Content) {
@@ -282,11 +291,12 @@ func TestOpenCodeToolsAre225s(t *testing.T) {
 }
 
 // The version OpenCode's updater says is latest is sent, read at most
-// every six hours, never one older than 2.2.5 or not a release's.
+// every six hours, never one older than OpenCodeVersion (2.4.4, which gzips its
+// bodies as magpie now does) or not a release's.
 func TestOpenCodeVersionFromUpdater(t *testing.T) {
 	var asked atomic.Int32
 	answer := atomic.Value{}
-	answer.Store(`{"version":"2.3.1"}`)
+	answer.Store(`{"version":"2.4.6"}`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked.Add(1)
 		if r.URL.Query().Get("current") == "" {
@@ -304,12 +314,14 @@ func TestOpenCodeVersionFromUpdater(t *testing.T) {
 	}))
 	defer srv.Close()
 	for a, want := range map[string]string{
-		`{"version":"2.3.1"}`:      "2.3.1",
-		`{"version":"2.2.5"}`:      "2.2.5",
+		`{"version":"2.4.6"}`:      "2.4.6",
+		`{"version":"2.4.4"}`:      "2.4.4",
+		`{"version":"2.4.3"}`:      "",
+		`{"version":"2.3.1"}`:      "",
 		`{"version":"2.10.0"}`:     "2.10.0",
-		`{"version":"2.2.4"}`:      "",
+		`{"version":"2.2.5"}`:      "",
 		`{"version":"1.19.0"}`:     "",
-		`{"version":"2.3.0-beta"}`: "",
+		`{"version":"2.5.0-beta"}`: "",
 		`{"version":"latest"}`:     "",
 		`{"version":3}`:            "",
 		`not json`:                 "",
@@ -322,7 +334,7 @@ func TestOpenCodeVersionFromUpdater(t *testing.T) {
 		}
 	}
 
-	answer.Store(`{"version":"2.3.1"}`)
+	answer.Store(`{"version":"2.4.6"}`)
 	asked.Store(0)
 	openCodeVersion.Lock()
 	savedV, savedAt := openCodeVersion.v, openCodeVersion.at
@@ -336,11 +348,11 @@ func TestOpenCodeVersionFromUpdater(t *testing.T) {
 		openCodeVersion.Unlock()
 		openCodeVersionURL = oldURL
 	})
-	if ua := OpenCodeUserAgent(); ua != "opencode/latest/2.2.5/cli" {
+	if ua := OpenCodeUserAgent(); ua != "opencode/latest/2.4.4/cli" {
 		t.Fatalf("before the updater answers: %q", ua)
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for OpenCodeUserAgent() != "opencode/latest/2.3.1/cli" {
+	for OpenCodeUserAgent() != "opencode/latest/2.4.6/cli" {
 		if time.Now().After(deadline) {
 			t.Fatalf("the updater's version never taken: %q", OpenCodeUserAgent())
 		}
@@ -373,7 +385,7 @@ func TestOpenCodeVersionFromUpdater(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if ua := OpenCodeUserAgent(); ua != "opencode/latest/2.3.1/cli" {
+	if ua := OpenCodeUserAgent(); ua != "opencode/latest/2.4.6/cli" {
 		t.Fatalf("after a failed read: %q", ua)
 	}
 }

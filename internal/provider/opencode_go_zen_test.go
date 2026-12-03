@@ -136,7 +136,7 @@ func TestOpenCodeGoListsZenFreeModels(t *testing.T) {
 }
 
 // goModelTestAsk is a request a model test sent: where, and with which key.
-type goModelTestAsk struct{ url, auth, apiKey, model string }
+type goModelTestAsk struct{ url, auth, apiKey, model, enc string }
 
 // CorrectRoad on X, the second report: on an OpenCode Go provider the
 // model test (测试模型) of deepseek-v4.1-flash-free, which the provider
@@ -150,14 +150,17 @@ type goModelTestAsk struct{ url, auth, apiKey, model string }
 func TestOpenCodeGoModelTestAsksZenFreeAtZen(t *testing.T) {
 	autolistHome(t)
 	modelsDevZenFree(t)
+	// the bodies gzipped, as OpenCode 2.4.3 and later send them: the retry
+	// at Zen reads the model from the gzipped body
+	t.Cleanup(OpenCodeGzipForTests(true))
 	var mu sync.Mutex
 	var asked []goModelTestAsk
 	rt := openCodeTransport(func(r *http.Request) (*http.Response, error) {
 		b, _ := io.ReadAll(r.Body)
 		r.Body.Close()
-		model := gjson.GetBytes(b, "model").String()
+		model := gjson.GetBytes(OpenCodePlain(r.Header, b), "model").String()
 		mu.Lock()
-		asked = append(asked, goModelTestAsk{r.URL.Host + r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("x-api-key"), model})
+		asked = append(asked, goModelTestAsk{r.URL.Host + r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("x-api-key"), model, r.Header.Get("Content-Encoding")})
 		mu.Unlock()
 		h := http.Header{"Content-Type": {"application/json"}}
 		reply, status := `{"id":"c","object":"chat.completion","model":"`+model+`","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`, 200
@@ -174,6 +177,11 @@ func TestOpenCodeGoModelTestAsksZenFreeAtZen(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		a := asked
+		for _, x := range a {
+			if x.enc != "gzip" {
+				t.Errorf("%s asked at %s with Content-Encoding %q", x.model, x.url, x.enc)
+			}
+		}
 		asked = nil
 		return a
 	}
