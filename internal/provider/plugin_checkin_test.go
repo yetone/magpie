@@ -588,6 +588,70 @@ func TestPluginCheckinRecheckLeavesCaptcha(t *testing.T) {
 	}
 }
 
+// plugins#1926 (ReneXiong): from 0.2.89 the Qoder plugins answer a free
+// account's check-in ineligible (no daily credits for free plans since
+// 2026-11-19), and the loop still asked it every 30 minutes, ten times
+// in 4.5 hours. An ineligible is about the account, so under a recheck
+// it waits for the day as a captcha does; a press still asks, the next
+// day asks, and an until the plugin gives (ZCode's plan not offered yet)
+// is still asked again at.
+func TestPluginCheckinRecheckLeavesIneligible(t *testing.T) {
+	for _, id := range []string{"qoder", QoderCNID, "zcode"} {
+		for _, withUntil := range []bool{false, true} {
+			name := id
+			if withUntil {
+				name += "/until"
+			}
+			t.Run(name, func(t *testing.T) {
+				claudeHome(t)
+				now := time.Date(2026, 12, 3, 10, 18, 0, 0, time.UTC) // 18:18 Beijing
+				outcome, calls := CheckinIneligible, 0
+				p := pluginCheckinProvider{ID: id, accounts: []pluginCheckinAcct{{User: "ann", On: true, key: id + "|ann", card: id, do: func(context.Context) WorkBuddyCheckin {
+					calls++
+					r := WorkBuddyCheckin{Outcome: outcome}
+					if withUntil {
+						r.ValidUntil = now.Add(30 * time.Minute)
+					}
+					return r
+				}}}}
+				run := func(press bool) WorkBuddyCheckin {
+					t.Helper()
+					got := p.checkiner(func() time.Time { return now }).checkinNow(context.Background(), press)
+					if len(got) != 1 {
+						t.Fatalf("at %s: %+v", now, got)
+					}
+					return got[0]
+				}
+				run(false)
+				if withUntil {
+					// the plugin said when: asked again then, as before
+					now = now.Add(30 * time.Minute)
+					if r := run(false); r.Outcome != CheckinIneligible || calls != 2 {
+						t.Fatalf("loop at its until %s: %+v after %d asks; want asked again", now.In(beijing).Format(time.TimeOnly), r, calls)
+					}
+					return
+				}
+				outcome = CheckinClaimed
+				for _, step := range []time.Duration{31 * time.Minute, 31 * time.Minute, 3 * time.Hour} {
+					now = now.Add(step)
+					if r := run(false); r.Outcome != CheckinIneligible || calls != 1 {
+						t.Fatalf("loop at %s: %+v after %d asks; want ineligible kept after 1", now.In(beijing).Format(time.TimeOnly), r, calls)
+					}
+				}
+				if r := run(true); r.Outcome != CheckinClaimed || calls != 2 {
+					t.Fatalf("press: %+v after %d asks", r, calls)
+				}
+				outcome = CheckinIneligible
+				now = time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC) // 14:00 the next Beijing day
+				run(false)
+				if calls != 3 {
+					t.Fatalf("the next day: %d asks, want 3", calls)
+				}
+			})
+		}
+	}
+}
+
 // Every other plugin's check-in is settled for the Beijing day by a claim,
 // or by a done, inactive or ineligible answered from noon Beijing on: the
 // loop doesn't ask again after 30 minutes (#2696 changes Qoder's, plugins#503 ZCode's).
