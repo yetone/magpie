@@ -93,8 +93,8 @@ func twoAccountPlugin(t *testing.T, ctx context.Context, first map[string]any) (
 func TestModelTestAsksTheAccountThatServesIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	p, wrong := twoAccountPlugin(t, ctx, nil)
 	rows := probeRows(t)
+	p, wrong := twoAccountPlugin(t, ctx, nil)
 	p.AccountModels = map[string][]string{"a@fake": {"fake-1"}, "b@fake": {"grok-4.7"}}
 	rs := p.TestModels(ctx, []string{"grok-4.7"})
 	if len(rs) != 1 || !rs[0].OK {
@@ -103,10 +103,17 @@ func TestModelTestAsksTheAccountThatServesIt(t *testing.T) {
 	if w := wrong(); len(w) != 0 {
 		t.Errorf("asked an account the user kept off grok-4.7: %v", w)
 	}
+	found := false
 	for _, r := range rows() {
-		if r.Model == "grok-4.7" && r.Account != "b@fake" {
-			t.Errorf("the test's row names %q, not the account asked: %+v", r.Account, r)
+		if r.Model == "grok-4.7" {
+			found = true
+			if r.Account != "b@fake" {
+				t.Errorf("the test's row names %q, not the account asked: %+v", r.Account, r)
+			}
 		}
+	}
+	if !found {
+		t.Error("no request log row for grok-4.7")
 	}
 }
 

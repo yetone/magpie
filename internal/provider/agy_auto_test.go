@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -117,20 +118,20 @@ func agyPoolWindow(pool string, used float64, resets time.Time) QuotaWindow {
 	return QuotaWindow{Name: pool, Pool: pool, Aside: true, Used: used, ResetsAt: &resets}
 }
 
-// agyUsage stands in for the agy-cli accounts' readings, counting what
-// each read asked for.
-func agyUsage(t *testing.T, by map[string]SubscriptionQuota) *[]string {
+// agyUsage stands in for the agy-cli accounts' readings and signals the first read.
+func agyUsage(t *testing.T, by map[string]SubscriptionQuota) <-chan struct{} {
 	t.Helper()
-	var asked []string
+	asked := make(chan struct{})
+	firstRead := sync.OnceFunc(func() { close(asked) })
 	LoginUsageVia(func(_ context.Context, agent string) map[string]SubscriptionQuota {
 		if agent != agyCLIID {
 			return nil
 		}
-		asked = append(asked, "read")
+		firstRead()
 		return by
 	})
 	t.Cleanup(func() { LoginUsageVia(nil) })
-	return &asked
+	return asked
 }
 
 // With Switch by itself on, agy is signed in to the next account when a

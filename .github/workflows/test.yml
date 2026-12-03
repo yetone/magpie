@@ -179,10 +179,14 @@ jobs:
           build/race-shards.sh internal/gateway "$RUNNER_TEMP/gateway.race" "$(getconf _NPROCESSORS_ONLN)" -test.timeout=20m
           go test -race -tags "${{ steps.tags.outputs.tags }}" ./internal/redact/
 
-      # Account usage mixes cached results with concurrent fetches.
-      - name: Race account usage
+      # Background readings can outlive the test that started them (#1023).
+      # Check the whole provider package in chunks, as for the gateway.
+      - name: Race provider
         if: runner.os != 'Windows' && (matrix.part == '' || matrix.part == 'gateway')
-        run: go test -race -tags "${{ steps.tags.outputs.tags }}" ./internal/provider/ -run '^Test(LoginUsage|SubscriptionUsageEachAccount)'
+        shell: bash
+        run: |
+          go test -race -c -o "$RUNNER_TEMP/provider.race" -tags "${{ steps.tags.outputs.tags }}" ./internal/provider/
+          build/race-shards.sh internal/provider "$RUNNER_TEMP/provider.race" "$(getconf _NPROCESSORS_ONLN)" -test.timeout=20m
 
       # Some tests fake a home through $HOME, which Windows doesn't read
       # (USERPROFILE), or assume Unix file modes. Compile the full suite

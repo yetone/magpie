@@ -190,11 +190,10 @@ func TestAgyLoopSwitchesOnAcpQuotaRefusal(t *testing.T) {
 	go func() { defer close(done); KeepAgyOnAnAccountWithRoom(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
 	// the first full look, with room: no switch
-	for deadline := time.Now().Add(10 * time.Second); len(*asked) == 0; {
-		if time.Now().After(deadline) {
-			t.Fatal("the loop made no first look")
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loop made no first look")
 	}
 	if agyFirst(t) != "a@x.com" {
 		t.Fatalf("switched with room left: first %q", agyFirst(t))
