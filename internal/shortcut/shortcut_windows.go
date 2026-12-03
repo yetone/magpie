@@ -196,7 +196,7 @@ func write(lnk, exe string) (bool, error) {
 		defer p.Clear()
 		return p.ToString()
 	}
-	if !Stale(prop("TargetPath"), prop("WorkingDirectory"), exe) {
+	if !Stale(long(prop("TargetPath")), long(prop("WorkingDirectory")), long(exe)) {
 		return false, nil
 	}
 	for name, val := range map[string]any{
@@ -231,4 +231,31 @@ func unregisterAppPath(exe string) error {
 		}
 	}
 	return errors.Join(uerr, registry.DeleteKey(registry.CURRENT_USER, appPath))
+}
+
+// long is p with every 8.3 name in it spelled out (C:\Users\RUNNER~1 is
+// C:\Users\runneradmin), or p itself when it can't be: a shortcut reads
+// its target back in the long form, so an exe started through a short one
+// was never the shortcut's and the shortcut was written again at every
+// start.
+func long(p string) string {
+	if p == "" {
+		return p
+	}
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return p
+	}
+	b := make([]uint16, windows.MAX_PATH)
+	for {
+		n, err := windows.GetLongPathName(u, &b[0], uint32(len(b)))
+		switch {
+		case err != nil || n == 0:
+			return p
+		case int(n) > len(b):
+			b = make([]uint16, n)
+		default:
+			return windows.UTF16ToString(b[:n])
+		}
+	}
 }
