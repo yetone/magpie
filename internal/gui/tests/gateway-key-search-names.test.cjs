@@ -11,11 +11,11 @@ const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
 
 const words = {
-  en: { label: "Models this key may use", search: "Search models, or type re: and a pattern", names: "Model names", save: "Save", add: "Add a name", saved: "Model names saved", model: "Model mini" },
-  zh: { label: "此密钥可用的模型", search: "搜索模型，或输入 re: 加正则", names: "模型名", save: "保存", add: "添加名称", saved: "模型名称已保存", model: "Model mini" },
-  "zh-TW": { label: "此金鑰可用的模型", search: "搜尋模型，或輸入 re: 加正規表示式", names: "模型名稱", save: "儲存", add: "新增名稱", saved: "模型名稱已儲存", model: "Model mini" },
-  ja: { label: "このキーで使えるモデル", search: "モデルを検索、または re: と正規表現を入力", names: "モデル名", save: "保存", add: "名前を追加", saved: "モデル名を保存しました", model: "Model mini" },
-  de: { label: "Modelle, die dieser Schlüssel nutzen darf", search: "Modelle suchen, oder re: und ein Muster eingeben", names: "Modellnamen", save: "Speichern", add: "Name hinzufügen", saved: "Modellnamen gespeichert", model: "Model mini" },
+  en: { label: "Models this key may use", search: "Search models, or type re: and a pattern", names: "Model names", save: "Save", add: "Add a name", saved: "Model names saved", model: "Model mini", every: "Every OpenAI model" },
+  zh: { label: "此密钥可用的模型", search: "搜索模型，或输入 re: 加正则", names: "模型名", save: "保存", add: "添加名称", saved: "模型名称已保存", model: "Model mini", every: "OpenAI 的全部模型" },
+  "zh-TW": { label: "此金鑰可用的模型", search: "搜尋模型，或輸入 re: 加正規表示式", names: "模型名稱", save: "儲存", add: "新增名稱", saved: "模型名稱已儲存", model: "Model mini", every: "OpenAI 的全部模型" },
+  ja: { label: "このキーで使えるモデル", search: "モデルを検索、または re: と正規表現を入力", names: "モデル名", save: "保存", add: "名前を追加", saved: "モデル名を保存しました", model: "Model mini", every: "OpenAI のすべてのモデル" },
+  de: { label: "Modelle, die dieser Schlüssel nutzen darf", search: "Modelle suchen, oder re: und ein Muster eingeben", names: "Modellnamen", save: "Speichern", add: "Name hinzufügen", saved: "Modellnamen gespeichert", model: "Model mini", every: "Alle Modelle von OpenAI" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -49,6 +49,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await shown(), [w.model]);
         await q.fill("openai/gpt");
         assert.deepEqual(await shown(), ["GPT-5"]);
+        // a provider's every model by its id too
+        await q.fill("openai/");
+        assert.deepEqual(await shown(), [w.every, "GPT-5"]);
         // a pattern typed as re: and Enter is added, and closes the menu
         await q.fill("re:^gpt-");
         await q.press("Enter");

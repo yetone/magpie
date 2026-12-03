@@ -777,7 +777,7 @@ function gatewayModelsBadge(k) {
       }
       if (!seen.has(m.provider)) {
         seen.add(m.provider);
-        opts.push({ v: m.provider + "/*", name: t("Every {provider} model", { provider: m.providerName }), note: m.provider + "/*", literalName: true });
+        opts.push({ v: m.provider + "/*", find: m.provider + "/*", name: t("Every {provider} model", { provider: m.providerName }), note: m.provider + "/*", literalName: true });
       }
       // a decision model (Jev, Clef…) no agent lists: a routing group
       // asks it whatever the key may use, and the key may ask it itself
@@ -791,7 +791,7 @@ function gatewayModelsBadge(k) {
     for (const m of bare || []) {
       if (seen.has(m.provider)) continue;
       seen.add(m.provider);
-      opts.push({ v: m.provider + "/*", name: t("Every {provider} model", { provider: m.providerName }), note: m.provider + "/*", literalName: true });
+      opts.push({ v: m.provider + "/*", find: m.provider + "/*", name: t("Every {provider} model", { provider: m.providerName }), note: m.provider + "/*", literalName: true });
       for (const o of ofProvider.get(m.provider) || []) opts.push(o);
       ofProvider.delete(m.provider);
     }
@@ -1551,16 +1551,18 @@ function gatewayLimitEditor(k) {
       if (m.group) continue;
       if (!seen.has(m.provider)) {
         seen.add(m.provider);
-        opts.push({ v: m.provider + "/*", name: t("Every {provider} model", { provider: m.providerName }), note: m.provider + "/*", literalName: true });
+        opts.push({ v: m.provider + "/*", find: m.provider + "/*", name: t("Every {provider} model", { provider: m.providerName }), note: m.provider + "/*", literalName: true });
       }
-      opts.push({ v: m.id, name: m.name, note: m.id, literalName: true });
+      opts.push({ v: m.id, find: m.id, name: m.name, note: m.id, literalName: true });
     }
     for (const v of d.models) if (!opts.some((o) => o.v === v)) opts.push({ v, name: v, note: "Not served now", literalName: true });
+    // a relay's hundreds are narrowed as the key's own list is (Norharbor_
+    // on X): by a model's name or its id
     openProtoMenu(models, opts, [...d.models], (picked) => {
       d.models = picked;
       paintModels();
       update();
-    }, "Models this limit counts", "sess-menu");
+    }, "Models this limit counts", "sess-menu", "left", false, "Search models");
   };
   days.oninput = () => { d.days = days.value; update(); };
   hours.oninput = () => { d.hours = hours.value; update(); };

@@ -123,6 +123,40 @@ test("every kept menu is still there, so KEPT names no list that is gone", () =>
   }
 });
 
+// the kept menus whose list runs long (every model served, a relay's
+// hundreds of them, models.dev's catalog): each is narrowed by typing, as
+// the model picker is. The limit's Models had none (Norharbor_ on X).
+const LONG = [
+  ["plugins/gateway/keys.js", '"Models this key may use"'],
+  ["plugins/gateway/keys.js", '"Models this limit counts"'],
+  ["quotagroups.js", '"Models"'],
+  ["app.js", 't("Compact at {n}"'],
+  ["plugins/usage/page.js", '"All models"'],
+  ["modellimits.js", '"Pick from models.dev"'],
+];
+
+test("every kept menu of a long list of models can be searched", () => {
+  const found = new Set(), bare = [];
+  for (const file of files(assets)) {
+    const rel = path.relative(assets, file).split(path.sep).join("/");
+    const src = fs.readFileSync(file, "utf8");
+    for (const m of src.matchAll(/\b(openProtoMenu|sessPick)\(/g)) {
+      if (/function\s*$/.test(src.slice(Math.max(0, m.index - 9), m.index))) continue;
+      const call = callText(src, m.index + m[1].length);
+      const long = LONG.find(([f, s]) => f === rel && call.includes(s));
+      if (!long) continue;
+      found.add(long);
+      // sessPick's menu always has a search; openProtoMenu's is its last
+      // argument (a comment's apostrophe would read as a string: left out)
+      const strs = topStrings(call.replace(/^\s*\/\/.*$/gm, ""));
+      if (m[1] === "sessPick" || strs.some((s) => /^(search|find|filter)\b/i.test(s))) continue;
+      bare.push(`${rel}:${src.slice(0, m.index).split("\n").length}: ${long[1]}`);
+    }
+  }
+  assert.deepEqual(LONG.filter((l) => !found.has(l)), [], "LONG names a menu that is gone");
+  assert.deepEqual(bare, [], "a long menu of models with no search; give openProtoMenu its search:\n" + bare.join("\n"));
+});
+
 // a model search of a page's own is a picker of its own in the making:
 // each one is the model picker's or one KEEP_SEARCH says isn't a choice
 const MODEL_SEARCH = /^(search|find|filter)\b(,? (a|for|or type any))? models?\b/i;
@@ -133,6 +167,7 @@ const KEEP_SEARCH = [
   ["modelfind.js", "Search models", "Model settings' search over a provider's models, to set them up"],
   ["plugins/gateway/client.js", "Find a model…", "the gateway's model list, to read and copy ids"],
   ["plugins/gateway/keys.js", "Search models, or type re: and a pattern", "a key's access list (KEPT)"],
+  ["plugins/gateway/keys.js", "Search models", "a key's limit's scope (KEPT)"],
   ["plugins/usage/client.js", "Search models, providers, sessions", "the usage ledger's search"],
 ];
 

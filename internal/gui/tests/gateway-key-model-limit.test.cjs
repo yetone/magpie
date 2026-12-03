@@ -2,7 +2,8 @@
 // editor's Models picks them in the app's menu, every model of a provider
 // at once or one by one, and none picked is the whole key, as a limit set
 // before there was a pick. The badge, the line and the tabs name what a
-// limit counts. In every language, both engines, wide and narrow.
+// limit counts. Its menu has a search. In every language, both engines,
+// wide and narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -77,6 +78,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await menu.getByText("group/coding", { exact: true }).count(), 0);
         const item = (name) => menu.locator(".pm-item").filter({ has: page.getByText(name, { exact: true }) });
         assert.equal(await item(tr("Every {provider} model", { provider: "OpenAI" })).getAttribute("aria-checked"), "true");
+        // a long list is narrowed by typing (Norharbor_ on X), by a
+        // model's name or its id, as the key's own list is
+        const q = menu.locator(".sc-q");
+        assert.equal(await q.getAttribute("placeholder"), tr("Search models"));
+        const shown = async () => (await menu.locator(".pm-item:not([hidden]) .pm-name").allTextContents()).map((s) => s.trim());
+        await q.fill("mini");
+        assert.deepEqual(await shown(), ["Model mini"]);
+        await q.fill("openai/");
+        assert.deepEqual(await shown(), [tr("Every {provider} model", { provider: "OpenAI" }), "GPT-5"]);
+        await q.fill("");
+        assert.equal((await shown()).length, 6);
         // one Relay model more, and the window as it was
         await item("relay/m-mini").click();
         await page.keyboard.press("Escape");
