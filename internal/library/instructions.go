@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,7 +78,7 @@ func (in *Instructions) each() {
 		act = defaultSet
 	}
 	for i := range in.Sets {
-		in.Sets[i].On, in.Sets[i].Agents = in.Sets[i].ID == act, nil
+		in.Sets[i].On, in.Sets[i].Agents, in.Sets[i].Picked = in.Sets[i].ID == act, nil, false
 	}
 	if act == defaultSet && !slices.ContainsFunc(in.Sets, func(s InstrSet) bool { return s.ID == defaultSet }) {
 		in.Sets = append([]InstrSet{{ID: defaultSet, On: true}}, in.Sets...)
@@ -85,9 +86,54 @@ func (in *Instructions) each() {
 }
 
 // gives reports whether the set is on for the agent: switched on, for
-// every agent or for this one among them.
+// every agent or for this one among them. A set Picked with no agents is
+// for none.
 func (s InstrSet) gives(agent string) bool {
-	return s.On && (len(s.Agents) == 0 || slices.Contains(s.Agents, agent))
+	return s.On && (slices.Contains(s.Agents, agent) || !s.Picked && len(s.Agents) == 0)
+}
+
+// forEvery reports whether the set is for every agent switched on, those
+// switched on later too.
+func (s InstrSet) forEvery() bool { return !s.Picked && len(s.Agents) == 0 }
+
+// readBeside reports whether a set of on, other than id, gives text to an
+// agent switched on: the agents read a set already.
+func (l *Library) readBeside(id string, on []InstrSet) bool {
+	return slices.ContainsFunc(on, func(s InstrSet) bool {
+		return s.ID != id && slices.ContainsFunc(l.Instructions.Agents, s.gives) && setText(l.textPath(s.ID)) != ""
+	})
+}
+
+// join gives the set to to the agent, and takes it out of every other set
+// on that gives it: of the sets on, it reads that one alone. A set that
+// was for every agent is kept for those that read it (was, the agents
+// switched on before), so what they read stays the same.
+func (l *Library) join(agent, to string, was []string) error {
+	if !l.hasSet(to) {
+		return fmt.Errorf("there is no set %q", to)
+	}
+	if err := checkAgent(agent); err != nil {
+		return err
+	}
+	for i := range l.Instructions.Sets {
+		o := &l.Instructions.Sets[i]
+		if o.ID == to || !o.gives(agent) {
+			continue
+		}
+		from := o.Agents
+		if o.forEvery() {
+			from = was
+		}
+		o.Agents = slices.DeleteFunc(slices.Clone(from), func(a string) bool { return a == agent })
+		o.Picked = true
+	}
+	s := l.setFor(to)
+	if !s.On {
+		s.On, s.Agents, s.Picked = true, []string{agent}, true
+	} else if !s.gives(agent) {
+		s.Agents, s.Picked = set(slices.Clone(s.Agents), agent, true), true
+	}
+	return nil
 }
 
 // onSets are the sets switched on, in the list's order.
@@ -138,7 +184,7 @@ func (l *Library) onAlone(id string) {
 		l.Instructions.Sets[i].On = false
 	}
 	s := l.setFor(id)
-	s.On, s.Agents = true, nil
+	s.On, s.Agents, s.Picked = true, nil, false
 }
 
 // textPath is where a set's text is kept: the user's own file, for a set
@@ -638,6 +684,7 @@ type SetView struct {
 	Text   string   `json:"text"`
 	On     bool     `json:"on,omitempty"`
 	Agents []string `json:"agents,omitempty"` // the agents it is for; none is every one
+	Picked bool     `json:"picked,omitempty"` // Agents alone, none being none (InstrSet.Picked)
 	File   string   `json:"file,omitempty"`   // the user's own file it is kept in
 }
 
@@ -659,7 +706,7 @@ func ReadInstructions() (*InstructionsView, error) {
 func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *InstructionsView {
 	v := &InstructionsView{Shared: setText(l.sharedPath()), Agents: []AgentInstructions{}}
 	for _, s := range l.sets() {
-		v.Sets = append(v.Sets, SetView{ID: s.ID, Name: s.Name, Text: setText(l.textPath(s.ID)), On: s.On, Agents: slices.Clone(s.Agents), File: s.File})
+		v.Sets = append(v.Sets, SetView{ID: s.ID, Name: s.Name, Text: setText(l.textPath(s.ID)), On: s.On, Agents: slices.Clone(s.Agents), Picked: s.Picked, File: s.File})
 	}
 	for _, t := range targets {
 		if t.Instructions == "" {
@@ -713,6 +760,10 @@ type InstructionsChange struct {
 	Remove    string              `json:"remove,omitempty"`
 	On        map[string]bool     `json:"setsOn,omitempty"`
 	SetAgents map[string][]string `json:"setAgents,omitempty"`
+	// Join is, for an agent switched on, the set it reads of those on
+	// (join): the page asks which when more than one is on, rather than
+	// giving it every set for every agent.
+	Join map[string]string `json:"join,omitempty"`
 }
 
 // changeInstructions is change for the instructions alone: it writes them
@@ -752,11 +803,20 @@ func changeInstructions(f func(l *Library) error) (*Result, error) {
 // SaveInstructions saves the change and writes it into the agents.
 func SaveInstructions(c InstructionsChange) (*Result, error) {
 	return changeInstructions(func(l *Library) error {
+		was := slices.Clone(l.Instructions.Agents)
 		if c.Agents != nil {
 			l.Instructions.Agents = slices.Sorted(slices.Values(c.Agents))
 		}
 		if err := l.changeSets(c); err != nil {
 			return err
+		}
+		for _, a := range slices.Sorted(maps.Keys(c.Join)) {
+			if !slices.Contains(l.Instructions.Agents, a) {
+				return fmt.Errorf("%s is not switched on to read the instructions", a)
+			}
+			if err := l.join(a, c.Join[a], was); err != nil {
+				return err
+			}
 		}
 		if c.Shared != nil {
 			// with no set on, the text goes into the default one, which
@@ -791,7 +851,15 @@ func SaveInstructions(c InstructionsChange) (*Result, error) {
 // (or the first set, switched on for it), taken out of the file (which is
 // kept aside first), and the agent gets that set from then on — so what
 // it reads is what it read before.
-func ImportInstructions(id string) (*Result, error) {
+func ImportInstructions(id string) (*Result, error) { return ImportInstructionsInto(id, "", "") }
+
+// ImportInstructionsInto is ImportInstructions into the set to, or into a
+// new set named fresh given to the agent alone (CyberCaius on Discord),
+// "" for both being the first set on for it. An agent not switched on
+// before reads, of the sets on, that one alone (join), as it read its own
+// text alone.
+func ImportInstructionsInto(id, to, fresh string) (*Result, error) {
+	fresh = strings.TrimSpace(fresh)
 	t := targetByID(id)
 	if t == nil || t.Instructions == "" {
 		return nil, fmt.Errorf("%s has no instructions file magpie knows", id)
@@ -814,13 +882,35 @@ func ImportInstructions(id string) (*Result, error) {
 		if mine == "" {
 			return fmt.Errorf("%s has nothing of its own to import", t.Instructions)
 		}
-		to := l.sharedSet()
-		if i := slices.IndexFunc(l.onSets(), func(s InstrSet) bool { return s.gives(id) }); i >= 0 {
-			to = l.onSets()[i].ID
-		} else if s := l.setFor(to); s.On {
-			s.Agents = set(s.Agents, id, true) // on for others alone: this one too
-		} else {
-			s.On, s.Agents = true, []string{id}
+		was := slices.Clone(l.Instructions.Agents)
+		alone := !slices.Contains(was, id)
+		switch {
+		case fresh != "":
+			to = newSetID(l)
+			l.Instructions.Sets = append(l.Instructions.Sets, InstrSet{ID: to, Name: fresh, On: true, Agents: []string{id}, Picked: true})
+		case to != "":
+			if !l.hasSet(to) {
+				return fmt.Errorf("there is no set %q", to)
+			}
+		default:
+			alone = false
+			to = l.sharedSet()
+			if i := slices.IndexFunc(l.onSets(), func(s InstrSet) bool { return s.gives(id) }); i >= 0 {
+				to = l.onSets()[i].ID
+			} else if s := l.setFor(to); s.On {
+				s.Agents = set(s.Agents, id, true) // on for others alone: this one too
+			} else {
+				s.On, s.Agents = true, []string{id}
+			}
+		}
+		if alone {
+			if err := l.join(id, to, was); err != nil {
+				return err
+			}
+		} else if s := l.setFor(to); !s.On {
+			s.On, s.Agents, s.Picked = true, []string{id}, true
+		} else if !s.gives(id) {
+			s.Agents, s.Picked = set(slices.Clone(s.Agents), id, true), true
 		}
 		p := l.textPath(to)
 		shared := setText(p)
@@ -930,11 +1020,21 @@ func (l *Library) changeSets(c InstructionsChange) error {
 		}
 		l.onAlone(id)
 	}
+	// judged against the sets on before: two switched on together don't
+	// decide each other by their ids' order
+	before := l.onSets()
 	for _, id := range slices.Sorted(maps.Keys(c.On)) {
 		if !l.hasSet(id) {
 			return fmt.Errorf("there is no set %q", id)
 		}
-		l.setFor(id).On = c.On[id]
+		// switched on while the agents read another, a set for every
+		// agent is for none of them until given some (CyberCaius on
+		// Discord: each set switched on went to every agent)
+		s := l.setFor(id)
+		if c.On[id] && !s.On && s.forEvery() && l.readBeside(id, before) {
+			s.Picked = true
+		}
+		s.On = c.On[id]
 	}
 	for _, id := range slices.Sorted(maps.Keys(c.SetAgents)) {
 		if !l.hasSet(id) {
@@ -946,10 +1046,21 @@ func (l *Library) changeSets(c InstructionsChange) error {
 				return err
 			}
 		}
-		if len(to) == 0 || !slices.ContainsFunc(l.Instructions.Agents, func(a string) bool { return !slices.Contains(to, a) }) {
-			to = nil // every agent switched on: every one, those switched on later too
+		s := l.setFor(id)
+		every := !slices.ContainsFunc(l.Instructions.Agents, func(a string) bool { return !slices.Contains(to, a) })
+		alone := !slices.ContainsFunc(l.onSets(), func(o InstrSet) bool { return o.ID != id })
+		switch {
+		case len(to) == 0 && !s.Picked, len(to) > 0 && every && alone:
+			// every agent switched on, the only set on: every one, those
+			// switched on later too
+			to, s.Picked = nil, false
+		default:
+			// beside other sets, the agents given it are the ones it
+			// is for, every one of them included: one switched on later
+			// is asked which it reads
+			s.Picked = true
 		}
-		l.setFor(id).Agents = to
+		s.Agents = to
 	}
 	return nil
 }
@@ -1096,4 +1207,15 @@ func KeepLinked(ctx context.Context, interval time.Duration) {
 		case <-t.C:
 		}
 	}
+}
+
+// newSetID is an id no set has, made as the page makes one: "s" and the
+// time in base 36.
+func newSetID(l *Library) string {
+	base := "s" + strconv.FormatInt(time.Now().UnixMilli(), 36)
+	id := base
+	for n := 2; l.hasSet(id); n++ {
+		id = base + "-" + strconv.Itoa(n)
+	}
+	return id
 }

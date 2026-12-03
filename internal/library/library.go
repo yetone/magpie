@@ -180,6 +180,12 @@ type InstrSet struct {
 	// skills are).
 	On     bool     `json:"on,omitempty"`
 	Agents []string `json:"agents,omitempty"`
+	// Picked says Agents are the agents it was given to, none or every one
+	// switched on among them: an agent switched on later gets it only when
+	// given it (CyberCaius on Discord: a set switched on beside another
+	// went to every agent, and an agent switched on to every set for
+	// every one).
+	Picked bool `json:"picked,omitempty"`
 }
 
 // Applied is what magpie last wrote into one agent.

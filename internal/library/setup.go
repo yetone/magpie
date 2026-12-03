@@ -31,6 +31,9 @@ type SetupInstructions struct {
 	// sets had switches, and Set is the one on.
 	Each bool                `json:"each,omitempty"`
 	On   map[string][]string `json:"on,omitempty"`
+	// Picked are the sets of On for their agents alone (InstrSet.Picked):
+	// one with none is for none, not every one
+	Picked []string `json:"picked,omitempty"`
 }
 
 // Empty reports whether the library had nothing in it when s was taken.
@@ -127,6 +130,29 @@ func (l *Library) setsOn() map[string][]string {
 	return out
 }
 
+// pickedOn are the sets on whose agents were picked (InstrSet.Picked).
+func (l *Library) pickedOn() []string {
+	var out []string
+	for _, s := range l.onSets() {
+		if s.Picked {
+			out = append(out, s.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// picked is the sets s has picked that l still keeps, as pickedOn has them.
+func (s SetupInstructions) picked(l *Library) []string {
+	var out []string
+	for _, id := range slices.Sorted(slices.Values(s.Picked)) {
+		if _, on := s.On[id]; on && s.Each && l.hasSet(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // on is the sets s has on that l still keeps, with their agents, as
 // setsOn has them; nil when the set s has on (from before Each) is kept
 // no longer, which Restore leaves as it is.
@@ -155,7 +181,7 @@ func Snapshot() (*Setup, error) {
 		return nil, err
 	}
 	s := &Setup{
-		Instructions: SetupInstructions{Set: l.sharedSet(), Shared: setText(l.sharedPath()), Agents: slices.Clone(l.Instructions.Agents), Extra: extras(), Each: true, On: l.setsOn()},
+		Instructions: SetupInstructions{Set: l.sharedSet(), Shared: setText(l.sharedPath()), Agents: slices.Clone(l.Instructions.Agents), Extra: extras(), Each: true, On: l.setsOn(), Picked: l.pickedOn()},
 		MCP:          map[string][]string{},
 		Skills:       map[string][]string{},
 	}
@@ -185,7 +211,7 @@ func Holds(s *Setup) bool {
 	if err != nil {
 		return false
 	}
-	if !maps.EqualFunc(l.setsOn(), s.Instructions.on(l), slices.Equal) {
+	if !maps.EqualFunc(l.setsOn(), s.Instructions.on(l), slices.Equal) || !slices.Equal(l.pickedOn(), s.Instructions.picked(l)) {
 		return false
 	}
 	if setText(l.sharedPath()) != strings.TrimSpace(s.Instructions.Shared) {
@@ -236,11 +262,16 @@ func Restore(s *Setup) (*Result, error) {
 		// the text as it is, then as s has it: a file that changes is kept first
 		// the set s was taken on, if it is still kept, gets its text back
 		if on := s.Instructions.on(l); on != nil {
+			picked := s.Instructions.picked(l)
 			for _, x := range l.sets() {
 				agents, ok := on[x.ID]
-				if x.On != ok || ok && !slices.Equal(x.Agents, agents) {
+				p := slices.Contains(picked, x.ID)
+				if x.On != ok || ok && (!slices.Equal(x.Agents, agents) || x.Picked != p) {
 					y := l.setFor(x.ID)
 					y.On, y.Agents = ok, slices.Clone(agents)
+					if ok {
+						y.Picked = p
+					}
 				}
 			}
 		}

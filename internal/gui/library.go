@@ -972,6 +972,10 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			// every agent's own skills in the library's way, by agent
 			// (skills/use-library-all, skills/keep-own-all)
 			Own map[string][]string `json:"own"`
+			// the set an agent's own instructions go into, or the name of
+			// a new one for it alone (instructions/import)
+			Set    string `json:"set"`
+			NewSet string `json:"newSet"`
 			library.InstructionsChange
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -993,7 +997,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			// taken from the page, added as a set of its own
 			res, err = setFromMarket(r.Context(), in.ID)
 		case "instructions/import":
-			res, err = library.ImportInstructions(in.Name)
+			res, err = library.ImportInstructionsInto(in.Name, in.Set, in.NewSet)
 		case "servers/save":
 			res, err = library.SaveServer(in.Old, in.Server)
 		case "servers/agents":

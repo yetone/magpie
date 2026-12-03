@@ -3154,6 +3154,9 @@ magpie.plugin("library", (ctx) => {
   const readers = () => lib.instructions.agents.filter((a) => a.on && !a.unseen).map((a) => ({ id: a.agent, name: a.name, icon: a.icon, asleep: a.asleep, elsewhere: a.elsewhere }));
   const setOf = (id) => lib.instructions.sets.find((x) => x.id === id);
   const setName = (x) => x.name || t("Default");
+  // setGives is whether the set on is read by the agent: one for every
+  // agent, or given to it (library.InstrSet.gives)
+  const setGives = (x, agent) => x.agents?.includes(agent) || !x.picked && !x.agents?.length;
   function unsavedTexts() {
     const out = {};
     for (const [id, v] of Object.entries(texts)) if (setOf(id) && v !== setOf(id).text) out[id] = v;
@@ -3288,7 +3291,9 @@ magpie.plugin("library", (ctx) => {
     // the agents it is given to, as an MCP server's row shows them: their
     // icons, each name on its chip's tooltip, not a line of names that
     // took the row's width (CyberCaius on Discord)
-    const forSome = x.on && given.length ? [agentChips(readers(), given, giveSet(x))] : [];
+    // one picked for some (x.picked) shows them, none included: switched
+    // on beside another, it is for none until given some (CyberCaius)
+    const forSome = x.on && (given.length || x.picked && readers().length) ? [agentChips(readers(), given, giveSet(x))] : [];
     if (forSome.length) forSome[0].classList.add("lib-setfor");
     const tags = el("div", "lib-tags");
     if (x.file) tags.append(tag(t("Your file"), "", t("Kept in {path}, not in the library: edits there reach the agents, and Save writes there", { path: tilde(x.file) })));
@@ -3338,7 +3343,7 @@ magpie.plugin("library", (ctx) => {
     // none lit switches it off
     if (x.on && readers().length) {
       const all = readers();
-      const lit = given.length ? given : all.map((a) => a.id);
+      const lit = given.length || x.picked ? given : all.map((a) => a.id);
       const r = el("div", "row lib-row lib-setagents");
       r.append(el("div", "who"));
       r.append(agentChips(all, lit, giveSet(x)));
@@ -3446,7 +3451,7 @@ magpie.plugin("library", (ctx) => {
       if (on && dirty()) done = t("{agent} is on — save to write the new text into its file", { agent: a.name });
       else if (on && !(a.extra || "").trim()) {
         const sets = iv().sets || [];
-        const reads = sets.filter((x) => x.on && (!x.agents?.length || x.agents.includes(a.agent)));
+        const reads = sets.filter((x) => x.on && setGives(x, a.agent));
         if (!reads.some((x) => (x.text || "").trim())) done = sets.some((x) => (x.text || "").trim())
           ? t("{agent} is on, but the sets it reads are empty — switch on the one it should read", { agent: a.name })
           : t("{agent} is on — it gets the shared instructions once there are some", { agent: a.name });
@@ -3455,6 +3460,16 @@ magpie.plugin("library", (ctx) => {
       else if (on) done = t("{agent} reads the shared instructions now", { agent: a.name });
       if (a.asleep) done = asleepSaid;
       if (a.elsewhere) done = t("{computer} writes the change into {agent}'s file at its next sync", { agent: a.name, computer: onComputer(a) });
+      // of two sets on or more, it reads the one picked, not each set for
+      // every agent; one on that isn't for it is the one it reads
+      // (CyberCaius on Discord)
+      const onSets = on ? (iv().sets || []).filter((x) => x.on) : [];
+      const join = (x) => change("instructions/save", { agents, join: { [a.agent]: x.id } }, asleepSaid || (a.elsewhere ? done : t("{agent} reads {name}", { agent: a.name, name: setName(x) })));
+      if (onSets.length > 1) {
+        openProtoMenu(sw, onSets.map((x) => ({ v: x.id, name: setName(x), literalName: true, note: "" })), "", (v) => join(onSets.find((x) => x.id === v)), "Shared instructions", "", "right");
+        return;
+      }
+      if (onSets.length === 1 && !setGives(onSets[0], a.agent)) { join(onSets[0]); return; }
       change("instructions/save", { agents }, done);
     });
     const asleepSaid = a.asleep && t("WSL {distro} isn't running: its agents show what magpie last saw there, and what you change is written there the next time it runs.", { distro: a.asleep });
@@ -3491,7 +3506,19 @@ magpie.plugin("library", (ctx) => {
     if (!a.on && extra) det.append(el("p", "lib-aside", t("Switch {agent} on for it to read this.", { agent: a.name })));
     const acts = el("div", "lib-acts");
     if (a.own && !a.profile) {
-      const b = button(t("Move its own into the shared text"), "action", () => change("instructions/import", { name: a.agent }, t("Moved into the shared instructions — {agent} reads the same as before", { agent: a.name })));
+      // into a set on, or a new one of its own named after it (CyberCaius
+      // on Discord); with every set off, the first
+      const b = button(t("Move its own into the shared text"), "action", () => {
+        const sets = iv().sets || [];
+        const into = sets.some((x) => x.on) ? sets.filter((x) => x.on) : sets.slice(0, 1);
+        openProtoMenu(b, [...into.map((x) => ({ v: x.id, name: setName(x), literalName: true, note: "" })), { v: "\x01new", name: "New set", note: a.name }], "", (v) => {
+          const x = into.find((x) => x.id === v);
+          const said = (name) => t("Moved into {name} — {agent} reads the same as before", { name, agent: a.name });
+          if (x) change("instructions/import", { name: a.agent, set: x.id }, said(setName(x)));
+          else change("instructions/import", { name: a.agent, newSet: a.name }, said(a.name));
+        }, "Move into");
+      });
+      b.setAttribute("aria-haspopup", "menu");
       b.title = t("Takes the {n} lines out of the file, adds them to the shared text, and switches {agent} on — so it reads what it read before, and the other agents can too", { n: a.own, agent: a.name });
       acts.append(b);
     }

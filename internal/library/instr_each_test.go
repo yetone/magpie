@@ -149,7 +149,13 @@ func TestInstrSetsEachOnWithItsAgents(t *testing.T) {
 		t.Errorf("a set made while another with text is on was written:\n%q", s)
 	}
 
-	ok(t)(SaveInstructions(InstructionsChange{On: map[string]bool{"work": true, "style": true}, SetAgents: map[string][]string{"work": {"codex"}}}))
+	// switched on beside Default, which they read, work and style are for
+	// none until given agents
+	ok(t)(SaveInstructions(InstructionsChange{On: map[string]bool{"work": true, "style": true}}))
+	if s := read(t, ag); s != mpart("Use tabs.\n\nAnswer in French.") {
+		t.Errorf("sets switched on beside Default were written:\n%q", s)
+	}
+	ok(t)(SaveInstructions(InstructionsChange{SetAgents: map[string][]string{"work": {"codex"}, "style": {"claude", "codex"}}}))
 	if s := read(t, md); s != "# Mine\n\n"+mpart("Use tabs.\n\nShort answers.") {
 		t.Errorf("CLAUDE.md:\n%q", s)
 	}
@@ -157,7 +163,7 @@ func TestInstrSetsEachOnWithItsAgents(t *testing.T) {
 		t.Errorf("AGENTS.md:\n%q", s)
 	}
 	iv, _ := ReadInstructions()
-	if len(iv.Sets) != 3 || !iv.Sets[0].On || !iv.Sets[1].On || !slices.Equal(iv.Sets[1].Agents, []string{"codex"}) || iv.Sets[2].Agents != nil || iv.Shared != tabs {
+	if len(iv.Sets) != 3 || !iv.Sets[0].On || !iv.Sets[1].On || !slices.Equal(iv.Sets[1].Agents, []string{"codex"}) || !iv.Sets[2].Picked || !slices.Equal(iv.Sets[2].Agents, []string{"claude", "codex"}) || iv.Shared != tabs {
 		t.Errorf("view: %+v", iv.Sets)
 	}
 
@@ -166,8 +172,9 @@ func TestInstrSetsEachOnWithItsAgents(t *testing.T) {
 	if s := read(t, md); s != "# Mine\n\n"+mpart("Short answers.") {
 		t.Errorf("default off, CLAUDE.md:\n%q", s)
 	}
-	// style for Claude Code alone, work for both: both, which is every
-	// agent switched on, is kept as every one
+	// style for Claude Code alone, work for both: beside style, both is
+	// the two picked, not every one, so an agent switched on later is
+	// asked which it reads
 	ok(t)(SaveInstructions(InstructionsChange{SetAgents: map[string][]string{"style": {"claude"}, "work": {"codex", "claude"}}}))
 	if s := read(t, ag); s != mpart("Company rules.\n\nAnswer in French.") {
 		t.Errorf("AGENTS.md:\n%q", s)
@@ -176,8 +183,8 @@ func TestInstrSetsEachOnWithItsAgents(t *testing.T) {
 		t.Errorf("CLAUDE.md:\n%q", s)
 	}
 	l := mustLoad(t)
-	if s := l.instrSet("work"); s.Agents != nil {
-		t.Errorf("work, for every agent on, kept %v", s.Agents)
+	if s := l.instrSet("work"); !s.Picked || !slices.Equal(s.Agents, []string{"claude", "codex"}) {
+		t.Errorf("work, for both beside style: %+v", s)
 	}
 	// a set on can be removed: its text goes from the agents
 	ok(t)(SaveInstructions(InstructionsChange{Remove: "style"}))
@@ -208,7 +215,7 @@ func TestInstrSetsLostWithSeveralOn(t *testing.T) {
 	md := filepath.Join(h, ".claude/CLAUDE.md")
 	tabs, work := "Use tabs.", "Company rules."
 	ok(t)(SaveInstructions(InstructionsChange{Shared: &tabs, Agents: []string{"claude"}}))
-	ok(t)(SaveInstructions(InstructionsChange{Create: &InstrSet{ID: "work", Name: "Work"}, Texts: map[string]*string{"work": &work}, On: map[string]bool{"work": true}}))
+	ok(t)(SaveInstructions(InstructionsChange{Create: &InstrSet{ID: "work", Name: "Work"}, Texts: map[string]*string{"work": &work}, On: map[string]bool{"work": true}, SetAgents: map[string][]string{"work": {"claude"}}}))
 	was := read(t, md)
 	if was != mpart("Use tabs.\n\nCompany rules.") {
 		t.Fatalf("CLAUDE.md %q", was)
@@ -235,7 +242,7 @@ func TestInstrSetsCarried(t *testing.T) {
 	if s := read(t, filepath.Join(h, ".claude/CLAUDE.md")); s != mpart("Company rules.") {
 		t.Errorf("an older bundle, CLAUDE.md:\n%q", s)
 	}
-	ok(t)(SaveInstructions(InstructionsChange{On: map[string]bool{"default": true}, SetAgents: map[string][]string{"work": {"codex"}}}))
+	ok(t)(SaveInstructions(InstructionsChange{On: map[string]bool{"default": true}, SetAgents: map[string][]string{"work": {"codex"}, "default": {"claude", "codex"}}}))
 	b, err := Collect()
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +322,8 @@ func TestInstrSetsInASetup(t *testing.T) {
 }
 
 // Linked to files of the user's, two sets on are both watched: an edit to
-// either is written into the agents.
+// either is written into the agents. B, switched on beside A, which Codex
+// reads, is for none until given Codex.
 func TestInstrSetsLinkedBothWatched(t *testing.T) {
 	h := sandbox(t)
 	ag := filepath.Join(h, ".codex/AGENTS.md")
@@ -323,7 +331,7 @@ func TestInstrSetsLinkedBothWatched(t *testing.T) {
 	write(t, a, "Rule A.\n")
 	write(t, b, "Rule B.\n")
 	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{"codex"}, Create: &InstrSet{ID: "a", Name: "A", File: a}}))
-	ok(t)(SaveInstructions(InstructionsChange{Create: &InstrSet{ID: "b", Name: "B", File: b}, On: map[string]bool{"a": true, "b": true}}))
+	ok(t)(SaveInstructions(InstructionsChange{Create: &InstrSet{ID: "b", Name: "B", File: b}, On: map[string]bool{"a": true, "b": true}, SetAgents: map[string][]string{"b": {"codex"}}}))
 	if s := read(t, ag); s != mpart("Rule A.\n\nRule B.") {
 		t.Fatalf("AGENTS.md %q", s)
 	}
