@@ -24,7 +24,11 @@ func agentKey(agent string) string { return strings.ToLower(strings.TrimSpace(ag
 // agentWindow is the window agent was given for e, and whether it has one.
 // The most specific key wins: the model as the catalog has it, its
 // provider's "*", the bare model id, then "*" for all, which only shortens
-// a window that is known (as a provider's "*" does).
+// a window that is known (as a provider's "*" does). A "*" at or past a
+// known window still says the user picked it for that model: it is told
+// its own window, typed (WindowSet), so Codex and Claude Code run to it
+// rather than to magpie's working window. Claude Desktop's sheet set to 1M
+// left a 1M DeepSeek and a 400K GPT compacting at 272K (Discord, 12-03).
 func agentWindow(own map[string]int, e Entry) (int, bool) {
 	if len(own) == 0 {
 		return 0, false
@@ -40,10 +44,31 @@ func agentWindow(own map[string]int, e Entry) (int, bool) {
 			return n, true
 		}
 	}
-	if n := own["*"]; n > 0 && e.Context > 0 && n < e.Context {
-		return n, true
+	if n := own["*"]; n > 0 && e.Context > 0 {
+		return min(n, e.Context), true
 	}
 	return 0, false
+}
+
+// WindowTypedFor is WindowTyped for agent: the window the user typed for
+// the model anywhere, or one set for this agent alone
+// (settings.AgentContexts) that reaches it, as CatalogFor marks it
+// (Entry.WindowSet). Claude Code then runs it to that window, as Codex
+// does (CompactFor), not to magpie's working window.
+func WindowTypedFor(agent, id string) bool {
+	if WindowTyped(id) {
+		return true
+	}
+	if len(heldSettings().AgentContexts[agentKey(agent)]) == 0 {
+		return false
+	}
+	id = catalogID(id)
+	for _, e := range catalogKept(agent).shown {
+		if strings.EqualFold(e.ID, id) {
+			return e.WindowSet
+		}
+	}
+	return false
 }
 
 // withAgentWindows gives the entries the windows agent was set.

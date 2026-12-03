@@ -3,6 +3,7 @@ package provider
 import (
 	"testing"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -133,5 +134,56 @@ func TestGroupOwnCompactAt(t *testing.T) {
 	}
 	if g, _, ok := FindGroup(GroupPrefix + "mix"); !ok || g.Compact != 0 {
 		t.Errorf("a negative size was kept: %+v", g)
+	}
+}
+
+// A "*" at or past a model's known window is the user's pick for it too
+// (Discord, 12-03: Claude Desktop's sheet set to 1M, a 1M DeepSeek and a
+// 400K GPT still compacted at 272K): it is told its own window as typed,
+// so Codex runs it to that window, not magpie's 272K. A model of no known
+// window is told none still.
+func TestAgentWindowPastTheModelsIsTyped(t *testing.T) {
+	isolate(t)
+	limitsHome(t)
+	if err := Save(Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"ds", "gpt", "odd"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.SaveLive("relay", "http://127.0.0.1:1/v1", []catalog.Model{{ID: "ds", Context: 1048576}, {ID: "gpt", Context: 400000}, {ID: "odd"}}); err != nil {
+		t.Fatal(err)
+	}
+	entry := func(agent, id string) Entry {
+		shown, _ := CatalogFor(agent)
+		for _, e := range shown {
+			if e.ID == id {
+				return e
+			}
+		}
+		t.Fatalf("%s: no %s in %v", agent, id, ids(shown))
+		return Entry{}
+	}
+	s := settings.Load()
+	if e := entry("codex", "relay/gpt"); e.WindowSet || CompactFor(s, e, GroupFinder()) != 0 {
+		t.Fatalf("nothing set: %+v", e)
+	}
+	if err := SetAgentContexts("codex", map[string]int{"*": 1000000}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		id      string
+		n       int
+		set     bool
+		compact int
+	}{
+		{"relay/ds", 1000000, true, 1000000}, // shortened, as before
+		{"relay/gpt", 400000, true, 400000},  // its own, typed
+		{"relay/odd", 0, false, 0},           // unknown stays unknown
+	} {
+		e := entry("codex", c.id)
+		if e.Context != c.n || e.WindowSet != c.set || CompactFor(s, e, GroupFinder()) != c.compact {
+			t.Errorf("%s: %d %v compacts %d; want %d %v %d", c.id, e.Context, e.WindowSet, CompactFor(s, e, GroupFinder()), c.n, c.set, c.compact)
+		}
+	}
+	if !WindowTypedFor("codex", "relay/gpt") || WindowTypedFor("pi", "relay/gpt") || WindowTypedFor("codex", "relay/odd") {
+		t.Errorf("WindowTypedFor: codex gpt %v, pi gpt %v, codex odd %v", WindowTypedFor("codex", "relay/gpt"), WindowTypedFor("pi", "relay/gpt"), WindowTypedFor("codex", "relay/odd"))
 	}
 }

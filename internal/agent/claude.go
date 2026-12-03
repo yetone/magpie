@@ -1205,7 +1205,7 @@ func claudeIn(at place) *Agent {
 			// its group or its provider: Claude Code then runs to the window
 			// it is told (claudeContextEnv), as Codex is (provider.CompactFor,
 			// #1809)
-			if s.CompactAt == 0 && (claudeOwnCompact(path, main) || provider.WindowTyped(main)) {
+			if s.CompactAt == 0 && (claudeOwnCompact(path, main) || provider.WindowTypedFor("claude", main)) {
 				n = 0
 			}
 		}
@@ -1515,7 +1515,11 @@ func claudeIn(at place) *Agent {
 		// unless Full window. It is the model's own entry, so Desktop's
 		// models have it with Claude Code itself off magpie too, where
 		// Claude's own models compact as they did
-		work := func(ref string, listed1M bool) int {
+		// typed: the window it is told is one the user set, on the model,
+		// its provider or group, or in this agent's own Context window
+		// (Entry.WindowSet; Claude Desktop's set to 1M still compacted at
+		// 272K, Discord 12-03)
+		work := func(ref string, listed1M, typed bool) int {
 			if n := provider.CompactSet(ref); n > 0 {
 				return n
 			}
@@ -1525,7 +1529,7 @@ func claudeIn(at place) *Agent {
 			if s.CompactAt == 0 && userTop {
 				return 0
 			}
-			if s.CompactAt == 0 && provider.WindowTyped(ref) {
+			if s.CompactAt == 0 && typed {
 				return -1
 			}
 			// a model Desktop lists by its 1M id alone, which the user asked
@@ -1546,7 +1550,7 @@ func claudeIn(at place) *Agent {
 				for _, id := range append([]string{gateway.DesktopID(e)}, again[e.ID]...) {
 					if claudeName(id) == "" {
 						long := gateway.DesktopListed1M(e)
-						models = append(models, claudeBudget{id: id, window: e.Context, long: long, compact: work(e.ID, long && e.Context >= claudeLong), behaves: behaves[id] != ""})
+						models = append(models, claudeBudget{id: id, window: e.Context, long: long, compact: work(e.ID, long && e.Context >= claudeLong, e.WindowSet || provider.WindowTyped(e.ID)), behaves: behaves[id] != ""})
 					}
 				}
 			}
@@ -1570,7 +1574,7 @@ func claudeIn(at place) *Agent {
 				if v == "" || claudeModel(bare) || provider.ClaudeGroup(bare) {
 					continue
 				}
-				models = append(models, claudeBudget{id: spell(v), window: window[bare], long: strings.HasSuffix(v, "[1m]"), compact: work(bare, false)})
+				models = append(models, claudeBudget{id: spell(v), window: window[bare], long: strings.HasSuffix(v, "[1m]"), compact: work(bare, false, provider.WindowTypedFor("claude", bare))})
 			}
 			// the one for every model else, as the variable gave it: none
 			// on a Claude main model, which Anthropic runs to its own

@@ -1187,8 +1187,11 @@ type Settings struct {
 	// the model as the catalog has it ("provider/model", or "group/<id>"),
 	// "provider/*" for every model of a provider, a bare model id for that
 	// model at any provider, and "*" for all of them (which only shortens a
-	// window, as a provider's "*" does). An agent with none is told the
-	// model's own, or a group's.
+	// window, as a provider's "*" does, and past a model's own window tells
+	// it that one as set by the user). An agent with none is told the
+	// model's own, or a group's. A window set here is one the user typed:
+	// Codex, Claude Code and Claude Desktop run the model to it, not to the
+	// working window, unless a Compact at is typed.
 	AgentContexts map[string]map[string]int `json:"agentContexts,omitempty"`
 	// CodexAsyncCompact has Codex (0.163 on) compact a long conversation
 	// in the background, while its turn goes on, once it is past
