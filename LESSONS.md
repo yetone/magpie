@@ -423,7 +423,14 @@ could match the same key.**
   red everywhere.
 - Hold every clock the path reads, or write the fixture at time.Now(). Run
   it once with TZ=UTC and once in a far zone.
-- Seen 1× (2026-10-15).
+- time.Now() minus a span is not "at time.Now()" when the test counts
+  days. #8606: TestCodexConversationIsSummedWhole wrote rollouts 5 to 50
+  minutes back, so in the first 50 minutes after local midnight one
+  conversation fell on two days and the overview counted it twice. It
+  was red on CI at 00:30 UTC (run 47002495895). b7b166d52 puts the
+  fixture at noon of yesterday, local time. Inject a "now" just after
+  midnight to see the red before fixing it.
+- Seen 2× (2026-10-15, 2026-12-03).
 
 **A test never swaps time.Local: the code it tests takes its zone from a
 variable of its own.**
@@ -1112,6 +1119,11 @@ cause:
   (#2207). b476dc5a9's Routing GUI reds on untouched main have #2252 and
   nothing else. A red gets its own issue, with its output, in the same
   commit.
+- 12-03: the #2444 pattern again. #8606 was filed "Not fixed here; I'm
+  not taking it", qq01-hub posted a working fork commit 8 hours later,
+  and nobody took it until it went red on CI 22 hours after filing
+  (b7b166d52 applied the patch as written). A filed red with a patch on
+  it is the next thing to take, not a record.
 - 10-17: the #1794 pattern on a second day. #2444 had ump45nose's patch
   for 22 hours while two sessions commented "seen again"; it went red on
   CI at f191d6423 and was fixed with that patch (50a703190). #2737 got
