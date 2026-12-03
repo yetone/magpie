@@ -272,6 +272,25 @@ Verification: `TestUsageAliasCountsTwoIdsAsOne`,
 `TestUsageFoundGroupNames`, `TestCodexEffortFoundGroupNames`,
 `TestLedgerFoundGroupNames`.
 
+The Usage page names a model as the Providers page does (lcy257 on X:
+Qoder's `jmodel` read as its id while the Providers page said Step-5).
+`provider.ShownNames` maps `provider/model` to the name the provider's list
+gives the model or the one the user gave it (`SetModelName`), for every
+ready provider, switched off ones too; a model called by its id alone isn't
+in it. usageapi reads it when a page is built
+([`model_names.go`](../../internal/usageapi/model_names.go)): a ledger row
+gets `model_name`, and `req_name` when the agent asked for a named model by
+`provider/model` (through `magpie/` or not), or for the row's model by its
+bare id; the split by
+model at a provider (`modelAt`), the speeds by provider and the overview's
+Models say the name, and the split by model alone and the speeds by model
+say it when every provider naming the model gives it one name. The log,
+the request cache (`rowSource`), filters and search keep the ids, so a
+rename shows on earlier calls at once and needs no rebuild; the Requests
+cells and a request's details show the id on hover. A model the user turned
+off isn't in the catalog and is read by its id. The TUI's usage table still lists `provider/model` ids.
+`TestUsageNamesModelsAsProvidersDo`, `usage-model-names.test.cjs`.
+
 The Usage page can clear its figures (CrazyMouse_TT on X): a model's row's
 "…" has "Clear usage…", and "Clear all usage…" sits under the lists. Each
 asks first, then `POST /api/usage/clear` adds a mark to `usageCleared` in

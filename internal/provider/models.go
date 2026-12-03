@@ -4226,6 +4226,32 @@ func KeptToAgent() []Entry {
 	return out
 }
 
+// ShownNames are the names the Providers page shows models by, keyed
+// "provider/model": the name the provider's list gives one, or the one the
+// user gave it (SetModelName), for the models of every provider ready to
+// serve, switched off ones too. A model called by its id alone isn't in
+// it. The usage log keeps ids, and the Usage page names them by this when
+// it is read (lcy257 on X: Qoder's jmodel is Step-5 on the Providers
+// page). Shared, only for reading.
+func ShownNames() map[string]string {
+	return heldOf("shown names", func() map[string]string {
+		return keptOf("shown names", func() map[string]string {
+			out := map[string]string{}
+			for _, es := range [][]Entry{Served(), heldOffEntries()} {
+				for _, e := range es {
+					if e.Group != "" || e.Provider == nil {
+						continue
+					}
+					if name := cmp.Or(e.Plain, e.Name); name != "" && name != e.Model {
+						out[e.ID] = name
+					}
+				}
+			}
+			return out
+		})
+	})
+}
+
 // providerEntries is the catalog without its groups.
 func providerEntries() []Entry {
 	return heldEntries(buildEntries)

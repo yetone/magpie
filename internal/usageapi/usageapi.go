@@ -122,10 +122,19 @@ func stateOf(s usage.Summary) Usage {
 	}
 	all := provider.All()
 	which := providerFaces(all)
+	names := newModelNames()
 	out.Providers = providerGroups(s.Models, all)
 	for _, g := range s.Models {
 		p := which(g.Provider)
 		ug := Group{Group: g, Name: g.PickedName(), Sub: p.Name, Icon: p.Icon, Asked: g.Asked()}
+		// as the Providers page names the model; a router's pick after
+		// the router as it was asked for
+		if name := names.of(g.Provider, g.Model); name != "" {
+			ug.Name = name
+			if ug.Asked != "" {
+				ug.Name = ug.Asked + " → " + name
+			}
+		}
 		if g.Host != "" {
 			ug.Sub += " · " + g.Host
 		}
@@ -299,6 +308,11 @@ type Row struct {
 	ProviderName   string `json:"providerName"`
 	Access         string `json:"access,omitempty"` // known account/route type, independent of model maker
 	PricingModel   string `json:"pricing_model,omitempty"`
+	// ModelName and ReqName are the names the Providers page shows the
+	// model and the model asked for by, when they have one beside their id
+	// (modelNames)
+	ModelName string `json:"model_name,omitempty"`
+	ReqName   string `json:"req_name,omitempty"`
 	// ComputerName is the other computer a call was made on, shared through sync (#542)
 	ComputerName string `json:"computerName,omitempty"`
 	// Canceled: its agent canceled it before it was answered
@@ -426,11 +440,13 @@ type namer struct {
 	// the ledger keeps group/auto-<slug> (provider.CanonicalRef)
 	pub func(string) string
 	agy agySignIns
+	// models: the names the Providers page shows models by
+	models modelNames
 }
 
 func newNamer() namer {
 	all := provider.All()
-	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs(), agy: readAgySignIns()}
+	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs(), agy: readAgySignIns(), models: newModelNames()}
 	for _, pr := range all {
 		if pr.Account != nil {
 			n.access[pr.ID] = "subscription"
@@ -454,6 +470,7 @@ func (n namer) row(r usage.Row, callerLabels, computerNames map[string]string) R
 	if n.pub != nil {
 		lr.Model, lr.Requested = n.pub(r.Model), n.pub(r.Requested)
 	}
+	lr.ModelName, lr.ReqName = n.models.of(r.Provider, r.Model), n.models.asked(r.Requested, r.Provider, r.Model)
 	if r.Source != "log" && r.Source != usage.SourceReported {
 		lr.Access = n.access[r.Provider]
 	}
@@ -494,7 +511,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	offset = max(0, min(offset, l.Total))
 	page := l.Rows
 	names := newNamer()
-	which, who, pub := names.which, names.who, names.pub
+	which, who, pub, models := names.which, names.who, names.pub, names.models
 	out := Ledger{Period: p, Rows: make([]Row, 0, len(page)), Offset: offset, Total: l.Total, Totals: l.Sum, Agents: []Named{}, Providers: []Named{}, Accounts: []Account{}}
 	out.Through, out.Direct, out.Reported = l.Through, l.Direct, l.Reported
 	out.Bucket, out.Series = l.Bucket, l.Series
@@ -543,6 +560,10 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 			for _, s := range by[d] {
 				ls := Share{Share: s, Name: s.ID}
 				switch d {
+				case "model":
+					// as the Providers page names it, when every provider
+					// naming it gives it one name
+					ls.Name = cmp.Or(models.any[s.ID], s.ID)
 				case "provider":
 					a := which(s.ID)
 					ls.Name, ls.Icon = a.Name, a.Icon
@@ -553,7 +574,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 					// the model, and the provider it went to
 					prov, model, _ := strings.Cut(s.ID, "/")
 					a := which(prov)
-					ls.Name, ls.Icon = model+" · "+a.Name, a.Icon
+					ls.Name, ls.Icon = models.or(prov, model)+" · "+a.Name, a.Icon
 				case "callerKey":
 					// the key's own name, as the key filter says it; the
 					// GUI translates the name of the calls with none
@@ -581,6 +602,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 		if pub != nil {
 			name = pub(name)
 		}
+		name = cmp.Or(models.any[s.Model], name)
 		out.Speeds = append(out.Speeds, ModelSpeed{ModelSpeed: s, Name: name})
 	}
 	out.ProviderSpeeds = []ProviderSpeed{}
@@ -589,6 +611,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 		if pub != nil {
 			name = pub(name)
 		}
+		name = cmp.Or(models.of(s.Provider, s.Model), name)
 		a := which(s.Provider)
 		out.ProviderSpeeds = append(out.ProviderSpeeds, ProviderSpeed{ProviderSpeed: s, Name: name, ProviderName: a.Name, Icon: a.Icon})
 	}
