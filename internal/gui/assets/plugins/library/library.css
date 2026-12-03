@@ -889,7 +889,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-vl > .lib-skill .sub { display: block; white-space: nowrap; -webkit-line-clamp: none; }
 .lib-vl > .lib-skill .lib-src { margin-top: 2px; }
 /* a part of a group: the folder its skills sit in, or the start of their names */
-.lib-vl > .row.lib-subhead { height: 36px; min-height: 0; padding: 0 12px 0 14px; gap: 8px; }
+.lib-vl > .row.lib-subhead { height: 36px; min-height: 0; padding: 0 10px 0 14px; gap: 8px; }
 .lib-subhead { background: var(--card-2); }
 .lib-subhead .name { font-size: 12px; color: var(--fg-2); }
 .lib-subhead .name.mono { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
@@ -913,6 +913,32 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 /* one the bar's Remove left (#1852): why, in its line's place */
 .lib-row .sub.lib-pickerr { color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-subhead > .lib-agents { margin-left: auto; }
+/* One column of chips down the skills (YujunT46308 on X: each row's All
+   at another x, the headings' further left). Each hand is as wide as the
+   widest a row can have (--lib-hand-cols, drawSkills): All at its start,
+   the chips at its end, and room between them for the chips a row hasn't.
+   That room is the first to go when a row hasn't the width (narrow, a
+   GitHub skill's buttons): the name keeps its least and the hand gives
+   up that room, then runs out past its end as the row did before. +n is
+   a chip's width in any font, 3px after the hand rather than --lib-fan,
+   and the room makes up the difference. */
+.lib-groups .lib-row > .who { flex-basis: 0; }
+.lib-groups .lib-row > .lib-agents { flex-shrink: 1; min-width: 0; }
+.lib-groups .lib-row > .lib-agents > .lib-ag.all { order: -1; }
+.lib-groups .lib-row > .lib-agents::before {
+  content: ""; flex: 0 1 auto; min-width: 0;
+  width: max(0px, calc((var(--lib-hand-cols, 0) - var(--lib-agent-count, 0)) * (24px + var(--lib-fan))));
+}
+.lib-groups .lib-row > .lib-agents > .lib-ag.more { width: 24px; padding: 0; }
+.lib-groups .lib-row > .lib-agents:has(> .lib-ag.more)::before {
+  width: max(0px, calc(var(--lib-fan) - 3px + (var(--lib-hand-cols, 0) - var(--lib-agent-count, 0)) * (24px + var(--lib-fan))));
+}
+/* the heading's chevron in room kept at its end, which its rows and parts
+   keep too */
+.lib-group { --lib-chev-room: 25px; }
+.lib-group .lib-vl > .row > .lib-agents { margin-right: var(--lib-chev-room); }
+.lib-group > .row.lib-grouphead { position: relative; padding-right: calc(10px + var(--lib-chev-room)); }
+.lib-group > .row.lib-grouphead > .chev { position: absolute; inset-block: 0; right: 12px; width: 11px; height: 11px; margin-block: auto; }
 .lib-pickbar .lib-groupname { flex: 1 1 140px; min-width: 100px; max-width: 240px; margin: 0; }
 .lib-grouphead .lib-grouprename-in { height: 24px; margin: 0; max-width: 260px; font-weight: calc(500 + var(--ui-shift, 0)); }
 
