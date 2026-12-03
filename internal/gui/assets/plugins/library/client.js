@@ -161,7 +161,10 @@ magpie.plugin("library", (ctx) => {
   let wasAgentless = false;
   try { wasAgentless = localStorage.getItem("magpie.libAgentless") === "1"; } catch {}
   const tabsAgentless = () => lib ? agentless() : gatewayPage() || wasAgentless;
-  const AGENTLESS_TABS = ["instructions", "mcp", "skills"];
+  // Memory too (ZeroRay_1995 on X): agents on other computers save to it
+  // through the MCP router, with a gateway key let use it, and the page
+  // is the owner's (the web page's key), as the rest of /api is
+  const AGENTLESS_TABS = ["instructions", "memory", "mcp", "skills"];
   const withGone = (all, on) => [...all, ...lib.agents.filter((a) => (a.gone || a.unseen && !isHidden(a)) && (on || []).includes(a.id) && !all.some((x) => x.id === a.id))];
   // Twins read the very same MCP file, or skills folder (Antigravity's
   // app and agy, both in ~/.gemini/config): one can't have a server or a
@@ -1281,6 +1284,7 @@ magpie.plugin("library", (ctx) => {
   function allTabs(n = () => "") {
     return tabsAgentless() ? [
       ["instructions", t("Instructions")],
+      ["memory", t("Memory")],
       ["mcp", t("MCP servers") + n("mcp")],
       ["skills", t("Skills") + n("skills")],
     ] : [
@@ -1599,7 +1603,12 @@ magpie.plugin("library", (ctx) => {
     return out;
   }
   function renderMemory(body) {
-    body.append(intro(t("What your agents know about you and your projects, shared by all of them. They search it and save to it with Magpie Memory, and the agents switched on under Instructions read a summary of it.")));
+    // with no agent here nothing reads the summary in its instructions: the
+    // agents are another computer's, and reach memory through Magpie Memory
+    const here = !agentless();
+    body.append(intro(here
+      ? t("What your agents know about you and your projects, shared by all of them. They search it and save to it with Magpie Memory, and the agents switched on under Instructions read a summary of it.")
+      : t("What your agents know about you and your projects. Agents on another computer search it and save to it with Magpie Memory, through the MCP router and a gateway key let use it.")));
     if (!mem) {
       loadMemory();
       body.append(skeleton("memory").lastChild);
@@ -1607,13 +1616,15 @@ magpie.plugin("library", (ctx) => {
     }
     body.append(memStats());
     const card = el("div", "list lib-list lib-memcard");
-    const row = el("div", "row lib-row lib-memdigest");
-    const who = el("div", "who");
-    who.append(el("div", "name", t("In the agents' instructions")));
-    who.append(el("div", "sub", mem.agents.length ? mem.agents.map(nameOf).join(", ") : t("No agent is switched on under Instructions")));
-    const sw = toggle(mem.digest, t("In the agents' instructions"), (on) => memChange("memory/digest", { on }, on ? t("The agents read the memories' summary") : t("The memories' summary is taken out of the agents' instructions")));
-    row.append(glyph(GLYPH.doc), who, sw);
-    card.append(row);
+    if (here) {
+      const row = el("div", "row lib-row lib-memdigest");
+      const who = el("div", "who");
+      who.append(el("div", "name", t("In the agents' instructions")));
+      who.append(el("div", "sub", mem.agents.length ? mem.agents.map(nameOf).join(", ") : t("No agent is switched on under Instructions")));
+      const sw = toggle(mem.digest, t("In the agents' instructions"), (on) => memChange("memory/digest", { on }, on ? t("The agents read the memories' summary") : t("The memories' summary is taken out of the agents' instructions")));
+      row.append(glyph(GLYPH.doc), who, sw);
+      card.append(row);
+    }
     if (dist) card.append(distillRow(), dreamRow());
     if (sem) card.append(semRow());
     if (cm?.error || cm?.new > 0) card.append(claudeMemRow());
@@ -1624,16 +1635,16 @@ magpie.plugin("library", (ctx) => {
       r.append(glyph(GLYPH.search), w, button(t("Add"), "action", () => change("market/server", { id: "magpie-memory", values: {} }, t("{name} is in the library now", { name: "Magpie Memory" }))));
       card.append(r);
     }
-    body.append(card);
+    if (card.childElementCount) body.append(card);
     // what few change, folded under Advanced below the card: while the
     // summary is in the instructions, whether it gives each memory's why
     // (#7780); while conversations are read, whether what is learned is
     // in use at once (#8712). Open while one isn't its default, or while
     // the user keeps it open.
-    const keepRow = !!dist?.on;
-    if (mem.digest || keepRow) {
-      const [more, list] = advFold({ cls: "lib-memmore", open: memMore || !!mem.digestOmitWhy || !!(keepRow && dist.keep), keep: (o) => { memMore = o; }, inner: "list lib-list" });
-      if (mem.digest) {
+    const keepRow = !!dist?.on, whyRow = here && mem.digest;
+    if (whyRow || keepRow) {
+      const [more, list] = advFold({ cls: "lib-memmore", open: memMore || !!(whyRow && mem.digestOmitWhy) || !!(keepRow && dist.keep), keep: (o) => { memMore = o; }, inner: "list lib-list" });
+      if (whyRow) {
         const r = el("div", "row lib-row lib-memwhy");
         const w = el("div", "who");
         w.append(el("div", "name", t("Include reasons in summary")));

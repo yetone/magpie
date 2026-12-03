@@ -115,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await v.locator(".lib-server").first().waitFor();
 
         // still the page of a magpie with no agent of its own
-        assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("Instructions"), w("MCP servers"), w("Skills")], `${where}: the tabs`);
+        assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("Instructions"), w("Memory"), w("MCP servers"), w("Skills")], `${where}: the tabs`);
         assert.equal(await v.locator('.lib-ag[data-agent="claude"]').count(), 0, `${where}: this computer's agent is shown`);
 
         // its chip on each row, lit where it has the server

@@ -115,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await tabs(page).first().waitFor();
 
         // the tabs a client takes from, opened on MCP with none picked
-        assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("Instructions"), w("MCP servers"), w("Skills")], `${where}: the tabs`);
+        assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("Instructions"), w("Memory"), w("MCP servers"), w("Skills")], `${where}: the tabs`);
         assert.equal(await tabName(v), w("MCP servers"), `${where}: opened on`);
 
         // Skills: the skill, who takes it, and nothing of agents
@@ -146,12 +146,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (!(await v.isVisible())) await page.locator('button[data-view="library"]').click();
         await v.locator(".lib-sets").waitFor();
         assert.equal(await tabName(v), w("Instructions"), `${where}: the pick wasn't kept`);
-        // the tabs shown, the side nav's at a wide window, are the same three
+        // the tabs shown, the side nav's at a wide window, are the same four
         if (!web) {
           await page.waitForFunction(() => !document.querySelector(".nav-sub .nav-s") || window.navSections);
           await tabs(page).first().waitFor();
           const side = (await tabs(page).allTextContents()).map((x) => x.trim().replace(/\s*(· )?\d+$/, ""));
-          for (const n of [w("Instructions"), w("MCP servers"), w("Skills")]) assert.ok(side.includes(n), `${where}: no ${n} tab: ${side}`);
+          for (const n of [w("Instructions"), w("Memory"), w("MCP servers"), w("Skills")]) assert.ok(side.includes(n), `${where}: no ${n} tab: ${side}`);
         }
 
         assert.deepEqual(errors, []);

@@ -3,12 +3,12 @@
 // on this computer, the sidebar's list under Library stood a dozen rows
 // tall, empty below Skills, for a fraction of a second. Until the library
 // is read the page drew all its tabs, the list unrolled to their height,
-// and the three left once the library came held that height until the
+// and the four left once the library came held that height until the
 // unroll was done (app.js navSubs, navicons.js navSubRefit).
 // Two loads, each with the library's read held until the list unrolls:
 // the first visit (the tabs are unknown till the read) and a reload (the
-// page draws the three it had last time). In every frame the list ends
-// with its last row, and on the reload it is three rows from the start.
+// page draws the four it had last time). In every frame the list ends
+// with its last row, and on the reload it is four rows from the start.
 // Every language, both engines. No backend: the API is faked here.
 // MAGPIE_ASSETS picks another assets folder (the old code, to see it red).
 const assert = require("node:assert/strict");
@@ -20,7 +20,7 @@ const { strings } = require("./strings.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const HOME = "/srv/mg";
-// no agent on this computer: the library is MCP, Skills and Instructions
+// no agent on this computer: the library is Instructions, Memory, MCP and Skills
 const library = {
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   mcpHub: true, hubPath: "/mcp/magpie/hub/", agents: [],
@@ -79,7 +79,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     t.after(() => browser.close());
     for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) await t.test(lang, async () => {
       const w = (k) => (lang === "en" ? k : I18N[lang][k]);
-      const three = [w("Instructions"), w("MCP servers"), w("Skills")];
+      const four = [w("Instructions"), w("Memory"), w("MCP servers"), w("Skills")];
       let gate = {};
       const hold = () => { gate.held = new Promise((r) => { gate.open = r; }); };
       hold();
@@ -100,23 +100,23 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await unrolling(page);
       gate.open();
       await page.locator("#view-library .lib-row").first().waitFor();
-      await page.waitForFunction((n) => document.querySelectorAll("#nav .nav-sub:not(.leaving) .nav-s").length === n, three.length);
+      await page.waitForFunction((n) => document.querySelectorAll("#nav .nav-sub:not(.leaving) .nav-s").length === n, four.length);
       await still(page);
-      assert.deepEqual(await sideNames(page), three, "the list once the library is read");
+      assert.deepEqual(await sideNames(page), four, "the list once the library is read");
       let gap = await page.evaluate(() => window.__gap);
       assert.ok(gap.most <= 1, `first visit: the list reached ${gap.most.toFixed(1)}px below its last row (${gap.at})`);
 
-      // a reload on the Library: three rows from the first frame
+      // a reload on the Library: four rows from the first frame
       hold();
       await page.reload();
       await page.waitForFunction(() => document.querySelector("#nav .nav-sub:not(.leaving) .nav-s"));
-      assert.deepEqual(await sideNames(page), three, "reload: the list before the library is read");
-      assert.deepEqual((await page.locator("#view-library .lib-tabs .opt").allTextContents()).map((x) => x.trim()), three, "reload: the page's tabs before the library is read");
+      assert.deepEqual(await sideNames(page), four, "reload: the list before the library is read");
+      assert.deepEqual((await page.locator("#view-library .lib-tabs .opt").allTextContents()).map((x) => x.trim()), four, "reload: the page's tabs before the library is read");
       assert.equal((await page.locator("#view-library .lib-tabs .opt.on").textContent()).trim(), w("MCP servers"));
       gate.open();
       await page.locator("#view-library .lib-row").first().waitFor();
       await still(page);
-      assert.deepEqual(await sideNames(page), three, "reload: the list once the library is read");
+      assert.deepEqual(await sideNames(page), four, "reload: the list once the library is read");
       gap = await page.evaluate(() => window.__gap);
       assert.ok(gap.most <= 1, `reload: the list reached ${gap.most.toFixed(1)}px below its last row (${gap.at})`);
 

@@ -226,6 +226,13 @@ the memory, its file and the tab (`TestDigestOmitWhy`,
 A reply after a change carries `problem` when publishing the digest
 failed. The tab is in [plugins/library/client.js](../../internal/gui/assets/plugins/library/client.js)
 (`renderMemory`), tested by `internal/gui/tests/library-memory.test.cjs`.
+The tab is there with no agent here too, in gateway mode and a magpie in
+Docker (`AGENTLESS_TABS`; ZeroRay_1995 on X): other computers' agents save
+to it through the MCP router with a key let use it, and the routes are
+`/api`, which a browser reaches only with the web page's key, as every
+other owner page. With no agent here nothing reads the digest, so the tab
+leaves out its switch and Include reasons in summary, and its intro names
+the router and the key instead (`library-memory-agentless.test.cjs`).
 Add's "Where it applies" starts where `DefaultScope` would put the kind:
 everywhere for `globalKinds`, else the project the list is narrowed to, or
 everywhere when it is narrowed to none or to an agent. The list's filter
