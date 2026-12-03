@@ -369,8 +369,15 @@ func searcher() (provider.Provider, string, bool) {
 // model that can't, -1 when it can't. A relay said to search is left out:
 // it would spend the relay's quota on other models' searches, and one that
 // serves only Claude Code refuses magpie's own request, which has no
-// metadata.user_id (#359).
+// metadata.user_id (#359). So is a plugin that acts only when asked
+// (provider.AskedOnly: agy-cli, whose models answer a web search with agy's
+// own search_web, tmr11235 on X), whatever it says of its search: Google
+// turns away an account it sees used outside its own apps, so it searches
+// for another model only when Settings names it (namedSearcherRank).
 func searchRank(p provider.Provider) int {
+	if askedOnlySearcher(p) {
+		return -1
+	}
 	if !p.Searches && provider.PresetSearches(p) {
 		// a partner's word, as a relay's: its quota is not magpie's to
 		// spend on other models' searches unless Settings names it
@@ -403,6 +410,13 @@ func searchRank(p provider.Provider) int {
 		return 5
 	}
 	return -1
+}
+
+// askedOnlySearcher is a plugin provider that acts only when the user asks
+// (provider.AskedOnly): never a searcher magpie picks by itself, nor one
+// whose search another magpie may pick by itself (webSearchOf).
+func askedOnlySearcher(p provider.Provider) bool {
+	return p.IsPlugin() && provider.AskedOnly(p.PluginProvider())
 }
 
 // manualRelayRank is after every provider magpie picks or falls back to by

@@ -24,6 +24,10 @@ import (
 const (
 	agyCLIID      = "agy-cli"
 	agyCLIPackage = "@magpie-community/opencode-agy-cli-auth"
+	// 0.1.203: a client's web search is answered with agy's own
+	// search_web, as web_search blocks, when this magpie says it never
+	// picks agy-cli to search for another model by itself
+	// (magpie.askedOnlySearches; tmr11235 on X);
 	// 0.1.186: a usage read asked as printOnly runs `agy -p /usage`
 	// alone, never agy acp or agy's TUI, the one magpie makes when the
 	// user refreshes agy's usage (agy_asked.go, plugins#1824);
@@ -50,7 +54,7 @@ const (
 	// of its own, and a request of one never goes on in another's agy, so
 	// one account's 429 no longer rests the other (Archivemylife on X);
 	// 0.1.68: auth.import takes the old plugin's sign-ins
-	agyCLIMin = "0.1.186"
+	agyCLIMin = "0.1.203"
 )
 
 // AgyCLIID and AgyCLIPackage are the plugin Antigravity is signed in to

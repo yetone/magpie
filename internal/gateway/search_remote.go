@@ -80,7 +80,9 @@ func searchableModel(p provider.Provider, model string) bool {
 // them.
 func webSearchOf(e provider.Entry, magpie bool) string {
 	p := *e.Provider
-	if e.Group == "" {
+	// one that acts only when asked (agy-cli) is never another magpie's
+	// to pick by itself (searchRank)
+	if e.Group == "" && !askedOnlySearcher(p) {
 		if p.IsRemoteMagpie() && remoteSearch(p, e.Model) == searchNative || codeAssistSearches(p, provider.CodeAssist, e.Model) ||
 			claudeAccount(p) || pluginSearches(p, e.Model) {
 			return searchNative

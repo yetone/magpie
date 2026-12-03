@@ -209,6 +209,10 @@ export const FakePlugin = async ({ client, magpie }) => ({
     // $FAKE_SEARCHES: the provider's upstream searches by itself (#2027),
     // as a plugin in front of Claude's API says
     if (process.env.FAKE_SEARCHES) cfg.provider[ID].searches = true
+    // $FAKE_SEARCHES_ASKED: the same, only when this magpie never picks a
+    // provider that acts only when asked to search by itself
+    // (magpie.askedOnlySearches), as agy-cli says it (tmr11235 on X)
+    if (process.env.FAKE_SEARCHES_ASKED && magpie?.askedOnlySearches === true) cfg.provider[ID].searches = true
     // $FAKE_SEARCH_TOOL: the models (by id, comma-separated) whose upstream
     // runs the web search tool, the rest not, as Command Code's plan marks
     // its searching models (#1836)
