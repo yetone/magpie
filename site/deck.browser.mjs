@@ -133,7 +133,7 @@ const CHECK = () => {
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const vis = [];
   // the lifted card is drawn in a pass of its own over the deck: it never
-  // shows through one
+  // shows through one (put back, it is in the deck again once clear)
   const up = d.lifted ? d.lifted() : -1;
   for (let i = 0; i < N; i++) if (S[i] > 0.05 && i !== up) vis.push(i);
   const C = {};
@@ -294,7 +294,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         for (let k = 1; k <= 6; k++) { await page.mouse.move(box[0] + (dx * k) / 6, box[1] + (dy * k) / 6); await page.waitForTimeout(16); }
         await page.mouse.up();
       };
-      const unsettled = [];
+      const unsettled = [], back = [];
       const move = async (m, most, fn) => {
         await page.evaluate((m) => { window.__cross.move = m; }, m);
         await fn();
@@ -311,7 +311,20 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         await move(`${m}-back`, most, () => flick(wh ? 0 : 300, wh ? -300 : 0));
         await page.mouse.move(box[0], box[1]);
         await move(`${m}-take`, 0.01, () => page.keyboard.press("Enter"));
+        await page.evaluate(() => {
+          const d = window.__deck, i = d.state.held, b = window.__back = { i, p0: d.P[i].toArray(), at: null };
+          const f = () => { if (b.at) return; if (d.lifted() < 0) b.at = d.P[i].toArray(); else requestAnimationFrame(f); };
+          requestAnimationFrame(f);
+        });
         await move(`${m}-drop`, most, () => page.keyboard.press("Escape"));
+        // put back, it goes in among the other cards (behind those in front
+        // of its place) from early on its way, not over them all until it
+        // lies in its place
+        const left = await page.evaluate(() => {
+          const d = window.__deck, b = window.__back, p = d.P[b.i].toArray(), far = (a) => Math.hypot(a[0] - p[0], a[1] - p[1], a[2] - p[2]);
+          return b.at ? far(b.at) / Math.max(1e-6, far(b.p0)) : -1;
+        });
+        if (left < 0.5) back.push(`${m}: ${left < 0 ? "never" : (left * 100).toFixed(0) + "% of the way left"}`);
       }
       for (const [m, most] of [["book", 0.01], ["sky", 0.25], ["spread", 0.01], ["wheel", 0.01], ["book", 0.01]]) {
         await move(`then-${m}`, most, () => page.click(`.dk-modes button[data-m=${m}]`));
@@ -320,6 +333,7 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
       const bad = Object.entries(hits).map(([m, h]) => `${m}: ${h.length} frames, e.g. cards ${h[0][0]} and ${h[0][1]} (${h[0][2]} long, ${h[0][3]}°)`);
       assert.deepEqual(bad, [], `cards cross: ${bad.join("; ")}`);
       assert.deepEqual(unsettled, [], `the deck never comes to rest after: ${unsettled.join(", ")}`);
+      assert.deepEqual(back, [], `a card put back is drawn over the deck until it is nearly in its place: ${back.join("; ")}`);
       assert.deepEqual(errors, []);
       console.log(`ok ${name}`);
     } catch (e) {

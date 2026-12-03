@@ -208,8 +208,8 @@ function start(cards, renderer, canvas, MC, bird) {
   // over it (layer FRONT, the depth cleared between). Held before the eye it
   // is nearer than every card on the table, but a turn puts its far edge as
   // deep as half its width, up to 0.45, and 翻阅's pile on a wide screen is
-  // only ~0.4 behind it: drawn in one depth, the pile cut through it. It
-  // stays in front on its way back, until it lies in its place again.
+  // only ~0.4 behind it: drawn in one depth, the pile cut through it. Put
+  // back, it leaves the pass once it cuts into no card (clear, below).
   const FRONT = 1;
   let lifted = -1;
   // it is drawn from the atlas, as the deck draws it, until its full-size
@@ -493,13 +493,24 @@ function start(cards, renderer, canvas, MC, bird) {
     }
     return deep;
   }
+  // card i cuts into none of the deck's
+  function clear(i) {
+    axesOf(i);
+    for (let j = 0; j < N; j++) {
+      if (j === i || S[j] <= 0.02 || P[i].distanceToSquared(P[j]) > (0.6 * (S[i] + S[j]) + 0.02) ** 2) continue;
+      axesOf(j);
+      if (sat(i, j) >= 0) return false;
+    }
+    return true;
+  }
   // room around each pair found, so a push within it meets no card unseen
   const GAP = 0.05, PX = new Float32Array(N * 3);
   function collide() {
     ord.length = 0;
     let moving = false;
     // the card in the hand is drawn over the deck in a pass of its own, so it
-    // never shows through another, and nothing pushes it off its way
+    // never shows through another, and nothing pushes it off its way (put
+    // back, it joins the deck as soon as it is clear of every card)
     for (let i = 0; i < N; i++) if (S[i] > 0.02 && i !== lifted) { ord.push(i); if (!pin[i]) moving = true; }
     if (!moving) return;
     for (const i of ord) axesOf(i);
@@ -1233,9 +1244,13 @@ function start(cards, renderer, canvas, MC, bird) {
       if (S[i] > 0.05 || out.s > 0.05) mv = Math.max(mv, state.t < due[i] ? 1 : P[i].distanceTo(out.p) / Math.max(out.s, 0.1));
       // the card in the hand's own way still to go, its turn too
       if (i === state.held) hm = Math.max(P[i].distanceTo(out.p), Q[i].angleTo(out.q));
-      // the card put back lies in its place: back into the deck's own pass
-      if (i === lifted && i !== state.held && P[i].distanceTo(out.p) < 0.002 && Q[i].angleTo(out.q) < 0.01 && Math.abs(S[i] - out.s) < 0.005) lifted = -1;
     }
+    // the card put back goes back into the deck's own pass as soon as it
+    // cuts into no card: from there it goes in among the others, hidden by
+    // those before it and pushed off any it would cut, as any card on its
+    // way is. Held over the deck to the end, it showed over the cards it
+    // went in behind, then dropped behind them all at once
+    if (lifted >= 0 && lifted !== state.held && clear(lifted)) lifted = -1;
     if (!still) collide();
     // how long each one on its way has come no nearer its place, pushes
     // and all (a push back and forth between two others is no nearer)
