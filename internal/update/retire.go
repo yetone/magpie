@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"time"
 
 	"github.com/yetone/magpie/internal/proc"
@@ -33,12 +34,30 @@ func retiredDir(bundle string) string {
 	return filepath.Join(filepath.Dir(bundle), retiredName)
 }
 
+// retiredSlots is how many numbered places retiredPath looks through
+// before it gives up on a steady name.
+const retiredSlots = 64
+
 // retiredPath is a place of its own in retiredDir for the copy an install
 // moves aside now: on the app's volume, so the move is a rename and the
 // running program's file stays the same file, and not named like an app
-// (#3965).
+// (#3965). It is the first free one of "0", "1", …, so the old magpie
+// finishing its requests after an update runs from the same path each
+// update, where it was `<pid>-<random>`, a path never seen before, every
+// time (leon38998 on Discord, #8280: macOS asked again for the local
+// network after each update). Install frees the ones nothing runs from
+// first (RemoveRetired), so that is "0" but while an older copy still
+// runs. Only past retiredSlots taken, which nothing but a stuck removal
+// makes, is it a name of its own as before.
 func retiredPath(bundle string) string {
-	return filepath.Join(retiredDir(bundle), fmt.Sprintf("%d-%s", os.Getpid(), rand.Text()[:10]))
+	dir := retiredDir(bundle)
+	for n := range retiredSlots {
+		p := filepath.Join(dir, strconv.Itoa(n))
+		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			return p
+		}
+	}
+	return filepath.Join(dir, fmt.Sprintf("%d-%s", os.Getpid(), rand.Text()[:10]))
 }
 
 // RemoveRetired removes the copies Install moved aside from bundle that no

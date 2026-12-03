@@ -1676,11 +1676,15 @@ is gone starts, before its first instruction, while `fork` and `exec`
 still report success. So the handover's `open -n` and the relaunch's
 shell died unseen, the hello wait ran out, relaunch.log was never written,
 and magpie quit with nothing to bring it back. `update.Install` and
-`InstallAsAdmin` move the old app to `.magpie-old/<pid>-<random>` beside
-it. That folder is on the app's own volume, and Stage doesn't clear it.
-Its name isn't an app's (#3965). A copy goes once lsof finds no process
-running a program in its `Contents/MacOS` (`RemoveRetired`, at start and
-every 30 minutes, `KeepRetiredClear`). A `magpie web` started from the
+`InstallAsAdmin` move the old app to `.magpie-old/<n>` beside it, the
+first free number (`retiredPath`; `<pid>-<random>` before, a new path
+each update, #8280). That folder is on the app's own volume, and Stage
+doesn't clear it. Its name isn't an app's (#3965). A copy goes once lsof
+finds no process running a program in its `Contents/MacOS`
+(`RemoveRetired`: at start, every 30 minutes (`KeepRetiredClear`), and
+before `Install` picks its place, so an update's copy is `.magpie-old/0`
+unless an older one still runs, `TestRetiredCopyKeepsOneName`). A `magpie
+web` started from the
 app runs on as the old version after the app updates. The admin install
 removes the unused copies in its own script, since they are root's. Each
 shell `OpenBeside` and `Relaunch` start writes a byte to fd 3 before

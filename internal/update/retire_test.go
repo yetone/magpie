@@ -55,7 +55,10 @@ func TestInstallKeepsTheAppItRunsFrom(t *testing.T) {
 	}
 	noApps(t, retiredDir(bundle))
 
-	// a second update keeps each copy apart
+	// a second update, while the first copy still runs, keeps each apart
+	was := runFrom
+	runFrom = func(string) bool { return true }
+	defer func() { runFrom = was }()
 	staged = filepath.Join(stageDir(apps), stagedName)
 	app(t, staged, "newer")
 	if err := Install(staged, bundle); err != nil {
@@ -63,6 +66,69 @@ func TestInstallKeepsTheAppItRunsFrom(t *testing.T) {
 	}
 	if es, _ := os.ReadDir(retiredDir(bundle)); len(es) != 2 {
 		t.Errorf("after two installs %d copies are kept, want 2", len(es))
+	}
+}
+
+// leon38998 on Discord, #8280: macOS asked again to let magpie find
+// devices on the local network after every update. The magpie finishing
+// its requests after an update ran from .magpie-old/<pid>-<random>, a
+// path new each time. The copy goes to the first free numbered place
+// instead, the same one each update once the copy before is gone.
+func TestRetiredCopyKeepsOneName(t *testing.T) {
+	apps := filepath.Join(t.TempDir(), "Applications")
+	bundle := filepath.Join(apps, "magpie.app")
+	app(t, bundle, "v1")
+	was := runFrom
+	t.Cleanup(func() { runFrom = was })
+	install := func(v string) {
+		t.Helper()
+		staged := filepath.Join(stageDir(apps), stagedName)
+		app(t, staged, v)
+		if err := Install(staged, bundle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := func() []string {
+		es, _ := os.ReadDir(retiredDir(bundle))
+		var names []string
+		for _, e := range es {
+			names = append(names, e.Name())
+		}
+		return names
+	}
+
+	install("v2")
+	if got := kept(); len(got) != 1 || got[0] != "0" {
+		t.Fatalf("the copy replaced is kept as %q, want [0]", got)
+	}
+	if version(t, filepath.Join(retiredDir(bundle), "0")) != "v1" {
+		t.Error("the copy at 0 isn't the one replaced")
+	}
+
+	// still run from: the next goes beside it, never over it
+	runFrom = func(string) bool { return true }
+	install("v3")
+	if got := kept(); len(got) != 2 || got[0] != "0" || got[1] != "1" {
+		t.Fatalf("with the first still run from, kept %q, want [0 1]", got)
+	}
+	if version(t, filepath.Join(retiredDir(bundle), "0")) != "v1" {
+		t.Error("a copy in use was written over")
+	}
+
+	if runtime.GOOS != "darwin" {
+		return // the copies are removed on a Mac only (unusedRetired)
+	}
+	// once nothing runs from them, the next update's copy is at 0 again
+	runFrom = func(string) bool { return false }
+	install("v4")
+	if got := kept(); len(got) != 1 || got[0] != "0" {
+		t.Fatalf("after the old copies were done with, kept %q, want [0]", got)
+	}
+	if version(t, filepath.Join(retiredDir(bundle), "0")) != "v3" {
+		t.Error("the copy at 0 isn't the one just replaced")
+	}
+	if version(t, bundle) != "v4" {
+		t.Error("the new app isn't in place")
 	}
 }
 

@@ -507,6 +507,9 @@ func stageDir(dir string) string {
 // two, as a shutdown that won't wait does. Where the volume can't swap,
 // it is the two renames.
 func Install(staged, bundle string) error {
+	// the copies nothing runs from go first, so this one takes the
+	// lowest free place (retiredPath)
+	RemoveRetired(bundle)
 	old := retiredPath(bundle)
 	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
 		return err
