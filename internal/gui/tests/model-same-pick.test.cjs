@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const catalog = [
@@ -59,6 +60,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const [names, same, pickLabel, save] = await Promise.all([tr("Model settings"), tr("Same as"), tr("Pick from models.dev"), tr("Save")]);
         await page.locator('.row.provider[data-id="relay"]').click();
         await page.getByRole("button", { name: names, exact: true }).click();
+        await sheetIn(page);
         const row = page.locator(".mname", { has: page.locator("code", { hasText: "ep-2026-sol" }) });
         const box = row.getByRole("textbox", { name: same, exact: true });
         const pick = row.getByRole("button", { name: pickLabel, exact: true });
@@ -95,6 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // a value typed after it wins
         await box.fill("kimi-k3");
         await box.press("Enter");
+        await sheetDone(page);
         await page.getByRole("button", { name: save, exact: true }).click();
         await page.waitForFunction(() => !document.querySelector(".mnames"));
         assert.deepEqual(posts[0].body.modelPrefs, { "ep-2026-sol": { same: "kimi-k3" } });
@@ -118,6 +121,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.goto("http://magpie.test/?view=providers");
     await page.locator('.row.provider[data-id="relay"]').click();
     await page.getByRole("button", { name: "Model settings", exact: true }).click();
+    await sheetIn(page);
     const row = page.locator(".mname", { has: page.locator("code", { hasText: "ep-2026-sol" }) });
     await row.getByRole("button", { name: "Pick from models.dev", exact: true }).click();
     await page.getByText("models.dev's list could not be read").waitFor();

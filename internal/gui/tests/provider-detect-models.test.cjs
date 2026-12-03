@@ -14,6 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const ROOT = "https://relay.example.com";
@@ -140,11 +141,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // Use these: Responses' URL set, the two models staged, nothing sent
       await page.getByRole("button", { name: L.names, exact: true }).click();
+      await sheetIn(page);
       await row("m-both").waitFor();
+      await sheetDone(page);
       await still(ed.getByRole("button", { name: L.use, exact: true }), "Use these");
       assert.equal(await ed.getByRole("button", { name: L.taken, exact: true }).count(), 1);
       assert.equal(await page.locator("#status").textContent(), L.said);
       assert.equal(posts.length, 1, "nothing is sent before the Save");
+      await page.getByRole("button", { name: L.names, exact: true }).click();
+      await sheetIn(page);
       await row("m-resp").locator(".mapi").waitFor();
       assert.equal(await row("m-resp").locator(".mapi .opt.on").getAttribute("data-api"), "responses");
       assert.equal(await row("m-chat").locator(".mapi .opt.on").getAttribute("data-api"), "chat");
@@ -153,6 +158,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row("m-both").getByText(L.unsaved, { exact: true }).isVisible(), false);
 
       // a chip's right-click Test says the API it was asked on
+      await sheetDone(page);
       const chip = page.locator(".editor .mchips .mchip", { hasText: "m-both" });
       await rclick(chip);
       await page.locator(".pop.row-menu").getByRole("menuitem", { name: L.item }).click();
@@ -164,6 +170,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(border, [], "no left-border accent");
 
       // the Save carries the URLs and the two APIs
+      await sheetDone(page);
       await page.getByRole("button", { name: L.save, exact: true }).click();
       for (let i = 0; i < 60 && !posts.some((p) => p.path === "/api/provider/save"); i++) await page.waitForTimeout(50);
       const save = posts.find((p) => p.path === "/api/provider/save");

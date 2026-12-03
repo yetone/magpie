@@ -6,6 +6,16 @@ in all five languages at 1100px and 420px on Chromium and WebKit (#6635).
 `model-context-tooltip.test.cjs` runs the production model-list insertion
 without a browser, including unknown windows and existing tooltip text.
 
+`model-settings-sheet.test.cjs` checks that a provider's Model settings
+opens in a sheet of its own over its editor (jwaitq on Discord), the editor
+inert under it and the focus in it, and that a model chip's right-click has
+Model settings…, which opens the sheet on that model alone till its search
+is changed. A name typed and left by Done is kept in the draft and sent by
+the editor's Save; Escape, Done and a click beside it close the sheet and
+not the editor, and an Escape in a field puts back what was typed. In all
+five languages at 900px and 420px (reduced motion) on Chromium and WebKit;
+`ARTIFACT_DIR` keeps a screenshot of each.
+
 `media-select-all.test.cjs` checks that a provider editor's Image models
 and Video models each have the chat models' Select all / Select none row
 (jimlee0824v2 on X: ~35 image models unticked one by one), in the same

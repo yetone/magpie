@@ -1,9 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // soilzhu80 on X: a relay's Model settings, hundreds of models, was a small
 // box to scroll with no way to find one. A list of more than five now has a
-// search field in its head, matching a row's ids and names, and an Expand
-// that lets the list be as tall as its rows while the editor scrolls, its
-// head (search, Collapse, Fold) held in sight. Escape clears the search
+// search field in its head, matching a row's ids and names. In its sheet
+// (jwaitq on Discord) the list is as tall as the window lets it and scrolls
+// itself, its head (title, search, Done) held in sight. Escape clears the search
 // before it closes anything; a list of five has no search. Narrow window,
 // both engines, English, Chinese, Japanese and German.
 const assert = require("node:assert/strict");
@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
@@ -59,7 +60,7 @@ const shown = (page) => page.locator(".mnames:not([hidden]) > .mname:not([hidden
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "ja", "de"]) {
     const w = words[lang];
-    test(`${engine} ${lang}: a long Model settings list is searched and expanded`, async (t) => {
+    test(`${engine} ${lang}: a long Model settings list is searched, its head in sight`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 420, height: 760 }, reducedMotion: "reduce" })).newPage();
@@ -71,6 +72,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=providers");
       await page.locator('.row.provider[data-id="relay"]').click();
       await page.locator(".mfoot button", { hasText: w.names }).click();
+      await sheetIn(page);
       const list = page.locator(".mnames:not([hidden])");
       const find = list.locator(".mnhead input.mfind");
       await find.waitFor();
@@ -100,34 +102,28 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(await page.locator("#modal").isVisible(), "Escape closed the editor while the search had text");
       assert.ok(!(await list.locator(".mnone").isVisible()));
 
-      // Expand: as tall as its rows, the editor scrolls, the head stays in sight
-      const big = list.locator(".mnhead button.mbig");
-      assert.equal((await big.textContent()).trim(), w.expand);
-      const small = await list.evaluate((n) => n.clientHeight);
-      assert.ok(small <= 242, `folded it is a small box: ${small}`);
+      // in its sheet it has no Expand: it is as tall as the window lets it,
+      // scrolls itself, and its head stays in sight
+      assert.equal(await list.locator(".mnhead button.mbig").isVisible(), false);
+      const [tall, room] = await list.evaluate((n) => [n.clientHeight, n.scrollHeight - n.clientHeight]);
+      assert.ok(tall > 400 && room > 1000, `it fills the window and scrolls: ${tall}, ${room}`);
       const page0 = await page.evaluate(() => scrollY);
-      await big.click();
-      assert.equal((await big.textContent()).trim(), w.collapse);
-      const [tall, own] = await list.evaluate((n) => [n.clientHeight, n.scrollHeight - n.clientHeight]);
-      assert.ok(tall > 3000 && own <= 1, `expanded it is as tall as its rows: ${tall}, ${own}`);
-      assert.equal(await page.evaluate(() => scrollY), page0, "the click scrolled the page");
-      const body = await list.evaluate((n) => { let p = n.parentElement; while (p && !(p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement; return !!p; });
-      assert.ok(body, "nothing scrolls the expanded list");
-      await list.evaluate((n) => { let p = n.parentElement; while (!(p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement; p.scrollTop += 2000; });
+      await list.evaluate((n) => { n.scrollTop += 2000; });
       const inView = await list.locator(".mnhead").evaluate((h) => { const r = h.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
       assert.ok(inView, "the head scrolled out of sight");
+      assert.equal(await page.evaluate(() => scrollY), page0, "the list's scroll moved the page");
       await find.fill("sol-299");
       assert.equal(await shown(page).count(), 1);
-      await big.click();
-      assert.equal((await big.textContent()).trim(), w.expand);
-      assert.ok((await list.evaluate((n) => n.clientHeight)) <= 242);
       await find.fill("");
 
-      // a list of five has no search
+      // a list of five has no search; Escape closes the sheet, then the editor
+      await page.keyboard.press("Escape");
+      await page.locator(".msheet").waitFor({ state: "detached" });
       await page.keyboard.press("Escape");
       await page.locator("#modal").waitFor({ state: "hidden" });
       await page.locator('.row.provider[data-id="small"]').click();
       await page.locator(".mfoot button", { hasText: w.names }).click();
+      await sheetIn(page);
       await page.locator(".mnames:not([hidden]) .mname").first().waitFor();
       assert.equal(await page.locator(".mnames:not([hidden]) .mfind").count(), 0);
       assert.equal(await page.locator("#modal select").count(), 0);

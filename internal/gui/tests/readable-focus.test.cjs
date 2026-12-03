@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 const assets = path.resolve(__dirname, "../assets");
 const settings = { theme: "light", lang: "en", tray: "panel", textSize: 100, currency: "usd",
@@ -127,6 +128,7 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       await page.locator('#nav button[data-view="providers"]').click();
       await page.locator("#providers .row.provider").click();
       await page.getByRole("button", { name: "Model settings", exact: true }).click();
+      await sheetIn(page);
       const id = page.locator(".mname .mwho code").first();
       await id.scrollIntoViewIfNeeded();
       assert.equal(await selectText(page, id), await id.textContent(), "model IDs in the editor can be selected too");

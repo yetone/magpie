@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 // what /api/openrouter/endpoints makes of OpenRouter's real reply for
@@ -75,6 +76,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const [names, upstream, choice, save, unsaved] = await Promise.all([tr("Model settings"), tr("Upstream"), tr("OpenRouter's choice"), tr("Save"), tr("unsaved")]);
         await page.locator('.row.provider[data-id="openrouter"]').click();
         await page.getByRole("button", { name: names, exact: true }).click();
+        await sheetIn(page);
         const rowOf = (id) => page.locator(".mname", { has: page.locator("code", { hasText: id }) });
         const ds = rowOf("deepseek/deepseek-chat-v3.1"), gpt = rowOf("openai/gpt-5");
         const pick = ds.getByRole("button", { name: upstream, exact: true });
@@ -113,6 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await menu.waitFor({ state: "hidden" });
         assert.equal(await gptPick.innerText(), choice);
         assert.deepEqual(calls, ["openrouter deepseek/deepseek-chat-v3.1", "openrouter openai/gpt-5"]);
+        await sheetDone(page);
         await page.getByRole("button", { name: save, exact: true }).click();
         await page.waitForFunction(() => !document.querySelector(".mnames"));
         assert.deepEqual(posts[0].body.modelPrefs, { "deepseek/deepseek-chat-v3.1": { upstream: "deepinfra/fp4" }, "openai/gpt-5": { upstream: "" } });
@@ -136,11 +139,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.goto("http://magpie.test/?view=providers");
     await page.locator('.row.provider[data-id="relay"]').click();
     await page.getByRole("button", { name: "Model settings", exact: true }).click();
+    await sheetIn(page);
     await page.locator(".mname", { has: page.locator("code", { hasText: "ep-2026-sol" }) }).waitFor();
     assert.equal(await page.locator(".mupstream").count(), 0, "a relay's model has no Upstream");
     await page.goto("http://magpie.test/?view=providers");
     await page.locator('.row.provider[data-id="openrouter"]').click();
     await page.getByRole("button", { name: "Model settings", exact: true }).click();
+    await sheetIn(page);
     const gpt = page.locator(".mname", { has: page.locator("code", { hasText: "openai/gpt-5" }) });
     await gpt.getByRole("button", { name: "Upstream", exact: true }).click();
     await page.getByText("OpenRouter's providers for openai/gpt-5 could not be read").waitFor();

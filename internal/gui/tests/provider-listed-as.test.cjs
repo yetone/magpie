@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const levels = ["none", "low", "medium", "high"];
@@ -61,6 +62,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const open = async (id) => {
         await page.locator(`.row.provider[data-id="${id}"]`).click();
         if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: L["Model settings"], exact: true }).click();
+        await sheetIn(page);
       };
       const row = (id) => page.locator(".mname", { has: page.locator("code", { hasText: id }) });
       const box = (id) => row(id).getByRole("textbox", { name: L["Listed as"], exact: true });
@@ -87,6 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the box sits in the row as Same as does, no wider than the row
       const fits = await row("grok-4.6").evaluate((r) => [...r.querySelectorAll("input")].every((i) => i.getBoundingClientRect().right <= r.getBoundingClientRect().right + 1));
       assert(fits, "the box fits its row");
+      await sheetDone(page);
       await page.getByRole("button", { name: L.Save, exact: true }).click();
       await page.waitForFunction(() => !document.querySelector(".mnames"));
       assert.deepEqual(posts.map((p) => p.path), ["/api/provider/save"]);

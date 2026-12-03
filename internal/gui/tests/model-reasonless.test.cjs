@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -72,6 +73,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".row.provider").click();
 
         if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: await tr("Model settings"), exact: true }).click();
+        await sheetIn(page);
         const row = (id) => page.locator(".mname", { has: page.locator("code", { hasText: id }) });
         const offered = (id) => row(id).locator(":scope > .mlevels");
         const boxes = (id) => offered(id).locator("input[type=checkbox]");
@@ -106,6 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const rect = await offered("model-1").boundingBox();
         assert(rect.x >= 0 && rect.x + rect.width <= width, `levels in the window: ${JSON.stringify(rect)}`);
         assert.deepEqual(posts, [], "nothing is sent before the Save");
+        await sheetDone(page);
         await page.getByRole("button", { name: await tr("Save"), exact: true }).click();
         await page.waitForFunction(() => !document.querySelector(".mnames"));
         const save = posts.find((p) => p.path === "/api/provider/save");

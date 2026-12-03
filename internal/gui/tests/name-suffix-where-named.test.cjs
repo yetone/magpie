@@ -17,6 +17,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
@@ -98,6 +99,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://magpie.test/?view=providers");
       await page.locator(".row.provider").click();
       if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: w.names, exact: true }).click();
+      await sheetIn(page);
       const sfx = page.locator(".mnames:not([hidden]) .msuffix");
       await sfx.waitFor();
       // no choices in one provider's editor: it says the setting is every
@@ -127,6 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (!(await page.locator(".mnames:not([hidden])").count())) {
         if (await page.locator(".row.provider").isVisible()) await page.locator(".row.provider").click();
         if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: w.names, exact: true }).click();
+        await sheetIn(page);
       }
       await says(page.locator(".mnames:not([hidden]) .msuffix .hint"), w.shows("My Sol"));
       assert.deepEqual(errors, []);

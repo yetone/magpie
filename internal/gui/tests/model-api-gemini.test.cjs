@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const base = { icon: "generic", catalog: "", agents: [], fallback: [], headers: {}, keyList: [], balanceToken: { takes: false, set: false }, proxy: "" };
@@ -94,6 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Model settings' API row shows it, and has Gemini for the other model
         await page.evaluate(() => [...document.querySelectorAll(".editor button.text.action")].find((b) => b.closest(".editor") && /Model settings|模型设置|模型設定|モデル設定|Modelleinstellungen/.test(b.textContent)).click());
+        await sheetIn(page);
         const row = (id) => page.locator(".editor .mnames .mname", { has: page.locator(`input[placeholder="${id}"]`) });
         await row("glm-5").locator(".mapi").waitFor();
         assert.deepEqual(await row("glm-5").locator(".mapi .opt").evaluateAll((os) => os.map((o) => o.dataset.api)), ["", "chat", "anthropic", "gemini"]);
@@ -102,7 +104,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await row("glm-5").locator(".mapi .opt.on").getAttribute("data-api"), "gemini");
         // inside the editor at a phone's width: no page scrolling sideways
         const over = await page.evaluate(() => {
-          const ed = document.querySelector(".editor").getBoundingClientRect();
+          const ed = (document.querySelector(".msheet > .mnames") || document.querySelector(".editor")).getBoundingClientRect();
           return [...document.querySelectorAll(".editor .mnames .mapi")].map((m) => m.getBoundingClientRect()).filter((r) => r.right > ed.right + 1 || r.left < ed.left - 1).length
             + (document.documentElement.scrollWidth > innerWidth + 1 ? 100 : 0);
         });
@@ -115,6 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         });
         assert.deepEqual(out, [], "every option inside the API choice");
 
+        await sheetDone(page);
         await page.locator(".editor button.text.primary").last().click();
         for (let i = 0; i < 40 && !posts.length; i++) await page.waitForTimeout(50);
         assert.deepEqual(posts[0]?.modelPrefs, { "gemini-2.5-pro": { api: "gemini" }, "glm-5": { api: "gemini" } });

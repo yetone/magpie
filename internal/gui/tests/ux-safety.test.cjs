@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 const assets = path.resolve(__dirname, "../assets");
 
 function fixture(lang, posts) {
@@ -104,6 +105,8 @@ for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", 
       await modal.waitFor({ state: "hidden" }); // untouched form needs no confirmation
       await row.click();
       await modal.getByRole("button", { name: lang === "zh" ? "模型设置" : "Model settings", exact: true }).click();
+      await sheetIn(page);
+      await sheetDone(page);
       await modal.getByRole("button", { name: cancelName, exact: true }).click();
       await modal.waitFor({ state: "hidden" }); // opening model settings alone is not an edit
       assert.equal(await page.getByRole("alertdialog").count(), 0);

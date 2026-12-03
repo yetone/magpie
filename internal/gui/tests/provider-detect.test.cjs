@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const ROOT = "https://relay.example.com";
@@ -92,8 +93,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // one URL: no API to pick for a model yet
       await page.getByRole("button", { name: L.names, exact: true }).click();
+      await sheetIn(page);
       await row("m-mixed").waitFor();
       assert.equal(await page.locator(".mname .mapi").count(), 0, "with one URL there is nothing to pick");
+      await sheetDone(page);
+      const names = async () => { await page.getByRole("button", { name: L.names, exact: true }).click(); await sheetIn(page); };
 
       // Detect, with a model typed
       await ed.locator(".detect-model").fill("m-mixed");
@@ -118,6 +122,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(values.includes(ROOT + "/v1"), "chat's URL is kept");
 
       // with two URLs, each model can be given one
+      await names();
       await row("m-plain").locator(".mapi").waitFor();
       const plain = row("m-plain").locator(".mapi");
       assert.deepEqual(await plain.locator(".opt").allTextContents(), [L.auto, "OpenAI", "Anthropic"]);
@@ -127,8 +132,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row("m-plain").getByText(L.unsaved, { exact: true }).isVisible(), false, "back to Auto stages nothing");
 
       // from the detection: m-mixed on Anthropic alone
+      await sheetDone(page);
       await still(ed.getByRole("button", { name: L.only, exact: true }), "Ask on one API");
       assert.equal(await page.locator("#status").textContent(), L.said);
+      await names();
       assert.equal(await row("m-mixed").locator(".mapi .opt.on").textContent(), "Anthropic");
       assert(await row("m-mixed").getByText(L.unsaved, { exact: true }).isVisible());
 
@@ -136,6 +143,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(border, [], "no left-border accent");
 
       // the Save carries the URL and the API picked
+      await sheetDone(page);
       await page.getByRole("button", { name: L.save, exact: true }).click();
       for (let i = 0; i < 60 && posts.length < 2; i++) await page.waitForTimeout(50);
       const save = posts.find((p) => p.path === "/api/provider/save");

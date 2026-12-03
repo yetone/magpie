@@ -17,7 +17,8 @@
 // it (they show in the vendor's order for that moment), and an agent's
 // model list as it opens (makerGroups); it weighs nothing on the core.
 // It also holds a model chip's right-click items (modelActs): its API
-// menu (modelAPIPick) and its proxy (modelProxyPick), with its tag.
+// menu (modelAPIPick) and its proxy (modelProxyPick), with its tag, and
+// Model settings… on it alone (modelsheet.js).
 
 // the makers, in the order their groups go, by the logo the server names
 const MAKERS = {
@@ -187,6 +188,8 @@ window.modelActs = function (c, p, id, { apis, apiNow, draw, setImages }) {
   if (p.marksKinds && !decides) acts.push(kindAct(c, p, id, draw));
   const now = modelProxyNow(p, id);
   acts.push({ name: t("Proxy: {proxy}", { proxy: now ? modelProxyName(now) : t("Provider's proxy") }) + "…", icon: "M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM1.5 8h13M8 1.5c-2 2-2 11 0 13M8 1.5c2 2 2 11 0 13", tip: t("Where this model's requests go out, whatever the provider's other models do"), run: () => modelProxyPick(c, p, id, draw) });
+  // its own row of Model settings, in their sheet (jwaitq on Discord)
+  acts.push({ name: "Model settings…", icon: "M2.5 4.5h11M2.5 11.5h11M5.5 2.5v4M10.5 9.5v4", run: () => editorModels.open(c, id).catch(statusErr) });
   return acts;
 };
 

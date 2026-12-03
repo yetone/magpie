@@ -6,6 +6,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const levels = ["none", "low", "medium", "high"];
@@ -49,6 +50,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.goto("http://magpie.test/?view=providers");
     await page.locator(".row.provider").click();
     await page.getByRole("button", { name: "Model settings" }).click();
+    await sheetIn(page);
     const list = page.locator(".mnames:not([hidden])");
     assert(await list.evaluate((e) => e.scrollHeight > e.clientHeight), "fixture must overflow");
     // the list scrolled by hand so a row's levels are in sight, mid-list: a

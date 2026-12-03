@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const mine = {
@@ -67,6 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Model settings: a model can now be set to System One
         if (!(await editor.locator(".mnames:not([hidden])").count())) await editor.getByRole("button", { name: await say(page, lang, "Model settings"), exact: true }).click();
+        await sheetIn(page);
         const row = editor.locator(".mnames:not([hidden]) .mname", { has: page.locator("code", { hasText: /^m-decide$/ }) });
         await row.locator('.mapi .opt[data-api="decide"]').click();
         const over = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
@@ -75,6 +77,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
           await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-custom-systemone-url.png`), fullPage: true });
         }
+        await sheetDone(page);
         await editor.locator(".bar button.primary").click();
         for (let i = 0; i < 100 && !posts.length; i++) await page.waitForTimeout(20);
         assert.equal(posts[0]?.decide, "https://relay.example.com/v1", "the System One URL is saved beside Responses");

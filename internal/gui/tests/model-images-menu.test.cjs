@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const base = { icon: "generic", catalog: "", agents: [], fallback: [], headers: {}, keyList: [], balanceToken: { takes: false, set: false }, proxy: "" };
@@ -126,11 +127,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Model settings' tick follows what was staged
         if (w.names) {
           await page.getByRole("button", { name: w.names, exact: true }).click();
+          await sheetIn(page);
           const row = (id) => page.locator(".mname", { has: page.locator("code", { hasText: id }) });
           assert.equal(await row("text-1").getByRole("checkbox", { name: w.images, exact: true }).isChecked(), true);
           assert.equal(await row("see-2").getByRole("checkbox", { name: w.images, exact: true }).isChecked(), false);
         }
 
+        await sheetDone(page);
         await page.locator(".editor").getByRole("button", { name: w.save, exact: true }).click();
         for (let i = 0; i < 40 && !posts.length; i++) await page.waitForTimeout(50);
         assert.deepEqual(posts[0]?.modelPrefs, { "text-1": { images: true }, "see-2": { images: false } });

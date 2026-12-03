@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const relay = {
@@ -67,6 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".row.provider", { hasText: "Relay" }).click();
         const editor = page.locator("#modal:not([hidden]) .editor");
         await editor.getByRole("button", { name: L["Model settings"], exact: true }).click();
+        await sheetIn(page);
         const names = editor.locator(".mnames:not([hidden])");
         const row = (id) => names.locator(".mname", { has: page.locator("code", { hasText: new RegExp(`^${id.replace(/\./g, "\\.")}$`) }) });
         const sys = (id) => row(id).locator(".msys textarea");
@@ -102,6 +104,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
           await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-model-system.png`) });
         }
+        await sheetDone(page);
         await editor.locator(".bar button.primary").click();
         for (let i = 0; i < 100 && !saves.length; i++) await page.waitForTimeout(20);
         assert.equal(saves.length, 1);
@@ -110,8 +113,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Restore default takes the model's own away
         await page.locator(".row.provider", { hasText: "Relay" }).click();
         if (!(await editor.locator(".mnames:not([hidden])").count())) await editor.getByRole("button", { name: L["Model settings"], exact: true }).click();
+        await sheetIn(page);
         await row("glm-5").getByRole("button", { name: L["Restore default"], exact: true }).click();
         assert.equal(await sys("glm-5").inputValue(), "");
+        await sheetDone(page);
         await editor.locator(".bar button.primary").click();
         for (let i = 0; i < 100 && saves.length < 2; i++) await page.waitForTimeout(20);
         assert.equal(saves.length, 2);

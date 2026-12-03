@@ -11,6 +11,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { sheetIn, sheetDone } = require("./model-sheet.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const ark = {
@@ -57,7 +58,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", serve(lang, saves));
         await page.goto("http://magpie.test/?view=providers");
         const L = {};
-        for (const k of ["Model settings", "+ Add header", "Remove header", "Restore default", "Fold Model settings",
+        for (const k of ["Model settings", "+ Add header", "Remove header", "Restore default", "Done",
           "Headers sent with {id}'s requests alone, after the provider's; one the provider has too is sent as this model's",
           "Its own name, every reasoning level it has, whether it sees images, the API it is asked on, the model it is the same as, its own id, its list price, its listed window and reply limit, and no headers or system prompt of its own"]) {
           L[k] = await say(page, lang, k);
@@ -67,6 +68,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(".row.provider", { hasText: "Volcengine Ark" }).click();
         const editor = page.locator("#modal:not([hidden]) .editor");
         await editor.getByRole("button", { name: L["Model settings"], exact: true }).click();
+        await sheetIn(page);
         const names = editor.locator(".mnames:not([hidden])");
         assert.equal(await names.locator(".mnhead b").textContent(), L["Model settings"], "the panel is Model settings");
         const row = (id) => names.locator(".mname", { has: page.locator("code", { hasText: new RegExp(`^${id}$`) }) });
@@ -93,6 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
           await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-model-headers.png`) });
         }
+        await sheetDone(page);
         await editor.locator(".bar button.primary").click();
         for (let i = 0; i < 100 && !saves.length; i++) await page.waitForTimeout(20);
         assert.equal(saves.length, 1);
@@ -101,10 +104,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Restore default takes a saved one's away too
         await page.locator(".row.provider", { hasText: "Volcengine Ark" }).click();
         if (!(await editor.locator(".mnames:not([hidden])").count())) await editor.getByRole("button", { name: L["Model settings"], exact: true }).click();
+        await sheetIn(page);
         const reset = row("ep-b").getByRole("button", { name: L["Restore default"], exact: true });
         assert.equal(await reset.getAttribute("title"), L["Its own name, every reasoning level it has, whether it sees images, the API it is asked on, the model it is the same as, its own id, its list price, its listed window and reply limit, and no headers or system prompt of its own"]);
         await reset.click();
         assert.equal(await row("ep-b").locator(".mheaders .pair").count(), 0);
+        await sheetDone(page);
         await editor.locator(".bar button.primary").click();
         for (let i = 0; i < 100 && saves.length < 2; i++) await page.waitForTimeout(20);
         assert.deepEqual(saves[1].modelPrefs, { "ep-b": { headers: {} } });
@@ -112,6 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // a signed-in account's models carry its sign-in's headers
         await page.locator(".row.provider", { hasText: "Codex" }).click();
         if (!(await editor.locator(".mnames:not([hidden])").count())) await editor.getByRole("button", { name: L["Model settings"], exact: true }).click();
+        await sheetIn(page);
         await editor.locator(".mnames:not([hidden]) .mname").first().waitFor();
         assert.equal(await editor.locator(".mheaders").count(), 0, "no header rows on an account");
         assert.deepEqual(errors, []);
