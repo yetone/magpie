@@ -619,6 +619,10 @@ function start(cards, renderer, canvas, MC, bird) {
   // even a soft flick is long in the air; how hard the air holds it past
   // the top, how long it takes to, and the speed it stops at
   const GAIN = 2.2, FAST = 26, GRAV = 1.5, K1 = 0.2, K2 = 0.05, CURL = 0.02, MINUP = 3.2, GRIPK = 1.4, GRIP = 0.7, STOP = 0.06;
+  // the spin: W0 to W1 turns a second as it leaves the hand, the air
+  // braking it as (1 - u)^(SPIN - 1) to rest as it stops. Under 72° a frame
+  // at 60Hz, so a card, the same turned half round, never looks to spin back
+  const W0 = 10.5, W1 = 12.5, SPIN = 5;
   // the chase: how long behind the card in time, how long it takes to come
   // round behind it, and how far out to the side
   const LAG = 0.1, ROUND = 0.9, SIDE = 0.3;
@@ -681,9 +685,9 @@ function start(cards, renderer, canvas, MC, bird) {
     deal.n = k + 1; deal.land = k * DT;
     deal.C.copy(p);
     deal.reach = deal.C.distanceTo(deal.P0);
-    // whole turns, one and a half or more a second on the way, more the harder it was
-    // thrown; fastest as it leaves the hand, slowing to a stop as it stops
-    deal.turns = clamp(Math.round(deal.land * (1.5 + sp / 6)), 3, 16);
+    // whole turns, so it ends square: fastest as it leaves the hand, the
+    // harder it was thrown the faster, and slowing to a stop as it stops
+    deal.turns = clamp(Math.floor((clamp(10 + sp / 4, W0, W1) * deal.land) / SPIN), 4, 16);
     deal.spin = -deal.side * deal.turns * 2 * Math.PI;
     deal.lean = Math.min(1, sp / 3);
     // the pose: its face turned a little off where the camera ends, which
@@ -718,7 +722,7 @@ function start(cards, renderer, canvas, MC, bird) {
       // spins, and over the second half rights itself into the pose
       const eR = inOut(clamp((u - 0.4) / 0.6, 0, 1));
       const tilt = 0.8 * deal.lean * outC(clamp(t / 0.2, 0, 1)) * (1 - eR);
-      q.copy(deal.Q0).slerp(poseQ(tmpQ2), eR).multiply(tmpQ.setFromEuler(tmpE.set(tilt, 0, deal.spin * (1 - (1 - u) ** 2.4))));
+      q.copy(deal.Q0).slerp(poseQ(tmpQ2), eR).multiply(tmpQ.setFromEuler(tmpE.set(tilt, 0, deal.spin * (1 - (1 - u) ** SPIN))));
       return;
     }
     // stopped: it locks into the pose with one shiver about its upright, and holds

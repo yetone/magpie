@@ -596,8 +596,8 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
           const v = d.P[i].clone().set((x * d.CW) / 2, (y * d.CH) / 2, 0).multiplyScalar(d.S[i]).applyQuaternion(d.Q[i]).add(d.P[i]).project(c);
           x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
         }
-        const n = d.P[i].clone().set(0, 0, 1).applyQuaternion(d.Q[i]), to = c.position.clone().sub(d.P[i]).normalize();
-        return { w: (x1 - x0) / 2, h: (y1 - y0) / 2, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, face: n.dot(to), fov: c.fov, cam: c.position.toArray() };
+        const n = d.P[i].clone().set(0, 0, 1).applyQuaternion(d.Q[i]), to = c.position.clone().sub(d.P[i]).normalize(), m = d.P[i].clone().project(c);
+        return { w: (x1 - x0) / 2, h: (y1 - y0) / 2, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, mx: m.x, my: m.y, face: n.dot(to), fov: c.fov, cam: c.position.toArray() };
       });
       const before = await view(), heldAt0 = await page.evaluate(() => window.__deck.P[window.__deck.state.held].toArray()), hand = await tone(page), handTone = hand.mean;
       const cx = width / 2, cy = H / 2;
@@ -665,6 +665,17 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         assert.ok(hard.speed > soft.speed * 1.5 && hard.reach > soft.reach * 1.3, `a harder flick didn't throw it further: ${JSON.stringify([soft, hard])}`);
         console.log(`  ${name}: soft ${soft.speed.toFixed(1)}/s reaches ${soft.reach.toFixed(2)}, hard ${hard.speed.toFixed(1)}/s reaches ${hard.reach.toFixed(2)}`);
       }
+      // the held card's turn, each frame of the deal's flight, for its spin
+      if (motion !== "reduce") await page.evaluate(() => {
+        const d = window.__deck, got = (window.__spin = []);
+        const tick = () => {
+          const g = d.state.deal;
+          if (g && g.land && d.state.t - g.t0 > g.land + 0.1) return;
+          if (g) got.push([d.state.t - g.t0, ...d.Q[d.state.held].toArray()]);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
       // quick, short, up: a deal
       await fling(cx, cy + 80, 8, -45, 4, 0);
       if (motion === "reduce") {
@@ -698,7 +709,9 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         assert.ok(gone > 0.3, `at ${t}s the card hasn't gone far: ${gone}`);
         assert.ok(went > gone * 0.4, `at ${t}s the camera hasn't gone with it: ${went} of ${gone}`);
         if (t === 0.25) continue;
-        assert.ok(Math.abs(fly.cx) < 0.35 && Math.abs(fly.cy) < 0.35, `at ${t}s the card isn't in the middle: ${JSON.stringify(fly)}`);
+        // its middle: spinning, it stands up near the camera now and then,
+        // and its near end, drawn big, would pull its corners' middle off
+        assert.ok(Math.abs(fly.mx) < 0.35 && Math.abs(fly.my) < 0.35, `at ${t}s the card isn't in the middle: ${JSON.stringify(fly)}`);
         assert.ok(far < near * 1.4, `at ${t}s the camera fell behind: ${far} from it, ${near} in the hand`);
         assert.ok(went > gone * 0.7, `at ${t}s the camera hasn't gone with it: ${went} of ${gone}`);
       }
@@ -714,6 +727,26 @@ for (const [ename, engine] of [["chromium", chromium], ["webkit", webkit]]) {
         return { xy: x.y, ny: n.y, p: d.P[i].toArray(), q: q.toArray(), y: d.P[i].y, camy: c.position.y, fov: c.fov, a: Math.atan2(to.z, to.x), far: to.length() };
       });
       await at(d.land + 0.05);
+      // it spins fast as it leaves the hand, ten turns a second or so, and
+      // the air brakes it: slow by half way, still as it stops. A turn
+      // from frames under 1/30s apart, where it can't alias
+      const spin = await page.evaluate(() => window.__spin);
+      const rate = (a, b) => {
+        const r = [];
+        for (let k = 1; k < spin.length; k++) {
+          const [t0, ...p] = spin[k - 1], [t1, ...q] = spin[k], dt = t1 - t0;
+          if (t0 < a * d.land || t1 > b * d.land || dt <= 0 || dt > 1 / 30) continue;
+          const dot = Math.min(1, Math.abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3]));
+          r.push((2 * Math.acos(dot)) / (2 * Math.PI) / dt);
+        }
+        r.sort((x, y) => x - y);
+        return r.length >= 3 ? r[r.length >> 1] : NaN;
+      };
+      const w = [rate(0, 0.03), rate(0.45, 0.55), rate(0.9, 1)];
+      console.log(`  ${name}: spins ${w.map((x) => x.toFixed(2))} turns/s leaving, half way, stopping`);
+      assert.ok(w[0] >= 9, `the card doesn't spin fast as it leaves the hand: ${w[0]} turns/s`);
+      assert.ok(w[1] < w[0] * 0.2, `the air doesn't brake the spin: ${w[1]} turns/s half way, ${w[0]} leaving`);
+      assert.ok(w[2] < 0.5, `the card still spins as it stops: ${w[2]} turns/s`);
       const kick = await rest(), glare = [(await tone(page)).glare];
       if (shots) await page.screenshot({ path: `${shots}/${name}-stop.png` });
       const go = [kick];
