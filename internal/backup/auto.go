@@ -283,6 +283,9 @@ func writeAuto(dir, reason string, b Bundle, si autoSealed, now time.Time) (Auto
 	if err != nil {
 		return AutoBackup{}, err
 	}
+	if ICloudGone(dir) {
+		return AutoBackup{}, errNoICloud
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return AutoBackup{}, err
 	}
@@ -308,7 +311,9 @@ func writeAuto(dir, reason string, b Bundle, si autoSealed, now time.Time) (Auto
 	stamp := now.UTC().Format("20060102-150405")
 	name := "magpie-" + stamp + "-" + reason + ".json"
 	for i := 2; ; i++ { // never over another
-		if _, err := os.Lstat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
+		_, err := os.Lstat(filepath.Join(dir, name))
+		_, stub := os.Lstat(filepath.Join(dir, "."+name+".icloud")) // one iCloud took off the disk
+		if errors.Is(err, os.ErrNotExist) && errors.Is(stub, os.ErrNotExist) {
 			break
 		}
 		name = fmt.Sprintf("magpie-%s-%d-%s.json", stamp, i, reason)
@@ -321,7 +326,10 @@ func writeAuto(dir, reason string, b Bundle, si autoSealed, now time.Time) (Auto
 		Providers: f.Providers, Library: f.Library, SignIns: len(si.data) > 0, sum: sum, siSum: si.sum}, nil
 }
 
-// readAuto reads one backup whole, checking its hash.
+var errNewer = errors.New("this backup was made by a newer magpie; update magpie to open it")
+
+// readAuto reads one backup whole, checking its hash. A file in iCloud
+// Drive whose bytes aren't on the disk is downloaded by the read.
 func readAuto(path string) (AutoBackup, autoFile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -332,7 +340,7 @@ func readAuto(path string) (AutoBackup, autoFile, error) {
 		return AutoBackup{}, f, ErrCorrupt
 	}
 	if f.Version < 1 || f.Version > 2 {
-		return AutoBackup{}, f, errors.New("this backup was made by a newer magpie; update magpie to open it")
+		return AutoBackup{}, f, errNewer
 	}
 	s := sha256.Sum256(f.Bundle)
 	if hex.EncodeToString(s[:]) != f.Sum || (f.Reason != ReasonAuto && f.Reason != ReasonRestore) {
@@ -344,16 +352,19 @@ func readAuto(path string) (AutoBackup, autoFile, error) {
 
 // listAuto is the backups in dir, newest first: only files at a backup's
 // name that read whole and match their hash. A folder that isn't there has
-// none. Each file is read once while it stays as it was.
-func listAuto(dir string) ([]AutoBackup, error) {
+// none. Each file is read once while it stays as it was. unread is the
+// files at a backup's name that couldn't be read just now (iCloud's, not
+// downloaded yet), which are unknown: neither listed nor "none".
+func listAuto(dir string) (out []AutoBackup, unread int, err error) {
 	es, err := scanAuto(dir)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var out []AutoBackup
 	for _, e := range es {
 		if e.ok {
 			out = append(out, e.b)
+		} else if e.unread {
+			unread++
 		}
 	}
 	slices.SortFunc(out, func(a, b AutoBackup) int {
@@ -362,7 +373,7 @@ func listAuto(dir string) ([]AutoBackup, error) {
 		}
 		return strings.Compare(b.Name, a.Name)
 	})
-	return out, nil
+	return out, unread, nil
 }
 
 // autoEntry is a file in the backup folder at a backup's name, read or
@@ -370,9 +381,11 @@ func listAuto(dir string) ([]AutoBackup, error) {
 // second backup in one second gets) and for what reason.
 type autoEntry struct {
 	name, reason, stamp string
+	file                string // the name on the disk: name, or iCloud's placeholder for it
 	n                   int
 	b                   AutoBackup
 	ok                  bool // it read whole and matched its hash
+	unread              bool // it couldn't be read just now, so what it is isn't known
 }
 
 // scanAuto is every file in dir at a backup's name, newest first by its
@@ -385,26 +398,67 @@ func scanAuto(dir string) ([]autoEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	names := map[string]bool{}
+	for _, e := range es {
+		names[e.Name()] = true
+	}
 	var out []autoEntry
 	for _, e := range es {
-		m := autoName.FindStringSubmatch(e.Name())
+		name := e.Name()
+		stub := stubOf(name)
+		if stub != "" {
+			if names[stub] {
+				continue // the file itself is there too
+			}
+			name = stub
+		}
+		m := autoName.FindStringSubmatch(name)
 		if m == nil || !autoFileType(e.Type()) {
 			continue
 		}
-		a := autoEntry{name: e.Name(), stamp: m[1], reason: m[3], n: 1}
+		a := autoEntry{name: name, file: e.Name(), stamp: m[1], reason: m[3], n: 1}
 		if m[2] != "" {
 			a.n, _ = strconv.Atoi(m[2])
 		}
-		if fi, err := e.Info(); err == nil && autoFileType(fi.Mode().Type()) {
-			p := filepath.Join(dir, e.Name())
+		if stub != "" {
+			// macOS 12 and 13: iCloud took its bytes off the disk; asked
+			// for, it is read at a later look
+			a.unread = true
+			askDownload(filepath.Join(dir, stub))
+			out = append(out, a)
+			continue
+		}
+		fi, err := e.Info()
+		switch {
+		case err != nil:
+			a.unread = true
+		case autoFileType(fi.Mode().Type()):
+			p := filepath.Join(dir, name)
 			seen, ok := autoSeen[p]
 			if !ok || seen.size != fi.Size() || !seen.mod.Equal(fi.ModTime()) {
+				if autoDataless(fi) {
+					// macOS 14 on: iCloud took its bytes off the disk. A
+					// read would wait on the download (and on the network)
+					// under autoMu, so it is asked for and read at a later
+					// look
+					a.unread = true
+					askDownload(p)
+					out = append(out, a)
+					continue
+				}
 				b, _, err := readAuto(p)
 				seen = autoSeenFile{size: fi.Size(), mod: fi.ModTime(), b: b, ok: err == nil}
-				if len(autoSeen) > 1000 {
-					clear(autoSeen)
+				// what the file is, read or found damaged, is kept while it
+				// stays; a read that failed (iCloud's download, offline) is
+				// tried again at the next look
+				if err == nil || errors.Is(err, ErrCorrupt) || errors.Is(err, errNewer) {
+					if len(autoSeen) > 1000 {
+						clear(autoSeen)
+					}
+					autoSeen[p] = seen
+				} else {
+					a.unread = true
 				}
-				autoSeen[p] = seen
 			}
 			a.b, a.ok = seen.b, seen.ok && seen.b.Reason == a.reason
 		}
@@ -451,7 +505,7 @@ func pruneAuto(dir, reason string, keep int, now time.Time) {
 			continue
 		}
 		if good >= keep {
-			os.Remove(filepath.Join(dir, e.name))
+			os.Remove(filepath.Join(dir, e.file))
 			continue
 		}
 		if e.ok {
@@ -505,7 +559,7 @@ func AutoTick(now time.Time, app string) (*AutoBackup, error) {
 	// lowered since, goes at the first look, not at the next backup made
 	pruneAuto(dir, ReasonAuto, c.keep(), now)
 	pruneAuto(dir, ReasonRestore, c.keep(), now)
-	list, err := listAuto(dir)
+	list, _, err := listAuto(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -633,6 +687,13 @@ type AutoView struct {
 	Inside  bool         `json:"inside,omitempty"`
 	Error   string       `json:"error,omitempty"`
 	Backups []AutoBackup `json:"backups"`
+	// Unread is the files at a backup's name that couldn't be read just
+	// now (iCloud's, not downloaded yet): not in Backups, and not none.
+	Unread int `json:"unread,omitempty"`
+	// ICloud: iCloud Drive is on this Mac, to keep the backups in.
+	// ICloudPath is the folder's path in iCloud Drive when it is there.
+	ICloud     bool   `json:"icloud,omitempty"`
+	ICloudPath string `json:"icloudPath,omitempty"`
 	// SignIns: backups have the sign-ins in them, sealed with the
 	// passphrase set (never sent: Passphrase says one is).
 	SignIns    bool `json:"signIns,omitempty"`
@@ -649,8 +710,13 @@ func AutoStatus() AutoView {
 	v := AutoView{On: !c.Off, Hours: int(c.every() / time.Hour), Keep: c.keep(), Dir: c.dir(), Custom: c.Dir != "", Backups: []AutoBackup{},
 		Inside: inside(c.dir(), settings.Dir()), SignIns: c.SignIns, Passphrase: c.Passphrase != "",
 		Skills: !c.NoSkills, MCP: !c.NoMCP}
+	v.ICloud, v.ICloudPath = ICloudDrive() != "", inICloud(v.Dir)
 	if err != nil {
 		v.On, v.Error = false, err.Error()
+		return v
+	}
+	if ICloudGone(v.Dir) {
+		v.Error = errNoICloud.Error()
 		return v
 	}
 	autoMu.Lock()
@@ -658,13 +724,14 @@ func AutoStatus() AutoView {
 	if v.On {
 		v.Error = autoErr
 	}
-	list, err := listAuto(v.Dir)
+	list, unread, err := listAuto(v.Dir)
 	if err != nil && v.Error == "" {
 		v.Error = err.Error()
 	}
 	if list != nil {
 		v.Backups = list
 	}
+	v.Unread = unread
 	return v
 }
 

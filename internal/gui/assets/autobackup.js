@@ -105,16 +105,26 @@ function autoBackupRows(v) {
         (x) => autoBackupDo("set", { skills: x === "both" || x === "skills", mcp: x === "both" || x === "mcp" })), libSaid)).classList.add("wraps", "auto-backup-library");
   }
   if (on || v.backups?.length) {
-    const tools = [btn(t("Change…"), (b) => autoBackupDo("choose", {}, b)), btn(t("Show"), () => api("autobackup/reveal", {}).catch(statusErr))];
+    // with iCloud Drive on this Mac, Change… offers it in one click
+    // (iTialx on X: 配置备份能支持 iCloud 吗), else opens the picker
+    const change = (b) => !v.icloud ? autoBackupDo("choose", {}, b)
+      : openProtoMenu(b, [{ v: "icloud", name: "iCloud Drive", note: "" }, { v: "pick", name: "Choose a folder…", note: "" }], v.icloudPath ? "icloud" : "",
+        (x) => autoBackupDo(x === "icloud" ? "set" : "choose", x === "icloud" ? { icloud: true } : {}, b), "Backup folder", "sess-menu", "right");
+    const tools = [btn(t("Change…"), change), btn(t("Show"), () => api("autobackup/reveal", {}).catch(statusErr))];
     if (v.custom) tools.push(btn(t("Default"), (b) => autoBackupDo("set", { dir: "" }, b)));
-    const dir = row(t("Backup folder"), v.dir || "", ...tools).querySelector(".sub");
+    // a folder in iCloud Drive is named as Finder names it
+    const where = v.icloudPath ? [t("iCloud Drive"), ...(v.icloudPath === "." ? [] : v.icloudPath.split("/"))].join(" › ") : v.dir || "";
+    const dir = row(t("Backup folder"), where, ...tools).querySelector(".sub");
     dir.classList.add("wraps", "auto-backup-dir");
     // in magpie's own folder, the default: a reinstalled system takes the
     // backups with it (two_2025. on Discord, magpie on C:)
     if (v.inside) dir.after(el("div", "sub wraps auto-backup-inside", t("In magpie's own folder: a reinstalled system or a lost disk takes these backups too. Pick a folder on another disk, or one a cloud drive syncs")));
   }
   const list = v.backups || [];
-  const vrow = row(t("Versions"), list.length ? t("{n} backups · newest {when}", { n: list.length, when: syncWhen(list[0].made) }) : t("None yet"),
+  // backups that couldn't be read just now (iCloud's not brought down
+  // yet) are there, not none
+  const unread = !v.unread ? "" : t(v.icloudPath ? "{n} not downloaded yet" : "{n} couldn't be read", { n: v.unread });
+  const vrow = row(t("Versions"), list.length ? [t("{n} backups · newest {when}", { n: list.length, when: syncWhen(list[0].made) }), unread].filter(Boolean).join(" · ") : unread || t("None yet"),
     btn(t("Back up now"), (b) => autoBackupDo("now", {}, b)));
   // how many and the newest is a state, not a hint: it stays in sight
   const sub = vrow.querySelector(".sub");

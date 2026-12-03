@@ -149,7 +149,10 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			Hours *int
 			Keep  *int
 			Dir   *string // "" is the default folder
-			Name  string
+			// ICloud keeps the backups in iCloud Drive, in a folder for
+			// this computer (iTialx on X)
+			ICloud bool
+			Name   string
 			// SignIns puts the sign-ins in the backups, sealed with
 			// Passphrase ("" keeps the one set)
 			SignIns    *bool
@@ -174,6 +177,11 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 		var err error
 		switch r.PathValue("action") {
 		case "set": // only what was sent: the rest stays as the user set it
+			if in.ICloud {
+				if err = backup.UseICloud(); err != nil {
+					break
+				}
+			}
 			err = set(func(c *backup.AutoConfig) {
 				if in.On != nil {
 					c.Off = !*in.On
@@ -211,7 +219,9 @@ func backupRoutes(mux *http.ServeMux, w Windows) {
 			_, err = backup.AutoNow(Version)
 		case "reveal":
 			dir := backup.AutoStatus().Dir
-			if err = os.MkdirAll(dir, 0o700); err == nil {
+			if backup.ICloudGone(dir) { // never a plain folder where iCloud Drive's was
+				err = errors.New("iCloud Drive isn't on on this Mac")
+			} else if err = os.MkdirAll(dir, 0o700); err == nil {
 				err = w.OpenFolder(dir)
 			}
 		case "restore": // what is here is backed up first, to undo it
