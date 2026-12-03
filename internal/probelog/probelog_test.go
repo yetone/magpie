@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -62,5 +64,42 @@ func TestTransportOnce(t *testing.T) {
 	}
 	if Pending(Taken(marked)) || !Pending(inner) || Kind(inner) != KindList {
 		t.Fatal("marks")
+	}
+}
+
+// A model list that fails as the one before it did, at the same place, is
+// written once an hour, not on each try (#8752: Ollama not running, its
+// /api/tags asked every minute, a row a minute in usage.jsonl for good).
+// Another outcome, another place, or a list that answered in between is
+// written at once.
+func TestFailedListWrittenOnceAnHour(t *testing.T) {
+	rows := catch(t)
+	refused := errors.New("dial tcp [::1]:11434: connect: connection refused")
+	at := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	ollama := With(context.Background(), KindList, "ollama-repeat", "")
+	tags := "http://localhost:11434/api/tags"
+	for i := range 60 {
+		Note(ollama, tags, http.MethodGet, at.Add(time.Duration(i)*time.Minute), 0, refused)
+	}
+	if len(*rows) != 1 {
+		t.Fatalf("an hour of the same failure wrote %d rows, want 1", len(*rows))
+	}
+	Note(ollama, tags, http.MethodGet, at.Add(time.Hour), 0, refused) // an hour on
+	Note(ollama, tags, http.MethodGet, at.Add(time.Hour+time.Minute), 500, nil)
+	Note(With(context.Background(), KindList, "other-repeat", ""), tags, http.MethodGet, at.Add(time.Hour+time.Minute), 500, nil)
+	Note(ollama, tags, http.MethodGet, at.Add(time.Hour+2*time.Minute), 200, nil) // it answered
+	Note(ollama, tags, http.MethodGet, at.Add(time.Hour+3*time.Minute), 500, nil)
+	// a Test that fails the same way is written each time it is asked for
+	test := With(context.Background(), KindTest, "ollama-repeat", "")
+	Note(test, tags, http.MethodGet, at, 0, refused)
+	Note(test, tags, http.MethodGet, at, 0, refused)
+	var got []string
+	for _, r := range *rows {
+		got = append(got, r.Kind+" "+r.Provider+" "+strconv.Itoa(r.Status))
+	}
+	want := []string{"model_list ollama-repeat 0", "model_list ollama-repeat 0", "model_list ollama-repeat 500", "model_list other-repeat 500",
+		"model_list ollama-repeat 200", "model_list ollama-repeat 500", "provider_test ollama-repeat 0", "provider_test ollama-repeat 0"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("rows %q\nwant %q", got, want)
 	}
 }
