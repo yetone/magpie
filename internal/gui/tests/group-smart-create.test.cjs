@@ -134,7 +134,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const box = page.locator(".rt-gsmart"), text = box.locator(".rt-gsmart-text");
         await text.waitFor();
         assert.equal(await text.evaluate((e) => e === document.activeElement), true, "the words box has the focus");
-        assert.equal(await text.getAttribute("placeholder"), await say("Say what you want, e.g. hard coding work to the strongest model, quick questions to a cheap one, and another when one is rate limited"));
+        // the box says what it can be asked: an example in it, in the
+        // reader's words
+        const eg = box.locator(".rt-gsmart-eg");
+        assert.equal(await eg.locator(".k").textContent(), await say("Say what you want, e.g."));
+        const first = await say("Hard coding work to the strongest model, quick questions to a cheap one, and another when one is rate limited");
+        assert.ok((await eg.locator(".x").textContent()).includes(first), "the first example is shown");
+        assert.equal(await eg.evaluate((e) => getComputedStyle(e).opacity), "1");
+        await inside(page, width, eg.locator(".x"));
+        const egBox = await eg.boundingBox(), textBox = await text.boundingBox();
+        assert.ok(egBox.y + egBox.height <= textBox.y + textBox.height, `the example is inside the box: ${JSON.stringify([egBox, textBox])}`);
 
         // Stop while it drafts gives the words back, nothing shown. Asked
         // once the box has opened, so Stop isn't still moving into place
@@ -202,7 +211,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         if (lang !== "en") {
           const keys = ["Smart create", "Say what you want and magpie drafts the group from your models", "Draft it", "Drafting…", "Drafted by {m}", "Allow and create", "Change something, e.g. cheaper, or add Kimi", "Stop", "Cancel", "Edit", "Change",
             "Hard coding work to the strongest model, quick questions to a cheap one", "The cheapest first, another when one is rate limited", "Take turns across my models so none runs out",
-            "{m} is drafting…", "{m}'s answer didn't pass magpie's checks; asking it again…"];
+            "{m} is drafting…", "{m}'s answer didn't pass magpie's checks; asking it again…",
+            "Say what you want, e.g.", "“{x}”", "Hard coding work to the strongest model, quick questions to a cheap one, and another when one is rate limited",
+            "Claude Code gets the strongest model, every other agent a cheap one", "The strongest model in working hours, a cheap one at night and on weekends",
+            "Requests with images go to a model that can see them", "Compact long conversations with the cheapest model",
+            "Deep thinking goes to the best reasoning model, the rest to a fast one"];
           const missing = await page.evaluate(([l, ks]) => ks.filter((k) => !I18N[l][k]), [lang, keys]);
           assert.deepEqual(missing, [], `every string has its ${lang}`);
         }
@@ -231,6 +244,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await page.locator(".rt-gedit input").first().inputValue(), "Code and chat");
     assert.equal(await page.locator(".rt-gsmart").count(), 0);
     assert.equal(posts.filter((p) => p[0] === "save").length, 0);
+    assert.deepEqual(errors, []);
+  });
+  test(`${engine}: the example in the empty box turns to the next, and goes under the first key typed`, async (t) => {
+    const { page, errors, say } = await open(t, engine, "zh", 420);
+    await page.locator(".rt-gsmartbtn").click();
+    const box = page.locator(".rt-gsmart"), text = box.locator(".rt-gsmart-text"), x = box.locator(".rt-gsmart-eg .x");
+    await text.waitFor();
+    const first = await x.textContent();
+    // every 3.6s, while the box is empty: waited for, not timed
+    await page.waitForFunction((was) => { const e = document.querySelector(".rt-gsmart-eg .x"); return e && e.textContent !== was && getComputedStyle(e).opacity === "1"; }, first, { timeout: 15000 });
+    const second = await x.textContent();
+    assert.ok(second.includes(await say("Claude Code gets the strongest model, every other agent a cheap one")), second);
+    const eg = box.locator(".rt-gsmart-eg");
+    await text.pressSequentially("写");
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".rt-gsmart-eg")).opacity === "0");
+    // nothing turns under the words
+    await page.waitForTimeout(4200);
+    assert.equal(await x.textContent(), second);
+    await text.fill("");
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".rt-gsmart-eg")).opacity === "1");
+    assert.equal(await eg.getAttribute("aria-hidden"), "true");
     assert.deepEqual(errors, []);
   });
   test(`${engine}: Enter drafts, the busy box names the model and its retry, and Enter on the draft creates it`, async (t) => {

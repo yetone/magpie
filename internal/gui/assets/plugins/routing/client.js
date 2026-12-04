@@ -8228,6 +8228,53 @@ function routingPage(part) {
   smartText.rows = 3;
   const smartMore = el("input", "rt-gsmart-more");
   smartMore.type = "text";
+  // what the box can be asked, shown in it one after another while it is
+  // empty (smartEg): a rule of agents, of hours, of images, of compacting
+  // and of reasoning, so the words a group can be made from are seen
+  const SMART_EXAMPLES = [
+    "Hard coding work to the strongest model, quick questions to a cheap one, and another when one is rate limited",
+    "Claude Code gets the strongest model, every other agent a cheap one",
+    "The strongest model in working hours, a cheap one at night and on weekends",
+    "Requests with images go to a model that can see them",
+    "Compact long conversations with the cheapest model",
+    "Deep thinking goes to the best reasoning model, the rest to a fast one",
+  ];
+  const smartField = el("div", "rt-gsmart-field");
+  const smartEg = el("div", "rt-gsmart-eg");
+  smartEg.setAttribute("aria-hidden", "true");
+  smartEg.k = el("span", "k");
+  smartEg.x = el("span", "x");
+  smartEg.append(smartEg.k, smartEg.x);
+  // a placeholder of one space: :placeholder-shown hides the example
+  // under the first key typed, no listener needed
+  smartText.placeholder = " ";
+  smartField.append(smartText, smartEg);
+  let smartEgAt = 0, smartEgTimer = 0, smartEgTurn = null;
+  const smartEgSay = () => t("“{x}”", { x: t(SMART_EXAMPLES[smartEgAt]) });
+  // smartEgNext: the next example rises in as the one shown leaves
+  function smartEgNext() {
+    smartEgAt = (smartEgAt + 1) % SMART_EXAMPLES.length;
+    const x = smartEg.x, say = smartEgSay();
+    smartEgTurn?.cancel();
+    if (!gShown()) { x.textContent = say; return; }
+    const calmNow = still();
+    const out = x.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: calmNow ? "none" : "translateY(-5px)" }], { duration: 160, easing: ENTER, fill: "forwards" });
+    smartEgTurn = out;
+    out.finished.then(() => {
+      x.textContent = say;
+      out.cancel();
+      smartEgTurn = x.animate([{ opacity: 0, transform: calmNow ? "none" : "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: ENTER });
+    }, () => {});
+  }
+  // runs while the box is in the page, and turns only while it is empty
+  function smartEgRun() {
+    if (smartEgTimer) return;
+    smartEgTimer = setInterval(() => {
+      if (!smartField.isConnected) { clearInterval(smartEgTimer); smartEgTimer = 0; return; }
+      if (smartText.value || smartText.disabled || document.hidden) return;
+      smartEgNext();
+    }, 3600);
+  }
   // asks a click drafts at once, in the reader's words
   const SMART_IDEAS = [
     "Hard coding work to the strongest model, quick questions to a cheap one",
@@ -8241,6 +8288,7 @@ function routingPage(part) {
     if (gSmartBox) { gSmartBox.closing = null; gSmartBox.inert = false; gSmartBox.style.overflow = ""; for (const a of gSmartBox.folds || []) a.cancel(); gSmartBox.folds = []; }
     gSmart = {};
     smartText.value = "";
+    smartEgAt = 0;
     renderGroups();
     smartText.focus({ preventScroll: true });
   }
@@ -8496,8 +8544,12 @@ function routingPage(part) {
     const acts = el("div", "acts");
     const parts = [];
     if (!d) {
-      smartText.placeholder = t("Say what you want, e.g. hard coding work to the strongest model, quick questions to a cheap one, and another when one is rate limited");
       smartText.setAttribute("aria-label", t("Smart create"));
+      smartText.setAttribute("aria-placeholder", t("Say what you want, e.g.") + " " + t(SMART_EXAMPLES[0]));
+      smartEg.k.textContent = t("Say what you want, e.g.");
+      smartEgTurn?.cancel();
+      smartEg.x.textContent = smartEgSay();
+      smartEgRun();
       smartText.disabled = !!s.busy;
       smartText.onkeydown = (e) => {
         // Enter drafts; Shift+Enter is a new line, and an IME's Enter
@@ -8505,7 +8557,7 @@ function routingPage(part) {
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); askSmart(smartText.value); }
         else if (e.key === "Escape") { e.preventDefault(); s.busy ? stopSmart() : closeSmart(); }
       };
-      parts.push(smartText);
+      parts.push(smartField);
       if (s.busy) {
         acts.append(busyLine(), el("span", "grow"), button("Stop", "", stopSmart));
         parts.push(acts);

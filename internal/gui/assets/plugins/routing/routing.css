@@ -1372,6 +1372,13 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gsmart { gap: 10px; position: relative; }
 .rt-gsmart-text { font-family: inherit; font-size: 13px; min-height: 64px; transition: opacity .2s ease; }
 .rt-gsmart-text:disabled { opacity: .6; resize: none; }
+/* the box's placeholder: what it can be asked, one example after another */
+.rt-gsmart-field { position: relative; min-width: 0; }
+.rt-gsmart-field .rt-gsmart-text { display: block; }
+.rt-gsmart-eg { position: absolute; inset: 8px 10px auto; pointer-events: none; font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; transition: opacity .12s ease; }
+.rt-gsmart-eg .k { display: block; }
+.rt-gsmart-eg .x { display: block; color: color-mix(in srgb, var(--muted) 82%, var(--fg)); }
+.rt-gsmart-text:not(:placeholder-shown) + .rt-gsmart-eg, .rt-gsmart-text:disabled + .rt-gsmart-eg { opacity: 0; }
 /* asks a click drafts at once */
 .rt-gsmart-ideas { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .rt-gsmart-idea { max-width: 100%; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--fg-2, var(--fg)); font: inherit; font-size: 12px; line-height: 1.4; text-align: left; cursor: pointer; overflow-wrap: anywhere; transition: background-color .15s ease, border-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }

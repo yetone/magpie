@@ -225,8 +225,14 @@ change in words goes back with the draft (`before`), whose id it keeps.
 Edit opens the draft in the editor instead; Cancel, Escape or Stop leave
 nothing behind.
 
-Enter drafts (Shift+Enter is a new line), and three suggestions under the
-words draft at a click, in the words they show (`SMART_IDEAS`). A draft is
+While the box is empty, its placeholder is an example of what it can be
+asked, the next one rising in every 3.6s (`SMART_EXAMPLES`, `smartEg`):
+a rule of agents, of hours, of images, of compacting and of reasoning, so
+the user sees the kinds of words a group is made from. It goes under the
+first key typed (`:placeholder-shown`) and stops turning while there are
+words. Enter drafts (Shift+Enter is a new line), and three suggestions
+under the words draft at a click, in the words they show (`SMART_IDEAS`).
+A draft is
 given a job id; while it runs, `GET /api/groups/draft?job=` answers the
 model asked and which ask it is (`DraftAsk.Step`), so the box says which
 model drafts, that it is asked again after a refused answer, and for how
