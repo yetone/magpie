@@ -108,6 +108,31 @@ func TestChatPageMenuClasses(t *testing.T) {
 	}
 }
 
+// magpie.js gives the sidebar's head a line tall enough for its
+// descenders by the release's own class name: the release's head is that
+// class, in a 22px line that clips (chat-page-heading.test.cjs measures it).
+func TestChatPageHeadClass(t *testing.T) {
+	files, err := chatPageFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var css []byte
+	for name, b := range files {
+		if strings.HasPrefix(name, "static/css/") && strings.HasSuffix(name, ".css") {
+			css = append(css, b...)
+		}
+	}
+	if want := `.appName-ac14ac{white-space:nowrap;text-overflow:ellipsis;min-width:0;color:var(--dsw-alias-brand-primary);padding-left:4px;font-size:20px;font-weight:600;line-height:22px;overflow:hidden}`; !bytes.Contains(css, []byte(want)) {
+		t.Errorf("the release's CSS has no %s", want)
+	}
+	if main := string(files[chatDemoMain]); !strings.Contains(main, `JB:"appName-ac14ac"`) || !strings.Contains(main, `className:so.JB,children:n("appName")`) {
+		t.Error("the sidebar's head isn't the release's appName-ac14ac")
+	}
+	if !strings.Contains(string(chatPageJS), `.appName-ac14ac{line-height:28px}`) {
+		t.Error("magpie.js doesn't give .appName-ac14ac a 28px line")
+	}
+}
+
 // The page's files are the same bytes for everyone, so another computer
 // opens them with no key while magpie is shared; every call they make,
 // the model list included, needs one. The page can load nothing from

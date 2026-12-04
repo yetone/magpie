@@ -55,6 +55,14 @@
   }, true);
   new MutationObserver(release).observe(document.body, { childList: true });
 
+  // The sidebar's head ("magpie chat") is 20px text in a 22px line that
+  // clips what overflows it, so the g and p lost their descenders (Kevin8,
+  // Chrome on Windows). A 28px line holds the font's whole height, and it
+  // stays centred where it was in its 48px row.
+  var head = document.createElement("style");
+  head.textContent = ".appName-ac14ac{line-height:28px}";
+  document.head.appendChild(head);
+
   // An image a model draws comes as a markdown image at magpie's image
   // file URL (chatTurn.draw), which the page's markdown shows as a link
   // with the URL for its text. The link shows the image instead, and
