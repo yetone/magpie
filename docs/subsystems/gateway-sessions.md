@@ -1757,6 +1757,18 @@ writes rebuilt the whole ledger, and the app grew to 85 GB. Verification:
 `TestCodexModelEffort*` in `codex_effort_shared_test.go` (the codex-only
 answer equals the whole ledger's), and `sessions-overview-once.test.cjs`.
 
+The same holds for every long read the Usage page makes (`readOnce`):
+the sessions, their stats and the Overview's `/api/usage`. A Sessions
+first read under way is joined, not started again (`loadSessions`), so
+there is one watch of `/api/sessions/progress`. The page's open and the
+window's first refresh each began one, five long calls and two watches
+beside the page's others, and a browser sends six calls at a time to one
+address: the watch's next look could wait behind them (13.6 s in a
+sandbox), and its show stood on its last figures, as yyhhyyyyyy's on X
+did at "8 / 8 files, 99 %". A first read that failed is read
+again by the timer or the reload, which before read only a page already
+drawn. Verification: `sessions-first-read-once.test.cjs`.
+
 The calls a Sessions read rides along for an idle Claude Code session
 (not changed within the hour) it reads from the start go to a pack
 (`calls-v15/*.pack`), not to a shard of the session's own: one file for

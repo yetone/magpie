@@ -218,7 +218,7 @@ async function loadUsage(asked, range) {
   // each provider's own periods
   if (!asked && !(range && quotas)) loadQuotas();
   const p = period, k = usageKey(), read = ++usageRead;
-  const next = await api("usage?period=" + encodeURIComponent(p) + usageZoneQ());
+  const next = await readOnce("usage?period=" + encodeURIComponent(p) + usageZoneQ());
   if (read !== usageRead || view !== "usage" || usageTab !== "usage" || period !== p) return;
   usage = next; usageFor = k;
   renderUsage();
@@ -4849,14 +4849,29 @@ const sessDays = () => SESS_RANGES.find(([id]) => id === sessRange)[2];
 // two answers are the same: with the tags api read them under (readTags in
 // app.js), only when they are one object
 const sameRead = (a, b) => a === b || !(readTags.has(a) && readTags.has(b)) && JSON.stringify(a) === JSON.stringify(b);
-async function loadSessions() {
+// loadSessions reads the Sessions afresh. A first read under way for the
+// same range and filters is joined, not asked again: the page's open and
+// the window's first refresh each began one, five long reads and two
+// watches of the indexing beside the page's other calls, and a browser
+// sends six at a time to one address, so the watch's next look waited
+// behind them and its hero sat on its last figures (yyhhyyyyyy on X)
+let sessFirstRead = null;
+function loadSessions() {
+  if (sessions && sessStats) return readSessions();
+  const key = sessRange + "?" + sessOverQ();
+  if (sessFirstRead?.key === key) return sessFirstRead.read;
+  const read = readSessions().finally(() => { if (sessFirstRead?.read === read) sessFirstRead = null; });
+  sessFirstRead = { key, read };
+  return read;
+}
+async function readSessions() {
   const first = !sessions || !sessStats;
   if (first) renderSessionsLoading();
   const range = sessRange, q = sessOverQ();
   const stop = first ? sessWatchIndex() : () => {};
   let s, st, o;
   try {
-    [s, st, o] = await Promise.all([api("sessions"), api("sessions/stats?days=" + sessDays()), sessOverview(q)]);
+    [s, st, o] = await Promise.all([readOnce("sessions"), readOnce("sessions/stats?days=" + sessDays()), sessOverview(q)]);
   } finally { stop(); }
   if (range !== sessRange) return; // another range was picked meanwhile; its load draws
   const fresh = q === sessOverQ(); // no filter changed meanwhile
@@ -4869,18 +4884,23 @@ async function loadSessions() {
   if (view === "usage" && usageTab === "sessions") renderSessions();
 }
 
-// sessOverview reads a query's overview, once while a read of it is under
-// way: the page's reload, a filter's and a range's each asked for their
-// own, and over a long history each read is a long one (#2278)
-const sessOverReads = new Map();
-function sessOverview(q) {
-  let read = sessOverReads.get(q);
+// readOnce reads path, once while a read of it is under way: each asker
+// gets that read's answer. Over a long history each read is a long one,
+// and every one held another of the six calls a browser sends to one
+// address at a time.
+const pageReads = new Map();
+function readOnce(path) {
+  let read = pageReads.get(path);
   if (!read) {
-    read = api("sessions/overview?" + q).finally(() => sessOverReads.delete(q));
-    sessOverReads.set(q, read);
+    read = api(path).finally(() => pageReads.delete(path));
+    pageReads.set(path, read);
   }
   return read;
 }
+// sessOverview reads a query's overview, once while a read of it is under
+// way: the page's reload, a filter's and a range's each asked for their
+// own (#2278)
+const sessOverview = (q) => readOnce("sessions/overview?" + q);
 
 // the overview's query: the range and the filters
 const sessOverQ = () => new URLSearchParams({ days: sessDays(), agent: sessAgent === "all" ? "" : sessAgent, model: sessModel, cwd: sessFolder }).toString();
@@ -6207,6 +6227,10 @@ function refreshUsage(now = false) {
       pinNow();
       if (usageTab === "sessions") {
         if (sessions && (want || performance.now() - sessionsAt > 15e3)) { sessionsAt = performance.now(); await loadSessions(); }
+        // a first read that failed is read again, by the timer or the
+        // reload: nothing else asked again, and the page stayed on its
+        // skeleton until it was opened anew
+        else if (!sessions || !sessStats) await loadSessions();
       } else if (usageTab === "requests") {
         // the newest page takes the requests as they come; an older one stays put
         if (ledger && (want || !ledOffset)) await loadLedger(true);
@@ -6220,7 +6244,7 @@ function refreshUsage(now = false) {
         else if (usage && performance.now() - quotasAsked > 60e3) { quotasAsked = performance.now(); loadQuotas(); }
         if (usage) {
           const p = period, k = usageKey(), read = ++usageRead;
-          const u = await api("usage?period=" + encodeURIComponent(p) + usageZoneQ());
+          const u = await readOnce("usage?period=" + encodeURIComponent(p) + usageZoneQ());
           if (read === usageRead && view === "usage" && usageTab === "usage" && p === period) {
             usageFor = k;
             if (JSON.stringify(u) !== JSON.stringify(usage)) { usage = u; renderUsage(); }
