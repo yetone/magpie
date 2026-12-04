@@ -597,7 +597,7 @@ function gatewayModels() {
 }
 
 // Connect is set up once and seldom looked at again, so it folds away under
-// its heading, the base URL left beside it; the fold is remembered
+// its heading, the base URL and key left beside it; the fold is remembered
 // (connectFolded, with the tab's other choices at the top).
 
 function renderConnect() {
@@ -645,11 +645,17 @@ function renderConnect() {
   fold.setAttribute("aria-expanded", String(!connectFolded));
   fold.title = t(connectFolded ? "Show how to connect" : "Fold Connect away");
   box.hidden = connectFolded;
-  // folded, the head keeps the one thing reached for: the address, to copy
+  // folded, the head keeps what a client is set up with: the address, and
+  // on this computer the key, magpie's own (canlee886 on X looked for the
+  // key behind the fold). A gateway key, or another computer's address,
+  // is chosen in the fields, so only the address is shown for them.
   const note = $("#connectNote");
   note.replaceChildren();
   note.classList.toggle("brief", connectFolded);
-  if (connectFolded) note.append(el("code", "", base), copyBtn(base, "Base URL"));
+  if (connectFolded) {
+    note.append(el("code", "", base), copyBtn(base, "Base URL"));
+    if (secret === "magpie") note.append(el("span", "cn-key-label", t("API key")), el("code", "cn-key", secret), copyBtn(secret, t("Key")));
+  }
   else note.textContent = t(remote ? "Local network · an enabled gateway key is required" : g.lan && gatewayKeys?.length ? "Use a gateway key to track usage" : "Loopback only · the key can be anything");
 
   box.append(...field("API", segs(Object.entries(FLAVORS).map(([k, v]) => [k, v.name]), flavor, (id) => { flavor = id; localStorage.setItem("magpie.flavor", id); renderConnect(); }), t(f.note)));

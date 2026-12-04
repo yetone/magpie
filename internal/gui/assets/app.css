@@ -3102,10 +3102,13 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .fold svg { flex: none; transform: rotate(90deg); transition: transform .15s ease-out; }
 .fold[aria-expanded="false"] svg { transform: none; }
 .fold .note { font-variant-numeric: tabular-nums; }
-/* Connect folded: the base URL stays in its head, to copy */
+/* Connect folded: the base URL and the key stay in its head, to copy; a
+   narrow head shortens the URL, never the key */
 #connectNote.brief { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 #connectNote.brief code { font-size: 11px; color: var(--fg-2); user-select: text; -webkit-user-select: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#connectNote.brief .copy { width: 20px; height: 20px; }
+#connectNote.brief .copy { width: 20px; height: 20px; flex: none; }
+#connectNote.brief .cn-key-label { flex: none; margin-left: 8px; font-size: 11px; color: var(--faint); white-space: nowrap; }
+#connectNote.brief .cn-key { flex: none; overflow: visible; }
 
 /* the connect card: label column, then the value with a copy button */
 .connect { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px 14px; align-items: first baseline; padding: 12px 14px 14px; }
