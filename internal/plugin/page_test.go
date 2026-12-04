@@ -241,3 +241,54 @@ func TestWindowActions(t *testing.T) {
 		t.Errorf("12 actions: %+v, want %d", w, maxActions)
 	}
 }
+
+// A page with a local service of its own ships that service as its main,
+// and says "magpie-page" in its keywords. Discover read it as a page
+// (plugins#1226), but its row on the Plugins page, once installed, put a
+// Provider chip beside Page and said it signed in to nothing magpie can
+// use (NG_shiyu on X, magpie-schedule-resume: its package.json as it is
+// in testdata). SaysPage is what the row reads: true for that package,
+// false for a provider with a page of settings beside it (atomcode's
+// shape: main, a page, no such keyword), for the keyword with no page,
+// and for keywords that aren't a list.
+func TestSaysPage(t *testing.T) {
+	if !SaysPage("testdata/page-service/schedule-resume") {
+		t.Error("schedule-resume: a page with its own service is a page")
+	}
+	if w, only := Window("testdata/page-service/schedule-resume"); w == nil || w.Page == nil || w.Page.Service == nil || only || InMagpieOnly("testdata/page-service/schedule-resume") {
+		t.Errorf("schedule-resume: %+v only=%v; its main is still loaded by the host", w, only)
+	}
+	root := t.TempDir()
+	mk := func(name, pkg string) string {
+		t.Helper()
+		d := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Join(d, "page"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "page", "index.html"), []byte("<p>hi</p>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "package.json"), []byte(pkg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	for name, c := range map[string]struct {
+		pkg  string
+		page bool
+	}{
+		"provider":  {`{"name":"p","main":"./opencode.mjs","keywords":["magpie","magpie-plugin","opencode-provider"],"magpie":{"page":{"file":"page/index.html","service":{"port":3478}}}}`, false},
+		"nopage":    {`{"name":"n","main":"./index.mjs","keywords":["magpie-page"]}`, false},
+		"badpage":   {`{"name":"b","main":"./index.mjs","keywords":["magpie-page"],"magpie":{"page":{"file":"../x.html"}}}`, false},
+		"string":    {`{"name":"s","main":"./index.mjs","keywords":"magpie-page","magpie":{"page":{"file":"page/index.html"}}}`, false},
+		"case":      {`{"name":"c","main":"./index.mjs","keywords":[" Magpie-Page "],"magpie":{"page":{"file":"page/index.html"}}}`, true},
+		"page-only": {`{"name":"o","keywords":["magpie-page"],"magpie":{"page":{"file":"page/index.html"}}}`, true},
+	} {
+		if got := SaysPage(mk(name, c.pkg)); got != c.page {
+			t.Errorf("%s: SaysPage %v, want %v", name, got, c.page)
+		}
+	}
+	if SaysPage(filepath.Join(root, "missing")) {
+		t.Error("a plugin with no folder is no page")
+	}
+}

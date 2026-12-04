@@ -10,7 +10,8 @@
 // page drew is handed to /api/plugin-pages/image to copy or save, and
 // what isn't a PNG is refused. A page that
 // throws shows "This page stopped working" with Try again. The Plugins
-// page says what a page may read before it is on. Every language, both
+// page says what a page may read before it is on, and a page whose own
+// module is its service is a page there, not a provider. Every language, both
 // engines, a narrow window. The API is faked here; the server's side is
 // pluginpage_test.go.
 const assert = require("node:assert/strict");
@@ -341,7 +342,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultNavigationTimeout(60000);
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
-        await page.route("**/*", server(lang, { api: [], reads: [], options: [] }, plugins));
+        // a page with its own service (main), which says magpie-page
+        // (isPage), beside a provider with a page of settings: the first
+        // is a page alone, the second both (NG_shiyu on X)
+        const rows = { ...plugins, plugins: [...plugins.plugins,
+          { spec: "github:someone/schedule-resume", package: "schedule-resume", providers: [], moved: [], named: true, isPage: true, page: { title: "Schedule resume", reads: [], service: true } },
+          { spec: "/x/provider-with-page", providers: ["Atom"], moved: [], named: true, page: { title: "Diagnostics", reads: [], service: true } },
+        ] };
+        await page.route("**/*", server(lang, { api: [], reads: [], options: [] }, rows));
         await page.goto("http://magpie.test/?view=plugins");
         const view = page.locator("#view-plugins");
         const installed = await page.evaluate(() => t("Installed"));
@@ -354,6 +362,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const reads = [await tr("your usage totals, by model"), await tr("your providers' names")].join(await tr(", "));
         assert.equal((await glance.locator(".pm-page").innerText()).trim(), await tr("Adds a page to the sidebar, which can read {reads}", { reads }), where);
         if (lang !== "en") assert.ok(!(await glance.locator(".pm-page").innerText()).includes("Adds a page"), `${where}: translated`);
+        const served = row("schedule-resume");
+        assert.deepEqual((await served.locator(".pm-chip.kind").allInnerTexts()).map((x) => x.trim()), [await tr("Page")], `${where}: a page with a service is no provider`);
+        assert.ok(!(await served.innerText()).includes(await tr("Signs in to nothing magpie can use")), `${where}: nor said to sign in to nothing`);
+        const settings = row("provider-with-page");
+        assert.deepEqual((await settings.locator(".pm-chip.kind").allInnerTexts()).map((x) => x.trim()), [await tr("Page"), await tr("Provider")], `${where}: a provider with a page is both`);
         // one switched off still says it
         const quiet = row("quiet-page");
         assert.equal((await quiet.locator(".pm-page").innerText()).trim(), await tr("Adds a page to the sidebar, which reads nothing of magpie's"), where);

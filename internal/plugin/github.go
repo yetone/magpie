@@ -509,7 +509,7 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	// keywords, as every page in the plugins repository does; a
 	// provider or middleware with a page of settings beside it says
 	// "magpie-page" nowhere and stays what it is (plugins#1226)
-	case strings.TrimSpace(pj.Magpie.Page.File) != "" && (!runs || keyword(pj.Keywords, "magpie-page")):
+	case strings.TrimSpace(pj.Magpie.Page.File) != "" && (!runs || keyword(pj.Keywords, pageKeyword)):
 		t.Kind = "page"
 	// gateway hooks alone (magpie.hooks) need no entry of their
 	// own, as the host loads them: the hooks file is the one to

@@ -238,6 +238,34 @@ func Window(target string) (w *WindowSpec, only bool) {
 	return w, pkg.Main == "" && len(pkg.Exports) == 0
 }
 
+// pageKeyword is the keyword a page plugin's package.json gives itself.
+// Every page in the plugins repository says it, and a provider or
+// middleware with a page of settings beside it says it nowhere
+// (plugins#1226).
+const pageKeyword = "magpie-page"
+
+// SaysPage is whether the plugin at target is a page plugin, as Discover
+// reads a tagged repository (readTagged): it adds a page, and says
+// "magpie-page" in its keywords. A module of its own (main, exports) is
+// then the service its page talks to, not a provider, so its row on the
+// Plugins page is a page's (NG_shiyu on X: a page with a local service
+// was listed as a provider that signs in to nothing). The host still
+// loads that module; this only says what the plugin is.
+func SaysPage(target string) bool {
+	w, _ := Window(target)
+	if w == nil || w.Page == nil {
+		return false
+	}
+	b, err := readAt(target, filepath.Join(target, "package.json"))
+	if err != nil {
+		return false
+	}
+	var pkg struct {
+		Keywords any `json:"keywords"`
+	}
+	return json.Unmarshal(b, &pkg) == nil && keyword(pkg.Keywords, pageKeyword)
+}
+
 // service is a page's magpie.page.service, or nil when it names none or
 // names it wrong: {"port": a TCP port, "option": the plugin's option that
 // moves it, optional}. One that is wrong leaves the page as it is.

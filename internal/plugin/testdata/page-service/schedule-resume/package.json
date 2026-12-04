@@ -1,0 +1,27 @@
+{
+  "name": "magpie-schedule-resume",
+  "version": "0.0.1",
+  "description": "计划恢复：按智能体列出 magpie 会话，到点、倒计时、额度恢复后在原会话或 carry 到其他智能体里打开。",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": ["index.mjs", "lib", "page", "ui"],
+  "keywords": ["magpie", "magpie-page", "magpie-plugin", "opencode", "opencode-plugin"],
+  "license": "MIT",
+  "engines": { "magpie": ">=0.1.1340" },
+  "magpie": {
+    "name": "计划恢复",
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+6K6h5YiS5oGi5aSNPC90aXRsZT4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0ib3BhbCIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNGNEY3RkIiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjI1IiBzdG9wLWNvbG9yPSIjREJFN0Y2Ii8+CiAgICAgIDxzdG9wIG9mZnNldD0iMC41IiBzdG9wLWNvbG9yPSIjRjJEN0U4Ii8+CiAgICAgIDxzdG9wIG9mZnNldD0iMC43NSIgc3RvcC1jb2xvcj0iI0JGRTZERCIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM4RkI3RDkiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSJ1cmwoI29wYWwpIi8+CiAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjQzMDQ0IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8Y2lyY2xlIGN4PSIyNSIgY3k9IjMyIiByPSIxNyIvPgogICAgPHBhdGggZD0iTTI1IDIyVjMybDguNSA0LjUiLz4KICA8L2c+CiAgPHBhdGggZD0iTTQ2IDIybDE0IDEwLTE0IDEweiIgZmlsbD0iIzFkNmI1ZSIvPgo8L3N2Zz4K",
+    "summary": {
+      "zh": "按智能体列出会话，组合倒计时、指定时刻和额度等待，再恢复或交给其他智能体。",
+      "en": "List sessions by agent, then resume or carry after a countdown, a clock time, and a quota wait."
+    },
+    "page": {
+      "title": "Schedule resume",
+      "titles": { "zh": "计划恢复" },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": { "port": 3488, "option": "port" }
+    },
+    "options": { "port": 3488 }
+  }
+}
