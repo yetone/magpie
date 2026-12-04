@@ -195,7 +195,8 @@ func TestDshSettingsEndpoint(t *testing.T) {
 }
 
 // Without them dsh takes every model for a text-only one with a million
-// tokens of context and 256K out.
+// tokens of context and 256K out. A reply limit under what dsh asks
+// unlisted is listed whole (dshRouteMaxTokens).
 func TestDshModelLimits(t *testing.T) {
 	dshTempHome(t)
 	visionOff(t) // else v/see describes images to v/plain, which takes them then
@@ -203,7 +204,7 @@ func TestDshModelLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := catalog.SaveLive("v", "https://example.test/v1", []catalog.Model{
-		{ID: "see", Name: "see", Images: true, ImageInput: imageInputBool(true), Context: 400000, Output: 128000},
+		{ID: "see", Name: "see", Images: true, ImageInput: imageInputBool(true), Context: 1000000, Output: 16384},
 		{ID: "plain", Name: "plain", ImageInput: imageInputBool(false)},
 	}); err != nil {
 		t.Fatal(err)
@@ -212,8 +213,8 @@ func TestDshModelLimits(t *testing.T) {
 	s := string(b)
 	want := `    - id: v/see
       name: see · V
-      contextWindow: 400000
-      maxTokens: 128000
+      contextWindow: 1000000
+      maxTokens: 16384
       input: [text, image]
     - id: v/plain
       name: plain · V
@@ -329,7 +330,7 @@ func TestDshSetEffortWritesALegacyEntryWithTheCatalog(t *testing.T) {
 // editor's Advanced → Context window, still had dsh told 200K, the window
 // models.dev gives that id under opencode alone. The relay's list says no
 // window, so the user's 1M is what dsh is told, and maxTokens follows from
-// it (dshMaxTokens). The models.dev bytes are opencode's own entry.
+// it (dshRouteMaxTokens). The models.dev bytes are opencode's own entry.
 func TestDshToldTheWindowSetForACustomProvider(t *testing.T) {
 	dshTempHome(t)
 	if err := os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755); err != nil {
@@ -349,7 +350,9 @@ func TestDshToldTheWindowSetForACustomProvider(t *testing.T) {
 		{nil, 200000, 32000},
 		{map[string]int{"*": 1000000}, 1000000, 32000},
 		{map[string]int{"deepseek-v4.1-flash-free": 1000000}, 1000000, 32000},
-		{map[string]int{"*": 128000}, 128000, 32000},
+		// 32000 listed on 128000 would have dsh compact at under half of
+		// where it does without it (dshRouteMaxTokens)
+		{map[string]int{"*": 128000}, 128000, 0},
 	} {
 		if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Chat: "https://relay.test/v1", Key: "k",
 			Models: []string{"deepseek-v4.1-flash-free"}, Contexts: c.cx}); err != nil {

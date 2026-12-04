@@ -234,6 +234,9 @@ func TestZCodeRulesKeepAMaxOutputTypedByHand(t *testing.T) {
 		})
 }
 
+// magpie lists the 1M-window model's 384000 with no maxTokens, so dsh
+// reserves none of it before compacting (dshRouteMaxTokens; mathfournity
+// on X), and a maxTokens the user types there after stays.
 func TestDshKeepsAMaxTokensTypedByHand(t *testing.T) {
 	home := outputHome(t)
 	web := filepath.Join(home, ".dsh", "profiles", "web", "cordis.patch.yml")
@@ -245,16 +248,23 @@ func TestDshKeepsAMaxTokensTypedByHand(t *testing.T) {
 	}
 	path := web
 	re := regexp.MustCompile(`(?m)^(\s+maxTokens: )(\d+)$`)
-	checkOutputKept(t, "dsh", 384000,
+	window := regexp.MustCompile(`(?m)^(\s+)(contextWindow: \d+)$`)
+	checkOutputKept(t, "dsh", 0,
 		func() string {
 			m := re.FindStringSubmatch(readFile(path))
 			if m == nil {
-				return "none:\n" + readFile(path)
+				return "0"
 			}
 			return m[2]
 		},
 		func(n int) {
-			writeFile(t, path, re.ReplaceAllString(readFile(path), "${1}"+strconv.Itoa(n)))
+			// as the user types it: under the model's contextWindow
+			b := readFile(path)
+			if re.MatchString(b) {
+				writeFile(t, path, re.ReplaceAllString(b, "${1}"+strconv.Itoa(n)))
+				return
+			}
+			writeFile(t, path, window.ReplaceAllString(b, "${1}${2}\n${1}maxTokens: "+strconv.Itoa(n)))
 		},
 		func() {
 			if err := a.Sync(); err != nil {

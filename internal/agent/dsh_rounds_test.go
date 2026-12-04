@@ -161,6 +161,15 @@ func TestDshRoundBuildsTheCatalogOnce(t *testing.T) {
 	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"pro", "flash", "max"}}); err != nil {
 		t.Fatal(err)
 	}
+	// what magpie wants for each model's maxTokens recorded already: a
+	// model's first record is a write of magpie's stash, after which the
+	// catalog is built again once (filememo), as for any model with a
+	// known output
+	want := map[string]int{}
+	for _, m := range magpieModels("dsh") {
+		want[m.ID] = 0
+	}
+	outputsKept("dsh:routes", want, nil)
 	before := provider.EntriesBuilt()
 	r.once()
 	if !dshListed(web, "deepseek/max") {

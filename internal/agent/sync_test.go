@@ -154,8 +154,9 @@ func TestCrushModelsCarryMaxTokens(t *testing.T) {
 // output. ZCode and WorkBuddy cap it at zcodeMaxOutput besides, Crush falls
 // back to 16384 without a known output, OpenCode is handed no limit without
 // a window, and AtomCode and Snow CLI, each told a window of its own when
-// the model's isn't known, are cut to that. dsh is held to what leaves it
-// half of a known window, or a quarter of it (dshMaxTokens, #2823).
+// the model's isn't known, are cut to that. dsh is told none of 32768 or
+// more, which it would reserve out of the window before compacting
+// (dshRouteMaxTokens): each of these is at least that.
 func TestMaxTokensWithinContextWindow(t *testing.T) {
 	home := syncHome(t)
 	check := func(limit string, want, window int) {
@@ -195,12 +196,11 @@ func TestMaxTokensWithinContextWindow(t *testing.T) {
 		if !strings.Contains(limit, "context") {
 			told = strconv.Itoa(min(want, atomcodeContext))
 		}
-		// dsh reserves maxTokens out of its window before compacting, so a
-		// known window holds it to what leaves dsh half of it, or a quarter
-		// where that is more (dshMaxTokens, #2823, #3298).
-		dshTold := n
-		if strings.Contains(limit, "context") {
-			dshTold = strconv.Itoa(min(want, max(window/4, window/2-65536)))
+		// dsh reserves a listed maxTokens out of its window before
+		// compacting, and none for a model listed without one, which then
+		// asks the route's defaultMaxTokens (dshRouteMaxTokens)
+		if strings.Contains(string(dshRoute), "maxTokens: ") || !strings.Contains(string(dshRoute), "defaultMaxTokens: 32768") {
+			t.Errorf("dsh: want no maxTokens and the route's defaultMaxTokens for %d/%d in %s", window, want, dshRoute)
 		}
 		snowTold := n
 		if !strings.Contains(limit, "context") {
@@ -210,7 +210,6 @@ func TestMaxTokensWithinContextWindow(t *testing.T) {
 			"pi":          {string(pi), `"maxTokens":` + n},
 			"cline":       {string(cline), `"maxTokens":` + n},
 			"omp":         {string(omp), "maxTokens: " + n},
-			"dsh":         {string(dshRoute), "maxTokens: " + dshTold},
 			"droid":       {string(droid), `"maxOutputTokens":` + n},
 			"qoder":       {string(qoder), `"maxOutputTokens":` + n},
 			"hanako":      {string(hanako), `"maxOutput":` + n},

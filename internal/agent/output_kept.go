@@ -25,7 +25,10 @@ import (
 //
 // The record is of every value wanted, not only the last written: an
 // agent's block is also built to be compared (Drift) and never written,
-// and an old value of magpie's left in the file is still magpie's.
+// and an old value of magpie's left in the file is still magpie's. A model
+// handed none (want 0) is recorded as 0, so a limit the user types on it
+// after is theirs: dsh's routes list none for most models since 0
+// (mathfournity on X: a hand edit there went on the next refresh).
 
 // outputsWantedKey is where the stash keeps the reply limits magpie has
 // wanted in the file at path, as JSON: {model: [n, …]}, newest last.
@@ -58,7 +61,8 @@ func outputsKept(path string, want, have map[string]int) map[string]int {
 				out[id] = f
 			}
 		}
-		if w <= 0 || slices.Contains(was, w) {
+		w = max(w, 0)
+		if slices.Contains(was, w) {
 			next[id] = was
 			continue
 		}

@@ -2070,7 +2070,7 @@ func dshPutProviders(providers *yaml.Node, on bool, models []catalog.Model, gw s
 	for i := range routes {
 		cfgs[i], curs[i] = &routes[i].cfg, routes[i].cur
 	}
-	dshOutputsKept(cfgs, curs)
+	dshOutputsKept(cfgs, curs, gw)
 	for _, r := range routes {
 		var route yaml.Node
 		cfg, cur := r.cfg, r.cur
@@ -2082,8 +2082,8 @@ func dshPutProviders(providers *yaml.Node, on bool, models []catalog.Model, gw s
 		if cur != nil && cur.Kind == yaml.MappingNode {
 			dshKeepCompat(cur, &route)
 			for j := 0; j+1 < len(route.Content); j += 2 {
-				if route.Content[j].Value == dshIdleKey && yamlKey(cur, dshIdleKey) != nil {
-					continue // the user's own wait, or the one magpie wrote
+				if k := route.Content[j].Value; (k == dshIdleKey || k == dshDefaultOutputKey) && yamlKey(cur, k) != nil {
+					continue // the user's own value, or the one magpie wrote
 				}
 				yamlSetKey(cur, route.Content[j].Value, route.Content[j+1])
 			}
@@ -2204,13 +2204,20 @@ func dshKeepCompat(cur, route *yaml.Node) {
 // what the routes before had recorded (and every cache built on the files
 // read with it), and a maxTokens typed into a model of any route but the
 // last had no record to stay by, and was written over.
-func dshOutputsKept(rs []*dshPiRoute, curs []*yaml.Node) {
+//
+// A model magpie lists with no maxTokens (dshRouteMaxTokens) is in want as
+// 0: a value magpie wrote for it before goes, one the user typed stays.
+//
+// The record is the stash's "dsh:routes", one for every dsh folder; the
+// routes written for another computer (Generate, its gateway a
+// magpie-gen- address) keep theirs in the generation's memory, as every
+// other agent's file under the generation's folder does, never in this
+// computer's stash.
+func dshOutputsKept(rs []*dshPiRoute, curs []*yaml.Node, gw string) {
 	want := map[string]int{}
 	for _, r := range rs {
 		for _, m := range r.Models {
-			if m.MaxTokens > 0 {
-				want[m.ID] = m.MaxTokens
-			}
+			want[m.ID] = m.MaxTokens
 		}
 	}
 	if len(want) == 0 {
@@ -2231,7 +2238,11 @@ func dshOutputsKept(rs []*dshPiRoute, curs []*yaml.Node) {
 			}
 		}
 	}
-	kept := outputsKept("dsh:routes", want, have)
+	path := "dsh:routes"
+	if isGenKey(gw) {
+		path += "@" + gw
+	}
+	kept := outputsKept(path, want, have)
 	for _, r := range rs {
 		for i := range r.Models {
 			if n := kept[r.Models[i].ID]; n > 0 {
@@ -2252,6 +2263,8 @@ type dshPiRoute struct {
 	Models      []dshPiModel `yaml:"models"`
 	// StreamIdleTimeoutMs is dshIdleWait.
 	StreamIdleTimeoutMs int `yaml:"streamIdleTimeoutMs,omitempty"`
+	// DefaultMaxTokens is dshDefaultOutput.
+	DefaultMaxTokens int `yaml:"defaultMaxTokens,omitempty"`
 }
 
 // dshIdleWait is how long llm-pi-ai waits on magpie's route for the next
@@ -2272,9 +2285,11 @@ const dshIdleWait = 600000
 // dshIdleKey is the route's field dshIdleWait goes in.
 const dshIdleKey = "streamIdleTimeoutMs"
 
-// dshPiModel is one model of the route. Without contextWindow and maxTokens
-// dsh takes every model for a 128K one writing 16K at most, and without
-// input for a text-only one; without reasoningEfforts it offers none.
+// dshPiModel is one model of the route. Without contextWindow dsh takes it
+// for the route's defaultContextWindow (llm-pi-ai's 262144, 1000000 from
+// 0.2.2), without maxTokens it asks the route's defaultMaxTokens and
+// reserves none (dshRouteMaxTokens), and without input it takes it for a
+// text-only one; without reasoningEfforts it offers none.
 type dshPiModel struct {
 	ID               string       `yaml:"id"`
 	Name             string       `yaml:"name,omitempty"`
@@ -2896,7 +2911,9 @@ func dshModelsAt(path string) []catalog.Model {
 // DeepSeek's 393216 on its 1000000 window to 250000, where dsh compacts at
 // 541248 with all of it (#3298); 500000 with 393216 is held to 184464 and
 // compacts at 250000. A Max output the user set stays as they set it
-// (outputOr).
+// (outputOr). Only the llm-deepseek entry of a dsh before 0.1.5 is
+// written with it now, whose adapter reserves 256000 for a model listed
+// without one; magpie's llm-pi-ai routes have dshRouteMaxTokens.
 func dshMaxTokens(m catalog.Model) int {
 	if m.Context <= 0 {
 		return maxTokens(m)
@@ -2908,6 +2925,64 @@ func dshMaxTokens(m catalog.Model) int {
 // dshHeadroom is compaction-basic's default headroomTokens: what dsh keeps
 // free beside a request's maxTokens before it compacts.
 const dshHeadroom = 65536
+
+// dshRouteMaxTokens is the maxTokens magpie lists m with on its llm-pi-ai
+// routes, 0 for none. llm-pi-ai hands dsh a listed maxTokens as the
+// model's defaultMaxTokens, which compaction-basic reserves, with
+// dshHeadroom, out of the window: it compacts at the smaller of 80% of the
+// window and window - maxTokens - 65536. A model left without one reserves
+// nothing (reservedCompletionTokens: "no declared cap means no
+// reservation"), so dsh compacts it where it compacts a model of its own
+// catalog, and its requests ask the route's defaultMaxTokens
+// (dshDefaultOutput). dshMaxTokens' half-a-window rule still had a 200K
+// model compact at 84464 and a 256K one at 126464, where dsh's own route
+// to the same model compacts at 134464 and 190464 (mathfournity on X:
+// "会导致上下文提前压缩"; #2561's Codex at 62464).
+//
+// Even a limit held to leave 80% (window*0.2 - 65536) kept dsh from
+// compacting later than that: a thresholdRatio the user raised in dsh
+// still met window - maxTokens - 65536 first (mathfournity: 1000000 with
+// 384000 compacted at 55% whatever the ratio). So a vendor limit at or
+// above what dsh asks unlisted (dshDefaultOutput) is not listed: the
+// model compacts where dsh's own route has it, at the user's ratio, and
+// replies within dshDefaultOutput, as dsh's own models did before 0.2.2.
+// A limit under it is listed, sparing the vendor a request above it,
+// where dsh still compacts at half of where it would without it or later;
+// where it doesn't (100000 with 32000 left dsh 2464 tokens, under what
+// compaction-basic keeps of the conversation, so it failed), the request
+// asks dshDefaultOutput and the gateway asks again within the limit the
+// vendor's refusal names (refitOverOutput). A Max output the user set
+// stays as they set it.
+func dshRouteMaxTokens(m catalog.Model) int {
+	out := maxTokens(m)
+	switch {
+	case out <= 0:
+		return 0
+	case m.OutputSet:
+		return out
+	case out >= dshDefaultOutput:
+		return 0
+	case m.Context <= 0:
+		return out
+	}
+	// where dsh compacts m listed without a maxTokens, at its default ratio
+	own := min(m.Context*8/10, m.Context-dshHeadroom)
+	if m.Context-out-dshHeadroom >= own/2 {
+		return out
+	}
+	return 0
+}
+
+// dshDefaultOutput is the defaultMaxTokens magpie puts on its llm-pi-ai
+// routes: what dsh asks of a model listed with no maxTokens. It is
+// llm-pi-ai's own default from 0.1.5 to 0.2.1 and Claude Code's; 0.2.2
+// took it to 128000, more than many vendors answer, and a plain model's
+// max_tokens reaches the vendor as dsh asks it. A value already on the
+// route (one set in dsh, or by hand) stays.
+const dshDefaultOutput = 32768
+
+// dshDefaultOutputKey is the route's field dshDefaultOutput goes in.
+const dshDefaultOutputKey = "defaultMaxTokens"
 
 // dshRouteConfig is magpie's first route with every one of models on it.
 func dshRouteConfig(models []catalog.Model, api, gw string) dshPiRoute {
@@ -2923,11 +2998,11 @@ func dshRouteConfig(models []catalog.Model, api, gw string) dshPiRoute {
 // thinking adaptively, output_config.effort on Messages.
 func dshKindConfig(k dshKind, models []catalog.Model, api, gw string) dshPiRoute {
 	api = dshAPI(api, k.api)
-	r := dshPiRoute{DisplayName: k.name, APIKeyEnv: dshKeyRef, API: api, BaseURL: dshBaseURL(api, gw), Models: []dshPiModel{}, StreamIdleTimeoutMs: dshIdleWait}
+	r := dshPiRoute{DisplayName: k.name, APIKeyEnv: dshKeyRef, API: api, BaseURL: dshBaseURL(api, gw), Models: []dshPiModel{}, StreamIdleTimeoutMs: dshIdleWait, DefaultMaxTokens: dshDefaultOutput}
 	for _, m := range models {
 		e := dshPiModel{ID: m.ID, Name: m.Name, ContextWindow: m.Context}
 		if m.Output > 0 {
-			e.MaxTokens = dshMaxTokens(m)
+			e.MaxTokens = dshRouteMaxTokens(m)
 		}
 		switch {
 		case m.Images:
