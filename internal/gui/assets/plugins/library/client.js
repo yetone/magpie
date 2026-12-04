@@ -5614,10 +5614,36 @@ magpie.plugin("library", (ctx) => {
 
   // The servers in JSON the user pasted: a README's {"mcpServers": {...}},
   // one server's entry, or VS Code's {"servers": {...}}.
+  // Remove commas before a closing bracket only when they are outside a JSON
+  // string, so a value such as "x,]" keeps its literal comma
+  const closer = /\s*[}\]]/y;
+  function jsonWithoutTrailingCommas(text) {
+    let out = "", string = false, escape = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (string) {
+        out += c;
+        if (escape) escape = false;
+        else if (c === "\\") escape = true;
+        else if (c === '"') string = false;
+        continue;
+      }
+      if (c === '"') { string = true; out += c; continue; }
+      // looked at where it stands, not on a copy of the rest: a long paste
+      // has many commas
+      if (c === ",") { closer.lastIndex = i + 1; if (closer.test(text)) continue; }
+      out += c;
+    }
+    return out;
+  }
+
   function serversIn(text) {
     let v;
-    try { v = JSON.parse(text.trim().replace(/,\s*([}\]])/g, "$1")); } catch {
-      try { v = JSON.parse("{" + text.trim().replace(/,\s*$/, "") + "}"); } catch { return null; }
+    const source = text.trim();
+    try { v = JSON.parse(source); } catch {
+      try { v = JSON.parse(jsonWithoutTrailingCommas(source)); } catch {
+        try { v = JSON.parse("{" + jsonWithoutTrailingCommas(source).replace(/,\s*$/, "") + "}"); } catch { return null; }
+      }
     }
     if (!v || typeof v !== "object") return null;
     const map = v.mcpServers || v.servers || v.mcp || v.context_servers || null;

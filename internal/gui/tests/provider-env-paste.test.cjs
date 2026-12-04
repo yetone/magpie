@@ -112,10 +112,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       web: `export\u00a0ANTHROPIC_\u200bBASE_URL=“https://relay.foo.com/anthropic”\nexport\u00a0ANTHROPIC_AUTH_TOKEN\uff1d\u201c${own}\u201d\u200b`,
       envPiece: `"env": {\n  "ANTHROPIC_BASE_URL": "https://relay.foo.com/anthropic",\n  "ANTHROPIC_AUTH_TOKEN": "${own}",\n},`,
       envLines: `"ANTHROPIC_BASE_URL": "https://relay.foo.com/anthropic",\n"ANTHROPIC_AUTH_TOKEN": "${own}"`,
+      envStringCommas: `{"env":{"ANTHROPIC_BASE_URL":"https://relay.foo.com/anthropic","ANTHROPIC_AUTH_TOKEN":"${own},]"}}`,
+      // trailing commas besides: they go, the key's own stay (#8804)
+      envStringCommasTrailing: `{"env":{"ANTHROPIC_BASE_URL":"https://relay.foo.com/anthropic","ANTHROPIC_AUTH_TOKEN":"${own},]",},}`,
     };
     for (const [name, text] of Object.entries(pasted)) {
       const c = await page.evaluate((s) => envOf(s), text);
-      assert.deepEqual([c?.api, c?.base, c?.key, c?.name], ["anthropic", "https://relay.foo.com/anthropic", own, "Foo"], name);
+      const key = name.startsWith("envStringCommas") ? own + ",]" : own;
+      assert.deepEqual([c?.api, c?.base, c?.key, c?.name], ["anthropic", "https://relay.foo.com/anthropic", key, "Foo"], name);
     }
     const openai = await page.evaluate((s) => envOf(s), `export OPENAI_BASE_URL=https://api.relay.io/v1 export OPENAI_API_KEY=${own}`);
     assert.deepEqual([openai.api, openai.base, openai.key], ["openai", "https://api.relay.io/v1", own]);

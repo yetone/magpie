@@ -91,8 +91,28 @@ window.envOf = function envOf(text) {
   const body = pasteClean(text);
   // JSON whole, or a piece of one: "env": {…} or its lines, a comma after the last
   let json = null;
+  const closer = /\s*[}\]]/y;
+  const jsonWithoutTrailingCommas = (s) => {
+    let out = "", string = false, escape = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (string) {
+        out += c;
+        if (escape) escape = false;
+        else if (c === "\\") escape = true;
+        else if (c === '"') string = false;
+        continue;
+      }
+      if (c === '"') { string = true; out += c; continue; }
+      // looked at where it stands, not on a copy of the rest
+      if (c === ",") { closer.lastIndex = i + 1; if (closer.test(s)) continue; }
+      out += c;
+    }
+    return out;
+  };
   for (const b of [body, "{" + body + "}"]) {
-    try { json = JSON.parse(b.replace(/,\s*([}\]])/g, "$1").replace(/,\s*$/, "")); break; } catch {}
+    try { json = JSON.parse(b); break; } catch {}
+    try { json = JSON.parse(jsonWithoutTrailingCommas(b).replace(/,\s*$/, "")); break; } catch {}
   }
   const walk = (o, depth) => {
     if (!o || typeof o !== "object" || depth > 3) return;

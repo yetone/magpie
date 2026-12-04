@@ -27,6 +27,9 @@ const agent = (id, name) => ({ id, name, icon: "", skills: `${HOME}/.${id}/skill
 // the reporter's line, the password made up
 const ARGS = ["-y", "universal-db-mcp", "--type", "sqlserver", "--host", "127.0.0.1", "--port", "1433", "--user", "sa", "--password", "Sh0p-Passw0rd-2026", "--database", "shop_inventory_reporting"];
 const LINE = "npx " + ARGS.join(" ");
+// the commas #8804 keeps, as the command's line shows them: quoted as
+// this system's shell reads them (client.js quote), cmd's on Windows
+const COMMAS = process.platform === "win32" ? ' "^[a-z,]+$" a,}' : " '^[a-z,]+$' 'a,}'";
 
 function server(lang, calls) {
   const lib = {
@@ -135,10 +138,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const edited = JSON.parse(await json.inputValue());
           edited.mcpServers.db.args.push("--readonly");
           edited.mcpServers.db.env.MODE = "ro";
-          await json.fill(JSON.stringify(edited, null, 2));
+          edited.mcpServers.db.args.push("^[a-z,]+$", "a,}");
+          edited.mcpServers.db.env.LIST = "x,]";
+          // a trailing comma is let through, and a comma in a string before
+          // ] or } is kept (#8804)
+          await json.fill(JSON.stringify(edited, null, 2).replace(/\n}$/, ",\n}"));
           // and the form shows it
           await pick(w("Form")).click();
-          assert.equal(await cmd.inputValue(), LINE.replace("shop_inventory_reporting", "shop") + " --readonly");
+          assert.equal(await cmd.inputValue(), LINE.replace("shop_inventory_reporting", "shop") + " --readonly" + COMMAS);
+          assert.deepEqual(await ed.locator(".lib-pair input").evaluateAll((xs) => xs.map((x) => x.value)), ["DB_TOKEN", "${DB_TOKEN}", "MODE", "ro", "LIST", "x,]"]);
           await pick("JSON").click();
           // broken JSON: no save, no way back to the form, asked before it's lost
           await json.fill('{"mcpServers": {"db": {"command": ');
@@ -149,12 +157,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await pick(w("Form")).click();
           assert.equal(await json.count(), 1, "went back to the form from broken JSON");
           assert.equal(calls.length, n, "broken JSON was saved");
-          await json.fill(JSON.stringify(edited));
+          await json.fill(JSON.stringify(edited).replace(/}$/, ",}"));
           assert.equal(await json.getAttribute("aria-invalid"), "false");
           await json.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
           await ed.waitFor({ state: "detached" });
-          assert.deepEqual(calls.at(-1)[1].args, [...ARGS.slice(0, -1), "shop", "--readonly"]);
-          assert.deepEqual(calls.at(-1)[1].env, { DB_TOKEN: "${DB_TOKEN}", MODE: "ro" });
+          assert.deepEqual(calls.at(-1)[1].args, [...ARGS.slice(0, -1), "shop", "--readonly", "^[a-z,]+$", "a,}"]);
+          assert.deepEqual(calls.at(-1)[1].env, { DB_TOKEN: "${DB_TOKEN}", MODE: "ro", LIST: "x,]" });
 
           // a note on the server: saved with it, shown in its row, its command in the tooltip
           await open();
@@ -166,7 +174,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const sub = row.locator(".sub.lib-subnote");
           await sub.waitFor();
           assert.equal(await sub.textContent(), "店里的库存数据库，只读");
-          assert((await sub.getAttribute("title")).endsWith(LINE.replace("shop_inventory_reporting", "shop") + " --readonly"));
+          assert((await sub.getAttribute("title")).endsWith(LINE.replace("shop_inventory_reporting", "shop") + " --readonly" + COMMAS));
           assert.equal(await row.locator(".sub.mono").count(), 0);
 
           // a skill's note, over its SKILL.md
