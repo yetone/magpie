@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const line = row(USER).locator(".key-rest-line");
         assert.equal(await line.count(), 1);
         assert.equal(await line.locator(".key-rest").textContent(), await tr("{model} resting · {why} · back at {time}", { model: "gpt-6-astra", why, time: back }));
-        assert.equal(await line.locator(".key-rest").getAttribute("title"), await tr("Until then {model} goes to another account; its other models are used as before", { model: "gpt-6-astra" }));
+        assert.equal(await line.locator(".key-rest-why").first().textContent(), await tr("Until then {model} goes to another account; its other models are used as before", { model: "gpt-6-astra" }));
         assert.equal(await line.locator(".key-rest-said").textContent(), SAID);
         assert.ok(await line.locator(".key-rest").isVisible());
         assert.ok(await line.locator(".key-unrest").isVisible());

@@ -15345,13 +15345,16 @@ function splitKeys(text) {
 const restShown = (r) => !!r && (r.notice && !(Date.parse(r.until) > 0) || new Date(r.until) > Date.now());
 // a rest's line: why, till when, the vendor's words, Try now (#1869). A
 // notice says when the limit resets, or since when, and has no Try now:
-// nothing rests
+// nothing rests. The chip is the line (canlee886 on X, 12-04: agy's
+// "Third-party quota reached. Please switch to Gemini models…" beside
+// each model's chip made the account's row tall): the vendor's words, what
+// the rest means and what Try now does are its .hint lines, which rest
+// out of sight where there is hover and settingshints.js shows whole in
+// its card (.hint-row); a touch screen keeps the vendor's words in place.
 function restLineOf(r, model, title, name, lifted) {
   const e = Date.parse(r.until) > 0, why = (r.status ? r.status + " " : "") + t(keyFail(r)), time = restBack(r.notice && !e ? r.at : r.until);
   const s = el("span", "key-rest", r.notice ? (model ? model + " " : "") + t(e ? "{why} · resets at {time}" : "{why} since {time}", { why, time }) : (model ? t("{model} resting · {why} · back at {time}", { model, why, time }) : t("Resting · {why} · back at {time}", { why, time })) + (r.probed ? " · " + t("checked in the background, back as soon as it answers") : ""));
-  s.title = r.notice ? t(e ? "The gateway asks it again; this shows until the limit resets" : "The gateway asks it again; this shows until a request on it is answered") : title;
   const go = el("button", "text key-unrest", t("Try now"));
-  go.title = t("Ends the rest: the next request asks it again. Refused again, it rests again.");
   go.onclick = async (e) => {
     e.stopPropagation();
     go.classList.add("busy");
@@ -15362,13 +15365,14 @@ function restLineOf(r, model, title, name, lifted) {
       status(t("{key} is asked again from the next request", { key: name }), "ok");
     } catch (err) { go.classList.remove("busy"); statusErr(err); }
   };
-  const line = el("div", "key-rest-line");
-  line.append(s);
-  if (r.error) {
-    line.classList.add("said");
-    line.append(el("span", "key-rest-said", r.error));
-  }
-  if (!r.notice) line.append(go);
+  // its .hint lines: .key-rest-said, then .key-rest-why (what the rest
+  // means, and what Try now does)
+  const line = el("div", "key-rest-line hint-row", s), add = (c, x) => line.append(el("span", "hint key-rest-" + c, x));
+  if (r.error) add("said", r.error);
+  add("why", r.notice ? t(e ? "The gateway asks it again; this shows until the limit resets" : "The gateway asks it again; this shows until a request on it is answered") : title);
+  // a key reaches the card: a notice has no Try now to stop on
+  if (r.notice) s.tabIndex = 0;
+  else line.append(go), add("why", t("Ends the rest: the next request asks it again. Refused again, it rests again."));
   return line;
 }
 

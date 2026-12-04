@@ -104,7 +104,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const lines = row("k2").locator(".key-model-rest");
         assert.equal(await lines.count(), 2);
         assert((await lines.nth(0).textContent()).includes("glm-5.3"), await lines.nth(0).textContent());
-        assert((await lines.nth(0).locator(".key-rest").getAttribute("title")).includes(w.other));
+        assert((await lines.nth(0).locator(".key-rest-why").first().textContent()).includes(w.other));
         assert((await lines.nth(1).textContent()).includes("kimi-k3"), await lines.nth(1).textContent());
         assert((await lines.nth(1).textContent()).includes("usage limit reached"));
         assert.equal(await lines.nth(1).locator(".key-unrest").count(), 0, "a notice has Try now");

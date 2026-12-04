@@ -102,14 +102,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         let line = acc(USER).locator(".key-rest-line");
         assert.equal(await line.count(), 1);
         assert.equal(await line.locator(".key-rest").textContent(), await tr("{why} · resets at {time}", { why: rate, time: await time(until) }));
-        assert.equal(await line.locator(".key-rest").getAttribute("title"), resets);
+        assert.equal(await line.locator(".key-rest-why").textContent(), resets);
         assert.equal(await line.locator(".key-rest-said").textContent(), SAID);
         assert.equal(await line.locator(".key-unrest").count(), 0, "a notice offers Try now");
         assert.ok(await line.locator(".key-rest").isVisible());
         await fits(acc(USER), line);
         line = acc(OTHER).locator(".key-rest-line");
         assert.equal(await line.locator(".key-rest").textContent(), "glm-5.3 " + (await tr("{why} since {time}", { why: quota, time: await time(at) })));
-        assert.equal(await line.locator(".key-rest").getAttribute("title"), answers);
+        assert.equal(await line.locator(".key-rest-why").textContent(), answers);
         assert.equal(await line.locator(".key-unrest").count(), 0);
         await fits(acc(OTHER), line);
         assert.equal(await acc(THIRD).locator(".key-rest-line").count(), 0, "a notice past its time is shown");
