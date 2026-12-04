@@ -398,3 +398,39 @@ func TestMemoryBridgeContextAndProject(t *testing.T) {
 		t.Fatalf("answers: %v", byID)
 	}
 }
+
+// magpie mcp memory names the project its folder is in, as found on the
+// agent's computer: a gateway on another computer can't look in that
+// folder, and keeps project memories under it (#8880).
+func TestMemoryBridgeNamesItsProject(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.Header.Clone())
+		mu.Unlock()
+		io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	}))
+	defer srv.Close()
+	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"codex","version":"1"}}}` + "\n")
+	if err := serveMemory(in, io.Discard, srv.URL, dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("asked %d times", len(got))
+	}
+	h := got[0]
+	if h.Get(gateway.MemoryProjectKeyHeader) != "github.com/acme/app" || h.Get(gateway.MemoryProjectNameHeader) != "app" || h.Get(gateway.MemoryProjectRootHeader) != dir {
+		t.Fatalf("project headers: %v", h)
+	}
+	if h.Get(gateway.MemoryCwdHeader) != dir || h.Get(gateway.MemoryClientHeader) != "codex" {
+		t.Fatalf("folder and client: %v", h)
+	}
+}

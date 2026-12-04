@@ -104,15 +104,22 @@ one Settings lists, are turned away (`TestMemoryMCPGuarded`).
   `Sec-Fetch-Site`, a `Mozilla/` agent), not `fromBrowser`, as Node's
   fetch, the MCP SDK's transport, sends `Sec-Fetch-Mode`
   (`TestMemoryMCPToAKeyGivenIt`, `TestHubGivesMemoryToAKeyLetUseIt`). Such
-  a caller has no folder here (`memoryCaller`), so it saves globally or
-  names a project by its key.
+  a caller has no folder here (`memoryCaller`): its `magpie mcp memory`
+  names the project it found on its own computer (`X-Magpie-Memory-Project-Key`,
+  `-Name`, `-Root`), read only from such a key's request, never from this
+  computer's. A `dir:` project is kept under `dir:remote:<key id>:`, apart
+  from this computer's folders and other keys'. Its root is a folder there
+  (`elsewhere`): a relative `project` isn't looked for here, nor its
+  instruction files (`TestMemoryMCPRemoteProjectHeaders`, #8880). Without
+  the headers it saves globally or names a project by its key.
 
 - The Library offers it in the market as `magpie-memory`
   ([market.go](../../internal/library/market.go)), run as
   `magpie mcp memory` ([browsermcp.RunMemory](../../internal/browsermcp/browsermcp.go)),
   which relays stdio to the gateway with the folder the agent started it in
-  (`X-Magpie-Cwd`) and the client name from `initialize`
-  (`X-Magpie-Mcp-Client`).
+  (`X-Magpie-Cwd`), that folder's project as found there
+  (`X-Magpie-Memory-Project-*`, `TestMemoryBridgeNamesItsProject`) and the
+  client name from `initialize` (`X-Magpie-Mcp-Client`).
 - `magpie tool memory_*` names its folder the same way, and reads an
   answer sent as an event stream, answering a server's roots/list
   (`TestToolMemoryThroughTheGateway`, #6049).

@@ -43,6 +43,12 @@ const MemoryMCPPath = "/mcp/magpie/memory"
 const (
 	MemoryCwdHeader    = "X-Magpie-Cwd"
 	MemoryClientHeader = "X-Magpie-Mcp-Client"
+	// MemoryProject*Header carry the project the memory stdio bridge found on
+	// the agent's computer. They are used only for a remote request that has
+	// already passed the Memory gateway-key permission check.
+	MemoryProjectKeyHeader  = "X-Magpie-Memory-Project-Key"
+	MemoryProjectNameHeader = "X-Magpie-Memory-Project-Name"
+	MemoryProjectRootHeader = "X-Magpie-Memory-Project-Root"
 )
 
 const (
@@ -268,6 +274,9 @@ type memoryCaller struct {
 	agentFrom, projectFrom string
 	// asked is the project argument the call named ("" for none)
 	asked bool
+	// elsewhere: dir is on the agent's computer, as its memory bridge
+	// named it, not a folder here to look in
+	elsewhere bool
 }
 
 // memoryCallerOf is the caller of r: the agent its key or User-Agent
@@ -275,7 +284,8 @@ type memoryCaller struct {
 // the project of the folder the hub's _meta names, else the folder `magpie
 // mcp memory` runs in, else the one the agent says when asked (roots/list)
 // or the Codex turn names. An agent on another computer has no folder
-// here.
+// here: the project its `magpie mcp memory` found there, named in
+// MemoryProject*Header, is taken instead (#8880).
 func memoryCallerOf(r *http.Request, rawMeta json.RawMessage) memoryCaller {
 	var meta hubCallMeta
 	var extra struct {
@@ -308,6 +318,41 @@ func memoryCallerOf(r *http.Request, rawMeta json.RawMessage) memoryCaller {
 		}
 	}
 	if !local(r) {
+		// A remote agent's folder is not on this computer, so ProjectOf cannot
+		// inspect it. The memory bridge computed this metadata locally. The
+		// request has already passed memoryReaches, which requires a key the
+		// user explicitly enabled for Memory. Such a caller could name any
+		// known project with the project argument already; a folder-only
+		// project is kept apart under its key (#8880).
+		key := strings.TrimSpace(r.Header.Get(MemoryProjectKeyHeader))
+		keyID := access.Caller(r.Context()).KeyID
+		if strings.HasPrefix(key, "dir:") && keyID == "" {
+			key = "" // no key of its own to keep it apart under
+		}
+		if key != "" && len(key) <= 512 && !strings.ContainsAny(key, "\r\n") {
+			name := strings.TrimSpace(r.Header.Get(MemoryProjectNameHeader))
+			if len(name) > 256 || strings.ContainsAny(name, "\r\n") {
+				name = ""
+			}
+			root := strings.TrimSpace(r.Header.Get(MemoryProjectRootHeader))
+			if len(root) > 4096 || strings.ContainsAny(root, "\r\n") {
+				root = ""
+			}
+			// A path-only project has no repository identity to share. Keep it
+			// separate for each gateway key so remote paths cannot collide with
+			// this computer or another user's remote project.
+			if strings.HasPrefix(key, "dir:") {
+				key = "dir:remote:" + keyID + ":" + strings.TrimPrefix(key, "dir:")
+			}
+			if name == "" {
+				name = filepath.Base(strings.TrimRight(key, "/"))
+			}
+			c.project = &memory.Project{Key: key, Name: name}
+			if root != "" {
+				c.project.Roots = []string{root}
+			}
+			c.dir, c.projectFrom, c.elsewhere = root, "the project named by the remote memory bridge", true
+		}
 		return c
 	}
 	var dirs []string
@@ -380,7 +425,7 @@ func (c memoryCaller) inProject(arg string) (memoryCaller, error) {
 		if p == nil {
 			return c, false
 		}
-		c.project, c.dir, c.projectFrom, c.asked = p, d, "the project argument (a folder)", true
+		c.project, c.dir, c.projectFrom, c.asked, c.elsewhere = p, d, "the project argument (a folder)", true, false
 		return c, true
 	}
 	if filepath.IsAbs(arg) {
@@ -406,13 +451,14 @@ func (c memoryCaller) inProject(arg string) (memoryCaller, error) {
 	}
 	if len(byName) == 1 {
 		p := byName[0]
-		c.project, c.dir, c.projectFrom, c.asked = &memory.Project{Key: p.Key, Name: p.Name, Roots: p.Roots}, "", "the project argument (a key)", true
+		c.project, c.dir, c.projectFrom, c.asked, c.elsewhere = &memory.Project{Key: p.Key, Name: p.Name, Roots: p.Roots}, "", "the project argument (a key)", true, false
 		if len(p.Roots) > 0 {
 			c.dir = p.Roots[len(p.Roots)-1]
 		}
 		return c, nil
 	}
-	if c.dir != "" {
+	// a folder relative to the agent's own, unless that is on its computer
+	if c.dir != "" && !c.elsewhere {
 		if out, ok := folder(filepath.Join(c.dir, arg)); ok {
 			return out, nil
 		}
@@ -685,7 +731,8 @@ var projectInstructionFiles = []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".
 // everyone, saved in a project that keeps such files; "" otherwise. It
 // names only the files found, never this app nor a vendor.
 func projectFilesNote(c memoryCaller, m *memory.Memory) string {
-	if c.project == nil || m == nil {
+	// a remote agent's project files are on its computer, not here
+	if c.project == nil || m == nil || c.elsewhere {
 		return ""
 	}
 	inProject := m.Scope == memory.ScopeOf(c.project)
