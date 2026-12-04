@@ -221,7 +221,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // the chosen two, and Windsurf, which reads them
           assert.deepEqual(await names(), ["Claude Code", "Codex", "Windsurf"]);
           const fold = list.locator("> .lib-hubfolded");
-          assert.equal((await fold.textContent()).trim(), say(lang, "{first} and {n} more", { first: "Cursor, Gemini CLI", n: 1 }));
+          assert.equal((await fold.locator(".name").textContent()).trim(), say(lang, "{first} and {n} more", { first: "Cursor, Gemini CLI", n: 1 }));
+          // folded as the Agents page folds them, and it says so (ggbr)
+          assert.equal(await fold.locator(".lib-foldwhy").textContent(), say(lang, "Not set up", {}));
           await fold.click();
           await page.waitForFunction(() => !document.querySelector("#view-library .lib-hubfolded"));
           const all = page.locator(`${view} .lib-list .lib-row.click .name`);

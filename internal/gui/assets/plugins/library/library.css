@@ -144,6 +144,7 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-hubfolded .lib-hubstack > * { width: 18px; height: 18px; border-radius: 5px; box-shadow: 0 0 0 1.5px var(--card); }
 .lib-hubfolded .lib-hubstack > * + * { margin-left: -5px; }
 .lib-hubfolded .name { flex: 1; min-width: 0; }
+.lib-hubfolded .lib-foldwhy { flex: none; white-space: nowrap; }
 .lib-hubfolded > svg { flex: none; color: var(--faint); }
 .lib-hubnone { margin: 16px 0; text-align: center; color: var(--muted); }
 /* other apps */

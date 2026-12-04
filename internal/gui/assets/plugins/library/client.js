@@ -213,16 +213,20 @@ magpie.plugin("library", (ctx) => {
   // what a new item starts with: the agents chosen, or all when none is
   const chosenOf = (list) => { const l = list.filter((a) => !unchosen(a)); return l.length ? l : list; };
   // a list of agents' rows: those chosen or on, and the rest, which go
-  // behind one row (foldedRow) while two or more do and one stays. Once
+  // behind one row (foldedRow, under the Agents page's Not set up) while
+  // three or more do and one stays: two folded into one saved a row and
+  // hid two off agents beside an off one shown (ggbr on Discord, Codex and
+  // Antigravity folded on Instructions, DeepSeek Harness a row). Once
   // opened (key), a list stays open
   const opened = new Set();
   function splitChosen(rows, key, isOn, agentOf = (r) => r) {
     const rest = opened.has(key) ? [] : rows.filter((r) => !isOn(r) && unchosen(agentOf(r)));
-    if (rest.length < 2 || rest.length === rows.length) return [rows, []];
+    if (rest.length < 3 || rest.length === rows.length) return [rows, []];
     return [rows.filter((r) => !rest.includes(r)), rest];
   }
-  // one row for a list of agents: a few icons, a couple of names, how many
-  function foldedRow(list, open) {
+  // one row for a list of agents: a few icons, a couple of names, how many,
+  // and why they're folded when it's not plain (why)
+  function foldedRow(list, open, why) {
     const row = el("button", "row lib-row lib-hubfolded");
     row.type = "button";
     const stack = el("span", "lib-hubstack");
@@ -230,7 +234,9 @@ magpie.plugin("library", (ctx) => {
     const names = list.length > 2
       ? t("{first} and {n} more", { first: list.slice(0, 2).map((a) => a.name).join(", "), n: list.length - 2 })
       : list.map((a) => a.name).join(", ");
-    row.append(stack, el("span", "name", names), svg("M6 3.5l4.5 4.5L6 12.5", 12, 1.6));
+    row.append(stack, el("span", "name", names));
+    if (why) row.append(el("span", "note lib-foldwhy", why));
+    row.append(svg("M6 3.5l4.5 4.5L6 12.5", 12, 1.6));
     row.onclick = (e) => { e.stopPropagation(); open(); };
     return row;
   }
@@ -2471,7 +2477,7 @@ magpie.plugin("library", (ctx) => {
       row.append(sw);
       list.append(row);
     }
-    if (far.length) list.append(foldedRow(far, () => { opened.add("rtk"); render(); }));
+    if (far.length) list.append(foldedRow(far, () => { opened.add("rtk"); render(); }, t("Not set up")));
     if (!rows.length) list.append(el("div", "lib-none", t("None of your agents is one RTK has a hook for.")));
     body.append(list);
   }
@@ -2602,7 +2608,7 @@ magpie.plugin("library", (ctx) => {
       row.append(sw);
       list.append(row);
     }
-    if (far.length) list.append(foldedRow(far, () => { opened.add("bili"); render(); }));
+    if (far.length) list.append(foldedRow(far, () => { opened.add("bili"); render(); }, t("Not set up")));
     if (!rows.length) list.append(el("div", "lib-none", t("None of your agents can use billion-context with magpie: Pi, omp, OpenCode, Claude Code, Hermes, DeepSeek Harness or Zed.")));
     body.append(list);
     if (bili.path && biliSet?.path) biliSettings(body);
@@ -3385,7 +3391,7 @@ magpie.plugin("library", (ctx) => {
     const rows = iv.agents.filter((a) => !rowHidden(a) || a.on);
     const [near, far] = splitChosen(rows, "instructions", (a) => a.on, (a) => ({ id: a.agent, twins: a.same, elsewhere: a.elsewhere }));
     for (const a of near) list.append(...instructionsRow(a));
-    if (far.length) list.append(foldedRow(far, () => { opened.add("instructions"); render(); }));
+    if (far.length) list.append(foldedRow(far, () => { opened.add("instructions"); render(); }, t("Not set up")));
     if (!rows.length) list.append(el("div", "lib-none", t("None of your agents reads a user-wide instructions file magpie knows.")));
     body.append(list);
     // a stopped WSL distro's agents are rows above when magpie saw their
@@ -4661,7 +4667,7 @@ magpie.plugin("library", (ctx) => {
       // don't use the library, one row for them
       const [near, far] = key === "off" && !q ? splitChosen(list, "hub", () => false) : [list, []];
       if (folded) box.append(foldedRow(list, () => { hubFold[key] = false; draw(); }));
-      else box.append(...near.flatMap(agentRow), ...(far.length ? [foldedRow(far, () => { opened.add("hub"); draw(); })] : []));
+      else box.append(...near.flatMap(agentRow), ...(far.length ? [foldedRow(far, () => { opened.add("hub"); draw(); }, t("Not set up"))] : []));
       sec.append(h, box);
       return [sec];
     };
@@ -10455,7 +10461,7 @@ magpie.plugin("library", (ctx) => {
     const draw = () => {
       const [near, far] = splitChosen(byAgentRows(kind, listed), "byagent", (r) => r.has, (r) => r.a);
       list.replaceChildren(...near.map(({ a, has, missing, hidden: shy, gone }) => agentLine(a, has, missing, shy, gone)),
-        ...(far.length ? [foldedRow(far.map((r) => r.a), () => { opened.add("byagent"); draw(); })] : []));
+        ...(far.length ? [foldedRow(far.map((r) => r.a), () => { opened.add("byagent"); draw(); }, t("Not set up"))] : []));
     };
     const agentLine = (a, has, missing, shy, gone) => {
       const row = el("div", "row lib-row lib-byagent-row");
