@@ -868,6 +868,8 @@ func identifyCaller(w http.ResponseWriter, r *http.Request) (*http.Request, bool
 		return r, false
 	}
 	if ok {
+		// a name for a found group stands for it by its listed id
+		who = publicAliases(who)
 		r = r.WithContext(access.WithIdentity(r.Context(), who))
 		// the names the key gives models, before any route reads one
 		r = aliasRequest(r, who)
