@@ -1300,7 +1300,8 @@ func groups() error {
 			model, _ := provider.MemberEffort(id)
 			_, served := servedEntry(names, model)
 			picked := g.Routing == provider.Manual && id == g.Picked()
-			if served && (picked || g.Routing != provider.Manual) {
+			// one switched off in the group is asked no more (#8881)
+			if served && (picked || g.Routing != provider.Manual && !g.IsOff(id)) {
 				ready = true
 			}
 			shown := typedMember(g, id)

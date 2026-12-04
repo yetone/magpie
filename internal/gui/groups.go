@@ -607,7 +607,7 @@ func groupsState() groupsJSON {
 						// the levels it offers agents: those every model in
 						// it has, not one of them its own
 						m.Efforts = e.Efforts
-						gj.Ready = true
+						gj.Ready = gj.Ready || !g.IsOff(id)
 						break
 					}
 				}
@@ -651,7 +651,7 @@ func groupsState() groupsJSON {
 					}
 				}
 				m.Makes = provider.MakesOnly(p, model, outputs)
-				gj.Ready = true
+				gj.Ready = gj.Ready || !g.IsOff(id)
 			} else if p, ok := draws[of]; ok && effort == "" {
 				// an image model its provider's picks leave out: the group
 				// draws on it (gateway.drawingMembers)
@@ -661,7 +661,7 @@ func groupsState() groupsJSON {
 				m.ModelTest = testWhy(p)
 				// no chat reaches it: it isn't one of p's (unpicked)
 				m.Makes = cmp.Or(provider.MakesOnly(p, model, nil), provider.KindImage)
-				gj.Ready = true
+				gj.Ready = gj.Ready || !g.IsOff(id)
 			} else if pid, model, ok := strings.Cut(of, "/"); ok {
 				if p, err := provider.Find(pid); err == nil && !p.On() {
 					m.ProviderOff, m.Provider, m.Name, m.Icon, m.Model = true, p.ID, p.Name, p.Icon, model
@@ -671,6 +671,9 @@ func groupsState() groupsJSON {
 			}
 			gj.Info = append(gj.Info, m)
 		}
+		// gj.Ready above counted no member switched off in the group: the
+		// gateway asks it no more (Group.routes, #8881). A manual group's
+		// pick is asked switched off or not.
 		if g.Routing == provider.Manual {
 			// agents can pick it while the member picked can answer
 			gj.Picked = g.Picked()

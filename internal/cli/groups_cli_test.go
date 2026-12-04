@@ -432,6 +432,40 @@ func TestGroupsMemberInAnotherCaseIsServed(t *testing.T) {
 	}
 }
 
+// A group whose only served member is switched off in it has no member the
+// gateway asks, and `magpie groups` says so, as the Routing card does
+// (#8881); a manual group's pick is asked switched off or not.
+func TestGroupsMemberSwitchedOffInTheGroupIsNotReady(t *testing.T) {
+	groupsHome(t)
+	// GokoShiki's group: the other member's provider is switched off
+	if err := provider.Save(provider.Provider{ID: "c", Name: "C", Key: "kc", Models: []string{"x"}, Chat: "http://127.0.0.1:1/v1", Off: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []provider.Group{
+		{ID: "offed", Name: "Offed", Members: []string{"c/x", "a/only-a"}, Off: []string{"a/only-a"}},
+		{ID: "picked", Name: "Picked", Members: []string{"a/only-a", "c/x"}, Off: []string{"a/only-a"}, Routing: provider.Manual, Pick: "a/only-a"},
+	} {
+		if err := provider.SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := stdoutOf(t, groups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case strings.Contains(line, "Offed") && !strings.Contains(line, "no member ready"):
+			t.Errorf("the group with its member switched off reads ready:\n%s", out)
+		case strings.Contains(line, "Picked") && strings.Contains(line, "no member ready"):
+			t.Errorf("the manual group reads not ready:\n%s", out)
+		}
+	}
+	if !strings.Contains(out, "Offed") || !strings.Contains(out, "Picked") {
+		t.Fatalf("magpie groups:\n%s", out)
+	}
+}
+
 // A group whose members are all groups magpie found is served when they
 // are: the catalog lists a found group as auto/<model> while the members
 // keep group/auto-<slug> (Will on Discord: `magpie groups` read each found
