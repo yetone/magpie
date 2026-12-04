@@ -5,8 +5,9 @@
 // day the server sends (`released`): an older model added later stands
 // after the newer ones, one with no day after every dated one, in the
 // order its provider listed it.
-// - A provider's editor: within a maker, the day before the version its
-//   name holds (claude-fable-5-2 came out after claude-haiku-5-5).
+// - A provider's editor: within a known maker, the day before the version
+//   its name holds (claude-fable-5-2 came out after claude-haiku-5-5).
+//   Models under Other go by the name shown.
 // - An agent's model list, by provider and by maker; an order the user
 //   dragged (ordered) stays theirs.
 // - A routing group's Add a model picker, each provider's together.
@@ -127,8 +128,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
 
-        // a provider's editor: each maker's newest first, one with no
-        // day after the dated, in the vendor's order (zeta before beta)
+        // a provider's editor: each known maker's newest first, one with
+        // no day after the dated, and Other's by name (beta before zeta)
         {
           const { p, errors } = await page(browser, lang, width, false, t);
           await p.goto("http://magpie.test/?view=providers");
@@ -140,7 +141,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await until(async () => same([
             ["Anthropic"], "claude-fable-5-2", "claude-haiku-5-5", "claude-opus-4-1", "claude-next-9",
             ["OpenAI"], "gpt-5.5", "gpt-5.4",
-            [other[lang]], "alpha", "zeta", "beta",
+            [other[lang]], "alpha", "beta", "zeta",
           ])(await drawn()), "the editor's order");
           const over = await editor.locator(".mchips").first().evaluate((b) => b.scrollWidth - b.clientWidth);
           assert.ok(over <= 0, `the chips run ${over}px past their box`);
