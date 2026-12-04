@@ -5,9 +5,11 @@
 // Remove (asked first, then login/forget), whether it is in use first,
 // the agent's own, marked lapsed or only told so by its allowance read.
 // Remove shows without a hover, and the reason on its allowance line sits
-// below the controls, never over them. A
-// signed-in plugin account in use first still has no Remove, as before.
-// Chromium and WebKit, 420 and 1100 wide, English and Chinese.
+// below the controls, never over them. A plugin's only account, signed in
+// and in use, has Remove too, asked first (idy0013 on X: an agy-cli
+// account with no plan couldn't be removed); in use first beside another,
+// it has none, the other put first before.
+// Chromium and WebKit, 420 and 1100 wide, every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -21,15 +23,16 @@ const LAPSE = USER + "'s Grok (SuperGrok) sign-in has expired — sign in again"
 const plugins = [{ id: "grok", pid: "grok", name: "Grok (SuperGrok)", icon: "grok", spec: "@magpie-community/opencode-grok-auth", signedIn: true, models: 3,
   methods: [{ type: "oauth", label: "Grok CLI's sign-in" }] }];
 
-const grok = (login) => ({
+const OTHER = "you@x.ai";
+const grok = (login, others = []) => ({
   id: "grok", name: "Grok (SuperGrok)", icon: "grok", chat: "plugin://grok/v1", responses: "", anthropic: "", catalog: "",
   models: [{ id: "grok-4.7", name: "Grok 4.7", on: true }], agents: [], fallback: [], headers: {}, keyList: [], key: {},
   move: { state: "plugin" },
-  account: { agent: "grok", agentName: "Grok (SuperGrok)", agentIcon: "grok", user: USER, plan: "SuperGrok", logins: [{ user: USER, plan: "SuperGrok", active: true, on: true, ...login }] },
+  account: { agent: "grok", agentName: "Grok (SuperGrok)", agentIcon: "grok", user: USER, plan: "SuperGrok", logins: [{ user: USER, plan: "SuperGrok", active: true, on: true, ...login }, ...others] },
 });
 
-function serve(lang, login, usage, posts) {
-  const providers = () => ({ providers: [grok(login)], presets: [], excluded: [], gateway: { running: true, window: true }, plugins, onPlugins: ["grok"] });
+function serve(lang, login, usage, posts, others) {
+  const providers = () => ({ providers: [grok(login, others)], presets: [], excluded: [], gateway: { running: true, window: true }, plugins, onPlugins: ["grok"] });
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
@@ -60,6 +63,9 @@ function serve(lang, login, usage, posts) {
 const W = {
   en: { required: "Sign-in required", again: "Sign in again", remove: "Remove", inUse: "In use" },
   zh: { required: "需要重新登录", again: "重新登录", remove: "移除", inUse: "使用中" },
+  "zh-TW": { required: "需要重新登入", again: "重新登入", remove: "移除", inUse: "使用中" },
+  ja: { required: "サインインが必要です", again: "再度サインイン", remove: "削除", inUse: "使用中" },
+  de: { required: "Anmeldung erforderlich", again: "Erneut anmelden", remove: "Entfernen", inUse: "In Verwendung" },
 };
 
 const cases = [
@@ -73,16 +79,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   test(engine + ": a plugin's signed-out account keeps Sign in again and Remove", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
-    for (const lang of ["en", "zh"]) {
+    for (const lang of Object.keys(W)) {
       const w = W[lang];
       for (const width of [420, 1100]) {
-        const open = async (login, usage, posts) => {
+        // a signed-in account's Remove waits under its ⋯ (accountTools)
+        const more = async (row) => { await row.hover(); if (await row.locator(".acc-more[aria-expanded=false]").count()) await row.locator(".acc-more").click(); };
+        const open = async (login, usage, posts, others) => {
           const page = await (await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" })).newPage();
           page.setDefaultTimeout(5000);
           page.setDefaultNavigationTimeout(60000);
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
-          await page.route("**/*", serve(lang, login, usage, posts));
+          await page.route("**/*", serve(lang, login, usage, posts, others));
           await page.goto("http://magpie.test/?view=providers");
           await page.locator(".row.provider", { hasText: "Grok" }).click();
           const row = page.locator(".accts .acc", { hasText: USER });
@@ -154,12 +162,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           });
         }
 
-        await t.test(`${lang} ${width}: signed in, in use first, has no Remove as before`, async () => {
+        await t.test(`${lang} ${width}: the only account, signed in and in use, has Remove`, async () => {
           const posts = [];
           const { page, errors, row } = await open({}, { [USER]: { windows: [{ name: "7 days", used: 16 }] } }, posts);
           await row.locator(".using", { hasText: w.inUse }).waitFor();
-          assert.equal(await row.getByRole("button", { name: w.remove, exact: true }).count(), 0);
+          await more(row);
+          const rm = row.getByRole("button", { name: w.remove, exact: true });
+          assert.equal(await rm.count(), 1, "the only account has no Remove under its ⋯");
           assert.equal(await row.getByRole("button", { name: w.again, exact: true }).count(), 0);
+          await rm.click();
+          assert.deepEqual(posts, [], "Remove waits for confirmation");
+          await page.locator("dialog.action-confirm[open] button").last().click();
+          for (let i = 0; i < 50 && !posts.length; i++) await page.waitForTimeout(50);
+          assert.deepEqual(posts, [{ path: "/api/login/forget", body: { agent: "grok", user: USER } }]);
+          assert.deepEqual(errors, []);
+          await page.context().close();
+        });
+
+        await t.test(`${lang} ${width}: in use first beside another, has no Remove`, async () => {
+          const posts = [];
+          const { page, errors, row } = await open({}, {}, posts, [{ user: OTHER, plan: "SuperGrok", on: true }]);
+          const other = page.locator(".accts .acc", { hasText: OTHER });
+          await other.waitFor();
+          await more(row);
+          await more(other);
+          assert.equal(await row.getByRole("button", { name: w.remove, exact: true }).count(), 0);
+          assert.equal(await other.getByRole("button", { name: w.remove, exact: true }).count(), 1, "the other has Remove");
           assert.deepEqual(errors, []);
           await page.context().close();
         });
