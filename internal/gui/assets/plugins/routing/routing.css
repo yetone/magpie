@@ -1651,7 +1651,27 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-sub b { display: inline-block; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
 
 /* the sidebar: over Settings, a card of its own */
-.side-foot > .sv-side { order: 3; }
+.side-foot > .sv-sidebox { order: 3; }
+/* a small card and its ×, which turns Routing savings off (Settings ›
+   General turns it on again); with it off, nothing of it is drawn */
+.sv-box { position: relative; }
+.sv-box[hidden], :root[data-savings="off"] :is(.sv-box, .sv-hero) { display: none; }
+.sv-box > .sv-side { width: 100%; }
+/* .icon's 44px on a phone's page (app.css) would cover the card: drawn
+   small, as it only shows to a mouse. Over the card's own layers */
+.sv-box > .icon.sv-x { position: absolute; z-index: 2; top: 5px; right: 5px; width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; border-radius: 6px; color: var(--faint); opacity: 0; pointer-events: none; transition: opacity .15s ease, color .15s ease, background-color .15s ease; }
+.sv-sidebox > .icon.sv-x { top: 6px; }
+.sv-stripbox > .icon.sv-x { top: 7px; right: 16px; }
+.sv-box > .icon.sv-x:focus-visible { opacity: 1; pointer-events: auto; }
+.sv-stripbox > .sv-strip > svg { transition: opacity .15s ease; }
+.sv-stripbox:has(> .sv-x:focus-visible) > .sv-strip > svg { opacity: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .sv-box:hover > .icon.sv-x { opacity: 1; pointer-events: auto; }
+  .sv-box > .icon.sv-x:hover { color: var(--fg); background: var(--line); }
+  .sv-stripbox:hover > .sv-strip > svg { opacity: 0; }
+  /* the sidebar card's chevron left of the corner the × takes */
+  .sv-sidebox .sv-side .sv-fold { margin-right: 16px; }
+}
 .sv-side { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 1px; margin: 0 0 8px; padding: 6px 11px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .04); text-align: left; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
 /* what opens Routing groups: a button under it all, the card's size; what
    is drawn over it lets a press through, but the chevron */

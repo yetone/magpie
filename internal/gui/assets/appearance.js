@@ -43,6 +43,7 @@ window.drawLook = function (s, keep) {
   $("#reduceMotionSegs").replaceChildren(segsOO(s.reduceMotion, (v) => savePrefs({ ...keep, reduceMotion: v })));
   $("#birdSegs").title = t("magpie's bird hops on what is still loading; Off keeps it away, and magpie stops looking for it");
   $("#birdSegs").replaceChildren(segsOO(!s.noBird, (v) => savePrefs({ ...keep, noBird: !v })));
+  $("#savingsSegs")?.replaceChildren(segsOO(!s.noSavings, (v) => savePrefs({ ...keep, noSavings: !v }).then(() => window.routingSavedShown?.())));
   drawAccent(s, keep);
   drawWallpaper(s);
 };

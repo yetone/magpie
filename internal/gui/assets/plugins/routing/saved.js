@@ -80,6 +80,13 @@
       .finally(() => { delete flights[p]; }));
   }
   const seen = () => !document.hidden;
+  // off: Settings' Routing savings is off, or a small card's × turned it
+  // off (chen on Discord, 12-04): none of the three is drawn, nor read for
+  // (settings.NoSavings: put on the page's root here from boot.js, before
+  // anything is drawn or read, and by sync below; not in theme.js, which
+  // is core script at its size budget)
+  if (window.bootPrefs?.noSavings) document.documentElement.dataset.savings = "off";
+  const off = () => document.documentElement.dataset.savings === "off";
   function draw() {
     drawSide();
     drawPanel();
@@ -110,25 +117,58 @@
     return s;
   }
 
+  // ---------- a small card's × ----------
+  // a faint × at the card's top right, there while the pointer is over it
+  // (routing.css): it turns Routing savings off, and the status line says
+  // where it comes back
+  function closer(box) {
+    const x = el("button", "icon sv-x");
+    x.type = "button";
+    x.title = t("Hide");
+    x.setAttribute("aria-label", t("Hide"));
+    x.append(svg(CROSS, 12));
+    x.onclick = async (e) => {
+      e.stopPropagation();
+      box.hidden = true;
+      window.fit?.();
+      try {
+        prefs = await writingPrefs(api("settings/savings", { on: false }));
+        state.settings = prefs;
+      } catch (err) {
+        box.hidden = false;
+        window.fit?.();
+        statusTErr(err);
+        return;
+      }
+      sync();
+      // the window's Settings, open beside the sidebar, shows the switch off
+      if (mode === "window" && typeof renderSettings === "function") renderSettings();
+      status(t("Routing savings hidden; Settings › General brings it back"), "ok", 6000);
+    };
+    return x;
+  }
+
   // ---------- the window's sidebar ----------
   // at the top of its foot, over Settings: seen beside every page. The
   // card opens Routing groups (a button under it all, the card's size);
   // the chevron in its top row folds it to that row, the sum and the
-  // percent beside the label, kept across starts (magpie.savedSideFolded)
-  let side = null, sideFolded = false, sideFold = null;
+  // percent beside the label, kept across starts (magpie.savedSideFolded).
+  // The card and its × sit side by side in a box
+  let side = null, sideBox = null, sideFolded = false, sideFold = null;
   try { sideFolded = localStorage.getItem("magpie.savedSideFolded") === "1"; } catch {}
   function drawSide() {
     if (mode !== "window") return;
     const foot = $("#side .side-foot");
     if (!foot) return;
     const s = got[period];
-    if (!worth(s)) {
-      if (side) side.hidden = true;
+    if (!worth(s) || off()) {
+      if (sideBox) sideBox.hidden = true;
       return;
     }
     if (!side) {
+      sideBox = el("div", "sv-box sv-sidebox");
+      sideBox.dataset.feature = "routing groups";
       side = el("div", "sv-side");
-      side.dataset.feature = "routing groups";
       const go = el("button", "sv-go");
       go.type = "button";
       go.onclick = async (e) => {
@@ -141,9 +181,10 @@
         try { sideFolded ? localStorage.setItem("magpie.savedSideFolded", "1") : localStorage.removeItem("magpie.savedSideFolded"); } catch {}
         glide(side, sideFolded, drawSide);
       });
-      foot.append(side);
+      sideBox.append(side, closer(sideBox));
+      foot.append(sideBox);
     }
-    side.hidden = false;
+    sideBox.hidden = false;
     side.classList.toggle("folded", sideFolded);
     side.title = why(s);
     const sum = roll(el("span", "sv-v"), "side", savedOf(s));
@@ -164,29 +205,31 @@
 
   // ---------- the tray panel ----------
   // a line over every tab, opening the window's Routing groups
-  let strip = null;
+  let strip = null, stripBox = null;
   function drawPanel() {
     if (mode !== "panel") return;
     const v = $("#view-agents");
     if (!v) return;
     const s = got[period];
-    const was = strip && !strip.hidden;
-    if (!worth(s)) {
-      if (strip) strip.hidden = true;
+    const was = stripBox && !stripBox.hidden;
+    if (!worth(s) || off()) {
+      if (stripBox) stripBox.hidden = true;
       if (was) window.fit?.();
       return;
     }
     if (!strip) {
+      stripBox = el("div", "sv-box sv-stripbox");
+      stripBox.dataset.feature = "routing groups";
       strip = el("button", "sv-strip");
       strip.type = "button";
-      strip.dataset.feature = "routing groups";
       strip.onclick = (e) => {
         e.currentTarget.blur();
         api("window/main?" + new URLSearchParams({ view: "groups" }), {});
       };
-      v.prepend(strip);
+      stripBox.append(strip, closer(stripBox));
+      v.prepend(stripBox);
     }
-    strip.hidden = false;
+    stripBox.hidden = false;
     // the period in its tooltip: a tray panel is too narrow to say it whole
     strip.title = periodWord(period) + "\n" + why(s);
     strip.replaceChildren(el("span", "sv-k", t("Saved by routing")), el("span", "grow"), roll(el("span", "sv-v"), "panel", savedOf(s)), el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) })), svg(CHEV_R, 12));
@@ -208,7 +251,7 @@
     hero.hidden = true;
     // the page shown again draws it, and asks if a minute has gone by
     const v = $("#view-groups");
-    if (v) new MutationObserver(() => { if (groupsShown()) { drawHero(); tick(); } }).observe(v, { attributes: true, attributeFilter: ["hidden"] });
+    if (v) new MutationObserver(() => { if (groupsShown()) { sync(); drawHero(); tick(); } }).observe(v, { attributes: true, attributeFilter: ["hidden"] });
     return hero;
   }
   window.routingSavedHero = heroBox;
@@ -411,7 +454,7 @@
     const s = got[period];
     // nothing said until a period read saved something; then a period
     // being read, or one that saved nothing, keeps the place and says so
-    hero.hidden = !PERIODS.some(([id]) => worth(got[id]));
+    hero.hidden = off() || !PERIODS.some(([id]) => worth(got[id]));
     if (hero.hidden) return;
     hero.classList.toggle("folded", folded);
     const top = el("div", "sv-top");
@@ -492,9 +535,28 @@
   // ---------- when to read ----------
   const groupsShown = () => mode === "window" && !$("#view-groups")?.hidden;
   function tick(force) {
-    if (!seen() || (typeof featuresOff !== "undefined" && (featuresOff.has("routing") || featuresOff.has("groups")))) return;
+    sync();
+    if (!seen() || off() || (typeof featuresOff !== "undefined" && (featuresOff.has("routing") || featuresOff.has("groups")))) return;
     read(period, force).catch(() => {});
   }
+  // sync: Routing savings as the settings this view last read say
+  // (settings.NoSavings, turned off by a small card's × or Settings ›
+  // General, here or in another window or browser): the page's root
+  // marked, the widgets drawn again or hidden, and read for at once when
+  // they come back. Settings › General calls it as its save lands, and a
+  // tick, a focus and the groups page shown again look; app.js has no
+  // part in it (its size budget)
+  function sync() {
+    // none until a state is read (applyPrefs.painted): till then the
+    // root is as boot.js said
+    const s = typeof applyPrefs === "function" && applyPrefs.painted ? state.settings : null;
+    if (!s || !!s.noSavings === off()) return;
+    if (s.noSavings) document.documentElement.dataset.savings = "off";
+    else delete document.documentElement.dataset.savings;
+    draw();
+    if (!off()) tick(true);
+  }
+  window.routingSavedShown = sync;
   if (mode === "window" || mode === "panel") {
     // a moment after the window opens, as the gateway's line at the foot is
     setTimeout(() => tick(), 800);

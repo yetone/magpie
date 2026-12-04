@@ -470,6 +470,56 @@ func TestSettingsNoBird(t *testing.T) {
 	}
 }
 
+// Routing savings off (chen, 12-04): saved through Settings or a small
+// card's × (/api/settings/savings), told to the routing plugin's saved.js
+// in boot.js so nothing of it is drawn or read, and kept by a save that
+// doesn't say it.
+func TestSettingsNoSavings(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	handler := Handler(nil, nil)
+
+	getBoot := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /boot.js: %d %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	if boot := getBoot(); strings.Contains(boot, `"noSavings"`) {
+		t.Fatalf("shown by default, got boot.js: %s", boot)
+	}
+	for _, tc := range []struct {
+		path, body string
+		want       bool
+	}{
+		{"/api/settings/savings", `{"on":false}`, true},
+		{"/api/settings", `{"theme":"light"}`, true},
+		{"/api/settings/savings", `{"on":true}`, false},
+		{"/api/settings", `{"theme":"dark","noSavings":true}`, true},
+		{"/api/settings", `{"theme":"dark","noSavings":false}`, false},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", tc.path, strings.NewReader(tc.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", tc.path, tc.body, rec.Code, rec.Body)
+		}
+		if got := settings.Load().NoSavings; got != tc.want {
+			t.Fatalf("%s %s: NoSavings = %v, want %v", tc.path, tc.body, got, tc.want)
+		}
+		if strings.Contains(rec.Body.String(), `"noSavings":true`) != tc.want {
+			t.Fatalf("%s %s: answered %s, want noSavings=%v", tc.path, tc.body, rec.Body, tc.want)
+		}
+		if boot := getBoot(); strings.Contains(boot, `"noSavings":true`) != tc.want {
+			t.Fatalf("%s %s: boot.js = %s, want noSavings=%v", tc.path, tc.body, boot, tc.want)
+		}
+	}
+}
+
 // "Models that search by themselves" (Settings › Models › Web search) is
 // set on its own: the endpoint sets it, and a save of the whole page, which
 // doesn't name it, keeps it.

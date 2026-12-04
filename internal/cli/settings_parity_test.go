@@ -360,6 +360,7 @@ var notYet = map[string]string{
 	"POST /api/settings/redact-rule":             S2, // api.go
 	"POST /api/settings/redact-rules":            S2, // api.go
 	"POST /api/settings/reveal":                  W,  // api.go
+	"POST /api/settings/savings":                 S2, // api.go: what the routing groups saved, also turned off from a small card's ×
 	"POST /api/settings/search-all":              S2, // api.go
 	"POST /api/settings/search-keys":             S2, // api.go
 	"POST /api/settings/search-quota":            S2, // api.go

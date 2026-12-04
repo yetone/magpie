@@ -1450,6 +1450,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if s.NoBird {
 			boot["noBird"] = true
 		}
+		if s.NoSavings {
+			boot["noSavings"] = true
+		}
 		// and what this magpie is called (Settings' Name, else MAGPIE_NAME),
 		// which a browser tab's title names from the first paint (starballl
 		// on X: several deployed, one title)
@@ -2344,6 +2347,26 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			return
 		}
 		s.PanelArtHidden = in.Hidden
+		if err := settings.Save(s); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
+	// what the routing groups saved, shown or not (NoSavings): a small
+	// card's × turns it off, Settings › General's Routing savings either way
+	mux.HandleFunc("POST /api/settings/savings", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ On bool }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		s, err := settings.LoadChecked()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		s.NoSavings = !in.On
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)
 			return

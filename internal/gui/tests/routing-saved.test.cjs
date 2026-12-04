@@ -300,7 +300,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
   test(`${engine}: the tray panel says it over every tab and opens the window's groups`, async (t) => {
     const { page, errors, seen } = await open(t, engine, { width: 380, web: true, at: "/?mode=panel", name: "-panel" });
-    const strip = page.locator("#view-agents > .sv-strip");
+    const strip = page.locator("#view-agents > .sv-stripbox > .sv-strip");
     await strip.waitFor({ timeout: boot });
     assert.equal(await strip.evaluate((e) => e === e.parentElement.firstElementChild), true, "at the top");
     const text = await strip.textContent();

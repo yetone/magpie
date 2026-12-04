@@ -83,6 +83,12 @@ type Settings struct {
 	// Plugins page's README, for a small server where its watch for them
 	// is work enough to matter (Yayoi_no_yume on X). Off means shown.
 	NoBird bool `json:"noBird,omitempty"`
+	// NoSavings keeps what the routing groups saved off the window's
+	// sidebar, the tray panel and the Routing groups page (chen on
+	// Discord, 12-04, who runs the web GUI and found the cards in the
+	// way); the sidebar card's × sets it too. Off means shown, as magpie
+	// opens (52346d8107).
+	NoSavings bool `json:"noSavings,omitempty"`
 	// Contrast is Increase contrast, as the system's: darker text, edges
 	// that read at 3:1 and plainer selection, for low vision
 	// (usrname1833 on Discord). "" follows the system's
