@@ -66,6 +66,10 @@ func TestModelsListSuffixModes(t *testing.T) {
 		// Model IDs as names (#8645): display_name too, so a client that
 		// shows it shows the id the agents' lists give
 		{provider.SuffixID, "Sol 5|Sol 5", "b/luna|b/luna"},
+		// the provider before the names (Sinian__ on X): display_name
+		// too, so a client's picker sorting by it keeps each provider's
+		// together; the ids stay
+		{provider.SuffixFirst, "Vendor A · Sol 5|Vendor A · Sol 5", "Vendor B · Luna|Vendor B · Luna"},
 	} {
 		if err := provider.SetSuffixMode(c.mode); err != nil {
 			t.Fatal(err)

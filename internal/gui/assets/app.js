@@ -11838,7 +11838,7 @@ function renderModels(p) {
       // named by the provider serving it there (lcc580 on X); under id
       // (#8645), by the id an agent asks for it by
       const up = own.upstreamProviders && first.by && !(name && mode === "own") && mode !== "id";
-      let label = up ? (name || first.plain || base) + " · " + (p.name || p.id) + " › " + first.by : mode === "id" && !name ? p.id + "/" + first.id : suffixed(base, p.name || p.id, !!name, mode);
+      let label = up ? suffixed(name || first.plain || base, (p.name || p.id) + " › " + first.by, false, mode === "first" ? mode : "on") : mode === "id" && !name ? p.id + "/" + first.id : suffixed(base, p.name || p.id, !!name, mode);
       // a remote magpie's model: its name there (ARNO)
       if (!up && !name && first.plain && label === base) label = first.plain;
       sfxSaid.textContent = t("Agents’ lists show “{label}”", { label });
@@ -20185,8 +20185,9 @@ function renderSettings() {
   $("#lightweightRow").hidden = web;
   $("#lightweightSegs").replaceChildren(segs([["off", t("Off")], ["on", t("On")]], s.lightweight === true ? "on" : "off",
     (v) => savePrefs({ ...keep, lightweight: v === "on" })));
-  // General's Advanced: Linux's GPU rendering and Model IDs as names,
-  // drawn by generalmore.js
+  // General's Advanced: Linux's GPU rendering, Model IDs as names and
+  // Provider before model names, and the line under Provider in model
+  // names, drawn by generalmore.js
   modDraw("drawGeneralMore", () => import("./generalmore.js"), () => drawGeneralMore(s, keep));
   // the display kept on too (#975)
   // its line says what it does, index.html's data-on or data-display;
@@ -20675,7 +20676,7 @@ const IN_USE = "|*";
 // when the menu opens; any number are ticked in it.
 // suffixSegs: a model named with its provider's after it, but the user's
 // own (#92), or none (#335); from the state's settings (#1433)
-function suffixMode(s = state.settings || {}) { return s.idNames ? "id" : s.plainNames ? "off" : s.plainOwnNames ? "own" : "on"; }
+function suffixMode(s = state.settings || {}) { return s.idNames ? "id" : s.providerFirst ? "first" : s.plainNames ? "off" : s.plainOwnNames ? "own" : "on"; }
 function suffixSegs(drawn) {
   const mode = suffixMode();
   const seg = segs([["off", t("Off")], ["own", t("Not on names I set")], ["on", t("On")]], mode, (v) =>
@@ -20710,14 +20711,8 @@ function redrawNoNames() {
     e.textContent = noNamesSaid();
     e.hidden = !e.textContent;
   }
-  if ($("#plainNamesSegs")) sayNoNamesInSettings();
-}
-// the Settings row's name says enough on its own (1ooogle on X): a line
-// under it only for an agent it changes nothing in
-function sayNoNamesInSettings() {
-  const who = $("#plainNamesSegs").parentElement.querySelector(".who"), said = noNamesSaid();
-  who.querySelector(".no-names")?.remove();
-  if (said) who.append(el("div", "sub no-names", said));
+  // Settings' own line, by generalmore.js once it is drawn
+  window.sayNoNamesInSettings?.();
 }
 // redrawSuffix draws each suffix choice in the page again when the
 // settings that came in say another mode than it was drawn with: a page
@@ -20736,11 +20731,12 @@ function redrawSuffix() {
 }
 // suffixed: what an agent's list calls a model named name, by its
 // provider's or group's name by, under mode; own when the user gave it
-// (Labels in internal/provider); under id, own alone (the rest are ids)
+// (Labels in internal/provider); under id, own alone (the rest are ids);
+// under first, the provider's before the name
 function suffixed(name, by, own, mode = suffixMode()) {
-  if (mode === "off" || mode !== "on" && own) return name;
+  if (mode === "off" || mode !== "on" && mode !== "first" && own) return name;
   if (own && name.toLowerCase().includes(by.toLowerCase())) return name;
-  return name + " · " + by;
+  return mode === "first" ? by + " · " + name : name + " · " + by;
 }
 
 // the menu bar's menu waiting on the allowances: the pill drawn last opens
@@ -20765,7 +20761,6 @@ function renderTrayUsage(s, keep) {
     (v) => savePrefs({ ...keep, chineseUnits: v })));
   renderAlerts(s, keep);
   $("#plainNamesSegs").replaceChildren(suffixSegs());
-  sayNoNamesInSettings();
   renderAgentPrefs();
   renderAgentPrefLinks();
   renderProvPrefLinks();

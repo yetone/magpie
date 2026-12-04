@@ -2348,9 +2348,13 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 			discovers, who := !magpie && claudeCodeDiscovers(r), access.Caller(r.Context())
 			// with Model IDs as names for the caller (its own mode, or
 			// every agent's), display_name is the id its label is, as
-			// magpie's own window names the model (#8645, imty42). Not
-			// for another magpie: its user's switch names the models there
-			idNames := !magpie && provider.SuffixModeFor(agent) == provider.SuffixID
+			// magpie's own window names the model (#8645, imty42); with
+			// the provider before the names, that label, so a client's
+			// picker sorting by name keeps each provider's together
+			// (Sinian__ on X). Not for another magpie: its user's switch
+			// names the models there
+			mode := provider.SuffixModeFor(agent)
+			labelled := !magpie && (mode == provider.SuffixID || mode == provider.SuffixFirst)
 			// Cursor's runtime picks each model's API and limits from
 			// these fields (cursorLocalModel), Grok Build's agent host
 			// on its own key too (#8838)
@@ -2416,7 +2420,7 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 				// providers' DeepSeek read the same there (T_t__biu on X);
 				// and for Claude Code's discovery, whose /model names a row
 				// by display_name alone
-				if agent == "cindy" || agent == "dim" || discovers || idNames {
+				if agent == "cindy" || agent == "dim" || discovers || labelled {
 					m["display_name"] = labels[i]
 				}
 				if agent == "cursor-local" || cursorRuntime {

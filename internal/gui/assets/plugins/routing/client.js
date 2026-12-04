@@ -9900,7 +9900,8 @@ function routingPage(part) {
     const sayLabel = () => {
       // Model IDs as names (#8645): its id, as a model's
       const mode = suffixMode();
-      sfxSaid.textContent = t("Agents’ lists show “{label}”", { label: mode === "id" ? refOf() : (d.name.trim() || t("New group")) + (mode === "on" ? " · routing group" : "") }) +
+      const gname = d.name.trim() || t("New group");
+      sfxSaid.textContent = t("Agents’ lists show “{label}”", { label: mode === "id" ? refOf() : mode === "first" ? "Routing group · " + gname : gname + (mode === "on" ? " · routing group" : "") }) +
         " · " + t("“· routing group” is set for every group, under the list");
     };
     name.oninput = () => { d.name = name.value; showId(); sayLabel(); };

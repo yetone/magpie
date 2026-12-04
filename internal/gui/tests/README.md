@@ -943,7 +943,8 @@ the row at 900px and 560px. English and Chinese, Chromium and WebKit.
 its Details (KillTry27355 on X): it reads "As in Settings · Off" while every
 agent's is Off, On posts `settings/agent-suffix` with `{agent, mode: "on"}`
 and then reads On, Model IDs as names posts `mode: "id"` and reads so
-(#8645), the first item posts `mode: ""` back, an agent whose list
+(#8645), Provider before model names posts `mode: "first"` and reads so
+(Sinian__ on X), the first item posts `mode: ""` back, an agent whose list
 takes no names of magpie's (noNames) has no such row, and the page doesn't
 scroll sideways at 1180px and 390px. Every language, Chromium and WebKit.
 
@@ -954,6 +955,15 @@ model names" lit, Off posts the mode that row had (`own`), a pick in that row
 turns it off, the fold stays open through the redraw and opens by itself when
 it is saved on, no click scrolls the page, and the row fits at 900px and
 560px. Every language, Chromium and WebKit.
+
+`provider-first.test.cjs` checks Settings › General › Advanced › "Provider
+before model names" (供应商写在模型名前, Sinian__ on X) the same way: On
+posts `mode: "first"` and lights no way of "Provider in model names" and
+not Model IDs as names, Off posts the mode that row had, it and Model IDs
+as names turn each other off, a pick in "Provider in model names" turns it
+off, the fold opens by itself when it is saved on, no click scrolls the
+page, and the row fits at 900px and 560px. Every language, Chromium and
+WebKit.
 
 `model-same-name-tell.test.cjs` checks that models named alike say what
 tells them apart (sunset on Discord) in a model picker and on the Routing

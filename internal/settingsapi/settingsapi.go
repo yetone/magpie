@@ -425,7 +425,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// and the providers its Overview shows inside another's card, set there
 	in.UsageBound = cur.UsageBound
 	// how agents' lists name models, set on its own for the agents to be told
-	in.PlainNames, in.PlainOwnNames, in.IDNames = cur.PlainNames, cur.PlainOwnNames, cur.IDNames
+	in.PlainNames, in.PlainOwnNames, in.IDNames, in.ProviderFirst = cur.PlainNames, cur.PlainOwnNames, cur.IDNames, cur.ProviderFirst
 	in.AgentSuffix = cur.AgentSuffix   // and each agent's own (agent-suffix)
 	in.BareModelIDs = cur.BareModelIDs // set on its own (bare-ids)
 	in.BareModelIDsOnly = cur.BareModelIDsOnly

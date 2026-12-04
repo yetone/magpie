@@ -1032,8 +1032,14 @@ type Settings struct {
 	// over PlainNames and PlainOwnNames, which it keeps for when it is
 	// turned off (#8645; provider.SuffixID). A name the user gave stays.
 	IDNames bool `json:"idNames,omitempty"`
+	// ProviderFirst has those lists name each model with its provider's
+	// before its name, "DeepSeek · DeepSeek V4", so an agent's picker that
+	// sorts by name keeps each provider's together (Sinian__ on X;
+	// provider.SuffixFirst). Like IDNames it is set over PlainNames and
+	// PlainOwnNames, which it keeps, and the two are never on together.
+	ProviderFirst bool `json:"providerFirst,omitempty"`
 	// AgentSuffix is an agent's own Provider in model names, by the id
-	// its lists are kept by (lower-cased): "on", "own", "off" or "id", over
+	// its lists are kept by (lower-cased): "on", "own", "off", "id" or "first", over
 	// PlainNames and PlainOwnNames for that agent alone (KillTry27355 on
 	// X). An agent it doesn't name follows those two (provider.LabelsFor).
 	AgentSuffix map[string]string `json:"agentSuffix,omitempty"`

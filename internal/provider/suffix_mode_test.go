@@ -204,3 +204,99 @@ func TestSuffixModeID(t *testing.T) {
 		t.Fatalf("codex %q", got)
 	}
 }
+
+// Provider before model names (Sinian__ on X): an agent's picker that
+// sorts by name, as VS Code's and OpenCode's app do, keeps each
+// provider's models together, and one that cuts a long name at its end
+// keeps the provider. The ids the agents ask for are the same. It is set
+// over the mode before and keeps it, it and Model IDs as names turn each
+// other off, and one agent can have it alone.
+func TestSuffixModeFirst(t *testing.T) {
+	prefsHome(t)
+	touched := 0
+	catalog.Changed = func() { touched++ }
+	t.Cleanup(func() { catalog.Changed = nil })
+	if err := SetModelName("a/sol", "My Sol"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetSuffixMode(SuffixOwn); err != nil {
+		t.Fatal(err)
+	}
+	touched = 0
+	codex := func() []string {
+		var out []string
+		for _, m := range CodexListed() {
+			out = append(out, m.ID+"="+m.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	if err := SetSuffixMode(SuffixFirst); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); SuffixMode() != SuffixFirst || !s.ProviderFirst || !s.PlainOwnNames || s.IDNames || touched != 1 {
+		t.Fatalf("first: %q %+v, told %d", SuffixMode(), s, touched)
+	}
+	if got := codex(); !slices.Equal(got, []string{"a/sol=A · My Sol", "auto/sol=Routing group · Sol", "b/sol=B · Sol"}) {
+		t.Fatalf("first: %q", got)
+	}
+	if err := SetSuffixMode(SuffixFirst); err != nil || touched != 1 {
+		t.Fatal(err, touched)
+	}
+
+	// IDs over it turn it off, and it turns IDs off
+	if err := SetSuffixMode(SuffixID); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); SuffixMode() != SuffixID || s.ProviderFirst || !s.IDNames {
+		t.Fatalf("id: %q %+v", SuffixMode(), s)
+	}
+	if err := SetSuffixMode(SuffixFirst); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); SuffixMode() != SuffixFirst || !s.ProviderFirst || s.IDNames {
+		t.Fatalf("first again: %q %+v", SuffixMode(), s)
+	}
+
+	// Own again, as it was before
+	if err := SetSuffixMode(SuffixOwn); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings.Load(); SuffixMode() != SuffixOwn || s.ProviderFirst {
+		t.Fatalf("own again: %q %+v", SuffixMode(), s)
+	}
+	if got := codex(); !slices.Equal(got, []string{"a/sol=My Sol", "auto/sol=Sol · routing group", "b/sol=Sol · B"}) {
+		t.Fatalf("own again: %q", got)
+	}
+
+	// one agent alone; sorted by name, as a picker sorts them, each
+	// provider's stay together, which they don't with the provider after
+	if err := SetAgentSuffix("pi", SuffixFirst); err != nil {
+		t.Fatal(err)
+	}
+	relay, other := &Provider{ID: "relay", Name: "Relay"}, &Provider{ID: "other", Name: "Other"}
+	es := []Entry{
+		{ID: "relay/zeta", Name: "Zeta", Provider: relay},
+		{ID: "other/mid", Name: "Mid", Provider: other},
+		{ID: "relay/alpha", Name: "Alpha", Provider: relay},
+		{ID: "group/work", Name: "Work", Group: "work", Named: true, Provider: &Provider{ID: "group", Name: "Work"}},
+	}
+	got := LabelsFor("pi", es)
+	if !slices.Equal(got, []string{"Relay · Zeta", "Other · Mid", "Relay · Alpha", "Routing group · Work"}) {
+		t.Fatalf("pi %q", got)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"Other · Mid", "Relay · Alpha", "Relay · Zeta", "Routing group · Work"}) {
+		t.Fatalf("pi sorted %q", got)
+	}
+	if got := LabelsFor("codex", es[:3]); !slices.Equal(got, []string{"Zeta · Relay", "Mid · Other", "Alpha · Relay"}) {
+		t.Fatalf("codex %q", got)
+	}
+	// a name the user gave that says its provider already is said alone,
+	// as with the provider after it
+	named := Entry{ID: "relay/x", Name: "Relay's X", Default: "X", Provider: relay}
+	if got := LabelsFor("pi", []Entry{named}); !slices.Equal(got, []string{"Relay's X"}) {
+		t.Fatalf("named %q", got)
+	}
+}

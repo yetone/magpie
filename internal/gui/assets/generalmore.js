@@ -1,7 +1,16 @@
 // Settings › General › Advanced, drawn by app.js's renderSettings through
 // modDraw, so it weighs nothing on the core.
 
+// the Settings row's name says enough on its own (1ooogle on X): a line
+// under Provider in model names only for an agent it changes nothing in
+window.sayNoNamesInSettings = function sayNoNamesInSettings() {
+  const who = $("#plainNamesSegs").parentElement.querySelector(".who"), said = noNamesSaid();
+  who.querySelector(".no-names")?.remove();
+  if (said) who.append(el("div", "sub no-names", said));
+};
+
 window.drawGeneralMore = function drawGeneralMore(s, keep) {
+  sayNoNamesInSettings();
   // Linux's app alone: whether WebKitGTK draws on the GPU, read at the
   // next start (webkit_linux.go; ZDegress on X). Unchosen it follows
   // magpie's pick, and a choice equal to it is saved as none, so a
@@ -22,9 +31,19 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
   const ids = suffixMode(s) === "id";
   $("#idNamesRow").hidden = gatewayMode;
   $("#idNamesSegs").replaceChildren(segsOO(ids, (on) =>
-    writingPrefs(api("settings/plain-names", { mode: on ? "id" : suffixMode({ ...s, idNames: false }) }))
+    writingPrefs(api("settings/plain-names", { mode: on ? "id" : suffixMode({ ...s, idNames: false, providerFirst: false }) }))
+      .then((ns) => { prefs = state.settings = ns; renderSettings(); redrawSuffix(); })
+      .catch(settingsErr)));
+  // Provider before model names (Sinian__ on X): "DeepSeek · DeepSeek V4",
+  // so an agent's picker sorting by name keeps each provider's together
+  // (provider.SuffixFirst); set over Provider in model names as IDs are,
+  // and the two turn each other off
+  const first = suffixMode(s) === "first";
+  $("#firstNamesRow").hidden = gatewayMode;
+  $("#firstNamesSegs").replaceChildren(segsOO(first, (on) =>
+    writingPrefs(api("settings/plain-names", { mode: on ? "first" : suffixMode({ ...s, idNames: false, providerFirst: false }) }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); redrawSuffix(); })
       .catch(settingsErr)));
   $("#generalMore").hidden = !gpu && gatewayMode;
-  if (ids && !gatewayMode) $("#generalMore").open = true;
+  if ((ids || first) && !gatewayMode) $("#generalMore").open = true;
 };
