@@ -167,3 +167,64 @@ func TestRTKWSLAsleep(t *testing.T) {
 		t.Fatalf("%d commands ran in the stopped distro, each starting it", n)
 	}
 }
+
+// On a busy Windows wsl.exe takes longer to list the running distros than
+// a read waits for it (#8890). An install that outlasts wsl.exe's last
+// answer (wslRunningAge) then looked again with that short wait, and
+// said rtk still wasn't found in a running distro it had just been
+// installed in. What the user clicks waits for wsl.exe's answer; a
+// stopped distro is still refused, and nothing is run in it. No sh is
+// run, so this runs on Windows too.
+func TestRTKWSLClickWaitsForWSL(t *testing.T) {
+	wslSandbox(t)
+	const distro = "Ubuntu-24.04"
+	var mu sync.Mutex
+	installed := false
+	old := rtkWSLRun
+	rtkWSLRun = func(_ time.Duration, args ...string) ([]byte, error) {
+		if len(args) == 6 && args[0] == "-d" && args[1] == distro {
+			mu.Lock()
+			defer mu.Unlock()
+			switch args[5] {
+			case rtkWSLProbe:
+				if installed {
+					return []byte("bin:/home/me/.local/bin/rtk\non:1\nversion:rtk 9.9.9\n"), nil
+				}
+				return nil, nil
+			case rtkWSLScript + " 2>&1":
+				installed = true
+				// the install took longer than wsl.exe's answer is kept
+				agent.StartFakeWSL(distro)
+				return []byte("installed\n"), nil
+			}
+		}
+		return nil, errors.New("unexpected wsl.exe " + strings.Join(args, " "))
+	}
+	forget := func() {
+		rtkDistros_.Lock()
+		rtkDistros_.at, rtkDistros_.got = nil, nil
+		rtkDistros_.Unlock()
+	}
+	forget()
+	t.Cleanup(func() { rtkWSLRun = old; forget() })
+	t.Cleanup(agent.FakeWSLBusy(300 * time.Millisecond))
+	// an ask a short read gave up on ends with the test
+	t.Cleanup(func() { agent.WSLRunsAsked(distro) })
+
+	v, err := InstallRTKIn(distro)
+	if err != nil {
+		t.Fatal("install in a running distro: ", err)
+	}
+	if len(v.WSL) != 1 || v.WSL[0].Asleep || v.WSL[0].Path == "" {
+		t.Fatalf("after the install: %+v", v.WSL)
+	}
+
+	agent.StopFakeWSL(distro)
+	runs := agent.FakeWSLRuns(distro)
+	if _, err := InstallRTKIn(distro); err == nil || !strings.Contains(err.Error(), "isn't running") {
+		t.Fatalf("install in a stopped distro: %v", err)
+	}
+	if n := agent.FakeWSLRuns(distro); n != runs {
+		t.Fatalf("%d commands were run in the stopped distro", n-runs)
+	}
+}

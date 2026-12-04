@@ -148,7 +148,11 @@ const rtkDistroAge = 15 * time.Second
 // it answered within rtkDistroAge; fresh asks it again.
 func rtkDistroOf(distro string, fresh bool) RTKDistro {
 	d := RTKDistro{Name: distro}
-	if !agent.WSLRunning(distro) {
+	running := agent.WSLRunning
+	if fresh {
+		running = agent.WSLRunsAsked
+	}
+	if !running(distro) {
 		d.Asleep = true
 		return d
 	}
@@ -274,7 +278,7 @@ func InstallRTKIn(distro string) (*RTKView, error) {
 		rtkMu.Unlock()
 		return nil, fmt.Errorf("no agent RTK has a hook for is in a WSL distro named %q", distro)
 	}
-	if !agent.WSLRunning(distro) {
+	if !agent.WSLRunsAsked(distro) {
 		rtkMu.Unlock()
 		return nil, fmt.Errorf("WSL %s isn't running, and magpie doesn't start it to install RTK: start the distro (open its terminal), then install again", distro)
 	}

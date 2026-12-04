@@ -1029,7 +1029,7 @@ func SetRTK(id string, on bool) (*RTKView, error) {
 		return nil, fmt.Errorf("rtk has no hook for %s", id)
 	case a == nil:
 		return nil, fmt.Errorf("%s isn't installed", id)
-	case a.WSL != "" && !rtkWSLLive(a):
+	case a.WSL != "" && (a.Home == "" || !agent.WSLRunsAsked(a.WSL)):
 		// nothing in it is read or run: that would start it (#3896)
 		return nil, fmt.Errorf("WSL %s isn't running, and magpie doesn't start it to change RTK for %s: start the distro (open its terminal), then switch it again", a.WSL, a.Name)
 	case sp.has(a) == on:

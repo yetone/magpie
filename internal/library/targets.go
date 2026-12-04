@@ -1605,6 +1605,13 @@ func Takes(q, kind string) (string, error) {
 	if a.CLIMissing() {
 		return "", fmt.Errorf("%s's CLI isn't installed here; nothing reads its %s until it is installed again%s", a.Name, what, takenBy(kind, what))
 	}
+	// Selecting a WSL target is a user action: wait for wsl.exe's complete
+	// running list so a busy Windows host does not call a live distro stopped
+	// after the page's short probe timed out. A stopped distro still follows
+	// the queued asleep path below.
+	if a.WSL != "" {
+		agent.WSLRunsAsked(a.WSL)
+	}
 	t := targetOf(a)
 	var has bool
 	if t == nil && isAsleep(a) {
