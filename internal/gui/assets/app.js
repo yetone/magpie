@@ -4420,6 +4420,8 @@ async function load(again) {
     }
     state = next;
     load.done = true;
+    // the sidebar's gateway follows a port moved outside the page (#8856)
+    self.sideGwMoved?.(state.gateway);
     // the library may have drawn itself before the saved language was known
     if (applyPrefs(state.settings, state.fx) || relang) {
       again = false; // the Usage page too is drawn again, in the new language
@@ -23771,7 +23773,8 @@ function layoutNav() {
   navSubs.quiet = true;
   navSubs();
   navSubs.quiet = false;
-  if (!on) slide(nav, "nav"); else { sideGwRead(); renderSideGw(); }
+  // the gateway's line: read from 1.5s after the start (gateway plugin)
+  if (!on) slide(nav, "nav"); else { self.sideGwRead?.(); renderSideGw(); }
   navTopGo(navTopOn(), false);
   sideWidth();
   renderSideToggle();
@@ -24187,16 +24190,7 @@ function renderCrumb(items) {
 }
 // the gateway at the sidebar's foot, boot.js's until providers says (#3429)
 var sideGwAt = window.bootPrefs?.sideGateway;
-function sideGwRead() {
-  if (!(sideGwRead.due && sideNav() && (!sideGwAt || sideGwAt.boot))) return;
-  // the list is not read yet: the read the Providers page is made ready
-  // with (#1519) serves both, one read, not two
-  if (!providers && mode !== "panel") {
-    prefetchProviders();
-    if (providersEarly) return void providersEarly.read.then((r) => renderSideGw(r?.gateway), () => {});
-  }
-  api("providers").then((r) => renderSideGw(r?.gateway), () => {});
-}
+// read by sideGwRead (plugins/gateway/settings.js)
 function renderSideGw(g) {
   const b = $("#sideGw");
   if (!b) return;
@@ -24300,9 +24294,6 @@ if (mode === "window") {
   const ro = new ResizeObserver(tools);
   for (const e of [$(".top"), $("#crumb"), $(".actions")]) ro.observe(e);
   addEventListener("resize", tools);
-  // the address shown from the start, not only once a page has read the
-  // providers: read for the sidebar only while there is one
-  setTimeout(() => { sideGwRead.due = true; sideGwRead(); }, 1500);
 }
 
 // loadBack: a window shown again hears visibilitychange and focus together;

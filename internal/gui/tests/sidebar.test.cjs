@@ -11,15 +11,19 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 
-function serve(lang, reads, gateway = { url: "http://127.0.0.1:3425", running: true, window: true }) {
+// gateway: the providers' gateway, or a function giving it as it is now,
+// whose address the state names too (api.go state, #8856); states counts
+// the state's reads
+function serve(lang, reads, gateway = { url: "http://127.0.0.1:3425", running: true, window: true }, { web = false, states = [] } = {}) {
+  const gw = () => typeof gateway === "function" ? gateway() : gateway;
   const state = { agents: [], profiles: [], settings: { lang, theme: "light" } };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:false,sideGateway:{url:"http://127.0.0.1:3425",running:true,boot:true}};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:${JSON.stringify(lang)},theme:"light",web:${web},sideGateway:{url:"http://127.0.0.1:3425",running:true,boot:true}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/state") return json(state);
-    if (url.pathname === "/api/providers") { reads.push(performance.now()); return json({ providers: [], presets: [], excluded: [], gateway }); }
+    if (url.pathname === "/api/state") { if (!url.searchParams.has("last")) states.push(performance.now()); return json({ ...state, gateway: gw().url }); }
+    if (url.pathname === "/api/providers") { reads.push(performance.now()); return json({ providers: [], presets: [], excluded: [], gateway: gw() }); }
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -192,6 +196,40 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(await page.locator("#sideGw").evaluate((b) => b.classList.contains("off")));
       assert.match(await page.locator("#sideGw").getAttribute("title"), /3490/);
       assert.equal(reads.length, 1, "the read the Providers page is made ready with, no other");
+      await context.close();
+    });
+
+    // a port moved outside the page (MAGPIE_ADDR, settings.json's) is read
+    // as the window comes back, in the app and in a browser's page; a
+    // window coming back with the gateway where it was asks providers
+    // nothing more (#8856)
+    for (const web of [false, true]) await t.test(`${web ? "web" : "window"}: the gateway's address follows a port moved outside the page`, async () => {
+      const reads = [], states = [];
+      let port = 3425;
+      const context = await browser.newContext({ viewport: { width: 1200, height: 700 }, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      await page.route("**/*", serve("en", reads, () => ({ url: "http://127.0.0.1:" + port, running: true, window: true }), { web, states }));
+      await page.goto("http://magpie.test/");
+      await page.waitForSelector("#nav button.on");
+      await page.waitForFunction(() => document.querySelector("#sideGw span")?.textContent.includes("127.0.0.1:3425"));
+      const until = async (what, ok) => { for (const end = Date.now() + 5000; !ok(); await page.waitForTimeout(25)) if (Date.now() > end) assert.fail(what); };
+      await until("the boot line's providers read", () => reads.length === 1);
+      // back with nothing moved: the state is read again, providers are not
+      const before = states.length;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await until("the state read on focus", () => states.length > before);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100))));
+      assert.equal(reads.length, 1, "providers read again with the gateway where it was");
+
+      port = 34250;
+      // loadBack drops a return while the last one is still reading
+      await page.waitForFunction(() => !loadBack.flight);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.waitForFunction(() => document.querySelector("#sideGw span")?.textContent.includes("127.0.0.1:34250"));
+      assert.doesNotMatch(await page.locator("#sideGw").getAttribute("title"), /:3425(?:\D|$)/);
+      assert.equal(reads.length, 2, "one providers read for the move");
       await context.close();
     });
 

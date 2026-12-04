@@ -678,6 +678,34 @@ function mcpRows(s, box) {
 }
 // the line was drawn from boot.js before this script came
 if (sideGwAt) renderSideGw();
+// sideGwRead: the line read from /api/providers, while there is a sidebar
+// and it has only boot.js's address (moved here from app.js for the core's
+// budget). The list is not read yet: the read the Providers page is made
+// ready with (#1519) serves both, one read, not two.
+function sideGwRead() {
+  if (!(sideGwRead.due && sideNav() && (!sideGwAt || sideGwAt.boot))) return;
+  if (!providers && mode !== "panel") {
+    prefetchProviders();
+    if (providersEarly) return void providersEarly.read.then((r) => renderSideGw(r?.gateway), () => {});
+  }
+  api("providers").then((r) => renderSideGw(r?.gateway), () => {});
+}
+// the address shown from the start, not only once a page has read the
+// providers: read for the sidebar only while there is one
+if (mode === "window") setTimeout(() => { sideGwRead.due = true; sideGwRead(); }, 1500);
+// the gateway moved outside the page (MAGPIE_ADDR, settings.json's port):
+// each read of the state (app.js load) names gateway.URL(), and a line that
+// names another address, or the list read early for it, is read again as
+// at boot (#8856). The boot line's list still on its way is waited for: it
+// is read after the state. A window back with the gateway where it was
+// reads nothing more.
+window.sideGwMoved = (gw) => {
+  const at = sideGwAt, e = providersEarly;
+  if (!gw || !at?.url || gw == (e?.got?.gateway || at).url) return;
+  at.boot = 1;
+  if (e?.got) providersEarly = null;
+  sideGwRead();
+};
 function renderLAN(s) {
   const box = $("#lanList");
   box.replaceChildren();

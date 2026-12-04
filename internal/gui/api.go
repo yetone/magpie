@@ -417,6 +417,10 @@ type stateJSON struct {
 	// GatewayHeld: the program that has the gateway's port when this magpie
 	// couldn't listen on it, as far as it could be read (gateway.PortHeld)
 	GatewayHeld *gateway.PortHeld `json:"gatewayHeld,omitempty"`
+	// Gateway is where the gateway listens (gateway.URL()): the sidebar's
+	// line, read once, reads it again when MAGPIE_ADDR or settings.json's
+	// port moved it while the page was open (#8856)
+	Gateway string `json:"gateway,omitempty"`
 	// Fetching: a plugin's account offers the models from before its
 	// sign-in or the plugins changed while they are listed again
 	// (provider.PluginListsComing); the page reads again until they are
@@ -3944,6 +3948,7 @@ func state() stateJSON {
 	s.Fetching = provider.PluginListsComing()
 	s.CLIBehind = cliBehind()
 	s.ConfigBlocked = configBlocked()
+	s.Gateway = gateway.URL()
 	if served.Load() == nil {
 		s.GatewayOther = gatewayOther.Load()
 		s.GatewayHeld = gateway.LastHeld()
