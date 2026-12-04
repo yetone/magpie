@@ -80,6 +80,10 @@ func redrawShown(w *application.WebviewWindow) {
 			}
 			if err := webViewVisible(w, true); err != nil {
 				log.Printf("webview (%s window): show: %v", w.Name(), err)
+				return
+			}
+			if err := focusWebView(w); err != nil {
+				log.Printf("webview (%s window): focus: %v", w.Name(), err)
 			}
 		})
 	})
@@ -135,6 +139,8 @@ func (h *host) mendOnWake() {
 	})
 	back := func(why string) { application.InvokeAsync(func() { h.redrawOpen(why) }) }
 	screenBack.Store(&back)
+	front := func(hwnd uintptr) { application.InvokeAsync(func() { h.redrawBroughtBack(hwnd) }) }
+	broughtBack.Store(&front)
 	h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		application.InvokeAsync(watchScreenBack)
 	})
@@ -143,6 +149,22 @@ func (h *host) mendOnWake() {
 // screenBack is what the screen coming back does (mendOnWake), nil until
 // the app is up.
 var screenBack atomic.Pointer[func(why string)]
+
+// broughtBack is what one of the app's windows coming back to the front
+// after sitting behind others for behindLong does (mendOnWake, frontdraw.go),
+// given its handle; nil until the app is up. Windows only.
+var broughtBack atomic.Pointer[func(hwnd uintptr)]
+
+// redrawBroughtBack draws the main window or the panel again, whichever
+// hwnd is, if it is open; on the main thread.
+func (h *host) redrawBroughtBack(hwnd uintptr) {
+	for _, w := range []*application.WebviewWindow{h.main, h.panel} {
+		if w != nil && uintptr(w.NativeWindow()) == hwnd && windowOpen(w) {
+			log.Printf("webview (%s window): brought back after %s or more behind other windows; drawing it again", w.Name(), behindLong)
+			redrawShown(w)
+		}
+	}
+}
 
 // redrawOpen draws each open window again (redrawShown), saying why in the
 // log; on the main thread.

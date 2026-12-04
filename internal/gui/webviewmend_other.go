@@ -10,6 +10,8 @@ func onProcessFailed(*application.WebviewWindow, func(uint32)) error { return ni
 
 func webViewVisible(*application.WebviewWindow, bool) error { return nil }
 
+func focusWebView(*application.WebviewWindow) error { return nil }
+
 func reloadWebView(*application.WebviewWindow) error { return nil }
 
 func awaitBrowserGone() {}
