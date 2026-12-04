@@ -64,6 +64,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(missing, [], `every string has its ${lang}`);
       }
       const menu = page.locator(".pop.row-menu");
+      const labels = {
+        plain: await tr("Test this model"),
+        codex: await tr("Test as Codex"),
+        claude: await tr("Test as Claude Code"),
+        notYet: await tr(NOT_YET),
+      };
+      const esc = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const testItems = async () => (await menu.getByRole("menuitem").allTextContents())
+        .map((text) => text.trim())
+        .filter((text) => text.startsWith(labels.plain) || text.startsWith(labels.codex) || text.startsWith(labels.claude));
       // a right-click once the editor has settled: a scroll closes the menu
       const rightClick = async (c) => {
         await c.scrollIntoViewIfNeeded();
@@ -76,12 +86,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const chip = page.locator(".editor .mchips .mchip", { hasText: "gpt-5.5" });
       await chip.waitFor();
       await rightClick(chip);
-      const codex = menu.getByRole("menuitem", { name: await tr("Test as Codex") });
-      const claude = menu.getByRole("menuitem", { name: new RegExp("^" + (await tr("Test as Claude Code")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) });
+      assert.deepEqual(await testItems(), [labels.plain, labels.codex, labels.claude + labels.notYet], "Relay offers Test this model, Test as Codex and Test as Claude Code");
+      const codex = menu.getByRole("menuitem", { name: labels.codex });
+      const claude = menu.getByRole("menuitem", { name: new RegExp("^" + esc(labels.claude)) });
       assert(await codex.isEnabled(), "Test as Codex is on");
       assert.equal(await codex.getAttribute("title"), await tr("Asked as {agent} asks, for a relay that serves only {agent}", { agent: "Codex" }));
       assert(await claude.isDisabled(), "Test as Claude Code is off until Claude Code came through");
-      assert.equal(await claude.locator(".rm-why").textContent(), await tr(NOT_YET));
+      assert.equal(await claude.locator(".rm-why").textContent(), labels.notYet);
       // fits the narrow panel
       const box = await menu.boundingBox();
       assert(box.x >= 0 && box.x + box.width <= 420, `the menu fits: ${JSON.stringify(box)}`);
@@ -95,7 +106,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // Test this model asks as magpie does
       await rightClick(chip);
-      await menu.getByRole("menuitem", { name: await tr("Test this model") }).click();
+      await menu.getByRole("menuitem", { name: labels.plain }).click();
       for (let i = 0; i < 60 && tests.length < 2; i++) await page.waitForTimeout(50);
       assert.equal(tests[1].as, undefined, "a plain test names no client");
 
@@ -105,7 +116,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const other = page.locator(".editor .mchips .mchip", { hasText: "model-p" });
       await other.waitFor();
       await rightClick(other);
-      assert.equal(await menu.getByRole("menuitem").count(), 3, "Test this model, Copy model ID and image input alone");
+      assert.deepEqual(await testItems(), [labels.plain], "Plain offers Test this model alone among the test items");
+      assert(await menu.getByRole("menuitem", { name: labels.plain, exact: true }).isEnabled(), "Test this model is on");
       assert.deepEqual(errors, []);
     });
   }
