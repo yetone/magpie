@@ -1488,6 +1488,15 @@ at least 5em, at 420 wide the long names are shortened while no bar is under
 5em and nothing runs past its card, and wide again the names are whole; in
 Chromium and WebKit, English and Chinese.
 
+`usage-tab-scope.test.cjs` checks that each Usage tab says at its top what
+it counts (Langanpaibian on X took the tabs' different totals for a bug):
+the Overview's line has a way to Requests › not through magpie, which opens
+that cell lent, so the Requests are whole again once left; the Sessions say
+it over their figures and no longer in the foot; an empty Overview says it
+once. In all five languages at 1180px and 420px on Chromium and WebKit;
+`MAGPIE_ASSETS` selects older assets to see it fail, `LANGS` and `WIDTHS`
+narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each tab.
+
 `usage-cards-steady.test.cjs` opens Usage › Overview with eight allowance
 cards, most still being read (`X-Magpie-Reading`), wheels down and back up
 to a card in the middle, then lets the reads and the curves' history in

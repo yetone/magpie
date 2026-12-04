@@ -78,14 +78,14 @@ const words = {
     // more. The number picks the word, so the regex does too: `sessions?`
     // would let "1 sessions" through.
     showing: (drawn, total) => new RegExp(`showing ${drawn} of ${total}`),
-    whole: (n) => new RegExp(`· ${n} ${n === 1 ? "session" : "sessions"} ·`),
+    whole: (n) => new RegExp(`(?:^|· )${n} ${n === 1 ? "session" : "sessions"} ·`),
     none: "No session matches.",
   },
   zh: {
     more: /^显示其余 200 个$/,
     showing: (drawn, total) => new RegExp(`显示 ${total} 个中的 ${drawn} 个`),
     // Chinese has no plural: one word either way
-    whole: (n) => new RegExp(`· ${n} 个会话 ·`),
+    whole: (n) => new RegExp(`(?:^|· )${n} 个会话 ·`),
     none: "没有匹配的会话。",
   },
 };
