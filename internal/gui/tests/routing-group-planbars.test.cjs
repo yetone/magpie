@@ -3,10 +3,11 @@
 // on, each provider's line listed every window's numbers, a wall of
 // figures to add up by hand). Each provider among a group's members has
 // one line: its name, a bar as long as what is left (empty when used
-// up) and "left / total" for credits or a window's share left. The figure
-// is the tightest window a day long or more, so a 5-hour window gives way
-// to the week, and a window the plugin sets aside (WorkBuddy's plan
-// credits beside its Total credits) is left out. A provider of one
+// up) and "left / total" for credits or a window's share left. The bar
+// is the plan's longest window, so a 5-hour window gives way to the week,
+// the words every window shortest first ("5h 10% · 7d 62% left", chen on
+// Discord), and a window the plugin sets aside (WorkBuddy's plan credits
+// beside its Total credits) is left out. A provider of one
 // account has its line too. The bars stand in one column on every row of
 // every card, whatever the names' widths, and the group's name reads
 // stronger than its plan lines. With the plans hidden the page is as it
@@ -49,11 +50,11 @@ const quotas = [
 // [provider]: [what the line says, how much of the bar is filled]
 const fill = { wb: 76, cx: 62, lp: 0 };
 const words = {
-  en: { wb: "1,145 / 1,500 credits left · 1 couldn't be read", cx: "7d 62% left", lp: "0 / 1,000 credits left", hide: "Hide plans", accounts: "4 accounts" },
-  zh: { wb: "剩余 1,145 / 1,500 积分 · 1 个读取失败", cx: "7d 剩余 62%", lp: "剩余 0 / 1,000 积分", hide: "隐藏套餐", accounts: "4 个账号" },
-  "zh-TW": { wb: "剩餘 1,145 / 1,500 積分 · 1 個讀取失敗", cx: "7d 剩餘 62%", lp: "剩餘 0 / 1,000 積分", hide: "隱藏套餐", accounts: "4 個帳號" },
-  ja: { wb: "残り 1,145 / 1,500 クレジット · 1 件は読み取れませんでした", cx: "7d 残り 62%", lp: "残り 0 / 1,000 クレジット", hide: "プランを隠す", accounts: "4 個のアカウント" },
-  de: { wb: "1,145 / 1,500 Credits übrig · 1 nicht lesbar", cx: "7d 62% übrig", lp: "0 / 1,000 Credits übrig", hide: "Tarife ausblenden", accounts: "4 Konten" },
+  en: { wb: "1,145 / 1,500 credits left · 1 couldn't be read", cx: "5h 10% · 7d 62% left", lp: "0 / 1,000 credits left", hide: "Hide plans", accounts: "4 accounts" },
+  zh: { wb: "剩余 1,145 / 1,500 积分 · 1 个读取失败", cx: "剩余 5h 10% · 7d 62%", lp: "剩余 0 / 1,000 积分", hide: "隐藏套餐", accounts: "4 个账号" },
+  "zh-TW": { wb: "剩餘 1,145 / 1,500 積分 · 1 個讀取失敗", cx: "剩餘 5h 10% · 7d 62%", lp: "剩餘 0 / 1,000 積分", hide: "隱藏套餐", accounts: "4 個帳號" },
+  ja: { wb: "残り 1,145 / 1,500 クレジット · 1 件は読み取れませんでした", cx: "残り 5h 10% · 7d 62%", lp: "残り 0 / 1,000 クレジット", hide: "プランを隠す", accounts: "4 個のアカウント" },
+  de: { wb: "1,145 / 1,500 Credits übrig · 1 nicht lesbar", cx: "5h 10% · 7d 62% übrig", lp: "0 / 1,000 Credits übrig", hide: "Tarife ausblenden", accounts: "4 Konten" },
 };
 
 function serve(lang, theme, web, withQuotas) {

@@ -53,11 +53,11 @@ const quotas = [
 // [line]: [its name, how much of the bar is filled]
 const expect = { cx: ["Codex", 62], "office/codex": ["ChatGPT · Office", 25], "office/claude": ["Claude · Office", 80], "office/relay": ["Relay · Office", 70] };
 const words = {
-  en: { cx: "7d 62% left", "office/codex": "7d 25% left", "office/claude": "7d 80% left", "office/relay": "700 / 1,000 credits left", accounts: "2 accounts" },
-  zh: { cx: "7d 剩余 62%", "office/codex": "7d 剩余 25%", "office/claude": "7d 剩余 80%", "office/relay": "剩余 700 / 1,000 积分", accounts: "2 个账号" },
-  "zh-TW": { cx: "7d 剩餘 62%", "office/codex": "7d 剩餘 25%", "office/claude": "7d 剩餘 80%", "office/relay": "剩餘 700 / 1,000 積分", accounts: "2 個帳號" },
-  ja: { cx: "7d 残り 62%", "office/codex": "7d 残り 25%", "office/claude": "7d 残り 80%", "office/relay": "残り 700 / 1,000 クレジット", accounts: "2 個のアカウント" },
-  de: { cx: "7d 62% übrig", "office/codex": "7d 25% übrig", "office/claude": "7d 80% übrig", "office/relay": "700 / 1,000 Credits übrig", accounts: "2 Konten" },
+  en: { cx: "7d 62% left", "office/codex": "5h 80% · 7d 25% left", "office/claude": "7d 80% left", "office/relay": "700 / 1,000 credits left", accounts: "2 accounts" },
+  zh: { cx: "剩余 7d 62%", "office/codex": "剩余 5h 80% · 7d 25%", "office/claude": "剩余 7d 80%", "office/relay": "剩余 700 / 1,000 积分", accounts: "2 个账号" },
+  "zh-TW": { cx: "剩餘 7d 62%", "office/codex": "剩餘 5h 80% · 7d 25%", "office/claude": "剩餘 7d 80%", "office/relay": "剩餘 700 / 1,000 積分", accounts: "2 個帳號" },
+  ja: { cx: "残り 7d 62%", "office/codex": "残り 5h 80% · 7d 25%", "office/claude": "残り 7d 80%", "office/relay": "残り 700 / 1,000 クレジット", accounts: "2 個のアカウント" },
+  de: { cx: "7d 62% übrig", "office/codex": "5h 80% · 7d 25% übrig", "office/claude": "7d 80% übrig", "office/relay": "700 / 1,000 Credits übrig", accounts: "2 Konten" },
 };
 
 function serve(lang, web) {

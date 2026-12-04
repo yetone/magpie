@@ -3704,6 +3704,12 @@ function routingPage(part) {
       // doing (dzxx0496 on Discord): answering, kept for last, passed over.
       // A resting row says when it is back instead, a free one has nothing
       // to renew, and a row that says it already isn't told twice.
+      // A window of its card used up while its bar is a longer one is
+      // named, with when it is back (chen on Discord: the bar is the
+      // month's, the 5 hours used up holds it now), and not listed again
+      const cw = !resting && !w.unlisted && w.known && !w.free && card ? familyWindows(stopping(card).windows) || [] : [];
+      const said1 = f.usedWindow || planWindow(cw)?.name, gone = cw.filter((x) => usedUp(x) && x.name !== said1);
+      if (gone.length) s += " · " + gone.map(spentSay).join(" · ");
       if (!resting && !w.unlisted && w.known && !w.free) {
         const soon = usedRenews(f), renew = soon > n ? t("renews in {d}", { d: dur(soon - n) }) : "";
         if (renew && !s.includes(renew)) s += " · " + renew;
@@ -3730,7 +3736,7 @@ function routingPage(part) {
       // what they read the Usage page for). The one the row's status already
       // says is not told twice; a wallet's balance is its status; an account
       // not read says so there, not here. Live only, as winsOf.
-      const wp = day || w.balance != null ? [] : winParts(w, card).slice(s === winsOf(w, card)[0] ? 1 : 0);
+      const wp = day || w.balance != null ? [] : winParts(w, card).slice(s === winsOf(w, card)[0] ? 1 : 0).filter((p) => !gone.some((x) => x.name === p.x.name));
       const sig = wp.map((p) => p.k + "\u0000" + p.v + "\u0000" + p.r).join("\u0001");
       if (row.wn.dataset.sig !== sig) {
         row.wn.dataset.sig = sig;
@@ -5527,7 +5533,18 @@ function routingPage(part) {
     return ws.length === q.windows.length ? q : ws.length ? { ...q, windows: ws } : null;
   }
   function cardFor(w) {
-    if (w.kind !== "account" || !Array.isArray(quotas)) return null;
+    if (!Array.isArray(quotas)) return null;
+    // a key's plan (PlanQuotas: an OpenCode Go or Coding Plan key) by its
+    // provider and the key's name as saved, or the one card with no name,
+    // as keyBalanceCard finds a key's balance (chen on Discord: an
+    // OpenCode Go key's bar was its 5 hours used up, its 7 days and month
+    // with plenty left)
+    if (w.kind === "key" || w.kind === "provider") {
+      const mine = quotas.filter((q) => !q.from && !q.kind && q.provider === w.provider && (q.windows?.length || q.error));
+      const same = mine.filter((q) => (q.user || "") === (w.who || ""));
+      return same.length === 1 ? same[0] : mine.length === 1 && !mine[0].user ? mine[0] : null;
+    }
+    if (w.kind !== "account") return null;
     // a seat named for what it is (Codex's own sign-in) by whose it is
     // (kdEdw5K1b842289 on X: "what's left not known yet" on Routing, the
     // week's window on Usage)
@@ -5600,13 +5617,38 @@ function routingPage(part) {
       return hb > ha || (hb === ha && b.used > a.used) ? b : a;
     }) : null;
   }
+  // leftOf: the share of w left, 0 to 1, of its credits when it has a
+  // limit; usedUp: a window with a share that has none left
+  function leftOf(w) { return w.limit > 0 ? Math.max(0, w.limit - Math.max(0, w.amount || 0)) / w.limit : 1 - to100(w.used) / 100; }
+  function usedUp(w) { return !w.unlimited && !w.text && w.balance == null && (w.limit > 0 || w.used != null) && leftOf(w) <= 0; }
+  // spentSay: a window used up, named with when it is back ("5h used up
+  // · back in 3 h"), where the bar is the plan's longer window: the bar
+  // alone would hide what holds the member now (chen on Discord)
+  function spentSay(w) {
+    const at = Date.parse(w.resetsAt || w.firstReset || ""), n = now();
+    return shortWindow(w.name) + " " + t("used up") + (at > n ? " · " + t("back in {d}", { d: dur(at - n) }) : "");
+  }
+  // winsSay: windows in one short run, the shortest first, the word said
+  // once ("5h 80% · 7d 55% · Month 64% left", chen on Discord): a share
+  // as a percentage, credits as an amount of their limit
+  function winsSay(ws, left = true) {
+    const parts = [...ws].sort((a, b) => windowHours(a) - windowHours(b)).map((w) => {
+      if (w.limit > 0) {
+        const a = left ? w.limit - Math.max(0, w.amount || 0) : w.amount || 0;
+        return (windowHours(w) < Infinity ? shortWindow(w.name) + " " : "") + countFormat.format(Math.max(0, a)) + " / " + countFormat.format(w.limit) + (w.unit ? " " + t(w.unit) : "");
+      }
+      const p = left ? 100 - to100(w.used) : to100(w.used);
+      return shortWindow(w.name) + " " + (Number.isInteger(p) ? p : p.toFixed(1)) + "%";
+    });
+    return parts.length ? t(left ? "{n} left" : "{n} used", { n: parts.join(" · ") }) : "";
+  }
   // planSeat: w as its row's bar and figure say it, the plan's window
-  // (planWindow) of what the Usage page read for the account that stops
-  // it, in place of the fullest one routing weighed it by, so the row's
+  // (planWindow) of what the Usage page read for the account or key that
+  // stops it, in place of the fullest one routing weighed it by, so the row's
   // words name the window its bar is. w itself on a kept day, with no card
   // or when the two are one window; routing's tiers and order still go by w
   function planSeat(w) {
-    const q = day || w.kind !== "account" || w.free || w.balance != null ? null : seatCard(w);
+    const q = day || w.free || w.balance != null ? null : seatCard(w);
     const ws = q ? familyWindows(stopping(q).windows) || [] : [];
     const x = planWindow(ws);
     if (!x || x.name === (w.usedWindow || (ws.length === 1 ? x.name : ""))) return w;
@@ -5652,8 +5694,13 @@ function routingPage(part) {
     // the figure used up, a window with some left is said beside it: Kiro's
     // trial credits after its month, which the accounts go on on
     const more = to100(top.used) >= 100 ? shares.filter((w) => !same(w) && to100(w.used) < 100) : [];
+    // and the plan's other windows in a short run after it, one used up
+    // named with when it is back, as the groups page says them (chen)
+    const others = more.length ? [] : (stops.length ? stops : shares).filter((w) => !same(w));
+    const gone = others.filter(usedUp);
     return {
-      text: [line(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : ""), ...more.map(line)].join(" · "), bar,
+      text: [line(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : ""), ...gone.map(spentSay), ...more.map(line),
+        winsSay(others.filter((w) => !gone.includes(w)), quotaLeft)].filter(Boolean).join(" · "), bar,
       tip: tipLines(...ws.map(line),
         t(top.how === "p" ? "The mean of {n} accounts on one plan" : top.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: top.accounts }),
         soon && t("The first of them starts again {when}", { when: resetClock(new Date(soon)) })),
@@ -7712,29 +7759,23 @@ function routingPage(part) {
     const k = /^(minute|hour|da(?=y|ily)|week|month)/i.exec(w.name || "")?.[1].toLowerCase();
     return k ? hours[k === "da" ? "day" : k] : Infinity;
   }
-  // planFigure: a provider's one figure on a group's row (groupQuota):
-  // the window with the least left, of those a day long or more (the week
-  // and the month, as chen2652 asked: a 5-hour window comes back within
-  // hours), unless a shorter one is used up, which is then all there is
-  // for now. Credits are said as what is left of the whole, a share as
-  // what is left of it, the bar that long either way; a wallet says its
-  // balance with no bar. Null with nothing to say.
+  // planFigure: a provider's figure on a group's row (groupQuota), as
+  // the Routing page has its accounts: the bar is the plan's window
+  // (planWindow: its credits, else its longest), and the words are every
+  // window in one short run (winsSay), one used up named first with when
+  // it is back (chen on Discord: "5h 0% left" beside "Weekly 9.1% left"
+  // and "10,201.61 / 13,630 credits left", a different window each row);
+  // the bar's own window used up is its empty bar and its figure. A
+  // wallet says its balance with no bar. Null with nothing to say.
   function planFigure(ws) {
     const has = ws.filter((w) => !w.text && !w.unlimited && (w.limit > 0 || w.used != null));
-    const left = (w) => (w.limit > 0 ? Math.max(0, w.limit - Math.max(0, w.amount || 0)) / w.limit : 1 - to100(w.used) / 100);
-    const long = has.filter((w) => windowHours(w) >= 24);
-    const out = has.filter((w) => windowHours(w) < 24 && left(w) <= 0);
-    const pool = out.length ? out : long.length ? long : has;
-    if (pool.length) {
-      const w = pool.reduce((a, b) => (left(b) < left(a) ? b : a));
-      const fill = Math.round(100 * left(w));
-      if (w.limit > 0) {
-        const n = countFormat.format(Math.max(0, w.limit - Math.max(0, w.amount || 0))) + " / " + countFormat.format(w.limit) + (w.unit ? " " + t(w.unit) : "");
-        return { w, fill, text: t("{n} left", { n }) };
-      }
-      const pct = 100 - to100(w.used);
-      const n = (Number.isInteger(pct) ? pct : pct.toFixed(1)) + "%";
-      return { w, fill, text: shortWindow(w.name) + " " + t("{n} left", { n }) };
+    if (has.length) {
+      // planWindow's pick, credits read with no share yet (one account's)
+      // counted by their limit
+      const w = has.reduce((a, b) => { const ha = windowHours(a), hb = windowHours(b); return hb > ha || (hb === ha && leftOf(b) < leftOf(a)) ? b : a; });
+      const out = has.filter((x) => x !== w && usedUp(x));
+      const text = [...out.map(spentSay), winsSay(has.filter((x) => !out.includes(x)))].filter(Boolean).join(" · ");
+      return { w, fill: Math.round(100 * leftOf(w)), text };
     }
     const bal = ws.find((w) => w.balance != null);
     if (bal) return { w: bal, fill: null, text: quotaText(bal) };

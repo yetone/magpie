@@ -457,7 +457,12 @@ together again. WorkBuddy's plan credits and extra credits are set aside
 beside its Total credits, and the bar was the plan's, used up, empty over
 accounts with 72.1% of their credits left (chen on Discord;
 `routing-fold-binding-window.test.cjs`). With none of those saying a
-share, every window is weighed. Then comes when that window first starts again, the soonest of the
+share, every window is weighed. After the figure the fold says its plan's
+other windows in one short run, shortest first, the word said once
+("5h 73.3% · Weekly 9.1% left", `winsSay`), and one of them used up is
+named with when it is back ("5h used up · back in 3 h", `spentSay`), as
+the groups page's line says them (chen on Discord, v0.1.5564;
+`routing-plan-bar-alike.test.cjs`). Then comes when that window first starts again, the soonest of the
 accounts' ("renews in 2h", as an account's row says it; Sdsi134a on X),
 every window and when the first of them resets on hover. With that figure
 used up, each other window that says a share and has some left follows it
@@ -581,7 +586,17 @@ fullest window while idle, what it is doing while it answers. Its bar,
 and the figure the status gives, is its plan's window as the fold's
 (`planSeat`, `planWindow`), from its Usage card: an account whose 5 hours
 is used up says so in red and keeps the bar of its credits, which aren't
-(chen). Where the words are why routing held it back ("all but used up",
+(chen). A key bought as a plan (an OpenCode Go or Coding Plan key) is
+read the same way: `cardFor` finds its provider's key card by the key's
+name, or the one card with no name (as `keyBalanceCard` does a balance),
+so its bar is its month, not the 5 hours routing went by, and its
+windows are listed under it (chen on Discord, v0.1.5564: an Opencode
+key's bar was its 5 hours used up while the accounts' beside it said
+their credits). A window of its card used up while the bar is a longer
+one is named in the status with when it is back ("5h used up · back in
+3 h 30 min", `spentSay`) and not listed again
+(`routing-plan-bar-alike.test.cjs`).
+Where the words are why routing held it back ("all but used up",
 "kept for last", "on credits"), they keep the window routing went by.
 A seat held at the usage cap set on it (`capped`, from `barredOf`) keeps
 its bar too, of what its plan has left, faded with its row, and its
@@ -725,12 +740,20 @@ several the same strip above its cards (`quotaAll`, CryptoSarom on
 X). A routing group's row has a line for each provider among its
 members: what is left of that provider's accounts together
 (`groupQuota` in `plugins/routing/client.js`, drawn again when
-`quotas` is new). The line is one figure (`planFigure`, chen2652 on
-Discord): the provider's name, a bar as long as what is left (empty
-when used up) and "1,145 / 1,500 credits left" or "7d 62% left". The
-figure is the tightest window a day long or more, or a shorter one
-that is used up, of the windows that stop the accounts (`stopping`, as
-for a fold): a plugin's `aside` windows are left out, and an account
+`quotas` is new). The line is the provider's name, a bar and its
+words (`planFigure`). The bar is the plan's window, as on the Routing
+page (its credits, else its longest window; of two alike, the fuller),
+as long as what is left. The words are every window in one short run,
+shortest first, the word said once ("5h 18% · 7d 62% · Month 68% left",
+"1,145 / 1,500 credits left", `winsSay`), and a window used up other
+than the bar's is named first with when it is back ("5h used up · back
+in 3 h 30 min · 7d 55% · Month 64% left"). Before, the line picked one
+window of its own, the tightest a day long or more or a shorter one used
+up, so one group's lines said "5h 0% left", "Weekly 9.1% left" and
+credits side by side, and Command Code's said its week where the Routing
+page said its credits (chen on Discord, v0.1.5564;
+`routing-plan-bar-alike.test.cjs`). The windows are those that stop the
+accounts (`stopping`, as for a fold): a plugin's `aside` windows are left out, and an account
 with only its plan's credits (a WorkBuddy AI account with no extra ones)
 isn't added to the others' Total credits. `aside` reaches the page in
 each window's json (`QuotaWindow.Aside`); before, it didn't, and the
