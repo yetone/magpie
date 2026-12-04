@@ -370,6 +370,66 @@ func TestSkillRouterSlashDsh(t *testing.T) {
 	}
 }
 
+// dsh whose ~/.dsh/skills is Claude Code's skills folder (xiall on X:
+// "/neat-freak" not in dsh's picker, only "/magpie-skills 洁癖"). Claude
+// Code reading the folder too kept every stub out of it, so dsh saw the
+// router alone. Claude Code keeps a stub out of its prompt as dsh does,
+// so the folder gets the stubs; Claude Code's /name stays (a skill there
+// is taken over its command). An agent that reads Claude Code's folder
+// and not the flag (Crush) still keeps them out.
+func TestSkillRouterSlashDshInClaudeFolder(t *testing.T) {
+	h := sandbox(t)
+	// the fixture's readers of Claude Code's folder that read no
+	// disable-model-invocation
+	for _, b := range []string{"opencode", "deveco", "crush"} {
+		os.Remove(filepath.Join(h, "bin", b))
+		os.Remove(filepath.Join(h, "bin", b+".exe"))
+	}
+	claudeDir := filepath.Join(h, ".claude", "skills")
+	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(h, ".dsh", "skills")
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(claudeDir, dir); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	src := filepath.Join(h, "src")
+	skill(t, filepath.Join(src, "neat-freak"), "neat-freak", "Tidy docs and memory")
+	ok(t)(InstallSkills(src, []string{"neat-freak"}, []string{"claude", "dsh"}))
+	ok(t)(SetSkillRouter(true))
+	if !routerOurs(filepath.Join(dir, RouterSkill)) {
+		t.Fatal("dsh isn't given the router")
+	}
+	p := filepath.Join(dir, "neat-freak")
+	if !stubOf(p) {
+		t.Fatal("dsh reading Claude Code's folder: no stub of neat-freak to type it by")
+	}
+	md := read(t, filepath.Join(p, "SKILL.md"))
+	if m := parseMeta([]byte(md)); m.Name != "neat-freak" || !m.Manual || m.Description != "Tidy docs and memory" {
+		t.Fatalf("neat-freak's stub front matter: %+v\n%s", m, md)
+	}
+	if read(t, filepath.Join(h, ".claude", "commands", "neat-freak.md")) == "" {
+		t.Fatal("Claude Code lost its command of neat-freak")
+	}
+	// each agent's sync asks the same, so neither undoes the other's
+	if r := ok(t)(Sync()); len(r.Changed) != 0 || len(r.Problems) != 0 {
+		t.Fatalf("a second sync: changed %v, problems %+v", r.Changed, r.Problems)
+	}
+	// Crush reads Claude Code's folder and puts every description it finds
+	// in its prompt: no stubs
+	holdCLI(t, h, "crush")
+	ok(t)(Sync())
+	if targetByID("crush") == nil {
+		t.Fatal("no crush target")
+	}
+	if _, err := os.Lstat(p); err == nil && stubOf(p) {
+		t.Fatal("with Crush reading Claude Code's folder, the stub stays")
+	}
+}
+
 // Unticked from every skill the router listed, the agent's entry goes.
 func TestSkillRouterLastSkillUnticked(t *testing.T) {
 	h := sandbox(t)

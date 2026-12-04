@@ -758,35 +758,67 @@ func routerDesc(names []string, desc func(int) string) (string, int) {
 // others: Gemini CLI (0.35) and Alma read neither, so a stub's
 // description would be in their prompt again, as with the router off.
 func slashAgent(t *Target) bool {
-	if t == nil || t.Agent == nil || t.Agent.Plugin != "" {
-		return false
-	}
-	id, _, _ := strings.Cut(t.Agent.ID, "@")
-	id, _, _ = strings.Cut(id, "#")
-	switch id {
+	switch baseID(t) {
 	case "codex", "pi", "droid", "dsh":
 		return true
 	}
 	return false
 }
 
+// baseID is t's agent's id without the distro or profile it is of; "" for
+// a plugin's agent, or none.
+func baseID(t *Target) string {
+	if t == nil || t.Agent == nil || t.Agent.Plugin != "" {
+		return ""
+	}
+	id, _, _ := strings.Cut(t.Agent.ID, "@")
+	id, _, _ = strings.Cut(id, "#")
+	return id
+}
+
+// keepsFlag is whether the agent t leaves a stub, which says
+// disable-model-invocation, out of its model's prompt: every slashAgent,
+// and Claude Code, whose own skill by that name it is ("Control who
+// invokes a skill" in its skills docs), and which takes a skill over a
+// command of the same name ("Resolve skills that share a name"), so the
+// /name it has from routerCommands stays the one.
+func keepsFlag(t *Target) bool { return slashAgent(t) || baseID(t) == "claude" }
+
 // slashFor are the skills routed in t's folder that get a stub there to
-// type them by: none when t, or another agent that reads this folder (the
-// very same one, or as its SkillsAlso: Alma reads Codex's), would put a
-// stub's description in its prompt, and none for a skill only the model
-// calls (user-invocable: false).
+// type them by: none for a skill only the model calls (user-invocable:
+// false), and none at all unless an agent whose own folder it is (t, or
+// another agent sharing the very same folder) types skills by stubs, and
+// every agent that reads the folder keeps a stub out of its prompt: those
+// whose own folder it is, and those that read one of theirs as their
+// SkillsAlso (Alma reads Codex's; Crush, DevEco Code and OpenCode Claude
+// Code's). A dsh whose ~/.dsh/skills is Claude Code's folder (xiall on X)
+// gets its stubs there, Claude Code being the only other reader; each of
+// the two agents' syncs asks the same, so neither takes out the other's
+// stubs (routerDir, and so stubsDir, is the real folder's).
 func slashFor(t *Target, all []*Target, sharers []string, routed map[string]bool) map[string]bool {
-	if len(routed) == 0 || !slashAgent(t) {
+	if len(routed) == 0 || !keepsFlag(t) {
 		return nil
 	}
+	owners := append([]string{t.Agent.ID}, sharers...)
+	typed := slashAgent(t)
 	for _, o := range all {
 		if o == t || o.Skills == "" {
 			continue
 		}
-		reads := slices.Contains(sharers, o.Agent.ID) || slices.Contains(o.SkillsAlso, t.Agent.ID)
-		if reads && !slashAgent(o) {
+		own := slices.Contains(sharers, o.Agent.ID)
+		reads := own || slices.ContainsFunc(o.SkillsAlso, func(id string) bool { return slices.Contains(owners, id) })
+		if !reads {
+			continue
+		}
+		if !keepsFlag(o) {
 			return nil
 		}
+		if own && slashAgent(o) {
+			typed = true
+		}
+	}
+	if !typed {
+		return nil
 	}
 	out := map[string]bool{}
 	for n := range routed {
