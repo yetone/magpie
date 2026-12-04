@@ -847,3 +847,38 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(await page.evaluate(() => ({ page: document.documentElement.scrollWidth > innerWidth, cards: [...document.querySelectorAll(".subscription-card")].some((c) => c.scrollWidth > c.clientWidth + 1) })), { page: false, cards: false });
   });
 }
+
+// onezion12344 (plugins#1926): a Free Qoder card, "0 credits left" with no
+// reset, its one reading "Updated just now", drew its curve from "Now" to
+// "Now". A line whose readings are all under a minute old spans the hour
+// before now instead, so its left end is a time.
+const nowWord = { en: "Now", zh: "现在", "zh-TW": "現在", ja: "現在", de: "Jetzt" };
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const lang of Object.keys(nowWord)) {
+    test(`${engine} ${lang}: a line read only seconds ago doesn't span "Now – Now" (plugins#1926)`, async (t) => {
+      const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      t.after(() => browser.close());
+      const page = await (await browser.newContext({ viewport: { width: 440, height: 760 }, reducedMotion: "reduce" })).newPage();
+      page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const now = Date.now();
+      const user = "135****0088", at = iso(now - 20e3);
+      const data = {
+        quotas: [{ provider: "qoder", name: "Qoder", icon: "qoder", plan: "Free", user, readAt: at,
+          windows: [{ name: "Credits", used: 100, display: "0 credits left" }] }],
+        history: [{ provider: "qoder", user, lines: [{ name: "Credits", points: [{ at, left: 0 }] }] }],
+      };
+      await page.route("**/*", serve(lang, "light", false, data));
+      await page.goto("http://magpie.test/?view=usage");
+      const axis = page.locator('.subscription-card[data-key="qoder"] .quota-curve .qc-axis').first();
+      await axis.waitFor();
+      const [from, to] = await axis.locator("span").allTextContents();
+      assert.equal(to, nowWord[lang]);
+      assert.notEqual(from, nowWord[lang], "the left end is a time, not Now as well");
+      assert.match(from, /\d/);
+      assert.deepEqual(errors, []);
+    });
+  }
+}
