@@ -15052,7 +15052,9 @@ function renderKeyAccounts(p) {
     // off: for how long, from the app menu (offfor.js), as an account's
     const offFor = (e, at) => (e.stopPropagation(), import("./offfor.js").then(() => keyOffForMenu(e, at, p, k), () => {}));
     dot.onclick = (e) => k.on ? offFor(e, dot) : accountAction("keys/on", { id: p.id, ref: k.id });
-    const name = el("button", "n rename" + (k.name ? "" : " mono"), k.name || k.masked);
+    // a named key's name is the user's own (own-name), not an account
+    // to hide; an unnamed one shows its value, hidden as a key
+    const name = el("button", "n rename" + (k.name ? " own-name" : " mono"), k.name || k.masked);
     name.title = t("Rename");
     name.onclick = () => renameIn(name, k.name || "", t("Name, e.g. Personal or Team"), (n) => accountAction("keys/rename", { id: p.id, ref: k.id, name: n }));
     row.append(dot, name);

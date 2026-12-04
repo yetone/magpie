@@ -137,7 +137,10 @@ async function gatewayKeyAction(action, body) {
 }
 
 function gatewayRename(k) {
-  const b = el("button", "n rename", k.name);
+  // the key's name is the user's own label (own-name): Hide accounts
+  // hides an address in it only, not a name that reads as an account's
+  // login (0xBCD18E on X)
+  const b = el("button", "n rename own-name", k.name);
   b.title = t("Rename");
   b.onclick = () => {
     const i = input(k.name, t("Name"));
