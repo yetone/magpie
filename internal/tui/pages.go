@@ -539,11 +539,18 @@ func refetchCmd(id string) tea.Cmd {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		before, had := p.ListedIDs()
 		ms, dropped, err := p.Refetch(ctx)
 		if err != nil {
 			return flashMsg{text: p.Name + ": " + fetchNote(err)}
 		}
 		text := p.Name + ": " + modelsNote(id, len(ms))
+		// and how the list differs from the one before (chen on Discord)
+		if q, err := provider.Find(id); err == nil {
+			if c := listChangeNote(q.ListChangeSince(before, had)); c != "" {
+				text += " · " + c
+			}
+		}
 		if len(dropped) > 0 {
 			text += " · " + trf("gone from its list, so no longer picked: %s", strings.Join(dropped, ", "))
 		}
@@ -559,6 +566,32 @@ func modelsNote(id string, fetched int) string {
 		text += " · " + trf("%d for agents (↵ picks)", len(p.Exposed()))
 	}
 	return text
+}
+
+// listChangeNote is how a fetched list differs from the one before it
+// (provider.ListChange), as the app's Fetch models says it; nothing on a
+// first fetch.
+func listChangeNote(c *provider.ListChange) string {
+	if c == nil {
+		return ""
+	}
+	var parts []string
+	switch n := len(c.Added); {
+	case n == 1:
+		parts = append(parts, tr("1 new model"))
+	case n > 1:
+		parts = append(parts, trf("%d new models", n))
+	}
+	switch n := len(c.Removed); {
+	case n == 1:
+		parts = append(parts, tr("1 fewer model"))
+	case n > 1:
+		parts = append(parts, trf("%d fewer models", n))
+	}
+	if len(parts) == 0 {
+		return tr("same as last time")
+	}
+	return strings.Join(parts, " · ")
 }
 
 // fetchNote is why a model list wasn't had, short enough for the status

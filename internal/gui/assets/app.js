@@ -441,12 +441,21 @@ function status(msg, kind = "", ms = kind === "err" ? 8000 : 3500) {
   s.classList.toggle("lift", !!msg && (!m.hidden && !m.classList.contains("out") || s.scrollWidth > s.clientWidth));
   clearTimeout(status.t);
   if (!msg) return;
-  // as long as a long one takes to read, 15s at most (water5433), and while the pointer is on it
   const end = (w) => status.t = setTimeout(() => { s.textContent = ""; s.className = "status"; }, w);
   s.onmouseenter = () => clearTimeout(status.t);
   s.onmouseleave = () => end(2000);
-  end(Math.max(ms, Math.min(msg.length * 80, 15000)));
+  end(statusShown(msg, ms));
 }
+// listChangeSaid: how a fetched list differs from the one before (provider.ListChange), none on a first fetch
+function listChangeSaid(c) {
+  if (!c) return [];
+  const a = c.added?.length || 0, d = c.removed?.length || 0, out = [];
+  if (a) out.push(t(a === 1 ? "1 new model" : "{n} new models", { n: a }));
+  if (d) out.push(t(d === 1 ? "1 fewer model" : "{n} fewer models", { n: d }));
+  return out.length ? out : [t("same as last time")];
+}
+// as long as a long one takes to read, 15s at most (water5433), and while the pointer is on it
+function statusShown(msg, ms) { return Math.max(ms, Math.min(msg.length * 80, 15000)); }
 
 // ---------- agents view ----------
 
@@ -12298,7 +12307,9 @@ function renderModels(p) {
     refresh.classList.add("busy");
     try {
       const r = await api("provider/models", { ...asTyped(), id: p.id });
-      status(t("{p}: {n} models", { p: p.name, n: r.count }), "ok");
+      // and how it differs from the list before, a second longer to read it (chen on Discord)
+      const said = [t("{p}: {n} models", { p: p.name, n: r.count }), ...listChangeSaid(r.change)].join(" · ");
+      status(said, "ok", statusShown(said, 3500) + 1000);
       // picks the vendor dropped leave this editor's draft too, or Save put them back
       if (r.dropped?.length && editing === p.id && draft) draft.chosen = draft.chosen.filter((x) => !r.dropped.includes(x));
       // the redraw keeps the draft and its picks (#464)

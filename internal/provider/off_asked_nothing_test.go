@@ -94,7 +94,7 @@ func TestRefreshListsAsksNoProviderSwitchedOff(t *testing.T) {
 	if off.Load() != 0 {
 		t.Fatalf("the provider switched off was asked %d times", off.Load())
 	}
-	if on.Load() == 0 || !slices.Equal(got, []Listed{{"here", 3}}) {
+	if on.Load() == 0 || !slices.Equal(got, []Listed{{"here", 3, nil}}) {
 		t.Fatalf("RefreshLists = %v, the one on asked %d times", got, on.Load())
 	}
 }

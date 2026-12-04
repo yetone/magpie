@@ -912,11 +912,19 @@ func providerCmd(args []string) error {
 		}
 		ctx, cancel := context.WithTimeout(plugin.UserRefresh(context.Background()), 30*time.Second)
 		defer cancel()
+		before, had := p.ListedIDs()
 		ms, dropped, taken, err := p.RefetchTaking(ctx)
 		if err != nil {
 			return err
 		}
-		fmt.Println(green.Render("✓"), len(ms), "models from", fetchedFrom(*p))
+		// and how the list differs from the one before (chen on Discord)
+		said := []any{green.Render("✓"), len(ms), "models from", fetchedFrom(*p)}
+		if q, err := provider.Find(p.ID); err == nil {
+			if c := listChangeNote(q.ListChangeSince(before, had)); c != "" {
+				said = append(said, muted.Render("· "+c))
+			}
+		}
+		fmt.Println(said...)
 		if len(taken) > 0 {
 			fmt.Println(green.Render("+"), "newly listed, taken by its auto-include rules:", strings.Join(taken, ", "))
 		}
@@ -2008,11 +2016,16 @@ func ago(t time.Time) string {
 }
 
 // refreshLive re-fetches the model list of every ready provider not
-// switched off; `magpie sync` calls it after the catalog download.
+// switched off; `magpie sync` calls it after the catalog download. A list
+// that changed says how, as `magpie provider <id> models` does.
 func refreshLive(ctx context.Context) {
 	var names []string
 	for _, l := range provider.RefreshLists(ctx) {
-		names = append(names, fmt.Sprintf("%s (%d)", l.ID, l.Models))
+		n := fmt.Sprint(l.Models)
+		if c := l.Change; c != nil && len(c.Added)+len(c.Removed) > 0 {
+			n += " · " + listChangeNote(c)
+		}
+		names = append(names, fmt.Sprintf("%s (%s)", l.ID, n))
 	}
 	if len(names) > 0 {
 		fmt.Println(green.Render("✓"), "model lists:", strings.Join(names, ", "))
@@ -3118,4 +3131,30 @@ func billingWord(b string) string {
 		return "plan and pay as you go"
 	}
 	return b
+}
+
+// listChangeNote is how a fetched list differs from the one before it
+// (provider.ListChange), as the app's Fetch models says it: "3 new models
+// · 1 fewer model", or "same as last time"; nothing on a first fetch.
+func listChangeNote(c *provider.ListChange) string {
+	if c == nil {
+		return ""
+	}
+	var parts []string
+	switch n := len(c.Added); {
+	case n == 1:
+		parts = append(parts, "1 new model")
+	case n > 1:
+		parts = append(parts, fmt.Sprintf("%d new models", n))
+	}
+	switch n := len(c.Removed); {
+	case n == 1:
+		parts = append(parts, "1 fewer model")
+	case n > 1:
+		parts = append(parts, fmt.Sprintf("%d fewer models", n))
+	}
+	if len(parts) == 0 {
+		return "same as last time"
+	}
+	return strings.Join(parts, " · ")
 }

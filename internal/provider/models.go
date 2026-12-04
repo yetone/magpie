@@ -359,10 +359,12 @@ func (p Provider) liveAll() ([]catalog.Model, bool) {
 	return l.ms, l.ok
 }
 
-// Listed is a provider RefreshLists asked, and how many models it listed.
+// Listed is a provider RefreshLists asked, how many models it listed,
+// and how its list differs from the one before (nil on a first fetch).
 type Listed struct {
 	ID     string
 	Models int
+	Change *ListChange
 }
 
 // refreshEach is how long RefreshLists waits for each provider's list.
@@ -382,11 +384,12 @@ func RefreshLists(ctx context.Context) []Listed {
 		if !p.Ready() || p.Off || p.ListsOff() {
 			continue
 		}
+		before, had := p.ListedIDs()
 		c, cancel := context.WithTimeout(ctx, refreshEach)
 		ms, err := p.Fetch(c)
 		cancel()
 		if err == nil {
-			out = append(out, Listed{p.ID, len(ms)})
+			out = append(out, Listed{p.ID, len(ms), p.ListChangeSince(before, had)})
 		}
 	}
 	return out

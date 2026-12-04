@@ -3914,6 +3914,8 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			if req.Typed {
 				ask = withCerts(typed(*p, in, req.Proxy, req.InsecureTLS, req.HTTP1), p, req.ClientCert, req.ClientKey, req.ServerCA, req.ServerPin, req.Resolve, req.Addresses)
 			}
+			// the list before, for how the fetched one differs from it
+			before, had := p.ListedIDs()
 			ms, dropped, err := ask.Refetch(ctx)
 			if err != nil {
 				fail(rw, err)
@@ -3939,10 +3941,13 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				}
 			}
 			writeJSON(rw, struct {
-				Count    int          `json:"count"`
-				Dropped  []string     `json:"dropped,omitempty"`
-				Provider providerJSON `json:"provider"`
-			}{fetchedCount(*p, len(ms)), dropped, providerInfo(*p, agentUses(agent.Detected(), provider.GroupFinder()))})
+				Count   int      `json:"count"`
+				Dropped []string `json:"dropped,omitempty"`
+				// Change is how the list differs from the one fetched
+				// before it, none on a first fetch (chen on Discord)
+				Change   *provider.ListChange `json:"change,omitempty"`
+				Provider providerJSON         `json:"provider"`
+			}{fetchedCount(*p, len(ms)), dropped, p.ListChangeSince(before, had), providerInfo(*p, agentUses(agent.Detected(), provider.GroupFinder()))})
 			return
 		default:
 			http.NotFound(rw, r)
