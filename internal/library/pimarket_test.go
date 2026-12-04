@@ -335,6 +335,56 @@ func TestPiInstallAndRemove(t *testing.T) {
 	}
 }
 
+// pi remove may fail after the package's files are gone: pnpm 12 stops on
+// ignored build scripts, then on the missing package each time again
+// (#8888). Its settings.json entry goes anyway, the others stay, and the
+// error says both.
+func TestPiRemoveCleansSettingsWhenPiFails(t *testing.T) {
+	here, _ := piTwo(t)
+	piFake(t)
+	write(t, filepath.Join(here, "settings.json"), `{"packages":["npm:pi-pnpm","npm:pi-keep"],"npmCommand":["pnpm"]}`)
+	piRun = func(string, string, ...string) (string, error) {
+		return "ERR_PNPM_IGNORED_BUILDS", errors.New("pi remove npm:pi-pnpm: ERR_PNPM_IGNORED_BUILDS")
+	}
+	_, err := RemovePiPackage("pi", "npm:pi-pnpm")
+	if err == nil || !strings.Contains(err.Error(), "ERR_PNPM_IGNORED_BUILDS") || !strings.Contains(err.Error(), "settings.json no longer lists it") {
+		t.Fatalf("err = %v, want pi's error and that settings.json was cleared", err)
+	}
+	if got := piSettingsPackages(t, here); len(got) != 1 || got[0] != "npm:pi-keep" {
+		t.Fatalf("packages after failed remove = %#v", got)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(here, "settings.json")); !strings.Contains(string(raw), `"npmCommand"`) {
+		t.Fatalf("the rest of settings.json went: %s", raw)
+	}
+
+	// pi took it out itself before failing: nothing more is written, and
+	// the error doesn't claim magpie did
+	write(t, filepath.Join(here, "settings.json"), `{"packages":["npm:pi-gone","npm:pi-keep"]}`)
+	piRun = func(_, dir string, _ ...string) (string, error) {
+		write(t, filepath.Join(dir, "settings.json"), `{"packages":["npm:pi-keep"]}`)
+		return "", errors.New("pi remove npm:pi-gone: failed")
+	}
+	if _, err := RemovePiPackage("pi", "npm:pi-gone"); err == nil || strings.Contains(err.Error(), "no longer lists") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := piSettingsPackages(t, here); len(got) != 1 || got[0] != "npm:pi-keep" {
+		t.Fatalf("packages = %#v", got)
+	}
+
+	// settings.json unreadable after pi failed: unknown, so not written
+	write(t, filepath.Join(here, "settings.json"), `{"packages":["npm:pi-bad"]}`)
+	piRun = func(_, dir string, _ ...string) (string, error) {
+		write(t, filepath.Join(dir, "settings.json"), `{"packages":[`)
+		return "", errors.New("pi remove npm:pi-bad: failed")
+	}
+	if _, err := RemovePiPackage("pi", "npm:pi-bad"); err == nil || !strings.Contains(err.Error(), "pi remove npm:pi-bad: failed") {
+		t.Fatalf("err = %v", err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(here, "settings.json")); string(raw) != `{"packages":[` {
+		t.Fatalf("an unreadable settings.json was written over: %s", raw)
+	}
+}
+
 // A settings.json that can't be read is unknown: nothing is installed into
 // it or removed from it, and pi isn't run.
 func TestPiInstallUnreadSettings(t *testing.T) {

@@ -319,6 +319,26 @@ var piRun = func(bin, dir string, args ...string) (string, error) {
 	return text, nil
 }
 
+// dropPackage takes the package id out of p's settings.json as it is
+// now, read again after pi ran, and says whether it was there.
+func (p piPlace) dropPackage(id string) (bool, error) {
+	s, err := p.settings()
+	if err != nil {
+		return false, err
+	}
+	next := []json.RawMessage{}
+	for _, r := range s.pkgs {
+		if x, ok := piPackageOf(r); ok && p.piIdentity(x.Source) == id {
+			continue
+		}
+		next = append(next, r)
+	}
+	if len(next) == len(s.pkgs) {
+		return false, nil
+	}
+	return true, edit.SetJSON(p.settingsPath(), edit.KV{Path: "packages", Value: next})
+}
+
 // InstallPiPackage installs a package from npm or git into a Pi: one
 // from the market, or one the search named (PiDirectAt).
 func InstallPiPackage(pi, source string) (*PiInstalled, error) {
@@ -400,6 +420,16 @@ func RemovePiPackage(pi, source string) (*PiInstalled, error) {
 	}
 	if bin := piBin(p); bin != "" {
 		if _, err := piRun(bin, p.dir, "remove", source); err != nil {
+			// pi may fail after the package's files are gone: pnpm 12
+			// stops on ignored build scripts, and then on the missing
+			// package each time again (#8888). The user asked for it
+			// gone, so its settings.json entry goes too, or Pi keeps
+			// loading it and this remove can never succeed.
+			if cleared, setErr := p.dropPackage(id); setErr != nil {
+				return nil, errors.Join(err, setErr)
+			} else if cleared {
+				return nil, fmt.Errorf("%w (%s's settings.json no longer lists it)", err, piLabel(p))
+			}
 			return nil, err
 		}
 		if has, err := p.has(id); err != nil {
