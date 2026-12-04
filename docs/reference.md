@@ -381,10 +381,15 @@ magpie provider refresh-every relay 6h  # the gateway fetches its list every 6h 
 magpie provider auto-include relay 'gpt-*' 're:claude-.*'  # a newly listed model these match is exposed (none clears)
 magpie provider test deepseek           # one tiny request per API, with latency
 magpie provider key deepseek sk-…       # replace the key
+pbpaste | magpie provider key deepseek -   # read it from stdin, out of the shell's history (--stdin too; add takes - as well)
 magpie provider rm deepseek
 magpie models                           # the catalog agents see
 magpie claude deepseek/deepseek-chat    # use it
 ```
+
+A word that starts with `-` and is no flag of magpie's is refused with the
+command's usage, and nothing is written; a flag typed where a name, a key
+or a value goes (`magpie save --force`) is refused too (#8932).
 
 Custom providers take `url=` (an OpenAI-compatible base), `anthropic=` (an
 Anthropic-compatible base), or both, plus `responses=` when the vendor has a

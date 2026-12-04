@@ -123,7 +123,7 @@ func libraryCmd(args []string) error {
 		}
 	case "mcp":
 		switch {
-		case len(rest) >= 3 && rest[0] == "add":
+		case len(rest) >= 3 && rest[0] == "add" && !strings.HasPrefix(rest[1], "-"):
 			var cmd, agents []string
 			var o library.ServerOpts
 			if cmd, o, err = library.SplitServerWords(rest[2:]); err != nil {

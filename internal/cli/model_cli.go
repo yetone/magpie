@@ -274,6 +274,11 @@ func modelName(args []string) error {
 		}
 		return nil
 	}
+	if !isReset(rest) {
+		if err := notFlags(rest, "a name"); err != nil {
+			return err
+		}
+	}
 	name := strings.Join(rest, " ")
 	if isReset(rest) {
 		name = ""
@@ -1208,6 +1213,9 @@ func modelUsageAlias(args []string) error {
 		return nil
 	}
 	to := args[1]
+	if err := notFlag(to, "a model"); err != nil {
+		return err
+	}
 	changed, err := provider.SetUsageAlias(from, to)
 	if err != nil {
 		return err
@@ -1553,6 +1561,11 @@ func modelWire(args []string) error {
 				" · --reset on it leaves that one in force"))
 		}
 		return nil
+	}
+	if !isReset(rest) {
+		if err := notFlags(rest, "a name"); err != nil {
+			return err
+		}
 	}
 	name := strings.Join(rest, " ")
 	if isReset(rest) {

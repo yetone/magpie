@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"math"
@@ -38,7 +39,7 @@ const providerUsage = `usage:
   magpie presets                          list the vendors magpie knows out of the box
   magpie provider <id>                    show one provider and its models
   magpie provider show <id>               the same
-  magpie provider add <preset> <key>      add a preset vendor   e.g. magpie provider add deepseek sk-…
+  magpie provider add <preset> <key|->    add a preset vendor   e.g. magpie provider add deepseek sk-… (- reads the key from stdin)
                                           again, it adds another (deepseek-2); k=v pairs too: id, name, header.X-Foo
   magpie provider add <name> k=v…         add a custom vendor   k: url, anthropic, responses, gemini, decide, key, models, catalog, icon, header.X-Foo, balance, balance.path, balance.method, balance.token, models.url, media.url, media.api, list, search, user-agent,
                                           access.key, access.secret (a Volcengine access key, or a Tencent Cloud SecretId and SecretKey, for its plan's windows;
@@ -101,7 +102,7 @@ const providerUsage = `usage:
                                           stream=off asks the vendor for every reply whole, for a relay
                                           whose streams hang; magpie streams it to an agent that asked
                                           for a stream; stream=on, the default, asks replies streamed
-  magpie provider key <id> <key>          change the API key
+  magpie provider key <id> <key|->        change the API key (- or --stdin reads it from stdin, out of the shell's history)
   magpie provider keys <id> [add [key…|-]]   print every key, one a line, or add keys (as words,
                                           or one a line on stdin), to carry them to another magpie
   magpie provider icon <id> <file|name>   give a custom provider a picture (PNG, JPEG, SVG…) or a built-in icon
@@ -637,13 +638,17 @@ func providerCmd(args []string) error {
 		return nil
 	case "key":
 		if len(rest) != 2 {
-			return fmt.Errorf("magpie provider key <id> <key>")
+			return fmt.Errorf("magpie provider key <id> <key | ->")
 		}
 		p, err := provider.Find(rest[0])
 		if err != nil {
 			return err
 		}
-		p.Key = rest[1]
+		key, err := keyArg(rest[1], "magpie provider key <id> <key | ->")
+		if err != nil {
+			return err
+		}
+		p.Key = key
 		if err := provider.Save(*p); err != nil {
 			return err
 		}
@@ -960,12 +965,19 @@ func addProvider(rest []string) error {
 	if pr, err := provider.FromPreset(strings.ToLower(rest[0])); err == nil {
 		p = pr
 		if len(rest) > 1 && !strings.Contains(rest[1], "=") {
-			p.Key = rest[1]
+			key, err := keyArg(rest[1], fmt.Sprintf("magpie provider add %s <key | ->", rest[0]))
+			if err != nil {
+				return err
+			}
+			p.Key = key
 			rest = rest[2:]
 		} else {
 			rest = rest[1:]
 		}
 	} else {
+		if strings.HasPrefix(rest[0], "-") {
+			return fmt.Errorf("magpie provider add <preset> <key>   or   magpie provider add <name> k=v…\n\n%s", providerUsage)
+		}
 		p = provider.Provider{Name: rest[0]}
 		rest = rest[1:]
 	}
@@ -983,6 +995,27 @@ func addProvider(rest []string) error {
 		return err
 	}
 	return announce(id)
+}
+
+// keyArg resolves a CLI key argument: "-" or "--stdin" reads one key from
+// stdin, and any other leading-"-" flag is rejected with usage.
+func keyArg(v, usage string) (string, error) {
+	if v == "-" || v == "--stdin" {
+		b, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
+		if err != nil {
+			return "", err
+		}
+		s := strings.TrimSpace(string(b))
+		if s == "" {
+			return "", fmt.Errorf("no key came on stdin")
+		}
+		return s, nil
+	}
+	// a flag is never a key (--help, --bogus)
+	if strings.HasPrefix(v, "-") {
+		return "", fmt.Errorf("%s is a flag, not a key: nothing was changed\n\nusage: %s", v, usage)
+	}
+	return v, nil
 }
 
 // saveNew saves a provider the user just added, then asks the vendor for

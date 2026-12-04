@@ -143,6 +143,8 @@ func searchCmd(args []string) error {
 				if a.Pick = p; p == "" {
 					a.Pick = "turns"
 				}
+			} else if isFlag(v) {
+				return fmt.Errorf("%s is a flag, not a key: nothing was changed", v)
 			} else if a.Key == "" {
 				a.Key = v
 			} else {

@@ -59,6 +59,9 @@ func settingsCmd(args []string) error {
 		if len(rest) != 3 {
 			return fmt.Errorf("usage: magpie settings set <key> <value>: nothing was changed")
 		}
+		if err := notFlag(rest[2], "a value"); err != nil {
+			return err
+		}
 		return settingsSet(rest[1], rest[2], false)
 	case "reset":
 		if len(rest) != 2 {

@@ -41,6 +41,8 @@ func modelID(args []string) error {
 	id := strings.TrimSpace(args[1])
 	if isReset(args[1:]) {
 		id = ""
+	} else if err := notFlag(id, "an id"); err != nil {
+		return err
 	}
 	// the provider's own id of it, before it is listed anew
 	own := p.OwnModelID(model)

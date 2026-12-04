@@ -99,7 +99,7 @@ const usage = `magpie — one place to pick every agent's model
 
   magpie providers                list your providers: host, key, models, who uses them
   magpie presets                  the vendors magpie knows: add one with just a key
-  magpie provider add <preset> <key>   e.g. magpie provider add deepseek sk-…
+  magpie provider add <preset> <key|-> e.g. magpie provider add deepseek sk-…
   magpie provider add <name> k=v…      a custom vendor (magpie provider for the fields)
   magpie provider key|models|test|rm <id>
   magpie provider fallback <id> <provider/model>…   use these when it's out of quota or down
@@ -448,6 +448,12 @@ func run(args []string) error {
 	if helpAsked(args) {
 		fmt.Println(strings.TrimRight(helpFor(args), "\n"))
 		return nil
+	}
+	// nor is a flag no command takes ever read as a name, a key or a
+	// model: `magpie gateway-key add --readonly` made a full-access key
+	// named "--readonly" (#8932)
+	if f := strayFlag(args); f != "" {
+		return fmt.Errorf("unknown flag %s: nothing was changed\n\n%s", f, strings.TrimRight(helpFor(args), "\n"))
 	}
 	// nor is anything for the version or the notices: startUp read the
 	// providers, which started a plugin host beside the running gateway's
@@ -1187,7 +1193,7 @@ func profiles(args []string) error {
 		}
 		return nil
 	case "save":
-		if len(args) < 2 {
+		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
 			return fmt.Errorf("usage: magpie save <name>")
 		}
 		p, err := profile.Snapshot()

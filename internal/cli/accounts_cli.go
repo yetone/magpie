@@ -64,6 +64,9 @@ func accountsCmd(args []string) error {
 		if len(args) != 5 {
 			return fmt.Errorf("%s", usage)
 		}
+		if err := notFlag(args[4], "a project id"); err != nil {
+			return err
+		}
 		id, err := agentID(args[2])
 		if err != nil {
 			return err
@@ -83,6 +86,13 @@ func accountsCmd(args []string) error {
 		// never written to the vendor's or plugin's sign-in
 		if len(args) < 4 {
 			return fmt.Errorf("%s", usage)
+		}
+		if !(len(args) == 5 && args[4] == "--clear") {
+			for _, w := range args[4:] {
+				if err := notFlag(w, "a name"); err != nil {
+					return err
+				}
+			}
 		}
 		id, err := agentID(args[2])
 		if err != nil {

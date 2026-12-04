@@ -119,6 +119,9 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 	var own string
 	if (action == "add" || action == "rotate") && len(args) == 4 && args[2] == "--key" {
 		own = args[3]
+		if err := notFlag(own, "a key"); err != nil {
+			return err
+		}
 		if own == "-" {
 			b, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
 			if err != nil {
@@ -192,6 +195,9 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 		in.Secret = own
 	}
 	if action == "add" {
+		if strings.HasPrefix(args[1], "-") {
+			return fmt.Errorf("usage: magpie gateway-key add <name> [--key <value> | --key -] [--read-only]")
+		}
 		in = access.Change{Name: args[1], Secret: own, ReadOnly: readOnly}
 	}
 	secret, err := access.Update(action+"-key", in)
@@ -807,6 +813,9 @@ func gatewayKeyGroups(out io.Writer, args []string) error {
 		if len(args) < 2 {
 			return usage
 		}
+		if err := notFlag(args[1], "a name"); err != nil {
+			return err
+		}
 		g, err := access.SaveAccountGroup(access.AccountGroup{Name: args[1], Accounts: args[2:]})
 		if err != nil {
 			return err
@@ -816,6 +825,11 @@ func gatewayKeyGroups(out io.Writer, args []string) error {
 	case "set", "rename":
 		if len(args) < 2 || (args[0] == "rename" && len(args) != 3) {
 			return usage
+		}
+		if args[0] == "rename" {
+			if err := notFlag(args[2], "a name"); err != nil {
+				return err
+			}
 		}
 		g, err := access.FindAccountGroup(args[1])
 		if err != nil {

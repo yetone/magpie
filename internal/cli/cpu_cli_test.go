@@ -38,7 +38,8 @@ func TestCPUHelpAndBadArgsWriteNothing(t *testing.T) {
 		{"cpu", "--seconds"}, {"cpu", "--seconds", "4"}, {"cpu", "--seconds", "121"}, {"cpu", "--seconds=0"}, {"cpu", "--seconds", "x"},
 		{"cpu", "--seconds", "30s"}, {"cpu", "--seconds=-5"}, {"cpu", "--seconds", "10", "--seconds", "20"}, {"cpu", "x.pb.gz", "--seconds"},
 	} {
-		if _, err := runOut(t, args...); err == nil || !strings.Contains(err.Error(), "nothing was recorded") {
+		// a flag no command takes (-s) is refused before cpu reads it (#8932)
+		if _, err := runOut(t, args...); err == nil || !strings.Contains(err.Error(), "nothing was recorded") && !strings.Contains(err.Error(), "unknown flag") {
 			t.Errorf("magpie %s: %v", strings.Join(args, " "), err)
 		}
 	}
