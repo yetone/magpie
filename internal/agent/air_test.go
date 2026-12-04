@@ -320,3 +320,27 @@ func TestAirFindsACPRegistryOpenCode(t *testing.T) {
 		}
 	}
 }
+
+// The ACP registry lists OpenCode under a legacy id too, opencode-v2
+// ("OpenCode (legacy ID)", the same archives), and an IDE that installed
+// that one unpacked it into acp-agents/opencode-v2: Air's Magpie agent got
+// a bare "opencode" on a computer with OpenCode only there (0xt7ink on X,
+// Air listed no models).
+func TestAirFindsACPRegistryOpenCodeUnderItsLegacyID(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	for _, c := range []struct{ goos, name, want string }{
+		{"darwin", "opencode", filepath.Join(home, "Library", "Caches", "JetBrains", "IntelliJIdea2026.3", "acp-agents", "opencode-v2", "2.4.4", "opencode")},
+		{"linux", "opencode", filepath.Join(home, ".cache", "JetBrains", "PyCharm2026.3", "acp-agents", "opencode-v2", "2.4.4", "opencode")},
+		{"windows", "opencode.exe", filepath.Join(home, "AppData", "Local", "JetBrains", "GoLand2026.3", "acp-agents", "opencode-v2", "2.4.4", "opencode.exe")},
+		{"darwin", "opencode", filepath.Join(home, "Library", "Application Support", "Zed", "external_agents", "registry", "opencode-v2", "v_2.4.4", "opencode")},
+	} {
+		writeFile(t, c.want, "#!/bin/sh\n")
+		if got := acpOpenCode(home, c.name, c.goos); got != c.want {
+			t.Fatalf("%s: got %q, want %q", c.goos, got, c.want)
+		}
+		os.RemoveAll(filepath.Dir(filepath.Dir(c.want)))
+	}
+}

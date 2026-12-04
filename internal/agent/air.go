@@ -84,27 +84,34 @@ var airOpenCode = func(home string) string {
 	return acpOpenCode(home, name, runtime.GOOS)
 }
 
+// acpOpenCodeIDs are the ACP registry's ids for OpenCode, each unpacked
+// into a folder of its own name: opencode, and opencode-v2, listed as
+// "OpenCode (legacy ID)" with the same archives (the registry the Air
+// plugin of 2026.3 reads, opencode 2.4.4 under both). An IDE that installed
+// it under the legacy id has it only there.
+var acpOpenCodeIDs = []string{"opencode", "opencode-v2"}
+
 // acpOpenCode is an OpenCode a JetBrains IDE or Zed installed from the ACP
 // registry, unpacked into the editor's own folder and on no PATH (#2423:
 // IDEA's at ~/Library/Caches/JetBrains/IntelliJIdea2026.2/acp-agents/
-// opencode/1.19.0/opencode); the newest when there are several, "" when
-// none.
+// opencode/1.19.0/opencode), under any of its registry ids; the newest
+// when there are several, "" when none.
 func acpOpenCode(home, name, goos string) string {
-	var globs []string
+	var roots []string
 	switch goos {
 	case "darwin":
-		globs = []string{
-			filepath.Join(home, "Library", "Caches", "JetBrains", "*", "acp-agents", "opencode", "*", name),
-			filepath.Join(home, "Library", "Application Support", "Zed", "external_agents", "registry", "opencode", "*", name),
+		roots = []string{
+			filepath.Join(home, "Library", "Caches", "JetBrains", "*", "acp-agents"),
+			filepath.Join(home, "Library", "Application Support", "Zed", "external_agents", "registry"),
 		}
 	case "windows":
 		local := appdir.Getenv("LOCALAPPDATA")
 		if local == "" {
 			local = filepath.Join(home, "AppData", "Local")
 		}
-		globs = []string{
-			filepath.Join(local, "JetBrains", "*", "acp-agents", "opencode", "*", name),
-			filepath.Join(local, "Zed", "external_agents", "registry", "opencode", "*", name),
+		roots = []string{
+			filepath.Join(local, "JetBrains", "*", "acp-agents"),
+			filepath.Join(local, "Zed", "external_agents", "registry"),
 		}
 	default:
 		cache := appdir.Getenv("XDG_CACHE_HOME")
@@ -115,9 +122,15 @@ func acpOpenCode(home, name, goos string) string {
 		if data == "" {
 			data = filepath.Join(home, ".local", "share")
 		}
-		globs = []string{
-			filepath.Join(cache, "JetBrains", "*", "acp-agents", "opencode", "*", name),
-			filepath.Join(data, "zed", "external_agents", "registry", "opencode", "*", name),
+		roots = []string{
+			filepath.Join(cache, "JetBrains", "*", "acp-agents"),
+			filepath.Join(data, "zed", "external_agents", "registry"),
+		}
+	}
+	var globs []string
+	for _, r := range roots {
+		for _, id := range acpOpenCodeIDs {
+			globs = append(globs, filepath.Join(r, id, "*", name))
 		}
 	}
 	best, at := "", time.Time{}
