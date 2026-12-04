@@ -189,7 +189,7 @@ func useConflictingPlanCatalogs(t *testing.T) {
 	const data = `{
 		"volcengine-coding-plan":{"id":"volcengine-coding-plan","name":"Plan","models":{
 			"glm-5.3-flash":{"id":"glm-5.3-flash","name":"Plan GLM","limit":{"context":1000000,"output":131072},"modalities":{"input":["text"],"output":["text"]}},
-				"glm-5.4":{"id":"glm-5.4","name":"Catalog GLM","limit":{"context":1000000,"output":131072},"modalities":{"input":["text","image"],"output":["text"]}},
+			"minimax-m3":{"id":"minimax-m3","name":"Catalog MiniMax","limit":{"context":1000000,"output":131072},"modalities":{"input":["text","image"],"output":["text"]}},
 			"deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"Plan DeepSeek","limit":{"context":1000000,"output":131072},"modalities":{"input":["text","image"],"output":["text"]}}
 		}},
 		"volcengine":{"id":"volcengine","name":"API","models":{
@@ -233,11 +233,11 @@ func TestPlanCatalogFallbackUsesOwnLimits(t *testing.T) {
 	}
 }
 
-// models.dev listed glm-5.4 for Volcengine's plans on 11-29, while the
-// vendor's plan pages cached in the comments above still stopped at
-// glm-5.3. A catalog-only model is not a documented plan model and must
-// not be offered until Volcengine names it (#8169, second item).
-func TestPlanCatalogDoesNotAddVolcengineCatalogOnlyGLM54(t *testing.T) {
+// A model in models.dev's plan catalog that the vendor's plan pages don't
+// name is not a documented plan model and is never offered (#8169, second
+// item). models.dev listed glm-5.4 on 11-29, before Volcengine's pages did;
+// minimax-m3 left those pages on 12-04 and stands for any such model here.
+func TestPlanCatalogDoesNotAddVolcengineCatalogOnlyModel(t *testing.T) {
 	useConflictingPlanCatalogs(t)
 	p := normalize(planRegionProvider(t, "volcengine", "coding", "unused"))
 	p.Models = nil
@@ -245,8 +245,8 @@ func TestPlanCatalogDoesNotAddVolcengineCatalogOnlyGLM54(t *testing.T) {
 		name   string
 		models []catalog.Model
 	}{{"Available", p.Available()}, {"Exposed", p.Exposed()}} {
-		if slices.ContainsFunc(surface.models, func(m catalog.Model) bool { return m.ID == "glm-5.4" }) {
-			t.Errorf("%s added glm-5.4 from models.dev without Volcengine documentation", surface.name)
+		if slices.ContainsFunc(surface.models, func(m catalog.Model) bool { return m.ID == "minimax-m3" }) {
+			t.Errorf("%s added minimax-m3 from models.dev without Volcengine documentation", surface.name)
 		}
 	}
 }

@@ -168,28 +168,25 @@ func TestVolcengineModelLists(t *testing.T) {
 	}
 }
 
-// The plans' models are their docs' (套餐概览 1925114 and 2366394, 快速开始
-// 1928261, read 10-29): kimi-k3.1-pro and deepseek-v4.1-flash-economy
-// came, doubao-seed-2.1-turbo and kimi-k2.7-code went, minimax-m3 stays
-// until it goes offline, and the Agent Plan draws with Seedream 5.0 Flash
-// too. A user's own pick of a model the plan dropped is still theirs.
+// The plans' models are their docs' (套餐概览 1925114 and 2366394, read
+// 12-04): kimi-k3.1-pro and deepseek-v4.1-flash-economy came and
+// doubao-seed-2.1-turbo and kimi-k2.7-code went (10-29), glm-5.4 came and
+// minimax-m3 went (12-04, XYenon), kimi-k3 stays until it goes offline,
+// and the Agent Plan draws with Seedream 5.0 Flash too. A user's own pick
+// of a model the plan dropped is still theirs.
 func TestVolcenginePlanModelsAsDocumented(t *testing.T) {
 	pr := Preset("volcengine")
 	coding, agent := pr.Regions[0], pr.Regions[1]
 	for _, r := range []Region{coding, agent} {
-		for _, id := range []string{"kimi-k3.1-pro", "deepseek-v4.1-flash-economy", "minimax-m3", "kimi-k3", "deepseek-v4.1-flash"} {
+		for _, id := range []string{"kimi-k3.1-pro", "deepseek-v4.1-flash-economy", "glm-5.4", "kimi-k3", "deepseek-v4.1-flash"} {
 			if !slices.Contains(r.Models, id) {
 				t.Errorf("%s: %s missing from %v", r.ID, id, r.Models)
 			}
 		}
-		for _, id := range []string{"doubao-seed-2.1-turbo", "kimi-k2.7-code"} {
+		for _, id := range []string{"doubao-seed-2.1-turbo", "kimi-k2.7-code", "minimax-m3"} {
 			if slices.Contains(r.Models, id) {
 				t.Errorf("%s: %s is offline but listed", r.ID, id)
 			}
-		}
-		// models.dev listed it on 11-29, but these plan pages did not.
-		if slices.Contains(r.Models, "glm-5.4") {
-			t.Errorf("%s: glm-5.4 has no Volcengine plan documentation", r.ID)
 		}
 	}
 	// The Agent Plan's image and video models, as its 套餐概览 lists them
@@ -249,7 +246,7 @@ func TestArkPlanModelsSeeAsTheDocsSay(t *testing.T) {
 	for _, m := range p.planModels(nil) {
 		ms[m.ID] = m
 	}
-	for _, id := range []string{"glm-5.3-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "kimi-k3", "kimi-k2.8-preview", "minimax-m3"} {
+	for _, id := range []string{"glm-5.4", "glm-5.3-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "kimi-k3", "kimi-k2.8-preview"} {
 		m, ok := ms[id]
 		if !ok {
 			t.Errorf("%s isn't a plan model", id)
