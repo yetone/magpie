@@ -1115,6 +1115,9 @@ function usageSum(groups) {
     for (const [k, v] of Object.entries(g)) {
       if (typeof v === "number") s[k] = (s[k] || 0) + v;
       else if (k === "own" && v) s.own = add(s.own || {}, v);
+      // the speeds' histograms too: Other's speed is the median of all its
+      // replies, as the speed ranking's Other is (#8806)
+      else if (k === "rates" && v) s.rates = ledRatesPlus(s.rates, v);
     }
     return s;
   };
