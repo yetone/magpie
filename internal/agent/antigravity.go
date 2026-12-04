@@ -68,8 +68,12 @@ const (
 
 // antigravityCatalog is the catalog Antigravity's app is pointed at: the
 // gateway's models, each with its window (gateway.antigravityModels).
-func antigravityCatalog() string {
-	return gateway.URL() + "/v1/models?format=" + gateway.AntigravityFormat
+func antigravityCatalog() string { return antigravityCatalogAt(gateway.URL()) }
+
+// antigravityCatalogAt is antigravityCatalog at gw, the gateway as the
+// app's language server reaches it.
+func antigravityCatalogAt(gw string) string {
+	return gw + "/v1/models?format=" + gateway.AntigravityFormat
 }
 
 // antigravityAdmin is where an organisation's admin_settings.json is kept
@@ -93,6 +97,17 @@ func antigravityAdmin() string {
 // antigravityAdminPath is antigravityAdmin, swapped by a test.
 var antigravityAdminPath = antigravityAdmin
 
+// antigravityAdminAt is the admin_settings.json of the system the app's
+// language server runs on at a place: a WSL distro's own
+// /etc/antigravity, the Linux path its language server reads (2.35.1's
+// language_server names it), as magpie opens it; this machine's otherwise.
+func antigravityAdminAt(at place) string {
+	if at.sys != nil {
+		return at.sys("/etc/antigravity/admin_settings.json")
+	}
+	return antigravityAdminPath()
+}
+
 // antigravityFiles are the files Antigravity's app takes its gateway from,
 // newest first: ~/.gemini/config/config.json from 2.30 on, where the app
 // also keeps its userSettings and plugins, and ~/.antigravity/settings.json
@@ -112,12 +127,39 @@ func antigravityFiles(home string) []string {
 type agyFile struct {
 	path                                          string
 	stashGateway, stashModel, stashList, stashSrc string
+	// gw is the gateway as the language server that reads the file
+	// reaches it: a WSL distro's way to Windows (distro.base) for one
+	// there; nil: gateway.URL
+	gw func() string
 }
 
 func newAgyFile(path string) agyFile {
 	k := "antigravity:" + path + ":"
 	return agyFile{path: path, stashGateway: k + "gateway", stashModel: k + "defaultModelId", stashList: k + "list", stashSrc: k + "listSource"}
 }
+
+// newAgyFileAt is newAgyFile for a file at a place, read by a language
+// server that reaches the gateway as the place does.
+func newAgyFileAt(at place, path string) agyFile {
+	f := newAgyFile(path)
+	f.gw = at.gw
+	return f
+}
+
+func (f agyFile) url() string {
+	if f.gw != nil {
+		return f.gw()
+	}
+	return gateway.URL()
+}
+
+// gateway is magpie's gateway block for the file
+func (f agyFile) gateway() map[string]any {
+	gw := f.url()
+	return map[string]any{"enabled": true, "url": gw, "apiKey": agentKeyAt("antigravity", gw), "wireProtocol": "openai"}
+}
+
+func (f agyFile) catalog() string { return antigravityCatalogAt(f.url()) }
 
 func (f agyFile) model() string { return jsonGet(f.path, antigravityModel)() }
 
@@ -126,10 +168,6 @@ func (f agyFile) wired() bool {
 	on, _ := edit.GetJSON(f.path, "gateway.enabled")
 	key, _ := edit.GetJSON(f.path, "gateway.apiKey")
 	return on == "true" && gatewayKey(key)
-}
-
-func antigravityGateway() map[string]any {
-	return map[string]any{"enabled": true, "url": gateway.URL(), "apiKey": agentKey("antigravity"), "wireProtocol": "openai"}
 }
 
 // keepSource stashes a catalog of the user's that a file wired before
@@ -192,12 +230,12 @@ func (f agyFile) connect(ref string) error {
 		return err
 	}
 	// set again on magpie, what the user added to its block stays
-	block := any(antigravityGateway())
+	block := any(f.gateway())
 	if on {
 		f.keepSource()
-		block = theirsKept(f.path, "gateway", func() any { return antigravityGateway() })()
+		block = theirsKept(f.path, "gateway", func() any { return f.gateway() })()
 	}
-	kv := []edit.KV{{Path: "gateway", Value: block}, {Path: antigravitySource, Value: antigravityCatalog()}}
+	kv := []edit.KV{{Path: "gateway", Value: block}, {Path: antigravitySource, Value: f.catalog()}}
 	if ref != "" {
 		kv = append(kv, edit.KV{Path: antigravityModel, Value: gateway.AntigravityModel(ref, provider.AgentEffort("antigravity"))})
 	} else if !on {
@@ -247,14 +285,14 @@ func (f agyFile) leave(v string, always bool) error {
 // sync brings a wired file's gateway and catalog to the gateway's current
 // address, and the model it starts on to a level the catalog lists
 func (f agyFile) sync() error {
-	if err := syncJSON(f.path, "gateway", theirsKept(f.path, "gateway", func() any { return antigravityGateway() })); err != nil {
+	if err := syncJSON(f.path, "gateway", theirsKept(f.path, "gateway", func() any { return f.gateway() })); err != nil {
 		return err
 	}
 	// the catalog at the gateway's address, and on a file wired before
 	// magpie wrote one, so its windows reach it too
-	if v, _ := edit.GetJSON(f.path, antigravitySource); v != antigravityCatalog() {
+	if v, _ := edit.GetJSON(f.path, antigravitySource); v != f.catalog() {
 		f.keepSource()
-		if err := edit.SetJSON(f.path, edit.KV{Path: antigravitySource, Value: antigravityCatalog()}); err != nil {
+		if err := edit.SetJSON(f.path, edit.KV{Path: antigravitySource, Value: f.catalog()}); err != nil {
 			return err
 		}
 	}
@@ -264,11 +302,27 @@ func (f agyFile) sync() error {
 	return f.startOn(f.model(), "")
 }
 
-func antigravity(home string) *Agent {
+func antigravity(home string) *Agent { return antigravityIn(here(home)) }
+
+// antigravityIn is the app's wiring at a place: this machine's home, or a
+// WSL distro's the app is connected to. In WSL mode (2.30 on, its
+// dist/wsl.js) the Windows app starts its language server in the distro
+// (wsl.exe -d <distro> --exec sh -c …, installed at
+// $HOME/.antigravity-server/bin/<version>/language_server), and that
+// language server reads the gateway in the distro's own
+// ~/.gemini/config/config.json, not Windows': with only Windows' wired,
+// the app connected to WSL asked for a Google sign-in (leezi52033 on X).
+// The distro's has only config.json: the WSL mode came after 2.29, the
+// last to read ~/.antigravity/settings.json.
+func antigravityIn(at place) *Agent {
+	home := at.home
 	paths := antigravityFiles(home)
+	if at.spell != nil {
+		paths = paths[:1]
+	}
 	files := make([]agyFile, len(paths))
 	for i, p := range paths {
-		files[i] = newAgyFile(p)
+		files[i] = newAgyFileAt(at, at.open(p))
 	}
 	legacy := files[len(files)-1]
 	dir, path := filepath.Dir(legacy.path), legacy.path
@@ -359,17 +413,18 @@ func antigravity(home string) *Agent {
 			if !wired() {
 				return ""
 			}
-			if p := antigravityAdminPath(); p != "" {
+			if p := antigravityAdminAt(at); p != "" {
 				if u, ok := edit.GetJSON(p, "gateway.url"); ok && u != "" {
-					return noticeAntigravityAdmin.say("path", p)
+					return noticeAntigravityAdmin.say("path", at.native(p))
 				}
 			}
-			if u := os.Getenv("AGY_LLM_GATEWAY_URL"); u != "" && u != gateway.URL() {
+			// a distro's variables aren't magpie's to read
+			if u := antigravityEnvURL(at); u != "" && u != gateway.URL() {
 				return noticeAntigravityEnv.say("url", u)
 			}
 			for _, f := range files {
 				if s := wiringOff("Antigravity", f.path, func(k string) (string, bool) { return edit.GetJSON(f.path, "gateway."+k) },
-					"url", gateway.URL(), "apiKey", agentKey("antigravity")); s != "" {
+					"url", f.url(), "apiKey", agentKeyAt("antigravity", f.url())); s != "" {
 					return s
 				}
 			}
@@ -452,6 +507,16 @@ func init() {
 		}
 		return ""
 	}
+}
+
+// antigravityEnvURL is AGY_LLM_GATEWAY_URL as the app's language server at
+// a place has it: this machine's; "" for a distro's, whose variables
+// magpie can't read.
+func antigravityEnvURL(at place) string {
+	if at.spell != nil {
+		return ""
+	}
+	return os.Getenv("AGY_LLM_GATEWAY_URL")
 }
 
 // antigravityBase is the model the app starts on without the level its

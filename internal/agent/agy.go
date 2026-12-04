@@ -255,12 +255,14 @@ func agyThroughApp(at place) func() string {
 		if !f.wired() {
 			return ""
 		}
-		if p := antigravityAdminPath(); p != "" {
-			if u, ok := edit.GetJSON(p, "gateway.url"); ok && u != "" && u != gateway.URL() {
+		// a distro's agy reads its own system's admin file, and reaches
+		// the gateway as the distro does (antigravityAdminAt)
+		if p := antigravityAdminAt(at); p != "" {
+			if u, ok := edit.GetJSON(p, "gateway.url"); ok && u != "" && u != at.gw() {
 				return ""
 			}
 		}
-		if u := os.Getenv("AGY_LLM_GATEWAY_URL"); u != "" && u != gateway.URL() {
+		if u := antigravityEnvURL(at); u != "" && u != gateway.URL() {
 			return ""
 		}
 		return "Antigravity"
