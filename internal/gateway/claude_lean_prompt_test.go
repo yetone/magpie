@@ -242,6 +242,38 @@ func TestClaudeCallerEnvironmentInAMessageIsNamedByItsFolder(t *testing.T) {
 	}
 }
 
+// A client Claude Code that gives its environment as a <system-reminder>
+// of its own in the user's first turn (2.1.336 to a server it sends no
+// system message) is named by its folder in a lean run too, after the
+// instructions, and its environment reaches the model as it gave it
+// (kitty123152 on X: a Mac client of a Linux gateway was told the
+// environment given elsewhere isn't its tools', and took the run's temp
+// folder for the only one it could work in).
+func TestClaudeCallerEnvironmentInAUserReminderIsNamedByItsFolder(t *testing.T) {
+	body := claudeCodeTurnBody(claudeCodeEnvReminder("/Users/someone/proj"), "turn-one")
+	const last = "the one whose working directory is /Users/someone/proj is the one every tool runs in"
+	for _, lean := range []bool{false, true} {
+		h, runs := newLeanHarness(t)
+		leanSetting(t, lean)
+		h.from = "192.0.2.7:51000"
+		h.post(body)
+		one := told(t, runs(), "turn-one")
+		if lean {
+			if !strings.HasSuffix(one.system, envTurnsNote("/Users/someone/proj")) || strings.Contains(one.system, "not the one the tools run on") {
+				t.Fatalf("lean: system %q", one.system)
+			}
+			if !strings.Contains(one.log, "Platform: darwin") {
+				t.Fatalf("lean: the caller's environment didn't reach the model: %s", one.log)
+			}
+			continue
+		}
+		msg := one.log[strings.Index(one.log, "\ntold "):]
+		if strings.Count(msg, last) != 1 || strings.Contains(msg, "not the one the tools run on") || !strings.Contains(msg, "Platform: darwin") {
+			t.Fatalf("told: %s", msg)
+		}
+	}
+}
+
 // A client Claude Code's instructions are Claude Code's system prompt
 // already: its run is started with them as its system prompt, setting
 // off, so Anthropic is sent Claude Code's prompt once and not the run's

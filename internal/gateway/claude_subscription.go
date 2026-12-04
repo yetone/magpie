@@ -625,8 +625,10 @@ func clientNamedWorkDir(req *Request) string {
 // working directory: /x", alone on its line or inside a longer one) is no
 // caller's word. Only the forms a caller states in a turn are read there
 // (Codex's <environment_context> is one of the user's, OpenCode's <env> a
-// later message), and a line quoted from Claude Code's own words — its
-// instructions or a --bare run's "CWD:" — is never one of them.
+// later message, Claude Code's environment as a <system-reminder> text of
+// its own, claudeEnvReminder), and a line quoted from Claude Code's own
+// words — its instructions or a --bare run's "CWD:" — is never one of
+// them.
 //
 // Of the texts that name a folder, the first goes: the one the
 // conversation started in (in that text, its last line). A caller that
@@ -679,12 +681,42 @@ func clientNamedWorkPlace(req *Request) (dir string, inTurns bool) {
 			continue
 		}
 		for _, p := range m.Parts {
-			if p.Kind == Text {
-				look(p.Text, true, clientTurnWorkDir)
+			if p.Kind != Text {
+				continue
 			}
+			if env, ok := claudeEnvReminder(p.Text); ok {
+				look(env, true, clientSaidWorkDir)
+				continue
+			}
+			look(p.Text, true, clientTurnWorkDir)
 		}
 	}
 	return dir, inTurns
+}
+
+// claudeEnvReminder is the environment a client Claude Code gives in a
+// user turn, as a text of its own: "<system-reminder>\n# Environment\nYou
+// have been invoked in the following environment: \n - Primary working
+// directory: /x …</system-reminder>" (2.1.336 to a server it sends no
+// {role: "system"} message, captured), or "# Environment update" when its
+// folder moved. Unread, a Claude Code client on this computer had its run
+// work in magpie's own folder and told nothing more, its model given two
+// working directories, the client's and the run's, and a client on
+// another computer was told the environment "given elsewhere" is not its
+// tools', which both were (kitty123152 on X). Only a whole text that is
+// Claude Code's reminder of its environment is read: a line a user quotes
+// is still no caller's word.
+func claudeEnvReminder(text string) (string, bool) {
+	t := strings.TrimSpace(text)
+	body, ok := strings.CutPrefix(t, "<system-reminder>")
+	if !ok || !strings.HasSuffix(body, "</system-reminder>") {
+		return "", false
+	}
+	body = strings.TrimSpace(strings.TrimSuffix(body, "</system-reminder>"))
+	if !strings.HasPrefix(body, "# Environment\n") && !strings.HasPrefix(body, "# Environment update\n") {
+		return "", false
+	}
+	return body, true
 }
 
 // clientSaidWorkDir is where the caller itself says its working directory
@@ -5981,7 +6013,8 @@ const envUnknownNote = "\n\nThe environment given elsewhere in this conversation
 
 // envTurnsNote is envElsewhereNote, in either mode, for a caller whose
 // environment is in its messages, not its instructions (Claude Code
-// 2.1.296 and later, req.envInTurns), dir the working directory it names.
+// 2.1.296 and later, as a {role: "system"} message or a <system-reminder>
+// in the user's turn, req.envInTurns), dir the working directory it names.
 // envElsewhereNote pointed the model at instructions that describe no
 // environment. d77da5bff then said the last environment given is the
 // caller's, taking the run's own to come first; but the run's Claude Code

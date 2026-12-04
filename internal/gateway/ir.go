@@ -218,8 +218,9 @@ type Request struct {
 	// another machine than the one the tools run on (envElsewhereNote).
 	envElsewhere bool
 	// envInTurns: that working directory is named in a message (Claude
-	// Code's environment as a {role: "system"} message), not in the
-	// caller's instructions (envTurnsNote).
+	// Code's environment as a {role: "system"} message, or as a
+	// <system-reminder> in the user's turn), not in the caller's
+	// instructions (envTurnsNote).
 	envInTurns bool
 	// envDir: that working directory, as the caller names it.
 	envDir string

@@ -2177,10 +2177,40 @@ in the system prompt. For such a caller (`Request.envInTurns`, from
 pointed at instructions that describe none, while the caller's came
 after them as a message (packinggoods again, after v0.1.2093). Its
 instructions, or a lean run's system prompt, end with `envTurnsNote`
-instead: of the environments the conversation gives, the last one is
-where every tool runs. The run's own is always the first, at the start
-of its first message, so the last is the caller's. Not measured: whether
-a real model on a Windows gateway then stops writing PowerShell.
+instead: of the environments the conversation gives, the one whose
+working directory is the caller's is where every tool runs. It names the
+folder, not a place: which environment comes last depends on Claude
+Code's version and the model. Not measured: whether a real model on a
+Windows gateway then stops writing PowerShell.
+
+Claude Code 2.1.336, as a client of a server it sends no
+`mid-conversation-system` beta to (magpie's gateway), gives its
+environment as neither: it is a `<system-reminder>` text of its own at the
+head of the user's first turn ("# Environment\nYou have been invoked in
+the following environment: \n - Primary working directory: X …"), beside
+its hooks' output, its CLAUDE.md and the date. `clientNamedWorkPlace`
+read a user turn only for the forms other callers state there, so such a
+caller named no folder. On this computer its run worked in the shared
+folder and was told nothing more, so the model had two working
+directories, the client's and the run's. On another computer it was told
+`envUnknownNote`, that the environment given elsewhere is not the tools',
+which fits the client's as well as the run's (kitty123152 on X: a Mac
+client of a Linux gateway, whose model took
+`/tmp/magpie-claude-work-<uid>` for the only folder it could work in).
+`claudeEnvReminder` reads a text that is wholly such a reminder ("#
+Environment" or "# Environment update") as the caller's own word, so a
+caller on this computer has its run work in its folder, and one elsewhere
+is told `envTurnsNote`. A user's text that quotes the reminder, or a
+reminder of something else that names a folder, is still not read.
+
+The client's hooks' output and CLAUDE.md in that turn are the client's
+and reach the model as the client sent them. The run's own are none:
+under a real Claude Code 2.1.336 with a SessionStart and a
+UserPromptSubmit hook, and a CLAUDE.md, in the user's settings, the
+work folder's `.claude/settings.json` and `settings.local.json`, and the
+work folder, the run's request had none of them, in `-p` and in the
+interactive mode. A hook in the managed settings (`/etc/claude-code` on
+Linux) was not tried: `--setting-sources` doesn't cover it.
 
 Nothing else of the folder reaches the run. `--setting-sources ""` loads
 no CLAUDE.md, settings or skills from it. That also kept the user's own
