@@ -861,12 +861,17 @@ answers to agents do (below), so `docker exec magpie magpie artifacts`
 lists the addresses a browser away opens (`artifactLink`, #8014); `open`
 opens this computer's browser at this computer's address.
 
-Work › Artifacts' addresses are this computer's (127.0.0.1). A viewer of `magpie web`
-from another computer (`remotePage` in app.js) opens, copies and installs
-them at the page's own address instead (`at` in artifacts.js), which its
-port hands to the gateway: the page reads there as a shared copy, while
-magpie is on the network (above), and through the page's sign-in off it
-(below). An agent away is given its own address, above.
+Work › Artifacts' addresses are this computer's (127.0.0.1). A viewer of
+`magpie web` from another computer (`remotePage` in app.js), or whose
+browser origin matches the explicitly configured `ArtifactsAt` address
+(given to the Web page in `boot.js`), opens, copies and installs them at
+the page's own address instead (`at` in artifacts.js). For an SSH tunnel
+that forwards only the Web port, set `MAGPIE_WEB_URL` to the browser's
+forwarded address, even when it is localhost (#7913). Other local browsers
+keep the gateway's address and full runtime. At the Web address the page
+reads as a shared copy, while magpie is on the network (above), and
+through the page's sign-in off it (below). An agent away is given its own
+address, above.
 
 ## In magpie web, signed in
 
@@ -888,9 +893,9 @@ magpie itself listens on loopback (#7665,
   address takes the sign-in or, on the network, no key.
   `open_artifact` opens this computer's browser, so it keeps this
   computer's address (`ArtifactLocalURL`), as Work › Artifacts' list does
-  (artifacts.js moves it to the page's address away). It holds only when
-  the gateway runs in `magpie web`'s process (`magpie serve`, the Docker
-  image); a gateway another magpie serves gives this computer's
+  (artifacts.js chooses the page's address as described above). It holds
+  only when the gateway runs in `magpie web`'s process (`magpie serve`, the
+  Docker image); a gateway another magpie serves gives this computer's
   addresses. `magpie artifacts` lists them at `ArtifactsAt` itself
   (above).
 - **Sign-in.** Off the network, `onePort` leaves `/a/` to the page, behind
@@ -1067,7 +1072,7 @@ usemagpie.ai, so its visitors use it together
 go test -tags nogui ./internal/artifact
 go test -tags nogui ./internal/gateway -run 'TestArtifact|TestAssets|TestSample|TestSendAgentOf|TestHubTellsArtifacts'   # TestArtifactPage* hold the page runtime's API, TestArtifactComment* comments, TestArtifactLive* the room, TestArtifactApp installing
 go test -tags nogui ./internal/library -run 'TestArtifacts|TestHubTellsMagpieArtifacts'
-go test -tags nogui ./internal/gui -run 'TestArtifactsAPI|TestArtifactsShareAPI|TestBuiltin'
+go test -tags nogui ./internal/gui -run 'TestArtifactsAPI|TestArtifactsShareAPI|TestBuiltin|TestBootArtifactWebBase'
 go test -tags nogui ./internal/cli -run 'TestArtifacts|TestEveryRouteHasACommandOrIsNamed'
 node --test internal/gui/tests/artifacts-page.test.cjs
 node --test internal/gui/tests/artifact-runtime.test.cjs

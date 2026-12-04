@@ -47,11 +47,11 @@ const words = {
 };
 const LINK = "https://usemagpie.ai/a/abcdefghijklmnop";
 
-function serve(lang, web, got, list, off) {
+function serve(lang, web, got, list, off, artifactWebBase) {
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${web},featuresOff:${JSON.stringify(off)}};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme: "light", web, featuresOff: off, artifactWebBase })};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [{ id: "codex", name: "Codex", fields: [] }, { id: "claude", name: "Claude Code", fields: [] }], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -78,7 +78,7 @@ async function until(fn) {
   for (let i = 0; i < 250 && !(await fn()); i++) await new Promise((r) => setTimeout(r, 20));
 }
 
-async function openPage(browser, { lang, web, width, items, off = [], agents, host = "magpie.test" }) {
+async function openPage(browser, { lang, web, width, items, off = [], agents, host = "magpie.test", artifactWebBase }) {
   const context = await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce" });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -91,7 +91,7 @@ async function openPage(browser, { lang, web, width, items, off = [], agents, ho
   // in a browser an artifact opens in a new tab, not through /api/open
   await page.exposeFunction("__opened", (u) => { got.opened.push(u); });
   await page.addInitScript(() => { window.open = (u) => { window.__opened(String(u)); return null; }; });
-  await page.route("**/*", serve(lang, web, got, list, off));
+  await page.route("**/*", serve(lang, web, got, list, off, artifactWebBase));
   await page.goto(`http://${host}/?view=artifacts`);
   return { context, page, errors, got };
 }
@@ -103,13 +103,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     test(`${engine} ${lang}: Artifacts lists, opens, copies, opens a version and deletes`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
-      // a browser on another computer (magpie.test), and one on this
-      // computer, which keeps the gateway's address and its full runtime
-      for (const [web, width, host] of [[false, 1000], [false, 560], [true, 420], [true, 1000, "127.0.0.1:3430"]]) {
-        const where = `${web ? "browser" : "window"} ${width}px${host ? " at " + host : ""}`;
-        const { context, page, errors, got } = await openPage(browser, { lang, web, width, items: artifacts, host });
-        const away = web && !host;
-        const at = (id, n) => away ? atGateway(id, n).replace("http://127.0.0.1:3425/", "http://magpie.test/") : atGateway(id, n);
+      // A browser away, a configured SSH-forwarded origin (#7913), and
+      // local browsers which keep the gateway's address and full runtime.
+      for (const [web, width, host, artifactWebBase, expectedBase] of [
+        [false, 1000], [false, 560], [true, 420, undefined, undefined, "http://magpie.test"],
+        [true, 1000, "127.0.0.1:3430"],
+        [true, 1000, "localhost:4310", "http://localhost:4310", "http://localhost:4310"],
+        [true, 1000, "127.0.0.1:3430", "http://127.0.0.1:3425"],
+        // the base names the origin whole: another name for the host, or
+        // another scheme, is not it, and the app's window never moves
+        [true, 1000, "127.0.0.1:4310", "http://localhost:4310"],
+        [true, 1000, "localhost:4310", "https://localhost:4310"],
+        [false, 1000, undefined, "http://magpie.test"],
+        // a base that doesn't parse names nothing: a browser away still
+        // opens them at its own address
+        [true, 1000, undefined, "::", "http://magpie.test"],
+      ]) {
+        const where = `${web ? "browser" : "window"} ${width}px${host ? " at " + host : ""}${artifactWebBase ? " with " + artifactWebBase : ""}`;
+        const { context, page, errors, got } = await openPage(browser, { lang, web, width, items: artifacts, host, artifactWebBase });
+        const at = (id, n) => expectedBase ? atGateway(id, n).replace("http://127.0.0.1:3425/", expectedBase + "/") : atGateway(id, n);
         const nav = page.locator('#nav button[data-view="artifacts"]');
         if (!web || width > 600) {
           assert.equal((await nav.textContent()).trim(), w.nav, where);

@@ -18,9 +18,16 @@ function artifactsPage() {
   // container) opens a page at its own address: the gateway's is
   // 127.0.0.1 there, and the page's port hands /a/ to the gateway
   // (clientPrefixes in oneport.go), which serves it as a shared copy.
+  // A localhost browser may instead have only a forwarded Web port.
+  // When the configured artifact base names this origin, use it too;
+  // other local browsers keep the gateway's full runtime.
   const at = (u) => {
-    if (!remotePage || !u) return u;
-    try { const x = new URL(u); return location.origin + x.pathname + x.search + x.hash; } catch { return u; }
+    if (!web || !u) return u;
+    try {
+      const base = window.bootPrefs?.artifactWebBase;
+      if (!remotePage && (!base || new URL(base).origin !== location.origin)) return u;
+      const x = new URL(u); return location.origin + x.pathname + x.search + x.hash;
+    } catch { return u; }
   };
   const here = (a) => ({ ...a, url: at(a.url), versions: (a.versions || []).map((v) => ({ ...v, url: at(v.url) })) });
 

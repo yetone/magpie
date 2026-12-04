@@ -63,9 +63,8 @@ type artifactJSON struct {
 
 // artifactsJSON is the artifacts as the Library's page lists them, at
 // this computer's address wherever agents' links point (SetArtifactsAt):
-// the app opens them here, and artifacts.js moves them to the page's own
-// address in a browser on another computer. A limit over 0 keeps only
-// that many, the newest.
+// the app opens them here; artifacts.js chooses whether to use the Web
+// page's own address. A limit over 0 keeps only that many, the newest.
 func artifactsJSON(limit int) ([]artifactJSON, error) {
 	list, err := artifact.List()
 	if err != nil {

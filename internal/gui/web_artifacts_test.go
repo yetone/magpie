@@ -137,7 +137,7 @@ func TestWebArtifactsSignedIn(t *testing.T) {
 // #7665: artifacts' links name magpie web's address when MAGPIE_PUBLIC_URL
 // says where it is, and this computer's otherwise. The Library's page
 // lists them at this computer's address either way, which artifacts.js
-// moves to the page's own in a browser away.
+// moves to the page's own for an away or explicitly matched Web origin.
 //
 // The address is MAGPIE_PUBLIC_URL whole, its scheme, port and path: a
 // proxy at https://123.abc:666 was given http://123.abc:3430, its host on
@@ -201,5 +201,37 @@ func TestWebArtifactLinks(t *testing.T) {
 	}
 	if got := out.Artifacts[0]; got.URL != gateway.URL()+"/a/"+a.ID+"/" || got.Versions[0].URL != gateway.URL()+"/a/"+a.ID+"@1/" {
 		t.Errorf("the list: %+v", got)
+	}
+}
+
+// #7913: a localhost browser may be using a forwarded Web port. Give
+// the Web page the configured base without changing desktop links.
+func TestBootArtifactWebBase(t *testing.T) {
+	t.Setenv("LAZYCAT_APP_DOMAIN", "")
+	for _, c := range []struct {
+		name, web, public, want string
+		window                  Windows
+	}{
+		{"forwarded", "http://localhost:4310", "https://proxy.example", "http://localhost:4310", webTab{}},
+		{"public", "", "http://127.0.0.1:4310", "http://127.0.0.1:4310", webTab{}},
+		{"unspecified", "", "", "", webTab{}},
+		{"desktop", "http://localhost:4310", "", "", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("MAGPIE_WEB_URL", c.web)
+			t.Setenv("MAGPIE_PUBLIC_URL", c.public)
+			rw := httptest.NewRecorder()
+			Handler(c.window, nil).ServeHTTP(rw, httptest.NewRequest("GET", "/boot.js", nil))
+			prefs, _, _ := strings.Cut(strings.TrimPrefix(rw.Body.String(), "window.bootPrefs = "), ";\n")
+			var boot struct {
+				ArtifactWebBase string `json:"artifactWebBase"`
+			}
+			if rw.Code != http.StatusOK || json.Unmarshal([]byte(prefs), &boot) != nil {
+				t.Fatalf("boot.js: %d %s", rw.Code, rw.Body)
+			}
+			if boot.ArtifactWebBase != c.want {
+				t.Errorf("artifactWebBase: %q, want %q", boot.ArtifactWebBase, c.want)
+			}
+		})
 	}
 }
