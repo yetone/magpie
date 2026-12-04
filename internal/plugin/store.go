@@ -1192,7 +1192,7 @@ var newestOf = func(ctx context.Context, name string) string {
 	cancel()
 	if err == nil || errors.Is(err, errNotFound) {
 		npmMu.Lock()
-		npmCached()[name] = npmEntry{info, time.Now()}
+		npmCached()[name] = npmEntry{Info: info, At: time.Now(), WeeklyAt: time.Now()}
 		saveNPM()
 		npmMu.Unlock()
 	}

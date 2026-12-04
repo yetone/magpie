@@ -72,7 +72,7 @@ func TestFakeNPMWaitsForItsAsks(t *testing.T) {
 	})
 	file = npmCacheFile()
 	npmMu.Lock()
-	npmCached()[pkg] = npmEntry{NPM{Version: "1.0.0"}, time.Now().Add(-2 * time.Hour)}
+	npmCached()[pkg] = npmEntry{Info: NPM{Version: "1.0.0"}, At: time.Now().Add(-2 * time.Hour)}
 	npmMu.Unlock()
 	if got := Info(context.Background(), []string{pkg})[pkg].Version; got != "1.0.0" {
 		t.Fatalf("an hour on: %q, want what npm said last, at once", got)
@@ -253,7 +253,7 @@ func TestUpdateCheckAsksNPMNow(t *testing.T) {
 	}
 	version.Store("1.2.4")
 	if got := Info(ctx, []string{pkg})[pkg].Version; got != "1.2.3" {
-		t.Fatalf("the page within the hour: %q, want what npm said last", got)
+		t.Fatalf("the page within its ten minutes: %q, want what npm said last", got)
 	}
 	if got := latestOf(ctx, []string{pkg})[pkg].Version; got != "1.2.4" {
 		t.Fatalf("the update check: %q, want npm's version now", got)

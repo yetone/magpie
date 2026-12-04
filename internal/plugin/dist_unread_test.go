@@ -142,8 +142,8 @@ func TestStaleMissingIsUnknownWhileDistUnread(t *testing.T) {
 	npmEach, npmAll = 5*time.Second, 10*time.Second
 
 	npmMu.Lock()
-	npmCached()[pkg] = npmEntry{NPM{}, time.Now().Add(-2 * time.Hour)}
-	npmCached()[fresh] = npmEntry{NPM{}, time.Now().Add(-time.Minute)}
+	npmCached()[pkg] = npmEntry{Info: NPM{}, At: time.Now().Add(-2 * time.Hour)}
+	npmCached()[fresh] = npmEntry{Info: NPM{}, At: time.Now().Add(-time.Minute)}
 	npmMu.Unlock()
 
 	if info, ok := InfoCached([]string{pkg})[pkg]; ok {

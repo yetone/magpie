@@ -189,15 +189,24 @@
       tagged = tagged || [];
     }
   }
-  async function loadListings() {
+  // the list read some time ago, at once; when the server is reading a
+  // newer one (stale), asked again with w(ait), and the page redrawn with
+  // it, unless it is the same, and npm asked of the plugins it adds.
+  // listSeen is the list as the server gave it: merge adds npm's answers
+  // to the page's own. A failed ask again leaves the list as it was
+  let listSeen;
+  async function loadListings(w) {
     try {
-      const r = await api("plugins/listings");
+      const r = await api("plugins/listings?wait=" + (w || ""));
+      if (listSeen === (listSeen = JSON.stringify(r.listings)) && w) return;
       listings = r.listings || [];
       failedList = "";
+      if (r.stale && !w) loadListings(1);
     } catch (e) {
-      failedList = e.message;
+      if (!w) failedList = e.message;
     }
     merge();
+    if (w) drawBody(), askNPM(1);
   }
   // what npm says of the plugins suggested and those installed: drawn
   // when it comes, never waited on
@@ -205,13 +214,17 @@
   let npmAnswered = false; // npm was asked once: no downloads then means none to rank by
   let countsGone = false; // plugincounts.js didn't load: no magpie counts to wait for
   let weekPicks;
-  async function askNPM(only) {
+  // w(ait): what npm said some time ago was given while npm is asked
+  // again (the answer marked stale), and its newer answer, a version
+  // published since, is waited for and drawn
+  async function askNPM(only, w) {
     const names = [...new Set([...(listings || []).map((l) => l.package), ...(mine?.plugins || []).filter((e) => onNPM(e.spec)).map((e) => name(e.spec))])]
       .filter((n) => !only || !npm[n]);
     if (!names.length) { if (!npmAnswered) { npmAnswered = true; drawBody(); } return; }
     try {
-      const r = await api("plugins/npm?names=" + encodeURIComponent(names.join(",")));
+      const r = await api("plugins/npm?wait=" + (w || "") + "&names=" + encodeURIComponent(names.join(",")));
       Object.assign(npm, r.npm || {});
+      if (r.stale && !w) askNPM(0, 1);
     } catch {}
     npmAnswered = true;
     merge();
@@ -271,7 +284,7 @@
   // pluginsBack: the window back on this page (app.js load, on focus or
   // shown again). What's installed and its sign-ins are read again, with
   // npm's newest versions of the installed ones as the server kept them
-  // (an hour; Check for updates asks npm now), at most every 15 s, and
+  // (ten minutes; Check for updates asks npm now), at most every 15 s, and
   // drawn only when something changed. Never while the reader is mid-way:
   // an action or a check running, an editor or a question open, a menu or
   // a dialog up, a field of the page being typed in.

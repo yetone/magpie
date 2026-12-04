@@ -592,7 +592,7 @@ func CheckNow(ctx context.Context, only ...string) VersionChecks {
 			cancel()
 			if err == nil || errors.Is(err, errNotFound) {
 				npmMu.Lock()
-				npmCached()[c.Package] = npmEntry{info, time.Now()}
+				npmCached()[c.Package] = npmEntry{Info: info, At: time.Now(), WeeklyAt: time.Now()}
 				saveNPM()
 				npmMu.Unlock()
 			}
