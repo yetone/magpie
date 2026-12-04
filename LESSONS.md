@@ -807,13 +807,21 @@ browser API is tried in the real Linux app too.
   (f5dd4d604, a reporter on X).
 - Seen 1× (2026-10-12).
 
-**A path that differs by OS is tested with each OS's value.**
+**A path or rule that differs by OS is tested with each OS's value.**
 - ee7a9b24a (10-11) read Grok App's folder from $XDG_DATA_HOME on Linux.
   The test sandbox set HOME, XDG_CONFIG_HOME and XDG_CACHE_HOME but not
   XDG_DATA_HOME, so the drift test was red on ubuntu CI (f38f65030). Force
   the OS switch in a test, and give the sandbox every variable the code
   reads.
-- Seen 1× (2026-10-11).
+- 8472f8a096 (12-04) set up "OpenCode and DevEco Code gone" by deleting
+  their programs only. Off a Mac, cliHeld never takes their folder for an
+  uninstall (it can't tell their desktop apps), so on ubuntu CI both
+  still read Claude Code's skills folder and
+  TestSkillRouterSlashDshInClaudeFolder was red (#8993). The body said
+  Windows and WSL weren't tried; Linux wasn't either, and nothing said
+  so. A test that depends on which agents count as here runs on Linux
+  too, or takes away what every OS detects (folder and program).
+- Seen 2× (2026-10-11, 2026-12-04).
 
 **Two paths are compared with links followed on both sides.**
 - 3bb9575dc followed the rtk path's links and compared it with a winget
