@@ -10,7 +10,9 @@ import (
 
 // The serve banner says the gateway takes any key from this machine alone,
 // and, when MAGPIE_ADDR puts it on the network (a Docker image) or it is
-// shared from Settings, a gateway key from others: never from anyone.
+// shared from Settings, a gateway key from others: never from anyone. A
+// MAGPIE_ADDR pinned to one network address hears this machine from it
+// too, so a key is needed here as well (#8879).
 func TestKeyNote(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
@@ -22,7 +24,9 @@ func TestKeyNote(t *testing.T) {
 		{"[::1]:3426", "only listens on localhost"},
 		{"0.0.0.0:3425", "from others, an enabled gateway key"},
 		{":3425", "from others, an enabled gateway key"},
-		{"192.168.1.5:3425", "from others, an enabled gateway key"},
+		// pinned to one address, this machine is heard from it too
+		{"192.168.1.5:3425", "this machine needs an enabled gateway key"},
+		{"[fd00::5]:3425", "this machine needs an enabled gateway key"},
 	} {
 		t.Setenv("MAGPIE_ADDR", c.addr)
 		if n := keyNote(); !strings.Contains(n, c.want) || strings.Contains(n, "anyone") {
