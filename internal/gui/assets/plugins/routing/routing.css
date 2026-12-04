@@ -338,6 +338,8 @@
 .rt-gsmartbtn { display: inline-flex; align-items: center; gap: 5px; }
 .rt-gsmartbtn svg { flex: none; }
 :where(.rt-gpage.max720) .rt-gsmartbtn > span { display: none; }
+/* Smart edit, at the end of an open group's heading */
+.rt-gedit .ehead .rt-gsmartedit { margin-left: auto; flex: none; }
 /* the toolbar's Hide plans: every group's quota lines folded */
 .rt-groups.rt-noplans .rt-gquota { display: none; }
 /* a group's members line: with the plans shown, only the members no bar
@@ -1405,6 +1407,12 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 :is(.rt-gsmart-mem li, li.rt-gsmart-ghost) > :is(img, svg, span:first-child) { flex: none; }
 :is(.rt-gsmart-mem, li.rt-gsmart-ghost) .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.rt-gsmart-mem, li.rt-gsmart-ghost) .role { margin-left: auto; padding-left: 8px; flex: 0 1 auto; min-width: 0; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+/* Smart edit: a member the change adds, and one it drops */
+.rt-gsmart-mem ins.mn { text-decoration: none; }
+.rt-gsmart-mem li.add .mn::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 1px 7px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.rt-gsmart-mem li.gone { color: var(--muted); }
+.rt-gsmart-mem li.gone > :first-child { opacity: .5; }
+.rt-gsmart-mem li.gone del { text-decoration-color: color-mix(in srgb, currentColor 70%, transparent); }
 .rt-gsmart-unmet { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .rt-gsmart-unmet li { display: flex; gap: 8px; overflow-wrap: anywhere; }
 .rt-gsmart-unmet li::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--warn, #d9a43a); }

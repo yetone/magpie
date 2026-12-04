@@ -130,6 +130,41 @@ func TestDraftGroupChangesADraft(t *testing.T) {
 	}
 }
 
+// Smart edit: a change to a saved group keeps its id and name (no "2"),
+// and the group is not offered, or taken, as its own member.
+func TestDraftGroupChangesASavedGroup(t *testing.T) {
+	deepseekHome(t, "deepseek-v4-pro", "deepseek-v4-flash")
+	for _, g := range []Group{
+		{ID: "mine", Name: "Mine", Members: []string{"deepseek/deepseek-v4-pro"}},
+		{ID: "other", Name: "Other", Members: []string{"deepseek/deepseek-v4-flash"}},
+	} {
+		if err := SaveGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := Group{ID: "mine", Name: "Mine", Members: []string{"deepseek/deepseek-v4-pro"}}
+	f := &fakeDrafter{answers: []string{
+		`{"name": "Mine", "members": ["deepseek/deepseek-v4-pro", "group/mine"]}`,
+		`{"name": "Mine", "members": ["deepseek/deepseek-v4-flash", "group/other"]}`,
+	}}
+	d, err := DraftGroup(context.Background(), DraftAsk{Text: "cheaper", Before: &before}, f.ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Tries != 2 || !strings.Contains(f.asked[1], "these are not ids from the list: group/mine") {
+		t.Errorf("tries %d: want the group as its own member refused:\n%s", d.Tries, f.asked[len(f.asked)-1])
+	}
+	if d.Group.ID != "mine" || d.Group.Name != "Mine" || !slices.Equal(d.Group.Members, []string{"deepseek/deepseek-v4-flash", "group/other"}) {
+		t.Errorf("draft %+v: want the saved group's id and name", d.Group)
+	}
+	if strings.Contains(f.asked[0], "group/mine (Mine)") || !strings.Contains(f.asked[0], "group/other (Other)") {
+		t.Errorf("the groups offered as members:\n%s", f.asked[0])
+	}
+	if !strings.Contains(f.asked[0], "The group as it is now:") {
+		t.Errorf("prompt:\n%s", f.asked[0])
+	}
+}
+
 func TestDraftGroupNeedsWordsAndModels(t *testing.T) {
 	isolate(t)
 	home := t.TempDir()

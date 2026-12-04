@@ -22,6 +22,12 @@ func TestManualPickUnavailable(t *testing.T) {
 	if start < 0 || end <= start {
 		t.Fatal("manual card renderer not found")
 	}
+	// the save spreads the group as it is (savedOf), taken as shipped
+	so := strings.Index(source, "  const savedOf = (g) =>")
+	if so < 0 {
+		t.Fatal("savedOf not found")
+	}
+	savedOf := source[so : so+strings.Index(source[so:], "\n")]
 	module, err := moejs.Compile("manual-pick", `
 const calls = [];
 function el(tag, className, text = "") {
@@ -43,6 +49,7 @@ const skipsChat = (members, id, g) => !!makesOf(id, g) && members.some((x) => !m
 const skipsChatWords = () => "a chat sent to this group goes on past it";
 const namedOf = g => g.members;
 const groupAction = (action, body) => calls.push({ action, body });
+`+savedOf+`
 `+source[start:end]+`
 export function render(g) {
   const before = JSON.stringify(g), row = pickRow(g);

@@ -33,8 +33,9 @@ type DraftAsk struct {
 	Lang string `json:"lang,omitempty"`
 	// Zone is the user's time zone (IANA), for a rule of hours.
 	Zone string `json:"zone,omitempty"`
-	// Before is the draft being changed, when Text is a change to it
-	// ("cheaper", "add Kimi") rather than a new ask.
+	// Before is the draft being changed, or the saved group (Smart edit),
+	// when Text is a change to it ("cheaper", "add Kimi") rather than a
+	// new ask. The draft keeps its id.
 	Before *Group `json:"before,omitempty"`
 	// Agents are the agents a rule may name, as id and name.
 	Agents [][2]string `json:"-"`
@@ -209,7 +210,8 @@ func draftUser(ask DraftAsk, ms []rated, groups []Group) string {
 	}
 	var own []string
 	for _, g := range groups {
-		if !g.Auto && !g.Hidden && !g.Disabled {
+		// the group being changed (Smart edit) is not its own member
+		if !g.Auto && !g.Hidden && !g.Disabled && (ask.Before == nil || g.ID != ask.Before.ID) {
 			own = append(own, fmt.Sprintf("group/%s (%s)", g.ID, g.Name))
 		}
 	}
@@ -234,7 +236,7 @@ func draftUser(ask DraftAsk, ms []rated, groups []Group) string {
 	b.WriteString("\n")
 	if ask.Before != nil {
 		was, _ := json.Marshal(draftOf(*ask.Before))
-		b.WriteString("\nThe group as drafted so far:\n" + string(was) + "\n\nChange it as the user asks, keeping the rest:\n")
+		b.WriteString("\nThe group as it is now:\n" + string(was) + "\n\nChange it as the user asks, keeping the rest:\n")
 	} else {
 		b.WriteString("\nWhat the user wants:\n")
 	}
@@ -315,7 +317,9 @@ func groupOfDraft(a DraftAnswer, ask DraftAsk, known map[string]bool, groups []G
 		g.Name = "Group"
 	}
 	if ask.Before != nil && ask.Before.ID != "" {
-		// a change keeps the draft's own id, which no saved group has
+		// a change keeps the draft's own id: a new draft's, which no saved
+		// group has, or the saved group's it changes (Smart edit), with
+		// the name the model gives it
 		g.ID = ask.Before.ID
 	} else {
 		g.Name, g.ID = freeGroupName(groups, g.Name, GroupSlug(a.ID))

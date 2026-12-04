@@ -249,6 +249,22 @@ those it drops. Reduced motion keeps the fades only.
 `TestGroupDraftRoute`, `TestGroupDraftRouteFails`, `TestGroupDraftJob`,
 `TestDraftGroup*`, `group-smart-create.test.cjs`.
 
+Smart edit changes a saved group the same way: from Smart edit at the end
+of the group's editor heading, or in its row's menu, `openSmart(g)` opens
+the box in the group's own slot, out of its row or editor, with the group
+as it is playing (`smartOf`: what a draft is told of a group, the same
+fields `provider.draftOf` gives) and three changes a click asks
+(`SMART_EDIT_IDEAS`). The words go with the group as `before`, so the
+draft keeps its id and the model's name for it, and the prompt doesn't
+offer the group as a member of itself (`draftUser`). The change shows a
+member it adds marked and one it drops struck through. Allow and save
+sends `smartSaved`: the draft's name, members, routing, weights, rules and
+classifier over the group as it was (`savedOf`), what was set per member
+kept for those still in, and its keys, note and other settings untouched.
+Edit opens the group's own editor with the change in it, unsaved; Cancel
+and Escape fold the box back into the row with nothing saved.
+`TestDraftGroupChangesASavedGroup`, `group-smart-edit.test.cjs`.
+
 ## Codex titles, descriptions, summaries and predictions
 
 Codex's title and description requests are independent hidden turns. The
