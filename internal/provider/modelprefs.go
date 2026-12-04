@@ -631,6 +631,9 @@ type ModelPref struct {
 	// Proxy is the model's own way out, as SetModelProxy takes it: "" for
 	// the provider's
 	Proxy *string `json:"proxy,omitempty"`
+	// EffortBy is the decision model that picks the model's reasoning for
+	// each turn, as SetModelEffortBy takes it: "" for the agent's
+	EffortBy *string `json:"effortBy,omitempty"`
 }
 
 // SetModelPrefs makes the changes to a provider's models, by model id, as
@@ -720,6 +723,13 @@ func SetModelPrefs(pid string, prefs map[string]ModelPref) error {
 			// nor is its proxy, read for each request (modelproxy.go)
 			if m.Proxy != nil {
 				if _, err := setModelProxy(ref, *m.Proxy); err != nil {
+					return err
+				}
+			}
+			// nor is who picks its reasoning, read for each request
+			// (modeleffortby.go)
+			if m.EffortBy != nil {
+				if _, err := setModelEffortBy(ref, *m.EffortBy); err != nil {
 					return err
 				}
 			}
@@ -902,7 +912,9 @@ func renameModelPrefs(s *settings.Settings, from, to string) bool {
 		}
 		s.Fallback, fell = out, true
 	}
-	return moved || hidden || fell
+	// and the decision models that pick a model's reasoning name it too
+	decides := mapEffortDeciders(s, func(m string) string { return renamedRef(m, from, to) })
+	return moved || hidden || fell || decides
 }
 
 // Label is how an agent's list names the entry: its name (the user's own,

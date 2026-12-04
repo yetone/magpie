@@ -2973,6 +2973,15 @@ func renameGroupPicks(from string, old []string, now string) error {
 			s.Visible[agent], moved = out, true
 		}
 	}
+	// a group that picks a model's reasoning (ModelEffortBy)
+	if mapEffortDeciders(&s, func(id string) string {
+		if was(id) {
+			return now
+		}
+		return id
+	}) {
+		moved = true
+	}
 	if !moved {
 		return nil
 	}

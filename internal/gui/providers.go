@@ -112,6 +112,9 @@ type modelJSON struct {
 	// Proxy is the model's own way out (provider.SetModelProxy), "" for
 	// the provider's
 	Proxy string `json:"proxy,omitempty"`
+	// EffortBy is the decision model that picks the model's reasoning for
+	// each turn (provider.SetModelEffortBy), "" for the agent's
+	EffortBy string `json:"effortBy,omitempty"`
 	// Listed is the reasoning levels the vendor's list gives a model the
 	// user said takes others (Override, provider.ModelEffortOverrides,
 	// #8107), which Efforts are then. FastOffered is the user's word that
@@ -1529,6 +1532,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		j.System = held.ModelSystemPrompts[ref]
 		j.Upstream = held.ModelUpstreams[ref]
 		j.Proxy = held.ModelProxies[ref]
+		j.EffortBy = held.ModelEffortDeciders[ref]
 		if j.CanFast = provider.CanFast(p, m.ID); j.CanFast {
 			j.Tier = held.ModelTiers[ref]
 			j.CanUltra = provider.UltraOn(p, m.ID, ultraModels())

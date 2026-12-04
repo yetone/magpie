@@ -148,6 +148,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		ModelUpstreams:       map[string]string{"p/m": "deepinfra/fp4"},
 		ModelProxies:         map[string]string{"p/m": "direct"},
 		ModelEffortOverrides: map[string][]string{"p/m": {"low", "high"}},
+		ModelEffortDeciders:  map[string]string{"p/m": "ts/jev-latest"},
 		ModelFastOffered:     map[string]bool{"p/m": true},
 		RedactRules:          []redact.Rule{{Kind: "prefix", Prefix: "oc_sk_"}},
 		RedactActions:        map[string]string{"API_KEY": "block", "EMAIL": "warn"},

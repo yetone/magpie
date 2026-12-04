@@ -1511,6 +1511,14 @@ type Settings struct {
 	// for it (kdajenks on X). Absent is the usual speed
 	// (provider.ModelTier).
 	ModelTiers map[string]string `json:"modelTiers,omitempty"`
+	// ModelEffortDeciders are the decision models the user had pick one
+	// model's reasoning for each turn, by "<provider id>/<model id>": a
+	// model ("provider/model", Jev) or a routing group ("group/<id>"),
+	// asked as a routing group whose effort is picked per turn asks its
+	// classifier, while the model stays the one the agent asked for
+	// (GoldenLoaf12h on X). Absent is the agent's effort
+	// (provider.ModelEffortBy).
+	ModelEffortDeciders map[string]string `json:"modelEffortDeciders,omitempty"`
 	// ModelFastOffered are the models the user said serve Fast (service
 	// tier "priority"), by "<provider id>/<model id>", though their
 	// vendor's list offers no tier (#8107): Codex is offered Fast on them

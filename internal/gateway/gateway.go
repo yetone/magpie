@@ -3661,6 +3661,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	if ruleReq != nil && g.Ruled() {
 		hit = ruleFor(ruleAt, g, ms, ruleReq, agent, ask, "")
 	}
+	if !isGroup && ask != nil {
+		if by := provider.ModelEffortBy(p.ID, model); by != "" {
+			// the decision model the user had pick this model's reasoning
+			// (GoldenLoaf12h on X): the turn is decided as a group of the
+			// model alone whose effort is picked per turn would decide it,
+			// and the model stays the one asked for. A failed or missing
+			// answer picks nothing, and the agent's effort is sent. A
+			// classifier's own call, or Desktop's check, asks nothing
+			if req, err := parse(from, body); err == nil {
+				req.subagent = subOf(r.Header) != "" ||
+					(agent == "codex" || fromCodex(r.Header)) && usage.PurposeOf(call.Kind) == "kind:collab_spawn"
+				eg, ems := provider.EffortGroup(p, model, by)
+				ruleAt = ruleKey(eg, r.Header, req)
+				hit = ruleFor(ruleAt, eg, ems, req, agent, ask, "")
+			}
+		}
+	}
 	// Some clients send images even when the selected model is known to
 	// accept text only. Reject a new image and omit images from history.
 	var imageInput *bool

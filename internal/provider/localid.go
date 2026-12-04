@@ -300,6 +300,12 @@ func setModelID(ref, id string) (string, bool, error) {
 	}
 	s.MoveModel(p.ID+"/"+cur, p.ID+"/"+id)
 	moveModelLists(&s, p.ID+"/"+cur, p.ID+"/"+id)
+	mapEffortDeciders(&s, func(m string) string {
+		if m == p.ID+"/"+cur {
+			return p.ID + "/" + id
+		}
+		return m
+	})
 	if err := settings.Save(s); err != nil {
 		return "", false, err
 	}

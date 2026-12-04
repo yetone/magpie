@@ -512,6 +512,7 @@ func foldSettings(s *settings.Settings, gone map[string]string, ref func(string)
 			lists[k] = compact(mapEach(ids, ref))
 		}
 	}
+	mapEffortDeciders(s, ref)
 	for a, names := range s.Visible {
 		s.Visible[a] = compact(mapEach(names, func(n string) string {
 			if t, ok := gone[strings.ToLower(n)]; ok {

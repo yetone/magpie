@@ -41,7 +41,7 @@ window.modelLimitsFill = function (at, m, p, changed) {
     at.append(box);
     const again = () => { if (document.activeElement !== i) i.value = shownOf(); i.placeholder = placeholder(); };
     return { i, own, again, saved: () => saved?.[id] || 0 };
-  }), modelSystemFill(at, m, changed), ...modelSpeedFill(at, m, changed), ...modelUpstreamFill(at, m, p, changed), ...modelListFill(at, m, changed)];
+  }), modelSystemFill(at, m, changed), ...modelSpeedFill(at, m, changed), ...modelEffortByFill(at, m, changed), ...modelUpstreamFill(at, m, p, changed), ...modelListFill(at, m, changed)];
 };
 
 // Its upstream at OpenRouter (weir2009 on X): the provider of OpenRouter's
@@ -183,6 +183,53 @@ function modelSpeedFill(at, m, changed) {
   // the reset's call: empty is the standard speed
   const i = { value: "", onchange: () => { stage(""); draw(); } };
   return [{ i, own, again: () => draw(), saved: () => m.tier || 0 }];
+}
+
+// Its reasoning picked per turn (GoldenLoaf12h on X): a decision model
+// rates each turn as it begins, as a routing group's whose effort is
+// picked per turn does, and the model is asked for that level, staged as
+// modelPrefs[id].effortBy. Offered where the model reasons and a decision
+// model is set up; empty is the agent's own level.
+function modelEffortByFill(at, m, changed) {
+  const id = m.id, prefs = draft.modelPrefs = draft.modelPrefs || {};
+  const own = () => (prefs[id]?.effortBy ?? m.effortBy) || "";
+  const deciders = [];
+  for (const q of providers.providers || []) {
+    if (!q.decide || q.off) continue;
+    for (const d of new Set([...(q.models || []).map((x) => x.id), ...(q.deciders || [])])) {
+      if (decidesModel(q, d)) deciders.push({ v: q.id + "/" + d, name: d, literalName: true, note: q.name || q.id });
+    }
+  }
+  if (!own() && (!m.efforts?.length || !deciders.length)) return [];
+  const box = el("div", "msame meffortby");
+  const b = el("button", "sess-pick");
+  b.type = "button";
+  menuOpener(b);
+  b.setAttribute("aria-label", t("Effort"));
+  box.title = t("How hard {id} reasons: the level the agent asks for, or one a decision model picks as each turn begins, where the agent asks for reasoning", { id });
+  const draw = () => {
+    const v = own();
+    b.classList.toggle("set", !!v);
+    b.replaceChildren(el("span", "", v ? deciders.find((x) => x.v === v)?.name || v : t("Agent's")), svg(CHEV, 11, 1.6));
+  };
+  const stage = (v) => {
+    const x = prefs[id] = prefs[id] || {};
+    if (v === (m.effortBy || "")) delete x.effortBy; else x.effortBy = v;
+    draw();
+    changed();
+  };
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (b.classList.contains("open")) return closeProtoMenu();
+    const opts = [{ v: "", name: "Agent's", note: "" }, ...deciders];
+    if (own() && !deciders.some((x) => x.v === own())) opts.push({ v: own(), name: own(), literalName: true, note: "" });
+    openProtoMenu(b, opts, own(), stage, "Decided by", "mpick-menu", "left");
+  };
+  draw();
+  box.append(el("span", "", t("Effort")), b);
+  at.append(box);
+  // the reset's call: empty is the agent's
+  return [{ i: { value: "", onchange: () => stage("") }, own: () => own() || 0, again: draw, saved: () => m.effortBy || 0 }];
 }
 
 function modelSystemFill(at, m, changed) {
