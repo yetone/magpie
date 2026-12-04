@@ -73,6 +73,11 @@ function serve(lang, web, answer, seen) {
       seen.copied.push(r.request().postDataJSON().text);
       return json({});
     }
+    if (url.pathname === "/api/image") {
+      const b = r.request().postDataJSON();
+      seen.images.push(b);
+      return json(b.action === "save" ? { path: "~/Downloads/" + b.name + ".png" } : { ok: true });
+    }
     if (url.pathname === "/api/window/main") {
       seen.opened.push(url.search);
       return json({});
@@ -104,9 +109,10 @@ async function open(t, engine, { lang = "en", width = 1280, web = false, answer 
   });
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
-  const errors = [], seen = { periods: [], copied: [], opened: [] };
+  const errors = [], seen = { periods: [], copied: [], opened: [], images: [] };
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", serve(lang, web, answer, seen));
+  // the page's own address only: WebKit routes the picture's blob: URL too
+  await page.route("http://magpie.test/**", serve(lang, web, answer, seen));
   await page.goto("http://magpie.test" + at);
   return { page, errors, seen };
 }
@@ -153,7 +159,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
   }
 
-  test(`${engine}: Share copies the sentence, and the sidebar's card opens the groups page`, async (t) => {
+  // Share hands on a picture of the card, not a sentence (the owner,
+  // 12-05): copied at once, in a sheet that copies and saves it
+  // (routing-saved-sharecard.test.cjs draws it in every language)
+  test(`${engine}: Share copies a picture of the card, and the sidebar's card opens the groups page`, async (t) => {
     const { page, errors, seen } = await open(t, engine, { at: "/?view=agents", name: "-share" });
     const side = page.locator("#side .sv-side");
     await side.waitFor({ timeout: boot });
@@ -161,8 +170,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.locator("#view-groups .sv-hero").waitFor({ timeout: boot });
     assert.equal(await page.locator("#view-groups").isVisible(), true, "the groups page shown");
     await page.locator("#view-groups .sv-share").click();
-    for (let i = 0; i < 50 && !seen.copied.length; i++) await page.waitForTimeout(100);
-    assert.deepEqual(seen.copied, ["magpie's routing groups saved me $51.30 in the last 30 days, 80% less than always using the priciest model. https://usemagpie.ai"]);
+    const sheet = page.locator("#modal .sv-sheet");
+    await sheet.waitFor();
+    const copyB = sheet.locator(".sv-copy");
+    await page.waitForFunction(() => document.querySelector("#modal .sv-copy")?.classList.contains("done"));
+    assert.equal(await copyB.textContent(), "Copied");
+    assert.equal(seen.images.length, 1, "copied once, as it opened");
+    assert.equal(seen.images[0].action, "copy");
+    assert.equal(Buffer.from(seen.images[0].png, "base64").subarray(1, 4).toString(), "PNG");
+    assert.deepEqual(seen.copied, [], "no sentence copied");
+    // the picture in the sheet, the sentence what it says to a reader who can't see it
+    const pic = sheet.locator("img.sv-pic");
+    await page.waitForFunction(() => document.querySelector("#modal img.sv-pic")?.naturalWidth > 0);
+    assert.equal(await pic.evaluate((i) => i.naturalWidth), 2400);
+    assert.equal(await pic.getAttribute("alt"), "magpie's routing groups saved me $51.30 in the last 30 days, 80% less than always using the priciest model. https://usemagpie.ai");
+    await sheet.locator(".sv-save").click();
+    await page.waitForFunction(() => document.querySelector("#status")?.textContent.startsWith("Saved to"));
+    assert.equal(seen.images.length, 2);
+    assert.equal(seen.images[1].action, "save");
+    assert.match(seen.images[1].name, /^magpie-saved-\d{4}-\d\d-\d\d$/);
+    assert.equal(seen.images[1].png, seen.images[0].png, "the same picture saved");
     assert.deepEqual(errors, []);
   });
 

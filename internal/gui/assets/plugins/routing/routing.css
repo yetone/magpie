@@ -1686,6 +1686,10 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-top .sv-pers { align-self: center; flex: none; }
 .sv-top .sv-pers .opt { height: 20px; padding: 0 9px; font-size: 11px; }
 .sv-top .sv-share { flex: none; font-size: 12px; }
+/* Share's sheet: the picture it copies, Save image and Copy image */
+.modal .editor.sv-sheet { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.sv-sheet .sv-pic { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 .5px var(--line), 0 1px 3px rgba(0, 0, 0, .06); background: var(--bg); }
+.sv-sheet .sv-copy { min-width: 96px; }
 /* the fold: a chevron at the row's end, up while the card is open */
 .sv-top .sv-fold { flex: none; width: 24px; height: 24px; margin-right: -6px; }
 .sv-fold[aria-expanded="true"] svg { transform: rotate(180deg); }

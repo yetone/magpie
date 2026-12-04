@@ -110,49 +110,68 @@ func pageImageAllowed(spec string, now time.Time) bool {
 	return true
 }
 
+// windowImages is pageImages' key for the window's own pictures (no
+// plugin page's spec starts with a NUL).
+const windowImages = "\x00window"
+
 func pageImageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/plugin-pages/image", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Spec   string `json:"spec"`
-			Action string `json:"action"` // copy | save
-			Name   string `json:"name"`
-			PNG    []byte `json:"png"` // base64
-		}
-		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, maxPageImage*4/3+64<<10)).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
+		shareImage(rw, r, true)
+	})
+	// the window's own pictures, as Routing groups' savings card: the
+	// window's webview can't put a picture on the clipboard either
+	mux.HandleFunc("POST /api/image", func(rw http.ResponseWriter, r *http.Request) {
+		shareImage(rw, r, false)
+	})
+}
+
+// shareImage copies or saves a PNG a page drew: a plugin page's, by its
+// spec, or the window's own.
+func shareImage(rw http.ResponseWriter, r *http.Request, page bool) {
+	var in struct {
+		Spec   string `json:"spec"`
+		Action string `json:"action"` // copy | save
+		Name   string `json:"name"`
+		PNG    []byte `json:"png"` // base64
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, maxPageImage*4/3+64<<10)).Decode(&in); err != nil {
+		fail(rw, err)
+		return
+	}
+	key := windowImages
+	if page {
 		if _, _, ok := windowOf(in.Spec); !ok {
 			fail(rw, errors.New("no plugin page "+in.Spec))
 			return
 		}
-		if in.Action != "copy" && in.Action != "save" {
-			fail(rw, fmt.Errorf("no image action %q: copy or save", in.Action))
-			return
-		}
-		if err := pageImage(in.PNG); err != nil {
+		key = in.Spec
+	}
+	if in.Action != "copy" && in.Action != "save" {
+		fail(rw, fmt.Errorf("no image action %q: copy or save", in.Action))
+		return
+	}
+	if err := pageImage(in.PNG); err != nil {
+		fail(rw, err)
+		return
+	}
+	if !pageImageAllowed(key, time.Now()) {
+		http.Error(rw, "a page shares a picture twice a second at most", http.StatusTooManyRequests)
+		return
+	}
+	if in.Action == "copy" {
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		if err := copyImage(ctx, in.PNG); err != nil {
 			fail(rw, err)
 			return
 		}
-		if !pageImageAllowed(in.Spec, time.Now()) {
-			http.Error(rw, "a page shares a picture twice a second at most", http.StatusTooManyRequests)
-			return
-		}
-		if in.Action == "copy" {
-			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-			defer cancel()
-			if err := copyImage(ctx, in.PNG); err != nil {
-				fail(rw, err)
-				return
-			}
-			writeJSON(rw, map[string]bool{"ok": true})
-			return
-		}
-		p, err := savePageImage(pageImageDir(), in.Name, in.PNG)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, map[string]string{"path": tilde(p)})
-	})
+		writeJSON(rw, map[string]bool{"ok": true})
+		return
+	}
+	p, err := savePageImage(pageImageDir(), in.Name, in.PNG)
+	if err != nil {
+		fail(rw, err)
+		return
+	}
+	writeJSON(rw, map[string]string{"path": tilde(p)})
 }

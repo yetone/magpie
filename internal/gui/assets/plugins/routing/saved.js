@@ -8,7 +8,7 @@
 // groups (routingSavedHero) when it draws them, after every script ran.
 (() => {
   const PERIODS = [["7d", "Past 7 days"], ["30d", "Past 30 days"], ["all", "All time"]];
-  // what Share copies, the period said in each
+  // what Share's picture says in words, the period said in each
   const SHARE = {
     "7d": "magpie's routing groups saved me {saved} in the last 7 days, {pct}% less than always using the priciest model. https://usemagpie.ai",
     "30d": "magpie's routing groups saved me {saved} in the last 30 days, {pct}% less than always using the priciest model. https://usemagpie.ai",
@@ -432,11 +432,9 @@
     if (worth(s)) {
       const share = el("button", "text sv-share", t("Share"));
       share.type = "button";
-      share.onclick = (e) => {
-        const btn = e.currentTarget;
-        btn.blur();
-        copy(t(SHARE[period], { saved: money(savedOf(s)), pct: pctOf(s) }), "", btn, t("Copied"));
-      };
+      // a picture of the card, copied, in a sheet that saves it too
+      // (sharecard.js); the sentence is what it says to a reader who can't see it
+      share.onclick = () => savedShare({ s, when: periodWord(period), text: t(SHARE[period], { saved: money(savedOf(s)), pct: pctOf(s) }) });
       top.append(share);
     }
     top.append(foldButton());

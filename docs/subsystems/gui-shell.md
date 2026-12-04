@@ -731,7 +731,15 @@ group's row with what it saved and its own days in a small line (picking
 a row draws the chart of that group's days alone, until it is picked
 again), the last 7 days, 30 days or all time (30 days unless the
 reader picked another, kept in `magpie.savedPeriod`), and Share, which
-copies a sentence with the sum and usemagpie.ai. `GET
+copies a picture of it (`plugins/routing/sharecard.js`: a 1200×630 card
+drawn on a canvas at twice the pixels in the window's own colours, with
+the sum, the % less, the period, the chart, the top three groups and
+usemagpie.ai, every word in the reader's language) and shows it in a
+sheet with Save image and Copy image. The window hands the PNG to
+`POST /api/image` (`pageimage.go`, the same checks and clipboard as a
+plugin page's picture, twice a second at most); `magpie web` uses
+`pageshare.js` instead (`TestWindowSharesAPicture`,
+`routing-saved-sharecard.test.cjs`). `GET
 /api/groups/saved?period=` (`routingSavings`) answers it: the same
 calls priced the same way (`sumSavings`, shared with `groupSavings`),
 summed, by group most saved first, and by day in this computer's zone,
