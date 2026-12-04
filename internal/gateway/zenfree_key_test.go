@@ -220,3 +220,35 @@ func TestOpenCodeGoRefusedFreeModelAskedAtZenWithTheKey(t *testing.T) {
 		}
 	}
 }
+
+// CorrectRoad on X again (v0.1.5573): group/deepseek-v4-1-flash, whose one
+// member is DeepSeek V4.1 Flash Free on an OpenCode Go key, answered 429
+// insufficient_quota "OpenCode Go: Free usage limit reached. Free models
+// work in OpenCode …". A group's pick takes the same way as the model
+// asked by name: once to Zen's free tier, with the user's Go key, and the
+// agent gets Zen's own 429 with Zen's words. The later asks magpie holds
+// until Zen's Retry-After say the same words. A free-limit rest is not
+// kept across the update's restart, so on v0.1.5573 that answer was Zen
+// refusing a request made with the key, not a rest left from "public".
+func TestZenFreeOnGoThroughAGroup(t *testing.T) {
+	const refusal = `{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go"}}`
+	s, asked, _ := zenKeyServer(t, nil, func(string) (int, string) { return 429, refusal })
+	if err := provider.SaveGroup(provider.Group{ID: "deepseek-v4-1-flash", Name: "deepseek-v4-1-flash", Members: []string{"go/deepseek-v4.1-flash-free"}}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions",
+		strings.NewReader(`{"model":"group/deepseek-v4-1-flash","stream":true,"messages":[{"role":"user","content":"hello"}]}`)))
+	a := asked()
+	if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" ||
+		!strings.Contains(a[0].body, `"model":"deepseek-v4.1-flash-free"`) {
+		var said []string
+		for _, x := range a {
+			said = append(said, x.url+" "+x.auth)
+		}
+		t.Fatalf("the group's member asked %q", said)
+	}
+	if rec.Code != 429 || !strings.Contains(rec.Body.String(), "Free usage limit reached. Free models work in OpenCode") {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body)
+	}
+}
