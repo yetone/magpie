@@ -44,13 +44,15 @@ jobs:
       - name: build
         run: native/privacy-filter/build.sh ${{ matrix.target }} pf-serve-${{ matrix.target }}.zip
       - name: starts
-        # each program the runner can start runs to its usage line
+        # each program the runner can start runs to its usage line, and
+        # lists the GPUs it sees (none on most runners)
         if: matrix.target != 'windows-amd64' && matrix.target != 'darwin-amd64'
         run: |
           mkdir t && cd t && unzip -q ../pf-serve-${{ matrix.target }}.zip
           for p in pf-serve pf-serve-vulkan pf-serve-base; do
             [ -f "$p" ] || continue
             ./"$p" | tee out.txt; grep -q usage out.txt
+            ./"$p" --devices | tee out.txt; grep -q '^{"devices":\[' out.txt
           done
       - uses: actions/upload-artifact@v4
         with:

@@ -3,11 +3,16 @@
 // crash in a GPU driver ends no gateway.
 //
 //   pf-serve <model.gguf> [threshold]
+//   pf-serve --devices
 //
-// It loads the model on a GPU when there is one (PF_DEVICE=cpu keeps it on
-// the CPU), runs a few texts so the GPU's kernels are built before the
-// first request, and writes one JSON line: {"device":…,"gpu":…,"ms":…}, or
-// {"error":…} and exits 1. Then, until stdin ends, each request is
+// It loads the model on a GPU when there is one, runs a few texts so the
+// GPU's kernels are built before the first request, and writes one JSON
+// line: {"device":…,"id":…,"gpu":…,"ms":…}, or {"error":…} and exits 1.
+// PF_DEVICE picks where: "cpu", a GPU by its ggml name (--devices' "id",
+// "Vulkan1"), or, unset or "auto", the discrete GPU with the most memory,
+// else an integrated one. --devices writes the GPUs there are as one JSON
+// line, {"devices":[{"id":…,"description":…,"type":"gpu"|"igpu",
+// "memory":bytes}]}, and exits. Then, until stdin ends, each request is
 //
 //   u32 n, then n times: u32 len, len bytes of UTF-8
 //
@@ -66,19 +71,84 @@ static void hello(const std::string & line) {
     std::fflush(stdout);
 }
 
-// gpu_name is the GPU "gpu" picks, as pf's backend picks it: the first
-// discrete one, else the first integrated one.
-static std::string gpu_name() {
-    for (int want : {(int) GGML_BACKEND_DEVICE_TYPE_GPU, (int) GGML_BACKEND_DEVICE_TYPE_IGPU}) {
-        for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
-            ggml_backend_dev_t d = ggml_backend_dev_get(i);
-            if ((int) ggml_backend_dev_type(d) == want) {
-                std::string reg = ggml_backend_reg_name(ggml_backend_dev_backend_reg(d));
-                return reg + ": " + ggml_backend_dev_description(d);
+// gpus are the GPUs, discrete and integrated, in ggml's order: what pf's
+// "gpu:N" counts. The backends compiled in register as the registry is
+// first asked, so this needs no pf_load before it.
+static std::vector<ggml_backend_dev_t> gpus() {
+    std::vector<ggml_backend_dev_t> out;
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        ggml_backend_dev_t d = ggml_backend_dev_get(i);
+        const enum ggml_backend_dev_type t = ggml_backend_dev_type(d);
+        if (t == GGML_BACKEND_DEVICE_TYPE_GPU || t == GGML_BACKEND_DEVICE_TYPE_IGPU) {
+            out.push_back(d);
+        }
+    }
+    return out;
+}
+
+static size_t memory_of(ggml_backend_dev_t d) {
+    size_t free = 0, total = 0;
+    ggml_backend_dev_memory(d, &free, &total);
+    return total;
+}
+
+// order is the GPUs to try, by their index in gpus: the one want names
+// alone (none when it isn't there, and missing says so); or, for "" and
+// "auto", every one, the discrete GPU with the most memory first, then the
+// other discrete ones and the integrated ones, in ggml's order. pf's own
+// "gpu" took the first discrete GPU ggml listed, which on a computer with
+// a small card for the display beside a big one was often the small one
+// (gunmu0721 on X).
+static std::vector<int> order(const std::vector<ggml_backend_dev_t> & g, const std::string & want, bool & missing) {
+    std::vector<int> out;
+    missing = false;
+    if (!want.empty() && want != "auto") {
+        for (size_t i = 0; i < g.size(); i++) {
+            if (want == ggml_backend_dev_name(g[i])) {
+                out.push_back((int) i);
+                return out;
+            }
+        }
+        missing = true;
+    }
+    int best = -1;
+    size_t most = 0;
+    for (size_t i = 0; i < g.size(); i++) {
+        if (ggml_backend_dev_type(g[i]) == GGML_BACKEND_DEVICE_TYPE_GPU && (best < 0 || memory_of(g[i]) > most)) {
+            best = (int) i;
+            most = memory_of(g[i]);
+        }
+    }
+    if (best >= 0) {
+        out.push_back(best);
+    }
+    for (int want_type : {(int) GGML_BACKEND_DEVICE_TYPE_GPU, (int) GGML_BACKEND_DEVICE_TYPE_IGPU}) {
+        for (size_t i = 0; i < g.size(); i++) {
+            if ((int) i != best && (int) ggml_backend_dev_type(g[i]) == want_type) {
+                out.push_back((int) i);
             }
         }
     }
-    return "gpu";
+    return out;
+}
+
+static std::string gpu_name(ggml_backend_dev_t d) {
+    return std::string(ggml_backend_reg_name(ggml_backend_dev_backend_reg(d))) + ": " + ggml_backend_dev_description(d);
+}
+
+static int list_devices() {
+    std::string out = "{\"devices\":[";
+    const std::vector<ggml_backend_dev_t> g = gpus();
+    for (size_t i = 0; i < g.size(); i++) {
+        if (i > 0) {
+            out += ",";
+        }
+        out += "{\"id\":" + json_str(ggml_backend_dev_name(g[i])) + ",\"description\":" + json_str(ggml_backend_dev_description(g[i])) +
+               ",\"type\":" + (ggml_backend_dev_type(g[i]) == GGML_BACKEND_DEVICE_TYPE_GPU ? "\"gpu\"" : "\"igpu\"") +
+               ",\"memory\":" + std::to_string(memory_of(g[i])) + "}";
+    }
+    hello(out + "]}");
+    return 0;
 }
 
 int main(int argc, char ** argv) {
@@ -87,24 +157,41 @@ int main(int argc, char ** argv) {
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     if (argc < 2) {
-        hello("{\"error\":\"usage: pf-serve <model.gguf> [threshold]\"}");
+        hello("{\"error\":\"usage: pf-serve <model.gguf> [threshold] | pf-serve --devices\"}");
         return 2;
+    }
+    if (std::strcmp(argv[1], "--devices") == 0) {
+        return list_devices();
     }
     const float threshold = argc > 2 ? (float) std::atof(argv[2]) : 0.5f;
     const auto t0 = std::chrono::steady_clock::now();
 
     const char * env = std::getenv("PF_DEVICE");
-    const bool cpu_only = env && std::strcmp(env, "cpu") == 0;
+    const std::string want = env ? env : "";
     pf_ctx * ctx = nullptr;
-    std::string device, gpu_error;
-    if (!cpu_only) {
-        ctx = pf_load(argv[1], "gpu", 0);
-        if (ctx && !pf_last_error(ctx)) {
-            device = gpu_name();
-        } else {
-            gpu_error = ctx && pf_last_error(ctx) ? pf_last_error(ctx) : "no GPU";
+    std::string device, id, gpu_error;
+    if (want != "cpu") {
+        const std::vector<ggml_backend_dev_t> g = gpus();
+        bool missing = false;
+        const std::vector<int> try_on = order(g, want, missing);
+        // a GPU picked in Settings that is gone (taken out, its driver
+        // removed): the others are tried, as for none picked
+        const std::string gone = missing ? want + " isn't there" : "";
+        for (int i : try_on) {
+            ctx = pf_load(argv[1], ("gpu:" + std::to_string(i)).c_str(), 0);
+            if (ctx && !pf_last_error(ctx)) {
+                device = gpu_name(g[i]);
+                id = ggml_backend_dev_name(g[i]);
+                break;
+            }
+            gpu_error = ctx && pf_last_error(ctx) ? pf_last_error(ctx) : "the GPU didn't load the model";
             pf_free(ctx);
             ctx = nullptr;
+        }
+        if (ctx || try_on.empty()) {
+            gpu_error = ctx || !gone.empty() ? gone : "no GPU";
+        } else if (!gone.empty()) {
+            gpu_error = gone + "; " + gpu_error;
         }
     }
     if (!ctx) {
@@ -133,7 +220,7 @@ int main(int argc, char ** argv) {
         pf_entities_free(ents, ne);
     }
     const long long ms = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    std::string h = "{\"device\":" + json_str(device) + ",\"gpu\":" + (device == "cpu" ? "false" : "true") + ",\"ms\":" + std::to_string(ms);
+    std::string h = "{\"device\":" + json_str(device) + ",\"id\":" + json_str(id) + ",\"gpu\":" + (device == "cpu" ? "false" : "true") + ",\"ms\":" + std::to_string(ms);
     if (!gpu_error.empty()) {
         h += ",\"gpuError\":" + json_str(gpu_error);
     }
