@@ -348,6 +348,17 @@ func (l *Library) placeRouter(t *Target, routed, slash map[string]bool, a *Appli
 		l.routerCommands(t, nil, a, res)
 		return
 	}
+	// the agent's folder first: a dsh, Codex or Pi given its first skill
+	// has no ~/.dsh/skills yet, and every stub's link failed there, leaving
+	// the router alone until the next sync (xiall on X, "/neat-freak" not
+	// in dsh's picker on 0.1.5626). The router's folder is named by the
+	// real one's path, which a folder not there yet can't give (a ~/.dsh
+	// that is a link), so it is made before that name is
+	if err := os.MkdirAll(t.Skills, 0o755); err != nil {
+		res.fail(id, "skill:"+name, err)
+		return
+	}
+	dir = routerDir(t.Skills)
 	changed, at, unnamed, err := writeRouter(dir, t.Skills, name, routed)
 	if err != nil {
 		res.fail(id, "skill:"+name, err)
@@ -357,10 +368,6 @@ func (l *Library) placeRouter(t *Target, routed, slash map[string]bool, a *Appli
 	placeStubs(t, slash, at, res)
 	if !routerEntry(p) || realDir(p) != realDir(dir) {
 		unlink(p) // magpie's, to an old folder: routerWhy left a user's alone
-		if err := os.MkdirAll(t.Skills, 0o755); err != nil {
-			res.fail(id, "skill:"+name, err)
-			return
-		}
 		if err := dirLink(dir, p); err != nil {
 			res.fail(id, "skill:"+name, err)
 			return
