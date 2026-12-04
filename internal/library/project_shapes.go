@@ -261,11 +261,11 @@ func (l *Library) reshapedCopy() error {
 	}) {
 		return nil
 	}
-	to := path() + ".before-reshape"
+	to := l.file() + ".before-reshape"
 	if _, err := os.Stat(to); err == nil {
 		return nil
 	}
-	b, err := os.ReadFile(path())
+	b, err := os.ReadFile(l.file())
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
