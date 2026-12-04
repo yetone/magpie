@@ -17,7 +17,7 @@ import (
 func init() {
 	movers["devin"] = &mover{
 		pkg:    "@magpie-community/opencode-devin-auth",
-		min:    "0.1.49", // 0.1.49: a Gemini step's thought signature goes to the client on its first call's extra_content.google.thought_signature and comes back from the client's history first, so a restart mid tool loop or a step another provider answered no longer leaves Devin's Gemini models answering empty (plugins#1769, Darkatse); the reasons for earlier mins are in this line's git history
+		min:    "0.1.52", // 0.1.52: an image-only tool result from OpenCode goes to Devin on its tool message, not as "(no output)" with the image in a user turn of its own (plugins#1979); the reasons for earlier mins are in this line's git history
 		agents: []string{"devin"},
 		out: func() ([]Moving, error) {
 			var out []Moving

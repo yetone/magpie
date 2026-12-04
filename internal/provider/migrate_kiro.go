@@ -21,7 +21,7 @@ import (
 func init() {
 	movers["kiro"] = &mover{
 		pkg:    "@magpie-community/opencode-kiro-auth",
-		min:    "0.1.50", // 0.1.50: with one region enabled its credits are shown once, as the account's, not again as "Credits (us-east-1)" beside them (plugins#1845); the reasons for earlier mins are in this line's git history
+		min:    "0.1.52", // 0.1.52: a tool result of images alone (Claude Code's Read of a PNG) says the images are attached to the message, not "(no output)", so the model reads them instead of taking the call for a failure (plugins#1976); the reasons for earlier mins are in this line's git history
 		agents: []string{"kiro"},
 		out: func() ([]Moving, error) {
 			var out []Moving
