@@ -32,6 +32,7 @@ function serve(lang, posts) {
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], plugins: [], gateway: { running: true, window: true } });
     // the card's savings line is a read (GET), not a save (#8263)
     if (url.pathname === "/api/groups/savings") return json({});
+    if (url.pathname === "/api/groups/saved") return json({}); // what every group saved, over the page (saved.js)
     if (url.pathname.startsWith("/api/groups/")) posts.push(url.pathname);
     if (url.pathname.startsWith("/api/")) return json({});
     if (url.host !== "magpie.test") return route.fulfill({ status: 404, body: "" });

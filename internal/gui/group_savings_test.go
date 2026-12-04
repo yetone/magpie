@@ -50,6 +50,9 @@ func savingsFixture(t *testing.T) {
 	savings.Lock()
 	savings.out = nil
 	savings.Unlock()
+	routingSaved.Lock()
+	routingSaved.out = nil
+	routingSaved.Unlock()
 	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{
 		"cheap/m-cheap": {Input: new(float64(1)), Output: new(float64(2)), CacheRead: new(float64(0.1)), CacheWrite: new(float64(1.25))},
 		"dear/m-dear":   {Input: new(float64(5)), Output: new(float64(25)), CacheRead: new(float64(0.5)), CacheWrite: new(float64(6.25))},
@@ -103,6 +106,57 @@ func savingsFixture(t *testing.T) {
 	}
 }
 
+// What routing saved over a period sums every group's calls, each against
+// its own priciest member, and lays them out by day: every day of the
+// period, a day of no call at 0, and for all of it from the first call's
+// day; a group with one priced member is in neither sum.
+func TestRoutingSaved(t *testing.T) {
+	savingsFixture(t)
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	now := time.Now()
+	for _, c := range []struct {
+		q, period   string
+		cost, alone float64
+		calls, days int
+		first       string
+	}{
+		// the week: as the card's
+		{"7d", "7d", 1.95, 8.25, 2, 7, usage.Week.Since(now).Format(time.DateOnly)},
+		// 30 days takes in the call of 8 days ago: 9M in, $9 on cheap, $45 on dear
+		{"30d", "30d", 10.95, 53.25, 3, 30, usage.Month.Since(now).Format(time.DateOnly)},
+		// anything else is 30 days
+		{"bogus", "30d", 10.95, 53.25, 3, 30, usage.Month.Since(now).Format(time.DateOnly)},
+		// all of it starts at the first call's day
+		{"all", "all", 10.95, 53.25, 3, 9, now.AddDate(0, 0, -8).Format(time.DateOnly)},
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/groups/saved?period="+c.q, nil))
+		var got routingSaving
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+			t.Fatalf("%s: %d %s %v", c.q, w.Code, w.Body, err)
+		}
+		if got.Period != c.period || !near(got.Cost, c.cost) || !near(got.Alone, c.alone) || got.Calls != c.calls || got.Unpriced != 1 {
+			t.Fatalf("%s: %+v", c.q, got)
+		}
+		if len(got.Groups) != 1 || got.Groups[0].ID != "mix" || got.Groups[0].Name != "Mix" || got.Groups[0].Member != "dear/m-dear" {
+			t.Fatalf("%s groups: %+v", c.q, got.Groups)
+		}
+		if len(got.Days) != c.days || got.Days[0].Day != c.first || got.Days[len(got.Days)-1].Day != now.Format(time.DateOnly) {
+			t.Fatalf("%s days: %d %+v", c.q, len(got.Days), got.Days)
+		}
+		cost, alone := 0.0, 0.0
+		for _, d := range got.Days {
+			cost += d.Cost
+			alone += d.Alone
+		}
+		if !near(cost, c.cost) || !near(alone, c.alone) {
+			t.Fatalf("%s: days sum to %v / %v", c.q, cost, alone)
+		}
+	}
+}
+
 func TestSavingGroupOf(t *testing.T) {
 	for req, want := range map[string]string{
 		"group/mix":           "mix",
@@ -115,6 +169,60 @@ func TestSavingGroupOf(t *testing.T) {
 	} {
 		if id, _ := savingGroupOf(req); id != want {
 			t.Errorf("%q: %q, want %q", req, id, want)
+		}
+	}
+}
+
+// Each group's own line is its calls by day, laid on the period's days:
+// one group's call is on its day in its line and in no other group's.
+func TestRoutingSavedEachGroupByDay(t *testing.T) {
+	savingsFixture(t)
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/save", strings.NewReader(`{"id":"duo","name":"Duo","members":["cheap/m-cheap","dear/m-dear"]}`)))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	now := time.Now()
+	// 1M in on cheap two days ago: $1 spent, $5 alone
+	at := now.AddDate(0, 0, -2)
+	usage.Append(usage.Record{Requested: "group/duo", Provider: "cheap", Model: "m-cheap", Input: 1_000_000, Time: at, Status: 200})
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/groups/saved?period=30d", nil))
+	var got routingSaving
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, err)
+	}
+	if len(got.Groups) != 2 {
+		t.Fatalf("groups: %+v", got.Groups)
+	}
+	day := at.Format(time.DateOnly)
+	for _, g := range got.Groups {
+		if len(g.Daily) != len(got.Days) {
+			t.Fatalf("%s: %d days, the period %d", g.ID, len(g.Daily), len(got.Days))
+		}
+		cost, alone := 0.0, 0.0
+		for i, d := range g.Daily {
+			cost += d[0]
+			alone += d[1]
+			if g.ID == "duo" && got.Days[i].Day != day && (d[0] != 0 || d[1] != 0) {
+				t.Fatalf("duo on %s: %v", got.Days[i].Day, d)
+			}
+			if g.ID == "duo" && got.Days[i].Day == day && (!near(d[0], 1) || !near(d[1], 5)) {
+				t.Fatalf("duo's day: %v", d)
+			}
+		}
+		if !near(cost, g.Cost) || !near(alone, g.Alone) {
+			t.Fatalf("%s: days sum to %v / %v, the group %v / %v", g.ID, cost, alone, g.Cost, g.Alone)
+		}
+	}
+	// the days' sums are every group's together
+	for i, d := range got.Days {
+		c, a := got.Groups[0].Daily[i][0]+got.Groups[1].Daily[i][0], got.Groups[0].Daily[i][1]+got.Groups[1].Daily[i][1]
+		if !near(c, d.Cost) || !near(a, d.Alone) {
+			t.Fatalf("%s: %v / %v, the groups %v / %v", d.Day, d.Cost, d.Alone, c, a)
 		}
 	}
 }

@@ -1604,3 +1604,70 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 /* the share sheet's words: the window's own font, across the field */
 .rt-gshare input:not([type]), .rt-gshare textarea { width: 100%; box-sizing: border-box; }
 .rt-gshare textarea { font: inherit; resize: vertical; }
+
+/* ---- what the routing groups saved (saved.js) -------------------------- */
+/* one quiet figure in large type, green only where it says less: at the
+   top of the sidebar's foot, over the tray panel's tabs' lists, and over
+   the Routing groups page with its days drawn */
+.sv-side, .sv-strip, .sv-hero { font-variant-numeric: tabular-nums; }
+.sv-side[hidden], .sv-strip[hidden], .sv-hero[hidden] { display: none; }
+.sv-side, .sv-strip, .sv-hero:not([hidden]) { animation: sv-in .26s cubic-bezier(.23, 1, .32, 1) both; }
+@keyframes sv-in { from { opacity: 0; transform: translateY(3px); } }
+.sv-k { font-size: 11px; color: var(--muted); letter-spacing: .01em; }
+.sv-sub { font-size: 11.5px; color: var(--muted); }
+.sv-sub b { color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
+
+/* the sidebar: over Settings, a card of its own */
+.side-foot > .sv-side { order: 3; }
+.sv-side { display: flex; flex-direction: column; align-items: stretch; gap: 1px; margin: 0 0 8px; padding: 10px 11px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .04); text-align: left; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+.sv-side:active { transform: scale(.98); }
+@media (hover: hover) and (pointer: fine) { .sv-side:hover { background: var(--pill); } }
+.sv-side .sv-v { font-size: 22px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-side .sv-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-spark { display: block; width: 100%; height: 20px; margin-top: 6px; overflow: visible; }
+.sv-spark .sv-area { fill: var(--green-soft); stroke: none; }
+.sv-spark .sv-line { fill: none; stroke: var(--green); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+/* the tray panel: one line over the tab's list */
+.sv-strip { display: flex; align-items: center; gap: 8px; width: calc(100% - 24px); height: 36px; margin: 0 12px 8px; padding: 0 10px 0 12px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2); color: var(--muted); text-align: left; white-space: nowrap; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .sv-strip:hover { background: var(--pill); } }
+.sv-strip .sv-k { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-2); }
+.sv-strip .sv-v { font-size: 15px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; color: var(--fg); }
+.sv-strip .sv-pct { font-size: 11px; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
+.sv-strip > svg { flex: none; color: var(--faint); }
+
+/* the Routing groups page: the figure, its days, and each group's */
+.sv-hero { display: flex; flex-direction: column; padding: 16px 18px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+.sv-top { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.sv-top .sv-k { font-size: 12px; color: var(--fg-2); font-weight: calc(500 + var(--ui-shift, 0)); }
+.sv-top .sv-pers { align-self: center; flex: none; }
+.sv-top .sv-pers .opt { height: 20px; padding: 0 9px; font-size: 11px; }
+.sv-top .sv-share { flex: none; font-size: 12px; }
+.sv-big { margin-top: 4px; font-size: 40px; line-height: 1.1; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.03em; color: var(--fg); }
+.sv-hero .sv-sub { margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.sv-read { margin-top: 14px; font-size: 11px; color: var(--faint); min-height: 15px; }
+.sv-chart { position: relative; height: 88px; margin-top: 4px; touch-action: pan-y; }
+.sv-chart > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.sv-chart .sv-gap { fill: var(--green-soft); stroke: none; }
+.sv-chart .sv-alone { fill: none; stroke: var(--faint); stroke-width: 1.2; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.sv-chart .sv-cost { fill: none; stroke: var(--green); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sv-rule { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--line-2); pointer-events: none; }
+.sv-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10.5px; color: var(--faint); }
+.sv-none { padding: 18px 0 10px; font-size: 12.5px; color: var(--muted); }
+.sv-groups { display: flex; flex-direction: column; margin-top: 10px; border-top: .5px solid var(--line-2); padding-top: 4px; }
+.sv-group { display: flex; align-items: center; gap: 10px; height: 28px; margin: 0 -6px; padding: 0 6px; border-radius: 6px; font-size: 12.5px; color: var(--fg-2); text-align: left; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .sv-group:hover { background: var(--pill); } }
+.sv-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-group.on { background: var(--pill); color: var(--fg); }
+.sv-group .sv-gspark { flex: none; width: 72px; height: 16px; margin: 0; }
+.sv-gsaved { flex: none; min-width: 64px; text-align: right; color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); }
+.sv-gpct { flex: none; min-width: 72px; text-align: right; font-size: 11.5px; color: var(--green); }
+.rt-gpage.max520 .sv-big { font-size: 32px; }
+.rt-gpage.max520 .sv-group .sv-gspark { width: 48px; }
+.rt-gpage.max520 .sv-top { flex-wrap: wrap; }
+/* a phone: the label and Share on a line, the periods under them */
+.rt-gpage.max520 .sv-top .sv-pers { order: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .sv-side, .sv-strip, .sv-hero:not([hidden]) { animation-name: sv-fade; }
+  @keyframes sv-fade { from { opacity: 0; } }
+}

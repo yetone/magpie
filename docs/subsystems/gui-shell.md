@@ -703,6 +703,27 @@ than a cent saved. It reads nothing but the usage ledger, so it adds
 nothing to a request. See `group_savings_test.go` and
 `routing-group-savings.test.cjs`.
 
+The same sum over every group is said in large type where magpie opens
+(`plugins/routing/saved.js`): a card at the top of the window sidebar's
+foot, over Settings, that opens the Routing groups page; a line at the
+top of the tray panel, over every tab (its period in the tooltip, the
+panel being too narrow to say it whole), that opens them in the window; and
+over the Routing groups page, the figure with its days drawn (what each
+day cost beside what it would have on the priciest members), each
+group's row with what it saved and its own days in a small line (picking
+a row draws the chart of that group's days alone, until it is picked
+again), the last 7 days, 30 days or all time (30 days unless the
+reader picked another, kept in `magpie.savedPeriod`), and Share, which
+copies a sentence with the sum and usemagpie.ai. `GET
+/api/groups/saved?period=` (`routingSavings`) answers it: the same
+calls priced the same way (`sumSavings`, shared with `groupSavings`),
+summed, by group most saved first, and by day in this computer's zone,
+every day of the period there, each group's own days beside them
+(`daily`, [cost, alone] a day), kept a minute a period. Nothing is shown
+anywhere until a period saved a cent; the page asks at most once a
+minute, on focus, and only while routing groups are on. See
+`TestRoutingSaved` and `routing-saved.test.cjs`.
+
 ### How long a group's classifier keeps turns waiting
 
 Under the saving, a group with a classifier says what routing costs in

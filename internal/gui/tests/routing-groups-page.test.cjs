@@ -140,9 +140,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await head.locator("select").count(), 0, "no native select");
         const fb = await fresh.boundingBox();
         assert(fb && fb.x >= 0 && fb.x + fb.width <= width && fb.y >= 0 && fb.y + fb.height <= 700, "New group in sight on arrival");
-        // the list right under the toolbar, Settings under the list
+        // the list right under the toolbar (what the groups saved may sit
+        // between them, routing-saved.test.cjs), Settings under the list
         const order = await page.evaluate(() => {
-          const s = document.querySelector("#view-groups .rt-gsec"), kids = [...s.children];
+          const s = document.querySelector("#view-groups .rt-gsec"), kids = [...s.children].filter((k) => !k.matches(".sv-hero"));
           const at = (q) => kids.findIndex((k) => k.matches(q));
           return [at(".row-head"), at(".rt-groups"), at(".rt-gset-head"), at(".rt-gset")];
         });

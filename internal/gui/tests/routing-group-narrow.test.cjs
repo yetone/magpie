@@ -55,6 +55,7 @@ function serve(lang, web) {
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups);
     if (url.pathname === "/api/groups/savings") return json({ glm: { calls: 40, cost: 1.2, alone: 3.4, member: glm[2] } });
+    if (url.pathname === "/api/groups/saved") return json({}); // what every group saved, over the page (saved.js)
     if (url.pathname === "/api/usage/quotas") return json(quotas);
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname.startsWith("/api/")) return json({});
