@@ -1754,11 +1754,20 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .led-tools-more { display: inline-flex; align-items: center; gap: 3px; }
 .led-tools-chev { font-size: 14px; line-height: 1; transform: translateY(-.5px); }
 .led-spd-scroll { max-height: 280px; overflow: auto; }
-.led-spd { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+/* separate, for the head's rounded ends (a collapsed table's cells take no
+   border-radius); no spacing, so the rows' lines still meet */
+.led-spd { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 .led-spd th, .led-spd td { padding: 5px 0 5px 12px; text-align: right; white-space: nowrap; }
-.led-spd th:first-child, .led-spd td:first-child { padding-left: 0; text-align: left; }
+/* the first and last columns sit 8px in, so the head's words are inside
+   its strip and each column's figures stay under them */
+.led-spd th:first-child, .led-spd td:first-child { padding-left: 8px; text-align: left; }
+.led-spd th:last-child, .led-spd td:last-child { padding-right: 8px; }
 .led-spd td.nm { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: calc(500 + var(--ui-shift, 0)); }
 .led-spd thead th { position: sticky; top: 0; background: var(--card); z-index: 1; font-weight: calc(400 + var(--ui-shift, 0)); }
+/* the head's strip is rounded at its ends (258a14 on X: over a background
+   picture it ran square from side to side, its words flush with its ends) */
+.led-spd thead th:first-child { border-radius: 6px 0 0 6px; }
+.led-spd thead th:last-child { border-radius: 0 6px 6px 0; }
 .led-spd tbody td { border-top: 1px solid var(--line-2); }
 .led-spd td.faint { color: var(--faint); }
 .led-spd-h { padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
