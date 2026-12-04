@@ -2147,10 +2147,14 @@ func retrievalObjects(r *http.Request, kind string) []map[string]any {
 
 // viaOf is the magpies e's model passes through after this one, as the
 // remote magpie serving it listed them; nil for a provider's own model.
-// A routing group's are its members' together: a group with a remote
-// magpie's group in it (two magpies each the other's remote, each with an
-// auto/ group of the model) reaches every magpie that one does (catalog's
-// magpie_via.go).
+// A routing group's are those of the remote magpies' groups in it
+// together: a group with a remote magpie's group in it (two magpies each
+// the other's remote, each with an auto/ group of the model) reaches every
+// magpie that one does (catalog's magpie_via.go). A remote's model in it
+// adds nothing: the request for it ends at a provider there or beyond,
+// and the peer leaves out, on its own row, one that comes back to it, so
+// one such member no longer withholds the whole group from the peer
+// (#8889).
 func viaOf(e provider.Entry) []string {
 	if e.Group == "" {
 		return e.Provider.RemoteVia(e.Model)
@@ -2158,6 +2162,9 @@ func viaOf(e provider.Entry) []string {
 	_, ms, _ := provider.FindGroup(e.ID)
 	var via []string
 	for _, m := range ms {
+		if !m.Provider.RemoteGroupModel(m.Model) {
+			continue
+		}
 		for _, v := range m.Provider.RemoteVia(m.Model) {
 			if !slices.Contains(via, v) {
 				via = append(via, v)

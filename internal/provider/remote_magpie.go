@@ -254,6 +254,21 @@ func (p Provider) RemoteVia(model string) []string {
 	return nil
 }
 
+// RemoteGroupModel reports whether model is one of a remote magpie's
+// routing groups, as its list said (magpie_by), not a model it serves:
+// a group here that holds one takes on its way (the gateway's viaOf).
+func (p Provider) RemoteGroupModel(model string) bool {
+	if !p.IsRemoteMagpie() {
+		return false
+	}
+	for _, m := range p.liveByID(model) {
+		if m.RoutingGroup() {
+			return true
+		}
+	}
+	return false
+}
+
 // RemotePrefers is the API a remote magpie's list says it asks the model
 // on best (magpie_prefers, PreferredEndpoint there); "" for another
 // provider's model, or one from a magpie from before it said.
