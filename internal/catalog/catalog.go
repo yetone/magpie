@@ -166,6 +166,11 @@ type Model struct {
 	// with (a Remote magpie's Grok Imagine Video): kept with the list for
 	// its videos API, never offered as a model to talk to or draw with.
 	Films bool `json:",omitempty"`
+	// PickedOnly is set on another magpie's image or video model that its
+	// Automatic never picks, as it said (magpie_picked_only): a WorkBuddy
+	// plan's, each of whose images costs the plan's credits. It draws or
+	// films here only when picked or named, as it does there.
+	PickedOnly bool `json:",omitempty"`
 	// Serves is set on a vendor-listed model made for an API other than
 	// chat, images or video (ServesEmbedding, ServesRerank, ServesSpeech,
 	// ServesTranscription): kept with the list for that API's routes and

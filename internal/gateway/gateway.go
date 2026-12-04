@@ -2068,6 +2068,11 @@ func drawerObjects(r *http.Request) []map[string]any {
 				ends = append(ends, "image-edit")
 			}
 			o["supported_endpoint_types"] = ends
+			// one Automatic never draws with here (a WorkBuddy plan's,
+			// each image its credits), so another magpie's doesn't either
+			if drawsWorkBuddy(p) || m.PickedOnly {
+				o["magpie_picked_only"] = true
+			}
 			out = append(out, o)
 		}
 	}
@@ -2092,12 +2097,17 @@ func videomakerObjects(r *http.Request) []map[string]any {
 				continue
 			}
 			name, label := named(p.ID+"/"+m.ID, cmp.Or(m.Name, m.ID), p.Name)
-			out = append(out, map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": "video", "created": 0,
+			o := map[string]any{"id": p.ID + "/" + m.ID, "object": "model", "type": "model", "kind": "video", "created": 0,
 				"owned_by": p.ID, "display_name": name, "magpie_label": label,
 				"output_modalities":        []string{"video"},
 				"modalities":               map[string]any{"input": []string{"text", "image"}, "output": []string{"video"}},
 				"supported_endpoint_types": []string{"openai-video"},
-				"magpie_via":               catalog.ViaHere(m.Via)})
+				"magpie_via":               catalog.ViaHere(m.Via)}
+			// as drawerObjects' rows say it
+			if filmsWorkBuddy(p) || m.PickedOnly {
+				o["magpie_picked_only"] = true
+			}
+			out = append(out, o)
 		}
 	}
 	return out

@@ -1181,6 +1181,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		kimiFacts(&m, r)
 		m.Free = m.Free || goFree(r.Go)
 		m.Via = slices.Clip(r.Via)
+		m.PickedOnly = r.PickedOnly && (drawer || films)
 		if r.Cards != nil {
 			m.Cards, m.CardsTold = cardPaths(r.Cards), true
 		}
@@ -1301,6 +1302,9 @@ type liveModel struct {
 	// the magpies another magpie's model passes through to its vendor,
 	// itself last (magpie_via.go)
 	Via []string `json:"magpie_via"`
+	// an image or video model another magpie's Automatic never picks
+	// (Model.PickedOnly)
+	PickedOnly bool `json:"magpie_picked_only"`
 	// the provider paths there of a routing group's members (Model.Cards);
 	// nil when that magpie didn't say
 	Cards []string `json:"magpie_cards"`

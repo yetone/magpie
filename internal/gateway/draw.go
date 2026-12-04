@@ -545,6 +545,11 @@ func AutoDrawer() string {
 		}
 		// one unticked in its editor isn't Automatic's choice
 		for _, m := range OfferedDrawers(p) {
+			if m.PickedOnly {
+				// another magpie's WorkBuddy, as its own Automatic
+				// never picks one (hxy920830 on X)
+				continue
+			}
 			if drawsCodex(p) && m.ID != codexDrawer {
 				// Codex CLI draws with gpt-image-2 only; a plan may be
 				// refused the others (chatgpt.com: 403, #545)

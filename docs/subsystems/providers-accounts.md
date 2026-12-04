@@ -230,7 +230,13 @@ bases from one address (`remoteMagpieEndpoints` in
 [`remote_magpie.go`](../../internal/provider/remote_magpie.go)). Its model
 list requests images, videos and decisions with `X-Magpie-Drawers`,
 `X-Magpie-Videomakers` and `X-Magpie-Deciders`. The gateway includes these
-only when asked, with `kind` of `image`, `video` or `decision`. Any other
+only when asked, with `kind` of `image`, `video` or `decision`. An image
+or video row its own Automatic never picks (a WorkBuddy plan's, each image
+or video its credits) says `magpie_picked_only`, kept as
+`catalog.Model.PickedOnly` and passed on down a chain of magpies, so the
+other magpie's `AutoDrawer` and `AutoVideomaker` don't pick it either; it
+draws there when picked in Settings › Models › Images or named
+(hxy920830 on X, `TestRemoteMagpieDrawsWithWorkBuddy`). Any other
 client asks for image, video, embedding and rerank models with `?kind=`
 (`chat`, `image`, `video`, `embedding`, `rerank`, comma separated, or
 `all`; `listKinds` in

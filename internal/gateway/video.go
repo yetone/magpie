@@ -342,7 +342,7 @@ func AutoVideomaker() string {
 func autoVideomaker(held string) string {
 	if held != "" {
 		if p, err := provider.Find(held); err == nil && p.On() && !p.DecideOnly() && !filmsWorkBuddy(*p) {
-			if ms := OfferedVideomakers(*p); len(ms) > 0 {
+			if ms := autoVideomakers(*p); len(ms) > 0 {
 				return p.ID + "/" + ms[0].ID
 			}
 		}
@@ -354,7 +354,7 @@ func autoVideomaker(held string) string {
 			// only with its model picked or named, as it draws
 			continue
 		}
-		if ms := OfferedVideomakers(p); len(ms) > 0 {
+		if ms := autoVideomakers(p); len(ms) > 0 {
 			if filmsMiniMax(p) {
 				if paid == "" {
 					paid = p.ID + "/" + ms[0].ID
@@ -365,6 +365,17 @@ func autoVideomaker(held string) string {
 		}
 	}
 	return paid
+}
+
+// autoVideomakers are p's OfferedVideomakers Automatic may pick: none
+// another magpie said its own Automatic never picks (a WorkBuddy plan's
+// there).
+func autoVideomakers(p provider.Provider) []catalog.Model {
+	ms := OfferedVideomakers(p)
+	if !slices.ContainsFunc(ms, func(m catalog.Model) bool { return m.PickedOnly }) {
+		return ms
+	}
+	return slices.DeleteFunc(slices.Clone(ms), func(m catalog.Model) bool { return m.PickedOnly })
 }
 
 // bareVideomaker is the provider that makes videos with model named without

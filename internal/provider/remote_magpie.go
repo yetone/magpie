@@ -35,7 +35,10 @@ import (
 // setting put after it (ARNO on Discord).
 
 // Its video models come the same way (VideomakersHeader), marked "kind":
-// "video", and go on to its videos API (#545).
+// "video", and go on to its videos API (#545). One of either its own
+// Automatic never picks (a WorkBuddy plan's, which costs the plan's
+// credits) says "magpie_picked_only", and this magpie's doesn't pick it
+// either: it is drawn with when picked or named (hxy920830 on X).
 
 // Its list also tells what each model costs there (PricesHeader): the
 // price the other magpie counts its usage at — what its user set for the
