@@ -203,6 +203,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.deepEqual(errors, []);
   });
 
+  test(`${engine}: a row of one logo leaves no blank before the group's name`, async (t) => {
+    const { page, errors } = await open(t, engine, { name: "-logos" });
+    const row = page.locator('#view-groups .rt-group[data-id="mix"]');
+    await row.waitFor({ timeout: boot });
+    const [handle, name] = await Promise.all([row.locator("> .rt-ghandle").boundingBox(), row.locator(".nm b").boundingBox()]);
+    assert(handle.width <= 24, `the logo cell ${handle.width}px`);
+    assert(name.x - (handle.x + handle.width) <= 13, `the name ${name.x - handle.x - handle.width}px after it`);
+    assert.deepEqual(errors, []);
+  });
+
   test(`${engine}: a phone's width keeps the page's figure whole, no sideways scroll`, async (t) => {
     const { page, errors } = await open(t, engine, { width: 390, web: true, name: "-narrow" });
     const hero = page.locator("#view-groups .sv-hero");

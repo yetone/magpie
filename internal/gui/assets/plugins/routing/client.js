@@ -8013,7 +8013,20 @@ function routingPage(part) {
     gList.classList.toggle("rt-noplans", gPlansHid);
     const was = filterOnly ? null : slotsOf();
     replaceKeeping(gList, rows);
+    logoCell();
     if (!filterOnly) { morphSlots(was); renderPools(); }
+  }
+  // logoCell: the rows' logo cell as wide as the widest stack in the list,
+  // not the widest there could be: one logo a row leaves no blank before
+  // the names (the owner, 12-04: 这里的空白是什么意思？). A disc is 20px,
+  // each next one 16px on, a lone logo 16px.
+  function logoCell() {
+    let w = 16;
+    for (const c of gList.querySelectorAll(".rt-group > .ics")) {
+      const n = c.querySelectorAll(":scope > .ic-stack > .disc").length;
+      if (n > 1) w = Math.max(w, 20 + 16 * (n - 1));
+    }
+    gList.style.setProperty("--rt-glogos", w + "px");
   }
   // A group's row opens into its editor and folds back into it, as a cell
   // does on iOS (the owner, 10-23): its slot goes from the height it had to

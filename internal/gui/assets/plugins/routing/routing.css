@@ -695,13 +695,15 @@ button.rt-session { cursor: pointer; }
    of logos in, spilling it over the card's left edge onto the name (ARNO
    on Discord) */
 .rt-group .rt-ghandle.ag-handle { position: relative; align-items: center; justify-content: center; width: auto; min-width: 24px; height: 24px; padding: 0 3px; }
-/* every row's logos in one cell as wide as the widest stack (three discs
-   and a "+N", 68px), from its left edge, so each name and line under it
-   starts at one x whatever the row's logos; at the top of the row, the
-   discs' top on the name's letters, not centred on a row of four or five
-   lines (the owner, 11-22: 这个排版布局是正确的吗？) */
-.rt-group > .ics { align-self: flex-start; align-items: flex-start; width: 68px; justify-content: flex-start; margin-top: 4px; }
-.rt-group > .rt-ghandle.ag-handle { width: 74px; padding-top: 2px; align-items: flex-start; justify-content: flex-start; margin-top: 2px; }
+/* every row's logos in one cell as wide as the widest stack in the list
+   (logoCell: three discs and a "+N" at most, 68px; one logo a row, 16px,
+   so no blank before the names, the owner 12-04), from its left edge, so
+   each name and line under it starts at one x whatever the row's logos;
+   at the top of the row, the discs' top on the name's letters, not
+   centred on a row of four or five lines (the owner, 11-22:
+   这个排版布局是正确的吗？) */
+.rt-group > .ics { align-self: flex-start; align-items: flex-start; width: var(--rt-glogos, 68px); justify-content: flex-start; margin-top: 4px; }
+.rt-group > .rt-ghandle.ag-handle { width: calc(var(--rt-glogos, 68px) + 6px); padding-top: 2px; align-items: flex-start; justify-content: flex-start; margin-top: 2px; }
 /* a group magpie found has no switch: its tags and Edit keep the place
    they have in a row with one (the switch's 32px and the gap before it) */
 .rt-group > button.text:last-child { margin-right: 44px; }

@@ -393,7 +393,11 @@ member is itself a group of several providers, its logo is a stack
 (`groupIcons` longer than one), and then the list is `.rt-mstacks`: every
 member's slot is the widest stack's 68px, so the names start in one column,
 as on the groups' cards (#4549). A list of single logos keeps them at their
-own width. See `group-member-stack-width.test.cjs`.
+own width. See `group-member-stack-width.test.cjs`. The groups' cards
+do the same (`logoCell`): their logo cell is as wide as the widest stack
+in the list, so a list whose groups each have one logo leaves no blank
+before the names (the owner, 12-04; `routing-saved.test.cjs`,
+`routing-group-row-align.test.cjs`).
 
 ### Routing key labels
 
