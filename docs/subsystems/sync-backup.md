@@ -229,13 +229,28 @@ sync's state write.
 
 A first computer creates a remote backup. Another computer joining takes
 the remote setup and keeps displaced local parts in its sync folder. A
-part the file holds nothing of its own in (`unset`: no providers or
-routing groups, the default settings, no profiles, an empty library) is
+part the file holds nothing of its own in is
 the folder never having had one, not a removal: on a join, a computer
 with that part set up keeps it and sends it up (#5642: an empty computer
 that synced first emptied the next one's providers and groups). After the
 join an emptied part is a removal and spreads as before
-(`TestSyncEmptyFirstKeepsLaterSetups`).
+(`TestSyncEmptyFirstKeepsLaterSetups`). `unset` counts every kind of
+thing a part carries, so a computer with only one kind keeps it (#8931:
+a library of only environment variables was cleared):
+
+- providers: no provider, routing group, saved proxy, web search API or
+  plugin (the providers' pictures and order name providers);
+- settings: the default settings, no gateway key but the LAN one, no
+  account group;
+- profiles: none;
+- library (`libraryUnset`): no text, server, skill, skill group,
+  subagent, command, rule, hook, environment variable, plugin, Claude
+  plugin or billion-context file, memory not left out and no set of
+  instructions but the default one.
+
+`TestLibraryUnsetCountsEveryField` and `TestPartsUnsetCountEveryField`
+fail on a field added to `library.Bundle` or `backup.Bundle` that is
+neither counted nor said to hold nothing of its own.
 Subsequent syncs compare each part with the hashes from the previous sync:
 local-only changes go up, remote-only changes come down, and a part changed
 on both sides keeps the newer version while retaining the replaced copy.

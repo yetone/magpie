@@ -2,6 +2,7 @@ package davsync
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -14,16 +15,19 @@ import (
 )
 
 // A library that holds only environment variables is the user's, not an unset
-// part a joining computer's library would be cleared by (#5642); an empty
-// Env slice hashes the same as nil so older bundles without Env match.
+// part a joining computer's library would be cleared by (#5642). An empty
+// Env slice keeps the hash it has had since Collect began writing it
+// (11-12): the hashes every sync saved since hold it, and a hash that
+// moved on an upgrade would count the library changed on both sides.
 func TestLibraryEnvNotUnset(t *testing.T) {
 	emptyNil := backup.Bundle{Library: &library.Bundle{MCP: []*library.Server{}, Skills: []*library.CarriedSkill{}}}
 	emptySlice := backup.Bundle{Library: &library.Bundle{MCP: []*library.Server{}, Skills: []*library.CarriedSkill{}, Env: &[]*library.EnvVar{}}}
 	if !unset(emptyNil, "library") || !unset(emptySlice, "library") {
 		t.Fatal("an empty library should be unset")
 	}
-	if hashes(emptyNil)["library"] != hashes(emptySlice)["library"] {
-		t.Error("an empty Env slice changed the library's hash vs nil")
+	j, _ := json.Marshal(emptySlice.Library)
+	if hashes(emptySlice)["library"] != sum(j) {
+		t.Error("an empty Env slice is hashed otherwise than the library as Collect writes it")
 	}
 
 	env := []*library.EnvVar{{Name: "MY_CUSTOM_TOKEN", Value: "keep-me-123", Agents: []string{"claude"}}}
