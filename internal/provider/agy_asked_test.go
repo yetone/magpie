@@ -63,6 +63,9 @@ func agyAskedWorldWho(t *testing.T) (ctx context.Context, on, other string, read
 		subscriptionUsageCache.Lock()
 		subscriptionUsageCache.data = nil
 		subscriptionUsageCache.Unlock()
+		agyAuto.Lock()
+		agyAuto.tried, agyAuto.failed = nil, nil
+		agyAuto.Unlock()
 	}
 	forget()
 	t.Cleanup(forget)

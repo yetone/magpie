@@ -12,7 +12,9 @@ import (
 // is routed to it, never on magpie's own: Google banned an account that
 // had only been added in magpie, with no model of it wired to any agent
 // (🙌DPRK🙌 on Discord, 12-03), and others after (ErEbus). So magpie
-// reads none of its usage on its own (usageWithheld), puts none of its
+// reads none of its usage on its own (usageWithheld) but the account agy
+// is signed in to, the one the user runs agy on, through agy's read-only
+// `agy usage` (agy_auto_read.go), puts none of its
 // search APIs on the web search's list by itself (AdoptSignedInSearch),
 // and asks its models only on a sign-in to it or the user's Fetch: never
 // at start, in the hourly listing, after another plugin's update or for a

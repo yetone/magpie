@@ -1,15 +1,16 @@
 package provider
 
 // agy's usage, read when the user asks for it. magpie reads none of
-// Antigravity's usage on its own (usageWithheld): no card, account row,
-// routing, warm-up or quota history asks agy for it. Google's Antigravity
-// team asked third-party tools to run agy through ACP or its headless
-// `-p` (plugins#1824), so a refresh of agy-cli's card or account row, or
-// `magpie quota refresh agy-cli`, reads once: the account agy is signed
-// in to and no other, through `agy -p /usage` alone (the plugin's
-// printOnly, never agy acp or agy's TUI). The reading is kept (keepLast)
-// and shown, as of when it was read, until the next one the user asks
-// for.
+// Antigravity's usage on its own (usageWithheld): no account row, routing,
+// warm-up or quota history asks agy for it, and agy-cli's card only the
+// account agy is on, every ten minutes, where agy has `agy usage`
+// (agy_auto_read.go). Google's Antigravity team asked third-party tools to
+// run agy through ACP or its headless `-p` (plugins#1824), so a refresh of
+// agy-cli's card or account row, or `magpie quota refresh agy-cli`, reads
+// once: the account agy is signed in to and no other, through agy's own
+// /usage alone (the plugin's printOnly: `agy usage` on agy 1.5.22 and
+// later, `agy -p /usage` before, never agy acp or agy's TUI). The reading
+// is kept (keepLast) and shown, as of when it was read, until the next.
 
 import (
 	"context"
@@ -129,8 +130,9 @@ func agyOnAmong(ls []Login) (Login, string) {
 
 // agyCardFetches are agy-cli's cards: on a refresh of its card the user
 // asked for, the one reading of the account agy is on; otherwise what was
-// kept of each account, the one agy is on saying it is read when the user
-// refreshes it. Only a refresh asks agy.
+// kept of each account, the one agy is on read every agyAutoReadEvery
+// where agy has `agy usage` (agyAutoReading), else saying it is read when
+// the user refreshes it.
 func agyCardFetches(ctx context.Context, via func(string) context.Context, hidden map[string]bool) []func() SubscriptionQuota {
 	pp, ok := agyCLIPlugin()
 	if !ok || hidden[PluginID(pp.ID)] || hidden[pp.ID] {
@@ -151,8 +153,16 @@ func agyCardFetches(ctx context.Context, via func(string) context.Context, hidde
 			return named(q, user)
 		}}
 	}
+	on, _ := agyOnAmong(ls)
 	var out []func() SubscriptionQuota
 	for user, q := range keptAgyUsage(ls) {
+		if on.User != "" && strings.EqualFold(user, on.User) {
+			// where agy has `agy usage`, magpie reads it by itself
+			// (agy_auto_read.go)
+			ctx := via(PluginID(pp.ID))
+			out = append(out, func() SubscriptionQuota { return named(agyAutoReading(ctx, pp, on), user) })
+			continue
+		}
 		out = append(out, func() SubscriptionQuota { return named(q, user) })
 	}
 	return out
@@ -192,6 +202,7 @@ func agyAskedCard(ctx context.Context, pp plugin.Provider, ls []Login, user stri
 		return refused(on, errAgyPluginOld)
 	}
 	forgetLoginReading(on)
+	agyAutoAsked(on.User, time.Now())
 	rctx := context.WithValue(ctx, agyAskedKey{}, true)
 	q := readNow(namedFor(on, pluginLoginQuota(rctx, on)))
 	agyAskedRoom(pp, on.User, q)
@@ -226,7 +237,11 @@ func keptAgyUsage(ls []Login) map[string]SubscriptionQuota {
 	out := map[string]SubscriptionQuota{}
 	for _, l := range ls {
 		q := keptAgyReading(l)
-		if q.AsOf != nil || on.User != "" && strings.EqualFold(l.User, on.User) {
+		isOn := on.User != "" && strings.EqualFold(l.User, on.User)
+		if isOn {
+			q = agyAutoShown(l)
+		}
+		if q.AsOf != nil || isOn {
 			out[l.User] = q
 		}
 	}
