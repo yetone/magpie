@@ -919,50 +919,10 @@ func renameModelPrefs(s *settings.Settings, from, to string) bool {
 	}
 	// and the decision models that pick a model's reasoning name it too
 	decides := mapEffortDeciders(s, func(m string) string { return renamedRef(m, from, to) })
-	// DisabledModels, built-in capability picks, and searchers reference providers too.
-	renamed := false
-	renameRef := func(id string, allowBare bool) (string, bool) {
-		if allowBare && id == from {
-			return to, true
-		}
-		if rest, ok := strings.CutPrefix(id, from+"/"); ok {
-			return to + "/" + rest, true
-		}
-		return id, false
-	}
-	renameSlice := func(in []string, allowBare bool) ([]string, bool) {
-		if !slices.ContainsFunc(in, func(id string) bool { _, ok := renameRef(id, allowBare); return ok }) {
-			return in, false
-		}
-		out := make([]string, 0, len(in))
-		for _, id := range in {
-			id, _ = renameRef(id, allowBare)
-			if !slices.Contains(out, id) {
-				out = append(out, id)
-			}
-		}
-		return out, true
-	}
-	if out, ok := renameSlice(s.DisabledModels, true); ok {
-		s.DisabledModels, renamed = out, true
-	}
-	if out, ok := renameSlice(s.SearcherThen, true); ok {
-		s.SearcherThen, renamed = out, true
-	}
-	for _, field := range []struct {
-		ptr       *string
-		allowBare bool
-	}{
-		{&s.Vision, false},
-		{&s.Translate, false},
-		{&s.ImageGen, false},
-		{&s.VideoGen, false},
-		{&s.Searcher, true},
-	} {
-		if next, ok := renameRef(*field.ptr, field.allowBare); ok {
-			*field.ptr, renamed = next, true
-		}
-	}
+	// and every other setting that picks or lists the provider by its id
+	// (moveProviderRefs): the models turned off, those picked for a job,
+	// the searchers, the tray's and Usage page's cards (#8934)
+	renamed := moveProviderRefs(s, from, to)
 	return moved || hidden || fell || decides || renamed
 }
 

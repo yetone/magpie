@@ -122,9 +122,12 @@ func Rename(from, to string) error {
 		}
 	}
 	if changed {
-		return settings.Save(s)
+		if err := settings.Save(s); err != nil {
+			return err
+		}
 	}
-	return nil
+	// and the gateway keys, the memory reader and the automatic picks
+	return renamedElsewhere(from, to)
 }
 
 // mapModelRefs gives every model ref the file keeps for routing — the

@@ -252,3 +252,29 @@ func searcherFor(pid string) bool {
 func KeepAutoPicksHeld(context.Context) { seedAutoPicks() }
 
 func init() { WhileServing = append(WhileServing, KeepAutoPicksHeld) }
+
+// A held pick follows its provider to the id it has now (#8934): left on
+// the old one it named a provider gone, and the slot went to whichever
+// provider ranks first, the very takeover holds are for.
+func init() { provider.OnRename(moveAutoPicks) }
+
+func moveAutoPicks(from, to string) error {
+	heldPicks.Lock()
+	defer heldPicks.Unlock()
+	f, ok := readAutoPicks()
+	if !ok {
+		return nil // unknown: not written over
+	}
+	moved := false
+	for _, slot := range []string{slotVision, slotSearcher, slotDrawer, slotVideo} {
+		if p := f.slot(slot); *p != "" {
+			if n := provider.MovedRef(*p, from, to, true); n != *p {
+				*p, moved = n, true
+			}
+		}
+	}
+	if moved {
+		writeAutoPicks(f)
+	}
+	return nil
+}

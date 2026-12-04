@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -513,6 +514,11 @@ func foldSettings(s *settings.Settings, gone map[string]string, ref func(string)
 		}
 	}
 	mapEffortDeciders(s, ref)
+	// and every other setting that picks or lists it by its id (#8934)
+	ids := slices.Sorted(maps.Keys(gone))
+	for _, id := range ids {
+		moveProviderRefs(s, id, gone[id])
+	}
 	for a, names := range s.Visible {
 		s.Visible[a] = compact(mapEach(names, func(n string) string {
 			if t, ok := gone[strings.ToLower(n)]; ok {
@@ -523,6 +529,9 @@ func foldSettings(s *settings.Settings, gone map[string]string, ref func(string)
 	}
 	if after, _ := json.Marshal(s); !bytes.Equal(before, after) {
 		_ = settings.Save(*s)
+	}
+	for _, id := range ids {
+		_ = renamedElsewhere(id, gone[id])
 	}
 }
 

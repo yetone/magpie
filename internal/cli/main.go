@@ -381,6 +381,11 @@ var startUp = func() {
 	if _, err := provider.FoldCopies(); err != nil {
 		fmt.Fprintf(os.Stderr, "magpie: providers.json: %v\n", err)
 	}
+	// what was picked by a provider's id before it was renamed or folded
+	// names it by the one it has now (#8934)
+	if err := provider.HealRenamed(); err != nil {
+		fmt.Fprintf(os.Stderr, "magpie: renamed providers: %v\n", err)
+	}
 	// the providers and settings read once for every agent's fields, which
 	// the moves below look at (a write among them reads them again)
 	release := provider.Hold()
