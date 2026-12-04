@@ -4044,6 +4044,14 @@ Termux uses the Android terminal build: the installer puts it in
 `go build` or `go install`, pass `-tags nogui`; use `magpie web` or
 `magpie tui` for the interface. `magpie autostart on` requires Termux:Boot.
 
+Android has no `/etc/resolv.conf`, where this build's resolver looks for
+name servers. On Android (Termux or not, and the Linux build run there
+too) magpie asks netd instead, as every app on the device does, so a VPN,
+Private DNS or a network that drops plain DNS to public servers resolves
+the same as it does for the rest of the phone. When netd can't be asked,
+the servers in Termux's `$PREFIX/etc/resolv.conf` are tried next. A device
+with an `/etc/resolv.conf` of its own keeps it.
+
 ### As a background service
 
 `magpie daemon install` runs `magpie serve` as a service of your own, with
