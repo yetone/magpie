@@ -85,6 +85,10 @@ type groupsJSON struct {
 	// state, read again each time the page is shown: one installed since
 	// the state was read is offered at once (guhailin3 on X)
 	JSRoutings []middleware.Routing `json:"jsRoutings"`
+	// Names: how many models and groups the agents' lists show by each
+	// name (provider.NamesListed), so the editor's "Agents' lists show"
+	// says the "· routing group" a group named as a model keeps under Off
+	Names map[string]provider.NameCount `json:"names"`
 }
 
 type groupKeyJSON struct {
@@ -462,6 +466,7 @@ func groupsState() groupsJSON {
 	out := groupsJSON{Groups: []groupJSON{}, Models: []modelRef{}, Pools: []poolJSON{}, Deciders: []modelRef{}, Drawers: []modelRef{}, Found: provider.AutoGroupsOn(), OfOne: provider.AutoGroupsOfOneOn(), Templates: provider.Templates(),
 		Clock: clockJSON{Zone: provider.LocalZone(), Offset: offset}}
 	out.JSRoutings = middleware.Routings()
+	out.Names = provider.NamesListed("")
 	out.Links, out.From = groupshare.Shared(), groupshare.Sources()
 	def := settings.Load()
 	out.Defaults = groupDefaultsJSON{Sink: def.GroupSink, FirstToken: def.GroupFirstToken, Patience: def.GroupPatience}

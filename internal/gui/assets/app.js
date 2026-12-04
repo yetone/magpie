@@ -11838,7 +11838,10 @@ function renderModels(p) {
       // named by the provider serving it there (lcc580 on X); under id
       // (#8645), by the id an agent asks for it by
       const up = own.upstreamProviders && first.by && !(name && mode === "own") && mode !== "id";
-      let label = up ? suffixed(name || first.plain || base, (p.name || p.id) + " › " + first.by, false, mode === "first" ? mode : "on") : mode === "id" && !name ? p.id + "/" + first.id : suffixed(base, p.name || p.id, !!name, mode);
+      // another model listed by its name: told apart by the provider under
+      // Off too (provider.LabelsFor), as its name is saved
+      const twin = first.twin && prefs[first.id]?.name === undefined && /^o[fw]/.test(mode);
+      let label = up ? suffixed(name || first.plain || base, (p.name || p.id) + " › " + first.by, false, mode === "first" ? mode : "on") : mode === "id" && !name ? p.id + "/" + first.id : suffixed(base, p.name || p.id, !!name, twin ? "on" : mode);
       // a remote magpie's model: its name there (ARNO)
       if (!up && !name && first.plain && label === base) label = first.plain;
       sfxSaid.textContent = t("Agents’ lists show “{label}”", { label });

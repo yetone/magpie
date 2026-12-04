@@ -10338,12 +10338,33 @@ function routingPage(part) {
     // one setting for every group, over the list (drawNames), not one in
     // here (PAMI on Discord); a group saved here is one the user made
     const sfxSaid = el("span", "hint");
+    // what else the lists call so (provider.LabelsFor): a group named as
+    // a model they show, or as another group, keeps "· routing group"
+    // under Off too, to be told apart (an X user: this line said "GPT 6.1
+    // Sol" while the agents showed "GPT 6.1 Sol · routing group"). The
+    // group's own models leave the lists, or come back, as Model lists is
+    // changed here.
+    const twinOf = (gname) => {
+      const k = gname.toLowerCase(), n = groups?.names?.[k] || {};
+      const mine = [...new Set([...d.members, ...(d.matched || [])])].filter((id) => !id.startsWith("group/") && (modelOf(id)?.name || "").toLowerCase() === k).length;
+      const models = (n.models || 0) + (!!d.unlists === !!g?.unlists ? 0 : d.unlists ? -mine : mine);
+      const others = (n.groups || 0) - (g?.ready && g.name.toLowerCase() === k ? 1 : 0);
+      return models > 0 ? (mine >= models && !d.unlists ? "member" : "model") : others > 0 ? "group" : "";
+    };
+    const TWIN_SAY = {
+      member: "A model of the group is listed by this name too, so “· routing group” tells them apart: rename the group, or set Model lists under Advanced to The group alone",
+      model: "A model is listed by this name too, so “· routing group” tells them apart: rename the group to drop it",
+      group: "Another routing group has this name, so “· routing group” tells them apart: rename one of them",
+    };
     const sayLabel = () => {
       // Model IDs as names (#8645): its id, as a model's
       const mode = suffixMode();
       const gname = d.name.trim() || t("New group");
-      sfxSaid.textContent = t("Agents’ lists show “{label}”", { label: mode === "id" ? refOf() : mode === "first" ? "Routing group · " + gname : gname + (mode === "on" ? " · routing group" : "") }) +
-        " · " + t("“· routing group” is set for every group, under the list");
+      // Not on names I set leaves a group magpie found as it is (Entry.Named)
+      const twin = mode === "off" || mode === "own" && !g?.auto ? twinOf(gname) : "";
+      const alone = !twin && (mode === "off" || mode === "own" && !g?.auto);
+      sfxSaid.textContent = t("Agents’ lists show “{label}”", { label: mode === "id" ? refOf() : mode === "first" ? "Routing group · " + gname : gname + (alone ? "" : " · routing group") }) +
+        " · " + t(TWIN_SAY[twin] || "“· routing group” is set for every group, under the list");
     };
     name.oninput = () => { d.name = name.value; showId(); sayLabel(); };
     const nw = el("div");
@@ -11036,7 +11057,7 @@ function routingPage(part) {
     advIn.append(el("label", "", t("Patterns")), pw);
     // its models in the lists agents see too, or the group alone (#1783)
     const listHint = el("div", "hint", t(LIST_HINT[d.unlists ? "unlists" : ""])), listW = el("div");
-    const listPick = segs(LIST_OPTS.map(([id, n]) => [id, t(n)]), d.unlists ? "unlists" : "", (v) => { d.unlists = v === "unlists"; listHint.textContent = t(LIST_HINT[v]); });
+    const listPick = segs(LIST_OPTS.map(([id, n]) => [id, t(n)]), d.unlists ? "unlists" : "", (v) => { d.unlists = v === "unlists"; listHint.textContent = t(LIST_HINT[v]); sayLabel(); });
     listPick.classList.add("list-pick");
     listW.append(listPick, listHint);
     advIn.append(el("label", "", t("Model lists")), listW);

@@ -44,6 +44,9 @@ type modelJSON struct {
 	Kept    []string `json:"kept,omitempty"`    // the reasoning levels the user keeps of Efforts, when not all
 	Efforts []string `json:"efforts,omitempty"`
 	Given   bool     `json:"given,omitempty"` // its levels aren't known: Efforts are those it can be given, Kept those it was
+	// Twin: the agents' lists show another model by its name, so it keeps
+	// its provider's after it under Off too (provider.NamesListed)
+	Twin bool `json:"twin,omitempty"`
 	// Reasonless: the user said it takes no reasoning ask
 	// (provider.SetModelReasonless): none of Efforts is kept, and none is sent
 	Reasonless bool    `json:"reasonless,omitempty"`
@@ -1460,6 +1463,8 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 	if loadSpan == nil {
 		loadSpan = func(string) (provider.LoadSpan, bool) { return provider.LoadSpan{}, false }
 	}
+	// the names the agents' lists show, counted once for the list (Twin)
+	listedNames := sync.OnceValue(func() map[string]provider.NameCount { return provider.NamesListed("") })
 	named := func(m catalog.Model, on bool) modelJSON {
 		ref := p.ID + "/" + m.ID
 		refs = append(refs, ref)
@@ -1512,6 +1517,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 		} else {
 			j.Plain = m.Plain
 		}
+		j.Twin = on && !held.IDNames && listedNames()[strings.ToLower(cmp.Or(j.Plain, j.Name, m.ID))].Models > 1
 		if p.IsRemoteMagpie() {
 			j.By = m.By
 			if m.RoutingGroup() {
