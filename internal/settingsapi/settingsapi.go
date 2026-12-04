@@ -404,6 +404,7 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.QuotaReads = cur.QuotaReads           // set on its own (quota-reads)
 	in.SearchAll = cur.SearchAll             // set on its own (search-all)
 	in.SearchCount = cur.SearchCount         // and so is this (search-count)
+	in.PageReader = cur.PageReader           // and this (page-reader)
 	in.UsageOrder = cur.UsageOrder           // the Usage page's, dragged there
 	in.PluginPageOrder = cur.PluginPageOrder // the sidebar plugin pages, dragged there
 	// and what the tray panel's Allowances tab leaves out, set there

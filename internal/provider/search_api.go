@@ -77,6 +77,10 @@ type SearchVendor struct {
 	// this id (plugin.SearchDef.Auth), taking no key: each search is one
 	// of that provider's accounts that are on (SearchSignIn)
 	Auth string
+	// Reads: a plugin's API that reads a page by its URL too (its read
+	// hook, plugin.SearchDef.Reads), which Settings' Read pages with can
+	// pick (settings.PageReader)
+	Reads bool
 }
 
 // WantsURL is whether the user must give its address (a SearXNG's, or a
@@ -123,7 +127,7 @@ func AllSearchVendors() []SearchVendor {
 	ps, _ := plugin.NotedSearches()
 	for _, p := range ps {
 		out = append(out, SearchVendor{ID: p.VendorID(), Name: p.Name, KeysURL: p.KeysURL, KeyOptional: p.KeyOptional,
-			Plugin: p.Spec, PluginID: p.ID, NeedURL: p.NeedURL, Auth: p.Auth})
+			Plugin: p.Spec, PluginID: p.ID, NeedURL: p.NeedURL, Auth: p.Auth, Reads: p.Reads})
 	}
 	return out
 }

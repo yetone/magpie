@@ -100,15 +100,15 @@ func (t *searchTee) Read(p []byte) (int, error) {
 
 // notePluginSearch notes, as ctx's ask's exchange, an ask of a plugin's
 // search API, which the plugin host sends: what magpie handed the plugin
-// (asked, pluginSearchAsked) and what it gave back, the pages it found or
-// the error it threw, with the status of a refusal. The request the
+// (asked, pluginSearchAsked) and what it gave back (got: the pages it
+// found, or the page it read, askPluginRead) or the error it threw, with the status of a refusal. The request the
 // plugin itself made goes from the host, out of magpie's sight.
-func notePluginSearch(ctx context.Context, spec string, asked map[string]any, got []plugin.SearchPage, err error) {
+func notePluginSearch(ctx context.Context, spec string, asked map[string]any, got any, err error) {
 	w := searchWireOf(ctx)
 	if w == nil {
 		return
 	}
-	status, answer := http.StatusOK, any(map[string]any{"results": got})
+	status, answer := http.StatusOK, got
 	if err != nil {
 		status = 0
 		var r plugin.SearchRefused
@@ -197,13 +197,13 @@ func (s *Server) keepSearch(ctx context.Context, rec *usage.Record, start time.T
 	where := cmp.Or(rec.Provider, rec.Host, rec.Requested)
 	err := rec.Error
 	// magpie asked, as for a model's search; whose search it was is For
-	rt := Route{Time: start, Agent: "magpie", Kind: "web_search", For: searchFor(ctx),
+	rt := Route{Time: start, Agent: "magpie", Kind: rec.Kind, For: searchFor(ctx),
 		Model: rec.Requested, Provider: where, Order: []Weighed{seat},
 		Tries: []Try{{ID: seat.ID, Model: seat.Model, Start: start, Done: true, Status: rec.Status, Millis: rec.Millis, Error: err}}}
 	rt.CallerKey, rt.CallerKeyName = callerKeyOf(ctx)
 	tr := s.trace.begin(rt)
 	rec.RouteID = tr.ID
-	c := Call{Route: tr.ID, Time: start, Agent: rt.Agent, Kind: "web_search", For: rt.For, Model: rec.Requested,
+	c := Call{Route: tr.ID, Time: start, Agent: rt.Agent, Kind: rec.Kind, For: rt.For, Model: rec.Requested,
 		Provider: where, Status: rec.Status, Millis: rec.Millis, Error: err}
 	if sent, body, status, head, answer, cut, ok := searchWireOf(ctx).taken(); ok {
 		if c.Status == 0 {

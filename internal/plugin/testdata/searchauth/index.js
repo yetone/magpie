@@ -30,6 +30,10 @@ export default async ({ client }) => ({
         if (a.access === "spent") throw Object.assign(new Error("Seek: rate limited"), { status: 429, retryAfter: 60 })
         return [{ title: a.accountId + " " + a.access, url: "https://seek.invalid/" + query, text: "key=" + key + " fields=" + Object.keys(a).sort().join(",") }]
       },
+      async read({ url }, ctx) {
+        const a = await ctx.getAuth()
+        return { title: a.accountId, text: a.access + " read " + url }
+      },
     },
     // an id the plugin doesn't sign in to: a key's entry, as before
     stray: { name: "Stray", auth: "elsewhere", execute: async ({ key }, ctx) => [{ title: key + " " + typeof ctx.getAuth, url: "https://x.invalid/" }] },

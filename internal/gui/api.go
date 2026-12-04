@@ -855,6 +855,9 @@ type searchVendorJSON struct {
 	// Auth: a plugin's API that signs in as the plugin's provider, taking
 	// no key (provider.SearchVendor.Auth)
 	Auth *searchAuthJSON `json:"auth,omitempty"`
+	// Reads: a plugin's API that reads pages too, which Read pages with
+	// can pick (provider.SearchVendor.Reads)
+	Reads bool `json:"reads,omitempty"`
 }
 
 // searchAuthJSON is the provider a search API signs in as: its name, and
@@ -896,7 +899,7 @@ func searchState(s *settingsJSON) {
 	// itself (Kayphoon on Discord)
 	apiSearches := map[string]bool{}
 	for _, v := range provider.AllSearchVendors() {
-		j := searchVendorJSON{ID: v.ID, Name: v.Name, KeysURL: v.KeysURL, NeedURL: v.WantsURL(), KeyOptional: v.KeyOptional, Base: v.Base}
+		j := searchVendorJSON{ID: v.ID, Name: v.Name, KeysURL: v.KeysURL, NeedURL: v.WantsURL(), KeyOptional: v.KeyOptional, Base: v.Base, Reads: v.Plugin != "" && v.Reads}
 		if v.Auth != "" {
 			name, p := provider.SearchSignIn(v)
 			j.Auth = &searchAuthJSON{Name: name}
@@ -2078,6 +2081,36 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		s := settings.Load()
 		if s.SearchCount != in.N {
 			s.SearchCount = in.N
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+		}
+		writeJSON(rw, settingsState())
+	})
+	// what reads a page for web_fetch and the chat page's read_url (Settings
+	// › Models › Web search › Read pages with; iwinux on Discord): "" for
+	// magpie's own fetch, or a search API on the list a plugin gives that
+	// reads pages; any other is refused with nothing written
+	mux.HandleFunc("POST /api/settings/page-reader", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Vendor string `json:"vendor"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if in.Vendor != "" {
+			v, ok := provider.SearchVendorOf(in.Vendor)
+			listed := slices.ContainsFunc(provider.StoredSearchAPIs(), func(a provider.SearchAPI) bool { return a.Vendor == in.Vendor })
+			if !ok || v.Plugin == "" || !v.Reads || !listed {
+				http.Error(rw, fmt.Sprintf("%s is not a search API on the list that reads pages", in.Vendor), http.StatusBadRequest)
+				return
+			}
+		}
+		s := settings.Load()
+		if s.PageReader != in.Vendor {
+			s.PageReader = in.Vendor
 			if err := settings.Save(s); err != nil {
 				fail(rw, err)
 				return

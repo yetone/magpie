@@ -261,6 +261,7 @@
 
     <h2 id="masking"><a class="anchor" href="#masking">プロバイダに送る内容のマスク</a></h2>
     <p>ここまでの節は magpie が自分で送るものです。エージェントが送る内容は選んだプロバイダに届きますが、<b>プライバシーマスク</b>はその中の秘密をこのコンピュータに留めます。<b>既定ではオフ</b>で、<span class="ui">設定</span> → <span class="ui">プライバシー</span> でオンにします。</p>
+    <p id="page-reader">エージェントが magpie の <code>web_fetch</code> ツールで読むページや、チャットページが読むページは、magpie 自身がダウンロードします。<span class="ui">設定</span> → <span class="ui">モデル</span> → <span class="ui">ウェブ検索</span> → <span class="ui">ページの読み取りに使う</span> でプラグインの検索 API を選ぶと、その API が代わりに読むため、ページの URL はそのベンダーに送られます。渡すのは公開アドレスの URL だけで、このコンピュータやネットワーク内のアドレスは決して渡さず、これまでどおり magpie 自身が読みます。</p>
     <figure class="figure">
       <img class="for-light" src="/img/masking-ja-light.png" width="1912" height="1038" loading="lazy" alt="観測 › マスク：7 日間でベンダーに渡さなかった値と、マスクしたリクエストごとの記録">
       <img class="for-dark" src="/img/masking-ja-dark.png" width="1912" height="1038" loading="lazy" alt="観測 › マスク：7 日間でベンダーに渡さなかった値と、マスクしたリクエストごとの記録">

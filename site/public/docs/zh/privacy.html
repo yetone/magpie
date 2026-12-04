@@ -261,6 +261,7 @@
 
     <h2 id="masking"><a class="anchor" href="#masking">发给供应商的内容脱敏</a></h2>
     <p>上面几节讲的是 magpie 自己发出的东西。你的 Agent 发出的内容会去往你选的供应商，<b>隐私脱敏</b>让其中的密钥留在这台电脑上。它<b>默认关闭</b>，在 <span class="ui">设置</span> → <span class="ui">隐私</span> 里打开。</p>
+    <p id="page-reader">Agent 用 magpie 的 <code>web_fetch</code> 工具读取的网页、聊天页读取的网页，都由 magpie 自己下载。如果你在 <span class="ui">设置</span> → <span class="ui">模型</span> → <span class="ui">联网搜索</span> → <span class="ui">网页读取方式</span> 里选了插件提供的搜索 API，就改由它读取，网页的 URL 会发给它的供应商。只有公网地址的 URL 会交出去；本机或局域网里的地址从不发出，仍由 magpie 自己读取。</p>
     <figure class="figure">
       <img class="for-light" src="/img/masking-zh-light.png" width="1912" height="1038" loading="lazy" alt="观测 › 脱敏：7 天里没让厂商看到的值，以及每个被脱敏的请求">
       <img class="for-dark" src="/img/masking-zh-dark.png" width="1912" height="1038" loading="lazy" alt="观测 › 脱敏：7 天里没让厂商看到的值，以及每个被脱敏的请求">

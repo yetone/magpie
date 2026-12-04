@@ -197,32 +197,64 @@ function renderSearch(s, keep) {
   // where the reader is: gateway mode has no Library, and the Library can
   // be turned off
   mcp.querySelector(".who").append(...libWay("magpie-web-search", t("Give agents Magpie Web Search…"), "search-mcp-lib"));
-  searchMore(asked, set);
+  searchMore(s, asked, set);
 }
 
 // Web search's Advanced: the search APIs asked in order, or all at once
 // with their results merged and repeats left out (#2845's mix, heyiwei5
-// on X). Seldom changed, so folded, and open while some are mixed; with
-// fewer than two on there is nothing to mix. A mix of some of them, made
-// with magpie search mix, has neither choice on, and the line names them.
-function searchMore(asked, set) {
+// on X), and what reads a page for web_fetch (iwinux on Discord). Seldom
+// changed, so folded, and open while some are mixed; with fewer than two
+// on there is nothing to mix, and with no API that reads pages, nothing
+// to read with but magpie's own fetch. A mix of some of them, made with
+// magpie search mix, has neither choice on, and the line names them.
+function searchMore(s, asked, set) {
   const more = $("#searchMore"), list = $("#searchMoreList");
   list.replaceChildren();
-  more.hidden = asked.length < 2;
+  const readers = (s.searchVendors || []).filter((v) => v.reads && asked.some((a) => a.vendor === v.id));
+  more.hidden = asked.length < 2 && !readers.length && !s.pageReader;
   if (more.hidden) return;
-  const mixed = asked.filter((a) => a.mix);
-  const cur = mixed.length < 2 ? "order" : mixed.length === asked.length ? "all" : "";
-  const r = el("div", "row pref");
-  r.id = "searchMixRow";
-  const who = el("div", "who"), val = el("div", "val");
-  who.append(el("div", "name", t("Ask the search APIs")),
-    el("div", "sub", cur ? t("In order, the next only when one fails or finds nothing; or all at once, their results merged without repeats")
-      : t("Asked together now: {names}", { names: mixed.map((a) => a.name).join(", ") })));
-  val.append(segs([["order", t("In order")], ["all", t("All at once")]], cur,
-    (v) => set({ mix: v === "all" ? asked.map((a) => a.vendor) : [] })));
-  r.append(who, val);
-  list.append(r);
-  if (mixed.length > 1) more.open = true;
+  const pref = (id, name, sub, ...tools) => {
+    const r = el("div", "row pref");
+    r.id = id;
+    const who = el("div", "who"), val = el("div", "val");
+    who.append(el("div", "name", name), el("div", "sub", sub));
+    val.append(...tools);
+    r.append(who, val);
+    list.append(r);
+    return r;
+  };
+  if (asked.length > 1) {
+    const mixed = asked.filter((a) => a.mix);
+    const cur = mixed.length < 2 ? "order" : mixed.length === asked.length ? "all" : "";
+    pref("searchMixRow", t("Ask the search APIs"),
+      cur ? t("In order, the next only when one fails or finds nothing; or all at once, their results merged without repeats")
+        : t("Asked together now: {names}", { names: mixed.map((a) => a.name).join(", ") }),
+      segs([["order", t("In order")], ["all", t("All at once")]], cur,
+        (v) => set({ mix: v === "all" ? asked.map((a) => a.vendor) : [] })));
+    if (mixed.length > 1) more.open = true;
+  }
+  // a search API a plugin gives can read pages too, in magpie's own
+  // fetch's place; the page's address then goes to its vendor
+  if (!readers.length && !s.pageReader) return;
+  const own = t("magpie's own fetch");
+  const cur = readers.find((v) => v.id === s.pageReader);
+  const pick = el("button", "proto pick page-reader");
+  pick.type = "button";
+  pick.setAttribute("aria-label", t("Read pages with"));
+  pick.append(el("span", "", cur?.name || own), svg(CHEV, 11, 1.6));
+  pick.onclick = (e) => {
+    e.stopPropagation();
+    if (pick.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(pick, [{ v: "", name: "magpie's own fetch" }, ...readers.map((v) => ({ v: v.id, name: v.name, literalName: true }))], cur?.id || "",
+      (id) => writingPrefs(api("settings/page-reader", { vendor: id }))
+        .then((ns) => { prefs = state.settings = ns; renderSettings(); }).catch(settingsErr), "Read pages with");
+  };
+  const r = pref("searchReaderRow", t("Read pages with"),
+    cur ? t("web_fetch sends each page's address to {name}, and magpie reads the page itself when that fails", { name: cur.name })
+      : s.pageReader ? t("{name} can't read pages now, so magpie reads them itself", { name: (s.searchVendors || []).find((v) => v.id === s.pageReader)?.name || s.pageReader })
+      : t("A search API that reads pages can read them for web_fetch in magpie's place"),
+    pick);
+  if (s.pageReader && !cur) r.querySelector(".sub").classList.add("err");
 }
 
 // Plugins › Built-in › Web search's own line (featGo): what a model that

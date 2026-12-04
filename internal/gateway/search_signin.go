@@ -104,7 +104,7 @@ func searchAccounts(p provider.Provider) []candidate {
 func (s *Server) askPluginSearchAs(ctx context.Context, v provider.SearchVendor, p provider.Provider, query string) ([]foundPage, error) {
 	n := searchCount(ctx)
 	got, err := runPluginSearchAs(ctx, v.Plugin, v.PluginID, query, n, p.PluginAccountKey())
-	notePluginSearch(ctx, v.Plugin, pluginSearchAsked(v, query, n, "", "", p.Account.User), got, err)
+	notePluginSearch(ctx, v.Plugin, pluginSearchAsked(v, query, n, "", "", p.Account.User), map[string]any{"results": got}, err)
 	if err != nil {
 		var r plugin.SearchRefused
 		if errors.As(err, &r) {

@@ -846,6 +846,13 @@ type Settings struct {
 	// for SearchCountDefault. A web_search call that names a count (the
 	// web-search MCP server's) is answered with that.
 	SearchCount int `json:"searchCount,omitempty"`
+	// PageReader is what reads a page for web_fetch and the chat page's
+	// read_url (iwinux on Discord): "" for magpie's own fetch, or the
+	// vendor id of a search API a plugin gives that reads pages too
+	// (provider.SearchVendor.Reads). That API is asked first, with its
+	// keys, and magpie's own fetch reads the page when it fails; a page
+	// at a private address never goes to it (gateway.readPage).
+	PageReader string `json:"pageReader,omitempty"`
 	// TrayUsages are the subscriptions and plans whose windows are shown
 	// beside the tray icon, in the order shown, each by its provider and
 	// account ("claude|a@b.c"); none when empty.

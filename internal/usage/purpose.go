@@ -28,6 +28,7 @@ var purposeKinds = func() map[string]PurposeKind {
 	add("Luna Reserve", "luna_reserve")
 	add("Suggestions", "ambient_suggestions", "ambient_suggestion_safety")
 	add("Web search", "web_search")
+	add("Read a page", "web_fetch") // a plugin's reader (gateway's page_reader.go)
 	add("Image description", "vision")
 	add("Routing classifier", "routing")
 	add("Connection check", "connection_check") // Claude Desktop's (gateway.KindDesktopCheck)

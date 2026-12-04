@@ -31,7 +31,8 @@ import (
 // read for at most webFetchTimeout and webFetchRead bytes; an HTML page is
 // given as Markdown-like text, other text as it is, anything else refused.
 // A long page comes in parts of max_chars characters, offset naming where
-// the next starts.
+// the next starts. A search API a plugin gives may read the page in
+// magpie's place, when the user picked it (page_reader.go).
 
 const fetchMCPTool = "web_fetch"
 
@@ -85,9 +86,10 @@ func (s *Server) fetchMCPRun(r *http.Request, a fetchArgs) (string, error) {
 		return "", refused
 	}
 	defer release()
-	ctx, cancel := context.WithTimeout(netproxy.With(r.Context(), ""), webFetchTimeout)
-	defer cancel()
-	title, text, final, err := fetchPage(ctx, u)
+	// read by the reader Settings names when there is one (readPage), each
+	// row of it said to be this agent's call of web_fetch
+	ctx := context.WithValue(netproxy.With(r.Context(), ""), searchForKey{}, &CallFor{Agent: callerOf(r).agent, MCP: true})
+	title, text, final, err := s.readPage(ctx, u)
 	if err != nil {
 		return "", searchMCPError("couldn't fetch " + u.Redacted() + ": " + err.Error())
 	}

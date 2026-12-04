@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -701,9 +700,7 @@ func (t *chatTurn) read(c chatPageCall) map[string]any {
 		return failed(refused.Error())
 	}
 	defer release()
-	ctx, cancel := context.WithTimeout(netproxy.With(t.r.Context(), ""), webFetchTimeout)
-	defer cancel()
-	title, text, final, err := fetchPage(ctx, u)
+	title, text, final, err := t.s.readPage(netproxy.With(t.r.Context(), ""), u)
 	if err != nil {
 		return failed("couldn't read " + u.Redacted() + ": " + err.Error())
 	}

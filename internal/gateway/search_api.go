@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -307,7 +308,8 @@ func (s *Server) logSearchAPI(ctx context.Context, a provider.SearchAPI, query s
 // ask is a request of the Routing page's and Recent calls', its exchange
 // kept by the request archive when it is on (keepSearch).
 func (s *Server) logSearch(ctx context.Context, rec usage.Record, query string, start time.Time, found int, err error) {
-	rec.Time, rec.Agent, rec.Kind, rec.Source = start, "magpie", "web_search", usage.SourceSearch
+	// a read of a page (kindWebFetch) says so; every other row is a search
+	rec.Time, rec.Agent, rec.Kind, rec.Source = start, "magpie", cmp.Or(rec.Kind, "web_search"), usage.SourceSearch
 	rec.Millis = time.Since(start).Milliseconds()
 	if f := searchFor(ctx); f != nil && f.Agent != "" {
 		rec.Agent = f.Agent
@@ -574,7 +576,7 @@ var runPluginSearch = plugin.RunSearch
 func (s *Server) askPluginSearch(ctx context.Context, a provider.SearchAPI, v provider.SearchVendor, query string) ([]foundPage, error) {
 	n := searchCount(ctx)
 	got, err := runPluginSearch(ctx, v.Plugin, v.PluginID, query, n, a.Key, a.Base())
-	notePluginSearch(ctx, v.Plugin, pluginSearchAsked(v, query, n, a.Base(), a.Key, ""), got, err)
+	notePluginSearch(ctx, v.Plugin, pluginSearchAsked(v, query, n, a.Base(), a.Key, ""), map[string]any{"results": got}, err)
 	if err != nil {
 		var r plugin.SearchRefused
 		if errors.As(err, &r) {

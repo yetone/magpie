@@ -35,10 +35,10 @@ func TestPluginSearch(t *testing.T) {
 	if strings.Join(ids, " ") != "fake own" {
 		t.Fatalf("searches = %+v", loaded[0].Searches)
 	}
-	if d := loaded[0].Searches[0]; d.Name != "Fake Search" || d.KeysURL != "https://example.com/keys" || d.KeyOptional || d.NeedURL {
+	if d := loaded[0].Searches[0]; d.Name != "Fake Search" || d.KeysURL != "https://example.com/keys" || d.KeyOptional || d.NeedURL || !d.Reads {
 		t.Errorf("fake = %+v", d)
 	}
-	if d := loaded[0].Searches[1]; !d.NeedURL {
+	if d := loaded[0].Searches[1]; !d.NeedURL || d.Reads {
 		t.Errorf("own = %+v", d)
 	}
 
@@ -76,6 +76,25 @@ func TestPluginSearch(t *testing.T) {
 	}
 	if _, err := RunSearch(ctx, abs, "fake", "go", 6, "k1", ""); err != nil {
 		t.Errorf("the host after a search ran out of time: %v", err)
+	}
+
+	// its read hook: the page's URL, the key and the API's address in,
+	// the text out (Markdown, or a string alone), a status a refusal
+	page, err := RunRead(ctx, abs, "fake", "https://example.org/a", "k1", "http://x")
+	if err != nil || page.Title != "Read https://example.org/a" || page.URL != "https://example.org/a#moved" || page.Text != "key k1 base http://x" {
+		t.Errorf("read = %+v, %v", page, err)
+	}
+	if page, err := RunRead(ctx, abs, "fake", "https://example.org/b", "plain", ""); err != nil || page.URL != "https://example.org/b" || page.Text != "plain text of https://example.org/b" {
+		t.Errorf("a read giving text alone = %+v, %v", page, err)
+	}
+	if _, err := RunRead(ctx, abs, "fake", "https://example.org/a", "spent", ""); !errors.As(err, &r) || r.Status != 402 {
+		t.Errorf("a refused read: %#v", err)
+	}
+	if _, err := RunRead(ctx, abs, "fake", "https://example.org/a", "boom", ""); err == nil || !strings.Contains(err.Error(), "it broke") || errors.As(err, &r) {
+		t.Errorf("a failed read: %v", err)
+	}
+	if _, err := RunRead(ctx, abs, "own", "https://example.org/a", "", ""); err == nil || !strings.Contains(err.Error(), "reads no page") {
+		t.Errorf("an API with no read hook: %v", err)
 	}
 
 	// off: not listed
@@ -169,6 +188,13 @@ func TestPluginSearchSignsIn(t *testing.T) {
 	}
 	if got := Auths("seekco"); got[b]["access"] != "rotated-b@seek" || got[a]["access"] != "acc-a" {
 		t.Errorf("a token saved while searching as b: a %v, b %v", got[a]["access"], got[b]["access"])
+	}
+	// a page is read as the account named too, and as no other
+	if page, err := RunReadAs(ctx, abs, "seek", "https://example.org/", a); err != nil || page.Title != "a@seek" || page.Text != "acc-a read https://example.org/" {
+		t.Errorf("a read as a: %+v, %v", page, err)
+	}
+	if _, err := RunReadAs(ctx, abs, "seek", "https://example.org/", "seekco#nobody"); err == nil || !strings.Contains(err.Error(), "not signed in") {
+		t.Errorf("a read as nobody: %v", err)
 	}
 	// due: renewed before the search, which sees the new sign-in
 	if s := title(due); s != "due@seek renewed-r-due" {

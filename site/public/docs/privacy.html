@@ -261,6 +261,7 @@
 
     <h2 id="masking"><a class="anchor" href="#masking">Masking what goes to providers</a></h2>
     <p>The sections above are what magpie sends by itself. What your agents send goes to the providers you chose, and <b>privacy masking</b> keeps the secrets in it on this computer. It is <b>off by default</b>; turn it on in <span class="ui">Settings</span> → <span class="ui">Privacy</span>.</p>
+    <p id="page-reader">A page an agent reads with magpie's <code>web_fetch</code> tool, or the chat page reads, is downloaded by magpie itself. If you pick a plugin's search API under <span class="ui">Settings</span> → <span class="ui">Models</span> → <span class="ui">Web search</span> → <span class="ui">Read pages with</span>, that API reads it instead, so the page's URL goes to its vendor. Only a URL at a public address is handed on; one on this computer or your network never is, and magpie reads it itself as before.</p>
     <figure class="figure">
       <img class="for-light" src="/img/masking-light.png" width="1912" height="1084" loading="lazy" alt="Insights › Masking: values kept from vendors over 7 days, and each request masking changed">
       <img class="for-dark" src="/img/masking-dark.png" width="1912" height="1084" loading="lazy" alt="Insights › Masking: values kept from vendors over 7 days, and each request masking changed">

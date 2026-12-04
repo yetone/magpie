@@ -3455,6 +3455,34 @@ default, at most 100000) from `offset`, and says the offset the rest starts
 at. Each call reserves the calling key's limit as a search does.
 `TestWebFetchReadsAPage` and `TestWebFetchOnlyPublic`.
 
+A search API a plugin gives can read the page in magpie's place
+([`page_reader.go`](../../internal/gateway/page_reader.go), iwinux on
+Discord): one whose entry has a `read` hook (`SearchVendor.Reads`,
+[Plugin tools](plugin-tools.md)), on the list and on, picked under
+Settings › Models › Web search › Advanced › Read pages with
+(`settings.PageReader`, `POST /api/settings/page-reader`; "" is magpie's
+own fetch, the default). `readPage` serves `web_fetch` (`fetchMCPRun`,
+which the hub server and the agy loopback share) and the chat page's
+`read_url` (`chatTurn.read`). It hands the URL to the plugin only when it
+names a public address (`publicPage`: an address literal that
+`publicAddr` passes, or a name every resolved address of which does, a
+fake-IP resolver's answer counting as for an image; `fetchPrivate` is
+left out, so a host the user lets magpie's own fetch reach is never
+handed on, and a name that doesn't resolve isn't either). A private or
+loopback URL goes straight to magpie's own fetch, which refuses it. The
+reader is asked as a search is (`askReader`): each key in the API's
+order, or each account of the provider it signs in as, the next only after
+a refusal, which rests that key or account for searches too, within 20
+seconds in all (`pageReaderTimeout`), each ask a row of the request log
+of kind `web_fetch` ("Read a page") with its exchange archived as a
+search's (`notePluginSearch`). It answers `{title, url, text}`; the text
+is cut as magpie's own read is. When every try fails, or it reads no
+text, magpie's own fetch reads the page with its own 30 seconds. No model
+turn reads a page. `TestPageReaderReadsWhenChosen`,
+`TestPageReaderFallsBackToOwnFetch`, `TestPageReaderNeverGetsPrivateURL`,
+`TestPageReaderDefaultUnchanged`, `TestSettingsPageReaderSetOnItsOwn` and
+`page-reader.test.cjs`.
+
 A POST's body is read by `readMCPBody`, up to 1 MiB here and 32 MiB for
 vision and for a signed-in server's `/mcp/{name}`. A longer body is refused
 whole with 413, before any message in it runs or is passed on: the length is

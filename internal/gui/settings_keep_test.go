@@ -220,6 +220,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		QuotaReads:           "asked",
 		SearchAll:            true,
 		SearchCount:          9,
+		PageReader:           "crawl-search:crawl",
 		NoAccountDiscovery:   true,
 		AgentTelemetryOff:    true,
 		RedactModel:          true,

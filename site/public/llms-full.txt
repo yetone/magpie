@@ -12558,6 +12558,8 @@ magpie can export each gateway request to an OpenTelemetry collector of yours (L
 
 The sections above are what magpie sends by itself. What your agents send goes to the providers you chose, and **privacy masking** keeps the secrets in it on this computer. It is **off by default**; turn it on in Settings → Privacy.
 
+A page an agent reads with magpie's `web_fetch` tool, or the chat page reads, is downloaded by magpie itself. If you pick a plugin's search API under Settings → Models → Web search → Read pages with, that API reads it instead, so the page's URL goes to its vendor. Only a URL at a public address is handed on; one on this computer or your network never is, and magpie reads it itself as before.
+
 - Before a request leaves this computer, API keys, private keys, tokens, emails, and card and ID numbers whose checksum adds up become placeholders such as `{{API_KEY_k3v9x2mq}}`. Find with a local model adds the names, addresses and passwords no rule can find, with a model that runs on this computer (a 1.6 GB download, on the CPU).
 - Every placeholder in the reply, streamed text and tool-call arguments included, turns back into its value, so your agent and your files keep the real values.
 - A value gets the same placeholder every time, so the conversation and the prompt cache stay valid.
