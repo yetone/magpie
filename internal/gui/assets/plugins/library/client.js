@@ -5601,7 +5601,7 @@ magpie.plugin("library", (ctx) => {
     sub.title = serverLine(s);
     who.append(sub);
     const have = el("div", "lib-have");
-    for (const id of s.agents) { const a = agentOf(id); if (a) { const i = icon(a.icon); i.title = a.name; have.append(i); } }
+    haveIcons(have, s.agents, "sameMCP", { make: icon });
     row.append(mark(f.icon, s.transport === "stdio" ? GLYPH.cmd : GLYPH.web), who, have);
     if (f.others?.length) row.append(tag(t("differs in {agents}", { agents: f.others.map(nameOf).join(", ") }), "warn", t("{agents} has another server by this name; bringing this one in leaves that one as it is", { agents: f.others.map(nameOf).join(", ") })));
     const b = button(t("Bring in"), "action", () => change("servers/import", { name: s.name }, t("{name} is in the library now", { name: s.name })));
@@ -8285,7 +8285,7 @@ magpie.plugin("library", (ctx) => {
     const have = el("div", "lib-have");
     // one find without its list of agents doesn't take the page down (#1217)
     const agents = n.agents || [];
-    for (const id of agents) { const ag = agentOf(id); if (ag) { const i = agentIcon(ag.icon); i.title = ag.name; have.append(i); } }
+    haveIcons(have, agents, "sameSkills");
     const ign = button(t("Ignore"), "", () => change("skills/ignore-new", { names: [n.id] }, t("{name} set aside", { name: n.name })));
     ign.title = t("A check for updates won't offer it again");
     const add = button(t("Add"), "action", async (e, b) => {
@@ -11450,6 +11450,24 @@ magpie.plugin("library", (ctx) => {
     return list;
   }
 
+  // The icons of the agents a row's item is in: twins, which read one
+  // skills folder or one MCP file (key: sameSkills or sameMCP; Antigravity's
+  // app and agy), are one icon, as they are one chip (ggbr on Discord), its
+  // title their names, shortest first. What the row does still names each.
+  function haveIcons(have, ids, key, { title = (name) => name, make = agentIcon } = {}) {
+    const done = new Set();
+    for (const id of ids) {
+      const a = agentOf(id);
+      if (!a || done.has(id)) continue;
+      const g = [a, ...(a[key] || []).filter((x) => x !== id && ids.includes(x) && !done.has(x)).map(agentOf).filter(Boolean)]
+        .sort((x, y) => x.name.length - y.name.length);
+      for (const x of g) done.add(x.id);
+      const i = make(g[0].icon);
+      i.title = title(g.map((x) => x.name).join(" · "), g.map((x) => x.id));
+      have.append(i);
+    }
+  }
+
   function foundSkillRow(f) {
     const row = el("div", "row lib-row lib-found");
     const who = el("div", "who");
@@ -11467,7 +11485,7 @@ magpie.plugin("library", (ctx) => {
     const have = el("div", "lib-have");
     // an agent with a copy of the very same files has it as much as one
     // with the folder itself: it isn't said to differ
-    for (const id of [...f.agents, ...(f.copies || [])]) { const a = agentOf(id); if (a) { const i = agentIcon(a.icon); i.title = f.agents.includes(id) ? a.name : a.name + " — " + t("{agents} has the very same files; bringing it in gives it the library's, its copy kept with the backups", { agents: a.name }); have.append(i); } }
+    haveIcons(have, [...f.agents, ...(f.copies || [])], "sameSkills", { title: (name, ids) => f.agents.includes(ids[0]) ? name : name + " — " + t("{agents} has the very same files; bringing it in gives it the library's, its copy kept with the backups", { agents: name }) });
     row.append(glyph(GLYPH.skills), who, have);
     if (f.others?.length) row.append(tag(t("differs in {agents}", { agents: f.others.map(nameOf).join(", ") }), "warn", t("{agents} has another skill by this name; bringing this one in leaves that one as it is", { agents: f.others.map(nameOf).join(", ") })));
     const b = button(t("Bring in"), "action", () => change("skills/import", { name: f.name }, t("{name} is in the library now", { name: f.name })));
@@ -11505,7 +11523,7 @@ magpie.plugin("library", (ctx) => {
     src.append(pathLink(f.link || f.path));
     who.append(src);
     const have = el("div", "lib-have");
-    for (const id of f.agents) { const a = agentOf(id); if (a) { const i = agentIcon(a.icon); i.title = a.name; have.append(i); } }
+    haveIcons(have, f.agents, "sameSkills");
     const agents = f.agents.map(nameOf).join(", ");
     row.append(glyph(GLYPH.skills), who, have);
     row.append(f.same
