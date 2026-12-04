@@ -188,8 +188,16 @@ func deepseekModel(id string) bool {
 // in place, so the rest of the body keeps its bytes. A request that names
 // max_tokens too goes as it is, since DeepSeek reads that one. Another
 // vendor's chat API is left alone: OpenAI's and Azure's want
-// max_completion_tokens.
+// max_completion_tokens. So are OpenCode Zen and Go, which serve DeepSeek's
+// models behind their own gateway: OpenCode 2.4.4 asks every model there
+// with max_completion_tokens (packages/ai/src/protocols/openai-chat.ts,
+// detectMaxTokensField names max_tokens for DeepSeek's own provider and
+// deepseek.com, not opencode.ai), and the body openCodeChatBody shapes as
+// OpenCode's goes with it, not renamed after.
 func deepseekTokenField(p provider.Provider, to provider.Protocol, body []byte) []byte {
+	if provider.OpenCodeURL(p.Base(to)) {
+		return body
+	}
 	if to != provider.Chat || p.VendorPreset() != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.VendorHost() != "api.deepseek.com" && !deepseekModel(topGet(body, "model").String()) {
 		return body
 	}
