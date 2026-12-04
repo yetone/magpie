@@ -2418,12 +2418,6 @@ func dshRouteOf(m catalog.Model) string {
 	return dshByPrefix + by
 }
 
-// dshByOne is the provider part of a route of one provider's key.
-func dshByOne(key string) string {
-	by, _, _ := strings.Cut(strings.TrimPrefix(key, dshByPrefix), dshBySep)
-	return by
-}
-
 // dshSlug is a provider's id as it goes in a route's key: lower case,
 // letters and digits, single dashes between, so the protocol after "--"
 // is never read into it.
@@ -2446,14 +2440,13 @@ func dshSlug(id string) string {
 
 // dshRouteKinds are the routes models go on, in the order dsh is to list
 // them: magpie's four by protocol, or, in a list headed by provider, one
-// per provider and protocol in the order their models come, each named by
-// its provider (and its protocol, for a provider on more than one).
+// per provider in the order their models come, each named by its provider
+// (dshOneAPIPerHeading has put each provider's models on one protocol).
 func dshRouteKinds(models []catalog.Model) []dshKind {
 	if len(models) == 0 || models[0].Heading == "" {
 		return dshKinds
 	}
 	var out []dshKind
-	heads := map[string]int{}
 	for _, m := range models {
 		key := dshRouteOf(m)
 		if slices.ContainsFunc(out, func(k dshKind) bool { return k.key == key }) {
@@ -2462,16 +2455,85 @@ func dshRouteKinds(models []catalog.Model) []dshKind {
 		k := *dshKindOf(key)
 		k.name = m.Heading
 		out = append(out, k)
-		heads[dshByOne(key)]++
-	}
-	for i, k := range out {
-		if heads[dshByOne(k.key)] > 1 {
-			// the protocol's word after it, as magpie's own route of
-			// that protocol has it: "OpenAI · Responses"
-			out[i].name = k.name + strings.TrimPrefix(dshKindOf(k.key).name, "Magpie")
-		}
 	}
 	return out
+}
+
+// dshOneAPIPerHeading puts every model of a heading (catalog.Model.Heading,
+// in a list headed by provider) on the one API dshHeadingAPIs picks for
+// it, in place, so a provider is one route of magpie's and one heading in
+// dsh's picker. A route speaks one API as a whole (llm-pi-ai has no api of
+// a model's own), so a provider whose models were each on the route of the
+// API it is best on showed as "Relay", "Relay · Responses" and "Relay ·
+// Anthropic" (Kanade_01022 on X). A model asked
+// on another API than its best is relayed there where its provider serves
+// it so, and translated by the gateway where the models share no API, as
+// on Chat before dsh had a route per API. Every other list is left as it
+// is.
+func dshOneAPIPerHeading(models []catalog.Model) {
+	if len(models) == 0 || models[0].Heading == "" {
+		return
+	}
+	heads := map[string][]int{}
+	for i, m := range models {
+		heads[m.HeadingKey] = append(heads[m.HeadingKey], i)
+	}
+	ms := make([]catalog.Model, 0, len(models))
+	for _, at := range heads {
+		ms = ms[:0]
+		for _, i := range at {
+			ms = append(ms, models[i])
+		}
+		apis := dshHeadingAPIs(ms)
+		for _, i := range at {
+			models[i].APIs = apis
+		}
+	}
+}
+
+// dshHeadingAPIs are the APIs every model of one heading goes on in dsh
+// (catalog.Model.APIs, read by dshRouteOf): of Gemini's, Responses,
+// Messages and Chat, the ones every model takes as it is — best there, or
+// relayed there (catalog.Model.Endpoints), or translated anyway, which
+// has no say — and of those the one most of them are best on, the first
+// in that order on a tie; Chat where none is taken by all, or none of
+// them is best on any. So a vendor
+// whose models are each relayed on every API of its stays relayed, and
+// one whose models share none goes on Chat, as a routing group whose
+// members share none does (dshGroupAPIs, provider.GroupAPI).
+func dshHeadingAPIs(ms []catalog.Model) []string {
+	order := []provider.Protocol{provider.Gemini, provider.Responses, provider.Anthropic, provider.Chat}
+	path := map[provider.Protocol]string{provider.Chat: "/v1/chat/completions", provider.Responses: "/v1/responses", provider.Anthropic: "/v1/messages"}
+	best := func(m catalog.Model) provider.Protocol {
+		for _, pr := range order[:3] {
+			if slices.Contains(m.APIs, string(pr)) {
+				return pr
+			}
+		}
+		return provider.Chat
+	}
+	pick, most := provider.Protocol(""), -1
+	for _, pr := range order {
+		n, all := 0, true
+		for _, m := range ms {
+			anyway := len(m.APIs) == 0 && len(m.Endpoints) == 0
+			if !anyway && !slices.Contains(m.APIs, string(pr)) && !slices.Contains(m.Endpoints, path[pr]) {
+				all = false
+				break
+			}
+			if !anyway && best(m) == pr {
+				n++
+			}
+		}
+		// one no model is best on is never picked over Chat
+		if all && n > most && (n > 0 || pr == provider.Chat) {
+			pick, most = pr, n
+		}
+	}
+	if pick == "" || pick == provider.Chat {
+		return nil
+	}
+	return []string{string(pick)}
 }
 
 // dshRouteFor is the route of magpie's the catalog model id goes on.
@@ -2667,11 +2729,22 @@ func dshLevelsAt(path, ref string) []string {
 
 func dshLevelsWith(list, ref string, gemini bool) []string {
 	for _, m := range sharedModels(list) {
-		if m.ID == ref {
-			api := dshKindOf(dshRouteOf(dshAskedOne(m, gemini))).api
-			levels, _ := dshLevelsOn(m.Efforts, api)
-			return levels
+		if m.ID != ref {
+			continue
 		}
+		asked := dshAskedOne(m, gemini)
+		if m.Heading != "" {
+			// on its provider's one route (dshOneAPIPerHeading)
+			var same []catalog.Model
+			for _, o := range sharedModels(list) {
+				if o.Heading != "" && o.HeadingKey == m.HeadingKey {
+					same = append(same, dshAskedOne(o, gemini))
+				}
+			}
+			asked.APIs = dshHeadingAPIs(same)
+		}
+		levels, _ := dshLevelsOn(m.Efforts, dshKindOf(dshRouteOf(asked)).api)
+		return levels
 	}
 	return nil
 }
@@ -2791,10 +2864,16 @@ func dshAskedOne(m catalog.Model, gemini bool) catalog.Model {
 // dshAsked is models (a copy of magpie's list, written in place) as the
 // dsh home holding path is given them (dshAskedOne).
 func dshAsked(path string, models []catalog.Model) []catalog.Model {
-	gemini := dshSpeaksGemini(path)
+	return dshAskedAll(models, dshSpeaksGemini(path))
+}
+
+// dshAskedAll is models (written in place) as a dsh is given them: each
+// as dshAskedOne, then a provider's on one API (dshOneAPIPerHeading).
+func dshAskedAll(models []catalog.Model, gemini bool) []catalog.Model {
 	for i := range models {
 		models[i] = dshAskedOne(models[i], gemini)
 	}
+	dshOneAPIPerHeading(models)
 	return models
 }
 

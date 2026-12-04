@@ -412,6 +412,10 @@ func buildModels(agent string) []catalog.Model {
 	// dsh's picker heads its models by route, so with Provider before
 	// model names it gets a route per provider (dshRouteOf)
 	headed := (agent == "dsh" || agent == dsbotID) && provider.SuffixModeFor(agent) == provider.SuffixFirst
+	// one heading per name the prefix says: a vendor added twice, by its
+	// OpenAI-compatible URL and by its Anthropic one, under one name, is
+	// one heading, keyed by the first of them (Kanade_01022 on X)
+	headingKey := map[string]string{}
 	for i, e := range shown {
 		efforts := e.Efforts
 		if agent == "codex" {
@@ -427,7 +431,12 @@ func buildModels(agent string) []catalog.Model {
 		if headed {
 			m.Heading = dshGroupsHeading
 			if e.Group == "" && e.Provider != nil {
-				m.Heading, m.HeadingKey = cmp.Or(e.Provider.Name, e.Provider.ID), e.Provider.ID
+				m.Heading = cmp.Or(e.Provider.Name, e.Provider.ID)
+				name := strings.ToLower(strings.TrimSpace(m.Heading))
+				if _, ok := headingKey[name]; !ok {
+					headingKey[name] = e.Provider.ID
+				}
+				m.HeadingKey = headingKey[name]
 			}
 		}
 		if e.Group == "" {
