@@ -344,6 +344,7 @@ var notYet = map[string]string{
 	"POST /api/settings/minimax-checkin":         S2, // api.go
 	"POST /api/settings/panel-shortcut":          W,  // api.go
 	"POST /api/settings/page-reader":             S2, // api.go
+	"POST /api/settings/panel-art":               W,  // api.go: the tray panel's Artifacts tab, turned off from the tab's menu
 	"POST /api/settings/plain-names":             S2, // api.go
 	"POST /api/settings/plugin-checkin":          S2, // api.go
 	"POST /api/settings/plugin-option":           S2, // api.go

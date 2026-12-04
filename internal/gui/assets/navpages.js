@@ -110,6 +110,7 @@ function navPagesMenu(anchor) {
 
 window.renderNavPages = function () {
   window.guideBack(); // Get started, beside these (guideback.js)
+  window.panelArtBack?.(); // the panel's artifacts, by the tray's options (plugins/library/panelart.js)
   const row = $("#navPagesRow"), nav = $("#nav");
   if (!row) return;
   // only a window has a sidebar: the panel has no #nav (#6139)

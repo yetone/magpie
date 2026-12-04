@@ -2313,6 +2313,26 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
+	// the tray panel's Artifacts tab turned off, from the tab's menu, or
+	// shown again from Settings › General (PanelArtHidden)
+	mux.HandleFunc("POST /api/settings/panel-art", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Hidden bool }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		s, err := settings.LoadChecked()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		s.PanelArtHidden = in.Hidden
+		if err := settings.Save(s); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	// whether Claude Desktop lists a model of 1M or more once, by its 1M id
 	// (settings.DesktopLongest, #1272): it reads the list as it starts
 	mux.HandleFunc("POST /api/settings/desktop-longest", func(rw http.ResponseWriter, r *http.Request) {

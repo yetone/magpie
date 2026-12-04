@@ -1192,6 +1192,11 @@ type Settings struct {
 	// (wangye1644294 on X) before finishing it. Kept here, not in the
 	// page's storage, so the panel, the window and a reload agree.
 	GuideHidden bool `json:"guideHidden,omitempty"`
+	// PanelArtHidden: the user turned off the tray panel's Artifacts tab,
+	// its newest artifacts, from the tab's own menu (Phoen1xCode on
+	// Discord); Settings › General brings it back. Shown by default
+	// (@WJaunita45604 on X asked for them).
+	PanelArtHidden bool `json:"panelArtHidden,omitempty"`
 	// CompactAt is the window told for a longer one when FullContext is
 	// off, in tokens: 0 is WorkingWindow (#876: 272K was the only one).
 	// A provider's or a model's own (ModelCompacts) comes before it.

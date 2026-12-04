@@ -1,20 +1,67 @@
 // The tray panel's newest artifacts (docs/subsystems/artifacts.md, Asked
-// on X by @WJaunita45604): under the Agents tab's list, the five pages
+// on X by @WJaunita45604): the panel's Artifacts tab, beside Agents (moved
+// out of the Agents tab's list for Phoen1xCode on Discord), the five pages
 // agents made last, each opened in the browser as Work › Artifacts opens
 // it, and Open Artifacts for the rest in the window. With none, or with
-// the Library turned off, the section isn't there. Read each time the
-// panel is shown (at most once in two seconds), and only the five
+// the Library turned off, the tab isn't there. Read each time the panel is
+// shown (at most once in two seconds), and only the five
 // (/api/artifacts?recent=5): what it shows is what the page shows, read
 // from this computer.
+//
+// Shown by default, and a user who would rather not have it hides it from
+// its own menu, a right-click on the tab (or on the list's head): Hide in
+// panel saves panelArtHidden (POST /api/settings/panel-art), and nothing
+// is read while it is set. Settings › General brings it back with a row
+// beside the tray's options, there only while it is hidden (panelArtBack
+// below, drawn with Get started's by navpages.js).
 (() => {
+  // the window's Settings › General row
+  window.panelArtBack = function () {
+    const row = $("#panelArtRow");
+    if (!row) return;
+    row.hidden = gatewayMode || !(prefs || state?.settings)?.panelArtHidden;
+    if (row.hidden || row.querySelector("button")) return;
+    const b = el("button", "text", t("Show"));
+    b.type = "button";
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        prefs = await writingPrefs(api("settings/panel-art", { hidden: false }));
+        state.settings = prefs;
+        status(t("Artifacts are back in the panel"), "ok");
+      } catch (err) {
+        statusTErr(err);
+      }
+      b.disabled = false;
+      window.panelArtBack();
+    };
+    row.append(b);
+  };
   if (mode !== "panel") return;
   const box = $("#panelArt");
   if (!box) return;
   const N = 5, DOC = "M4.5 2.5h5l3 3v8h-8zM9.5 2.5v3h3M6.5 8.5h4M6.5 11h3";
   const list = box.querySelector(".list");
-  let readAt = -1e9, arts = [];
+  let readAt = -1e9, arts = [], ready = false;
   box.querySelector(".pa-all").onclick = (e) => { api("window/main?view=artifacts", {}); e.currentTarget.blur(); };
   const open = (url) => api("open", { url }).catch(statusErr);
+  const off = () => featuresOff.has("library") || !!state?.settings?.panelArtHidden;
+  const tab = $('#ptabs [data-ptab="art"]');
+  tab.oncontextmenu = box.querySelector(".row-head").oncontextmenu = (ev) => {
+    ev.preventDefault();
+    openRowMenu(ev.currentTarget, [{ name: "Hide in panel", icon: EYE_OFF, run: hide }], { x: ev.clientX, y: ev.clientY });
+  };
+  async function hide() {
+    try {
+      prefs = await writingPrefs(api("settings/panel-art", { hidden: true }));
+      state.settings = prefs;
+      arts = [];
+      draw();
+      status(t("Artifacts hidden; Settings › General brings them back"), "ok");
+    } catch (err) {
+      statusTErr(err);
+    }
+  }
 
   function row(a) {
     const r = el("div", "row art-row pa-row");
@@ -30,25 +77,35 @@
     return r;
   }
 
+  // none, or hidden: no tab, and a panel on it goes to Agents, as the
+  // Allowances tab does with no plan (renderPanelQuota)
   function draw() {
-    const was = box.hidden;
-    box.hidden = !arts.length || featuresOff.has("library");
-    list.replaceChildren(...(box.hidden ? [] : arts.map(row)));
-    if (!(was && box.hidden)) fit();
+    const none = !arts.length || off(), was = box.hidden;
+    box.hidden = none;
+    list.replaceChildren(...(none ? [] : arts.map(row)));
+    if (tab.hidden !== none) {
+      tab.hidden = none;
+      if (!(none && panelTab === "art")) slide($("#ptabs"), "ptabs");
+    }
+    if (none && panelTab === "art") setPanelTab("agents");
+    else if (!(was && none)) fit();
   }
 
   async function read() {
-    if (featuresOff.has("library")) { arts = []; return draw(); }
+    // the settings first: hidden, nothing is read (load() calls this once
+    // they are there, the kept ones and then the fresh)
+    if (!ready) return;
+    if (off()) { arts = []; return draw(); }
     if (performance.now() - readAt < 2000) return draw(); // "just now" moves on
     readAt = performance.now();
     try {
       const r = await api("artifacts?recent=" + N);
       arts = (r?.artifacts || []).slice(0, N);
-    } catch { return; } // one not read keeps what is shown
+    } catch { return arts.length || draw(); } // one not read keeps what is shown, and none shown no tab
     draw();
   }
 
-  read();
+  window.panelArt = () => { ready = true; read(); };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) read(); });
   addEventListener("focus", read);
 })();

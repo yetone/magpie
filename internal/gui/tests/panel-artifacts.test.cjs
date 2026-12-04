@@ -1,10 +1,12 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // The tray panel's newest artifacts (plugins/library/panelart.js; asked on
-// X by @WJaunita45604): under the Agents tab's list, the five newest, each
-// opened in the browser as Work › Artifacts opens it, and Open Artifacts
-// opening the window there. None, or the Library turned off, and the
-// section isn't there. It is the Agents tab's alone: the other tabs are as
-// tall as without it. A narrow panel cuts a long title, never the row.
+// X by @WJaunita45604): the panel's Artifacts tab, beside Agents (out of
+// the Agents tab for Phoen1xCode on Discord), the five newest, each opened
+// in the browser as Work › Artifacts opens it, and Open Artifacts opening
+// the window there. None, or the Library turned off, and the tab isn't
+// there; a panel left on it opens on it again. It is that tab's alone: the
+// others, Agents too, are as tall as without it. A narrow panel cuts a
+// long title, never the row, and the panel's width holds every tab's name.
 // APIs are mocked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -49,10 +51,10 @@ function serve(lang, seen, opts) {
   };
 }
 
-async function panel(browser, lang, opts, width = 340) {
+async function panel(browser, lang, opts, width = 340, tab = "agents") {
   const seen = { reads: [], posts: [] }, errors = [];
   const context = await browser.newContext({ viewport: { width, height: 640 }, reducedMotion: "reduce" });
-  await context.addInitScript(() => { try { localStorage.setItem("magpie.panelTab", "agents"); } catch {} });
+  await context.addInitScript((tab) => { try { localStorage.setItem("magpie.panelTab", tab); } catch {} }, tab);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
@@ -65,7 +67,7 @@ async function panel(browser, lang, opts, width = 340) {
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
-    test(`${engine} ${lang}: the panel's Agents tab shows the newest artifacts`, async (t) => {
+    test(`${engine} ${lang}: the panel's Artifacts tab shows the newest artifacts`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(async () => { await browser.close(); });
       let list = arts;
@@ -73,16 +75,29 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => document.querySelectorAll("#panelArt .pa-row").length);
       const tr = (s, v) => page.evaluate(([s, v]) => t(s, v), [s, v]);
 
+      // a tab of its own, beside Agents, named in the panel's language; the
+      // Agents tab has none of it
+      const tab = page.locator('#ptabs [data-ptab="art"]');
+      await tab.waitFor();
+      assert.equal(await tab.textContent(), await tr("Artifacts"));
+      assert.equal(await page.evaluate(() => document.querySelector('#ptabs [data-ptab="art"]').previousElementSibling.dataset.ptab), "agents");
+      assert.equal(await page.locator("#panelArt").isVisible(), false, "the Agents tab shows no artifacts");
+      await tab.click();
+      assert.equal(await page.evaluate(() => [panelTab, document.body.dataset.ptab].join()), "art,art");
+      assert.equal(await page.locator("#panelArt").isVisible(), true);
+      assert.equal(await page.locator("#agents").isVisible(), false);
+
       // the five newest, in the page's order, read five at a time
       assert.deepEqual(await page.$$eval("#panelArt .pa-row", (rs) => rs.map((r) => r.dataset.id)), ["art0", "art1", "art2", "art3", "art4"]);
       assert.deepEqual(seen.reads, ["?recent=5"]);
       assert.equal(await page.locator("#panelArt .pa-row .name").nth(1).textContent(), "Page 1");
       assert.equal(await page.locator("#panelArt .pa-row .pa-ago").first().textContent(), await page.evaluate((w) => ago(w), arts[0].updated));
-      // its head in the panel's language: the title, and the way to the rest
+      // its head in the panel's language: the way to the rest (the tab
+      // names it, so no title)
       const all = await tr("Open Artifacts");
       if (lang !== "en") assert.notEqual(all, "Open Artifacts", "Open Artifacts is said in " + lang);
       assert.equal(await page.locator("#panelArt .pa-all").textContent(), all);
-      assert.equal(await page.locator("#panelArt .label").textContent(), await tr("Artifacts"));
+      assert.equal(await page.locator("#panelArt .label").count(), 0);
 
       // a narrow panel: the long title is cut, the row and its time are whole
       const fits = await page.evaluate(() => {
@@ -99,9 +114,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#panelArt .pa-all").click();
       await expectPosts(seen, [["open", { url: arts[2].url }], ["open", { url: arts[3].url }], ["main", "?view=artifacts"]]);
 
-      // the Agents tab's alone: another tab is as tall with it as without
-      // it, and the Agents tab grows by it (each pair measured in one go,
-      // so a tab drawing what it read can't come between)
+      // the Artifacts tab's alone: another tab is as tall with it as
+      // without it, and the Artifacts tab grows by it (each pair measured
+      // in one go, so a tab drawing what it read can't come between)
       const both = () => page.evaluate(() => {
         const sec = document.querySelector("#panelArt"), cs = getComputedStyle(sec);
         const tall = () => { fit.last = undefined; fit(); return fit.last; };
@@ -112,8 +127,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         return { on, off, own };
       });
       const ag = await both();
-      assert(ag.own > 100 && Math.abs(ag.on - ag.off - ag.own) <= 1, `the Agents tab grows by the section: ${JSON.stringify(ag)}`);
-      for (const tab of ["usage", "stats", "routing"]) {
+      assert(ag.own > 100 && Math.abs(ag.on - ag.off - ag.own) <= 1, `the Artifacts tab grows by the section: ${JSON.stringify(ag)}`);
+      for (const tab of ["agents", "usage", "stats", "routing"]) {
         // the tab as app.css and fit read it (a tab with nothing to show,
         // as Usage here with no plan, has no button for setPanelTab)
         await page.evaluate((tab) => { document.body.dataset.ptab = tab; }, tab);
@@ -121,28 +136,56 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const m = await both();
         assert.equal(m.on, m.off, tab + " is as tall without the artifacts");
       }
-      await page.evaluate(() => setPanelTab("agents"));
+      await page.evaluate(() => setPanelTab("art"));
       assert.equal(await page.locator("#panelArt").isVisible(), true);
 
-      // all of them deleted: shown again, the section is gone (a show
-      // within two seconds of the last read keeps what it read)
+      // the panel's own width holds every tab's name, Allowances and
+      // Routing too, in every language
+      await page.setViewportSize({ width: 440, height: 640 });
+      const names = await page.evaluate(() => {
+        const bar = document.querySelector("#ptabs"), usage = bar.querySelector('[data-ptab="usage"]'), was = usage.hidden;
+        usage.hidden = false;
+        const shown = [...bar.querySelectorAll("button")].filter((b) => b.offsetWidth);
+        const out = { n: shown.length, cut: shown.filter((b) => b.scrollWidth > b.clientWidth || b.querySelector("span").getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5).map((b) => b.dataset.ptab), bar: bar.scrollWidth <= bar.clientWidth };
+        usage.hidden = was;
+        return out;
+      });
+      assert.deepEqual(names, { n: 5, cut: [], bar: true });
+
+      // all of them deleted: shown again, the tab is gone and the panel is
+      // on Agents (a show within two seconds of the last read keeps what
+      // it read)
       list = [];
       await page.waitForTimeout(2100);
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await page.waitForFunction(() => document.querySelector("#panelArt").hidden);
       assert.equal(await page.locator("#panelArt").isVisible(), false);
+      assert.equal(await tab.isVisible(), false);
+      assert.equal(await page.evaluate(() => [panelTab, document.body.dataset.ptab].join()), "agents,agents");
+      assert.equal(await page.locator("#agents").isVisible(), true);
       assert.deepEqual(errors, []);
     });
   }
 
-  test(`${engine}: no artifacts, or the Library off, and there is no section`, async (t) => {
+  test(`${engine}: no artifacts, or the Library off, and there is no tab; a panel left on it opens on it`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(async () => { await browser.close(); });
-    const none = await panel(browser, "en", { arts: () => [] });
+    // left on the tab: opened on it again
+    const left = await panel(browser, "en", { arts: () => arts }, 340, "art");
+    await left.page.waitForFunction(() => document.querySelectorAll("#panelArt .pa-row").length === 5);
+    assert.equal(await left.page.evaluate(() => [panelTab, document.body.dataset.ptab].join()), "art,art");
+    assert.equal(await left.page.locator("#panelArt").isVisible(), true);
+    assert.deepEqual(left.errors, []);
+
+    // left on it, and there are none now: no tab, the panel on Agents
+    const none = await panel(browser, "en", { arts: () => [] }, 340, "art");
     for (let i = 0; i < 250 && !none.seen.reads.length; i++) await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(none.seen.reads, ["?recent=5"]);
     await none.page.waitForFunction(() => document.querySelector("#panelArt").hidden && !document.querySelector("#panelArt .pa-row"));
+    await none.page.waitForFunction(() => document.querySelector('#ptabs [data-ptab="art"]').hidden);
     assert.equal(await none.page.locator("#panelArt").isVisible(), false);
+    assert.equal(await none.page.evaluate(() => [panelTab, document.body.dataset.ptab].join()), "agents,agents");
+    assert.equal(await none.page.locator("#agents").isVisible(), true);
     assert.deepEqual(none.errors, []);
 
     const off = await panel(browser, "en", { arts: () => arts, off: ["library"] });
@@ -150,6 +193,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await off.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await off.page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
     assert.equal(await off.page.locator("#panelArt").isVisible(), false);
+    assert.equal(await off.page.locator('#ptabs [data-ptab="art"]').isVisible(), false, "no tab while the Library is off");
     assert.deepEqual(off.seen.reads, [], "nothing is read while the Library is off");
     assert.deepEqual(off.errors, []);
   });

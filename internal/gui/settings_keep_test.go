@@ -20,6 +20,7 @@ func TestSettingsSaveKeepsCorruptFile(t *testing.T) {
 	for _, tc := range []struct{ path, body string }{
 		{"/api/settings", `{"theme":"light"}`},
 		{"/api/settings/quota-left", `{"on":true}`},
+		{"/api/settings/panel-art", `{"hidden":true}`},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			h := t.TempDir()
@@ -218,6 +219,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		DesktopLongest:       true,
 		DesktopIsolated:      true,
 		GuideHidden:          true,
+		PanelArtHidden:       true,
 		GatewayMode:          "off",
 		QuotaReads:           "asked",
 		SearchAll:            true,
@@ -351,5 +353,45 @@ func TestUpdateSkip(t *testing.T) {
 	post("/api/settings/update-skip", `{"version":""}`)
 	if s := settings.Load(); s.UpdateSkip != "" || !s.NoUpdatePill {
 		t.Fatalf("cleared: skip %q pill off %v", s.UpdateSkip, s.NoUpdatePill)
+	}
+}
+
+// The tray panel's newest artifacts hidden from the section's menu stay
+// hidden through a save of the Settings page, which never sends it, and
+// Settings › General's Show brings them back (Phoen1xCode on Discord).
+// The answer is the settings, so the page that asked draws from it.
+func TestPanelArtHidden(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	post := func(path, body string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	if settings.Load().PanelArtHidden {
+		t.Fatal("hidden before anyone hid it")
+	}
+	if body := post("/api/settings/panel-art", `{"hidden":true}`); !strings.Contains(body, `"panelArtHidden":true`) {
+		t.Fatalf("the answer doesn't say it is hidden: %s", body)
+	}
+	if !settings.Load().PanelArtHidden {
+		t.Fatal("not kept hidden")
+	}
+	post("/api/settings", `{"theme":"dark"}`)
+	if s := settings.Load(); !s.PanelArtHidden || s.Theme != "dark" {
+		t.Fatalf("after a save of the Settings page: hidden %v theme %q", s.PanelArtHidden, s.Theme)
+	}
+	if body := post("/api/settings/panel-art", `{"hidden":false}`); strings.Contains(body, `"panelArtHidden"`) {
+		t.Fatalf("still said hidden: %s", body)
+	}
+	if s := settings.Load(); s.PanelArtHidden || s.Theme != "dark" {
+		t.Fatalf("shown again: hidden %v theme %q", s.PanelArtHidden, s.Theme)
 	}
 }

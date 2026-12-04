@@ -2,6 +2,9 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Hide in panel": "在面板中隐藏",
+    "Artifacts hidden; Settings › General brings them back": "已在面板中隐藏 Artifacts，可在 设置 › 常规 里恢复",
+    "Artifacts are back in the panel": "Artifacts 已回到面板",
     "Ads or promotion": "广告或推广",
     "Sends data out": "向外发送数据",
     "Downloads and runs code": "下载并运行代码",
@@ -1463,6 +1466,9 @@ magpie.strings({
     "new / day": "条/天",
   },
   "zh-TW": {
+    "Hide in panel": "在面板中隱藏",
+    "Artifacts hidden; Settings › General brings them back": "已在面板中隱藏 Artifacts，可在 設定 › 常規 裡恢復",
+    "Artifacts are back in the panel": "Artifacts 已回到面板",
     "Ads or promotion": "廣告或推廣",
     "Sends data out": "向外傳送資料",
     "Downloads and runs code": "下載並執行程式碼",
@@ -2924,6 +2930,9 @@ magpie.strings({
     "new / day": "則/天",
   },
   ja: {
+    "Hide in panel": "パネルで非表示",
+    "Artifacts hidden; Settings › General brings them back": "パネルの Artifacts を隠しました。設定 › 一般 で戻せます",
+    "Artifacts are back in the panel": "Artifacts をパネルに戻しました",
     "Ads or promotion": "広告・宣伝",
     "Sends data out": "データを外部送信",
     "Downloads and runs code": "コードをダウンロードして実行",
@@ -4385,6 +4394,9 @@ magpie.strings({
     "new / day": "件/日",
   },
   de: {
+    "Hide in panel": "Im Panel ausblenden",
+    "Artifacts hidden; Settings › General brings them back": "Artifacts im Panel ausgeblendet; Einstellungen › Allgemein holt sie zurück",
+    "Artifacts are back in the panel": "Artifacts sind wieder im Panel",
     "Ads or promotion": "Werbung",
     "Sends data out": "Sendet Daten nach außen",
     "Downloads and runs code": "Lädt Code herunter und führt ihn aus",

@@ -131,6 +131,7 @@
 
 <nav class="ptabs" id="ptabs" hidden>
   <button type="button" data-ptab="agents"><span data-t>Agents</span><em id="ptabN"></em></button>
+  <button type="button" data-ptab="art" data-feature="library"><span data-t>Artifacts</span></button>
   <button type="button" data-ptab="usage"><span data-t>Allowances</span></button>
   <button type="button" data-ptab="stats"><span data-t>Usage</span></button>
   <button type="button" data-ptab="routing" data-feature="routing"><span data-t>Routing</span></button>
@@ -147,7 +148,7 @@
   <section class="panel-routing" id="panelRouting" data-feature="routing" hidden></section>
   <section class="panel-usage" id="panelUsage" hidden></section>
   <section class="panel-art" id="panelArt" data-feature="library" hidden>
-    <div class="row-head"><span class="label" data-t>Artifacts</span><button type="button" class="text pa-all" data-t>Open Artifacts</button></div>
+    <div class="row-head"><button type="button" class="text pa-all" data-t>Open Artifacts</button></div>
     <div class="list"></div>
   </section>
   <div class="plugin-slot" data-slot="agents" hidden></div>
@@ -265,6 +266,9 @@
       <div class="row pref app-only" id="panelKeyRow">
         <div class="who"><div class="name" data-t>Quick panel shortcut</div><div class="sub" hidden></div></div>
         <div id="panelKey"></div>
+      </div>
+      <div class="row pref app-only" id="panelArtRow" data-feature="library" hidden>
+        <div class="who"><div class="name" data-t>Artifacts in the panel</div></div>
       </div>
       <div class="row pref" id="barIconRow" hidden>
         <div class="who"><div class="name" data-t>Bar icon</div><div class="sub" data-t>magpie’s icon beside Omarchy’s own in the bar; right-click opens the window</div></div>

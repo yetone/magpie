@@ -145,6 +145,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await p.locator('[data-ptab="stats"]').textContent()).trim(), w.tab);
       assert.equal((await p.locator('[data-ptab="usage"]').textContent()).trim(), w.quota, "the allowances keep their tab");
       await p.locator('[data-ptab="usage"][hidden]').waitFor({state:"attached"});
+      // nor artifacts, an Artifacts tab (plugins/library/panelart.js)
+      await p.locator('[data-ptab="art"][hidden]').waitFor({state:"attached"});
       assert.equal(await p.locator("#ptabs button:not([hidden])").count(), 3, "no allowances means no allowances tab");
       await p.locator('[data-ptab="stats"]').click();
       await p.locator("#panelUsage .pu-tot").waitFor();
@@ -419,6 +421,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the Allowances tab stays until the allowances are read and none
         // are there (an answer not come yet isn't none)
         await x.locator('#ptabs [data-ptab="usage"][hidden]').waitFor({ state: "attached" });
+        await x.locator('#ptabs [data-ptab="art"][hidden]').waitFor({ state: "attached" });
         await x.waitForTimeout(400);
         assert.deepEqual(failed, [], `the panel failed to load on the ${tab} tab`);
         assert.equal(await x.locator("#ptabs button:not([hidden])").count(), 3, `the tabs are there on ${tab}`);

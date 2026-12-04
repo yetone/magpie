@@ -2321,7 +2321,8 @@ body.panel .view { padding-top: var(--ring-room); }
 body.panel[data-ptab="usage"] :is(#agents, #panelArt, #panelRouting, #panelUsage),
 body.panel[data-ptab="stats"] :is(#agents, #panelArt, #panelRouting, #panelQuota),
 body.panel[data-ptab="routing"] :is(#agents, #panelArt, #panelQuota, #panelUsage),
-body.panel[data-ptab="agents"] :is(#panelQuota, #panelRouting, #panelUsage) { display: none; }
+body.panel[data-ptab="art"] :is(#agents, #panelQuota, #panelRouting, #panelUsage),
+body.panel[data-ptab="agents"] :is(#panelArt, #panelQuota, #panelRouting, #panelUsage) { display: none; }
 
 /* ---- the panel's agents: one quiet line each, opened in place ------------ */
 /* icon · name · model · effort · chevron, the last three in columns of their
