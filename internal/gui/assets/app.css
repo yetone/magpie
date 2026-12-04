@@ -3794,6 +3794,9 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .range-menu .rm-span:hover { color: var(--fg); }
 .range-menu .rm-span:focus-visible { color: var(--fg); }
 .range-menu .rm-span.on { color: var(--fg); background: color-mix(in srgb, var(--accent) 18%, var(--pill)); }
+.range-menu .rm-pin { display: grid; place-items: center; width: 22px; height: 22px; margin-left: auto; border-radius: 6px; color: var(--faint); transition: color .15s ease, background-color .15s ease; }
+.range-menu .rm-pin.on { color: var(--muted); }
+.range-menu .rm-pin:is(:hover, :focus-visible) { color: var(--fg); background: var(--pill); }
 .range-menu .rm-nav { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 4px; }
 .range-menu .rm-month { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); }
 .range-menu .rm-step { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted); }

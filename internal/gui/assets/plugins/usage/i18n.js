@@ -2,6 +2,7 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "Show as tabs": "固定为标签页",
     "Main agent": "主代理",
     "Calls through magpie in this period: the provider tells no balance magpie can read": "此期间经 magpie 发出的调用：该供应商没有 magpie 能读取的余额",
     "Show {n} more keys": "展开其余 {n} 个密钥",
@@ -309,6 +310,7 @@ magpie.strings({
     "Sent upstream as {to}, as the agent spoke it": "以 {to} 协议发往上游，与 agent 所用协议相同",
   },
   "zh-TW": {
+    "Show as tabs": "固定為分頁",
     "Main agent": "主代理",
     "Calls through magpie in this period: the provider tells no balance magpie can read": "此期間經 magpie 發出的呼叫：此供應商沒有 magpie 能讀取的餘額",
     "Show {n} more keys": "展開其餘 {n} 個金鑰",
@@ -616,6 +618,7 @@ magpie.strings({
     "Sent upstream as {to}, as the agent spoke it": "以 {to} 協議發往上游，與 agent 所用協議相同",
   },
   ja: {
+    "Show as tabs": "タブとして表示",
     "Main agent": "メインエージェント",
     "Calls through magpie in this period: the provider tells no balance magpie can read": "この期間に magpie 経由で行った呼び出し：このプロバイダーには magpie が読める残高がありません",
     "Show {n} more keys": "さらに {n} 個のキーを表示",
@@ -923,6 +926,7 @@ magpie.strings({
     "Sent upstream as {to}, as the agent spoke it": "エージェントと同じ {to} で上流へ送信",
   },
   de: {
+    "Show as tabs": "Als Tabs anzeigen",
     "Main agent": "Hauptagent",
     "Calls through magpie in this period: the provider tells no balance magpie can read": "Aufrufe über magpie in diesem Zeitraum: Der Anbieter nennt kein Guthaben, das magpie lesen kann",
     "Show {n} more keys": "{n} weitere Schlüssel anzeigen",

@@ -165,7 +165,18 @@ function periodHours(p) {
   const n = m ? +m[1] : 0;
   return n >= 1 && n <= HOURS_MAX ? n : 0;
 }
-const keptPeriod = (id) => PERIODS.some(([p]) => p === id) || periodHours(id) > 0;
+const keptPeriod = (id) => PERIODS.some(([p]) => p === id) || periodHours(id) > 0 || usagePins.includes(id);
+// The Custom menu's spans, each of which can be shown as a tab beside the
+// presets (iXerol on X), kept on this device. A span's days are counted
+// each time it is read: a tab of This month is the month it is then, not
+// the one it was pinned in. periodPin is the span the period is, while
+// period is still the days it was read as (periodPinned); a period set
+// any other way (a route from Routing, the tray's link) leaves it.
+const PIN_TAB = "M6 2.5h4M7 2.5v4.2L5 9.5h6L9 6.7V2.5M8 9.5v4";
+const QUICKS = [["yesterday", "Yesterday"], ["month", "This month"], ["lastmonth", "Last month"], ["90d", "90 days"]];
+let usagePins = [], periodPin = "", periodPinned = "";
+try { const v = JSON.parse(localStorage.getItem("magpie.usagePins") || "[]"); usagePins = QUICKS.map(([id]) => id).filter((id) => v.includes(id)); } catch {}
+const pinOn = () => !!periodPin && period === periodPinned;
 const hoursName = (n) => (n === 1 ? t("Last hour") : t("Last {n} hours", { n }));
 try { const v = localStorage.getItem("magpie.usagePeriod"); if (keptPeriod(v)) period = v; } catch {}
 
@@ -185,6 +196,7 @@ const usageZoneQ = () => (usageZone() ? "&tz=" + encodeURIComponent(usageZone())
 // period and tab the page is on, whether a pick or the timer asked for it.
 let usageRead = 0;
 async function loadUsage(asked, range) {
+  pinNow();
   renderUsageTab();
   renderUsageEvery(); // the refresh's tooltip says what it reads on this tab
   // only the Overview shows the allowances: the page opened on another
@@ -239,15 +251,20 @@ function quotaReading(p) {
 function renderPeriod(loading) {
   const seg = $("#period");
   seg.replaceChildren();
-  for (const [id, name] of PERIODS) {
-    const b = el("button", "opt" + (id === period ? " on" : ""), t(name));
+  // the spans shown as tabs go before All; a right-click on the strip
+  // picks them, as the Custom menu's pin does
+  const on = pinOn() ? periodPin : period;
+  for (const [id, name] of [...PERIODS.slice(0, -1), ...QUICKS.filter(([id]) => usagePins.includes(id)), PERIODS.at(-1)]) {
+    const b = el("button", "opt" + (id === on ? " on" : ""), t(name));
     b.disabled = !!loading;
+    if (quickSpan(id)) b.title = rangeName(quickSpan(id));
     b.onclick = () => { for (const x of seg.querySelectorAll(".opt")) x.classList.toggle("on", x === b); slide(seg, "period"); pickPeriod(id); };
     seg.append(b);
   }
+  seg.oncontextmenu = (e) => { e.preventDefault(); openPins(e.target.closest(".opt") || seg); };
   // days of the reader's own (#1492): the last opt names them once picked,
   // and opens the range menu to pick them, or others
-  const range = periodDays(period);
+  const days = periodDays(period), range = pinOn() ? null : days;
   // hours other than the 24 the preset has name the same chip
   const hours = PERIODS.some(([id]) => id === period) ? 0 : periodHours(period);
   const b = el("button", "opt range-opt" + (range || hours ? " on" : ""));
@@ -261,7 +278,9 @@ function renderPeriod(loading) {
   b.onclick = () => {
     if (b.classList.contains("open")) return closeProtoMenu();
     // on a phone the strip is hidden behind the head's menu, which opens it
-    openRangeMenu(b.offsetParent ? b : $("#usageRangeMenu"), range, hours, (from, to) => {
+    const at = b.offsetParent ? b : $("#usageRangeMenu");
+    openRangeMenu(at, days, hours, (from, to, id) => {
+      if (usagePins.includes(id)) return pickPeriod(id);
       const picked = periodDays(from + ".." + to);
       for (const x of seg.querySelectorAll(".opt")) x.classList.toggle("on", x === b);
       b.lastChild.textContent = rangeName(picked);
@@ -274,7 +293,7 @@ function renderPeriod(loading) {
       b.lastChild.textContent = hoursName(n);
       slide(seg, "period");
       pickPeriod("last:" + n + "h");
-    });
+    }, () => openPins(at));
   };
   seg.append(b);
   slide(seg, "period");
@@ -314,7 +333,7 @@ function renderPeriod(loading) {
 }
 
 function pickPeriod(id) {
-  period = id; ledDay = ""; ledOffset = 0;
+  period = periodOf(id); ledDay = ""; ledOffset = 0;
   if (keptPeriod(id)) try { localStorage.setItem("magpie.usagePeriod", id); } catch {}
   // the allowances aren't read again for a range (loadUsage), but their
   // credits a day are drawn for it: drawn again now (#8876)
@@ -332,6 +351,48 @@ function rangeName({ from, to, fromAt = "", toAt = "" }) {
   if (!fromAt && !toAt) return from === to ? name(from) : name(from) + " – " + name(to);
   const end = from === to ? toAt || "24:00" : name(to) + (toAt ? " " + toAt : "");
   return name(from) + " " + (fromAt || "00:00") + " – " + end;
+}
+// quickSpan: a span of the Custom menu's, as days counted now
+function quickSpan(id) {
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  const back = (n) => { const d = new Date(now); d.setDate(d.getDate() - n); return d; };
+  const s = {
+    yesterday: [back(1), back(1)],
+    month: [new Date(now.getFullYear(), now.getMonth(), 1, 12), now],
+    lastmonth: [new Date(now.getFullYear(), now.getMonth() - 1, 1, 12), new Date(now.getFullYear(), now.getMonth(), 0, 12)],
+    "90d": [back(89), now],
+  }[id];
+  return s ? { from: dayKeyOf(s[0]), to: dayKeyOf(s[1]) } : null;
+}
+// periodOf: the period id stands for, a span shown as a tab as its days
+function periodOf(id) {
+  const r = usagePins.includes(id) && quickSpan(id);
+  periodPin = r ? id : "";
+  return (periodPinned = r ? r.from + ".." + r.to : id);
+}
+// pinNow: a span shown as a tab read again has its days counted again,
+// a day or a month having turned over since
+function pinNow() {
+  if (!pinOn() || !usagePins.includes(periodPin)) return;
+  const p = periodOf(periodPin);
+  if (p !== period) { period = p; ledDay = ""; ledOffset = 0; }
+}
+if (usagePins.includes(period)) period = periodOf(period);
+// openPins: which of the Custom menu's spans are tabs too. Pinning the
+// span the page is on lights its tab.
+function openPins(anchor) {
+  openProtoMenu(anchor, QUICKS.map(([v, name]) => ({ v, name, note: "" })), [...usagePins], (ids) => {
+    usagePins = ids;
+    try { localStorage.setItem("magpie.usagePins", JSON.stringify(ids)); } catch {}
+    if (!ids.includes(periodPin)) periodPin = "";
+    const hit = !pinOn() && ids.find((id) => { const r = quickSpan(id); return period === r.from + ".." + r.to; });
+    if (hit) {
+      periodOf(hit);
+      try { localStorage.setItem("magpie.usagePeriod", hit); } catch {}
+    }
+    renderPeriod($("#view-usage").classList.contains("loading"));
+  }, "Show as tabs");
 }
 // typedTime reads a time typed into the range menu, "9:30", "0930" or "09:30",
 // as "09:30"; "" when empty, null when it isn't one. The end's "24:00" is
@@ -431,8 +492,9 @@ function noCallsIn(p) {
 // spans a click away, and a month to pick the first day on, then the last.
 // Days after today can't be picked. choose gets the two days, in order.
 // hours is the last N hours the page is on, 0 when it is not; chooseHours
-// gets N from the row at the menu's top.
-function openRangeMenu(anchor, current, hours, choose, chooseHours) {
+// gets N from the row at the menu's top; pins, the pin at the spans' end,
+// which of them are tabs.
+function openRangeMenu(anchor, current, hours, choose, chooseHours, pins) {
   closeProtoMenu();
   const today = dayKeyOf(new Date());
   let start = null; // the first day clicked, waiting for the last
@@ -443,22 +505,23 @@ function openRangeMenu(anchor, current, hours, choose, chooseHours) {
   box.setAttribute("aria-label", t("Pick days"));
   const head = el("div", "pm-head");
   const quick = el("div", "rm-quick");
-  const span = (from, to) => ({ from: dayKeyOf(from), to: dayKeyOf(to) });
-  const now = new Date();
-  now.setHours(12, 0, 0, 0);
-  const back = (n) => { const d = new Date(now); d.setDate(d.getDate() - n); return d; };
-  const quicks = [
-    ["Yesterday", span(back(1), back(1))],
-    ["This month", span(new Date(now.getFullYear(), now.getMonth(), 1, 12), now)],
-    ["Last month", span(new Date(now.getFullYear(), now.getMonth() - 1, 1, 12), new Date(now.getFullYear(), now.getMonth(), 0, 12))],
-    ["90 days", span(back(89), now)],
-  ];
-  for (const [name, r] of quicks) {
-    const b = el("button", "rm-span" + (current && current.from === r.from && current.to === r.to ? " on" : ""), t(name));
+  for (const [id, name] of QUICKS) {
+    const r = quickSpan(id);
+    const b = el("button", "rm-span" + (current && !current.fromAt && !current.toAt && current.from === r.from && current.to === r.to ? " on" : ""), t(name));
     b.type = "button";
     b.title = rangeName(r);
-    b.onclick = (e) => { e.stopPropagation(); closeProtoMenu(); choose(r.from, r.to); };
+    b.onclick = (e) => { e.stopPropagation(); closeProtoMenu(); choose(r.from, r.to, id); };
     quick.append(b);
+  }
+  if (pins) {
+    const pin = el("button", "rm-pin" + (usagePins.length ? " on" : ""));
+    pin.type = "button";
+    pin.setAttribute("aria-label", t("Show as tabs"));
+    pin.setAttribute("aria-haspopup", "menu");
+    pin.dataset.tt = t("Show as tabs");
+    pin.append(svg(PIN_TAB, 12, 1.4));
+    pin.onclick = (e) => { e.stopPropagation(); pins(); };
+    quick.append(pin);
   }
   // the last N hours, up to now: N is kept on this device
   const lastH = el("label", "rm-times rm-hours");
@@ -6128,6 +6191,7 @@ function refreshUsage(now = false) {
   }
   const run = async (want) => {
     try {
+      pinNow();
       if (usageTab === "sessions") {
         if (sessions && (want || performance.now() - sessionsAt > 15e3)) { sessionsAt = performance.now(); await loadSessions(); }
       } else if (usageTab === "requests") {

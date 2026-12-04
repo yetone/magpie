@@ -1,5 +1,18 @@
 # Dropdown browser regression
 
+`usage-range-pins.test.cjs` checks that the Usage page's Custom spans can be
+tabs (iXerol on X: why are This month and Last month only presets under
+Custom?). The pin at the end of the Custom menu's spans, or a right-click
+on the strip, opens the app's menu of spans to show as tabs; a ticked span
+sits before All, is kept in localStorage, and asks for its days when the
+page reads them: with the clock on the month's last day at 23:50, a
+refresh after midnight asks for the new month, and the page opened again
+days later asks for that month so far. With none ticked the strip is as
+before. In all five languages at 1100px and 390px on Chromium and WebKit,
+with the browser in the run's own zone (run it under a few `TZ`s);
+`MAGPIE_ASSETS` selects older assets to see it fail, `BROWSER`, `LANGS` and
+`WIDTHS` narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each.
+
 `provider-model-context.test.cjs` checks the provider editor's exact context
 counts in model tooltips, including 128K, 200K, 256K, 300K, 960K and 1M,
 in all five languages at 1100px and 420px on Chromium and WebKit (#6635).
