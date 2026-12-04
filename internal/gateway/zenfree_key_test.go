@@ -1,0 +1,222 @@
+package gateway
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// zenCredentials is what OpenCode 2.4.4 sent Zen's free tier for
+// deepseek-v4.1-flash-free in each sign-in state
+// (../provider/testdata/opencode-2.4.4-credentials.json).
+type zenCredentials struct {
+	States []struct {
+		State, Setup, Authorization string
+	} `json:"states"`
+	URL     string   `json:"url"`
+	Headers []string `json:"headers"`
+}
+
+func readZenCredentials(t *testing.T) zenCredentials {
+	t.Helper()
+	b, err := os.ReadFile("../provider/testdata/opencode-2.4.4-credentials.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c zenCredentials
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// zenKeyServer is a gateway with an OpenCode Go key provider whose
+// requests to Zen are answered by zen: Go's own gateway answers 400
+// "Model is unavailable" to any model but glm-5.3. With models, the
+// provider lists those and no catalog is read (a free model known
+// nowhere, asked at Go first); without, models.dev's zenFreeCatalog.
+func zenKeyServer(t *testing.T, models []string, zen func(auth string) (int, string)) (*Server, func() []goAsk, func() []http.Header) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p := provider.Provider{ID: "go", Name: "OpenCode Go", Preset: "opencode-go", Key: "sk-go-users-own",
+		Chat: provider.OpenCodeGoChat, Responses: provider.OpenCodeGoChat, Anthropic: provider.OpenCodeGoAnthropic, Models: models}
+	if models == nil {
+		writeCatalog(t, zenFreeCatalog)
+		p.Catalog = "opencode-go"
+	}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []goAsk
+	var hs []http.Header
+	s := New()
+	s.client = &http.Client{Transport: countTransport(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		auth := r.Header.Get("Authorization")
+		mu.Lock()
+		got = append(got, goAsk{r.URL.Host + r.URL.Path, auth, r.Header.Get("x-api-key"), string(provider.OpenCodePlain(r.Header, b))})
+		hs = append(hs, r.Header.Clone())
+		mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/inference/go/") {
+			if !strings.Contains(string(provider.OpenCodePlain(r.Header, b)), `"model":"glm-5.3"`) {
+				return &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": {"application/json"}},
+					Body: io.NopCloser(strings.NewReader(goUnavailable))}, nil
+			}
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}},
+				Body: io.NopCloser(strings.NewReader(streamFor(r.URL.Path, "from go")))}, nil
+		}
+		code, said := zen(auth)
+		if code != 200 {
+			return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(said))}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader(streamFor(r.URL.Path, said)))}, nil
+	})}
+	asked := func() []goAsk { mu.Lock(); defer mu.Unlock(); return append([]goAsk(nil), got...) }
+	headers := func() []http.Header { mu.Lock(); defer mu.Unlock(); return append([]http.Header(nil), hs...) }
+	return s, asked, headers
+}
+
+// CorrectRoad on X: deepseek-v4.1-flash-free on an OpenCode Go key
+// answered 429 "OpenCode Go free usage limit has been reached" through
+// magpie, while OpenCode on the same computer was served. magpie asked
+// Zen's free tier with "public", which OpenCode sends only holding no key
+// of the user's; holding one (OPENCODE_API_KEY, a key saved for OpenCode,
+// an account signed in) it sends "Bearer <key>" and every other header
+// the same, as captured from the 2.4.4 binary. A Go key's request for one
+// of Zen's free models goes so now, on every API the agent speaks, with
+// the headers OpenCode sent and no others.
+func TestZenFreeOnGoSignedAsOpenCodeHoldingTheKey(t *testing.T) {
+	c := readZenCredentials(t)
+	byState := map[string]string{}
+	for _, s := range c.States {
+		byState[s.State] = s.Authorization
+	}
+	if byState["signed out"] != "Bearer public" || byState["key in OPENCODE_API_KEY"] != "Bearer sk-FAKEENVKEY" {
+		t.Fatalf("capture says %v", byState)
+	}
+	transport := map[string]bool{"host": true, "content-length": true, "accept-encoding": true, "connection": true}
+	var want []string
+	for _, h := range c.Headers {
+		if !transport[strings.ToLower(h)] {
+			want = append(want, strings.ToLower(h))
+		}
+	}
+	slices.Sort(want)
+	t.Cleanup(provider.OpenCodeGzipForTests(true))
+
+	s, asked, headers := zenKeyServer(t, nil, func(string) (int, string) { return 200, "from zen" })
+	for _, c2 := range []struct{ path, body string }{
+		{"/v1/chat/completions", `{"model":"go/deepseek-v4.1-flash-free","stream":true,"messages":[{"role":"user","content":"hello"}]}`},
+		{"/v1/messages", `{"model":"go/deepseek-v4.1-flash-free","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hello"}]}`},
+		{"/v1/responses", `{"model":"go/deepseek-v4.1-flash-free","stream":true,"input":"hello"}`},
+	} {
+		n := len(asked())
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", c2.path, strings.NewReader(c2.body))
+		req.Header.Set("anthropic-version", "2023-06-01")
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "from zen") {
+			t.Fatalf("%s answered %d %s", c2.path, rec.Code, rec.Body)
+		}
+		a, h := asked()[n:], headers()[n:]
+		if len(a) != 1 || a[0].url != "opencode.ai"+c.URL || !strings.Contains(a[0].body, `"model":"deepseek-v4.1-flash-free"`) {
+			t.Fatalf("%s asked %+v", c2.path, a)
+		}
+		// as OpenCode holding the key sent it: the key itself, in
+		// Authorization alone
+		if a[0].auth != "Bearer sk-go-users-own" || a[0].apiKey != "" {
+			t.Errorf("%s signed %q, x-api-key %q; OpenCode holding a key sends %q", c2.path, a[0].auth, a[0].apiKey, "Bearer <key>")
+		}
+		var sent []string
+		for k := range h[0] {
+			sent = append(sent, strings.ToLower(k))
+		}
+		slices.Sort(sent)
+		if !slices.Equal(sent, want) {
+			t.Errorf("%s sent headers %v, OpenCode 2.4.4 sent %v", c2.path, sent, want)
+		}
+	}
+}
+
+// A Go key Zen's free tier turns away as a key (401, 402, 403) is not
+// the end: the request is asked again signed out, with "public", as
+// OpenCode holding no key asks it and magpie asked it before, and the
+// agent gets that answer. A 429 to the key is Zen's answer, not asked
+// again.
+func TestZenFreeOnGoRefusedKeyAskedSignedOut(t *testing.T) {
+	for _, code := range []int{401, 402, 403} {
+		s, asked, _ := zenKeyServer(t, nil, func(auth string) (int, string) {
+			if auth == "Bearer public" {
+				return 200, "from zen signed out"
+			}
+			return code, `{"type":"error","error":{"type":"AuthError","message":"Invalid API key."}}`
+		})
+		rec := askGo(s, "deepseek-v4.1-flash-free")
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "from zen signed out") {
+			t.Fatalf("%d: answered %d %s", code, rec.Code, rec.Body)
+		}
+		a := asked()
+		if len(a) != 2 || a[0].auth != "Bearer sk-go-users-own" || a[1].auth != "Bearer public" ||
+			a[1].url != a[0].url || strings.Contains(a[1].auth+a[1].apiKey, "sk-go") || a[1].body != a[0].body {
+			t.Fatalf("%d: asked %+v", code, a)
+		}
+	}
+
+	s, asked, _ := zenKeyServer(t, nil, func(auth string) (int, string) {
+		return 429, `{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached."}}`
+	})
+	if rec := askGo(s, "deepseek-v4.1-flash-free"); rec.Code == 200 {
+		t.Fatalf("429 answered 200 %s", rec.Body)
+	}
+	for _, a := range asked() {
+		if a.auth == "Bearer public" {
+			t.Fatalf("a 429 to the key was asked again signed out: %+v", asked())
+		}
+	}
+}
+
+// Claude Code asking one of Zen's free models Go turns away (51bit.eth's
+// case): asked again at Zen's free tier with the user's key, as OpenCode
+// holding it asks there, and signed out when Zen turns the key away.
+func TestOpenCodeGoRefusedFreeModelAskedAtZenWithTheKey(t *testing.T) {
+	for _, refuse := range []bool{false, true} {
+		s, asked, _ := zenKeyServer(t, []string{"deepseek-v4.1-flash-free"}, func(auth string) (int, string) {
+			if refuse && auth != "Bearer public" {
+				return 401, `{"type":"error","error":{"type":"AuthError","message":"Invalid API key."}}`
+			}
+			return 200, "from zen"
+		})
+		// a free model known to no catalog: asked at Go first
+		rec := goClaudeAsk(s, "go/deepseek-v4.1-flash-free")
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "from zen") {
+			t.Fatalf("refuse=%v: answered %d %s", refuse, rec.Code, rec.Body)
+		}
+		a := asked()
+		want := 2
+		if refuse {
+			want = 3
+		}
+		if len(a) != want || !strings.Contains(a[0].url, "/inference/go/") || strings.Contains(a[1].url, "/inference/go/") {
+			t.Fatalf("refuse=%v: asked %+v", refuse, a)
+		}
+		if a[1].auth != "Bearer sk-go-users-own" {
+			t.Errorf("refuse=%v: Zen asked with %q, want the user's key", refuse, a[1].auth)
+		}
+		if refuse && (a[2].auth != "Bearer public" || a[2].apiKey != "" && a[2].apiKey != "public" || a[2].url != a[1].url) {
+			t.Errorf("signed out again with %+v", a[2])
+		}
+	}
+}

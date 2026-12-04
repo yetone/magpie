@@ -89,8 +89,8 @@ func goClaudeAsk(s *Server, model string) *httptest.ResponseRecorder {
 
 // 51bit.eth's case: Claude Code asking one of Zen's free models on an
 // OpenCode Go provider. Go answers "Model is unavailable"; the request is
-// asked again at Zen's free tier, where OpenCode asks it, with the public
-// key and never the user's Go key, and Claude Code gets Zen's reply.
+// asked again at Zen's free tier, where OpenCode asks it, with the user's
+// key as OpenCode holding it sends it, and Claude Code gets Zen's reply.
 func TestOpenCodeGoFreeModelAskedAtZen(t *testing.T) {
 	s, asked := goFreeServer(t, []string{"deepseek-v4.1-flash-free"}, nil, 200, "")
 	rec := goClaudeAsk(s, "go/deepseek-v4.1-flash-free")
@@ -105,7 +105,7 @@ func TestOpenCodeGoFreeModelAskedAtZen(t *testing.T) {
 		t.Fatalf("asked %+v", a)
 	}
 	z := a[1]
-	if z.auth != "Bearer public" || z.apiKey != "" && z.apiKey != "public" || strings.Contains(z.auth+z.apiKey, "sk-go") {
+	if z.auth != "Bearer sk-go-users-own" || z.apiKey != "" && z.apiKey != "sk-go-users-own" {
 		t.Fatalf("Zen asked with %+v", z)
 	}
 }

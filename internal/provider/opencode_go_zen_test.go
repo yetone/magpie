@@ -144,7 +144,7 @@ type goModelTestAsk struct{ url, auth, apiKey, model, enc string }
 // deepseek-v4.1-flash-free isn't included in OpenCode Go", while
 // OpenCode itself answered it. The gateway asked it at Zen's free tier;
 // the test asked Go with the user's Go key. It asks where the gateway
-// asks now: Zen's free tier, with the public key. Go's own models stay on
+// asks now: Zen's free tier, with the user's key. Go's own models stay on
 // Go with the key, and a free model Go's stale list still has, which Go
 // turns away, is asked once more at Zen, as the gateway asks it.
 func TestOpenCodeGoModelTestAsksZenFreeAtZen(t *testing.T) {
@@ -155,15 +155,20 @@ func TestOpenCodeGoModelTestAsksZenFreeAtZen(t *testing.T) {
 	t.Cleanup(OpenCodeGzipForTests(true))
 	var mu sync.Mutex
 	var asked []goModelTestAsk
+	refuseKey := false // Zen's free tier turns the user's key away
 	rt := openCodeTransport(func(r *http.Request) (*http.Response, error) {
 		b, _ := io.ReadAll(r.Body)
 		r.Body.Close()
 		model := gjson.GetBytes(OpenCodePlain(r.Header, b), "model").String()
 		mu.Lock()
 		asked = append(asked, goModelTestAsk{r.URL.Host + r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("x-api-key"), model, r.Header.Get("Content-Encoding")})
+		refuse := refuseKey
 		mu.Unlock()
 		h := http.Header{"Content-Type": {"application/json"}}
 		reply, status := `{"id":"c","object":"chat.completion","model":"`+model+`","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`, 200
+		if refuse && !strings.HasPrefix(r.URL.Path, "/inference/go/") && r.Header.Get("Authorization") != "Bearer "+OpenCodeAnonymousKey {
+			reply, status = `{"type":"error","error":{"type":"AuthError","message":"Invalid API key."}}`, 401
+		}
 		if strings.HasPrefix(r.URL.Path, "/inference/go/") && model != "glm-5.3" {
 			// Go's refusal as the reporter's screenshot has it
 			reply, status = `{"type":"error","error":{"type":"ModelError","message":"Model `+model+` isn't included in OpenCode Go. See the models it includes at https://opencode.ai/console/go"}}`, 400
@@ -204,8 +209,8 @@ func TestOpenCodeGoModelTestAsksZenFreeAtZen(t *testing.T) {
 			t.Errorf("%s: %+v (asked %+v)", m, r, a)
 			continue
 		}
-		if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer "+OpenCodeAnonymousKey ||
-			strings.Contains(a[0].auth+a[0].apiKey, "sk-go") || a[0].model != m {
+		if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" ||
+			a[0].apiKey != "" || a[0].model != m {
 			t.Errorf("%s asked %+v", m, a)
 		}
 	}
@@ -215,7 +220,7 @@ func TestOpenCodeGoModelTestAsksZenFreeAtZen(t *testing.T) {
 	}
 
 	// Go's list as fetched before it dropped hy4-flash-free: asked at Go,
-	// turned away, and asked at Zen's free tier with the public key
+	// turned away, and asked at Zen's free tier with the user's key
 	stale := goKey
 	stale.ID = "go-stale"
 	if err := Save(stale); err != nil {
@@ -231,7 +236,19 @@ func TestOpenCodeGoModelTestAsksZenFreeAtZen(t *testing.T) {
 	r = q.TestModels(context.Background(), []string{"hy4-flash-free"})[0]
 	a := take()
 	if !r.OK || len(a) != 2 || a[0].url != "opencode.ai/inference/go/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" ||
-		a[1].url != "opencode.ai/inference/openai/v1/chat/completions" || a[1].auth != "Bearer "+OpenCodeAnonymousKey {
+		a[1].url != "opencode.ai/inference/openai/v1/chat/completions" || a[1].auth != "Bearer sk-go-users-own" {
 		t.Errorf("hy4-flash-free on a stale list: %+v asked %+v", r, a)
+	}
+
+	// a key Zen's free tier turns away: asked again signed out, as the
+	// gateway asks it (RetryZenFreePublic)
+	mu.Lock()
+	refuseKey = true
+	mu.Unlock()
+	r = p.TestModels(context.Background(), []string{"deepseek-v4.1-flash-free"})[0]
+	a = take()
+	if !r.OK || len(a) != 2 || a[0].auth != "Bearer sk-go-users-own" || a[1].auth != "Bearer "+OpenCodeAnonymousKey ||
+		a[1].url != a[0].url || strings.Contains(a[1].auth+a[1].apiKey, "sk-go") {
+		t.Errorf("key turned away: %+v asked %+v", r, a)
 	}
 }

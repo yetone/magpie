@@ -15,8 +15,8 @@ import (
 
 // OpenCode's two gateways serve different free models. Zen's free tier
 // (…/zen) serves its -free models, big-pickle and the rest models.dev's
-// opencode prices at nothing, to anyone OpenCode is signed out as (the
-// public key, OpenCodeAnonymousKey); Go (…/zen/go) serves a few of its
+// opencode prices at nothing, to OpenCode signed out (the public key,
+// OpenCodeAnonymousKey) or holding the user's key; Go (…/zen/go) serves a few of its
 // own (beam-free and iceman-contributor-free on 2026-11-02) to a Go key
 // alone. Asked a model it doesn't serve, Go answers 400 "Upstream request
 // failed: Model is unavailable." before it looks at the key. So a free
@@ -24,9 +24,10 @@ import (
 // "OpenCode's free models", as OpenCode serves them signed out, ends up
 // with when they add the provider named OpenCode Go (51bit.eth on Discord,
 // in Claude Code: every request failed so, and a header of their own
-// didn't help) — is asked again at Zen's free tier with the public key,
-// which is where OpenCode itself asks it. Refused there too, the refusal
-// says what each gateway said and where the model is served.
+// didn't help) — is asked again at Zen's free tier, which is where OpenCode
+// itself asks it, with the user's key as OpenCode holding it sends it
+// (opencode_go_zen.go). Refused there too, the refusal says what each
+// gateway said and where the model is served.
 
 // openCodeUnavailable is whether b is the refusal OpenCode's gateway
 // gives a model it doesn't serve: "Upstream request failed: Model is
@@ -75,8 +76,8 @@ func openCodeGoToZenFree(u string, proto Protocol) string {
 }
 
 // RetryOpenCodeFreeOnZen asks Zen's free tier for a free model p's OpenCode
-// Go gateway answered "Model is unavailable" to (req, res), with the public
-// key in place of the user's, and returns what Zen answered when it served
+// Go gateway answered "Model is unavailable" to (req, res), with the user's
+// key (the public one when Zen turns it away), and returns what Zen answered when it served
 // it. Otherwise res is returned, its message saying where the model is
 // served. Any other request or answer is res as it was.
 func RetryOpenCodeFreeOnZen(p Provider, proto Protocol, req *http.Request, res *http.Response, do func(*http.Request) (*http.Response, error)) (*http.Response, error) {
@@ -112,14 +113,13 @@ func RetryOpenCodeFreeOnZen(p Provider, proto Protocol, req *http.Request, res *
 		if u, err := again.URL.Parse(zen); err == nil {
 			again.URL = u
 			again.Host = u.Host
-			// the public key, never the user's Go key, as OpenCode asks
-			// Zen's free tier signed out
-			again.Header.Del("x-api-key")
-			again.Header.Set("Authorization", "Bearer "+OpenCodeAnonymousKey)
-			if proto == Anthropic {
-				again.Header.Set("x-api-key", OpenCodeAnonymousKey)
-			}
+			// with the user's key, as OpenCode holding it asks Zen's free
+			// tier, and signed out when Zen turns the key away
+			// (RetryZenFreePublic, opencode_go_zen.go)
 			got, err := do(again)
+			if err == nil {
+				got, err = RetryZenFreePublic(p, proto, again, got, do)
+			}
 			said := ""
 			switch {
 			case err != nil:

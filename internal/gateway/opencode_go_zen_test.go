@@ -85,7 +85,7 @@ func TestOpenCodeGoServesZenFreeModels(t *testing.T) {
 		}
 		a := asked()[n:]
 		if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" ||
-			a[0].auth != "Bearer public" || strings.Contains(a[0].auth+a[0].apiKey, "sk-go") || !strings.Contains(a[0].body, `"model":"`+m+`"`) {
+			a[0].auth != "Bearer sk-go-users-own" || a[0].apiKey != "" || !strings.Contains(a[0].body, `"model":"`+m+`"`) {
 			t.Fatalf("%s asked %+v", m, a)
 		}
 	}
@@ -100,7 +100,7 @@ func TestOpenCodeGoServesZenFreeModels(t *testing.T) {
 
 // The same models asked on Messages and on Responses (Claude Code's and
 // Codex's APIs) go to Zen's free tier too, at the API Zen serves them on,
-// with the public key: forwardOnce is where each of them leaves.
+// with the user's key: forwardOnce is where each of them leaves.
 func TestOpenCodeGoZenFreeOnEveryAPI(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -140,8 +140,8 @@ func TestOpenCodeGoZenFreeOnEveryAPI(t *testing.T) {
 		mu.Lock()
 		a := append([]goAsk(nil), got...)
 		mu.Unlock()
-		if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer public" ||
-			strings.Contains(a[0].auth+a[0].apiKey, "sk-go") || !strings.Contains(a[0].body, `"model":"deepseek-v4.1-flash-free"`) {
+		if len(a) != 1 || a[0].url != "opencode.ai/inference/openai/v1/chat/completions" || a[0].auth != "Bearer sk-go-users-own" ||
+			a[0].apiKey != "" || !strings.Contains(a[0].body, `"model":"deepseek-v4.1-flash-free"`) {
 			t.Errorf("%s asked %+v", c.path, a)
 		}
 	}

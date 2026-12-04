@@ -7662,12 +7662,11 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// own fields, whose metadata it joins
 	target := base + path
 	// one of Zen's free models an OpenCode Go key lists is asked at Zen's
-	// free tier, signed with the public key, as OpenCode asks it, never at
-	// Go, which doesn't serve it (opencode_go_zen.go)
-	signer := p
+	// free tier, signed with the user's key, as OpenCode holding the key
+	// asks it, never at Go, which doesn't serve it (opencode_go_zen.go)
 	if zenFree && to != provider.Gemini && p.ZenFreeOnGo(topGet(body, "model").String()) {
 		if u := provider.ZenFreeOnGoURL(target, to); u != "" {
-			target, signer = u, p.ZenFreeSigner()
+			target = u
 		}
 	}
 	body = p.VibeAttributed(ctx, target, body)
@@ -7855,7 +7854,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 			return nil, err
 		}
 	}
-	if err := signer.Sign(ctx, req, to, body); err != nil {
+	if err := p.Sign(ctx, req, to, body); err != nil {
 		return nil, err
 	}
 	// the turn's routing goes on to the account that was given it, as
@@ -7932,10 +7931,15 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		res, err = provider.RetryZhipuCoding(p, req, res, again)
 	}
 	if err == nil && provider.OpenCodeURL(req.URL.String()) {
+		// one of Zen's free models whose key Zen's free tier turned away
+		// as a key, asked again signed out (opencode_go_zen.go)
+		res, err = provider.RetryZenFreePublic(p, to, req, res, again)
+	}
+	if err == nil && provider.OpenCodeURL(req.URL.String()) {
 		// a model OpenCode Go answers "Model is unavailable": one of Zen's
-		// free models asked at Zen's free tier, signed out as OpenCode
-		// asks it; else the refusal says where it is served (51bit.eth on
-		// Discord)
+		// free models asked at Zen's free tier with the user's key, as
+		// OpenCode holding it asks it; else the refusal says where it is
+		// served (51bit.eth on Discord)
 		res, err = provider.RetryOpenCodeFreeOnZen(p, to, req, res, again)
 		if err == nil {
 			// a 410 for a deprecated model names its replacement as

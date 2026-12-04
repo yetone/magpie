@@ -54,7 +54,7 @@ func TestZenFreeOnGoLimitRestsAsZenSays(t *testing.T) {
 				}
 				if strings.HasSuffix(m.Model, "-free") {
 					free++
-					if a := r.Header.Get("Authorization"); a != "Bearer public" || r.URL.Path != "/inference/openai/v1/chat/completions" {
+					if a := r.Header.Get("Authorization"); a != "Bearer sk-go-users-own" || r.URL.Path != "/inference/openai/v1/chat/completions" {
 						t.Errorf("free model asked at %s with %q", r.URL.Path, a)
 					}
 					h := c.header.Clone()
