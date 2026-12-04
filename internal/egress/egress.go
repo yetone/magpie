@@ -391,6 +391,13 @@ func Hold(ctx context.Context, choice string) error {
 func recheck(ctx context.Context, choice string) Result {
 	choice = strings.TrimSpace(choice)
 	mu.Lock()
+	// a lookup that ended since this request read a stale one is fresh
+	// now: its checking entry is gone, and looking again would be a
+	// second lookup for the same requests (#9031)
+	if r, ok := results[choice]; ok && time.Since(r.At) <= Fresh {
+		mu.Unlock()
+		return r.judged()
+	}
 	wait, busy := checking[choice]
 	if !busy {
 		wait = make(chan struct{})
