@@ -19,6 +19,10 @@
     const p = localStorage.getItem("magpie.savedPeriod");
     if (PERIODS.some(([id]) => id === p)) period = p;
   } catch {}
+  // folded: the page's card is one row, the sum and the percent (chen on
+  // Discord, 12-04: the card took too much of the page); kept as the period is
+  let folded = false;
+  try { folded = localStorage.getItem("magpie.savedFolded") === "1"; } catch {}
   const got = {}, at = {};
   const money = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const savedOf = (s) => (s ? s.alone - s.cost : 0);
@@ -253,6 +257,58 @@
     queueMicrotask(() => slide(segs, "savedPeriod"));
     return segs;
   }
+  // the chevron at the right end of the card's top row, after Share,
+  // folds it to that row and opens it again (chen: where Share is, the
+  // rest moved left for it); kept across draws, as the periods are. The
+  // card's height and padding glide between the two, never a jump; with
+  // motion reduced what opens only fades in
+  let fold = null, glided = null;
+  function foldButton() {
+    if (!fold) {
+      fold = el("button", "icon sv-fold");
+      fold.type = "button";
+      fold.append(svg(CHEV, 14));
+      fold.onclick = (e) => {
+        // where the card is now, mid-glide too: its height and its padding
+        const box = () => { const c = getComputedStyle(hero); return { height: hero.getBoundingClientRect().height + "px", paddingTop: c.paddingTop, paddingBottom: c.paddingBottom, overflow: "hidden" }; };
+        const from = box(), was = [...hero.children].slice(1);
+        glided?.cancel();
+        folded = !folded;
+        try { folded ? localStorage.setItem("magpie.savedFolded", "1") : localStorage.removeItem("magpie.savedFolded"); } catch {}
+        drawHero();
+        if (e.detail === 0) fold.focus({ preventScroll: true });
+        else fold.blur();
+        // opening is a little slower than folding (exits are quicker)
+        const ease = "cubic-bezier(.23, 1, .32, 1)", ms = folded ? 200 : 260;
+        if (!folded) for (const n of [...hero.children].slice(1)) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: ease });
+        if (calmNow()) return;
+        const to = box();
+        fold.firstChild.animate([{ transform: `rotate(${folded ? 180 : 0}deg)` }, { transform: `rotate(${folded ? 0 : 180}deg)` }], { duration: ms, easing: ease });
+        if (Math.abs(parseFloat(to.height) - parseFloat(from.height)) < 1) return;
+        // folding, what goes stays under the row and fades as the card
+        // closes over it, rather than leaving an empty card to shrink
+        let out = null;
+        if (folded && was.length) {
+          out = el("div", "sv-out");
+          out.setAttribute("aria-hidden", "true");
+          out.inert = true;
+          out.append(...was);
+          hero.append(out);
+          out.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * 0.7, easing: ease, fill: "forwards" });
+        }
+        const g = (glided = hero.animate([from, to], { duration: ms, easing: ease }));
+        g.onfinish = g.oncancel = () => {
+          out?.remove();
+          if (glided === g) glided = null;
+        };
+      };
+    }
+    const word = t(folded ? "Unfold" : "Fold");
+    fold.title = word;
+    fold.setAttribute("aria-label", word);
+    fold.setAttribute("aria-expanded", String(!folded));
+    return fold;
+  }
   function drawHero() {
     if (mode !== "window" || !hero) return;
     const s = got[period];
@@ -260,7 +316,20 @@
     // being read, or one that saved nothing, keeps the place and says so
     hero.hidden = !PERIODS.some(([id]) => worth(got[id]));
     if (hero.hidden) return;
+    hero.classList.toggle("folded", folded);
     const top = el("div", "sv-top");
+    if (folded) {
+      // one row: the sum and the percent, the period in its tooltip
+      top.append(el("span", "sv-k", t("Saved by routing")));
+      if (worth(s)) {
+        const sum = roll(el("span", "sv-v"), "hero", savedOf(s));
+        sum.title = periodWord(period) + "\n" + why(s);
+        top.append(sum, el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) })));
+      } else if (s) top.append(el("span", "sv-none", t("Nothing saved in this period")));
+      top.append(el("span", "grow"), foldButton());
+      hero.replaceChildren(top);
+      return;
+    }
     top.append(el("span", "sv-k", t("Saved by routing")), el("span", "grow"), periods());
     if (worth(s)) {
       const share = el("button", "text sv-share", t("Share"));
@@ -272,6 +341,7 @@
       };
       top.append(share);
     }
+    top.append(foldButton());
     if (!worth(s)) {
       const none = el("div", "sv-none", s ? t("Nothing saved in this period") : "");
       hero.replaceChildren(top, none);

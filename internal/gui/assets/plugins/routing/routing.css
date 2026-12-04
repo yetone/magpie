@@ -1666,6 +1666,25 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-top .sv-pers { align-self: center; flex: none; }
 .sv-top .sv-pers .opt { height: 20px; padding: 0 9px; font-size: 11px; }
 .sv-top .sv-share { flex: none; font-size: 12px; }
+/* the fold: a chevron at the row's end, up while the card is open */
+.sv-top .sv-fold { flex: none; width: 24px; height: 24px; margin-right: -6px; }
+.sv-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+/* folding: what goes, under the row while the card closes over it */
+.sv-out { flex: none; pointer-events: none; }
+/* a phone's browser: drawn at the row's size, taken at 44 by its ::after,
+   so the folded card stays one short row */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  body.web .sv-top .sv-fold { position: relative; width: 24px; height: 24px; }
+  body.web .sv-top .sv-fold::after { content: ""; position: absolute; inset: -9px -6px -9px -10px; }
+}
+/* folded, the card is its top row: the sum and the percent beside the label */
+.sv-hero.folded { padding-top: 9px; padding-bottom: 9px; }
+/* on a phone too: the label gives way first, the sum is said whole */
+.rt-gpage .sv-hero.folded .sv-top { gap: 10px; flex-wrap: nowrap; }
+.sv-hero.folded .sv-k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-top .sv-v { flex: none; white-space: nowrap; font-size: 17px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); }
+.sv-top .sv-pct { flex: none; font-size: 11.5px; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
+.sv-top .sv-none { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; }
 .sv-big { margin-top: 4px; font-size: 40px; line-height: 1.1; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.03em; color: var(--fg); }
 .sv-hero .sv-sub { margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .sv-read { margin-top: 14px; font-size: 11px; color: var(--faint); min-height: 15px; }
