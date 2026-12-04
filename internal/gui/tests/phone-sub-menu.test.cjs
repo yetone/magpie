@@ -118,10 +118,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await plugins.waitForTimeout(300);
       assert.equal(await plugins.locator("#view-plugins .sub-menu").count(), 0);
       const few = await open(browser, lang, "library", 390, true);
-      await few.waitForFunction(() => document.querySelectorAll("#view-library .lib-tabs > button").length === 3);
+      await few.waitForFunction(() => document.querySelectorAll("#view-library .lib-tabs > button").length === 4);
       await few.waitForTimeout(300);
       assert.equal(await shown(few, "#view-library .lib-tabs"), true);
       assert.equal(await few.locator("#view-library .sub-menu").count(), 0);
+      // the four fit a phone in every language: one row inside the window,
+      // and no name running past its tab
+      const fit = await few.$eval("#view-library .lib-tabs", (s) => {
+        const bs = [...s.querySelectorAll(":scope > button")].map((b) => ({ r: b.getBoundingClientRect(), over: b.scrollWidth - b.clientWidth }));
+        return { rows: new Set(bs.map((b) => Math.round(b.r.top))).size, right: Math.max(...bs.map((b) => b.r.right)) - innerWidth, left: Math.min(...bs.map((b) => b.r.left)), over: Math.max(...bs.map((b) => b.over)) };
+      });
+      assert.ok(fit.rows === 1 && fit.right <= 1 && fit.left >= -1 && fit.over <= 1, `the agentless Library's four tabs fit at 390px: ${JSON.stringify(fit)}`);
       assert.deepEqual([...page.errors, ...plugins.errors, ...few.errors], []);
     });
   }
