@@ -1646,14 +1646,26 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 @keyframes sv-in { from { opacity: 0; transform: translateY(3px); } }
 .sv-k { font-size: 11px; color: var(--muted); letter-spacing: .01em; }
 .sv-sub { font-size: 11.5px; color: var(--muted); }
-.sv-sub b { color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
+.sv-sub b { display: inline-block; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); }
 
 /* the sidebar: over Settings, a card of its own */
 .side-foot > .sv-side { order: 3; }
-.sv-side { display: flex; flex-direction: column; align-items: stretch; gap: 1px; margin: 0 0 8px; padding: 10px 11px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .04); text-align: left; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
-.sv-side:active { transform: scale(.98); }
+.sv-side { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 1px; margin: 0 0 8px; padding: 6px 11px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .04); text-align: left; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+/* what opens Routing groups: a button under it all, the card's size; what
+   is drawn over it lets a press through, but the chevron */
+.sv-side > .sv-go { position: absolute; inset: 0; z-index: 0; border-radius: inherit; }
+.sv-side > :not(.sv-go) { position: relative; z-index: 1; pointer-events: none; }
+.sv-side .sv-fold { pointer-events: auto; }
+.sv-side:has(> .sv-go:active) { transform: scale(.98); }
 @media (hover: hover) and (pointer: fine) { .sv-side:hover { background: var(--pill); } }
-.sv-side .sv-v { font-size: 22px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.sv-side .sv-fold { flex: none; width: 22px; height: 22px; margin-right: -6px; color: var(--faint); }
+.sv-side .sv-k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* folded: one row, the label, the sum and the percent */
+.sv-side.folded { padding-top: 5px; padding-bottom: 5px; }
+.sv-head .sv-v { flex: none; white-space: nowrap; font-size: 14px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; color: var(--fg); }
+.sv-head .sv-pct { flex: none; font-size: 11px; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); white-space: nowrap; }
+.sv-side > .sv-v { font-size: 22px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-side .sv-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-spark { display: block; width: 100%; height: 20px; margin-top: 6px; overflow: visible; }
 .sv-spark .sv-area { fill: var(--green-soft); stroke: none; }
@@ -1679,6 +1691,9 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
 /* folding: what goes, under the row while the card closes over it */
 .sv-out { flex: none; pointer-events: none; }
+/* the row that was, where it stood, as its own parts fade */
+.sv-hero, .sv-side { position: relative; }
+.sv-ghost { pointer-events: none; }
 /* a phone's browser: drawn at the row's size, taken at 44 by its ::after,
    so the folded card stays one short row */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {

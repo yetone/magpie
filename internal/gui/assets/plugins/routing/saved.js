@@ -54,6 +54,8 @@
     requestAnimationFrame(step);
     return node;
   }
+  // the percent less, the one that travels as a card folds
+  const pctTag = (cls, s) => { const b = el("b", cls, t("{pct}% less", { pct: pctOf(s) })); b.dataset.m = "pct"; return b; };
   const dayWord = (day) => {
     const [y, m, d] = day.split("-").map(Number);
     return new Date(y, m - 1, d).toLocaleDateString(intlLang(), { month: "short", day: "numeric" });
@@ -109,8 +111,12 @@
   }
 
   // ---------- the window's sidebar ----------
-  // at the top of its foot, over Settings: seen beside every page
-  let side = null;
+  // at the top of its foot, over Settings: seen beside every page. The
+  // card opens Routing groups (a button under it all, the card's size);
+  // the chevron in its top row folds it to that row, the sum and the
+  // percent beside the label, kept across starts (magpie.savedSideFolded)
+  let side = null, sideFolded = false, sideFold = null;
+  try { sideFolded = localStorage.getItem("magpie.savedSideFolded") === "1"; } catch {}
   function drawSide() {
     if (mode !== "window") return;
     const foot = $("#side .side-foot");
@@ -121,20 +127,39 @@
       return;
     }
     if (!side) {
-      side = el("button", "sv-side");
-      side.type = "button";
+      side = el("div", "sv-side");
       side.dataset.feature = "routing groups";
-      side.onclick = async (e) => {
+      const go = el("button", "sv-go");
+      go.type = "button";
+      go.onclick = async (e) => {
         e.currentTarget.blur();
         await window.show("groups");
       };
+      side.go = go;
+      sideFold = folder(() => sideFolded, () => {
+        sideFolded = !sideFolded;
+        try { sideFolded ? localStorage.setItem("magpie.savedSideFolded", "1") : localStorage.removeItem("magpie.savedSideFolded"); } catch {}
+        glide(side, sideFolded, drawSide);
+      });
       foot.append(side);
     }
     side.hidden = false;
+    side.classList.toggle("folded", sideFolded);
     side.title = why(s);
+    const sum = roll(el("span", "sv-v"), "side", savedOf(s));
+    sum.dataset.m = "sum";
+    side.go.setAttribute("aria-label", t("Saved by routing") + " " + money(savedOf(s)) + ", " + t("{pct}% less", { pct: pctOf(s) }) + " · " + periodWord(period));
+    const head = el("div", "sv-head");
+    head.append(el("span", "sv-k", t("Saved by routing")));
+    if (sideFolded) {
+      head.append(sum, pctTag("sv-pct", s), el("span", "grow"), sideFold.say());
+      side.replaceChildren(head, side.go);
+      return;
+    }
+    head.append(el("span", "grow"), sideFold.say());
     const sub = el("span", "sv-sub");
-    sub.append(el("b", "", t("{pct}% less", { pct: pctOf(s) })), " · " + periodWord(period));
-    side.replaceChildren(el("span", "sv-k", t("Saved by routing")), roll(el("span", "sv-v"), "side", savedOf(s)), sub, spark(s.days || []));
+    sub.append(pctTag("", s), " · " + periodWord(period));
+    side.replaceChildren(head, sum, sub, spark(s.days || []), side.go);
   }
 
   // ---------- the tray panel ----------
@@ -257,57 +282,129 @@
     queueMicrotask(() => slide(segs, "savedPeriod"));
     return segs;
   }
-  // the chevron at the right end of the card's top row, after Share,
-  // folds it to that row and opens it again (chen: where Share is, the
-  // rest moved left for it); kept across draws, as the periods are. The
-  // card's height and padding glide between the two, never a jump; with
-  // motion reduced what opens only fades in
-  let fold = null, glided = null;
-  function foldButton() {
-    if (!fold) {
-      fold = el("button", "icon sv-fold");
-      fold.type = "button";
-      fold.append(svg(CHEV, 14));
-      fold.onclick = (e) => {
-        // where the card is now, mid-glide too: its height and its padding
-        const box = () => { const c = getComputedStyle(hero); return { height: hero.getBoundingClientRect().height + "px", paddingTop: c.paddingTop, paddingBottom: c.paddingBottom, overflow: "hidden" }; };
-        const from = box(), was = [...hero.children].slice(1);
-        glided?.cancel();
-        folded = !folded;
-        try { folded ? localStorage.setItem("magpie.savedFolded", "1") : localStorage.removeItem("magpie.savedFolded"); } catch {}
-        drawHero();
-        if (e.detail === 0) fold.focus({ preventScroll: true });
-        else fold.blur();
-        // opening is a little slower than folding (exits are quicker)
-        const ease = "cubic-bezier(.23, 1, .32, 1)", ms = folded ? 200 : 260;
-        if (!folded) for (const n of [...hero.children].slice(1)) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: ease });
-        if (calmNow()) return;
-        const to = box();
-        fold.firstChild.animate([{ transform: `rotate(${folded ? 180 : 0}deg)` }, { transform: `rotate(${folded ? 0 : 180}deg)` }], { duration: ms, easing: ease });
-        if (Math.abs(parseFloat(to.height) - parseFloat(from.height)) < 1) return;
-        // folding, what goes stays under the row and fades as the card
-        // closes over it, rather than leaving an empty card to shrink
-        let out = null;
-        if (folded && was.length) {
-          out = el("div", "sv-out");
-          out.setAttribute("aria-hidden", "true");
-          out.inert = true;
-          out.append(...was);
-          hero.append(out);
-          out.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * 0.7, easing: ease, fill: "forwards" });
-        }
-        const g = (glided = hero.animate([from, to], { duration: ms, easing: ease }));
-        g.onfinish = g.oncancel = () => {
-          out?.remove();
-          if (glided === g) glided = null;
-        };
-      };
+  // ---------- folding ----------
+  // the page's card and the sidebar's fold to their top row and open
+  // again (chen on Discord, 12-04; the owner, 12-04: 这两块是可以折叠的,
+  // 要有丝滑的折叠和展开动效), each kept across starts. glide carries a
+  // card from how it stands to how redraw leaves it: its height and
+  // padding glide; the sum and the percent travel from where they were
+  // said to where they are said now, growing or shrinking on the way;
+  // what goes fades under the row as the card closes over it (never an
+  // empty card shrinking), and what comes fades in; the chevron turns.
+  // Each glide starts from where things stand, so a click mid-glide turns
+  // it back from there. Folding is quicker than opening (exits are).
+  // With motion reduced nothing moves and what opens only fades in
+  const EASE = "cubic-bezier(.23, 1, .32, 1)";
+  const glides = new WeakMap();
+  // the box of a node's text, not of the node: a block's box is as wide as its card
+  const textBox = (n) => { const r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect(); return b.width > 0 ? b : n.getBoundingClientRect(); };
+  const liveOf = (card, m) => [...card.querySelectorAll(`[data-m="${m}"]`)].find((n) => !n.closest(".sv-out, .sv-ghost"));
+  function glide(card, folding, redraw) {
+    const box = () => { const c = getComputedStyle(card); return { height: card.getBoundingClientRect().height + "px", paddingTop: c.paddingTop, paddingBottom: c.paddingBottom, overflow: "hidden" }; };
+    // read before anything is put back: mid-glide, where it is seen
+    const from = box(), cr = card.getBoundingClientRect();
+    const was = {};
+    for (const m of ["sum", "pct"]) { const n = liveOf(card, m); if (n) was[m] = textBox(n); }
+    const top0 = card.firstElementChild, top0r = top0?.getBoundingClientRect();
+    const chev = card.querySelector(".sv-fold svg");
+    const turn0 = chev ? (() => { const x = getComputedStyle(chev).transform; const m = /matrix\(([^,]+),\s*([^,]+)/.exec(x); return m ? Math.round((Math.atan2(+m[2], +m[1]) * 180) / Math.PI) : 0; })() : 0;
+    for (const a of glides.get(card) || []) a.cancel();
+    glides.delete(card);
+    for (const n of card.querySelectorAll(":scope > .sv-out, :scope > .sv-ghost")) n.remove();
+    const old = [...card.children].filter((n) => n !== top0 && !n.matches(".sv-go"));
+    redraw();
+    const top = card.firstElementChild, ms = folding ? 200 : 260;
+    const kept = (n) => n.matches(".sv-k, .sv-fold, .grow, [data-m]");
+    const fadeIn = (n, delay = 0) => n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, delay, easing: EASE, fill: "backwards" });
+    const anims = [];
+    // what comes: the new row's own parts (the periods, Share) and,
+    // opening, everything under the row
+    for (const n of top.children) if (!kept(n)) anims.push(fadeIn(n, ms * 0.15));
+    // (the sum travels instead, but with motion reduced)
+    const calm = calmNow();
+    if (!folding) for (const n of [...card.children].slice(1)) if (!n.matches(".sv-go") && (calm || !n.matches("[data-m]"))) anims.push(fadeIn(n, ms * 0.1));
+    if (calm) return;
+    const to = box();
+    if (chev) {
+      const turn1 = folding ? 0 : 180;
+      if (turn0 !== turn1) anims.push(chev.animate([{ transform: `rotate(${turn0}deg)` }, { transform: `rotate(${turn1}deg)` }], { duration: ms, easing: EASE }));
     }
-    const word = t(folded ? "Unfold" : "Fold");
-    fold.title = word;
-    fold.setAttribute("aria-label", word);
-    fold.setAttribute("aria-expanded", String(!folded));
-    return fold;
+    // what goes: the old row where it stood, its own parts fading (the
+    // label and the figures are said by the new one), and, folding, what
+    // was under it, under the new row as the card closes over it
+    const parts = [];
+    if (top0 && top0 !== top && !top0.isConnected && [...top0.children].some((n) => !kept(n))) {
+      const g = top0;
+      g.classList.add("sv-ghost");
+      g.inert = true;
+      g.setAttribute("aria-hidden", "true");
+      for (const n of g.children) if (kept(n)) n.style.visibility = "hidden";
+      Object.assign(g.style, { position: "absolute", margin: "0", left: top0r.left - cr.left - card.clientLeft + "px", top: top0r.top - cr.top - card.clientTop + "px", width: top0r.width + "px" });
+      card.append(g);
+      parts.push(g);
+      anims.push(g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * 0.5, easing: EASE, fill: "forwards" }));
+    }
+    if (folding && old.length && Math.abs(parseFloat(to.height) - parseFloat(from.height)) >= 1) {
+      const out = el("div", "sv-out");
+      out.setAttribute("aria-hidden", "true");
+      out.inert = true;
+      out.append(...old);
+      for (const n of out.querySelectorAll("[data-m]")) n.style.visibility = "hidden";
+      card.append(out);
+      parts.push(out);
+      anims.push(out.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * 0.7, easing: EASE, fill: "forwards" }));
+    }
+    const done = () => { for (const p of parts) p.remove(); };
+    if (Math.abs(parseFloat(to.height) - parseFloat(from.height)) >= 1) {
+      const g = card.animate([from, to], { duration: ms, easing: EASE });
+      anims.push(g);
+      g.onfinish = g.oncancel = done;
+    } else if (parts.length) setTimeout(done, ms);
+    // the sum and the percent, from where they were said, measured as
+    // the glide starts: the old padding, and in the sidebar's foot the
+    // card's top where it stood
+    for (const m of ["sum", "pct"]) {
+      const n = liveOf(card, m), o = was[m];
+      if (!n) continue;
+      if (!o) { anims.push(fadeIn(n)); continue; }
+      const nb = n.getBoundingClientRect(), nt = textBox(n);
+      if (!(nt.width > 0 && o.width > 0)) continue;
+      const k = o.width / nt.width;
+      const dx = o.left - nb.left - k * (nt.left - nb.left), dy = o.top + o.height / 2 - nb.top - k * (nt.top - nb.top + nt.height / 2);
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(k - 1) < 0.01) continue;
+      anims.push(n.animate([{ transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${k})` }, { transformOrigin: "0 0", transform: "none" }], { duration: ms, easing: EASE }));
+    }
+    glides.set(card, anims);
+  }
+  // the chevron at the end of a card's top row; one kept across draws
+  // for each card, as the periods are
+  function folder(isFolded, flip) {
+    const b = el("button", "icon sv-fold");
+    b.type = "button";
+    b.append(svg(CHEV, 14));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      flip();
+      if (e.detail === 0) b.focus({ preventScroll: true });
+      else b.blur();
+    };
+    b.say = () => {
+      const word = t(isFolded() ? "Unfold" : "Fold");
+      b.title = word;
+      b.setAttribute("aria-label", word);
+      b.setAttribute("aria-expanded", String(!isFolded()));
+      return b;
+    };
+    return b;
+  }
+  let fold = null;
+  function foldButton() {
+    fold ||= folder(() => folded, () => {
+      folded = !folded;
+      try { folded ? localStorage.setItem("magpie.savedFolded", "1") : localStorage.removeItem("magpie.savedFolded"); } catch {}
+      glide(hero, folded, drawHero);
+    });
+    return fold.say();
   }
   function drawHero() {
     if (mode !== "window" || !hero) return;
@@ -323,8 +420,9 @@
       top.append(el("span", "sv-k", t("Saved by routing")));
       if (worth(s)) {
         const sum = roll(el("span", "sv-v"), "hero", savedOf(s));
+        sum.dataset.m = "sum";
         sum.title = periodWord(period) + "\n" + why(s);
-        top.append(sum, el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) })));
+        top.append(sum, pctTag("sv-pct", s));
       } else if (s) top.append(el("span", "sv-none", t("Nothing saved in this period")));
       top.append(el("span", "grow"), foldButton());
       hero.replaceChildren(top);
@@ -348,9 +446,10 @@
       return;
     }
     const big = roll(el("div", "sv-big"), "hero", savedOf(s));
+    big.dataset.m = "sum";
     big.title = why(s);
     const line = el("div", "sv-sub");
-    line.append(el("b", "", t("{pct}% less", { pct: pctOf(s) })), " " + t("than each group's priciest model alone: {cost} spent instead of {alone}", { cost: money(s.cost), alone: money(s.alone) }));
+    line.append(pctTag("", s), " " + t("than each group's priciest model alone: {cost} spent instead of {alone}", { cost: money(s.cost), alone: money(s.alone) }));
     const all = s.days || [];
     const fg = focus && (s.groups || []).find((g) => g.id === focus && Array.isArray(g.daily) && g.daily.length === all.length);
     if (!fg) focus = null;

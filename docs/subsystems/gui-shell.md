@@ -734,6 +734,18 @@ on, each figure rolls from what that place last said to the new one
 (`roll`, under 0.9s, a strong ease-out), a new period's or group's
 chart sweeps in from the left, and the group rows come in once, 28ms
 apart; with motion reduced (the system's or Settings') each only fades.
+The page's card and the sidebar's each fold to one row, the label, the
+sum and the percent, from a chevron at the end of the top row (the
+owner, 12-04), each kept on its own (`magpie.savedFolded`,
+`magpie.savedSideFolded`). The sidebar's card is a full-size button
+(`.sv-go`) under its words, so the chevron is a button of its own and
+not one inside another. `glide` folds and opens either card: its height
+and padding go from where they are seen, mid-glide too, the sum and the
+percent travel from where they were said to their new place (shrinking
+into the row, growing out of it), and what goes fades as the card
+closes over it, 200ms folding and 260ms opening on the strong ease-out;
+with motion reduced it changes at once and what opens only fades. See
+`routing-saved-fold.test.cjs`.
 See `TestRoutingSaved` and `routing-saved.test.cjs`.
 
 On the Routing stage, a request a group made cheaper says so as its
