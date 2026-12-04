@@ -153,6 +153,8 @@ func (h *host) mendOnWake() {
 	screenBack.Store(&back)
 	front := func(hwnd uintptr) { application.InvokeAsync(func() { h.redrawBroughtBack(hwnd) }) }
 	broughtBack.Store(&front)
+	up := func(hwnd uintptr) { application.InvokeAsync(func() { h.showCameUp(hwnd) }) }
+	cameUp.Store(&up)
 	h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		application.InvokeAsync(watchScreenBack)
 	})
@@ -166,6 +168,34 @@ var screenBack atomic.Pointer[func(why string)]
 // after sitting behind others for behindLong does (mendOnWake, frontdraw.go),
 // given its handle; nil until the app is up. Windows only.
 var broughtBack atomic.Pointer[func(hwnd uintptr)]
+
+// cameUp is what one of the app's windows coming up does, restored from
+// the taskbar or brought to the front before behindLong (frontUp), given
+// its handle; nil until the app is up. Windows only.
+var cameUp atomic.Pointer[func(hwnd uintptr)]
+
+// showCameUp makes the controller of the main window or the panel,
+// whichever hwnd is, visible if it is open and the controller was left
+// hidden: restored from the taskbar after showMinimised put it there,
+// Wails doesn't show it (frontdraw.go). On the main thread.
+func (h *host) showCameUp(hwnd uintptr) {
+	for _, w := range []*application.WebviewWindow{h.main, h.panel} {
+		if w == nil || uintptr(w.NativeWindow()) != hwnd || !windowOpen(w) {
+			continue
+		}
+		if shown, err := webViewShowing(w); err != nil || shown {
+			continue
+		}
+		log.Printf("webview (%s window): came up with its page hidden; showing it", w.Name())
+		if err := webViewVisible(w, true); err != nil {
+			log.Printf("webview (%s window): show: %v", w.Name(), err)
+			continue
+		}
+		if err := focusWebView(w); err != nil {
+			log.Printf("webview (%s window): focus: %v", w.Name(), err)
+		}
+	}
+}
 
 // redrawBroughtBack draws the main window or the panel again, whichever
 // hwnd is, if it is open; on the main thread.

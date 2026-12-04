@@ -22,16 +22,73 @@ import (
 // what makes WebView2 stop drawing a covered window is not known, so
 // the Windows test stands in for it with the controller hidden by hand
 // (TestCoveredWindowDrawnWhenBroughtBack).
+//
+// tuke again on 0.1.5584, which had that: black 8 minutes after an update
+// restarted magpie by itself, with nothing in the log. "下面" is the
+// taskbar. A restart by itself brings the main window back as it was
+// left: minimised onto the taskbar (showMinimised) or shown quietly
+// behind the app in front (showQuietly). Neither was counted. A window
+// counted its time behind from its first deactivation only, and one
+// shown behind is never activated, so it isn't deactivated either. And a
+// restore from the taskbar was left to Wails, which shows the controller
+// again only for a window its own Show showed (windowShown or
+// showRequested). showMinimised places the window without Show, and
+// Wails' first NavigationCompleted had hidden the controller of the
+// window, made hidden and not shown yet. So such a window restored from
+// the taskbar could come back with its page hidden, which only the
+// tray's Show, opening it from the icon, made visible again. Now a
+// window's time behind also starts as it is shown, so one shown behind
+// counts it, and when it is minimised. Restored from the taskbar, or
+// brought to the front, it is drawn again after behindLong (frontRedraw)
+// and before that has its controller made visible if it was left hidden
+// (frontUp, showCameUp).
 
 // behindLong is how long a window sits behind others before it is drawn
 // again on coming back: a glance at another app doesn't hide and show
 // the page.
 var behindLong = time.Minute
 
-// frontWatch keeps when each window went behind another, by its handle.
+// frontWatch keeps when each window went behind another, or was shown
+// behind or minimised, and which are minimised, by its handle.
 type frontWatch struct {
 	mu     sync.Mutex
 	behind map[uintptr]time.Time
+	mins   map[uintptr]bool
+}
+
+// shown notes that hwnd was shown at t: its time behind starts again
+// then, and runs until it is activated. A window shown for the user is
+// activated at once; one shown quietly, behind the app in front, isn't.
+func (f *frontWatch) shown(hwnd uintptr, t time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.behind == nil {
+		f.behind = map[uintptr]time.Time{}
+	}
+	f.behind[hwnd] = t
+	delete(f.mins, hwnd)
+}
+
+// minimised notes that hwnd went onto the taskbar at t, its time behind
+// counting from then, or from earlier if it was behind already.
+func (f *frontWatch) minimised(hwnd uintptr, t time.Time) {
+	f.left(hwnd, t)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mins == nil {
+		f.mins = map[uintptr]bool{}
+	}
+	f.mins[hwnd] = true
+}
+
+// restored says whether hwnd was minimised, and forgets it: a WM_SIZE
+// that isn't a minimise comes on every step of a resize too.
+func (f *frontWatch) restored(hwnd uintptr) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	was := f.mins[hwnd]
+	delete(f.mins, hwnd)
+	return was
 }
 
 // left notes that hwnd went behind another window at t; the first time
@@ -47,12 +104,13 @@ func (f *frontWatch) left(hwnd uintptr, t time.Time) {
 	}
 }
 
-// drawn forgets hwnd's time behind: it was hidden, minimised, shown or
-// closed, and its next showing draws it anew.
+// drawn forgets hwnd's time behind: it was hidden or closed, and its next
+// showing draws it anew.
 func (f *frontWatch) drawn(hwnd uintptr) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.behind, hwnd)
+	delete(f.mins, hwnd)
 }
 
 // back says hwnd came to the front at t, and whether it sat behind others

@@ -27,36 +27,53 @@ func TestFrontMsgDrawsOnlyALongTimeBehind(t *testing.T) {
 	was := behindLong
 	behindLong = time.Minute
 	t.Cleanup(func() { behindLong = was; fronts = frontWatch{} })
+	fronts = frontWatch{}
 	t0 := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	const hwnd = 0x1234
 	minimisedFlag := uintptr(1 << 16)
+	const none, up, redraw = frontNone, frontUp, frontRedraw
 	for _, c := range []struct {
 		name   string
 		msg    uint32
 		wParam uintptr
 		at     time.Duration
-		want   bool
+		want   frontAct
 	}{
-		{"activated first", wmActivate, w32.WA_ACTIVE, 0, false},
-		{"behind another app", wmActivate, w32.WA_INACTIVE, 0, false},
-		{"back after a glance", wmActivate, w32.WA_ACTIVE, 10 * time.Second, false},
-		{"behind again", wmActivate, w32.WA_INACTIVE, 20 * time.Second, false},
-		{"clicked back after long", wmActivate, w32.WA_CLICKACTIVE, 20*time.Second + time.Minute, true},
-		{"behind once more", wmActivate, w32.WA_INACTIVE, 2 * time.Minute, false},
-		{"switched back after long", wmActivate, w32.WA_ACTIVE, 4 * time.Minute, true},
-		{"behind, then minimised", wmActivate, w32.WA_INACTIVE, 5 * time.Minute, false},
-		{"minimised", wmSize, w32.SIZE_MINIMIZED, 5 * time.Minute, false},
-		{"restored from the taskbar", wmActivate, w32.WA_CLICKACTIVE | minimisedFlag, time.Hour, false},
-		{"up again", wmActivate, w32.WA_ACTIVE, time.Hour, false},
-		{"behind, deactivated as minimised", wmActivate, w32.WA_INACTIVE | minimisedFlag, 2 * time.Hour, false},
-		{"its restore", wmActivate, w32.WA_ACTIVE, 3 * time.Hour, false},
-		{"behind, then hidden to the tray", wmActivate, w32.WA_INACTIVE, 4 * time.Hour, false},
-		{"hidden", wmShowWindow, 0, 4 * time.Hour, false},
-		{"shown from the tray", wmShowWindow, 1, 5 * time.Hour, false},
-		{"activated as shown", wmActivate, w32.WA_ACTIVE, 5 * time.Hour, false},
-		{"behind, then closed", wmActivate, w32.WA_INACTIVE, 6 * time.Hour, false},
-		{"destroyed", w32.WM_DESTROY, 0, 6 * time.Hour, false},
-		{"a new window on the same handle", wmActivate, w32.WA_ACTIVE, 7 * time.Hour, false},
+		{"activated first", wmActivate, w32.WA_ACTIVE, 0, up},
+		{"behind another app", wmActivate, w32.WA_INACTIVE, 0, none},
+		{"back after a glance", wmActivate, w32.WA_ACTIVE, 10 * time.Second, up},
+		{"behind again", wmActivate, w32.WA_INACTIVE, 20 * time.Second, none},
+		{"clicked back after long", wmActivate, w32.WA_CLICKACTIVE, 20*time.Second + time.Minute, redraw},
+		{"behind once more", wmActivate, w32.WA_INACTIVE, 2 * time.Minute, none},
+		{"switched back after long", wmActivate, w32.WA_ACTIVE, 4 * time.Minute, redraw},
+		{"a resize step", wmSize, w32.SIZE_RESTORED, 4 * time.Minute, none},
+		{"deactivated as minimised", wmActivate, w32.WA_INACTIVE | minimisedFlag, 5 * time.Minute, none},
+		{"minimised", wmSize, w32.SIZE_MINIMIZED, 5 * time.Minute, none},
+		{"activated from the taskbar, still minimised", wmActivate, w32.WA_CLICKACTIVE | minimisedFlag, 5*time.Minute + 10*time.Second, none},
+		{"restored soon", wmSize, w32.SIZE_RESTORED, 5*time.Minute + 10*time.Second, up},
+		{"minimised again", wmSize, w32.SIZE_MINIMIZED, 6 * time.Minute, none},
+		{"restored from the taskbar after long", wmSize, w32.SIZE_RESTORED, time.Hour, redraw},
+		{"its activation", wmActivate, w32.WA_ACTIVE, time.Hour, up},
+		{"minimised, maximised before", wmSize, w32.SIZE_MINIMIZED, time.Hour, none},
+		{"restored maximised after long", wmSize, w32.SIZE_MAXIMIZED, 2 * time.Hour, redraw},
+		{"behind, then hidden to the tray", wmActivate, w32.WA_INACTIVE, 3 * time.Hour, none},
+		{"hidden", wmShowWindow, 0, 3 * time.Hour, none},
+		{"shown from the tray", wmShowWindow, 1, 5 * time.Hour, none},
+		{"activated as shown", wmActivate, w32.WA_ACTIVE, 5 * time.Hour, up},
+		{"behind, then closed", wmActivate, w32.WA_INACTIVE, 6 * time.Hour, none},
+		{"destroyed", w32.WM_DESTROY, 0, 6 * time.Hour, none},
+		{"a new window on the same handle", wmActivate, w32.WA_ACTIVE, 7 * time.Hour, up},
+		{"hidden for an update", wmShowWindow, 0, 8 * time.Hour, none},
+		// tuke on 0.1.5584: a restart by itself shows the window behind
+		// the app in front, never activated, and it is clicked minutes
+		// later
+		{"shown quietly behind", wmShowWindow, 1, 8 * time.Hour, none},
+		{"clicked minutes later", wmActivate, w32.WA_CLICKACTIVE, 8*time.Hour + 8*time.Minute, redraw},
+		{"hidden again", wmShowWindow, 0, 9 * time.Hour, none},
+		// or puts it on the taskbar (showMinimised: SW_SHOWMINNOACTIVE)
+		{"shown onto the taskbar", wmShowWindow, 1, 10 * time.Hour, none},
+		{"as minimised", wmSize, w32.SIZE_MINIMIZED, 10 * time.Hour, none},
+		{"restored minutes later", wmSize, w32.SIZE_RESTORED, 10*time.Hour + 8*time.Minute, redraw},
 	} {
 		if got := frontMsg(hwnd, c.msg, c.wParam, t0.Add(c.at)); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
@@ -79,6 +96,29 @@ func TestAppWndProcSaysAWindowIsBack(t *testing.T) {
 	appWndProc(8, wmActivate, w32.WA_ACTIVE, 0)
 	if len(got) != 1 || got[0] != 7 {
 		t.Fatalf("brought back %v, want [7]", got)
+	}
+}
+
+// A window restored from the taskbar, or brought to the front, before
+// behindLong is handed to cameUp, which shows a controller left hidden,
+// and not drawn again.
+func TestAppWndProcSaysAWindowCameUp(t *testing.T) {
+	wasBack, wasUp, wasLong := broughtBack.Load(), cameUp.Load(), behindLong
+	var back, up []uintptr
+	fb := func(hwnd uintptr) { back = append(back, hwnd) }
+	fu := func(hwnd uintptr) { up = append(up, hwnd) }
+	broughtBack.Store(&fb)
+	cameUp.Store(&fu)
+	behindLong = time.Hour
+	t.Cleanup(func() { broughtBack.Store(wasBack); cameUp.Store(wasUp); behindLong = wasLong; fronts = frontWatch{} })
+	fronts = frontWatch{}
+	appWndProc(7, wmShowWindow, 1, 0)
+	appWndProc(7, wmSize, w32.SIZE_MINIMIZED, 0)
+	appWndProc(7, wmSize, w32.SIZE_RESTORED, 0)
+	appWndProc(7, wmSize, w32.SIZE_RESTORED, 0) // a resize step
+	appWndProc(8, wmActivate, w32.WA_ACTIVE, 0)
+	if len(back) != 0 || len(up) != 2 || up[0] != 7 || up[1] != 8 {
+		t.Fatalf("drawn again %v, came up %v; want none, [7 8]", back, up)
 	}
 }
 

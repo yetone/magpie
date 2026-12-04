@@ -75,6 +75,20 @@ func webViewVisible(w *application.WebviewWindow, visible bool) error {
 	return nil
 }
 
+// webViewShowing is ICoreWebView2Controller's get_IsVisible (slot 3,
+// after IUnknown's three); on the main thread.
+func webViewShowing(w *application.WebviewWindow) (bool, error) {
+	c := chromiumPart(w, "controller")
+	if c == nil {
+		return false, errors.New("no controller")
+	}
+	var v int32
+	if hr, _, _ := syscall.SyscallN(comMethod(c, 3), uintptr(c), uintptr(unsafe.Pointer(&v))); int32(hr) < 0 {
+		return false, fmt.Errorf("get_IsVisible: %w", windows.Errno(hr))
+	}
+	return v != 0, nil
+}
+
 // focusWebView gives w's page the keyboard again, if w is the foreground
 // window: a controller hidden and shown again (redrawShown) may have let
 // it go, and Wails gives it back only when the window itself gets focus.

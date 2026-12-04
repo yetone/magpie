@@ -22,8 +22,9 @@ const wpfRestoreToMaximized = 0x0002
 // app the user is in keeps the keyboard. Wails' Show (SW_SHOW) would
 // activate it, and so does SW_SHOWMINNOACTIVE, which quietly turns
 // down. Restored, it comes back where it was put, maximised if maximise,
-// its page shown (TestRestartMinimisedComesBackMinimised). On the main
-// thread.
+// its page shown (TestRestartMinimisedComesBackMinimised): Wails shows the
+// controller again only for a window its own Show showed, so frontMsg
+// does it here (frontdraw.go). On the main thread.
 func showMinimised(w *application.WebviewWindow, maximise bool) {
 	hwnd := w32.HWND(uintptr(w.NativeWindow()))
 	wp := w32.WINDOWPLACEMENT{}

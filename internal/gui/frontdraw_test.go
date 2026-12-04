@@ -42,3 +42,37 @@ func TestFrontWatchCountsTimeBehind(t *testing.T) {
 		t.Error("window 1 lost its time behind to window 2's")
 	}
 }
+
+// A window shown counts its time behind from then until it is activated:
+// one an update restart shows behind the app in front is never
+// deactivated (tuke on 0.1.5584). Minimised, it counts from then too, and
+// only a restore after a minimise is one.
+func TestFrontWatchCountsFromShownAndMinimised(t *testing.T) {
+	t0 := time.Date(2026, 12, 4, 15, 7, 27, 0, time.UTC)
+	const long = time.Minute
+	var f frontWatch
+	f.shown(1, t0)
+	if !f.back(1, t0.Add(8*time.Minute), long) {
+		t.Error("a window shown behind wasn't drawn again when clicked 8 minutes later")
+	}
+	f.left(1, t0)
+	f.shown(1, t0.Add(time.Hour)) // shown again: drawn by its showing
+	if f.back(1, t0.Add(time.Hour+time.Second), long) {
+		t.Error("a window shown and activated at once was drawn again")
+	}
+	if f.restored(2) {
+		t.Error("a window never minimised was restored")
+	}
+	f.minimised(2, t0)
+	if !f.restored(2) || f.restored(2) {
+		t.Error("a minimise isn't restored exactly once")
+	}
+	if !f.back(2, t0.Add(long), long) {
+		t.Error("a window minimised for long wasn't drawn again")
+	}
+	f.minimised(3, t0)
+	f.drawn(3)
+	if f.restored(3) {
+		t.Error("a window hidden while minimised was restored")
+	}
+}
