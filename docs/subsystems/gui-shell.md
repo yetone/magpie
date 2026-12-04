@@ -476,10 +476,19 @@ every window and when the first of them resets on hover. With that figure
 used up, each other window that says a share and has some left follows it
 in the line: Kiro's accounts whose month is spent go on on their trial
 credits, which the line said only on hover ("Credits 300 / 300 · 100% used
-· Trial credits 300 / 600"; `routing-fold-trial-credits.test.cjs`). Only
-when every account in it was read, none is free, and all are on one plan;
-otherwise, and while the fold is open or a kept day is shown, it says
-nothing of it and each account's row has its own. The groups page's Hide
+· Trial credits 300 / 600"; `routing-fold-trial-credits.test.cjs`). An account whose
+reading failed is left out and said on hover as couldn't be read, and one
+read with no window of the model (a Command Code account on no plan, its
+$0.00 balance all it has) is left out and said as having none of these
+windows, so long as two are read: one such account took the bar of the
+other two away (chen on Discord, v0.1.5636). Accounts on different plans
+have only their counted windows (credits) put together. None may be free;
+with nothing that adds up, and while the fold is open or a kept day is
+shown, it says nothing of it and each account's row has its own. A row
+with nothing left, its wallet at 0 or its card's balance alone and that
+at 0 (`quotaAtZero`), has an empty bar, not none, and says that balance
+where it said "what's left not known yet"
+(`routing-noplan-fold.test.cjs`). The groups page's Hide
 plans (`plansHidden`, `magpie.routingGroupPlans`) is that page's own and
 leaves the fold alone (#6861: once clicked, it took every fold's bar away
 here for good). See `routing-fold-accounts-together.test.cjs`.

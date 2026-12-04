@@ -2,6 +2,7 @@
 // kernel adds them to i18n.js's (magpie.strings).
 magpie.strings({
   zh: {
+    "{n} more have none of these windows: left out": "另有 {n} 个账号没有这些窗口，未计入",
     "Past 7 days": "近 7 天",
     "Past 30 days": "近 30 天",
     "All time": "全部",
@@ -922,6 +923,7 @@ magpie.strings({
     "Allow and save": "允许保存",
   },
   "zh-TW": {
+    "{n} more have none of these windows: left out": "另有 {n} 個帳號沒有這些視窗，未計入",
     "Past 7 days": "近 7 天",
     "Past 30 days": "近 30 天",
     "All time": "全部",
@@ -1842,6 +1844,7 @@ magpie.strings({
     "Allow and save": "允許儲存",
   },
   ja: {
+    "{n} more have none of these windows: left out": "ほかに {n} アカウントはこれらの枠がないため除外",
     "Past 7 days": "過去 7 日",
     "Past 30 days": "過去 30 日",
     "All time": "全期間",
@@ -2762,6 +2765,7 @@ magpie.strings({
     "Allow and save": "保存を許可",
   },
   de: {
+    "{n} more have none of these windows: left out": "{n} weitere haben keines dieser Fenster: nicht mitgezählt",
     "Past 7 days": "Letzte 7 Tage",
     "Past 30 days": "Letzte 30 Tage",
     "All time": "Gesamt",

@@ -3695,7 +3695,7 @@ function routingPage(part) {
           : b === "expires" && soon ? quota(f, "{n} used · renews in {d} · one whose credits expire sooner goes first", "{n} left · renews in {d} · one whose credits expire sooner goes first", { d: dur(soon - n) })
           : b === "sooner" ? quota(f, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
           : soon ? quota(f, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : quota(f, "{n} used", "{n} left");
-      } else if (w.kind === "account") s = (!day && winsOf(w, card)[0]) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
+      } else if (w.kind === "account") s = (!day && (winsOf(w, card)[0] || cardBalance(w) && t("{n} left", { n: cardBalance(w) }))) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
       else if (w.routing === "usage") s = t("{n} tokens lately", { n: tokens(w.tokens || 0) });
       else if (w.aside) s = t("{api} only · after the others", { api: API[w.speaks] || w.speaks || t("any API") });
       else if (w.speaks) s = t("{api} only", { api: API[w.speaks] || w.speaks });
@@ -3749,10 +3749,15 @@ function routingPage(part) {
       }
       // one held at the usage cap set on it keeps its bar, of what its
       // plan has left (v), its words saying it is held (chen on Discord:
-      // at 90% the bar went, with 8.4% of the credits still there)
-      const bar = (w.known || (w.capped > 0 && w.used != null)) && !w.free && w.balance == null;
+      // at 90% the bar went, with 8.4% of the credits still there). One
+      // with nothing left, its wallet at 0 or its card's balance alone
+      // and that at 0 (quotaAtZero: a Command Code account on no plan, out
+      // of credit), has an empty bar, not none, so its fold's rows still
+      // read alike (chen on Discord)
+      const empty = !day && !w.free && (w.balance != null ? !(w.balance > 0) : !w.known && !card && !!cardBalance(w) && !!globalThis.quotaAtZero?.(cardFor(w)));
+      const bar = empty || (w.known || (w.capped > 0 && w.used != null)) && !w.free && w.balance == null;
       row.li.classList.toggle("nobar", !bar);
-      row.bi.style.width = bar ? fill(v) : "0";
+      row.bi.style.width = !bar ? "0" : empty ? fill({ used: 100 }) : fill(v);
       // on: the row answers or answered the request shown; flying: a
       // request is with it now. Only that moves (the dot's pulse, the
       // wire's flow): an answer that is over stays lit, still, or a
@@ -5564,6 +5569,13 @@ function routingPage(part) {
     const q = cardFor(w);
     return q && !cardOf(w) && q.error ? String(q.error) : "";
   }
+  // cardBalance: the balance an account's card tells with no window to
+  // go with it, "" else: a Command Code account on no plan has "$0.00"
+  // and nothing more, which is what is left, not "not known yet"
+  function cardBalance(w) {
+    const q = cardFor(w);
+    return q && !q.error && !q.windows?.length && q.balance ? String(q.balance) : "";
+  }
   function keyBalanceCard(entry, byProvider) {
     if (entry.kind !== "key" && entry.kind !== "provider") return null;
     const cards = byProvider.get(entry.provider);
@@ -5657,30 +5669,45 @@ function routingPage(part) {
   }
   // foldQuota: what a fold's accounts have left together, from the Usage
   // page's readings (mergeQuotas), as its strip of all of a provider's
-  // accounts says it: only when every account in it was read, and all are
-  // on one plan, so their windows are alike; a window only some of them
-  // have is left out (mergeQuotas). The figure and the bar are the plan's
-  // window (planWindow) of those that say a share and stop the accounts
-  // (stopping), as each account's row has it; the rest, and when the
-  // first of them starts again, are on hover. Null when nothing adds up.
-  // Hide plans on the groups page (magpie.routingGroupPlans) is that
-  // page's own and leaves this alone (#6861, chen2652: clicked once, it
-  // took every fold's bar away here for good, with no word of why)
+  // accounts says it: a window only some of them have is left out
+  // (mergeQuotas). An account whose reading failed or isn't in yet is
+  // unknown, and one with no window of the model (a Command Code account
+  // on no plan, its $0.00 balance all it has) adds none: both are left
+  // out and said on hover, as the strip says them, so long as two are
+  // read (chen on Discord: one account out of credit, on no plan, took
+  // the bar of the other two away). Accounts on different plans have
+  // only their counted windows put together, the credits of each, as a
+  // share of one plan's window isn't one of another's. The figure and
+  // the bar are the plan's window (planWindow) of those that say a share
+  // and stop the accounts (stopping), as each account's row has it; the
+  // rest, and when the first of them starts again, are on hover. Null
+  // when nothing adds up. Hide plans on the groups page
+  // (magpie.routingGroupPlans) is that page's own and leaves this alone
+  // (#6861, chen2652: clicked once, it took every fold's bar away here
+  // for good, with no word of why)
   function foldQuota(ms) {
     if (ms.length < 2 || ms.some((m) => m.w.free)) return null;
-    const read = ms.map((m) => cardOf(m.w));
-    if (read.some((q) => !q) || new Set(read).size !== read.length) return null;
+    const all = ms.map((m) => cardFor(m.w)).filter(Boolean);
+    if (new Set(all).size !== all.length) return null;
     // each as its seat has it, its model's windows (seatCard)
-    const cards = ms.map((m) => seatCard(m.w));
-    if (cards.some((q) => !q)) return null;
-    if (new Set(cards.map((q) => q.plan || "")).size > 1) return null;
+    const cards = [];
+    let unknown = 0, bare = 0;
+    for (const m of ms) {
+      const q = cardFor(m.w), s = cardOf(m.w) && seatCard(m.w);
+      if (s) cards.push(s);
+      else if (!q || q.error || !q.windows?.length && !q.balance && !q.balanceParts?.length) unknown++;
+      else bare++;
+    }
+    if (cards.length < 2) return null;
+    const mixed = new Set(cards.map((q) => q.plan || "")).size > 1;
     if (!window.mergeQuotas) { quotaAllJS().then(renderAll); return null; }
-    const ws = familyWindows(mergeQuotas(cards).windows) || [];
+    const alike = (w) => !mixed || w.how === "c";
+    const ws = (familyWindows(mergeQuotas(cards).windows) || []).filter(alike);
     if (!ws.length) return null;
     const hasShare = (w) => !w.unlimited && !quotaNoShare(w), shares = ws.filter(hasShare);
     // an account with only its plan's credits (WorkBuddy AI's with no extra
     // ones) has them stop it; with fewer than two such, they aren't added up
-    const stops = (familyWindows(mergeQuotas(cards.map(stopping)).windows) || []).filter(hasShare);
+    const stops = (familyWindows(mergeQuotas(cards.map(stopping)).windows) || []).filter((w) => hasShare(w) && alike(w));
     // the bar is the plan's window of them (planWindow), its credits added
     // up over the accounts, not a 5 hours one of them used up (chen)
     const bar = planWindow(stops.length ? stops : shares);
@@ -5703,7 +5730,9 @@ function routingPage(part) {
         winsSay(others.filter((w) => !gone.includes(w)), quotaLeft)].filter(Boolean).join(" · "), bar,
       tip: tipLines(...ws.map(line),
         t(top.how === "p" ? "The mean of {n} accounts on one plan" : top.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: top.accounts }),
-        soon && t("The first of them starts again {when}", { when: resetClock(new Date(soon)) })),
+        soon && t("The first of them starts again {when}", { when: resetClock(new Date(soon)) }),
+        bare && t("{n} more have none of these windows: left out", { n: bare }),
+        unknown && t("{n} couldn't be read", { n: unknown })),
     };
   }
   // winsOf: each of an account's windows, as the Usage page's card names
