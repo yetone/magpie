@@ -2,12 +2,16 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/proc"
 )
 
 func freeAddr(t *testing.T) string {
@@ -20,10 +24,25 @@ func freeAddr(t *testing.T) string {
 	return ln.Addr().String()
 }
 
+// clientShellEnv carries the folder magpie keeps its files in to the
+// test binary started again as a command in another shell.
+const clientShellEnv = "MAGPIE_TEST_CLIENT_SHELL_CONFIG"
+
 // The serving process writes down where it listens and who it is, so a
 // command run in another shell without MAGPIE_ADDR (ljlwlcz on X) finds it;
 // the note goes when it ends.
+//
+// The other shell is another process: this test binary started again with
+// MAGPIE_ADDR unset. Cleared in the serving process, it moved the gateway
+// itself, whose follow loop read settings' 127.0.0.1:3425 in its place
+// and listened there before ClientURL asked (#8967).
 func TestServingWritesDownWhereItListens(t *testing.T) {
+	if dir := os.Getenv(clientShellEnv); dir != "" {
+		t.Setenv("XDG_CONFIG_HOME", dir)
+		t.Setenv("MAGPIE_ADDR", "")
+		fmt.Printf("client-url=%s\n", ClientURL())
+		return
+	}
 	fresh(t)
 	addr := freeAddr(t)
 	t.Setenv("MAGPIE_ADDR", addr)
@@ -43,10 +62,20 @@ func TestServingWritesDownWhereItListens(t *testing.T) {
 	if !ok || l.Addr != addr || l.Pid != os.Getpid() || l.Serves != "web" {
 		t.Fatalf("while serving: %+v %v (want %s)", l, ok, addr)
 	}
-	// what a client without MAGPIE_ADDR is told
-	t.Setenv("MAGPIE_ADDR", "")
-	if got := ClientURL(); got != "http://"+addr {
-		t.Errorf("ClientURL = %s, want http://%s", got, addr)
+	// what a client without MAGPIE_ADDR is told, in another shell
+	cmd := proc.CommandContext(t.Context(), os.Args[0], "-test.run=^TestServingWritesDownWhereItListens$")
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "MAGPIE_ADDR=")
+	}), clientShellEnv+"="+os.Getenv("XDG_CONFIG_HOME"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the other shell: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "client-url=http://"+addr+"\n") {
+		t.Errorf("ClientURL in another shell, want http://%s:\n%s", addr, out)
+	}
+	if got, _ := ReadListening(); got.Addr != addr {
+		t.Errorf("the serving gateway moved to %s while the other shell asked", got.Addr)
 	}
 	stop()
 	<-done
