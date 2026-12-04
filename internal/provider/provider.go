@@ -1112,9 +1112,17 @@ func store(f file) error {
 		}
 		return err
 	}
+	// what each group was before this write, for its history
+	histMu.Lock()
+	was, known := storedGroups()
 	if err := writeStored(p, append(b, '\n')); err != nil {
+		histMu.Unlock()
 		return err
 	}
+	if known {
+		recordGroups(was, f.Groups)
+	}
+	histMu.Unlock()
 	pruneIcons(f)
 	// what agents were handed of the catalog may be out of date now
 	catalog.Touched()

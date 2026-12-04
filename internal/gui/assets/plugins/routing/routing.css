@@ -361,6 +361,38 @@
 :where(.rt-gpage.max720) .rt-gsmartbtn > span { display: none; }
 /* Smart edit, at the end of an open group's heading */
 .rt-gedit .ehead .rt-gsmartedit { margin-left: auto; flex: none; }
+/* History before it, the pair at the end of the heading */
+.rt-gedit .ehead .rt-ghistbtn { margin-left: auto; flex: none; }
+.rt-gedit .ehead .rt-ghistbtn + .rt-gsmartedit { margin-left: 0; }
+/* a group's History: its versions, newest first, beside what one changed */
+.rt-ghist-body { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(180px, 34%) minmax(0, 1fr); gap: 12px; min-height: 240px; height: min(60vh, 520px); }
+.rt-ghist-none { grid-column: 1 / -1; }
+.rt-ghist-list, .rt-ghist-diff { min-height: 0; }
+.rt-ghist .rt-ghist-go:disabled { opacity: .45; }
+.rt-ghist-list { margin: 0; padding: 0; list-style: none; overflow: auto; border-right: 1px solid var(--line); padding-right: 8px; }
+.rt-ghist-v { display: grid; align-content: start; gap: 2px; width: 100%; padding: 7px 9px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease; }
+@media (hover: hover) and (pointer: fine) { .rt-ghist-v:hover { background: var(--pill-hover); } }
+.rt-ghist-v.on { background: var(--accent-soft); }
+.rt-ghist-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.rt-ghist-top b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-ghist-v .n { margin-left: auto; flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rt-ghist-v small { color: var(--muted); font-size: 11px; }
+.rt-ghist-v small.what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-ghist-diff { min-width: 0; overflow: auto; }
+.rt-ghist-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 600; }
+.rt-ghist-head .rt-ghist-cmp { margin-left: auto; font-weight: normal; }
+.rt-ghist-row { display: grid; grid-template-columns: 120px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.rt-ghist-row .k { color: var(--muted); }
+.rt-ghist-row .val { min-width: 0; overflow-wrap: anywhere; }
+.rt-ghist-row .minus { color: var(--red); }
+.rt-ghist-row .plus { color: var(--green); }
+.rt-ghist-row .arrow, .rt-ghist-row .moved { color: var(--muted); }
+.rt-ghist-row span.minus { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--red) 50%, transparent); }
+@media (max-width: 560px) {
+  .rt-ghist-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; height: auto; }
+  .rt-ghist-list { max-height: 200px; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; }
+  .rt-ghist-row { grid-template-columns: 1fr; gap: 2px; }
+}
 /* the toolbar's Hide plans: every group's quota lines folded */
 .rt-groups.rt-noplans .rt-gquota { display: none; }
 /* a group's members line: with the plans shown, only the members no bar

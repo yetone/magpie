@@ -275,6 +275,32 @@ Edit opens the group's own editor with the change in it, unsaved; Cancel
 and Escape fold the box back into the row with nothing saved.
 `TestDraftGroupChangesASavedGroup`, `group-smart-edit.test.cjs`.
 
+### A group's history
+
+Each version of a group is kept, as git keeps a file's
+([`grouphistory.go`](../../internal/provider/grouphistory.go)), in
+`group-history.json` beside `providers.json`. Every write of
+`providers.json` goes through `store`, which reads the groups before it
+writes and then records each group the write changed (`recordGroups`):
+the editor, Smart edit, an import over a group, a rename (the history
+follows the new id, through `Former`), a removal (the last version kept as
+`removed`) and changes magpie makes itself. What a group is counts, not
+its state: switching it off, a manual pick, `Seen` and `RoutedAt` make no
+version. A group first changed after the file existed gets a `before`
+version of how it was. Each group keeps 50 versions and 200 groups keep
+a history, those changed longest ago dropped first. A history file that
+can't be read is never written over, and the save goes through.
+`POST /api/groups/history` lists a group's versions;
+`POST /api/groups/restore` (`RestoreGroup`) saves version `version` as a
+new `restored` version, so going back can be undone, keeping whether the
+group is on and its pick when the version has that model. The Routing
+page opens it from History in a group's row menu or editor heading
+(`historySheet`): the versions newest first, each with the fields it
+changed, and the picked one told apart field by field from Now (or Now
+from the version before it), or from another version through Compare
+with…. `TestGroupHistory*`, `TestUnreadableGroupHistoryLeftAlone`,
+`group-history.test.cjs`.
+
 ## Codex titles, descriptions, summaries and predictions
 
 Codex's title and description requests are independent hidden turns. The

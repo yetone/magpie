@@ -8320,6 +8320,172 @@ function routingPage(part) {
     openModal(ed, !!mine && !$("#modal").hidden);
     $("#modal").classList.add("lib");
   }
+  // History: each version of a group magpie kept as it was saved
+  // (provider.GroupHistory), newest first, as git keeps a file's. The one
+  // picked is told apart from another field by field — from Now, or from
+  // the version before it when it is Now, or from any picked under
+  // Compare — and Restore saves it as a new version, so going back can be
+  // undone too.
+  const HIST_ICON = "M2.6 8a5.4 5.4 0 1 0 1.6-3.8M2.6 2.6v2.6h2.6M8 5.2v3l2 1.3";
+  const HIST_KIND = { before: "Before the first change", created: "Created", changed: "Changed", renamed: "Renamed", restored: "Restored v{n}", removed: "Removed" };
+  // each field as the editor labels it; a list is told apart item by item
+  const HIST_FIELDS = [["name", "Name"], ["note", "Note"], ["members", "Models", "list"], ["match", "Patterns", "list"], ["rules", "Rules", "list"],
+    ["routing", "Routing"], ["affinity", "Stays"], ["unlists", "Model lists"], ["sink", "Rate limited"], ["firstToken", "Slow to start"], ["patience", "Every member busy"],
+    ["context", "Context window"], ["compact", "Compact at"], ["effort", "Effort"], ["levels", "Levels", "list"], ["classifier", "Classifier"], ["classifierMore", "Classifier", "list"],
+    ["classifyPrompt", "Classifier prompt"], ["classifyImage", "Images"], ["review", "Review"], ["accounts", "Accounts", "list"], ["keys", "Gateway keys", "list"],
+    ["redact", "Masking"], ["fast", "Fast", "list"], ["ultra", "Ultra", "list"], ["off", "Turned off", "list"], ["weights", "Weights"], ["effortMaps", "Reasoning maps"],
+    ["family", "Family"], ["template", "Template"]];
+  // a field of a version as words; "" is not set
+  function histVal(g, k) {
+    const v = g[k];
+    // a member by its provider and model, its own reasoning and account
+    // too: the same model on two accounts is two members
+    const ml = (id) => memberLabel({}, id);
+    if (k === "members" || k === "off" || k === "fast" || k === "ultra" || k === "classifierMore") return (v || []).map(ml);
+    if (k === "classifier") return v ? ml(v) : "";
+    if (k === "rules") return (v || []).map((r) => ruleLine(r, ml));
+    if (k === "routing") return t((GROUP_ROUTE_OPTS.find(([id]) => id === (v || "")) || ["", v])[1]);
+    if (k === "affinity") return t((AFF_OPTS.find(([id]) => id === (v || "")) || ["", v])[1]);
+    if (k === "sink") return g.sink ? t("On") : g.noSink ? t("Off") : "";
+    if (k === "unlists" || k === "classifyImage") return v ? t("On") : "";
+    if (Array.isArray(v)) return v.map(String);
+    if (v && typeof v === "object") return Object.keys(v).length ? JSON.stringify(v) : "";
+    return v ? String(v) : "";
+  }
+  // what changed from a to b: [{label, before, after} | {label, added, removed, moved}]
+  function histDiff(a, b) {
+    const out = [];
+    for (const [k, label, list] of HIST_FIELDS) {
+      const x = histVal(a, k), y = histVal(b, k);
+      if (JSON.stringify(x) === JSON.stringify(y)) continue;
+      if (list) {
+        const added = y.filter((v) => !x.includes(v)), removed = x.filter((v) => !y.includes(v));
+        const kept = y.filter((v) => x.includes(v));
+        const moved = !added.length && !removed.length || kept.join("\n") !== x.filter((v) => y.includes(v)).join("\n");
+        out.push({ label: t(label), k, added, removed, moved: moved ? y : null });
+      } else out.push({ label: t(label), k, before: x, after: y });
+    }
+    return out;
+  }
+  const histKind = (v) => t(HIST_KIND[v.kind] || v.kind, { n: v.from });
+  function historySheet(g, vs, pick, against) {
+    const ed = el("div", "editor rt-ghist wide");
+    const head = el("div", "ehead");
+    head.append(el("b", "", t("History of {name}", { name: g.name })));
+    ed.append(head);
+    const bar = el("div", "bar");
+    bar.append(el("span", "grow"));
+    const done = el("button", "text", t("Done"));
+    done.type = "button";
+    done.onclick = cancelAsk;
+    if (!vs.length) {
+      ed.append(el("div", "hint expl rt-ghist-none", t("Nothing changed yet. From now on each save of {name} is kept here, to compare and go back to.", { name: g.name })));
+      bar.append(done);
+      ed.append(bar);
+      confirmAsk = ed;
+      openModal(ed);
+      $("#modal").classList.add("lib");
+      return;
+    }
+    const newest = vs.length - 1;
+    let at = pick ?? newest, vsOther = against;
+    const body = el("div", "rt-ghist-body");
+    const list = el("ol", "rt-ghist-list");
+    const pane = el("div", "rt-ghist-diff");
+    body.append(list, pane);
+    ed.append(body);
+    const restore = el("button", "text primary rt-ghist-go");
+    restore.type = "button";
+    // the other side: Now, or the version before Now
+    const otherOf = () => vsOther ?? (at === newest ? newest - 1 : newest);
+    const vName = (i) => i === newest ? t("Now") : "v" + vs[i].v;
+    const draw = () => {
+      list.textContent = "";
+      for (let i = newest; i >= 0; i--) {
+        const v = vs[i], li = el("li"), b = el("button", "rt-ghist-v" + (i === at ? " on" : ""));
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(i === at));
+        const top = el("span", "rt-ghist-top");
+        top.append(el("b", "", histKind(v)), el("span", "n", "v" + v.v + (i === newest ? " · " + t("Now") : "")));
+        const when = el("small", "", ago(v.at));
+        when.title = new Date(v.at).toLocaleString(intlLang());
+        b.append(top, when);
+        const what = i > 0 && histDiff(vs[i - 1].group, v.group).map((r) => r.label);
+        if (what?.length) b.append(el("small", "what", [...new Set(what)].join(t(", "))));
+        b.onclick = (e) => { e.stopPropagation(); at = i; vsOther = undefined; draw(); };
+        li.append(b);
+        list.append(li);
+      }
+      const o = otherOf();
+      pane.textContent = "";
+      const ph = el("div", "rt-ghist-head");
+      ph.append(el("span", "", o < 0 ? vName(at) : t("{from} → {to}", { from: vName(o), to: vName(at) })));
+      if (vs.length > 1) {
+        const cmp = el("button", "text rt-ghist-cmp", t("Compare with…"));
+        cmp.type = "button";
+        cmp.onclick = (e) => {
+          e.stopPropagation();
+          openRowMenu(cmp, vs.map((v, i) => i).reverse().filter((i) => i !== at).map((i) => ({
+            name: vName(i) + " · " + histKind(vs[i]), literal: true, icon: i === o ? CHECK : "", run: () => { vsOther = i; draw(); },
+          })));
+        };
+        ph.append(cmp);
+      }
+      pane.append(ph);
+      const rows = o < 0 ? [] : histDiff(vs[o].group, vs[at].group);
+      if (o < 0) pane.append(el("div", "hint", t("The first version kept")));
+      else if (!rows.length) pane.append(el("div", "hint", t("The same as {v}", { v: vName(o) })));
+      for (const r of rows) {
+        const row = el("div", "rt-ghist-row");
+        row.append(el("span", "k", r.label));
+        const val = el("div", "val");
+        if (r.added) {
+          for (const x of r.removed) val.append(el("div", "minus", "− " + x));
+          for (const x of r.added) val.append(el("div", "plus", "+ " + x));
+          if (r.moved) val.append(el("div", "moved", t("Order: {list}", { list: r.moved.join(t(", ")) })));
+        } else {
+          val.append(el("span", "minus", r.before || t("not set")), el("span", "arrow", " → "), el("span", "plus", r.after || t("not set")));
+        }
+        row.append(val);
+        pane.append(row);
+      }
+      restore.textContent = at === newest ? t("Restore") : t("Restore {v}", { v: vName(at) });
+      restore.disabled = at === newest;
+      restore.title = at === newest ? t("This is {name} now", { name: g.name }) : t("{name} goes back to {v}, saved as a new version you can undo", { name: g.name, v: vName(at) });
+    };
+    restore.onclick = async (e) => {
+      e.stopPropagation();
+      if (groupDirty() && !await confirmDiscard()) return;
+      restore.disabled = true;
+      restore.classList.add("busy");
+      const v = vs[at];
+      try {
+        groups = groupsFrom(await api("groups/restore", { group: { id: g.id }, version: v.v }));
+        gEdit = null;
+        renderGroups();
+        status(t("{name} is back to v{n}", { name: g.name, n: v.v }), "ok");
+        load();
+        const now = await api("groups/history", { group: { id: g.id } });
+        historySheet(groups.groups.find((x) => x.id === g.id) || g, now.versions || []);
+      } catch (err) {
+        restore.disabled = false;
+        restore.classList.remove("busy");
+        status(err.message, "err");
+      }
+    };
+    bar.append(done, restore);
+    ed.append(bar);
+    draw();
+    confirmAsk = ed;
+    openModal(ed, !$("#modal").hidden);
+    $("#modal").classList.add("lib");
+  }
+  async function openHistory(g) {
+    try {
+      const r = await api("groups/history", { group: { id: g.id } });
+      historySheet(g, r.versions || []);
+    } catch (e) { status(e.message, "err"); }
+  }
   // openImport: Import's box, empty, or the preview of a group shared on
   // usemagpie.ai (from: { source, into }: a magpie://group link, a card
   // of the gallery, or a newer version of a group imported from it). From
@@ -10313,6 +10479,8 @@ function routingPage(part) {
     const up = nextTo(g.id, -1), down = nextTo(g.id, 1);
     openRowMenu(anchor, [
       { name: "Smart edit", icon: SPARK, tip: t("Say what to change and magpie drafts it from your models"), run: () => openSmart(g) },
+      // each version kept, to compare and go back to
+      { name: "History…", icon: HIST_ICON, tip: t("Each version of {name} saved, to compare and go back to", { name: g.name }), run: () => openHistory(g) },
       { name: "Move up", icon: MOVE_UP, sep: true, key: ALT + "↑", off: up < 0, run: () => moveGroup(g.id, up, true) },
       { name: "Move down", icon: MOVE_DOWN, key: ALT + "↓", off: down < 0, run: () => moveGroup(g.id, down, true) },
       // the group as it is, models, routing and rules, listed after it, to
@@ -10461,7 +10629,14 @@ function routingPage(part) {
       smart.setAttribute("aria-label", t("Smart edit"));
       smart.onclick = (e) => { e.stopPropagation(); openSmart(g); };
       smart.onkeydown = (e) => e.stopPropagation();
-      h.append(smart);
+      // History: the versions kept, to compare and go back to
+      const hist = el("button", "text rt-gsmartbtn rt-ghistbtn");
+      hist.type = "button";
+      hist.append(svg(HIST_ICON, 13, 1.4), el("span", "", t("History")));
+      hist.title = t("Each version of {name} saved, to compare and go back to", { name: g.name });
+      hist.onclick = (e) => { e.stopPropagation(); openHistory(g); };
+      hist.onkeydown = (e) => e.stopPropagation();
+      h.append(hist, smart);
     }
     const idIn = g ? keys(input(d.id, g.id)) : null;
     const idOf = () => {

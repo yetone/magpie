@@ -748,6 +748,9 @@ func groupRoutes(mux *http.ServeMux) {
 			// Replace: the text's id, when it is a group of the user's,
 			// replaces that group (provider.ImportGroupOver)
 			Replace bool `json:"replace"`
+			// restore: the version of the group's history it goes back to
+			// (provider.RestoreGroup)
+			Version int `json:"version"`
 			// sharing on usemagpie.ai (groups_share.go)
 			groupShareBody
 		}
@@ -757,6 +760,16 @@ func groupRoutes(mux *http.ServeMux) {
 		}
 		in := body.Group
 		if groupShareAction(rw, r, r.PathValue("action"), in.ID, body.Text, body.Replace, body.On, body.groupShareBody) {
+			return
+		}
+		if r.PathValue("action") == "history" {
+			// the versions kept of the group, oldest first
+			vs, err := provider.GroupHistory(in.ID)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]any{"versions": vs})
 			return
 		}
 		var err error
@@ -818,6 +831,9 @@ func groupRoutes(mux *http.ServeMux) {
 			// what every group follows when it sets no value of its own
 			// (jiezhengj on Discord: set once, not in each group)
 			err = settings.SetGroupDefaults(in.Sink, in.FirstToken, in.Patience)
+		case "restore":
+			// the group as a version of its history was, saved as a new one
+			err = provider.RestoreGroup(in.ID, body.Version)
 		case "pick":
 			// a Manual group's member every request goes to, and nothing
 			// else of it (#2489: the tray panel switches it)
