@@ -1442,26 +1442,12 @@ names every file and owns none.
   tick it off there.
 - Seen 1× (2026-12-01).
 
-**A run left for after the push is a run nobody reads.** A body that
-says the suite "runs after the push" names where its result will be
-written, and the session writes it there when the run ends.
-- 12-02: #4388 was red for five weeks after 9b538a3f3 said "the whole
-  GUI suite is still running; any red in it gets an issue" and nothing
-  followed (above, under Flaky tests).
-- 12-04: the 52346d8107 to 300aaac156 routing stack (22:09) said "Not
-  tried: the whole GUI suite (2023 files; it runs on mote after the
-  push)". It left two reds that are the same on every run: group-share,
-  28 of 30, fixed by another session in 4c2e47b1e3, and
-  routing-group-planbars at 420px, 20 of 20, filed by a third session
-  at 23:19 (#8998). 300aaac156 narrowed the logo cell, and at a phone's
-  width a user's group puts its switch in that column, so its bars
-  started 14px right of a found group's. 0e3c70b787 (21:57) said "Full
-  suite: run after push on mote; result follows", and no commit or
-  issue had that result by 23:40.
-- Before pushing a layout change, run the GUI files that draw what it
-  moves at every width they test, not the files named for the feature.
-  A deterministic red takes under a minute to find there.
-- Seen 2× (2026-12-02, 2026-12-04).
+**A run left for after the push is a run nobody reads** is part of "A
+record is written once its run has ended" in the code standards since
+12-05: seen 12-02, 12-04 and 12-05, under a rule already moved on 11-18.
+Before pushing a layout change, run the GUI files that draw what it
+moves at every width they test, not the files named for the feature. See
+[Moved to the code standards](#moved-to-the-code-standards).
 
 ## Merging and closing
 
@@ -1731,6 +1717,10 @@ standards since 10-18, widened to a worktree and its logs. See
   later with internal/dirent (#7031) and an internal/gui test (#7032)
   red, both "pass alone": the tag shipped past two reds no one had
   looked at.
+  On 12-05 7a7a01a0c4 recorded its full suite as "queued on mote …
+  not finished at push", the third day (12-02, 12-04) a run left for
+  after the push wrote no result anywhere. A new lesson is first
+  checked against this list: the 12-02 entry restated this rule.
 - **One full suite runs on a machine at a time** (10-16, 10-17, 11-16).
   On 11-16 64c426158 ran the GUI suite on mica beside another session's
   full suite, was pushed with it still running, and named its 90 reds by
