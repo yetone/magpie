@@ -179,6 +179,27 @@ func registryEnv(env []string) []string {
 	return []string{"BUN_CONFIG_REGISTRY=" + r.URL + "/", "NPM_CONFIG_REGISTRY=" + r.URL + "/"}
 }
 
+// npmOwnKey marks a ctx whose bun installs from npm's own registry where
+// the 「国内镜像」 switch would have it use npmmirror (npmOwn).
+type npmOwnKey struct{}
+
+// npmOwn is ctx for a bun that installs from npm's own registry, not the
+// switch's npmmirror: for a version npm has and the mirror hasn't copied
+// yet (install).
+func npmOwn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, npmOwnKey{}, true)
+}
+
+// registryEnvFor is registryEnv for a bun started with ctx: npm's own
+// registry over the switch's npmmirror when ctx is npmOwn's.
+func registryEnvFor(ctx context.Context, env []string) []string {
+	out := registryEnv(env)
+	if out != nil && ctx.Value(npmOwnKey{}) != nil && Registry().From == FromChina {
+		return []string{"BUN_CONFIG_REGISTRY=" + npmDefault + "/", "NPM_CONFIG_REGISTRY=" + npmDefault + "/"}
+	}
+	return out
+}
+
 // NPMEnv is env for an npm, npx or pnpm magpie starts to fetch
 // packages other than plugins (an MCP server's package, an agent's CLI),
 // with npm_config_registry the registry in use where npm wouldn't find it

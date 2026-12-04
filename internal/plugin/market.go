@@ -714,7 +714,7 @@ func npmAskOf(ctx context.Context, name string, askWeekly bool) (NPM, error) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		b, err := fetchNPM(ctx, name, "/"+npmPath(name)+"/latest", 1<<20)
+		b, err := fetchLatest(ctx, name, 1<<20)
 		if err != nil {
 			latestErr = err
 			return
@@ -763,6 +763,90 @@ func npmAskOf(ctx context.Context, name string, askWeekly bool) (NPM, error) {
 		return NPM{}, latestErr
 	}
 	return info, nil
+}
+
+var (
+	// npmMirrorOf is the copy of npm's registry at u the 「国内镜像」 switch
+	// asks, npmmirror, "" when none is (moved by tests)
+	npmMirrorOf = source.ChinaFirst
+	// npmGrace is how much longer npm's own answer is waited for once
+	// the mirror's has come
+	npmGrace = 3 * time.Second
+)
+
+// fetchLatest is the package's latest version's package.json, from the
+// registry in use, as fetchNPM reads it. With the 「国内镜像」 switch on,
+// npmmirror answered alone whenever it answered at all, and it copies a
+// version some time after npm has it, days after at times
+// (magpie-models-price 2.1.4, on npm from 11-30, still 2.1.3 on
+// npmmirror on 12-04): the page and the update check said a plugin was
+// up to date with a newer version out. So npm's own is asked beside it,
+// and the newer of the two is the answer; npm's is waited for no longer
+// than npmGrace after the mirror's has come, where npm can't be reached.
+func fetchLatest(ctx context.Context, name string, limit int64) ([]byte, error) {
+	suffix := "/" + npmPath(name) + "/latest"
+	base, _, official := npmBase(name)
+	m := ""
+	if official {
+		m = npmMirrorOf(base + suffix)
+	}
+	if m == "" {
+		return fetchNPM(ctx, name, suffix, limit)
+	}
+	type read struct {
+		b   []byte
+		v   string
+		err error
+	}
+	get := func(ctx context.Context, u string) read {
+		b, err := fetchJSONFrom(ctx, u, limit, source.DoOfficial)
+		if err != nil {
+			return read{err: err}
+		}
+		var l struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(b, &l); err != nil {
+			return read{err: err}
+		}
+		return read{b, l.Version, nil}
+	}
+	octx, ocancel := context.WithCancel(ctx)
+	defer ocancel()
+	mctx, mcancel := context.WithCancel(ctx)
+	defer mcancel()
+	own, mirror := make(chan read, 1), make(chan read, 1)
+	go func() { own <- get(octx, base+suffix) }()
+	go func() { mirror <- get(mctx, m) }()
+	var or, mr read
+	select {
+	case or = <-own:
+		if or.err == nil {
+			// the mirror is never ahead of npm
+			return or.b, nil
+		}
+		mr = <-mirror
+	case mr = <-mirror:
+		if mr.err != nil {
+			or = <-own
+			break
+		}
+		t := time.NewTimer(npmGrace)
+		select {
+		case or = <-own:
+		case <-t.C:
+			or.err = context.DeadlineExceeded
+		}
+		t.Stop()
+	}
+	switch {
+	case or.err == nil && (mr.err != nil || !update.Newer(mr.v, or.v)):
+		return or.b, nil
+	case mr.err == nil:
+		return mr.b, nil
+	}
+	// npm's own says why: not found is npm not having it
+	return nil, or.err
 }
 
 // npmOf is what a version's package.json says, as NPM has it.

@@ -80,7 +80,12 @@ func init() {
 
 func fakeBun(args []string) error {
 	if f, err := os.OpenFile(os.Getenv("MAGPIE_FAKE_BUN_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
-		fmt.Fprintln(f, strings.Join(args, " "))
+		line := strings.Join(args, " ")
+		if os.Getenv("MAGPIE_FAKE_BUN_MIRROR_LACKS") != "" {
+			// where it was told to install from
+			line += " registry=" + os.Getenv("BUN_CONFIG_REGISTRY")
+		}
+		fmt.Fprintln(f, line)
 		f.Close()
 	}
 	if len(args) < 3 || args[1] != "--ignore-scripts" {
@@ -112,6 +117,16 @@ func fakeBun(args []string) error {
 			if s == spec && lock[n] != "" {
 				return nil // as bun: the lock's commit stays
 			}
+		}
+		// a version npmmirror hasn't copied yet, asked of it, as Bun 1.4.5
+		// says it: nothing written
+		if v := os.Getenv("MAGPIE_FAKE_BUN_MIRROR_LACKS"); v != "" && strings.HasSuffix(spec, "@"+v) &&
+			strings.Contains(os.Getenv("BUN_CONFIG_REGISTRY"), "npmmirror") {
+			fmt.Println("bun add v1.4.5 (1e4d3b63)")
+			fmt.Println("Resolving dependencies")
+			fmt.Printf("error: No version matching %q found for specifier %q (but package exists)\n", v, Name(spec))
+			fmt.Println("error: " + spec + " failed to resolve")
+			return errors.New("exit 1")
 		}
 		// a package npm doesn't have, as Bun 1.4.4 says it: nothing written
 		if n := os.Getenv("MAGPIE_FAKE_BUN_NPM404"); n != "" && !IsPath(spec) && Name(spec) == n {
