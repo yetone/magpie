@@ -36,6 +36,7 @@ var noLibrary = map[string]string{
 	"newmax":            "not looked at (#5897)",
 	"popagent":          "has its own MCP servers and skills folder settings, not looked at (#5897)",
 	"raycast":           "not looked at (#5897)",
+	"tinycast":          "has its own MCP servers in its Settings, not looked at (#5897)",
 	"kirocrew":          "not looked at (#5897)",
 	"t3code":            "not looked at (#5897)",
 	"orca":              "runs Codex and Claude Code, which have their own",

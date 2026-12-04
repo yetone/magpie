@@ -464,6 +464,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		piDesktop(home),
 		liveAgent(home),
 		raycast(home),
+		tinycast(home),
 		kiroCrew(home),
 		t3code(home),
 		orca(home, cfg),
