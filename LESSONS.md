@@ -1524,7 +1524,14 @@ files fail at base" passes any change while main carries that many.
   of the open ones, or fixes the file it touched. Measure a change by
   the reds it adds, test by test. A matching file count at base is not
   that measure.
-- Seen 1× (2026-11-16).
+- 12-04: f67b6f6e7b (local HTTPS trust) changed Settings' Network
+  part and named 18 GUI files red "the same way at origin/main", two
+  of them Settings files (settings-groups #8861, settings-search
+  #7605), and took none of them. It fixed the one red it added
+  (panel-shortcut), and said so. That day 591 "gui tests" issues were
+  open, none assigned: 85 opened since 12-01, 33 closed. The pile grows
+  by about 17 a day.
+- Seen 2× (2026-11-16, 2026-12-04).
 
 **Keep the issue open until the reporter's case works. Reopen when they say
 it doesn't.**
