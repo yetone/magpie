@@ -1100,6 +1100,27 @@ every route and field, not only its own tests.**
   or field; `grep -n` the parity map for the route before pushing.
 - Seen 2× (2026-11-11, 2026-11-12).
 
+**A test that bounds a process-wide counter takes the least of several
+rounds.** runtime.MemStats' TotalAlloc and Mallocs count every
+goroutine, another test's still at work included.
+- #8886 (12-02): kept model counts went red on ubuntu CI at 238800
+  bytes from os.Environ() sized by earlier tests' Setenv.
+- #7032 (12-04): one poll's 4.16 MB against a 3.55 MB bound on macOS
+  CI, red on main. 8c00b130f5 grows the session before each of five
+  polls and bounds the least; broken by hand, the least is 7.66 MB.
+- Seen 2× (2026-12-02, 2026-12-04).
+
+**What saves a file writes where it read it, not where a path names
+it at the end.**
+- #8960 (12-04): library.save() named library.json again at the write.
+  A sync or read that outlived a hub-on test saved that library over
+  the next test's, and TestWSLOwnFolderTargets found the hub on in its
+  own library on ubuntu CI. dc8b5fdcac keeps the file it was read
+  from; its test moves XDG_CONFIG_HOME between the load and the save.
+- When a red shows state the test never set, look for a load, slow
+  work, then a save that names its file again.
+- Seen 1× (2026-12-04).
+
 ## Red tests and releases
 
 **An injection that turns the old test red shows the cause could happen,
