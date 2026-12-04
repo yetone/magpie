@@ -51,6 +51,7 @@ type fakeQianwen struct {
 	last      string // device/token's reply once pending is done
 	lastCode  int
 	mints     map[string]string // access token → console token ("" refuses)
+	mintCode  int               // when set, the mint answers this status and a page
 	usage     map[string]string // console token → reply
 	minted    int
 	reads     int
@@ -106,6 +107,11 @@ func (f *fakeQianwen) serve(w http.ResponseWriter, r *http.Request) {
 		access := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if strings.HasPrefix(access, "sk-sp-") {
 			t.Errorf("the plan's key was sent: %s", access)
+		}
+		if f.mintCode != 0 {
+			w.WriteHeader(f.mintCode)
+			io.WriteString(w, "<html>upstream unavailable</html>")
+			return
 		}
 		tok, ok := f.mints[access]
 		if !ok || tok == "" {
@@ -289,8 +295,6 @@ func TestQianwenPlanQuotas(t *testing.T) {
 		{ID: "qwen-two", Name: "Qwen Two", Chat: base, Key: "sk-sp-key2"},
 		// signed in, but the platform no longer takes the sign-in
 		{ID: "qwen-old", Name: "Qwen Old", Chat: base, Key: "sk-sp-key3"},
-		// signed in, past the time the platform gave it
-		{ID: "qwen-late", Name: "Qwen Late", Chat: base, Key: "sk-sp-key4"},
 		// Alibaba Cloud's plan: not this one
 		{ID: "bailian", Name: "Bailian", Chat: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Key: "sk-sp-key5"},
 	} {
@@ -300,7 +304,6 @@ func TestQianwenPlanQuotas(t *testing.T) {
 	}
 	saveQianwenSession(t, "qwen-token-plan", qianwenSession{Access: "acc1", Email: "a@example.com", Expires: time.Now().Add(time.Hour)})
 	saveQianwenSession(t, "qwen-old", qianwenSession{Access: "gone"})
-	saveQianwenSession(t, "qwen-late", qianwenSession{Access: "acc1", Expires: time.Now().Add(-time.Minute)})
 
 	got := map[string]SubscriptionQuota{}
 	for _, q := range PlanQuotas(context.Background()) {
@@ -308,7 +311,7 @@ func TestQianwenPlanQuotas(t *testing.T) {
 			got[q.Provider] = q
 		}
 	}
-	if len(got) != 4 {
+	if len(got) != 3 {
 		t.Fatalf("%+v", got)
 	}
 	q := got["qwen-token-plan"]
@@ -319,16 +322,13 @@ func TestQianwenPlanQuotas(t *testing.T) {
 	if q := got["qwen-two"]; !q.NeedsAccessKey || !strings.HasPrefix(q.Error, "this plan's usage is told only to a sign-in on the Qwen AI platform") || !strings.Contains(q.Error, "Qwen Two") {
 		t.Errorf("not signed in: %+v", q)
 	}
-	for _, id := range []string{"qwen-old", "qwen-late"} {
-		if q := got[id]; !q.NeedsAccessKey || q.Error != errQianwenSession.Error() {
-			t.Errorf("%s: %+v", id, q)
-		}
+	if q := got["qwen-old"]; !q.NeedsAccessKey || q.Error != errQianwenSession.Error() {
+		t.Errorf("qwen-old: %+v", q)
 	}
 	f.mu.Lock()
 	minted, reads := f.minted, f.reads
 	f.mu.Unlock()
-	// cli1 refused, cli2 made and read; "gone" refused at the mint, the
-	// late one never asked
+	// cli1 refused, cli2 made and read; "gone" refused at the mint
 	if minted != 1 || reads != 2 {
 		t.Errorf("minted %d, reads %d", minted, reads)
 	}
@@ -356,6 +356,58 @@ func TestQianwenPlanQuotas(t *testing.T) {
 	f.mu.Unlock()
 	if _, err := qianwenReadUsage(context.Background(), "qwen-token-plan", time.Now); err == nil || !strings.Contains(err.Error(), "told no window") {
 		t.Errorf("no window: %v", err)
+	}
+}
+
+// TestQianwenPastExpiresIsNotSignedOut: the platform's ExpireTime is 48
+// hours after the approval, and it still takes the access token hours past
+// it (keriesli on #5829: expires 10:20Z, read at 14:17Z, mint 200, usage
+// read). A sign-in past expires is read as any other; only the platform's
+// refusal is signed out, and a failed read is an error, never signed out.
+func TestQianwenPastExpiresIsNotSignedOut(t *testing.T) {
+	qianwenHome(t)
+	f := newFakeQianwen(t)
+	f.mints["acc1"] = "cli2"
+	f.usage["cli2"] = qianwenUsageReply(0.25)
+	const base = "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1"
+	p := Provider{ID: "qwen-token-plan", Name: "Qwen Token Plan", Chat: base, Key: "sk-sp-key"}
+	if err := Save(p); err != nil {
+		t.Fatal(err)
+	}
+	approved := time.Now().Add(-52 * time.Hour)
+	saveQianwenSession(t, p.ID, qianwenSession{Access: "acc1", Expires: approved.Add(48 * time.Hour)})
+
+	// the platform takes it: the windows, not signed out
+	q := qianwenPlanQuota(context.Background(), p)
+	if q.Error != "" || q.NeedsAccessKey || len(q.Windows) != 1 || q.Windows[0].Used != 25 {
+		t.Fatalf("past expires, platform answers: %+v", q)
+	}
+
+	// the platform answers with no token (a 502 page): not known, so an
+	// error and never signed out
+	qianwenForgetToken(p.ID)
+	f.mu.Lock()
+	f.mintCode = http.StatusBadGateway
+	f.mu.Unlock()
+	q = qianwenPlanQuota(context.Background(), p)
+	if q.Error == "" || q.NeedsAccessKey || q.Error == errQianwenSession.Error() {
+		t.Fatalf("past expires, mint failed: %+v", q)
+	}
+
+	// the platform refuses it: signed out
+	for _, refuse := range []func(){
+		func() { f.mintCode = 0; f.mints["acc1"] = "" }, // ConsoleNeedLogin
+		func() { f.mintCode = http.StatusUnauthorized },
+		func() { f.mintCode = http.StatusForbidden },
+	} {
+		qianwenForgetToken(p.ID)
+		f.mu.Lock()
+		refuse()
+		f.mu.Unlock()
+		q = qianwenPlanQuota(context.Background(), p)
+		if !q.NeedsAccessKey || q.Error != errQianwenSession.Error() {
+			t.Fatalf("past expires, refused: %+v", q)
+		}
 	}
 }
 
