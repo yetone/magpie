@@ -765,6 +765,28 @@ with motion reduced it changes at once and what opens only fades. See
 `routing-saved-fold.test.cjs`.
 See `TestRoutingSaved` and `routing-saved.test.cjs`.
 
+A picked group's row also unfolds how its figure was worked out, under
+the row (the owner, 12-05: so the figure isn't taken on trust;
+`plugins/routing/proof.js`, loaded after saved.js, which asks it for
+the open group's box as it draws the rows and for the glide when a
+click opens or closes one). `GET /api/groups/saved/proof?group=&period=`
+(`savedProofOf`, `group_savings_proof.go`) answers from the same cached
+pass as the row (`savedLocked` keeps each group's `savedProof` beside
+the sums), so its total is the row's figure to the cent: the priciest
+member, named with its input, output and cache prices per 1M tokens;
+each member that answered, by provider and model, with its calls,
+tokens, its own list price, what the calls cost and what the same
+tokens would have cost on the priciest member, and the difference;
+the members whose calls had no known price, counted apart; and the 20
+latest calls (time, agent, model, tokens, cost beside the priciest's),
+behind Latest calls. A group with no call in the period is a 404. The
+Usage page's Requests has no group filter, so the calls are listed
+there. The box opens with a height glide (240ms, the strong ease-out),
+closes faster (180ms) and is then removed; with motion reduced it only
+fades. A box is read once a period and group, again only when the row's
+figure changes. See `TestRoutingSavedProof` and
+`routing-saved-proof.test.cjs`.
+
 On the Routing stage, a request a group made cheaper says so as its
 answer lands: a coin turns and rises from its agent with "Saved $…"
 (`coin` in `plugins/routing/client.js`), gone in under two seconds,

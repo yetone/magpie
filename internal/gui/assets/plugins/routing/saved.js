@@ -512,15 +512,24 @@
       const trend = spark(Array.isArray(g.daily) ? ofGroup(g) : []);
       trend.classList.add("sv-gspark");
       row.append(el("span", "sv-gname", g.name || g.id), el("span", "grow"), trend, el("span", "sv-gsaved", money(savedOf(g))), el("span", "sv-gpct", t("{pct}% less", { pct: pctOf(g) })));
-      // the chart over it shows the group's own days; again, every group's
+      // the chart over it shows the group's own days, and how its figure
+      // was worked out unfolds under it (proof.js); again, every group's
       // (a key's press keeps its place on the row drawn again)
       row.onclick = (e) => {
+        const was = focus;
         focus = on ? null : g.id;
         drawHero();
+        window.savedProof?.moved(hero, period, was, focus);
         if (e.detail === 0) hero.querySelector(`.sv-group[data-id="${CSS.escape(g.id)}"]`)?.focus({ preventScroll: true });
       };
       row.style.setProperty("--i", list.childElementCount);
       list.append(row);
+      const proof = window.savedProof && on ? window.savedProof.box(g, period) : null;
+      if (window.savedProof) row.setAttribute("aria-expanded", String(!!proof));
+      if (proof) {
+        row.setAttribute("aria-controls", proof.id);
+        list.append(proof);
+      }
     }
     const graph = chart(days, readout), key = period + "\n" + (fg ? fg.id : "");
     if (key !== drawn) graph.classList.add("sweep");

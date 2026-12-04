@@ -101,8 +101,10 @@ func dearMembers(now time.Time) map[string]dear {
 }
 
 // sumSavings is groupSaving of each group in dearest for its calls since
-// then; each priced call is given to each, if it is not nil, too.
-func sumSavings(since time.Time, dearest map[string]dear, each func(id string, r usage.Record, cost, alone float64)) map[string]groupSaving {
+// then; each call it counts is given to each, if it is not nil, too: a
+// priced one with its price, cost and alone, one of no known price with
+// none (p nil).
+func sumSavings(since time.Time, dearest map[string]dear, each func(id string, r usage.Record, p *catalog.Price, cost, alone float64)) map[string]groupSaving {
 	out := map[string]groupSaving{}
 	if len(dearest) == 0 {
 		return out
@@ -127,10 +129,13 @@ func sumSavings(since time.Time, dearest map[string]dear, each func(id string, r
 			s.Cost += cost
 			s.Alone += alone
 			if each != nil {
-				each(id, r, cost, alone)
+				each(id, r, p, cost, alone)
 			}
 		} else {
 			s.Unpriced++
+			if each != nil {
+				each(id, r, nil, 0, 0)
+			}
 		}
 		out[id] = s
 	})
@@ -173,8 +178,9 @@ type daySaved struct {
 
 var routingSaved struct {
 	sync.Mutex
-	at  map[usage.Period]time.Time
-	out map[usage.Period]routingSaving
+	at    map[usage.Period]time.Time
+	out   map[usage.Period]routingSaving
+	proof map[usage.Period]map[string]*savedProof // by group id
 }
 
 // savedPeriod is the period the request asks for: 7d, 30d or all, and
@@ -192,17 +198,29 @@ func savedPeriod(q string) usage.Period {
 func routingSavings(now time.Time, p usage.Period) routingSaving {
 	routingSaved.Lock()
 	defer routingSaved.Unlock()
+	out, _ := savedLocked(now, p)
+	return out
+}
+
+// savedLocked is routingSavings with routingSaved held, and the evidence
+// of each group's figure from the same reading (savedProof).
+func savedLocked(now time.Time, p usage.Period) (routingSaving, map[string]*savedProof) {
 	if out, ok := routingSaved.out[p]; ok {
 		if at := routingSaved.at[p]; now.Sub(at) >= 0 && now.Sub(at) < savingsKept {
-			return out
+			return out, routingSaved.proof[p]
 		}
 	}
 	since := p.Since(now)
 	dearest := dearMembers(now)
 	days := map[string]*daySaved{}
 	byGroup := map[string]map[string]*[2]float64{} // id → day → [cost, alone]
+	proofs := map[string]*savedProof{}
 	first := ""
-	per := sumSavings(since, dearest, func(id string, r usage.Record, cost, alone float64) {
+	per := sumSavings(since, dearest, func(id string, r usage.Record, pr *catalog.Price, cost, alone float64) {
+		proofs[id] = proofs[id].add(r, pr, cost, alone)
+		if pr == nil {
+			return
+		}
 		day := r.Time.In(now.Location()).Format(time.DateOnly)
 		d := days[day]
 		if d == nil {
@@ -229,6 +247,9 @@ func routingSavings(now time.Time, p usage.Period) routingSaving {
 	})
 	out := routingSaving{Period: string(p), Groups: []groupSaved{}, Days: []daySaved{}}
 	for id, s := range per {
+		if pr := proofs[id]; pr != nil {
+			pr.done(id, p, dearest[id], s)
+		}
 		out.Cost += s.Cost
 		out.Alone += s.Alone
 		out.Calls += s.Calls
@@ -277,9 +298,10 @@ func routingSavings(now time.Time, p usage.Period) routingSaving {
 	if routingSaved.out == nil {
 		routingSaved.at = map[usage.Period]time.Time{}
 		routingSaved.out = map[usage.Period]routingSaving{}
+		routingSaved.proof = map[usage.Period]map[string]*savedProof{}
 	}
-	routingSaved.at[p], routingSaved.out[p] = now, out
-	return out
+	routingSaved.at[p], routingSaved.out[p], routingSaved.proof[p] = now, out, proofs
+	return out, proofs
 }
 
 // pricier is whether a costs more than b: by output, which a turn's
@@ -358,5 +380,14 @@ func groupSavingsRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/groups/saved", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, routingSavings(usage.Clock(), savedPeriod(r.URL.Query().Get("period"))))
+	})
+	mux.HandleFunc("GET /api/groups/saved/proof", func(rw http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		pr, ok := savedProofOf(usage.Clock(), savedPeriod(q.Get("period")), q.Get("group"))
+		if !ok {
+			http.Error(rw, "no such group's savings in the period", http.StatusNotFound)
+			return
+		}
+		writeJSON(rw, pr)
 	})
 }

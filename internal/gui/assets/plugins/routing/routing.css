@@ -1753,6 +1753,28 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-group .sv-gspark { flex: none; width: 72px; height: 16px; margin: 0; }
 .sv-gsaved { flex: none; min-width: 64px; text-align: right; color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); }
 .sv-gpct { flex: none; min-width: 72px; text-align: right; font-size: 11.5px; color: var(--green); }
+/* how a group's figure was worked out, under its row when it is picked
+   (proof.js): quiet tables, figures in tabular digits, green only for
+   what was less; it glides open and shut from proof.js */
+/* its room is its children's margins, inside it (flow-root), so a glide
+   to 0px high leaves nothing */
+.sv-proof { display: flow-root; font-size: 11.5px; color: var(--muted); }
+.sv-proof .sv-plead, .sv-proof .sv-pnote { margin: 4px 0 6px; line-height: 1.45; }
+.sv-proof > :first-child { margin-top: 8px; }
+.sv-proof > :last-child { margin-bottom: 10px; }
+.sv-pscroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.sv-ptbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sv-ptbl th { padding: 3px 6px; font-weight: calc(500 + var(--ui-shift, 0)); font-size: 10.5px; color: var(--faint); text-align: left; border-bottom: .5px solid var(--line-2); }
+.sv-ptbl td { padding: 3px 6px; color: var(--fg-2); }
+.sv-ptbl :is(th, td):first-child { padding-left: 0; }
+.sv-ptbl :is(th, td):last-child { padding-right: 0; }
+.sv-ptbl .num { text-align: right; }
+.sv-ptbl .sv-pname { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.sv-ptbl tr.unpriced td { color: var(--faint); }
+.sv-ptbl td.less { color: var(--green); }
+.sv-ptbl tfoot td { border-top: .5px solid var(--line-2); color: var(--fg); font-weight: calc(550 + var(--ui-shift, 0)); }
+.sv-proof .sv-pmore { margin: 6px 0 10px; font-size: 11.5px; }
+.sv-proof .sv-pcallsbox { margin-top: -4px; }
 /* a new period or group's days sweep in from the left, what was spent
    and what it would have been drawn as the days go by; the rows come in
    once, one after another (saved.js: sweep, enter) */

@@ -262,3 +262,116 @@ func TestRouteAloneOnItsGroupsPriciest(t *testing.T) {
 		t.Fatalf("a route of no group: %s", b)
 	}
 }
+
+// A group's evidence adds up to its row: each member that answered a
+// call, with its calls, tokens and what they cost at its own price and at
+// the priciest member's, which is named with its prices; the calls of no
+// known price are counted apart, in neither sum; and the latest calls are
+// listed, the newest first, at most proofRecent of them.
+func TestRoutingSavedProof(t *testing.T) {
+	savingsFixture(t)
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	get := func(path string, v any) int {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), v); err != nil {
+				t.Fatalf("%s: %s %v", path, w.Body, err)
+			}
+		}
+		return w.Code
+	}
+	type member struct {
+		calls, unpriced int
+		in, out         int
+		cost, alone     float64
+		priced          bool
+	}
+	for _, c := range []struct {
+		period  string
+		members map[string]member
+		recent  int
+	}{
+		{"7d", map[string]member{
+			"cheap/m-cheap": {1, 0, 1_000_000, 100_000, 1.2, 7.5, true},
+			"dear/m-dear":   {1, 0, 100_000, 10_000, 0.75, 0.75, true},
+			"odd/m-odd":     {0, 1, 0, 0, 0, 0, false},
+		}, 3},
+		// and the call of 8 days ago, 9M in on cheap: $9, $45 on dear
+		{"30d", map[string]member{
+			"cheap/m-cheap": {2, 0, 10_000_000, 100_000, 10.2, 52.5, true},
+			"dear/m-dear":   {1, 0, 100_000, 10_000, 0.75, 0.75, true},
+			"odd/m-odd":     {0, 1, 0, 0, 0, 0, false},
+		}, 4},
+	} {
+		var row routingSaving
+		if code := get("/api/groups/saved?period="+c.period, &row); code != 200 || len(row.Groups) != 1 {
+			t.Fatalf("%s: %d %+v", c.period, code, row)
+		}
+		var pr savedProof
+		if code := get("/api/groups/saved/proof?group=mix&period="+c.period, &pr); code != 200 {
+			t.Fatalf("%s: %d", c.period, code)
+		}
+		g := row.Groups[0]
+		if pr.ID != "mix" || pr.Name != "Mix" || pr.Period != c.period || pr.Cost != g.Cost || pr.Alone != g.Alone || pr.Calls != g.Calls || pr.Unpriced != g.Unpriced {
+			t.Fatalf("%s: the proof %+v, the row %+v", c.period, pr, g)
+		}
+		if pr.Member != "dear/m-dear" || pr.MemberName != "m-dear" || pr.MemberProvider != "dear" || pr.Price != (proofPrice{5, 25, 0.5, 6.25}) {
+			t.Fatalf("%s: the priciest %q %q %q %+v", c.period, pr.Member, pr.MemberName, pr.MemberProvider, pr.Price)
+		}
+		cost, alone, calls, unpriced := 0.0, 0.0, 0, 0
+		for _, m := range pr.Members {
+			want, ok := c.members[m.Member]
+			if !ok || m.Calls != want.calls || m.Unpriced != want.unpriced || m.Input != want.in || m.Output != want.out ||
+				!near(m.Cost, want.cost) || !near(m.Alone, want.alone) || (m.Price != nil) != want.priced {
+				t.Fatalf("%s: %+v, want %+v", c.period, m, want)
+			}
+			cost += m.Cost
+			alone += m.Alone
+			calls += m.Calls
+			unpriced += m.Unpriced
+		}
+		if len(pr.Members) != len(c.members) || pr.Members[0].Member != "cheap/m-cheap" {
+			t.Fatalf("%s: members %+v", c.period, pr.Members)
+		}
+		// the evidence adds up to the row's figure
+		if !near(cost, g.Cost) || !near(alone, g.Alone) || calls != g.Calls || unpriced != g.Unpriced {
+			t.Fatalf("%s: members sum to %v / %v, %d calls, %d unpriced; the row %+v", c.period, cost, alone, calls, unpriced, g)
+		}
+		if *pr.Members[0].Price != (proofPrice{1, 2, 0.1, 1.25}) {
+			t.Fatalf("%s: cheap's price %+v", c.period, *pr.Members[0].Price)
+		}
+		if len(pr.Recent) != c.recent {
+			t.Fatalf("%s: recent %+v", c.period, pr.Recent)
+		}
+		for i := 1; i < len(pr.Recent); i++ {
+			if pr.Recent[i].Time.After(pr.Recent[i-1].Time) {
+				t.Fatalf("%s: recent out of order %+v", c.period, pr.Recent)
+			}
+		}
+	}
+	// a group with nothing to weigh, or none at all
+	var none savedProof
+	for _, q := range []string{"group=solo&period=7d", "group=nope&period=7d", "period=7d"} {
+		if code := get("/api/groups/saved/proof?"+q, &none); code != 404 {
+			t.Fatalf("%s: %d", q, code)
+		}
+	}
+	// many calls: the latest proofRecent, the newest first
+	now := time.Now()
+	for i := range 3 * proofRecent {
+		usage.Append(usage.Record{Requested: "group/mix", Provider: "cheap", Model: "m-cheap", Input: 1000 + i, Time: now.Add(-time.Duration(3*proofRecent-i) * time.Second), Status: 200})
+	}
+	routingSaved.Lock()
+	routingSaved.out = nil
+	routingSaved.Unlock()
+	var pr savedProof
+	if code := get("/api/groups/saved/proof?group=mix&period=7d", &pr); code != 200 || len(pr.Recent) != proofRecent {
+		t.Fatalf("%d %d", code, len(pr.Recent))
+	}
+	if pr.Recent[0].Input != 1000+3*proofRecent-1 || pr.Recent[proofRecent-1].Input != 1000+2*proofRecent || pr.Calls != 2+3*proofRecent {
+		t.Fatalf("recent: first %+v last %+v, %d calls", pr.Recent[0], pr.Recent[proofRecent-1], pr.Calls)
+	}
+}

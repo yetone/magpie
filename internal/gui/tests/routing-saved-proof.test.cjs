@@ -1,0 +1,302 @@
+// Run with Node's test runner and Playwright on the module path; see README.md.
+// A group's row on the Routing groups page's savings card unfolds how its
+// figure was worked out (the owner, 12-05: 每一个组节省钱的证据也要列出来，
+// 点击的时候展示出来): each member's calls, tokens and list price, what
+// they cost and what the same tokens would have cost on the group's
+// priciest member, named with its prices; a total that is the row's
+// figure; the calls of no known price; and the latest calls. Clicking the
+// row again folds it; another row's click moves it there. The chart's
+// focus on the group is kept. Every language, Chromium and WebKit, wide
+// and a phone's width, motion on and reduced.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+
+const assets = path.resolve(__dirname, "../assets");
+const info = (ids) => ids.map((id) => ({ id, ready: true, provider: id.split("/")[0], name: id.split("/")[1] }));
+const models = [
+  { id: "cheap/m-cheap", name: "m-cheap", providerName: "Cheap", icon: "generic" },
+  { id: "dear/m-dear", name: "m-dear", providerName: "Dear", icon: "generic" },
+  { id: "odd/m-odd", name: "m-odd", providerName: "Odd", icon: "generic" },
+];
+const members = ["cheap/m-cheap", "dear/m-dear", "odd/m-odd"];
+const groups = [
+  { id: "mix", name: "Mix", members, ready: true, memberInfo: info(members) },
+  { id: "even", name: "Even", members: members.slice(0, 2), ready: true, memberInfo: info(members.slice(0, 2)) },
+];
+const dayOf = (back) => {
+  const d = new Date();
+  d.setDate(d.getDate() - back);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+// TestRoutingSavedProof's week: 1M in and 100K out on cheap ($1.20, $7.50
+// on dear), 100K in and 10K out on dear ($0.75 both ways), one call on
+// odd of no known price; Even: one call, $1 of $3
+const days = Array.from({ length: 7 }, (_, i) => dayOf(6 - i));
+const daily = (cost, alone) => days.map((_, i) => (i === 6 ? [cost, alone] : [0, 0]));
+const saved = {
+  period: "30d", cost: 2.95, alone: 11.25, calls: 3, unpriced: 1,
+  days: days.map((day, i) => (i === 6 ? { day, cost: 2.95, alone: 11.25 } : { day, cost: 0, alone: 0 })),
+  groups: [
+    { id: "mix", name: "Mix", cost: 1.95, alone: 8.25, member: "dear/m-dear", calls: 2, unpriced: 1, daily: daily(1.95, 8.25) },
+    { id: "even", name: "Even", cost: 1, alone: 3, member: "dear/m-dear", calls: 1, daily: daily(1, 3) },
+  ],
+};
+const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+const cheapP = { input: 1, output: 2, cache_read: 0.1, cache_write: 1.25 };
+const dearP = { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 };
+const proofs = {
+  mix: {
+    id: "mix", name: "Mix", period: "30d", cost: 1.95, alone: 8.25, member: "dear/m-dear", calls: 2, unpriced: 1,
+    memberName: "m-dear", memberProvider: "Dear", price: dearP,
+    members: [
+      { member: "cheap/m-cheap", name: "m-cheap", provider: "Cheap", calls: 1, in: 1000000, out: 100000, cache_read: 0, cache_write: 0, cost: 1.2, alone: 7.5, price: cheapP },
+      { member: "dear/m-dear", name: "m-dear", provider: "Dear", calls: 1, in: 100000, out: 10000, cache_read: 0, cache_write: 0, cost: 0.75, alone: 0.75, price: dearP },
+      { member: "odd/m-odd", name: "m-odd", provider: "Odd", calls: 0, unpriced: 1, in: 0, out: 0, cache_read: 0, cache_write: 0, cost: 0, alone: 0, price: null },
+    ],
+    recent: [
+      { t: at(1), agent: "claude", agentName: "Claude Code", member: "odd/m-odd", name: "m-odd", in: 1000000, out: 0, cache_read: 0, cache_write: 0, priced: false, cost: 0, alone: 0 },
+      { t: at(2), agent: "claude", agentName: "Claude Code", member: "dear/m-dear", name: "m-dear", in: 100000, out: 10000, cache_read: 0, cache_write: 0, priced: true, cost: 0.75, alone: 0.75 },
+      { t: at(3), agent: "codex", agentName: "Codex", member: "cheap/m-cheap", name: "m-cheap", in: 1000000, out: 100000, cache_read: 0, cache_write: 0, priced: true, cost: 1.2, alone: 7.5 },
+    ],
+  },
+  even: {
+    id: "even", name: "Even", period: "30d", cost: 1, alone: 3, member: "dear/m-dear", calls: 1,
+    memberName: "m-dear", memberProvider: "Dear", price: dearP,
+    members: [{ member: "cheap/m-cheap", name: "m-cheap", provider: "Cheap", calls: 1, in: 1000000, out: 0, cache_read: 0, cache_write: 0, cost: 1, alone: 3, price: cheapP }],
+    recent: [{ t: at(1), agent: "claude", agentName: "Claude Code", member: "cheap/m-cheap", name: "m-cheap", in: 1000000, out: 0, cache_read: 0, cache_write: 0, priced: true, cost: 1, alone: 3 }],
+  },
+};
+
+const words = {
+  en: { model: "Model", at: "At m-dear", diff: "Difference", total: "Total", latest: "Latest calls", none: "1 call had no known price and is not counted.", lead: "against the same tokens at m-dear (Dear)'s: $5 input, $25 output, $0.5 cache read, $6.25 cache write per 1M tokens." },
+  zh: { model: "模型", at: "全用 m-dear", diff: "省下", total: "合计", latest: "最近的调用", none: "1 次调用没有已知价格，未计入.", lead: "按 m-dear (Dear) 的标价计算：每 1M token 输入 $5、输出 $25、缓存读取 $0.5、缓存写入 $6.25。" },
+  "zh-TW": { model: "模型", at: "全用 m-dear", diff: "省下", total: "合計", latest: "最近的呼叫", none: "1 次呼叫沒有已知價格，未計入.", lead: "按 m-dear (Dear) 的標價計算：每 1M token 輸入 $5、輸出 $25、快取讀取 $0.5、快取寫入 $6.25。" },
+  ja: { model: "モデル", at: "m-dear の場合", diff: "差額", total: "合計", latest: "最近の呼び出し", none: "1 件の呼び出しは価格が不明のため計上されていません.", lead: "m-dear (Dear) の定価で計算したものと比べています：1M トークンあたり入力 $5、出力 $25、キャッシュ読み取り $0.5、キャッシュ書き込み $6.25。" },
+  de: { model: "Modell", at: "Mit m-dear", diff: "Differenz", total: "Gesamt", latest: "Letzte Aufrufe", none: "1 Aufruf hatte keinen bekannten Preis und wird nicht gezählt.", lead: "zum Preis von m-dear (Dear): $5 Eingabe, $25 Ausgabe, $0.5 Cache-Lesen, $6.25 Cache-Schreiben pro 1M Tokens." },
+};
+
+function serve(lang, web, asked) {
+  const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
+  return async (r) => {
+    const url = new URL(r.request().url());
+    const json = (data) => r.fulfill({ json: data });
+    if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${web}};` });
+    if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+    if (url.pathname === "/api/state") return json(state);
+    if (url.pathname === "/api/plugins") return json({ plugins: [] });
+    if (url.pathname === "/api/gateway/trace") {
+      if (url.searchParams.get("wait")) return new Promise(() => {}); // nothing more comes
+      return json({ mine: true, now: new Date().toISOString(), seq: 0, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });
+    }
+    if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
+    if (url.pathname === "/api/groups") return json({ models, pools: [], deciders: [], found: true, groups, templates: [] });
+    if (url.pathname === "/api/groups/saved") return json(saved);
+    if (url.pathname === "/api/groups/saved/proof") {
+      const g = url.searchParams.get("group");
+      asked.push(g + " " + url.searchParams.get("period"));
+      return proofs[g] ? json(proofs[g]) : r.fulfill({ status: 404, body: "no such group" });
+    }
+    if (url.pathname === "/api/window/fit") return r.fulfill({ status: 204 });
+    if (url.pathname === "/api/usage/quotas") return json([]);
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
+    if (url.pathname.startsWith("/api/")) return json({});
+    const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+    const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
+    await r.fulfill({ body: await fs.readFile(file), contentType });
+  };
+}
+
+// the page's boot under the whole suite's load (#3478)
+const boot = 15000;
+
+async function open(t, engine, { lang = "en", width = 1280, motion = "reduce", name = "" } = {}) {
+  const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+  const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: motion })).newPage();
+  t.after(async () => {
+    if (process.env.ARTIFACT_DIR) {
+      await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+      await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-routing-saved-proof${name}.png`), fullPage: true });
+    }
+    await browser.close();
+  });
+  page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(60000);
+  const errors = [], asked = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", serve(lang, width < 600, asked));
+  await page.goto("http://magpie.test/?view=groups");
+  return { page, errors, asked };
+}
+
+const settled = (page) => page.waitForFunction(() => !document.querySelector("#view-groups .sv-hero").getAnimations({ subtree: true }).some((a) => a.playState === "running"), null, { timeout: 3000 });
+const cells = (rows) => rows.evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent)));
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  for (const [lang, w] of Object.entries(words)) {
+    for (const width of [1280, 390]) {
+      test(`${engine} ${lang} ${width}px: a group's row unfolds how its figure was worked out, adding up to it, and folds it again`, async (t) => {
+        const { page, errors, asked } = await open(t, engine, { lang, width, name: `-${width}` });
+        const hero = page.locator("#view-groups .sv-hero");
+        await hero.locator(".sv-group").first().waitFor({ timeout: boot });
+        await settled(page);
+        const row = hero.locator('.sv-group[data-id="mix"]');
+        assert.equal(await hero.locator(".sv-proof").count(), 0, "nothing unfolded at first");
+        assert.equal(await row.getAttribute("aria-expanded"), "false");
+        const figure = await row.locator(".sv-gsaved").textContent();
+        assert.equal(figure, "$6.30");
+        const y0 = (await row.boundingBox()).y;
+
+        await row.click();
+        const proof = hero.locator(".sv-proof");
+        await proof.locator(".sv-pmembers").waitFor();
+        await settled(page);
+        // the row stays where it was (a click never scrolls), picked, the chart its own
+        assert(Math.abs((await row.boundingBox()).y - y0) < 1, "the row didn't move");
+        assert.equal(await row.getAttribute("aria-pressed"), "true");
+        assert.equal(await row.getAttribute("aria-expanded"), "true");
+        assert.equal(await row.getAttribute("aria-controls"), await proof.getAttribute("id"));
+        assert.equal(await hero.locator(".sv-read").textContent().then((s) => s.startsWith("Mix")), true, "the chart shows Mix's days");
+        // right under its row
+        assert.equal(await row.evaluate((r) => r.nextElementSibling?.classList.contains("sv-proof")), true);
+        assert.deepEqual(asked, ["mix 30d"]);
+
+        // the priciest member, named with its prices
+        assert((await proof.locator(".sv-plead").textContent()).includes(w.lead), await proof.locator(".sv-plead").textContent());
+        const heads = await proof.locator(".sv-pmembers thead th").allTextContents();
+        assert.equal(heads[0], w.model);
+        assert.equal(heads[7], w.at);
+        assert.equal(heads[8], w.diff);
+        const tokens = await page.evaluate(() => [fmtN(1000000), fmtN(100000), fmtN(100000), fmtN(10000)]);
+        const rows = await cells(proof.locator(".sv-pmembers tbody tr"));
+        assert.deepEqual(rows, [
+          ["m-cheap", "$1 / $2", "1", tokens[0], tokens[1], "0", "$1.20", "$7.50", "$6.30"],
+          ["m-dear", "$5 / $25", "1", tokens[2], tokens[3], "0", "$0.75", "$0.75", "$0.00"],
+          ["m-odd", "—", "1", "—", "—", "—", "—", "—", "—"],
+        ]);
+        // green only for what was less
+        assert.deepEqual(await proof.locator(".sv-pmembers td.less").allTextContents(), ["$6.30", "$6.30"]);
+        // the total is the row's figure
+        const total = (await cells(proof.locator(".sv-pmembers tfoot tr")))[0];
+        assert.deepEqual(total, [w.total, "", "2", "", "", "", "$1.95", "$8.25", figure]);
+        assert.equal(await proof.locator(".sv-pnote").textContent(), w.none);
+        // tabular digits, and nothing wider than the page
+        assert.equal(await proof.locator(".sv-ptbl").first().evaluate((e) => getComputedStyle(e).fontVariantNumeric), "tabular-nums");
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert(over <= 0, `no sideways scroll of the page (${over}px)`);
+        const box = await proof.boundingBox(), card = await hero.boundingBox();
+        assert(box.x >= card.x - 1 && box.x + box.width <= card.x + card.width + 1, "inside the card");
+
+        // the latest calls, one by one
+        const more = proof.locator(".sv-pmore");
+        assert.equal(await more.textContent(), w.latest);
+        assert.equal(await more.getAttribute("aria-expanded"), "false");
+        assert.equal(await proof.locator(".sv-pcalls").isVisible(), false);
+        await more.click();
+        assert.equal(await more.getAttribute("aria-expanded"), "true");
+        const calls = await cells(proof.locator(".sv-pcalls tbody tr"));
+        assert.deepEqual(calls.map((c) => c.slice(1)), [
+          ["Claude Code", "m-odd", tokens[0], "0", "0", "—", "—"],
+          ["Claude Code", "m-dear", tokens[2], tokens[3], "0", "$0.75", "$0.75"],
+          ["Codex", "m-cheap", tokens[0], tokens[1], "0", "$1.20", "$7.50"],
+        ]);
+        await more.click();
+        assert.equal(await proof.locator(".sv-pcalls").isVisible(), false);
+
+        // again: folded away, the chart every group's
+        await row.click();
+        await settled(page);
+        assert.equal(await hero.locator(".sv-proof").count(), 0, "folded away");
+        assert.equal(await row.getAttribute("aria-expanded"), "false");
+        assert.equal(await row.getAttribute("aria-pressed"), "false");
+        // and opened again from what was read: not asked again
+        await row.click();
+        await proof.locator(".sv-pmembers").waitFor();
+        assert.deepEqual(asked, ["mix 30d"]);
+        // another row: it moves there
+        // once Mix's has opened, Even's row brought into the middle (on a
+        // phone the box pushes it under the bar on top)
+        await settled(page);
+        const even = hero.locator('.sv-group[data-id="even"]');
+        await even.evaluate((e) => e.scrollIntoView({ block: "center" }));
+        await even.click();
+        await hero.locator('.sv-group[data-id="even"] + .sv-proof .sv-pmembers').waitFor();
+        await settled(page);
+        assert.equal(await hero.locator(".sv-proof").count(), 1, "one at a time");
+        assert.deepEqual((await cells(hero.locator(".sv-proof .sv-pmembers tfoot tr")))[0].slice(-3), ["$1.00", "$3.00", "$2.00"]);
+        assert.deepEqual(asked, ["mix 30d", "even 30d"]);
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
+
+  test(`${engine}: with motion on, the evidence glides open from nothing and shut, a little faster, and is gone after`, async (t) => {
+    const { page, errors } = await open(t, engine, { motion: "no-preference", name: "-motion" });
+    const hero = page.locator("#view-groups .sv-hero");
+    await hero.locator(".sv-group").first().waitFor({ timeout: boot });
+    await settled(page);
+    // the glides it starts are held as they start, in the page's own tick
+    await page.evaluate(() => {
+      window.glides = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, opts) {
+        const a = animate.call(this, frames, opts);
+        if (this.classList.contains("sv-proof")) window.glides.push({ frames: frames.map((f) => ({ height: f.height, opacity: f.opacity })), ms: opts.duration, easing: opts.easing, opened: this.isConnected });
+        return a;
+      };
+    });
+    const row = hero.locator('.sv-group[data-id="mix"]');
+    await row.click();
+    await hero.locator(".sv-proof .sv-pmembers").waitFor();
+    await settled(page);
+    const tall = (await hero.locator(".sv-proof").boundingBox()).height;
+    let g = await page.evaluate(() => window.glides);
+    assert.equal(g.length, 1, JSON.stringify(g));
+    assert.equal(g[0].frames[0].height, "0px", "from nothing");
+    assert(Math.abs(parseFloat(g[0].frames[1].height) - tall) < 1, `to its height: ${JSON.stringify(g[0])} ${tall}`);
+    assert(g[0].ms <= 260 && g[0].easing.replace(/ /g, "") === "cubic-bezier(.23,1,.32,1)", JSON.stringify(g[0]));
+    await page.evaluate(() => (window.glides = []));
+    await row.click();
+    // while it closes it is still there, under its row, and can't be reached
+    const going = await page.evaluate(() => {
+      const p = document.querySelector("#view-groups .sv-proof");
+      return p && { under: p.previousElementSibling?.dataset.id, inert: p.inert, hidden: p.getAttribute("aria-hidden") };
+    });
+    assert.deepEqual(going, { under: "mix", inert: true, hidden: "true" });
+    g = await page.evaluate(() => window.glides);
+    assert.equal(g.length, 1, JSON.stringify(g));
+    assert(Math.abs(parseFloat(g[0].frames[0].height) - tall) < 1 && g[0].frames[1].height === "0px", JSON.stringify(g[0]));
+    assert(g[0].ms < 240, "closing is faster than opening");
+    await settled(page);
+    assert.equal(await hero.locator(".sv-proof").count(), 0, "gone once shut");
+    assert.deepEqual(errors, []);
+  });
+
+  test(`${engine}: with motion reduced, the evidence only fades`, async (t) => {
+    const { page, errors } = await open(t, engine, { name: "-calm" });
+    const hero = page.locator("#view-groups .sv-hero");
+    await hero.locator(".sv-group").first().waitFor({ timeout: boot });
+    await settled(page);
+    await page.evaluate(() => {
+      window.glides = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, opts) {
+        if (this.classList.contains("sv-proof")) window.glides.push(frames.flatMap((f) => Object.keys(f)));
+        return animate.call(this, frames, opts);
+      };
+    });
+    const row = hero.locator('.sv-group[data-id="mix"]');
+    await row.click();
+    await hero.locator(".sv-proof .sv-pmembers").waitFor();
+    await settled(page);
+    await row.click();
+    await settled(page);
+    assert.equal(await hero.locator(".sv-proof").count(), 0);
+    const g = await page.evaluate(() => window.glides);
+    assert.equal(g.length, 2, JSON.stringify(g));
+    assert(g.every((keys) => keys.every((k) => k === "opacity")), `only fades: ${JSON.stringify(g)}`);
+    assert.deepEqual(errors, []);
+  });
+}
