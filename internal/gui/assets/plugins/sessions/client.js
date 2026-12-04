@@ -57,7 +57,11 @@ magpie.plugin("sessions", (ctx) => {
     });
     return out;
   };
-  const holds = (text, terms) => { const low = needleOf(text || ""); return terms.length > 0 && terms.every((w) => low.includes(w)); };
+  // and in text with its URL escapes undone, as the server's matchText:
+  // a run that makes no character is left as it is
+  const unescaped = (text) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
+  const holdsAll = (text, terms) => { const low = needleOf(text); return terms.every((w) => low.includes(w)); };
+  const holds = (text, terms) => terms.length > 0 && (holdsAll(text || "", terms) || (/%[0-9a-f]{2}/i.test(text || "") && holdsAll(unescaped(text), terms)));
   let trashOn = false;
   // Picking sessions to delete is a mode of its own, as in Finder and Mail:
   // off, no row carries a checkbox and there is no bar over the list

@@ -1112,7 +1112,9 @@ in them, for the Sessions page's filter. The query is lowered and its spaces
 made one (`sessions.NeedleOf`); under 2 runes it searches nothing. Native
 sessions of an agent whose files are read (`HasTranscript`) are read from their
 own file (`SearchSession`), first through a byte prefilter (`mayHold`: the
-query's longest word, ASCII case folded without a copy, in 1 MiB chunks;
+query's longest word, in pieces between what a URL may escape (`rawWords`:
+`api.example.com/v1` is `api.example.com` and `v1`), ASCII case folded
+without a copy, in 1 MiB chunks;
 skipped for zstd files, for queries JSON may escape, and for a session whose
 path isn't the file its conversation is in, `linesFile`: an OpenCode session's
 info file or database, a Cursor chat's SQLite store, whose newest pages sit in
@@ -1122,7 +1124,12 @@ answer. A query of several words matches a part holding every one of them,
 anywhere in it; words in double quotes must be side by side as typed
 (`needleTerms`, `matchIn`; `client.js`'s `termsOf` marks the same words).
 Before, the query was one phrase, so "alpha beta" missed "alpha 和 beta"
-(cryingLiu on X). The match shown runs from the first word to the last
+(cryingLiu on X). A part with URL escapes is also matched with them undone
+(`matchText`, `urlUnescaped`; `client.js`'s `holds`), so `api.example.com`
+finds `%2Fapi.example.com` (lucgry on Discord); a run of escapes that makes
+no character is left as it is. A word typed with letters that aren't
+ASCII is not found where a URL holds it escaped: the prefilter looks for
+it as typed. The match shown runs from the first word to the last
 when they are within 80 runes, else is the first word. Of a Claude or Codex file
 only the lines holding every word of the query are decoded (`readTranscriptOf`,
 a part being one line's); Pi's tree is read whole. Without that, one 1.3 GB
@@ -1152,12 +1159,15 @@ for the line filter), `TestContainsFold`, `TestMayHoldSkipsAFileWithoutTheWords`
 The same search over every agent at once (cryingLiu on X) can't read the
 files each query: this computer's Claude Code history alone is 29 GB in
 7,390 files. `sessions.SearchSaid` asks an index of the words said in them,
-`said-v2.db` beside `sessions.json`: an SQLite FTS5 table with no text kept,
+`said-v3.db` beside `sessions.json`: an SQLite FTS5 table with no text kept,
 only which words are in which session (`content=''`, `detail='none'`; the
-user's and the model's text, and each tool's call and answer, `indexed`).
-`said-v1.db` held the text alone, so a domain or a word only a command or
-its output had was found by nothing (cryingLiu on X); it is deleted when
-`said-v2.db` is opened (`saidOld`) and the new one is made again. It is made the first
+user's and the model's text, and each tool's call and answer, `indexed`,
+each also with its URL escapes undone). `said-v1.db` held the text alone,
+so a domain or a word only a command or its output had was found by
+nothing (cryingLiu on X); `said-v2.db` held the words as written, so
+`%2Fapi.example.com` was `2fapi` and `api` didn't find it (lucgry on
+Discord). Both are deleted when `said-v3.db` is opened (`saidOld`) and the
+new one is made again. It is made the first
 time a search asks, in the background, the newest sessions first, from the
 sessions `sessions.json` already lists (`saidSessions`), and brought up to
 date by the next search more than 10 s on (`saidStale`): a Claude Code or
@@ -1222,6 +1232,7 @@ Implementation: [`internal/sessions/said_index.go`](../../internal/sessions/said
 the `said` route in [`sessions_manage.go`](../../internal/gui/sessions_manage.go).
 Verification: `TestSearchSaid*` (`TestSearchSaidReadsAGrownFileFromWhereItEnded`,
 `TestSearchSaidLeavesOutAgentsNotRead`), `TestSaidWords`, `TestSaidTerms`,
+`TestSearchFindsWordsInsideURLEscapes`, `TestSaidIndexTakesTheOldOneAway`,
 `TestTranscriptAtStartsBeforeTheHit`, `TestSessionsMCP*`
 (`TestSessionsMCPFindsWhatCodexSaidAndRan`, a Codex rollout with Windows'
 line ends), `TestReadFind*`, `TestAgentOf`, `TestSaidTextAtTheMost`,

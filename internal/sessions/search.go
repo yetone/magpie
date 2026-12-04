@@ -121,15 +121,84 @@ func matchIn(text []rune, terms []string) (at, n int, ok bool) {
 	return at, end - at, true
 }
 
+// matchText is matchIn over text, else over text with its URL escapes
+// undone (urlUnescaped), its spaces again made one: lucgry on Discord
+// found nothing by api.example.com in %2Fapi.example.com. matched is the
+// text the match is in.
+func matchText(text []rune, terms []string) (matched []rune, at, n int, ok bool) {
+	if at, n, ok = matchIn(text, terms); ok {
+		return text, at, n, true
+	}
+	plain, escaped := urlUnescaped(string(text))
+	if !escaped {
+		return text, 0, 0, false
+	}
+	matched = []rune(strings.Join(strings.Fields(plain), " "))
+	if at, n, ok = matchIn(matched, terms); ok {
+		return matched, at, n, true
+	}
+	return text, 0, 0, false
+}
+
+// urlUnescaped is text with each run of URL escapes (%2F, %E4%BD%A0)
+// undone, and whether there was one; a run that doesn't make UTF-8 is
+// left as it is.
+func urlUnescaped(text string) (string, bool) {
+	if !strings.Contains(text, "%") {
+		return text, false
+	}
+	hex := func(c byte) (byte, bool) {
+		switch {
+		case '0' <= c && c <= '9':
+			return c - '0', true
+		case 'a' <= c && c <= 'f':
+			return c - 'a' + 10, true
+		case 'A' <= c && c <= 'F':
+			return c - 'A' + 10, true
+		}
+		return 0, false
+	}
+	var b strings.Builder
+	changed := false
+	for i := 0; i < len(text); {
+		// a run is undone together, as one character's bytes are
+		j, run := i, []byte(nil)
+		for j+2 < len(text) && text[j] == '%' {
+			h, ok1 := hex(text[j+1])
+			l, ok2 := hex(text[j+2])
+			if !ok1 || !ok2 {
+				break
+			}
+			run = append(run, h<<4|l)
+			j += 3
+		}
+		switch {
+		case len(run) > 0 && utf8.Valid(run):
+			b.Write(run)
+			changed = true
+			i = j
+		case len(run) > 0:
+			b.WriteString(text[i:j])
+			i = j
+		default:
+			b.WriteByte(text[i])
+			i++
+		}
+	}
+	if !changed {
+		return text, false
+	}
+	return b.String(), true
+}
+
 // hitIn finds needle (from NeedleOf) in a part's text, every term of it
 // (needleTerms) somewhere in the part, its spaces taken as one, and cuts
-// the snippet round the match (matchIn).
+// the snippet round the match (matchText).
 func hitIn(p Part, needle string) (Hit, bool) {
 	if needle == "" || p.Text == "" {
 		return Hit{}, false
 	}
-	text := []rune(strings.Join(strings.Fields(p.Text), " "))
-	at, n, ok := matchIn(text, needleTerms(needle))
+	text, at, n, ok := matchText([]rune(strings.Join(strings.Fields(p.Text), " ")), needleTerms(needle))
 	if !ok {
 		return Hit{}, false
 	}
@@ -184,7 +253,10 @@ func (m *matcher) add(p Part) bool {
 // byte, every one of them on the line a part is read from: its terms'
 // words (a space in a phrase may be a line break or a run of them in the
 // file, but each word is there as typed), of those with nothing JSON
-// escapes. A word that may be escaped is left out, not looked for.
+// escapes. A word that may be escaped is left out, not looked for. A
+// word is looked for in its pieces between what a URL escapes (/, :, ?,
+// =, …), so api.example.com/v1 is looked for as api.example.com and v1
+// in a file that holds %2Fapi.example.com%2Fv1 (matchText).
 func rawWords(needle string) []string {
 	var out []string
 	for _, t := range needleTerms(needle) {
@@ -200,12 +272,21 @@ func rawWords(needle string) []string {
 					continue words
 				}
 			}
-			if !slices.Contains(out, w) {
-				out = append(out, w)
+			for _, piece := range strings.FieldsFunc(w, urlEscaped) {
+				if !slices.Contains(out, piece) {
+					out = append(out, piece)
+				}
 			}
 		}
 	}
 	return out
+}
+
+// urlEscaped says whether a URL may write r escaped: any ASCII but a
+// letter, a digit and - _ . ~ (encodeURIComponent writes ! * ' ( ) as
+// they are, other writers don't).
+func urlEscaped(r rune) bool {
+	return r < utf8.RuneSelf && !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("-_.~", r))
 }
 
 // rawNeedle is the longest of rawWords, which a file must hold to hold

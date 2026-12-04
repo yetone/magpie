@@ -11,7 +11,7 @@ package sessions
 // Claude Code history is 29 GB in 7,390 files, Codex's 8 GB. So the words
 // in them (the user's and the model's text, and the tools called and what
 // they answered, as read_session shows them; not the model's thinking)
-// are kept in an index, said-v2.db beside sessions.json: an SQLite FTS5
+// are kept in an index, said-v3.db beside sessions.json: an SQLite FTS5
 // table that keeps no text, only which words are in which session
 // (content='', detail='none'). It is made the first time a search asks,
 // in the background, the newest sessions first, and kept up to date from
@@ -24,7 +24,8 @@ package sessions
 //
 // Words are a letter-or-digit run, matched by their start ("auth" finds
 // "authentication", not "oauth"); Chinese, Japanese and Korean have no
-// spaces, so each two characters side by side are a word there. An agent
+// spaces, so each two characters side by side are a word there. Text
+// with URL escapes is kept with them undone too. An agent
 // magpie may not read (Reads) is left out of the index the next time it
 // is brought up to date, and out of every answer at once.
 
@@ -124,11 +125,13 @@ var saidIdx = &saidIndex{where: SaidPath, list: saidSessions}
 // said-v1.db held the words of the text alone, so a word only a tool's
 // call or answer had wasn't found (cryingLiu on X: tool output can be
 // read but not searched); v2 holds them too, made anew, and v1's files
-// are taken away when it is opened.
-func SaidPath() string { return filepath.Join(filepath.Dir(CachePath()), "said-v2.db") }
+// are taken away when it is opened. v3 holds the words of text with URL
+// escapes undone too (lucgry on Discord: api.example.com didn't find
+// %2Fapi.example.com), which v2 never read, so it is made anew again.
+func SaidPath() string { return filepath.Join(filepath.Dir(CachePath()), "said-v3.db") }
 
 // saidOld are the files of the indexes before SaidPath's.
-var saidOld = []string{"said-v1.db"}
+var saidOld = []string{"said-v1.db", "said-v2.db"}
 
 // SearchSaid finds needle (NeedleOf) in what was said in every agent's
 // sessions, or in agent's alone when it is given: at most limit hits.
@@ -396,9 +399,13 @@ func saidRead(db *sql.DB, key string, ss saidSession, from int64, whole bool) er
 	}
 	add := func(_ bool, p Part) bool {
 		if indexed(p) {
-			saidWords(p.Text, func(w string) {
-				words[w] = struct{}{}
-			})
+			put := func(w string) { words[w] = struct{}{} }
+			saidWords(p.Text, put)
+			// and with its URL escapes undone: %2Fapi.example.com is
+			// "2fapi" as written, and api.example.com found it not
+			if plain, escaped := urlUnescaped(p.Text); escaped {
+				saidWords(plain, put)
+			}
 			if len(words) >= saidChunk {
 				flush()
 			}

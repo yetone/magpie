@@ -438,8 +438,7 @@ func hitLine(s Session, hit *readHit, whole bool, room int, how TextHow, line fu
 // each side as fits, "…" where it was cut; and how many of text's runes
 // it shows.
 func hitWindow(text, needle string, most, bytes int) (string, int) {
-	r := []rune(strings.Join(strings.Fields(text), " "))
-	at, n, ok := matchIn(r, needleTerms(needle))
+	r, at, n, ok := matchText([]rune(strings.Join(strings.Fields(text), " ")), needleTerms(needle))
 	if !ok {
 		at, n = 0, 0
 	}

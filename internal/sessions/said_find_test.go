@@ -114,7 +114,7 @@ func TestSearchSaidFindsToolCallsAndTheirAnswers(t *testing.T) {
 // beside the new one.
 func TestSaidIndexTakesTheOldOneAway(t *testing.T) {
 	dir := t.TempDir()
-	for _, f := range []string{"said-v1.db", "said-v1.db-wal", "said-v1.db-shm"} {
+	for _, f := range []string{"said-v1.db", "said-v1.db-wal", "said-v1.db-shm", "said-v2.db", "said-v2.db-wal", "said-v2.db-shm"} {
 		if err := os.WriteFile(filepath.Join(dir, f), []byte("old"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +126,7 @@ func TestSaidIndexTakesTheOldOneAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, f := range []string{"said-v1.db", "said-v1.db-wal", "said-v1.db-shm"} {
+	for _, f := range []string{"said-v1.db", "said-v1.db-wal", "said-v1.db-shm", "said-v2.db", "said-v2.db-wal", "said-v2.db-shm"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); !os.IsNotExist(err) {
 			t.Errorf("%s is still there: %v", f, err)
 		}
@@ -268,5 +268,60 @@ func TestSaidTextAtTheMost(t *testing.T) {
 	text = SaidText(SaidFound{Hits: hits[:3], Cut: true, Slow: true}, "x", how)
 	if strings.Contains(text, "higher limit") || !strings.Contains(text, "Narrow it") {
 		t.Fatalf("out of time:\n%s", text[strings.LastIndex(text, "\n"):])
+	}
+}
+
+// 2. A domain written URL-escaped (lucgry on Discord: a redacted example
+// held %2Fapi.example.com) is found by the domain as it is typed, in the
+// index, the hit and a read with find.
+func TestSearchFindsWordsInsideURLEscapes(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	list := []saidSession{
+		saidFile(t, dir, "claude", "c1", now,
+			`{"type":"user","message":{"role":"user","content":"the callback is https%3A%2F%2Fapi.example.com%2Fv1%2Flogin, redacted"},"uuid":"u1"}`,
+			`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]},"uuid":"a1"}`),
+		crlfFile(t, dir, "codex", "x1", now.Add(-time.Hour), sfMeta, cxSaid("user", "see %2Fapi.example.com%2Fdocs")),
+		crlfFile(t, dir, "codex", "x2", now.Add(-2*time.Hour), sfMeta,
+			sfCall("shell", `{"command":["curl","-s","https://h.test/?u=https%3A%2F%2Fstatus.example.org%2Fping"]}`)),
+	}
+	x := saidTestIndex(t, func() []saidSession { return list })
+	ctx := context.Background()
+	for q, want := range map[string][]string{
+		"api.example.com":          {"claude:c1", "codex:x1"},
+		"api.example.com/v1/login": {"claude:c1"},
+		"example.com docs":         {"codex:x1"},
+		"status.example.org/ping":  {"codex:x2"},
+	} {
+		f, err := x.search(ctx, NeedleOf(q), "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := saidAgents(f); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: found in %v, want %v", q, got, want)
+			continue
+		}
+		if q == "api.example.com/v1/login" && f.Hits[0].Hit.Match != q {
+			t.Errorf("%s: hit %+v", q, f.Hits[0].Hit)
+		}
+	}
+	// a read cut round the words, in a message longer than it has room for
+	long := saidFile(t, dir, "claude", "c2", now,
+		`{"type":"user","message":{"role":"user","content":"`+strings.Repeat("lorem ipsum ", 400)+`the callback is https%3A%2F%2Fapi.example.com%2Fv1%2Flogin `+strings.Repeat("dolor sit ", 400)+`"},"uuid":"u1"}`)
+	text, err := SessionText(long.s, ReadAsk{Find: "api.example.com/v1/login", MaxChars: 1000}, readHow)
+	if err != nil || !strings.Contains(text, "callback is https://api.example.com/v1/login") {
+		t.Fatalf("read at the escaped words: %v\n%s", err, text)
+	}
+
+	// an escape that makes no character is left as it is
+	if got, escaped := urlUnescaped("100%25 of %ZZ and %e4%bd%a0%"); !escaped || got != "100% of %ZZ and 你%" {
+		t.Errorf("unescaped %q %v", got, escaped)
+	}
+	if _, escaped := urlUnescaped("50% off, %C3"); escaped {
+		t.Error("nothing to undo, said undone")
+	}
+	// a file is looked at for a word's pieces a URL may part
+	if got := rawWords(NeedleOf("api.example.com/v1?x=1")); !reflect.DeepEqual(got, []string{"api.example.com", "v1", "x", "1"}) {
+		t.Errorf("raw words %q", got)
 	}
 }

@@ -34,6 +34,13 @@ const TOOL_PARTS = [
   { role: "assistant", kind: "text", text: "It is up." },
 ];
 
+// a hit in words a URL holds escaped (lucgry on Discord)
+const ESCAPED_PARTS = [
+  { role: "user", kind: "text", text: "the redacted callback:" },
+  { role: "user", kind: "text", text: "https%3A%2F%2Fapi.example.com%2Fv1%2Flogin, 100%ZZ" },
+  { role: "assistant", kind: "text", text: "Noted." },
+];
+
 function serve(lang, log, gateway) {
   const sessions = [
     { agent: "pi", id: "p-1", cwd: "/work/pi", title: "Rename foo", start: at(10), last: at(5), models: [], size: 4096, messages: 6, deletable: true, transcript: true },
@@ -58,7 +65,8 @@ function serve(lang, log, gateway) {
     if (url.pathname === "/api/sessions/search") {
       const q = url.searchParams.get("q");
       const hits = q === "zanzibar" || q === "kept zanzibar" ? [{ id: "p-1", role: "user", kind: "text", before: "where is the ", match: "Zanzibar", after: " key kept" }]
-        : q === "example.org 200" ? [{ id: "p-1", role: "tool", kind: "tool_result", before: "", match: "status.example.org answered 200", after: "" }] : [];
+        : q === "example.org 200" ? [{ id: "p-1", role: "tool", kind: "tool_result", before: "", match: "status.example.org answered 200", after: "" }]
+        : q === "api.example.com/v1" ? [{ id: "p-1", role: "user", kind: "text", before: "https://", match: "api.example.com/v1", after: "/login, 100%ZZ" }] : [];
       return json({ hits, searched: 2, total: 2 });
     }
     if (url.pathname === "/api/sessions/said") {
@@ -78,6 +86,7 @@ function serve(lang, log, gateway) {
       log.read.push(Object.fromEntries(url.searchParams));
       const find = url.searchParams.get("find");
       if (find === "example.org 200") return json({ parts: TOOL_PARTS, from: 0 });
+      if (find === "api.example.com/v1") return json({ parts: ESCAPED_PARTS, from: 0 });
       return json(find ? { parts: PARTS.slice(24), from: 24 } : { parts: PARTS });
     }
     if (url.pathname.startsWith("/api/")) return json({});
@@ -181,13 +190,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
   // a hit holds every word anywhere in one message, and in a tool's
   // answer too, as the server finds them (cryingLiu on X): before, the
-  // sheet ringed only a message holding the query as one phrase
+  // sheet ringed only a message holding the query as one phrase; and in
+  // text that holds them URL-escaped (lucgry on Discord)
   test(`${engine}: words apart, and in a tool's answer, open at the words`, async () => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     try {
       const { context, page, view, log, errors } = await open(browser, "en", 1000, true);
       const sheet = page.locator(".sess-sheet");
-      for (const [q, mark, want] of [["kept zanzibar", "Zanzibar", /Zanzibar key kept/], ["example.org 200", "status.example.org answered 200", /status\.example\.org answered 200/]]) {
+      for (const [q, mark, want] of [["kept zanzibar", "Zanzibar", /Zanzibar key kept/], ["example.org 200", "status.example.org answered 200", /status\.example\.org answered 200/], ["api.example.com/v1", "api.example.com/v1", /api\.example\.com%2Fv1/]]) {
         await view.locator(".sm-filter").fill(q);
         await view.locator('.row.sm-sess[data-id="p-1"] .sm-hit mark').filter({ hasText: mark }).waitFor();
         await view.locator('.row.sm-sess[data-id="p-1"] .sm-hit').click();
