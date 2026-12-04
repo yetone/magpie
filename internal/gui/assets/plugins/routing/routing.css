@@ -712,7 +712,7 @@ button.rt-session { cursor: pointer; }
 /* while a row is dragged the others slide out of its way */
 .rt-groups.sorting { user-select: none; -webkit-user-select: none; }
 .rt-groups.sorting > .rt-group { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
-.rt-groups.sorting .rt-ghandle { cursor: grabbing; }
+.rt-groups.sorting .rt-ghandle { cursor: var(--grabbing); }
 .rt-groups > .rt-group.dragging { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); border-radius: 8px; transition: none; }
 @media (prefers-reduced-motion: reduce) { .rt-groups.sorting > .rt-group { transition: none; } }
 .rt-group .main { flex: 1; min-width: 0; }
@@ -985,11 +985,11 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-gedit .fbrow .rt-mhandle:focus-visible::before { opacity: 1; }
 .rt-gedit .fbl.sorting { user-select: none; -webkit-user-select: none; }
 .rt-gedit .fbl.sorting > .fbrow { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
-.rt-gedit .fbl.sorting .rt-mhandle { cursor: grabbing; }
+.rt-gedit .fbl.sorting .rt-mhandle { cursor: var(--grabbing); }
 /* a member's row drags from its room around the words too */
-.rt-gedit .fbrow.rt-mrow { cursor: grab; touch-action: pan-y; }
+.rt-gedit .fbrow.rt-mrow { cursor: var(--grab); touch-action: pan-y; }
 .rt-gedit .fbrow.rt-mrow .n > * { cursor: auto; }
-.rt-gedit .fbl.sorting > .fbrow.dragging { cursor: grabbing; }
+.rt-gedit .fbl.sorting > .fbrow.dragging { cursor: var(--grabbing); }
 .rt-gedit .fbl > .fbrow.dragging { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); border-radius: 8px; transition: none; }
 @media (prefers-reduced-motion: reduce) { .rt-gedit .fbl.sorting > .fbrow { transition: none; } }
 .rt-gedit .fbrow.muted > :not(.rt-mon):not(.text) { opacity: .45; }
@@ -1070,7 +1070,7 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-rule > .rt-rhandle:focus-visible::before { opacity: 1; }
 .rt-rules > .fbl.sorting { user-select: none; -webkit-user-select: none; }
 .rt-rules > .fbl.sorting > .rt-rule { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
-.rt-rules > .fbl.sorting .rt-rhandle { cursor: grabbing; }
+.rt-rules > .fbl.sorting .rt-rhandle { cursor: var(--grabbing); }
 .rt-rules > .fbl > .rt-rule.dragging { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); border-radius: 8px; transition: none; }
 @media (prefers-reduced-motion: reduce) { .rt-rules > .fbl.sorting > .rt-rule { transition: none; } }
 .rt-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -1105,7 +1105,7 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 .rt-uses > .rt-ud:has(> .rt-model:focus-visible)::before { opacity: 1; }
 .rt-uses.sorting { position: relative; user-select: none; -webkit-user-select: none; }
 .rt-uses.sorting > .rt-ud { transition: transform .15s cubic-bezier(.23, 1, .32, 1); }
-.rt-uses.sorting .rt-model { cursor: grabbing; }
+.rt-uses.sorting .rt-model { cursor: var(--grabbing); }
 .rt-uses.sorting .rt-cx { opacity: 0; pointer-events: none; }
 .rt-uses > .rt-ud.dragging { z-index: 2; transition: none; }
 .rt-uses > .rt-ud.dragging > .rt-model { box-shadow: 0 4px 12px rgba(20, 22, 30, .14), 0 0 0 1px var(--line); }
