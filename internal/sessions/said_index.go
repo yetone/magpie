@@ -9,8 +9,9 @@ package sessions
 // does (SearchSession over the agent's sessions, 8 s at most), and over
 // every agent it would be tens of gigabytes a query: this computer's
 // Claude Code history is 29 GB in 7,390 files, Codex's 8 GB. So the words
-// said in them (the user's and the model's text, about 1% of the bytes)
-// are kept in an index, said-v1.db beside sessions.json: an SQLite FTS5
+// in them (the user's and the model's text, and the tools called and what
+// they answered, as read_session shows them; not the model's thinking)
+// are kept in an index, said-v2.db beside sessions.json: an SQLite FTS5
 // table that keeps no text, only which words are in which session
 // (content='', detail='none'). It is made the first time a search asks,
 // in the background, the newest sessions first, and kept up to date from
@@ -63,7 +64,10 @@ type SaidFound struct {
 	Indexed int       `json:"indexed"`
 	Total   int       `json:"total"`
 	Cut     bool      `json:"cut,omitempty"`
-	Listing bool      `json:"listing,omitempty"`
+	// Slow: the search's time to read the sessions ran out before it
+	// read all that may say it (Cut too); a higher limit finds no more
+	Slow    bool `json:"slow,omitempty"`
+	Listing bool `json:"listing,omitempty"`
 	// LeftOut are the sessions that ran the search (SearchSaidSince's
 	// not) and say it too, as agent:id
 	LeftOut []string `json:"left_out,omitempty"`
@@ -116,7 +120,15 @@ type saidIndex struct {
 var saidIdx = &saidIndex{where: SaidPath, list: saidSessions}
 
 // SaidPath is the index's file.
-func SaidPath() string { return filepath.Join(filepath.Dir(CachePath()), "said-v1.db") }
+//
+// said-v1.db held the words of the text alone, so a word only a tool's
+// call or answer had wasn't found (cryingLiu on X: tool output can be
+// read but not searched); v2 holds them too, made anew, and v1's files
+// are taken away when it is opened.
+func SaidPath() string { return filepath.Join(filepath.Dir(CachePath()), "said-v2.db") }
+
+// saidOld are the files of the indexes before SaidPath's.
+var saidOld = []string{"said-v1.db"}
 
 // SearchSaid finds needle (NeedleOf) in what was said in every agent's
 // sessions, or in agent's alone when it is given: at most limit hits.
@@ -205,6 +217,13 @@ func (x *saidIndex) open() (*sql.DB, error) {
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return nil, err
+	}
+	for _, old := range saidOld {
+		if old = filepath.Join(filepath.Dir(file), old); old != file {
+			for _, f := range []string{old, old + "-wal", old + "-shm"} {
+				os.Remove(f)
+			}
+		}
 	}
 	db, err := sql.Open("sqlite", sqliteURL(file, "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"))
 	if err != nil {
@@ -376,7 +395,7 @@ func saidRead(db *sql.DB, key string, ss saidSession, from int64, whole bool) er
 		clear(words)
 	}
 	add := func(_ bool, p Part) bool {
-		if said(p) {
+		if indexed(p) {
 			saidWords(p.Text, func(w string) {
 				words[w] = struct{}{}
 			})
@@ -395,9 +414,9 @@ func saidRead(db *sql.DB, key string, ss saidSession, from int64, whole bool) er
 		}
 		c := Call{Agent: ss.s.Agent, File: ss.s.Path, From: from, To: upto}
 		if ss.s.Agent == "codex" {
-			err = codexContentOf(c, codexSaidLine, add)
+			err = codexContentOf(c, codexIndexLine, add)
 		} else {
-			err = claudeContentOf(c, claudeSaidLine, add)
+			err = claudeContentOf(c, nil, add)
 		}
 	} else {
 		err = readTranscriptOf(ss.s, nil, add)
@@ -435,17 +454,20 @@ func saidRead(db *sql.DB, key string, ss saidSession, from int64, whole bool) er
 	return tx.Commit()
 }
 
-// claudeSaidLine: a line that may say something, not a tool's answer
-// (most of a session's bytes)
-func claudeSaidLine(b []byte) bool { return !bytes.Contains(b, ccToolAnswer) }
+// indexed says whether the index keeps a part's words: what the user or
+// the model said, and a tool's call and its answer, which read_session
+// shows too; not the model's thinking, nor what searched leaves out.
+func indexed(p Part) bool {
+	return said(p) || searched(p) && (p.Kind == "tool_use" || p.Kind == "tool_result")
+}
 
-var (
-	ccToolAnswer = []byte(`"tool_use_id":`)
-	cxMessage    = []byte(`"type":"message"`)
-)
+// cxReasoning is the type of a Codex reasoning item's line, which holds
+// its thoughts encrypted; a word in a JSON string has its quotes escaped,
+// so a line holding this is that item
+var cxReasoning = []byte(`"type":"reasoning"`)
 
-// codexSaidLine: a message, not a tool call, its output or reasoning
-func codexSaidLine(b []byte) bool { return bytes.Contains(b, cxMessage) }
+// codexIndexLine: a line the index reads, any but reasoning
+func codexIndexLine(b []byte) bool { return !bytes.Contains(b, cxReasoning) }
 
 // lineEnd is where the last whole line of a file ends, at or before size:
 // a line still being written is read when it is whole.
@@ -639,8 +661,12 @@ func (x *saidIndex) searchSince(ctx context.Context, needle, agent string, since
 	}
 	until := time.Now().Add(saidReadMost)
 	for _, ss := range found {
-		if len(out.Hits) == limit || time.Now().After(until) {
+		if len(out.Hits) == limit {
 			out.Cut = true
+			break
+		}
+		if time.Now().After(until) {
+			out.Cut, out.Slow = true, true
 			break
 		}
 		if ctx.Err() != nil {

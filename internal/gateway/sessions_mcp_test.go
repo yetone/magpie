@@ -54,11 +54,18 @@ func TestSessionsMCPOnlyForAgentsHere(t *testing.T) {
 // words round the match, and passes the agent and limit on.
 func TestSessionsMCPSearch(t *testing.T) {
 	fresh(t)
+	codex := filepath.Join(os.Getenv("HOME"), ".codex")
+	t.Setenv("CODEX_HOME", codex)
+	if err := os.MkdirAll(filepath.Join(codex, "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
 	h := lanGuard(New().Handler())
-	var asked [3]any
+	var asked [4]any
 	was := searchSaid
-	searchSaid = func(_ context.Context, needle, agent string, limit int) (sessions.SaidFound, error) {
-		asked = [3]any{needle, agent, limit}
+	searchSaid = func(_ context.Context, needle, agent string, since time.Time, limit int) (sessions.SaidFound, error) {
+		asked = [4]any{needle, agent, since.IsZero(), limit}
 		return sessions.SaidFound{
 			Hits: []sessions.SaidHit{{
 				Session: sessions.Session{Agent: "codex", ID: "0190aaaa", Title: "Auth fix", Cwd: "/work/app", Last: time.Now()},
@@ -72,7 +79,7 @@ func TestSessionsMCPSearch(t *testing.T) {
 	if isErr {
 		t.Fatal(text)
 	}
-	if asked != [3]any{"rainbow table", "codex", 4} {
+	if asked != [4]any{"rainbow table", "codex", true, 4} {
 		t.Fatalf("searched %v", asked)
 	}
 	for _, want := range []string{"1 session says \"rainbow table\":", "1. codex:0190aaaa · Auth fix", "/work/app · ", "user: the [Rainbow table] skips the salt", "higher limit", "3 of 5 sessions", sessionsReadTool} {
@@ -80,9 +87,35 @@ func TestSessionsMCPSearch(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
 	}
+	// an agent by its name, in any case, and days; one not known is no
+	// search at all, where it was nothing found (cryingLiu on X)
+	start := time.Now()
+	var since time.Time
+	searchSaid = func(_ context.Context, needle, agent string, at time.Time, limit int) (sessions.SaidFound, error) {
+		asked, since = [4]any{needle, agent, at.IsZero(), limit}, at
+		return sessions.SaidFound{}, nil
+	}
+	if _, isErr := sessionsCall(t, h, sessionsSearchTool, `{"query":"x","agent":"Codex","days":"7"}`); isErr || asked[1] != "codex" || since.Before(start.AddDate(0, 0, -7)) || since.After(time.Now().AddDate(0, 0, -7)) {
+		t.Fatalf("Codex for 7 days: %v %v", asked, since)
+	}
+	asked = [4]any{}
+	if text, isErr := sessionsCall(t, h, sessionsSearchTool, `{"query":"x","agent":"Codx"}`); !isErr || asked[0] != nil || !strings.Contains(text, `unknown agent "Codx"`) || !strings.Contains(text, "codex") {
+		t.Fatalf("an agent not known: %v %s", asked, text)
+	}
+	// at 50, the most a search gives, it never says to ask for more
+	hits := make([]sessions.SaidHit, 50)
+	for i := range hits {
+		hits[i] = sessions.SaidHit{Session: sessions.Session{Agent: "codex", ID: fmt.Sprint(i), Last: time.Now()}, Hit: sessions.Hit{Role: "user", Match: "x"}}
+	}
+	searchSaid = func(_ context.Context, _, _ string, _ time.Time, limit int) (sessions.SaidFound, error) {
+		return sessions.SaidFound{Hits: hits[:limit], Cut: true}, nil
+	}
+	if text, _ := sessionsCall(t, h, sessionsSearchTool, `{"query":"x","limit":500}`); strings.Contains(text, "higher limit") || !strings.Contains(text, "50 is the most one search gives") {
+		t.Fatalf("at 50:\n%s", text[strings.LastIndex(text, "\n"):])
+	}
 	// the first listing of a long history still running: nothing is
 	// said to be missing yet
-	searchSaid = func(context.Context, string, string, int) (sessions.SaidFound, error) {
+	searchSaid = func(context.Context, string, string, time.Time, int) (sessions.SaidFound, error) {
 		return sessions.SaidFound{Hits: []sessions.SaidHit{}, Listing: true}, nil
 	}
 	if text, _ := sessionsCall(t, h, sessionsSearchTool, `{"query":"rainbow"}`); !strings.Contains(text, "No session searched so far says") || !strings.Contains(text, "still being found") {

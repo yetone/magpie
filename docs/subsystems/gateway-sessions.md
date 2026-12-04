@@ -1117,7 +1117,13 @@ skipped for zstd files, for queries JSON may escape, and for a session whose
 path isn't the file its conversation is in, `linesFile`: an OpenCode session's
 info file or database, a Cursor chat's SQLite store, whose newest pages sit in
 its `-wal`; `search_db_test.go`), then decoded only to
-the first match in what the user or the model said. Of a Claude or Codex file
+the first match in what the user or the model said, else in a tool's call or
+answer. A query of several words matches a part holding every one of them,
+anywhere in it; words in double quotes must be side by side as typed
+(`needleTerms`, `matchIn`; `client.js`'s `termsOf` marks the same words).
+Before, the query was one phrase, so "alpha beta" missed "alpha 和 beta"
+(cryingLiu on X). The match shown runs from the first word to the last
+when they are within 80 runes, else is the first word. Of a Claude or Codex file
 only the lines holding every word of the query are decoded (`readTranscriptOf`,
 a part being one line's); Pi's tree is read whole. Without that, one 1.3 GB
 Claude session took the whole 8 seconds; with it, all 58 of the owner's (3 GB)
@@ -1146,9 +1152,12 @@ for the line filter), `TestContainsFold`, `TestMayHoldSkipsAFileWithoutTheWords`
 The same search over every agent at once (cryingLiu on X) can't read the
 files each query: this computer's Claude Code history alone is 29 GB in
 7,390 files. `sessions.SearchSaid` asks an index of the words said in them,
-`said-v1.db` beside `sessions.json`: an SQLite FTS5 table with no text kept,
+`said-v2.db` beside `sessions.json`: an SQLite FTS5 table with no text kept,
 only which words are in which session (`content=''`, `detail='none'`; the
-user's and the model's text, about 1% of the bytes). It is made the first
+user's and the model's text, and each tool's call and answer, `indexed`).
+`said-v1.db` held the text alone, so a domain or a word only a command or
+its output had was found by nothing (cryingLiu on X); it is deleted when
+`said-v2.db` is opened (`saidOld`) and the new one is made again. It is made the first
 time a search asks, in the background, the newest sessions first, from the
 sessions `sessions.json` already lists (`saidSessions`), and brought up to
 date by the next search more than 10 s on (`saidStale`): a Claude Code or
@@ -1164,6 +1173,15 @@ the MCP server reads an empty first answer as "no session says it". Words are le
 two characters side by side (`saidWords`, `saidTerms`). The index only says
 which sessions are worth reading: those are read newest first with
 `SearchSession` for the hit and the words round it, to `limit` hits.
+`SaidFound.Cut` says there may be more, and `Slow` that the reads ran out
+of time; `SaidText` then names the most one search gives (`TextHow.Most`)
+and how to narrow it (`TextHow.Narrow`), and never says to ask for a
+higher limit at that most or out of time.
+An agent is asked for by its id or any name it goes by, in any case, its
+spaces and dashes left out (`sessions.AgentOf`, names from
+`agent.All()` through `AgentNames`): `Codex`, `claude code`. One it doesn't
+know is an error naming the agents with sessions here, where an agent
+typed as `Codex` used to find nothing and say nothing said the words.
 An agent magpie may not read (`Reads`, Settings › Sessions and gateway
 mode) is left out of every answer at once and out of the index on its next
 update; turning gateway mode on or off closes the index (`Reset` →
@@ -1181,11 +1199,20 @@ update; turning gateway mode on or off closes the index (`Reset` →
   the browser has it, and the sheet, never the page, scrolled to it once.
 - The `magpie-sessions` MCP server (`SessionsMCPPath`,
   `/mcp/magpie/sessions`, [`sessions_mcp.go`](../../internal/gateway/sessions_mcp.go))
-  gives an agent `search_sessions(query, agent?, limit)` and
+  gives an agent `search_sessions(query, agent?, days?, limit)` (at most
+  50 hits) and
   `read_session(session, find?, from?, max_chars?, full?)`, as text: each hit's
   `agent:id`, title, folder, time and the words round it; a read numbers
   each message, shortens tool calls and answers, leaves thinking out, and
-  says how to go on (`from=`). Like Magpie Memory it answers the agents on
+  says how to go on (`from=`). A read with `find` shows the part holding
+  the words first: whole when it fits, else the words with what fits of
+  the part round them (`hitText`, `hitWindow`), then the messages before
+  it that fit `max_chars`. Before, it read from a few messages before the
+  words and was cut at `max_chars` before reaching them. A `find` no part
+  holds is an error (`ErrNotSaid`) naming `from=0`, where it gave the
+  session's start as if the words were there. `ReadTranscript` (`--json`)
+  holds the found part the same way, cut round the words when it is past
+  `partMax`. Like Magpie Memory it answers the agents on
   this computer alone, never another computer's key or a web page. The
   Library offers it as opt-in, run as `magpie mcp sessions`
   (`browsermcp.RunSessions`).
@@ -1195,7 +1222,9 @@ Implementation: [`internal/sessions/said_index.go`](../../internal/sessions/said
 the `said` route in [`sessions_manage.go`](../../internal/gui/sessions_manage.go).
 Verification: `TestSearchSaid*` (`TestSearchSaidReadsAGrownFileFromWhereItEnded`,
 `TestSearchSaidLeavesOutAgentsNotRead`), `TestSaidWords`, `TestSaidTerms`,
-`TestTranscriptAtStartsBeforeTheHit`, `TestSessionsMCP*`,
+`TestTranscriptAtStartsBeforeTheHit`, `TestSessionsMCP*`
+(`TestSessionsMCPFindsWhatCodexSaidAndRan`, a Codex rollout with Windows'
+line ends), `TestReadFind*`, `TestAgentOf`, `TestSaidTextAtTheMost`,
 `TestSessionsServerInDiscover`, `TestGatewayModeListsNoOwnSessions`;
 browser `sessions-said.test.cjs`, `library-sessions-mcp.test.cjs`.
 

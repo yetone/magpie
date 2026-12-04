@@ -261,3 +261,25 @@ func TestSessionsSearchNotAsked(t *testing.T) {
 		t.Errorf("--agent of an agent not read: %v", err)
 	}
 }
+
+// cryingLiu on X, through the command: words apart in one message are
+// found, an agent goes by its name in show too, and a --find no message
+// holds says so where it showed the session's start.
+func TestSessionsSearchWordsApartAndNames(t *testing.T) {
+	sessionsHome(t)
+	out, err := runSearch(t, false, "auth.go", "login", "--agent", "claude code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, out, "1. "+fixClaude, "[login bug in auth.go]")
+	if out, _ = runSearch(t, false, `"auth.go login"`); !strings.Contains(out, "No session says") {
+		t.Errorf("a phrase not said:\n%s", out)
+	}
+	if out, err = runSearch(t, true, "Codex:01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd", "--find", "readme"); err != nil || !strings.Contains(out, "codex:01a0bdc9") {
+		t.Errorf("show Codex:…: %v\n%s", err, out)
+	}
+	_, err = runSearch(t, true, fixClaude, "--find", "zanzibar")
+	if !errors.Is(err, sessions.ErrNotSaid) || !strings.Contains(err.Error(), "--from 0") {
+		t.Errorf("--find not there: %v", err)
+	}
+}

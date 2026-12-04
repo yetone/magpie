@@ -143,11 +143,12 @@ func TestSearchSaidAcrossAgents(t *testing.T) {
 	if f, _ := x.search(ctx, NeedleOf("rainbow"), "claude", 10); !reflect.DeepEqual(saidAgents(f), []string{"claude:c1"}) {
 		t.Fatalf("claude's rainbow: %v", saidAgents(f))
 	}
-	// a word said in no session, and one only a tool call has
-	for _, w := range []string{"kubernetes", "kubectl"} {
-		if f, _ := x.search(ctx, NeedleOf(w), "", 10); len(f.Hits) != 0 {
-			t.Fatalf("%s found in %v", w, saidAgents(f))
-		}
+	// a word said in no session; one only a tool call has is found there
+	if f, _ := x.search(ctx, NeedleOf("kubernetes"), "", 10); len(f.Hits) != 0 {
+		t.Fatalf("kubernetes found in %v", saidAgents(f))
+	}
+	if f, _ := x.search(ctx, NeedleOf("kubectl"), "", 10); !reflect.DeepEqual(saidAgents(f), []string{"codex:x1"}) || f.Hits[0].Hit.Kind != "tool_use" {
+		t.Fatalf("kubectl found in %v", saidAgents(f))
 	}
 	// the limit
 	if f, _ := x.search(ctx, NeedleOf("rainbow"), "", 1); len(f.Hits) != 1 || !f.Cut {

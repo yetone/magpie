@@ -26,6 +26,14 @@ for (let i = 0; i < 40; i++) {
     : { role: i % 2 ? "assistant" : "user", kind: "text", text: Array.from({ length: 4 }, (_, j) => `message ${i} line ${j}`).join("\n") });
 }
 
+// a hit in what a tool answered, the words apart in it
+const TOOL_PARTS = [
+  { role: "user", kind: "text", text: "is the api up?" },
+  { role: "assistant", kind: "tool_use", name: "shell", text: '{"command":["curl","https://status.example.org"]}' },
+  { role: "tool", kind: "tool_result", text: "status.example.org answered 200" },
+  { role: "assistant", kind: "text", text: "It is up." },
+];
+
 function serve(lang, log, gateway) {
   const sessions = [
     { agent: "pi", id: "p-1", cwd: "/work/pi", title: "Rename foo", start: at(10), last: at(5), models: [], size: 4096, messages: 6, deletable: true, transcript: true },
@@ -49,7 +57,8 @@ function serve(lang, log, gateway) {
     if (url.pathname === "/api/sessions/manage") return json({ agents, agent: "pi", sessions, terminal: false, trash: [], trashDir: "~/trash", reads });
     if (url.pathname === "/api/sessions/search") {
       const q = url.searchParams.get("q");
-      const hits = q === "zanzibar" ? [{ id: "p-1", role: "user", kind: "text", before: "where is the ", match: "Zanzibar", after: " key kept" }] : [];
+      const hits = q === "zanzibar" || q === "kept zanzibar" ? [{ id: "p-1", role: "user", kind: "text", before: "where is the ", match: "Zanzibar", after: " key kept" }]
+        : q === "example.org 200" ? [{ id: "p-1", role: "tool", kind: "tool_result", before: "", match: "status.example.org answered 200", after: "" }] : [];
       return json({ hits, searched: 2, total: 2 });
     }
     if (url.pathname === "/api/sessions/said") {
@@ -68,6 +77,7 @@ function serve(lang, log, gateway) {
     if (url.pathname === "/api/sessions/transcript") {
       log.read.push(Object.fromEntries(url.searchParams));
       const find = url.searchParams.get("find");
+      if (find === "example.org 200") return json({ parts: TOOL_PARTS, from: 0 });
       return json(find ? { parts: PARTS.slice(24), from: 24 } : { parts: PARTS });
     }
     if (url.pathname.startsWith("/api/")) return json({});
@@ -166,6 +176,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
         await context.close();
       });
+    }
+  });
+
+  // a hit holds every word anywhere in one message, and in a tool's
+  // answer too, as the server finds them (cryingLiu on X): before, the
+  // sheet ringed only a message holding the query as one phrase
+  test(`${engine}: words apart, and in a tool's answer, open at the words`, async () => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    try {
+      const { context, page, view, log, errors } = await open(browser, "en", 1000, true);
+      const sheet = page.locator(".sess-sheet");
+      for (const [q, mark, want] of [["kept zanzibar", "Zanzibar", /Zanzibar key kept/], ["example.org 200", "status.example.org answered 200", /status\.example\.org answered 200/]]) {
+        await view.locator(".sm-filter").fill(q);
+        await view.locator('.row.sm-sess[data-id="p-1"] .sm-hit mark').filter({ hasText: mark }).waitFor();
+        await view.locator('.row.sm-sess[data-id="p-1"] .sm-hit').click();
+        await sheet.locator(".sess-found").waitFor();
+        assert.equal(log.read.at(-1).find, q);
+        assert.match(await sheet.locator(".sess-found").textContent(), want);
+        assert.equal(await sheet.locator(".sess-found").count(), 1);
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({ state: "detached" });
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    } finally {
+      await browser.close();
     }
   });
 

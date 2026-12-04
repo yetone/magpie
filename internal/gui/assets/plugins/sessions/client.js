@@ -47,6 +47,17 @@ magpie.plugin("sessions", (ctx) => {
   let typed = null;
   let typeT = 0;
   const needleOf = (q) => q.trim().split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  // termsOf are what a needle asks one part to hold, each anywhere in it,
+  // as the server's needleTerms: its words, and words in quotes side by side
+  const termsOf = (needle) => {
+    const segs = needle.split('"'), out = [];
+    segs.forEach((seg, i) => {
+      const phrase = i % 2 === 1 && (segs.length % 2 === 1 || i < segs.length - 1);
+      for (const w of phrase ? [seg.trim()] : seg.split(" ")) if (w && !out.includes(w)) out.push(w);
+    });
+    return out;
+  };
+  const holds = (text, terms) => { const low = needleOf(text || ""); return terms.length > 0 && terms.every((w) => low.includes(w)); };
   let trashOn = false;
   // Picking sessions to delete is a mode of its own, as in Finder and Mail:
   // off, no row carries a checkbox and there is no bar over the list
@@ -1772,7 +1783,11 @@ magpie.plugin("sessions", (ctx) => {
     }
     // the first part a search found is known before anything is drawn, so
     // the fold that holds it is drawn with its steps
-    const hit = find ? parts.find((p) => (!p.kind || p.kind === "text" || p.kind === "context") && needleOf(p.text || "").includes(find)) : null;
+    // every word in one part, a said one first, else a tool's call or
+    // answer, as the server's search finds it
+    const terms = find ? termsOf(find) : [];
+    const hit = find ? parts.find((p) => (!p.kind || p.kind === "text" || p.kind === "context") && holds(p.text, terms))
+      || parts.find((p) => (p.kind === "tool_use" || p.kind === "tool_result") && holds(p.text, terms)) || null : null;
     let found = null;
     const node = (it, n) => {
       if (it.words) n.dataset.turn = "1";
@@ -1914,7 +1929,7 @@ magpie.plugin("sessions", (ctx) => {
   // browser can (CSS Custom Highlight API), never changing what is drawn
   function markFound(n, find) {
     if (typeof Highlight === "undefined" || !CSS.highlights) return;
-    const words = find.split(" ").filter(Boolean);
+    const words = termsOf(find);
     const ranges = [];
     const walk = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
     for (let tn = walk.nextNode(); tn && ranges.length < 50; tn = walk.nextNode()) {

@@ -185,7 +185,11 @@ func TestSessionsShowExplicitFromZero(t *testing.T) {
 	if j.Transcript.From != 0 || len(j.Transcript.Parts) == 0 || j.Transcript.Parts[0].Text != "message zero" {
 		t.Errorf("JSON --from=0 starts at %d, want 0 and message zero", j.Transcript.From)
 	}
-	if j = runShowJSON(t, args...); j.Transcript.From != 2 {
-		t.Errorf("omitted --from starts at %d, want 2 for the find lead-in", j.Transcript.From)
+	// without --from, find leads in with the messages before the words
+	// that fit --max-chars: message four, not the 20,000-character message
+	// three, which a read from 2 stopped at before the words (cryingLiu)
+	j = runShowJSON(t, args...)
+	if j.Transcript.From != 4 || len(j.Transcript.Parts) != 2 || j.Transcript.Parts[1].Text != "message five" {
+		t.Errorf("omitted --from starts at %d with %d parts, want 4 for the find lead-in, then message five", j.Transcript.From, len(j.Transcript.Parts))
 	}
 }
