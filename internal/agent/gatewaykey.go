@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"net"
+	"net/url"
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
@@ -36,6 +38,60 @@ func keyAt(gw string) string {
 // KeyAt is keyAt, for what else magpie gives an agent that reaches the
 // gateway at gw (the library's MCP servers relayed through it).
 func KeyAt(gw string) string { return keyAt(gw) }
+
+// ClientKeyAt is the key a command run on this computer (magpie mcp's
+// bridges and image server, magpie tool) sends the gateway at base, which
+// MAGPIE_GATEWAY may name. It is keyAt's only where base is this
+// computer's own gateway: loopback, the address it listens at (URL,
+// ClientURL, a pinned MAGPIE_ADDR), an address one of this computer's
+// network cards has, Windows' on a WSL network, or a headless generation's
+// own. Any other address is another computer, which is never handed this
+// magpie's sharing key: with it, whoever runs that address could spend
+// every subscription this magpie shares. There it is the loopback token,
+// which another computer's gateway refuses and which spends nothing here.
+func ClientKeyAt(base string) string {
+	if ownGateway(base) {
+		return keyAt(base)
+	}
+	return gateway.Token
+}
+
+// ownGateway says base names this computer's gateway (ClientKeyAt).
+func ownGateway(base string) bool {
+	base = strings.TrimRight(base, "/")
+	// read as the request reads it: "http://10.0.0.5:1@evil.example" goes
+	// to evil.example, whatever a check reading the text before "@" says
+	u, err := url.Parse(base)
+	if err != nil || u.User != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" {
+		return false
+	}
+	if !onAnotherMachine(base) || genKeyAt(base) != "" || gateway.OnWSLNet(base) {
+		return true
+	}
+	if base == strings.TrimRight(gateway.URL(), "/") || base == strings.TrimRight(gateway.ClientURL(), "/") {
+		return true
+	}
+	ip := net.ParseIP(u.Hostname())
+	if ip == nil {
+		return false // a name, which DNS could point anywhere
+	}
+	return localIP(ip)
+}
+
+// localIP says one of this computer's network cards has ip; a var for
+// the tests.
+var localIP = func(ip net.IP) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
 
 // gwKey is keyAt for the agent at p.
 func (p place) gwKey() string { return keyAt(p.gw()) }

@@ -108,7 +108,7 @@ func (g *toolGateway) do(method, path string, body []byte) (*http.Response, erro
 	}
 	// the key an agent given this address sends: a MAGPIE_ADDR pinned
 	// beyond loopback takes the sharing key, not the loopback token (#8879)
-	r.Header.Set("Authorization", "Bearer "+agent.KeyAt(g.base))
+	r.Header.Set("Authorization", "Bearer "+agent.ClientKeyAt(g.base))
 	r.Header.Set("User-Agent", toolAgent)
 	if body != nil {
 		// the folder it runs in, as `magpie mcp memory` names it: the

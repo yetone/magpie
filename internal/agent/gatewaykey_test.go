@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -275,4 +276,45 @@ func cherryKey(link string) string {
 func aionuiKey(link string) string {
 	v, _ := url.ParseQuery(strings.TrimPrefix(link, AionUiScheme))
 	return v.Get("api_key")
+}
+
+// A command run here (magpie mcp, magpie tool) sends the sharing key only
+// to this computer's own gateway: its pinned address or an address one of
+// its network cards has. MAGPIE_GATEWAY naming another computer gets the
+// loopback token, never the key that spends what this magpie shares.
+func TestClientKeyOnlyForThisComputer(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("MAGPIE_ADDR", "192.0.2.1:3425")
+	if err := access.ConfigureLAN(true, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { access.ConfigureLAN(false, false) })
+	lan := access.LANSecret()
+	if lan == "" {
+		t.Fatal("no sharing key made")
+	}
+	was := localIP
+	t.Cleanup(func() { localIP = was })
+	localIP = func(ip net.IP) bool { return ip.Equal(net.ParseIP("10.9.8.7")) }
+	for base, want := range map[string]string{
+		"http://127.0.0.1:3425":              gateway.Token,
+		"http://localhost:3425":              gateway.Token,
+		"http://192.0.2.1:3425":              lan, // MAGPIE_ADDR
+		"http://192.0.2.1:3425/":             lan,
+		"http://10.9.8.7:3425":               lan, // a network card's
+		"http://198.51.100.7:3425":           gateway.Token,
+		"http://10.9.8.70:3425":              gateway.Token,
+		"http://friend.example:3425":         gateway.Token,
+		"https://magpie.example.com":         gateway.Token,
+		"http://[2001:db8::1]:3425":          gateway.Token,
+		"http://192.0.2.1.nip.io:3425":       gateway.Token,
+		"http://user@198.51.100.7:3425/":     gateway.Token,
+		"http://10.9.8.7:3425@evil.example":  gateway.Token,
+		"http://127.0.0.1:3425@evil.example": gateway.Token,
+		"http://evil.example#@10.9.8.7":      gateway.Token,
+	} {
+		if got := ClientKeyAt(base); got != want {
+			t.Errorf("ClientKeyAt(%q) = %q, want %q", base, got, want)
+		}
+	}
 }

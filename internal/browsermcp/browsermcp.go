@@ -354,8 +354,10 @@ func (s *bridge) pass(m message, body []byte) {
 	r.Header.Set("Accept", "application/json")
 	// A non-loopback MAGPIE_ADDR requires the LAN sharing key, just like an
 	// agent wired to that address. The built-in token is accepted only on
-	// loopback and made every stdio MCP call fail with 401 otherwise
-	r.Header.Set("Authorization", "Bearer "+agent.KeyAt(s.base))
+	// loopback and made every stdio MCP call fail with 401 otherwise. Only
+	// this computer's own gateway gets the key: MAGPIE_GATEWAY naming
+	// another computer is never handed it (agent.ClientKeyAt)
+	r.Header.Set("Authorization", "Bearer "+agent.ClientKeyAt(s.base))
 	if s.session != "" {
 		r.Header.Set(gateway.BrowserSessionHeader, callerSession(body, s.session))
 	}

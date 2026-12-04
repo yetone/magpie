@@ -637,6 +637,7 @@ func TestGenerateTakesTheModel(t *testing.T) {
 // sharing key there; at a loopback address it still sends the token.
 func TestImageServerSendsTheSharingKeyBeyondLoopback(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("MAGPIE_ADDR", "192.0.2.1:3425") // the gateway pinned to that address
 	if err := access.ConfigureLAN(true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -670,6 +671,8 @@ func TestImageServerSendsTheSharingKeyBeyondLoopback(t *testing.T) {
 	for _, c := range []struct{ base, want string }{
 		{"http://192.0.2.1:3425", "Bearer " + key},
 		{"http://127.0.0.1:3425", "Bearer " + gateway.Token},
+		// MAGPIE_GATEWAY naming another computer: never this magpie's key
+		{"http://198.51.100.7:3425", "Bearer " + gateway.Token},
 	} {
 		got = nil
 		s := &server{gateway: c.base, client: client, agent: "x", pending: map[string]chan rpc{}}

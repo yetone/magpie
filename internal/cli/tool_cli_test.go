@@ -431,6 +431,7 @@ func TestToolDrawsThroughTheGateway(t *testing.T) {
 // loopback.
 func TestToolSendsTheSharingKeyBeyondLoopback(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("MAGPIE_ADDR", "192.0.2.1:3425") // the gateway pinned to that address
 	if err := access.ConfigureLAN(true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +450,11 @@ func TestToolSendsTheSharingKeyBeyondLoopback(t *testing.T) {
 		r.URL.Host = to
 		return http.DefaultTransport.RoundTrip(r)
 	})}
-	for base, want := range map[string]string{"http://192.0.2.1:3425": "Bearer " + key, "http://127.0.0.1:3425": "Bearer " + gateway.Token} {
+	for base, want := range map[string]string{
+		"http://192.0.2.1:3425": "Bearer " + key, "http://127.0.0.1:3425": "Bearer " + gateway.Token,
+		// MAGPIE_GATEWAY naming another computer: never this magpie's key
+		"http://198.51.100.7:3425": "Bearer " + gateway.Token, "http://friend.example:3425": "Bearer " + gateway.Token,
+	} {
 		got = ""
 		res, err := (&toolGateway{base: base, client: client}).do(http.MethodPost, gateway.ImageMCPPath, []byte(`{}`))
 		if err != nil {
