@@ -297,10 +297,15 @@ type Settings struct {
 	// (pii.Root), an absolute path on this computer, so a sync never
 	// carries it; "" is magpie's cache, as before (MetalHqa on X: the
 	// models filled his C: drive).
-	RedactModelDir string          `json:"redactModelDir,omitempty"`
-	RedactPersonal bool            `json:"redactPersonal,omitempty"`
-	RedactKinds    map[string]bool `json:"redactKinds,omitempty"`
-	RedactWords    []string        `json:"redactWords,omitempty"`
+	RedactModelDir string `json:"redactModelDir,omitempty"`
+	// RedactModelDevice is where Privacy Filter runs (pii.Devices): ""
+	// is pf-serve's own pick, "cpu" the CPU, else a GPU by its ggml id
+	// ("Vulkan1"; gunmu0721 on X: it filled the small card his display
+	// is on and lagged). This computer's, as its GPUs are.
+	RedactModelDevice string          `json:"redactModelDevice,omitempty"`
+	RedactPersonal    bool            `json:"redactPersonal,omitempty"`
+	RedactKinds       map[string]bool `json:"redactKinds,omitempty"`
+	RedactWords       []string        `json:"redactWords,omitempty"`
 	// RedactWordsAnyCase matches RedactWords in any case (ZoeCats on
 	// Discord); off, the default, a word is matched as written.
 	RedactWordsAnyCase bool `json:"redactWordsAnyCase,omitempty"`
@@ -2255,7 +2260,8 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.PanelShortcut = cur.PanelShortcut
 	s.RedactModel, s.RedactModelName, s.RedactModelScore = cur.RedactModel, cur.RedactModelName, cur.RedactModelScore
 	s.RedactModelOff, s.RedactModelAuto = cur.RedactModelOff, cur.RedactModelAuto
-	s.RedactModelDir = cur.RedactModelDir // a folder of this computer's
+	s.RedactModelDir = cur.RedactModelDir       // a folder of this computer's
+	s.RedactModelDevice = cur.RedactModelDevice // a GPU of this computer's
 	s.ClaudeRunsMost = cur.ClaudeRunsMost
 	s.RequestArchiveLocal, s.RequestArchiveLocalMB = cur.RequestArchiveLocal, cur.RequestArchiveLocalMB
 	s.AgentsHere = cur.AgentsHere
@@ -3010,6 +3016,15 @@ func SetRedactModelDir(dir string) error {
 	defer lockFile()()
 	s := load()
 	s.RedactModelDir = dir
+	return save(s, false)
+}
+
+// SetRedactModelDevice keeps where Privacy Filter runs: "" for
+// pf-serve's own pick, "cpu", or a GPU's id.
+func SetRedactModelDevice(device string) error {
+	defer lockFile()()
+	s := load()
+	s.RedactModelDevice = device
 	return save(s, false)
 }
 

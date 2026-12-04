@@ -26,7 +26,10 @@ import (
 
 // hello is the line pf-serve writes once the model is loaded.
 type hello struct {
-	Device   string `json:"device"`
+	Device string `json:"device"`
+	// ID is the GPU's ggml id ("Vulkan1"), what PF_DEVICE takes; pf-serve
+	// before pf-v5 says none
+	ID       string `json:"id"`
 	GPU      bool   `json:"gpu"`
 	MS       int    `json:"ms"`
 	GPUError string `json:"gpuError"`
@@ -231,7 +234,8 @@ func start(cpu bool, stop <-chan struct{}) (*helper, error) {
 	}()
 	var errs []error
 	gpuLost := ""
-	for _, c := range candidates(cpu) {
+	// the CPU the user picked (chosenDevice) is never left for the GPU
+	for _, c := range candidates(cpu || chosenDevice() == CPU) {
 		h, err := startOne(c.path, c.cpu, stop)
 		if err == nil {
 			if gpuLost != "" {
@@ -286,6 +290,12 @@ func startOne(path string, cpu bool, stop <-chan struct{}) (*helper, error) {
 	// slower. A PF_MOE_CHUNK the user set is inherited through Environ.
 	if cpu {
 		cmd.Env = append(cmd.Env, "PF_DEVICE=cpu")
+	} else if d := chosenDevice(); deviceID.MatchString(d) {
+		// the GPU the user picked; one that isn't there, or doesn't
+		// load, leaves pf-serve its own pick, and the CPU after it.
+		// pf-serve before pf-v5 reads cpu alone, and runs on its own
+		// pick still, until upgrade fetches serveTag's.
+		cmd.Env = append(cmd.Env, "PF_DEVICE="+d)
 	}
 	wait := loadTimeout
 	if !cpu {

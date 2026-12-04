@@ -58,15 +58,15 @@ var (
 // oldTags are the tags pinned before, newest first: one of theirs on disk
 // is run until serveTag's is downloaded (upgrade).
 var (
-	serveTag  = "pf-v4"
-	oldTags   = []string{"pf-v3", "pf-v2", "pf-v1"}
+	serveTag  = "pf-v5"
+	oldTags   = []string{"pf-v4", "pf-v3", "pf-v2", "pf-v1"}
 	serveBase = "https://github.com/yetone/magpie/releases/download/"
 	serveSHA  = map[string]string{
-		"darwin-amd64":  "dc287579abeafe0be0add35305bde05f9cb06405f6b98dda5d71c9bf2c53c2a0",
-		"darwin-arm64":  "da4c89248937221a880996964e76a3dec18a9f8f80f2ee39e1cf26ef0933ac69",
-		"linux-amd64":   "8a7e61e6deebde68b13fc17009c84aef9da2230ea9e696c9e62b32e79c30db00",
-		"linux-arm64":   "0c29b9fdd1452f75414ee5fc623cfec70f4180af5046a9e669a289db7bf3da08",
-		"windows-amd64": "4457116e76d5861b28f26fa15613a943a434d35174f30aa3b8488e76bccc6545",
+		"darwin-amd64":  "4b1575c2e1bf8e1686f9ac74a38f65efb70f3dddf234db163bddbd083fe23e58",
+		"darwin-arm64":  "ad4cd32db6cced9997534648fbfe2b0ec51f3f5133f727441d343a56021c5357",
+		"linux-amd64":   "7ed55bd7d2b8ccd6ca70e965e08171c08341feade4b0000021d7a7ec5eeec8b3",
+		"linux-arm64":   "516876d8bc350ce95956bd1bb0c2711f002e589a74373ea6bd7abadb3ccc9143",
+		"windows-amd64": "ef346232d356107fbe6e612e92d6f09717b7d8c267081c9ec29f2a9d47566e10",
 	}
 )
 
@@ -157,6 +157,8 @@ type Status struct {
 	// to start
 	Running bool   `json:"running,omitempty"`
 	Device  string `json:"device,omitempty"`
+	// DeviceID is the GPU's id (Device.ID), where pf-serve says it
+	DeviceID string `json:"deviceId,omitempty"`
 	// Via is the runtime AstrLink Guard runs on: "CoreML" on a Mac (Device
 	// then the one its plan puts most of the model on, or "") or "Level Zero"
 	// on an Intel NPU; "" for magpie's own Go code on the CPU
@@ -192,6 +194,7 @@ func Now() Status {
 	srv.mu.Lock()
 	if srv.h != nil {
 		s.Running, s.Device, s.GPU, s.LoadMS, s.GPUError = true, srv.h.hello.Device, srv.h.hello.GPU, srv.h.hello.MS, srv.h.hello.GPUError
+		s.DeviceID = srv.h.hello.ID
 	}
 	s.Failed, s.Loading = srv.failed, srv.loading
 	if s.GPUError == "" {

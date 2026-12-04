@@ -445,6 +445,23 @@ func TestRedactModelDirIsNotASettingsSave(t *testing.T) {
 	}
 }
 
+// Where the local model runs is set by its own picker, never by a
+// settings save: a save from a page that doesn't know it would put the
+// model back on the small GPU the user moved it off.
+func TestRedactModelDeviceIsNotASettingsSave(t *testing.T) {
+	cur := settings.Defaults()
+	cur.RedactModelDevice = "Vulkan1"
+	for _, body := range []string{`{"theme":"dark"}`, `{"theme":"dark","redactModelDevice":"cpu"}`} {
+		in, err := Merge([]byte(body), cur, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in.RedactModelDevice != "Vulkan1" {
+			t.Errorf("%s changed the device: %q", body, in.RedactModelDevice)
+		}
+	}
+}
+
 // How long and how much recorded gateway conversations are kept
 // (wangdepan on X): a save that doesn't send them (another row of
 // Settings, the tray panel, a page from before them) keeps what the user

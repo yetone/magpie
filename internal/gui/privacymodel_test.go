@@ -3,6 +3,7 @@ package gui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -212,6 +213,79 @@ func TestPrivacyModelPick(t *testing.T) {
 	did = nil
 	if st := do(`{"do":"remove"}`); st.On || strings.Join(did, ", ") != "remove privacy-filter, remove astrlink-guard" {
 		t.Fatalf("remove: %+v %v", st, did)
+	}
+}
+
+// Where Privacy Filter runs (gunmu0721 on X: on his display's small
+// card): the state has the GPUs to pick and the pick, only for Privacy
+// Filter on disk, and device hands the pick to pii.
+func TestPrivacyModelDevice(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	var did []string
+	fakes := map[string]*fakeModel{
+		pii.PrivacyFilter: {id: pii.PrivacyFilter, installed: true, did: &did},
+		pii.AstrLinkGuard: {id: pii.AstrLinkGuard, installed: true, did: &did},
+	}
+	gpus := []pii.Device{{ID: "Vulkan0", Description: "GT 1030", Type: "gpu", Memory: 2 << 30}, {ID: "Vulkan1", Description: "RTX 4090", Type: "gpu", Memory: 24 << 30}}
+	known := false
+	wasOf, wasModels, wasDevices, wasSet := modelOf, models, devicesOf, setDevice
+	t.Cleanup(func() { modelOf, models, devicesOf, setDevice = wasOf, wasModels, wasDevices, wasSet })
+	modelOf = func(id string) pii.Model { return fakes[id] }
+	models = func() []pii.Model { return []pii.Model{fakes[pii.PrivacyFilter], fakes[pii.AstrLinkGuard]} }
+	devicesOf = func() ([]pii.Device, bool) {
+		if !known {
+			return nil, false
+		}
+		return gpus, true
+	}
+	setDevice = func(d string) error {
+		did = append(did, "device "+d)
+		if d == "bad" {
+			return fmt.Errorf("bad device")
+		}
+		return settings.SetRedactModelDevice(d)
+	}
+	srv := webPageHandler(t, webHost{func() {}}, nil)
+	do := func(body string, code int) privacyModelJSON {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		method := "POST"
+		if body == "" {
+			method = "GET"
+		}
+		srv.ServeHTTP(rec, httptest.NewRequest(method, "/api/privacy-model", strings.NewReader(body)))
+		var st privacyModelJSON
+		if rec.Code != code || code == http.StatusOK && json.Unmarshal(rec.Body.Bytes(), &st) != nil {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+		return st
+	}
+	// AstrLink Guard, a new user's model, has no GPU to pick
+	if st := do("", http.StatusOK); st.Model != pii.AstrLinkGuard || st.Devices != nil || st.Listing || st.RunOn != "" {
+		t.Fatalf("AstrLink Guard's state: %+v", st)
+	}
+	do(`{"do":"pick","model":"privacy-filter"}`, http.StatusOK)
+	did = nil
+	if st := do("", http.StatusOK); st.Model != pii.PrivacyFilter || !st.Listing || st.Devices != nil {
+		t.Fatalf("while listed: %+v", st)
+	}
+	known = true
+	if st := do("", http.StatusOK); st.Listing || len(st.Devices) != 2 || st.RunOn != "" {
+		t.Fatalf("listed: %+v", st)
+	}
+	if st := do(`{"do":"device","device":"Vulkan1"}`, http.StatusOK); st.RunOn != "Vulkan1" || settings.Load().RedactModelDevice != "Vulkan1" {
+		t.Fatalf("picked Vulkan1: %+v", st)
+	}
+	do(`{"do":"device","device":"bad"}`, http.StatusBadRequest)
+	if st := do(`{"do":"device","device":""}`, http.StatusOK); st.RunOn != "" {
+		t.Fatalf("back to automatic: %+v", st)
+	}
+	if strings.Join(did, ", ") != "device Vulkan1, device bad, device " {
+		t.Fatalf("did %v", did)
 	}
 }
 

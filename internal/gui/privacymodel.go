@@ -27,13 +27,22 @@ type privacyModelJSON struct {
 	Folder    string `json:"folder"`
 	FolderSet bool   `json:"folderSet,omitempty"`
 	pii.Moving
+	// RunOn is where Privacy Filter runs, the user's pick
+	// (settings.RedactModelDevice, pii.SetDevice): "" for pf-serve's own,
+	// "cpu", or a GPU's id; Devices are the GPUs to pick from, Listing
+	// while pf-serve lists them. Only while Privacy Filter is the model
+	// and on disk, and has a GPU to pick or a pick made.
+	RunOn        string       `json:"runOn,omitempty"`
+	Devices      []pii.Device `json:"devices,omitempty"`
+	Listing      bool         `json:"listing,omitempty"`
 	MinScore     float64      `json:"minScore"`
 	DefaultScore float64      `json:"defaultScore"`
 	Models       []pii.Status `json:"models"`
 }
 
-// modelOf, models and moveState are pii's; vars for tests.
-var modelOf, models, moveState = pii.Of, pii.Models, pii.MoveState
+// modelOf, models, moveState, devicesOf and setDevice are pii's; vars for
+// tests.
+var modelOf, models, moveState, devicesOf, setDevice = pii.Of, pii.Models, pii.MoveState, pii.Devices, pii.SetDevice
 
 func privacyModelState() privacyModelJSON {
 	// The move's state goes first, and the folder and whether the user
@@ -50,12 +59,17 @@ func privacyModelState() privacyModelJSON {
 		out.Models = append(out.Models, m.Now())
 	}
 	out.Folder, out.FolderSet, out.Moving = tilde(pii.RootOf(st)), st.RedactModelDir != "", moving
+	if out.Model == pii.PrivacyFilter && out.Installed {
+		var known bool
+		out.Devices, known = devicesOf()
+		out.Listing, out.RunOn = !known, st.RedactModelDevice
+	}
 	return out
 }
 
 // privacyModelRoutes: GET /api/privacy-model is its state; POST with
-// {"do": "on" | "off" | "cancel" | "remove" | "pick" | "score", "model": id,
-// "score": s} turns
+// {"do": "on" | "off" | "cancel" | "remove" | "pick" | "score" | "folder" |
+// "device", "model": id, "score": s, "device": d} turns
 // it on (as model, or the one it would use: downloading it first, and
 // saving it on once that is done), off (a download is stopped, the model
 // let go and kept), stops a download, turns it off and deletes every
@@ -64,7 +78,8 @@ func privacyModelState() privacyModelJSON {
 // the pick is kept for turning it on; score keeps s as the threshold of
 // model (the one masking uses, with none), 0 for its default; folder moves
 // the downloaded models to dir (the system's picker for "", magpie's cache
-// for "default") in the background, which the state's moving says.
+// for "default") in the background, which the state's moving says; device
+// runs Privacy Filter on d ("" its own pick, "cpu", or a GPU's id).
 func privacyModelRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/privacy-model", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, privacyModelState())
@@ -75,6 +90,8 @@ func privacyModelRoutes(mux *http.ServeMux, w Windows) {
 			Model string  `json:"model"`
 			Score float64 `json:"score"`
 			Dir   string  `json:"dir"`
+			// Device is do "device"'s
+			Device string `json:"device"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -109,6 +126,8 @@ func privacyModelRoutes(mux *http.ServeMux, w Windows) {
 				dir = ""
 			}
 			err = pii.MoveTo(dir)
+		case "device":
+			err = setDevice(in.Device)
 		case "score":
 			id := in.Model
 			if id == "" {
@@ -151,7 +170,7 @@ func privacyModelRoutes(mux *http.ServeMux, w Windows) {
 				}
 			}
 		default:
-			err = fmt.Errorf("do is on, off, cancel, remove, pick, folder or score, not %q", in.Do)
+			err = fmt.Errorf("do is on, off, cancel, remove, pick, folder, score or device, not %q", in.Do)
 		}
 		if err != nil {
 			fail(rw, err)
