@@ -54,10 +54,30 @@ func (g Group) ClassifiesWith(ref string) bool {
 	return ref != "" && (g.Classifier == ref || slices.Contains(g.ClassifierMore, ref))
 }
 
+// cleanClassifier is a classifier ref as SaveGroup keeps it: trimmed,
+// without a leading "magpie/".
+func cleanClassifier(c string) string {
+	return strings.TrimPrefix(strings.TrimSpace(c), "magpie/")
+}
+
+// wasClassifiers are the cleaned classifiers the stored group id already
+// has, for SaveGroup to keep after their provider or group is switched off.
+func wasClassifiers(gs []Group, id string) []string {
+	i := slices.IndexFunc(gs, func(g Group) bool { return g.ID == id && !g.Hidden })
+	if i < 0 {
+		return nil
+	}
+	stored := gs[i].own()
+	stored.MapClassifiers(cleanClassifier)
+	return stored.Classifiers()
+}
+
 // classifierWhy is why this magpie can't ask cl which intent a turn is,
 // nil when it can: a model it serves (Resolve), or a group of the user's
-// switched on. SaveGroup refuses a group whose classifier can't be asked,
-// and an import (planShared) leaves such a one out before it gets there.
+// switched on. SaveGroup refuses a new classifier that can't be asked
+// (while letting a saved group keep one it already had after its provider
+// or group was switched off), and an import (planShared) leaves such a one
+// out before it gets there.
 func classifierWhy(cl string) error {
 	if gid, ok := strings.CutPrefix(cl, GroupPrefix); ok {
 		if c, ok := groupOf(groupsIn(providerEntries()), gid); !ok {
