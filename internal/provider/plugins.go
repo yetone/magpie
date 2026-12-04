@@ -192,6 +192,24 @@ func (p Provider) PluginTakesDeferred() bool {
 	return p.IsPlugin() && p.Account.plugin.DeferredTools
 }
 
+// PluginPassesThrough is whether p is a plugin's provider whose config
+// hook says its upstream wants the agent's request as the agent sent it
+// (plugin.Provider.Passthrough).
+func (p Provider) PluginPassesThrough() bool {
+	return p.IsPlugin() && p.Account.plugin.Passthrough
+}
+
+// AnyPluginPassesThrough is whether a plugin's provider says so, for the
+// gateway to keep a request's bytes as they came only then.
+func AnyPluginPassesThrough() bool {
+	for _, pp := range heldPlugins() {
+		if pp.Passthrough {
+			return true
+		}
+	}
+	return false
+}
+
 // PluginProvider is the id OpenCode knows the plugin's provider p is by
 // (grok, kiro), whatever magpie names it; "" for one no plugin gives.
 func (p Provider) PluginProvider() string {

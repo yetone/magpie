@@ -182,6 +182,35 @@ A plugin can instead mark single models of its list with `searches: true` (on th
 
 A plugin only some of whose models run a client's web search tool marks them with `searchTool: true` (#1836: Command Code's plan runs it for the models #1590 lists and not the rest, keyed or signed in). The host passes it through (`plugin.Model.SearchTool`), and [`PluginSearchTool`](../../internal/provider/plugins.go) is `Searches` for that model alone, on its Anthropic or Responses API when the model is served there (`pluginProtocols`, with its `also`): [`searchesModel`](../../internal/gateway/search.go) honours it, so a client's `web_search` to that model goes to the plugin's `fetch` as sent, and the gateway picks the API the model searches on when it is served on more than one. On chat completions, and for the provider's other models, magpie's own search runs as before. `pluginCatalog` makes such a model `WebSearch` "native", as `searches` does, so magpie may search with it for other models (`pluginSearches`). Settings › Web search's switch for models that search by themselves (`settings.SearchAll`) still sends every search through magpie. `TestPluginModelSaidToSearch` (the fake plugin's `FAKE_SEARCH_TOOL`). A provider that acts only when asked (`provider.AskedOnly`: agy-cli, whose models run agy's own `search_web`) is never picked to search for another model (`searchRank`, `askedOnlySearcher`), nor listed to another magpie as searching (`webSearchOf`); Settings can still name it, as a manual-only searcher (`namedSearcherRank`). The host says so to plugins as `magpie.askedOnlySearches`, and agy-cli 0.1.203 says its provider `searches` only when it is there, so a client's `web_search` to any of its models goes to its `fetch` as sent and is answered by agy's own `search_web`, while a magpie that would pick it by itself never sees it said (tmr11235 on X, `TestAskedOnlyPluginSearchesOnlyWhenNamed`, the fake plugin's `FAKE_SEARCHES_ASKED`).
 
+## A plugin that wants the agent's request as sent
+
+A plugin's provider whose config hook sets `passthrough: true` on it (`cfg.provider[id].passthrough`, `plugin.Provider.Passthrough`, `provider.PluginPassesThrough`) is sent the agent's request as the agent sent it ([`plugin_as_sent.go`](../../internal/gateway/plugin_as_sent.go)). Jin's plugin forwards to a relay that checks what Claude Code sends, and that relay turned magpie's request away. Without the flag, the plugin gets none of the agent's headers (only `X-Magpie-*` about the caller), no `?beta=true`, and a body magpie rebuilt. That body has its keys in a new order, `cache_control` added, `stream` forced on and empty `tools` dropped.
+
+With the flag, a request relayed in the agent's own API reaches the plugin's `fetch` as follows:
+
+- **Body:** the agent's bytes. Only `model` is changed, to the name the plugin knows (`rewriteModel` keeps every other byte).
+- **Path and query:** the upstream path with the agent's query, minus a `key` parameter.
+- **Headers:** every header of the agent's that `provider.RequestHeaderPassable` passes, plus its `Accept` and `Content-Type` (`asSentHeader`). Its key to magpie, cookies, `X-Forwarded-*`, `Forwarded`, `Via` and `X-Real-Ip` never go.
+- **magpie's own headers:** the plugin is still told who asked, where and in which session (`X-Magpie-*`, as for every plugin), and its host never sends those on.
+
+Reaching it:
+
+- `handle` keeps a copy of the body right after it is read, before `requestModel` or anything else changes it. Only the request handed to `serveAgent` carries it, so a title, a compaction or another request magpie answers itself never does.
+- The first `serve` takes it (`takeAsSent`). A request magpie makes in that request's name (a search, a classifier, an advisor) finds it taken and goes as usual.
+- `serve` relays to such a provider even where it would have translated (a search, an advisor, a non-streaming ask to a provider that streams).
+- `passthrough` hands the request to `relayAsSent`, and `forward` to `forwardAsSent`, which skips every refit. The reply is written as it came; only its usage is read, and the reply's model is named as the agent asked.
+
+It is dropped, and the request goes the usual way, when something the user set changes it:
+
+- masking replaced a value;
+- a gateway hook or a JS middleware changed the body;
+- a middleware ran on a retry;
+- magpie's held conversation (`previous_response_id`) rebuilt it.
+
+Gemini's model-in-URL route doesn't carry it. A provider in another API than the agent's is translated as before.
+
+`TestPluginPassthroughSendsTheAgentsRequest` (whole and streamed, red on the old code with Jin's exact differences), `TestPluginWithoutPassthroughSentAsMagpieBuildsIt` and `TestPluginPassthroughStillMasked`.
+
 ## A plugin's service tiers
 
 A plugin says which service tiers its vendor serves a model at with `serviceTiers` on the model (#2514): ids such as `"priority"` and `"ultrafast"`, or objects with an `id`. The host keeps the ids (`tiersOf` in `host.js`, into `plugin.Model.ServiceTiers`), `pluginCatalog` puts them on the catalog model's `Tiers`, and [`CodexTiers`](../../internal/provider/codex_models.go) offers them to Codex, as `codexcat` names them (`priority` is Fast). In [`forwardTranslated`](../../internal/gateway/gateway.go) a request translated to the plugin's Chat or Responses keeps its `service_tier` (`Request.OwnTier`) only when it is among the model's tiers (`provider.PluginTiers`); a request relayed in its own protocol was sent as the client wrote it before, and still is. A model served at `priority` on its Chat or Responses API has fast mode ([`CanFast`](../../internal/provider/groupfast.go), via `pluginTierOn`), whichever plugin it is: it can be a group's fast member or an agent's fast pick, and it can be picked Ultrafast when it is served at `ultrafast` too (`UltraOn`). Fast mode in Claude's words (speed `"fast"`, or a fast pick from an agent on Claude's API) reaches the plugin as tier `priority`, or as `ultrafast` for an Ultrafast pick, when the model is served at that tier (Lovest on Discord). Cursor's `fast` flag and `-fast` siblings still give Cursor's plugin fast mode as before.

@@ -2395,6 +2395,10 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     // deferred tools (defer_loading, tool_reference) on its Anthropic API
     // as Anthropic's does; without it they are sent declared (#7350)
     deferredTools: cfg?.deferredTools === true,
+    // magpie's own field: the provider's upstream wants the agent's
+    // request as the agent sent it (its bytes, path, query and headers),
+    // which magpie then relays without a change of its own
+    passthrough: cfg?.passthrough === true,
     models: {},
   }
   if (md) for (const m of Object.values(md.models ?? {})) out.models[m.id] = fromModelsDev(md, m)
@@ -2944,6 +2948,7 @@ function rowOf(id, a, keys, stored, p, own) {
     decide: p.decide === true,
     searches: p.searches === true,
     deferredTools: p.deferredTools === true,
+    passthrough: p.passthrough === true,
     maxConcurrency: concurrencyOf(a),
     maxAccounts: atOnceOf(a),
     signedIn: keys.length > 0,

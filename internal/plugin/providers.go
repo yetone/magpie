@@ -217,11 +217,18 @@ type Provider struct {
 	// tool_addition blocks. Its config hook set deferredTools on it. A
 	// plugin that doesn't say so is sent them declared (#7350): a plugin
 	// that writes the tools into its vendor's prompt reads none of them.
-	DeferredTools bool    `json:"deferredTools,omitempty"`
-	SignedIn      bool    `json:"signedIn"`
-	AuthType      string  `json:"authType"`
-	AccountID     string  `json:"accountId"`
-	Models        []Model `json:"models"`
+	DeferredTools bool `json:"deferredTools,omitempty"`
+	// Passthrough says the provider's upstream wants the agent's request
+	// as the agent sent it: its config hook set passthrough on it. A
+	// request relayed in the agent's own API reaches the plugin's fetch
+	// with the agent's bytes (the model alone named as the plugin knows
+	// it), its path's query and its headers, none of magpie's changes;
+	// the reply goes back as it came (gateway/plugin_as_sent.go).
+	Passthrough bool    `json:"passthrough,omitempty"`
+	SignedIn    bool    `json:"signedIn"`
+	AuthType    string  `json:"authType"`
+	AccountID   string  `json:"accountId"`
+	Models      []Model `json:"models"`
 	// ListKept says Models are the last good list, kept because this
 	// answer fell back (keepListed). The relist loop asks soon once, then
 	// leaves a plugin that keeps falling back on its normal interval.
