@@ -6059,6 +6059,12 @@ details.adv-fold { display: block; }
 .quit-ask .quit-agents li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quit-ask .ag-note { grid-column: 1 / -1; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
 .quit-ask .quit-never { grid-column: 1 / -1; margin: 0 0 10px; font-size: 12px; }
+/* an agent's CLI uninstalled (agentcli.js): the command, the sessions' tick, what a failed run printed */
+.uninstall-ask :is(.un-cmd, label.tick, .un-err, .un-out) { grid-column: 1 / -1; }
+.uninstall-ask .un-cmd { display: block; margin: 2px 0 10px; padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.uninstall-ask label.tick { margin: 0 0 10px; }
+.uninstall-ask .un-err { margin: 0 0 6px; font-size: 12px; color: var(--red); }
+.uninstall-ask .un-out { max-height: min(34vh, 260px); overflow: auto; margin: 0 0 10px; padding: 8px; border-radius: 6px; background: var(--pill); font-family: var(--code-font, var(--code)); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 @media (max-width: 600px) {
   body.window .row.agent.conn { display: flex; }
   /* the name beside its logo; the link and the switch wrap under it when short of room */

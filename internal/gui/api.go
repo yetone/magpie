@@ -1678,6 +1678,44 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, c)
 	})
+	// uninstalls the agent's CLI with the package manager that installed
+	// it (haha1897 on X), magpie taken out of its config once it is gone;
+	// its sessions go to magpie's trash only when the user asks. Never
+	// from a page served to another computer.
+	mux.HandleFunc("POST /api/agents/uninstall/{id}", func(rw http.ResponseWriter, r *http.Request) {
+		if isWeb(w) {
+			http.Error(rw, "an agent is uninstalled on the computer it runs on", http.StatusForbidden)
+			return
+		}
+		a, err := agent.Find(r.PathValue("id"))
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		var in struct {
+			Sessions bool `json:"sessions"`
+		}
+		if r.ContentLength != 0 {
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+		}
+		res, err := a.UninstallCLI()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		out := struct {
+			agent.Uninstalled
+			Trashed *DeletedSessions `json:"trashed,omitempty"`
+		}{Uninstalled: res}
+		if in.Sessions && res.Still == "" {
+			t := TrashAgentSessions(a.ID)
+			out.Trashed = &t
+		}
+		writeJSON(rw, out)
+	})
 	// quits the agent's desktop app and opens it again, so it reads what
 	// magpie wrote: the row's Restart, after the user said yes to it
 	// Claude Desktop's Claude Magpie app on or off (#5671): the app made or
@@ -4425,6 +4463,12 @@ func fail(rw http.ResponseWriter, err error) {
 		} else if admin.Err != nil {
 			out["reason"] = admin.Err.Error()
 		}
+	}
+	// an agent's uninstall whose command failed: what it printed, for
+	// the sheet to show
+	var un *agent.UninstallError
+	if errors.As(err, &un) {
+		out["code"], out["command"], out["output"] = "uninstall_failed", un.Command, un.Output
 	}
 	// a bun this Windows or processor can't run at all: said, with what
 	// to do, in the reader's language (zgcwkj on Discord)
