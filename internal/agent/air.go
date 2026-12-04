@@ -31,6 +31,7 @@ package agent
 // kept in OpenCode's auth.json, doesn't do it.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -297,6 +298,8 @@ func airAt(home string, a *Agent, path string, done notice) *Agent {
 	// Magpie gone from acp.json it still reads, for Check to say so and a
 	// set again to put the entry back
 	model := func() string { v, _ := edit.GetJSON(ocPath, "model"); return v }
+	// command is the OpenCode acp.json's Magpie starts
+	command := func() string { v, _ := edit.GetJSON(path, entry+".command"); return v }
 	a.Path = path
 	a.Notice = func() string {
 		if !ours() {
@@ -314,6 +317,13 @@ func airAt(home string, a *Agent, path string, done notice) *Agent {
 		if !ours() {
 			return "Air's Magpie agent (" + filepath.Base(path) + ") is gone, so Air no longer reaches magpie"
 		}
+		// an OpenCode that isn't there, with one found now: setting it
+		// again (or the next sync) points the entry at that one
+		if cmd := command(); airGone(cmd) {
+			if bin := airOpenCode(home); bin != "" && bin != cmd {
+				return noticeAirOpenCodeMoved.say("command", cmd, "found", bin)
+			}
+		}
 		if s := wiringOff("Air", ocPath, func(k string) (string, bool) { return edit.GetJSON(ocPath, "provider."+magpieID+".options."+k) },
 			"baseURL", gatewayV1(), "apiKey", hereKey()); s != "" {
 			return s
@@ -323,12 +333,27 @@ func airAt(home string, a *Agent, path string, done notice) *Agent {
 		}
 		return ""
 	}
+	// with no OpenCode found at all, setting it again can't help: the
+	// row says to install it, and the next sync after points Air at it
+	a.Outside = func() string {
+		if !usesMagpie(model()) || !ours() {
+			return ""
+		}
+		if cmd := command(); airGone(cmd) && airOpenCode(home) == "" {
+			return noticeAirNoOpenCode.say("command", cmd)
+		}
+		return ""
+	}
 	a.ListOnly = true
 	a.Sync = func() error {
+		var mended error
+		if ours() {
+			mended = airMend(home, path, entry)
+		}
 		if wsl && ours() {
 			airWSLSync(path, id, model)
 		}
-		return syncJSONInOrder(ocPath, "provider."+magpieID, provider)
+		return errors.Join(mended, syncJSONInOrder(ocPath, "provider."+magpieID, provider))
 	}
 	a.Fields = []Field{{
 		Key: "model", Label: "model",
@@ -382,9 +407,42 @@ func airAt(home string, a *Agent, path string, done notice) *Agent {
 	return atomic(a, path, ocPath)
 }
 
+// airGone says whether cmd, the command of Air's Magpie agent, is an
+// OpenCode that isn't on this computer: the bare name magpie writes when it
+// found none (the IDE, started from the Dock or Start, has no shell PATH to
+// look it up on), or a path an update or the IDE's removal of its registry
+// agent took away. A command of another name is the user's, never judged.
+func airGone(cmd string) bool {
+	base := strings.ToLower(filepath.Base(cmd))
+	if ext := filepath.Ext(base); ext == ".exe" || ext == ".cmd" {
+		base = strings.TrimSuffix(base, ext)
+	}
+	if base != "opencode" {
+		return false
+	}
+	return !filepath.IsAbs(cmd) || !isFile(cmd)
+}
+
+// airMend points the Magpie entry in the acp.json at path at the OpenCode
+// found now when its command is gone (airGone): one installed after the
+// model was picked, or moved since. Only the command is written.
+func airMend(home, path, entry string) error {
+	cmd, _ := edit.GetJSON(path, entry+".command")
+	if !airGone(cmd) {
+		return nil
+	}
+	if bin := airOpenCode(home); bin != "" && bin != cmd {
+		return edit.SetJSON(path, edit.KV{Path: entry + ".command", Value: bin})
+	}
+	return nil
+}
+
 // what air says after a change (notice.go)
 var (
-	noticeAir1   = newNotice("Air runs magpie's models through OpenCode's ACP server, and OpenCode isn't installed here: install OpenCode (npm i -g --allow-scripts=@opencode/cli @opencode/cli), then pick Magpie in a new Air task.")
-	noticeAir2   = newNotice("In Air, start a new task and pick Magpie in its agent menu: magpie's models and routing groups are in its model menu.")
-	noticeAirIDE = newNotice("In your JetBrains IDE (2026.3, or 2026.2 with the Air plugin), pick Magpie in Air's agent menu — restart the IDE if it isn't listed yet: magpie's models and routing groups are in its model menu.")
+	noticeAir1 = newNotice("Air runs magpie's models through OpenCode's ACP server, and OpenCode isn't installed here: install OpenCode (npm i -g --allow-scripts=@opencode/cli @opencode/cli), then pick Magpie in a new Air task.")
+	noticeAir2 = newNotice("In Air, start a new task and pick Magpie in its agent menu: magpie's models and routing groups are in its model menu.")
+	// on the row, while Air's Magpie agent can't start
+	noticeAirOpenCodeMoved = newNotice("Air's Magpie agent starts {command}, which isn't on this computer; OpenCode is at {found}.")
+	noticeAirNoOpenCode    = newNotice("Air's Magpie agent starts {command}, and OpenCode isn't installed here, so Air lists no models: install OpenCode (npm i -g --allow-scripts=@opencode/cli @opencode/cli), and magpie points Air at it when it next starts.")
+	noticeAirIDE           = newNotice("In your JetBrains IDE (2026.3, or 2026.2 with the Air plugin), pick Magpie in Air's agent menu — restart the IDE if it isn't listed yet: magpie's models and routing groups are in its model menu.")
 )

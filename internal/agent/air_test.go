@@ -132,6 +132,78 @@ func TestAirWithoutOpenCode(t *testing.T) {
 	}
 }
 
+// A model picked while no OpenCode was found wrote the bare "opencode",
+// which an IDE started from the Dock or Start has no PATH to find, and
+// nothing wrote it again once OpenCode was installed (0xt7ink on X: Air
+// listed no models). The row says to install it while there is none; once
+// there is, the row says where it is and the next sync points the entry at
+// it, as it does when the OpenCode it named is gone (an update, the IDE's
+// registry agent removed). A command of another name is the user's.
+func TestAirMendsAGoneOpenCode(t *testing.T) {
+	home, dir := airHome(t, "")
+	a := air(home, filepath.Join(home, ".config"))
+	if err := a.Apply("model", "magpie/fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	acp := filepath.Join(dir, "acp.json")
+	cmd := func() string { v, _ := edit.GetJSON(acp, "agent_servers.Magpie.command"); return v }
+	if cmd() != "opencode" {
+		t.Fatalf("command = %q", cmd())
+	}
+	if d := a.Drift(); d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, "install OpenCode") {
+		t.Fatalf("drift with no OpenCode: %+v", d)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != "opencode" {
+		t.Fatalf("sync with no OpenCode wrote %q", cmd())
+	}
+
+	// OpenCode installed after the pick
+	bin := filepath.Join(home, ".opencode", "bin", "opencode")
+	writeFile(t, bin, "#!/bin/sh\n")
+	airOpenCode = func(string) string { return bin }
+	if d := a.Drift(); d == nil || d.Kind != "unwired" || !strings.Contains(d.Detail, bin) {
+		t.Fatalf("drift with OpenCode found: %+v", d)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != bin {
+		t.Fatalf("sync left command %q, want %q\n%s", cmd(), bin, readFile(acp))
+	}
+	if v, _ := edit.GetJSON(acp, "agent_servers.Magpie.args.0"); v != "acp" {
+		t.Fatalf("args: %s", readFile(acp))
+	}
+	if d := a.Drift(); d != nil {
+		t.Fatalf("drift after sync: %+v", d)
+	}
+
+	// the IDE removed the OpenCode it named, another is found
+	os.Remove(bin)
+	moved := filepath.Join(home, "Library", "Caches", "JetBrains", "IntelliJIdea2026.3", "acp-agents", "opencode-v2", "2.4.4", "opencode")
+	writeFile(t, moved, "#!/bin/sh\n")
+	airOpenCode = func(string) string { return moved }
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != moved {
+		t.Fatalf("sync left a gone command %q, want %q", cmd(), moved)
+	}
+
+	// a command of the user's own stays, whatever is found
+	if err := edit.SetJSON(acp, edit.KV{Path: "agent_servers.Magpie.command", Value: "bunx"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != "bunx" {
+		t.Fatalf("sync wrote over the user's command: %q", cmd())
+	}
+}
+
 // Magpie's entry taken out of acp.json by hand while its config still
 // names one of magpie's models is wiring gone, which setting it again puts
 // back; providers added later reach the config's model list, and Sync

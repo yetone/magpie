@@ -124,12 +124,19 @@ func airWSLPut(acp, id, v string) {
 
 // airWSLSync keeps each distro's provider at the address and key the
 // distro reaches the gateway with now (it changes with a restart under
-// NAT), and gives a distro found since its entry, once: an entry the
-// user took out, whose config is still there, stays out.
+// NAT), its entry's command on the OpenCode the distro has now when the
+// one it named is gone, and gives a distro found since its entry, once:
+// an entry the user took out, whose config is still there, stays out.
 func airWSLSync(acp, id string, model func() string) {
 	for _, w := range airWSLs() {
 		switch {
 		case w.ours(acp):
+			// an OpenCode gone from the distro, with one found there now
+			if cur, _ := edit.GetJSON(acp, w.entry+".command"); w.bin != "opencode" && cur != w.bin && airGone(cur) {
+				if err := edit.SetJSON(acp, edit.KV{Path: w.entry + ".command", Value: w.bin}); err != nil {
+					log.Printf("Air's Magpie agent for WSL %s: %v", w.d.Name, err)
+				}
+			}
 			if err := syncJSONInOrder(w.cfg, "provider."+magpieID, w.provider(id)); err != nil {
 				log.Printf("Air's Magpie agent for WSL %s: %v", w.d.Name, err)
 			}

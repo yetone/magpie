@@ -70,6 +70,17 @@ func TestAirIDEAddsMagpieAgentForWSLProjects(t *testing.T) {
 	if v, _ := edit.GetJSON(cfg, "provider.magpie.options.baseURL"); v != d.base()+"/v1" {
 		t.Fatalf("sync left baseURL %q", v)
 	}
+	// the OpenCode the entry named is gone from the distro, which has
+	// one elsewhere now: sync points the entry at it
+	if err := edit.SetJSON(acp, edit.KV{Path: entry + ".command", Value: d.local("/home/me/.npm-global/bin/opencode")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := edit.GetJSON(acp, entry+".command"); v != d.local("/home/me/.opencode/bin/opencode") {
+		t.Fatalf("sync left the distro's command %q\n%s", v, readFile(acp))
+	}
 	// taking Magpie off takes its entries and the distro's config out, the
 	// user's agent stays
 	if err := a.Apply("model", ""); err != nil {
