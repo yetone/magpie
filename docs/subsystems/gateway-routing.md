@@ -212,7 +212,12 @@ on X), else the one magpie's own work is done with (`draftAuto`, which is
 `translateAuto`), which that row and the picker show as Automatic. The
 draft's Drafted by is the same pick (`draftBy`): a model picked there is
 saved to `groupDraft` through `POST /api/settings` and the last ask is
-drafted again with it. A pick `provider.Resolve` can't find is passed over
+drafted again with it. Before anything is drafted, the box's line under
+the words names the model that will draft (`drafterPick`, from Settings'
+`groupDraft`, else `translateAuto`) with the same picker, which only saves
+the pick; once a draft is in, Drafted by takes its place, so there is one
+switch at a time (YALLFM on X). Smart edit's group as it is shows it too.
+A pick `provider.Resolve` can't find is passed over
 for Automatic's model and kept, never replaced by magpie's: the reply's
 `missing` and the state's `groupDraftMissing` say it in the draft and in
 the row (`TestGroupDraftPickedModel`, `group-draft-model.test.cjs`). It

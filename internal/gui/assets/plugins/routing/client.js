@@ -8900,7 +8900,7 @@ function routingPage(part) {
           ideas.append(b);
         }
         parts.push(ideas);
-        acts.append(el("span", "grow"), button("Cancel", "", closeSmart), button("Draft it", "primary", () => askSmart(smartText.value)));
+        acts.append(drafterPick(), el("span", "grow"), button("Cancel", "", closeSmart), button("Draft it", "primary", () => askSmart(smartText.value)));
         parts.push(acts);
       }
       for (const p of parts) if (box.contains(p)) had.kept.add(p);
@@ -8968,8 +8968,8 @@ function routingPage(part) {
       }
       parts.push(ideas);
     }
-    if (d.model) acts.append(draftBy(g, d));
-    acts.append(el("span", "grow"), button("Cancel", "", closeSmart));
+    // the model it was drafted with, else (Smart edit's group as it is) the one that will draft it
+    acts.append(d.model ? draftBy(g, d) : drafterPick(), el("span", "grow"), button("Cancel", "", closeSmart));
     // the group as it is has nothing to allow yet
     if (!d.current) acts.append(button("Edit", "", editSmart), button(s.of ? "Allow and save" : "Allow and create", "primary rt-gsmart-ok", createSmart));
     if (d.model && d.missing && !s.busy) parts.push(el("div", "note err rt-gsmart-missing", t("{model}, picked to draft groups, isn't set up any more: its provider was removed or turned off, or no longer has it. {auto}, the automatic choice, drafted this one. Pick another model below.", { model: d.picked, auto: memberLabel(g, d.model) })));
@@ -8985,23 +8985,61 @@ function routingPage(part) {
   // Advanced's Group drafting (settings.GroupDraft), kept for every draft
   // after, and the last ask is drafted again with it
   function draftBy(g, d) {
+    return drafterButton(t("Drafted by {m}", { m: memberLabel(g, d.model) }), d.missing ? "" : d.picked || "", d.auto, (v) => pickDrafter(v, d));
+  }
+  // drafterPick: before anything is drafted, the model that will draft
+  // it, which the same picker changes (YALLFM on X: Drafted by showed
+  // only once a first draft was in). It is read from Settings
+  // (groupDraft, else Automatic's translateAuto, as draftModel chooses),
+  // so it comes into its place once they are read; nothing to draft
+  // with, nothing shown. Its holder (no box of its own) is filled again
+  // in place: the box isn't drawn again, which would take the focus
+  // from the words being typed
+  let gDrafterRead = null;
+  function drafterPick() {
+    const at = el("span", "rt-gsmart-pick");
+    at.style.display = "contents";
+    if (!prefs) {
+      gDrafterRead ||= loadSettings().catch(() => {}).finally(() => {
+        gDrafterRead = null;
+        drafterAgain();
+      });
+      return at;
+    }
+    const pick = prefs.groupDraft || "", gone = !!pick && pick === prefs.groupDraftMissing, auto = prefs.translateAuto || "";
+    const m = pick && !gone ? pick : auto;
+    if (m) at.append(drafterButton(t("Drafts with {m}", { m: memberLabel({}, m) }), gone ? "" : pick, auto, (v) => pickDrafter(v, null)));
+    return at;
+  }
+  function drafterAgain() {
+    const at = prefs && gSmartBox?.querySelector(".acts > .rt-gsmart-pick");
+    if (!at) return;
+    const had = at.contains(document.activeElement), now = drafterPick();
+    at.replaceWith(now);
+    if (had) now.querySelector("button")?.focus({ preventScroll: true });
+  }
+  function drafterButton(label, value, auto, onPick) {
     const b = el("button", "text rt-gsmart-by");
     b.type = "button";
     b.setAttribute("aria-haspopup", "menu");
-    b.append(el("span", "", t("Drafted by {m}", { m: memberLabel(g, d.model) })), svg(CHEV, 11, 1.6));
+    b.append(el("span", "", label), svg(CHEV, 11, 1.6));
     const opt = (x) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
     const subs = groups.groups.filter((x) => !x.hidden)
       .map((x) => ({ value: "group/" + x.id, label: x.name, note: "group/" + x.id, icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
-    b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "groupDraft", label: "model", value: d.missing ? "" : d.picked || "",
-      options: [{ value: "", label: t("Automatic"), note: d.auto ? memberLabel(g, d.auto) : "", reset: true }, ...subs, ...newestFirst(groups.models).map(opt)],
-      onPick: (v) => pickDrafter(v, d) }, b, ev);
+    b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "groupDraft", label: "model", value,
+      options: [{ value: "", label: t("Automatic"), note: auto ? memberLabel({}, auto) : "", reset: true }, ...subs, ...newestFirst(groups.models).map(opt)],
+      onPick }, b, ev);
     return b;
   }
+  // pickDrafter saves a pick (settings.GroupDraft). Made in a draft (d),
+  // the last ask is drafted again with it; made before one, the box says
+  // the model the first draft will be made with
   async function pickDrafter(v, d) {
-    if (v === (d.picked || "") && !d.missing) return;
+    if (d ? v === (d.picked || "") && !d.missing : prefs && v === (prefs.groupDraft || "") && prefs.groupDraft !== prefs.groupDraftMissing) return;
     try { if (!prefs) await loadSettings(); } catch (e) { return status(e.message, "err"); }
     await savePrefs({ ...prefsKeep(prefs), groupDraft: v });
     if ((prefs.groupDraft || "") !== v) return; // the save failed, and said so
+    if (!d) return drafterAgain();
     // drafted again with it, if nothing else was asked meanwhile
     const again = gSmart?.draft === d && !gSmart.busy ? gSmart.again : null;
     if (again) askSmart(again.text, again.before);

@@ -137,6 +137,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const box = page.locator(".rt-gsmart"), text = box.locator(".rt-gsmart-text");
           await text.fill("big for code");
           await text.press("Enter");
+          // the box names its model before a draft too: the draft's own
+          // Drafted by is read once the draft is in
+          await box.locator(".rt-gsmart-ok").waitFor();
           const by = box.locator("button.rt-gsmart-by");
           await by.waitFor();
           await still(box);
@@ -197,6 +200,95 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(posts.length, n, JSON.stringify(posts.slice(n)));
           assert.deepEqual(page.errors, []);
           await page.context().close();
+        });
+
+        // YALLFM on X again: the model showed, and could be changed, only
+        // once a first draft was in. Now Smart create (and Smart edit)
+        // name it under the words as they open, with the same picker and
+        // setting, and the draft's Drafted by takes its place: one switch
+        await t.test(`${lang} at ${width}px: before a draft, the box names the model that will draft it, and picks it`, async () => {
+          const posts = [], cur = settingsPayload(lang, {});
+          const page = await open(lang, cur, width, posts, "?view=groups");
+          await page.locator(".rt-groups > .rt-group").first().waitFor();
+          await page.locator(".rt-gsmartbtn").click();
+          const box = page.locator(".rt-gsmart"), text = box.locator(".rt-gsmart-text");
+          const by = box.locator("button.rt-gsmart-by");
+          await by.waitFor();
+          await still(box);
+          assert.equal((await by.textContent()).trim(), await say(page, "Drafts with {m}", { m: "A · Small" }), "Automatic's model");
+          // it comes in once Settings are read, leaving the focus in the words
+          assert.equal(await text.evaluate((e) => e === document.activeElement), true, "the words box kept the focus");
+          assert.equal(await by.getAttribute("aria-haspopup"), "menu");
+          assert.equal(await by.locator("svg").count(), 1, "a picker's chevron");
+          assert.equal(await box.locator(".rt-gsmart-by").count(), 1);
+          assert.equal(await box.locator(".acts button.rt-gsmart-by").count(), 1, "in the line under the words");
+          const tb = await text.boundingBox(), b = await by.boundingBox();
+          assert(b.y > tb.y + tb.height, `under the words: ${JSON.stringify([tb, b])}`);
+          assert(b.x >= 0 && b.x + b.width <= width + 0.5, `off the window: ${JSON.stringify(b)}`);
+          assert.equal(await fits(page), 0, "no sideways scroll");
+          shots.push([`${lang}-${width}-before`, await page.screenshot()]);
+
+          // picked before a word is drafted: saved as the draft's picker
+          // saves it, nothing drafted, the words kept
+          await text.fill("big for code");
+          await by.click();
+          await page.locator("#pop").waitFor({ state: "visible" });
+          const items = await page.locator("#list li:not(.group)").allInnerTexts();
+          assert(items[0].startsWith(w.auto) && items[0].includes("Small"), items.join(" | "));
+          assert(items.some((x) => x.includes("Mine")), items.join(" | "));
+          await pickItem(page, page.locator("#list li:not(.group)", { hasText: "Big" }).first());
+          await by.filter({ hasText: "Big" }).waitFor();
+          assert.equal((await by.textContent()).trim(), await say(page, "Drafts with {m}", { m: "A · Big" }));
+          const saved = posts.filter((p) => p[0] === "settings");
+          assert.equal(saved.length, 1, JSON.stringify(posts));
+          assert.equal(saved[0][1].groupDraft, "a/big");
+          assert.equal(saved[0][1].lang, lang, "the rest of Settings is sent as it is");
+          assert.equal(posts.filter((p) => p[0] === "draft").length, 0, "nothing drafted yet");
+          assert.equal(await text.inputValue(), "big for code");
+          // the one picked already changes nothing
+          await by.click();
+          await page.locator("#pop").waitFor({ state: "visible" });
+          await pickItem(page, page.locator("#list li:not(.group)", { hasText: "Big" }).first());
+          await settle(page);
+          await page.waitForTimeout(300);
+          assert.equal(posts.length, 1, JSON.stringify(posts));
+
+          // drafted with it, and Drafted by is the one switch then
+          await text.press("Enter");
+          await box.locator(".rt-gsmart-ok").waitFor();
+          await still(box);
+          assert.equal(posts.filter((p) => p[0] === "draft").length, 1);
+          assert.equal(await box.locator(".rt-gsmart-by").count(), 1, "one switch");
+          assert.equal((await by.textContent()).trim(), await say(page, "Drafted by {m}", { m: "A · Big" }));
+          assert.deepEqual(page.errors, []);
+          await page.context().close();
+
+          // a pick that is gone: the box names Automatic's model, which
+          // drafts in its place
+          const goneCur = settingsPayload(lang, { groupDraft: "gone/drafter", groupDraftMissing: "gone/drafter" });
+          const gone = await open(lang, goneCur, width, posts, "?view=groups");
+          await gone.locator(".rt-groups > .rt-group").first().waitFor();
+          await gone.locator(".rt-gsmartbtn").click();
+          const goneBy = gone.locator(".rt-gsmart button.rt-gsmart-by");
+          await goneBy.waitFor();
+          assert.equal((await goneBy.textContent()).trim(), await say(gone, "Drafts with {m}", { m: "A · Small" }));
+          assert.deepEqual(gone.errors, []);
+          await gone.context().close();
+
+          // Smart edit, before its first change, names it too
+          const edit = await open(lang, settingsPayload(lang, { groupDraft: "a/big" }), width, [], "?view=groups");
+          const row = edit.locator('.rt-group[data-id="mine"]');
+          await row.waitFor();
+          await row.click({ button: "right" });
+          await edit.locator(".row-menu .rm-item", { hasText: await say(edit, "Smart edit") }).click();
+          const editBy = edit.locator(".rt-gsmart button.rt-gsmart-by");
+          await editBy.waitFor();
+          assert.equal((await editBy.textContent()).trim(), await say(edit, "Drafts with {m}", { m: "A · Big" }));
+          assert.equal(await edit.locator(".rt-gsmart .rt-gsmart-by").count(), 1);
+          assert.equal(await fits(edit), 0);
+          shots.push([`${lang}-${width}-edit-before`, await edit.screenshot()]);
+          assert.deepEqual(edit.errors, []);
+          await edit.context().close();
         });
 
         await t.test(`${lang} at ${width}px: a drafting pick that is gone is said in the draft`, async () => {
