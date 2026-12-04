@@ -1015,6 +1015,10 @@ type providersJSON struct {
 	PluginPartners []pluginPartnerJSON `json:"pluginPartners,omitempty"`
 	Excluded       []excludedJSON      `json:"excluded"` // sign-ins magpie found but will not share
 	Gateway        gatewayJSON         `json:"gateway"`
+	// Deciders are the decision models magpie offers, as a routing
+	// group's pickers offer them (deciderRefs): a model's Effort is
+	// decided by one of them
+	Deciders []modelRef `json:"deciders"`
 	// CodexDaemon is the account Codex's background app-server is still
 	// signed in to after Codex was switched to another; "" when none is
 	// left behind (provider.CodexDaemonStale).
@@ -1905,6 +1909,7 @@ func providersState() providersJSON {
 		s.Excluded = append(s.Excluded, e)
 	}
 	findGroup := groupsOnce(provider.GroupFinder())
+	s.Deciders = deciderRefs(nil)
 	uses := agentUses(agents, findGroup)
 	desktop := desktopNumbers(uses)
 	have := map[string]bool{}

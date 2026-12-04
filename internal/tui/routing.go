@@ -260,8 +260,9 @@ func memberOptions(skip []string, self string) []agent.Option {
 		}
 	}
 	if self == "" || decides {
-		// those of a provider's picks, as the Routing view's picker offers
-		for _, e := range provider.OfferedDeciders(nil) {
+		// those of a provider's picks and those named already, as the
+		// Routing view's picker offers (provider.PickerDeciders)
+		for _, e := range provider.PickerDeciders() {
 			if !slices.Contains(skip, e.ID) {
 				out = append(out, agent.Option{Value: e.ID, Note: e.Name + " · " + tr("decision model")})
 			}

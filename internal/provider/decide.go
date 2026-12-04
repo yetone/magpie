@@ -831,6 +831,29 @@ func OfferedDeciders(keep func(id string) bool) []Entry {
 	return deciders(keep)
 }
 
+// PickerDeciders are the OfferedDeciders a picker of a decision model
+// offers: a routing group's, and a model's Effort in its Model settings
+// (ModelEffortBy). One a group names already, as a member or a
+// classifier, or that decides a model's effort, is offered whatever the
+// picks, so what was picked before still reads as a decision model. It is
+// the one list both pickers take (GoldenLoaf12h on X: Effort made its own
+// in the page and missed a Jev the routing groups offered).
+func PickerDeciders() []Entry {
+	named := map[string]bool{}
+	for _, g := range sharedGroups() {
+		for _, m := range g.Members {
+			named[m] = true
+		}
+		for _, c := range g.Classifiers() {
+			named[c] = true
+		}
+	}
+	for _, by := range heldSettings().ModelEffortDeciders {
+		named[by] = true
+	}
+	return OfferedDeciders(func(id string) bool { return named[id] })
+}
+
 // deciders are Deciders, less the unpicked ones keep doesn't name when
 // keep is given.
 func deciders(keep func(id string) bool) []Entry {

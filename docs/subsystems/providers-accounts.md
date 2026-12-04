@@ -297,7 +297,15 @@ conversation picks omit them. What a routing group's pickers, templates and
 the TUI offer is `OfferedDeciders`: with picks saved, only the picked
 decision models plus any a group names already, as the provider editor
 shows the rest unpicked (coeo91 on Discord: two free OpenRouter models
-picked, OpenRouter's decision models still offered beside them). A
+picked, OpenRouter's decision models still offered beside them). The
+pickers take it as `PickerDeciders`, which keeps one a group or a model's
+Effort names, and the GUI gets that one list as `deciders` on both
+`/api/groups` and `/api/providers` (`deciderRefs`): a model's Effort in
+Model settings offers it as a routing group's Decided by does. Effort made
+its own list from each provider's models before, and left out a Jev a
+gateway serves beside its chat models (Vercel AI Gateway's), which the
+groups offered (GoldenLoaf12h on X; `TestProvidersOfferTheGroupsDeciders`,
+`TestPickerDecidersKeepEffortPicks`). A
 vendor's own one decision model beside its chat models (`bailianApart`: a
 Bailian plan's, Ark's pay as you go) is no list to pick from, and is
 offered whatever the picks. Only remote decision entries use `entryFor`

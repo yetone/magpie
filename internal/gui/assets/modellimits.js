@@ -189,17 +189,16 @@ function modelSpeedFill(at, m, changed) {
 // rates each turn as it begins, as a routing group's whose effort is
 // picked per turn does, and the model is asked for that level, staged as
 // modelPrefs[id].effortBy. Offered where the model reasons and a decision
-// model is set up; empty is the agent's own level.
+// model is set up; empty is the agent's own level. The decision models
+// are the server's list, the one a routing group's pickers offer
+// (providers.deciders, provider.PickerDeciders): a list made here from
+// each provider's own models left out a Jev the groups offered
+// (GoldenLoaf12h on X).
 function modelEffortByFill(at, m, changed) {
   const id = m.id, prefs = draft.modelPrefs = draft.modelPrefs || {};
   const own = () => (prefs[id]?.effortBy ?? m.effortBy) || "";
-  const deciders = [];
-  for (const q of providers.providers || []) {
-    if (!q.decide || q.off) continue;
-    for (const d of new Set([...(q.models || []).map((x) => x.id), ...(q.deciders || [])])) {
-      if (decidesModel(q, d)) deciders.push({ v: q.id + "/" + d, name: d, literalName: true, note: q.name || q.id });
-    }
-  }
+  const deciders = (providers.deciders || []).filter((d) => typeof d?.id === "string" && d.id.startsWith(d.provider + "/"))
+    .map((d) => ({ v: d.id, name: d.id.slice(d.provider.length + 1), literalName: true, note: d.providerName || d.provider }));
   if (!own() && (!m.efforts?.length || !deciders.length)) return [];
   const box = el("div", "msame meffortby");
   const b = el("button", "sess-pick");

@@ -8,6 +8,12 @@
 // nor has any model with no decision model set up. Every language,
 // Chromium and WebKit, at a phone's width and wide; the API is faked,
 // nothing reaches the network.
+//
+// The decision models offered are the server's list, the one a routing
+// group's pickers take (providers.deciders): GoldenLoaf12h came back with
+// a Jev the groups offered and Effort didn't, as the page made its own
+// list from each provider's models. Here Vercel's Jev is on that list
+// while Vercel's own models are its chat models alone.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -30,7 +36,11 @@ function serve(lang, posts, jev = true) {
     agents: [], key: { set: true, masked: "sk-…5678" }, ready: true,
   };
   const ts = { id: "ts", name: "TypeSafe", icon: "generic", decide: "https://api.typesafe.example/v1", chat: "", responses: "", anthropic: "", models: [{ id: "jev-latest", name: "jev-latest", on: true, efforts: [] }], agents: [], key: { set: true, masked: "ts-…9" }, ready: true };
-  const providers = { providers: jev ? [relay, ts] : [relay], presets: [], excluded: [], gateway: { running: true, window: true } };
+  // a gateway that serves chat and System One, its models list its chat
+  // models alone: its Jev is on the server's list all the same
+  const vercel = { id: "vercel", name: "Vercel AI Gateway", icon: "vercel", chat: "https://ai-gateway.example/v1", responses: "", anthropic: "", decide: "https://ai-gateway.example/v1/decisions", models: [{ id: "openai/gpt-6", name: "openai/gpt-6", on: true, efforts: [] }], agents: [], key: { set: true, masked: "vk-…1" }, ready: true };
+  const deciders = jev ? [{ id: "ts/jev-latest", name: "Jev", provider: "ts", providerName: "TypeSafe" }, { id: "vercel/jev-latest", name: "Jev", provider: "vercel", providerName: "Vercel AI Gateway" }] : [];
+  const providers = { providers: jev ? [relay, ts, vercel] : [relay, vercel], deciders, presets: [], excluded: [], gateway: { running: true, window: true } };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (data) => route.fulfill({ json: data });
@@ -86,9 +96,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await menu.waitFor();
         assert.equal(await page.evaluate(() => scrollY), y, "a click never scrolls the page");
         assert.equal(await menu.locator(".pm-head").innerText(), head);
-        assert.deepEqual(await menu.locator(".pm-name").allTextContents(), [agents, "jev-latest"]);
+        assert.deepEqual(await menu.locator(".pm-name").allTextContents(), [agents, "jev-latest", "jev-latest"], "every decision model the routing groups offer");
         assert.equal(await menu.locator(".pm-item.on .pm-name").innerText(), agents);
         assert.equal(await menu.locator(".pm-item").nth(1).locator(".pm-note").innerText(), "TypeSafe", "its provider is told");
+        assert.equal(await menu.locator(".pm-item").nth(2).locator(".pm-note").innerText(), "Vercel AI Gateway", "a gateway's Jev its own models leave out");
         await menu.locator(".pm-item").nth(1).click();
         await menu.waitFor({ state: "hidden" });
         assert.equal(await pick.innerText(), "jev-latest");

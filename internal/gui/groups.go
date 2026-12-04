@@ -499,9 +499,8 @@ func groupsState() groupsJSON {
 		}
 		return testWhy(p)
 	}
-	// the decision models a group's pickers offer: a provider's picks, and
-	// any a group names already, whatever the picks, so its card still
-	// reads it as a decision model
+	// the models the groups name: a drawing model one names is listed
+	// whatever its editor hides
 	named, all := map[string]bool{}, provider.Groups()
 	for _, g := range all {
 		for _, m := range g.Members {
@@ -511,9 +510,7 @@ func groupsState() groupsJSON {
 			named[c] = true
 		}
 	}
-	for _, e := range provider.OfferedDeciders(func(id string) bool { return named[id] }) {
-		out.Deciders = append(out.Deciders, modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Sub: e.Provider.Account != nil, ModelTest: testWhyOf(*e.Provider, e.Model), Released: e.ReleaseDate()})
-	}
+	out.Deciders = deciderRefs(testWhyOf)
 	out.Accounts = groupAccounts(all)
 	out.GatewayKeys = groupKeys()
 	served := provider.Served()
@@ -837,4 +834,22 @@ func groupRoutes(mux *http.ServeMux) {
 		st.Moved, st.Shared = moved, shared
 		writeJSON(rw, st)
 	})
+}
+
+// deciderRefs are the decision models a picker of one offers
+// (provider.PickerDeciders): a routing group's classifier and member
+// pickers, and a model's Effort in its Model settings, which made a
+// list of its own in the page and missed a Jev the routing groups
+// offered (GoldenLoaf12h on X). testWhy says why one can't be tested on
+// its own; nil leaves it unsaid.
+func deciderRefs(testWhy func(p provider.Provider, model string) string) []modelRef {
+	out := []modelRef{}
+	for _, e := range provider.PickerDeciders() {
+		r := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
+		if testWhy != nil {
+			r.ModelTest = testWhy(*e.Provider, e.Model)
+		}
+		out = append(out, r)
+	}
+	return out
 }
