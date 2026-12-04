@@ -13830,8 +13830,8 @@ function renderAccounts(a, p) {
         line.append(forget, use);
       }
     }
-    // agy-cli's is read only when refreshed, of the account agy is on (provider.UsageReadWhenAsked)
-    if (quota && !l.lapsed && (!a.askedUsage || l.active)) line.querySelector(".plan").after(accountRefresh(a.agent, p, l.user));
+    // agy-cli's and agy-tui's are read only when refreshed, each account on its own row (provider.UsageReadWhenAsked, #8908)
+    if (quota && !l.lapsed) line.querySelector(".plan").after(accountRefresh(a.agent, p, l.user));
     const aq = accountQuota(l.lapsed ? { [l.user]: { error: t(l.lapsed) } } : a.noUsage ? { [l.user]: { error: t(AGY_NO_USAGE), said: t("magpie doesn't read Antigravity's usage") } } : quota, l.user, capFor, p ? (m, w) => windowCapMeter(m, p, l.user, w) : null, a.agent);
     // its plan's end, under its line (danzi002); a ChatGPT API sign-in
     // tells none, its Codex twin's reading does (tmr11235 on X)
@@ -14070,8 +14070,8 @@ function quotaError(err, q) {
   if (/^ClinePass limits couldn't be read/.test(err)) return t("ClinePass limits couldn't be read — hover for why");
   // ChatGPT's and agy-cli's (errNotAsked, codex_usage_words.go, siwcNoUsage, errAgyNotAsked; hmy, danzi002 on Discord)
   if (/not read yet: magpie reads allowances only when you ask/.test(err)) return t("Not read yet — magpie reads allowances only when you ask; refresh this card to read it");
-  // agy-cli's: an account agy isn't on isn't read (agy_asked.go); one it
-  // is on says the line above until refreshed
+  // agy-cli's: with Only switch agy's sign-in on, an account agy has left
+  // that has no home of its own isn't read (agyCanRefresh, agy_asked.go)
   if (/^agy isn't signed in to this a/.test(err)) return t("Read only for the account agy is on");
   if (/^ChatGPT's Cloudflare check turned the usage read away/.test(err)) return t("ChatGPT's Cloudflare check stopped the read — usually a proxy or VPN address; try another one");
   const chatgpt = /^ChatGPT answered the usage read with HTTP (\d{3})/.exec(err);

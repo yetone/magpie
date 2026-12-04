@@ -25,7 +25,7 @@ const back = new Date(Date.now() + 3 * 60e3).toISOString();
 const agy = () => ({
   id: "agy-cli", name: "Antigravity (local agy CLI)", icon: "generic", chat: "plugin://agy-cli/v1", responses: "", anthropic: "", catalog: "", routing: "smart",
   models: [{ id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", on: true }], agents: [], fallback: [], headers: {}, keyList: [], key: {}, proxy: "",
-  account: { agent: "agy-cli", agentName: "Antigravity (local agy CLI)", user: USER, builtin: "agy-cli", askedUsage: true, agyOn: USER,
+  account: { agent: "agy-cli", agentName: "Antigravity (local agy CLI)", user: USER, builtin: "agy-cli", agyOn: USER,
     logins: [{ user: USER, active: true, on: true }] },
   accountRests: {
     [USER]: [{ why: "quota", status: 429, until, at, key: `agy-cli@${USER}/gemini-3.8-flash`, model: "gemini-3.8-flash", notice: true, error: AGY }],

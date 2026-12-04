@@ -182,7 +182,7 @@ func loginUsageShown(ctx context.Context, agent string) map[string]SubscriptionQ
 	}
 	if pp, ok := pluginOfAgent(agent); ok && pp.ID == agyCLIID && !settings.AccountDiscoveryOff() {
 		ls := pluginAskableLogins(pp)
-		out := keptAgyUsage(ls)
+		out := keptAgyUsage(pp, ls)
 		for _, l := range ls {
 			if _, ok := out[l.User]; !ok {
 				out[l.User] = SubscriptionQuota{Provider: PluginID(pp.ID), User: l.User, Windows: []QuotaWindow{}, Error: errAgyNotOn}

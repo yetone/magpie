@@ -101,8 +101,8 @@ func TestAgyAutoReadsTheAccountAgyIsOn(t *testing.T) {
 	if row := LoginUsageShown(ctx, agyCLIID)[on]; row.AsOf == nil || len(row.Windows) != 1 {
 		t.Fatalf("the account row between reads: %+v", row)
 	}
-	if row := LoginUsageShown(ctx, agyCLIID)[other]; len(row.Windows) != 0 || row.Error != errAgyNotOn {
-		t.Fatalf("the account agy isn't on: %+v, want only that it isn't read", row)
+	if row := LoginUsageShown(ctx, agyCLIID)[other]; len(row.Windows) != 0 || row.Error != errAgyNotAsked.Error() {
+		t.Fatalf("the account agy isn't on: %+v, want that it is read when refreshed (#8908)", row)
 	}
 
 	agyAutoAge(agyAutoReadEvery - time.Minute)

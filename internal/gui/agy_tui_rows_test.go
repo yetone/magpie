@@ -12,10 +12,11 @@ import (
 )
 
 // swag15183972801 on X asked where agy-tui's quota is. An agy-tui that
-// reads usage (0.1.14 and later) has its rows refreshed one by one, as
-// another plugin's are: no noUsage, and askedUsage (the one account agy
-// is on) stays agy-cli's. An older agy-tui, with no usage hook, and the
-// withdrawn Antigravity plugin still say magpie doesn't read theirs.
+// reads usage (0.1.14 and later), and agy-cli (#8908), have their rows
+// refreshed one by one, as another plugin's are: no noUsage, and no
+// askedUsage, which once gave agy-cli's refresh to the row of the account
+// agy is on alone. An older agy-tui, with no usage hook, and the withdrawn
+// Antigravity plugin still say magpie doesn't read theirs.
 func TestAgyTUIRowsRefreshOneByOne(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("MAGPIE_BUN", "") // nothing here runs a plugin
@@ -52,7 +53,7 @@ func TestAgyTUIRowsRefreshOneByOne(t *testing.T) {
 		{"agy-tui", true, false, false},
 		{"agy-tui", false, true, false},
 		{"antigravity", true, true, false},
-		{"agy-cli", true, false, true},
+		{"agy-cli", true, false, false},
 	} {
 		got := row(c.id, c.usage)
 		if got["noUsage"] == true != c.noUsage || got["askedUsage"] == true != c.asked {
