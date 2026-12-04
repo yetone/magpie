@@ -186,6 +186,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.deepEqual(errors, []);
     });
 
+    test(`${engine} ${lang}: a group's page is as wide as the gallery it opened from`, async (t) => {
+      // the owner's window: a card capped at 760px left a third of it blank
+      const { page, view, errors } = await open(t, engine, lang, "wide", { reducedMotion: "reduce", viewport: { width: 1472, height: 900 } });
+      const card = view.locator(".rt-gal-card[data-id=g1]");
+      await card.waitFor();
+      const cards = await view.locator(".rt-gal-cards").boundingBox();
+      await card.click();
+      await view.locator(".rt-gal-detail .rt-gf-rows > li").nth(2).waitFor();
+      const d = await view.locator(".rt-gal-detail").boundingBox();
+      assert(Math.abs(d.x - cards.x) <= 1 && Math.abs(d.x + d.width - (cards.x + cards.width)) <= 1, `the page ${JSON.stringify(d)} spans the gallery ${JSON.stringify(cards)}`);
+      // its rows take the room, inside it
+      for (const b of await view.locator(".rt-gf-rows > li").evaluateAll((ls) => ls.map((l) => l.getBoundingClientRect().toJSON()))) assert(b.right <= d.x + d.width + 0.5 && b.right >= d.x + d.width - 40, `a row ${JSON.stringify(b)} short of or past the card`);
+      assert.deepEqual(errors, []);
+    });
+
     test(`${engine} ${lang}: a group without rules plays its routing, narrow too`, async (t) => {
       const { page, view, errors, say } = await open(t, engine, lang, "sim", { reducedMotion: "reduce", viewport: { width: 420, height: 780 } });
       await view.locator(".rt-gal-card[data-id=g2]").click();

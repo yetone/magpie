@@ -1523,10 +1523,12 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 /* a group opened: what it is, how it routes, its models as they'd be here */
 .rt-gal-dhead { display: flex; align-items: center; height: 26px; }
 .rt-gal-back { white-space: nowrap; }
-.rt-gal-detail { display: grid; gap: 10px; padding: 16px 18px; max-width: 760px; }
+/* as wide as the cards it opened from: its stage needs the room; only its
+   words keep a reading width */
+.rt-gal-detail { display: grid; gap: 10px; padding: 16px 18px; }
 .rt-gal-detail h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: calc(600 + var(--ui-shift, 0)); line-height: 1.35; overflow-wrap: anywhere; }
 .rt-gal-detail .by { margin-top: -6px; white-space: normal; }
-.rt-gal-detail .about { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
+.rt-gal-detail .about { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; max-width: 72ch; }
 .rt-gal-how { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 12.5px; }
 .rt-gal-how dt { color: var(--muted); }
 .rt-gal-how dd { margin: 0; }
