@@ -90,9 +90,9 @@ function serve(lang, web, answer, seen) {
 // the page's boot under the whole suite's load (#3478)
 const boot = 15000;
 
-async function open(t, engine, { lang = "en", width = 1280, web = false, answer = (p) => saved[p || "30d"], at = "/?view=groups", name = "" } = {}) {
+async function open(t, engine, { lang = "en", width = 1280, web = false, answer = (p) => saved[p || "30d"], at = "/?view=groups", name = "", motion = "reduce" } = {}) {
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
-  const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })).newPage();
+  const page = await (await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: motion })).newPage();
   t.after(async () => {
     if (process.env.ARTIFACT_DIR) {
       await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
@@ -200,6 +200,49 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await cost(), every);
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.id), "even", "focus on the row drawn again");
     assert.equal(await even.getAttribute("aria-pressed"), "false");
+    assert.deepEqual(errors, []);
+  });
+
+  test(`${engine}: with motion on, the figures roll up, the chart sweeps in and the rows follow`, async (t) => {
+    const { page, errors } = await open(t, engine, { motion: "no-preference" });
+    // every figure the sidebar's card and the page's say on the way, kept
+    await page.evaluate(() => {
+      window.said = { side: [], big: [] };
+      new MutationObserver(() => {
+        const s = document.querySelector("#side .sv-side .sv-v")?.textContent, b = document.querySelector("#view-groups .sv-big")?.textContent;
+        if (s && s !== window.said.side.at(-1)) window.said.side.push(s);
+        if (b && b !== window.said.big.at(-1)) window.said.big.push(b);
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big")?.textContent === "$51.30" && document.querySelector("#side .sv-side .sv-v")?.textContent === "$51.30", null, { timeout: boot });
+    const said = await page.evaluate(() => window.said);
+    const n = (v) => Number(v.slice(1).replace(/,/g, ""));
+    for (const k of ["side", "big"]) {
+      const v = said[k].map(n);
+      assert(v.length >= 4, `${k} rolled through ${said[k].join(" ")}`);
+      assert(v.every((x, i) => !i || x >= v[i - 1]), `${k} only goes up: ${said[k].join(" ")}`);
+      assert.equal(v.at(-1), 51.3);
+    }
+    const looks = () => page.evaluate(() => ({
+      sweep: getComputedStyle(document.querySelector("#view-groups .sv-chart > svg")).animationName,
+      rows: [...document.querySelectorAll("#view-groups .sv-group")].map((r) => getComputedStyle(r).animationName + " " + getComputedStyle(r).animationDelay),
+    }));
+    assert.deepEqual(await looks(), { sweep: "sv-sweep", rows: ["sv-row 0.12s", "sv-row 0.148s"] });
+    // another group picked: its days sweep in, the rows stay where they are
+    await page.locator('#view-groups .sv-group[data-id="even"]').click();
+    await page.waitForFunction(() => document.querySelector('#view-groups .sv-group[data-id="even"]').getAttribute("aria-pressed") === "true");
+    assert.deepEqual(await looks(), { sweep: "sv-sweep", rows: ["none 0s", "none 0s"] });
+    // the page left and shown again draws it again, the same: nothing moves
+    await page.evaluate(() => window.show("routing"));
+    await page.evaluate(() => window.show("groups"));
+    await page.waitForFunction(() => !document.querySelector("#view-groups").hidden);
+    assert.deepEqual(await looks(), { sweep: "none", rows: ["none 0s", "none 0s"] });
+    // a new period: the big figure rolls from the old one, down this time
+    await page.evaluate(() => { window.said.big = []; });
+    await page.locator('#view-groups .sv-pers .opt[data-period="7d"]').click();
+    await page.waitForFunction(() => document.querySelector("#view-groups .sv-big")?.textContent === "$6.30");
+    const down = (await page.evaluate(() => window.said.big)).map(n);
+    assert(down.length >= 3 && down.every((x, i) => !i || x <= down[i - 1]), `rolled down: ${down.join(" ")}`);
     assert.deepEqual(errors, []);
   });
 

@@ -27,6 +27,29 @@
   const periodWord = (p) => t(PERIODS.find(([id]) => id === p)?.[1] || "Past 30 days");
   const why = (s) => t("What your routing groups' calls cost at list prices, a plan's calls too, against what the same calls would have cost on each group's priciest member alone: {cost} instead of {alone}.", { cost: money(s.cost), alone: money(s.alone) })
     + (s.unpriced > 0 ? " " + t(s.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: s.unpriced }) + "." : "");
+  // roll: a figure counts from what it last said to what it says now, fast
+  // then settling (the owner, 12-04: 特别牛逼的动效), as every place draws
+  // it anew; with motion reduced, or the same figure, it is said at once.
+  // shown is what each place last said
+  const shown = {};
+  const calmNow = () => document.documentElement.dataset.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function roll(node, where, to) {
+    const from = shown[where] ?? 0;
+    shown[where] = to;
+    node.textContent = money(to);
+    if (calmNow() || Math.abs(to - from) < 0.01 || document.hidden) return node;
+    const t0 = performance.now(), ms = Math.min(900, 520 + 120 * Math.log10(1 + Math.abs(to - from)));
+    node.textContent = money(from);
+    const step = (now) => {
+      if (!node.isConnected) return;
+      // a frame's time can be before t0, which is read after it began
+      const k = Math.min(1, Math.max(0, (now - t0) / ms)), e = 1 - Math.pow(1 - k, 4); // a strong ease-out
+      node.textContent = money(k < 1 ? from + (to - from) * e : to);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return node;
+  }
   const dayWord = (day) => {
     const [y, m, d] = day.split("-").map(Number);
     return new Date(y, m - 1, d).toLocaleDateString(intlLang(), { month: "short", day: "numeric" });
@@ -107,7 +130,7 @@
     side.title = why(s);
     const sub = el("span", "sv-sub");
     sub.append(el("b", "", t("{pct}% less", { pct: pctOf(s) })), " · " + periodWord(period));
-    side.replaceChildren(el("span", "sv-k", t("Saved by routing")), el("span", "sv-v", money(savedOf(s))), sub, spark(s.days || []));
+    side.replaceChildren(el("span", "sv-k", t("Saved by routing")), roll(el("span", "sv-v"), "side", savedOf(s)), sub, spark(s.days || []));
   }
 
   // ---------- the tray panel ----------
@@ -137,7 +160,7 @@
     strip.hidden = false;
     // the period in its tooltip: a tray panel is too narrow to say it whole
     strip.title = periodWord(period) + "\n" + why(s);
-    strip.replaceChildren(el("span", "sv-k", t("Saved by routing")), el("span", "grow"), el("span", "sv-v", money(savedOf(s))), el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) })), svg(CHEV_R, 12));
+    strip.replaceChildren(el("span", "sv-k", t("Saved by routing")), el("span", "grow"), roll(el("span", "sv-v"), "panel", savedOf(s)), el("b", "sv-pct", t("{pct}% less", { pct: pctOf(s) })), svg(CHEV_R, 12));
     if (!was) window.fit?.();
   }
 
@@ -145,7 +168,10 @@
   // focus: the group whose own days the chart shows, picked from its row
   // under it (the owner, 12-04: each group's savings and how they went);
   // null for every group's together
-  let hero = null, focus = null;
+  // drawn: what the chart last showed (the period and the group), so a
+  // new one sweeps in from the left and the same one drawn again doesn't;
+  // rowsIn: the rows came in once, one after another, not on every draw
+  let hero = null, focus = null, drawn = "", rowsIn = false;
   function heroBox() {
     if (hero) return hero;
     hero = el("section", "sv-hero");
@@ -251,7 +277,7 @@
       hero.replaceChildren(top, none);
       return;
     }
-    const big = el("div", "sv-big", money(savedOf(s)));
+    const big = roll(el("div", "sv-big"), "hero", savedOf(s));
     big.title = why(s);
     const line = el("div", "sv-sub");
     line.append(el("b", "", t("{pct}% less", { pct: pctOf(s) })), " " + t("than each group's priciest model alone: {cost} spent instead of {alone}", { cost: money(s.cost), alone: money(s.alone) }));
@@ -283,9 +309,17 @@
         drawHero();
         if (e.detail === 0) hero.querySelector(`.sv-group[data-id="${CSS.escape(g.id)}"]`)?.focus({ preventScroll: true });
       };
+      row.style.setProperty("--i", list.childElementCount);
       list.append(row);
     }
-    hero.replaceChildren(top, big, line, readout, chart(days, readout), axis, ...(list.childElementCount ? [list] : []));
+    const graph = chart(days, readout), key = period + "\n" + (fg ? fg.id : "");
+    if (key !== drawn) graph.classList.add("sweep");
+    drawn = key;
+    if (!rowsIn && list.childElementCount) {
+      list.classList.add("enter");
+      rowsIn = true;
+    }
+    hero.replaceChildren(top, big, line, readout, graph, axis, ...(list.childElementCount ? [list] : []));
   }
 
   // ---------- when to read ----------

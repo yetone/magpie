@@ -725,8 +725,12 @@ summed, by group most saved first, and by day in this computer's zone,
 every day of the period there, each group's own days beside them
 (`daily`, [cost, alone] a day), kept a minute a period. Nothing is shown
 anywhere until a period saved a cent; the page asks at most once a
-minute, on focus, and only while routing groups are on. See
-`TestRoutingSaved` and `routing-saved.test.cjs`.
+minute, on focus, and only while routing groups are on. With motion
+on, each figure rolls from what that place last said to the new one
+(`roll`, under 0.9s, a strong ease-out), a new period's or group's
+chart sweeps in from the left, and the group rows come in once, 28ms
+apart; with motion reduced (the system's or Settings') each only fades.
+See `TestRoutingSaved` and `routing-saved.test.cjs`.
 
 On the Routing stage, a request a group made cheaper says so as its
 answer lands: a coin turns and rises from its agent with "Saved $…"
