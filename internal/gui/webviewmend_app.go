@@ -13,34 +13,46 @@ import (
 )
 
 // mendWebView has w's WebView2 failures handled (webviewmend.go) once its
-// first page has come, by then its controller is made. Off Windows there
-// is no WebView2 and onProcessFailed does nothing.
+// first page has come, by then its controller is made, and on Linux its
+// WebKitGTK web process ending, once its first page has loaded. Off each
+// one's OS, onProcessFailed and onWebProcessGone do nothing.
 func (h *host) mendWebView(w *application.WebviewWindow) {
-	var once sync.Once
 	var mu sync.Mutex
 	var last time.Time // the last reload or remake
+	failed := func(what string, m webViewMend) {
+		mu.Lock()
+		now := time.Now()
+		ok := mendAllowed(m, last, now)
+		if ok && (m == mendReload || m == mendRemake) {
+			last = now
+		}
+		mu.Unlock()
+		if !ok {
+			log.Printf("webview (%s window): %s again within %s; left as it is", w.Name(), what, mendGap)
+			return
+		}
+		log.Printf("webview (%s window): %s; %s", w.Name(), what, mendWords[m])
+		// out of the webview's own callback
+		application.InvokeAsync(func() { h.mend(w, m) })
+	}
+	var once sync.Once
 	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
 		once.Do(func() {
 			application.InvokeAsync(func() {
-				err := onProcessFailed(w, func(kind uint32) {
-					what, m := webViewMendFor(kind)
-					mu.Lock()
-					now := time.Now()
-					ok := mendAllowed(m, last, now)
-					if ok && (m == mendReload || m == mendRemake) {
-						last = now
-					}
-					mu.Unlock()
-					if !ok {
-						log.Printf("webview (%s window): %s again within %s; left as it is", w.Name(), what, mendGap)
-						return
-					}
-					log.Printf("webview (%s window): %s; %s", w.Name(), what, mendWords[m])
-					// out of WebView2's own callback
-					application.InvokeAsync(func() { h.mend(w, m) })
-				})
+				err := onProcessFailed(w, func(kind uint32) { failed(webViewMendFor(kind)) })
 				if err != nil {
 					log.Printf("webview (%s window): its process failures go unhandled: %v", w.Name(), err)
+				}
+			})
+		})
+	})
+	var onceGTK sync.Once
+	w.OnWindowEvent(events.Linux.WindowLoadFinished, func(*application.WindowEvent) {
+		onceGTK.Do(func() {
+			application.InvokeAsync(func() {
+				err := onWebProcessGone(w, func(reason int) { failed(webProcessMendFor(reason)) })
+				if err != nil {
+					log.Printf("webview (%s window): its web process ending goes unhandled: %v", w.Name(), err)
 				}
 			})
 		})

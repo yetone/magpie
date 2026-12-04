@@ -74,6 +74,38 @@ func webViewMendFor(kind uint32) (string, webViewMend) {
 	return fmt.Sprintf("process failed (kind %d)", kind), mendRedraw
 }
 
+// FremontDango on Discord: a magpie window kept open past some time went
+// blank, its contents gone. WebKitGTK ends a page's web process when it
+// crashes or goes over its memory limit and says so only through the view's
+// "web-process-terminated" signal; nothing in Wails or magpie listened, so
+// the window stayed empty until it was made again. On the Mac, Wails
+// reloads a WKWebView whose content process ended
+// (webViewWebContentProcessDidTerminate). Now a Linux window whose web
+// process ended loads its page again (webprocess_gtk3.go), held back by
+// mendGap like a WebView2 reload.
+
+// WebKitWebProcessTerminationReason's values (WebKitWebView.h).
+const (
+	webkitCrashed       = 0
+	webkitMemoryLimit   = 1
+	webkitTerminatedAPI = 2
+)
+
+// webProcessMendFor names why a WebKitGTK web process ended and says what is
+// done for it. One ended by the app itself is left alone: magpie never ends
+// one, and whoever did meant it.
+func webProcessMendFor(reason int) (string, webViewMend) {
+	switch reason {
+	case webkitCrashed:
+		return "web process crashed", mendReload
+	case webkitMemoryLimit:
+		return "web process went over its memory limit", mendReload
+	case webkitTerminatedAPI:
+		return "web process ended by the app", mendNothing
+	}
+	return fmt.Sprintf("web process ended (reason %d)", reason), mendReload
+}
+
 // mendGap is how soon after a reload or a remake of a window another is
 // not made: a page that brings its renderer down again as it loads would
 // otherwise be reloaded without end. The failure is still logged.

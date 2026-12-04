@@ -33,6 +33,23 @@ func TestWebViewMendForEachFailure(t *testing.T) {
 	}
 }
 
+// FremontDango on Discord: a window kept open a while went blank. A
+// WebKitGTK web process that crashed or went over its memory limit gets its
+// page loaded again; one the app ended itself is left alone.
+func TestWebProcessMendForEachReason(t *testing.T) {
+	for reason, want := range map[int]webViewMend{
+		webkitCrashed:       mendReload,
+		webkitMemoryLimit:   mendReload,
+		webkitTerminatedAPI: mendNothing,
+		7:                   mendReload, // a reason of a later WebKitGTK
+	} {
+		what, got := webProcessMendFor(reason)
+		if got != want || what == "" {
+			t.Errorf("reason %d: %q %v, want %v", reason, what, got, want)
+		}
+	}
+}
+
 // A page that takes its renderer down again as it loads is not reloaded
 // without end; a redraw is never held back.
 func TestMendGapHoldsOnlyReloadAndRemake(t *testing.T) {

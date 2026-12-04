@@ -154,3 +154,7 @@ func awaitBrowserGone() {
 	}
 	time.Sleep(time.Second)
 }
+
+// WebView2's process failures are ProcessFailed's (onProcessFailed); only
+// WebKitGTK's web process is watched this way (webprocess_gtk3.go).
+func onWebProcessGone(*application.WebviewWindow, func(int)) error { return nil }
