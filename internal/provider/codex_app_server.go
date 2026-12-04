@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/dirent"
@@ -85,8 +86,41 @@ var CodexAppDeskList func() string
 // it again. A list that kept changing, as a provider's models went and
 // came back, ended the app's app-server ten times in 24 minutes with the
 // app idle (AlanWu-lab, plugins#1884); the app is ended at most once a
-// gap for it now, and the list it is left on is the newest.
+// gap for the namings magpie makes by itself now, and the list it is left
+// on is the newest. The user's own changes don't wait (codexAppAskWindow).
 var codexAppDeskGap = 30 * time.Minute
+
+// codexAppAskWindow and codexAppDeskSettle: a list named within
+// codexAppAskWindow after the user changed something in magpie (UserAsked)
+// is theirs, and is not held for codexAppDeskGap: a provider added, or
+// dragged to the top, in the window waited half an hour for the running
+// app's picker after another change before it (ashh on Discord). It is
+// taken up once it has stood codexAppDeskSettle, so the namings of one
+// change, or of a few quick ones (a provider saved, then its models
+// fetched), end the app once. Every naming after, of the user's or not,
+// waits for the gap again, unless the user changes something again.
+var (
+	codexAppAskWindow  = 2 * time.Minute
+	codexAppDeskSettle = 5 * time.Second
+)
+
+// codexAppAsked is when the user last changed something in magpie
+// (UserAsked), in Unix nanoseconds; 0 for never.
+var codexAppAsked atomic.Int64
+
+// UserAsked notes that the user is changing something in magpie now (a
+// write from magpie's window), as against magpie changing it by itself
+// (a vendor's list fetched anew, an account refreshed): a list for the
+// Codex app named for it reaches the app now (codexAppAskWindow).
+func UserAsked() { codexAppAsked.Store(time.Now().UnixNano()) }
+
+// LastAsked is when UserAsked was last called, zero for never.
+func LastAsked() time.Time {
+	if n := codexAppAsked.Load(); n > 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
 
 // codexAppDeskWhy is what the log line says of an end for a list named.
 const codexAppDeskWhy = "magpie's model list was named for the Codex app after its app-server started"
@@ -776,7 +810,8 @@ func codexAppStep(ctx context.Context, now time.Time, busy func() (int, time.Tim
 // Within codexAppDeskGap of an end for a naming, a new naming waits, and
 // is taken up after; and app-servers that started since that end are
 // left when the list names the models it named then: they read it
-// (plugins#1884).
+// (plugins#1884). One the user asked for since that end
+// (codexAppAskWindow) doesn't wait for the gap, only to settle.
 func codexAppDeskStep(ctx context.Context, now time.Time, takeover bool, home string) bool {
 	if CodexAppDesk == nil {
 		return true
@@ -789,6 +824,16 @@ func codexAppDeskStep(ctx context.Context, now time.Time, takeover bool, home st
 		c.desk, fresh = at, false
 	}
 	held := fresh && !c.deskEnded.IsZero() && now.Sub(c.deskEnded) < codexAppDeskGap
+	if held {
+		// asked: the user changed something since that end, and the list
+		// was named for it
+		n := codexAppAsked.Load()
+		if ask := time.Unix(0, n); n > 0 && ask.After(c.deskEnded) && !at.Before(ask) && at.Sub(ask) < codexAppAskWindow {
+			// one more of the same change's namings may follow: the
+			// newest is taken up once it has stood a while
+			held = now.Sub(at) < codexAppDeskSettle
+		}
+	}
 	ended, read := c.deskEnded, c.deskRead
 	c.Unlock()
 	if !fresh || held {

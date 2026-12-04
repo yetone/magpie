@@ -1477,6 +1477,113 @@ func TestCodexAppListNamedOftenEndsItOnce(t *testing.T) {
 	}
 }
 
+// ashh on Discord: a provider added in magpie, or dragged to the top of
+// the Providers list, waited for the running Codex app's picker for up to
+// codexAppDeskGap, as magpie had ended its app-server for another naming
+// a few minutes before. A naming the user asked for (UserAsked) since
+// that end is taken up in the gap, once it has settled, and ends the app
+// once for a change named twice; a naming magpie made by itself still
+// waits, and so does one long after the user's change, or for a change
+// made before that end.
+func TestCodexAppListTheUserNamedEndsItInTheGap(t *testing.T) {
+	signIn(t)
+	s := stubCodexApp(t)
+	codexRestartsApp = func() bool { return false }
+	oldDesk, oldList, oldStart, oldAsked := CodexAppDesk, CodexAppDeskList, codexServerStart, codexAppAsked.Load()
+	t.Cleanup(func() {
+		CodexAppDesk, CodexAppDeskList, codexServerStart = oldDesk, oldList, oldStart
+		codexAppAsked.Store(oldAsked)
+	})
+	codexAppAsked.Store(0)
+	var desk time.Time
+	list := "a"
+	CodexAppDesk = func() time.Time { return desk }
+	CodexAppDeskList = func() string { return list }
+	starts := map[int]time.Time{}
+	codexServerStart = func(pid int) (time.Time, error) { return starts[pid], nil }
+	now := time.Now()
+	idle := func() (int, time.Time) { return 0, now.Add(-time.Hour) }
+	var ended []int
+	step := func() {
+		ended = append(ended, codexAppStep(context.Background(), now, idle)...)
+	}
+	ask := func() { codexAppAsked.Store(now.UnixNano()) }
+	// the list named after the app's app-server started: ended once
+	s.running = []int{60}
+	starts[60] = now.Add(-time.Hour)
+	step()
+	desk = now
+	step()
+	if !slices.Equal(ended, []int{60}) {
+		t.Fatalf("the list named after the app-server started: ended %v, want [60]", ended)
+	}
+	s.running = []int{61}
+	starts[61] = now.Add(2 * time.Second)
+	// magpie names another list by itself in the gap: it waits
+	now = now.Add(2 * time.Minute)
+	desk, list = now, "b"
+	step()
+	step()
+	if !slices.Equal(ended, []int{60}) {
+		t.Fatalf("a naming magpie made by itself in the gap: ended %v, want [60]", ended)
+	}
+	// the user adds a provider: named as it is saved, and again a moment
+	// later as its models come
+	now = now.Add(2 * time.Minute)
+	ask()
+	now = now.Add(time.Second)
+	desk, list = now, "c"
+	step()
+	now = now.Add(2 * time.Second)
+	desk, list = now, "d"
+	step()
+	now = now.Add(time.Second)
+	step()
+	if !slices.Equal(ended, []int{60}) {
+		t.Fatalf("the user's naming before it settled: ended %v, want [60]", ended)
+	}
+	now = desk.Add(codexAppDeskSettle)
+	step()
+	step()
+	if !slices.Equal(ended, []int{60, 61}) {
+		t.Fatalf("the user's naming in the gap, settled: ended %v, want [60 61]", ended)
+	}
+	// its successor starts on list d; magpie names other lists by itself,
+	// one of them right after the user's change was taken up: they wait
+	s.running = []int{62}
+	starts[62] = now.Add(time.Second)
+	for _, l := range []string{"e", "d", "e"} {
+		now = now.Add(time.Minute)
+		desk, list = now, l
+		step()
+		now = now.Add(codexAppDeskSettle)
+		step()
+	}
+	if !slices.Equal(ended, []int{60, 61}) {
+		t.Fatalf("namings magpie made by itself after the user's: ended %v, want [60 61]", ended)
+	}
+	// a change the user made long before the naming is not what it names
+	ask()
+	now = now.Add(codexAppAskWindow + time.Minute)
+	desk, list = now, "f"
+	step()
+	now = now.Add(codexAppDeskSettle)
+	step()
+	if !slices.Equal(ended, []int{60, 61}) {
+		t.Fatalf("a naming %v after the user's change: ended %v, want [60 61]", codexAppAskWindow+time.Minute, ended)
+	}
+	// the user drags a provider to the top: ended again, in the gap
+	now = now.Add(time.Minute)
+	ask()
+	desk, list = now, "g"
+	now = now.Add(codexAppDeskSettle)
+	step()
+	step()
+	if !slices.Equal(ended, []int{60, 61, 62}) {
+		t.Fatalf("the user's drag in the gap: ended %v, want [60 61 62]", ended)
+	}
+}
+
 // The chat open in the Codex app is moved to the provider Codex is on by
 // CodexBeforeAppEnd, and that happens before the app-server is ended, since
 // the next app-server resumes the chat at once.

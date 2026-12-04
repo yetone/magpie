@@ -3887,6 +3887,14 @@ func held(h http.Handler) http.Handler {
 			// and catalog's lists, ~90 a page open, and the next read
 			// built them all again (#2278)
 			defer provider.Changed()
+			if api {
+				// and one from magpie's own window (noFramedAPI), not a
+				// plugin's page, is the user's own change, which a list
+				// named for the Codex app reaches the running app for at
+				// once (ashh on Discord: a provider added or dragged
+				// waited for a restart)
+				provider.UserAsked()
+			}
 		}
 		h.ServeHTTP(rw, r)
 	})

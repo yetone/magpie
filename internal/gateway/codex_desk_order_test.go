@@ -115,3 +115,64 @@ func TestCodexDesktopCatalogInUsersOrder(t *testing.T) {
 		t.Errorf("the Codex app's list\n got %v\nwant %v", shown, want)
 	}
 }
+
+// ashh on Discord: a provider dragged to the top of the Providers list
+// moves its models up in the Codex app's list, with no order of the
+// user's own on the Agents page; so the file changes, which the agent
+// package names to the running app (deskNames).
+func TestCodexDesktopCatalogFollowsTheProvidersOrder(t *testing.T) {
+	codexSignedIn(t)
+	codexDeskReset(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"models":[{"slug":"gpt-6.1-sol","priority":1,"visibility":"list","base_instructions":"You are Codex."}]}`)
+	}))
+	defer up.Close()
+	was := provider.CodexBase
+	provider.CodexBase = up.URL + "/backend-api/codex"
+	defer func() { provider.CodexBase = was }()
+	for _, p := range []provider.Provider{
+		{ID: "bansos", Name: "bansos", Key: "k", Responses: "http://127.0.0.1:1/v1", Models: []string{"gpt-6-astra-b"}},
+		{ID: "omniai", Name: "omniai", Key: "k", Responses: "http://127.0.0.1:1/v1", Models: []string{"gpt-6.2-sol-o"}},
+	} {
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func() []string {
+		t.Helper()
+		b, ok := CodexDesktopCatalog()
+		if !ok {
+			t.Fatal("not known after the backend answered")
+		}
+		var got struct {
+			Models []map[string]any `json:"models"`
+		}
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		slices.SortStableFunc(got.Models, func(a, b map[string]any) int {
+			return int(a["priority"].(float64) - b["priority"].(float64))
+		})
+		var out []string
+		for _, m := range got.Models {
+			if s := m["slug"].(string); strings.HasPrefix(s, "bansos/") || strings.HasPrefix(s, "omniai/") {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	if err := provider.SetOrder([]string{"bansos", "omniai"}); err != nil {
+		t.Fatal(err)
+	}
+	CodexDesktopCatalog()
+	codexDeskAsked(t)
+	if got, want := listed(), []string{"bansos/gpt-6-astra-b", "omniai/gpt-6.2-sol-o"}; !slices.Equal(got, want) {
+		t.Fatalf("bansos first: %v, want %v", got, want)
+	}
+	if err := provider.SetOrder([]string{"omniai", "bansos"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := listed(), []string{"omniai/gpt-6.2-sol-o", "bansos/gpt-6-astra-b"}; !slices.Equal(got, want) {
+		t.Fatalf("omniai dragged to the top: %v, want %v", got, want)
+	}
+}

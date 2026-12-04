@@ -245,15 +245,49 @@ func TestCodexDesktopListNamedAt(t *testing.T) {
 	if !strings.Contains(read(), "magpie-desktop-models.json") || at.Before(before) || at.After(time.Now()) {
 		t.Fatalf("named at %v, want after %v\n%s", at, before, read())
 	}
-	// the same models with other text, or in another order, are no new
+	// the same models with other text, in the same order, are no new
 	// list for a running app-server: the app's next launch reads them
-	list = `{"models":[{"slug":"fake/m1","display_name":"M1"},{"slug":"gpt-6-sol","default_reasoning_level":"high"}]}`
+	list = `{"models":[{"slug":"gpt-6-sol","default_reasoning_level":"high"},{"slug":"fake/m1","display_name":"M1"}]}`
 	if err := cx.Sync(); err != nil {
 		t.Fatal(err)
 	}
 	if !cx.DeskAt().Equal(at) {
 		t.Fatalf("named at %v after the same models, want %v", cx.DeskAt(), at)
 	}
+	// nor are the same order's priorities numbered anew
+	list = `{"models":[{"slug":"gpt-6-sol","priority":3},{"slug":"fake/m1","priority":7},{"slug":"fake/m9","priority":1,"visibility":"hide"}]}`
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	at = cx.DeskAt()
+	list = `{"models":[{"slug":"fake/m9","priority":1,"visibility":"hide"},{"slug":"gpt-6-sol","priority":2},{"slug":"fake/m1","priority":5}]}`
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if !cx.DeskAt().Equal(at) {
+		t.Fatalf("named at %v after the same order numbered anew, want %v", cx.DeskAt(), at)
+	}
+	// ashh on Discord again: a provider dragged to the top of the
+	// Providers list moved its models up in the file, and the running
+	// app's picker kept the order it started with. The same models in
+	// another order are a new list
+	list = `{"models":[{"slug":"fake/m9","priority":1,"visibility":"hide"},{"slug":"fake/m1","priority":2},{"slug":"gpt-6-sol","priority":5}]}`
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if again := cx.DeskAt(); !again.After(at) {
+		t.Fatalf("named at %v after the models were reordered, want after %v", again, at)
+	}
+	at = cx.DeskAt()
+	// and so is one hidden that was shown
+	list = `{"models":[{"slug":"fake/m9","priority":1,"visibility":"hide"},{"slug":"fake/m1","priority":2,"visibility":"hide"},{"slug":"gpt-6-sol","priority":5}]}`
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if again := cx.DeskAt(); !again.After(at) {
+		t.Fatalf("named at %v after a model was hidden, want after %v", again, at)
+	}
+	at = cx.DeskAt()
 	// ashh on Discord: a provider added or removed in magpie never reached
 	// the running app's picker. Other models in the file are a new list,
 	// for the app-server from before to be restarted
