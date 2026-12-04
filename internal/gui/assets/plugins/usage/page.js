@@ -316,6 +316,9 @@ function renderPeriod(loading) {
 function pickPeriod(id) {
   period = id; ledDay = ""; ledOffset = 0;
   if (keptPeriod(id)) try { localStorage.setItem("magpie.usagePeriod", id); } catch {}
+  // the allowances aren't read again for a range (loadUsage), but their
+  // credits a day are drawn for it: drawn again now (#8876)
+  if (quotas) renderQuotas(true);
   loadUsage(false, true).catch((e) => status(e.message, "err"));
 }
 
