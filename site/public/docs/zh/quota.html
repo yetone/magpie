@@ -204,6 +204,7 @@ magpie quota alert                 # what is set</pre></div>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="q-wait">复制</button><pre id="q-wait">magpie quota wait codex --timeout 6h
 until codex exec …; do magpie quota wait codex || break; done</pre></div>
     <p>退出码：有额度时 0，<code>--timeout</code>（如 30m、6h）先到时 1，名字不认识时 2，Ctrl+C 时 130。</p>
+    <p>窗口用完后还能靠账号自带的额度继续用的账号不会被等待：例如在花已购积分的 ChatGPT 账号，或月度积分用完、但还有赠送积分（试用、促销）的 Kiro 账号。<code>--json</code> 会在这样的窗口上标 <code>credits: true</code>。</p>
     <h2 id="history"><a class="anchor" href="#history">历史</a></h2>
     <p><code>magpie quota history</code> 是 magpie 读到的每个订阅和计划窗口随时间的记录，保留 45 天（UTC 时间，只在变化时记一次，每个窗口按重置时间分段）。不加参数显示每个窗口最近的读数，加 <code>--json</code> 则给出 <code>--days</code> 天以来的全部读数，和 <code>/v1/magpie/quotas/history</code> 的返回一样。</p>
     <h2 id="codex"><a class="anchor" href="#codex">Codex 账号的重置</a></h2>

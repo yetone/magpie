@@ -269,6 +269,29 @@ func reminderText(lang string, a provider.QuotaAlert, now time.Time) string {
 		return ""
 	}
 	at := *a.ResetsAt
+	if a.Kind == "lapses" {
+		n := strconv.FormatFloat(math.Round(a.Amount*100)/100, 'f', -1, 64)
+		if u := a.Unit; u != "" {
+			if u == "credits" {
+				u = map[string]string{"zh": "积分", "zh-TW": "點數", "ja": "クレジット", "de": "Credits"}[lang]
+				if u == "" {
+					u = "credits"
+				}
+			}
+			n += " " + u
+		}
+		switch lang {
+		case "zh":
+			return fmt.Sprintf("%s还剩 %s，将于 %s 过期，记得用掉", alertWin(a, alertWindowZh), n, alertClockZh(at, now))
+		case "zh-TW":
+			return fmt.Sprintf("%s還剩 %s，將於 %s 過期，記得用掉", alertWin(a, alertWindowZhTW), n, alertClockZhTW(at, now))
+		case "ja":
+			return fmt.Sprintf("%sが %s 残っています、%s に期限切れになります", alertWin(a, alertWindowJa), n, alertClockJa(at, now))
+		case "de":
+			return fmt.Sprintf("%s: noch %s übrig, verfällt %s", alertWin(a, alertWindowDe), strings.Replace(n, ".", ",", 1), alertClockDe(at, now))
+		}
+		return fmt.Sprintf("%s: %s left, expiring %s — use it before then", a.Window, n, provider.ResetClock(at, now))
+	}
 	if a.Kind == "expires" {
 		switch lang {
 		case "zh":

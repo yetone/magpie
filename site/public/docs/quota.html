@@ -204,6 +204,7 @@ magpie quota alert                 # what is set</pre></div>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="q-wait">Copy</button><pre id="q-wait">magpie quota wait codex --timeout 6h
 until codex exec …; do magpie quota wait codex || break; done</pre></div>
     <p>Exit 0 once there is allowance, 1 when <code>--timeout</code> (30m, 6h) passes first, 2 for a name it doesn't know, 130 on Ctrl+C.</p>
+    <p>An account that goes on past a used-up window on credits it holds is not waited for: a ChatGPT account spending its bought credits, or a Kiro account whose month is used up while bonus credits (a trial, a promotion) are left. <code>--json</code> marks such a window <code>credits: true</code>.</p>
     <h2 id="history"><a class="anchor" href="#history">History</a></h2>
     <p><code>magpie quota history</code> is what magpie has read of each subscription's and plan's windows over time, kept 45 days (UTC times, a reading only when it changed, each window's runs apart by when they reset): the latest readings of each window, or with <code>--json</code> every one since <code>--days</code> days ago, as <code>/v1/magpie/quotas/history</code> answers.</p>
     <h2 id="codex"><a class="anchor" href="#codex">A Codex account's resets</a></h2>

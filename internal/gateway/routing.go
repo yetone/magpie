@@ -1194,9 +1194,12 @@ func askOnRenewalLocked(k string, r Rest, now time.Time) {
 // rested the account until its window renewed, days on, while Codex by
 // itself goes on on them (@123xtv03k on X). A rate limit's rest, or one
 // out of the credits themselves, stands; so does Codex's own hold of a
-// relayed turn for them.
+// relayed turn for them. A plugin's account is lifted the same way, once
+// its plugin says it goes on past a used-up window on credits (a Kiro
+// month used up while a bonus has credits left): rested until the month
+// renewed, it sat out the bonus Kiro would have spent.
 func creditsKnown(agent, user string) {
-	if agent != "codex" {
+	if agent != "codex" && !strings.HasPrefix(agent, "plugin:") {
 		return
 	}
 	restingUntil.Lock()

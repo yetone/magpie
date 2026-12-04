@@ -244,16 +244,38 @@ func usedUp(q SubscriptionQuota, now time.Time) bool {
 }
 
 // UsedUp is usedUp for the CLI's magpie quota wait, so what it waits out
-// is what stops an account here.
-func UsedUp(q SubscriptionQuota, now time.Time) bool { return usedUp(q, now) }
+// is what stops an account here. A window the account goes on past on
+// its credits (GoesOnCredits) doesn't stop it: a Kiro account whose month
+// is used up while a bonus has credits left is still answering, and
+// waiting for the month's reset would wait for nothing.
+func UsedUp(q SubscriptionQuota, now time.Time) bool {
+	for _, w := range q.Windows {
+		if !w.Aside && w.Model == "" && w.Used >= 100 && !resetPassed(w, now) && !GoesOnCredits(q, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// GoesOnCredits says whether the account of q goes on past w, used up,
+// on credits it holds (QuotaWindow.Credits): a plugin's account whose
+// plugin says so, or a ChatGPT account the user lets spend them
+// (CodexCredits).
+func GoesOnCredits(q SubscriptionQuota, w QuotaWindow) bool {
+	return w.Credits && (q.Provider != "codex" || CodexCredits(q.User))
+}
 
 // BackAt is when a used-up account has room again: when the last of the
-// windows that stop it (usedUp's) starts again, a window's seconds to go
+// windows that stop it (UsedUp's) starts again, a window's seconds to go
 // counted from now. Zero when one of them doesn't say.
-func BackAt(q SubscriptionQuota, now time.Time) time.Time {
+func BackAt(q SubscriptionQuota, now time.Time) time.Time { return backAt(q, now, true) }
+
+// backAt is BackAt; credits false counts a window the account goes on
+// past on its credits too, as usedUp does.
+func backAt(q SubscriptionQuota, now time.Time, credits bool) time.Time {
 	var back time.Time
 	for _, w := range q.Windows {
-		if w.Aside || w.Model != "" || w.Used < 100 || resetPassed(w, now) {
+		if w.Aside || w.Model != "" || w.Used < 100 || resetPassed(w, now) || credits && GoesOnCredits(q, w) {
 			continue
 		}
 		var at time.Time

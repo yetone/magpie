@@ -9242,6 +9242,8 @@ until codex exec …; do magpie quota wait codex || break; done
 
 Exit 0 once there is allowance, 1 when `--timeout` (30m, 6h) passes first, 2 for a name it doesn't know, 130 on Ctrl+C.
 
+An account that goes on past a used-up window on credits it holds is not waited for: a ChatGPT account spending its bought credits, or a Kiro account whose month is used up while bonus credits (a trial, a promotion) are left. `--json` marks such a window `credits: true`.
+
 ## History
 
 `magpie quota history` is what magpie has read of each subscription's and plan's windows over time, kept 45 days (UTC times, a reading only when it changed, each window's runs apart by when they reset): the latest readings of each window, or with `--json` every one since `--days` days ago, as `/v1/magpie/quotas/history` answers.

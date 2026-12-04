@@ -230,6 +230,39 @@ func TestDueRemindersPoolWeekly(t *testing.T) {
 	}
 }
 
+// credits that lapse on their own day (a Kiro promotion's bonus, aside
+// from the month) are reminded of within the hours set, once, with how
+// many are left; a bonus spent, one lapsing later, one with no lapse and
+// credits that lapse with a window's renewal or a weighed pool's batch say
+// nothing.
+func TestDueRemindersBonusLapses(t *testing.T) {
+	now := time.Date(2027, 1, 31, 9, 0, 0, 0, time.UTC)
+	soon, later := now.Add(15*time.Hour), now.Add(40*24*time.Hour)
+	qs := []SubscriptionQuota{{Provider: "kiro", Name: "Kiro", User: "a@b.c",
+		Windows: []QuotaWindow{
+			{Name: "Credits", Span: 30 * 24 * time.Hour, Used: 100, Credits: true, ResetsAt: &soon},
+			{Name: "Kiro re:Invent bonus credits", Aside: true, Used: 3.2, Amount: 320, Limit: 10000, Unit: "credits", RunsOutAt: &soon, RunsOut: 9680},
+			{Name: "Trial credits", Aside: true, Used: 0, Amount: 0, Limit: 500, Unit: "credits", RunsOutAt: &later, RunsOut: 500},
+			{Name: "Spent bonus", Aside: true, Used: 100, Amount: 500, Limit: 500, Unit: "credits", RunsOutAt: &soon},
+			{Name: "Open bonus", Aside: true, Used: 10, Amount: 50, Limit: 500, Unit: "credits"},
+			// a weighed pool's batch lapsing each day (Raccoon's daily pool),
+			// and a window whose credits lapse at its own reset (Loomy's
+			// daily credits, Trae's): told every day, so not at all
+			{Name: "Daily pool", Used: 40, Amount: 400, Limit: 1000, Unit: "credits", RunsOutAt: &soon, RunsOut: 600},
+			{Name: "Daily credits", Aside: true, Used: 40, Amount: 40, Limit: 100, Unit: "credits", ResetsAt: &soon, RunsOutAt: &soon, RunsOut: 60},
+			{Name: "Day's grant", Aside: true, Span: 24 * time.Hour, Used: 40, Amount: 40, Limit: 100, Unit: "credits", RunsOutAt: &soon, RunsOut: 60},
+		}}}
+	marks := map[string]alertMark{}
+	got := dueReminders(qs, marks, 24*time.Hour, now)
+	if len(got) != 1 || got[0].Kind != "lapses" || got[0].Window != "Kiro re:Invent bonus credits" || got[0].Amount != 9680 ||
+		got[0].Unit != "credits" || !got[0].ResetsAt.Equal(soon) {
+		t.Fatalf("got %+v", got)
+	}
+	if again := dueReminders(qs, marks, 24*time.Hour, now.Add(time.Hour)); len(again) != 0 {
+		t.Fatalf("told twice: %+v", again)
+	}
+}
+
 // the reset reminder (#720): a long window renewing within the hours set
 // with much of it left, once a run; a 5-hour one, a window nearly used up
 // and one renewing later say nothing; resets running out are told too

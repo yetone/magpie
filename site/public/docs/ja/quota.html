@@ -204,6 +204,7 @@ magpie quota alert                 # what is set</pre></div>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="q-wait">コピー</button><pre id="q-wait">magpie quota wait codex --timeout 6h
 until codex exec …; do magpie quota wait codex || break; done</pre></div>
     <p>終了コードは、枠が戻れば 0、<code>--timeout</code>（30m、6h）が先に来れば 1、知らない名前なら 2、Ctrl+C なら 130 です。</p>
+    <p>枠を使い切っても、持っているクレジットで続けて使えるアカウントは待ちません。購入したクレジットを使っている ChatGPT アカウントや、月の枠を使い切ってもボーナスクレジット（トライアル、プロモーション）が残っている Kiro アカウントです。<code>--json</code> はそのような枠に <code>credits: true</code> を付けます。</p>
     <h2 id="history"><a class="anchor" href="#history">履歴</a></h2>
     <p><code>magpie quota history</code> は、magpie が読んだ各サブスクリプションとプランの枠の推移で、45 日間保存されます（UTC 時刻、変化したときだけ記録、各枠はリセットごとに区切り）。各枠の最新の読み取りを出し、<code>--json</code> なら <code>--days</code> 日前からのすべてを、<code>/v1/magpie/quotas/history</code> と同じ形で返します。</p>
     <h2 id="codex"><a class="anchor" href="#codex">Codex アカウントのリセット</a></h2>
