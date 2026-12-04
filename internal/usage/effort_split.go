@@ -221,7 +221,7 @@ func effortCold(cut, since, until time.Time, identities map[string]sessions.Code
 	part := effortSums{}
 	pageKey := pageKeyOf(until, pass, settledKey)
 	var cells *chunkPart
-	if _, _, found := pageDiskRead(pageKey); !found {
+	if _, found := pageDiskFind(pageKey); !found {
 		cells = &chunkPart{}
 	}
 	if !coldSpans(since, cut, sets, func(from, to time.Time, span [3][]*rowChunk) {

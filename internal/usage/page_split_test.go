@@ -1,12 +1,14 @@
 package usage
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+	"unique"
 
 	"github.com/yetone/magpie/internal/sessions"
 )
@@ -177,9 +179,10 @@ func TestKeptPageLeavesSettledBlocksUnpriced(t *testing.T) {
 }
 
 // A page of rows older than cut keeps its cells and pairs only the chunks
-// reaching back as far as its rows, each reach further only when the one
-// before has too few: the newest page after a few days away paired every
-// chunk of the history. It is the page a pairing of every chunk builds.
+// reaching back as far as its rows, which the cells' days say: the newest
+// page after a few days away paired every chunk of the history, and a page
+// 40 days back paired 7, 30 and 120 days of chunks one after another. It
+// is the page a pairing of every chunk builds.
 func TestOlderPageReachesBackForItsRows(t *testing.T) {
 	_, _, paired, restart := pageHistory(t)
 	QueryPage(All, Filter{}, 0, 1)
@@ -188,17 +191,19 @@ func TestOlderPageReachesBackForItsRows(t *testing.T) {
 	pageReaching = func(n int) { reached = append(reached, n) }
 	t.Cleanup(func() { pageReaching = nil })
 	for _, c := range []struct {
-		offset, reaches int
-		input           int
-	}{{3, 2, 101}, {4, 3, 100}} {
+		offset int
+		input  int
+	}{{3, 101}, {4, 100}} {
 		restart()
 		reached = nil
 		page := QueryPage(All, Filter{}, c.offset, 1)
-		if len(reached) != c.reaches || len(page.Rows) != 1 || page.Rows[0].Input != c.input {
+		if len(reached) != 1 || len(page.Rows) != 1 || page.Rows[0].Input != c.input {
 			t.Fatalf("offset %d: reached %v (all %d), rows %+v", c.offset, reached, all, page.Rows)
 		}
-		if reached[0] >= all {
-			t.Fatalf("offset %d: the first reach paired %d of %d chunks", c.offset, reached[0], all)
+		// the 20-day call's: its chunk and those after; the 40-day call's
+		// is the oldest chunk, so every chunk
+		if c.offset == 3 && reached[0] >= all || reached[0] > all {
+			t.Fatalf("offset %d: the reach paired %d of %d chunks", c.offset, reached[0], all)
 		}
 		restart()
 		os.Remove(pageDiskPath())
@@ -210,5 +215,127 @@ func TestOlderPageReachesBackForItsRows(t *testing.T) {
 		pageReaching = func(n int) { reached = append(reached, n) }
 		restart()
 		QueryPage(All, Filter{}, 0, 1) // the settled cells on disk again
+	}
+}
+
+// A search with no row before cut is answered from the kept cells and the
+// recent chunks: their cells say no older row is kept, where it reached
+// back 7, 30 and 120 days and then paired every chunk, for none (xuanwo on
+// X: searching the Requests page was very slow). It is the page a pairing
+// of every chunk builds.
+func TestSearchOfNothingOlderReachesNoFurther(t *testing.T) {
+	now, _, paired, restart := pageHistory(t)
+	Append(Record{Time: now.Add(-time.Minute), Agent: "opencode", Provider: "openai", Model: "fresh-model", Input: 7, Output: 1, Status: 200})
+	QueryPage(All, Filter{}, 0, 1)
+	all := (*paired)[0]
+	var reached []int
+	pageReaching = func(n int) { reached = append(reached, n) }
+	t.Cleanup(func() { pageReaching = nil })
+	for _, q := range []string{"nomatch-zzz", "fresh-model"} {
+		f := Filter{Query: q}
+		restart()
+		QueryPage(All, f, 0, 100) // its cells counted and kept
+		restart()
+		reached, *paired = nil, nil
+		page := QueryPage(All, f, 0, 100)
+		if len(reached) != 0 || len(*paired) != 1 || (*paired)[0] >= all {
+			t.Fatalf("%q: reached %v, paired %v of %d chunks", q, reached, *paired, all)
+		}
+		if want := map[string]int{"nomatch-zzz": 0, "fresh-model": 1}[q]; len(page.Rows) != want || page.Total != want {
+			t.Fatalf("%q: %d rows of %d, want %d", q, len(page.Rows), page.Total, want)
+		}
+		restart()
+		os.Remove(pageDiskPath())
+		pageSplitting, pageReaching = nil, nil
+		if cold := QueryPage(All, f, 0, 100); !reflect.DeepEqual(cold, page) {
+			t.Fatalf("%q: from the kept cells %+v, cold %+v", q, page, cold)
+		}
+		pageSplitting = func(n int) { *paired = append(*paired, n) }
+		pageReaching = func(n int) { reached = append(reached, n) }
+		restart()
+		QueryPage(All, Filter{}, 0, 1)
+	}
+}
+
+// page-v1.json is scanned for where its pages are once for each file this
+// process didn't write: a new filter or search read the whole file into
+// structs to look for its page, and again to write its own beside the
+// rest (yyhhyyyyyy on X: the Requests page's skeleton stayed for seconds).
+// What is read is what was written, and a file written the old way reads.
+func TestPageDiskScannedOnce(t *testing.T) {
+	pageHome(t)
+	scans := 0
+	pageDiskScanning = func() { scans++ }
+	t.Cleanup(func() { pageDiskScanning = nil })
+	cut := time.Date(2026, 9, 28, 0, 0, 0, 0, time.Local)
+	partOf := func(i int) *chunkPart {
+		p := &chunkPart{kept: i, first: cut.AddDate(0, 0, -i)}
+		for j := range i + 1 {
+			none := unique.Make("")
+			p.cells = append(p.cells, pageCell{provider: unique.Make("openai"), agent: none, model: unique.Make(fmt.Sprint("m", j)), kind: none, callerID: none, callerName: none, account: none, computer: none, bits: cellKeep | cellCharted, bucket: int32(20000 + j), n: j + 1, d: Totals{Input: j}})
+		}
+		return p
+	}
+	for i := range pageDiskPages + 2 {
+		if err := pageDiskWrite(fmt.Sprint("page", i), cut, time.Time{}, partOf(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range pageDiskPages + 2 {
+		part, at, found := pageDiskRead(fmt.Sprint("page", i))
+		if i < 2 {
+			if found {
+				t.Fatalf("page%d was dropped, read at %d", i, at)
+			}
+			continue
+		}
+		if !found || at != pageDiskPages+1-i || part.kept != i || len(part.cells) != i+1 || part.cells[i].n != i+1 || part.cells[i].model.Value() != fmt.Sprint("m", i) {
+			t.Fatalf("page%d: found %v at %d, %+v", i, found, at, part)
+		}
+	}
+	if scans != 0 {
+		t.Fatalf("the file this process wrote was scanned %d times", scans)
+	}
+	// as the old code read it, and wrote it
+	b, err := os.ReadFile(pageDiskPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old []pageDiskEntry
+	if err := json.Unmarshal(b, &old); err != nil || len(old) != pageDiskPages || old[0].Key != fmt.Sprint("page", pageDiskPages+1) {
+		t.Fatalf("read the old way: %v, %d pages", err, len(old))
+	}
+	old = old[1:]
+	written, _ := json.MarshalIndent(old, "", " ")
+	if err := os.WriteFile(pageDiskPath(), written, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	part, at, found := pageDiskRead("page3")
+	if !found || at != len(old)-2 || part.kept != 3 || scans != 1 {
+		t.Fatalf("a file written elsewhere: found %v at %d, %d scans", found, at, scans)
+	}
+	if _, _, found := pageDiskRead(fmt.Sprint("page", pageDiskPages+1)); found || scans != 1 {
+		t.Fatalf("a page the file no longer has found %v, %d scans", found, scans)
+	}
+	if err := pageDiskWrite("page2", cut, time.Time{}, partOf(2)); err != nil {
+		t.Fatal(err)
+	}
+	if part, at, found := pageDiskRead("page2"); !found || at != 0 || part.kept != 2 || scans != 1 {
+		t.Fatalf("written again: page2 found %v at %d, %d scans", found, at, scans)
+	}
+	if part, at, found := pageDiskRead("page4"); !found || at != len(old)-2 || part.kept != 4 || scans != 1 {
+		t.Fatalf("written after: page4 found %v at %d, %d scans", found, at, scans)
+	}
+	// a file that doesn't parse holds no page, and a write after keeps only
+	// its own
+	os.WriteFile(pageDiskPath(), []byte(`[{"key":"page5"`), 0o600)
+	if _, _, found := pageDiskRead("page5"); found {
+		t.Fatal("a broken file read")
+	}
+	if err := pageDiskWrite("page6", cut, time.Time{}, partOf(6)); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(pageDiskPath()); json.Unmarshal(b, &old) != nil || len(old) != 1 {
+		t.Fatalf("written over a broken file: %s", b)
 	}
 }

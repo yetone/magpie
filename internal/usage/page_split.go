@@ -1,13 +1,17 @@
 package usage
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 	"unique"
 
@@ -113,10 +117,15 @@ func pageSplit(p Period, f Filter, now time.Time, take int, pass *cellPass, gate
 	for _, part := range counted {
 		n += part.kept
 	}
-	if n < take {
+	// the rows before cut the filter keeps are counted in the cells: with
+	// none, every row of the page is since cut, and a search that matched
+	// nothing older paired every reach back and then every chunk for none
+	if n < take && old.cells.kept > 0 {
 		// a page of rows older than cut: its cells stand, and its rows are
-		// read from a pairing that reaches back as far as they are
-		back, backParts, found := pageRowsBack(since, cut, until, take, f, sets, identities)
+		// read from a pairing that reaches back as far as they are, which
+		// the cells' days say: as many as there are when fewer than take
+		need := min(take, n+old.cells.kept)
+		back, backParts, found := pageRowsBack(since, cut, until, need, f, sets, identities, pageKeptFrom(old.cells, pass, n, need))
 		if !found {
 			// older than every reach: every chunk is paired for it
 			cache.pageOldNext = old
@@ -152,11 +161,22 @@ var pageReaching func(chunks int)
 // pageRowsBack is the pairing of the chunks a page's take newest rows f
 // keeps are in, reaching back from cut no further than pageReach, and
 // each chunk's part of what f keeps (newest reads its rows): no cells
-// are counted, the page's are cut's. False: since is reached first, or
-// fewer rows are kept that far back.
-func pageRowsBack(since, cut, until time.Time, take int, f Filter, sets [3][]*rowChunk, identities map[string]sessions.CodexIdentity) (*pairedRows, []*chunkPart, bool) {
+// are counted, the page's are cut's. first, when not zero, is where the
+// cells say the rows begin, reached for before pageReach's further
+// reaches: a page 40 days back paired 7, 30 and 120 days of chunks one
+// after another. False: since is reached first, or fewer rows are kept
+// that far back.
+func pageRowsBack(since, cut, until time.Time, take int, f Filter, sets [3][]*rowChunk, identities map[string]sessions.CodexIdentity, first time.Time) (*pairedRows, []*chunkPart, bool) {
+	var froms []time.Time
+	if !first.IsZero() && first.Before(cut) {
+		froms = append(froms, first)
+	}
 	for _, days := range pageReach {
-		from := cut.AddDate(0, 0, -days)
+		if from := cut.AddDate(0, 0, -days); len(froms) == 0 || from.Before(froms[0]) {
+			froms = append(froms, from)
+		}
+	}
+	for _, from := range froms {
 		if !from.After(since) {
 			return nil, nil, false
 		}
@@ -171,6 +191,41 @@ func pageRowsBack(since, cut, until time.Time, take int, f Filter, sets [3][]*ro
 		}
 	}
 	return nil, nil, false
+}
+
+// pageKeptFrom is when the newest rows before cut a page of need rows
+// reaches back for begin, have of them being since cut, as old's cells,
+// counted through pass, say by the day (or hour) of their rows; the
+// oldest such day when they fall short, zero when they have none. A row
+// turned away has no day in a cell: past its rows the reach goes on.
+func pageKeptFrom(old *chunkPart, pass *cellPass, have, need int) time.Time {
+	by := map[int32]int{}
+	for i := range old.cells {
+		c := &old.cells[i]
+		if c.bits&cellKeep == 0 || c.bits&cellUncounted != 0 || c.bits&cellCharted == 0 {
+			continue
+		}
+		by[c.bucket] += c.n
+	}
+	if len(by) == 0 {
+		return time.Time{}
+	}
+	buckets := slices.Sorted(maps.Keys(by))
+	b := buckets[0]
+	for i := len(buckets) - 1; i >= 0; i-- {
+		if have += by[buckets[i]]; have >= need {
+			b = buckets[i]
+			break
+		}
+	}
+	if pass.hours {
+		if b < 0 {
+			return time.Time{}
+		}
+		return pass.since.Add(time.Duration(b) * time.Hour)
+	}
+	y, m, d := time.Unix(int64(b)*86400, 0).UTC().Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, pass.loc)
 }
 
 // keptParts is a part of each of ps's chunks, in all's order, with only
@@ -206,11 +261,9 @@ func pageKeyOf(until time.Time, pass *cellPass, k string) string {
 // key; or false.
 func pageAdvance(d heatDiskRef, cut, since, until time.Time, f Filter, pass *cellPass, identities map[string]sessions.CodexIdentity, sets [3][]*rowChunk, key string) (*chunkPart, bool) {
 	keys := map[int64]string{}
-	for _, e := range pageDiskEntries() {
-		if e.Cut.IsZero() || !e.Cut.Before(cut) || !e.Since.Equal(since) {
-			continue
-		}
-		at := e.Cut.In(cut.Location())
+	var cells *chunkPart
+	pageDiskOlder(cut, since, func(h pageDiskHead, entry func() (pageDiskEntry, bool)) bool {
+		at := h.Cut.In(cut.Location())
 		k, seen := keys[at.UnixNano()]
 		var recent [3][]*rowChunk
 		if !seen {
@@ -220,8 +273,12 @@ func pageAdvance(d heatDiskRef, cut, since, until time.Time, f Filter, pass *cel
 			}
 			keys[at.UnixNano()] = k
 		}
-		if k == "" || k != e.Key {
-			continue
+		if k == "" || k != h.Key {
+			return false
+		}
+		e, ok := entry()
+		if !ok {
+			return false
 		}
 		if seen {
 			recent, _ = splitAt(at, sets)
@@ -230,8 +287,11 @@ func pageAdvance(d heatDiskRef, cut, since, until time.Time, f Filter, pass *cel
 			pageSplitting(chunksIn(recent))
 		}
 		between := pairRowsIn(at, until, recent[0], recent[1], recent[2], identities).cellsBefore(pass, cut)
-		cells := addCells(pageDiskPart(e), between)
+		cells = addCells(pageDiskPart(e), between)
 		_ = pageDiskWrite(key, cut, since, cells)
+		return true
+	})
+	if cells != nil {
 		return cells, true
 	}
 	return nil, false
@@ -414,27 +474,161 @@ type pageDiskEntry struct {
 // drop the warm-up's, and every start after paired the whole history again.
 const pageDiskPages = 8
 
-func pageDiskEntries() []pageDiskEntry {
-	b, err := os.ReadFile(pageDiskPath())
+// pageDiskIndex is where each page in page-v1.json is, for the file of
+// one size and time. A new filter, search or range read the whole file
+// into structs to look for its page (~190 ms over an 8 MB file, 2M
+// allocations) and, its cells counted, again to write them beside the
+// rest: twice for each word a reader typed into the Requests page's
+// search (yyhhyyyyyy and xuanwo on X). The file is now scanned once for
+// where its pages are, and only the page asked for is read; a write
+// copies the other pages' bytes as they are, and knows where it put each.
+var pageDiskIndex struct {
+	sync.Mutex
+	path  string
+	size  int64
+	mod   time.Time
+	heads []pageDiskHead
+}
+
+// pageDiskHead is a page of the file without its cells: its key, cut and
+// since, and its bytes' place in the file.
+type pageDiskHead struct {
+	Key      string    `json:"key"`
+	Cut      time.Time `json:"cut,omitzero"`
+	Since    time.Time `json:"since,omitzero"`
+	from, to int64
+}
+
+// pageDiskScanning, in tests, is told each time the file is scanned for
+// where its pages are.
+var pageDiskScanning func()
+
+// pageDiskHeads is the file's pages in order, and the file's bytes when
+// whole is set or the file had to be scanned; the index's lock is held.
+func pageDiskHeads(whole bool) ([]pageDiskHead, []byte) {
+	idx := &pageDiskIndex
+	path := pageDiskPath()
+	st, err := os.Stat(path)
 	if err != nil {
+		idx.path, idx.heads = "", nil
+		return nil, nil
+	}
+	if idx.path == path && idx.size == st.Size() && idx.mod.Equal(st.ModTime()) {
+		if !whole {
+			return idx.heads, nil
+		}
+		if b, err := os.ReadFile(path); err == nil && int64(len(b)) == idx.size {
+			return idx.heads, b
+		}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		idx.path, idx.heads = "", nil
+		return nil, nil
+	}
+	if st, err = os.Stat(path); err != nil {
+		idx.path, idx.heads = "", nil
+		return nil, nil
+	}
+	heads := scanPageDisk(b)
+	if int64(len(b)) == st.Size() {
+		idx.path, idx.size, idx.mod, idx.heads = path, st.Size(), st.ModTime(), heads
+	} else { // written over meanwhile: scanned again next time
+		idx.path, idx.heads = "", nil
+	}
+	return heads, b
+}
+
+// scanPageDisk is where each page of b, the file's bytes, is; none when b
+// is not a list of pages, as a file that doesn't parse holds none.
+func scanPageDisk(b []byte) []pageDiskHead {
+	if pageDiskScanning != nil {
+		pageDiskScanning()
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('[') {
 		return nil
 	}
-	var all []pageDiskEntry
-	if json.Unmarshal(b, &all) != nil {
+	var heads []pageDiskHead
+	for dec.More() {
+		from := dec.InputOffset()
+		for from < int64(len(b)) && (b[from] == ',' || b[from] == ' ' || b[from] == '\n' || b[from] == '\r' || b[from] == '\t') {
+			from++
+		}
+		var h pageDiskHead
+		if dec.Decode(&h) != nil || from >= int64(len(b)) || b[from] != '{' {
+			return nil
+		}
+		h.from, h.to = from, dec.InputOffset()
+		heads = append(heads, h)
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim(']') {
 		return nil
 	}
-	return all
+	if _, err := dec.Token(); err != io.EOF {
+		return nil
+	}
+	return heads
+}
+
+// pageDiskEntryAt is the page of the file's bytes b that h names.
+func pageDiskEntryAt(b []byte, h pageDiskHead) (pageDiskEntry, bool) {
+	var e pageDiskEntry
+	if h.to > int64(len(b)) || json.Unmarshal(b[h.from:h.to], &e) != nil || e.Key != h.Key {
+		return pageDiskEntry{}, false
+	}
+	return e, true
+}
+
+// pageDiskFind is where in the file the page of key is, or false.
+func pageDiskFind(key string) (int, bool) {
+	pageDiskIndex.Lock()
+	defer pageDiskIndex.Unlock()
+	heads, _ := pageDiskHeads(false)
+	for at, h := range heads {
+		if h.Key == key {
+			return at, true
+		}
+	}
+	return 0, false
 }
 
 // pageDiskRead is the cells the file holds under key and where in the file
 // they are, or false.
 func pageDiskRead(key string) (*chunkPart, int, bool) {
-	for at, e := range pageDiskEntries() {
-		if e.Key == key {
+	pageDiskIndex.Lock()
+	defer pageDiskIndex.Unlock()
+	heads, b := pageDiskHeads(false)
+	for at, h := range heads {
+		if h.Key != key {
+			continue
+		}
+		if b == nil {
+			_, b = pageDiskHeads(true)
+		}
+		if e, ok := pageDiskEntryAt(b, h); ok {
 			return pageDiskPart(e), at, true
 		}
+		pageDiskIndex.path = "" // not where the index said: scanned again
+		return nil, 0, false
 	}
 	return nil, 0, false
+}
+
+// pageDiskOlder is each page of the file with a cut before cut and since's
+// since, in the file's order; read stops at the first one it takes.
+func pageDiskOlder(cut, since time.Time, read func(pageDiskHead, func() (pageDiskEntry, bool)) bool) {
+	pageDiskIndex.Lock()
+	heads, b := pageDiskHeads(true)
+	pageDiskIndex.Unlock()
+	for _, h := range heads {
+		if h.Cut.IsZero() || !h.Cut.Before(cut) || !h.Since.Equal(since) {
+			continue
+		}
+		if read(h, func() (pageDiskEntry, bool) { return pageDiskEntryAt(b, h) }) {
+			return
+		}
+	}
 }
 
 // pageDiskPart is e's cells as one part.
@@ -467,16 +661,28 @@ func pageDiskWrite(key string, cut, since time.Time, part *chunkPart) error {
 			Source: c.source, Bits: c.bits, Bucket: c.bucket, N: c.n, D: c.d,
 		}
 	}
-	all := []pageDiskEntry{e}
-	for _, o := range pageDiskEntries() {
-		if o.Key != key && len(all) < pageDiskPages {
-			all = append(all, o)
-		}
-	}
-	b, err := json.Marshal(all)
+	first, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
+	pageDiskIndex.Lock()
+	defer pageDiskIndex.Unlock()
+	heads, old := pageDiskHeads(true)
+	// the other pages' bytes as the file has them, after this one
+	b := make([]byte, 0, len(first)+len(old)+2)
+	b = append(append(b, '['), first...)
+	kept := []pageDiskHead{{Key: e.Key, Cut: e.Cut, Since: e.Since, from: 1, to: int64(len(b))}}
+	for _, h := range heads {
+		if h.Key == key || len(kept) >= pageDiskPages {
+			continue
+		}
+		b = append(b, ',')
+		from := int64(len(b))
+		b = append(b, old[h.from:h.to]...)
+		h.from, h.to = from, int64(len(b))
+		kept = append(kept, h)
+	}
+	b = append(b, ']')
 	path := pageDiskPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -493,5 +699,14 @@ func pageDiskWrite(key string, cut, since time.Time, part *chunkPart) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(out.Name(), path)
+	if err := os.Rename(out.Name(), path); err != nil {
+		return err
+	}
+	// what was written is where kept says, unless the file was written
+	// over since: its time and size are another's then, scanned next time
+	pageDiskIndex.path = ""
+	if st, err := os.Stat(path); err == nil && st.Size() == int64(len(b)) {
+		pageDiskIndex.path, pageDiskIndex.size, pageDiskIndex.mod, pageDiskIndex.heads = path, st.Size(), st.ModTime(), kept
+	}
+	return nil
 }
