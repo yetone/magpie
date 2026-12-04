@@ -2,6 +2,9 @@
 // sign-in goes through. app.js imports this when a sign-in starts or is
 // asked for (signAsk), so it weighs nothing on the core.
 
+// riskNoteOf
+import "./riskmark.js";
+
 // Copilot's enterprise on GHE.com: its host, asked before its sign-in starts
 window.copilotGHESheet = function () {
   const box = el("div", "signing copilot-ghe");
@@ -105,7 +108,7 @@ window.chooseSheet = function (sub) {
     box.append(el("span", "mark", "!"));
     tt.append(el("span", "n", t("{name} accounts can be suspended", { name: sub.name })));
     if (sub.hint) tt.append(el("span", "s", t(sub.hint)));
-    tt.append(el("span", "s", t(sub.riskNote || AGY_RISK)));
+    tt.append(el("span", "s", riskNoteOf(sub.agent)));
   } else tt.append(el("span", "n", t("Sign in to {name}", { name: sub.name })));
   window.signProxyRow(sub, tt);
   box.append(tt);

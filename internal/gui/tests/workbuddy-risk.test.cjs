@@ -46,9 +46,9 @@ const L = {
 };
 
 test("the window says what the CLI says", async () => {
-  const app = await fs.readFile(path.join(assets, "app.js"), "utf8");
+  const notes = await fs.readFile(path.join(assets, "riskmark.js"), "utf8");
   const go = await fs.readFile(path.resolve(__dirname, "../../provider/google.go"), "utf8");
-  const js = app.match(/const WORKBUDDY_RISK = ("[^"]+");/)[1];
+  const js = notes.match(/const WORKBUDDY_RISK = ("[^"]+");/)[1];
   const g = go.match(/const WorkBuddyRisk = ("[^"]+")/)[1];
   assert.equal(JSON.parse(js), JSON.parse(g));
 });

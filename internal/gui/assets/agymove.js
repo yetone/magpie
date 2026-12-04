@@ -4,6 +4,9 @@
 // any (agyMove, withdrawn), so it weighs nothing on the core for everyone
 // else.
 
+// AGY_RISK
+import "./riskmark.js";
+
 // agyMoveLine: the withdrawn Antigravity plugin's accounts, which Antigravity
 // (local agy CLI) takes as they are (one Google sign-in for both), moved
 // with one click (@tongzhenbao on X). Not now hides it until the accounts

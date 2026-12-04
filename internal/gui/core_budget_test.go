@@ -18,8 +18,8 @@ import (
 // history. Comments aren't counted, so they are never what pays for a
 // change (#5918).
 const (
-	appScriptBudget  = 1_060_040 // app.js alone
-	coreScriptBudget = 1_254_696 // every core script, app.js included
+	appScriptBudget  = 1_055_250 // app.js alone
+	coreScriptBudget = 1_249_892 // every core script, app.js included
 )
 
 // codeBytes is how many bytes of b are code: its blank lines, its lines

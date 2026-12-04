@@ -108,7 +108,7 @@ func googleAppOf(agent string) (googleApp, bool) {
 // AntigravityRisk is what magpie says before an Antigravity account is
 // added, the built-in's or agy-cli's (WdBlink_ on X: an agy-cli account
 // was suspended after use from Claude Code). The window says it too
-// (AGY_RISK in app.js).
+// (AGY_RISK in riskmark.js).
 const AntigravityRisk = "Google may suspend an Antigravity account it sees used from another agent. Use one you can afford to lose."
 
 // ClaudeRisk is what magpie says before a Claude account is added, as the
@@ -116,7 +116,7 @@ const AntigravityRisk = "Google may suspend an Antigravity account it sees used 
 const ClaudeRisk = "Anthropic may suspend or ban a Claude account it sees used outside its own apps. magpie sends requests through Claude Code, but Anthropic may still act on them; you use it at your own risk. Use an account you can afford to lose."
 
 // WorkBuddyRisk is what magpie says before a WorkBuddy or WorkBuddy AI
-// account is added, as the window does (WORKBUDDY_RISK in app.js).
+// account is added, as the window does (WORKBUDDY_RISK in riskmark.js).
 const WorkBuddyRisk = "Tencent may suspend a WorkBuddy account it sees used outside WorkBuddy. Accounts of the international build, WorkBuddy AI, have been banned after use through other agents (DeepSeek Harness among them), and changing an agent's prompt doesn't prevent it. Use an account you can afford to lose."
 
 // geminiCLIVersion is the Gemini CLI magpie says it is.

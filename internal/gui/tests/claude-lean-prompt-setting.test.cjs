@@ -2,7 +2,7 @@
 // The Claude subscription's editor (the scattered settings audit after
 // netube99 on X: it was in Settings › Models › Replies, away from the
 // subscription it changes): Short Claude system prompt is Off, says what
-// it saves and what it risks, and Settings' search still finds it, and On saves claudeLeanPrompt with the rest of
+// it saves and what it risks (marked "Account risk"), and Settings' search still finds it, and On saves claudeLeanPrompt with the rest of
 // the settings kept, the page not moved by the click. In English, Chinese,
 // Japanese and German, 1100 and 420 wide.
 const assert = require("node:assert/strict");
@@ -14,10 +14,10 @@ const { provPrefsProviders, openProvPrefs, inEditor, watchSettingsReads, setting
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
-  en: { name: "Short Claude system prompt", off: "Off", on: "On", sub: "1K fewer tokens", risk: "more at risk" },
-  zh: { name: "精简 Claude 系统提示词", off: "关闭", on: "开启", sub: "约少 1K token", risk: "风险可能更高" },
-  ja: { name: "Claude のシステムプロンプトを短く", off: "オフ", on: "オン", sub: "約 1K トークン少なく", risk: "リスクが高まる" },
-  de: { name: "Kurzer Claude-Systemprompt", off: "Aus", on: "An", sub: "1K Token weniger", risk: "stärker gefährden" },
+  en: { name: "Short Claude system prompt", off: "Off", on: "On", sub: "1K fewer tokens", risk: "more at risk", mark: "Account risk" },
+  zh: { name: "精简 Claude 系统提示词", off: "关闭", on: "开启", sub: "约少 1K token", risk: "风险可能更高", mark: "账号风险" },
+  ja: { name: "Claude のシステムプロンプトを短く", off: "オフ", on: "オン", sub: "約 1K トークン少なく", risk: "リスクが高まる", mark: "アカウントのリスク" },
+  de: { name: "Kurzer Claude-Systemprompt", off: "Aus", on: "An", sub: "1K Token weniger", risk: "stärker gefährden", mark: "Kontorisiko" },
 };
 
 function serve(lang, saved) {
@@ -67,9 +67,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await openProvPrefs(page, "claude");
       const row = page.locator(".editor .prov-prefs #claudeRunList > #claudeLeanRow");
       await inEditor(page, row);
-      assert.equal(await row.locator(".name").textContent(), w.name);
+      assert.equal(await row.locator(".name").evaluate((e) => e.firstChild.textContent), w.name);
       const sub = await row.locator(".sub").textContent();
       assert(sub.includes(w.sub) && sub.includes(w.risk), sub);
+      // its line is hidden until hover, so the name carries the mark, the
+      // line its why (riskmark.js, MichaelRyanWX on X)
+      const mark = row.locator(".name .badge.risk");
+      await mark.waitFor();
+      assert.equal(await mark.textContent(), w.mark);
+      assert.equal(await mark.getAttribute("title"), sub);
       for (const part of [".name", ".segs"]) {
         const fit = await row.locator(part).first().evaluate((e) => {
           const r = e.getBoundingClientRect();

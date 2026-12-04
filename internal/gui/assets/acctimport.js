@@ -2,6 +2,9 @@
 // runImport, which sends them. app.js imports this when an import is begun
 // (startImport), so it weighs nothing on the core.
 
+// riskNoteOf
+import "./riskmark.js";
+
 const importStatus = { added: "Added", updated: "Updated with this sign-in", exists: "Already in magpie", failed: "Not added" };
 
 // importSheetSay: the sheet's words, beside importSay's (app.js): its
@@ -86,7 +89,7 @@ window.renderLoginImport = function (sub) {
       tt.append(ao);
     }
   }
-  if (sub.risk) tt.append(el("span", "s", t(sub.riskNote || AGY_RISK)));
+  if (sub.risk) tt.append(el("span", "s", riskNoteOf(sub.agent)));
   const area = el("textarea");
   area.rows = 3;
   area.spellcheck = false;
