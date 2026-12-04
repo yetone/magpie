@@ -142,8 +142,13 @@ func TestAutoVisionSeesEachChange(t *testing.T) {
 		t.Fatal("a setting saved left the stamp where it was")
 	}
 
-	// an account signed in, in this same home: Codex's tier goes first
-	if err := catalog.SaveLive("codex", provider.CodexBase, []catalog.Model{{ID: "gpt-6.1-sol", Images: true, ImageInput: imageInputBool(true)}}); err != nil {
+	// an account signed in, in this same home: Codex's tier goes first,
+	// with its small model (a flagship alone gives way to the router's
+	// Flash, #8989)
+	if err := catalog.SaveLive("codex", provider.CodexBase, []catalog.Model{
+		{ID: "gpt-6.1-sol", Images: true, ImageInput: imageInputBool(true)},
+		{ID: "gpt-6-luna", Images: true, ImageInput: imageInputBool(true)},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	home, _ := os.UserHomeDir()
@@ -160,7 +165,7 @@ func TestAutoVisionSeesEachChange(t *testing.T) {
 	}
 	provider.ForgetAccounts() // the 30s accounts are looked for again in
 	t.Cleanup(provider.ForgetAccounts)
-	if m := AutoVision(); m != "codex/gpt-6.1-sol" {
+	if m := AutoVision(); m != "codex/gpt-6-luna" {
 		t.Fatalf("AutoVision = %q after Codex was signed in", m)
 	}
 }

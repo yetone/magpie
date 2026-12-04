@@ -3995,6 +3995,27 @@ the ledger and are held to the pick at the seed.
 Covered by `TestAddedProviderTakesNoAutomaticPick`,
 `TestAutoPicksSeededFromTheLedger` and `TestClaudeAccountAddedTakesNoImages`.
 
+## A plan's flagship is no reason to pick it
+
+The tiers above put a Claude or Codex account first because its plan is
+paid for already, which holds for its small model. With only a flagship
+enabled on it (no model with a small-tier word, `smallCand.large`:
+Opus, Sonnet, GPT-6.1 Sol), the tier put every image, and through
+`AutoVision` memory's distill and dream, Discover's translations and group
+drafts, on that flagship, and its hold kept them there after a key with a
+Flash was added (#8989). `seersRankedHeld` now ranks such an account as
+another account's (after every API key, by cost), and not held first;
+`autoSearcherReady` ranks a Claude account that would search on a flagship
+after every other searcher (`choreFlagshipRank`), its hold too, and
+`searchTurn` asks it last of those with allowance when the pick fails. A Codex
+account searches with the backend's own search, which spends no model, so
+it keeps its rank. The flagship is still picked when nothing else can see
+or search, and a small model enabled on the plan ranks it first again. No
+automatic pick follows the model a conversation asked for, an `auto/`
+group or a routing group: a group is used only when picked in Settings or
+in the Memory tab. Covered by `TestAutoVisionNotOnAPlansFlagship` and
+`TestAutoSearcherNotOnAPlansFlagship`.
+
 ## Hidden image models
 
 A provider's editor lists its image models (`gateway.Drawers`, the

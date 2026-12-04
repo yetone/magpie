@@ -207,8 +207,10 @@ func autoSeerNote(see string) string {
 // AutoVision is the model magpie picks to describe images when the
 // Settings name none: a small model that sees, of the models the user
 // enabled on the providers switched on (smallModel) — the provider it is
-// held to's (heldPick, auto_picks.go), a Claude account's, a Codex account's, the cheapest of an API key's,
-// another account's. One with allowance left goes before one whose every
+// held to's (heldPick, auto_picks.go), a Claude account's, a Codex
+// account's, the cheapest of an API key's, another account's; a Claude or
+// Codex account whose only model that sees is a flagship ranks as another
+// account's (#8989). One with allowance left goes before one whose every
 // account or key is out of it (smallReady), whatever their order: the
 // one out is picked only when every model that sees is, so that agents
 // are still told images are described (provider.Described), and
@@ -239,7 +241,9 @@ type rankedSeer struct {
 // seersRanked is each switched-on provider's small model that sees, in
 // the order AutoVision picks among them: allowance left first, then a
 // Claude account's, a Codex account's, an API key's, another account's,
-// then the cheaper, then the provider listed first. A model skip holds is
+// then the cheaper, then the provider listed first. A Claude or Codex
+// account whose model is large (smallCand.large), the only one that sees
+// the user enabled on it, ranks as another account's (#8989). A model skip holds is
 // passed over for the provider's next one (the describers a failed
 // description already asked, describeWith).
 func seersRanked(skip func(string) bool) []rankedSeer {
@@ -248,10 +252,19 @@ func seersRanked(skip func(string) bool) []rankedSeer {
 
 // seersRankedHeld is seersRanked with held, the provider Image
 // recognition's Automatic pick is held to (heldPick), before every other
-// of its readiness: a Claude account added later doesn't take it over.
+// of its readiness: a Claude account added later doesn't take it over. A
+// Claude or Codex account held to with only a flagship that sees is not
+// held first (#8989).
 func seersRankedHeld(skip func(string) bool, held string) []rankedSeer {
-	tier := func(p provider.Provider) int {
+	tier := func(p provider.Provider, c smallCand) int {
+		// a Claude or Codex account whose only model that sees is a
+		// flagship (Opus, Sonnet, GPT-6.1 Sol): its plan is no reason to
+		// describe every image on it, nor is its hold (#8989). Ranked
+		// with other accounts, after every API key's model, by cost
+		plan := p.Account != nil && (p.Account.Agent == "claude" || p.Account.Agent == "codex")
 		switch {
+		case plan && c.large:
+			return 3
 		case held != "" && p.ID == held:
 			return -1
 		case p.Account != nil && p.Account.Agent == "claude":
@@ -281,7 +294,7 @@ func seersRankedHeld(skip func(string) bool, held string) []rankedSeer {
 		if c.id == "" {
 			continue
 		}
-		rs = append(rs, ranked{rankedSeer{p.ID + "/" + c.id, ready}, tier(p), c.cost})
+		rs = append(rs, ranked{rankedSeer{p.ID + "/" + c.id, ready}, tier(p, c), c.cost})
 	}
 	slices.SortStableFunc(rs, func(a, b ranked) int {
 		switch {

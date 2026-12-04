@@ -423,6 +423,13 @@ func askedOnlySearcher(p provider.Provider) bool {
 // itself: a relay said to search is offered only to be named (#359).
 const manualRelayRank = 6
 
+// choreFlagshipRank is a Claude account's rank as a searcher when the only
+// model it would search with is large (smallCand.large): after every other
+// searcher magpie picks by itself, so that a plan with only Opus enabled
+// isn't what every agent's searches spend (#8989). It is still picked when
+// no other provider can search.
+const choreFlagshipRank = 6
+
 // namedSearcherRank is searchRank as Settings may name it: a Kimi Code
 // plan, by its search service, and a relay said to search on Anthropic's or
 // Responses' API come last, and only by hand.
@@ -450,7 +457,8 @@ func autoSearcher() (provider.Provider, string, bool) {
 }
 
 // autoSearcherReady is autoSearcher, and whether its pick has allowance
-// left.
+// left. A Claude account that would search on a flagship goes after every
+// other searcher, its hold too (choreFlagshipRank).
 func autoSearcherReady() (provider.Provider, string, bool, bool) {
 	var best provider.Provider
 	var model string
@@ -470,9 +478,17 @@ func autoSearcherReady() (provider.Provider, string, bool, bool) {
 		if have && bestReady && r >= top {
 			continue
 		}
-		m, ready := searcherReady(p)
+		c, ready := searcherCand(p)
+		m := c.id
 		if m != "" && r == -1 {
 			heldServes = true
+		}
+		if claudeAccount(p) && c.large {
+			// a Claude account whose only model to search with is a
+			// flagship, Opus or Sonnet: its plan's allowance is no reason
+			// to search on it while a key or another searcher has a model
+			// of its own, nor is its hold (#8989)
+			r = choreFlagshipRank
 		}
 		if m == "" || have && (bestReady && !ready || ready == bestReady && r >= top) {
 			continue
@@ -667,11 +683,14 @@ func smallReadyOf(p provider.Provider, cs []smallCand, from provider.Protocol) (
 	return cs[0], false
 }
 
-// smallCand is a model smallModel may pick, and what it costs: input and
-// output a million tokens, 1e9 when it has no price.
+// smallCand is a model smallModel may pick, what it costs (input and
+// output a million tokens, 1e9 when it has no price), and whether it is
+// large: its name has none of a vendor's small-tier words (smallWords),
+// as a provider's flagship has when the user enabled no small model on it.
 type smallCand struct {
-	id   string
-	cost float64
+	id    string
+	cost  float64
+	large bool
 }
 
 // smallCands is the provider's models smallModel picks among, of those
@@ -753,7 +772,7 @@ var smallWords = []string{"haiku", "mini", "flash", "luna"}
 func rankSmall(ms []catalog.Model) []smallCand {
 	type ranked struct {
 		smallCand
-		router, large bool // of a vendor not big; not small
+		router bool // of a vendor not big
 	}
 	rs := make([]ranked, len(ms))
 	for i, m := range ms {
@@ -765,9 +784,8 @@ func rankSmall(ms []catalog.Model) []smallCand {
 		if m.Price != nil {
 			cost = m.Price.Input + m.Price.Output
 		}
-		rs[i] = ranked{smallCand{m.ID, cost},
-			ok && !slices.Contains([]string{"anthropic", "openai", "google", "x-ai"}, v),
-			!slices.ContainsFunc(smallWords, func(w string) bool { return strings.Contains(l, w) })}
+		rs[i] = ranked{smallCand{m.ID, cost, !slices.ContainsFunc(smallWords, func(w string) bool { return strings.Contains(l, w) })},
+			ok && !slices.Contains([]string{"anthropic", "openai", "google", "x-ai"}, v)}
 	}
 	slices.SortStableFunc(rs, func(a, b ranked) int {
 		if c := falseFirst(a.router, b.router); c != 0 {
@@ -806,14 +824,30 @@ func searcherModel(p provider.Provider) string {
 // searcherReady is searcherModel, and whether it has allowance left
 // (smallReady).
 func searcherReady(p provider.Provider) (string, bool) {
+	c, ready := searcherCand(p)
+	return c.id, ready
+}
+
+// claudeFlagshipSearcher is a Claude account that would search on a
+// flagship (smallCand.large): magpie asks it after every other searcher
+// (choreFlagshipRank, searchInTurn).
+func claudeFlagshipSearcher(p provider.Provider) bool {
+	if !claudeAccount(p) {
+		return false
+	}
+	c, _ := searcherCand(p)
+	return c.large
+}
+
+// searcherCand is searcherReady's model as smallReadyOf picks it.
+func searcherCand(p provider.Provider) (smallCand, bool) {
 	// what searchableModel says of a model is the model's and the
 	// provider's list's, which keptSmallCands is kept by
 	var keep func(catalog.Model) bool
 	if googleAccount(p) || geminiKeySearches(p) || p.IsRemoteMagpie() || partSearcher(p) {
 		keep = func(m catalog.Model) bool { return searchableModel(p, m.ID) }
 	}
-	c, ready := smallReadyOf(p, keptSmallCands(p, "search", keep), provider.Anthropic)
-	return c.id, ready
+	return smallReadyOf(p, keptSmallCands(p, "search", keep), provider.Anthropic)
 }
 
 // searchTool is the tool a model that can't search is given, under a name
@@ -1021,18 +1055,7 @@ type searchPick struct{ id, model string }
 // searched (searcherOf). err is the failures so far, which the new ones
 // join.
 func (s *Server) searchInTurn(ctx context.Context, query string, tried []searchPick, err error, most int) (string, []Hit, string, error) {
-	var turn, spent []SearcherChoice
-	for _, c := range Searchers() {
-		if c.ManualOnly || c.Small == "" {
-			continue
-		}
-		if searcherSpent(c.Provider, turnModel(c)) != nil {
-			spent = append(spent, c)
-		} else {
-			turn = append(turn, c)
-		}
-	}
-	for _, c := range append(turn, spent...) {
+	for _, c := range searchTurn() {
 		if ctx.Err() != nil || len(tried) >= most {
 			break
 		}
@@ -1052,6 +1075,28 @@ func (s *Server) searchInTurn(ctx context.Context, query string, tried []searchP
 		err = errors.Join(err, next)
 	}
 	return "", nil, "", err
+}
+
+// searchTurn is the order searchInTurn asks searchers in: those with
+// allowance left, a Claude account that would search on a flagship after
+// the others (claudeFlagshipSearcher, #8989), then those out of it.
+func searchTurn() []SearcherChoice {
+	var turn, flagship, spent []SearcherChoice
+	for _, c := range Searchers() {
+		if c.ManualOnly || c.Small == "" {
+			continue
+		}
+		switch {
+		case searcherSpent(c.Provider, turnModel(c)) != nil:
+			spent = append(spent, c)
+		case claudeFlagshipSearcher(c.Provider):
+			// as autoSearcherReady ranks it (choreFlagshipRank, #8989)
+			flagship = append(flagship, c)
+		default:
+			turn = append(turn, c)
+		}
+	}
+	return slices.Concat(turn, flagship, spent)
 }
 
 // errCantServe is a searcher that can't serve a search now: every account
