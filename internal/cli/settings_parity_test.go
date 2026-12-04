@@ -409,6 +409,7 @@ var notYet = map[string]string{
 	"POST /api/gateway/take-over":                A,  // gateway_takeover.go
 	"GET /api/groups/savings":                    U,  // group_savings.go: what each group's routing saved in 7 days, on its Routing card
 	"POST /api/groups/draft":                     W,  // group_draft.go: Smart create's draft, shown with its routing preview and saved only on Allow; `magpie group` saves one
+	"GET /api/groups/draft":                      W,  // group_draft.go: how far a Smart create draft under way has got, polled while it waits
 	"GET /api/importapps":                        P,  // importapps.go
 	"GET /api/importapps/discovery":              P,  // importapps.go
 	"POST /api/importapps":                       P,  // importapps.go

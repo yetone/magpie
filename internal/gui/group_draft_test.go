@@ -86,3 +86,38 @@ func TestGroupDraftRouteFails(t *testing.T) {
 		t.Fatalf("model error: %d %s", w.Code, w.Body)
 	}
 }
+
+// A draft given a job reports at GET groups/draft?job= the model asked
+// and which ask it is, while the draft runs; once it ends, the job is
+// gone (204).
+func TestGroupDraftJob(t *testing.T) {
+	draftFixture(t, "")
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	poll := func() (int, string) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/groups/draft?job=j1", nil))
+		return w.Code, strings.TrimSpace(w.Body.String())
+	}
+	var seen []string
+	answers := []string{`{"name": "Mine", "members": ["nobody/nothing"]}`, `{"name": "Mine", "members": ["acme/big"]}`}
+	draftAsk = func(context.Context, string, string, string) (string, error) {
+		code, body := poll()
+		seen = append(seen, http.StatusText(code)+" "+body)
+		a := answers[0]
+		answers = answers[1:]
+		return a, nil
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/draft", strings.NewReader(`{"text": "big", "job": "j1"}`)))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	want := []string{`OK {"model":"acme/small","try":1}`, `OK {"model":"acme/small","try":2}`}
+	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
+		t.Errorf("polled while drafting:\n%s\nwant\n%s", strings.Join(seen, "\n"), strings.Join(want, "\n"))
+	}
+	if code, body := poll(); code != http.StatusNoContent {
+		t.Errorf("after the draft: %d %s, want the job gone", code, body)
+	}
+}

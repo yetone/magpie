@@ -38,6 +38,10 @@ type DraftAsk struct {
 	Before *Group `json:"before,omitempty"`
 	// Agents are the agents a rule may name, as id and name.
 	Agents [][2]string `json:"-"`
+	// Step, when set, hears each ask as it starts, by its number from 1:
+	// past 1, the answer before it was refused and the model is asked
+	// again (the GUI says so while it waits).
+	Step func(try int) `json:"-"`
 }
 
 // Draft is a drafted group, as the user is shown it before saving.
@@ -352,6 +356,9 @@ func DraftGroup(ctx context.Context, ask DraftAsk, model func(ctx context.Contex
 	user := draftUser(ask, ms, groups)
 	var why error
 	for try := 1; try <= DraftTries; try++ {
+		if ask.Step != nil {
+			ask.Step(try)
+		}
 		answer, err := model(ctx, draftSystem, user)
 		if err != nil {
 			return Draft{}, err

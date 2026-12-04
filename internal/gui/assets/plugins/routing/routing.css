@@ -1368,16 +1368,35 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gimport-missing, .rt-gimport-note { font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .rt-gimport-missing { color: var(--danger, #d66); }
 /* smart create (smartBox): words in, a draft played, then Allow and create */
-.rt-gsmart { gap: 10px; }
-.rt-gsmart-text { font-family: inherit; font-size: 13px; min-height: 64px; }
+.rt-gsmart { gap: 10px; position: relative; }
+.rt-gsmart-text { font-family: inherit; font-size: 13px; min-height: 64px; transition: opacity .2s ease; }
+.rt-gsmart-text:disabled { opacity: .6; resize: none; }
+/* asks a click drafts at once */
+.rt-gsmart-ideas { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.rt-gsmart-idea { max-width: 100%; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--fg-2, var(--fg)); font: inherit; font-size: 12px; line-height: 1.4; text-align: left; cursor: pointer; overflow-wrap: anywhere; transition: background-color .15s ease, border-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
+@media (hover: hover) and (pointer: fine) {
+  .rt-gsmart-idea:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+}
+.rt-gsmart-idea:active { transform: scale(.97); }
+.rt-gsmart-idea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* the preview's shape while it is drafted: it breathes, a wave down it */
+.rt-gsmart-skel { display: grid; gap: 8px; padding: 2px 0 4px; }
+.rt-gsmart-skel i { display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 8%, transparent); animation: rtgskel 1.4s linear calc(var(--i, 0) * 90ms) infinite both; }
+.rt-gsmart-skel i.hd { width: 36%; height: 13px; }
+.rt-gsmart-skel i.l1 { width: 92%; }
+.rt-gsmart-skel i.l2 { width: 64%; }
+.rt-gsmart-skel i.fl { height: 84px; margin: 4px 0; border-radius: 10px; }
+.rt-gsmart-skel i.m { height: 18px; border-radius: 6px; }
+@keyframes rtgskel { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 .rt-gsmart-hd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .rt-gsmart-hd b { font-size: 14px; font-weight: calc(600 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
 .rt-gsmart-sum { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--fg-2, var(--fg)); overflow-wrap: anywhere; }
 .rt-gsmart-mem { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.rt-gsmart-mem li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; font-size: 12px; }
-.rt-gsmart-mem li > :is(img, svg, span:first-child) { flex: none; }
-.rt-gsmart-mem .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rt-gsmart-mem .role { margin-left: auto; padding-left: 8px; flex: 0 1 auto; min-width: 0; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+.rt-gsmart-mem li, li.rt-gsmart-ghost { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; margin: 0 -6px; padding: 0 6px; border-radius: 6px; font-size: 12px; }
+li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list-style: none; pointer-events: none; }
+:is(.rt-gsmart-mem li, li.rt-gsmart-ghost) > :is(img, svg, span:first-child) { flex: none; }
+:is(.rt-gsmart-mem, li.rt-gsmart-ghost) .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.rt-gsmart-mem, li.rt-gsmart-ghost) .role { margin-left: auto; padding-left: 8px; flex: 0 1 auto; min-width: 0; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 .rt-gsmart-unmet { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .rt-gsmart-unmet li { display: flex; gap: 8px; overflow-wrap: anywhere; }
 .rt-gsmart-unmet li::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--warn, #d9a43a); }
@@ -1387,15 +1406,20 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gsmart .acts { align-items: center; }
 .rt-gsmart .acts .grow { flex: 1; }
 .rt-gsmart-by { min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rt-gsmart-busy { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.rt-gsmart-busy::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 1.6px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
-.rt-gsmart.fresh > :is(.rt-gsmart-hd, .rt-gsmart-sum, .rt-gf, .rt-gsmart-mem) { animation: rtgsmartin .24s cubic-bezier(.23, 1, .32, 1) both; }
-@keyframes rtgsmartin { from { opacity: 0; transform: translateY(4px); } }
+/* what the draft under way is doing, and for how long */
+.rt-gsmart-busy { display: inline-flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.rt-gsmart-busy::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.6px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
+.rt-gsmart-busy > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rt-gsmart-busy .sec { flex: none; font-variant-numeric: tabular-nums; opacity: .8; }
+.rt-gsmart-change .rt-gsmart-busy { max-width: 55%; }
 @media (prefers-reduced-motion: reduce) {
-  .rt-gsmart.fresh > :is(.rt-gsmart-hd, .rt-gsmart-sum, .rt-gf, .rt-gsmart-mem) { animation-name: rtgsmartfade; }
   .rt-gsmart-busy::before { animation-duration: 1.6s; }
+  .rt-gsmart-skel i { animation: none; opacity: .75; }
+  .rt-gsmart-idea { transition: background-color .15s ease, border-color .15s ease; }
+  .rt-gsmart-idea:active { transform: none; }
 }
-@keyframes rtgsmartfade { from { opacity: 0; } }
+:root[data-motion="reduce"] .rt-gsmart-skel i { animation: none; opacity: .75; }
+:root[data-motion="reduce"] .rt-gsmart-idea:active { transform: none; }
 /* a shared group's preview: each member, and what it becomes here */
 .rt-gimp-hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .rt-gimp-hd b { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); overflow-wrap: anywhere; }

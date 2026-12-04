@@ -7,7 +7,10 @@
 // member with what it is there for, and what the models can't do. A
 // change in words goes back with the draft (before). Allow and create
 // saves it (groups/save), under an id no group has now; Cancel leaves
-// nothing behind. At 420px and 1024px, in every language, Chromium and
+// nothing behind. Enter drafts, a suggestion drafts at a click, the busy
+// box says which model drafts and when it is asked again (polled at GET
+// groups/draft?job=), and the draft's Allow and create has the focus, so
+// Enter saves it. At 420px and 1024px, in every language, Chromium and
 // WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -43,7 +46,7 @@ const CHEAPER = {
 
 function serve(lang, posts) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
-  let saved = null;
+  let saved = null, drafting = null;
   const groups = () => ({ models, pools: [], deciders: [], found: true, links: {}, from: {},
     groups: [{ id: "mine", name: "Mine", members: ["a/big"], ready: true, memberInfo: info(["a/big"]) }, ...(saved ? [{ ...saved, ready: true, memberInfo: info(saved.members) }] : [])] });
   return async (r) => {
@@ -60,11 +63,21 @@ function serve(lang, posts) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
+    if (url.pathname === "/api/groups/draft" && r.request().method() === "GET") {
+      // how far the draft under way has got: asked again for "again"
+      if (!drafting || url.searchParams.get("job") !== drafting.job) return r.fulfill({ status: 204 });
+      return json({ model: "a/small", try: /again/.test(drafting.text) ? 2 : 1 });
+    }
     if (url.pathname === "/api/groups/draft") {
       const b = body();
+      drafting = b;
       posts.push(["draft", b]);
-      // held while the test looks at the busy box
-      await new Promise((res) => setTimeout(res, 400));
+      // held while the test looks at the busy box (and the first ask of
+      // a text long enough for Stop to land under load)
+      const first = posts.filter((p) => p[0] === "draft" && p[1].text === b.text).length === 1;
+      await new Promise((res) => setTimeout(res, /slow|again/.test(b.text) || (first && /^big for code/.test(b.text)) ? 3000 : 400));
+      if (drafting === b) drafting = null;
+      (posts.landed ||= []).push(b);
       if (b.text === "fail") return json({ error: "the model's group was refused 3 times" }, 500);
       return json(b.before ? CHEAPER : FIRST);
     }
@@ -123,18 +136,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await text.evaluate((e) => e === document.activeElement), true, "the words box has the focus");
         assert.equal(await text.getAttribute("placeholder"), await say("Say what you want, e.g. hard coding work to the strongest model, quick questions to a cheap one, and another when one is rate limited"));
 
-        // Stop while it drafts gives the words back, nothing shown
+        // Stop while it drafts gives the words back, nothing shown. Asked
+        // once the box has opened, so Stop isn't still moving into place
+        await box.evaluate((b) => Promise.all(b.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
         await text.fill("big for code, small for quick questions");
         await text.press(process.platform === "darwin" && engine === "webkit" ? "Meta+Enter" : "Control+Enter");
         await box.locator(".rt-gsmart-busy").waitFor();
-        assert.equal((await box.locator(".rt-gsmart-busy").textContent()).trim(), await say("Drafting…"));
+        assert(
+          [await say("Drafting…"), await say("{m} is drafting…", { m: "A · Small" })].includes((await box.locator(".rt-gsmart-busy").textContent()).trim()),
+          await box.locator(".rt-gsmart-busy").textContent(),
+        );
         assert.equal(await text.isDisabled(), true);
         await box.locator("button", { hasText: await say("Stop") }).click();
         await box.locator(".rt-gsmart-busy").waitFor({ state: "detached" });
         assert.equal(await text.inputValue(), "big for code, small for quick questions");
-        await page.waitForTimeout(600); // the stopped reply lands, and is dropped
+        // the stopped reply lands, and is dropped
+        while (!posts.landed?.length) await page.waitForTimeout(50);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         assert.equal(await box.locator(".rt-gf").count(), 0, "a stopped draft was shown");
-        assert.deepEqual(posts[0], ["draft", { text: "big for code, small for quick questions", lang, zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) }]);
+        assert.equal(typeof posts[0][1].job, "string");
+        assert.deepEqual(posts[0], ["draft", { text: "big for code, small for quick questions", lang, zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), job: posts[0][1].job }]);
 
         // the draft: name, summary, a stage of its rule and the rest,
         // the members with their roles, what can't be done
@@ -179,7 +200,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(save[1].id, "mine-2");
         await page.locator('.rt-group[data-id="mine-2"]').waitFor();
         if (lang !== "en") {
-          const keys = ["Smart create", "Say what you want and magpie drafts the group from your models", "Draft it", "Drafting…", "Drafted by {m}", "Allow and create", "Change something, e.g. cheaper, or add Kimi", "Stop", "Cancel", "Edit", "Change"];
+          const keys = ["Smart create", "Say what you want and magpie drafts the group from your models", "Draft it", "Drafting…", "Drafted by {m}", "Allow and create", "Change something, e.g. cheaper, or add Kimi", "Stop", "Cancel", "Edit", "Change",
+            "Hard coding work to the strongest model, quick questions to a cheap one", "The cheapest first, another when one is rate limited", "Take turns across my models so none runs out",
+            "{m} is drafting…", "{m}'s answer didn't pass magpie's checks; asking it again…"];
           const missing = await page.evaluate(([l, ks]) => ks.filter((k) => !I18N[l][k]), [lang, keys]);
           assert.deepEqual(missing, [], `every string has its ${lang}`);
         }
@@ -208,6 +231,51 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     assert.equal(await page.locator(".rt-gedit input").first().inputValue(), "Code and chat");
     assert.equal(await page.locator(".rt-gsmart").count(), 0);
     assert.equal(posts.filter((p) => p[0] === "save").length, 0);
+    assert.deepEqual(errors, []);
+  });
+  test(`${engine}: Enter drafts, the busy box names the model and its retry, and Enter on the draft creates it`, async (t) => {
+    const { page, errors, posts, say } = await open(t, engine, "en", 1024);
+    await page.locator(".rt-gsmartbtn").click();
+    const box = page.locator(".rt-gsmart"), text = box.locator(".rt-gsmart-text");
+    await text.waitFor();
+    // Shift+Enter is a new line; Enter drafts
+    await text.fill("slow");
+    await text.press("Shift+Enter");
+    assert.equal(await text.inputValue(), "slow\n");
+    assert.equal(posts.length, 0);
+    await text.press("Enter");
+    const busy = box.locator(".rt-gsmart-busy");
+    await busy.locator("span", { hasText: await say("{m} is drafting…", { m: "A · Small" }) }).waitFor();
+    assert.equal(await box.locator(".rt-gsmart-skel").count(), 1, "the preview's shape while it drafts");
+    await busy.locator(".sec", { hasText: await say("{n}s", { n: 2 }) }).waitFor();
+    await box.locator("button", { hasText: await say("Stop") }).click();
+    await busy.waitFor({ state: "detached" });
+    assert.equal(await box.locator(".rt-gsmart-skel").count(), 0);
+    // asked again: the box says so
+    await text.fill("again");
+    await text.press("Enter");
+    await busy.locator("span", { hasText: await say("{m}'s answer didn't pass magpie's checks; asking it again…", { m: "A · Small" }) }).waitFor();
+    // the draft: one key from here, Allow and create has the focus
+    const ok = box.locator(".rt-gsmart-ok");
+    await ok.waitFor({ timeout: 8000 });
+    await page.waitForFunction(() => document.activeElement?.classList.contains("rt-gsmart-ok"));
+    await page.keyboard.press("Enter");
+    await box.waitFor({ state: "detached" });
+    assert.equal(posts.at(-1)[0], "save");
+    await page.locator('.rt-group[data-id="mine-2"]').waitFor();
+    assert.deepEqual(errors, []);
+  });
+  test(`${engine}: a suggestion is drafted at a click, in the words it shows`, async (t) => {
+    const { page, errors, posts, say } = await open(t, engine, "zh", 1024);
+    await page.locator(".rt-gsmartbtn").click();
+    const ideas = page.locator(".rt-gsmart-idea");
+    assert.equal(await ideas.count(), 3);
+    const words = await say("Hard coding work to the strongest model, quick questions to a cheap one");
+    assert.equal((await ideas.first().textContent()).trim(), words);
+    await ideas.first().click();
+    await page.locator(".rt-gsmart .rt-gf").waitFor();
+    assert.equal(posts[0][1].text, words);
+    assert.equal(posts[0][1].lang, "zh");
     assert.deepEqual(errors, []);
   });
 }

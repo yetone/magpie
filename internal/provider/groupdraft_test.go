@@ -84,10 +84,14 @@ func TestDraftGroupAsksAgainWithWhy(t *testing.T) {
 		`not JSON at all`,
 		`{"name": "Mine", "members": ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash"], "routing": "rotate"}`,
 	}}
-	ask := DraftAsk{Text: "Claude first, DeepSeek after"}
+	var steps []int
+	ask := DraftAsk{Text: "Claude first, DeepSeek after", Step: func(try int) { steps = append(steps, try) }}
 	_, err := DraftGroup(context.Background(), ask, f.ask)
 	if err == nil || len(f.asked) != DraftTries {
 		t.Fatalf("err %v after %d asks: want refused after %d", err, len(f.asked), DraftTries)
+	}
+	if !slices.Equal(steps, []int{1, 2, 3}) {
+		t.Errorf("steps heard %v, want each ask as it starts", steps)
 	}
 	if !strings.Contains(f.asked[1], "magpie refused it: these are not ids from the list: anthropic/claude-opus-5.5") {
 		t.Errorf("second ask doesn't say why:\n%s", f.asked[1])

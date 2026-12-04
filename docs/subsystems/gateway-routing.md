@@ -223,7 +223,24 @@ that the box shows the summary, the group played on the same stage as the
 gallery's (`flowOf`), each member with its role, and what is unmet. A
 change in words goes back with the draft (`before`), whose id it keeps.
 Edit opens the draft in the editor instead; Cancel, Escape or Stop leave
-nothing behind. `TestGroupDraftRoute`, `TestGroupDraftRouteFails`,
+nothing behind.
+
+Enter drafts (Shift+Enter is a new line), and three suggestions under the
+words draft at a click, in the words they show (`SMART_IDEAS`). A draft is
+given a job id; while it runs, `GET /api/groups/draft?job=` answers the
+model asked and which ask it is (`DraftAsk.Step`), so the box says which
+model drafts, that it is asked again after a refused answer, and for how
+long (`paintSmartBusy`), above the preview's shape. Once the draft is
+shown, Allow and create has the focus, so Enter saves it.
+
+The box moves as the editor does (`morphSlots`): it grows out of the
+toolbar, turns into the editor on Edit, folds into the new group's row
+on Allow and create (with `savedMark`), and folds away on Cancel. Redrawn
+in place (`smartSettle`), its height springs to the new one; a new
+draft's parts come in one after another, and a change slides the members
+it keeps to their new places, lights up those it adds and fades out
+those it drops. Reduced motion keeps the fades only.
+`TestGroupDraftRoute`, `TestGroupDraftRouteFails`, `TestGroupDraftJob`,
 `TestDraftGroup*`, `group-smart-create.test.cjs`.
 
 ## Codex titles, descriptions, summaries and predictions
