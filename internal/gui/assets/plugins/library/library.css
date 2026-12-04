@@ -596,6 +596,8 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 
 @media (max-width: 560px) {
   .lib-list .row { flex-wrap: wrap; }
+  /* a found skill's Add and remove stay beside its name, as the hub's rows do (#8883) */
+  .lib-list > .row.lib-found { flex-wrap: nowrap; }
   /* a long command ellipsizes beside the row's picture rather than taking
      the name to a line under it (tao0194) */
   .lib-list .lib-row > .lib-glyph + .who, .lib-list .lib-row > .lib-logo + .who { max-width: calc(100% - var(--lib-indent)); }
@@ -1068,6 +1070,9 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 .lib-reader .lib-skillnote label { text-align: left; padding-top: 0; }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .lib-editor :is(.lib-cmd, .lib-notein) { min-height: 44px; font-size: 16px; line-height: 22px; padding: 10px 9px; }
+  /* a handover link is a word in the source line, not a 44px button: at its
+     height the line pushed a skill's name out of the top of its row (#8883) */
+  body.web .lib-src > .lib-handover { min-height: 0; padding: 0 2px; }
 }
 
 /* the ⋯ at a list's heading (ryanpascal on Discord), and its Remove all red as the bar's was */
