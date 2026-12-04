@@ -1,6 +1,8 @@
 package usage
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,6 +28,53 @@ func TestPicked(t *testing.T) {
 		if got := Picked(c.sent, c.served); got != c.want {
 			t.Errorf("Picked(%q, %q) = %q, want %q", c.sent, c.served, got, c.want)
 		}
+	}
+}
+
+// Picked is asked of every row a page's cells count; each pair it is
+// asked is worked out once, with the same answer as working it out, and
+// the same name both ways is none's without working it out.
+func TestPickedWorksEachPairOnce(t *testing.T) {
+	pairs := [][2]string{
+		{"auto", "accounts/fireworks/models/kimi-k2p6"},
+		{"group/fast", "deepseek/deepseek-v4.1-flash"},
+		{"gpt-5", "gpt-5-2025-08-07"},
+		{"claude-opus-4", "claude-sonnet-4"},
+		{"auto", "auto"},
+		{"group/fast", "group/fast"},
+		{"claude-sonnet-5", "claude-sonnet-5"},
+		{" auto ", "glm-5"},
+		{"auto", "glm-5"},
+	}
+	want := map[[2]string]string{}
+	for _, p := range pairs {
+		want[p] = picked(strings.TrimSpace(p[0]), strings.TrimSpace(p[1]))
+	}
+	pickedMemo.Lock()
+	pickedMemo.m = nil
+	pickedMemo.Unlock()
+	worked := 0
+	pickedWorking = func() { worked++ }
+	t.Cleanup(func() { pickedWorking = nil })
+	for range 1000 {
+		for _, p := range pairs {
+			if got := Picked(p[0], p[1]); got != want[p] {
+				t.Fatalf("Picked(%q, %q) = %q, want %q", p[0], p[1], got, want[p])
+			}
+		}
+	}
+	// three name themselves, and " auto " is "auto" trimmed
+	if worked != len(pairs)-4 {
+		t.Fatalf("%d pairs worked out %d times", len(pairs)-4, worked)
+	}
+	for i := range pickedMemoSize + 10 {
+		Picked("auto", fmt.Sprint("m", i))
+	}
+	pickedMemo.RLock()
+	n := len(pickedMemo.m)
+	pickedMemo.RUnlock()
+	if n > pickedMemoSize {
+		t.Fatalf("the memo holds %d pairs, past %d", n, pickedMemoSize)
 	}
 }
 

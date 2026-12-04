@@ -1,6 +1,9 @@
 package usage
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // A router model asks the vendor to pick the model: Fireworks Nexus's
 // auto, OpenRouter's openrouter/auto, Copilot's and Cursor's auto, another
@@ -28,7 +31,50 @@ const pickedArrow = " → "
 // its own name and answered under it, dated or not, included.
 func Picked(sent, served string) string {
 	sent, served = strings.TrimSpace(sent), strings.TrimSpace(served)
-	if sent == "" || served == "" || SameSpelled(sent, served) {
+	if sent == "" || served == "" || sent == served {
+		// a model answered under the name it was asked by: SameSpelled,
+		// or a group or name with no bare model, which picks none either
+		return ""
+	}
+	// it is asked of every row a page's cells count, with a handful of
+	// pairs in a whole ledger, and bareModel's patterns took a quarter of
+	// a search's first pairing of 300k rows
+	k := [2]string{sent, served}
+	pickedMemo.RLock()
+	p, ok := pickedMemo.m[k]
+	pickedMemo.RUnlock()
+	if ok {
+		return p
+	}
+	p = picked(sent, served)
+	pickedMemo.Lock()
+	if len(pickedMemo.m) >= pickedMemoSize || pickedMemo.m == nil {
+		pickedMemo.m = make(map[[2]string]string, 64)
+	}
+	// the strings are kept past the row they came from: copies, so a
+	// chunk's rows are not held by the memo
+	pickedMemo.m[[2]string{strings.Clone(sent), strings.Clone(served)}] = strings.Clone(p)
+	pickedMemo.Unlock()
+	return p
+}
+
+// pickedMemo is Picked's answers by the pair asked, emptied when it holds
+// pickedMemoSize, so a ledger of many names costs no more than before.
+var pickedMemo struct {
+	sync.RWMutex
+	m map[[2]string]string
+}
+
+const pickedMemoSize = 4096
+
+// pickedWorking, when set, is called each time Picked works a pair out.
+var pickedWorking func()
+
+func picked(sent, served string) string {
+	if pickedWorking != nil {
+		pickedWorking()
+	}
+	if SameSpelled(sent, served) {
 		return ""
 	}
 	if !routerNames[bareModel(sent)] && !remoteGroup(sent) {
