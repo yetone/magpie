@@ -198,6 +198,10 @@ func TestDriftUnwiredEveryAgent(t *testing.T) {
 	managed := claudeManaged
 	claudeManaged = func() string { return filepath.Join(home, "managed-settings.json") }
 	t.Cleanup(func() { claudeManaged = managed })
+	// Air starts OpenCode: one installed, not this computer's (#8984)
+	oc := filepath.Join(home, ".opencode", "bin", "opencode")
+	writeFile(t, oc, "#!/bin/sh\n")
+	airOpenCodeAt(t, home, oc)
 	almaApp := startAlma(t)       // Alma keeps its providers in the app
 	shelleyApp := startShelley(t) // so does Shelley its models
 	// OpenHanako gives the model to an agent of its own

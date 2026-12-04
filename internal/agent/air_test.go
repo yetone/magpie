@@ -18,13 +18,21 @@ import (
 func airHome(t *testing.T, bin string) (home, dir string) {
 	home, _ = codexHome(t, "", "")
 	dir = airDir(home, filepath.Join(home, ".config"))
+	airOpenCodeAt(t, home, bin)
+	return home, dir
+}
+
+// airOpenCodeAt makes bin the OpenCode Air finds, in place of whatever
+// this computer has on PATH or in its IDEs' folders: a test of every
+// agent passed where OpenCode was installed and was red on CI where it
+// wasn't (#8984).
+func airOpenCodeAt(t *testing.T, home, bin string) {
 	was, sys, ver := airOpenCode, openCodeSystemDir, runVersion
 	airOpenCode = func(string) string { return bin }
 	// OpenCode's system folder is this computer's, outside the sandbox
 	openCodeSystemDir = func() string { return filepath.Join(home, "system", "opencode") }
 	runVersion = func(string) string { return "" }
 	t.Cleanup(func() { airOpenCode, openCodeSystemDir, runVersion = was, sys, ver })
-	return home, dir
 }
 
 // Air's model menu is the ACP agent's: magpie adds one, Magpie, to
