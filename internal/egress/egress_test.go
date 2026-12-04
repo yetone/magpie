@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,7 +30,7 @@ func fakeTrace(t *testing.T, loc *atomic.Value, status *atomic.Int32) *atomic.In
 			w.WriteHeader(int(s))
 			return
 		}
-		fmt.Fprintf(w, "fl=1\nh=www.cloudflare.com\nip=203.0.113.9\nts=1\nvisit_scheme=https\nloc=%s\ntls=TLSv1.3\n", loc.Load())
+		fmt.Fprintf(w, "fl=1407f152\nh=api.anthropic.com\nip=203.0.113.9\nts=1\nvisit_scheme=https\nloc=%s\ntls=TLSv1.3\n", loc.Load())
 	}))
 	t.Cleanup(srv.Close)
 	was, wasClient := TraceURL, Client
@@ -343,5 +345,44 @@ func waitFor(t *testing.T, ok func() bool) {
 			t.Fatal("timed out")
 		}
 		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// The lookup asks for the host Claude subscription requests go to, so a
+// rule-based proxy (Clash, Surge) that sends only Anthropic's domains
+// through a node sends the lookup through it too, rather than direct
+// (1nuYasha_cck on X). A fake proxy sees the CONNECT and refuses it: the
+// test never reaches the network.
+func TestLookupAsksClaudesHost(t *testing.T) {
+	sandbox(t)
+	var mu sync.Mutex
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if r.Method == http.MethodConnect {
+			asked = append(asked, r.Host)
+		} else {
+			asked = append(asked, r.Method+" "+r.URL.String())
+		}
+		mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(proxy.Close)
+	pu, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &http.Transport{Proxy: http.ProxyURL(pu)}
+	t.Cleanup(tr.CloseIdleConnections)
+	was := Client
+	Client = &http.Client{Transport: tr}
+	t.Cleanup(func() { Client = was; Forget() })
+	if r := Check(context.Background(), "direct"); r.State != Unknown {
+		t.Fatalf("a refused lookup read %+v", r)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(asked, []string{"api.anthropic.com:443"}) {
+		t.Fatalf("the lookup asked the proxy for %q, want Claude's API host, api.anthropic.com:443", asked)
 	}
 }

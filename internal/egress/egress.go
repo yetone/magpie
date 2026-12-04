@@ -6,9 +6,13 @@
 // name the ways out they allow instead, regions and addresses
 // (settings ClaudeWaysOut, mamba on Discord).
 //
-// The lookup asks Cloudflare's trace page (TraceURL) through the same
-// proxy, and reads its ip= and loc= lines. It never touches Anthropic or
-// the user's account. It runs when magpie starts, when the network or a
+// The lookup asks the trace page Cloudflare serves on Claude's own API
+// host (TraceURL) through the same proxy, and reads its ip= and loc=
+// lines. A rule-based proxy (Clash, Surge) that sends only Anthropic's
+// domains through a node sends the lookup there too, where a page on
+// another host would leave direct and show the wrong way out (1nuYasha_cck
+// on X). Cloudflare's edge answers it: it carries no account and reaches
+// no Anthropic API. It runs when magpie starts, when the network or a
 // proxy setting changes, and every Every (Keep); while the hold is on, a
 // request also looks again once the last lookup is older than Fresh
 // (Hold), as a node switched inside a proxy app changes nothing magpie
@@ -55,8 +59,10 @@ type Result struct {
 	Via string `json:"via,omitempty"`
 }
 
-// TraceURL is the page asked; a test points it at its own server.
-var TraceURL = "https://www.cloudflare.com/cdn-cgi/trace"
+// TraceURL is the page asked, on the host Claude subscription requests go
+// to (api.anthropic.com), so a proxy rule that matches them matches it;
+// a test points it at its own server.
+var TraceURL = "https://api.anthropic.com/cdn-cgi/trace"
 
 // Client sends the lookup. http.DefaultClient goes through netproxy
 // (netproxy.Install), so the choice With names is the proxy it takes.

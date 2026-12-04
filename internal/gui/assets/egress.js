@@ -66,8 +66,8 @@ function wayOutRow() {
 // Discord, again: the address showed only after one). The Providers list
 // may have been read before the gateway's first lookup ended, and an open
 // editor isn't read again, so with no address in it the editor looks it
-// up once as it opens: Cloudflare's trace, through each proxy, never
-// Anthropic. At most every 30 s, so a lookup that fails isn't asked again
+// up once as it opens: the trace page on Claude's API host, through each
+// proxy, with no account. At most every 30 s, so a lookup that fails isn't asked again
 // on each draw.
 let wayOutAuto = 0;
 window.wayOutShown = function () {

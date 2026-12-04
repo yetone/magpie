@@ -2671,8 +2671,14 @@ Regions Policy, before Claude subscription requests go out from there.
   result is judged again against the list each time it is read
   (`egress.Of`), so a list changed counts at once; the GUI looks again
   after saving one too.
-- **The lookup.** `egress.Check` asks Cloudflare's
-  `https://www.cloudflare.com/cdn-cgi/trace` for its `loc=` and `ip=` through the
+- **The lookup.** `egress.Check` asks the trace page Cloudflare serves on
+  Claude's API host, `https://api.anthropic.com/cdn-cgi/trace`, for its
+  `loc=` and `ip=`. It is on the host Claude subscription requests go to,
+  so a rule-based proxy (Clash, Surge) that sends only Anthropic's domains
+  through a node sends the lookup there too; on another host it left
+  direct and showed the wrong way out (1nuYasha_cck on X,
+  `TestLookupAsksClaudesHost`). Cloudflare's edge answers it, with no
+  account. It goes through the
   same proxy choice the Claude accounts' requests use (`ProxyOfLogin` over
   the Claude logins, `provider.ClaudeProxies`; `""` is magpie's own proxy
   setting), once per distinct choice. `XX`, `T1` (Tor), an empty or
@@ -2718,10 +2724,11 @@ Regions Policy, before Claude subscription requests go out from there.
   rests, and the next account or member is asked. A choice not looked up
   yet goes, and asks for a lookup.
   - It is off by default because Cloudflare's `loc` can differ from what
-    Anthropic sees: a rule-based proxy (Clash and the like) can send
-    cloudflare.com and anthropic.com through different nodes, or one of
-    them direct. A wrong Unsupported must not stop anyone's requests; the
-    warning says it, and the user decides.
+    Anthropic sees: a proxy that picks its node by something other than
+    the host (a rule on the process, or a load-balancing group) can send
+    the lookup and a request through different nodes. A wrong Unsupported
+    must not stop anyone's requests; the warning says it, and the user
+    decides.
   - Not held: the provider's own HTTP paths (token refresh, the usage
     endpoint), which aren't Claude Code runs.
 
