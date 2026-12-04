@@ -92,6 +92,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Cancel stops the wait and asks the server to stop too
         await signIn.click();
+        // Mistral's page opens in a tab of its own, which hides magpie's,
+        // and Chromium stops its frames, which Playwright's waits need:
+        // back to magpie, as the user comes back
+        for (let i = 0; i < 50 && !posts.some((p) => p.method === "TAB"); i++) await page.waitForTimeout(50);
+        await page.bringToFront();
         await side.getByRole("button", { name: w.approve, exact: true }).waitFor();
         await side.getByRole("button", { name: w.cancel, exact: true }).click();
         await signIn.waitFor();
@@ -100,8 +105,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Mistral's page opens in the browser, and magpie waits
         await signIn.click();
-        await ed.getByRole("button", { name: w.approve, exact: true }).waitFor();
         for (let i = 0; i < 50 && posts.filter((p) => p.method === "TAB").length < 2; i++) await page.waitForTimeout(50);
+        await page.bringToFront();
+        await ed.getByRole("button", { name: w.approve, exact: true }).waitFor();
         assert.deepEqual(posts.filter((p) => p.method === "TAB").map((p) => p.path), [PAGE, PAGE]);
         assert.ok(!posts.some((p) => p.path === "/api/provider/save"), "nothing saved before the sign-in finishes");
 

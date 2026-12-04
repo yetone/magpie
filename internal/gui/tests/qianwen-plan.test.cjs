@@ -112,9 +112,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const box = page.locator(".editor .stepplan");
         const signIn = box.getByRole("button", { name: w.signIn, exact: true });
         await signIn.click();
-        // the platform's page opens in the browser, and magpie waits
-        await box.getByText(w.approve, { exact: true }).waitFor();
+        // the platform's page opens in a tab of its own, and magpie waits.
+        // The tab hides magpie's and Chromium stops its frames, which
+        // Playwright's waits need: back to magpie, as the user comes back
         for (let i = 0; i < 50 && !posts.some((p) => p.method === "TAB"); i++) await page.waitForTimeout(50);
+        await page.bringToFront();
+        await box.getByText(w.approve, { exact: true }).waitFor();
         assert.deepEqual(posts.slice(0, 2).map((p) => p.method + " " + p.path), ["POST /api/qianwen/qwen-token-plan/signin", "TAB https://account.qianwenai.com/sso/OIDCAuth?auth_token=t1"]);
         // approved: whose sign-in it is, and Sign out for this provider
         await box.getByText(w.as, { exact: true }).waitFor({ timeout: 15000 });
