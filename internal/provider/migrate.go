@@ -566,6 +566,19 @@ func lockMoves() (func(), error) {
 // not magpie's.
 var errPluginOff = errors.New("turned off in Plugins")
 
+// errUpdateWaits is installPlugin's answer, for an update magpie makes by
+// itself (unasked), to a plugin installed below min while the plugins
+// answer requests: installing it restarts every plugin (plugin.UpdateWaits).
+var errUpdateWaits = errors.New("the update waits for the plugins to be quiet")
+
+// unaskedKey marks a context as an update no one asked for
+// (keepMovedCurrent), which waits while the plugins are in use.
+type unaskedKey struct{}
+
+func unasked(ctx context.Context) context.Context {
+	return context.WithValue(ctx, unaskedKey{}, true)
+}
+
 type heldPlugin string
 
 func (h heldPlugin) Error() string { return string(h) }
@@ -605,6 +618,11 @@ var (
 			// is, but min is a fix the subscription needs: raised to min,
 			// not to npm's newest
 			held = older && e.AutoUpdate == plugin.AutoUpdateOff
+			// installed, so it serves the subscription meanwhile: an
+			// update no one asked for waits while the plugins are in use
+			if ctx.Value(unaskedKey{}) != nil && plugin.UpdateWaits(pkg, min) {
+				return errUpdateWaits
+			}
 			break
 		}
 		if held {
@@ -1187,16 +1205,21 @@ func pluginReady(mv *mover) bool {
 // pinned is left as it is. Turned off, nothing is said: the user chose
 // it, and it was said every hour (plugins#1886). Held below the version
 // its subscription needs, it is said once, until what is said changes.
+// An update while the plugins answer requests waits, as the hourly
+// look's do (plugin.UpdateWaits): it would restart every plugin.
 func keepMovedCurrent(ctx context.Context) {
 	for _, id := range OnPlugins() {
 		mv := movers[id]
 		if mv.min == "" {
 			continue
 		}
-		err := installPlugin(plugin.KeepWithdrawn(ctx), mv.pkg, mv.min)
+		err := installPlugin(unasked(plugin.KeepWithdrawn(ctx)), mv.pkg, mv.min)
 		switch {
+		case errors.Is(err, errUpdateWaits):
+			// said once by UpdateWaits; looked at again next hour
 		case err == nil, errors.Is(err, errPluginOff):
 			heldSaid.Delete(id)
+			plugin.UpdateGoes(mv.pkg)
 		case errors.As(err, new(heldPlugin)):
 			if was, ok := heldSaid.Swap(id, err.Error()); ok && was == err.Error() {
 				continue

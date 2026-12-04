@@ -193,7 +193,8 @@ var tryBun = func(ctx context.Context, exe, v string) error {
 
 // CheckBun takes Bun's newest release when it is newer than the one in
 // use, out two days and not set aside: downloaded, checked, tried, then
-// switched to, the host restarted gracefully. It says the version taken,
+// switched to, the host restarted gracefully unless it is answering
+// requests (pluginsInUse). It says the version taken,
 // "" when none was.
 func CheckBun(ctx context.Context) (string, error) {
 	if os.Getenv("MAGPIE_BUN") != "" {
@@ -243,7 +244,10 @@ func CheckBun(ctx context.Context) (string, error) {
 		return "", err
 	}
 	log.Printf("plugins: Bun %s → %s", use, latest)
-	if Running() {
+	// a host answering requests goes on with the Bun it has, which stays
+	// (Previous): restarting it would end every plugin's sessions
+	// (updatewait.go). The next host starts on the new one.
+	if Running() && !pluginsInUse() {
 		Restart()
 	}
 	return latest, nil
