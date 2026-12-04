@@ -545,6 +545,10 @@ clock.
   can't be removed (its agent is on magpie) is tried again next sync. A plugin
   added on one side stays (dolacmeo on X; `TestSyncPluginRemovalSpreads`). Not
   yet: an older sync with no record (`state.Plugins` empty) removes nothing.
+  A Git plugin's different ref or equivalent GitHub address resolves to the
+  installed dependency's name (`plugin.Name`, `gitName` in
+  [`store.go`](../../internal/plugin/store.go)). Such a spec change keeps the
+  plugin, and a later uninstall propagates (`TestSyncGitPluginSpecs`, #8847).
 - **Saved proxies:** ride the providers part (`Bundle.Proxies`, taken out of
   the settings), their passwords and SSH keys only when the providers' keys
   go. `bring` puts them in before the providers, as `backup.Restore` does, so

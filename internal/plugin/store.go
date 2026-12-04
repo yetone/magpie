@@ -517,8 +517,9 @@ var gitSpec = lazyre.New(`^(?:(?:github|gitlab|bitbucket):|git\+[a-z]+://|git://
 func IsGit(spec string) bool { return !IsPath(spec) && gitSpec.MatchString(spec) }
 
 // gitName is the package bun installed from the git spec: the dependency
-// of plugins/package.json bun added it as (it keeps spec as given), ""
-// when there is none.
+// of plugins/package.json bun added it as. A different ref or equivalent
+// GitHub address can name it too, when only one dependency names that repo.
+// An exact spec takes precedence. An unidentified dependency gives "".
 func gitName(spec string) string {
 	var pj struct {
 		Dependencies map[string]string `json:"dependencies"`
@@ -532,7 +533,21 @@ func gitName(spec string) string {
 			return name
 		}
 	}
-	return ""
+	gh, remote, _ := gitSource(spec)
+	found := ""
+	for name, s := range pj.Dependencies {
+		if !IsGit(s) {
+			continue
+		}
+		otherGH, otherRemote, _ := gitSource(WithoutUser(s))
+		if gh != "" && strings.EqualFold(gh, otherGH) || remote != "" && remote == otherRemote {
+			if found != "" {
+				return ""
+			}
+			found = name
+		}
+	}
+	return found
 }
 
 // Name is the package spec names, without its version: "@scope/x" of
