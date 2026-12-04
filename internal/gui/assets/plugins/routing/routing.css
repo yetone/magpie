@@ -1287,8 +1287,9 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .ps-wire { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-linecap: round; transition: stroke .25s; }
 .ps-wire.on { stroke: color-mix(in srgb, var(--agent, var(--accent)) 55%, transparent); }
 .ps-col { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ps-from { align-items: flex-end; }
-.ps-to { align-items: flex-start; }
+/* the agents start at the stage's left edge, as the window's do; the room
+   beside a short name goes to its wire, not before it (Will, #feedback) */
+.ps-from, .ps-to { align-items: flex-start; }
 .ps-node { display: flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; height: 22px; padding: 0 8px; border-radius: 7px; font-size: 11.5px; color: var(--fg); background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line); }
 .ps-node .ic, .ps-node .ic img, .ps-node .ic svg { width: 13px; height: 13px; flex: none; }
 .ps-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: calc(550 + var(--ui-shift, 0)); }
