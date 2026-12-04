@@ -26,6 +26,18 @@ search narrows it, and a resized window centres it again. In all five
 languages on Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to
 see it fail, `ARTIFACT_DIR` keeps Chinese screenshots.
 
+`library-check-grid.test.cjs` opens the Library's MCP editor for servers
+the check found something in and checks that its findings span the
+editor's grid, each label in the first column with its value beside or
+under it (sadosad92698989, Yi_timeL, Norethcy, NT51014991 and aromxLee
+on X: the findings sat in the label column and pushed every field over).
+Its servers are as `claude mcp add` and `codex mcp add` write them, plus
+chrome-devtools with warnings in its code and firecrawl with notes only;
+the JSON view, the market's server sheet and its skill sheet too. In all
+five languages at 1200px, 960px and 380px on Chromium and WebKit;
+`MAGPIE_ASSETS` selects older assets to see it fail, `LANGS` and `WIDTHS`
+narrow a run, and `ARTIFACT_DIR` keeps a screenshot of each editor.
+
 `media-select-all.test.cjs` checks that a provider editor's Image models
 and Video models each have the chat models' Select all / Select none row
 (jimlee0824v2 on X: ~35 image models unticked one by one), in the same

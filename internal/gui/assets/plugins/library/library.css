@@ -1404,7 +1404,10 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 /* the skill check (skillcheck.js): each finding's kind, file:line and
    words; a warning marked by its tag's dot, never a stripe */
 .lib-scanbox:empty { display: none; }
-.lib-scanbox { flex: none; min-width: 0; }
+/* in an editor's label | value grid it is a row of its own, across both
+   columns: as one cell it took a label's place and moved every field
+   after it over a column (library-check-grid.test.cjs) */
+.lib-scanbox { flex: none; min-width: 0; grid-column: 1 / -1; }
 .lib-skillfile .lib-scanbox { max-height: min(34dvh, 260px); overflow-y: auto; overscroll-behavior: contain; }
 .lib-scan { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .lib-scantitle { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
