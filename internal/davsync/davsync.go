@@ -1263,6 +1263,11 @@ func hashes(b backup.Bundle) map[string]string {
 		c.SkillGroups = nil
 		lib = &c
 	}
+	if lib != nil && lib.Env != nil && len(*lib.Env) == 0 { // as before them, without one
+		c := *lib
+		c.Env = nil
+		lib = &c
+	}
 	out := map[string]string{
 		"providers": h(providers),
 		"settings":  settingsHash,
@@ -1335,7 +1340,8 @@ func unset(b backup.Bundle, p string) bool {
 		}
 		return len(l.MCP) == 0 && len(l.Skills) == 0 &&
 			(l.Subagents == nil || len(*l.Subagents) == 0) && (l.Commands == nil || len(*l.Commands) == 0) && (l.Rules == nil || len(*l.Rules) == 0) && (l.Hooks == nil || len(*l.Hooks) == 0) &&
-			(l.Bili == nil || strings.TrimSpace(*l.Bili) == "") && l.ClaudePlugins == nil && (l.Plugins == nil || len(*l.Plugins) == 0)
+			(l.Bili == nil || strings.TrimSpace(*l.Bili) == "") && l.ClaudePlugins == nil && (l.Plugins == nil || len(*l.Plugins) == 0) &&
+			(l.Env == nil || len(*l.Env) == 0)
 	case agentFilesPart:
 		return b.AgentFiles == nil || !slices.ContainsFunc(*b.AgentFiles, func(f library.AgentFile) bool { return len(f.Keys) > 0 })
 	}
