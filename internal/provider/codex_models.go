@@ -886,7 +886,8 @@ func buildCodexListTag(kind string) string {
 // A provider switched off picks nothing, as it serves no agent anything
 // (Provider.Off): its picks are kept for when it is switched on again and
 // are not a narrowing now. Usage only narrows the visible native list to
-// none, as it does the general catalog; codexModels keeps hidden jobs. Best
+// none, as it does the general catalog, till the user switches Codex's own
+// models on (OwnModelsLeftOut); codexModels keeps hidden jobs. Best
 // in family narrows it to the newest of each family the account lists, Free
 // only to the models it lists free.
 func CodexNativePicked() (map[string]bool, bool) {
@@ -895,7 +896,9 @@ func CodexNativePicked() (map[string]bool, bool) {
 		return nil, false
 	}
 	if p.ServesNone() {
-		return nil, true
+		// unless the user switched Codex's own models on since
+		// (codexOwnUsageOnly): the list left whole
+		return nil, codexOwnUsageOnly()
 	}
 	if len(p.Models) == 0 && p.BestInFamily {
 		// Best in family: the newest of each family the account lists

@@ -520,7 +520,7 @@ func agentModelsAPI(mux *http.ServeMux) {
 		models := agentModelList(a)
 		writeJSON(rw, map[string]any{"models": models, "left": agentLeftOut(models), "ordered": len(provider.ModelOrder(a.ListsFor())) > 0, "only": only,
 			"joins": provider.PicksJoin(a.ListsFor()),
-			"own":   a.OwnModels(a.Values()), "ownHidden": provider.OwnModelsHidden(a.ListsFor())})
+			"own":   a.OwnModels(a.Values()), "ownHidden": provider.OwnModelsLeftOut(a.ListsFor())})
 	})
 	// hidden is every entry to take out of the agent's lists; the others
 	// are shown, and one the agent is set to is kept in whatever is asked
@@ -580,7 +580,7 @@ func agentModelsAPI(mux *http.ServeMux) {
 				fail(rw, err)
 				return
 			}
-			writeJSON(rw, map[string]any{"ownHidden": provider.OwnModelsHidden(a.ListsFor())})
+			writeJSON(rw, map[string]any{"ownHidden": provider.OwnModelsLeftOut(a.ListsFor())})
 			return
 		}
 		if in.Joins != nil {

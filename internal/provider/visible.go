@@ -380,27 +380,57 @@ func SetHiddenModels(agent string, ids []string) error {
 }
 
 // OwnModelsHidden reports whether agent's pickers leave out the models it
-// reaches on its own, offering magpie's alone (#1642).
+// reaches on its own, offering magpie's alone (#1642), as the user switched
+// them off. OwnModelsLeftOut is whether they are left out now.
 func OwnModelsHidden(agent string) bool {
 	return slices.Contains(heldSettings().OwnModelsHidden, strings.ToLower(strings.TrimSpace(agent)))
 }
 
+// OwnModelsLeftOut reports whether agent's pickers leave out its own models
+// now: switched off (OwnModelsHidden), or Codex's while its ChatGPT
+// subscription is Usage only and the user hasn't switched them on since
+// (codexOwnUsageOnly). The switch at the top of the agent's model list
+// shows this, so it never reads on while Codex's picker lacks them.
+func OwnModelsLeftOut(agent string) bool {
+	agent = strings.ToLower(strings.TrimSpace(agent))
+	return OwnModelsHidden(agent) || agent == "codex" && codexOwnUsageOnly()
+}
+
+// codexOwnUsageOnly is whether Usage only on Codex's ChatGPT subscription
+// (ServesNone) keeps the account's own models out of Codex's picker
+// (#2530): unless the user switched Codex's own models on in its model
+// list (OwnModelsShown), as one who wants them there with the account's
+// usage read and nothing of it routed to other agents does (xiunianhhh on
+// X). A provider switched off leaves the picker whole, as before.
+func codexOwnUsageOnly() bool {
+	// sharedAll: read on each of Codex's pickers' options (agent.Picks)
+	p, ok := find(sharedAll(), "codex")
+	return ok && !p.Off && p.ServesNone() && !slices.Contains(heldSettings().OwnModelsShown, "codex")
+}
+
 // SetOwnModelsHidden switches agent's pickers between offering its own
-// models beside magpie's and offering magpie's alone.
+// models beside magpie's and offering magpie's alone. Codex's switched on
+// is kept in OwnModelsShown too, which Usage only on its subscription
+// reads (codexOwnUsageOnly); switched off, it leaves it.
 func SetOwnModelsHidden(agent string, on bool) error {
 	agent = strings.ToLower(strings.TrimSpace(agent))
 	if agent == "" {
 		return errors.New("no agent")
 	}
 	s := settings.Load()
-	if slices.Contains(s.OwnModelsHidden, agent) == on {
+	shown := agent == "codex" && !on
+	if slices.Contains(s.OwnModelsHidden, agent) == on && slices.Contains(s.OwnModelsShown, agent) == shown {
 		return nil
 	}
+	s.OwnModelsHidden = slices.DeleteFunc(s.OwnModelsHidden, func(a string) bool { return a == agent })
 	if on {
 		s.OwnModelsHidden = append(s.OwnModelsHidden, agent)
 		slices.Sort(s.OwnModelsHidden)
-	} else {
-		s.OwnModelsHidden = slices.DeleteFunc(s.OwnModelsHidden, func(a string) bool { return a == agent })
+	}
+	s.OwnModelsShown = slices.DeleteFunc(s.OwnModelsShown, func(a string) bool { return a == agent })
+	if shown {
+		s.OwnModelsShown = append(s.OwnModelsShown, agent)
+		slices.Sort(s.OwnModelsShown)
 	}
 	if err := settings.Save(s); err != nil {
 		return err
