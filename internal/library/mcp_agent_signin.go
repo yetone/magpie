@@ -1,11 +1,23 @@
 package library
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+
+	"github.com/yetone/magpie/internal/mcpauth"
+	"github.com/yetone/magpie/internal/proc"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // An agent can sign in to a remote MCP server itself: Claude Code's /mcp
@@ -16,13 +28,12 @@ import (
 // such a server answers it 401 and its row said "needs sign-in" while the
 // agent used it fine (CyberCaius on Discord: the server signed in to in
 // Claude Code in WSL). The check says which agents hold their own sign-in
-// instead, from the files alone: the keyrings are never read.
+// instead, from the files; the keychain only on the user's click (below).
 //
 // Every target is read where it keeps its files, so an agent in a running
 // WSL distro is read under the distro's home (wslTargetOf), as its
 // settings are; a stopped distro has no target and is never started for
-// this. On a Mac Claude Code keeps the tokens in the Keychain, which magpie
-// never reads: there only the file, when Claude Code fell back to it.
+// this.
 
 // ownSignIns are the agents signed in to a server themselves, by
 // signInKey of the server's name and URL.
@@ -128,6 +139,12 @@ func (o ownSignIns) readClaude(agent, p string) {
 	if err != nil {
 		return
 	}
+	o.addClaude(agent, b)
+}
+
+// addClaude adds the sign-ins of Claude Code's credentials b, read from
+// its file or its keychain item.
+func (o ownSignIns) addClaude(agent string, b []byte) {
 	var c claudeCredentials
 	if json.Unmarshal(b, &c) != nil {
 		return
@@ -162,4 +179,191 @@ func (o ownSignIns) readCodex(agent, p string) {
 		}
 		o.add(agent, e.ServerName, e.ServerURL)
 	}
+}
+
+// On a Mac Claude Code keeps its sign-ins, its MCP servers' among them, in
+// its keychain item rather than the file, and `codex mcp login` keeps
+// Codex's in the login keychain (its keyring) unless its config says file
+// (qingnianxiaozhe on X: Figma signed in to in Claude Code, Codex and agy,
+// and the row said "needs sign-in"). Reading Claude Code's item can ask
+// the user ("magpie wants to use your confidential information"), so it
+// is never read on its own: only when the user clicks the server's status
+// to look (CheckServersLooking). Codex's item is only looked for, by its
+// name, which reads no secret and asks nobody: it is there while codex
+// holds a sign-in (codex-rs deletes it on logout).
+
+// keychainHere is whether this computer has the keychain the agents keep
+// their sign-ins in.
+var keychainHere = runtime.GOOS == "darwin"
+
+// keychainSecret reads the data of the generic password item of service,
+// whatever its account: nil when there is none, an error when it couldn't
+// be read (its prompt turned down).
+var keychainSecret = func(ctx context.Context, service string) ([]byte, error) {
+	out, err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-w").Output()
+	if err != nil {
+		return nil, keychainMissing(err)
+	}
+	return keychainData(bytes.TrimSpace(out)), nil
+}
+
+// keychainHas says whether there is a generic password item of service
+// and account: its attributes, without -w, which asks nobody.
+var keychainHas = func(ctx context.Context, service, account string) (bool, error) {
+	err := proc.CommandContext(ctx, "security", "find-generic-password", "-s", service, "-a", account).Run()
+	if err != nil {
+		return false, keychainMissing(err)
+	}
+	return true, nil
+}
+
+// keychainMissing is nil for security's "no such item" (exit 44), and err
+// for anything else, which says nothing of whether there is one.
+func keychainMissing(err error) error {
+	var xe *exec.ExitError
+	if errors.As(err, &xe) && xe.ExitCode() == 44 {
+		return nil
+	}
+	return err
+}
+
+// keychainData is an item's data as `security -w` prints it: as hex when
+// it was written over more than one line.
+func keychainData(out []byte) []byte {
+	if len(out) == 0 || len(out)%2 != 0 || out[0] == '{' {
+		return out
+	}
+	if b, err := hex.DecodeString(string(out)); err == nil && json.Valid(b) {
+		return b
+	}
+	return out
+}
+
+// codexKeyringService is the keyring service `codex mcp login` saves a
+// sign-in under (KEYRING_SERVICE in codex-rs's rmcp-client/src/oauth.rs).
+const codexKeyringService = "Codex MCP Credentials"
+
+// codexStoreKeys are the keyring accounts codex-rs's compute_store_key
+// can make of a server's name and URL: the name, "|" and 16 hex of the
+// SHA-256 of {"type":"http","url":…,"headers":{}} as serde_json writes it.
+// The codex binary has serde_json's preserve_order (its tui asks for it),
+// which keeps that order; a build without it sorts the keys.
+func codexStoreKeys(name, url string) []string {
+	u := jsonText(url)
+	var keys []string
+	for _, p := range []string{
+		`{"type":"http","url":` + u + `,"headers":{}}`,
+		`{"headers":{},"type":"http","url":` + u + `}`,
+	} {
+		sum := sha256.Sum256([]byte(p))
+		keys = append(keys, name+"|"+hex.EncodeToString(sum[:])[:16])
+	}
+	return keys
+}
+
+// jsonText is s as a JSON string, as serde_json writes one: no escaped <,
+// > or &.
+func jsonText(s string) string {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	_ = e.Encode(s)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// looked are the keychain's sign-ins a click found, by signInKey, for the
+// rest of the session: a server looked at has its key, with no agents when
+// none was found, so the checks after (the page opened again) keep what
+// the look found rather than asking again.
+var looked = struct {
+	sync.Mutex
+	m map[string][]string
+}{m: map[string][]string{}}
+
+// lookedAt adds what a click found in the keychain for list's servers to
+// o, and says which of them were looked at.
+func (o ownSignIns) lookedAt(list []*Server) map[string]bool {
+	at := map[string]bool{}
+	looked.Lock()
+	defer looked.Unlock()
+	for _, s := range list {
+		if s.Transport == "stdio" {
+			continue
+		}
+		k := signInKey(s.Name, s.URL)
+		ids, ok := looked.m[k]
+		if !ok {
+			continue
+		}
+		at[s.Name] = true
+		for _, id := range ids {
+			o.add(id, s.Name, s.URL)
+		}
+		slices.Sort(o[k])
+	}
+	return at
+}
+
+// readKeychains reads the sign-ins this computer's Claude Code and Codex
+// keep in the keychain to the servers in list, and keeps them in looked;
+// nothing off a Mac.
+func readKeychains(ctx context.Context, list []*Server) {
+	if !keychainHere {
+		return
+	}
+	o := ownSignIns{}
+	var remote []*Server
+	for _, s := range list {
+		if s.Transport != "stdio" {
+			remote = append(remote, s)
+		}
+	}
+	if len(remote) == 0 {
+		return
+	}
+	// a keychain that couldn't be read (its prompt turned down) is no
+	// look: the row doesn't say nothing was found there
+	for _, t := range Targets() {
+		switch t.Agent.ID {
+		case "claude":
+			b, err := keychainSecret(ctx, provider.ClaudeKeychainService())
+			if err != nil {
+				return
+			}
+			o.addClaude(t.Agent.ID, b)
+		case "codex":
+			for _, s := range remote {
+				for _, k := range codexStoreKeys(s.Name, s.URL) {
+					has, err := keychainHas(ctx, codexKeyringService, k)
+					if err != nil {
+						return
+					}
+					if has {
+						o.add(t.Agent.ID, s.Name, s.URL)
+						break
+					}
+				}
+			}
+		}
+	}
+	looked.Lock()
+	for _, s := range remote {
+		looked.m[signInKey(s.Name, s.URL)] = o.of(s)
+	}
+	looked.Unlock()
+}
+
+// ownSignIn is whether each agent given s reaches it at its own address
+// and signs in to it there itself: no agent is given it through the MCP
+// router, and magpie holds no sign-in of its own to relay it with
+// (through). A refusal of magpie's check, which has no token, then says
+// nothing of whether the agents are signed in.
+func ownSignIn(s *Server) bool {
+	if s.Transport == "stdio" {
+		return false
+	}
+	if st := mcpauth.StatusOf(s.Name, s.URL); st.SignedIn || st.Dead {
+		return false
+	}
+	return !throughMagpie(s)
 }

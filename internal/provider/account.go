@@ -791,6 +791,11 @@ func readClaudeKeychainItem(account string) claudeKeychainItem {
 	}
 }
 
+// ClaudeKeychainService is the keychain item this computer's Claude Code
+// keeps its sign-ins in, its MCP servers' (mcpOAuth) among them: the
+// Library reads those on a click (mcp_agent_signin.go).
+func ClaudeKeychainService() string { return claudeHomeService() }
+
 // claudeHomeService is the keychain item Claude Code keeps the sign-in
 // magpie reads as its own in: "Claude Code-credentials", or with
 // CLAUDE_CONFIG_DIR set, that directory's own (claudeDirService), as

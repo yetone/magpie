@@ -978,12 +978,21 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		var in struct {
 			Names []string
 			Fresh bool
+			// Look reads the agents' sign-ins in the keychain too: a
+			// click's, which macOS may ask the user about first
+			Look bool
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
-		m, err := library.CheckServers(r.Context(), in.Names, in.Fresh)
+		var m map[string]library.ServerHealth
+		var err error
+		if in.Look && len(in.Names) > 0 {
+			m, err = library.CheckServersLooking(r.Context(), in.Names)
+		} else {
+			m, err = library.CheckServers(r.Context(), in.Names, in.Fresh)
+		}
 		if err != nil {
 			fail(rw, err)
 			return

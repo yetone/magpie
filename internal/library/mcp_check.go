@@ -55,7 +55,11 @@ type ServerHealth struct {
 	// is its option for one it can reach, mcp_browser.go), version (it
 	// takes only MCP versions with no initialize, statelessFrom: Detail
 	// lists them; version-direct: the same, for a server no agent is
-	// given through magpie, throughMagpie)
+	// given through magpie, throughMagpie); with State auth, own: a
+	// server that asked magpie's check for a sign-in while each agent
+	// given it connects to it and signs in itself (ownSignIn), so the
+	// refusal says nothing of the agents: those magpie found signed in
+	// are AgentSignIn, and the rest it can't see
 	Why    string `json:"why,omitempty"`
 	Code   int    `json:"code,omitempty"`   // the exit code, or the HTTP status
 	Detail string `json:"detail,omitempty"` // the last line it wrote to stderr, or the error's text
@@ -71,6 +75,11 @@ type ServerHealth struct {
 	// by id: they use it, though the check, without their tokens, was asked
 	// to sign in (CyberCaius on Discord)
 	AgentSignIn []string `json:"agentSignIn,omitempty"`
+	// CanLook is a Why own server whose agents' sign-ins a click can look
+	// for in the keychain too (CheckServersLooking), and Looked a check
+	// that did
+	CanLook bool `json:"canLook,omitempty"`
+	Looked  bool `json:"looked,omitempty"`
 	// Step is what a server that timed out was asked and didn't answer
 	// (initialize, notifications/initialized, tools/list, or connect: an
 	// SSE server's stream), and Waited how long it was waited for, in ms
@@ -171,6 +180,17 @@ func healthKey(s *Server, own ownSignIns) string {
 // there are none). One checked already this session, as it is now, isn't
 // started again unless fresh.
 func CheckServers(ctx context.Context, names []string, fresh bool) (map[string]ServerHealth, error) {
+	return checkServers(ctx, names, fresh, false)
+}
+
+// CheckServersLooking checks the servers called names again, with the
+// agents' sign-ins this computer's keychain holds read too: on the user's
+// click alone, since reading Claude Code's item can ask them first.
+func CheckServersLooking(ctx context.Context, names []string) (map[string]ServerHealth, error) {
+	return checkServers(ctx, names, true, true)
+}
+
+func checkServers(ctx context.Context, names []string, fresh, look bool) (map[string]ServerHealth, error) {
 	mu.Lock()
 	l, err := load()
 	mu.Unlock()
@@ -187,7 +207,11 @@ func CheckServers(ctx context.Context, names []string, fresh bool) (map[string]S
 			}
 		}
 	}
+	if look {
+		readKeychains(ctx, list)
+	}
 	own := readOwnSignIns()
+	lookedAt := own.lookedAt(list)
 	out := map[string]ServerHealth{}
 	var outMu sync.Mutex
 	var wg sync.WaitGroup
@@ -209,6 +233,13 @@ func CheckServers(ctx context.Context, names []string, fresh bool) (map[string]S
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			h := checkServer(ctx, s, own)
+			// the agents connect to it themselves, each with its own
+			// sign-in: magpie's refused check isn't theirs
+			// (qingnianxiaozhe on X: Figma kept direct, signed in to in
+			// Claude Code, Codex and agy, said "needs sign-in")
+			if h.State == "auth" && h.OAuth && ownSignIn(s) {
+				h.Why, h.CanLook, h.Looked = "own", keychainHere, lookedAt[s.Name]
+			}
 			// as the server is now: a sign-in the check found run out
 			// isn't one to check it again for
 			key := healthKey(s, own)
