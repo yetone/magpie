@@ -253,6 +253,11 @@ func ChangeModelEfforts(ref string, efforts []string) (bool, error) {
 }
 
 func setModelEfforts(ref string, efforts []string) (bool, error) {
+	if key := goneSpecKey(ref); key != "" && len(efforts) == 0 {
+		// every level again, for a provider that has gone: its levels are
+		// taken off the key they are kept under (#8803)
+		return dropGoneSpec(key, SpecChange{Reasoning: new(Auto)})
+	}
 	p, model, err := splitRef(ref)
 	if err != nil {
 		return false, err

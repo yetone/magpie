@@ -226,3 +226,139 @@ func TestModelSpecWinsOverTheListAndASync(t *testing.T) {
 	list(200000) // fetched again: the vendor says another window
 	check("after the list is fetched again", 200000)
 }
+
+// Resetting a removed provider's spec must clear the literal stored key rather
+// than resolving to a live provider whose display name matches the removed ID.
+func TestResetModelSpecPrefersStoredKeyOverDisplayName(t *testing.T) {
+	limitsHome(t)
+	if err := Save(Provider{ID: "retired", Name: "Old", Chat: "http://127.0.0.1:1/v1", Key: "k1", Models: []string{"sample"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(Provider{ID: "current", Name: "retired", Chat: "http://127.0.0.1:2/v1", Key: "k2", Models: []string{"sample"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetModelSpec("retired/sample", SpecChange{Output: new(1234)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetModelSpec("current/sample", SpecChange{Context: new(131072), Output: new(5678)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Delete("retired"); err != nil {
+		t.Fatal(err)
+	}
+
+	gone, err := ResetModelSpec("retired/sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(gone, []string{"output"}) {
+		t.Fatalf("reset retired/sample took away %v, want [output]", gone)
+	}
+	s := settings.Load()
+	if _, ok := s.ModelOutputs["retired/sample"]; ok {
+		t.Errorf("retired/sample still present in ModelOutputs: %v", s.ModelOutputs)
+	}
+	if got := s.ModelOutputs["current/sample"]; got != 5678 {
+		t.Errorf("current/sample output = %d, want 5678", got)
+	}
+	cur, err := Find("current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cur.Contexts["sample"]; got != 131072 {
+		t.Errorf("current/sample context = %d, want 131072", got)
+	}
+
+	// Once the retired key is gone, resetting by display name still resets the live provider.
+	gone, err = ResetModelSpec("retired/sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(gone, []string{"context", "output"}) {
+		t.Fatalf("reset by display name took away %v, want [context output]", gone)
+	}
+	if got := settings.Load().ModelOutputs["current/sample"]; got != 0 {
+		t.Errorf("current/sample output after display-name reset = %d, want 0", got)
+	}
+}
+
+// #8803's siblings: taking one part of a spec away (`magpie model spec …
+// --vision auto`, `--reasoning auto`, `--output auto`, `magpie model
+// efforts … --reset`) for a provider that has gone, whose id is another's
+// display name, takes it off the gone provider's key, and the live
+// provider's spec stays.
+func TestGoneProviderSpecPartsComeOffItsOwnKey(t *testing.T) {
+	limitsHome(t)
+	for _, p := range []Provider{
+		{ID: "retired", Name: "Old", Chat: "http://127.0.0.1:1/v1", Key: "k1", Models: []string{"sample"}},
+		{ID: "current", Name: "retired", Chat: "http://127.0.0.1:2/v1", Key: "k2", Models: []string{"sample"}},
+	} {
+		if err := Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ref := range []string{"retired/sample", "current/sample"} {
+		if err := SetModelSpec(ref, SpecChange{Output: new(1234), Vision: new("on"), Reasoning: new("low,high")}); err != nil {
+			t.Fatal(err)
+		}
+		if err := SetModelSpec(ref, SpecChange{ReasoningOverride: new("low,high")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Delete("retired"); err != nil {
+		t.Fatal(err)
+	}
+	held := func(key string) []string {
+		s := settings.Load()
+		var parts []string
+		if _, ok := s.ModelOutputs[key]; ok {
+			parts = append(parts, "output")
+		}
+		if _, ok := s.ModelImages[key]; ok {
+			parts = append(parts, "vision")
+		}
+		if _, ok := s.ModelEfforts[key]; ok {
+			parts = append(parts, "efforts")
+		}
+		if len(s.ModelEffortOverrides[key]) > 0 {
+			parts = append(parts, "override")
+		}
+		return parts
+	}
+	all := []string{"output", "vision", "efforts", "override"}
+	if got := held("retired/sample"); !slices.Equal(got, all) {
+		t.Fatalf("retired/sample holds %v before, want %v", got, all)
+	}
+	steps := []struct {
+		part string
+		take func() (bool, error)
+	}{
+		{"vision", func() (bool, error) { return ChangeModelSpec("retired/sample", SpecChange{Vision: new(Auto)}) }},
+		{"efforts", func() (bool, error) { return ChangeModelEfforts("retired/sample", nil) }},
+		{"override", func() (bool, error) {
+			return ChangeModelSpec("retired/sample", SpecChange{ReasoningOverride: new(Auto)})
+		}},
+		{"output", func() (bool, error) { return ChangeModelSpec("magpie/retired/sample", SpecChange{Output: new(0)}) }},
+	}
+	left := slices.Clone(all)
+	for _, st := range steps {
+		changed, err := st.take()
+		if err != nil || !changed {
+			t.Fatalf("taking %s off retired/sample: changed %v, %v", st.part, changed, err)
+		}
+		left = slices.DeleteFunc(left, func(p string) bool { return p == st.part })
+		if got := held("retired/sample"); !slices.Equal(got, left) {
+			t.Errorf("after taking %s off, retired/sample holds %v, want %v", st.part, got, left)
+		}
+		if got := held("current/sample"); !slices.Equal(got, all) {
+			t.Fatalf("taking %s off retired/sample took the live provider's: current/sample holds %v, want %v", st.part, got, all)
+		}
+	}
+	// the gone key emptied, the display name names the live provider again
+	if changed, err := ChangeModelSpec("retired/sample", SpecChange{Vision: new(Auto)}); err != nil || !changed {
+		t.Fatalf("by display name: changed %v, %v", changed, err)
+	}
+	if got := held("current/sample"); slices.Contains(got, "vision") {
+		t.Errorf("current/sample still has its vision after the display-name reset: %v", got)
+	}
+}

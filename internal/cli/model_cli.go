@@ -291,6 +291,21 @@ func modelEfforts(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("%s", modelUsage)
 	}
+	if key := provider.GoneSpecKey(args[0]); key != "" && isReset(args[1:]) {
+		// a provider that has gone keeps its levels under the key as
+		// typed: they are taken off there, not off a live provider that
+		// id is the display name of (#8803)
+		changed, err := provider.ChangeModelEfforts(key, nil)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			fmt.Println(muted.Render(key+" has no reasoning levels of yours"), faint.Render("· nothing changed"))
+			return nil
+		}
+		fmt.Println(green.Render("✓"), key, muted.Render("has no reasoning levels of yours"))
+		return nil
+	}
 	p, model, err := modelRef(args[0])
 	if err != nil {
 		return err

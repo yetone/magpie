@@ -149,14 +149,6 @@ func setModelSpec(ref string, c SpecChange, did *bool) error {
 		// windows, and a price's "*/<model>" has no such reading here
 		return fmt.Errorf("a spec is one provider's model: name it as provider/model, not %q", ref)
 	}
-	p, model, err := splitRef(ref)
-	if err != nil {
-		return err
-	}
-	every := model == "*"
-	if every && (c.Vision != nil || c.Reasoning != nil || c.ReasoningOverride != nil) {
-		return fmt.Errorf("vision and reasoning are set one model at a time, as a provider's models differ in them; %s takes --context and --output", p.ID+"/*")
-	}
 	for _, n := range []*int{c.Context, c.Output} {
 		if n != nil && *n < 0 {
 			return fmt.Errorf("a number of tokens is not %d", *n)
@@ -165,6 +157,19 @@ func setModelSpec(ref string, c SpecChange, did *bool) error {
 	setting := c.Context != nil && *c.Context > 0 || c.Output != nil && *c.Output > 0 ||
 		c.Vision != nil && !isAuto(*c.Vision) || c.Reasoning != nil && !isAuto(*c.Reasoning) ||
 		c.ReasoningOverride != nil && !isAuto(*c.ReasoningOverride)
+	if key := goneSpecKey(r); key != "" && !setting {
+		changed, err := dropGoneSpec(key, c)
+		*did = changed
+		return touchedIf(changed, err)
+	}
+	p, model, err := splitRef(ref)
+	if err != nil {
+		return err
+	}
+	every := model == "*"
+	if every && (c.Vision != nil || c.Reasoning != nil || c.ReasoningOverride != nil) {
+		return fmt.Errorf("vision and reasoning are set one model at a time, as a provider's models differ in them; %s takes --context and --output", p.ID+"/*")
+	}
 	if setting && !every && !p.serves(model) {
 		return fmt.Errorf("%s has no model %s (magpie provider %s lists them)", p.ID, model, p.ID)
 	}
@@ -341,12 +346,15 @@ func ResetModelSpec(ref string) ([]string, error) {
 	if !ok || pid == "" || model == "" {
 		return nil, fmt.Errorf("name a model as provider/model, not %q", ref)
 	}
-	var p *Provider
-	if found, err := Find(pid); err == nil {
-		p, pid = found, found.ID
-	}
-	key := pid + "/" + model
 	s := settings.Load()
+	var p *Provider
+	key := goneSpecKey(r)
+	if key == "" {
+		if found, err := Find(pid); err == nil {
+			p, pid = found, found.ID
+		}
+		key = pid + "/" + model
+	}
 	var gone []string
 	if _, ok := s.ModelOutputs[key]; ok {
 		delete(s.ModelOutputs, key)
@@ -378,6 +386,71 @@ func ResetModelSpec(ref string) ([]string, error) {
 		}
 	}
 	return gone, touchedIf(len(gone) > 0, nil)
+}
+
+func hasModelSpecKey(s settings.Settings, key string) bool {
+	if _, ok := s.ModelOutputs[key]; ok {
+		return true
+	}
+	if _, ok := s.ModelImages[key]; ok {
+		return true
+	}
+	if _, ok := s.ModelEfforts[key]; ok {
+		return true
+	}
+	return s.ModelReasonless[key] || len(s.ModelEffortOverrides[key]) > 0
+}
+
+// goneSpecKey is ref's settings key as typed, when its provider id is no
+// provider's id now and a spec of the user's is kept under that key: the
+// spec of a provider that has gone, which outlives it. Whatever takes a
+// part of a spec away takes it from there, and never from a live provider
+// that id is the display name of (#8803). "" otherwise.
+func goneSpecKey(ref string) string {
+	pid, model, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(ref), "magpie/"), "/")
+	if !ok || pid == "" || model == "" || model == "*" || IsGroupRef(pid+"/"+model) {
+		return ""
+	}
+	if p, err := Find(pid); err == nil && p.ID == pid {
+		return ""
+	}
+	key := pid + "/" + model
+	if !hasModelSpecKey(settings.Load(), key) {
+		return ""
+	}
+	return key
+}
+
+// GoneSpecKey is goneSpecKey, for the CLI to name what it takes away.
+func GoneSpecKey(ref string) string { return goneSpecKey(ref) }
+
+// dropGoneSpec takes the parts c gives auto off the spec kept under key
+// for a provider that has gone (goneSpecKey). Its window was the
+// provider's own and went with it. It reports whether anything changed.
+func dropGoneSpec(key string, c SpecChange) (bool, error) {
+	s := settings.Load()
+	changed := false
+	if _, ok := s.ModelOutputs[key]; ok && c.Output != nil {
+		delete(s.ModelOutputs, key)
+		changed = true
+	}
+	if _, ok := s.ModelImages[key]; ok && c.Vision != nil {
+		delete(s.ModelImages, key)
+		changed = true
+	}
+	if _, ok := s.ModelEfforts[key]; (ok || s.ModelReasonless[key]) && c.Reasoning != nil {
+		delete(s.ModelEfforts, key)
+		delete(s.ModelReasonless, key)
+		changed = true
+	}
+	if len(s.ModelEffortOverrides[key]) > 0 && c.ReasoningOverride != nil {
+		delete(s.ModelEffortOverrides, key)
+		changed = true
+	}
+	if !changed {
+		return false, nil
+	}
+	return true, settings.Save(s)
 }
 
 // SpecPart is one part of a model's spec as it is in force: its value and
