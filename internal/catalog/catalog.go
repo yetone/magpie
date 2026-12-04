@@ -202,6 +202,13 @@ type Model struct {
 	// forceAdaptiveThinking, as it does such a member alone, so its xhigh
 	// and max aren't clamped to a high budget (#6778).
 	AsksAdaptively bool `json:",omitempty"`
+	// Heading and HeadingKey, in dsh's list with Provider before model
+	// names (provider.SuffixFirst), are the provider its picker heads the
+	// model with, and that provider's id: dsh draws a heading per route,
+	// so magpie writes a route per provider (Kanade_01022 on X). "Routing
+	// groups" and "" for a routing group; both empty in every other list.
+	Heading    string `json:"-"`
+	HeadingKey string `json:"-"`
 	// DynamicTools is set on a model its vendor's list says loads tools
 	// mid-conversation: Kimi Code's supports_dynamic_tools
 	// (tools.dynamic_load). Kimi Code is told dynamically_loaded_tools.

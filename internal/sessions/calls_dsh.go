@@ -193,7 +193,8 @@ func dshUpstream(src dshSource) string {
 // dshGatewayProvider is whether a dsh provider is magpie's own gateway, by the
 // names magpie writes it under ("magpie", "magpie-responses",
 // "magpie-anthropic" and "magpie-gemini", one route per protocol —
-// agent.dshKinds — and "dial"
+// agent.dshKinds — or magpie-by-<provider>, one per provider and protocol,
+// and "dial"
 // from before). A call
 // through it is logged by the gateway itself, and dsh sends the gateway no
 // session header (unlike Codex and OpenCode), so the two records cannot be
@@ -216,5 +217,7 @@ func dshGatewayProvider(src dshSource) bool {
 	case "magpie", "magpie-responses", "magpie-anthropic", "magpie-gemini", "dial":
 		return true
 	}
-	return false
+	// a route per provider, written with Provider before model names
+	// (agent.dshByPrefix)
+	return strings.HasPrefix(p, "magpie-by-") && len(p) > len("magpie-by-")
 }

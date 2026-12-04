@@ -130,7 +130,8 @@ func TestDshCallsKept(t *testing.T) {
 func TestDshGatewayProviderTakesEveryRouteOfMagpies(t *testing.T) {
 	for p, want := range map[string]bool{
 		"magpie": true, "magpie-responses": true, "magpie-anthropic": true, "magpie-gemini": true, "dial": true,
-		"magpie-mine": false, "jieyue": false, "": false,
+		"magpie-by-deepseek": true, "magpie-by-openai--responses": true,
+		"magpie-mine": false, "magpie-by-": false, "jieyue": false, "": false,
 	} {
 		if got := dshGatewayProvider(dshSource{Provider: p}); got != want {
 			t.Errorf("%q: %v, want %v", p, got, want)
