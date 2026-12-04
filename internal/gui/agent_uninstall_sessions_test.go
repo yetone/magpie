@@ -117,7 +117,7 @@ func TestAgentUninstallRoute(t *testing.T) {
 	}
 
 	_, ran := fakeGeminiNpm(t, true, "removed 1 package")
-	if rec, _ := post(Handler(webHost{}, nil), `{"sessions":true}`); rec.Code != http.StatusForbidden {
+	if rec, _ := post(webPageHandler(t, webHost{}, nil), `{"sessions":true}`); rec.Code != http.StatusForbidden {
 		t.Fatalf("from a browser: %d %s", rec.Code, rec.Body)
 	}
 	if _, err := os.Stat(ran); err == nil {
