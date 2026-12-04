@@ -293,6 +293,37 @@ func TestMaskJSONSecretNamesOnlyInToolArgs(t *testing.T) {
 	}
 }
 
+// Copilot's reasoning_opaque is the vendor's sealed reasoning: base64
+// that the local model took for a secret (a Pi turn to Copilot's
+// gemini-4-neon, 12-04), and masked it can't be opened again. It goes as
+// the vendor gave it, and so does the reasoning_text it seals, while the
+// message's own content beside it is masked.
+func TestMaskJSONKeepsReasoningOpaque(t *testing.T) {
+	const opaque = "2xGcK4jTxKWLKNWQskXZOWu+KS6Q2+WnC5W6L2MY3qiF/3kETfvHRPeMCVbSLnxDYXFiV4toguHOd3q8jwUq5Nwi8hsj9qjWIBHfxily9ej9VSGZsgl1jJNNUAG4ifK7enxJALmQqj8Qwx9VxplvvhJK8FJmC542m=="
+	f := &fakeModel{values: map[string]string{opaque: "secret"}}
+	o := Options{Secrets: true, Personal: true, Model: f.find}
+	body := `{"messages":[{"role":"assistant","content":"DB_PASSWORD=hunter2abc1","reasoning_text":"call 13800138000 now","reasoning_opaque":"` + opaque + `"}]}`
+	out, _ := MaskJSON([]byte(body), o)
+	if !strings.Contains(string(out), `"reasoning_opaque":"`+opaque+`"`) {
+		t.Errorf("reasoning_opaque changed: %s", out)
+	}
+	if !strings.Contains(string(out), `"reasoning_text":"call 13800138000 now"`) {
+		t.Errorf("the sealed reasoning_text changed: %s", out)
+	}
+	if strings.Contains(string(out), "hunter2abc1") {
+		t.Errorf("the message's content went out: %s", out)
+	}
+	// without an opaque beside it, reasoning_text is masked as any text
+	if out, _ := MaskJSON([]byte(`{"messages":[{"role":"assistant","reasoning_text":"call 13800138000 now"}]}`), o); strings.Contains(string(out), "13800138000") {
+		t.Errorf("unsealed reasoning_text left unmasked: %s", out)
+	}
+	// in a tool call's arguments the key is the tool's: masked as anything there
+	args := `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"x","input":{"reasoning_opaque":"` + opaque + `"}}]}]}`
+	if out, _ := MaskJSON([]byte(args), o); strings.Contains(string(out), opaque) {
+		t.Errorf("a tool's reasoning_opaque argument went out: %s", out)
+	}
+}
+
 // An id goes as the vendor gave it, on both sides of what it matches.
 func TestMaskJSONKeepsIDs(t *testing.T) {
 	o := Options{Secrets: true, Personal: true}

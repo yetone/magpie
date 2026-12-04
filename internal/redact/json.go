@@ -10,7 +10,8 @@ import (
 
 // kept are the keys whose strings are left alone: ids, names and kinds the
 // vendor needs as they are, and what is sealed or encoded (a thinking
-// block's signature, reasoning's encrypted content, an image's data). A
+// block's signature, reasoning's encrypted content, Copilot's
+// reasoning_opaque, an image's data). A
 // tool is named by its name and, for an MCP tool, its server's: a
 // Responses function_call's namespace, an mcp_call's server_label,
 // Anthropic's mcp_tool_use server_name. Codex checks a namespace against
@@ -18,7 +19,7 @@ import (
 // that replayed the call (#3143).
 var kept = map[string]bool{
 	"signature": true, "encrypted_content": true, "data": true, "thoughtSignature": true, "thought_signature": true,
-	"model": true, "id": true, "tool_use_id": true, "call_id": true, "item_id": true, "type": true, "role": true,
+	"reasoning_opaque": true, "model": true, "id": true, "tool_use_id": true, "call_id": true, "item_id": true, "type": true, "role": true,
 	"name": true, "namespace": true, "server_label": true, "server_name": true, "previous_response_id": true, "prompt_cache_key": true, "media_type": true, "mime_type": true,
 	"mimeType": true, "url": true, "image_url": true, "file_id": true, "reasoning_effort": true, "effort": true,
 	"stop_reason": true, "finish_reason": true, "status": true, "object": true, "event": true,
@@ -71,7 +72,7 @@ var signatureKeys = []string{"signature", "thoughtSignature", "thought_signature
 // says to the model (definitions).
 func scan(body []byte) (signed, args, defs []string) {
 	found := false
-	for _, k := range append(signatureKeys, "functionCall", "function_call", "functionResponse", "function_response", "arguments") {
+	for _, k := range append(signatureKeys, "reasoning_opaque", "functionCall", "function_call", "functionResponse", "function_response", "arguments") {
 		found = found || bytes.Contains(body, []byte(`"`+k+`"`))
 	}
 	// a type that ends so (mcp_tool_use, custom_tool_call), without the
@@ -95,6 +96,15 @@ func scan(body []byte) (signed, args, defs []string) {
 			if sealed(x) {
 				signed = append(signed, path)
 				return
+			}
+			if s, _ := x["reasoning_opaque"].(string); s != "" {
+				// Copilot's Chat Completions message: reasoning_opaque
+				// seals its reasoning_text (a Claude model's signature
+				// over it), so that text goes back as written, while the
+				// message's content and tool calls are the agent's
+				if _, ok := x["reasoning_text"]; ok {
+					signed = append(signed, join(path, "reasoning_text"))
+				}
 			}
 			t, _ := x["type"].(string)
 			for k, c := range x {
