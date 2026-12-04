@@ -20,7 +20,10 @@
   // a day before counting began has only what was made, from the
   // memories' files: a day no file names made 0, not "unknown"
   const filed = (d) => !d.recorded;
-  const pct = (n, of) => (of ? Math.round((n / of) * 1000) / 10 : null);
+  // a count of 0 isn't sent (memory.Day's omitempty): a day of searches
+  // that found nothing has no found, and is 0%, never NaN, which drew
+  // "NaN%" and took its whole run of the line with it (mirror960896 on X)
+  const pct = (n, of) => (of ? Math.round(((n || 0) / of) * 1000) / 10 : null);
   const num = (n) => (n == null ? "—" : n.toLocaleString(typeof intlLang === "function" ? intlLang() : undefined, { maximumFractionDigits: 1 }));
   const dateOf = (s, opts = { month: "short", day: "numeric" }) => {
     const [y, m, d] = s.split("-").map(Number);
