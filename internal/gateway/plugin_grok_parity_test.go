@@ -43,6 +43,11 @@ func besideFake(t *testing.T, id string, up http.Handler) string {
 	if _, err := plugin.APIKey(ctx, id, 0, nil, "k1", plugin.NewAccount); err != nil {
 		t.Fatal(err)
 	}
+	// the sign-in lists the plugins again in the background, and until
+	// that is in, a list read gives the models from before it: the
+	// config's, not the models hook's (TestPluginHookConfigShape on macOS
+	// CI, #8944)
+	plugin.WaitListed(ctx)
 	pid := provider.PluginID(id)
 	if p, err := provider.Find(pid); err != nil || !p.IsPlugin() || p.PluginProvider() != id {
 		t.Fatalf("Find(%s) = %+v, %v", pid, p, err)
