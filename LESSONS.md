@@ -1442,6 +1442,27 @@ names every file and owns none.
   tick it off there.
 - Seen 1× (2026-12-01).
 
+**A run left for after the push is a run nobody reads.** A body that
+says the suite "runs after the push" names where its result will be
+written, and the session writes it there when the run ends.
+- 12-02: #4388 was red for five weeks after 9b538a3f3 said "the whole
+  GUI suite is still running; any red in it gets an issue" and nothing
+  followed (above, under Flaky tests).
+- 12-04: the 52346d8107 to 300aaac156 routing stack (22:09) said "Not
+  tried: the whole GUI suite (2023 files; it runs on mote after the
+  push)". It left two reds that are the same on every run: group-share,
+  28 of 30, fixed by another session in 4c2e47b1e3, and
+  routing-group-planbars at 420px, 20 of 20, filed by a third session
+  at 23:19 (#8998). 300aaac156 narrowed the logo cell, and at a phone's
+  width a user's group puts its switch in that column, so its bars
+  started 14px right of a found group's. 0e3c70b787 (21:57) said "Full
+  suite: run after push on mote; result follows", and no commit or
+  issue had that result by 23:40.
+- Before pushing a layout change, run the GUI files that draw what it
+  moves at every width they test, not the files named for the feature.
+  A deterministic red takes under a minute to find there.
+- Seen 2× (2026-12-02, 2026-12-04).
+
 ## Merging and closing
 
 **A patch on any issue is a pull request in all but name, and is
