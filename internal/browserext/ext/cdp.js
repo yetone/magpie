@@ -431,3 +431,38 @@ export async function waitLoad(t, bound = 30000) {
   }
   return false;
 }
+
+// capture is Page.captureScreenshot with params, or null when no picture
+// came in ms. Chrome on Windows draws no frame for a tab that isn't shown
+// (behind the user's tab, or in a window covered by another), so a bare
+// capture there waits until its bound (#9008); fromSurface: false, which
+// wouldn't wait, is refused to an extension. A 32×32 screencast kept
+// going for the length of the picture has Chrome draw the tab, which
+// stays hidden: the page and the user see no change. It runs for every
+// picture, not only a hidden tab's: telling hidden from shown is a read
+// of the page, a covered window hides its shown tab too, and on a shown
+// tab it adds two calls and a few tiny frames. A browser that refuses
+// the screencast takes the picture as before. Pictures at once in one
+// tab share one screencast, stopped after the last.
+export async function capture(t, params, ms = 20000) {
+  const { tabId } = t;
+  const ack = (src, method, p) => {
+    if (src.tabId === tabId && !src.sessionId && method === "Page.screencastFrame") {
+      send(tabId, "Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => {});
+    }
+  };
+  chrome.debugger.onEvent.addListener(ack);
+  t.casts = (t.casts || 0) + 1;
+  let timer;
+  try {
+    const shot = (async () => {
+      if (t.casts === 1) await send(tabId, "Page.startScreencast", { format: "png", maxWidth: 32, maxHeight: 32 }).catch(() => {});
+      return send(tabId, "Page.captureScreenshot", params);
+    })();
+    return await Promise.race([shot, new Promise((r) => { timer = setTimeout(() => r(null), ms); })]);
+  } finally {
+    clearTimeout(timer);
+    if (--t.casts === 0) await send(tabId, "Page.stopScreencast").catch(() => {});
+    chrome.debugger.onEvent.removeListener(ack);
+  }
+}

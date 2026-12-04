@@ -3,7 +3,7 @@
 // out in this browser's own tabs, signed in to whatever the user is.
 
 import { GATEWAY, KEY } from "./config.js";
-import { attach, fault, forget, hold, read, release, releaseAll, send, settle, sleep, state, waitLoad, watch, watchConsole } from "./cdp.js";
+import { attach, capture, fault, forget, hold, read, release, releaseAll, send, settle, sleep, state, waitLoad, watch, watchConsole } from "./cdp.js";
 import { find, take } from "./snapshot.js";
 import { press as keyPress } from "./keys.js";
 import * as human from "./human.js";
@@ -901,11 +901,9 @@ const TOOLS = {
       params.clip = { x: 0, y: 0, width: c.width, height: Math.min(c.height, 12000), scale: 1 };
       params.captureBeyondViewport = true;
     }
-    const shot = () => send(t.tabId, "Page.captureScreenshot", params);
-    // Chrome draws a tab behind the user's for the picture (the first one
-    // can take a few seconds); the tab is never brought forward for it,
-    // which took the user's tab from under them for a moment each time
-    const r = await Promise.race([shot(), sleep(20000).then(() => null)]);
+    // the tab is never brought forward for it, which took the user's tab
+    // from under them for a moment each time
+    const r = await capture(t, params, 20000);
     if (!r) throw fault("SCREENSHOT_FAILED", "the tab, behind the one the user is looking at, wasn't drawn in 20s; it is left behind rather than brought in front of the user");
     return { content: [{ type: "image", data: r.data, mimeType: args.png ? "image/png" : "image/jpeg" }, text(await head(t))] };
   },

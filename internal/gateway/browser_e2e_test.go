@@ -218,6 +218,24 @@ func TestBrowserToolsInARealBrowser(t *testing.T) {
 	if b, err := base64.StdEncoding.DecodeString(shot.Result.Content[0].Data); err != nil || !bytes.HasPrefix(b, []byte{0xff, 0xd8}) {
 		t.Fatalf("the screenshot isn't a JPEG: %v", err)
 	}
+	// the whole page, drawn while a screencast keeps the tab drawn (#9008):
+	// taller than the window's picture
+	full := call("browser_screenshot", map[string]any{"fullPage": true})
+	if full.Result.IsError || full.Result.Content[0].Type != "image" {
+		t.Fatalf("a full-page screenshot: %+v", full.Result.Content[len(full.Result.Content)-1])
+	}
+	height := func(m imageReply) int {
+		t.Helper()
+		b, _ := base64.StdEncoding.DecodeString(m.Result.Content[0].Data)
+		c, err := jpeg.DecodeConfig(bytes.NewReader(b))
+		if err != nil {
+			t.Fatalf("not a JPEG: %v", err)
+		}
+		return c.Height
+	}
+	if w, f := height(shot), height(full); f < w+3000 {
+		t.Fatalf("the full-page screenshot is %dpx high, the window's %dpx: the fixture's page is over 4000px", f, w)
+	}
 	png := call("browser_screenshot", map[string]any{"ref": ref(page, "button", "Go"), "png": true})
 	if b, _ := base64.StdEncoding.DecodeString(png.Result.Content[0].Data); png.Result.IsError || !bytes.HasPrefix(b, []byte("\x89PNG")) {
 		t.Fatalf("an element's screenshot isn't a PNG: %+v", png.Result.Content[len(png.Result.Content)-1])
@@ -523,6 +541,33 @@ func TestBrowserLeavesTheUsersTabAlone(t *testing.T) {
 	ok("browser", map[string]any{"action": "navigate", "url": site.URL + "/two", "screenshot": true}, "Page two")
 	ok("browser", map[string]any{"action": "record_stop"}, "Recorded 2 frames")
 	shown("after a recording")
+}
+
+// A screenshot of the agent's tab, behind the user's, comes at once and
+// leaves the tab behind (#9008): Chrome on Windows draws no frame for a
+// hidden tab, so a bare capture waited out its 20s and failed. Headful
+// only: headless, every tab is shown.
+func TestBrowserScreenshotsATabBehindTheUsers(t *testing.T) {
+	if os.Getenv("MAGPIE_BROWSER_HEADFUL") == "" {
+		t.Skip("headless, every tab is shown: MAGPIE_BROWSER_HEADFUL=1 puts the agent's tab behind the user's")
+	}
+	srv, site := realBrowser(t)
+	call, ok := browserCaller(t, srv, "behind")
+	ok("browser_navigate", map[string]any{"url": site.URL}, "Magpie fixture")
+	ok("browser_evaluate", map[string]any{"script": "document.visibilityState"}, `"hidden"`)
+	for i := range 3 {
+		at := time.Now()
+		m := call("browser_screenshot", map[string]any{"fullPage": i == 2})
+		if m.Result.IsError || m.Result.Content[0].Type != "image" {
+			t.Fatalf("screenshot %d of the tab behind the user's: %+v", i+1, m.Result.Content[len(m.Result.Content)-1])
+		}
+		// a picture takes well under a second; the bound is half the
+		// extension's own 20s
+		if d := time.Since(at); d > 10*time.Second {
+			t.Fatalf("screenshot %d of the tab behind the user's took %v", i+1, d)
+		}
+	}
+	ok("browser_evaluate", map[string]any{"script": "document.visibilityState"}, `"hidden"`)
 }
 
 // A tab is let go about 20s after the last call in it ends, as Claude in
