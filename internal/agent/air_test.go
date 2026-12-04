@@ -18,9 +18,12 @@ import (
 func airHome(t *testing.T, bin string) (home, dir string) {
 	home, _ = codexHome(t, "", "")
 	dir = airDir(home, filepath.Join(home, ".config"))
-	was := airOpenCode
+	was, sys, ver := airOpenCode, openCodeSystemDir, runVersion
 	airOpenCode = func(string) string { return bin }
-	t.Cleanup(func() { airOpenCode = was })
+	// OpenCode's system folder is this computer's, outside the sandbox
+	openCodeSystemDir = func() string { return filepath.Join(home, "system", "opencode") }
+	runVersion = func(string) string { return "" }
+	t.Cleanup(func() { airOpenCode, openCodeSystemDir, runVersion = was, sys, ver })
 	return home, dir
 }
 
@@ -201,6 +204,92 @@ func TestAirMendsAGoneOpenCode(t *testing.T) {
 	}
 	if cmd() != "bunx" {
 		t.Fatalf("sync wrote over the user's command: %q", cmd())
+	}
+}
+
+// OpenCode 2 reads the user's own config before the one Air's Magpie
+// agent is started on, and an enabled_providers there without magpie
+// denies magpie's provider: Air's session/new gets "No models are
+// available" and Air lists none (0xt7ink on X; run with OpenCode 2.4.4).
+// The row says which file and what to add, and the file stays as the user
+// wrote it. A disabled_providers naming magpie does the same on any
+// OpenCode; OpenCode 1 lets magpie's own list stand. A file magpie can't
+// read or parse is said too, never taken as letting magpie in.
+func TestAirSaysOpenCodeShutsMagpieOut(t *testing.T) {
+	home, _ := airHome(t, "")
+	bin := filepath.Join(home, ".opencode", "bin", "opencode")
+	writeFile(t, bin, "#!/bin/sh\n")
+	airOpenCode = func(string) string { return bin }
+	one := filepath.Join(home, "old", "opencode")
+	writeFile(t, one, "#!/bin/sh\n")
+	runVersion = func(b string) string {
+		if b == one {
+			return "1.19.6"
+		}
+		return "2.4.4"
+	}
+	a := air(home, filepath.Join(home, ".config"))
+	if err := a.Apply("model", "magpie/fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	if d := a.Drift(); d != nil {
+		t.Fatalf("drift with no config of the user's: %+v", d)
+	}
+	global := filepath.Join(home, ".config", "opencode", "opencode.json")
+	system := filepath.Join(home, "system", "opencode", "opencode.jsonc")
+	for _, c := range []struct {
+		name, file, body, says string
+	}{
+		{"enabled without magpie", global, `{"enabled_providers": ["anthropic"]}`, `add "magpie" to enabled_providers`},
+		{"enabled empty", global, `{"enabled_providers": []}`, `add "magpie" to enabled_providers`},
+		{"enabled with magpie, JSONC", global, "// mine\n{\"enabled_providers\": [\"anthropic\", \"magpie\",],}", ""},
+		{"no list", global, `{"model": "anthropic/claude"}`, ""},
+		{"empty file", global, "", ""},
+		{"disabled", global, `{"disabled_providers": ["magpie"]}`, `take "magpie" out of disabled_providers`},
+		{"not parsed", global, `{"enabled_providers": [`, "couldn't read"},
+		{"not a list of names", global, `{"enabled_providers": "anthropic"}`, "couldn't read"},
+		{"system folder's", system, `{"enabled_providers": ["openai"]}`, `add "magpie" to enabled_providers`},
+	} {
+		os.Remove(global)
+		os.Remove(system)
+		writeFile(t, c.file, c.body)
+		d := a.Drift()
+		switch {
+		case c.says == "" && d != nil:
+			t.Errorf("%s: drift %+v", c.name, d)
+		case c.says != "" && (d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, c.says) || !strings.Contains(d.Detail, c.file)):
+			t.Errorf("%s: drift %+v, want outside saying %q of %s", c.name, d, c.says, c.file)
+		}
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFile(c.file); got != c.body {
+			t.Errorf("%s: the user's file was written: %q", c.name, got)
+		}
+	}
+	os.Remove(global)
+	os.Remove(system)
+
+	// a file that can't be read is unknown, not fine
+	if err := os.MkdirAll(global, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if d := a.Drift(); d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, "couldn't read") {
+		t.Fatalf("unreadable config: drift %+v", d)
+	}
+	os.Remove(global)
+
+	// OpenCode 1 keeps magpie's own list; a disabled magpie is still off
+	if err := edit.SetJSON(a.Path, edit.KV{Path: "agent_servers.Magpie.command", Value: one}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, global, `{"enabled_providers": ["anthropic"]}`)
+	if d := a.Drift(); d != nil {
+		t.Fatalf("OpenCode 1 with its own list: drift %+v", d)
+	}
+	writeFile(t, global, `{"disabled_providers": ["magpie"]}`)
+	if d := a.Drift(); d == nil || d.Kind != "outside" || !strings.Contains(d.Detail, "disabled_providers") {
+		t.Fatalf("OpenCode 1, magpie disabled: drift %+v", d)
 	}
 }
 

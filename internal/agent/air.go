@@ -18,7 +18,9 @@ package agent
 // picked as the model a task starts on, and enabled_providers narrowed to
 // magpie, so Air's menu lists magpie's models and routing groups and nothing
 // of OpenCode's own. OpenCode merges that file over the user's own config
-// and leaves the rest of it (their plugins, agents, MCP servers) as it is.
+// and leaves the rest of it (their plugins, agents, MCP servers) as it is,
+// but on OpenCode 2 an enabled_providers of the user's without magpie
+// shuts magpie out, which the row says (openCodeShutsMagpie).
 // Air's own agents, and the accounts they run on, aren't touched.
 //
 // Checked with OpenCode 2.0.20's opencode acp under a sandbox HOME, as Air
@@ -31,15 +33,20 @@ package agent
 // kept in OpenCode's auth.json, doesn't do it.
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -152,7 +159,7 @@ func acpOpenCode(home, name, goos string) string {
 
 func air(home, cfg string) *Agent {
 	dir := airDir(home, cfg)
-	return airAt(home, &Agent{
+	return airAt(home, cfg, &Agent{
 		ID: "air", Name: "JetBrains Air", Icon: "air", Aliases: []string{"jetbrains-air"},
 		// no Bin: air is other tools' name too (Go's live reloader); its
 		// requests are its OpenCode's, and counted as OpenCode's
@@ -185,7 +192,7 @@ func airIDE(home, cfg string) *Agent {
 	dir := filepath.Join(home, ".jetbrains")
 	path := filepath.Join(dir, "acp.json")
 	ocPath := filepath.Join(dir, "magpie-opencode.json")
-	return airAt(home, &Agent{
+	return airAt(home, cfg, &Agent{
 		ID: "air-ide", Name: "Air (JetBrains IDEs)", Icon: "air",
 		Aliases: []string{"air-plugin", "air-in-ides", "jetbrains-acp"},
 		Dir:     dir,
@@ -279,8 +286,9 @@ var jetBrainsVersioned = lazyre.New(`^[A-Za-z]+(\d{4})\.(\d+)$`)
 
 // airAt is an Air agent on the acp.json at path: a, with its id, name,
 // icon and detection, gets the Magpie entry there and its OpenCode config
-// beside it; done is the notice once it is there.
-func airAt(home string, a *Agent, path string, done notice) *Agent {
+// beside it; done is the notice once it is there. cfg is the user's config
+// folder, where OpenCode's own config is (openCodeDir).
+func airAt(home, cfg string, a *Agent, path string, done notice) *Agent {
 	dir := filepath.Dir(path)
 	// the OpenCode config magpie's agent runs on, magpie's own file
 	ocPath := filepath.Join(dir, "magpie-opencode.json")
@@ -339,10 +347,18 @@ func airAt(home string, a *Agent, path string, done notice) *Agent {
 		if !usesMagpie(model()) || !ours() {
 			return ""
 		}
-		if cmd := command(); airGone(cmd) && airOpenCode(home) == "" {
+		cmd := command()
+		if airGone(cmd) && airOpenCode(home) == "" {
 			return noticeAirNoOpenCode.say("command", cmd)
 		}
-		return ""
+		// a config of the user's that OpenCode reads before magpie's can
+		// shut magpie's provider out; magpie only says so, as it is theirs
+		v := ""
+		if isFile(cmd) {
+			v = installedVersion(cmd)
+		}
+		n, ok := openCodeVersionParts(v)
+		return openCodeShutsMagpie(openCodeShared(cfg), !ok || n[0] >= 2)
 	}
 	a.ListOnly = true
 	a.Sync = func() error {
@@ -437,12 +453,84 @@ func airMend(home, path, entry string) error {
 	return nil
 }
 
+// openCodeSystemDir is the folder OpenCode 2 reads a config for every
+// user of this computer from (ConfigDiscovery.systemDirectory); a var so
+// tests can move it.
+var openCodeSystemDir = func() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "/Library/Application Support/opencode"
+	case "windows":
+		if d := appdir.Getenv("ProgramData"); d != "" {
+			return filepath.Join(d, "opencode")
+		}
+		return `C:\ProgramData\opencode`
+	}
+	return "/etc/opencode"
+}
+
+// openCodeShared are the OpenCode configs every project reads before the
+// one OPENCODE_CONFIG names: the system folder's, then the user's
+// (openCodeDir), each opencode.json, then opencode.jsonc.
+func openCodeShared(cfg string) []string {
+	var out []string
+	for _, dir := range []string{openCodeSystemDir(), openCodeDir(cfg)} {
+		out = append(out, filepath.Join(dir, "opencode.json"), filepath.Join(dir, "opencode.jsonc"))
+	}
+	return out
+}
+
+// openCodeShutsMagpie says which of files, OpenCode configs read before
+// magpie's own, keeps magpie's provider from Air's agent, "" when none
+// does. OpenCode 2 makes an enabled_providers a policy that denies every
+// provider but those listed, and the policy of the file loaded first
+// wins, so one in the user's own config without magpie leaves Air's agent
+// no model: session/new fails "No models are available" (OpenCode
+// 2.4.4's normalizePolicies; run against 2.4.4 in a sandbox, while 1.19.6
+// lets the list in magpie's file stand). So that is asked only when two
+// (the OpenCode is 2.x, or its version isn't known). A disabled_providers
+// naming magpie shuts it out on either. A file that can't be read or
+// parsed is said too, never taken as one that lets magpie in; one that
+// isn't there lets it in. Nothing is written: the file is the user's.
+func openCodeShutsMagpie(files []string, two bool) string {
+	for _, p := range files {
+		raw, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return noticeAirOpenCodeUnread.say("file", p)
+		}
+		raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
+		if len(bytes.TrimSpace(raw)) == 0 {
+			continue
+		}
+		var c struct {
+			Enabled  *[]string `json:"enabled_providers"`
+			Disabled []string  `json:"disabled_providers"`
+		}
+		if !edit.ValidJSONC(raw) || json.Unmarshal(jsonc.ToJSON(raw), &c) != nil {
+			return noticeAirOpenCodeUnread.say("file", p)
+		}
+		if slices.Contains(c.Disabled, magpieID) {
+			return noticeAirProviderDisabled.say("file", p)
+		}
+		if two && c.Enabled != nil && !slices.Contains(*c.Enabled, magpieID) {
+			return noticeAirProvidersOnly.say("file", p)
+		}
+	}
+	return ""
+}
+
 // what air says after a change (notice.go)
 var (
 	noticeAir1 = newNotice("Air runs magpie's models through OpenCode's ACP server, and OpenCode isn't installed here: install OpenCode (npm i -g --allow-scripts=@opencode/cli @opencode/cli), then pick Magpie in a new Air task.")
 	noticeAir2 = newNotice("In Air, start a new task and pick Magpie in its agent menu: magpie's models and routing groups are in its model menu.")
 	// on the row, while Air's Magpie agent can't start
-	noticeAirOpenCodeMoved = newNotice("Air's Magpie agent starts {command}, which isn't on this computer; OpenCode is at {found}.")
-	noticeAirNoOpenCode    = newNotice("Air's Magpie agent starts {command}, and OpenCode isn't installed here, so Air lists no models: install OpenCode (npm i -g --allow-scripts=@opencode/cli @opencode/cli), and magpie points Air at it when it next starts.")
-	noticeAirIDE           = newNotice("In your JetBrains IDE (2026.3, or 2026.2 with the Air plugin), pick Magpie in Air's agent menu — restart the IDE if it isn't listed yet: magpie's models and routing groups are in its model menu.")
+	noticeAirOpenCodeMoved    = newNotice("Air's Magpie agent starts {command}, which isn't on this computer; OpenCode is at {found}.")
+	noticeAirNoOpenCode       = newNotice("Air's Magpie agent starts {command}, and OpenCode isn't installed here, so Air lists no models: install OpenCode (npm i -g --allow-scripts=@opencode/cli @opencode/cli), and magpie points Air at it when it next starts.")
+	noticeAirProvidersOnly    = newNotice("OpenCode's {file} turns on only the providers its enabled_providers lists, and magpie isn't one, so Air lists no models: add \"magpie\" to enabled_providers there.")
+	noticeAirProviderDisabled = newNotice("OpenCode's {file} turns magpie off (disabled_providers), so Air lists no models: take \"magpie\" out of disabled_providers there.")
+	noticeAirOpenCodeUnread   = newNotice("magpie couldn't read OpenCode's {file}, whose enabled_providers can keep Air from listing magpie's models: if it has enabled_providers, add \"magpie\" to it.")
+	noticeAirIDE              = newNotice("In your JetBrains IDE (2026.3, or 2026.2 with the Air plugin), pick Magpie in Air's agent menu — restart the IDE if it isn't listed yet: magpie's models and routing groups are in its model menu.")
 )
