@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/imagemcp"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -105,7 +106,9 @@ func (g *toolGateway) do(method, path string, body []byte) (*http.Response, erro
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json, text/event-stream")
 	}
-	r.Header.Set("Authorization", "Bearer "+gateway.Token)
+	// the key an agent given this address sends: a MAGPIE_ADDR pinned
+	// beyond loopback takes the sharing key, not the loopback token (#8879)
+	r.Header.Set("Authorization", "Bearer "+agent.KeyAt(g.base))
 	r.Header.Set("User-Agent", toolAgent)
 	if body != nil {
 		// the folder it runs in, as `magpie mcp memory` names it: the

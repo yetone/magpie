@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
 )
 
@@ -629,3 +630,71 @@ func TestGenerateTakesTheModel(t *testing.T) {
 		t.Fatalf("%v: asked %v", r, g.body)
 	}
 }
+
+// With MAGPIE_ADDR pinned beyond loopback, the gateway takes only a named
+// key, and refused the loopback token every image call sent with 401
+// (#8879). Each of the server's three ways of asking the gateway sends the
+// sharing key there; at a loopback address it still sends the token.
+func TestImageServerSendsTheSharingKeyBeyondLoopback(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := access.ConfigureLAN(true, false); err != nil {
+		t.Fatal(err)
+	}
+	key := access.LANSecret()
+	if key == "" {
+		t.Fatal("no sharing key made")
+	}
+	var mu sync.Mutex
+	var got []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.URL.Path+" "+r.Header.Get("Authorization"))
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v1/images/generations":
+			// refused, so nothing is saved: only the request's key is looked at
+			w.WriteHeader(400)
+			io.WriteString(w, `{"error":{"message":"no model draws"}}`)
+		case gateway.ImageMCPPath:
+			io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+		default:
+			io.WriteString(w, `{}`)
+		}
+	}))
+	defer up.Close()
+	to, _ := url.Parse(up.URL)
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		r.URL.Scheme, r.URL.Host = to.Scheme, to.Host
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	for _, c := range []struct{ base, want string }{
+		{"http://192.0.2.1:3425", "Bearer " + key},
+		{"http://127.0.0.1:3425", "Bearer " + gateway.Token},
+	} {
+		got = nil
+		s := &server{gateway: c.base, client: client, agent: "x", pending: map[string]chan rpc{}}
+		if _, err := s.generate(json.RawMessage(`{"prompt":"x"}`), nil, caller{agent: "x"}); err == nil || !strings.Contains(err.Error(), "no model draws") {
+			t.Fatalf("%s: generate: %v", c.base, err)
+		}
+		if _, _, err := s.call(caller{agent: "x"}, http.MethodGet, "/v1/models", nil); err != nil {
+			t.Fatalf("%s: call: %v", c.base, err)
+		}
+		if _, _, err := s.ask("tools/list", nil); err != nil {
+			t.Fatalf("%s: ask: %v", c.base, err)
+		}
+		mu.Lock()
+		if len(got) != 3 {
+			t.Fatalf("%s: asked %q, want 3 requests", c.base, got)
+		}
+		for _, g := range got {
+			if !strings.HasSuffix(g, " "+c.want) {
+				t.Errorf("%s: %s, want %s", c.base, g, c.want)
+			}
+		}
+		mu.Unlock()
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
