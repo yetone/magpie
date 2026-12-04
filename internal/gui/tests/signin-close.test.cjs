@@ -116,9 +116,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       });
       assert(fit.every((f) => f.inside), JSON.stringify(fit));
       // Open again sits to the right of Copy, no Close (the proxy the
-      // sign-in goes through, #1663, is below)
+      // sign-in goes through, #1663, and its Test are below)
       assert.deepEqual(await box.locator(".signlink button.link").allTextContents(), [w.again]);
-      assert.deepEqual(await box.locator(".acts button:not(.via)").allTextContents(), []);
+      assert.deepEqual(await box.locator(".acts button:not(.via):not(.proxy-test)").allTextContents(), []);
       assert.equal(await box.getByRole("button", { name: w.close, exact: true }).count(), 0, "no Close beside Cancel");
       const cancel = box.locator(":scope > button", { hasText: w.cancel });
       assert.equal(await cancel.count(), 1);

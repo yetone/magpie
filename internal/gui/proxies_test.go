@@ -277,3 +277,63 @@ func TestSavedSSHProxyThatWontForward(t *testing.T) {
 		}
 	}
 }
+
+// A sign-in's Test checks the proxy it is about to go through, as it
+// would go (YaCo on Discord: set the proxy, test it, then sign in). One
+// that names a proxy is checked through that proxy alone: a dead one
+// fails, and nothing goes direct in its place. "direct" is checked
+// direct and says so; "" is the global proxy, dead or direct as set.
+func TestSignInProxyChoiceTest(t *testing.T) {
+	call, state := proxiesRig(t)
+	client, proxyURL, asked := proxyCheckRig(t)
+	old := proxyTestClient
+	proxyTestClient = client
+	t.Cleanup(func() { proxyTestClient = old })
+	test := func(choice string) proxyTestJSON {
+		t.Helper()
+		b, _ := json.Marshal(map[string]string{"choice": choice})
+		code, body := call("/api/proxies/test", string(b))
+		var out proxyTestJSON
+		if err := json.Unmarshal([]byte(body), &out); code != 200 || err != nil {
+			t.Fatalf("%q: %d %s", choice, code, body)
+		}
+		return out
+	}
+	const dead = "http://127.0.0.1:1"
+	if out := test(proxyURL); !out.OK || out.Direct || out.IP != "203.0.113.9" || *asked != 1 {
+		t.Fatalf("through the proxy: %+v, asked %d", out, *asked)
+	}
+	if out := test("direct"); !out.OK || !out.Direct || out.IP != "198.51.100.7" || *asked != 1 {
+		t.Fatalf("direct: %+v, asked %d", out, *asked)
+	}
+	// a dead proxy fails, its request never sent direct instead
+	if out := test(dead); out.OK || out.Direct || out.IP != "" || out.Error == "" {
+		t.Fatalf("a dead proxy: %+v", out)
+	}
+	call("/api/proxies/save", `{"name":"Up","url":"`+proxyURL+`"}`)
+	id := state().SavedProxies[0].ID
+	if out := test(settings.ProxyRef(id)); !out.OK || out.Direct || *asked != 2 {
+		t.Fatalf("a saved proxy: %+v, asked %d", out, *asked)
+	}
+	if out := test("@gone"); out.OK || out.IP != "" {
+		t.Fatalf("a saved proxy that isn't there: %+v", out)
+	}
+	if out := test("ftp://127.0.0.1:1"); out.OK || out.IP != "" {
+		t.Fatalf("a proxy magpie can't use: %+v", out)
+	}
+	// the global proxy, as Settings sets it
+	for _, c := range []struct {
+		global string
+		ok     bool
+		direct bool
+	}{{dead, false, false}, {"direct", true, true}, {settings.ProxyRef(id), true, false}} {
+		cur := settings.Load()
+		cur.Proxy = c.global
+		if err := settings.Save(cur); err != nil {
+			t.Fatal(err)
+		}
+		if out := test(""); out.OK != c.ok || out.Direct != c.direct || !c.direct && out.IP == "198.51.100.7" {
+			t.Fatalf("global %q: %+v", c.global, out)
+		}
+	}
+}

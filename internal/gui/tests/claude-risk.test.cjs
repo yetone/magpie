@@ -39,8 +39,8 @@ function server(lang, asked, had) {
 }
 
 const L = {
-  en: { title: "Claude accounts can be suspended", note: /^Anthropic may suspend or ban a Claude account it sees used outside its own apps\..*at your own risk\./, anyway: "Sign in anyway", cancel: "Cancel" },
-  zh: { title: "Claude 账号可能被封禁", note: /^Anthropic 可能封禁在其官方应用之外使用的 Claude 账号。.*风险自负。/, anyway: "仍然登录", cancel: "取消" },
+  en: { title: "Claude accounts can be suspended", note: /^Anthropic may suspend or ban a Claude account it sees used outside its own apps\..*at your own risk\./, anyway: "Sign in anyway", cancel: "Cancel", here: "Sign in on this computer" },
+  zh: { title: "Claude 账号可能被封禁", note: /^Anthropic 可能封禁在其官方应用之外使用的 Claude 账号。.*风险自负。/, anyway: "仍然登录", cancel: "取消", here: "在这台电脑上登录" },
 };
 
 // where everything that can scroll stands
@@ -92,8 +92,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 
-  // said once: another account beside one signed in already starts its
-  // sign-in at once (the owner: "这里就不要显示可能被封禁了")
+  // said once: another account beside one signed in already asks only
+  // where and through which proxy (the owner: "这里就不要显示可能被封禁了")
   test(engine + ": another Claude account is added without the warning again", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
@@ -108,6 +108,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const add = page.locator(".editor .accts .acc.add").first();
         await add.waitFor();
         await add.click();
+        // where it signs in and through which proxy, asked first (YaCo on
+        // Discord), with no warning
+        const here = page.locator(".editor .signing button.primary", { hasText: L[lang].here });
+        await here.waitFor();
+        assert.equal(await page.locator(".editor .signing .n", { hasText: L[lang].title }).count(), 0, "no warning again");
+        assert.deepEqual(asked, []);
+        await here.click();
         for (let i = 0; i < 50 && !asked.length; i++) await page.waitForTimeout(50);
         assert.deepEqual(asked, [{ agent: "claude" }]);
         assert.equal(await page.locator(".editor .signing .n", { hasText: L[lang].title }).count(), 0, "no warning again");

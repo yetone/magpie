@@ -1,5 +1,6 @@
-// Sign-ins that ask one value before they start. app.js imports this only
-// when one is asked for (signAsk), so it weighs nothing on the core.
+// Sign-ins that ask one value before they start, and the proxy every
+// sign-in goes through. app.js imports this when a sign-in starts or is
+// asked for (signAsk), so it weighs nothing on the core.
 
 // Copilot's enterprise on GHE.com: its host, asked before its sign-in starts
 window.copilotGHESheet = function () {
@@ -106,6 +107,7 @@ window.chooseSheet = function (sub) {
     if (sub.hint) tt.append(el("span", "s", t(sub.hint)));
     tt.append(el("span", "s", t(sub.riskNote || AGY_RISK)));
   } else tt.append(el("span", "n", t("Sign in to {name}", { name: sub.name })));
+  window.signProxyRow(sub, tt);
   box.append(tt);
   const go = el("button", "text primary", t(risk ? "Sign in anyway" : "Sign in on this computer"));
   const o = { user: signing.forUser, proxy: signing.picked };
@@ -136,6 +138,7 @@ window.siteSheet = function (sub) {
   tt.append(el("span", "n", t("Where is your {name} account?", { name: sub.name })),
     el("span", "s", t("Sign in where your GLM Coding Plan was bought, a team's plan too: z.ai, or bigmodel.cn for Zhipu.")));
   box.classList.add("site-pick");
+  window.signProxyRow(sub, tt);
   box.append(tt);
   const close = el("button", "text", t("Cancel"));
   close.onclick = cancelSignIn;
@@ -165,4 +168,150 @@ window.siteSheet = function (sub) {
     if (ways.childElementCount) box.append(ways);
   }
   return box;
+};
+
+// The proxy a sign-in goes through (#1663), picked and tested before it
+// starts (YaCo on Discord: set the proxy, test it, then sign in) or while
+// it waits. One that fails fails the sign-in: it never goes direct in the
+// proxy's place (netproxy), and Direct is a pick, not a fallback.
+const preStart = (f) => ["risk", "where", "site", "method"].includes(f.state);
+// the proxy it goes through: the one picked, else as the server picks it
+const signProxyOf = (f) => f.proxy ?? f.picked ?? signInProxyOf(f.agent, f.forUser);
+
+// signInThrough: proxy v picked. Before the sign-in starts it is kept for
+// the start; one under way starts again through it.
+function signInThrough(sub, v) {
+  const f = signing;
+  if (preStart(f)) {
+    signing = { ...f, picked: v, proxy: v, askProxy: false };
+    return renderProviders();
+  }
+  const o = { user: f?.forUser, proxy: v };
+  if (!sub.plugin) return startSignIn(sub.agent, true, f?.site, o); // which ends this one
+  if (f?.id && signingOpen()) api("signin/" + f.id + "/cancel", {}).catch(() => {});
+  startPluginSignIn(sub, f?.method, f?.inputs || {}, o);
+}
+
+// signInProxyChoices: global, none, the subscription's, its accounts', or
+// typed; no global while the subscription has its own and accounts.
+function signInProxyChoices(sub) {
+  const p = providers?.providers?.find((x) => x.account?.agent === sub.agent);
+  const own = (p?.proxy || "").trim();
+  const me = String(signing.forUser || "").trim().toLowerCase();
+  const others = (p?.account?.logins || []).some((l) => String(l.user || "").trim().toLowerCase() !== me);
+  const opts = [];
+  const seen = new Set(["", "direct"]);
+  const add = (v, note) => {
+    if (seen.has(v)) return;
+    seen.add(v);
+    opts.push({ v, name: proxyShown(v), literalName: true, note });
+  };
+  if (!own || own === "direct" || !others) opts.push({ v: "", name: "Global proxy", note: "Follows the proxy in Settings" });
+  opts.push({ v: "direct", name: "Direct", note: "Through no proxy" });
+  if (own) add(own, t("{name}'s proxy", { name: sub.name }));
+  for (const [u, v] of Object.entries(p?.accountProxies || {})) add((v || "").trim(), t("{user}'s proxy", { user: u }));
+  for (const x of savedProxyList()) add("@" + x.id, "");
+  add(signProxyOf(signing), "");
+  opts.push({ v: "\x01", name: "Custom…", note: "http://, https:// or socks5://" });
+  return opts;
+}
+
+// signInProxyLink: the proxy the sign-in goes through, a link that picks
+// another.
+function signInProxyLink(sub) {
+  const cur = signProxyOf(signing);
+  const b = el("button", "link via", t("Proxy: {proxy}", { proxy: proxyName(cur) }));
+  // the whole address too, which a narrow sheet cuts short
+  b.title = proxyName(cur) + "\n" + t("The sign-in goes through this proxy, as the account's requests will. One picked here is kept as the account's.");
+  menuOpener(b);
+  b.onclick = (e) => {
+    e.stopPropagation();
+    const flow = signing;
+    openProtoMenu(b, signInProxyChoices(sub), flow.askProxy ? "\x01" : cur, (v) => {
+      if (signing !== flow) return;
+      if (v === "\x01") { flow.askProxy = true; return renderProviders(); }
+      if (v === cur && !flow.askProxy) return;
+      signInThrough(sub, v);
+    }, "Sign in through");
+  };
+  return b;
+}
+
+// signInProxyForm: a proxy typed in to sign in through.
+function signInProxyForm(sub) {
+  const flow = signing;
+  const form = el("form", "callback-form proxy-ask");
+  const label = t("Proxy");
+  const inp = input(flow.customProxy || "", "http://127.0.0.1:7890");
+  inp.setAttribute("aria-label", label);
+  inp.autocomplete = "off";
+  inp.onkeydown = (e) => e.stopPropagation();
+  const go = el("button", "text primary", t(preStart(flow) ? "Use" : "Sign in through it"));
+  go.type = "submit";
+  go.disabled = !inp.value.trim();
+  const login = proxyLoginRow(inp, (v) => { flow.customProxy = v; }, () => { go.disabled = !inp.value.trim(); });
+  // the fields' keys stay out of the sheet's, as the address's are
+  for (const f of login.querySelectorAll("input")) f.onkeydown = inp.onkeydown;
+  const submit = (e) => {
+    e.preventDefault();
+    const v = (flow.customProxy || "").trim();
+    if (signing !== flow || !v) return;
+    signInThrough(sub, v);
+  };
+  form.onsubmit = submit;
+  go.onclick = submit;
+  form.append(inp, go, login);
+  setTimeout(() => { if (inp.isConnected) inp.focus({ preventScroll: true }); });
+  return form;
+}
+
+// the last Test: { agent, v, busy } while it runs, then { agent, v, out }
+let signTest = null;
+const signTestOf = (sub) => signTest?.agent === sub.agent && signTest.v === signProxyOf(signing) ? signTest : null;
+
+// signTestBtn: the sign-in's proxy checked through it alone, as the
+// sign-in will go
+function signTestBtn(sub) {
+  const mine = signTestOf(sub);
+  const b = el("button", "link proxy-test", t(mine?.busy ? "Testing…" : "Test"));
+  b.type = "button";
+  b.disabled = !!mine?.busy;
+  b.onclick = async (e) => {
+    e.stopPropagation();
+    const run = signTest = { agent: sub.agent, v: signProxyOf(signing), busy: true };
+    renderProviders();
+    let out;
+    try {
+      await import("./proxies.js");
+      out = await api("proxies/test", { choice: run.v });
+    } catch (err) { out = { ok: false, error: t(err.message) }; }
+    if (signTest !== run) return;
+    signTest = { agent: run.agent, v: run.v, out };
+    if (signing?.agent === run.agent) renderProviders();
+  };
+  return b;
+}
+
+// signTestLine: what the Test found, for the proxy shown. A proxy that
+// failed says the sign-in won't go direct in its place.
+function signTestLine(sub) {
+  const out = signTestOf(sub)?.out;
+  if (!out) return null;
+  let s = window.proxyCheckLine(out);
+  if (out.direct && signTest.v !== "direct") s += " · " + t("Direct");
+  if (!out.ok && !out.direct) s += ". " + t("The sign-in won't go direct in its place. Pick Direct to sign in without a proxy.");
+  const line = el("span", "s proxy-check" + (out.ok ? "" : " why"), s);
+  line.setAttribute("role", "status");
+  return line;
+}
+
+// signProxyRow: the proxy link and its Test in acts, put in tt (already
+// there when late), then the typed proxy's form and what the Test found
+window.signProxyRow = function (sub, tt, acts = el("span", "acts"), late) {
+  acts.append(signInProxyLink(sub), signTestBtn(sub));
+  if (late) return;
+  tt.append(acts);
+  if (signing.askProxy) tt.append(signInProxyForm(sub));
+  const line = signTestLine(sub);
+  if (line) tt.append(line);
 };

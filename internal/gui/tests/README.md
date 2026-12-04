@@ -2252,6 +2252,15 @@ may ban the account, as Command Code's does, and asks nothing of the backend
 until "Sign in anyway"; the click moves nothing, no left-border accent.
 English and Chinese, Chromium and WebKit.
 
+`signin-proxy-first.test.cjs` checks Claude's Add another account asks
+where, with the proxy and its Test, before anything starts (YaCo on
+Discord): a proxy picked or typed there is kept and nothing is posted, Test
+sends `{choice}` to `/api/proxies/test` and says what it found, a dead
+proxy's line says the sign-in won't go direct in its place, and Sign in on
+this computer then starts once through the picked proxy. Every language,
+Chromium and WebKit, 900 and 380 wide; `MAGPIE_ASSETS` selects older assets
+to see it fail.
+
 `claude-usage-asked.test.cjs` checks a Claude account's usage is only asked
 for when the reader opens Usage or presses Refresh (the header's, the only
 one since #486): opening the page and Refresh load `usage/quotas?asked=1`, the timed reload and the window coming

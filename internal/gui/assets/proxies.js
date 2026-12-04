@@ -27,6 +27,7 @@ function proxyCheckLine(out) {
   if (!out.ok) return t("Unreachable: {error}", { error: proxyFailed(out) });
   return [t("Reachable, {ms} ms", { ms: out.ms }), out.loc && proxyRegion(out.loc)].filter(Boolean).join(" · ");
 }
+window.proxyCheckLine = proxyCheckLine; // a sign-in's Test (signsheets.js)
 // testSavedProxy asks the server to test one saved proxy, only when a
 // Test (or a Save) is clicked; then draws with what it found
 function testSavedProxy(id, draw = renderSettings) {
