@@ -45,7 +45,7 @@ func (s *Server) retrieve(path, operation string) http.HandlerFunc {
 			writeError(w, provider.Chat, 400, "name the model: \"model\" is a magpie model id, as /v1/models lists them")
 			return
 		}
-		s.serveRetrieval(w, r, path, operation, start, asked, &jsonRetrieval{req: req})
+		s.serveRetrieval(w, r, path, operation, start, asked, &jsonRetrieval{req: req, embeds: path == "/embeddings"})
 	}
 }
 
@@ -76,8 +76,13 @@ type countedRetrieval interface {
 	counted(b []byte) Usage
 }
 
-// jsonRetrieval is an embeddings or rerank body: a JSON object.
-type jsonRetrieval struct{ req map[string]json.RawMessage }
+// jsonRetrieval is an embeddings or rerank body: a JSON object. embeds
+// is an embeddings one, which Vertex AI's Gemini embedding models are
+// asked in their own shape (vertex_embeddings.go).
+type jsonRetrieval struct {
+	req    map[string]json.RawMessage
+	embeds bool
+}
 
 func (j *jsonRetrieval) mask(ctx context.Context, w http.ResponseWriter) (http.ResponseWriter, func(), maskHits, string, error) {
 	// masked once, as the settings say: a document a reranker gives back

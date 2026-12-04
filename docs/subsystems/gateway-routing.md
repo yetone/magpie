@@ -2140,6 +2140,21 @@ served by the realtime route as other DashScope hosts are. Covered by
 `TestTokenPlanTranscribes`, `TestTokenPlanMakesVideos` and
 `TestDashScopeVideoBody`.
 
+Vertex AI's Gemini embedding models (`gemini-embedding-001`,
+`gemini-embedding-2`…, `google/` taken off) have no OpenAI-style
+`/embeddings` there, so `/v1/embeddings` for one is asked on the model's
+own `POST <Base(Gemini)>/publishers/google/models/<model>:embedContent`,
+signed as Vertex AI's chat is, in the shape Google's python-genai sends
+(`jsonRetrieval.nativeAt` in
+[`vertex_embeddings.go`](../../internal/gateway/vertex_embeddings.go),
+#8799): `content.parts[0].text` and `dimensions` as
+`embedContentConfig.outputDimensionality`. One text a request (a string
+or a one-item list); more, a token list, an empty text or a bad
+`dimensions` is a 400 before Google is asked. `embedding.values` comes
+back as OpenAI's list, base64 float32s when `encoding_format` asks, with
+`usageMetadata.promptTokenCount` as its tokens. A rerank or decision
+request is asked as before (`TestVertexGeminiEmbeddingsAskEmbedContent`).
+
 ## A key's model patterns and names
 
 A gateway key's models (`Key.Models`, [`access/models.go`](../../internal/access/models.go), tsingchao on X) are named one by one (`provider/model`), by a provider's whole list (`provider/*`), or by a pattern: an entry that starts with `re:` is a regular expression, RE2 syntax (Go's `regexp`), case-insensitive and not anchored (`re:^gpt-`, `re:claude.*(sonnet|opus)`). It is tried on the whole `provider/model` id and on the model part alone, so `re:^gpt-` and `re:^openai/gpt-` both take `openai/gpt-5`. It never takes a routing group (`group/…`), which a key names itself. Every route that holds a key to its models asks `access.ModelAllowed` (through `Identity.Allows`, `allows`, `modelAllowed`, `keyAllowed`), so a pattern holds chat, Responses, Messages, `count_tokens`, Gemini's path, `/v1/systemone`, the decision models and every list alike (`TestGatewayKeyModelPatternHoldsEveryRoute`). `CleanModels` compiles a pattern when a key is saved and refuses one that is empty or isn't a regular expression; one that fails to compile later (a hand-edited file) matches nothing, never every model. A pattern is for the keys the user makes: `IssueKey` refuses one, since an issued key's models are named one by one or with `*`. The model picker (Gateway page, the key's models badge) has a search box over a model's name and id; typing `re:` and a pattern and pressing Enter adds the pattern; `magpie gateway-key models <id> 're:^gpt-'` does the same.
