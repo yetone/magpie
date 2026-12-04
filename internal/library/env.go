@@ -141,7 +141,9 @@ func readEnv(id, path string) (map[string]string, error) {
 		return nil, err
 	}
 	var doc map[string]any
-	if err := edit.UnmarshalTOML(raw, &doc); err != nil {
+	// only shell_environment_policy is read: Codex's [projects] tables
+	// (~11k on a long history) are left out of the decode
+	if err := edit.UnmarshalTOML(edit.TOMLWithout(raw, "projects"), &doc); err != nil {
 		return nil, fmt.Errorf("%s isn't TOML magpie can read: it is left as it is", path)
 	}
 	pol, ok := doc[codexEnvTable]
@@ -176,7 +178,7 @@ func codexHasSet(path string) bool {
 	var doc struct {
 		Policy map[string]any `toml:"shell_environment_policy"`
 	}
-	if edit.UnmarshalTOML(raw, &doc) != nil {
+	if edit.UnmarshalTOML(edit.TOMLWithout(raw, "projects"), &doc) != nil {
 		return false
 	}
 	_, ok := doc.Policy["set"]

@@ -103,7 +103,9 @@ func codexStatusParse(raw []byte) codexStatusState {
 			Provider any `toml:"status_line_provider"`
 		} `toml:"tui"`
 	}
-	if err := edit.UnmarshalTOML(raw, &doc); err != nil {
+	// Nothing here is under [projects]: decoding the owner's ~11k such
+	// tables took ~210ms of the first 20s of startup's CPU, ~23%.
+	if err := edit.UnmarshalTOML(edit.TOMLWithout(raw, "projects"), &doc); err != nil {
 		return codexStatusState{}
 	}
 	s := codexStatusState{readable: true}

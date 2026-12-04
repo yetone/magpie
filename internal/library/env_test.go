@@ -350,3 +350,26 @@ func TestGivesEnvAsTheTabOffers(t *testing.T) {
 		}
 	}
 }
+
+// Codex's env is read past its [projects] tables, which the decode leaves
+// out, and a file broken under [projects] is still an error.
+func TestCodexEnvReadPastProjects(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.toml")
+	body := "[projects.\"/a\"]\ntrust_level = \"trusted\"\n[shell_environment_policy.set]\nFOO = \"bar\"\n[projects.\"/b\"]\ntrust_level = \"trusted\"\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env, err := readEnv("codex", p)
+	if err != nil || env["FOO"] != "bar" {
+		t.Fatalf("env = %v, %v", env, err)
+	}
+	if !codexHasSet(p) {
+		t.Fatal("codexHasSet missed the set past [projects]")
+	}
+	if err := os.WriteFile(p, []byte(body+"[projects.\"/c\"]\ntrust_level = \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readEnv("codex", p); err == nil {
+		t.Fatal("a file broken under [projects] read without an error")
+	}
+}

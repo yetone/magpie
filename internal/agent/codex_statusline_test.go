@@ -230,3 +230,32 @@ func TestCodexStatusLineReadOncePerChange(t *testing.T) {
 		t.Fatalf("an edit outside magpie wasn't seen: %q", f.Get())
 	}
 }
+
+// The status line's keys are read past Codex's [projects] tables, which
+// the decode leaves out, and a file broken under [projects] still reads
+// as unreadable.
+func TestCodexStatusParseSkipsProjects(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("[features]\n" + codexStatusFeature + " = true\n")
+	for i := range 300 {
+		b.WriteString("[projects.\"/w/p" + strings.Repeat("x", i%7) + string(rune('a'+i%26)) + "\"]\ntrust_level = \"trusted\"\n")
+	}
+	b.WriteString("[tui.status_line_provider]\nserver = \"" + codexStatusServer + "\"\ntool = \"" + codexStatusTool + "\"\n")
+	b.WriteString("[mcp_servers." + codexStatusServer + "]\ncommand = \"magpie\"\nargs = [" + quoteArgs(codexStatusArgs) + "]\n")
+	s := codexStatusParse([]byte(b.String()))
+	if !s.readable || s.flag != "true" || !s.picked || !s.server {
+		t.Fatalf("keys after [projects] not read: %+v", s)
+	}
+	broken := "[features]\n" + codexStatusFeature + " = true\n[projects.\"/w\"]\ntrust_level = \n"
+	if s := codexStatusParse([]byte(broken)); s.readable {
+		t.Fatalf("a file broken under [projects] read as readable: %+v", s)
+	}
+}
+
+func quoteArgs(as []string) string {
+	q := make([]string, len(as))
+	for i, a := range as {
+		q[i] = "\"" + a + "\""
+	}
+	return strings.Join(q, ", ")
+}
