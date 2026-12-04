@@ -1705,6 +1705,7 @@ function remoteGroups(list) {
 function fromName(q) {
   if (!q.from) return quotaName(q);
   if (isKeyCard(q)) return t("Gateway keys");
+  if (/\/~groups$/.test(q.provider || "")) return t("Routing groups");
   const end = " · " + q.from;
   return q.name.endsWith(end) ? q.name.slice(0, -end.length) : q.name;
 }

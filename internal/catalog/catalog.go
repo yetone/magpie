@@ -105,6 +105,15 @@ type Model struct {
 	// Via, on a model of another magpie's list, is the magpies it passes
 	// through to its vendor, that one last (magpie_via.go)
 	Via []string `json:",omitempty"`
+	// Cards, on a routing group of another magpie's list, are the
+	// provider paths there of the group's members (magpie_cards): the ids
+	// that magpie's quota cards of them go by ("codex", "office/codex"),
+	// so a Remote magpie ticked for the group alone still shows the
+	// quotas behind it (huige545 on X). CardsTold says that magpie told
+	// them, none found included; a magpie before the field tells nothing,
+	// and the group's providers are unknown there.
+	Cards     []string `json:",omitempty"`
+	CardsTold bool     `json:",omitempty"`
 	// Apart, in a list magpie hands Codex, is what tells the model from
 	// another entry Codex's picker would call the same (two providers
 	// named Codex each serving GPT-6.1-Sol, nb5p on Discord): its

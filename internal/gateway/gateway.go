@@ -2381,6 +2381,13 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 					if pe := provider.PreferredEndpoint(e, membersOf); pe != "" {
 						m["magpie_prefers"] = pe
 					}
+					// a routing group's members' providers, as this
+					// magpie's quota cards go by, for one that shows the
+					// cards of the models it is ticked for (huige545 on
+					// X: a group ticked there showed none of its Codex)
+					if cards, ok := provider.GroupCards(e, membersOf); ok {
+						m["magpie_cards"] = cards
+					}
 				}
 				// for DeepSeek Harness: the same name as its name. Its
 				// Models page's model discovery (llm-pi-ai's readListing)

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -103,3 +104,24 @@ const ByGroup = "routing group"
 // or name looks: a Remote magpie's groups are drawn with the routing
 // groups, not among its models' makers (maohy915 on X).
 func (m Model) RoutingGroup() bool { return m.By == ByGroup }
+
+// maxCards is the most member paths one routing group's magpie_cards is
+// read for: more is no list a group of anyone's has.
+const maxCards = 64
+
+// cardPaths is a list's magpie_cards as kept: each a provider path of
+// whole parts ("codex", "office/codex"), once, at most maxCards; any
+// other value is no path. Never nil, as the list said them.
+func cardPaths(said []string) []string {
+	out := []string{}
+	for _, c := range said {
+		c = strings.TrimSpace(c)
+		if c == "" || len(c) > 200 || slices.Contains(strings.Split(c, "/"), "") || slices.Contains(out, c) {
+			continue
+		}
+		if out = append(out, c); len(out) == maxCards {
+			break
+		}
+	}
+	return out
+}

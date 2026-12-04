@@ -87,3 +87,45 @@ func TestLoopsOnARepeatedMagpie(t *testing.T) {
 		}
 	}
 }
+
+// A routing group of another magpie's list says its members' providers
+// (magpie_cards): kept as told, less what can't be a provider path and
+// past maxCards; told empty is told, and a magpie before the field tells
+// nothing (huige545 on X).
+func TestFetchKeepsGroupCards(t *testing.T) {
+	many := make([]string, maxCards+5)
+	for i := range many {
+		many[i] = fmt.Sprintf(`"p%d"`, i)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(rw, `{"object":"list","data":[
+		  {"id":"group/a","magpie_by":"routing group","magpie_cards":["codex"," home/claude ","","a//b","/x","codex"]},
+		  {"id":"group/none","magpie_by":"routing group","magpie_cards":[]},
+		  {"id":"group/many","magpie_by":"routing group","magpie_cards":[%s]},
+		  {"id":"group/old","magpie_by":"routing group"},
+		  {"id":"zhipu/glm-5"}]}`, strings.Join(many, ","))
+	}))
+	defer srv.Close()
+	ms, _, err := FetchAt(context.Background(), srv.URL+"/v1", "k", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Model{}
+	for _, m := range ms {
+		got[m.ID] = m
+	}
+	if m := got["group/a"]; !m.CardsTold || !slices.Equal(m.Cards, []string{"codex", "home/claude"}) {
+		t.Errorf("group/a: %q, told %v", m.Cards, m.CardsTold)
+	}
+	if m := got["group/none"]; !m.CardsTold || len(m.Cards) != 0 {
+		t.Errorf("told empty: %q, told %v", m.Cards, m.CardsTold)
+	}
+	if m := got["group/many"]; len(m.Cards) != maxCards {
+		t.Errorf("%d cards kept of %d", len(m.Cards), len(many))
+	}
+	for _, id := range []string{"group/old", "zhipu/glm-5"} {
+		if m := got[id]; m.CardsTold || m.Cards != nil {
+			t.Errorf("%s, told nothing: %q, told %v", id, m.Cards, m.CardsTold)
+		}
+	}
+}

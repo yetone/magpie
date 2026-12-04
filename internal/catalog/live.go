@@ -371,6 +371,9 @@ func Unique(ms []Model) []Model {
 		if len(k.Via) == 0 {
 			k.Via = m.Via
 		}
+		if !k.CardsTold {
+			k.Cards, k.CardsTold = m.Cards, m.CardsTold
+		}
 		if k.Prefers == "" {
 			k.Prefers = m.Prefers
 		}
@@ -1178,6 +1181,9 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		kimiFacts(&m, r)
 		m.Free = m.Free || goFree(r.Go)
 		m.Via = slices.Clip(r.Via)
+		if r.Cards != nil {
+			m.Cards, m.CardsTold = cardPaths(r.Cards), true
+		}
 		if p := EndpointAPIs([]string{r.Prefers}); len(p) == 1 {
 			m.Prefers = p[0]
 		}
@@ -1295,6 +1301,9 @@ type liveModel struct {
 	// the magpies another magpie's model passes through to its vendor,
 	// itself last (magpie_via.go)
 	Via []string `json:"magpie_via"`
+	// the provider paths there of a routing group's members (Model.Cards);
+	// nil when that magpie didn't say
+	Cards []string `json:"magpie_cards"`
 	// the path another magpie asks the model on best (magpie_prefers): its
 	// provider's own best API for it, or a routing group's
 	// (provider.PreferredEndpoint), which native_endpoints, in the order
