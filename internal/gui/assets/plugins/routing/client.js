@@ -3627,6 +3627,8 @@ function routingPage(part) {
       // window its words say, v but where routing held it back by its own
       const v = planSeat(w);
       let f = v;
+      // its account's card, the windows of the model it was weighed for
+      const card = day ? null : seatCard(w);
       const smart = r.order[0] && id === seat(r.order[0]) && smartFor(r), said = smart ? t("picked for “{intent}”", { intent: smart }) : "";
       // the session it answers or answered, by its title, so which one
       // has the account shows (connor_yang on Discord): the request's
@@ -3678,7 +3680,7 @@ function routingPage(part) {
           : b === "expires" && soon ? quota(f, "{n} used · renews in {d} · one whose credits expire sooner goes first", "{n} left · renews in {d} · one whose credits expire sooner goes first", { d: dur(soon - n) })
           : b === "sooner" ? quota(f, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
           : soon ? quota(f, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : quota(f, "{n} used", "{n} left");
-      } else if (w.kind === "account") s = (!day && winsOf(w)[0]) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
+      } else if (w.kind === "account") s = (!day && winsOf(w, card)[0]) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
       else if (w.routing === "usage") s = t("{n} tokens lately", { n: tokens(w.tokens || 0) });
       else if (w.aside) s = t("{api} only · after the others", { api: API[w.speaks] || w.speaks || t("any API") });
       else if (w.speaks) s = t("{api} only", { api: API[w.speaks] || w.speaks });
@@ -3705,7 +3707,7 @@ function routingPage(part) {
       // (#1835): the row says the fullest one while idle and what it is
       // doing while it answers, and a second line on every seat would
       // crowd the stage. Live only, as the list's are (winsOf).
-      const tip = [w.id, ...(day ? [] : [...winsOf(w), cardError(w)].filter(Boolean))].join("\n");
+      const tip = [w.id, ...(day ? [] : [...winsOf(w, card), cardError(w)].filter(Boolean))].join("\n");
       if (row.li.title !== tip) row.li.title = tip;
       // every window the account has, each with what it has left (or used,
       // as the Usage page's setting says) and when it starts again, in the
@@ -3713,7 +3715,7 @@ function routingPage(part) {
       // what they read the Usage page for). The one the row's status already
       // says is not told twice; a wallet's balance is its status; an account
       // not read says so there, not here. Live only, as winsOf.
-      const wp = day || w.balance != null ? [] : winParts(w).slice(s === winsOf(w)[0] ? 1 : 0);
+      const wp = day || w.balance != null ? [] : winParts(w, card).slice(s === winsOf(w, card)[0] ? 1 : 0);
       const sig = wp.map((p) => p.k + "\u0000" + p.v + "\u0000" + p.r).join("\u0001");
       if (row.wn.dataset.sig !== sig) {
         row.wn.dataset.sig = sig;
@@ -5488,6 +5490,21 @@ function routingPage(part) {
     const q = cardFor(w);
     return q && !q.error && q.windows?.length ? q : null;
   }
+  // seatCard: cardOf(w) for a seat weighed for its model, with only the
+  // windows that count that model and the account's own (chen on
+  // Discord: a WorkBuddy AI seat routed minimax-m4 said the
+  // deepseek-v4.1-flash day's tokens, which only that model draws on).
+  // The card says which of its models (models) each window counts
+  // (forModels); one that says none, or a model the card doesn't list,
+  // is not known, and shows. Null when no window counts it. The accounts'
+  // list, the groups, the Usage page and the provider's editor show
+  // every window.
+  function seatCard(w) {
+    const q = cardOf(w), id = String(w.model || "").toLowerCase(), has = (ks) => ks.some((k) => String(k).toLowerCase() === id);
+    if (!q || !id || !q.models?.length || !has(q.models)) return q;
+    const ws = q.windows.filter((x) => !x.forModels || has(x.forModels));
+    return ws.length === q.windows.length ? q : ws.length ? { ...q, windows: ws } : null;
+  }
   function cardFor(w) {
     if (w.kind !== "account" || !Array.isArray(quotas)) return null;
     // a seat named for what it is (Codex's own sign-in) by whose it is
@@ -5568,7 +5585,7 @@ function routingPage(part) {
   // words name the window its bar is. w itself on a kept day, with no card
   // or when the two are one window; routing's tiers and order still go by w
   function planSeat(w) {
-    const q = day || w.kind !== "account" || w.free || w.balance != null ? null : cardOf(w);
+    const q = day || w.kind !== "account" || w.free || w.balance != null ? null : seatCard(w);
     const ws = q ? familyWindows(stopping(q).windows) || [] : [];
     const x = planWindow(ws);
     if (!x || x.name === (w.usedWindow || (ws.length === 1 ? x.name : ""))) return w;
@@ -5588,8 +5605,11 @@ function routingPage(part) {
   // took every fold's bar away here for good, with no word of why)
   function foldQuota(ms) {
     if (ms.length < 2 || ms.some((m) => m.w.free)) return null;
-    const cards = ms.map((m) => cardOf(m.w));
-    if (cards.some((q) => !q) || new Set(cards).size !== cards.length) return null;
+    const read = ms.map((m) => cardOf(m.w));
+    if (read.some((q) => !q) || new Set(read).size !== read.length) return null;
+    // each as its seat has it, its model's windows (seatCard)
+    const cards = ms.map((m) => seatCard(m.w));
+    if (cards.some((q) => !q)) return null;
     if (new Set(cards.map((q) => q.plan || "")).size > 1) return null;
     if (!window.mergeQuotas) { quotaAllJS().then(renderAll); return null; }
     const ws = familyWindows(mergeQuotas(cards).windows) || [];
@@ -5620,15 +5640,14 @@ function routingPage(part) {
   }
   // winsOf: each of an account's windows, as the Usage page's card names
   // it: "5 hours 40% used · resets in 2h"
-  function winsOf(w) {
-    return winParts(w).map((p) => p.text);
+  function winsOf(w, q) {
+    return winParts(w, q).map((p) => p.text);
   }
   // winParts: the same windows in parts, for the accounts' list to lay out
   // alike on every row (zwm_vincent on X: one row said its 5 hours, the
   // next its week): the window's short name, what is used or left, and
-  // when it resets
-  function winParts(w) {
-    const q = cardOf(w);
+  // when it resets. q: the card, cardOf(w) unless a seat's (seatCard)
+  function winParts(w, q = cardOf(w)) {
     return q ? (familyWindows(q.windows) || []).map((x) => {
       const at = x.resetsAt ? new Date(x.resetsAt) : null, v = quotaText(x);
       return { x, q, k: shortWindow(x.name), v, r: at ? resetInText(at) : "",

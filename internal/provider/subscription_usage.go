@@ -179,6 +179,10 @@ type QuotaWindow struct {
 	// set not to serve (Axel Burks on Discord): Usage › Overview and the
 	// menu bar leave it out, the provider's editor shows it.
 	ModelsOff bool `json:"modelsOff,omitempty"`
+	// ForModels is, for the GUI only (WithModelScope), on a window that
+	// counts some models only, those of its card's Models it counts: a
+	// Routing seat shows it only for one of them.
+	ForModels []string `json:"forModels,omitempty"`
 	// matches further scopes pools whose membership isn't one model word.
 	matches func(string) bool
 	// models and notModels are the lists a plugin's window named matches
@@ -207,7 +211,10 @@ type SubscriptionQuota struct {
 	AccessSKU string        `json:"accessSku,omitempty"`
 	User      string        `json:"user,omitempty"` // the account, so two of one vendor tell apart
 	Windows   []QuotaWindow `json:"windows"`
-	Balance   string        `json:"balance,omitempty"` // what is left on an API key, instead of windows
+	// Models is, for the GUI only (WithModelScope), what a window's
+	// ForModels are out of: the models the account is listed with.
+	Models  []string `json:"models,omitempty"`
+	Balance string   `json:"balance,omitempty"` // what is left on an API key, instead of windows
 	// BalanceParts are the Balance's amounts each apart, when the balance
 	// field the user wrote has several or a percent (cardParts)
 	BalanceParts []BalancePart `json:"balanceParts,omitempty"`
