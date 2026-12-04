@@ -153,7 +153,7 @@ async function api(path, body, heads, signal) {
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : null; } catch {
-    throw new Error(notJSON(res, text));
+    throw Object.assign(new Error(notJSON(res, text)), { status: res.status });
   }
   // a state sends each fields' option list once, as indexes into its
   // options, "*" for a fastFor of the agent's own (shareOptions,
@@ -12883,7 +12883,14 @@ async function followSignIn(id) {
   while (signing?.id === id && signingOpen()) {
     await new Promise((r) => setTimeout(r, 800));
     let st;
-    try { st = await api("signin/" + id); } catch { continue; }
+    try { st = await api("signin/" + id); } catch (e) {
+      // magpie has no such sign-in any more (its 404 is plain text): it
+      // restarted, or another sign-in to the same subscription took its
+      // place. Asking again would spin forever (Bjing on Discord).
+      if (e.status != 404 || signing?.id != id) continue;
+      signing = { ...signing, state: "failed", error: t("magpie stopped waiting for this sign-in: it restarted, or another sign-in to this subscription took its place. Try again.") };
+      return renderProviders();
+    }
     if (signing?.id !== id) continue;
     if (st.state === "waiting" || st.state === "installing") {
       // the CLI it needed is in: now the vendor's page can open
