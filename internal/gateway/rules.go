@@ -1175,12 +1175,15 @@ type RuleCost struct {
 // answered the conversation and moving to the first of to (moveCost): a
 // turn moved between two models at every change of the classifier's mind
 // paid for the whole history at most turns (chet030714 on X). A turn
-// coming back is taken to find the member it left cold, unless the
-// vendor keeps the conversation for an hour (tr.hour). nil when either
+// coming back is taken to find the member it left cold, unless that
+// member's vendor keeps the conversation for an hour: written with
+// Anthropic's 1-hour ttl (tr.hour), or at a vendor whose cache lasts an
+// hour unread (tr.cold, coldAfter: a ChatGPT account, DeepSeek), as a
+// turn's own way down (stepDownCost) already took it to. nil when either
 // member has no price: the conversation then stays, as it did before
 // prices were looked at.
 func stayCost(held, to []provider.Member, tr turnRule, shape turnShape, now time.Time) *RuleCost {
-	return moveCost(held, to, tr, shape, now, tr.hour.warm(now))
+	return moveCost(held, to, tr, shape, now, tr.hour.warm(now) || tr.cold >= cacheHour)
 }
 
 // keepsEffort is whether a new turn of a conversation keeps the reasoning

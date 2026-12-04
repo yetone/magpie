@@ -64,6 +64,19 @@ func TestMoveCostHourAndBefore(t *testing.T) {
 	if c := stayCost(big, small, onBig, shape, at.Add(time.Minute)); c == nil || !near(c.Stay, 0.18) || !near(c.Move, 0.35164) {
 		t.Errorf("five minutes: %+v", c)
 	}
+	// a vendor that keeps it an hour unread (a ChatGPT account,
+	// DeepSeek) still has it too: only the growth, 20K×(6.25−0.5), is
+	// written again, as a turn's own way down takes it
+	for _, cold := range []time.Duration{chatGPTCold, deepseekCold} {
+		long := onBig
+		long.cold = cold
+		if c := stayCost(big, small, long, shape, at.Add(time.Minute)); c == nil || !near(c.Stay, 0.18) || !near(c.Move, 0.12164) {
+			t.Errorf("kept %v unread, a new turn: %+v", cold, c)
+		}
+		if c := stepDownCost(big, small, long, shape, at.Add(time.Minute)); c == nil || !near(c.Move, 0.12164) {
+			t.Errorf("kept %v unread, within the turn: %+v", cold, c)
+		}
+	}
 
 	big, small = twoPriced(t, false)
 	before := onBig
