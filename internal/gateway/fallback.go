@@ -2178,6 +2178,34 @@ func shapeRefused(status int, body []byte) bool {
 		!quotaWords.Match(body) && !creditWords.Match(body) && !unservedWords.Match(body) && !refusedWords.Match(body)
 }
 
+// shapeToldHeader carries, from forward through keepRetry to the routing
+// loop, that a plugin said its error was over something it alone can't
+// send on (provider.ShapeRefusedHeader): the next member is asked, as for
+// shapeRefused, and the plugin doesn't rest.
+const shapeToldHeader = "X-Magpie-Shape-Told"
+
+// notePluginShape takes provider.ShapeRefusedHeader off a reply, and
+// keeps it as shapeToldHeader only when p is a plugin and the reply a 400
+// or 422: a vendor, a relay or another magpie saying so is not taken at
+// its word, and neither is a note of magpie's own it sent.
+func notePluginShape(p provider.Provider, res *http.Response) {
+	if res == nil || res.Header == nil {
+		return
+	}
+	said := strings.TrimSpace(res.Header.Get(provider.ShapeRefusedHeader)) == "1"
+	res.Header.Del(provider.ShapeRefusedHeader)
+	res.Header.Del(shapeToldHeader)
+	if said && p.IsPlugin() && (res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnprocessableEntity) {
+		res.Header.Set(shapeToldHeader, "1")
+	}
+}
+
+// pluginShapeRefused says a try's error was a plugin's word that another
+// member may take the request (notePluginShape).
+func pluginShapeRefused(status int, header http.Header) bool {
+	return (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && header.Get(shapeToldHeader) != ""
+}
+
 // regionWords are how a vendor says it doesn't serve where the request
 // comes from: Google's 400 FAILED_PRECONDITION "User location is not
 // supported for the API use." (Gemini, Antigravity, Code Assist; #1621),
@@ -3318,7 +3346,7 @@ func (h *holdWriter) pass() {
 	}
 	dst := h.w.Header()
 	for k, v := range h.header {
-		if k != resetsHeader && k != refusedHeader && k != zdrHeader && k != answeredThereHeader && k != keyLimitThereHeader && k != namedStatusHeader { // magpie's own notes, for restAfter and settle
+		if k != resetsHeader && k != refusedHeader && k != zdrHeader && k != shapeToldHeader && k != answeredThereHeader && k != keyLimitThereHeader && k != namedStatusHeader { // magpie's own notes, for restAfter and settle
 			dst[k] = v
 		}
 	}
@@ -3905,7 +3933,7 @@ func (h *holdWriter) keepAlive() {
 		}
 		dst := h.w.Header()
 		for k, v := range src {
-			if k != resetsHeader && k != refusedHeader && k != zdrHeader && k != answeredThereHeader && k != keyLimitThereHeader && k != namedStatusHeader && k != "Content-Length" {
+			if k != resetsHeader && k != refusedHeader && k != zdrHeader && k != shapeToldHeader && k != answeredThereHeader && k != keyLimitThereHeader && k != namedStatusHeader && k != "Content-Length" {
 				dst[k] = slices.Clone(v)
 			}
 		}

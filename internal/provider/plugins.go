@@ -976,6 +976,18 @@ const SignInHeader = "X-Magpie-Sign-In"
 // only; like every X-Magpie- header it never reaches the agent.
 const SentModelHeader = "X-Magpie-Sent-Model"
 
+// ShapeRefusedHeader, "1" on an error, is how a plugin says it turned the
+// request away over something it alone can't send on (agy-tui's link to
+// an image, an audio part, a tool that isn't a function, a message longer
+// than agy types in one), not over a request no vendor would take: a
+// routing group then asks its next member, as for a vendor's own word
+// that it can't read the request's shape (the gateway's shapeRefused),
+// and the plugin doesn't rest (mayne_wong on X: a group ended at agy-tui's
+// 400 while agy-cli, next in it, took the same request). Only a plugin is
+// taken at its word; like every X-Magpie- header it never reaches the
+// agent.
+const ShapeRefusedHeader = "X-Magpie-Shape-Refused"
+
 // ModelUnserved are how a vendor says the model isn't one it serves this
 // key, or this way — words another provider, or key, may not answer with
 // (the gateway's unservedWords, read decoded: catalog.Words): ModelScope's
