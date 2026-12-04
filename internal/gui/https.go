@@ -30,6 +30,11 @@ type httpsState struct {
 	CAURLs []string `json:"caURLs,omitempty"`
 	// Saved: where the CA was just saved
 	Saved string `json:"saved,omitempty"`
+	// Local: the address an app on this computer calls over https://,
+	// while Served; Trust: whether this computer trusts the certificate
+	// served there (eachg0 on X: apps that take only https://)
+	Local string              `json:"local,omitempty"`
+	Trust *gateway.LocalTrust `json:"trust,omitempty"`
 }
 
 func httpsNow() httpsState {
@@ -39,6 +44,9 @@ func httpsNow() httpsState {
 	if !s.Served {
 		return s
 	}
+	s.Local = gateway.LocalURL()
+	t := gateway.LocalTrustNow()
+	s.Trust = &t
 	info, err := gateway.ServedCert()
 	if err != nil {
 		s.CertErr = err.Error()
@@ -57,6 +65,8 @@ func httpsNow() httpsState {
 }
 
 var errFarPage = errors.New("this page is open from another computer, and HTTPS changes how it is reached: turn it on or off from the computer magpie runs on")
+
+var errFarTrust = errors.New("this page is open from another computer: trust magpie on the computer it runs on, from there")
 
 func httpsRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/settings/https", func(rw http.ResponseWriter, r *http.Request) {
@@ -112,6 +122,31 @@ func httpsRoutes(mux *http.ServeMux, w Windows) {
 	})
 	mux.HandleFunc("POST /api/settings/https/remove", func(rw http.ResponseWriter, r *http.Request) {
 		if err := gateway.RemoveImportedCert(); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, httpsNow())
+	})
+	// this computer's trust of magpie's local CA, behind the system's own
+	// prompt; dismissing it changes nothing, and is no error. Only from
+	// this computer: its trust store is the one changed.
+	mux.HandleFunc("POST /api/settings/https/trust", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ On bool }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if isWeb(w) && !gateway.FromThisComputer(r) {
+			fail(rw, errFarTrust)
+			return
+		}
+		var err error
+		if in.On {
+			_, err = gateway.TrustLocal()
+		} else {
+			_, err = gateway.UntrustLocal()
+		}
+		if err != nil && !errors.Is(err, gateway.ErrTrustCanceled) {
 			fail(rw, err)
 			return
 		}

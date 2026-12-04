@@ -105,3 +105,31 @@ func TestSettingsHTTPSImportRefused(t *testing.T) {
 		t.Fatalf("kept %s", c)
 	}
 }
+
+// eachg0 on X: with HTTPS on, the state names this computer's https://
+// address, and no trust before Trust on this computer made a CA. A page
+// open from another computer can't change this computer's trust store.
+func TestSettingsHTTPSTrustRoute(t *testing.T) {
+	sandboxHome(t)
+	t.Setenv("MAGPIE_ADDR", "0.0.0.0:3499")
+	t.Setenv(gateway.TLSCertEnv, "")
+	t.Setenv(gateway.TLSKeyEnv, "")
+	call := httpsMux(t, webTab{})
+	if _, s, out := call("GET", "/api/settings/https", "", ""); s.Local != "" || s.Trust != nil {
+		t.Fatalf("off: %s", out)
+	}
+	if code, _, out := call("POST", "/api/settings/https", `{"on":true}`, "127.0.0.1:5000"); code != 200 {
+		t.Fatalf("on: %d %s", code, out)
+	}
+	_, s, out := call("GET", "/api/settings/https", "", "")
+	if s.Local != "https://localhost:3499" || s.Trust == nil || s.Trust.Trusted || s.Trust.Fingerprint != "" {
+		t.Fatalf("on: %s", out)
+	}
+	code, _, out := call("POST", "/api/settings/https/trust", `{"on":true}`, "192.168.1.5:5000")
+	if code == 200 || !strings.Contains(out, "trust magpie on the computer it runs on") {
+		t.Fatalf("from another computer: %d %s", code, out)
+	}
+	if gateway.MTLSStore().HasLocalCA() {
+		t.Fatal("a far page's ask made a local CA")
+	}
+}

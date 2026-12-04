@@ -156,8 +156,9 @@ const usage = `magpie — one place to pick every agent's model
   magpie mtls [on|off|issue <device>|list|revoke <device>]
                                   require a client certificate magpie issued from other computers (mTLS)
   magpie lan [on|off]             share the gateway with other computers on this network, or keep it on this computer (127.0.0.1)
-  magpie https [on|off|import <files>|remove|ca]
-                                  other computers call magpie at https://, with your certificate or one magpie's own CA signs
+  magpie https [on|off|trust|untrust|import <files>|remove|ca]
+                                  magpie at https://: trust makes this computer trust https://localhost; other
+                                  computers get your certificate or one magpie's own CA signs
   magpie heap [<file>]            a Go heap profile of the running magpie, with its memory numbers, for a report of it using too much memory
   magpie cpu [<file>] [--seconds N]   a Go CPU profile of the running magpie over 30s (5..120) while you use it, for a report of it using too much CPU
   magpie goroutines [<file>]      every goroutine of the running magpie, its stack and how long it waited, for a report of it stuck at something
@@ -474,8 +475,9 @@ func run(args []string) error {
 		return lanCmd(args[1:])
 	}
 	if len(args) > 0 && args[0] == "https" {
-		// HTTPS for other computers: the setting, the certificate and
-		// magpie's CA, nothing else
+		// HTTPS: the setting, the certificate, magpie's CA and this
+		// computer's trust of its local CA (behind the system's prompt),
+		// nothing else
 		return httpsCmd(args[1:])
 	}
 	if len(args) > 0 && args[0] == "cpu" {

@@ -1,8 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // No empty card in Settings (fishmagic80 on X): with Share on local network
-// off, Allowed addresses, Client certificates and HTTPS draw nothing into
-// their cards, and each empty card showed as a thin line under the Local
-// network card, three of them before Web pages. A card with no rows is not
+// off, Allowed addresses and Client certificates draw nothing into their
+// cards, and each empty card showed as a thin line under the Local network
+// card before Web pages. HTTPS keeps its row (this computer's apps call
+// https://localhost too), a card of its own 8px under it. A card with no rows is not
 // drawn at all, on every Settings page, wide and at 390px. English and
 // Chinese, Chromium and WebKit; no backend, the API is faked here.
 const assert = require("node:assert/strict");
@@ -73,13 +74,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             await page.evaluate(() => t("Off")));
           await page.waitForTimeout(100);
           assert.deepEqual(await emptyCards(page), [], "network page");
-          // the Local network card is followed by Web pages' header, nothing between
+          // HTTPS stays under it with sharing off: this computer's apps
+          // call https://localhost too (eachg0 on X)
+          assert.equal(await page.locator("#httpsList .row").count(), 1);
+          const apart = await page.evaluate(() => document.querySelector("#httpsList").getBoundingClientRect().top - document.querySelector("#lanList").getBoundingClientRect().bottom);
+          assert(apart >= 6, `HTTPS sits ${apart}px under the Local network card`);
+          // the Local network section's last card is followed by Web pages'
+          // header, nothing between
           const gap = await page.evaluate(() => {
-            const lan = document.querySelector("#lanList").getBoundingClientRect();
+            const last = document.querySelector("#httpsList").getBoundingClientRect();
             const head = document.querySelector("#corsList").previousElementSibling.getBoundingClientRect();
-            return head.top - lan.bottom;
+            return head.top - last.bottom;
           });
-          assert(gap < 40, `Web pages sits ${gap}px under the Local network card`);
+          assert(gap < 40, `Web pages sits ${gap}px under the Local network section`);
           let tabs = 0;
           for (const tab of await page.locator("#view-settings [role=tab]").all()) {
             if (!(await tab.isVisible())) continue;

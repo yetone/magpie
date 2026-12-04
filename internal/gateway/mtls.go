@@ -150,9 +150,9 @@ func (t *tlsServer) config(strict bool) *tls.Config {
 		NextProtos: []string{"http/1.1"},
 	}
 	if t.files != nil {
-		cfg.GetCertificate = t.files.get
+		cfg.GetCertificate = localFirst(t.files.get)
 	} else {
-		cfg.GetCertificate = settingsCert
+		cfg.GetCertificate = localFirst(settingsCert)
 	}
 	if !on {
 		return cfg

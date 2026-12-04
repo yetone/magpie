@@ -1097,6 +1097,42 @@ unencrypted key, in one file or several. It is kept in
 to magpie's CA. `--tls-cert` comes before both. A page open from another
 computer can't turn HTTPS on or off under itself.
 
+**HTTPS for apps on this computer.** Some apps take only an `https://`
+base URL (eachg0 on X). With HTTPS on, this computer calls magpie at
+`https://localhost:<port>` as well as `http://` (Settings shows the
+address under This computer, with Copy). Turn on Trust on this computer
+(or `magpie https trust`) and the system trusts it, after its own prompt:
+
+- macOS: the login keychain, trusted for SSL in your own trust settings;
+  macOS asks for your password. Safari, Chrome, Apple's `curl`, Go
+  programs and apps on Apple's TLS take it.
+- Windows: your own Root certificates; Windows asks you to confirm. Edge,
+  Chrome and Go programs take it. Windows' `curl.exe` still needs
+  `--ssl-no-revoke`.
+- Linux: the system's certificates (`update-ca-certificates`, or
+  `update-ca-trust`), as root through the desktop's password prompt
+  (pkexec); without one, Settings and `magpie https` show the `sudo`
+  command to run. OpenSSL, `curl`, Python's `ssl` and Go programs take it.
+
+Node apps (Claude Code among them) keep their own list: once trusted,
+Settings shows `NODE_EXTRA_CA_CERTS=<file>` to copy. Python's `requests`
+reads certifi's list, not the system's: give it `REQUESTS_CA_BUNDLE`.
+
+What is trusted is a CA of its own, made on that click
+(`~/.config/magpie/mtls/local-ca.pem`), not the CA other computers trust.
+It is name-constrained: it can sign only server certificates, only for
+`localhost` and its subdomains, this computer's own name (and its `.local`
+name; a name such as `dev` that is a public suffix is left out),
+loopback and the private address ranges (10/8, 172.16/12, 192.168/16,
+100.64/10, 169.254/16, fc00::/7, fe80::/10). A certificate it signed for
+any other name or address, or for anything but a server, fails
+verification. Settings and `magpie https` show its SHA-256. Only this
+computer's connections to those names get its certificate; other
+computers, WSL included, get the one above. Turning it off (`magpie https
+untrust`) takes it out of the system and deletes it and its key. A Node
+app here given `NODE_EXTRA_CA_CERTS=magpie-ca.crt` before trusting needs
+the new file named instead.
+
 **Client certificates (mTLS).** A magpie open to the internet can also
 ask every other computer for a client certificate it issued itself
 (hhdaxia on X, #5596), so a stolen gateway key alone gets nowhere. Turn on
@@ -4492,7 +4528,7 @@ magpie web                      # the app's window in a browser (WSL, a server o
                                 # (behind a reverse proxy, MAGPIE_WEB_URL=https://<the page there> prints the link through it)
 magpie serve                    # the gateway alone, no window; --web[=host:port] serves the page too, from the same process
                                 # --tls-cert <file> --tls-key <file>: https:// for other computers (see HTTPS under sharing)
-magpie https                    # https:// for other computers: on, off, import <files>, remove, ca [--out]
+magpie https                    # https://: on, off, trust, untrust (this computer), import <files>, remove, ca [--out]
 magpie mtls                     # other computers need a client certificate magpie issued: on, off, issue <device>, revoke <device>, list
 magpie daemon install           # run magpie serve as a service (systemd, launchd); --web, --lan, --addr serve the page too; --tls-cert/--tls-key, --no-tls
 magpie ls                       # list every agent and its current settings

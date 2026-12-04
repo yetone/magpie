@@ -6,7 +6,12 @@
 // CA row shows its SHA-256 and saves it to Downloads, the path said; the
 // rows under it give the download and each system's trust command with a
 // Copy button. A refused import or a far page's switch is told in the
-// page's language. Hidden while magpie answers only this computer.
+// page's language. With magpie answering only this computer (eachg0 on
+// X: apps that take only an https:// base URL), on shows this computer's
+// https://localhost address to copy and Trust on this computer, which
+// asks the system (faked here) and then shows the local CA's SHA-256 and
+// the Node apps' line; a dismissed prompt leaves it off, and where magpie
+// can't ask, the command to run is shown; no other computer's rows.
 // English and Chinese, Chromium and WebKit, 390px; the strings in all
 // four languages; no backend, the API is faked here.
 const assert = require("node:assert/strict");
@@ -37,8 +42,10 @@ function server(lang, posts, over = {}) {
     fx: { rate: 7.2, at: new Date().toISOString(), stale: false }, ...over.settings,
   };
   let h = { on: false, served: false };
+  let trust = {};
+  const LFP = FP.split(":").reverse().join(":");
   const served = (from) => ({
-    on: true, served: true,
+    on: true, served: true, local: "https://localhost:3425", trust,
     cert: { from, names: from === "magpie" ? ["mac.local", "192.168.1.20"] : ["nas.home"], issuer: from === "magpie" ? "magpie CA" : "Test Root", until: "2027-11-10T00:00:00Z" },
     ...(from === "magpie" ? { ca: FP, caURLs: ["https://192.168.1.20:3425/magpie-ca.crt"] } : {}),
   });
@@ -61,6 +68,11 @@ function server(lang, posts, over = {}) {
         h = served("imported");
       } else if (url.pathname.endsWith("/remove")) {
         h = served("magpie");
+      } else if (url.pathname.endsWith("/trust")) {
+        if (over.trustFails) return json({ error: over.trustFails }, 400);
+        if (over.noPrompt) trust = { trusted: false, fingerprint: LFP, file: "/config/magpie/mtls/local-ca.pem", command: over.noPrompt };
+        else if (!over.cancel) trust = body.on ? { trusted: true, fingerprint: LFP, file: "/config/magpie/mtls/local-ca.pem" } : {};
+        h = { ...h, trust };
       } else if (url.pathname.endsWith("/ca")) {
         return json({ ...h, saved: "~/Downloads/magpie-ca.crt" });
       }
@@ -76,7 +88,10 @@ function server(lang, posts, over = {}) {
 }
 
 const en = {
-  sub: "Other computers call magpie at https://; this computer can still use http://",
+  sub: "magpie answers at https:// too; http:// still works on this computer",
+  here: "This computer",
+  trust: "Trust on this computer",
+  term: "Run in a terminal",
   mine: "Your certificate",
   signed: "Signed by magpie’s CA",
   ca: "magpie’s CA",
@@ -84,7 +99,7 @@ const en = {
   far: "This page is open from another computer: turn HTTPS on or off from the computer magpie runs on",
   nokey: "A certificate but no private key: choose the key’s file too",
 };
-const zh = { sub: "其他电脑通过 https:// 访问 magpie；本机仍可用 http://", ca: "magpie 的 CA" };
+const zh = { sub: "magpie 也可通过 https:// 访问；本机仍可用 http://", ca: "magpie 的 CA", here: "本机", trust: "在本机信任" };
 const others = [
   "Already served over https:// by Require a client certificate or --tls-cert",
   "Trust it once on each computer that calls magpie · SHA-256 {fp}",
@@ -92,6 +107,10 @@ const others = [
   "The private key belongs to none of the certificates",
   "The private key has a passphrase: choose one without",
   "No PEM certificate or key in the files chosen",
+  "This page is open from another computer: trust magpie from the computer it runs on",
+  "macOS can’t ask for your password here: run this in Terminal on the Mac: {command}",
+  "Run this in a terminal, then try again: {command}",
+  "magpie doesn’t know where this system keeps its trusted certificates",
 ];
 
 async function open(browser, lang, posts, over) {
@@ -138,11 +157,108 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.context().close();
     });
 
-    await t.test("hidden while magpie answers only this computer", async () => {
-      const { page, errors } = await open(browser, "en", [], { settings: { lan: false, lanURLs: [] } });
-      await page.locator("#lanList .row").first().waitFor();
-      await page.waitForTimeout(200);
-      assert.equal(await page.locator("#httpsList .row").count(), 0);
+    for (const lang of ["en", "zh"]) {
+      await t.test(lang + ": this computer alone: its https address and Trust on this computer", async () => {
+        const posts = [];
+        const { page, errors } = await open(browser, lang, posts, { settings: { lan: false, lanURLs: [] } });
+        const w = {};
+        for (const [k, s] of Object.entries(en)) w[k] = await page.evaluate((s) => t(s), s);
+        const box = page.locator("#httpsList");
+        const toggle = box.locator(".https-row");
+        await toggle.waitFor();
+        assert.equal(await box.locator(".https-local").count(), 0, "no address while off");
+        const on = toggle.locator("button.opt").last();
+        await reach(page, on);
+        await on.click();
+        await box.locator(".https-local").waitFor();
+        assert.equal((await box.locator(".https-local .name").textContent()).trim(), w.here);
+        assert.equal((await box.locator(".https-local code").textContent()).trim(), "https://localhost:3425");
+        for (const far of [".https-cert", ".https-ca", ".https-step"]) assert.equal(await box.locator(far).count(), 0, far + " shows without other computers");
+        const trustRow = box.locator(".https-trust");
+        assert.equal((await trustRow.locator(".name").textContent()).trim(), w.trust);
+        assert.equal(await trustRow.locator(".opt.on").getAttribute("data-seg"), "off");
+        assert.equal(await box.locator(".https-node").count(), 0);
+        await fits(box);
+
+        const copy = box.locator(".https-local button.copy");
+        await reach(page, copy);
+        await copy.click();
+        await page.waitForFunction(() => document.querySelector("#status")?.textContent);
+        assert.deepEqual(posts.at(-1), { path: "/api/copy", body: { text: "https://localhost:3425" } });
+
+        const trustOn = trustRow.locator("button.opt").last();
+        await reach(page, trustOn);
+        await trustOn.click();
+        await box.locator(".https-node").waitFor();
+        assert.deepEqual(posts.at(-1), { path: "/api/settings/https/trust", body: { on: true } });
+        assert.equal(await box.locator(".https-trust .opt.on").getAttribute("data-seg"), "on");
+        assert.match((await box.locator(".https-trust .sub").textContent()).trim(), /^SHA-256 [0-9A-F:]{95}$/);
+        assert.equal((await box.locator(".https-node code").textContent()).trim(), "NODE_EXTRA_CA_CERTS=/config/magpie/mtls/local-ca.pem");
+        await fits(box);
+
+        const trustOff = box.locator(".https-trust button.opt").first();
+        await reach(page, trustOff);
+        await trustOff.click();
+        await page.waitForFunction(() => !document.querySelector("#httpsList .https-node"));
+        assert.deepEqual(posts.at(-1), { path: "/api/settings/https/trust", body: { on: false } });
+        assert.equal(await box.locator(".https-trust .sub").count(), 0);
+        const border = await box.locator(".row").first().evaluate((r) => getComputedStyle(r).borderLeftWidth);
+        assert(border === "0px" || border === "", "no left border accent: " + border);
+        assert.equal(await box.locator("select").count(), 0);
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      });
+    }
+
+    await t.test("the system's prompt dismissed leaves trust off", async () => {
+      const posts = [];
+      const { page, errors } = await open(browser, "en", posts, { settings: { lan: false, lanURLs: [] }, cancel: true });
+      const box = page.locator("#httpsList");
+      await box.locator(".https-row").waitFor();
+      await box.locator(".https-row button.opt").last().click();
+      const trustOn = box.locator(".https-trust button.opt").last();
+      await trustOn.waitFor();
+      await reach(page, trustOn);
+      await trustOn.click();
+      await page.waitForFunction(() => document.querySelector("#httpsList .https-trust .opt.on")?.dataset.seg === "off");
+      assert.deepEqual(posts.at(-1), { path: "/api/settings/https/trust", body: { on: true } });
+      assert.equal(await box.locator(".https-node").count(), 0);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
+    await t.test("where magpie can't ask, the command to run", async () => {
+      const cmd = "sudo sh -c 'install -m 0644 /config/magpie/mtls/local-ca.pem /usr/local/share/ca-certificates/magpie-local-ca.crt && update-ca-certificates'";
+      const posts = [];
+      const { page, errors } = await open(browser, "zh", posts, { settings: { lan: false, lanURLs: [] }, noPrompt: cmd });
+      const box = page.locator("#httpsList");
+      await box.locator(".https-row").waitFor();
+      await box.locator(".https-row button.opt").last().click();
+      const trustOn = box.locator(".https-trust button.opt").last();
+      await trustOn.waitFor();
+      await reach(page, trustOn);
+      await trustOn.click();
+      await box.locator(".https-trust-cmd").waitFor();
+      assert.equal((await box.locator(".https-trust-cmd code").textContent()).trim(), cmd);
+      assert.equal((await box.locator(".https-trust-cmd .name").textContent()).trim(), await page.evaluate((s) => t(s), en.term));
+      await fits(box);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
+    await t.test("a refusal to trust is told in the page's language", async () => {
+      const posts = [];
+      const { page, errors } = await open(browser, "ja", posts, { settings: { lan: false, lanURLs: [] }, trustFails: "macOS can't ask for your password in this session: run this in Terminal on the Mac itself: security add-trusted-cert x" });
+      const box = page.locator("#httpsList");
+      await box.locator(".https-row").waitFor();
+      await box.locator(".https-row button.opt").last().click();
+      const trustOn = box.locator(".https-trust button.opt").last();
+      await trustOn.waitFor();
+      await reach(page, trustOn);
+      await trustOn.click();
+      const says = await page.evaluate(() => t("macOS can’t ask for your password here: run this in Terminal on the Mac: {command}", { command: "security add-trusted-cert x" }));
+      assert.ok(says.endsWith("security add-trusted-cert x") && !says.startsWith("macOS can’t"), says);
+      await page.waitForFunction((s) => document.querySelector("#status")?.textContent.includes(s), says);
       assert.deepEqual(errors, []);
       await page.context().close();
     });

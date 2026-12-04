@@ -413,16 +413,31 @@ function renderMTLS(s) {
   }
 }
 
-// renderHTTPS: HTTPS for other computers (zhangly1 on X: Claude on another
-// computer on the LAN needed magpie at https://), under Share on local
-// network. On, other computers get the certificate imported here, or one
-// magpie's own CA signs; then the CA's row saves it to Downloads, and the
-// rows under it say how another computer fetches and trusts it. Asked of
-// its own route (https.go), as Browser access is; drawn while magpie
-// answers other computers or the switch is on.
-let httpsState = null;
+// renderHTTPS: HTTPS (zhangly1 on X: Claude on another computer on the
+// LAN needed magpie at https://; eachg0: apps on this computer that take
+// only an https:// base URL), under Local network. On, this computer
+// calls magpie at the https://localhost address shown, which Trust on
+// this computer has the system trust (magpie's local CA, behind the
+// system's own prompt); other computers get the certificate imported
+// here, or one magpie's own CA signs, and while magpie answers them the
+// CA's row saves it to Downloads, and the rows under it say how another
+// computer fetches and trusts it. Asked of its own route (https.go), as
+// Browser access is.
+let httpsState = null, httpsAsking = false;
+// the Network part shown, however it came to show (a tab, a key, a link
+// to one of its rows), asks for the rows it holds
+{
+  const part = $("#setPage-network");
+  if (part) new MutationObserver(() => { if (!part.hidden && prefs) renderHTTPS(prefs); }).observe(part, { attributes: true, attributeFilter: ["hidden"] });
+}
 function httpsSays(m) {
+  if (/^this page is open from another computer: trust/.test(m)) return t("This page is open from another computer: trust magpie from the computer it runs on");
   if (/^this page is open from another computer/.test(m)) return t("This page is open from another computer: turn HTTPS on or off from the computer magpie runs on");
+  let k = /^macOS can't ask for your password in this session: run this in Terminal on the Mac itself: (.*)$/s.exec(m);
+  if (k) return t("macOS can’t ask for your password here: run this in Terminal on the Mac: {command}", { command: k[1] });
+  k = /^run this in a terminal, then try again: (.*)$/s.exec(m);
+  if (k) return t("Run this in a terminal, then try again: {command}", { command: k[1] });
+  if (/^magpie doesn't know where this system keeps/.test(m)) return t("magpie doesn’t know where this system keeps its trusted certificates");
   if (/^a certificate but no private key/.test(m)) return t("A certificate but no private key: choose the key’s file too");
   if (/^a private key but no certificate/.test(m)) return t("A private key but no certificate: choose the certificate’s file too");
   if (/^the private key belongs to none/.test(m)) return t("The private key belongs to none of the certificates");
@@ -433,12 +448,19 @@ function httpsSays(m) {
 function renderHTTPS(s, asked) {
   const box = $("#httpsList");
   if (!box) return;
-  // asked while the rows can show, and again once the saved switch moves
-  // from what it said: every Settings draw asking cost a request a draw,
-  // and a page's write counts read it as a write (#6709)
-  if (!asked && s && (s.lan || s.onNetwork || s.https) && (!httpsState || !httpsState.on !== !s.https)) api("settings/https").then((h) => { httpsState = h; renderHTTPS(prefs, true); }).catch(() => {});
+  // asked while sharing or HTTPS is on (Settings' search finds the rows
+  // from any part), or once Settings shows Network and sharing (by its tab
+  // or a search, above), and again once the saved switch moves from what
+  // it said: asked on every draw, it was a request at every start, and a
+  // page's write counts read it as a write (#6709)
+  const wanted = s && (s.lan || s.onNetwork || s.https || (view === "settings" && !$("#setPage-network")?.hidden));
+  if (!asked && wanted && !httpsAsking && (!httpsState || !httpsState.on !== !s.https)) {
+    httpsAsking = true;
+    api("settings/https").then((h) => { httpsState = h; }, () => {}).finally(() => { httpsAsking = false; renderHTTPS(prefs, true); });
+  }
   const h = httpsState;
-  if (!s || !h || (!s.lan && !s.onNetwork && !h.on)) return void box.replaceChildren();
+  if (!s || !h) return void box.replaceChildren();
+  const far = s.lan || s.onNetwork;
   const post = (what, body) => writingPrefs(api("settings/https" + what, body))
     .then((nh) => {
       httpsState = nh; renderHTTPS(prefs, true);
@@ -458,9 +480,22 @@ function renderHTTPS(s, asked) {
     return r;
   };
   row("https-row", "HTTPS",
-    h.served && !h.on ? t("Already served over https:// by Require a client certificate or --tls-cert") : t("Other computers call magpie at https://; this computer can still use http://"),
+    h.served && !h.on ? t("Already served over https:// by Require a client certificate or --tls-cert") : t("magpie answers at https:// too; http:// still works on this computer"),
     segs([["off", t("Off")], ["on", t("On")]], h.on ? "on" : "off", (v) => post("", { on: v === "on" })));
-  if (h.served) {
+  const code = (cls, name, text) => {
+    const c = el("code", "sub https-cmd", text);
+    c.title = text;
+    return row(cls, name, c, copyBtn(text, name, t("Copied")));
+  };
+  if (h.local) {
+    code("https-local", t("This computer"), h.local);
+    const tr = h.trust || {};
+    row("https-trust", t("Trust on this computer"), tr.fingerprint ? el("div", "sub wraps", "SHA-256 " + tr.fingerprint) : "",
+      segs([["off", t("Off")], ["on", t("On")]], tr.trusted ? "on" : "off", (v) => post("/trust", { on: v === "on" })));
+    if (tr.command) code("https-trust-cmd", t("Run in a terminal"), tr.command);
+    if (tr.trusted && tr.file) code("https-node", t("Claude Code and other Node apps"), "NODE_EXTRA_CA_CERTS=" + tr.file);
+  }
+  if (h.served && far) {
     const c = h.cert;
     const until = c && new Date(c.until).toLocaleDateString(intlLang(), { year: "numeric", month: "short", day: "numeric" });
     const from = !c ? "" : c.from === "files" ? "--tls-cert " + c.file : c.from === "imported" ? t("Your certificate") : t("Signed by magpie’s CA");
@@ -492,7 +527,7 @@ function renderHTTPS(s, asked) {
     }
     row("https-cert", t("Certificate"), sub, ...tools);
   }
-  if (h.ca) {
+  if (h.ca && far) {
     const save = el("button", "text", t("Save"));
     save.type = "button";
     save.onclick = () => post("/ca", {});
@@ -507,11 +542,7 @@ function renderHTTPS(s, asked) {
       ["Linux", "sudo cp magpie-ca.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates"],
       [t("Claude Code and other Node apps"), "NODE_EXTRA_CA_CERTS=/path/to/magpie-ca.crt"],
     ];
-    for (const [name, cmd] of steps.filter(Boolean)) {
-      const code = el("code", "sub https-cmd", cmd);
-      code.title = cmd;
-      row("https-step", name, code, copyBtn(cmd, name, t("Copied")));
-    }
+    for (const [name, cmd] of steps.filter(Boolean)) code("https-step", name, cmd);
   }
   box.replaceChildren(...rows);
 }
