@@ -32,6 +32,19 @@ func giveRSS(t *testing.T, over bool, share int64) {
 	})
 }
 
+// runLog takes the log for a test that drives Claude Code runs
+// (catchLog), and has the test's sizeUp readings end with it. A reading
+// logs what its run holds on a goroutine of its own, after the turn's
+// reply: read from a plain bytes.Buffer, the test's log raced with it
+// under -race (TestContextNudgedConversationGoesOnInItsRun on ubuntu CI
+// at b1b5322494, since 7a7a01a0c4 took the reading off the request).
+func runLog(t *testing.T) *lockedLog {
+	t.Helper()
+	l := catchLog(t)
+	t.Cleanup(readingsOwned(t))
+	return l
+}
+
 // readingsOwned has the test's sizeUp readings counted, and gives what
 // waits for them to end, a run each let go included: one letting go as
 // the test ended raced with its cleanup (claudeRoom put back).
