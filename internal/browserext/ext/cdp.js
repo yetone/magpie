@@ -466,3 +466,52 @@ export async function capture(t, params, ms = 20000) {
     chrome.debugger.onEvent.removeListener(ack);
   }
 }
+
+// the largest viewport a picture is laid out at (an 8K screen) and the
+// largest device scale
+export const VIEW_MAX = 7680, SCALE_MAX = 4;
+
+// viewport is the metrics a screenshot's width, height, scale and mobile
+// ask for, for Emulation.setDeviceMetricsOverride (0 keeps the window's
+// own), or null when none is given (#9024). A value out of range is
+// refused, never put in range.
+export function viewport(args) {
+  const has = (k) => args[k] !== undefined && args[k] !== null;
+  if (!["width", "height", "scale", "mobile"].some(has)) return null;
+  for (const k of ["width", "height"]) {
+    if (has(k) && !(Number.isInteger(args[k]) && args[k] >= 1 && args[k] <= VIEW_MAX)) {
+      throw fault("BAD_ARGS", `${k} is a whole number of CSS pixels from 1 to ${VIEW_MAX}, not ${JSON.stringify(args[k])}`);
+    }
+  }
+  if (has("scale") && !(typeof args.scale === "number" && args.scale > 0 && args.scale <= SCALE_MAX)) {
+    throw fault("BAD_ARGS", `scale is device pixels per CSS pixel, above 0 and at most ${SCALE_MAX} (1.5 for a screen at 150%), not ${JSON.stringify(args.scale)}`);
+  }
+  if (has("mobile") && typeof args.mobile !== "boolean") throw fault("BAD_ARGS", `mobile is true or false, not ${JSON.stringify(args.mobile)}`);
+  return { width: args.width || 0, height: args.height || 0, deviceScaleFactor: args.scale || 0, mobile: !!args.mobile };
+}
+
+// sized runs fn, a picture, with the tab laid out at metrics (from
+// viewport; null for the window's size), and gives the tab its window's
+// size back after, whether fn answered, threw or ran out its bound. The
+// override is the tab's alone: the user's tabs and window never change.
+// Pictures in a tab take turns, so none is taken at another's size or
+// has its size taken away under it.
+export async function sized(t, metrics, fn) {
+  const before = t.sizing;
+  let free;
+  const mine = new Promise((r) => { free = r; });
+  t.sizing = mine;
+  try {
+    await before;
+    if (!metrics) return await fn();
+    try {
+      await send(t.tabId, "Emulation.setDeviceMetricsOverride", metrics);
+      return await fn();
+    } finally {
+      await send(t.tabId, "Emulation.clearDeviceMetricsOverride").catch(() => {});
+    }
+  } finally {
+    free();
+    if (t.sizing === mine) t.sizing = null;
+  }
+}

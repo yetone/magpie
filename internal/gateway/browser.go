@@ -568,9 +568,10 @@ func (s *Server) browserMCPCall(r *http.Request, m mcpMessage) (any, map[string]
 			return nil, map[string]any{"code": -32602, "message": "invalid params: " + err.Error()}
 		}
 		one, shot := p.Name == "browser", false
+		var size json.RawMessage  // an action's picture's size
 		acted := map[string]any{} // the arguments, for a recording's frame
 		if one {
-			tool, args, wants, err := browserUnfold(p.Arguments)
+			tool, args, wants, sz, err := browserUnfold(p.Arguments)
 			if err != nil {
 				return toolResult(err.Error(), true), nil
 			}
@@ -579,7 +580,7 @@ func (s *Server) browserMCPCall(r *http.Request, m mcpMessage) (any, map[string]
 				format, _ := acted["format"].(string)
 				return s.browserRecord(r, browserSession(r), acted["action"] == "record_stop", format), nil
 			}
-			p.Name, p.Arguments, shot = tool, args, wants
+			p.Name, p.Arguments, shot, size = tool, args, wants, sz
 		} else if !browserToolNamed(p.Name) {
 			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name}
 		}
@@ -590,6 +591,11 @@ func (s *Server) browserMCPCall(r *http.Request, m mcpMessage) (any, map[string]
 			return r
 		}
 		session := browserSession(r)
+		if size != nil || p.Name == "browser_screenshot" {
+			if err := s.browserSizes(session, p.Arguments, size); err != nil {
+				return said(toolResult(err.Error(), true)), nil
+			}
+		}
 		var tabs struct{ Action, Browser string }
 		if p.Name == "browser_tabs" {
 			json.Unmarshal(p.Arguments, &tabs)
@@ -624,9 +630,13 @@ func (s *Server) browserMCPCall(r *http.Request, m mcpMessage) (any, map[string]
 		}
 		rec := s.browser.recs.on(session) && result["isError"] != true && browserRecWorth(p.Name, tabs.Action)
 		if (shot || rec) && result["isError"] != true {
-			data, why := s.browserPicture(r, session)
+			data, why := s.browserPicture(r, session, size)
 			if shot {
 				s.browserShot(result, data, why)
+			}
+			if rec && size != nil {
+				// the recording's frames are all of the window
+				data, _ = s.browserPicture(r, session, nil)
 			}
 			if rec && data != "" {
 				name := strings.TrimPrefix(p.Name, "browser_")
@@ -652,20 +662,44 @@ func (s *Server) browserOlder(session string, result map[string]any) map[string]
 	if c == nil || !browserext.Older(c.version, browserext.Version()) || !c.told.CompareAndSwap(false, true) {
 		return result
 	}
-	how := "it is reloaded on chrome://extensions (edge://extensions in Edge): magpie has put the new one in its folder already"
-	if c.key != "" {
-		how = "it is downloaded again from magpie's Library → Magpie Browser, unzipped over the old folder and reloaded on chrome://extensions (edge://extensions in Edge)"
-	}
-	note := fmt.Sprintf("Tell the user: Magpie Browser in their browser is %s and magpie has %s, which the browser doesn't run until %s.", c.version, browserext.Version(), how)
+	note := fmt.Sprintf("Tell the user: Magpie Browser in their browser is %s and magpie has %s, which the browser doesn't run until %s.", c.version, browserext.Version(), browserReloadHow(c))
 	content, _ := result["content"].([]any)
 	result["content"] = append([]any{map[string]any{"type": "text", "text": note}}, content...)
 	return result
 }
 
-// browserPicture is a picture of session's window (base64), or why there
-// is none.
-func (s *Server) browserPicture(r *http.Request, session string) (data, why string) {
-	out, err := s.browser.call(r.Context(), session, "browser_screenshot", nil)
+// browserSizes refuses a picture at a size of its own (#9024) from an
+// extension older than browserSizedSince, which would take it at the
+// window's size and say nothing. size is an action's picture's; with
+// none, args are a screenshot's own, checked as the extension would.
+func (s *Server) browserSizes(session string, args, size json.RawMessage) error {
+	if size == nil {
+		m := map[string]any{}
+		json.Unmarshal(args, &m)
+		if sized, err := browserSizeCheck(m); err != nil || !sized {
+			return err
+		}
+	}
+	c := s.browser.forSession(session)
+	if c == nil || !browserext.Older(c.version, browserSizedSince) {
+		return nil
+	}
+	return fmt.Errorf("OLD_EXTENSION: Magpie Browser %s in the user's browser takes pictures at the window's size only, and %s and later take width, height, scale and mobile. Tell the user: magpie has %s, which the browser doesn't run until %s. Call again after.", c.version, browserSizedSince, browserext.Version(), browserReloadHow(c))
+}
+
+// browserReloadHow is how the user gets their browser to run the
+// extension magpie has.
+func browserReloadHow(c *browserConn) string {
+	if c.key != "" {
+		return "it is downloaded again from magpie's Library → Magpie Browser, unzipped over the old folder and reloaded on chrome://extensions (edge://extensions in Edge)"
+	}
+	return "it is reloaded on chrome://extensions (edge://extensions in Edge): magpie has put the new one in its folder already"
+}
+
+// browserPicture is a picture of session's window (base64), at size (nil
+// for the window's), or why there is none.
+func (s *Server) browserPicture(r *http.Request, session string, size json.RawMessage) (data, why string) {
+	out, err := s.browser.call(r.Context(), session, "browser_screenshot", size)
 	if err != nil {
 		return "", err.Error()
 	}

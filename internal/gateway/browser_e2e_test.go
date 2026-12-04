@@ -5,8 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"html"
+	"image"
 	"image/jpeg"
+	_ "image/png"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -251,6 +254,83 @@ func TestBrowserToolsInARealBrowser(t *testing.T) {
 	ok("browser_tabs", map[string]any{"action": "close", "tab": id}, "Closed "+id)
 	if m := call("browser_snapshot", map[string]any{"tab": id}); !m.Result.IsError {
 		t.Fatalf("a closed tab still answers: %+v", m.Result)
+	}
+}
+
+// A screenshot at a size of the agent's own in a real Chromium (#9024):
+// the picture is that size times its scale, the page saw that size while
+// it was taken, and the tab has its window's size back after. An
+// action's picture at a size comes no wider than browserShotWidth.
+func TestBrowserScreenshotAtASizeInARealBrowser(t *testing.T) {
+	srv, site := realBrowser(t)
+	call, ok := browserCaller(t, srv, "e2e-sized")
+	ok("browser", map[string]any{"action": "tab_new", "url": site.URL}, "Opened t", "Magpie fixture")
+	at := func() string {
+		t.Helper()
+		out := ok("browser", map[string]any{"action": "evaluate", "script": "() => innerWidth + 'x' + innerHeight + '@' + devicePixelRatio"})
+		m := regexp.MustCompile(`"(\d+x\d+@[\d.]+)"`).FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("no size in %q", out)
+		}
+		return m[1]
+	}
+	window := at()
+	// what the page sees while the picture is taken
+	ok("browser", map[string]any{"action": "evaluate", "script": "() => { window.seen = []; addEventListener('resize', () => seen.push(innerWidth + 'x' + innerHeight + '@' + devicePixelRatio)); return 'watching'; }"}, "watching")
+	dims := func(m imageReply) (int, int) {
+		t.Helper()
+		if m.Result.IsError || m.Result.Content[0].Type != "image" {
+			t.Fatalf("no picture: %+v", m.Result.Content)
+		}
+		b, _ := base64.StdEncoding.DecodeString(m.Result.Content[0].Data)
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+		if err != nil {
+			t.Fatalf("not a picture: %v", err)
+		}
+		return cfg.Width, cfg.Height
+	}
+	for _, c := range []struct {
+		args map[string]any
+		w, h int
+		seen string
+	}{
+		// a phone lays a page with no meta viewport out wider than its
+		// screen, so only its scale is the page's to see
+		{map[string]any{"width": 390, "height": 844, "scale": 3, "mobile": true, "png": true}, 1170, 2532, "@3"},
+		{map[string]any{"width": 2560, "height": 1440, "scale": 1.5}, 3840, 2160, "2560x1440@1.5"},
+		{map[string]any{"width": 1920, "height": 1080, "scale": 2}, 3840, 2160, "1920x1080@2"},
+	} {
+		args := map[string]any{"action": "screenshot"}
+		maps.Copy(args, c.args)
+		w, h := dims(call("browser", args))
+		if w != c.w || h != c.h {
+			t.Fatalf("%v: a %dx%d picture, want %dx%d", c.args, w, h, c.w, c.h)
+		}
+		if got := ok("browser", map[string]any{"action": "evaluate", "script": "() => seen.join(' ')"}); !strings.Contains(got, c.seen) {
+			t.Fatalf("%v: the page saw %s, not %s", c.args, got, c.seen)
+		}
+		if now := at(); now != window {
+			t.Fatalf("%v: the tab is %s after, its window %s", c.args, now, window)
+		}
+	}
+	// the whole page at a phone's width: as wide as the phone, times 3
+	if w, h := dims(call("browser", map[string]any{"action": "screenshot", "fullPage": true, "width": 390, "height": 844, "scale": 3})); w != 1170 || h <= 2532 {
+		t.Fatalf("the whole page at 390 @3 is %dx%d", w, h)
+	}
+	if now := at(); now != window {
+		t.Fatalf("after the whole page, the tab is %s, its window %s", now, window)
+	}
+	// an action's picture at a size, made small as every action's is
+	m := call("browser", map[string]any{"action": "snapshot", "interactive": true, "screenshot": true, "width": 2560, "height": 1440})
+	if m.Result.IsError || len(m.Result.Content) != 2 || m.Result.Content[1].Type != "image" {
+		t.Fatalf("snapshot with a picture at 2560×1440: %+v", m.Result.Content)
+	}
+	b, _ := base64.StdEncoding.DecodeString(m.Result.Content[1].Data)
+	if cfg, err := jpeg.DecodeConfig(bytes.NewReader(b)); err != nil || cfg.Width != browserShotWidth || cfg.Height != browserShotWidth*1440/2560 {
+		t.Fatalf("the action's picture at 2560×1440: %+v %v", cfg, err)
+	}
+	if now := at(); now != window {
+		t.Fatalf("after the action's picture, the tab is %s, its window %s", now, window)
 	}
 }
 

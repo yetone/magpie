@@ -3,7 +3,7 @@
 // out in this browser's own tabs, signed in to whatever the user is.
 
 import { GATEWAY, KEY } from "./config.js";
-import { attach, capture, fault, forget, hold, read, release, releaseAll, send, settle, sleep, state, waitLoad, watch, watchConsole } from "./cdp.js";
+import { attach, capture, fault, forget, hold, read, release, releaseAll, send, settle, sized, sleep, state, viewport, waitLoad, watch, watchConsole } from "./cdp.js";
 import { find, take } from "./snapshot.js";
 import { press as keyPress } from "./keys.js";
 import * as human from "./human.js";
@@ -561,6 +561,33 @@ async function call(t, el, fn, args = []) {
   return r.result.value;
 }
 
+// shoot is a picture of the tab's window, its whole page or one element,
+// or null when none came in 20s
+async function shoot(t, args) {
+  const params = { format: args.png ? "png" : "jpeg", ...(args.png ? {} : { quality: 80 }) };
+  if (args.ref) {
+    const el = await find(t, args.ref);
+    if (el.sid) await reveal(t, el.sid);
+    await send(t.tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: el.backend }, el.sid).catch(() => {});
+    const off = await offset(t, el.sid);
+    const { model } = await send(t.tabId, "DOM.getBoxModel", { backendNodeId: el.backend }, el.sid);
+    const b = model.border;
+    const xs = [b[0], b[2], b[4], b[6]].map((v) => v + off.x), ys = [b[1], b[3], b[5], b[7]].map((v) => v + off.y);
+    const lm = await send(t.tabId, "Page.getLayoutMetrics");
+    const vv = lm.cssVisualViewport;
+    params.clip = { x: Math.min(...xs) + vv.pageX, y: Math.min(...ys) + vv.pageY, width: Math.max(1, Math.max(...xs) - Math.min(...xs)), height: Math.max(1, Math.max(...ys) - Math.min(...ys)), scale: 1 };
+    params.captureBeyondViewport = true;
+  } else if (args.fullPage) {
+    const lm = await send(t.tabId, "Page.getLayoutMetrics");
+    const c = lm.cssContentSize || lm.contentSize;
+    params.clip = { x: 0, y: 0, width: c.width, height: Math.min(c.height, 12000), scale: 1 };
+    params.captureBeyondViewport = true;
+  }
+  // the tab is never brought forward for it, which took the user's tab
+  // from under them for a moment each time
+  return capture(t, params, 20000);
+}
+
 function need(args, ...names) {
   for (const n of names) {
     if (args[n] === undefined || args[n] === null || args[n] === "") throw fault("BAD_ARGS", `${n} is needed`);
@@ -880,30 +907,16 @@ const TOOLS = {
   },
 
   async browser_screenshot(session, args) {
+    const metrics = viewport(args);
     const t = await ready(session, args);
     if (t.dialog) return dialogOpen(t);
-    const params = { format: args.png ? "png" : "jpeg", ...(args.png ? {} : { quality: 80 }) };
-    if (args.ref) {
-      const el = await find(t, args.ref);
-      if (el.sid) await reveal(t, el.sid);
-      await send(t.tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: el.backend }, el.sid).catch(() => {});
-      const off = await offset(t, el.sid);
-      const { model } = await send(t.tabId, "DOM.getBoxModel", { backendNodeId: el.backend }, el.sid);
-      const b = model.border;
-      const xs = [b[0], b[2], b[4], b[6]].map((v) => v + off.x), ys = [b[1], b[3], b[5], b[7]].map((v) => v + off.y);
-      const lm = await send(t.tabId, "Page.getLayoutMetrics");
-      const vv = lm.cssVisualViewport;
-      params.clip = { x: Math.min(...xs) + vv.pageX, y: Math.min(...ys) + vv.pageY, width: Math.max(1, Math.max(...xs) - Math.min(...xs)), height: Math.max(1, Math.max(...ys) - Math.min(...ys)), scale: 1 };
-      params.captureBeyondViewport = true;
-    } else if (args.fullPage) {
-      const lm = await send(t.tabId, "Page.getLayoutMetrics");
-      const c = lm.cssContentSize || lm.contentSize;
-      params.clip = { x: 0, y: 0, width: c.width, height: Math.min(c.height, 12000), scale: 1 };
-      params.captureBeyondViewport = true;
-    }
-    // the tab is never brought forward for it, which took the user's tab
-    // from under them for a moment each time
-    const r = await capture(t, params, 20000);
+    // at a size of the agent's own (#9024), the page is laid out at it
+    // for this picture only; it settles first, for a page that lays
+    // itself out again from script or loads images for the new size
+    const r = await sized(t, metrics, async () => {
+      if (metrics) await settle(t);
+      return shoot(t, args);
+    });
     if (!r) throw fault("SCREENSHOT_FAILED", "the tab, behind the one the user is looking at, wasn't drawn in 20s; it is left behind rather than brought in front of the user");
     return { content: [{ type: "image", data: r.data, mimeType: args.png ? "image/png" : "image/jpeg" }, text(await head(t))] };
   },

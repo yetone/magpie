@@ -106,10 +106,14 @@ func browserTools() []any {
 			"seconds":  num("Just wait this long (at most 60)."),
 			"timeout":  num("Give up after this many seconds (default 10, at most 60)."),
 		}),
-		browserTool("browser_screenshot", "Screenshot", "Take a screenshot of the window, the whole page or one element.", true, map[string]any{
+		browserTool("browser_screenshot", "Screenshot", "Take a screenshot of the window, the whole page or one element. width, height, scale and mobile lay the page out at another screen's size for this picture only; the user's window doesn't change.", true, map[string]any{
 			"ref":      browserRefArg("Only this element"),
 			"fullPage": boolean("The whole page, not only what the window shows."),
 			"png":      boolean("PNG instead of JPEG."),
+			"width":    browserSizeArg("The page's width in CSS pixels (390 for a phone, 2560), at most 7680; default the window's."),
+			"height":   browserSizeArg("The page's height in CSS pixels, at most 7680; default the window's."),
+			"scale":    num("Device pixels per CSS pixel (1.5 for a screen at 150%), at most 4; the picture is this many times larger."),
+			"mobile":   boolean("Lay the page out as a phone does (its meta viewport, mobile scrollbars)."),
 		}),
 		browserTool("browser_evaluate", "Run script", "Run JavaScript in the page and return its JSON result. A function is called (with the element when ref is given); an expression is evaluated.", false, map[string]any{
 			"script": str("An expression, or a function like () => document.title or (el) => el.value."),

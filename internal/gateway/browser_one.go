@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	_ "image/png"
+	"math"
 	"strings"
 
 	"golang.org/x/image/draw"
@@ -80,9 +82,9 @@ func browserOneTool() map[string]any {
 			"navigate [url]. back. forward. reload.\n" +
 			"snapshot [interactive, ref, maxChars]: the page as an accessibility tree, a ref on each element you can act on.\n" +
 			"click [ref, double, button, modifiers]. type [ref, text, clear, submit, slowly]. press [key, ref]. hover [ref]. select [ref, values]. scroll [direction, amount, ref]. drag [from, to]. upload [ref, paths].\n" +
-			"wait [text, textGone, url, seconds, timeout]. screenshot [ref, fullPage, png]. evaluate [script, ref]. text [maxChars]: the visible text. console [level, limit]. dialog [accept, promptText].\n" +
+			"wait [text, textGone, url, seconds, timeout]. screenshot [ref, fullPage, png, width, height, scale, mobile]: width, height, scale and mobile lay the page out at another screen's size for that picture only. evaluate [script, ref]. text [maxChars]: the visible text. console [level, limit]. dialog [accept, promptText].\n" +
 			"record_start: keep a picture of the window after each action that changes the page. record_stop [format]: those pictures as a video, at a link to download, for the user to see what was done.\n" +
-			"Every action takes tab, and screenshot: true to add a small picture of the window to its answer.",
+			"Every action takes tab, and screenshot: true to add a small picture of the window to its answer (sized by width, height, scale and mobile too).",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -113,6 +115,10 @@ func browserOneTool() map[string]any {
 				"timeout":     num("wait: give up after (default 10, at most 60)."),
 				"fullPage":    boolean("screenshot: the whole page."),
 				"png":         boolean("screenshot: PNG, not JPEG."),
+				"width":       browserSizeArg("screenshot: the page's width in CSS pixels (390 for a phone), at most 7680."),
+				"height":      browserSizeArg("screenshot: the page's height in CSS pixels, at most 7680."),
+				"scale":       num("screenshot: device pixels per CSS pixel (1.5 for 150%), at most 4."),
+				"mobile":      boolean("screenshot: laid out as a phone."),
 				"script":      str("evaluate: an expression, or a function (called with the ref's element)."),
 				"level":       map[string]any{"type": "string", "enum": []string{"all", "errors", "network"}},
 				"limit":       num("console: the most recent messages."),
@@ -128,27 +134,98 @@ func browserOneTool() map[string]any {
 }
 
 // browserUnfold turns a browser call into the extension's tool and its
-// arguments, and says whether a picture is wanted after it.
-func browserUnfold(raw json.RawMessage) (tool string, args json.RawMessage, shot bool, err error) {
+// arguments, and says whether a picture is wanted after it and the size
+// it is taken at (nil for the window's).
+func browserUnfold(raw json.RawMessage) (tool string, args json.RawMessage, shot bool, size json.RawMessage, err error) {
 	m := map[string]any{}
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &m); err != nil {
-			return "", nil, false, errors.New("BAD_ARGS: the arguments aren't a JSON object: " + err.Error())
+			return "", nil, false, nil, errors.New("BAD_ARGS: the arguments aren't a JSON object: " + err.Error())
 		}
 	}
 	name, _ := m["action"].(string)
 	a, ok := browserActions[name]
 	if !ok {
-		return "", nil, false, errors.New("BAD_ARGS: action is one of " + strings.Join(browserActionOrder, ", "))
+		return "", nil, false, nil, errors.New("BAD_ARGS: action is one of " + strings.Join(browserActionOrder, ", "))
 	}
 	shot, _ = m["screenshot"].(bool)
+	sized, err := browserSizeCheck(m)
+	if err != nil {
+		return "", nil, false, nil, err
+	}
 	delete(m, "action")
 	delete(m, "screenshot")
+	if sized && a.tool != "browser_screenshot" {
+		// another action's are its picture's, taken after it acts
+		if !shot {
+			return "", nil, false, nil, errors.New("BAD_ARGS: " + strings.Join(browserSizeKeys, ", ") + " size a picture: they go with the screenshot action, or with screenshot: true")
+		}
+		sm := map[string]any{}
+		for _, k := range browserSizeKeys {
+			if v, ok := m[k]; ok {
+				sm[k] = v
+				delete(m, k)
+			}
+		}
+		size, _ = json.Marshal(sm)
+	}
 	for k, v := range a.set {
 		m[k] = v
 	}
 	args, _ = json.Marshal(m)
-	return a.tool, args, shot, nil
+	return a.tool, args, shot, size, nil
+}
+
+// A picture's size (#9024): the extension lays the page out at it for
+// that picture only. cdp.js's viewport holds the same bounds; they are
+// checked here too so an action with screenshot: true is refused before
+// it acts, not after.
+const (
+	browserViewMax  = 7680
+	browserScaleMax = 4
+)
+
+// browserSizedSince is the first extension that takes a picture at a size
+// of its own; an older one takes it at the window's.
+const browserSizedSince = "0.1.11"
+
+var browserSizeKeys = []string{"width", "height", "scale", "mobile"}
+
+func browserSizeArg(desc string) map[string]any {
+	return map[string]any{"type": "integer", "minimum": 1, "maximum": browserViewMax, "description": desc}
+}
+
+// browserSizeCheck says whether m asks for a picture's size, and refuses
+// a value out of range rather than putting it in range.
+func browserSizeCheck(m map[string]any) (bool, error) {
+	sized := false
+	for _, k := range browserSizeKeys {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		sized = true
+		bad := ""
+		switch k {
+		case "width", "height":
+			if f, ok := v.(float64); !ok || f != math.Trunc(f) || f < 1 || f > browserViewMax {
+				bad = fmt.Sprintf("%s is a whole number of CSS pixels from 1 to %d", k, browserViewMax)
+			}
+		case "scale":
+			if f, ok := v.(float64); !ok || f <= 0 || f > browserScaleMax {
+				bad = fmt.Sprintf("scale is device pixels per CSS pixel, above 0 and at most %d (1.5 for a screen at 150%%)", browserScaleMax)
+			}
+		case "mobile":
+			if _, ok := v.(bool); !ok {
+				bad = "mobile is true or false"
+			}
+		}
+		if bad != "" {
+			got, _ := json.Marshal(v)
+			return false, errors.New("BAD_ARGS: " + bad + ", not " + string(got))
+		}
+	}
+	return sized, nil
 }
 
 // the extension's answers name its own tools; through browser they are
