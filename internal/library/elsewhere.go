@@ -239,7 +239,33 @@ func (l *Library) elsewhereViews(listed []AgentView) []AgentView {
 		}
 		out = append(out, av)
 	}
+	awayTwins(out)
 	return out
+}
+
+// awayTwins fills SameSkills and SameMCP among the other computers'
+// agents, as sameWith does for this computer's: two there that read one
+// skills folder or MCP file (Antigravity's app and agy, ggbr on
+// Discord) are one chip here too, given and taken together. The shared
+// ~/.agents/skills is no twin's folder, as it isn't here.
+func awayTwins(vs []AgentView) {
+	shared := func(p string) bool {
+		return strings.HasSuffix(filepath.ToSlash(p), "/.agents/skills")
+	}
+	for i := range vs {
+		for j := range vs {
+			a, b := &vs[i], vs[j]
+			if i == j || a.ID == b.ID || !slices.Equal(a.Elsewhere, b.Elsewhere) {
+				continue
+			}
+			if a.Skills != "" && a.Skills == b.Skills && !shared(a.Skills) {
+				a.SameSkills = append(a.SameSkills, b.ID)
+			}
+			if a.MCP != "" && a.MCP == b.MCP {
+				a.SameMCP = append(a.SameMCP, b.ID)
+			}
+		}
+	}
 }
 
 // elsewhereInstructions are the other computers' agents as the

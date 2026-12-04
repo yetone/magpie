@@ -668,6 +668,11 @@ type AgentInstructions struct {
 	// Elsewhere are the other computers it is on, not being on this one
 	// (elsewhere.go): its row is what they told of it
 	Elsewhere []string `json:"elsewhere,omitempty"`
+	// Same are the other agents reading this very file (oneRowAFile):
+	// Antigravity's app and agy, Claude Code and cc-haha. The row is
+	// theirs too, named for all of them; Agent is the one whose part the
+	// file holds (instrOwner), else the first.
+	Same []string `json:"same,omitempty"`
 }
 
 // InstructionsView is the Instructions page.
@@ -708,10 +713,12 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 	for _, s := range l.sets() {
 		v.Sets = append(v.Sets, SetView{ID: s.ID, Name: s.Name, Text: setText(l.textPath(s.ID)), On: s.On, Agents: slices.Clone(s.Agents), Picked: s.Picked, File: s.File})
 	}
+	var keys []string
 	for _, t := range targets {
 		if t.Instructions == "" {
 			continue
 		}
+		keys = append(keys, filepath.Clean(t.Instructions)+"\x00"+t.Field)
 		id := t.Agent.ID
 		ai := AgentInstructions{Agent: id, Name: t.Agent.Name, Icon: t.Agent.Icon, Path: t.Instructions,
 			On: slices.Contains(l.Instructions.Agents, id), Extra: readText(extraPath(id)), Profile: t.Profile}
@@ -732,11 +739,71 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 	for _, a := range asleep {
 		if ai, ok := l.asleepInstructions(a); ok {
 			v.Agents = append(v.Agents, ai)
+			keys = append(keys, "asleep\x00"+ai.Asleep+"\x00"+ai.Path)
 		}
 	}
 	// an agent on another computer syncing this library (elsewhere.go)
-	v.Agents = append(v.Agents, l.elsewhereInstructions(onHere(targets, asleep))...)
+	for _, ai := range l.elsewhereInstructions(onHere(targets, asleep)) {
+		v.Agents = append(v.Agents, ai)
+		keys = append(keys, "elsewhere\x00"+strings.Join(ai.Elsewhere, "\n")+"\x00"+ai.Path)
+	}
+	v.Agents = oneRowAFile(v.Agents, keys)
 	return v
+}
+
+// oneRowAFile folds the rows of agents that read one file, keyed alike in
+// keys, into one row named for all of them (ggbr on Discord: Antigravity
+// and Antigravity CLI were two rows of ~/.gemini/config/GEMINI.md). The
+// file holds one part, the first agent's switched on (instrOwner, whose
+// order rows have), so the row is that one's, with the others in Same;
+// none on, the first's. Switching the row off takes them all off, and on
+// switches its agent on, so the file is written once. A row whose file
+// magpie never saw (Unseen, no path) is its own.
+func oneRowAFile(rows []AgentInstructions, keys []string) []AgentInstructions {
+	type folded struct {
+		row     AgentInstructions
+		members []AgentInstructions
+	}
+	var out []*folded
+	at := map[string]*folded{}
+	for i, r := range rows {
+		k := keys[i]
+		f := at[k]
+		if f == nil || r.Path == "" {
+			f = &folded{row: r, members: []AgentInstructions{r}}
+			out = append(out, f)
+			if r.Path != "" {
+				at[k] = f
+			}
+			continue
+		}
+		f.members = append(f.members, r)
+		if r.On && !f.row.On {
+			f.row = r
+		}
+	}
+	res := make([]AgentInstructions, 0, len(out))
+	for _, f := range out {
+		r := f.row
+		if len(f.members) > 1 {
+			ms := slices.Clone(f.members)
+			// named shortest first, as the twins' chip is (Antigravity,
+			// then Antigravity CLI), and drawn with its icon
+			slices.SortStableFunc(ms, func(a, b AgentInstructions) int { return len(a.Name) - len(b.Name) })
+			names := make([]string, len(ms))
+			for i, m := range ms {
+				names[i] = m.Name
+			}
+			r.Name, r.Icon = strings.Join(names, " · "), ms[0].Icon
+			for _, m := range f.members {
+				if m.Agent != r.Agent {
+					r.Same = append(r.Same, m.Agent)
+				}
+			}
+		}
+		res = append(res, r)
+	}
+	return res
 }
 
 // InstructionsChange is what the page saves: the shared text, which agents
