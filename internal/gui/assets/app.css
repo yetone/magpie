@@ -4533,12 +4533,20 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .mnames > .mnone { padding: 4px 8px; }
 /* Model settings' own sheet over the editor (modelsheet.js; jwaitq on
    Discord): the window dimmed again, the list a card as tall as its rows,
-   its top held where it is so a row growing or a search narrowing it
-   never moves Done from under the pointer; the editor's Expand gone */
+   centred in what the veil covers (the window; on the Mac, below its bar),
+   as even above as below, clear of the drag strip; once the reader presses
+   or types in it, its top is held (.held, modelsheet.js) so a row growing
+   or a search narrowing it never moves Done from under the pointer; the
+   editor's Expand gone */
 .msheet {
-  position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-start; justify-content: center;
-  padding: max(48px, 8vh, var(--grip-h, 0px)) 24px 24px; background: rgba(0, 0, 0, .18); overflow: hidden; overscroll-behavior: contain;
+  --msheet-pad: max(24px, var(--grip-h, 0px));
+  position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+  padding: var(--msheet-pad) 24px; background: rgba(0, 0, 0, .18); overflow: hidden; overscroll-behavior: contain;
 }
+.msheet.held { align-items: flex-start; }
+/* the Mac's scrim, and so the sheet, begins under the bar; a browser has
+   no strip to drag */
+body:is(.mac, .web) .msheet { --msheet-pad: 24px; }
 .msheet > .mnames {
   width: min(640px, 100%); max-height: 100%; box-sizing: border-box; align-content: start; gap: 6px; padding: 0 14px 14px;
   border-radius: 14px; background: var(--card); outline: none; overscroll-behavior: contain;
@@ -4548,7 +4556,7 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .msheet .mnhead b { font-size: 13px; color: var(--fg); }
 .msheet .mnhead .mfind { max-width: none; }
 .msheet .mbig { display: none; }
-@media (max-width: 520px) { .msheet { padding: max(16px, var(--grip-h, 0px)) 10px 10px; } }
+@media (max-width: 520px) { .msheet { --msheet-pad: max(10px, var(--grip-h, 0px)); padding-inline: 10px; } body:is(.mac, .web) .msheet { --msheet-pad: 10px; } }
 /* the dark editor under it dimmed as much as the light one */
 :root[data-theme="dark"] .msheet { background: rgba(0, 0, 0, .45); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .msheet { background: rgba(0, 0, 0, .45); } }

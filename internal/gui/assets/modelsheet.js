@@ -1,8 +1,8 @@
 // Model settings in a sheet of its own over the provider editor (jwaitq on
 // Discord: 这个模型设置的内嵌式列表UI感觉不好用…可以改成弹窗的吗). The
 // editor's Model settings button opens it with every model it serves, a
-// model chip's right-click (Model settings…) with that model alone, which
-// its search widens again (sheetOpen). It is the list drawNames draws,
+// model chip's right-click (Model settings…) with that model alone and no
+// search (sheetOpen). It is the list drawNames draws,
 // left where it was in the editor (its .editor rules and lookups hold)
 // and laid over the window, the rest of the editor inert till it closes:
 // its fields stage into the editor's draft as they did, closing it keeps
@@ -12,21 +12,53 @@
 import "./modelfind.js";
 
 const EASE = "cubic-bezier(.23, 1, .32, 1)";
-// focus: the one model a right-click opened it on, till the search changes;
-// back: what had the focus, given it again once it closes; stilled: the
-// editor's parts it made inert
-let focus = null, back = null, entering = false, stilled = [];
+// focus: the one model a right-click opened it on; back: what had the
+// focus, given it again once it closes; stilled: the editor's parts it made
+// inert; held: the card's top, from the sheet's, once the reader has
+// pressed or typed in it (the jwaitq report: a top kept from the start left
+// a short card high in the window)
+let focus = null, back = null, entering = false, stilled = [], held = null;
 const sheet = () => document.querySelector("#modal .msheet");
 
+// The focus goes to the search, or to the card itself: a field holding it
+// as the sheet opens reads as one being edited
 window.sheetOpen = (trigger, redraw, pid, id) => {
   back = trigger;
   focus = id ? { pid, id } : null;
   entering = !sheet();
+  if (entering) held = null;
   naming = pid;
   redraw();
   const s = sheet();
-  (s?.querySelector(id ? ".mname:not([hidden]) .mwho input" : ".mfind") || s?.querySelector(".mnames"))?.focus(NO_SCROLL);
+  (!id && s?.querySelector(".mfind") || s?.querySelector(".mnames"))?.focus(NO_SCROLL);
 };
+
+// Centred (app.css) till the reader presses or types in it, then held at
+// that top, as the editor under it is (holdModal): what it shows changing
+// grows or shrinks it below, never moving what was pressed; held, it is
+// cut at the window's foot and scrolls. A resized window centres it again
+function place(s) {
+  const names = s.firstElementChild;
+  s.classList.toggle("held", held != null);
+  names.style.marginTop = held == null ? "" : held + "px";
+  names.style.maxHeight = held == null ? "" : `calc(100% - ${held}px)`;
+}
+function hold() {
+  const s = sheet();
+  if (!s || held != null || s.closing) return;
+  // centred, its top can fall between pixels, which offsetTop rounds; its
+  // box, unless it is still rising in (transformed), keeps the fraction
+  const names = s.firstElementChild;
+  const top = names.getAnimations().length ? names.offsetTop : names.getBoundingClientRect().top - s.getBoundingClientRect().top;
+  held = Math.max(0, top - parseFloat(getComputedStyle(s).paddingTop));
+  place(s);
+}
+addEventListener("resize", () => {
+  const s = sheet();
+  if (!s || held == null) return;
+  held = null;
+  place(s);
+});
 
 // the editor round it inert, so a click, Tab or a screen reader stays in
 // the sheet; done again at each redraw, the editor's own too, which draws
@@ -41,8 +73,8 @@ function still(s) {
 }
 
 // called by each drawNames while it is open: names into its sheet, its
-// title and Done at its top; the ids to draw, the right-clicked one too
-// when the editor's list doesn't serve it
+// title and Done at its top; the ids to draw, or the right-clicked one
+// alone, which the editor's list may not serve
 window.modelSheet = (names, pid, ids, redraw) => {
   let s = names.parentElement;
   if (!s?.classList.contains("msheet")) {
@@ -51,8 +83,11 @@ window.modelSheet = (names, pid, ids, redraw) => {
     s.append(names);
     const beside = backdropClick(s);
     s.onclick = (e) => { if (beside(e)) close(); };
+    names.addEventListener("pointerdown", hold, true);
+    names.addEventListener("keydown", hold, true);
   }
   s.redraw = redraw;
+  place(s);
   still(s);
   names.setAttribute("role", "dialog");
   names.setAttribute("aria-modal", "true");
@@ -71,28 +106,18 @@ window.modelSheet = (names, pid, ids, redraw) => {
     s.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE });
     if (!calm()) names.animate([{ transform: "translateY(8px) scale(.96)" }, { transform: "none" }], { duration: 240, easing: EASE });
   }
-  return [head, focus?.pid === pid && !ids.includes(focus.id) ? [...ids, focus.id] : ids];
+  return [head, focus?.pid === pid ? [focus.id] : ids];
 };
 
-// at the end of each drawNames: the search, for a long list or a
-// right-clicked model, which it shows alone till the search is changed
+// at the end of each drawNames: the search, for a long list; a
+// right-clicked model is shown alone, with none (one holding its id read
+// as a field to clear)
 window.sheetFind = (names, head, ids) => {
-  const f = focus?.pid === names.dataset.provider && focus.id;
-  if (ids.length <= 5 && !f) return;
+  if (ids.length <= 5 || focus?.pid === names.dataset.provider) return;
   // the editor drawn again draws it before the dialog holds it, and the
   // search is put in once it does
   if (!head.isConnected) return void queueMicrotask(() => head.isConnected && sheetFind(names, head, ids));
   modelFind(names, head);
-  if (!f) return;
-  const q = head.querySelector(".mfind");
-  q.value = f;
-  // by its place: a row's code is the id the vendor is asked for
-  names.querySelectorAll(":scope > .mname").forEach((r, i) => { r.hidden = ids[i] !== f; });
-  const none = names.querySelector(":scope > .mnone");
-  if (none) none.hidden = true;
-  const widen = () => { focus = null; };
-  q.addEventListener("input", widen);
-  q.addEventListener("keydown", (e) => { if (e.key === "Escape") widen(); });
 };
 
 function close() {
@@ -107,9 +132,10 @@ function close() {
   const end = () => {
     for (const x of stilled) x.inert = false;
     stilled = [];
-    focus = null;
+    focus = held = null;
     naming = null;
     s.replaceWith(names);
+    names.style.marginTop = names.style.maxHeight = "";
     for (const a of names.getAnimations()) a.cancel();
     for (const a of ["role", "aria-modal", "aria-labelledby", "tabindex"]) names.removeAttribute(a);
     s.redraw();

@@ -4,7 +4,7 @@
 // sheet of its own over its editor, the editor still and dimmed under it,
 // the focus in it and given back to what opened it. A model chip's
 // right-click has Model settings…, which opens the sheet on that model
-// alone, its search saying its id; a changed search widens it again. What
+// alone, with no search and no field holding the focus. What
 // is typed there stays in the editor's draft once the sheet closes, even a
 // field left mid-typing by Done, and the editor's Save sends it. Escape,
 // Done and a click beside it close the sheet and never the editor; an
@@ -141,8 +141,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await viaMenu(3);
         assert.equal(await rows.count(), 1);
         assert.equal(await rows.locator(".mwho code").textContent(), "sol-3-preview");
-        assert.equal(await card.locator(".mfind").inputValue(), "sol-3-preview");
-        assert.equal(await page.evaluate(() => document.activeElement === document.querySelector(".msheet .mname:not([hidden]) .mwho input")), true, "its name field has the focus");
+        assert.equal(await card.locator(".mfind").count(), 0, "no search for one model");
+        assert.equal(await page.evaluate(() => document.activeElement === document.querySelector(".msheet .mnames")), true, "the card has the focus, no field");
         // a name typed and left as it is: Done keeps it in the draft
         await rows.locator(".mwho input").fill("My Sol");
         await done.click();
@@ -150,11 +150,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await open(), 1);
         assert.equal(await page.evaluate(() => document.activeElement?.closest(".mchip")?.textContent.includes("Sol 3")), true, "the focus is back on the chip");
 
-        // its search widened: every model again
         await viaMenu(5);
         assert.equal(await rows.count(), 1);
-        await card.locator(".mfind").fill("");
-        assert.equal(await rows.count(), 8);
+        assert.equal(await rows.locator(".mwho code").textContent(), "sol-5-preview");
         // a click beside it closes it, not the editor
         await page.mouse.click(4, view[1] - 4);
         await sheet.waitFor({ state: "detached" });
