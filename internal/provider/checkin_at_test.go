@@ -182,7 +182,7 @@ func TestCheckinGate(t *testing.T) {
 		{"11:00", now.In(ny), time.Date(2026, 11, 4, 11, 0, 0, 0, ny)},
 	} {
 		checkinAtSet(t, tc.at)
-		if got := checkinGate(tc.now); !got.Equal(tc.want) {
+		if got := checkinGate(tc.now, ""); !got.Equal(tc.want) {
 			t.Errorf("%q at %v: %v, want %v", tc.at, tc.now, got, tc.want)
 		}
 	}

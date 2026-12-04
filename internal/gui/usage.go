@@ -452,6 +452,21 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, rs)
 	})
+	// and a relay's own, for each account of the provider it names
+	mux.HandleFunc("POST /api/usage/relay-checkin", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Provider string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Provider == "" {
+			fail(rw, errors.New("no provider"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+		defer cancel()
+		rs := provider.CheckInRelays(ctx, in.Provider)
+		if rs == nil {
+			rs = []provider.WorkBuddyCheckin{}
+		}
+		writeJSON(rw, rs)
+	})
 	// a button a plugin's card names, pressed (auth.action): the plugin
 	// runs it for that card's account, and the card is read again
 	mux.HandleFunc("POST /api/usage/plugin-action", func(rw http.ResponseWriter, r *http.Request) {

@@ -124,6 +124,8 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		UltraPicks:           map[string][]string{"codex": {"p/n"}},
 		AgentEfforts:         map[string]string{"cursor-local": "high"},
 		PluginCheckins:       map[string]bool{"fakeco": true},
+		RelayCheckins:        map[string]bool{"relay": true},
+		CheckinAtOf:          map[string]string{"relay:relay": "07:30"},
 		PluginOptions:        map[string]map[string]bool{"fakeco": {"auto": true}},
 		CheckinOff:           []string{"workbuddy|u1"},
 		ModelNames:           map[string]string{"p/m": "Mine"},

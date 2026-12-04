@@ -1,7 +1,8 @@
 // Settings' Check in now for one account (xiaowu_95660: 手动签到一次):
-// its row, the press and what it came to. app.js imports this when
-// Settings draws a vendor's check-in (checkinNowRow), so it weighs nothing
-// on the core.
+// its row, the press and what it came to; a check-in's time rows, its
+// accounts' Off/On rows, and a relay's Check in field in its editor
+// (dsl_492). app.js imports this when Settings draws a vendor's check-in
+// (ciRow), so it weighs nothing on the core.
 
 // what each vendor's last press said, kept over Settings' redraws
 const checkinNowSaid = {};
@@ -136,4 +137,108 @@ window.ciAtFill = function (row, s) {
   box.append(segs([["off", t("Day start")], ["on", t("Set time")]], at ? "on" : "off", (v) => save(v === "on" ? at || "09:00" : "")));
   row.hidden = false;
   row.append(who, box);
+};
+
+// ciAcctRowFill draws account a's Off/On row under its vendor's Daily
+// check-in (#1902, magicLaLa); redraw draws what holds it again.
+window.ciAcctRowFill = function (row, a, redraw = renderSettings) {
+  row.dataset.key = a.key;
+  const who = el("div", "who");
+  who.append(el("div", "name", a.user || a.key), el("div", "sub", t(a.on ? "Checked in once a day while Daily check-in is on" : "Left out of the daily check-in")));
+  const segBox = el("div");
+  segBox.append(segs([["off", t("Off")], ["on", t("On")]], a.on ? "on" : "off", async (v) => {
+    try {
+      prefs = await writingPrefs(api("settings/checkin-account", { key: a.key, on: v === "on" }));
+      state.settings = prefs;
+    } catch (err) {
+      status(t(err.message), "err");
+    }
+    redraw();
+  }));
+  row.append(who, segBox);
+  row.hidden = false;
+};
+
+// ciOwnAtFill draws check-in by's own time of day into row (dsl_492:
+// one provider's, by hand): Every vendor's follows the time above, or
+// each vendor's day start; Own time asks from the time typed, in this
+// computer's zone. redraw draws what holds it again.
+window.ciOwnAtFill = function (row, s, by, redraw = renderSettings) {
+  const at = s.checkinAtOf?.[by || "workbuddy"] || "";
+  const save = async (v) => {
+    try {
+      prefs = await writingPrefs(api("settings/checkin-at", { by, at: v, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
+      state.settings = prefs;
+    } catch (err) {
+      statusErr(err);
+    }
+    redraw();
+  };
+  const who = el("div", "who");
+  const sub = el("div", "sub", at ? t("From {at} each day, for this provider only", { at })
+    : s.checkinAt ? t("From {at} each day, as every vendor's check-in", { at: s.checkinAt }) : t("As soon as its day starts, as every vendor's check-in"));
+  sub.title = t("A computer asleep then checks in when it wakes.");
+  who.append(el("div", "name", t("This provider's check-in time")), sub);
+  const box = el("div", "warm-at" + (at ? " times" : ""));
+  if (at) {
+    const i = input(at, "09:00", "time");
+    i.className = "at";
+    i.setAttribute("aria-label", t("Time of day"));
+    blurOnEnter(i);
+    i.onchange = () => { if (i.value && i.value !== at) save(i.value); };
+    const one = el("span", "warm-time");
+    one.append(i);
+    const list = el("span", "warm-times");
+    list.append(one);
+    box.append(list);
+  }
+  box.append(segs([["all", t("Every vendor's")], ["own", t("Own time")]], at ? "own" : "all", (v) => save(v === "own" ? at || s.checkinAt || "09:00" : "")));
+  row.append(who, box);
+  row.hidden = false;
+};
+
+// relayCheckinField is the Check in field of relay id's editor, under
+// Advanced (dsl_492): its daily check-in on its site, with the access
+// token saved for its balance, and once on, its own time, its accounts
+// and Check in now. No password is kept: a site whose check-in asks for
+// a captcha says so, and is checked in by hand.
+window.relayCheckinField = function (id) {
+  const box = el("div", "list prefs ci-relay");
+  box.dataset.provider = id;
+  const draw = () => {
+    const s = prefs || {};
+    const r = (s.checkinRelays || []).find((x) => x.id === id);
+    if (!r) return box.replaceChildren();
+    const by = "relay:" + id;
+    const row = el("div", "row pref");
+    const who = el("div", "who");
+    who.append(el("div", "name", t("Daily check-in")), el("div", "sub",
+      [t("Checks each account in on {name}'s site once a day, with the access token saved for its balance", { name: r.name || id }), ...ciLines(r.checkins)].filter(Boolean).join(" · ")));
+    const segBox = el("div");
+    segBox.append(segs([["off", t("Off")], ["on", t("On")]], r.on ? "on" : "off", async (v) => {
+      try {
+        prefs = await writingPrefs(api("settings/relay-checkin", { provider: id, on: v === "on" }));
+        state.settings = prefs;
+        loadQuotas();
+      } catch (err) {
+        statusErr(err);
+      }
+      draw();
+    }));
+    row.append(who, segBox);
+    const accts = (s.checkinAccounts || []).filter((a) => a.by === by);
+    box.replaceChildren(row, ...r.on ? [
+      ciRow("ci-own-at", "ciOwnAtFill", s, by, draw),
+      ...accts.length > 1 ? accts.map((a) => ciRow("ci-acct", "ciAcctRowFill", a, draw)) : [],
+    ] : [], ...checkinNowRow(s, by));
+  };
+  // the switch and the accounts are Settings' (/api/settings), read
+  // once when no page has read them yet
+  if (prefs) draw();
+  else loadSettings().then(draw, statusErr);
+  // laid out as the editor's other check-ins and warm-ups (.prov-prefs):
+  // a Settings row's picks ran past the column at 420 wide (de)
+  const slot = el("div", "prov-prefs");
+  slot.append(box);
+  return field(t("Check in"), slot);
 };

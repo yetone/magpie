@@ -25,6 +25,9 @@ func init() {
 			for _, on := range s.PluginCheckins {
 				n += count(on)
 			}
+			for _, on := range s.RelayCheckins {
+				n += count(on)
+			}
 			return n, nil
 		},
 		Parts: []pluginrt.Part{{Slot: "part", Key: "warmups"}},

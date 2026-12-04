@@ -301,6 +301,16 @@ func (c pluginCheckiner) clock() time.Time { return c.now() }
 
 func (pluginCheckiner) checkinRoundUnbounded() {}
 
+func (c pluginCheckiner) checkinBys() []string {
+	var out []string
+	for _, p := range pluginCheckinProviders() {
+		if c.only == nil || c.only(p.ID) {
+			out = append(out, pluginCheckinBy(p.ID))
+		}
+	}
+	return out
+}
+
 func (c pluginCheckiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin {
 	if discoveryOff() {
 		return nil

@@ -7,8 +7,9 @@ package provider
 // waits on the user, and an ineligible one, which waits for the day
 // (plugins#1926), and an answer that may be the vendor's day before
 // (provisional, #3326), asked again every 30 minutes until a claim or an answer from noon on.
-// The loop asks for a day from the time of day the user set on
-// (settings.CheckinAt, checkinGate), else as the day turns.
+// The loop asks for a day from the time of day the user set on, the
+// check-in's own (settings.CheckinAtOf) or every vendor's
+// (settings.CheckinAt; checkinGate), else as the day turns.
 // A press asks the vendor again for a done, inactive or ineligible one.
 // What came of it is kept in the vendor's file by its key for reuse
 // (see workbuddy_checkin.go for when a failure is tried again).
@@ -17,8 +18,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
+	"maps"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -91,7 +95,7 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 	// and an account the user left out is not asked at all, by the loop
 	// or a press (#1902)
 	off := checkinOff()
-	gate := checkinGate(now)
+	gate := checkinGate(now, c.by)
 	for _, a := range c.accounts() {
 		if !a.On || a.key == "" || asked[a.key] || !c.reaches(a.key, off) {
 			continue
@@ -181,30 +185,106 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 	return out
 }
 
-// checkinGate is when the loop first asks for the Beijing day now is on:
-// the first time of day settings.CheckinAt names, in the zone it was set
-// in (the browser's, plugins#1346), else on now's clock (the computer's
-// zone), at or after the day's start; the start when none is
-// set (as before: as the day turns). Every Beijing day holds one, so a
-// time set never skips one; on a day a clock change leaves without it,
-// the start.
-func checkinGate(now time.Time) time.Time {
+// checkinGate is when the loop first asks for the Beijing day now is on,
+// for the check-in by: the first time of day its own time
+// (settings.CheckinAtOf) names, else every vendor's (settings.CheckinAt),
+// in the zone it was set in (the browser's, plugins#1346), else on now's
+// clock (the computer's zone), at or after the day's start; the start
+// when none is set (as before: as the day turns). Every Beijing day holds
+// one, so a time set never skips one; on a day a clock change leaves
+// without it, the start.
+func checkinGate(now time.Time, by string) time.Time {
+	at, zone := checkinAtOf(settings.Shared(), by, now.Location())
+	return checkinGateAt(now, at, zone)
+}
+
+// checkinGateAt is checkinGate for the time of day at, read in zone.
+func checkinGateAt(now time.Time, at string, zone *time.Location) time.Time {
 	t := now.In(beijing)
 	start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, beijing)
-	set := settings.Shared()
-	h, m, ok := settings.Clock(set.CheckinAt)
+	h, m, ok := settings.Clock(at)
 	if !ok {
 		return start
 	}
-	l := start.In(set.ClockIn(settings.ClockCheckin, now.Location()))
-	at := time.Date(l.Year(), l.Month(), l.Day(), h, m, 0, 0, l.Location())
-	if at.Before(start) {
-		at = time.Date(l.Year(), l.Month(), l.Day()+1, h, m, 0, 0, l.Location())
+	l := start.In(zone)
+	g := time.Date(l.Year(), l.Month(), l.Day(), h, m, 0, 0, l.Location())
+	if g.Before(start) {
+		g = time.Date(l.Year(), l.Month(), l.Day()+1, h, m, 0, 0, l.Location())
 	}
-	if !at.Before(start.AddDate(0, 0, 1)) {
+	if !g.Before(start.AddDate(0, 0, 1)) {
 		return start
 	}
-	return at
+	return g
+}
+
+// checkinAtOf is the time of day the check-in by asks from, and the zone
+// it is read in: its own (CheckinAtOf), else every vendor's (CheckinAt),
+// each in the zone it was set in, else own.
+func checkinAtOf(s settings.Settings, by string, own *time.Location) (string, *time.Location) {
+	k := settings.CheckinKey(by)
+	if at, ok := s.CheckinAtOf[k]; ok {
+		return at, s.ClockIn(settings.ClockCheckinOf(k), own)
+	}
+	return s.CheckinAt, s.ClockIn(settings.ClockCheckin, own)
+}
+
+// SetCheckinAt sets the check-in by's own time of day (CheckinAtOf), as
+// typed in zone (the browser's); at "" takes it away, so the check-in
+// follows every vendor's time (CheckinAt) again.
+func SetCheckinAt(by, at, zone string) error {
+	at = strings.TrimSpace(at)
+	if _, _, ok := settings.Clock(at); at != "" && !ok {
+		return fmt.Errorf("a check-in's time of day must look like 09:00, not %q", at)
+	}
+	k := settings.CheckinKey(by)
+	return settings.Edit(func(s *settings.Settings) error {
+		of := maps.Clone(s.CheckinAtOf)
+		delete(of, k)
+		if at != "" {
+			if of == nil {
+				of = map[string]string{}
+			}
+			of[k] = at
+		}
+		if len(of) == 0 {
+			of = nil
+		}
+		s.CheckinAtOf = of
+		if at == "" {
+			zone = ""
+		}
+		s.SetClockZone(settings.ClockCheckinOf(k), zone)
+		return nil
+	})
+}
+
+// checkinGated is a check-in runner that says which check-ins it runs
+// (their By), for the loop to wake at each one's time of day.
+type checkinGated interface {
+	checkinBys() []string
+}
+
+func (c checkiner) checkinBys() []string { return []string{c.by} }
+
+// nextCheckinGate is the earliest gate after now of the check-ins c runs;
+// zero for none. A runner that doesn't say waits for every vendor's time.
+func nextCheckinGate(c checkinRunner, now time.Time) time.Time {
+	var gates []time.Time
+	if g, ok := c.(checkinGated); ok {
+		for _, by := range g.checkinBys() {
+			gates = append(gates, checkinGate(now, by))
+		}
+	} else {
+		s := settings.Shared()
+		gates = append(gates, checkinGateAt(now, s.CheckinAt, s.ClockIn(settings.ClockCheckin, now.Location())))
+	}
+	var next time.Time
+	for _, g := range gates {
+		if g.After(now) && (next.IsZero() || g.Before(next)) {
+			next = g
+		}
+	}
+	return next
 }
 
 // unread is how the accounts checkinNow would look at stand while its file
@@ -280,8 +360,9 @@ func CheckinAccounts() []CheckinAccount {
 }
 
 // checkiners are every vendor's check-in: WorkBuddy's, Trae CN's, MiniMax
-// Code's, Qoder's and each plugin's that checks in itself, with its name
-// (a plugin's provider's, for WorkBuddyCheckin.Vendor; "" for a built-in).
+// Code's, Qoder's, each plugin's that checks in itself and each relay's,
+// with its name (a plugin's or relay's provider's, for
+// WorkBuddyCheckin.Vendor; "" for a built-in).
 func checkiners() []checkiner {
 	cs, _ := namedCheckiners()
 	return cs
@@ -296,6 +377,10 @@ func namedCheckiners() ([]checkiner, []string) {
 	}
 	names := make([]string, len(cs))
 	for _, p := range pluginCheckinProviders() {
+		cs = append(cs, p.checkiner(time.Now))
+		names = append(names, p.Name)
+	}
+	for _, p := range relayCheckinProviders() {
 		cs = append(cs, p.checkiner(time.Now))
 		names = append(names, p.Name)
 	}

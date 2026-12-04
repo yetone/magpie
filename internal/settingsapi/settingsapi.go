@@ -353,6 +353,8 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.UltraPicks = cur.UltraPicks           // and sent Ultrafast (#1954)
 	in.AgentEfforts = cur.AgentEfforts       // picked in an agent's row (#1003)
 	in.PluginCheckins = cur.PluginCheckins   // set on its own (plugin-checkin)
+	in.RelayCheckins = cur.RelayCheckins     // set on its own (relay-checkin)
+	in.CheckinAtOf = cur.CheckinAtOf         // set on its own (checkin-at)
 	in.PluginOptions = cur.PluginOptions     // set on its own (plugin-option)
 	in.CheckinOff = cur.CheckinOff           // set on its own (checkin-account)
 	settings.CarryPerModel(&in, &cur)

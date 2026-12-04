@@ -23,7 +23,7 @@ function render(checkin, extra = {}) {
     append(...children) { this.children.push(...children); }, setAttribute() {} });
   const row = vm.runInNewContext(source.slice(start, end) + '\ncheckinRow(q, true, [q])', {
     q, el, wbToday: () => today, pluginCheckin: id => ({ plugin: id }), pluginCheckinOn: () => true,
-    t: key => key,
+    t: key => key, state: {},
   });
   return { text: row.children[0].children[1].text, manual: row.children.some(c => c.cls === 'text ci-now') };
 }

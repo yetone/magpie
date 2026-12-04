@@ -42,7 +42,7 @@ func TestCheckinAtInItsZone(t *testing.T) {
 			clockZoneSet(t, settings.ClockCheckin, tc.zone)
 			// Beijing 11-05 08:30, and its day's start (11-04 16:00 UTC)
 			now := time.Date(2026, 11, 5, 0, 30, 0, 0, time.UTC)
-			if got := checkinGate(now); !got.Equal(tc.want) {
+			if got := checkinGate(now, ""); !got.Equal(tc.want) {
 				t.Fatalf("gate %s, want %s", got.UTC().Format(time.RFC3339), tc.want.Format(time.RFC3339))
 			}
 			// and the loop asks then, each day
