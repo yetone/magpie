@@ -199,10 +199,9 @@ function fakeLink(t) {
   }));
 }
 
-// the real link's page script (site/shares.js shell), a page that keeps
+// the real link's page (site/shares.js page + shell), a page that keeps
 // data, and a page of the same share a link in it opens, which says hello
 // as the runtime does and reports to /got what it is sent
-const KEY = "k".repeat(43);
 const LINKED = `<!doctype html><html><head><title>Notes</title></head><body><a id=go href="other.html">other</a><script>
 (async () => {
   const out = (window.out = {});
@@ -225,17 +224,30 @@ setTimeout(() => {
 </script></body></html>`;
 
 async function realLink(t) {
-  const { shell } = await import(path.resolve(__dirname, "../../../site/shares.js"));
+  const { page, CONTENT, SITE } = await import(path.resolve(__dirname, "../../../site/shares.js"));
   const caps = { user: {} };
+  const row = { title: "Link", description: "", version: 1, caps: JSON.stringify(caps) };
+  const db = {
+    batch: async () => [],
+    prepare: () => ({
+      all: async () => ({ results: [] }),
+      bind: () => ({ first: async () => row }),
+      run: async () => ({}),
+    }),
+  };
+  const rendered = await page(new Request(`${SITE}/a/abcdefghijklmnop`), { SHARES_DB: db, LIVE: {} });
+  assert.equal(rendered.status, 200);
+  const raw = await rendered.text();
+  const keyMatch = raw.match(/#magpie-share=([A-Za-z0-9_-]+)/);
+  assert.ok(keyMatch, "the link's page gave the frame its share key");
+  const key = keyMatch[1];
+  const html = raw.replaceAll(`https://${CONTENT}/`, "/c/").replaceAll(`${SITE}/`, "/");
   const got = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     if (url.pathname === "/a/abcdefghijklmnop") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      return res.end(`<!doctype html><html><head><title>Link</title></head><body><header><span class="peers" hidden></span><button class="me" type="button" hidden></button></header>` +
-        `<iframe src="/c/abcdefghijklmnop/1/#magpie-share=${KEY}" sandbox="allow-scripts allow-forms allow-popups"></iframe>` +
-        `<form class="sheet" hidden><input><button type="submit">Join</button><button class="out" type="button" hidden>Sign out</button></form>` +
-        `<script>(${shell.toString()})(${JSON.stringify({ id: "abcdefghijklmnop", key: KEY })})</script></body></html>`);
+      return res.end(html);
     }
     if (url.pathname === "/api/shares/abcdefghijklmnop/session" && req.method === "POST") {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -255,7 +267,7 @@ async function realLink(t) {
   });
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => {
     t.after(() => { server.closeAllConnections?.(); server.close(); });
-    ok({ base: `http://127.0.0.1:${server.address().port}`, got });
+    ok({ base: `http://127.0.0.1:${server.address().port}`, got, key });
   }));
 }
 
@@ -378,6 +390,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       return o;
     }, "the page in the frame");
     let o = await notes();
+    assert.deepEqual(errors, []);
     assert.equal(o.crash, undefined, o.crash);
     assert.equal(o.user, true, "the page's own document has the session");
     assert.equal(o.hash, "", "the key is off the address before the page reads it");
@@ -389,8 +402,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     await page.waitForFunction((k) => {
       const src = document.querySelector("iframe").getAttribute("src");
       return /#magpie-share=/.test(src) && !src.endsWith(k);
-    }, KEY, { timeout: 15000 });
+    }, site.key, { timeout: 15000 });
     o = await notes();
+    assert.equal(o.crash, undefined, o.crash);
     assert.equal(o.user, true, "the page opened again has the session");
     assert.deepEqual(site.got, [], "the other page was sent nothing");
     assert.deepEqual(errors, []);
