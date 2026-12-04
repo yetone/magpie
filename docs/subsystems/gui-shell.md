@@ -397,7 +397,11 @@ own width. See `group-member-stack-width.test.cjs`. The groups' cards
 do the same (`logoCell`): their logo cell is as wide as the widest stack
 in the list, so a list whose groups each have one logo leaves no blank
 before the names (the owner, 12-04; `routing-saved.test.cjs`,
-`routing-group-row-align.test.cjs`).
+`routing-group-row-align.test.cjs`). At a phone's width a card is a grid
+whose first column also holds a user's group's switch (32px) beside its
+tags, so that column is `max(--rt-glogos, 32px)` on every row, not
+`auto`, or a group with a switch starts its names further right than a
+found one (#8998, `routing-group-planbars.test.cjs` at 420px).
 
 ### Routing key labels
 

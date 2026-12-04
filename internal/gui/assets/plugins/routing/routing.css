@@ -913,7 +913,11 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .rt-group {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; /* the logos as wide as they are */
+    /* the logos' column one width on every row, the list's widest stack
+       (logoCell) and at least the switch's 32px: a group of the user's
+       has its switch in this column, beside its tags, so on an auto track
+       its row's names and bars stood 14px right of a found group's (#8998) */
+    display: grid; grid-template-columns: max(var(--rt-glogos, 68px), 32px) minmax(0, 1fr) auto;
     gap: 6px 8px; padding: 12px 12px 12px 14px; /* the grip's room, as wide */
   }
   body.web .rt-group .tags { justify-content: flex-start; max-width: none; grid-column: 2 / -1; grid-row: 2; }
