@@ -11311,6 +11311,7 @@ Requests go straight through when the vendor speaks your API, and are translated
 | `/v1/responses` | OpenAI Responses |
 | `/v1/messages`, `/v1/messages/count_tokens` | Anthropic Messages |
 | `/v1beta/models/{model}:generateContent` (and `:streamGenerateContent`) | Google Gemini |
+| `/v1beta/interactions` | Google Interactions (the whole conversation in `input`; `previous_interaction_id` isn’t kept) |
 | `/v1/models` | the catalog |
 | `/api/version`, `/api/tags`, `/api/show` | the catalog as an Ollama server lists it, for a client that takes only an Ollama endpoint (Copilot in Visual Studio and VS Code: enter `http://127.0.0.1:<port>` as the Ollama URL; it chats on `/v1/chat/completions`, and `/api/chat` isn’t served) |
 

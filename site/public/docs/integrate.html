@@ -168,6 +168,7 @@ curl -s http://127.0.0.1:3425/v1/models -H "Authorization: Bearer magpie-acme"</
       <tr><td><code>/v1/responses</code></td><td>OpenAI Responses</td></tr>
       <tr><td><code>/v1/messages</code>, <code>/v1/messages/count_tokens</code></td><td>Anthropic Messages</td></tr>
       <tr><td><code>/v1beta/models/{model}:generateContent</code> (and <code>:streamGenerateContent</code>)</td><td>Google Gemini</td></tr>
+      <tr><td><code>/v1beta/interactions</code></td><td>Google Interactions (the whole conversation in <code>input</code>; <code>previous_interaction_id</code> isn’t kept)</td></tr>
       <tr><td><code>/v1/models</code></td><td>the catalog</td></tr>
       <tr><td><code>/api/version</code>, <code>/api/tags</code>, <code>/api/show</code></td><td>the catalog as an Ollama server lists it, for a client that takes only an Ollama endpoint (Copilot in Visual Studio and VS Code: enter <code>http://127.0.0.1:&lt;port&gt;</code> as the Ollama URL; it chats on <code>/v1/chat/completions</code>, and <code>/api/chat</code> isn’t served)</td></tr>
     </table></div>

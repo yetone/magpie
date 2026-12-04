@@ -1,0 +1,1 @@
+{"model":"gemini-3.8-flash","input":[{"type":"user_input","content":[{"type":"text","text":"Reply with exactly one word: hello"}]}],"stream":true,"store":false,"generation_config":{"max_output_tokens":2048,"thinking_level":"low"}}

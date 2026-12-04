@@ -67,7 +67,7 @@ var keyModelRoutes = map[string]bool{
 	"DELETE " + NativePath + "{provider}/{path...}": true, "PUT " + NativePath + "{provider}/{path...}": true,
 	"PATCH " + NativePath + "{provider}/{path...}": true,
 	CodexPath + "/": true, "GET " + CodexCatalogPath: true,
-	"GET /v1beta/models": true, "POST /v1beta/models/{call...}": true,
+	"GET /v1beta/models": true, "POST /v1beta/models/{call...}": true, "POST " + interactionsPath: true,
 }
 
 // keyMCPRoutes are the routes that reach an MCP server: the hub, the

@@ -168,6 +168,7 @@ curl -s http://127.0.0.1:3425/v1/models -H "Authorization: Bearer magpie-acme"</
       <tr><td><code>/v1/responses</code></td><td>OpenAI Responses</td></tr>
       <tr><td><code>/v1/messages</code>、<code>/v1/messages/count_tokens</code></td><td>Anthropic Messages</td></tr>
       <tr><td><code>/v1beta/models/{model}:generateContent</code>（以及 <code>:streamGenerateContent</code>）</td><td>Google Gemini</td></tr>
+      <tr><td><code>/v1beta/interactions</code></td><td>Google Interactions（整段对话放在 <code>input</code> 里；不保存 <code>previous_interaction_id</code>）</td></tr>
       <tr><td><code>/v1/models</code></td><td>模型目录</td></tr>
       <tr><td><code>/api/version</code>、<code>/api/tags</code>、<code>/api/show</code></td><td>以 Ollama 服务器的格式列出模型目录，供只接受 Ollama 端点的客户端使用（Visual Studio 和 VS Code 里的 Copilot：Ollama 地址填 <code>http://127.0.0.1:&lt;端口&gt;</code>；对话走 <code>/v1/chat/completions</code>，不提供 <code>/api/chat</code>）</td></tr>
     </table></div>
