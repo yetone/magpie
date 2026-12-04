@@ -21820,7 +21820,7 @@ function renderRedact(s, keep) {
   privacyModelRow(find, masking ? "" : why);
   const always = el("span", "static-pill" + (masking ? " on" : ""), masking ? t("Always on") : t("Off"));
   rowIn(find, t("Rules"), masking ? t("Keys, tokens, emails and numbers whose checksum adds up: patterns that are certain, checked on every request") : why, always).id = "maskRulesRow";
-  if (window.hideAccounts) rowIn(share, t("Hide accounts"), t("Email addresses and account names on every page are blurred, for a screenshot to share"),
+  if (window.hideAccounts) rowIn(share, t("Hide accounts"), t("Email addresses, account names, and the names and addresses you gave providers are blurred on every page, for a screenshot to share"),
     onOff(window.hideAccounts.on(), (on) => { window.hideAccounts.set(on); renderSettings(); }));
   // what the last requests said, on Routing and Gateway (llxth1 on X);
   // off, the gateway keeps none of it (gateway/request_text.go)
@@ -24087,12 +24087,26 @@ function noteAccount(s) {
   s = s.trim();
   if (nameLike(s) && s.length <= 80 && !/[\n\r]/.test(s)) accountNames.add(s);
 }
+// providerWords: a provider's name the user wrote and the addresses they
+// gave it (/api/providers' hideWords), hidden with the accounts on every
+// page, labels too: many write an account or a quota into a provider's
+// name (canlee886 on X). providerWordsRead: a list of providers was read.
+const providerWords = new Set();
+let providerWordsRead = false;
 // noteAccounts: an answer's user, account, route account (kind account),
 // or an API key as shown, masked: a provider's, a search vendor's, a
 // group's, magpie's own (#8165)
 function noteAccounts(x, depth = 0) {
   if (!x || typeof x !== "object" || depth > 8) return;
   if (Array.isArray(x)) { for (const v of x) noteAccounts(v, depth + 1); return; }
+  if (Array.isArray(x.providers) && Array.isArray(x.presets)) providerWordsRead = true;
+  if (Array.isArray(x.hideWords)) for (const w of x.hideWords) {
+    if (typeof w !== "string" || !nameLike(w.trim()) || /[\n\r]/.test(w) || providerWords.has(w.trim())) continue;
+    providerWords.add(w.trim());
+    // learnt while hidden: what is drawn already is hidden afresh, once
+    clearTimeout(noteAccounts.again);
+    noteAccounts.again = setTimeout(() => window.hideAccounts?.again());
+  }
   // for…in, not Object.entries: ~8 MB of garbage a minute on Routing (#1481)
   for (const k in x) {
     if (!Object.hasOwn(x, k)) continue;
@@ -24138,15 +24152,20 @@ window.noteAccounts = noteAccounts;
     // a short key masked whole (••••) would hide every masked tooltip's dots
     return [...all].filter((n) => nameLike(n) && !IS_EMAIL.test(n) && !/^[•*]+$/.test(n) && !not.has(n.toLowerCase().replace(/ \(\d+\)$/, ""))).sort((a, b) => b.length - a.length);
   }
-  let findKey = null, find = EMAIL;
-  // finder is the pattern of everything to hide now: an address, or a name
+  let findKey = null, find = EMAIL, lean = EMAIL;
+  // whole, not its address: Kiro's "a@b.c (GitHub)" (outloudvi); the
+  // longest first, a provider's word and an account's together
+  const at = (n) => n.includes("@"), byLength = (a, b) => b.length - a.length;
+  const pattern = (ws) => ws.length ? new RegExp([...ws.filter(at).map(esc), EMAIL.source, ...ws.filter((n) => !at(n)).map(esc)].join("|"), "g") : EMAIL;
+  // finder is the pattern of everything to hide now: an address, a name,
+  // a provider's own word; lean is a label's, an address and a provider's
+  // own word, never an account's name (#3656)
   function finder() {
-    const ns = names(), key = ns.join("\n");
+    const own = [...providerWords], ns = [...new Set([...names(), ...own])].sort(byLength), key = ns.join("\n");
     if (key !== findKey) {
       findKey = key;
-      // whole, not its address: Kiro's "a@b.c (GitHub)" (outloudvi)
-      const at = (n) => n.includes("@");
-      find = ns.length ? new RegExp([...ns.filter(at).map(esc), EMAIL.source, ...ns.filter((n) => !at(n)).map(esc)].join("|"), "g") : EMAIL;
+      find = pattern(ns);
+      lean = pattern(own.sort(byLength));
     }
     return find;
   }
@@ -24213,7 +24232,7 @@ window.noteAccounts = noteAccounts;
   const page = (() => {
     const view = document.body;
     function mask(root = view) {
-      const all = finder(), reOf = (e) => e?.closest(NAMELESS) || e?.closest?.(LABELS) ? EMAIL : all;
+      const all = finder(), reOf = (e) => e?.closest(NAMELESS) || e?.closest?.(LABELS) ? lean : all;
       const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
       for (let n; (n = walk.nextNode());) {
         if (!n.data || SKIP.has(n.parentElement?.tagName) || n.parentElement?.closest(".pii, " + KEEP)) continue;
@@ -24245,7 +24264,7 @@ window.noteAccounts = noteAccounts;
         const v = e.getAttribute?.(a);
         if (!e.dataset || d in e.dataset || !v || e.closest(KEEP)) continue;
         let out = "", last = 0;
-        for (const m of hits(v, e.matches?.(TIPS) || e.closest?.(NAMELESS) ? EMAIL : all, e)) {
+        for (const m of hits(v, e.matches?.(TIPS) || e.closest?.(NAMELESS) ? lean : all, e)) {
           out += v.slice(last, m.index) + m[0].replace(m[0].includes("@") ? /[^@.]/g : /./gu, "•"); // a tooltip can't blur
           last = m.index + m[0].length;
         }
@@ -24276,6 +24295,12 @@ window.noteAccounts = noteAccounts;
     return (on) => {
       masked = on;
       view.classList.toggle("masked", on);
+      // a page that never read the providers (the tray panel, when it
+      // switches no account) reads them once, for their own words
+      if (on && !providerWordsRead) {
+        providerWordsRead = true;
+        api("providers?last=1").then((s) => s || api("providers")).then(() => { if (masked && providerWords.size) page(true); }).catch(() => {});
+      }
       // a name learnt since it was masked: hidden afresh
       if (on) { watch.disconnect(); unmask(); mask(); watch.observe(view, OBS); }
       else { watch.disconnect(); unmask(); }
@@ -24294,7 +24319,7 @@ window.noteAccounts = noteAccounts;
       label.textContent = t(label.dataset.en);
       // and how to have them back, for one who never turned it on (#653)
       btn.dataset.enTitle = on ? "Accounts are masked for a screenshot — click to show them"
-        : "Mask the accounts on every page — email addresses and account names — for a screenshot to share";
+        : "Mask the accounts on every page — email addresses, account names, and the names and addresses you gave providers — for a screenshot to share";
       btn.title = t(btn.dataset.enTitle);
     }
     page(cur().on);
@@ -24353,6 +24378,8 @@ window.noteAccounts = noteAccounts;
     follow: (personal) => { for (const s of sw) if (s.c === null && personal !== s.on) setMasked(s, personal, true); },
     // another page in sight: masked as the one switch says
     page: () => { if (cur().on !== masked) page(cur().on); },
+    // a provider's word learnt while hidden (providerWords)
+    again: () => { if (masked) page(true); },
   };
   // turned in the window: the tray panel (or another window) follows
   window.addEventListener("storage", (e) => {

@@ -58,7 +58,7 @@ function serve(lang, panel, asked, copied) {
   };
 }
 
-const KEYS = ["Hide accounts", "Accounts hidden", "Mask the accounts on every page — email addresses and account names — for a screenshot to share", "Accounts are masked for a screenshot — click to show them", "Email addresses and account names on every page are blurred, for a screenshot to share"];
+const KEYS = ["Hide accounts", "Accounts hidden", "Mask the accounts on every page — email addresses, account names, and the names and addresses you gave providers — for a screenshot to share", "Accounts are masked for a screenshot — click to show them", "Email addresses, account names, and the names and addresses you gave providers are blurred on every page, for a screenshot to share"];
 const BTNS = { routing: "#rtMask", usage: "#usageMask", providers: "#pvMask" };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
