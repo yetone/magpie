@@ -15,6 +15,9 @@ const MLXServePreset = "mlx-serve"
 // GPUStackPreset is GPUStack's preset id.
 const GPUStackPreset = "gpustack"
 
+// LlamaCppPreset is llama.cpp's llama-server preset id.
+const LlamaCppPreset = "llamacpp"
+
 // MLX-Serve (github.com/ddalcu/mlx-serve) serves decision models —
 // Clef, Clef-Flash, Kev, Laya, D1 — at POST /v1/systemone (and /v1/decisions),
 // System One's questions and answers. Its /v1/models lists them alongside

@@ -949,7 +949,7 @@ Claude Code speaks Anthropic Messages and Codex speaks OpenAI Responses. A local
 
 The gateway runs at `127.0.0.1:3425`. magpie points the agent at it and sends each request on to your server. When the server speaks the agent’s API itself, the request is passed on as it is. When it doesn’t, magpie translates the request and the reply, streaming and tool calls included.
 
-### Ollama, LM Studio
+### Ollama, LM Studio, llama.cpp
 
 Presets with their default ports and no key. magpie asks the server which models it has.
 
@@ -959,7 +959,7 @@ MLX servers for Apple silicon, also presets.
 
 ### Anything else
 
-vLLM, llama.cpp’s server or any OpenAI-compatible URL, on this computer or another.
+vLLM or any OpenAI-compatible URL, on this computer or another.
 
 ## Supported servers
 
@@ -971,8 +971,9 @@ These are under On this machine when you add a provider:
 | LM Studio | `http://localhost:1234` | Chat Completions |
 | oMLX | `http://localhost:8000` | Chat Completions, Responses, Anthropic Messages |
 | MLX-Serve | `http://localhost:11234` | Chat Completions, Responses, Anthropic Messages |
+| llama.cpp | `http://localhost:9931` | Chat Completions, Anthropic Messages |
 
-So Claude Code on Ollama, oMLX or MLX-Serve sends its requests to the server as they are, and on LM Studio magpie translates them. Codex on oMLX or MLX-Serve goes as it is, and on Ollama or LM Studio magpie turns its Responses requests into Chat Completions.
+So Claude Code on Ollama, oMLX, MLX-Serve or llama.cpp sends its requests to the server as they are, and on LM Studio magpie translates them. Codex on oMLX or MLX-Serve goes as it is, and on Ollama, LM Studio or llama.cpp magpie turns its Responses requests into Chat Completions. llama.cpp’s `llama-server` has listened on 9931 since v0.7.0; its Docker image and older builds use 8080, which you set as the Server address.
 
 ## Set it up
 
@@ -1004,7 +1005,7 @@ magpie provider set ollama address=     # back to the default
 
 A server behind HTTPS with a self-signed certificate can be reached with Don't check its certificate in the editor; it applies to that provider’s own hosts only.
 
-## vLLM, llama.cpp and other servers
+## vLLM and other servers
 
 A server with no preset is added as Custom: paste its URL, such as `http://localhost:8080/v1`, and press Detect APIs. magpie sends the smallest request to Chat Completions, Responses, Anthropic Messages and Gemini at that URL and keeps the ones that answer. The key can be left empty for a server that needs none.
 
@@ -1029,7 +1030,7 @@ Yes. Add Ollama in magpie and pick one of its models for Claude Code. magpie wri
 
 ### Can Codex use Ollama or LM Studio?
 
-Yes. Codex speaks only the Responses API, so magpie turns its requests into Chat Completions for Ollama and LM Studio, and the replies back, tool calls included. oMLX and MLX-Serve take Responses themselves.
+Yes. Codex speaks only the Responses API, so magpie turns its requests into Chat Completions for Ollama, LM Studio and llama.cpp, and the replies back, tool calls included. oMLX and MLX-Serve take Responses themselves.
 
 ### Do I need an API key?
 

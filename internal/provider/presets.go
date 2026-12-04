@@ -888,6 +888,18 @@ var presets = []PresetDef{
 		Chat: "http://localhost:11234/v1", Responses: "http://localhost:11234/v1", Anthropic: "http://localhost:11234",
 		Decide: "http://localhost:11234/v1",
 		Note:   "local server, port 11234 by default", Website: "https://github.com/ddalcu/mlx-serve"},
+	// llama.cpp's llama-server (github.com/ggml-org/llama.cpp,
+	// tools/server): Chat at /v1, Anthropic Messages at /v1/messages (the
+	// root here), no key unless started with --api-key. Port 9931 since
+	// v0.7.0 (ggml-org/llama.cpp#30159); its Docker image and older builds
+	// listen on 8080, an address the user gives. Its /v1/responses is left
+	// out: it drops every tool that isn't a function (Codex's custom
+	// apply_patch and exec) with only a log line, so Codex goes through
+	// magpie's Chat translation, which offers them as functions. Its
+	// /v1/systemone (decision models) isn't wired up yet (#9009).
+	{ID: LlamaCppPreset, Name: "llama.cpp", Icon: "llamacpp", Kind: KindLocal, NoKey: true,
+		Chat: "http://localhost:9931/v1", Anthropic: "http://localhost:9931",
+		Note: "local server, port 9931 by default", Website: "https://github.com/ggml-org/llama.cpp"},
 
 	// another computer's magpie, shared on its network (remote_magpie.go):
 	// its providers, routing groups and usage stay there, each request

@@ -77,7 +77,7 @@
      "name": "Codex 能用 Ollama 或 LM Studio 吗？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "能。Codex 只说 Responses 协议，magpie 会把它的请求转成 Chat Completions 发给 Ollama 和 LM Studio，再把回复转回来，工具调用也一样。oMLX 和 MLX-Serve 本身就支持 Responses。"
+      "text": "能。Codex 只说 Responses 协议，magpie 会把它的请求转成 Chat Completions 发给 Ollama、LM Studio 和 llama.cpp，再把回复转回来，工具调用也一样。oMLX 和 MLX-Serve 本身就支持 Responses。"
      }
     },
     {
@@ -188,7 +188,7 @@
     <a href="#servers">支持的本地服务</a>
     <a href="#setup">配置步骤</a>
     <a href="#address">换端口或换电脑</a>
-    <a href="#custom">vLLM、llama.cpp 等</a>
+    <a href="#custom">vLLM 等</a>
     <a href="#window">上下文窗口</a>
     <a href="#masking">脱敏</a>
     <a href="#faq">常见问题</a>
@@ -202,9 +202,9 @@
     <p>网关跑在 <code>127.0.0.1:3425</code>。magpie 把 Agent 指向它，再把每个请求转给你的本地服务。服务本身就说 Agent 的协议时，请求原样转过去；不说时，magpie 负责翻译请求和回复，流式输出和工具调用都保留。</p>
 
     <div class="cards">
-      <div><h3>Ollama、LM Studio</h3><p>内置预设，默认端口，不需要 Key。magpie 会去问服务有哪些模型。</p></div>
+      <div><h3>Ollama、LM Studio、llama.cpp</h3><p>内置预设，默认端口，不需要 Key。magpie 会去问服务有哪些模型。</p></div>
       <div><h3>oMLX、MLX-Serve</h3><p>Apple 芯片上的 MLX 服务，同样有预设。</p></div>
-      <div><h3>其他</h3><p>vLLM、llama.cpp 的 server，或任何 OpenAI 兼容地址，本机或局域网里的都行。</p></div>
+      <div><h3>其他</h3><p>vLLM，或任何 OpenAI 兼容地址，本机或局域网里的都行。</p></div>
     </div>
 
     <h2 id="servers"><a class="anchor" href="#servers">支持的本地服务</a></h2>
@@ -215,8 +215,9 @@
       <tr><td>LM Studio</td><td><code>http://localhost:1234</code></td><td>Chat Completions</td></tr>
       <tr><td>oMLX</td><td><code>http://localhost:8000</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
       <tr><td>MLX-Serve</td><td><code>http://localhost:11234</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
+      <tr><td>llama.cpp</td><td><code>http://localhost:9931</code></td><td>Chat Completions、Anthropic Messages</td></tr>
     </table></div>
-    <p>所以 Claude Code 接 Ollama、oMLX 或 MLX-Serve 时请求原样发过去，接 LM Studio 时由 magpie 翻译。Codex 接 oMLX 或 MLX-Serve 时原样发过去，接 Ollama 或 LM Studio 时 magpie 把 Responses 请求转成 Chat Completions。</p>
+    <p>所以 Claude Code 接 Ollama、oMLX、MLX-Serve 或 llama.cpp 时请求原样发过去，接 LM Studio 时由 magpie 翻译。Codex 接 oMLX 或 MLX-Serve 时原样发过去，接 Ollama、LM Studio 或 llama.cpp 时 magpie 把 Responses 请求转成 Chat Completions。llama.cpp 的 <code>llama-server</code> 从 v0.7.0 起默认监听 9931；它的 Docker 镜像和更早的版本用 8080，在 <span class="ui">服务器地址</span> 里填上即可。</p>
 
     <h2 id="setup"><a class="anchor" href="#setup">配置步骤</a></h2>
     <ol class="steps">
@@ -239,7 +240,7 @@ magpie provider set ollama address=192.168.1.20:11434
 magpie provider set ollama address=     # 恢复默认地址</pre></div>
     <p>HTTPS 服务用的是自签名证书时，在编辑页打开 <span class="ui">不校验它的证书</span>，只对这个供应商自己的地址生效。</p>
 
-    <h2 id="custom"><a class="anchor" href="#custom">vLLM、llama.cpp 等其他服务</a></h2>
+    <h2 id="custom"><a class="anchor" href="#custom">vLLM 等其他服务</a></h2>
     <p>没有预设的服务用 <span class="ui">自定义</span> 添加：粘贴它的地址，比如 <code>http://localhost:8080/v1</code>，点 <span class="ui">检测协议</span>。magpie 会在这个地址上分别向 Chat Completions、Responses、Anthropic Messages 和 Gemini 发一个最小请求，留下有回应的那些。服务不需要 Key 的话，Key 可以留空。</p>
 
     <h2 id="window"><a class="anchor" href="#window">上下文窗口</a></h2>
@@ -254,7 +255,7 @@ magpie provider set ollama context.qwen3=128k</pre></div>
     <h3>Claude Code 能用 Ollama 吗？</h3>
     <p>能。在 magpie 里添加 Ollama，给 Claude Code 选它的模型即可。magpie 把网关地址写进 Claude Code 的 <code>settings.json</code>，Ollama 的 Anthropic 兼容接口直接接收 Claude Code 的请求。</p>
     <h3>Codex 能用 Ollama 或 LM Studio 吗？</h3>
-    <p>能。Codex 只说 Responses 协议，magpie 会把它的请求转成 Chat Completions 发给 Ollama 和 LM Studio，再把回复转回来，工具调用也一样。oMLX 和 MLX-Serve 本身就支持 Responses。</p>
+    <p>能。Codex 只说 Responses 协议，magpie 会把它的请求转成 Chat Completions 发给 Ollama、LM Studio 和 llama.cpp，再把回复转回来，工具调用也一样。oMLX 和 MLX-Serve 本身就支持 Responses。</p>
     <h3>需要 API Key 吗？</h3>
     <p>不需要，本地预设不用 Key。你给服务加了 Key 的话，在供应商编辑页填上即可。</p>
     <h3>模型可以跑在另一台电脑上吗？</h3>

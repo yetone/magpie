@@ -77,7 +77,7 @@
      "name": "Codex で Ollama や LM Studio は使えますか？",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "使えます。Codex は Responses API しか話さないので、magpie がリクエストを Chat Completions に変換して Ollama や LM Studio に送り、応答を戻します。ツール呼び出しも同じです。oMLX と MLX-Serve は Responses をそのまま受け付けます。"
+      "text": "使えます。Codex は Responses API しか話さないので、magpie がリクエストを Chat Completions に変換して Ollama、LM Studio、llama.cpp に送り、応答を戻します。ツール呼び出しも同じです。oMLX と MLX-Serve は Responses をそのまま受け付けます。"
      }
     },
     {
@@ -188,7 +188,7 @@
     <a href="#servers">対応サーバー</a>
     <a href="#setup">セットアップ</a>
     <a href="#address">別のポート・別のマシン</a>
-    <a href="#custom">vLLM・llama.cpp など</a>
+    <a href="#custom">vLLM など</a>
     <a href="#window">コンテキストウィンドウ</a>
     <a href="#masking">マスク</a>
     <a href="#faq">よくある質問</a>
@@ -202,9 +202,9 @@
     <p>ゲートウェイは <code>127.0.0.1:3425</code> で動きます。magpie はエージェントをここへ向け、各リクエストをローカルサーバーへ送ります。サーバーがエージェントの API をそのまま話せるならリクエストはそのまま渡し、話せない場合は magpie がリクエストと応答を変換します。ストリーミングもツール呼び出しもそのままです。</p>
 
     <div class="cards">
-      <div><h3>Ollama・LM Studio</h3><p>既定のポートでキー不要のプリセット。magpie がサーバーにモデル一覧を問い合わせます。</p></div>
+      <div><h3>Ollama・LM Studio・llama.cpp</h3><p>既定のポートでキー不要のプリセット。magpie がサーバーにモデル一覧を問い合わせます。</p></div>
       <div><h3>oMLX・MLX-Serve</h3><p>Apple シリコン向けの MLX サーバーもプリセットがあります。</p></div>
-      <div><h3>その他</h3><p>vLLM、llama.cpp のサーバー、任意の OpenAI 互換 URL。同じマシンでも別のマシンでも。</p></div>
+      <div><h3>その他</h3><p>vLLM や任意の OpenAI 互換 URL。同じマシンでも別のマシンでも。</p></div>
     </div>
 
     <h2 id="servers"><a class="anchor" href="#servers">対応サーバー</a></h2>
@@ -215,8 +215,9 @@
       <tr><td>LM Studio</td><td><code>http://localhost:1234</code></td><td>Chat Completions</td></tr>
       <tr><td>oMLX</td><td><code>http://localhost:8000</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
       <tr><td>MLX-Serve</td><td><code>http://localhost:11234</code></td><td>Chat Completions、Responses、Anthropic Messages</td></tr>
+      <tr><td>llama.cpp</td><td><code>http://localhost:9931</code></td><td>Chat Completions、Anthropic Messages</td></tr>
     </table></div>
-    <p>つまり、Claude Code は Ollama・oMLX・MLX-Serve にはリクエストをそのまま送り、LM Studio には magpie が変換して送ります。Codex は oMLX・MLX-Serve にはそのまま、Ollama・LM Studio には magpie が Responses を Chat Completions に変換して送ります。</p>
+    <p>つまり、Claude Code は Ollama・oMLX・MLX-Serve・llama.cpp にはリクエストをそのまま送り、LM Studio には magpie が変換して送ります。Codex は oMLX・MLX-Serve にはそのまま、Ollama・LM Studio・llama.cpp には magpie が Responses を Chat Completions に変換して送ります。llama.cpp の <code>llama-server</code> は v0.7.0 から既定で 9931 番ポートで待ち受けます。Docker イメージや古いビルドは 8080 なので、<span class="ui">サーバーアドレス</span> に入力します。</p>
 
     <h2 id="setup"><a class="anchor" href="#setup">セットアップ</a></h2>
     <ol class="steps">
@@ -239,7 +240,7 @@ magpie provider set ollama address=192.168.1.20:11434
 magpie provider set ollama address=     # 既定のアドレスに戻す</pre></div>
     <p>自己署名証明書の HTTPS サーバーには、編集画面の <span class="ui">証明書を検証しない</span> で接続できます。そのプロバイダ自身のホストにだけ効きます。</p>
 
-    <h2 id="custom"><a class="anchor" href="#custom">vLLM、llama.cpp などのサーバー</a></h2>
+    <h2 id="custom"><a class="anchor" href="#custom">vLLM などのサーバー</a></h2>
     <p>プリセットのないサーバーは <span class="ui">カスタム</span> で追加します。<code>http://localhost:8080/v1</code> のような URL を貼り付け、<span class="ui">API を検出</span> を押すと、magpie がその URL で Chat Completions・Responses・Anthropic Messages・Gemini にそれぞれ最小のリクエストを送り、応答したものを使います。キーが要らないサーバーなら空欄のままで構いません。</p>
 
     <h2 id="window"><a class="anchor" href="#window">コンテキストウィンドウ</a></h2>
@@ -254,7 +255,7 @@ magpie provider set ollama context.qwen3=128k</pre></div>
     <h3>Claude Code で Ollama は使えますか？</h3>
     <p>使えます。magpie に Ollama を追加し、Claude Code のモデルにそのモデルを選ぶだけです。magpie が Claude Code の <code>settings.json</code> にゲートウェイのアドレスを書き込み、Ollama の Anthropic 互換 API が Claude Code のリクエストをそのまま受け取ります。</p>
     <h3>Codex で Ollama や LM Studio は使えますか？</h3>
-    <p>使えます。Codex は Responses API しか話さないので、magpie がリクエストを Chat Completions に変換して Ollama や LM Studio に送り、応答を戻します。ツール呼び出しも同じです。oMLX と MLX-Serve は Responses をそのまま受け付けます。</p>
+    <p>使えます。Codex は Responses API しか話さないので、magpie がリクエストを Chat Completions に変換して Ollama、LM Studio、llama.cpp に送り、応答を戻します。ツール呼び出しも同じです。oMLX と MLX-Serve は Responses をそのまま受け付けます。</p>
     <h3>API キーは必要ですか？</h3>
     <p>いいえ。ローカルのプリセットにはキーが要りません。サーバーにキーを設定している場合は、プロバイダの編集画面で入力します。</p>
     <h3>別のマシンで動くモデルも使えますか？</h3>
