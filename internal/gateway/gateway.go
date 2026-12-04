@@ -2774,7 +2774,9 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 		counted := xaiBody(c.p, provider.Anthropic, rewriteModel(body, provider.UpstreamNameAsIn(wires(), c.p.ID, model, c.p.SentIDAt(model, sentEffortIf(c.p, model, provider.Anthropic, body)))))
 		// its calls' ids as the turn's go (call_id_marks.go)
 		counted = ownCallIDsOut(c.p, provider.Anthropic, counted)
-		res, err := s.forward(r.Context(), c.p, provider.Anthropic, model, "/v1/messages/count_tokens", counted, r.Header)
+		// asked in Messages as it came, with the agent's own Accept
+		// (accept_as_sent.go, #8954)
+		res, err := s.forward(withAgentAccept(r.Context()), c.p, provider.Anthropic, model, "/v1/messages/count_tokens", counted, r.Header)
 		if tooMany := (*errRPM)(nil); errors.As(err, &tooMany) {
 			break // its minute filled since: nobody rests, the estimate answers
 		}
@@ -7711,6 +7713,10 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	if whole {
 		req.Header.Set("Accept", "application/json")
+	} else {
+		// the agent's own, on a body relayed in its own API
+		// (accept_as_sent.go, #8954)
+		agentAccept(ctx, in, req.Header)
 	}
 	// the agent's own where the provider passes it on, else magpie's
 	// (#1851); a signed-in account's signing, a client the vendor serves
@@ -8209,6 +8215,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			body = withCompactionTrigger(body)
 		}
 		body = withFields(body, map[string]any{"stream": true})
+	}
+	if !wholeMessages && gather == nil {
+		// the reply the agent asked, so its own Accept goes with it
+		// (accept_as_sent.go, #8954)
+		r = r.WithContext(withAgentAccept(r.Context()))
 	}
 	searchFn := false            // Codex's tool search sent as a function
 	searchAsSent := false        // a client's tool search sent as it came (searchesAsSent)

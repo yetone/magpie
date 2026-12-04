@@ -17,7 +17,10 @@ import (
 // and the sign-ins and cookies beside it, the connection's own fields, and
 // what magpie writes for the body it sends (a translated body has another
 // type, length and encoding, and the transport asks for compression
-// itself). The prefixes below go with them.
+// itself). Accept needs no listing: a body relayed in the API it came in
+// goes with the agent's own already, and a translated one asks another
+// API's reply, magpie's to say (the gateway's accept_as_sent.go, #8954).
+// The prefixes below go with them.
 var requestHeadersNever = map[string]bool{
 	"Authorization": true, "X-Api-Key": true, "X-Goog-Api-Key": true, "Api-Key": true,
 	"Cookie": true, "Set-Cookie": true, "Set-Cookie2": true, "Www-Authenticate": true, "Authentication-Info": true,
