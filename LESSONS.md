@@ -823,22 +823,6 @@ browser API is tried in the real Linux app too.
   (f5dd4d604, a reporter on X).
 - Seen 1× (2026-10-12).
 
-**A path or rule that differs by OS is tested with each OS's value.**
-- ee7a9b24a (10-11) read Grok App's folder from $XDG_DATA_HOME on Linux.
-  The test sandbox set HOME, XDG_CONFIG_HOME and XDG_CACHE_HOME but not
-  XDG_DATA_HOME, so the drift test was red on ubuntu CI (f38f65030). Force
-  the OS switch in a test, and give the sandbox every variable the code
-  reads.
-- 8472f8a096 (12-04) set up "OpenCode and DevEco Code gone" by deleting
-  their programs only. Off a Mac, cliHeld never takes their folder for an
-  uninstall (it can't tell their desktop apps), so on ubuntu CI both
-  still read Claude Code's skills folder and
-  TestSkillRouterSlashDshInClaudeFolder was red (#8993). The body said
-  Windows and WSL weren't tried; Linux wasn't either, and nothing said
-  so. A test that depends on which agents count as here runs on Linux
-  too, or takes away what every OS detects (folder and program).
-- Seen 2× (2026-10-11, 2026-12-04).
-
 **Two paths are compared with links followed on both sides.**
 - 3bb9575dc followed the rtk path's links and compared it with a winget
   record read as written. macOS's /var is a link to /private/var, so
@@ -1711,6 +1695,14 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A path or rule that differs by OS is tested on each OS** (10-11,
+  12-04, 12-05). On 12-05 32a6edd7ae's TestCindyOffReadsNoneOfItsAgyOrCodex
+  placed Cindy's files under CindyDirs() and then set XDG_CONFIG_HOME.
+  On Linux os.UserConfigDir() follows it, so the files were left in a
+  folder no longer Cindy's and the test was red on ubuntu CI (#9038,
+  d1a35a8f89). Its body said xiaomi-gpu was unreachable "so no
+  wsl-run", and was pushed without a Linux run: an honest record of a
+  check that should have waited or gone to CI first.
 - **Nothing a review found is merged as is** (10-05, 11-15, 12-04).
   #885 and #826 merged with their own new test failing, #846 with four
   known-wrong translations. On 11-15 plugins#1183 merged 38 minutes after
