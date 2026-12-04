@@ -669,7 +669,7 @@ func TestCodexPIDsFindsOpenCodex(t *testing.T) {
 			{PID: 14, Args: "/Users/u/.codex/bin/codex app-server --managed-daemon"},
 			{PID: 15, Args: "/usr/bin/vim codex.md"},
 			{PID: 16, Args: "/Applications/Codexify.app/Contents/MacOS/Codexify"},
-			{PID: os.Getpid(), Args: "/usr/local/bin/codex"},
+			{PID: codexSelfPID(), Args: "/usr/local/bin/codex"}, // magpie itself
 		}, nil
 	}
 	if got, err := CodexPIDs(context.Background()); err != nil || !slices.Equal(got, []int{11, 12, 13, 14}) {

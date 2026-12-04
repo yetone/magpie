@@ -44,10 +44,12 @@ import (
 )
 
 // agyFamily and agyEnvOf are how agy's processes are listed and told
-// apart; a test stands in for them.
+// apart, and agySelfPID which of them is magpie itself; a test stands in
+// for them (its own PID can be one a fake list gives agy, #8810).
 var (
-	agyFamily = proc.Family
-	agyEnvOf  = proc.EnvOf
+	agyFamily  = proc.Family
+	agyEnvOf   = proc.EnvOf
+	agySelfPID = os.Getpid
 )
 
 // agyWaitEvery is how often a switch waiting for agy to end looks again.
@@ -164,7 +166,7 @@ func agyRunningNow(ctx context.Context) (AgyRunning, error) {
 	if err != nil {
 		return r, err
 	}
-	me := os.Getpid()
+	me := agySelfPID()
 	parent := make(map[int]int, len(ps))
 	for _, p := range ps {
 		parent[p.PID] = p.PPID

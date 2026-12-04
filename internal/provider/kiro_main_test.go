@@ -16,6 +16,9 @@ import (
 // never lands in the runner's magpie, nor in APPDATA on Windows. And it
 // keeps them off the network (testenv.Offline): a test of a sign-in or a
 // key at a vendor's real address asks only what it serves on loopback.
+// testSelfPID is what the package's tests take for magpie's own PID.
+const testSelfPID = 1 << 30
+
 func TestMain(m *testing.M) {
 	testenv.NoTestLog() // #8401
 	os.Exit(testenv.RunIn(m, func(home string) {
@@ -35,5 +38,11 @@ func TestMain(m *testing.M) {
 		// the fakes' device sign-ins give an interval of 0: polled at
 		// once, not a second apart (#2051)
 		devicePollFloor = 10 * time.Millisecond
+		// magpie's own PID, which agyRunningNow and CodexPIDs leave out,
+		// is one no fake process list gives: the tests' lists use small
+		// PIDs, and in a fresh PID namespace the binary's own can be one
+		// of them (#8810). Past every system's highest PID.
+		agySelfPID = func() int { return testSelfPID }
+		codexSelfPID = func() int { return testSelfPID }
 	}))
 }
