@@ -29,7 +29,7 @@ func TestRequestArchiveToS3(t *testing.T) {
 	}
 	was := gateway.ArchiveBucket
 	gateway.ArchiveBucket = func() (gateway.Putter, bool) { // as main.go sets it
-		if b, ok := S3Bucket(); ok {
+		if b, ok := SyncBucket(); ok {
 			return b, true
 		}
 		return nil, false
@@ -100,7 +100,7 @@ func TestRequestArchiveToS3(t *testing.T) {
 		t.Fatalf("a secret in the bucket: %s", data)
 	}
 
-	b, ok := S3Bucket()
+	b, ok := SyncBucket()
 	if !ok {
 		t.Fatal("no bucket")
 	}
@@ -134,7 +134,7 @@ func TestRequestArchiveKeptUnderItsSize(t *testing.T) {
 	}
 	was := gateway.ArchiveBucket
 	gateway.ArchiveBucket = func() (gateway.Putter, bool) { // as main.go sets it
-		if b, ok := S3Bucket(); ok {
+		if b, ok := SyncBucket(); ok {
 			return b, true
 		}
 		return nil, false

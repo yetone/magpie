@@ -1,8 +1,8 @@
 # Sync and backup
 
 `internal/backup` collects magpie's portable setup into a passphrase-sealed
-bundle. `internal/davsync` keeps that bundle in a WebDAV folder, an S3 bucket
-or a GitHub repository. It merges changes between computers; it does not
+bundle. `internal/davsync` keeps that bundle in a WebDAV folder, an S3 bucket,
+an Azure Blob Storage container or a GitHub repository. It merges changes between computers; it does not
 clone a working tree or synchronize arbitrary files.
 
 ## Sources of truth
@@ -19,6 +19,21 @@ clone a working tree or synchronize arbitrary files.
   403 SignatureDoesNotMatch once a sync had an ETag to ask with. [`github.go`](../../internal/davsync/github.go)
   interprets `github://owner/repo[/prefix]`, with `Config.Branch` selecting a
   branch or using the repository's default.
+- [`azblob.go`](../../internal/davsync/azblob.go) keeps it in an Azure Blob
+  container (canlee886 on X), `azure://<account>/<container>[/<prefix>]`,
+  as S3 does: ETags, `If-Match`, the first write `If-None-Match: *` (a 409
+  BlobAlreadyExists or 412 ConditionNotMet is another computer's write),
+  and List Blobs paged through `NextMarker` to the end or an error. It calls
+  the Blob service's REST API with `net/http`, no Azure SDK. `Password` is
+  a SAS token (sent as each request's query) or the account key (Shared
+  Key: each request signed, the key never sent); `azureSecret` tells them
+  apart. `Endpoint` is empty for `<account>.blob.core.windows.net`, else
+  another cloud's or Azurite's address. The form and `magpie azure on` take
+  the container's SAS URL whole (`Config.Container`, never saved): its
+  token becomes the secret, and the address is shown back without it
+  (`View.Container`). A SAS on the command line is refused, as a secret
+  given there would stay in the shell's history; it is asked for. A token
+  or key is only kept for the same account and endpoint (`sameAccount`).
 - [`backup.go`](../../internal/backup/backup.go) owns bundle contents and
   sealing. Sync divides the setup into providers, settings, profiles, agents
   and library. Each part, provider keys, memory, usage, sign-ins and the
@@ -242,7 +257,7 @@ A 403 to the read without the condition is the account's
 
 A computer can follow the server instead (`Config.FollowServer`, set only
 by `SetFollowServer`: Settings → Sync → This computer → Follows the
-server, `/api/davsync/follow-server`, or `magpie <webdav|s3|github>
+server, `/api/davsync/follow-server`, or `magpie <webdav|s3|github|azure>
 follow on|off`; Ramon317317 on X). It takes every changed part from the
 file whichever side is newer, never writes the file (not a merged
 sign-in, not a rebuild of a damaged file), and a change made on it is
@@ -370,7 +385,7 @@ it does, and take it back.
   unsaved setup, and its Save and sync is
   the form's ordinary save, without a token. Reached by Settings → Sync →
   Preview a sync, the form's Preview, `/api/davsync/preview`,
-  `/api/davsync/sync-previewed` and `magpie <webdav|s3|github> preview`.
+  `/api/davsync/sync-previewed` and `magpie <webdav|s3|github|azure> preview`.
 - **Undo.** A sync that brings parts in keeps this computer's setup first
   (`keepSealed`, as a join does) and records `state.Applied`. `UndoSync`
   puts those parts back from that file, after keeping what is here now.
@@ -859,7 +874,8 @@ with them (`Parts.AgentFiles`). Back up by itself doesn't carry them.
   creation returns `errChanged`. Other 422
   responses stay actionable errors. Authentication, permission and branch
   failures remain distinct from missing files. Rate limits use sync backoff.
-- The request archive goes to S3 only when sync has a bucket. Its objects are
+- The request archive goes to the bucket only when sync has one: an S3
+  bucket or an Azure Blob container (`SyncBucket`). Its objects are
   separate from the encrypted setup and usage files. In the bucket it is kept
   to `RequestArchiveMB` (1 GiB unless set; synced, as every computer writes
   the one bucket) by `gateway/archive_bucket.go`: the oldest calls past it
@@ -1014,8 +1030,8 @@ dependencies may need installing again there
 
 ```sh
 go test -tags nogui ./internal/davsync ./internal/library ./internal/backup
-go test -tags nogui ./internal/cli -run 'TestGitHubCmd|TestWebdavCmd|TestS3Cmd|TestCommitAsArg'
-node --test internal/gui/tests/github-sync.test.cjs internal/gui/tests/sync-commit-as.test.cjs internal/gui/tests/s3-sync.test.cjs internal/gui/tests/sync-other-kind.test.cjs internal/gui/tests/sync-follow-server.test.cjs internal/gui/tests/sync-agentfiles.test.cjs
+go test -tags nogui ./internal/cli -run 'TestGitHubCmd|TestWebdavCmd|TestS3Cmd|TestAzureCmd|TestCommitAsArg'
+node --test internal/gui/tests/github-sync.test.cjs internal/gui/tests/sync-commit-as.test.cjs internal/gui/tests/s3-sync.test.cjs internal/gui/tests/azure-sync.test.cjs internal/gui/tests/sync-other-kind.test.cjs internal/gui/tests/sync-follow-server.test.cjs internal/gui/tests/sync-agentfiles.test.cjs
 ```
 
 `TestGitHubEmptyRepository` covers the first encrypted backup initializing an
@@ -1045,6 +1061,20 @@ GitHub App's bot and for a backup in parts; `TestGitHubCommitAsChecked`
 covers refused identities, WebDAV dropping it, Status, the setup text and
 the server kept for moving back; `TestCommitAsArg` the CLI's `commit-as`;
 `sync-commit-as.test.cjs` the form.
+
+`TestAzureSharedKeyVectors` checks Shared Key against Azure's documented
+string-to-sign and against signatures computed apart from the code
+(openssl), the emulator's doubled account in the path included.
+`TestAzureSync` syncs two computers through a fake Blob service that
+checks every request's SAS signature or recomputes its Shared Key one, and
+a race between them; `TestAzurePut`, `TestAzureErrors` and
+`TestAzureUsageListingMustFinish` cover conditional writes, expired or
+refused tokens and throttling, and a listing that never ends;
+`TestAzureArchiveBucket` the request archive; `TestConfigureAzureSecret`
+which secret is kept; `TestAzureCmd` the CLI; `azure-sync.test.cjs` the
+form, with a SAS URL and with an account key. No test reaches Azure, and
+none was run against a real account: a container's firewall, a stored
+access policy or a SAS without List is only as the docs describe it.
 
 Go tests use `testenv` homes and HTTP fixtures. Browser tests use isolated
 API fixtures in Chromium and WebKit. A live GitHub write requires a test

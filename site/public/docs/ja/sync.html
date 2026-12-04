@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>複数のコンピュータで magpie を同期：WebDAV・S3・GitHub 同期と暗号化バックアップ · magpie</title>
-<meta name="description" content="magpie はプロバイダーとキー、設定、各エージェントのモデル、ライブラリを WebDAV フォルダ・S3 互換ストレージ・非公開の GitHub リポジトリに 3 分ごとに同期します。パスフレーズで手元で暗号化するのでサーバーには暗号文しかありません。暗号化バックアップを書き出してほかのコンピュータで戻すこともできます。">
+<title>複数のコンピュータで magpie を同期：WebDAV・S3・Azure Blob・GitHub 同期と暗号化バックアップ · magpie</title>
+<meta name="description" content="magpie はプロバイダーとキー、設定、各エージェントのモデル、ライブラリを WebDAV フォルダ・S3 互換ストレージ・Azure Blob コンテナー・非公開の GitHub リポジトリに 3 分ごとに同期します。パスフレーズで手元で暗号化するのでサーバーには暗号文しかありません。暗号化バックアップを書き出してほかのコンピュータで戻すこともできます。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -34,8 +34,8 @@
 <link rel="canonical" href="https://usemagpie.ai/docs/ja/sync">
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
-<meta property="og:title" content="複数のコンピュータで magpie を同期：WebDAV・S3・GitHub">
-<meta property="og:description" content="magpie はプロバイダーとキー、設定、各エージェントのモデル、ライブラリを WebDAV フォルダ・S3 互換ストレージ・非公開の GitHub リポジトリに 3 分ごとに同期します。パスフレーズで手元で暗号化するのでサーバーには暗号文しかありません。暗号化バックアップを書き出してほかのコンピュータで戻すこともできます。">
+<meta property="og:title" content="複数のコンピュータで magpie を同期：WebDAV・S3・Azure Blob・GitHub">
+<meta property="og:description" content="magpie はプロバイダーとキー、設定、各エージェントのモデル、ライブラリを WebDAV フォルダ・S3 互換ストレージ・Azure Blob コンテナー・非公開の GitHub リポジトリに 3 分ごとに同期します。パスフレーズで手元で暗号化するのでサーバーには暗号文しかありません。暗号化バックアップを書き出してほかのコンピュータで戻すこともできます。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/ja/sync">
 <meta name="twitter:card" content="summary_large_image">
@@ -45,8 +45,8 @@
  "@graph": [
   {
    "@type": "TechArticle",
-   "headline": "複数のコンピュータで magpie を同期：WebDAV・S3・GitHub",
-   "description": "magpie はプロバイダーとキー、設定、各エージェントのモデル、ライブラリを WebDAV フォルダ・S3 互換ストレージ・非公開の GitHub リポジトリに 3 分ごとに同期します。パスフレーズで手元で暗号化するのでサーバーには暗号文しかありません。暗号化バックアップを書き出してほかのコンピュータで戻すこともできます。",
+   "headline": "複数のコンピュータで magpie を同期：WebDAV・S3・Azure Blob・GitHub",
+   "description": "magpie はプロバイダーとキー、設定、各エージェントのモデル、ライブラリを WebDAV フォルダ・S3 互換ストレージ・Azure Blob コンテナー・非公開の GitHub リポジトリに 3 分ごとに同期します。パスフレーズで手元で暗号化するのでサーバーには暗号文しかありません。暗号化バックアップを書き出してほかのコンピュータで戻すこともできます。",
    "inLanguage": "ja",
    "url": "https://usemagpie.ai/docs/ja/sync",
    "about": {
@@ -116,7 +116,7 @@
     {
      "@type": "ListItem",
      "position": 3,
-     "name": "複数のコンピュータで magpie を同期：WebDAV・S3・GitHub",
+     "name": "複数のコンピュータで magpie を同期：WebDAV・S3・Azure Blob・GitHub",
      "item": "https://usemagpie.ai/docs/ja/sync"
     }
    ]
@@ -171,7 +171,7 @@
     <a href="#overview">概要</a>
     <a href="#what">同期されるもの</a>
     <a href="#setup">同期をオンにする</a>
-    <a href="#services">3 種類のストレージ</a>
+    <a href="#services">4 種類のストレージ</a>
     <a href="#keep">1 台だけ自分の値を保つ</a>
     <a href="#pick">同期するものを選ぶ・プレビュー・取り消し</a>
     <a href="#backup">一度きりのバックアップと復元</a>
@@ -179,27 +179,28 @@
 
   <article>
     <p class="eyebrow" id="overview">ドキュメント · ガイド</p>
-    <h1>複数のコンピュータで magpie を同期：WebDAV・S3・GitHub</h1>
-    <p class="lede">職場と自宅にコンピュータがあるときや新しいコンピュータにしたとき、プロバイダー・キー・各エージェントのモデルを設定し直す必要はありません。magpie はそれらを 1 つの暗号化ファイルとして自分の WebDAV・S3・非公開 GitHub リポジトリに置き、どのコンピュータもそれに合わせます。</p>
+    <h1>複数のコンピュータで magpie を同期：WebDAV・S3・Azure Blob・GitHub</h1>
+    <p class="lede">職場と自宅にコンピュータがあるときや新しいコンピュータにしたとき、プロバイダー・キー・各エージェントのモデルを設定し直す必要はありません。magpie はそれらを 1 つの暗号化ファイルとして自分の WebDAV・S3・Azure Blob・非公開 GitHub リポジトリに置き、どのコンピュータもそれに合わせます。</p>
     <h2 id="what"><a class="anchor" href="#what">同期されるもの</a></h2>
     <ul><li>プロバイダー（キーも）と、それに選んだ画像。</li><li>設定・プロファイル・各エージェントのモデル。</li><li>ライブラリ：指示セット、MCP サーバー、スキルとそのファイル。</li><li>npm や git から追加したプラグイン。ほかのコンピュータにもインストールされますが、プラグインのサインインは引き継がれません。</li><li>ゲートウェイのキー。設定と一緒に暗号化されます。</li></ul>
     <p>サブスクリプション（Claude・ChatGPT などのアカウント）は含まれないので、コンピュータごとにサインインします。モデルの選択と設定は同期され、サインインすると表示されます。同期の状態に、まだサインインしていないものが出ます。</p>
     <h2 id="setup"><a class="anchor" href="#setup">同期をオンにする</a></h2>
     <ol class="steps">
-      <li><b>同期をオンにする。</b><span class="ui">設定</span> → <span class="ui">同期とバックアップ</span> → <span class="ui">WebDAV / S3 / GitHub 同期</span> でストレージを選ぶか、CLI で：</li>
+      <li><b>同期をオンにする。</b><span class="ui">設定</span> → <span class="ui">同期とバックアップ</span> → <span class="ui">WebDAV / S3 / GitHub / Azure 同期</span> でストレージを選ぶか、CLI で：</li>
     </ol>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="sy-on">コピー</button><pre id="sy-on">magpie webdav on https://dav.jianguoyun.com/dav/ user=me@example.com
 magpie s3 on s3://my-bucket/magpie endpoint=https://<account>.r2.cloudflarestorage.com access-key-id=…
+magpie azure on https://&lt;account&gt;.blob.core.windows.net/&lt;container&gt;/magpie
 magpie github on github://owner/private-backups/settings branch=main
 magpie github                   # where it syncs to and how the last sync went</pre></div>
     <ol class="steps">
       <li><b>どのコンピュータでも同じパスフレーズを使う。</b>ファイルは手元でパスフレーズで暗号化してから送るので、サーバーには暗号文しかありません。</li>
       <li><b>同期を待つ。</b>ゲートウェイが動いている間、3 分ごとに同期します。各コンピュータは読んだ版の上にだけ書くので、2 台の変更はマージされ、失われません。</li>
     </ol>
-    <h2 id="services"><a class="anchor" href="#services">3 種類のストレージ</a></h2>
-    <ul><li><strong>WebDAV</strong>：坚果云・Nextcloud・Synology などの WebDAV サーバー上のフォルダ。</li><li><strong>S3</strong>：AWS S3・Cloudflare R2・Backblaze B2・MinIO・Garage・NAS などの S3 互換サーバー。バケットは先に作っておきます。MinIO や自前のサーバーの多くは <code>path-style=yes</code> が必要です。条件付き書き込みのないサーバー（Aliyun OSS）も使えます。2 台が同時に書いたときは、後の 1 台が次の同期で自分の変更をマージし直します。</li><li><strong>GitHub</strong>：既存の<strong>非公開</strong>リポジトリと、Contents の読み書き権限だけを持つ fine-grained トークン。公開リポジトリは断ります。その履歴から誰でも暗号化された全版を取れてしまうからです。更新ごとに 1 コミットなので、履歴が暗号化バックアップの履歴になります。</li></ul>
+    <h2 id="services"><a class="anchor" href="#services">4 種類のストレージ</a></h2>
+    <ul><li><strong>WebDAV</strong>：坚果云・Nextcloud・Synology などの WebDAV サーバー上のフォルダ。</li><li><strong>S3</strong>：AWS S3・Cloudflare R2・Backblaze B2・MinIO・Garage・NAS などの S3 互換サーバー。バケットは先に作っておきます。MinIO や自前のサーバーの多くは <code>path-style=yes</code> が必要です。条件付き書き込みのないサーバー（Aliyun OSS）も使えます。2 台が同時に書いたときは、後の 1 台が次の同期で自分の変更をマージし直します。</li><li><strong>Azure Blob</strong>：Azure ストレージアカウントのコンテナー。コンテナーの SAS URL（共有アクセストークン。読み取り・追加・作成・書き込み・削除・一覧の権限付き）を貼り付けるか、<span class="ui">詳細設定</span>でアカウントキーを入力します。CLI はどちらも入力を求め、コマンドラインでは受け付けません。コンテナーは先に作っておきます。リクエストアーカイブも S3 バケットと同じくこのコンテナーに送られます。</li><li><strong>GitHub</strong>：既存の<strong>非公開</strong>リポジトリと、Contents の読み書き権限だけを持つ fine-grained トークン。公開リポジトリは断ります。その履歴から誰でも暗号化された全版を取れてしまうからです。更新ごとに 1 コミットなので、履歴が暗号化バックアップの履歴になります。</li></ul>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="sy-s3">コピー</button><pre id="sy-s3">magpie s3 on s3://backups endpoint=http://nas.local:9000 path-style=yes access-key-id=…</pre></div>
-    <p>3 種類を切り替えても、ほかの設定と認証情報は戻すときのために残ります。同期するのは一度に 1 つです。</p>
+    <p>種類を切り替えても、ほかの設定と認証情報は戻すときのために残ります。同期するのは一度に 1 つです。</p>
     <h2 id="keep"><a class="anchor" href="#keep">1 台だけ自分の値を保つ</a></h2>
     <p>あるコンピュータでエージェントのモデルを変えると、ほかのコンピュータにも届きます。同期で変わった値をそのコンピュータで元に戻すと、そのコンピュータは自分の値を保ちます。ほかの選択でもう変わらず、その選択もそこだけに残り、ほかのものは同期を続けます。<span class="ui">このコンピュータだけで保持</span> にそのフィールドが並び、<span class="ui">ほかのコンピュータに合わせる</span> で同期の値に戻ります。</p>
     <p>プロバイダーの設定をコンピュータごとに保ち、プロバイダーの一覧とキーだけを同期することもできます。同期フォームの <span class="ui">詳細設定</span> で <span class="ui">プロバイダは一覧とAPIキーだけ同期</span> にチェックします（または <code>magpie s3 set provider-settings-here=yes</code>）。プロバイダーの追加・削除・名前の変更、キーとその送り先の URL は同期を続け、チェックしたモデル、ルーティング、上限、ヘッダー、プロキシ、オンかオフかといった各プロバイダーの設定はこのコンピュータのままです。新しく来たプロバイダーは、作られたときの設定で入ります。保ちたいコンピュータそれぞれで設定します。</p>

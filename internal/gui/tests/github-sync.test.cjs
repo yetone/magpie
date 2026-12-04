@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForTimeout(300);
       };
       await toEnd();
-      assert.equal(await first.locator(".name").textContent(), tr("WebDAV, S3 or GitHub sync"));
+      assert.equal(await first.locator(".name").textContent(), tr("WebDAV, S3, GitHub or Azure sync"));
       await first.locator(".val button").click();
       const form = list.locator(".sync-form");
       await form.locator(".segs .opt", { hasText: "GitHub" }).click();

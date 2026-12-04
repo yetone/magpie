@@ -223,7 +223,7 @@ magpie claude group/opus-anywhere    # use it
 | `magpie tray` | Start with the menu bar icon only |
 | `magpie log` · `magpie log -f` | Where magpie’s logs are, to send with a report; `-n 200` prints the app log’s last lines, `-f` follows it |
 
-[Keep magpie in sync across computers: WebDAV, S3 and GitHub](https://usemagpie.ai/docs/sync)
+[Keep magpie in sync across computers: WebDAV, S3, Azure Blob and GitHub](https://usemagpie.ai/docs/sync)
 
 ## FAQ
 
@@ -267,7 +267,7 @@ Deleted magpie already (the app in the Trash, the folder removed) and an agent s
 
 ### Can magpie keep its files on another disk, so reinstalling the system doesn’t lose them?
 
-Installed, magpie keeps its settings, providers, usage and library in `~/.config/magpie` (`C:\Users\<you>\.config\magpie` on Windows). It backs them up by itself once a day, into `auto-backups` in that same folder, so a reinstalled system loses the backups too; Settings → Sync and backup says so under Backup folder. Click Change… there and pick a folder on another disk (`D:\magpie-backups`) or one a cloud drive syncs. After a reinstall, install magpie, pick the same folder there and Restore… the newest version. Backups hold no API keys; Sign-ins in backups adds subscription accounts and plugin sign-ins, sealed with a passphrase. To carry the keys too, sync to a WebDAV folder, an S3 bucket or a GitHub repository, sealed with a passphrase, in the same place.
+Installed, magpie keeps its settings, providers, usage and library in `~/.config/magpie` (`C:\Users\<you>\.config\magpie` on Windows). It backs them up by itself once a day, into `auto-backups` in that same folder, so a reinstalled system loses the backups too; Settings → Sync and backup says so under Backup folder. Click Change… there and pick a folder on another disk (`D:\magpie-backups`) or one a cloud drive syncs. After a reinstall, install magpie, pick the same folder there and Restore… the newest version. Backups hold no API keys; Sign-ins in backups adds subscription accounts and plugin sign-ins, sealed with a passphrase. To carry the keys too, sync to a WebDAV folder, an S3 bucket, an Azure Blob container or a GitHub repository, sealed with a passphrase, in the same place.
 
 To keep magpie’s own files on that disk (an external SSD, say), click Move… beside Data folder in the same place and pick a folder there. magpie restarts, moves its files and cache into a folder named `magpie` inside it, and leaves a link where they were, so nothing else changes. Keep the disk connected: without it magpie won’t open until it is back. Move back brings them home. `magpie data move <folder>` does the same from a terminal. On Windows a folder can’t move while something runs from it, such as an MCP server an agent started: magpie names what does, and you quit those agents first.
 
@@ -10260,9 +10260,9 @@ Related: [Use DeepSeek, Kimi, GLM or your Claude and ChatGPT subscription in Ope
 
 Source: https://usemagpie.ai/docs/sync
 
-# Keep magpie in sync across computers: WebDAV, S3 and GitHub
+# Keep magpie in sync across computers: WebDAV, S3, Azure Blob and GitHub
 
-With a computer at work and one at home, or a new one, there is no need to set up providers, keys and every agent's model again. magpie keeps them as one encrypted file on your own WebDAV, S3 or private GitHub repo, and every computer follows it.
+With a computer at work and one at home, or a new one, there is no need to set up providers, keys and every agent's model again. magpie keeps them as one encrypted file on your own WebDAV, S3, Azure Blob or private GitHub repo, and every computer follows it.
 
 ## What is synced
 
@@ -10276,11 +10276,12 @@ Subscriptions (Claude, ChatGPT and other accounts) are not in it: sign in to the
 
 ## Turn it on
 
-1. **Turn on sync..** Pick a kind of storage in Settings → Sync and backup → WebDAV, S3 or GitHub sync, or from the CLI:
+1. **Turn on sync..** Pick a kind of storage in Settings → Sync and backup → WebDAV, S3, GitHub or Azure sync, or from the CLI:
 
 ```
 magpie webdav on https://dav.jianguoyun.com/dav/ user=me@example.com
 magpie s3 on s3://my-bucket/magpie endpoint=https://.r2.cloudflarestorage.com access-key-id=…
+magpie azure on https://<account>.blob.core.windows.net/<container>/magpie
 magpie github on github://owner/private-backups/settings branch=main
 magpie github                   # where it syncs to and how the last sync went
 ```
@@ -10288,17 +10289,18 @@ magpie github                   # where it syncs to and how the last sync went
 1. **Use one passphrase on every computer..** The file is sealed on your machine with it before it goes up, so the server holds only ciphertext.
 2. **Let it sync..** Every 3 minutes while the gateway runs. Each computer writes only over the version it read, so changes from two computers are merged, not lost.
 
-## Three kinds of storage
+## Four kinds of storage
 
 - **WebDAV**: a folder on a WebDAV server such as 坚果云 (Nutstore), Nextcloud or a Synology.
 - **S3**: AWS S3, Cloudflare R2, Backblaze B2, MinIO, Garage, a NAS or any S3-compatible server. The bucket must exist; MinIO and most servers you run yourself need `path-style=yes`. A server without conditional writes works too (Aliyun OSS): when two computers write at once, the later one merges its change back in at its next sync.
+- **Azure Blob**: a container in an Azure Storage account. Paste the container's SAS URL (Shared access tokens, with Read, Add, Create, Write, Delete and List), or give the account key under Advanced; the CLI asks for either, never in a command line. The container must exist, and the request archive goes there as it would to an S3 bucket.
 - **GitHub**: an existing **private** repository, with a fine-grained token that has Contents read and write. A public one is refused, since its history would give anyone every sealed version. Each update is a commit, so the history is the encrypted backup's.
 
 ```
 magpie s3 on s3://backups endpoint=http://nas.local:9000 path-style=yes access-key-id=…
 ```
 
-Switching between the three keeps the others' settings and credentials for switching back; one syncs at a time.
+Switching between them keeps the others' settings and credentials for switching back; one syncs at a time.
 
 ## A computer keeping its own
 
@@ -12526,7 +12528,7 @@ The MCP servers magpie starts, or writes into an agent’s config, are asked not
 
 `install-id` and `stats-sent` are in magpie’s folder: `~/.config/magpie` on macOS and Linux, `%USERPROFILE%\.config\magpie` on Windows, `$XDG_CONFIG_HOME/magpie` when that is set, and the data folder of a portable magpie. `partner-counts.json` is in `~/.cache/magpie` (`$XDG_CACHE_HOME/magpie`, or `cache` in a portable magpie’s data folder). You can delete any of them: a deleted `install-id` is replaced by a new random one at the next send, so you are counted as a new user; with the count off, none of them is written again.
 
-The request archive (the Request archive switch on the Usage page, above the list of requests) is **off by default**. Turned on while sync has no S3 bucket, it keeps each gateway call’s headers and bodies, secrets masked as for the S3 archive, in `request-archive` in magpie’s folder, one file per call, readable by your user only. It grows to 1 GiB (`requestArchiveLocalMB` in settings.json) and the oldest calls are removed past that. The switch is this computer’s own: sync never turns it on at another computer. With an S3 bucket the calls go to the bucket instead, kept to 1 GiB there too (`requestArchiveMB`), the oldest removed past it, and nothing is written here. Delete the folder whenever you like.
+The request archive (the Request archive switch on the Usage page, above the list of requests) is **off by default**. Turned on while sync has no S3 bucket or Azure Blob container, it keeps each gateway call’s headers and bodies, secrets masked as for the S3 archive, in `request-archive` in magpie’s folder, one file per call, readable by your user only. It grows to 1 GiB (`requestArchiveLocalMB` in settings.json) and the oldest calls are removed past that. The switch is this computer’s own: sync never turns it on at another computer. With one, the calls go there instead, kept to 1 GiB there too (`requestArchiveMB`), the oldest removed past it, and nothing is written here. Delete the folder whenever you like.
 
 The app writes a log of what it did, `app.log`, in `~/Library/Logs/magpie` on macOS, `%LOCALAPPDATA%\magpie\logs` on Windows and `~/.local/state/magpie` on Linux (see [Where is magpie’s log?](https://usemagpie.ai/docs/start#log)), readable by your user only. It names what magpie did and the errors it met, never keys, prompts or replies, and stays on your computer unless you send it. It is kept to 5 MiB, with one older file, `app.old.log`. Delete them whenever you like.
 

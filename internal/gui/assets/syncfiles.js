@@ -1,4 +1,5 @@
-// Settings › Sync's forms: the server's (WebDAV, S3 or GitHub), Export and
+// Settings › Sync's forms: the server's (WebDAV, S3, GitHub or Azure
+// Blob), Export and
 // Import, what putting a file's sign-ins in came to (qianxunji,
 // curtinp118 on Discord), and the asks before a Restore or an Upload
 // (#847, #5720). app.js imports this when one of them opens (syncFile), so
@@ -24,7 +25,7 @@ window.davForm = function (v) {
   const saved = t("saved · type a new one to replace it");
   const servers = syncServers(v);
   const server = (k) => active === k ? v : servers[k] || {};
-  const dav = server("webdav"), bk = server("s3"), gh = server("github");
+  const dav = server("webdav"), bk = server("s3"), gh = server("github"), az = server("azure");
   const url = input(dav.url || "", "https://dav.jianguoyun.com/dav/");
   const user = input(dav.user || "", t("user name"));
   const pass = input("", dav.passwordSet ? saved : t("password, or an app password"), "password");
@@ -42,6 +43,15 @@ window.davForm = function (v) {
   const branch = input(gh.branch || "", t("default branch"));
   const ghPrefix = input(ghParts?.[2] || "", t("optional"));
   const token = input("", gh.passwordSet ? saved : t("GitHub token"), "password");
+  // Azure Blob's (canlee886 on X): the container's SAS URL as the portal
+  // gives it, pasted whole; the server keeps its token as the secret and
+  // shows the address back without it. The account key instead goes under
+  // Advanced
+  const container = input(az.container || "", "https://<account>.blob.core.windows.net/<container>?sv=…&sig=…");
+  const accountKey = input("", az.accountKey ? saved : t("storage account key"), "password");
+  accountKey.setAttribute("aria-label", t("Account key"));
+  const azKeyL = el("div", "sync-azure-key");
+  azKeyL.append(el("span", "", t("Account key")), accountKey);
   const phrase = input("", v.passphraseSet ? saved : t("the same on every computer"), "password");
   // what syncs (#6428, jinpwng on X): a part not ticked stays as it is on
   // each computer, and the server keeps the others' copy of it
@@ -120,8 +130,8 @@ window.davForm = function (v) {
   asDefault.onclick = () => { gitName.value = def.name || ""; gitEmail.value = def.email || ""; defShow(); };
   const what = el("div", "stack");
   what.append(provL, keysL, setL, agentsL, libL, memL);
-  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName });
-  advIn.append(commitL, commitSay, ownL, profL, skL, mcpL, useL, siL, exL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
+  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey });
+  advIn.append(commitL, commitSay, azKeyL, ownL, profL, skL, mcpL, useL, siL, exL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
   const davFields = [...field(t("Address"), url, t("A folder named magpie is made in it.")),
     ...field(t("User"), user),
     ...field(t("Password"), pass)];
@@ -136,6 +146,9 @@ window.davForm = function (v) {
     ...field(t("Branch"), branch, t("Empty uses the repository's default branch. Empty repositories are initialized by the first sync; other branches must already exist.")),
     ...field(t("Folder"), ghPrefix, t("The encrypted backup goes in <folder>/magpie/magpie.magpie-backup. Each update creates a commit.")),
     ...field(t("GitHub token"), token, t("A fine-grained token for this repository with Contents: read and write. Kept on this computer, separately from the library's GitHub token."))];
+  const azFields = field(t("Container"), container, az.passwordSet && !az.accountKey
+    ? t("Its SAS token is saved: paste a new SAS URL to replace it.")
+    : t("The container's SAS URL, with Read, Add, Create, Write, Delete and List. A folder named magpie is made in it."));
   // which one is synced to, and that the other's settings stay
   const to = field(t("Sync to"), segs(Object.entries(syncNames).map(([id, n]) => [id, id === active ? t("{kind} · on", { kind: n }) : n]), kind, (k) => { kind = k; show(); }), " ");
   const where = to[1].querySelector(".hint");
@@ -145,6 +158,8 @@ window.davForm = function (v) {
     for (const x of davFields) x.hidden = kind !== "webdav";
     for (const x of s3Fields) x.hidden = kind !== "s3";
     for (const x of ghFields) x.hidden = kind !== "github";
+    for (const x of azFields) x.hidden = kind !== "azure";
+    azKeyL.hidden = kind !== "azure";
     commitL.hidden = commitSay.hidden = kind !== "github";
     where.textContent = !active ? ""
       : kind === active ? (other ? t("Syncing here now. The {other} settings are kept, not synced to: pick {other} to see them.", { other }) : t("Syncing here now."))
@@ -153,7 +168,7 @@ window.davForm = function (v) {
     save.textContent = !active ? t("Turn on") : kind === active ? t("Save") : t("Move sync to {kind}", { kind: syncNames[kind] });
   };
   ed.append(...to,
-    ...davFields, ...s3Fields, ...ghFields,
+    ...davFields, ...s3Fields, ...ghFields, ...azFields,
     ...field(t("Passphrase"), phrase, t("The file is sealed with it on this computer; the server only ever sees it sealed. Keep it: without it the file can't be opened.")),
     ...field(t("What syncs"), what, t("What isn't ticked stays as it is on each computer.")),
     ...field("", adv));
@@ -177,7 +192,7 @@ window.davForm = function (v) {
   // the form once the passphrase it was sealed with is typed
   let pasted = "";
   const fill = (s) => {
-    kind = /^s3:\/\//i.test(s.url) ? "s3" : /^github:\/\//i.test(s.url) ? "github" : "webdav";
+    kind = /^s3:\/\//i.test(s.url) ? "s3" : /^github:\/\//i.test(s.url) ? "github" : /^azure:\/\//i.test(s.url) ? "azure" : "webdav";
     if (kind === "s3") {
       const m = /^s3:\/\/([^/]*)\/?(.*)$/i.exec(s.url);
       bucket.value = m[1]; prefix.value = m[2];
@@ -187,6 +202,15 @@ window.davForm = function (v) {
       repo.value = m?.[1] || ""; ghPrefix.value = m?.[2] || ""; branch.value = s.branch || ""; token.value = s.password || "";
       gitName.value = s.gitName || def.name || ""; gitEmail.value = s.gitEmail || def.email || ""; defShow();
       if (s.gitName) adv.open = true;
+    } else if (kind === "azure") {
+      // azure://<account>/<container>[/<prefix>] back to the portal's
+      // address, the SAS token after it; an account key in its own field
+      const m = /^azure:\/\/([^/]+)\/?(.*)$/i.exec(s.url) || [];
+      const e = (s.endpoint || "").replace(/\/+$/, "");
+      const sas = /(^|&)sig=/.test(s.password || "");
+      container.value = (e ? (e.includes("://") ? e : "https://" + e) : "https://" + m[1] + ".blob.core.windows.net") + "/" + (m[2] || "") + (sas ? "?" + s.password : "");
+      accountKey.value = sas ? "" : s.password || "";
+      if (accountKey.value) adv.open = true;
     } else { url.value = s.url; user.value = s.user || ""; pass.value = s.password || ""; }
     keys.checked = !!s.keys; agents.checked = !!s.agents; lib.checked = !!s.library; mem.checked = !!s.memory; use.checked = !!s.usage; si.checked = !!s.signIns; af.checked = !!s.agentFiles;
     // left out only when the setup says so: one from before the choice syncs them
@@ -229,6 +253,9 @@ window.davForm = function (v) {
   const form = () => {
     const b = bucket.value.trim(), p = prefix.value.trim().replace(/^\/+|\/+$/g, "");
     if (kind === "s3" && !b) return t("Name the bucket");
+    const azURL = container.value.trim();
+    if (kind === "azure" && !/^https?:\/\/[^/?#]+\/[^/?#]/i.test(azURL)) return t("Paste the container's SAS URL");
+    if (kind === "azure" && !az.passwordSet && !/[?&]sig=/.test(azURL) && !accountKey.value.trim()) return t("Paste the SAS URL with its token, or give the account key under Advanced");
     const repository = repo.value.trim().replace(/^https:\/\/github\.com\//i, "").replace(/\/+$/, "").replace(/\.git$/i, "");
     const ghFolder = ghPrefix.value.trim().replace(/^\/+|\/+$/g, "");
     if (kind === "github" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) return t("Name the GitHub repository as owner/repo");
@@ -241,6 +268,8 @@ window.davForm = function (v) {
     const where = kind === "github"
       ? { url: "github://" + repository + (ghFolder ? "/" + ghFolder : ""), branch: branch.value.trim(), password: token.value.trim(),
         ...(custom || gh.gitName ? { gitName: custom ? asName : "", gitEmail: custom ? asEmail : "" } : {}) }
+      : kind === "azure"
+      ? { container: azURL, password: accountKey.value.trim() }
       : kind === "s3"
       ? { url: "s3://" + b + (p ? "/" + p : ""), user: keyID.value.trim(), password: secret.value, endpoint: endpoint.value.trim(), region: region.value.trim(), pathStyle: pathStyle.checked }
       : { url: url.value.trim(), user: user.value.trim(), password: pass.value };

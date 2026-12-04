@@ -46,7 +46,7 @@ func TestOneShotCommandsStartNoPluginHost(t *testing.T) {
 		{"settings"}, {"settings", "list"}, {"settings", "list", "--json"}, {"settings", "get", "signInLinkOnly"},
 		{"plugin"}, {"plugin", "list"}, {"plugin", "ls"}, {"plugin", "list", "--json"}, {"plugin", "--json"},
 		{"plugin", "dump"}, {"plugin", "dump", "--json"}, {"plugin", "registry"}, {"plugin", "builtin"},
-		{"github", "preview"}, {"github"}, {"webdav"}, {"s3"},
+		{"github", "preview"}, {"github"}, {"webdav"}, {"s3"}, {"azure"},
 		{"ls"}, {"status"}, {"presets"}, {"visible"}, {"search"}, {"sessions"}, {"gateway-key"},
 		{"library"}, {"artifacts"}, {"profiles"},
 	} {

@@ -23,7 +23,7 @@ type archiveStore interface {
 }
 
 var archiveBucket = func() (archiveStore, bool) {
-	b, ok := davsync.S3Bucket()
+	b, ok := davsync.SyncBucket()
 	return b, ok
 }
 
@@ -102,7 +102,7 @@ func openArchive(r *http.Request) (io.ReadCloser, int64, string, error) {
 // archiveRoutes are the request archive: its switch on the Usage page, a
 // call read back from this computer or the bucket by its date and id, for
 // the Usage and Routing pages, and its file, downloaded whole
-// (gateway/archive.go). With sync to an S3 bucket the switch is
+// (gateway/archive.go). With sync to an S3 bucket or an Azure Blob container the switch is
 // RequestArchive, which sync carries to every computer; with none it is
 // RequestArchiveLocal, this computer's own, and calls are kept on its disk.
 func archiveRoutes(mux *http.ServeMux) {
@@ -113,7 +113,7 @@ func archiveRoutes(mux *http.ServeMux) {
 			return
 		}
 		s := settings.Load()
-		if _, ok := davsync.S3Bucket(); ok {
+		if _, ok := davsync.SyncBucket(); ok {
 			s.RequestArchive = in.On
 		} else {
 			s.RequestArchiveLocal = in.On
@@ -230,7 +230,7 @@ type archiveJSON struct {
 func archiveState() archiveJSON {
 	s := settings.Load()
 	var a archiveJSON
-	if b, ok := davsync.S3Bucket(); ok {
+	if b, ok := davsync.SyncBucket(); ok {
 		a.On, a.Bucket, a.Cap = s.RequestArchive, b.Where(), gateway.BucketArchiveCap()
 	} else {
 		a.On, a.Folder, a.Cap = s.RequestArchiveLocal, tilde(gateway.LocalArchive().Dir), gateway.LocalArchiveCap()

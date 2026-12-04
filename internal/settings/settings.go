@@ -408,7 +408,7 @@ type Settings struct {
 	// (gateway/request_text.go). The request archive is apart from it.
 	HideRequestText bool `json:"hideRequestText,omitempty"`
 	// RequestArchive keeps each call the gateway serves — its headers and
-	// bodies both ways, secrets taken out — in the S3 bucket sync keeps
+	// bodies both ways, secrets taken out — in the S3 bucket (or Azure Blob container) sync keeps
 	// its backup in (gateway/archive.go), for looking into a request later.
 	RequestArchive bool `json:"requestArchive,omitempty"`
 	// RequestArchiveMaxMB is how much of each body the archive keeps, in

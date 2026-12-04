@@ -44,7 +44,7 @@ type ServerFile struct {
 type notBackup struct {
 	f     ServerFile
 	where string // the file and server, as messages name them
-	cmd   string // the CLI command: "webdav", "s3" or "github"
+	cmd   string // the CLI command: "webdav", "s3", "github" or "azure"
 	err   error
 }
 
@@ -79,6 +79,9 @@ func (e *notBackup) Error() string {
 		if e.cmd == "s3" {
 			return fmt.Sprintf("reading %s, the server answered with %s: check the endpoint is the S3 API's, not the storage's website or console", e.where, got)
 		}
+		if e.cmd == "azure" {
+			return fmt.Sprintf("reading %s, the server answered with %s: check the endpoint is the storage account's Blob service (https://<account>.blob.core.windows.net), not a website in front of it", e.where, got)
+		}
 		return fmt.Sprintf("reading %s, the server answered with %s: check the address is the server's WebDAV address (坚果云: https://dav.jianguoyun.com/dav/, Nextcloud: https://…/remote.php/dav/files/<user>/), not its web page, and that no sign-in page or proxy stands in front of it", e.where, got)
 	case "format":
 		return fmt.Sprintf("%s is a %q file, not a magpie backup: another app keeps a file there. Point sync at another folder, or %s", e.where, f.Format, upload)
@@ -102,6 +105,12 @@ func fileWhere(c Config) string {
 		}
 		return "the file in the S3 bucket"
 	}
+	if c.Azure() {
+		if a, err := newAzure(c); err == nil {
+			return a.where()
+		}
+		return "the file in the Azure Blob container"
+	}
 	return "the file " + folder + "/" + file + " on the WebDAV server"
 }
 
@@ -111,6 +120,9 @@ func cmdOf(c Config) string {
 	}
 	if c.S3() {
 		return "s3"
+	}
+	if c.Azure() {
+		return "azure"
 	}
 	return "webdav"
 }

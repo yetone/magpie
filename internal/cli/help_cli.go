@@ -107,6 +107,8 @@ func helpFor(args []string) string {
 		return s3Usage
 	case "github":
 		return githubUsage
+	case "azure":
+		return azureUsage
 	case "claude-code":
 		return claudeCodeUsage
 	case "settings":

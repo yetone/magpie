@@ -95,7 +95,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // no Copy setup while sync is off: there is nothing to copy
       assert.equal(await form.locator(".bar .sync-copy").count(), 0);
       const address = form.locator("input").first();
-      const phrase = form.locator("input[type=password]").last();
+      const phrase = form.locator("input[type=password]:visible").last();
       const note = form.locator(".editor-error");
       const pasted = await address.evaluate((i, s) => {
         i.focus();
@@ -136,7 +136,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
     test(`${engine} ${lang} ${width}px: the pasted setup shows S3 picked before Turn on`, async (t) => {
       const { page, form, errors } = await open(engine, lang, width, false, t);
-      const phrase = form.locator("input[type=password]").last();
+      const phrase = form.locator("input[type=password]:visible").last();
       await phrase.fill("correct horse");
       await phrase.evaluate((i, s) => {
         const dt = new DataTransfer();

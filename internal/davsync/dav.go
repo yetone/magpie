@@ -148,6 +148,9 @@ func newRemote(c Config) (remote, error) {
 	if c.S3() {
 		return newS3(c)
 	}
+	if c.Azure() {
+		return newAzure(c)
+	}
 	return newDAV(c)
 }
 

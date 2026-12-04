@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>多台电脑同步 magpie 配置：坚果云 WebDAV、S3、GitHub 同步与加密备份 · magpie</title>
-<meta name="description" content="magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。">
+<title>多台电脑同步 magpie 配置：坚果云 WebDAV、S3、Azure Blob、GitHub 同步与加密备份 · magpie</title>
+<meta name="description" content="magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -34,8 +34,8 @@
 <link rel="canonical" href="https://usemagpie.ai/docs/zh/sync">
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
-<meta property="og:title" content="多台电脑同步 magpie 配置：WebDAV、S3、GitHub">
-<meta property="og:description" content="magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。">
+<meta property="og:title" content="多台电脑同步 magpie 配置：WebDAV、S3、Azure Blob、GitHub">
+<meta property="og:description" content="magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/zh/sync">
 <meta name="twitter:card" content="summary_large_image">
@@ -45,8 +45,8 @@
  "@graph": [
   {
    "@type": "TechArticle",
-   "headline": "多台电脑同步 magpie 配置：WebDAV、S3、GitHub",
-   "description": "magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。",
+   "headline": "多台电脑同步 magpie 配置：WebDAV、S3、Azure Blob、GitHub",
+   "description": "magpie 可以把供应商和 Key、设置、每个 Agent 的模型和资料库同步到坚果云等 WebDAV、S3 兼容存储、Azure Blob 容器或私有 GitHub 仓库，每 3 分钟一次，在本机用口令加密，服务器上只有密文；也能导出加密备份，到另一台电脑上恢复。",
    "inLanguage": "zh-CN",
    "url": "https://usemagpie.ai/docs/zh/sync",
    "about": {
@@ -116,7 +116,7 @@
     {
      "@type": "ListItem",
      "position": 3,
-     "name": "多台电脑同步 magpie 配置：WebDAV、S3、GitHub",
+     "name": "多台电脑同步 magpie 配置：WebDAV、S3、Azure Blob、GitHub",
      "item": "https://usemagpie.ai/docs/zh/sync"
     }
    ]
@@ -171,7 +171,7 @@
     <a href="#overview">是什么</a>
     <a href="#what">同步哪些内容</a>
     <a href="#setup">开启同步</a>
-    <a href="#services">三种存储</a>
+    <a href="#services">四种存储</a>
     <a href="#keep">某台电脑保留自己的设置</a>
     <a href="#pick">选择同步内容、预览、撤销</a>
     <a href="#backup">一次性备份和恢复</a>
@@ -179,27 +179,28 @@
 
   <article>
     <p class="eyebrow" id="overview">文档 · 指南</p>
-    <h1>多台电脑同步 magpie 配置：WebDAV、S3、GitHub</h1>
-    <p class="lede">在公司和家里各有一台电脑，或者换了新电脑时，不用把供应商、Key 和每个 Agent 的模型再配一遍。magpie 把它们存成一个加密文件，放在你自己的 WebDAV、S3 或私有 GitHub 仓库里，每台电脑都跟它保持一致。</p>
+    <h1>多台电脑同步 magpie 配置：WebDAV、S3、Azure Blob、GitHub</h1>
+    <p class="lede">在公司和家里各有一台电脑，或者换了新电脑时，不用把供应商、Key 和每个 Agent 的模型再配一遍。magpie 把它们存成一个加密文件，放在你自己的 WebDAV、S3、Azure Blob 或私有 GitHub 仓库里，每台电脑都跟它保持一致。</p>
     <h2 id="what"><a class="anchor" href="#what">同步哪些内容</a></h2>
     <ul><li>供应商（连同 Key）和给它们选的图标。</li><li>设置、配置档、每个 Agent 的模型。</li><li>资料库：指令集、MCP 服务器、技能和它们的文件。</li><li>从 npm 或 git 加的插件，会在另一台电脑上装好；插件的登录不会带过去。</li><li>网关密钥，加密后和设置一起同步。</li></ul>
     <p>订阅（Claude、ChatGPT 等账号）不在里面，要在每台电脑上各自登录；它们的模型选择和设置会同步过来，登录后就能看到。同步状态会列出还没登录的订阅。</p>
     <h2 id="setup"><a class="anchor" href="#setup">开启同步</a></h2>
     <ol class="steps">
-      <li><b>打开同步。</b>在 <span class="ui">设置</span> → <span class="ui">同步与备份</span> → <span class="ui">WebDAV / S3 / GitHub 同步</span> 里选一种存储，或者在命令行：</li>
+      <li><b>打开同步。</b>在 <span class="ui">设置</span> → <span class="ui">同步与备份</span> → <span class="ui">WebDAV / S3 / GitHub / Azure 同步</span> 里选一种存储，或者在命令行：</li>
     </ol>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="sy-on">复制</button><pre id="sy-on">magpie webdav on https://dav.jianguoyun.com/dav/ user=me@example.com
 magpie s3 on s3://my-bucket/magpie endpoint=https://<account>.r2.cloudflarestorage.com access-key-id=…
+magpie azure on https://&lt;account&gt;.blob.core.windows.net/&lt;container&gt;/magpie
 magpie github on github://owner/private-backups/settings branch=main
 magpie github                   # where it syncs to and how the last sync went</pre></div>
     <ol class="steps">
       <li><b>每台电脑用同一个口令。</b>文件在本机用口令加密后才上传，服务器上只有密文。</li>
       <li><b>等它同步。</b>网关运行时每 3 分钟同步一次。每台电脑只覆盖它读到的那个版本，两台电脑之间的修改会合并，不会丢。</li>
     </ol>
-    <h2 id="services"><a class="anchor" href="#services">三种存储</a></h2>
-    <ul><li><strong>WebDAV</strong>：坚果云、Nextcloud、群晖等 WebDAV 服务器上的一个文件夹。</li><li><strong>S3</strong>：AWS S3、Cloudflare R2、Backblaze B2、MinIO、Garage、NAS 或任何兼容 S3 的服务器。桶要先建好；自己搭的服务器和 MinIO 一般要加 <code>path-style=yes</code>。不支持条件写入的服务器也能用（比如阿里云 OSS），两台电脑同时写时，后一台会在下次同步时把自己的修改再合并上去。</li><li><strong>GitHub</strong>：一个已有的<strong>私有</strong>仓库，用只有 Contents 读写权限的细粒度 Token。公开仓库会被拒绝，因为它的历史会让任何人拿到每个加密版本。每次更新是一个提交，仓库历史就是加密备份的历史。</li></ul>
+    <h2 id="services"><a class="anchor" href="#services">四种存储</a></h2>
+    <ul><li><strong>WebDAV</strong>：坚果云、Nextcloud、群晖等 WebDAV 服务器上的一个文件夹。</li><li><strong>S3</strong>：AWS S3、Cloudflare R2、Backblaze B2、MinIO、Garage、NAS 或任何兼容 S3 的服务器。桶要先建好；自己搭的服务器和 MinIO 一般要加 <code>path-style=yes</code>。不支持条件写入的服务器也能用（比如阿里云 OSS），两台电脑同时写时，后一台会在下次同步时把自己的修改再合并上去。</li><li><strong>Azure Blob</strong>：Azure 存储账户里的一个容器。粘贴容器的 SAS URL（共享访问令牌，需有读取、添加、创建、写入、删除和列出权限），或在<span class="ui">高级</span>里填账户密钥；命令行会提示输入，不接受写在命令里。容器要先建好，请求存档也会存到这个容器，和 S3 存储桶一样。</li><li><strong>GitHub</strong>：一个已有的<strong>私有</strong>仓库，用只有 Contents 读写权限的细粒度 Token。公开仓库会被拒绝，因为它的历史会让任何人拿到每个加密版本。每次更新是一个提交，仓库历史就是加密备份的历史。</li></ul>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="sy-s3">复制</button><pre id="sy-s3">magpie s3 on s3://backups endpoint=http://nas.local:9000 path-style=yes access-key-id=…</pre></div>
-    <p>在三种之间切换时，另外两种的设置和凭据会保留，方便切回来；同一时间只用一种。</p>
+    <p>在几种之间切换时，其他几种的设置和凭据会保留，方便切回来；同一时间只用一种。</p>
     <h2 id="keep"><a class="anchor" href="#keep">某台电脑保留自己的设置</a></h2>
     <p>在一台电脑上改了 Agent 的模型，其他电脑会跟着改。如果同步改了某台电脑上的值，你又在那台电脑上改了回去，那台电脑就保留自己的：别的电脑的选择不再改它，它的选择也只留在它自己这里，其他内容照常同步。<span class="ui">仅本机保留</span> 列出这些字段，点 <span class="ui">跟随其他电脑</span> 就重新用同步的值。</p>
     <p>每台电脑也可以保留自己的供应商设置，只同步供应商列表和它们的 Key：在同步表单的 <span class="ui">高级</span> 里勾选 <span class="ui">供应商只同步列表和 API Key</span>（或 <code>magpie s3 set provider-settings-here=yes</code>）。增删和改名的供应商、它们的 Key 以及 Key 对应的地址照常同步；每个供应商的设置，比如勾选的模型、路由、限额、请求头、代理和开关，保持这台电脑自己的。新同步过来的供应商带着它原来的设置。要保留的每台电脑各自勾选。</p>

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Keep magpie in sync across computers: WebDAV, S3 and GitHub sync and encrypted backups · magpie</title>
-<meta name="description" content="magpie syncs your providers and keys, settings, every agent's model and the library to a WebDAV folder, S3-compatible storage or a private GitHub repo every 3 minutes, sealed on your machine with a passphrase so the server holds only ciphertext; or export an encrypted backup and restore it elsewhere.">
+<title>Keep magpie in sync across computers: WebDAV, S3, Azure Blob and GitHub sync and encrypted backups · magpie</title>
+<meta name="description" content="magpie syncs your providers and keys, settings, every agent's model and the library to a WebDAV folder, S3-compatible storage, an Azure Blob container or a private GitHub repo every 3 minutes, sealed on your machine with a passphrase so the server holds only ciphertext; or export an encrypted backup and restore it elsewhere.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa">
 <script>
@@ -34,8 +34,8 @@
 <link rel="canonical" href="https://usemagpie.ai/docs/sync">
 <link rel="stylesheet" href="/docs.css">
 <meta property="og:site_name" content="magpie">
-<meta property="og:title" content="Keep magpie in sync across computers: WebDAV, S3 and GitHub">
-<meta property="og:description" content="magpie syncs your providers and keys, settings, every agent's model and the library to a WebDAV folder, S3-compatible storage or a private GitHub repo every 3 minutes, sealed on your machine with a passphrase so the server holds only ciphertext; or export an encrypted backup and restore it elsewhere.">
+<meta property="og:title" content="Keep magpie in sync across computers: WebDAV, S3, Azure Blob and GitHub">
+<meta property="og:description" content="magpie syncs your providers and keys, settings, every agent's model and the library to a WebDAV folder, S3-compatible storage, an Azure Blob container or a private GitHub repo every 3 minutes, sealed on your machine with a passphrase so the server holds only ciphertext; or export an encrypted backup and restore it elsewhere.">
 <meta property="og:image" content="https://usemagpie.ai/img/og.png">
 <meta property="og:url" content="https://usemagpie.ai/docs/sync">
 <meta name="twitter:card" content="summary_large_image">
@@ -45,8 +45,8 @@
  "@graph": [
   {
    "@type": "TechArticle",
-   "headline": "Keep magpie in sync across computers: WebDAV, S3 and GitHub",
-   "description": "magpie syncs your providers and keys, settings, every agent's model and the library to a WebDAV folder, S3-compatible storage or a private GitHub repo every 3 minutes, sealed on your machine with a passphrase so the server holds only ciphertext; or export an encrypted backup and restore it elsewhere.",
+   "headline": "Keep magpie in sync across computers: WebDAV, S3, Azure Blob and GitHub",
+   "description": "magpie syncs your providers and keys, settings, every agent's model and the library to a WebDAV folder, S3-compatible storage, an Azure Blob container or a private GitHub repo every 3 minutes, sealed on your machine with a passphrase so the server holds only ciphertext; or export an encrypted backup and restore it elsewhere.",
    "inLanguage": "en",
    "url": "https://usemagpie.ai/docs/sync",
    "about": {
@@ -116,7 +116,7 @@
     {
      "@type": "ListItem",
      "position": 3,
-     "name": "Keep magpie in sync across computers: WebDAV, S3 and GitHub",
+     "name": "Keep magpie in sync across computers: WebDAV, S3, Azure Blob and GitHub",
      "item": "https://usemagpie.ai/docs/sync"
     }
    ]
@@ -171,7 +171,7 @@
     <a href="#overview">What it is</a>
     <a href="#what">What is synced</a>
     <a href="#setup">Turn it on</a>
-    <a href="#services">Three kinds of storage</a>
+    <a href="#services">Four kinds of storage</a>
     <a href="#keep">A computer keeping its own</a>
     <a href="#pick">Pick what syncs, preview, undo</a>
     <a href="#backup">A one-off backup and restore</a>
@@ -179,27 +179,28 @@
 
   <article>
     <p class="eyebrow" id="overview">Docs · Guide</p>
-    <h1>Keep magpie in sync across computers: WebDAV, S3 and GitHub</h1>
-    <p class="lede">With a computer at work and one at home, or a new one, there is no need to set up providers, keys and every agent's model again. magpie keeps them as one encrypted file on your own WebDAV, S3 or private GitHub repo, and every computer follows it.</p>
+    <h1>Keep magpie in sync across computers: WebDAV, S3, Azure Blob and GitHub</h1>
+    <p class="lede">With a computer at work and one at home, or a new one, there is no need to set up providers, keys and every agent's model again. magpie keeps them as one encrypted file on your own WebDAV, S3, Azure Blob or private GitHub repo, and every computer follows it.</p>
     <h2 id="what"><a class="anchor" href="#what">What is synced</a></h2>
     <ul><li>Providers, with their keys, and the pictures picked for them.</li><li>Settings, profiles and every agent's model.</li><li>The library: instruction sets, MCP servers, skills and their files.</li><li>Plugins added from npm or git, installed on the other computer; a plugin's sign-in is not carried.</li><li>Gateway keys, sealed with the settings.</li></ul>
     <p>Subscriptions (Claude, ChatGPT and other accounts) are not in it: sign in to them on each computer. Their model picks and settings come along and show once signed in, and the sync status names the ones still to sign in to.</p>
     <h2 id="setup"><a class="anchor" href="#setup">Turn it on</a></h2>
     <ol class="steps">
-      <li><b>Turn on sync.</b>Pick a kind of storage in <span class="ui">Settings</span> → <span class="ui">Sync and backup</span> → <span class="ui">WebDAV, S3 or GitHub sync</span>, or from the CLI:</li>
+      <li><b>Turn on sync.</b>Pick a kind of storage in <span class="ui">Settings</span> → <span class="ui">Sync and backup</span> → <span class="ui">WebDAV, S3, GitHub or Azure sync</span>, or from the CLI:</li>
     </ol>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="sy-on">Copy</button><pre id="sy-on">magpie webdav on https://dav.jianguoyun.com/dav/ user=me@example.com
 magpie s3 on s3://my-bucket/magpie endpoint=https://<account>.r2.cloudflarestorage.com access-key-id=…
+magpie azure on https://&lt;account&gt;.blob.core.windows.net/&lt;container&gt;/magpie
 magpie github on github://owner/private-backups/settings branch=main
 magpie github                   # where it syncs to and how the last sync went</pre></div>
     <ol class="steps">
       <li><b>Use one passphrase on every computer.</b>The file is sealed on your machine with it before it goes up, so the server holds only ciphertext.</li>
       <li><b>Let it sync.</b>Every 3 minutes while the gateway runs. Each computer writes only over the version it read, so changes from two computers are merged, not lost.</li>
     </ol>
-    <h2 id="services"><a class="anchor" href="#services">Three kinds of storage</a></h2>
-    <ul><li><strong>WebDAV</strong>: a folder on a WebDAV server such as 坚果云 (Nutstore), Nextcloud or a Synology.</li><li><strong>S3</strong>: AWS S3, Cloudflare R2, Backblaze B2, MinIO, Garage, a NAS or any S3-compatible server. The bucket must exist; MinIO and most servers you run yourself need <code>path-style=yes</code>. A server without conditional writes works too (Aliyun OSS): when two computers write at once, the later one merges its change back in at its next sync.</li><li><strong>GitHub</strong>: an existing <strong>private</strong> repository, with a fine-grained token that has Contents read and write. A public one is refused, since its history would give anyone every sealed version. Each update is a commit, so the history is the encrypted backup's.</li></ul>
+    <h2 id="services"><a class="anchor" href="#services">Four kinds of storage</a></h2>
+    <ul><li><strong>WebDAV</strong>: a folder on a WebDAV server such as 坚果云 (Nutstore), Nextcloud or a Synology.</li><li><strong>S3</strong>: AWS S3, Cloudflare R2, Backblaze B2, MinIO, Garage, a NAS or any S3-compatible server. The bucket must exist; MinIO and most servers you run yourself need <code>path-style=yes</code>. A server without conditional writes works too (Aliyun OSS): when two computers write at once, the later one merges its change back in at its next sync.</li><li><strong>Azure Blob</strong>: a container in an Azure Storage account. Paste the container's SAS URL (Shared access tokens, with Read, Add, Create, Write, Delete and List), or give the account key under <span class="ui">Advanced</span>; the CLI asks for either, never in a command line. The container must exist, and the request archive goes there as it would to an S3 bucket.</li><li><strong>GitHub</strong>: an existing <strong>private</strong> repository, with a fine-grained token that has Contents read and write. A public one is refused, since its history would give anyone every sealed version. Each update is a commit, so the history is the encrypted backup's.</li></ul>
     <div class="code"><span class="lang">Terminal</span><button class="copy" data-copy="sy-s3">Copy</button><pre id="sy-s3">magpie s3 on s3://backups endpoint=http://nas.local:9000 path-style=yes access-key-id=…</pre></div>
-    <p>Switching between the three keeps the others' settings and credentials for switching back; one syncs at a time.</p>
+    <p>Switching between them keeps the others' settings and credentials for switching back; one syncs at a time.</p>
     <h2 id="keep"><a class="anchor" href="#keep">A computer keeping its own</a></h2>
     <p>A change to an agent's model on one computer reaches the others. When sync changes one on a computer and you set it back there, that computer keeps its own: the others' picks no longer change it, and its picks stay there, while everything else keeps syncing. <span class="ui">Kept on this computer</span> lists those fields, and <span class="ui">Follow the others</span> takes the synced value again.</p>
     <p>Each computer can also keep its own provider settings, so only the providers' list and their keys sync: tick <span class="ui">Sync only the providers' list and API keys</span> under <span class="ui">Advanced</span> in the sync's form (or <code>magpie s3 set provider-settings-here=yes</code>). Providers added, removed or renamed, their keys and the URLs the keys go to still sync; each provider's settings, such as the models ticked, routing, limits, headers, the proxy and whether it is on, stay as this computer has them. A provider new here comes with the settings it was made with. Set it on each computer that keeps its own.</p>
