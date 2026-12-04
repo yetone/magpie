@@ -55,6 +55,7 @@ var Writable = map[string]string{
 	"vision":          "the model that describes an image to a model that can't see: a model id, \"off\", or empty for magpie's pick",
 	"visionEffort":    "how hard the image recognition model thinks, empty for the least it has",
 	"translate":       "the model the Plugins page's and the Library's listings are translated with: a model id, \"off\" to show them as written, or empty for magpie's pick",
+	"groupDraft":      "the model that drafts routing groups from a description: a model id, or empty for magpie's pick",
 	"imageGen":        "the model an image request that names none is drawn with: a model id, \"off\", or empty for magpie's pick",
 	"videoGen":        "the model a video request that names none is made with, empty for magpie's pick",
 	"imageTimeout":    "minutes a vendor is given to draw an image, 0 for the default",

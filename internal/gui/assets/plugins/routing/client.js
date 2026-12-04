@@ -8424,7 +8424,8 @@ function routingPage(part) {
     try {
       const d = await api("groups/draft", { text, lang: locale, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "", job, ...(before ? { before } : {}) }, null, ctl.signal);
       if (gSmartAbort !== ctl) return; // cancelled or closed meanwhile
-      gSmart = { ...(was.of ? { of: was.of } : {}), draft: d, asked: before ? was.asked : text };
+      // again: the ask a model picked in the draft's Drafted by asks again
+      gSmart = { ...(was.of ? { of: was.of } : {}), draft: d, asked: before ? was.asked : text, again: { text, before } };
       smartMore.value = "";
     } catch (e) {
       if (gSmartAbort !== ctl) return;
@@ -8742,15 +8743,43 @@ function routingPage(part) {
       }
       parts.push(ideas);
     }
-    if (d.model) acts.append(el("span", "note rt-gsmart-by", t("Drafted by {m}", { m: memberLabel(g, d.model) })));
+    if (d.model) acts.append(draftBy(g, d));
     acts.append(el("span", "grow"), button("Cancel", "", closeSmart));
     // the group as it is has nothing to allow yet
     if (!d.current) acts.append(button("Edit", "", editSmart), button(s.of ? "Allow and save" : "Allow and create", "primary rt-gsmart-ok", createSmart));
+    if (d.model && d.missing && !s.busy) parts.push(el("div", "note err rt-gsmart-missing", t("{model}, picked to draft groups, isn't set up any more: its provider was removed or turned off, or no longer has it. {auto}, the automatic choice, drafted this one. Pick another model below.", { model: d.picked, auto: memberLabel(g, d.model) })));
     parts.push(acts);
     box.replaceChildren(...parts);
     const kind = s.busy ? "busy-draft" : prevD && prevD !== d ? "changed" : prevD === d && prevBusy ? "undim" : prevD === d ? "busy" : "draft";
     if (live) queueMicrotask(() => smartSettle(box, from, had, kind));
     return box;
+  }
+  // draftBy: the model a draft was made with, which a click changes
+  // (YALLFM on X: Image recognition's pick drafted every group, with no
+  // way to ask a stronger one). The pick is Settings › Models ›
+  // Advanced's Group drafting (settings.GroupDraft), kept for every draft
+  // after, and the last ask is drafted again with it
+  function draftBy(g, d) {
+    const b = el("button", "text rt-gsmart-by");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.append(el("span", "", t("Drafted by {m}", { m: memberLabel(g, d.model) })), svg(CHEV, 11, 1.6));
+    const opt = (x) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
+    const subs = groups.groups.filter((x) => !x.hidden)
+      .map((x) => ({ value: "group/" + x.id, label: x.name, note: "group/" + x.id, icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
+    b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "groupDraft", label: "model", value: d.missing ? "" : d.picked || "",
+      options: [{ value: "", label: t("Automatic"), note: d.auto ? memberLabel(g, d.auto) : "", reset: true }, ...subs, ...newestFirst(groups.models).map(opt)],
+      onPick: (v) => pickDrafter(v, d) }, b, ev);
+    return b;
+  }
+  async function pickDrafter(v, d) {
+    if (v === (d.picked || "") && !d.missing) return;
+    try { if (!prefs) await loadSettings(); } catch (e) { return status(e.message, "err"); }
+    await savePrefs({ ...prefsKeep(prefs), groupDraft: v });
+    if ((prefs.groupDraft || "") !== v) return; // the save failed, and said so
+    // drafted again with it, if nothing else was asked meanwhile
+    const again = gSmart?.draft === d && !gSmart.busy ? gSmart.again : null;
+    if (again) askSmart(again.text, again.before);
   }
   async function openImport(from) {
     if (groupDirty() && !(await confirmDiscard())) return;

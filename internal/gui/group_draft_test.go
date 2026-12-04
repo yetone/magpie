@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // draftFixture: a provider of two models, and draftModel and draftAsk
@@ -119,5 +120,85 @@ func TestGroupDraftJob(t *testing.T) {
 	}
 	if code, body := poll(); code != http.StatusNoContent {
 		t.Errorf("after the draft: %d %s, want the job gone", code, body)
+	}
+}
+
+// YALLFM on X: a group was drafted with Image recognition's pick, a cheap
+// model, with no way to ask a stronger one. The model picked for drafting
+// (settings.GroupDraft) drafts it, a Smart edit's change too, and the
+// reply names the pick and the model Automatic is. Another page's save
+// keeps the pick. A pick magpie can't find any more is passed over for
+// Automatic's model, the reply and Settings say so, and the pick stays
+// saved: magpie's default never takes its place.
+func TestGroupDraftPickedModel(t *testing.T) {
+	picked := draftModel
+	asked := draftFixture(t, `{"name": "Mine", "id": "mine", "members": ["acme/big"]}`)
+	draftModel = picked
+	oldAuto := draftAuto
+	t.Cleanup(func() { draftAuto = oldAuto })
+	draftAuto = func() (string, error) { return "acme/small", nil }
+	type reply struct {
+		Model, Picked, Auto string
+		Missing             bool
+	}
+	draft := func(what, body string) (reply, string) {
+		t.Helper()
+		*asked = nil
+		w := postDraft(t, body)
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", what, w.Code, w.Body)
+		}
+		var got reply
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(*asked) != 1 {
+			t.Fatalf("%s: asked %q", what, *asked)
+		}
+		m, _, _ := strings.Cut((*asked)[0], "\n")
+		return got, m
+	}
+	save := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(w, httptest.NewRequest("POST", "/api/settings", strings.NewReader(body)))
+		return w
+	}
+
+	if got, m := draft("nothing picked", `{"text": "big first"}`); m != "acme/small" || got != (reply{Model: "acme/small", Auto: "acme/small"}) {
+		t.Fatalf("nothing picked: asked %s, replied %+v", m, got)
+	}
+	if w := save(`{"theme":"light","lang":"en","groupDraft":"acme/big"}`); w.Code != http.StatusOK {
+		t.Fatalf("pick: %d %s", w.Code, w.Body)
+	}
+	if got, m := draft("picked", `{"text": "big first"}`); m != "acme/big" || got != (reply{Model: "acme/big", Picked: "acme/big", Auto: "acme/small"}) {
+		t.Fatalf("picked: asked %s, replied %+v", m, got)
+	}
+	if _, m := draft("Smart edit", `{"text": "cheaper", "before": {"id": "mine", "name": "Mine", "members": ["acme/small"]}}`); m != "acme/big" {
+		t.Fatalf("Smart edit: asked %s, want the pick", m)
+	}
+	// another page's save, which doesn't send it, keeps it
+	if w := save(`{"theme":"dark","lang":"en"}`); w.Code != http.StatusOK || settings.Load().GroupDraft != "acme/big" {
+		t.Fatalf("another save: %d, groupDraft %q", w.Code, settings.Load().GroupDraft)
+	}
+	if w := save(`{"theme":"dark","lang":"en","groupDraft":"big"}`); w.Code == http.StatusOK || settings.Load().GroupDraft != "acme/big" {
+		t.Fatalf("not a model's id: %d, groupDraft %q", w.Code, settings.Load().GroupDraft)
+	}
+
+	// the pick's provider gone: Automatic's model drafts, and says so
+	if w := save(`{"theme":"dark","lang":"en","groupDraft":"gone/big"}`); w.Code != http.StatusOK {
+		t.Fatalf("pick: %d %s", w.Code, w.Body)
+	}
+	if got, m := draft("pick gone", `{"text": "big first"}`); m != "acme/small" || got != (reply{Model: "acme/small", Picked: "gone/big", Auto: "acme/small", Missing: true}) {
+		t.Fatalf("pick gone: asked %s, replied %+v", m, got)
+	}
+	if v := settings.Load().GroupDraft; v != "gone/big" {
+		t.Fatalf("the pick gone was put aside: %q", v)
+	}
+	w := httptest.NewRecorder()
+	Handler(nil, nil).ServeHTTP(w, httptest.NewRequest("GET", "/api/settings", nil))
+	var st struct{ GroupDraft, GroupDraftMissing string }
+	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || st.GroupDraft != "gone/big" || st.GroupDraftMissing != "gone/big" {
+		t.Fatalf("settings say %+v (%v)", st, err)
 	}
 }

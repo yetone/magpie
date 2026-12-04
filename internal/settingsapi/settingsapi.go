@@ -46,7 +46,7 @@ var Keys = []string{
 	"workbuddyCheckin", "traeCheckin", "minimaxCheckin", "qoderCheckin", "checkinAt",
 	// models: replies, vision, images, search
 	"replyModel", "conciseOutput", "noLoopGuard", "claudeLeanPrompt", "claudeNoExtraUsage", "claudeRegionHold", "claudeWaysOut", "claudePrintMode", "refusalRetries", "retryAfterCap",
-	"vision", "visionEffort", "imageGen", "videoGen", "imageTimeout", "imageResolution", "classifyTimeout", "translate",
+	"vision", "visionEffort", "imageGen", "videoGen", "imageTimeout", "imageResolution", "classifyTimeout", "translate", "groupDraft",
 	// what every routing group does that says nothing of its own, and
 	// where every provider's requests go on to after its own fallbacks
 	"groupSink", "groupFirstToken", "groupPatience", "fallback",
@@ -240,6 +240,11 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor the model listings are translated with, picked in its own row
 	if _, sent := fields["translate"]; !sent {
 		in.Translate = cur.Translate
+	}
+	// nor the model routing groups are drafted with, picked in its own
+	// row and in Smart create's preview
+	if _, sent := fields["groupDraft"]; !sent {
+		in.GroupDraft = cur.GroupDraft
 	}
 	// nor how long a routing group's classifier is given (#2934)
 	if _, sent := fields["classifyTimeout"]; !sent {

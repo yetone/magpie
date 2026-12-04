@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // draftAsk is how a group draft asks its model: through the gateway this
@@ -19,18 +20,36 @@ var draftAsk = func(ctx context.Context, model, system, user string) (string, er
 	return completeAs(served.Load(), gateway.OwnAgent, ctx, model, "", system, user)
 }
 
-// draftModel is the model a group is drafted with: the one magpie's own
-// work is done with (translateAuto: memory's pick, else Image
-// recognition's, else the automatic one).
-var draftModel = translateAuto
+// draftModel is the model a group is drafted with: the one the user
+// picked for it (settings.GroupDraft, YALLFM on X), else draftAuto's. A
+// pick magpie can't find any more is passed over for draftAuto's, and
+// the draft says so (draftReply.Missing); the pick itself stays saved.
+var draftModel = func() (string, error) {
+	if v := settings.Shared().GroupDraft; v != "" && pickFound(v) {
+		return v, nil
+	}
+	return draftAuto()
+}
+
+// draftAuto is the model a group is drafted with when none is picked for
+// it, which Automatic names: the one magpie's own work is done with
+// (translateAuto: memory's pick, else Image recognition's, else the
+// automatic one).
+var draftAuto = translateAuto
 
 // errDraftNoModel is the error of a draft with no model to ask.
-var errDraftNoModel = errors.New("no model can draft a group: switch on a provider with a model that sees, or pick one in Settings › Models")
+var errDraftNoModel = errors.New("no model can draft a group: switch on a provider with a model that sees, or pick one in Settings › Models › Advanced")
 
-// draftReply is a draft as the GUI shows it, with the model that made it.
+// draftReply is a draft as the GUI shows it, with the model that made
+// it, and what its picker shows: the model picked for drafting
+// (settings.GroupDraft, "" for Automatic), the one Automatic is, and
+// whether the pick is one magpie can't find any more.
 type draftReply struct {
 	provider.Draft
-	Model string `json:"model"`
+	Model   string `json:"model"`
+	Picked  string `json:"picked,omitempty"`
+	Auto    string `json:"auto,omitempty"`
+	Missing bool   `json:"missing,omitempty"`
 }
 
 // draftStep is how far a draft under way has got, as its page polls it
@@ -82,7 +101,9 @@ func groupDraftRoute(mux *http.ServeMux) {
 			fail(rw, err)
 			return
 		}
-		writeJSON(rw, draftReply{Draft: d, Model: model})
+		picked := settings.Shared().GroupDraft
+		auto, _ := draftAuto() // only named in the picker
+		writeJSON(rw, draftReply{Draft: d, Model: model, Picked: picked, Auto: auto, Missing: translateMissing(picked) != ""})
 	})
 	mux.HandleFunc("GET /api/groups/draft", func(rw http.ResponseWriter, r *http.Request) {
 		st, ok := draftJobs.Load(r.URL.Query().Get("job"))
