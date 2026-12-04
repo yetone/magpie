@@ -1,10 +1,10 @@
-// Settings › General › Gateway mode, magpie web's alone: Automatic, On or
-// Off, and why it is on or off now (gatewaymode.go's gatewayWhy). app.js
+// Settings › General › Gateway mode, magpie web's alone: Automatic, Off or
+// On, and why it is on or off now (gatewaymode.go's gatewayWhy). app.js
 // hides the row in the app's windows and imports this when Settings is
 // drawn in a browser, so it weighs nothing on the core.
 
 window.renderGatewayMode = function renderGatewayMode(s) {
-  $("#gatewayModeSegs").replaceChildren(segs([["auto", t("Automatic")], ["on", t("On")], ["off", t("Off")]], s.gatewayMode || "auto", (v) =>
+  $("#gatewayModeSegs").replaceChildren(segs([["auto", t("Automatic")], ["off", t("Off")], ["on", t("On")]], s.gatewayMode || "auto", (v) =>
     writingPrefs(api("settings/gateway-mode", { mode: v === "auto" ? "" : v })).then((ns) => {
       prefs = ns;
       setGatewayMode(!!ns.gatewayOn);

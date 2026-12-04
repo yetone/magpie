@@ -302,7 +302,7 @@ function warmAtOwnPaint(s) {
       i.onchange = () => { if (i.value && i.value !== at) save(user, i.value); };
       box.append(i);
     }
-    box.append(segs([["same", t("Same")], ["own", t("Own")], ["off", t("Off")]], mode, (v) =>
+    box.append(segs([["off", t("Off")], ["same", t("Same")], ["own", t("Own")]], mode, (v) =>
       save(user, v === "same" ? "" : v === "off" ? "off" : s.codexWarmAt || "06:00")));
     r.append(who, box);
     $("#warmNowRow").before(r); // Warm up now stays last

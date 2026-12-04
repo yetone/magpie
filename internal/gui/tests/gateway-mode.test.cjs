@@ -153,12 +153,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.ok(await page.locator("#gatewayModeRow").isVisible(), `${where}: the switch`);
       assert.equal((await page.locator("#gatewayModeRow .name").textContent()).trim(), L[lang].mode, where);
       assert.match(await page.locator("#gatewayModeSub").textContent(), new RegExp(L[lang].noAgents), where);
+      // Off before On, On on the right, as every Settings switch (LeiCheng42 on X)
+      assert.deepEqual(await page.locator("#gatewayModeSegs .opt").evaluateAll((bs) => bs.map((b) => b.dataset.seg)), ["auto", "off", "on"], `${where}: the order`);
       assert.equal(await page.locator("#gatewayModeSegs .opt.on").evaluate((b) => [...b.parentElement.children].filter((x) => x.matches(".opt")).indexOf(b)), 0, `${where}: Automatic picked`);
       assert.deepEqual(await agentRows(page), [false, false, false, false, false], `${where}: agents' rows in gateway mode`);
       await noSelectNoBorder(page, where);
 
       // Off: the tabs and the rows are back, Settings stays open
-      await clickStill(page, "#gatewayModeSegs .opt:nth-child(4)", `${where}: Off`);
+      await clickStill(page, '#gatewayModeSegs .opt[data-seg="off"]', `${where}: Off`);
       await page.waitForFunction(() => !document.querySelector('#nav button[data-view="agents"]').hidden);
       assert.deepEqual(posts.filter((p) => p[0] === "gateway-mode"), [["gateway-mode", "off"]], where);
       assert.deepEqual(await tabs(page), ["agents", "sessions", "library", "artifacts", "providers", "routing", "groups", "gateway", "usage", "masking", "plugins"], `${where}: off`);
@@ -170,7 +172,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // Automatic again: gone again
       await clickStill(page, "#prefs", `${where}: Settings again`);
-      await clickStill(page, "#gatewayModeSegs .opt:nth-child(2)", `${where}: Automatic`);
+      await clickStill(page, '#gatewayModeSegs .opt[data-seg="auto"]', `${where}: Automatic`);
       await page.waitForFunction(() => document.querySelector('#nav button[data-view="agents"]').hidden);
       assert.deepEqual(posts.filter((p) => p[0] === "gateway-mode").at(-1), ["gateway-mode", ""], where);
       assert.deepEqual(await tabs(page), KEPT, `${where}: automatic`);

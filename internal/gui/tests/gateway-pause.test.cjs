@@ -78,7 +78,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const row = page.locator("#gatewayPauseRow");
       await row.locator(".opt.on").waitFor();
       assert.equal(await row.isVisible(), true, "the row is hidden in the app");
-      assert.deepEqual(await row.locator(".opt").allInnerTexts(), [w.on, w.paused]);
+      assert.deepEqual(await row.locator(".opt").allInnerTexts(), [w.paused, w.on], "Off (Paused) first, On on the right, as every Settings switch (LeiCheng42 on X)");
       assert.equal(await row.locator(".opt.on").innerText(), w.on);
       // what the reader clicks stays put on screen (gui-shell.md, "A click
       // never moves"); the view's scrollTop may change around it

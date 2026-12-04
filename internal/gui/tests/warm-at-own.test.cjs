@@ -49,10 +49,10 @@ function serve(lang, asked, users, zones = []) {
 }
 
 const W = {
-  en: { same: "Same as above, 06:00", own: "Its own time each day", off: "Not started at a time of day", segs: ["Same", "Own", "Off"] },
-  zh: { same: "与上面相同，06:00", own: "每天按它自己的时间", off: "不按时间定时预热", segs: ["相同", "单独", "关闭"] },
-  ja: { same: "上と同じ、06:00", own: "毎日このアカウント独自の時刻", off: "時刻指定では開始しません", segs: ["同じ", "個別", "オフ"] },
-  de: { same: "Wie oben, 06:00", own: "Täglich zu seiner eigenen Uhrzeit", off: "Nicht zu einer Uhrzeit gestartet", segs: ["Gleich", "Eigene", "Aus"] },
+  en: { same: "Same as above, 06:00", own: "Its own time each day", off: "Not started at a time of day", segs: ["Off", "Same", "Own"] },
+  zh: { same: "与上面相同，06:00", own: "每天按它自己的时间", off: "不按时间定时预热", segs: ["关闭", "相同", "单独"] },
+  ja: { same: "上と同じ、06:00", own: "毎日このアカウント独自の時刻", off: "時刻指定では開始しません", segs: ["オフ", "同じ", "個別"] },
+  de: { same: "Wie oben, 06:00", own: "Täglich zu seiner eigenen Uhrzeit", off: "Nicht zu einer Uhrzeit gestartet", segs: ["Aus", "Gleich", "Eigene"] },
 };
 
 const sideways = (page) => page.evaluate(() => {
@@ -105,7 +105,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         let pressed, y;
         const press = async (loc) => { await inEditor(page, loc); pressed = loc; y = await top(loc); await loc.click(); }; // in sight first, so the click itself scrolls nothing
         const stayed = async () => { await settled(); const now = await top(pressed); assert(Math.abs(now - y) <= 1, `a click moved from ${y} to ${now}`); };
-        await press(rows.first().locator(".segs .opt").nth(1));
+        await press(rows.first().locator(".segs .opt").nth(2));
         await page.locator('.warm-own[data-user="a@example.com"] input').waitFor();
         await stayed();
         assert.deepEqual(asked, [["a@example.com", "06:00"]]);
@@ -117,12 +117,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(asked[1], ["a@example.com", "09:00"]);
         // B off, by its name as it is; then back to the time above
         const b = page.locator('.warm-own[data-user="B@Example.com"]');
-        await press(b.locator(".segs .opt").nth(2));
+        await press(b.locator(".segs .opt").nth(0));
         for (let i = 0; i < 50 && asked.length < 3; i++) await page.waitForTimeout(40);
         assert.deepEqual(asked[2], ["B@Example.com", "off"]);
         await page.waitForFunction((s) => document.querySelector('.warm-own[data-user="B@Example.com"] .sub')?.textContent === s, w.off);
         await stayed();
-        await press(b.locator(".segs .opt").nth(0));
+        await press(b.locator(".segs .opt").nth(1));
         for (let i = 0; i < 50 && asked.length < 4; i++) await page.waitForTimeout(40);
         assert.deepEqual(asked[3], ["B@Example.com", ""]);
         assert.deepEqual(zones, [ZONE, ZONE, ZONE, ZONE], "each with the browser's zone");

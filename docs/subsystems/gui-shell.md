@@ -1513,7 +1513,7 @@ See `TestWindowQuitAsksFirst`, `TestQuitListsWiredAgents`,
 Disconnect and quit was the only way to stop the gateway, and it quits
 magpie too (me2seeks on X). Pause does the same without the quit: the
 tray's Pause Gateway (Resume Gateway while paused), Settings › General ›
-Gateway (`#gatewayPauseRow`, On/Paused, the app's only) and the Gateway
+Gateway (`#gatewayPauseRow`, Paused/On, the app's only) and the Gateway
 page's Resume gateway, all through `POST /api/gateway/pause {"on": bool}`
 ([`gatewaypause.go`](../../internal/gui/gatewaypause.go)).
 
