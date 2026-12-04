@@ -133,6 +133,40 @@ func TestChatPageHeadClass(t *testing.T) {
 	}
 }
 
+// On this computer magpie.js hides Settings › Data's API key cell
+// (canlee886 on X): the cell is a .cell-_85c1b whose child is the
+// .apiKey-_85c1b block, and the cell after it draws the line between
+// them. A release that names them otherwise shows the cell again.
+func TestChatPageKeyClasses(t *testing.T) {
+	files, err := chatPageFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var css []byte
+	for name, b := range files {
+		if strings.HasPrefix(name, "static/css/") && strings.HasSuffix(name, ".css") {
+			css = append(css, b...)
+		}
+	}
+	for _, want := range []string{`.cell-_85c1b{`, `.cell-_85c1b+.cell-_85c1b{box-shadow:`, `.apiKey-_85c1b{`} {
+		if !bytes.Contains(css, []byte(want)) {
+			t.Errorf("the release's CSS has no %s", want)
+		}
+	}
+	main := string(files[chatDemoMain])
+	for _, want := range []string{`Hn:"cell-_85c1b"`, `Kz:"apiKey-_85c1b"`, `className:lX.Hn,children:(0,a.jsxs)("div",{className:lX.Kz`} {
+		if !strings.Contains(main, want) {
+			t.Errorf("the page's script has no %s", want)
+		}
+	}
+	js := string(chatPageJS)
+	for _, name := range []string{`"cell-_85c1b"`, `"apiKey-_85c1b"`, `store.set(KEY, "magpie-deepseek-chat")`} {
+		if !strings.Contains(js, name) {
+			t.Errorf("magpie.js doesn't name %s", name)
+		}
+	}
+}
+
 // The page's files are the same bytes for everyone, so another computer
 // opens them with no key while magpie is shared; every call they make,
 // the model list included, needs one. The page can load nothing from

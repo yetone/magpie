@@ -2593,7 +2593,13 @@ sidebar's head, in both its languages) it is served as "magpie chat"
 served unchanged.
 `chatpage/magpie.js`, added to its index.html, gives the page the key
 `magpie-deepseek-chat` on this computer (an agent key, counted as
-`deepseek-chat`) and draws a model picker in its top bar, read from
+`deepseek-chat`) on every load, a key typed there before included, and
+hides Settings › Data's API key cell, so the page never asks for a key
+there (canlee886 on X: it did, beside a gateway key that can't be
+changed). The key grants nothing a loopback caller hasn't already; at
+another computer's address nothing is stored and the cell stays, since
+that caller needs an enabled gateway key (`TestChatPageKeyClasses`,
+`chat-page-key.test.cjs`). It also draws a model picker in its top bar, read from
 `GET /deepseek-chat/models` (the caller's models, a DeepSeek flash model
 first as the page's default) and sent as the `magpie_chat_model` cookie.
 It also keeps a past conversation's "…" shown while its menu is open: the
@@ -2665,8 +2671,8 @@ Tests: `TestChatPageOpensWithoutAKey`, `TestChatPageConversation`,
 `TestChatPageSearchesAndReadsLinks`, `TestChatPageFiles`,
 `TestTextCallsCitationAfterItsBlock`, `TestKeyConcurrencyChatPage`,
 `TestChatPageDrawsImages`, `TestChatPageSearchLine`,
-`gateway-chat-page.test.cjs`,
-`chat-page-images.test.cjs`.
+`TestChatPageKeyClasses`, `gateway-chat-page.test.cjs`,
+`chat-page-images.test.cjs`, `chat-page-key.test.cjs`.
 
 ## Turning provider search off
 

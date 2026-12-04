@@ -12,9 +12,24 @@
     get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
   };
-  // on this computer the page needs no key of the user's: magpie takes
-  // its own agent's
-  if (local && !store.get(KEY)) store.set(KEY, "magpie-deepseek-chat");
+  // On this computer the page needs no key of the user's: magpie takes
+  // its own agent's, set on every load, and Settings › Data doesn't show
+  // the page's "Enter an API Key to get started" for it (canlee886 on X:
+  // the gateway's key is magpie's, yet the page asked for one). The key
+  // grants nothing: loopback needs none, and another computer's request
+  // needs an enabled gateway key, which the page still asks for there.
+  // Set every time, so a key typed before (one since disabled) can't
+  // stand in the way with nowhere left to change it. The class names are
+  // the release's (TestChatPageKeyClasses).
+  var CELL = "cell-_85c1b", APIKEY = "apiKey-_85c1b";
+  if (local) {
+    store.set(KEY, "magpie-deepseek-chat");
+    var nokey = document.createElement("style");
+    var row = "." + CELL + ":has(> ." + APIKEY + ")";
+    // the cell after it draws the line between them: gone with it
+    nokey.textContent = row + "{display:none}" + row + "+." + CELL + "{box-shadow:none}";
+    document.head.appendChild(nokey);
+  }
 
   function setCookie(id) {
     document.cookie = COOKIE + "=" + encodeURIComponent(id) + "; Path=/deepseek-chat; SameSite=Strict; Max-Age=31536000";
