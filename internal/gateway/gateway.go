@@ -10197,23 +10197,14 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		}
 		if to == provider.Responses && (validatesItemIDs(p) || !s.fits(p.ID, itemIDsRefused(model), to)) {
 			// and the input items' ids go as an upstream that checks them
-			// takes them, as a relayed one's do: the built request carries
-			// what it replayed — a seal carried in a call's id is an
-			// upstream's to have minted, and Copilot mints ids of 420
-			// characters and more (#4525, #5812), which the build never
-			// bound. A request of no id to plain goes as it came.
-			body = plainItemIDs(body)
-		}
-		if to == provider.Responses {
-			// and a call's call_id longer than the 64 OpenAI's schema
-			// takes, which Copilot, OpenAI and the relays in front of
-			// them turn the whole request away over ("Invalid
-			// 'input[157].call_id': string too long", IotXws97689 on X):
-			// another provider's in the history (Cursor's are 87), or one
-			// a client was given salted (saltCallID). The body is
-			// magpie's own writing, so it goes bound to every upstream:
-			// a call and its output the same way, every turn
-			body = boundCallIDs(body)
+			// takes them, as a relayed one's do: the built request replays
+			// upstream-minted ids, including Copilot's 420-character seals
+			// (#4525, #5812), and another provider's call_ids can exceed
+			// OpenAI's 64-character limit (#6941, IotXws97689 on X).
+			// A call and its result are bounded alike only for known or
+			// learned validators; other Responses upstreams may carry
+			// opaque state in long call_ids, which must go back unchanged.
+			body = plainItemIDs(boundCallIDs(body))
 		}
 		if to == provider.Chat && req.WebSearch && p.IsRemoteMagpie() {
 			// the other magpie searches for it (search_remote.go)
@@ -10422,13 +10413,12 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			}
 		}
 		if to == provider.Responses && badRequest(res.StatusCode) && itemIDRefusal(b) {
-			// an input item's id with a character OpenAI's don't have, or
-			// longer than they take, turned away by an upstream magpie
-			// couldn't tell checks them (a relay in front of OpenAI,
+			// an input item's id or call_id turned away for its characters or
+			// length by an unknown validator (a relay in front of OpenAI,
 			// #5812): asked again with ids it takes, and so from then on —
-			// the build above reads the refusal. One the request carries
-			// no plainable id over is not asked again.
-			if nb := plainItemIDs(body); !bytes.Equal(nb, body) {
+			// the build above reads the refusal. With no id left to change,
+			// the refusal is returned.
+			if nb := plainItemIDs(boundCallIDs(body)); !bytes.Equal(nb, body) {
 				s.markUnfit(p.ID, itemIDsRefused(model), to)
 				continue
 			}

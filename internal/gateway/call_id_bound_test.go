@@ -82,9 +82,17 @@ func (u *callIDChecker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if call != "" {
 		item = `{"type":"function_call","id":"fc_1","call_id":"` + call + `","name":"Bash","arguments":"{\"command\":\"ls\"}","status":"completed"}`
 	}
+	added := item
+	if call == "" {
+		added = `{"type":"message","id":"msg_1","role":"assistant","content":[]}`
+	}
 	io.WriteString(w, sse(
 		`data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}`,
-		`data: {"type":"response.output_item.added","output_index":0,"item":`+item+`}`,
+		`data: {"type":"response.output_item.added","output_index":0,"item":`+added+`}`))
+	if call == "" {
+		io.WriteString(w, sse(`data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"DONE"}`))
+	}
+	io.WriteString(w, sse(
 		`data: {"type":"response.output_item.done","output_index":0,"item":`+item+`}`,
 		`data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[`+item+`],"usage":{"input_tokens":5,"output_tokens":1}}}`))
 }
@@ -161,31 +169,139 @@ func TestCopilotTakesClaudeCodesOverlongCallID(t *testing.T) {
 	}
 }
 
-// A Chat client's history goes to a Responses upstream the same way, one
-// magpie can't tell checks ids too: the body is magpie's own writing, so
-// it goes bound at once, not after a refusal.
-func TestChatClientsOverlongCallIDToResponsesBound(t *testing.T) {
-	fresh(t)
-	up := &callIDChecker{}
-	srv := httptest.NewServer(up)
-	t.Cleanup(srv.Close)
-	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{"gpt-6.1"}, Responses: srv.URL + "/v1"}); err != nil {
-		t.Fatal(err)
-	}
-	ask := `{"model":"relay/gpt-6.1","stream":true,"messages":[
+func TestTranslatedResponsesLearnsCallIDLimit(t *testing.T) {
+	chat := `{"model":"relay/gpt-6.1","stream":true,"messages":[
 		{"role":"user","content":"list the files"},
 		{"role":"assistant","content":null,"tool_calls":[{"id":"` + cursorCallID + `","type":"function","function":{"name":"shell","arguments":"{\"cmd\":\"ls\"}"}}]},
 		{"role":"tool","tool_call_id":"` + cursorCallID + `","content":"main.go"}]}`
-	rec := httptest.NewRecorder()
-	New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(ask)))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "DONE") {
-		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	responses := `{"model":"relay/gpt-6.1","stream":true,"tools":[{"type":"web_search"}],"input":[
+		{"type":"message","role":"user","content":[{"type":"input_text","text":"list the files"}]},
+		{"type":"function_call","call_id":"` + cursorCallID + `","name":"shell","arguments":"{\"cmd\":\"ls\"}"},
+		{"type":"function_call_output","call_id":"` + cursorCallID + `","output":"main.go"}]}`
+	for _, client := range []struct{ path, body string }{{"/v1/chat/completions", chat}, {"/v1/responses", responses}} {
+		t.Run(client.path, func(t *testing.T) {
+			fresh(t)
+			upstream := &callIDChecker{}
+			server := httptest.NewServer(upstream)
+			t.Cleanup(server.Close)
+			for _, id := range []string{"relay", "other"} {
+				if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k", Models: []string{"gpt-6.1", "gpt-6.2"}, Responses: server.URL + "/v1"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gateway := New()
+			for _, model := range []string{"relay/gpt-6.1", "relay/gpt-6.1", "relay/gpt-6.2", "other/gpt-6.1", "relay/gpt-6.1"} {
+				recorder := httptest.NewRecorder()
+				body := strings.Replace(client.body, "relay/gpt-6.1", model, 1)
+				gateway.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, client.path, strings.NewReader(body)))
+				if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "DONE") {
+					t.Fatalf("%d %s", recorder.Code, recorder.Body.String())
+				}
+			}
+			asked := upstream.sent()
+			if len(asked) != 8 {
+				t.Fatalf("asked the relay %d times, want 5 turns and one retry per provider/model", len(asked))
+			}
+			for _, index := range []int{0, 3, 5} {
+				if len(asked[index]) != 2 || asked[index][0] != cursorCallID || asked[index][1] != cursorCallID {
+					t.Fatalf("request %d changed the opaque call IDs before this provider/model refused them: %v", index, asked[index])
+				}
+			}
+			for _, index := range []int{1, 2, 4, 6, 7} {
+				checkPairBound(t, asked[index])
+			}
+		})
 	}
-	asked := up.sent()
-	if len(asked) != 1 {
-		t.Fatalf("asked the relay %d times, want once", len(asked))
+}
+
+func TestTranslatedResponsesKnownCallIDLimits(t *testing.T) {
+	for _, vendor := range []string{"openai", "azure"} {
+		t.Run(vendor, func(t *testing.T) {
+			fresh(t)
+			upstream := &callIDChecker{}
+			proxy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if !strings.HasSuffix(request.URL.Path, "/responses") {
+					t.Errorf("upstream path = %q, want Responses", request.URL.Path)
+				}
+				upstream.ServeHTTP(writer, request)
+			}))
+			t.Cleanup(proxy.Close)
+			config := provider.Provider{ID: vendor, Name: vendor, Key: "k", Models: []string{"gpt-5.5"}, Responses: "http://api.openai.com/v1", Proxy: proxy.URL}
+			if vendor == "azure" {
+				config.Preset, config.Proxy = provider.AzurePreset, ""
+				config.Responses = proxy.URL + "/openai/v1"
+			}
+			if err := provider.Save(config); err != nil {
+				t.Fatal(err)
+			}
+			body := `{"model":"` + vendor + `/gpt-5.5","stream":true,"messages":[
+				{"role":"user","content":"list the files"},
+				{"role":"assistant","content":null,"tool_calls":[{"id":"` + cursorCallID + `","type":"function","function":{"name":"shell","arguments":"{}"}}]},
+				{"role":"tool","tool_call_id":"` + cursorCallID + `","content":"main.go"}]}`
+			recorder := httptest.NewRecorder()
+			New().Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)))
+			if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "DONE") {
+				t.Fatalf("%d %s", recorder.Code, recorder.Body.String())
+			}
+			asked := upstream.sent()
+			if len(asked) != 1 {
+				t.Fatalf("upstream requests = %d, want 1 without a refusal", len(asked))
+			}
+			checkPairBound(t, asked[0])
+		})
 	}
-	checkPairBound(t, asked[0])
+}
+
+func TestTranslatedResponsesCallIDRefusalBoundaries(t *testing.T) {
+	const lengthError = `{"error":{"message":"Invalid 'input[1].call_id': string too long. Expected a string with maximum length 64."}}`
+	for _, scenario := range []struct {
+		name, errorBody string
+		passErrors      bool
+		requests        int
+	}{
+		{"rejected again", lengthError, false, 3},
+		{"errors pass", lengthError, true, 2},
+		{"missing signature", `{"error":{"message":"Function call is missing a thought_signature in functionCall parts."}}`, false, 2},
+		{"other field", `{"error":{"message":"Invalid 'input[1].content': string too long. Expected a string with maximum length 64."}}`, false, 2},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fresh(t)
+			upstream := &callIDChecker{}
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				upstream.ServeHTTP(httptest.NewRecorder(), request)
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusBadRequest)
+				io.WriteString(writer, scenario.errorBody)
+			}))
+			t.Cleanup(server.Close)
+			if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{"gpt-6.1"}, Responses: server.URL + "/v1", PassErrors: scenario.passErrors}); err != nil {
+				t.Fatal(err)
+			}
+			body := `{"model":"relay/gpt-6.1","stream":true,"tools":[{"type":"web_search"}],"input":[
+				{"type":"message","role":"user","content":[{"type":"input_text","text":"list the files"}]},
+				{"type":"function_call","call_id":"` + cursorCallID + `","name":"shell","arguments":"{}"},
+				{"type":"function_call_output","call_id":"` + cursorCallID + `","output":"main.go"}]}`
+			gateway := New()
+			for range 2 {
+				recorder := httptest.NewRecorder()
+				gateway.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(body)))
+				if recorder.Code != http.StatusBadRequest {
+					t.Fatalf("%d %s", recorder.Code, recorder.Body.String())
+				}
+			}
+			asked := upstream.sent()
+			if len(asked) != scenario.requests {
+				t.Fatalf("upstream requests = %d, want %d", len(asked), scenario.requests)
+			}
+			for index, ids := range asked {
+				if scenario.requests == 3 && index > 0 {
+					checkPairBound(t, ids)
+				} else if len(ids) != 2 || ids[0] != cursorCallID || ids[1] != cursorCallID {
+					t.Fatalf("request %d changed call IDs: %v", index, ids)
+				}
+			}
+		})
+	}
 }
 
 // runyuxu (#6941): a Responses request translated onto a Chat upstream
