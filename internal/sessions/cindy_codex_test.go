@@ -226,6 +226,9 @@ func TestCindySubagentRuns(t *testing.T) {
 func TestCindyOffReadsNoneOfItsAgyOrCodex(t *testing.T) {
 	inZone(t, 0)
 	setup(t)
+	// before CindyDirs: on Linux the config folder is XDG_CONFIG_HOME's,
+	// so set after, Cindy's files went in a folder no longer Cindy's
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
 	cindy := CindyDirs()
 	if len(cindy) != 2 {
 		t.Fatalf("Cindy's folders: %v", cindy)
@@ -234,7 +237,6 @@ func TestCindyOffReadsNoneOfItsAgyOrCodex(t *testing.T) {
 	copyTree(t, "testdata/agy-sessions", cindyAgyAccount(t, cindy[1], "owner", "_root__cindy-antigravity-acp", "account"))
 	const id = "019a5c2e-0000-7000-8000-00000000c1d3"
 	putCindyRollout(t, filepath.Join(cindy[1], "codex-home"), id)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
 	readsAllInTests = false
 	forgetSettled()
 	t.Cleanup(func() { readsAllInTests = true; forgetSettled(); Reset() })
