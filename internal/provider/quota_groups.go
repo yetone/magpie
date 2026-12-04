@@ -293,17 +293,3 @@ func periodEnd(period string, now time.Time) time.Time {
 	}
 	return day.AddDate(0, 0, 1)
 }
-
-// groupCards are the cards among qs with quota groups, each with its
-// groups' windows alone: what quota history keeps of a balance card.
-func groupCards(qs []SubscriptionQuota) []SubscriptionQuota {
-	var out []SubscriptionQuota
-	for _, q := range qs {
-		if !slices.ContainsFunc(q.Windows, func(w QuotaWindow) bool { return w.Group }) {
-			continue
-		}
-		q.Windows = slices.DeleteFunc(slices.Clone(q.Windows), func(w QuotaWindow) bool { return !w.Group })
-		out = append(out, q)
-	}
-	return out
-}

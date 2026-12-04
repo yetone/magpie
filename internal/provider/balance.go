@@ -2216,8 +2216,10 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		// each balance kept, and drawn over time with its runs-out, on
 		// the cards themselves (an estimate is neither: noteBalanceHistory)
 		noteBalanceHistory(out, time.Now())
-		// the quota groups' windows over time, as an account's are
-		noteQuotaHistory(groupCards(out), time.Now())
+		// each card's windows over time, as an account's are: a quota
+		// group's, ClinePass's limits, a sub2api key's (leon38998 on
+		// Discord: a ClinePass card had no Left over time)
+		noteQuotaHistory(out, time.Now())
 		// the history of the cards read now and of those kept, a partial
 		// read (one card's refresh) keeping the others
 		h := sharedBalanceHist(slices.Concat(kept, out))

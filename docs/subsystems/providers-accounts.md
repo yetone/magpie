@@ -45,7 +45,7 @@ the balance and every group, `balanceSeen`), a reset path or a period
 (day, week, month on this computer's clock, `periodEnd`), the models it
 counts and an alert share. `BalanceWithGroups` reads them beside the
 balance; each is a `QuotaWindow` with `Group` set, so the card, quota
-history (`noteQuotaHistory` over `groupCards`) and the usage alert
+history (`noteQuotaHistory`, as every key card's windows) and the usage alert
 (`dueAlerts`: `toldAside` tells a group, `AlertAt` is its own share over
 Settings', and `WatchQuotas` runs while one has it, `QuotaGroupAlerts`)
 take it as any window. A group set as statistics only is `Aside`, never
@@ -816,7 +816,12 @@ the values beside the sentinel are balances.
 Allowance readings are kept by provider, lowercased account and window in
 `quota-history.json` ([`quota_history.go`](../../internal/provider/quota_history.go)),
 for up to 45 days and 6000 points per window. Failed or stale readings add
-nothing. A window set aside for routing is kept when it is measured (a
+nothing. A key's card is kept as an account's (`KeyBalances`): its windows
+whichever they are, a quota group's, ClinePass's limits or a sub2api key's.
+Only a quota group's were kept before 2026-12-04, so a ClinePass card had no
+Left over time (leon38998 on Discord); the others' lines start from the
+release that keeps them, as nothing earlier was read into the file
+(`TestKeyCardWindowsKeptInHistory`). A window set aside for routing is kept when it is measured (a
 pool's window, or the Cursor plugin's Weekly and Grok Bot, #4612); a
 text-only one tells no share and is not, and neither is a plugin's aside
 window that leaves `used` out with no count to reckon one from: its `Used`
