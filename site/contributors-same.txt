@@ -9,3 +9,4 @@
 # under each name. Someone's word alone, or a similar spelling, is not
 # enough. Say how it was checked beside the line.
 treeMan treeman_26897  # 11-29: from: treeman_26897 shows "treeMan", incl. the web_search count ask (5666cb049) and the Remote magpie MCP reports (4c8e1cfdf); 8921ef805 names both for one report
+TonyRL tony9759  # 12-04: TonyRL's profile popout (user id 152609572144545792) shows username tony9759, and TonyRL asked for the merge in #feedback (1578275859347800085); the October "tony" (EOF/IPv6 reports) is another account, id 472053971406815242
