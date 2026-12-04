@@ -421,6 +421,22 @@ could match the same key.**
   sign-out rule was then rewritten again (4c35c1b8).
 - Seen 1× (2026-10-05).
 
+**A change to what a saved hash or cache key is made of moves it for
+every user on upgrade.** Before changing a hash's input, or a file a key
+is made from, find what was saved under the old key and say what the
+next start does with it.
+- e8e3a3eb2 (11-27, v0.1.4970) touched usage.go, one of the files
+  requests-v1.bin's key hashes (rowSource), for a small speed-up. Every
+  upgrader rebuilt every session's call shards. 3b7a657e7 put usage.go
+  back byte for byte.
+- a95847ccb (12-04, ManTouMT) made hashes() treat an empty Env as none.
+  Collect has written Env as [] since 11-12, so every library hash a
+  sync saved holds it. On upgrade each library without variables would
+  have counted as changed on both sides, and "the newer stays" can drop
+  the other computer's real change. a64e4164c took it back and pinned
+  the hash to what Collect writes (TestLibraryEnvNotUnset).
+- Seen 2× (2026-11-27, 2026-12-04).
+
 **When you hand users a writable copy, test "user edits it, then sync".**
 - 3c7ceb68's "Give skills as Copies" undid the user's own edits on the next
   start (20bdf1e9).
