@@ -380,10 +380,18 @@ func TestSkillRouterSlashDsh(t *testing.T) {
 func TestSkillRouterSlashDshInClaudeFolder(t *testing.T) {
 	h := sandbox(t)
 	// the fixture's readers of Claude Code's folder that read no
-	// disable-model-invocation
+	// disable-model-invocation, gone. Their folders go too: off a Mac,
+	// OpenCode's and DevEco Code's left alone is never taken for an
+	// uninstall (cliHeld can't tell their desktop apps), so on Linux CI
+	// they still read Claude Code's folder (#8993).
 	for _, b := range []string{"opencode", "deveco", "crush"} {
 		os.Remove(filepath.Join(h, "bin", b))
 		os.Remove(filepath.Join(h, "bin", b+".exe"))
+	}
+	for _, d := range []string{"opencode", "deveco"} {
+		if err := os.RemoveAll(filepath.Join(h, ".config", d)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	claudeDir := filepath.Join(h, ".claude", "skills")
 	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
