@@ -21,7 +21,7 @@ import (
 func init() {
 	movers["kiro"] = &mover{
 		pkg:    "@magpie-community/opencode-kiro-auth",
-		min:    "0.1.52", // 0.1.52: a tool result of images alone (Claude Code's Read of a PNG) says the images are attached to the message, not "(no output)", so the model reads them instead of taking the call for a failure (plugins#1976); the reasons for earlier mins are in this line's git history
+		min:    "0.1.53", // 0.1.53: an Identity Center account whose counted regions' months are used up goes on on an ACTIVE bonus (credits), and a bonus in a status not known is shown as no credits left (plugins#2003); the reasons for earlier mins are in this line's git history
 		agents: []string{"kiro"},
 		out: func() ([]Moving, error) {
 			var out []Moving
