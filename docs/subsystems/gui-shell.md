@@ -583,6 +583,10 @@ and the figure the status gives, is its plan's window as the fold's
 is used up says so in red and keeps the bar of its credits, which aren't
 (chen). Where the words are why routing held it back ("all but used up",
 "kept for last", "on credits"), they keep the window routing went by.
+A seat held at the usage cap set on it (`capped`, from `barredOf`) keeps
+its bar too, of what its plan has left, faded with its row, and its
+words say it is held (chen on Discord: at a 90% cap the bar went with
+8.4% of the credits left; `routing-capped-bar.test.cjs`).
 Under it the
 seat tells every window it has, as `winParts` words them (short name, used or
 left as the Usage page's setting says, when it starts again; YujunT46308 on

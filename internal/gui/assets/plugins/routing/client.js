@@ -3726,7 +3726,10 @@ function routingPage(part) {
           return e;
         }));
       }
-      const bar = w.known && !w.free && w.balance == null;
+      // one held at the usage cap set on it keeps its bar, of what its
+      // plan has left (v), its words saying it is held (chen on Discord:
+      // at 90% the bar went, with 8.4% of the credits still there)
+      const bar = (w.known || (w.capped > 0 && w.used != null)) && !w.free && w.balance == null;
       row.li.classList.toggle("nobar", !bar);
       row.bi.style.width = bar ? fill(v) : "0";
       // on: the row answers or answered the request shown; flying: a
