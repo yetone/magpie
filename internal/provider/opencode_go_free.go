@@ -113,9 +113,11 @@ func RetryOpenCodeFreeOnZen(p Provider, proto Protocol, req *http.Request, res *
 		if u, err := again.URL.Parse(zen); err == nil {
 			again.URL = u
 			again.Host = u.Host
-			// with the user's key, as OpenCode holding it asks Zen's free
-			// tier, and signed out when Zen turns the key away
-			// (RetryZenFreePublic, opencode_go_zen.go)
+			// with the user's key and what OpenCode's Console gives it,
+			// as OpenCode holding it asks Zen's free tier
+			// (opencode_console.go), and signed out when Zen turns the
+			// key away (RetryZenFreePublic, opencode_go_zen.go)
+			OpenCodeConsoleHeaders(again)
 			got, err := do(again)
 			if err == nil {
 				got, err = RetryZenFreePublic(p, proto, again, got, do)

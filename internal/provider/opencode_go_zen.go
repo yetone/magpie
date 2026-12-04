@@ -97,6 +97,9 @@ func RetryZenFreePublic(p Provider, proto Protocol, req *http.Request, res *http
 	again.Body = io.NopCloser(bytes.NewReader(sent))
 	again.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(sent)), nil }
 	again.ContentLength = int64(len(sent))
+	// signed out, OpenCode asks no Console, so nothing it gave the key
+	// goes (opencode_console.go)
+	openCodeConsoleStrip(again.Header, openCodeSentKey(req))
 	again.Header.Set("Authorization", "Bearer "+OpenCodeAnonymousKey)
 	if again.Header.Get("x-api-key") != "" || proto == Anthropic {
 		again.Header.Set("x-api-key", OpenCodeAnonymousKey)

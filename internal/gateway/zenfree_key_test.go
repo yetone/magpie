@@ -252,3 +252,93 @@ func TestZenFreeOnGoThroughAGroup(t *testing.T) {
 		t.Fatalf("answered %d %s", rec.Code, rec.Body)
 	}
 }
+
+// consoleFake is OpenCode's Console answering GET /api/v2/config with
+// providers, as it names the providers of a key's workspace, and what
+// it was asked with.
+func consoleFake(t *testing.T, providers string) func() []http.Header {
+	t.Helper()
+	var mu sync.Mutex
+	var got []http.Header
+	c := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.Header.Clone())
+		mu.Unlock()
+		if r.URL.Path != "/console/api/v2/config" || r.Header.Get("Authorization") != "Bearer sk-go-users-own" {
+			http.Error(w, `{"_tag":"Unauthorized"}`, 401)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"providers":`+providers+`}`)
+	}))
+	t.Cleanup(c.Close)
+	t.Cleanup(provider.OpenCodeConsoleForTests(c.URL + "/console"))
+	return func() []http.Header { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
+}
+
+// CorrectRoad on X (v0.1.5573): OpenCode 2.4.3's request to Zen's free
+// tier, which was served, carried x-opencode-org-id; magpie's, signed
+// with the Go key and refused 429 "Free usage limit reached", didn't.
+// OpenCode holding a key asks the Console's config with it and sends the
+// headers the Console gives its opencode provider. A Go key's request for
+// one of Zen's free models carries them too, the Console asked once for
+// the key; asked again signed out it carries none, as OpenCode signed out
+// asks no Console.
+func TestZenFreeOnGoCarriesTheConsolesOrg(t *testing.T) {
+	consoleAsked := consoleFake(t, `{"opencode":{"headers":{"x-opencode-org-id":"wrk_01FAKE","Authorization":"Bearer not-this","x-opencode-session":"not-this"}},"opencode-go":{"headers":{"x-go-only":"1"}}}`)
+	signedOut := false
+	s, asked, headers := zenKeyServer(t, nil, func(auth string) (int, string) {
+		if signedOut && auth != "Bearer public" {
+			return 401, `{"type":"error","error":{"type":"AuthError","message":"Invalid API key."}}`
+		}
+		return 200, "from zen"
+	})
+	for range 2 {
+		if rec := askGo(s, "deepseek-v4.1-flash-free"); rec.Code != 200 {
+			t.Fatalf("answered %d %s", rec.Code, rec.Body)
+		}
+	}
+	a, h := asked(), headers()
+	if len(a) != 2 {
+		t.Fatalf("asked %+v", a)
+	}
+	for i, x := range h {
+		if a[i].auth != "Bearer sk-go-users-own" || x.Get("x-opencode-org-id") != "wrk_01FAKE" ||
+			x.Get("x-go-only") != "" || strings.Contains(x.Get("x-opencode-session"), "not-this") {
+			t.Fatalf("request %d went %q with %v", i, a[i].auth, x)
+		}
+	}
+	c := consoleAsked()
+	if len(c) != 1 || c[0].Get("Accept") != "application/json" || !strings.HasPrefix(c[0].Get("User-Agent"), "opencode/latest/") {
+		t.Fatalf("the Console was asked %v", c)
+	}
+
+	// refused as a key, asked signed out: no Console's header goes
+	signedOut = true
+	n := len(asked())
+	if rec := askGo(s, "deepseek-v4.1-flash-free"); rec.Code != 200 {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body)
+	}
+	a, h = asked()[n:], headers()[n:]
+	if len(a) != 2 || a[1].auth != "Bearer public" || h[0].Get("x-opencode-org-id") != "wrk_01FAKE" || h[1].Get("x-opencode-org-id") != "" {
+		t.Fatalf("asked %+v with %v", a, h)
+	}
+}
+
+// A Console that names no header for the key, or refuses it, adds none,
+// and the request goes as it did.
+func TestZenFreeOnGoConsoleSilent(t *testing.T) {
+	for _, providers := range []string{`{}`, `{"opencode":{"headers":{}}}`, `"not an object"`} {
+		consoleAsked := consoleFake(t, providers)
+		s, asked, headers := zenKeyServer(t, nil, func(string) (int, string) { return 200, "from zen" })
+		if rec := askGo(s, "deepseek-v4.1-flash-free"); rec.Code != 200 {
+			t.Fatalf("%s: answered %d %s", providers, rec.Code, rec.Body)
+		}
+		if a, h := asked(), headers(); len(a) != 1 || a[0].auth != "Bearer sk-go-users-own" || h[0].Get("x-opencode-org-id") != "" {
+			t.Fatalf("%s: asked %+v with %v", providers, a, h)
+		}
+		if len(consoleAsked()) != 1 {
+			t.Fatalf("%s: the Console was asked %d times", providers, len(consoleAsked()))
+		}
+	}
+}

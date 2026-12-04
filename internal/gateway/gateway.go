@@ -7874,6 +7874,10 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	if err := p.Sign(ctx, req, to, body); err != nil {
 		return nil, err
 	}
+	// a request to Zen's free tier signed with the user's key carries
+	// what OpenCode's Console gives the key (x-opencode-org-id), as
+	// OpenCode holding the key sends it (opencode_console.go)
+	provider.OpenCodeConsoleHeaders(req)
 	// the turn's routing goes on to the account that was given it, as
 	// Codex's own client sends it (codex_turnstate.go)
 	turnAcct, turnOf := codexTurnAccount(p, req.Header), ""
