@@ -386,7 +386,7 @@ test("the page shows what each person's reports led to, newest first", () => {
   assert.match(html, /releases\/tag\/v0\.1\.1/);
   assert.match(html, /新的在前/);
   // each row has its card's title under the name, in the page's language
-  assert.match(html, /<b><a [^>]+>&lt;b&gt;x&lt;\/b&gt;<\/a><\/b><br><span class="cw-t">[^<]+<\/span><br><span class="cw-via">/);
+  assert.match(html, /<b><a [^>]+>&lt;b&gt;x&lt;\/b&gt;<\/a><\/b> <span class="cw-count" title="1 项改动">1<\/span><br><span class="cw-t">[^<]+<\/span><br><span class="cw-via">/);
   const gw = { people: [{ name: "g", github: "g", releases: Array.from({ length: 12 }, (_, i) => ({ v: `0.1.${i}`, what: [`gateway: fix ${i}`] })) }] };
   const t = (lang) => renderWall(gw, lang).match(/<span class="cw-t">([^<]+)<\/span>/)[1];
   assert.match(t("en"), /^Chief Gateway /);
@@ -395,6 +395,32 @@ test("the page shows what each person's reports led to, newest first", () => {
   assert.match(renderWall({}, "ja"), /一覧/);
   const many = renderWall({ people: [{ name: "n", releases: [1, 2, 3, 4, 5].map((i) => ({ v: `0.1.${i}`, what: ["w"] })) }] }, "en");
   assert.match(many, /<summary>2 more<\/summary>/);
+});
+
+test("a row shows how many changes it lists, and the rows go most first", () => {
+  const rel = (n, v) => ({ v, what: Array.from({ length: n }, (_, i) => `w${i}`) });
+  // contributors.json's order: the most recently credited first
+  const people = [
+    { name: "late", releases: [rel(1, "0.1.9")] },
+    { name: "many", releases: [rel(2, "0.1.8"), rel(3, "0.1.2")] },
+    { name: "tie", releases: [rel(1, "0.1.7")] },
+    { name: "two", releases: [rel(2, "0.1.6")] },
+  ];
+  const ids = anchors(people);
+  for (const [lang, one, five] of [["en", "1 change", "5 changes"], ["zh", "1 项改动", "5 项改动"], ["ja", "1 件の変更", "5 件の変更"]]) {
+    const html = renderWall({ people }, lang);
+    const rows = [...html.matchAll(/<tr id="([^"]+)"><td><div class="cw-who">.*?<b>([^<]+)<\/b> <span class="cw-count" title="([^"]+)">(\d+)<\/span>/g)].map((m) => [m[1], m[2], m[3], m[4]]);
+    // most first; as many keep the given order; a row keeps its id
+    assert.deepEqual(rows.map((r) => r[1]), ["many", "two", "late", "tie"], lang);
+    assert.deepEqual(rows.map((r) => r[3]), ["5", "2", "1", "1"], lang);
+    for (const [id, name] of rows) assert.equal(id, ids[people.findIndex((p) => p.name === name)], lang);
+    assert.equal(rows[0][2], five, lang);
+    assert.equal(rows[2][2], one, lang);
+  }
+  // the number counts what the row lists: three shown and "2 more"
+  assert.match(renderWall({ people }, "en"), /<summary>2 more<\/summary>/);
+  // a person with no line has no number
+  assert.doesNotMatch(renderWall({ people: [{ name: "none", releases: [{ v: "0.1.1", what: [] }] }] }, "en"), /cw-count/);
 });
 
 test("an X name links to its account only when contributors-x.txt has it", () => {
