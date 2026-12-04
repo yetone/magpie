@@ -4,14 +4,13 @@ package proc
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,31 +36,55 @@ type resident struct {
 // under it: read alone, the helper's few MiB let a bloated claude be kept
 // turn after turn (bbfatx on X). False when the listing can't be read or
 // pid isn't in it.
+//
+// The listing is waited for rssLongest at most. It asks the system about
+// other processes, and that can hang where nothing ends it: `ps -A` on a
+// Mac with a stale NFS mount sat in the kernel past its kill, and its
+// caller, the end of a Claude Code turn, held the request's slot for good
+// (mayne_wong on X). One past its time is left to end in the background,
+// and until it has, the memory is unknown at once.
 func treeRSS(pid int) (int64, bool) {
-	rows, err := residents()
-	if err != nil {
+	if rssStuck.Load() > 0 {
 		return 0, false
 	}
-	return sumTree(rows, pid)
+	list := residents // read here: a test's own is put back as it ends
+	type listing struct {
+		rows []resident
+		err  error
+	}
+	done := make(chan listing, 1)
+	go func() {
+		rows, err := list(pid)
+		done <- listing{rows, err}
+	}()
+	t := time.NewTimer(rssLongest)
+	defer t.Stop()
+	select {
+	case l := <-done:
+		if l.err != nil {
+			return 0, false
+		}
+		return sumTree(l.rows, pid)
+	case <-t.C:
+		rssStuck.Add(1)
+		go func() {
+			<-done
+			rssStuck.Add(-1)
+		}()
+		return 0, false
+	}
 }
 
-// residents lists every process this user can see with its parent and
-// resident memory: Linux's /proc/<pid>/stat, one `ps -A` elsewhere. A var
+// rssLongest is how long treeRSS waits for its listing.
+var rssLongest = 5 * time.Second
+
+// rssStuck is how many listings outlived rssLongest and haven't come back.
+var rssStuck atomic.Int32
+
+// residents lists pid and every process under it, each with its parent
+// and resident memory, or more processes than those (osResidents). A var
 // so a test can give its own.
-var residents = func() ([]resident, error) {
-	if runtime.GOOS == "linux" || runtime.GOOS == "android" {
-		if rows, err := procResidents("/proc", int64(os.Getpagesize())); err == nil {
-			return rows, nil
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,rss=").Output()
-	if err != nil {
-		return nil, err
-	}
-	return parseResidents(string(out)), nil
-}
+var residents = osResidents
 
 // procResidents reads root's <pid>/stat files. One a process that ended
 // meanwhile took with it is left out.

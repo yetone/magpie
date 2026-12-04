@@ -2069,12 +2069,29 @@ service that is never restarted kept one for days: on a 31 GiB host a
 `node-MainThread` in magpie.service reached 8 GiB RSS and the kernel's OOM
 killer took the machine's other work with it.
 
-Each time a run's reply ends, `oversized` (`claude_rss.go`) reads the
+Each time a run's reply ends, `sizeUp` (`claude_rss.go`) reads the
 resident memory of its process tree and logs it with the pid
 (`proc.Tree.RSS`: the command and every process under it, from
-`/proc/<pid>/stat` on Linux and one `ps -A -o pid=,ppid=,rss=` on macOS;
-the working sets of every process in its job on Windows, where an npm
-install's `claude.cmd` is a cmd.exe with the node under it). The whole
+`/proc/<pid>/stat` on Linux, the kernel's process list
+(`kern.proc.all`) and each process's `proc_pidinfo` task info on macOS,
+`ps -A -o pid=,ppid=,rss=` on other Unixes through `proc.Ask`, and the
+working sets of every process in its job on Windows, where an npm
+install's `claude.cmd` is a cmd.exe with the node under it). It reads
+it beside the request, never on it: the turn's reply and its handler
+end first, and the run is kept (or let go) when the reading comes back.
+Before, `ended` and `park` read it in line, through `ps -A` on macOS. On
+a Mac with a stale NFS mount `ps -A` sits in the kernel, past SIGKILL,
+and exec's Wait waited on it for good, so every finished turn held its
+key's slot until all were held and each new request waited 120s for a
+429 (mayne_wong on X; `TestHungRSSHoldsNoTurn`,
+`TestHungRSSHoldsNoParkedTurn`). A reading is given 5s (`rssLongest`);
+past that it counts as unknown, the run is kept, and while one is still
+stuck no other is started (`TestTreeRSSHungListingHoldsNoCaller`). Every
+`ps`, `pgrep`, `pkill` and `lsof` magpie runs goes through `proc.Ask`,
+which returns when its time runs out whether or not the tool has ended,
+and answers the same question with an error while it hasn't
+(`TestAskReturnsPastAToolThatDoesntEnd`,
+`TestProcessToolsGoThroughAsk`). The whole
 tree counts because an interactive run's command is `magpie
 claude-tui-helper`, with the claude that holds the memory under it: read
 alone, the helper's few MiB kept a bloated claude idle turn after turn.
@@ -2082,12 +2099,13 @@ The runs list (`magpie claude-code`) shows the same figure. The budget is an eig
 memory magpie may use (`memLimit` on Linux, `proc.MemTotal` elsewhere), at
 least 1 GiB, 4 GiB where neither is known. It is read once per process.
 
-- A whole turn (`ended`, stop) over the budget: the run is not kept idle.
-  Its session is shelved at the conversation's key (`letGoOversized`), and
+- A whole turn (`ended`, stop) over the budget: the run, kept idle as the
+  turn ended, is let go unless its next turn has taken it already. Its
+  session is shelved at the conversation's key (`letGoOversized`), and
   the next turn resumes it in a new Claude Code (`--resume`), told only the
   new messages, so Anthropic's cache is read as before.
 - A reply that called the client's tools (`park`) over 1.5× the budget:
-  the run is let go, and the results start a new run told the whole
+  the run is let go if it still waits on those results, and the results start a new run told the whole
   conversation. It has no session to shelve there, so it waits for more.
 
 Each Claude Code a run starts logs its pid and model when it starts, and its

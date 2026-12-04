@@ -2783,14 +2783,11 @@ func (r *subscriptionRun) ended(req *Request, said, stop string, ok bool) {
 		r.convPrev = keys[n-2]
 	}
 	r.bridge.mu.Unlock()
-	if why, over := r.oversized(2); over {
-		r.bridge.letGoOversized(r, key, conv, why)
-		return
-	}
 	if !r.bridge.keepIdle(r, key, conv) {
 		return // it ended during its reply (#1667)
 	}
 	r.endIn(idleLongest)
+	r.sizeUp(2, func(why string) { r.bridge.letGoOversized(r, key, why) })
 }
 
 // keepIdle leaves run waiting for the turn after the conversation key
@@ -4225,11 +4222,18 @@ func (r *subscriptionRun) park() {
 		// its turn was sent again: its client may have given up on it
 		r.endIn(parkLongest)
 	}
-	if why, over := r.oversized(3); over {
+	r.sizeUp(3, func(why string) {
+		// let go only where it waits still: results that came meanwhile
+		// have it under way again, and it is read once that turn is over
+		r.mu.Lock()
+		still := !r.closed && r.parkedAt.Equal(now)
+		r.mu.Unlock()
+		if !still {
+			return
+		}
 		log.Printf("claude: Claude Code pid %d (%s) is let go while it waits on tool calls: %s; their results go to a new one told the whole conversation", r.pid(), r.model, why)
 		r.abortFor(why)
-		return
-	}
+	})
 	b := r.bridge
 	if b == nil {
 		return

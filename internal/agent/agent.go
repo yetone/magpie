@@ -4,6 +4,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"debug/buildinfo"
 	"fmt"
 	"io"
@@ -512,7 +513,7 @@ var Running = func(patterns ...string) bool {
 		return len(patterns) > 0
 	}
 	for _, pat := range patterns {
-		if err := proc.Command("pgrep", "-f", pat).Run(); err == nil {
+		if _, err := proc.Ask(context.Background(), "pgrep", "-f", pat); err == nil {
 			return true
 		}
 	}

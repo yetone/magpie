@@ -50,6 +50,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -503,7 +504,7 @@ var liveAgentPIDs = func() string {
 	}
 	var ids []string
 	for _, pat := range liveAgentProc {
-		out, _ := proc.Command("pgrep", "-f", pat).Output()
+		out, _ := proc.Ask(context.Background(), "pgrep", "-f", pat)
 		for _, f := range strings.Fields(string(out)) {
 			if !slices.Contains(ids, f) {
 				ids = append(ids, f)

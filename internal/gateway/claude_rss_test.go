@@ -25,7 +25,33 @@ func giveRSS(t *testing.T, over bool, share int64) {
 		}
 		return budget, true
 	}
-	t.Cleanup(func() { claudeRunRSS = old })
+	wait := readingsOwned(t)
+	t.Cleanup(func() {
+		wait()
+		claudeRunRSS = old
+	})
+}
+
+// readingsOwned has the test's sizeUp readings counted, and gives what
+// waits for them to end, a run each let go included: one letting go as
+// the test ended raced with its cleanup (claudeRoom put back).
+func readingsOwned(t *testing.T) (wait func()) {
+	t.Helper()
+	var readings sync.WaitGroup
+	old := sizeUpStart
+	// the app's own start still starts it, so a test of where it runs
+	// tests that
+	sizeUpStart = func(read func()) {
+		readings.Add(1)
+		old(func() {
+			defer readings.Done()
+			read()
+		})
+	}
+	return func() {
+		readings.Wait()
+		sizeUpStart = old
+	}
 }
 
 // A run that holds more than claudeRunBudget once its turn is whole is let
@@ -130,5 +156,71 @@ func putMeminfo(t *testing.T, root, text string) {
 	}
 	if err := os.WriteFile(filepath.Join(root, "proc", "meminfo"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// hangRSS has every reading of a Claude Code run's memory hang until the
+// test ends, as `ps -A` did in the kernel past its kill on a Mac with a
+// stale NFS mount, Wait waiting on it for good (mayne_wong on X).
+func hangRSS(t *testing.T) {
+	t.Helper()
+	hang := make(chan struct{})
+	old := claudeRunRSS
+	claudeRunRSS = func(*proc.Tree) (int64, bool) {
+		<-hang
+		return 0, false
+	}
+	wait := readingsOwned(t)
+	t.Cleanup(func() {
+		close(hang)
+		wait()
+		claudeRunRSS = old
+	})
+}
+
+// returnsWithin fails when do hasn't returned in d.
+func returnsWithin(t *testing.T, what string, d time.Duration, do func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		do()
+	}()
+	select {
+	case <-done:
+	case <-time.After(d):
+		t.Fatalf("%s hasn't returned in %s", what, d)
+	}
+}
+
+// A run's memory is read once its turn is over, and the reading can hang:
+// on a Mac with a stale NFS mount `ps -A` sat in the kernel past its kill.
+// Read on the request, before its handler returned, it held the request's
+// slot (a key's MaxConcurrency, a provider's) for good, one more each
+// turn, until every request waited and was refused (mayne_wong on X). A
+// reading that never comes holds no request: not a whole turn's, not one
+// whose reply calls tools.
+func TestHungRSSHoldsNoTurn(t *testing.T) {
+	hangRSS(t)
+	h := newScriptHarness(t, "ok", "")
+	freshRoom(t, 4)
+	returnsWithin(t, "a whole turn with its run's memory unread", 20*time.Second, func() { h.ask("rules A", "a1") })
+	returnsWithin(t, "the next turn", 20*time.Second, func() { h.ask("rules A", "a1", "a2") })
+	if runs := h.runs(); len(runs) != 1 {
+		t.Fatalf("a run whose memory couldn't be read wasn't kept: %v", runs)
+	}
+}
+
+func TestHungRSSHoldsNoParkedTurn(t *testing.T) {
+	hangRSS(t)
+	fakeClaudeCalling(t)
+	s := New()
+	t.Cleanup(s.subscription.abortAll)
+	var pid int
+	returnsWithin(t, "a turn that calls tools with its run's memory unread", 20*time.Second, func() {
+		pid = askForCall(t, s, context.Background(), "read a file")
+	})
+	if pid == 0 || !alive(pid) {
+		t.Fatal("a run whose memory couldn't be read wasn't kept waiting on its tool calls")
 	}
 }

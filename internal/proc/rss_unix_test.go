@@ -3,6 +3,7 @@
 package proc
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +40,7 @@ func TestTreeRSSCountsWhatItStarted(t *testing.T) {
 
 // The listing names this process, under its parent, holding something.
 func TestResidentsListThisProcess(t *testing.T) {
-	rows, err := residents()
+	rows, err := residents(os.Getpid())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,5 +134,46 @@ func TestProcResidents(t *testing.T) {
 	}
 	if _, err := procResidents(filepath.Join(root, "none"), 4096); err == nil {
 		t.Fatal("a missing /proc was read")
+	}
+}
+
+// A listing that never comes back (ps -A in the kernel past its kill, on a
+// Mac with a stale NFS mount: mayne_wong on X) doesn't hold the reader:
+// the tree's memory is unknown in rssLongest at most, and a reading after
+// it, with that one still stuck, is unknown at once.
+func TestTreeRSSHungListingHoldsNoCaller(t *testing.T) {
+	hang := make(chan struct{})
+	old := residents
+	residents = func(int) ([]resident, error) {
+		<-hang
+		return nil, errors.New("never")
+	}
+	t.Cleanup(func() {
+		close(hang)
+		residents = old
+	})
+	cmd := exec.Command("sleep", "30")
+	tree, err := StartTree(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		tree.Kill()
+		_ = tree.Wait()
+	})
+	for i := range 2 {
+		done := make(chan bool, 1)
+		go func() {
+			_, ok := tree.RSS()
+			done <- ok
+		}()
+		select {
+		case ok := <-done:
+			if ok {
+				t.Fatalf("reading %d: a listing that never came gave a reading", i)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("reading %d hasn't returned in 20s", i)
+		}
 	}
 }

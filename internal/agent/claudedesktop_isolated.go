@@ -387,7 +387,8 @@ func desktopOnDir(cmd, dir string) bool {
 // tests.
 var desktopIsoQuit = func(ctx context.Context, exe, dir string) error {
 	pat := "^" + regexp.QuoteMeta(exe) + " .*--user-data-dir=" + regexp.QuoteMeta(dir) + "( |$)"
-	return proc.CommandContext(ctx, "/usr/bin/pkill", "-TERM", "-f", pat).Run()
+	_, err := proc.Ask(ctx, "/usr/bin/pkill", "-TERM", "-f", pat)
+	return err
 }
 
 // reopenIsolated quits the isolated Desktop and opens Claude Magpie.app

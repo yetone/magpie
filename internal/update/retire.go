@@ -119,7 +119,7 @@ var runFrom = func(app string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := proc.CommandContext(ctx, "/usr/sbin/lsof", args...).Output()
+	out, err := proc.Ask(ctx, "/usr/sbin/lsof", args...)
 	// lsof exits 1, saying nothing, when no process has any of them open;
 	// anything else (one found, a time out, a warning) keeps the copy
 	var exit *exec.ExitError
