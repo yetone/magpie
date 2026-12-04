@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -53,6 +54,10 @@ func savingsFixture(t *testing.T) {
 	routingSaved.Lock()
 	routingSaved.out = nil
 	routingSaved.Unlock()
+	routeDear.Lock()
+	routeDear.m = nil
+	routeDear.Unlock()
+	t.Cleanup(func() { routeDear.Lock(); routeDear.m = nil; routeDear.Unlock() })
 	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{
 		"cheap/m-cheap": {Input: new(float64(1)), Output: new(float64(2)), CacheRead: new(float64(0.1)), CacheWrite: new(float64(1.25))},
 		"dear/m-dear":   {Input: new(float64(5)), Output: new(float64(25)), CacheRead: new(float64(0.5)), CacheWrite: new(float64(6.25))},
@@ -224,5 +229,36 @@ func TestRoutingSavedEachGroupByDay(t *testing.T) {
 		if !near(c, d.Cost) || !near(a, d.Alone) {
 			t.Fatalf("%s: %v / %v, the groups %v / %v", d.Day, d.Cost, d.Alone, c, a)
 		}
+	}
+}
+
+// A route of a group says what its calls would have cost on the group's
+// priciest member (Alone), its own tokens at that price, for the stage's
+// coin; a route of no group, or of a group with one priced member, and
+// one not priced whole say nothing.
+func TestRouteAloneOnItsGroupsPriciest(t *testing.T) {
+	savingsFixture(t)
+	call := gateway.RouteUsage{Provider: "cheap", Model: "m-cheap", Input: 1_000_000, Output: 100_000}
+	got := pricedRoutes([]gateway.Route{
+		{ID: 1, Model: "group/mix", Time: time.Now(), Usage: []gateway.RouteUsage{call}},
+		{ID: 2, Model: "group/mix:high", Time: time.Now(), Usage: []gateway.RouteUsage{call}},
+		{ID: 3, Model: "m-cheap", Time: time.Now(), Usage: []gateway.RouteUsage{call}},
+		{ID: 4, Model: "group/solo", Time: time.Now(), Usage: []gateway.RouteUsage{call}},
+		{ID: 5, Model: "group/mix", Time: time.Now(), Usage: []gateway.RouteUsage{call, {Provider: "odd", Model: "m-odd", Input: 10}}},
+	})
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	// cheap: 1 + 0.2; dear: 5 + 2.5
+	for _, i := range []int{0, 1} {
+		if r := got[i]; !r.Priced || !near(r.Cost, 1.2) || !near(r.Alone, 7.5) {
+			t.Fatalf("route %d: %+v", r.ID, r)
+		}
+	}
+	for _, i := range []int{2, 3, 4} {
+		if got[i].Alone != 0 {
+			t.Fatalf("route %d says %v alone", got[i].ID, got[i].Alone)
+		}
+	}
+	if b, _ := json.Marshal(got[2]); strings.Contains(string(b), `"alone"`) {
+		t.Fatalf("a route of no group: %s", b)
 	}
 }

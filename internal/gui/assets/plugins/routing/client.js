@@ -6286,6 +6286,35 @@ function routingPage(part) {
     setTimeout(() => b.classList.add("away"), wait);
     setTimeout(() => b.remove(), wait + 450);
   }
+  // coin: what a route of a routing group saved, floating up from its
+  // agent as the answer comes home (the owner, 12-04: 一旦检测到这个路由行为
+  // 导致省钱了，就会有一个金钱飘出来): its cost against the same calls on the
+  // group's priciest member (r.alone, the gateway's routeAlone). Nothing
+  // for a route that saved nothing, or isn't priced whole.
+  function coin(r, A) {
+    const saved = r.priced && r.alone > 0 ? r.alone - (r.cost || 0) : 0;
+    if (!(saved >= 1e-4) || !A || !shown()) return null;
+    const at = tip(A.wire, false)();
+    if (!at) return null;
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "rt-coin" + (still() ? " calm" : ""));
+    g.setAttribute("transform", `translate(${at.x.toFixed(1)} ${(at.y - 10).toFixed(1)})`);
+    const up = document.createElementNS(NS, "g");
+    up.setAttribute("class", "rt-coin-up");
+    const face = document.createElementNS(NS, "g");
+    face.setAttribute("class", "face");
+    face.innerHTML = '<circle r="7.5"/><circle class="rim" r="5.6"/><text class="sign" y="3.2">$</text>';
+    const say = document.createElementNS(NS, "text");
+    say.setAttribute("class", "amt");
+    say.setAttribute("x", 12);
+    say.setAttribute("y", 3.8);
+    say.textContent = t("Saved {cost}", { cost: fmtCost({ cost: saved, unpriced: 0 }, routeProvider(r)) });
+    up.append(face, say);
+    g.append(up);
+    sky.appendChild(g);
+    setTimeout(() => g.remove(), 1900);
+    return g;
+  }
   function packet() {
     const dot = document.createElementNS(NS, "circle");
     dot.setAttribute("r", 4.5);
@@ -6391,6 +6420,7 @@ function routingPage(part) {
           flying.delete(dot);
           away(back);
           tick(A.node);
+          if (g === gen) coin(rt(), agentNow());
           break;
         }
         // the tag stands over the row's top edge, so the row is drawn whole
@@ -6448,7 +6478,7 @@ function routingPage(part) {
   // clears up after itself
   function stopPlays() {
     gen++; flying.clear(); holds.clear(); rests.clear(); playing.clear();
-    for (const p of sky.querySelectorAll(".pkt, .rt-flier")) p.remove();
+    for (const p of sky.querySelectorAll(".pkt, .rt-flier, .rt-coin")) p.remove();
     wake();
   }
 

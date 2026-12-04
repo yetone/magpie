@@ -728,6 +728,16 @@ anywhere until a period saved a cent; the page asks at most once a
 minute, on focus, and only while routing groups are on. See
 `TestRoutingSaved` and `routing-saved.test.cjs`.
 
+On the Routing stage, a request a group made cheaper says so as its
+answer lands: a coin turns and rises from its agent with "Saved $…"
+(`coin` in `plugins/routing/client.js`), gone in under two seconds,
+only faded with motion reduced. The trace gives each route priced
+whole the cost its calls would have had on its group's priciest member
+(`alone`, `routeAlone` in `group_savings.go`, the same price
+`dearMembers` gives the groups page, kept a minute); a route of no
+group, not priced whole, or that saved nothing has no coin. See
+`TestRouteAloneOnItsGroupsPriciest` and `routing-saved-coin.test.cjs`.
+
 ### How long a group's classifier keeps turns waiting
 
 Under the saving, a group with a classifier says what routing costs in

@@ -61,6 +61,27 @@
 .rt-flier.calm.away .rt-lift { transform: none; opacity: 0; }
 @keyframes rtfade { from { opacity: 0; } }
 .rt-flier.away .rt-lift { transform: translate(14px, -16px) scale(.8); opacity: 0; }
+/* what a route of a group saved, rising from its agent as the answer
+   comes home (coin in client.js): a coin that turns once as it comes up,
+   the amount beside it, gone in under two seconds; with motion reduced it
+   fades in and out where it is */
+.rt-coin { pointer-events: none; }
+.rt-coin-up { transform-box: fill-box; transform-origin: 0 50%; animation: rtcoin 1.8s cubic-bezier(.23, 1, .32, 1) both; }
+@keyframes rtcoin {
+  0% { opacity: 0; transform: translateY(6px) scale(.92); }
+  14% { opacity: 1; transform: translateY(-2px) scale(1); }
+  72% { opacity: 1; transform: translateY(-20px); }
+  100% { opacity: 0; transform: translateY(-28px); }
+}
+.rt-coin .face { transform-box: fill-box; transform-origin: center; animation: rtturn .52s cubic-bezier(.77, 0, .175, 1) .12s both; }
+@keyframes rtturn { 50% { transform: scaleX(.12); } }
+.rt-coin .face > circle { fill: var(--green); }
+.rt-coin .face > .rim { fill: none; stroke: rgba(255, 255, 255, .5); stroke-width: .8; }
+.rt-coin .sign { fill: #fff; font-size: 9.5px; font-weight: 700; text-anchor: middle; }
+.rt-coin .amt { fill: var(--green); font-size: 11.5px; font-weight: calc(600 + var(--ui-shift, 0)); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
+.rt-coin.calm .rt-coin-up { animation-name: rtcoinfade; }
+.rt-coin.calm .face { animation: none; }
+@keyframes rtcoinfade { 0%, 100% { opacity: 0; } 12%, 78% { opacity: 1; } }
 @keyframes rtcome { from { transform: translate(-6px, -10px) scale(.85); opacity: 0; } }
 .rt-srcs { position: relative; z-index: 1; min-width: 0; display: grid; gap: 10px; }
 .rt-srcs.many .rt-node { padding: 8px 8px 7px; }

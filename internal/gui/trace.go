@@ -37,6 +37,11 @@ type routeJSON struct {
 	Cost         float64 `json:"cost"`
 	Priced       bool    `json:"priced"`
 	Unpriced     int     `json:"unpriced"`
+	// Alone is what the same calls would have cost on the priciest member
+	// of the routing group it asked for (routeAlone): the stage floats up
+	// what the route saved when it is more than Cost. 0 for a route of no
+	// such group, or one not priced whole
+	Alone float64 `json:"alone,omitempty"`
 }
 
 // Name polling reuses the history evidence already loaded by this view. Never
@@ -134,7 +139,11 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 			}
 			name = titles[id]
 		}
-		out = append(out, routeJSON{Route: r, SessionTitle: name, Cost: sum.Cost, Priced: priced, Unpriced: sum.Unpriced})
+		alone := 0.0
+		if priced {
+			alone = routeAlone(r.Model, recs, sum.Unpriced)
+		}
+		out = append(out, routeJSON{Route: r, SessionTitle: name, Cost: sum.Cost, Priced: priced, Unpriced: sum.Unpriced, Alone: alone})
 	}
 	return out
 }

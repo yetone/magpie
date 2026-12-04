@@ -291,6 +291,53 @@ func pricier(a, b catalog.Price) bool {
 	return a.Input > b.Input
 }
 
+// routeDear is dearMembers kept a minute for the Routing page's trace,
+// priced on every poll, a second or two apart (routeAlone).
+var routeDear struct {
+	sync.Mutex
+	at time.Time
+	m  map[string]dear
+}
+
+func dearNow(now time.Time) map[string]dear {
+	routeDear.Lock()
+	m, at := routeDear.m, routeDear.at
+	routeDear.Unlock()
+	if m != nil && !now.Before(at) && now.Sub(at) < time.Minute {
+		return m
+	}
+	m = dearMembers(now) // read outside the lock: it reads settings and every group
+	routeDear.Lock()
+	routeDear.m, routeDear.at = m, now
+	routeDear.Unlock()
+	return m
+}
+
+// routeAlone is what a route's calls would have cost on the priciest
+// member of the group its model asked for, each call's own tokens at that
+// member's price, as the groups' savings weigh them (sumSavings): the
+// Routing stage's coin is what it saved, this less its cost. 0 for a
+// route that asked for no group of two priced members, or with a call of
+// no known price.
+func routeAlone(model string, recs []usage.Record, unpriced int) float64 {
+	if unpriced > 0 || len(recs) == 0 {
+		return 0
+	}
+	id, ok := savingGroupOf(model)
+	if !ok {
+		return 0
+	}
+	d, ok := dearNow(time.Now())[id]
+	if !ok {
+		return 0
+	}
+	sum := 0.0
+	for _, r := range recs {
+		sum += r.CostAt(d.price)
+	}
+	return sum
+}
+
 // savingGroupOf is the group id a call asked for, as the gateway logs it
 // (group/<id>, a found group's auto/<model>), with the reasoning level an
 // agent put after it (":high") and Claude Code's [1m] taken off.
