@@ -141,8 +141,7 @@ body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc
 .lib-hubwhy { margin: 0; padding: 0 12px 10px 44px; margin-top: -4px; font-size: 12px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 button.row.lib-hubfolded { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 button.row.lib-hubfolded:hover { background: var(--pill); }
-.lib-hubfolded .lib-hubstack > * { width: 18px; height: 18px; border-radius: 5px; box-shadow: 0 0 0 1.5px var(--card); }
-.lib-hubfolded .lib-hubstack > * + * { margin-left: -5px; }
+.lib-hubfolded .lib-foldmark { color: var(--faint); }
 .lib-hubfolded .name { flex: 1; min-width: 0; }
 .lib-hubfolded .lib-foldwhy { flex: none; white-space: nowrap; }
 .lib-hubfolded > svg { flex: none; color: var(--faint); }

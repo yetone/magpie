@@ -226,17 +226,20 @@ magpie.plugin("library", (ctx) => {
     if (rest.length < 3 || rest.length === rows.length) return [rows, []];
     return [rows.filter((r) => !rest.includes(r)), rest];
   }
-  // one row for a list of agents: a few icons, a couple of names, how many,
-  // and why they're folded when it's not plain (why)
+  // one row for a list of agents: a couple of names, how many, and why
+  // they're folded when it's not plain (why). Its mark sits in the icon
+  // column, the size of the icons above it, so the names line up with
+  // theirs: four logos overlapped at 18px read as garbled text (Claude
+  // Code, Zed, omp and Hermes on billion-context's page)
   function foldedRow(list, open, why) {
     const row = el("button", "row lib-row lib-hubfolded");
     row.type = "button";
-    const stack = el("span", "lib-hubstack");
-    for (const a of list.slice(0, 4)) stack.append(agentIcon(a.icon));
+    const mark = el("span", "ic lib-foldmark");
+    mark.append(svg(DOTS, 14, 2));
     const names = list.length > 2
       ? t("{first} and {n} more", { first: list.slice(0, 2).map((a) => a.name).join(", "), n: list.length - 2 })
       : list.map((a) => a.name).join(", ");
-    row.append(stack, el("span", "name", names));
+    row.append(mark, el("span", "name", names));
     if (why) row.append(el("span", "note lib-foldwhy", why));
     row.append(svg("M6 3.5l4.5 4.5L6 12.5", 12, 1.6));
     row.onclick = (e) => { e.stopPropagation(); open(); };
