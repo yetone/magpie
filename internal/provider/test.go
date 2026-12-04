@@ -1294,9 +1294,9 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 		r.Error = err.Error()
 		return r
 	}
-	// what OpenCode's Console gives the user's key, as the gateway sends
-	// it (opencode_console.go)
-	OpenCodeConsoleHeaders(req)
+	// the OpenCode account, else the user's key, and what OpenCode's
+	// Console gives it, as the gateway sends it (opencode_account.go)
+	OpenCodeFreeAuth(req)
 	if OpenCodeURL(url) {
 		// gzipped, as the gateway sends it and OpenCode 2.4.3 and later
 		// send theirs (opencode_gzip.go)

@@ -7877,10 +7877,11 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	if err := p.Sign(ctx, req, to, body); err != nil {
 		return nil, err
 	}
-	// a request to Zen's free tier signed with the user's key carries
-	// what OpenCode's Console gives the key (x-opencode-org-id), as
-	// OpenCode holding the key sends it (opencode_console.go)
-	provider.OpenCodeConsoleHeaders(req)
+	// a request to Zen's free tier is signed as OpenCode signs it: with
+	// the OpenCode account signed in to in magpie, else the user's key,
+	// and what OpenCode's Console gives either (x-opencode-org-id)
+	// (opencode_account.go, opencode_console.go)
+	provider.OpenCodeFreeAuth(req)
 	// the turn's routing goes on to the account that was given it, as
 	// Codex's own client sends it (codex_turnstate.go)
 	turnAcct, turnOf := codexTurnAccount(p, req.Header), ""

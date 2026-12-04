@@ -548,6 +548,10 @@ var notYet = map[string]string{
 	"POST /api/qianwen/{id}/signin":              P,  // providers.go
 	"POST /api/qianwen/{id}/signin/cancel":       P,  // providers.go
 	"POST /api/qianwen/{id}/signout":             P,  // providers.go
+	"POST /api/opencode/signin":                  P,  // providers.go
+	"GET /api/opencode/signin":                   P,  // providers.go
+	"POST /api/opencode/signin/cancel":           P,  // providers.go
+	"POST /api/opencode/signout":                 P,  // providers.go
 	"POST /api/mistral/signin":                   P,  // providers.go
 	"GET /api/mistral/signin/{id}":               P,  // providers.go
 	"POST /api/mistral/signin/{id}/cancel":       P,  // providers.go

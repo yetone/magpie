@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/plugin"
@@ -38,7 +37,7 @@ import (
 // So a request magpie signs with the user's own key to Zen's free tier
 // (zenFreeTier) asks the Console's config with that key, as OpenCode
 // holding it does, and carries the x- headers its opencode provider
-// names (OpenCodeConsoleHeaders). The answer is kept per key for five minutes,
+// names (OpenCodeFreeAuth). The answer is kept per key for five minutes,
 // as OpenCode keeps it, and asked again in the background past that. A
 // Console that answers no such provider, refuses the key or can't be
 // reached adds nothing, and the request goes as it did. Asked again
@@ -61,14 +60,19 @@ const openCodeConsoleWait = 5 * time.Second
 
 // openCodeConsoleDo sends a Console request: through Bun's fetch, as
 // OpenCode's own goes, where Bun can be had, else Go's (a var for tests).
-var openCodeConsoleDo = func(ctx context.Context, url string, h map[string]string) (*http.Response, error) {
+var openCodeConsoleDo = func(ctx context.Context, method, url string, h map[string]string, body []byte) (*http.Response, error) {
 	if hasBun() {
-		res, err := bunFetch(ctx, plugin.FetchRequest{Provider: zenBunProvider, URL: url, Method: http.MethodGet, Headers: h})
+		res, err := bunFetch(ctx, plugin.FetchRequest{Provider: zenBunProvider, URL: url, Method: method, Headers: h, Body: body})
 		if err == nil || hasBun() {
 			return res, err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	return openCodeConsoleGo(ctx, method, url, h, body)
+}
+
+// openCodeConsoleGo sends a Console request through Go's client.
+func openCodeConsoleGo(ctx context.Context, method, url string, h map[string]string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, bytesReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +83,7 @@ var openCodeConsoleDo = func(ctx context.Context, url string, h map[string]strin
 }
 
 type openCodeConsoleEntry struct {
+	key     string            // sha256 of the key alone, whatever the org
 	headers map[string]string // what the Console's opencode provider names, nil for none
 	at      time.Time         // when it was last asked, zero before it is
 	asking  bool
@@ -87,24 +92,15 @@ type openCodeConsoleEntry struct {
 
 var openCodeConsoleKeys struct {
 	sync.Mutex
-	m map[string]*openCodeConsoleEntry // sha256 of the key → its answer
+	m map[string]*openCodeConsoleEntry // openCodeConsoleID of the key and org → its answer
 }
 
-// OpenCodeConsoleForTests points the Console at url, asked through Go's
-// client, with no answer kept, and returns what puts it back.
+// OpenCodeConsoleForTests points the Console, its sign-in included, at
+// url, asked through Go's client, with no answer kept, and returns what
+// puts it back.
 func OpenCodeConsoleForTests(url string) (restore func()) {
 	server, do := openCodeConsoleServer, openCodeConsoleDo
-	openCodeConsoleServer = url
-	openCodeConsoleDo = func(ctx context.Context, u string, h map[string]string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return nil, err
-		}
-		for k, v := range h {
-			req.Header.Set(k, v)
-		}
-		return http.DefaultClient.Do(req)
-	}
+	openCodeConsoleServer, openCodeConsoleDo = url, openCodeConsoleGo
 	openCodeConsoleClear()
 	return func() { openCodeConsoleServer, openCodeConsoleDo = server, do; openCodeConsoleClear() }
 }
@@ -113,6 +109,22 @@ func openCodeConsoleClear() {
 	openCodeConsoleKeys.Lock()
 	openCodeConsoleKeys.m = nil
 	openCodeConsoleKeys.Unlock()
+}
+
+// openCodeConsoleForget drops what the Console gave key, with any org: an
+// account's token once a refresh or sign-out replaced it.
+func openCodeConsoleForget(key string) {
+	if key == "" {
+		return
+	}
+	k := openCodeConsoleKeyID(key)
+	openCodeConsoleKeys.Lock()
+	defer openCodeConsoleKeys.Unlock()
+	for id, e := range openCodeConsoleKeys.m {
+		if e.key == k {
+			delete(openCodeConsoleKeys.m, id)
+		}
+	}
 }
 
 // openCodeSentKey is the user's key req is signed with, "" for none or
@@ -128,19 +140,26 @@ func openCodeSentKey(req *http.Request) string {
 	return k
 }
 
-// OpenCodeConsoleHeaders puts on req, signed with the user's own key for Zen's
-// free tier, the headers OpenCode's Console gives its opencode provider
-// for that key, as OpenCode holding the key sends them; a header req has
-// already stays as it is. Any other request is left alone.
-func OpenCodeConsoleHeaders(req *http.Request) {
+// OpenCodeFreeAuth signs a request to Zen's free tier as OpenCode signs
+// it. With an OpenCode account signed in (opencode_account.go), the
+// account's access token goes in place of the key, with the headers the
+// Console gives the token and the account's org. Else, signed with the
+// user's own key, it carries the headers the Console gives that key, as
+// OpenCode holding the key sends them. A header req has already stays as
+// it is. Any other request is left alone, a paid one with its key.
+func OpenCodeFreeAuth(req *http.Request) {
 	if req == nil || !zenFreeTier(req) {
 		return
 	}
-	key := openCodeSentKey(req)
+	key, org := openCodeSentKey(req), ""
+	if access, o, ok := openCodeAccountToken(req.Context()); ok {
+		openCodeSignWith(req, access)
+		key, org = access, o
+	}
 	if key == "" {
 		return
 	}
-	for k, v := range openCodeConsoleFor(req.Context(), key) {
+	for k, v := range openCodeConsoleFor(req.Context(), key, org) {
 		if req.Header.Get(k) == "" {
 			req.Header.Set(k, v)
 		}
@@ -153,12 +172,15 @@ func openCodeConsoleStrip(h http.Header, key string) {
 	if key == "" {
 		return
 	}
-	openCodeConsoleKeys.Lock()
-	e := openCodeConsoleKeys.m[openCodeConsoleID(key)]
+	// with any org: an account's token is asked with its org
+	kid := openCodeConsoleKeyID(key)
 	var names []string
-	if e != nil {
-		for k := range e.headers {
-			names = append(names, k)
+	openCodeConsoleKeys.Lock()
+	for _, e := range openCodeConsoleKeys.m {
+		if e.key == kid {
+			for k := range e.headers {
+				names = append(names, k)
+			}
 		}
 	}
 	openCodeConsoleKeys.Unlock()
@@ -167,20 +189,25 @@ func openCodeConsoleStrip(h http.Header, key string) {
 	}
 }
 
-func openCodeConsoleID(key string) string {
+func openCodeConsoleKeyID(key string) string {
 	s := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(s[:])
 }
 
+func openCodeConsoleID(key, org string) string {
+	s := sha256.Sum256([]byte(key + "\x00" + org))
+	return hex.EncodeToString(s[:])
+}
+
 // openCodeConsoleFor is what the Console's opencode provider names for
-// key: the kept answer, asked first when there is none (waiting at most
+// key, with an account's org: the kept answer, asked first when there is none (waiting at most
 // openCodeConsoleWait), and again in the background once it is older
 // than openCodeConsoleEvery. A test binary never asks the real Console.
-func openCodeConsoleFor(ctx context.Context, key string) map[string]string {
-	if testing.Testing() && openCodeConsoleServer == openCodeConsoleDefault {
+func openCodeConsoleFor(ctx context.Context, key, org string) map[string]string {
+	if openCodeConsoleTestOnly() {
 		return nil
 	}
-	id := openCodeConsoleID(key)
+	id := openCodeConsoleID(key, org)
 	openCodeConsoleKeys.Lock()
 	if openCodeConsoleKeys.m == nil {
 		openCodeConsoleKeys.m = map[string]*openCodeConsoleEntry{}
@@ -188,7 +215,7 @@ func openCodeConsoleFor(ctx context.Context, key string) map[string]string {
 	e := openCodeConsoleKeys.m[id]
 	first := e == nil
 	if first {
-		e = &openCodeConsoleEntry{ready: make(chan struct{})}
+		e = &openCodeConsoleEntry{key: openCodeConsoleKeyID(key), ready: make(chan struct{})}
 		openCodeConsoleKeys.m[id] = e
 	}
 	ask := !e.asking && (first || time.Since(e.at) >= openCodeConsoleEvery)
@@ -201,7 +228,7 @@ func openCodeConsoleFor(ctx context.Context, key string) map[string]string {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), openCodeConsoleWait)
 			defer cancel()
-			got, ok := openCodeConsoleAsk(ctx, key)
+			got, ok := openCodeConsoleAsk(ctx, key, org)
 			openCodeConsoleKeys.Lock()
 			if ok || e.at.IsZero() {
 				e.headers = got // a failed ask keeps the last answer
@@ -227,17 +254,22 @@ func openCodeConsoleFor(ctx context.Context, key string) map[string]string {
 }
 
 // openCodeConsoleAsk asks the Console's config with key as OpenCode does
-// (fetchConfig: Accept JSON, the key as bearer, OpenCode's User-Agent),
+// (fetchConfig: Accept JSON, the key or an account's token as bearer,
+// the account's org as x-org-id, OpenCode's User-Agent),
 // and returns the x- headers its opencode provider names. ok is false
 // when the Console couldn't be asked or answered past a refusal (a 5xx,
 // an unreadable body), so the last answer is kept; a refusal or a 404 is
 // an answer of none.
-func openCodeConsoleAsk(ctx context.Context, key string) (map[string]string, bool) {
-	res, err := openCodeConsoleDo(ctx, strings.TrimSuffix(openCodeConsoleServer, "/")+"/api/v2/config", map[string]string{
+func openCodeConsoleAsk(ctx context.Context, key, org string) (map[string]string, bool) {
+	h := map[string]string{
 		"accept":        "application/json",
 		"authorization": "Bearer " + key,
 		"user-agent":    OpenCodeUserAgent(),
-	})
+	}
+	if org != "" {
+		h["x-org-id"] = org
+	}
+	res, err := openCodeConsoleDo(ctx, http.MethodGet, strings.TrimSuffix(openCodeConsoleServer, "/")+"/api/v2/config", h, nil)
 	if err != nil {
 		return nil, false
 	}

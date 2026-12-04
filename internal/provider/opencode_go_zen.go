@@ -80,10 +80,15 @@ func zenPublicRefusal(status int) bool {
 // OpenCode's public key, when it turned away (req, res), a request of an
 // OpenCode Go provider's signed with the user's key, as a key (401, 402,
 // 403): what OpenCode with no key of the user's sends, and what magpie
-// sent before it sent the key. Zen's answer to that is returned. Any
-// other request or answer is res as it was.
+// sent before it sent the key. So is one of any OpenCode provider's
+// signed with the OpenCode account's token (opencode_account.go). Zen's
+// answer to that is returned. Any other request or answer is res as it
+// was.
 func RetryZenFreePublic(p Provider, proto Protocol, req *http.Request, res *http.Response, do func(*http.Request) (*http.Response, error)) (*http.Response, error) {
-	if res == nil || !zenPublicRefusal(res.StatusCode) || req.GetBody == nil || !p.atOpenCodeGo() || !zenFreeTier(req) ||
+	// the OpenCode account's token turned away is refreshed before it
+	// goes again (opencode_account.go)
+	openCodeAccountRefused(req, res)
+	if res == nil || !zenPublicRefusal(res.StatusCode) || req.GetBody == nil || !p.atOpenCodeGo() && !openCodeAccountSent(req) || !zenFreeTier(req) ||
 		req.Header.Get("Authorization") == "Bearer "+OpenCodeAnonymousKey {
 		return res, nil
 	}

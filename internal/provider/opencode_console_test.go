@@ -37,7 +37,7 @@ func TestOpenCodeConsoleOnlyForTheKeyOnZenFree(t *testing.T) {
 		} else {
 			req.Header.Set("x-api-key", "sk-own")
 		}
-		OpenCodeConsoleHeaders(req)
+		OpenCodeFreeAuth(req)
 		if got := req.Header.Get("x-opencode-org-id"); (got == "wrk_01FAKE") != x.want || req.Header.Get("x-bad") != "" {
 			t.Errorf("%s %q: carried %v", x.url, x.auth, req.Header)
 		}
@@ -52,7 +52,7 @@ func TestOpenCodeConsoleNeverRealInTests(t *testing.T) {
 	openCodeConsoleClear()
 	req := httptest.NewRequest("POST", "https://opencode.ai/inference/openai/v1/chat/completions", nil)
 	req.Header.Set("Authorization", "Bearer sk-own")
-	OpenCodeConsoleHeaders(req)
+	OpenCodeFreeAuth(req)
 	if len(req.Header) != 1 {
 		t.Fatalf("carried %v", req.Header)
 	}
