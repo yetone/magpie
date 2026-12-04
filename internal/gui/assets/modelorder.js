@@ -99,11 +99,14 @@ const newestFirst = (models) => models.sort(released);
 // appends a chip to chips under its maker's label. A Remote magpie's
 // routing groups (m.route, as its list said) go first, under Routing
 // groups, as its list has them: a group has no maker, and one named like
-// a model went under that model's maker (maohy915 on X)
+// a model went under that model's maker (maohy915 on X). Then those a
+// server on that computer runs (m.local: its Ollama's), under the
+// server's name (m.by), newest first, as the agents' lists draw them.
 window.modelOrder = function (models, chips) {
-  const key = (m) => (m.route ? "\0" : makerOf(m));
+  const key = (m) => (m.route ? "\0" : m.local ? "\x01" + m.by : makerOf(m));
   const many = new Set(models.map(key)).size > 1;
-  const list = [...models.filter((m) => m.route), ...byMaker(models.filter((m) => !m.route), false, many)];
+  const run = models.filter((m) => m.local && !m.route).sort((a, b) => (a.by > b.by) - (a.by < b.by) || released(a, b));
+  const list = [...models.filter((m) => m.route), ...run, ...byMaker(models.filter((m) => !m.route && !m.local), false, many)];
   let last;
   return {
     list,
@@ -111,7 +114,7 @@ window.modelOrder = function (models, chips) {
       // The compact badge marks large windows; every known window has a tip
       if (m.context > 0) c.title = [c.title, t("holds {n} tokens", { n: m.context.toLocaleString(intlLang()) })].filter(Boolean).join("\n");
       const k = key(m);
-      if (many && k !== last) chips.append(el("div", "mmaker", k === "\0" ? t(ROUTING_GROUPS) : k ? t(MAKERS[k]) : t("Other")));
+      if (many && k !== last) chips.append(el("div", "mmaker", k === "\0" ? t(ROUTING_GROUPS) : k[0] === "\x01" ? k.slice(1) : k ? t(MAKERS[k]) : t("Other")));
       last = k;
       chips.append(c);
     },
@@ -175,19 +178,34 @@ window.orderJoin = function (shown, rest) {
 // magpie's groups, its members and rules there, not editable here, and
 // two magpies' groups can share a name (maohy915 on X: 我添加远程
 // magpie，路由组是混在各模型厂家里的). A group's routes marks it either way.
+//
+// A Remote magpie's models a server on that computer runs (m.runBy: its
+// Ollama's) are a group of their own too, in both views, named the
+// server · the Remote's name, as its routing groups are, with the
+// server's logo: right after the user's own local servers' groups (the
+// last placed of them), else right after that Remote's (maohy915 on X:
+// 远程magpie中Ollama的还没有单独列出).
 window.agentGroups = function (models, maker, ordered) {
   const groups = [];
   const routes = (m) => m.group === ROUTING_GROUPS || m.route;
   const own = (m) => routes(m) || m.server;
   for (const m of models) {
     if (maker && !own(m)) continue;
-    const name = m.route ? t(ROUTING_GROUPS) + " · " + m.group : m.group;
+    const far = !m.route && m.local && m.runBy;
+    const name = m.route ? t(ROUTING_GROUPS) + " · " + m.group : far ? m.runBy + " · " + m.group : m.group;
     let g = groups.find((x) => x.name === name);
-    if (!g) groups.push(g = { name, icon: m.icon, routes: routes(m), models: [] });
+    if (!g) groups.push(g = { name, icon: far ? m.runIcon : m.icon, routes: routes(m), local: !!m.local, far: far ? m.group : "", models: [] });
     g.models.push(m);
   }
   const rank = (g) => (g.name === ROUTING_GROUPS ? 0 : g.routes ? 1 : 2);
   groups.sort((x, y) => rank(x) - rank(y));
+  const mine = groups.some((g) => g.local && !g.far), put = new Set();
+  for (const g of groups.filter((x) => x.far)) {
+    groups.splice(groups.indexOf(g), 1);
+    const at = groups.findLastIndex((x) => (mine ? x.local && (!x.far || put.has(x)) : x.name === g.far || (x.far === g.far && put.has(x))));
+    groups.splice(at < 0 ? groups.length : at + 1, 0, g);
+    put.add(g);
+  }
   if (!ordered) for (const g of groups) if (!g.routes) newestFirst(g.models);
   if (maker) groups.push(...makerGroups(models.filter((m) => !own(m)), ordered));
   return groups;

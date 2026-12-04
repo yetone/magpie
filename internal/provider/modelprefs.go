@@ -1000,6 +1000,32 @@ func (e Entry) RemoteGroup() bool {
 	return e.Group == "" && e.Provider != nil && e.Provider.IsRemoteMagpie() && e.By == catalog.ByGroup
 }
 
+// LocalServer is the logo of the server on one of the user's computers
+// that runs the entry's model: its provider's, one of KindLocal here
+// (Ollama, LM Studio, oMLX, ...), or, for a Remote magpie's model, the
+// one its list said runs it there (magpie_local), through a chain of
+// magpies too. "" for a vendor's, a relay's or a routing group's. This
+// magpie's list tells another magpie it (magpie_local), whose GUI draws
+// those models apart from that magpie's others (maohy915 on X:
+// 远程magpie中Ollama的还没有单独列出).
+func (e Entry) LocalServer() string {
+	if e.Group != "" || e.Provider == nil || e.RemoteGroup() {
+		return ""
+	}
+	if e.Provider.IsRemoteMagpie() {
+		return e.Local
+	}
+	p := Preset(e.Provider.Preset)
+	if p == nil || p.Kind != KindLocal {
+		return ""
+	}
+	// a picture of the user's own (file:) is on this computer alone
+	if ic := e.Provider.Icon; ic != "" && !strings.HasPrefix(ic, "file:") {
+		return ic
+	}
+	return cmp.Or(p.Icon, "generic")
+}
+
 // Labels are how an agent's list names each of es, in order: as Label, or,
 // when the user wants names plain (settings' PlainNames, #335), by the
 // name alone — but for two or more models the list would call the same,

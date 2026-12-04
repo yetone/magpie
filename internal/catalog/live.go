@@ -371,6 +371,9 @@ func Unique(ms []Model) []Model {
 		if len(k.Via) == 0 {
 			k.Via = m.Via
 		}
+		if k.Local == "" {
+			k.Local = m.Local
+		}
 		if !k.CardsTold {
 			k.Cards, k.CardsTold = m.Cards, m.CardsTold
 		}
@@ -1181,6 +1184,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		kimiFacts(&m, r)
 		m.Free = m.Free || goFree(r.Go)
 		m.Via = slices.Clip(r.Via)
+		m.Local = localLogo(r.Local)
 		m.PickedOnly = r.PickedOnly && (drawer || films)
 		if r.Cards != nil {
 			m.Cards, m.CardsTold = cardPaths(r.Cards), true
@@ -1285,8 +1289,12 @@ type liveModel struct {
 	Label string `json:"magpie_label"`
 	// the provider serving the model there, the first in a chain of
 	// magpies (Model.By)
-	By   string `json:"magpie_by"`
-	Kind string `json:"kind"`
+	By string `json:"magpie_by"`
+	// the logo of the server on one of that magpie's user's computers
+	// that runs the model there (Model.Local); any, as an odd value
+	// mustn't lose the whole list
+	Local any    `json:"magpie_local"`
+	Kind  string `json:"kind"`
 	// how another magpie searches the web for the model: "native" or
 	// "magpie" (Model.WebSearch)
 	WebSearch string `json:"web_search"`
@@ -1354,6 +1362,21 @@ type liveModel struct {
 	// hy4-flash-free), which Go serves with every window used up (#7496).
 	// Raw, as an odd value mustn't lose the whole list
 	Go json.RawMessage `json:"go"`
+}
+
+// localLogo is a list's magpie_local as kept: a logo's name ("ollama",
+// "mlx-serve"), or "generic" for a value that says a server of the user's
+// runs the model but names no logo this magpie can draw by; "" when the
+// list says none.
+func localLogo(v any) string {
+	s, _ := v.(string)
+	if s = strings.TrimSpace(s); s == "" {
+		return ""
+	}
+	if len(s) > 48 || strings.Trim(s, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return "generic"
+	}
+	return s
 }
 
 // goFree says OpenCode Go's word on a model (liveModel's Go) is that its

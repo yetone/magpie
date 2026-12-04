@@ -102,6 +102,13 @@ type Model struct {
 	// UpstreamProviders) say it after the model (lcc580 on X). ByGroup
 	// for one of its routing groups (RoutingGroup).
 	By string `json:",omitempty"`
+	// Local, on a model of another magpie's list, is the logo of the
+	// server on a computer of that magpie's user that runs it there, as
+	// its list said (magpie_local): Ollama's, LM Studio's. "" for a
+	// vendor's or a relay's model, and from a magpie before the field.
+	// Its models are drawn as a group of their own, as the user's own
+	// Ollama's are (maohy915 on X: 远程magpie中Ollama的还没有单独列出).
+	Local string `json:",omitempty"`
 	// Via, on a model of another magpie's list, is the magpies it passes
 	// through to its vendor, that one last (magpie_via.go)
 	Via []string `json:",omitempty"`

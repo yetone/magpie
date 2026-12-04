@@ -147,6 +147,18 @@ type agentModelJSON struct {
 	// its visibility and order go by, but drawn with the routing groups,
 	// under the provider's name, not among its models (maohy915 on X)
 	Route bool `json:"route,omitempty"`
+	// Local: a server on one of the user's computers runs it
+	// (provider.Entry.LocalServer): its provider is one here (Ollama, LM
+	// Studio, ...: KindLocal), or, with RunBy, one there runs a Remote
+	// magpie's model, which the list draws as a group of their own, after
+	// the user's own, named RunBy · the Remote's name (maohy915 on X:
+	// 远程magpie中Ollama的还没有单独列出)
+	Local bool `json:"local,omitempty"`
+	// RunBy and RunIcon: the server there that runs a Remote magpie's
+	// model, as its list said: its name (magpie_by) and logo
+	// (magpie_local)
+	RunBy   string `json:"runBy,omitempty"`
+	RunIcon string `json:"runIcon,omitempty"`
 }
 
 // takesCatalog reports whether an agent picks among magpie's catalog: some
@@ -378,6 +390,13 @@ func agentModelList(a *agent.Agent) []agentModelJSON {
 		if e.RemoteGroup() {
 			// a group has no maker: a name like a model's doesn't make one
 			m.Route, m.Logo, m.Maker, m.Released = true, "", "", ""
+		}
+		if lg := e.LocalServer(); lg != "" {
+			m.Local = true
+			if e.Provider.IsRemoteMagpie() {
+				// named as that magpie names it, else by its logo
+				m.RunBy, m.RunIcon = cmp.Or(e.By, lg), lg
+			}
 		}
 		out = append(out, m)
 	}

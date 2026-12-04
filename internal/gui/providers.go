@@ -93,6 +93,11 @@ type modelJSON struct {
 	// (catalog.Model.RoutingGroup), which the editor draws first under
 	// Routing groups, not by a maker its name looks like (maohy915 on X)
 	Route bool `json:"route,omitempty"`
+	// Local: a server on a computer of the Remote magpie's user runs it
+	// there, as its list said (catalog.Model.Local), which the editor
+	// draws after the routing groups under that server's name (By), not
+	// among the makers (maohy915 on X)
+	Local bool `json:"local,omitempty"`
 	// Released is the day it came out, its list's or else models.dev's
 	// (catalog.ReleasedOf): a maker's models are drawn the newest first
 	// (elis_pina on X); "" when neither dates it
@@ -1528,6 +1533,7 @@ func providerInfoWith(p provider.Provider, ls provider.Listing, agents []agentUs
 				// drawn first, with no maker (modelOrder)
 				j.Route, j.Maker, j.Released = true, "", ""
 			}
+			j.Local = m.Local != "" && !m.RoutingGroup() && m.By != ""
 		}
 		if api, ok := p.ModelAPI(m.ID); ok {
 			j.API = string(api)

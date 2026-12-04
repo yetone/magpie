@@ -192,3 +192,84 @@ func TestRemoteGroupsSayTheyAreGroups(t *testing.T) {
 		t.Errorf("the Remote's model lost its maker: %q", m.Maker)
 	}
 }
+
+// A model a server on one of the user's computers runs says so in the
+// agents' list (local): the user's own Ollama's, and a Remote magpie's
+// Ollama's, as its list said (magpie_local), with that server's name and
+// logo there (runBy, runIcon), which the list draws as a group of their
+// own; the editor marks the Remote's too. Its other models, its routing
+// groups and a relay's say nothing (maohy915 on X: 远程magpie中Ollama的
+// 还没有单独列出).
+func TestRemoteLocalModelsSayTheirServer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	office := provider.Provider{ID: "office", Name: "Office", Preset: provider.RemoteMagpiePreset, Chat: "http://192.168.1.20:3425/v1", Key: "secret",
+		Models: []string{"ollama/qwen3:8b", "relaya/claude-opus-5-5", "group/fast"}}
+	ollama := provider.Provider{ID: "ollama", Name: "Ollama", Preset: "ollama", Icon: "ollama", Chat: "http://127.0.0.1:11434/v1", Models: []string{"llama3.3"}}
+	relay := provider.Provider{ID: "relay", Name: "Relay", Chat: "https://relay.example/v1", Key: "sk-aaaa1111", Models: []string{"qwen3:8b"}}
+	lists := map[string][]catalog.Model{
+		"office": {
+			{ID: "ollama/qwen3:8b", Name: "qwen3:8b", By: "Ollama", Local: "ollama"},
+			{ID: "relaya/claude-opus-5-5", Name: "Claude Opus 5.5", By: "RelayA"},
+			// a group's word is that it is a group
+			{ID: "group/fast", Name: "Fast", By: catalog.ByGroup, Local: "ollama"},
+		},
+		"ollama": {{ID: "llama3.3"}},
+		// a list not from a magpie: its word isn't taken
+		"relay": {{ID: "qwen3:8b", By: "Ollama", Local: "ollama"}},
+	}
+	for _, p := range []provider.Provider{office, ollama, relay} {
+		if err := catalog.SaveLive(p.ID, p.Chat, lists[p.ID]); err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := agent.Find("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]agentModelJSON{}
+	for _, m := range agentModelList(a) {
+		listed[m.ID] = m
+	}
+	type want struct {
+		local         bool
+		runBy, runIcn string
+	}
+	for id, w := range map[string]want{
+		"ollama/llama3.3":               {true, "", ""},
+		"office/ollama/qwen3:8b":        {true, "Ollama", "ollama"},
+		"office/relaya/claude-opus-5-5": {},
+		"office/group/fast":             {},
+		"relay/qwen3:8b":                {},
+	} {
+		m, ok := listed[id]
+		if !ok {
+			t.Errorf("%s not listed", id)
+			continue
+		}
+		if m.Local != w.local || m.RunBy != w.runBy || m.RunIcon != w.runIcn {
+			t.Errorf("%s: local %v, runBy %q, runIcon %q; want %+v", id, m.Local, m.RunBy, m.RunIcon, w)
+		}
+	}
+	// still the Remote's model: its visibility and order go by it
+	if m := listed["office/ollama/qwen3:8b"]; m.Group != "Office" || !m.Server || m.Maker != "qwen-color" {
+		t.Errorf("the Remote's Ollama model: group %q, server %v, maker %q", m.Group, m.Server, m.Maker)
+	}
+	editor := map[string]modelJSON{}
+	for _, m := range providerInfo(office, nil).Models {
+		editor[m.ID] = m
+	}
+	if e := editor["ollama/qwen3:8b"]; !e.Local || e.By != "Ollama" {
+		t.Errorf("the editor's Ollama model: local %v, by %q", e.Local, e.By)
+	}
+	for _, id := range []string{"relaya/claude-opus-5-5", "group/fast"} {
+		if editor[id].Local {
+			t.Errorf("the editor marks %s local", id)
+		}
+	}
+}

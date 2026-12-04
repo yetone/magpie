@@ -3940,6 +3940,10 @@ type Entry struct {
 	// By is the provider a remote magpie's list names as serving the
 	// model there, the first in a chain of magpies (catalog.Model's)
 	By string `json:"-"`
+	// Local is the logo of the server on one of the user's computers
+	// that runs a remote magpie's model there, as its list said
+	// (catalog.Model's; LocalServer)
+	Local string `json:"-"`
 	// Cards and CardsTold are, for one of a remote magpie's routing
 	// groups, the provider paths there of its members' quota cards, as
 	// its list said them (catalog.Model's)
@@ -4397,7 +4401,7 @@ func sharedEntry(p *Provider, m catalog.Model, s settings.Settings) Entry {
 		e.Plain = m.Plain
 	}
 	if p.IsRemoteMagpie() {
-		e.By, e.Cards, e.CardsTold = m.By, m.Cards, m.CardsTold
+		e.By, e.Local, e.Cards, e.CardsTold = m.By, m.Local, m.Cards, m.CardsTold
 	}
 	// a model that thinks still does with the levels the user kept or
 	// none at all; one its source says nothing of thinks as most of the

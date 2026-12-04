@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -126,6 +127,39 @@ func TestFetchKeepsGroupCards(t *testing.T) {
 	for _, id := range []string{"group/old", "zhipu/glm-5"} {
 		if m := got[id]; m.CardsTold || m.Cards != nil {
 			t.Errorf("%s, told nothing: %q, told %v", id, m.Cards, m.CardsTold)
+		}
+	}
+}
+
+// Another magpie's list names the logo of the server that runs a model
+// there (magpie_local): kept as a logo's name, "generic" for a value no
+// logo is named like, and an odd value loses neither the model nor the
+// list (maohy915 on X).
+func TestFetchKeepsLocalServer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		io.WriteString(rw, `{"object":"list","data":[
+		  {"id":"ollama/qwen3:8b","magpie_by":"Ollama","magpie_local":"ollama"},
+		  {"id":"mlx/m","magpie_by":"MLX-Serve","magpie_local":" mlx-serve "},
+		  {"id":"odd/a","magpie_local":"file:../../x.png"},
+		  {"id":"odd/b","magpie_local":7},
+		  {"id":"zhipu/glm-5","magpie_by":"Zhipu"}]}`)
+	}))
+	defer srv.Close()
+	ms, _, err := FetchAt(context.Background(), srv.URL+"/v1", "k", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, m := range ms {
+		got[m.ID] = m.Local
+	}
+	want := map[string]string{"ollama/qwen3:8b": "ollama", "mlx/m": "mlx-serve", "odd/a": "generic", "odd/b": "", "zhipu/glm-5": ""}
+	if len(got) != len(want) {
+		t.Errorf("listed %v", got)
+	}
+	for id, w := range want {
+		if l, ok := got[id]; !ok || l != w {
+			t.Errorf("%s: local %q (listed %v), want %q", id, l, ok, w)
 		}
 	}
 }
