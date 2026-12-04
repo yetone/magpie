@@ -73,10 +73,36 @@ const chipsOf = (page, box) => page.locator(box).first().evaluate((b) => [...b.c
 const litOf = (page, box) => page.locator(box).first().evaluate((b) => [...b.querySelectorAll(".lib-ag[data-agent].on")].map((c) => c.dataset.agent));
 const rowChips = (name) => `${view} .lib-server:has(.lib-health[data-server="${name}"]) > .lib-agents`;
 
-async function open(browser, lang, width, tab, st, posts) {
+async function open(browser, lang, width, tab, st, posts, errors) {
   const ctx = await browser.newContext({ viewport: { width, height: 760 } });
   await ctx.addInitScript((tab) => { try { localStorage.setItem("magpie.libTab", tab); } catch {} }, tab);
+  await ctx.addInitScript(() => {
+    // a row whose chips' gap changes can wrap the words beside them and so
+    // change its own height; if it is still watched when its delivery
+    // ends, WebKit reports an undelivered ResizeObserver round, and only
+    // sometimes, under load (#8833). Every row the Library's observer is
+    // given is timed here: none still watched changes size in its delivery.
+    const Native = window.ResizeObserver;
+    window.__handResizes = [];
+    window.ResizeObserver = class extends Native {
+      constructor(callback) {
+        const watched = new Set();
+        super((entries, observer) => {
+          const rows = entries.map((e) => e.target).filter((row) => row.matches(".lib-row.with-agents"));
+          const sizes = () => rows.map((row) => watched.has(row) ? [row.offsetWidth, row.offsetHeight] : null);
+          const before = sizes();
+          callback.call(observer, entries, observer);
+          const after = sizes();
+          if (after.some((a, i) => a && JSON.stringify(a) !== JSON.stringify(before[i]))) window.__handResizes.push({ before, after });
+        });
+        this.watched = watched;
+      }
+      observe(target, options) { this.watched.add(target); return super.observe(target, options); }
+      unobserve(target) { this.watched.delete(target); return super.unobserve(target); }
+    };
+  });
   const page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   await page.route("http://magpie.test/**", server(lang, st, posts));
@@ -85,6 +111,8 @@ async function open(browser, lang, width, tab, st, posts) {
   await page.locator(`${view} .lib-body:not(.lib-skel) .lib-row`).first().waitFor();
   return { ctx, page };
 }
+
+const noHandResize = async (page) => assert.deepEqual(await page.evaluate(() => window.__handResizes), [], "no row still watched changes size while its ResizeObserver delivery runs");
 
 const { I18N } = strings();
 const say = (lang, key, v) => (lang === "en" ? key : I18N[lang][key]).replace(/\{(\w+)\}/g, (_, k) => v[k]);
@@ -108,8 +136,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             ],
           };
           const posts = [];
-          const { ctx, page } = await open(browser, lang, width, "mcp", st, posts);
-          page.on("pageerror", (e) => errors.push(e.message));
+          const { ctx, page } = await open(browser, lang, width, "mcp", st, posts, errors);
           await page.locator(rowChips("files")).waitFor();
 
           // the chosen two, and Windsurf where it has the server
@@ -151,6 +178,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
           // nothing runs off a narrow window
           assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, scrollX]), [true, 0]);
+          await noHandResize(page);
           await ctx.close();
         });
 
@@ -165,8 +193,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             },
           };
           const posts = [];
-          const { ctx, page } = await open(browser, lang, width, "instructions", st, posts);
-          page.on("pageerror", (e) => errors.push(e.message));
+          const { ctx, page } = await open(browser, lang, width, "instructions", st, posts, errors);
           const chips = `${view} .lib-set:has(.name:text-is("Team")) > .lib-agents`;
           await page.locator(chips).waitFor();
           assert.deepEqual(await chipsOf(page, chips), ["claude", "codex", "+4"]);
@@ -182,12 +209,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(await chipsOf(page, chips), IDS);
           assert.deepEqual(await litOf(page, chips), ["claude", "gemini"]);
           assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, scrollX]), [true, 0]);
+          await noHandResize(page);
           await ctx.close();
         });
 
         await t.test(`${lang} ${width} Instructions`, async () => {
-          const { ctx, page } = await open(browser, lang, width, "instructions", { servers: [] }, []);
-          page.on("pageerror", (e) => errors.push(e.message));
+          const { ctx, page } = await open(browser, lang, width, "instructions", { servers: [] }, [], errors);
           const list = page.locator(`${view} .lib-list:has(> .lib-hubfolded)`);
           await list.waitFor();
           const names = () => list.evaluate((l) => [...l.children].filter((r) => !r.classList.contains("lib-hubfolded")).map((r) => r.querySelector(".name")?.firstChild?.textContent));
@@ -201,6 +228,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const shown = await all.evaluateAll((ns) => ns.map((n) => n.firstChild?.textContent));
           for (const id of IDS) assert(shown.includes(NAMES[id]), NAMES[id]);
           assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, scrollX]), [true, 0]);
+          await noHandResize(page);
           await ctx.close();
         });
       }

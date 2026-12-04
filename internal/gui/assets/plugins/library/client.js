@@ -453,9 +453,40 @@ magpie.plugin("library", (ctx) => {
       // more or less: each hand closes up as a row's (padded 24px) does,
       // so their chips stay in one column
       const b = e.borderBoxSize?.[0]?.inlineSize;
-      if (w > 0) handGap(box, b && box.closest(".lib-groups") ? b - 24 : w);
+      handWant.delete(row);
+      if (!(w > 0)) continue;
+      const at = b && box.closest(".lib-groups") ? b - 24 : w;
+      // A gap changes the words' room beside the chips, and so the row's
+      // height: written in this delivery, WebKit ends it with a loop error
+      // (#8833). A hand already drawn takes the new width on the next
+      // frame (a window being resized); one never drawn with a gap takes it
+      // now, or it would be drawn once with the chips spread, then jump.
+      if (box.style.getPropertyValue("--lib-gap")) handWant.set(row, at);
+      else handGap(box, at);
     }
+    if (handWant.size && !handFrame) handFrame = requestAnimationFrame(() => {
+      handFrame = 0;
+      for (const [row, w] of handWant) if (row.isConnected && row._hand?.parentElement === row) handGap(row._hand, w);
+      handWant.clear();
+    });
   });
+  const handWant = new Map(), handNew = new Set();
+  let handFrame = 0;
+  ctx.onDispose(() => { cancelAnimationFrame(handFrame); handWant.clear(); handNew.clear(); });
+  // A new hand's gap is set before it is first drawn, outside the
+  // observer's delivery (#8833): every new row's width is read, then every
+  // gap written, so no write makes the next read lay the page out again.
+  // A row not laid out yet (a closed group's) is left to the observer.
+  function handFirst() {
+    const rows = [...handNew].filter((r) => r.isConnected && r._hand?.parentElement === r);
+    handNew.clear();
+    const ws = rows.map((r) => {
+      if (r._hand.closest(".lib-groups")) return r.offsetWidth - 24;
+      const s = getComputedStyle(r);
+      return r.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    });
+    rows.forEach((r, i) => { if (ws[i] > 0) handGap(r._hand, ws[i]); });
+  }
   function handGap(box, w) {
     const setGap = (property, count) => {
       const gap = Math.min(3, Math.max(-19, Math.round((0.48 * w - 60 - count * 24) / Math.max(1, count - 1)))) + "px";
@@ -470,6 +501,8 @@ magpie.plugin("library", (ctx) => {
   function handRoom(row, box, n) {
     box._n = n;
     row._hand = box;
+    if (!handNew.size) queueMicrotask(handFirst);
+    handNew.add(row);
     handSizes.observe(row);
   }
 
