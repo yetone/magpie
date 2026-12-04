@@ -1793,3 +1793,7 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
   .sv-side, .sv-strip, .sv-hero:not([hidden]), .sv-chart.sweep > svg, .sv-groups.enter > .sv-group { animation-name: sv-fade; }
 }
 :root[data-motion="reduce"] :is(.sv-side, .sv-strip, .sv-hero:not([hidden]), .sv-chart.sweep > svg, .sv-groups.enter > .sv-group) { animation-name: sv-fade; }
+/* the Expand menu's bar pick (barShort) stands apart from the depths, a
+   hairline over it */
+.rt-depth-menu .pm-item[role="menuitemcheckbox"] { position: relative; margin-top: 9px; }
+.rt-depth-menu .pm-item[role="menuitemcheckbox"]::before { content: ""; position: absolute; left: 8px; right: 8px; top: -5px; height: 1px; background: var(--line); pointer-events: none; }

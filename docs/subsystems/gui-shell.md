@@ -539,7 +539,15 @@ the group. It is kept in localStorage `magpie.routingDepth`, and picking
 one forgets what was opened or folded on the stage (the keys without a
 trailing `/@` or `/*`), so every row follows it at once; a row clicked
 after it is kept as before. Accounts and keys isn't changed by it. See
-`routing-depth.test.cjs`.
+`routing-depth.test.cjs`. Under the three, apart from them, the same menu
+has "Bars show the shortest window" (`barShort`, a menuitemcheckbox kept
+in localStorage `magpie.routingBarWindow` as `short`): ticked, a seat's,
+a fold's and the groups page's bars are the plan's shortest window that
+says a share (`barWindow`; its 5 hours, of two alike the fuller) in place
+of its longest. The longest stays the default, so every bar in a group is
+one kind (chen); a week hardly moves while the 5 hours still has all of
+it left, and ferock (X, after v0.1.5620) asked to choose
+(`routing-bar-shortest.test.cjs`).
 
 ### Routing account windows
 
@@ -601,7 +609,8 @@ On the stage, an account's seat tells the same windows in its tooltip,
 under its id (`render`, #1835). The row's status keeps one line: the
 fullest window while idle, what it is doing while it answers. Its bar,
 and the figure the status gives, is its plan's window as the fold's
-(`planSeat`, `planWindow`), from its Usage card: an account whose 5 hours
+(`planSeat`, `planWindow`, or the shortest when Expand's "Bars show
+the shortest window" is ticked, `barWindow`), from its Usage card: an account whose 5 hours
 is used up says so in red and keeps the bar of its credits, which aren't
 (chen). A key bought as a plan (an OpenCode Go or Coding Plan key) is
 read the same way: `cardFor` finds its provider's key card by the key's
@@ -836,7 +845,8 @@ members: what is left of that provider's accounts together
 (`groupQuota` in `plugins/routing/client.js`, drawn again when
 `quotas` is new). The line is the provider's name, a bar and its
 words (`planFigure`). The bar is the plan's window, as on the Routing
-page (its credits, else its longest window; of two alike, the fuller),
+page (its credits, else its longest window, or its shortest as Expand's
+"Bars show the shortest window" says; of two alike, the fuller),
 as long as what is left. The words are every window in one short run,
 shortest first, the word said once ("5h 18% · 7d 62% · Month 68% left",
 "1,145 / 1,500 credits left", `winsSay`), and a window used up other

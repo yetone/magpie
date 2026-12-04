@@ -2189,6 +2189,12 @@ function routingPage(part) {
   let openTo = "";
   try { openTo = localStorage.getItem("magpie.routingDepth") || ""; } catch {}
   if (!DEPTHS.some(([v]) => v === openTo)) openTo = "";
+  // a member's bar is its plan's shortest window, not its longest
+  // (barWindow), ticked in the same menu, kept in localStorage
+  // magpie.routingBarWindow; the groups page's lines follow it
+  let barShort = false;
+  try { barShort = localStorage.getItem("magpie.routingBarWindow") === "short"; } catch {}
+  const BAR_SHORT = "\u0001short";
   // a stage fold of n accounts (acct) or keys starts open?
   const foldStartsOpen = (acct, n) => openTo === "accounts" || !openTo && acct && n < LONG;
   // how many side by side fold: two already when only models are shown
@@ -2197,7 +2203,15 @@ function routingPage(part) {
     depthPick.onclick = (e) => {
       e.stopPropagation();
       if (depthPick.classList.contains("open")) return closeProtoMenu();
-      openProtoMenu(depthPick, DEPTHS.map(([v, name, title]) => ({ v, name, note: "", title: t(title) })), openTo, (v) => {
+      openProtoMenu(depthPick, [...DEPTHS.map(([v, name, title]) => ({ v, name, note: "", title: t(title) })),
+        { v: BAR_SHORT, name: "Bars show the shortest window", note: "", ticked: barShort, title: t("An account's bar is its 5 hours, not its week, month or credits") }], openTo, (v) => {
+        if (v === BAR_SHORT) {
+          barShort = !barShort;
+          try { if (barShort) localStorage.setItem("magpie.routingBarWindow", "short"); else localStorage.removeItem("magpie.routingBarWindow"); } catch {}
+          groupsQuotas = null; // the groups page's lines, drawn again when next read
+          render();
+          return;
+        }
         openTo = v;
         try { if (v) localStorage.setItem("magpie.routingDepth", v); else localStorage.removeItem("magpie.routingDepth"); } catch {}
         // the stage's own: Accounts and keys' sums (provider/@, provider/*) stay
@@ -3708,7 +3722,7 @@ function routingPage(part) {
       // named, with when it is back (chen on Discord: the bar is the
       // month's, the 5 hours used up holds it now), and not listed again
       const cw = !resting && !w.unlisted && w.known && !w.free && card ? familyWindows(stopping(card).windows) || [] : [];
-      const said1 = f.usedWindow || planWindow(cw)?.name, gone = cw.filter((x) => usedUp(x) && x.name !== said1);
+      const said1 = f.usedWindow || barWindow(cw)?.name, gone = cw.filter((x) => usedUp(x) && x.name !== said1);
       if (gone.length) s += " · " + gone.map(spentSay).join(" · ");
       if (!resting && !w.unlisted && w.known && !w.free) {
         const soon = usedRenews(f), renew = soon > n ? t("renews in {d}", { d: dur(soon - n) }) : "";
@@ -5629,6 +5643,21 @@ function routingPage(part) {
       return hb > ha || (hb === ha && b.used > a.used) ? b : a;
     }) : null;
   }
+  // barWindow: the window a member's bar is, planWindow's (its longest)
+  // unless the reader picked the shortest in the stage head's Expand menu
+  // (barShort): ferock on X (v0.1.5620), a bar went from its 5 hours
+  // to its week, which hardly moves a request to the next, while the 5
+  // hours had all of it left. The longest stays the
+  // default, as the owner decided for chen (one kind of bar a group).
+  // The shortest of those that say a share, the fuller of two alike
+  function barWindow(ws) {
+    if (!barShort) return planWindow(ws);
+    const has = ws.filter((w) => !w.unlimited && !quotaNoShare(w));
+    return has.length ? has.reduce((a, b) => {
+      const ha = windowHours(a), hb = windowHours(b);
+      return hb < ha || (hb === ha && b.used > a.used) ? b : a;
+    }) : null;
+  }
   // leftOf: the share of w left, 0 to 1, of its credits when it has a
   // limit; usedUp: a window with a share that has none left
   function leftOf(w) { return w.limit > 0 ? Math.max(0, w.limit - Math.max(0, w.amount || 0)) / w.limit : 1 - to100(w.used) / 100; }
@@ -5662,7 +5691,7 @@ function routingPage(part) {
   function planSeat(w) {
     const q = day || w.free || w.balance != null ? null : seatCard(w);
     const ws = q ? familyWindows(stopping(q).windows) || [] : [];
-    const x = planWindow(ws);
+    const x = barWindow(ws);
     if (!x || x.name === (w.usedWindow || (ws.length === 1 ? x.name : ""))) return w;
     const count = x.limit > 0 ? { amount: x.amount, limit: x.limit, unit: x.unit } : { amount: undefined, limit: undefined, unit: undefined };
     return { ...w, used: x.used, usedWindow: (familyWindows(q.windows) || []).length > 1 ? x.name : "", ...count, usedRenews: x.resetsAt || "", renews: [] };
@@ -5710,7 +5739,7 @@ function routingPage(part) {
     const stops = (familyWindows(mergeQuotas(cards.map(stopping)).windows) || []).filter((w) => hasShare(w) && alike(w));
     // the bar is the plan's window of them (planWindow), its credits added
     // up over the accounts, not a 5 hours one of them used up (chen)
-    const bar = planWindow(stops.length ? stops : shares);
+    const bar = barWindow(stops.length ? stops : shares);
     const top = bar || ws[0];
     const same = (w) => w.name === top.name && (w.pool || "") === (top.pool || "");
     const line = (w) => winName(w) + " " + quotaText(w);
@@ -7838,7 +7867,8 @@ function routingPage(part) {
     if (has.length) {
       // planWindow's pick, credits read with no share yet (one account's)
       // counted by their limit
-      const w = has.reduce((a, b) => { const ha = windowHours(a), hb = windowHours(b); return hb > ha || (hb === ha && leftOf(b) < leftOf(a)) ? b : a; });
+      // (or the shortest, barShort, as barWindow)
+      const w = has.reduce((a, b) => { const ha = windowHours(a), hb = windowHours(b); return (barShort ? hb < ha : hb > ha) || (hb === ha && leftOf(b) < leftOf(a)) ? b : a; });
       const out = has.filter((x) => x !== w && usedUp(x));
       const text = [...out.map(spentSay), winsSay(has.filter((x) => !out.includes(x)))].filter(Boolean).join(" · ");
       return { w, fill: Math.round(100 * leftOf(w)), text };
