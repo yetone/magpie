@@ -281,12 +281,17 @@ func callsFor(since time.Time, session, agent string) []Call {
 		capacity = 0
 	}
 	out := make([]Call, 0, capacity)
+	cindy := cindyRoots()
 	for _, f := range files {
 		if !since.IsZero() && f.mod.Before(modOf(since)) {
 			continue
 		}
 		st := readCalls(f)
+		ran := cindyRan(cindy, f.agent, f.path)
 		for _, c := range st.Calls {
+			if ran {
+				c.Agent = "cindy"
+			}
 			if c.Msg != "" {
 				if seen[c.Msg] {
 					continue
@@ -1463,7 +1468,7 @@ func ReadCallSource(s CallSource) []Call {
 		}
 	}
 	callsMu.Unlock()
-	return st.Calls
+	return cindyCalls(cindyRoots(), s.Agent, s.Path, st.Calls)
 }
 
 // desktopEntrypoint is a Claude Code transcript's entrypoint when Claude

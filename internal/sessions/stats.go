@@ -336,12 +336,18 @@ func statsKept(ranges []int, now time.Time, wantNative bool, alias func(string) 
 // appsOf is the agent each session ran in, by key, where it isn't the one
 // whose files hold it (Session.App): a Claude Code session Claude Desktop's
 // Code tab ran is Desktop's, as its calls are (claudeCallLine), though its
-// transcript is in Claude Code's own folder.
+// transcript is in Claude Code's own folder; and one Cindy ran in Codex or
+// agy is Cindy's (cindyRan).
 func appsOf(files []file) map[string]string {
 	out := map[string]string{}
+	cindy := cindyRoots()
 	for _, f := range files {
 		if st := cache[f.path]; f.main && f.agent == "claude" && st != nil && desktopEntrypoint(st.Entry) {
 			out[f.key] = "claude-desktop"
+		}
+		// and a Codex rollout or agy conversation Cindy ran is Cindy's
+		if f.main && cindyRan(cindy, f.agent, f.path) {
+			out[f.key] = "cindy"
 		}
 	}
 	return out

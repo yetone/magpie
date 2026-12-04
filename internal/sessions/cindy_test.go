@@ -45,7 +45,7 @@ func cindySetup(t *testing.T) (global, cn string) {
 		put(f, global)
 	}
 	put(filepath.Join("testdata", "pi", "sessions", "--work-pi--", "2026-09-24T08-00-00-000Z_"+piFirst+".jsonl"), cn)
-	// Pi's run folders beside them are not sessions
+	// Cindy's subagent runs beside them, none yet
 	os.MkdirAll(filepath.Join(filepath.Dir(global), "runtime", "pi-subagent-runs"), 0o755)
 	Reset()
 	return global, cn

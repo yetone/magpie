@@ -103,16 +103,17 @@ func ContentOf(c Call) (Content, error) {
 		return Content{Input: []Part{}, Output: []Part{}}, ErrNotRead
 	}
 	out := Content{Input: []Part{}, Output: []Part{}}
-	if !HasContent(c.Agent) {
+	if !CallHasContent(c) {
 		return out, errNoPlace
 	}
+	format := contentFormat(c)
 	var err error
 	switch {
-	case c.Agent == "agy": // a step of its transcript, found by the call's Msg
+	case format == "agy": // a step of its transcript, found by the call's Msg
 		err = agyContent(c, out.add)
 	case c.File == "":
 		err = errNoPlace
-	case c.Agent == "codex":
+	case format == "codex":
 		err = codexContent(c, out.add)
 	default:
 		err = claudeContent(c, out.add)

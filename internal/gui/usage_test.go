@@ -499,3 +499,57 @@ func TestUsageRequestContentAgy(t *testing.T) {
 		}
 	}
 }
+
+// SeraphHsing on X: Cindy's Codex requests are Cindy's on the Requests
+// page, and what was said in one reads from Cindy's own Codex home, as a
+// plain Codex call's does. Its Pi's calls still say no agent file has it.
+func TestUsageRequestContentCindy(t *testing.T) {
+	sandboxHome(t)
+	cindy := sessions.CindyDirs()
+	const id = "019a5c2e-0000-7000-8000-00000000c1d1"
+	const own = "01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd"
+	name := "rollout-2026-09-20T15-48-28-" + own + ".jsonl"
+	b, err := os.ReadFile(filepath.Join("..", "sessions", "testdata", "codex", "sessions", "2026", "09", "20", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex := filepath.Join(cindy[1], "codex-home", "sessions", "2026", "09", "20", strings.Replace(name, own, id, 1))
+	pi := filepath.Join(cindy[1], "pi-agent-home", "sessions", "2026-11-03T09-30-52-410Z_7c0e9a52-3d1f-4b6e-9a2c-5e8f1d0b4a77.jsonl")
+	for p, body := range map[string]string{
+		codex: strings.ReplaceAll(string(b), own, id),
+		pi: strings.Join([]string{
+			`{"type":"session","version":3,"id":"7c0e9a52-3d1f-4b6e-9a2c-5e8f1d0b4a77","timestamp":"2026-11-03T09:30:52.410Z","cwd":"/work/app"}`,
+			`{"type":"message","id":"c3d4e5f6","parentId":null,"timestamp":"2026-11-03T09:30:57.802Z","message":{"role":"user","content":[{"type":"text","text":"look at the parser"}],"timestamp":1793611857800}}`,
+			`{"type":"message","id":"d4e5f6a7","parentId":"c3d4e5f6","timestamp":"2026-11-03T09:31:03.122Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"api":"openai-completions","provider":"relay","model":"glm-5","usage":{"input":135,"output":37,"cacheRead":0,"cacheWrite":0,"totalTokens":172},"stopReason":"stop","timestamp":1793611863122}}`,
+		}, "\n") + "\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	mux := http.NewServeMux()
+	usageRoutes(mux, folderOnly{})
+	get := func(session string, at time.Time) contentJSON {
+		t.Helper()
+		q := url.Values{"agent": {"cindy"}, "session": {session}, "from": {at.Add(-time.Second).Format(time.RFC3339Nano)}, "to": {at.Add(time.Second).Format(time.RFC3339Nano)}}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/requests/content?"+q.Encode(), nil))
+		var c contentJSON
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &c) != nil {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return c
+	}
+	c := get(id, time.Date(2026, 9, 20, 15, 48, 36, 0, time.UTC))
+	if !c.Found || !slices.ContainsFunc(c.Input, func(p sessions.Part) bool { return p.Text == "Add a README" }) {
+		t.Fatalf("Cindy's Codex call: %+v", c)
+	}
+	if c = get("7c0e9a52-3d1f-4b6e-9a2c-5e8f1d0b4a77", time.Date(2026, 11, 3, 9, 31, 3, 0, time.UTC)); c.Found || c.Why != "agent" {
+		t.Fatalf("Cindy's Pi call: %+v", c)
+	}
+}

@@ -96,8 +96,14 @@ func t3AgyDirsIn(base string) []string {
 // agySessionDirs are the folders whose conversations the Sessions page
 // lists: agy's own (AgyDir) and each isolated account Cindy gives agy
 // (cindyAgyDirs). The latter are read only, as their account state belongs
-// to Cindy.
-func agySessionDirs() []string { return append([]string{AgyDir()}, cindyAgyDirs()...) }
+// to Cindy, and only while Cindy's sessions are read too: what is in them
+// is Cindy's (cindyRan).
+func agySessionDirs() []string {
+	if !Reads("cindy") {
+		return []string{AgyDir()}
+	}
+	return append([]string{AgyDir()}, cindyAgyDirs()...)
+}
 
 // agyDataDirs are the folders agy keeps conversations in on this computer:
 // those the Sessions page lists (agySessionDirs) and each T3 Code profile's

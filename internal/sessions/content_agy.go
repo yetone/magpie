@@ -21,8 +21,13 @@ var contentAgents = []string{"claude", "claude-desktop", "codex", "qoder", "qode
 // in the order they are named.
 func ContentAgents() []string { return slices.Clone(contentAgents) }
 
-// HasContent says whether ContentOf reads what was said in a call of agent.
-func HasContent(agent string) bool { return slices.Contains(contentAgents, agent) }
+// HasContent says whether ContentOf may read what was said in a call of
+// agent: Cindy's are its Codex rollouts' and agy transcripts' too
+// (contentFormat), which CallHasContent tells apart from its Pi's.
+func HasContent(agent string) bool { return slices.Contains(contentAgents, agent) || agent == "cindy" }
+
+// CallHasContent says whether ContentOf reads what was said in c.
+func CallHasContent(c Call) bool { return slices.Contains(contentAgents, contentFormat(c)) }
 
 // AgyStepLongest is how long after an agy step began its gateway call may
 // have ended, as usage's matcher pairs them (agyStepLongest there): a

@@ -88,24 +88,39 @@ func TestCindyIsolatedAgySessions(t *testing.T) {
 		}
 	}
 
+	// Cindy dispatched them over ACP: they are Cindy's on the Sessions
+	// and Requests pages, not Antigravity CLI's (SeraphHsing on X)
+	for _, s := range ss {
+		if s.Agent == "agy" && s.App != "cindy" {
+			t.Errorf("Cindy's agy session without Cindy: %+v", s)
+		}
+	}
 	seen := map[string]bool{}
 	calls := Calls(time.Time{})
 	for _, c := range calls {
 		if c.Agent == "agy" {
+			t.Errorf("Cindy's agy call counted as Antigravity CLI's: %+v", c)
+		}
+		if c.Agent == "cindy" {
 			seen[c.Session] = true
 		}
 	}
 	has := func(id string) bool {
-		return slices.ContainsFunc(calls, func(c Call) bool { return c.Agent == "agy" && agyConversationIDIs(c.Session, id) })
+		return slices.ContainsFunc(calls, func(c Call) bool { return c.Agent == "cindy" && agyConversationIDIs(c.Session, id) })
 	}
 	if !has(agyTwoTurns) || !has(agyRead) || !has("2b0e6c1a-1d3e-4f6a-9a51-0f1c2d3e4f5a") {
 		t.Fatalf("Cindy's isolated agy calls were not read: %v", seen)
 	}
-	if slices.ContainsFunc(calls, func(c Call) bool { return c.Agent == "agy" && agyConversationIDIs(c.Session, decoyID) }) {
+	if slices.ContainsFunc(calls, func(c Call) bool { return agyConversationIDIs(c.Session, decoyID) }) {
 		t.Fatal("read calls from another Cindy plugin")
 	}
-	if !slices.Contains(Found(), "agy") {
-		t.Fatalf("Found() = %v, want agy for Cindy's isolated accounts", Found())
+	if found := Found(); !slices.Contains(found, "agy") || !slices.Contains(found, "cindy") {
+		t.Fatalf("Found() = %v, want agy and cindy for Cindy's isolated accounts", found)
+	}
+	// what was said in one, as the Requests page reads it
+	i := slices.IndexFunc(calls, func(c Call) bool { return c.Agent == "cindy" && agyConversationIDIs(c.Session, agyRead) })
+	if got, err := ContentOf(calls[i]); err != nil || len(got.Input)+len(got.Output) == 0 || !CallHasContent(calls[i]) {
+		t.Fatalf("Cindy's agy call's content: %+v, %v", got, err)
 	}
 	dirs := Dirs()
 	for _, dir := range []string{global, cn} {
@@ -249,8 +264,11 @@ func TestCindyIsolatedAgyAccountsKeepParentsAndIDsApart(t *testing.T) {
 	byFile := map[string]Call{}
 	msgs := map[string]bool{}
 	for _, c := range Calls(time.Time{}) {
-		if c.Agent != "agy" {
+		if c.Agent != "agy" && c.Agent != "cindy" {
 			continue
+		}
+		if mine := strings.HasPrefix(c.File, defaultDir+string(filepath.Separator)); mine != (c.Agent == "agy") {
+			t.Errorf("%s's call from %s", c.Agent, c.File)
 		}
 		if _, ok := want[c.File]; ok {
 			if _, seen := byFile[c.File]; seen {

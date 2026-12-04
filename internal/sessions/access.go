@@ -278,7 +278,17 @@ func Found() []string {
 	add("opencode", OpenCodeDir())
 	add("pi", PiDir())
 	add("raft", filepath.Join(SlockDir(), "agents"))
-	add("cindy", cindySessionDirs()...)
+	cindy := cindySessionDirs()
+	for _, d := range cindySessionDirs() {
+		cindy = append(cindy, cindyRunsDir(d))
+	}
+	for _, h := range cindyCodexDirs() {
+		cindy = append(cindy, filepath.Join(h, "sessions"), filepath.Join(h, "archived_sessions"))
+	}
+	for _, d := range cindyAgyDirs() {
+		cindy = append(cindy, filepath.Join(d, "brain"))
+	}
+	add("cindy", cindy...)
 	add("stepcode", filepath.Join(StepCodeDir(), "sessions"), stepcodeSessionDir())
 	add("zcode", zcodeDB())
 	add("dsh", filepath.Join(DshDir(), "sessions"))

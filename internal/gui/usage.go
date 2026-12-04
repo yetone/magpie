@@ -128,6 +128,12 @@ func requestContent(agent, session string, from, to, at time.Time, tokens sessio
 			out.Why = "missing"
 			break
 		}
+		// Cindy's calls are its Codex rollouts', agy transcripts' and Pi's
+		// files', and only the first two say what was said by the call
+		if !sessions.CallHasContent(c) {
+			out.Why, out.Readers, out.Sessions = "agent", contentReaders(), sessions.HasTranscript(agent)
+			break
+		}
 		content, err := sessions.ContentOf(c)
 		if err != nil {
 			out.Why = "read"
