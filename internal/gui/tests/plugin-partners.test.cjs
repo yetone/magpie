@@ -243,6 +243,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(side, width === 1280);
         const dot = await nav.evaluate((b) => { const s = getComputedStyle(b, "::after"); return { w: s.width, pos: s.position, anim: s.animationName }; });
         assert.deepEqual(dot, { w: side ? "6px" : "5px", pos: "absolute", anim: "none" });
+        // in the colour of Providers' partner dot (yetone: 跟 provider 的提示点
+        // 同样颜色), never red
+        const colour = await page.evaluate(() => {
+          const b = document.querySelector('#nav button[data-view="providers"]');
+          const had = b.classList.contains("has-dot");
+          b.classList.add("has-dot");
+          const c = getComputedStyle(b, "::after").backgroundColor;
+          b.classList.toggle("has-dot", had);
+          const probe = document.body.appendChild(document.createElement("i"));
+          probe.style.color = "var(--red)";
+          const red = getComputedStyle(probe).color;
+          probe.remove();
+          return { c, red };
+        });
+        assert.equal(await nav.evaluate((b) => getComputedStyle(b, "::after").backgroundColor), colour.c);
+        assert.notEqual(colour.c, colour.red);
 
         // opened on Installed: still new, and Discover says so
         await nav.click();
@@ -257,12 +273,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await sub.getAttribute("title"), title);
           const d = await sub.locator("i.nav-new").evaluate((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(), b = e.parentElement.getBoundingClientRect(); return { w: s.width, anim: s.animationName, inside: r.right <= b.right && r.left >= b.left }; });
           assert.deepEqual(d, { w: "6px", anim: "none", inside: true });
+          assert.equal(await sub.locator("i.nav-new").evaluate((e) => getComputedStyle(e).backgroundColor), colour.c);
           assert.equal(await page.locator(".nav-sub i.nav-new").count(), 1, "only Discover");
           to = sub;
         } else {
           to = page.locator('#view-plugins .lib-tabs > [data-seg="discover"]');
-          const d = await to.evaluate((b) => { const s = getComputedStyle(b, "::after"); return { c: s.content, w: s.width, pos: s.position }; });
-          assert.deepEqual(d, { c: '""', w: "5px", pos: "absolute" });
+          const d = await to.evaluate((b) => { const s = getComputedStyle(b, "::after"); return { c: s.content, w: s.width, pos: s.position, bg: s.backgroundColor }; });
+          assert.deepEqual(d, { c: '""', w: "5px", pos: "absolute", bg: colour.c });
         }
 
         // Discover shows them: the dots go
