@@ -40,6 +40,8 @@ function serve(lang, login, usage, posts) {
     if (url.pathname === "/api/providers") return json(providers());
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/login/usage") return json(usage);
+    // the window in use (update/using, 10c4dc109) is not what is pressed (#5998)
+    if (url.pathname === "/api/update/using") return json({});
     if (route.request().method() === "POST") {
       const body = route.request().postDataJSON();
       posts.push({ path: url.pathname, body });
