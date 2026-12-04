@@ -94,8 +94,9 @@ function serve(lang, posts) {
     if (url.pathname === "/api/open") { posts.push(["open", body().url]); return json({}); }
     if (act) {
       const b = body();
-      // what the page reads on its own (the gallery, updates, a card's savings) isn't a step taken
-      if (act !== "community" && act !== "updates" && act !== "savings") posts.push([act, b]);
+      // what the page reads on its own (the gallery, updates, a card's
+      // savings, what the groups saved over them) isn't a step taken
+      if (act !== "community" && act !== "updates" && act !== "savings" && act !== "saved") posts.push([act, b]);
       switch (act) {
         case "share": return json({ ...groups(), shared: SHARED });
         case "public": return json({ shared: { magpie: "routing-group", version: 1, group: { name: "One", members: ["custom/x", "deepseek/deepseek-v4"] } } });
