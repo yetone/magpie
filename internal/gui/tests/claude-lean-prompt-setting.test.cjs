@@ -57,8 +57,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => {
-        // Navigating to Settings can cancel the previous view's lanes read in WebKit (#5832).
-        if (engine === "webkit" && /\/magpie\.test\/api\/lanes due to access control checks\.?$/.test(e.message)) return;
+        // Navigating to Settings can cut off the previous view's reads in
+        // WebKit: lanes, then privacy-model, passkeys and update (#5832, #1350)
+        if (engine === "webkit" && /\/magpie\.test\/api\/[^ ]* due to access control checks\.?$/.test(e.message)) return;
         errors.push(e.message);
       });
       const saved = [];
