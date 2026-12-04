@@ -375,6 +375,7 @@ func onMachine(home, cfg string) []*Agent { return dropMoved(onMachineAll(home, 
 func onMachineAll(home, cfg string) []*Agent {
 	return append([]*Agent{
 		claude(home),
+		ccHaha(home),
 		claudeDesktop(home),
 		claudeScience(),
 		codex(home),

@@ -157,10 +157,15 @@ func withTwins(agents []string, kind string) []string {
 }
 
 // hubID is the agent the router's entry in t's MCP file is for: of
-// twins, the first by id, for the one entry they share to be written
-// once, not over again by each (gateway.HubMCPPath<agent>).
+// twins, Claude Code where it is one (cc-haha reads its file, and the hub
+// leaves out what Claude Code loads natively only for Claude Code), else
+// the first by id, for the one entry they share to be written once, not
+// over again by each (gateway.HubMCPPath<agent>).
 func hubID(t *Target) string {
 	id := t.Agent.ID
+	if id == "claude" || slices.Contains(t.SameMCP, "claude") {
+		return "claude"
+	}
 	for _, o := range t.SameMCP {
 		id = min(id, o)
 	}

@@ -207,6 +207,7 @@
     <div class="table-wrap"><table>
       <tr><th>エージェント</th><th>magpie 経由のモデルで書き込まれる内容</th></tr>
       <tr><td>Claude Code</td><td><code>~/.claude/settings.json</code>：<code>env</code> ブロック内の <code>ANTHROPIC_BASE_URL</code>、<code>ANTHROPIC_AUTH_TOKEN</code> とモデル関連の変数</td></tr>
+      <tr><td>cc-haha</td><td><code>~/.claude/cc-haha/providers.json</code>：モデルとその上限付きの、cc-haha 自身の Magpie プリセットのプロバイダを追加し、使用中に設定</td></tr>
       <tr><td>Codex</td><td><code>~/.codex/config.toml</code>：<code>[model_providers.magpie]</code> テーブルとモデル、一覧は <code>magpie-models.json</code>。ChatGPT のサインインには手を加えません</td></tr>
       <tr><td>OpenCode、MiMo Code、DevEco Code、Pi、Crush</td><td><code>magpie</code> プロバイダのエントリと <code>magpie/provider/model</code></td></tr>
       <tr><td>oi</td><td><code>~/.config/oi/config.json</code>：モデル一覧付きの <code>magpie</code> プロバイダを追加し、<code>model</code> を <code>magpie/プロバイダ/モデル</code> に設定</td></tr>

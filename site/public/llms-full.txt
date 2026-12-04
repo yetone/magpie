@@ -88,6 +88,7 @@ Picking a model writes it into the agent’s own config file. Only the keys magp
 | Agent | What a model through magpie writes |
 | --- | --- |
 | Claude Code | `~/.claude/settings.json`: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and the model variables in its `env` block |
+| cc-haha | `~/.claude/cc-haha/providers.json`: a provider of its Magpie preset with the model and its limits, made the active one |
 | Codex | `~/.codex/config.toml`: a `[model_providers.magpie]` table and the model, with the list in `magpie-models.json`. Your ChatGPT sign-in is left alone |
 | OpenCode, MiMo Code, DevEco Code, Pi, Crush | A `magpie` provider entry, and `magpie/provider/model` |
 | oi | `~/.config/oi/config.json`: a `magpie` provider with the models, and `model` set to `magpie/provider/model` |

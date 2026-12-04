@@ -149,6 +149,15 @@ var desktopApps = map[string]desktopApp{
 	// above. Its deb installs /opt/Kun, with the kun:// scheme.
 	"kun": {id: "com.xingyuzhong.deepseekgui", names: []string{"Kun.app"}, win: filepath.Join("Kun", "Kun.exe"), guid: "af3c880c-15f8-5a1f-a7e8-6e299ab90803",
 		onLinux: &linuxApp{dirs: []string{"/opt/Kun"}, exe: "kun-gui", name: "Kun", scheme: "kun"}},
+	// cc-haha's desktop app, Claude Code Haha (NanmiCoder/cc-haha's
+	// desktop/package.json): electron-builder, appId
+	// com.claude-code-haha.desktop. Its Windows installer is an assisted
+	// per-user NSIS one, so it goes to %LOCALAPPDATA%\Programs\Claude Code
+	// Haha unless the user picks another folder; guid is the UUID v5 of the
+	// appId, as dsh's above. Its deb installs /opt/Claude Code Haha, whose
+	// executable is the package's name.
+	"cc-haha": {id: "com.claude-code-haha.desktop", names: []string{"Claude Code Haha.app"}, win: filepath.Join("Claude Code Haha", "Claude Code Haha.exe"), guid: "f01cf2f0-8fe7-55b9-af4b-027bcf9c2cfe",
+		onLinux: &linuxApp{dirs: []string{"/opt/Claude Code Haha"}, exe: "claude-code-desktop", name: "Claude Code Haha"}},
 	"penguin": {id: "com.prismshadow.penguinharness", names: []string{"PenguinHarness.app"}, win: filepath.Join("PenguinHarness", "PenguinHarness.exe"), guid: "8bb9acb7-2bdc-596b-9669-7b014ab1c47f"},
 	// The CodeBuddy IDE (Tencent's VS Code fork, 4.12.2: CodeBuddy.app,
 	// com.tencent.codebuddy, from codebuddy.ai; CodeBuddy CN.app,
