@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
 )
 
 // A routing group shared as text (laincatx on X): one group's routing,
@@ -114,6 +118,9 @@ type Imported struct {
 	// Instead are the members this magpie has under another provider: the
 	// same model (AutoGroupOf), "shared → here".
 	Instead []string `json:"instead,omitempty"`
+	// Other are the members sent to another model of this magpie's, the
+	// user's pick or the nearest (WithNear), "shared → here".
+	Other []string `json:"other,omitempty"`
 	// Rules is how many of the group's rules were left out with the
 	// member they send to, or the classifier their intent needs, or for
 	// holding by a folder of the sharer's.
@@ -241,6 +248,11 @@ type PlanMember struct {
 	Shared string   `json:"shared"`
 	Here   string   `json:"here,omitempty"`
 	Same   []string `json:"same,omitempty"`
+	// Near is this magpie's model nearest a member it has none of, not
+	// even as another provider's same model (nearHere): the GUI's import
+	// sends the member to it unless the user picks another or leaves it
+	// out (WithNear). "" when nothing here is near, or the member is here.
+	Near string `json:"near,omitempty"`
 }
 
 // PlanImport is ImportShared's ImportPlan, saving nothing.
@@ -265,6 +277,9 @@ func PlanImport(s SharedGroup, use map[string]string, over bool) ImportPlan {
 	for _, m := range members {
 		m = strings.TrimSpace(m)
 		pm := PlanMember{Shared: m, Here: memberHere(entries, all, m)}
+		if pm.Here == "" {
+			pm.Near = nearHere(entries, m)
+		}
 		if to, ok := use[m]; ok {
 			pm.Here = usedHere(entries, all, to)
 		}
@@ -272,6 +287,167 @@ func PlanImport(s SharedGroup, use map[string]string, over bool) ImportPlan {
 		plan.Members = append(plan.Members, pm)
 	}
 	return plan
+}
+
+// WithNear is use with each member of s this magpie has none of, not
+// even as another provider's same model, that use says nothing of, sent
+// to its nearest model here (nearHere): what the GUI's preview and
+// import take, so a group from the gallery keeps the member and the rules
+// that send to it on a model of the same family the user has, which the
+// preview shows and the user may change or leave out (an X user: a
+// group's deepseek-v4.1-flash was left out, with its three rules, while
+// DeepSeek V4 was here). A member nothing here is near stays left out.
+func WithNear(s SharedGroup, use map[string]string) map[string]string {
+	entries, all := providerEntries(), Groups()
+	out := maps.Clone(use)
+	members, _ := ownMembers(s.Group)
+	for _, m := range members {
+		m = strings.TrimSpace(m)
+		if _, said := use[m]; said || memberHere(entries, all, m) != "" {
+			continue
+		}
+		if near := nearHere(entries, m); near != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[m] = near
+		}
+	}
+	return out
+}
+
+// nearHere is this magpie's model nearest shared member m, for a member
+// it has none of: a model of the same family (the id's first word:
+// deepseek, gpt, claude), sharing a tier word with it where both name one
+// (flash, pro, opus, sol), with the fewest tier words apart, then the
+// nearest version, then the first in the Providers order; m's effort goes
+// with it. "" for a group, a model that makes images (its kind isn't
+// told by its name alone), a family of one letter (o3, m9: too short to
+// say a family), or when no model here is of its family.
+func nearHere(entries []Entry, m string) string {
+	m = CanonicalRef(strings.TrimPrefix(strings.TrimSpace(m), "magpie/"))
+	m, _ = MemberAccount(m)
+	model, effort := memberEffortIn(entries, m)
+	pid, id, ok := strings.Cut(model, "/")
+	if !ok || pid+"/" == GroupPrefix || catalog.DrawsID(id) {
+		return ""
+	}
+	want := modelWordsOf(mergeKey(pid, id, nil))
+	if len(want.family) < 2 {
+		return ""
+	}
+	best, bestKey := "", [5]int{}
+	for _, e := range entries {
+		if e.Group != "" || catalog.DrawsID(e.Model) {
+			continue
+		}
+		got := modelWordsOf(mergeKey(e.Provider.ID, e.Model, nil))
+		if got.family != want.family {
+			continue
+		}
+		shared, apart := 0, 0
+		for w := range want.tiers {
+			if got.tiers[w] {
+				shared++
+			} else {
+				apart++
+			}
+		}
+		for w := range got.tiers {
+			if !want.tiers[w] {
+				apart++
+			}
+		}
+		if shared == 0 && len(want.tiers) > 0 && len(got.tiers) > 0 {
+			continue // flash for opus, image for chat: another kind of model
+		}
+		lead, gap, newer := versionsApart(want.version, got.version)
+		// lower is nearer, each part before the next
+		key := [5]int{-shared, apart, -lead, gap, newer}
+		if best == "" || slices.Compare(key[:], bestKey[:]) < 0 {
+			best, bestKey = e.ID, key
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return WithMemberEffort(best, effort)
+}
+
+// modelWords is a model's id as nearHere weighs it: its family (the first
+// word, without the digits after it: qwen of qwen3), its tier words (the
+// words after it of two letters or more), and its version (the numbers in
+// it, in order).
+type modelWords struct {
+	family  string
+	tiers   map[string]bool
+	version []int
+}
+
+func modelWordsOf(id string) modelWords {
+	var w modelWords
+	w.tiers = map[string]bool{}
+	id = strings.ToLower(id)
+	for i := 0; i < len(id); {
+		j := i
+		switch c := id[i]; {
+		case c >= 'a' && c <= 'z':
+			for j < len(id) && id[j] >= 'a' && id[j] <= 'z' {
+				j++
+			}
+			switch word := id[i:j]; {
+			case w.family == "" && len(w.version) == 0:
+				w.family = word
+			case len(word) > 1:
+				w.tiers[word] = true
+			}
+		case isDigit(c):
+			for j < len(id) && isDigit(id[j]) && j-i < 9 {
+				j++
+			}
+			n, _ := strconv.Atoi(id[i:j])
+			w.version = append(w.version, n)
+		default:
+			j++
+		}
+		i = j
+	}
+	return w
+}
+
+// versionsApart is how near version b is to a: how many of their first
+// numbers agree (lead), how far apart the first that doesn't is (gap),
+// and 1 when b is the older there (a newer one is nearer, at one gap).
+func versionsApart(a, b []int) (lead, gap, older int) {
+	for lead < len(a) && lead < len(b) && a[lead] == b[lead] {
+		lead++
+	}
+	if lead < len(a) && lead < len(b) {
+		gap = a[lead] - b[lead]
+		if gap > 0 {
+			older = 1
+		} else {
+			gap = -gap
+		}
+	} else if lead < len(a) || lead < len(b) {
+		gap = 1 // 4 for 4.1, or 4.1 for 4: a step apart
+	}
+	return lead, gap, older
+}
+
+// sameModelHere is whether member to of this magpie's is shared member
+// m's model under another provider (AutoGroupOf), as memberHere and
+// sameHere find one; a routing group never is.
+func sameModelHere(entries []Entry, m, to string) bool {
+	model := func(id string) (string, string, bool) {
+		id, _ = MemberAccount(CanonicalRef(strings.TrimPrefix(strings.TrimSpace(id), "magpie/")))
+		id, _ = memberEffortIn(entries, id)
+		pid, mid, ok := strings.Cut(id, "/")
+		return pid, mid, ok && pid+"/" != GroupPrefix
+	}
+	ap, am, ok := model(m)
+	bp, bm, ok2 := model(to)
+	return ok && ok2 && AutoGroupOf(ap, am) == AutoGroupOf(bp, bm)
 }
 
 // usedHere is to, a member the user picked for a shared one, when this
@@ -345,8 +521,10 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 		switch {
 		case to == "":
 			res.Missing = append(res.Missing, m)
-		case to != m:
+		case to != m && sameModelHere(entries, m, to):
 			res.Instead = append(res.Instead, m+" → "+to)
+		case to != m:
+			res.Other = append(res.Other, m+" → "+to)
 		}
 		return to
 	}

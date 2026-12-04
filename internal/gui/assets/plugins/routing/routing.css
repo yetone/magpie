@@ -1467,12 +1467,12 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gimp-m { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; font-size: 12px; }
 .rt-gimp-m .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
 .rt-gimp-m.out .dot { background: var(--faint); }
-.rt-gimp-m .from { min-width: 0; max-width: 45%; color: var(--muted); font-family: var(--code-font, var(--code)); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-gimp-m .from { flex-shrink: 4; min-width: 0; max-width: 45%; color: var(--muted); font-family: var(--code-font, var(--code)); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-gimp-m .to-arrow { color: var(--muted); flex: none; }
 .rt-gimp-m .to.none, .rt-gimp-m.out .rt-gimp-pick { color: var(--muted); }
 .rt-gimp-pick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; }
 .rt-gimp-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rt-gimp-cls .note { flex: none; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.rt-gimp-cls .note, .rt-gimp-m .note { flex: none; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .rt-gimp-sub { margin: 2px 0 -6px; }
 /* the groups others shared on usemagpie.ai, a page of their own (galSec) */
 .rt-gal { display: grid; gap: 10px; min-width: 0; }

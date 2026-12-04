@@ -46,7 +46,7 @@ const KEYS = ["Share…", "Shared…", "Share {name}", "{name} is shared", "Titl
   "This is not a routing group shared from magpie: paste its link, or the text from Copy as text",
   "by {name}", "Its page", "Left out", "Leave out", "Not in your magpie", "1 model left out: not in your magpie",
   "{n} models left out: not in your magpie", "1 rule left out with them", "Added {name}", "Done", "Replaced {name}",
-  "Not in your magpie, left out: {models}", "The same model from your own provider: {models}",
+  "Not in your magpie, left out: {models}", "The same model from your own provider: {models}", "Sent to another of your models: {models}",
   "Group gallery", "Search shared groups", "Most used", "Newest", "Like", "{here} of {n} models in your magpie",
   "used by 1", "used by {n}", "Yours", "Imported", "No shared group matches", "No group is shared yet",
   "This group is no longer shared: its author stopped sharing it, or it was taken down", "Sharing isn't available in this magpie",
@@ -266,7 +266,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const rows = page.locator(".rt-gimp-m");
       await rows.nth(1).waitFor();
       assert.deepEqual(posts.splice(0), [["preview", { use: {}, text: "```\n" + SHARED + "\n```" }]]);
-      assert.equal(await rows.nth(1).locator(".to").textContent(), await say("Not in your magpie"));
+      assert.equal(await rows.nth(1).locator(".rt-gimp-pick").textContent(), await say("Not in your magpie"));
       await snap("preview", ".rt-gimport");
       const notes = await page.locator(".rt-gimport .rt-gimport-note").allTextContents();
       for (const w of [await say("1 rule left out with them"), await say("1 model left out: not in your magpie")]) assert(notes.includes(w), `${notes.join(" | ")} lacks ${w}`);

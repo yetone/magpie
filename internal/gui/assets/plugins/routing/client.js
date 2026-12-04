@@ -8821,6 +8821,7 @@ function routingPage(part) {
       parts.push(el("div", "rt-gimport-done", t(res.replaced ? "Replaced {name}" : "Added {name}", { name: res.name })));
       if (res.missing?.length) parts.push(el("div", "rt-gimport-missing", t("Not in your magpie, left out: {models}", { models: res.missing.join(", ") })));
       if (res.instead?.length) parts.push(el("div", "rt-gimport-note", t("The same model from your own provider: {models}", { models: res.instead.join(", ") })));
+      if (res.other?.length) parts.push(el("div", "rt-gimport-note", t("Sent to another of your models: {models}", { models: res.other.join(", ") })));
       if (res.rules) parts.push(el("div", "rt-gimport-note", t(res.rules === 1 ? "1 rule left out with them" : "{n} rules left out with them", { n: res.rules })));
       acts.append(button("Done", "", closeImport));
       parts.push(acts);
@@ -8857,7 +8858,7 @@ function routingPage(part) {
     const about = src?.description || plan.note;
     if (about) out.push(el("div", "rt-gimport-note rt-gimp-about", about));
     const list = el("div", "rt-gimp-list");
-    for (const m of plan.members) list.append(planMember(m, at));
+    for (const m of plan.members) list.append(planMember(m, at, plan.replaces || ""));
     out.push(list);
     if (plan.asks) out.push(...planClassifier(pv, at));
     const lost = plan.members.filter((m) => !m.here).length;
@@ -8923,26 +8924,39 @@ function routingPage(part) {
     return [el("div", "rt-gal-sub rt-gimp-sub", t(intents ? "Intent told by" : "Decided by")), row];
   }
   // planMember: one member of the shared group, and what it is here: a
-  // click picks another provider's same model, or leaves it out
+  // click picks another provider's same model, or leaves it out. One this
+  // magpie has none of is sent to the nearest model of its family here
+  // (provider.WithNear), said picked by magpie, and a click picks any of
+  // the user's models for it, or leaves it out (an X user: the gallery's
+  // deepseek-v4.1-flash was left out, with its rules, while V4 was here)
   const planGroup = {}; // no group of the user's: a member as magpie names it
-  function planMember(m, at) {
+  function planMember(m, at, self) {
     const row = el("div", "rt-gimp-m" + (m.here ? "" : " out"));
     row.dataset.shared = m.shared;
-    row.append(el("i", "dot"), el("code", "from", m.shared), el("span", "to-arrow", "→"));
+    const from = el("code", "from", m.shared);
+    from.title = m.shared;
+    row.append(el("i", "dot"), from, el("span", "to-arrow", "→"));
     const picks = [...new Set([m.here, ...(m.same || [])].filter(Boolean))];
     const wanted = at.use && m.shared in at.use;
     const said = m.here ? memberLabel(planGroup, m.here) : t(wanted ? "Left out" : "Not in your magpie");
-    if (!picks.length && !wanted) { row.append(el("span", "to none", said)); return row; }
+    const set = (to) => previewImport({ ...at, use: { ...(at.use || {}), [m.shared]: to } });
     const b = el("button", "text rt-gimp-pick", "");
     b.type = "button";
     b.setAttribute("aria-haspopup", "menu");
     b.append(el("span", "", said), svg(CHEV, 11, 1.6));
+    if (!m.same?.length && m.here !== m.shared) {
+      // none of its model here: any of the user's
+      b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "member", label: "model", value: m.here || "", options: planOptions(m, self), onPick: set }, b, ev);
+      row.append(b);
+      if (m.near && m.here === m.near && !wanted) row.append(el("span", "note", t("picked by magpie")));
+      return row;
+    }
+    if (!picks.length && !wanted) { row.append(el("span", "to none", said)); return row; }
     b.onclick = (e) => {
       e.stopPropagation();
       const again = agentMenu?.anchor === b;
       closeAgentMenu();
       if (again) return;
-      const set = (to) => previewImport({ ...at, use: { ...(at.use || {}), [m.shared]: to } });
       // what it would be with no pick of the user's: the same model here
       const all = [...new Set([...picks, ...(m.same || [])])];
       openRowMenu(b, [
@@ -8952,6 +8966,21 @@ function routingPage(part) {
     };
     row.append(b);
     return row;
+  }
+  // planOptions: what a shared member none of whose model is here may be
+  // sent to: the user's routing groups, but the one importing replaces
+  // (self), then their models, as a group's own picker offers them; the
+  // one it goes to now among them, at its effort
+  function planOptions(m, self) {
+    const opt = (x) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
+    const subs = groups.groups.filter((x) => !x.hidden && x.id !== self)
+      .map((x) => ({ value: "group/" + x.id, label: x.name, note: "group/" + x.id, icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
+    const out = [{ value: "", label: t("Leave out"), reset: true }, ...subs, ...newestFirst(groups.models).map(opt)];
+    if (m.here && !out.some((o) => o.value === m.here)) {
+      const x = modelOf(m.here);
+      out.splice(1, 0, { value: m.here, label: memberParts(planGroup, m.here).mn + memberParts(planGroup, m.here).at, note: x?.providerName, icon: x?.icon, group: x?.providerName, ref: m.here });
+    }
+    return out;
   }
   // ---------- the gallery page ----------
   // The groups others shared on usemagpie.ai (groupshare.List), on a page
@@ -9551,6 +9580,7 @@ function routingPage(part) {
       const row = el("div", "rt-gimp-m" + (m.wait ? " wait" : m.here ? "" : " out"));
       row.append(el("i", "dot"), el("code", "from", m.shared));
       if (!m.wait) row.append(el("span", "to-arrow", "→"), el("span", "to" + (m.here ? "" : " none"), m.here ? memberLabel(planGroup, m.here) : t("Not in your magpie")));
+      if (!m.wait && m.near && m.here === m.near) row.append(el("span", "note", t("picked by magpie")));
       list.append(row);
     }
     if (flow) {

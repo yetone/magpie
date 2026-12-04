@@ -21,7 +21,9 @@ type groupShareBody struct {
 	// publish: what the user says of the group shared
 	Meta groupshare.Meta `json:"meta"`
 	// preview, import: the members the user sent elsewhere ("" left out),
-	// by the member the shared group names (provider.ImportShared)
+	// by the member the shared group names (provider.ImportShared); one
+	// this magpie has none of and the user said nothing of goes to the
+	// nearest model here (provider.WithNear)
 	Use map[string]string `json:"use"`
 	// import: the shared group's id on usemagpie.ai, fetched again rather
 	// than taken from the page; like: the one liked
@@ -108,7 +110,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 		if b.Into != "" {
 			s.Group.ID, over = b.Into, true
 		}
-		out := previewJSON{Text: mustJSON(s), Source: page, Plan: provider.PlanImport(s, b.Use, over), Into: b.Into, Shared: &s}
+		out := previewJSON{Text: mustJSON(s), Source: page, Plan: provider.PlanImport(s, provider.WithNear(s, b.Use), over), Into: b.Into, Shared: &s}
 		if page != nil {
 			out.Source.Group = provider.SharedGroup{} // it is Shared
 		}
@@ -127,7 +129,7 @@ func groupShareAction(rw http.ResponseWriter, r *http.Request, action, gid, text
 		if b.Into != "" {
 			s.Group.ID, over = b.Into, true
 		}
-		res, err := provider.ImportShared(s, b.Use, over)
+		res, err := provider.ImportShared(s, provider.WithNear(s, b.Use), over)
 		if err != nil {
 			fail(rw, err)
 			return true
