@@ -1121,6 +1121,18 @@ it at the end.**
   work, then a save that names its file again.
 - Seen 1× (2026-12-04).
 
+**A test that plays two processes runs the second as another process.**
+A `t.Setenv` meant for "another shell" is read by every goroutine of
+the one it runs in, a gateway it serves included.
+- #8967 (12-04): TestServingWritesDownWhereItListens served with
+  MAGPIE_ADDR pinned, then cleared it to ask what another shell is
+  told. The gateway's follow loop read the cleared variable, moved to
+  settings' 3425 and the note with it; red on ubuntu race CI, and on a
+  machine with 3425 free it took the real gateway's port. 3ac8a88781
+  starts the test binary again for the other shell; forcing the loop's
+  look after the old Setenv reproduces CI's failure.
+- Seen 1× (2026-12-04).
+
 ## Red tests and releases
 
 **An injection that turns the old test red shows the cause could happen,
