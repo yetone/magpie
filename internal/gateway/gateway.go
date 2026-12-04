@@ -3143,6 +3143,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// on from for a remote magpie's request; agent the one that sent it,
 	// which what is done with it goes by
 	who, agent := callerOf(r), agentOf(r)
+	// the agent a group's rules match: the one another magpie passed the
+	// request on for, else agent (#8885)
+	ruleAgent := ruleAgentOf(r)
 	metadata := requestSessionMetadata(r.Header, body)
 	r = r.WithContext(withCodexPluginSubagent(r.Context(), codexPluginSubagent(cmp.Or(who.agent, agent), r.Header, body)))
 	var clientResponseID string // only a reply released to the client owns this ID
@@ -3559,7 +3562,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if provider.PausesByFolder(g, ms) {
 			folder = factsOf(from, body).dir
 		}
-		ms, paused = provider.PausedOut(g, ms, agent, folder, ruleClock())
+		ms, paused = provider.PausedOut(g, ms, ruleAgent, folder, ruleClock())
 		if len(ms) == 0 && len(paused) > 0 {
 			call.Status, call.Error = 503, "every model paused"
 			writeError(w, from, 503, pausedError(call.Model, paused))
@@ -3659,7 +3662,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 	}
 	if ruleReq != nil && g.Ruled() {
-		hit = ruleFor(ruleAt, g, ms, ruleReq, agent, ask, "")
+		hit = ruleFor(ruleAt, g, ms, ruleReq, ruleAgent, ask, "")
 	}
 	if !isGroup && ask != nil {
 		if by := provider.ModelEffortBy(p.ID, model); by != "" {
@@ -3811,7 +3814,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			if provider.PausesByFolder(fg, fms) {
 				folder = factsOf(from, body).dir
 			}
-			kept, _ := provider.PausedOut(fg, fms, agent, folder, ruleClock())
+			kept, _ := provider.PausedOut(fg, fms, ruleAgent, folder, ruleClock())
 			return kept
 		}
 		cands, pl = s.planPaused(p, model, from, pausedIn)
@@ -4085,7 +4088,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		if hit != nil {
 			picked = hit.Pick
 		}
-		nested, nestedAt, cands, pl = s.nestedRules(ruleAt, ruleReq, agent, ask, ruled, cands, pl, aff, picked)
+		nested, nestedAt, cands, pl = s.nestedRules(ruleAt, ruleReq, ruleAgent, ask, ruled, cands, pl, aff, picked)
 	}
 	// the effort a group's decision model picked for the turn: the
 	// outermost group's that did

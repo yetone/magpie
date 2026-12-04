@@ -293,6 +293,19 @@ func callerOf(r *http.Request) caller {
 	return caller{agent: agentOf(r)}
 }
 
+// ruleAgentOf is the agent a group's rules (pause, send-to, agents=)
+// match r by: for a request another magpie passed on, the agent it was
+// for there, as usage records it, not "magpie", the one that sent it
+// here (#8885); for any other, and for magpie's own ask made for it
+// (search, vision, the router, which keep its context), the agent that
+// sent it (agentOf), as before.
+func ruleAgentOf(r *http.Request) string {
+	if c := callerOf(r); c.via != "" && c.agent != "" && !ownAsked(r) {
+		return c.agent
+	}
+	return agentOf(r)
+}
+
 // label is a header's name for an agent or a computer, if it is a fit one
 // to show: short, one word of printable characters.
 func label(v string) string {
