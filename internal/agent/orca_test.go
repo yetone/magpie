@@ -293,3 +293,43 @@ func TestOrcaListed(t *testing.T) {
 		t.Error("Orca isn't an agent")
 	}
 }
+
+// The .claude.json of each Claude Code account Orca manages, on each
+// system: <userData>/claude-profiles/<account>/home, the legacy
+// .config.json where it is there (Claude Code and Orca read that one
+// first), never a profile set up as a link to the user's own file, nor
+// one Orca hasn't set up yet.
+func TestOrcaClaudeConfigs(t *testing.T) {
+	home := syncHome(t)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("APPDATA", "")
+	was := orcaOS
+	t.Cleanup(func() { orcaOS = was })
+	for goos, data := range map[string]string{
+		"darwin":  filepath.Join(home, "Library", "Application Support", "Orca"),
+		"windows": filepath.Join(home, "AppData", "Roaming", "Orca"),
+		"linux":   filepath.Join(home, ".config", "Orca"),
+	} {
+		orcaOS = goos
+		root := filepath.Join(data, "claude-profiles")
+		put := func(p string) {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			os.WriteFile(p, []byte("{}\n"), 0o600)
+		}
+		put(filepath.Join(root, "a1", "home", ".claude.json"))
+		put(filepath.Join(root, "b2", "home", ".config.json"))
+		put(filepath.Join(root, "b2", "home", ".claude.json"))
+		os.MkdirAll(filepath.Join(root, "c3", "home"), 0o755) // not set up yet
+		put(filepath.Join(root, "selected-host"))             // Orca's pointer, a file
+		want := []string{filepath.Join(root, "a1", "home", ".claude.json"), filepath.Join(root, "b2", "home", ".config.json")}
+		os.MkdirAll(filepath.Join(root, "d4", "home"), 0o755)
+		if err := os.Symlink(filepath.Join(home, ".claude.json"), filepath.Join(root, "d4", "home", ".claude.json")); err != nil {
+			t.Logf("%s: no link made (%v), so none tried", goos, err)
+		}
+		if got := OrcaClaudeConfigs(home); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", goos, got, want)
+		}
+	}
+}

@@ -445,8 +445,9 @@ type mcpFile struct {
 	Key string
 	// Also are files given the same servers, read from Path: dsh's other
 	// profiles, pi-mcp-extension's mcp.json beside pi-mcp-adapter's file,
-	// Claude Desktop's Claude-3p file (each with the user's own fields in
-	// its entry kept).
+	// Claude Desktop's Claude-3p file, the .claude.json of each Claude
+	// Code account Orca manages (each with the user's own fields in its
+	// entry kept).
 	Also []string
 	// Extra are files servers are found in too, for bringing into the
 	// library, but not written: Pi's mcp.json that pi-mcp-adapter no longer
@@ -469,6 +470,9 @@ type mcpFile struct {
 	// Call is the agent's own tool timeout key, where it isn't its
 	// format's (OmO's, AtomCode's)
 	Call *callKey
+	// locked: Claude Code saves the file under its lock, as it does
+	// claudeJSON (an Orca account's, Also of that)
+	locked bool
 	// Managed are Claude Desktop's profiles of magpie's, where a remote
 	// server goes (desktop_managed.go): none while it is off magpie's
 	// gateway, which then reaches no remote server
@@ -1870,9 +1874,9 @@ func (f *mcpFile) read() (map[string]*Server, error) {
 			out[name] = s
 		}
 	}
-	if (f.Format == fmtPi || f.Format == fmtPiNative || f.Format == fmtDesktop) && err == nil {
-		// Pi's (or Desktop's) other files, the one magpie writes first
-		// winning a name
+	if (f.Format == fmtPi || f.Format == fmtPiNative || f.Format == fmtDesktop || f.Format == fmtClaude) && err == nil {
+		// Pi's (or Desktop's, or Orca's Claude Code accounts') other files,
+		// the one magpie writes first winning a name
 		for _, p := range append(slices.Clone(f.Also), f.Extra...) {
 			more, _ := (&mcpFile{Path: p, Format: f.Format}).read()
 			for name, s := range more {
@@ -1887,12 +1891,14 @@ func (f *mcpFile) read() (map[string]*Server, error) {
 
 // also is the file of each of Also, for formats written file by file.
 func (f *mcpFile) also() []*mcpFile {
-	if f.Format != fmtPi && f.Format != fmtDesktop {
+	if f.Format != fmtPi && f.Format != fmtDesktop && f.Format != fmtClaude {
 		return nil
 	}
 	var out []*mcpFile
 	for _, p := range f.Also {
-		out = append(out, &mcpFile{Path: p, Format: f.Format})
+		// a Claude Code account's .claude.json (Orca's), saved under its
+		// own lock like the user's
+		out = append(out, &mcpFile{Path: p, Format: f.Format, locked: f.Format == fmtClaude})
 	}
 	return out
 }
@@ -2241,11 +2247,12 @@ func (f *mcpFile) del(name string) error {
 // claudeLock takes the lock Claude Code saves its .claude.json under,
 // when the file f writes is that one (claudeJSON): held while it is read
 // and written back, or a save of its own between the two is lost
-// (#4747). No other file of the library's has a lock of Claude Code's to
-// take, and a distro's copy isn't this machine's file: the Claude Code
-// there saves under a lock in the distro's own files.
+// (#4747); the same for an Orca account's (locked). No other file of the
+// library's has a lock of Claude Code's to take, and a distro's copy
+// isn't this machine's file: the Claude Code there saves under a lock in
+// the distro's own files.
 func (f *mcpFile) claudeLock() (func(), error) {
-	if f.Format != fmtClaude || filepath.Clean(f.Path) != filepath.Clean(claudeJSON()) {
+	if f.Format != fmtClaude || !f.locked && filepath.Clean(f.Path) != filepath.Clean(claudeJSON()) {
 		return func() {}, nil
 	}
 	return claudelock.Config(f.Path)

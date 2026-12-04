@@ -39,7 +39,7 @@ var noLibrary = map[string]string{
 	"tinycast":          "has its own MCP servers in its Settings, not looked at (#5897)",
 	"kirocrew":          "not looked at (#5897)",
 	"t3code":            "not looked at (#5897)",
-	"orca":              "runs Codex and Claude Code, which have their own",
+	"orca":              "runs Codex and Claude Code, which have their own; Claude Code's target writes the accounts Orca manages too (agent.OrcaClaudeConfigs)",
 	"snow":              "not looked at (#5897)",
 	"aionui":            "not looked at (#5897)",
 	"cherrystudio":      "not looked at (#5897)",
