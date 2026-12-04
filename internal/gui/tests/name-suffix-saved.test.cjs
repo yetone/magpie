@@ -138,7 +138,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the state answering after the editor is drawn: its line follows it
         const { page, errors, tr } = await launch(t, engine, lang, width, OFF, { stateDelay: 600 }, posts);
         await page.goto("http://magpie.test/?view=providers");
-        await page.locator(".row.provider").click();
+        await page.locator('.row.provider[data-id="relay"]').click();
         if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: await tr("Model settings"), exact: true }).click();
         await sheetIn(page);
         const sfx = page.locator(".mnames:not([hidden]) .msuffix");

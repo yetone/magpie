@@ -97,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const posts = [];
       const { page, errors } = await launch(t, engine, lang, posts);
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator(".row.provider").click();
+      await page.locator('.row.provider[data-id="relay"]').click();
       if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: w.names, exact: true }).click();
       await sheetIn(page);
       const sfx = page.locator(".mnames:not([hidden]) .msuffix");
@@ -127,7 +127,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.locator("#view-providers.on, #view-providers:not([hidden])").first().waitFor();
       await page.locator("#view-providers .row.provider:visible, .mnames:not([hidden])").first().waitFor();
       if (!(await page.locator(".mnames:not([hidden])").count())) {
-        if (await page.locator(".row.provider").isVisible()) await page.locator(".row.provider").click();
+        if (await page.locator('.row.provider[data-id="relay"]').isVisible()) await page.locator('.row.provider[data-id="relay"]').click();
         if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: w.names, exact: true }).click();
         await sheetIn(page);
       }

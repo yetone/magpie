@@ -74,7 +74,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", serve(lang, posts, plain));
         await page.goto("http://magpie.test/?view=providers");
         const tr = (k, vars = {}) => page.evaluate(([k, vars]) => t(k, vars), [k, vars]);
-        await page.locator(".row.provider").click();
+        await page.locator('.row.provider[data-id="remote-magpie"]').click();
         if (!(await page.locator(".mnames:not([hidden])").count())) await page.getByRole("button", { name: await tr("Model settings"), exact: true }).click();
         await sheetIn(page);
         const sfx = page.locator(".mnames:not([hidden]) .msuffix");
@@ -110,7 +110,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         served = serve(lang, posts, plain, saves);
         await page.goto("http://magpie.test/?view=providers");
         const tr = (k, vars = {}) => page.evaluate(([k, vars]) => t(k, vars), [k, vars]);
-        await page.locator(".row.provider").click();
+        await page.locator('.row.provider[data-id="remote-magpie"]').click();
         // the switch is the editor's, what it makes is said in Model settings
         const names = async () => { await page.getByRole("button", { name: await tr("Model settings"), exact: true }).click(); await sheetIn(page); };
         const sfx = page.locator(".mnames:not([hidden]) .msuffix");
