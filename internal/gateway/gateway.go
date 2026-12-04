@@ -8387,6 +8387,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// a call's id with the marks magpie put on it for another API's
 		// turn taken off (call_id_marks.go)
 		body = ownCallIDsOut(p, proto, body)
+		if p.IsVertex() {
+			// contents ending with the model's turn, which Vertex AI
+			// turns away (#8872, prefill.go)
+			body, _ = geminiUserLastBody(body)
+		}
 	case provider.Anthropic:
 		// what the client holds, taken before the upstream gets its own
 		// call ids back below, and those given back to it (tool_use_ids.go,

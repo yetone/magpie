@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -265,6 +266,104 @@ func TestGeminiToolResponseTurnHoldsNoText(t *testing.T) {
 		}
 		if said.Role != "user" || len(said.Parts) != 1 || said.Parts[0]["text"] != codexCompactPrompt {
 			t.Errorf("%s: the user's turn after it is %v", name, said)
+		}
+	}
+}
+
+// Antigravity reports a background task's completed tool output as a text
+// part after the functionResponse in the same model-role content. That text
+// is still the user's tool-result turn; leaving it as a model turn makes the
+// next Vertex request end with a model message and Vertex returns 400 (#8872).
+func TestAgyBackgroundTextAfterToolResultStaysUser(t *testing.T) {
+	r, err := parseGemini([]byte(`{"contents":[
+        {"role":"user","parts":[{"text":"run the command"}]},
+        {"role":"model","parts":[
+          {"functionCall":{"id":"call_1","name":"run_shell_command","args":{"command":"sleep 1"}}}
+        ]},
+        {"role":"model","parts":[
+          {"functionResponse":{"id":"call_1","name":"run_shell_command","response":{"output":"done"}}},
+          {"text":"The background task finished successfully."}
+        ]}
+      ]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := buildCodeAssist(r, "gemini-4-carbon", "antigravity")
+	var env struct {
+		Request struct {
+			Contents []struct {
+				Role  string           `json:"role"`
+				Parts []map[string]any `json:"parts"`
+			} `json:"contents"`
+		} `json:"request"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Request.Contents) == 0 {
+		t.Fatalf("no contents in %s", body)
+	}
+	last := env.Request.Contents[len(env.Request.Contents)-1]
+	if last.Role != "user" {
+		t.Fatalf("background result ended as %s, want user: %+v", last.Role, last)
+	}
+	var text string
+	for _, p := range last.Parts {
+		if s, ok := p["text"].(string); ok {
+			text += s
+		}
+	}
+	if !strings.Contains(text, "background task finished") {
+		t.Fatalf("background result text was lost: %+v", last.Parts)
+	}
+}
+
+// Antigravity's request to a model on Vertex AI is relayed in Gemini's own
+// shape, past parseGemini, so the relay itself never asks Vertex AI with
+// the model's turn last (#8872): a background task's result and report
+// in one model-role content go as the user's, the result and the report
+// in turns of their own (#1533), and a conversation ending with the
+// model's text gets continueText after it. Streamed and whole alike.
+func TestVertexRelayNeverEndsWithModel(t *testing.T) {
+	v := &vertexUp{}
+	v.reply = vertexTurnsAway
+	s := vertexServe(t, v, vertexLevels)
+	const asked = `{"role":"user","parts":[{"text":"run the command"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"call_1","name":"run_command","args":{"command":"make"}},"thoughtSignature":"` + vertexCallSig + `"}]}`
+	for _, c := range []struct {
+		name, contents, want string
+		turns                int
+	}{
+		{"result and report in one model content", asked + `,{"role":"model","parts":[{"functionResponse":{"id":"call_1","name":"run_command","response":{"output":"Tool is running as a background task"}}},{"text":"Task finished. Log output: ok"}]}`,
+			"Task finished. Log output: ok", 4},
+		{"the model's text after the result", asked + `,{"role":"user","parts":[{"functionResponse":{"id":"call_1","name":"run_command","response":{"output":"ok"}}}]},{"role":"model","parts":[{"text":"Task finished. Log output: ok"}]}`,
+			continueText, 5},
+	} {
+		for _, path := range []string{":streamGenerateContent?alt=sse", ":generateContent"} {
+			name := c.name + " " + path
+			r := httptest.NewRequest("POST", "/v1beta/models/google-vertex/gemini-3.8-flash"+path, strings.NewReader(`{"contents":[`+c.contents+`]}`))
+			r.Header.Set("x-goog-api-key", "magpie-agy")
+			r.Header.Set("User-Agent", "google-genai-sdk/1.30.0 gl-node/v22.0.0")
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, r)
+			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "model turn") {
+				t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+				continue
+			}
+			contents, _ := v.last(t).body["contents"].([]any)
+			if role, text := lastTurn(t, contents); role != "user" || text != c.want || len(contents) != c.turns {
+				b, _ := json.Marshal(contents)
+				t.Errorf("%s: Vertex AI was asked ending with %s %q (%d turns), want user %q (%d): %s", name, role, text, len(contents), c.want, c.turns, b)
+			}
+			if !strings.Contains(fmt.Sprint(contents), "Task finished. Log output: ok") {
+				t.Errorf("%s: the report was lost: %v", name, contents)
+			}
+		}
+	}
+	// a model's call, and a conversation the user's turn ends, go as sent
+	for _, body := range []string{`{"contents":[` + asked + `]}`, `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, `{"contents":[]}`} {
+		if out, changed := geminiUserLastBody([]byte(body)); changed || string(out) != body {
+			t.Errorf("%s changed to %s", body, out)
 		}
 	}
 }

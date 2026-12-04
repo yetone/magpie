@@ -339,6 +339,7 @@ func parseGemini(body []byte) (*Request, error) {
 			role = "assistant"
 		}
 		msg := Message{Role: role}
+		responseTurn := false
 		// a function's result is the user's side of the turn whatever role
 		// it came under: Antigravity CLI sends its tools' results as
 		// "model" (#650), and kept there the request ends with the model's
@@ -353,6 +354,14 @@ func parseGemini(body []byte) (*Request, error) {
 		}
 		for _, p := range c.Parts {
 			if p.FunctionResponse != nil {
+				responseTurn = true
+				turn("user")
+			} else if responseTurn && p.FunctionCall == nil {
+				// Antigravity may append the background task's status text
+				// after its functionResponse while retaining role=model. The
+				// whole content is the user's tool-result turn; keeping the
+				// trailing text as a model turn makes Vertex reject the next
+				// request (#8872). A call is still the model's.
 				turn("user")
 			} else {
 				turn(role)
