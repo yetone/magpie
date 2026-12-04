@@ -1372,6 +1372,8 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gimp-m .to.none, .rt-gimp-m.out .rt-gimp-pick { color: var(--muted); }
 .rt-gimp-pick { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; }
 .rt-gimp-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-gimp-cls .note { flex: none; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.rt-gimp-sub { margin: 2px 0 -6px; }
 /* the groups others shared on usemagpie.ai, a page of their own (galSec) */
 .rt-gal { display: grid; gap: 10px; min-width: 0; }
 .rt-gal-head { gap: 8px; }

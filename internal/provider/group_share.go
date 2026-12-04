@@ -121,7 +121,17 @@ type Imported struct {
 	// Replaced: the text's id was a group of the user's, which it
 	// replaced (ImportGroupOver) instead of adding another.
 	Replaced bool `json:"replaced,omitempty"`
+	// Classifier is the classifier magpie picked for the group
+	// (pickClassifier) when it could ask none of those the text names,
+	// and the group's rules by intent or its effort need one.
+	Classifier string `json:"classifier,omitempty"`
 }
+
+// UseClassifier is the key of an import's use (ImportShared) that holds
+// the user's own pick of the group's classifier, in place of those the
+// shared group names: "" for none. No member is named so: a member is
+// "<provider>/<model>" or "group/<id>".
+const UseClassifier = "classifier"
 
 // ReadShared reads a shared group's text, as copied or pasted from a chat:
 // the object may have words or a code fence around it.
@@ -206,9 +216,16 @@ type ImportPlan struct {
 	Members []PlanMember `json:"members"`
 	// Rules are the group's rules, and Dropped how many of them are left
 	// out (Imported.Rules).
-	Rules      int    `json:"rules,omitempty"`
-	Dropped    int    `json:"dropped,omitempty"`
-	Classifier string `json:"classifier,omitempty"`
+	Rules   int `json:"rules,omitempty"`
+	Dropped int `json:"dropped,omitempty"`
+	// Classifier is the group's first classifier here; Shared is the one
+	// the shared group names first, and Picked whether Classifier is
+	// magpie's pick in its place (Imported.Classifier). Asks: its rules
+	// by intent or its effort need one, so the user may pick it.
+	Classifier       string `json:"classifier,omitempty"`
+	ClassifierShared string `json:"classifierShared,omitempty"`
+	ClassifierPicked bool   `json:"classifierPicked,omitempty"`
+	Asks             bool   `json:"asks,omitempty"`
 	// Replaces is the user's group importing replaces (over), by id.
 	Replaces string `json:"replaces,omitempty"`
 	// Empty: none of its members is here, so nothing would be added
@@ -229,7 +246,12 @@ type PlanMember struct {
 // PlanImport is ImportShared's ImportPlan, saving nothing.
 func PlanImport(s SharedGroup, use map[string]string, over bool) ImportPlan {
 	g, res, err := planShared(s, use, over)
-	plan := ImportPlan{Name: g.Name, Note: g.Note, Routing: g.Routing, Match: g.Match, Rules: len(s.Group.Rules), Dropped: res.Rules, Classifier: g.Classifier}
+	plan := ImportPlan{Name: g.Name, Note: g.Note, Routing: g.Routing, Match: g.Match, Rules: len(s.Group.Rules), Dropped: res.Rules, Classifier: g.Classifier,
+		ClassifierPicked: res.Classifier != "",
+		Asks:             s.Group.Effort == EffortAuto || slices.ContainsFunc(s.Group.Rules, func(r Rule) bool { return r.Intent != "" })}
+	if cs := s.Group.Classifiers(); len(cs) > 0 {
+		plan.ClassifierShared = strings.TrimPrefix(strings.TrimSpace(cs[0]), "magpie/")
+	}
 	if res.Replaced {
 		plan.Replaces = g.ID
 	}
@@ -362,14 +384,49 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 	}
 	g.Pick = here[strings.TrimSpace(g.Pick)]
 	g.Review = here[strings.TrimSpace(g.Review)]
-	// each classifier as this magpie has it; one it hasn't, or the group
-	// itself, is left out of the list
-	g.MapClassifiers(func(c string) string {
-		if c = place(c); c == GroupPrefix+g.ID {
-			return ""
+	id := strings.ToLower(strings.TrimSpace(g.ID))
+	// the user's group of that id, which importing replaces (over)
+	mine := slices.IndexFunc(all, func(o Group) bool { return over && id != "" && o.ID == id && !o.Auto && !o.Hidden })
+	// rules by intent, or an effort picked per turn, ask a classifier
+	asks := g.Effort == EffortAuto || slices.ContainsFunc(g.Rules, func(r Rule) bool { return r.Intent != "" })
+	if pick, ok := use[UseClassifier]; ok {
+		// the user's own pick, in place of the shared ones: "" none
+		pick = strings.TrimPrefix(strings.TrimSpace(pick), "magpie/")
+		if pick == GroupPrefix+g.ID || pick != "" && classifierWhy(pick) != nil {
+			pick = ""
 		}
-		return c
-	})
+		g.SetClassifiers([]string{pick})
+	} else {
+		// each classifier as this magpie has it, and can ask: one it
+		// hasn't, one it can't ask now (its provider or group switched
+		// off; kawa_tsura on X: its import failed with "magpie knows no
+		// model ... to classify with"), or the group itself, is left out
+		// of the list
+		g.MapClassifiers(func(c string) string {
+			to := place(c)
+			if to == GroupPrefix+g.ID {
+				return ""
+			}
+			if to != "" && classifierWhy(to) != nil {
+				if !slices.Contains(g.Members, to) && !slices.Contains(res.Missing, c) {
+					res.Missing = append(res.Missing, c)
+				}
+				return ""
+			}
+			return to
+		})
+		if asks && g.Classifier == "" {
+			// none of them left: the user's own of the group it replaces,
+			// else magpie's pick, so its rules by intent still hold
+			if mine >= 0 {
+				g.SetClassifiers(slices.DeleteFunc(all[mine].Classifiers(), func(c string) bool { return classifierWhy(c) != nil }))
+			}
+			if g.Classifier == "" {
+				g.Classifier = pickClassifier(entries, append(slices.Clone(g.Members), matchesIn(entries, g)...))
+				res.Classifier = g.Classifier
+			}
+		}
+	}
 	// a rule sends to a model the group names, or one its patterns match
 	// here
 	in := append(slices.Clone(g.Members), matchesIn(entries, g)...)
@@ -404,11 +461,10 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 	if name == "" {
 		name = "Shared group"
 	}
-	id := strings.ToLower(strings.TrimSpace(g.ID))
-	if i := slices.IndexFunc(all, func(o Group) bool { return over && id != "" && o.ID == id && !o.Auto && !o.Hidden }); i >= 0 {
+	if mine >= 0 {
 		// the user's group of that id: its name stays free of the others'
 		// names, and what the text can't carry stays as it is
-		old := all[i]
+		old := all[mine]
 		g.Name, _ = freeGroupName(slices.DeleteFunc(slices.Clone(all), func(o Group) bool { return o.ID == id }), name, id)
 		g.ID = old.ID
 		g.Accounts = old.Accounts
@@ -480,4 +536,34 @@ func memberHere(entries []Entry, all []Group, m string) string {
 		}
 	}
 	return ""
+}
+
+// pickClassifier is the classifier magpie picks for an imported group
+// that can ask none of those it names, as the Smart template picks its
+// own (classifierFor): a decision API (Jev) when one is on, else the
+// cheapest priced model that doesn't reason when it costs no more than
+// the group's cheapest model of members, else that model. "" when it has
+// none this magpie can ask.
+func pickClassifier(entries []Entry, members []string) string {
+	ms := ratedIn(entries)
+	var low *rated
+	for _, m := range members {
+		model, _ := memberEffortIn(entries, m)
+		i := slices.IndexFunc(ms, func(r rated) bool { return r.e.ID == model })
+		if i >= 0 && (low == nil || ms[i].out > 0 && (low.out == 0 || ms[i].out < low.out)) {
+			low = &ms[i]
+		}
+	}
+	ds := OfferedDeciders(nil)
+	to := ""
+	switch {
+	case low != nil:
+		to = classifierFor(ms, ds, *low)
+	case len(ds) > 0:
+		to = ds[0].ID
+	}
+	if to == "" || classifierWhy(to) != nil {
+		return ""
+	}
+	return to
 }

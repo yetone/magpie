@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -51,4 +52,21 @@ func (g *Group) MapClassifiers(f func(string) string) {
 // ClassifiesWith reports whether ref is one of the group's classifiers.
 func (g Group) ClassifiesWith(ref string) bool {
 	return ref != "" && (g.Classifier == ref || slices.Contains(g.ClassifierMore, ref))
+}
+
+// classifierWhy is why this magpie can't ask cl which intent a turn is,
+// nil when it can: a model it serves (Resolve), or a group of the user's
+// switched on. SaveGroup refuses a group whose classifier can't be asked,
+// and an import (planShared) leaves such a one out before it gets there.
+func classifierWhy(cl string) error {
+	if gid, ok := strings.CutPrefix(cl, GroupPrefix); ok {
+		if c, ok := groupOf(groupsIn(providerEntries()), gid); !ok {
+			return fmt.Errorf("magpie has no group %q to classify with", gid)
+		} else if c.Disabled {
+			return fmt.Errorf("%s is switched off: switch it on to classify with it", c.Name)
+		}
+	} else if _, _, ok := Resolve(cl); !ok {
+		return fmt.Errorf("magpie knows no model %q to classify with", cl)
+	}
+	return nil
 }

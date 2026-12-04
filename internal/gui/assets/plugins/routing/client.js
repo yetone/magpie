@@ -7409,6 +7409,19 @@ function routingPage(part) {
     return ms.map((m, i) => [m, at.get(m.provider ?? m.providerName), i]).sort(([a, x, i], [b, y, j]) => x - y || (b.released || "").localeCompare(a.released || "") || i - j).map(([m]) => m);
   };
   const groupIcons = (g) => { const shown = shownMembers(g); return [...new Map((g.memberInfo || []).filter((i) => i.icon && shown.includes(i.id)).map((i) => [i.provider || i.icon, i.icon])).values()]; };
+  // classifierOptions: what a group's classifier is picked from: Jev, the
+  // routing groups but the group itself (it would ask itself), then the
+  // models; classifierName says one as a picked chip does
+  const classifierOptions = (self) => {
+    const opt = (x) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
+    const subs = groups.groups.filter((x) => !x.hidden && x.id !== self)
+      .map((x) => ({ value: "group/" + x.id, label: x.name, note: "group/" + x.id, icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
+    return [...newestFirst(groups.deciders || []).map(opt), ...subs, ...newestFirst(groups.models).map(opt)];
+  };
+  const classifierName = (id) => {
+    const s = subOf(id), x = [...(groups.deciders || []), ...groups.models].find((y) => y.id === id);
+    return s ? `${s.name} · ${t("routing group")}` : x ? `${x.name || x.id} · ${x.providerName}` : id;
+  };
   // offOf: a member whose provider takes no request (groupsState's
   // providerOff), said by its provider's name and model rather than a bare
   // id: the group skips it until the provider does. offShort and offWords
@@ -8202,6 +8215,7 @@ function routingPage(part) {
     const list = el("div", "rt-gimp-list");
     for (const m of plan.members) list.append(planMember(m, at));
     out.push(list);
+    if (plan.asks) out.push(...planClassifier(pv, at));
     const lost = plan.members.filter((m) => !m.here).length;
     if (plan.dropped) out.push(el("div", "rt-gimport-note", t(plan.dropped === 1 ? "1 rule left out with them" : "{n} rules left out with them", { n: plan.dropped })));
     const over = plan.replaces && groups.groups.find((g) => g.id === plan.replaces);
@@ -8241,6 +8255,28 @@ function routingPage(part) {
     acts.append(go, back, no);
     out.push(acts);
     return out;
+  }
+  // planClassifier: the model that tells a turn's intent, or rates how
+  // hard it is, as importing makes it here: the shared one when it can be
+  // asked, else magpie's pick; a click picks another (kawa_tsura on X: the
+  // gallery's group named one this magpie couldn't ask, with no way to
+  // change it, and its import failed)
+  function planClassifier(pv, at) {
+    const plan = pv.plan, rules = pv.shared?.group?.rules || [];
+    const row = el("div", "rt-gimp-m rt-gimp-cls" + (plan.classifier ? "" : " out"));
+    row.append(el("i", "dot"));
+    if (plan.classifierShared && plan.classifierShared !== plan.classifier) row.append(el("code", "from", plan.classifierShared), el("span", "to-arrow", "→"));
+    const b = el("button", "text rt-gimp-pick", "");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.append(el("span", "", plan.classifier ? classifierName(plan.classifier) : t("Left out")), svg(CHEV, 11, 1.6));
+    b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "classifier", label: "model", value: plan.classifier || "",
+      options: [{ value: "", label: t("Leave out"), reset: true }, ...classifierOptions(plan.replaces || "")],
+      onPick: (v) => previewImport({ ...at, use: { ...(at.use || {}), classifier: v } }) }, b, ev);
+    row.append(b);
+    if (plan.classifierPicked) row.append(el("span", "note", t("picked by magpie")));
+    const intents = rules.some((r) => typeof r.intent === "string" && r.intent.trim());
+    return [el("div", "rt-gal-sub rt-gimp-sub", t(intents ? "Intent told by" : "Decided by")), row];
   }
   // planMember: one member of the shared group, and what it is here: a
   // click picks another provider's same model, or leaves it out
@@ -11321,20 +11357,14 @@ function routingPage(part) {
       // over as any request to it does (never this group: it would ask
       // itself)
       const m = [...deciders, ...groups.models].find((x) => x.id === d.classifier), sg = subOf(d.classifier);
-      const opt = (x) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
-      const subs = groups.groups.filter((x) => !x.hidden && x.id !== g?.id)
-        .map((x) => ({ value: "group/" + x.id, label: x.name, note: "group/" + x.id, icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
-      const options = [...newestFirst(deciders).map(opt), ...subs, ...newestFirst(groups.models).map(opt)];
+      const options = classifierOptions(g?.id);
       // the classifiers in order, as a rule's models are: the first asked
       // as each turn begins, the next only when one fails or doesn't
       // answer in time (qinzhidaoa on X: the one picked answered 502).
       // Picking one already in the list trades their places, and
       // Alt+←/→ moves one
       const list = clsOf(d);
-      const clsName = (id) => {
-        const s = subOf(id), x = [...deciders, ...groups.models].find((y) => y.id === id);
-        return s ? `${s.name} · ${t("routing group")}` : x ? `${x.name || x.id} · ${x.providerName}` : id;
-      };
+      const clsName = classifierName;
       const chip = (id, k) => {
         const b = el("button", "rt-cond rt-cls" + (id ? " on" : ""));
         b.type = "button";

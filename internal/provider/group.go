@@ -2369,14 +2369,8 @@ func SaveGroup(g Group) error {
 		g.SetClassifiers(nil) // nothing to ask them
 	}
 	for _, cl := range g.Classifiers() {
-		if gid, ok := strings.CutPrefix(cl, GroupPrefix); ok {
-			if c, ok := groupOf(groupsIn(providerEntries()), gid); !ok {
-				return fmt.Errorf("magpie has no group %q to classify with", gid)
-			} else if c.Disabled {
-				return fmt.Errorf("%s is switched off: switch it on to classify with it", c.Name)
-			}
-		} else if _, _, ok := Resolve(cl); !ok {
-			return fmt.Errorf("magpie knows no model %q to classify with", cl)
+		if err := classifierWhy(cl); err != nil {
+			return err
 		}
 	}
 	g.ClassifyPrompt = strings.TrimSpace(g.ClassifyPrompt)

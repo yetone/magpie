@@ -218,6 +218,9 @@ func groupImportCmd(rest []string) error {
 	if res.Rules > 0 {
 		fmt.Println(amber.Render("!"), res.Rules, "rules left out with them")
 	}
+	if res.Classifier != "" {
+		fmt.Println(amber.Render("!"), "classifies with", res.Classifier+": magpie picked it, as you can't ask the one the group names. Change it with magpie group set "+res.ID+" classifier=<model>")
+	}
 	g, err := findGroup(res.ID)
 	if err != nil {
 		return err
