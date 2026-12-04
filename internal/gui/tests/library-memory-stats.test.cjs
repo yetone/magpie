@@ -58,24 +58,30 @@ function month() {
   };
 }
 
-// mirror960896 on X: a day of searches that found nothing, as memory.Stats
-// writes it (Day's omitempty sends no found and no recalled), then three
-// days that found some: 25 of 60, as in the report
-function nothingFound() {
+// mirror960896 on X, the week as reported: 239 made, 25 of 60 searches
+// found something, 93 updates and 219 cleaned, 2 memories in use, counted
+// from the third day. The first day counted searched 6 times and found
+// nothing, as memory.Stats writes it (Day's omitempty sends no found and
+// no recalled). Over the memories in use, updates read 4,650% and
+// cleanups 10,950%.
+function reported() {
   const n = dayNames(7);
   return {
-    since: n[2], active: 20, candidates: 0, used: 4,
+    since: n[2], active: 2, candidates: 0, used: 2,
     days: [
-      { day: n[0], recorded: false },
-      { day: n[1], recorded: false },
-      { day: n[2], searches: 6, recorded: true },
-      { day: n[3], searches: 20, found: 10, recalled: 14, recorded: true },
-      { day: n[4], searches: 18, found: 9, recalled: 12, recorded: true },
-      { day: n[5], searches: 16, found: 6, recalled: 8, recorded: true },
+      { day: n[0], recorded: false, backfilled: true, created: { user: 30 } },
+      { day: n[1], recorded: false, backfilled: true, created: { user: 29 } },
+      { day: n[2], created: { agent: 60 }, updated: 20, cleaned: { you: 100 }, searches: 6, recorded: true },
+      { day: n[3], created: { agent: 40 }, updated: 30, cleaned: { tidy: 60 }, searches: 20, found: 10, recalled: 14, recorded: true },
+      { day: n[4], created: { inferred: 40 }, updated: 25, cleaned: { agent: 30 }, searches: 18, found: 9, recalled: 12, recorded: true },
+      { day: n[5], created: { agent: 40 }, updated: 18, cleaned: { expiry: 29 }, searches: 16, found: 6, recalled: 8, recorded: true },
       { day: n[6], recorded: true },
     ],
   };
 }
+// a number as the reader's language writes it, and each one's unit for updates a day
+const dec = (lang, s) => (lang === "de" ? s.replace(".", ",") : s);
+const perDay = { en: "updates/day", zh: "次/天", "zh-TW": "次/天", ja: "回/日", de: "/Tag" };
 
 function server(lang, asked, theme = "light", stats = null) {
   return async (route) => {
@@ -123,8 +129,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const lang of Object.keys(words)) for (const width of [980, 420]) {
       await t.test(`${lang} ${width}`, async () => {
         const w = words[lang];
-        // what was made is an average a day; the rest share of the memories in use
-        const values = ["1" + { en: "new/day", zh: "条/天", "zh-TW": "則/天", ja: "件/日", de: "/Tag" }[lang], "75%", "15%", "20%"];
+        // what was made and what was updated are averages a day (updates
+        // over the 5 days counted); recall a share of the searches; cleanup
+        // a share of the memories in use or to review in these days (4 of
+        // 20 in use, 2 to review and the 4 that left)
+        const values = ["1" + { en: "new/day", zh: "条/天", "zh-TW": "則/天", ja: "件/日", de: "/Tag" }[lang], "75%", dec(lang, "0.6") + perDay[lang], dec(lang, "15.4") + "%"];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "memory"); } catch {} });
         const page = await ctx.newPage();
@@ -284,7 +293,7 @@ const contrast = (fg, bg) => {
 // line. Now that day is 0%, on the baseline, and the line runs through it
 // and the days after, readable on the card in dark and light.
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(engine + ": a day of searches that found nothing is 0% on the recall line, in dark and light", async (t) => {
+  test(engine + ": the reported week: a day of searches that found nothing is 0% on the recall line, no rate over 100%, in dark and light", async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
     for (const theme of ["dark", "light"]) for (const lang of Object.keys(words)) for (const width of [980, 420]) {
@@ -296,14 +305,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultNavigationTimeout(60000);
         const mine = [];
         page.on("pageerror", (e) => mine.push(e.message));
-        await page.route("**/*", server(lang, [], theme, nothingFound));
+        await page.route("**/*", server(lang, [], theme, reported));
         await page.goto("http://magpie.test/");
         await page.locator('button[data-view="library"]').click();
         const card = page.locator(`${view} .lib-memstats:not(.wait)`);
         await card.waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
-        const tile = card.locator(".ms-tile").nth(1);
-        assert.match((await tile.locator(".ms-value").textContent()).replace(/\s/g, ""), /^41[.,]7%$/);
+        // the reporter's tiles: 34.1 made a day, 41.7% recalled, 18.6
+        // updates a day over the 5 days counted, and 219 of the 221
+        // memories in use in these days cleaned. No rate is over 100%.
+        const tiles = card.locator(".ms-tile");
+        const shown = [];
+        for (let i = 0; i < 4; i++) shown.push((await tiles.nth(i).locator(".ms-value").textContent()).replace(/\s/g, ""));
+        assert.deepEqual(shown.slice(1), [dec(lang, "41.7") + "%", dec(lang, "18.6") + perDay[lang], dec(lang, "99.1") + "%"]);
+        assert.ok(shown[0].startsWith(dec(lang, "34.1")), `made a day reads ${shown[0]}`);
+        for (const v of shown) if (v.endsWith("%")) assert.ok(parseFloat(v.replace(",", ".")) <= 100, `${v} is over 100%`);
+        for (const tile of await tiles.all()) {
+          for (const part of await tile.locator(".ms-name, .ms-value, .ms-sub").all()) {
+            assert.ok(await part.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${await part.textContent()} overflows its tile`);
+          }
+        }
+        const tile = tiles.nth(1);
         await tile.click();
         const lined = page.locator(`${view} .lib-memstats .ms-chart[data-metric="recall"] .ms-plot.line`);
         await lined.waitFor();

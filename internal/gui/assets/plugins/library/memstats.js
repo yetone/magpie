@@ -66,20 +66,28 @@
     },
     updated: {
       name: () => t("Update rate"),
-      about: () => t("Updates against the memories in use: text, kind, where it applies, why, tags or pin changed, the same text saved again, or a tidy's merge."),
+      about: () => t("Updates a day: text, kind, where it applies, why, tags or pin changed, the same text saved again, or a tidy's merge."),
+      // updates are changes, one memory changed often counted each time,
+      // so no count of memories is their whole: a day's average over the
+      // days counted, as what is made is. Over the memories in use now it
+      // read 4,650% (mirror960896 on X: 93 updates, 2 in use)
       tile: (r, ds) => {
         const n = sum(ds, (d) => d.updated);
-        return { value: num(pct(n, r.active)), unit: r.active ? "%" : "", sub: t("{n} updated", { n: num(n) }) };
+        return ds.length ? { value: num(Math.round((n / ds.length) * 10) / 10), unit: t("updates / day"), sub: t("{n} updated", { n: num(n) }) } : { value: "—", sub: t("{n} updated", { n: num(0) }) };
       },
       day: (d) => (d.recorded ? d.updated || 0 : null),
       rows: (d) => [[t("Memories updated"), d.updated || 0]],
     },
     cleaned: {
       name: () => t("Cleanup rate"),
-      about: () => t("Memories that left use, against the memories in use: archived or deleted by you or an agent, merged or set aside by tidying, or suggestions nobody reviewed in time."),
+      about: () => t("Of the memories in use or to review in these days, the share that left use: archived or deleted by you or an agent, merged or set aside by tidying, or suggestions nobody reviewed in time."),
+      // a memory is counted once as it leaves use or review (memory's
+      // leaves), so the memories it came from are those in use or to
+      // review now and those that left: never over 100%. Over the
+      // memories in use now it read 10,950% (219 cleaned, 2 in use)
       tile: (r, ds) => {
-        const n = sum(ds, (d) => total(d.cleaned));
-        return { value: num(pct(n, r.active)), unit: r.active ? "%" : "", sub: t("{n} cleaned up", { n: num(n) }) };
+        const n = sum(ds, (d) => total(d.cleaned)), of = (r.active || 0) + (r.candidates || 0) + n;
+        return { value: num(pct(n, of)), unit: of ? "%" : "", sub: t("{n} cleaned up", { n: num(n) }) };
       },
       day: (d) => (d.recorded ? total(d.cleaned) : null),
       rows: (d) => [

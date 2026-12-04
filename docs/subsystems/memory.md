@@ -723,8 +723,8 @@ imported when the Memory tab first draws) over 7 or 30 days:
 | --- | --- |
 | Creation rate | memories made ÷ days, each day's own made |
 | Recall rate | agent searches that found something ÷ agent searches |
-| Update rate | updates ÷ memories in use now |
-| Cleanup rate | memories cleaned ÷ memories in use now |
+| Update rate | updates ÷ days counted, a day's average (updates are changes, one memory changed often counted each time, so no count of memories is their whole) |
+| Cleanup rate | memories cleaned ÷ (in use and to review now + cleaned), the memories in use or to review in these days, so never over 100% |
 
 A tile picked opens its daily chart, the day's numbers on hover or the
 arrow keys. A count's 0 is a value: what was made counts every day (a day
