@@ -152,19 +152,7 @@ const toolSearch = "tool_search"
 // searchFound is what a model reads of a tool search's result: the tools it
 // may call now, by the names it is offered them under.
 func searchFound(tools []rTool) string {
-	var names []string
-	for _, t := range tools {
-		switch t.Type {
-		case "function":
-			names = append(names, t.Name)
-		case "namespace":
-			for _, nt := range t.Tools {
-				if nt.Type == "function" {
-					names = append(names, flatName(t.Name, nt.Name))
-				}
-			}
-		}
-	}
+	names := foundNames(tools)
 	if len(names) == 0 {
 		return "No tools matched the search."
 	}

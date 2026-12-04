@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -253,6 +254,109 @@ func TestSearchTidySplit(t *testing.T) {
 		if !strings.Contains(got, `"type":"tool_search_call"`) || strings.Contains(got, `"function_call"`) ||
 			!strings.Contains(got, `"delta":"tool_search <b>"`) || !strings.HasPrefix(got, "event: response.output_item.done\n\n") {
 			t.Fatalf("cut at %d: %s", cut, got)
+		}
+	}
+}
+
+// Tool-search summaries must list custom (freeform) tools as well as functions,
+// matching what the gateway actually loads and offers to the model.
+func TestToolSearchSummaryIncludesCustomTools(t *testing.T) {
+	customOnly := `{"model":"m",` + searchTools + `,"input":[
+		{"type":"message","role":"user","content":[{"type":"input_text","text":"edit"}]},
+		{"type":"tool_search_call","call_id":"s1","execution":"client","arguments":{"query":"edit"}},
+		{"type":"tool_search_output","call_id":"s1","status":"completed","execution":"client","tools":[
+			{"type":"custom","name":"edit_text","description":"Edit text","defer_loading":true}]}]}`
+
+	r, err := parseResponses([]byte(customOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotText string
+	for _, m := range r.Messages {
+		for _, p := range m.Parts {
+			if p.Kind == ToolResult && p.CallID == "s1" {
+				gotText = p.Text
+			}
+		}
+	}
+	if gotText != "These tools are now available to call: edit_text" {
+		t.Fatalf("parseResponses summary = %q, want edit_text", gotText)
+	}
+
+	out, ok := searchAsFunction([]byte(customOnly))
+	if !ok {
+		t.Fatal("searchAsFunction did not rewrite custom-only search")
+	}
+	var q struct {
+		Input []struct {
+			Type   string `json:"type"`
+			CallID string `json:"call_id"`
+			Output string `json:"output"`
+		} `json:"input"`
+	}
+	if err := json.Unmarshal(out, &q); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Input) < 3 || q.Input[2].Output != "These tools are now available to call: edit_text" {
+		t.Fatalf("searchAsFunction summary = %+v", q.Input)
+	}
+
+	// Mixed namespace: both function and custom tools must appear.
+	mixed := []rTool{{
+		Type: "namespace", Name: "mcp__edit",
+		Tools: []rTool{
+			{Type: "function", Name: "lookup"},
+			{Type: "custom", Name: "edit_text"},
+		},
+	}}
+	if got := searchFound(mixed); got != "These tools are now available to call: mcp__edit__lookup, mcp__edit__edit_text" {
+		t.Fatalf("mixed namespace summary = %q", got)
+	}
+	if got := searchFound(nil); got != "No tools matched the search." {
+		t.Fatalf("empty summary = %q", got)
+	}
+}
+
+// A Responses client's search result reaches the upstream with every loaded
+// tool named, through both the translated Chat and relayed Responses routes
+func TestToolSearchCustomSummaryThroughGateway(t *testing.T) {
+	for _, route := range []struct {
+		proto              provider.Protocol
+		reply, summaryPath string
+	}{
+		{provider.Chat,
+			`{"id":"r1","choices":[{"index":0,"message":{"role":"assistant","content":"ready"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2}}`,
+			`messages.#(tool_call_id=="s1").content`},
+		{provider.Responses,
+			`{"id":"r1","object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ready"}]}],"usage":{"input_tokens":5,"output_tokens":2}}`,
+			`input.#(type=="function_call_output").output`},
+	} {
+		for _, tc := range []struct {
+			name, tools, want string
+		}{
+			{"custom", `[{"type":"custom","name":"edit_text","description":"Edit text","defer_loading":true}]`,
+				"These tools are now available to call: edit_text"},
+			{"mixed namespace", `[{"type":"namespace","name":"mcp__edit","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"},"defer_loading":true},{"type":"custom","name":"edit_text","description":"Edit text","defer_loading":true}]}]`,
+				"These tools are now available to call: mcp__edit__lookup, mcp__edit__edit_text"},
+			{"function", `[{"type":"function","name":"lookup","parameters":{"type":"object"},"defer_loading":true}]`,
+				"These tools are now available to call: lookup"},
+			{"empty", `[]`, "No tools matched the search."},
+		} {
+			t.Run(string(route.proto)+"/"+tc.name, func(t *testing.T) {
+				f := &fake{reply: route.reply, ctype: "application/json"}
+				setup(t, route.proto, f)
+				body := `{"model":"fake/m1",` + searchTools + `,"input":[
+					{"type":"message","role":"user","content":[{"type":"input_text","text":"edit"}]},
+					{"type":"tool_search_call","call_id":"s1","execution":"client","arguments":{"query":"edit"}},
+					{"type":"tool_search_output","call_id":"s1","status":"completed","execution":"client","tools":` + tc.tools + `}]}`
+				code, reply := post(t, "/v1/responses", body)
+				if code != 200 || !strings.Contains(reply, "ready") {
+					t.Fatalf("gateway reply = %d %s", code, reply)
+				}
+				if got := gjson.GetBytes(f.got, route.summaryPath).String(); got != tc.want {
+					t.Errorf("upstream summary = %q, want %q", got, tc.want)
+				}
+			})
 		}
 	}
 }
