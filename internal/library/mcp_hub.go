@@ -400,6 +400,24 @@ func isMemory(s *Server) bool {
 	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "memory"
 }
 
+// ownRoute is the gateway's own route that serves what s, one of magpie's
+// own servers that passes each call on to it, does (HubServer's Own): ""
+// for any other server. It is known by its arguments, as isSelf knows it.
+func ownRoute(s *Server) string {
+	if s.Plugin != "" || s.Remote() || len(s.Args) < 2 || s.Args[0] != "mcp" {
+		return ""
+	}
+	switch s.Args[1] {
+	case "image":
+		return gateway.ImageMCPPath
+	case "vision":
+		return gateway.VisionMCPPath
+	case "search":
+		return gateway.SearchMCPPath
+	}
+	return ""
+}
+
 // wantsCaller is whether a call of s is made with the calling agent's
 // roots and name (imageMeta): magpie's image and memory servers.
 func wantsCaller(s *Server) bool { return isSelf(s) || isMemory(s) }
@@ -409,7 +427,9 @@ func wantsCaller(s *Server) bool { return isSelf(s) || isMemory(s) }
 // holds when it doesn't.
 func visitorServers(ctx context.Context, ss []*Server) []*Server {
 	v := gateway.HubVisitorOf(ctx)
-	return slices.DeleteFunc(ss, func(s *Server) bool { return !v.Gives(hubServerOf(s)) })
+	// one given at the gateway's own route instead (HubVisitor.Twin) isn't
+	// run here for it: the gateway lists and calls that route itself
+	return slices.DeleteFunc(ss, func(s *Server) bool { return !v.Runs(hubServerOf(s)) })
 }
 
 func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
@@ -465,7 +485,7 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.RawMessage) (json.RawMessage, error) {
 	ss := hubServers(agentID)
 	i := slices.IndexFunc(ss, func(s *Server) bool { return s.Name == server })
-	if i >= 0 && !gateway.HubVisitorOf(ctx).Gives(hubServerOf(ss[i])) {
+	if i >= 0 && !gateway.HubVisitorOf(ctx).Runs(hubServerOf(ss[i])) {
 		return nil, errors.New("it isn't given to this caller. " + gateway.HubHeldReason(hubServerOf(ss[i])))
 	}
 	if i < 0 && agentID == "" {

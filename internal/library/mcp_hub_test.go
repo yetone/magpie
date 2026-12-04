@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -1039,6 +1040,62 @@ func TestHubKeepsThisComputersOwnServersHere(t *testing.T) {
 	keyed := gateway.WithHubVisitor(here, gateway.HubVisitor{Away: true, Key: "k1"})
 	if got := servers(keyed); !slices.Equal(got, []string{"fake", browserServerName}) && !slices.Equal(got, []string{browserServerName, "fake"}) {
 		t.Errorf("listed for a key from elsewhere: %v", got)
+	}
+}
+
+// magpie's own image, image recognition and web search servers are told
+// to the gateway by the route of its own that serves each (HubServer's
+// Own), and a caller from elsewhere by a gateway key, given that route
+// instead (HubVisitor.Twin), never starts the Library's program: listed
+// or called, it passes each call on as this computer's own, past the key.
+// This computer still runs it. The gateway's side is
+// gateway.TestHubGivesAKeyMagpiesOwnServersAtTheirRoutes.
+func TestHubRunsNoOwnServerForAKeyFromElsewhere(t *testing.T) {
+	h := hubSandbox(t)
+	write(t, filepath.Join(h, ".claude.json"), `{"mcpServers": {}}`)
+	started := filepath.Join(t.TempDir(), "started")
+	img := fakeStdio(t, "ok", map[string]string{"MAGPIE_FAKE_MCP_LOG": started})
+	img.Name, img.Args, img.Agents = selfServerName, []string{"mcp", "image"}, []string{"claude"}
+	ok(t)(SaveServer("", *img))
+	ok(t)(SetMCPHub(true))
+	hub := theHub{}
+	keyed := gateway.WithHubVisitor(context.Background(), gateway.HubVisitor{Away: true, Key: "k1"})
+	for _, ts := range hub.Tools(keyed, "claude") {
+		t.Errorf("listed for a key from elsewhere: %+v", ts)
+	}
+	if _, err := hub.Call(keyed, "claude", selfServerName, "generate_image", json.RawMessage(`{}`)); err == nil {
+		t.Error("magpie-image's program ran for a key from elsewhere")
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Fatal("magpie-image's program was started for a key from elsewhere")
+	}
+	if got := hub.Tools(context.Background(), "claude"); len(got) == 0 || got[0].Server != selfServerName || got[0].Own != "" {
+		t.Fatalf("listed here: %+v", got)
+	}
+	if _, err := hub.Call(context.Background(), "claude", selfServerName, "a", json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("here: %v", err)
+	}
+	for _, c := range []struct {
+		args []string
+		own  string
+	}{
+		{[]string{"mcp", "image"}, gateway.ImageMCPPath},
+		{[]string{"mcp", "vision"}, gateway.VisionMCPPath},
+		{[]string{"mcp", "search"}, gateway.SearchMCPPath},
+		{[]string{"mcp", "memory"}, ""},
+		{[]string{"mcp", "sessions"}, ""},
+		{[]string{"mcp", "settings"}, ""},
+		{[]string{"mcp", "artifacts"}, ""},
+		{[]string{"mcp", "browser"}, ""},
+		{[]string{"-y", "mcp", "image"}, ""},
+	} {
+		s := Server{Name: "x", Transport: "stdio", Command: "/Applications/Magpie.app/Contents/MacOS/magpie", Args: c.args, DisabledTools: []string{"t"}}
+		if got := hubServerOf(&s); got.Own != c.own || !slices.Equal(got.Off, []string{"t"}) {
+			t.Errorf("%v: own %q off %v, want %q", c.args, got.Own, got.Off, c.own)
+		}
+	}
+	if got := hubServerOf(&Server{Name: "x", Transport: "http", URL: "http://10.0.0.2:3425/mcp/magpie/image"}).Own; got != "" {
+		t.Errorf("a URL server is given own route %q", got)
 	}
 }
 

@@ -65,6 +65,10 @@ type HubTool struct {
 	// Wait is how long a call of it waits for the server: the call
 	// timeout the server has in the Library, 0 for hubCallWait
 	Wait time.Duration
+	// Own is the gateway's own route the tool is served at for this
+	// caller (HubServer's Own, HubVisitor.Twin), "" for the Library's
+	// server; set by the gateway, never the library
+	Own string
 }
 
 // HubCaller is who a call of a Roots tool is for: the folders the agent
@@ -197,6 +201,18 @@ type HubServer struct {
 	// another computer's caller by a key the user let use it
 	// (access.Key.Memory), as memoryReaches holds its own route.
 	Memory bool
+	// Own is the gateway's own route that serves what the server does to
+	// a caller on another computer, held to its gateway key: magpie's
+	// image server (`magpie mcp image`, ImageMCPPath), image recognition
+	// (VisionMCPPath) and web search (SearchMCPPath). The program passes
+	// each call on to that route as this computer's own; a keyed caller
+	// from elsewhere is given the route itself instead (HubVisitor.Twin),
+	// which answers it as it would at its own address. In Docker every
+	// caller is one from elsewhere (ZeroRay_1995 on X: magpie-image was
+	// never given at /mcp/magpie/hub there).
+	Own string
+	// Off are the tools turned off in the Library, left out of Own's
+	Off []string
 	// Wait is how long a call of its tools waits for it, as HubTool's
 	Wait time.Duration
 }
@@ -217,7 +233,7 @@ type HubVisitor struct {
 
 // Gives is whether v is given s.
 func (v HubVisitor) Gives(s HubServer) bool {
-	if !v.Away {
+	if !v.Away || v.Twin(s) {
 		return true
 	}
 	if s.Keyed {
@@ -228,6 +244,17 @@ func (v HubVisitor) Gives(s HubServer) bool {
 	}
 	return !s.HereOnly && !(v.Held && s.Program)
 }
+
+// Twin is whether v is given s at the gateway's own route (HubServer's
+// Own), not the Library's program: a caller from elsewhere with a gateway
+// key, which that route serves at its own address too, held to the key.
+func (v HubVisitor) Twin(s HubServer) bool {
+	return v.Away && v.Key != "" && s.Own != ""
+}
+
+// Runs is whether the Library's server s itself is run for v: given it,
+// and not at the gateway's own route instead.
+func (v HubVisitor) Runs(s HubServer) bool { return v.Gives(s) && !v.Twin(s) }
 
 type hubVisitorKey struct{}
 
@@ -367,8 +394,19 @@ func hubServersOf(ctx context.Context, agent string) []HubServer {
 		ok, _ := who.MCPServer(s.Name)
 		return !v.Gives(s) || !ok
 	})
-	// a key held to some tools of a server is told of those only
 	for i, sv := range ss {
+		// one given at the gateway's own route has the tools it lists
+		// this caller
+		if v.Twin(sv) {
+			ss[i].Tools, ss[i].Known = nil, true
+			for _, t := range hubOwnTools(ctx, sv) {
+				var about string
+				json.Unmarshal(t.Spec["description"], &about)
+				ss[i].Tools = append(ss[i].Tools, HubToolNote{Name: t.Tool, About: about})
+			}
+			sv = ss[i]
+		}
+		// a key held to some tools of a server is told of those only
 		if _, every := who.MCPServer(sv.Name); !every {
 			ss[i].Tools = slices.DeleteFunc(slices.Clone(sv.Tools), func(n HubToolNote) bool { return !who.MCPAllows(sv.Name, n.Name) })
 		}
@@ -606,6 +644,7 @@ func (s *Server) hubMCP(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(WithRouter(r.Context(), via...))
 	}
 	r = r.WithContext(WithHubVisitor(r.Context(), hubVisitor(r)))
+	r = r.WithContext(s.withHubOwn(r.Context(), r))
 	serveMCP(w, r, "magpie's MCP hub", "magpie", hubBody, func(r *http.Request, m mcpMessage) (any, map[string]any) {
 		return s.hubMCPCall(r, agent, m)
 	})
@@ -643,18 +682,29 @@ func hubTools(ctx context.Context, agent string) []hubTool {
 		return nil
 	}
 	// a server the caller isn't given (HubVisitor) is neither listed nor,
-	// as calls are found in this list (hubToolNamed), run
+	// as calls are found in this list (hubToolNamed), run; one given at
+	// the gateway's own route (Twin) is listed as that route lists it
 	v, kept := HubVisitorOf(ctx), map[string]bool{}
+	var twins []HubServer
 	for _, s := range MCPHub.Servers(agent) {
-		if !v.Gives(s) {
+		if !v.Runs(s) {
 			kept[s.Name] = true
+		}
+		if v.Twin(s) && !(s.Bridge && FromRouter(ctx)) {
+			twins = append(twins, s)
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, hubListWait)
 	defer cancel()
 	// nor is one the calling gateway key may not use (access.Key.MCP)
 	who := access.Caller(ctx)
-	ts := slices.DeleteFunc(slices.Clone(MCPHub.Tools(ctx, agent)), func(t HubTool) bool { return kept[t.Server] || !who.MCPAllows(t.Server, t.Tool) })
+	ts := slices.Clone(MCPHub.Tools(ctx, agent))
+	for _, s := range twins {
+		ts = append(ts, hubOwnTools(ctx, s)...)
+	}
+	ts = slices.DeleteFunc(ts, func(t HubTool) bool {
+		return (t.Own == "" && kept[t.Server]) || !who.MCPAllows(t.Server, t.Tool)
+	})
 	return hubNamed(ts)
 }
 
@@ -1091,6 +1141,12 @@ func hubToolNamed(ctx context.Context, ts []hubTool, agent, name string) (hubToo
 			continue
 		}
 		t := hubTool{HubTool: HubTool{Server: sv.Name, Tool: tool, Wait: sv.Wait}, name: name}
+		if HubVisitorOf(ctx).Twin(sv) {
+			if slices.Contains(sv.Off, tool) {
+				continue
+			}
+			t.Own = sv.Own
+		}
 		for _, l := range ts {
 			if l.Server == sv.Name {
 				t.Roots = l.Roots
@@ -1158,6 +1214,10 @@ func (s *Server) hubMCPRun(r *http.Request, agent string, t hubTool, args json.R
 		defer wait.stop()
 	}
 	defer cancel()
+	if t.Own != "" {
+		// the gateway's own route, as a call at its own address
+		return s.hubOwnRun(r.WithContext(ctx), t, args)
+	}
 	if ask := hubAsker(r, agent, t.Server, wait); ask != nil {
 		ctx = WithHubAsk(ctx, ask)
 	}

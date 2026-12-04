@@ -384,3 +384,124 @@ func TestHubSaysWhatItHoldsBack(t *testing.T) {
 		t.Fatalf("ran for a caller not given them: %q", got)
 	}
 }
+
+// magpie's own image, image recognition and web search servers in the
+// Library are given to a caller on another computer by a gateway key, at
+// the gateway's own routes (HubServer's Own): in Docker every caller is
+// one (ZeroRay_1995 on X: magpie-image was never at /mcp/magpie/hub there).
+// Each is listed as its route lists it to the key, a key held to some
+// models is held to them there too, a tool turned off in the Library stays
+// off, and the Library's program, which acts as this computer's own, never
+// runs for such a caller. This computer is still given the program; a
+// server whose route serves only this computer (sessions) stays held back,
+// and a web page with the key is given none of them.
+func TestHubGivesAKeyMagpiesOwnServersAtTheirRoutes(t *testing.T) {
+	s, e := easeled(t)
+	t.Cleanup(s.imageStore.running.Wait)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "")
+	t.Setenv("MAGPIE_TRUST_PROXY", "")
+	servers := []HubServer{
+		{Name: "magpie-image", HereOnly: true, Program: true, Own: ImageMCPPath},
+		{Name: "magpie-web-search", Program: true, Own: SearchMCPPath, Off: []string{fetchMCPTool}},
+		{Name: "magpie-sessions", HereOnly: true, Program: true},
+		{Name: "docs"},
+	}
+	var tools []HubTool
+	for _, sv := range servers {
+		tools = append(tools, HubTool{Server: sv.Name, Tool: "do", Spec: hubSpec("do")})
+	}
+	f := &fakeHub{on: true, tools: map[string][]HubTool{"": tools}, servers: map[string][]HubServer{"": servers}}
+	withHub(t, f)
+	h := lanGuard(s.Handler())
+	keys, secrets := newCaller(t, "Full", "Narrow")
+	if _, err := access.Update("models-key", access.Change{Key: keys[1].ID, Models: []string{Drawer()}}); err != nil {
+		t.Fatal(err)
+	}
+	const there = "192.0.2.7:4000"
+	full := []string{"Authorization", "Bearer " + secrets[0]}
+	narrow := []string{"Authorization", "Bearer " + secrets[1]}
+	type listedTool struct {
+		Name        string
+		InputSchema struct {
+			Properties map[string]struct{ Enum []string }
+		}
+	}
+	list := func(addr string, hdr ...string) (names []string, byName map[string]listedTool) {
+		t.Helper()
+		w := hubPostAt(h, HubMCPAll, addr, toolsList, hdr...)
+		var m struct{ Result struct{ Tools []listedTool } }
+		if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+			t.Fatalf("%v: %s", err, w.Body.String())
+		}
+		byName = map[string]listedTool{}
+		for _, x := range m.Result.Tools {
+			if x.Name != hubCodeTool {
+				names = append(names, x.Name)
+				byName[x.Name] = x
+			}
+		}
+		slices.Sort(names)
+		return names, byName
+	}
+	away := []string{"docs__do", "magpie-image__" + GenerateImageTool, "magpie-image__" + GenerateVideoTool, "magpie-image__" + GenerationResultTool, "magpie-web-search__" + searchMCPTool}
+	slices.Sort(away)
+	if got, _ := list(there, full...); !slices.Equal(got, away) {
+		t.Errorf("a full key from there is given %v, want %v", got, away)
+	}
+	got, byName := list(there, narrow...)
+	if !slices.Equal(got, away) {
+		t.Errorf("a held key from there is given %v, want %v", got, away)
+	}
+	if enum := byName["magpie-image__"+GenerateImageTool].InputSchema.Properties["model"].Enum; len(enum) != 1 || enum[0] != Drawer() {
+		t.Errorf("the held key's image models through the hub: %v", enum)
+	}
+	if got, want := func() []string { g, _ := list(here); return g }(), []string{"docs__do", "magpie-image__do", "magpie-sessions__do", "magpie-web-search__do"}; !slices.Equal(got, want) {
+		t.Errorf("this computer is given %v, want %v", got, want)
+	}
+	page := append([]string{"Origin", "https://evil.example"}, full...)
+	if w := hubPostAt(h, HubMCPAll, there, toolsList, page...); w.Code == http.StatusOK && strings.Contains(w.Body.String(), "magpie-image") {
+		t.Errorf("a page with the key is given magpie-image: %s", w.Body.String())
+	}
+
+	// drawn at the route, held to the key, for a call by its listed name
+	m := readImageReply(t, hubPostAt(h, HubMCPAll, there, toolsCall("magpie-image__"+GenerateImageTool, `{"prompt":"a magpie"}`), narrow...))
+	if m.Result.IsError || len(e.got("/v1/images/generations")) != 1 {
+		t.Fatalf("drawn for the held key: %+v %v", m, e.got("/v1/images/generations"))
+	}
+	m = readImageReply(t, hubPostAt(h, HubMCPAll, there, toolsCall("magpie-image__"+GenerateImageTool, `{"prompt":"a magpie","model":"art/painter-image-preview"}`), narrow...))
+	if !m.Result.IsError || !strings.Contains(m.Result.Content[0].Text, "may not use") || len(e.got("/v1/images/generations")) != 1 {
+		t.Fatalf("a model the held key may not use: %+v", m)
+	}
+	// a tool turned off in the Library isn't run by its name either
+	if r := readMCP(t, hubPostAt(h, HubMCPAll, there, toolsCall("magpie-web-search__"+fetchMCPTool, `{"url":"https://example.com"}`), full...)); r.Error == nil && !r.Result.IsError {
+		t.Errorf("a tool turned off ran: %+v", r)
+	}
+	if got := f.ran(); len(got) != 0 {
+		t.Fatalf("the Library's program ran for a caller from there: %q", got)
+	}
+	// here, the Library's own program runs, as before
+	if r := readMCP(t, hubPostAt(h, HubMCPAll, here, toolsCall("magpie-image__do", `{}`))); r.Error != nil || r.Result.IsError {
+		t.Fatalf("magpie-image here: %+v", r)
+	}
+	if got := f.ran(); len(got) != 1 || !strings.Contains(got[0], "magpie-image do") {
+		t.Fatalf("ran here: %q", got)
+	}
+
+	const init = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`
+	var said struct{ Result struct{ Instructions string } }
+	if err := json.Unmarshal(hubPostAt(h, HubMCPAll, there, init, narrow...).Body.Bytes(), &said); err != nil {
+		t.Fatal(err)
+	}
+	if s := said.Result.Instructions; !strings.Contains(s, "Not given to this caller: magpie-sessions. ") {
+		t.Errorf("the held key isn't told sessions is held back:\n%s", s)
+	}
+	for _, line := range strings.Split(said.Result.Instructions, "\n") {
+		if strings.Contains(line, "Not given") && (strings.Contains(line, "magpie-image") || strings.Contains(line, "magpie-web-search")) {
+			t.Errorf("the held key is told: %s", line)
+		}
+	}
+	if s := said.Result.Instructions; !strings.Contains(s, GenerateImageTool) {
+		t.Errorf("the held key isn't told magpie-image's tools:\n%s", s)
+	}
+}

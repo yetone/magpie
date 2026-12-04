@@ -182,7 +182,8 @@ magpie library mcp router off</pre>
     <p>An app on another computer is given less than an app on the computer magpie runs on. That includes an app that comes through a tunnel or proxy, and one on the host of a Docker magpie, since it reaches the container from outside.</p>
     <ul>
       <li><b>Servers that run as programs here</b> (a command such as <code>npx …</code> or <code>uvx …</code>, or a plugin’s tools) are given only to a gateway key with no model, account or spend limit. A key with any of those limits gets the Library’s URL servers alone.</li>
-      <li><b>Servers that act as you here</b> are never given: magpie’s image, sessions and settings servers, and another magpie’s router. For images, call <code>/mcp/magpie/image</code> with the key, which keeps to the key’s limits.</li>
+      <li><b>Servers that act as you here</b> are never given: magpie’s image, sessions and settings servers, and another magpie’s router. With a gateway key, magpie’s image server is given all the same: magpie serves it itself rather than running it as you, so it keeps to the key’s models, accounts and spend.</li>
+      <li><b>magpie’s image, image recognition and web search servers</b> are given to any gateway key, a key with limits too, served by magpie itself within the key’s limits. Image recognition reads images by URL there, not files on this computer.</li>
       <li><b>Magpie Browser</b> is given to any gateway key, and reaches only a browser connected with that same key.</li>
       <li><b>Magpie Memory</b> is given only to a key allowed to use it (see <a href="/docs/remote#memory">Memory from other computers</a>).</li>
       <li>A key allowed only some MCP servers gets only those.</li>

@@ -10679,7 +10679,8 @@ With the router on, the Other apps row shows an address ending in `/mcp/magpie/h
 An app on another computer is given less than an app on the computer magpie runs on. That includes an app that comes through a tunnel or proxy, and one on the host of a Docker magpie, since it reaches the container from outside.
 
 - **Servers that run as programs here.** (a command such as `npx …` or `uvx …`, or a plugin’s tools) are given only to a gateway key with no model, account or spend limit. A key with any of those limits gets the Library’s URL servers alone.
-- **Servers that act as you here.** are never given: magpie’s image, sessions and settings servers, and another magpie’s router. For images, call `/mcp/magpie/image` with the key, which keeps to the key’s limits.
+- **Servers that act as you here.** are never given: magpie’s image, sessions and settings servers, and another magpie’s router. With a gateway key, magpie’s image server is given all the same: magpie serves it itself rather than running it as you, so it keeps to the key’s models, accounts and spend.
+- **magpie’s image, image recognition and web search servers.** are given to any gateway key, a key with limits too, served by magpie itself within the key’s limits. Image recognition reads images by URL there, not files on this computer.
 - **Magpie Browser.** is given to any gateway key, and reaches only a browser connected with that same key.
 - **Magpie Memory.** is given only to a key allowed to use it (see [Memory from other computers](https://usemagpie.ai/docs/remote#memory)).
 - A key allowed only some MCP servers gets only those.
@@ -10956,7 +10957,7 @@ The Library’s MCP servers run in the container, and the image has what they st
 
 The image has no browser. Chrome DevTools’ and Playwright’s MCP servers start a Chrome of their own, so in the container their row in the Library says no Chrome here. Use Magpie Browser instead, which acts in your own browser, or point the server at a Chrome it can reach: `--browserUrl http://host:9222` for Chrome DevTools, `--cdp-endpoint` for Playwright.
 
-An app on the host or another machine reaches the [MCP router](https://usemagpie.ai/docs/mcp-router) from outside the container. With a gateway key that has a model, account or spend limit, it is given only the Library’s URL servers, not the ones the container runs as programs (`npx`, `uvx` and the like). Give it a key with no such limit to get those too; the router tells the app which servers it left out and why ([From another computer](https://usemagpie.ai/docs/mcp-router#away)).
+An app on the host or another machine reaches the [MCP router](https://usemagpie.ai/docs/mcp-router) from outside the container. With a gateway key that has a model, account or spend limit, it is given only the Library’s URL servers, not the ones the container runs as programs (`npx`, `uvx` and the like). magpie’s own image, image recognition and web search servers are given to any key all the same, since magpie serves them itself within the key’s limits. Give it a key with no such limit to get the rest too; the router tells the app which servers it left out and why ([From another computer](https://usemagpie.ai/docs/mcp-router#away)).
 
 ## Skills on other computers
 
