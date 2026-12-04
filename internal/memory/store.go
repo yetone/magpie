@@ -112,6 +112,7 @@ type source struct {
 	Dir     string `yaml:"dir,omitempty"`
 	File    string `yaml:"file,omitempty"`
 	Quote   string `yaml:"quote,omitempty"`
+	By      string `yaml:"by,omitempty"`
 	At      string `yaml:"at,omitempty"`
 }
 
@@ -145,7 +146,7 @@ func encode(m *Memory) ([]byte, error) {
 	fr := front{Kind: m.Kind, Scope: m.Scope, Status: m.Status, Origin: m.Origin, Pinned: m.Pinned, Tags: m.Tags, Why: m.Why,
 		SupersededBy: m.SupersededBy, Skill: m.Skill, Created: stamp(m.Created), Updated: stamp(m.Updated), Edited: stamp(m.Edited)}
 	for _, s := range m.Sources {
-		fr.Sources = append(fr.Sources, source{Agent: s.Agent, Session: s.Session, Dir: s.Dir, File: s.File, Quote: s.Quote, At: stamp(s.At)})
+		fr.Sources = append(fr.Sources, source{Agent: s.Agent, Session: s.Session, Dir: s.Dir, File: s.File, Quote: s.Quote, By: s.By, At: stamp(s.At)})
 	}
 	var b bytes.Buffer
 	b.WriteString("---\n")
@@ -205,7 +206,7 @@ func decode(id string, b []byte, mod time.Time) (*Memory, error) {
 		if err != nil {
 			return nil, err
 		}
-		m.Sources = append(m.Sources, Source{Agent: src.Agent, Session: src.Session, Dir: src.Dir, File: src.File, Quote: src.Quote, At: at})
+		m.Sources = append(m.Sources, Source{Agent: src.Agent, Session: src.Session, Dir: src.Dir, File: src.File, Quote: src.Quote, By: src.By, At: at})
 	}
 	if err := check(m); err != nil {
 		return nil, err
