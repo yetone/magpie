@@ -66,22 +66,27 @@ var mu = filelock.Mutex{Path: func() string { return Dir() + ".lock" }}
 
 // meta is meta.json.
 type meta struct {
-	Version     int                  `json:"version"`
-	Projects    map[string]*Project  `json:"projects,omitempty"`
-	Digest      map[string]string    `json:"digest,omitempty"`
-	DigestNoWhy bool                 `json:"digestNoWhy,omitempty"`
-	Published   time.Time            `json:"published,omitzero"`
-	Dismissed   []string             `json:"dismissed,omitempty"`
-	Removed     map[string]time.Time `json:"removed,omitempty"`
-	Declined    []string             `json:"declined,omitempty"`
-	Used        map[string]use       `json:"used,omitempty"`
-	Written     map[string]string    `json:"written,omitempty"`
+	Version     int                          `json:"version"`
+	Projects    map[string]*Project          `json:"projects,omitempty"`
+	Digest      map[string]string            `json:"digest,omitempty"`
+	DigestFor   map[string]map[string]string `json:"digestFor,omitempty"`
+	DigestNoWhy bool                         `json:"digestNoWhy,omitempty"`
+	Published   time.Time                    `json:"published,omitzero"`
+	Dismissed   []string                     `json:"dismissed,omitempty"`
+	Removed     map[string]time.Time         `json:"removed,omitempty"`
+	Declined    []string                     `json:"declined,omitempty"`
+	Used        map[string]use               `json:"used,omitempty"`
+	Written     map[string]string            `json:"written,omitempty"`
 }
 
-// use is when a search last returned a memory, and how often.
+// use is when a search last returned a memory, and how often, and the
+// days it was reinforced (reinforce.go).
 type use struct {
-	At   time.Time `json:"at"`
-	Uses int       `json:"uses,omitempty"`
+	At      time.Time `json:"at"`
+	Uses    int       `json:"uses,omitempty"`
+	Days    []string  `json:"days,omitempty"`
+	Prior   int       `json:"prior,omitempty"`
+	PriorAt time.Time `json:"priorAt,omitzero"`
 }
 
 // front is a memory file's front matter.
@@ -280,7 +285,7 @@ func read() (*file, error) {
 			return nil, err
 		}
 		f.metaB = b
-		f.Projects, f.Digest, f.DigestNoWhy, f.Published, f.Dismissed, f.Removed, f.Declined = mt.Projects, mt.Digest, mt.DigestNoWhy, mt.Published, mt.Dismissed, mt.Removed, mt.Declined
+		f.Projects, f.Digest, f.DigestFor, f.DigestNoWhy, f.Published, f.Dismissed, f.Removed, f.Declined = mt.Projects, mt.Digest, mt.DigestFor, mt.DigestNoWhy, mt.Published, mt.Dismissed, mt.Removed, mt.Declined
 		if mt.Written != nil {
 			f.written = mt.Written
 		}
@@ -346,6 +351,7 @@ func read() (*file, error) {
 		}
 		if u, ok := mt.Used[id]; ok {
 			m.Used, m.Uses = u.At, u.Uses
+			m.Reinforced, m.Prior, m.PriorAt = u.Days, u.Prior, u.PriorAt
 		}
 		f.Memories = append(f.Memories, m)
 	}
@@ -390,7 +396,7 @@ func write(f *file) error {
 	if written == nil {
 		written = map[string]string{}
 	}
-	mt := meta{Version: 1, Projects: f.Projects, Digest: f.Digest, DigestNoWhy: f.DigestNoWhy, Published: f.Published, Dismissed: f.Dismissed,
+	mt := meta{Version: 1, Projects: f.Projects, Digest: f.Digest, DigestFor: f.DigestFor, DigestNoWhy: f.DigestNoWhy, Published: f.Published, Dismissed: f.Dismissed,
 		Removed: f.Removed, Declined: f.Declined, Written: written}
 	var ops []op
 	kept := map[string]bool{}
@@ -399,11 +405,11 @@ func write(f *file) error {
 			continue
 		}
 		kept[m.ID] = true
-		if !m.Used.IsZero() || m.Uses > 0 {
+		if !m.Used.IsZero() || m.Uses > 0 || len(m.Reinforced) > 0 || m.Prior > 0 {
 			if mt.Used == nil {
 				mt.Used = map[string]use{}
 			}
-			mt.Used[m.ID] = use{At: m.Used, Uses: m.Uses}
+			mt.Used[m.ID] = use{At: m.Used, Uses: m.Uses, Days: m.Reinforced, Prior: m.Prior, PriorAt: m.PriorAt}
 		}
 		b, err := encode(m)
 		if err != nil {

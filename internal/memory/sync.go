@@ -64,8 +64,9 @@ func bundleOf(f *file) *Bundle {
 
 // Hash is what tells a change in b: the memories, projects, dismissed
 // texts and deletions, but not when a search last returned a memory nor
-// how often (Used, Uses), which an agent's search changes and which
-// alone is no change worth a sync. A nil b hashes as "".
+// how often (Used, Uses), nor the days it was reinforced (Reinforced,
+// Prior), which an agent's search changes and which alone is no change
+// worth a sync. A nil b hashes as "".
 func (b *Bundle) Hash() string {
 	if b == nil {
 		return ""
@@ -75,6 +76,7 @@ func (b *Bundle) Hash() string {
 	for i, m := range b.Memories {
 		k := *m
 		k.Used, k.Uses = time.Time{}, 0
+		k.Reinforced, k.Prior, k.PriorAt = nil, 0, time.Time{}
 		c.Memories[i] = &k
 	}
 	j, _ := json.Marshal(c)
@@ -88,7 +90,8 @@ func (b *Bundle) Hash() string {
 //     other is pinned or the user's (Fixed) while it isn't: what the
 //     user made theirs is never written over by what a machine did on
 //     another computer before it saw that;
-//   - when a search last returned it and how often, the most of both;
+//   - when a search last returned it and how often, the most of both,
+//     and the days it was reinforced of both;
 //   - one deleted on either side stays deleted, unless it was changed
 //     after the deletion;
 //   - the projects, dismissed texts, deletions and suggestions turned
@@ -202,6 +205,10 @@ func pick(x, y *Memory) *Memory {
 		c.Used = older.Used
 	}
 	c.Uses = max(c.Uses, older.Uses)
+	c.Reinforced = addDays(c.Reinforced, older.Reinforced...)
+	if older.Prior > c.Prior || older.Prior == c.Prior && older.PriorAt.After(c.PriorAt) {
+		c.Prior, c.PriorAt = older.Prior, older.PriorAt
+	}
 	return &c
 }
 
@@ -239,6 +246,7 @@ func Put(b *Bundle) (changed bool, err error) {
 // sameUses is whether a and b, the same memories, were used alike.
 func sameUses(a, b *Bundle) bool {
 	return slices.EqualFunc(a.Memories, b.Memories, func(x, y *Memory) bool {
-		return x.Used.Equal(y.Used) && x.Uses == y.Uses
+		return x.Used.Equal(y.Used) && x.Uses == y.Uses && slices.Equal(x.Reinforced, y.Reinforced) &&
+			x.Prior == y.Prior && x.PriorAt.Equal(y.PriorAt)
 	})
 }

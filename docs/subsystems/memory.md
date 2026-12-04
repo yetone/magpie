@@ -15,9 +15,10 @@ The `memory` folder in magpie's config folder, one Markdown file per memory
   body. The file is the memory; everything else is beside it.
 - `meta.json` holds what isn't one memory's: projects, the published
   digest, dismissed texts, deletions, declined suggestions, when a search
-  last returned each memory and how often (so a search never rewrites a
-  memory's file, `TestUseDoesNotRewriteTheMemory`), and the hash of each
-  file as magpie last wrote it.
+  last returned each memory and how often, and the days it was reinforced
+  (so a search never rewrites a memory's file, `TestUseDoesNotRewriteTheMemory`,
+  `TestReinforcedOncePerDay`), and the hash of each file as magpie last
+  wrote it.
 - `index.json` is a cache of the parsed files by size and mtime: gone or
   garbled, memory reads the same (`TestIndexIsOnlyACache`).
 - `journal.json` holds a change to more than one file (a merge, a sync)
@@ -165,10 +166,50 @@ an LLM of its own, any OpenAI-compatible endpoint
 
 ### Digest in the instructions
 
-[internal/memory/digest.go](../../internal/memory/digest.go) renders one
-digest per scope within a budget (global 4000, project 1500, agent 1000,
-the whole 8000 characters), pinned and longer-lived kinds first, no memory
-cut in the middle. A memory written in several lines keeps them, in its
+[internal/memory/digest.go](../../internal/memory/digest.go) fits each
+agent's digest to one budget, measured as rendered: the body under the
+header with every part's heading, kind title and line break (#8875,
+ApocalypseYun on X). Before, each scope had a cap of its own (global 4000,
+project 1500, agent 1000, the whole 8000), so global memories stopped at
+4000 however little the projects took, and a project with more to say
+stopped at 1500. Now the room moves between the parts, and the budget
+(`roomFor`) is what the agent's parts could take together before (a
+global part and one project's 5500), at most `allBudget` (8000), so no
+one's instructions grow on upgrade (`TestDigestFitsTheWholeBudget`).
+
+- Value order (`ranked`): pinned first, then kind (`kindRank`: who the
+  user is and how they want things before what happened), then how
+  strongly it is held (`Strength`, below), then the latest changed.
+- Fitting (`fit`): the memories are taken whole in that order while the
+  digest stays within the budget. One that doesn't fit is left out,
+  whole, and the room goes to the next that does, which is the same as
+  dropping the least worth until it fits and then filling what that
+  freed. What it counts is checked by rendering: over budget, the last
+  taken goes (`TestFitIsMeasured` compares the count with the rendered
+  text for random memories, budgets and agents, and that nothing left out
+  would have fitted; `TestDigestFitsTheWholeBudget`).
+- Each agent with memories of its own is fitted on its own
+  (`digestFor` in meta.json), so its own memories compete for the same
+  room; every other agent gets `digest`. `digestOf` still holds a digest
+  published before the upgrade to 8000 part by part, so no one's
+  instructions grow on upgrade before the next publish.
+- Reinforcement ([reinforce.go](../../internal/memory/reinforce.go), after
+  claude-mem's reinforcement dates): a search returning a memory
+  (`touch`), the same text saved again, a second conversation confirming
+  a candidate, and the tidy keeping it as the one others are merged into
+  each note the day in `Reinforced`, once a day, the last 60
+  (`keepReinforced`). A conversation read again isn't a confirmation.
+  `Strength` counts each day by its age, halved every 30 days
+  (`halfLife`), and the day it last changed the same way, so a memory just
+  saved counts 1 and one nothing returned for half a year next to nothing:
+  a new preference isn't buried under a fact popular long ago
+  (`TestNewMemoryNotBuried`, `TestDigestRanksByReinforcement`). A memory
+  searches returned before days were kept starts from its `Uses` (at most
+  60, as of its `Used`), kept as `Prior` once it is first reinforced
+  (`TestOldUsesCarried`). A merge or a promotion passes the members'
+  days, prior and uses to the one kept (`passOn`).
+
+A memory written in several lines keeps them, in its
 file, the digest and `memory_search`: the lines after the first are
 indented under its item (`memory.Indented`; _meouwu on X,
 `TestMultiLineMemoryKeepsItsLines`, `TestMemorySearchKeepsTheLines`). The
@@ -675,8 +716,10 @@ computer's memory over the other's.
   (`Edited` is when the user last changed it) and the other copy is pinned
   or the user's while it isn't: an agent's forget or a tidy on one computer
   never undoes a pin made on another (`TestSyncMachineChangeNeverOverUsersOwn`).
-  `Used` and `Uses` are the most of both, and leave `Hash` alone, so a
-  search is no change to push (`TestSyncKeepsMostUses`).
+  `Used` and `Uses` are the most of both, the days reinforced are both
+  copies' days, and the larger `Prior` stays; none of them changes `Hash`,
+  so a search is no change to push (`TestSyncKeepsMostUses`,
+  `TestSyncKeepsReinforcedDays`).
 - Deleting: `Remove`, and Untidy's delete of a merged memory, note the id
   in `removed` for 180 days (`keepRemoved`), so a computer that still has
   it doesn't bring it back; a copy changed after the deletion stays

@@ -380,10 +380,7 @@ func Promote(ids []string) (*Memory, error) {
 				}
 			}
 			k.Sources = keepSources(append(k.Sources, o.Sources...))
-			k.Uses += o.Uses
-			if o.Used.After(k.Used) {
-				k.Used = o.Used
-			}
+			passOn(k, o)
 			k.Pinned = k.Pinned || o.Pinned
 			o.Status, o.SupersededBy, o.Updated, o.Edited = Superseded, k.ID, t, t
 		}
