@@ -79,6 +79,8 @@ magpie.plugin("library", (ctx) => {
   let autoChecked = false; // the page checked by itself, as the server said it was due (#1449)
   let updatingAll = false; // Update all, picked from the bar's menu
   let regrouping = false; // the skills' repositories fetched to group them again
+  // the same for the Claude plugins (library/plugin_check.go)
+  let checkingPlugins = false, pluginsAutoChecked = false, updatingAllPlugins = false;
   let modal = null;      // what the library has open in the dialog
   const hid = new Set(); // the write failures the reader hid, by agent and what (#3745)
 
@@ -7888,6 +7890,8 @@ magpie.plugin("library", (ctx) => {
     }
     const list = el("div", "list lib-list lib-plugins");
     list.append(...[...plugins].sort((a, b) => a.name.localeCompare(b.name)).map((p) => pluginRow(p, all)));
+    const head = pluginsHead(plugins);
+    if (head) body.append(head);
     body.append(list, discover("claude"));
     filterPlugins(body);
     if (!agentless()) renderProjects(body, "plugins");
@@ -7985,10 +7989,110 @@ magpie.plugin("library", (ctx) => {
     return box;
   }
 
+  // The plugins' heading, as the skills' (jxqdeyouxiang on X): what a
+  // check found to update, and Check for updates and Update all under ⋯.
+  // The page checks by itself as the tab opens, as for the skills.
+  // With none fetched from a source there is nothing to check, and no
+  // heading.
+  function pluginsHead(plugins) {
+    const fresh = plugins.filter((p) => p.source);
+    if (!fresh.length) return null;
+    const rh = el("div", "row-head lib-skillshead lib-pluginshead");
+    rh.append(el("span", "label", t("In the library")), el("span", "grow"));
+    let check = false, updAll = false;
+    const c = button(checkingPlugins ? t("Checking…") : t("Check for updates"), "lib-updall lib-check", () => checkPlugins());
+    c.disabled = checkingPlugins;
+    if (checkingPlugins) { c.classList.add("busy"); rh.append(c); }
+    else check = [c, REAPPLY];
+    if (lib.pluginCheckDue && !checkingPlugins && !pluginsAutoChecked) {
+      pluginsAutoChecked = true;
+      setTimeout(() => checkPlugins(true), 0);
+    }
+    const stale = plugins.filter((p) => p.check?.status === "update");
+    if (stale.length) {
+      const u = button(t("Update {n}", { n: stale.length }), "action lib-updall", async (e, b) => {
+        b.classList.add("busy");
+        b.textContent = t("Updating…");
+        await updatePlugins(stale.map((p) => p.name));
+        b.classList.remove("busy");
+      });
+      rh.append(u);
+    } else if (fresh.length > 1) {
+      const u = button(updatingAllPlugins ? t("Updating…") : t("Update all"), "action lib-updall lib-updallnow", async () => {
+        updatingAllPlugins = true;
+        render();
+        await updatePlugins();
+        updatingAllPlugins = false;
+        render();
+      });
+      u.disabled = updatingAllPlugins;
+      if (updatingAllPlugins) { u.classList.add("busy"); rh.append(u); }
+      else updAll = [u, GLYPH.down];
+    }
+    rh.append(barMore([check, updAll]));
+    return rh;
+  }
+
+  // Which plugins changed at their sources: each row says, and the
+  // heading offers to update just those. quiet is the page's own check:
+  // it says only what there is to update.
+  async function checkPlugins(quiet) {
+    if (checkingPlugins) return;
+    checkingPlugins = true;
+    render();
+    try {
+      take(await api("library/plugins/check", {}));
+      const got = (lib.plugins || []).filter((p) => p.check);
+      const n = got.filter((p) => p.check.status === "update").length;
+      const unknown = got.filter((p) => p.check.status === "unknown");
+      const has = n === 1 ? t("1 Claude plugin has an update") : t("{n} Claude plugins have updates", { n });
+      if (quiet) { if (n) status(has, "ok"); }
+      else {
+        let msg = n ? has : t("Every Claude plugin is up to date");
+        if (unknown.length) msg += " · " + t("{n} couldn't be checked: {error}", { n: unknown.length, error: unknown[0].check.error || "" });
+        status(msg, unknown.length ? "warn" : "ok", unknown.length ? 8000 : undefined);
+      }
+    } catch (e) {
+      if (!quiet) status(e.message, "err", 6000);
+    }
+    checkingPlugins = false;
+    try { render(); } catch (e) { status(e.message, "err"); }
+  }
+
+  // The plugins named, or every one with a source, fetched again; one that
+  // couldn't be is said, and the rest are updated all the same.
+  async function updatePlugins(names) {
+    try {
+      const v = await api(names ? "library/plugins/update-some" : "library/plugins/update-all", names ? { names } : {});
+      take(v);
+      const res = v.result || {};
+      const up = res.updated || [], no = res.unupdated || [];
+      const said = up.length === 1 ? (res.current?.includes(up[0]) ? t("{name} is already up to date", { name: up[0] }) : t("{name} is updated", { name: up[0] }))
+        : t("{n} Claude plugins up to date", { n: up.length });
+      if (no.length) {
+        const p = no[0];
+        const parts = [t("{name} wasn't updated: {error}", { name: p.what.replace(/^plugin:/, ""), error: p.error }) + (no.length > 1 ? " " + t("(and {n} more)", { n: no.length - 1 }) : "")];
+        if (up.length) parts.push(said);
+        status(parts.join(" · "), "warn", 10000);
+      } else report(res, said);
+      render();
+    } catch (e) {
+      status(e.message, "err", 6000);
+    }
+  }
+
+  // what an update of one plugin came to: new files, or the ones it had
+  const pluginUpdated = (p) => (res) => res?.current?.includes(p.name)
+    ? t("{name} is already up to date", { name: p.name }) : t("{name} is updated", { name: p.name });
+
   function pluginRow(p, all) {
     const row = el("div", "row lib-row click lib-plugin" + (p.off ? " off" : ""));
     const who = el("div", "who");
-    who.append(el("div", "name mono", p.name + (p.version ? " " + p.version : "")));
+    const nm = el("div", "name mono", p.name + (p.version ? " " + p.version : ""));
+    // what the last check found, tagged as a skill's is
+    if (p.check?.status === "update") nm.append(tag(t("Update available"), "lib-new", p.source));
+    else if (p.check?.status === "unknown") nm.append(tag(t("Not checked"), "lib-unchecked", p.check.error));
+    who.append(nm);
     if (p.description) who.append(el("div", "lib-subagentdesc", p.description));
     // counts, not every name: PStack has a hundred (jinpwng on X); the
     // names are in the dialog, folded
@@ -8000,7 +8104,22 @@ magpie.plugin("library", (ctx) => {
     // Claude Code loads it natively, so magpie leaves Claude Code out of
     // its parts: each hook would run twice (jinpwng on X)
     if (p.claudeNative) who.append(el("div", "sub lib-plnative", t("Claude Code loads {id} itself, so magpie gives it none of this", { id: p.claudeNative })));
-    row.append(glyph(GLYPH.folder), who,
+    // Update on the row, as a skill's: the spinner in its place while it
+    // fetches, then whether anything changed
+    const acts = el("div", "lib-rowacts");
+    if (p.source) {
+      const u = button("", "lib-icon lib-plupdate", async (e, b) => {
+        glyphBusy(b, true);
+        b.parentElement?.classList.add("busy");
+        await change("plugins/update", { name: p.name }, pluginUpdated(p));
+        glyphBusy(b, false);
+        b.parentElement?.classList.remove("busy");
+      });
+      u.append(svg(GLYPH.up, 13, 1.5));
+      u.title = t("Update");
+      acts.append(u);
+    }
+    row.append(glyph(GLYPH.folder), who, acts,
       agentChips(all, p.agents, chipsChange("plugins/agents", p.name, "plugins", (x) => pluginRow(x, all)), { all: true }),
       toggle(!p.off, t("Turn {name} on or off", { name: p.name }), (v) => change("plugins/on", { name: p.name, on: v },
         v ? t("{name} is on again", { name: p.name }) : t("{name} is off for every agent", { name: p.name }))));
@@ -8040,7 +8159,7 @@ magpie.plugin("library", (ctx) => {
     }));
     bar.append(el("span", "grow"));
     if (p.source) bar.append(button(t("Update"), "", async () => {
-      if (await change("plugins/update", { name: p.name }, t("{name} read again from its source", { name: p.name }))) closeLibModal(true);
+      if (await change("plugins/update", { name: p.name }, pluginUpdated(p))) closeLibModal(true);
     }));
     bar.append(button(t("Cancel"), "", closeLibModal));
     ed.append(bar);

@@ -162,7 +162,10 @@ func libraryPluginChange(cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if cmd == "update" {
+	if cmd == "update" && slices.Contains(res.Current, name) {
+		// fetched again with the files it had
+		done = "already up to date"
+	} else if cmd == "update" {
 		if v, err = library.Read(res.Problems); err == nil {
 			for _, b := range v.Plugins {
 				if b.Name == name && b.Version != "" {

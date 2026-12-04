@@ -472,6 +472,7 @@ var notYet = map[string]string{
 	"POST /api/library/rtk/upgrade":              L,  // library.go
 	"POST /api/library/share/{action}":           L,  // library_share.go: share, unshare, the market and likes; no command yet
 	"POST /api/library/skills/check":             L,  // library.go
+	"POST /api/library/plugins/check":            L,  // library.go: which plugins changed at their sources, for the page's Update available
 	"POST /api/library/skills/probe":             L,  // library.go
 	"GET /api/library/download":                  W,  // library.go: the bar of a download the window started
 	"POST /api/library/download/cancel":          W,  // library.go: that bar's x

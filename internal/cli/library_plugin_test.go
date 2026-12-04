@@ -258,6 +258,11 @@ func TestLibraryPluginChangeCmd(t *testing.T) {
 	if b := plugin(); b == nil || b.Version != "1.1.0" || !slices.Equal(b.Agents, []string{"claude"}) {
 		t.Errorf("after update: %+v", b)
 	}
+	// updated again with nothing new at its source: said so
+	// (jxqdeyouxiang on X)
+	if out := must("update", "kit"); !strings.Contains(out, "kit already up to date") {
+		t.Errorf("update with nothing new:\n%s", out)
+	}
 
 	must("off", "kit")
 	if _, err := os.Stat(given); !os.IsNotExist(err) {

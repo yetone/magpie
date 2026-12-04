@@ -89,6 +89,9 @@ type Plugin struct {
 	// this one fetches it from, hasn't been fetched here yet: it was
 	// synced in and the fetch failed (plugin_carry.go). Update tries again
 	Pending bool `json:"pending,omitempty"`
+	// Hash is the hash of its own files as fetched (pluginHash): a check
+	// compares its source's with it (plugin_check.go)
+	Hash string `json:"hash,omitempty"`
 }
 
 // PluginLeft is a part of a plugin that wasn't carried.
@@ -1368,18 +1371,27 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, as str
 		}
 		ones = append(ones, one{c, pl, d})
 	}
-	var done []string
+	var done, current []string
 	var skipped []Problem
 	res, err := change(func(l *Library) error {
-		done, skipped = nil, nil
+		done, current, skipped = nil, nil, nil
 		for _, o := range ones {
 			pick := ""
 			if len(p.Candidates) > 1 {
 				pick = o.pl.name
 			}
+			was := ""
+			if b := l.plugin(o.pl.name); b != nil {
+				was = b.Hash
+			}
 			sk, err := installPlugin(l, o.pl, o.d, input, pick, agents)
 			if err != nil {
 				return fmt.Errorf("%s: %w", o.pl.name, err)
+			}
+			// fetched again with the files it had: an update that found
+			// nothing new says so
+			if b := l.plugin(o.pl.name); b != nil && was != "" && b.Hash == was {
+				current = append(current, o.pl.name)
 			}
 			skipped = append(skipped, sk...)
 			done = append(done, o.pl.name)
@@ -1387,7 +1399,12 @@ func installPlugins(p *PluginProbe, input string, names, agents []string, as str
 		return nil
 	})
 	if res != nil {
-		res.Installed, res.Skipped = done, skipped
+		res.Installed, res.Skipped, res.Current = done, skipped, current
+	}
+	if err == nil {
+		for _, n := range done {
+			forgetPluginCheck(n)
+		}
 	}
 	return res, err
 }
@@ -1443,7 +1460,7 @@ func installPlugin(l *Library, pl *plLoaded, dir, input, pick string, agents []s
 	}
 	b := &Plugin{Name: pl.name, Description: pl.description, Version: pl.version, Source: input, Pick: pick,
 		Agents: orNone(slices.Compact(slices.Sorted(slices.Values(agents)))), Installed: time.Now().Format(time.RFC3339),
-		Extensions: pl.extensions, Commands: pl.commands}
+		Extensions: pl.extensions, Commands: pl.commands, Hash: pluginHash(dir)}
 	b.SkillNames, b.MCPNames = map[string][]string{}, map[string][]string{}
 	if old != nil {
 		b.Agents, b.Off = old.Agents, old.Off
@@ -1780,6 +1797,7 @@ func RemovePlugin(name string) (*Result, error) {
 	})
 	if err == nil {
 		os.RemoveAll(pluginDir(name))
+		forgetPluginCheck(name)
 	}
 	return res, err
 }
@@ -1844,13 +1862,16 @@ type PluginView struct {
 	// while it is given to Claude Code too: magpie gives Claude Code none
 	// of its parts (claude_native_overlap.go)
 	ClaudeNative string `json:"claudeNative,omitempty"`
+	// Check is what the last check for updates found of it
+	// (plugin_check.go)
+	Check *PluginCheck `json:"check,omitempty"`
 }
 
 func (l *Library) pluginsView() []PluginView {
 	out := []PluginView{}
 	natives := l.claudeNatives("")
 	for _, b := range l.Plugins {
-		v := PluginView{Plugin: b, Dir: pluginDir(b.Name)}
+		v := PluginView{Plugin: b, Dir: pluginDir(b.Name), Check: lastPluginCheck(b.Name)}
 		if slices.Contains(b.Agents, "claude") {
 			v.ClaudeNative = natives[b.Name]
 		}

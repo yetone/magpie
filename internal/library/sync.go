@@ -25,8 +25,8 @@ type Result struct {
 	// fetched again and the ones that couldn't be (What is skill:<name>)
 	Updated   []string  `json:"updated,omitempty"`
 	Unupdated []Problem `json:"unupdated,omitempty"`
-	// Current is, for an update of one skill, that skill when what was
-	// fetched is the files it already had
+	// Current is, for an update of one skill or of plugins, those whose
+	// fetched files are the ones they already had
 	Current []string `json:"current,omitempty"`
 	// Gone are, for an update of skills, the ones their sources no longer
 	// have: removed there, not failed (skill_gone.go)
@@ -773,6 +773,8 @@ type View struct {
 	// updates since magpie started, or not for a while: the page checks
 	// them as it shows them (#1449)
 	CheckDue bool `json:"checkDue,omitempty"`
+	// PluginCheckDue is CheckDue for the Claude plugins (plugin_check.go)
+	PluginCheckDue bool `json:"pluginCheckDue,omitempty"`
 	// Partial is a glance (Glance): FoundSkills and each skill's Behind
 	// aren't read yet
 	Partial bool `json:"partial,omitempty"`
@@ -1120,6 +1122,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	}
 	v.SkillGroups = l.skillGroups()
 	v.CheckDue = checkDue(l)
+	v.PluginCheckDue = pluginCheckDue(l)
 	if glance {
 		return v, nil
 	}

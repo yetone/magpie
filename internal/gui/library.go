@@ -578,6 +578,21 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, v)
 	})
+	// which Claude plugins changed at their sources: the page as it is,
+	// each plugin with a source carrying what the check found of it
+	// (plugin_check.go)
+	mux.HandleFunc("POST /api/library/plugins/check", func(rw http.ResponseWriter, r *http.Request) {
+		if _, err := library.CheckPlugins(); err != nil {
+			fail(rw, err)
+			return
+		}
+		v, err := libraryView(nil)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, v)
+	})
 	// Group again: the skills traced to their repositories once more, the
 	// page as it is then with how many joined a group
 	mux.HandleFunc("POST /api/library/skills/regroup", func(rw http.ResponseWriter, r *http.Request) {
@@ -1211,6 +1226,19 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.PluginOn(in.Name, in.On)
 		case "plugins/update":
 			res, err = library.UpdatePlugin(in.Name)
+			if res != nil {
+				// not an install: the page says whether it changed, or
+				// which of its parts were left out
+				res.Installed = nil
+			}
+		case "plugins/update-some":
+			if len(in.Names) == 0 {
+				err = errors.New("no plugins to update")
+			} else {
+				res, err = library.UpdatePlugins(in.Names)
+			}
+		case "plugins/update-all":
+			res, err = library.UpdatePlugins(nil)
 		case "plugins/upgrade":
 			res, err = library.UpgradePlugin(in.Name, in.Tag)
 		case "plugins/remove":
