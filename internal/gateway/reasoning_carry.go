@@ -81,11 +81,11 @@ func reasonedID(id string, items []json.RawMessage) string {
 // the reasoning items it refers to (none when magpie no longer has them).
 // Any other id comes back as it is.
 func unreasonedID(id string) (string, []json.RawMessage) {
-	at := len(id) - reasonKeyLen - len(reasonTail)
-	if at < 1 || id[at:at+len(reasonTail)] != reasonTail {
+	own := reasonlessID(id)
+	if own == id {
 		return id, nil
 	}
-	own, key := id[:at], id[at+len(reasonTail):]
+	key := id[len(own)+len(reasonTail):]
 	var items []json.RawMessage
 	if kept := keptSignature(key); kept != "" {
 		if json.Unmarshal([]byte(kept), &items) != nil {

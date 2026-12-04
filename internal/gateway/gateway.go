@@ -2765,6 +2765,8 @@ func (s *Server) countOn(w http.ResponseWriter, r *http.Request, p provider.Prov
 		// xAI's own API checks the tools and messages counted as it
 		// checks a turn's (xai_body.go, #3392)
 		counted := xaiBody(c.p, provider.Anthropic, rewriteModel(body, provider.UpstreamNameAsIn(wires(), c.p.ID, model, c.p.SentIDAt(model, sentEffortIf(c.p, model, provider.Anthropic, body)))))
+		// its calls' ids as the turn's go (call_id_marks.go)
+		counted = ownCallIDsOut(c.p, provider.Anthropic, counted)
 		res, err := s.forward(r.Context(), c.p, provider.Anthropic, model, "/v1/messages/count_tokens", counted, r.Header)
 		if tooMany := (*errRPM)(nil); errors.As(err, &tooMany) {
 			break // its minute filled since: nobody rests, the estimate answers
@@ -8247,6 +8249,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			// (idless_reasoning.go)
 			body = withoutIDlessReasoning(body)
 		}
+		// a call's id with the marks magpie put on it for another API's
+		// turn taken off (call_id_marks.go)
+		body = ownCallIDsOut(p, proto, body)
 		// Relays enforce OpenAI's item ID prefixes too, including during
 		// compaction. call_id stays unchanged so tool outputs remain paired.
 		body = callItemIDs(body)
@@ -8316,6 +8321,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		// gets the calls' own ids (#687), and so does a Gemini-looking
 		// route whose backend said it takes no google field (#7935)
 		body = chatCallSignatures(body, compat, p.ID, true)
+		// and the key of a Responses upstream's sealed reasoning, with what
+		// is left of a signature magpie no longer has (call_id_marks.go)
+		body = ownCallIDsOut(p, proto, body)
 		if p.VendorPreset() == "mistral" || p.VendorHost() == "api.mistral.ai" {
 			// an earlier turn's reasoning_content, which Mistral turns
 			// away, as the thinking part it takes (#494)
@@ -8347,12 +8355,21 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		body = withoutFields(body, "stream")
 		// a signature another provider gave goes to none (ownSignatures)
 		body = geminiBodySignatures(body, p.ID, true)
+		// a call's id with the marks magpie put on it for another API's
+		// turn taken off (call_id_marks.go)
+		body = ownCallIDsOut(p, proto, body)
 	case provider.Anthropic:
 		// what the client holds, taken before the upstream gets its own
 		// call ids back below, and those given back to it (tool_use_ids.go,
 		// #4910)
 		toolSeen = clientToolUseIDs(body)
 		body = saltedCallIDsBack(body)
+		// and the marks magpie put on a call's id for another API's turn
+		// taken off: the key of a Responses upstream's sealed reasoning
+		// made Claude Code's ids 69 characters long, and a relay checking
+		// them at 64 turned the whole turn away (smithereens on Discord,
+		// call_id_marks.go)
+		body = ownCallIDsOut(p, proto, body)
 		// a call no result answers, or a result answering no call, which
 		// Anthropic turns the whole request away for, and every later
 		// one of the conversation with it (tool_blocks_paired.go); a
