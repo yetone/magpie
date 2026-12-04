@@ -1058,6 +1058,20 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// a provider that marks its decision models in the list of its chat
+	// models (OpenCode Go's "type": "decision") answers no list of its own
+	// at its decision base: Go's System One API gives an empty 404 to a GET
+	// of its /models, which the provider's test took for the key's fault
+	// (decide ✗ under a key that answers there). The models its list marks
+	// are the ones, the first asked the smallest question, as a plugin's is
+	if !p.DecideOnly() && !p.listsDecisions() && p.liveMarksDecisions() {
+		if ms := p.decideModels(); len(ms) > 0 {
+			if err := p.AskSystemOne(ctx, ms[0].ID); err != nil {
+				return nil, err
+			}
+			return ms, nil
+		}
+	}
 	switch p.DecideVia() {
 	case ViaVercel:
 		if err := p.checkKey(ctx, p.vercelTypeSafe()+"/v1/models"); err != nil {
