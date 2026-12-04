@@ -1532,6 +1532,9 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gal-how { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 12.5px; }
 .rt-gal-how dt { color: var(--muted); }
 .rt-gal-how dd { margin: 0; }
+/* the classifier beside its label: where the column is narrow, "picked by magpie" goes under it */
+.rt-gal-how .rt-gimp-cls { flex-wrap: wrap; row-gap: 2px; min-height: 0; font-size: inherit; }
+.rt-gal-how .rt-gimp-pick { font-size: inherit; }
 .rt-gal-sub { margin-top: 4px; font-size: 11px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .rt-gal-models .rt-gimp-m.wait .dot { background: var(--line); }
 .rt-gal-models .rt-gimp-m .from { max-width: 50%; }

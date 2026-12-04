@@ -7604,12 +7604,12 @@ function routingPage(part) {
   // models; classifierName says one as a picked chip does
   const classifierOptions = (self) => {
     const opt = (x) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id, context: x.context, free: x.free, zero: x.zero });
-    const subs = groups.groups.filter((x) => !x.hidden && x.id !== self)
+    const subs = (groups?.groups || []).filter((x) => !x.hidden && x.id !== self)
       .map((x) => ({ value: "group/" + x.id, label: x.name, note: "group/" + x.id, icons: groupIcons(x), group: ROUTING_GROUPS, ref: "group/" + x.id }));
-    return [...newestFirst(groups.deciders || []).map(opt), ...subs, ...newestFirst(groups.models).map(opt)];
+    return [...newestFirst(groups?.deciders || []).map(opt), ...subs, ...newestFirst(groups?.models || []).map(opt)];
   };
   const classifierName = (id) => {
-    const s = subOf(id), x = [...(groups.deciders || []), ...groups.models].find((y) => y.id === id);
+    const s = subOf(id), x = [...(groups?.deciders || []), ...(groups?.models || [])].find((y) => y.id === id);
     return s ? `${s.name} · ${t("routing group")}` : x ? `${x.name || x.id} · ${x.providerName}` : id;
   };
   // offOf: a member whose provider takes no request (groupsState's
@@ -8846,7 +8846,7 @@ function routingPage(part) {
     gImport = from?.gallery ? { gallery: true } : {};
     gImportText.value = "";
     renderGroups();
-    if (from) return previewImport({ source: from.source, into: from.into });
+    if (from) return previewImport({ source: from.source, into: from.into, use: from.use });
     gImportText.focus({ preventScroll: true });
   }
   function closeImport() {
@@ -8995,9 +8995,18 @@ function routingPage(part) {
   // gallery's group named one this magpie couldn't ask, with no way to
   // change it, and its import failed)
   function planClassifier(pv, at) {
-    const plan = pv.plan, rules = pv.shared?.group?.rules || [];
+    const row = classifierRow(pv.plan, (v) => previewImport({ ...at, use: { ...(at.use || {}), classifier: v } }));
+    row.prepend(el("i", "dot"));
+    return [el("div", "rt-gal-sub rt-gimp-sub", classifierSays(pv.shared?.group)), row];
+  }
+  // classifierRow: the plan's classifier said as a member is: the shared
+  // one → what it is here, a click picks another or none (onPick), and
+  // "picked by magpie" while magpie's pick stands in for one it can't ask.
+  // The import's preview and a gallery group's own view both show it
+  // (canlee886 on X: the gallery showed it only on the group's web page)
+  const classifierSays = (g) => t((Array.isArray(g?.rules) ? g.rules : []).some((r) => typeof r?.intent === "string" && r.intent.trim()) ? "Intent told by" : "Decided by");
+  function classifierRow(plan, onPick) {
     const row = el("div", "rt-gimp-m rt-gimp-cls" + (plan.classifier ? "" : " out"));
-    row.append(el("i", "dot"));
     if (plan.classifierShared && plan.classifierShared !== plan.classifier) row.append(el("code", "from", plan.classifierShared), el("span", "to-arrow", "→"));
     const b = el("button", "text rt-gimp-pick", "");
     b.type = "button";
@@ -9005,11 +9014,10 @@ function routingPage(part) {
     b.append(el("span", "", plan.classifier ? classifierName(plan.classifier) : t("Left out")), svg(CHEV, 11, 1.6));
     b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "classifier", label: "model", value: plan.classifier || "",
       options: [{ value: "", label: t("Leave out"), reset: true }, ...classifierOptions(plan.replaces || "")],
-      onPick: (v) => previewImport({ ...at, use: { ...(at.use || {}), classifier: v } }) }, b, ev);
+      onPick }, b, ev);
     row.append(b);
     if (plan.classifierPicked) row.append(el("span", "note", t("picked by magpie")));
-    const intents = rules.some((r) => typeof r.intent === "string" && r.intent.trim());
-    return [el("div", "rt-gal-sub rt-gimp-sub", t(intents ? "Intent told by" : "Decided by")), row];
+    return row;
   }
   // planMember: one member of the shared group, and what it is here: a
   // click picks another provider's same model, or leaves it out. One this
@@ -9081,6 +9089,7 @@ function routingPage(part) {
   galSec.append(galHead, galBody);
   const gComm = { sort: "top", q: "", page: 0, list: null, more: false, busy: null, err: "", at: 0 };
   let galShown = null, galPlan = null, galGroup = null, galTop = 0, galModels = false; // the group opened, its plan and the group itself, where the list was, the models shown
+  let galUse = {}, galAsk = null; // the user's picks for the group opened (its classifier), and the plan asked last
   const galView = () => $("#view-gallery");
   const galQ = el("input", "sess-filter rt-gal-q");
   galQ.type = "search";
@@ -9253,14 +9262,23 @@ function routingPage(part) {
     galPlan = null;
     galGroup = null;
     galModels = false;
+    galUse = {};
     renderGallery();
     if (galView()) galView().scrollTop = 0;
     galSec.querySelector(".rt-gal-back")?.focus({ preventScroll: true });
+    return askShared(c);
+  }
+  // askShared: the opened group's plan with the user's picks; the last
+  // asked is the one shown
+  async function askShared(c) {
+    const ask = galAsk = {};
     try {
-      const p = await api("groups/preview", { source: c.id, into: c.imported || "", use: {} });
-      if (galShown === c) { galPlan = p.plan; galGroup = p.shared?.group || null; renderGallery(); }
+      const p = await api("groups/preview", { source: c.id, into: c.imported || "", use: galUse });
+      if (galShown === c && galAsk === ask) { galPlan = p.plan; galGroup = p.shared?.group || null; renderGallery(); }
     } catch (e) {
-      if (galShown === c) { galPlan = { err: e.message }; renderGallery(); }
+      if (galShown !== c || galAsk !== ask) return;
+      if (galPlan?.members) status(e.message, "err"); // a pick's plan: the one shown stays
+      else { galPlan = { err: e.message }; renderGallery(); }
     }
   }
   function closeShared() {
@@ -9279,10 +9297,12 @@ function routingPage(part) {
   // as its routing does: one rate limited passes the request on, one used
   // up hands over. It rests out of sight and stops once the page lets it
   // go; a rule clicked opens, and is played next. Kept while the same
-  // group and plan are open: drawn again, it would start over.
+  // group and its members here are open: drawn again, it would start over.
   let galFlowKept = null;
   function galFlow(c, g, plan) {
-    if (galFlowKept?.c !== c || galFlowKept.plan !== plan || galFlowKept.node?.dataset.gone) galFlowKept = { c, plan, node: flowOf(g, plan) };
+    // a classifier picked asks the plan again, its members as they were
+    const here = JSON.stringify(plan.members.map((m) => m.here || ""));
+    if (galFlowKept?.c !== c || galFlowKept.here !== here || galFlowKept.node?.dataset.gone) galFlowKept = { c, here, node: flowOf(g, plan) };
     return galFlowKept.node;
   }
   // a rule's intent as its first sentence
@@ -9657,8 +9677,15 @@ function routingPage(part) {
     // its rules counted; once the group is read, each is played below
     // (ApocalypseYun on X: seen only on its page before)
     if (c.rules) how.append(el("dt", "", t("Rules")), el("dd", "", t(c.rules === 1 ? "1 rule" : "{n} rules", { n: c.rules })));
-    card.append(how);
     const plan = galPlan?.members ? galPlan : null;
+    // the model that tells a turn's intent, as importing makes it here,
+    // picked again before Import takes it along
+    if (plan?.asks) {
+      const dd = el("dd");
+      dd.append(classifierRow(plan, (v) => { galUse = { ...galUse, classifier: v }; askShared(c); }));
+      how.append(el("dt", "", classifierSays(galGroup)), dd);
+    }
+    card.append(how);
     const flow = plan && galGroup ? galFlow(c, galGroup, plan) : null;
     if (flow) card.append(flow);
     // its models, each as it would be here once the plan is in; under the
@@ -9687,7 +9714,7 @@ function routingPage(part) {
     go.disabled = !!plan?.empty;
     go.onclick = async () => {
       jumpFrom("groups");
-      if (await window.show("groups")) openImport({ source: c.id, into: c.imported || "", gallery: true });
+      if (await window.show("groups")) openImport({ source: c.id, into: c.imported || "", gallery: true, use: galUse });
     };
     acts.append(go);
     if (c.url) {
