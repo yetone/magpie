@@ -116,6 +116,7 @@ magpie.plugin("library", (ctx) => {
     // a clock with an arrow going back round it, as macOS draws backups
     backup: "M3.2 8.3a4.8 4.8 0 1 0 1.4-3.4 M2.8 2.9v2.4h2.4 M8 5.6V8.3l1.9 1.2",
     power: "M8 2.5v5 M4.7 4.6a4.8 4.8 0 1 0 6.6 0",
+    x: "M4.5 4.5l7 7 M11.5 4.5l-7 7",
   };
 
   const tilde = (p) => (lib?.home && p?.startsWith(lib.home) ? "~" + p.slice(lib.home.length) : p || "");
@@ -1000,7 +1001,8 @@ magpie.plugin("library", (ctx) => {
     changing = true;
     const ev = window.event;
     const pressed = ev?.type === "click" && ev.target?.closest?.("button:not(.lib-switch):not(.lib-route)");
-    const held = [...document.querySelectorAll("#view-library button, #modal.lib button")].filter((b) => !b.disabled);
+    // a download's × stays: it stops what is fetched beside the change
+    const held = [...document.querySelectorAll("#view-library button, #modal.lib button")].filter((b) => !b.disabled && !b.closest(".lib-dl"));
     for (const b of held) b.disabled = true;
     page.setAttribute("aria-busy", "true");
     if (pressed && pressed.textContent.trim()) saving(pressed, t("Saving…"));
@@ -10811,7 +10813,7 @@ magpie.plugin("library", (ctx) => {
     const go = button(probing ? t("Looking…") : t("Find skills"), "action", () => find());
     go.disabled = probing;
     if (probing) go.classList.add("busy");
-    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") find(); else if (e.key === "Escape" && probe) { probe = null; render(); } };
+    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") find(); else if (e.key === "Escape" && probe) { probe.dl?.stop(); probe = null; render(); } };
     const g = glyph(GLYPH.search, "lib-mini");
     const mk = button(t("New skill"), "", () => newSkill());
     mk.dataset.lib = "new-skill";
@@ -10820,21 +10822,26 @@ magpie.plugin("library", (ctx) => {
     async function find() {
       const src = inp.value.trim();
       if (!src || probing) return;
-      probing = true;
-      probe = { source: src };
-      render();
-      try {
-        const p = await api("library/skills/probe", { source: src });
-        const fresh = p.candidates.filter((c) => !c.have);
-        probe = { source: src, found: p, pick: new Set((fresh.length <= 3 ? fresh : []).map((c) => c.path)), agents: chosenOf(skillAgents()).map((a) => a.id), filter: "" };
-        if (!p.candidates.length) status(t("No SKILL.md found there"), "warn");
-      } catch (e) {
-        probe = { source: src, error: e.message };
-      }
-      probing = false;
+      // the download under the line, kept across the page's redraws; a
+      // failed one says why there, with Try again (download)
+      probe?.dl?.stop();
+      const box = el("div", "lib-dlbox");
+      probe = { source: src, box };
+      const mine = () => probe?.box === box;
+      probe.dl = download(box, (job) => api("library/skills/probe", { source: src, job }), (st) => {
+        const was = probing;
+        probing = st === "run";
+        if (mine() && was !== probing) render();
+      });
+      const p = await probe.dl;
+      if (!mine()) return; // Escape, or another find
+      if (!p) { probe = { source: src }; render(); return; } // the address kept, to mend
+      const fresh = p.candidates.filter((c) => !c.have);
+      probe = { source: src, found: p, pick: new Set((fresh.length <= 3 ? fresh : []).map((c) => c.path)), agents: chosenOf(skillAgents()).map((a) => a.id), filter: "" };
+      if (!p.candidates.length) status(t("No SKILL.md found there"), "warn");
       render();
     }
-    if (probe?.error) card.append(el("div", "lib-err", probe.error));
+    if (probe?.box && !probe.found) card.append(probe.box);
     if (probe?.found) card.append(probeResult(probe));
     return card;
   }
@@ -12004,6 +12011,101 @@ magpie.plugin("library", (ctx) => {
     return p;
   }
 
+  // ---------- a skill's download (download.go) ----------
+  // A bar that fills as the skill's files come, or runs along while their
+  // size isn't known, with × to stop it: nothing of it is kept. One that
+  // fails says why in the bar's place, with Try again, and × takes it away
+  // (NiroD721 on X: a bad line was "Adding…" for minutes, with no way out).
+  // run(job, ctl) makes the request that downloads, naming it job, and
+  // calls ctl.installing() once the library's change begins, which can't
+  // be stopped. The promise is run's answer, or null once × gave it up;
+  // its stop() is that ×. onState hears "run", "failed" (with the error)
+  // and "" (over).
+  function download(box, run, onState) {
+    let stop = () => {};
+    const done = new Promise((resolve) => {
+      const settle = (v) => { stop = () => {}; box.dataset.dl = ""; onState?.(""); resolve(v); };
+      const go = () => {
+        const job = "dl-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        let over = false, timer = 0;
+        const end = () => { over = true; clearTimeout(timer); };
+        const track = el("div", "lib-dl-track wait");
+        const fill = el("div", "lib-dl-fill");
+        track.append(fill);
+        track.setAttribute("role", "progressbar");
+        track.setAttribute("aria-label", t("Downloading…"));
+        const x = dlX(t("Cancel"), () => stop());
+        const bar = el("div", "lib-dl");
+        bar.append(track, x);
+        box.replaceChildren(bar);
+        box.dataset.dl = "run";
+        onState?.("run");
+        stop = () => {
+          end();
+          api("library/download/cancel", { job }).catch(() => {});
+          settle(null);
+        };
+        const ctl = { installing: () => { x.hidden = true; track.classList.remove("wait"); fill.style.transform = "none"; } };
+        const poll = async () => {
+          const st = await api("library/download?job=" + encodeURIComponent(job)).catch(() => null);
+          if (over) return;
+          if (st?.phase === "install") ctl.installing();
+          else if (st?.phase === "download") {
+            const known = st.total > 0, f = known ? Math.min(1, st.got / st.total) : 0;
+            track.classList.toggle("wait", !known);
+            fill.style.transform = known ? `scaleX(${f})` : "";
+            if (known) track.setAttribute("aria-valuenow", Math.round(f * 100));
+            else track.removeAttribute("aria-valuenow");
+          }
+          timer = setTimeout(poll, 250);
+        };
+        timer = setTimeout(poll, 120);
+        run(job, ctl).then((v) => {
+          if (over) return;
+          end();
+          settle(v);
+        }, (e) => {
+          if (over) return;
+          end();
+          if (e.code === "download_cancelled") return settle(null);
+          const failed = el("div", "lib-dl failed");
+          const said = el("span", "lib-dl-err", e.message);
+          said.title = e.message;
+          failed.append(said, button(t("Try again"), "lib-dl-again", go), dlX(t("Remove"), () => settle(null)));
+          box.replaceChildren(failed);
+          box.dataset.dl = "failed";
+          stop = () => settle(null);
+          onState?.("failed", e.message);
+        });
+      };
+      go();
+    });
+    done.stop = () => stop();
+    return done;
+  }
+  function dlX(label, onclick) {
+    const b = el("button", "lib-dl-x");
+    b.type = "button";
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.append(svg(GLYPH.x, 10, 1.7));
+    b.onclick = (e) => { e.stopPropagation(); onclick(); };
+    return b;
+  }
+
+  // a market skill's Add: its download shown in the button's place
+  function addSkillButton(x) {
+    if (x.have) return addButton(x);
+    const slot = el("span", "mk-addslot");
+    slot.onclick = (e) => e.stopPropagation(); // the card behind opens its sheet
+    const b = button(t("Add"), "action mk-add", async () => {
+      const ok = await download(slot, (job, ctl) => checkedAdd(x, job, ctl));
+      if (!ok && slot.isConnected) slot.replaceChildren(b);
+    });
+    slot.append(b);
+    return slot;
+  }
+
   function addButton(x, onAdd) {
     if (x.have) {
       const b = el("span", "mk-have");
@@ -12311,7 +12413,7 @@ magpie.plugin("library", (ctx) => {
       n.title = t("{n} installs", { n: x.installs.toLocaleString(intlLang()) });
       foot.append(n);
     }
-    foot.append(el("span", "grow"), addButton(x, () => checkedAdd(x)));
+    foot.append(el("span", "grow"), addSkillButton(x));
     c.append(top, d, foot);
     c.onclick = () => skillSheet(x);
     c.title = t("About {name}", { name: x.name });
@@ -12321,16 +12423,19 @@ magpie.plugin("library", (ctx) => {
   // a card's Add: the skill's files are checked first (fetched as adding
   // it would, and kept for it); a warning, or a check that couldn't be
   // made, opens its sheet to show it instead of adding
-  async function checkedAdd(x) {
+  // A download that broke is said on the card, with Try again (download).
+  async function checkedAdd(x, job, ctl) {
     const c = await loadCheck();
-    const r = c && await c.market(x).catch(() => null);
+    const r = c && await c.market(x, job);
     if (!r || c.warns(r)) { skillSheet(x); return false; }
-    return addSkill(x);
+    ctl?.installing();
+    return addSkill(x, undefined, job);
   }
 
-  async function addSkill(x, agents) {
+  async function addSkill(x, agents, job) {
     const body = { source: x.source, id: x.skillId };
     if (agents) body.agents = agents;
+    if (job) body.job = job;
     const ok = await change("market/skill", body, t("{name} is in the library now", { name: x.name }));
     if (ok) { x.have = x.name; drawMarket("skills"); } // take asked the market again
     return ok;
@@ -12525,7 +12630,22 @@ magpie.plugin("library", (ctx) => {
     });
     const key = g.repo.toLowerCase();
     if (repoRead.has(key)) adopt(repoRead.get(key));
-    api("library/skills/probe", { source: g.repo }).then((p) => {
+    // the download in the waiting line's place: a line that broke gets
+    // Try again; × or another failure (too big, gone) leaves the list's
+    // skills, as a failed read did (download, #2794)
+    const dl = el("div", "lib-dlbox");
+    wait.append(dl);
+    let failed = "";
+    const probe = (job) => api("library/skills/probe", { source: g.repo, job }).catch((e) => {
+      if (e.code === "download_partway") throw e;
+      if (e.code === "download_cancelled") return null;
+      return { error: e.message };
+    });
+    download(dl, probe, (st, e) => { failed = e || failed; }).then((p) => {
+      if (!p || p.error) {
+        if (ed.isConnected && !r.found) settled(() => { r.error = p?.error || failed || t("Download cancelled"); draw(); });
+        return;
+      }
       if (!p.candidates.length) {
         repoRead.delete(key);
         if (ed.isConnected) settled(() => { r.found = null; r.error = t("No SKILL.md found there"); draw(); });
@@ -12535,9 +12655,6 @@ magpie.plugin("library", (ctx) => {
       // the card behind says the count the sheet lists
       for (const n of document.querySelectorAll(".mk-repo .mk-count")) if (n.closest(".mk-repo").dataset.id.toLowerCase() === "repo:" + key) n.textContent = repoCount(g);
       if (ed.isConnected) adopt(p);
-    }, (e) => {
-      if (!ed.isConnected || r.found) return;
-      settled(() => { r.error = e.message; draw(); });
     });
   }
 
@@ -12694,7 +12811,7 @@ magpie.plugin("library", (ctx) => {
     if (!x.have) {
       const check = el("div", "lib-scanbox mk-scan");
       ed.append(check);
-      withCheck((c) => c.marketSection(x, check));
+      withCheck((c) => c.marketSection(x, check, download));
     }
     const agentsBox = el("div");
     const drawAgents = () => agentsBox.replaceChildren(agentChips(all, agents, (n) => { agents = n; drawAgents(); }, { names: true, all: true }));

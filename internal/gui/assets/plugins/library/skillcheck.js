@@ -203,18 +203,23 @@
     },
     // a market skill, before it is added: its files fetched as adding it
     // would, and read here
-    market: (x) => api("library/check/market", { source: x.source, id: x.skillId }),
+    // job names its download, for the page to watch and stop (download.go)
+    market: (x, job) => api("library/check/market", { source: x.source, id: x.skillId, job }),
     warns: (r) => warns(r).length,
-    marketSection(x, box) {
-      box.replaceChildren(el("div", "note lib-scanwait", t("Checking its files…")));
-      this.market(x).then((r) => {
-        if (!box.isConnected) return;
+    // download, when given, shows the files coming, with × and Try again
+    // (client.js); stopped, the box is left empty
+    marketSection(x, box, download) {
+      const draw = (r) => {
+        if (!box.isConnected || !r) return box.replaceChildren();
         const s = section(r);
         if (s) return box.replaceChildren(s);
         const ok = el("div", "note lib-scanclean");
         ok.append(el("span", "", t("Nothing of note found in its files")));
         box.replaceChildren(ok);
-      }, (e) => {
+      };
+      if (download) return download(box, (job) => this.market(x, job)).then(draw);
+      box.replaceChildren(el("div", "note lib-scanwait", t("Checking its files…")));
+      this.market(x).then(draw, (e) => {
         if (box.isConnected) box.replaceChildren(el("div", "note lib-scanerr", t("Couldn't check its files: {error}", { error: e.message })));
       });
     },

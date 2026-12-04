@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -1581,9 +1582,18 @@ func SkillsAbout(ids []string) map[string]string {
 // and gives it to the agents named — to every agent that can have skills
 // when none are.
 func InstallMarketSkill(source, id string, agents []string) (*Result, error) {
-	p, i, err := marketSkillCandidate(source, id)
+	return InstallMarketSkillCtx(context.Background(), source, id, agents)
+}
+
+// InstallMarketSkillCtx is InstallMarketSkill whose download ctx stops;
+// once the library's change begins it goes on.
+func InstallMarketSkillCtx(ctx context.Context, source, id string, agents []string) (*Result, error) {
+	p, i, err := marketSkillCandidate(ctx, source, id)
 	if err != nil {
 		return nil, err
+	}
+	if !dlInstalling(ctx) {
+		return nil, ErrCancelled
 	}
 	if agents == nil {
 		for _, t := range Targets() {
@@ -1601,13 +1611,13 @@ func InstallMarketSkill(source, id string, agents []string) (*Result, error) {
 // marketSkillCandidate is the market skill id of the GitHub repository source,
 // as its probe found it: the probe is shared by the check and the install
 // for its 15 minutes, so what was checked is what is installed.
-func marketSkillCandidate(source, id string) (*Probe, int, error) {
+func marketSkillCandidate(ctx context.Context, source, id string) (*Probe, int, error) {
 	if !repoRe.MatchString(source) {
 		return nil, 0, fmt.Errorf("%s isn't a GitHub repository", source)
 	}
 	// only this skill's folder, when the repository is too big to
 	// download whole (#2794)
-	p, err := cachedProbeFor(source, id)
+	p, err := cachedProbeFor(ctx, source, id)
 	if err != nil {
 		return nil, 0, err
 	}

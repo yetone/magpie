@@ -330,12 +330,14 @@ func gitHost(repo string) string {
 // back without its .git: what GitHub's tarball would have. Links are
 // checked out as small files holding where they point, as a tarball's
 // are left out: never followed out of the folder.
-func fetchGit(src Source) (string, error) {
+func fetchGit(ctx context.Context, src Source) (string, error) {
 	git := gitPath()
 	if git == "" {
 		return "", errNoGit()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	// git tells nothing of how far it has come: the page's bar doesn't fill
+	dlStart(ctx, -1)
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	env := gitEnv(git)
 	tmp, err := os.MkdirTemp("", skillTemp)

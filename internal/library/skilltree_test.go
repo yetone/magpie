@@ -340,7 +340,7 @@ func TestTruncatedListIsTooBig(t *testing.T) {
 	githubAPI = srv.URL
 	defer func() { githubAPI = oldA }()
 	for _, path := range []string{"", "skills/a"} {
-		if _, err := fetchSkillFiles(Source{Kind: "github", Repo: "o/r", Path: path}, ""); !errors.Is(err, errTooBig) {
+		if _, err := fetchSkillFiles(context.Background(), Source{Kind: "github", Repo: "o/r", Path: path}, ""); !errors.Is(err, errTooBig) {
 			t.Errorf("path %q: %v", path, err)
 		}
 	}

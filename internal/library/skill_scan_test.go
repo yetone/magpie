@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -123,7 +124,7 @@ func TestProbeCarriesTheCheck(t *testing.T) {
 	if got["pdf"] == nil || len(got["pdf"].Findings) != 0 {
 		t.Fatalf("pdf: %+v", got["pdf"])
 	}
-	kept, err := cachedProbe(src)
+	kept, err := cachedProbe(context.Background(), src)
 	if err != nil {
 		t.Fatal(err)
 	}

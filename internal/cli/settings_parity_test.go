@@ -467,6 +467,8 @@ var notYet = map[string]string{
 	"POST /api/library/share/{action}":           L,  // library_share.go: share, unshare, the market and likes; no command yet
 	"POST /api/library/skills/check":             L,  // library.go
 	"POST /api/library/skills/probe":             L,  // library.go
+	"GET /api/library/download":                  W,  // library.go: the bar of a download the window started
+	"POST /api/library/download/cancel":          W,  // library.go: that bar's x
 	"POST /api/library/plugins/probe":            L,  // library.go
 	"POST /api/library/subagents/probe":          L,  // library.go
 	"POST /api/library/commands/probe":           L,  // library.go

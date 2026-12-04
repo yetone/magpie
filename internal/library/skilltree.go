@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
@@ -80,9 +81,12 @@ var rawURL = func(repo, ref, path string) string {
 // skill by its name, and sickn33/agentic-awesome-skills' 8,589 skills
 // come to 287 MB, over maxFetch (#2794). A skill's folder is its name
 // (agentskills.io's SKILL.md spec).
-func fetchSkillFiles(src Source, name string) (string, error) {
+func fetchSkillFiles(ctx context.Context, src Source, name string) (string, error) {
 	tree, err := treeUnder(src.Repo, src.Ref, src.Path)
 	if err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	if tree.Truncated {
@@ -167,6 +171,8 @@ func fetchSkillFiles(src Source, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// each file's size is in GitHub's list: the page's bar fills
+	dlStart(ctx, total)
 	place := func(p string) (string, bool) {
 		dst := filepath.Join(tmp, filepath.FromSlash(p))
 		return dst, strings.HasPrefix(dst, tmp+string(filepath.Separator)) // never outside
@@ -196,7 +202,11 @@ func fetchSkillFiles(src Source, name string) (string, error) {
 				if !ok {
 					continue
 				}
-				if err := fetchBlob(c, src, f.path, f.sha, dst, f.exec); err != nil {
+				if ctx.Err() != nil {
+					errs <- ctx.Err()
+					continue
+				}
+				if err := fetchBlob(ctx, c, src, f.path, f.sha, dst, f.exec); err != nil {
 					errs <- err
 				}
 			}
@@ -268,10 +278,10 @@ func mb(n int64) string { return strconv.FormatInt(n>>20, 10) + " MB" }
 // raw.githubusercontent.com, or for a private repository from GitHub's API
 // with the user's token. What arrives must hash to the sha GitHub's list
 // gave it.
-func fetchBlob(c *http.Client, src Source, path, sha, dst string, exec bool) error {
+func fetchBlob(ctx context.Context, c *http.Client, src Source, path, sha, dst string, exec bool) error {
 	token := false
 	get := func(u, accept string) (*http.Response, error) {
-		req, _ := http.NewRequest("GET", u, nil)
+		req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
 		req.Header.Set("User-Agent", "magpie")
 		if accept != "" {
 			req.Header.Set("Accept", accept)
@@ -313,7 +323,10 @@ func fetchBlob(c *http.Client, src Source, path, sha, dst string, exec bool) err
 	}
 	// git's own hash of a file: "blob <size>\x00" and its bytes
 	h := sha1.New()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetch+1))
+	body, err := io.ReadAll(io.LimitReader(counted{ctx, resp.Body}, maxFetch+1))
+	if err != nil && ctx.Err() == nil {
+		err = partway(err)
+	}
 	if err == nil {
 		h.Write([]byte("blob " + strconv.Itoa(len(body)) + "\x00"))
 		h.Write(body)

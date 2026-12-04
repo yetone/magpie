@@ -689,6 +689,36 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .mk-installs { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mk-add { flex: none; height: 26px; }
 .mk-add.busy { color: var(--muted); }
+/* a skill's download (client.js download): a bar that fills as its files
+   come, or runs along while their size isn't known, and × to stop it; one
+   that failed says why in its place, with Try again */
+.lib-dl { display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; animation: lib-dl-in .18s cubic-bezier(.23, 1, .32, 1); }
+.lib-dl-track { position: relative; flex: 1; min-width: 48px; height: 4px; border-radius: 2px; background: var(--pill); overflow: hidden; }
+.lib-dl-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform-origin: left; transform: scaleX(0); transition: transform .25s linear; }
+.lib-dl-track.wait .lib-dl-fill { right: auto; width: 40%; transform: none; transition: none; animation: lib-dl-run 1.1s linear infinite; }
+.lib-dl-x { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; transition: background .15s ease, color .15s ease; }
+.lib-dl-x:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) { .lib-dl-x:hover { background: var(--pill); color: var(--fg); } }
+.lib-dl-x[hidden] { display: none; }
+.lib-dl.failed { gap: 4px; }
+.lib-dl-err { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.35; color: var(--red); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-dl-again { flex: none; height: 24px; }
+.mk-addslot { flex: none; display: flex; justify-content: flex-end; min-width: 0; }
+.mk-addslot[data-dl="run"] { flex: 0 1 120px; }
+.mk-addslot[data-dl="failed"] { flex: 99 1 0; } /* the room the foot has, its spacer's too */
+.mk-addslot .lib-dl { flex: 1; }
+.lib-dlbox:not(:empty) { padding: 0 14px 8px 36px; }
+.lib-dlbox .lib-dl.failed .lib-dl-err { white-space: normal; overflow-wrap: anywhere; }
+.mk-scan .lib-dl, .mk-repowait .lib-dl { max-width: 320px; }
+.mk-repowait .lib-dlbox:not(:empty) { padding: 4px 0 0; }
+@keyframes lib-dl-in { from { opacity: 0; } }
+@keyframes lib-dl-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) {
+  .lib-dl-fill { transition: none; }
+  .lib-dl-track.wait .lib-dl-fill { width: 100%; animation: lib-dl-pulse 1.1s linear infinite alternate; }
+  .lib-dl-x:active { transform: none; }
+}
+@keyframes lib-dl-pulse { from { opacity: .25; } to { opacity: .7; } }
 .mk-have { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px; font-size: 12px; color: var(--muted); }
 .mk-card.have .mk-icon { opacity: .9; }
 /* the rest of a long list, a page at a time, across the grid under it */

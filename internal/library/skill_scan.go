@@ -2,6 +2,7 @@ package library
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -207,7 +208,12 @@ func ScanSkills() (map[string]ScanSummary, error) {
 // files are downloaded as installing it would (and kept for the install),
 // and read here.
 func ScanMarketSkill(source, id string) (*skillscan.Report, error) {
-	p, i, err := marketSkillCandidate(source, id)
+	return ScanMarketSkillCtx(context.Background(), source, id)
+}
+
+// ScanMarketSkillCtx is ScanMarketSkill whose download ctx stops.
+func ScanMarketSkillCtx(ctx context.Context, source, id string) (*skillscan.Report, error) {
+	p, i, err := marketSkillCandidate(ctx, source, id)
 	if err != nil {
 		return nil, err
 	}

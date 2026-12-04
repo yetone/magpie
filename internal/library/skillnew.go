@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -584,7 +585,7 @@ func AddNewSkills(ids []string) (*Result, error) {
 	for _, n := range hit {
 		g := groups[n.From]
 		if g == nil {
-			p, err := cachedProbe(n.From)
+			p, err := cachedProbe(context.Background(), n.From)
 			if err != nil {
 				return nil, err
 			}
