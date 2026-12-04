@@ -60,6 +60,12 @@ func setLoginOn(agent, user string, on bool) error {
 		if u := claudeStandIn(ls); u != "" {
 			live, ok = savedLogin{Agent: agent, User: u}, true
 		}
+	} else if !ok && agent == "codex" {
+		// Codex signed out, so is the account kept access token only
+		// served in its place (codexStandIn)
+		if l, found := codexStandIn(ls); found {
+			live, ok = l, true
+		}
 	}
 	if ok && strings.EqualFold(live.User, user) {
 		// the account the agent is signed in to stays so: off, it is

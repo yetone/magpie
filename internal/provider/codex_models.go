@@ -91,7 +91,9 @@ func codexModelsAt(ctx context.Context, sign func(context.Context, *http.Request
 func CodexLiveList(ctx context.Context) ([]byte, error) {
 	home, _ := os.UserHomeDir()
 	p, ok := codexAccount(home)
-	if !ok || p.Account == nil || p.Account.sign == nil {
+	// a saved account served in Codex's place (codexStandIn) isn't one
+	// Codex is signed in to
+	if !ok || p.Account == nil || p.Account.sign == nil || p.Account.standIn {
 		return nil, errors.New("Codex is not signed in to ChatGPT")
 	}
 	ctx = ViaSignedIn(ctx, "codex")
@@ -539,7 +541,7 @@ func codexPoolModels(ms []catalog.Model) []catalog.Model { return poolModels("co
 func poolModels(agent string, ms []catalog.Model) []catalog.Model {
 	var lists [][]catalog.Model
 	for _, l := range Logins(agent) {
-		if l.Active || !l.On {
+		if l.Active || l.first || !l.On {
 			continue
 		}
 		if live, _, ok := catalog.Live(accountModels(agent, l.User)); ok {
@@ -633,7 +635,7 @@ func codexFetchSaved(ctx context.Context) {
 	ls := Logins("codex")
 	codexSavedAsked.Lock()
 	for _, l := range ls {
-		if l.Active || !l.On {
+		if l.Active || l.first || !l.On {
 			continue
 		}
 		key := accountModels("codex", l.User)

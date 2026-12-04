@@ -16,6 +16,7 @@ package provider
 // to it (switchSavedLogin), as Codex would refresh it as it runs.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,3 +128,63 @@ func SetLoginAccessOnly(agent, user string, on bool) error {
 // errAccessOnlyHeld: an account Codex is signed in to on this computer
 // isn't imported access token only; Codex renews it.
 var errAccessOnlyHeld = errors.New("Codex on this computer is signed in to this account and renews its sign-in itself; import it without \"access token only\", or sign Codex out of it first")
+
+// codexStandIn is the saved account the Codex provider is listed on while
+// Codex isn't signed in here (a gateway in Docker, hansnow in #6141): an
+// account kept access token only, which Codex is never signed in to, so
+// without it nothing would serve it. One on, the first with time left
+// before one run out or lapsed. An account Codex would renew itself is
+// never picked: with only those saved, the provider is still missing and
+// savedButSignedOut says why, as before.
+func codexStandIn(ls []savedLogin) (savedLogin, bool) {
+	now := time.Now()
+	var picked savedLogin
+	best := 0
+	for _, l := range ls {
+		if l.Agent != "codex" || !l.AccessOnly || !l.On {
+			continue
+		}
+		var a codexAuth
+		if json.Unmarshal(l.Auth, &a) != nil || a.Tokens.AccessToken == "" {
+			continue
+		}
+		rank := 1
+		if l.Lapsed == "" && !accessTokenRunOut(a.Tokens.AccessToken, now) {
+			rank = 2
+		}
+		if rank > best {
+			picked, best = l, rank
+		}
+	}
+	return picked, best > 0
+}
+
+// codexStandInAccount is the Codex provider on codexStandIn's account,
+// false with none. Its requests are signed and renewed as AlsoOn's saved
+// accounts are (renewSaved, accessOnlyToken): never refreshed, and nothing
+// is written where Codex keeps its sign-in.
+func codexStandInAccount() (Provider, bool) {
+	l, ok := codexStandIn(sharedLogins())
+	if !ok {
+		return Provider{}, false
+	}
+	user := l.User
+	acct := &Account{
+		Agent:   "codex",
+		User:    user,
+		Plan:    l.Plan,
+		Stream:  true,
+		standIn: true,
+		token: func(ctx context.Context) (string, error) {
+			tok, _, err := savedLoginToken(ctx, "codex", user)
+			return tok, err
+		},
+		sign: codexSign(func(ctx context.Context) (string, string, error) {
+			return savedLoginToken(ctx, "codex", user)
+		}),
+		renew: func(ctx context.Context, stale string) (string, string, error) {
+			return renewSavedLoginFrom(ctx, "codex", user, stale)
+		},
+	}
+	return codexProvider(acct), true
+}
