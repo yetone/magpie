@@ -821,6 +821,15 @@ beside its reasoning and one without none, toggling moves nothing on the page,
 a member whose reasoning changes stays fast under its new id, one taken out
 leaves it, and the save sends the members sent fast as fast.
 
+`group-member-name-room.test.cjs` draws the group editor with the fourteen
+members of onezion12344's screenshot on X (long names and providers, free,
+reasoning, images, context and Any account chips) and checks that no name or
+provider is ellipsized while its row has free room, that at 1600px every row
+is one line with nothing cut off, and that each row's last button stays at
+its right edge. In English and Chinese at 420, 900, 1200 and 1600px on
+Chromium and WebKit; `MAGPIE_ASSETS` selects older assets to see it fail,
+`ARTIFACT_DIR` keeps a screenshot of each.
+
 `group-found-off.test.cjs` turns the groups magpie finds on its own off and on
 again, in Chromium and WebKit, English and Chinese (蓝猫 on Discord: "路由分组会自动创建，
 可以关闭掉吗"). A switch right under the routing groups' head says what found
