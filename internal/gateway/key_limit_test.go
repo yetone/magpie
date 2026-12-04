@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -704,6 +705,79 @@ func TestKeyLimitWindowsThatStartTogetherCountACallOnce(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// A Gemini call names its model in its path, not its body: calls at once
+// to a model a key's limit counts are held to that limit while they run,
+// as chat's are, where each read as naming no model and every one went
+// on (#8933's sibling). The provider holds each call it is sent until
+// every one has either reached it or been refused.
+func TestKeyModelLimitHoldsGeminiCallsAtOnce(t *testing.T) {
+	fresh(t)
+	budget.Forget()
+	pinLimitClock(t)
+	const n = 10
+	var reached, refused atomic.Int64
+	gate := make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		reached.Add(1)
+		<-gate
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":300,"completion_tokens":50}}`)
+	}))
+	t.Cleanup(up.Close)
+	var once sync.Once
+	open := func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(open)
+	if err := provider.Save(provider.Provider{ID: "plan", Name: "Plan", Key: "k", Chat: up.URL + "/v1", Models: []string{"m1"}}); err != nil {
+		t.Fatal(err)
+	}
+	keys, secrets := newCaller(t, "Capped")
+	setLimit(t, keys[0].ID, &access.Limit{Period: "day", Tokens: 700, Models: []string{"plan/*"}})
+	h := New().Handler()
+	// ~290 tokens a call: three are let in under 700, the rest refused
+	body := `{"contents":[{"role":"user","parts":[{"text":"` + strings.Repeat("x", 1130) + `"}]}]}`
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			r := httptest.NewRequest("POST", "/v1beta/models/plan/m1:generateContent", strings.NewReader(body))
+			r.Header.Set("Authorization", "Bearer "+secrets[0])
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code == http.StatusTooManyRequests {
+				refused.Add(1)
+			}
+		})
+	}
+	for deadline := time.Now().Add(30 * time.Second); reached.Load()+refused.Load() < n; {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d calls neither reached the provider nor were refused", n-reached.Load()-refused.Load())
+		}
+		runtime.Gosched()
+	}
+	open()
+	wg.Wait()
+	if reached.Load() != 3 || refused.Load() != n-3 {
+		t.Fatalf("%d Gemini calls at once on a 700-token limit of their model: %d reached the provider, %d refused; want 3 and %d", n, reached.Load(), refused.Load(), n-3)
+	}
+}
+
+// geminiPathModel reads the model up to the method's colon, a colon in
+// the model's own id included.
+func TestGeminiPathModel(t *testing.T) {
+	for path, want := range map[string]string{
+		"/v1beta/models/plan/m1:generateContent":            "plan/m1",
+		"/v1beta/models/gemini-3-pro:streamGenerateContent": "gemini-3-pro",
+		"/v1beta/models/ollama/qwen3:8b:generateContent":    "ollama/qwen3:8b",
+		"/v1beta/models/:generateContent":                   "",
+		"/v1beta/models/m1":                                 "",
+		"/v1/chat/completions":                              "",
+	} {
+		if got, _ := geminiPathModel(path); got != want {
+			t.Errorf("geminiPathModel(%q) = %q, want %q", path, got, want)
 		}
 	}
 }

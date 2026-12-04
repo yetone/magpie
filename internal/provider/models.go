@@ -3557,6 +3557,31 @@ func entryPricerAt(st settings.Settings, find func(string) (Group, []Member, boo
 	}
 }
 
+// ServedPricesAt are the prices of the models the providers serve, at at,
+// one for each model that has a price at all (a routing group is its
+// members): what a request whose model can't be priced may cost at most.
+// A gateway key's cost cap holds such a request at the highest of them
+// (budget.holdPrice, #8933). Kept across requests that hold the catalog
+// (keptOf), for up to keptFor: a rate window that opens meanwhile is seen
+// by the next build.
+func ServedPricesAt(at time.Time) []catalog.Price {
+	return heldOf("served prices", func() []catalog.Price {
+		return keptOf("served prices", func() []catalog.Price {
+			s, all := settings.Load(), sharedAll() // priceIn only reads them
+			var out []catalog.Price
+			for _, e := range providerEntries() {
+				if e.Group != "" || e.Provider == nil {
+					continue
+				}
+				if pr, ok := priceIn(s, all, e.Provider.ID, e.Model, at); ok {
+					out = append(out, pr)
+				}
+			}
+			return slices.Clip(out)
+		})
+	})
+}
+
 // AgentPricer is EntryPricer for the model list magpie writes into an
 // agent's own config (Pi's, omp's, OpenCode's cost): a group whose
 // members cost the same is priced as EntryPricer prices it, and one whose

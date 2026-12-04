@@ -69,7 +69,6 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwbudget"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -818,6 +817,13 @@ func reserve(who access.Identity, body int64, model string, now time.Time) (rele
 	}
 	all := who.Limits()
 	allStarts, allResets, allShares := windowsAt(all, now)
+	// what a token of it is held at against a cost cap before the window
+	// has a price of its own, looked up before the lock: it reads the
+	// settings and the providers' lists
+	var perToken float64
+	if slices.ContainsFunc(all, func(l *access.Limit) bool { return l.Cost > 0 }) {
+		perToken = holdPrice(model, max(body, 0)/4, now)
+	}
 	state.Lock()
 	defer state.Unlock()
 	ls, starts, resets, shares, ss := windowsOf(who.KeyID, all, allStarts, allResets, allShares, func(l *access.Limit) bool { return !l.Scoped() || scopeHas(l, served) })
@@ -869,8 +875,8 @@ func reserve(who access.Identity, body int64, model string, now time.Time) (rele
 			s, used := ss[i], ss[i].allTokens()
 			if used > 0 && s.cost > 0 {
 				x.cost = float64(x.est) * s.cost / float64(used)
-			} else if p, ok := priceOf(model); ok {
-				x.cost = float64(x.est) * p
+			} else {
+				x.cost = float64(x.est) * perToken
 			}
 		}
 	}
@@ -994,21 +1000,6 @@ func windowsOf(keyID string, all []*access.Limit, allStarts, allResets []time.Ti
 		}
 	}
 	return ls, starts, resets, shares, ss
-}
-
-// priceOf is the input price per token of model when it names its
-// provider ("provider/model").
-func priceOf(model string) (float64, bool) {
-	p, m, ok := strings.Cut(model, "/")
-	if !ok || p == "" || m == "" {
-		return 0, false
-	}
-	pr, ok := provider.EffectivePriceIn(settings.Load(), p, m)
-	if !ok {
-		return 0, false
-	}
-	// the call is made now, at this hour's price (Price.In)
-	return pr.In(time.Now()).Input / 1e6, true
 }
 
 // ModelOf is the model a JSON request body names, "" for none.

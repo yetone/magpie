@@ -1559,7 +1559,29 @@ a Remote magpie with such keys turns its Library switches on
 (`library.AddedRemote`; starballl on X). `TestKeyLimitSaysFull`. `TestStatuslineHeldKeyScope`. A key may hold up to five
 limits at once, each in its own window, and a request needs every one
 (#2227, `budget.Reserve`: one reservation per window, and a refusal names
-the spent limit that resets last). The saved key keeps the first limit in
+the spent limit that resets last). A request is let in while what the
+window spent and what its requests in flight hold are under each limit, so
+the first is always let in, and it holds about its body's tokens (a
+quarter of its bytes) plus the window's average reply. Against a cost
+limit those tokens are priced at the window's own rate once it has spent
+any; before that at the input price of the model the request reaches
+(`budget.holdPrice`, #8933, ManTouMT): a bare name, a key alias resolved
+before it, a `[1m]` mark or an effort suffix is the model it resolves to,
+the dearest of its ids at its provider; a routing group or a found
+group's bare id is its dearest member; a model with no known price, a
+name nothing resolves and a request that names none (the chat page's
+`read_url`, `web_fetch`) are held at the dearest model the providers
+serve (`provider.ServedPricesAt`, kept a minute across held requests),
+and at $30 a million (`unknownInputPrice`) when none has a price. A bare
+name held $0 before, so a burst at once went through a cap whole. The
+hold only keeps requests beside it within the cap and never refuses one
+alone; a call that is then priced at $0 settles at $0. A Gemini call's
+model is read from its path (`geminiPathModel`), so a limit of its model
+holds it while it runs (`TestKeyModelLimitHoldsGeminiCallsAtOnce`). Not
+done: a window that spent on a cheap model holds a burst on a dear one at
+its cheap rate, and a fast tier's price isn't the hold's.
+`TestReserveHoldsCostOfBareModel`, `TestReserveBareModelBurstStopsAtTheCap`,
+`TestHoldPriceOfEveryName` in [`internal/budget`](../../internal/budget). The saved key keeps the first limit in
 `limit`, which older magpie reads, and the rest in `moreLimits`. The answer's
 `limit` is the one holding the key most (`budget.Binding`), what older
 clients read, and `limits` is each of them (`budget.All`). A limit's period `total` (@Cyrus_4433 on X) never resets by the clock: `access.Limit.Window` counts it from its `Since` (when it was set, or last reset; the epoch if hand-written without one) to a reset a hundred years off, so only the key's Reset moves it; its 429 says it stays refused until reset or raised. `TestTotalLimit*` in [`internal/budget`](../../internal/budget). A limit's period `account` (ljayic on X) follows one subscription account's window (`Account` "<provider>/<user>", `AccountWindow` its name): `access.Limit.Window` asks `provider.AccountWindow`, which reads the account's last good reading (quotas.json, never the vendor on the request's path) for that window's start and reset. When it isn't known (no reading, no such window, or the reset passed with no reading since) the reset is zero and the start is the latest time the window can't have begun before (the reset that passed, else `Since`), so the limit counts at least the window's calls and is never lifted on a guess; `budget` then says `resetUnknown`, its 429 retries after 5 minutes, and the accounts are read again in the background at most once a minute. `TestAccountWindowLimit` in [`internal/budget`](../../internal/budget), `TestAccountWindowFromLastReading` in [`internal/provider`](../../internal/provider). An `account` limit can also stop at a share of that window (`access.Limit.UsedPct`, 1 to 100, pppuuu on Discord): the key is refused once the account's window is that much used as the vendor last reported it (`provider.AccountWindowUsed`, the same reading, never the vendor on the request's path), whatever the key spent itself, so the rest is the owner's. A stop alone is a limit (`Limited`); an older magpie reads a limit with only a stop as none. While the share isn't known (no reading, no such window, or its reset passed with no reading since) the key is refused too, a key limit failing closed: the status says `accountUsedUnknown` and `stopped`, the 429 retries after a minute, and the accounts are read again in the background (at most once a minute; also when the reading is a minute old and within 20 points of the stop, or ten minutes old). A reading that stays old (allowances read only when asked, a vendor's usage endpoint turning magpie away) is the share the stop goes by, so the key can pass the stop by what was used since. `TestAccountStop*` in [`internal/budget`](../../internal/budget), `TestAccountWindowUsed*` in [`internal/provider`](../../internal/provider). Holding a
