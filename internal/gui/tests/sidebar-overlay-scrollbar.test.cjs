@@ -1,5 +1,5 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// A short window's sidebar (app.js sideBars): its pages run longer than the
+// A short window's sidebar (sidebars.js): its pages run longer than the
 // window, and no bar stands beside them at rest. A thin one is laid over
 // their edge while they scroll and fades once they stop, as a Mac's overlay
 // scroll bar does, and it can be dragged (xybio on Discord).

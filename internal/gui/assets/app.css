@@ -514,9 +514,18 @@ body.window.mac .side-top { height: calc(50px / var(--zoom, 1)); padding: calc(2
 .side-foot > .nav-sub { order: 2; }
 /* a short window's sidebar keeps no bar beside its pages: a thin one is laid
    over them while they scroll and fades once they stop, as a Mac's overlay
-   scroll bar does (app.js sideBars), the same in WebKit, WebView2 and
+   scroll bar does (sidebars.js), the same in WebKit, WebView2 and
    WebKitGTK, whose own bars would take a gutter at rest */
 :is(.side-scroll, .side-foot) { scrollbar-width: none; }
+/* and the edge with more past it fades out, as the views' lists do (sidebars.js
+   sets more-above and more-below), so a row cut at the foot's
+   line isn't read as lying under it */
+:is(.side-scroll, .side-foot).more-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+.side-scroll.more-above { -webkit-mask-image: linear-gradient(transparent, #000 24px); mask-image: linear-gradient(transparent, #000 24px); }
+.side-scroll.more-above.more-below { -webkit-mask-image: linear-gradient(transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+/* the foot's own line, its top pixel, stays whole */
+.side-foot.more-above { -webkit-mask-image: linear-gradient(#000 1px, transparent 1px, #000 25px); mask-image: linear-gradient(#000 1px, transparent 1px, #000 25px); }
+.side-foot.more-above.more-below { -webkit-mask-image: linear-gradient(#000 1px, transparent 1px, #000 25px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 1px, transparent 1px, #000 25px, #000 calc(100% - 24px), transparent); }
 :is(.side-scroll, .side-foot)::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .side-bar { position: absolute; right: 4px; width: 11px; z-index: 2; opacity: 0; pointer-events: none; transition: opacity .35s ease .1s; }
 .side-bar.on, .side-bar.drag { opacity: 1; pointer-events: auto; transition-duration: .1s; transition-delay: 0s; }
