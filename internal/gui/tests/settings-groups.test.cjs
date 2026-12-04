@@ -137,7 +137,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#setPage-usage #currencySegs .opt").first().waitFor();
         const parts = await page.evaluate(() => [...document.querySelectorAll("#setPage-usage > *")]
           .map((h) => h.querySelector("#currencySegs") ? "usage" : h.id));
-        assert.deepEqual(parts, ["usage", "usageMore", "alertHead", "alertList"]);
+        assert.deepEqual(parts, ["usage", "usageMore", "alertHead", "alertList", "alertMore"]);
         assert.equal(await page.locator("#warmTabs, .warm-panes").count(), 0, "no tabs left");
         for (const id of ["#warmSegs", "#warmAtSegs", "#claudeWarmSegs", "#claudeWarmAtSegs", "#wbCheckinSegs", "#traeCheckinSegs"]) {
           assert.equal(await page.locator("#setPage-usage").locator(id).count(), 0, id + " is out of Settings");
