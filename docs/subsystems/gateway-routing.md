@@ -199,6 +199,33 @@ text, or imported, carries its picks and no template: they are another
 magpie's models. Rating reads every model's price, once per build and only
 when a group follows one: about 0.2s more a build at 6,000 models.
 
+### Smart create
+
+The Routing groups page's Smart create (`openSmart`, `smartBox` in
+[`plugins/routing/client.js`](../../internal/gui/assets/plugins/routing/client.js))
+drafts a group from what the user says they want, in their own words.
+`POST /api/groups/draft` ([`group_draft.go`](../../internal/gui/group_draft.go))
+asks the model magpie's own work is done with (`translateAuto`), through
+the gateway as magpie's own agent, so the request is routed, masked and
+counted like any other. `provider.DraftGroup`
+([`groupdraft.go`](../../internal/provider/groupdraft.go)) shows the model
+the user's models (a router's hundreds cut to its strongest and the ones the
+words name, `cutDraftModels`), their groups, the agents, the time zone and
+the language, and reads a group back with a summary, a role per member and
+what the models can't do (`unmet`). An answer magpie would refuse
+(`CheckGroup`, the same checks as a save, without the save) goes back to
+the model with why, up to `DraftTries` (3) times; after that the error is
+shown and the words are kept. The draft gets a name and id no group has.
+
+Nothing is saved until the user's Allow and create, which sends the draft
+through `groups/save` under an id free at that moment (`freeId`). Before
+that the box shows the summary, the group played on the same stage as the
+gallery's (`flowOf`), each member with its role, and what is unmet. A
+change in words goes back with the draft (`before`), whose id it keeps.
+Edit opens the draft in the editor instead; Cancel, Escape or Stop leave
+nothing behind. `TestGroupDraftRoute`, `TestGroupDraftRouteFails`,
+`TestDraftGroup*`, `group-smart-create.test.cjs`.
+
 ## Codex titles, descriptions, summaries and predictions
 
 Codex's title and description requests are independent hidden turns. The

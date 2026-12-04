@@ -83,7 +83,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const list = ed.locator(".fbl").first();
         const order = () => list.locator(".fbrow .n > span:first-child").allTextContents();
         const row = (name) => list.locator(".fbrow", { has: page.locator(".n > span:first-child", { hasText: new RegExp(`^${name}$`) }) });
-        await ed.evaluate((x) => x.scrollIntoView({ block: "center" })); // by the test, as the reader would
+        // the list dragged in, in the middle of the page, as the reader
+        // would have it: the editor is taller than a narrow window, and a
+        // toolbar that wraps pushes its rows under the Save bar. A wheel,
+        // since the page undoes a scroll no reader asked for
+        const off = await list.evaluate((l) => {
+          const v = document.querySelector("#view-groups").getBoundingClientRect(), r = l.getBoundingClientRect();
+          return Math.round(r.top + r.height / 2 - (v.top + v.height / 2));
+        });
+        await page.mouse.move(width / 2, 400);
+        if (off > 0) {
+          await page.mouse.wheel(0, off);
+          await page.waitForFunction(() => document.querySelector("#view-groups").scrollTop > 0);
+        }
         await page.waitForTimeout(200);
         const at = () => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => [e.id || e.className, e.scrollTop]).join(";") + "|" + Math.round(document.querySelector(".rt-gedit").getBoundingClientRect().top));
         const before = await at();

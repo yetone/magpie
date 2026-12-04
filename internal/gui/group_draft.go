@@ -1,0 +1,65 @@
+package gui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/provider"
+)
+
+// draftAsk is how a group draft asks its model: through the gateway this
+// magpie serves, as magpie's own work (routed, masked and counted). A
+// test sets it to a fake.
+var draftAsk = func(ctx context.Context, model, system, user string) (string, error) {
+	return completeAs(served.Load(), gateway.OwnAgent, ctx, model, "", system, user)
+}
+
+// draftModel is the model a group is drafted with: the one magpie's own
+// work is done with (translateAuto: memory's pick, else Image
+// recognition's, else the automatic one).
+var draftModel = translateAuto
+
+// errDraftNoModel is the error of a draft with no model to ask.
+var errDraftNoModel = errors.New("no model can draft a group: switch on a provider with a model that sees, or pick one in Settings › Models")
+
+// draftReply is a draft as the GUI shows it, with the model that made it.
+type draftReply struct {
+	provider.Draft
+	Model string `json:"model"`
+}
+
+// groupDraftRoute drafts a routing group from what the user says they
+// want (provider.DraftGroup). Nothing is saved: the GUI shows the draft,
+// and the user's Create saves it through groups/save.
+func groupDraftRoute(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/groups/draft", func(rw http.ResponseWriter, r *http.Request) {
+		var ask provider.DraftAsk
+		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
+			fail(rw, err)
+			return
+		}
+		model, err := draftModel()
+		if err == nil && model == "" {
+			err = errDraftNoModel
+		}
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		for _, a := range agent.All() {
+			ask.Agents = append(ask.Agents, [2]string{a.ID, a.Name})
+		}
+		d, err := provider.DraftGroup(r.Context(), ask, func(ctx context.Context, system, user string) (string, error) {
+			return draftAsk(ctx, model, system, user)
+		})
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, draftReply{Draft: d, Model: model})
+	})
+}

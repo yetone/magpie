@@ -335,6 +335,9 @@
 .rt-togallery { display: inline-flex; align-items: center; gap: 5px; }
 .rt-togallery svg { flex: none; }
 :where(.rt-gpage.max720) .rt-togallery > span { display: none; }
+.rt-gsmartbtn { display: inline-flex; align-items: center; gap: 5px; }
+.rt-gsmartbtn svg { flex: none; }
+:where(.rt-gpage.max720) .rt-gsmartbtn > span { display: none; }
 /* the toolbar's Hide plans: every group's quota lines folded */
 .rt-groups.rt-noplans .rt-gquota { display: none; }
 /* a group's members line: with the plans shown, only the members no bar
@@ -1364,6 +1367,35 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .rt-gimport-done { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); }
 .rt-gimport-missing, .rt-gimport-note { font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .rt-gimport-missing { color: var(--danger, #d66); }
+/* smart create (smartBox): words in, a draft played, then Allow and create */
+.rt-gsmart { gap: 10px; }
+.rt-gsmart-text { font-family: inherit; font-size: 13px; min-height: 64px; }
+.rt-gsmart-hd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.rt-gsmart-hd b { font-size: 14px; font-weight: calc(600 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
+.rt-gsmart-sum { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--fg-2, var(--fg)); overflow-wrap: anywhere; }
+.rt-gsmart-mem { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rt-gsmart-mem li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; font-size: 12px; }
+.rt-gsmart-mem li > :is(img, svg, span:first-child) { flex: none; }
+.rt-gsmart-mem .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-gsmart-mem .role { margin-left: auto; padding-left: 8px; flex: 0 1 auto; min-width: 0; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+.rt-gsmart-unmet { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.rt-gsmart-unmet li { display: flex; gap: 8px; overflow-wrap: anywhere; }
+.rt-gsmart-unmet li::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--warn, #d9a43a); }
+.rt-gsmart-change { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rt-gsmart-more { flex: 1; min-width: 0; height: 26px; box-sizing: border-box; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: inherit; font-size: 12.5px; outline: none; }
+.rt-gsmart-more:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.rt-gsmart .acts { align-items: center; }
+.rt-gsmart .acts .grow { flex: 1; }
+.rt-gsmart-by { min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-gsmart-busy { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.rt-gsmart-busy::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 1.6px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
+.rt-gsmart.fresh > :is(.rt-gsmart-hd, .rt-gsmart-sum, .rt-gf, .rt-gsmart-mem) { animation: rtgsmartin .24s cubic-bezier(.23, 1, .32, 1) both; }
+@keyframes rtgsmartin { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .rt-gsmart.fresh > :is(.rt-gsmart-hd, .rt-gsmart-sum, .rt-gf, .rt-gsmart-mem) { animation-name: rtgsmartfade; }
+  .rt-gsmart-busy::before { animation-duration: 1.6s; }
+}
+@keyframes rtgsmartfade { from { opacity: 0; } }
 /* a shared group's preview: each member, and what it becomes here */
 .rt-gimp-hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .rt-gimp-hd b { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); overflow-wrap: anywhere; }
