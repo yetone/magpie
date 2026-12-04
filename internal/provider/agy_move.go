@@ -24,6 +24,10 @@ import (
 const (
 	agyCLIID      = "agy-cli"
 	agyCLIPackage = "@magpie-community/opencode-agy-cli-auth"
+	// 0.1.210: a new conversation opens its session in the agy of one
+	// quiet for a minute instead of starting another, and at most two
+	// quiet agy are kept (four requests at a time left seven agy of
+	// ~750MB; tmr11235 on X);
 	// 0.1.206: tool results that arrive after the model's final reply open
 	// the next prompt instead of a second reply glued onto the first in
 	// the same message (plugins#1961);
@@ -57,7 +61,7 @@ const (
 	// of its own, and a request of one never goes on in another's agy, so
 	// one account's 429 no longer rests the other (Archivemylife on X);
 	// 0.1.68: auth.import takes the old plugin's sign-ins
-	agyCLIMin = "0.1.206"
+	agyCLIMin = "0.1.210"
 )
 
 // AgyCLIID and AgyCLIPackage are the plugin Antigravity is signed in to
