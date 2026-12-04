@@ -606,7 +606,13 @@ func providerCmd(args []string) error {
 		}
 		to := strings.ToLower(strings.TrimSpace(p.ID))
 		p.ID = from
-		if err := provider.Save(*p); err != nil {
+		// models= is picks the user makes now, from the list as it is,
+		// though they are the ones saved before (provider.SavePicks)
+		save := provider.Save
+		if slices.ContainsFunc(rest[1:], func(kv string) bool { return strings.HasPrefix(kv, "models=") }) {
+			save = provider.SavePicks
+		}
+		if err := save(*p); err != nil {
 			return err
 		}
 		if to != from {

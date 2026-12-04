@@ -160,16 +160,25 @@ func TestClaudePicksOfEveryModelTakeOnesListedSince(t *testing.T) {
 	if got := claudeExposed(t); !slices.Equal(got, []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"}) {
 		t.Fatalf("listed since every model was picked: %v", got)
 	}
-	// a Save of the same picks keeps the list they were picked from
-	if err := SetModels("claude", []string{"claude-opus-5-5", "claude-sonnet-5-5", " claude-opus-5-5"}); err != nil {
+	// the editor's picks saved as they are, and a Save of the same picks,
+	// keep the list they were picked from
+	p, _ := find(All(), "claude")
+	if err := SetModels("claude", append(p.Picks(), " claude-opus-5-5")); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := find(All(), "claude")
 	if err := Save(p); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := find(All(), "claude"); !slices.Equal(p.PickedFrom, []string{"claude-opus-5-5"}) {
 		t.Fatalf("listed after a Save of the same picks: %v", p.PickedFrom)
+	}
+	// Haiku 5.5, listed since and shown ticked, unticked: it stays out
+	// (Alex on Discord, OpenCode Go's free models)
+	if err := SetModels("claude", []string{"claude-opus-5-5", "claude-sonnet-5-5"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeExposed(t); !slices.Equal(got, []string{"claude-opus-5-5", "claude-sonnet-5-5"}) {
+		t.Fatalf("Haiku 5.5 unticked: %v", got)
 	}
 }
 

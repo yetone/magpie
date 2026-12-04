@@ -3252,7 +3252,10 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 					fail(rw, fmt.Errorf("%s can't carry Codex's native compaction: only a provider with a Responses API, a ChatGPT account or GitHub Copilot can", cmp.Or(in.Name, in.ID)))
 					return
 				}
-				if err := provider.Save(in); err != nil {
+				// the editor's picks are made from the list it shows: a
+				// model listed since, served beside the picks and unticked
+				// there, stays out (provider.SavePicks)
+				if err := provider.SavePicks(in); err != nil {
 					fail(rw, err)
 					return
 				}

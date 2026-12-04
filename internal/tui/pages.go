@@ -673,7 +673,9 @@ func (m *model) openProviderModels(id string) {
 				ids = append(slices.Clone(ids), model)
 			}
 			p.Models = ids
-			if err := provider.Save(*p); err != nil {
+			// a toggle is a pick made now: the last model listed since
+			// turned off stays off (provider.SavePicks)
+			if err := provider.SavePicks(*p); err != nil {
 				return nil, err.Error(), false
 			}
 			items := modelOptions(id)
