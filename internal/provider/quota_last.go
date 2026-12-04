@@ -186,7 +186,7 @@ func (c *lastQuotasT) reading(key string) (SubscriptionQuota, bool) {
 		if holdEnded(out, time.Time{}, now) {
 			out.Held = false
 		}
-		out.Windows = elapsed(out.Windows, now)
+		out.Windows = elapsed(out.Windows, *out.AsOf, now)
 	}
 	return out, ok
 }

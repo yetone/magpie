@@ -226,7 +226,7 @@ func ClaudeUsingOverage(user string) bool {
 	if ok {
 		ws = e.windows(now)
 	} else {
-		ws = elapsed(keptClaudeWindows(key), now)
+		ws = elapsed(keptClaudeWindows(key), time.Time{}, now)
 	}
 	for _, w := range ws {
 		if w.Name == "Extra usage" && w.Used >= 100 {

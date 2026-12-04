@@ -32,7 +32,17 @@ type QuotaWindow struct {
 	Used      float64    `json:"used"`
 	ResetsAt  *time.Time `json:"resetsAt,omitempty"`
 	ResetSecs int64      `json:"resetSecs,omitempty"`
-	Display   string     `json:"display,omitempty"`
+	// NotReadSince is set on a window of a reading kept from before (one
+	// standing in for a read that failed or was held, keepLast's, or a
+	// Claude account's kept windows) whose reset has passed since it was
+	// read: that reset. The window has started again, so its Used is 0
+	// and its ResetsAt nil, as routing goes by (resetPassed), but nothing
+	// has read it since, so what it holds now is unknown: the GUI, the
+	// menu bar, the TUI and `magpie quota` say that, never "100% left"
+	// (shrekcg, plugins#1923: agy's held reads showed a 5 hours at 56%
+	// used as 100% left for an hour and a half).
+	NotReadSince *time.Time `json:"notReadSince,omitempty"`
+	Display      string     `json:"display,omitempty"`
 	// Text is set on a window that is its Display alone, with no share
 	// to tell: a plugin's row of what an account holds or has done
 	// (AutoClaw's 积分余额 and 每日签到, Cursor's on-demand spend, ZCode's
@@ -873,7 +883,7 @@ type claudeUsageEntry struct {
 
 // windows is what e keeps as of now, partial where /usage never read it.
 func (e claudeUsageEntry) windows(now time.Time) []QuotaWindow {
-	ws := elapsed(e.ws, now)
+	ws := elapsed(e.ws, e.at, now)
 	for i := range ws {
 		ws[i].partial = !e.whole
 	}
@@ -1180,7 +1190,7 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	// as of now, as a kept reading is: /usage gives a reset to the minute
 	// and can lag it, so a window it still counts full may have started
 	// again already
-	return elapsed(ws, time.Now()), nil
+	return elapsed(ws, now, time.Now()), nil
 }
 
 var (
@@ -1217,12 +1227,21 @@ func spareRead(ctx context.Context) bool {
 	return b
 }
 
-// elapsed is ws as of now: a window that has reset since it was read
-// starts again from nothing.
-func elapsed(ws []QuotaWindow, now time.Time) []QuotaWindow {
+// elapsed is ws, read at read, as of now: a window whose reset has passed
+// starts again from nothing (Used 0, no reset), as routing goes by. One
+// whose reset came after read is marked NotReadSince that reset: it has
+// started again since the reading, and what it holds now is unknown, not
+// full. One whose reset had passed by read is a late reading's (Claude
+// Code's /usage gives a reset to the minute and can lag it) and is left
+// unmarked. A zero read marks every window whose reset has passed.
+func elapsed(ws []QuotaWindow, read, now time.Time) []QuotaWindow {
 	out := make([]QuotaWindow, len(ws))
 	for i, w := range ws {
 		if w.ResetsAt != nil && !now.Before(*w.ResetsAt) {
+			if read.IsZero() || w.ResetsAt.After(read) {
+				at := *w.ResetsAt
+				w.NotReadSince = &at
+			}
 			w.Used, w.ResetsAt = 0, nil
 		}
 		out[i] = w

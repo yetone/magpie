@@ -252,7 +252,8 @@ func newCycle(a, b QuotaPoint) bool {
 // no share to draw, and neither has one set aside whose Used is 0 for
 // want of a share said (noShare, #4825).
 func pointOf(w QuotaWindow, at, now time.Time) (QuotaPoint, bool) {
-	if w.Unlimited || w.Text || w.noShare || w.Family != "" || w.Name == "" || math.IsNaN(w.Used) {
+	// a window started again since its reading (NotReadSince) has no share read
+	if w.Unlimited || w.Text || w.noShare || w.NotReadSince != nil || w.Family != "" || w.Name == "" || math.IsNaN(w.Used) {
 		return QuotaPoint{}, false
 	}
 	p := QuotaPoint{At: at.UTC().Truncate(time.Second), Left: math.Round(max(0, min(100, 100-w.Used))*100) / 100}

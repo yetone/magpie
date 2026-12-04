@@ -274,3 +274,18 @@ func TestAccountRowsChatGPTAPIPlanFromItsTwin(t *testing.T) {
 		t.Fatalf("the lone row: %+v", rows[1])
 	}
 }
+
+// plugins#1923: a kept window that has reset since its reading says so,
+// never "0%", and the line says the allowance is unknown
+func TestQuotaCellNotReadSince(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	reset := now.Add(-30 * time.Minute)
+	got := quotaCell(quotaSpan{Name: "5 hours", NotReadSince: &reset}, now)
+	if !strings.HasPrefix(got, "5h ") || !strings.Contains(got, "reset Dec 4 11:30, not read since") || strings.Contains(got, "%") {
+		t.Fatalf("%q", got)
+	}
+	asOf := now.Add(-time.Hour)
+	if got := quotaReadingCell(&asOf, nil, []quotaSpan{{Name: "5 hours", NotReadSince: &reset}}); !strings.Contains(got, "current allowance unknown") {
+		t.Fatalf("reading cell: %q", got)
+	}
+}

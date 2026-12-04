@@ -259,6 +259,7 @@ var zh = map[string]string{
 	"no usage reported":                                          "未报告用量",
 	"not spent":                                                  "未使用",
 	"until %s":                                                   "直到 %s",
+	"reset %s, not read since":                                   "%s 已重置，之后还没读过",
 	"Unlimited":                                                  "无限",
 	"used":                                                       "已用",
 	"%dm":                                                        "%d分钟",

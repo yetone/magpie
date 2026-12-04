@@ -1790,6 +1790,11 @@ func quotaCell(w provider.QuotaWindow, left bool, now time.Time) string {
 	if w.Unlimited {
 		return sMuted.Render(w.Name) + " " + sText.Render(tr("Unlimited"))
 	}
+	if w.NotReadSince != nil {
+		// started again since the reading kept for it: what it holds is
+		// unknown, so no meter and no share (plugins#1923)
+		return sMuted.Render(w.Name) + " " + sFaint.Render(trf("reset %s, not read since", provider.ResetClock(*w.NotReadSince, now)))
+	}
 	used := int(math.Round(math.Max(0, math.Min(100, w.Used))))
 	n, word := used, tr("used")
 	if left {

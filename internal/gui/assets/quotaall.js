@@ -63,7 +63,9 @@ function mergeQuotas(subs, now = Date.now()) {
       const m = entry(q, w);
       if (!m) continue;
       const { kind } = m;
-      if (q.asOf && w.resetsAt && Date.parse(w.resetsAt) <= now) { m.stale++; continue; }
+      // a kept window that has reset since it was read (notReadSince) is
+      // not known to be full: counted out, as stale (plugins#1923)
+      if (w.notReadSince || q.asOf && w.resetsAt && Date.parse(w.resetsAt) <= now) { m.stale++; continue; }
       m.n++;
       const held = w.heldBy && kind !== "u" && kind !== "b";
       if (held) m.held++;

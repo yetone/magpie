@@ -181,6 +181,20 @@ func TestTextQuotaCell(t *testing.T) {
 	}
 }
 
+// plugins#1923: a kept window that has reset since its reading reads as
+// not read since, with no meter and no share, where its used 0 read
+// "100% left"
+func TestNotReadSinceQuotaCell(t *testing.T) {
+	now := time.Now()
+	reset := now.Add(-30 * time.Minute)
+	for _, left := range []bool{false, true} {
+		got := quotaCell(provider.QuotaWindow{Name: "5 hours", NotReadSince: &reset}, left, now)
+		if !strings.Contains(got, "not read since") || !strings.Contains(got, provider.ResetClock(reset, now)) || strings.Contains(got, "%") || strings.Contains(got, "░") {
+			t.Fatalf("not read since: %q", got)
+		}
+	}
+}
+
 // The Usage page shows, under the gateway's calls, those the agents made
 // on their own, read from their session files, as the app's Usage page
 // counts them (Kumo31 on Discord: Codex used outside magpie wasn't in the

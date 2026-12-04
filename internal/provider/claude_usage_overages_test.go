@@ -40,7 +40,7 @@ func TestClaudeUsageOverages(t *testing.T) {
 		t.Fatal("an account on overages read as having room")
 	}
 	// past the session's reset, the row is gone with it
-	if usedPast(SubscriptionQuota{Windows: elapsed(ws, now.Add(3*time.Hour))}, 98, now.Add(3*time.Hour)) {
+	if usedPast(SubscriptionQuota{Windows: elapsed(ws, now, now.Add(3*time.Hour))}, 98, now.Add(3*time.Hour)) {
 		t.Fatal("still spent after the used-up window renewed")
 	}
 	// on overages with every window under the line it names (a model's
