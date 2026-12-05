@@ -80,6 +80,20 @@ switching to one of the user's own recipes changes only the target order.
 `TestBiliSummarySwitchKeepsOwnRecipeContext` and
 `TestBiliSummaryOlderModelsGetTheirWindow` cover those boundaries.
 
+When the first summary target is magpie's recipe and the file has no
+`compress.externalSummary.budget`, the same save writes
+`{"targetTimeoutMs": 120000, "totalTimeoutMs": 240000}`
+(`biliGatewayBudget`). bili's own budget gives a target 25s and the batch
+50s. Its summary call doesn't stream, and the gateway may hold a busy
+model's request for 60s (`provider.PatienceDefault`) before it answers.
+With that budget a free reasoning model (Hy4 flash Free) timed out on
+every compress, and three timeouts paused summaries for the session. A
+file picked before this gets the budget on its next save, like the
+windows above. A budget the user wrote, even `{}` or a single key, is
+left as written. A chain led by one of the user's own recipes, or a
+`magpie` recipe that isn't magpie's, gets nothing.
+`TestBiliSummaryGatewayBudget` covers those cases.
+
 Cursor's project hooks reuse the user-wide event and matcher mappings
 (`cursorHookSpec`); their entries and records stay with the project, and
 `syncProjectHooks` removes only its unchanged entries when a hook is
