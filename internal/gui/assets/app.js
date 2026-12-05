@@ -6449,7 +6449,7 @@ function renderProviders(quiet) {
     // (#499): its logo is the handle, as an agent row's is
     row.append(p.off ? icon(p.icon || "generic") : providerHandle(p, row), who, uses, key, providerSwitch(p), chev);
     // right-click: Move to Top, Move Up, Move Down, Move to Bottom (#1614),
-    // Move to group (pvgroups.js)
+    // Move to group, Remove (pvgroups.js); a row switched off too
     row.oncontextmenu = (ev) => { ev.preventDefault(); pvg().then(() => self.pvMenu?.(row.querySelector(".pv-handle") || row.firstChild, p, { x: ev.clientX, y: ev.clientY })); };
     row.onclick = async () => {
       if (!await leaveDraft()) return;

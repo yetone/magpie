@@ -148,7 +148,9 @@
 
   // pvMenu: a row's right-click (#1614): Move to top, up, down, to bottom,
   // Move to group, Use first, Never a fallback, Only on this device; on a
-  // provider switched off, Move to group alone
+  // provider switched off, Move to group alone. Remove last on both, the
+  // editor's own with its question (@Mon01759765219 on X: a key's provider,
+  // one turned off too, was removed only from the editor's corner)
   window.pvMenu = function (anchor, p, at) {
     if (!anchor) return;
     const again = agentMenu?.anchor === anchor;
@@ -157,7 +159,8 @@
     const on = onProviderIds(), shown = shownProviderIds(p.id);
     const i = on.indexOf(p.id), k = shown.indexOf(p.id);
     const move = { name: "Move to group", icon: FOLDER, sep: i >= 0, run: () => pvMoveMenu(anchor, [p.id], at) };
-    if (i < 0) return openRowMenu(anchor, [move], at);
+    const remove = { name: "Remove", icon: CROSS, sep: !0, run: async () => { if (await leaveDraft()) providerAction("delete", { id: p.id }, t("{name} removed", { name: p.name })); } };
+    if (i < 0) return openRowMenu(anchor, [move, remove], at);
     openRowMenu(anchor, [
       { name: "Move to top", icon: MOVE_TOP, key: ALT + SHIFT + "↑", off: i === 0, run: () => arrangeProvider(p.id, 0) },
       { name: "Move up", icon: MOVE_UP, key: ALT + "↑", off: k <= 0, run: () => stepProvider(p.id, -1) },
@@ -168,6 +171,7 @@
       { name: "Never a fallback", icon: p.noStandIn ? CHECK : "", run: () => accountAction("provider/standin", { id: p.id, noStandIn: !p.noStandIn }, t(p.noStandIn ? "{name} can be a fallback again" : "{name} is never a fallback for another model", { name: p.name })) },
       { name: "Only on this device", icon: p.thisDevice ? CHECK : "", sep: !0, run: () => accountAction("provider/thisdevice", { id: p.id, thisDevice: !p.thisDevice }) },
       ...magpie.actions?.("provider", { provider: { id: p.id, name: p.name } }) || [],
+      remove,
     ], at);
   };
 })();

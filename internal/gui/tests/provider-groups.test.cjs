@@ -163,7 +163,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator('#providers > .row.provider[data-id="relay-a"] .name').click({ button: "right" });
         let menu = page.locator(".pop.row-menu");
         await menu.waitFor();
-        assert.deepEqual(await menu.locator(".rm-name").allTextContents(), await Promise.all(["Move to top", "Move up", "Move down", "Move to bottom", "Move to group", "Use first", "Never a fallback", "Only on this device"].map((k) => tr(k))));
+        assert.deepEqual(await menu.locator(".rm-name").allTextContents(), await Promise.all(["Move to top", "Move up", "Move down", "Move to bottom", "Move to group", "Use first", "Never a fallback", "Only on this device", "Remove"].map((k) => tr(k))));
         await page.keyboard.press("Escape");
         await menu.waitFor({ state: "detached" });
         await page.locator("#pvQ").fill("relay");
@@ -213,13 +213,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await bar.waitFor({ state: "hidden" });
         assert.deepEqual(s.groups()[0].members, ["relay-a", "relay-b", "relay-c"]);
 
-        // one switched off: its menu is Move to group alone; in the group
+        // one switched off: its menu is Move to group and Remove; in the group
         // it is dimmed, after the ones on, and gone from Turned off
         await page.locator("#foldOff").click();
         await page.locator('#offProviders > .row.provider[data-id="relay-off"] .name').click({ button: "right" });
         await menu.waitFor();
-        assert.deepEqual(await menu.locator(".rm-name").allTextContents(), [await tr("Move to group")]);
-        await menu.locator(".rm-item").click();
+        assert.deepEqual(await menu.locator(".rm-name").allTextContents(), [await tr("Move to group"), await tr("Remove")]);
+        await menu.locator(".rm-item").first().click();
         await menu.waitFor();
         await menu.locator(".rm-item", { hasText: "Relays" }).click();
         await page.waitForFunction(() => document.querySelector('.pv-glist > .row.provider.off[data-id="relay-off"]'));

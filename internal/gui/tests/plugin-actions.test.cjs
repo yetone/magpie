@@ -114,7 +114,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await row.locator(".name").click({ button: "right" });
           await page.locator(".pop.row-menu").waitFor();
           const pvItems = await menuNames(page);
-          assert.equal(pvItems.at(-1), want[lang], `${where}: provider menu`);
+          // a plugin's item comes before Remove, which ends the menu
+          assert.deepEqual(pvItems.slice(-2), [want[lang], await page.evaluate(() => t("Remove"))], `${where}: provider menu`);
           assert.ok(await page.locator(".pop.row-menu").evaluate((m) => m.getBoundingClientRect().right <= innerWidth + 1), `${where}: menu fits`);
           await page.locator(".pop.row-menu .rm-item", { hasText: want[lang] }).click();
           await page.waitForFunction(() => view === "plugin-row-tools");
