@@ -28,6 +28,11 @@ func Helping() bool {
 // before it is ended: a script in a builtin doesn't hear the interrupt.
 var grace = 2 * time.Second
 
+// overHeap is the helper's exit code when its heap watcher ended it. The
+// watcher can't always say so first: the script, stopped at the same cap
+// by the interpreter, may be writing its result just then (#8781).
+const overHeap = 3
+
 // start is what the gateway gives the helper first.
 type start struct {
 	Script
@@ -106,7 +111,9 @@ func Run(ctx context.Context, exe string, sc Script, lim Limits, run Call) any {
 			stdin.Close()
 			cmd.Wait()
 			why := "its runner quit"
-			if s := errs.String(); strings.Contains(s, "out of memory") {
+			if st := cmd.ProcessState; st != nil && st.ExitCode() == overHeap {
+				why = fmt.Sprintf("it used more than %d MB of memory", lim.Heap>>20)
+			} else if s := errs.String(); strings.Contains(s, "out of memory") {
 				why = "it ran out of memory"
 			} else if s != "" {
 				why += ": " + lastLine(s)
@@ -172,7 +179,7 @@ func Main() int {
 				if wmu.TryLock() {
 					enc.Encode(said{Stopped: fmt.Sprintf("it used more than %d MB of memory", s.Limits.Heap>>20)})
 				}
-				os.Exit(3)
+				os.Exit(overHeap)
 			}
 		}
 	}()
