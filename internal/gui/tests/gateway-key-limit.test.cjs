@@ -60,8 +60,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const scrolled = async () => [await view.evaluate((v) => v.scrollTop), await page.evaluate(() => window.scrollY)];
       await page.mouse.move(500, 300);
       await page.mouse.wheel(0, 120);
-      await page.waitForTimeout(100);
-      const at = await scrolled();
+      // WebKit can still be a pixel short of the wheel's end 100ms on (119,
+      // then 120): wait until two looks 50ms apart agree
+      let at = await scrolled();
+      for (let i = 0; i < 50; i++) {
+        await page.waitForTimeout(50);
+        const now = await scrolled();
+        if (now[0] === at[0] && now[1] === at[1] && now[0] > 0) break;
+        at = now;
+      }
       // open Work's editor: staged, nothing sent
       await row("work").getByRole("button", { name: w.limit, exact: true }).click();
       const ed = row("work").locator(".key-limit-ed");
