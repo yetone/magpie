@@ -3,9 +3,13 @@
 package gui
 
 import (
+	"fmt"
 	"image"
+	"image/color"
 	"log"
+	"os"
 	"reflect"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -165,17 +169,19 @@ func watchTrayScheme(f func(light bool)) {
 // and the host scales it: GNOME's AppIndicator takes the smallest pixmap of
 // 16px a scale or more, Quickshell the smallest that fits and KDE the
 // nearest, so each gets the size hinted for it; XFCE and waybar take the
-// largest and scale it down, as before. Wails also sends the colour
-// premultiplied where the item's ARGB is straight, which dimmed every
-// soft edge; these are straight. false until the tray is up.
+// largest and scale it down, as before. Those hosts read the colour
+// straight, as KDE's own does: Wails sent it premultiplied, which dimmed
+// every soft edge. swaybar reads it premultiplied (trayHostsPremultiply),
+// so it gets it so. false until the tray is up.
 func setTrayBirds(tray *application.SystemTray, light bool) (ok bool) {
 	props := trayProps(tray)
 	if props == nil {
 		return false
 	}
+	premul := trayHostsPremultiply()
 	var px []application.PX
 	for _, b := range linuxTrayBirds(linuxTrayColour(light)) {
-		px = append(px, trayPixmap(b))
+		px = append(px, trayPixmap(b, premul))
 	}
 	if len(px) == 0 {
 		return false
@@ -198,25 +204,130 @@ func setTrayBirds(tray *application.SystemTray, light bool) (ok bool) {
 }
 
 // trayPixmap is an image as a StatusNotifierItem pixmap: ARGB32 in
-// network byte order, the colour not premultiplied.
-func trayPixmap(img *image.NRGBA) application.PX {
+// network byte order, the colour straight, or premultiplied for a host
+// that reads it so. A pixel with no alpha has no colour either way:
+// swaybar hands the bytes to cairo as they are, and a transparent pixel
+// that kept the bird's white painted white over the bar, so the whole
+// square was white (thanh_thi56364 on X, sway with i3status-rs).
+func trayPixmap(img *image.NRGBA, premul bool) application.PX {
 	b := img.Bounds()
 	pix := make([]byte, 0, b.Dx()*b.Dy()*4)
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			c := img.NRGBAAt(x, y)
+			switch {
+			case c.A == 0:
+				c = color.NRGBA{}
+			case premul:
+				c.R, c.G, c.B = mulAlpha(c.R, c.A), mulAlpha(c.G, c.A), mulAlpha(c.B, c.A)
+			}
 			pix = append(pix, c.A, c.R, c.G, c.B)
 		}
 	}
 	return application.PX{W: b.Dx(), H: b.Dy(), Pix: pix}
 }
 
+// mulAlpha is v premultiplied by a, rounded.
+func mulAlpha(v, a uint8) uint8 {
+	return uint8((uint(v)*uint(a) + 127) / 255)
+}
+
+// premultipliedHosts are the tray hosts, by process name, that read an
+// item's pixmap as premultiplied: swaybar makes a CAIRO_FORMAT_ARGB32
+// surface of the bytes as they come (swaybar/tray/item.c reload_sni, sway
+// 1.9 to 1.12) and draws it OVER the bar. Every other host the bird is
+// drawn for (GNOME's AppIndicator, KDE, XFCE, waybar, Quickshell) reads it
+// straight.
+var premultipliedHosts = map[string]bool{"swaybar": true}
+
+// trayHostsPremultiply says whether every StatusNotifierHost on the
+// session bus reads pixmaps premultiplied (hostsPremultiply); false with
+// none, or when one can't be told.
+func trayHostsPremultiply() bool {
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return false
+	}
+	var names []string
+	if conn.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&names) != nil {
+		return false
+	}
+	var comms []string
+	for _, n := range names {
+		if !trayHostName(n) {
+			continue
+		}
+		var pid uint32
+		if conn.BusObject().Call("org.freedesktop.DBus.GetConnectionUnixProcessID", 0, n).Store(&pid) != nil {
+			comms = append(comms, "") // unknown: read straight
+			continue
+		}
+		b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+		comms = append(comms, strings.TrimSpace(string(b)))
+	}
+	return hostsPremultiply(comms)
+}
+
+// hostsPremultiply says whether the hosts named (by process) all read
+// pixmaps premultiplied: one IconPixmap is read by every host, and a
+// straight one is what the others are drawn right from. With swaybar
+// beside a straight host, swaybar gets straight colour too: its soft edges
+// come out at the bird's full colour, but its transparent pixels stay
+// clear (trayPixmap).
+func hostsPremultiply(comms []string) bool {
+	for _, c := range comms {
+		if !premultipliedHosts[c] {
+			return false
+		}
+	}
+	return len(comms) > 0
+}
+
+// trayHostName says whether a bus name is a StatusNotifierHost's, as
+// hosts name themselves (org.kde. or org.freedesktop.
+// StatusNotifierHost-<pid>).
+func trayHostName(n string) bool {
+	return strings.HasPrefix(n, "org.kde.StatusNotifierHost-") ||
+		strings.HasPrefix(n, "org.freedesktop.StatusNotifierHost-")
+}
+
+// watchTrayHosts calls f each time a StatusNotifierHost comes or goes
+// (NameOwnerChanged), on a connection of its own as watchTrayScheme's: a
+// swaybar started after magpie, or a bar swapped for another, gets the
+// pixmap it reads.
+func watchTrayHosts(f func()) {
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return
+	}
+	if err := conn.AddMatchSignal(
+		dbus.WithMatchSender("org.freedesktop.DBus"),
+		dbus.WithMatchInterface("org.freedesktop.DBus"),
+		dbus.WithMatchMember("NameOwnerChanged"),
+	); err != nil {
+		conn.Close()
+		return
+	}
+	ch := make(chan *dbus.Signal, 16)
+	conn.Signal(ch)
+	for s := range ch {
+		if len(s.Body) < 1 {
+			continue
+		}
+		if n, _ := s.Body[0].(string); trayHostName(n) {
+			f()
+		}
+	}
+}
+
 // keepTrayBirds gives the tray every size of the bird (setTrayBirds) once
 // it is up, a moment after the app has started, as dropTrayName waits for
-// it, in the colour for the scheme the desktop prefers by then.
+// it, in the colour for the scheme the desktop prefers by then, and again
+// each time a tray host comes or goes (watchTrayHosts).
 func keepTrayBirds(tray *application.SystemTray) {
 	for range 120 {
 		if setTrayBirds(tray, traySchemeLight()) {
+			go watchTrayHosts(func() { setTrayBirds(tray, traySchemeLight()) })
 			return
 		}
 		time.Sleep(500 * time.Millisecond)
