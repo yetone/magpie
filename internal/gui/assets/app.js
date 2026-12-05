@@ -6357,6 +6357,11 @@ function renderProviders(quiet) {
     const lapsed = inUse.length > 0 && inUse.every((l) => l.lapsed);
     const sub = el("div", "sub", (p.account ? t(lapsed ? "{user} is signed out" : "signed in as {user}", { user: p.account.user }) : p.host) + " · " + models), ru = p.remoteUpdate;
     if (ru) sub.append(" · ", Object.assign(el("span", "rup", t(ru.say, ru)), { title: t(ru.tip, ru) }));
+    // an account its vendor disabled, named on the row (restLineOf)
+    for (const [user, rs] of Object.entries(p.accountRests || {})) {
+      const r = rs.find((x) => x.by === "disabled" && !x.notice && restShown(x));
+      if (r) sub.append(" · ", el("span", "acct-off", t("{user} disabled by {vendor}", { user, vendor: r.vendor || t("the vendor") })));
+    }
     who.append(name, sub);
     const uses = window.agentModelUses?.(p, lapsed) || el("div", "uses");
     let key;
@@ -15297,53 +15302,6 @@ function splitKeys(text) {
   }
   return out;
 }
-// restShown: a rest in force, or a rate limit or quota whose rest ended
-// before the limit did (r.notice, gateway.LimitNotice, @eachg0 on X):
-// shown till the time the vendor named, or, with none, till the gateway
-// drops it once the account or key answers again
-const restShown = (r) => !!r && (r.notice && !(Date.parse(r.until) > 0) || new Date(r.until) > Date.now());
-// a rest's line: why, till when, the vendor's words, Try now (#1869). A
-// notice says when the limit resets, or since when, and has no Try now:
-// nothing rests. The chip is the line (canlee886 on X, 12-04: agy's
-// "Third-party quota reached. Please switch to Gemini models…" beside
-// each model's chip made the account's row tall): the vendor's words, what
-// the rest means and what Try now does are its .hint lines, which rest
-// out of sight where there is hover and settingshints.js shows whole in
-// its card (.hint-row); a touch screen keeps the vendor's words in place.
-function restLineOf(r, model, title, name, lifted) {
-  const e = Date.parse(r.until) > 0, why = (r.status ? r.status + " " : "") + t(keyFail(r)), time = restBack(r.notice && !e ? r.at : r.until);
-  const s = el("span", "key-rest", r.notice ? (model ? model + " " : "") + t(e ? "{why} · resets at {time}" : "{why} since {time}", { why, time }) : (model ? t("{model} resting · {why} · back at {time}", { model, why, time }) : t("Resting · {why} · back at {time}", { why, time })) + (r.probed ? " · " + t("checked in the background, back as soon as it answers") : ""));
-  const go = el("button", "text key-unrest", t("Try now"));
-  go.onclick = async (e) => {
-    e.stopPropagation();
-    go.classList.add("busy");
-    try {
-      await api("gateway/unrest", { key: r.key });
-      lifted();
-      renderProviders();
-      status(t("{key} is asked again from the next request", { key: name }), "ok");
-    } catch (err) { go.classList.remove("busy"); statusErr(err); }
-  };
-  // its .hint lines: .key-rest-said, then .key-rest-why (what the rest
-  // means, and what Try now does)
-  const line = el("div", "key-rest-line hint-row", s), add = (c, x) => line.append(el("span", "hint key-rest-" + c, x));
-  if (r.error) add("said", r.error);
-  add("why", r.notice ? t(e ? "The gateway asks it again; this shows until the limit resets" : "The gateway asks it again; this shows until a request on it is answered") : title);
-  // a key reaches the card: a notice has no Try now to stop on
-  if (r.notice) s.tabIndex = 0;
-  else line.append(go), add("why", t("Ends the rest: the next request asks it again. Refused again, it rests again."));
-  return line;
-}
-
-const accountRestLines = (p, user) => {
-  const u = String(user).toLowerCase(), rs = p.accountRests?.[u] || [];
-  return rs.filter(restShown).map((r) => restLineOf(r, r.model, r.model ? t("Until then {model} goes to another account; its other models are used as before", { model: r.model }) : t("The gateway passes this account over until then, and tries the next one"), r.model ? r.model + " · " + user : user, () => p.accountRests[u] = rs.filter((x) => x !== r)));
-};
-
-// a key's rest, worded as the Routing page words a failure
-const KEY_FAIL = { rate: "rate limited", credit: "out of credit", quota: "quota used up", other: "failed", auth: "sign-in required", verify: "needs verification", refused: "refused (safety filter)", proxy: "proxy not reachable", slow: "slow to start", suspended: "suspended by the vendor" };
-// Rest.Rate: the vendor called it a rate limit
-const keyFail = (r) => r.why === "quota" && r.rate ? KEY_FAIL.rate : KEY_FAIL[r.why] || "failed";
 
 // protoPicker: which protocol a key works with. Some relays hand out one
 // key for Anthropic and another for OpenAI; a key set to one is used on

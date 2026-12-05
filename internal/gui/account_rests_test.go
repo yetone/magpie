@@ -35,6 +35,9 @@ func TestAccountRestsInProviderState(t *testing.T) {
 		return []gateway.Rest{
 			{Why: "quota", Status: 429, Until: until, By: "resets", Key: "workbuddy-ai@max.lee@example.com/gpt-6-astra", Model: "gpt-6-astra", Error: said},
 			{Why: "rate", Status: 429, Until: until, By: "cooldown", Key: "workbuddy-ai@other@example.com"},
+			// disabled for the vendor's terms: who did it goes with it
+			// (canlee886 on X, 12-05)
+			{Why: "restricted", Status: 403, Until: until, By: "disabled", Vendor: "Google", Key: "workbuddy-ai@banned@example.com"},
 		}
 	}
 	defer func() { restsUnder = was }()
@@ -57,6 +60,10 @@ func TestAccountRestsInProviderState(t *testing.T) {
 	}
 	if o := got.AccountRests["other@example.com"]; len(o) != 1 || o[0].Model != "" || o[0].Key != "workbuddy-ai@other@example.com" || o[0].Why != "rate" {
 		t.Fatalf("other: %+v", o)
+	}
+
+	if o := got.AccountRests["banned@example.com"]; len(o) != 1 || o[0].By != "disabled" || o[0].Vendor != "Google" || o[0].Status != 403 {
+		t.Fatalf("banned: %+v (%s)", o, b)
 	}
 
 	// a provider with keys, none resting: nothing, and not asked by "@"

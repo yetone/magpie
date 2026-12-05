@@ -21,7 +21,7 @@ import (
 const agyBridgeSuspended = `{"type":"error","error":{"type":"permission_error","message":"agy bridge: Google has disabled this account's access to Antigravity for violating the Terms of Service (HTTP 403: \"This service has been disabled in this account for violation of Terms of Service\"). Submit an appeal with Google before using this account again.","status":403,"noRetry":true}}`
 
 // An account Google suspended, said in the plugin's stream after its 200,
-// is asked once and rests as restricted, in every protocol the agent
+// is asked once and rests as disabled by Google, in every protocol the agent
 // speaks: the error event names its 403, and the try fails as it. Read by
 // its words instead, it was a 502 that passes, and the request was sent
 // to the suspended account again and again (dmiedog's dsh, plugins#1563:
@@ -90,8 +90,8 @@ func TestAgyCLISuspendedAskedOnce(t *testing.T) {
 				t.Fatalf("%d asks over %d tries for %d accounts: %v", n, len(r.Tries), c.accounts, asked)
 			}
 			for i, tr := range r.Tries {
-				if tr.Status != http.StatusForbidden || tr.Fail != failRestricted || tr.Rest == nil || tr.Rest.By != "restricted" {
-					t.Errorf("try %d (%s): status %d, fails %q, rests %+v; want 403 restricted", i, tr.ID, tr.Status, tr.Fail, tr.Rest)
+				if tr.Status != http.StatusForbidden || tr.Fail != failRestricted || tr.Rest == nil || tr.Rest.By != "disabled" || tr.Rest.Vendor != "Google" {
+					t.Errorf("try %d (%s): status %d, fails %q, rests %+v; want 403 disabled by Google", i, tr.ID, tr.Status, tr.Fail, tr.Rest)
 				}
 			}
 		})

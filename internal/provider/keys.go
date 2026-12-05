@@ -120,8 +120,11 @@ type KeyRest struct {
 	// rest as soon as it answers (gateway/rest_probe.go)
 	Probed bool `json:"probed,omitempty"`
 	// By: what set how long (gateway.Rest.By): "resets" or "retry-after"
-	// when the vendor named the time
+	// when the vendor named the time, "disabled" for an account its
+	// vendor disabled, out until the user acts
 	By string `json:"by,omitempty"`
+	// Vendor: who disabled it, for a "disabled" rest (gateway.Rest.Vendor)
+	Vendor string `json:"vendor,omitempty"`
 	// Model: the one model resting, the account still answering its
 	// others; "" for the whole account or key
 	Model string `json:"model,omitempty"`

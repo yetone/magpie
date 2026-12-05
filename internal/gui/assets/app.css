@@ -3498,6 +3498,8 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .acc .key-rest-line .key-rest { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .acc .key-rest-line .key-spend-next { color: var(--muted); background: var(--pill-hover); }
 .acc .key-rest-line .key-unrest { flex: none; white-space: nowrap; }
+.acc .key-rest.off { color: var(--red); background: var(--red-soft); }
+.row .sub .acct-off { color: var(--red); }
 /* the vendor's words are read whole (Zhenbao TONG: agy's "Individual
    quota reached …" cut at "rea…", its reset with it). Where there is
    hover they rest out of sight with what the rest means and what Try now
