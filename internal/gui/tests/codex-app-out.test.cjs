@@ -13,7 +13,10 @@
 // too: the Codex app ties "Connect your phone" to its ChatGPT account, which
 // it doesn't read while magpie is the provider (Mugenrikka on X: the phone
 // stopped connecting and the profile was gone, with nothing saying why or
-// that Keep on ChatGPT has them back). Every language, both engines,
+// that Keep on ChatGPT has them back). Beside it, Always magpie keeps Codex
+// on magpie for good, posted as the sign-in's gateway, so nothing switches
+// at the limit or the reset (#6140, KeJunMao and yrmkejun on X: "how do I
+// make magpie take over all the time"). Every language, both engines,
 // wide and narrow. No backend, the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -30,11 +33,11 @@ const codex = (appOut) => ({
 });
 
 const words = {
-  en: { until: "On magpie until", reset: "On magpie until the reset", stuck: "quit and reopen the Codex app", off: "cloud tasks", browser: "browser use", phone: "its phone connection", keep: "Keep on ChatGPT" },
-  zh: { until: "由 magpie 接管至", reset: "由 magpie 接管至额度重置", stuck: "退出并重新打开 Codex 应用", off: "云端任务", browser: "浏览器操作", phone: "手机连接", keep: "保持 ChatGPT" },
-  "zh-TW": { until: "由 magpie 接管至", reset: "由 magpie 接管至額度重設", stuck: "結束並重新開啟 Codex 應用", off: "雲端任務", browser: "瀏覽器操作", phone: "手機連線", keep: "保持 ChatGPT" },
-  ja: { until: "まで magpie が処理", reset: "リセットまで magpie が処理", stuck: "Codex アプリを終了して開き直して", off: "クラウドタスク", browser: "ブラウザ操作", phone: "スマートフォンとの接続", keep: "ChatGPT のまま" },
-  de: { until: "Über magpie bis", reset: "Über magpie bis zum Zurücksetzen", stuck: "beende die Codex-App", off: "Cloud-Aufgaben", browser: "Browser-Nutzung", phone: "Verbindung zum Handy", keep: "Bei ChatGPT bleiben" },
+  en: { until: "On magpie until", reset: "On magpie until the reset", stuck: "quit and reopen the Codex app", off: "cloud tasks", browser: "browser use", phone: "its phone connection", keep: "Keep on ChatGPT", always: "Always magpie" },
+  zh: { until: "由 magpie 接管至", reset: "由 magpie 接管至额度重置", stuck: "退出并重新打开 Codex 应用", off: "云端任务", browser: "浏览器操作", phone: "手机连接", keep: "保持 ChatGPT", always: "始终 magpie" },
+  "zh-TW": { until: "由 magpie 接管至", reset: "由 magpie 接管至額度重設", stuck: "結束並重新開啟 Codex 應用", off: "雲端任務", browser: "瀏覽器操作", phone: "手機連線", keep: "保持 ChatGPT", always: "始終 magpie" },
+  ja: { until: "まで magpie が処理", reset: "リセットまで magpie が処理", stuck: "Codex アプリを終了して開き直して", off: "クラウドタスク", browser: "ブラウザ操作", phone: "スマートフォンとの接続", keep: "ChatGPT のまま", always: "常に magpie" },
+  de: { until: "Über magpie bis", reset: "Über magpie bis zum Zurücksetzen", stuck: "beende die Codex-App", off: "Cloud-Aufgaben", browser: "Browser-Nutzung", phone: "Verbindung zum Handy", keep: "Bei ChatGPT bleiben", always: "Immer magpie" },
 };
 
 function serve(lang, agents, sets = []) {
@@ -103,19 +106,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.doesNotMatch(s, /\{\w+\}/);
             const side = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
             assert.ok(side <= 1, "scrolls sideways: " + side);
-            const keep = page.locator(`${row} .ag-app-out + .ag-vl button`);
-            assert.equal((await keep.textContent()).trim(), w.keep);
-            const box = await keep.boundingBox(), vw = page.viewportSize().width;
-            assert.ok(box && box.x >= 0 && box.x + box.width <= vw + 0.5, "Keep on ChatGPT is on the page: " + JSON.stringify(box));
+            assert.ok(s.includes(w.always), "the row opened names Always magpie: " + s);
+            assert.ok(title.includes(w.always), "the hover names Always magpie: " + title);
+            const buttons = page.locator(`${row} .ag-app-out + .ag-vl button`);
+            assert.deepEqual((await buttons.allTextContents()).map((b) => b.trim()), [w.keep, w.always]);
+            const vw = page.viewportSize().width;
+            for (const b of await buttons.all()) {
+              const box = await b.boundingBox();
+              assert.ok(box && box.x >= 0 && box.x + box.width <= vw + 0.5, "the button is on the page: " + JSON.stringify(box));
+            }
+            // Keep on ChatGPT for the first case, Always magpie for the others
+            const pick = kind === "until" ? 0 : 1;
             // the row grows open on a spring: pressed once it has, as a
             // reader would, the button the top thing where it is
-            await page.waitForFunction(() => {
-              const b = document.querySelector('.row.agent[data-id="codex"] .ag-app-out + .ag-vl button'), r = b.getBoundingClientRect();
+            await page.waitForFunction((i) => {
+              const b = document.querySelectorAll('.row.agent[data-id="codex"] .ag-app-out + .ag-vl button')[i], r = b.getBoundingClientRect();
               return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
-            });
-            await keep.click();
+            }, pick);
+            await buttons.nth(pick).click();
             await page.waitForFunction(() => !document.querySelector('.row.agent[data-id="codex"] .ag-app-out'));
-            assert.deepEqual(sets, [{ agent: "codex", field: "login", value: "chatgpt" }]);
+            assert.deepEqual(sets, [{ agent: "codex", field: "login", value: pick ? "gateway" : "chatgpt" }]);
             assert.deepEqual(errors, []);
             await page.close();
           });

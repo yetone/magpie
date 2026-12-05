@@ -184,7 +184,7 @@ func codexAppRoute() (route string, out, known bool) {
 		b.WriteString("magpie.requires_openai_auth=" + t["requires_openai_auth"] + "\n")
 	}
 	if out {
-		b.WriteString("out\n")
+		b.WriteString(provider.CodexRouteOut)
 	}
 	return b.String(), out, true
 }

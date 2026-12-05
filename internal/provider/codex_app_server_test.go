@@ -85,7 +85,7 @@ func stubCodexApp(t *testing.T) *codexAppStub {
 	CodexAppRoute = func() (string, bool, bool) {
 		r := s.route
 		if s.on {
-			r += "|out"
+			r += CodexRouteOut
 		}
 		return r, s.on, s.known
 	}

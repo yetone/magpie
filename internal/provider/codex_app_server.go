@@ -62,6 +62,11 @@ import (
 // pick would restart it.
 var CodexAppRoute func() (route string, out, known bool)
 
+// CodexRouteOut ends a CodexAppRoute route while out is true: the rest is
+// Codex's config alone, so a takeover's end that left the config as it
+// was is told apart (codexAppStep's quietEnd).
+const CodexRouteOut = "out\n"
+
 // CodexAppDesk is set by the agent package: when magpie named its model
 // list for the Codex app in Codex's config (model_catalog_json beside the
 // ChatGPT sign-in), zero while it names none or the time isn't known. The
@@ -585,10 +590,17 @@ func codexAppStep(ctx context.Context, now time.Time, busy func() (int, time.Tim
 	c.Lock()
 	switched := c.switched
 	wasOut := c.seen && c.out
+	wasRoute := c.route
 	c.Unlock()
+	// the takeover ended with Codex's config as it was, on a provider that
+	// takes no ChatGPT account: the sign-in made Always magpie while magpie
+	// served Codex (#6140). The app-servers the takeover started read no
+	// account, as Always magpie has them, so nothing is restarted, and
+	// nothing says the app is still on the takeover's (CodexAppBack)
+	quietEnd := wasOut && !out && strings.TrimSuffix(wasRoute, CodexRouteOut) == route && codexNoAccount()
 	// the takeover ending now: by the user's hand (CodexTakeoverOff), or
 	// by the reset, which is magpie's own change
-	offByHand := wasOut && !out && CodexTakeoverOff != nil && CodexTakeoverOff()
+	offByHand := wasOut && !out && !quietEnd && CodexTakeoverOff != nil && CodexTakeoverOff()
 	// an account switch is nothing to an app-server on a provider that
 	// takes no ChatGPT account (CodexNoAccount): it is forgotten, and a
 	// route change later restarts it all the same
@@ -601,7 +613,10 @@ func codexAppStep(ctx context.Context, now time.Time, busy func() (int, time.Tim
 	c.Lock()
 	// at the first look only a used-up account's app-servers are ended:
 	// what the others read before magpie started isn't known
-	changed := !c.seen && out || c.seen && c.route != route || c.switched
+	changed := !c.seen && out || c.seen && c.route != route && !quietEnd || c.switched
+	if quietEnd && !c.switched {
+		log.Printf("codex: Codex's sign-in is now Always magpie while magpie served it; the Codex app's app-server is left running, on no ChatGPT account as before")
+	}
 	// magpie becoming Codex's provider for the used-up account: the
 	// app-servers are on that account, and a turn left open on it when
 	// quota ran out mid-turn would hold their restart, and the app's grey
