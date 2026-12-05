@@ -1342,8 +1342,9 @@ func reachNow(l *Library) reach {
 			}
 		}
 	}
+	remotes := l.remotes()
 	for _, a := range awayAgents(func(id string) bool {
-		return r.mcp[id] != nil || r.shapes[id] != nil || slices.Contains(l.RemoteAgents, id)
+		return r.mcp[id] != nil || r.shapes[id] != nil || slices.Contains(remotes, id)
 	}) {
 		id := a.ID
 		r.shapes[id] = a.Shape
@@ -1353,7 +1354,7 @@ func reachNow(l *Library) reach {
 			r.hubReady[id] = l.server(HubEntry) == nil
 		}
 	}
-	for _, id := range l.RemoteAgents {
+	for _, id := range remotes {
 		if r.mcp[id] == nil && r.shapes[id] == nil {
 			r.remote = append(r.remote, id)
 			r.order = append(r.order, id)

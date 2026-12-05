@@ -1180,6 +1180,10 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			// address, kept with its settings, or on again as it was
 			// (swang20201 on X)
 			res, err = library.ServerOn(in.Name, in.On)
+		case "servers/forget-remote":
+			// an agent on another computer off the lists now, its servers
+			// with it, until it connects again (五斤二十一 on Discord)
+			res, err = library.ForgetRemote(in.Agent)
 		case "servers/agents-all":
 			res, err = library.EveryServerAgents(in.Agents, in.On)
 		case "servers/agents-some":

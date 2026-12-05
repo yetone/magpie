@@ -7,8 +7,11 @@
 // a click posts servers/agents with it, a server kept direct is blocked
 // for it, and By agent lists it. This computer's own agents stay unshown
 // in gateway mode, in By agent too, and the tabs stay Instructions, MCP
-// and Skills. In every language, both engines, at
-// 1100px (no agents here) and 420px (gateway mode): no sideways scroll.
+// and Skills. 五斤二十一 on Discord: a client that tried every agent's
+// address left a chip of each for good; By agent's Remove on its row
+// posts servers/forget-remote, and its row and chips go. In every
+// language, both engines, at 1100px (no agents here) and 420px (gateway
+// mode): no sideways scroll.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -24,11 +27,11 @@ const fixture = (st) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   mcpHub: true, hubPath: "/mcp/magpie/hub/",
   // in gateway mode this computer's agents are there, and not shown
-  agents: [...(st.gateway ? [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json`, hub: "on" }] : []), DSH],
+  agents: [...(st.gateway ? [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json`, hub: "on" }] : []), ...(st.removed ? [] : [DSH])],
   instructions: { agents: [], sets: [] }, foundSkills: [], skills: [], problems: [], foundServers: [], projects: [],
   servers: [
-    { name: "notes", transport: "stdio", command: "uvx", args: ["notes-mcp"], agents: st.notes },
-    { name: "web", transport: "http", url: "https://mcp.example.net/web", agents: st.web },
+    { name: "notes", transport: "stdio", command: "uvx", args: ["notes-mcp"], agents: st.removed ? [] : st.notes },
+    { name: "web", transport: "http", url: "https://mcp.example.net/web", agents: st.removed ? [] : st.web },
     { name: "kept", transport: "stdio", command: "kept-mcp", hub: "direct", agents: st.gateway ? ["claude"] : [] },
   ],
 });
@@ -55,6 +58,11 @@ function server(lang, st) {
       const body = req.postDataJSON();
       st.sent.push(body);
       if (body.name === "notes" || body.name === "web") st[body.name] = body.agents;
+      return json({ ...fixture(st), result: { changed: [] } });
+    }
+    if (url.pathname === "/api/library/servers/forget-remote") {
+      st.forgot.push(req.postDataJSON());
+      st.removed = true;
       return json({ ...fixture(st), result: { changed: [] } });
     }
     if (url.pathname === "/api/library/mcp/check") {
@@ -100,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const w = (key, vars) => tr(lang, key, vars);
         const gateway = width < 800;
         const where = gateway ? "gateway mode" : "no agents here";
-        const st = { gateway, notes: ["dsh"], web: [], sent: [] };
+        const st = { gateway, notes: ["dsh"], web: [], sent: [], forgot: [] };
         const errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
         await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "mcp"); } catch {} });
@@ -149,6 +157,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await sheet.locator(".lib-byagent-row").evaluateAll((rs) => rs.map((r) => r.dataset.agent)), ["dsh"], `${where}: By agent, this computer's agents unshown in gateway mode`);
         assert.equal(await sheet.locator('.lib-byagent-row[data-agent="dsh"] button.lib-agenton').isDisabled(), true, `${where}: dsh has every server it can reach`);
         assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, By agent`);
+
+        // Remove takes it off now, its chips with it
+        const rm = sheet.locator('.lib-byagent-row[data-agent="dsh"] button.lib-remoteoff');
+        assert.equal((await rm.textContent()).trim(), w("Remove"), `${where}: Remove's words`);
+        assert.equal(await rm.getAttribute("title"), w("Take {agent} off the list until it connects again", { agent: "DeepSeek Harness" }), `${where}: Remove's tip`);
+        assert.equal(await sheet.locator("button.lib-remoteoff").count(), 1, `${where}: Remove on another agent's row`);
+        await press(page, rm);
+        await sheet.locator('.lib-byagent-row[data-agent="dsh"]').waitFor({ state: "detached" });
+        assert.deepEqual(st.forgot, [{ agent: "dsh" }], `${where}: what Remove posted`);
+        assert.equal(await v.locator('.lib-ag[data-agent="dsh"]').count(), 0, `${where}: dsh's chips stay after Remove`);
+        assert.equal(await page.locator("#status").textContent(), w("{name} removed", { name: "DeepSeek Harness" }), `${where}: what Remove says`);
+        assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, after Remove`);
         assert.equal(await page.locator("select").count(), 0);
         assert.deepEqual(errors, []);
         await ctx.close();

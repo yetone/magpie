@@ -10644,8 +10644,32 @@ magpie.plugin("library", (ctx) => {
       on.title = skills ? t("Give {agent} every skill", { agent: a.name }) : subs ? t("Give {agent} every subagent", { agent: a.name }) : t("Give {agent} every server it can reach", { agent: a.name });
       off.title = skills ? t("Take every skill from {agent}", { agent: a.name }) : subs ? t("Take every subagent from {agent}", { agent: a.name }) : t("Take every server from {agent}", { agent: a.name });
       row.append(agentIcon(a.icon), who, on, off);
+      // one on another computer (remote_agents.go) is listed until it
+      // hasn't connected for a month; Remove takes it off now, its
+      // servers with it (五斤二十一 on Discord: a client that tried every
+      // agent's address left a chip of each)
+      if (a.remote && kind === "servers") {
+        const rm = button(t("Remove"), "action danger lib-updall lib-remoteoff", (e, b) => forgetRemote(a, b));
+        rm.disabled = busy;
+        rm.title = t("Take {agent} off the list until it connects again", { agent: a.name });
+        row.append(rm);
+      }
       return row;
     };
+    async function forgetRemote(a, b) {
+      busy = true;
+      for (const x of list.querySelectorAll("button")) x.disabled = true;
+      b.classList.add("busy");
+      try {
+        take(await api("library/servers/forget-remote", { agent: a.id }));
+        status(t("{name} removed", { name: a.name }), "ok");
+        render();
+      } catch (e) {
+        status(e.message, "err", 6000);
+      }
+      busy = false;
+      if (list.isConnected) draw();
+    }
     // what each button wrote is what the list then shows; the page under
     // it is drawn again too, its chips with it
     async function everyFor(a, on, b) {

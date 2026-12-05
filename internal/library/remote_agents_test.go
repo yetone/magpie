@@ -2,10 +2,12 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
 )
@@ -136,5 +138,181 @@ func TestRemoteAgentOnlyAKnownOneNotHere(t *testing.T) {
 	mu.Unlock()
 	if len(l.RemoteAgents) != 0 || !slices.Equal(l.server("a").Agents, []string{"codex"}) {
 		t.Fatalf("remote agents %v, a's agents %v", l.RemoteAgents, l.server("a").Agents)
+	}
+}
+
+// remoteClockAt holds the clock RemoteSeen is read and written by, at *now.
+func remoteClockAt(t *testing.T, now *time.Time) {
+	t.Helper()
+	was := remoteNow
+	remoteNow = func() time.Time { return *now }
+	t.Cleanup(func() { remoteNow = was })
+}
+
+// remoteListed is whether the Library lists id as a remote agent, as the
+// page and the CLI's Takes ask.
+func remoteListed(t *testing.T, id string) bool {
+	t.Helper()
+	v, err := Read(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := slices.ContainsFunc(v.Agents, func(a AgentView) bool { return a.ID == id && a.Remote })
+	if r := isRemote(id); r != in {
+		t.Fatalf("%s listed %v, but isRemote says %v", id, in, r)
+	}
+	return in
+}
+
+func remoteSaved(t *testing.T) *Library {
+	t.Helper()
+	mu.Lock()
+	defer mu.Unlock()
+	l, err := readSaved()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// 五斤二十一 on Discord: a client that once tried every agent's address
+// left a chip of each for good. One not seen for remoteFor is no longer
+// listed; one that keeps connecting (weekly, or less often than daily
+// writes) stays, a connection within remoteTouch writes nothing, and one
+// back after it went is met anew, given the router's servers again.
+func TestRemoteAgentNotSeenForAMonthGoes(t *testing.T) {
+	noDsh(t)
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	remoteClockAt(t, &now)
+	ok(t)(SaveServer("", Server{Name: "a", Transport: "stdio", Command: "x", Agents: []string{"claude"}}))
+	theHub{}.Met("dsh")
+	if got := remoteSaved(t).RemoteSeen["dsh"]; got != "2026-11-01T12:00:00Z" {
+		t.Fatalf("dsh's stamp %q", got)
+	}
+	// within a day it is written no more: library.json is the hub's
+	// Version, which tells every client to list its tools again
+	b, _ := os.ReadFile(path())
+	now = now.Add(remoteTouch - time.Minute)
+	theHub{}.Met("dsh")
+	if c, _ := os.ReadFile(path()); string(c) != string(b) {
+		t.Fatal("a connection an hour after the last wrote library.json")
+	}
+	// weekly, for long
+	for range 8 {
+		now = now.Add(7 * 24 * time.Hour)
+		theHub{}.Met("dsh")
+		if !remoteListed(t, "dsh") {
+			t.Fatalf("dsh, connecting weekly, isn't listed at %s", now)
+		}
+	}
+	last := now
+	ok(t)(ServerAgents("a", []string{"claude"})) // unticked for it
+	now = last.Add(remoteFor - time.Hour)
+	if !remoteListed(t, "dsh") {
+		t.Fatal("dsh went before a month without it")
+	}
+	now = last.Add(remoteFor)
+	if remoteListed(t, "dsh") {
+		t.Fatal("dsh is listed a month after it last connected")
+	}
+	// back: met anew, as the first time
+	theHub{}.Met("dsh")
+	if !remoteListed(t, "dsh") {
+		t.Fatal("dsh, back, isn't listed")
+	}
+	if l := remoteSaved(t); !slices.Contains(l.server("a").Agents, "dsh") || l.RemoteSeen["dsh"] != now.Format(time.RFC3339) {
+		t.Fatalf("dsh back: a's agents %v, stamp %q", l.server("a").Agents, l.RemoteSeen["dsh"])
+	}
+}
+
+// One recorded before stamps were is taken as seen when magpie was
+// updated: listed until a month after that, neither dropped at once nor
+// kept for good. A stamp that can't be read is unknown, never gone, and
+// the library is read all the same.
+func TestRemoteAgentRecordedBeforeStamps(t *testing.T) {
+	noDsh(t)
+	now := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	remoteClockAt(t, &now)
+	ok(t)(SaveServer("", Server{Name: "a", Transport: "stdio", Command: "x", Agents: []string{"dsh"}}))
+	// as a magpie before RemoteSeen wrote it, with a stamp that can't be
+	// read beside
+	var raw map[string]any
+	b, _ := os.ReadFile(path())
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	raw["remoteAgents"] = []string{"dsh", "kimi"}
+	raw["remoteSeen"] = map[string]string{"kimi": "last week"}
+	b, _ = json.Marshal(raw)
+	if err := os.WriteFile(path(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !remoteListed(t, "dsh") || !remoteListed(t, "kimi") {
+		t.Fatal("recorded before stamps, dropped at once")
+	}
+	// the update's first write keeps when it was
+	ok(t)(SaveServer("", Server{Name: "b", Transport: "stdio", Command: "x"}))
+	if l := remoteSaved(t); l.RemoteSeen["dsh"] != "2026-12-05T09:00:00Z" || l.RemoteSeen["kimi"] != "2026-12-05T09:00:00Z" {
+		t.Fatalf("stamps written %v", l.RemoteSeen)
+	}
+	now = now.Add(remoteFor - time.Hour)
+	if !remoteListed(t, "dsh") {
+		t.Fatal("dsh went within a month of the update")
+	}
+	now = now.Add(time.Hour)
+	if remoteListed(t, "dsh") || remoteListed(t, "kimi") {
+		t.Fatal("recorded before stamps, kept a month after the update")
+	}
+	// another's connection takes them out, ticks and all, and that one
+	// is met anew
+	theHub{}.Met("kimi")
+	if l := remoteSaved(t); !slices.Equal(l.RemoteAgents, []string{"kimi"}) || slices.Contains(l.server("a").Agents, "dsh") || l.RemoteSeen["dsh"] != "" {
+		t.Fatalf("dsh, gone, still in the file: %v, a's agents %v, %v", l.RemoteAgents, l.server("a").Agents, l.RemoteSeen)
+	}
+	if !remoteListed(t, "kimi") {
+		t.Fatal("kimi, back, isn't listed")
+	}
+}
+
+// The page's Remove takes a remote agent off at once, its ticks with it;
+// it is recorded again, as new, when it connects again. One that isn't a
+// remote agent is refused, and a library that can't be read is left as
+// it is: unknown, never empty.
+func TestForgetRemoteAgent(t *testing.T) {
+	noDsh(t)
+	ok(t)(SaveServer("", Server{Name: "a", Transport: "stdio", Command: "x", Agents: []string{"claude"}}))
+	theHub{}.Met("dsh")
+	if !remoteListed(t, "dsh") {
+		t.Fatal("dsh isn't listed")
+	}
+	ok(t)(ForgetRemote("dsh"))
+	l := remoteSaved(t)
+	if len(l.RemoteAgents) != 0 || len(l.RemoteSeen) != 0 || slices.Contains(l.server("a").Agents, "dsh") || !slices.Contains(l.server("a").Agents, "claude") {
+		t.Fatalf("after Remove: remote %v, seen %v, a's agents %v", l.RemoteAgents, l.RemoteSeen, l.server("a").Agents)
+	}
+	if remoteListed(t, "dsh") {
+		t.Fatal("dsh is listed after Remove")
+	}
+	if _, err := ForgetRemote("dsh"); err == nil {
+		t.Fatal("dsh removed twice")
+	}
+	if _, err := ForgetRemote("claude"); err == nil {
+		t.Fatal("an agent on this computer removed as a remote one")
+	}
+	theHub{}.Met("dsh")
+	if l := remoteSaved(t); !slices.Equal(l.RemoteAgents, []string{"dsh"}) || !slices.Contains(l.server("a").Agents, "dsh") {
+		t.Fatalf("dsh connecting again: remote %v, a's agents %v", l.RemoteAgents, l.server("a").Agents)
+	}
+
+	bad := []byte("{\"remoteAgents\": [\"dsh\"], ")
+	if err := os.WriteFile(path(), bad, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ForgetRemote("dsh"); err == nil {
+		t.Fatal("removed from a library that can't be read")
+	}
+	theHub{}.Met("kimi")
+	if b, _ := os.ReadFile(path()); string(b) != string(bad) {
+		t.Fatalf("a library that can't be read was written over: %s", b)
 	}
 }
