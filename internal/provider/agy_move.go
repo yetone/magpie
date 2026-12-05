@@ -24,6 +24,12 @@ import (
 const (
 	agyCLIID      = "agy-cli"
 	agyCLIPackage = "@magpie-community/opencode-agy-cli-auth"
+	// 0.1.218: what Google said of one account (disabled for its Terms
+	// of Service, a #3501 refusal) is no longer said of another once agy
+	// holds that one, and a request of the account agy holds now never
+	// goes on in an agy started on the one before; a working account was
+	// refused as disabled for ten minutes, and rested a month on that
+	// refusal (nowayjose2022 on X);
 	// 0.1.215: agy's quota is read on a folder of its own, with the
 	// sign-in and settings and none of the conversations agy's backend
 	// went through on each read's start (1.2s user and 3.9s system CPU
@@ -73,7 +79,7 @@ const (
 	// of its own, and a request of one never goes on in another's agy, so
 	// one account's 429 no longer rests the other (Archivemylife on X);
 	// 0.1.68: auth.import takes the old plugin's sign-ins
-	agyCLIMin = "0.1.215"
+	agyCLIMin = "0.1.218"
 )
 
 // AgyCLIID and AgyCLIPackage are the plugin Antigravity is signed in to
