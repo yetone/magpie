@@ -1329,6 +1329,14 @@ cause:
     "memory" reply was still being written, so the agent was told "its
     runner quit" (5c94454417). When two guards share one limit, the one
     that loses the race still has to say why.
+  - 12-05: the same class, filtered one test at a time. WebKit's
+    "ResizeObserver loop completed with undelivered notifications" page
+    error got an inline filter in 38 commits since 11-01 (the latest
+    41400f32d8), 61 files carry it in five spellings, ~1900 don't, and
+    about ten open issues name one test each. A window error listener
+    in the page doesn't hide it from Playwright, so the fix is one
+    shared filter or the app not causing it (#9155). Before adding a
+    filter to one test, grep how many already have it.
   - 10-28: the same on a third day. JoeyWu-tech posted a patch for
     #3568 (TestHandedOverGatewayFinishesItsStream, a real handover drop)
     on 10-25, with a reproduction and red-on-old tests. Nobody ported it
@@ -1877,6 +1885,13 @@ each one.
   settings.json couldn't be read (7d9382db2). On 10-13 #2017's patch read an
   unreadable codex-autoreset.json as "no reset spent" (e297a8ab2). When a
   shared reader is wrong, fix it, not a strict copy beside it.
+  - 12-05: keeping the last reading is right, but saying a new one came
+    back isn't. ReadUsageNow answered ok after a failed read, and the
+    near-cap gate counted the turns out on the account as in the kept
+    reading, so they had spent nothing; a turn also claimed the reading
+    before its reply told it. Turns went past a 90% cap to 92-96% on
+    ubuntu CI's race job (#9137). A caller that acts on "read again"
+    asks whether the read failed.
 - **Nothing that can block runs under a lock its reader needs** (10-06,
   10-08, 10-11, 10-13). 7cba316b9's timer went red under -race
   (a2afc1828); a fake Codex appended from two goroutines (a75de4c21).
