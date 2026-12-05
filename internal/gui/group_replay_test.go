@@ -64,3 +64,54 @@ func TestGroupReplayRoute(t *testing.T) {
 		t.Fatalf("a group with no members: %d %s", w.Code, w.Body)
 	}
 }
+
+// A draft whose classifier is a decision model (AgentCompass's Mode B,
+// VantH_off on X) is tried on recent requests as any other: groups/draft
+// answers it, and groups/replay takes the same group, its intent turns
+// left to the classifier as they come, nothing asked and nothing saved.
+func TestGroupReplayDraftWithDecisionClassifier(t *testing.T) {
+	const cl = "agentcompass/agentcompass-systemone"
+	draftFixture(t, `{"name": "By task", "summary": "AgentCompass judges each turn.", "members": ["acme/big", "acme/small"], "routing": "order",
+		"rules": [{"use": "acme/big", "intent": "a hard task"}, {"use": "acme/small", "intent": "an easy task"}], "classifier": "`+cl+`"}`)
+	if err := provider.Save(provider.Provider{ID: "agentcompass", Name: "AgentCompass", Key: "k", Decide: "http://127.0.0.1:1/v1", Models: []string{"agentcompass-systemone"}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := gateway.HistoryDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	b, _ := json.Marshal(gateway.Route{Time: now, Agent: "claude", Session: "s", Prompt: &gateway.Prompt{Tokens: 2_000, Turns: 1}})
+	if err := os.WriteFile(filepath.Join(dir, now.Format("2006-01-02")+".jsonl"), append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := postDraft(t, `{"text": "按任务难度挑模型", "lang": "zh"}`)
+	if w.Code != 200 {
+		t.Fatalf("draft: %d %s", w.Code, w.Body)
+	}
+	var d struct {
+		Group json.RawMessage `json:"group"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil || !strings.Contains(string(d.Group), cl) {
+		t.Fatalf("draft %s: want %s as its classifier", w.Body, cl)
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/replay", strings.NewReader(`{"group": `+string(d.Group)+`}`)))
+	if w.Code != 200 {
+		t.Fatalf("replay: %d %s", w.Code, w.Body)
+	}
+	var got gateway.ReplayResult
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Requests != 1 || got.Classifier != cl || got.Decided != 1 {
+		t.Fatalf("replay %s: want the turn left to %s", w.Body, cl)
+	}
+	for _, g := range provider.Groups() {
+		if g.Name == "By task" {
+			t.Fatal("the draft was saved")
+		}
+	}
+}

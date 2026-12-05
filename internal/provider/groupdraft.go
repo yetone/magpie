@@ -151,10 +151,10 @@ How a group routes:
   "time": {"from":"HH:MM","to":"HH:MM","days":["mon",…]} hours of the day.
   "useEffort": the reasoning level the member is asked for on this rule's requests.
   "pause": true with "time"/"agents": keep "use" OUT of the group while it holds (e.g. a vendor's peak hours).
-- "classifier": a model ("provider/model") asked which intent a turn is. Pick a fast, cheap model that does not reason. Only with intent rules.
+- "classifier": a model ("provider/model") asked which intent a turn is. Only with intent rules. When you are given decision models, pick one of them: they are made to judge a turn. Else pick a fast, cheap model that does not reason.
 
 Rules of the answer:
-- Use only model ids from the list you are given, exactly as written. Every model a rule or the classifier names that the group should send to must be in "members" (the classifier need not be).
+- Use only model ids from the lists you are given, exactly as written. A decision model may only be the "classifier", never a member or a rule's model. Every model a rule or the classifier names that the group should send to must be in "members" (the classifier need not be).
 - Keep it as simple as the ask allows: no rule the user did not ask for, fewest members that do it, but give a fallback from another provider when the user wants it never to stop.
 - When the user names a vendor or model they don't have, leave it out and say so in "unmet".
 - Answer with one JSON object and nothing else:
@@ -168,9 +168,11 @@ var draftLangs = map[string]string{
 	"ru": "Russian", "pt": "Portuguese", "it": "Italian", "vi": "Vietnamese",
 }
 
-// draftUser is the user message: the models, the groups there are, the
-// agents, and what the user wants.
-func draftUser(ask DraftAsk, ms []rated, groups []Group) string {
+// draftUser is the user message: the models, the decision models a
+// classifier may be (ds), the groups there are, the agents, the decision
+// providers the user names that aren't set up (missing), and what the
+// user wants.
+func draftUser(ask DraftAsk, ms []rated, ds []Entry, missing []string, groups []Group) string {
 	st := heldSettings()
 	var b strings.Builder
 	b.WriteString("Models you may use (id | name | provider | $ in/out per million tokens | context | traits):\n")
@@ -207,6 +209,15 @@ func draftUser(ask DraftAsk, ms []rated, groups []Group) string {
 			tr = append(tr, "released "+e.Released[:7])
 		}
 		fmt.Fprintf(&b, " | %s\n", strings.Join(tr, ", "))
+	}
+	if len(ds) > 0 {
+		b.WriteString("\nDecision models, for \"classifier\" only (id | name | provider):\n")
+		for _, e := range ds {
+			fmt.Fprintf(&b, "%s | %s | %s\n", e.ID, cmp.Or(e.Name, e.Model), e.Provider.Name)
+		}
+	}
+	if len(missing) > 0 {
+		b.WriteString("\nThe user names " + strings.Join(missing, ", ") + ", which is not a decision model they have set up: it can't be the classifier; say so in \"unmet\".\n")
 	}
 	var own []string
 	for _, g := range groups {
@@ -267,15 +278,21 @@ func readDraftAnswer(answer string) (DraftAnswer, error) {
 	return a, nil
 }
 
-// groupOfDraft is the group an answer makes, checked: every member,
-// rule's model and classifier one of known (models and the user's groups
-// by group/<id>), a name and id no group has, the user's zone on a rule's
-// hours, then CheckGroup.
-func groupOfDraft(a DraftAnswer, ask DraftAsk, known map[string]bool, groups []Group) (Group, error) {
+// groupOfDraft is the group an answer makes, checked: every member and
+// rule's model one of known (models and the user's groups by group/<id>),
+// the classifier one of known or of classifiers (decision models, never
+// members), a name and id no group has, the user's zone on a rule's hours,
+// then CheckGroup.
+func groupOfDraft(a DraftAnswer, ask DraftAsk, known, classifiers map[string]bool, groups []Group) (Group, error) {
 	clean := func(id string) string { return strings.TrimPrefix(strings.TrimSpace(id), "magpie/") }
-	var unknown []string
+	var unknown, deciding []string
 	check := func(id string) {
-		if base, _ := memberEffortIn(nil, id); id != "" && !known[base] && !slices.Contains(unknown, id) {
+		base, _ := memberEffortIn(nil, id)
+		switch {
+		case id == "" || known[base] || slices.Contains(unknown, id) || slices.Contains(deciding, id):
+		case classifiers[base]:
+			deciding = append(deciding, id)
+		default:
 			unknown = append(unknown, id)
 		}
 	}
@@ -297,9 +314,14 @@ func groupOfDraft(a DraftAnswer, ask DraftAsk, known map[string]bool, groups []G
 		}
 		g.Rules = append(g.Rules, r)
 	}
-	check(g.Classifier)
+	if g.Classifier != "" && !known[g.Classifier] && !classifiers[g.Classifier] && !slices.Contains(unknown, g.Classifier) {
+		unknown = append(unknown, g.Classifier)
+	}
 	if len(unknown) > 0 {
 		return Group{}, fmt.Errorf("these are not ids from the list: %s", strings.Join(unknown, ", "))
+	}
+	if len(deciding) > 0 {
+		return Group{}, fmt.Errorf("%s is a decision model: it may only be the classifier", strings.Join(deciding, ", "))
 	}
 	if len(a.Weights) > 0 {
 		g.Weights = map[string]int{}
@@ -340,9 +362,14 @@ func DraftGroup(ctx context.Context, ask DraftAsk, model func(ctx context.Contex
 		return Draft{}, ErrDraftNoModels
 	}
 	groups := Groups()
-	known := map[string]bool{}
+	ds := draftDeciders()
+	missing := missingDeciders(ask.Text, ds)
+	known, classifiers := map[string]bool{}, map[string]bool{}
 	for _, m := range ms {
 		known[m.e.ID] = true
+	}
+	for _, e := range ds {
+		classifiers[e.ID] = true
 	}
 	for _, g := range groups {
 		if !g.Auto && !g.Hidden && !g.Disabled && (ask.Before == nil || g.ID != ask.Before.ID) {
@@ -356,8 +383,11 @@ func DraftGroup(ctx context.Context, ask DraftAsk, model func(ctx context.Contex
 				known[base] = true
 			}
 		}
+		for _, c := range ask.Before.Classifiers() {
+			classifiers[c] = true
+		}
 	}
-	user := draftUser(ask, ms, groups)
+	user := draftUser(ask, ms, ds, missing, groups)
 	var why error
 	for try := 1; try <= DraftTries; try++ {
 		if ask.Step != nil {
@@ -370,7 +400,7 @@ func DraftGroup(ctx context.Context, ask DraftAsk, model func(ctx context.Contex
 		a, err := readDraftAnswer(answer)
 		var g Group
 		if err == nil {
-			g, err = groupOfDraft(a, ask, known, groups)
+			g, err = groupOfDraft(a, ask, known, classifiers, groups)
 		}
 		if err == nil {
 			roles := map[string]string{}
@@ -379,13 +409,14 @@ func DraftGroup(ctx context.Context, ask DraftAsk, model func(ctx context.Contex
 					roles[k] = strings.TrimSpace(v)
 				}
 			}
-			return Draft{Group: g, Summary: strings.TrimSpace(a.Summary), Roles: roles, Unmet: a.Unmet, Tries: try}, nil
+			unmet := unmetWithDeciders(a.Unmet, missing, ask.Lang)
+			return Draft{Group: g, Summary: strings.TrimSpace(a.Summary), Roles: roles, Unmet: unmet, Tries: try}, nil
 		}
 		why = err
 		if ctx.Err() != nil {
 			return Draft{}, ctx.Err()
 		}
-		user = draftUser(ask, ms, groups) + "\n\nYour answer was:\n" + strings.TrimSpace(answer) +
+		user = draftUser(ask, ms, ds, missing, groups) + "\n\nYour answer was:\n" + strings.TrimSpace(answer) +
 			"\n\nmagpie refused it: " + err.Error() + "\nAnswer again with the whole JSON object, fixed."
 	}
 	return Draft{}, fmt.Errorf("the model's group was refused %d times: %w", DraftTries, why)

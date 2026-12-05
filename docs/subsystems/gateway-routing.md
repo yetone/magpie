@@ -232,6 +232,19 @@ what the models can't do (`unmet`). An answer magpie would refuse
 the model with why, up to `DraftTries` (3) times; after that the error is
 shown and the words are kept. The draft gets a name and id no group has.
 
+The user's usable decision models (`OfferedDeciders`: TypeSafe Jev, a
+vendor's decision API, a plugin's decision provider such as AgentCompass's
+Mode B) are shown apart from the models, as the classifier only, and the
+model is told to prefer one for a classifier, as `TemplateSmart` does
+(`groupdraft_decide.go`). One named as a member or a rule's model is sent
+back ("is a decision model: it may only be the classifier"). A decision
+provider the words name that the user hasn't set up (`missingDeciders`)
+is told to the model and always ends up in `unmet`, in the user's language
+(`TestDraftGroupOffersDecisionClassifiers`,
+`TestDraftGroupSaysANamedDeciderIsMissing`). Try on recent requests takes
+such a draft as it is: its intent turns are left to the classifier
+(`TestGroupReplayDraftWithDecisionClassifier`).
+
 Nothing is saved until the user's Allow and create, which sends the draft
 through `groups/save` under an id free at that moment (`freeId`). Before
 that the box shows the summary, the group played on the same stage as the
