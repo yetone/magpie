@@ -11335,7 +11335,7 @@ function detectAPIs(p, base, use) {
       pl.title = t(hint);
       const res = el("span", "res " + (x.ok ? "ok" : "bad"));
       res.append(svg(x.ok ? CHECK : CROSS, 10, 2));
-      const why = x.status ? `${x.status} · ${x.error}` : t(x.error || "");
+      const why = testSaid(x);
       res.append(el("span", "", x.ok ? ledTook(x.ms) : why));
       res.title = (x.model ? t("model {model}", { model: x.model }) : "") + (x.ok ? "" : "\n" + why);
       e.append(pl, el("code", "", x.base || "—"), res);
@@ -11448,7 +11448,7 @@ function detectAPIs(p, base, use) {
         cell.dataset.model = md.model;
         cell.dataset.api = a;
         cell.append(svg(x.ok ? CHECK : CROSS, 10, 2));
-        const why = x.status ? `${x.status} · ${x.error || ""}` : t(x.error || "");
+        const why = testSaid(x);
         cell.append(el("span", "", x.ok ? ledTook(x.ms) : why));
         cell.title = `${md.model} · ${apiLabel(a)}\n` + (x.ok ? t("Answered in {took}", { took: ledTook(x.ms) }) : why);
         if (x.ok) okOn.push(a);
@@ -13056,7 +13056,7 @@ function renderPluginAsk(sub) {
   }
   const q = signing.prompt;
   const form = el("form", "callback-form");
-  const why = el("span", "s why", flow.error || "");
+  const why = el("span", "s why", tHint(flow.error || ""));
   if (flow.state === "prompt" && q.type === "select") {
     tt.append(el("span", "n", inLang(q.messages, q.message)), why);
     const ch = el("div", "choices");
@@ -13269,7 +13269,7 @@ function renderSigning(sub) {
   if (signing.state === "method" || signing.state === "prompt" || signing.state === "key") return renderPluginAsk(sub);
   if (signing.state === "failed") {
     box.append(el("span", "mark", "!"));
-    tt.append(el("span", "n", t("Sign-in didn't finish")), el("span", "s", signing.error || ""));
+    tt.append(el("span", "n", t("Sign-in didn't finish")), el("span", "s", tHint(signing.error || "")));
     box.append(tt);
     const again = el("button", "text primary", t("Try again"));
     const o = { user: signing.forUser, proxy: signing.picked, linkOnly: signing.linkAsked };
@@ -14030,10 +14030,14 @@ function quotaError(err, q) {
   if (bal) return bal;
   const agy = agyReason(err);
   if (agy) return agy;
-  // a plugin's own usage read failed: its first line (aqiu817/magpie-sensenova#1)
+  // a plugin's own usage read failed: its first line
+  // (aqiu817/magpie-sensenova#1), capped before a hint after " — ",
+  // which is said whole and in the reader's language (tHint)
   if (q?.pluginError) {
-    const why = String(err).split("\n")[0].trim();
-    if (why) return t("Allowance unavailable: {why}", { why: why.length > 160 ? why.slice(0, 159) + "…" : why });
+    const line = String(err).split("\n")[0].trim(), cut = line.lastIndexOf(" — ");
+    const [head, hint] = cut < 0 ? [line, ""] : [line.slice(0, cut), line.slice(cut)];
+    const why = (head.length > 160 ? head.slice(0, 159) + "…" : head) + hint;
+    if (why) return t("Allowance unavailable: {why}", { why: tHint(why) });
   }
   return t("Allowance unavailable — hover for why");
 }
@@ -17784,7 +17788,7 @@ function asOfText(q, short = false) {
   const said = q.readWhenAsked || !q.readDeferred;
   const text = short ? t("As of {when}", { when: stamp(q.asOf) })
     : t(q.readWhenAsked ? "As of {when}" : q.readDeferred ? "As of {when} — not refreshed this time" : "As of {when} — couldn't be read just now", { when: new Date(q.asOf).toLocaleString(intlLang()) })
-      + (said && q.readError ? " · " + (agyReason(q.readError) || q.readError) : "");
+      + (said && q.readError ? " · " + (agyReason(q.readError) || tHint(q.readError)) : "");
   return q.windows?.some((w) => w.notReadSince || w.resetsAt && new Date(w.resetsAt).getTime() <= Date.now())
     ? text + " · " + t("A cached window has expired; current allowance is unknown") : text;
 }
