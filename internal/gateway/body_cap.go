@@ -73,14 +73,17 @@ const pageCapLeast = 4 << 20
 
 // pageOverSize is a proxy's refusal of a large body said as its own page:
 // an nginx or CDN "502 Bad Gateway" (or 413, 500, 503, 504, 520 to 524)
-// page or an empty body, in place of the API's answer, to a request of
-// pageCapLeast or more. chenxiang0010's relay (an OpenAI-compatible one
-// in front of DeepSeek) answered an 8.2 MB Claude Code turn so: magpie
-// passed the 502 on, Claude Code asked the same body again nine times
-// and every --resume of the session met the same page. Said as a 413 it
-// goes to the route's next member, isn't asked again unchanged, and tells
-// the user to compact. A small request's page is the relay's own fault
-// and stays what it was.
+// web page in place of the API's answer, to a request of pageCapLeast or
+// more. chenxiang0010's relay (an OpenAI-compatible one in front of
+// DeepSeek) answered an 8.2 MB Claude Code turn so: magpie passed the 502
+// on, Claude Code asked the same body again nine times and every --resume
+// of the session met the same page. Said as a 413 it goes to the route's
+// next member, isn't asked again unchanged, and tells the user to compact.
+// A small request's page is the relay's own fault and stays what it was.
+// An empty body says nothing of size: an upstream that went away answers
+// a large request with one as it does a small one, and said as a 413 it
+// had Codex compact a session that never was too large (#9084). It stays
+// the gateway error it was.
 func pageOverSize(status int, errBody []byte, sent int) bool {
 	if sent < pageCapLeast {
 		return false
@@ -92,7 +95,7 @@ func pageOverSize(status int, errBody []byte, sent int) bool {
 	default:
 		return false
 	}
-	_, ok := provider.Unsaid(errBody)
+	_, ok := provider.WebPage(errBody)
 	return ok
 }
 
@@ -263,10 +266,7 @@ func peekError(res *http.Response) []byte {
 func overCap(res *http.Response, errBody []byte, p provider.Provider, size, n, imgs int, page bool) *http.Response {
 	said := provider.APIError(errBody, http.StatusText(res.StatusCode))
 	if page {
-		what := "an empty reply"
-		if w, ok := provider.WebPage(errBody); ok {
-			what = w
-		}
+		what, _ := provider.WebPage(errBody)
 		said = fmt.Sprintf("%s answered %s; a proxy in front of it answers so for a request larger than it takes", p.Name, what)
 	}
 	limit := "what " + p.Name + " takes in one request"
