@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/lazyre"
@@ -255,7 +254,7 @@ func (s *Server) artifactFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"folder": v.FilesDir, "name": filepath.Base(v.FilesDir)})
 		return
 	}
-	if !artifactFilesCalls.allow(id, time.Now()) {
+	if !artifactFilesCalls.allow(id) {
 		artifactFilesError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page makes at most %d file calls a minute", artifactFilesMost), map[string]any{"retryAfterMs": 5000})
 		return
 	}

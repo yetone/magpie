@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/magpie/internal/artifact"
@@ -91,7 +90,7 @@ func (s *Server) artifactTTS(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesSpeech, "reading aloud needs a text-to-speech model (tts-1, gpt-4o-mini-tts…): add a provider that serves one in magpie"))
 		return
 	}
-	if !artifactTTSLines.allow(a.ID, time.Now()) {
+	if !artifactTTSLines.allow(a.ID) {
 		h.Set("Retry-After", "10")
 		artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page reads at most %d lines a minute", artifactTTSMost))
 		return

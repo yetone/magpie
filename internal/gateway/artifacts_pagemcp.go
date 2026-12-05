@@ -270,7 +270,7 @@ func (s *Server) artifactMCP(w http.ResponseWriter, r *http.Request) {
 		artifactMCPError(w, http.StatusBadRequest, "bad_request", c.Server, "a tool's input is a JSON object", nil)
 		return
 	}
-	if !artifactMCPCalls.allow(a.ID, time.Now()) {
+	if !artifactMCPCalls.allow(a.ID) {
 		artifactMCPError(w, http.StatusTooManyRequests, "rate_limited", c.Server, fmt.Sprintf("a page makes at most %d MCP calls a minute", artifactMCPMost), map[string]any{"retryable": true, "retryAfterMs": 10000})
 		return
 	}

@@ -9,7 +9,6 @@ import (
 	"net/textproto"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/catalog"
@@ -92,7 +91,7 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesTranscription, "dictation needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie"))
 		return
 	}
-	if !artifactDictationPieces.allow(a.ID, time.Now()) {
+	if !artifactDictationPieces.allow(a.ID) {
 		h.Set("Retry-After", "10")
 		artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page takes at most %d pieces of dictation a minute", artifactDictationMost))
 		return

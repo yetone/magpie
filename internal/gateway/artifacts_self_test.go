@@ -145,7 +145,9 @@ func TestArtifactPagePublishRefused(t *testing.T) {
 	if code, out := pageCall(h, d.ID+"@1", "publish", map[string]any{"t": ptok(t, d.ID), "base": 1, "html": "<!doctype html>"}); code != 403 || errCode(out) != "not_declared" {
 		t.Errorf("dropped: %d %v", code, out)
 	}
-	// a page publishes at most artifactPublishMost times a minute
+	// a page publishes at most artifactPublishMost times a minute,
+	// however long the publishes take to make
+	holdLimitClock(t, artifactPublishes)
 	r := selfPage(t, `{"artifact": {}}`, nil)
 	rtok := ptok(t, r.ID)
 	for i := 1; i <= artifactPublishMost+1; i++ {
@@ -357,4 +359,22 @@ func ptok(t *testing.T, id string) string {
 		t.Fatal(err)
 	}
 	return tok
+}
+
+// holdLimitClock stops l's clock at now until the test ends: the calls a test
+// makes to reach a limit are one minute's however long a busy machine
+// takes over them (#9053: 61 uploads took 154s on WSL, and the 61st was
+// let in).
+func holdLimitClock(t *testing.T, l *minuteLimit) {
+	t.Helper()
+	at := time.Now()
+	l.Lock()
+	was := l.clock
+	l.clock = func() time.Time { return at }
+	l.Unlock()
+	t.Cleanup(func() {
+		l.Lock()
+		l.clock = was
+		l.Unlock()
+	})
 }

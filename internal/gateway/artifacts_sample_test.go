@@ -373,7 +373,9 @@ func TestArtifactPageSampleRefused(t *testing.T) {
 		t.Errorf("another computer asked: %d", code)
 	}
 
-	// a page asks at most artifactSampleMost times a minute
+	// a page asks at most artifactSampleMost times a minute, however long
+	// the asks take to make (#9054)
+	holdLimitClock(t, artifactSamples)
 	p := selfPage(t, `{"sample": {}}`, nil)
 	ptk := ptok(t, p.ID)
 	for i := 1; i <= artifactSampleMost+1; i++ {

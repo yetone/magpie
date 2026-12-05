@@ -76,7 +76,7 @@ func (s *Server) artifactUpload(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("an asset is at most %d MiB", artifact.MaxAsset>>20))
 		return
 	}
-	if !artifactUploads.allow(a.ID, time.Now()) {
+	if !artifactUploads.allow(a.ID) {
 		artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page uploads at most %d assets a minute", artifactUploadMost))
 		return
 	}

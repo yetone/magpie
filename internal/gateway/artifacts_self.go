@@ -58,6 +58,10 @@ type minuteLimit struct {
 	sync.Mutex
 	most int
 	at   map[string][]time.Time
+	// clock is what a call's time is read from: time.Now when nil. A test
+	// holds it, so calls it makes past a minute on a busy machine are
+	// still one minute's (#9053, #9054).
+	clock func() time.Time
 }
 
 func newMinuteLimit(most int) *minuteLimit {
@@ -66,9 +70,13 @@ func newMinuteLimit(most int) *minuteLimit {
 
 // allow spends one of key's calls this minute, or says there is none
 // left.
-func (l *minuteLimit) allow(key string, now time.Time) bool {
+func (l *minuteLimit) allow(key string) bool {
 	l.Lock()
 	defer l.Unlock()
+	now := time.Now()
+	if l.clock != nil {
+		now = l.clock()
+	}
 	keep := l.at[key][:0]
 	for _, t := range l.at[key] {
 		if now.Sub(t) < time.Minute {
@@ -154,7 +162,7 @@ func (s *Server) artifactPublish(w http.ResponseWriter, r *http.Request) {
 	if p.Base <= 0 && p.IfMatch == nil {
 		p.Base = latest.N
 	}
-	if !artifactPublishes.allow(a.ID, time.Now()) {
+	if !artifactPublishes.allow(a.ID) {
 		artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page publishes at most %d times a minute: save several changes at once", artifactPublishMost))
 		return
 	}

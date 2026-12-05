@@ -143,7 +143,9 @@ func TestArtifactPageAssetsRefused(t *testing.T) {
 	if code, _ := pageUpload(h, a.ID, tok, "image/png", assetPNG, "Host", "evil.example:3425"); code == 200 {
 		t.Errorf("a rebound name uploaded: %d", code)
 	}
-	// a page uploads at most artifactUploadMost a minute
+	// a page uploads at most artifactUploadMost a minute, however long
+	// the uploads take to make (#9053)
+	holdLimitClock(t, artifactUploads)
 	c := selfPage(t, `{"assets": {}}`, nil)
 	ctok := ptok(t, c.ID)
 	for i := 1; i <= artifactUploadMost+1; i++ {

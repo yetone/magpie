@@ -580,7 +580,7 @@ func (s *Server) artifactSample(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, e.status, e.code, e.msg)
 		return
 	}
-	if !artifactSamples.allow(a.ID, now) {
+	if !artifactSamples.allow(a.ID) {
 		artifactAPIError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("a page asks at most %d times a minute", artifactSampleMost))
 		return
 	}
