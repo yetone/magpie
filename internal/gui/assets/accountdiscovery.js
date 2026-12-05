@@ -1,6 +1,17 @@
 // Settings' Subscription accounts row (#1535) and Open sign-in pages in
 // the browser (max2020 on Discord), drawn by app.js's renderSettings
 // through modDraw the first time Settings shows them, out of the core.
+
+// what turning discovery off stops: the subscriptions signed in now, by
+// name, the Providers list read for it when no page has yet
+async function discoveryOffWarning() {
+  const list = providers || await api("providers").catch(() => null);
+  const subs = (list?.providers || []).filter((p) => p.account && !p.off).map((p) => p.name);
+  return subs.length
+    ? t("{names} stop working in magpie until this is on again: magpie reads none of the sign-ins they come from. API-key providers work as before.", { names: subs.join(", ") })
+    : t("Every subscription stops working in magpie until this is on again: magpie reads none of the sign-ins they come from. API-key providers work as before.");
+}
+
 window.renderDiscovery = function (s, keep) {
   const box = $("#discoveryList");
   const r = el("div", "row pref");

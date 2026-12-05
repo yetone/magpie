@@ -21738,16 +21738,6 @@ const REDACT_KINDS = [
   ["bucket", "Cloud storage buckets", "The bucket in s3://, gs://, oss://, cos:// and storage URLs; the path in it stays", false],
 ];
 
-// what turning discovery off stops: the subscriptions signed in now, by
-// name, the Providers list read for it when no page has yet
-async function discoveryOffWarning() {
-  const list = providers || await api("providers").catch(() => null);
-  const subs = (list?.providers || []).filter((p) => p.account && !p.off).map((p) => p.name);
-  return subs.length
-    ? t("{names} stop working in magpie until this is on again: magpie reads none of the sign-ins they come from. API-key providers work as before.", { names: subs.join(", ") })
-    : t("Every subscription stops working in magpie until this is on again: magpie reads none of the sign-ins they come from. API-key providers work as before.");
-}
-
 // renderRedact: what the gateway masks before a request goes to a vendor —
 // secrets, personal data, the user's own words — and puts back in what the
 // vendor answers. The page says it in three parts under what masking did
