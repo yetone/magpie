@@ -14,7 +14,9 @@
 // window, shows too): the pixels of the bar, with rows under it, are the
 // pixels of the page with nothing on it; so are pixels of the plugin's
 // frame where the page draws nothing. With the picture taken away the
-// frame's page has its own ground again.
+// frame's page has its own ground again. At the list's end the bar paints
+// nothing at all, and a field the bridge styles on a plugin's page is
+// see-through over the picture (theme.tokens.pane), the card without one.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -148,6 +150,21 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             // over the picture the points are not all one colour: a ground
             // drawn to the bar's own box would show
             if (wall) assert.ok(new Set(ground.map(String)).size > 2, `${where}: the picture's cells under the bar: ${JSON.stringify(ground)}`);
+            // at the list's end nothing is under the bar, and it paints
+            // nothing: the label alone, never a band of its own (Antony
+            // Starr again after v0.1.5753: his window drew the fixed
+            // picture to the bar's own box)
+            const surface = () => page.evaluate(() => {
+              const e = document.querySelector("#view-providers .after-list"), s = getComputedStyle(e, "::before");
+              return { over: e.classList.contains("over"), image: s.backgroundImage, color: s.backgroundColor };
+            });
+            assert.equal((await surface()).over, true, `${where}: rows under the bar`);
+            // the reader's own wheel: magpie puts back a scroll nobody asked for
+            const vr = await page.locator("#view-providers").boundingBox();
+            await page.mouse.move(vr.x + vr.width / 2, vr.y + vr.height / 3);
+            for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 600);
+            await page.waitForFunction(() => !document.querySelector("#view-providers .after-list").classList.contains("over"));
+            assert.deepEqual(await surface(), { over: false, image: "none", color: "rgba(0, 0, 0, 0)" }, `${where}: the bar at the list's end is the label alone`);
             assert.deepEqual(errors, [], where);
             await ctx.close();
           }
@@ -168,12 +185,25 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             if (width === 900 && lang === "en") await shot(page, `${engine}-plugin-page-${wall ? "picture" : "plain"}`);
             const drawn = await pixels(page, pts);
             const ground = await bare(page, pts, "iframe.plugin-frame");
+            // what the bridge styles in the page's flow (a field, a pre)
+            // is a pane: see-through over the picture as a built-in
+            // page's cards are, the card itself without one
+            const alpha = () => frame.evaluate(() => {
+              const i = document.body.appendChild(document.createElement("input")), c = getComputedStyle(i).backgroundColor;
+              i.remove();
+              // rgba(r, g, b, a), or color(srgb r g b / a) from a color-mix
+              const m = c.match(/\/\s*([\d.]+)\s*\)$/) || c.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/);
+              return m ? Number(m[1]) : 1;
+            });
+            if (wall) assert.ok(await alpha() < 0.9, `${where}: a field on the plugin's page lets the picture through`);
+            else assert.equal(await alpha(), 1, `${where}: a field on the plugin's page is the card`);
             if (wall) {
               assert.ok(near(drawn, ground), `${where}: the plugin's page is clear over the picture (${JSON.stringify(drawn)} against ${JSON.stringify(ground)})`);
               // the picture taken away: the page has its own ground again
               await page.evaluate(() => { document.getElementById("lookCSS").textContent = ""; });
               await frame.waitForFunction(() => !document.documentElement.hasAttribute("data-magpie-wall"));
               assert.equal(await frame.evaluate(() => getComputedStyle(document.body).backgroundColor !== "rgba(0, 0, 0, 0)"), true, `${where}: its own ground back`);
+              assert.equal(await alpha(), 1, `${where}: a field is the card again`);
             } else {
               assert.equal(await frame.evaluate(() => getComputedStyle(document.body).backgroundColor !== "rgba(0, 0, 0, 0)"), true, `${where}: its own ground with no picture`);
             }

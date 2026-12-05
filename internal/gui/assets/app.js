@@ -15950,6 +15950,12 @@ $("#addProvider").onclick = (e) => {
 new IntersectionObserver(([en]) => {
   $("#view-providers .after-list").classList.toggle("away", !en.target.hidden && en.isIntersecting);
 }, { root: $("#view-providers") }).observe($("#addSheet"));
+// the add bar paints the page's ground only while rows scroll under it:
+// at the list's end it is the label alone, as on a plain page (Antony
+// Starr on Discord: a band of its own over the picture)
+new IntersectionObserver(([en]) => {
+  $("#view-providers .after-list").classList.toggle("over", !en.isIntersecting);
+}, { root: $("#view-providers") }).observe($("#pvEnd"));
 
 // closeAddSheet rolls the sheet up. The page doesn't hold on to the close
 // clicked in it: what goes away goes, and the list ends at the view's foot as

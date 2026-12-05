@@ -6,7 +6,8 @@
 //   await magpie.ready            the window's theme, once it has answered
 //   magpie.theme                  { dark, lang, tokens: { bg, fg, … },
 //                                 wall }: wall is true while the window
-//                                 draws a picture behind its pages
+//                                 draws a picture behind its pages;
+//                                 tokens.pane is see-through then (below)
 //   magpie.onTheme(fn)            fn(theme) on each change of it
 //   await magpie.options.get()    the plugin's own options (plugins.json)
 //   await magpie.options.set(o)   sets them, and answers with them
@@ -58,7 +59,12 @@
 // a picture behind its pages (theme.wall), the page's html and body are
 // clear, so the picture shows under the page as under a built-in one,
 // whatever ground the page gave itself (Antony Starr on Discord). What
-// the page draws on that ground (a card, a menu) is its own.
+// the page draws on that ground (a card, a menu) is its own. Two tokens
+// are surfaces: --magpie-pane is one in the page's flow (a toolbar's
+// buttons, a card, a field), see-through over the picture as a built-in
+// page's cards are and the card's colour without one; --magpie-card stays
+// opaque, for what floats over the page (a menu, a dialog, a stuck head).
+// The bridge's own buttons, fields and pre take the pane.
 //
 // The page can't reach the network or magpie's API itself: everything goes
 // through the window, which answers only what the package declared. An
@@ -253,17 +259,17 @@
 :where(a) { color: var(--magpie-accent, LinkText); text-decoration: none; }
 :where(a:hover) { text-decoration: underline; }
 :where(button, input, textarea, select) { font: inherit; color: inherit; }
-:where(button) { background: var(--magpie-card, ButtonFace); border: 1px solid var(--magpie-line, ButtonBorder); border-radius: 6px; padding: 3px 10px; }
+:where(button) { background: var(--magpie-pane, var(--magpie-card, ButtonFace)); border: 1px solid var(--magpie-line, ButtonBorder); border-radius: 6px; padding: 3px 10px; }
 :where(button:hover:not(:disabled)) { border-color: var(--magpie-muted, ButtonBorder); }
 :where(button[aria-pressed="true"], button[aria-selected="true"]) { background: var(--magpie-accent-soft, Highlight); border-color: transparent; color: var(--magpie-accent, HighlightText); }
 :where(button:disabled) { opacity: .5; }
-:where(input, textarea, select) { background: var(--magpie-card, Field); border: 1px solid var(--magpie-line, ButtonBorder); border-radius: 6px; padding: 4px 8px; }
+:where(input, textarea, select) { background: var(--magpie-pane, var(--magpie-card, Field)); border: 1px solid var(--magpie-line, ButtonBorder); border-radius: 6px; padding: 4px 8px; }
 :where(:focus-visible) { outline: 2px solid var(--magpie-accent, Highlight); outline-offset: 1px; }
 :where(table) { border-collapse: collapse; width: 100%; }
 :where(th) { text-align: left; font-weight: 500; font-size: 12px; color: var(--magpie-muted, GrayText); }
 :where(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--magpie-line, ButtonBorder); }
 :where(code, kbd, pre) { font-family: var(--magpie-code, ui-monospace, Menlo, monospace); font-size: 12px; }
-:where(pre) { background: var(--magpie-card, Canvas); border: 1px solid var(--magpie-line, ButtonBorder); border-radius: 8px; padding: 8px 10px; overflow: auto; }
+:where(pre) { background: var(--magpie-pane, var(--magpie-card, Canvas)); border: 1px solid var(--magpie-line, ButtonBorder); border-radius: 8px; padding: 8px 10px; overflow: auto; }
 :where(hr) { border: 0; border-top: 1px solid var(--magpie-line, ButtonBorder); margin: 12px 0; }
 :where(::selection) { background: var(--magpie-accent-soft, Highlight); }
 html[data-magpie-wall], html[data-magpie-wall] > body { background: transparent; }
