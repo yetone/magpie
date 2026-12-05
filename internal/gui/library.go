@@ -1194,6 +1194,8 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			res, err = library.RemoveServers(in.Names)
 		case "servers/import":
 			res, err = library.ImportServer(in.Name)
+		case "servers/import-some":
+			res, err = library.ImportServers(in.Names)
 		case "servers/remove-found":
 			res, err = library.RemoveFoundServer(in.Name)
 		case "servers/copy-native":

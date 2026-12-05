@@ -1,0 +1,318 @@
+// Run with Node's test runner and Playwright on the module path; see README.md.
+// @jtbbtnt54249 on X: "从一个agent导入资源库再导入其他agent太麻烦了，而且要一个
+// 个点". Bringing in what one agent has and giving it to the others took a
+// Bring in per row, then a chip per row per agent. Now "In your agents" has
+// a Select for skills and for MCP servers: a ⌘-click (Ctrl elsewhere) on a
+// row starts it with that row picked, a shift-click picks the rows between,
+// and the bar's Bring in posts them together (skills/import-all,
+// servers/import-some). Those brought in are then picked in the library,
+// its bar where this one was, and each of its agent chips gives all of
+// them to that agent in one post (agents-some). One that couldn't be
+// brought in is said and stays in the agents' list. A ⌘-click on a library
+// row starts the library's Select the same way. Chromium and WebKit, 1100px
+// and 420px, en, zh, zh-TW, ja and de; no click moves the page, nothing
+// runs off it sideways. No backend: the API is faked here.
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium, webkit } = require("playwright");
+const { strings } = require("./strings.cjs");
+
+const assets = path.resolve(__dirname, "../assets");
+const HOME = "/Users/jt";
+const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const agent = (id, name) => ({ id, name, icon: "", skills: `${HOME}/.${id}/skills`, mcp: `${HOME}/.${id}/mcp.json` });
+const fsk = (name) => ({ name, description: name + " does a thing", agents: ["claude"] });
+const sv = (name, agents) => ({ name, transport: "stdio", command: name + "-mcp", agents });
+const STUCK = "the folder couldn't be copied: permission denied";
+const lib = (state) => ({
+  dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
+  agents: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("opencode", "OpenCode"), agent("goose", "Goose")],
+  instructions: { agents: [] }, projects: [], problems: [],
+  skills: state.skills, foundSkills: state.foundSkills,
+  servers: state.servers, foundServers: state.foundServers,
+});
+const fresh = () => ({
+  skills: [{ name: "lib-a", description: "Mine", kind: "local", agents: ["claude"] }],
+  foundSkills: ["alpha", "beta", "gamma", "delta", "stuck"].map(fsk),
+  servers: [sv("lib-s", ["claude"]), sv("lib-t", ["claude"])],
+  foundServers: [{ server: sv("gh", ["claude"]) }, { server: sv("notes", ["claude"]) }, { server: sv("web", ["claude"]) }, { server: sv("node_repl", ["codex"]), own: true }],
+});
+
+let I18N;
+function tr(lang, key, vars = {}) {
+  let s = key;
+  if (lang !== "en") {
+    assert.equal(typeof I18N[lang][key], "string", `${lang} has no ${JSON.stringify(key)}`);
+    s = I18N[lang][key];
+  }
+  return s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+}
+
+// as the library answers: import-all brings in all but "stuck", which it
+// says; agents-some sets the agents of every one named
+function server(lang, state, posts) {
+  return async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    const json = (data, status = 200) => route.fulfill({ status, json: data });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
+    if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
+    if (url.pathname === "/api/library") return json(lib(state));
+    if (url.pathname === "/api/library/mcp/check") return json({ servers: Object.fromEntries(req.postDataJSON().names.map((n) => [n, { state: "ok", tools: 2 }])) });
+    if (url.pathname.startsWith("/api/library/") && req.method() === "POST" && !url.pathname.endsWith("/reveal")) {
+      const body = req.postDataJSON(), what = url.pathname.replace("/api/library/", "");
+      posts.push({ what, body });
+      if (what === "skills/import-all") {
+        const no = body.names.filter((n) => n === "stuck").map((n) => ({ what: "skill:" + n, error: STUCK }));
+        for (const n of body.names.filter((x) => x !== "stuck")) {
+          const f = state.foundSkills.find((x) => x.name === n);
+          state.foundSkills = state.foundSkills.filter((x) => x !== f);
+          state.skills.push({ name: n, description: f.description, kind: "local", agents: [...f.agents] });
+        }
+        return json({ ...lib(state), result: { changed: ["claude"], unimported: no.length ? no : undefined } });
+      }
+      if (what === "servers/import-some") {
+        for (const n of body.names) {
+          const f = state.foundServers.find((x) => x.server.name === n);
+          state.foundServers = state.foundServers.filter((x) => x !== f);
+          state.servers.push({ ...f.server, agents: [...f.server.agents] });
+        }
+        return json({ ...lib(state), result: { changed: ["claude"] } });
+      }
+      if (what === "skills/agents-some" || what === "servers/agents-some") {
+        for (const it of what.startsWith("skills") ? state.skills : state.servers) {
+          if (!body.names.includes(it.name)) continue;
+          it.agents = body.on ? [...new Set([...it.agents, ...body.agents])] : it.agents.filter((a) => !body.agents.includes(a));
+        }
+        return json({ ...lib(state), result: { changed: body.agents } });
+      }
+      return json(lib(state));
+    }
+    if (url.pathname === "/api/plugins") return json({ plugins: [] });
+    if (url.pathname === "/api/usage/quotas") return json([]);
+    if (url.pathname === "/api/groups") return json({ groups: [] });
+    if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });
+    if (url.pathname.startsWith("/api/")) return json({});
+    if (url.host !== "magpie.test") return route.fulfill({ status: 404, body: "" });
+    const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
+    const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
+    try { await route.fulfill({ body: await fs.readFile(file), contentType }); } catch { await route.fulfill({ status: 404, body: "" }); }
+  };
+}
+
+// where a click goes: a row's name, not its middle, which may be its
+// icons or a server's status, a button of its own
+const spot = async (loc) => {
+  const name = loc.locator(".who > .name").first();
+  return (await name.count()) ? name.boundingBox() : loc.boundingBox();
+};
+// the reader scrolls (not a click) till what they'll press is out from
+// under the bar that stays in view at the list's foot
+const still = (page) => page.evaluate(() => new Promise((done) => {
+  const at = () => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop).join(" ");
+  let last = at(), n = 0;
+  const tick = () => { const now = at(); n = now === last ? n + 1 : 0; last = now; n >= 5 ? done() : requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}));
+const reach = async (page, loc) => {
+  for (let i = 0; i < 20; i++) {
+    // where it is once the wheel has come to rest, not on the way
+    await still(page);
+    const b = await spot(loc);
+    // the row was drawn again (the page's first loads) as it was found
+    if (!b) { await page.waitForTimeout(80); continue; }
+    if (await loc.evaluate((e, [x, y]) => e.contains(document.elementFromPoint(x, y)), [b.x + Math.min(b.width / 2, 120), b.y + b.height / 2])) return;
+    // the wheel over the middle of the view, which is the list
+    const vh = page.viewportSize().height, up = b.y + b.height / 2 < vh / 2;
+    await page.mouse.move(b.x + Math.min(b.width / 2, 120), vh / 2);
+    await page.mouse.wheel(0, up ? -120 : 120);
+    await page.waitForTimeout(80);
+  }
+  const b = await spot(loc);
+  const over = b && await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? e.outerHTML.slice(0, 160) : "nothing"; }, [b.x + Math.min(b.width / 2, 120), b.y + b.height / 2]);
+  assert.fail(`${loc} is never out from under the bar: ${JSON.stringify(b)} ${over}`);
+};
+// a click where the thing is, a key held if asked; nothing scrolls, and
+// what was clicked stays put. Some clicks change what is above what was
+// clicked (held): Bring in trades the rows in sight for rows a pixel or
+// two taller, a chip of the bar changes the skills' heading, and Done
+// gives each row its chips back, which at 420px takes a row a line more.
+// The page then follows to keep what was clicked where it was (app.js's
+// hold): for Bring in the bar that takes its place is under the pointer
+// (underPointer), and for Done, gone with its bar, what is below it
+// (keep) stays put
+const press = async (page, loc, key, held, keep) => {
+  await reach(page, loc);
+  await page.waitForFunction(() => !document.querySelector("#view-library").getAnimations({ subtree: true }).some((a) => a.effect?.getComputedTiming().endTime !== Infinity));
+  const b = await loc.boundingBox();
+  const sel = String(loc);
+  const scrolls = () => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => (e.id || e.className) + ":" + e.scrollTop).join(" "));
+  const top = await scrolls();
+  const at = await spot(loc), kept = keep && await keep.boundingBox();
+  if (key) await page.keyboard.down(key);
+  await page.mouse.click(at.x + Math.min(at.width / 2, 120), at.y + at.height / 2);
+  if (key) await page.keyboard.up(key);
+  await page.waitForTimeout(200);
+  if (!held) assert.equal(await scrolls(), top, `${sel}'s click scrolled the page`);
+  if (kept) {
+    const k = await keep.boundingBox();
+    assert(k && Math.abs(k.y - kept.y) <= 1, `${keep} moved on the screen from ${Math.round(kept.y)} to ${k && Math.round(k.y)} under ${sel}`);
+  }
+  if (!(await loc.count())) return;
+  const a = await loc.boundingBox();
+  if (a && a.width) assert(Math.abs(a.y - b.y) <= 1, `${sel} moved on the screen from ${Math.round(b.y)} to ${Math.round(a.y)}`);
+};
+// the bar that takes the agents' place is under the pointer that pressed
+// its Bring in, for the chips next
+const underPointer = async (bar, b) => {
+  const r = await bar.boundingBox(), y = b.y + b.height / 2;
+  assert(r && r.y <= y && y <= r.y + r.height, `the library's bar isn't under the pointer at ${Math.round(y)}: ${JSON.stringify(r)}`);
+};
+const sideways = (page) => page.evaluate(() => {
+  const over = [];
+  const w = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth > w) over.push("page " + document.documentElement.scrollWidth);
+  for (const e of document.querySelectorAll("#view-library .lib-row, #view-library .lib-foundhead > *, #view-library .lib-pickbar > *, #view-library .lib-pickbar .lib-ag")) {
+    const r = e.getBoundingClientRect();
+    if (r.width && (r.right > w + 0.5 || r.left < -0.5)) over.push((e.className || e.tagName) + " " + Math.round(r.left) + "–" + Math.round(r.right));
+  }
+  return over;
+});
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": what one agent has, brought in and given to the others together", async (t) => {
+    assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
+    I18N = strings().I18N;
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
+    t.after(() => browser.close());
+    for (const width of [1100, 420]) for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const w = (key, vars) => tr(lang, key, vars);
+        const state = fresh();
+        const posts = [], errors = [];
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        await ctx.addInitScript(() => { try { if (!localStorage.getItem("magpie.libTab")) localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        page.on("dialog", (d) => { errors.push("a browser dialog: " + d.message()); d.dismiss(); });
+        await page.route("**/*", server(lang, state, posts));
+        await page.goto("http://magpie.test/");
+        await page.locator('button[data-view="library"]').click();
+        const v = page.locator("#view-library");
+        const named = (sel, name) => v.locator(sel).filter({ has: page.locator(".name", { hasText: new RegExp("^" + name + "$") }) });
+        const found = (name) => named(".lib-found", name);
+        const mine = (name) => named(".lib-skill", name);
+        const fbar = v.locator(".lib-foundbar"), lbar = v.locator(".lib-pickbar:not(.lib-foundbar)");
+        const chip = (id) => lbar.locator(`.lib-ag[data-agent="${id}"]`);
+        const checked = (loc) => loc.locator(":scope > .lib-pickbox").isChecked();
+        await found("stuck").waitFor();
+
+        // skills: a ⌘-click starts the Select with that row picked, its
+        // own buttons giving way; a shift-click picks those between
+        await press(page, found("alpha"), MOD);
+        await fbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 1 }) }).waitFor();
+        assert.equal(await checked(found("alpha")), true);
+        assert.equal(await v.locator(".lib-found button.action").count(), 0, "a row kept its Bring in");
+        await press(page, found("gamma"), "Shift");
+        await fbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 3 }) }).waitFor();
+        for (const n of ["alpha", "beta", "gamma"]) assert.equal(await checked(found(n)), true, n + " left out of the range");
+        assert.equal(await checked(found("delta")), false);
+        // and a plain click on a row picks it too
+        await press(page, found("stuck"));
+        await fbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 4 }) }).waitFor();
+        const bring = fbar.locator(".lib-pickimport");
+        assert.equal((await bring.textContent()).trim(), w("Bring in"));
+        assert.equal(await bring.getAttribute("title"), w("Bring the skills picked into the library, picked there for you to give to the other agents"));
+        assert.deepEqual(await sideways(page), [], "sideways with the agents' Select");
+        assert.deepEqual(posts, []);
+
+        // brought in together: those that came are picked in the library,
+        // the one that didn't is said and stays in the agents' list
+        const was = await bring.boundingBox();
+        await press(page, bring, null, true);
+        await lbar.waitFor();
+        await underPointer(lbar, was);
+        assert.deepEqual(posts.shift(), { what: "skills/import-all", body: { names: ["alpha", "beta", "gamma", "stuck"] } });
+        await page.locator("#status").filter({ hasText: w("{n} skills are in the library now", { n: 3 }) + " · " + w("{name} wasn't brought in: {error}", { name: "stuck", error: STUCK }) }).waitFor();
+        assert.equal(await fbar.count(), 0, "the agents' Select stayed on");
+        await lbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 3 }) }).waitFor();
+        for (const n of ["alpha", "beta", "gamma"]) assert.equal(await checked(mine(n)), true, n + " isn't picked in the library");
+        assert.equal(await checked(mine("lib-a")), false);
+        assert.equal(await found("stuck").count(), 1);
+        assert.deepEqual(await sideways(page), [], "sideways with the library's bar");
+
+        // a chip each gives them all to that agent
+        await press(page, chip("codex"), null, true);
+        await page.waitForFunction(() => document.querySelector('#view-library .lib-pickbar .lib-ag[data-agent="codex"]')?.getAttribute("aria-pressed") === "true");
+        await press(page, chip("opencode"), null, true);
+        await page.waitForFunction(() => document.querySelector('#view-library .lib-pickbar .lib-ag[data-agent="opencode"]')?.getAttribute("aria-pressed") === "true");
+        assert.deepEqual(posts.splice(0), [
+          { what: "skills/agents-some", body: { names: ["alpha", "beta", "gamma"], agents: ["codex"], on: true } },
+          { what: "skills/agents-some", body: { names: ["alpha", "beta", "gamma"], agents: ["opencode"], on: true } },
+        ]);
+        for (const n of ["alpha", "beta", "gamma"]) assert.deepEqual(state.skills.find((s) => s.name === n).agents, ["claude", "codex", "opencode"]);
+        await press(page, lbar.locator(".lib-pickdone"), null, true, v.locator(".lib-foundhead"));
+        assert.equal(await v.locator(".lib-pickbar").count(), 0);
+        assert.equal(await v.locator(".lib-skill .lib-pickbox").count(), 0);
+
+        // MCP: the agents' servers have a Select of their own
+        // (a window 420px wide has no tabs in sight: the page opened on it)
+        await page.evaluate(() => localStorage.setItem("magpie.libTab", "mcp"));
+        await page.reload();
+        await page.locator('button[data-view="library"]').click();
+        const fserver = (name) => named(".lib-foundserver", name), lserver = (name) => named(".lib-server", name);
+        await fserver("web").waitFor();
+        assert.equal(await fserver("node_repl").count(), 0);
+        const select = v.locator(".lib-foundhead .lib-foundselect");
+        assert.equal(await select.getAttribute("title"), w("Pick some of these servers to bring them in together"));
+        await press(page, select);
+        await fbar.locator(".lib-pickn.none").filter({ hasText: w("Pick servers to bring them in together") }).waitFor();
+        assert.equal(await v.locator(".lib-foundserver .lib-pickbox").count(), 3);
+        // one Select at a time
+        const libSelect = v.locator(".lib-select:not(.lib-foundselect)");
+        assert.equal(await libSelect.isDisabled(), true, "the library's Select while this one is on");
+        assert.equal(await libSelect.getAttribute("title"), w("Done picking the servers in your agents first"));
+        for (const n of ["gh", "web"]) await press(page, fserver(n));
+        await fbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 2 }) }).waitFor();
+        assert.equal(await fbar.locator(".lib-pickrm").count(), 0, "a Remove for servers");
+        assert.deepEqual(await sideways(page), [], "sideways with the servers' Select");
+        const at = await fbar.locator(".lib-pickimport").boundingBox();
+        await press(page, fbar.locator(".lib-pickimport"), null, true);
+        await lbar.waitFor();
+        await underPointer(lbar, at);
+        assert.deepEqual(posts.shift(), { what: "servers/import-some", body: { names: ["gh", "web"] } });
+        await page.locator("#status").filter({ hasText: w("{n} servers are in the library now", { n: 2 }) }).waitFor();
+        await lbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 2 }) }).waitFor();
+        for (const n of ["gh", "web"]) assert.equal(await checked(lserver(n)), true, n + " isn't picked in the library");
+        assert.equal(await checked(lserver("lib-s")), false);
+        await press(page, chip("goose"), null, true);
+        await page.waitForFunction(() => document.querySelector('#view-library .lib-pickbar .lib-ag[data-agent="goose"]')?.getAttribute("aria-pressed") === "true");
+        assert.deepEqual(posts.shift(), { what: "servers/agents-some", body: { names: ["gh", "web"], agents: ["goose"], on: true } });
+        assert.deepEqual(await sideways(page), [], "sideways with the servers' bar");
+        await press(page, lbar.locator(".lib-pickdone"), null, true, v.locator(".lib-foundhead"));
+        assert.equal(await v.locator(".lib-pickbar").count(), 0);
+
+        // a ⌘-click on a library row starts the library's Select, not its
+        // editor; a shift-click picks the rows between, as they are drawn
+        await press(page, lserver("lib-s"), MOD, true);
+        await lbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 1 }) }).waitFor();
+        assert.equal(await page.locator("#modal .lib-editor").count(), 0, "the editor opened");
+        const order = await v.locator(".lib-server .who > .name").allTextContents();
+        const a = order.indexOf("lib-s"), b = order.indexOf("web");
+        await press(page, lserver("web"), "Shift", true);
+        const n = Math.abs(a - b) + 1;
+        await lbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n }) }).waitFor();
+        for (const s of order.slice(Math.min(a, b), Math.max(a, b) + 1)) assert.equal(await checked(lserver(s)), true, s + " left out of the range");
+        assert.equal(await page.evaluate(() => String(getSelection())), "", "the shift-click selected text");
+        await press(page, lbar.locator(".lib-pickdone"));
+        assert.deepEqual(posts, []);
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
+  });
+}

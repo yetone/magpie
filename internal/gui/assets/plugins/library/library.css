@@ -1,5 +1,10 @@
 /* Library: instructions, MCP servers and skills for every agent. */
 #view-library { gap: 0; }
+/* The page is drawn anew whole and put back where it was (render), and a
+   click holds what it pressed (app.js): the browser's own anchoring, which
+   WebKit lacks, picked a row of the new page and moved the view again when
+   the rows above it settled, 84px under a chip of the Select bar at 420px */
+#view-library { overflow-anchor: none; }
 /* The tabs stay at the top while the page scrolls under them, on a frosted
    strip that shows, with a hairline, once something is beneath. At the
    page's top nothing is: the strip is not drawn, so over a background
@@ -939,7 +944,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pickbox { margin: 0; flex: none; }
 .lib-vl > .row.lib-skill.picked { background: var(--accent-soft); }
 .lib-list > .row.lib-server.picked { background: var(--accent-soft); }
-.lib-list > .row.lib-found.picked { background: var(--accent-soft); }
+.lib-list > .row.lib-found.picked, .lib-list > .row.lib-foundserver.picked { background: var(--accent-soft); }
 .lib-list > .row.lib-subagent.picked { background: var(--accent-soft); }
 .lib-pickbar { position: sticky; bottom: 12px; z-index: 3; margin-top: 8px; min-height: 44px; flex-wrap: wrap; row-gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
 .lib-pickall { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); white-space: nowrap; }

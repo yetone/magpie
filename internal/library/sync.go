@@ -32,8 +32,8 @@ type Result struct {
 	// Gone are, for an update of skills, the ones their sources no longer
 	// have: removed there, not failed (skill_gone.go)
 	Gone []string `json:"gone,omitempty"`
-	// Unimported are, for skills brought in together, the ones that
-	// couldn't be (What is skill:<name>)
+	// Unimported are, for skills or servers brought in together, the ones
+	// that couldn't be (What is skill:<name> or mcp:<name>)
 	Unimported []Problem `json:"unimported,omitempty"`
 	// Unremoved are, for skills or servers taken out together, the ones
 	// that couldn't be (What is skill:<name> or mcp:<name>)
@@ -1459,24 +1459,56 @@ func removeServer(l *Library, name string) error {
 // ImportServer takes a server the agents have into the library: the agents
 // that have it as it is get the library's from then on, the same entry.
 func ImportServer(name string) (*Result, error) {
-	return change(func(l *Library) error {
-		for _, f := range foundServers(l) {
-			if f.Server.Name != name {
-				continue
+	return change(func(l *Library) error { return importServer(l, foundServers(l), name) })
+}
+
+// ImportServers is ImportServer for several servers at once, written to
+// the agents once: the Select of "In your agents" brings in the ones
+// picked. One that can't be brought in is said in Unimported, and the
+// others are brought in all the same.
+func ImportServers(names []string) (*Result, error) {
+	if len(names) == 0 {
+		return nil, fmt.Errorf("no servers to bring in")
+	}
+	var failed []Problem
+	res, err := change(func(l *Library) error {
+		found := foundServers(l)
+		for _, name := range names {
+			if err := importServer(l, found, name); err != nil {
+				failed = append(failed, Problem{What: "mcp:" + name, Error: err.Error()})
 			}
-			s := f.Server
-			s.Agents = slices.Sorted(slices.Values(s.Agents))
-			l.MCP = append(l.MCP, s)
-			for _, id := range s.Agents {
-				a := l.applied(id)
-				if !slices.Contains(a.MCP, name) {
-					a.MCP = append(a.MCP, name)
-				}
-			}
-			return nil
 		}
-		return fmt.Errorf("no agent has a server called %s that the library hasn't", name)
+		if len(failed) == len(names) {
+			return errors.New(failed[0].Error)
+		}
+		return nil
 	})
+	if res != nil {
+		res.Unimported = failed
+	}
+	return res, err
+}
+
+func importServer(l *Library, found []Found, name string) error {
+	if l.server(name) != nil { // named twice in one batch
+		return fmt.Errorf("the library has a server called %s already", name)
+	}
+	for _, f := range found {
+		if f.Server.Name != name {
+			continue
+		}
+		s := f.Server
+		s.Agents = slices.Sorted(slices.Values(s.Agents))
+		l.MCP = append(l.MCP, s)
+		for _, id := range s.Agents {
+			a := l.applied(id)
+			if !slices.Contains(a.MCP, name) {
+				a.MCP = append(a.MCP, name)
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("no agent has a server called %s that the library hasn't", name)
 }
 
 // RemoveFoundServer takes a server the agents have of their own out of

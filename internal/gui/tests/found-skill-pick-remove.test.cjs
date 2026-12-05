@@ -167,7 +167,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // Select: each row a box, its own buttons gone; the bar says to pick
         await press(page, select);
         await bar.locator(".lib-pickn.none").waitFor();
-        assert.equal((await bar.locator(".lib-pickn").textContent()).trim(), w("Pick skills to take them out of your agents together"));
+        assert.equal((await bar.locator(".lib-pickn").textContent()).trim(), w("Pick skills to bring them in or take them out of your agents together"));
         assert.equal(await rm.count(), 0, "Remove with nothing picked");
         assert.equal(await v.locator(".lib-found button.lib-icon.danger, .lib-found button.action").count(), 0, "a row kept its own buttons");
         assert.equal(await v.locator(".lib-found .lib-pickbox").count(), 4);
