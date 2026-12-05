@@ -71,8 +71,9 @@ func FirstServing(kind string) string {
 			continue
 		}
 		var ids []string
+		// judged by what the user said of it first (provider.ServesOf)
 		for _, id := range p.Models {
-			if catalog.ServesOf(id) == kind {
+			if p.ServesOf(id) == kind {
 				ids = append(ids, id)
 			}
 		}
@@ -93,7 +94,7 @@ func FirstServing(kind string) string {
 			ids = append(ids, m.ID)
 		}
 		for _, m := range provider.KeptListing(p).Available {
-			if catalog.ServesOf(m.ID) == kind {
+			if p.ServesOf(m.ID) == kind {
 				ids = append(ids, m.ID)
 			}
 		}

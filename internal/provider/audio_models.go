@@ -25,7 +25,14 @@ func (p Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.
 	seen, names := map[string]bool{}, p.ModelNames()
 	add := func(m catalog.Model) {
 		own := p.OwnModelID(m.ID)
-		if m.Serves == "" {
+		// what the user said of it first, by the id it is listed by
+		// (ModelKind), then what its list or id says
+		switch k := p.ModelKind(p.ListedModelID(own)); {
+		case k == KindSpeech || k == KindTranscription:
+			m.Serves = k
+		case k != "":
+			return
+		case m.Serves == "":
 			m.Serves = catalog.ServesOf(own)
 		}
 		if m.Serves != catalog.ServesSpeech && m.Serves != catalog.ServesTranscription {

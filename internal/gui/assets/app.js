@@ -12498,31 +12498,18 @@ function retrievalRows(p, inline, at = el("span")) {
 
 // what a model makes, said by the user (shen-joe, #1399), staged in
 // draft.modelPrefs as its API is: a chat model's, or an image or video
-// model's, listed apart (p.mediaKinds)
-const KIND_NAMES = { "": "Auto", image: "Image model", video: "Video model" };
+// model's, listed apart (p.mediaKinds); a speech or transcription model
+// too (Hank on Discord: a speech model added by hand had only image and
+// video to pick); kindAct, the menu, is modelorder.js's
+const KIND_NAMES = { "": "Auto", image: "Image model", video: "Video model", speech: "Speech model", transcription: "Transcription model" };
+const KIND_TAGS = { image: "image", video: "video", speech: "speech", transcription: "transcription" };
 const savedModelKind = (p, id) => p.models.find((m) => m.id === id)?.kind ?? p.mediaKinds?.[id] ?? "";
 const modelKindNow = (p, id) => draft.modelPrefs?.[id]?.kind ?? savedModelKind(p, id);
-
-// kindAct: the right-click menu's Makes… for p's model id, staged in
-// draft.modelPrefs; redraw shows what was staged
-function kindAct(c, p, id, redraw) {
-  const k = modelKindNow(p, id);
-  return { name: k ? t("Makes: {kind}…", { kind: t(KIND_NAMES[k]) }) : t("Makes: Auto…"), icon: "M2.5 4h11v8h-11zM6.5 6.25v3.5L9.5 8z", tip: t("Say this model makes images or videos, when the provider's model list doesn't"), run: () => openProtoMenu(c, [{ v: "", name: "Auto", note: "As its vendor's model list and its name say" },
-    { v: "image", name: "Image model", note: "Draws at the provider's images API (/images/generations), listed under Image generation" },
-    { v: "video", name: "Video model", note: "Makes videos at the provider's videos API (POST /videos, then GET /videos/<id>)" }], k, (v) => {
-    if (v == k) return;
-    const P = draft.modelPrefs ||= {}, x = P[id] ||= {};
-    if (v == savedModelKind(p, id)) delete x.kind; else x.kind = v;
-    if (!Object.keys(x).length) delete P[id];
-    redraw();
-    status(t(v === "video" ? "{model} makes videos once saved" : v === "image" ? "{model} draws images once saved" : "{model} makes what its vendor's list says once saved", { model: id }), "ok");
-  }, "What this model makes", "model-kind-menu") };
-}
 
 // kindTag: chip c's tag of what the user said it makes, or none
 function kindTag(c, kind) {
   c.querySelector(".mkind-tag")?.remove();
-  if (kind) c.append(Object.assign(el("span", "badge mkind-tag", t(kind === "video" ? "video" : "image")), { title: t("{kind}, as you said; right-click to change", { kind: t(KIND_NAMES[kind]) }) }));
+  if (kind) c.append(Object.assign(el("span", "badge mkind-tag", t(KIND_TAGS[kind] || "image")), { title: t("{kind}, as you said; right-click to change", { kind: t(KIND_NAMES[kind]) }) }));
 }
 
 // renderRouting: spread over keys or accounts and stickiness, staged in

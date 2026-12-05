@@ -1591,8 +1591,9 @@ type Settings struct {
 	// model's own: that is ModelTiers (provider.FastOffered).
 	ModelFastOffered map[string]bool `json:"modelFastOffered,omitempty"`
 	// ModelKinds is what the user said a model makes, by "<provider
-	// id>/<model id>": "image" or "video", for a provider set up with a
-	// base URL whose own model list doesn't say so (shen-joe, #1399).
+	// id>/<model id>": "image", "video", "speech" or "transcription", for
+	// a provider set up with a base URL whose own model list doesn't say
+	// so (shen-joe, #1399).
 	// Absent leaves it to the vendor's list and the model's name (see
 	// provider.SetModelKind).
 	ModelKinds map[string]string `json:"modelKinds,omitempty"`

@@ -408,7 +408,7 @@ func DrawersOf(p provider.Provider, avail func() []catalog.Model) []catalog.Mode
 		// Google AI Studio plugin).
 		var out []catalog.Model
 		for _, m := range avail() {
-			if p.ModelKind(m.ID) == provider.KindVideo {
+			if k := p.ModelKind(m.ID); k != "" && k != provider.KindImage {
 				continue
 			}
 			// or one the plugin says gives images alone, whatever its name
@@ -470,14 +470,17 @@ func drawersOf(p provider.Provider) []catalog.Model {
 		}
 	}
 	// those the user said draw, whatever their list or name says, and
-	// none they said makes videos (#1399)
+	// none they said makes videos or speech (#1399)
 	for _, id := range p.KindModels(provider.KindImage) {
 		if !have[id] {
 			have[id] = true
 			out = append(out, kindModel(p, id))
 		}
 	}
-	return slices.DeleteFunc(out, func(m catalog.Model) bool { return p.ModelKind(m.ID) == provider.KindVideo })
+	return slices.DeleteFunc(out, func(m catalog.Model) bool {
+		k := p.ModelKind(m.ID)
+		return k != "" && k != provider.KindImage
+	})
 }
 
 // OfferedDrawers are Drawers less those the user unticked in p's editor

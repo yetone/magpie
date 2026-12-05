@@ -608,7 +608,8 @@ type ModelPref struct {
 	Price      *catalog.Price `json:"price,omitempty"`
 	OwnPrice   bool           `json:"ownPrice,omitempty"`
 	// Kind is what the model makes, as SetModelKind takes it: "image",
-	// "video", or "" for what its vendor's list and name say (#1399)
+	// "video", "speech", "transcription", or "" for what its vendor's
+	// list and name say (#1399)
 	Kind *string `json:"kind,omitempty"`
 	// ID is the id the model is listed by at its provider, as SetModelID
 	// takes it: "" for the provider's own. It is applied after every

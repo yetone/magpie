@@ -20,12 +20,30 @@ import (
 // with at the images API under the provider's base, a video model asked at
 // its videos API, as one its list marks is (gateway's Drawers and
 // customVideomakers).
+//
+// A speech or transcription model is said so the same way (Hank on
+// Discord: Volcengine's doubao-seed-asr-2.0, added by hand, could only be
+// said to make images or videos): it is listed under Text to speech or
+// Speech to text and taken for /v1/audio/speech or
+// /v1/audio/transcriptions, as one its name says is (catalog.ServesOf).
 const (
-	KindImage = "image"
-	KindVideo = "video"
+	KindImage         = "image"
+	KindVideo         = "video"
+	KindSpeech        = catalog.ServesSpeech
+	KindTranscription = catalog.ServesTranscription
 )
 
-// MarksKinds is whether p's models can be said to make images or videos: a
+// isKind is whether k is a kind a model can be said to make.
+func isKind(k string) bool {
+	switch k {
+	case KindImage, KindVideo, KindSpeech, KindTranscription:
+		return true
+	}
+	return false
+}
+
+// MarksKinds is whether p's models can be said to make images, videos or
+// speech, or to transcribe it: a
 // provider set up with a base URL, which magpie asks at the OpenAI-shaped
 // images and videos APIs under it. A subscription's account, another magpie
 // (whose own list says) and a decision API's can't.
@@ -35,7 +53,8 @@ func (p Provider) MarksKinds() bool {
 }
 
 // ModelKind is what the user said p's model makes: KindImage, KindVideo,
-// or "" when they said nothing, or p can't be told (MarksKinds).
+// KindSpeech, KindTranscription, or "" when they said nothing, or p can't
+// be told (MarksKinds).
 func (p Provider) ModelKind(model string) string {
 	if !p.MarksKinds() {
 		return ""
@@ -44,11 +63,24 @@ func (p Provider) ModelKind(model string) string {
 }
 
 func modelKindIn(s settings.Settings, pid, model string) string {
-	switch k := s.ModelKinds[pid+"/"+model]; k {
-	case KindImage, KindVideo:
+	if k := s.ModelKinds[pid+"/"+model]; isKind(k) {
 		return k
 	}
 	return ""
+}
+
+// ServesOf is the audio API p's model is made for, as ServesOf says of
+// its id, unless the user said otherwise (ModelKind): KindSpeech or
+// KindTranscription as they said, "" for one they said draws or films,
+// else catalog.ServesOf(model).
+func (p Provider) ServesOf(model string) string {
+	switch k := p.ModelKind(model); k {
+	case KindSpeech, KindTranscription:
+		return k
+	case KindImage, KindVideo:
+		return ""
+	}
+	return catalog.ServesOf(model)
 }
 
 // KindModels are the ids of p's models the user said make kind, those it
@@ -84,7 +116,8 @@ func (p Provider) hasKindable(model string) bool {
 }
 
 // SetModelKind says what a provider's model, spelt "provider/model", makes:
-// KindImage, KindVideo, or "" to leave it to its vendor's list and name.
+// KindImage, KindVideo, KindSpeech, KindTranscription, or "" to leave it
+// to its vendor's list and name.
 func SetModelKind(ref, kind string) error {
 	_, err := setModelKind(ref, kind)
 	return err
@@ -96,12 +129,12 @@ func setModelKind(ref, kind string) (bool, error) {
 		return false, err
 	}
 	kind = strings.TrimSpace(kind)
-	if kind != "" && kind != KindImage && kind != KindVideo {
-		return false, fmt.Errorf("a model makes %q or %q, not %q", KindImage, KindVideo, kind)
+	if kind != "" && !isKind(kind) {
+		return false, fmt.Errorf("a model makes %q, %q, %q or %q, not %q", KindImage, KindVideo, KindSpeech, KindTranscription, kind)
 	}
 	if kind != "" {
 		if !p.MarksKinds() {
-			return false, errors.New(p.ID + " makes images and videos only as its own API does: none of its models can be said to make them")
+			return false, errors.New(p.ID + " makes images, videos and speech only as its own API does: none of its models can be said to make them")
 		}
 		if !p.hasKindable(model) {
 			return false, fmt.Errorf("%s has no model %s (magpie provider %s lists them)", p.ID, model, p.ID)

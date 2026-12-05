@@ -171,13 +171,17 @@ func customVideomakersOf(p provider.Provider, avail func() []catalog.Model) []ca
 		}
 	}
 	// those the user said make videos, whatever the list says, and none
-	// they said draws (shen-joe, #1399: a relay whose /models marks none)
+	// they said draws or speaks (shen-joe, #1399: a relay whose /models
+	// marks none)
 	for _, id := range p.KindModels(provider.KindVideo) {
 		if !slices.ContainsFunc(out, func(m catalog.Model) bool { return m.ID == id }) {
 			out = append(out, kindModel(p, id))
 		}
 	}
-	return slices.DeleteFunc(out, func(m catalog.Model) bool { return p.ModelKind(m.ID) == provider.KindImage })
+	return slices.DeleteFunc(out, func(m catalog.Model) bool {
+		k := p.ModelKind(m.ID)
+		return k != "" && k != provider.KindVideo
+	})
 }
 
 // videoBase is the root of the OpenAI-shaped videos API of another magpie

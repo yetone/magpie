@@ -50,10 +50,10 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { auto: "Makes: Auto…", video: "Video model", image: "Makes: Image model…", head: "What this model makes", tagVideo: "video", tagImage: "image", save: "Save", staged: "agnes-video-2.5-flash makes videos once saved" },
-  zh: { auto: "类型：自动…", video: "视频模型", image: "类型：生图模型…", head: "这个模型生成什么", tagVideo: "视频", tagImage: "图片", save: "保存", staged: "保存后 agnes-video-2.5-flash 将作为视频模型" },
-  ja: { auto: "種類：自動…", video: "動画モデル", image: "種類：画像モデル…", head: "このモデルが生成するもの", tagVideo: "動画", tagImage: "画像", save: "保存", staged: "保存すると agnes-video-2.5-flash は動画モデルになります" },
-  de: { auto: "Erzeugt: Automatisch…", video: "Videomodell", image: "Erzeugt: Bildmodell…", head: "Was dieses Modell erzeugt", tagVideo: "Video", tagImage: "Bild", save: "Speichern", staged: "agnes-video-2.5-flash erzeugt nach dem Speichern Videos" },
+  en: { auto: "Makes: Auto…", video: "Video model", image: "Makes: Image model…", head: "What this model makes", tagVideo: "video", tagImage: "image", save: "Save", staged: "agnes-video-2.5-flash makes videos once saved", speech: "Speech model", transcription: "Transcription model", tagSpeech: "speech", stagedSpeech: "pic-9 speaks once saved" },
+  zh: { auto: "类型：自动…", video: "视频模型", image: "类型：生图模型…", head: "这个模型生成什么", tagVideo: "视频", tagImage: "图片", save: "保存", staged: "保存后 agnes-video-2.5-flash 将作为视频模型", speech: "语音合成模型", transcription: "语音识别模型", tagSpeech: "语音合成", stagedSpeech: "保存后 pic-9 将作为语音合成模型" },
+  ja: { auto: "種類：自動…", video: "動画モデル", image: "種類：画像モデル…", head: "このモデルが生成するもの", tagVideo: "動画", tagImage: "画像", save: "保存", staged: "保存すると agnes-video-2.5-flash は動画モデルになります", speech: "音声合成モデル", transcription: "音声認識モデル", tagSpeech: "音声合成", stagedSpeech: "保存すると pic-9 は音声合成モデルになります" },
+  de: { auto: "Erzeugt: Automatisch…", video: "Videomodell", image: "Erzeugt: Bildmodell…", head: "Was dieses Modell erzeugt", tagVideo: "Video", tagImage: "Bild", save: "Speichern", staged: "agnes-video-2.5-flash erzeugt nach dem Speichern Videos", speech: "Sprachsynthesemodell", transcription: "Transkriptionsmodell", tagSpeech: "Sprache", stagedSpeech: "pic-9 erzeugt nach dem Speichern Sprache" },
 };
 
 // scroll the chip in and let the frame pass before the right-click, or
@@ -100,6 +100,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await rowMenu.getByRole("menuitem", { name: w.image }).waitFor();
         await page.keyboard.press("Escape");
         await rowMenu.waitFor({ state: "detached" });
+        // and said to speak instead: a speech or transcription model can
+        // be said so too (Hank on Discord: a speech model added by hand
+        // had only image and video to pick)
+        await rclick(chip("pic-9"));
+        await rowMenu.getByRole("menuitem", { name: w.image }).click();
+        await kindMenu.locator(".pm-item", { hasText: w.transcription }).waitFor();
+        await kindMenu.locator(".pm-item", { hasText: w.speech }).click();
+        await kindMenu.waitFor({ state: "detached" });
+        await chip("pic-9").locator(".mkind-tag", { hasText: w.tagSpeech }).waitFor();
+        assert.equal(await page.locator("#status").textContent(), w.stagedSpeech);
 
         const agnes = chip("agnes-video-2.5-flash");
         assert.equal(await agnes.locator(".mkind-tag").count(), 0);
@@ -110,7 +120,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await rowMenu.getByRole("menuitem", { name: w.auto }).click();
         await kindMenu.waitFor();
         assert.equal(await kindMenu.locator(".pm-head").textContent(), w.head);
-        assert.equal(await kindMenu.locator(".pm-item").count(), 3, "Auto, image and video");
+        assert.equal(await kindMenu.locator(".pm-item").count(), 5, "Auto, image, video, speech and transcription");
         assert.equal(await page.locator(".editor select").count(), 0, "no native select");
         const box = await kindMenu.boundingBox();
         assert(box.x >= 0 && box.x + box.width <= width + 0.5, `the menu fits the window: ${JSON.stringify(box)}`);
@@ -126,7 +136,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(posts.length, 0, "staged, not saved");
         await page.locator(".editor").getByRole("button", { name: w.save, exact: true }).click();
         for (let i = 0; i < 40 && !posts.length; i++) await page.waitForTimeout(50);
-        assert.deepEqual(posts[0]?.modelPrefs, { "agnes-video-2.5-flash": { kind: "video" } });
+        assert.deepEqual(posts[0]?.modelPrefs, { "agnes-video-2.5-flash": { kind: "video" }, "pic-9": { kind: "speech" } });
 
         // a subscription's models can't be marked: on a page loaded
         // afresh, the Save's own reply left aside

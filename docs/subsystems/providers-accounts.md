@@ -257,7 +257,13 @@ same models read only, as Embedding models and Rerank models
 Text to speech, by their local ids and names (`transcribeIds`/`speechIds`,
 `audioNames`; `provider.AudioModels`: the user's own models, a plugin's
 list, the vendor's and the preset's, judged by the vendor's id a local one
-stands for; #8073), the add form's Fetch models too. The server says
+stands for; #8073), the add form's Fetch models too. A model whose id says
+neither is listed there once the user marks it a Speech model or a
+Transcription model (a chip's right-click *Makes…*, settings'
+`ModelKinds`, `Provider.ServesOf`), and one marked an image or video model
+leaves them; the first of each API (`gateway.FirstServing`) and a group's
+audio members (`servesKind`) read the same mark (Hank on Discord;
+`TestCustomProviderAudioTheUserMarks`, `model-kind.test.cjs`). The server says
 whether there is any of the four (`apiModels`), the one field
 `retrievalRows` asks before it imports retrievalrows.js. A gateway key's model
 picker (`/api/caller-keys/models`) offers the audio, embedding and rerank

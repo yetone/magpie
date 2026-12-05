@@ -110,7 +110,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await rowMenu.getByRole("menuitem").count(), 1, "Makes… alone");
         await rowMenu.getByRole("menuitem", { name: w.auto }).click();
         await kindMenu.waitFor();
-        assert.equal(await kindMenu.locator(".pm-item").count(), 3, "Auto, image and video");
+        assert.equal(await kindMenu.locator(".pm-item").count(), 5, "Auto, image, video, speech and transcription");
         assert.equal(await page.locator(".editor select").count(), 0, "no native select");
         const box = await kindMenu.boundingBox();
         assert(box.x >= 0 && box.x + box.width <= width + 0.5, `the menu fits the window: ${JSON.stringify(box)}`);
