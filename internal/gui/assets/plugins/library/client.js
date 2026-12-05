@@ -1594,7 +1594,7 @@ magpie.plugin("library", (ctx) => {
   let memDraft = null;   // its fields as typed
   let memRemoving = null; // the memory whose Delete was clicked once
   let memMore = false;   // the Advanced fold under the card, opened by the user
-  let mcpMore = false;   // the MCP tab's Advanced fold, opened by the user
+  let mcpMore = null;    // the MCP tab's Advanced fold, as the user left it
   let routerMore = false; // the skill router's Advanced fold, opened by the user
   // Select (RealZeroP27 on X): a box on each memory shown, and a bar that
   // keeps, archives, restores or deletes the ones picked at once
@@ -3864,7 +3864,7 @@ magpie.plugin("library", (ctx) => {
       if (picking) body.append(pickBar(all));
       const after = el("div", "after-list");
       after.append(button(t("＋ Add server"), "", () => editServer(null)));
-      body.append(after);
+      body.append(after, mcpMorePart());
       // each server is checked once a session, and again only once it
       // changed; once the rows are on the page, for them to show it. One
       // that no agent and no project has is started for nobody, so it is
@@ -3896,17 +3896,19 @@ magpie.plugin("library", (ctx) => {
         body.append(el("p", "lib-aside lib-wb-trust", t("{agent} connects a server only once you trust it: switch it on in {agent}'s MCP settings, and again after its command or address changes.", { agent: wb.name })));
       }
     }
-    if (lib.servers.length) body.append(mcpMorePart());
     body.append(...nativeSection("mcp"));
     body.append(discover("mcp"));
   }
 
-  // What few change, folded under Advanced below the servers: whether
-  // they are given their telemetry opt-outs (noTrack in the library; 狮子座
-  // on Discord). Open while it is off, or while the user keeps it open.
+  // What few change, folded under Advanced right below the server list,
+  // as the memory's and the skill router's are below their cards: whether
+  // the servers are given their telemetry opt-outs (noTrack in the
+  // library; 狮子座 on Discord). Open while it is off, till the user folds
+  // it; then as they left it (Yi_timeL on X: below the project servers it
+  // read as theirs, and it opened again on the next redraw).
   function mcpMorePart() {
     const on = lib.mcpNoTrack !== false;
-    const [more, list] = advFold({ cls: "lib-mcpmore", open: mcpMore || !on, keep: (o) => { mcpMore = o; }, inner: "list lib-list" });
+    const [more, list] = advFold({ cls: "lib-mcpmore", open: mcpMore ?? !on, keep: (o) => { mcpMore = o; }, inner: "list lib-list" });
     const r = el("div", "row lib-row lib-notrack");
     const w = el("div", "who");
     w.append(el("div", "name", t("Turn off server telemetry")));
