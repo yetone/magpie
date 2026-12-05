@@ -44,6 +44,9 @@ type NewSkill struct {
 	// Agents are those that have the repository's other skills: the ones
 	// an Add gives it to
 	Agents []string `json:"agents"`
+	// Auto is set when the user took its folder whole (takesAll): an
+	// update takes it in by itself
+	Auto bool `json:"auto,omitempty"`
 }
 
 // The last check's finds, by repository and ref, stay for the page until
@@ -540,6 +543,7 @@ func newSkills(l *Library) []NewSkill {
 			if slices.ContainsFunc(l.Skills, func(s *Skill) bool { return fromSameSource(s, src, n.Path, n.ID) }) {
 				continue
 			}
+			n.Auto = l.takesAll(&n)
 			out = append(out, n)
 		}
 	}
@@ -575,35 +579,184 @@ func AddNewSkills(ids []string) (*Result, error) {
 	if len(hit) == 0 {
 		return nil, fmt.Errorf("those skills aren't new any more; check for updates again")
 	}
-	type group struct {
-		p      *Probe
-		paths  []string
-		agents []string
+	adds, err := prepareNew(hit)
+	if err != nil {
+		return nil, err
 	}
-	groups := map[string]*group{}
-	var order []string
+	return installChange(adds.install)
+}
+
+// newAdds are new skills ready to be added: each place's probe, read
+// before the library's change begins, and the paths and agents of it.
+type newAdds struct {
+	order  []string
+	groups map[string]*newGroup
+}
+
+type newGroup struct {
+	p      *Probe
+	paths  []string
+	agents []string
+}
+
+// prepareNew fetches, once for each place, where those new skills are.
+func prepareNew(hit []NewSkill) (*newAdds, error) {
+	a := &newAdds{groups: map[string]*newGroup{}}
 	for _, n := range hit {
-		g := groups[n.From]
+		g := a.groups[n.From]
 		if g == nil {
 			p, err := cachedProbe(context.Background(), n.From)
 			if err != nil {
 				return nil, err
 			}
-			g = &group{p: p, agents: n.Agents}
-			groups[n.From] = g
-			order = append(order, n.From)
+			g = &newGroup{p: p, agents: n.Agents}
+			a.groups[n.From] = g
+			a.order = append(a.order, n.From)
 		}
 		g.paths = append(g.paths, n.Path)
 	}
-	return installChange(func(l *Library, in *installed) error {
-		for _, from := range order {
-			g := groups[from]
-			if err := installFrom(l, g.p, g.paths, g.agents, false, in); err != nil {
-				return err
+	// one kept from before the skill was added there (an install from
+	// the same address in the last minutes) is read again
+	for from, g := range a.groups {
+		if slices.ContainsFunc(g.paths, func(path string) bool {
+			return !slices.ContainsFunc(g.p.Candidates, func(c Candidate) bool { return c.Path == path })
+		}) {
+			p, err := probeSkills(context.Background(), from, "")
+			if err != nil {
+				return nil, err
+			}
+			g.p = p
+		}
+	}
+	return a, nil
+}
+
+// install adds them, in a change of the library.
+func (a *newAdds) install(l *Library, in *installed) error {
+	for _, from := range a.order {
+		g := a.groups[from]
+		if err := installFrom(l, g.p, g.paths, g.agents, false, in); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ---- a folder taken whole --------------------------------------------
+
+// takesAll is whether an update takes in by itself a skill a check found
+// new (vizmoe42 on X: cursor/plugins' pstack/skills added no-prose, and
+// an update brought in only the skills the library had). It does when
+// the user took the folder it is in whole (wholeDir). Otherwise it is
+// only offered, to Add or Ignore, as before: which of a folder's skills
+// the user picked is their choice, and never filled in for them.
+func (l *Library) takesAll(n *NewSkill) bool {
+	return l.wholeDir(n.Kind, n.Repo, n.Ref, slash.Dir(n.Path))
+}
+
+// wholeDir is whether the library has, from a place (a repository at a
+// ref, or a folder the user added skills from), every skill in its
+// folder dir that the page offered the user, and at least two: the
+// picker's whole list was taken, and nothing of it has been set aside
+// or removed since. One the picker showed and the user left out, one
+// set aside after a check, and one removed from the library are each in
+// SeenSkills without being the library's, and the folder isn't whole.
+// A library from before magpie kept what it offered (10-07) has no
+// record of the skills installed then, and none of its folders is.
+func (l *Library) wholeDir(kind, repo, ref, dir string) bool {
+	have := l.placePaths(kind, repo, ref, dir)
+	if len(have) < 2 {
+		return false
+	}
+	k := repoKey(repo, ref)
+	if kind == "folder" {
+		k = folderKey(repo)
+	}
+	seen := 0
+	for _, p := range l.SeenSkills[k] {
+		if slash.Dir(p) != dir {
+			continue
+		}
+		if !have[p] {
+			return false
+		}
+		seen++
+	}
+	return seen == len(have)
+}
+
+// placePaths are the paths, in the place, of the library's skills from
+// there that are in its folder dir.
+func (l *Library) placePaths(kind, repo, ref, dir string) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range l.fromPlace(kind, repo, ref) {
+		p := s.Source.Path
+		if kind == "folder" {
+			p, _ = relUnder(repo, s.Source.Dir)
+		}
+		if slash.Dir(p) == dir {
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// lookInWhole looks again, in each place one of whose folders the user
+// took whole, for the skills added there since, as a check does: an
+// update takes those in without waiting for the page's next check, and
+// so does one made from the command line, which never checks. It keeps
+// what it found for the page, and is the ones an update takes in.
+func lookInWhole(l *Library, f *fetcher) []NewSkill {
+	type place struct{ kind, repo, ref string }
+	var places []place
+	for _, s := range l.Skills {
+		if !s.Source.remote() {
+			continue
+		}
+		pl := place{s.Source.Kind, s.Source.Repo, s.Source.Ref}
+		if !slices.Contains(places, pl) && l.wholeDir(pl.kind, pl.repo, pl.ref, slash.Dir(s.Source.Path)) {
+			places = append(places, pl)
+		}
+	}
+	for _, root := range l.folderRoots() {
+		for _, s := range l.fromPlace("folder", root, "") {
+			rel, _ := relUnder(root, s.Source.Dir)
+			pl := place{"folder", root, ""}
+			if !slices.Contains(places, pl) && l.wholeDir("folder", root, "", slash.Dir(rel)) {
+				places = append(places, pl)
 			}
 		}
-		return nil
-	})
+	}
+	var limited atomic.Pointer[errLimited]
+	for _, pl := range places {
+		var found []NewSkill
+		var ok bool
+		switch pl.kind {
+		case "github":
+			found, ok = findNew(l, pl.repo, pl.ref, f, &limited)
+		case "git":
+			found, ok = findNewGit(l, pl.repo, pl.ref, f)
+		case "folder":
+			found, ok = findNewFolder(l, pl.repo)
+		}
+		if !ok {
+			continue
+		}
+		k := repoKey(pl.repo, pl.ref)
+		if pl.kind == "folder" {
+			k = folderKey(pl.repo)
+		}
+		newFound.Lock()
+		newFound.m[k] = found
+		newFound.Unlock()
+	}
+	var take []NewSkill
+	for _, n := range newSkills(l) {
+		if n.Auto {
+			take = append(take, n)
+		}
+	}
+	return take
 }
 
 // IgnoreNewSkills sets aside the new skills a check found, by their IDs:

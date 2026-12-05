@@ -98,9 +98,13 @@ func checkUpdating(now time.Time) ([]SkillCheck, *Result, error) {
 		}
 	}
 	if len(names) == 0 {
-		return found, nil, nil
+		// nothing changed, but a folder taken whole may have a skill more
+		if !slices.ContainsFunc(newSkills(l), func(n NewSkill) bool { return n.Auto }) {
+			return found, nil, nil
+		}
+		names = []string{}
 	}
-	up, err := UpdateSomeSkills(names)
+	up, err := updateSkills(names)
 	return found, up, err
 }
 

@@ -8291,15 +8291,21 @@ magpie.plugin("library", (ctx) => {
       }
       // one changed here is updated from its own row, which asks first
       const stale = lib.skills.filter((s) => s.check?.status === "update" && !s.edited && !isGone(s));
-      if (stale.length) {
-        const n = stale.length;
+      // a skill added to a folder the user took whole comes in with an
+      // update (vizmoe42 on X), and is counted in it
+      const autoNew = (lib.newSkills || []).filter((n) => n.auto);
+      if (stale.length || autoNew.length) {
+        const n = stale.length + autoNew.length;
         const u = button(t("Update {n}", { n }), "action lib-updall", async (e, b) => {
           b.classList.add("busy");
           b.textContent = t("Updating…");
-          await updateAllSkills(stale.map((s) => s.name));
+          if (stale.length) await updateAllSkills(stale.map((s) => s.name));
+          else await change("skills/add-new", { names: autoNew.map((m) => m.id) }, autoNew.length === 1 ? t("1 skill installed") : t("{n} skills installed", { n: autoNew.length }));
           b.classList.remove("busy");
         });
-        u.title = n === 1 ? t("Fetch {name} from GitHub again", { name: stale[0].name }) : t("Fetch the {n} skills GitHub changed again", { n });
+        u.title = !stale.length
+          ? autoNew.length === 1 ? newAddTip(autoNew[0]) : t("Adds the {n} skills, each for the agents that have its repository's other skills", { n: autoNew.length })
+          : stale.length === 1 ? t("Fetch {name} from GitHub again", { name: stale[0].name }) : t("Fetch the {n} skills GitHub changed again", { n: stale.length });
         rh.append(u);
       } else if (fresh.length > 1) {
         // picked from the menu: the bar says it is at work till it is done
@@ -8402,6 +8408,11 @@ magpie.plugin("library", (ctx) => {
   // picked before magpie kept which it showed. Each is added for the agents
   // that have its repository's others, or set aside so a check doesn't
   // offer it again.
+  // what Add does with a skill a repository added
+  function newAddTip(n) {
+    const names = (n.agents || []).map(nameOf).join(", ");
+    return names ? t("Adds it to the library for {agents}, which have its repository's other skills", { agents: names }) : t("Adds it to the library");
+  }
   function renderNewSkills(body) {
     const list = lib.newSkills;
     const rh = el("div", "row-head lib-newhead");
@@ -8462,8 +8473,7 @@ magpie.plugin("library", (ctx) => {
       await change("skills/add-new", { names: [n.id] }, t("{name} is in the library now", { name: n.name }));
       b.classList.remove("busy");
     });
-    const names = agents.map(nameOf).join(", ");
-    add.title = names ? t("Adds it to the library for {agents}, which have its repository's other skills", { agents: names }) : t("Adds it to the library");
+    add.title = newAddTip(n);
     row.append(glyph(GLYPH.skills), who, have, ign, add);
     return row;
   }
@@ -10217,6 +10227,9 @@ magpie.plugin("library", (ctx) => {
       take(v);
       const res = v.result || {};
       const up = res.updated?.length || 0, no = res.unupdated || [], gone = res.gone || [];
+      // skills a folder taken whole added since, taken in with the update
+      const added = res.installed?.length || 0;
+      const addedSaid = added === 1 ? t("1 skill installed") : t("{n} skills installed", { n: added });
       // one changed here is left as it is (#1449): said apart from those
       // that couldn't be fetched
       const isEdited = (p) => lib.skills.some((s) => s.edited && "skill:" + s.name === p.what);
@@ -10230,8 +10243,10 @@ magpie.plugin("library", (ctx) => {
         }
         if (kept.length) parts.push(t("Kept as you changed them: {names}. Update each from its row to replace your changes.", { names: kept.join(", ") }));
         if (up) parts.push(t("{n} up to date", { n: up }));
+        if (added) parts.push(addedSaid);
         status(parts.join(" · "), "warn", 10000);
-      } else report(res, t("{n} skills up to date", { n: up }));
+      } else if (added) status(addedSaid + (up ? " · " + t("{n} skills up to date", { n: up }) : ""), "ok");
+      else report(res, t("{n} skills up to date", { n: up }));
       render();
     } catch (e) {
       status(e.message, "err", 6000);

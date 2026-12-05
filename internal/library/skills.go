@@ -2113,6 +2113,8 @@ func UpdateSkill(name string, replace bool) (*Result, error) {
 // repository once, and writes the agents once. A skill that couldn't be
 // fetched is said in Unupdated, as is one changed here since it was
 // fetched, which is left as it is; the others are updated all the same.
+// A skill added since to a folder the user took whole is taken in
+// (takesAll), said in Installed.
 func UpdateSkills() (*Result, error) { return updateSkills(nil) }
 
 // UpdateSomeSkills is UpdateSkills for the skills named only: those a
@@ -2166,7 +2168,20 @@ func updateSkills(names []string) (*Result, error) {
 		}()
 	}
 	wg.Wait()
+	// and the skills added since to a folder the user took whole
+	// (takesAll), fetched as the others are, before the change begins
+	var adds *newAdds
+	take := lookInWhole(l, f)
+	if len(take) > 0 {
+		var err error
+		if adds, err = prepareNew(take); err != nil {
+			for _, n := range take {
+				failed = append(failed, Problem{What: "skill:" + n.Name, Error: err.Error()})
+			}
+		}
+	}
 	sort.Slice(failed, func(i, j int) bool { return failed[i].What < failed[j].What })
+	in := &installed{}
 	res, err := change(func(l *Library) error {
 		var names []string
 		checks.Lock()
@@ -2188,11 +2203,22 @@ func updateSkills(names []string) (*Result, error) {
 				failed = append(failed, Problem{What: "skill:" + up.name, Error: err.Error()})
 			}
 		}
+		// one that can't be added is said, and the updates are kept
+		if adds != nil {
+			if err := adds.install(l, in); err != nil {
+				for _, n := range take {
+					if !slices.Contains(in.added, n.Name) {
+						failed = append(failed, Problem{What: "skill:" + n.Name, Error: err.Error()})
+					}
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+	res.Installed, res.Skipped = in.added, in.skipped
 	res.Updated = []string{}
 	for _, up := range ups {
 		if !slices.ContainsFunc(failed, func(p Problem) bool { return p.What == "skill:"+up.name }) {
