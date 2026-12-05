@@ -1826,6 +1826,12 @@ each one.
 - **A test that fails on main is a bug to fix now** (10-05, 10-06, 10-07).
   On 10-07 dcbae2ef, 76d82528, b2345078, 07e246e5 and e95852e3 each shipped
   past "fails the same on origin/main".
+  On 12-05 #7605, red since 11-24 and passed by as "the same on main"
+  for 11 days, was two real bugs: e5c2eb9415's /api/page count went
+  through the write path and dropped every held list on each Plugins
+  opening (a602dee47f), and the search's "near" fallback found "up"
+  and "on" inside other words (dadd8531a4). The test was right both
+  times; each took under an hour once someone owned it.
 - **Merge only the reviewed head, and write what was run before the merge**
   (10-05, 10-06, 10-07). On 10-07 #1037 merged with no record.
 - **Real use before building on it, or telling users it works** (10-05,
