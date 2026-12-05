@@ -821,8 +821,14 @@ only answered calls that said a cost, and at least `priceCalls` (3) of
 them. A model that cost nothing has no price. For a group of several
 models, the price is a mix of its members' measured models, weighed by
 the group's own tokens on each in those days. A group that sent none
-yet weighs them alike. A model with no price is left out of the mix,
-and a provider with none of its models priced falls back to holds. The
+yet weighs them alike. A model with no price is left out of the mix.
+A group with none of its models priced on a provider some of whose
+calls said a price is told at the provider's average, every priced
+call's credits over their tokens together (`average`); with fewer than
+`priceCalls` such calls the rate's `perM` is 0 and the account is left
+out with why. A provider that prices its calls in credits is never told
+from holds, which would leave use outside magpie out (chen in #help);
+one whose calls never say a price keeps the holds fallback. The
 tooltip names the price, the models and how they were weighed.
 Beside it, `costs` is the same mix in US dollars at API prices (each
 answered call priced as the Usage page prices it, `usage.APICoster`),

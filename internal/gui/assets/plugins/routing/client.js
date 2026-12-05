@@ -8069,6 +8069,9 @@ function routingPage(part) {
       const per = 1e6 / rate.perM, left = Math.max(0, w.limit - used), whole = wholeCredits(q, w);
       return { whole: Math.round(Math.max(left, whole) * per), left: Math.round(left * per), how: "credits", split: whole !== w.limit, ...lapsing(w, left, per) };
     }
+    // a provider whose calls price themselves in credits is told by them
+    // or not at all: what magpie routed leaves use outside magpie out
+    if (rate && w.limit > 0 && CREDIT_UNIT.test(unit)) return null;
     const perM = cost?.perM > 0 ? cost.perM : w.spend?.perM;
     if (w.spend?.cost > 0 && perM > 0) {
       const per = 1e6 / perM;
@@ -8080,10 +8083,11 @@ function routingPage(part) {
   // notCounted: why an account's window holds no figure, in a few words,
   // each of the Usage page's reasons (holdsWhy) its own, and first why
   // its spend against its share used (spendWhy) bore none out
-  function notCounted(q, w) {
+  function notCounted(q, w, rate) {
     if (q.error) return t("magpie couldn't read its usage");
     if (!w) return t("its vendor tells no share used");
     if (w.notReadSince) return t("not read since its window started again");
+    if (rate && !(rate.perM > 0) && CREDIT_UNIT.test(String(w.unit || "").trim())) return t("too few calls here said what they cost to price its tokens ({calls} of {need})", { calls: rate.calls || 0, need: 3 }); // priceCalls in group_tokens.go
     const spendWhy = {
       short: t("its window starts again every few hours, too soon to reckon from"),
       few: t("too few readings of its share used to reckon from"),
@@ -8130,7 +8134,7 @@ function routingPage(part) {
         const w = q.error ? null : barWindow(ws), got = w && windowTokens(w, rate, cost, q);
         if (got) { p.whole += got.whole; p.left += got.left; p.n++; p.ws.push(w); p.how.add(got.how); if (got.split) p.split = true;
           if (got.lapse) { p.lapse = (p.lapse || 0) + got.lapse; p.lapseAt = Math.min(p.lapseAt || Infinity, got.lapseAt); } }
-        else p.out.push({ who: q.user ? accountShownOf(provById(q.provider), q.user) : q.name || key, why: notCounted(q, w) });
+        else p.out.push({ who: q.user ? accountShownOf(provById(q.provider), q.user) : q.name || key, why: notCounted(q, w, rate) });
       }
       if (!p.all) continue;
       out.whole += p.whole;
@@ -8173,7 +8177,8 @@ function routingPage(part) {
         lines.push("• " + p.name + (names ? " · " + names : "") + (soon ? " · " + resetInText(soon) : "") + ": "
           + (p.whole ? t("≈ {n} of {whole} tokens left", { n: fmtN(p.left), whole: fmtN(p.whole) }) : t("not reckoned yet"))
           + " · " + t("{n} of {total} accounts", { n: p.n, total: p.all }));
-        if (p.how.has("credits")) lines.push("   " + t(p.rate.byUse ? "at ≈ {n} credits per 1M tokens, what {models} cost here, weighed by the group's own use ({calls} calls)"
+        if (p.how.has("credits")) lines.push("   " + t(p.rate.average ? "at ≈ {n} credits per 1M tokens, what every call here cost together, as no call of {models} said its cost ({calls} calls)"
+          : p.rate.byUse ? "at ≈ {n} credits per 1M tokens, what {models} cost here, weighed by the group's own use ({calls} calls)"
           : "at ≈ {n} credits per 1M tokens, what {models} cost here, each alike ({calls} calls)",
         { n: fmtN(Math.round(p.rate.perM)), models: (p.rate.models || []).join(", "), calls: p.rate.calls }));
         if (p.split) lines.push("   " + t("extra credits don't start again with the plan's, so they count by what is left of them"));

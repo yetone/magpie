@@ -83,7 +83,7 @@ func TestGroupTokenRates(t *testing.T) {
 	groupTokensRead.Unlock()
 	t.Cleanup(func() { groupTokensRead.Lock(); groupTokensRead.out = nil; groupTokensRead.Unlock() })
 	const m4, flash, rare = "minimax-m4", "deepseek-v4.1-flash", "glm-5"
-	for _, id := range []string{"wb", "wbai"} {
+	for _, id := range []string{"wb", "wbai", "thin", "plain"} {
 		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k" + id, Chat: "http://127.0.0.1:1/v1", Models: []string{m4, flash, rare}}); err != nil {
 			t.Fatal(err)
 		}
@@ -95,6 +95,8 @@ func TestGroupTokenRates(t *testing.T) {
 		`{"id":"cheap","name":"Cheap","members":["wb/deepseek-v4.1-flash","wbai/deepseek-v4.1-flash"]}`,
 		`{"id":"both","name":"Both","members":["wb/minimax-m4","wb/deepseek-v4.1-flash","wb/glm-5"]}`,
 		`{"id":"new","name":"New","members":["wb/minimax-m4","wb/deepseek-v4.1-flash"]}`,
+		// none of its models priced: wb's average, thin's too few, plain's none
+		`{"id":"rare","name":"Rare","members":["wb/glm-5","thin/glm-5","plain/glm-5"]}`,
 	} {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/save", strings.NewReader(body)))
@@ -128,6 +130,13 @@ func TestGroupTokenRates(t *testing.T) {
 		// GLM-5 priced twice only: too few to tell
 		{Requested: "group/both", Provider: "wb", Model: rare, Input: 5_000_000, Credits: credits(50)},
 		{Requested: "group/both", Provider: "wb", Model: rare, Input: 5_000_000, Credits: credits(50)},
+		// thin: two calls said a price, of another model
+		{Requested: "thin/" + m4, Provider: "thin", Model: m4, Input: 1_000_000, Credits: credits(500)},
+		{Requested: "thin/" + m4, Provider: "thin", Model: m4, Input: 1_000_000, Credits: credits(500)},
+		// plain: its calls say no price at all
+		{Requested: "plain/" + m4, Provider: "plain", Model: m4, Input: 1_000_000},
+		{Requested: "plain/" + m4, Provider: "plain", Model: m4, Input: 1_000_000},
+		{Requested: "plain/" + m4, Provider: "plain", Model: m4, Input: 1_000_000},
 	} {
 		r.Time = now.Add(-time.Hour)
 		if r.Status == 0 {
@@ -162,6 +171,24 @@ func TestGroupTokenRates(t *testing.T) {
 		if !ok || !near(r.PerM, c.perM) || !slices.Equal(r.Models, c.models) || r.ByUse != c.byUse || r.Calls != c.calls {
 			t.Errorf("%s on %s: %+v (%v), want %v a million of %v by use %v from %d calls", c.group, c.prov, r, ok, c.perM, c.models, c.byUse, c.calls)
 		}
+	}
+	// chen in #help: a group whose models no call priced is told at the
+	// provider's average, never from what magpie routed: wb's every
+	// priced call, 740 credits over 12M tokens in 9 calls
+	if r, ok := got.Rates["rare"]["wb"]; !ok || !r.Average || !near(r.PerM, 740/12.0) || r.Calls != 9 || !slices.Equal(r.Models, []string{rare}) {
+		t.Errorf("rare on wb: %+v (%v), want the average 61.67 of 9 calls", r, ok)
+	}
+	// two calls said a price on thin: too few, said, no price
+	if r, ok := got.Rates["rare"]["thin"]; !ok || !r.Average || r.PerM != 0 || r.Calls != 2 {
+		t.Errorf("rare on thin: %+v (%v), want no price from 2 calls", r, ok)
+	}
+	// plain's calls price nothing: not a provider of credits, no rate
+	if r, ok := got.Rates["rare"]["plain"]; ok {
+		t.Errorf("rare on plain: %+v, want none", r)
+	}
+	// a group with a priced model is never the average
+	if got.Rates["both"]["wb"].Average {
+		t.Errorf("both on wb: %+v", got.Rates["both"]["wb"])
 	}
 	if _, ok := got.Rates["new"]["wbai"]; ok {
 		t.Errorf("new has no member on wbai: %+v", got.Rates["new"])

@@ -403,3 +403,75 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 }
+
+// chen in #help: a group whose models no call has priced on a provider of
+// credits fell back to what magpie routed (holds), which leaves use
+// outside magpie out. It is now told at the provider's average, every
+// call's credits together (average), and when too few calls said a price
+// to tell even that, the account is left out and says why, never told
+// from holds. avg: GLM-5 on WorkBuddy at its average of 250 a million,
+// 2 × 2,600 of 6,000 credits, 20.8M of 24M. few: on a provider whose two
+// calls said a price, its account (50M by holds) is left out.
+const WX = "wbx";
+const averageFx = {
+  quotas: [split("a@example.com"), split("b@example.com"),
+    { provider: WX, name: "WBX", user: "x@example.com", plan: "Pro", readAt: iso(now),
+      windows: [{ name: "Credits", used: 40, amount: 400, limit: 1000, unit: "credits", resetsAt: iso(now + 20 * 864e5),
+        holds: { tokens: 50_000_000, used: 40, routed: { calls: 9, tokens: 20_000_000 } } }] }],
+  models: [{ id: `${WB}/glm-5`, name: "GLM-5", providerName: "WorkBuddy", icon: "generic" }, { id: `${WX}/glm-5`, name: "GLM-5", providerName: "WBX", icon: "generic" }],
+  groups: [
+    { id: "avg", name: "Avg", members: [`${WB}/glm-5`], ready: true, memberInfo: [{ id: `${WB}/glm-5`, ready: true, provider: WB, name: "WorkBuddy" }] },
+    { id: "few", name: "Few", members: [`${WX}/glm-5`], ready: true, memberInfo: [{ id: `${WX}/glm-5`, ready: true, provider: WX, name: "WBX" }] },
+  ],
+  tokens: { days: tokens.days, groups: { few: [...Array(14)].map(() => 1_000_000) },
+    rates: { avg: { [WB]: { perM: 250, models: ["glm-5"], byUse: false, calls: 9, average: true } },
+      few: { [WX]: { perM: 0, models: ["glm-5"], byUse: false, calls: 2, average: true } } } },
+};
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a group whose models no call priced is told at the provider's average, never from what magpie routed`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1100, 420]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", serve(lang, true, averageFx));
+          await page.goto("http://magpie.test/?view=groups");
+          const line = (id) => page.locator(`#view-groups .rt-group[data-id="${id}"] .rt-gtok`);
+          await line("few").waitFor({ timeout: boot });
+          const say = (key, vars) => page.evaluate(([k, v]) => t(k, v), [key, vars]);
+          const n = (x) => page.evaluate((x) => fmtN(x), x);
+          const want = await say("≈ {n} / {whole} left", { n: await n(20.8e6), whole: await n(24e6) });
+          await page.waitForFunction((a) => document.querySelector('#view-groups .rt-group[data-id="avg"] .rt-gtok .say')?.textContent.startsWith(a), want, { timeout: boot })
+            .catch(async () => assert.fail(`${lang}: "${await line("avg").locator(".say").textContent().catch(() => "")}" wants "${want}"`));
+          const tip = { avg: await line("avg").getAttribute("title"), few: await line("few").getAttribute("title") };
+          const how = await say("at ≈ {n} credits per 1M tokens, what every call here cost together, as no call of {models} said its cost ({calls} calls)", { n: await n(250), models: "glm-5", calls: 9 });
+          assert.ok(tip.avg.includes(how), `${lang}: avg says it is the provider's average, "${how}":\n${tip.avg}`);
+          // few: no figure from holds, the account left out with why
+          const few = await line("few").locator(".say").textContent();
+          assert.ok(!few.includes(await n(50e6)) && !few.includes(await n(30e6)), `${lang}: few isn't told from what magpie routed: "${few}"`);
+          assert.ok(tip.few.includes("x@example.com: " + await say("too few calls here said what they cost to price its tokens ({calls} of {need})", { calls: 2, need: 3 })), `${lang}: few says why:\n${tip.few}`);
+          assert.ok(!tip.few.includes(await say("from the tokens magpie sent through it over the share used: use outside magpie makes it low")), `${lang}: and not holds:\n${tip.few}`);
+          for (const id of ["avg", "few"]) {
+            const fit = await line(id).evaluate((l) => { const c = l.closest(".rt-group").getBoundingClientRect(), r = l.getBoundingClientRect();
+              return { inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, cut: l.querySelector(".say").scrollWidth > l.querySelector(".say").clientWidth + 1 }; });
+            assert.ok(fit.inside, `${lang} at ${width}: ${id}'s line inside its card`);
+            assert.ok(!fit.cut, `${lang} at ${width}: ${id}'s figure isn't cut`);
+          }
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
+          if (process.env.ARTIFACT_DIR) await page.locator("#view-groups").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-tokens-average-${engine}-${lang}-${width}.png`) });
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  });
+}
