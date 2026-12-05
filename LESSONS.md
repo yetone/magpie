@@ -287,7 +287,13 @@ switch. No shell is not the same as safe.**
   and renames it over the old one.
 - Write through temp-and-rename, and keep the last good read when a parse
   fails.
-- Seen 1× (2026-10-14).
+- 12-05: a748f5c8af's followSavedAddr woke on os.WriteFile's truncate,
+  read settings.json empty, took settings.json.bak (an older port) in its
+  place and moved the gateway there; ubuntu CI saw it stuck on
+  127.0.0.1:3425 (#9094, 7a88508ef1). A last good generation is right for
+  a crash, not for a file being written now: a reader that acts on the
+  file (moves, deletes, sends) waits for it whole.
+- Seen 2× (2026-10-14, 2026-12-05).
 
 **A pinned hash or a new download source is checked against the vendor,
 and trusted only as far as who can write it.**
