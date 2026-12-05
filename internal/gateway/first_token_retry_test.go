@@ -253,3 +253,64 @@ func TestGroupsLastMemberSlowIsAskedAgain(t *testing.T) {
 		t.Fatalf("tries %+v", r.Tries)
 	}
 }
+
+// slowOnce stalls the first request it takes until it is let go, and
+// answers each after it as then does.
+type slowOnce struct {
+	n    atomic.Int32
+	then rateUp
+}
+
+func (h *slowOnce) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.n.Add(1) == 1 {
+		// read whole, so the server sees the try let go and ends it
+		io.Copy(io.Discard, r.Body)
+		select {
+		case <-time.After(20 * time.Second):
+		case <-r.Context().Done():
+		}
+		return
+	}
+	h.then.ServeHTTP(w, r)
+}
+
+// A group's slow last try is the last one left when no member left out
+// can be asked after it (#9166): the other member rests for good (its
+// quota), or rests for a moment but another request was handed it
+// within handOnEvery. The slow one is asked again on a new connection,
+// as a lone provider's is, and the member left out isn't asked.
+func TestGroupSlowLastWithNobodyBriefIsAskedAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rest         Rest
+		handedLately bool
+	}{
+		"other out for its quota":           {rest: Rest{Why: failQuota, Status: http.StatusTooManyRequests, By: "quota"}},
+		"other handed another a moment ago": {rest: momentsRate, handedLately: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := &slowOnce{}, &rateUp{}
+			s := rateLeftGroupOf(t, tc.rest, provider.PatienceOff, a, b)
+			g, ms, _ := provider.FindGroup("group/g")
+			g.FirstToken = 1
+			if err := provider.SaveGroup(g); err != nil {
+				t.Fatal(err)
+			}
+			if tc.handedLately {
+				cs, _ := s.planGroup(g.Live(), ms, provider.Chat)
+				for _, c := range cs {
+					if c.p.ID == "b" {
+						noteAskedResting(c)
+					}
+				}
+			}
+			code, body := postAs(t, s, "", `{"model":"group/g","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+			if code != 200 || !strings.Contains(body, "answered") || a.n.Load() != 2 || b.asked() != 0 {
+				t.Fatalf("%d %s (a %d, b %d)", code, body, a.n.Load(), b.asked())
+			}
+			r := lastRoute(s)
+			if len(r.Tries) != 2 || r.Tries[0].Fail != failSlow || r.Tries[0].Rest != nil || r.Tries[1].Status != 200 {
+				t.Fatalf("tries %+v", r.Tries)
+			}
+		})
+	}
+}
