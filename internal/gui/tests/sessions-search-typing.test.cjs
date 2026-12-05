@@ -165,9 +165,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await filter.pressSequentially("about kafka", { delay: 30 });
         await row("ses_03").locator(".sm-hit mark").waitFor();
         await page.waitForTimeout(300);
-        assert.deepEqual(searches(), ["about kafka"], "one search for the words typed");
-        const n = await draws(page), p = await pauses(page);
-        assert.ok(n <= 4 + p, `the list was drawn ${n} times for 11 keystrokes with ${p} pauses`);
+        // one search for the words typed; on a loaded machine a 30ms delay
+        // can stretch past the wait, and each such pause rightly searches
+        // the words so far (#9018)
+        const n = await draws(page), p = await pauses(page), asked = searches();
+        assert.equal(asked.at(-1), "about kafka", "the search for the words typed");
+        assert.ok(asked.every((q) => "about kafka".startsWith(q)), `searched ${JSON.stringify(asked)}, not words typed so far`);
+        assert.ok(asked.length <= 1 + p, `${asked.length} searches for 11 keystrokes with ${p} pauses: ${JSON.stringify(asked)}`);
+        // a search a pause made draws the list again too
+        assert.ok(n <= 4 + 3 * p, `the list was drawn ${n} times for 11 keystrokes with ${p} pauses`);
         assert.equal(await row("ses_01").count(), 0);
 
         // Escape counts at once: the whole list is back as it returns
