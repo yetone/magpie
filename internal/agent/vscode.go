@@ -193,18 +193,21 @@ var vscodeBundles = map[string]desktopApp{
 // one found is the same portable build: a launcher, or no doubt, decides
 // which of two installs the user runs.
 func vscodePortableData(k vscodeKind) string {
-	if bin := binAt(k.bin); bin != "" {
+	for bin := range binsFrom(binAt(k.bin), k.bin) {
 		if at := scoopShim(bin); at != "" {
 			bin = at
 		}
 		if resolved, err := filepath.EvalSymlinks(bin); err == nil {
 			bin = resolved
 		}
-		if appRoot, appPath := vscodeAppRoot(k, bin); appRoot != "" {
-			// a fork's launcher called code (Cursor's) is not k's
-			if data, ours := vscodePortableAt(k, appRoot, appPath); ours {
-				return data
-			}
+		appRoot, appPath := vscodeAppRoot(k, bin)
+		if appRoot == "" {
+			break
+		}
+		// a fork's launcher called code (Cursor's, Qoder's) is not k's:
+		// k's own may be further down PATH
+		if data, ours := vscodePortableAt(k, appRoot, appPath); ours {
+			return data
 		}
 	}
 	app, ok := vscodeBundles[k.id]
@@ -409,8 +412,10 @@ func vscodeKindAt(k vscodeKind, dir string) *Agent {
 			if isDir(dir) {
 				return true
 			}
-			bin, err := proc.Look(k.bin)
-			return err == nil && vscodeCodeBinary(bin, k.bin)
+			// another editor's code launcher (Qoder's, Cursor's) first
+			// on PATH, VS Code's own further down
+			bin, _ := proc.Look(k.bin)
+			return binPast(bin, k.bin, func(b string) bool { return !vscodeCodeBinary(b, k.bin) }) != ""
 		},
 		Notice: func() string {
 			if joined() {

@@ -9,7 +9,6 @@ import (
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/desktopdir"
-	"github.com/yetone/magpie/internal/proc"
 )
 
 // An agent uninstalled outside magpie leaves its folder behind (~/.dsh,
@@ -35,15 +34,14 @@ var goneOS = runtime.GOOS
 // folder as the agent does, so the folder is no leftover; known is false
 // when magpie can't tell, which never counts as gone.
 func (a *Agent) cliHeld() (held, known bool) {
-	if a.Bin != "" && (a.binsOwn(binAt(a.Bin)) || a.binsOwn(proc.FindTool(a.Bin))) {
+	if a.ownBin() != "" {
 		if a.ID != "goose" {
 			return true, true
 		}
-		// pressly's goose, a Go program, is not Block's (see goose's detect)
-		for _, bin := range []string{binAt(a.Bin), proc.FindTool(a.Bin)} {
-			if bin != "" && !goProgram(bin) {
-				return true, true
-			}
+		// pressly's goose, a Go program, is not Block's (see goose's
+		// detect); Block's may be further down PATH
+		if binPast(binAt(a.Bin), a.Bin, goProgram) != "" {
+			return true, true
 		}
 	}
 	if a.HasApp() {
@@ -170,7 +168,7 @@ func claudeOnlyCindys(a *Agent, home string) bool {
 	if filepath.Clean(a.Dir) != filepath.Join(home, ".claude") || !cindyClaudeHere() {
 		return false
 	}
-	if a.binsOwn(binAt(a.Bin)) || a.binsOwn(proc.FindTool(a.Bin)) {
+	if a.ownBin() != "" {
 		return false
 	}
 	if isFile(filepath.Join(home, ".claude", "local", exe("claude"))) {
@@ -204,7 +202,7 @@ func codexOnlyCindys(a *Agent, home string) bool {
 	if a.WSL != "" || filepath.Clean(a.Dir) != filepath.Join(home, ".codex") || !cindyCodexHere() {
 		return false
 	}
-	if a.binsOwn(binAt(a.Bin)) || a.binsOwn(proc.FindTool(a.Bin)) {
+	if a.ownBin() != "" {
 		return false
 	}
 	if _, err := os.Stat(filepath.Join(home, ".codex", "packages", "standalone")); err == nil {

@@ -211,7 +211,7 @@ func TestMuNotMaildirUtils(t *testing.T) {
 	// on PATH, maildir-utils' mu alone leaves mu not installed
 	t.Setenv("PATH", filepath.Dir(maildir))
 	a := mu(home)
-	if a.Detected() || a.binsOwn(binAt(a.Bin)) {
+	if a.Detected() || a.ownBin() != "" {
 		t.Fatal("maildir-utils' mu detected as mu")
 	}
 }

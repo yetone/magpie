@@ -47,7 +47,10 @@ var fxEffortName = lazyre.New(`^[A-Za-z0-9._-]{1,64}$`)
 // another program's (the JSON viewer's fx is 30 on); "" when unknown. A
 // var so tests can set it.
 var fxVersion = func(home string) string {
-	for _, bin := range []string{filepath.Join(home, ".local", "bin", "fx"), binAt("fx")} {
+	bins := []string{filepath.Join(home, ".local", "bin", "fx")}
+	// the JSON viewer's fx first on PATH, the agent's further down
+	bins = slices.AppendSeq(bins, binsFrom(binAt("fx"), "fx"))
+	for _, bin := range bins {
 		if bin == "" || !isFile(bin) {
 			continue
 		}

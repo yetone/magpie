@@ -121,7 +121,10 @@ func qwenInstalled(home string) string {
 	if runtime.GOOS == "windows" {
 		native = filepath.Join(home, ".qwen", "bin", "qwen", "qwen.exe")
 	}
-	for _, bin := range []string{binAt("qwen"), native} {
+	// a qwen first on PATH that has no version is not the CLI; the next
+	// one may be
+	bins := append(slices.Collect(binsFrom(binAt("qwen"), "qwen")), native)
+	for _, bin := range bins {
 		if bin == "" || !isFile(bin) {
 			continue
 		}
