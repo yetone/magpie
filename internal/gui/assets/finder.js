@@ -242,9 +242,42 @@ function places() {
     out.push({ page: v, key: v, name: t(pageName(v)), own: say(pageName(v)) + " " + v, open: () => goTo(v) });
   }
   if (pageOn("agents")) {
-    for (const a of state.agents || []) out.push({ page: "agents", key: "a:" + a.id, name: a.name, own: (a.name + " " + a.id).toLowerCase(), open: async (go) => {
-      if (await goTo("agents")) landAt($(`#agents .row.agent[data-id="${CSS.escape(a.id)}"]`), go, "agents");
-    } });
+    for (const a of state.agents || []) {
+      const row = `#agents .row.agent[data-id="${CSS.escape(a.id)}"]`, of = (a.name + " " + a.id).toLowerCase();
+      out.push({ page: "agents", key: "a:" + a.id, name: a.name, own: of, open: async (go) => {
+        if (await goTo("agents")) landAt($(row), go, "agents");
+      } });
+      // what magpie's own words set on an agent (Codex's sign-in), by its
+      // name and its choices': "始终 magpie" found nothing (yrmkejun on
+      // X). Open lights the row's control and opens its choices. A
+      // connected agent's are in its row opened (connectPanel), which Open
+      // opens; one that can connect and isn't shows none.
+      const conn = connectable(a);
+      if (a.cliMissing || (conn && !a.wired)) continue;
+      for (const f of a.fields || []) {
+        if (!ownWords(f) || !f.options?.length) continue;
+        out.push({ page: "agents", key: "a:" + a.id + ":" + f.key, name: t(f.label), sub: a.name, own: say(f.label, ...f.options.map((o) => o.label)), of, open: async (go) => {
+          if (!await goTo("agents")) return;
+          if (conn && agentExpanded !== a.id) {
+            (await drawn(`${row} > .ag-link`))?.click();
+            if (!await drawn(`${row} > .ag-exp`)) return;
+          }
+          // the list is drawn again as the page comes in: the square that
+          // is still there a moment later
+          const sel = `${row} .field[data-key="${CSS.escape(f.key)}"]`;
+          let b = await drawn(sel);
+          for (let i = 0; i < 10 && b; i++) {
+            await new Promise((r) => setTimeout(r, 100));
+            const m = $(sel);
+            if (m === b) break;
+            b = m;
+          }
+          if (!b || view !== "agents") return;
+          landAt(b, go, "agents");
+          if (!b.classList.contains("open")) b.click();
+        } });
+      }
+    }
     out.push({ page: "agents", key: "profiles", name: t("Profiles"), own: say("Profiles"), open: async (go) => { if (await goTo("agents")) landAt($("#view-agents .profiles"), go, "agents"); } });
   }
   const tabs = (v, list, sel) => {

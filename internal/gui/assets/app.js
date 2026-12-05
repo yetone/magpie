@@ -19544,11 +19544,14 @@ if (!web) addEventListener("keydown", (e) => {
 // Cmd+, (Ctrl+, off the Mac) opens Settings, as it does in a Mac app
 // (#670), from the window or the panel alike and from a text box too; in a
 // browser tab it is the browser's. Cmd+K (Ctrl+K) is Settings' search,
-// which finds a setting on any page (findAnywhere), in a tab too.
+// which finds a setting on any page (findAnywhere), in a tab too. Cmd+F
+// (Ctrl+F) finds in the app as a browser's does in a page (findHere); in
+// a tab it is the browser's own.
 addEventListener("keydown", (e) => {
   const mod = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!mod || e.altKey || e.shiftKey || e.repeat) return;
-  const k = e.code === "KeyK" || e.key === "k" ? findAnywhere : !web && (e.key === "," || e.code === "Comma") ? openSettings : null;
+  const k = e.code === "KeyK" || e.key === "k" ? findAnywhere : !web && (e.code === "KeyF" || e.key === "f") ? findHere
+    : !web && (e.key === "," || e.code === "Comma") ? openSettings : null;
   if (!k) return;
   e.preventDefault();
   k();
@@ -23274,6 +23277,21 @@ async function findAnywhere() {
   q.select();
 }
 $("#find").onclick = findAnywhere;
+// Cmd+F (Ctrl+F) in the app, which a browser's find doesn't reach
+// (yrmkejun on X): the search of the page shown when it has one in sight
+// (Providers, Plugins, Sessions…), else Settings' search, which finds a
+// setting on every page. Over a dialog, the dialog's search or nothing.
+function findHere() {
+  const over = !$("#modal").hidden ? $("#modal") : document.querySelector("dialog[open]");
+  const box = over || (mode === "window" && $("#view-" + view));
+  const q = box && [...box.querySelectorAll('input[type="search"]')]
+    .find((n) => !n.disabled && n.getClientRects().length && !n.closest(".proto-menu, #pop"));
+  if (!q) return over ? undefined : findAnywhere();
+  closeProtoMenu();
+  closeAgentMenu();
+  q.focus({ preventScroll: true });
+  q.select();
+}
 
 // The header's refresh reads again what the page shown draws (#844)
 function refreshKind() {
