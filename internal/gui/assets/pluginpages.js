@@ -13,6 +13,8 @@
 // a page broken, in a built-in one's place, opened by an action, shared.
 (() => {
   if (mode !== "window") return;
+  // the Plugins group folded under its heading (pluginfold.js), from the first paint
+  if (window.bootPrefs?.pluginPagesFolded) $("#nav").classList.add("pp-shut");
   // how long a page has to say hello before it is taken as broken
   const HELLO_MS = 10e3;
   // how long a page the reader left keeps its frame: one left longer is
@@ -262,6 +264,7 @@
       head.setAttribute("data-t", "");
       nav.append(head);
     }
+    if (own.length) import("./pluginfold.js").then(() => window.pluginFold(head), () => {});
     let at = head;
     for (const e of list) {
       let p = pages.get(e.key);
@@ -285,6 +288,7 @@
       // (and the reader on it is taken to the plugin's); else in the
       // Plugins group
       const built = e.replaces && nav.querySelector(`button[data-view="${e.replaces}"]:not([data-plugin-page])`);
+      b.toggleAttribute("data-grouped", !built);
       if (built) {
         built.dataset.replaced = e.key;
         built.after(b);

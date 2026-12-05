@@ -1331,6 +1331,11 @@ type Settings struct {
 	// PluginPageOrder is how the sidebar lists the plugins' pages, by page
 	// key, as they were dragged there; a page it doesn't name follows.
 	PluginPageOrder []string `json:"pluginPageOrder,omitempty"`
+	// PluginPagesFolded folds the sidebar's Plugins group, the plugins'
+	// own pages, under its heading (chen on Discord, 12-05). Kept here,
+	// not in the browser, so it holds over an update (a Docker image
+	// pulled again on the same /config) and in another browser.
+	PluginPagesFolded bool `json:"pluginPagesFolded,omitempty"`
 	// PanelUsageHidden are the subscriptions, by provider id, that the tray
 	// panel's Allowances tab leaves out (H20 on Discord). It is what the
 	// panel shows, nothing more: routing, caps, the Usage page and the menu

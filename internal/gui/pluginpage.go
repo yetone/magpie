@@ -537,6 +537,29 @@ func pluginPageRoutes(mux *http.ServeMux, web bool) {
 		}
 		writeJSON(rw, settingsState())
 	})
+	// the sidebar's Plugins group folded under its heading, or open
+	mux.HandleFunc("POST /api/plugin-pages/fold", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Folded *bool }
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 4<<10)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if in.Folded == nil {
+			http.Error(rw, `send "folded"`, http.StatusBadRequest)
+			return
+		}
+		s, err := settings.LoadChecked()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		s.PluginPagesFolded = *in.Folded
+		if err := settings.Save(s); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, settingsState())
+	})
 	mux.HandleFunc("GET /api/plugin-panels", func(rw http.ResponseWriter, r *http.Request) {
 		_, out := windowParts()
 		if out == nil {
