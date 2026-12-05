@@ -119,8 +119,8 @@
 
   // ---------- a small card's × ----------
   // a faint × at the card's top right, there while the pointer is over it
-  // (routing.css): it turns Routing savings off, and the status line says
-  // where it comes back
+  // or focus is in it, and always on a touch screen (routing.css): it
+  // turns Routing savings off, and the status line says where it comes back
   function closer(box) {
     const x = el("button", "icon sv-x");
     x.type = "button";
@@ -149,12 +149,15 @@
   }
 
   // ---------- the window's sidebar ----------
-  // at the top of its foot, over Settings: seen beside every page. The
-  // card opens Routing groups (a button under it all, the card's size);
-  // the chevron in its top row folds it to that row, the sum and the
-  // percent beside the label, kept across starts (magpie.savedSideFolded).
-  // The card and its × sit side by side in a box
-  let side = null, sideBox = null, sideFolded = false, sideFold = null;
+  // at the top of its foot, over Settings: seen beside every page. A
+  // press anywhere on the card but its × folds it to a row of the sum
+  // and the percent, and opens it again (chen on
+  // Discord, 12-05: the × had come to lie over the fold's chevron, so a
+  // folded card couldn't be opened): a button under it all, the card's
+  // size, its chevron only a sign of which way it goes. Kept across
+  // starts (magpie.savedSideFolded). The card and its × sit side by side
+  // in a box, the × on the card's corner, out of its rows
+  let side = null, sideBox = null, sideFolded = false, sideChev = null;
   try { sideFolded = localStorage.getItem("magpie.savedSideFolded") === "1"; } catch {}
   function drawSide() {
     if (mode !== "window") return;
@@ -171,16 +174,18 @@
       side = el("div", "sv-side");
       const go = el("button", "sv-go");
       go.type = "button";
-      go.onclick = async (e) => {
-        e.currentTarget.blur();
-        await window.show("groups");
-      };
-      side.go = go;
-      sideFold = folder(() => sideFolded, () => {
+      go.onclick = (e) => {
         sideFolded = !sideFolded;
         try { sideFolded ? localStorage.setItem("magpie.savedSideFolded", "1") : localStorage.removeItem("magpie.savedSideFolded"); } catch {}
         glide(side, sideFolded, drawSide);
-      });
+        // a key keeps focus on the card; a pointer leaves none behind
+        if (e.detail === 0) go.focus({ preventScroll: true });
+        else go.blur();
+      };
+      side.go = go;
+      sideChev = el("span", "sv-fold");
+      sideChev.setAttribute("aria-hidden", "true");
+      sideChev.append(svg(CHEV, 14));
       sideBox.append(side, closer(sideBox));
       foot.append(sideBox);
     }
@@ -190,14 +195,17 @@
     const sum = roll(el("span", "sv-v"), "side", savedOf(s));
     sum.dataset.m = "sum";
     side.go.setAttribute("aria-label", t("Saved by routing") + " " + money(savedOf(s)) + ", " + t("{pct}% less", { pct: pctOf(s) }) + " · " + periodWord(period));
+    side.go.setAttribute("aria-expanded", String(!sideFolded));
     const head = el("div", "sv-head");
-    head.append(el("span", "sv-k", t("Saved by routing")));
+    // folded, the row is the figures: the sidebar has no room for the
+    // label beside them (it was cut to its first letter), and the card's
+    // name and tooltip say it
     if (sideFolded) {
-      head.append(sum, pctTag("sv-pct", s), el("span", "grow"), sideFold.say());
+      head.append(sum, pctTag("sv-pct", s), sideChev);
       side.replaceChildren(head, side.go);
       return;
     }
-    head.append(el("span", "grow"), sideFold.say());
+    head.append(el("span", "sv-k", t("Saved by routing")), sideChev);
     const sub = el("span", "sv-sub");
     sub.append(pctTag("", s), " · " + periodWord(period));
     side.replaceChildren(head, sum, sub, spark(s.days || []), side.go);
@@ -357,7 +365,10 @@
     const old = [...card.children].filter((n) => n !== top0 && !n.matches(".sv-go"));
     redraw();
     const top = card.firstElementChild, ms = folding ? 200 : 260;
-    const kept = (n) => n.matches(".sv-k, .sv-fold, .grow, [data-m]");
+    // the label stays where both rows have it (the page's card); the
+    // sidebar's folded row has none, so there it fades
+    const label = !!(top0?.querySelector(":scope > .sv-k") && top?.querySelector(":scope > .sv-k"));
+    const kept = (n) => n.matches(".sv-fold, .grow, [data-m]") || (label && n.matches(".sv-k"));
     const fadeIn = (n, delay = 0) => n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, delay, easing: EASE, fill: "backwards" });
     const anims = [];
     // what comes: the new row's own parts (the periods, Share) and,

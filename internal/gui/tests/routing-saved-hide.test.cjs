@@ -1,7 +1,8 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // What the routing groups saved, turned off (chen on Discord, 12-04, who
 // runs the web GUI): a faint × at a small card's top right, there while
-// the pointer is over the card, hides it and saves noSavings (a setting,
+// the pointer is over the card or focus is in it (always on a touch
+// screen; the sidebar card's sits on its corner, chen 12-05), hides it and saves noSavings (a setting,
 // so it goes with Sync and outlives a reinstall), and the status line
 // says Settings › General brings it back. With it off the sidebar card,
 // the tray line and the Routing groups page's panel (its fold too) are
@@ -128,11 +129,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForFunction(() => +getComputedStyle(document.querySelector("#side .sv-x")).opacity === 1);
       assert.equal((await look(x)).reach, true);
       assert.equal(await x.getAttribute("aria-label"), await page.evaluate(() => t("Hide")));
-      // inside the card's top right, over none of its words
+      // on the card's top right corner, over none of its words
       const [cb, xb] = await Promise.all([card.boundingBox(), x.boundingBox()]);
       // the label's words, not its box (it spans the card)
       const kb = await card.locator(".sv-k").evaluate((k) => { const r = document.createRange(); r.selectNodeContents(k); const b = r.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; });
-      assert(xb.x + xb.width <= cb.x + cb.width && xb.y >= cb.y && xb.x > cb.x + cb.width / 2 && xb.y + xb.height <= cb.y + cb.height / 2, `the × at the card's top right: ${JSON.stringify({ cb, xb })}`);
+      const corner = [xb.x + xb.width / 2 - (cb.x + cb.width), xb.y + xb.height / 2 - cb.y];
+      assert(corner.every((d) => Math.abs(d) <= 6), `the × on the card's top right corner: ${JSON.stringify({ cb, xb })}`);
+      // and whole on the page: the sidebar's foot doesn't cut it
+      assert.equal(await x.evaluate((b) => { const r = b.getBoundingClientRect(), f = b.closest(".side-foot").getBoundingClientRect(); return r.left >= f.left && r.right <= f.right && r.top >= f.top; }), true, "the × inside the sidebar's foot");
       assert(kb.x + kb.width <= xb.x || kb.y >= xb.y + xb.height, `the label clear of the ×: ${JSON.stringify({ kb, xb })}`);
       // and the card's fold chevron beside it, not under it
       const fb = await card.locator(".sv-fold").boundingBox();
@@ -230,23 +234,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   });
 }
 
-// a touch screen has no hover: the × never shows, and a tap on its corner
-// opens the page as the card always did
-test("chromium: on a touch screen the × is out of reach", async (t) => {
-  const { page, errors, log } = await open(t, "chromium", { width: 1280, touch: true, at: "/?view=agents" });
+// a touch screen has no hover: the × is always there, on the card's
+// corner clear of its chevron, so a tap on the card folds it and a tap on
+// the × hides it (chen, 12-05: a tap on the old corner met both)
+test("chromium: on a touch screen the × shows, apart from the chevron", async (t) => {
+  const { page, errors, log } = await open(t, "chromium", { width: 1280, web: true, touch: true, at: "/?view=agents" });
   const box = page.locator("#side .side-foot > .sv-sidebox");
   await box.locator(".sv-v").waitFor({ timeout: boot });
   const x = box.locator(".sv-x");
+  assert.deepEqual(await look(x), { opacity: 1, reach: true });
+  for (const folded of [false, true]) {
+    const [xb, fb] = await Promise.all([x.boundingBox(), box.locator(".sv-fold").boundingBox()]);
+    assert(fb.x + fb.width <= xb.x || fb.y >= xb.y + xb.height, `${folded ? "folded" : "open"}: the chevron clear of the ×: ${JSON.stringify({ fb, xb })}`);
+    // what a finger meets at the chevron is the card, at the × the ×
+    const hit = (b) => page.evaluate(([x, y]) => ((n) => n?.closest("#side .sv-x") ? "x" : n?.closest("#side .sv-go") ? "card" : String(n?.className?.baseVal ?? n?.className))(document.elementFromPoint(x, y)), [b.x + b.width / 2, b.y + b.height / 2]);
+    assert.equal(await hit(fb), "card");
+    assert.equal(await hit(xb), "x");
+    if (!folded) {
+      await page.touchscreen.tap(fb.x + fb.width / 2, fb.y + fb.height / 2);
+      await page.waitForFunction(() => document.querySelector("#side .sv-side")?.classList.contains("folded"));
+    }
+  }
+  assert.equal(log.filter(([k]) => k === "savings").length, 0, "folding hides nothing");
   const xb = await x.boundingBox();
-  const at = [xb.x + xb.width / 2, xb.y + xb.height / 2];
-  // what a finger meets there is the card's own fold chevron, which keeps
-  // its corner on a touch screen
-  assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("#side .sv-side .sv-fold"), at), true);
-  await page.touchscreen.tap(...at);
-  assert.deepEqual(await look(x), { opacity: 0, reach: false });
-  await page.waitForFunction(() => document.querySelector("#side .sv-side")?.classList.contains("folded"));
-  assert.equal(await box.isVisible(), true);
-  assert.equal(log.filter(([k]) => k === "savings").length, 0);
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.savings), undefined);
+  await page.touchscreen.tap(xb.x + xb.width / 2, xb.y + xb.height / 2);
+  await page.waitForFunction(() => document.documentElement.dataset.savings === "off");
+  assert.deepEqual(log.filter(([k]) => k === "savings").map(([, b]) => b), [{ on: false }]);
   assert.deepEqual(errors, []);
 });

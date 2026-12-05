@@ -1720,35 +1720,44 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-box[hidden], :root[data-savings="off"] :is(.sv-box, .sv-hero) { display: none; }
 .sv-box > .sv-side { width: 100%; }
 /* .icon's 44px on a phone's page (app.css) would cover the card: drawn
-   small, as it only shows to a mouse. Over the card's own layers */
-.sv-box > .icon.sv-x { position: absolute; z-index: 2; top: 5px; right: 5px; width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; border-radius: 6px; color: var(--faint); opacity: 0; pointer-events: none; transition: opacity .15s ease, color .15s ease, background-color .15s ease; }
-.sv-sidebox > .icon.sv-x { top: 6px; }
+   small. Over the card's own layers */
+.sv-box > .icon.sv-x { position: absolute; z-index: 2; top: 5px; right: 5px; width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; border-radius: 6px; color: var(--faint); transition: opacity .15s ease, color .15s ease, background-color .15s ease; }
+/* the sidebar's: a small round one on the card's corner, over neither of
+   its rows, so the fold's chevron and the figures keep their room in any
+   language (the side foot's padding holds what is past the card) */
+.sv-sidebox > .icon.sv-x { top: -7px; right: -8px; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .08); }
+.sv-sidebox > .icon.sv-x svg { width: 10px; height: 10px; }
 .sv-stripbox > .icon.sv-x { top: 7px; right: 16px; }
-.sv-box > .icon.sv-x:focus-visible { opacity: 1; pointer-events: auto; }
 .sv-stripbox > .sv-strip > svg { transition: opacity .15s ease; }
-.sv-stripbox:has(> .sv-x:focus-visible) > .sv-strip > svg { opacity: 0; }
+/* with a mouse, there while the pointer is over the card or focus is in
+   it; on a touch screen, always */
 @media (hover: hover) and (pointer: fine) {
-  .sv-box:hover > .icon.sv-x { opacity: 1; pointer-events: auto; }
+  .sv-box:not(:hover, :focus-within) > .icon.sv-x { opacity: 0; pointer-events: none; }
   .sv-box > .icon.sv-x:hover { color: var(--fg); background: var(--line); }
-  .sv-stripbox:hover > .sv-strip > svg { opacity: 0; }
-  /* the sidebar card's chevron left of the corner the × takes */
-  .sv-sidebox .sv-side .sv-fold { margin-right: 16px; }
+  .sv-stripbox:is(:hover, :focus-within) > .sv-strip > svg { opacity: 0; }
+}
+@media (hover: none), (pointer: coarse), (pointer: none) {
+  .sv-stripbox > .sv-strip > svg { opacity: 0; }
 }
 .sv-side { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 1px; margin: 0 0 8px; padding: 6px 11px 8px; border-radius: 10px; background: var(--card); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0, 0, 0, .04); text-align: left; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
-/* what opens Routing groups: a button under it all, the card's size; what
-   is drawn over it lets a press through, but the chevron */
+/* what folds and opens it: a button under it all, the card's size; what
+   is drawn over it lets a press through */
 .sv-side > .sv-go { position: absolute; inset: 0; z-index: 0; border-radius: inherit; }
 .sv-side > :not(.sv-go) { position: relative; z-index: 1; pointer-events: none; }
-.sv-side .sv-fold { pointer-events: auto; }
 .sv-side:has(> .sv-go:active) { transform: scale(.98); }
 @media (hover: hover) and (pointer: fine) { .sv-side:hover { background: var(--pill); } }
 .sv-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
-.sv-side .sv-fold { flex: none; width: 22px; height: 22px; margin-right: -6px; color: var(--faint); }
+/* the chevron: which way a press goes, at the row's end */
+.sv-side .sv-fold { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: auto; color: var(--faint); }
+.sv-side:not(.folded) .sv-fold svg { transform: rotate(180deg); }
 .sv-side .sv-k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* folded: one row, the label, the sum and the percent */
+/* folded: one row, the sum and the percent */
 .sv-side.folded { padding-top: 5px; padding-bottom: 5px; }
 .sv-head .sv-v { flex: none; white-space: nowrap; font-size: 14px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; color: var(--fg); }
 .sv-head .sv-pct { flex: none; font-size: 11px; color: var(--green); font-weight: calc(600 + var(--ui-shift, 0)); white-space: nowrap; }
+/* a narrow sidebar: the percent's words give way, so the chevron stays
+   inside the card */
+.sv-side .sv-head .sv-pct { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sv-side > .sv-v { font-size: 22px; line-height: 1.2; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-side .sv-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-spark { display: block; width: 100%; height: 20px; margin-top: 6px; overflow: visible; }

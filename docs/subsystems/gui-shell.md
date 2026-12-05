@@ -760,12 +760,20 @@ on, each figure rolls from what that place last said to the new one
 (`roll`, under 0.9s, a strong ease-out), a new period's or group's
 chart sweeps in from the left, and the group rows come in once, 28ms
 apart; with motion reduced (the system's or Settings') each only fades.
-The page's card and the sidebar's each fold to one row, the label, the
-sum and the percent, from a chevron at the end of the top row (the
-owner, 12-04), each kept on its own (`magpie.savedFolded`,
-`magpie.savedSideFolded`). The sidebar's card is a full-size button
-(`.sv-go`) under its words, so the chevron is a button of its own and
-not one inside another. `glide` folds and opens either card: its height
+The page's card and the sidebar's each fold to one row (the owner,
+12-04), each kept on its own (`magpie.savedFolded`,
+`magpie.savedSideFolded`). The page's card folds from a chevron at the
+end of its top row, to the label, the sum and the percent. The
+sidebar's folds to the sum and the percent on a press anywhere on it
+(chen on Discord, 12-05): the card is one full-size button (`.sv-go`,
+`aria-expanded`, Enter and Space) under its words, and its chevron only
+shows which way. Its × (`noSavings`, Settings › General brings it back)
+sits on the card's top right corner, half outside it, over neither row
+and never on the chevron, which the row's overflow had pushed under it
+in a narrow sidebar; with a mouse it shows while the pointer is over
+the card or focus is in it, on a touch screen always
+(`routing-saved-side-toggle.test.cjs`, `routing-saved-hide.test.cjs`).
+`glide` folds and opens either card: its height
 and padding go from where they are seen, mid-glide too, the sum and the
 percent travel from where they were said to their new place (shrinking
 into the row, growing out of it), and what goes fades as the card

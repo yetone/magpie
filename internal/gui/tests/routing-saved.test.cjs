@@ -162,11 +162,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
   // Share hands on a picture of the card, not a sentence (the owner,
   // 12-05): copied at once, in a sheet that copies and saves it
   // (routing-saved-sharecard.test.cjs draws it in every language)
-  test(`${engine}: Share copies a picture of the card, and the sidebar's card opens the groups page`, async (t) => {
+  test(`${engine}: Share copies a picture of the card`, async (t) => {
     const { page, errors, seen } = await open(t, engine, { at: "/?view=agents", name: "-share" });
     const side = page.locator("#side .sv-side");
     await side.waitFor({ timeout: boot });
-    await side.click();
+    // the sidebar's card folds when pressed (chen, 12-05); the page is
+    // the sidebar's Routing link away
+    await page.evaluate(() => window.show("groups"));
     await page.locator("#view-groups .sv-hero").waitFor({ timeout: boot });
     assert.equal(await page.locator("#view-groups").isVisible(), true, "the groups page shown");
     await page.locator("#view-groups .sv-share").click();
