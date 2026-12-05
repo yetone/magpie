@@ -16,6 +16,7 @@ import (
 // server_chat_convert_responses_tools logs "unsupported Responses tool type
 // 'custom' skipped" and goes on), so the preset has no Responses: Codex's
 // apply_patch goes through magpie's Chat translation instead of vanishing.
+// Its System One API (/v1/systemone) is the same server's, at /v1 (#9009).
 func TestLlamaCppPreset(t *testing.T) {
 	pr := Preset(LlamaCppPreset)
 	if pr == nil {
@@ -24,13 +25,13 @@ func TestLlamaCppPreset(t *testing.T) {
 	if pr.Kind != KindLocal || !pr.NoKey || pr.KeysURL != "" {
 		t.Fatalf("kind/noKey/keysURL: %q %v %q", pr.Kind, pr.NoKey, pr.KeysURL)
 	}
-	if pr.Chat != "http://localhost:9931/v1" || pr.Anthropic != "http://localhost:9931" || pr.Responses != "" || pr.Decide != "" {
+	if pr.Chat != "http://localhost:9931/v1" || pr.Anthropic != "http://localhost:9931" || pr.Responses != "" || pr.Decide != "http://localhost:9931/v1" {
 		t.Fatalf("endpoints: chat %q anthropic %q responses %q decide %q", pr.Chat, pr.Anthropic, pr.Responses, pr.Decide)
 	}
 	// its Docker image and builds before v0.7.0 listen on 8080
 	at, err := AtAddress(*pr, "localhost:8080")
-	if err != nil || at.Chat != "http://localhost:8080/v1" || at.Anthropic != "http://localhost:8080" {
-		t.Fatalf("at address: %q %q %v", at.Chat, at.Anthropic, err)
+	if err != nil || at.Chat != "http://localhost:8080/v1" || at.Anthropic != "http://localhost:8080" || at.Decide != "http://localhost:8080/v1" {
+		t.Fatalf("at address: %q %q %q %v", at.Chat, at.Anthropic, at.Decide, err)
 	}
 	p, err := FromPreset(LlamaCppPreset)
 	if err != nil {

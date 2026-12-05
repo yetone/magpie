@@ -451,10 +451,15 @@ these and `vision` for one that reads images. Those are kept under
 `<id>.decisions`, with the cloud's 65,536-token window when the list gives
 none (`ollamaDecides`, `listedOllamaDecide` in
 [`ollama_decide.go`](../../internal/provider/ollama_decide.go)). An Ollama
-older than its System One lists no capabilities, so none. A server
-with none lists none, and no Jev is made up for it. An oMLX, MLX-Serve or
-Ollama provider saved before the preset had a decision base gets its chat
-base as one.
+older than its System One lists no capabilities, so none. llama.cpp's
+llama-server serves System One at `/v1/systemone` and marks decision models
+in `/v1/models` with `architecture.output_modalities: ["decisions"]`, kept
+under `<id>.decisions` (`llamaCppDecides`, `listedLlamaCppDecide` in
+[`llamacpp_decide.go`](../../internal/provider/llamacpp_decide.go), #9009).
+A server with none lists none, and no Jev is made up for it. An oMLX,
+MLX-Serve, Ollama or llama.cpp provider saved before the preset had a
+decision base gets its chat base as one; a decision base the user gave is
+kept.
 
 The `mistral` preset has Mistral's Responses API (`/v1/responses`) beside
 its Chat Completions at the same base, and a Mistral provider saved before

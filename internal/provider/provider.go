@@ -2439,10 +2439,10 @@ func normalize(p Provider) Provider {
 			p.Decide = pr.Decide
 		}
 	}
-	// an oMLX, MLX-Serve or Ollama provider saved before its preset had
+	// an oMLX, MLX-Serve, Ollama or llama.cpp provider saved before its preset had
 	// System One (#1641; Nanka on Discord) asks it where its chat
 	// completions are, at whatever address it was given
-	if (p.Preset == OMLXPreset || p.Preset == MLXServePreset || p.Preset == "ollama" || p.Preset == "ollama-cloud") && p.Decide == "" && p.Chat != "" {
+	if (p.Preset == OMLXPreset || p.Preset == MLXServePreset || p.Preset == "ollama" || p.Preset == "ollama-cloud" || p.Preset == LlamaCppPreset) && p.Decide == "" && p.Chat != "" {
 		p.Decide = p.Chat
 	}
 	// one asked at Volcengine Ark's pay as you go, its preset's or a

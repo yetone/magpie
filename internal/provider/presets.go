@@ -925,10 +925,12 @@ var presets = []PresetDef{
 	// out: it drops every tool that isn't a function (Codex's custom
 	// apply_patch and exec) with only a log line, so Codex goes through
 	// magpie's Chat translation, which offers them as functions. Its
-	// /v1/systemone (decision models) isn't wired up yet (#9009).
+	// decision models, served at /v1/systemone, are marked by
+	// architecture.output_modalities in /v1/models (llamacpp_decide.go).
 	{ID: LlamaCppPreset, Name: "llama.cpp", Icon: "llamacpp", Kind: KindLocal, NoKey: true,
 		Chat: "http://localhost:9931/v1", Anthropic: "http://localhost:9931",
-		Note: "local server, port 9931 by default", Website: "https://github.com/ggml-org/llama.cpp"},
+		Decide: "http://localhost:9931/v1",
+		Note:   "local server, port 9931 by default", Website: "https://github.com/ggml-org/llama.cpp"},
 
 	// another computer's magpie, shared on its network (remote_magpie.go):
 	// its providers, routing groups and usage stay there, each request

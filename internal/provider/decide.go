@@ -340,10 +340,11 @@ func (p Provider) listsDecisions() bool {
 
 // serverMarksDecisions reports whether p's server says which of the models
 // it serves are decision models, oMLX's (omlxDecides), MLX-Serve's
-// (mlxServeDecides) or Ollama's (ollamaDecides): it has no Jev of its own,
-// and lists none while it has none.
+// (mlxServeDecides), Ollama's (ollamaDecides) or llama.cpp's
+// (llamaCppDecides): it has no Jev of its own, and lists none while it has
+// none.
 func (p Provider) serverMarksDecisions() bool {
-	return p.omlxDecides() || p.mlxServeDecides() || p.ollamaDecides()
+	return p.omlxDecides() || p.mlxServeDecides() || p.ollamaDecides() || p.llamaCppDecides()
 }
 
 // openRouterVariant reports whether model is one of the decision models
@@ -511,7 +512,7 @@ func (p Provider) Jev() string {
 	// OpenRouter's Jev is ~typesafe/jev-latest, in its list of decision
 	// models; its Jev Router is a chat model
 	if p.serverMarksDecisions() {
-		// oMLX, MLX-Serve and Ollama have no Jev of their own: their first decision
+		// oMLX, MLX-Serve, Ollama and llama.cpp have no Jev of their own: their first decision
 		// model, if any
 		if ms := p.decideListed(); len(ms) > 0 {
 			return ms[0].ID
@@ -1132,6 +1133,8 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 		list = mlxServeDecisions(p.Decide)
 	} else if p.ollamaDecides() {
 		list = ollamaDecisions(p.Decide)
+	} else if p.llamaCppDecides() {
+		list = llamaCppDecisions(p.Decide)
 	} else if _, ok := vendorDecision(p.Decide); ok {
 		// Bailian and Ark list their chat models only: the decision model
 		// is asked
@@ -1178,6 +1181,14 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 	if p.ollamaDecides() {
 		// none is an answer too: no model of the server's is one
 		ms, err := listedOllamaDecide(p.Decide, b)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s", p.Name, err)
+		}
+		return ms, catalog.SaveLive(decisionsID(p.ID), p.Decide, ms)
+	}
+	if p.llamaCppDecides() {
+		// none is an answer too: no model loaded in the server is one
+		ms, err := listedLlamaCppDecide(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %s", p.Name, err)
 		}
