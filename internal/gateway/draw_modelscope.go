@@ -38,7 +38,7 @@ var (
 
 func (s *Server) drawModelScope(ctx context.Context, p provider.Provider, model string, d drawing) (drawn, int, error) {
 	base := strings.TrimRight(p.Base(provider.Chat), "/")
-	req := map[string]any{"model": model, "prompt": d.Prompt}
+	req := map[string]any{"model": provider.UpstreamName(p, model), "prompt": d.Prompt}
 	if d.Size != "" && d.Size != "auto" {
 		req["size"] = d.Size
 	}

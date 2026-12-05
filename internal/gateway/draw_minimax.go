@@ -247,6 +247,7 @@ func (s *Server) drawMiniMax(ctx context.Context, p provider.Provider, model str
 		if err != nil {
 			return drawn{}, http.StatusBadRequest, err
 		}
+		body = rewriteModel(body, provider.UpstreamName(p, model))
 		url := minimaxHost(p) + path
 		b, code, err := s.send(ctx, p, url, "application/json", body, true)
 		if err != nil {
@@ -258,6 +259,7 @@ func (s *Server) drawMiniMax(ctx context.Context, p provider.Provider, model str
 	if err != nil {
 		return drawn{}, http.StatusBadRequest, err
 	}
+	body = rewriteModel(body, provider.UpstreamName(p, model))
 	url := minimaxHost(p) + "/v1/image_generation"
 	b, code, err := s.send(ctx, p, url, "application/json", body, true)
 	if err != nil {

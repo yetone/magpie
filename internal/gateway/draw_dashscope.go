@@ -114,6 +114,7 @@ func (s *Server) drawDashScope(ctx context.Context, p provider.Provider, model s
 	if err != nil {
 		return drawn{}, http.StatusBadRequest, err
 	}
+	body = rewriteModel(body, provider.UpstreamName(p, model))
 	url := dashScopeRoot(p) + "/api/v1/services/aigc/multimodal-generation/generation"
 	b, code, err := s.send(ctx, p, url, "application/json", body, true)
 	if err != nil {
