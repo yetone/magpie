@@ -5827,6 +5827,10 @@ Paseo reads its model list when its daemon starts. Restart Paseo's daemon.
 
 No. magpie adds and removes only entries whose description ends via magpie; yours come first and keep their place.
 
+### I use Codex in Paseo, or Claude is off there. Where are magpie's models?
+
+magpie writes them into Paseo's Claude Code model menu alone. If Claude is turned off in Paseo, magpie's row for Paseo says so and leaves it off: turn Claude on in Paseo to use them. Paseo's Codex lists what Codex itself lists, so connect Codex on magpie's Agents page and Paseo's Codex menu has magpie's models too.
+
 More agents on the same models: [Models in Claude Code](https://usemagpie.ai/docs/claude-code-models), [T3 Code on any model](https://usemagpie.ai/docs/t3-code) and [Craft Agents on any model](https://usemagpie.ai/docs/craft-agents). Something fails? See [Fixing common errors](https://usemagpie.ai/docs/troubleshooting), or ask on [Discord](https://discord.gg/vGSnD3ZKQF).
 
 ---

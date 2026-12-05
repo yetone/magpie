@@ -298,6 +298,12 @@ type Agent struct {
 	// on X: Codex and Orca switched each other with nothing said why).
 	Runs     func() []*Agent
 	OffTakes func() []*Agent
+	// MenuIn, for an app that runs other agents and puts magpie's models
+	// in the model menu of one of them alone (Paseo: Claude Code's, not
+	// Codex's), names that agent, and off says the app has it turned off,
+	// as the app's own config says; false where that can't be read. The
+	// Agents page says where the models went (BoYanZh, #9088).
+	MenuIn func() (name string, off bool)
 	// EndFailover takes out what account failover wrote, for magpie
 	// quitting: left there, the agent would be pointed at a gateway that
 	// no longer answers, and retry till magpie is open again (Leon920717

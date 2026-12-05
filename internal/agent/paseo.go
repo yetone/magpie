@@ -116,6 +116,33 @@ func paseoWrite(path string, on bool) error {
 	return edit.SetJSON(path, edit.KV{Path: paseoKey, Value: out})
 }
 
+// paseoClaudeOff says Paseo has its Claude provider turned off, where
+// magpie's models are: agents.providers.claude.enabled is false. Paseo
+// reads a missing one as on (provider-registry.ts: override?.enabled ??
+// enabledByDefault ?? true, which Claude doesn't set), and a file it
+// can't parse (JSON.parse, a BOM stripped) or a value its schema refuses
+// is unknown, so not off (BoYanZh, #9088).
+func paseoClaudeOff(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var c struct {
+		Agents struct {
+			Providers struct {
+				Claude struct {
+					Enabled *bool `json:"enabled"`
+				} `json:"claude"`
+			} `json:"providers"`
+		} `json:"agents"`
+	}
+	if json.Unmarshal(edit.TrimBOM(b), &c) != nil {
+		return false
+	}
+	e := c.Agents.Providers.Claude.Enabled
+	return e != nil && !*e
+}
+
 func paseo(home string) *Agent {
 	dir := os.Getenv("PASEO_HOME")
 	if dir == "" {
@@ -148,6 +175,9 @@ func paseo(home string) *Agent {
 			return paseoWrite(path, true)
 		},
 		ListsModels: true,
+		MenuIn: func() (string, bool) {
+			return "Claude Code", paseoClaudeOff(path)
+		},
 		Fields: []Field{{
 			Key: "provider", Label: "provider",
 			Get: func() string {

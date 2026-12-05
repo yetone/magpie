@@ -120,3 +120,54 @@ func TestPaseoAdditionalModels(t *testing.T) {
 		t.Errorf("left behind: %s", readFile(path))
 	}
 }
+
+// magpie's models go into Paseo's Claude Code menu alone, so its row names
+// that menu, and says so when Paseo has Claude turned off: the reporter
+// ran Codex there with claude.enabled false and saw none of the 215
+// models the row counted (BoYanZh, #9088). Off is only what Paseo reads
+// as off (enabled false; missing is on); a file Paseo can't read is
+// unknown, said as on. magpie never turns Claude on itself.
+func TestPaseoMenuIsClaudeCodes(t *testing.T) {
+	home := syncHome(t)
+	t.Setenv("PASEO_HOME", "")
+	dir := filepath.Join(home, ".paseo")
+	path := filepath.Join(dir, "config.json")
+	os.MkdirAll(dir, 0o755)
+	a := paseo(home)
+	if a.MenuIn == nil {
+		t.Fatal("Paseo doesn't say whose menu has magpie's models")
+	}
+	for _, c := range []struct {
+		name, file string
+		off        bool
+	}{
+		{"no file", "", false},
+		{"claude off", `{"agents":{"providers":{"claude":{"enabled":false},"codex":{"enabled":true}}}}`, true},
+		{"claude off, a BOM as Notepad saves", "\ufeff" + `{"agents":{"providers":{"claude":{"enabled":false}}}}`, true},
+		{"claude on", `{"agents":{"providers":{"claude":{"enabled":true}}}}`, false},
+		{"enabled missing: Paseo's default, on", `{"agents":{"providers":{"claude":{"additionalModels":[]},"codex":{"enabled":false}}}}`, false},
+		{"no providers", `{"version":1,"daemon":{"listen":"127.0.0.1:6767"}}`, false},
+		{"unparsable: unknown", `{"agents":{"providers":{"claude":{"enabled":false}}`, false},
+		{"a value Paseo's schema refuses: unknown", `{"agents":{"providers":{"claude":{"enabled":"false"}}}}`, false},
+	} {
+		os.Remove(path)
+		if c.file != "" {
+			os.WriteFile(path, []byte(c.file), 0o600)
+		}
+		name, off := a.MenuIn()
+		if name != "Claude Code" || off != c.off {
+			t.Errorf("%s: %q, off %v; want Claude Code, off %v", c.name, name, off, c.off)
+		}
+	}
+	// connecting writes the models and leaves Claude off as the user set it
+	os.WriteFile(path, []byte(`{"agents":{"providers":{"claude":{"enabled":false}}}}`), 0o600)
+	if err := a.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(readFile(path), `"enabled":false`) && !strings.Contains(readFile(path), `"enabled": false`) {
+		t.Errorf("Claude turned on: %s", readFile(path))
+	}
+	if _, off := a.MenuIn(); !off {
+		t.Error("off no longer said after connecting")
+	}
+}
