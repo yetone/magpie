@@ -4351,6 +4351,14 @@ the row of the entry that id reaches, with its label, under the bare id.
   only the list changes. For Claude Code's discovery a bare row is then the
   model's only row, so one it wouldn't keep is listed by its alias, not
   left out. Off clears Only too.
+- Cindy's key under Only keeps a routing group's own id, `group/fast` or
+  `auto/glm-5.3`, where another client gets the bare id, still in place
+  of the rows that bare id stood for. Cindy files a model under the maker
+  its id names (the part before the slash, else `deepseek-*`, `gpt-*` …,
+  else a nameless 对话), so groups listed as `fast` and `glm-5.3` sat
+  among one maker's models and none read as a group (jnetuuuuu on X).
+  `TestCindyGroupsKeepTheirIDsUnderOnly` in
+  [`cindy_groups_test.go`](../../internal/gateway/cindy_groups_test.go).
 - Tests: `TestBareModelIDsReporterCase` (Codex `gpt-5.6-sol` listed bare and
   answered on Chat, Responses and Messages, the list unchanged when off),
   `TestBareModelIDsShared` (several providers, found groups on and off, a
