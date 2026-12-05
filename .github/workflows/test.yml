@@ -242,9 +242,12 @@ jobs:
       # One cache per part: the repo's 10GB of caches is shared with the
       # image builds' layers, so the part's older one is deleted first.
       # Main's runs don't overlap (concurrency above), and a red run's
-      # builds are as good as a green one's.
+      # builds are as good as a green one's. A tidy-up that can't reach
+      # api.github.com leaves the old cache and the part's result as it
+      # was (#9145).
       - name: Drop the older Go cache
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
