@@ -17,6 +17,45 @@ import (
 	"github.com/yetone/magpie/internal/testenv"
 )
 
+// A new conversation's first turn goes to the run's Claude Code as Claude
+// Code sends it itself: the user's words, not a transcript line. Labeled,
+// a lone "你好" went out as "Human: 你好" (kitty123152 on X, where Opus 5.5
+// fell back to Opus 5 on that turn alone). A conversation with a reply in
+// it is still told with who said what.
+func TestClaudeFirstTurnGoesAsSaid(t *testing.T) {
+	said := func(text string) []Part { return []Part{{Kind: Text, Text: text}} }
+	render := func(r *Request) string {
+		t.Helper()
+		blocks, err := renderClaudePrompt(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(blocks[len(blocks)-1]["text"].(string))
+	}
+	for _, system := range []string{"", "You are a helpful assistant."} {
+		if got := render(&Request{System: system, Messages: []Message{{Role: "user", Parts: said("你好")}}}); got != "你好" {
+			t.Errorf("system %q: the lone message went out as %q", system, got)
+		}
+	}
+	// Claude Code 2.1.325 and later: its context, the user's words, then its
+	// environment as a message of its own
+	cc := render(&Request{Messages: []Message{
+		{Role: "user", Parts: said("<system-reminder>\nctx\n</system-reminder>\n你好")},
+		{Role: "system", Parts: said("# Environment\n - Primary working directory: /home/user/work/proj")},
+	}})
+	if strings.Contains(cc, "Human:") || !strings.HasPrefix(cc, "<system-reminder>") || !strings.Contains(cc, "你好\n\n# Environment") {
+		t.Errorf("Claude Code's first turn went out as %q", cc)
+	}
+	again := render(&Request{Messages: []Message{
+		{Role: "user", Parts: said("你好")},
+		{Role: "assistant", Parts: said("你好！")},
+		{Role: "user", Parts: said("再见")},
+	}})
+	if !strings.Contains(again, "Human: 你好") || !strings.Contains(again, "Assistant: 你好！") || !strings.Contains(again, "Human: 再见") {
+		t.Errorf("a conversation with a reply lost who said what: %q", again)
+	}
+}
+
 func TestClaudeSubscriptionPromptKeepsForeignHarnessOutOfSystem(t *testing.T) {
 	r := &Request{
 		System:   "You are an expert coding assistant operating inside pi\nsee docs/custom-provider.md and docs/packages.md",
@@ -28,7 +67,7 @@ func TestClaudeSubscriptionPromptKeepsForeignHarnessOutOfSystem(t *testing.T) {
 	}
 	b, _ := json.Marshal(blocks)
 	s := string(b)
-	if !strings.Contains(s, "external_system_instructions") || !strings.Contains(s, "operating inside pi") || !strings.Contains(s, "Human: hello") {
+	if !strings.Contains(s, "external_system_instructions") || !strings.Contains(s, "operating inside pi") || !strings.Contains(s, `"text":"hello`) {
 		t.Fatalf("prompt lost content: %s", b)
 	}
 	// renderClaudePrompt is the user content passed to the genuine CLI. The

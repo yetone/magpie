@@ -5932,6 +5932,14 @@ func renderClaudePromptAt(req *Request, split int) ([]map[string]any, error) {
 	if split == 0 {
 		chunked = len(req.Messages) - 1
 	}
+	// Messages with no reply among them (a new conversation's first turn:
+	// the user's message, with Claude Code's own context and environment
+	// beside it) go as they are, as Claude Code sends that turn itself
+	// and as renderClaudeTurn tells a turn with no reply in it. Labeled,
+	// a lone "你好" went out as "Human: 你好", a user message that writes
+	// the transcript's own turn markers, which Claude Code never sends
+	// (kitty123152 on X: Opus 5.5 fell back to Opus 5 on that turn alone).
+	labeled := split > 0 || hasReply(req.Messages)
 	for i, m := range req.Messages {
 		if split > 0 && i == 0 {
 			text.WriteString(historyOpen)
@@ -5939,11 +5947,13 @@ func renderClaudePromptAt(req *Request, split int) ([]map[string]any, error) {
 		if split > 0 && i == split {
 			text.WriteString(currentTurnOpen(req.Messages, split))
 		}
-		label := "Human"
-		if m.Role == "assistant" {
-			label = "Assistant"
+		if labeled {
+			label := "Human"
+			if m.Role == "assistant" {
+				label = "Assistant"
+			}
+			text.WriteString(label + ": ")
 		}
-		text.WriteString(label + ": ")
 		blocks = renderCachedParts(blocks, &text, m.Parts, offered, req.clientCache != nil)
 		text.WriteString("\n\n")
 		if i+1 <= chunked && (i+1)%historyChunk == 0 {

@@ -29,7 +29,7 @@ func TestClaudeInstructionsCachedApart(t *testing.T) {
 		if cc, _ := blocks[0]["cache_control"].(map[string]string); cc["ttl"] != "1h" || blocks[1]["cache_control"] != nil {
 			t.Fatalf("cache marks: %v", blocks)
 		}
-		if !strings.Contains(blocks[1]["text"].(string), "Human: "+said) {
+		if strings.TrimSpace(blocks[1]["text"].(string)) != said {
 			t.Fatalf("messages: %v", blocks[1])
 		}
 	}
