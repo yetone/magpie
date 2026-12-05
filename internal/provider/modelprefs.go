@@ -2,6 +2,7 @@ package provider
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -462,6 +463,15 @@ func setModelAPI(ref, api string) (bool, error) {
 	} else if proto != "" {
 		if !modelAPI(proto) {
 			return false, fmt.Errorf("a model's API is chat, responses, anthropic, gemini or decide (System One), not %q", api)
+		}
+		// a Mistral key's kind decides whether it has Responses: asked
+		// here when not known yet, as after a restart, and said plainly
+		// when it isn't a Studio key's (mistral_responses.go); whoami's
+		// wait (mistralKindWait) bounds it
+		if proto == Responses {
+			if err := p.MistralResponsesRefused(context.Background()); err != nil {
+				return false, err
+			}
 		}
 		if p.Base(proto) == "" {
 			return false, fmt.Errorf("%s has no %s URL to ask %s on: add it under More endpoints first", p.ID, proto, model)

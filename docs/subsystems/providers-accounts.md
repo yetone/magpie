@@ -467,8 +467,14 @@ Responses API serves, and one not placed yet ask Chat for every request,
 probe and list, as before (`mistralResponsesHeld` in
 [`mistral_responses.go`](../../internal/provider/mistral_responses.go)).
 Mistral's has no Responses WebSocket (`TakesSocket`, so its editor has no row) and carries no
-Codex compaction (`CarriesCompaction`). `TestMistralResponsesFilled`,
-`TestMistralResponsesBase`.
+Codex compaction (`CarriesCompaction`). A model set to be asked on
+Responses (the editor's Save, `SetModelAPI`, `magpie model api`) has its
+key's kind asked of whoami first, since magpie keeps no kind across a
+restart: a Studio key's is saved, and a Vibe key's, or one whoami
+couldn't tell, is refused with why (`MistralResponsesRefused`), never
+with the More endpoints advice (uk.jent on Discord).
+`TestMistralResponsesFilled`, `TestMistralResponsesBase`,
+`TestMistralModelAPIAsksTheKind`, `TestModelAPIMistralKeyKind`.
 
 Vercel AI Gateway's `vercel` preset serves decisions on the chat key at
 `/v1/decisions`, using the OpenAI Decisions wire format (`ViaOpenAI`).

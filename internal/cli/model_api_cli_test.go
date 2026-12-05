@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"context"
+	"crypto/tls"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
@@ -177,4 +181,65 @@ func TestModelAPIReachesTheRunningGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask("from chat", "/v1/chat/completions")
+}
+
+// magpie model api asks a Mistral preset key's kind of whoami before it
+// lists the APIs, as the editor's Save does (uk.jent on Discord): this
+// process has placed no key, so a Studio key's model was refused
+// Responses with "add another URL under More endpoints". A Studio key's
+// model is set to Responses; a Vibe key's is refused with why, its
+// requests staying on Chat Completions, and nothing is written.
+func TestModelAPIMistralKeyKind(t *testing.T) {
+	groupsHome(t)
+	kinds := map[string]string{"Bearer cli-studio-k": "API", "Bearer cli-vibe-k": "CHAT"}
+	var mu sync.Mutex
+	asked := map[string]int{}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		mu.Lock()
+		asked[auth]++
+		mu.Unlock()
+		if r.URL.Path != "/api/vibe/whoami" || kinds[auth] == "" {
+			http.Error(w, "unexpected", http.StatusTeapot)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"plan_type":"`+kinds[auth]+`","plan_name":"INDIVIDUAL"}`)
+	}))
+	t.Cleanup(srv.Close)
+	// every https request is answered by srv, whichever host it names, so
+	// no test reaches Mistral
+	addr := srv.Listener.Addr().String()
+	old := http.DefaultClient.Transport
+	http.DefaultClient.Transport = &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, addr)
+		},
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	}
+	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	for _, k := range []string{"cli-studio-k", "cli-vibe-k"} {
+		forget := func() { provider.MistralKeyKindForTest(k, "")() }
+		forget()
+		t.Cleanup(forget)
+		id := strings.TrimSuffix(k, "-k")
+		if err := provider.Save(provider.Provider{ID: id, Name: "Mistral", Preset: "mistral", Key: k, Chat: "https://api.mistral.ai/v1", Models: []string{"mistral-medium-latest"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := runOut(t, "model", "api", "cli-studio/mistral-medium-latest", "responses"); err != nil || !strings.Contains(out, "asked on Responses") {
+		t.Fatalf("Studio key: %q %v", out, err)
+	}
+	_, err := runOut(t, "model", "api", "cli-vibe/mistral-medium-latest", "responses")
+	if err == nil || !strings.Contains(err.Error(), "Mistral Vibe key") || !strings.Contains(err.Error(), "Chat Completions") || strings.Contains(err.Error(), "More endpoints") {
+		t.Fatalf("Vibe key: %v", err)
+	}
+	if got := settings.Load().ModelAPIs; !maps.Equal(got, map[string]string{"cli-studio/mistral-medium-latest": "responses"}) {
+		t.Fatalf("settings: %v", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if asked["Bearer cli-studio-k"] != 1 || asked["Bearer cli-vibe-k"] != 1 || len(asked) != 2 {
+		t.Fatalf("whoami asked %v, want each key once", asked)
+	}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -53,11 +54,14 @@ var apiLabels = map[provider.Protocol]string{
 // apiChoices are the APIs one of p's models can be asked on alone, as the
 // editor offers them (modelAPIs in app.js): those p has a URL for, when it
 // has more than one, and System One when it has a URL there beside a
-// conversation one. Vertex AI's model id says its one API.
+// conversation one. Vertex AI's model id says its one API. A Mistral
+// key's kind, which decides whether it has Responses, is asked of whoami
+// first: this process has asked nothing before (mistral_responses.go).
 func apiChoices(p *provider.Provider) []provider.Protocol {
 	if p.IsVertex() {
 		return nil
 	}
+	p.MistralKindAsked(context.Background())
 	var out []provider.Protocol
 	for _, a := range apiNames {
 		if a != provider.DecideAPI && strings.TrimSpace(p.Base(a)) != "" {
@@ -122,6 +126,13 @@ func modelAPICmd(args []string) error {
 		}
 		if val != "" {
 			choices := apiChoices(p)
+			// a Mistral key that isn't a Studio key's has no Responses,
+			// and More endpoints wouldn't give it one
+			if provider.Protocol(val) == provider.Responses && !slices.Contains(choices, provider.Responses) {
+				if err := p.MistralResponsesRefused(context.Background()); err != nil {
+					return err
+				}
+			}
 			if len(choices) == 0 {
 				return fmt.Errorf("%s has one API only, so each of its models is asked on it: add another URL under More endpoints in its editor first", p.ID)
 			}

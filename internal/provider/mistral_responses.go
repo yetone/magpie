@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"strings"
 )
 
@@ -49,6 +50,35 @@ func (p Provider) MistralKindAsked(ctx context.Context) {
 		return
 	}
 	mistralKindOf(ctx, p.Key, HostOf(p.Responses) == "api.mistral.ai")
+}
+
+// MistralResponsesRefused is why a Mistral preset's provider has no
+// Responses URL to ask a model on, which a model's API set to Responses
+// (SetModelAPI, magpie model api) says in place of More endpoints: the
+// key's kind is asked of whoami first (MistralKindAsked), so a Studio key
+// not placed since magpie started is placed and refused nothing (uk.jent
+// on Discord). A Vibe key's requests stay on Chat Completions; a key
+// whoami couldn't tell is held there until it can. It is nil for a key
+// whose Responses URL is there to use, and for any other provider.
+func (p Provider) MistralResponsesRefused(ctx context.Context) error {
+	if !p.mistralResponsesHeld() {
+		return nil
+	}
+	p.MistralKindAsked(ctx)
+	if !p.mistralResponsesHeld() {
+		return nil
+	}
+	kind := ""
+	if k, ok := mistralKeyKinds.Load(sha256.Sum256([]byte(p.Key))); ok {
+		kind = k.(string)
+	}
+	switch kind {
+	case mistralChatKey:
+		return fmt.Errorf("%s's key is a Mistral Vibe key, and a Vibe key's requests stay on Chat Completions: only a Mistral Studio key's go on Responses", p.ID)
+	case "":
+		return fmt.Errorf("%s's key isn't known yet as a Mistral Studio key, and only a Studio key's requests go on Responses: Mistral didn't say what it is, so try again in a few minutes", p.ID)
+	}
+	return fmt.Errorf("%s's key is Mistral's %q kind, and only a Mistral Studio key's requests go on Responses", p.ID, kind)
 }
 
 // mistralResponsesFilled gives a Mistral preset's provider saved before the
