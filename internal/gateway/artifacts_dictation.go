@@ -87,9 +87,9 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", fmt.Sprintf("a piece of dictation is 1 byte to %d MiB", artifactDictationAudio>>20))
 		return
 	}
-	model := FirstServing(catalog.ServesTranscription)
+	model := AudioModel(catalog.ServesTranscription)
 	if model == "" {
-		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", "dictation needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie")
+		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesTranscription, "dictation needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie"))
 		return
 	}
 	if !artifactDictationPieces.allow(a.ID, time.Now()) {

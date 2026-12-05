@@ -424,12 +424,13 @@ func chatFileBlock(f *chatUpload) map[string]any {
 // ---- speech -----------------------------------------------------------------
 
 // chatASR is the page's voice input (POST /v1/tools/asr, a form with the
-// recording as "file"): the first speech-to-text model a provider that is
-// on serves (FirstServing), answering {"text"} as the page reads it.
+// recording as "file"): the speech-to-text model Settings › Models ›
+// Speech picks, else the first one a provider that is on serves
+// (audioModel), answering {"text"} as the page reads it.
 func (s *Server) chatASR(w http.ResponseWriter, r *http.Request) {
-	model := FirstServing(catalog.ServesTranscription)
+	model := AudioModel(catalog.ServesTranscription)
 	if model == "" {
-		chatError(w, http.StatusNotImplemented, "voice input needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie")
+		chatError(w, http.StatusNotImplemented, audioUnset(catalog.ServesTranscription, "voice input needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in magpie"))
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 30<<20)
@@ -459,13 +460,14 @@ func (s *Server) chatASR(w http.ResponseWriter, r *http.Request) {
 // chatVoices are the page's two voices as OpenAI's.
 var chatVoices = map[string]string{"stella": "nova", "tide": "onyx"}
 
-// chatTTS is the page's read-aloud (POST /v1/tools/tts): the first
-// text-to-speech model a provider that is on serves, asked for raw PCM
-// (24 kHz, 16-bit, mono on OpenAI's API, which is what the page plays).
+// chatTTS is the page's read-aloud (POST /v1/tools/tts): the
+// text-to-speech model Settings › Models › Speech picks, else the first
+// one a provider that is on serves (audioModel), asked for raw PCM (24
+// kHz, 16-bit, mono on OpenAI's API, which is what the page plays).
 func (s *Server) chatTTS(w http.ResponseWriter, r *http.Request) {
-	model := FirstServing(catalog.ServesSpeech)
+	model := AudioModel(catalog.ServesSpeech)
 	if model == "" {
-		chatError(w, http.StatusNotImplemented, "reading aloud needs a text-to-speech model (tts-1, gpt-4o-mini-tts…): add a provider that serves one in magpie")
+		chatError(w, http.StatusNotImplemented, audioUnset(catalog.ServesSpeech, "reading aloud needs a text-to-speech model (tts-1, gpt-4o-mini-tts…): add a provider that serves one in magpie"))
 		return
 	}
 	var in struct {

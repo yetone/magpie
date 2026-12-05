@@ -813,6 +813,16 @@ type Settings struct {
 	// for one magpie picks (gateway.videomaker). ImageGen's "off" turns it
 	// off too.
 	VideoGen string `json:"videoGen,omitempty"`
+	// SpeechToText and TextToSpeech are the models speech is turned into
+	// text with, and text read aloud with, when a request names none
+	// (Hank on Discord, as ImageGen is for images): the chat page's voice
+	// input and read-aloud, a page's dictation and tts, Quick check, and
+	// the gateway's /v1/audio/* with no model. A model's id
+	// (provider/model, group/<id>), "off", or empty for the first one a
+	// provider that is on serves (gateway.audioModel). A pick magpie can't
+	// find any more is kept and said, and the first one serves meanwhile.
+	SpeechToText string `json:"speechToText,omitempty"`
+	TextToSpeech string `json:"textToSpeech,omitempty"`
 	// ImageTimeout is how long, in minutes, a vendor is given to draw an
 	// image and send it (neighbads on X: a slow image endpoint needs more
 	// than 5): from 1 to ImageTimeoutMost, 0 for ImageTimeoutDefault.
@@ -3454,6 +3464,14 @@ func saveOwn(s Settings, recording, reads bool) error {
 	s.ImageGen = strings.TrimSpace(s.ImageGen)
 	if s.ImageGen != "" && s.ImageGen != "off" && !strings.Contains(s.ImageGen, "/") {
 		return fmt.Errorf("the image generation model must be a model's id such as openai/gpt-image-2, or off, not %q", s.ImageGen)
+	}
+	for _, f := range []struct {
+		v    *string
+		what string
+	}{{&s.SpeechToText, "speech-to-text model must be a model's id such as openai/whisper-1"}, {&s.TextToSpeech, "text-to-speech model must be a model's id such as openai/gpt-4o-mini-tts"}} {
+		if *f.v = strings.TrimSpace(*f.v); *f.v != "" && *f.v != "off" && !strings.Contains(*f.v, "/") {
+			return fmt.Errorf("the %s, or off, not %q", f.what, *f.v)
+		}
 	}
 	s.VideoGen = strings.TrimSpace(s.VideoGen)
 	if s.VideoGen != "" && !strings.Contains(s.VideoGen, "/") {

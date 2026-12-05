@@ -576,10 +576,11 @@ Like downloads it is served only in the shell.
 - The route takes the shell's token alone, for a version that declares
   `tts`. It reads the line as plain text (`plainOfMarkdown`, 1 to 2000
   characters), maps the contract's voices onto OpenAI's (buttery nova,
-  airy shimmer, glassy alloy, rounded onyx), and asks the first speech
-  model (`FirstServing(catalog.ServesSpeech)`) through `speak` as the
+  airy shimmer, glassy alloy, rounded onyx), and asks Settings › Models
+  › Speech's text-to-speech model (`AudioModel(catalog.ServesSpeech)`,
+  Automatic the first one a provider serves) through `speak` as the
   `artifacts` agent, so masking, routing and Usage are the speech
-  route's. With no speech model it answers `unavailable`, and at most 60
+  route's. With no speech model, or with it off, it answers `unavailable`, and at most 60
   lines a minute per artifact (`rate_limited`, Retry-After).
 - While it reads, the shell shows "Reading aloud" and Stop at the bottom.
   Stop, Escape in the shell, or an Escape in the page that nothing there
@@ -620,10 +621,11 @@ served only in the shell, in a browser with `MediaRecorder`.
 - The route takes the shell's token alone, for a version that declares
   `dictation`, a recording of 1 byte to 8 MiB in a browser's format
   (webm, ogg, mp4, wav), and a language of two letters with an optional
-  region. It asks the first speech-to-text model
-  (`FirstServing(catalog.ServesTranscription)`) through `transcribe` as
+  region. It asks Settings › Models › Speech's
+  speech-to-text model (`AudioModel(catalog.ServesTranscription)`,
+  Automatic the first one a provider serves) through `transcribe` as
   the `artifacts` agent, so masking, routing and Usage are the
-  transcription route's. With no such model it answers `unavailable`,
+  transcription route's. With no such model, or with it off, it answers `unavailable`,
   and at most 120 pieces a minute per artifact (`rate_limited`).
 - While it listens, the shell shows "Listening" and Stop at the bottom.
   Stop, Escape in the shell, or an Escape in the page that nothing there

@@ -261,7 +261,8 @@ stands for; #8073), the add form's Fetch models too. A model whose id says
 neither is listed there once the user marks it a Speech model or a
 Transcription model (a chip's right-click *Makes…*, settings'
 `ModelKinds`, `Provider.ServesOf`), and one marked an image or video model
-leaves them; the first of each API (`gateway.FirstServing`) and a group's
+leaves them; the first of each API (`gateway.FirstServing`, Settings › Models ›
+Speech's Automatic), the lists that page offers and a group's
 audio members (`servesKind`) read the same mark (Hank on Discord;
 `TestCustomProviderAudioTheUserMarks`, `model-kind.test.cjs`). The server says
 whether there is any of the four (`apiModels`), the one field

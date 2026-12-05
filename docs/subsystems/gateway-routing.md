@@ -2863,9 +2863,10 @@ flat (`TestChatPageHeadClass`, `chat-page-heading.test.cjs`).
   as taken; now it says what it takes, and to save a Word or PowerPoint
   file as PDF and a spreadsheet as CSV first (`chatPageEdits`, #8544,
   `TestChatPageUnsupportedFileExplainsFormats`).
-- Voice input and read-aloud (`/v1/tools/asr`, `/v1/tools/tts`) use the
-  first speech-to-text or text-to-speech model a provider serves, and say
-  so when there is none.
+- Voice input and read-aloud (`/v1/tools/asr`, `/v1/tools/tts`) use
+  Settings › Models › Speech's model (`AudioModel`: Automatic is the
+  first speech-to-text or text-to-speech model a provider serves), and
+  say so when there is none or it is off.
 - A LazyCat box's manifest makes `/deepseek-chat` public, as it does the
   key page, for a key's holder who isn't signed in to the box
   (docs/reference.md).
@@ -4313,6 +4314,35 @@ model, and 3D, embedding and other models that give no text are left out
 before has Seedance among its chat models until the next fetch;
 `customVideomakers` still counts any Seedance id an Ark key lists or
 picks as a video model.
+
+Settings › Models › Speech (`#speechList`, under Images; Hank on
+Discord: pick the speech models as the image one is picked) has two rows,
+Speech to text and Text to speech, each Automatic, Off or a model
+([`speech_pick.go`](../../internal/gateway/speech_pick.go)).
+`settings.SpeechToText` and `settings.TextToSpeech` hold "", "off", a
+provider/model or a group ref. `AudioModel(kind)` is what every route
+that asks for no model in particular takes: the chat page's voice input
+and read-aloud (`chatASR`, `chatTTS`), a page's dictation and tts
+(`_api/dictation`, `_api/tts`), Quick check, and a `/v1/audio/speech`
+body or `/v1/audio/transcriptions` (and translations) form that names
+no model, which was a 400 "name the model" before and is now served by
+it (a form gets a `model` part, `audioForm.unnamed`). A request that
+names a model is served as named. Automatic is `FirstServing(kind)` as
+before. A pick is taken while `AudioMissing` finds it among
+`ServingAll(kind)` (FirstServing's models, each once) or, for a group,
+while a member serves that API (`AudioGroup`); otherwise the row says it
+is missing and Automatic serves meanwhile. Off makes those routes answer
+that it is off in Settings (`audioUnset`), and the check says "Speech to
+text is off" / "Text to speech is off". A save of a model that doesn't
+serve that API is refused (settingsapi), and a renamed provider's pick
+follows it (`rename_refs.go`). The lists (`speechToTextModels`,
+`textToSpeechModels`, `audioRefs` in `internal/gui/speech_models.go`)
+are `ServingAll` in its order, then the groups with such a member; the
+rows are drawn by `visionpref.js` (`renderSpeech`).
+`TestSpeechPickServesEveryRoute`, `TestSpeechPickServesPages`,
+`TestSpeechPickOff`, `TestSpeechPickMissing`, `TestSpeechPickGroup`,
+`TestSpeechModelsListed`, `TestSpeechPicksChecked`,
+`speech-pick.test.cjs`.
 
 Covered by `TestHiddenDrawerLeavesListsButStillDraws`,
 `TestImageModelsHidden`, `internal/gui/tests/image-models-hide.test.cjs`,

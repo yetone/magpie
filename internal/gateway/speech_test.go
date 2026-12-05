@@ -206,7 +206,10 @@ func TestSpeechRefusals(t *testing.T) {
 	if code, _, got := postSpeech(t, s, "/v1/audio/speech", `not json`); code != 400 || !strings.Contains(string(got), "JSON object") {
 		t.Fatalf("not json: %d %s", code, got)
 	}
-	if code, _, got := postSpeech(t, s, "/v1/audio/speech", `{"input":"hi"}`); code != 400 || !strings.Contains(string(got), "name the model") {
+	// a request that names no model takes Settings › Models › Speech's;
+	// with it off there is none (speech_pick_test.go has the rest)
+	pickSpeech(t, "", "off")
+	if code, _, got := postSpeech(t, s, "/v1/audio/speech", `{"input":"hi"}`); code != 400 || !strings.Contains(string(got), "text to speech is off") {
 		t.Fatalf("no model: %d %s", code, got)
 	}
 	if code, _, got := postSpeech(t, s, "/v1/audio/speech", `{"model":"nobody/tts-1","input":"hi"}`); code != 404 || !strings.Contains(string(got), "nobody/tts-1") {

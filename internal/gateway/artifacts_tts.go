@@ -86,9 +86,9 @@ func (s *Server) artifactTTS(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "voice is buttery, airy, glassy or rounded")
 		return
 	}
-	model := FirstServing(catalog.ServesSpeech)
+	model := AudioModel(catalog.ServesSpeech)
 	if model == "" {
-		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", "reading aloud needs a text-to-speech model (tts-1, gpt-4o-mini-tts…): add a provider that serves one in magpie")
+		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesSpeech, "reading aloud needs a text-to-speech model (tts-1, gpt-4o-mini-tts…): add a provider that serves one in magpie"))
 		return
 	}
 	if !artifactTTSLines.allow(a.ID, time.Now()) {

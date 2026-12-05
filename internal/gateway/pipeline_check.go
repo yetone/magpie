@@ -62,9 +62,33 @@ type SearchCheck struct {
 // FirstServing is the first model of kind's API (catalog.ServesSpeech,
 // catalog.ServesTranscription) a provider that is on lists, in the
 // Providers order, as provider/model, which the gateway resolves to that
-// provider; "" when none does. Neither API has a default in Settings, so
-// a check takes this one. A model the user disabled is passed over.
+// provider; "" when none does. It is what Settings › Models › Speech's
+// Automatic takes (audioModel). A model the user disabled is passed over.
 func FirstServing(kind string) string {
+	ref := ""
+	servingEach(kind, func(r string) bool {
+		ref = r
+		return false
+	})
+	return ref
+}
+
+// ServingAll is every model of kind's API FirstServing takes from, in its
+// order, each once: what Settings › Models › Speech offers.
+func ServingAll(kind string) []string {
+	var refs []string
+	servingEach(kind, func(r string) bool {
+		if !slices.Contains(refs, r) {
+			refs = append(refs, r)
+		}
+		return true
+	})
+	return refs
+}
+
+// servingEach calls fn with each model of kind's API a provider that is
+// on lists, in FirstServing's order, until fn says to stop.
+func servingEach(kind string, fn func(ref string) bool) {
 	off := provider.DisabledModels()
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() || p.ServesNone() {
@@ -103,11 +127,12 @@ func FirstServing(kind string) string {
 		}
 		for _, id := range ids {
 			if !slices.ContainsFunc(off, func(pat string) bool { return provider.DisabledBy(pat, p.ID, id) }) {
-				return p.ID + "/" + id
+				if !fn(p.ID + "/" + id) {
+					return
+				}
 			}
 		}
 	}
-	return ""
 }
 
 // CheckPipeline makes the smallest real call kind's pipeline serves, as an
@@ -136,12 +161,18 @@ func (s *Server) CheckPipeline(ctx context.Context, kind string) PipelineCheck {
 		if kind == PipelineSpeech {
 			api = catalog.ServesSpeech
 		}
-		ref := FirstServing(api)
-		if ref == "" {
+		ref, ok := audioModel(api)
+		if !ok {
 			c.Unset = true
 			c.Error = "No provider lists a speech-to-text model"
 			if kind == PipelineSpeech {
 				c.Error = "No provider lists a text-to-speech model"
+			}
+			if AudioOff(api) {
+				c.Error = "Speech to text is off"
+				if kind == PipelineSpeech {
+					c.Error = "Text to speech is off"
+				}
 			}
 			return c
 		}

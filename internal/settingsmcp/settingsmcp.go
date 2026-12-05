@@ -58,6 +58,8 @@ var Writable = map[string]string{
 	"groupDraft":      "the model that drafts routing groups from a description: a model id, or empty for magpie's pick",
 	"imageGen":        "the model an image request that names none is drawn with: a model id, \"off\", or empty for magpie's pick",
 	"videoGen":        "the model a video request that names none is made with, empty for magpie's pick",
+	"speechToText":    "the model speech is turned into text with when a request names none (voice input, dictation, /v1/audio/transcriptions): a model id, \"off\", or empty for magpie's pick",
+	"textToSpeech":    "the model text is read aloud with when a request names none (read-aloud, /v1/audio/speech): a model id, \"off\", or empty for magpie's pick",
 	"imageTimeout":    "minutes a vendor is given to draw an image, 0 for the default",
 	"imageResolution": "the resolution an image is drawn at when the request names no size, empty for the model's own",
 	"classifyTimeout": "seconds a routing group's classifier is given, 0 for the default",
