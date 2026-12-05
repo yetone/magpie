@@ -2,11 +2,16 @@ package gui
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // A group's card draws its tokens a day over two weeks: the input and
@@ -55,5 +60,112 @@ func TestGroupTokens(t *testing.T) {
 				t.Fatalf("%s day %d (%s): %d, want %d (%v)", id, i, got.Days[i], n, days[i], g)
 			}
 		}
+	}
+}
+
+// chen on Discord: two groups whose members share the same WorkBuddy and
+// WorkBuddy AI accounts, one of MiniMax-M4 (~500 credits a million
+// tokens) and one of DeepSeek V4.1 Flash (~120), were told the same
+// tokens left, since a window's whole was its accounts' routed tokens
+// over the share used, whatever model the group sends. Each group now
+// gets what a token of its own models costs on each provider, from what
+// the calls said they cost in credits: the dear group's tokens dear, the
+// cheap one's cheap; a group of both weighs them by its own tokens, and
+// one that sent nothing yet weighs them alike. A model fewer than three
+// calls priced, and a call that said no credits, tell no price.
+func TestGroupTokenRates(t *testing.T) {
+	sandboxHome(t)
+	groupTokensRead.Lock()
+	groupTokensRead.out = nil
+	groupTokensRead.Unlock()
+	t.Cleanup(func() { groupTokensRead.Lock(); groupTokensRead.out = nil; groupTokensRead.Unlock() })
+	const m4, flash, rare = "minimax-m4", "deepseek-v4.1-flash", "glm-5"
+	for _, id := range []string{"wb", "wbai"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k" + id, Chat: "http://127.0.0.1:1/v1", Models: []string{m4, flash, rare}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	for _, body := range []string{
+		`{"id":"dear","name":"Dear","members":["wb/minimax-m4","wbai/minimax-m4"]}`,
+		`{"id":"cheap","name":"Cheap","members":["wb/deepseek-v4.1-flash","wbai/deepseek-v4.1-flash"]}`,
+		`{"id":"both","name":"Both","members":["wb/minimax-m4","wb/deepseek-v4.1-flash","wb/glm-5"]}`,
+		`{"id":"new","name":"New","members":["wb/minimax-m4","wb/deepseek-v4.1-flash"]}`,
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/save", strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	credits := func(c float64) *float64 { return &c }
+	now := time.Now()
+	for _, r := range []usage.Record{
+		// M4 on WorkBuddy: 520 credits over 1M tokens, in four calls
+		{Requested: "group/dear", Provider: "wb", Model: m4, Input: 200_000, Output: 50_000, Credits: credits(130)},
+		{Requested: "group/dear", Provider: "wb", Model: m4, Input: 200_000, Output: 50_000, Credits: credits(130)},
+		{Requested: "group/dear", Provider: "wb", Model: m4, Input: 200_000, Output: 50_000, Credits: credits(130)},
+		{Requested: "group/both", Provider: "wb", Model: m4, Input: 200_000, Output: 50_000, Credits: credits(130)},
+		// Flash on WorkBuddy: 120 credits over 1M, three calls, one asked by name
+		{Requested: "group/cheap", Provider: "wb", Model: flash, Input: 400_000, Output: 100_000, Credits: credits(60)},
+		{Requested: "group/both", Provider: "wb", Model: flash, Input: 200_000, Output: 50_000, Credits: credits(30)},
+		{Requested: "wb/" + flash, Provider: "wb", Model: flash, Input: 200_000, Output: 50_000, Credits: credits(30)},
+		// said nothing of credits, failed, or handed on: no price
+		{Requested: "group/cheap", Provider: "wb", Model: flash, Input: 1_000_000, Output: 1_000_000},
+		{Requested: "group/cheap", Provider: "wb", Model: flash, Input: 1_000_000, Credits: credits(9999), Status: 500},
+		{Requested: "group/cheap", Provider: "wb", Model: flash, Input: 1_000_000, Credits: credits(9999), HandedOn: true},
+		// M4 on WorkBuddy AI, 480 a million; Flash there 160
+		{Requested: "group/dear", Provider: "wbai", Model: m4, Input: 400_000, Output: 100_000, Credits: credits(240)},
+		{Requested: "group/dear", Provider: "wbai", Model: m4, Input: 400_000, Output: 100_000, Credits: credits(240)},
+		{Requested: "group/dear", Provider: "wbai", Model: m4, Input: 400_000, Output: 100_000, Credits: credits(240)},
+		{Requested: "group/cheap", Provider: "wbai", Model: flash, Input: 400_000, Output: 100_000, Credits: credits(80)},
+		{Requested: "group/cheap", Provider: "wbai", Model: flash, Input: 400_000, Output: 100_000, Credits: credits(80)},
+		{Requested: "group/cheap", Provider: "wbai", Model: flash, Input: 400_000, Output: 100_000, Credits: credits(80)},
+		// GLM-5 priced twice only: too few to tell
+		{Requested: "group/both", Provider: "wb", Model: rare, Input: 5_000_000, Credits: credits(50)},
+		{Requested: "group/both", Provider: "wb", Model: rare, Input: 5_000_000, Credits: credits(50)},
+	} {
+		r.Time = now.Add(-time.Hour)
+		if r.Status == 0 {
+			r.Status = 200
+		}
+		usage.Append(r)
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/groups", nil))
+	var got groupTokens
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, err)
+	}
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
+	for _, c := range []struct {
+		group, prov string
+		perM        float64
+		models      []string
+		byUse       bool
+		calls       int
+	}{
+		{"dear", "wb", 520, []string{m4}, true, 4},
+		{"dear", "wbai", 480, []string{m4}, true, 3},
+		{"cheap", "wb", 120, []string{flash}, true, 3},
+		{"cheap", "wbai", 160, []string{flash}, true, 3},
+		// 250k of M4 and 250k of Flash (GLM-5 has no price): half each
+		{"both", "wb", (520 + 120) / 2.0, []string{m4, flash}, true, 7},
+		// nothing sent yet: each alike
+		{"new", "wb", (520 + 120) / 2.0, []string{m4, flash}, false, 7},
+	} {
+		r, ok := got.Rates[c.group][c.prov]
+		if !ok || !near(r.PerM, c.perM) || !slices.Equal(r.Models, c.models) || r.ByUse != c.byUse || r.Calls != c.calls {
+			t.Errorf("%s on %s: %+v (%v), want %v a million of %v by use %v from %d calls", c.group, c.prov, r, ok, c.perM, c.models, c.byUse, c.calls)
+		}
+	}
+	if _, ok := got.Rates["new"]["wbai"]; ok {
+		t.Errorf("new has no member on wbai: %+v", got.Rates["new"])
+	}
+	// the dear group's tokens cost over four times the cheap one's: on
+	// 2,900 credits left, ~5.6M tokens against ~24M
+	if d, c := got.Rates["dear"]["wb"].PerM, got.Rates["cheap"]["wb"].PerM; !(d > 4*c) {
+		t.Errorf("dear %v, cheap %v a million", d, c)
 	}
 }

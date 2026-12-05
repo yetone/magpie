@@ -2,15 +2,23 @@ package gui
 
 import (
 	"net/http"
+	"slices"
+	"sort"
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
 
 // groupTokenDays is how many days a group's card draws its tokens over:
 // two weeks, so the last seven are said beside the seven before them.
 const groupTokenDays = 14
+
+// priceCalls is the fewest calls of a model that said what they cost in
+// credits for its price to be told (groupRate): one call's figure may be
+// rounded by its vendor, or be a short reply's floor.
+const priceCalls = 3
 
 // groupTokens is each routing group's tokens, day by day, over the last
 // groupTokenDays days, oldest first: the input and output of the calls
@@ -23,6 +31,28 @@ const groupTokenDays = 14
 type groupTokens struct {
 	Days   []string           `json:"days"`   // YYYY-MM-DD, the computer's own days
 	Groups map[string][]int64 `json:"groups"` // by group id, one a day; only groups with a token
+	// Rates is what a token of each group costs in a provider's own
+	// credits, by group id, then provider id (groupRate): the card
+	// reckons the tokens a window counted in credits has left by it,
+	// so two groups on the same accounts, one of a dear model and one of
+	// a cheap one, are told apart (chen on Discord). Only providers whose
+	// replies said what each call cost (usage.Record.Credits, WorkBuddy's
+	// usage.credit) have one.
+	Rates map[string]map[string]groupRate `json:"rates,omitempty"`
+}
+
+// groupRate is what a group's tokens cost on one provider, in its plan's
+// own credits: each of the group's models on it at what its calls on
+// that provider cost over the groupTokenDays days (credits over input
+// and output tokens, any group's call or none, so long as priceCalls
+// said), weighed by the group's own tokens on that model in those days.
+// A group that sent none to the provider's measured models yet weighs
+// each of them alike. Models with no measured price are left out of it.
+type groupRate struct {
+	PerM   float64  `json:"perM"`   // credits a million tokens, input and output
+	Models []string `json:"models"` // the models it is of, the most used first
+	ByUse  bool     `json:"byUse"`  // weighed by the group's tokens; false: each model alike
+	Calls  int      `json:"calls"`  // the calls their prices were read from
 }
 
 var groupTokensRead struct {
@@ -44,6 +74,13 @@ func groupTokenUse(now time.Time) groupTokens {
 	return out
 }
 
+// spent is what a model's calls said they cost: credits over tokens.
+type spent struct {
+	credits float64
+	tokens  int64
+	calls   int
+}
+
 func sumGroupTokens(now time.Time) groupTokens {
 	loc := now.Location()
 	y, m, d := now.Date()
@@ -55,15 +92,34 @@ func sumGroupTokens(now time.Time) groupTokens {
 		out.Days[i] = day
 		index[day] = i
 	}
+	renamed := provider.UsageRenames()
+	prices := map[[2]string]*spent{}        // provider, model → what its calls said they cost
+	mix := map[string]map[[2]string]int64{} // group → provider, model → its tokens
 	usage.Visit(first, func(r usage.Record) {
 		n := int64(r.Input) + int64(r.Output)
 		if r.HandedOn || r.IsRejected() || n <= 0 {
 			return
 		}
+		// by who answered, under the id it has now, as a card is
+		pm := [2]string{renamed.Own(r.Provider, r.Time), r.Model}
+		if r.Credits != nil && *r.Credits >= 0 && r.Status < 400 {
+			s := prices[pm]
+			if s == nil {
+				s = &spent{}
+				prices[pm] = s
+			}
+			s.credits += *r.Credits
+			s.tokens += n
+			s.calls++
+		}
 		id, ok := savingGroupOf(r.Requested)
 		if !ok {
 			return
 		}
+		if mix[id] == nil {
+			mix[id] = map[[2]string]int64{}
+		}
+		mix[id][pm] += n
 		i, ok := index[r.Time.In(loc).Format(time.DateOnly)]
 		if !ok {
 			return // before the first day, or a clock ahead of today
@@ -75,6 +131,82 @@ func sumGroupTokens(now time.Time) groupTokens {
 		}
 		days[i] += n
 	})
+	out.Rates = groupRates(groupModels(), prices, mix)
+	return out
+}
+
+// groupModels is each group's models by provider, as routing finds its
+// members now (a group in it, its members too), by group id.
+func groupModels() map[string]map[string][]string {
+	out := map[string]map[string][]string{}
+	for _, g := range provider.Groups() {
+		_, ms, ok := provider.FindGroup(g.Ref())
+		if !ok {
+			continue
+		}
+		by := map[string][]string{}
+		for _, m := range ms {
+			if !slices.Contains(by[m.Provider.ID], m.Model) {
+				by[m.Provider.ID] = append(by[m.Provider.ID], m.Model)
+			}
+		}
+		out[g.ID] = by
+	}
+	return out
+}
+
+// groupRates is groupRate for each group and provider with a model of
+// a measured price (priceCalls or more calls that said theirs, of more
+// than nothing): models is each group's models by provider, prices what
+// each provider's model's calls said they cost, mix each group's own
+// tokens by provider and model.
+func groupRates(models map[string]map[string][]string, prices map[[2]string]*spent, mix map[string]map[[2]string]int64) map[string]map[string]groupRate {
+	out := map[string]map[string]groupRate{}
+	for id, by := range models {
+		for prov, ms := range by {
+			type one struct {
+				model string
+				perM  float64
+				calls int
+				use   int64
+			}
+			var has []one
+			var use int64
+			for _, m := range ms {
+				s := prices[[2]string{prov, m}]
+				if s == nil || s.calls < priceCalls || s.tokens <= 0 || s.credits <= 0 {
+					continue
+				}
+				o := one{m, s.credits / float64(s.tokens) * 1e6, s.calls, mix[id][[2]string{prov, m}]}
+				has = append(has, o)
+				use += o.use
+			}
+			if len(has) == 0 {
+				continue
+			}
+			sort.SliceStable(has, func(a, b int) bool { return has[a].use > has[b].use })
+			r := groupRate{ByUse: use > 0}
+			for _, o := range has {
+				if r.ByUse {
+					r.PerM += o.perM * float64(o.use) / float64(use)
+					if o.use == 0 {
+						continue // weighs nothing: not one it is of
+					}
+				} else {
+					r.PerM += o.perM / float64(len(has))
+				}
+				r.Models = append(r.Models, o.model)
+				r.Calls += o.calls
+			}
+			if out[id] == nil {
+				out[id] = map[string]groupRate{}
+			}
+			out[id][prov] = r
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
 	return out
 }
 

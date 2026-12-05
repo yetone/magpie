@@ -740,19 +740,56 @@ left, used, and their trend at a glance):
 - what the group's plans hold and have left, added up (`planTokens`):
   for each account the group can send through, a provider once as the
   plan bars count them, its bar's window (`barWindow`) in tokens
-  (`windowTokens`): its own limit when the vendor counts in tokens,
-  else its whole as the Usage page reckons it (`holds.tokens`,
-  `usage.WithWindowHolds`) times the share left. An account not
-  reckoned yet (under 5% used, no clock) is left out of the sum and
-  named in the tooltip; pay-as-you-go members hold no figure. The bar
-  is what is left of the sum;
+  (`windowTokens`), told one of three ways:
+  - its own limit when the vendor counts in tokens;
+  - in a window counted in credits (a unit of credits, 积分 or points),
+    its credits over what a token of the group's models costs there
+    (`rates`, below). Two groups on the same WorkBuddy accounts, one of
+    MiniMax M4 and one of DeepSeek Flash, are told different figures
+    (chen on Discord: they were told the same). Since it reads the
+    vendor's own count of credits, use outside magpie counts too;
+  - else its whole as the Usage page reckons it (`holds.tokens`,
+    `usage.WithWindowHolds`) times the share left. That counts only
+    what magpie routed, so use outside magpie makes it low, and the
+    tooltip says so. A window of money has no per-call price from the
+    vendor and is reckoned this way.
+
+  An account that can't be told (unread, no share, not read since its
+  window started again, or any `holdsWhy`: under 5% used, no clock,
+  before magpie's log, nothing routed, maybe paid from credits) is left
+  out of the sum, never silently: the row says `n/N accounts` when one
+  is left out, and the tooltip names each with its reason
+  (`notCounted`). Pay-as-you-go members hold no figure. The bar is what
+  is left of the sum.
+
+  Windows of different lengths (a plan's credits beside a weekly
+  window, by `period`, else `windowHours`, else the name) are still
+  added up: the sum is what each has left now, before it starts again,
+  and the tooltip says so. Each provider's line names its windows and
+  their soonest reset. When another group sends through the same
+  accounts, the tooltip says that what is left is shared with it.
 - the group's own tokens (input and output, cache aside) over the last
   7 days, up or down on the 7 before, and the 14 days as small bars,
   from `GET /api/usage/groups` (`groupTokenUse` in
   `internal/gui/group_tokens.go`): each group's tokens a day over the
   computer's last 14 days, read from the ledger with the same rules as
   the savings (`savingGroupOf`; a try handed on, one never sent and a
-  call of no tokens left out), kept a minute.
+  call of no tokens left out), kept a minute. This counts every
+  member, plans or not, and isn't drawn from what is left. The
+  tooltip says so, in a part of its own below what is left.
+
+The same answer has `rates`: by group, then provider, what a token of
+the group's models costs in the provider's credits (`groupRates`). Each
+model's price is its calls' credits over their input and output tokens
+on that provider (`usage.Record.Credits`, WorkBuddy's `usage.credit`)
+in those 14 days. Any call counts, whichever group asked for it, but
+only answered calls that said a cost, and at least `priceCalls` (3) of
+them. A model that cost nothing has no price. For a group of several
+models, the price is a mix of its members' measured models, weighed by
+the group's own tokens on each in those days. A group that sent none
+yet weighs them alike. A model with no price is left out of the mix,
+and a provider with none of its models priced falls back to holds. The
+tooltip names the price, the models and how they were weighed.
 
 The page asks for it as it asks for the savings (`askTokens`), with the
 same rule for drawing again. A group with neither line has none; Hide
