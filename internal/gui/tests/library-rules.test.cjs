@@ -37,7 +37,7 @@ const lib = (rules) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   agents: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("cline", "Cline"), agent("kiro-cli", "Kiro CLI"), agent(WSL, "Claude Code (Ubuntu)")],
   instructions: { agents: [] }, servers: [], skills: [], foundServers: [], projects: [], foundSkills: [], problems: [],
-  hooks: [], hookAgents: [], subagents: [], subagentAgents: [], commands: [], commandAgents: [], rules, ruleAgents: RULE_AGENTS,
+  hooks: [], hookAgents: [], subagents: [], subagentAgents: [], commands: [], commandAgents: [{ id: "claude" }], rules, ruleAgents: RULE_AGENTS,
 });
 
 let I18N;

@@ -1362,7 +1362,37 @@ magpie.plugin("library", (ctx) => {
   // lantian_x on X). The plugin's hide setting is the page's alone: the
   // library gives agents what a hidden tab holds as before. One tab always
   // shows, and one opened from another page (server) shows while it is open.
+  // Hooks, environment variables, subagents, slash commands and rules are
+  // read by some agents only (gizmo_ds on X: much of the Library's list is
+  // for certain agents). Each of these tabs shows while an agent here can
+  // be given what it holds, the library has some of it, or a project's
+  // agents can take it (Antigravity's project hooks); it comes back with
+  // such an agent, as Pi's does with a Pi. Until the library comes, those
+  // left out are the ones left out last time, so the sidebar's list keeps
+  // its length as it loads. A page with no list of who takes them (a
+  // library read in part) can't tell, and shows the tab.
+  const SOME_AGENTS = { hooks: "hookAgents", env: "envAgents", subagents: "subagentAgents", commands: "commandAgents", rules: "ruleAgents" };
+  let untakenWas = "";
+  try { untakenWas = localStorage.getItem("magpie.libUntaken") || ""; } catch {}
+  function served(id) {
+    if ((lib[id] || []).length || !Array.isArray(lib[SOME_AGENTS[id]])) return true;
+    if (id === "hooks") return hookAgents().some((a) => !hookAgentOf(a.id).no) || (lib.foundHooks || []).some((f) => !f.own) || shownAgents().some((a) => a.projectHooks);
+    if (id === "env") return envAgents().some((a) => !envBlocked()(a));
+    if (id === "subagents") return subagentAgents().some((a) => !subagentBlocked(a)) || shownAgents().some((a) => a.projectSubagents);
+    if (id === "commands") return commandAgents().some((a) => !commandBlocked(a));
+    return ruleAgents().some((a) => !ruleBlocked(a));
+  }
+  function untaken() {
+    if (!lib) return new Set(untakenWas.split(",").filter(Boolean));
+    const now = Object.keys(SOME_AGENTS).filter((id) => !served(id)).join();
+    if (now !== untakenWas) {
+      untakenWas = now;
+      try { localStorage.setItem("magpie.libUntaken", now); } catch {}
+    }
+    return new Set(now.split(",").filter(Boolean));
+  }
   function allTabs(n = () => "") {
+    const off = tabsAgentless() ? null : untaken();
     return tabsAgentless() ? [
       ["instructions", t("Instructions")],
       ["memory", t("Memory")],
@@ -1382,7 +1412,7 @@ magpie.plugin("library", (ctx) => {
       ["rtk", "RTK"],
       ["bili", "billion-context"],
       ...(hasPi() ? [["pi", t("Pi packages")]] : []),
-    ];
+    ].filter(([id]) => !off.has(id) || id === askedTab);
   }
   const hiddenTabs = () => new Set(String(ctx.config.hide || "").split(",").map((x) => x.trim()).filter(Boolean));
   let askedTab = ""; // a hidden tab another page opened, shown while it is open

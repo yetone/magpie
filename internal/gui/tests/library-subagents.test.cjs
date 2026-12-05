@@ -57,7 +57,7 @@ const lib = (subagents, held = "") => ({
   agents: [agent("claude", "Claude Code"), agent("codex", "Codex"), agent("cursor", "Cursor"), agent("droid", "Droid"), agent("opencode", "OpenCode"), agent(WSL, "Claude Code (Ubuntu)")],
   instructions: { agents: [] }, servers: [{ name: "github", transport: "stdio", command: "npx", agents: ["claude"] }],
   skills: [{ name: "tdd", agents: ["claude"] }], foundServers: [], projects: [], foundSkills: [], problems: [],
-  hooks: [], hookAgents: [], subagents, subagentAgents: SUB_AGENTS,
+  hooks: [], hookAgents: [{ id: "claude" }], subagents, subagentAgents: SUB_AGENTS,
   subagentModels: MODELS, ...(held ? { codexSubagentModel: held } : {}),
 });
 
