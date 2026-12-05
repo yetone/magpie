@@ -158,6 +158,64 @@ func TestWallOverlaysStayOpaque(t *testing.T) {
 	}
 }
 
+// Antony Starr on Discord: with a picture behind the pages, the Providers
+// page's add bar was a dark band over it. What a page paints over itself
+// to hide what scrolls under it (a bar at its foot, a stuck head) paints
+// the page's ground, --ground or --frost, which wallCSS makes the picture
+// under its veil; a positioned rule still painting the theme's --bg is a
+// band of the theme's colour over the picture.
+func TestWallGroundsFollowThePicture(t *testing.T) {
+	// the sidebar, which wallCSS makes transparent
+	cleared := []string{".sidebar"}
+	css := wallCSS(settings.Settings{Wallpaper: 1, Contrast: settings.ContrastNormal})
+	for _, want := range []string{"--ground:linear-gradient(var(--wall-veil),var(--wall-veil)),url(", " fixed ", "--frost:var(--ground)", "background:var(--ground)"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("wallCSS has no %q:\n%s", want, css)
+		}
+	}
+	files, _ := filepath.Glob("assets/*.css")
+	more, _ := filepath.Glob("assets/plugins/*/*.css")
+	files = append(files, more...)
+	comment := regexp.MustCompile(`(?s)/\*.*?\*/`)
+	rule := regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
+	paint := regexp.MustCompile(`background(-color)?\s*:\s*([^;]*)`)
+	over := regexp.MustCompile(`position\s*:\s*(absolute|fixed|sticky)`)
+	ground := regexp.MustCompile(`^var\(--(ground|frost)\b`)
+	found := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "omarchy.css") {
+			continue // Omarchy draws no picture
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range rule.FindAllStringSubmatch(comment.ReplaceAllString(string(b), ""), -1) {
+			if !over.MatchString(m[2]) {
+				continue
+			}
+			for _, p := range paint.FindAllStringSubmatch(m[2], -1) {
+				v := strings.TrimSpace(p[2])
+				if ground.MatchString(v) {
+					found++
+					continue
+				}
+				if !strings.Contains(v, "var(--bg)") {
+					continue
+				}
+				for _, sel := range strings.Split(m[1], ",") {
+					if sel = strings.Join(strings.Fields(sel), " "); !slices.Contains(cleared, sel) {
+						t.Errorf("%s: %q paints --bg over the page (%s); paint var(--ground), or var(--frost, …) for a frosted strip", f, sel, v)
+					}
+				}
+			}
+		}
+	}
+	if found < 7 {
+		t.Fatalf("found only %d grounds: the stylesheets moved", found)
+	}
+}
+
 // TestWallFixture keeps tests/fixtures/look-wallpaper.json wallCSS's own,
 // so wallpaper-see.test.cjs draws the picture as appearance.go does: each
 // share the slider offers, with Increase contrast off, and on at the most.

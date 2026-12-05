@@ -168,6 +168,13 @@ body {
   font: var(--ui-style, normal) var(--ui-weight, 400) 13px/1.4 var(--ui-font, var(--font)); font-stretch: var(--ui-stretch, 100%);
   color: var(--fg);
   background: var(--bg);
+  /* the page's own ground, for what is painted over a page to hide what
+     scrolls under it (a bar at its foot, a stuck head): the theme's
+     background, or with a picture behind the pages that picture under
+     its veil, fixed to the window as the page's is (appearance.go
+     wallCSS, Antony Starr on Discord: the Providers page's add bar was a
+     dark band over it) */
+  --ground: var(--bg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -419,7 +426,7 @@ body:not(.side-nav) #nav button:is([data-view="groups"], [data-view="artifacts"]
     position: fixed; z-index: 15; left: 0; right: 0; top: auto; bottom: 0; transform: none;
     display: flex; height: var(--tabbar); padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
     border-radius: 0; border-top: .5px solid var(--line);
-    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    background: var(--frost, color-mix(in srgb, var(--bg) 86%, transparent));
     -webkit-backdrop-filter: saturate(1.6) blur(20px); backdrop-filter: saturate(1.6) blur(20px);
   }
   body.web:not(.panel) .top #nav > :is(.thumb, .tb-over), body.web:not(.side-nav, .panel) .top #nav > :is([data-view="groups"], [data-view="artifacts"]) { display: none; }
@@ -1980,7 +1987,7 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
    sight (#799): this one stands in for it, held at the bottom of the window
    while the table is in it, and drawn always, the Mac's overlay one too */
 .led-wrap::-webkit-scrollbar { height: 0; }
-.led-hscroll { position: sticky; bottom: 0; z-index: 2; overflow-x: auto; overflow-y: hidden; height: 12px; margin-top: 2px; background: var(--bg); }
+.led-hscroll { position: sticky; bottom: 0; z-index: 2; overflow-x: auto; overflow-y: hidden; height: 12px; margin-top: 2px; background: var(--ground); }
 .led-hscroll[hidden] { display: none; }
 .led-hscroll > div { height: 1px; }
 .led-hscroll::-webkit-scrollbar { height: 10px; background: transparent; }
@@ -4002,7 +4009,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
    in the content box (a negative margin-end was sideways scroll in macOS
    15's WebKit: see .lib-head, #1236) */
 #view-providers .after-list { position: sticky; bottom: -8px; z-index: 2; margin: 0 0 -8px; padding: 14px 4px 12px; transition: opacity .18s ease, visibility 0s; }
-#view-providers .after-list::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--bar, 0px) - 12px) 0 -12px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--bg) 12px); } /* the bar's room is out of the padding */
+#view-providers .after-list::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--bar, 0px) - 12px) 0 -12px; pointer-events: none; background: var(--ground); -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px); mask-image: linear-gradient(to bottom, transparent, #000 12px); } /* the bar's room is out of the padding */
 /* stepping aside it fades, then goes; back, it is there at once, so the
    focus can go to it as the sheet closes */
 #view-providers .after-list.away { opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s; }
@@ -4169,7 +4176,7 @@ body.window:not(.side-nav) #addSheet > .row-head { top: -2px; }
 body:not(.side-nav) #addSheet > .row-head::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   top: -6px; bottom: -6px; left: -6px; right: -6px; border-radius: 0 0 13px 13px;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
   -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
   box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
 }
@@ -4773,7 +4780,7 @@ body:not(.side-nav) #view-settings { scroll-padding-top: calc(var(--head-h, 26px
 body:not(.side-nav) #view-settings .set-head::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   top: -6px; bottom: -6px; left: -13px; right: -6px; border-radius: 0 0 13px 13px;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
   -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
   box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
 }

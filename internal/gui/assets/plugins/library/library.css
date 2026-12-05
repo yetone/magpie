@@ -18,7 +18,7 @@
 .lib-head::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   top: 0; bottom: 0; left: -4px; right: -4px; border-radius: 0 0 11px 11px;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
   -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
   box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
 }

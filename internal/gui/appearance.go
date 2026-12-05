@@ -143,7 +143,12 @@ var wallOpaque = []string{
 // wallCSS draws s's picture behind the window's pages: under a veil of
 // the theme's background (one colour, the top layer), and under the cards
 // too, which keep wallPane of their colour. The body's colour is still the
-// theme's, which Windows' title bar is painted from (tintTitleBar).
+// theme's, which Windows' title bar is painted from (tintTitleBar). The
+// page's ground is --ground, fixed to the window, so what hides what
+// scrolls under it (the Providers page's add bar, a stuck head's --frost)
+// paints the same picture under the same veil, not a band of the theme's
+// colour over it (Antony Starr on Discord); TestWallGroundsFollowThePicture
+// finds such a rule left on --bg.
 // Increase contrast keeps the cards whole and the veil at magpie's own at
 // least, as the system's Increase Contrast makes its panes opaque.
 func wallCSS(s settings.Settings) string {
@@ -151,7 +156,7 @@ func wallCSS(s settings.Settings) string {
 	show := wallShow(s)
 	var b strings.Builder
 	b.WriteString(wallSupports)
-	fmt.Fprintf(&b, "%s{--wall-veil:%s;--wall-card:var(--card);--wall-card-2:var(--card-2);background:linear-gradient(var(--wall-veil),var(--wall-veil)),url(\"/api/appearance/wallpaper?v=%d\") center/cover no-repeat var(--bg)}\n", body, wallVeil(show), s.Wallpaper)
+	fmt.Fprintf(&b, "%s{--wall-veil:%s;--wall-card:var(--card);--wall-card-2:var(--card-2);--ground:linear-gradient(var(--wall-veil),var(--wall-veil)),url(\"/api/appearance/wallpaper?v=%d\") center/cover fixed no-repeat var(--bg);--frost:var(--ground);background:var(--ground)}\n", body, wallVeil(show), s.Wallpaper)
 	fmt.Fprintf(&b, "%s .sidebar{background:transparent}\n", body)
 	fmt.Fprintf(&b, "%[1]s .view{--card:color-mix(in srgb,var(--wall-card) %[2]d%%,transparent);--card-2:color-mix(in srgb,var(--wall-card-2) %[2]d%%,transparent)}\n", body, wallPane)
 	fmt.Fprintf(&b, "%s .view :is(%s){--card:var(--wall-card);--card-2:var(--wall-card-2)}\n", body, strings.Join(wallOpaque, ","))

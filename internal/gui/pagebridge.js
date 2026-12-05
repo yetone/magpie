@@ -4,7 +4,9 @@
 // page's own files.
 //
 //   await magpie.ready            the window's theme, once it has answered
-//   magpie.theme                  { dark, lang, tokens: { bg, fg, … } }
+//   magpie.theme                  { dark, lang, tokens: { bg, fg, … },
+//                                 wall }: wall is true while the window
+//                                 draws a picture behind its pages
 //   magpie.onTheme(fn)            fn(theme) on each change of it
 //   await magpie.options.get()    the plugin's own options (plugins.json)
 //   await magpie.options.set(o)   sets them, and answers with them
@@ -52,7 +54,11 @@
 // What the page leaves unstyled takes magpie's look: the bridge adds a
 // stylesheet of no weight (:where()) for the font, colours, headings,
 // buttons, fields and tables, and the theme's colours are the page's
-// --magpie-<token> variables.
+// --magpie-<token> variables. One rule has weight: while the window draws
+// a picture behind its pages (theme.wall), the page's html and body are
+// clear, so the picture shows under the page as under a built-in one,
+// whatever ground the page gave itself (Antony Starr on Discord). What
+// the page draws on that ground (a card, a menu) is its own.
 //
 // The page can't reach the network or magpie's API itself: everything goes
 // through the window, which answers only what the package declared. An
@@ -110,6 +116,7 @@
     // dark leaves it as the window is left (xjp on X)
     root.style.colorScheme = theme.dark ? "dark" : "light only";
     root.lang = theme.lang || "en";
+    root.toggleAttribute("data-magpie-wall", !!theme.wall);
     for (const [k, v] of Object.entries(theme.tokens || {})) root.style.setProperty("--magpie-" + k, v);
   }
   addEventListener("message", (e) => {
@@ -259,6 +266,7 @@
 :where(pre) { background: var(--magpie-card, Canvas); border: 1px solid var(--magpie-line, ButtonBorder); border-radius: 8px; padding: 8px 10px; overflow: auto; }
 :where(hr) { border: 0; border-top: 1px solid var(--magpie-line, ButtonBorder); margin: 12px 0; }
 :where(::selection) { background: var(--magpie-accent-soft, Highlight); }
+html[data-magpie-wall], html[data-magpie-wall] > body { background: transparent; }
 `;
   (document.head || document.documentElement).prepend(base);
   window.magpie = api;
