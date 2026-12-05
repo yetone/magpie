@@ -58,6 +58,16 @@ func hideWords(p provider.Provider) []string {
 			out = append(out, w)
 		}
 	}
+	// a host alone is hidden when it is an address: a bare word (a Docker
+	// service's "new-api" in http://new-api/v1, or "opencode" in
+	// http://opencode/v1) is also the name of a provider, a model or a
+	// plugin somewhere on the page (chen in #help: Routing's headings).
+	// Its whole URL, and a host:port, are still hidden.
+	addHost := func(h string) {
+		if strings.ContainsAny(h, ".:[") {
+			add(h)
+		}
+	}
 	pr := provider.Preset(p.Preset)
 	public := map[string]bool{}
 	if pr != nil {
@@ -81,8 +91,8 @@ func hideWords(p provider.Provider) []string {
 		if i := strings.IndexAny(written, "/?#"); i >= 0 {
 			written = written[:i]
 		}
-		add(written)
-		add(h)
+		addHost(written)
+		addHost(h)
 	}
 	return out
 }

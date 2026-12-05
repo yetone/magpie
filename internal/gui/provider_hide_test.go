@@ -30,6 +30,9 @@ func TestHideWordsAreTheUsersOwn(t *testing.T) {
 		{"a local server by its address", provider.Provider{ID: "custom-2", Name: "Mine", Chat: "http://127.0.0.1:8080/v1"}, nil},
 		{"a preset pointed at the user's own server", provider.Provider{ID: "remote-magpie", Name: "Remote magpie", Preset: provider.RemoteMagpiePreset, Chat: "http://10.0.0.7:3425/v1", Addresses: []string{"http://home.example.net:3425"}},
 			[]string{"http://10.0.0.7:3425/v1", "10.0.0.7:3425", "http://home.example.net:3425", "home.example.net:3425"}},
+		// a Docker service's name is a word, not an address (chen in #help)
+		{"a server by its Docker service name", provider.Provider{ID: "oc", Name: "OC", Chat: "http://opencode:4000/v1", Anthropic: "http://new-api/v1"},
+			[]string{"http://opencode:4000/v1", "opencode:4000", "http://new-api/v1"}},
 		{"a sign-in's provider", provider.Provider{ID: "codex", Name: "Codex · alice", Account: &provider.Account{}}, nil},
 	}
 	for _, c := range cases {
