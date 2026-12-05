@@ -132,3 +132,23 @@ func TestKeySpendCapPassesTheKeyOver(t *testing.T) {
 		t.Fatalf("both at their caps, Stop at the caps on: %d %s, upstream got %v", code, body, got)
 	}
 }
+
+// An embeddings, realtime or video request whose provider has every key
+// at its spend cap is refused 429 as a chat is, its vendor never asked:
+// onKeys sent it on to the provider's own key regardless.
+func TestKeySpendCapHoldsEmbeddings(t *testing.T) {
+	s, l := shelved(t)
+	st := settings.Load()
+	st.ModelPrices = map[string]settings.ModelPrice{"lib/embed-1": {Input: new(1.0), Output: new(1.0), CacheRead: new(0.0), CacheWrite: new(0.0)}}
+	if err := settings.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.SetKeySpendCap("lib", provider.KeyID("key"), &provider.SpendCap{USD: 1, Period: provider.SpendDay}); err != nil {
+		t.Fatal(err)
+	}
+	usage.Append(usage.Record{Time: time.Now(), Agent: "codex", Provider: "lib", Model: "embed-1", ProviderKeyID: provider.KeyID("key"), Input: 2e6, Status: 200})
+	code, raw := postRetrieval(t, s, "/v1/embeddings", `{"model":"lib/embed-1","input":"hi"}`)
+	if code != 429 || !strings.Contains(raw, "spend cap") || len(l.got("/v1/embeddings")) != 0 {
+		t.Fatalf("at its spend cap: %d %s, vendor sent %d", code, raw, len(l.got("/v1/embeddings")))
+	}
+}

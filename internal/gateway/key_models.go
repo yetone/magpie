@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
@@ -762,6 +763,12 @@ func (s *Server) onKeys(r *http.Request, p provider.Provider, model, asked strin
 	}
 	q := p.Alone()
 	cs, pl := s.plan(q, model, provider.Chat)
+	if len(cs) == 0 && slices.ContainsFunc(pl.left, func(w Weighed) bool { return w.Capped > 0 }) {
+		// every key held at its spend cap: refused as a chat or a drawing
+		// is (drawingAccounts), never sent on regardless
+		msg, _ := cappedError(asked, pl.left, time.Now())
+		return nil, http.StatusTooManyRequests, msg
+	}
 	if len(cs) == 0 && slices.ContainsFunc(pl.left, func(w Weighed) bool { return w.Barred }) && !slices.ContainsFunc(pl.left, func(w Weighed) bool { return !w.Barred && !w.StandIn }) {
 		return nil, http.StatusForbidden, barredError(asked, pl.left)
 	}
