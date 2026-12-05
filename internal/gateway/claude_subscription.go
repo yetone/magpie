@@ -5876,7 +5876,8 @@ func renderClaudePromptAt(req *Request, split int) ([]map[string]any, error) {
 	var text strings.Builder
 	// a lean run has them as its system prompt (leanSystem), an appending
 	// one after Claude Code's (appendsPrompt)
-	if !req.leanPrompt && !req.appendPrompt && (req.System != "" || req.ToolChoice == "required" || strings.HasPrefix(req.ToolChoice, "name:") || envNote(req) != "") {
+	callerSaid := callerContext(req.Messages)
+	if !req.leanPrompt && !req.appendPrompt && (req.System != "" || callerSaid != "" || req.ToolChoice == "required" || strings.HasPrefix(req.ToolChoice, "name:") || envNote(req) != "") {
 		text.WriteString("<external_system_instructions>\n")
 		system := withoutBillingHeader(req.System)
 		pos := 0
@@ -5895,6 +5896,15 @@ func renderClaudePromptAt(req *Request, split int) ([]map[string]any, error) {
 			}
 		}
 		text.WriteString(system[pos:])
+		if callerSaid != "" {
+			// the caller's context (callerContext), after its instructions
+			if strings.TrimSpace(system) != "" {
+				trimmed := strings.TrimRight(text.String(), "\n")
+				text.Reset()
+				text.WriteString(trimmed + "\n\n")
+			}
+			text.WriteString(callerSaid)
+		}
 		text.WriteString(envNote(req))
 		text.WriteString(toolChoiceAsk(req))
 		text.WriteString("\n</external_system_instructions>\n\n")
@@ -5940,6 +5950,7 @@ func renderClaudePromptAt(req *Request, split int) ([]map[string]any, error) {
 	// the transcript's own turn markers, which Claude Code never sends
 	// (kitty123152 on X: Opus 5.5 fell back to Opus 5 on that turn alone).
 	labeled := split > 0 || hasReply(req.Messages)
+	moved := movedParts(req.Messages)
 	for i, m := range req.Messages {
 		if split > 0 && i == 0 {
 			text.WriteString(historyOpen)
@@ -5947,15 +5958,30 @@ func renderClaudePromptAt(req *Request, split int) ([]map[string]any, error) {
 		if split > 0 && i == split {
 			text.WriteString(currentTurnOpen(req.Messages, split))
 		}
-		if labeled {
-			label := "Human"
-			if m.Role == "assistant" {
-				label = "Assistant"
+		parts := m.Parts
+		if moved[i] != nil {
+			// the caller's context goes with its instructions
+			// (callerContext), never as the human's words
+			parts = nil
+			for j, p := range m.Parts {
+				if !moved[i][j] {
+					parts = append(parts, p)
+				} else if p.cache != "" && req.clientCache != nil {
+					req.clientCache.droppedMessages++
+				}
 			}
-			text.WriteString(label + ": ")
 		}
-		blocks = renderCachedParts(blocks, &text, m.Parts, offered, req.clientCache != nil)
-		text.WriteString("\n\n")
+		if len(parts) > 0 {
+			if labeled {
+				label := "Human"
+				if m.Role == "assistant" {
+					label = "Assistant"
+				}
+				text.WriteString(label + ": ")
+			}
+			blocks = renderCachedParts(blocks, &text, systemAsReminder(m.Role, parts), offered, req.clientCache != nil)
+			text.WriteString("\n\n")
+		}
 		if i+1 <= chunked && (i+1)%historyChunk == 0 {
 			blocks = append(blocks, map[string]any{"type": "text", "text": text.String()})
 			text.Reset()
@@ -6084,7 +6110,84 @@ func toolChoiceAsk(req *Request) string {
 // the mark.
 func appendsPrompt(req *Request, binary claudeCLI) bool {
 	return !req.leanPrompt && req.clientCache == nil &&
-		withoutBillingHeader(req.System)+envNote(req)+toolChoiceAsk(req) != "" && claudePrintWhy(req, binary) == ""
+		withoutBillingHeader(req.System)+callerContext(req.Messages)+envNote(req)+toolChoiceAsk(req) != "" && claudePrintWhy(req, binary) == ""
+}
+
+// callerContext is the context a client gives as its own before the
+// conversation's first reply (contextBeforeReply), joined: Claude Code
+// 2.1.296 and later send their environment, model, tools, agents, skills
+// and auto mode's rules as a {role: "system"} message after the user's
+// first, or (2.1.336 to a server, claudeEnvReminder) as a <system-reminder>
+// text of its own in that turn. A run goes on with the caller's
+// instructions (leanSystem, an appended file, or the instructions' block
+// of a run's first message), never in the human's words: typed into the
+// run as one text with the user's "你好", 10,836 characters of system
+// context ("You are powered by the model named …", auto mode's rules)
+// went to Anthropic as the human claiming to be the system, beside the
+// run's own environment, which the official client never sends
+// (kitty123152 on X: Opus 5.5 fell back to Opus 5 on every new
+// conversation's 你好). The same messages stand at the head of every
+// later request of the conversation, so every run of it has the same
+// instructions.
+func callerContext(msgs []Message) string {
+	var said []string
+	contextBeforeReply(msgs, func(_, _ int, text string) { said = append(said, text) })
+	return strings.Join(said, "\n\n")
+}
+
+// contextBeforeReply calls each with the message and part index and the
+// text of each part callerContext moves into the run's instructions: a
+// system or developer message's text, and a user text that is wholly
+// Claude Code's environment reminder (its body, without the tags), up to
+// the first reply, call or result.
+func contextBeforeReply(msgs []Message, each func(i, j int, text string)) {
+	for i, m := range msgs {
+		if m.Role == "assistant" || slices.ContainsFunc(m.Parts, func(p Part) bool {
+			return p.Kind == ToolCall || p.Kind == ToolResult || p.Kind == Thinking
+		}) {
+			return
+		}
+		for j, p := range m.Parts {
+			if p.Kind != Text {
+				continue
+			}
+			if m.Role == "system" || m.Role == "developer" {
+				if t := strings.TrimSpace(p.Text); t != "" {
+					each(i, j, t)
+				}
+				continue
+			}
+			if env, ok := claudeEnvReminder(p.Text); ok {
+				each(i, j, env)
+			}
+		}
+	}
+}
+
+// movedParts is which parts of msgs callerContext has, by message index.
+func movedParts(msgs []Message) map[int]map[int]bool {
+	var moved map[int]map[int]bool
+	contextBeforeReply(msgs, func(i, j int, _ string) {
+		if moved == nil {
+			moved = map[int]map[int]bool{}
+		}
+		if moved[i] == nil {
+			moved[i] = map[int]bool{}
+		}
+		moved[i][j] = true
+	})
+	return moved
+}
+
+// withContext is system with the caller's context after it.
+func withContext(system string, msgs []Message) string {
+	if c := callerContext(msgs); c != "" {
+		if strings.TrimSpace(system) != "" {
+			return strings.TrimRight(system, "\n") + "\n\n" + c
+		}
+		return c
+	}
+	return system
 }
 
 // leanSystem is a lean run's system prompt (ClaudeLeanPrompt): the
@@ -6094,7 +6197,7 @@ func appendsPrompt(req *Request, binary claudeCLI) bool {
 // still puts its billing line and its
 // identity line before it, and marks it for the cache itself.
 func leanSystem(req *Request) string {
-	return strings.TrimSpace(withoutBillingHeader(req.System) + envNote(req) + toolChoiceAsk(req))
+	return strings.TrimSpace(withContext(withoutBillingHeader(req.System), req.Messages) + envNote(req) + toolChoiceAsk(req))
 }
 
 // historyChunk is how many messages of the history renderClaudePrompt puts
@@ -6396,7 +6499,7 @@ func renderClaudeTurn(msgs []Message, tools []Tool) []map[string]any {
 			}
 			text.WriteString(label + ": ")
 		}
-		blocks = renderParts(blocks, &text, m.Parts, offered)
+		blocks = renderParts(blocks, &text, systemAsReminder(m.Role, m.Parts), offered)
 	}
 	if countImages(msgs) > 0 {
 		text.WriteString("\n\n" + imageNotesNote)
@@ -6405,6 +6508,25 @@ func renderClaudeTurn(msgs []Message, tools []Tool) []map[string]any {
 		text.WriteString("\n\n" + pastCallsNote)
 	}
 	return closeBlocks(blocks, &text)
+}
+
+// systemAsReminder is a system or developer message's parts as the run is
+// told them in a turn, after the conversation's first reply (before it they
+// go with the caller's instructions, callerContext): each text in a
+// <system-reminder>, as Claude Code puts its own context in a user turn
+// and as a translated request has them after a reply (responseInstructions).
+// Typed bare, the client's context read as the human's own words.
+func systemAsReminder(role string, parts []Part) []Part {
+	if role != "system" && role != "developer" {
+		return parts
+	}
+	out := slices.Clone(parts)
+	for i, p := range out {
+		if t := strings.TrimSpace(p.Text); p.Kind == Text && t != "" && !strings.HasPrefix(t, "<system-reminder>") {
+			out[i].Text = "<system-reminder>\n" + t + "\n</system-reminder>"
+		}
+	}
+	return out
 }
 
 // renderParts writes the parts as text, a call of one of the offered tools

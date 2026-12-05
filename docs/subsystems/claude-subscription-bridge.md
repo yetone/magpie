@@ -2221,6 +2221,32 @@ caller on this computer has its run work in its folder, and one elsewhere
 is told `envTurnsNote`. A user's text that quotes the reminder, or a
 reminder of something else that names a folder, is still not read.
 
+The client's context before the conversation's first reply goes with the
+caller's instructions, not with the user's words (`callerContext`): its
+`{role: "system"}` messages, and a user text that is wholly such an
+environment reminder. It is appended to `leanSystem`'s instructions
+(`withContext`), so it is in a lean run's system prompt and the
+interactive mode's `append.md`, and in `-p` it closes the
+`<external_system_instructions>` block; `renderClaudePromptAt` leaves
+those parts out of the typed turn (`movedParts`). Until then it was typed
+into the run's first message after the user's words: a Claude Code
+2.1.336 client's plain "你好" reached Anthropic as one human text of
+11,420 characters, its last 10,836 the client's context ("You are
+powered by the model named Opus 5.5 …", its tools, auto mode's rules,
+the date), where Claude Code itself sends that context as a system
+message. kitty123152 on X saw every new Opus 5.5 conversation in the
+interactive mode fall back to Opus 5; whether that typed text is what
+Anthropic's check reacted to was not confirmed, since that takes a real
+account. A system or developer message after the first reply is told in
+a `<system-reminder>` (`systemAsReminder`), as `responseInstructions`
+does for a translated request. The instructions now carry the client's
+environment and date, so they vary by folder and day; before, the same
+text sat after the user's words, where no other conversation could reuse
+it. A conversation started on an older version writes its run's prompt to
+the cache once more after the upgrade.
+`TestClaudeCallerContextGoesWithItsInstructions` and
+`TestClaudeCallerContextInALaterTurn` hold it.
+
 The client's hooks' output and CLAUDE.md in that turn are the client's
 and reach the model as the client sent them. The run's own are none:
 under a real Claude Code 2.1.336 with a SessionStart and a

@@ -38,13 +38,24 @@ func TestClaudeFirstTurnGoesAsSaid(t *testing.T) {
 		}
 	}
 	// Claude Code 2.1.325 and later: its context, the user's words, then its
-	// environment as a message of its own
-	cc := render(&Request{Messages: []Message{
+	// environment as a message of its own, which goes with the instructions
+	// (callerContext), not after the user's words
+	ccReq := &Request{Messages: []Message{
 		{Role: "user", Parts: said("<system-reminder>\nctx\n</system-reminder>\n你好")},
 		{Role: "system", Parts: said("# Environment\n - Primary working directory: /home/user/work/proj")},
-	}})
-	if strings.Contains(cc, "Human:") || !strings.HasPrefix(cc, "<system-reminder>") || !strings.Contains(cc, "你好\n\n# Environment") {
-		t.Errorf("Claude Code's first turn went out as %q", cc)
+	}}
+	blocks, err := renderClaudePrompt(ccReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	for _, b := range blocks {
+		all.WriteString(b["text"].(string))
+	}
+	whole := all.String()
+	turn := whole[strings.Index(whole, "</external_system_instructions>")+len("</external_system_instructions>"):]
+	if cc := strings.TrimSpace(turn); cc != "<system-reminder>\nctx\n</system-reminder>\n你好" || !strings.Contains(whole[:len(whole)-len(turn)], "# Environment\n - Primary working directory: /home/user/work/proj") {
+		t.Errorf("Claude Code's first turn went out as %q", whole)
 	}
 	again := render(&Request{Messages: []Message{
 		{Role: "user", Parts: said("你好")},
