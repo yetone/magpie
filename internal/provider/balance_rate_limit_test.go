@@ -122,10 +122,17 @@ func TestKeyBalancesBackOffAfter429(t *testing.T) {
 				}
 			}
 
+			// Reads to one origin start balanceReadStagger apart, so a read
+			// that left before the first 429 came back reaches the server
+			// too: on a busy machine that answer can take longer than the
+			// stagger (#9010). What is held is every read after it, here
+			// and on the next refresh; TestBalanceReadsQueuedBehindA429AreSkipped
+			// checks the queued ones on synctest's clock.
 			limited.Store(true)
 			RefreshUsage(context.Background(), p.ID, "")
-			if got := requests.Load(); got != 5 {
-				t.Fatalf("refresh after a 429 sent %d requests, want only 1 new request", got)
+			limitedRefresh := requests.Load()
+			if limitedRefresh < 5 || limitedRefresh > 8 {
+				t.Fatalf("refresh after a 429 sent %d requests in all, want 1 to 4 new ones", limitedRefresh)
 			}
 			for _, q := range KeyBalances(context.Background()) {
 				if q.Balance != "$2.00" || q.ReadError == "" || !strings.Contains(q.ReadError, "429") {
@@ -134,15 +141,15 @@ func TestKeyBalancesBackOffAfter429(t *testing.T) {
 			}
 
 			RefreshUsage(context.Background(), p.ID, "")
-			if got := requests.Load(); got != 5 {
-				t.Fatalf("refresh during Retry-After sent %d requests, want 5 total", got)
+			if got := requests.Load(); got != limitedRefresh {
+				t.Fatalf("refresh during Retry-After sent %d new requests, want none", got-limitedRefresh)
 			}
 
 			clockOffset.Store(int64(tc.waitAfter))
 			limited.Store(false)
 			RefreshUsage(context.Background(), p.ID, "")
-			if got, want := requests.Load(), int32(9); got != want {
-				t.Fatalf("refresh after Retry-After sent %d requests, want %d", got, want)
+			if got, want := requests.Load(), limitedRefresh+4; got != want {
+				t.Fatalf("refresh after Retry-After sent %d new requests, want 4", got-limitedRefresh)
 			}
 		})
 	}
@@ -181,6 +188,35 @@ func TestBalanceReadsToOneOriginAreStaggered(t *testing.T) {
 		for i := 1; i < len(starts); i++ {
 			if gap := starts[i].Sub(starts[i-1]); gap < balanceReadStagger {
 				t.Fatalf("same-origin reads started %s apart, want at least %s", gap, balanceReadStagger)
+			}
+		}
+	})
+}
+
+// A read still waiting for its turn at an origin when another read there is
+// answered 429 never goes out: it is skipped with the pause, on synctest's
+// clock, however slowly the 429 came back.
+func TestBalanceReadsQueuedBehindA429AreSkipped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		limits := newBalanceReadLimits()
+		const endpoint = "https://relay.example/api/usage/token"
+		if err := limits.take(context.Background(), endpoint); err != nil {
+			t.Fatal(err)
+		}
+		results := make(chan error, 3)
+		for range 3 {
+			go func() { results <- limits.take(context.Background(), endpoint) }()
+		}
+		synctest.Wait()
+		// The first read's 429 comes back before the stagger lets the next go.
+		time.Sleep(balanceReadStagger / 2)
+		if err := limits.rateLimited(endpoint, "30", []byte("TooMany Requests")); err == nil {
+			t.Fatal("429 recorded no pause")
+		}
+		for range 3 {
+			err := <-results
+			if err == nil || !strings.Contains(err.Error(), "balance lookup paused") {
+				t.Errorf("a read queued behind the 429 = %v, want it skipped with the pause", err)
 			}
 		}
 	})
