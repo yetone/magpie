@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tidwall/gjson"
 
+	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -242,7 +243,11 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 			key = ""
 		}
 	}
-	if k := codexKeepTake(key); k != nil {
+	if k := codexKeepTake(key); k != nil && netproxy.FreshAsked(req.Context()) {
+		// asked again on a connection of its own (FirstToken's one more
+		// try): the kept socket may be the one that stalled
+		k.close()
+	} else if k != nil {
 		send, after := msg, ""
 		translated, _ := req.Context().Value(translatedSocketInputKey{}).(bool)
 		if relay && codexDeltaLapsed(req.URL.Host) {

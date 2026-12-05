@@ -57,8 +57,8 @@ const streamHi = `"stream":true,"messages":[{"role":"user","content":"hi"}]}`
 // A provider's own first-token time (GoForceX on X: "支持调整对应 provider
 // 的超时等待时间"): a key slow to begin is let go before any of it reaches
 // the agent and the provider's next key answers, through no group; the
-// last key left is waited for; with none set, a slow key is waited for as
-// before.
+// last key left is asked again once (uk.jent on Discord), then waited for;
+// with none set, a slow key is waited for as before.
 func TestProviderFirstTokenFailsOver(t *testing.T) {
 	t.Run("next key", func(t *testing.T) {
 		fresh(t)
@@ -78,12 +78,12 @@ func TestProviderFirstTokenFailsOver(t *testing.T) {
 			t.Fatalf("tries: %+v", r.Tries)
 		}
 	})
-	t.Run("the last key is waited for", func(t *testing.T) {
+	t.Run("the last key is asked again, then waited for", func(t *testing.T) {
 		fresh(t)
 		h := &slowKey{wait: 1500 * time.Millisecond}
 		keyedOn(t, "a", 1, h, "slow")
-		if code, body := postAs(t, New(), "", `{"model":"a/m",`+streamHi); code != 200 || !strings.Contains(body, "slow answer") {
-			t.Fatalf("%d %s", code, body)
+		if code, body := postAs(t, New(), "", `{"model":"a/m",`+streamHi); code != 200 || !strings.Contains(body, "slow answer") || h.slow.Load() != 2 {
+			t.Fatalf("%d %s (slow %d)", code, body, h.slow.Load())
 		}
 	})
 	t.Run("none set waits", func(t *testing.T) {

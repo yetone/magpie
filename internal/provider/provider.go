@@ -477,7 +477,8 @@ type Provider struct {
 	// on X), as a group's FirstToken does: from 1 to FirstTokenLongest, 0
 	// for none of its own, which leaves its tries timed as before, by the
 	// group they go through or not at all. Set, it is what its tries are
-	// timed by in any group. The last one left is always waited for.
+	// timed by in any group. The last one left is let go once and asked
+	// again on a new connection, then waited for.
 	FirstToken int `json:"firstToken,omitempty"`
 
 	// Socket has a Responses API provider's turns go over the Responses

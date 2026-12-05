@@ -37,6 +37,7 @@ import (
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/gwtool"
 	"github.com/yetone/magpie/internal/lazyre"
+	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
 	"github.com/yetone/magpie/internal/provider"
@@ -4364,6 +4365,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	emptied := map[string]map[string]bool{} // a provider's model's accounts whose reply said nothing, this request (emptyAccounts)
 	regionAsked := map[string]int{}         // a provider's model refused for where the request came from, times this request (#5182)
 	unreachedAsked := map[string]int{}      // a way to a subscription's host that gave no reply, times this request (unreached.go)
+	lastCutDone, freshNext := false, false  // the last one left let go at FirstToken, once a request, and asked again on a new connection
 	// the subscription/model pairs an account refused as a model it doesn't
 	// serve, for the accounts whose own list lacks it to be asked next
 	// (unlistedNext); none for a request pinned to an account, a
@@ -4900,7 +4902,26 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		// an answer of a member the group's reviewer reads is held whole
 		// for it (review.go)
 		reviewed := !pass && reviewsAfter(cands, i, reviewer)
-		hw := newHoldWriter(w, kept.sent || !pass && (!last || len(briefLeft) > 0 || len(strictLeft) > 0 || again < max(lastRetries, rateRetries) || other != nil || autoPicks(c) && repicked < 2 ||
+		// a member of a group in the group is timed by the innermost
+		// group that sets a FirstToken (#2246), else by the group asked
+		// for, which follows the default for every group when it sets none
+		firstToken := c.firstToken
+		if firstToken == 0 && isGroup {
+			firstToken = g.FirstTokenOr()
+		}
+		if c.p.FirstToken > 0 {
+			// the provider's own, in a group or not: its next key or
+			// account, or the next member, is asked (GoForceX on X)
+			firstToken = c.p.FirstToken
+		}
+		// the last one left, slow to start, is let go once at FirstToken
+		// and asked again on a connection of its own, the second time
+		// waited for (uk.jent on Discord): a stream stalled before its
+		// first token on a vendor's busy connection mostly starts at once
+		// on a new one. Not when a group's walk has less than that left
+		lastCut := firstToken > 0 && last && streams && !pass && !lastCutDone &&
+			(!isGroup || groupBudget-time.Since(walkBegan) >= time.Duration(firstToken)*time.Second)
+		hw := newHoldWriter(w, kept.sent || !pass && (!last || lastCut || len(briefLeft) > 0 || len(strictLeft) > 0 || again < max(lastRetries, rateRetries) || other != nil || autoPicks(c) && repicked < 2 ||
 			patience > 0 && rounds < replanRounds && (waitFrom.IsZero() || time.Since(waitFrom) < patience) || wantWhole || reviewed))
 		// a compaction's summary is held to its end, for a cut or an
 		// error halfway to go to the next candidate (#2274)
@@ -4964,19 +4985,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			hw.loopLang = conversationLang(from, body)
 			hw.reloop = reloops < loopReasks && !pass
 		}
-		// a member of a group in the group is timed by the innermost
-		// group that sets a FirstToken (#2246), else by the group asked
-		// for, which follows the default for every group when it sets none
-		firstToken := c.firstToken
-		if firstToken == 0 && isGroup {
-			firstToken = g.FirstTokenOr()
-		}
-		if c.p.FirstToken > 0 {
-			// the provider's own, in a group or not: its next key or
-			// account, or the next member, is asked (GoForceX on X)
-			firstToken = c.p.FirstToken
-		}
-		if firstToken > 0 && !last && streams && !pass {
+		if firstToken > 0 && (!last || lastCut) && streams && !pass {
 			// slow to start, the next member is asked (Group.FirstToken)
 			hw.firstWait = time.Duration(firstToken) * time.Second
 			if left := groupBudget - time.Since(walkBegan); isGroup && left < hw.firstWait {
@@ -5360,6 +5369,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				// at once instead of waiting in the queue (FallbackHeader)
 				ctx = withFallback(ctx)
 			}
+			if freshNext {
+				// asked again after a slow start (lastCut): not on the
+				// connection it stalled on
+				ctx, freshNext = netproxy.Fresh(ctx), false
+			}
 			hw.stop, hw.name = stop, c.p.Name
 			if magpieAsks(r) {
 				// another magpie asked: its log is told the tier this
@@ -5730,7 +5744,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// account (restSlow)
 			call.Status, call.Error = http.StatusGatewayTimeout, fmt.Sprintf("%s: no first token in %ds", c.p.Name, firstToken)
 			try.Status, try.Error, try.Fail = call.Status, call.Error, failSlow
-			if hw.budgeted {
+			if lastCut {
+				// the last one left: asked again, once, on a connection
+				// dialled for it (netproxy.Fresh), and waited for. It
+				// doesn't rest: it is the only one there is, and one slow
+				// start is the stalled connection's as much as its own.
+				// Its vendor may bill the try let go
+				lastCutDone, freshNext = true, r.Context().Err() == nil
+			} else if hw.budgeted {
 				// cut short by the walk's budget, not slow of its own
 				// accord: nobody rests for it
 				call.Error = fmt.Sprintf("%s: no first token within the group's %ds budget", c.p.Name, int(groupBudget.Seconds()))
@@ -5741,6 +5762,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			call.TTFT, call.FirstText, call.Flow, call.FirstReasoning = 0, 0, 0, 0
 			watched.attempt(call, try, c.p.ID, sent, hw, capture)
 			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+			if freshNext {
+				i--
+				continue
+			}
 			if hw.budgeted || isGroup && time.Since(walkBegan) >= groupBudget {
 				// the group's time is spent: no further member is asked
 				// to start after the client has given up, and the error

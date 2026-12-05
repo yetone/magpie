@@ -55,7 +55,7 @@ function serve(lang, posts, list) {
 
 const KEYS = [
   "Slow to start",
-  "Seconds a streamed reply may take to begin before the next key, account or member is asked; the last is waited for. Empty follows the group",
+  "Seconds a streamed reply may take to begin before the next key, account or member is asked; the last is asked again once, then waited for. Empty follows the group",
   "Slow to start: a whole number of seconds from 0 to 600",
   "Default",
 ];

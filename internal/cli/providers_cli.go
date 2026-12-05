@@ -184,7 +184,7 @@ const providerUsage = `usage:
                                           past them goes to the next account, idle 30 minutes frees one
   magpie provider first-token <id> [seconds|off]
                                           how long a streamed reply may take to begin before the next account or key
-                                          is asked; the last is waited for (off: the group's, or none)
+                                          is asked; the last is asked again once, then waited for (off: the group's, or none)
   magpie provider at-once <id> [n|off|default]
                                           how many of its accounts or keys take requests at the same time, the first
                                           in the list; the next takes over when one runs out or fails (off: no limit,
