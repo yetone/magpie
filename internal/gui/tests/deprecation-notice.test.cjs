@@ -65,7 +65,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=providers");
         const notice = page.locator("#movable .deprecation");
         await notice.waitFor();
-        await page.locator("#providers .row.provider").first().waitFor();
+        await page.locator("#providers .row.provider[data-id]").first().waitFor();
         const shot = async (name) => {
           if (!process.env.ARTIFACT_DIR) return;
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });

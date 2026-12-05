@@ -73,7 +73,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang, list, posts));
         await page.goto("http://magpie.test/?view=providers");
-        await page.locator(".row.provider").first().waitFor();
+        await page.locator(".row.provider[data-id]").first().waitFor();
         return { page, errors, posts };
       };
 

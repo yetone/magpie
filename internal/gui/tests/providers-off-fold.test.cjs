@@ -67,7 +67,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.route("**/*", serve(lang));
 
       await page.goto("http://magpie.test/?view=providers");
-      await page.locator("#providers .row.provider").first().waitFor();
+      await page.locator("#providers .row.provider[data-id]").first().waitFor();
       // the list holds the ones on; the ones off are under the fold, folded
       assert.deepEqual(await ids(page, "#providers"), ["p0", "p2", "p3", "p4", "p6", "p7", "p8", "p10", "p11"]);
       const fold = page.locator("#foldOff");
@@ -97,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // remembered across a reload
       await page.reload();
-      await page.locator("#providers .row.provider").first().waitFor();
+      await page.locator("#providers .row.provider[data-id]").first().waitFor();
       assert.equal(await page.locator("#foldOff").getAttribute("aria-expanded"), "true", "the fold is remembered");
       assert.deepEqual(await ids(page, "#offProviders"), ["p1", "p5", "p9"]);
 

@@ -61,7 +61,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const tr = (k, v) => page.evaluate(([k, v]) => t(k, v), [k, v]);
           const open = async (name) => {
             await page.goto("http://magpie.test/?view=providers");
-            await page.locator(".row.provider").first().waitFor();
+            await page.locator(".row.provider[data-id]").first().waitFor();
             errors.length = 0; // the last page's requests, cut off by the load
             await page.locator(".row.provider", { hasText: name }).first().click();
             const adv = page.locator(".editor details.advanced");

@@ -91,7 +91,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       test(`${engine} ${width} ${lang}: a provider's right-click turns Use first on and off`, async (t) => {
         const { page, errors, posts, say } = await open(t, "providers");
-        await page.locator(".row.provider").first().waitFor();
+        await page.locator(".row.provider[data-id]").first().waitFor();
         if (lang === "en") {
           const missing = await page.evaluate((ks) => ["zh", "zh-TW", "ja", "de"].flatMap((l) => ks.filter((k) => !I18N[l][k]).map((k) => `${l}: ${k}`)), strings);
           assert.deepEqual(missing, [], "every string has its translations");
