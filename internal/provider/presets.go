@@ -260,6 +260,19 @@ var presets = []PresetDef{
 	{ID: "xai", Name: "xAI", Icon: "xai", Kind: KindVendor, Catalog: "xai",
 		Chat: "https://api.x.ai/v1", Responses: "https://api.x.ai/v1", Anthropic: "https://api.x.ai",
 		Website: "https://console.x.ai", KeysURL: "https://console.x.ai"},
+	// Meta's Model API (dev.meta.ai/docs, read 12-06): the Muse models at
+	// api.meta.ai/v1, a key from the dashboard (LLM_…) as a Bearer, its
+	// /v1/models listing them, Responses and Chat Completions both served.
+	// Its Messages API (/v1/messages at api.meta.ai) is left out: it turns
+	// away with a 400 any top-level field it doesn't know, stop_sequences,
+	// top_k, thinking disabled and a named tool_choice, and Claude Code's
+	// requests carry fields of their own, so they are translated instead
+	// of passed through. A Muse Code plan's credential is "for use with
+	// Muse Code only" (docs/muse-code/subscriptions), so this is the
+	// pay-as-you-go key alone.
+	{ID: "meta", Name: "Meta Model API", Short: "Meta", Icon: "meta-color", Kind: KindVendor, Catalog: "meta",
+		Chat: "https://api.meta.ai/v1", Responses: "https://api.meta.ai/v1",
+		Website: "https://dev.meta.ai/docs", KeysURL: "https://dev.meta.ai"},
 	// Kimi's key pages and sites carry its referral (aff=magpie), as its
 	// partner card's do: Kimi sponsors magpie
 	{ID: "moonshot", Name: "Kimi", Icon: "kimi", Kind: KindVendor, Catalog: "moonshotai",
