@@ -3618,6 +3618,9 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .acc :is(.aspend-in, .abal-in) { width: 72px; }
 .acc :is(.abal-cur, .aspend-cur) { flex: none; display: inline-flex; align-items: center; gap: 1px; height: 24px; margin-left: -5px; padding: 0 3px 0 7px; font: inherit; font-size: 11px; color: var(--muted); border: 0; border-radius: 5px; background: none; box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
 .acc :is(.abal-cur, .aspend-cur):hover, .acc :is(.abal-cur, .aspend-cur).open { color: var(--fg); background: var(--pill-hover); }
+/* a monthly refill's day, between the words that say so */
+.acc .abal-day { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.acc input.abal-in.abal-dn { width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
 .acc .abal .abal-exp { margin-left: .3em; }
 .acc .abal .abal-exp.soon { color: var(--amber); }
 .sess-menu .pm-note.soon { color: var(--amber); }

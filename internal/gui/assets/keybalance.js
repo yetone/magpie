@@ -171,8 +171,16 @@ function keyBalancePill(p, k) {
     i.after(cur);
   };
   const day = (s) => { const n = Number(s.trim()); return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null; };
-  const monthly = () => pillNumber(pill, String(b.refill?.every === "month" ? b.refill.day : 1), "1–31", "abal-in", t("Refill day of the month"), day,
-    t("A day of the month is a whole number from 1 to 31"), b.refill?.every === "month" ? b.refill.day : null, (d) => refill({ every: "month", day: d }));
+  // the day typed between words that say it is the month's (feng on
+  // Discord): "Day [1] of each month", "每月 [1] 日", in each language's
+  // own order
+  const monthly = () => {
+    const box = el("span", "abal-day"), slot = el("span"), [before, after] = t("Day {day} of each month").split("{day}");
+    box.append(...before.trim() ? [el("span", "abal-day-w", before.trim())] : [], slot, ...after.trim() ? [el("span", "abal-day-w", after.trim())] : []);
+    pill.replaceWith(box);
+    pillNumber(slot, String(b.refill?.every === "month" ? b.refill.day : 1), "1–31", "abal-in abal-dn", t("Refill day of the month"), day,
+      t("A day of the month is a whole number from 1 to 31"), b.refill?.every === "month" ? b.refill.day : null, (d) => refill({ every: "month", day: d }));
+  };
   const weekly = () => openProtoMenu(pill, [1, 2, 3, 4, 5, 6, 7].map((d) => ({ v: d, name: weekdayName(d), literalName: true, note: "" })),
     b.refill?.every === "week" ? b.refill.day : 0, (d) => refill({ every: "week", day: d }), "Refills on", "sess-menu");
   pill.onclick = (e) => {

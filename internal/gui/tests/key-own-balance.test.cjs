@@ -4,8 +4,8 @@
 // has a pill: what is left of the balance typed, marked as an estimate
 // (≈), else Set balance (always shown, as the row's other unset pills).
 // Set balance opens the amount in place; a balance set opens the app's
-// menu (no native select): Enter balance…, a refill each month (a day)
-// or each week (a weekday), Never refills, or No balance, posted to
+// menu (no native select): Enter balance…, a refill each month (a day,
+// typed between words that say so) or each week (a weekday), Never refills, or No balance, posted to
 // provider/keyownbalance and provider/keybalancerefill. An amount in yuan
 // ("¥100", or 100 with ¥ CNY picked beside the field) is posted as CNY
 // and shown in yuan; a balance's currency is picked there, the number kept. An amount that isn't one is
@@ -67,11 +67,11 @@ function serve(lang, posts) {
 }
 
 const words = {
-  en: { currency: "Currency", yuan40: "≈¥40.00 left", usd100: "≈$100.00 left", k1: "≈$12.50 left", none: "Set balance", menu: "Balance", enter: "Enter balance…", off: "No balance", k2: "≈$5.00 left", k1again: "≈$40.00 left", yuan: "≈¥100.00 left", bad: "A balance is an amount from -1,000,000 to 1,000,000, in USD or in yuan (¥)", month: "Refills each month…", week: "Refills each week…", day: "Refills each day", never: "Never refills", on: "Refills on", refills: "Refills to $40.00 on" },
-  zh: { currency: "货币", yuan40: "≈¥40.00 剩余", usd100: "≈$100.00 剩余", k1: "≈$12.50 剩余", none: "设置余额", menu: "余额", enter: "填写余额…", off: "无余额", k2: "≈$5.00 剩余", k1again: "≈$40.00 剩余", yuan: "≈¥100.00 剩余", bad: "余额是 -1,000,000 到 1,000,000 之间的金额，美元或人民币（¥）", month: "每月恢复…", week: "每周恢复…", day: "每日恢复", never: "不恢复", on: "恢复于", refills: "恢复为 $40.00" },
-  "zh-TW": { currency: "貨幣", yuan40: "≈¥40.00 剩餘", usd100: "≈$100.00 剩餘", k1: "≈$12.50 剩餘", none: "設定餘額", menu: "餘額", enter: "填寫餘額…", off: "無餘額", k2: "≈$5.00 剩餘", k1again: "≈$40.00 剩餘", yuan: "≈¥100.00 剩餘", bad: "餘額是 -1,000,000 到 1,000,000 之間的金額，美元或人民幣（¥）", month: "每月恢復…", week: "每週恢復…", day: "每日恢復", never: "不恢復", on: "恢復於", refills: "恢復為 $40.00" },
-  ja: { currency: "通貨", yuan40: "残り ≈¥40.00", usd100: "残り ≈$100.00", k1: "残り ≈$12.50", none: "残高を設定", menu: "残高", enter: "残高を入力…", off: "残高なし", k2: "残り ≈$5.00", k1again: "残り ≈$40.00", yuan: "残り ≈¥100.00", bad: "残高は -1,000,000 から 1,000,000 までの金額です（USD または人民元 ¥）", month: "毎月戻す…", week: "毎週戻す…", day: "毎日戻す", never: "戻さない", on: "戻す曜日", refills: "$40.00 へ戻る" },
-  de: { currency: "Währung", yuan40: "≈¥40.00 übrig", usd100: "≈$100.00 übrig", k1: "≈$12.50 übrig", none: "Guthaben festlegen", menu: "Guthaben", enter: "Guthaben eingeben…", off: "Kein Guthaben", k2: "≈$5.00 übrig", k1again: "≈$40.00 übrig", yuan: "≈¥100.00 übrig", bad: "Ein Guthaben ist ein Betrag von -1.000.000 bis 1.000.000, in USD oder in Yuan (¥)", month: "Monatlich auffüllen…", week: "Wöchentlich auffüllen…", day: "Täglich auffüllen", never: "Nie auffüllen", on: "Auffüllen am", refills: "wieder auf $40.00 aufgefüllt" },
+  en: { dayWords: ["Day", "of each month"], currency: "Currency", yuan40: "≈¥40.00 left", usd100: "≈$100.00 left", k1: "≈$12.50 left", none: "Set balance", menu: "Balance", enter: "Enter balance…", off: "No balance", k2: "≈$5.00 left", k1again: "≈$40.00 left", yuan: "≈¥100.00 left", bad: "A balance is an amount from -1,000,000 to 1,000,000, in USD or in yuan (¥)", month: "Refills each month…", week: "Refills each week…", day: "Refills each day", never: "Never refills", on: "Refills on", refills: "Refills to $40.00 on" },
+  zh: { dayWords: ["每月", "日"], currency: "货币", yuan40: "≈¥40.00 剩余", usd100: "≈$100.00 剩余", k1: "≈$12.50 剩余", none: "设置余额", menu: "余额", enter: "填写余额…", off: "无余额", k2: "≈$5.00 剩余", k1again: "≈$40.00 剩余", yuan: "≈¥100.00 剩余", bad: "余额是 -1,000,000 到 1,000,000 之间的金额，美元或人民币（¥）", month: "每月恢复…", week: "每周恢复…", day: "每日恢复", never: "不恢复", on: "恢复于", refills: "恢复为 $40.00" },
+  "zh-TW": { dayWords: ["每月", "日"], currency: "貨幣", yuan40: "≈¥40.00 剩餘", usd100: "≈$100.00 剩餘", k1: "≈$12.50 剩餘", none: "設定餘額", menu: "餘額", enter: "填寫餘額…", off: "無餘額", k2: "≈$5.00 剩餘", k1again: "≈$40.00 剩餘", yuan: "≈¥100.00 剩餘", bad: "餘額是 -1,000,000 到 1,000,000 之間的金額，美元或人民幣（¥）", month: "每月恢復…", week: "每週恢復…", day: "每日恢復", never: "不恢復", on: "恢復於", refills: "恢復為 $40.00" },
+  ja: { dayWords: ["毎月", "日"], currency: "通貨", yuan40: "残り ≈¥40.00", usd100: "残り ≈$100.00", k1: "残り ≈$12.50", none: "残高を設定", menu: "残高", enter: "残高を入力…", off: "残高なし", k2: "残り ≈$5.00", k1again: "残り ≈$40.00", yuan: "残り ≈¥100.00", bad: "残高は -1,000,000 から 1,000,000 までの金額です（USD または人民元 ¥）", month: "毎月戻す…", week: "毎週戻す…", day: "毎日戻す", never: "戻さない", on: "戻す曜日", refills: "$40.00 へ戻る" },
+  de: { dayWords: ["Tag", "jedes Monats"], currency: "Währung", yuan40: "≈¥40.00 übrig", usd100: "≈$100.00 übrig", k1: "≈$12.50 übrig", none: "Guthaben festlegen", menu: "Guthaben", enter: "Guthaben eingeben…", off: "Kein Guthaben", k2: "≈$5.00 übrig", k1again: "≈$40.00 übrig", yuan: "≈¥100.00 übrig", bad: "Ein Guthaben ist ein Betrag von -1.000.000 bis 1.000.000, in USD oder in Yuan (¥)", month: "Monatlich auffüllen…", week: "Wöchentlich auffüllen…", day: "Täglich auffüllen", never: "Nie auffüllen", on: "Auffüllen am", refills: "wieder auf $40.00 aufgefüllt" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -201,6 +201,30 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await menu.waitFor();
         await item(w.month).click();
         await box("k1").waitFor();
+        // the number reads as the month's day (feng on Discord): words on
+        // both sides in the language's order, apart from the field and from
+        // the row's other things, and the row stays in the window
+        assert.deepEqual(await row("k1").locator(".abal-day .abal-day-w").allTextContents(), w.dayWords);
+        const gaps = await row("k1").locator(".abal-day").evaluate((d) => {
+          const r = (e) => e.getBoundingClientRect(), kids = [...d.children], out = [], box = r(d);
+          for (let i = 1; i < kids.length; i++) out.push(Math.round(r(kids[i]).left - r(kids[i - 1]).right));
+          // the row wraps at a narrow width: a neighbour on the same line
+          // keeps the row's gap, one on another line doesn't overlap
+          const near = [...d.parentNode.children].filter((e) => e !== d && r(e).width > 0).map((e) => {
+            const s = r(e), sameLine = s.top < box.bottom - 1 && s.bottom > box.top + 1;
+            return { cls: e.className, gap: sameLine ? Math.round(Math.max(s.left - box.right, box.left - s.right)) : null };
+          }).filter((x) => x.gap != null && x.gap < 8);
+          return { inner: out, near, oneLine: kids.filter((k) => k.tagName === "SPAN").every((k) => r(k).height < 22),
+            visible: kids.every((k) => r(k).width > 0 && getComputedStyle(k).visibility === "visible"), field: Math.round(r(d.querySelector("input")).width) };
+        });
+        assert.deepEqual(gaps.inner, [5, 5], "the words' gap to the day");
+        assert.deepEqual(gaps.near, [], "the day too close to a neighbour on its line");
+        assert(gaps.oneLine, "a word wrapped");
+        assert(gaps.visible, "a word or the day isn't shown");
+        assert(gaps.field >= 40 && gaps.field <= 50, `the day's field is ${gaps.field}px`);
+        if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-refill-day.png`) });
+        assert.equal(await box("k1").inputValue(), "1");
+        assert.equal(await page.evaluate(() => [...document.querySelectorAll(".editor .accts .acc")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length), 0, "the day's row past the window's edge");
         n = posts.length;
         await box("k1").fill("40");
         await box("k1").press("Enter");
