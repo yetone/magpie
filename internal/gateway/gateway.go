@@ -7144,6 +7144,15 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	// (nameless_calls.go, #7565), relayed or translated.
 	if from == provider.Responses {
 		body = namelessItemsOut(body)
+		// a side turn magpie answers by a model it chose (a title, a
+		// description, a summary, a commit message, a prediction) offers
+		// none of the thread's tools, which a model called or answered
+		// with no message over (#6910, #9096); one sent in Codex's own
+		// shape (a ChatGPT account, a relay taking it as sent) goes as
+		// Codex sent it (sideToolsKept)
+		if keep, side := sideTools(r.Context()); side && !sideToolsKept(p, r.Header, model) {
+			body = codexSideBody(body, keep)
+		}
 	}
 	// Native ChatGPT accounts accept standalone tool outputs themselves.
 	if from == provider.Responses && (p.Account == nil || p.Account.Agent != "codex") {

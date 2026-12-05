@@ -385,6 +385,26 @@ not an error) and keeps the thread's as it was. Title Off does not turn
 descriptions off, nor the other way round (cybercaius on Discord asked for
 the description's).
 
+Codex sends each side turn with the thread's whole tool set. A side turn
+magpie answers by a model of its choosing (`codexTitle`, `codexShaped`,
+`codexPrediction`) is marked in its context (`withSideTools`), and each
+try of it (`attempt`) is sent with none of those tools (`codexSideBody`):
+`tools: []` with `tool_choice: "auto"` as a compaction's request, and Lite's
+`additional_tools` item removed, since `fromLite` would lift its tools back.
+Offered them, models answered a title with `exec_command`, `stop:
+tool_calls` (#6910: Qwen Token Plan, WorkBuddy), or finished with
+`output: []` and only reasoning (#9096: OpenCode Go's
+deepseek-v4.1-flash), and Codex kept the first prompt as the name. A title
+turn keeps `set_thread_title` alone, the tool a Codex title hook offers
+(#4942), plain or in Lite's `functions` namespace; a call of it goes back
+to Codex as a normal turn's `function_call` item (`titleCallItems`), and a
+call of any other tool is no title. A try to a ChatGPT account, OpenAI's
+API, a `codex=as-sent` relay or another magpie's codex model goes with the
+tools as Codex sent them (`sideToolsKept`, the places `liteKept` keeps
+Codex's shape), and a turn of the conversation itself is never changed
+(`TestCodexSideToolsOnlyOnMagpiesSideTurns`). Codex's auto-review and
+memory turns, which have no such wrapper, go as sent.
+
 A model asked in another language may answer under a label in it:
 `标题：…`, `{"标题": "…"}`, `摘要：…`. The title, description and
 summary parsers (`titleJSON`, `descriptionJSON`, `summaryJSON`, and

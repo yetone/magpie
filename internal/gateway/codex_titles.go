@@ -288,6 +288,139 @@ func replyCheck(ctx context.Context) func(reply string) string {
 	return f
 }
 
+// codexTitleTool is the one tool a title request is sent with: the
+// set_thread_title a Codex title hook offers (#4942), whose call is the
+// title. The thread's other tools are its own turns'; offered on a title,
+// a model may call one, or end the turn with no message at all, and Codex
+// gets no title (#6910, #9096).
+const codexTitleTool = "set_thread_title"
+
+// sideToolsKey holds, in the context of a side turn magpie answers by a
+// model of its choosing (codexTitle, codexShaped, codexPrediction), the
+// one tool the turn keeps, "" for none: each try that isn't sent in
+// Codex's own shape is sent with no other (attempt, codexSideBody).
+type sideToolsKey struct{}
+
+// withSideTools marks ctx as a side turn's that keeps the tool keep alone.
+func withSideTools(ctx context.Context, keep string) context.Context {
+	return context.WithValue(ctx, sideToolsKey{}, keep)
+}
+
+// sideTools is the tool a side turn's request keeps, and whether ctx is
+// one's at all.
+func sideTools(ctx context.Context) (keep string, ok bool) {
+	keep, ok = ctx.Value(sideToolsKey{}).(string)
+	return keep, ok
+}
+
+// sideToolsKept is whether a side turn's try to p goes with the tools
+// Codex sent: to a ChatGPT account, OpenAI's own API, a relay that takes
+// Codex's requests as Codex sent them (#1758) or another magpie's codex
+// model, the places a request keeps Codex's own (Lite) shape (liteKept).
+// Codex's own title turn carries the thread's tools there, and a request
+// to its sign-in is sent as Codex would send it; OpenAI's models answer a
+// title in text with them.
+func sideToolsKept(p provider.Provider, in http.Header, model string) bool {
+	return liteKept(p, provider.Responses, fromCodex(in), model)
+}
+
+// codexSideBody is body, one of Codex's hidden side turns, offering only
+// the function tool named keep (none when keep is ""): the thread's own
+// tools went with it, and a model answered a title with exec_command
+// (#6910) or with a finished reply holding no message (#9096,
+// opencode-go/deepseek-v4.1-flash; the same request without its tools was
+// answered {"title": …}). The tool is taken from tools or from Responses
+// Lite's additional_tools item, plain or in Lite's "functions" namespace,
+// and the item goes: a request leaving Lite has its item's tools lifted
+// back into tools (fromLite). tools stays a list, empty when none is kept,
+// with tool_choice auto, as a compaction's request is sent (#1511, #292).
+// A body offering no tool is returned as it was.
+func codexSideBody(body []byte, keep string) []byte {
+	if !bodyHas(body, `"tools"`) {
+		return body
+	}
+	var q map[string]json.RawMessage
+	if json.Unmarshal(body, &q) != nil {
+		return body
+	}
+	offered := false
+	var kept []json.RawMessage
+	have := map[string]bool{}
+	take := func(raw json.RawMessage) {
+		var all []json.RawMessage
+		if json.Unmarshal(raw, &all) != nil {
+			return
+		}
+		for _, t := range all {
+			offered = true
+			var tool struct {
+				Type  string            `json:"type"`
+				Name  string            `json:"name"`
+				Tools []json.RawMessage `json:"tools"`
+			}
+			if keep == "" || json.Unmarshal(t, &tool) != nil {
+				continue
+			}
+			nested := []json.RawMessage{t}
+			if tool.Type == "namespace" {
+				if tool.Name != liteNamespace {
+					continue
+				}
+				nested = tool.Tools
+			}
+			for _, n := range nested {
+				var fn struct {
+					Type string `json:"type"`
+					Name string `json:"name"`
+				}
+				if json.Unmarshal(n, &fn) == nil && fn.Type == "function" && fn.Name == keep && !have[fn.Name] {
+					have[fn.Name] = true
+					kept = append(kept, n)
+				}
+			}
+		}
+	}
+	if raw, ok := q["tools"]; ok {
+		take(raw)
+	}
+	if raw, ok := q["input"]; ok {
+		var items []json.RawMessage
+		if json.Unmarshal(raw, &items) == nil {
+			out := make([]json.RawMessage, 0, len(items))
+			for _, it := range items {
+				var item struct {
+					Type  string          `json:"type"`
+					Tools json.RawMessage `json:"tools"`
+				}
+				if json.Unmarshal(it, &item) == nil && item.Type == additionalToolsItem {
+					offered = true
+					take(item.Tools)
+					continue
+				}
+				out = append(out, it)
+			}
+			if b, err := json.Marshal(out); err == nil {
+				q["input"] = b
+			}
+		}
+	}
+	if !offered {
+		return body
+	}
+	if kept == nil {
+		kept = []json.RawMessage{}
+	}
+	b, _ := json.Marshal(kept)
+	q["tools"] = b
+	q["tool_choice"] = json.RawMessage(`"auto"`)
+	q["parallel_tool_calls"] = json.RawMessage("false")
+	out, err := marshalJSON(q)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
 // codexTitle answers a request for a thread's title as codexTitlesTo
 // says: "off" here, with no title; a model's id by that model, its answer
 // handed back as the {"title": …} Codex asked for. Either way the call is
@@ -303,13 +436,14 @@ func (s *Server) codexTitle(w http.ResponseWriter, r *http.Request, body []byte,
 	body, _ = codexInput(body, true)
 	rec := &recorder{header: http.Header{}, status: 200}
 	check := func(reply string) string {
-		if res, err := compactReply([]byte(reply)); err == nil && titleJSON(messageText(res), shape) == "" {
+		if res, err := compactReply([]byte(reply)); err == nil && len(titleCallItems(res.Output)) == 0 && titleJSON(messageText(res), shape) == "" {
 			return noTitle(messageText(res))
 		}
 		return ""
 	}
 	ctx := context.WithValue(r.Context(), titleCheckKey{}, check)
 	ctx = context.WithValue(ctx, titleShapeKey{}, &shape)
+	ctx = withSideTools(ctx, codexTitleTool)
 	if to == settings.Shared().CodexTitles {
 		// the model picked for titles in magpie's settings, not by the
 		// caller's key (#882)
@@ -334,7 +468,11 @@ func (s *Server) codexTitle(w http.ResponseWriter, r *http.Request, body []byte,
 		id = fmt.Sprintf("resp_magpie_%d", time.Now().UnixNano())
 	}
 	var out []any
-	if t := titleJSON(messageText(res), shape); t != "" {
+	if calls := titleCallItems(res.Output); len(calls) > 0 {
+		// a title hook's set_thread_title: the call goes to Codex as a
+		// normal turn's would, and is the title (#4942)
+		out = calls
+	} else if t := titleJSON(messageText(res), shape); t != "" {
 		out = append(out, map[string]any{"type": "message", "id": "msg_" + strings.TrimPrefix(id, "resp_"), "role": "assistant", "status": "completed",
 			"content": []any{map[string]any{"type": "output_text", "text": t, "annotations": []any{}}}})
 	} else if res.Status == "incomplete" {
@@ -387,7 +525,7 @@ func (s *Server) codexShaped(w http.ResponseWriter, r *http.Request, body []byte
 		}
 		return ""
 	}
-	ctx := context.WithValue(r.Context(), titleCheckKey{}, check)
+	ctx := withSideTools(context.WithValue(r.Context(), titleCheckKey{}, check), "")
 	if chose {
 		ctx = magpieChose(ctx)
 	}
@@ -452,7 +590,7 @@ func (s *Server) codexPrediction(w http.ResponseWriter, r *http.Request, body []
 		}
 		return ""
 	}
-	ctx := context.WithValue(r.Context(), titleCheckKey{}, check)
+	ctx := withSideTools(context.WithValue(r.Context(), titleCheckKey{}, check), "")
 	if to == settings.Shared().CodexPredictions {
 		ctx = magpieChose(ctx)
 	}
@@ -725,6 +863,30 @@ func messageText(res compactResult) string {
 		}
 	}
 	return said.String()
+}
+
+// titleCallItems is a title reply's calls of the title hook's tool
+// (codexTitleTool) as Responses function_call items: call_id, name and
+// arguments as the model made them, the item id minted as a normal turn's
+// is (itemPrefix). The wrapper rebuilds the reply by hand and dropped
+// them, so a hook never saw its tool called (#4942). A call of any other
+// tool is no title, and is not handed to Codex on its title thread.
+func titleCallItems(out []compactOutput) []any {
+	var items []any
+	for _, o := range out {
+		if o.Type != "function_call" || o.Name != codexTitleTool {
+			continue
+		}
+		callID := o.CallID
+		if callID == "" {
+			callID = "call_" + newID()
+		}
+		item := map[string]any{"type": "function_call", "status": "completed",
+			"call_id": callID, "name": o.Name, "arguments": o.Arguments}
+		item["id"] = itemPrefix(item) + newID()
+		items = append(items, item)
+	}
+	return items
 }
 
 // noTitle is why an answer to a title request gave Codex no title: what
