@@ -10,7 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, reach } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
@@ -74,6 +74,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(await row.locator(".sub").innerText(), w.sub);
       const opt = (name) => row.locator("#lightweightSegs .opt", { hasText: name });
       assert.equal(await row.locator("#lightweightSegs .opt.on").innerText(), w.off, "off for a user who never chose");
+      // wheeled into sight, as a reader does, before the scroll is recorded:
+      // rows added above (Routing savings among them) took it past the
+      // window's foot (y 1339 of 1200), and a scrollIntoView from the test
+      // was back at 0 half a second later
+      await reach(page, row.locator("#lightweightSegs"));
       const where = () => page.evaluate(() => [scrollX, scrollY, document.scrollingElement.scrollTop, ...[...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => e.scrollTop)]);
       const before = await where();
       const click = async (loc) => {
