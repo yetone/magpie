@@ -9441,6 +9441,8 @@ magpie model prices                                       # every model you pric
 
 A call with no price is left out of a total's cost, never counted as free. The Usage page says how many calls it couldn't price beside the sum (3 unpriced, say), and `magpie usage` says so after its totals. magpie doesn't guess a variant's price from a similar name: `-auto`, `-max` and `-fast` can each cost differently, so give it one with `magpie model price`.
 
+Or price it in the app: click the count of unpriced models or calls under a cost, on the Overview or the Sessions tab, and pick a model, or use Set price… in a model row's … menu. That price counts for the model from every provider that has no price of its own for it, past calls included.
+
 ## Claude Code's status line
 
 `magpie statusline` prints one line for Claude Code's status line: the model the session's latest turn went to, then each subscription account's windows, with `*` on the one that answered last. Turn it on from Claude Code's row on the Agents page, or:

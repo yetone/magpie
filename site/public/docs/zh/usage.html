@@ -216,6 +216,7 @@ magpie model prices                                       # every model you pric
     <ul><li>四个数字依次是输入、输出、缓存读取、缓存写入，单位是美元每百万 Token，四个都要填。<code>0</code> 表示免费，也算一个价格。</li><li>也可以在供应商编辑器里该模型下面填。</li><li>可以加第五个数字，表示 1 小时缓存写入的价格。Claude 模型不填时按 Anthropic 的规则算，即输入价的 2 倍。</li><li>供应商实际换了模型回答时，按回答的那个模型计费，因为供应商按它收费。</li></ul>
     <h2 id="unpriced"><a class="anchor" href="#unpriced">没有价格的请求</a></h2>
     <p>找不到价格的请求不计入合计费用，也不会当成免费。<span class="ui">用量</span> 页会在合计旁写明有几次请求没定价（比如“3 个没有价格”），<code>magpie usage</code> 也会在合计后说明。magpie 不会按相似的名字猜价格：<code>-auto</code>、<code>-max</code>、<code>-fast</code> 等变体价格可能不同，请用 <code>magpie model price</code> 设置。</p>
+    <p>也可以在应用里设置：在概览或 <span class="ui">会话</span> 标签页里，点费用下方“N 个模型未计价”或“N 次调用未计价”，选一个模型；或者在模型那一行的 <span class="ui">…</span> 菜单里点 <span class="ui">设置价格…</span>。这个价格用于所有没给它单独设价的供应商，过去的请求也按它重新计算。</p>
     <h2 id="statusline"><a class="anchor" href="#statusline">Claude Code 状态栏</a></h2>
     <p><code>magpie statusline</code> 给 Claude Code 的状态栏输出一行：本会话最近一轮用的模型，以及每个订阅账号各个窗口的用量，星号标出最近回答的账号。在 <span class="ui">Agent</span> 页 Claude Code 那一行打开状态栏，或者运行：</p>
     <div class="code"><span class="lang">终端</span><button class="copy" data-copy="use-sl">复制</button><pre id="use-sl">magpie claude statusline on

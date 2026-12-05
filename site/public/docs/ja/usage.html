@@ -216,6 +216,7 @@ magpie model prices                                       # every model you pric
     <ul><li>4 つの数字は入力・出力・キャッシュ読み取り・キャッシュ書き込みで、単位は 100 万トークンあたりの米ドルです。4 つとも必要です。<code>0</code> は無料という価格です。</li><li>プロバイダーのエディターでモデルの下に入力することもできます。</li><li>5 つ目の数字は 1 時間キャッシュ書き込みの価格です。Claude のモデルでは省略時に入力の 2 倍（Anthropic のルール）になります。</li><li>プロバイダーが別のモデルで答えた場合は、請求の対象である答えたモデルの価格で数えます。</li></ul>
     <h2 id="unpriced"><a class="anchor" href="#unpriced">価格のないリクエスト</a></h2>
     <p>価格の分からないリクエストは合計コストに入らず、無料とも数えません。<span class="ui">使用量</span> ページは合計の横に、価格の付かなかった件数を表示します（「3 件は価格不明」など）。<code>magpie usage</code> も合計のあとに示します。magpie は似た名前から価格を推測しません。<code>-auto</code>、<code>-max</code>、<code>-fast</code> などは価格が違うことがあるので、<code>magpie model price</code> で設定してください。</p>
+    <p>アプリでも設定できます。概要または <span class="ui">セッション</span> タブで、コストの下にある価格不明の件数をクリックしてモデルを選ぶか、モデルの行の <span class="ui">…</span> メニューで <span class="ui">価格を設定…</span> を選びます。この価格は、そのモデルに独自の価格がないすべてのプロバイダーで使われ、過去のリクエストにも適用されます。</p>
     <h2 id="statusline"><a class="anchor" href="#statusline">Claude Code のステータスライン</a></h2>
     <p><code>magpie statusline</code> は Claude Code のステータスラインに 1 行を出します。セッションの最新ターンのモデルと、各サブスクリプションアカウントの枠の使用率で、最後に答えたアカウントに <code>*</code> が付きます。<span class="ui">エージェント</span> ページの Claude Code の行でオンにするか、次を実行します。</p>
     <div class="code"><span class="lang">ターミナル</span><button class="copy" data-copy="use-sl">コピー</button><pre id="use-sl">magpie claude statusline on

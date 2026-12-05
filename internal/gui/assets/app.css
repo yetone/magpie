@@ -1596,6 +1596,12 @@ body.masked :hover > .acct-eye, body.masked .pq-card:hover .acct-eye, body.maske
 .kpi .kpi-pick svg { flex: none; }
 .kpi .kpi-pick:hover, .kpi .kpi-pick.open { background: var(--pill); color: var(--fg-2); }
 .kpi .kpi-pick:hover > span, .kpi .kpi-pick.open > span { color: inherit; }
+/* the models a cost couldn't price, a click away from setting a price
+   (unpricedPick): the line as it was, underlined */
+.kpi small .kpi-unpriced { max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: inherit; text-align: left; text-decoration: underline dotted; text-underline-offset: 2px; transition: color .12s ease; }
+.usage-cost .unpriced.pick { text-decoration: underline dotted; text-underline-offset: 2px; transition: color .12s ease; }
+.kpi small .kpi-unpriced.open, .usage-cost .unpriced.pick.open { color: var(--fg-2); }
+@media (hover: hover) and (pointer: fine) { .kpi small .kpi-unpriced:hover, .usage-cost .unpriced.pick:hover { color: var(--fg-2); } }
 .chart { position: relative; margin-top: 8px; padding: 12px 14px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; flex: none; }
 .chart .peak { font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; text-align: right; margin: 0 0 5px; }
 .chart .bars { display: flex; align-items: flex-end; gap: 3px; height: 72px; border-bottom: 1px solid var(--line-2); }

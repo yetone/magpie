@@ -678,13 +678,23 @@ function renderUsageLoading() {
 // total never reads as if those cost nothing — and with none priced, the
 // count alone. note is that count in words ("" when everything was
 // priced), title the tooltip.
-function costHead(c, note, title) {
+// models, those it couldn't price ([{model, n}]), makes the note a way to
+// price them (unpricedPick)
+function costHead(c, note, title, models) {
   const cost = $("#usageCost");
   cost.replaceChildren();
   cost.title = "";
   if (!c && !note) return;
   if (c) cost.append(el("b", "", c));
-  cost.append(el("span", note ? "unpriced" : "", note || t("effective prices")));
+  const s = el("span", note ? "unpriced" : "", note || t("effective prices"));
+  if (note && models?.length) {
+    s.classList.add("pick");
+    s.setAttribute("role", "button");
+    s.tabIndex = 0;
+    unpricedPick(s, models);
+    s.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); s.click(); } };
+  }
+  cost.append(s);
   cost.title = title;
 }
 // a request magpie sent a provider by itself to test it (SourceProbe)
@@ -1206,7 +1216,7 @@ function renderUsage() {
   view.classList.remove("loading");
   view.removeAttribute("aria-busy");
   renderPeriod();
-  costHead(fmtCost(u), u.unpriced ? unpricedCalls(u.unpriced) : "", unpricedCallsWhy(u.unpriced));
+  costHead(fmtCost(u), u.unpriced ? unpricedCalls(u.unpriced) : "", unpricedCallsWhy(u.unpriced), (u.models || []).filter((g) => g.unpriced && (g.asked || g.model)).map((g) => ({ model: g.asked || g.model, n: usageTokens(g) })));
 
   const stats = $("#stats");
   stats.replaceChildren();
@@ -1573,6 +1583,30 @@ async function setModelPrice(model) {
   openModal(ed);
   $("#modal").classList.add("lib");
   cells[0].focus(NO_SCROLL);
+}
+
+// unpricedPick: the "N models unpriced" under a cost, a way to price them
+// (oTcqqywFcEVlCqT on X: 31 of them, and only a right-click on a Models
+// bar, for the six bars shown, could). models is [{model, n}], most tokens
+// first: one opens its price, more a list of them to pick from, each to
+// Set price… The same model from two providers is one: its price is set
+// from any provider, by the id after its last "/", as the bars' is.
+function unpricedPick(b, models) {
+  const byId = new Map();
+  for (const m of models) {
+    const id = m.model.slice(m.model.lastIndexOf("/") + 1);
+    if (id) byId.set(id, (byId.get(id) || 0) + (m.n || 0));
+  }
+  const list = [...byId].sort((x, y) => y[1] - x[1]);
+  if (!list.length) return;
+  b.setAttribute("aria-haspopup", list.length > 1 ? "menu" : "dialog");
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (list.length === 1) return setModelPrice(list[0][0]);
+    if (b.classList.contains("open")) return closeProtoMenu();
+    openProtoMenu(b, list.map(([id, n]) => ({ v: id, name: id, literalName: true, note: n ? t("{n} tokens", { n: fmtN(n) }) : "" })), "",
+      (id) => setModelPrice(id), "Set a price", "sess-menu", "left", false, list.length > 8 ? "Search models" : "");
+  };
 }
 
 // countable is whether the Usage page's Agents list offers to count a
@@ -5332,20 +5366,21 @@ function renderSessions() {
   // the range's totals, of every session under the filters
   const used = rows.filter((r) => byAgent(r) && byModel(r) && byFolder(r));
   const tot = { input: 0, output: 0, cache_read: 0, cache_write: 0, cost: 0, unpriced: 0 };
-  const unpriced = new Set();
+  const unpriced = new Map();
   for (const r of used) {
     for (const k of ["input", "output", "cache_read", "cache_write", "cost"]) tot[k] += r[k];
-    if (!r.priced) unpriced.add(r.model);
+    if (!r.priced) unpriced.set(r.model, (unpriced.get(r.model) || 0) + usageTokens(r));
   }
   tot.unpriced = unpriced.size;
+  const unpricedList = [...unpriced].map(([model, n]) => ({ model, n }));
   // active time isn't told apart by model
   const active = sessModel ? null : acts.filter((a) => byAgent(a) && byFolder(a)).reduce((n, a) => n + a.seconds, 0);
 
   const c = tot.cost ? fmtCost(tot) : "";
-  const unpricedNote = tot.unpriced ? t("Not counted: {models}, with no known price", { models: sessModelNames([...unpriced]) }) : t("Estimated at effective model prices. A model's price at one provider is set in that provider's Model settings and counts over its list price");
+  const unpricedNote = tot.unpriced ? t("Not counted: {models}, with no known price", { models: sessModelNames([...unpriced.keys()]) }) : t("Estimated at effective model prices. A model's price at one provider is set in that provider's Model settings and counts over its list price");
   // a session's models are counted, not its calls: the agents' files price by model
   const unpricedModels = tot.unpriced ? t(tot.unpriced === 1 ? "{n} model unpriced" : "{n} models unpriced", { n: tot.unpriced }) : "";
-  costHead(c, unpricedModels, unpricedNote);
+  costHead(c, unpricedModels, unpricedNote, unpricedList);
 
   // the overview is read again for the filters as they are now; until it is
   // in, the last one stands, dimmed
@@ -5404,6 +5439,10 @@ function renderSessions() {
         const s = el("small", "parts");
         s.append(...usageParts(sub));
         e.append(s);
+      } else if (sub instanceof Node) {
+        const s = el("small", "");
+        s.append(sub);
+        e.append(s);
       } else if (sub) e.append(el("small", "", sub));
       stats.append(e);
     };
@@ -5413,7 +5452,14 @@ function renderSessions() {
       t("Tokens in and out per session: the middle session's, and what nine in ten stay under"), stale ? "stale" : "");
     // counted as the Overview's tokens tile is, by the same pick (#2591)
     tile(fmtN(usageTokens(tot)), usageTokensPick(), [t("{a} in · {b} out", { a: fmtN(tot.input), b: fmtN(tot.output) }), ...(usageWithCache && cacheOf(tot) ? [t("{a} cache", { a: fmtN(cacheOf(tot)) })] : [])]);
-    tile(c || "—", t("cost"), unpricedModels || t("at effective prices"), unpricedNote);
+    // the models it couldn't price, each to set a price for
+    let priceThem = "";
+    if (unpricedModels) {
+      priceThem = el("button", "kpi-unpriced", unpricedModels);
+      priceThem.type = "button";
+      unpricedPick(priceThem, unpricedList);
+    }
+    tile(c || "—", t("cost"), priceThem || t("at effective prices"), unpricedNote);
     // input leaves out what was read from the cache and written to it
     const prompt = tot.input + tot.cache_read + tot.cache_write;
     tile(fmtN(tot.cache_read), t("cache read"), tot.cache_read && prompt ? t("hit rate {p}", { p: hitPct(tot.cache_read / prompt) }) : "", tipOf(tot.cache_read && hitTip(tot.cache_read, prompt), tot.cache_write ? t("{n} written", { n: fmtN(tot.cache_write) }) : ""));
