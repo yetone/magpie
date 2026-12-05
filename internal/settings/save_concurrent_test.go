@@ -12,11 +12,22 @@ import (
 )
 
 func TestSaveConcurrent(t *testing.T) {
+	withoutDiskSync(t)
 	testSaveConcurrent(t, false)
 }
 
 func TestSaveConcurrentHardLink(t *testing.T) {
 	testSaveConcurrent(t, true)
+}
+
+// This test checks atomic publication and concurrent saves. Its 2,400 writes
+// do not need to reach the disk, and a slow fsync would serialize them under
+// fileMu and consume the full suite timeout on a WSL VHDX (#9052)
+func withoutDiskSync(t *testing.T) {
+	t.Helper()
+	old := steady.Sync
+	steady.Sync = func(*os.File) error { return nil }
+	t.Cleanup(func() { steady.Sync = old })
 }
 
 func testSaveConcurrent(t *testing.T, linked bool) {
