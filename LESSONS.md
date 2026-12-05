@@ -578,8 +578,8 @@ throws the file away and reads every call shard again.
 - 12-06: a610e77382 paced the Routing trace (in internal/gateway) and,
   beside it, threaded the shared settings through ledger.go's pricers
   for a smaller saving. Its body didn't name the rebuild. It shipped in
-  v0.1.5765 and v0.1.5766 before 6d8e0e7189 put ledger.go back, so who
-  took either rebuilds twice. `git diff <last tag> --` the embed list
+  v0.1.5765 to v0.1.5767 before 6d8e0e7189 put ledger.go back, so who
+  took one of them rebuilds twice. `git diff <last tag> --` the embed list
   before pushing; a guard test that fails when the list's hash moves
   without a line in the body would hold it.
 - Seen 2× (2026-11-27, 2026-12-06).
