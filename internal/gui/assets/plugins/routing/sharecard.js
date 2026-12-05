@@ -14,7 +14,8 @@
   const W = 1200, H = 630, SCALE = 2;
   // the card's frame, and the content's edges inside it
   const FRAME = 24, L = 72, R = W - 72;
-  const money = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // in Settings' currency, as the card says it (saved.js)
+  const money = (v) => savedMoney(v);
   const savedOf = (s) => (s ? s.alone - s.cost : 0);
   const pctOf = (s) => (s.alone > 0 ? Math.round((savedOf(s) / s.alone) * 100) : 0);
   const dayWord = (day) => {

@@ -4,8 +4,9 @@
 // against its own priciest member at list prices, a plan's calls too, as
 // each group's card says its week). Nothing is shown until they saved a
 // cent. Run after app.js, whose helpers (el, t, api, svg, show, mode,
-// intlLang, copy) it uses; client.js puts the page's part over the
-// groups (routingSavedHero) when it draws them, after every script ran.
+// intlLang, copy, costInYuan and fx) it uses; client.js puts the page's
+// part over the groups (routingSavedHero) when it draws them, after
+// every script ran.
 (() => {
   const PERIODS = [["7d", "Past 7 days"], ["30d", "Past 30 days"], ["all", "All time"]];
   // what Share's picture says in words, the period said in each
@@ -24,7 +25,18 @@
   let folded = false;
   try { folded = localStorage.getItem("magpie.savedFolded") === "1"; } catch {}
   const got = {}, at = {};
-  const money = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // inSum: what a sum across providers says in Settings' currency, its
+  // sign and the figure in it, as app.js's costInYuan() with no provider
+  // has every other sum (Norcleeh on Discord, 12-05: ¥ picked, the card
+  // said $); the server's figures are in dollars. money says one, as
+  // sharecard.js and proof.js do with them; sumIn, the currency and rate
+  // a place was drawn in
+  const inSum = window.inSum = (v = 0) => (costInYuan() ? ["¥", v * fx.rate] : ["$", v]);
+  const money = window.savedMoney = (v) => {
+    const [sign, n] = inSum(v);
+    return sign + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+  const sumIn = () => inSum(1).join(" ");
   const savedOf = (s) => (s ? s.alone - s.cost : 0);
   const worth = (s) => !!s && s.calls > 0 && savedOf(s) >= 0.01;
   const pctOf = (s) => (s.alone > 0 ? Math.round((savedOf(s) / s.alone) * 100) : 0);
@@ -92,7 +104,10 @@
   // 12-05; settings.NoSavingsCard, on the root as savings is)
   if (window.bootPrefs?.noSavingsCard) document.documentElement.dataset.savingsCard = "off";
   const cardOff = () => document.documentElement.dataset.savingsCard === "off";
+  // drawnIn: the currency every place was last drawn in
+  let drawnIn = "";
   function draw() {
+    drawnIn = sumIn();
     drawSide();
     drawPanel();
     drawHero();
@@ -575,7 +590,11 @@
     // none until a state is read (applyPrefs.painted): till then the
     // root is as boot.js said
     const s = typeof applyPrefs === "function" && applyPrefs.painted ? state.settings : null;
-    if (!s || (!!s.noSavings === off() && !!s.noSavingsCard === cardOff())) return;
+    if (!s || (!!s.noSavings === off() && !!s.noSavingsCard === cardOff())) {
+      // the currency moved since (a rate read after the first draw)
+      if (drawnIn && drawnIn !== sumIn()) draw();
+      return;
+    }
     const root = document.documentElement.dataset;
     if (s.noSavings) root.savings = "off";
     else delete root.savings;
@@ -585,6 +604,9 @@
     if (!off()) tick(true);
   }
   window.routingSavedShown = sync;
+  // Settings' currency or the rate changed: said again in it, as the
+  // Usage page's costs are (renderCosts)
+  document.addEventListener("magpie-costs-changed", () => { if (drawnIn && drawnIn !== sumIn()) draw(); });
   if (mode === "window" || mode === "panel") {
     // a moment after the window opens, as the gateway's line at the foot is
     setTimeout(() => tick(), 800);

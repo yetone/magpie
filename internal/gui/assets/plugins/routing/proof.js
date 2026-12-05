@@ -13,10 +13,13 @@
 // glide (savedProof.moved): its height opens with a strong ease-out, a
 // little faster closing; with motion reduced it only fades.
 (() => {
-  const money = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // every figure in Settings' currency, as the row over it says its own
+  // (saved.js's inSum: a sum across providers), the prices too, so the
+  // table adds up in one currency
+  const money = (v) => savedMoney(v);
   // a call's cents: small sums keep the digits that say them
-  const cents = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(v) < 1 ? 4 : 2 });
-  const perM = (v) => "$" + +(+v || 0).toFixed(4);
+  const cents = (v) => { const [sign, c] = inSum(v); return sign + c.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(c) < 1 ? 4 : 2 }); };
+  const perM = (v) => { const [sign, p] = inSum(+v || 0); return sign + +p.toFixed(4); };
   const calm = () => document.documentElement.dataset.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const EASE = "cubic-bezier(.23, 1, .32, 1)", OPEN = 240, CLOSE = 180;
   // boxes: one a period and group, kept so a draw of the rows again (a
@@ -45,6 +48,7 @@
   const nameOf = (m) => m.name || m.member;
 
   function fill(box, p) {
+    box.drawnIn = inSum(1).join(" ");
     const dear = p.memberName || p.member;
     const at = t("At {model}", { model: dear });
     const lead = el("p", "sv-plead", t("Each call's tokens at its own model's list price, against the same tokens at {model}'s: {in} input, {out} output, {cr} cache read, {cw} cache write per 1M tokens.", {
@@ -180,7 +184,7 @@
     if (b.dataset.state !== "loading" && b.forRow !== g && (!p || p.cost !== g.cost || p.alone !== g.alone || p.calls !== g.calls)) {
       b.forRow = g;
       load(b, g, period);
-    }
+    } else if (p && b.dataset.state !== "loading" && b.drawnIn !== inSum(1).join(" ")) fill(b, p); // Settings' currency moved
     return b;
   }
 
