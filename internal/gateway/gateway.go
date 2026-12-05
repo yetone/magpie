@@ -669,6 +669,10 @@ type Server struct {
 	// unfit remembers the endpoints each provider's models were turned away
 	// from, so every later turn goes straight to one that takes them.
 	unfit map[string]bool
+	// unfitUntil is when a mark in unfit ends, for one a relay's "no
+	// channel for now" made (markNoChannel); a mark with none is kept
+	// while magpie runs
+	unfitUntil map[string]time.Time
 	// effortsTaken is the reasoning levels each provider's model was said
 	// to take by a refusal of another (effort_clamp.go)
 	effortsTaken map[string][]string
@@ -809,6 +813,7 @@ func New() *Server {
 		// nowhere else (provider.KeepsCredentials)
 		client:        &http.Client{Transport: rpmTransport{upstreamTransport()}, CheckRedirect: provider.KeepsCredentials},
 		unfit:         make(map[string]bool),
+		unfitUntil:    make(map[string]time.Time),
 		voidRooms:     make(map[string]int),
 		subscription:  newSubscriptionBridge(),
 		sessionsSaved: make(chan struct{}),
@@ -9330,7 +9335,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		msg := explained(p, model, res, b)
 		if s.noChannelElsewhere(p, model, proto, res.StatusCode, b) {
-			s.markUnfit(p.ID, model, proto)
+			s.markNoChannel(p.ID, model, proto)
 			u.RequestID = ""
 			return res.StatusCode, msg, false
 		}
@@ -10120,15 +10125,48 @@ func (s *Server) markAPI(providerID string, proto provider.Protocol, status int,
 
 // fits reports whether the provider hasn't turned model away from proto.
 func (s *Server) fits(providerID, model string, proto provider.Protocol) bool {
+	key := providerID + "\x00" + model + "\x00" + string(proto)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.unfit[providerID+"\x00"+model+"\x00"+string(proto)]
+	if until, ok := s.unfitUntil[key]; ok && !time.Now().Before(until) {
+		delete(s.unfit, key)
+		delete(s.unfitUntil, key)
+	}
+	return !s.unfit[key]
 }
 
 func (s *Server) markUnfit(providerID, model string, proto provider.Protocol) {
+	key := providerID + "\x00" + model + "\x00" + string(proto)
 	s.mu.Lock()
-	s.unfit[providerID+"\x00"+model+"\x00"+string(proto)] = true
+	s.unfit[key] = true
+	delete(s.unfitUntil, key)
 	s.mu.Unlock()
+}
+
+// noChannelKeep is how long a relay's "no channel" for a model on one API
+// keeps it off that API (catalog.NoChannel, noChannelElsewhere).
+const noChannelKeep = 5 * time.Minute
+
+// markNoChannel marks model unfit on proto for noChannelKeep. New API's
+// 503 "暂无可用渠道" is a channel's state for now as often as an API with
+// no channel for the model: senlinzhiyan's relay had none for
+// claude-opus-5-5 for a minute, and every Opus turn after went to its
+// Gemini URL, which answered 500 "not implemented", for 12 hours until
+// magpie restarted (#9076). Asked there again after a while, a relay with
+// no channel there for good says so again and costs one ask. A mark kept
+// for good (a wrong endpoint) stays so.
+func (s *Server) markNoChannel(providerID, model string, proto provider.Protocol) {
+	key := providerID + "\x00" + model + "\x00" + string(proto)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ends := s.unfitUntil[key]; s.unfit[key] && !ends {
+		return
+	}
+	if s.unfitUntil == nil {
+		s.unfitUntil = make(map[string]time.Time)
+	}
+	s.unfit[key] = true
+	s.unfitUntil[key] = time.Now().Add(noChannelKeep)
 }
 
 // usable lists the protocols p speaks that model is served on, as far as
@@ -10884,10 +10922,13 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		// cache, not because the model needs it: a model the vendor doesn't
 		// serve on it (404) is asked on Chat, as before #1578
 		cacheOnly := to == provider.Responses && res.StatusCode == http.StatusNotFound && p.ResponsesTellsCache()
-		if !cacheOnly && !wrongEndpoint(res.StatusCode, b) && !s.noChannelElsewhere(p, model, to, res.StatusCode, b) {
+		if cacheOnly || wrongEndpoint(res.StatusCode, b) {
+			s.markUnfit(p.ID, model, to)
+		} else if s.noChannelElsewhere(p, model, to, res.StatusCode, b) {
+			s.markNoChannel(p.ID, model, to)
+		} else {
 			return res, to, nil
 		}
-		s.markUnfit(p.ID, model, to)
 		s.markAPI(p.ID, to, res.StatusCode, b)
 		next := s.usable(p, model)
 		if len(next) == 0 {

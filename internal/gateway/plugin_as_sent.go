@@ -165,7 +165,7 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 		msg := explained(p, model, res, b)
 		if s.noChannelElsewhere(p, model, proto, res.StatusCode, b) {
-			s.markUnfit(p.ID, model, proto)
+			s.markNoChannel(p.ID, model, proto)
 			u.RequestID = ""
 			return res.StatusCode, msg, false
 		}

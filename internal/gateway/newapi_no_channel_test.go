@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -197,5 +198,124 @@ func TestNoChannelAs404FromAFork(t *testing.T) {
 				t.Fatalf("a real 404 was turned into a protocol switch: %d %s %v", rec.Code, rec.Body.String(), f.calls)
 			}
 		})
+	}
+}
+
+// #9076's relay, word for word: for a minute it had no channel for
+// claude-opus-5-5 on its Anthropic URL. The turns then go to another API
+// it has, and once the mark's time is up Anthropic is asked again, where
+// the model is served once more; on the old code every Opus turn stayed on
+// the other API until magpie restarted (12 hours of 500 "not implemented"
+// from its Gemini URL). A Messages client's turn is relayed there
+// (passthrough), a Chat client's translated to it (forwardTranslated).
+func TestNoChannelForNowIsAskedAgainLater(t *testing.T) {
+	for _, c := range []struct{ name, path, body string }{
+		{"messages", "/v1/messages", `{"model":"relay/claude-opus-5-5","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"hi"}]}`},
+		{"chat", "/v1/chat/completions", `{"model":"relay/claude-opus-5-5","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"hi"}]}`},
+	} {
+		t.Run(c.name, func(t *testing.T) { noChannelForNow(t, c.path, c.body) })
+	}
+}
+
+func noChannelForNow(t *testing.T, path, body string) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	var mu sync.Mutex
+	out := true
+	calls := map[string]int{}
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		mu.Lock()
+		calls[r.URL.Path]++
+		none := out
+		mu.Unlock()
+		switch {
+		case r.URL.Path == "/v1/messages" && none:
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			io.WriteString(w, `{"error":{"message":"模型 claude-opus-5-5 暂无可用渠道","type":"new_api_error"}}`)
+		case r.URL.Path == "/v1/messages":
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, sse(
+				`event: message_start`+"\n"+`data: {"type":"message_start","message":{"id":"m1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"usage":{"input_tokens":3,"output_tokens":1}}}`,
+				`event: content_block_start`+"\n"+`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+				`event: content_block_delta`+"\n"+`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"messages ok"}}`,
+				`event: content_block_stop`+"\n"+`data: {"type":"content_block_stop","index":0}`,
+				`event: message_delta`+"\n"+`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
+				`event: message_stop`+"\n"+`data: {"type":"message_stop"}`))
+		case r.URL.Path == "/v1/chat/completions":
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, sse(
+				`data: {"id":"c1","model":"claude-opus-5-5","choices":[{"delta":{"role":"assistant","content":"chat ok"}}]}`,
+				`data: {"id":"c1","choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}`,
+				`data: [DONE]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{"claude-opus-5-5"},
+		Chat: up.URL + "/v1", Anthropic: up.URL}); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	handler := s.Handler()
+	ask := func(want string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("want %q: status %d: %s", want, rec.Code, rec.Body.String())
+		}
+	}
+	messages := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls["/v1/messages"]
+	}
+	ask("chat ok") // no channel on Anthropic: on to Chat
+	mu.Lock()
+	out = false
+	mu.Unlock()
+	ask("chat ok") // the mark holds for a while
+	if n := messages(); n != 1 {
+		t.Fatalf("Anthropic asked %d times while marked, want 1", n)
+	}
+	noChannelTimeUp(s)
+	ask("messages ok")
+	if n := messages(); n != 2 {
+		t.Fatalf("Anthropic asked %d times, want 2", n)
+	}
+}
+
+// noChannelTimeUp ends every no-channel mark of s now, as noChannelKeep
+// passing would.
+func noChannelTimeUp(s *Server) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k := range s.unfitUntil {
+		s.unfitUntil[k] = time.Now().Add(-time.Second)
+	}
+}
+
+// A model an API turned away for good (a wrong endpoint) stays off it when
+// a no-channel answer comes too: only the no-channel mark ends.
+func TestNoChannelLeavesAWrongEndpointMark(t *testing.T) {
+	s := New()
+	s.markUnfit("relay", "m", provider.Anthropic)
+	s.markNoChannel("relay", "m", provider.Anthropic)
+	s.markNoChannel("relay", "n", provider.Anthropic)
+	noChannelTimeUp(s)
+	if s.fits("relay", "m", provider.Anthropic) {
+		t.Error("a wrong endpoint's mark ended with a no-channel one")
+	}
+	if !s.fits("relay", "n", provider.Anthropic) {
+		t.Error("a no-channel mark outlived its time")
+	}
+	s.markNoChannel("relay", "n", provider.Anthropic)
+	s.markUnfit("relay", "n", provider.Anthropic)
+	noChannelTimeUp(s)
+	if s.fits("relay", "n", provider.Anthropic) {
+		t.Error("a wrong endpoint's mark after a no-channel one ended with it")
 	}
 }
