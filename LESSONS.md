@@ -1134,6 +1134,21 @@ every route and field, not only its own tests.**
   or field; `grep -n` the parity map for the route before pushing.
 - Seen 2× (2026-11-11, 2026-11-12).
 
+**When the whole suite can't run, the run picked instead covers every
+test of the path the change reaches, not the change's own words.**
+- 1dda50ce2a (12-06) asked the last try left again when slow to start
+  (`lastCut` in the gateway's walk). Every suite queue was full, so it
+  ran -race of "the FirstToken, slow-rest and group-budget tests" and
+  shipped. TestGroupSlowMemberAsksTheMemberLeftOut, in the same package,
+  walks the same group with a member resting a moment; the new cut
+  counted the slow member as the last one and asked it twice. Red on
+  all three CI jobs (#9166), and under v0.1.5768 to v0.1.5770.
+- A filter named after the new feature finds the new tests. Name the
+  tests that reach the function you changed instead (`grep -ln` its
+  callers' names in the package's tests), or run the one package
+  whole; a slow package is still cheaper than a red release.
+- Seen 1× (2026-12-06).
+
 **A test that bounds a process-wide counter takes the least of several
 rounds.** runtime.MemStats' TotalAlloc and Mallocs count every
 goroutine, another test's still at work included.
