@@ -21774,7 +21774,7 @@ function renderRedact(s, keep) {
   privacyModelRow(find, masking ? "" : why);
   const always = el("span", "static-pill" + (masking ? " on" : ""), masking ? t("Always on") : t("Off"));
   rowIn(find, t("Rules"), masking ? t("Keys, tokens, emails and numbers whose checksum adds up: patterns that are certain, checked on every request") : why, always).id = "maskRulesRow";
-  if (window.hideAccounts) rowIn(share, t("Hide accounts"), t("Email addresses, account names, and the names and addresses you gave providers are blurred on every page, for a screenshot to share"),
+  if (window.hideAccounts) rowIn(share, t("Hide accounts"), t("Email addresses, account names, and the addresses you gave providers are blurred on every page, for a screenshot to share"),
     onOff(window.hideAccounts.on(), (on) => { window.hideAccounts.set(on); renderSettings(); }));
   // what the last requests said, on Routing and Gateway (llxth1 on X);
   // off, the gateway keeps none of it (gateway/request_text.go)
@@ -24041,10 +24041,11 @@ function noteAccount(s) {
   s = s.trim();
   if (nameLike(s) && s.length <= 80 && !/[\n\r]/.test(s)) accountNames.add(s);
 }
-// providerWords: a provider's name the user wrote and the addresses they
-// gave it (/api/providers' hideWords), hidden with the accounts on every
-// page, labels too: many write an account or a quota into a provider's
-// name (canlee886 on X). providerWordsRead: a list of providers was read.
+// providerWords: the addresses the user gave a provider (/api/providers'
+// hideWords, canlee886 on X), hidden with the accounts on every page,
+// labels too. Never a provider's name, the user's own included: without
+// it no one can tell whose plan a row is (chen in #help, Routing's group
+// card). providerWordsRead: a list of providers was read.
 const providerWords = new Set();
 let providerWordsRead = false;
 // noteAccounts: an answer's user, account, route account (kind account),
@@ -24055,8 +24056,11 @@ function noteAccounts(x, depth = 0) {
   if (Array.isArray(x)) { for (const v of x) noteAccounts(v, depth + 1); return; }
   if (Array.isArray(x.providers) && Array.isArray(x.presets)) providerWordsRead = true;
   if (Array.isArray(x.hideWords)) for (const w of x.hideWords) {
-    if (typeof w !== "string" || !nameLike(w.trim()) || /[\n\r]/.test(w) || providerWords.has(w.trim())) continue;
-    providerWords.add(w.trim());
+    // never the provider's own name or id, whoever sent it (the versions
+    // that hid them sent both)
+    const v = typeof w == "string" && w.trim();
+    if (!v || !nameLike(v) || /[\n\r]/.test(w) || providerWords.has(v) || [x.name, x.id].includes(v)) continue;
+    providerWords.add(v);
     // learnt while hidden: what is drawn already is hidden afresh, once
     clearTimeout(noteAccounts.again);
     noteAccounts.again = setTimeout(() => window.hideAccounts?.again());
@@ -24112,8 +24116,8 @@ window.noteAccounts = noteAccounts;
   const at = (n) => n.includes("@"), byLength = (a, b) => b.length - a.length;
   const pattern = (ws) => ws.length ? new RegExp([...ws.filter(at).map(esc), EMAIL.source, ...ws.filter((n) => !at(n)).map(esc)].join("|"), "g") : EMAIL;
   // finder is the pattern of everything to hide now: an address, a name,
-  // a provider's own word; lean is a label's, an address and a provider's
-  // own word, never an account's name (#3656)
+  // a provider's own address; lean is a label's, an address and a
+  // provider's own address, never an account's name (#3656)
   function finder() {
     const own = [...providerWords], ns = [...new Set([...names(), ...own])].sort(byLength), key = ns.join("\n");
     if (key !== findKey) {
@@ -24271,9 +24275,9 @@ window.noteAccounts = noteAccounts;
       const label = btn.querySelector("[data-t]");
       label.dataset.en = on ? "Accounts hidden" : "Hide accounts";
       label.textContent = t(label.dataset.en);
-      // and how to have them back, for one who never turned it on (#653)
-      btn.dataset.enTitle = on ? "Accounts are masked for a screenshot — click to show them"
-        : "Mask the accounts on every page — email addresses, account names, and the names and addresses you gave providers — for a screenshot to share";
+      // and how to have them back, for one who never turned it on (#653);
+      // off, the button's own data-tt, the one sentence its page wrote
+      btn.dataset.enTitle = on ? "Accounts are masked for a screenshot — click to show them" : btn.dataset.tt;
       btn.title = t(btn.dataset.enTitle);
     }
     page(cur().on);

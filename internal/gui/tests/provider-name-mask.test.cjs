@@ -1,13 +1,13 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// Hide accounts hides a provider's own words too (canlee886 on X): the
-// name the user wrote for it, which many fill with an account or a quota,
-// and the address they gave it. /api/providers names them (hideWords);
-// a preset's or a sign-in's name ("DeepSeek", "Codex") stays in sight.
-// They are hidden on Providers, on Usage (a label too: a card's title),
-// in a tooltip and in the tray panel, which reads the list for them; a
-// list read after the switch was on hides what is drawn already. The
-// editor's fields keep what the user types: masking changes what is
-// shown, never a field's value. Every language, wide and narrow.
+// Hide accounts hides a provider's own address too (canlee886 on X): the
+// address the user gave it. /api/providers names it (hideWords). A
+// provider's name stays in sight, the one the user wrote too (chen in
+// #help: without it no one can tell whose plan a row is), even from a
+// server that still sends it among hideWords. The address is hidden on
+// Providers, in a tooltip and in the tray panel, which reads the list
+// for it; a list read after the switch was on hides what is drawn
+// already. The editor's fields keep what the user types: masking changes
+// what is shown, never a field's value. Every language, wide and narrow.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,7 +24,7 @@ const providers = () => ({ providers: [
   { ...base, id: "codex", name: "Codex", icon: "codex-color", models: [{ id: "gpt-6", name: "GPT-6", on: true }], account: { agent: "codex", agentName: "Codex", user: MAIL, plan: "PLUS", logins: [{ agent: "codex", user: MAIL, plan: "PLUS", active: true, on: true }] } },
 ], presets: [{ id: "deepseek", name: "DeepSeek", icon: "deepseek-color", kind: "vendor", chat: "https://api.deepseek.com/v1" }], excluded: [], gateway: { running: true, window: true } });
 const quotas = () => [
-  { provider: ID, name: NAME, icon: "generic", plan: "", windows: [{ name: "Credits", used: 10 }] },
+  { provider: ID, name: NAME, icon: "generic", plan: "", user: MAIL, windows: [{ name: "Credits", used: 10 }] },
   { provider: "deepseek", name: "DeepSeek", icon: "deepseek-color", plan: "", windows: [{ name: "Balance", used: 40 }] },
 ];
 
@@ -55,7 +55,7 @@ const raws = (loc) => loc.evaluate((e) => [...new Set([...e.querySelectorAll(".p
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of (process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"])) {
     for (const width of [1100, 420]) {
-      test(`${engine} ${lang} ${width}: Hide accounts hides a provider's own name and address`, async (t) => {
+      test(`${engine} ${lang} ${width}: Hide accounts hides a provider's own address, never its name`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
         const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
@@ -71,8 +71,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           return page;
         };
 
-        // Providers: the user's name and address hidden, DeepSeek and
-        // Codex in sight, the account hidden as before
+        // Providers: the user's address hidden, every name in sight (the
+        // user's own too), the account hidden as before
         const page = await open("http://magpie.test/?view=providers");
         await page.waitForFunction((n) => document.querySelector("#providers")?.innerText.includes(n), NAME);
         await page.evaluate((u) => {
@@ -85,14 +85,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.evaluate(() => hideAccounts.set(true));
         await page.waitForFunction(() => document.querySelector("#providers .pii"));
         const list = await seen(page.locator("#providers"));
-        for (const w of [NAME, HOST, MAIL]) assert.ok(!list.includes(w), `${w} is hidden on Providers: ${list}`);
-        for (const w of ["DeepSeek", "api.deepseek.com", "Codex"]) assert.ok(list.includes(w), `${w} stays in sight: ${list}`);
-        assert.deepEqual(await raws(page.locator("#sample")), [ID, URL_].sort());
-        assert.match(await page.locator("#sample").textContent(), /^\S+\/gpt-5 at \S+\/chat\/completions$/);
+        for (const w of [HOST, MAIL]) assert.ok(!list.includes(w), `${w} is hidden on Providers: ${list}`);
+        for (const w of [NAME, "DeepSeek", "api.deepseek.com", "Codex"]) assert.ok(list.includes(w), `${w} stays in sight: ${list}`);
+        assert.deepEqual(await raws(page.locator("#sample")), [URL_]);
+        assert.match(await page.locator("#sample").textContent(), /^bob-relay\/gpt-5 at \S+\/chat\/completions$/);
         assert.equal(await page.locator("#sample").getAttribute("title"), "Base URL " + "•".repeat(URL_.length));
 
         // the editor: its fields hold what the user wrote
-        await page.locator(`#providers .row:has(.pii[data-raw="${NAME}"]) .who`).first().click();
+        await page.locator("#providers .row .who", { hasText: NAME }).first().click();
         await page.waitForFunction((u) => [...document.querySelectorAll("input")].some((i) => i.value === u), URL_);
         const values = await page.evaluate(() => [...document.querySelectorAll("input")].map((i) => i.value));
         assert.ok(values.includes(NAME), "the name field keeps the name: " + values);
@@ -104,18 +104,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok((await page.locator("#providers").innerText()).includes(NAME));
         assert.equal(await page.locator("#sample").getAttribute("title"), "Base URL " + URL_);
 
-        // Usage, the switch on from the start: the card's title, a label,
-        // hidden once the list is read behind it
+        // Usage, the switch on from the start: the card's title, the
+        // user's name, in sight, its account hidden
         const usage = await open("http://magpie.test/?view=usage", true);
         await usage.waitForFunction(() => document.querySelector("#view-usage .pii"));
-        await usage.waitForFunction((n) => !document.querySelector("#view-usage").innerText.includes(n), NAME);
-        assert.ok((await usage.locator("#view-usage").innerText()).includes("DeepSeek"));
+        await usage.waitForFunction(() => document.querySelector("#view-usage").innerText.includes("DeepSeek"));
+        const u = await usage.locator("#view-usage").innerText();
+        assert.ok(u.includes(NAME) && !u.includes(MAIL), u);
 
-        // the tray panel reads the list for its words
+        // the tray panel reads the list for its words: the name stays
         const panel = await open("http://magpie.test/?mode=panel", true);
         await panel.evaluate(() => setPanelTab("usage"));
         await panel.waitForFunction(() => document.querySelector("#panelQuota")?.innerText.includes("DeepSeek"));
-        await panel.waitForFunction((n) => !document.querySelector("#panelQuota").innerText.includes(n) && document.querySelector("#panelQuota .pii"), NAME);
+        await panel.waitForFunction(() => document.querySelector("#panelQuota .pii"));
+        // its group's head is set in capitals by CSS: the text, not innerText
+        assert.ok((await panel.locator("#panelQuota").textContent()).includes(NAME));
+        assert.equal(await panel.locator("#panelQuota .pii").evaluateAll((ps, n) => ps.some((p) => p.dataset.raw === n), NAME), false);
         assert.ok(reads.length > 0);
         assert.deepEqual(errors, []);
       });

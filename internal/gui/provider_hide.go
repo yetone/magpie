@@ -5,27 +5,24 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// Hide accounts (app.js) hides a provider's own words beside its accounts:
-// the name the user wrote for it and the addresses they gave it, which
-// many write an account, a quota or a team into (canlee886 on X). What a
-// preset or a sign-in names it, and a preset's own addresses, say nothing
-// of the user and stay in sight: "DeepSeek", api.deepseek.com, "ChatGPT".
+// Hide accounts (app.js) hides the addresses the user gave a provider
+// beside its accounts (canlee886 on X: a custom relay's base URL stayed in
+// sight). A preset's own addresses say nothing of the user and stay in
+// sight: api.deepseek.com. A provider's name is never hidden, the one the
+// user wrote included: without it a screenshot can't tell whose plan a
+// row is (chen in #help, v0.1.5692: Routing's group card blurred
+// "Opencode"); an address or an account written into it is still hidden
+// as one.
 
-// presetWords are every preset's names, ids and hosts, in lower case: a
-// custom provider called "OpenAI", or pointed at api.openai.com, hides
-// neither, lest every "OpenAI" on the page is hidden with it.
-var presetWords = sync.OnceValue(func() map[string]bool {
+// presetHosts are every preset's hosts: a custom provider pointed at
+// api.openai.com doesn't hide it, lest every "api.openai.com" on the page
+// is hidden with it.
+var presetHosts = sync.OnceValue(func() map[string]bool {
 	m := map[string]bool{}
 	for _, pr := range provider.Presets() {
-		for _, w := range []string{pr.ID, pr.Name, pr.Short} {
-			if w != "" {
-				m[strings.ToLower(w)] = true
-			}
-		}
 		for _, u := range presetURLs(pr) {
 			if h := provider.HostOf(u); h != "" {
 				m[h] = true
@@ -43,30 +40,11 @@ func presetURLs(pr provider.PresetDef) []string {
 	return out
 }
 
-// numbered is a name freeName gave a second provider of a name: "DeepSeek 2"
-var numbered = lazyre.New(`^(.+?) \d+$`)
-
-// givenName says whether name is not one magpie or a preset gave: not a
-// preset's name (numbered or not), and not "custom", a custom provider's
-// name when it has no host to be called by.
-func givenName(name string, pr *provider.PresetDef) bool {
-	n := strings.ToLower(strings.TrimSpace(name))
-	if m := numbered.FindStringSubmatch(n); m != nil {
-		n = m[1]
-	}
-	if n == "" || n == "custom" || presetWords()[n] {
-		return false
-	}
-	return pr == nil || (n != strings.ToLower(pr.Name) && n != strings.ToLower(pr.Short))
-}
-
-var customID = lazyre.New(`^custom(-\d+)?$`)
-
-// hideWords are the words of p that Hide accounts hides: its name and id
-// when the user wrote the name, and each address the user gave it that is
-// no preset's, whole and by its host. A signed-in account's provider (a
-// subscription, a plugin's) is named and addressed by magpie or its
-// plugin, so it has none; its accounts are hidden as accounts.
+// hideWords are the words of p that Hide accounts hides: each address the
+// user gave it that is no preset's, whole and by its host, never its name.
+// A signed-in account's provider (a subscription, a plugin's) is
+// addressed by magpie or its plugin, so it has none; its accounts are
+// hidden as accounts.
 func hideWords(p provider.Provider) []string {
 	if p.Account != nil {
 		return nil
@@ -81,14 +59,6 @@ func hideWords(p provider.Provider) []string {
 		}
 	}
 	pr := provider.Preset(p.Preset)
-	if givenName(p.Name, pr) {
-		add(p.Name)
-		// the id is made from the name the user wrote (provider.Slug),
-		// or from its host
-		if id := strings.ToLower(p.ID); !customID.MatchString(id) && !presetWords()[id] && (pr == nil || id != pr.ID) {
-			add(p.ID)
-		}
-	}
 	public := map[string]bool{}
 	if pr != nil {
 		for _, u := range presetURLs(*pr) {
@@ -99,7 +69,7 @@ func hideWords(p provider.Provider) []string {
 	urls = append(urls, p.Addresses...)
 	for _, u := range urls {
 		h := provider.HostOf(u)
-		if h == "" || public[h] || presetWords()[h] || loopback(h) {
+		if h == "" || public[h] || presetHosts()[h] || loopback(h) {
 			continue
 		}
 		add(strings.TrimRight(strings.TrimSpace(u), "/"))
