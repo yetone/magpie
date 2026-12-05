@@ -1576,6 +1576,19 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gal-like.on { color: var(--red); }
 .rt-gal-like.on svg path { fill: currentColor; }
 .rt-gal-none { font-size: 12px; padding: 6px 0; }
+/* the first page on its way: cards of bars where a card's parts go,
+   a class of their own so .rt-gal-card is only ever a group */
+/* each bar sits in the line box of the part it stands for (.hd b, .by,
+   .about, .mem, .rt-gal-facts), so a card is as tall as the one after it */
+.rt-gal-skcard { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.rt-gal-skcard .hd { display: flex; align-items: center; gap: 8px; height: 18px; }
+.rt-gal-skcard .skeleton { height: 9px; border-radius: 4px; }
+.rt-gal-skcard .sk-title { width: 58%; height: 12px; border-radius: 5px; }
+.rt-gal-skcard .sk-like { width: 26px; margin-left: auto; }
+.rt-gal-skcard .sk-by { width: 32%; height: 8px; margin: -1px 0 4px; }
+.rt-gal-skcard .sk-line { width: 92%; margin: 4px 0; }
+.rt-gal-skcard .sk-line.short { width: 64%; }
+.rt-gal-skcard .sk-facts { width: 46%; height: 8px; margin: 8px 0 4px; }
 /* the next page: room under it, so it never sits on the window's edge */
 .rt-gal-more { justify-self: center; margin-bottom: 12px; overflow-anchor: none; }
 .rt-gal-more.busy { color: var(--muted); cursor: default; }

@@ -9551,7 +9551,7 @@ function routingPage(part) {
     const parts = [];
     const none = (s) => el("div", "note rt-gal-none", s);
     if (gComm.err && !gComm.list) parts.push(none(t("Couldn't reach usemagpie.ai: {error}", { error: gComm.err })));
-    else if (!gComm.list) parts.push(none(t("Loading…")));
+    else if (!gComm.list) parts.push(galSkeleton());
     else if (!gComm.list.length) parts.push(none(t(gComm.q ? "No shared group matches" : "No group is shared yet")));
     else {
       // each card drawn once and kept, so a page coming in adds below the
@@ -9579,6 +9579,25 @@ function routingPage(part) {
       near.disconnect();
       if (galMore.isConnected && !gComm.busy) near.observe(galMore);
     }
+  }
+  // galSkeleton: the cards' shapes while the first page is on its way,
+  // each part where a card puts it, so the list takes their place
+  // without the page jumping
+  function galSkeleton() {
+    const box = el("div", "rt-gal-cards rt-gal-sk");
+    box.setAttribute("role", "status");
+    box.setAttribute("aria-busy", "true");
+    box.setAttribute("aria-label", t("Loading…"));
+    const bar = (cls) => el("span", "skeleton " + cls);
+    for (let i = 0; i < 8; i++) {
+      const card = el("div", "rt-gal-skcard");
+      card.setAttribute("aria-hidden", "true");
+      const hd = el("div", "hd");
+      hd.append(bar("sk-title"), bar("sk-like"));
+      card.append(hd, bar("sk-by"), bar("sk-line"), bar("sk-line short"), bar("sk-facts"));
+      box.append(card);
+    }
+    return box;
   }
   // likeButton: ♥ and how many like it; a click likes or unlikes it
   function likeButton(c) {
