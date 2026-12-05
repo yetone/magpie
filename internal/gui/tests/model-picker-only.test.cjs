@@ -30,6 +30,7 @@ const KEPT = [
   ["privacymodel.js", '"The local model"', "the on-device detector the privacy filter runs, downloaded files, not a model served to agents"],
   ["pmfolder.js", '"Runs the model on"', "the GPU or the CPU the on-device detector runs on, a device, not a model"],
   ["plugins/usage/page.js", '"All models"', "a filter over the model ids usage records name, many no longer served, not a choice of a model to use"],
+  ["plugins/usage/page.js", '"Set a price"', "a recorded unpriced model whose usage price is being edited, including ids no longer served"],
   ["modellimits.js", '"Pick from models.dev"', "the models.dev entry a model's context and prices are read from, catalog metadata, not a model to use"],
   ["plugins/gateway/settings.js", '"Every model"', "whether a context cap applies to every model or those without their own, not a model"],
 ];
@@ -170,6 +171,7 @@ const KEEP_SEARCH = [
   ["plugins/gateway/keys.js", "Search models, or type re: and a pattern", "a key's access list (KEPT)"],
   ["plugins/gateway/keys.js", "Search models", "a key's limit's scope (KEPT)"],
   ["plugins/usage/client.js", "Search models, providers, sessions", "the usage ledger's search"],
+  ["plugins/usage/page.js", "Search models", "Set a price's search over recorded unpriced models to edit their usage prices (KEPT)"],
 ];
 
 test("every model search is the model picker's or kept", () => {
