@@ -7939,6 +7939,134 @@ function routingPage(part) {
       + (s.unpriced > 0 ? " " + t(s.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: s.unpriced }) + "." : "");
     return line;
   }
+  // windowTokens: what an account's window holds in tokens, whole and
+  // left: its own count when the vendor counts in tokens (a Marvis key's
+  // 10,000,000 token), else its whole as the Usage page reckons it
+  // (WindowHolds: what magpie routed through the account in it, over the
+  // share used) times the share left. Null when neither is known: under
+  // 5% used, no reset clock, nothing routed in it yet
+  function windowTokens(w) {
+    if (!w || w.notReadSince) return null;
+    if (w.limit > 0 && /^tokens?$/i.test(String(w.unit || "").trim())) return { whole: w.limit, left: Math.max(0, w.limit - Math.max(0, w.amount || 0)) };
+    const whole = w.holds?.tokens;
+    return whole > 0 ? { whole, left: Math.round(whole * leftOf(w)) } : null;
+  }
+  // planTokens: the tokens the group's members' plans hold and have
+  // left, together: each account's window that is its bar on the card
+  // (barWindow), as windowTokens has it, added up over the accounts the
+  // group can send through, a provider once (as groupQuota's bars).
+  // Pay-as-you-go members hold no figure; an account not reckoned yet is
+  // counted apart (unknown), so the sum says how much of it is known
+  function planTokens(g) {
+    const out = { whole: 0, left: 0, unknown: 0, by: [] };
+    if (!Array.isArray(quotas) || g.decides) return out;
+    const shown = shownMembers(g), seen = new Set();
+    for (const i of g.memberInfo || []) {
+      if (!shown.includes(i.id) || i.group || i.providerOff || !i.provider) continue;
+      const { key, subs } = memberCards(i);
+      if (seen.has(key) || !subs.length) continue;
+      seen.add(key);
+      const p = { name: i.cards ? subs[0].name || key : i.name || i.provider, whole: 0, left: 0, unknown: 0 };
+      for (const q of subs) {
+        // its windows as its plan bar has them: a model family's one
+        // window (familyWindows), a balance alone no plan
+        const ws = (familyWindows(stopping(q).windows || []) || []).filter((w) => !w.text);
+        if (!q.error && !ws.length) continue;
+        if (!q.error && ws.every((w) => w.unlimited)) continue; // nothing to count
+        const got = q.error ? null : windowTokens(barWindow(ws));
+        if (got) { p.whole += got.whole; p.left += got.left; } else p.unknown++;
+      }
+      if (!p.whole && !p.unknown) continue;
+      out.whole += p.whole;
+      out.left += p.left;
+      out.unknown += p.unknown;
+      out.by.push(p);
+    }
+    return out;
+  }
+  // tokenLine: the group's tokens at a glance, under its plans' bars:
+  // what its plans are reckoned to hold and have left (planTokens), with
+  // a bar as long as what is left, then what the group's own calls took
+  // in the last 7 days, up or down on the 7 before, and a small chart of
+  // each of the 14 days (/api/usage/groups). Tokens are input and
+  // output, as the Usage page counts them. Null with neither
+  function tokenLine(g) {
+    const est = planTokens(g);
+    const use = gTokens?.groups?.[g.id], days = gTokens?.days;
+    const daily = Array.isArray(use) && Array.isArray(days) && use.length === days.length && use.length >= 14 ? use : null;
+    const sum = (xs) => xs.reduce((a, b) => a + (Number(b) || 0), 0);
+    const week = daily ? sum(daily.slice(-7)) : 0, prev = daily ? sum(daily.slice(-14, -7)) : 0;
+    if (!est.whole && !week) return null;
+    const line = el("div", "mem rt-gplan rt-gtok");
+    const name = el("span", "pv");
+    name.append(el("span", "n", t("Tokens")));
+    const bar = el("span", "rt-pbar" + (est.whole ? "" : " none")), bi = el("i");
+    bi.style.width = (est.whole ? Math.round(100 * est.left / est.whole) : 0) + "%";
+    bar.append(bi);
+    const fig = el("span", "fig"), say = el("span", "say");
+    // each part whole on its line when a narrow card wraps them
+    if (est.whole) say.append(el("span", "part", quotaLeft ? t("≈ {n} / {whole} left", { n: fmtN(est.left), whole: fmtN(est.whole) })
+      : t("≈ {n} / {whole} used", { n: fmtN(est.whole - est.left), whole: fmtN(est.whole) })));
+    if (week) {
+      const part = el("span", "part", t("{n} in 7 days", { n: fmtN(week) }));
+      // up or down on the 7 days before, whole percents; none from nothing
+      const change = prev > 0 ? Math.round(100 * (week - prev) / prev) : 0;
+      if (change) part.append(" ", el("span", "trend " + (change > 0 ? "up" : "down"), (change > 0 ? "↑" : "↓") + Math.abs(change) + "%"));
+      say.append(...(say.childNodes.length ? [" ", part] : [part])); // a space to break at
+    }
+    fig.append(say);
+    if (daily && sum(daily) > 0) fig.append(tokenChart(daily.slice(-14), days.slice(-14)));
+    line.append(name, bar, fig);
+    line.title = tipLines(
+      ...est.by.map((p) => p.name + ": " + (p.whole ? t("≈ {n} of {whole} tokens left", { n: fmtN(p.left), whole: fmtN(p.whole) }) : t("not reckoned yet"))
+        + (p.whole && p.unknown ? " · " + t("{n} not reckoned yet", { n: p.unknown }) : "")),
+      est.whole && t("Reckoned as the Usage page does: the tokens magpie sent through each account, over the share its vendor says is used. An account under 5% used isn't reckoned yet; pay-as-you-go members aren't counted."),
+      week && (prev ? t("The group's calls took {n} tokens in the last 7 days, {prev} in the 7 before", { n: fmtN(week), prev: fmtN(prev) })
+        : t("The group's calls took {n} tokens in the last 7 days", { n: fmtN(week) })),
+    );
+    return line;
+  }
+  // tokenChart: a group's tokens a day, a bar each, the last 7 days
+  // darker than the 7 before; each day's figure on hover
+  function tokenChart(daily, days) {
+    const W = 4, GAP = 1.5, H = 12, top = Math.max(...daily, 1);
+    const s = document.createElementNS(NS, "svg");
+    s.setAttribute("class", "rt-gspark");
+    s.setAttribute("viewBox", `0 0 ${daily.length * (W + GAP) - GAP} ${H}`);
+    s.setAttribute("aria-hidden", "true");
+    daily.forEach((n, k) => {
+      const h = n > 0 ? Math.max(1, H * n / top) : 0.5;
+      const r = document.createElementNS(NS, "rect");
+      r.setAttribute("x", k * (W + GAP));
+      r.setAttribute("y", H - h);
+      r.setAttribute("width", W);
+      r.setAttribute("height", h);
+      r.setAttribute("rx", 1);
+      if (k >= daily.length - 7) r.setAttribute("class", "now");
+      const tip = document.createElementNS(NS, "title");
+      tip.textContent = dayName(days[k]) + " · " + t("{n} tokens", { n: fmtN(n) });
+      r.append(tip);
+      s.append(r);
+    });
+    return s;
+  }
+  // askTokens: the groups' tokens a day, asked again at most once a
+  // minute as the groups are drawn, as askSavings is. The groups are
+  // drawn again only when a group's days changed: an answer with no
+  // group's tokens, as before it, moves nothing
+  let gTokens = null, gTokensAt = 0, gTokensSaid = "{}";
+  async function askTokens() {
+    if (!groups || document.body.classList.contains("panel") || Date.now() - gTokensAt < 60000) return;
+    gTokensAt = Date.now();
+    let got;
+    try { got = await api("usage/groups"); } catch { return; }
+    const ok = got && Array.isArray(got.days) && got.groups && typeof got.groups === "object" && !Array.isArray(got.groups);
+    const said = JSON.stringify(ok ? got.groups : {});
+    gTokens = ok ? got : null;
+    if (said === gTokensSaid) return;
+    gTokensSaid = said;
+    if (!gEdit && !gsec.contains(document.activeElement)) renderGroups();
+  }
   // decidingLine: how long the group's classifier kept its turns waiting
   // in the last 7 days (groupJSON.deciding), so what routing costs in
   // time is seen beside what it saves
@@ -8024,7 +8152,7 @@ function routingPage(part) {
       groupRowsLocale = locale;
       groupImportRow = null;
     }
-    if (!filterOnly) { groupsQuotas = typeof quotas === "undefined" ? undefined : quotas; queueMicrotask(askUpdates); queueMicrotask(askSavings); }
+    if (!filterOnly) { groupsQuotas = typeof quotas === "undefined" ? undefined : quotas; queueMicrotask(askUpdates); queueMicrotask(askSavings); queueMicrotask(askTokens); }
     // the ones switched off are listed after the ones on, each part in the
     // order the user set (justacati on X); moving one still moves it in
     // that order, which is the one agents' pickers show
@@ -10541,6 +10669,8 @@ function routingPage(part) {
       if (rest.length) { const line = memberLine(g, rest, true); line.classList.add("rt-grest"); main.append(line); }
     }
     main.append(...bars);
+    const tokens = !g.decides && tokenLine(g);
+    if (tokens) main.append(tokens);
     const saved = !g.decides && savingLine(g);
     if (saved) main.append(saved);
     const corrected = !g.decides && correctionLine(g);

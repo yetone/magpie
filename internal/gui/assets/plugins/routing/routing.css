@@ -394,7 +394,7 @@
   .rt-ghist-row { grid-template-columns: 1fr; gap: 2px; }
 }
 /* the toolbar's Hide plans: every group's quota lines folded */
-.rt-groups.rt-noplans .rt-gquota { display: none; }
+.rt-groups.rt-noplans .rt-gquota, .rt-groups.rt-noplans .rt-gtok { display: none; }
 /* a group's members line: with the plans shown, only the members no bar
    stands for (rt-grest, planRest); hidden, the whole line (rt-gall) */
 .rt-groups.rt-noplans .rt-grest, .rt-groups:not(.rt-noplans) .rt-gall { display: none; }
@@ -809,6 +809,17 @@ button.rt-session { cursor: pointer; }
 .rt-gplan .rt-pbar i { display: block; height: 100%; border-radius: inherit; background: var(--fg-2); opacity: .5; }
 .rt-gplan .rt-pbar.none { visibility: hidden; }
 .rt-gplan .fig { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* a group's tokens (tokenLine): the figure, then its 14 days as small
+   bars, the last 7 darker; the change on the week before in the line's
+   own grey, more use being neither good nor bad */
+.rt-gtok .fig { display: flex; align-items: center; gap: 8px; }
+.rt-gtok .fig .say { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-gtok .fig .trend { color: var(--muted); }
+.rt-gtok .fig .part { white-space: nowrap; }
+.rt-gtok .fig .part + .part { margin-inline-start: .4em; }
+.rt-gspark { flex: none; width: 76px; height: 12px; overflow: visible; }
+.rt-gspark rect { fill: var(--fg-2); opacity: .22; }
+.rt-gspark rect.now { opacity: .5; }
 /* a pattern the group finds models by, and how many it matches now */
 .rt-group .mem.pat code, .rt-pats code { font: var(--code-style, normal) calc(500 + var(--code-shift, 0)) 11px/1.5 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--fg-2); }
 .rt-group .mem.pat.none, .rt-pats .fbrow.none small { color: var(--amber); }
@@ -942,6 +953,8 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
   .rt-groups .rt-gplan .pv { grid-area: pv; }
   .rt-groups .rt-gplan .rt-pbar { grid-area: bar; }
   .rt-groups .rt-gplan .fig { grid-area: fig; text-align: end; }
+  .rt-groups .rt-gtok .fig { justify-content: flex-end; flex-wrap: wrap; row-gap: 3px; }
+  .rt-groups .rt-gtok .fig .say { min-width: auto; }
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .rt-group {
@@ -968,6 +981,9 @@ body.window .rt-gedit > .bar { --vfoot: 8px; }
   body.web .rt-gplan .pv { grid-area: pv; }
   body.web .rt-gplan .rt-pbar { grid-area: bar; }
   body.web .rt-gplan .fig { grid-area: fig; text-align: end; white-space: normal; overflow-wrap: normal; }
+  body.web .rt-gtok .fig { justify-content: flex-end; flex-wrap: wrap; row-gap: 3px; }
+  body.web .rt-gtok .fig .say { min-width: auto; text-align: end; }
+  body.web .rt-gtok .fig .say { white-space: normal; }
   /* how many couldn't be read goes under the figure, the name keeps its room */
   body.web .rt-gplan .fig .unk { display: block; }
   body.web .rt-pick { height: auto; min-height: 44px; padding: 8px; font-size: 12.5px; }

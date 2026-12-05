@@ -731,6 +731,34 @@ than a cent saved. It reads nothing but the usage ledger, so it adds
 nothing to a request. See `group_savings_test.go` and
 `routing-group-savings.test.cjs`.
 
+### A routing group's tokens
+
+Over its saving line, a group's row has a Tokens line (`tokenLine` in
+`plugins/routing/client.js`; the owner asked for each group's tokens
+left, used, and their trend at a glance):
+
+- what the group's plans hold and have left, added up (`planTokens`):
+  for each account the group can send through, a provider once as the
+  plan bars count them, its bar's window (`barWindow`) in tokens
+  (`windowTokens`): its own limit when the vendor counts in tokens,
+  else its whole as the Usage page reckons it (`holds.tokens`,
+  `usage.WithWindowHolds`) times the share left. An account not
+  reckoned yet (under 5% used, no clock) is left out of the sum and
+  named in the tooltip; pay-as-you-go members hold no figure. The bar
+  is what is left of the sum;
+- the group's own tokens (input and output, cache aside) over the last
+  7 days, up or down on the 7 before, and the 14 days as small bars,
+  from `GET /api/usage/groups` (`groupTokenUse` in
+  `internal/gui/group_tokens.go`): each group's tokens a day over the
+  computer's last 14 days, read from the ledger with the same rules as
+  the savings (`savingGroupOf`; a try handed on, one never sent and a
+  call of no tokens left out), kept a minute.
+
+The page asks for it as it asks for the savings (`askTokens`), with the
+same rule for drawing again. A group with neither line has none; Hide
+plans folds it with the bars. See `group_tokens_test.go` and
+`routing-group-tokens.test.cjs`.
+
 The same sum over every group is said in large type where magpie opens
 (`plugins/routing/saved.js`): a card at the top of the window sidebar's
 foot, over Settings, that opens the Routing groups page; a line at the
