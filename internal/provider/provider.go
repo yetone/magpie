@@ -678,6 +678,11 @@ type Provider struct {
 	// or in all, by its KeyID: past it, routing takes the key for used up
 	// until the period renews (see key_spend.go).
 	KeySpendCaps map[string]SpendCap `json:"keySpendCaps,omitempty"`
+	// Budgets is, for a provider of API keys, how much the whole provider
+	// may spend a day, a week or a month, at most one a period, as the
+	// Usage page prices its calls (#1410): past one, routing takes the
+	// provider for used up until that period renews (see budget.go).
+	Budgets []SpendCap `json:"budgets,omitempty"`
 	// KeyOwnBalances is, for a provider of API keys whose vendor tells no
 	// balance, what the user typed is left on each key, by its KeyID: the
 	// key's card shows it less what magpie priced its calls at since
@@ -1190,6 +1195,7 @@ func (p Provider) clone() Provider {
 	p.AccountCaps = maps.Clone(p.AccountCaps)
 	p.AccountNames = maps.Clone(p.AccountNames)
 	p.KeySpendCaps = maps.Clone(p.KeySpendCaps)
+	p.Budgets = slices.Clone(p.Budgets)
 	p.KeyOwnBalances = maps.Clone(p.KeyOwnBalances)
 	p.KeyPriceRates = maps.Clone(p.KeyPriceRates)
 	p.KeyRateFactors = maps.Clone(p.KeyRateFactors)
@@ -2302,6 +2308,7 @@ func normalize(p Provider) Provider {
 	p.AccountWindowAmounts = normalWindowAmounts(p.AccountWindowAmounts)
 	p.AccountNames = normalAccountNames(p.AccountNames)
 	p.KeySpendCaps = normalKeySpendCaps(p.KeySpendCaps)
+	p.Budgets = normalBudgets(p.Budgets)
 	p.KeyOwnBalances = normalKeyOwnBalances(p.KeyOwnBalances)
 	p.KeyPriceRates = normalKeyPriceRates(p.KeyPriceRates)
 	p.KeyRateFactors = normalKeyRateFactors(p.KeyRateFactors)

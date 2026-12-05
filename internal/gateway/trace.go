@@ -483,6 +483,13 @@ type Weighed struct {
 	SpendAmount float64    `json:"spendAmount,omitempty"`
 	SpendCur    string     `json:"spendCur,omitempty"`
 	SpendRate   float64    `json:"spendRate,omitempty"`
+	// Budget: the SpendCap is the provider's budget for SpendPeriod (day,
+	// week or month, #1410), not a key's; SpendFlight is what its
+	// requests under way are held at besides Spent, BudgetUnread that
+	// what it spent can't be read, so it is held rather than guessed
+	Budget       bool    `json:"budget,omitempty"`
+	BudgetUnread bool    `json:"budgetUnread,omitempty"`
+	SpendFlight  float64 `json:"spendFlight,omitempty"`
 	// Credits: an account that goes on past its allowance on its credits
 	// (spendsCredits: a Codex account let spend them, a plugin's holding a
 	// trial's): all but used up, it still answers, and goes before those

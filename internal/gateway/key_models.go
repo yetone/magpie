@@ -758,14 +758,15 @@ func allowedKey(who access.Identity, p provider.Provider, model string) (provide
 // key may not use. A provider with no key and no account (a local ollama)
 // is itself.
 func (s *Server) onKeys(r *http.Request, p provider.Provider, model, asked string) ([]candidate, int, string) {
-	if p.Account == nil && p.Key == "" {
+	if p.Account == nil && p.Key == "" && len(p.BudgetsOn()) == 0 {
 		return []candidate{{p: p, model: model, rest: p.ID}}, 0, ""
 	}
 	q := p.Alone()
 	cs, pl := s.plan(q, model, provider.Chat)
 	if len(cs) == 0 && slices.ContainsFunc(pl.left, func(w Weighed) bool { return w.Capped > 0 }) {
-		// every key held at its spend cap: refused as a chat or a drawing
-		// is (drawingAccounts), never sent on regardless
+		// every key held at its spend cap, or the provider at its
+		// budget (#1410): refused as a chat or a drawing is
+		// (drawingAccounts), never sent on regardless
 		msg, _ := cappedError(asked, pl.left, time.Now())
 		return nil, http.StatusTooManyRequests, msg
 	}

@@ -116,3 +116,10 @@ func modelPrice(s settings.Settings, pid string, ids []string, tokens int64, now
 func inputAt(pr catalog.Price, tokens int64, now time.Time) float64 {
 	return pr.In(now).At(int(min(tokens, 1<<31-1))).Input / 1e6
 }
+
+// HoldPrice is holdPrice for the gateway's other holds: what a token of
+// a request for model is held at in USD, a provider's budget's in-flight
+// requests among them (gateway's budgetTake, #1410).
+func HoldPrice(model string, tokens int64, now time.Time) float64 {
+	return holdPrice(model, tokens, now)
+}

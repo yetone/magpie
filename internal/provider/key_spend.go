@@ -108,6 +108,11 @@ func (c SpendCap) Window(now time.Time) (start, reset time.Time) {
 	switch c.Period {
 	case SpendMonth:
 		return time.Date(y, m, 1, 0, 0, 0, 0, loc), time.Date(y, m+1, 1, 0, 0, 0, 0, loc)
+	case SpendWeek:
+		// a provider's budget's (budget.go): from Monday, as a gateway
+		// key's weekly limit (access.Window)
+		back := (int(now.Weekday()) + 6) % 7
+		return time.Date(y, m, d-back, 0, 0, 0, 0, loc), time.Date(y, m, d-back+7, 0, 0, 0, 0, loc)
 	case SpendTotal:
 		return c.Since, time.Time{}
 	}

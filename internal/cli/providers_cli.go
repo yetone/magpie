@@ -143,6 +143,10 @@ const providerUsage = `usage:
                                           how much an API key may spend, in USD as the Usage page prices its calls,
                                           a day (the default), a month or in all from now: at it, routing takes the
                                           key for used up and goes on to the other keys and the fallbacks
+  magpie provider budget <id> [day|week|month <amount>|off]
+                                          how much a provider of API keys may spend a day, a week or a month, every
+                                          key and model together, in USD (or ¥) as the Usage page prices its calls:
+                                          at one, routing skips the provider until that period renews
   magpie provider key-rate <id> [key [rate|default | factor <f>|default]]
                                           the price rate one API key bills at against the official price, as a relay
                                           bills its key groups apart (e.g. 0.5): the Usage page counts that key's calls
@@ -801,6 +805,8 @@ func providerCmd(args []string) error {
 		return keyAccessKeyCmd(rest)
 	case "spend-cap", "spend-caps":
 		return spendCapCmd(rest)
+	case "budget", "budgets":
+		return budgetCmd(rest)
 	case "key-rate", "key-rates":
 		return keyRateCmd(rest)
 	case "endpoint-rate", "endpoint-rates":

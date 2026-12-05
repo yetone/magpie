@@ -192,6 +192,8 @@ func readSpent(keyID string, start time.Time) float64 {
 
 // spentNew counts a call Append wrote in the sums of its key kept.
 func spentNew(r Record) {
+	// and in its provider's, for its budgets
+	providerSpentNew(r)
 	if !spendCounts(r) {
 		return
 	}
