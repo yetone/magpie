@@ -82,9 +82,14 @@ function near1(a, b) {
 // a word's pieces: a run of Chinese or Japanese longer than two by its
 // two-character words, anything else whole
 const pieces = (w) => !CJK.test(w) || w.length <= 2 ? [w] : [...w].slice(0, -1).map((c, i) => c + w[i + 1]);
+// a Latin piece of three letters or fewer counts as a word of its own, as
+// a concept's short words do: "up" and "on" of "warm up on reset" were
+// found in "supported regions", and with warm-ups off, half the pieces
+// "near" made Claude's region hold a hit (#7605)
 const piecesIn = (ps, text) => {
   let toks = null;
-  return ps.filter((p) => text.includes(p) || (p.length > 3 && !CJK.test(p) && (toks ||= text.split(/[^\p{L}\p{N}]+/u)).some((x) => near1(p, x)))).length;
+  const tok = () => (toks ||= text.split(/[^\p{L}\p{N}]+/u));
+  return ps.filter((p) => CJK.test(p) ? text.includes(p) : p.length > 3 ? text.includes(p) || tok().some((x) => near1(p, x)) : tok().includes(p)).length;
 };
 // findQuery: what a place must say for the words. By default the words
 // themselves (every one in a place's text) or, by its name, a setting a
