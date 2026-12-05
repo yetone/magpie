@@ -43,6 +43,8 @@ function unzip(buf) {
 }
 
 const dir = path.join(__dirname, "..", "..", "gateway", "chatpage");
+// SCRIPT is the path chatpage.go serves magpie.js at (chatPageScript).
+const SCRIPT = /\bchatPageScript = "([^"]+)"/.exec(fs.readFileSync(path.join(dir, "..", "chatpage.go"), "utf8"))[1];
 const MAIN = "static/js/main.9820cd3a.js";
 const GO = fs.readFileSync(path.join(dir, "..", "chatpage.go"), "utf8");
 // goConst is a backquoted string constant of chatpage.go's, null when it
@@ -67,8 +69,8 @@ function pageFiles() {
   const index = files.get("index.html").toString("utf8");
   const tag = `<script defer src="${MAIN}`;
   assert(index.includes(tag));
-  files.set("index.html", Buffer.from(index.replace(tag, `<script defer src="magpie.js"></script>${tag}`)));
-  files.set("magpie.js", fs.readFileSync(path.join(dir, "magpie.js")));
+  files.set("index.html", Buffer.from(index.replace(tag, `<script defer src="${SCRIPT}"></script>${tag}`)));
+  files.set(SCRIPT, fs.readFileSync(path.join(dir, "magpie.js")));
   return files;
 }
 

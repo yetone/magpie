@@ -2805,7 +2805,10 @@ and where it names itself "API 使用 demo" (its tab's title and its
 sidebar's head, in both its languages) it is served as "magpie chat"
 (`chatPageEdits`, `TestChatPageCallsItselfMagpieChat`); its LICENSE is
 served unchanged.
-`chatpage/magpie.js`, added to its index.html, gives the page the key
+`chatpage/magpie.js`, added to its index.html and served as
+`/deepseek-chat/page.js` (`chatPageScript`; no path the page is served
+at names magpie, since EasyPrivacy's generic `/magpie.js` rule had uBlock
+Origin block it, `TestChatPageNamesNoMagpie`), gives the page the key
 `magpie-deepseek-chat` on this computer (an agent key, counted as
 `deepseek-chat`) on every load, a key typed there before included, and
 hides Settings › Data's API key cell, so the page never asks for a key
