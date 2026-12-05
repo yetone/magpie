@@ -181,7 +181,7 @@
     b.setAttribute("aria-label", g.name || g.id);
     // once for each reading of the row whose figure the evidence's isn't
     const p = b.proof;
-    if (b.dataset.state !== "loading" && b.forRow !== g && (!p || p.cost !== g.cost || p.alone !== g.alone || p.calls !== g.calls)) {
+    if (b.dataset.state !== "loading" && b.forRow !== g && (!p || p.cost !== g.cost || p.alone !== g.alone || p.calls !== g.calls || (p.unpriced || 0) !== (g.unpriced || 0))) {
       b.forRow = g;
       load(b, g, period);
     } else if (p && b.dataset.state !== "loading" && b.drawnIn !== inSum(1).join(" ")) fill(b, p); // Settings' currency moved
