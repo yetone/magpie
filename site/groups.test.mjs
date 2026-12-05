@@ -245,6 +245,63 @@ test("groups: the list has the listed groups alone, the most used or the newest 
   assert.equal(p1.more, false);
 });
 
+test("groups: Most popular is the most new users and likes this week, Most liked the most likes", async () => {
+  const s = setup();
+  const now = Date.now();
+  const DAY = 864e5;
+  const old = await share(s, { title: "Old" });
+  const rising = await share(s, { title: "Rising" });
+  const loved = await share(s, { title: "Loved" });
+  for (const gid of [old.id, rising.id, loved.id]) s.env.SHARES_DB.raw.prepare("UPDATE groups SET created = ? WHERE id = ?").run(now - 30 * DAY, gid);
+  const report = (d, groups, t) => api(req("POST", "/api/groups/report", { body: { id: DEV(d), groups } }), s.env, s.ctx, t);
+  // Old: three users who began twenty days ago and still use it
+  for (const d of [1, 2, 3]) {
+    assert.equal((await report(d, [old.id], now - 20 * DAY)).status, 200);
+    assert.equal((await report(d, [old.id], now)).status, 200);
+  }
+  // Rising: one user and one like this week; Loved: three older likes
+  assert.equal((await report(4, [rising.id], now)).status, 200);
+  const like = (d, group, t, web = true) => api(req("POST", "/api/groups/like", { body: { id: DEV(d), group, on: true, web } }), s.env, s.ctx, t);
+  assert.equal((await like(5, rising.id, now - DAY)).status, 200);
+  for (const d of [6, 7, 8]) assert.equal((await like(d, loved.id, now - 10 * DAY)).status, 200);
+  const list = async (q) => {
+    store.clear();
+    const r = await api(req("GET", "/api/groups" + q), s.env, s.ctx, now);
+    assert.equal(r.status, 200);
+    return (await r.json()).groups;
+  };
+  assert.deepEqual((await list("?sort=top")).map((g) => g.title), ["Old", "Rising", "Loved"]);
+  assert.deepEqual((await list("?sort=hot")).map((g) => g.title), ["Rising", "Old", "Loved"]);
+  assert.deepEqual((await list("?sort=liked")).map((g) => g.title), ["Loved", "Rising", "Old"]);
+  assert.ok((await list("?sort=hot")).every((g) => !("hot" in g)));
+  assert.deepEqual((await list("?sort=nope")).map((g) => g.title), ["Old", "Rising", "Loved"]);
+  assert.equal((await like(9, loved.id, now, false)).status, 200);
+  const row = s.env.SHARES_DB.raw.prepare("SELECT day, first FROM group_uses WHERE device = ? AND gid = ?").get(DEV(9), loved.id);
+  assert.equal(row.first, row.day);
+  // rows from before the days were kept are new only for a group shared
+  // this week
+  s.env.SHARES_DB.raw.prepare("UPDATE group_uses SET first = NULL").run();
+  s.env.SHARES_DB.raw.prepare("UPDATE group_likes SET day = NULL").run();
+  assert.deepEqual((await list("?sort=hot")).map((g) => g.title), ["Old", "Loved", "Rising"]);
+  s.env.SHARES_DB.raw.prepare("UPDATE groups SET created = ? WHERE id = ?").run(now - DAY, loved.id);
+  assert.deepEqual((await list("?sort=hot")).map((g) => g.title), ["Loved", "Old", "Rising"]);
+});
+
+test("groups: tables made before Most popular get its columns, and keep their rows", async () => {
+  const s = setup();
+  const raw = s.env.SHARES_DB.raw;
+  raw.exec("CREATE TABLE group_uses (device TEXT NOT NULL, gid TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (device, gid))");
+  raw.exec("CREATE TABLE group_likes (device TEXT NOT NULL, gid TEXT NOT NULL, PRIMARY KEY (device, gid))");
+  raw.prepare("INSERT INTO group_likes (device, gid) VALUES (?, ?)").run(DEV(1), "aaaaaaaaaaaa");
+  const a = await share(s, { title: "After" });
+  const cols = (t) => raw.prepare(`PRAGMA table_info(${t})`).all().map((r) => r.name);
+  assert.ok(cols("group_uses").includes("first"));
+  assert.ok(cols("group_likes").includes("day"));
+  assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM group_likes").get().n, 1);
+  const r = await api(req("GET", "/api/groups?sort=hot"), s.env, s.ctx);
+  assert.deepEqual((await r.json()).groups.map((g) => g.id), [a.id]);
+});
+
 test("groups: the list is kept at the edge; the version check never is", async () => {
   const s = setup();
   await share(s, { title: "First" });

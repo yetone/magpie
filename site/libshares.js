@@ -20,9 +20,10 @@
 //   - DELETE /api/library/<kind>/<id>, with the token (or the site's admin
 //     token, SHARE_ADMIN), takes it down for good.
 //   - GET /api/library/<kind>/<id> is one, with its users and likes; GET
-//     /api/library/<kind>?sort=top|new&q=&page= the listed ones of that
-//     kind, a page at a time; GET /api/library/<kind>?ids=a,b the version
-//     of each of these, listed or not.
+//     /api/library/<kind>?sort=top|hot|liked|new&q=&page= the listed ones
+//     of that kind, a page at a time, in groups.js's orders; GET
+//     /api/library/<kind>?ids=a,b the version of each of these, listed or
+//     not.
 //   - POST /api/library/report {id, items} is the app's daily report of the
 //     shared rules and instructions it has imported and still has, both
 //     kinds in one list, under its random install id: an item's users are
@@ -38,7 +39,7 @@
 // likes in lib_likes, and each address's asks in the asks table groups.js
 // and shares.js keep too, under hashes of their own.
 
-import { json, refuse, sha256, randomID, randomToken, randomNonce, same, held, day, edge, bodyOf, esc, langOf, HEART, THEME, COPY, headers } from "./groups.js";
+import { json, refuse, sha256, randomID, randomToken, randomNonce, same, held, day, edge, bodyOf, esc, langOf, HEART, THEME, COPY, headers, addColumns, SORTS } from "./groups.js";
 
 const SITE = "https://usemagpie.ai";
 export const KINDS = ["rules", "instructions"];
@@ -85,16 +86,26 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS lib_likes_sid ON lib_likes (sid)",
   "CREATE TABLE IF NOT EXISTS asks (who TEXT NOT NULL, hour INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (who, hour))",
 ];
+// columns added since the tables were made, as groups.js's: the day a
+// user first reported an item and the day a like was given, for Most
+// popular
+const COLUMNS = [
+  ["lib_uses", "first", "TEXT"],
+  ["lib_likes", "day", "TEXT"],
+];
 // the tables are made once an isolate, for each database it is given
 const made = new WeakMap();
 function schema(db) {
   if (!made.has(db))
     made.set(
       db,
-      db.batch(SCHEMA.map((s) => db.prepare(s))).catch((e) => {
-        made.delete(db);
-        throw e;
-      }),
+      db
+        .batch(SCHEMA.map((s) => db.prepare(s)))
+        .then(() => addColumns(db, COLUMNS))
+        .catch((e) => {
+          made.delete(db);
+          throw e;
+        }),
     );
   return made.get(db);
 }
@@ -221,9 +232,24 @@ function itemOf(kind, r) {
 
 // counted is each item's users this week and its likes
 const COUNTED = `(SELECT COUNT(*) FROM lib_uses u WHERE u.sid = s.id AND u.day >= ?1) AS uses, (SELECT COUNT(*) FROM lib_likes l WHERE l.sid = s.id) AS likes`;
+// popular is how many began to use an item or liked it in the week to
+// ?1, the day a week ago; a row from before the days were kept is as new
+// as its item when the item was shared since then
+const popular = (now) => {
+  const fresh = `s.created >= ${Math.floor(now - WEEK)}`;
+  return `(SELECT COUNT(*) FROM lib_uses u WHERE u.sid = s.id AND u.day >= ?1 AND (u.first >= ?1 OR (u.first IS NULL AND ${fresh}))) + (SELECT COUNT(*) FROM lib_likes l WHERE l.sid = s.id AND (l.day >= ?1 OR (l.day IS NULL AND ${fresh}))) AS hot`;
+};
+// ORDER is each sort's order, as groups.js's: the most used this week,
+// the most new users and likes this week, the most liked, the newest
+const ORDER = {
+  top: "uses DESC, likes DESC, s.updated DESC",
+  hot: "hot DESC, uses DESC, likes DESC, s.created DESC",
+  liked: "likes DESC, uses DESC, s.updated DESC",
+  new: "s.created DESC",
+};
 
-// listed is a page of the listed items of kind, the most used or the
-// newest first, matching q if there is one
+// listed is a page of the listed items of kind in sort's order (ORDER),
+// matching q if there is one
 export async function listed(db, kind, { sort = "top", q = "", page = 0 } = {}, now = Date.now()) {
   const args = [day(now - WEEK), kind];
   let where = "s.kind = ?2 AND s.public = 1";
@@ -231,9 +257,9 @@ export async function listed(db, kind, { sort = "top", q = "", page = 0 } = {}, 
     args.push("%" + q.toLowerCase().replace(/[\\%_]/g, (c) => "\\" + c) + "%");
     where += " AND (lower(s.title) LIKE ?3 ESCAPE '\\' OR lower(s.description) LIKE ?3 ESCAPE '\\' OR lower(s.name) LIKE ?3 ESCAPE '\\' OR lower(s.text) LIKE ?3 ESCAPE '\\')";
   }
-  const order = sort === "new" ? "s.created DESC" : "uses DESC, likes DESC, s.updated DESC";
+  const order = ORDER[sort] || ORDER.top;
   const { results } = await db
-    .prepare(`SELECT s.id, s.title, s.description, s.author, s.version, s.updated, s.created, s.name, s.paths, s.excerpt, s.chars, ${COUNTED} FROM lib_shares s WHERE ${where} ORDER BY ${order} LIMIT ${PER_PAGE + 1} OFFSET ${page * PER_PAGE}`)
+    .prepare(`SELECT s.id, s.title, s.description, s.author, s.version, s.updated, s.created, s.name, s.paths, s.excerpt, s.chars, ${COUNTED}${sort === "hot" ? ", " + popular(now) : ""} FROM lib_shares s WHERE ${where} ORDER BY ${order} LIMIT ${PER_PAGE + 1} OFFSET ${page * PER_PAGE}`)
     .bind(...args)
     .all();
   return {
@@ -264,7 +290,7 @@ async function one(db, kind, id, now) {
 // the list's query, as read: sort, q and page, cleaned
 function query(url) {
   const p = url.searchParams;
-  const sort = p.get("sort") === "new" ? "new" : "top";
+  const sort = SORTS.includes(p.get("sort")) ? p.get("sort") : "top";
   const q = (p.get("q") || "").replace(/[\0-\x1f\x7f]/g, "").trim().slice(0, MAX_QUERY);
   const page = Math.min(Math.max(parseInt(p.get("page") || "0", 10) || 0, 0), 1000);
   return { sort, q, page };
@@ -396,7 +422,7 @@ async function report(req, db, now) {
   const today = day(now);
   await db.batch([
     db.prepare("DELETE FROM lib_uses WHERE device = ?1 AND sid NOT IN (SELECT value FROM json_each(?2))").bind(b.id, JSON.stringify(have)),
-    ...have.map((s) => db.prepare("INSERT INTO lib_uses (device, sid, day) VALUES (?1, ?2, ?3) ON CONFLICT (device, sid) DO UPDATE SET day = ?3").bind(b.id, s, today)),
+    ...have.map((s) => db.prepare("INSERT INTO lib_uses (device, sid, day, first) VALUES (?1, ?2, ?3, ?3) ON CONFLICT (device, sid) DO UPDATE SET day = ?3").bind(b.id, s, today)),
   ]);
   return json({ ok: true });
 }
@@ -414,10 +440,10 @@ async function like(req, db, now) {
     b.on === false
       ? [db.prepare("DELETE FROM lib_likes WHERE device = ?1 AND sid = ?2").bind(b.id, b.item)]
       : [
-          db.prepare("INSERT OR IGNORE INTO lib_likes (device, sid) VALUES (?1, ?2)").bind(b.id, b.item),
+          db.prepare("INSERT OR IGNORE INTO lib_likes (device, sid, day) VALUES (?1, ?2, ?3)").bind(b.id, b.item, day(now)),
           ...(b.web === true
             ? []
-            : [db.prepare("INSERT INTO lib_uses (device, sid, day) VALUES (?1, ?2, ?3) ON CONFLICT (device, sid) DO UPDATE SET day = ?3").bind(b.id, b.item, day(now))]),
+            : [db.prepare("INSERT INTO lib_uses (device, sid, day, first) VALUES (?1, ?2, ?3, ?3) ON CONFLICT (device, sid) DO UPDATE SET day = ?3").bind(b.id, b.item, day(now))]),
         ],
   );
   const row = await db.prepare("SELECT COUNT(*) AS n FROM lib_likes WHERE sid = ?1").bind(b.item).first();
