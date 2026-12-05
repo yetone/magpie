@@ -414,8 +414,11 @@ type Weighed struct {
 	// DueBy: "reset" when Due is when an auto-used Codex reset about to
 	// run out starts the windows again, sooner than they renew (#717);
 	// "expiry" when it is when credits in them expire, sooner than they
-	// renew (Allowance.Pace)
-	DueBy string `json:"dueBy,omitempty"`
+	// renew (Allowance.Pace); "short" when it is when a short window
+	// beside the week renews, whose share left (DueLeft) caps what of the
+	// week can be spent before then (Allowance.PaceShort)
+	DueBy   string  `json:"dueBy,omitempty"`
+	DueLeft float64 `json:"dueLeft,omitempty"`
 	// Unreached: how many of Renews' windows, the biggest first, Smart
 	// passes over, as what they have left can't be used up before they
 	// renew unless the next one's is used first: the next one ranks it
@@ -753,6 +756,8 @@ func weighed(c candidate, p provider.Provider, wg weighing, fallback bool, from 
 				w.DueBy = "reset"
 			case l.dueExpiry:
 				w.DueBy = "expiry"
+			case l.dueShort:
+				w.DueBy, w.DueLeft = "short", l.dueLeft
 			}
 		}
 		if rs := l.restarts; !rs.IsZero() && len(l.soon) > 0 && rs.Equal(l.soon[0]) {

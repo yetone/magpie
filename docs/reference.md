@@ -2526,7 +2526,19 @@ each of these groups ordered by the share used.
   share of the week left divided by the hours until the week renews (at
   least 1): 60% left with 20 hours to go is 3 per hour. With two weekly
   windows that count the model (Opus's own and the general one), the lower
-  pace counts. An account with no week goes by its 5 hours. Credits in a
+  pace counts. Beside a week, the 5 hours cap what of the week can be
+  spent before they renew: what they have left, as a share of the week,
+  divided by the hours until they renew (at least 1), is the pace when it
+  is the lower. How many 5 hours a week holds is the vendor's own counts of
+  the two when it tells both in one unit, else what magpie measured from
+  its own calls in each whole window (the Usage cards' figure: cost at API
+  prices, else tokens), else 7, scaled to the windows' spans; a ratio under
+  1 or over the 5 hours a week could hold is not believed. An account 40%
+  into its week with 100 hours to go (0.6 per hour) but 12% left of its 5
+  hours renewing in 4.5 hours goes by 12 / 7 / 4.5 = 0.38, after one 50%
+  into its week with fresh 5 hours (0.5). A window of under an hour is a
+  rate cap and doesn't count here. An account with no week goes by its 5
+  hours. Credits in a
   window that expire before it renews (WorkBuddy's check-in credits) count
   as lost then: their share of the window, divided by the hours until they
   expire (at least 1), is the window's pace when it is the higher, so 70 of

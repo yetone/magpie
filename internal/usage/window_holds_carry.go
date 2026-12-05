@@ -73,6 +73,29 @@ func carrySave(now time.Time) {
 	carry.dirty, carry.wroteAt = false, now
 }
 
+func carryKey(card, user, line string) string {
+	return card + "\\x00" + strings.ToLower(user) + "\\x00" + line
+}
+
+func init() { provider.KeptWhole = keptWhole }
+
+// keptWhole is the last whole told for an account's window, for routing
+// to weigh its five hours against its week by (provider.ShortRatio); nil
+// when none was.
+func keptWhole(card, user, line string) *provider.WindowHolds {
+	if user == "" {
+		return nil
+	}
+	carry.Lock()
+	defer carry.Unlock()
+	c, ok := carryLoad()[carryKey(card, user, line)]
+	if !ok {
+		return nil
+	}
+	h := c.Holds
+	return &h
+}
+
 // carryHolds is qs with each window that tells its whole noted, and each
 // that can't yet (HoldsLow, HoldsNoneRouted) given the whole of an earlier
 // window of the same account, if one was told. qs is left as it is.
@@ -95,7 +118,7 @@ func carryHolds(qs []provider.SubscriptionQuota, now time.Time) []provider.Subsc
 			if !ok {
 				continue
 			}
-			k := q.Provider + "\\x00" + strings.ToLower(q.User) + "\\x00" + w.LineName()
+			k := carryKey(q.Provider, q.User, w.LineName())
 			if w.Holds != nil {
 				h := *w.Holds
 				if old, had := m[k]; !had || old.End != end || old.Holds.Tokens != h.Tokens || old.Holds.Cost != h.Cost {

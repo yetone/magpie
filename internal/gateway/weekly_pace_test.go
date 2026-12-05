@@ -50,7 +50,7 @@ func TestWeeklyPace(t *testing.T) {
 
 	// the owner's case: 80% used renewing in an hour has the most to lose
 	share["a@x.com"] = week(40, 5*24*time.Hour) // 60 left / 120 h = 0.5
-	share["b@x.com"] = week(80, time.Hour)      // 20 left / 1 h = 20
+	share["b@x.com"] = week(80, time.Hour)      // 20 left in 1 h; its five hours let 90 / 7 ≈ 12.9 through
 	if got := order(acct("a@x.com"), acct("b@x.com")); got != "ba" {
 		t.Fatalf("imminent renewal first: %s", got)
 	}
@@ -178,9 +178,16 @@ func TestWeeklyPace(t *testing.T) {
 	if got := order(acct("b@x.com"), acct("a@x.com")); got != "ab" {
 		t.Fatalf("five hours alone ahead of a far week: %s", got)
 	}
-	share["b@x.com"] = week(60, time.Hour)
+	share["b@x.com"] = provider.Allowance{{Used: 60, Resets: now.Add(time.Hour), Span: 7 * 24 * time.Hour}}
 	if got := order(acct("a@x.com"), acct("b@x.com")); got != "ba" {
 		t.Fatalf("a week renewing sooner with more to lose first: %s", got)
+	}
+	// with five hours beside that week, only what they have left can be
+	// spent before it renews: 90 of them, a seventh of the week each, is
+	// 12.9 an hour, behind the five hours alone (xianhongtao on Discord)
+	share["b@x.com"] = week(60, time.Hour)
+	if got := order(acct("b@x.com"), acct("a@x.com")); got != "ab" {
+		t.Fatalf("a week capped by its five hours: %s", got)
 	}
 	// three paces a twelfth apart: alike pairwise all round, yet an order
 	// — bands drawn from the top, so the first two are alike and the
@@ -226,10 +233,11 @@ func TestWeeklyPace(t *testing.T) {
 		t.Fatal("a key before a subscription")
 	}
 	// the trace tells the pace and the window it went by, the week's
+	// (20 / 2 h, under what its five hours let through: 90 / 7 / 1 h)
 	share["a@x.com"] = week(40, 5*24*time.Hour)
-	share["b@x.com"] = week(80, time.Hour)
+	share["b@x.com"] = week(80, 2*time.Hour)
 	got, wg := weigh(p, []candidate{acct("a@x.com"), acct("b@x.com")}, "gpt-5.6-sol", provider.Chat)
-	if w := weighed(got[0], p, wg, false, provider.Chat); w.Pace < 19 || w.Pace > 21 || w.Due == nil || !w.Due.Equal(share["b@x.com"][1].Resets) {
+	if w := weighed(got[0], p, wg, false, provider.Chat); w.Pace < 9.5 || w.Pace > 10.5 || w.Due == nil || !w.Due.Equal(share["b@x.com"][1].Resets) || w.DueBy != "" {
 		t.Fatalf("the trace: pace %v due %v", w.Pace, w.Due)
 	}
 	// Least used keeps its meaning: the most left first, whatever renews when
