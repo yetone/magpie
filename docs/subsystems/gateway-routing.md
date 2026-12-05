@@ -363,7 +363,11 @@ page opens it from History in a group's row menu or editor heading
 (`historySheet`): the versions newest first, each with the fields it
 changed, and the picked one told apart field by field from Now (or Now
 from the version before it), or from another version through Compare
-with…. `TestGroupHistory*`, `TestUnreadableGroupHistoryLeftAlone`,
+with…. A version is read as Go wrote it, so a list it leaves out when
+empty (`match`, `levels`, `accounts`, `keys` and the others marked
+`omitempty`) is an empty list there, and adding or removing one is told
+item by item (`histVal`; #9083, where the sheet threw and never opened).
+`TestGroupHistory*`, `TestUnreadableGroupHistoryLeftAlone`,
 `group-history.test.cjs`.
 
 ## Codex titles, descriptions, summaries and predictions

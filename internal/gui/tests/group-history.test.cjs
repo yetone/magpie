@@ -6,6 +6,10 @@
 // told apart from Now, and Compare with… picks the other side. Restore
 // sends groups/restore with the version, and the sheet comes back with
 // the restore as the newest version. A group with no history says so.
+// Versions that add and then remove the lists Go leaves out when empty
+// (match, levels, accounts, keys: missing from the version, not []) open
+// and are told apart item by item (#9083: the sheet threw "x.filter is not
+// a function" and never opened).
 // At 420px and 1024px, in every language, Chromium and WebKit.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -26,15 +30,16 @@ const V2 = { id: "mine", name: "Mine", members: ["a/small", "a/eye"], routing: "
 // Eye put first, the routing and a note set
 const V3 = { id: "mine", name: "Mine", members: ["a/eye", "a/small"], routing: "", note: "night shift" };
 const at = (min) => new Date(Date.now() - min * 60000).toISOString();
+// #9083: none of the omitempty lists, then each of them set, then none
+// again, as provider.Group's JSON has them: left out, not empty
+const L1 = { id: "mine", name: "Mine", members: ["a/big"], routing: "order" };
+const L2 = { ...L1, match: ["a/e*"], levels: ["low", "high"], accounts: ["a/me@example.com"], keys: ["team"] };
+const L3 = { ...L1 };
 
-function serve(lang, posts) {
+function serve(lang, posts, kept = [V1, V2, V3]) {
   const state = { agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
-  let versions = [
-    { v: 1, at: at(300), kind: "created", group: V1 },
-    { v: 2, at: at(60), kind: "changed", group: V2 },
-    { v: 3, at: at(5), kind: "changed", group: V3 },
-  ];
-  let mine = V3;
+  let versions = kept.map((group, i) => ({ v: i + 1, at: at([300, 60, 5][i]), kind: i ? "changed" : "created", group }));
+  let mine = kept[kept.length - 1];
   const groups = () => ({ models, pools: [], deciders: [], found: true, links: {}, from: {},
     groups: [
       { id: "first", name: "First", members: ["a/big"], ready: true, memberInfo: info(["a/big"]) },
@@ -75,7 +80,7 @@ function serve(lang, posts) {
   };
 }
 
-async function open(t, engine, lang, width) {
+async function open(t, engine, lang, width, kept) {
   const errors = [], posts = [];
   const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
   const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
@@ -89,7 +94,7 @@ async function open(t, engine, lang, width) {
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.stack || e.message); });
-  await page.route("**/*", serve(lang, posts));
+  await page.route("**/*", serve(lang, posts, kept));
   await page.goto("http://magpie.test/?view=groups");
   await page.locator('.rt-groups > .rt-group[data-id="mine"]').waitFor();
   const say = (k, v) => page.evaluate(([k, v]) => t(k, v), [k, v || {}]);
@@ -156,6 +161,44 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await after.nth(0).locator("b").textContent(), await say("Restored v{n}", { n: 1 }));
         assert.equal(await after.nth(0).getAttribute("aria-pressed"), "true");
         assert.deepEqual(await page.locator('.rt-group[data-id="mine"]').evaluate((r) => r.textContent.includes("Eye")), false);
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
+  for (const lang of LANGS) {
+    for (const width of lang === "en" ? [420, 1024] : [420]) {
+      test(`${engine} ${lang} ${width}px: versions that add and remove the lists Go leaves out open and are told apart (#9083)`, async (t) => {
+        const { page, errors, say } = await open(t, engine, lang, width, [L1, L2, L3]);
+        await page.locator('.rt-group[data-id="mine"]').click({ button: "right" });
+        await page.locator(".row-menu .rm-item", { hasText: await say("History…") }).click();
+        const sheet = page.locator("#modal .rt-ghist");
+        // the old code caught the TypeError and only said it in the status
+        await sheet.waitFor().catch(async (e) => { throw new Error(`History didn't open; status: ${await page.locator("#status").textContent()}\n${e.message}`); });
+        const labels = [await say("Patterns"), await say("Levels"), await say("Accounts"), await say("Gateway keys")];
+        const items = sheet.locator(".rt-ghist-v");
+        assert.equal(await items.count(), 3);
+        // each version says what it changed: the four lists, added in v2
+        // and removed in v3
+        const what = labels.join(await say(", "));
+        assert.equal(await items.nth(0).locator(".what").textContent(), what);
+        assert.equal(await items.nth(1).locator(".what").textContent(), what);
+        // Now against v2: each item taken out
+        assert.deepEqual(await rows(sheet), [
+          [labels[0], "− a/e*"], [labels[1], "− low|− high"], [labels[2], "− a/me@example.com"], [labels[3], "− team"],
+        ]);
+        // v2 against Now: each item put in
+        await items.nth(1).click();
+        assert.equal(await sheet.locator(".rt-ghist-head > span").textContent(), await say("{from} → {to}", { from: await say("Now"), to: "v2" }));
+        assert.deepEqual(await rows(sheet), [
+          [labels[0], "+ a/e*"], [labels[1], "+ low|+ high"], [labels[2], "+ a/me@example.com"], [labels[3], "+ team"],
+        ]);
+        await inside(page, width, sheet.locator(".rt-ghist-list"), sheet.locator(".rt-ghist-diff"));
+        // v1 against Now: none of the lists either time, nothing told apart
+        await items.nth(2).click();
+        assert.equal(await sheet.locator(".rt-ghist-row").count(), 0);
+        assert.equal(await sheet.locator(".rt-ghist-diff > .hint").textContent(), await say("The same as {v}", { v: await say("Now") }));
+        if (process.env.ARTIFACT_DIR) await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-history-lists-${engine}-${lang}-${width}.png`) });
+        assert.equal(await page.locator("#status.err").count(), 0, await page.locator("#status").textContent());
         assert.deepEqual(errors, []);
       });
     }

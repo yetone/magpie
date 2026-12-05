@@ -8370,15 +8370,21 @@ function routingPage(part) {
     ["classifyPrompt", "Classifier prompt"], ["classifyImage", "Images"], ["review", "Review"], ["accounts", "Accounts", "list"], ["keys", "Gateway keys", "list"],
     ["redact", "Masking"], ["fast", "Fast", "list"], ["ultra", "Ultra", "list"], ["off", "Turned off", "list"], ["weights", "Weights"], ["effortMaps", "Reasoning maps"],
     ["family", "Family"], ["template", "Template"]];
-  // a field of a version as words; "" is not set
-  function histVal(g, k) {
-    const v = g[k];
+  // a field of a version as words; "" is not set. A list is a list of
+  // words, [] when not set: a version comes from groups/history as Go
+  // wrote it, not through groupsFrom, so a list Go leaves out when empty
+  // (omitempty: match, levels, accounts, keys…) is missing, and a
+  // version that adds or removes one is told apart item by item too
+  // (#9083, ManTouMT)
+  function histVal(g, k, list) {
+    const v = g[k], xs = Array.isArray(v) ? v : [];
     // a member by its provider and model, its own reasoning and account
     // too: the same model on two accounts is two members
     const ml = (id) => memberLabel({}, id);
-    if (k === "members" || k === "off" || k === "fast" || k === "ultra" || k === "classifierMore") return (v || []).map(ml);
+    if (k === "members" || k === "off" || k === "fast" || k === "ultra" || k === "classifierMore") return xs.map(ml);
     if (k === "classifier") return v ? ml(v) : "";
-    if (k === "rules") return (v || []).map((r) => ruleLine(r, ml));
+    if (k === "rules") return xs.filter((r) => r && typeof r === "object").map((r) => ruleLine(r, ml));
+    if (list) return xs.map(String);
     if (k === "routing") return t((GROUP_ROUTE_OPTS.find(([id]) => id === (v || "")) || ["", v])[1]);
     if (k === "affinity") return t((AFF_OPTS.find(([id]) => id === (v || "")) || ["", v])[1]);
     if (k === "sink") return g.sink ? t("On") : g.noSink ? t("Off") : "";
@@ -8391,7 +8397,7 @@ function routingPage(part) {
   function histDiff(a, b) {
     const out = [];
     for (const [k, label, list] of HIST_FIELDS) {
-      const x = histVal(a, k), y = histVal(b, k);
+      const x = histVal(a, k, list), y = histVal(b, k, list);
       if (JSON.stringify(x) === JSON.stringify(y)) continue;
       if (list) {
         const added = y.filter((v) => !x.includes(v)), removed = x.filter((v) => !y.includes(v));
