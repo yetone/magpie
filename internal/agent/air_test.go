@@ -2,9 +2,12 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -212,6 +215,57 @@ func TestAirMendsAGoneOpenCode(t *testing.T) {
 	}
 	if cmd() != "bunx" {
 		t.Fatalf("sync wrote over the user's command: %q", cmd())
+	}
+}
+
+// An OpenCode path the stat of which fails for another reason than not
+// being there (a folder it can't read) is unknown, never gone: the user's
+// command stays, whatever OpenCode is found elsewhere. One not there, or a
+// folder, is gone.
+func TestAirKeepsAnOpenCodeItCantStat(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder this user can't search")
+	}
+	home, dir := airHome(t, "")
+	a := air(home, filepath.Join(home, ".config"))
+	if err := a.Apply("model", "magpie/fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	acp := filepath.Join(dir, "acp.json")
+	cmd := func() string { v, _ := edit.GetJSON(acp, "agent_servers.Magpie.command"); return v }
+	found := filepath.Join(home, ".opencode", "bin", "opencode")
+	writeFile(t, found, "#!/bin/sh\n")
+	airOpenCode = func(string) string { return found }
+	locked := filepath.Join(home, "locked")
+	mine := filepath.Join(locked, "bin", "opencode")
+	writeFile(t, mine, "#!/bin/sh\n")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	if _, err := os.Stat(mine); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("stat through a 000 folder: %v", err)
+	}
+	if err := edit.SetJSON(acp, edit.KV{Path: "agent_servers.Magpie.command", Value: mine}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd() != mine {
+		t.Fatalf("an OpenCode that couldn't be read was written over with %q", cmd())
+	}
+	for _, gone := range []string{filepath.Join(home, "gone", "opencode"), filepath.Join(home, "opencode")} {
+		os.MkdirAll(filepath.Join(home, "opencode"), 0o755)
+		if err := edit.SetJSON(acp, edit.KV{Path: "agent_servers.Magpie.command", Value: gone}); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if cmd() != found {
+			t.Fatalf("a gone OpenCode %s left as %q", gone, cmd())
+		}
 	}
 }
 

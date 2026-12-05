@@ -428,6 +428,9 @@ func airAt(home, cfg string, a *Agent, path string, done notice) *Agent {
 // found none (the IDE, started from the Dock or Start, has no shell PATH to
 // look it up on), or a path an update or the IDE's removal of its registry
 // agent took away. A command of another name is the user's, never judged.
+// A path whose stat fails for any other reason than not being there (a
+// folder it can't read, a drive not answering) is unknown, so not gone:
+// the user's command is never written over on a failed read.
 func airGone(cmd string) bool {
 	base := strings.ToLower(filepath.Base(cmd))
 	if ext := filepath.Ext(base); ext == ".exe" || ext == ".cmd" {
@@ -436,7 +439,11 @@ func airGone(cmd string) bool {
 	if base != "opencode" {
 		return false
 	}
-	return !filepath.IsAbs(cmd) || !isFile(cmd)
+	if !filepath.IsAbs(cmd) {
+		return true
+	}
+	st, err := os.Stat(cmd)
+	return errors.Is(err, fs.ErrNotExist) || err == nil && st.IsDir()
 }
 
 // airMend points the Magpie entry in the acp.json at path at the OpenCode
