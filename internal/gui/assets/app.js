@@ -13718,7 +13718,10 @@ function renderAccounts(a, p) {
       signed.title = t("{agent} is signed in to this account, but uses {user}'s setup-token over it", { agent: a.agentName, user: tokenUsed.user });
       line.append(signed, swUse(t("Switch {agent} itself back to this account", { agent: a.agentName })));
     } else if (l.active) {
-      const using = el("span", "using", l.paused ? t("Paused") : back ? t("First for now") : several ? t("First") : t("In use"));
+      // First beside any other account, on or off, as the other's Make
+      // first says; In use alone (canlee886 on X: 使用中 beside 使用 read as
+      // two other words for 首选 and 设为首选)
+      const using = el("span", "using", l.paused ? t("Paused") : back ? t("First for now") : ls[1] ? t("First") : t("In use"));
       if (back && !l.paused) using.title = t("{user} was nearly used up, so magpie signed {agent} in to this one; it goes back to {user} once that has room again", { user: back.user, agent: a.agentName });
       // By weight it is only the one signed in to: the weights share the
       // conversations out, not the order (Wing8Aqua on X read First as the
@@ -13764,7 +13767,9 @@ function renderAccounts(a, p) {
         only.title = t("Kept access token only: requests through magpie use it until it expires; Codex itself isn't signed in to it, as Codex would renew it");
         line.append(forget, only);
       } else {
-        const use = el("button", "text", on ? t("Make first") : t("Use"));
+        // off or on, it puts the account first (putFirst), so it says so;
+        // its tick only turns it on beside the first
+        const use = el("button", "text", t("Make first"));
         use.title = on && byQuota ? firstNoteOf(p, l.user) : sub?.own ? t("The gateway uses this account first") : t("Sign {agent} in to this account", { agent: a.agentName });
         use.onclick = () => { use.classList.add("busy"); putFirst(a, p, l); };
         line.append(forget, use);
