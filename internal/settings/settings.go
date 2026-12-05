@@ -2631,6 +2631,10 @@ var parsed struct {
 	normed bool
 }
 
+// Parse is settings.json's contents b read as Load reads them, for a
+// caller that decides by one read of the file it has checked itself.
+func Parse(b []byte) (Settings, error) { return parse(b) }
+
 // parse is settings.json's contents b read as Settings, from its last good
 // generation when b doesn't parse. Each call has a Settings of its own to
 // change: the one kept for the same bytes is cloned, never handed out.
@@ -2735,8 +2739,11 @@ func GatewayAddr() string {
 // SavedAddr is GatewayAddr with MAGPIE_ADDR left aside: the address of the
 // magpie whose settings these are, which one the variable moves (magpie-dev,
 // a sandbox) runs beside.
-func SavedAddr() string {
-	p := Shared().Port
+func SavedAddr() string { return SavedAddrOf(Shared()) }
+
+// SavedAddrOf is SavedAddr by the settings s.
+func SavedAddrOf(s Settings) string {
+	p := s.Port
 	if p == 0 || CheckPort(p) != nil {
 		p = DefaultPort
 	}

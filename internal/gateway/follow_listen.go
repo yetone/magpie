@@ -74,13 +74,13 @@ func (s *Server) moveToSavedAddr(failed string) string {
 	// os.WriteFile, truncates it first) is empty or cut short, and settings
 	// reads its last good generation or the defaults in its place: no say
 	// on where to listen (#9094). The write's end wakes the loop again.
-	if !settingsWhole() {
+	to, whole := savedListenAddr()
+	if !whole {
 		return failed
 	}
 	s.lnMu.Lock()
 	ln := s.ln
 	s.lnMu.Unlock()
-	to := listenAddr()
 	if ln == nil || listensAt(ln.Addr(), to) {
 		return ""
 	}
@@ -94,14 +94,23 @@ func (s *Server) moveToSavedAddr(failed string) string {
 	return ""
 }
 
-// settingsWhole is whether settings.json holds one whole JSON value now,
-// or isn't there (removed on purpose: the defaults are its settings).
-func settingsWhole() bool {
+// savedListenAddr is listenAddr by one read of settings.json, and false
+// while the file is there but isn't one whole JSON value now (caught
+// mid-write) or can't be read. No file is the defaults' place: removed on
+// purpose, they are its settings.
+func savedListenAddr() (string, bool) {
 	b, err := os.ReadFile(settings.Path())
 	if os.IsNotExist(err) {
-		return true
+		return listenAddrOf(settings.Defaults()), true
 	}
-	return err == nil && lastgood.JSON(b)
+	if err != nil || !lastgood.JSON(b) {
+		return "", false
+	}
+	st, err := settings.Parse(b)
+	if err != nil {
+		return "", false
+	}
+	return listenAddrOf(st), true
 }
 
 // offlineLook is how often followSavedAddr tries again to listen where

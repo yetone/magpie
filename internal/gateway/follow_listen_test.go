@@ -371,6 +371,15 @@ func TestFollowLeavesAMidWriteSettingsAlone(t *testing.T) {
 		if !listensAt(at(), want) {
 			t.Fatalf("settings.json %s: moved to %s, want %s", c.name, at(), want)
 		}
+		// the move's own read: a look that found the file whole, then
+		// Relisten reading it mid-write (#9094 again, ubuntu CI at
+		// 4700f8a21a: moved to 127.0.0.1:3425)
+		if err := s.Relisten(); err != nil {
+			t.Fatalf("settings.json %s: Relisten: %v", c.name, err)
+		}
+		if !listensAt(at(), want) {
+			t.Fatalf("settings.json %s, read by Relisten: moved to %s, want %s", c.name, at(), want)
+		}
 	}
 	if err := os.WriteFile(settings.Path(), whole, 0o600); err != nil {
 		t.Fatal(err)
