@@ -9,6 +9,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const words = {
   en: { more: "Key actions", adv: "Advanced", head: "Management API", off: "Off", local: "From this computer", any: "From any computer", tag: "Manages magpie", madeLocal: "Server can manage magpie from this computer", madeOff: "Server can't manage magpie", mem: "Magpie Memory", memTag: "Memory from any computer", memOn: "Server can read and save Magpie Memory from any computer", memOff: "Server uses Magpie Memory from this computer only" },
@@ -38,7 +39,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const events = [], errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", fixture(lang, "light", events, { lan: true, keys: keys() }));
+        await watchSettingsReads(page);
         await page.goto("http://magpie.test/?view=gateway");
+        // the page draws its keys again once its settings are in (renderGatewayOwn):
+        // a row read before then can be the one replaced (#9099)
+        await settingsDrawn(page);
         await page.locator("#gatewayKeys .acc[data-key]").last().waitFor();
         const row = (id) => page.locator(`#gatewayKeys .acc[data-key="${id}"]`);
         const tag = (id) => row(id).locator(".key-admin");
@@ -63,7 +68,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // a key that can manage magpie says so always, not only on hover
         await page.mouse.move(0, 0);
         assert.equal((await tag("ops").textContent()).trim(), w.tag);
-        assert.ok((await tag("ops").boundingBox()).width > 0, "the tag is hidden");
+        // read in one look at the row as drawn last: boundingBox after the
+        // read above can find the row just replaced, and read null (#9099)
+        assert.ok(await page.waitForFunction(() => document.querySelector('#gatewayKeys .acc[data-key="ops"] .key-admin')?.getBoundingClientRect().width > 0).then(() => true, () => false), "the tag is hidden");
         assert.ok((await tag("ops").getAttribute("title")).length > 10, "the tag says what it means");
         assert.equal(await tag("server").count(), 0);
 

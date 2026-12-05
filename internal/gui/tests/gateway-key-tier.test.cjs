@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const words = {
   en: { label: "Service tier", asks: "As the request asks", fast: "Fast", ultra: "Ultrafast", standard: "Standard" },
@@ -27,7 +28,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const events = [], errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", fixture(lang, "light", events, { lan: true, keyHolds: { server: { serviceTier: "priority" }, laptop: { readOnly: true } } }));
+        await watchSettingsReads(page);
         await page.goto("http://magpie.test/?view=gateway");
+        // the page draws its keys again once its settings are in (renderGatewayOwn):
+        // a row read before then can be the one replaced (#9099)
+        await settingsDrawn(page);
         await page.locator("#gatewayKeys .acc[data-key]").last().waitFor();
         const row = (id) => page.locator(`#gatewayKeys .acc[data-key="${id}"]`);
         const badge = (id) => row(id).locator(".key-tier");
@@ -38,11 +43,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // set: said always, not only on hover; a read-only key has none
         await page.mouse.move(0, 0);
         assert.equal(await badge("server").textContent(), w.fast);
-        assert.equal(await badge("server").evaluate((b) => getComputedStyle(b).opacity), "1");
+        await page.waitForFunction(() => { const b = document.querySelector('#gatewayKeys .acc[data-key="server"] .key-tier'); return b && getComputedStyle(b).opacity === "1"; });
         assert.equal(await badge("server").getAttribute("aria-label"), w.label);
         assert.equal(await badge("laptop").count(), 0);
         // unset: on hover only
-        assert.equal(await badge("work").evaluate((b) => getComputedStyle(b).opacity), "0");
+        await page.waitForFunction(() => { const b = document.querySelector('#gatewayKeys .acc[data-key="work"] .key-tier'); return b && getComputedStyle(b).opacity === "0"; });
         await row("work").hover();
         assert.equal(await badge("work").textContent(), w.label);
 

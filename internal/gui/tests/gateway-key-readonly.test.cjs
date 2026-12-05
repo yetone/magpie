@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { fixture } = require("./fixtures/caller-keys.cjs");
+const { watchSettingsReads, settingsDrawn } = require("./reader.cjs");
 
 const words = {
   en: { browser: "Browser only", more: "Key actions", make: "Make read-only", full: "Give full access", tag: "Read only", made: "Server is read-only", given: "Server has full access", why: "The sharing key is given to agents, so it can't be read-only" },
@@ -36,7 +37,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const events = [], errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", fixture(lang, "light", events, { lan: true, keys: keys() }));
+        await watchSettingsReads(page);
         await page.goto("http://magpie.test/?view=gateway");
+        // the page draws its keys again once its settings are in (renderGatewayOwn):
+        // a row read before then can be the one replaced (#9099)
+        await settingsDrawn(page);
         await page.locator("#gatewayKeys .acc[data-key]").last().waitFor();
         const row = (id) => page.locator(`#gatewayKeys .acc[data-key="${id}"]`);
         const tag = (id) => row(id).locator(".key-readonly");
@@ -49,7 +54,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // read-only says so always, not only on hover; a full key says nothing
         await page.mouse.move(0, 0);
         assert.equal((await tag("laptop").textContent()).trim(), w.tag);
-        assert.ok((await tag("laptop").boundingBox()).width > 0, "the read-only tag is hidden");
+        // read in one look at the row as drawn last: boundingBox after the
+        // read above can find the row just replaced, and read null (#9099)
+        assert.ok(await page.waitForFunction(() => document.querySelector('#gatewayKeys .acc[data-key="laptop"] .key-readonly')?.getBoundingClientRect().width > 0).then(() => true, () => false), "the read-only tag is hidden");
         assert.ok((await tag("laptop").getAttribute("title")).length > 10, "the tag says what read-only means");
         assert.equal(await tag("server").count(), 0);
 
