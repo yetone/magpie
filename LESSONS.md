@@ -1149,6 +1149,19 @@ test of the path the change reaches, not the change's own words.**
   whole; a slow package is still cheaper than a red release.
 - Seen 1× (2026-12-06).
 
+**A fix that adds an exception to a rule tests the rule still holds
+where the exception doesn't apply, and updates the doc that states it.**
+- fc8eb2d23c (12-06, this loop's own) fixed #9166: a slow last try now
+  asks a member left out as resting a moment before it is asked again.
+  Its run covered the red test only. Nothing showed that a group's real
+  last one is still asked again on a new connection, and
+  docs/subsystems/gateway-routing.md still said the last one always is.
+  989463a953 added both, with each side broken by hand.
+- The same fix was written twice: #9166's claimant had one ready but
+  unpushed and hadn't answered the issue. A claim with work in progress
+  says so on the issue; a taker asks once more before writing its own.
+- Seen 1× (2026-12-06).
+
 **A test that bounds a process-wide counter takes the least of several
 rounds.** runtime.MemStats' TotalAlloc and Mallocs count every
 goroutine, another test's still at work included.
