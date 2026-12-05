@@ -170,6 +170,10 @@ func giveCodexRTKRoot(a *agent.Agent) error {
 	if err != nil {
 		return err
 	}
+	if rtkRootTooWide(root, a) {
+		// one given before, by a magpie without this check, goes too
+		return takeCodexRTKRoot(a)
+	}
 	prev, had := m[cfg]
 	rec := rtkCodexRoot{Root: root, Added: had && prev.Added && sameRoot(prev.Root, root)}
 	if !slices.ContainsFunc(roots, func(r string) bool { return sameRoot(r, root) || sameRoot(r, rtkDataDir()) }) {
@@ -244,8 +248,44 @@ func keepCodexRTKRoot() {
 	if err != nil {
 		return
 	}
-	if _, ok := m[filepath.Join(rtkCodexDir(nil), "config.toml")]; ok || !rtkSpecs["codex"].has(nil) {
+	if rec, ok := m[filepath.Join(rtkCodexDir(nil), "config.toml")]; ok {
+		// a root magpie gave before rtkRootTooWide is taken back
+		if rec.Added && rtkRootTooWide(rec.Root, nil) {
+			_ = takeCodexRTKRoot(nil)
+		}
+		return
+	}
+	if !rtkSpecs["codex"].has(nil) {
 		return
 	}
 	_ = giveCodexRTKRoot(nil)
+}
+
+// rtkRootTooWide says root opens more than rtk's own folder to Codex's
+// sandbox: rtk's tracking.database_path is the user's to set, and one
+// right in the home folder (or at "/") made its folder the home, so a
+// sandboxed command could write anywhere in it, Codex's own config.toml
+// and hooks.json included, and turn the sandbox off for the next turn.
+// The home, Codex's folder and magpie's are each kept out, links
+// followed; rtk's savings then go uncounted in that sandbox, as before
+// magpie gave it a root.
+func rtkRootTooWide(root string, a *agent.Agent) bool {
+	if root == "" || !filepath.IsAbs(root) {
+		return true
+	}
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	}
+	for _, p := range []string{home(), rtkCodexDir(a), settings.Dir()} {
+		if p == "" {
+			continue
+		}
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		if within(p, root) {
+			return true
+		}
+	}
+	return false
 }

@@ -275,3 +275,46 @@ func TestRTKCodexSandboxRootWindows(t *testing.T) {
 		t.Fatal("a record was written for nothing done")
 	}
 }
+
+// TestRTKCodexRootNeverTheHome: rtk's database_path is the user's to set,
+// and one right in the home folder (or at "/") made its folder the home.
+// Given to Codex's sandbox, the home was writable to every sandboxed
+// command, Codex's own config.toml and hooks.json with it, so a command
+// could turn the sandbox off for the next turn. No such root is given,
+// and one an older magpie gave is taken back.
+func TestRTKCodexRootNeverTheHome(t *testing.T) {
+	h, codex := codexRTKSandbox(t, "linux")
+	cfg := filepath.Join(codex, "config.toml")
+	const conf = "model = \"gpt-5.5\"\n"
+	rtkConf := filepath.Join(h, ".config", "rtk", "config.toml")
+	for _, db := range []string{filepath.Join(h, "h.db"), "/h.db", filepath.Join(codex, "h.db")} {
+		write(t, cfg, conf)
+		write(t, rtkConf, "[tracking]\ndatabase_path = '"+db+"'\n")
+		if _, err := SetRTK("codex", true); err != nil {
+			t.Fatal(err)
+		}
+		if got := rootsIn(t, cfg); len(got) != 0 {
+			t.Fatalf("database_path %s: writable_roots = %q, want none", db, got)
+		}
+		if _, err := SetRTK("codex", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// what an older magpie left: the home given, and recorded as given
+	home := canonDir(t, h)
+	write(t, cfg, conf+"\n[sandbox_workspace_write]\nwritable_roots = [\"/Users/me/data\", \""+home+"\"]\n")
+	if err := writeRTKCodexRoots(map[string]rtkCodexRoot{cfg: {Root: home, Added: true}}); err != nil {
+		t.Fatal(err)
+	}
+	keepCodexRTKRoot()
+	if got := rootsIn(t, cfg); !slices.Equal(got, []string{"/Users/me/data"}) {
+		t.Fatalf("after the loop, writable_roots = %q, want only the user's", got)
+	}
+	if m, err := readRTKCodexRoots(); err != nil || len(m) != 0 {
+		t.Fatalf("record = %v %v, want it gone", m, err)
+	}
+	if strings.Contains(read(t, cfg), home+"\"") {
+		t.Fatalf("config.toml still names the home:\n%s", read(t, cfg))
+	}
+}
