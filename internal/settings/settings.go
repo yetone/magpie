@@ -740,6 +740,10 @@ type Settings struct {
 	// puts it in as it quits, and Settings' version row still offers it.
 	NoUpdatePill bool   `json:"noUpdatePill,omitempty"`
 	UpdateSkip   string `json:"updateSkip,omitempty"`
+	// NoWhatsNew keeps the release notes from opening by themselves after
+	// an update (Alex on Discord); Settings' What's new row still opens
+	// them.
+	NoWhatsNew bool `json:"noWhatsNew,omitempty"`
 	// NoAutoUpdate stops magpie asking for a newer version by itself, and
 	// so downloading one (#472): only Settings' Check, or magpie update,
 	// asks then. UpdateEvery is how often it asks otherwise, in minutes:

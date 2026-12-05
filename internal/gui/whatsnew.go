@@ -33,7 +33,8 @@ import (
 // into an update leaves a note of the version it installs, and that version
 // starting finds it and keeps quiet; the notes are still a click away in
 // Settings. The dialog's "Don't show again today" keeps it quiet for the
-// rest of the local day.
+// rest of the local day, and Settings' "Show what's new after updates"
+// (NoWhatsNew) for good.
 type whatsNew struct {
 	mu      sync.Mutex
 	after   string                   // the version last run, "" for the current one's notes alone
@@ -231,14 +232,18 @@ type whatsNewJSON struct {
 // page showing them says so with seen); asked again (all, from Settings),
 // those or the current version's alone.
 func (n *whatsNew) get(ctx context.Context, all bool, lang string) whatsNewJSON {
+	// Settings' switch: never shown by itself (Alex on Discord); settings
+	// that can't be read may have it off, so nothing is shown then either
+	s, err := settings.LoadChecked()
+	off := err != nil || s.NoWhatsNew
 	n.mu.Lock()
 	after, pending, shown := n.after, n.pending, n.shown
 	key := notesKey(lang)
 	notes := n.notes[key]
 	again := notes != nil && due(n.again[key])
 	// shown by itself: not after a restart to update, nor on a day it was
-	// asked not to be
-	popup := pending && !shown && !n.quiet && !quietToday()
+	// asked not to be, nor with Settings' switch off
+	popup := pending && !shown && !n.quiet && !off && !quietToday()
 	n.mu.Unlock()
 	j := whatsNewJSON{Current: Version, Releases: []update.Note{}}
 	if (!popup && !all) || !update.Released(Version) {

@@ -52,7 +52,7 @@ var Keys = []string{
 	"groupSink", "groupFirstToken", "groupPatience", "fallback",
 	"searcher", "searcherThen", "searcherEffort", "searchFirst",
 	// updates
-	"noUpdatePill", "noAutoUpdate", "updateEvery", "noAutoDownload", "autoRestart", "updateChannel",
+	"noUpdatePill", "noWhatsNew", "noAutoUpdate", "updateEvery", "noAutoDownload", "autoRestart", "updateChannel",
 }
 
 // Choices are the values a setting with a closed set takes, for
@@ -195,6 +195,10 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor whether updates download by themselves (#2296)
 	if _, sent := fields["noAutoDownload"]; !sent {
 		in.NoAutoDownload = cur.NoAutoDownload
+	}
+	// nor whether the release notes open by themselves after an update
+	if _, sent := fields["noWhatsNew"]; !sent {
+		in.NoWhatsNew = cur.NoWhatsNew
 	}
 	// nor whether replies ask for a shorter final answer, drawn by the
 	// gateway's settings script (#8530)

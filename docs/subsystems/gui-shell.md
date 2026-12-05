@@ -1806,6 +1806,15 @@ See `TestWhatsNewSinceLastUpdateSurvivesRestart`,
 `TestWhatsNewUnreadableRangeMarkerKeepsFiles` and
 `TestWhatsNewRangeWriteFailureKeepsLastVersion`.
 
+Settings' Show what's new after updates, under the What's new row, turned
+off (`noWhatsNew`) keeps the notes from opening by themselves after an
+update (Alex on Discord). `whatsNew.get` answers the start's ask with
+`show` false, so the window and magpie web's page both stay quiet, and
+asks with `all` (the What's new row) still have the notes. Settings that
+can't be read count as off. A save that doesn't send the switch keeps it
+(`settingsapi.Merge`). See `TestWhatsNewSwitchOffKeepsItShut` and
+`whats-new-switch.test.cjs`.
+
 While an update waits (ready, available, downloading or found), the same
 range is the releases after the one installed up to that update, all
 marked Not installed yet, and nothing older: `waiting` in `whatsnew.go`
