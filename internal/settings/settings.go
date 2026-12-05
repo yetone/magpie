@@ -97,6 +97,12 @@ type Settings struct {
 	// Routing savings turned On clears it. Before it, the × set
 	// NoSavings, and a settings.json from then keeps both away.
 	NoSavingsCard bool `json:"noSavingsCard,omitempty"`
+	// NoSavingsPanel keeps the Routing groups page's panel of it away and
+	// leaves the small cards as they are: the panel's Hide (chen, 12-06,
+	// who wanted the page's panel gone on its own). Set by
+	// /api/settings/savings only; Routing savings turned On clears it, as
+	// it does NoSavingsCard.
+	NoSavingsPanel bool `json:"noSavingsPanel,omitempty"`
 	// Contrast is Increase contrast, as the system's: darker text, edges
 	// that read at 3:1 and plainer selection, for low vision
 	// (usrname1833 on Discord). "" follows the system's

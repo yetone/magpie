@@ -1757,7 +1757,7 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
    Routing groups page's panel (Settings › General's Routing savings,
    On, brings them back); with Routing savings off, nothing of it is drawn */
 .sv-box { position: relative; }
-.sv-box[hidden], :root[data-savings-card="off"] .sv-box, :root[data-savings="off"] :is(.sv-box, .sv-hero) { display: none; }
+.sv-box[hidden], :root[data-savings-card="off"] .sv-box, :root[data-savings="off"] :is(.sv-box, .sv-hero), :root[data-savings-panel="off"] .sv-hero { display: none; }
 .sv-box > .sv-side { width: 100%; }
 /* .icon's 44px on a phone's page (app.css) would cover the card: drawn
    small. Over the card's own layers */
@@ -1818,7 +1818,7 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sv-top .sv-k { font-size: 12px; color: var(--fg-2); font-weight: calc(500 + var(--ui-shift, 0)); }
 .sv-top .sv-pers { align-self: center; flex: none; }
 .sv-top .sv-pers .opt { height: 20px; padding: 0 9px; font-size: 11px; }
-.sv-top .sv-share { flex: none; font-size: 12px; }
+.sv-top :is(.sv-share, .sv-hide) { flex: none; font-size: 12px; }
 /* Share's sheet: the picture it copies, Save image and Copy image */
 .modal .editor.sv-sheet { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .sv-sheet .sv-pic { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 .5px var(--line), 0 1px 3px rgba(0, 0, 0, .06); background: var(--bg); }
@@ -1836,6 +1836,8 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .sv-top .sv-fold { position: relative; width: 24px; height: 24px; }
   body.web .sv-top .sv-fold::after { content: ""; position: absolute; inset: -9px -6px -9px -10px; }
+  body.web .sv-top .sv-hide { position: relative; min-height: 0; padding: 3px 7px; }
+  body.web .sv-top .sv-hide::after { content: ""; position: absolute; inset: -11px 0; }
 }
 /* folded, the card is its top row: the sum and the percent beside the label */
 .sv-hero.folded { padding-top: 9px; padding-bottom: 9px; }

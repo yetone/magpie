@@ -295,15 +295,16 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 		in.NoBird = cur.NoBird
 	}
 	// nor whether what the routing groups saved is shown; and its small
-	// cards, which their × keeps away on their own (savings), come back
-	// when it is turned On
+	// cards, which their × keeps away on their own (savings), and the
+	// Routing groups page's panel, which its Hide does, come back when it
+	// is turned On
 	if _, sent := fields["noSavings"]; !sent {
 		in.NoSavings = cur.NoSavings
 	}
 	if _, sent := fields["noSavings"]; sent && !in.NoSavings {
-		in.NoSavingsCard = false
+		in.NoSavingsCard, in.NoSavingsPanel = false, false
 	} else {
-		in.NoSavingsCard = cur.NoSavingsCard
+		in.NoSavingsCard, in.NoSavingsPanel = cur.NoSavingsCard, cur.NoSavingsPanel
 	}
 	// nor whether a Quit asks first while agents go through magpie
 	// (zhujiu on Discord), which the Quit question sets too
