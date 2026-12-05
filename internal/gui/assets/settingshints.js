@@ -17,6 +17,8 @@ const card = el("div", "set-hint");
 card.setAttribute("aria-hidden", "true"); // a screen reader reads the lines in the row
 document.body.append(card);
 let row = null, wait = 0, px = -1; // px: the pointer's x, -1 when focus brought the card
+// pt: what the pointer is on, for the line of a tall row (lineOf)
+let pt = null, py = -1;
 // over: a picker's option the pointer is on, whose own words (segsSay)
 // the card says in place of its line's, the picked one's (coldin04 on X);
 // x0: where the card starts, kept as the pointer moves along the options
@@ -44,6 +46,24 @@ function hide() {
   card.classList.remove("on");
   card.hidden = true;
 }
+// lineOf: the box the card goes under. A row a few lines tall is one
+// thing, and the card goes under it; a taller one (an editor's Accounts,
+// its accounts, sign-in links and switches in one field) put it under
+// its last line, half a window from what the pointer was on (the owner,
+// 12-05: "为什么它在这么远的地方突然出现"). There the card goes under the
+// line pointed at or focused: the biggest box around it still a line or
+// two high, the field's name when that is what's pointed at; on a gap
+// in it, the pointer's own height (y).
+const TALL = 96, LINE = 72;
+function lineOf(r, n, y) {
+  const box = r.getBoundingClientRect();
+  if (box.height <= TALL || !(n instanceof Element) || !n.isConnected) return box;
+  if (!r.contains(n)) return n.getBoundingClientRect(); // the field's name, beside it
+  let a = n;
+  if (a === r || a.getBoundingClientRect().height > LINE) return y >= 0 ? { top: y - 10, bottom: y + 14 } : a.getBoundingClientRect();
+  while (a.parentElement && a.parentElement !== r && a.parentElement.getBoundingClientRect().height <= LINE) a = a.parentElement;
+  return a.getBoundingClientRect();
+}
 function show(r, ptr, again) {
   const subs = r.isConnected && !r.closest("[hidden]") ? hints(r) : [];
   if (!subs.length) return hide();
@@ -57,7 +77,7 @@ function show(r, ptr, again) {
   // a .who the editor lays out as display: contents has no box of its own: its name's stands for it
   const lead = r.querySelector(":scope > .who, :scope > .txt") || r;
   const at = getComputedStyle(lead).display === "contents" ? lead.querySelector(".name") || r : lead;
-  const who = at.getBoundingClientRect(), box = r.getBoundingClientRect();
+  const who = at.getBoundingClientRect(), box = lineOf(r, ptr ? pt : document.activeElement, ptr ? py : -1);
   const w = card.offsetWidth, h = card.offsetHeight;
   // the card's text, not its edge, lines up with the name
   const pad = at === r ? 0 : parseFloat(getComputedStyle(card).paddingLeft) || 0;
@@ -87,15 +107,20 @@ function rowOf(n) {
   if (l?.nextElementSibling?.matches(".fld")) return l.nextElementSibling;
   return n.closest(ROWS);
 }
-document.addEventListener("pointermove", (e) => { px = e.clientX; }, { passive: true });
+document.addEventListener("pointermove", (e) => { px = e.clientX; py = e.clientY; }, { passive: true });
 document.addEventListener("pointerover", (e) => {
   if (e.pointerType === "touch") return;
+  const line = row && !card.hidden && lineOf(row, pt, py), was0 = pt;
   px = e.clientX;
+  py = e.clientY;
+  pt = e.target;
   // between two options, on their picker's own edge, the last one holds
   const was = over, r = rowOf(e.target), o = e.target.closest?.(".opt[data-say]");
   if (o || !e.target.closest?.(".segs")) over = o || null;
   // the card up already says the option now pointed at
   if (r && r === row && over !== was && !card.hidden) show(r, true, true);
+  // along a tall row to another line: the card follows, under it
+  else if (r && r === row && line && was0 !== pt && lineOf(r, pt, py).top !== line.top) show(r, true);
   else point(r);
 });
 // the pointer gone from the window
