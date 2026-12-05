@@ -58,6 +58,8 @@ var browserActions = map[string]browserAction{
 	// the gateway's own: browserRecord
 	"record_start": {browserRecordTool, map[string]any{"action": "start"}},
 	"record_stop":  {browserRecordTool, map[string]any{"action": "stop"}},
+	// the gateway's own: browserRun
+	"run": {browserRunTool, nil},
 }
 
 // browserRecordTool is the record actions' tool, which the gateway answers
@@ -65,7 +67,7 @@ var browserActions = map[string]browserAction{
 const browserRecordTool = "record"
 
 // browserActionOrder is the order the schema lists them in.
-var browserActionOrder = []string{"tabs", "tab_new", "tab_select", "tab_close", "browsers", "use_browser", "navigate", "back", "forward", "reload", "snapshot", "click", "type", "press", "hover", "select", "scroll", "drag", "upload", "wait", "screenshot", "evaluate", "text", "console", "dialog", "record_start", "record_stop"}
+var browserActionOrder = []string{"tabs", "tab_new", "tab_select", "tab_close", "browsers", "use_browser", "navigate", "back", "forward", "reload", "snapshot", "click", "type", "press", "hover", "select", "scroll", "drag", "upload", "wait", "screenshot", "evaluate", "text", "console", "dialog", "record_start", "record_stop", "run"}
 
 func browserOneTool() map[string]any {
 	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
@@ -84,6 +86,8 @@ func browserOneTool() map[string]any {
 			"click [ref, double, button, modifiers]. type [ref, text, clear, submit, slowly]. press [key, ref]. hover [ref]. select [ref, values]. scroll [direction, amount, ref]. drag [from, to]. upload [ref, paths].\n" +
 			"wait [text, textGone, url, seconds, timeout]. screenshot [ref, fullPage, png, width, height, scale, mobile]: width, height, scale and mobile lay the page out at another screen's size for that picture only. evaluate [script, ref]. text [maxChars]: the visible text. console [level, limit]. dialog [accept, promptText].\n" +
 			"record_start: keep a picture of the window after each action that changes the page. record_stop [format]: those pictures as a video, at a link to download, for the user to see what was done.\n" +
+			"run [code, args]: several actions in one call, as JavaScript, the body of an async function: each await browser.<action>({...}) answers with its text (browser.click(\"e12\") takes a ref alone), browser.find(\"Sign in\") gives [{ref, line}] for the lines of an interactive snapshot that hold it (or match a RegExp), args is args, and return and console.log are what you get back, then the page after. Use it for a known sequence (fill a form, page through a list); a step's failure is thrown, so try/catch or let it end the run.\n" +
+			"An action's answer ends with what changed on the page since you last read it (+ added, - gone, ~ changed); the whole page comes after a new address, now and then, and from snapshot.\n" +
 			"Every action takes tab, and screenshot: true to add a small picture of the window to its answer (sized by width, height, scale and mobile too).",
 		"inputSchema": map[string]any{
 			"type": "object",
@@ -126,6 +130,8 @@ func browserOneTool() map[string]any {
 				"promptText":  str("dialog: a prompt's answer."),
 				"format":      map[string]any{"type": "string", "enum": []string{"mp4", "gif"}, "description": "record_stop: mp4 (default) or gif."},
 				"screenshot":  boolean("Add a small picture of the window to the answer."),
+				"code":        str("run: the script, the body of an async function."),
+				"args":        map[string]any{"description": "run: a value the script reads as args."},
 			},
 			"required": []string{"action"},
 		},

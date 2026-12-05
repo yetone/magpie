@@ -75,6 +75,7 @@ const browserCallWait = 100 * time.Second
 // the one it picked (browser_tabs use), else the last to connect.
 type browserRelay struct {
 	recs    browserRecs
+	pages   browserPages // what each session last read of each tab (browser_diff.go)
 	mu      sync.Mutex
 	conns   []*browserConn
 	chosen  map[string]*browserConn // session → the browser it picked
@@ -567,90 +568,115 @@ func (s *Server) browserMCPCall(r *http.Request, m mcpMessage) (any, map[string]
 		if err := json.Unmarshal(m.Params, &p); err != nil {
 			return nil, map[string]any{"code": -32602, "message": "invalid params: " + err.Error()}
 		}
-		one, shot := p.Name == "browser", false
-		var size json.RawMessage  // an action's picture's size
-		acted := map[string]any{} // the arguments, for a recording's frame
-		if one {
-			tool, args, wants, sz, err := browserUnfold(p.Arguments)
-			if err != nil {
-				return toolResult(err.Error(), true), nil
-			}
-			json.Unmarshal(p.Arguments, &acted)
-			if tool == browserRecordTool {
-				format, _ := acted["format"].(string)
-				return s.browserRecord(r, browserSession(r), acted["action"] == "record_stop", format), nil
-			}
-			p.Name, p.Arguments, shot, size = tool, args, wants, sz
-		} else if !browserToolNamed(p.Name) {
+		if p.Name != "browser" && !browserToolNamed(p.Name) {
 			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name}
 		}
-		said := func(r map[string]any) map[string]any {
-			if one {
-				browserSays(r)
-			}
-			return r
-		}
-		session := browserSession(r)
-		if size != nil || p.Name == "browser_screenshot" {
-			if err := s.browserSizes(session, p.Arguments, size); err != nil {
-				return said(toolResult(err.Error(), true)), nil
-			}
-		}
-		var tabs struct{ Action, Browser string }
-		if p.Name == "browser_tabs" {
-			json.Unmarshal(p.Arguments, &tabs)
-			switch tabs.Action {
-			case "browsers":
-				return said(toolResult(s.browser.list(session), false)), nil
-			case "use":
-				c, err := s.browser.choose(session, tabs.Browser)
-				if err != nil {
-					return said(toolResult(err.Error(), true)), nil
-				}
-				return said(toolResult("Calls now go to "+c.id+" ("+c.name()+"). browser_tabs lists its tabs.", false)), nil
-			}
-		}
-		out, err := s.browser.call(r.Context(), session, p.Name, p.Arguments)
-		if err != nil {
-			return said(toolResult(err.Error(), true)), nil
-		}
-		var result map[string]any
-		if json.Unmarshal(out, &result) != nil || result["content"] == nil {
-			return toolResult("Magpie Browser answered with something that isn't a tool result: update it (magpie's Library → Magpie Browser)", true), nil
-		}
-		// with two browsers connected, the list of tabs says whose they are
-		if p.Name == "browser_tabs" && (tabs.Action == "" || tabs.Action == "list") {
-			if all := s.browser.all(session); len(all) > 1 {
-				if c := s.browser.forSession(session); c != nil {
-					if content, ok := result["content"].([]any); ok {
-						result["content"] = append([]any{map[string]any{"type": "text", "text": fmt.Sprintf("These are %s's tabs (%s); %d browsers are connected: browser_tabs with action browsers lists them.", c.id, c.name(), len(all))}}, content...)
-					}
-				}
-			}
-		}
-		rec := s.browser.recs.on(session) && result["isError"] != true && browserRecWorth(p.Name, tabs.Action)
-		if (shot || rec) && result["isError"] != true {
-			data, why := s.browserPicture(r, session, size)
-			if shot {
-				s.browserShot(result, data, why)
-			}
-			if rec && size != nil {
-				// the recording's frames are all of the window
-				data, _ = s.browserPicture(r, session, nil)
-			}
-			if rec && data != "" {
-				name := strings.TrimPrefix(p.Name, "browser_")
-				if a, _ := acted["action"].(string); a != "" {
-					name = a
-				}
-				if f, err := browserRecFrame(data, browserRecSay(s.browser.recs.count(session)+1, name, acted)); err == nil {
-					s.browser.recs.add(session, f)
-				}
-			}
-		}
-		return s.browserOlder(session, said(result)), nil
+		return s.browserToolCall(r, p.Name, p.Arguments, false), nil
 	}
 	return nil, map[string]any{"code": -32601, "message": "method not found: " + m.Method}
+}
+
+// browserToolCall carries out one call of the browser tool, name being
+// browser or one of the eighteen a client listed before. inRun is a step
+// of a run script: its page comes whole to the script, and what the model
+// last read is left as it was (browser_run.go).
+func (s *Server) browserToolCall(r *http.Request, name string, raw json.RawMessage, inRun bool) map[string]any {
+	p := struct {
+		Name      string
+		Arguments json.RawMessage
+	}{name, raw}
+	one, shot := p.Name == "browser", false
+	var size json.RawMessage  // an action's picture's size
+	acted := map[string]any{} // the arguments, for a recording's frame
+	if one {
+		tool, args, wants, sz, err := browserUnfold(p.Arguments)
+		if err != nil {
+			return toolResult(err.Error(), true)
+		}
+		json.Unmarshal(p.Arguments, &acted)
+		if tool == browserRecordTool {
+			format, _ := acted["format"].(string)
+			return s.browserRecord(r, browserSession(r), acted["action"] == "record_stop", format)
+		}
+		if tool == browserRunTool {
+			if inRun {
+				return toolResult("BAD_ARGS: a run script can't run another: call the actions themselves", true)
+			}
+			return s.browserRun(r, acted)
+		}
+		if inRun && (wants || tool == "browser_screenshot") {
+			return toolResult("BAD_ARGS: a run script gives back text only: take the screenshot in a browser call of its own", true)
+		}
+		p.Name, p.Arguments, shot, size = tool, args, wants, sz
+	}
+	said := func(r map[string]any) map[string]any {
+		if one {
+			browserSays(r)
+		}
+		return r
+	}
+	session := browserSession(r)
+	if size != nil || p.Name == "browser_screenshot" {
+		if err := s.browserSizes(session, p.Arguments, size); err != nil {
+			return said(toolResult(err.Error(), true))
+		}
+	}
+	var tabs struct{ Action, Browser string }
+	if p.Name == "browser_tabs" {
+		json.Unmarshal(p.Arguments, &tabs)
+		switch tabs.Action {
+		case "browsers":
+			return said(toolResult(s.browser.list(session), false))
+		case "use":
+			c, err := s.browser.choose(session, tabs.Browser)
+			if err != nil {
+				return said(toolResult(err.Error(), true))
+			}
+			return said(toolResult("Calls now go to "+c.id+" ("+c.name()+"). browser_tabs lists its tabs.", false))
+		}
+	}
+	out, err := s.browser.call(r.Context(), session, p.Name, p.Arguments)
+	if err != nil {
+		return said(toolResult(err.Error(), true))
+	}
+	var result map[string]any
+	if json.Unmarshal(out, &result) != nil || result["content"] == nil {
+		return toolResult("Magpie Browser answered with something that isn't a tool result: update it (magpie's Library → Magpie Browser)", true)
+	}
+	// with two browsers connected, the list of tabs says whose they are
+	if p.Name == "browser_tabs" && (tabs.Action == "" || tabs.Action == "list") {
+		if all := s.browser.all(session); len(all) > 1 {
+			if c := s.browser.forSession(session); c != nil {
+				if content, ok := result["content"].([]any); ok {
+					result["content"] = append([]any{map[string]any{"type": "text", "text": fmt.Sprintf("These are %s's tabs (%s); %d browsers are connected: browser_tabs with action browsers lists them.", c.id, c.name(), len(all))}}, content...)
+				}
+			}
+		}
+	}
+	if one && !inRun {
+		s.browserSee(r, session, p.Name, p.Arguments, result)
+	}
+	rec := s.browser.recs.on(session) && result["isError"] != true && browserRecWorth(p.Name, tabs.Action)
+	if (shot || rec) && result["isError"] != true {
+		data, why := s.browserPicture(r, session, size)
+		if shot {
+			s.browserShot(result, data, why)
+		}
+		if rec && size != nil {
+			// the recording's frames are all of the window
+			data, _ = s.browserPicture(r, session, nil)
+		}
+		if rec && data != "" {
+			name := strings.TrimPrefix(p.Name, "browser_")
+			if a, _ := acted["action"].(string); a != "" {
+				name = a
+			}
+			if f, err := browserRecFrame(data, browserRecSay(s.browser.recs.count(session)+1, name, acted)); err == nil {
+				s.browser.recs.add(session, f)
+			}
+		}
+	}
+	return s.browserOlder(session, said(result))
 }
 
 // browserOlder puts a word before result, once a connection, when the

@@ -34,7 +34,7 @@ func TestBrowserActionsCoverTheTools(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s is listed but unknown", name)
 		}
-		if a.tool == browserRecordTool {
+		if a.tool == browserRecordTool || a.tool == browserRunTool {
 			continue // the gateway's own
 		}
 		if !strings.Contains(string(src), "  async "+a.tool+"(session, args) {") {
