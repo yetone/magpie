@@ -398,7 +398,7 @@ func forwarding() bool {
 func (s *Server) Addr() string {
 	s.lnMu.Lock()
 	defer s.lnMu.Unlock()
-	if s.ln == nil {
+	if s.ln == nil || s.offline() {
 		return ""
 	}
 	return s.ln.Addr().String()
