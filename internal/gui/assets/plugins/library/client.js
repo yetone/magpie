@@ -8383,8 +8383,13 @@ magpie.plugin("library", (ctx) => {
     const skip = shownAgents().filter((a) => !a.skills);
     if (skip.length) body.append(el("p", "lib-aside", t("{agents} has no skills folder.", { agents: skip.map((a) => a.name).join(", ") })));
     body.append(...asleepAsides());
-    // Desktop reads its skills list again only when its window is reloaded (#638)
-    if (shownAgents().some((a) => a.id === "claude-desktop" && a.skills)) {
+    // Desktop reads its skills list again only when its window is reloaded
+    // (#638). Signed in to claude.ai it lists the account's skills alone,
+    // never a local one (accountSkills; yxzlwz on X), so no reload shows them
+    const desk = shownAgents().find((a) => a.id === "claude-desktop" && a.skills);
+    if (desk?.accountSkills) {
+      body.append(el("p", "lib-aside", t("Signed in to claude.ai, Claude Desktop lists only that account's skills, not the library's. Its Code tab uses the skills given to Claude Code; on a gateway, such as magpie's, Desktop lists the library's too.")));
+    } else if (desk) {
       body.append(el("p", "lib-aside", t("Claude Desktop shows skill changes once its window is reloaded ({keys}). It gets a copy of each skill, and one you change in Desktop is left as it is.", { keys: /^Mac/.test(navigator.platform) ? "⌘R" : "Ctrl+R" })));
     }
     body.append(...nativeSection("skill"));

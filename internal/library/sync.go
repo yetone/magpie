@@ -587,6 +587,11 @@ type AgentView struct {
 	MustCopy bool     `json:"mustCopy,omitempty"`
 	CopyWhy  string   `json:"copyWhy,omitempty"`
 	CopyWith []string `json:"copyWith,omitempty"`
+	// AccountSkills, for Claude Desktop, is that it was signed in to a
+	// claude.ai account where magpie gives it skills, and not on a gateway
+	// (its 3p mode) anywhere: Desktop's Skills settings then list only the
+	// account's skills, never a local one (desktopListsLocal)
+	AccountSkills bool `json:"accountSkills,omitempty"`
 	// Gone: not installed here any more, and listed only for what magpie
 	// gave it to be taken out (held); it is given nothing new
 	Gone bool `json:"gone,omitempty"`
@@ -936,6 +941,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 				}
 			}
 			av.CopyWhy, av.CopyWith = l.copyWhy(t, sharers)
+			av.AccountSkills = len(t.Desktop) > 0 && !slices.ContainsFunc(t.Desktop, desktopListsLocal)
 			if av.MustCopy || av.CopyWhy == copyShared {
 				av.How = HowCopy
 			}

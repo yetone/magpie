@@ -82,6 +82,22 @@ func desktopSkillRootsIn(dirs []string) []string {
 	return out
 }
 
+// desktopListsLocal is whether Claude Desktop lists the skills in the
+// skills-plugin at root in its Skills settings: only in its 3p mode, whose
+// whole userData is a folder ending "-3p" (Claude-3p, Claude-Magpie-3p:
+// GY in 2.7032's index.pre.js). Signed in to a claude.ai account, in the
+// Claude folder, its backend's usesLocalSkillStorage is false: the list is
+// the account's, fetched from claude.ai (list-skills), listLocalSkills
+// answers none, and saving a local skill is "Not supported in this build".
+// Its sync keeps magpie's copies there (syncManaged false) and the folder
+// still goes to Cowork and Code sessions as their skills plugin, but the
+// Skills settings never show them.
+func desktopListsLocal(root string) bool {
+	// root is <userData>/local-agent-mode-sessions/skills-plugin/<org>/<account>
+	data := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Clean(root)))))
+	return strings.HasSuffix(filepath.Base(data), "-3p")
+}
+
 func isFile(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && fi.Mode().IsRegular()
