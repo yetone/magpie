@@ -3624,14 +3624,23 @@ func claudeStandInAt(at place, path, model string) string {
 	if main != "" && bare(main) == bare(model) {
 		return main
 	}
+	// a tier set to the very model asked for, which magpie no longer
+	// serves (its provider deleted), has nothing to stand in with: the
+	// main model does, rather than the same id going on to a 404
 	m := strings.ToLower(model)
+	tier := func(k string) string {
+		if v := env(k); v != "" && bare(v) != bare(model) {
+			return v
+		}
+		return ""
+	}
 	for _, t := range claudeTiers {
 		if strings.Contains(m, t) {
-			if v := env(tierEnv(t)); v != "" {
+			if v := tier(tierEnv(t)); v != "" {
 				return v
 			}
 			if t == "haiku" {
-				if v := env("ANTHROPIC_SMALL_FAST_MODEL"); v != "" {
+				if v := tier("ANTHROPIC_SMALL_FAST_MODEL"); v != "" {
 					return v
 				}
 			}

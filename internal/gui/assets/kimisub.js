@@ -20,6 +20,7 @@ function kimiTag(b, word) {
 // the others run at Pi's default level
 const PI_SUB_UNSET = "each subagent's own level, else Pi's default";
 const PI_SUB_SET = "for the subagents that name no level of their own";
+const SUB_GONE = "{model} isn't available now; the subagents use this until it is back";
 // Antigravity CLI's (agy.go) is Pi's line with its model alone: unset, its
 // subagents and swarm workers ask for agy's own Gemini models, which run
 // only where magpie serves one by that name (songlairui on X)
@@ -45,6 +46,13 @@ window.kimiSubLine = function (a, line, fieldBtn) {
   }
   m.title = t("{label}: {value}", { label: t(SUB_MODEL), value: sub.value ? opt?.label || sub.value : t(same) }) +
     (sub.value ? "" : "\n" + t(agy ? AGY_SUB_UNSET : "each subagent on the lead's model"));
+  // Pi's pick on a model magpie stopped giving it, taken off so
+  // pi-subagents doesn't refuse every run, and put back when it returns
+  // (piSubagentSynced)
+  if (sub.gone) {
+    m.classList.add("gone");
+    m.title += "\n" + t(SUB_GONE, { model: sub.gone.replace(/^magpie\//, "") });
+  }
   m.setAttribute("aria-label", m.title);
   const l = line(kimiTag(m, "model"));
   if (eff && (eff.options.length || eff.value)) {

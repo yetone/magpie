@@ -146,6 +146,10 @@ type Field struct {
 	// to" moves a connected Codex from one wiring to the other, where Set
 	// alone only says which one the next connect takes.
 	Rewire func(string) error
+	// Gone, when set, is a value of the user's a sync took off the field,
+	// its model no longer given to the agent, to be put back when it is
+	// (Pi's subagents, piSubagentSynced): the row shows it, "" for none
+	Gone func() string
 }
 
 // owns says v is the user's own in f: f is Own, or v is a value OwnValue

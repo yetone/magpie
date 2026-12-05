@@ -464,3 +464,161 @@ func TestPiSubagentEffort(t *testing.T) {
 		t.Fatalf("level left: %s", readFile(settings))
 	}
 }
+
+// A subagent model on a provider that is gone, by any way that isn't
+// Reseat (here provider.Delete alone), is one pi-subagents refuses for
+// every run ("Unknown subagent model", netube99 on X). The catalog sync
+// takes it off: to the same model elsewhere, else to the field's default,
+// the user's own value from before magpie's included. It shows the pick
+// as gone and puts it back when the model is given to Pi again; a pick of
+// the user's since stays.
+func TestPiSubagentGoneModelFallsBackAtSync(t *testing.T) {
+	sub := func(t *testing.T, settings string) string {
+		t.Helper()
+		v, _ := edit.GetJSON(settings, piSubagentKey)
+		return v
+	}
+	sync := func(t *testing.T, home string) {
+		t.Helper()
+		if err := pi(home).Sync(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := func(home string) string { return pi(home).Field("subagent").Gone() }
+	small := provider.Provider{ID: "p", Name: "P", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m", "small"}}
+
+	t.Run("to the lead's model, and back", func(t *testing.T) {
+		home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
+		settings := filepath.Join(dir, "settings.json")
+		mustSave(t, provider.Provider{ID: "q", Name: "Q", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"other"}})
+		a := pi(home)
+		mustApply(t, a, "model", "magpie/q/other")
+		mustApply(t, a, "subagent", "magpie/p/small:high")
+		sync(t, home)
+		if v := sub(t, settings); v != "magpie/p/small:high" {
+			t.Fatalf("a sync with the model there moved it: %q", v)
+		}
+		if err := provider.Delete("p"); err != nil {
+			t.Fatal(err)
+		}
+		sync(t, home)
+		if v, ok := edit.GetJSON(settings, piSubagentKey); ok {
+			t.Fatalf("the gone model stayed for pi-subagents to refuse: %q\n%s", v, readFile(settings))
+		}
+		if _, ok := edit.GetJSONRaw(settings, "subagents"); ok {
+			t.Fatalf("the subagents object magpie made stayed empty: %s", readFile(settings))
+		}
+		if g := gone(home); g != "magpie/p/small:high" {
+			t.Fatalf("Gone: %q", g)
+		}
+		if d := pi(home).Drift(); d != nil && d.Field == "subagent" {
+			t.Fatalf("the sync's own move reads as drift: %+v", d)
+		}
+		// a sync again leaves it as it is
+		sync(t, home)
+		if v := sub(t, settings); v != "" || gone(home) != "magpie/p/small:high" {
+			t.Fatalf("a second sync: %q, gone %q", v, gone(home))
+		}
+		mustSave(t, small)
+		sync(t, home)
+		if v := sub(t, settings); v != "magpie/p/small:high" {
+			t.Fatalf("not put back once p is there again: %q\n%s", v, readFile(settings))
+		}
+		if g := gone(home); g != "" {
+			t.Fatalf("Gone after it is back: %q", g)
+		}
+	})
+
+	t.Run("to the same model elsewhere", func(t *testing.T) {
+		home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
+		settings := filepath.Join(dir, "settings.json")
+		mustSave(t, provider.Provider{ID: "r", Name: "R", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"small"}})
+		a := pi(home)
+		mustApply(t, a, "model", "magpie/r/small")
+		mustApply(t, a, "subagent", "magpie/p/small")
+		if err := provider.Delete("p"); err != nil {
+			t.Fatal(err)
+		}
+		sync(t, home)
+		if v := sub(t, settings); v != "magpie/r/small" {
+			t.Fatalf("not moved to r's small: %q", v)
+		}
+		mustSave(t, small)
+		sync(t, home)
+		if v := sub(t, settings); v != "magpie/p/small" {
+			t.Fatalf("not put back: %q", v)
+		}
+	})
+
+	t.Run("to the user's own from before, kept for a reset", func(t *testing.T) {
+		home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"],"subagents":{"defaultModel":"anthropic/claude-haiku-4-5"}}`)
+		settings := filepath.Join(dir, "settings.json")
+		a := pi(home)
+		mustApply(t, a, "subagent", "magpie/p/small")
+		if err := provider.Delete("p"); err != nil {
+			t.Fatal(err)
+		}
+		sync(t, home)
+		if v := sub(t, settings); v != "anthropic/claude-haiku-4-5" {
+			t.Fatalf("the user's own not put back: %q", v)
+		}
+		mustSave(t, small)
+		sync(t, home)
+		if v := sub(t, settings); v != "magpie/p/small" {
+			t.Fatalf("not put back: %q", v)
+		}
+		// the user's own is still the one a reset gives
+		if err := pi(home).Apply("subagent", ""); err != nil {
+			t.Fatal(err)
+		}
+		if v := sub(t, settings); v != "anthropic/claude-haiku-4-5" {
+			t.Fatalf("reset lost the user's own: %q", v)
+		}
+	})
+
+	t.Run("a pick since stays", func(t *testing.T) {
+		home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
+		settings := filepath.Join(dir, "settings.json")
+		mustSave(t, provider.Provider{ID: "q", Name: "Q", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"other"}})
+		mustApply(t, pi(home), "subagent", "magpie/p/small")
+		if err := provider.Delete("p"); err != nil {
+			t.Fatal(err)
+		}
+		sync(t, home)
+		mustApply(t, pi(home), "subagent", "magpie/q/other")
+		if g := gone(home); g != "" {
+			t.Fatalf("Gone after a pick: %q", g)
+		}
+		mustSave(t, small)
+		sync(t, home)
+		if v := sub(t, settings); v != "magpie/q/other" {
+			t.Fatalf("the pick since was undone: %q", v)
+		}
+	})
+
+	t.Run("renamed", func(t *testing.T) {
+		home, dir := piSubagentsHome(t, `{"packages":["npm:pi-subagents"]}`)
+		settings := filepath.Join(dir, "settings.json")
+		mustSave(t, provider.Provider{ID: "q", Name: "Q", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"other"}})
+		mustApply(t, pi(home), "subagent", "magpie/p/small")
+		if err := provider.Delete("p"); err != nil {
+			t.Fatal(err)
+		}
+		sync(t, home)
+		if _, err := pi(home).RenameRefs("p", "p2"); err != nil {
+			t.Fatal(err)
+		}
+		mustSave(t, provider.Provider{ID: "p2", Name: "P2", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"small"}})
+		sync(t, home)
+		if v := sub(t, settings); v != "magpie/p2/small" {
+			t.Fatalf("not put back under the new name: %q", v)
+		}
+	})
+}
+
+func mustSave(t *testing.T, p provider.Provider) {
+	t.Helper()
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+}

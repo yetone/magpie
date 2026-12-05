@@ -8,8 +8,10 @@
 // session's model pi-subagents runs a subagent on; its picker opens on Same
 // as model with the main model in the note. The thinking level is picked
 // with or without a subagent model, and its title says which subagents it
-// reaches. A click scrolls nothing and the row fits a narrow window, in
-// every language, Chromium and WebKit. No backend: the API is faked.
+// reaches. A pick a sync took off, its model no longer given to Pi (gone),
+// marks the model and says which model waits, until a pick of the user's.
+// A click scrolls nothing and the row fits a narrow window, in every
+// language, Chromium and WebKit. No backend: the API is faked.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -29,9 +31,16 @@ const piRow = (id, withExt) => ({
   ],
 });
 const fresh = () => ({ agents: [piRow("pi", true), piRow("pi@wsl:Ubuntu", false)], profiles: [] });
+// a pick on a model magpie stopped giving Pi, which the sync took off
+// (piSubagentSynced): the subagents run on the lead's model meanwhile
+const goneRow = () => {
+  const a = piRow("pi", true);
+  a.fields.find((f) => f.key === "subagent").gone = "magpie/v/old";
+  return { agents: [a], profiles: [] };
+};
 
-function server(lang, sets) {
-  let cur = fresh();
+function server(lang, sets, start = fresh) {
+  let cur = start();
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
@@ -42,7 +51,10 @@ function server(lang, sets) {
       const body = req.postDataJSON();
       sets.push(body);
       cur = JSON.parse(JSON.stringify(cur));
-      cur.agents.find((a) => a.id === body.agent).fields.find((f) => f.key === body.field).value = body.value;
+      const f = cur.agents.find((a) => a.id === body.agent).fields.find((f) => f.key === body.field);
+      // a pick forgets the one taken off, as the field's Set does
+      f.value = body.value;
+      delete f.gone;
       return json({ ...cur, settings: { lang, theme: "light" } });
     }
     if (url.pathname === "/api/gateway/trace") return json({ mine: true, routes: [] });
@@ -60,11 +72,11 @@ function server(lang, sets) {
 
 // the words as i18n.js has them
 const W = {
-  en: { subagents: "Subagents", tags: ["model", "thinking"], same: "same as model", pick: "Same as model", effort: "subagent effort", unset: "each subagent's own level, else Pi's default", set: "for the subagents that name no level of their own" },
-  zh: { subagents: "子代理", tags: ["模型", "思考"], same: "同主模型", pick: "同主模型", effort: "子代理推理强度", unset: "每个子代理用它自己设的强度，没设的用 Pi 的默认", set: "只用于没有自己设强度的子代理" },
-  "zh-TW": { subagents: "子代理", tags: ["模型", "思考"], same: "同主模型", pick: "同主模型", effort: "子代理推理強度", unset: "每個子代理用它自己設的強度，沒設的用 Pi 的預設", set: "只用於沒有自己設強度的子代理" },
-  ja: { subagents: "サブエージェント", tags: ["モデル", "思考"], same: "モデルと同じ", pick: "モデルと同じ", effort: "サブエージェントの推論レベル", unset: "各サブエージェントは自身のレベル、未設定なら Pi の既定", set: "自身のレベルを持たないサブエージェントに使います" },
-  de: { subagents: "Subagenten", tags: ["Modell", "Thinking"], same: "wie Modell", pick: "Wie Modell", effort: "Reasoning-Effort der Subagenten", unset: "jeder Subagent auf seiner eigenen Stufe, sonst auf Pis Standard", set: "für die Subagenten ohne eigene Stufe" },
+  en: { subagents: "Subagents", tags: ["model", "thinking"], same: "same as model", pick: "Same as model", effort: "subagent effort", unset: "each subagent's own level, else Pi's default", set: "for the subagents that name no level of their own", gone: "v/old isn't available now; the subagents use this until it is back" },
+  zh: { subagents: "子代理", tags: ["模型", "思考"], same: "同主模型", pick: "同主模型", effort: "子代理推理强度", unset: "每个子代理用它自己设的强度，没设的用 Pi 的默认", set: "只用于没有自己设强度的子代理", gone: "v/old 现在不可用，子代理先用这个，等它恢复后自动换回" },
+  "zh-TW": { subagents: "子代理", tags: ["模型", "思考"], same: "同主模型", pick: "同主模型", effort: "子代理推理強度", unset: "每個子代理用它自己設的強度，沒設的用 Pi 的預設", set: "只用於沒有自己設強度的子代理", gone: "v/old 現在無法使用，子代理先用這個，等它恢復後自動換回" },
+  ja: { subagents: "サブエージェント", tags: ["モデル", "思考"], same: "モデルと同じ", pick: "モデルと同じ", effort: "サブエージェントの推論レベル", unset: "各サブエージェントは自身のレベル、未設定なら Pi の既定", set: "自身のレベルを持たないサブエージェントに使います", gone: "v/old は現在使えないため、戻るまでサブエージェントはこちらを使います" },
+  de: { subagents: "Subagenten", tags: ["Modell", "Thinking"], same: "wie Modell", pick: "Wie Modell", effort: "Reasoning-Effort der Subagenten", unset: "jeder Subagent auf seiner eigenen Stufe, sonst auf Pis Standard", set: "für die Subagenten ohne eigene Stufe", gone: "v/old ist gerade nicht verfügbar; die Subagenten nutzen dies, bis es wieder da ist" },
 };
 
 const row = (id) => `.row.agent[data-id="${id}"]`;
@@ -169,6 +181,54 @@ for (const engine of engines) {
         assert.equal(await model.locator(".v").textContent(), w.same);
         assert.ok(!(await eff.isDisabled()));
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
+        assert.deepEqual(errors, []);
+      });
+    }
+  }
+}
+
+for (const engine of engines) {
+  for (const lang of langs) {
+    for (const width of [1100, 420]) {
+      test(`${engine} ${lang} ${width}px: Pi's subagents line says a pick taken off for a gone model`, async (t) => {
+        const w = W[lang];
+        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+        const page = await browser.newPage({ viewport: { width, height: 760 } });
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        const errors = [], sets = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", server(lang, sets, goneRow));
+        t.after(async () => {
+          if (process.env.ARTIFACT_DIR) {
+            await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+            await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-${lang}-${width}-pi-subagents-gone.png`) });
+          }
+          await browser.close();
+        });
+        await page.goto("http://magpie.test/");
+        const link = page.locator(`${row("pi")} .ag-link`);
+        await page.waitForFunction(() => !document.getAnimations().length);
+        await reach(page, link);
+        await link.click();
+        await page.locator(panel("pi")).waitFor();
+        await page.waitForFunction(() => !document.getAnimations().length);
+        const model = page.locator(`${panel("pi")} .ag-kv [data-key="subagent"]`);
+        // on the lead's model meanwhile, and saying which pick waits
+        assert.equal(await model.locator(".v").textContent(), w.same);
+        assert.equal(await model.evaluate((b) => b.classList.contains("gone")), true, "no mark on the line");
+        const said = await model.getAttribute("aria-label");
+        assert.ok(said.includes(w.gone) && said.includes(w.same), said);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the page scrolls sideways");
+        // a pick of the user's since is the one that holds: the mark goes
+        await reach(page, model);
+        await model.click();
+        await page.locator("#pop:not([hidden]) #list li").first().waitFor();
+        await page.locator("#pop #list li", { hasText: "Flash" }).first().click();
+        await page.waitForFunction((s) => document.querySelector(s)?.textContent === "Flash", `${panel("pi")} [data-key="subagent"] .v`);
+        assert.deepEqual(sets, [{ agent: "pi", field: "subagent", value: "magpie/v/flash" }]);
+        assert.equal(await model.evaluate((b) => b.classList.contains("gone")), false, "the mark outlived the pick");
+        assert.ok(!(await model.getAttribute("aria-label")).includes(w.gone));
         assert.deepEqual(errors, []);
       });
     }
