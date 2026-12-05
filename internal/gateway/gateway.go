@@ -5749,7 +5749,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			// account (restSlow)
 			call.Status, call.Error = http.StatusGatewayTimeout, fmt.Sprintf("%s: no first token in %ds", c.p.Name, firstToken)
 			try.Status, try.Error, try.Fail = call.Status, call.Error, failSlow
-			if lastCut {
+			// a member left out as resting only for a while (briefLeftOf)
+			// is asked next, as after a failure, before the last one is
+			// asked again (#9166): it is not the last one left
+			leftOut := false
+			if last && len(briefLeft) > 0 {
+				if m, more, ok := nextBrief(briefLeft, false); ok {
+					cands, briefLeft, leftOut = append(slices.Clip(cands), m), more, true
+				}
+			}
+			if lastCut && !leftOut {
 				// the last one left: asked again, once, on a connection
 				// dialled for it (netproxy.Fresh), and waited for. It
 				// doesn't rest: it is the only one there is, and one slow
