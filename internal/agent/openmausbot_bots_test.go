@@ -163,6 +163,26 @@ func TestOpenMausBotBotsMoveToTheAPIEngine(t *testing.T) {
 	if after, _ := os.Stat(filepath.Join(dir, "bots.json")); !after.ModTime().Equal(before.ModTime()) {
 		t.Error("bots.json written again with nothing to move")
 	}
+
+	// a claude to run again: the engine is a Claude endpoint, whose driver
+	// offers no variant, so the choices are moved back, an effort for each
+	// variant and Claude Code's spelling for each model
+	ombHasClaude(t, true)
+	if err := ombListedOnce(); err != nil {
+		t.Fatal(err)
+	}
+	if ombDriver(path) != "claudeAgent" {
+		t.Fatalf("not a Claude endpoint again: %s", readFile(path))
+	}
+	if got, want := readFile(filepath.Join(dir, "bots.json")), strings.Replace(c.bots, `,"effort":"ultra"`, "", 1); got != want {
+		t.Errorf("bots not moved back:\n got %s\nwant %s", got, want)
+	}
+	if got := readFile(filepath.Join(dir, "routines.json")); got != c.routines {
+		t.Errorf("routines not moved back:\n got %s\nwant %s", got, c.routines)
+	}
+	if ombBotsPending(path, dir) {
+		t.Error("still pending after the move back")
+	}
 }
 
 // OpenMausBot's default for new bots and its recovery backup, in

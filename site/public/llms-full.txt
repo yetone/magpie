@@ -8490,7 +8490,7 @@ A 1M model is marked `[1m]`. A model id OpenMausBot wouldn't take is left out, s
 
 ### With no Claude Code installed
 
-A Claude endpoint runs the claude CLI, so without it OpenMausBot says "claude CLI not found". When OpenMausBot has no claude to run, magpie writes the engine as OpenMausBot's own OpenAI-compatible one instead: driver openai-compat, the gateway's `/v1` as its url, magpie's key, and every magpie model in managedModels. Nothing needs installing. A Claude endpoint magpie wrote before is switched over by the next sync; restart OpenMausBot when magpie's Agents page offers it.
+A Claude endpoint runs the claude CLI, so without it OpenMausBot says "claude CLI not found". When OpenMausBot has no claude to run, magpie writes the engine as OpenMausBot's own OpenAI-compatible one instead: driver openai-compat, the gateway's `/v1` as its url, magpie's key, and every magpie model in managedModels. Nothing needs installing. A Claude endpoint magpie wrote before is switched over by the next sync; restart OpenMausBot when magpie's Agents page offers it. A claude path you set on the magpie engine itself (its cli) always counts and is kept. When magpie finds a claude again, on PATH, in OpenMausBot's own tools folder or set on OpenMausBot's Claude engine, the magpie engine goes back to being a Claude endpoint, and your bots' models with it; restart OpenMausBot when the Agents page offers it.
 
 ## The default fleet stays
 

@@ -33,9 +33,13 @@ package agent
 // openai-compat-endpoints.ts adds one): it calls the gateway's /v1 itself,
 // with OpenMausBot's own tools, and needs no CLI. The models are magpie's
 // in managedModels, so OpenMausBot asks the gateway for no other list. A
-// claudeAgent engine with no CLI to run is written over so; one on the
-// OpenAI-compatible driver stays on it, so a bot's engine never changes
-// under it twice.
+// claudeAgent engine with no CLI to run is written over so, and the Claude
+// endpoint it was is kept in the stash; once OpenMausBot has a claude to
+// run, the engine is a Claude endpoint again, as it was. A claude CLI the
+// user named on magpie's engine always counts, there or not: it is theirs,
+// and OpenMausBot runs it as written (a user on X, 12-04: the engine was
+// moved while the claude.exe it named was there, and the path was lost).
+// Where magpie can't read what OpenMausBot has, the engine stays as it is.
 //
 // A saved map is the whole fleet: one holding magpie's alone would take
 // every other engine away. So when the file has none, magpie writes the
@@ -52,19 +56,25 @@ package agent
 // offers a Restart on its Agents row (apprestart.go), which reads it.
 //
 // Its bots' choices of model on magpie's engine are moved over when that
-// engine is OpenAI-compatible (openmausbot_bots.go).
+// engine is OpenAI-compatible, and back when it is a Claude endpoint again
+// (openmausbot_bots.go).
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/beat"
@@ -81,6 +91,16 @@ const ombInstance = "instances." + magpieID
 // ombFleetKey is the stash key that says magpie wrote OpenMausBot's default
 // fleet into a file that had none.
 const ombFleetKey = "openmausbot.fleet"
+
+// ombClaudeKey is the stash key that keeps the Claude endpoint magpie's
+// engine in OpenMausBot's config.json at path was, while it is
+// OpenAI-compatible for want of a claude CLI.
+func ombClaudeKey(path string) string { return "openmausbot.claude:" + path }
+
+// ombCLIKey is the stash key of the claude CLI magpie last wrote into its
+// engine at path (the user's own Claude engine's, ombInheritedCLI): one the
+// engine names that isn't it is the user's.
+func ombCLIKey(path string) string { return "openmausbot.cli:" + path }
 
 // ombFleet is OpenMausBot's DEFAULT_FLEET (server/instance-fleets.ts at
 // 516ca75, API_KEY_FLEET in its place), the engines it runs while its file
@@ -261,10 +281,53 @@ func ombDriver(path string) string {
 }
 
 // ombOnAPI says magpie's engine at path, in the folder dir, is to be
-// OpenAI-compatible: it is already, or OpenMausBot has no Claude Code to
-// run it as a Claude endpoint.
+// OpenAI-compatible: OpenMausBot has no claude CLI to run it as a Claude
+// endpoint. One that has a claude is a Claude endpoint, an engine moved to
+// the OpenAI-compatible driver included: magpie offers no such choice, so
+// that engine was its stand-in for a missing claude, never the user's
+// pick. Where magpie can't tell, the engine stays what it is.
 func ombOnAPI(path, dir string) bool {
-	return ombDriver(path) == ombAPIDriver || !ombClaudeCLI(path, dir)
+	switch ombClaudeCLI(path, dir) {
+	case ombCLIFound:
+		return false
+	case ombCLINone:
+		return true
+	}
+	return ombDriver(path) == ombAPIDriver
+}
+
+// ombCLI is what magpie can tell of a claude CLI for OpenMausBot to run
+// magpie's engine with.
+type ombCLI int
+
+const (
+	ombCLIUnknown ombCLI = iota // a read failed: nothing is changed on it
+	ombCLINone
+	ombCLIFound
+)
+
+// ombNamesPath says cli is a path, which OpenMausBot runs as it is
+// (findCliCandidates: a separator, or a drive letter), not a name it looks
+// up on PATH.
+func ombNamesPath(cli string) bool {
+	if strings.ContainsAny(cli, `/\`) {
+		return true
+	}
+	c := cli + "  "
+	return c[1] == ':' && (c[0] >= 'a' && c[0] <= 'z' || c[0] >= 'A' && c[0] <= 'Z')
+}
+
+// ombUserCLI is the claude CLI the user named on magpie's engine in the
+// config.json at path, raw: its config.cli, as OpenMausBot runs it
+// (drivers/claude.ts's decodeConfig), unless it is the one magpie wrote
+// there (ombCLIKey) or would write now; "" for none.
+func ombUserCLI(path string, raw []byte) string {
+	cli := gjson.GetBytes(raw, ombInstance+".config.cli")
+	s := cli.String()
+	if cli.Type != gjson.String || strings.TrimSpace(s) == "" || s == unstashPeek(ombCLIKey(path)) || s == ombInheritedCLI(path) {
+		return ""
+	}
+	return s
 }
 
 // ombInheritedCLI is the Claude Code the user gave OpenMausBot
@@ -296,17 +359,55 @@ func ombInheritedCLI(path string) string {
 	return ""
 }
 
-// ombClaudeCLI says OpenMausBot has a claude CLI to run a claudeAgent
-// engine with, as it looks for one (server/drivers/claude.ts,
-// server/env-path.ts): the one a Claude engine of the user's names, the
-// copy it installed in its own folder (engine-install.ts: tools/npm under
-// its data folder), or claude on PATH and in the folders it adds to it
-// (~/.local/bin, npm's, bun's, Volta's, ~/.claude/local, Homebrew's). A var
-// so tests say.
-var ombClaudeCLI = func(path, dir string) bool {
+// ombCLIAt is whether the claude CLI cli, which a Claude engine names, is
+// there: a path to a file, or a name found on PATH as OpenMausBot would
+// find it; unknown when the path can't be looked at.
+func ombCLIAt(cli string) ombCLI {
+	if !ombNamesPath(cli) {
+		if binAt(cli) != "" {
+			return ombCLIFound
+		}
+		return ombCLINone
+	}
+	st, err := os.Stat(cli)
+	switch {
+	case err == nil && !st.IsDir():
+		return ombCLIFound
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return ombCLINone
+	}
+	return ombCLIUnknown
+}
+
+// ombClaudeCLI is whether OpenMausBot has a claude CLI to run a
+// claudeAgent engine with, as it looks for one (server/drivers/claude.ts,
+// server/env-path.ts): the one the user named on magpie's engine, which
+// counts whether magpie finds it or not (OpenMausBot runs it as written,
+// and says so if it isn't there), the one a Claude engine of the user's
+// names, the copy it installed in its own folder (engine-install.ts:
+// tools/npm under its data folder), or claude on PATH and in the folders
+// it adds to it (~/.local/bin, npm's, bun's, Volta's, ~/.claude/local,
+// Homebrew's). Unknown when config.json, or a path it names, can't be
+// read. A var so tests say.
+var ombClaudeCLI = func(path, dir string) ombCLI {
+	raw, err := edit.Read(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return ombCLIUnknown
+	}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if !json.Valid(raw) {
+			return ombCLIUnknown
+		}
+		if insts := gjson.GetBytes(raw, "instances"); insts.Exists() && !insts.IsObject() {
+			return ombCLIUnknown
+		}
+		if ombUserCLI(path, raw) != "" {
+			return ombCLIFound
+		}
+	}
 	if cli := ombInheritedCLI(path); cli != "" {
-		if filepath.IsAbs(cli) && isFile(cli) || !filepath.IsAbs(cli) && binAt(cli) != "" {
-			return true
+		if at := ombCLIAt(cli); at != ombCLINone {
+			return at
 		}
 	}
 	own := filepath.Join(dir, "tools", "npm")
@@ -315,7 +416,10 @@ var ombClaudeCLI = func(path, dir string) bool {
 	}
 	home, _ := os.UserHomeDir()
 	dirs := append([]string{own, filepath.Join(home, ".claude", "local")}, proc.SystemDirs("/opt/homebrew/bin", "/usr/local/bin")...)
-	return proc.ToolIn("claude", dirs) != "" || binAt("claude") != ""
+	if proc.ToolIn("claude", dirs) != "" || binAt("claude") != "" {
+		return ombCLIFound
+	}
+	return ombCLINone
 }
 
 // ombAPIModels is the magpie models OpenMausBot's picker lists for an
@@ -328,15 +432,6 @@ func ombAPIModels() []string {
 		}
 	}
 	return out
-}
-
-// ombWanted is the models magpie lists in its engine at path, in the folder
-// dir, as the engine it is to be takes them.
-func ombWanted(path, dir string) []string {
-	if ombOnAPI(path, dir) {
-		return ombAPIModels()
-	}
-	return ombModels()
 }
 
 // ombInstanceJSON is magpie's engine in OpenMausBot's config.json at path,
@@ -393,32 +488,38 @@ func ombInstanceJSON(path, dir, gw string) map[string]any {
 // ombMerged is magpie's engine as ombInstanceJSON writes it, merged into
 // the one at path: its name, colour, icon, whether it is on or hidden, the
 // keys magpie doesn't write and the environment besides the routing are
-// the user's, and so is the model picked first while magpie still lists it.
-// The routing, the Claude home and the models are magpie's. One moved to
-// the OpenAI-compatible driver keeps only its name, colour, icon and
-// whether it is on or hidden: a Claude endpoint's config and environment
-// mean nothing to that driver.
+// the user's, and so is the model picked first while magpie still lists it
+// and a claude CLI they named (ombUserCLI). The routing, the Claude home and
+// the models are magpie's, and so is a CLI it copied from the user's own
+// Claude engine, which follows that one. One moved to the OpenAI-compatible
+// driver keeps only its name, colour, icon and whether it is on or hidden:
+// a Claude endpoint's config and environment mean nothing to that driver.
+// The Claude endpoint it was is kept in the stash (ombClaudeKey), and one
+// moved back is merged into that again, so nothing of the user's is lost.
 func ombMerged(path, dir, gw string) any {
 	want := ombInstanceJSON(path, dir, gw)
 	if want == nil {
 		return nil
 	}
-	cur, ok := edit.GetJSON(path, ombInstance)
-	if !ok {
-		return want
-	}
 	var have map[string]json.RawMessage
-	if json.Unmarshal([]byte(cur), &have) != nil || have == nil {
-		return want
+	if cur, ok := edit.GetJSON(path, ombInstance); ok && json.Unmarshal([]byte(cur), &have) != nil {
+		have = nil
 	}
 	var was string
 	json.Unmarshal(have["driver"], &was)
-	if was != want["driver"] {
-		for k := range have {
-			if !slices.Contains([]string{"displayName", "accentColor", "icon", "enabled", "hidden"}, k) {
-				delete(have, k)
+	if have != nil && was != want["driver"] {
+		kept := map[string]json.RawMessage{}
+		if was == "claudeAgent" {
+			ombKeepClaude(path, have)
+		} else if raw := unstashPeek(ombClaudeKey(path)); want["driver"] == "claudeAgent" && raw != "" && json.Unmarshal([]byte(raw), &kept) == nil && kept != nil {
+			was = "claudeAgent"
+		}
+		for _, k := range []string{"displayName", "accentColor", "icon", "enabled", "hidden"} {
+			if v, ok := have[k]; ok {
+				kept[k] = v
 			}
 		}
+		have = kept
 	}
 	if want["driver"] == ombAPIDriver {
 		b, err := json.Marshal(want)
@@ -431,10 +532,12 @@ func ombMerged(path, dir, gw string) any {
 		}
 		return mergeTheirs(have, w, nil)
 	}
+	config := want["config"].(map[string]any)
+	ombCLIFor(path, have, config)
 	var theirs map[string]any
 	if json.Unmarshal(have["environment"], &theirs) == nil {
 		env := want["environment"].(map[string]any)
-		models := want["config"].(map[string]any)["endpointModels"].([]string)
+		models := config["endpointModels"].([]string)
 		for k, v := range theirs {
 			s, isText := v.(string)
 			switch {
@@ -458,6 +561,58 @@ func ombMerged(path, dir, gw string) any {
 		delete(w, "displayName")
 	}
 	return mergeTheirs(have, w, []string{"environment"})
+}
+
+// ombKeepClaude keeps have, the Claude endpoint magpie's engine at path is
+// before it is moved to the OpenAI-compatible driver, in the stash
+// (ombClaudeKey): without the models and routing magpie writes anew, which
+// are long, and a key.
+func ombKeepClaude(path string, have map[string]json.RawMessage) {
+	keep := maps.Clone(have)
+	var config, env map[string]json.RawMessage
+	if json.Unmarshal(keep["config"], &config) == nil && config != nil {
+		delete(config, "endpointModels")
+		keep["config"], _ = json.Marshal(config)
+	}
+	if json.Unmarshal(keep["environment"], &env) == nil && env != nil {
+		for _, k := range ombRouting {
+			delete(env, k)
+		}
+		keep["environment"], _ = json.Marshal(env)
+	}
+	if b, err := json.Marshal(keep); err == nil && string(b) != unstashPeek(ombClaudeKey(path)) {
+		stash(map[string]string{ombClaudeKey(path): string(b)})
+	}
+}
+
+// ombCLIFor settles the claude CLI magpie's Claude engine at path names,
+// have being the engine as it is and config the one magpie writes, which
+// names the user's own Claude engine's (ombInheritedCLI), if any: a CLI the
+// user named stays (magpie's is dropped from config); one magpie wrote
+// before follows the user's Claude engine, and goes with it. The one magpie
+// writes is recorded (ombCLIKey).
+func ombCLIFor(path string, have map[string]json.RawMessage, config map[string]any) {
+	mine, _ := config["cli"].(string)
+	var cfg map[string]json.RawMessage
+	json.Unmarshal(have["config"], &cfg)
+	var theirs string
+	if json.Unmarshal(cfg["cli"], &theirs) == nil && strings.TrimSpace(theirs) != "" {
+		switch theirs {
+		case mine:
+		case unstashPeek(ombCLIKey(path)):
+			// magpie's old one, which the user's Claude engine no longer names
+			if mine == "" {
+				delete(cfg, "cli")
+				have["config"], _ = json.Marshal(cfg)
+			}
+		default:
+			delete(config, "cli")
+			return
+		}
+	}
+	if mine != "" && mine != unstashPeek(ombCLIKey(path)) {
+		stash(map[string]string{ombCLIKey(path): mine})
+	}
 }
 
 // ombSaved is the models magpie's engine at path lists in OpenMausBot's
@@ -498,17 +653,23 @@ func ombPart(path string) string {
 // (maxleebeta, 11-08: Antigravity's weren't found), and no catalog change
 // follows to write the list again.
 //
-// So is a Claude endpoint OpenMausBot has no Claude Code to run
-// (ombOnAPI): it never answered, and nothing else writes it over.
+// So is an engine on the other driver than OpenMausBot's claude CLI asks
+// for (ombOnAPI): a Claude endpoint with none to run never answered, and
+// an OpenAI-compatible one once a claude is there gives the bots less than
+// Claude Code does; nothing else writes either over.
 //
 // It is not a Check drift: that reads as unwired, and a port change
 // rewires only agents without one.
 func ombListStale(path, dir string) bool {
-	want := ombWanted(path, dir)
+	api := ombOnAPI(path, dir)
+	want := ombModels()
+	if api {
+		want = ombAPIModels()
+	}
 	if len(want) == 0 {
 		return false
 	}
-	if ombOnAPI(path, dir) && ombDriver(path) != ombAPIDriver {
+	if api != (ombDriver(path) == ombAPIDriver) {
 		return true
 	}
 	have := ombSaved(path)
@@ -609,6 +770,7 @@ func ombUnwire(path string) error {
 	if err := edit.DelJSON(path, ombInstance); err != nil {
 		return err
 	}
+	forget(ombClaudeKey(path), ombCLIKey(path))
 	if !t3Stashed(ombFleetKey) {
 		return nil
 	}

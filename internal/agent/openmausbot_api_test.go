@@ -21,7 +21,12 @@ import (
 func ombHasClaude(t *testing.T, yes bool) {
 	t.Helper()
 	was := ombClaudeCLI
-	ombClaudeCLI = func(string, string) bool { return yes }
+	ombClaudeCLI = func(string, string) ombCLI {
+		if yes {
+			return ombCLIFound
+		}
+		return ombCLINone
+	}
 	t.Cleanup(func() { ombClaudeCLI = was })
 }
 
@@ -135,14 +140,20 @@ func TestOpenMausBotWithoutClaudeCode(t *testing.T) {
 		t.Errorf("models: %q", got)
 	}
 
-	// Claude Code installed since: the engine stays as it is
+	// Claude Code installed since: the engine is the Claude endpoint
+	// magpie writes where there is one, under the user's name
 	ombHasClaude(t, true)
-	before = readFile(path)
+	if !ombListStale(path, dir) {
+		t.Error("an OpenAI-compatible engine with a claude to run isn't stale")
+	}
 	if err := a.Sync(); err != nil {
 		t.Fatal(err)
 	}
-	if readFile(path) != before || ombListStale(path, dir) {
-		t.Errorf("moved back to Claude Code: %s", readFile(path))
+	if e := ombFormat(t, ombRead(t, path)[magpieID]); e.DisplayName != "Gateway" {
+		t.Errorf("the user's name: %q", e.DisplayName)
+	}
+	if ombListStale(path, dir) {
+		t.Error("stale after the move back")
 	}
 
 	if err := f.Set(""); err != nil {
@@ -177,6 +188,7 @@ func TestOpenMausBotClaudeEndpointWithoutClaudeCode(t *testing.T) {
 	mine["displayName"] = "Gateway"
 	mine["hidden"] = true
 	mine["accentColor"] = "#ff8800"
+	mine["environment"].(map[string]any)["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = "64000"
 	edit.SetJSON(path, edit.KV{Path: ombInstance, Value: mine})
 	if err := ombListedOnce(); err != nil {
 		t.Fatal(err)
@@ -212,6 +224,30 @@ func TestOpenMausBotClaudeEndpointWithoutClaudeCode(t *testing.T) {
 	if why := a.Check(); why != "" {
 		t.Errorf("check: %s", why)
 	}
+
+	// a claude to run again: the Claude endpoint it was, the user's
+	// environment and settings with it
+	ombHasClaude(t, true)
+	if err := ombListedOnce(); err != nil {
+		t.Fatal(err)
+	}
+	back := ombRead(t, path)[magpieID]
+	var settings struct {
+		DisplayName string            `json:"displayName"`
+		Hidden      bool              `json:"hidden"`
+		AccentColor string            `json:"accentColor"`
+		Environment map[string]string `json:"environment"`
+	}
+	json.Unmarshal(back, &settings)
+	if ombDriver(path) != "claudeAgent" || settings.DisplayName != "Gateway" || !settings.Hidden || settings.AccentColor != "#ff8800" {
+		t.Errorf("not the Claude endpoint it was: %s", back)
+	}
+	if settings.Environment["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] != "64000" || settings.Environment["ANTHROPIC_BASE_URL"] != gateway.URL() {
+		t.Errorf("environment: %s", back)
+	}
+	if why := a.Check(); why != "" {
+		t.Errorf("check: %s", why)
+	}
 }
 
 // OpenMausBot runs a claudeAgent engine with the claude it finds: one a
@@ -223,7 +259,7 @@ func TestOpenMausBotFindsClaudeCode(t *testing.T) {
 	dir := filepath.Join(home, ".openmausbot")
 	path := filepath.Join(dir, "config.json")
 	writeFile(t, path, `{"instances":{"codex":{"driver":"codex"}}}`)
-	has := func() bool { proc.Forget(); return ombClaudeCLI(path, dir) }
+	has := func() bool { proc.Forget(); return ombClaudeCLI(path, dir) == ombCLIFound }
 	if has() {
 		t.Fatal("found a claude CLI on a computer with none")
 	}
@@ -254,5 +290,21 @@ func TestOpenMausBotFindsClaudeCode(t *testing.T) {
 	testenv.Program(t, cli, "#!/bin/sh\nexit 0\n")
 	if !has() {
 		t.Error("the user's own cli not found")
+	}
+
+	// one the user named on magpie's engine counts, there or not:
+	// OpenMausBot runs it as written
+	for _, own := range []string{`C:\Users\Lenovo\.local\bin\claude.exe`, filepath.Join(home, "gone", exe("claude")), "claude-work"} {
+		writeFile(t, path, `{"instances":{"magpie":{"driver":"claudeAgent","config":{"cli":`+jsonString(own)+`}}}}`)
+		if !has() {
+			t.Errorf("%s, named on magpie's engine, not counted", own)
+		}
+	}
+	// a file magpie can't read is unknown, never "none"
+	for _, body := range []string{`{"instances":`, `{"instances":[]}`} {
+		writeFile(t, path, body)
+		if got := ombClaudeCLI(path, dir); got != ombCLIUnknown {
+			t.Errorf("%s: %v", body, got)
+		}
 	}
 }
