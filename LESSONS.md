@@ -1785,6 +1785,9 @@ standards since 10-18, widened to a worktree and its logs. See
 - **A red's issue is read to its last comment, and a patch on it is
   taken first** (10-12, 10-17, 10-27, 10-28). On 10-28 JoeyWu-tech's
   #3568 patch sat three days until CI went red on it again (11c427eaa).
+  On 12-05 #7605 (settings-search, both engines) got "Seen again …, not
+  taking it" at c7e0c7fa84, after 12-04's f67b6f6e7b had named it red
+  and taken none; nobody owns it.
 - **A mover's min is npm's version when the change lands** (10-16,
   10-18, 10-24). On 10-16 19e9fc47f raised Cursor's min a version behind
   npm, and 53009f81a left Factory one behind (#2557). On 10-18 zed 0.1.9
@@ -1832,6 +1835,13 @@ each one.
 - **GUI tests in both engines, at narrow widths, in every language**
   (10-05, 10-06, 10-08). Acceptance criterion 4. On 10-08 aff4f9f2's zh-TW
   missed later strings, and usage-ledger was red ~7h after 586f2bce.
+  On 12-05 01189746be put the risk mark inside the Claude editor's row
+  name and ran ~60 GUI files "that touch the Claude editor", but not
+  settings-groups, which reads those names: red in en and zh on both
+  engines for 12 hours, unfiled, until #9107 (20ac676105). Its body
+  left the whole GUI suite to a run "after this push", whose result is
+  nowhere. Grep the tests for the selector a change writes into, not
+  only for the page's name.
 - **Whatever a test starts ends when the test does** (10-06, 10-08,
   10-11). On 10-11 a CLI-identity ask outliving its test wrote into the
   next test's folder (#1524). 4ee3a76b fixed it in the gateway's TestMain
