@@ -199,9 +199,10 @@ var arkPlanImages = map[string]bool{
 
 // alibabaPlanModels are the text models of Alibaba's Token Plan, the same
 // on the Qwen AI platform's, on Bailian's, on Model Studio's and on Qwen
-// Cloud's, as their overviews list them (read 11-18).
+// Cloud's, as their overviews list them (read 11-18; glm-5.4, with image
+// input, in all four personal overviews on 12-06, plugins#2085).
 var alibabaPlanModels = []string{"auto", "qwen4-max", "qwen4-max-preview", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-max", "qwen3.7-plus", "qwen3.6-flash",
-	"deepseek-v4.1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4-flash-0731", "glm-5.3", "glm-5.2"}
+	"deepseek-v4.1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4-flash-0731", "glm-5.4", "glm-5.3", "glm-5.2"}
 
 // The Token Plan's other models, the same on its four hosts, each asked on
 // DashScope's own API at the host's root (gateway: draw_dashscope.go,

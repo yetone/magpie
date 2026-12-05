@@ -10,8 +10,9 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// Complete models.dev model entries saved on 2026-11-29, limited to the
-// models these checks use, with each catalog's original provider metadata.
+// Complete models.dev model entries saved on 2026-11-29 (the two Token Plan
+// catalogs' glm-5.4 on 2026-12-06), limited to the models these checks use,
+// with each catalog's original provider metadata.
 func usePlanRegionCatalogs(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
@@ -399,5 +400,46 @@ func TestTencentPlanReadsCatalogAliases(t *testing.T) {
 	}
 	if price, ok := global.ListPrice("minimax-m3"); ok {
 		t.Errorf("Global Enterprise took China plan's price: %+v", price)
+	}
+}
+
+// GLM-5.4 joined all four Token Plans after the 11-18 read of their
+// overviews (plugins#2085). With no list fetched from the plan's host, the
+// documented list is the whole offer, so it has to name it, and the plan's
+// models.dev catalog gives it its image input and limits (the entry as
+// models.dev had it on 12-06).
+func TestTokenPlanOffersGLM54(t *testing.T) {
+	usePlanRegionCatalogs(t)
+	for _, c := range []struct{ preset, provider string }{
+		{"qwen-token-plan", "alibaba-token-plan-cn"},
+		{"bailian-token-plan", "alibaba-token-plan-cn"},
+		{"alibaba-token-plan", "alibaba-token-plan"},
+		{"qwencloud-token-plan", "alibaba-token-plan"},
+	} {
+		t.Run(c.preset, func(t *testing.T) {
+			p := planRegionProvider(t, c.preset, "", "glm-5.4")
+			if err := Save(p); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := Find(p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p = *saved
+			if _, _, ok := p.live(); ok {
+				t.Fatal("a fetched list; this is about the documented one")
+			}
+			if !slices.ContainsFunc(p.Available(), func(m catalog.Model) bool { return m.ID == "glm-5.4" }) {
+				t.Fatalf("glm-5.4 not offered: %v", p.Available())
+			}
+			ms := p.Exposed()
+			if len(ms) != 1 {
+				t.Fatalf("exposed models = %+v", ms)
+			}
+			m := ms[0]
+			if m.Provider != c.provider || !m.Images || m.Context != 1048576 || m.Output != 131072 {
+				t.Errorf("glm-5.4 = %+v, want %s image input, 1048576 context and 131072 output", m, c.provider)
+			}
+		})
 	}
 }
