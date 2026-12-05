@@ -246,3 +246,61 @@ func TestRestoreBringsSavedProxies(t *testing.T) {
 		t.Fatalf("b's provider names a proxy b lacks after Restore: %s", gone)
 	}
 }
+
+// A failover group a provider chooses comes with a sync, its proxies and
+// how it picks one with it, and a change to its order on one computer
+// reaches the other (Antony Starr on Discord).
+func TestSyncBringsAFailoverGroup(t *testing.T) {
+	fake := &fakeDAV{files: map[string][]byte{}, etags: map[string]string{}, dirs: map[string]bool{"/dav": true}}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	ctx := context.Background()
+	cfg := Config{URL: srv.URL + "/dav/", User: "me", Password: "pw", Passphrase: "correct horse"}
+	a, b := newComputer(t), newComputer(t)
+	sync := func(c computer) {
+		t.Helper()
+		c.use(t)
+		if err := Now(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.use(t)
+	setProxies(t, []settings.NamedProxy{
+		{ID: "px1", Name: "Home", URL: "http://127.0.0.1:7890"},
+		{ID: "px2", Name: "Office", URL: "socks5://127.0.0.1:1080"},
+		{ID: "px3", Name: "Either", Members: []string{"px1", "px2"}, Mode: settings.ProxyLowestLatency},
+	})
+	id, err := provider.Add(provider.Provider{Name: "My Relay", Chat: "https://api.example.invalid/v1", Key: "sk-test", Models: []string{"gpt-4o"}, Proxy: "@px3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	sync(a)
+	b.use(t)
+	if err := Configure(cfg); err != nil {
+		t.Fatal(err)
+	}
+	sync(b)
+	g, ok := savedProxy("px3")
+	if !ok || !g.IsGroup() || g.Mode != settings.ProxyLowestLatency || len(g.Members) != 2 || g.Members[0] != "px1" {
+		t.Fatalf("b's group = %+v (%v)", g, ok)
+	}
+	if gone := viaProxyGone(t, id); gone != "" {
+		t.Fatalf("b's provider names a proxy b lacks: %s", gone)
+	}
+	a.use(t)
+	ps := settings.Load().Proxies
+	for i := range ps {
+		if ps[i].ID == "px3" {
+			ps[i].Members, ps[i].Mode = []string{"px2", "px1"}, settings.ProxyInOrder
+		}
+	}
+	setProxies(t, ps)
+	sync(a)
+	sync(b)
+	if g, _ := savedProxy("px3"); g.Mode != settings.ProxyInOrder || len(g.Members) != 2 || g.Members[0] != "px2" || g.URL != "socks5://127.0.0.1:1080" {
+		t.Fatalf("b's group after a reordered it = %+v", g)
+	}
+}

@@ -4257,6 +4257,19 @@ body:not(.side-nav) #addSheet > .row-head.stuck::before { opacity: 1; box-shadow
 .proxy-advanced textarea.proxy-key:focus { border-color: var(--accent); }
 .proxy-hostkey { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .proxy-hostkey .sub { min-width: 0; overflow-wrap: anywhere; font: var(--code-style, normal) var(--code-weight, 400) 11.5px/1.45 var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); }
+/* a failover group's form: its proxies in the order they are tried, each
+   taken by its grip (drawn with the pointer on it) or Alt+arrows */
+.proxy-form .proxy-members { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; }
+.proxy-member { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 4px 0 10px; border-radius: 8px; cursor: var(--grab); user-select: none; -webkit-user-select: none; }
+.proxy-member .grip { flex: none; width: 6px; height: 11px; margin-right: -4px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s ease; }
+.proxy-member:is(:hover, .dragging, :focus-visible) .grip { opacity: 1; }
+@media (hover: none) { .proxy-member .grip { opacity: 1; } }
+.proxy-member .ix { flex: none; min-width: 16px; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; text-align: right; }
+.proxy-member .n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proxy-members.sorting .proxy-member { transition: transform .22s cubic-bezier(.23, 1, .32, 1); cursor: var(--grabbing); }
+.proxy-members .proxy-member.dragging { position: relative; z-index: 2; transition: none; background: var(--pop-bg); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); }
+.proxy-form .proxy-group-add { flex: none; }
+@media (prefers-reduced-motion: reduce) { .proxy-members.sorting .proxy-member { transition: none; } }
 .editor :is(input.concurrency, input.queue-limit, input.queue-wait, input.first-token)[type] { width: 12em; max-width: 100%; }
 .editor input[type="number"] { -moz-appearance: textfield; }
 .editor input[type="number"]::-webkit-inner-spin-button, .editor input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

@@ -337,3 +337,84 @@ func TestSignInProxyChoiceTest(t *testing.T) {
 		}
 	}
 }
+
+// A failover group is saved from its proxies' ids, shown with them and
+// the one it goes through, tested through the group (the first one down,
+// the next carries it), and holds its proxies: one it holds can't be
+// deleted, and a group can't be made of groups or of one proxy.
+func TestSavedProxyGroup(t *testing.T) {
+	call, state := proxiesRig(t)
+	client, proxyURL, asked := proxyCheckRig(t)
+	old := proxyTestClient
+	proxyTestClient = client
+	t.Cleanup(func() { proxyTestClient = old })
+	call("/api/proxies/save", `{"name":"Down","url":"http://127.0.0.1:1"}`)
+	call("/api/proxies/save", `{"name":"Up","url":"`+proxyURL+`"}`)
+	ids := map[string]string{}
+	for _, p := range state().SavedProxies {
+		ids[p.Name] = p.ID
+	}
+	down, up := ids["Down"], ids["Up"]
+	for _, bad := range []string{
+		`{"name":"One","members":["` + up + `"]}`,
+		`{"name":"Gone","members":["` + up + `","pxnope"]}`,
+		`{"name":"Twice","members":["` + up + `","` + up + `"]}`,
+		`{"name":"Odd","members":["` + up + `","` + down + `"],"mode":"random"}`,
+	} {
+		if code, body := call("/api/proxies/save", bad); code != 400 {
+			t.Fatalf("%s saved: %d %s", bad, code, body)
+		}
+	}
+	code, body := call("/api/proxies/save", `{"name":"Either","members":["`+down+`","`+up+`"]}`)
+	if code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	var g savedProxyJSON
+	for _, p := range state().SavedProxies {
+		if p.Name == "Either" {
+			g = p
+		}
+	}
+	if strings.Join(g.Members, ",") != down+","+up || g.Mode != "" || g.URL != "" || g.Using != down {
+		t.Fatalf("the group: %+v", g)
+	}
+	if got := settings.Load().Proxies[2]; got.URL != "http://127.0.0.1:1" {
+		t.Fatalf("an older magpie reads it as its first proxy: %+v", got)
+	}
+	_, body = call("/api/proxies/test", `{"id":"`+g.ID+`"}`)
+	var out proxyTestJSON
+	if err := json.Unmarshal([]byte(body), &out); err != nil || !out.OK || *asked != 1 {
+		t.Fatalf("tested through the group: %s, asked %d", body, *asked)
+	}
+	if p := state().SavedProxies[2]; p.Using != up {
+		t.Fatalf("goes through %q after Down failed, not Up", p.Using)
+	}
+	// a proxy it holds is in use; the group isn't a proxy another holds
+	if code, body := call("/api/proxies/delete", `{"id":"`+up+`"}`); code != 409 || !strings.Contains(body, "group") {
+		t.Fatalf("delete a proxy the group holds: %d %s", code, body)
+	}
+	for _, p := range state().SavedProxies {
+		if p.ID == up && (len(p.Uses) != 1 || p.Uses[0].Where != "group" || p.Uses[0].Group != g.ID) {
+			t.Fatalf("Up's uses: %+v", p.Uses)
+		}
+	}
+	if code, body := call("/api/proxies/save", `{"name":"Nested","members":["`+g.ID+`","`+up+`"]}`); code != 400 {
+		t.Fatalf("a group of groups: %d %s", code, body)
+	}
+	if code, body := call("/api/proxies/save", `{"id":"`+up+`","name":"Up","members":["`+down+`","`+g.ID+`"]}`); code != 400 {
+		t.Fatalf("a proxy the group holds made a group: %d %s", code, body)
+	}
+	// in latency mode, then gone: its proxies are free
+	if code, body := call("/api/proxies/save", `{"id":"`+g.ID+`","name":"Either","members":["`+up+`","`+down+`"],"mode":"latency"}`); code != 200 {
+		t.Fatalf("edit: %d %s", code, body)
+	}
+	if got := settings.Load().Proxies[2]; got.Mode != settings.ProxyLowestLatency || got.Members[0] != up || got.URL != proxyURL {
+		t.Fatalf("after the edit: %+v", got)
+	}
+	if code, body := call("/api/proxies/delete", `{"id":"`+g.ID+`"}`); code != 200 {
+		t.Fatalf("delete the group: %d %s", code, body)
+	}
+	if code, body := call("/api/proxies/delete", `{"id":"`+up+`"}`); code != 200 {
+		t.Fatalf("delete Up once the group is gone: %d %s", code, body)
+	}
+}

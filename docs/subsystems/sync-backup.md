@@ -572,6 +572,10 @@ clock.
   it. They are merged (`settings.MergeProxies`): one with the same id takes
   the sent address, name and login, a keyless one keeping the password set
   here; one only here stays, so an Undo or a sync never takes a proxy away.
+  A failover group comes with its proxies and their order; one sent by a
+  magpie before groups (its first proxy's address, no members) leaves a
+  group here a group while the address is the same (`TestSyncBringsAFailoverGroup`,
+  `TestFailoverGroupInABackup`).
   Before #8634 `bring` left them out (ManTouMT), so a computer that joined
   then has the providers naming a proxy it lacks (`provider.ProxyGone`).
   A state from then has no `proxies` mark (`state.Proxies`); its next sync

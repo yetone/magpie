@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -128,5 +129,71 @@ func TestUpdateHookStaysHome(t *testing.T) {
 		if s := settings.Load(); s.UpdateHook != "http://watchtower:8080/v1/update" || s.UpdateHookToken != "here" {
 			t.Fatalf("keys=%v: a restore changed this container's webhook: %q %q", keys, s.UpdateHook, s.UpdateHookToken)
 		}
+	}
+}
+
+// A failover group goes into a backup with its proxies and comes back a
+// group. An older magpie, which doesn't know groups, reads one as its
+// first proxy; what it writes back (the same entry, no members) leaves
+// the group a group here, and an address it changed makes it that proxy.
+func TestFailoverGroupInABackup(t *testing.T) {
+	home(t)
+	s := settings.Load()
+	s.Proxies = []settings.NamedProxy{
+		{ID: "px1", Name: "Home", URL: "http://10.0.0.1:8080", User: "me", Pass: "hunter2"},
+		{ID: "px2", Name: "Office", URL: "http://10.0.0.2:8080"},
+		{ID: "px3", Name: "Either", Members: []string{"px1", "px2"}},
+	}
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Add(provider.Provider{Name: "Via either", Chat: "https://a.example.com/v1", Key: "sk-a", Models: []string{"m"}, Proxy: "@px3"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Collect(true, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// what an older magpie keeps of each: the fields it knows
+	type older struct {
+		ID, Name, URL, User, Pass, Key, HostKey string
+	}
+	raw, _ := json.Marshal(*b.Proxies)
+	var old []older
+	if err := json.Unmarshal(raw, &old); err != nil || len(old) != 3 || old[2].URL != "http://10.0.0.1:8080" || old[2].User != "me" || old[2].Pass != "hunter2" {
+		t.Fatalf("an older magpie reads the group as %+v (%v)", old, err)
+	}
+	home(t)
+	if _, err := Restore(b, Parts{Providers: true}); err != nil {
+		t.Fatal(err)
+	}
+	g := settings.Load().Proxies[2]
+	if !g.IsGroup() || len(g.Members) != 2 || g.Members[1] != "px2" {
+		t.Fatalf("restored: %+v", g)
+	}
+	if u, err := netproxy.Parse("@px3"); err != nil || u.Host != "10.0.0.1:8080" {
+		t.Fatalf("Parse(@px3) = %v, %v", u, err)
+	}
+	back := func(url string) []settings.NamedProxy {
+		var in []settings.NamedProxy
+		for _, o := range old {
+			if o.ID == "px3" && url != "" {
+				o.URL = url
+			}
+			in = append(in, settings.NamedProxy{ID: o.ID, Name: o.Name, URL: o.URL, User: o.User, Pass: o.Pass})
+		}
+		return in
+	}
+	if err := settings.RestoreProxies(back(""), true); err != nil {
+		t.Fatal(err)
+	}
+	if g := settings.Load().Proxies[2]; !g.IsGroup() || len(g.Members) != 2 {
+		t.Fatalf("an older magpie's copy undid the group: %+v", g)
+	}
+	if err := settings.RestoreProxies(back("http://10.0.0.9:8080"), true); err != nil {
+		t.Fatal(err)
+	}
+	if g := settings.Load().Proxies[2]; g.IsGroup() || g.URL != "http://10.0.0.9:8080" {
+		t.Fatalf("an older magpie's edit is lost: %+v", g)
 	}
 }

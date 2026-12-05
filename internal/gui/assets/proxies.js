@@ -2,12 +2,18 @@
 // app.js imports this when Settings draws them, so it weighs nothing on the core.
 
 // { id, kind, name, url, user, hasPass, hasKey, hostKey, trust, adv, err,
-// busy } while one is added or edited; kind is "proxy" or "ssh", and an
-// SSH server's url is its host:port, without ssh://
+// busy } while one is added or edited; kind is "proxy", "ssh" or "group",
+// and an SSH server's url is its host:port, without ssh://. A failover
+// group (Antony Starr on Discord) has { members, mode } instead: the ids
+// of the proxies it goes through, in order, and "" (in that order) or
+// "latency" (the fastest first)
 let proxyForm = null;
 const proxyChecks = {}; // id -> { busy, out }
 const isSSH = (url) => /^ssh:\/\//i.test(url || "");
 const bareSSH = (url) => (url || "").replace(/^ssh:\/\//i, "");
+// the saved proxies a failover group can hold: any but a group
+const plainProxies = () => savedProxyList().filter((p) => !p.members?.length);
+const groupMode = (mode) => (mode === "latency" ? t("Lowest latency") : t("In order"));
 // a proxy's failure magpie explained (netproxy.Why) in the reader's
 // language, Go's words after it
 function proxyWhy(o) {
@@ -88,9 +94,14 @@ window.renderSavedProxies = function (s) {
     who.append(el("div", "name", p.name), sub);
     const chk = proxyChecks[p.id];
     const out = chk?.out || p.check;
-    const ssh = isSSH(p.url);
+    const group = !!p.members?.length;
+    const ssh = !group && isSSH(p.url);
     const addr = ssh ? bareSSH(p.url) : p.url;
-    const line = [ssh ? "SSH " + (p.user ? p.user + "@" : "") + addr : p.user ? p.user + "@" + p.url : p.url];
+    const line = group
+      ? [groupMode(p.mode) + ": " + p.members.map((id) => savedProxyName("@" + id)).join(" → ")]
+      : [ssh ? "SSH " + (p.user ? p.user + "@" : "") + addr : p.user ? p.user + "@" + p.url : p.url];
+    // the one it goes through, when that isn't plain from the list
+    if (group && p.using && (p.mode === "latency" || p.using !== p.members[0])) line.push(t("Now through {name}", { name: savedProxyName("@" + p.using) }));
     if (chk?.busy) line.push(t("Testing…"));
     else if (out) line.push(proxyCheckLine(out));
     if (p.uses?.length) line.push(t("Used by {n}", { n: p.uses.length }));
@@ -104,7 +115,8 @@ window.renderSavedProxies = function (s) {
     test.onclick = () => testSavedProxy(p.id);
     const edit = el("button", "text", t("Edit"));
     edit.onclick = () => {
-      proxyForm = { id: p.id, kind: ssh ? "ssh" : "proxy", name: p.name, url: addr, user: p.user || "", hasPass: !!p.hasPass, hasKey: !!p.hasKey, hostKey: p.hostKey || "" };
+      proxyForm = group ? { id: p.id, kind: "group", name: p.name, members: [...p.members], mode: p.mode || "" }
+        : { id: p.id, kind: ssh ? "ssh" : "proxy", name: p.name, url: addr, user: p.user || "", hasPass: !!p.hasPass, hasKey: !!p.hasKey, hostKey: p.hostKey || "" };
       renderSettings();
     };
     const del = el("button", "text", t("Delete"));
@@ -124,8 +136,26 @@ window.renderSavedProxies = function (s) {
     box.append(r);
   }
 };
+// the kinds a proxy can be: a group, of two saved proxies or more, only
+// as a new one, since a saved proxy may be in a group already, and a
+// group stays one
+function proxyKinds(f, keep) {
+  if (f.kind === "group" && f.id) return null;
+  const kinds = [["proxy", t("Proxy")], ["ssh", "SSH"]];
+  if (!f.id && plainProxies().length >= 2) kinds.push(["group", t("Failover")]);
+  const kind = segs(kinds, f.kind, (k) => {
+    keep();
+    f.kind = k;
+    f.err = "";
+    if (k === "group") f.members ||= [], f.mode ||= "";
+    renderSettings();
+  });
+  kind.classList.add("proxy-kind");
+  return kind;
+}
 function proxyFormRow(done) {
   const f = proxyForm;
+  if (f.kind === "group") return proxyGroupRow(done);
   const ssh = f.kind === "ssh";
   const r = el("div", "row pref proxy-form" + (ssh ? " ssh" : ""));
   const name = input(f.name, t("Name"));
@@ -147,8 +177,7 @@ function proxyFormRow(done) {
   // a proxy or an SSH server: an SSH server is logged in to, and magpie
   // carries the requests through it itself (@laiuuui on X: a VPS gives
   // only SSH)
-  const kind = segs([["proxy", t("Proxy")], ["ssh", "SSH"]], f.kind, (k) => { keep(); f.kind = k; f.err = ""; renderSettings(); });
-  kind.classList.add("proxy-kind");
+  const kind = proxyKinds(f, keep);
   let key = null;
   const body = () => {
     const b = { id: f.id, name: name.value.trim(), url: url.value.trim(), user: user.value.trim() };
@@ -208,6 +237,86 @@ function proxyFormRow(done) {
     r.append(adv);
   }
   r.append(err);
+  err.hidden = !f.err;
+  return r;
+}
+// proxyGroupRow: a failover group's form. Its proxies in the order they
+// are tried, dragged (or Alt+↑/↓) into another, and how it picks one.
+function proxyGroupRow(done) {
+  const f = proxyForm;
+  const r = el("div", "row pref proxy-form proxy-group");
+  const name = input(f.name, t("Name"));
+  name.setAttribute("aria-label", t("Name"));
+  name.className = "words proxy-credential";
+  const keep = () => { f.name = name.value; };
+  const err = el("div", "sub err", f.err || "");
+  const save = el("button", "text", t("Save"));
+  const cancel = el("button", "text", t("Cancel"));
+  const mode = segs([["", t("In order")], ["latency", t("Lowest latency")]], f.mode || "", (m) => { f.mode = m; });
+  mode.classList.add("proxy-group-mode");
+  save.onclick = () => {
+    if (!name.value.trim()) return name.focus();
+    keep();
+    if (f.members.length < 2) {
+      f.err = t("Choose two proxies or more");
+      return renderSettings();
+    }
+    let id = f.id;
+    writingPrefs(api("proxies/save", { id: f.id, name: f.name.trim(), members: f.members, mode: f.mode || "" }, (h) => { id = h.get("X-Magpie-Proxy") || id; }))
+      .then((ns) => done(ns, id))
+      .catch((e) => { f.err = t(e.message); renderSettings(); });
+  };
+  cancel.onclick = () => { proxyForm = null; renderSettings(); };
+  name.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") save.onclick(); else if (e.key === "Escape") cancel.onclick(); };
+  const move = (from, to) => {
+    if (to < 0 || to >= f.members.length) return false;
+    keep();
+    f.members.splice(to, 0, ...f.members.splice(from, 1));
+    renderSettings();
+    return true;
+  };
+  const list = el("div", "proxy-members");
+  list.setAttribute("role", "list");
+  list.setAttribute("aria-label", t("Proxies, in the order they are tried"));
+  f.members.forEach((id, i) => {
+    const m = el("div", "proxy-member");
+    m.tabIndex = 0;
+    m.dataset.id = id;
+    m.setAttribute("role", "listitem");
+    m.title = t("Drag to move · Alt+↑/↓ from the keyboard");
+    const pname = savedProxyName("@" + id);
+    const rm = el("button", "text", t("Remove"));
+    rm.setAttribute("aria-label", t("Remove {name}", { name: pname }));
+    rm.onclick = () => { keep(); f.members.splice(i, 1); renderSettings(); };
+    m.append(el("span", "grip"), el("span", "ix", String(i + 1)), el("span", "n", pname), rm);
+    m.onkeydown = (e) => {
+      if (e.target !== m || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (move(i, i + (e.key === "ArrowUp" ? -1 : 1))) $(`#proxiesList .proxy-member[data-id="${CSS.escape(id)}"]`)?.focus(NO_SCROLL);
+    };
+    m.onpointerdown = (e) => { if (!e.target.closest("button")) dragRows(e, m, m, list, [...list.children], (to) => move(i, to)); };
+    list.append(m);
+  });
+  const free = plainProxies().filter((p) => !f.members.includes(p.id));
+  const add = el("button", "text proxy-group-add", t("Add proxy"));
+  add.type = "button";
+  add.setAttribute("aria-haspopup", "menu");
+  add.hidden = !free.length;
+  add.onclick = (e) => {
+    e.stopPropagation();
+    openProtoMenu(add, free.map((p) => ({ v: p.id, name: p.name, literalName: true })), "", (v) => {
+      keep();
+      f.members.push(v);
+      f.err = "";
+      renderSettings();
+    }, "Choose a proxy");
+  };
+  const val = el("div", "proxy-controls");
+  val.append(name, mode, cancel, save);
+  const kind = proxyKinds(f, keep);
+  if (kind) r.append(kind);
+  r.append(val, list, add, err);
   err.hidden = !f.err;
   return r;
 }

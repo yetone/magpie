@@ -279,6 +279,15 @@ func (d *dispatch) RoundTrip(req *http.Request) (*http.Response, error) {
 			return res, err
 		}
 	}
+	if g, ms, ok := groupFor(req); ok {
+		return throughGroup(req, g, ms, d.sendAt)
+	}
+	return d.sendAt(req)
+}
+
+// sendAt is send at each of a remote's addresses in turn (failingOver),
+// or at its one.
+func (d *dispatch) sendAt(req *http.Request) (*http.Response, error) {
 	if res, ok, err := failingOver(req, d.send); ok {
 		return res, err
 	}
