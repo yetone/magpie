@@ -40,6 +40,12 @@ const AntigravityFormat = "antigravity"
 // The app takes no more than AntigravityMenuMax of a gateway's entries,
 // so the levels are listed only as far as they fit (antigravityFit).
 func antigravityModels(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"list": antigravityList(r)})
+}
+
+// antigravityList is the catalog antigravityModels gives the key asking,
+// in the app's order.
+func antigravityList(r *http.Request) []map[string]any {
 	shown := catalogFor(r)
 	labels := provider.LabelsFor(agentOf(r), shown)
 	start := antigravityStartNow()
@@ -53,7 +59,7 @@ func antigravityModels(w http.ResponseWriter, r *http.Request) {
 			list = append(list, antigravityEntry(e, e.ID+":"+l, labels[p.i]+" ("+antigravityLevelNames[l]+")"))
 		}
 	}
-	writeJSON(w, 200, map[string]any{"list": list})
+	return list
 }
 
 // AntigravityStart is the model Antigravity's app is set to start on

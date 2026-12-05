@@ -40,9 +40,10 @@ package agent
 // setting of its own to stay off it (agyThroughApp): one not connected on
 // its own row follows the app onto magpie, which its row says, and one
 // connected there (modelProvider gemini) sends its chats to its own
-// address but still lists the app's gateway's models. admin_settings.json,
-// which an organisation installs, and the AGY_LLM_GATEWAY_* variables win
-// over this file, field by field.
+// address but still lists the app's gateway's models. So only the user's
+// pick on this row wires config.json while agy is on the machine, never a
+// sync (held). admin_settings.json, which an organisation installs, and
+// the AGY_LLM_GATEWAY_* variables win over this file, field by field.
 
 import (
 	"encoding/json"
@@ -336,6 +337,18 @@ func antigravityIn(at place) *Agent {
 		return agyFile{}, false
 	}
 	wired := func() bool { _, ok := on(); return ok }
+	// held is whether f is the app's config.json that a sync leaves
+	// unwired beside a wired settings.json: agy is on this machine, and
+	// it reads that file's gateway too, with no setting of its own to
+	// stay off it (agyThroughApp). Wired by a sync, an agy signed in to
+	// Google went onto magpie's gateway with nothing said, its own
+	// commands gone and its saved model swapped for magpie's first
+	// (Melvin on Discord). Only picking a model on this row wires it. A
+	// distro's place has config.json alone.
+	held := func(f agyFile) bool {
+		return len(files) > 1 && f.path == files[0].path && !f.wired() &&
+			(isDir(filepath.Join(home, ".gemini", "antigravity-cli")) || isFile(filepath.Join(home, ".local", "bin", "agy")))
+	}
 	// model is the model the app starts on: the wired file's, else the
 	// first one's that names one
 	model := func() string {
@@ -388,6 +401,9 @@ func antigravityIn(at place) *Agent {
 					}
 					continue
 				}
+				if held(f) {
+					continue
+				}
 				// a file wired by a magpie before it knew this one, or
 				// for the app's other version: the same block in it, at
 				// the level the wired file starts on
@@ -423,10 +439,21 @@ func antigravityIn(at place) *Agent {
 				return noticeAntigravityEnv.say("url", u)
 			}
 			for _, f := range files {
+				if held(f) {
+					continue
+				}
 				if s := wiringOff("Antigravity", f.path, func(k string) (string, bool) { return edit.GetJSON(f.path, "gateway."+k) },
 					"url", f.url(), "apiKey", agentKeyAt("antigravity", f.url())); s != "" {
 					return s
 				}
+			}
+			return ""
+		},
+		// held is no wiring to set again (Rewire): only the user's own
+		// pick on this row, which moves agy too, wires the file
+		Outside: func() string {
+			if wired() && held(files[0]) {
+				return noticeAntigravityHeld.String()
 			}
 			return ""
 		},
@@ -507,6 +534,18 @@ func init() {
 		}
 		return ""
 	}
+	// what agy on this machine is set to start on, and the app's
+	// config.json, which agy reads, for the gateway to tell agy's fallback
+	// (gateway.agyFellBack). An agy started on its own row's model takes
+	// it by --model, which no file here says.
+	gateway.AgySaved = func() (string, string) {
+		home, _ := homes()
+		dir := filepath.Join(home, ".gemini", "antigravity-cli")
+		if usesMagpie(jsonGet(filepath.Join(dir, agyOverride), "model")()) {
+			return "", ""
+		}
+		return jsonGet(filepath.Join(dir, "settings.json"), "model")(), jsonGet(antigravityFiles(home)[0], antigravityModel)()
+	}
 }
 
 // antigravityEnvURL is AGY_LLM_GATEWAY_URL as the app's language server at
@@ -536,8 +575,10 @@ func antigravityTidy(path string) error {
 
 // what antigravity says after a change (notice.go)
 var (
-	noticeAntigravity      = newNotice("Antigravity reads its gateway at start-up — restart Antigravity to use magpie's models. On a gateway it uses no Google sign-in, so what Google turns on for your account (its experiments, and commands such as /boost, /teamwork, /plugin and /generative_ui) is gone while it's on magpie; turning it off here gives that back. An agy not connected on its own row follows it too.")
+	noticeAntigravity      = newNotice("Antigravity reads its gateway at start-up — restart Antigravity to use magpie's models. On a gateway it uses no Google sign-in, so what Google turns on for your account (its experiments, and commands such as /boost, /teamwork, /plugin and /generative_ui) is gone while it's on magpie; turning it off here gives that back. agy reads the same file, so it goes through magpie too, without its Google sign-in.")
 	noticeAntigravityOwn   = newNotice("The models your own Google sign-in gives Antigravity leave its list too; install Antigravity (local agy CLI) from Plugins and they come back beside magpie's, run by the agy you signed in to.")
 	noticeAntigravityAdmin = newNotice("Antigravity's {path} sets a gateway of its own, which wins over ~/.antigravity/settings.json, so it doesn't reach magpie")
 	noticeAntigravityEnv   = newNotice("AGY_LLM_GATEWAY_URL is set to {url}, which wins over ~/.antigravity/settings.json, so Antigravity started with it doesn't reach magpie")
+	// a sync leaves the file agy reads alone (antigravityIn's held)
+	noticeAntigravityHeld = newNotice("Antigravity 2.30 and later take their gateway from ~/.gemini/config/config.json, which agy reads too, so magpie hasn't written it: agy keeps its Google sign-in, and Antigravity 2.30 or later isn't on magpie. Pick a model on this row again to put both on magpie.")
 )
