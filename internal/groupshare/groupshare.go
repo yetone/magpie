@@ -434,18 +434,26 @@ type Gallery struct {
 	More   bool   `json:"more,omitempty"`
 }
 
-// List is a page of the gallery: sort "top" or "new", q what the user
-// searches for.
+// sortOf is sort when the site's list knows it, else top: site/'s
+// ORDER in groups.js and libshares.js.
+func sortOf(sort string) string {
+	switch sort {
+	case "hot", "liked", "new":
+		return sort
+	}
+	return "top"
+}
+
+// List is a page of the gallery: sort "top" (most used), "hot" (most
+// popular this week), "liked" (most liked) or "new", any other top; q
+// what the user searches for.
 func List(ctx context.Context, sort, q string, page int) (Gallery, error) {
 	var g Gallery
 	site := Site()
 	if site == "" {
 		return g, ErrOff
 	}
-	if sort != "new" {
-		sort = "top"
-	}
-	v := url.Values{"sort": {sort}}
+	v := url.Values{"sort": {sortOf(sort)}}
 	if q = strings.TrimSpace(q); q != "" {
 		v.Set("q", q)
 	}

@@ -536,8 +536,19 @@ type Market struct {
 	More  bool   `json:"more,omitempty"`
 }
 
-// List is a page of kind's market: sort "top" or "new", q what the user
-// searches for.
+// sortOf is sort when the site's list knows it, else top: site/'s
+// ORDER in groups.js and libshares.js.
+func sortOf(sort string) string {
+	switch sort {
+	case "hot", "liked", "new":
+		return sort
+	}
+	return "top"
+}
+
+// List is a page of kind's market: sort "top" (most used), "hot" (most
+// popular this week), "liked" (most liked) or "new", any other top; q
+// what the user searches for.
 func List(ctx context.Context, kind, sort, q string, page int) (Market, error) {
 	var g Market
 	site := Site()
@@ -547,10 +558,7 @@ func List(ctx context.Context, kind, sort, q string, page int) (Market, error) {
 	if !kindOK(kind) {
 		return g, fmt.Errorf("there is no market of %q", kind)
 	}
-	if sort != "new" {
-		sort = "top"
-	}
-	v := url.Values{"sort": {sort}}
+	v := url.Values{"sort": {sortOf(sort)}}
 	if q = strings.TrimSpace(q); q != "" {
 		v.Set("q", q)
 	}

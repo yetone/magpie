@@ -28,6 +28,7 @@ type site struct {
 	mu     sync.Mutex
 	items  map[string]map[string]any // by id: kind, title, public, version, token, item
 	asked  []string                  // "METHOD path"
+	sorts  []string                  // each list's sort
 	bodies map[string][]byte         // last body by "METHOD path"
 	next   int
 }
@@ -48,6 +49,9 @@ func (s *site) serve(w http.ResponseWriter, r *http.Request) {
 	key := r.Method + " " + r.URL.Path
 	s.asked = append(s.asked, key)
 	s.bodies[key] = b
+	if r.URL.Query().Has("sort") {
+		s.sorts = append(s.sorts, r.URL.Query().Get("sort"))
+	}
 	send := func(code int, v any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
@@ -384,5 +388,22 @@ func TestLinkID(t *testing.T) {
 		if got := k + " " + id; got != want {
 			t.Errorf("LinkID(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The market asks for each sort the site knows (top, hot, liked, new),
+// and for top in place of any other.
+func TestListAsksTheSortsTheSiteKnows(t *testing.T) {
+	fresh(t)
+	s := newSite(t)
+	for _, sort := range []string{"top", "hot", "liked", "new", "", "nope"} {
+		if _, err := List(context.Background(), Instructions, sort, "", 0); err != nil {
+			t.Fatalf("%q: %v", sort, err)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if want := []string{"top", "hot", "liked", "new", "top", "top"}; !slices.Equal(s.sorts, want) {
+		t.Fatalf("asked %v, want %v", s.sorts, want)
 	}
 }
