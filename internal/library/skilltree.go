@@ -167,11 +167,16 @@ func fetchSkillFiles(ctx context.Context, src Source, name string) (string, erro
 		}
 		files = append(files, file{e.Path, e.SHA, e.Mode == "100755"})
 	}
-	tmp, err := os.MkdirTemp("", skillTemp)
-	if err != nil {
-		return "", err
+	// each file's size is in GitHub's list: a disk without room for them
+	// is told before any is fetched
+	if free, ok := freeSpace(Dir()); ok && free < total {
+		return "", noRoom(src.Repo, total)
 	}
-	// each file's size is in GitHub's list: the page's bar fills
+	tmp, err := newDownload()
+	if err != nil {
+		return "", roomFor(src.Repo, err, total)
+	}
+	// the page's bar fills
 	dlStart(ctx, total)
 	place := func(p string) (string, bool) {
 		dst := filepath.Join(tmp, filepath.FromSlash(p))
@@ -184,7 +189,7 @@ func fetchSkillFiles(ctx context.Context, src Source, name string) (string, erro
 			if dst, ok := place(e.Path); ok {
 				if err := os.MkdirAll(dst, 0o755); err != nil {
 					os.RemoveAll(tmp)
-					return "", err
+					return "", roomFor(src.Repo, err, total)
 				}
 			}
 		}
@@ -220,7 +225,7 @@ func fetchSkillFiles(ctx context.Context, src Source, name string) (string, erro
 	close(errs)
 	if err := <-errs; err != nil {
 		os.RemoveAll(tmp)
-		return "", err
+		return "", roomFor(src.Repo, err, total)
 	}
 	if len(left) > 0 {
 		leftOut.Lock()
@@ -317,7 +322,7 @@ func fetchBlob(ctx context.Context, c *http.Client, src Source, path, sha, dst s
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	out, err := createFile(dst, mode)
 	if err != nil {
 		return err
 	}

@@ -48,6 +48,9 @@ func nothingLeft(t *testing.T, home, tmp string) {
 	if left := leftDownloads(tmp); len(left) > 0 {
 		t.Errorf("the temp dir kept %v", left)
 	}
+	if left := leftDownloads(downloadsDir()); len(left) > 0 {
+		t.Errorf("the library's downloads kept %v", left)
+	}
 	if _, err := os.Stat(skillDir("pdf")); !os.IsNotExist(err) {
 		t.Errorf("the library's folder has pdf: %v", err)
 	}

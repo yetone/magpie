@@ -1135,7 +1135,7 @@ type probeEntry struct {
 // probeLife is how long a probe's download is kept for an install from it.
 var probeLife = 15 * time.Minute
 
-// skillTemp starts the name of a download's folder in the temp dir.
+// skillTemp starts the name of a download's folder (downloadsDir).
 const skillTemp = "magpie-skill-"
 
 // keepProbe caches p's download under input for probeLife, in place of
@@ -1161,21 +1161,23 @@ func keepProbe(input string, p *Probe, tmp string) {
 	}
 }
 
-// sweepStaleDownloads removes the downloads a magpie that quit left in the
-// temp dir (#2321): a folder of ours over an hour old, longer than a probe
-// is kept or a fetch takes, so none in use.
+// sweepStaleDownloads removes the downloads a magpie that quit left
+// (#2321): a folder of ours over an hour old, longer than a probe is kept
+// or a fetch takes, so none in use. Those are in downloadsDir, and in the
+// temp dir from a magpie before it.
 func sweepStaleDownloads() {
-	dir := os.TempDir()
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range ents {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), skillTemp) {
+	for _, dir := range []string{downloadsDir(), os.TempDir()} {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > time.Hour {
-			os.RemoveAll(filepath.Join(dir, e.Name()))
+		for _, e := range ents {
+			if !e.IsDir() || !strings.HasPrefix(e.Name(), skillTemp) {
+				continue
+			}
+			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > time.Hour {
+				os.RemoveAll(filepath.Join(dir, e.Name()))
+			}
 		}
 	}
 }
@@ -1314,9 +1316,9 @@ func fetchWhole(ctx context.Context, src Source, name string) (string, error) {
 	case resp.StatusCode != 200:
 		return "", fmt.Errorf("GitHub answered %s", resp.Status)
 	}
-	tmp, err := os.MkdirTemp("", skillTemp)
+	tmp, err := newDownload()
 	if err != nil {
-		return "", err
+		return "", roomFor(src.Repo, err, 0)
 	}
 	// GitHub streams a tarball as it makes it, mostly without a length:
 	// the page's bar then shows it coming without filling
@@ -1325,6 +1327,10 @@ func fetchWhole(ctx context.Context, src Source, name string) (string, error) {
 		os.RemoveAll(tmp)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		var room *NoRoomError
+		if errors.As(err, &room) {
+			return "", roomFor(src.Repo, err, 0) // measured with tmp gone
 		}
 		if errors.Is(err, errTooBig) || downloadTimedOut(err) {
 			// a repository that is mostly something else (an app with its
@@ -1352,14 +1358,41 @@ func downloadTimedOut(err error) bool {
 	return errors.As(err, &t) && t.Timeout()
 }
 
-// untar unpacks a GitHub tarball, whose one top folder is dropped.
-func untar(r io.Reader, dst string) error {
+// untar unpacks a GitHub tarball, whose one top folder is dropped. A disk
+// that runs out of space is a NoRoomError with the whole tarball's size,
+// read on from its list of files without writing them; one over maxFetch
+// is errTooBig, as it would have been.
+func untar(r io.Reader, dst string) (err error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return err
 	}
 	tr := tar.NewReader(gz)
 	total := int64(0)
+	defer func() {
+		if err == nil || !noSpace(err) {
+			return
+		}
+		room := &NoRoomError{Need: total}
+		for {
+			h, next := tr.Next()
+			if next == io.EOF {
+				break
+			}
+			if next != nil {
+				room.AtLeast = true
+				break
+			}
+			if h.Typeflag == tar.TypeReg {
+				if total += h.Size; total > maxFetch {
+					err = errTooBig
+					return
+				}
+			}
+		}
+		room.Need = total
+		err = room
+	}()
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -1392,7 +1425,7 @@ func untar(r io.Reader, dst string) error {
 			if h.Mode&0o111 != 0 {
 				mode = 0o755
 			}
-			f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+			f, err := createFile(p, mode)
 			if err != nil {
 				return err
 			}
@@ -3354,18 +3387,19 @@ func staging() string { return filepath.Join(Dir(), ".installing") }
 func staged(dir string, fill func(stage string) error) error {
 	os.RemoveAll(staging())
 	if err := os.MkdirAll(staging(), 0o755); err != nil {
-		return err
+		return roomFor(filepath.Base(dir), err, 0)
 	}
 	stage := filepath.Join(staging(), filepath.Base(dir))
 	defer os.RemoveAll(stage)
 	if err := fill(stage); err != nil {
-		return err
+		os.RemoveAll(stage)
+		return roomFor(filepath.Base(dir), err, 0)
 	}
 	// across disks (a library's skills folder linked to another) a
 	// rename can't: copied in, and taken away again if that fails
 	var left *leftBehind
 	if err := move(stage, dir); err != nil && !errors.As(err, &left) {
-		return err
+		return roomIn(filepath.Dir(dir), filepath.Base(dir), err, 0)
 	}
 	return nil
 }

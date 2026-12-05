@@ -1057,7 +1057,10 @@ func isDir(p string) bool {
 
 // Changed is when the library was last changed: library.json, or a file
 // of its own (links not followed), or billion-context.json or Claude
-// Code's plugin records, which a sync carries with it.
+// Code's plugin records, which a sync carries with it. A download being
+// probed and an install being put together (.downloads, .installing) are
+// magpie's work, not a change: a probe's download stays a quarter of an
+// hour, and would be walked and taken for one at every check.
 func Changed() time.Time {
 	var t time.Time
 	if fi, err := os.Stat(path()); err == nil {
@@ -1072,6 +1075,9 @@ func Changed() time.Time {
 	filepath.WalkDir(Dir(), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
+		}
+		if d.IsDir() && (p == downloadsDir() || p == staging()) {
+			return filepath.SkipDir
 		}
 		if fi, err := d.Info(); err == nil && fi.ModTime().After(t) {
 			t = fi.ModTime()

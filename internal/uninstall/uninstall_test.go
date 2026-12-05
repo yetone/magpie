@@ -229,8 +229,14 @@ func TestDataKeepsLibraryInUse(t *testing.T) {
 		t.Fatalf("kept %+v", r.Kept)
 	}
 
-	// an empty Library goes with the rest
+	// an empty Library goes with the rest, a download or an install
+	// left in its hidden folders too: magpie's, not the user's
 	os.RemoveAll(filepath.Join(library.Dir(), "skills", "docx"))
+	for _, d := range []string{".downloads/magpie-skill-1/skills/pdf", ".installing/pdf"} {
+		if err := os.MkdirAll(filepath.Join(library.Dir(), filepath.FromSlash(d)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r = &Report{}
 	Data(r)
 	if !gone(t, appdir.Config()) || len(r.Kept) != 0 {

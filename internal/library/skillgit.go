@@ -263,12 +263,19 @@ func runGit(ctx context.Context, git string, env []string, dir string, src Sourc
 	return nil, gitError(src, stderr.String())
 }
 
+// errGitNoRoom is git's message that the disk it wrote on is full
+// (Linux's and macOS's, a quota's, Windows').
+var errGitNoRoom = errors.New("git ran out of space on the disk")
+
 // gitError says what git's message means for the user.
 func gitError(src Source, msg string) error {
 	low := strings.ToLower(msg)
 	said := gitSaid(msg)
 	host := gitHost(src.Repo)
 	switch {
+	case strings.Contains(low, "no space left on device") || strings.Contains(low, "disk quota exceeded") ||
+		strings.Contains(low, "not enough space on the disk"):
+		return fmt.Errorf("%w (git said: %s)", errGitNoRoom, said)
 	case strings.Contains(low, "xcrun: error") || strings.Contains(low, "invalid active developer path") || strings.Contains(low, "no developer tools were found"):
 		return errors.New("installing from a git repository runs git, and git isn't installed here: install Apple's command line tools (xcode-select --install) and try again")
 	case strings.Contains(low, "host key verification failed"):
@@ -340,13 +347,16 @@ func fetchGit(ctx context.Context, src Source) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	env := gitEnv(git)
-	tmp, err := os.MkdirTemp("", skillTemp)
+	tmp, err := newDownload()
 	if err != nil {
-		return "", err
+		return "", roomFor(src.Repo, err, 0)
 	}
 	fail := func(err error) (string, error) {
 		os.RemoveAll(tmp)
-		return "", err
+		if errors.Is(err, errGitNoRoom) {
+			return "", noRoom(src.Repo, 0) // measured with tmp gone
+		}
+		return "", roomFor(src.Repo, err, 0)
 	}
 	if _, err := runGit(ctx, git, env, tmp, src, "init", "-q"); err != nil {
 		return fail(err)

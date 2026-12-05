@@ -229,14 +229,15 @@ func Folders() (remove []string, keep string) {
 
 // libraryInUse says whether the Library holds skills, servers or hooks:
 // an agent given one reads it from there, or has it from there, and it
-// is the user's, so it stays.
+// is the user's, so it stays. Its hidden folders are magpie's work in
+// progress (a download, an install being put together), not the user's.
 func libraryInUse() bool {
 	es, err := os.ReadDir(library.Dir())
 	if err != nil {
 		return false
 	}
 	for _, e := range es {
-		if e.IsDir() {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
 			if sub, _ := os.ReadDir(filepath.Join(library.Dir(), e.Name())); len(sub) > 0 {
 				return true
 			}
