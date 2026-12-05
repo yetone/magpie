@@ -161,6 +161,33 @@
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
   shows(document);
 
+  // A reply says which model wrote it (toastiety on Discord: "how do I
+  // know what model it's using?"): chatpage.go's chatByTo leaves a
+  // .magpie-by with the model's id at the end of the reply's actions, and
+  // its name is written here, the picker's name for it once the list is
+  // read, else the id (a model no longer listed).
+  var names = {};
+  var by = document.createElement("style");
+  by.textContent = ".magpie-by{font-size:12px;line-height:20px;color:var(--dsw-alias-label-tertiary,#8e8e93);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;cursor:default}";
+  document.head.appendChild(by);
+  function label(s) {
+    var id = s.getAttribute("data-model") || "";
+    var text = names[id] || id;
+    if (s.textContent !== text) s.textContent = text;
+  }
+  function labels(root) {
+    if (root.classList && root.classList.contains("magpie-by")) label(root);
+    var all = root.querySelectorAll ? root.querySelectorAll(".magpie-by") : [];
+    for (var i = 0; i < all.length; i++) label(all[i]);
+  }
+  new MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.type === "attributes") { label(r.target); continue; }
+      for (var j = 0; j < r.addedNodes.length; j++) if (r.addedNodes[j].nodeType === 1) labels(r.addedNodes[j]);
+    }
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-model"] });
+
   var css = [
     "#magpie-model{position:fixed;top:12px;right:64px;z-index:2147483000;font:13px/1.2 system-ui,-apple-system,sans-serif;color-scheme:inherit}",
     "#magpie-model button{all:unset;box-sizing:border-box;cursor:pointer}",
@@ -193,6 +220,8 @@
 
   function mount(list) {
     if (!list.data || !list.data.length || document.getElementById("magpie-model")) return;
+    list.data.forEach(function (m) { names[m.id] = m.display_name || m.id; });
+    labels(document.body);
     var current = list.data.some(function (m) { return m.id === picked; }) ? picked : list["default"];
     var style = el("style");
     style.textContent = css;
