@@ -835,10 +835,25 @@ func withUntold(qs []provider.Quota, only []string) ([]provider.Quota, error) {
 		if err != nil {
 			return nil, err
 		}
-		qs = append(qs, provider.Quota{Provider: p.ID, Name: p.Name, Kind: "balance", Windows: []provider.QuotaSpan{},
-			Error: "not configured · no balance endpoint known for it; set Balance URL and Balance field in its editor"})
+		qs = append(qs, untold(*p))
 	}
 	return qs, nil
+}
+
+// untold is the card of p, named to `magpie quota`, that no reading gave.
+// A subscription's account (p.Account) has nothing read of it yet, which
+// is never a key with no balance endpoint: agy-cli's card, gone while its
+// read was still under way, was called "kind: balance" (#9061).
+func untold(p provider.Provider) provider.Quota {
+	if p.Account != nil {
+		why := provider.UsageUnread(p.Account.UsageAgent())
+		if why == "" {
+			why = "no reading of it yet · magpie quota refresh " + p.ID + " reads it"
+		}
+		return provider.Quota{Provider: p.ID, Name: p.Name, Kind: "subscription", Windows: []provider.QuotaSpan{}, Error: why}
+	}
+	return provider.Quota{Provider: p.ID, Name: p.Name, Kind: "balance", Windows: []provider.QuotaSpan{},
+		Error: "not configured · no balance endpoint known for it; set Balance URL and Balance field in its editor"}
 }
 
 // quotaHistoryCmd: magpie quota history [<provider|account>…] [--days <n>] [--json]

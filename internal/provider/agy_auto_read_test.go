@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -263,5 +264,81 @@ func TestAgyAutoReadFailureIsUnknown(t *testing.T) {
 	agyCardOf(t, ctx, on)
 	if got := reads(); len(got) != 5 {
 		t.Fatalf("an account whose sign-in was refused was read again by magpie itself: %q", got)
+	}
+}
+
+// A `magpie quota` run anew, with nothing read in its own process yet,
+// that stops waiting while agy-cli's read of the account agy is on is
+// still under way shows the reading kept, saying it is still being read.
+// It had every account's card gone, and the CLI then called agy-cli a key
+// with no balance endpoint (#9061, shrekcg: one account flipped between
+// four windows and none on calls two seconds apart).
+func TestQuotaReportKeepsCardsWhileStillReading(t *testing.T) {
+	ctx, on, _, reads, _ := agyAutoWorld(t)
+	if q := agyCardOf(t, ctx, on); len(q.Windows) != 1 || q.Error != "" {
+		t.Fatalf("the first read: %+v", q)
+	}
+	endReadsOut(t, "after the first read")
+
+	// agy's next read doesn't answer till the test lets it
+	entered, release := make(chan struct{}), make(chan struct{})
+	var in, out sync.Once
+	letGo := func() { out.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		letGo()
+		endReadsOut(t, "after agy answered")
+		agyFakeReply.Store((func(http.ResponseWriter))(nil))
+	})
+	agyFakeReply.Store(func(w http.ResponseWriter) {
+		in.Do(func() { close(entered) })
+		<-release
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	// a process that has read nothing yet, its read of agy due
+	agyAutoAge(agyAutoReadEvery + time.Minute)
+	subscriptionUsageCache.Lock()
+	subscriptionUsageCache.at = time.Time{}
+	subscriptionUsageCache.Unlock()
+
+	asked, stop := context.WithCancel(Asked(ctx))
+	defer stop()
+	go func() {
+		select {
+		case <-entered:
+		case <-asked.Done():
+		}
+		stop() // the caller's wait runs out while agy reads
+	}()
+	var card []Quota
+	for _, q := range QuotaReport(asked, time.Now()) {
+		if q.Provider == PluginID(agyCLIID) && strings.EqualFold(q.User, on) {
+			card = append(card, q)
+		}
+	}
+	select {
+	case <-entered:
+	default:
+		t.Fatal("agy's usage wasn't being read when the caller stopped waiting")
+	}
+	if len(card) != 1 {
+		t.Fatalf("agy-cli's card while agy is still read: %+v, want the reading kept", card)
+	}
+	q := card[0]
+	if q.Kind != "subscription" || q.AsOf == nil || len(q.Windows) != 1 || q.Windows[0].Used != 40 || q.ReadError != errStillReading {
+		t.Fatalf("agy-cli's card while agy is still read: %+v, want the reading kept, saying so", q)
+	}
+	if got := reads(); len(got) != 2 {
+		t.Fatalf("reads %q, want the first and the one still under way", got)
+	}
+	// what the status line and other magpies are given, nothing read yet
+	// in this process, keeps it too
+	card = nil
+	for _, q := range KeptQuotaReport(time.Now()) {
+		if q.Provider == PluginID(agyCLIID) && strings.EqualFold(q.User, on) {
+			card = append(card, q)
+		}
+	}
+	if len(card) != 1 || card[0].Kind != "subscription" || len(card[0].Windows) != 1 || card[0].Windows[0].Used != 40 {
+		t.Fatalf("agy-cli's card kept while agy is still read: %+v", card)
 	}
 }
