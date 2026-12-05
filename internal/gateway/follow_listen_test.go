@@ -300,3 +300,83 @@ func TestFollowSavedAddrLooksBeforeItWaits(t *testing.T) {
 		}
 	}
 }
+
+// settings.json caught mid-write by another program, empty or cut short,
+// is no say on where the gateway listens (#9094): settings read the last
+// good generation in its place, another port here, and a look woken by
+// the write's first step moved the gateway there. On ubuntu CI that was
+// the defaults' 127.0.0.1:3425, where it then stayed.
+func TestFollowLeavesAMidWriteSettingsAlone(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	var (
+		s     *Server
+		port  string
+		stop  context.CancelFunc
+		done  <-chan error
+		tries int
+	)
+	for {
+		tries++
+		// the last good generation names another free port: where a read
+		// of the half-written file would send the gateway
+		_, other, _ := net.SplitHostPort(freeAddr(t))
+		_, port, _ = net.SplitHostPort(freeAddr(t))
+		st := settings.Load()
+		st.LAN = false
+		st.Port, _ = strconv.Atoi(other)
+		if err := settings.Save(st); err != nil {
+			t.Fatal(err)
+		}
+		st.Port, _ = strconv.Atoi(port)
+		if err := settings.Save(st); err != nil {
+			t.Fatal(err)
+		}
+		s = New()
+		var err error
+		if stop, done, err = listeningOrRefused(t, s); err == nil {
+			break
+		} else if !addrInUse(err) || tries == 5 {
+			t.Fatalf("the gateway didn't listen on a freed port, try %d: %v", tries, err)
+		}
+	}
+	defer func() { stop(); <-done }()
+	at := func() net.Addr {
+		s.lnMu.Lock()
+		defer s.lnMu.Unlock()
+		return s.ln.Addr()
+	}
+	want := "127.0.0.1:" + port
+	for deadline := time.Now().Add(20 * time.Second); !listensAt(at(), want); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("listening on %s, want %s", at(), want)
+		}
+	}
+	whole, err := os.ReadFile(settings.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		b    []byte
+	}{
+		{"empty", nil},
+		{"cut short", whole[:len(whole)/2]},
+	} {
+		if err := os.WriteFile(settings.Path(), c.b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// the look itself, as the loop makes it on the write's wake
+		s.moveToSavedAddr("")
+		if !listensAt(at(), want) {
+			t.Fatalf("settings.json %s: moved to %s, want %s", c.name, at(), want)
+		}
+	}
+	if err := os.WriteFile(settings.Path(), whole, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.moveToSavedAddr("")
+	if !listensAt(at(), want) {
+		t.Fatalf("settings.json whole again: listening on %s, want %s", at(), want)
+	}
+}
