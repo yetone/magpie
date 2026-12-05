@@ -5,7 +5,8 @@
 // anywhere on the card but its × folds it and opens it, Enter and Space
 // too, with aria-expanded saying which; the chevron only shows which way;
 // the × sits on the card's corner, over neither, shown while the pointer
-// is over the card or focus is in it, and hides the card. Every language,
+// is over the card or focus is in it, and hides the card alone (chen,
+// 12-05: Routing savings, the page's panel, kept). Every language,
 // Chromium and WebKit, the sidebar at its normal and its narrow width.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -34,7 +35,7 @@ function serve(lang, log) {
     if (url.pathname === "/api/state") return json({ agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light", searchVendors: [], searchAPIs: [] } });
     if (url.pathname === "/api/settings/savings") {
       log.push(["savings", JSON.parse(r.request().postData() || "{}")]);
-      return json({ lang, theme: "light", noSavings: true });
+      return json({ lang, theme: "light", noSavingsCard: true });
     }
     if (url.pathname === "/api/settings") return json({ lang, theme: "light" });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -161,10 +162,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.evaluate(() => document.activeElement?.matches("#side .sv-x")), true, "the × next");
         assert.equal(await opacity(x), 1, "still shown on its own focus");
 
-        // the × hides the card, and folds nothing on the way
+        // the × hides the card alone, and folds nothing on the way
         await page.keyboard.press("Enter");
-        await page.waitForFunction(() => document.documentElement.dataset.savings === "off");
-        assert.deepEqual(log.filter(([k]) => k === "savings").map(([, b]) => b), [{ on: false }]);
+        await page.waitForFunction(() => document.documentElement.dataset.savingsCard === "off");
+        assert.deepEqual(log.filter(([k]) => k === "savings").map(([, b]) => b), [{ card: false }]);
+        assert.equal(await page.evaluate(() => document.documentElement.dataset.savings), undefined, "Routing savings still on");
         assert.equal(await box.isVisible(), false, "the card gone");
         assert.equal(await page.evaluate(() => localStorage.getItem("magpie.savedSideFolded")), null);
         assert.deepEqual(errors, []);

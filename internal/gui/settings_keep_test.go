@@ -295,6 +295,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	// the Routing groups page's defaults for every group (groups/defaults)
 	was.GroupSink, was.GroupFirstToken, was.GroupPatience = true, 30, 120
 	was.ConciseOutput = true // Settings › Models › Replies' Concise output, drawn by the gateway settings plugin, sent by its own row alone
+	was.NoSavingsCard = true // a small savings card's ×, settings/savings
 	if err := settings.Save(was); err != nil {
 		t.Fatal(err)
 	}

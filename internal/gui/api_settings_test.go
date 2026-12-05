@@ -508,6 +508,9 @@ func TestSettingsNoSavings(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s %s: %d %s", tc.path, tc.body, rec.Code, rec.Body)
 		}
+		if settings.Load().NoSavingsCard {
+			t.Fatalf("%s %s: the small cards turned off too", tc.path, tc.body)
+		}
 		if got := settings.Load().NoSavings; got != tc.want {
 			t.Fatalf("%s %s: NoSavings = %v, want %v", tc.path, tc.body, got, tc.want)
 		}
@@ -517,6 +520,70 @@ func TestSettingsNoSavings(t *testing.T) {
 		if boot := getBoot(); strings.Contains(boot, `"noSavings":true`) != tc.want {
 			t.Fatalf("%s %s: boot.js = %s, want noSavings=%v", tc.path, tc.body, boot, tc.want)
 		}
+	}
+}
+
+// A small card's × (chen, 12-05) hides the small cards alone
+// (NoSavingsCard), not Routing savings: the Routing groups page's panel
+// is kept. A save that doesn't say noSavings keeps the card's choice,
+// Routing savings turned Off keeps it, and On, from Settings or the
+// savings route, clears it. A settings.json from before, whose × set
+// noSavings, keeps both away.
+func TestSettingsNoSavingsCard(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	handler := Handler(nil, nil)
+	post := func(path, body string, code int) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if rec.Code != code {
+			t.Fatalf("%s %s: %d %s", path, body, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	boot := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		return rec.Body.String()
+	}
+	post("/api/settings/savings", `{}`, http.StatusBadRequest)
+	for _, tc := range []struct {
+		path, body    string
+		noSav, noCard bool
+	}{
+		{"/api/settings/savings", `{"card":false}`, false, true},
+		{"/api/settings", `{"theme":"light"}`, false, true},
+		{"/api/settings", `{"theme":"dark","noSavings":true}`, true, true},
+		{"/api/settings", `{"theme":"dark","noSavings":false}`, false, false},
+		{"/api/settings/savings", `{"card":false}`, false, true},
+		{"/api/settings/savings", `{"on":false}`, true, true},
+		{"/api/settings/savings", `{"on":true}`, false, false},
+		{"/api/settings/savings", `{"card":false}`, false, true},
+		{"/api/settings/savings", `{"card":true}`, false, false},
+	} {
+		body := post(tc.path, tc.body, http.StatusOK)
+		s := settings.Load()
+		if s.NoSavings != tc.noSav || s.NoSavingsCard != tc.noCard {
+			t.Fatalf("%s %s: NoSavings %v NoSavingsCard %v, want %v %v", tc.path, tc.body, s.NoSavings, s.NoSavingsCard, tc.noSav, tc.noCard)
+		}
+		if strings.Contains(body, `"noSavingsCard":true`) != tc.noCard {
+			t.Fatalf("%s %s: answered %s, want noSavingsCard=%v", tc.path, tc.body, body, tc.noCard)
+		}
+		if b := boot(); strings.Contains(b, `"noSavingsCard":true`) != tc.noCard || strings.Contains(b, `"noSavings":true`) != tc.noSav {
+			t.Fatalf("%s %s: boot.js = %s", tc.path, tc.body, b)
+		}
+	}
+	// what the × of a magpie before it saved: noSavings alone, read as
+	// both away
+	if err := settings.Save(settings.Settings{NoSavings: true}); err != nil {
+		t.Fatal(err)
+	}
+	if b := boot(); !strings.Contains(b, `"noSavings":true`) || strings.Contains(b, `"noSavingsCard"`) {
+		t.Fatalf("an older × kept Routing savings off: boot.js = %s", b)
 	}
 }
 

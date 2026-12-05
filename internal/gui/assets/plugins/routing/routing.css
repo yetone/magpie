@@ -1714,10 +1714,11 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 
 /* the sidebar: over Settings, a card of its own */
 .side-foot > .sv-sidebox { order: 3; }
-/* a small card and its ×, which turns Routing savings off (Settings ›
-   General turns it on again); with it off, nothing of it is drawn */
+/* a small card and its ×, which hides the small cards and leaves the
+   Routing groups page's panel (Settings › General's Routing savings,
+   On, brings them back); with Routing savings off, nothing of it is drawn */
 .sv-box { position: relative; }
-.sv-box[hidden], :root[data-savings="off"] :is(.sv-box, .sv-hero) { display: none; }
+.sv-box[hidden], :root[data-savings-card="off"] .sv-box, :root[data-savings="off"] :is(.sv-box, .sv-hero) { display: none; }
 .sv-box > .sv-side { width: 100%; }
 /* .icon's 44px on a phone's page (app.css) would cover the card: drawn
    small. Over the card's own layers */

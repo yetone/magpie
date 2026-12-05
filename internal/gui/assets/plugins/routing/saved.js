@@ -87,6 +87,11 @@
   // is core script at its size budget)
   if (window.bootPrefs?.noSavings) document.documentElement.dataset.savings = "off";
   const off = () => document.documentElement.dataset.savings === "off";
+  // cardOff: a small card's × kept the small cards away, the sidebar's
+  // and the tray line, and left the Routing groups page's panel be (chen,
+  // 12-05; settings.NoSavingsCard, on the root as savings is)
+  if (window.bootPrefs?.noSavingsCard) document.documentElement.dataset.savingsCard = "off";
+  const cardOff = () => document.documentElement.dataset.savingsCard === "off";
   function draw() {
     drawSide();
     drawPanel();
@@ -120,7 +125,8 @@
   // ---------- a small card's × ----------
   // a faint × at the card's top right, there while the pointer is over it
   // or focus is in it, and always on a touch screen (routing.css): it
-  // turns Routing savings off, and the status line says where it comes back
+  // hides the small cards alone, the Routing groups page's panel kept
+  // (chen, 12-05), and the status line says where they come back
   function closer(box) {
     const x = el("button", "icon sv-x");
     x.type = "button";
@@ -132,7 +138,7 @@
       box.hidden = true;
       window.fit?.();
       try {
-        prefs = await writingPrefs(api("settings/savings", { on: false }));
+        prefs = await writingPrefs(api("settings/savings", { card: false }));
         state.settings = prefs;
       } catch (err) {
         box.hidden = false;
@@ -141,9 +147,7 @@
         return;
       }
       sync();
-      // the window's Settings, open beside the sidebar, shows the switch off
-      if (mode === "window" && typeof renderSettings === "function") renderSettings();
-      status(t("Routing savings hidden; Settings › General brings it back"), "ok", 6000);
+      status(t("Card hidden; Routing savings in Settings › General brings it back"), "ok", 6000);
     };
     return x;
   }
@@ -164,7 +168,7 @@
     const foot = $("#side .side-foot");
     if (!foot) return;
     const s = got[period];
-    if (!worth(s) || off()) {
+    if (!worth(s) || off() || cardOff()) {
       if (sideBox) sideBox.hidden = true;
       return;
     }
@@ -220,7 +224,7 @@
     if (!v) return;
     const s = got[period];
     const was = stripBox && !stripBox.hidden;
-    if (!worth(s) || off()) {
+    if (!worth(s) || off() || cardOff()) {
       if (stripBox) stripBox.hidden = true;
       if (was) window.fit?.();
       return;
@@ -556,12 +560,13 @@
   const groupsShown = () => mode === "window" && !$("#view-groups")?.hidden;
   function tick(force) {
     sync();
-    if (!seen() || off() || (typeof featuresOff !== "undefined" && (featuresOff.has("routing") || featuresOff.has("groups")))) return;
+    // with the small cards away, only the Routing groups page shows it
+    if (!seen() || off() || (cardOff() && !groupsShown()) || (typeof featuresOff !== "undefined" && (featuresOff.has("routing") || featuresOff.has("groups")))) return;
     read(period, force).catch(() => {});
   }
   // sync: Routing savings as the settings this view last read say
-  // (settings.NoSavings, turned off by a small card's × or Settings ›
-  // General, here or in another window or browser): the page's root
+  // (settings.NoSavings, Settings › General's, and NoSavingsCard, a small
+  // card's ×, here or in another window or browser): the page's root
   // marked, the widgets drawn again or hidden, and read for at once when
   // they come back. Settings › General calls it as its save lands, and a
   // tick, a focus and the groups page shown again look; app.js has no
@@ -570,9 +575,12 @@
     // none until a state is read (applyPrefs.painted): till then the
     // root is as boot.js said
     const s = typeof applyPrefs === "function" && applyPrefs.painted ? state.settings : null;
-    if (!s || !!s.noSavings === off()) return;
-    if (s.noSavings) document.documentElement.dataset.savings = "off";
-    else delete document.documentElement.dataset.savings;
+    if (!s || (!!s.noSavings === off() && !!s.noSavingsCard === cardOff())) return;
+    const root = document.documentElement.dataset;
+    if (s.noSavings) root.savings = "off";
+    else delete root.savings;
+    if (s.noSavingsCard) root.savingsCard = "off";
+    else delete root.savingsCard;
     draw();
     if (!off()) tick(true);
   }

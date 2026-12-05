@@ -767,8 +767,14 @@ end of its top row, to the label, the sum and the percent. The
 sidebar's folds to the sum and the percent on a press anywhere on it
 (chen on Discord, 12-05): the card is one full-size button (`.sv-go`,
 `aria-expanded`, Enter and Space) under its words, and its chevron only
-shows which way. Its × (`noSavings`, Settings › General brings it back)
-sits on the card's top right corner, half outside it, over neither row
+shows which way. Its × hides the small cards alone, the sidebar's and
+the tray panel's line, and keeps the Routing groups page's panel (chen,
+12-05; `noSavingsCard`, through `/api/settings/savings` `{"card":false}`).
+Settings › General's Routing savings (`noSavings`) hides all three when
+Off, and On brings all three back, clearing `noSavingsCard` (in
+`settingsapi.Merge` and the savings route's `{"on":true}`); a
+`noSavings` the × saved before 12-05 keeps all three away until then.
+The × sits on the card's top right corner, half outside it, over neither row
 and never on the chevron, which the row's overflow had pushed under it
 in a narrow sidebar; with a mouse it shows while the pointer is over
 the card or focus is in it, on a touch screen always
