@@ -191,7 +191,7 @@ func (s *Server) askReader(ctx context.Context, a provider.SearchAPI, v provider
 		}
 		if len(tries) > 1 {
 			if t.account != "" {
-				err = fmt.Errorf("account %s: %w", t.user, err)
+				err = fmt.Errorf("account %s: %w", t.p.AccountShown(t.user), err)
 			} else {
 				err = fmt.Errorf("%s: %w", keyLabel(i, t.key), err)
 			}

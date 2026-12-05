@@ -486,7 +486,7 @@ func checkpointError(model string, cp checkpointWriter) string {
 	}
 	why, fix := checkpointGone(model, what, cp)
 	msg := fmt.Sprintf("This conversation was compacted natively by %s: the compaction is sealed (encrypted) to that %s, and no other key or account can read it. The request for %s can't go to it now: %s. magpie doesn't send the compaction to another, which would refuse it, nor drop it or summarise it in its place, which would lose the conversation's earlier context. To go on with this conversation, %s; or start a new conversation.",
-		cp.Who, what, model, why, fix)
+		provider.RestShown(cp.Who), what, model, why, fix)
 	if p, err := provider.Find(cp.Provider); err == nil {
 		if p.NativeCompaction {
 			msg += fmt.Sprintf(" Native compaction is on for %s, so each conversation it compacts is held to the %s that compacted it; turned off (the provider's Compaction row), magpie summarises instead, which any of them can read.", p.ID, what)
@@ -539,19 +539,21 @@ func checkpointGone(model, what string, cp checkpointWriter) (why, fix string) {
 		if !strings.EqualFold(l.User, user) {
 			continue
 		}
+		shown := p.AccountShown(l.User) // as the user named it
 		switch {
 		case l.Lapsed != "":
-			return "its sign-in has lapsed", fmt.Sprintf("sign in to %s again in magpie", l.User)
+			return "its sign-in has lapsed", fmt.Sprintf("sign in to %s again in magpie", shown)
 		case l.Paused:
-			return "it is paused, passed over while magpie's other accounts are on", fmt.Sprintf("turn %s on again: the others can stay on beside it, and only this conversation is held to it", l.User)
+			return "it is paused, passed over while magpie's other accounts are on", fmt.Sprintf("turn %s on again: the others can stay on beside it, and only this conversation is held to it", shown)
 		case !l.On:
-			return "it is switched off in magpie", fmt.Sprintf("switch %s on again: the others can stay on beside it, and only this conversation is held to it", l.User)
+			return "it is switched off in magpie", fmt.Sprintf("switch %s on again: the others can stay on beside it, and only this conversation is held to it", shown)
 		case !p.AccountServes(l.User, served):
-			return fmt.Sprintf("it is set not to serve %s: its own list of models leaves it out", served), fmt.Sprintf("in Providers, click the model count on %s's row, tick %s and Save, or choose All models", l.User, served)
+			return fmt.Sprintf("it is set not to serve %s: its own list of models leaves it out", served), fmt.Sprintf("in Providers, click the model count on %s's row, tick %s and Save, or choose All models", shown, served)
 		}
 		return checkpointNotRouted(model, served)
 	}
-	return fmt.Sprintf("%s is no longer signed in to magpie", user), fmt.Sprintf("sign in to %s again in magpie", user)
+	shown := p.AccountShown(user)
+	return fmt.Sprintf("%s is no longer signed in to magpie", shown), fmt.Sprintf("sign in to %s again in magpie", shown)
 }
 
 // checkpointNotRouted is checkpointGone for a writer that is on and may

@@ -11,7 +11,7 @@ export function askForgetSaved(x) {
   const head = el("div", "ehead");
   head.append(icon(x.agentIcon), el("b", "", t(x.users.length === 1 ? "Remove {agent}'s saved account?" : "Remove {agent}'s {n} saved accounts?", { agent: x.agentName, n: x.users.length })));
   ed.append(head);
-  ed.append(el("p", "lib-confirm", t("magpie forgets its copy of {users}. {agent}'s own files and sign-in, and the account itself, are left as they are.", { users: x.users.join(", "), agent: x.agentName })));
+  ed.append(el("p", "lib-confirm", t("magpie forgets its copy of {users}. {agent}'s own files and sign-in, and the account itself, are left as they are.", { users: x.users.map((u) => agentShown(x.agent, u)).join(", "), agent: x.agentName })));
   const bar = el("div", "bar");
   const go = el("button", "text primary danger-fill", t("Remove"));
   go.onclick = async (e) => {
@@ -20,7 +20,7 @@ export function askForgetSaved(x) {
     go.classList.add("busy");
     for (const [i, user] of x.users.entries()) {
       const last = i === x.users.length - 1;
-      if (!await accountAction("login/forget", { agent: x.agent, user }, last ? t("{user} removed", { user: x.users.join(", ") }) : "", true)) {
+      if (!await accountAction("login/forget", { agent: x.agent, user }, last ? t("{user} removed", { user: x.users.map((u) => agentShown(x.agent, u)).join(", ") }) : "", true)) {
         go.disabled = false;
         go.classList.remove("busy");
         return;
@@ -78,7 +78,7 @@ export function askForgetAccount(x) {
 export function askSignOutLogin(a, l) {
   const ed = el("div", "editor forget-ask");
   const head = el("div", "ehead");
-  head.append(icon(a.agentIcon), el("b", "", t("Sign {agent} out of {user}?", { agent: a.agentName, user: l.user })));
+  head.append(icon(a.agentIcon), el("b", "", t("Sign {agent} out of {user}?", { agent: a.agentName, user: agentShown(a.agent, l.user) })));
   ed.append(head);
   ed.append(el("p", "lib-confirm", t("{agent} is signed out, as codex logout does, and magpie forgets the account. Sign in again to use it; an open {agent} may need quitting and opening again. The account itself is left as it is.", { agent: a.agentName })));
   const bar = el("div", "bar");
@@ -87,7 +87,7 @@ export function askSignOutLogin(a, l) {
     e.stopPropagation();
     go.disabled = true;
     go.classList.add("busy");
-    if (await accountAction("login/forget", { agent: a.agent, user: l.user }, t("{agent} signed out of {user}", { agent: a.agentName, user: l.user }), true)) closeConfirmAsk();
+    if (await accountAction("login/forget", { agent: a.agent, user: l.user }, t("{agent} signed out of {user}", { agent: a.agentName, user: agentShown(a.agent, l.user) }), true)) closeConfirmAsk();
     else go.disabled = false;
   };
   const cancel = el("button", "text", t("Cancel"));

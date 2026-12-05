@@ -24,7 +24,7 @@ function cardActAsk(q, a) {
   head.append(icon(q.icon || q.provider), el("b", "", a.label));
   ed.append(head);
   ed.append(el("p", "lib-confirm", a.confirm));
-  ed.append(el("p", "lib-confirm card-act-who", q.alias || q.user || q.name));
+  ed.append(shownEl("p", "lib-confirm card-act-who", quotaShown(q)));
   const bar = el("div", "bar");
   const go = el("button", "text primary", a.label);
   go.onclick = (e) => {
@@ -47,7 +47,7 @@ function cardActAsk(q, a) {
 async function cardActRun(q, a, b, asked) {
   b.disabled = true;
   b.classList.add("busy");
-  const who = (q.alias || q.user || q.name) + " · " + a.label;
+  const who = quotaShown(q).text + " · " + a.label;
   try {
     const out = await api("usage/plugin-action", { provider: q.provider, user: q.user || "", id: a.id });
     if (asked) closeConfirmAsk();

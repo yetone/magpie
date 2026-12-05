@@ -891,8 +891,9 @@ func compactHeldError(who access.Identity, model string) string {
 // sealedCompactHeldError is compactHeldError for a compact sealed by
 // writer, another of Codex's accounts, which only it can read (#2727).
 func sealedCompactHeldError(who access.Identity, model string, writer *provider.Provider) string {
+	shown := writer.AccountShown(writer.Account.User) // as the user named it
 	return fmt.Sprintf("This conversation's native compaction for %s was sealed by %s, and only that account can read it; the gateway key %q may not use it; it may use %s. Add %s to the key in magpie's Gateway page, or start a new conversation.",
-		model, writer.Account.User, who.KeyName, keyAccountNames(who), writer.Account.User)
+		model, shown, who.KeyName, keyAccountNames(who), shown)
 }
 
 // compactOn is the account a native compaction of one of Codex's own
@@ -1495,7 +1496,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				// what Codex said it takes back stays as it said it
 				accept := req.Header.Values("Accept")
 				if err := on.Sign(ctx, req, provider.Responses, body); err != nil {
-					msg := "OpenAI (" + on.Account.User + "): " + err.Error()
+					msg := codexWho("", on) + ": " + err.Error()
 					writeError(w, provider.Responses, 502, msg)
 					end(502, msg, 0, 0)
 					return
@@ -2388,7 +2389,7 @@ func codexFailedEmpty(model, status string) string {
 func codexWho(base string, on *provider.Provider) string {
 	switch {
 	case on != nil && on.Account != nil && on.Account.User != "":
-		return "OpenAI (" + on.Account.User + ")"
+		return "OpenAI (" + on.AccountShown(on.Account.User) + ")"
 	case base == codexAPIBase:
 		return "OpenAI's API"
 	}

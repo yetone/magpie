@@ -133,7 +133,7 @@ function quotaTable(subs) {
   const bare = (r) => (r.sub.balance || r.sub.spend) && !r.ws.length && !r.sub.error;
   const more = rows.some((r) => extra(r).length || (r.sub.balance && r.ws.length)) || (!names.length && rows.some(bare));
   const value = (r, key) => key === "sub" ? quotaName(r.sub).toLowerCase()
-    : key === "acct" ? (r.sub.alias || r.sub.user || "").toLowerCase() || null
+    : key === "acct" ? quotaShown(r.sub).text.toLowerCase() || null
     : Math.max(-1, ...inCol(r.ws, key).map(share));
   if (sorted && sorted.key !== "sub" && sorted.key !== "acct" && !names.includes(sorted.key)) sorted = null;
   const by = (val) => (a, b) => {

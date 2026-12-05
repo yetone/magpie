@@ -60,10 +60,7 @@ func spendCapCmd(rest []string) error {
 	}
 	now := time.Now()
 	for _, k := range keys {
-		name := k.Masked + " " + muted.Render(k.ID)
-		if k.Name != "" {
-			name = k.Name + " " + muted.Render(k.Masked+" · "+k.ID)
-		}
+		name := keyLabel(k)
 		sc, ok := p.KeySpendCap(k.ID)
 		if !ok {
 			fmt.Println(name, muted.Render("· no spend cap"))

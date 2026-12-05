@@ -281,7 +281,7 @@ func (t rpmTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 			var e *errRPM
 			if errors.As(err, &e) {
-				return nil, fmt.Errorf("%s: %w", tk.who, err)
+				return nil, fmt.Errorf("%s: %w", provider.RestShown(tk.who), err)
 			}
 			return nil, err
 		}

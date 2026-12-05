@@ -189,7 +189,7 @@ async function api(path, body, heads, signal) {
     // another: said in the reader's language
     if (data?.code === "signed_in" || data?.code === "signed_in_only") {
       err.code = data.code;
-      const v = { agent: { codex: "Codex", claude: "Claude Code" }[data.agent] || data.agent, user: data.user };
+      const v = { agent: { codex: "Codex", claude: "Claude Code" }[data.agent] || data.agent, user: agentShown(data.agent, data.user) };
       err.message = data.code === "signed_in_only"
         ? t("{agent} is signed in to {user}, the only account in magpie it can be signed in to, and magpie doesn't sign it out: add another account first, or sign out in {agent} itself, then remove this one", v)
         : t("{agent} is signed in to {user} now: sign it in to another of its accounts first (Use on that account), then remove this one", v);
@@ -1697,7 +1697,7 @@ function switchEntry(a) {
   // agy's: the account its keyring names, in magpie's list or not (#1762)
   const ls = loginsInOrder(p.account, p), cur = held ? "" : ls.find((l) => l.active)?.user || (agyShares(a) && p.account.agyOn) || "", ag = { agent: a.name };
   const pn = mode === "panel", cx = a.id === "codex";
-  const opts = ls.filter((l) => !l.token && !l.accessOnly).map((l) => ({ v: "u:" + l.user, name: l.user, literalName: true, note: l.lapsed ? "Sign-in required" : accountPlan({ ...l, agent: a.id }) }));
+  const opts = ls.filter((l) => !l.token && !l.accessOnly).map((l) => ({ v: "u:" + l.user, name: shownText(p, l.user), literalName: true, note: l.lapsed ? "Sign-in required" : accountPlan({ ...l, agent: a.id }) }));
   const on = cx ? t("magpie only switches {agent}'s sign-in; its requests go straight to OpenAI", ag) : t("magpie serves no requests on these accounts");
   // agy's sign-in is agy's own, whichever row (agy, or the Antigravity app) it is picked from
   if (agyShares(a)) ag.agent = "agy";
@@ -1720,20 +1720,22 @@ function switchEntry(a) {
       else if (l && held) import("./switchticks.js").then(() => switchTurningOn(a, p, l.user, ag), statusErr);
       else if (l && l.user !== cur) switchAccountTo(a, p, l.user);
     }, "Switch accounts only", "sess-menu", "right");
-  }, held && "Switch accounts only") };
+  }, held && "Switch accounts only", p) };
 }
 
 // whoButton: the account an agent not connected is signed in to, as the
 // button its Switch accounts only menu opens from; the panel's is a line
 // of its opened row. With no account it says none, or Not signed in.
 // Switched shows for 5s after a switch to cur; a click opens its menu with
-// open(b), or puts it away.
-function whoButton(a, cur, open, none) {
+// open(b), or puts it away. p, when the accounts are magpie's, names cur
+// by the note the user gave it (shownOf).
+function whoButton(a, cur, open, none, p) {
+  const s = shownOf(p, cur);
   const pn = mode === "panel", b = el("button", pn ? "field ag-who" : "ag-acc ag-who");
   b.type = "button";
   menuOpener(b);
-  if (cur) b.title = t("Switch accounts only: {agent} is signed in as {user}. Pick another of its accounts to sign {agent} in to it, without connecting it to magpie.", { agent: a.name, user: cur });
-  b.append(pn ? el("span", "k", t("account")) : svg(EXTRA_GLYPH["sign-in"], 12, 1.5), el("span", "v", cur || t(none || "Not signed in")));
+  if (cur) b.title = t("Switch accounts only: {agent} is signed in as {user}. Pick another of its accounts to sign {agent} in to it, without connecting it to magpie.", { agent: a.name, user: s.text });
+  b.append(pn ? el("span", "k", t("account")) : svg(EXTRA_GLYPH["sign-in"], 12, 1.5), cur ? shownEl("span", "v", s) : el("span", "v", t(none || "Not signed in")));
   const ago = performance.now() - (accountSwitched?.at || -1e9);
   if (accountSwitched?.agent === a.id && accountSwitched.user === cur && ago < 5000) {
     const ok = el("span", "ok");
@@ -1751,7 +1753,7 @@ function whoButton(a, cur, open, none) {
 }
 
 async function switchAccountTo(a, p, user) {
-  const said = t("{agent} is now signed in as {user}. New {agent} sessions use this account; one already open keeps its account until it is started again.", { agent: a.name, user });
+  const said = t("{agent} is now signed in as {user}. New {agent} sessions use this account; one already open keeps its account until it is started again.", { agent: a.name, user: shownText(p, user) });
   // kept signed in to one of the user's choosing (#524): that choice moves
   if (!await (keptLogin(p) ? accountAction("provider/keeplogin", { id: p.id, keepLogin: true, keepLoginAs: user }, said) : accountAction("login/switch", { agent: switchesVia(a), user }, said))) return;
   accountSwitched = { agent: a.id, user, at: performance.now() };
@@ -2128,7 +2130,7 @@ function appReopen(bundle) {
 function appOutSaid(a) {
   const o = a.appOut || {};
   let s = o.user
-    ? t("{user}'s ChatGPT allowance is used up, so magpie serves {agent}'s turns until it resets.", { user: o.user, agent: a.name })
+    ? t("{user}'s ChatGPT allowance is used up, so magpie serves {agent}'s turns until it resets.", { user: agentShown(a.id, o.user), agent: a.name })
     : t("{agent}'s ChatGPT allowance is used up, so magpie serves its turns until it resets.", { agent: a.name });
   s += " " + t("Till then the {agent} app's ChatGPT side is off: its ChatGPT chats and projects, browser use (its Chrome control), cloud tasks, its phone connection, its account, its usage meter and Log out. They come back after the reset, once the app's app-server restarts: this row offers the restart then.", { agent: a.name });
   if (o.stuck) s += " " + t("magpie couldn't restart the {agent} app's app-server: quit the app and open it again to send.", { agent: a.name });
@@ -6355,12 +6357,12 @@ function renderProviders(quiet) {
     // accounts list says of each, not a green "signed in"
     const inUse = (p.account?.logins || []).filter((l) => l.on || l.active);
     const lapsed = inUse.length > 0 && inUse.every((l) => l.lapsed);
-    const sub = el("div", "sub", (p.account ? t(lapsed ? "{user} is signed out" : "signed in as {user}", { user: p.account.user }) : p.host) + " · " + models), ru = p.remoteUpdate;
+    const sub = el("div", "sub", (p.account ? t(lapsed ? "{user} is signed out" : "signed in as {user}", { user: shownText(p, p.account.user) }) : p.host) + " · " + models), ru = p.remoteUpdate;
     if (ru) sub.append(" · ", Object.assign(el("span", "rup", t(ru.say, ru)), { title: t(ru.tip, ru) }));
     // an account its vendor disabled, named on the row (restLineOf)
     for (const [user, rs] of Object.entries(p.accountRests || {})) {
       const r = rs.find((x) => x.by === "disabled" && !x.notice && restShown(x));
-      if (r) sub.append(" · ", el("span", "acct-off", t("{user} disabled by {vendor}", { user, vendor: r.vendor || t("the vendor") })));
+      if (r) sub.append(" · ", el("span", "acct-off", t("{user} disabled by {vendor}", { user: shownText(p, user), vendor: r.vendor || t("the vendor") })));
     }
     who.append(name, sub);
     const uses = window.agentModelUses?.(p, lapsed) || el("div", "uses");
@@ -7699,7 +7701,7 @@ function providerDraftValue() {
 function providerDirty() {
   // Price boxes parse on change; a page closed while typing hasn't blurred one yet.
   const active = document.activeElement;
-  if (accountModelsDraft(providers?.providers?.find((p) => p.id === editing)) !== null) return true;
+  if (accountModelsDraft(provById(editing)) !== null) return true;
   return !!draft && draft === providerDraftRef && (providerDraftValue() !== providerDraftBase ||
     (active?.matches(".editor .mprice input") && active.value !== active.defaultValue));
 }
@@ -8259,7 +8261,7 @@ function accountProxyPicker(a, p) {
 // Accounts list names it. null for a provider with one key.
 const KEY_PROXY_HINT = "Each key can go through a proxy of its own; Provider's proxy is the one above";
 function keyProxyPicker(p) {
-  return proxyLines((p?.keyList || []).map((k) => ({ k: k.id, name: k.name || k.masked, key: k.id, info: k })), KEY_PROXY_HINT, true);
+  return proxyLines((p?.keyList || []).map((k) => ({ k: k.id, name: keyShown(k), key: k.id, info: k })), KEY_PROXY_HINT, true);
 }
 // proxyLines: a line for each account or key, keys folded as keyFold
 // does (@NetRozee on X); a key not drawn keeps its proxy.
@@ -9548,7 +9550,7 @@ function drawEditor(p, presetID) {
 
   {
     const h = el("div", "ehead");
-    const copyOf = draft.copyOf && providers.providers.find((x) => x.id === draft.copyOf);
+    const copyOf = draft.copyOf && provById(draft.copyOf);
     h.append(icon(p?.icon || (copyOf && draft.icon) || pr?.icon || "generic"), el("b", "", p ? p.name : copyOf ? t("Copy of {name}", { name: copyOf.name }) : pr ? pr.name : t("Custom provider")));
     if (pr?.kind === "partner") { if (partnerNote(pr)) h.append(el("span", "note", partnerNote(pr))); } else if (pr?.note) h.append(el("span", "note", t(pr.note)));
     h.append(el("span", "grow"));
@@ -9796,7 +9798,7 @@ function drawEditor(p, presetID) {
       if (p.move) ed.append(...renderMove(p));
     } else {
       const acct = el("div", "acct");
-      acct.append(icon(a.agentIcon), el("span", "n", a.user), hideAccounts.eye(a.user, p.id), planChip(accountPlan(a)));
+      acct.append(icon(a.agentIcon), shownEl("span", "n", shownOf(p, a.user)), hideAccounts.eye(a.user, p.id), planChip(accountPlan(a)));
       ed.append(...field(t("Account"), acct, t("{agent}'s sign-in, read from its own files. Sign out there and this provider goes away.", { agent: a.agentName })));
     }
     ed.append(...field(t("Models"), renderModels(p), pluginFilterNote(subOf(a.agent))));
@@ -9865,7 +9867,7 @@ function drawEditor(p, presetID) {
       if (own.missing) {
         const line = [...ed.querySelectorAll(".acct-proxy")].find((x) => x.dataset.user.toLowerCase() === own.missing);
         shown(line?.querySelector(".proxy-url"))?.focus(NO_SCROLL);
-        return editorError(t("Proxy of {user}: type its address, like http://127.0.0.1:7890", { user: line?.dataset.user || own.missing }), "warn");
+        return editorError(t("Proxy of {user}: type its address, like http://127.0.0.1:7890", { user: line?.querySelector(".who")?.textContent || line?.dataset.user || own.missing }), "warn");
       }
       const maxConcurrency = concurrencyOfDraft();
       if (maxConcurrency === undefined) return concurrencyError(ed);
@@ -9925,7 +9927,7 @@ function drawEditor(p, presetID) {
   }
 
   // null, not false, with no key (willz)
-  const copied = (!p && draft.copyOf && providers.providers.find((x) => x.id === draft.copyOf)) || null;
+  const copied = (!p && draft.copyOf && provById(draft.copyOf)) || null;
   const key = input(draft.key || "", p?.key.set ? t("{masked} · paste a new key to replace it", { masked: p.key.masked }) : copied?.key.set ? t("{masked} · {name}'s key, or paste another", { masked: copied.key.masked, name: copied.name }) : t(pr?.keyHint || (pr?.noKey || p?.key.optional ? "optional for local servers" : "paste an API key")), "password");
   // many keys pasted at once (361 on Discord): the first is the key, the others its accounts
   const keyCount = el("span", "hint key-count");
@@ -11206,7 +11208,7 @@ function renderEndpoints(p, src) {
           s.replaceChildren();
           s.append(svg(x.ok ? CHECK : "M4.5 4.5l7 7M11.5 4.5l-7 7", 10, 2));
           const result = x.ok ? ledTook(x.ms) : testSaid(x);
-          s.append(el("span", "", x.account ? t("Tested {user}: {result}", { user: x.account, result }) : result));
+          s.append(el("span", "", x.account ? t("Tested {user}: {result}", { user: shownText(p, x.account), result }) : result));
           s.title = x.ok ? t("model {model}", { model: x.model }) : x.status ? tHint(x.error) : testSaid(x);
           // a failed test's words can be copied whole, to hand to an agent
           // (imwritingbugs on X)
@@ -11353,7 +11355,7 @@ function detectAPIs(p, base, use) {
   // no key typed, none saved and none copied: a refusal is likely the key
   const keyless = () => {
     if ((draft.key || "").trim() || p?.key?.set || (draft.vertex?.project || "").trim()) return false;
-    const of = !p && draft.copyOf && providers.providers.find((x) => x.id === draft.copyOf);
+    const of = !p && draft.copyOf && provById(draft.copyOf);
     return !of?.key?.set;
   };
   const noneAnswered = () => el("span", "hint", keyless() ? t("None answered, and no API key is typed: paste the key under API key and detect again")
@@ -12363,7 +12365,7 @@ function renderModels(p) {
       const x = got[id] = r.results[0];
       const api = x.protocol ? apiLabel(x.protocol) : "", took = ledTook(x.ms), model = id, error = testSaid(x);
       status((x.queued ? model + ": " + queuedSaid(x) : x.ok ? (api ? t("{model} answered via {api} in {took}", { model, api, took }) : t("{model} answered in {took}", { model, took }))
-        : api ? t("{model} didn't answer via {api}: {error}", { model, api, error }) : t("{model} didn't answer: {error}", { model, error })) + (p.testPicks && x.account ? " · " + x.account : ""), x.queued ? "" : x.ok ? "ok" : "err");
+        : api ? t("{model} didn't answer via {api}: {error}", { model, api, error }) : t("{model} didn't answer: {error}", { model, error })) + (p.testPicks && x.account ? " · " + shownText(p, x.account) : ""), x.queued ? "" : x.ok ? "ok" : "err");
     } catch (e) { delete got[id]; testErr(e); }
     draw();
   };
@@ -12572,7 +12574,7 @@ function renderRouting(p) {
     : " " + (p.signInMoves?.mode === "gateway" && !keptLogin(p) && !p.keepLogin
       ? gatewayMovesLine(a.agentName)
       : keptLogin(p)
-      ? t("Routing picks the account for each request through magpie, in the accounts' order; {agent} on its own stays signed in to {user}, whatever it has left.", { agent: a.agentName, user: keptLogin(p) })
+      ? t("Routing picks the account for each request through magpie, in the accounts' order; {agent} on its own stays signed in to {user}, whatever it has left.", { agent: a.agentName, user: shownText(p, keptLogin(p)) })
       : p.keepLogin && !p.switchOnly
       ? t("Routing picks the account for each request through magpie; {agent} on its own stays signed in to the first account, whatever it has left.", { agent: a.agentName })
       : routing === "drain" || routing === "pace-drain"
@@ -12933,7 +12935,7 @@ async function signedIn(st) {
   const p = providers.providers.find((x) => x.account?.agent === st.agent);
   if (p) { editing = p.id; draft = null; adding = false; presetQuery = ""; }
   renderProviders();
-  const who = st.user || subOf(st.agent)?.name || st.agent;
+  const who = (p && st.user && shownText(p, st.user)) || st.user || subOf(st.agent)?.name || st.agent;
   // signed in but listed nowhere (#155): say so rather than "added"
   if (!p) status(t("{user} signed in, but magpie can't list it — please report this", { user: who }), "err");
   // an account listed already is said to be, not added (#413)
@@ -13229,7 +13231,7 @@ const startExport = (agent) => signAsk({ agent, state: "export", format: "sub2ap
 // dropSigningIn: an editor closing leaves no sign-in waiting (#526); an
 // import being read finishes.
 function dropSigningIn(id) {
-  const p = typeof id === "string" && providers?.providers?.find((x) => x.id === id);
+  const p = typeof id === "string" && provById(id);
   if (!p?.account || !signing || signing.agent !== p.account.agent || signing.state === "importing") return;
   if (signing.id) api("signin/" + signing.id + "/cancel", {}).catch(() => {});
   signing = null;
@@ -13564,16 +13566,16 @@ function byQuotaOf(p, r = p?.routing || "") {
   return p?.account && ["", "usage", "pace", "pace-drain"].includes(r) ? ROUTINGS.find(([id]) => id === r)?.[1] : "";
 }
 function firstNoteOf(p, user) {
-  return t("{user} is first in the order; {routing} still goes by each account's quota, so the order only settles ties. In order uses the first first.", { user, routing: t(byQuotaOf(p)) });
+  return t("{user} is first in the order; {routing} still goes by each account's quota, so the order only settles ties. In order uses the first first.", { user: shownText(p, user), routing: t(byQuotaOf(p)) });
 }
 
 function putFirst(a, p, l) {
   const sub = subOf(a.agent), byQuota = byQuotaOf(p), on = !l.paused && (l.active || l.on);
   if (keptLogin(p)) {
     const ls = loginsInOrder(a, p);
-    return accountAction("provider/arrange", { id: p.id, accountOrder: [l.user, ...ls.filter((x) => x !== l).map((x) => x.user)] }, byQuota ? firstNoteOf(p, l.user) : t("The gateway now uses {user} first", { user: l.user }));
+    return accountAction("provider/arrange", { id: p.id, accountOrder: [l.user, ...ls.filter((x) => x !== l).map((x) => x.user)] }, byQuota ? firstNoteOf(p, l.user) : t("The gateway now uses {user} first", { user: shownText(p, l.user) }));
   }
-  return accountAction("login/switch", { agent: a.agent, user: l.user }, on && byQuota ? (sub?.own ? "" : t("{agent} is now signed in as {user}", { agent: a.agentName, user: l.user }) + " ") + firstNoteOf(p, l.user) : sub?.own ? t("The gateway now uses {user} first", { user: l.user }) : t("{agent} is now signed in as {user}", { agent: a.agentName, user: l.user }));
+  return accountAction("login/switch", { agent: a.agent, user: l.user }, on && byQuota ? (sub?.own ? "" : t("{agent} is now signed in as {user}", { agent: a.agentName, user: shownText(p, l.user) }) + " ") + firstNoteOf(p, l.user) : sub?.own ? t("The gateway now uses {user} first", { user: shownText(p, l.user) }) : t("{agent} is now signed in as {user}", { agent: a.agentName, user: shownText(p, l.user) }));
 }
 
 function renderAccounts(a, p) {
@@ -13596,7 +13598,7 @@ function renderAccounts(a, p) {
   const byQuota = byQuotaOf(p);
   const makeFirst = (l) => {
     const b = el("button", "text", t("Make first"));
-    b.title = byQuota ? firstNoteOf(p, l.user) : t("The gateway uses this account first; {agent} stays signed in to {user}", { agent: a.agentName, user: kept });
+    b.title = byQuota ? firstNoteOf(p, l.user) : t("The gateway uses this account first; {agent} stays signed in to {user}", { agent: a.agentName, user: shownText(p, kept) });
     b.onclick = () => { b.classList.add("busy"); putFirst(a, p, l); };
     return b;
   };
@@ -13615,12 +13617,12 @@ function renderAccounts(a, p) {
     const on = isOn(l);
     const row = el("div", "acc" + (on ? " in-use" : " off") + (l.user === justAdded ? " new" : ""));
     // Use that switches Claude Code itself
-    const swUse = (title, b = el("button", "text", t("Use"))) => (b.title = title, b.onclick = () => (b.classList.add("busy"), accountAction("login/switch", { agent: a.agent, user: l.user }, t("{agent} now uses {user}", { agent: a.agentName, user: l.user }))), b);
+    const swUse = (title, b = el("button", "text", t("Use"))) => (b.title = title, b.onclick = () => (b.classList.add("busy"), accountAction("login/switch", { agent: a.agent, user: l.user }, t("{agent} now uses {user}", { agent: a.agentName, user: shownText(p, l.user) }))), b);
     // its Remove, titled as given; true: the own account's, else the plain one
     const forgetOf = (title) => {
       const f = el("button", "text quiet", t("Remove"));
       if (title) f.title = title !== true ? title : l.own ? forgetOwnTitle(a) : t("magpie forgets this account's sign-in; the account itself is untouched");
-      f.onclick = () => accountAction("login/forget", { agent: a.agent, user: l.user }, t("{user} removed", { user: l.user }));
+      f.onclick = () => accountAction("login/forget", { agent: a.agent, user: l.user }, t("{user} removed", { user: shownText(p, l.user) }));
       return f;
     };
     // the one in use has Remove under its ⋯ too, with no switching it off
@@ -13667,7 +13669,7 @@ function renderAccounts(a, p) {
     line.append(dot, accountNameButton(p, l.user), planChip(accountPlan({ ...l, agent: a.agent, builtin: a.builtin })));
     if (p && on && several) line.append(keyWeight(p, { name: l.user }, wOf(l), weights, "provider/accountweight", { id: p.id, account: l.user }));
     // its own models (#474), when there is another account to send the rest to
-    const [amPill, amBox] = ls.length > 1 || accountModelsOf(p, l.user).length ? accountModels(p, l.user, false, l.user) : [];
+    const [amPill, amBox] = ls.length > 1 || accountModelsOf(p, l.user).length ? accountModels(p, l.user, false, shownText(p, l.user)) : [];
     // what is set shows on it; the rest waits under ⋯ on a line below
     const tools = el("div", "acc-tools");
     const pill = (x) => (x.classList.contains("set") ? line : tools).append(x);
@@ -13683,7 +13685,7 @@ function renderAccounts(a, p) {
     // and each window's own, set on its meter (willz on Discord)
     const capFor = (w) => windowCapOf(p, l.user, w);
     // how many requests it has out at once, and waiting (#892)
-    if (p) pill(laneLimitPill(p, l.user, p.id + "@" + String(l.user).toLowerCase(), l.user));
+    if (p) pill(laneLimitPill(p, l.user, p.id + "@" + String(l.user).toLowerCase(), shownText(p, l.user)));
     // its credits, as on its Usage card (jojonas_xyz on X)
     if (a.agent === "codex" && !sub?.plugin && !unusable(l)) {
       const c = creditsRow({ provider: "codex", user: l.user }, "acc-credits");
@@ -13730,14 +13732,14 @@ function renderAccounts(a, p) {
     } else if (l.active && tokenUsed) {
       // its sign-in still, under the setup-token Claude Code uses over it
       const signed = el("span", "using", l.paused ? t("Paused") : t("Signed in"));
-      signed.title = t("{agent} is signed in to this account, but uses {user}'s setup-token over it", { agent: a.agentName, user: tokenUsed.user });
+      signed.title = t("{agent} is signed in to this account, but uses {user}'s setup-token over it", { agent: a.agentName, user: shownText(p, tokenUsed.user) });
       line.append(signed, rmInUse(), swUse(t("Switch {agent} itself back to this account", { agent: a.agentName })));
     } else if (l.active) {
       // First beside any other account, on or off, as the other's Make
       // first says; In use alone (canlee886 on X: 使用中 beside 使用 read as
       // two other words for 首选 and 设为首选)
       const using = el("span", "using", l.paused ? t("Paused") : back ? t("First for now") : ls[1] ? t("First") : t("In use"));
-      if (back && !l.paused) using.title = t("{user} was nearly used up, so magpie signed {agent} in to this one; it goes back to {user} once that has room again", { user: back.user, agent: a.agentName });
+      if (back && !l.paused) using.title = t("{user} was nearly used up, so magpie signed {agent} in to this one; it goes back to {user} once that has room again", { user: shownText(p, back.user), agent: a.agentName });
       // By weight it is only the one signed in to: the weights share the
       // conversations out, not the order (Wing8Aqua on X read First as the
       // account used most); drawRouting tells it the routing picked now
@@ -13798,7 +13800,7 @@ function renderAccounts(a, p) {
       const key = (p?.id || a.agent) + "@" + String(l.user).toLowerCase(), more = el("button", "acc-more");
       more.type = "button";
       more.append(svg(DOTS, 14, 2.4));
-      more.title = t("Settings for {user}", { user: l.user });
+      more.title = t("Settings for {user}", { user: shownText(p, l.user) });
       more.setAttribute("aria-label", more.title);
       const shown = (v) => { row.classList.toggle("tools-open", v); more.setAttribute("aria-expanded", v); v ? accountToolsOpen.add(key) : accountToolsOpen.delete(key); };
       shown(accountToolsOpen.has(key) || !!amBox);
@@ -13866,7 +13868,7 @@ function claudeModeRow() {
 // renderCodexDaemon: Codex's background app-server, on the account before a
 // switch (user); a restart ends its sessions, so only on a press
 function renderCodexDaemon(user) {
-  const box = codexNote("", t("Codex's background service is still signed in as {user}", { user }),
+  const box = codexNote("", t("Codex's background service is still signed in as {user}", { user: agentShown("codex", user) }),
     t("Restart it to use the new account. Running Codex sessions will be interrupted."));
   const later = el("button", "text", t("Later"));
   later.onclick = () => accountAction("codex/daemon/dismiss", {});
@@ -13880,7 +13882,7 @@ function renderCodexDaemon(user) {
 // renderCodexApp: the Codex app, on the account before a switch (user) till
 // its app-server restarts; Restart does it now, asked first (nb5p_hQ on X)
 function renderCodexApp(user) {
-  const box = codexNote("", t("The Codex app is still signed in as {user}", { user }),
+  const box = codexNote("", t("The Codex app is still signed in as {user}", { user: agentShown("codex", user) }),
     t("It shows that account's usage limits until it is quit and opened again. Quit it and open it again to use the new account."));
   const ok = el("button", "text", t("Got it"));
   ok.onclick = () => accountAction("codex/daemon/dismiss-app", {});
@@ -13934,7 +13936,7 @@ function loginUsageOf(agent) {
 // of the same account (by its first class: a refresh pressed is busy), as
 // the readings add controls before it
 function redrawAccounts(agent) {
-  const p = providers?.providers.find((p) => p.id === editing);
+  const p = provById(editing);
   if (p?.account?.agent !== agent || $(".editor .rename-in, .editor input:focus, .signing.import textarea:focus")) return;
   const old = !accountArranging && !providerArranging && $("#modal:not(.out) .editor .accts:not(.keys)");
   if (!old) return renderProviders(true);
@@ -14185,7 +14187,7 @@ function accountQuota(data, user, capFor = () => 0, settable = null, prov) {
     resets.append(words.querySelector(".resets-n"));
     if (use) {
       spanBtn(resets).setAttribute("aria-haspopup", "dialog");
-      resets.onclick = (e) => { e.stopPropagation(); askReset({ ...q, provider: "codex", user: twin || user }); };
+      resets.onclick = (e) => { e.stopPropagation(); askReset({ ...q, provider: "codex", user: twin || user, alias: undefined }); };
     }
     line.append(resets);
   }
@@ -14279,6 +14281,39 @@ function accountNameOf(p, user) { return acctIn(p?.accountNames, user); }
 function accountSeatOf(p, user) { return acctIn(p?.accountSeats, user); }
 function accountUserOf(p, user) { return acctIn(p?.accountUsers, user); }
 function accountShownOf(p, user) { return accountNameOf(p, user) || accountUserOf(p, user) || user; }
+// One way to name an account or a key wherever one is shown (quentin_hsu
+// on X: with a note set, some places still said the address or the key).
+// A record (a request, a route, a card, a sign-in) keeps the vendor's
+// user or the key's id and is named by these as it is drawn, so a rename
+// reads everywhere at once: an account by accountShownOf, a key by its
+// name, else its masked value. Own: the text is the user's own (an
+// account's name, a key's), drawn .own-name, so Hide accounts keeps it
+// in sight (#3656, 7110c54621).
+function provList() { return (mode === "panel" && panelAccts || providers || providersEarly?.got)?.providers; }
+function provById(id) { return id ? provList()?.find((p) => p.id === id) : undefined; }
+function provOfAgent(agent) { return agent ? provList()?.find((p) => p.account?.agent === agent) : undefined; }
+function keyShown(k) { return k?.name || k?.masked || k?.id || ""; }
+function keyOf(p, id) { return id ? p?.keyList?.find((k) => k.id === id) : undefined; }
+// shownOf: an account's user, or with key a key's id, of the provider
+// pid; kept, what the record kept, for a key no longer listed
+function shownOf(pid, user, key, kept) {
+  const p = typeof pid === "object" ? pid : provById(pid), k = keyOf(p, key);
+  return k ? { text: keyShown(k), own: !!k.name } : { text: user ? accountShownOf(p, user) : kept || key || "", own: !!(user && accountNameOf(p, user)) };
+}
+const shownText = (...a) => shownOf(...a).text;
+// refShown: a ref that is an account's user or one of p's key ids
+const refShown = (p, ref) => shownText(p, ref, ref);
+const agentShown = (agent, user) => user && accountShownOf(provOfAgent(agent), user) || user;
+// shownEl: the element naming it, .own-name when the name is the user's
+function shownEl(tag, cls, s) { return el(tag, (cls || "") + (s.own ? " own-name" : ""), s.text); }
+// quotaShown: a usage card by its name: its account's own, a plugin's or a
+// seat's (Alias, withAccountNames), else its user; a key's card by the
+// key's name now, found by its fingerprint (key), its user then
+function quotaShown(q) {
+  if (q.key && !q.from) { const s = shownOf(q.provider, "", q.key, q.user); if (s.own || !q.alias) return s; }
+  if (q.alias) return { text: q.alias, own: !!q.named };
+  return shownOf(q.provider, q.user, "", q.name);
+}
 // renameIn: Enter saves, Escape keeps; the blur after a redraw does nothing (#3944)
 function renameIn(at, own, hint, save) {
   const i = input(own, hint);
@@ -14451,12 +14486,12 @@ function windowCapMeter(m, p, user, w) {
     : t("Click to give {window} a cap of its own, apart from this account's", { window: name })].filter(Boolean).join("\n");
   menuOpener(b);
   const set = (v) => accountAction("provider/windowcap", { id: p.id, account: user, window: w.capId, ...w.tiers && { windows: ids }, cap: v },
-    v === 0 && !w.ownCap ? t("{window} of {who} follows the account's cap", { window: name, who: user })
-      : !(v % 100) ? t("{window} of {who} has no cap", { window: name, who: user })
-      : t("{who} stops at {n}% of {window}", { who: user, n: v, window: name }));
+    v === 0 && !w.ownCap ? t("{window} of {who} follows the account's cap", { window: name, who: refShown(p, user) })
+      : !(v % 100) ? t("{window} of {who} has no cap", { window: name, who: refShown(p, user) })
+      : t("{who} stops at {n}% of {window}", { who: refShown(p, user), n: v, window: name }));
   const other = () => pillNumber(b, own && own < 100 ? String(own) : "", "1–99", "acap-in", t("Cap for {window}, in percent", { window: name }), capOf, t("A cap is a share from 1% to 99%"), own, set);
   const setAmount = (v) => accountAction("provider/windowcap", { id: p.id, account: user, window: w.capId, ...w.tiers && { windows: ids }, amount: v },
-    t("{who} stops at {n} of {window}", { who: user, n: amountText(v), window: name }));
+    t("{who} stops at {n} of {window}", { who: refShown(p, user), n: amountText(v), window: name }));
   const amountOf = (v) => { v = Number(v.replace(/[\s,]/g, "")); return v > 0 && Number.isFinite(v) ? v : null; };
   const otherAmount = () => pillNumber(b, amount ? String(amount) : "", unit, "acap-in", t("Cap for {window}, in {unit}", { window: name, unit }), amountOf, t("An amount above 0"), amount, setAmount);
   b.onclick = (e) => {
@@ -14493,7 +14528,7 @@ function accountCapPill(p, user, cap, direct, forKey, claudeCode) {
     + (direct ? "\n\n" + directNote(direct) : "");
   menuOf(pill);
   const set = (v) => accountAction("provider/accountcap", { id: p.id, account: user, cap: v },
-    v ? t("{who} stops at {n}% of each window", { who: user, n: v }) : t("{who} has no usage cap", { who: user }));
+    v ? t("{who} stops at {n}% of each window", { who: refShown(p, user), n: v }) : t("{who} has no usage cap", { who: refShown(p, user) }));
   // a share of the user's own, typed where the pill was
   const other = () => pillNumber(pill, cap ? String(cap) : "", "1–99", "acap-in", t("Usage cap, in percent"), capOf, t("A cap is a share from 1% to 99%"), cap, set);
   pill.onclick = (e) => {
@@ -14529,7 +14564,7 @@ function laneLimitOf(p, ref) {
   return own != null ? own : laneBase(p);
 }
 function laneText(pill) {
-  const p = providers?.providers?.find((x) => x.id === pill.dataset.provider);
+  const p = provById(pill.dataset.provider);
   const own = laneOwnOf(p, pill.dataset.ref), limit = laneLimitOf(p, pill.dataset.ref);
   const lane = (lanesRead ? lanesNow : providers?.gateway?.lanes || {})[pill.dataset.who];
   const busy = lane?.busy || 0, waiting = lane?.waiting || 0;
@@ -14851,8 +14886,8 @@ function runsOutText(w, when = resetClock) {
 // accountAction changes which account a provider uses, or which it has,
 // and leaves its editor open on the result.
 async function accountAction(path, body, okMsg, confirmed = false, say = (m) => m) {
-  const key = path === "keys/remove" && providers?.providers?.find((p) => p.id === body.id)?.keyList?.find((k) => k.id === body.ref);
-  if (!confirmed && (path === "login/forget" || path === "keys/remove") && !await confirmRemoval(body.user || key?.name || key?.masked || body.ref,
+  const key = path === "keys/remove" && keyOf(provById(body.id), body.ref);
+  if (!confirmed && (path === "login/forget" || path === "keys/remove") && !await confirmRemoval(body.user && agentShown(body.agent, body.user) || keyShown(key) || body.ref,
     "This account or key will stop being used for requests. You will need to add it again to use it.")) return false;
   try {
     providers = await api(path, body);
@@ -14976,7 +15011,7 @@ function keyWeight(p, k, w, total, path = "keys/weight", body = { id: p.id, ref:
       if (done) return;
       done = true;
       const n = Math.round(Number(i.value));
-      if (keep && n >= 1 && n <= 1000 && n !== w) accountAction(path, { ...body, weight: n }, t("{key} weighs {n}", { key: k.name || k.masked, n }));
+      if (keep && n >= 1 && n <= 1000 && n !== w) accountAction(path, { ...body, weight: n }, t("{key} weighs {n}", { key: keyShown(k), n }));
       else renderProviders();
     };
     i.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") save(true); else if (e.key === "Escape") save(false); };
@@ -15016,7 +15051,7 @@ function renderKeyAccounts(p) {
     dot.onclick = (e) => k.on ? offFor(e, dot) : accountAction("keys/on", { id: p.id, ref: k.id });
     // a named key's name is the user's own (own-name), not an account
     // to hide; an unnamed one shows its value, hidden as a key
-    const name = el("button", "n rename" + (k.name ? " own-name" : " mono"), k.name || k.masked);
+    const name = el("button", "n rename" + (k.name ? " own-name" : " mono"), keyShown(k));
     name.title = t("Rename");
     name.onclick = () => renameIn(name, k.name || "", t("Name, e.g. Personal or Team"), (n) => accountAction("keys/rename", { id: p.id, ref: k.id, name: n }));
     row.append(dot, name);
@@ -15036,14 +15071,14 @@ function renderKeyAccounts(p) {
     cp.append(svg(COPY_ICON, 12, 1.5));
     cp.onclick = async (e) => {
       e.stopPropagation();
-      try { copy((await api("provider/key", { id: p.id, account: k.id })).key, k.name || k.masked, cp); } catch (err) { statusErr(err); }
+      try { copy((await api("provider/key", { id: p.id, account: k.id })).key, keyShown(k), cp); } catch (err) { statusErr(err); }
     };
     row.append(cp, edit);
     // one the gateway passes over after a failure: why, and until when, on
     // a line of its own under the key's, so the row's controls stay in reach
     let restLine = null;
     if (restShown(k.rest)) {
-      restLine = restLineOf(k.rest, "", t("The gateway passes this key over until then, and tries the next one"), k.name || k.masked, () => { k.rest = null; });
+      restLine = restLineOf(k.rest, "", t("The gateway passes this key over until then, and tries the next one"), keyShown(k), () => { k.rest = null; });
       row.classList.add("resting");
     }
     if (k.on && several) row.append(keyWeight(p, k, weightOf(k), weights));
@@ -15061,10 +15096,10 @@ function renderKeyAccounts(p) {
       row.append(n);
     }
     // its own models (#474), when there is another key to send the rest to
-    const [amPill, amBox] = p.keyList.length > 1 || accountModelsOf(p, k.id).length ? accountModels(p, k.id, true, k.name || k.masked) : [];
+    const [amPill, amBox] = p.keyList.length > 1 || accountModelsOf(p, k.id).length ? accountModels(p, k.id, true, keyShown(k)) : [];
     if (amPill) row.append(amPill);
     // how many requests it has out at once, and waiting (#892)
-    row.append(laneLimitPill(p, k.id, p.id + "#" + k.id, k.name || k.masked));
+    row.append(laneLimitPill(p, k.id, p.id + "#" + k.id, keyShown(k)));
     // stopped for a while: when it is used again
     if (k.offUntil) row.append(el("span", "using", t("Back at {time}", { time: restBack(k.offUntil) })));
     row.append(el("span", "grow"));
@@ -15086,7 +15121,7 @@ function renderKeyAccounts(p) {
     if (k.active) acts.append(el("span", "using", several ? t("First") : t("In use")));
     else if (k.on) {
       const first = el("button", "text", t("Make first"));
-      first.onclick = () => { first.classList.add("busy"); accountAction("keys/use", { id: p.id, ref: k.id }, t("{name} tries {key} first", { name: p.name, key: k.name || k.masked })); };
+      first.onclick = () => { first.classList.add("busy"); accountAction("keys/use", { id: p.id, ref: k.id }, t("{name} tries {key} first", { name: p.name, key: keyShown(k) })); };
       acts.append(first);
     }
     row.append(acts);
@@ -15278,7 +15313,7 @@ function keyFoldRows(p, fold) {
     if (!keys.length || keys.length === all.length) return null;
     const b = el("button", "text keys-remove", label);
     b.onclick = async () => {
-      if (!await confirmRemoval(keys.map((k) => k.name || k.masked || k.id).join(", "),
+      if (!await confirmRemoval(keys.map((k) => keyShown(k)).join(", "),
         "This account or key will stop being used for requests. You will need to add it again to use it.")) return;
       b.classList.add("busy");
       accountAction("keys/remove-many", { id: p.id, refs: keys.map((k) => k.id) }, t("{n} keys removed", { n: keys.length }));
@@ -15564,7 +15599,7 @@ function openProtoMenu(anchor, opts, value, choose, head = "Protocol this key sp
 function keyPill(p) {
   const on = (p.keyList || []).filter((k) => k.on);
   if (on.length > 1) return t("{n} keys", { n: on.length });
-  return on[0]?.name || p.key.masked;
+  return on[0] ? keyShown(on[0]) : p.key.masked;
 }
 
 // keyFingerprint is the id the backend gives a key, to greet a new one.
@@ -15619,9 +15654,9 @@ function moveWhy(m, p) {
     case "install": return t("npm couldn't install the plugin: {line}", { line: a.line });
     case "lapsed": return t("every {name} account needs signing in again. Sign one in above, then move.", { name: p.name });
     case "unserved": return a.user
-      ? t("the plugin doesn't serve {models} for {user}, though the built-in does. Untick them under Models, or keep the built-in.", { models: a.models, user: a.user })
+      ? t("the plugin doesn't serve {models} for {user}, though the built-in does. Untick them under Models, or keep the built-in.", { models: a.models, user: shownText(p, a.user) })
       : t("the plugin doesn't serve {models}. Untick them under Models, or keep the built-in.", { models: a.models });
-    case "account": return t("{user} doesn't work through the plugin: {error}", { user: a.user, error: a.error });
+    case "account": return t("{user} doesn't work through the plugin: {error}", { user: shownText(p, a.user), error: a.error });
   }
   return m.error || "";
 }
@@ -15687,7 +15722,7 @@ function renderMove(p) {
 }
 
 async function providerAction(action, body, okMsg, base = "provider/") {
-  if (action === "delete" && !await confirmRemoval(providers?.providers.find((p) => p.id === body.id)?.name || body.id,
+  if (action === "delete" && !await confirmRemoval(provById(body.id)?.name || body.id,
     "Its saved configuration will be removed. Agents using it may switch to another provider or their default model.")) return false;
   try {
     const was = editing;
@@ -17740,6 +17775,7 @@ function panelBalances(bals) {
   for (const q of bals) {
     const card = el("div", "pq-card bal");
     card.dataset.card = trayCardID(q);
+    // the account itself, under the name the card shows (masked as an account)
     card.title = [q.name, q.user].filter(Boolean).join(" · ");
     // whose balance, at a glance: the provider's logo before its name
     const who = el("span", "pq-sub pq-bn");
@@ -17802,7 +17838,7 @@ function shortWindow(name) {
 // panelWho names a card's account; a name the user gave it is their own
 // words, kept when Hide accounts masks account names.
 function panelWho(q) {
-  return el("span", "pq-user" + (q.alias && q.named ? " own-name" : ""), q.alias || q.user || q.name);
+  return shownEl("span", "pq-user", quotaShown(q));
 }
 
 function panelQuotaCard(q, first = false) {
@@ -17828,7 +17864,7 @@ function panelQuotaCard(q, first = false) {
   who.append(user);
   if ((q.user || q.alias) && window.hideAccounts) who.append(hideAccounts.eye(q.user || q.alias, q.provider));
   card.append(who);
-  card.title = [q.name, q.named && q.alias, planName(q.plan), q.until ? planTerm(q) : "", q.balance && t("Balance") + " " + q.balance].filter(Boolean).join(" · ");
+  card.title = [q.name, quotaShown(q).own && quotaShown(q).text, planName(q.plan), q.until ? planTerm(q) : "", q.balance && t("Balance") + " " + q.balance].filter(Boolean).join(" · ");
   if (q.error) {
     card.classList.add("err");
     card.append(pqLine(quotaError(q.error, q), q, " err", q.error));
@@ -18168,7 +18204,7 @@ function autoResetButton(q, c) {
     try {
       prefs = await writingPrefs(api("settings/" + q.provider + "-auto-reset", c ? { user: q.user, on: !on, when: c.id } : { user: q.user, on: !on }));
       state.settings = prefs;
-      status(autoResetStatus(q.user, autoResetWhen(q)), "ok");
+      status(autoResetStatus(quotaShown(q).text, autoResetWhen(q)), "ok");
       renderQuotas();
       if ($("#codexAutoResetRow")) renderAutoResetOwn(prefs); // Codex's editor says the same
     } catch (err) {
@@ -18239,7 +18275,7 @@ function creditsSwitch(q, cls, on, title, body, label, said) {
     try {
       prefs = await writingPrefs(api("settings/codex-credits", { user: q.user, ...body }));
       state.settings = prefs;
-      status(t(said, { who: q.user }), "ok");
+      status(t(said, { who: quotaShown(q).text }), "ok");
       // under an account's ⋯ on Providers, that list again
       if (b.closest(".acc")) renderProviders();
       renderQuotas();
@@ -20698,7 +20734,7 @@ function renderTrayUsage(s, keep) {
       // it is now, before each by name
       if (q.user && !opts.some((o) => o.v === q.provider + IN_USE) && cards.filter((c) => c.provider === q.provider).length > 1)
         opts.push({ v: q.provider + IN_USE, name: q.name, note: "Account in use" });
-      opts.push({ v: trayCardID(q), name: q.name, note: [planName(q.plan), q.alias, q.user].filter(Boolean).join(" · ") });
+      opts.push({ v: trayCardID(q), name: q.name, note: [planName(q.plan), ...new Set([quotaShown(q).text, q.alias, q.user])].filter(Boolean).join(" · ") });
     }
     // magpie's own count of every agent's requests, as the Usage page's
     // Overview has it: tokens over cost (#1984)
@@ -22432,35 +22468,38 @@ function checkinAccountRows(s, by) {
 // ciLines: wbCheckinLine's, the accounts of one line said once (leeoswald368)
 function ciLines(rs) {
   const by = new Map();
-  for (const r of rs || []) { const k = wbCheckinLine({ ...r, user: "\0" }); if (k) by.set(k, [...by.get(k) || [], r.user]); }
+  for (const r of rs || []) { const k = wbCheckinLine({ ...r, name: "", user: "\0" }); if (k) by.set(k, [...by.get(k) || [], ciWho(r)]); }
   return [...by].map(([k, us]) => k.replace("\0", us.join(t(", "))));
 }
 
+// ciWho: a check-in's account by the name the user gave it (name, set by
+// the server as shownOf would), else as its vendor names it
+const ciWho = (r) => r.name || r.user;
 // wbCheckinLine is how an account's last WorkBuddy check-in went: today's
 // (a Beijing day) with the credits and the streak, an earlier one by its day.
 function wbCheckinLine(r) {
   const today = wbToday();
   if (r.day !== today) {
-    return r.outcome === "claimed" || r.outcome === "done" ? t("{user} checked in {day}", { user: r.user, day: r.day }) : "";
+    return r.outcome === "claimed" || r.outcome === "done" ? t("{user} checked in {day}", { user: ciWho(r), day: r.day }) : "";
   }
   switch (r.outcome) {
     case "claimed":
     case "done":
       // maybe the vendor's day before (#3326)
-      if (r.again) return t("{user}: {name} says already checked in; magpie asks again later", { user: r.user, name: checkinVendorName(r) });
-      return t("{user} checked in today", { user: r.user }) + (r.credit ? " +" + r.credit : "")
+      if (r.again) return t("{user}: {name} says already checked in; magpie asks again later", { user: ciWho(r), name: checkinVendorName(r) });
+      return t("{user} checked in today", { user: ciWho(r) }) + (r.credit ? " +" + r.credit : "")
         + (r.streak ? ", " + t("{n}-day streak", { n: r.streak }) : "");
     case "ineligible":
     case "inactive":
-      return t(r.outcome === "inactive" ? "{user}: no check-in event now" : "{user} is not eligible", { user: r.user }) + (r.msg ? " · " + r.msg : "");
+      return t(r.outcome === "inactive" ? "{user}: no check-in event now" : "{user} is not eligible", { user: ciWho(r) }) + (r.msg ? " · " + r.msg : "");
     case "captcha":
-      return t("{user} is asked for a captcha; check in in the app", { user: r.user });
+      return t("{user} is asked for a captcha; check in in the app", { user: ciWho(r) });
     case "own-app":
       return r.by === "trae"
-        ? t("{user}: Trae CN refused this check-in (9074: too many taking part); check in in the Trae CN app", { user: r.user })
-        : t("{user}: {name} only gives check-in credits to its own app; check in in the {name} app", { user: r.user, name: checkinVendorName(r) });
+        ? t("{user}: Trae CN refused this check-in (9074: too many taking part); check in in the Trae CN app", { user: ciWho(r) })
+        : t("{user}: {name} only gives check-in credits to its own app; check in in the {name} app", { user: ciWho(r), name: checkinVendorName(r) });
     default:
-      return t("{user} couldn't check in, tried again later", { user: r.user });
+      return t("{user} couldn't check in, tried again later", { user: ciWho(r) });
   }
 }
 
@@ -24080,7 +24119,9 @@ function noteAccounts(x, depth = 0) {
     const v = x[k];
     if (typeof v === "string") {
       // an alias, not the user's own (named, #3656)
-      if (k === "user" || k === "account" || k === "masked" || (k === "alias" && !x.named) || (k === "who" && x.kind === "account")) noteAccount(v);
+      // a key's card (key, its fingerprint) has the key's name or mask as
+      // its user: the user's own label, or the mask noted with its key
+      if ((k === "user" && !(x.key && x.provider && !x.from)) || k === "account" || k === "masked" || (k === "alias" && !x.named) || (k === "who" && x.kind === "account")) noteAccount(v);
     } else if (k === "who" && x.kind === "account" && Array.isArray(v)) for (const w of v) noteAccount(w);
     else if (v && typeof v === "object") noteAccounts(v, depth + 1);
   }
@@ -24112,7 +24153,9 @@ window.noteAccounts = noteAccounts;
     for (const p of providers?.plugins || []) for (const n of [p.id, p.pid, p.name]) if (n) not.add(String(n).toLowerCase());
     for (const q of quotas || []) {
       for (const n of [q.provider, q.name, q.plan]) if (n) not.add(String(n).toLowerCase());
-      all.add((q.user || "").trim());
+      // a key's card's user is the key's name (the user's own) or its mask
+      // (noted with the provider's keys)
+      if (!(q.key && !q.from)) all.add((q.user || "").trim());
       if (q.alias && !q.named && q.alias !== q.seat) all.add(q.alias.trim());
     }
     for (const a of state?.agents || []) for (const n of [a.id, a.name]) if (n) not.add(String(n).toLowerCase());

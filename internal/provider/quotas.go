@@ -48,7 +48,7 @@ func InProviderOrder(qs []SubscriptionQuota) []SubscriptionQuota {
 // wait waits on; no key's balance is asked for.
 func Allotted(ctx context.Context) []SubscriptionQuota {
 	plans, subs := seatCards(PlanQuotas(ctx), SubscriptionUsage(ctx))
-	return append(withAccountNames(subs), plans...)
+	return append(withAccountNames(subs), withKeyNames(plans)...)
 }
 
 func quotas(ctx context.Context) (subs, plans, balances []SubscriptionQuota) {
@@ -59,7 +59,8 @@ func quotas(ctx context.Context) (subs, plans, balances []SubscriptionQuota) {
 	go func() { p <- PlanQuotas(ctx) }()
 	go func() { r <- RemoteCards(ctx) }()
 	plans, subs = seatCards(<-p, SubscriptionUsage(ctx))
-	subs, balances = WithImageLane(withAccountNames(subs), time.Now()), <-b
+	subs, balances = WithImageLane(withAccountNames(subs), time.Now()), withKeyNames(<-b)
+	plans = withKeyNames(plans)
 	// a remote magpie's cards, each after this computer's of its kind
 	for _, q := range <-r {
 		switch q.Kind {
@@ -218,6 +219,7 @@ func KeptQuotaReport(now time.Time) []Quota {
 			subs = append(subs, q)
 		}
 	}
+	subs, plans, balances = withKeyNames(subs), withKeyNames(plans), withKeyNames(balances)
 	return withServed(quotaReport(subs, plans, balances, now), LastServed())
 }
 

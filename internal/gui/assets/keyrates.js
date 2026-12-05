@@ -20,7 +20,7 @@ window.topUpRateField = function (p) {
   const rates = Object.entries(p?.keyGroupRates || {});
   let hint = t("What one dollar of the relay cost you, like 0.07 for ¥7 per $100. Each key's group rate is read from the relay, and its calls cost the two multiplied");
   if (rates.length) {
-    const name = (id) => { const k = p.keyList?.find((x) => x.id === id); return k ? k.name || k.masked : id; };
+    const name = (id) => shownText(p, "", id);
     const read = rates.length === 1 ? "×" + rates[0][1] : rates.map(([id, r]) => name(id) + " ×" + r).join(", ");
     hint += " · " + t("Read from the relay: {rates}", { rates: read });
   }
@@ -29,7 +29,7 @@ window.topUpRateField = function (p) {
   // each key's line
   const only = p?.keyList?.length === 1 && p.keyList[0];
   if (!only) return out;
-  const fx = field(t("Cost factor"), keyRateFactorBox(p, only.id, only.name || only.masked, true));
+  const fx = field(t("Cost factor"), keyRateFactorBox(p, only.id, keyShown(only), true));
   for (const n of fx) n.classList.add("solo-factor");
   showFactors(null, box.value, fx);
   return [...out, ...fx];
@@ -124,7 +124,7 @@ function keyPriceRateLine(it) {
 window.keyPriceRateField = function (p) {
   draft.keyPriceRates = draft.keyPriceRates || {};
   factorsDraft(p);
-  const items = (p?.keyList || []).map((k) => ({ k: k.id, name: k.name || k.masked, key: k.id, info: k, g: p?.keyGroupRates?.[k.id], top: p?.topUpRate, p }));
+  const items = (p?.keyList || []).map((k) => ({ k: k.id, name: keyShown(k), key: k.id, info: k, g: p?.keyGroupRates?.[k.id], top: p?.topUpRate, p }));
   const lines = proxyLines(items, "A key left empty bills at the provider's price rate", true,
     { lineOf: keyPriceRateLine, own: (it) => !!String(draft.keyPriceRates[it.k] ?? "").trim() || !!String(factorTyped(it.k)).trim(), cls: "key-rates" });
   if (!lines) return field(t("Price rate per key"), lines);
@@ -254,7 +254,7 @@ window.keysTag = function (p, m) {
   const ids = m.keys || [];
   if (!ids.length) return null;
   const n = m.keyCount || ids.length;
-  const names = ids.map((id) => { const k = p.keyList?.find((x) => x.id === id); return k ? k.name || k.masked : id; });
+  const names = ids.map((id) => shownText(p, "", id));
   const tag = el("span", "badge mkey", n <= 2 ? names.join(" · ") : t("{n} keys", { n }));
   tag.title = t("Listed by {keys} only", { keys: names.join(", ") + (n > names.length ? " …" : "") });
   return tag;

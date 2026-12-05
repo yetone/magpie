@@ -12,8 +12,11 @@ import (
 
 // the cards read and the action pressed (a test's stand-ins say them)
 var (
-	quotaActionCards = provider.SubscriptionUsage
-	quotaActionRun   = provider.RunPluginAction
+	// each named as the user named its account (Alias)
+	quotaActionCards = func(ctx context.Context) []provider.SubscriptionQuota {
+		return provider.Named(provider.SubscriptionUsage(ctx))
+	}
+	quotaActionRun = provider.RunPluginAction
 )
 
 // quotaActionCmd: magpie quota action <provider>[/<account>] [<action>]
@@ -65,7 +68,7 @@ func quotaActionCmd(args []string) error {
 	q := cards[0]
 	who := q.Name
 	if q.User != "" {
-		who += " · " + q.User
+		who += " · " + q.Shown() // by the name the user gave it
 	}
 	if len(names) == 1 {
 		fmt.Println(who)

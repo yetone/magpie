@@ -33,7 +33,7 @@ window.ciNowFill = function (row, s, by) {
       e.stopPropagation();
       if (accts.length === 1) return send(accts[0]);
       if (b.classList.contains("open")) return closeProtoMenu();
-      openProtoMenu(b, accts.map((a) => ({ v: a.key, name: a.user || a.key, note: "", literalName: true })), null,
+      openProtoMenu(b, accts.map((a) => ({ v: a.key, name: ciName(a), note: "", literalName: true })), null,
         (k) => send(accts.find((a) => a.key === k)), "Check in which account", "sess-menu", "right");
     };
     box.replaceChildren(b);
@@ -43,6 +43,8 @@ window.ciNowFill = function (row, s, by) {
   row.hidden = false;
 };
 
+// ciName: a check-in account by the name the user gave it (shownOf, app.js)
+const ciName = (a) => a.name || a.user || a.key;
 // ciAcctFill puts an account's own Check in now in slot, on its row in
 // the provider editor (xwoffice_91592): q is its reading, which carries
 // its check-in (checkinBy, checkinKey). The press is Settings' one,
@@ -53,7 +55,7 @@ window.ciAcctFill = function (slot, q, agent, user) {
   b.title = t("Checks one account in once now; the daily check-in's switches stay as they are");
   b.onclick = (e) => {
     e.stopPropagation();
-    ciNowSend({ key: q.checkinKey, user }, q.checkinBy || "", (o) => {
+    ciNowSend({ key: q.checkinKey, user, name: agentShown(agent, user) }, q.checkinBy || "", (o) => {
       b.disabled = !!o.busy;
       b.classList.toggle("busy", !!o.busy);
       if (o.busy) return;
@@ -68,7 +70,7 @@ window.ciAcctFill = function (slot, q, agent, user) {
 // say, how it went; no switch is changed.
 window.ciNowSend = async function (a, by, say) {
   if (!a) return;
-  const name = a.user || a.key;
+  const name = ciName(a);
   say({ busy: true, text: t("Checking in {who}…", { who: name }) });
   try {
     const r = await api("usage/checkin-account", { by, key: a.key });
@@ -144,7 +146,7 @@ window.ciAtFill = function (row, s) {
 window.ciAcctRowFill = function (row, a, redraw = renderSettings) {
   row.dataset.key = a.key;
   const who = el("div", "who");
-  who.append(el("div", "name", a.user || a.key), el("div", "sub", t(a.on ? "Checked in once a day while Daily check-in is on" : "Left out of the daily check-in")));
+  who.append(el("div", "name", ciName(a)), el("div", "sub", t(a.on ? "Checked in once a day while Daily check-in is on" : "Left out of the daily check-in")));
   const segBox = el("div");
   segBox.append(segs([["off", t("Off")], ["on", t("On")]], a.on ? "on" : "off", async (v) => {
     try {

@@ -157,6 +157,9 @@ func volcPlanQuotas(ctx context.Context) []SubscriptionQuota {
 			}
 			// a failed read shows what was last read, as a key's plan does
 			out[i] = keepReading(ctx, out[i], keyTag("volc "+j.action, j.p.AccessKeyID))
+			if j.user != "" {
+				out[i].Key = keyID(j.p.Key) // the account's first key, which names it
+			}
 		}()
 	}
 	wg.Wait()
@@ -192,11 +195,7 @@ func volcAccounts(p Provider) []volcAccount {
 			continue
 		}
 		at[q.AccessKeyID] = true
-		name := k.Name
-		if name == "" {
-			name = Mask(k.Key)
-		}
-		out = append(out, volcAccount{q, name})
+		out = append(out, volcAccount{q, KeyShown(k.Name, k.Key)})
 	}
 	return out
 }

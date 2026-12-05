@@ -165,7 +165,7 @@ func claudeRunLine(r gateway.ClaudeRun, now time.Time) string {
 		tail = append(tail, bytesSize(uint64(r.RSS)))
 	}
 	if r.Account != "" {
-		tail = append(tail, r.Account)
+		tail = append(tail, shownAccount("claude", r.Account))
 	}
 	if len(tail) > 0 {
 		line += muted.Render(" · " + strings.Join(tail, " · "))

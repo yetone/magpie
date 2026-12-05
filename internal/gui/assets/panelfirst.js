@@ -16,7 +16,7 @@ window.panelFirstOpen = async function open(b, qs, f) {
     const again = [...document.querySelectorAll("#panelQuota .pq-pick")].find((x) => x.closest(".pq-group")?.dataset.provider === qs[0].provider);
     return again?.click();
   }
-  const opts = f.can.map((l) => ({ v: "u:" + l.user, name: l.user, literalName: true, note: accountPlan({ agent: f.a.agent, builtin: f.a.builtin, plan: l.plan }) }));
+  const opts = f.can.map((l) => ({ v: "u:" + l.user, name: agentShown(f.a.agent, l.user), literalName: true, note: accountPlan({ agent: f.a.agent, builtin: f.a.builtin, plan: l.plan }) }));
   opts.push({ v: "manage", name: "Manage accounts…", note: "" });
   openProtoMenu(b, opts, "u:" + (f.user || ""), (v) => {
     const l = f.can.find((x) => "u:" + x.user === v);

@@ -13,7 +13,7 @@ window.switchTicks = function (a, p, several) {
   // magpie, or a keyring magpie couldn't read, is said under them (#1762)
   if (agy && p.switchOnly && (a.agyPicked || a.agyUnread)) {
     const on = el("div", "agy-on", a.agyUnread ? t("magpie couldn't read which account agy is signed in to")
-      : t("agy and the Antigravity app are signed in to {user}, not {picked}: signed in outside magpie", { user: a.agyOn, picked: a.agyPicked }));
+      : t("agy and the Antigravity app are signed in to {user}, not {picked}: signed in outside magpie", { user: shownText(p, a.agyOn), picked: shownText(p, a.agyPicked) }));
     if (a.agyUnread) on.title = a.agyUnread;
     rows.push(on);
   }
@@ -56,7 +56,7 @@ function agyAutoSwitch(p) {
   if (w?.picked) box.append(el("div", "as-wait", agyPickSaid(w)));
   else if (w) box.append(el("div", "as-wait", t(w.app || w.pids?.length
     ? "{from} has used its allowance. magpie signs agy in to {to} once agy and the Antigravity app have quit"
-    : "{from} has used its allowance. magpie signs agy in to {to} when the Antigravity CLI plugin's agy has ended, within ten minutes", w)));
+    : "{from} has used its allowance. magpie signs agy in to {to} when the Antigravity CLI plugin's agy has ended, within ten minutes", { ...w, from: shownText(p, w.from), to: shownText(p, w.to) })));
   sw.onclick = () => { sw.disabled = true; accountAction("provider/autoswitch", { id: p.id, autoSwitch: !on }, t("Saved")); };
   return box;
 }
@@ -66,7 +66,7 @@ function agyAutoSwitch(p) {
 // quit and opened again, or what it waits for (provider.AgyPick, and
 // provider.AgyWait's picked one)
 window.agyPickSaid = function (k) {
-  const v = { user: k.to, pids: (k.pids || []).join(", "), plugin: (k.plugin || []).join(", ") };
+  const v = { user: agentShown("agy-cli", k.to), pids: (k.pids || []).join(", "), plugin: (k.plugin || []).join(", ") };
   if (k.restarted) return t(k.reopened
     ? "agy is now signed in as {user}. The Antigravity app was idle, so magpie quit it and opened it again on this account"
     : "agy is now signed in as {user}. magpie quit the Antigravity app, which was idle, but it didn't open again: open it yourself", v);

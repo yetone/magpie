@@ -884,9 +884,7 @@ func ownBalanceKeys(p Provider) []ownKey {
 	if _, ok := p.KeyOwnBalance(keyID(p.Key)); ok {
 		user := ""
 		if others > 0 {
-			if user = p.KeyName; user == "" {
-				user = Mask(p.Key)
-			}
+			user = KeyShown(p.KeyName, p.Key)
 		}
 		out = append(out, ownKey{p, user})
 	}
@@ -899,11 +897,7 @@ func ownBalanceKeys(p Provider) []ownKey {
 		}
 		q := p
 		q.Key = k.Key
-		name := k.Name
-		if name == "" {
-			name = Mask(k.Key)
-		}
-		out = append(out, ownKey{q, name})
+		out = append(out, ownKey{q, KeyShown(k.Name, k.Key)})
 	}
 	return out
 }

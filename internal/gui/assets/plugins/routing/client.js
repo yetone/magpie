@@ -938,12 +938,32 @@ function routingPage(part) {
   // reads by the name the account has now, one from before a rename too
   // (plugins#310: a renamed Kiro account kept its old name on requests
   // made after). Requests are still told apart by that vendor's name.
-  const userShown = (provider, user) => user && accountShownOf(providers?.providers?.find((p) => p.id === provider), user) || user;
-  // whoShown is the account or key a weighed one is: an account by its
-  // name of the user's own; a key's name is already the user's
-  const whoShown = (w) => w.kind === "account" ? userShown(w.provider, w.who) : w.who;
+  const userShown = (provider, user) => user && shownText(provider, user) || user;
+  // keyRef is the key a weighed key is (its id is provider#key, a
+  // provider's only key its id alone)
+  const keyRef = (w) => { const i = String(w.id || "").lastIndexOf("#"), ks = provById(w.provider)?.keyList; return i >= 0 ? w.id.slice(i + 1) : ks?.length === 1 ? ks[0].id : ""; };
+  // whoShown is the account or key a weighed one is, as the user named it
+  // now (shownOf): a key by its name, which a rename after the request
+  // changes too, else by what the trace kept (the name then, or the mask)
+  const whoShown = (w) => w.kind === "account" ? userShown(w.provider, w.who) : w.kind === "key" ? shownText(w.provider, "", keyRef(w), w.who) || w.who : w.who;
+  // idShown names what a rest or a try kept by id alone (provider@user,
+  // provider#key, provider) as whoShown would
+  // (RestParts in internal/provider: the first mark ends the provider's id,
+  // the first "/" after it the account or key, a model after that)
+  const idShown = (id) => {
+    const s = String(id || ""), m = s.search(/[@#/]/);
+    if (m <= 0) return provById(s)?.name || s;
+    const pid = s.slice(0, m), [who, ...model] = s.slice(m + 1).split("/"), md = model.length ? " · " + model.join("/") : "";
+    if (s[m] === "@") return userShown(pid, who) + md;
+    if (s[m] === "#") return (shownText(pid, "", who) || who) + md;
+    return (provById(pid)?.name || pid) + " · " + s.slice(m + 1);
+  };
   // whoOnly names a seat under a heading that already names its provider
   const whoOnly = (w) => w.kind === "provider" ? w.name : whoShown(w);
+  // whoOwn: the seat goes by the name the user gave it (an account's, a
+  // key's), which Hide accounts leaves in sight (.own-name)
+  const whoOwn = (w) => w.kind === "account" ? !!(w.who && accountNameOf(provById(w.provider), w.who))
+    : w.kind === "key" && !!keyOf(provById(w.provider), keyRef(w))?.name;
   // where names one as a place a request went: the provider, and the
   // account or key when it has one and it isn't named as the provider
   const where = (w) => { const n = w.name || w.provider, s = w.kind !== "provider" && w.who && whoShown(w); return s && s !== n ? `${n} · ${s}` : n; };
@@ -1425,7 +1445,7 @@ function routingPage(part) {
   function affWhy(r, lead) {
     const a = r.affinity;
     if (!a) return null;
-    const lw = r.order.find((x) => x.id === a.last), last = lw ? who(lw) : a.last;
+    const lw = r.order.find((x) => x.id === a.last), last = lw ? who(lw) : idShown(a.last);
     const routing = r.group ? r.group.routing : r.order[0]?.routing;
     const ago = known0(a.at) ? dur(at(r.time) - at(a.at)) : "";
     // kept where its cache is, though the turn's rule names another
@@ -1788,7 +1808,7 @@ function routingPage(part) {
     const card = () => {
       const box = el("div", "rt-done");
       const model = w ? (tr.auto?.length ? `${w.model} → ${tr.auto[tr.auto.length - 1].model}` : w.model) : tr.model || "";
-      box.append(el("b", "who", w ? who(w) : tr.id), el("span", "mdl", model || ""), el("span", "effort-of", tr.effort || ""));
+      box.append(el("b", "who", w ? who(w) : idShown(tr.id)), el("span", "mdl", model || ""), el("span", "effort-of", tr.effort || ""));
       const v = speedOf(r, tr.ms, tr.ttft, tr.firstText, tr.flow, tr.firstReasoning || 0, tr.reasoningHidden || false);
       const { prompt, read } = promptOf(r);
       for (const [value, label] of [
@@ -1965,7 +1985,7 @@ function routingPage(part) {
 
   function trySaid(r, i) {
     const tr = r.tries[i], w = tried(r, tr), agent = agentName(r.agent);
-    let name = w ? `${who(w)} (${w.model})` : tr.id;
+    let name = w ? `${who(w)} (${w.model})` : idShown(tr.id);
     // Copilot's Auto: the model it picked last, which this try went as
     if (w && tr.auto?.length) name = `${who(w)} (${w.model} → ${tr.auto[tr.auto.length - 1].model})`;
     if (tr.effort && tr.fail !== "prompt") name += " " + t("at {level} reasoning", { level: tr.effort });
@@ -3151,7 +3171,7 @@ function routingPage(part) {
     const li = el("li"), b = el("b");
     b.append(icon(w.icon || (w.preset ? w.preset : "generic")));
     // a key's row is headed by its provider's name (prov), set in rebuild
-    const prov = el("span", "prov", ""), name = el("span", "who", whoOnly(w));
+    const prov = el("span", "prov", ""), name = el("span", "who" + (whoOwn(w) ? " own-name" : ""), whoOnly(w));
     // the provider's name heads the card; a row names what differs
     const sub = el("span", "", rowSub(w, false, false));
     b.append(prov, name, " ", sub, el("code", "mdl", w.fixed ? `${w.model}:${w.fixed}` : w.model));
@@ -3179,7 +3199,7 @@ function routingPage(part) {
     const wn = el("div", "wins");
     li.append(el("i", "dot"), b, st, bar, tg, wn);
     li.title = w.id;
-    return { li, wire: path(), st, bi, tg, wn, w, provEl: prov, subEl: sub };
+    return { li, wire: path(), st, bi, tg, wn, w, provEl: prov, subEl: sub, nameEl: name, nameWas: name.textContent };
   }
   // keyLed: a key's row is headed by its provider's name, the key's
   // after it, muted: a key's name is often only its masked secret
@@ -3345,6 +3365,12 @@ function routingPage(part) {
     for (const id of ids) {
       const row = rows.get(id), folded = foldOf.has(id), led = keyLed(row.w, folded);
       setText(row.provEl, led ? row.w.name || row.w.provider : "");
+      // the name as it is now: a rename after the row was made shows.
+      // Written only when it changed, as Hide accounts masks what is in
+      // the element and an unchanged write would undo its mask
+      const nm = whoOnly(row.w);
+      if (nm !== row.nameWas) row.nameEl.textContent = row.nameWas = nm;
+      row.nameEl.classList.toggle("own-name", whoOwn(row.w));
       setText(row.subEl, rowSub(row.w, !led && provsOf.get(whoOnly(row.w))?.size > 1, folded));
       row.li.classList.toggle("keyled", led);
     }
@@ -5563,7 +5589,9 @@ function routingPage(part) {
     // with plenty left)
     if (w.kind === "key" || w.kind === "provider") {
       const mine = quotas.filter((q) => !q.from && !q.kind && q.provider === w.provider && (q.windows?.length || q.error));
-      const same = mine.filter((q) => (q.user || "") === (w.who || ""));
+      // by the key's fingerprint where the card has it (a rename leaves the
+      // card's user and the trace's who apart), else by the name
+      const kr = keyRef(w), same = mine.filter((q) => q.key && kr ? q.key === kr : (q.user || "") === (w.who || ""));
       return same.length === 1 ? same[0] : mine.length === 1 && !mine[0].user ? mine[0] : null;
     }
     if (w.kind !== "account") return null;
@@ -5808,7 +5836,7 @@ function routingPage(part) {
     }
     const out = [];
     for (const q of cards) {
-      const who = cards.length > 1 && q.user ? q.user + ": " : "";
+      const who = cards.length > 1 && q.user ? quotaShown(q).text + ": " : "";
       for (const x of familyWindows(q.windows) || []) {
         out.push({ text: who + winName(x) + " " + quotaText(x) + (x.resetsAt ? " · " + resetInText(new Date(x.resetsAt)) : "") });
       }

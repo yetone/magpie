@@ -73,7 +73,7 @@ func subagentModels() []subagentModel {
 			m.Provider, m.PName, m.Icon = e.Provider.ID, e.Provider.Name, e.Provider.Icon
 		}
 		if a := e.Provider.Account; a != nil && a.User != "" {
-			m.Note = a.User
+			m.Note = e.Provider.AccountShown(a.User)
 		}
 		if m.Group {
 			m.Note = ""

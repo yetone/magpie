@@ -264,10 +264,7 @@ func keyBalanceAuthJobs(p Provider, known bool) []keyBalanceJob {
 				return
 			}
 		}
-		if name == "" {
-			name = Mask(key)
-		}
-		cards = append(cards, card{keyBalanceJob{q, name, account}, group})
+		cards = append(cards, card{keyBalanceJob{q, KeyShown(name, key), account}, group})
 	}
 	add(p.Key, p.KeyName, p.KeyPlan)
 	for _, k := range p.Keys {

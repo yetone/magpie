@@ -68,7 +68,7 @@ func TestCompactRelayHeldAtCap(t *testing.T) {
 		}
 		capUsage(t, map[string]float64{"me@example.com": 10, "biz@example.com": 92})
 		code, out := compact(t, body)
-		if code != 429 || !strings.Contains(out, "90% cap") || !strings.Contains(out, "compacted natively by codex@biz@example.com") {
+		if code != 429 || !strings.Contains(out, "90% cap") || !strings.Contains(out, "compacted natively by "+provider.RestShown("codex@biz@example.com")) || !strings.Contains(out, "biz@example.com") {
 			t.Fatalf("past its cap: %d %s", code, out)
 		}
 		if got := seen(); got != "" {

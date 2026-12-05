@@ -159,10 +159,7 @@ func keyBalanceCmd(args []string) error {
 		fmt.Println(muted.Render(p.Name + " tells its balance itself: the Usage page shows that, not one typed"))
 	}
 	for _, k := range keys {
-		name := k.Masked + " " + muted.Render(k.ID)
-		if k.Name != "" {
-			name = k.Name + " " + muted.Render(k.Masked+" · "+k.ID)
-		}
+		name := keyLabel(k)
 		e, ok := p.OwnBalanceEstimate(k.ID)
 		if !ok {
 			fmt.Println(name, muted.Render("· no balance typed"))

@@ -104,7 +104,7 @@ function compactCard(q, first) {
   card.dataset.card = trayCardID(q);
   if (q.balanceCard) card.dataset.balCard = q.balanceCard;
   if (first) card.classList.add("first");
-  card.title = [q.name, q.named && q.alias, planName(q.plan), q.until ? planTerm(q) : ""].filter(Boolean).join(" · ");
+  card.title = [q.name, quotaShown(q).own && quotaShown(q).text, planName(q.plan), q.until ? planTerm(q) : ""].filter(Boolean).join(" · ");
   // the account's name, its refresh right after it (open while the card
   // is hovered or the refresh has the keyboard's focus, always on a
   // touch screen), and its eye while Hide accounts is on

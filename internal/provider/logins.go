@@ -1959,10 +1959,11 @@ type SignedInError struct {
 }
 
 func (e *SignedInError) Error() string {
+	who := AccountShownOf(e.Agent, e.User) // as the user named it
 	if e.Only {
-		return fmt.Sprintf("%s is signed in to %s, the only account in magpie it can be signed in to, and magpie doesn't sign it out: add another account first, or sign out in %s itself, then remove this one", loginAgentName(e.Agent), e.User, loginAgentName(e.Agent))
+		return fmt.Sprintf("%s is signed in to %s, the only account in magpie it can be signed in to, and magpie doesn't sign it out: add another account first, or sign out in %s itself, then remove this one", loginAgentName(e.Agent), who, loginAgentName(e.Agent))
 	}
-	return fmt.Sprintf("%s is signed in to %s now: sign it in to another of its accounts first (Use on that account), then remove this one", loginAgentName(e.Agent), e.User)
+	return fmt.Sprintf("%s is signed in to %s now: sign it in to another of its accounts first (Use on that account), then remove this one", loginAgentName(e.Agent), who)
 }
 
 // loginAgentName is a switchable agent's name as its accounts list says it.

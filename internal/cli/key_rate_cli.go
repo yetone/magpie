@@ -65,10 +65,7 @@ func keyRateCmd(rest []string) error {
 		return nil
 	}
 	for _, k := range keys {
-		name := k.Masked + " " + muted.Render(k.ID)
-		if k.Name != "" {
-			name = k.Name + " " + muted.Render(k.Masked+" · "+k.ID)
-		}
+		name := keyLabel(k)
 		r, own := p.KeyPriceRate(k.ID)
 		g, read := p.KeyGroupRate(k.ID)
 		switch {

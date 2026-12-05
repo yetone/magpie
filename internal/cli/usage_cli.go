@@ -278,10 +278,8 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 	})
 	if len(s.ProviderKeys) > 0 {
 		table("upstream provider keys", s.ProviderKeys, func(g stats.Group) string {
-			name := g.ProviderKeyName
-			if name == "" {
-				name = g.ProviderKeyID
-			}
+			// by the name the key has now, as an account is
+			name := pr.KeyShownOf(g.Provider, g.ProviderKeyID, g.ProviderKeyName)
 			if name == "" {
 				name = "key not recorded"
 			}

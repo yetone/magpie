@@ -2106,10 +2106,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 			}
 			continue
 		}
-		first := p.KeyName
-		if first == "" {
-			first = Mask(p.Key)
-		}
+		first := KeyShown(p.KeyName, p.Key)
 		// each key asked at its own plan's host (KeyAccount.Plan):
 		// SiliconFlow's China key and its international one
 		if q := p.atKeyPlan(p.KeyPlan); keyCard(q) {
@@ -2124,11 +2121,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 			if !keyCard(q) {
 				continue
 			}
-			name := k.Name
-			if name == "" {
-				name = Mask(k.Key)
-			}
-			jobs = append(jobs, job{q, name, false, false})
+			jobs = append(jobs, job{q, KeyShown(k.Name, k.Key), false, false})
 		}
 	}
 	jobs = slices.DeleteFunc(jobs, func(j job) bool {
@@ -2211,6 +2204,11 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 		}()
 	}
 	wg.Wait()
+	for i, j := range jobs {
+		if j.user != "" && out[i].Provider != "" {
+			out[i].Key = keyID(j.p.Key) // the key the card names (SubscriptionQuota.Key)
+		}
+	}
 	out = slices.DeleteFunc(out, func(q SubscriptionQuota) bool { return q.Provider == "" })
 	if ctx.Err() == nil {
 		// each balance kept, and drawn over time with its runs-out, on

@@ -111,7 +111,7 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 		// day on (checkinGate); a press asks at once
 		if !soon && (!seen || prev.Day != day) && now.Before(gate) {
 			if seen {
-				prev.User, prev.By = a.User, c.by
+				prev.User, prev.By, prev.Name = a.User, c.by, checkinName(a.provider, a.User)
 				out = append(out, prev.shown())
 			}
 			continue
@@ -149,7 +149,7 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 			}
 		}
 		if seen && settled {
-			prev.User, prev.By = a.User, c.by
+			prev.User, prev.By, prev.Name = a.User, c.by, checkinName(a.provider, a.User)
 			out = append(out, prev.shown())
 			continue
 		}
@@ -170,7 +170,7 @@ func (c checkiner) checkinNow(ctx context.Context, soon bool) []WorkBuddyCheckin
 			r.Claimed = cmp.Or(prev.Claimed, prev.At)
 		}
 		st[a.key], changed = r, true
-		r.User, r.By, r.Asked = a.User, c.by, true
+		r.User, r.By, r.Name, r.Asked = a.User, c.by, checkinName(a.provider, a.User), true
 		out = append(out, r.shown())
 	}
 	if changed {
@@ -300,7 +300,7 @@ func (c checkiner) unread(now time.Time, err error) []WorkBuddyCheckin {
 			continue
 		}
 		listed[a.key] = true
-		out = append(out, WorkBuddyCheckin{User: a.User, By: c.by, Day: wbCheckinDay(now), At: now, Outcome: CheckinFailed, Msg: err.Error()})
+		out = append(out, WorkBuddyCheckin{User: a.User, Name: checkinName(a.provider, a.User), By: c.by, Day: wbCheckinDay(now), At: now, Outcome: CheckinFailed, Msg: err.Error()})
 	}
 	return out
 }
@@ -333,7 +333,19 @@ type CheckinAccount struct {
 	Key  string `json:"key"`
 	By   string `json:"by"`
 	User string `json:"user"`
+	// Name is User by the name the user gave it (checkinName), "" for none
+	Name string `json:"name,omitempty"`
 	On   bool   `json:"on"`
+}
+
+// checkinName is the name the account user of the provider pid is shown
+// by (AccountShownOf), "" when that is user itself: a check-in's row
+// names it as the Usage page does (quentin_hsu on X).
+func checkinName(pid, user string) string {
+	if n := AccountShownOf(pid, user); n != user {
+		return n
+	}
+	return ""
 }
 
 // CheckinAccounts are the accounts in use that each vendor's check-in
@@ -351,7 +363,7 @@ func CheckinAccounts() []CheckinAccount {
 				continue
 			}
 			seen[c.by+"\x00"+a.key] = true
-			mine = append(mine, CheckinAccount{Key: a.key, By: c.by, User: a.User, On: !off[a.key]})
+			mine = append(mine, CheckinAccount{Key: a.key, By: c.by, User: a.User, Name: checkinName(a.provider, a.User), On: !off[a.key]})
 		}
 		sort.SliceStable(mine, func(i, j int) bool { return mine[i].User < mine[j].User })
 		out = append(out, mine...)

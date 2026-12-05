@@ -349,6 +349,12 @@ type SubscriptionQuota struct {
 	// Seat: the GUI's Hide accounts keeps the user's own name in sight
 	// and hides the others as accounts (#3656).
 	Named bool `json:"named,omitempty"`
+	// Key is, on the card of one of a provider's several keys, that key's
+	// fingerprint (KeyID): User is the key's name or mask as the card was
+	// read, and keeps it apart from the others, while the page names it
+	// by the key's name now (KeyShownOf), a rename before the next read
+	// too (quentin_hsu on X). "" on any other card.
+	Key string `json:"key,omitempty"`
 	// GatewayKey is set on the card of a gateway key a remote magpie gave
 	// this computer (#1547, remote_key_limits.go): the limit that magpie
 	// holds the key to, beside the windows that show it.

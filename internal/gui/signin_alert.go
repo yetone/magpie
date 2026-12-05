@@ -41,7 +41,7 @@ func signInDays(at, now time.Time) int {
 func signInText(lang string, a provider.SignInAlert, now time.Time) (title, body string) {
 	title = a.Name
 	if a.User != "" {
-		title += " · " + a.User
+		title += " · " + provider.AccountShownOf(a.Provider, a.User)
 	}
 	n := 0
 	if a.Kind == "ending" && a.EndsAt != nil {

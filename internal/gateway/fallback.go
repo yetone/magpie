@@ -206,19 +206,17 @@ func keyCapHeld(p provider.Provider, k provider.KeyAccount, model string, now ti
 	return &capHold{cap: h.Cap, used: h.Used, back: h.Back, amount: h.Amount, count: h.Count, unit: h.Unit}
 }
 
-// label names a candidate in a call's record: the provider, and the key
-// when it has several on.
+// label names a candidate in a call's record: the provider, and the
+// account or key when it has several on, as each is shown (AccountShown,
+// KeyShown). Display only: nothing matches on it.
 func (c candidate) label() string {
 	if c.rest == c.p.ID {
 		return c.p.ID
 	}
 	if c.p.Account != nil {
-		return c.p.ID + " (" + c.p.Account.User + ")"
+		return c.p.ID + " (" + c.p.AccountShown(c.p.Account.User) + ")"
 	}
-	if c.p.KeyName != "" {
-		return c.p.ID + " (" + c.p.KeyName + ")"
-	}
-	return c.p.ID + " (" + provider.Mask(c.p.Key) + ")"
+	return c.p.ID + " (" + provider.KeyShown(c.p.KeyName, c.p.Key) + ")"
 }
 
 // restKey is what a candidate rests by: an account by its user, whether
@@ -1150,7 +1148,7 @@ func cappedError(model string, ws []Weighed, now time.Time) (string, time.Time) 
 // not because they are held too (#2517).
 func checkpointCappedError(model string, cp checkpointWriter, ws []Weighed, now time.Time) (string, time.Time) {
 	held, soonest := heldReasons(ws, now)
-	return fmt.Sprintf("usage limit reached on the one account this conversation can go to — %s. The conversation was compacted natively by %s, and only that key or account can read the compaction it sealed, so magpie doesn't send it to another account that serves %q, which would refuse it; the routing mode and how conversations stay don't change that. magpie uses it again once that window renews; %s, or start a new conversation", strings.Join(held, "; "), cp.Who, model, heldAdvice(ws)), soonest
+	return fmt.Sprintf("usage limit reached on the one account this conversation can go to — %s. The conversation was compacted natively by %s, and only that key or account can read the compaction it sealed, so magpie doesn't send it to another account that serves %q, which would refuse it; the routing mode and how conversations stay don't change that. magpie uses it again once that window renews; %s, or start a new conversation", strings.Join(held, "; "), provider.RestShown(cp.Who), model, heldAdvice(ws)), soonest
 }
 
 // heldReasons is what holds each account of ws held at a share, and the
@@ -1162,12 +1160,12 @@ func heldReasons(ws []Weighed, now time.Time) ([]string, time.Time) {
 		if w.Capped == 0 {
 			continue
 		}
-		s := fmt.Sprintf("%s (%s) is at %.0f%% of a usage window, past its %d%% cap", w.Name, w.Who, w.Used, w.Capped)
+		s := fmt.Sprintf("%s (%s) is at %.0f%% of a usage window, past its %d%% cap", w.Name, w.shown(), w.Used, w.Capped)
 		if w.CapTurn > 0 && w.Used < float64(w.Capped) {
-			s = fmt.Sprintf("%s (%s) is at %.0f%% of a usage window, and its next turn would take it past its %d%% cap: %s", w.Name, w.Who, w.Used, w.Capped, capTurnWhy(w.CapTurn, w.CapAhead))
+			s = fmt.Sprintf("%s (%s) is at %.0f%% of a usage window, and its next turn would take it past its %d%% cap: %s", w.Name, w.shown(), w.Used, w.Capped, capTurnWhy(w.CapTurn, w.CapAhead))
 		}
 		if w.CapAmount > 0 {
-			s = fmt.Sprintf("%s (%s) has used %s %s of a usage window, past its cap of %s", w.Name, w.Who, amountText(w.CapCount), w.CapUnit, amountText(w.CapAmount))
+			s = fmt.Sprintf("%s (%s) has used %s %s of a usage window, past its cap of %s", w.Name, w.shown(), amountText(w.CapCount), w.CapUnit, amountText(w.CapAmount))
 		}
 		if w.SpendCap > 0 {
 			capText, spentText := usd(w.SpendCap), usd(w.Spent)
@@ -1177,16 +1175,16 @@ func heldReasons(ws []Weighed, now time.Time) ([]string, time.Time) {
 					spentText = moneyIn(w.Spent*w.SpendRate, "cny")
 				}
 			}
-			s = fmt.Sprintf("%s (%s) has spent %s of the %s spend cap set on it %s, as magpie's usage prices its calls", w.Name, w.Who, spentText, capText, spendPeriod(w.SpendPeriod, w.SpendSince, now))
+			s = fmt.Sprintf("%s (%s) has spent %s of the %s spend cap set on it %s, as magpie's usage prices its calls", w.Name, w.shown(), spentText, capText, spendPeriod(w.SpendPeriod, w.SpendSince, now))
 		}
 		if w.NoCredits {
-			s = fmt.Sprintf("%s (%s) has used up a usage window and is set not to spend its credits", w.Name, w.Who)
+			s = fmt.Sprintf("%s (%s) has used up a usage window and is set not to spend its credits", w.Name, w.shown())
 			if w.ExtraUsage {
-				s = fmt.Sprintf("%s (%s) has used up a usage window and is set not to spend extra usage", w.Name, w.Who)
+				s = fmt.Sprintf("%s (%s) has used up a usage window and is set not to spend extra usage", w.Name, w.shown())
 			}
 		}
 		if w.Unread != "" {
-			s = fmt.Sprintf("%s (%s) is held, as %s and its provider is set to check usage near the cap", w.Name, w.Who, w.Unread)
+			s = fmt.Sprintf("%s (%s) is held, as %s and its provider is set to check usage near the cap", w.Name, w.shown(), w.Unread)
 		}
 		if w.CapBack != nil {
 			s += ", until " + heldClock(*w.CapBack, now)
@@ -5579,7 +5577,7 @@ func pinTo(raw string, cands []candidate, pl planned, from provider.Protocol, of
 	// the plan's wording sent a user to the vendor's plan for a list
 	// magpie kept (#8603)
 	localList := func(w Weighed) string {
-		return fmt.Sprintf("%s: %s's own list of models in magpie leaves out %s. Add it in Providers → the account's Models, or with magpie provider account-models %s", AccountHeader, w.Who, w.Model, w.Provider)
+		return fmt.Sprintf("%s: %s's own list of models in magpie leaves out %s. Add it in Providers → the account's Models, or with magpie provider account-models %s", AccountHeader, w.shown(), w.Model, w.Provider)
 	}
 	for _, w := range pl.left {
 		if !match(w, nil) {
@@ -5587,35 +5585,41 @@ func pinTo(raw string, cands []candidate, pl planned, from provider.Protocol, of
 		}
 		switch {
 		case w.Held:
-			return nil, pl, http.StatusForbidden, fmt.Sprintf("%s: the gateway key may not use %s's account", AccountHeader, w.Who)
+			return nil, pl, http.StatusForbidden, fmt.Sprintf("%s: the gateway key may not use %s's account", AccountHeader, w.shown())
 		case w.Capped > 0:
 			msg, _ := cappedError(w.Model, []Weighed{w}, time.Now())
 			return nil, pl, http.StatusTooManyRequests, AccountHeader + ": " + msg + "; no other account is tried in its place"
 		case w.Barred:
 			return nil, pl, http.StatusBadRequest, localList(w)
 		default:
-			return nil, pl, http.StatusBadRequest, fmt.Sprintf("%s: %s's plan doesn't list %s", AccountHeader, w.Who, w.Model)
+			return nil, pl, http.StatusBadRequest, fmt.Sprintf("%s: %s's plan doesn't list %s", AccountHeader, w.shown(), w.Model)
 		}
 	}
 	if c, w, found := pinOff(raw, want, targets, cands, pl, from); found {
 		switch {
 		case !offOK:
-			return nil, pl, http.StatusForbidden, fmt.Sprintf("%s: %s is turned off in magpie, and a gateway key held to limits doesn't send to an account that is off", AccountHeader, w.Who)
+			return nil, pl, http.StatusForbidden, fmt.Sprintf("%s: %s is turned off in magpie, and a gateway key held to limits doesn't send to an account that is off", AccountHeader, w.shown())
 		case w.Unlisted:
 			return nil, pl, http.StatusBadRequest, localList(w)
 		}
 		w.Unlisted = false
 		return []candidate{c}, planned{order: []Weighed{w}}, 0, ""
 	}
-	var have []string
+	// each as the header takes it, with the name the user gave it beside
+	var have, said []string
 	for _, w := range append(slices.Clone(pl.order), pl.left...) {
 		if (w.Kind == "account" || w.Kind == "key") && w.Who != "" && !slices.Contains(have, w.Who) {
 			have = append(have, w.Who)
+			s := w.Who
+			if n := w.shown(); n != w.Who {
+				s += " (" + n + ")"
+			}
+			said = append(said, s)
 		}
 	}
 	msg := fmt.Sprintf("%s: no account %q serves this model", AccountHeader, want)
-	if len(have) > 0 {
-		msg += "; its accounts are " + strings.Join(have, ", ")
+	if len(said) > 0 {
+		msg += "; its accounts are " + strings.Join(said, ", ")
 	}
 	return nil, pl, http.StatusNotFound, msg
 }

@@ -203,8 +203,5 @@ func (p Provider) testedAccount() string {
 	if len(p.Keys) == 0 || p.Key == "" {
 		return ""
 	}
-	if p.KeyName != "" {
-		return p.KeyName
-	}
-	return Mask(p.Key)
+	return KeyShown(p.KeyName, p.Key)
 }

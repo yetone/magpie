@@ -4,6 +4,8 @@ package gui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -64,5 +66,27 @@ func TestSignInText(t *testing.T) {
 	}
 	if title, _ := signInText("en", provider.SignInAlert{Name: "Cursor", Kind: "lapsed"}, now); strings.Contains(title, "·") {
 		t.Errorf("an account with no name titled %q", title)
+	}
+}
+
+// quentin_hsu on X: an account the user named is titled by that name.
+func TestSignInTextNamesARenamedAccount(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	if err := os.MkdirAll(filepath.Dir(provider.Path()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(provider.Path(), []byte(`{"providers":[{"id":"claude","accountNames":{"a@example.com":"work"}}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
+	if title, _ := signInText("en", provider.SignInAlert{Provider: "claude", Name: "Claude", User: "A@example.com", Kind: "lapsed"}, now); title != "Claude · work" {
+		t.Fatalf("titled %q", title)
+	}
+	if title, _ := signInText("en", provider.SignInAlert{Provider: "claude", Name: "Claude", User: "b@example.com", Kind: "lapsed"}, now); title != "Claude · b@example.com" {
+		t.Fatalf("an unnamed account titled %q", title)
 	}
 }

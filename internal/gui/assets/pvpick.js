@@ -32,7 +32,7 @@ window.pickedProviderRow = function (p) {
   cb.setAttribute("aria-label", p.name);
   const who = el("div", "who");
   const n = p.models.filter((m) => m.on).length;
-  who.append(el("div", "name", p.name), el("div", "sub", [p.account?.user || p.host, n ? t(n === 1 ? "{n} model" : "{n} models", { n }) : ""].filter(Boolean).join(" · ")));
+  who.append(el("div", "name", p.name), el("div", "sub", [p.account?.user ? shownText(p, p.account.user) : p.host, n ? t(n === 1 ? "{n} model" : "{n} models", { n }) : ""].filter(Boolean).join(" · ")));
   row.append(cb, icon(p.icon || "generic"), who);
   cb.onclick = (e) => { e.stopPropagation(); pickProvider(p.id, cb.checked, e.shiftKey); };
   row.onclick = (e) => pickProvider(p.id, !pvSel.has(p.id), e.shiftKey);

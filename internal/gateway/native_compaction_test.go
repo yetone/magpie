@@ -134,7 +134,7 @@ func TestNativeCompactionStaysWithItsWriter(t *testing.T) {
 	}
 	next := `{"model":"%s","stream":true,"input":[{"type":"compaction","encrypted_content":"gAAAAB-sealed-by-a"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`
 	code, body := nativeAsk(t, "other/m1", next)
-	if code != 400 || !strings.Contains(body, "compacted natively") || !strings.Contains(body, "fake#") {
+	if code != 400 || !strings.Contains(body, "compacted natively by Fake (") {
 		t.Fatalf("another provider: %d %s", code, body)
 	}
 	if g.calls != 0 {
@@ -253,7 +253,7 @@ func TestNativeCompactionFallbackSealStaysWithItsWriter(t *testing.T) {
 	// provider that doesn't search translated
 	next := `{"model":"%s","stream":true,"tools":[{"type":"web_search"}],"input":[{"type":"compaction","encrypted_content":"gAAAAB-sealed-by-fb"},{"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`
 	code, body = nativeAsk(t, "other/m1", next)
-	if code != 400 || !strings.Contains(body, "compacted natively") || !strings.Contains(body, "fb#") {
+	if code != 400 || !strings.Contains(body, "compacted natively by FB (") {
 		t.Fatalf("another provider: %d %s\nother got %s", code, body, other.got)
 	}
 	if strings.Contains(body, "native compaction is on") {
@@ -535,7 +535,7 @@ func TestNativeCompactionWriterGoneSaysWhy(t *testing.T) {
 			if tried, _ := b.seen(); code != 400 || tried != "" {
 				t.Fatalf("%d tried %q: %s", code, tried, body)
 			}
-			for _, want := range append(c.want, "compacted natively by codex@"+c.writer, "sealed (encrypted) to that account", "start a new conversation", "Native compaction is off for codex now") {
+			for _, want := range append(c.want, "compacted natively by "+provider.RestShown("codex@"+c.writer), c.writer, "sealed (encrypted) to that account", "start a new conversation", "Native compaction is off for codex now") {
 				if !strings.Contains(body, want) {
 					t.Errorf("no %q in %s", want, body)
 				}
@@ -713,7 +713,7 @@ func TestNativeCompactionCompactJudgesItsWriter(t *testing.T) {
 		if code != 400 || seen != "" {
 			t.Fatalf("%d, the backend saw %q: %s", code, seen, body)
 		}
-		for _, want := range []string{"compacted natively by codex@gone@example.com", "gone@example.com is no longer signed in to magpie", "sign in to gone@example.com again"} {
+		for _, want := range []string{"compacted natively by " + provider.RestShown("codex@gone@example.com"), "gone@example.com is no longer signed in to magpie", "sign in to gone@example.com again"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in %s", want, body)
 			}

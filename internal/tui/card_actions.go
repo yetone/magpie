@@ -51,7 +51,7 @@ func (m *model) openCardActions() {
 			picks[v] = pick{q, i}
 			who := q.Name
 			if q.User != "" {
-				who += " · " + q.User
+				who += " · " + q.Shown() // by the name the user gave it
 			}
 			items = append(items, agent.Option{Value: v, Note: a.Label + " · " + who})
 		}
@@ -94,7 +94,7 @@ func cardActionCmd(q provider.SubscriptionQuota, id, label string) tea.Msg {
 	r, err := runCardAction(ctx, q.Provider, q.User, id)
 	who := q.Name
 	if q.User != "" {
-		who += " · " + q.User
+		who += " · " + q.Shown()
 	}
 	if err != nil {
 		return cardActionMsg{text: who + ": " + label + ": " + err.Error()}

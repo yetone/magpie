@@ -230,15 +230,16 @@ func accountsCmd(args []string) error {
 		} else if args[3], err = accountNamed(id, args[3]); err != nil {
 			return err
 		}
+		who := shownAccount(id, args[3]) // by the name the user gave it
 		if over {
-			fmt.Println(muted.Render("every other account is past its line; " + args[3] + " has the most room left"))
+			fmt.Println(muted.Render("every other account is past its line; " + who + " has the most room left"))
 		}
 		if args[1] == "forget" {
 			moved, err := agent.Reseat(func() error { return provider.ForgetLogin(id, args[3]) })
 			if err != nil {
 				return err
 			}
-			fmt.Println(green.Render("✓"), "forgot", args[3])
+			fmt.Println(green.Render("✓"), "forgot", who)
 			printMoved(moved)
 			return nil
 		}
@@ -247,11 +248,11 @@ func accountsCmd(args []string) error {
 		}
 		provider.NoteReordered(id)
 		if p, err := provider.Find(id); err == nil && id == provider.PluginID(provider.AgyCLIID) && p.SwitchOnly {
-			fmt.Println(green.Render("✓"), "agy is now signed in as", args[3], muted.Render("· the Antigravity app takes it when it starts again"))
+			fmt.Println(green.Render("✓"), "agy is now signed in as", who, muted.Render("· the Antigravity app takes it when it starts again"))
 			return nil
 		}
 		if _, plug := provider.PluginOf(id); plug || id == "gemini" || id == "antigravity" || id == "copilot" {
-			fmt.Println(green.Render("✓"), "magpie now uses", args[3], "for", id)
+			fmt.Println(green.Render("✓"), "magpie now uses", who, "for", id)
 			if id == provider.PluginID(provider.AgyCLIID) {
 				// magpie's order only: agy and the app keep their sign-in (#1762)
 				fmt.Println(" ", muted.Render("agy and the Antigravity app stay signed in as they are; to switch them too: magpie accounts switch-only agy-cli on"))
@@ -265,17 +266,17 @@ func accountsCmd(args []string) error {
 		if id == "codex" && provider.CodexNoAccount != nil && provider.CodexNoAccount() {
 			// Codex's provider takes no ChatGPT account: nothing running
 			// goes by it, and nothing needs a restart
-			fmt.Println(green.Render("✓"), id, "is now signed in as", args[3], muted.Render("· Codex's provider takes no ChatGPT account, so nothing needs restarting"))
+			fmt.Println(green.Render("✓"), id, "is now signed in as", who, muted.Render("· Codex's provider takes no ChatGPT account, so nothing needs restarting"))
 			return nil
 		}
-		fmt.Println(green.Render("✓"), id, "is now signed in as", args[3], muted.Render("· sessions already running keep their account until restarted"))
+		fmt.Println(green.Render("✓"), id, "is now signed in as", who, muted.Render("· sessions already running keep their account until restarted"))
 		if id == "codex" {
 			if was := provider.CodexDaemonStale(); was != "" {
-				fmt.Println(" ", "Codex's background service is still signed in as", was+"; restart it to use", args[3]+":", provider.CodexDaemonRestart)
+				fmt.Println(" ", "Codex's background service is still signed in as", shownAccount(id, was)+"; restart it to use", who+":", provider.CodexDaemonRestart)
 				fmt.Println(" ", muted.Render("running Codex sessions will be interrupted"))
 			}
 			if was := provider.CodexAppStale(); was != "" {
-				fmt.Println(" ", "The Codex app is still signed in as", was+", and shows its limits; quit it and open it again to use", args[3])
+				fmt.Println(" ", "The Codex app is still signed in as", shownAccount(id, was)+", and shows its limits; quit it and open it again to use", who)
 			}
 		}
 		return nil
@@ -397,11 +398,11 @@ func agySignInLine(which string, rows []accountRow) string {
 	case on == "":
 		return ""
 	case which == agy && first != "" && !strings.EqualFold(first, on):
-		return "  " + bold.Render("!") + fmt.Sprintf(" agy and the Antigravity app are signed in to %s (%s), not %s: signed in outside magpie", on, where, first)
+		return "  " + bold.Render("!") + fmt.Sprintf(" agy and the Antigravity app are signed in to %s (%s), not %s: signed in outside magpie", shownAccount(agy, on), where, shownAccount(agy, first))
 	case which == agy:
 		return ""
 	}
-	return "  " + muted.Render(fmt.Sprintf("agy and the Antigravity app are signed in to %s (%s) · switch it: magpie accounts switch agy-cli <email>", on, where))
+	return "  " + muted.Render(fmt.Sprintf("agy and the Antigravity app are signed in to %s (%s) · switch it: magpie accounts switch agy-cli <email>", shownAccount(agy, on), where))
 }
 
 // antigravitySwitched is the subscription `magpie accounts switch
@@ -475,7 +476,7 @@ func accountRows(ls []provider.Login, now time.Time) []accountRow {
 	for _, l := range ls {
 		r := accountRow{Agent: l.Agent, User: l.User, Plan: l.Plan, Active: l.Active, On: l.On, Windows: []quotaSpan{}, Lapsed: l.Lapsed}
 		r.Seat = provider.SeatNameOf(l.Agent, l.User)
-		r.Alias = cmp.Or(provider.AccountLabelOf(l.Agent, l.User), r.Seat)
+		r.Alias = provider.AccountAlias(l.Agent, l.User, r.Seat)
 		read := false
 		for user, q := range usage[l.Agent] {
 			if !strings.EqualFold(user, l.User) {
@@ -732,14 +733,15 @@ func addAccount(agentID string) error {
 	switch st.State {
 	case "done":
 		defer sayStillOff(agentID)
+		who := shownAccount(agentID, st.User) // the hint keeps the account, as typed
 		if st.Again {
-			fmt.Println(green.Render("✓"), st.User, "is already listed — its sign-in was renewed")
+			fmt.Println(green.Render("✓"), who, "is already listed — its sign-in was renewed")
 		} else if st.Using {
-			fmt.Println(green.Render("✓"), agentID, "is signed in as", st.User)
+			fmt.Println(green.Render("✓"), agentID, "is signed in as", who)
 		} else if strings.HasPrefix(agentID, "copilot") {
-			fmt.Println(green.Render("✓"), "added", st.User, muted.Render("· with the other Copilot accounts in magpie's window"))
+			fmt.Println(green.Render("✓"), "added", who, muted.Render("· with the other Copilot accounts in magpie's window"))
 		} else {
-			fmt.Println(green.Render("✓"), "added", st.User, muted.Render("· use it: magpie accounts switch "+agentID+" "+st.User))
+			fmt.Println(green.Render("✓"), "added", who, muted.Render("· use it: magpie accounts switch "+agentID+" "+st.User))
 		}
 		return nil
 	case "failed":
@@ -909,7 +911,7 @@ func importAccounts(args []string) error {
 	}
 	took := 0
 	for _, r := range res {
-		who := r.User
+		who := shownAccount(id, r.User)
 		if r.File > 0 && r.File <= len(paths) {
 			who = paths[r.File-1]
 		}
@@ -1015,7 +1017,7 @@ func exportAccounts(args []string) error {
 	}
 	res, err := provider.ExportLogins(id, format, users)
 	for _, s := range res.Skipped {
-		fmt.Println(bold.Render("✗"), s.User+":", s.Error)
+		fmt.Println(bold.Render("✗"), shownAccount(id, s.User)+":", s.Error)
 	}
 	if err != nil {
 		return err
@@ -1027,7 +1029,11 @@ func exportAccounts(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println(faint.Render(fmt.Sprintf("  %d account(s): %s", len(res.Accounts), strings.Join(res.Accounts, ", "))))
+	shown := make([]string, len(res.Accounts))
+	for i, a := range res.Accounts {
+		shown[i] = shownAccount(id, a)
+	}
+	fmt.Println(faint.Render(fmt.Sprintf("  %d account(s): %s", len(res.Accounts), strings.Join(shown, ", "))))
 	return nil
 }
 
@@ -1070,9 +1076,9 @@ func refreshAccounts(asJSON bool) error {
 		}
 		switch {
 		case r.Renewed:
-			fmt.Println(green.Render("✓"), r.Agent, r.User, muted.Render("renewed"))
+			fmt.Println(green.Render("✓"), r.Agent, shownAccount(r.Agent, r.User), muted.Render("renewed"))
 		default:
-			fmt.Println(muted.Render("✗"), r.Agent, r.User, muted.Render(r.Err))
+			fmt.Println(muted.Render("✗"), r.Agent, shownAccount(r.Agent, r.User), muted.Render(r.Err))
 		}
 	}
 	if !asJSON && len(rs) == 0 {
@@ -1082,7 +1088,7 @@ func refreshAccounts(asJSON bool) error {
 		for _, a := range []string{"claude", "codex"} {
 			for _, l := range provider.Logins(a) {
 				if l.Active {
-					fmt.Println(muted.Render("·"), a, l.User, muted.Render("signed in now · "+a+" renews it itself"))
+					fmt.Println(muted.Render("·"), a, shownAccount(a, l.User), muted.Render("signed in now · "+a+" renews it itself"))
 				}
 			}
 		}
@@ -1118,6 +1124,9 @@ func checkinWorkBuddy(asJSON bool) error {
 		}
 		if asJSON {
 			continue
+		}
+		if r.Name != "" {
+			r.User = r.Name + " (" + r.User + ")" // by the name the user gave it
 		}
 		switch r.By {
 		case "trae":
@@ -1254,6 +1263,17 @@ func accountNamed(agent, user string) (string, error) {
 	return "", fmt.Errorf("no saved %s account %q · its accounts: %q", agent, user, names)
 }
 
+// shownAccount is the account user of id (an agent's or a provider's) as
+// a message names it: by the name the user gave it, the account itself
+// beside it, as a command takes either ("work (a@b.com)"); user alone
+// when it has none (quentin_hsu on X).
+func shownAccount(id, user string) string {
+	if n := provider.AccountLabelOf(id, user); n != "" && n != user {
+		return n + " (" + user + ")"
+	}
+	return user
+}
+
 // accessOnlyCmd is `magpie accounts access-only codex <email> [on|off]`:
 // a saved ChatGPT account kept access token only (EastonXvii on X), so
 // magpie never renews its sign-in and another computer signed in to it
@@ -1291,10 +1311,11 @@ func accessOnlyCmd(args []string) error {
 	if err := provider.SetLoginAccessOnly("codex", user, on); err != nil {
 		return err
 	}
+	who := shownAccount("codex", user)
 	if on {
-		fmt.Println(green.Render("✓"), user, "is kept access token only: magpie never renews its sign-in, and stops using it once its access token runs out")
+		fmt.Println(green.Render("✓"), who, "is kept access token only: magpie never renews its sign-in, and stops using it once its access token runs out")
 	} else {
-		fmt.Println(green.Render("✓"), "magpie renews", user+"'s sign-in again; the place it came from is signed out of it at the next renewal")
+		fmt.Println(green.Render("✓"), "magpie renews", who+"'s sign-in again; the place it came from is signed out of it at the next renewal")
 	}
 	return nil
 }

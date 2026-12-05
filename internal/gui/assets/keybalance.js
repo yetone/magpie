@@ -41,7 +41,7 @@ function lastDay(s) {
 }
 const weekdayName = (d) => new Date(2026, 10, 1 + d).toLocaleDateString(intlLang(), { weekday: "long" }); // 2026-11-02 is a Monday
 function keyBalancePill(p, k) {
-  const b = k.balance, name = k.name || k.masked, cny = b?.currency === "cny";
+  const b = k.balance, name = keyShown(k), cny = b?.currency === "cny";
   const pill = el("button", "abal" + (b ? " set" : ""));
   pill.type = "button";
   pill.textContent = b ? t("≈{usd} left", { usd: b.left == null ? (cny ? "¥" : "$") + "…" : moneyText(b.left, cny) }) : t("Set balance");

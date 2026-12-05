@@ -287,6 +287,15 @@ const providerUsage = `usage:
        magpie provider set my-relay id=relay   (renames it: groups and agents on my-relay/… move to relay/…)
                                    (family: a tag for which agents are shown its models, see magpie visible)`
 
+// firstKeyShown is p's first key as magpie providers shows it: by the
+// name the user gave it (KeyShown), the mask muted beside it, else masked.
+func firstKeyShown(p provider.Provider) string {
+	if p.KeyName == "" {
+		return muted.Render(provider.Mask(p.Key))
+	}
+	return provider.KeyShown(p.KeyName, p.Key) + " " + muted.Render(provider.Mask(p.Key))
+}
+
 // keyColumn is what magpie providers says of p's key or account.
 func keyColumn(p provider.Provider) string {
 	switch {
@@ -303,7 +312,7 @@ func keyColumn(p provider.Provider) string {
 		// by hand): nothing is asked, as the app's row says
 		return amber.Render("○ needs a project or an API key")
 	case p.IsVertex() && p.Key != "":
-		return green.Render("●") + " " + muted.Render(provider.Mask(p.Key))
+		return green.Render("●") + " " + firstKeyShown(p)
 	case p.IsVertex():
 		// no key: a token minted from the user's Google credentials,
 		// traded for a service account's when it impersonates one
@@ -313,7 +322,7 @@ func keyColumn(p provider.Provider) string {
 		}
 		return green.Render("●") + " " + muted.Render(who)
 	case p.Key != "":
-		return green.Render("●") + " " + muted.Render(provider.Mask(p.Key))
+		return green.Render("●") + " " + firstKeyShown(p)
 	case p.Ready():
 		return green.Render("●") + " " + muted.Render("no key needed")
 	default:
@@ -1195,7 +1204,7 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 		}
 		if p.Key != "" {
 			// an API key: express mode, or the project's address
-			kv("key", muted.Render(provider.Mask(p.Key)))
+			kv("key", firstKeyShown(p))
 			if v.BaseURL != "" {
 				kv("url", v.BaseURL)
 			}
@@ -1213,7 +1222,7 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 		kv("signs with", creds)
 		kv("as", v.Impersonate)
 	case p.Key != "":
-		kv("key", muted.Render(provider.Mask(p.Key)))
+		kv("key", firstKeyShown(p))
 	case p.Ready():
 		kv("key", muted.Render("none needed"))
 	default:
@@ -2341,23 +2350,39 @@ func accountModelsCmd(rest []string) error {
 
 // accountLabels is how the account commands list p's accounts and keys
 // that a bare name doesn't tell apart: a key by its name or mask and its
-// KeyID, a plugin's account by its name and stable id, which they take
-// too (#8143). A plugin names an API key "API key …57c6", hard to type.
+// KeyID, an account by the name the user gave it (AccountShown) and its
+// own, a plugin's account by its stable id too, which they take too
+// (#8143). A plugin names an API key "API key …57c6", hard to type.
 func accountLabels(p provider.Provider) map[string]string {
 	label := map[string]string{}
 	for _, k := range p.KeyList() {
-		if k.Name != "" {
-			label[k.ID] = k.Name + " " + muted.Render(k.Masked+" · "+k.ID)
-		} else {
-			label[k.ID] = k.Masked + " " + muted.Render(k.ID)
-		}
+		label[k.ID] = keyLabel(k)
 	}
-	if p.Account != nil && p.IsPlugin() {
+	if p.Account != nil {
 		for _, a := range p.AccountIDs() {
-			label[a.User] = a.User + " " + muted.Render(a.ID)
+			shown, ids := p.AccountShown(a.User), []string{}
+			if shown != a.User {
+				ids = append(ids, a.User)
+			}
+			if p.IsPlugin() {
+				ids = append(ids, a.ID)
+			}
+			if len(ids) > 0 {
+				label[a.User] = shown + " " + muted.Render(strings.Join(ids, " · "))
+			}
 		}
 	}
 	return label
+}
+
+// keyLabel is how a command lists one of a provider's keys: by how it is
+// shown (KeyInfo.Shown), then, muted, its mask and fingerprint, which the
+// commands take.
+func keyLabel(k provider.KeyInfo) string {
+	if k.Name != "" {
+		return k.Shown() + " " + muted.Render(k.Masked+" · "+k.ID)
+	}
+	return k.Shown() + " " + muted.Render(k.ID)
 }
 
 // accountCapCmd shows, or sets with a share or off, the usage cap of a

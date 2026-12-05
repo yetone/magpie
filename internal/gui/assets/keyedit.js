@@ -27,7 +27,7 @@ window.keyEdit = (row, p, k, name) => {
   const done = (save) => {
     if (over) return;
     over = true;
-    if (save && i.value.trim()) accountAction("keys/replace", { id: p.id, ref: k.id, key: i.value }, t("{key} now uses its new value", { key: k.name || k.masked }));
+    if (save && i.value.trim()) accountAction("keys/replace", { id: p.id, ref: k.id, key: i.value }, t("{key} now uses its new value", { key: keyShown(k) }));
     else renderProviders();
   };
   const adv = p.keyBalanceAuth ? balanceAuth(p, k, () => done(false))
@@ -43,7 +43,7 @@ window.keyEdit = (row, p, k, name) => {
 };
 
 function balanceAuth(p, k, cancel) {
-  const a = k.balanceAuth, who = k.name || k.masked;
+  const a = k.balanceAuth, who = keyShown(k);
   const [box, inner] = advFold({ cls: "key-bal-auth", editor: true, open: !!a });
   const user = input(a?.user || "", t("User ID"));
   user.inputMode = "numeric";
@@ -72,7 +72,7 @@ function balanceAuth(p, k, cancel) {
 }
 
 function accessKey(p, k, cancel) {
-  const a = k.accessKey, who = k.name || k.masked;
+  const a = k.accessKey, who = keyShown(k);
   const [box, inner] = advFold({ cls: "key-access-key", editor: true, open: !!a });
   const id = input(a?.id || "", t("AccessKey ID"));
   id.setAttribute("aria-label", t("AccessKey ID"));

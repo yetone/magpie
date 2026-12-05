@@ -73,7 +73,7 @@ func (s *Server) askSearchSignedIn(ctx context.Context, a provider.SearchAPI, v 
 			restSearchKey(a.Vendor, ids[i], d, why, time.Now())
 		}
 		if len(cs) > 1 {
-			err = fmt.Errorf("account %s: %w", q.Account.User, err)
+			err = fmt.Errorf("account %s: %w", q.AccountShown(q.Account.User), err)
 		}
 		errs = append(errs, err)
 		// signed out since it was listed: the next account may still be in

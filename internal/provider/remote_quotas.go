@@ -181,6 +181,9 @@ func CachedCards(now time.Time) []SubscriptionQuota {
 			balances = keptBalances
 		}
 	}
+	// named as each key is now first: a card read before a rename is
+	// still its key's, which withKeyReadings finds by the name
+	plans, balances = withKeyNames(plans), withKeyNames(balances)
 	plans, balances = withKeyReadings(plans, ps, "plan"), withKeyReadings(balances, ps, "balance")
 	plans, subs = seatCards(plans, subs)
 	subs = WithImageLane(withAccountNames(subs), now)

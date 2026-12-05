@@ -43,6 +43,7 @@ type proxyUseJSON struct {
 	Where    string `json:"where,omitempty"` // "global", "plugins" or "updates"; else a provider
 	Provider string `json:"provider,omitempty"`
 	Account  string `json:"account,omitempty"`
+	Shown    string `json:"shown,omitempty"` // Account by its name (provider.ProxyUse)
 	Model    string `json:"model,omitempty"`
 }
 
@@ -113,7 +114,7 @@ func savedProxies() []savedProxyJSON {
 			row.Uses = append(row.Uses, proxyUseJSON{Where: "updates"})
 		}
 		for _, u := range provider.ProxyUses(p.ID) {
-			row.Uses = append(row.Uses, proxyUseJSON{Provider: u.Provider, Account: u.Account, Model: u.Model})
+			row.Uses = append(row.Uses, proxyUseJSON{Provider: u.Provider, Account: u.Account, Shown: u.Shown, Model: u.Model})
 		}
 		if c, ok := proxyTests[p.ID]; ok {
 			c := c

@@ -1077,7 +1077,7 @@ func (m model) viewProviders() string {
 				r.key += " " + trf("as %s", p.Vertex.Impersonate)
 			}
 		case p.Key != "":
-			r.key = "● " + provider.Mask(p.Key)
+			r.key = "● " + provider.KeyShown(p.KeyName, p.Key)
 		case p.Ready():
 			r.key = "● " + tr("no key needed")
 		default:
@@ -1301,7 +1301,7 @@ func checkinCmd() tea.Msg {
 
 // checkinWords is how an account's check-in stands, in a few words.
 func checkinWords(r provider.WorkBuddyCheckin) string {
-	who := r.User
+	who := cmp.Or(r.Name, r.User) // by the name the user gave it
 	switch {
 	case r.By == "trae" && who == "":
 		who = "Trae CN"
@@ -1720,7 +1720,7 @@ func quotaLines(qs []provider.SubscriptionQuota, asked, left bool, width int, no
 			styled += sFaint.Render(" · " + t)
 		}
 		// as the app's card names it: the user's own name, the plugin's, else the account (#4416)
-		if who := cmp.Or(q.Alias, q.User); who != "" {
+		if who := q.Shown(); who != "" {
 			plain += " · " + who
 			styled += sFaint.Render(" · " + who)
 		}

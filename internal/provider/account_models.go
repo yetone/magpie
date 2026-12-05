@@ -29,7 +29,6 @@ package provider
 // nothing the user may have left out is served.
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -253,7 +252,7 @@ func (p Provider) AccountIDs() []AccountRef {
 	var out []AccountRef
 	if p.Account == nil {
 		for _, k := range p.KeyList() {
-			out = append(out, AccountRef{ID: k.ID, User: cmp.Or(k.Name, k.Masked), Key: true})
+			out = append(out, AccountRef{ID: k.ID, User: k.Shown(), Key: true})
 		}
 		return out
 	}

@@ -18,7 +18,7 @@ const spendNext = (sc) => {
   try { return at.toLocaleString(intlLang(), sc.monthly?.zone ? { ...o, timeZone: sc.monthly.zone } : o); } catch { return at.toLocaleString(intlLang(), o); }
 };
 function keySpendPill(p, k) {
-  const sc = k.spend, name = k.name || k.masked, cny = sc?.cny != null;
+  const sc = k.spend, name = keyShown(k), cny = sc?.cny != null;
   const pill = el("button", "aspend" + (sc ? " set" : "") + (sc?.held ? " at-cap" : ""));
   pill.type = "button";
   // spent is USD at the Usage page's prices; a cap typed in yuan tells it in
@@ -262,7 +262,7 @@ window.keySpendFill = function (row, p, k) {
   const rs = (k.rests || []).filter(restShown);
   if (!rs.length) return;
   const lines = rs.map((r) => {
-    const l = restLineOf(r, r.model, t("Until then {model} goes to the next key or a fallback; this key's other models are used as before", { model: r.model }), r.model + " · " + (k.name || k.masked), () => { k.rests = k.rests.filter((x) => x !== r); });
+    const l = restLineOf(r, r.model, t("Until then {model} goes to the next key or a fallback; this key's other models are used as before", { model: r.model }), r.model + " · " + keyShown(k), () => { k.rests = k.rests.filter((x) => x !== r); });
     l.classList.add("key-model-rest");
     return l;
   });

@@ -25,7 +25,7 @@ window.accountPoolEnds = function (p, logins, isOn) {
     c.onchange = () => accountAction("provider/" + k.toLowerCase(), { id: p.id, [k]: c.checked }, t("Saved"));
     box.append(l);
   }
-  const open = logins.filter((l) => isOn(l) && !capped(l)).map((l) => l.user);
+  const open = logins.filter((l) => isOn(l) && !capped(l)).map((l) => shownText(p, l.user));
   if (open.length) box.append(el("span", "note", t("No cap on {users}: used to 100% of each window", { users: open.join(", ") })));
   return box;
 };

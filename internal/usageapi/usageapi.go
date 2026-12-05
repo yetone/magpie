@@ -58,6 +58,10 @@ type Group struct {
 	// row's price and clear act on the router's calls, which is what they
 	// were made under
 	Asked string `json:"asked,omitempty"`
+	// Named says an account's Name is the one the user gave it
+	// (provider.AccountNameOf), not the vendor's: the page shows the
+	// vendor's beside it (quentin_hsu on X).
+	Named bool `json:"named,omitempty"`
 }
 
 type Usage struct {
@@ -136,7 +140,8 @@ func stateOf(s usage.Summary) Usage {
 			}
 		}
 		if g.Host != "" {
-			ug.Sub += " · " + g.Host
+			// an account by the name the user gave it; a host as it is
+			ug.Sub += " · " + provider.AccountShownOf(g.Provider, g.Host)
 		}
 		out.Models = append(out.Models, ug)
 	}
@@ -148,6 +153,7 @@ func stateOf(s usage.Summary) Usage {
 	for _, g := range s.Accounts {
 		p := which(g.Provider)
 		ug := Group{Group: g, Name: provider.AccountShownOf(g.Provider, g.Account), Sub: p.Name, Icon: p.Icon}
+		ug.Named = provider.AccountNameOf(g.Provider, g.Account) != ""
 		out.Accounts = append(out.Accounts, ug)
 	}
 	out.CallerKeys = callerGroups(s)

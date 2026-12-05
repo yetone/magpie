@@ -14,10 +14,10 @@ window.accountExportSheet = function (sub) {
     box.append(el("span", "mark", "✓"));
     tt.append(el("span", "n", t("Saved to {path}", { path: flow.done.path })));
     const rs = el("span", "results");
-    for (const u of flow.done.accounts) rs.append(el("span", "res added", u));
+    for (const u of flow.done.accounts) rs.append(el("span", "res added", agentShown(flow.agent, u)));
     for (const s of flow.done.skipped || []) {
       const row = el("span", "res failed");
-      row.append(el("span", "u", s.user), el("span", "why", s.error));
+      row.append(el("span", "u", agentShown(flow.agent, s.user)), el("span", "why", s.error));
       rs.append(row);
     }
     tt.append(rs);
@@ -36,7 +36,7 @@ window.accountExportSheet = function (sub) {
   const go = el("button", "text primary", t("Export"));
   const sync = () => { go.disabled = !!flow.busy || logins.every((l) => flow.off.has(l.user)); };
   for (const l of logins) {
-    const [lab, cb] = tick(l.user + (l.plan ? " · " + l.plan : ""), !flow.off.has(l.user));
+    const [lab, cb] = tick(agentShown(flow.agent, l.user) + (l.plan ? " · " + l.plan : ""), !flow.off.has(l.user));
     cb.onchange = () => { if (cb.checked) flow.off.delete(l.user); else flow.off.add(l.user); sync(); };
     list.append(lab);
   }

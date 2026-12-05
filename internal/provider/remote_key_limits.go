@@ -119,10 +119,8 @@ func remoteKeys(p Provider) (names []string, keys []string) {
 		seen[k.Name]++
 	}
 	for _, k := range on {
-		n := k.Name
-		if n == "" {
-			n = Mask(k.Key)
-		} else if seen[n] > 1 {
+		n := KeyShown(k.Name, k.Key)
+		if k.Name != "" && seen[n] > 1 {
 			n += " · " + Mask(k.Key)
 		}
 		names, keys = append(names, n), append(keys, k.Key)

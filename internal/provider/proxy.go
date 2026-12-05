@@ -250,7 +250,10 @@ func checkAccountProxies(m map[string]string) error {
 type ProxyUse struct {
 	Provider string `json:"provider"`
 	Account  string `json:"account,omitempty"`
-	Model    string `json:"model,omitempty"`
+	// Shown is Account as it is shown: by the name the user gave it
+	// (AccountShown), "" when that is Account itself.
+	Shown string `json:"shown,omitempty"`
+	Model string `json:"model,omitempty"`
 }
 
 // ProxyUses lists where the saved proxy id is chosen among the providers, so
@@ -275,7 +278,11 @@ func ProxyUses(id string) []ProxyUse {
 		}
 		slices.Sort(accts)
 		for _, a := range accts {
-			out = append(out, ProxyUse{Provider: name, Account: a})
+			u := ProxyUse{Provider: name, Account: a}
+			if n := AccountShownOf(p.ID, a); n != a {
+				u.Shown = n
+			}
+			out = append(out, u)
 		}
 		models := modelProxyUses(p.ID, ref)
 		slices.Sort(models)
