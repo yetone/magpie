@@ -1665,7 +1665,7 @@ func (s *Server) codexUpstreamOn(w http.ResponseWriter, r *http.Request, rest st
 				// and the Codex app was moved off a used-up account only at
 				// the next look, minutes on, Send greyed until it was
 				// restarted (unsplashz on Discord)
-				heardCodexLimits(acct, res)
+				heardCodexLimits(r.Context(), acct, res)
 				relayedAcct = acct.Account.User
 			}
 			// a web page or nothing at all, served 200, is the 502 it stands

@@ -288,8 +288,8 @@ func userCapped(c candidate) bool {
 // used as it begins, without its own turn, and what that turn spent is in
 // no reading yet; and when this turn waited for the one before it and
 // nothing has told the account's usage since (the reply before it said
-// nothing of it). It says whether it read it: the reading then has every
-// turn come back before it.
+// nothing of it). It says whether it read it well: the reading then has
+// every turn come back before it.
 func nearCapAgain(ctx context.Context, c candidate, used, ahead float64, waited bool, ended time.Time) bool {
 	now, ok := nearCapOf(c, time.Now(), nearCapPoints+ahead)
 	if !ok {
@@ -303,7 +303,15 @@ func nearCapAgain(ctx context.Context, c candidate, used, ahead float64, waited 
 	}
 	ctx, cancel := context.WithTimeout(ctx, carefulWait)
 	defer cancel()
-	return readUsageNow(ctx, a.UsageAgent(), a.User)
+	if !readUsageNow(ctx, a.UsageAgent(), a.User) {
+		return false
+	}
+	// a read that came back failed kept the reading before it, which
+	// hasn't the turns come back since: counted as read, they were taken
+	// to have spent nothing, and an eighth four-point turn went at 88% of
+	// a 90% cap (#9137)
+	_, failed, _ := usageRead(a.UsageAgent(), a.User)
+	return !failed
 }
 
 // nearCapHeld is how c's account is held as its turn goes, near its cap

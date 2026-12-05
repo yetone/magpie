@@ -46,20 +46,54 @@ type lanes struct {
 	// and idle (#6958)
 	planned map[string]int
 	// read is how many turns had come back on each when one of its turns
-	// last took its lane: a reply tells the usage as its turn begins, so
-	// the reading it brings has those turns and none come back since
-	// (cap_near.go, #6958)
+	// took its lane whose reply has told the usage since: a reply tells
+	// the usage as its turn begins, so the reading it brings has those
+	// turns and none come back since (cap_near.go, #6958, #9137)
 	read map[string]int
 }
 
-// began notes that one of who's turns took its lane now.
-func (l *lanes) began(who string) {
+// began notes that one of who's turns took its lane now, and answers
+// the reading its reply will bring: the turns come back by now. That
+// counts as read (inReading) once the reply tells it (readClaim.told),
+// not as the turn goes: till then the reading is the one before, without
+// them, and taken to have them a turn near the cap saw a reading that
+// hadn't moved over five turns, took each to spend a fifth of a point,
+// and two more four-point turns went past a 90% cap (#9137).
+func (l *lanes) began(who string) readClaim {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.read == nil {
-		l.read = map[string]int{}
+	return readClaim{l: l, who: who, n: l.turns[who]}
+}
+
+// readClaim is what the reading a turn's reply tells has: the first n
+// turns come back on who.
+type readClaim struct {
+	l   *lanes
+	who string
+	n   int
+}
+
+// told notes that the reply told its reading.
+func (c readClaim) told() {
+	if c.l != nil {
+		c.l.readThrough(c.who, c.n)
 	}
-	l.read[who] = l.turns[who]
+}
+
+type readClaimKey struct{}
+
+// withReadClaim is ctx carrying the claim of the turn it sends, for its
+// reply to make good (toldReading).
+func withReadClaim(ctx context.Context, c readClaim) context.Context {
+	return context.WithValue(ctx, readClaimKey{}, c)
+}
+
+// toldReading notes that the reply to the turn ctx sends told its
+// account's usage.
+func toldReading(ctx context.Context) {
+	if c, ok := ctx.Value(readClaimKey{}).(readClaim); ok {
+		c.told()
+	}
 }
 
 // readThrough notes a reading of who's usage that has its first n turns

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -31,8 +32,10 @@ var noteCodexLimits = provider.NoteCodexLimits
 // looked for: it comes ahead of the reply.
 const codexLimitsScan = 64 << 10
 
-// heardCodexLimits keeps what res says of p's Codex account.
-func heardCodexLimits(p provider.Provider, res *http.Response) {
+// heardCodexLimits keeps what res, the reply to the turn ctx sent, says
+// of p's Codex account; once it tells the account's usage, the reading
+// has the turns its claim names (toldReading).
+func heardCodexLimits(ctx context.Context, p provider.Provider, res *http.Response) {
 	if p.Account == nil || p.Account.Agent != "codex" || res == nil {
 		return
 	}
@@ -41,11 +44,13 @@ func heardCodexLimits(p provider.Provider, res *http.Response) {
 	noteCodexAnswered(agent, user, now)
 	if ls := codexHeaderLimits(res.Header, now); len(ls) > 0 {
 		noteCodexLimits(agent, user, ls)
+		toldReading(ctx)
 	}
 	heardCodexCredits(p, res.Header)
 	if res.Body != nil && res.StatusCode < 300 {
 		res.Body = &codexLimitsTap{ReadCloser: res.Body, note: func(ls []provider.CodexLimit) {
 			noteCodexLimits(agent, user, ls)
+			toldReading(ctx)
 		}, credits: func(on bool) {
 			noteCodexCredits(agent, user, on)
 		}}

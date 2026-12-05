@@ -5424,8 +5424,16 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			}
 			if err == nil {
 				// the reply's reading has the turns come back by now
-				// (turnSpends), and its lane counts it
-				s.lanes.began(c.who())
+				// (turnSpends), and its lane counts it. A Codex reply
+				// tells it in its headers (toldReading); a reply that tells
+				// it in its stream, or no reply, is taken to have it now,
+				// as before #9137
+				claim := s.lanes.began(c.who())
+				if c.p.Account != nil && c.p.Account.Agent == "codex" {
+					ctx = withReadClaim(ctx, claim)
+				} else {
+					claim.told()
+				}
 				if onWay != nil {
 					onWay()
 					onWay = nil
@@ -8136,7 +8144,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 		res = codexDropped(res, sent)
 	}
 	// what a Codex account's reply says it has used, for its cap (#1295)
-	heardCodexLimits(p, res)
+	heardCodexLimits(ctx, p, res)
 	heardCodexTurnState(turnAcct, turnOf, res)
 	heardCodexCookies(turnAcct, req, res)
 	// and a Copilot account's sealed reasoning, kept by its tool calls

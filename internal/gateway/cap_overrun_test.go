@@ -30,6 +30,9 @@ type accountsBackend struct {
 	turns      map[string]int
 	cost       func(body []byte) float64
 	five, week int64
+	// failRead, when set, is the one read of /wham/usage, counted from 1,
+	// that answers 500
+	failRead, reads int
 }
 
 func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte) float64, hold time.Duration) *accountsBackend {
@@ -73,7 +76,13 @@ func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte)
 		case "/backend-api/wham/usage":
 			b.mu.Lock()
 			told := math.Floor(b.used[acct])
+			b.reads++
+			fail := b.reads == b.failRead
 			b.mu.Unlock()
+			if fail {
+				w.WriteHeader(500)
+				return
+			}
 			json.NewEncoder(w).Encode(map[string]any{"plan_type": "plus",
 				"rate_limit": map[string]any{"allowed": true,
 					"primary_window":   map[string]any{"used_percent": told, "limit_window_seconds": 18000, "reset_at": b.five},
@@ -96,6 +105,13 @@ func newAccountsBackend(t *testing.T, used map[string]float64, cost func([]byte)
 // reading in whole percents may be under what it has spent.
 func capOverrun(t *testing.T, sessions int, start float64, cost func([]byte) float64, size func(session, turn int) int, spares ...string) {
 	t.Helper()
+	capOverrunFailing(t, 0, sessions, start, cost, size, spares...)
+}
+
+// capOverrunFailing is capOverrun with the failRead-th read of the
+// account's usage answering 500.
+func capOverrunFailing(t *testing.T, failRead, sessions int, start float64, cost func([]byte) float64, size func(session, turn int) int, spares ...string) {
+	t.Helper()
 	codexSignedIn(t, spares...)
 	const capAt = 90
 	used := map[string]float64{"acct-1": start}
@@ -103,6 +119,9 @@ func capOverrun(t *testing.T, sessions int, start float64, cost func([]byte) flo
 		used[fmt.Sprintf("acct-%d", i+2)] = start
 	}
 	b := newAccountsBackend(t, used, cost, 40*time.Millisecond)
+	b.mu.Lock()
+	b.failRead = failRead
+	b.mu.Unlock()
 	t.Cleanup(func() {
 		// a refused turn has the account read again, which outlives it:
 		// done before CodexBase is put back
@@ -153,6 +172,25 @@ func capOverrun(t *testing.T, sessions int, start float64, cost func([]byte) flo
 // 60% to 92-96% of its 90% cap.
 func TestCapOverrunHeavyTurns(t *testing.T) {
 	capOverrun(t, 5, 60, func([]byte) float64 { return 4 }, func(int, int) int { return 10 })
+}
+
+// A read of the usage that fails keeps the reading before it (keepLast),
+// and ReadUsageNow still says one came back. Near its cap, a turn waits
+// for the turns out on the account and reads the usage again; counted as
+// a reading with those turns in it, the kept one said they spent nothing,
+// and an eighth four-point turn took the account to 92% of its 90% cap
+// (#9137, ubuntu CI's race job). A turn taking its lane also counted the
+// turns finished before it as in the reading at once, before its reply
+// had told the usage, so after a failed read the turns behind it went on
+// a reading that held none of them: a Codex turn's claim now waits for
+// its reply's headers (toldReading). Each read after the first (the one
+// capOverrun waits for) fails in turn here.
+func TestCapOverrunAfterAFailedRead(t *testing.T) {
+	for n := 2; n <= 6; n++ {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			capOverrunFailing(t, n, 5, 60, func([]byte) float64 { return 4 }, func(int, int) int { return 10 })
+		})
+	}
 }
 
 // yalifesign on X, again: turns that don't spend alike, told in whole
