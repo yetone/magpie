@@ -167,10 +167,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const wrapped = async (pg, width) => {
           const r = pg.locator("#view-library .lib-hook").filter({ has: pg.locator(".name", { hasText: /^fmt$/ }) });
           await r.waitFor();
-          const fit = await r.locator(".lib-hookdesc").evaluate((e) => ({ clipped: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1, lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) }));
-          assert.equal(fit.clipped, false, `the description is cut off at ${width}`);
-          assert(fit.lines >= 2, `the description isn't wrapped at ${width}: ${fit.lines} line`);
-          const gap = await r.evaluate((x) => Math.abs(x.firstElementChild.getBoundingClientRect().top - x.querySelector(".name").getBoundingClientRect().top));
+          // measured in one read of the page: the Library's full read draws
+          // the row again after its glance, and a row read as it is
+          // replaced has no style left, so its lines came out NaN (#8724)
+          const { clipped, lines, gap } = await pg.evaluate(() => {
+            const x = [...document.querySelectorAll("#view-library .lib-hook")].find((y) => y.querySelector(".name")?.textContent.trim() === "fmt");
+            const e = x.querySelector(".lib-hookdesc");
+            return {
+              clipped: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1,
+              lines: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)),
+              gap: Math.abs(x.firstElementChild.getBoundingClientRect().top - x.querySelector(".name").getBoundingClientRect().top),
+            };
+          });
+          assert.equal(clipped, false, `the description is cut off at ${width}`);
+          assert(lines >= 2, `the description isn't wrapped at ${width}: ${lines} line`);
           assert(gap < 12, `the name is ${Math.round(gap)}px off its glyph at ${width}`);
         };
         await wrapped(page, 440);
