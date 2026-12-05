@@ -83,7 +83,8 @@
   // a git one is out of date when its repository is at another commit than
   // the one installed, whatever its version (ARNO); a short sha names the full one
   const sameCommit = (a, b) => !!a && !!b && (a.length > b.length ? a.startsWith(b) : b.startsWith(a));
-  const gitBehind = (e) => isGit(e.spec) && !!e.commit && !!e.head && !sameCommit(e.commit, e.head);
+  const gitBehind = (e) => isGit(e.spec) && !!e.commit
+    && (e.pin ? !sameCommit(e.commit, e.pin) : !!e.head && !sameCommit(e.commit, e.head));
   // the providers a plugin signs in to, as the add sheet knows them
   const subsOf = (pkg) => (providers?.plugins || []).filter((x) => name(x.spec) === pkg);
   // as the Add sheet names it
@@ -145,7 +146,7 @@
   function merge() {
     for (const l of listings || []) if (npm[l.package]) l.npm = npm[l.package];
     for (const e of mine?.plugins || []) if (onNPM(e.spec) && npm[name(e.spec)]?.version) e.latest = npm[name(e.spec)].version;
-    for (const e of mine?.plugins || []) if (isGit(e.spec) && heads[e.spec]) e.head = heads[e.spec];
+    for (const e of mine?.plugins || []) if (isGit(e.spec) && !e.pin && heads[e.spec]) e.head = heads[e.spec];
   }
   async function loadMine() {
     try {
@@ -1416,14 +1417,16 @@
     if (e.version) nm.append(el("span", "pm-ver", "v" + e.version));
     // a git one's commit says which of its repository's it is
     if (isGit(e.spec) && e.commit) {
-      const c = el("span", "pm-ver", e.commit);
-      c.title = t("The commit of {repo} installed", { repo: e.spec });
+      const c = el("span", "pm-ver", e.pin ? t("Pinned to {commit}", { commit: e.pin.slice(0, 7) }) : e.commit);
+      c.title = e.pin ? t("Pinned to {commit}", { commit: e.pin }) : t("The commit of {repo} installed", { repo: e.spec });
       nm.append(c);
     }
     const ck = checked?.by[e.spec];
     if (gitBehind(e)) {
       const c = el("span", "pm-chip up", t("New commits"));
-      c.title = t("{have} installed, {repo} is at {head}", { have: e.commit, repo: e.spec, head: e.head });
+      c.title = e.pin
+        ? t("Pinned to {commit}; {have} installed", { commit: e.pin, have: e.commit })
+        : t("{have} installed, {repo} is at {head}", { have: e.commit, repo: e.spec, head: e.head });
       nm.append(c);
     } else if (e.latest && e.version && newer(e.latest, e.version)) {
       const c = el("span", "pm-chip up", t("v{v} out", { v: e.latest }));

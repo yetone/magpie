@@ -12,6 +12,8 @@
 // (pmLooked below).
 (() => {
   window.pmAuto = (fact, pkg, o) => {
+    // a git one pinned to a commit names it (#9032)
+    fact(t("Pinned to"), o.entryOf(pkg)?.pin);
     autoSwitch(fact, pkg, o);
     if (o.check) pmLooked(fact, pkg, o);
   };
@@ -93,11 +95,13 @@
     return draw;
   };
 
-  // one plugin's Check, in the status line: its update, that it is up to
-  // date, or why it couldn't be checked
+  // one plugin's Check, in the status line: its update, that it is pinned
+  // or up to date, or why it couldn't be checked
   const checkedOne = (c, nm, whyText) => {
     if (!c) return;
     if (c.status === "unknown") status(t("Couldn't check for updates: {error}", { error: whyText(c) }), "err", 8000);
+    else if (c.status === "pinned") status(t("{name} is pinned to {commit}", { name: nm, commit: c.commit }), "ok");
+    else if (c.status === "update" && c.pin) status(t("Pinned to {commit}; {have} installed", { commit: c.pin.slice(0, 7), have: c.commit }), "ok");
     else if (c.status === "update" && c.head) status(t("{have} installed, {repo} is at {head}", { have: c.commit, repo: c.spec, head: c.head }), "ok");
     else if (c.status === "update") status(t("v{have} installed, v{v} on npm", { have: c.version, v: c.latest }), "ok");
     else if (c.status === "current") status(t("{name} is up to date", { name: nm }), "ok");
@@ -109,8 +113,9 @@
   // its own Check asked for.
   window.pmChecked = (plugins, whyText, one) => {
     if (one) return checkedOne(plugins[0], one, whyText);
-    const asked = plugins.filter((c) => c.status === "update" || c.status === "current" || c.status === "unknown");
+    const asked = plugins.filter((c) => c.status === "update" || c.status === "current" || c.status === "pinned" || c.status === "unknown");
     const ups = asked.filter((c) => c.status === "update" && !c.off).length;
+    const pins = asked.filter((c) => c.status === "pinned").length;
     const unknown = asked.filter((c) => c.status === "unknown");
     if (asked.length && unknown.length === asked.length) {
       status(t("Couldn't check for updates: {error}", { error: whyText(unknown[0]) }), "err", 8000);
@@ -118,8 +123,13 @@
     }
     // with some not checked, "every plugin" isn't known to be up to
     // date: only the ones checked are (#1942)
+    // a pinned one is neither up to date nor out of date: it is counted
+    // apart, alone when every plugin that answered is pinned (#9032)
+    const allPinned = pins && pins === asked.length - unknown.length;
     let msg = ups ? (ups === 1 ? t("1 plugin has an update") : t("{n} plugins have updates", { n: ups }))
-      : unknown.length ? t("No updates for the plugins checked") : t("Every plugin is up to date");
+      : allPinned ? (pins === 1 ? t("1 plugin is pinned") : t("{n} plugins are pinned", { n: pins }))
+      : unknown.length || pins ? t("No updates for the plugins checked") : t("Every plugin is up to date");
+    if (pins && !allPinned) msg += " · " + (pins === 1 ? t("1 pinned") : t("{n} pinned", { n: pins }));
     if (unknown.length) {
       msg += " · " + t("{n} couldn't be checked: {error}", { n: unknown.length, error: whyText(unknown[0]) });
       status(msg, "warn", 8000);

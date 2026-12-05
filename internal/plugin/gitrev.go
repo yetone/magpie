@@ -29,14 +29,23 @@ import (
 
 var hexSHA = lazyre.New(`^[0-9a-f]{7,40}$`)
 
+// GitPin is the commit a git spec fixes (#<commit>), in lower case; ""
+// for a branch, tag or the default branch. Only 7 to 40 hex digits
+// count: a tag that looks like a version is not a commit.
+func GitPin(spec string) string {
+	_, ref, _ := strings.Cut(spec, "#")
+	ref = strings.ToLower(ref)
+	if !hexSHA.MatchString(ref) {
+		return ""
+	}
+	return ref
+}
+
 // refFixed is whether a git spec names the exact commit to install
 // (#<commit>): nothing is resolved for one, so no cache is fetched for it
 // either — the commit is in bun's clone of the repository already, and
 // the install keeps the pin whatever the clone's refs say.
-func refFixed(spec string) bool {
-	_, ref, _ := strings.Cut(spec, "#")
-	return hexSHA.MatchString(strings.ToLower(ref))
-}
+func refFixed(spec string) bool { return GitPin(spec) != "" }
 
 // gitURLs is the URLs the repository a git spec names is cloned from, the
 // spec's own first, then a shorthand's https one (github:owner/repo,
@@ -363,7 +372,7 @@ func GitHeads(ctx context.Context) map[string]string {
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, npmAtOnce)
 	for _, e := range Load().Plugins {
-		if !IsGit(e.Spec) {
+		if !IsGit(e.Spec) || GitPin(e.Spec) != "" {
 			continue
 		}
 		wg.Add(1)

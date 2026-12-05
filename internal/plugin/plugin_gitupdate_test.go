@@ -138,6 +138,21 @@ func TestGitUpdateKeepsACommitPin(t *testing.T) {
 		t.Fatalf("installed %s, want 1.0.0", v)
 	}
 	repo.release("2.0.0")
+	// The branch moved on, but this plugin is fixed at its commit: the
+	// check says so, and never calls that commit the repository's newest.
+	if _, err := CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w := PendingUpdates().Waiting; len(w) != 0 {
+		t.Fatalf("a commit-pinned plugin waits for an update: %+v", w)
+	}
+	cs := CheckNow(ctx).Plugins
+	if len(cs) != 1 || cs[0].Status != "pinned" || cs[0].Pin != pin || cs[0].Head != "" {
+		t.Fatalf("Check of a commit-pinned plugin: %+v, want pinned to %s with no branch head", cs, pin)
+	}
+	if h := GitHeads(ctx)[spec]; h != "" {
+		t.Fatalf("GitHeads calls the pin %s a repository head", h)
+	}
 	if err := Update(ctx); err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -166,6 +181,25 @@ func TestRefFixed(t *testing.T) {
 	} {
 		if got := refFixed(spec); got != want {
 			t.Errorf("refFixed(%q) = %v, want %v", spec, got, want)
+		}
+	}
+}
+
+func TestGitPin(t *testing.T) {
+	for spec, want := range map[string]string{
+		"github:owner/repo":                                   "",
+		"github:owner/repo#main":                              "",
+		"github:owner/repo#v1.2.0":                            "",
+		"git+https://host/x/y.git#semver:>=1.0":               "",
+		"git+https://host/x/y.git#abcdef":                     "",
+		"git+https://host/x/y.git#DEADBEE":                    "deadbee",
+		"git+https://host/x/y.git#1234567":                    "1234567",
+		"git+https://host/x/y.git#8c49a230beef":               "8c49a230beef",
+		"git+file:///tmp/repo.git#" + strings.Repeat("a", 40): strings.Repeat("a", 40),
+		"git+file:///tmp/repo.git#" + strings.Repeat("a", 41): "",
+	} {
+		if got := GitPin(spec); got != want {
+			t.Errorf("GitPin(%q) = %q, want %q", spec, got, want)
 		}
 	}
 }

@@ -28,15 +28,16 @@ func TestPluginsAutoUpdateRoute(t *testing.T) {
 	t.Setenv("MAGPIE_PLUGIN_MARKET", "off")
 	t.Cleanup(plugin.Settle)
 	const (
-		ours   = "@magpie-community/opencode-zed-auth"
-		theirs = "opencode-gemini-auth"
-		pinned = "opencode-pinned-auth"
+		ours      = "@magpie-community/opencode-zed-auth"
+		theirs    = "opencode-gemini-auth"
+		pinned    = "opencode-pinned-auth"
+		gitPinned = "github:owner/repo#0123456789abcdef0123456789abcdef01234567"
 	)
 	list := filepath.Join(filepath.Dir(plugin.Dir()), "plugins.json")
 	if err := os.MkdirAll(filepath.Dir(list), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	body := `{"plugins":[{"spec":"` + ours + `@latest"},{"spec":"` + theirs + `@latest"},{"spec":"` + pinned + `@1.0.0"}]}`
+	body := `{"plugins":[{"spec":"` + ours + `@latest"},{"spec":"` + theirs + `@latest"},{"spec":"` + pinned + `@1.0.0"},{"spec":"` + gitPinned + `"}]}`
 	if err := os.WriteFile(list, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +48,8 @@ func TestPluginsAutoUpdateRoute(t *testing.T) {
 		AutoUpdate string
 		Auto       bool
 		Pinned     bool
+		Pin        string
+		Head       string
 	}
 	do := func(path string, body any) (int, map[string]row) {
 		t.Helper()
@@ -82,6 +85,15 @@ func TestPluginsAutoUpdateRoute(t *testing.T) {
 	want(rows, map[string]bool{ours: true, theirs: false, pinned: false})
 	if !rows[pinned].Pinned || rows[ours].Pinned {
 		t.Fatalf("pinned: %+v, %+v", rows[pinned], rows[ours])
+	}
+	var git row
+	for _, r := range rows {
+		if r.Spec == gitPinned {
+			git = r
+		}
+	}
+	if git.Spec == "" || git.Pin != "0123456789abcdef0123456789abcdef01234567" || git.Head != "" || git.Pinned {
+		t.Fatalf("a git commit pin's row: %+v", git)
 	}
 	_, rows = do("/api/plugins/autoupdate", map[string]string{"spec": ours, "value": "off"})
 	want(rows, map[string]bool{ours: false})
