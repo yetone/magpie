@@ -833,7 +833,9 @@ func TestCodexDrawsANewerModelByItsBareName(t *testing.T) {
 // showed them). Its name reads like gemini's -flash image models, which
 // chat, so magpie asks chat first; the vendor's refusal sends it to the
 // images API, where it draws. The other way round, a refusal on the images
-// API naming chat completions sends it to chat.
+// API naming chat completions sends it to chat. #8958's relay says it with
+// a 403 ("仅开放图片接口，请使用 /v1/images/generations"), and is followed
+// the same way.
 func TestDrawGoesWhereTheVendorPointsIt(t *testing.T) {
 	fresh(t)
 	b64 := base64.StdEncoding.EncodeToString(pngBytes)
@@ -848,6 +850,13 @@ func TestDrawGoesWhereTheVendorPointsIt(t *testing.T) {
 		chatOnly := strings.Contains(string(body), "chat-drawer")
 		switch r.URL.Path {
 		case "/v1/chat/completions":
+			if strings.Contains(string(body), "image-2.6") {
+				// #8958's relay, word for word: its keys reach the images
+				// API alone, and it says so with a 403
+				w.WriteHeader(403)
+				io.WriteString(w, `{"error":{"message":"站点用户 API 仅开放图片接口，请使用 /v1/images/generations 或 /v1/images/edits","type":"permission_error","code":"permission_denied"}}`)
+				return
+			}
 			if !chatOnly {
 				w.WriteHeader(400)
 				io.WriteString(w, `{"error":{"message":"Model agnes-image-2.5-flash is an image model. Use /v1/images/generations","type":"invalid_request_error"}}`)
@@ -866,7 +875,7 @@ func TestDrawGoesWhereTheVendorPointsIt(t *testing.T) {
 		}
 	}))
 	t.Cleanup(up.Close)
-	if err := provider.Save(provider.Provider{ID: "agnes", Name: "Agnes", Chat: up.URL + "/v1", Key: "key", Models: []string{"agnes-image-2.5-flash", "seedream-chat-drawer"}}); err != nil {
+	if err := provider.Save(provider.Provider{ID: "agnes", Name: "Agnes", Chat: up.URL + "/v1", Key: "key", Models: []string{"agnes-image-2.5-flash", "seedream-chat-drawer", "image-2.6"}}); err != nil {
 		t.Fatal(err)
 	}
 	s := New()
@@ -876,6 +885,7 @@ func TestDrawGoesWhereTheVendorPointsIt(t *testing.T) {
 	}{
 		{"agnes/agnes-image-2.5-flash", []string{"/v1/chat/completions", "/v1/images/generations"}},
 		{"agnes/seedream-chat-drawer", []string{"/v1/images/generations", "/v1/chat/completions"}},
+		{"agnes/image-2.6", []string{"/v1/chat/completions", "/v1/images/generations"}},
 	} {
 		mu.Lock()
 		paths = nil
@@ -890,6 +900,36 @@ func TestDrawGoesWhereTheVendorPointsIt(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Fatalf("%s asked %v, want %v", tc.model, got, tc.want)
 		}
+	}
+}
+
+// A 403 that names no other API is the vendor's answer, told as it is:
+// the drawing isn't asked again elsewhere.
+func TestDrawForbiddenStaysWhereAsked(t *testing.T) {
+	fresh(t)
+	var mu sync.Mutex
+	var paths []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(403)
+		io.WriteString(w, `{"error":{"message":"permission denied","type":"permission_error"}}`)
+	}))
+	t.Cleanup(up.Close)
+	if err := provider.Save(provider.Provider{ID: "locked", Name: "Locked", Chat: up.URL + "/v1", Key: "key", Models: []string{"locked-drawer"}}); err != nil {
+		t.Fatal(err)
+	}
+	code, _, raw := postImages(t, New(), "/v1/images/generations", "application/json", `{"model":"locked/locked-drawer","prompt":"a magpie"}`)
+	if code == 200 {
+		t.Fatalf("drew: %s", raw)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(paths, []string{"/v1/chat/completions"}) {
+		t.Fatalf("asked %v, want chat completions alone", paths)
 	}
 }
 

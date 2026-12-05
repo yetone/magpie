@@ -1564,11 +1564,13 @@ func (s *Server) drawAsked(ctx context.Context, p provider.Provider, model strin
 
 // pointsAway is whether a vendor turned a drawing away on one API with
 // words that send it to the other: a 400 on chat completions saying "Use
-// /v1/images/generations" (Agnes, #1837), or one on the images API naming
-// chat completions. The model is then asked there, as when the API it was
-// asked on isn't served at all (404, 405).
+// /v1/images/generations" (Agnes, #1837), a relay's 403 whose keys reach
+// the images API alone and says so (#8958), or one on the images API
+// naming chat completions. The model is then asked there, as when the API
+// it was asked on isn't served at all (404, 405). A 403 that names no
+// other API stays the answer.
 func pointsAway(via drawVia, code int, err error) bool {
-	if code != http.StatusBadRequest && code != http.StatusUnprocessableEntity {
+	if code != http.StatusBadRequest && code != http.StatusUnprocessableEntity && code != http.StatusForbidden {
 		return false
 	}
 	if via == viaChat {
