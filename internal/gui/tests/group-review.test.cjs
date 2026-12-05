@@ -48,7 +48,7 @@ function serve(lang, posts, review) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups(review));
-    if (url.pathname.startsWith("/api/groups/")) {
+    if (r.request().method() !== "GET" && url.pathname.startsWith("/api/groups/")) {
       posts.push({ path: url.pathname, body: JSON.parse(r.request().postData() || "{}") });
       return json(groups(review));
     }

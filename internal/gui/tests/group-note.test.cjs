@@ -52,7 +52,7 @@ function serve(lang, posts) {
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json(groups());
-    if (url.pathname.startsWith("/api/groups/")) {
+    if (r.request().method() !== "GET" && url.pathname.startsWith("/api/groups/")) {
       const body = JSON.parse(r.request().postData() || "{}");
       posts.push({ path: url.pathname, body });
       if (url.pathname === "/api/groups/save" && g[body.id]) {
