@@ -375,11 +375,14 @@ type subscriptionRun struct {
 	// as it, held to its key's models, accounts and limits, never as the
 	// run's own MCP call from this computer, which carries no key.
 	// Under mu.
-	advice     func(ctx context.Context, q *Request, said []Part, c Part, n int) (Part, Event)
-	adviceReq  *Request
-	asker      access.Identity
-	adviceSaid []string
-	advised    int
+	advice    func(ctx context.Context, q *Request, said []Part, c Part, n int) (Part, Event)
+	adviceReq *Request
+	asker     access.Identity
+	// askerSession is that request's session, which its advisor calls
+	// are recorded in (adviseForKey)
+	askerSession adviseFor
+	adviceSaid   []string
+	advised      int
 	// answerName is the interactive mode's answer tool for a request with
 	// a JSON schema (claude_tui_schema.go), its calls checked against
 	// answerSchema, and answerArgs the input of the one that fit, until the
@@ -4814,6 +4817,7 @@ func (r *subscriptionRun) adviseOn(ctx context.Context, req *Request, advice fun
 	defer r.mu.Unlock()
 	r.advice, r.adviceReq, r.advised, r.adviceSaid = nil, nil, 0, nil
 	r.asker = access.Caller(ctx)
+	r.askerSession, _ = ctx.Value(adviseForKey{}).(adviseFor)
 	if req.Advisor != "" {
 		r.advice, r.adviceReq = advice, req
 	}
@@ -7325,13 +7329,13 @@ func (b *subscriptionBridge) mcpCall(w http.ResponseWriter, r *http.Request) {
 	if advice != nil && call.Name == advisorTool {
 		run.mu.Lock()
 		run.advised++
-		q, n, who := run.adviceReq, run.advised, run.asker
+		q, n, who, in := run.adviceReq, run.advised, run.asker, run.askerSession
 		said := []Part{{Kind: Text, Text: strings.Join(run.adviceSaid, "")}}
 		run.mu.Unlock()
 		// within the minute its MCP client waits for a call; asked as the
 		// client's request, held to its key, not as this call from the
 		// run's own Claude Code, which carries none
-		ctx, cancel := context.WithTimeout(access.WithIdentity(r.Context(), who), 55*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithValue(access.WithIdentity(r.Context(), who), adviseForKey{}, in), 55*time.Second)
 		defer cancel()
 		res, ev := advice(ctx, q, said, Part{Kind: ToolCall, ID: call.ToolCallID, Name: advisorTool}, n)
 		run.emit(ev)
@@ -8401,7 +8405,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 			run.mu.Lock()
 			run.allowed = allowedTools(req)
 			run.mu.Unlock()
-			run.adviseOn(r.Context(), req, s.adviceRound)
+			run.adviseOn(withAdviseFor(r.Context(), r.Header), req, s.adviceRound)
 			events, err = run.continueWith(withTaskNotices(withSkillBodies(results, req.Messages), req.Messages), saidWithResults(req.Messages), more)
 		}
 		if err != nil {
@@ -8451,7 +8455,7 @@ func (s *Server) serveSubscriptionAs(w http.ResponseWriter, r *http.Request, fro
 		if err == nil {
 			// a run resumed is told this request's too
 			req.runTold(run)
-			run.adviseOn(r.Context(), req, s.adviceRound)
+			run.adviseOn(withAdviseFor(r.Context(), r.Header), req, s.adviceRound)
 			if name == "Claude Code" {
 				s.subscription.supersede(req, run)
 			}

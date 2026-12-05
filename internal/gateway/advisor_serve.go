@@ -43,6 +43,34 @@ const advisorTool = "advisor"
 // AdvisorAgent is the User-Agent of the advisor's requests magpie makes.
 const AdvisorAgent = "magpie-advisor/1"
 
+// adviseForKey holds the session of the request an advisor call magpie
+// makes is for. The call's own request carries no session header, so its
+// route and row went under "No session ID" on the Routing page, apart from
+// the Claude Code session that asked (JohnRee97129809 on X). The session
+// is put on the call's route and row only (advisedFor), never on its
+// headers: a stick, a rule's key and a plugin read those, and the advisor
+// is not to take over the lead's.
+type adviseForKey struct{}
+
+type adviseFor struct{ session, native string }
+
+// withAdviseFor is ctx with h's session, the request's whose advisor calls
+// are asked from ctx.
+func withAdviseFor(ctx context.Context, h http.Header) context.Context {
+	return context.WithValue(ctx, adviseForKey{}, adviseFor{sessionOf(h), nativeSessionOf(h)})
+}
+
+// advisedFor is the session of the request r, an advisor call magpie
+// made, is made for, and that request's own session id. Any other request
+// has none here: what it says is in its headers.
+func advisedFor(r *http.Request) (session, native string) {
+	if r.UserAgent() != AdvisorAgent {
+		return "", ""
+	}
+	f, _ := r.Context().Value(adviseForKey{}).(adviseFor)
+	return f.session, f.native
+}
+
 // advisorUses is how many times one reply may call the advisor; one more
 // is answered max_uses_exceeded, as Anthropic's server answers it.
 const advisorUses = 3

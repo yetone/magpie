@@ -2544,7 +2544,8 @@ func codexHeader(k string) bool {
 // makes on a hidden thread of its own goes without x-openai-subagent: its
 // x-codex-turn-metadata names the thread's source instead — "thread_title"
 // for the title of a new chat (#314), "guardian_review". A web search
-// magpie runs for a model that can't search is "web_search". DSH marks its
+// magpie runs for a model that can't search is "web_search", and an advisor
+// call magpie runs for Claude Code's advisor tool "advisor". DSH marks its
 // compaction with x-deepseek-harness-compact: "compact" too.
 func callKind(h http.Header) string {
 	v := strings.TrimSpace(h.Get("x-openai-subagent"))
@@ -2565,6 +2566,9 @@ func callKind(h http.Header) string {
 	}
 	if v == "" && h.Get("User-Agent") == RouterAgent {
 		v = "routing" // a group's classifier, asked before the turn (#1839)
+	}
+	if v == "" && h.Get("User-Agent") == AdvisorAgent {
+		v = usage.KindAdvisor // Claude Code's advisor, run by magpie (advise)
 	}
 	if v == "" && h.Get("x-openai-codex-luna-reserve") != "" {
 		v = "luna_reserve"

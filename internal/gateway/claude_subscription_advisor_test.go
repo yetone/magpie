@@ -11,6 +11,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // Claude Code's /advisor through a Claude subscription (recih on X,
@@ -201,5 +202,33 @@ func TestClaudeRunSearchAskedAsTheCaller(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0].KeyID != "friend" || asked[0].Limit == nil {
 		t.Fatalf("the search was asked as %+v, not the client's key", asked)
+	}
+}
+
+// The advisor a Claude subscription's run calls is recorded in the
+// session of the client's request too, not in the run's own MCP call's,
+// which names none (JohnRee97129809 on X).
+func TestClaudeTUIAdvisorInTheCallersSession(t *testing.T) {
+	advisedSetup(t)
+	c := newTUICalls(t)
+	const session = "5b0c2f9e-7f1a-4c3e-9d2b-8a6e4f1c0d37"
+	in := httptest.NewRequest("POST", "/v1/messages", nil)
+	in.Header.Set("X-Claude-Code-Session-Id", session)
+	q, err := bridgeRequest(in, provider.Anthropic, "Claude Code", []byte(advisorTurn("claude/claude-sonnet-5-5", "adv/adv-pro")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	c.run.adviseOn(withAdviseFor(in.Context(), in.Header), q, s.adviceRound)
+	c.write(tuiRow("msg_a0", `{"type":"text","text":"Let me ask."}`, "tool_use", 4))
+	c.write(tuiRow("msg_a1", `{"type":"tool_use","id":"toolu_adv0","name":"mcp__magpie__advisor","input":{}}`, "tool_use", 2))
+	res := c.adviceCall("toolu_adv0")
+	c.write(tuiRow("msg_end", `{"type":"text","text":"Done."}`, "end_turn", 2), tuiDone)
+	if res.IsError {
+		t.Fatalf("the advisor call was answered %+v", res)
+	}
+	adv := lastRoute(s)
+	if adv.Model != "adv/adv-pro" || adv.Session != session || adv.Kind != usage.KindAdvisor {
+		t.Fatalf("the advisor's route: model %q, session %q, kind %q", adv.Model, adv.Session, adv.Kind)
 	}
 }

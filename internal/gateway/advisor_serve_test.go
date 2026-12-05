@@ -15,6 +15,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/usage"
 )
 
 // advisedUpstream is a Chat Completions upstream serving executor models,
@@ -586,4 +587,66 @@ func TestAdvisorDesktopAliasServed(t *testing.T) {
 	if advCount != 1 {
 		t.Fatalf("desktop tier advisor called %d times, want 1: %s", advCount, rec.Body.String())
 	}
+}
+
+// An advisor call magpie runs is recorded in the session of the Claude
+// Code request it is made for, as "advisor", not as a turn
+// (JohnRee97129809 on X: the advisor's calls were all under "No session
+// ID"). Claude Code names its session in X-Claude-Code-Session-Id on
+// the request that offers the advisor; the call magpie makes for it
+// carried none, so its route and row had no session.
+func TestAdvisorCallInItsRequestsSession(t *testing.T) {
+	advisedSetup(t)
+	s := New()
+	const session = "5b0c2f9e-7f1a-4c3e-9d2b-8a6e4f1c0d37"
+	body := strings.Replace(advisorTurn("v/glm-5.1", "adv/adv-pro"), `"stream":true`, `"stream":false`, 1)
+	req := httptest.NewRequest("POST", "/v1/messages?beta=true", strings.NewReader(body))
+	req.Header.Set("User-Agent", "claude-cli/2.1.327 (external, cli)")
+	req.Header.Set("Authorization", "Bearer "+Token)
+	req.Header.Set("X-Claude-Code-Session-Id", session)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	lead, adv := advisedRoutes(t, s)
+	if lead.Session != session || lead.Kind != "" || !lead.turn {
+		t.Fatalf("the request's own route: session %q, kind %q, turn %t", lead.Session, lead.Kind, lead.turn)
+	}
+	if adv.Session != session || adv.Kind != usage.KindAdvisor || adv.turn {
+		t.Fatalf("the advisor's route: session %q, kind %q, turn %t", adv.Session, adv.Kind, adv.turn)
+	}
+	var row usage.Record
+	deadline := time.Now().Add(10 * time.Second)
+	for row.RouteID == 0 && time.Now().Before(deadline) {
+		for _, u := range usage.Load(time.Time{}) {
+			if u.RouteID == adv.ID {
+				row = u
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if row.Session != session || row.NativeSession != session || row.Kind != usage.KindAdvisor {
+		t.Fatalf("the advisor's row: session %q, native %q, kind %q", row.Session, row.NativeSession, row.Kind)
+	}
+}
+
+// advisedRoutes is the route of s's request for the executor, v/glm-5.1,
+// and of its advisor call, adv/adv-pro.
+func advisedRoutes(t *testing.T, s *Server) (lead, adv Route) {
+	t.Helper()
+	s.trace.mu.Lock()
+	defer s.trace.mu.Unlock()
+	for _, r := range s.trace.routes {
+		switch r.Model {
+		case "v/glm-5.1":
+			lead = *r
+		case "adv/adv-pro":
+			adv = *r
+		}
+	}
+	if lead.ID == 0 || adv.ID == 0 {
+		t.Fatalf("routes: the request's %d, the advisor's %d", lead.ID, adv.ID)
+	}
+	return lead, adv
 }

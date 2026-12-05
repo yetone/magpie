@@ -862,6 +862,10 @@ func (t *trace) changed() {
 func (t *trace) beginFor(req *http.Request, r Route) *Route {
 	r.CallerKey, r.CallerKeyName = callerKeyOf(req.Context())
 	r.Client, r.ClientName, r.ClientFwd = clientOf(req)
+	if r.Session == "" {
+		// an advisor call magpie made, beside the request it was made for
+		r.Session, _ = advisedFor(req)
+	}
 	// a Codex turn another app ran (codexForHost) is Codex's, and the
 	// Routing page names the app beside it: "T3 Code · Codex" apart from
 	// a Codex run on its own (#8590)

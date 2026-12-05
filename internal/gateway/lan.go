@@ -977,6 +977,13 @@ func appendUsage(r *http.Request, rec usage.Record) {
 	if rec.Session == "" {
 		rec.Session = sessionOf(r.Header)
 	}
+	if rec.Session == "" {
+		// an advisor call magpie made, in the session it was made for
+		var native string
+		if rec.Session, native = advisedFor(r); rec.NativeSession == "" {
+			rec.NativeSession = native
+		}
+	}
 	if rec.Subagent == "" {
 		rec.Subagent, rec.ParentAgent = subagentOf(r.Header)
 	}
