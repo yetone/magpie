@@ -10,7 +10,7 @@
 // leaves its fold as it was. A row moves among its own group's rows. Only
 // the groups are posted; the order changes only as a move asks. With no
 // groups the page is what it was: nothing added, pvgroups.js not loaded
-// until a right-click, and loading it changes no pixel; with
+// until a right-click, and loading it changes no pixel past antialiasing; with
 // PVG_BASE_ASSETS (an older assets folder) the page is compared with that
 // one's, pixel for pixel. Every language, Chromium and WebKit, a narrow
 // window; no backend, the API is faked here.
@@ -117,6 +117,27 @@ const gaps = (page) => page.evaluate(() => {
   return out;
 });
 
+// how many pixels of two screenshots differ by more than antialiasing
+// does: a rounded corner drawn on another layer is a level or three off
+// (Chromium on Linux, #9179), which no one can see
+const differ = (page, a, b) => page.evaluate(async ([a, b]) => {
+  const px = async (png) => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + png;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const x = c.getContext("2d");
+    x.drawImage(img, 0, 0);
+    return x.getImageData(0, 0, c.width, c.height);
+  };
+  const [p, q] = [await px(a), await px(b)];
+  if (p.width !== q.width || p.height !== q.height) return Infinity;
+  let n = 0;
+  for (let i = 0; i < p.data.length; i += 4) if (Math.max(...[0, 1, 2].map((k) => Math.abs(p.data[i + k] - q.data[i + k]))) > 16) n++;
+  return n;
+}, [a.toString("base64"), b.toString("base64")]);
+
 const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
 const VIEWPORT = { width: 420, height: 900 };
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -157,7 +178,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const before = await still(page);
         if (process.env.PVG_BASE_ASSETS) {
           const base = await open(path.resolve(process.env.PVG_BASE_ASSETS));
-          assert(before.equals(await still(base)), "the page with no groups differs from " + process.env.PVG_BASE_ASSETS);
+          assert.equal(await differ(page, before, await still(base)), 0, "the page with no groups differs from " + process.env.PVG_BASE_ASSETS);
           await base.context().close();
         }
         await page.locator('#providers > .row.provider[data-id="relay-a"] .name').click({ button: "right" });
@@ -170,7 +191,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#pvQ").fill("");
         await page.evaluate(() => { document.activeElement.blur(); renderProviders(); });
         assert.equal(await page.locator("#pvGroups").count(), 0);
-        assert(before.equals(await still(page)), "loading pvgroups.js changed the page with no groups");
+        assert.equal(await differ(page, before, await still(page)), 0, "loading pvgroups.js changed the page with no groups");
         assert.deepEqual(s.posted, [], "nothing posted");
 
         // a row's right-click: Move to group › Add a group…, named in place
