@@ -7860,11 +7860,15 @@ function routingPage(part) {
   // planFigure: a provider's figure on a group's row (groupQuota), as
   // the Routing page has its accounts: the bar is the plan's window
   // (planWindow: its credits, else its longest), and the words are every
-  // window in one short run (winsSay), one used up named first with when
-  // it is back (chen on Discord: "5h 0% left" beside "Weekly 9.1% left"
-  // and "10,201.61 / 13,630 credits left", a different window each row);
-  // the bar's own window used up is its empty bar and its figure. A
-  // wallet says its balance with no bar. Null with nothing to say.
+  // window in one short run (winsSay), one used up named after them with
+  // when it is back (chen on Discord: "5h 0% left" beside "Weekly 9.1%
+  // left" and "10,201.61 / 13,630 credits left", a different window each
+  // row). What is left, the number the bar shows, comes first, as the
+  // Routing page's rows and folds say it (chen in #help, v0.1.5692:
+  // "5h used up · Weekly used up · back in 3 d" read ahead of "3.94 / 20
+  // credits left"); the bar's own window used up is its empty bar and its
+  // figure. A wallet says its balance with no bar. Null with nothing to
+  // say.
   function planFigure(ws) {
     const has = ws.filter((w) => !w.text && !w.unlimited && (w.limit > 0 || w.used != null));
     if (has.length) {
@@ -7873,7 +7877,7 @@ function routingPage(part) {
       // (or the shortest, barShort, as barWindow)
       const w = has.reduce((a, b) => { const ha = windowHours(a), hb = windowHours(b); return (barShort ? hb < ha : hb > ha) || (hb === ha && leftOf(b) < leftOf(a)) ? b : a; });
       const out = has.filter((x) => x !== w && usedUp(x));
-      const text = [...out.map(spentSay), winsSay(has.filter((x) => !out.includes(x)))].filter(Boolean).join(" · ");
+      const text = [winsSay(has.filter((x) => !out.includes(x))), ...out.map(spentSay)].filter(Boolean).join(" · ");
       return { w, fill: Math.round(100 * leftOf(w)), text };
     }
     const bal = ws.find((w) => w.balance != null);

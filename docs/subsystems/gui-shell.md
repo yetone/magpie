@@ -864,8 +864,12 @@ page (its credits, else its longest window, or its shortest as Expand's
 as long as what is left. The words are every window in one short run,
 shortest first, the word said once ("5h 18% · 7d 62% · Month 68% left",
 "1,145 / 1,500 credits left", `winsSay`), and a window used up other
-than the bar's is named first with when it is back ("5h used up · back
-in 3 h 30 min · 7d 55% · Month 64% left"). Before, the line picked one
+than the bar's is named after them with when it is back ("7d 55% ·
+Month 64% left · 5h used up · back in 3 h 30 min"). What is left, the
+number the bar shows, comes first: a credit plan's line read "5h used
+up · Weekly used up · back in 3 d" ahead of "3.94 / 20 credits left"
+(chen in #help, v0.1.5692; `routing-group-credits-first.test.cjs`).
+Before, the line picked one
 window of its own, the tightest a day long or more or a shorter one used
 up, so one group's lines said "5h 0% left", "Weekly 9.1% left" and
 credits side by side, and Command Code's said its week where the Routing

@@ -177,7 +177,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const line = (p) => page.locator(`#view-groups .rt-gquota[data-provider="${p}"]`);
           const fig = async (p) => (await line(p).locator(".fig").textContent()).trim();
           const ocWant = v === "usedUp"
-            ? w.gone + " · " + fillIn(w.leftOf, `${w.k7} ${d7}% · ${w.mo} ${mo}%`)
+            ? fillIn(w.leftOf, `${w.k7} ${d7}% · ${w.mo} ${mo}%`) + " · " + w.gone
             : fillIn(w.leftOf, `${w.k5} ${h5}% · ${w.k7} ${d7}% · ${w.mo} ${mo}%`);
           assert.equal(await fig(OC), ocWant, `${lang}: Opencode's line`);
           assert.ok(Math.abs((await filled(line(OC))) - mo) <= 1.5, `${lang}: Opencode's bar is its month, ${mo}%`);
