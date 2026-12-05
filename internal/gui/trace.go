@@ -16,6 +16,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -95,11 +96,15 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 	}
 	routes = gw.ResolveTitleParents(routes)
 	out := make([]routeJSON, 0, len(routes))
-	// the settings every reader shares, parsed once a change of the file:
-	// the page asks up to four times a second while a reply streams. When
-	// they can't be read, no route is priced (unknown), never at the
-	// defaults' prices, which leave out any price the user set
-	priceOf, unread := usage.NewPricerShared()
+	// when the settings can't be read, no route is priced (unknown), never
+	// at the defaults' prices, which leave out any price the user set. The
+	// pricer reads them itself: it is in usage's ledger.go, which
+	// requests-v1.bin's key hashes (rowSource)
+	var priceOf func([]usage.Record) usage.Totals
+	_, unread := settings.SharedChecked()
+	if unread == nil {
+		priceOf = usage.NewPricer()
+	}
 	ids := make([]string, 0, len(routes))
 	for _, r := range routes {
 		if r.Agent == "codex" {

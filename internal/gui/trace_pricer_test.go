@@ -3,8 +3,6 @@ package gui
 import (
 	"encoding/json"
 	"math"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,15 +13,11 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// The Routing page asks for the trace up to four times a second while
-// replies stream, and each answer priced its routes at a copy of the
-// settings of their own (settings.Load, a deep copy of every map in a
-// long-used magpie's settings.json): most of what pricing them cost. They
-// are priced at the settings every reader shares, read again once the
-// file changes, and when it can't be read at all the routes are not
-// priced, rather than at the defaults' prices, which leave out a price
-// the user set.
-func TestRoutingTracePricesAtSharedSettings(t *testing.T) {
+// The Routing page prices each answer's routes at the user's prices, and
+// a change of a price is read at once. When settings.json can't be read
+// at all the routes are not priced, rather than at the defaults' prices,
+// which leave out a price the user set.
+func TestRoutingTracePricesAtTheUsersSettings(t *testing.T) {
 	sandboxHome(t)
 	// a catalog that lists a model, priced with no price of the user's
 	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
@@ -58,26 +52,6 @@ func TestRoutingTracePricesAtSharedSettings(t *testing.T) {
 	}
 	if cost, ok, listedOK := costs(); !ok || math.Abs(cost-3) > 1e-9 || !listedOK {
 		t.Fatalf("priced %v at %v (listed model priced %v), want 3 at the user's price", ok, cost, listedOK)
-	}
-
-	// the page's answers, the whole handler, while replies stream
-	s := gateway.New()
-	was := served.Load()
-	served.Store(s)
-	t.Cleanup(func() { served.Store(was) })
-	mux := http.NewServeMux()
-	traceRoutes(mux)
-	n := settings.Copies()
-	for range 20 {
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/gateway/trace?after=0", nil))
-		if w.Code != http.StatusOK {
-			t.Fatalf("trace: %d %.200s", w.Code, w.Body)
-		}
-		costs()
-	}
-	if got := settings.Copies() - n; got != 0 {
-		t.Fatalf("20 answers and 20 pricings copied the unchanged settings %d times, want none", got)
 	}
 
 	// a change of the price is read at once

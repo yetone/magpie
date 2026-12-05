@@ -2658,7 +2658,6 @@ func parse(b []byte) (Settings, error) {
 	if parsed.raw != nil && bytes.Equal(parsed.raw, b) {
 		s := parsed.s
 		parsed.Unlock()
-		copies.Add(1)
 		return s.clone().normal(), nil
 	}
 	parsed.Unlock()
@@ -2673,7 +2672,6 @@ func parse(b []byte) (Settings, error) {
 		parsed.Lock()
 		parsed.raw, parsed.s, parsed.norm, parsed.normed = bytes.Clone(b), s, Settings{}, false
 		parsed.Unlock()
-		copies.Add(1)
 		return s.clone().normal(), nil
 	}
 	// one left all zero by a crash (#1505) is its last good generation
@@ -2694,15 +2692,6 @@ var parses atomic.Int64
 // for a test that a look holding the settings doesn't read them again for
 // each thing it looks at.
 func Parses() int64 { return parses.Load() }
-
-// copies counts the copies of the settings parse handed out (Copies).
-var copies atomic.Int64
-
-// Copies is how many times the settings were copied for a caller of its
-// own (Load's), for a test that a look made many times a second reads
-// the ones every reader shares (Shared) instead: a copy of a long-used
-// magpie's settings is a deep copy of every map in them.
-func Copies() int64 { return copies.Load() }
 
 // validSettings is settings.json's contents read as Settings.
 func validSettings(b []byte) bool {
