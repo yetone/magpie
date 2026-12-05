@@ -8575,6 +8575,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	if proto != provider.Anthropic {
 		body = s.withoutRefused(p.ID, proto, body)
 	}
+	// a sampling parameter the model turned away by name before, on any
+	// API (samplingFields)
+	if drop := s.samplingTurnedAway(p.ID, model); len(drop) > 0 {
+		body = withoutFields(body, drop...)
+	}
 	// a member of Codex's passthrough the upstream turned away before
 	// (passthrough_refused.go)
 	body = s.withoutRefusedPassthrough(p.ID, proto, body)
@@ -8862,6 +8867,10 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			return res.StatusCode, providerError(p, res.Status, b), false
 		}
 		fs := refusedOptional(res.StatusCode, b, body)
+		// and a sampling parameter the model turned away by name (Copilot's
+		// Auto pick, plugins#2053), remembered for the model alone
+		ss := refusedSampling(res.StatusCode, b, body)
+		fs = append(fs, ss...)
 		// and an earlier turn's thinking sent back inside messages, which
 		// DeepSeek and Kimi want and a stricter vendor turns away (#494)
 		var ms []string
@@ -9016,7 +9025,12 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			}
 			continue
 		}
-		refused = append(refused, fs...)
+		for _, f := range fs {
+			if slices.Contains(ss, f) {
+				f = samplingFieldRefused(f, model)
+			}
+			refused = append(refused, f)
+		}
 		body = withoutFields(body, fs...)
 		for _, f := range ms {
 			refused = append(refused, messageField(f))
@@ -10160,6 +10174,20 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 		} else if req.Format != nil && to != provider.Anthropic && !s.fits(p.ID, schemaRefused(model), to) {
 			req = req.asObject()
 		}
+		if drop := s.samplingTurnedAway(p.ID, model); len(drop) > 0 && (req.Temp != nil || req.TopP != nil) {
+			// a sampling parameter the model turned away by name before
+			// (samplingFields)
+			r := *req
+			for _, f := range drop {
+				switch f {
+				case "temperature":
+					r.Temp = nil
+				case "top_p":
+					r.TopP = nil
+				}
+			}
+			req = &r
+		}
 		if req.LastIsTurn && !req.Resume && req.endsWithAssistant() && !s.fits(p.ID, prefillRefused(model), to) {
 			// a model that takes no prefill is asked to answer after the
 			// client's last, assistant, message (prefill.go, #1447)
@@ -10461,6 +10489,16 @@ func (s *Server) forwardTranslated(ctx context.Context, p provider.Provider, to 
 			r := *req
 			r.Temp, r.TopP = nil, nil
 			req = &r
+			continue
+		}
+		if ss := refusedSampling(res.StatusCode, b, body); len(ss) > 0 {
+			// a sampling parameter the model turns away by name (Copilot's
+			// Auto pick, plugins#2053): asked again without it, and so
+			// from then on for this model alone (samplingFields)
+			log.Printf("gateway: %s turned away %s for %s (%d); sent without it from now on", p.ID, strings.Join(ss, ", "), model, res.StatusCode)
+			for _, f := range ss {
+				s.markUnfit(p.ID, samplingFieldRefused(f, model), to)
+			}
 			continue
 		}
 		if to == provider.Anthropic && req.ThinkOff && res.StatusCode == http.StatusBadRequest && refusesThinkingOff(b) {
@@ -11007,6 +11045,48 @@ var optionalFields = []string{"store", "metadata", tierField, cacheKeyField, "pr
 // unsupported. An invalid value must reach the client without dropping the
 // field or caching it as unsupported for later requests.
 func refusedOptional(status int, msg, body []byte) []string {
+	return refusedFields(status, msg, body, optionalFields)
+}
+
+// samplingFields are the sampling parameters a model can turn away by
+// name, as Copilot's Auto pick does: "Unsupported parameter: 'temperature'
+// is not supported with this model." (plugins#2053, AlanWu-lab). Where an
+// optional field is remembered for the whole provider, one of these is
+// remembered for the model alone (samplingFieldRefused): Copilot's Claude
+// models take temperature, its GPT ones don't.
+var samplingFields = []string{"temperature", "top_p"}
+
+// refusedSampling lists the sampling fields an upstream turned body away
+// for as unsupported, read as refusedOptional reads the optional ones: a
+// value's refusal ("Unsupported value: 'temperature' does not support 0")
+// is not one.
+func refusedSampling(status int, msg, body []byte) []string {
+	return refusedFields(status, msg, body, samplingFields)
+}
+
+// samplingFieldRefused is the name a model's refusal of a sampling field
+// is remembered under in unfit.
+func samplingFieldRefused(field, model string) string { return "sampling " + field + "\x00" + model }
+
+// samplingTurnedAway lists the sampling fields model turned away on the
+// provider before, on whichever API: the field is the model's, not the
+// API's.
+func (s *Server) samplingTurnedAway(providerID, model string) []string {
+	var out []string
+	for _, f := range samplingFields {
+		for _, proto := range []provider.Protocol{provider.Chat, provider.Responses, provider.Anthropic} {
+			if !s.fits(providerID, samplingFieldRefused(f, model), proto) {
+				out = append(out, f)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// refusedFields lists those of fields that body carries and the upstream
+// explicitly rejects as unsupported.
+func refusedFields(status int, msg, body []byte, fields []string) []string {
 	if !badRequest(status) {
 		return nil
 	}
@@ -11019,7 +11099,7 @@ func refusedOptional(status int, msg, body []byte) []string {
 		fault = string(msg)
 	}
 	var out []string
-	for _, f := range optionalFields {
+	for _, f := range fields {
 		if _, ok := m[f]; !ok {
 			continue
 		}
