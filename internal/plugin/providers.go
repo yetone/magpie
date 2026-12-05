@@ -170,6 +170,7 @@ type Provider struct {
 	Name    string   `json:"name"`
 	NPM     string   `json:"npm"`
 	API     string   `json:"api"`
+	Website string   `json:"website,omitempty"`
 	Methods []Method `json:"methods"`
 	// Icon is the picture the plugin gives the provider, as it said it:
 	// an https URL or a data:image URI (internal/provider keeps it)

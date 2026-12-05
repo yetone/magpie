@@ -2420,6 +2420,7 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     options: { ...(cfg?.options ?? {}) },
     npm: cfg?.npm ?? md?.npm,
     api: cfg?.api ?? md?.api,
+    website: websiteOf(cfg?.website),
     // magpie's own field: the plugin serves a decision API (System One)
     // for this provider, asked at its base /systemone through its fetch
     decide: cfg?.decide === true,
@@ -2828,6 +2829,18 @@ function iconOf(a) {
   return ok(readJSON(path.join(dir, "package.json"))?.magpie?.icon)
 }
 
+// websiteOf is the provider's site a plugin gives magpie to show on its card.
+// Only an absolute https URL is carried to the GUI.
+function websiteOf(v) {
+  const s = typeof v === "string" ? v.trim() : ""
+  try {
+    const u = new URL(s)
+    return u.protocol === "https:" && u.hostname ? u.href : ""
+  } catch {
+    return ""
+  }
+}
+
 // concurrencyOf is how many requests the plugin says each of its accounts
 // takes at once, magpie's own field: the auth hook's maxConcurrency, else
 // package.json's magpie.maxConcurrency. A whole number over 0, else none
@@ -2959,6 +2972,7 @@ function rowOf(id, a, keys, stored, p, own) {
     name: p.name,
     npm: p.npm ?? "",
     api: p.api ?? "",
+    website: p.website ?? "",
     methods: methods(a.auth),
     single: a.auth.single === true,
     // its accounts can be brought in from a file (auth.import), and which

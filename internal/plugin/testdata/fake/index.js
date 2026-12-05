@@ -79,6 +79,7 @@ export const FakePlugin = async ({ client, magpie }) => ({
       // plugin's https://api.mistral.ai/v1, #5464); the loader's fetch
       // still sends to $FAKE_BASE
       api: process.env.FAKE_API || "https://fake.invalid/v1",
+      website: process.env.FAKE_WEBSITE,
       models: {
         "fake-1": { name: "Fake One", limit: { context: 1000, output: 100 } },
         "fake-claude": { name: "Fake Claude", provider: { npm: "@ai-sdk/anthropic" }, modalities: { input: ["text", "image"], output: ["text"] }, limit: { context: 2000, output: 200 } },
