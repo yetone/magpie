@@ -359,3 +359,24 @@ func remove(home string) {
 		os.RemoveAll(home)
 	}
 }
+
+// CompactEnv sets the process's environment again to only what it holds
+// now. On Unix a variable unset leaves its slot in the environment Go
+// keeps, and os.Environ() copies every slot: after a package's earlier
+// tests set and cleaned up their variables, one call copied ~25,000 of
+// them (401 KB) for 144 live in internal/gui. A test that bounds what a
+// call allocates, where the call reads the environment, compacts it first
+// (#7032).
+func CompactEnv(t testing.TB) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return // Windows' environment is the system's, with no slots kept
+	}
+	kept := os.Environ()
+	os.Clearenv()
+	for _, kv := range kept {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			os.Setenv(k, v)
+		}
+	}
+}

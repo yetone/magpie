@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/testenv"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -137,9 +138,14 @@ func TestSessionsListMakesOnlyTheGatewayRowsItShows(t *testing.T) {
 	// a session grows, as one being worked in does
 	// It grows before each of five polls. TotalAlloc is the whole
 	// process's, so another test's goroutine still at work counts into a
-	// poll (3.60 MB against the 3.55 MB bound on a busy mote, 4.16 MB on
-	// macOS CI, #7032): the least of the five is the poll's own, as a
-	// burst lands in one round, not in all five.
+	// poll: the least of the five is the poll's own, as a burst lands in
+	// one round, not in all five. A poll reads the environment ~6 times
+	// (provider.Hold's environSum), and after the package's earlier tests
+	// set and unset their variables each read copied ~25,000 slots, 401
+	// KB, for 144 live: a poll took 3.44-3.57 MB in every round of a full
+	// package run against the 3.55 MB bound, and 3.56 MB on macOS CI
+	// (#7032). Compacted, it is 1.06-1.17 MB, as when the test runs alone.
+	testenv.CompactEnv(t)
 	id := "00000002-1111-2222-3333-444444444444"
 	p := filepath.Join(proj, id+".jsonl")
 	alloc := ^uint64(0)
