@@ -34,7 +34,7 @@ func TestSignInAndLibraryFilesAreNoAgent(t *testing.T) {
 				"RTK.md":               "rtk\n",
 				"hooks.json":           `{"hooks":{}}`,
 				"agents/reviewer.toml": "name = \"reviewer\"\n",
-				"config.toml":          "[mcp_servers.fs]\ncommand = \"npx\"\n\n[shell_environment_policy]\nset = { A = \"1\" }\n",
+				"config.toml":          "[mcp_servers.fs]\ncommand = \"npx\"\n\n[shell_environment_policy]\nset = { A = \"1\" }\n\n[sandbox_workspace_write]\nwritable_roots = [\"/home/me/.local/share/rtk\"]\n",
 			},
 			own: []files{
 				{"config.toml": "model = \"gpt-5.5\"\n\n[mcp_servers.fs]\ncommand = \"npx\"\n"},

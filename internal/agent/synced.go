@@ -21,9 +21,10 @@ import (
 // target after the app that made it one is gone.
 var (
 	// ~/.codex: AGENTS.md, hooks.json, agents/<name>.toml, rtk's RTK.md,
-	// and in config.toml the MCP servers and the variables
+	// and in config.toml the MCP servers, the variables and the sandbox's
+	// root for rtk's folder (sandbox_workspace_write.writable_roots)
 	codexSynced     = []string{"AGENTS.md", "hooks.json", "agents/", "RTK.md"}
-	codexSyncedKeys = map[string][]string{"config.toml": {"mcp_servers", "shell_environment_policy"}}
+	codexSyncedKeys = map[string][]string{"config.toml": {"mcp_servers", "shell_environment_policy", "sandbox_workspace_write"}}
 	// ~/.claude: CLAUDE.md, agents/, commands/ (the skill router's too),
 	// rules/, rtk's RTK.md, and in settings.json the hooks, permissions
 	// (the router's allow, MCP tools turned off), variables and plugins;

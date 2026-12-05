@@ -1253,6 +1253,9 @@ func KeepLinked(ctx context.Context, interval time.Duration) {
 		// Claude Code's auto-compaction beside a bili plugin magpie
 		// installed before it kept it on
 		keepBiliCompact()
+		// rtk's folder in Codex's sandbox, for a Codex RTK was switched
+		// on for before magpie gave it one (rtk_codex_roots.go)
+		keepCodexRTKRoot()
 		// bili start, while an agent goes through its /bili/ prefix
 		keepBiliServe(ctx)
 		// the skills and prompts of a Remote magpie's Library, when

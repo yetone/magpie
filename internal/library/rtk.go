@@ -62,6 +62,9 @@ type rtkSpec struct {
 	// blocked says why rtk's installer mustn't be run for the agent as it
 	// is where it lives (this machine, or its WSL distro), "" when it can be
 	blocked func(a *agent.Agent) string
+	// settle is what magpie gives the agent beside the hook, once the
+	// installer has added it, for rtk to work there (remove takes it out)
+	settle func(a *agent.Agent) error
 }
 
 func contains(path, s string) bool {
@@ -115,16 +118,18 @@ var rtkSpecs = map[string]rtkSpec{
 		},
 		files: func(a *agent.Agent) []string {
 			d := rtkCodexDir(a)
-			return []string{filepath.Join(d, "hooks.json"), filepath.Join(d, "AGENTS.md"), filepath.Join(d, "RTK.md")}
+			return []string{filepath.Join(d, "hooks.json"), filepath.Join(d, "AGENTS.md"), filepath.Join(d, "RTK.md"), filepath.Join(d, "config.toml")}
 		},
 		remove: func(a *agent.Agent) error {
 			d := rtkCodexDir(a)
 			return errors.Join(
 				dropHook(filepath.Join(d, "hooks.json"), "hooks.PreToolUse", "rtk hook codex"),
 				dropLines(filepath.Join(d, "AGENTS.md"), rtkRef),
-				rm(filepath.Join(d, "RTK.md")))
+				rm(filepath.Join(d, "RTK.md")),
+				takeCodexRTKRoot(a))
 		},
-		dir: func(a *agent.Agent) string { return rtkCodexDir(a) },
+		dir:    func(a *agent.Agent) string { return rtkCodexDir(a) },
+		settle: giveCodexRTKRoot,
 	},
 	"gemini": {
 		// --hook-only: without it the installer writes its own GEMINI.md
@@ -1117,6 +1122,17 @@ func rtkInstall(bin string, a *agent.Agent) error {
 	}
 	if !sp.has(a) {
 		return fmt.Errorf("rtk's installer didn't add its hook to %s: %s", a.Name, lastLines(out, 3))
+	}
+	return rtkSettle(a, sp)
+}
+
+// rtkSettle runs sp's settle for a, its hook in.
+func rtkSettle(a *agent.Agent, sp rtkSpec) error {
+	if sp.settle == nil {
+		return nil
+	}
+	if err := sp.settle(a); err != nil {
+		return fmt.Errorf("RTK is on for %s, but what it needs beside its hook wasn't set: %w", a.Name, err)
 	}
 	return nil
 }
