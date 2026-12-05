@@ -1322,6 +1322,13 @@ cause:
     subtest of the same test. 27 issues titled "under load" were opened
     on 10-16 and 10-17. Fix the class (wait on state, room on both sides) instead
     of filing one a test.
+  - 12-05: #8781 was filed on 12-03 as a red under load that "passed 3
+    of 3 alone" and went red on macOS CI two days later. It was a real
+    race: moejs's memory limit and the helper's heap watcher guard one
+    cap, and the watcher ended the process while the script's own
+    "memory" reply was still being written, so the agent was told "its
+    runner quit" (5c94454417). When two guards share one limit, the one
+    that loses the race still has to say why.
   - 10-28: the same on a third day. JoeyWu-tech posted a patch for
     #3568 (TestHandedOverGatewayFinishesItsStream, a real handover drop)
     on 10-25, with a reproduction and red-on-old tests. Nobody ported it
