@@ -180,11 +180,19 @@ func recallScopeOf(ctx context.Context) string {
 // name) and the body's own, is one whose reasoning is remembered and
 // given back: one that wants it back or replays it
 // (chatReplaysReasoning), or one that asked for it before
-// (thinkingBackNeeded). Never Mistral, which turns reasoning_content
-// away (#494).
+// (thinkingBackNeeded), or Mistral's, whose reasoning models think
+// again on a tool turn only when the turn before has its thinking: a
+// request from the time of uk.jent's report (Discord) was answered with 0
+// reasoning tokens 3 times of 3 without it, and with reasoning 3 of 3
+// with it put back. Mistral turns reasoning_content away (#494), so its
+// thinking goes back as the typed thinking part it returns it in
+// (recalledReasoning, mistralThinking).
 func (s *Server) recallsReasoning(p provider.Provider, to provider.Protocol, model string, body []byte) bool {
-	if to != provider.Chat || p.VendorPreset() == "mistral" || p.VendorHost() == "api.mistral.ai" {
+	if to != provider.Chat {
 		return false
+	}
+	if recallMistral(p) {
+		return true
 	}
 	host := buildHost(p)
 	if chatReplaysReasoning(host, model) {
@@ -207,7 +215,29 @@ func (s *Server) recalledReasoning(ctx context.Context, p provider.Provider, to 
 	if scope == "" || !s.recall.has(scope) || !s.recallsReasoning(p, to, model, body) {
 		return body
 	}
+	if recallMistral(p) {
+		// the body has been through mistralThinking already, on the
+		// relayed route and the translated one: what is put back goes
+		// the same way, as the thinking part Mistral takes
+		out := recallInto(&s.recall, scope, body)
+		if sameBytes(out, body) {
+			return body
+		}
+		return mistralThinking(out)
+	}
 	return recallInto(&s.recall, scope, body)
+}
+
+// recallMistral is whether p is Mistral's API, which takes an earlier
+// turn's thinking only as a typed part of its content.
+func recallMistral(p provider.Provider) bool {
+	return p.VendorPreset() == "mistral" || p.VendorHost() == "api.mistral.ai"
+}
+
+// sameBytes is whether a and b are the one slice: editMessages gives the
+// body back as it came when it changed nothing.
+func sameBytes(a, b []byte) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
 func recallInto(rr *reasoningRecall, scope string, body []byte) []byte {
@@ -227,6 +257,11 @@ func recallInto(rr *reasoningRecall, scope string, body []byte) []byte {
 			return false
 		}
 		if t := reasoningText(m); t != "" && t != noReasoning {
+			return false
+		}
+		// thinking the client kept, as a typed part (Mistral's own, or
+		// what mistralThinking made of its reasoning_content)
+		if _, think, ok := partsText(m["content"]); ok && strings.TrimSpace(think) != "" {
 			return false
 		}
 		var got []*recallEntry
@@ -349,7 +384,7 @@ func (t *recallTap) chunk(l []byte) {
 	}
 	t.sse, t.whole = true, nil
 	d = bytes.TrimSpace(d)
-	if !bytes.Contains(d, []byte(`"reasoning`)) && !bytes.Contains(d, []byte(`"tool_calls"`)) {
+	if !bytes.Contains(d, []byte(`"reasoning`)) && !bytes.Contains(d, []byte(`"tool_calls"`)) && !bytes.Contains(d, []byte(`"thinking"`)) {
 		return
 	}
 	var c struct {
@@ -371,7 +406,9 @@ func (t *recallTap) chunk(l []byte) {
 type recallMessage struct {
 	ReasoningContent *string `json:"reasoning_content"`
 	Reasoning        *string `json:"reasoning"`
-	ToolCalls        []struct {
+	// Mistral's: typed parts, its thinking among them (#483)
+	Content   json.RawMessage `json:"content"`
+	ToolCalls []struct {
 		Index    *int   `json:"index"`
 		ID       string `json:"id"`
 		Function struct {
@@ -386,6 +423,9 @@ func (t *recallTap) add(m recallMessage) {
 		t.think.WriteString(*m.ReasoningContent)
 	case m.Reasoning != nil:
 		t.think.WriteString(*m.Reasoning)
+	}
+	if _, think, ok := partsText(m.Content); ok {
+		t.think.WriteString(think)
 	}
 	if t.think.Len() > recallOne {
 		t.over = true

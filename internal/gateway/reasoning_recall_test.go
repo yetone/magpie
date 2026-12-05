@@ -333,3 +333,154 @@ func TestRecallLeavesBodyAlone(t *testing.T) {
 		t.Errorf("glm was given reasoning: %s", got)
 	}
 }
+
+// mistralToolLoop plays Mistral's Chat API with a reasoning model on a
+// tool loop: a message with a field Mistral doesn't take is refused as
+// Mistral refuses it (mistralRefuseMessages, #494); one ending in a user
+// message is answered with thinking, as the typed part Mistral sends it
+// in (#483), and a call (id from next); one ending in a tool result with
+// text. Streamed or whole, as asked.
+type mistralToolLoop struct {
+	mu    sync.Mutex
+	got   [][]byte
+	n     int
+	think string
+}
+
+func (u *mistralToolLoop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	u.mu.Lock()
+	u.got = append(u.got, body)
+	u.n++
+	id := fmt.Sprintf("Mx7q%dAbc", u.n)
+	u.mu.Unlock()
+	if code, reply := mistralRefuseMessages(body); code != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		io.WriteString(w, reply)
+		return
+	}
+	var q struct {
+		Stream   bool             `json:"stream"`
+		Messages []map[string]any `json:"messages"`
+	}
+	json.Unmarshal(body, &q)
+	last, _ := q.Messages[len(q.Messages)-1]["role"].(string)
+	part := func(s string) string {
+		b, _ := json.Marshal(s)
+		return `{"type":"thinking","thinking":[{"type":"text","text":` + string(b) + `}]}`
+	}
+	call := `{"id":"` + id + `","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"main.go\"}"},"index":0}`
+	if !q.Stream {
+		w.Header().Set("Content-Type", "application/json")
+		if last == "tool" {
+			io.WriteString(w, `{"id":"x","object":"chat.completion","model":"mistral-medium-3.5","choices":[{"index":0,"message":{"role":"assistant","content":[`+part("Found it.")+`,{"type":"text","text":"It is in main.go."}]},"finish_reason":"stop"}]}`)
+			return
+		}
+		io.WriteString(w, `{"id":"x","object":"chat.completion","model":"mistral-medium-3.5","choices":[{"index":0,"message":{"role":"assistant","content":[`+part(u.think)+`],"tool_calls":[`+call+`]},"finish_reason":"tool_calls"}]}`)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	chunk := func(delta, finish string) string {
+		return `data: {"id":"x","object":"chat.completion.chunk","model":"mistral-medium-3.5","choices":[{"index":0,"delta":` + delta + `,"finish_reason":` + finish + `}]}` + "\n\n"
+	}
+	if last == "tool" {
+		io.WriteString(w, chunk(`{"role":"assistant","content":[`+part("Found it.")+`]}`, "null")+
+			chunk(`{"content":"It is in main.go."}`, `"stop"`)+"data: [DONE]\n\n")
+		return
+	}
+	half := len(u.think) / 2
+	io.WriteString(w, chunk(`{"role":"assistant","content":[`+part(u.think[:half])+`]}`, "null")+
+		chunk(`{"content":[`+part(u.think[half:])+`]}`, "null")+
+		chunk(`{"content":"","tool_calls":[`+call+`]}`, `"tool_calls"`)+"data: [DONE]\n\n")
+}
+
+func (u *mistralToolLoop) last() []byte {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.got[len(u.got)-1]
+}
+
+// callTurnSent is the request's assistant message with calls, raw.
+func callTurnSent(t *testing.T, body []byte) json.RawMessage {
+	t.Helper()
+	for _, raw := range sentMessages(t, body) {
+		var m map[string]any
+		json.Unmarshal(raw, &m)
+		if m["role"] == "assistant" && m["tool_calls"] != nil {
+			return raw
+		}
+	}
+	t.Fatalf("no assistant message with calls in %s", body)
+	return nil
+}
+
+// uk.jent on Discord: on Mistral's API a reasoning model thinks again on
+// a tool turn only when the turn before has its thinking. Their request
+// from the time of the report had 0 reasoning tokens 3 times of 3 without
+// it, and reasoning 3 of 3 with it put back by hand. A client that keeps
+// no reasoning (Grok Build 2.0) is given the thinking Mistral sent with
+// the calls back, as the typed thinking part Mistral takes, never in
+// reasoning_content, which it turns away (#494). A client's own thinking,
+// in either shape, goes as it would have; another client gets none.
+func TestMistralGetsItsThinkingBack(t *testing.T) {
+	setup(t, provider.Chat, &fake{})
+	up := &mistralToolLoop{think: "The user wants the login bug. main.go has the handler; read it first."}
+	us := httptest.NewServer(up)
+	defer us.Close()
+	chatProvider(t, us.URL, provider.Provider{ID: "mi", Preset: "mistral", Models: []string{"mistral-medium-3.5"}})
+	srv := New()
+	grok := TokenFor("grok")
+	calls := func(id string) string {
+		return `[{"id":"` + id + `","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"main.go\"}"}}]`
+	}
+	thinking := func(s string) string {
+		b, _ := json.Marshal(s)
+		return `{"type":"thinking","thinking":[{"type":"text","text":` + string(b) + `}]}`
+	}
+	for _, stream := range []bool{true, false} {
+		ask := func(key, extra, id string) (int, string) {
+			body := strings.Replace(calledBack(stream, id, "read_file", extra), "ds/deepseek-v4.1-flash", "mi/mistral-medium-3.5", 1)
+			return grokBuildAsks(t, srv, key, body)
+		}
+		code, reply := grokBuildAsks(t, srv, grok, fmt.Sprintf(`{"model":"mi/mistral-medium-3.5","stream":%t,%s,"messages":[
+			{"role":"system","content":"You are Grok Build."},
+			{"role":"user","content":"where is the login bug?"}]}`, stream, grokTools))
+		if code != 200 {
+			t.Fatalf("stream %t, first ask: %d %s", stream, code, reply)
+		}
+		i := strings.Index(reply, `"id":"Mx7q`)
+		if i < 0 {
+			t.Fatalf("stream %t: no call in %s", stream, reply)
+		}
+		id := reply[i+6:]
+		id = id[:strings.IndexByte(id, '"')]
+
+		code, reply = ask(grok, "", id)
+		if code != 200 {
+			t.Fatalf("stream %t, the call sent back: %d %s", stream, code, reply)
+		}
+		sameJSON(t, callTurnSent(t, up.last()), `{"role":"assistant","content":[`+thinking(up.think)+`],"tool_calls":`+calls(id)+`}`)
+
+		// a client that kept it in reasoning_content: its own, once
+		if code, reply = ask(grok, `,"reasoning_content":"my own words"`, id); code != 200 {
+			t.Fatalf("stream %t, own reasoning: %d %s", stream, code, reply)
+		}
+		sameJSON(t, callTurnSent(t, up.last()), `{"role":"assistant","content":[`+thinking("my own words")+`],"tool_calls":`+calls(id)+`}`)
+		// and as Mistral's own part
+		body := strings.Replace(calledBack(stream, id, "read_file", ""), `"content":"","tool_calls"`, `"content":[`+thinking("kept as a part")+`],"tool_calls"`, 1)
+		body = strings.Replace(body, "ds/deepseek-v4.1-flash", "mi/mistral-medium-3.5", 1)
+		if code, reply = grokBuildAsks(t, srv, grok, body); code != 200 {
+			t.Fatalf("stream %t, own part: %d %s", stream, code, reply)
+		}
+		sameJSON(t, callTurnSent(t, up.last()), `{"role":"assistant","content":[`+thinking("kept as a part")+`],"tool_calls":`+calls(id)+`}`)
+
+		// another agent's key sending the same id is given none of it
+		if code, reply = ask(TokenFor("opencode"), "", id); code != 200 {
+			t.Fatalf("stream %t, another client: %d %s", stream, code, reply)
+		}
+		if turn := callTurnSent(t, up.last()); strings.Contains(string(turn), "thinking") {
+			t.Errorf("stream %t: another client was given the thinking: %s", stream, turn)
+		}
+	}
+}
