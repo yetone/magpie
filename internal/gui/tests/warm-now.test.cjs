@@ -13,7 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { provPrefsProviders, openProvPrefs, inEditor } = require("./reader.cjs");
+const { provPrefsProviders, openProvPrefs, inEditor, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const WHY = "429 Too Many Requests: {\"detail\":\"usage limit reached\"} https://chatgpt.com/backend-api/codex/responses-with-a-very-long-unbroken-reason";
@@ -90,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [], asked = [];
-        page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+        recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
         await page.route("**/*", serve(lang, asked, ["a@example.com", "B@Example.com"], ["own@example.com"]));
         await openProvPrefs(page, "codex");
         const row = page.locator(".editor .prov-prefs #warmNowRow");
@@ -169,7 +169,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [], asked = [];
-        page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+        recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
         await page.route("**/*", serve(lang, asked, undefined, ALL.map((r) => r.user)));
         await openProvPrefs(page, "claude");
         const row = page.locator(".editor .prov-prefs #claudeWarmNowRow"), go = row.locator("button");
@@ -206,7 +206,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(60000);
     const errors = [];
-    page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+    recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
     await page.route("**/*", serve("en", [], undefined, undefined));
     await openProvPrefs(page, "codex");
     await page.locator(".editor .prov-prefs #warmAtSegs .opt").first().waitFor();

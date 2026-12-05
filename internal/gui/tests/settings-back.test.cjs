@@ -10,6 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 
@@ -52,7 +53,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultTimeout(6000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [];
-        page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); });
+        recordNavigationErrors(page, engine, errors);
         await page.route("**/*", server(lang, false));
         await page.goto("http://magpie.test/?view=usage");
         const back = page.locator("#navBack");

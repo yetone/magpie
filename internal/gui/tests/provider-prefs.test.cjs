@@ -13,7 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { provPrefsProviders, openProvPrefs, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { provPrefsProviders, openProvPrefs, watchSettingsReads, settingsDrawn, recordNavigationErrors } = require("./reader.cjs");
 // overName: each shown row of the editor whose control lies over its
 // name. Each control stands beside its name: at 420, Warm up on reset's
 // switch, "Weekly and 5-hour" kept on one line, ran past its column and
@@ -70,12 +70,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [], posted = [];
-        page.on("pageerror", (e) => {
-          // a goto cuts off a fetch in flight, and WebKit reports it "due to
-          // access control checks" (#1350): not this test's
-          if (engine === "webkit" && /due to access control checks/.test(e.message)) return;
-          errors.push(e.message);
-        });
+        recordNavigationErrors(page, engine, errors);
         await page.route("**/*", serve(lang, posted));
 
         await openProvPrefs(page, "codex");

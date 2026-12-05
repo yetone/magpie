@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 const { strings } = require("./strings.cjs");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const { I18N } = strings();
@@ -65,7 +66,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const page = await (await browser.newContext({ viewport: { width: mode === "panel" ? 420 : 1100, height: 720 }, reducedMotion: "reduce" })).newPage();
         page.setDefaultTimeout(8000);
         page.setDefaultNavigationTimeout(60000);
-        page.on("pageerror", (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message) && !(engine === "webkit" && /due to access control checks/.test(e.message))) errors.push(e.message); });
+        recordNavigationErrors(page, engine, errors, (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) errors.push(e.message); });
         await page.route("**/*", ctl.serve);
         await page.goto(`http://magpie.test/?mode=${mode}`);
         return page;
@@ -139,7 +140,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     const page = await (await browser.newContext({ viewport: { width: 1100, height: 720 }, reducedMotion: "reduce" })).newPage();
     page.setDefaultTimeout(8000);
     page.setDefaultNavigationTimeout(60000);
-    page.on("pageerror", (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message) && !(engine === "webkit" && /due to access control checks/.test(e.message))) errors.push(e.message); });
+    recordNavigationErrors(page, engine, errors, (e) => { if (!/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) errors.push(e.message); });
     await page.route("**/*", ctl.serve);
     await page.goto("http://magpie.test/?mode=panel");
     await labelIs(page, "Update");

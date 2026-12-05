@@ -13,7 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn, provPrefsProviders, openProvPrefs, inEditor } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, provPrefsProviders, openProvPrefs, inEditor, recordNavigationErrors } = require("./reader.cjs");
 
 const scrolls = (page) => page.evaluate(() => [scrollY, Math.round(document.querySelector("#codexResetWaitRow .name").getBoundingClientRect().top)].join(","));
 
@@ -74,7 +74,7 @@ async function open(t, engine, lang, width, extra, posts) {
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(60000);
   const errors = [];
-  page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+  recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
   await page.route("**/*", server(lang, users, posts, extra));
   await watchSettingsReads(page);
   await openProvPrefs(page, "codex");

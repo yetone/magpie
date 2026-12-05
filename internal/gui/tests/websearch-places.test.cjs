@@ -16,6 +16,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 const { strings } = require("./strings.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
@@ -115,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       page.errors = [];
-      page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; page.errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+      recordNavigationErrors(page, engine, page.errors); // a goto in WebKit can cut off a fetch (#1350)
       await page.route("**/*", f.route);
       await page.addInitScript(() => { localStorage.setItem("magpie.libTab", "mcp"); });
       await page.goto("http://magpie.test/" + where);

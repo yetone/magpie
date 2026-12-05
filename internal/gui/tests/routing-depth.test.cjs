@@ -14,7 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { reach } = require("./reader.cjs");
+const { reach, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const now = new Date();
@@ -81,7 +81,7 @@ async function open(t, engine, lang, width = 1100) {
   const errors = [];
   // WebKit reports a read a reload cuts off as a page error even when the
   // page catches it (the savings read on the Routing page; #8841 is the class)
-  page.on("pageerror", (error) => { if (engine === "webkit" && /due to access control checks/.test(error.message)) return; errors.push(error.message); });
+  recordNavigationErrors(page, engine, errors);
   const live = { pending: [], queued: [], seq: 1 };
   await page.route("**/*", serve(lang, live));
   const ready = async () => {

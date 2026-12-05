@@ -14,7 +14,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const vm = require("node:vm");
 const { chromium, webkit } = require("playwright");
-const { watchSettingsReads, settingsDrawn, provPrefsProviders, openProvPrefs, inEditor } = require("./reader.cjs");
+const { watchSettingsReads, settingsDrawn, provPrefsProviders, openProvPrefs, inEditor, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 test("plugin check-in saved choices take precedence over derived defaults", async () => {
@@ -130,7 +130,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [], asked = [];
-      page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+      recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
       await page.route("**/*", serve(lang, asked));
       await watchSettingsReads(page);
       await page.goto("http://magpie.test/?view=usage");
@@ -179,7 +179,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
-      page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+      recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
       await page.route("**/*", serve(lang, [], [{ id: "otherco", name: "OtherCo", on: true, checkins: [] }]));
       await watchSettingsReads(page);
       for (const [id, other] of [["fakeco", "otherco"], ["otherco", "fakeco"]]) {
@@ -201,7 +201,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
-      page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+      recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
       await page.route("**/*", serve(lang, [], [], true));
       await watchSettingsReads(page);
       await openProvPrefs(page, "fakeco");
@@ -221,7 +221,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [], asked = [];
-      page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+      recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
       await page.route("**/*", serve(lang, asked));
       await watchSettingsReads(page);
       await openProvPrefs(page, "fakeco");

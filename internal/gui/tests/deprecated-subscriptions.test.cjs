@@ -15,6 +15,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const pkg = (id) => `@magpie-community/opencode-${id}-auth`;
@@ -78,13 +79,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
-      // A reload kills the page's own background reads (the web update
-      // poll, What's new), and WebKit reports each killed fetch as a page
-      // error on the page it leaves (#1350, #3484): not this test's.
-      page.on("pageerror", (e) => {
-        if (engine === "webkit" && /^Fetch API cannot load .* due to access control checks/.test(e.message)) return;
-        errors.push(e.message);
-      });
+      recordNavigationErrors(page, engine, errors);
       const calls = [];
       await page.route("**/*", serve(lang, calls));
       await page.goto("http://magpie.test/?view=providers");

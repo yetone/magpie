@@ -5,7 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { provPrefsProviders, inEditor } = require("./reader.cjs");
+const { provPrefsProviders, inEditor, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const NAMES = { codex: "Codex", claude: "Claude Code", "agy-cli": "Antigravity CLI" };
@@ -41,8 +41,7 @@ async function open(t, engine, lang, width, web = false) {
   page.setDefaultNavigationTimeout(60000);
   await page.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "Linux x86_64" }));
   const errors = [];
-  page.on("pageerror", (e) => {
-    if (engine === "webkit" && /due to access control checks/.test(e.message)) return;
+  recordNavigationErrors(page, engine, errors, (e) => {
     // WebKit under load reports a ResizeObserver loop as a page error (#8283)
     if (engine === "webkit" && e.message === "ResizeObserver loop completed with undelivered notifications.") return;
     errors.push(e.message);

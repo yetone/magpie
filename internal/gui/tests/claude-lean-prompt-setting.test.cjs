@@ -10,7 +10,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { provPrefsProviders, openProvPrefs, inEditor, watchSettingsReads, settingsDrawn } = require("./reader.cjs");
+const { provPrefsProviders, openProvPrefs, inEditor, watchSettingsReads, settingsDrawn, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const words = {
@@ -56,12 +56,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [];
-      page.on("pageerror", (e) => {
-        // Navigating to Settings can cut off the previous view's reads in
-        // WebKit: lanes, then privacy-model, passkeys and update (#5832, #1350)
-        if (engine === "webkit" && /\/magpie\.test\/api\/[^ ]* due to access control checks\.?$/.test(e.message)) return;
-        errors.push(e.message);
-      });
+      // Navigating to Settings can cut off the previous view's reads in
+      // WebKit: lanes, then privacy-model, passkeys and update (#5832, #1350)
+      recordNavigationErrors(page, engine, errors);
       const saved = [];
       await page.route("**/*", serve(lang, saved));
       await openProvPrefs(page, "claude");

@@ -12,6 +12,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const ark = "https://ark.cn-beijing.volces.com";
@@ -75,7 +76,7 @@ async function open(t, engine, lang, width, keys) {
   const errors = [];
   // a goto in WebKit can cut off a fetch the page still has out (Settings'
   // backup and data folder reads), which it reports as an error
-  page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); });
+  recordNavigationErrors(page, engine, errors);
   const st = { keys, posts: [] };
   await page.route("**/*", serve(lang, st));
   await page.goto("http://magpie.test/?view=providers");

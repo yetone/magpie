@@ -18,7 +18,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { provPrefsProviders } = require("./reader.cjs");
+const { provPrefsProviders, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(process.env.MAGPIE_ASSETS || path.join(__dirname, "../assets"));
 const models = [{ value: "gpt-5.5", label: "GPT-5.5", ref: "openai/gpt-5.5" }];
@@ -92,8 +92,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       page.errors = [];
-      page.on("pageerror", (e) => {
-        if (engine === "webkit" && /due to access control checks/.test(e.message)) return; // a goto in WebKit can cut off a fetch (#1350)
+      // a goto in WebKit can cut off a fetch (#1350)
+      recordNavigationErrors(page, engine, page.errors, (e) => {
         if (/^ResizeObserver loop completed with undelivered notifications/.test(e.message)) return;
         page.errors.push(e.message);
       });

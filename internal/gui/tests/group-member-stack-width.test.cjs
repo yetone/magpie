@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const icons = ["openai", "claudecode-color", "deepseek", "qwen", "google"];
@@ -52,7 +53,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const context = await browser.newContext({ viewport: { width, height: 1100 }, reducedMotion: "reduce" });
         t.after(() => context.close());
         const page = await context.newPage(), errors = [], posts = [];
-        page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch, the routing savings' among them (#1350)
+        recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch, the routing savings' among them (#1350)
         await page.route("**/*", serve(lang, posts));
         await page.goto("http://magpie.test/?view=groups");
         const card = page.locator('.rt-group[data-id="parent"]');

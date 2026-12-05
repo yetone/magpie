@@ -13,7 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { provPrefsProviders, openProvPrefs, inEditor } = require("./reader.cjs");
+const { provPrefsProviders, openProvPrefs, inEditor, recordNavigationErrors } = require("./reader.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const L = {
@@ -71,7 +71,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);
       const errors = [], saved = [], checks = [];
-      page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+      recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
       const egress = { now: { state: "unsupported", loc: "CN", via: "direct" } };
       const settings = { lang, theme: "light", redact: true, claudeNoExtraUsage: true };
       await page.route("**/*", serve(lang, w, egress, settings, saved, checks));
@@ -134,7 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(60000);
     const errors = [];
-    page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+    recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
     const egress = { now: { state: "unknown", loc: "XX", via: "direct" } };
     const settings = { lang: "en", theme: "light" };
     await page.route("**/*", serve("en", L.en, egress, settings, [], []));

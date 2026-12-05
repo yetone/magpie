@@ -14,7 +14,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
-const { provPrefsProviders, openProvPrefs, inEditor } = require("./reader.cjs");
+const { provPrefsProviders, openProvPrefs, inEditor, recordNavigationErrors } = require("./reader.cjs");
 
 const ZONE = "America/New_York";
 const assets = path.resolve(__dirname, "../assets");
@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);
         const errors = [], asked = [], zones = [];
-        page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+        recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
         await page.route("**/*", serve(lang, asked, ["a@example.com", "B@Example.com"], zones));
         await openProvPrefs(page, "codex");
         const rows = page.locator(".editor .prov-prefs #codexWarmList .warm-own");
@@ -144,7 +144,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(60000);
     const errors = [];
-    page.on("pageerror", (e) => { if (engine === "webkit" && /due to access control checks/.test(e.message)) return; errors.push(e.message); }); // a goto in WebKit can cut off a fetch (#1350)
+    recordNavigationErrors(page, engine, errors); // a goto in WebKit can cut off a fetch (#1350)
     await page.route("**/*", serve("en", [], ["a@example.com"]));
     await openProvPrefs(page, "codex");
     await page.locator(".editor .prov-prefs #warmAtSegs .opt").first().waitFor();

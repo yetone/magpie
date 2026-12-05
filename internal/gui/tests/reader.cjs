@@ -401,10 +401,10 @@ async function openPage(page, view) {
 // as an access-control page error. Which reads are still out when it does
 // depends on timing (autobackup and datafolder, passkeys, update?lang=…),
 // so any /api read is let off, in WebKit only.
-function recordNavigationErrors(page, engine, errors) {
+function recordNavigationErrors(page, engine, errors, onError = (e) => errors.push(e.message)) {
   page.on("pageerror", (e) => {
-    if (engine === "webkit" && /\/magpie\.test\/api\/\S* due to access control checks\.?$/.test(e.message)) return;
-    errors.push(e.message);
+    if (engine === "webkit" && /due to access control checks/.test(`${e.message}\n${e.stack || ""}`)) return;
+    onError(e);
   });
 }
 
