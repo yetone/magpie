@@ -423,6 +423,7 @@ func onMachineAll(home, cfg string) []*Agent {
 		air(home, cfg),
 		airIDE(home, cfg),
 		copilot(home, cfg),
+		copilotApp(home),
 		crush(home, cfg),
 		dsh(home),
 		dsbot(home),

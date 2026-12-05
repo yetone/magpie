@@ -37,6 +37,7 @@ var noLibrary = map[string]string{
 	"popagent":          "has its own MCP servers and skills folder settings, not looked at (#5897)",
 	"raycast":           "not looked at (#5897)",
 	"tinycast":          "has its own MCP servers in its Settings, not looked at (#5897)",
+	"copilot-app":       "reads Copilot CLI's ~/.copilot, whose row the Library has; what the app reads there not looked at (#5897)",
 	"kirocrew":          "not looked at (#5897)",
 	"t3code":            "not looked at (#5897)",
 	"orca":              "runs Codex and Claude Code, which have their own; Claude Code's target writes the accounts Orca manages too (agent.OrcaClaudeConfigs)",

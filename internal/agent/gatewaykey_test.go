@@ -227,6 +227,7 @@ func TestPinnedGatewayKeyForEveryWriter(t *testing.T) {
 			"alma":         almaKey(),
 			"cherrystudio": cherryKey(CherryStudioLink(gw)),
 			"cindy":        cindy.Auth.APIKey,
+			"copilot-app":  strings.TrimPrefix(copilotAppWant(gw).Auth, "Bearer "),
 			"copilotjb":    jbKey,
 			"cursor":       cursorLocalEnv(gw)[cursorLocalVars[1]],
 			"hanako":       hanakoProvider().APIKey,
