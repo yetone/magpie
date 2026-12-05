@@ -280,7 +280,9 @@ func LastUpdated(pkg string, since time.Time) (Updated, bool) {
 func CheckUpdates(ctx context.Context) (Updates, error) {
 	var es, gits []Entry
 	var names []string
+	listed := map[string]bool{}
 	for _, e := range Load().Plugins {
+		listed[e.Spec], listed[Name(e.Spec)] = true, true
 		// a git one's package may be on npm too, as someone else's: its
 		// repository is asked instead
 		if IsGit(e.Spec) && !e.Off {
@@ -313,6 +315,10 @@ func CheckUpdates(ctx context.Context) (Updates, error) {
 				updateGoes(e.Spec)
 			}
 		}
+		// a plugin removed, or its spec changed, while its update was
+		// held: kept on file, it would have the next look come every
+		// lookAgainAtLeast for good
+		forgetHoldsBut(listed)
 	}()
 	// a git one waits for the reader whoever's it is, unless they switched
 	// its automatic updates on: its repository's newest commit is nobody's

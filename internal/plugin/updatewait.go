@@ -1,10 +1,18 @@
 package plugin
 
 import (
+	"encoding/json"
+	"errors"
+	"io/fs"
 	"log"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yetone/magpie/internal/settings"
+	"github.com/yetone/magpie/internal/steady"
 )
 
 // An update magpie makes by itself (the hourly look, CheckUpdates, and a
@@ -40,11 +48,72 @@ var fetchedAt atomic.Int64
 func noteFetch() { fetchedAt.Store(time.Now().UnixNano()) }
 
 // heldUpdates is the updates magpie found and holds, by the plugin's spec (or
-// a moved built-in's package), with when each was first held.
+// a moved built-in's package), with when each was first held. When is kept
+// on file (plugin-holds.json), not only in memory: a magpie that starts
+// again, as it does for each of its own updates, held every update from
+// scratch, and someone whose agents never stopped for an hour and who
+// updated magpie more often than every holdAtMost never had a plugin
+// updated at all (Norethcy on X: Antigravity, Kiro and WorkBuddy stayed
+// at the versions from before the hold, for a day and counting).
 var heldUpdates struct {
 	sync.Mutex
+	// since is the last good read of the file at path, for when it
+	// can't be read: a failed read is not "held from now on"
+	path  string
 	since map[string]time.Time
 	said  map[string]string // the version last logged as waiting
+}
+
+func holdsPath() string { return filepath.Join(settings.Dir(), "plugin-holds.json") }
+
+// heldSince reads when each update was first held; heldUpdates is locked.
+func heldSince() map[string]time.Time {
+	p := holdsPath()
+	if heldUpdates.path != p {
+		heldUpdates.path, heldUpdates.since, heldUpdates.said = p, nil, map[string]string{}
+	}
+	if heldUpdates.said == nil {
+		heldUpdates.said = map[string]string{}
+	}
+	b, err := steady.ReadFile(p)
+	var since map[string]time.Time
+	if err == nil {
+		err = json.Unmarshal(b, &since)
+	} else if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		// unread: what was read last, or nothing held yet
+		if heldUpdates.since == nil {
+			heldUpdates.since = map[string]time.Time{}
+		}
+		return heldUpdates.since
+	}
+	if since == nil {
+		since = map[string]time.Time{}
+	}
+	heldUpdates.since = since
+	return since
+}
+
+// writeHeld writes since as plugin-holds.json, or removes it when nothing
+// is held; heldUpdates is locked.
+func writeHeld(since map[string]time.Time) {
+	heldUpdates.since = since
+	if len(since) == 0 {
+		if err := os.Remove(heldUpdates.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("plugin holds: %v", err)
+		}
+		return
+	}
+	b, _ := json.Marshal(since)
+	err := os.MkdirAll(filepath.Dir(heldUpdates.path), 0o700)
+	if err == nil {
+		err = steady.WriteFile(heldUpdates.path, b, 0o600)
+	}
+	if err != nil {
+		log.Printf("plugin holds: %v", err)
+	}
 }
 
 // pluginsInUse is whether the running host is answering a request, or
@@ -80,17 +149,19 @@ func UpdateWaits(key, version string) bool {
 	busy := pluginsInUse()
 	heldUpdates.Lock()
 	defer heldUpdates.Unlock()
-	if heldUpdates.since == nil {
-		heldUpdates.since, heldUpdates.said = map[string]time.Time{}, map[string]string{}
-	}
-	first, ok := heldUpdates.since[key]
+	since := heldSince()
+	first, ok := since[key]
 	if !busy || (ok && time.Since(first) >= holdAtMost) {
-		delete(heldUpdates.since, key)
 		delete(heldUpdates.said, key)
+		if ok {
+			delete(since, key)
+			writeHeld(since)
+		}
 		return false
 	}
 	if !ok {
-		heldUpdates.since[key] = time.Now()
+		since[key] = time.Now().UTC()
+		writeHeld(since)
 	}
 	if heldUpdates.said[key] != version {
 		heldUpdates.said[key] = version
@@ -103,9 +174,31 @@ func UpdateWaits(key, version string) bool {
 // longer updated by itself.
 func updateGoes(key string) {
 	heldUpdates.Lock()
-	delete(heldUpdates.since, key)
+	defer heldUpdates.Unlock()
+	since := heldSince()
 	delete(heldUpdates.said, key)
-	heldUpdates.Unlock()
+	if _, ok := since[key]; ok {
+		delete(since, key)
+		writeHeld(since)
+	}
+}
+
+// forgetHoldsBut forgets every held update whose key is not in listed:
+// a plugin's spec or package on the list.
+func forgetHoldsBut(listed map[string]bool) {
+	heldUpdates.Lock()
+	defer heldUpdates.Unlock()
+	since, gone := heldSince(), false
+	for k := range since {
+		if !listed[k] {
+			delete(since, k)
+			delete(heldUpdates.said, k)
+			gone = true
+		}
+	}
+	if gone {
+		writeHeld(since)
+	}
 }
 
 // UpdateGoes is updateGoes for another package's caller (keepMovedCurrent).
@@ -118,7 +211,7 @@ func UpdateGoes(key string) { updateGoes(key) }
 func nextLook(every time.Duration) time.Duration {
 	heldUpdates.Lock()
 	var first time.Time
-	for _, at := range heldUpdates.since {
+	for _, at := range heldSince() {
 		if first.IsZero() || at.Before(first) {
 			first = at
 		}
