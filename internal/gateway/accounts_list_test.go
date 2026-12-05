@@ -62,6 +62,7 @@ func keyedPost(t *testing.T, s *Server, model, account string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"ping"}]}`))
+	req.RemoteAddr = "127.0.0.1:5000"
 	req.Header.Set("Authorization", "Bearer magpie")
 	if account != "" {
 		req.Header.Set(AccountHeader, account)

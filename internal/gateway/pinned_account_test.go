@@ -35,11 +35,12 @@ func twoAccounts(t *testing.T) *[]http.Header {
 }
 
 // pinnedPost asks for model at path, magpie's /v1/responses or Codex's
-// own endpoint, pinned to account.
+// own endpoint, pinned to account, from this computer.
 func pinnedPost(t *testing.T, s *Server, path, model, account string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", path, strings.NewReader(`{"model":"`+model+`","stream":true,"input":"ping"}`))
+	req.RemoteAddr = "127.0.0.1:5000"
 	req.Header.Set("Authorization", "Bearer magpie")
 	if path != "/v1/responses" {
 		req.Header.Set("Authorization", "Bearer chatgpt-token")
