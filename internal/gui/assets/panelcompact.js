@@ -11,12 +11,13 @@ window.panelCompact = kept("panelCompact", false);
 window.panelCard = (q, first) => (panelCompact ? compactCard(q, first) : panelQuotaCard(q, first));
 
 // compactToggle is the foot's pill that turns it on and off, kept for the
-// next time the panel opens
+// next time the panel opens. Like the rings' Used/Left, it names the way
+// the cards are drawn now and its tip says what a click does (zyh6036 on
+// X: grey or black text alone didn't say whether it was on)
 window.compactToggle = () => {
-  const b = el("button", "pq-more pq-compact", t("Minimal"));
+  const b = el("button", "pq-more pq-compact", t(panelCompact ? "Minimal" : "Detailed"));
   b.type = "button";
-  b.title = t("Show each window on one line");
-  b.setAttribute("aria-pressed", String(panelCompact));
+  b.title = t(panelCompact ? "Show the details of each window" : "Show each window on one line");
   b.onclick = () => {
     panelCompact = !panelCompact;
     keep("panelCompact", panelCompact);

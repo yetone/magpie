@@ -2568,7 +2568,6 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
 /* the meter's rest as a ring's, which the card's ground would otherwise
    swallow in the light look */
 .pc-track { background: color-mix(in srgb, var(--fg) 9%, transparent); }
-.pq-compact[aria-pressed="true"] { background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); }
 .pq-ring { display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
 .pq-dial { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--fg-2) calc(var(--p) * 1%), color-mix(in srgb, var(--fg) 9%, transparent) 0); }
 /* the time gone by on a ring: the same tick, across the ring at its

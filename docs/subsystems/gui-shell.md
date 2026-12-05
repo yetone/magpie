@@ -127,8 +127,10 @@ with a sixth, the rings go under the lines and wrap inside the card
 an engine without `:has()` keeps them beside the name).
 `panel-rings-wrap.test.cjs` covers 5, 6 and 13 rings in both engines, all
 five languages, at 440 and 360px.
-The tab's foot has a Minimal pill (`aria-pressed`), off by default and
-kept in `magpie.panelCompact` on this computer. On, each account is a card
+The tab's foot has a Minimal pill, off by default and kept in
+`magpie.panelCompact` on this computer. Like the rings' Used/Left, the
+pill names the way the cards are drawn now (Detailed or Minimal) and its
+tip says what a click does; it has no `aria-pressed` and no pressed look. On, each account is a card
 with its name, the same `quotaRefresh` right after it, and one line per
 window: the window's name and span ("Opus · 7d", a pool's "Gemini · 5h",
 each model of a family on its own line; the span is read from the name
