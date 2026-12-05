@@ -345,8 +345,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 // package it was ever given, so "13M / 36M" had 24M in it that no window
 // gives back. Its whole is now the plan's limit and what is left of the
 // extra credits (1,000 + 2,000 of the 6,000), told at the group's price,
-// 500 a million: 5.2M of 6M left, not of 12M. The hover says how the
-// extra credits count.
+// 500 a million: 5.2M of 6M left, not of 12M, each. The hover says how
+// the extra credits count, and what of them ends before the plan starts
+// again: a's soonest 250 credits in 3 days, 500k tokens; b's 900 end
+// after the reset and aren't said.
 const split = (user, extra = {}) => ({ provider: WB, name: "WorkBuddy", user, plan: "Pro", readAt: iso(now),
   windows: [
     { name: "Credits", used: 40, amount: 400, limit: 1000, unit: "credits", resetsAt: iso(now + 20 * 864e5), aside: true },
@@ -354,14 +356,14 @@ const split = (user, extra = {}) => ({ provider: WB, name: "WorkBuddy", user, pl
     { name: "Total credits", used: 100 * 3400 / 6000, amount: 3400, limit: 6000, unit: "credits", resetsAt: iso(now + 20 * 864e5), ...extra },
   ] });
 const extraFx = {
-  quotas: [split("a@example.com")],
+  quotas: [split("a@example.com", { runsOutAt: iso(now + 3 * 864e5), runsOut: 250 }), split("b@example.com", { runsOutAt: iso(now + 25 * 864e5), runsOut: 900 })],
   models: [chen.models[0]],
   groups: [{ id: "m4", name: "M4", members: [`${WB}/minimax-m4`], ready: true, memberInfo: [{ id: `${WB}/minimax-m4`, ready: true, provider: WB, name: "WorkBuddy" }] }],
   tokens: { days: tokens.days, groups: {}, rates: { m4: { [WB]: { perM: 500, models: ["minimax-m4"], byUse: true, calls: 12 } } } },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(`${engine}: an account's extra credits count by what is left of them, not every package it was given`, async (t) => {
+  test(`${engine}: an account's extra credits count by what is left of them, not every package it was given, and what runs out before the reset is said`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
     t.after(() => browser.close());
     for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1100, 420]) {
@@ -379,11 +381,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await line.waitFor({ timeout: boot });
           const say = (key, vars) => page.evaluate(([k, v]) => t(k, v), [key, vars]);
           const n = (x) => page.evaluate((x) => fmtN(x), x);
-          const want = await say("≈ {n} / {whole} left", { n: await n(5.2e6), whole: await n(6e6) });
+          const want = await say("≈ {n} / {whole} left", { n: await n(10.4e6), whole: await n(12e6) });
           await page.waitForFunction((a) => document.querySelector('#view-groups .rt-group[data-id="m4"] .rt-gtok .say')?.textContent.startsWith(a), want, { timeout: boot })
             .catch(async () => assert.fail(`${lang}: "${await line.locator(".say").textContent().catch(() => "")}" wants "${want}"`));
           const tip = await line.getAttribute("title");
           assert.ok(tip.includes(await say("extra credits don't start again with the plan's, so they count by what is left of them")), `${lang}: the hover says how the extra credits count:\n${tip}`);
+          const lapse = await page.evaluate((at) => t("at least {n} of the tokens left run out before it starts again, the first {when}", { n: fmtN(5e5), when: resetClock(new Date(at)) }), now + 3 * 864e5);
+          assert.ok(tip.includes(lapse), `${lang}: the hover says what runs out before the reset, "${lapse}":\n${tip}`);
           const fit = await line.evaluate((l) => { const c = l.closest(".rt-group").getBoundingClientRect(), r = l.getBoundingClientRect();
             return { inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, cut: l.querySelector(".say").scrollWidth > l.querySelector(".say").clientWidth + 1 }; });
           assert.ok(fit.inside, `${lang} at ${width}: the line inside its card`);

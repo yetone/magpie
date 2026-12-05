@@ -8035,6 +8035,15 @@ function routingPage(part) {
     if (!p) return w.limit;
     return p.renew.reduce((a, x) => a + x.limit, 0) + p.keep.reduce((a, x) => a + Math.max(0, x.limit - Math.max(0, x.amount || 0)), 0);
   }
+  // lapsing: what of left ends before w starts again, in tokens at per
+  // a unit, and when the first of it does (runsOutAt, runsOut: WorkBuddy's
+  // extra credits come in packages that each end on their own day). Only
+  // the soonest batch is told, so it is at least that (chen in #help)
+  function lapsing(w, left, per) {
+    const at = w.runsOutAt ? Date.parse(w.runsOutAt) : 0, end = w.resetsAt ? Date.parse(w.resetsAt) : 0;
+    if (!(at > Date.now() && end > at && w.runsOut > 0 && left > 0)) return {};
+    return { lapse: Math.round(Math.min(w.runsOut, left) * per), lapseAt: at };
+  }
   // windowTokens: what an account's window holds in tokens, whole and
   // left, and how that was told (how): its own count when the vendor
   // counts in tokens (a Marvis key's 10,000,000 token); in a window
@@ -8055,10 +8064,10 @@ function routingPage(part) {
   function windowTokens(w, rate, cost, q) {
     if (!w || w.notReadSince) return null;
     const unit = String(w.unit || "").trim(), used = Math.max(0, w.amount || 0);
-    if (w.limit > 0 && /^tokens?$/i.test(unit)) return { whole: w.limit, left: Math.max(0, w.limit - used), how: "tokens" };
+    if (w.limit > 0 && /^tokens?$/i.test(unit)) { const left = Math.max(0, w.limit - used); return { whole: w.limit, left, how: "tokens", ...lapsing(w, left, 1) }; }
     if (w.limit > 0 && rate?.perM > 0 && CREDIT_UNIT.test(unit)) {
       const per = 1e6 / rate.perM, left = Math.max(0, w.limit - used), whole = wholeCredits(q, w);
-      return { whole: Math.round(Math.max(left, whole) * per), left: Math.round(left * per), how: "credits", split: whole !== w.limit };
+      return { whole: Math.round(Math.max(left, whole) * per), left: Math.round(left * per), how: "credits", split: whole !== w.limit, ...lapsing(w, left, per) };
     }
     const perM = cost?.perM > 0 ? cost.perM : w.spend?.perM;
     if (w.spend?.cost > 0 && perM > 0) {
@@ -8119,7 +8128,8 @@ function routingPage(part) {
         if (!q.error && ws.every((w) => w.unlimited)) continue; // nothing to count
         p.all++;
         const w = q.error ? null : barWindow(ws), got = w && windowTokens(w, rate, cost, q);
-        if (got) { p.whole += got.whole; p.left += got.left; p.n++; p.ws.push(w); p.how.add(got.how); if (got.split) p.split = true; }
+        if (got) { p.whole += got.whole; p.left += got.left; p.n++; p.ws.push(w); p.how.add(got.how); if (got.split) p.split = true;
+          if (got.lapse) { p.lapse = (p.lapse || 0) + got.lapse; p.lapseAt = Math.min(p.lapseAt || Infinity, got.lapseAt); } }
         else p.out.push({ who: q.user ? accountShownOf(provById(q.provider), q.user) : q.name || key, why: notCounted(q, w) });
       }
       if (!p.all) continue;
@@ -8178,6 +8188,7 @@ function routingPage(part) {
           lines.push("   " + (p.cost?.perM > 0 ? t("at ≈ {n} per 1M tokens, what {models} cost at API prices", { n: usd(p.cost.perM), models: (p.cost.models || []).join(", ") })
             : t("at ≈ {n} per 1M tokens, what its calls cost at API prices", { n: usd(sp[0].perM) })));
         }
+        if (p.lapse) lines.push("   " + t("at least {n} of the tokens left run out before it starts again, the first {when}", { n: fmtN(p.lapse), when: resetClock(new Date(p.lapseAt)) }));
         if (p.how.has("holds")) lines.push("   " + t("from the tokens magpie sent through it over the share used: use outside magpie makes it low"));
         if (p.how.has("tokens")) lines.push("   " + t("counted in tokens by its vendor"));
         for (const o of p.out) lines.push("   " + o.who + ": " + o.why);

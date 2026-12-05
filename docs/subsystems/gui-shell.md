@@ -752,7 +752,11 @@ left, used, and their trend at a glance):
     credits over its Credits, which renew, and Extra credits, which
     don't) is the limit of what renews and only what is left of the
     rest (`wholeCredits`), as an extra pool's limit is every package it
-    was ever given; the tooltip says so (chen in #help);
+    was ever given; the tooltip says so (chen in #help). When the
+    window says some of what is left ends before its reset
+    (`runsOutAt` before `resetsAt`, `runsOut`), the provider's line
+    says at least that many tokens run out first, and when (`lapsing`;
+    only each account's soonest batch is known, so it is a floor);
   - else its whole as the Usage page reckons it (`holds.tokens`,
     `usage.WithWindowHolds`) times the share left. That counts only
     what magpie routed, so use outside magpie makes it low, and the
