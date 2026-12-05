@@ -8,13 +8,18 @@
 // curve, and the allowances' "Off" takes it away too. A plugin account's
 // balance alone (Raccoon's credits) has the same curve.
 // English and Chinese, light and dark; no backend, the API is faked here.
+// A balance read at zero or below (nb5p on Discord: DeepSeek at ¥-0.03,
+// "runs out in 2 days at this pace") says it is used up instead, with no
+// dashes past now, even from a magpie that still sends a runsOut: in all
+// five languages at 900px and 380px. MAGPIE_ASSETS selects older assets
+// to see it fail.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 const H = 3600e3;
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -179,6 +184,65 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(cb.dotShadow, "none", "a filled dot, not a ring");
       assert.equal(cb.dotColor, cb.stroke, `the dot is the line's colour: ${JSON.stringify(cb)}`);
       assert.equal(cb.title, plain.title, "its tooltip still says solid and dashed");
+    }
+    assert.deepEqual(errors, []);
+  });
+}
+
+// nb5p on Discord: readings every six hours, about ¥0.43 a day, then ¥-0.03.
+// The line fitted through them still met zero two days on, and the head said
+// "Runs out in 2d at this pace"; a balance used up says so, and its dashes
+// stop at now. The runsOut here is what a magpie before the fix still sends.
+function usedUpFixture(now, amount) {
+  const D = 24 * H;
+  const points = [];
+  for (let x = 0; x <= 4; x += 0.25) points.push({ at: iso(now - (5 - x) * D), amount: Math.round((3 - 0.43 * x) * 100) / 100 });
+  points.push({ at: iso(now), amount });
+  return [{ provider: "deepseek", name: "DeepSeek", icon: "deepseek", windows: [], balance: "¥" + amount.toFixed(2), readAt: iso(now),
+    balanceTrend: { points, fitFrom: iso(now - 5 * D), fitStart: 3.08, fitNow: 0.86, perDay: 0.43, runsOut: iso(now + 2 * D) } }];
+}
+const usedUp = { en: "Used up", zh: "已用完", "zh-TW": "已用完", ja: "使い切り", de: "Aufgebraucht" };
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a balance at zero or below says it is used up, with no run-out ahead`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const shots = [];
+    t.after(async () => {
+      if (process.env.ARTIFACT_DIR) {
+        await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
+        for (const [name, p] of shots) await p.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-balance-used-up-${name}.png`), fullPage: true });
+      }
+      await browser.close();
+    });
+    const errors = [];
+    for (const lang of Object.keys(usedUp)) {
+      for (const width of [900, 380]) {
+        for (const amount of [-0.03, 0]) {
+          const page = await (await browser.newContext({ viewport: { width, height: 640 }, reducedMotion: "reduce" })).newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", serve(lang, "light", usedUpFixture(Date.now(), amount)));
+          await page.goto("http://magpie.test/?view=usage");
+          const where = `${lang} ${width}px ¥${amount}`;
+          const curve = page.locator(".subscription-card", { hasText: "DeepSeek" }).locator(".balance-curve");
+          await curve.waitFor();
+          const head = curve.locator(".qc-range");
+          assert.equal(await head.textContent(), usedUp[lang], `${where}: the head says used up`);
+          assert.equal(await head.getAttribute("title"), "", `${where}: no run-out day behind it`);
+          assert.ok((await curve.locator(".qc-plot").getAttribute("aria-label")).endsWith(" · " + usedUp[lang]), `${where}: the plot's label too`);
+          assert.match(await curve.locator(".bc-pace").textContent(), /0[.,]43/, `${where}: the spend a day is still told`);
+          assert.equal(await curve.locator("line.qc-now").count(), 0, `${where}: nothing drawn past now`);
+          const fit = curve.locator("line.bc-fit");
+          assert.equal(await fit.count(), 1, `${where}: the fit is still drawn`);
+          const x2 = +(await fit.getAttribute("x2"));
+          assert.ok(Math.abs(x2 - 300) < 0.5, `${where}: the dashes end at now, the plot's right edge: ${x2}`);
+          const fits = await head.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= e.closest(".subscription-card").getBoundingClientRect().right + 0.5);
+          assert.ok(fits, `${where}: the head's word fits its card`);
+          if (amount < 0) shots.push([`${lang}-${width}`, page]);
+          else await page.context().close();
+        }
+      }
     }
     assert.deepEqual(errors, []);
   });

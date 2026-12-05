@@ -17021,11 +17021,14 @@ function balanceAmount(sub, v) {
 function balanceCurve(sub) {
   if (quotaRange === "off") return null;
   const tr = sub.balanceTrend;
-  if (!tr?.points?.length || tr.points.length < 2) return null;
+  if (!(tr?.points?.length > 1)) return null;
   const pts = tr.points.map((p) => ({ at: Date.parse(p.at), v: p.amount }));
   const box = el("div", "quota-curve balance-curve");
   const head = el("div", "qc-head");
-  const out = tr.runsOut ? Date.parse(tr.runsOut) : null;
+  // a balance read at zero or below is used up: said so, with no day it
+  // runs out on and no dashes ahead (nb5p on Discord), as balanceTrend
+  // leaves runsOut out then; a remote magpie before it may still send one
+  const last = pts[pts.length - 1], out = last.v > 0 && tr.runsOut ? Date.parse(tr.runsOut) : null;
   const pace = el("span", "qc-range");
   head.append(el("span", "", t("Balance over time")), pace);
   box.title = t("Solid: the balance as magpie read it. Dashed: a straight line fitted through it since the last top-up, carried on to where it runs out. Click to enlarge.");
@@ -17037,7 +17040,6 @@ function balanceCurve(sub) {
   const k = el("span", "qc-key");
   const sw = el("i");
   sw.style.background = "var(--c1)";
-  const last = pts[pts.length - 1];
   k.append(sw, el("span", "", t("Balance")), el("b", "", balanceAmount(sub, last.v)));
   k.title = [t("Latest readings:"), ...pts.slice(-8).reverse().map((p) => balanceAmount(sub, p.v) + " · " + quotaTimeText(p.at, Date.now()))].join("\n");
   legend.append(k);
@@ -17053,8 +17055,8 @@ function balanceCurve(sub) {
     for (const f of [0, 0.5, 1]) g.append(sv("line", { x1: 0, x2: W, y1: H - f * H, y2: H - f * H, class: "qc-grid" }));
     if (tr.fitFrom) {
       const from = Date.parse(tr.fitFrom), slope = (tr.fitNow - tr.fitStart) / (now - from || 1);
-      const end = out && x1 === out ? out : now;
-      g.append(sv("line", { x1: X(from), y1: Y(tr.fitStart), x2: X(end), y2: Y(tr.fitStart + slope * (end - from)), class: "qc-even bc-fit" }, { stroke: "var(--c1)" }));
+      // to x1: now, or where it runs out when the dashes reach that
+      g.append(sv("line", { x1: X(from), y1: Y(tr.fitStart), x2: X(x1), y2: Y(tr.fitStart + slope * (x1 - from)), class: "qc-even bc-fit" }, { stroke: "var(--c1)" }));
     }
     let d = "";
     for (let i = 0; i < pts.length; i++) {
@@ -17064,9 +17066,9 @@ function balanceCurve(sub) {
     }
     if (d) g.append(sv("path", { d, class: "qc-line" }, { stroke: "var(--c1)" }));
     if (x1 > now) g.append(sv("line", { x1: X(now), x2: X(now), y1: 0, y2: H, class: "qc-now" }));
-    pace.textContent = out ? t("Runs out {in} at this pace", { in: untilText(Math.max(out, now + 60e3)) }) : "";
+    pace.textContent = out ? t("Runs out {in} at this pace", { in: untilText(Math.max(out, now + 60e3)) }) : last.v > 0 ? "" : t("Used up");
     pace.title = out ? new Date(out).toLocaleString(intlLang()) : "";
-    g.setAttribute("aria-label", t("Balance over time") + (out ? " · " + pace.textContent : ""));
+    g.setAttribute("aria-label", t("Balance over time") + (pace.textContent && " · " + pace.textContent));
     axis.replaceChildren(el("span", "", quotaTimeText(x0, now)), el("span", "", quotaTimeText(x1, now)));
     box.hover = { x0, x1, lines: [{ label: t("Balance"), color: "var(--c1)", points: pts, text: (p) => balanceAmount(sub, p.v) }] };
   };

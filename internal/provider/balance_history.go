@@ -58,7 +58,8 @@ type BalancePoint struct {
 // BalanceTrend is a balance's points over balanceShowSpan, oldest first,
 // and the line fitted through the latest of them: spent PerDay a day,
 // from FitFrom (the amount FitStart then) to now (FitNow), running out at
-// RunsOut. With no fit (too few points, or a top-up just now) only Points.
+// RunsOut, which is never set once the latest point is zero or below. With
+// no fit (too few points, or a top-up just now) only Points.
 type BalanceTrend struct {
 	Points   []BalancePoint `json:"points"`
 	FitFrom  *time.Time     `json:"fitFrom,omitempty"`
@@ -312,7 +313,10 @@ func balanceTrend(pts []BalancePoint, now time.Time) *BalanceTrend {
 	xNow := now.Sub(t0).Hours() / 24
 	tr.FitFrom, tr.FitStart, tr.FitNow = &from, round4(icept), round4(icept+slope*xNow)
 	tr.PerDay = round4(-slope)
-	if slope < 0 {
+	// a balance read at zero or below is used up already: no day it runs
+	// out on is said, though the line fitted through the readings before
+	// still meets zero ahead (nb5p on Discord: ¥-0.03 "runs out in 2 days")
+	if slope < 0 && fit[len(fit)-1].Amount > 0 {
 		days := -icept / slope // where the line meets zero
 		out := t0.Add(time.Duration(days * 24 * float64(time.Hour)))
 		if out.Before(now) {
