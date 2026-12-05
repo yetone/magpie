@@ -118,7 +118,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang));
         await page.route("**/api/open", (r) => { opened.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
-        await page.route("**/api/plugins/listings", (r) => r.fulfill({ json: { listings: [
+        await page.route("**/api/plugins/listings**", (r) => r.fulfill({ json: { listings: [
           { package: "@magpie-community/provider-x", name: "X plan", community: true, providers: ["x"], summary: { en: "Signs in to X" } },
           { package: "@magpie-community/mw-alias", name: "Alias", kind: "middleware", community: true, summary: { en: "Renames models" } },
         ] } }));
@@ -240,8 +240,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang));
-        await page.route("**/api/plugins/listings", (r) => r.fulfill({ json: { listings } }));
-        await page.route("**/api/plugins/market", (r) => r.fulfill({ json: { listings, state } }));
+        await page.route("**/api/plugins/listings**", (r) => r.fulfill({ json: { listings } }));
+        await page.route("**/api/plugins/market**", (r) => r.fulfill({ json: { listings, state } }));
         await page.goto("http://magpie.test/?view=plugins");
         const secs = page.locator("#view-plugins .pm-sec");
         await secs.first().waitFor();
