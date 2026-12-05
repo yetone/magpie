@@ -7535,6 +7535,62 @@ magpie.plugin("library", (ctx) => {
   }
   const marketName = (kind) => t(kind === "rules" ? "Rules market" : "Instructions market");
 
+  // the market's orders, site/libshares.js's: the most used this week,
+  // the most new users and likes this week, the most liked, the newest
+  const MKT_SORTS = [["top", "Most used"], ["hot", "Most popular"], ["liked", "Most liked"], ["new", "Newest"]];
+  // mktSort is the market's order, picked from a menu as the Plugins
+  // page's Sort is: four don't fit a narrow window side by side
+  function mktSort(now, pick) {
+    const b = el("button", "pm-pop mk-sort");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    const cur = el("b");
+    const show = () => {
+      cur.textContent = t((MKT_SORTS.find(([v]) => v === now) || MKT_SORTS[0])[1]);
+      b.setAttribute("aria-label", t("Sort") + ": " + cur.textContent);
+    };
+    show();
+    b.append(cur, svg(CHEV, 10, 1.8));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      openProtoMenu(b, MKT_SORTS.map(([v, name]) => ({ v, name, note: "" })), now, (v) => {
+        if (v === now) return;
+        now = v;
+        show();
+        pick(v);
+      }, "Sort", "pm-sortmenu", "right");
+    };
+    return b;
+  }
+  // libShareButton is Share… in a market's head: a menu of the user's
+  // rules, or sets of instructions with text, each one's share sheet
+  // (shareLib) as its own Share… opens it; none when there is nothing
+  // to share
+  function libShareButton(kind) {
+    const mine = kind === "rules"
+      ? (lib.rules || []).map((r) => ({ v: r.name, name: r.name }))
+      : (lib.instructions?.sets || []).filter((x) => (x.text || "").trim()).map((x) => ({ v: x.id, name: setName(x) }));
+    if (!mine.length) return null;
+    const b = el("button", "pm-pop lib-mktshare", t("Share…"));
+    b.type = "button";
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const items = mine.map((o) => {
+        const on = sharedOf(kind, o.v);
+        return { ...o, literalName: true, note: on ? t(on.public ? "In the market" : "Shared") : "" };
+      });
+      openProtoMenu(b, items, null, (v) => {
+        const o = mine.find((x) => x.v === v);
+        if (kind === "instructions" && texts[v] !== undefined && texts[v] !== lib.instructions.sets.find((x) => x.id === v)?.text) return status(t("Save it first: what is shared is the set as saved"), "err");
+        shareLib(kind, o.v, o.name);
+      }, "Share", "lib-sharemenu", "right");
+    };
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    return b;
+  }
+
   function openLibMarket(kind) {
     const m = libMkt[kind];
     m.top = page.scrollTop;
@@ -7586,8 +7642,9 @@ magpie.plugin("library", (ctx) => {
     back.append("‹ ", el("span", "", t(kind === "rules" ? "Rules" : "Instructions")));
     head.append(back, el("b", "lib-mkttitle", marketName(kind)), el("span", "grow"));
     let timer = 0;
-    const sort = segs([["top", t("Most used")], ["new", t("Newest")]], m.sort, (s) => { m.sort = s; askLibMarket(kind, 0); });
-    head.append(sort);
+    head.append(mktSort(m.sort, (s) => { m.sort = s; askLibMarket(kind, 0); }));
+    const share = libShareButton(kind);
+    if (share) head.append(share);
     box.append(head);
     const find = el("div", "mk-find");
     const q = el("input", "lib-mktq");

@@ -7498,6 +7498,7 @@ function routingPage(part) {
     try { next = groupsFrom(await api("groups")); } catch { return; }
     if (quiet === true && groups && JSON.stringify(next) === JSON.stringify(groups)) return;
     groups = next;
+    galShareShow(); // after the await, so the gallery's head is made
     if (pBox) renderPanel();
     if (headOf) header(...headOf);
     if (!gEdit && !gsec.contains(document.activeElement)) renderGroups(); // not under someone's hands
@@ -8648,6 +8649,7 @@ function routingPage(part) {
         const st = await api("groups/publish", { id: g.id, meta: { title: title.value.trim() || g.name, description: about.value.trim(), author: by.value.trim(), public: pcb.checked } });
         groups = groupsFrom(st);
         renderGroups();
+        galAgain();
         const url = st.published.url;
         if (mine) status(t("{name} updated at {url}", { name: g.name, url }), "ok");
         else await copy(url, g.name, null, t("{name} is shared: its link is copied", { name: g.name }));
@@ -8672,6 +8674,7 @@ function routingPage(part) {
         try {
           groups = groupsFrom(await api("groups/unpublish", { id: g.id }));
           renderGroups();
+          galAgain();
           status(t("{name} is no longer shared", { name: g.name }), "ok");
           closeConfirmAsk();
         } catch (err) { stop.disabled = false; status(err.message, "err"); }
@@ -9792,7 +9795,53 @@ function routingPage(part) {
   galQ.setAttribute("aria-label", galQ.placeholder);
   let galTimer = 0;
   galQ.oninput = () => { clearTimeout(galTimer); galTimer = setTimeout(() => { gComm.q = galQ.value.trim(); askGallery(0); }, 300); };
-  const galSort = () => segs([["top", t("Most used")], ["new", t("Newest")]], gComm.sort, (s) => { gComm.sort = s; askGallery(0); });
+  // the gallery's orders, site/groups.js's: the most used this week, the
+  // most new users and likes this week, the most liked, the newest
+  const GAL_SORTS = [["top", "Most used"], ["hot", "Most popular"], ["liked", "Most liked"], ["new", "Newest"]];
+  // galSort is the gallery's order, picked from a menu as the Plugins
+  // page's Sort is: four don't fit a narrow window side by side
+  const galSort = el("button", "pm-pop mk-sort");
+  galSort.type = "button";
+  galSort.setAttribute("aria-haspopup", "menu");
+  galSort.setAttribute("aria-expanded", "false");
+  const galSortNow = el("b");
+  const galSortShow = () => {
+    galSortNow.textContent = t((GAL_SORTS.find(([v]) => v === gComm.sort) || GAL_SORTS[0])[1]);
+    galSort.setAttribute("aria-label", t("Sort") + ": " + galSortNow.textContent);
+  };
+  galSort.append(galSortNow, svg(CHEV, 10, 1.8));
+  galSort.onclick = (e) => {
+    e.stopPropagation();
+    openProtoMenu(galSort, GAL_SORTS.map(([v, name]) => ({ v, name, note: "" })), gComm.sort, (v) => {
+      if (v === gComm.sort) return;
+      gComm.sort = v;
+      askGallery(0);
+    }, "Sort", "pm-sortmenu", "right");
+  };
+  // galShare is Share… in the gallery's head: a menu of the user's own
+  // groups, each one's share sheet (shareSheet) as its menu's Share…
+  // opens it; hidden when there is none (one magpie found is changed
+  // first to be shared)
+  const galShare = el("button", "pm-pop rt-gal-share", t("Share…"));
+  galShare.type = "button";
+  galShare.setAttribute("aria-haspopup", "menu");
+  galShare.setAttribute("aria-expanded", "false");
+  const shareable = () => (groups?.groups || []).filter((g) => !g.auto && !g.hidden);
+  // galShareShow: Share… there only while the user has a group to share
+  function galShareShow() {
+    galShare.textContent = t("Share…");
+    galShare.hidden = !shareable().length;
+  }
+  galShare.onclick = (e) => {
+    e.stopPropagation();
+    const mine = shareable();
+    openProtoMenu(galShare, mine.map((g) => {
+      return { v: g.id, name: g.name, literalName: true, note: groups?.links?.[g.id] ? t("Shared") : "" };
+    }), null, (id) => {
+      const g = mine.find((x) => x.id === id);
+      if (g) shareSheet(g);
+    }, "Share", "rt-sharemenu", "right");
+  };
   window.routingGalleryHome = (main) => {
     const to = main?.querySelector("#rtGallery") || $("#rtGallery");
     if (to && galSec.parentElement !== to) to.append(galSec);
@@ -9801,6 +9850,12 @@ function routingPage(part) {
   if ($("#rtGallery")) byWidth($("#rtGallery"), { max520: (w) => w <= 520 });
   // opened: the list read again when it is a minute old, kept on the page
   // meanwhile; a group still open stays open
+  // galAgain: a group shared or taken down here is in the gallery, or
+  // gone from it, at once when it is open, else when it is next opened
+  function galAgain() {
+    gComm.at = 0;
+    if (view === "gallery" && !galShown) askGallery(0);
+  }
   window.routingGalleryOpen = () => {
     renderGallery();
     if (!gComm.busy && (!gComm.list || Date.now() - gComm.at > 60e3)) return askGallery(0);
@@ -9862,9 +9917,9 @@ function routingPage(part) {
     if (galShown) return replaceKeeping(galBody, galDetail(galShown));
     galUp.lastChild.textContent = t("Routing groups"); // in the language now
     // the search first, as the groups page's filter; the page's title names it
-    if (!galHead.firstChild) galHead.append(galUp, galQ, el("span", "grow"));
-    galHead.querySelector(".segs")?.remove();
-    galHead.append(galSort());
+    if (!galHead.firstChild) galHead.append(galUp, galQ, el("span", "grow"), galSort, galShare);
+    galSortShow();
+    galShareShow();
     const parts = [];
     const none = (s) => el("div", "note rt-gal-none", s);
     if (gComm.err && !gComm.list) parts.push(none(t("Couldn't reach usemagpie.ai: {error}", { error: gComm.err })));

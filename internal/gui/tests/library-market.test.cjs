@@ -2,7 +2,8 @@
 // The rules and instructions markets: the rules and sets of instructions
 // people shared on usemagpie.ai, opened from the head of the Rules and
 // Instructions tabs (not the sidebar). The market takes the tab's list's
-// place: a search, Most used or Newest, a card each with who shared it,
+// place: a search, a Sort menu (Most used, Most popular, Most liked,
+// Newest), Share… for one of the user's own, a card each with who shared it,
 // its files for a rule, how many use and like it. A card opens its text;
 // Import puts a rule in the rule editor as a new one, under the name the
 // library has free, and saves it with where it came from; a set of
@@ -80,7 +81,7 @@ function server(lang, st, posts) {
       if (what === "share/list") {
         const q = (body.q || "").toLowerCase();
         let items = cards[body.kind].filter((c) => !q || c.title.toLowerCase().includes(q)).map((c) => ({ ...c, liked: st.liked.has(c.id), likes: (c.likes || 0) + (st.liked.has(c.id) ? 1 : 0) }));
-        if (body.sort === "new") items = items.slice().reverse();
+        if (body.sort === "new" || body.sort === "hot") items = items.slice().reverse();
         return json({ items });
       }
       if (what === "share/get") return json(pageOf(body.id));
@@ -211,11 +212,46 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await q.press("Escape");
           await page.waitForFunction(() => document.querySelectorAll(".lib-mkt .lib-mktcard").length === 2);
           assert.equal(await q.inputValue(), "");
-          // Newest asks for the newest first
-          posts.length = 0;
-          await mkt.locator(".segs button", { hasText: w("Newest") }).click();
-          await page.waitForFunction(() => document.querySelector(".lib-mkt .lib-mktcard .mk-title")?.textContent === "Commit style");
-          assert.deepEqual(asked("share/list").at(-1).body, { kind: "rules", sort: "new", q: "", page: 0 });
+          // the Sort menu: each order asks the market for it, and the
+          // button says which is on
+          const sort = mkt.locator(".lib-mkthead .mk-sort");
+          const menu = page.locator(".proto-menu.pm-sortmenu");
+          assert.equal(await text(sort), w("Most used"));
+          for (const [v, name, first] of [["hot", "Most popular", "Commit style"], ["liked", "Most liked", "Go tests"], ["new", "Newest", "Commit style"]]) {
+            posts.length = 0;
+            await sort.click();
+            await menu.waitFor();
+            assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), ["Most used", "Most popular", "Most liked", "Newest"].map((k) => w(k)));
+            assert.deepEqual(await sideways(page), [], "the Sort menu off the window at 420");
+            await menu.locator(".pm-item", { hasText: w(name) }).click();
+            await menu.waitFor({ state: "detached" });
+            await page.waitForFunction((first) => document.querySelector(".lib-mkt .lib-mktcard .mk-title")?.textContent === first, first);
+            assert.deepEqual(asked("share/list").at(-1).body, { kind: "rules", sort: v, q: "", page: 0 });
+            assert.equal(await text(sort), w(name));
+          }
+          await sort.click();
+          assert.equal(await menu.locator('.pm-item[aria-checked="true"]').textContent(), w("Newest"));
+          await page.keyboard.press("Escape");
+          await menu.waitFor({ state: "detached" });
+
+          // Share… in the market's head: the user's own rules, the one
+          // shared saying so; a pick opens its share sheet over the market
+          const mshare = mkt.locator(".lib-mkthead .lib-mktshare");
+          assert.equal(await text(mshare), w("Share…"));
+          await mshare.click();
+          const smenu = page.locator(".proto-menu.lib-sharemenu");
+          await smenu.waitFor();
+          assert.deepEqual(await smenu.locator(".pm-item .pm-name").allTextContents(), ["api", "style"]);
+          assert.deepEqual(await smenu.locator(".pm-item .pm-note").allTextContents(), [w("In the market"), ""]);
+          await smenu.locator(".pm-item", { hasText: "style" }).click();
+          const msheet = page.locator("#modal .lib-share");
+          await msheet.waitFor();
+          await settled(page);
+          assert.equal(await text(msheet.locator(".ehead b")), w("Share {name}", { name: "style" }));
+          await msheet.locator(".bar button", { hasText: w("Cancel") }).click();
+          await msheet.waitFor({ state: "detached" });
+          assert.equal(await mkt.count(), 1, "the market closed under the share sheet");
+          assert.deepEqual(asked("share/publish"), []);
 
           // a like counts at once, and posts
           const like = card("Go tests").locator(".lib-like");
@@ -352,6 +388,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const imkt = v.locator('.lib-mkt[data-libmkt="instructions"]');
           await imkt.waitFor();
           assert.equal(await imkt.locator(".lib-mktq").getAttribute("placeholder"), w("Search shared instructions"));
+          // Share… lists the sets with text, and the Sort menu is the rules'
+          assert.equal(await text(imkt.locator(".mk-sort")), w("Most used"));
+          await imkt.locator(".lib-mktshare").click();
+          const ismenu = page.locator(".proto-menu.lib-sharemenu");
+          await ismenu.waitFor();
+          assert.equal(await ismenu.locator(".pm-item").count(), 1);
+          await ismenu.locator(".pm-item").click();
+          const isheet = page.locator("#modal .lib-share");
+          await isheet.waitFor();
+          await settled(page);
+          await isheet.locator(".bar button", { hasText: w("Cancel") }).click();
+          await isheet.waitFor({ state: "detached" });
           const rcard = imkt.locator(".lib-mktcard").filter({ hasText: "Reviewer" });
           await rcard.waitFor();
           assert.equal(await rcard.locator(".mk-installs").getAttribute("title"), w("used by 1"));
