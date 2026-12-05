@@ -1393,8 +1393,8 @@ button.row.lib-mcpfailrow:focus-visible { outline: 2px solid var(--accent); outl
 .lib-mcpfailcall > span:first-child { flex: 1; min-width: 0; }
 .lib-mcpfailcall .quiet, .lib-mcpfailcall.quiet { color: var(--muted); }
 .lib-mcpms { min-width: 52px; text-align: right; }
-.lib-mcpmore { align-self: center; margin-top: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: none; color: var(--accent); font-size: 12px; }
-@media (hover: hover) and (pointer: fine) { .lib-mcpmore:hover { background: var(--accent-soft); } }
+.lib-mcpall { align-self: center; margin-top: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: none; color: var(--accent); font-size: 12px; }
+@media (hover: hover) and (pointer: fine) { .lib-mcpall:hover { background: var(--accent-soft); } }
 /* who called: each agent's share under its name */
 .lib-mcpmeter { height: var(--px4); margin-top: 6px; border-radius: 2px; background: var(--pill); overflow: hidden; }
 .lib-mcpmeter > i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--accent) 70%, var(--card)); }

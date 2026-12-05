@@ -6,6 +6,14 @@
 // {on: true}. Off, the fold opens by itself. With no server, there is no
 // fold. In every language, both engines, wide and narrow: no sideways
 // scroll, the switch inside its row. No backend: the API is faked here.
+// ggbr on Discord: the fold is drawn as every page's Advanced fold, at
+// the left, as wide as the cards above, its summary as any other's, and
+// its own box holds the row (its class was the MCP calls view's "Show
+// all" button's too, drawn 24px high and centred, the row spilling over
+// Discover). magpie answers the switch with the MCP servers' part of the
+// page alone (mcpView), and the page takes the switch's state from it: it
+// kept its own, so the switch never moved though the setting was saved.
+// A failed save says why, the switch left as it was.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -45,9 +53,15 @@ function server(lang, st) {
     if (url.pathname === "/api/library/servers/no-track") {
       const body = req.postDataJSON();
       st.sent.push(body);
+      if (st.fail) return route.fulfill({ status: 500, contentType: "text/plain", body: "settings.json: permission denied" });
       st.noTrack = body.on;
-      return json(fixture(st));
+      // as magpie answers a change to the MCP servers alone (mcpView):
+      // that part of the page, the rest kept as the page has it
+      return json({ part: "mcp", mcp: fixture(st), problems: [], result: { changed: [], problems: [] } });
     }
+    // Claude Code's own plugin servers, drawn just under the fold
+    if (url.pathname === "/api/library/native") return json([{ agent: "claude", agentName: "Claude Code", name: "chrome@market", version: "1.0.0", source: "market", scope: "user", enabled: true, loaded: "unknown", parts: [{ kind: "mcp", name: "chrome_mcp", detail: "stdio" }] }]);
+    if (url.pathname === "/api/library/market/servers") return json({ items: Array.from({ length: 6 }, (_, i) => ({ id: "s" + i, name: "s" + i, title: "Server " + i, description: "Reads the web.", transport: "stdio", runs: "uvx" })) });
     if (url.pathname === "/api/library/mcp/check") return json({ servers: Object.fromEntries(req.postDataJSON().names.map((n) => [n, { state: "ok", tools: 1 }])) });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
@@ -79,6 +93,28 @@ const sideways = (page) => page.evaluate(() => {
   const f = document.querySelector("#view-library .lib-notrack .lib-switch")?.getBoundingClientRect();
   if (row && row.width && f && (f.right > row.right + 0.5 || f.top < row.top - 0.5 || f.bottom > row.bottom + 0.5)) over.push("switch out of its row");
   return over;
+});
+
+// how the fold is drawn beside the page's other Advanced folds and cards
+const drawn = (page) => page.evaluate(() => {
+  const fold = document.querySelector("#view-library details.lib-mcpmore");
+  const card = document.querySelector("#view-library .lib-hublist");
+  const row = fold.querySelector(".lib-notrack").getBoundingClientRect();
+  const sw = fold.querySelector(".lib-switch").getBoundingClientRect();
+  const f = fold.getBoundingClientRect(), c = card.getBoundingClientRect();
+  const ref = document.createElement("details");
+  ref.className = "adv-fold prefs-more";
+  ref.append(document.createElement("summary"));
+  fold.parentElement.append(ref);
+  const want = getComputedStyle(ref.firstChild), got = getComputedStyle(fold.querySelector("summary"));
+  const same = ["color", "fontSize", "paddingLeft", "backgroundColor"].filter((k) => want[k] !== got[k]).map((k) => `${k} ${got[k]} ≠ ${want[k]}`);
+  ref.remove();
+  const hit = document.elementFromPoint(sw.left + sw.width / 2, sw.top + sw.height / 2);
+  return {
+    left: Math.round(f.left - c.left), width: Math.round(f.width - c.width),
+    holds: f.bottom >= row.bottom - 0.5, same,
+    hit: hit?.closest?.(".lib-switch") ? "switch" : (hit?.className || hit?.tagName || "nothing"),
+  };
 });
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -120,6 +156,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await fold.locator("summary").click();
         const row = page.locator("#view-library .lib-mcpmore .lib-notrack");
         await row.waitFor();
+        await page.locator('#view-library .mk[data-market="mcp"] .mk-grid > *').first().waitFor();
+        await page.locator("#view-library .lib-nativebox").waitFor();
+        await shot(page, `${engine}-${lang}-${width}-fold`);
+        await page.mouse.move(1, 1); // the summary just clicked, not hovered
+        assert.deepEqual(await drawn(page), { left: 0, width: 0, holds: true, same: [], hit: "switch" }, "drawn as another Advanced fold");
         assert.equal((await row.locator(".name").textContent()).trim(), w("Turn off server telemetry"));
         assert.equal(await row.locator(".sub").count(), 0, "a line under the name");
         const sw = () => page.locator("#view-library .lib-notrack .lib-switch");
@@ -149,6 +190,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator("#view-library .lib-notrack .lib-switch").getAttribute("aria-checked"), "false");
         assert.deepEqual(await sideways(page), [], "sideways scroll, off");
         await shot(page, `${engine}-${lang}-${width}-off`);
+        // a save that fails says why, and the switch stays as it was
+        st.fail = true;
+        await page.locator("#view-library .lib-notrack .lib-switch").click();
+        await page.waitForFunction(() => document.querySelector("#status")?.classList.contains("err") && /permission denied/.test(document.querySelector("#status").textContent));
+        assert.equal(await page.locator("#view-library .lib-notrack .lib-switch").getAttribute("aria-checked"), "false");
+        st.fail = false;
         assert.deepEqual(errors, []);
         await ctx.close();
       });

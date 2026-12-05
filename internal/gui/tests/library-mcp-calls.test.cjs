@@ -259,9 +259,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual((await det.locator(".lib-mcpfailcall").first().locator("span").allTextContents()).slice(1), ["Claude Code", w("{n} s", { n: (2.4).toLocaleString(lang) })]);
         assert.equal((await det.locator(".lib-mcpfailcall").last().textContent()).trim(), w("{n} earlier", { n: 3 }));
         assert.deepEqual(await sideways(page), [], "sideways scroll, a failure open");
-        await view.locator(".lib-mcpmore").click();
+        await view.locator(".lib-mcpall").click();
         assert.equal(await fails.count(), 7);
-        assert.equal((await view.locator(".lib-mcpmore").textContent()).trim(), w("Show fewer"));
+        assert.equal((await view.locator(".lib-mcpall").textContent()).trim(), w("Show fewer"));
         // drawn again, the failure stays open
         assert.equal(await fails.first().getAttribute("aria-expanded"), "true");
         // who called: the agents by name, a call with no agent another app's
