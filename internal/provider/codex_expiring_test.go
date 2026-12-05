@@ -1,13 +1,137 @@
 package provider
 
 import (
+	"bytes"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestSpendExpiringCodexResetsSkipsLapsedAccessOnly(t *testing.T) {
+	for _, persisted := range []bool{false, true} {
+		name := "expired without a request"
+		if persisted {
+			name = "previously refused"
+		}
+		t.Run(name, func(t *testing.T) {
+			_, refreshes, reads := codexExpiredFakes(t, func(string) (int, string) { return 0, "" }, false)
+			const user = "me@example.com"
+			if err := SetLoginAccessOnly("codex", user, true); err != nil {
+				t.Fatal(err)
+			}
+			if persisted {
+				if err := editSideLogin("codex", user, func(ls []savedLogin, i int) ([]savedLogin, error) {
+					ls[i].Lapsed = accessOnlyLapse(user)
+					return ls, nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				setSavedAccess(t, user, fakeJWT(map[string]any{"exp": 1}))
+			}
+			if err := editSideLogin("codex", user, func(ls []savedLogin, i int) ([]savedLogin, error) {
+				var auth map[string]any
+				if err := json.Unmarshal(ls[i].Auth, &auth); err != nil {
+					return nil, err
+				}
+				delete(auth["tokens"].(map[string]any), "refresh_token")
+				ls[i].Auth, _ = json.Marshal(auth)
+				return ls, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := SetCodexAutoResetCase(user, ResetCaseExpiring, true); err != nil {
+				t.Fatal(err)
+			}
+			oldNext, oldUntil, oldPass := expiring.next, expiring.until, expiring.pass
+			expiring.next, expiring.until, expiring.pass = map[string]time.Time{}, map[string]time.Time{}, nil
+			t.Cleanup(func() { expiring.next, expiring.until, expiring.pass = oldNext, oldUntil, oldPass })
+			var logs bytes.Buffer
+			oldLog := log.Writer()
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(oldLog) })
+
+			// Make two looks due without waiting for the half-hour retry
+			for range 2 {
+				delete(expiring.next, user)
+				SpendExpiringCodexResets(t.Context())
+			}
+			if strings.Contains(logs.String(), "codex reset about to run out:") {
+				t.Errorf("lapsed account logged on repeated passes: %s", logs.String())
+			}
+			if len(expiring.next) != 0 || len(expiring.until) != 0 || len(expiring.pass) != 0 {
+				t.Errorf("lapsed account was scheduled again: next %v, until %v, pass %v", expiring.next, expiring.until, expiring.pass)
+			}
+			if len(reads()) != 0 || len(refreshes()) != 0 {
+				t.Fatalf("lapsed account reached the backend: reads %v, refreshes %v", reads(), refreshes())
+			}
+
+			// A new import clears the lapse and resumes the same auto-use setting
+			fresh := fakeJWT(map[string]any{"exp": time.Now().Add(24 * time.Hour).Unix()})
+			b, err := json.Marshal(map[string]any{"auth_mode": "chatgpt", "tokens": map[string]any{
+				"id_token": fakeJWT(map[string]any{"email": user, "https://api.openai.com/auth": map[string]any{
+					"chatgpt_plan_type": "pro", "chatgpt_account_id": "acct-1",
+				}}),
+				"access_token": fresh, "account_id": "acct-1",
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := ImportCodexAccessOnly(t.Context(), []string{string(b)})
+			if err != nil || len(res) != 1 || res[0].Status != "updated" {
+				t.Fatalf("import again: %+v, %v", res, err)
+			}
+			if l := accessOnlyLogin(t, user); l.Lapsed != "" || !l.AccessOnly {
+				t.Fatalf("imported account: %+v", l)
+			}
+			SpendExpiringCodexResets(t.Context())
+			if got := reads(); len(got) != 1 || got["acct-1 "+fresh] != 1 {
+				t.Fatalf("imported account wasn't read once: %v", got)
+			}
+			if got := refreshes(); len(got) != 0 {
+				t.Fatalf("access-only account refreshed: %v", got)
+			}
+		})
+	}
+}
+
+func TestSpendExpiringCodexResetsRenewsExpiredToken(t *testing.T) {
+	for _, expired := range []bool{false, true} {
+		name := "backend calls token expired"
+		if expired {
+			name = "token expiry has passed"
+		}
+		t.Run(name, func(t *testing.T) {
+			_, refreshes, reads := codexExpiredFakes(t, staleExpired, false)
+			const user = "me@example.com"
+			if expired {
+				setSavedAccess(t, user, fakeJWT(map[string]any{"exp": 1}))
+			}
+			if err := SetCodexAutoResetCase(user, ResetCaseExpiring, true); err != nil {
+				t.Fatal(err)
+			}
+			oldNext, oldUntil, oldPass := expiring.next, expiring.until, expiring.pass
+			expiring.next, expiring.until, expiring.pass = map[string]time.Time{}, map[string]time.Time{}, nil
+			t.Cleanup(func() { expiring.next, expiring.until, expiring.pass = oldNext, oldUntil, oldPass })
+
+			SpendExpiringCodexResets(t.Context())
+			if got := refreshes(); len(got) != 1 || got[0] != "r" {
+				t.Fatalf("renewable account's refreshes: %v", got)
+			}
+			if got := reads(); got["acct-1 fresh-r"] != 1 {
+				t.Fatalf("renewed token wasn't used to read allowance: %v", got)
+			}
+			if l := accessOnlyLogin(t, user); l.Lapsed != "" || l.AccessOnly {
+				t.Fatalf("renewable account: %+v", l)
+			}
+		})
+	}
+}
 
 // A reset is spent by itself only within resetLead of running out,
 // and only when the account's windows have something to start again; an

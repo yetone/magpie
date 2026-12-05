@@ -281,9 +281,21 @@ func SpendExpiringCodexResets(ctx context.Context) {
 	if leftAlone("codex") {
 		return // switched off or removed: its allowance isn't read nor a reset spent (#2226)
 	}
-	for _, user := range settings.Load().CodexAutoReset {
+	users := settings.Load().CodexAutoReset
+	if len(users) == 0 {
+		return
+	}
+	usable := map[string]bool{}
+	for _, l := range Logins("codex") {
+		key := strings.ToLower(l.User)
+		usable[key] = usable[key] || l.Lapsed == ""
+	}
+	for _, user := range users {
 		if ctx.Err() != nil {
 			return
+		}
+		if ok, known := usable[strings.ToLower(user)]; known && !ok {
+			continue // a lapsed sign-in waits for a new import or sign-in
 		}
 		if _, expiring := CodexAutoResetWhen(user); !expiring {
 			continue // kept to its week used up (#2078)
