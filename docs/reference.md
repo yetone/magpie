@@ -4897,6 +4897,13 @@ duplicate it. Attempt timings include any wait for a concurrency slot, while
 routing and retry delays remain visible as gaps inside the parent span.
 Tool execution inside the caller is outside the gateway's trace.
 
+Generation spans include `gen_ai.agent.name` with the recorded agent ID when
+it identifies a registered built-in or plugin agent or workflow (#9085).
+`magpie.agent` retains its recorded value on every span. Generic clients,
+SDKs, unknown labels and Magpie's own routing label omit the standard agent
+name. Model calls keep their existing operation name, such as `chat`.
+The standard agent name adds no metric dimension.
+
 Model-call spans also send estimated USD input, output and total costs to
 Langfuse via `langfuse.observation.cost_details`, using the same effective
 prices as Magpie's usage ledger (custom prices first, then catalog prices).

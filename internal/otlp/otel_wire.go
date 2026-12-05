@@ -194,6 +194,12 @@ func (e *otelExporter) traces(items []otelItem) any {
 		// included in output tokens. Use the ledger's effective tariff, including
 		// explicit free models, and leave unknown prices for Langfuse to infer.
 		generation := sp == nil || !sp.Root && (!sp.Session || sp.Type == "generation")
+		// Registered agent IDs are bounded identities; client and routing labels
+		// don't establish an agent name. Keep this out of metric dimensions.
+		if generation && r.Agent != "magpie" && !usage.IsLibrary(r.Agent) && usage.IsAgent(r.Agent) {
+			a = append(a, otelString("gen_ai.agent.name", r.Agent))
+			span["attributes"] = a
+		}
 		if generation && !r.IsRejected() {
 			if pr := priceOf(r); pr != nil {
 				// the call's tier, by its whole input, for both halves

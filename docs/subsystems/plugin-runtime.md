@@ -195,6 +195,12 @@ plugin off the gateway does no observing work.
 | `internal/otlp` | The OTLP/HTTP exporter, moved whole out of `internal/usage`: `otlp.New()` is an `Exporter`, a `usage.Observer`. Its Begin leaves a local agent's own turn to the agent's transcript when session tracing reads it, and takes a W3C `traceparent` as the parent. Settings are read on each call, as before. Both signals' resource is `service.name=magpie` with `OTEL_RESOURCE_ATTRIBUTES` merged over it and `OTEL_SERVICE_NAME` over that (`otelResourceAttributes`, #5167); an invalid variable is discarded whole and logged once, by entry position only. Nothing about the host is collected. |  [`otlp/`](../../internal/otlp) |
 | `plugins/otel` | Requires `window`, `settings` and `gateway`. Apply registers `otlp.New()` and disposes of it when turned off. `InUse` is 1 while `settings.OTelExport` says to send (settings.json or `MAGPIE_OTEL_*`), so a user who exports only through the environment keeps it on under Essentials. | [`otel.go`](../../plugins/otel/otel.go) |
 
+Generation spans carry the recorded agent ID as `gen_ai.agent.name` when
+`usage.IsAgent` recognizes it, excluding SDK/library clients and `magpie`'s
+routing label (#9085). `otelExporter.traces` adds it after selecting the span's
+attributes, preserving parent/tool attributes and metric dimensions.
+`magpie.agent` keeps the recorded label on all spans, including unknown clients.
+
 ## Gateway extension points (P3): router strategy
 
 The router strategy point says the order a pool of routes is tried in: a
