@@ -24,6 +24,13 @@ import (
 const (
 	agyCLIID      = "agy-cli"
 	agyCLIPackage = "@magpie-community/opencode-agy-cli-auth"
+	// 0.1.219: a reply that agy ends with its status notice ("⚠
+	// RESOURCE_EXHAUSTED (code 429): …") fails as the error that code
+	// names, with the 429's reset as Retry-After, instead of reaching the
+	// client as a 200 (0.1.216, plugins#1416), and a response agy-cli
+	// estimated is marked magpie_estimated / magpie_deferred so a turn
+	// books what agy counted, and a reused agy reads its step store
+	// again (plugins#1917);
 	// 0.1.218: what Google said of one account (disabled for its Terms
 	// of Service, a #3501 refusal) is no longer said of another once agy
 	// holds that one, and a request of the account agy holds now never
@@ -79,7 +86,7 @@ const (
 	// of its own, and a request of one never goes on in another's agy, so
 	// one account's 429 no longer rests the other (Archivemylife on X);
 	// 0.1.68: auth.import takes the old plugin's sign-ins
-	agyCLIMin = "0.1.218"
+	agyCLIMin = "0.1.219"
 )
 
 // AgyCLIID and AgyCLIPackage are the plugin Antigravity is signed in to
