@@ -369,6 +369,18 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>When your plugin sits in front of Anthropic’s or OpenAI’s own API, which runs the hosted web search tool itself, set <code>searches: true</code> on the provider in the <code>config</code> hook. A client’s web search (Claude Code’s WebSearch, Codex’s <code>web_search</code>) then reaches your <code>fetch</code> as it was sent, on the provider’s Anthropic or Responses models, rather than going through magpie’s own search. Its Chat models are unaffected. magpie doesn’t search with it for other models by itself, but it can be named as the searcher in Settings.</p>
     <p>When only some of your provider’s models run the web search tool, mark those models instead: <code>searchTool: true</code> on the model, in the <code>config</code> hook or on the <code>models</code> hook’s list. A client’s web search to a marked model reaches your <code>fetch</code> as it was sent on the model’s Anthropic or Responses API (its <code>npm</code> or <code>also</code>); the other models, and chat completions, keep magpie’s search. magpie can also search with a marked model for other models.</p>
 
+        <h3 id="passthrough">An upstream that wants the agent’s request as sent</h3>
+    <p>When your plugin forwards to a service that checks what the agent sends (Claude Code’s headers, its <code>?beta=true</code>, the body’s exact bytes), set <code>passthrough: true</code> on the provider in the <code>config</code> hook:</p>
+      <pre>cfg.provider[<span class="s">"acme"</span>] = { ...cfg.provider[<span class="s">"acme"</span>], passthrough: <span class="k">true</span> }</pre>
+    <p>A request sent to the provider in the agent’s own API (Claude Code’s Messages to your Anthropic models, Codex’s Responses to your Responses models) then reaches your <code>fetch</code> as the agent sent it:</p>
+    <ul>
+      <li>the body’s bytes, with only <code>model</code> renamed to your model’s name: no keys reordered, nothing added or dropped;</li>
+      <li>the agent’s query, <code>?beta=true</code> included;</li>
+      <li>the agent’s headers, <code>User-Agent</code>, <code>anthropic-beta</code>, <code>x-app</code> and <code>x-stainless-*</code> among them, but never its key to magpie, its cookies or <code>X-Forwarded-*</code>;</li>
+      <li>the <a href="#caller">headers about who asked</a>, as without it.</li>
+    </ul>
+    <p>The reply goes back to the agent as your <code>fetch</code> returns it; magpie only reads its usage. A request magpie has to change goes as usual: one that masking changed, one a gateway hook or middleware changed, one in another API than the agent’s, and Gemini’s.</p>
+
         <h3 id="decide">A decision API (System One)</h3>
     <p>A plugin can serve TypeSafe’s System One API for its provider, so its models can be a <a href="/docs/intent">routing group’s classifier</a>. Set <code>decide: true</code> on the provider in the <code>config</code> hook, and <code>decides: true</code> on each model that answers questions rather than a conversation, in the <code>config</code> hook or on the <code>models</code> hook’s list. magpie then posts each question as <code>POST {baseURL}/systemone</code> through your loader’s <code>fetch</code>, with the account’s sign-in, as it sends any other request. The body is <code>{"model", "questions", "state"}</code>; answer <code>{"model", "answers": {"&lt;question&gt;": {"choice", "score", "confidence"}}}</code>.</p>
     <p>A marked model, and one named <code>jev-*</code>, is offered as a classifier and kept from agents: a chat request to it is refused. Without <code>decide: true</code> on the provider, <code>decides</code> is ignored and every model stays one to chat with.</p>

@@ -369,6 +369,18 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>プラグインが Anthropic や OpenAI 自身の API（ホスト型のウェブ検索ツールを自分で実行する）の前に立つ場合は、<code>config</code> フックでプロバイダに <code>searches: true</code> を設定します。するとクライアントのウェブ検索（Claude Code の WebSearch、Codex の <code>web_search</code>）は、そのプロバイダの Anthropic または Responses のモデルでは送られたまま <code>fetch</code> に届き、magpie 自身の検索を通りません。Chat のモデルは変わりません。magpie が他のモデルのために自動でこれを使って検索することはありませんが、設定で検索モデルとして指定できます。</p>
     <p>一部のモデルだけがウェブ検索ツールを実行する場合は、そのモデルに印を付けます。<code>config</code> フックか <code>models</code> フックのリストで、モデルに <code>searchTool: true</code> を設定します。印の付いたモデルへのクライアントのウェブ検索は、そのモデルの Anthropic または Responses の API（<code>npm</code> か <code>also</code>）で送られたまま <code>fetch</code> に届きます。他のモデルと Chat は magpie の検索のままです。magpie は印の付いたモデルで他のモデルのために検索することもあります。</p>
 
+        <h3 id="passthrough">エージェントのリクエストをそのまま求める上流</h3>
+    <p>プラグインの転送先が、エージェントの送る内容（Claude Code のヘッダー、<code>?beta=true</code>、ボディのバイト列そのもの）を確かめるサービスなら、<code>config</code> フックでプロバイダに <code>passthrough: true</code> を設定します。</p>
+      <pre>cfg.provider[<span class="s">"acme"</span>] = { ...cfg.provider[<span class="s">"acme"</span>], passthrough: <span class="k">true</span> }</pre>
+    <p>するとエージェント自身の API でそのプロバイダに送られるリクエスト（Claude Code の Messages をあなたの Anthropic モデルへ、Codex の Responses をあなたの Responses モデルへ）は、エージェントが送ったまま <code>fetch</code> に届きます。</p>
+    <ul>
+      <li>ボディは元のバイト列のままで、<code>model</code> だけがあなたのモデル名に変わります。キーの並べ替えも、追加も削除もありません。</li>
+      <li>エージェントのクエリは <code>?beta=true</code> も含めてそのままです。</li>
+      <li>エージェントのヘッダー（<code>User-Agent</code>、<code>anthropic-beta</code>、<code>x-app</code>、<code>x-stainless-*</code> など）も届きます。ただし magpie へのキー、Cookie、<code>X-Forwarded-*</code> は送りません。</li>
+      <li><a href="#caller">誰が頼んだかを示すヘッダー</a>はこれまでどおりです。</li>
+    </ul>
+    <p>応答は <code>fetch</code> が返したままエージェントに戻り、magpie は使用量を読むだけです。magpie が変えざるを得ないリクエストはいつもどおり送られます。マスキングで変わったもの、gateway フックやミドルウェアが変えたもの、エージェントと別の API のもの、そして Gemini のものです。</p>
+
         <h3 id="decide">判定 API（System One）</h3>
     <p>プラグインは自分のプロバイダ向けに TypeSafe の System One API を提供でき、そのモデルを<a href="/docs/ja/intent">ルーティンググループの分類器</a>にできます。<code>config</code> フックでプロバイダに <code>decide: true</code> を、会話ではなく質問に答えるモデルごとに <code>decides: true</code> を設定します（<code>config</code> フックでも <code>models</code> フックのリストでも構いません）。すると magpie は各質問を <code>POST {baseURL}/systemone</code> としてローダーの <code>fetch</code> に送ります。アカウントのサインイン情報は他のリクエストと同じく付きます。本文は <code>{"model", "questions", "state"}</code>、返答は <code>{"model", "answers": {"&lt;質問&gt;": {"choice", "score", "confidence"}}}</code> です。</p>
     <p><code>decides</code> を付けたモデルと <code>jev-*</code> という名前のモデルは分類器として提示され、エージェントには見せません。それらへのチャットリクエストは拒否されます。プロバイダに <code>decide: true</code> がなければ <code>decides</code> は無視され、どのモデルも普通にチャットに使えます。</p>

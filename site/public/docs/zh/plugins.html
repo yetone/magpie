@@ -369,6 +369,18 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <p>如果插件转发的是 Anthropic 或 OpenAI 官方 API（它们自己执行托管的联网搜索工具），在 <code>config</code> 钩子里给提供商设 <code>searches: true</code>。之后客户端的联网搜索（Claude Code 的 WebSearch、Codex 的 <code>web_search</code>）会原样发到你的 <code>fetch</code>，只作用于该提供商走 Anthropic 或 Responses 的模型，不再经过 magpie 自己的代搜；Chat 模型不受影响。magpie 不会自动用它替其他模型搜索，但可以在设置里手动指定它为搜索模型。</p>
     <p>如果只有部分模型能执行联网搜索工具，就只标这些模型：在模型上设 <code>searchTool: true</code>（写在 <code>config</code> 钩子里或 <code>models</code> 钩子的列表上都行）。发给标记模型的联网搜索会原样发到你的 <code>fetch</code>，走该模型的 Anthropic 或 Responses API（它的 <code>npm</code> 或 <code>also</code>）；其他模型以及 Chat 接口仍由 magpie 代搜。magpie 也可以用标记的模型替其他模型搜索。</p>
 
+        <h3 id="passthrough">要求按 agent 原样发送的上游</h3>
+    <p>如果插件转发到的服务会检查 agent 发出的内容（Claude Code 的请求头、<code>?beta=true</code>、body 的原始字节），在 <code>config</code> 钩子里给提供商设 <code>passthrough: true</code>：</p>
+      <pre>cfg.provider[<span class="s">"acme"</span>] = { ...cfg.provider[<span class="s">"acme"</span>], passthrough: <span class="k">true</span> }</pre>
+    <p>之后，以 agent 自己的 API 发给该提供商的请求（Claude Code 的 Messages 发给你的 Anthropic 模型，Codex 的 Responses 发给你的 Responses 模型），会按 agent 发出的原样交给你的 <code>fetch</code>：</p>
+    <ul>
+      <li>body 是原始字节，只把 <code>model</code> 换成你的模型名：不重排字段，不增不删；</li>
+      <li>保留 agent 的 query，包括 <code>?beta=true</code>；</li>
+      <li>带上 agent 的请求头，包括 <code>User-Agent</code>、<code>anthropic-beta</code>、<code>x-app</code> 和 <code>x-stainless-*</code>；但不会带 agent 给 magpie 的 key、cookie 和 <code>X-Forwarded-*</code>；</li>
+      <li><a href="#caller">说明是谁发起请求的请求头</a>照常提供。</li>
+    </ul>
+    <p>回复按你的 <code>fetch</code> 返回的原样交回 agent，magpie 只读取用量。magpie 必须改动的请求仍按平常方式发送：被脱敏改过的、被 gateway 钩子或 middleware 改过的、与 agent 不是同一种 API 的，以及 Gemini 的请求。</p>
+
         <h3 id="decide">决策 API（System One）</h3>
     <p>插件可以为自己的提供商提供 TypeSafe 的 System One API，这样它的模型就能当<a href="/docs/zh/intent">路由组的分类器</a>。在 <code>config</code> 钩子里给提供商设 <code>decide: true</code>，并给每个只回答问题、不用来对话的模型设 <code>decides: true</code>（写在 <code>config</code> 钩子里或 <code>models</code> 钩子的列表上都行）。之后 magpie 会把每个问题以 <code>POST {baseURL}/systemone</code> 发给 loader 的 <code>fetch</code>，带上账号的登录信息，和其他请求一样。请求体是 <code>{"model", "questions", "state"}</code>；回答 <code>{"model", "answers": {"&lt;问题&gt;": {"choice", "score", "confidence"}}}</code>。</p>
     <p>标了 <code>decides</code> 的模型，以及名为 <code>jev-*</code> 的模型，会作为分类器提供，并对智能体隐藏：发给它的对话请求会被拒绝。提供商没有 <code>decide: true</code> 时，<code>decides</code> 不起作用，所有模型照常用于对话。</p>
