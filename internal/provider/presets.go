@@ -352,6 +352,18 @@ var presets = []PresetDef{
 	{ID: "longcat", Name: "LongCat", Icon: "longcat", Kind: KindVendor, Catalog: "longcat",
 		Chat: "https://api.longcat.chat/openai/v1", Responses: "https://api.longcat.chat/openai/v1", Anthropic: "https://api.longcat.chat/anthropic",
 		Website: "https://longcat.chat/platform/docs/zh/api-docs", KeysURL: "https://longcat.chat/platform/api_keys"},
+	// China Telecom's 星辰MaaS on 天翼AI开放平台 (qtwaiter on X): its own
+	// Xing and TeleChat models at api-maas.teleai.com.cn/v1, chat
+	// completions, Responses and Anthropic messages at one address, a key
+	// as a Bearer (首次调用 API, 标准模型接入文档, 兼容 Responses API, 接入
+	// Agent 工具, read 12-05). No doc names a /models list, so the models
+	// are the three its docs give, ids as written (they are case-sensitive).
+	{ID: "teleai", Name: "TeleAI", Icon: "teleai-color", Kind: KindVendor,
+		Chat: "https://api-maas.teleai.com.cn/v1", Responses: "https://api-maas.teleai.com.cn/v1", Anthropic: "https://api-maas.teleai.com.cn",
+		Note:    "星辰MaaS · 中国电信",
+		Website: "https://www.teleai.com.cn/docOverview", KeysURL: "https://console.teleai.com.cn/model-service-web/system-management/api-key",
+		NoList: true,
+		Models: []string{"Xing4.0-29B-A4B", "TeleChat3-438B-A24B", "Xing4.1-Preview"}},
 	// Baidu Qianfan: a personal and an enterprise Token Plan, each at its
 	// own endpoints under qianfan.baidubce.com on a key of its own; pay as
 	// you go is the v2 API at the host's root, which serves its model list
