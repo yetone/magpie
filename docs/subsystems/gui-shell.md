@@ -824,7 +824,17 @@ read back at most `priceDays` (35); in those 14 days when no start is
 known or fewer than `priceCalls` calls since it said a price (chen in
 #help: this cycle's price is what the vendor charges now). Any call
 counts, whichever group asked for it, but only answered calls that said
-a cost, and at least `priceCalls` (3) of them. A model that cost nothing has no price. For a group of several
+a cost, and at least `priceCalls` (3) of them. A model that cost
+nothing has no price. With `fitCalls` (8) or more, the price is fitted
+by least squares through the origin to what a million of each kind of
+token costs (`spent.fit`: input with cache writes, output, cache reads,
+as chen fitted WorkBuddy's MiniMax M4 at 172.85, 691.39 and 10.37
+credits), and told at the group's own mix of them in the 14 days
+(`fit`): cache reads cost a few percent of an input token each, so a
+group whose input and output come with many of them pays more a token
+of those. The ratio stands when the kinds always come in one
+proportion, a price comes out below nothing or the fit's centred R² is
+under `fitR2` (0.95). For a group of several
 models, the price is a mix of its members' measured models, weighed by
 the group's own tokens on each in those days. A group that sent none
 yet weighs them alike. A model with no price is left out of the mix.
@@ -838,7 +848,8 @@ one whose calls never say a price keeps the holds fallback. The
 tooltip names the price, the models and how they were weighed.
 Beside it, `costs` is the same mix in US dollars at API prices (each
 answered call priced as the Usage page prices it, `usage.APICoster`),
-which turns a share-used plan's whole in money into tokens.
+which turns a share-used plan's whole in money into tokens. It reads
+the 14 days only, and is fitted to the group's mix the same way.
 
 The page asks for it as it asks for the savings (`askTokens`), with the
 same rule for drawing again. A group with neither line has none; Hide

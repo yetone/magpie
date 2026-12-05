@@ -77,7 +77,7 @@ const chen = {
       memberInfo: [{ id: `${WB}/deepseek-v4.1-flash`, ready: true, provider: WB, name: "WorkBuddy" }] },
   ],
   tokens: { days: tokens.days, groups: { m4: [...Array(14)].map(() => 11_000_000) },
-    rates: { m4: { [WB]: { perM: 500, models: ["minimax-m4"], byUse: true, calls: 12 } },
+    rates: { m4: { [WB]: { perM: 500, models: ["minimax-m4"], byUse: true, calls: 12, fit: true } },
       flash: { [WB]: { perM: 125, models: ["deepseek-v4.1-flash"], byUse: false, calls: 30 } } } },
 };
 
@@ -221,6 +221,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.ok(tip[id].includes(await say("Another group sends through these accounts too, so what is left is shared with it.")), `${lang} ${id}: shared:\n${tip[id]}`);
           }
           assert.ok(tip.m4.includes("d@example.com: " + await say("its calls may have been paid from credits")), `${lang}: Codex's account on credits:\n${tip.m4}`);
+          // chen in #help: m4's price was fitted to its calls' input,
+          // output and cache reads (groupRate.fit), flash's is the ratio
+          const mixed = await say("priced by the group's own mix of input, output and cache reads");
+          assert.ok(tip.m4.includes(mixed), `${lang}: m4 says it is priced at its own mix:\n${tip.m4}`);
+          assert.ok(!tip.flash.includes(mixed), `${lang}: flash isn't:\n${tip.flash}`);
           const holds = await say("from the tokens magpie sent through it over the share used: use outside magpie makes it low");
           assert.ok(tip.m4.includes(holds), `${lang}: Codex reckoned from magpie's calls, and says what makes that low:\n${tip.m4}`);
           assert.ok(!tip.flash.includes(holds), `${lang}: flash isn't:\n${tip.flash}`);

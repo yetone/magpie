@@ -8181,6 +8181,8 @@ function routingPage(part) {
           : p.rate.byUse ? "at ≈ {n} credits per 1M tokens, what {models} cost here, weighed by the group's own use ({calls} calls)"
           : "at ≈ {n} credits per 1M tokens, what {models} cost here, each alike ({calls} calls)",
         { n: fmtN(Math.round(p.rate.perM)), models: (p.rate.models || []).join(", "), calls: p.rate.calls }));
+        // groupRate.fit: each model priced at the group's own input, output and cache reads
+        if (p.how.has("credits") && p.rate.fit) lines.push("   " + t("priced by the group's own mix of input, output and cache reads"));
         if (p.split) lines.push("   " + t("extra credits don't start again with the plan's, so they count by what is left of them"));
         if (p.how.has("spend")) {
           // the whole in money, from magpie's spend against the share's

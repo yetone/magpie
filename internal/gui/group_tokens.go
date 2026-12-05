@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"math"
 	"net/http"
 	"slices"
 	"sort"
@@ -25,6 +26,15 @@ const priceDays = 35
 // credits for its price to be told (groupRate): one call's figure may be
 // rounded by its vendor, or be a short reply's floor.
 const priceCalls = 3
+
+// fitCalls is the fewest calls of a model a price is fitted to its
+// tokens of each kind from (spent.fit), and fitR2 how closely the fit
+// must follow what they cost (centred R²); else the price is the
+// model's credits over its tokens, whatever the group's mix.
+const (
+	fitCalls = 8
+	fitR2    = 0.95
+)
 
 // groupTokens is each routing group's tokens, day by day, over the last
 // groupTokenDays days, oldest first: the input and output of the calls
@@ -75,6 +85,12 @@ type groupRate struct {
 	ByUse   bool     `json:"byUse"`             // weighed by the group's tokens; false: each model alike
 	Calls   int      `json:"calls"`             // the calls their prices were read from
 	Average bool     `json:"average,omitempty"` // none of Models priced: every model's calls on the provider together
+	// Fit: a model's price was fitted to its calls' input, output and
+	// cache reads, and told at the group's own mix of them (chen in
+	// #help: cache reads cost a few percent of an input token each, so
+	// the more of them come with a group's input and output, the dearer
+	// a token of those).
+	Fit bool `json:"fit,omitempty"`
 }
 
 var groupTokensRead struct {
@@ -96,19 +112,150 @@ func groupTokenUse(now time.Time) groupTokens {
 	return out
 }
 
-// spent is what a model's calls said they cost (credits over tokens), or
-// what they cost at API prices (credits in US dollars).
+// tokenMix is the tokens of a call, or of a group's calls, by kind.
+type tokenMix struct{ in, write, out, read int64 }
+
+func mixOf(r usage.Record) tokenMix {
+	return tokenMix{int64(r.Input), int64(r.CacheWrite), int64(r.Output), int64(r.CacheRead)}
+}
+
+// tokens is what a group's Tokens row counts: input and output.
+func (m tokenMix) tokens() int64 { return m.in + m.out }
+
+// columns is m in millions as a price is fitted to it: input with the
+// cache writes, output, cache reads.
+func (m tokenMix) columns() [3]float64 {
+	return [3]float64{float64(m.in+m.write) / 1e6, float64(m.out) / 1e6, float64(m.read) / 1e6}
+}
+
+func (m *tokenMix) plus(o tokenMix) {
+	m.in += o.in
+	m.write += o.write
+	m.out += o.out
+	m.read += o.read
+}
+
+// spent is what a model's calls said they cost (credits over tokens),
+// or what they cost at API prices (credits in US dollars), and the sums
+// a least-squares fit of the credits to each kind of token takes (fit).
 type spent struct {
 	credits float64
 	tokens  int64
 	calls   int
+	xx      [3][3]float64
+	xy      [3]float64
+	yy      float64
 }
 
-// add counts one call of n tokens that cost credits.
-func (s *spent) add(credits float64, n int64) {
+// add counts one call of m's tokens that cost credits.
+func (s *spent) add(credits float64, m tokenMix) {
 	s.credits += credits
-	s.tokens += n
+	s.tokens += m.tokens()
 	s.calls++
+	x := m.columns()
+	for i := range x {
+		s.xy[i] += x[i] * credits
+		for j := range x {
+			s.xx[i][j] += x[i] * x[j]
+		}
+	}
+	s.yy += credits * credits
+}
+
+// fit is what a million of each kind of token costs (input with cache
+// writes, output, cache reads), by least squares through the origin
+// over s's calls, as chen fitted WorkBuddy's (MiniMax M4: 172.85,
+// 691.39 and 10.37 credits). False, to take the ratio instead, with
+// fewer than fitCalls calls, fewer than two kinds of token, kinds that
+// always come in one proportion (no telling them apart), a price below
+// nothing, or a fit that follows the credits less closely than fitR2.
+func (s *spent) fit() ([3]float64, bool) {
+	var a [3]float64
+	if s == nil || s.calls < fitCalls || !(s.credits > 0) {
+		return a, false
+	}
+	var on []int
+	for i := range s.xx {
+		if s.xx[i][i] > 0 {
+			on = append(on, i)
+		}
+	}
+	k := len(on)
+	if k < 2 {
+		return a, false
+	}
+	// solved scaled to unit diagonals, so a pivot's size says how far
+	// its kind is told apart from the others
+	scale := make([]float64, k)
+	m := make([][]float64, k)
+	for r, i := range on {
+		scale[r] = math.Sqrt(s.xx[i][i])
+	}
+	for r, i := range on {
+		m[r] = make([]float64, k+1)
+		for c, j := range on {
+			m[r][c] = s.xx[i][j] / (scale[r] * scale[c])
+		}
+		m[r][k] = s.xy[i] / scale[r]
+	}
+	for c := range k {
+		p := c
+		for r := c + 1; r < k; r++ {
+			if math.Abs(m[r][c]) > math.Abs(m[p][c]) {
+				p = r
+			}
+		}
+		if math.Abs(m[p][c]) < 1e-6 {
+			return a, false
+		}
+		m[c], m[p] = m[p], m[c]
+		for r := range k {
+			if r == c {
+				continue
+			}
+			f := m[r][c] / m[c][c]
+			for j := c; j <= k; j++ {
+				m[r][j] -= f * m[c][j]
+			}
+		}
+	}
+	top := 0.0
+	for r, i := range on {
+		a[i] = m[r][k] / m[r][r] / scale[r]
+		top = max(top, a[i])
+	}
+	sse := s.yy
+	for i := range a {
+		sse -= 2 * a[i] * s.xy[i]
+		for j := range a {
+			sse += a[i] * a[j] * s.xx[i][j]
+		}
+	}
+	sst := s.yy - s.credits*s.credits/float64(s.calls)
+	if !(sst > 0) || 1-max(0, sse)/sst < fitR2 {
+		return a, false
+	}
+	for i := range a {
+		if a[i] < -1e-9*top {
+			return a, false
+		}
+		a[i] = max(0, a[i]) // a kind not charged for, to rounding
+	}
+	return a, true
+}
+
+// perM is what a million of the input and output of mix m costs: by
+// s's fit when it has one and m is of tokens, else its credits over its
+// tokens. Fitted says which.
+func (s *spent) perM(m tokenMix) (perM float64, fitted bool) {
+	if a, ok := s.fit(); ok && m.tokens() > 0 {
+		x, c := m.columns(), 0.0
+		for i := range x {
+			c += a[i] * x[i]
+		}
+		return c / float64(m.tokens()) * 1e6, true
+	}
+	return s.credits / float64(s.tokens) * 1e6, false
 }
 
 // priced is whether s says a price: priceCalls calls or more, of more
@@ -232,7 +379,7 @@ func sumGroupTokens(now time.Time) groupTokens {
 	cycle := map[[2]string]*spent{}  // the same since each call's account's cycle began
 	costs := map[[2]string]*spent{}  // provider, model → what its calls cost at API prices, in the 14 days
 	costOf := usage.APICoster()
-	mix := map[string]map[[2]string]int64{} // group → provider, model → its tokens
+	mix := map[string]map[[2]string]tokenMix{} // group → provider, model → its tokens
 	usage.Visit(from, func(r usage.Record) {
 		n := int64(r.Input) + int64(r.Output)
 		if r.HandedOn || r.IsRejected() || n <= 0 {
@@ -242,10 +389,10 @@ func sumGroupTokens(now time.Time) groupTokens {
 		pm := [2]string{renamed.Own(r.Provider, r.Time), r.Model}
 		if r.Credits != nil && *r.Credits >= 0 && r.Status < 400 {
 			if !r.Time.Before(first) {
-				addSpent(days14, pm, *r.Credits, n)
+				addSpent(days14, pm, *r.Credits, mixOf(r))
 			}
 			if at, ok := starts.since(pm[0], r.Account()); ok && !r.Time.Before(at) {
-				addSpent(cycle, pm, *r.Credits, n)
+				addSpent(cycle, pm, *r.Credits, mixOf(r))
 			}
 		}
 		if r.Time.Before(first) {
@@ -253,7 +400,7 @@ func sumGroupTokens(now time.Time) groupTokens {
 		}
 		if r.Status < 400 {
 			if usd, ok := costOf(r); ok {
-				addSpent(costs, pm, usd, n)
+				addSpent(costs, pm, usd, mixOf(r))
 			}
 		}
 		id, ok := savingGroupOf(r.Requested)
@@ -261,9 +408,11 @@ func sumGroupTokens(now time.Time) groupTokens {
 			return
 		}
 		if mix[id] == nil {
-			mix[id] = map[[2]string]int64{}
+			mix[id] = map[[2]string]tokenMix{}
 		}
-		mix[id][pm] += n
+		m := mix[id][pm]
+		m.plus(mixOf(r))
+		mix[id][pm] = m
 		i, ok := index[r.Time.In(loc).Format(time.DateOnly)]
 		if !ok {
 			return // before the first day, or a clock ahead of today
@@ -281,13 +430,13 @@ func sumGroupTokens(now time.Time) groupTokens {
 	return out
 }
 
-func addSpent(m map[[2]string]*spent, pm [2]string, credits float64, n int64) {
+func addSpent(m map[[2]string]*spent, pm [2]string, credits float64, t tokenMix) {
 	s := m[pm]
 	if s == nil {
 		s = &spent{}
 		m[pm] = s
 	}
-	s.add(credits, n)
+	s.add(credits, t)
 }
 
 // pricesOf is each provider's model's price: since its cycle began when
@@ -331,8 +480,10 @@ func groupModels() map[string]map[string][]string {
 // than nothing), else, on a provider some of whose calls said a price,
 // the provider's average (or 0, too few): models is each group's models
 // by provider, prices what each provider's model's calls said they
-// cost, mix each group's own tokens by provider and model.
-func groupRates(models map[string]map[string][]string, prices map[[2]string]*spent, mix map[string]map[[2]string]int64) map[string]map[string]groupRate {
+// cost, mix each group's own tokens by provider and model. A model whose
+// calls fit a price to each kind of token (spent.fit) is told at the
+// group's own mix of them (Fit).
+func groupRates(models map[string]map[string][]string, prices map[[2]string]*spent, mix map[string]map[[2]string]tokenMix) map[string]map[string]groupRate {
 	out := map[string]map[string]groupRate{}
 	whole := spentOn(prices)
 	for id, by := range models {
@@ -342,6 +493,7 @@ func groupRates(models map[string]map[string][]string, prices map[[2]string]*spe
 				perM  float64
 				calls int
 				use   int64
+				fit   bool
 			}
 			var has []one
 			var use int64
@@ -350,7 +502,9 @@ func groupRates(models map[string]map[string][]string, prices map[[2]string]*spe
 				if !s.priced() {
 					continue
 				}
-				o := one{m, s.credits / float64(s.tokens) * 1e6, s.calls, mix[id][[2]string{prov, m}]}
+				t := mix[id][[2]string{prov, m}]
+				o := one{model: m, calls: s.calls, use: t.tokens()}
+				o.perM, o.fit = s.perM(t)
 				has = append(has, o)
 				use += o.use
 			}
@@ -382,6 +536,7 @@ func groupRates(models map[string]map[string][]string, prices map[[2]string]*spe
 				}
 				r.Models = append(r.Models, o.model)
 				r.Calls += o.calls
+				r.Fit = r.Fit || o.fit
 			}
 			if out[id] == nil {
 				out[id] = map[string]groupRate{}
