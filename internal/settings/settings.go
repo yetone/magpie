@@ -1356,6 +1356,10 @@ type Settings struct {
 	// not in the browser, so it holds over an update (a Docker image
 	// pulled again on the same /config) and in another browser.
 	PluginPagesFolded bool `json:"pluginPagesFolded,omitempty"`
+	// NavFolded are the sidebar's other groups folded under their
+	// headings, by name: work, models, insights, extend (chen in #help,
+	// 12-06). Kept here for the same reason; Plugins' stays above.
+	NavFolded []string `json:"navFolded,omitempty"`
 	// ProviderGroups are the groups the user made on the Providers page to
 	// tidy a long list (#7230), each folded or open as it was left. They
 	// change how that page shows the list and nothing else: routing, the

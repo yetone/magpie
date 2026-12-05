@@ -23,6 +23,7 @@ func TestSettingsSaveKeepsCorruptFile(t *testing.T) {
 		{"/api/settings/panel-art", `{"hidden":true}`},
 		{"/api/settings/savings", `{"on":false}`},
 		{"/api/plugin-pages/fold", `{"folded":true}`},
+		{"/api/nav/fold", `{"group":"models","folded":true}`},
 		{"/api/providers/groups", `{"groups":[{"id":"g1","name":"Relays","members":["relay"]}]}`},
 		{"/api/providers/groups/fold", `{"id":"g1","folded":true}`},
 	} {
@@ -179,6 +180,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 		UsageOrder:           []string{"kimi", "codex"},
 		PluginPageOrder:      []string{"plugin-b", "plugin-a"},
 		PluginPagesFolded:    true,
+		NavFolded:            []string{"insights", "work"},
 		ProviderGroups:       []settings.ProviderGroup{{ID: "g1", Name: "Relays", Members: []string{"relay"}, Folded: true}},
 		PanelUsageHidden:     []string{"deepseek"},
 		UsageAgentsHidden:    []string{"curl"},

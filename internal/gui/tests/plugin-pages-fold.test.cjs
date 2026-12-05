@@ -3,7 +3,7 @@
 // heading (chen on Discord, 12-05): open by default with no chevron after
 // the heading, a chevron after it only while folded. The heading is a
 // button (Enter, a click) that says whether the group is open
-// (aria-expanded). The fold is kept by magpie (plugin-pages/fold, faked
+// (aria-expanded). The fold is kept by magpie (nav/fold, faked
 // here as settings.json is), not the browser: a fresh browser context, as
 // after a Docker image pulled again or another browser, opens folded from
 // the first paint. A plugin page in a built-in's place is not in the group
@@ -23,17 +23,18 @@ const pages = [...["alpha", "beta", "gamma"].map(entry), { ...entry("dash"), rep
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
 const word = { en: "Plugins", zh: "插件", "zh-TW": "外掛", ja: "プラグイン", de: "Erweiterungen" };
 
-// magpie's side: settings.json's pluginPagesFolded, shared by every context
+// magpie's side: settings.json's pluginPagesFolded, which boot.js lists in
+// navFolded, shared by every context
 function server(lang, kept) {
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
-    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme: "light", web: true, ...(kept.folded ? { pluginPagesFolded: true } : {}) })};` });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme: "light", web: true, ...(kept.folded ? { navFolded: ["plugins"] } : {}) })};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
-    if (url.pathname === "/api/plugin-pages/fold") {
+    if (url.pathname === "/api/nav/fold") {
       const b = req.postDataJSON();
       kept.posts.push(b);
       kept.folded = b.folded;
@@ -88,7 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => [...document.querySelectorAll("#nav button[data-grouped]")].every((r) => !r.offsetParent));
       assert.equal(await b.getAttribute("aria-expanded"), "false");
-      assert.deepEqual(kept.posts, [{ folded: true }]);
+      assert.deepEqual(kept.posts, [{ group: "plugins", folded: true }]);
       await chev.waitFor({ state: "visible" });
       const [w, c] = await Promise.all([b.locator("span").boundingBox(), chev.boundingBox()]);
       assert.ok(c.x >= w.x + w.width - 1 && c.x < w.x + w.width + 16, `the chevron comes right after ${word[lang]}`);
@@ -112,8 +113,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await head(page).click();
       await page.waitForFunction(() => [...document.querySelectorAll("#nav button[data-grouped]")].every((r) => r.offsetParent));
       assert.equal(await head(page).getAttribute("aria-expanded"), "true");
-      await page.waitForFunction(() => getComputedStyle(document.querySelector(".nav-gl-chev")).visibility === "hidden");
-      assert.deepEqual(kept.posts, [{ folded: true }, { folded: false }]);
+      await page.waitForFunction(() => getComputedStyle(document.querySelector("#nav .nav-gl[data-plugin-pages] .nav-gl-chev")).visibility === "hidden");
+      assert.deepEqual(kept.posts, [{ group: "plugins", folded: true }, { group: "plugins", folded: false }]);
       assert.deepEqual(errors, []);
       await context.close();
     });
@@ -133,7 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await head(page).waitFor();
       for (const fold of [true, false]) {
         const motion = await page.evaluate(() => {
-          document.querySelector("#nav .nav-gl-fold").click();
+          document.querySelector("#nav .nav-gl[data-plugin-pages] .nav-gl-fold").click();
           const as = [...document.querySelectorAll("#nav button[data-grouped]")].flatMap((r) => r.getAnimations());
           return as.map((a) => ({ easing: a.effect.getTiming().easing, duration: a.effect.getTiming().duration, keys: a.effect.getKeyframes().map((k) => [String(k.opacity), k.transform]) }));
         });

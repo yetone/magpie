@@ -3,6 +3,7 @@ package gui
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -65,26 +66,91 @@ func TestPluginPagesFoldKept(t *testing.T) {
 		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
 		return rec.Body.String()
 	}
-	if strings.Contains(boot(), "pluginPagesFolded") {
+	if strings.Contains(boot(), "navFolded") {
 		t.Fatalf("open by default, but boot.js = %s", boot())
 	}
 	post("/api/plugin-pages/fold", `{}`, http.StatusBadRequest)
+	post("/api/nav/fold", `{"group":"plugins"}`, http.StatusBadRequest)
 	for _, tc := range []struct {
 		path, body string
 		folded     bool
 	}{
-		{"/api/plugin-pages/fold", `{"folded":true}`, true},
+		{"/api/nav/fold", `{"group":"plugins","folded":true}`, true},
 		{"/api/settings", `{"theme":"dark"}`, true},
 		{"/api/plugin-pages/arrange", `{"order":["plugin-a"]}`, true},
-		{"/api/plugin-pages/fold", `{"folded":false}`, false},
+		{"/api/nav/fold", `{"group":"plugins","folded":false}`, false},
 		{"/api/settings", `{"theme":"light"}`, false},
+		// a window from before nav/fold
+		{"/api/plugin-pages/fold", `{"folded":true}`, true},
+		{"/api/plugin-pages/fold", `{"folded":false}`, false},
 	} {
 		post(tc.path, tc.body, http.StatusOK)
 		if got := settings.Load().PluginPagesFolded; got != tc.folded {
 			t.Fatalf("%s %s: folded %v, want %v", tc.path, tc.body, got, tc.folded)
 		}
-		if b := boot(); strings.Contains(b, `"pluginPagesFolded":true`) != tc.folded {
+		if b := boot(); strings.Contains(b, `"navFolded":["plugins"]`) != tc.folded {
 			t.Fatalf("%s %s: boot.js = %s", tc.path, tc.body, b)
 		}
+	}
+}
+
+// The sidebar's Work, Models, Insights and Extend fold under their
+// headings as Plugins does (chen in #help, 12-06), each kept in
+// settings.json by nav/fold: boot.js lists the folded groups, Plugins'
+// with them, in the sidebar's order, for the first paint, a save of the
+// Settings page leaves them be, and a group magpie has none of is
+// turned away.
+func TestNavFoldKept(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("APPDATA", filepath.Join(h, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(h, "AppData", "Local"))
+	post := func(path, body string, code int) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		if rec.Code != code {
+			t.Fatalf("%s %s: %d %s", path, body, rec.Code, rec.Body)
+		}
+	}
+	boot := func() string {
+		rec := httptest.NewRecorder()
+		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		return rec.Body.String()
+	}
+	for _, bad := range []string{`{"group":"settings","folded":true}`, `{"group":"","folded":true}`, `{"group":"models"}`, `{"folded":true}`, `nope`} {
+		post("/api/nav/fold", bad, http.StatusBadRequest)
+	}
+	if s := settings.Load(); len(s.NavFolded) > 0 || s.PluginPagesFolded {
+		t.Fatalf("a bad body kept %v %v", s.NavFolded, s.PluginPagesFolded)
+	}
+	for _, tc := range []struct {
+		path, body string
+		kept       []string
+		boot       string
+	}{
+		{"/api/nav/fold", `{"group":"insights","folded":true}`, []string{"insights"}, `"navFolded":["insights"]`},
+		{"/api/nav/fold", `{"group":"work","folded":true}`, []string{"insights", "work"}, `"navFolded":["work","insights"]`},
+		{"/api/nav/fold", `{"group":"work","folded":true}`, []string{"insights", "work"}, `"navFolded":["work","insights"]`},
+		{"/api/nav/fold", `{"group":"plugins","folded":true}`, []string{"insights", "work"}, `"navFolded":["work","insights","plugins"]`},
+		{"/api/settings", `{"theme":"dark"}`, []string{"insights", "work"}, `"navFolded":["work","insights","plugins"]`},
+		{"/api/nav/fold", `{"group":"insights","folded":false}`, []string{"work"}, `"navFolded":["work","plugins"]`},
+		{"/api/nav/fold", `{"group":"plugins","folded":false}`, []string{"work"}, `"navFolded":["work"]`},
+		{"/api/nav/fold", `{"group":"work","folded":false}`, nil, ``},
+	} {
+		post(tc.path, tc.body, http.StatusOK)
+		if got := settings.Load().NavFolded; !slices.Equal(got, tc.kept) {
+			t.Fatalf("%s %s: kept %q, want %q", tc.path, tc.body, got, tc.kept)
+		}
+		b := boot()
+		if tc.boot == "" && strings.Contains(b, "navFolded") || tc.boot != "" && !strings.Contains(b, tc.boot) {
+			t.Fatalf("%s %s: boot.js = %s, want %s", tc.path, tc.body, b, tc.boot)
+		}
+	}
+	if raw, _ := os.ReadFile(settings.Path()); strings.Contains(string(raw), "navFolded") {
+		t.Fatalf("every group open, settings.json still names them: %s", raw)
 	}
 }

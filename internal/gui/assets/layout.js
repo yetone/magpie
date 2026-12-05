@@ -18,6 +18,10 @@
   // the panel opens the main window from the edge nearest the tray: its
   // foot over Windows' bottom taskbar, its header elsewhere, until the app
   // says where the panel was placed (panelside.go, magpiePanelOpenAt)
+  // the sidebar's groups folded under their headings (pluginfold.js), away
+  // from the first paint
+  var shut = window.bootPrefs && window.bootPrefs.navFolded;
+  if (mode === "window" && shut && shut.length) document.documentElement.dataset.navShut = shut.join(" ");
   if (mode === "panel") document.body.dataset.openAt = /^Win/.test(navigator.platform) ? "foot" : "head";
   // --bar: see app.css, .view
   function bar() { var p = document.createElement("div"); p.className = "view"; p.style.cssText = "position:absolute;visibility:hidden;height:9px"; document.body.appendChild(p); document.documentElement.style.setProperty("--bar", p.offsetWidth - p.clientWidth + "px"); p.remove(); }

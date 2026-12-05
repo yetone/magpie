@@ -1483,10 +1483,10 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if s.NoSavingsPanel {
 			boot["noSavingsPanel"] = true
 		}
-		// and the sidebar's Plugins group folded, so its pages are away
-		// from the first paint (pluginpages.js)
-		if s.PluginPagesFolded {
-			boot["pluginPagesFolded"] = true
+		// and the sidebar's groups folded, Plugins' among them, so their
+		// pages are away from the first paint (layout.js)
+		if f := navFolded(s); len(f) > 0 {
+			boot["navFolded"] = f
 		}
 		// and what this magpie is called (Settings' Name, else MAGPIE_NAME),
 		// which a browser tab's title names from the first paint (starballl

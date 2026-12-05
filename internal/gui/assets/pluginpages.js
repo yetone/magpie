@@ -13,8 +13,8 @@
 // a page broken, in a built-in one's place, opened by an action, shared.
 (() => {
   if (mode !== "window") return;
-  // the Plugins group folded under its heading (pluginfold.js), from the first paint
-  if (window.bootPrefs?.pluginPagesFolded) $("#nav").classList.add("pp-shut");
+  // the sidebar's headings made to fold their groups (pluginfold.js)
+  import("./pluginfold.js").catch(() => {});
   // how long a page has to say hello before it is taken as broken
   const HELLO_MS = 10e3;
   // how long a page the reader left keeps its frame: one left longer is
