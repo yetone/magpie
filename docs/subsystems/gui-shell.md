@@ -816,9 +816,15 @@ The same answer has `rates`: by group, then provider, what a token of
 the group's models costs in the provider's credits (`groupRates`). Each
 model's price is its calls' credits over their input and output tokens
 on that provider (`usage.Record.Credits`, WorkBuddy's `usage.credit`)
-in those 14 days. Any call counts, whichever group asked for it, but
-only answered calls that said a cost, and at least `priceCalls` (3) of
-them. A model that cost nothing has no price. For a group of several
+since the account that answered it began its credit window this cycle
+(`creditStarts`, from the cards as last read, `provider.CachedCards`
+with `WithWindowStarts`: the window that stops the account, its
+`startsAt`; an account with no card goes by its provider's earliest),
+read back at most `priceDays` (35); in those 14 days when no start is
+known or fewer than `priceCalls` calls since it said a price (chen in
+#help: this cycle's price is what the vendor charges now). Any call
+counts, whichever group asked for it, but only answered calls that said
+a cost, and at least `priceCalls` (3) of them. A model that cost nothing has no price. For a group of several
 models, the price is a mix of its members' measured models, weighed by
 the group's own tokens on each in those days. A group that sent none
 yet weighs them alike. A model with no price is left out of the mix.

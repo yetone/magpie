@@ -4,9 +4,11 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -14,6 +16,10 @@ import (
 // groupTokenDays is how many days a group's card draws its tokens over:
 // two weeks, so the last seven are said beside the seven before them.
 const groupTokenDays = 14
+
+// priceDays is the furthest back a price is read from: a month's
+// window that began longer ago than that is read from then.
+const priceDays = 35
 
 // priceCalls is the fewest calls of a model that said what they cost in
 // credits for its price to be told (groupRate): one call's figure may be
@@ -49,9 +55,12 @@ type groupTokens struct {
 
 // groupRate is what a group's tokens cost on one provider, in its plan's
 // own credits: each of the group's models on it at what its calls on
-// that provider cost over the groupTokenDays days (credits over input
-// and output tokens, any group's call or none, so long as priceCalls
-// said), weighed by the group's own tokens on that model in those days.
+// that provider cost since its account's credit window began this cycle
+// (creditStarts), else over the groupTokenDays days when that start
+// isn't known or fewer than priceCalls calls since it said a price
+// (credits over input and output tokens, any group's call or none),
+// weighed by the group's own tokens on that model in the groupTokenDays
+// days.
 // A group that sent none to the provider's measured models yet weighs
 // each of them alike. Models with no measured price are left out of it.
 // A group with none of its models measured there is told at what every
@@ -108,6 +117,77 @@ func (s *spent) priced() bool {
 	return s != nil && s.calls >= priceCalls && s.tokens > 0 && s.credits > 0
 }
 
+// creditUnit is a unit of credits, as the Routing page tells one
+// (CREDIT_UNIT in plugins/routing/client.js).
+var creditUnit = lazyre.New(`(?i)credit|积分|^pts$|^points?$`)
+
+// cycleStarts is when each account's and each provider's credit window
+// began this cycle (creditStarts): by provider and lower-case user, and
+// by provider the earliest of its accounts'.
+type cycleStarts struct {
+	account  map[[2]string]time.Time
+	provider map[string]time.Time
+}
+
+// since is when a call on prov answered by account began its account's
+// cycle: its own account's start, else its provider's earliest; false
+// when neither is known.
+func (c cycleStarts) since(prov, account string) (time.Time, bool) {
+	if t, ok := c.account[[2]string{prov, strings.ToLower(account)}]; ok {
+		return t, true
+	}
+	t, ok := c.provider[prov]
+	return t, ok
+}
+
+// creditStarts is when each account's window counted in credits began,
+// from its card: the window that stops the account (not set aside,
+// WorkBuddy's Total credits or Credits), with a limit, its start told
+// (StartsAt, else Bounds from its reset and span) and before now. Of
+// several, the latest. chen in #help: a price read from this cycle
+// alone follows what the vendor charges now, not two weeks ago.
+func creditStarts(qs []provider.SubscriptionQuota, now time.Time) cycleStarts {
+	out := cycleStarts{account: map[[2]string]time.Time{}, provider: map[string]time.Time{}}
+	for _, q := range qs {
+		if q.Error != "" || q.User == "" || q.Provider == "" {
+			continue
+		}
+		readAt := now
+		if q.ReadAt != nil && !q.ReadAt.After(now) {
+			readAt = *q.ReadAt
+		}
+		var start time.Time
+		for _, w := range q.Windows {
+			if w.Aside || w.Unlimited || w.Limit <= 0 || !creditUnit.MatchString(strings.TrimSpace(w.Unit)) {
+				continue
+			}
+			var at time.Time
+			if w.StartsAt != nil {
+				at = *w.StartsAt
+			} else if b, _, ok := w.Bounds(readAt); ok {
+				at = b
+			}
+			if !at.IsZero() && at.Before(now) && at.After(start) {
+				start = at
+			}
+		}
+		if start.IsZero() {
+			continue
+		}
+		out.account[[2]string{q.Provider, strings.ToLower(q.User)}] = start
+		if p, ok := out.provider[q.Provider]; !ok || start.Before(p) {
+			out.provider[q.Provider] = start
+		}
+	}
+	return out
+}
+
+// creditCards is the cards creditStarts reads: the Usage page's as last
+// read, no vendor asked. Tests set their own.
+var creditCards = func(now time.Time) []provider.SubscriptionQuota {
+	return provider.WithWindowStarts(provider.CachedCards(now), now)
+}
+
 // spentOn is what each provider's calls said they cost together, every
 // model's (the "" model of prices).
 func spentOn(prices map[[2]string]*spent) map[string]*spent {
@@ -137,11 +217,23 @@ func sumGroupTokens(now time.Time) groupTokens {
 		index[day] = i
 	}
 	renamed := provider.UsageRenames()
-	prices := map[[2]string]*spent{} // provider, model → what its calls said they cost
-	costs := map[[2]string]*spent{}  // provider, model → what its calls cost at API prices
+	starts := creditStarts(creditCards(now), now)
+	// read back to the earliest cycle's start, at most priceDays
+	from := first
+	for _, at := range starts.provider {
+		if at.Before(from) {
+			from = at
+		}
+	}
+	if floor := now.AddDate(0, 0, -priceDays); from.Before(floor) {
+		from = floor
+	}
+	days14 := map[[2]string]*spent{} // provider, model → what its calls said they cost in the 14 days
+	cycle := map[[2]string]*spent{}  // the same since each call's account's cycle began
+	costs := map[[2]string]*spent{}  // provider, model → what its calls cost at API prices, in the 14 days
 	costOf := usage.APICoster()
 	mix := map[string]map[[2]string]int64{} // group → provider, model → its tokens
-	usage.Visit(first, func(r usage.Record) {
+	usage.Visit(from, func(r usage.Record) {
 		n := int64(r.Input) + int64(r.Output)
 		if r.HandedOn || r.IsRejected() || n <= 0 {
 			return
@@ -149,23 +241,19 @@ func sumGroupTokens(now time.Time) groupTokens {
 		// by who answered, under the id it has now, as a card is
 		pm := [2]string{renamed.Own(r.Provider, r.Time), r.Model}
 		if r.Credits != nil && *r.Credits >= 0 && r.Status < 400 {
-			s := prices[pm]
-			if s == nil {
-				s = &spent{}
-				prices[pm] = s
+			if !r.Time.Before(first) {
+				addSpent(days14, pm, *r.Credits, n)
 			}
-			s.add(*r.Credits, n)
+			if at, ok := starts.since(pm[0], r.Account()); ok && !r.Time.Before(at) {
+				addSpent(cycle, pm, *r.Credits, n)
+			}
+		}
+		if r.Time.Before(first) {
+			return // read for its price only
 		}
 		if r.Status < 400 {
 			if usd, ok := costOf(r); ok {
-				s := costs[pm]
-				if s == nil {
-					s = &spent{}
-					costs[pm] = s
-				}
-				s.credits += usd
-				s.tokens += n
-				s.calls++
+				addSpent(costs, pm, usd, n)
 			}
 		}
 		id, ok := savingGroupOf(r.Requested)
@@ -188,8 +276,33 @@ func sumGroupTokens(now time.Time) groupTokens {
 		days[i] += n
 	})
 	models := groupModels()
-	out.Rates = groupRates(models, prices, mix)
+	out.Rates = groupRates(models, pricesOf(cycle, days14), mix)
 	out.Costs = groupRates(models, costs, mix)
+	return out
+}
+
+func addSpent(m map[[2]string]*spent, pm [2]string, credits float64, n int64) {
+	s := m[pm]
+	if s == nil {
+		s = &spent{}
+		m[pm] = s
+	}
+	s.add(credits, n)
+}
+
+// pricesOf is each provider's model's price: since its cycle began when
+// that has priceCalls calls, else the groupTokenDays days'. A provider's
+// average (spentOn) adds up what each of its models got here.
+func pricesOf(cycle, days14 map[[2]string]*spent) map[[2]string]*spent {
+	out := map[[2]string]*spent{}
+	for pm, s := range days14 {
+		out[pm] = s
+	}
+	for pm, s := range cycle {
+		if s.priced() || out[pm] == nil {
+			out[pm] = s
+		}
+	}
 	return out
 }
 

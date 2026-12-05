@@ -83,6 +83,7 @@ func TestGroupTokenRates(t *testing.T) {
 	groupTokensRead.Unlock()
 	t.Cleanup(func() { groupTokensRead.Lock(); groupTokensRead.out = nil; groupTokensRead.Unlock() })
 	const m4, flash, rare = "minimax-m4", "deepseek-v4.1-flash", "glm-5"
+	noCards(t)
 	for _, id := range []string{"wb", "wbai", "thin", "plain"} {
 		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k" + id, Chat: "http://127.0.0.1:1/v1", Models: []string{m4, flash, rare}}); err != nil {
 			t.Fatal(err)
@@ -206,6 +207,7 @@ func TestGroupTokenRates(t *testing.T) {
 // on it at those prices, from the calls' own mix of input and output.
 func TestGroupTokenCosts(t *testing.T) {
 	sandboxHome(t)
+	noCards(t)
 	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
 	os.WriteFile(catalog.CachePath(), []byte(`{"anthropic":{"id":"anthropic","models":{
 	  "claude-opus-4-7":{"id":"claude-opus-4-7","cost":{"input":5,"output":25}},
@@ -273,5 +275,127 @@ func TestGroupTokenCosts(t *testing.T) {
 	}
 	if len(got.Rates) != 0 {
 		t.Errorf("no call said its credits: %+v", got.Rates)
+	}
+}
+
+// noCards keeps creditStarts off this computer's cards: no cycle start is
+// known, so every price is the groupTokenDays days'.
+func noCards(t *testing.T) {
+	was := creditCards
+	creditCards = func(time.Time) []provider.SubscriptionQuota { return nil }
+	t.Cleanup(func() { creditCards = was })
+}
+
+// chen in #help: a price is read from the calls since the account's
+// credit window began this cycle, as the vendor charges now, and from
+// the 14 days only when that start isn't known or too few calls since
+// it said a price.
+func TestGroupTokenRatesFromCycle(t *testing.T) {
+	sandboxHome(t)
+	groupTokensRead.Lock()
+	groupTokensRead.out = nil
+	groupTokensRead.Unlock()
+	t.Cleanup(func() { groupTokensRead.Lock(); groupTokensRead.out = nil; groupTokensRead.Unlock() })
+	const m4 = "minimax-m4"
+	for _, id := range []string{"wb", "wbai", "wbm"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Key: "k" + id, Chat: "http://127.0.0.1:1/v1", Models: []string{m4}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/save", strings.NewReader(`{"id":"m","name":"M","members":["wb/minimax-m4","wbai/minimax-m4","wbm/minimax-m4"]}`)))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	now := time.Now()
+	day := 24 * time.Hour
+	at := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
+	card := func(prov, user string, w provider.QuotaWindow) provider.SubscriptionQuota {
+		return provider.SubscriptionQuota{Provider: prov, User: user, Windows: []provider.QuotaWindow{w}}
+	}
+	cards := []provider.SubscriptionQuota{
+		// wb's a@ began 5 days ago, by its start; b@ has no card
+		card("wb", "a@example.com", provider.QuotaWindow{Name: "Total credits", Unit: "credits", Limit: 6000, StartsAt: at(5 * day)}),
+		// an aside window and one not in credits say nothing
+		card("wb", "z@example.com", provider.QuotaWindow{Name: "Extra credits", Unit: "credits", Limit: 6000, StartsAt: at(1 * day), Aside: true}),
+		// wbai's began 5 days ago, by its reset and span
+		card("wbai", "a@example.com", provider.QuotaWindow{Name: "Credits", Unit: "credits", Limit: 3000, ResetsAt: func() *time.Time { t := now.Add(25 * day); return &t }(), Span: 30 * day}),
+		// wbm's month began 20 days ago, before the 14 days
+		card("wbm", "a@example.com", provider.QuotaWindow{Name: "Credits", Unit: "credits", Limit: 3000, StartsAt: at(20 * day)}),
+	}
+	was := creditCards
+	creditCards = func(time.Time) []provider.SubscriptionQuota { return cards }
+	t.Cleanup(func() { creditCards = was })
+	credits := func(c float64) *float64 { return &c }
+	call := func(prov, user string, ago time.Duration, c float64) usage.Record {
+		return usage.Record{Requested: "group/m", Provider: prov, ProviderAccount: user, Model: m4, Input: 1_000_000, Credits: credits(c), Time: now.Add(-ago), Status: 200}
+	}
+	for _, r := range []usage.Record{
+		// wb: 1,000 a million 10 days ago, 500 since its cycle began; b@'s
+		// calls go by the provider's start
+		call("wb", "a@example.com", 10*day, 1000), call("wb", "a@example.com", 10*day, 1000), call("wb", "a@example.com", 10*day, 1000),
+		call("wb", "b@example.com", 10*day, 1000),
+		call("wb", "A@example.com", 2*day, 500), call("wb", "a@example.com", 2*day, 500), call("wb", "a@example.com", 2*day, 500),
+		call("wb", "b@example.com", 2*day, 500),
+		// wbai: only two since its start, too few: the 14 days', 4,000 over 5M
+		call("wbai", "a@example.com", 10*day, 1000), call("wbai", "a@example.com", 10*day, 1000), call("wbai", "a@example.com", 10*day, 1000),
+		call("wbai", "a@example.com", 2*day, 500), call("wbai", "a@example.com", 2*day, 500),
+		// wbm: all before the 14 days, in its month
+		call("wbm", "a@example.com", 18*day, 600), call("wbm", "a@example.com", 18*day, 600), call("wbm", "a@example.com", 18*day, 600),
+		// before wbm's month began: not read
+		call("wbm", "a@example.com", 25*day, 9000),
+	} {
+		usage.Append(r)
+	}
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/groups", nil))
+	var got groupTokens
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, err)
+	}
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
+	for _, c := range []struct {
+		prov  string
+		perM  float64
+		calls int
+	}{
+		{"wb", 500, 4},
+		{"wbai", 800, 5},
+		{"wbm", 600, 3},
+	} {
+		if r, ok := got.Rates["m"][c.prov]; !ok || !near(r.PerM, c.perM) || r.Calls != c.calls {
+			t.Errorf("m on %s: %+v (%v), want %v a million from %d calls", c.prov, r, ok, c.perM, c.calls)
+		}
+	}
+}
+
+func TestCreditStarts(t *testing.T) {
+	now := time.Now()
+	at := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
+	got := creditStarts([]provider.SubscriptionQuota{
+		{Provider: "wb", User: "A@example.com", Windows: []provider.QuotaWindow{
+			{Name: "Credits", Unit: "credits", Limit: 1000, StartsAt: at(9 * time.Hour), Aside: true},
+			{Name: "Total credits", Unit: "credits", Limit: 6000, StartsAt: at(48 * time.Hour)},
+			{Name: "Weekly", Unit: "tokens", Limit: 6000, StartsAt: at(time.Hour)},
+		}},
+		{Provider: "wb", User: "b@example.com", Windows: []provider.QuotaWindow{{Name: "Credits", Unit: "积分", Limit: 10, StartsAt: at(72 * time.Hour)}}},
+		{Provider: "wb", User: "c@example.com", Error: "sign-in expired", Windows: []provider.QuotaWindow{{Name: "Credits", Unit: "credits", Limit: 10, StartsAt: at(500 * time.Hour)}}},
+		{Provider: "wb", User: "d@example.com", Windows: []provider.QuotaWindow{{Name: "Credits", Unit: "credits", Limit: 10, StartsAt: func() *time.Time { t := now.Add(time.Hour); return &t }()}}},
+	}, now)
+	if a, ok := got.since("wb", "a@EXAMPLE.com"); !ok || !a.Equal(*at(48 * time.Hour)) {
+		t.Errorf("a@: %v %v, want its Total credits' start", a, ok)
+	}
+	if b, ok := got.since("wb", "b@example.com"); !ok || !b.Equal(*at(72 * time.Hour)) {
+		t.Errorf("b@: %v %v", b, ok)
+	}
+	// unknown accounts go by the provider's earliest; an errored card and
+	// a start ahead of now count for nothing
+	if x, ok := got.since("wb", "x@example.com"); !ok || !x.Equal(*at(72 * time.Hour)) {
+		t.Errorf("x@: %v %v, want the provider's earliest", x, ok)
+	}
+	if _, ok := got.since("other", "a@example.com"); ok {
+		t.Error("a provider with no card has no start")
 	}
 }
