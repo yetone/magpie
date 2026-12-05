@@ -596,6 +596,20 @@ function gatewayModels() {
   return out;
 }
 
+// the decision models System One's snippets offer: the exposed ones listed
+// below, then every other one a routing group's pickers offer
+// (providers.deciders, provider.PickerDeciders), such as a gateway's Jev
+// served beside its chat models, which no provider lists (#9034)
+function connectDeciders() {
+  const out = gatewayModels().filter(decideEntry), have = new Set(out.map((m) => m.id));
+  for (const d of providers.deciders || []) {
+    if (typeof d?.id !== "string" || !d.provider || have.has(d.id)) continue;
+    have.add(d.id);
+    out.push({ id: d.id, name: d.name || d.id, provider: { id: d.provider, name: d.providerName || d.provider, icon: d.icon } });
+  }
+  return out;
+}
+
 // Connect is set up once and seldom looked at again, so it folds away under
 // its heading, the base URL and key left beside it; the fold is remembered
 // (connectFolded, with the tab's other choices at the top).
@@ -606,7 +620,7 @@ function renderConnect() {
   box.replaceChildren();
   const f = FLAVORS[flavor] || FLAVORS.openai;
   // System One's snippets take a decision model, the others any other
-  const models = gatewayModels().filter((m) => decideEntry(m) === !!f.decide);
+  const models = f.decide ? connectDeciders() : gatewayModels().filter((m) => !decideEntry(m));
   let model;
   if (f.decide) {
     if (!models.some((m) => m.id === decideModel)) decideModel = models[0]?.id || "";

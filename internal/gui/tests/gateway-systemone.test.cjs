@@ -22,6 +22,14 @@ const providers = {
       { id: "@cf/typesafe/jev", name: "Jev", on: true },
       { id: "@cf/cloudflare/clef", name: "Clef", on: true },
     ] },
+    // a gateway serving Jev beside its chat models lists none of them as
+    // its models (Vercel AI Gateway, #9034)
+    { id: "vercel", name: "Vercel AI Gateway", icon: "generic", agents: [], chat: "https://ai-gateway.vercel.sh/v1", decide: "https://ai-gateway.vercel.sh/v1/decide", models: [] },
+  ],
+  // the decision models a routing group's pickers offer (provider.PickerDeciders)
+  deciders: [
+    { id: "cf/@cf/typesafe/jev", name: "Jev", provider: "cf", providerName: "Workers AI", icon: "generic" },
+    { id: "vercel/jev-latest", name: "jev-latest", provider: "vercel", providerName: "Vercel AI Gateway", icon: "generic" },
   ],
   gateway: { running: true, window: true, mine: true, url: "http://127.0.0.1:3999", models: 3, calls: [], groups: [] },
 };
@@ -101,6 +109,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.match(await snippet(), /requests\.post\("http:\/\/127\.0\.0\.1:3999\/v1\/systemone"/);
         await connect.locator(".segs").nth(1).locator(".opt", { hasText: "Node" }).click();
         assert.match(await snippet(), /fetch\("http:\/\/127\.0\.0\.1:3999\/v1\/systemone"/);
+
+        // every decision model a routing group offers, the gateway's Jev
+        // too, though the list below has only the exposed ones (#9034)
+        await connect.locator("#connectModel").click();
+        const pop = page.locator("#pop.model-picker:not([hidden])");
+        await pop.waitFor();
+        const names = await pop.locator("#list li[data-i] .option-words > .v").allTextContents();
+        assert.deepEqual([...names].sort(), ["Clef", "Jev", "jev-latest"], "the routing groups' decision models: " + names);
+        await pop.locator("#list li[data-i]").filter({ has: page.locator(".option-words > .v").getByText("jev-latest", { exact: true }) }).click();
+        await pop.waitFor({ state: "hidden" });
+        assert.equal(await modelCode(), "vercel/jev-latest");
+        assert.match(await snippet(), /model: "vercel\/jev-latest"/);
+        assert.equal(await rowOf(page, "vercel/jev-latest").count(), 0, "the exposed models' list is as it was");
+        assert.equal(await page.locator("#gwModels .row.model").count(), 3);
 
         // a click on a decision model puts it in, a click on another model
         // goes back to OpenAI's. The line on where gateway keys come from
