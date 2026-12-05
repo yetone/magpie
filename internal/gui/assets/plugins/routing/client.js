@@ -6427,6 +6427,7 @@ function routingPage(part) {
     const routes = src(); // a replay's, if it is one
     let r = routes.get(id);
     const g = gen;
+    if (!r) { if (playing.get(id) === g) playing.delete(id); return; } // let go of already
     playing.set(id, g);
     // live, it flies, and the card stays on the request it tells of
     cur = rp ? r : told() || r;
@@ -6983,7 +6984,7 @@ function routingPage(part) {
         const was = d.seq < seq ? 0 : seq;
         seq = d.seq;
         const first = !loaded;
-        const fresh = [];
+        let fresh = [];
         for (const r of d.routes) {
           if (!routes.has(r.id) && !first && r.seq > was) fresh.push(r.id);
           routes.set(r.id, whole(r));
@@ -6996,6 +6997,9 @@ function routingPage(part) {
           for (const [id, r] of routes) if (!r.done && !kept.has(id)) routes.delete(id);
         }
         for (const id of [...routes.keys()].sort((a, b) => a - b).slice(0, -60)) routes.delete(id);
+        // with more than 60 under way, the oldest are sent again each time
+        // and let go of again here at once: not new
+        fresh = fresh.filter((id) => routes.has(id));
         const back = caught;
         caught = false;
         loaded = true;
