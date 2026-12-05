@@ -2697,7 +2697,15 @@ reply as it reaches the agent: `serve` begins a `liveRow` on the request's
 `contentAt` (epoch ms of the last write that was not only SSE comments, so
 a keepalive never moves it) and `estTok`. `trace.liveBytes` writes them
 under `trace.mu` and bumps the route's `Seq`, so a long poll gathers them
-like any change.
+like any change. A stream changes its route with every chunk, so a page that
+waits (`Trace` with `wait`) is answered at most once a `traceGather` (250ms):
+an ask after a seq it was told less than that ago waits out the rest first
+(`trace.told`, `TestTraceAnswersAStreamingPageAFewTimesASecond`); before,
+one Routing tab was answered 35 to 50 times a second while replies streamed.
+A read that doesn't wait is never held. The GUI prices each answer's routes
+at the settings every reader shares (`usage.NewPricerShared`, read again once
+settings.json changes), and when they can't be read prices none, never at
+the defaults' prices (`TestRoutingTracePricesAtSharedSettings`).
 
 `estTok` is the content written so far (text, reasoning, tool names and
 arguments, per the agent's protocol,

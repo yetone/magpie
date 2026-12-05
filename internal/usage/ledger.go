@@ -589,6 +589,12 @@ var ownPrice catalog.Price
 // ("kimi-code/k3-256k") is priced as one to the user's Kimi Code
 // membership (provider.KimiCodeSessionPrice, #3331).
 func pricerWithWindows() func(Record) (*catalog.Price, []provider.RateWindow) {
+	return pricerWithWindowsIn(settings.Load())
+}
+
+// pricerWithWindowsIn is pricerWithWindows at the settings s, which it
+// only reads: Shared's do.
+func pricerWithWindowsIn(s settings.Settings) func(Record) (*catalog.Price, []provider.RateWindow) {
 	// each price with the rate windows the same read of the prices saw
 	// for it: the windows are held once (BasePriceIn), each record's rate
 	// read at its own time (provider.RateAt), so a window that opens
@@ -601,7 +607,6 @@ func pricerWithWindows() func(Record) (*catalog.Price, []provider.RateWindow) {
 		windows []provider.RateWindow
 	}
 	prices := map[[9]string]priced{}
-	s := settings.Load()
 	wires := s.Wires()
 	endpointOf := provider.EndpointRater()
 	priceAndWindows := func(r Record) (*catalog.Price, []provider.RateWindow) {
@@ -643,7 +648,12 @@ func pricerWithWindows() func(Record) (*catalog.Price, []provider.RateWindow) {
 
 // Pricer returns the effective price for each record, with its rate window applied.
 func Pricer() func(Record) *catalog.Price {
-	price := pricerWithWindows()
+	return pricerIn(settings.Load())
+}
+
+// pricerIn is Pricer at the settings s, which it only reads.
+func pricerIn(s settings.Settings) func(Record) *catalog.Price {
+	price := pricerWithWindowsIn(s)
 	return func(r Record) *catalog.Price {
 		pr, ws := price(r)
 		return atWindow(pr, ws, r.Time)
@@ -825,7 +835,27 @@ func atWindow(pr *catalog.Price, ws []provider.RateWindow, at time.Time) *catalo
 // effective prices used by the ledger. Reuse it for one page of routes;
 // make it again on the next read so a changed tariff re-prices history.
 func NewPricer() func([]Record) Totals {
-	priceOf, renamed := Pricer(), provider.UsageRenames()
+	return newPricerIn(settings.Load())
+}
+
+// NewPricerShared is NewPricer at the settings every reader shares
+// (settings.SharedChecked), which settings.json is parsed for once a
+// change, not once a page: the Routing page asks for a page of routes up
+// to four times a second while replies stream, and parsing settings.json
+// again for each was most of what pricing them cost. err when what the
+// settings hold is unknown (settings.LoadChecked): the caller prices
+// nothing then, not at the defaults' prices, as a price the user set is
+// in them.
+func NewPricerShared() (func([]Record) Totals, error) {
+	s, err := settings.SharedChecked()
+	if err != nil {
+		return nil, err
+	}
+	return newPricerIn(s), nil
+}
+
+func newPricerIn(s settings.Settings) func([]Record) Totals {
+	priceOf, renamed := pricerIn(s), provider.UsageRenames()
 	return func(recs []Record) Totals {
 		var sum Totals
 		for _, r := range recs {

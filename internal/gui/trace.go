@@ -95,7 +95,11 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 	}
 	routes = gw.ResolveTitleParents(routes)
 	out := make([]routeJSON, 0, len(routes))
-	priceOf := usage.NewPricer()
+	// the settings every reader shares, parsed once a change of the file:
+	// the page asks up to four times a second while a reply streams. When
+	// they can't be read, no route is priced (unknown), never at the
+	// defaults' prices, which leave out any price the user set
+	priceOf, unread := usage.NewPricerShared()
 	ids := make([]string, 0, len(routes))
 	for _, r := range routes {
 		if r.Agent == "codex" {
@@ -128,7 +132,10 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 		for i, u := range r.Usage {
 			recs[i] = u.PricingRecord(r.Time)
 		}
-		sum := priceOf(recs)
+		sum := usage.Totals{Calls: len(recs), Unpriced: len(recs)}
+		if unread == nil {
+			sum = priceOf(recs)
+		}
 		// Old history and calls without token counts stay unknown, not free.
 		priced := sum.Calls > sum.Unpriced && sum.Input+sum.Output > 0
 		name := ""
