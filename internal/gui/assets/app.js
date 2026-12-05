@@ -24189,6 +24189,7 @@ window.noteAccounts = noteAccounts;
   let masked = false;
   const page = (() => {
     const view = document.body;
+    const tipWrote = new WeakMap(); // an element → the tooltip it was given here
     function mask(root = view) {
       const all = finder(), reOf = (e) => e?.closest(NAMELESS) || e?.closest?.(LABELS) ? lean : all;
       const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = [];
@@ -24218,9 +24219,12 @@ window.noteAccounts = noteAccounts;
       // a tooltip, and a field's placeholder: a key's "sk-…abcd · paste a
       // new key to replace it" (#8165)
       for (const e of [root, ...root.querySelectorAll("[title], [placeholder]")]) for (const [a, d] of PII_ATTRS) {
-        // one masked already reads as an account too, its stars and all
+        // one masked already reads as an account too, its stars and all;
+        // one the page wrote again since (the panel's stage, each draw)
+        // is the page's text, masked anew
         const v = e.getAttribute?.(a);
-        if (!e.dataset || d in e.dataset || !v || e.closest(KEEP)) continue;
+        if (!e.dataset || !v || e.closest(KEEP)) continue;
+        if (d in e.dataset) { const w = tipWrote.get(e)?.[a]; if (w === undefined || w === v) continue; delete e.dataset[d]; }
         let out = "", last = 0;
         for (const m of hits(v, e.matches?.(TIPS) || e.closest?.(NAMELESS) ? lean : all, e)) {
           out += v.slice(last, m.index) + m[0].replace(m[0].includes("@") ? /[^@.]/g : /./gu, "•"); // a tooltip can't blur
@@ -24229,6 +24233,7 @@ window.noteAccounts = noteAccounts;
         if (!last) continue;
         e.dataset[d] = v;
         e.setAttribute(a, out + v.slice(last));
+        tipWrote.set(e, { ...tipWrote.get(e), [a]: e.getAttribute(a) });
       }
     }
     function unmask() {
