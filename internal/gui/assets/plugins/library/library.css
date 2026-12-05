@@ -598,6 +598,10 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
   .lib-list .row { flex-wrap: wrap; }
   /* a found skill's Add and remove stay beside its name, as the hub's rows do (#8883) */
   .lib-list > .row.lib-found { flex-wrap: nowrap; }
+  /* so a tag beside them gives way first, cut short (its title says it
+     whole), and the trash stays in the row (#9015) */
+  .lib-list > .row.lib-found > .lib-tag { display: block; flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
+  .lib-list > .row.lib-found > .lib-tag::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
   /* a long command ellipsizes beside the row's picture rather than taking
      the name to a line under it (tao0194) */
   .lib-list .lib-row > .lib-glyph + .who, .lib-list .lib-row > .lib-logo + .who { max-width: calc(100% - var(--lib-indent)); }
