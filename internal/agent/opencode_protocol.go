@@ -7,6 +7,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/provider"
 )
 
 // The protocol OpenCode asks magpie's models on, picked in its row
@@ -25,23 +26,70 @@ import (
 //     a level is asked in Anthropic's own words (openCodeMessagesVariant).
 // Each sends the session (x-session-affinity, x-session-id).
 //
-// Unpicked it is as before, Chat Completions. The pick is OpenCode 2's
-// alone: OpenCode 1 hands a variant to the package as its options, where
-// Messages' thinking has other words, and it isn't tried; a file written
-// for OpenCode 1, or for an OpenCode not known, stays on Chat. MiMo Code,
-// DevEco Code and Air keep their config's Chat too.
+// Unpicked, each model is asked on the API its provider serves it on
+// natively (lcy257 on X: one protocol for every model has the gateway
+// translate most of them), as Pi, dsh and Droid ask theirs: a model served
+// on Responses on @ai-sdk/openai, one on Messages on @ai-sdk/anthropic,
+// any other on the provider's @ai-sdk/openai-compatible. OpenCode 2 takes
+// a model's own package over its provider's (a model's package in
+// providers.<id>.models, packages/schema/src/config/provider.ts, and
+// model.ts's model.package ?? provider.package, from 2.0.0), so magpie's
+// models stay under the one provider and every pick (magpie/<id>) and
+// session stays. A Gemini model stays on Chat: OpenCode 2's @ai-sdk/google
+// asks thinking in Gemini's own words (thinkingConfig), which magpie
+// doesn't write, and it isn't tried (#9082). Picking one API asks every model on
+// it, Chat included (openai-completions, kept as such since unpicked was
+// Chat before).
+//
+// The pick is OpenCode 2's alone: OpenCode 1 hands a variant to the
+// package as its options, where Messages' thinking has other words, and it
+// isn't tried; a file written for OpenCode 1, or for an OpenCode not
+// known, stays on Chat. MiMo Code, DevEco Code and Air keep their config's
+// Chat too.
 
 const (
+	openCodeChat      = "openai-completions"
 	openCodeResponses = "openai-responses"
 	openCodeMessages  = "anthropic-messages"
+	// openCodeEach is the api of a provider block whose models are each
+	// asked on their own (openCodeAPIOf); never a value of the stash or the
+	// row, where it is the unpicked "".
+	openCodeEach = "each"
 )
 
-// openCodePackages are the AI SDK packages magpie's provider has in an
-// OpenCode config, by the protocol picked ("" for Chat Completions).
+// openCodePackages are the AI SDK packages magpie's provider, or one of
+// its models, has in an OpenCode config, by the api it is asked on ("" for
+// Chat Completions). Each model's own (openCodeEach) is the provider on
+// Chat, a model on another API naming its own.
 var openCodePackages = map[string]string{
 	"":                "@ai-sdk/openai-compatible",
 	openCodeResponses: "@ai-sdk/openai",
 	openCodeMessages:  "@ai-sdk/anthropic",
+	openCodeEach:      "@ai-sdk/openai-compatible",
+}
+
+// openCodePicks are the values the protocol row takes: "" (each model's
+// own), and each API.
+var openCodePicks = []string{"", openCodeChat, openCodeResponses, openCodeMessages}
+
+// openCodeAPIOf is the api model m is asked on in a provider block on api:
+// for openCodeEach the one its provider serves it on natively, Responses
+// before Messages as Pi's piModelOn has them, a model of Gemini's API or
+// none known on Chat (""); for any other api, that api.
+func openCodeAPIOf(m catalog.Model, api string) string {
+	if api != openCodeEach {
+		return api
+	}
+	switch {
+	case slices.Contains(m.APIs, string(provider.Gemini)):
+		// OpenCode 2's @ai-sdk/google isn't written (above; #9082)
+		return ""
+	case slices.Contains(m.APIs, string(provider.Responses)):
+		return openCodeResponses
+	case slices.Contains(m.APIs, string(provider.Anthropic)):
+		return openCodeMessages
+	}
+	return ""
 }
 
 // openCodeProtocolKey is where the stash keeps the protocol picked for
@@ -57,11 +105,25 @@ func openCodeProtocol(at place) string {
 	return openCodePicked(at)
 }
 
-// openCodePicked is the protocol picked for OpenCode at a place, whatever
-// its version.
+// openCodePicked is the api magpie's provider is on for the protocol
+// picked for OpenCode at a place, whatever its version: each model's own
+// (openCodeEach) unpicked, Chat ("") picked as openai-completions.
 func openCodePicked(at place) string {
+	switch v := openCodeRowPick(at); v {
+	case "":
+		return openCodeEach
+	case openCodeChat:
+		return ""
+	default:
+		return v
+	}
+}
+
+// openCodeRowPick is the protocol picked for OpenCode at a place, as the
+// row has it: "" for each model's own.
+func openCodeRowPick(at place) string {
 	v := stashShared()[openCodeProtocolKey(at)]
-	if _, ok := openCodePackages[v]; !ok {
+	if !slices.Contains(openCodePicks, v) {
 		return ""
 	}
 	return v
@@ -89,13 +151,13 @@ func openCodeProtocolField(at place, write func() error) Field {
 			if !openCodeTwo(at) {
 				return ""
 			}
-			return openCodePicked(at)
+			return openCodeRowPick(at)
 		},
 		Set: func(v string) error {
-			if _, ok := openCodePackages[v]; !ok {
-				return fmt.Errorf("protocol is %s, %s or empty (OpenAI Chat Completions), not %q", openCodeResponses, openCodeMessages, v)
+			if !slices.Contains(openCodePicks, v) {
+				return fmt.Errorf("protocol is %s, %s, %s or empty (each model's own), not %q", openCodeChat, openCodeResponses, openCodeMessages, v)
 			}
-			if v == openCodePicked(at) {
+			if v == openCodeRowPick(at) {
 				return nil
 			}
 			stash(map[string]string{openCodeProtocolKey(at): v})
@@ -106,7 +168,8 @@ func openCodeProtocolField(at place, write func() error) Field {
 				return nil
 			}
 			return []Option{
-				{Value: "", Label: piProtocolNames["openai-completions"], Note: "openai-completions"},
+				{Value: "", Label: "Each model's own", Note: "each model on the API its provider serves"},
+				{Value: openCodeChat, Label: piProtocolNames[openCodeChat], Note: openCodeChat},
 				{Value: openCodeResponses, Label: piProtocolNames[openCodeResponses], Note: openCodeResponses},
 				{Value: openCodeMessages, Label: piProtocolNames[openCodeMessages], Note: openCodeMessages},
 			}
@@ -114,11 +177,12 @@ func openCodeProtocolField(at place, write func() error) Field {
 	}
 }
 
-// openCodeModelVariants are the variants of a model of magpie's on the
-// protocol api: as openCodeVariants has them, or on Messages each level in
-// Anthropic's words, with no fast ones (service_tier is OpenAI's).
+// openCodeModelVariants are the variants of a model of magpie's in a
+// provider block on api (openCodeAPIOf): as openCodeVariants has them, or
+// on Messages each level in Anthropic's words, with no fast ones
+// (service_tier is OpenAI's).
 func openCodeModelVariants(m catalog.Model, api string) orderedJSON {
-	if api != openCodeMessages {
+	if openCodeAPIOf(m, api) != openCodeMessages {
 		return openCodeVariants(m.Efforts, m.CodexFast)
 	}
 	out := orderedJSON{}

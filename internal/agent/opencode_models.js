@@ -70,6 +70,9 @@ export default {
       for (const { id, entry } of list)
         ed.update(ID, id, (m) => {
           m.name = entry.name ?? m.name
+          // a model asked on an API of its own (each model's own protocol);
+          // its variants below are in that package's words
+          if (typeof entry.package === "string") m.package = entry.package
           if (plain(entry.capabilities)) m.capabilities = { ...m.capabilities, ...entry.capabilities }
           if (plain(entry.limit)) m.limit = { ...m.limit, ...entry.limit }
           if (Array.isArray(entry.cost)) m.cost = structuredClone(entry.cost)

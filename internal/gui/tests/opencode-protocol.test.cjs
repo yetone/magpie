@@ -1,8 +1,9 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // gakiclin1 on X ("能不能设置 Agent 默认的请求协议"): OpenCode 2's opened row
 // has a Protocol row, the API magpie's models are asked on, picked in the
-// app's menu (never a native select): OpenAI Chat Completions (as before,
-// unpicked), OpenAI Responses or Anthropic Messages. The pick posts the
+// app's menu (never a native select): each model's own (unpicked; lcy257
+// on X), OpenAI Chat Completions, OpenAI Responses or Anthropic Messages.
+// A pick shows as picked, Chat's too. The pick posts the
 // protocol field. An OpenCode 1 is offered none, and has no row. The field
 // is not a control on the row itself. In Chromium and WebKit, in every
 // language, at a narrow width. No backend: the API is faked here.
@@ -15,7 +16,8 @@ const { chromium, webkit } = require("playwright");
 const assets = path.resolve(__dirname, "../assets");
 // as opencode_protocol.go offers them
 const protocols = [
-  { value: "", label: "OpenAI Chat Completions", note: "openai-completions" },
+  { value: "", label: "Each model's own", note: "each model on the API its provider serves" },
+  { value: "openai-completions", label: "OpenAI Chat Completions", note: "openai-completions" },
   { value: "openai-responses", label: "OpenAI Responses", note: "openai-responses" },
   { value: "anthropic-messages", label: "Anthropic Messages", note: "anthropic-messages" },
 ];
@@ -60,7 +62,7 @@ const row = '.row.agent[data-id="opencode"]';
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) {
-    for (const proto of ["", "openai-responses", null]) {
+    for (const proto of ["", "openai-responses", "openai-completions", null]) {
       test(`${engine} ${lang}: OpenCode's Protocol row ${proto === null ? "isn't there on OpenCode 1" : proto ? "shows " + proto : "picks a protocol"}`, async (t) => {
         const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
         t.after(() => browser.close());
@@ -74,7 +76,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator(row).waitFor();
         // the words as i18n.js has them in this language
         const tr = (s) => page.evaluate(([l, s]) => (l === "en" ? s : I18N[l][s]), [lang, s]);
-        assert.ok(await tr("Protocol"), `Protocol has no ${lang}`);
+        for (const s of ["Protocol", "Each model's own", "each model on the API its provider serves"]) {
+          assert.ok(await tr(s), `${s} has no ${lang}`);
+        }
+        const shown = { "": await tr("Each model's own"), "openai-responses": "OpenAI Responses", "openai-completions": "OpenAI Chat Completions" }[proto];
 
         // not a control on the row
         assert.equal(await page.locator(`${row} > * .field[data-key="protocol"]:not(.ag-protocol)`).count(), 0);
@@ -89,19 +94,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await kv.count(), 1, "no Protocol row");
         assert.equal(await kv.locator(".ag-k").textContent(), await tr("Protocol"));
         const b = kv.locator(".ag-protocol");
-        assert.equal(await b.locator(".v").textContent(), proto ? "OpenAI Responses" : "OpenAI Chat Completions");
+        assert.equal(await b.locator(".v").textContent(), shown);
 
         const y = await page.evaluate(() => scrollY);
         await b.click();
         await page.locator("#pop:not([hidden]) #list li").first().waitFor();
         assert.equal(await page.evaluate(() => scrollY), y, "a click scrolled the page");
         const items = page.locator("#pop:not([hidden]) #list li");
-        assert.equal(await items.count(), 3, (await items.allTextContents()).join(" | "));
+        assert.equal(await items.count(), 4, (await items.allTextContents()).join(" | "));
+        const texts = await items.allTextContents();
+        const own = await tr("Each model's own"), ownNote = await tr("each model on the API its provider serves");
+        assert.ok(texts.some((s) => s.includes(own) && s.includes(ownNote)), texts.join(" | "));
         assert.equal(await page.locator("select").count(), 0, "a native select");
-        assert.deepEqual((await page.evaluate(() => pick.options.map((o) => o.value))).sort(), ["", "anthropic-messages", "openai-responses"]);
+        assert.deepEqual((await page.evaluate(() => pick.options.map((o) => o.value))).sort(), ["", "anthropic-messages", "openai-completions", "openai-responses"]);
         const on = page.locator("#pop:not([hidden]) #list li.cur");
         assert.equal(await on.count(), 1, "one shown as picked");
-        assert.ok((await on.textContent()).includes(proto ? "OpenAI Responses" : "OpenAI Chat Completions"), await on.textContent());
+        assert.ok((await on.textContent()).includes(shown), await on.textContent());
 
         await items.filter({ hasText: "Anthropic Messages" }).click();
         await page.waitForFunction(() => document.querySelector("#status")?.textContent);

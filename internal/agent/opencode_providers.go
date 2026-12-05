@@ -64,6 +64,13 @@ func openCodeNative(block any) any {
 	for _, p := range in {
 		m, _ := p.v.(map[string]any)
 		e := map[string]any{"name": m["name"]}
+		// a model asked on an API of its own (openCodeEach) has its
+		// package, as migrate.ts's migrateModel moves provider.npm
+		if p, ok := m["provider"].(map[string]any); ok {
+			if npm, _ := p["npm"].(string); npm != "" {
+				e["package"] = "aisdk:" + npm
+			}
+		}
 		if mod, ok := m["modalities"].(map[string]any); ok {
 			e["capabilities"] = map[string]any{"tools": true, "input": mod["input"], "output": mod["output"]}
 		}
