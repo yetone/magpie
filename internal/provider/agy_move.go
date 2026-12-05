@@ -24,6 +24,11 @@ import (
 const (
 	agyCLIID      = "agy-cli"
 	agyCLIPackage = "@magpie-community/opencode-agy-cli-auth"
+	// 0.1.215: agy's quota is read on a folder of its own, with the
+	// sign-in and settings and none of the conversations agy's backend
+	// went through on each read's start (1.2s user and 3.9s system CPU
+	// with 1,819 conversations, 0.3s and 0.1s without; tmr11235 on X,
+	// 4,162 of them on a four-core server, read every ten minutes);
 	// 0.1.214: agy's summaries cache (jetbox_summaries_proto.pb) is a
 	// file again, not the folder 0.1.207 put there, so a new agy reads
 	// the cache instead of every conversation's store (4,162
@@ -68,7 +73,7 @@ const (
 	// of its own, and a request of one never goes on in another's agy, so
 	// one account's 429 no longer rests the other (Archivemylife on X);
 	// 0.1.68: auth.import takes the old plugin's sign-ins
-	agyCLIMin = "0.1.214"
+	agyCLIMin = "0.1.215"
 )
 
 // AgyCLIID and AgyCLIPackage are the plugin Antigravity is signed in to
