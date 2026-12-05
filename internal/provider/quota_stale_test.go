@@ -206,3 +206,54 @@ func TestAgyCardHasQuotaHistory(t *testing.T) {
 		}
 	}
 }
+
+// TestQuotaStaleLaterWindowNotToldAgain: tmr11235 on X (Google AI Ultra,
+// agy-cli). The Usage page's card held Gemini's 7 days at 8.4% used, to
+// 12-09 14:54, and its curve at 92% left, while the account row, the
+// reading itself, said 40.5%. A reading of 12-02 told a window from 12-02
+// 14:54; every reading since told an earlier one, so each was taken for a
+// stale replica's, left out of the history, and shown as 12-02's window,
+// with no end till 12-09. A later window no reading has told for days is
+// not the current one: the card shows what was read, and its curve goes
+// on. The 5 hours' 0.9%, which the card and the row agreed on, is as read.
+// The reading's own 7-day reset isn't in the screenshots (the row shows
+// none); 12-08 09:30 stands for any reset before 12-09 14:54.
+func TestQuotaStaleLaterWindowNotToldAgain(t *testing.T) {
+	testenv.SetHome(t, t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	week, five := 7*24*time.Hour, 5*time.Hour
+	card := func(at time.Time, used5 float64, reset5 time.Time, used7 float64, reset7 time.Time) []SubscriptionQuota {
+		r5, r7 := reset5, reset7
+		q := SubscriptionQuota{Provider: PluginID(agyCLIID), Name: "agy CLI", User: "a@x.com", ReadAt: &at, Windows: []QuotaWindow{
+			{Name: "Gemini 3.8 Flash", Model: "gemini-3.8-flash", Family: "Gemini", Pool: "Gemini", Aside: true, Used: used7, Span: week, ResetsAt: &r7},
+			{Name: "5 hours", Pool: "Gemini", Aside: true, Used: used5, Span: five, ResetsAt: &r5},
+			{Name: "7 days", Pool: "Gemini", Aside: true, Used: used7, Span: week, ResetsAt: &r7},
+		}}
+		return []SubscriptionQuota{q}
+	}
+	later := mustTime(t, "2026-12-09T14:54:00+08:00")
+	at := mustTime(t, "2026-12-02T16:00:00+08:00")
+	noteCardHistory(card(at, 2, mustTime(t, "2026-12-02T20:30:00+08:00"), 8.4, later), at)
+
+	reset7 := mustTime(t, "2026-12-08T09:30:00+08:00")
+	reset5 := mustTime(t, "2026-12-05T12:06:00+08:00")
+	var last []SubscriptionQuota
+	for m := 0; m <= 60; m += 10 {
+		at := mustTime(t, "2026-12-05T10:00:00+08:00").Add(time.Duration(m) * time.Minute)
+		last = card(at, 0.9, reset5, 40.5, reset7)
+		noteCardHistory(last, at)
+	}
+	for _, w := range last[0].Windows {
+		want, reset := 40.5, reset7
+		if w.Name == "5 hours" {
+			want, reset = 0.9, reset5
+		}
+		if w.Used != want || w.ResetsAt == nil || !w.ResetsAt.Equal(reset) {
+			t.Errorf("%s: used %v, reset %v; want the reading's %v to %v", w.Name, w.Used, w.ResetsAt, want, reset)
+		}
+	}
+	pts := lineOf(t, QuotaHistories(mustTime(t, "2026-12-01T00:00:00+08:00"), "", ""), "a@x.com", "Gemini · 7 days")
+	if got := pts[len(pts)-1]; got.Left != 59.5 || !got.ResetsAt.Equal(reset7) {
+		t.Errorf("the curve's last point = %+v, want the reading's 59.5%% left to %v", got, reset7)
+	}
+}

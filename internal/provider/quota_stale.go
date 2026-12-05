@@ -20,19 +20,34 @@ import "time"
 // shows the later window as last read. Scoped to Google's quota, whose
 // replicas do this; another vendor's window that moves back is taken as
 // it says.
+//
+// A later window is taken over a reading only while it was read lately
+// (staleHold). In the owner's history every stale replica answered within
+// two minutes of a reading of the later window. A later window that no
+// reading has told again for hours, while every reading since tells an
+// earlier one, isn't the current window: tmr11235 on X, whose agy-cli
+// card held Gemini's 7 days at 8.4% used to 12-09 14:54 (a reading of
+// 12-02's) for days, while every reading since, the account row's
+// included, said 40.5%; none of them was kept, so the curve stopped too.
 
 // staleWindowVendors are the providers whose quota readings can tell a
 // window a reset already replaced.
 var staleWindowVendors = map[string]bool{"agy-cli": true, "antigravity": true, "antigravity-plugin": true}
 
+// staleHold is how long after the later window was last read a reading
+// of an earlier one is still taken for a stale replica's: twelve of
+// agy-cli's ten-minute reads.
+const staleHold = 2 * time.Hour
+
 // staleAfter is whether p, read after newest, is of a window that began
-// before newest's did while newest's still runs: the reset newest tells
-// had happened by then.
+// before newest's did while newest's still runs and was read at most
+// staleHold before p: the reset newest tells had happened by then.
 func staleAfter(newest, p QuotaPoint) bool {
 	if newest.Start == nil || newest.ResetsAt == nil || p.Start == nil || p.ResetsAt == nil {
 		return false
 	}
-	return !p.At.Before(newest.At) && p.Start.Before(newest.Start.Add(-quotaHistSlack)) &&
+	return !p.At.Before(newest.At) && p.At.Sub(newest.At) <= staleHold &&
+		p.Start.Before(newest.Start.Add(-quotaHistSlack)) &&
 		newest.ResetsAt.After(p.At) && p.ResetsAt.After(p.At)
 }
 
