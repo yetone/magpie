@@ -50,8 +50,8 @@ endif
 assets-pack:
 	@go run ./build/assetpack internal/gui/assets internal/gui/assets.zip
 
-# The ConPTY a Windows release carries for Windows 10 (internal/conptypair,
-# #5205): Microsoft's, from nuget.org, checked against its pinned hashes and
+# The ConPTY a Windows release carries for Windows before 11 24H2
+# (internal/conptypair, #5205): Microsoft's, from nuget.org, checked against its pinned hashes and
 # embedded with -tags conptypair.
 conpty-pair:
 	@go run ./build/conpty

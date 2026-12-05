@@ -1,6 +1,9 @@
 // Package conptypair is the ConPTY a Windows release carries for Windows
-// 10, whose own drops a paste's bracketed-paste marks and loses 1024-byte
-// blocks of a long write (yetone/magpie#5205): Microsoft's
+// builds before 11 24H2 (26100), whose own loses parts of a long paste:
+// Windows 10's drops a paste's bracketed-paste marks and 1024-byte blocks
+// of a long write (yetone/magpie#5205), and Windows 11's before 24H2 turns
+// a sequence split between two reads into text and caps characters at
+// U+7FFF (magpie-community/plugins#2080): Microsoft's
 // Microsoft.Windows.Console.ConPTY package from nuget.org (MIT), its
 // conpty.dll and the OpenConsole.exe it runs, both signed by Microsoft.
 //

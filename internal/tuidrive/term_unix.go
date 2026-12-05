@@ -71,6 +71,6 @@ func (t *Term) Stop() {
 	}
 }
 
-// OldConsole is whether the terminal is Windows 10's own pseudo console,
-// which can lose a paste's marks and blocks of a long write: never here.
+// OldConsole is whether the terminal is Windows' own pseudo console of a
+// build whose ConPTY loses parts of a paste: never here.
 func OldConsole() bool { return false }

@@ -604,10 +604,20 @@ an appeal and the request goes on to the next account or member
 `TestShimPaddedImageTakenWithoutMarks` the padded paste on a console that
 drops the marks.
 
-On Windows 10 the helper doesn't use Windows' own ConPTY when it can
-avoid it (#5205; `console` in `internal/tuidrive/term_windows.go`). In order: a `conpty`
-folder beside magpie.exe holding `conpty.dll` and `OpenConsole.exe`, the
-user's own; then, below build 22000 (`win11`), the pair a release carries
+Before Windows 11 24H2 the helper doesn't use Windows' own ConPTY when it
+can avoid it (#5205; `console` in `internal/tuidrive/term_windows.go`).
+Windows 10's drops a paste's marks and 1024-byte blocks of a long write.
+Windows 11's before 24H2 (22000, 22621, 22631) parse input 256 bytes at a
+time, so a sequence split between two reads comes out as text
+(`W_zard` and `Loc_l` in a pasted path, agy-tui's reporter on 22000.2538,
+magpie-community/plugins#2072 and #2080), and cap a sequence's numbers at 32767, so
+a character from U+8000 on arrives as U+7FFF. Microsoft fixed these in
+microsoft/terminal#13667, #16466 and #16470 (Terminal 1.15 to 1.20); 24H2's
+conhost (26100) is the first Windows build that carries them
+(`wholeConPTY` in `internal/tuidrive/conpty.go`, `TestSystemConPTYCutsByBuild`).
+In order: a `conpty` folder beside magpie.exe holding `conpty.dll` and
+`OpenConsole.exe`, the user's own; then, below build 26100
+(`systemConPTYCuts`), the pair a release carries
 (`internal/conptypair`): Microsoft.Windows.Console.ConPTY
 1.25.260930003 from nuget.org (MIT, both files signed by Microsoft), the
 version 3leg0ocat ran whole on 19044. The release fetches it
@@ -618,8 +628,8 @@ publishes and each file against its pinned SHA-256, and embeds the pair
 `conptypair.Ready` writes it to `%LocalAppData%\magpie\conpty\<version>\<arch>`
 (temp file and rename) and checks both files there against their pins
 before `conpty.dll` is loaded; a file that doesn't match is written again.
-Anything that fails leaves the system's ConPTY, as does Windows 11, whose
-own keeps the marks. A dev build has no pair (`conptypair.Bundled`).
+Anything that fails leaves the system's ConPTY, as does Windows 11 24H2
+and later, whose own takes such a paste whole. A dev build has no pair (`conptypair.Bundled`).
 
 Whatever the console, the helper checks that a message reached Claude
 Code whole (`whole.go`, from 3leg0ocat's patch). It took one as sent once
@@ -644,7 +654,7 @@ own neutralizer makes of them). A cut message's error counts its
 characters without the wrapper (`letters`). What Claude Code answers
 meanwhile is held (`hold`) for up to `wholeWait`. A message that isn't
 whole ends the turn as `Unpastable` before any of its reply, so the bridge
-asks it again as `-p`, as an image not taken; on Windows 10's own ConPTY the error says a `conpty` folder
+asks it again as `-p`, as an image not taken; on the system's ConPTY before Windows 11 24H2 the error says a `conpty` folder
 fixes it (`cutHint`). `whole_test.go` holds the comparison and the hold,
 and `TestShimCutMessageIsUnpastable` a fake Claude Code that loses a long
 paste's 1024-byte blocks.

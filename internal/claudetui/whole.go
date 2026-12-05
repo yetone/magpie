@@ -372,14 +372,14 @@ func pathsIn(sent string, taken []string) int {
 }
 
 // cutHint is what a message Claude Code didn't get whole is told of where
-// it was lost: on Windows 10's own pseudo console, how to use another
-// (#5205); nothing elsewhere.
+// it was lost: on Windows' own pseudo console of a build before 24H2
+// (tuidrive.OldConsole), how to use another (#5205); nothing elsewhere.
 func cutHint() string {
 	if !tuidrive.OldConsole() {
 		return ""
 	}
 	// short, for the bridge's log line to hold it whole
-	return "; on Windows 10, a conpty folder beside magpie.exe fixes it (#5205)"
+	return "; on this Windows, a conpty folder beside magpie.exe fixes it (#5205)"
 }
 
 // checkWhole is wholeIn for a message just sent, given wholeWait for the

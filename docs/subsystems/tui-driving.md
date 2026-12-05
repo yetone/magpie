@@ -23,11 +23,12 @@ read from belong to that agent's driver.
     controlling terminal ([`term_unix.go`](../../internal/tuidrive/term_unix.go)).
     `Stop` sends SIGTERM, then SIGKILL to the process group after 3s.
   - On Windows it is a pseudo console
-    ([`term_windows.go`](../../internal/tuidrive/term_windows.go)). On
-    Windows 10 it prefers a `conpty` folder beside magpie.exe, then the
-    ConPTY a release carries (`internal/conptypair`), over the system's,
-    which drops paste marks (#5205; `OldConsole` says when the system's is
-    in use). `Stop` closes the console, then kills the agent after 3s.
+    ([`term_windows.go`](../../internal/tuidrive/term_windows.go)). Before
+    Windows 11 24H2 (build 26100, `wholeConPTY` in `conpty.go`) it
+    prefers a `conpty` folder beside magpie.exe, then the ConPTY a release
+    carries (`internal/conptypair`), over the system's, which loses parts
+    of a long paste (#5205, magpie-community/plugins#2080; `OldConsole`
+    says when the system's is in use there). `Stop` closes the console, then kills the agent after 3s.
   - `EndSignals` are the signals a driver ends on, its agent with it.
   - `Attach(rw)` reads a terminal a program already runs in. Tests use it.
 - **Reading** (`read`). It keeps what the agent draws, answers the

@@ -1,5 +1,5 @@
-// conpty fetches the ConPTY a Windows release carries for Windows 10
-// (internal/conptypair, #5205): Microsoft.Windows.Console.ConPTY from
+// conpty fetches the ConPTY a Windows release carries for Windows before
+// 11 24H2 (internal/conptypair, #5205): Microsoft.Windows.Console.ConPTY from
 // nuget.org, checked against the SHA-512 nuget.org publishes for it, and
 // writes each architecture's conpty.dll and OpenConsole.exe, each checked
 // against its pinned SHA-256, to internal/conptypair/<arch>/ for -tags

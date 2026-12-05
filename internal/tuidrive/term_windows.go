@@ -31,15 +31,19 @@ type child struct {
 var EndSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
 // pseudoConsole is where CreatePseudoConsole and ClosePseudoConsole come
-// from. Windows 10's own (conhost 10.0.19041) drops a paste's bracketed
-// paste marks and loses 1024-byte blocks of a long write, so an agent
-// (Claude Code) takes a long message as many pastes and gets a part of it
-// (yetone/magpie#5205); the ConPTY Windows Terminal ships (conpty.dll,
-// which runs the OpenConsole.exe beside it) keeps them. In order:
+// from. Windows' own before 24H2 loses parts of a long paste
+// (wholeConPTY): Windows 10's drops a paste's bracketed-paste marks and
+// 1024-byte blocks of a long write, so an agent (Claude Code) takes a long
+// message as many pastes and gets a part of it (yetone/magpie#5205), and
+// Windows 11's before 24H2 turns a sequence split between two reads into
+// text and characters from U+8000 on into U+7FFF. The ConPTY Windows
+// Terminal ships (conpty.dll, which runs the OpenConsole.exe beside it)
+// keeps them. In order:
 //   - dsh-cross: a conpty folder beside magpie's executable holding both,
 //     the user's own;
-//   - on Windows 10, the pair a release carries (internal/conptypair),
-//     written to magpie's cache and checked against its pins there;
+//   - below build 26100 (systemConPTYCuts), the pair a release carries
+//     (internal/conptypair), written to magpie's cache and checked
+//     against its pins there;
 //   - the system's.
 type pseudoConsole struct {
 	create, close *windows.LazyProc
@@ -56,7 +60,7 @@ var console = sync.OnceValue(func() pseudoConsole {
 			}
 		}
 	}
-	if windows.RtlGetVersion().BuildNumber < win11 && conptypair.Bundled() {
+	if systemConPTYCuts(windows.RtlGetVersion().BuildNumber) && conptypair.Bundled() {
 		if cache, err := appdir.SystemCache(); err == nil {
 			if dir, err := conptypair.Ready(cache); err == nil {
 				if c, ok := conptyIn(dir); ok {
@@ -69,10 +73,6 @@ var console = sync.OnceValue(func() pseudoConsole {
 	return pseudoConsole{k.NewProc("CreatePseudoConsole"), k.NewProc("ClosePseudoConsole"), true}
 })
 
-// win11 is Windows 11's first build: the ConPTY of every one since keeps
-// a paste's marks and every block of it.
-const win11 = 22000
-
 // conptyIn is the ConPTY of a folder's conpty.dll, ok when it has both.
 func conptyIn(dir string) (pseudoConsole, bool) {
 	dll := windows.NewLazyDLL(filepath.Join(dir, "conpty.dll"))
@@ -83,11 +83,11 @@ func conptyIn(dir string) (pseudoConsole, bool) {
 	return pseudoConsole{create, closePC, false}, true
 }
 
-// OldConsole is whether the terminal is Windows 10's own pseudo console,
-// which drops a paste's bracketed-paste marks and loses blocks of a long
-// write (#5205): a conpty folder beside magpie.exe takes its place.
+// OldConsole is whether the terminal is Windows' own pseudo console of a
+// build whose ConPTY loses parts of a paste (systemConPTYCuts, #5205):
+// there a conpty folder beside magpie.exe takes its place.
 func OldConsole() bool {
-	return console().system && windows.RtlGetVersion().BuildNumber < win11
+	return console().system && systemConPTYCuts(windows.RtlGetVersion().BuildNumber)
 }
 
 func createPseudoConsole(size windows.Coord, in, out windows.Handle, h *windows.Handle) error {
