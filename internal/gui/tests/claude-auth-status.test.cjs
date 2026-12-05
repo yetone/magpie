@@ -29,7 +29,9 @@ const provider = {
     { user: expired.who, plan: "enterprise", on: true, lapsed: lapse },
   ] },
 };
-// Claude Code still signed in to the refused account: it can't be removed
+// Claude Code still signed in to the refused account: with another it can
+// be signed in to, its Remove signs Claude Code in to that one first, as
+// the healthy one's does (ForgetLogin's nextOnForget, canlee886 on X)
 const signedInRefused = { ...provider, account: { ...provider.account, user: expired.who, logins: [
   { user: expired.who, plan: "enterprise", active: true, on: true, lapsed: lapse },
   { user: healthy.who, plan: "max", on: true },
@@ -122,7 +124,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   for (const lang of ["en", "zh"]) {
-    test(`${engine} ${lang}: only Claude rows need a new sign-in, and the signed-in one can't be removed`, async (t) => {
+    test(`${engine} ${lang}: only Claude rows need a new sign-in, and the signed-in one beside another can be removed`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 1100, height: 800 }, reducedMotion: "reduce" })).newPage();
@@ -137,7 +139,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await own.waitFor();
       assert.equal(await own.locator(".dot").isDisabled(), true);
       await own.getByRole("button", { name: lang === "zh" ? "重新登录" : "Sign in again", exact: true }).waitFor();
-      assert.equal(await own.getByRole("button", { name: lang === "zh" ? "移除" : "Remove", exact: true }).count(), 0, "Claude Code's own account can't be forgotten");
+      assert.equal(await own.getByRole("button", { name: lang === "zh" ? "移除" : "Remove", exact: true }).count(), 1, "Claude Code's own account beside another has no Remove");
 
       await page.goto("http://magpie.test/?view=providers");
       await page.locator(".row.provider", { hasText: "Codex" }).first().click();

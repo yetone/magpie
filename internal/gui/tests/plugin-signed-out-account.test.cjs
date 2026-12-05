@@ -8,7 +8,7 @@
 // below the controls, never over them. A plugin's only account, signed in
 // and in use, has Remove too, asked first (idy0013 on X: an agy-cli
 // account with no plan couldn't be removed); in use first beside another,
-// it has none, the other put first before.
+// it has Remove too (canlee886 on X), the other put first as it goes.
 // Chromium and WebKit, 420 and 1100 wide, every language.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -179,14 +179,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.context().close();
         });
 
-        await t.test(`${lang} ${width}: in use first beside another, has no Remove`, async () => {
+        await t.test(`${lang} ${width}: in use first beside another, has Remove`, async () => {
           const posts = [];
           const { page, errors, row } = await open({}, {}, posts, [{ user: OTHER, plan: "SuperGrok", on: true }]);
           const other = page.locator(".accts .acc", { hasText: OTHER });
           await other.waitFor();
           await more(row);
           await more(other);
-          assert.equal(await row.getByRole("button", { name: w.remove, exact: true }).count(), 0);
+          assert.equal(await row.getByRole("button", { name: w.remove, exact: true }).count(), 1, "the one in use first has no Remove");
           assert.equal(await other.getByRole("button", { name: w.remove, exact: true }).count(), 1, "the other has Remove");
           assert.deepEqual(errors, []);
           await page.context().close();

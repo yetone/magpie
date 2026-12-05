@@ -13623,6 +13623,23 @@ function renderAccounts(a, p) {
       f.onclick = () => accountAction("login/forget", { agent: a.agent, user: l.user }, t("{user} removed", { user: l.user }));
       return f;
     };
+    // the one in use has Remove under its ⋯ too, with no switching it off
+    // first, for every subscription (canlee886 on X: Antigravity's had
+    // none while Grok's only one had): the next one goes first
+    // (forgetSideLogin, ForgetLogin's nextOnForget, #874, #4532). Codex's
+    // only one is signed out, as codex logout does; Claude Code's last it
+    // can be signed in to stays, as magpie never signs it out
+    // (SignedInError's Only)
+    const rmInUse = () => {
+      if (l.own || a.agent !== "codex" && a.agent !== "claude") return forgetOf(true);
+      if (a.agent === "codex" && !ls[1]) {
+        const out = el("button", "text quiet", t("Sign out"));
+        out.title = t("Signs Codex out of this account, as codex logout does");
+        out.onclick = () => forgetAsk("askSignOutLogin", a, l);
+        return out;
+      }
+      return a.agent === "codex" || ls.some((o) => o !== l && !o.token) ? forgetOf(t("{agent} is signed in to another of its accounts, and magpie forgets this one; the account itself is untouched", { agent: a.agentName })) : "";
+    };
     row.dataset.accountId = l.user;
     const dot = el("button", "dot tick");
     if (on) dot.append(svg(CHECK, 10, 2.2));
@@ -13690,10 +13707,8 @@ function renderAccounts(a, p) {
       const again = el("button", "text", t("Sign in again"));
       again.onclick = () => l.token ? startClaudeToken() : startSignIn(a.agent, false, undefined, { user: l.user });
       line.append(again);
-      // the one Claude Code is signed in to can't be forgotten (ForgetLogin)
-      if (!l.active) {
-        line.append(forgetOf());
-      }
+      // the one Claude Code is signed in to goes as rmInUse says
+      line.append(l.active ? rmInUse() : forgetOf());
     } else if (l.accessOnly && l.lapsed) {
       row.classList.add("signed-out");
       line.append(el("span", "using", t("Access expired")));
@@ -13710,13 +13725,13 @@ function renderAccounts(a, p) {
       // signed in to, kept so, and tried at its place in the order
       const signed = el("span", "using", l.paused ? t("Paused") : t("Signed in"));
       signed.title = t("{agent} is kept signed in to this account; requests through magpie go to the accounts in their order", { agent: a.agentName });
-      line.append(signed);
+      line.append(signed, rmInUse());
       if (on) line.append(makeFirst(l));
     } else if (l.active && tokenUsed) {
       // its sign-in still, under the setup-token Claude Code uses over it
       const signed = el("span", "using", l.paused ? t("Paused") : t("Signed in"));
       signed.title = t("{agent} is signed in to this account, but uses {user}'s setup-token over it", { agent: a.agentName, user: tokenUsed.user });
-      line.append(signed, swUse(t("Switch {agent} itself back to this account", { agent: a.agentName })));
+      line.append(signed, rmInUse(), swUse(t("Switch {agent} itself back to this account", { agent: a.agentName })));
     } else if (l.active) {
       // First beside any other account, on or off, as the other's Make
       // first says; In use alone (canlee886 on X: 使用中 beside 使用 read as
@@ -13727,22 +13742,7 @@ function renderAccounts(a, p) {
       // conversations out, not the order (Wing8Aqua on X read First as the
       // account used most); drawRouting tells it the routing picked now
       else if (several && !l.paused) (list.onrouting = () => { const w = list.matches(".weighted"); using.textContent = t(w ? "Signed in" : "First"); w ? using.title = t("By weight, each new conversation goes to an account by its weight and stays there") : using.removeAttribute("title"); })();
-      line.append(using);
-      // a plugin's only account too, signed in through magpie: removed,
-      // the subscription left with none (forgetSideLogin, #874); with
-      // another there, that one is put first before (idy0013 on X)
-      if (a.agent === "qoder" || a.agent === "qoder-cn" || l.own || sub?.plugin && !ls[1]) {
-        line.append(forgetOf(l.own));
-      } else if (a.agent === "codex" && ls.length === 1) {
-        // Codex's only account: signed out, as codex logout does
-        const out = el("button", "text quiet", t("Sign out"));
-        out.title = t("Signs Codex out of this account, as codex logout does");
-        out.onclick = () => forgetAsk("askSignOutLogin", a, l);
-        line.append(out);
-      } else if (a.agent === "codex" || a.agent === "claude" && ls.some((o) => o !== l && !o.token)) {
-        // switched to another first, then removed (ForgetLogin, #4532)
-        line.append(forgetOf(t("{agent} is signed in to another of its accounts, and magpie forgets this one; the account itself is untouched", { agent: a.agentName })));
-      }
+      line.append(using, rmInUse());
     } else {
       const forget = forgetOf(true);
       if (l === back) {
