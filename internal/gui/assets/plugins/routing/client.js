@@ -8577,6 +8577,7 @@ function routingPage(part) {
     gSmartAbort = null;
     gSmartFlow = null;
     if (gSmartBox) { gSmartBox.closing = null; gSmartBox.inert = false; gSmartBox.style.overflow = ""; for (const a of gSmartBox.folds || []) a.cancel(); gSmartBox.folds = []; gSmartBox.d = null; gSmartBox.drawn = null; }
+    gTry = null;
     gSmart = of ? { of, draft: { group: smartOf(of), current: true } } : {};
     smartText.value = "";
     smartMore.value = "";
@@ -8585,6 +8586,7 @@ function routingPage(part) {
     (of ? smartMore : smartText).focus({ preventScroll: true });
   }
   function closeSmart() {
+    gTry = null;
     gSmartAbort?.abort();
     gSmartAbort = null;
     if (gSmart?.of) {
@@ -8819,6 +8821,123 @@ function routingPage(part) {
       for (const c of box.children) if (!had.kept.has(c)) fade(c, 40);
     }
   }
+  // smartTry: "Try on recent requests" — the draft run over the
+  // requests the routing history kept (POST groups/replay, the gateway's
+  // own rule code, no model asked): where each would go, which no rule
+  // takes, which wait on the classifier or on words magpie doesn't keep
+  // (sunruichao on X). Asked once, a changed draft is tried again. Filled
+  // in place, as drafterPick, so the box isn't drawn again for it
+  let gTry = null;
+  function smartTry(g, d, of) {
+    const at = el("div", "rt-gsmart-try");
+    if (gTry && gTry.d !== d && gTry.on) tryRun(g, d, of, true);
+    at.fill = () => tryFill(at, g, d, of);
+    at.fill();
+    return at;
+  }
+  async function tryRun(g, d, of, drawing) {
+    const run = { d, on: true, busy: true, open: gTry?.open || false };
+    gTry = run;
+    if (!drawing) tryAgain();
+    try {
+      run.res = await api("groups/replay", { group: g, of: of || "" });
+    } catch (e) {
+      run.err = e.message;
+    }
+    run.busy = false;
+    if (gTry === run) tryAgain();
+  }
+  function tryAgain() {
+    const at = gSmartBox?.querySelector(".rt-gsmart-try");
+    if (!at?.fill) return;
+    const box = gSmartBox, from = box.getBoundingClientRect().height;
+    at.fill();
+    const to = box.getBoundingClientRect().height;
+    if (still() || Math.abs(to - from) < 1 || !box.isConnected) return;
+    box.style.overflow = "hidden";
+    const a = box.animate([{ height: from + "px" }, { height: to + "px" }], { duration: 240, easing: ENTER });
+    const free = () => { if (!box.closing) box.style.overflow = ""; };
+    a.finished.then(free, free);
+  }
+  function tryFill(at, g, d, of) {
+    const run = gTry?.d === d ? gTry : null, res = run?.res;
+    const kids = [];
+    if (!run || run.busy && !res) {
+      const b = el("button", "text rt-gtry-go", t(run?.busy ? "Trying…" : "Try on recent requests"));
+      b.type = "button";
+      b.disabled = !!run?.busy;
+      b.onclick = () => tryRun(g, d, of);
+      kids.push(b);
+    } else if (run.err) {
+      kids.push(el("div", "note err", run.err));
+    } else if (!res.requests) {
+      kids.push(el("div", "note", t("No recent requests to try it on")));
+    } else {
+      kids.push(el("div", "rt-gtry-hd", t(res.scope === "group" ? "This group's last {n} requests" : "Your last {n} requests", { n: fmtN(res.requests) })));
+      const list = el("ul", "rt-gtry-sum");
+      const pct = (n) => Math.max(1, Math.round((n / res.requests) * 100)) + "%";
+      const line = (lead, label, n, cls) => {
+        const li = el("li", cls || "");
+        if (lead) li.append(lead);
+        li.append(el("span", "mn", label), el("span", "n", fmtN(n)), el("span", "pc", pct(n)));
+        list.append(li);
+      };
+      for (const m of res.members || []) line(memberIcon(m.member), memberLabel(g, m.member), m.n);
+      if (res.fallback) {
+        const route = GROUP_ROUTE_OPTS.find(([id]) => id === (res.routing || ""));
+        line(res.fallbackTo ? memberIcon(res.fallbackTo) : null,
+          res.fallbackTo ? t("No rule: {m}", { m: memberLabel(g, res.fallbackTo) }) : t("No rule: {routing}, as requests come", { routing: route ? t(route[1]) : res.routing }), res.fallback, "fb");
+      }
+      if (res.decided) line(null, t("{m} decides as each request comes", { m: memberLabel(g, res.classifier) }), res.decided, "un");
+      if (res.unsure) line(null, t("Depends on words or folders magpie doesn't keep"), res.unsure, "un");
+      if (res.paused) line(null, t("Every member paused"), res.paused, "un");
+      kids.push(list);
+      const foot = el("div", "rt-gtry-foot");
+      const show = el("button", "text rt-gtry-show", t(run.open ? "Hide requests" : "Show requests"));
+      show.type = "button";
+      show.setAttribute("aria-expanded", String(!!run.open));
+      show.onclick = () => { run.open = !run.open; tryAgain(); if (run.open) at.querySelector(".rt-gtry-rows")?.animate([{ opacity: 0, transform: still() ? "none" : "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: ENTER }); };
+      foot.append(show, el("span", "note", t("Limits, rests and the cache can still move a request.")));
+      kids.push(foot);
+      if (run.open) kids.push(tryRows(g, res.rows || []));
+    }
+    at.replaceChildren(...kids);
+  }
+  // tryRows: each request tried, newest first: when, which agent, how
+  // long, then where it would go or what it waits on
+  function tryRows(g, rows) {
+    const ul = el("ul", "rt-gtry-rows");
+    const today = new Date().toDateString();
+    for (const r of rows) {
+      const li = el("li");
+      const at = new Date(r.time);
+      const when = at.toLocaleTimeString(intlLang(), { hour: "2-digit", minute: "2-digit", ...hourClock() });
+      li.append(el("span", "at", at.toDateString() === today ? when : at.toLocaleDateString(intlLang(), { month: "numeric", day: "numeric" }) + " " + when));
+      const what = [r.agent, fmtN(r.tokens || 0)];
+      if (r.effort) what.push(r.effort === "on" ? t("reasoning") : r.effort);
+      if (r.images) what.push(t("images"));
+      if (r.compact) what.push(t("compacting"));
+      if (r.sub) what.push(t("subagent"));
+      li.append(el("span", "what", what.join(" · ")));
+      const to = el("span", "to");
+      const why = [];
+      if (r.paused) why.push(t("every member paused"));
+      else if (r.unsure === "intent") why.push(t("{m} decides", { m: memberLabel(g, r.by) }));
+      else if (r.unsure === "words") why.push(t("rule {n} depends on the words", { n: r.rule }));
+      else if (r.unsure === "folder") why.push(t("depends on the folder"));
+      else if (r.use) {
+        to.append(memberIcon(r.use), el("span", "mn", memberLabel(g, r.use)));
+        why.push(r.held ? t("held in its turn") : t("rule {n}", { n: r.rule }));
+        if (r.said) why.push(t("{m} said then", { m: memberLabel(g, r.by) }));
+        if (r.named) why.push(t("{m} unavailable", { m: memberLabel(g, r.named) }));
+      } else if (r.named) why.push(t("rule {n}", { n: r.rule }), t("{m} unavailable", { m: memberLabel(g, r.named) })); // no member it names is served: the group's routing takes it
+      else why.push(t("no rule")); // held or not, the turn's first had none
+      to.append(el("span", "why", why.join(" · ")));
+      li.append(to);
+      ul.append(li);
+    }
+    return ul;
+  }
   function smartBox() {
     gSmartBox ||= el("div", "rt-gimport rt-gsmart");
     const box = gSmartBox, s = gSmart, d = s.draft;
@@ -8869,6 +8988,7 @@ function routingPage(part) {
     const acts = el("div", "acts");
     const parts = [];
     if (!d) {
+      gTry = null;
       smartText.setAttribute("aria-label", t("Smart create"));
       smartText.setAttribute("aria-placeholder", t("Say what you want, e.g.") + " " + t(SMART_EXAMPLES[0]));
       smartEg.k.textContent = t("Say what you want, e.g.");
@@ -8944,6 +9064,7 @@ function routingPage(part) {
       for (const u of d.unmet) un.append(el("li", "", u));
       parts.push(un);
     }
+    parts.push(smartTry(g, d, s.of?.id));
     // a change, in words: the draft goes along (Smart edit's first, the
     // group as it is)
     const more = el("div", "rt-gsmart-change");

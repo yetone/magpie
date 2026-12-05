@@ -50,6 +50,10 @@ var CondOps = map[string][]string{
 // words in.
 func textField(f string) bool { return f == "message" || f == "system" || f == "last" }
 
+// TextField reports whether a condition's field is a text it looks for
+// words in: one magpie keeps nothing of once the request is done.
+func TextField(f string) bool { return textField(f) }
+
 // MaxCondText is how long a message condition's text may be, in
 // characters.
 const MaxCondText = 500

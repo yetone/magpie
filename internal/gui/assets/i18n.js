@@ -4,6 +4,9 @@
 // works. {name} slots are filled by t(str, vars).
 const I18N = {
   zh: {
+    "images": "图片",
+    "subagent": "子 agent",
+    "no rule": "没有规则命中",
     "{name} is no longer shared": "{name} 已停止分享",
     "{name} is shared: its link is copied": "{name} 已分享，链接已复制",
     "{name} is shared": "{name} 已分享",
@@ -6181,6 +6184,9 @@ const I18N = {
     "Template": "模板",
   },
   "zh-TW": {
+    "images": "圖片",
+    "subagent": "子 agent",
+    "no rule": "沒有規則命中",
     "{name} is no longer shared": "{name} 已停止分享",
     "{name} is shared: its link is copied": "{name} 已分享，連結已複製",
     "{name} is shared": "{name} 已分享",
@@ -12342,6 +12348,9 @@ const I18N = {
     "Template": "範本",
   },
   ja: {
+    "images": "画像",
+    "subagent": "サブエージェント",
+    "no rule": "ルールなし",
     "{name} is no longer shared": "{name} の共有を停止しました",
     "{name} is shared: its link is copied": "{name} を共有しました：リンクをコピーしました",
     "{name} is shared": "{name} を共有中",
@@ -18505,6 +18514,9 @@ const I18N = {
     "Template": "テンプレート",
   },
   de: {
+    "images": "Bilder",
+    "subagent": "Subagent",
+    "no rule": "keine Regel",
     "{name} is no longer shared": "{name} wird nicht mehr geteilt",
     "{name} is shared: its link is copied": "{name} ist geteilt: Link kopiert",
     "{name} is shared": "{name} wird geteilt",

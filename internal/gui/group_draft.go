@@ -114,3 +114,31 @@ func groupDraftRoute(mux *http.ServeMux) {
 		writeJSON(rw, st)
 	})
 }
+
+// groupReplayRoute runs a group, drafted or saved, over the user's recent
+// requests as the routing history kept them (gateway.Replay): where each
+// would go first, by which rule, and which no rule sends. Nothing is
+// asked of any model, the group's classifier included, and nothing is
+// saved. A Smart edit names the group it changes (of): its own requests
+// are replayed when it had any.
+func groupReplayRoute(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/groups/replay", func(rw http.ResponseWriter, r *http.Request) {
+		var ask struct {
+			Group provider.Group `json:"group"`
+			Of    string         `json:"of"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
+			fail(rw, err)
+			return
+		}
+		g, err := provider.CheckGroup(ask.Group)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		routes, scope := gateway.RecentRequests(ask.Of)
+		out := gateway.Replay(g, provider.MembersOf(g), routes)
+		out.Scope = scope
+		writeJSON(rw, out)
+	})
+}

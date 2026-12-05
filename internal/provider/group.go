@@ -1325,6 +1325,16 @@ func FindGroup(id string) (Group, []Member, bool) {
 	return GroupFinder()(id)
 }
 
+// MembersOf are the members a group that may not be saved yet has now (a
+// draft the routing groups page shows, or a saved group as a change to it
+// would be), found as a saved one's are (FindGroup): the groups in it from
+// those saved, the group itself in place of its saved self.
+func MembersOf(g Group) []Member {
+	entries := providerEntries()
+	all := slices.DeleteFunc(slices.Clone(sharedGroupsIn(entries)), func(x Group) bool { return x.ID == g.ID })
+	return membersIn(entries, append(all, cloneGroup(g)), cloneGroup(g))
+}
+
 // GroupHasNative says whether the group id has a member found now that
 // speaks api natively, kept across requests while the files stay the same
 // (keptOf, a minute at most). Pi's Drift asks it of the model an agent is

@@ -280,6 +280,53 @@ Edit opens the group's own editor with the change in it, unsaved; Cancel
 and Escape fold the box back into the row with nothing saved.
 `TestDraftGroupChangesASavedGroup`, `group-smart-edit.test.cjs`.
 
+#### Try on recent requests
+
+Both boxes can try the draft, or the group as it is, on the user's own
+recent requests (sunruichao on X: a few examples don't show a rule
+pointed the wrong way). Only on a click: `POST /api/groups/replay`
+([`group_draft.go`](../../internal/gui/group_draft.go)) checks the group
+as a save would (`CheckGroup`), resolves its members as if it were saved
+(`provider.MembersOf`: the other groups as they are, this one as sent),
+and runs `gateway.Replay`
+([`replay.go`](../../internal/gateway/replay.go)) over
+`gateway.RecentRequests`: the routing history's last 300 requests from the
+past 7 days, magpie's own work and its classifier's asks left out. A
+Smart edit names its group (`of`), and that group's own requests are used
+when it had any (`scope` "group"). Nothing is saved, no model is asked and
+nothing new is stored: the history keeps no message text.
+
+Replay goes through the gateway's own code for the decisions the history
+can answer: `PausedOut` at the request's time, the compaction path's
+`compactFit` (the loop `ruleFor` runs, moved out so both share it),
+`MatchRule`, `ThenUses`, `outgrown` within a turn, and `applyRule`'s
+first member served and not paused (a row's `named` says which member the
+rule named when another takes it, or when none is and the routing does).
+Within a turn of a group with rules a request goes where the turn's first
+went, as `ruleFor` holds it. What it can't answer, it says
+instead of guessing:
+
+- an intent rule waits on the classifier, which is never asked. A
+  request whose classifier was asked then among the same intents, and
+  answered, goes by that answer (`said`); every other one is "decided by
+  <classifier> as each request comes" (`unsure` "intent", `decided`);
+- a rule before the match that may hold on words magpie doesn't keep
+  (`message`, `system`, `last`), or on a folder the history kept only by
+  its last two names, leaves the request unsure (`unsure` "words" or
+  "folder"); a rule whose other conditions rule it out doesn't;
+- a request no rule takes goes to the first member under Order and to the
+  pick under Manual (`fallbackTo`); under any other routing the box says
+  the routing picks as requests come;
+- limits, rests, account affinity and the cache can still move a request,
+  which the box says under the counts. `stepUp`/`stepDown` (a turn's tool
+  results) and `keepsMember`'s cache stickiness aren't replayed.
+
+The box shows the count per member, the requests no rule takes, those the
+classifier decides and those that depend on words, and folds out each
+request, newest first. A changed draft is tried again by itself; a new
+Smart create starts untried. `TestReplay*`, `TestRecentRequests`,
+`TestGroupReplayRoute`, `group-replay.test.cjs`.
+
 ### A group's history
 
 Each version of a group is kept, as git keeps a file's
