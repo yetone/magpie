@@ -25,7 +25,7 @@ const KEPT = [
   ["quotagroups.js", '"Models"', "the models a custom provider's quota group counts, All models and several at once: a scope, not a model to use"],
   ["app.js", 't("Compact at {n}"', "which of one provider's model ids a Compact at size applies to, in its editor: a scope, several at once"],
   ["app.js", '"Model name in replies"', "how magpie names a model in its replies, a naming style, not a model"],
-  ["app.js", '"What this model makes"', "a model's kind (chat, images…), not a model"],
+  ["modelorder.js", '"What this model makes"', "a model's kind (chat, images…), not a model"],
   ["modelorder.js", '"API this model is asked on"', "the API a model is asked on, not a model"],
   ["privacymodel.js", '"The local model"', "the on-device detector the privacy filter runs, downloaded files, not a model served to agents"],
   ["pmfolder.js", '"Runs the model on"', "the GPU or the CPU the on-device detector runs on, a device, not a model"],
