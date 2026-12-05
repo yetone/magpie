@@ -447,7 +447,7 @@ func gatewayMatchesDetails(recs []Record, logs []sessions.Call) (map[int]bool, m
 		responsePairs[rowRef{gateway, record}] = rowRef{local, call}
 	}
 	matched := map[int]bool{}
-	for ref := range matchedBlocks([]*rowChunk{gateway}, []*rowChunk{local}, deduplicate, responsePairs, time.Time{}, false).all() {
+	for ref := range matchedBlocks([]*rowChunk{gateway}, []*rowChunk{local}, deduplicate, withMessagePairs([]*rowChunk{gateway}, []*rowChunk{local}, deduplicate, responsePairs), time.Time{}, false).all() {
 		matched[ref.Index] = true
 	}
 	for index := range duplicates {

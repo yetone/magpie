@@ -66,7 +66,7 @@ func directRows(p Period, now time.Time) []Row {
 		}
 		duplicates := foldCodexRows([]*rowChunk{local})
 		pairs, _ := codexChunkResponsePairs(gateways, []*rowChunk{local}, duplicates)
-		for ref := range matchedBlocks(gateways, []*rowChunk{local}, duplicates, pairs, since, false).all() {
+		for ref := range matchedBlocks(gateways, []*rowChunk{local}, duplicates, withMessagePairs(gateways, []*rowChunk{local}, duplicates, pairs), since, false).all() {
 			matched[ref.Index] = true
 		}
 		for ref := range duplicates.all() {

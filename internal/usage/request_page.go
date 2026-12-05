@@ -2558,7 +2558,7 @@ func pairRowsIn(since, until time.Time, gateways, chunks, others []*rowChunk, id
 	for ref := range duplicateSkip.all() {
 		skip.add(ref)
 	}
-	matched := matchedBlocks(gateways, chunks, skip, pairs, since, true)
+	matched := matchedBlocks(gateways, chunks, skip, withMessagePairs(gateways, chunks, skip, pairs), since, true)
 	for gateway, local := range pairs {
 		setCodexActor(gateway.Chunk, gateway.Index, local.Chunk.codexActors.at(local.Index))
 		gateway.Chunk.setCodexCompaction(gateway.Index, compactions[local])

@@ -140,6 +140,62 @@ func TestGatewayPersistsTranslatedClientResponseID(t *testing.T) {
 	}
 }
 
+// Claude Code on a translated path writes the message id it was given on
+// each line of the reply, and names no request id: the record keeps that
+// id, which is all usage pairs the call with its session file's by
+// (#9098).
+func TestGatewayPersistsTranslatedMessageID(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(map[bool]string{true: "stream", false: "json"}[stream], func(t *testing.T) {
+			fresh(t)
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Write([]byte("data: {\"id\":\"chatcmpl-upstream\",\"model\":\"model\",\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\ndata: {\"id\":\"chatcmpl-upstream\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n"))
+			}))
+			defer up.Close()
+			if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Chat: up.URL + "/v1", Models: []string{"model"}}); err != nil {
+				t.Fatal(err)
+			}
+			body := `{"model":"fake/model","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":` + map[bool]string{true: "true", false: "false"}[stream] + `}`
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+			req.Header.Set("anthropic-version", "2023-06-01")
+			New().Handler().ServeHTTP(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			id := clientResponseID(t, provider.Anthropic, rec.Body.String(), stream)
+			if got := lastRecord(t); got.ResponseID != id || !strings.HasPrefix(id, "msg_") {
+				t.Fatalf("record's ResponseID %q, the client was given %q", got.ResponseID, id)
+			}
+		})
+	}
+}
+
+// The same through a plugin's fetch on chat completions, as Qoder's is.
+func TestPluginPersistsTranslatedMessageID(t *testing.T) {
+	t.Setenv("FAKE_ALSO", "1")
+	up := &alsoUp{}
+	pid := besideFake(t, "alsoco", up)
+	for _, stream := range []bool{false, true} {
+		body := `{"model":"` + pid + `/fake-1","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":` + map[bool]string{true: "true", false: "false"}[stream] + `}`
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
+		req.Header.Set("anthropic-version", "2023-06-01")
+		New().Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		if got := up.last(t); !strings.HasSuffix(got, "/chat/completions") {
+			t.Fatalf("the plugin was asked at %s, want chat completions", got)
+		}
+		id := clientResponseID(t, provider.Anthropic, rec.Body.String(), stream)
+		if got := lastRecord(t); got.ResponseID != id || !strings.HasPrefix(id, "msg_") {
+			t.Errorf("stream %v: record's ResponseID %q, the client was given %q", stream, got.ResponseID, id)
+		}
+	}
+}
+
 // A done route keeps the id of the reply the client was given: the agent
 // stores that id with the reply it keeps (dsh's replay state), so the
 // session that made the request can be found again after the fact even
