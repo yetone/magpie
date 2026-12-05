@@ -14,7 +14,7 @@ import (
 func init() {
 	movers[MiMoID] = &mover{
 		pkg:    "@magpie-community/opencode-mimo-auth",
-		min:    "0.1.9", // an account with a Token Plan and no app membership is answered by its Token Plan
+		min:    "0.1.13", // 0.1.13: a Xiaomi 5xx page, a cut-off body or a dropped connection after the sign-on redirects keeps the sign-in; only Xiaomi's sign-in page, MiMo's 401 or a redirect to account.xiaomi.com asks for a new one (plugins#2071); 0.1.9: an account with a Token Plan and no app membership is answered by its Token Plan
 		agents: []string{MiMoID},
 		out: func() ([]Moving, error) {
 			var out []Moving
