@@ -315,8 +315,7 @@ func keptAgyReading(l Login) SubscriptionQuota {
 	return q
 }
 
-// isAgyCard is whether q is agy-cli's or agy-tui's card: agy's usage,
-// read only when the user asks, keeps no history (noteCardHistory) and
+// isAgyCard is whether q is agy-cli's or agy-tui's card: agy's usage
 // routes nothing (ToldRouting). The prefix is checked first: PluginID
 // reads the saved custom providers.
 func isAgyCard(q SubscriptionQuota) bool {

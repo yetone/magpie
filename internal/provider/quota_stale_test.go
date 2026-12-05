@@ -165,3 +165,44 @@ func TestQuotaStaleOnlyGoogle(t *testing.T) {
 		t.Errorf("first use after a rolling reset taken for stale: %+v", q.Windows[1])
 	}
 }
+
+// TestAgyCardHasQuotaHistory: agy-cli's card, read by magpie every ten
+// minutes for the account agy is on, is noted like every card: its curve
+// is kept, and a stale replica's reading of the window a reset ended shows
+// the later window. Since agy's usage was read only when asked its cards
+// were left out, so the Usage page's curve under agy's card was gone and
+// the card showed whichever replica answered last (tmr11235 on X).
+func TestAgyCardHasQuotaHistory(t *testing.T) {
+	testenv.SetHome(t, t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	card := PluginID(agyCLIID)
+	if !isAgyCard(SubscriptionQuota{Provider: card}) {
+		t.Fatalf("%s isn't agy's card", card)
+	}
+	oldReset := mustTime(t, "2026-11-21T00:00:17Z")
+	readings := []struct {
+		at    string
+		left  float64
+		reset string
+	}{
+		{"2026-11-17T09:44:06Z", 7.32, "2026-11-21T00:00:17Z"},
+		{"2026-11-17T23:28:31Z", 100, "2026-11-24T23:28:31Z"},
+		{"2026-11-17T23:30:55Z", 5.05, "2026-11-21T00:00:17Z"},
+	}
+	var last []SubscriptionQuota
+	for _, r := range readings {
+		at := mustTime(t, r.at)
+		last = []SubscriptionQuota{agyCard(card, r.left, mustTime(t, r.reset))}
+		last[0].ReadAt = &at
+		noteCardHistory(last, at)
+	}
+	pts := lineOf(t, QuotaHistories(mustTime(t, "2026-11-17T00:00:00Z"), "", ""), "a@x.com", "Gemini · 7 days")
+	if len(pts) != 2 {
+		t.Fatalf("agy-cli's card history = %+v, want its two readings of the current windows", pts)
+	}
+	for _, w := range last[0].Windows {
+		if w.Used != 0 || w.ResetsAt == nil || w.ResetsAt.Equal(oldReset) {
+			t.Errorf("%s: used %v, reset %v; want the new window's 0, not the stale replica's", w.Name, w.Used, w.ResetsAt)
+		}
+	}
+}

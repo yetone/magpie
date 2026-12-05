@@ -90,7 +90,7 @@ func agyTUIAskedWorld(t *testing.T) (ctx context.Context, a, b string, reads fun
 // <account>`), reads that account and no other; one naming no account
 // reads each. Between refreshes each account's card and row show the
 // reading kept, as of its refresh, or that a refresh reads it; nothing
-// else reads it, and its reading keeps no history and routes nothing.
+// else reads it, and its reading routes nothing.
 func TestAgyTUIUsageReadWhenAsked(t *testing.T) {
 	ctx, a, b, reads := agyTUIAskedWorld(t)
 	card := PluginID(agyTUIID)

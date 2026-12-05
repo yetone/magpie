@@ -276,7 +276,7 @@ func TestAgyKeptReadingIsAsOfItsRefresh(t *testing.T) {
 // Nothing reads agy's usage on its own: the account rows, the Usage
 // page's cards, routing's allowances, a refresh of every card (the
 // gateway's) or of another provider's card. Only a refresh of agy-cli's
-// card does, and its reading goes into no quota history.
+// card does.
 func TestAgyUsageNotReadInBackground(t *testing.T) {
 	ctx, _, _, reads := agyAskedWorld(t)
 	card := PluginID(agyCLIID)
