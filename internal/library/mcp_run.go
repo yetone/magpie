@@ -133,11 +133,7 @@ func init() {
 		if !runOn {
 			return
 		}
-		go func() {
-			if _, err := Sync(); err != nil {
-				log.Printf("library: syncing after agents in WSL moved: %v", err)
-			}
-		}()
+		resync("agents in WSL moved")
 	}
 	// a Codex connected or disconnected is given its servers the other
 	// way: through the gateway on magpie, by their commands off it
@@ -153,11 +149,7 @@ func init() {
 			was, seen := runs.wired[id]
 			runs.Unlock()
 			if !seen || was != runsFor(t, gatewayOf(t)) {
-				go func() {
-					if _, err := Sync(); err != nil {
-						log.Printf("library: syncing %s's MCP servers: %v", id, err)
-					}
-				}()
+				resync(id + " connected or disconnected")
 			}
 			return
 		}

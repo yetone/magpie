@@ -25,6 +25,8 @@ import (
 func hubSandbox(t *testing.T) string {
 	h := sandbox(t)
 	t.Cleanup(hubStopAll)
+	// and before the hubs are stopped, which it could start again
+	t.Cleanup(resyncs.Wait)
 	return h
 }
 

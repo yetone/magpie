@@ -67,7 +67,7 @@ func TestCodexOffKeepsAppsOwnConfig(t *testing.T) {
 			wired := true
 			was := runWired
 			runWired = func(a *agent.Agent) bool { return wired }
-			t.Cleanup(func() { runOn, runWired = false, was })
+			t.Cleanup(func() { resyncs.Wait(); runOn, runWired = false, was })
 			path := filepath.Join(h, ".codex", "config.toml")
 			write(t, path, codexAppOwnConfig)
 			if _, err := SaveServer("", Server{Name: "mem", Transport: "stdio", Command: "node", Args: []string{"server.js"}, Agents: []string{"codex"}}); err != nil {

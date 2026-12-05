@@ -81,6 +81,10 @@ func sandbox(t *testing.T) string {
 	if err := settings.SetMCPTelemetry(true); err != nil {
 		t.Fatal(err)
 	}
+	// a sync the test set going in the background (resync) ends before
+	// the folder and the environment above go: one still writing into
+	// .config/magpie fails the folder's removal (#9117)
+	t.Cleanup(resyncs.Wait)
 	return h
 }
 
