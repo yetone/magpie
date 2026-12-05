@@ -39,6 +39,12 @@ type groupTokens struct {
 	// replies said what each call cost (usage.Record.Credits, WorkBuddy's
 	// usage.credit) have one.
 	Rates map[string]map[string]groupRate `json:"rates,omitempty"`
+	// Costs is what a million of each group's tokens cost on a provider
+	// at API prices, in US dollars, by group id, then provider id
+	// (groupRate, from the calls' own models at usage.APICoster): a
+	// window whose whole is told in money (WindowSpend, chen on Discord)
+	// has its tokens for the group by it.
+	Costs map[string]map[string]groupRate `json:"costs,omitempty"`
 }
 
 // groupRate is what a group's tokens cost on one provider, in its plan's
@@ -74,7 +80,8 @@ func groupTokenUse(now time.Time) groupTokens {
 	return out
 }
 
-// spent is what a model's calls said they cost: credits over tokens.
+// spent is what a model's calls said they cost (credits over tokens), or
+// what they cost at API prices (credits in US dollars).
 type spent struct {
 	credits float64
 	tokens  int64
@@ -93,7 +100,9 @@ func sumGroupTokens(now time.Time) groupTokens {
 		index[day] = i
 	}
 	renamed := provider.UsageRenames()
-	prices := map[[2]string]*spent{}        // provider, model → what its calls said they cost
+	prices := map[[2]string]*spent{} // provider, model → what its calls said they cost
+	costs := map[[2]string]*spent{}  // provider, model → what its calls cost at API prices
+	costOf := usage.APICoster()
 	mix := map[string]map[[2]string]int64{} // group → provider, model → its tokens
 	usage.Visit(first, func(r usage.Record) {
 		n := int64(r.Input) + int64(r.Output)
@@ -111,6 +120,18 @@ func sumGroupTokens(now time.Time) groupTokens {
 			s.credits += *r.Credits
 			s.tokens += n
 			s.calls++
+		}
+		if r.Status < 400 {
+			if usd, ok := costOf(r); ok {
+				s := costs[pm]
+				if s == nil {
+					s = &spent{}
+					costs[pm] = s
+				}
+				s.credits += usd
+				s.tokens += n
+				s.calls++
+			}
 		}
 		id, ok := savingGroupOf(r.Requested)
 		if !ok {
@@ -131,7 +152,9 @@ func sumGroupTokens(now time.Time) groupTokens {
 		}
 		days[i] += n
 	})
-	out.Rates = groupRates(groupModels(), prices, mix)
+	models := groupModels()
+	out.Rates = groupRates(models, prices, mix)
+	out.Costs = groupRates(models, costs, mix)
 	return out
 }
 

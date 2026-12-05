@@ -752,11 +752,36 @@ left, used, and their trend at a glance):
     `usage.WithWindowHolds`) times the share left. That counts only
     what magpie routed, so use outside magpie makes it low, and the
     tooltip says so. A window of money has no per-call price from the
-    vendor and is reckoned this way.
+    vendor and is reckoned this way;
+  - else, where the vendor tells only a share used (OpenCode's and
+    Command Code's plans; chen on Discord: they said "not reckoned
+    yet" for good), its whole in money from magpie's own spend through
+    the account at API prices against how far the share fell
+    (`spend`, `usage.WithWindowHolds` → `window_spend.go`), over what a
+    million of the group's tokens cost there at those prices (`costs`,
+    below), else what the account's own calls cost a million. The
+    readings are the window's kept history (`provider.QuotaHistories`,
+    45 days) since it last started. A stretch where the share fell with
+    no call of magpie's is use outside magpie, left out; a call while
+    the share stood still goes with the next fall. The whole is the
+    spend over the fall used, checked against a fit through the origin:
+    it is told only with 5 readings, 3 stretches with spend, 10 points
+    moved, no more than 20% of the fall outside magpie, and a fit of
+    R² ≥ 0.85 within 30% of it. A window of 5 hours or less rolls and
+    is never reckoned. A card that names no account is the provider's
+    one key, and is reckoned only when it is the provider's only card.
+    `sure` is `measured` when magpie ran it to its end alone, `high`
+    at R² ≥ 0.95, else `medium`, and the tooltip words it so. A window
+    whose holds are told, and WorkBuddy's credits (a `limit`), keep
+    their own way. A gateway key's `/v1/magpie/quotas` blanks it with
+    the holds.
 
   An account that can't be told (unread, no share, not read since its
   window started again, or any `holdsWhy`: under 5% used, no clock,
-  before magpie's log, nothing routed, maybe paid from credits) is left
+  before magpie's log, nothing routed, maybe paid from credits; for a
+  share-used plan its `spendWhy`: a short window, too few readings, too
+  little moved, too much outside magpie, a loose fit, a call with no
+  price) is left
   out of the sum, never silently: the row says `n/N accounts` when one
   is left out, and the tooltip names each with its reason
   (`notCounted`). Pay-as-you-go members hold no figure. The bar is what
@@ -790,6 +815,9 @@ the group's own tokens on each in those days. A group that sent none
 yet weighs them alike. A model with no price is left out of the mix,
 and a provider with none of its models priced falls back to holds. The
 tooltip names the price, the models and how they were weighed.
+Beside it, `costs` is the same mix in US dollars at API prices (each
+answered call priced as the Usage page prices it, `usage.APICoster`),
+which turns a share-used plan's whole in money into tokens.
 
 The page asks for it as it asks for the savings (`askTokens`), with the
 same rule for drawing again. A group with neither line has none; Hide

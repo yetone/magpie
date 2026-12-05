@@ -25,17 +25,47 @@ func init() { provider.ReckonHolds = WithWindowHolds }
 
 // WithWindowHolds is qs with each window's Holds reckoned from the log, as
 // it stood at now. qs itself, which the caller may share, is left as it is.
+//
+// A window whose whole Holds doesn't tell, where its vendor gives only a
+// share used, has its whole in money (Spend) from magpie's spend against
+// the share's fall instead, where the readings bear it out
+// (window_spend.go); the log is read once for both.
 func WithWindowHolds(qs []provider.SubscriptionQuota, now time.Time) []provider.SubscriptionQuota {
+	hist := func(prov string) []provider.QuotaHistory {
+		return provider.QuotaHistories(now.Add(-spendKept), prov, "")
+	}
 	since, ok := holdsSince(qs, now)
 	if !ok { // none can be reckoned: each one only says why
-		return carryHolds(windowHolds(qs, now, time.Time{}, nil, provider.Renames{}, nil, nil, func(func(Record)) {}), now)
+		spends := planSpends(qs, now, time.Time{}, hist)
+		out := carryHolds(windowHolds(qs, now, time.Time{}, nil, provider.Renames{}, nil, nil, func(func(Record)) {}), now)
+		from, wait := spends.since()
+		if !wait {
+			return spends.apply(out, time.Time{})
+		}
+		s := readLogSnapshot()
+		priceOf, renamed, same := apiPricer(), provider.UsageRenames(), provider.SamePlanAccounts()
+		s.visit(from, func(r Record) { spends.see(qs, r, priceOf, renamed, same) })
+		return spends.apply(out, s.firstOwn)
 	}
 	s := readLogSnapshot()
-	hist := provider.QuotaHistories(since, "", "")
-	started := withRecordedWindowStarts(qs, hist, now)
-	dry := dryRuns(started, hist, now)
-	out := windowHolds(started, now, s.firstOwn, apiPricer(), provider.UsageRenames(), provider.SamePlanAccounts(), dry, func(fn func(Record)) { s.visit(since, fn) })
-	return carryHolds(withSpansOf(out, qs), now)
+	h := provider.QuotaHistories(since, "", "")
+	started := withRecordedWindowStarts(qs, h, now)
+	dry := dryRuns(started, h, now)
+	spends := planSpends(started, now, s.firstOwn, hist)
+	priceOf, renamed, same := apiPricer(), provider.UsageRenames(), provider.SamePlanAccounts()
+	from := since
+	if t, wait := spends.since(); wait && t.Before(from) {
+		from = t
+	}
+	out := windowHolds(started, now, s.firstOwn, priceOf, renamed, same, dry, func(fn func(Record)) {
+		s.visit(from, func(r Record) {
+			spends.see(started, r, priceOf, renamed, same)
+			if !r.Time.Before(since) { // holds reads what it always read
+				fn(r)
+			}
+		})
+	})
+	return spends.apply(carryHolds(withSpansOf(out, qs), now), s.firstOwn)
 }
 
 // holdsSince is the earliest start of a window that could be reckoned.

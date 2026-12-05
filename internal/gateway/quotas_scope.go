@@ -160,8 +160,9 @@ func writeCards(w http.ResponseWriter, r *http.Request, s *quotaScope) {
 }
 
 // quotas is qs as the key may be told them. A window's whole (Holds,
-// #2333) is left out: it is reckoned from every call routed through the
-// account, other keys' and the owner's too, which a held key is not told.
+// #2333, and Spend) is left out: it is reckoned from every call routed
+// through the account, other keys' and the owner's too, which a held key
+// is not told.
 func (s *quotaScope) quotas(qs []provider.Quota) []provider.Quota {
 	if s == nil {
 		return qs
@@ -171,7 +172,7 @@ func (s *quotaScope) quotas(qs []provider.Quota) []provider.Quota {
 		if q.From == "" && s.card(q.Provider, q.User) {
 			ws := make([]provider.QuotaSpan, len(q.Windows))
 			for i, w := range q.Windows {
-				w.Holds, w.HoldsWhy = nil, ""
+				w.Holds, w.HoldsWhy, w.Spend, w.SpendWhy = nil, "", nil, ""
 				ws[i] = w
 			}
 			q.Windows = ws

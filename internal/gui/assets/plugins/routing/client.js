@@ -8019,12 +8019,17 @@ function routingPage(part) {
   // models costs there (rate: /api/usage/groups' rates, from what the
   // calls said they cost), so a group of a dear model is told fewer
   // tokens than one of a cheap model on the same accounts (chen on
-  // Discord); else its whole as the Usage page reckons it (WindowHolds:
-  // what magpie routed through the account in it, over the share used)
-  // times the share left. Null when none is known: under 5% used, no
-  // reset clock, nothing routed in it yet
+  // Discord); in a window whose vendor tells only a share used, its
+  // whole in money (spend: what magpie spent through it at API prices
+  // over how far the share fell, chen on Discord again) over what a
+  // million of the group's tokens cost there at those prices (cost:
+  // /api/usage/groups' costs, else the account's own calls'); else its
+  // whole as the Usage page reckons it (WindowHolds: what magpie routed
+  // through the account in it, over the share used) times the share
+  // left. Null when none is known: under 5% used, no reset clock,
+  // nothing routed in it yet, readings that don't bear it out
   const CREDIT_UNIT = /credit|积分|^pts$|^points?$/i;
-  function windowTokens(w, rate) {
+  function windowTokens(w, rate, cost) {
     if (!w || w.notReadSince) return null;
     const unit = String(w.unit || "").trim(), used = Math.max(0, w.amount || 0);
     if (w.limit > 0 && /^tokens?$/i.test(unit)) return { whole: w.limit, left: Math.max(0, w.limit - used), how: "tokens" };
@@ -8032,15 +8037,31 @@ function routingPage(part) {
       const per = 1e6 / rate.perM;
       return { whole: Math.round(w.limit * per), left: Math.round(Math.max(0, w.limit - used) * per), how: "credits" };
     }
+    const perM = cost?.perM > 0 ? cost.perM : w.spend?.perM;
+    if (w.spend?.cost > 0 && perM > 0) {
+      const per = 1e6 / perM;
+      return { whole: Math.round(w.spend.cost * per), left: Math.round(w.spend.cost * leftOf(w) * per), how: "spend" };
+    }
     const whole = w.holds?.tokens;
     return whole > 0 ? { whole, left: Math.round(whole * leftOf(w)), how: "holds" } : null;
   }
   // notCounted: why an account's window holds no figure, in a few words,
-  // each of the Usage page's reasons (holdsWhy) its own
+  // each of the Usage page's reasons (holdsWhy) its own, and first why
+  // its spend against its share used (spendWhy) bore none out
   function notCounted(q, w) {
     if (q.error) return t("magpie couldn't read its usage");
     if (!w) return t("its vendor tells no share used");
     if (w.notReadSince) return t("not read since its window started again");
+    const spendWhy = {
+      short: t("its window starts again every few hours, too soon to reckon from"),
+      few: t("too few readings of its share used to reckon from"),
+      still: t("its share used has moved too little to reckon from"),
+      outside: t("too much of it was used outside magpie to reckon from"),
+      unsteady: t("its share used doesn't follow magpie's spend closely enough"),
+      unpriced: t("some of magpie's calls through it have no known price"),
+      none: t("magpie sent nothing through it in this window"),
+    }[w.spendWhy];
+    if (spendWhy) return spendWhy;
     return {
       low: t("under 5% used, too little to reckon from"),
       clock: t("its vendor tells no reset time"),
@@ -8065,8 +8086,8 @@ function routingPage(part) {
       const { key, subs } = memberCards(i);
       if (seen.has(key) || !subs.length) continue;
       seen.add(key);
-      const rate = gTokens?.rates?.[g.id]?.[i.provider];
-      const p = { name: i.cards ? subs[0].name || key : i.name || i.provider, whole: 0, left: 0, n: 0, all: 0, out: [], ws: [], how: new Set(), rate };
+      const rate = gTokens?.rates?.[g.id]?.[i.provider], cost = gTokens?.costs?.[g.id]?.[i.provider];
+      const p = { name: i.cards ? subs[0].name || key : i.name || i.provider, whole: 0, left: 0, n: 0, all: 0, out: [], ws: [], how: new Set(), rate, cost };
       for (const q of subs) {
         // its windows as its plan bar has them: a model family's one
         // window (familyWindows), a balance alone no plan
@@ -8074,7 +8095,7 @@ function routingPage(part) {
         if (!q.error && !ws.length) continue;
         if (!q.error && ws.every((w) => w.unlimited)) continue; // nothing to count
         p.all++;
-        const w = q.error ? null : barWindow(ws), got = w && windowTokens(w, rate);
+        const w = q.error ? null : barWindow(ws), got = w && windowTokens(w, rate, cost);
         if (got) { p.whole += got.whole; p.left += got.left; p.n++; p.ws.push(w); p.how.add(got.how); }
         else p.out.push({ who: q.user ? accountShownOf(provById(q.provider), q.user) : q.name || key, why: notCounted(q, w) });
       }
@@ -8122,6 +8143,17 @@ function routingPage(part) {
         if (p.how.has("credits")) lines.push("   " + t(p.rate.byUse ? "at ≈ {n} credits per 1M tokens, what {models} cost here, weighed by the group's own use ({calls} calls)"
           : "at ≈ {n} credits per 1M tokens, what {models} cost here, each alike ({calls} calls)",
         { n: fmtN(Math.round(p.rate.perM)), models: (p.rate.models || []).join(", "), calls: p.rate.calls }));
+        if (p.how.has("spend")) {
+          // the whole in money, from magpie's spend against the share's
+          // fall, and what a million of the group's tokens cost there
+          const sp = p.ws.filter((w) => w.spend?.cost > 0).map((w) => w.spend);
+          const whole = sp.reduce((a, x) => a + x.cost, 0);
+          lines.push("   " + t(sp.every((x) => x.sure === "measured") ? "≈ {cost} a window at API prices: what magpie spent through it until it ran out"
+            : sp.some((x) => x.sure === "medium") ? "≈ {cost} a window at API prices, a rough fit of magpie's spend through it against its share used"
+              : "≈ {cost} a window at API prices, from magpie's spend through it against its share used", { cost: usd(whole) }));
+          lines.push("   " + (p.cost?.perM > 0 ? t("at ≈ {n} per 1M tokens, what {models} cost at API prices", { n: usd(p.cost.perM), models: (p.cost.models || []).join(", ") })
+            : t("at ≈ {n} per 1M tokens, what its calls cost at API prices", { n: usd(sp[0].perM) })));
+        }
         if (p.how.has("holds")) lines.push("   " + t("from the tokens magpie sent through it over the share used: use outside magpie makes it low"));
         if (p.how.has("tokens")) lines.push("   " + t("counted in tokens by its vendor"));
         for (const o of p.out) lines.push("   " + o.who + ": " + o.why);
@@ -8211,14 +8243,14 @@ function routingPage(part) {
   // drawn, as askSavings is. The groups are drawn again only when a
   // group's days or rates changed: an answer with neither, as before
   // it, moves nothing
-  let gTokens = null, gTokensAt = 0, gTokensSaid = "[{},{}]";
+  let gTokens = null, gTokensAt = 0, gTokensSaid = "[{},{},{}]";
   async function askTokens() {
     if (!groups || document.body.classList.contains("panel") || Date.now() - gTokensAt < 60000) return;
     gTokensAt = Date.now();
     let got;
     try { got = await api("usage/groups"); } catch { return; }
     const ok = got && Array.isArray(got.days) && got.groups && typeof got.groups === "object" && !Array.isArray(got.groups);
-    const said = JSON.stringify(ok ? [got.groups, got.rates || {}] : [{}, {}]);
+    const said = JSON.stringify(ok ? [got.groups, got.rates || {}, got.costs || {}] : [{}, {}, {}]);
     gTokens = ok ? got : null;
     if (said === gTokensSaid) return;
     gTokensSaid = said;

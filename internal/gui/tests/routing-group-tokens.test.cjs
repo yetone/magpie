@@ -249,3 +249,93 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 }
+
+// chen on Discord again (after v0.1.5769): OpenCode's and Command Code's
+// plans tell only a share used, so their Tokens row said "not reckoned
+// yet" for good. Their whole in money now comes from magpie's spend
+// through the account at API prices over how far the share fell
+// (WindowSpend), and is told in the group's tokens at what a million of
+// them cost there at those prices (/api/usage/groups' costs, else the
+// account's own calls'). Where the readings don't bear it out, the row
+// still leaves the account out and the hover says why.
+const OC = "opencode", CC = "commandcode";
+const pct = {
+  quotas: [
+    // the provider's one key, half used: 20 a window
+    { provider: OC, name: "OpenCode Go", user: "", plan: "Go", readAt: iso(now),
+      windows: [{ name: "Monthly", used: 50, resetsAt: iso(now + 14 * 864e5),
+        spend: { cost: 20, perM: 19.2, used: 48, outside: 2, readings: 7, calls: 5, r2: 1, sure: "high", since: iso(now - 7 * 864e5) } }] },
+    // run to its end by magpie alone: 16 a window, nothing left
+    { provider: CC, name: "Command Code", user: "cc@example.com", plan: "Pro", readAt: iso(now),
+      windows: [{ name: "Credits", used: 100, holdsWhy: "clock",
+        spend: { cost: 16, perM: 4, used: 100, readings: 6, calls: 5, r2: 1, sure: "measured", since: iso(now - 3 * 864e5) } }] },
+    // too much used outside magpie
+    { provider: CC, name: "Command Code", user: "dd@example.com", plan: "Pro", readAt: iso(now),
+      windows: [{ name: "Credits", used: 60, holdsWhy: "clock", spendWhy: "outside" }] },
+  ],
+  models: [{ id: `${OC}/glm-5.3`, name: "GLM-5.3", providerName: "OpenCode Go", icon: "generic" },
+    { id: `${CC}/glm-5.3`, name: "GLM-5.3", providerName: "Command Code", icon: "generic" }],
+  groups: [{ id: "pct", name: "Pct", members: [`${OC}/glm-5.3`, `${CC}/glm-5.3`], ready: true,
+    memberInfo: [{ id: `${OC}/glm-5.3`, ready: true, provider: OC, name: "OpenCode Go" }, { id: `${CC}/glm-5.3`, ready: true, provider: CC, name: "Command Code" }] }],
+  // GLM-5.3 on OpenCode at 2 a million at API prices; none measured on Command Code
+  tokens: { days: tokens.days, groups: { pct: [...Array(14)].map(() => 0) },
+    costs: { pct: { [OC]: { perM: 2, models: ["glm-5.3"], byUse: true, calls: 9 } } } },
+};
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: a plan that tells only a share used is told in tokens from magpie's spend against it, or says why not`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1100, 420]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", serve(lang, true, pct));
+          await page.goto("http://magpie.test/?view=groups");
+          const line = page.locator('#view-groups .rt-group[data-id="pct"] .rt-gtok');
+          await line.waitFor({ timeout: boot });
+          const say = (key, vars) => page.evaluate(([k, v]) => t(k, v), [key, vars]);
+          const n = (x) => page.evaluate((x) => fmtN(x), x);
+          const usd = (v) => page.evaluate((v) => { const y = costInYuan(), x = y ? v * fx.rate : v; return (y ? "¥" : "$") + (x >= 1 ? x.toFixed(2) : x.toFixed(3)); }, v);
+          // OpenCode: 20 at 2 a million, 10M whole, half left; Command
+          // Code's first: 16 at its calls' own 4 a million, 4M, none left
+          const want = await say("≈ {n} / {whole} left", { n: await n(5e6), whole: await n(14e6) });
+          await page.waitForFunction((a) => document.querySelector('#view-groups .rt-group[data-id="pct"] .rt-gtok .say')?.textContent.startsWith(a), want, { timeout: boot })
+            .catch(async () => assert.fail(`${lang}: "${await line.locator(".say").textContent().catch(() => "")}" wants "${want}"`));
+          const text = await line.locator(".say").textContent();
+          assert.ok(text.includes(await say("{n}/{total} accounts", { n: 2, total: 3 })), `${lang}: "${text}" says 2 of 3 accounts`);
+
+          const tip = await line.getAttribute("title");
+          for (const [rule, vars] of [
+            ["≈ {cost} a window at API prices, from magpie's spend through it against its share used", { cost: await usd(20) }],
+            ["at ≈ {n} per 1M tokens, what {models} cost at API prices", { n: await usd(2), models: "glm-5.3" }],
+            ["≈ {cost} a window at API prices: what magpie spent through it until it ran out", { cost: await usd(16) }],
+            ["at ≈ {n} per 1M tokens, what its calls cost at API prices", { n: await usd(4) }],
+          ]) {
+            const how = await say(rule, vars);
+            assert.ok(tip.includes(how), `${lang}: the hover says "${how}":\n${tip}`);
+          }
+          assert.ok(tip.includes("dd@example.com: " + await say("too much of it was used outside magpie to reckon from")), `${lang}: the account left out, and why:\n${tip}`);
+          assert.ok(!tip.includes(await say("its vendor tells no reset time")), `${lang}: the spend's reason, not the reset clock's:\n${tip}`);
+          assert.ok(tip.includes(await say("≈ {n} of {whole} tokens left", { n: await n(5e6), whole: await n(10e6) })), `${lang}: OpenCode's own:\n${tip}`);
+
+          const fit = await line.evaluate((l) => { const c = l.closest(".rt-group").getBoundingClientRect(), r = l.getBoundingClientRect();
+            return { inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, cut: l.querySelector(".say").scrollWidth > l.querySelector(".say").clientWidth + 1 }; });
+          assert.ok(fit.inside, `${lang} at ${width}: the line inside its card`);
+          assert.ok(!fit.cut, `${lang} at ${width}: the figure isn't cut`);
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
+          if (process.env.ARTIFACT_DIR) await page.locator('#view-groups .rt-group[data-id="pct"]').screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-tokens-spend-${engine}-${lang}-${width}.png`) });
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  });
+}

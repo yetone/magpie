@@ -48,6 +48,42 @@ type WindowHolds struct {
 	PrevAt *time.Time `json:"prevAt,omitempty"`
 }
 
+// WindowSpend is a window's whole in money where its vendor tells only a
+// share used (chen on Discord: OpenCode Go's and Command Code's plans):
+// what magpie spent through the account at API prices, over how far the
+// share fell meanwhile, read between the window's kept readings
+// (QuotaHistories) since it last started again. A stretch in which the
+// share fell with no call of magpie's was use outside magpie (Outside),
+// and is left out rather than taken for magpie's; one in which magpie
+// spent and the share didn't move yet carries its spend on to the next
+// fall. Cost is the window's whole at those prices, PerM what a million
+// tokens (input and output) of the calls it was read from cost, and Sure
+// how far it is borne out: "measured" when magpie alone used the window
+// up, "high" when the fall follows the spend closely (R2 at least 0.95)
+// over 10 points or more, else "medium". Where it isn't borne out at all,
+// there is none, and SpendWhy says why.
+type WindowSpend struct {
+	Cost     float64   `json:"cost"`
+	PerM     float64   `json:"perM,omitempty"`
+	Used     float64   `json:"used"`              // points of the share magpie's spend explains
+	Outside  float64   `json:"outside,omitempty"` // points it fell with no call of magpie's
+	Readings int       `json:"readings"`
+	Calls    int       `json:"calls"`
+	R2       float64   `json:"r2"`
+	Sure     string    `json:"sure"`
+	Since    time.Time `json:"since"` // the first reading it was read from
+}
+
+// Why a window's spend isn't told (QuotaWindow.SpendWhy).
+const (
+	SpendShort    = "short"    // a window of a few hours: its share comes back as it goes
+	SpendFew      = "few"      // too few readings since it started again
+	SpendStill    = "still"    // the share moved too little
+	SpendOutside  = "outside"  // too much of the fall was use outside magpie
+	SpendUnsteady = "unsteady" // the fall doesn't follow magpie's spend
+	SpendUnpriced = "unpriced" // a call of magpie's through it has no API price
+)
+
 // HoldsFloor is the least share used a window's whole is reckoned from:
 // below it a percent the vendor rounds is too coarse to scale up.
 const HoldsFloor = 5.0

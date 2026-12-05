@@ -5,11 +5,14 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -167,5 +170,81 @@ func TestGroupTokenRates(t *testing.T) {
 	// 2,900 credits left, ~5.6M tokens against ~24M
 	if d, c := got.Rates["dear"]["wb"].PerM, got.Rates["cheap"]["wb"].PerM; !(d > 4*c) {
 		t.Errorf("dear %v, cheap %v a million", d, c)
+	}
+}
+
+// chen on Discord: a plan whose vendor tells only a share used has its
+// whole in money at API prices (usage.WindowSpend), and the card turns
+// it into a group's tokens by what a million of the group's tokens cost
+// on it at those prices, from the calls' own mix of input and output.
+func TestGroupTokenCosts(t *testing.T) {
+	sandboxHome(t)
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	os.WriteFile(catalog.CachePath(), []byte(`{"anthropic":{"id":"anthropic","models":{
+	  "claude-opus-4-7":{"id":"claude-opus-4-7","cost":{"input":5,"output":25}},
+	  "claude-sonnet-4-6":{"id":"claude-sonnet-4-6","cost":{"input":3,"output":15}}}}}`), 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	groupTokensRead.Lock()
+	groupTokensRead.out = nil
+	groupTokensRead.Unlock()
+	t.Cleanup(func() { groupTokensRead.Lock(); groupTokensRead.out = nil; groupTokensRead.Unlock() })
+	const opus, sonnet, nameless = "claude-opus-4-7", "claude-sonnet-4-6", "house-model-1"
+	if err := provider.Save(provider.Provider{ID: "oc", Name: "oc", Key: "koc", Chat: "http://127.0.0.1:1/v1", Models: []string{opus, sonnet, nameless}}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	groupRoutes(mux)
+	for _, body := range []string{
+		`{"id":"dear","name":"Dear","members":["oc/claude-opus-4-7"]}`,
+		`{"id":"mixed","name":"Mixed","members":["oc/claude-opus-4-7","oc/claude-sonnet-4-6","oc/house-model-1"]}`,
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/groups/save", strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	now := time.Now()
+	for _, r := range []usage.Record{
+		// Opus: 100k in and 20k out is 0.5 + 0.5, three times: 1 over 120k
+		{Requested: "group/dear", Model: opus, Input: 100_000, Output: 20_000},
+		{Requested: "group/dear", Model: opus, Input: 100_000, Output: 20_000},
+		{Requested: "group/mixed", Model: opus, Input: 100_000, Output: 20_000},
+		// Sonnet: 100k in and 100k out is 0.3 + 1.5 = 1.8 over 200k, three times
+		{Requested: "group/mixed", Model: sonnet, Input: 100_000, Output: 100_000},
+		{Requested: "group/mixed", Model: sonnet, Input: 100_000, Output: 100_000},
+		{Requested: "group/mixed", Model: sonnet, Input: 100_000, Output: 100_000},
+		// no price known: in no one's cost
+		{Requested: "group/mixed", Model: nameless, Input: 100_000, Output: 100_000},
+		{Requested: "group/mixed", Model: nameless, Input: 100_000, Output: 100_000},
+		{Requested: "group/mixed", Model: nameless, Input: 100_000, Output: 100_000},
+		// failed: in no one's cost
+		{Requested: "group/dear", Model: opus, Input: 5_000_000, Status: 500},
+	} {
+		r.Time, r.Provider = now.Add(-time.Hour), "oc"
+		if r.Status == 0 {
+			r.Status = 200
+		}
+		usage.Append(r)
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/usage/groups", nil))
+	var got groupTokens
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, err)
+	}
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
+	opusM, sonnetM := 3.0/360_000*1e6, 5.4/600_000*1e6
+	if c := got.Costs["dear"]["oc"]; !near(c.PerM, opusM) || !slices.Equal(c.Models, []string{opus}) || c.Calls != 3 {
+		t.Errorf("dear: %+v, want %v a million", c, opusM)
+	}
+	// 120k of Opus, 600k of Sonnet by the group's own use
+	want := (opusM*120_000 + sonnetM*600_000) / 720_000
+	if c := got.Costs["mixed"]["oc"]; !near(c.PerM, want) || !slices.Equal(c.Models, []string{sonnet, opus}) || c.Calls != 6 {
+		t.Errorf("mixed: %+v, want %v a million", c, want)
+	}
+	if len(got.Rates) != 0 {
+		t.Errorf("no call said its credits: %+v", got.Rates)
 	}
 }
