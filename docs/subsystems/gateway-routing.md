@@ -2721,9 +2721,19 @@ The page ([`plugins/routing/client.js`](../../internal/gui/assets/plugins/routin
 `liveParts`, `paintLive`) shows the numbers on a request in flight's row
 and beside the account answering it, changed in place each second; after
 15 s with no content the account's dot stops pulsing. Nothing stays once
-the request is done. `TestLiveCountsARealStream` and the other tests in
-[`live_test.go`](../../internal/gateway/live_test.go), and
-`routing-live-bytes.test.cjs`.
+the request is done. Since every write bumps the route's `Seq`, each
+trace answer under load carries every request in flight again; an answer
+in which only those numbers moved (`liveOnly`: `seq`, `bytes`,
+`contentAt`, `estTok`, no number grown a digit or a unit, `liveShape`,
+the same totals, no route new or gone) paints them in place
+(`paintNumbers`) instead of drawing the page whole, so the cost stays
+flat as requests in flight grow (9Unscientific on X). Past the 60 routes
+the page keeps, the oldest in flight are sent again and dropped at once
+each answer; they are neither new nor played. `TestLiveCountsARealStream`
+and the other tests in
+[`live_test.go`](../../internal/gateway/live_test.go),
+`routing-live-bytes.test.cjs`, `routing-live-numbers-only.test.cjs` and
+`routing-past-sixty.test.cjs`.
 
 ### A session's output speed
 
