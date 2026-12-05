@@ -296,8 +296,19 @@ func hubVisitor(r *http.Request) HubVisitor {
 // it on every request with no Origin (the Alma report, chang_lochuan on X),
 // and a page sends it only with an Origin as well, which this judges.
 // Everything else fromBrowser reads stays as it was (heap, memory, join…).
+// An Electron app's own fetch (Electron's net.fetch, PI-Desktop) carries
+// Chromium's Mozilla/ agent and Sec-Fetch-Site: none, which it can't take
+// off, and no Origin: from this computer, with the hub key magpie wrote
+// into its entry (HubKey), which no page can know, it isn't a page. An
+// Origin is a page's with the key too.
 func hubFromPage(r *http.Request) bool {
-	return r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" || strings.HasPrefix(r.UserAgent(), "Mozilla/")
+	if r.Header.Get("Origin") != "" {
+		return true
+	}
+	if r.Header.Get("Sec-Fetch-Site") == "" && !strings.HasPrefix(r.UserAgent(), "Mozilla/") {
+		return false
+	}
+	return !hubKeyed(r)
 }
 
 // RouterHeader marks a request of magpie's own router to another magpie's

@@ -91,7 +91,12 @@ computer's only by a gateway key the user let use it, as the hub gives it
 about this computer's user, and its digest goes into every agent's
 instructions here, so any other gateway key (which may be a friend's, and
 may use every MCP server unless it is held to some) and a web page, even
-one Settings lists, are turned away (`TestMemoryMCPGuarded`).
+one Settings lists, are turned away (`TestMemoryMCPGuarded`). Through
+the router, an agent on this computer whose fetch is Chromium's (PI-Desktop
+0.24, Electron's `net.fetch`: a `Mozilla/` agent and `Sec-Fetch-Site:
+none` it can't drop) is told apart from a page by the hub key its router
+entry carries (`X-Magpie-Hub-Key`, `hubKeyed`; #5522). The direct route
+still judges by `fromBrowser`.
 
 - A key is let use it with `access.Key.Memory`: the key's ··· › Advanced ›
   Magpie Memory on the Gateway page, or `magpie gateway-key memory <id> on`

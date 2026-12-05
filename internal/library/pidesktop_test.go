@@ -379,3 +379,43 @@ func TestBiliPIDesktopThroughPrefix(t *testing.T) {
 		t.Fatalf("ran %v", f.runs)
 	}
 }
+
+// PI-Desktop's MCP client is Electron's net.fetch, whose requests carry
+// Chromium's Mozilla/ agent and Sec-Fetch-Site: none, so the router's
+// entry it is given here carries the hub key that tells it apart from a
+// web page (#5522); no other agent's entry does, and none with a remote
+// gateway, which has its own key.
+func TestPIDesktopHubEntryCarriesTheHubKey(t *testing.T) {
+	h := hubSandbox(t)
+	piDesktopHere(t, h)
+	key := gateway.HubKey()
+	if key == "" {
+		t.Fatal("no hub key")
+	}
+	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, Agents: []string{"claude", "pi-desktop"}}))
+	ok(t)(SetMCPHub(true))
+	m := readPIDesktopServer(t, filepath.Join(h, ".agents", "servers", HubEntry+".json"))
+	hdr, _ := m["headers"].(map[string]any)
+	if m["url"] != strings.TrimRight(gateway.URL(), "/")+gateway.HubMCPPath+"pi-desktop" || hdr[gateway.HubKeyHeader] != key || len(hdr) != 1 {
+		t.Errorf("PI-Desktop's router entry: %v", m)
+	}
+	if e := entryOf(t, "claude", HubEntry); e == nil || e["headers"] != nil {
+		t.Errorf("Claude Code's router entry: %v", e)
+	}
+	// an entry the magpie before wrote, with no key, is given it at the
+	// next sync (the app's start), with nothing for the user to do
+	hub := filepath.Join(h, ".agents", "servers", HubEntry+".json")
+	write(t, hub, `{"id": "magpie", "label": "magpie", "transport": "http", "url": "`+m["url"].(string)+`", "timeoutSeconds": 60}`)
+	ok(t)(Sync())
+	if hdr, _ := readPIDesktopServer(t, hub)["headers"].(map[string]any); hdr[gateway.HubKeyHeader] != key {
+		t.Errorf("an entry from before, synced: %s", read(t, hub))
+	}
+	pi := targetByID("pi-desktop")
+	remote := *pi
+	ag := *pi.Agent
+	ag.Gateway = func() string { return "http://172.20.0.1:3425" }
+	remote.Agent = &ag
+	if e := (&Library{}).hubServerFor(&remote); e.Headers[gateway.HubKeyHeader] != "" {
+		t.Errorf("PI-Desktop at a remote gateway: %+v", e)
+	}
+}

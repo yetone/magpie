@@ -505,3 +505,134 @@ func TestHubGivesAKeyMagpiesOwnServersAtTheirRoutes(t *testing.T) {
 		t.Errorf("the held key isn't told magpie-image's tools:\n%s", s)
 	}
 }
+
+// PI-Desktop's MCP client is Electron's net.fetch (PI-Desktop 0.24,
+// network-proxy.ts installMainFetch): with no origin given, Chromium sends
+// Sec-Fetch-Site: none, Sec-Fetch-Mode: no-cors, Sec-Fetch-Dest: empty and
+// the app's Mozilla/ agent, and the app can't take any of them off
+// (Nameinvalid on Discord, #5522). With the hub key magpie wrote into its
+// entry (HubKey) it is this computer's own agent and is given magpie-memory
+// and magpie-sessions. Without the key, with a wrong one, from elsewhere,
+// or with any Origin a browser can send, it is a page's and isn't.
+func TestHubGivesPIDesktopItsHereOnlyServersByTheHubKey(t *testing.T) {
+	fresh(t)
+	t.Setenv("MAGPIE_ADDR", "")
+	t.Setenv("MAGPIE_PUBLIC_URL", "")
+	t.Setenv("MAGPIE_TRUST_PROXY", "")
+	servers := []HubServer{
+		{Name: "magpie-memory", HereOnly: true, Program: true, Memory: true},
+		{Name: "magpie-sessions", HereOnly: true, Program: true},
+		{Name: "docs"},
+	}
+	var tools []HubTool
+	for _, s := range servers {
+		tools = append(tools, HubTool{Server: s.Name, Tool: "do", Spec: hubSpec("do")})
+	}
+	f := &fakeHub{on: true, tools: map[string][]HubTool{"pi-desktop": tools}, servers: map[string][]HubServer{"pi-desktop": servers}}
+	withHub(t, f)
+	h := lanGuard(New().Handler())
+	path := HubMCPPath + "pi-desktop"
+	listed := func(addr string, hdr ...string) (int, []string) {
+		t.Helper()
+		w := hubPostAt(h, path, addr, toolsList, hdr...)
+		if w.Code != http.StatusOK {
+			return w.Code, nil
+		}
+		var out []string
+		for _, x := range readMCP(t, w).Result.Tools {
+			if x.Name != hubCodeTool { // the servers given; run_code is the router's own
+				out = append(out, strings.TrimSuffix(x.Name, hubSep+"do"))
+			}
+		}
+		slices.Sort(out)
+		return w.Code, out
+	}
+	key := HubKey()
+	if len(key) != 64 {
+		t.Fatalf("hub key %q", key)
+	}
+	if key == SelfProof("magpie mcp hub key\x00") || key == SelfProof("magpie mcp hub key") {
+		t.Fatal("the hub key is an answer GET /?self= gives anyone")
+	}
+	electron := []string{
+		"User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) PI-Desktop/0.24.0 Chrome/140.0.7339.133 Electron/38.2.0 Safari/537.36",
+		"Sec-Fetch-Site", "none", "Sec-Fetch-Mode", "no-cors", "Sec-Fetch-Dest", "empty",
+	}
+	keyed := append(slices.Clone(electron), HubKeyHeader, key)
+	all := []string{"docs", "magpie-memory", "magpie-sessions"}
+	if code, got := listed(here, keyed...); code != 200 || !slices.Equal(got, all) {
+		t.Errorf("PI-Desktop with the hub key is given %d %v, want %v", code, got, all)
+	}
+	for _, name := range []string{"magpie-memory", "magpie-sessions"} {
+		m := readMCP(t, hubPostAt(h, path, here, toolsCall(name+hubSep+"do", `{}`), keyed...))
+		if m.Error != nil || m.Result.IsError {
+			t.Errorf("%s for PI-Desktop with the hub key: %+v", name, m)
+		}
+	}
+	if got := f.ran(); len(got) != 2 {
+		t.Fatalf("ran %q, want magpie-memory and magpie-sessions", got)
+	}
+	pages := [][]string{
+		electron, // no key
+		append(slices.Clone(electron), HubKeyHeader, strings.Repeat("0", 64)),
+		append(slices.Clone(electron), HubKeyHeader, SelfProof("magpie mcp hub key\x00")),
+		{"Sec-Fetch-Site", "none", "Sec-Fetch-Mode", "navigate"},
+		{"User-Agent", "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Safari/605.1.15"},
+	}
+	// every Origin a browser can send, each with the key too: a page's
+	// POST always carries one, and with it the key lets nothing in
+	for _, o := range []string{"null", "https://evil.example", "http://localhost:5173", "http://evil.localhost:3425", "http://tauri.localhost", "app://pi-desktop", "file://", "chrome-extension://abcdefghijklmnopabcdefghijklmnop"} {
+		pages = append(pages,
+			[]string{"Origin", o, "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "cors"},
+			append([]string{"Origin", o}, keyed...))
+	}
+	for _, hdr := range pages {
+		// the hub's own rule, not only the guards in front of it
+		r := httptest.NewRequest(http.MethodPost, path, nil)
+		r.RemoteAddr, r.Host = here, "127.0.0.1:3425"
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		if !hubFromPage(r) {
+			t.Errorf("hubFromPage(%v) = false", hdr)
+		}
+		if _, got := listed(here, hdr...); slices.Contains(got, "magpie-memory") || slices.Contains(got, "magpie-sessions") {
+			t.Errorf("a page %v is given %v", hdr, got)
+		}
+		for _, name := range []string{"magpie-memory", "magpie-sessions"} {
+			w := hubPostAt(h, path, here, toolsCall(name+hubSep+"do", `{}`), hdr...)
+			if w.Code == http.StatusOK {
+				if m := readMCP(t, w); m.Error == nil && !m.Result.IsError {
+					t.Errorf("a page %v ran %s", hdr, name)
+				}
+			}
+		}
+	}
+	// the key is this computer's: from another one, or through a proxy
+	// here, it vouches for nothing
+	const there = "192.0.2.7:4000"
+	if _, got := listed(there, keyed...); slices.Contains(got, "magpie-memory") || slices.Contains(got, "magpie-sessions") {
+		t.Errorf("the hub key from elsewhere is given %v", got)
+	}
+	if _, got := listed(here, append([]string{"X-Forwarded-For", "203.0.113.9"}, keyed...)...); slices.Contains(got, "magpie-memory") || slices.Contains(got, "magpie-sessions") {
+		t.Errorf("the hub key through a proxy is given %v", got)
+	}
+	// a page rebound to 127.0.0.1 under its own name, key or none
+	for _, hdr := range [][]string{electron, keyed} {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(toolsList))
+		r.RemoteAddr, r.Host = here, "rebind.example:3425"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code == http.StatusOK && strings.Contains(w.Body.String(), "magpie-memory") {
+			t.Errorf("a rebound page %v is given memory: %s", hdr[len(hdr)-2:], w.Body.String())
+		}
+	}
+	if got := f.ran(); len(got) != 2 {
+		t.Fatalf("ran for a page: %q", got)
+	}
+}

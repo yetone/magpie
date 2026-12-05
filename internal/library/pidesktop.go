@@ -20,7 +20,9 @@ package library
 // server's. On or off is the app's own, in its data folder
 // (agent-capabilities/mcp.json, on unless turned off), never in the file.
 // env and headers go to the server as written, with no variable read in
-// them. timeoutSeconds bounds the start, and a call with at least its own
+// them; the host's fetch is Electron's net.fetch (0.24), so the router's
+// entry here carries the hub key (hubServerFor, gateway.HubKey).
+// timeoutSeconds bounds the start, and a call with at least its own
 // 100 seconds (createEntry). A command is a name it finds on the user's
 // PATH or a full path (resolveMcpCommand, "trusted"). The host lists the
 // folder again as a session starts, so a server written while it runs is

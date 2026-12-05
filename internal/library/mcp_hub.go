@@ -40,6 +40,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -114,6 +115,14 @@ func (l *Library) hubServerFor(t *Target) *Server {
 	s := &Server{Name: HubEntry, Transport: "http", URL: base + gateway.HubMCPPath + url.PathEscape(id)}
 	if k := agent.KeyAt(base); k != gateway.Token {
 		s.Headers = map[string]string{"Authorization": "Bearer " + k}
+	} else if t.MCP != nil && t.MCP.Format == fmtPIDesktop && loopbackBase(base) {
+		// PI-Desktop's MCP client is Electron's net.fetch, which sends
+		// Chromium's Mozilla/ agent and Sec-Fetch-Site: none: the hub
+		// key tells it apart from a web page (gateway.HubKey). It counts
+		// only from this computer, so it goes only to a loopback address
+		if hk := gateway.HubKey(); hk != "" {
+			s.Headers = map[string]string{gateway.HubKeyHeader: hk}
+		}
 	}
 	ss := l.hubServers(id)
 	s.CallTimeout = hubEntryCall(ss)
@@ -144,6 +153,20 @@ func (l *Library) hubServerFor(t *Target) *Server {
 		}
 	}
 	return s
+}
+
+// loopbackBase: base is an http(s) address on this computer's loopback.
+func loopbackBase(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	h := u.Hostname()
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // hubCallMargin is how much longer than the longest call timeout among
