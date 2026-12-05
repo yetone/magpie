@@ -1071,15 +1071,16 @@ body.window .agent-fold-cap { padding: 10px 14px 3px; }
 #agents > .row.dragging { transition: none; }
 /* a provider on is moved as an agent is (#499): its logo is the handle,
    the grip in its margin drawn only with the pointer on the row */
-#providers > .row .pv-handle { position: relative; }
-#providers > .row .pv-handle::before { content: ""; position: absolute; left: -7px; top: 50%; width: 6px; height: 11px; margin-top: -5.5px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; }
-#providers > .row:is(:hover, .dragging) .pv-handle::before { opacity: 1; }
+#providers > .row .pv-handle, .pv-glist > .row .pv-handle { position: relative; }
+#providers > .row .pv-handle::before, .pv-glist > .row .pv-handle::before { content: ""; position: absolute; left: -7px; top: 50%; width: 6px; height: 11px; margin-top: -5.5px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; }
+#providers > .row:is(:hover, .dragging) .pv-handle::before, .pv-glist > .row:is(:hover, .dragging) .pv-handle::before { opacity: 1; }
 /* apart: Safari before 15.4 drops a whole selector list with :focus-visible in it */
 #providers > .row .pv-handle:focus-visible::before { opacity: 1; }
-#providers.sorting { user-select: none; -webkit-user-select: none; }
-#providers.sorting > .row { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
-#providers.sorting .pv-handle { cursor: var(--grabbing); }
-#providers > .row.dragging { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); border-radius: 8px; transition: none; }
+.pv-glist > .row .pv-handle:focus-visible::before { opacity: 1; }
+#providers.sorting, .pv-glist.sorting { user-select: none; -webkit-user-select: none; }
+#providers.sorting > .row, .pv-glist.sorting > .row { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
+#providers.sorting .pv-handle, .pv-glist.sorting .pv-handle { cursor: var(--grabbing); }
+#providers > .row.dragging, .pv-glist > .row.dragging { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); border-radius: 8px; transition: none; }
 
 .pop.row-menu { width: auto; min-width: 176px; max-height: none; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); display: grid; gap: 1px; }
 .row-menu .rm-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--fg); font: inherit; font-size: 12.5px; text-align: left; cursor: default; outline: none; }
@@ -3115,6 +3116,23 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .action-confirm .confirm-names li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #view-providers .pv-none { margin: 18px 2px; }
 #view-providers .off-head .fold:disabled { cursor: default; opacity: 1; }
+/* the user's own groups (#7230, pvgroups.js): each a header as Turned off's,
+   its name, how many, the chevron, and a ⋯ for Rename and Delete shown
+   with the pointer on it (always on a touch screen); its card under it */
+#pvGroups { display: contents; }
+#view-providers .pv-ghead { gap: 2px; }
+#view-providers .pv-ghead .fold { min-width: 0; }
+#view-providers .pv-ghead .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#view-providers .pv-ghead .fold svg { transition-timing-function: cubic-bezier(.23, 1, .32, 1); }
+#view-providers .pv-ghead .rename-in { flex: 0 1 220px; min-width: 0; height: 24px; padding: 0 7px; font-size: 12.5px; }
+#view-providers .pv-gmore { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border-radius: 6px; color: var(--faint); transition: background .12s ease, color .12s ease, opacity .12s ease; }
+#view-providers .pv-gmore.open { background: var(--pill); color: var(--muted); }
+@media (hover: hover) and (pointer: fine) {
+  #view-providers .pv-gmore:hover { background: var(--pill); color: var(--muted); }
+  #view-providers .pv-ghead:not(:hover, :focus-within) .pv-gmore:not(.open) { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { #view-providers .pv-ghead .fold svg { transition: none; } }
+#view-providers .pv-sel .pv-move { flex: none; }
 @media (max-width: 520px) { #view-providers .pv-q { flex: 1 1 100%; } }
 /* the Models head folds the list away: the label, how many, then the chevron (the owner, 12-02: 带旋转的 icon 放在文字后面) */
 .fold { display: inline-flex; align-items: center; gap: 5px; margin-left: -6px; padding: 3px 6px; border-radius: 6px; color: var(--faint); transition: background .12s, color .12s; }

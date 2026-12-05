@@ -2,8 +2,8 @@
 // providers added, removed one at a time), as Routing's groups and
 // Library's lists have it: a box on every row, a click picks it (Shift
 // picks the rows between it and the last one), and the bar over the list
-// picks all or none of those shown, says how many, and removes them after
-// one confirmation, each as its editor's Remove does (POST
+// picks all or none of those shown, says how many, moves them into a
+// group (pvgroups.js), and removes them after one confirmation, each as its editor's Remove does (POST
 // /api/providers/delete). Done or Escape ends it; the rows open, switch
 // and drag again. app.js imports this when Select is first clicked and
 // keeps pvSel, so it weighs nothing on the core.
@@ -39,7 +39,7 @@ window.pickedProviderRow = function (p) {
   return row;
 };
 // the rows shown, in the page's order: the search and the fold hide some
-const pvShownRows = () => [...document.querySelectorAll("#providers > .row.provider, #offProviders > .row.provider")].filter((r) => !r.hidden && !r.parentElement.hidden);
+const pvShownRows = () => [...document.querySelectorAll(PV_ROWS)].filter((r) => !r.hidden && !r.parentElement.hidden);
 window.pickProvider = function (id, on, range) {
   if (!pvSel) return;
   const ids = pvShownRows().map((r) => r.dataset.id), i = ids.indexOf(id), j = range ? ids.indexOf(pvSelLast) : -1;
@@ -71,7 +71,7 @@ window.pvSelBar = function () {
     $("#pvSelect").hidden = providers.providers.length < 2;
     return unbar();
   }
-  for (const r of document.querySelectorAll("#providers > .row.provider, #offProviders > .row.provider")) {
+  for (const r of document.querySelectorAll(PV_ROWS)) {
     const p = providers.providers.find((x) => x.id === r.dataset.id);
     if (!p) continue;
     const n = pickedProviderRow(p);
@@ -90,13 +90,17 @@ window.pvSelBar = function () {
     for (const r of pvShownRows()) all.checked ? pvSel.add(r.dataset.id) : pvSel.delete(r.dataset.id);
     pvSelSync();
   };
+  // Move to group (pvgroups.js): the ones picked into a group, or out of one
+  const mv = el("button", "text pv-move", t("Move to group"));
+  mv.type = "button";
+  mv.onclick = () => import("./pvgroups.js").then(() => pvMoveMenu(mv, [...pvSel], null, () => pvSel.clear()), statusErr);
   const rm = el("button", "text danger pv-remove", t("Remove"));
   rm.type = "button";
   rm.onclick = () => removePicked(rm);
   const done = el("button", "text pv-done", t("Done"));
   done.type = "button";
   done.onclick = endPicking;
-  bar.replaceChildren(all, el("span", "note"), el("span", "grow"), rm, done);
+  bar.replaceChildren(all, el("span", "note"), el("span", "grow"), mv, rm, done);
   pvSelSync();
 };
 // the boxes, the bar's count and its Remove, as the picks are now
@@ -113,8 +117,8 @@ window.pvSelSync = function () {
   all.checked = k > 0 && k === shown.length;
   all.indeterminate = k > 0 && k < shown.length;
   all.disabled = !shown.length;
-  $("#pvSel .note").textContent = pvSel.size ? t("{n} selected", { n: pvSel.size }) : t("Pick the providers to remove");
-  $("#pvSel .pv-remove").disabled = !pvSel.size;
+  $("#pvSel .note").textContent = pvSel.size ? t("{n} selected", { n: pvSel.size }) : t("Pick the providers to move or remove");
+  $("#pvSel .pv-remove").disabled = $("#pvSel .pv-move").disabled = !pvSel.size;
 };
 // removePicked: the ones picked, named in one confirmation, then removed
 // together. One that couldn't be stays picked, and the status says why.

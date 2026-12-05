@@ -805,7 +805,7 @@ function rowBalance(p) {
 // Usage's (app.js)
 function markBalances() {
   const byId = new Map((providers?.providers || []).map((p) => [p.id, p]));
-  for (const row of document.querySelectorAll("#providers .row.provider[data-id], #offProviders .row.provider[data-id]")) {
+  for (const row of document.querySelectorAll(PV_ROWS + "[data-id]")) {
     const sub = row.querySelector(".who > .sub"), p = byId.get(row.dataset.id);
     if (!sub || !p) continue;
     const amount = rowBalance(p), had = sub.querySelector(":scope > .pv-bal");

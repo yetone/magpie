@@ -28,6 +28,7 @@ func TestRename(t *testing.T) {
 	}
 	s := settings.Load()
 	s.Visible = map[string][]string{"codex": {"relay", "top"}}
+	s.ProviderGroups = []settings.ProviderGroup{{ID: "g1", Name: "Relays", Members: []string{"other", "relay"}, Folded: true}}
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +64,10 @@ func TestRename(t *testing.T) {
 	}
 	if v := settings.Load().Visible["codex"]; !slices.Equal(v, []string{"fast", "top"}) {
 		t.Fatalf("visible %v", v)
+	}
+	// still in its group on the Providers page (#7230)
+	if g := settings.Load().ProviderGroups; len(g) != 1 || !slices.Equal(g[0].Members, []string{"other", "fast"}) || !g[0].Folded {
+		t.Fatalf("groups %+v", g)
 	}
 	if _, err := os.Stat(catalog.LivePath("fast")); err != nil {
 		t.Fatal("the fetched list stayed behind")

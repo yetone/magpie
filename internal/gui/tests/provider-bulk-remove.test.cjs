@@ -134,7 +134,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(errors, []);
         if (lang === "en" && width === 420) {
           const missing = await page.evaluate(() => [
-            "Select", "Done", "{n} selected", "Pick several providers to remove together", "Select every provider shown", "Pick the providers to remove",
+            "Select", "Done", "{n} selected", "Pick several providers to move or remove together", "Select every provider shown", "Pick the providers to move or remove",
             "Remove {n} providers?", "Their saved configuration will be removed. Agents using them may switch to another provider or their default model.",
             "{n} providers removed", "{name} wasn't removed: {error}",
           ].flatMap((k) => ["zh", "zh-TW", "ja", "de"].filter((l) => !I18N[l][k]).map((l) => l + ": " + k)));

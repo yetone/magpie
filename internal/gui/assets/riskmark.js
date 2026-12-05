@@ -83,7 +83,7 @@ window.riskRow = (r) => r.querySelector(".name").append(riskTag(r.querySelector(
 
 // a Providers list drawn before this loaded (its row pickers came first,
 // so renderProviders didn't wait on advMod) is marked now
-for (const r of document.querySelectorAll("#providers .row.provider[data-id], #offProviders .row.provider[data-id]")) {
+for (const r of document.querySelectorAll(PV_ROWS + "[data-id]")) {
   const p = providers?.providers?.find((x) => x.id === r.dataset.id);
   if (p && !r.querySelector(".badge.risk")) riskMark(r.querySelector(".name"), !p.keptTo && p.account?.agent);
 }
