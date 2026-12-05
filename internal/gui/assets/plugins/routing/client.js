@@ -8013,6 +8013,28 @@ function routingPage(part) {
       + (s.unpriced > 0 ? " " + t(s.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: s.unpriced }) + "." : "");
     return line;
   }
+  // creditParts: the windows set aside that w, a whole counted in
+  // credits, adds up (WorkBuddy's Credits and Extra credits under its
+  // Total credits): those that renew with it, by a reset of their own,
+  // and those that don't, each package ending on its own day. Null
+  // unless both kinds are there and their limits make w's
+  function creditParts(q, w) {
+    const ps = (q?.windows || []).filter((x) => x.aside && x.limit > 0 && !x.text && x.unit === w.unit);
+    const sum = ps.reduce((a, x) => a + x.limit, 0);
+    if (!(Math.abs(sum - w.limit) <= 0.005 * w.limit)) return null;
+    const renew = ps.filter((x) => x.resetsAt), keep = ps.filter((x) => !x.resetsAt);
+    return renew.length && keep.length ? { renew, keep } : null;
+  }
+  // wholeCredits: what w holds this window, in its credits: the limit
+  // of what renews with it, and of what doesn't only what is left. An
+  // extra pool's limit is every package it was ever given, not this
+  // month's (chen in #help: "13M / 36M" had the extra credits' whole
+  // history in it)
+  function wholeCredits(q, w) {
+    const p = creditParts(q, w);
+    if (!p) return w.limit;
+    return p.renew.reduce((a, x) => a + x.limit, 0) + p.keep.reduce((a, x) => a + Math.max(0, x.limit - Math.max(0, x.amount || 0)), 0);
+  }
   // windowTokens: what an account's window holds in tokens, whole and
   // left, and how that was told (how): its own count when the vendor
   // counts in tokens (a Marvis key's 10,000,000 token); in a window
@@ -8030,13 +8052,13 @@ function routingPage(part) {
   // left. Null when none is known: under 5% used, no reset clock,
   // nothing routed in it yet, readings that don't bear it out
   const CREDIT_UNIT = /credit|积分|^pts$|^points?$/i;
-  function windowTokens(w, rate, cost) {
+  function windowTokens(w, rate, cost, q) {
     if (!w || w.notReadSince) return null;
     const unit = String(w.unit || "").trim(), used = Math.max(0, w.amount || 0);
     if (w.limit > 0 && /^tokens?$/i.test(unit)) return { whole: w.limit, left: Math.max(0, w.limit - used), how: "tokens" };
     if (w.limit > 0 && rate?.perM > 0 && CREDIT_UNIT.test(unit)) {
-      const per = 1e6 / rate.perM;
-      return { whole: Math.round(w.limit * per), left: Math.round(Math.max(0, w.limit - used) * per), how: "credits" };
+      const per = 1e6 / rate.perM, left = Math.max(0, w.limit - used), whole = wholeCredits(q, w);
+      return { whole: Math.round(Math.max(left, whole) * per), left: Math.round(left * per), how: "credits", split: whole !== w.limit };
     }
     const perM = cost?.perM > 0 ? cost.perM : w.spend?.perM;
     if (w.spend?.cost > 0 && perM > 0) {
@@ -8096,8 +8118,8 @@ function routingPage(part) {
         if (!q.error && !ws.length) continue;
         if (!q.error && ws.every((w) => w.unlimited)) continue; // nothing to count
         p.all++;
-        const w = q.error ? null : barWindow(ws), got = w && windowTokens(w, rate, cost);
-        if (got) { p.whole += got.whole; p.left += got.left; p.n++; p.ws.push(w); p.how.add(got.how); }
+        const w = q.error ? null : barWindow(ws), got = w && windowTokens(w, rate, cost, q);
+        if (got) { p.whole += got.whole; p.left += got.left; p.n++; p.ws.push(w); p.how.add(got.how); if (got.split) p.split = true; }
         else p.out.push({ who: q.user ? accountShownOf(provById(q.provider), q.user) : q.name || key, why: notCounted(q, w) });
       }
       if (!p.all) continue;
@@ -8144,6 +8166,7 @@ function routingPage(part) {
         if (p.how.has("credits")) lines.push("   " + t(p.rate.byUse ? "at ≈ {n} credits per 1M tokens, what {models} cost here, weighed by the group's own use ({calls} calls)"
           : "at ≈ {n} credits per 1M tokens, what {models} cost here, each alike ({calls} calls)",
         { n: fmtN(Math.round(p.rate.perM)), models: (p.rate.models || []).join(", "), calls: p.rate.calls }));
+        if (p.split) lines.push("   " + t("extra credits don't start again with the plan's, so they count by what is left of them"));
         if (p.how.has("spend")) {
           // the whole in money, from magpie's spend against the share's
           // fall, and what a million of the group's tokens cost there

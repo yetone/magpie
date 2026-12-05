@@ -339,3 +339,63 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
   });
 }
+
+// chen in #help: a WorkBuddy account whose plan's credits come with
+// extra ones is told by its Total credits, whose limit is every extra
+// package it was ever given, so "13M / 36M" had 24M in it that no window
+// gives back. Its whole is now the plan's limit and what is left of the
+// extra credits (1,000 + 2,000 of the 6,000), told at the group's price,
+// 500 a million: 5.2M of 6M left, not of 12M. The hover says how the
+// extra credits count.
+const split = (user, extra = {}) => ({ provider: WB, name: "WorkBuddy", user, plan: "Pro", readAt: iso(now),
+  windows: [
+    { name: "Credits", used: 40, amount: 400, limit: 1000, unit: "credits", resetsAt: iso(now + 20 * 864e5), aside: true },
+    { name: "Extra credits", used: 60, amount: 3000, limit: 5000, unit: "credits", aside: true, ...extra },
+    { name: "Total credits", used: 100 * 3400 / 6000, amount: 3400, limit: 6000, unit: "credits", resetsAt: iso(now + 20 * 864e5), ...extra },
+  ] });
+const extraFx = {
+  quotas: [split("a@example.com")],
+  models: [chen.models[0]],
+  groups: [{ id: "m4", name: "M4", members: [`${WB}/minimax-m4`], ready: true, memberInfo: [{ id: `${WB}/minimax-m4`, ready: true, provider: WB, name: "WorkBuddy" }] }],
+  tokens: { days: tokens.days, groups: {}, rates: { m4: { [WB]: { perM: 500, models: ["minimax-m4"], byUse: true, calls: 12 } } } },
+};
+
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(`${engine}: an account's extra credits count by what is left of them, not every package it was given`, async (t) => {
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    t.after(() => browser.close());
+    for (const lang of ["en", "zh", "zh-TW", "ja", "de"]) for (const width of [1100, 420]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+        try {
+          const page = await ctx.newPage();
+          page.setDefaultTimeout(5000);
+          page.setDefaultNavigationTimeout(60000);
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", serve(lang, true, extraFx));
+          await page.goto("http://magpie.test/?view=groups");
+          const line = page.locator('#view-groups .rt-group[data-id="m4"] .rt-gtok');
+          await line.waitFor({ timeout: boot });
+          const say = (key, vars) => page.evaluate(([k, v]) => t(k, v), [key, vars]);
+          const n = (x) => page.evaluate((x) => fmtN(x), x);
+          const want = await say("≈ {n} / {whole} left", { n: await n(5.2e6), whole: await n(6e6) });
+          await page.waitForFunction((a) => document.querySelector('#view-groups .rt-group[data-id="m4"] .rt-gtok .say')?.textContent.startsWith(a), want, { timeout: boot })
+            .catch(async () => assert.fail(`${lang}: "${await line.locator(".say").textContent().catch(() => "")}" wants "${want}"`));
+          const tip = await line.getAttribute("title");
+          assert.ok(tip.includes(await say("extra credits don't start again with the plan's, so they count by what is left of them")), `${lang}: the hover says how the extra credits count:\n${tip}`);
+          const fit = await line.evaluate((l) => { const c = l.closest(".rt-group").getBoundingClientRect(), r = l.getBoundingClientRect();
+            return { inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, cut: l.querySelector(".say").scrollWidth > l.querySelector(".say").clientWidth + 1 }; });
+          assert.ok(fit.inside, `${lang} at ${width}: the line inside its card`);
+          assert.ok(!fit.cut, `${lang} at ${width}: the figure isn't cut`);
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          assert.ok(over <= 1, `${lang} at ${width}: ${over}px past`);
+          if (process.env.ARTIFACT_DIR) await page.locator("#view-groups").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `group-tokens-extra-${engine}-${lang}-${width}.png`) });
+          assert.deepEqual(errors, []);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  });
+}

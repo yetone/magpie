@@ -747,7 +747,12 @@ left, used, and their trend at a glance):
     (`rates`, below). Two groups on the same WorkBuddy accounts, one of
     MiniMax M4 and one of DeepSeek Flash, are told different figures
     (chen on Discord: they were told the same). Since it reads the
-    vendor's own count of credits, use outside magpie counts too;
+    vendor's own count of credits, use outside magpie counts too. A
+    whole made of windows set aside (`creditParts`: WorkBuddy's Total
+    credits over its Credits, which renew, and Extra credits, which
+    don't) is the limit of what renews and only what is left of the
+    rest (`wholeCredits`), as an extra pool's limit is every package it
+    was ever given; the tooltip says so (chen in #help);
   - else its whole as the Usage page reckons it (`holds.tokens`,
     `usage.WithWindowHolds`) times the share left. That counts only
     what magpie routed, so use outside magpie makes it low, and the
