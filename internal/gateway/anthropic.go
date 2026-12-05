@@ -1780,6 +1780,9 @@ type anthropicEncoder struct {
 	// the open text block is such a line's
 	cite  citer
 	cited bool
+	// req is the client's request, whose estimated prompt message_start
+	// tells when the upstream counted none by then (startUsage)
+	req *Request
 }
 
 // anthropicID is a reply's id as Anthropic's API gives one, msg_…: an
@@ -1863,7 +1866,7 @@ func (e *anthropicEncoder) start(ev Event) {
 	}
 	e.w.event("message_start", map[string]any{"type": "message_start", "message": map[string]any{
 		"id": id, "type": "message", "role": "assistant", "model": model, "content": []any{},
-		"stop_reason": nil, "stop_sequence": nil, "usage": ev.Usage.anthropic()}})
+		"stop_reason": nil, "stop_sequence": nil, "usage": startUsage(ev.Usage, e.req)}})
 }
 
 func (e *anthropicEncoder) close() {

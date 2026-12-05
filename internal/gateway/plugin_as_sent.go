@@ -197,13 +197,20 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 	f, _ := w.(http.Flusher)
 	sniff := newSniffer(proto, res.Header.Get("Content-Type"))
 	defer func() { u.add(sniff.usage()) }()
+	// a message_start that counts no prompt tells the request's estimate
+	// (start_usage.go)
+	fill := startFillFor(proto, sse, body)
 	buf := make([]byte, 32<<10)
 	var rerr error
 	for {
 		n, err := rd.Read(buf)
 		if n > 0 {
 			sniff.write(buf[:n])
-			if _, werr := w.Write(buf[:n]); werr != nil {
+			out := buf[:n]
+			if fill != nil {
+				out = fill.write(out)
+			}
+			if _, werr := w.Write(out); werr != nil {
 				return res.StatusCode, "", true
 			}
 			if sse && f != nil {
@@ -214,6 +221,9 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 			rerr = err
 			break
 		}
+	}
+	if fill != nil {
+		w.Write(fill.flush())
 	}
 	if sse && rerr != io.EOF && r.Context().Err() == nil {
 		// the upstream died mid-reply: said in the stream, after what

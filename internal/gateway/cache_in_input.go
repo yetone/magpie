@@ -69,34 +69,47 @@ func cacheApart(u Usage) bool {
 }
 
 // promptEstimate is estimate's tokens for body, a request in proto, with
-// each image at imageTokens (estimate reads no image's bytes); 0 when it can't be read, or carries a file, whose
-// tokens no size says.
+// each image at imageTokens (estimate reads no image's bytes); 0 when it
+// can't be read, or carries a file, whose tokens no size says.
 func promptEstimate(proto provider.Protocol, body []byte) int {
 	req, err := parseIn(proto, body, false)
 	if err != nil || req == nil {
 		return 0
 	}
+	n, whole := estimateWithImages(req)
+	if !whole {
+		return 0
+	}
+	return n
+}
+
+// estimateWithImages is estimate's tokens for req with each image at
+// imageTokens, and whether that is all of it: false for a request that
+// carries a file or audio, whose tokens no size says, left out of n.
+func estimateWithImages(req *Request) (n int, whole bool) {
 	images := 0
+	whole = true
 	for _, m := range req.Messages {
 		for _, p := range m.Parts {
 			switch p.Kind {
 			case File:
-				return 0
+				whole = false
 			case Image:
 				images++
 			}
 			for _, im := range p.Images {
 				if im.Kind == File {
-					return 0
+					whole = false
+					continue
 				}
 				images++
 			}
 			if len(p.Audio) > 0 {
-				return 0
+				whole = false
 			}
 		}
 	}
-	return estimate(req) + images*imageTokens
+	return estimate(req) + images*imageTokens, whole
 }
 
 // cacheOnce books an answer from p's model on the Anthropic wire with its
