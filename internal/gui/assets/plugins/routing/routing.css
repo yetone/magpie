@@ -1359,7 +1359,12 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 
 /* the tray panel's Routing tab: a small stage, then the gateway's latest
    requests, two lines each */
-.pr-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr); column-gap: 38px; align-items: center; height: 104px; padding: 0 10px; border-radius: 11px; background: var(--card); box-shadow: var(--card-edge); overflow: hidden; }
+/* The agents' column is as wide as its widest agent, half of what magpie
+   and its two gaps leave at most (50% - (40px + 2 × 38px) / 2), so magpie
+   stands one gap past the agents as the providers stand one gap past it,
+   and the providers get the rest (Will, #feedback: short agents had wires
+   three times the providers' while "Remote Magpie (…)" was cut). */
+.pr-stage { position: relative; display: grid; grid-template-columns: minmax(0, max-content) 40px minmax(calc(50% - 58px), 1fr); column-gap: 38px; align-items: center; height: 104px; padding: 0 10px; border-radius: 11px; background: var(--card); box-shadow: var(--card-edge); overflow: hidden; }
 .ps-wires, .ps-sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .ps-wire { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-linecap: round; transition: stroke .25s; }
 .ps-wire.on { stroke: color-mix(in srgb, var(--agent, var(--accent)) 55%, transparent); }
@@ -1371,6 +1376,10 @@ button.rt-cond:focus-visible { border-style: solid; border-color: var(--accent);
 .ps-node .ic, .ps-node .ic img, .ps-node .ic svg { width: 13px; height: 13px; flex: none; }
 .ps-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: calc(550 + var(--ui-shift, 0)); }
 .ps-name small { margin-left: 4px; font-size: 10.5px; font-weight: calc(400 + var(--ui-shift, 0)); color: var(--muted); }
+/* a provider's place keeps its name whole and ellipsizes the account */
+.ps-dst .ps-name { display: flex; align-items: baseline; }
+.ps-of { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ps-dst .ps-name small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ps-dst > i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 .ps-dst.bad > i { background: var(--red); -webkit-mask: var(--x-mark) center / contain no-repeat; mask: var(--x-mark) center / contain no-repeat; border-radius: 0; transform: scale(1.5); }
 .ps-dst.wait > i { background: var(--muted); }

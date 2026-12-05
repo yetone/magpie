@@ -13210,7 +13210,10 @@ function routingPage(part) {
       const n = pNode("d:" + k), d = dst.get(k);
       keep.add("d:" + k);
       n.node.className = "ps-node ps-dst " + (d.how || "ok");
-      const name = el("span", "ps-name", d.name);
+      // the provider's own name (with its computer, a Remote magpie's) is
+      // kept whole; only the account after it gives way (Will, #feedback)
+      const name = el("span", "ps-name");
+      name.append(el("span", "ps-of", d.name));
       if (d.sub) name.append(el("small", "", d.sub));
       n.node.replaceChildren(el("i"), name);
       n.node.title = d.sub ? `${d.name} · ${d.sub}` : d.name;
