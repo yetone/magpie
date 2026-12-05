@@ -2,17 +2,21 @@
 // A Qwen AI platform Token Plan (qwen-token-plan) had no quota card at all
 // (@imthe99galaxy on X): its usage is told only to a sign-in on the
 // platform. The card now says so, also when the sign-in ended, in the user's
-// language, with the button to the provider's settings; there the user
-// signs in through their browser, magpie waits for the approval, and the
-// editor then says whose sign-in it is, with Sign out for that provider's
-// id. No backend, the API is faked here.
+// language, with Sign in beside it (@Mon01759765219 on X: only the editor's
+// small link signed in, Open settings opened Advanced, where it isn't).
+// Sign in starts the editor's own sign-in, through the user's browser;
+// the card says magpie waits for the approval, and is read again once it
+// is given. The editor's link starts the same one, and the editor then
+// says whose sign-in it is, with Sign out for that provider's id. No
+// backend, the API is faked here. MAGPIE_ASSETS runs it on other assets
+// (the old ones, to see it fail).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
-const assets = path.resolve(__dirname, "../assets");
+const assets = path.resolve(process.env.MAGPIE_ASSETS || path.resolve(__dirname, "../assets"));
 // qianwen_plan.go's words
 const NONE = "this plan's usage is told only to a sign-in on the Qwen AI platform: sign in in Qwen Token Plan's settings";
 const ENDED = "signed out of the Qwen AI platform: sign in again in the provider's settings";
@@ -45,6 +49,11 @@ function serve(lang, posts, flow) {
     if (url.pathname === "/api/settings") return json(settings);
     if (url.pathname === "/api/providers") return json(list());
     if (url.pathname === "/api/usage/quotas") return json(quotas);
+    // read again once signed in: the plan's windows
+    if (url.pathname === "/api/usage/quotas/refresh") {
+      posts.push({ method: "POST", path: url.pathname + url.search });
+      return json(flow.done ? [{ ...quotas[0], error: "", needsAccessKey: false, user: "a@example.com", windows: [{ name: "5 hours", used: 12 }] }] : [quotas[0]]);
+    }
     if (url.pathname === "/api/usage/quotas/history") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
@@ -69,11 +78,11 @@ function serve(lang, posts, flow) {
 }
 
 const words = {
-  en: { none: "This plan's usage needs a sign-in to the Qwen AI platform — sign in in the provider's settings", open: "Open settings", signIn: "Sign in to the Qwen AI platform ↗", approve: "Approve the sign-in in your browser…", as: "Signed in as a@example.com", out: "Sign out" },
-  zh: { none: "这个套餐的用量需要登录千问 AI 平台——在提供商设置里登录", open: "打开设置", signIn: "登录千问 AI 平台 ↗", approve: "请在浏览器里批准登录…", as: "已登录 a@example.com", out: "退出登录" },
-  "zh-TW": { none: "這個方案的用量需要登入千問 AI 平台——在供應商設定裡登入", open: "開啟設定", signIn: "登入千問 AI 平台 ↗", approve: "請在瀏覽器裡核准登入…", as: "已登入 a@example.com", out: "退出登入" },
-  ja: { none: "このプランの利用量には Qwen AI プラットフォームへのサインインが必要です — プロバイダの設定でサインインしてください", open: "設定を開く", signIn: "Qwen AI プラットフォームにサインイン ↗", approve: "ブラウザでサインインを承認してください…", as: "a@example.com としてサインインしました", out: "サインアウト" },
-  de: { none: "Die Nutzung dieses Plans braucht eine Anmeldung bei der Qwen-AI-Plattform — melde dich in den Einstellungen des Anbieters an", open: "Einstellungen öffnen", signIn: "Bei der Qwen-AI-Plattform anmelden ↗", approve: "Bestätige die Anmeldung im Browser …", as: "Angemeldet als a@example.com", out: "Abmelden" },
+  en: { none: "This plan's usage needs a sign-in to the Qwen AI platform", open: "Sign in", signIn: "Sign in to the Qwen AI platform ↗", approve: "Approve the sign-in in your browser…", as: "Signed in as a@example.com", out: "Sign out" },
+  zh: { none: "这个套餐的用量需要登录千问 AI 平台", open: "登录", signIn: "登录千问 AI 平台 ↗", approve: "请在浏览器里批准登录…", as: "已登录 a@example.com", out: "退出登录" },
+  "zh-TW": { none: "這個方案的用量需要登入千問 AI 平台", open: "登入", signIn: "登入千問 AI 平台 ↗", approve: "請在瀏覽器裡核准登入…", as: "已登入 a@example.com", out: "退出登入" },
+  ja: { none: "このプランの利用量には Qwen AI プラットフォームへのサインインが必要です", open: "サインイン", signIn: "Qwen AI プラットフォームにサインイン ↗", approve: "ブラウザでサインインを承認してください…", as: "a@example.com としてサインインしました", out: "サインアウト" },
+  de: { none: "Die Nutzung dieses Plans braucht eine Anmeldung bei der Qwen-AI-Plattform", open: "Anmelden", signIn: "Bei der Qwen-AI-Plattform anmelden ↗", approve: "Bestätige die Anmeldung im Browser …", as: "Angemeldet als a@example.com", out: "Abmelden" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -105,10 +114,22 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const [e, b] = [await err.boundingBox(), await go.boundingBox()];
         assert.ok(e.x + e.width <= width && b.x + b.width <= width, "the error and its button fit the page");
 
-        // to the provider's own settings, where the sign-in starts
+        // Sign in starts the sign-in from the card: the platform's page in
+        // the browser, and the card waits for the approval
         await go.click();
-        await page.waitForURL(/view=providers/);
-        assert.equal(new URL(page.url()).searchParams.get("edit"), "qwen-token-plan");
+        for (let i = 0; i < 50 && !posts.some((p) => p.method === "TAB"); i++) await page.waitForTimeout(50);
+        await page.bringToFront();
+        assert.deepEqual(posts.slice(0, 2).map((p) => p.method + " " + p.path), ["POST /api/qianwen/qwen-token-plan/signin", "TAB https://account.qianwenai.com/sso/OIDCAuth?auth_token=t1"]);
+        assert.ok(!page.url().includes("view=providers"), "the card signs in where it is");
+        await err.locator(".quota-fix", { hasText: w.approve }).waitFor();
+        await page.waitForFunction(() => !document.querySelector('.subscription-card[data-provider="qwen-token-plan"] .subscription-error'), null, { timeout: 15000 });
+        assert.ok(posts.some((p) => p.path === "/api/usage/quotas/refresh?provider=qwen-token-plan"), JSON.stringify(posts));
+
+        // the editor's link starts the same sign-in
+        flow.asked = 0;
+        flow.done = false;
+        posts.length = 0;
+        await page.goto("http://magpie.test/?view=providers&edit=qwen-token-plan");
         const box = page.locator(".editor .stepplan");
         const signIn = box.getByRole("button", { name: w.signIn, exact: true });
         await signIn.click();

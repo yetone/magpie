@@ -2555,6 +2555,11 @@ body.panel .profiles #save { height: 25px; } /* the field's: the line keeps its 
    line; a balance's name line too */
 .pq-sub.pq-line, .pq-sub.pq-bn { padding-right: 2px; }
 .pq-sub.err.pq-line > .pq-say { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* a notice whose words start its plan's sign-in (quotafix.js): underlined
+   as a link, the accent under the pointer */
+.pq-fix { cursor: pointer; text-decoration-line: underline; text-decoration-style: dotted; text-underline-offset: 2px; transition: color .15s ease; }
+.pq-fix[aria-disabled="true"] { cursor: default; text-decoration-line: none; }
+@media (hover: hover) and (pointer: fine) { .pq-fix:not([aria-disabled="true"]):hover { color: var(--accent); } }
 .pq-rings { grid-row: 1 / 3; grid-column: 2; display: flex; gap: 12px; }
 .pq-rings.many { gap: 7px; }
 /* past five rings (a model's own pools beside Gemini's and Claude's), a
