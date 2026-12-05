@@ -1162,16 +1162,6 @@ where the exception doesn't apply, and updates the doc that states it.**
   says so on the issue; a taker asks once more before writing its own.
 - Seen 1× (2026-12-06).
 
-**A test that bounds a process-wide counter takes the least of several
-rounds.** runtime.MemStats' TotalAlloc and Mallocs count every
-goroutine, another test's still at work included.
-- #8886 (12-02): kept model counts went red on ubuntu CI at 238800
-  bytes from os.Environ() sized by earlier tests' Setenv.
-- #7032 (12-04): one poll's 4.16 MB against a 3.55 MB bound on macOS
-  CI, red on main. 8c00b130f5 grows the session before each of five
-  polls and bounds the least; broken by hand, the least is 7.66 MB.
-- Seen 2× (2026-12-02, 2026-12-04).
-
 **What saves a file writes where it read it, not where a path names
 it at the end.**
 - #8960 (12-04): library.save() named library.json again at the write.
@@ -1764,6 +1754,12 @@ standards since 10-18, widened to a worktree and its logs. See
 
 ## Moved to the code standards
 
+- **A bound on process-wide bytes measures the call alone** (12-02,
+  12-04, 12-06). On 12-06 #7032 came back on macOS CI at 34d882f53d
+  after 8c00b130f5 took the least of five polls: the extra bytes were
+  in every round, from os.Environ() copying ~25,000 slots earlier tests
+  left. A profile of the full package run against a lone run found it;
+  00bf1c0852 compacts the environment first.
 - **A path or rule that differs by OS is tested on each OS** (10-11,
   12-04, 12-05). On 12-05 32a6edd7ae's TestCindyOffReadsNoneOfItsAgyOrCodex
   placed Cindy's files under CindyDirs() and then set XDG_CONFIG_HOME.
