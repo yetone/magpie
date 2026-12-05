@@ -46,6 +46,19 @@ async function reach(page, locator) {
   const v = await page.locator("#" + id).boundingBox();
   await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
   let stalls = 0;
+  const position = () => locator.evaluateAll((es) => {
+    const e = es.length === 1 ? es[0] : null, view = e?.closest(".view");
+    if (!view) return null;
+    const b = e.getBoundingClientRect(), v = view.getBoundingClientRect();
+    const sticky = [...view.querySelectorAll("*")].filter((n) => {
+      const r = n.getBoundingClientRect();
+      return getComputedStyle(n).position === "sticky" && r.top <= v.top + 1 && r.bottom > v.top;
+    });
+    const top = Math.max(v.top, ...sticky.map((n) => n.getBoundingClientRect().bottom));
+    const x = b.left + b.width / 2, y = b.top + b.height / 2;
+    const inside = b.top >= top && b.bottom <= v.bottom, hit = document.elementFromPoint(x, y);
+    return { clear: inside && !!hit && (e === hit || e.contains(hit)), down: y > v.top + v.height / 2 };
+  });
   // 20px a wheel: 120 of them reached only 2,400px down, and once Settings'
   // lines wrapped whole (arculongus on Discord) Allowances' last account
   // was further than that at 420px. The view's end stops it sooner.
@@ -55,17 +68,15 @@ async function reach(page, locator) {
     // draws again in between (Routing's account rows, a row whose numbers
     // moved) hands it the element just replaced, out of the page, a box of
     // zeros at the window's top that reads as in sight (#2658)
-    const at = await locator.evaluateAll((es) => {
-      const e = es.length === 1 ? es[0] : null, view = e?.closest(".view");
-      if (!view) return null;
-      const b = e.getBoundingClientRect(), v = view.getBoundingClientRect();
-      const x = b.left + b.width / 2, y = b.top + b.height / 2;
-      const inside = b.top >= v.top && b.bottom <= v.bottom, hit = document.elementFromPoint(x, y);
-      return { clear: inside && !!hit && (e === hit || e.contains(hit)), down: y > v.top + v.height / 2 };
-    });
+    let at = await position();
     // drawn again between two looks, or not drawn yet: look again
     if (!at) { await page.waitForTimeout(40); continue; }
-    if (at.clear) { await page.waitForTimeout(300); return; }
+    if (at.clear) {
+      await page.waitForTimeout(300);
+      at = await position();
+      if (at?.clear) return;
+      if (!at) { await page.waitForTimeout(40); continue; }
+    }
     // landed, or the view is at its end and the wheel moves nothing: three
     // of those in turn and the control can't be brought clear
     stalls = (await wheeled(page, id, at.down ? 20 : -20)) ? 0 : stalls + 1;
