@@ -173,7 +173,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // the same for Download updates automatically's Off and On
           const dl = page.locator(".update-download-row");
           const [dlOff, dlOn] = await page.evaluate(() => [t("Off: a newer version is only shown, with its size; it downloads when you click Download update. For metered networks and proxies billed by traffic"),
-            t("Downloads a newer version as soon as it is found. Turn off on a metered network or a proxy billed by traffic")]);
+            t("Downloads a newer version by itself, at most once a day, and an urgent fix at once. Turn off on a metered network or a proxy billed by traffic")]);
           for (const [i, want, not] of [[0, dlOff, dlOn], [1, dlOn, dlOff]]) {
             await dl.locator(".opt").nth(i).hover();
             await card.waitFor();

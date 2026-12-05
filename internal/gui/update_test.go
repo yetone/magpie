@@ -132,13 +132,24 @@ func TestUpdateClockFetchesNewerThanWaiting(t *testing.T) {
 	if j := u.json(); j.State != "ready" || j.Latest != "0.1.11" || downloads.Load() != 1 {
 		t.Fatalf("same version: %+v, %d downloads", j, downloads.Load())
 	}
-	// newer ones out, check after check: each is downloaded as it is found
+	// newer ones out, check after check: each is downloaded as it is
+	// found, once a day has passed since the last download (fetchOpen);
+	// within it the one waiting stays
+	later := holdUpdateClock(t)
+	was := "0.1.11"
 	for i, v := range []string{"0.1.12", "0.1.13"} {
 		latest.Store(v)
+		later(update.FetchEvery - time.Minute)
+		u.checkByClock()
+		if j := u.json(); j.State != "ready" || j.Latest != was || downloads.Load() != int32(i+1) || u.staged == "" {
+			t.Fatalf("%s out within a day: %+v, %d downloads", v, j, downloads.Load())
+		}
+		later(time.Minute)
 		u.checkByClock()
 		if j := u.json(); j.State != "ready" || j.Latest != v || downloads.Load() != int32(i+2) || u.staged == "" {
 			t.Fatalf("%s out: %+v, %d downloads", v, j, downloads.Load())
 		}
+		was = v
 	}
 	// downloads on a click: the clock leaves the one waiting
 	latest.Store("0.1.14")
@@ -172,9 +183,17 @@ func TestUpdateFetchDue(t *testing.T) {
 		{"downloads on a click", settings.Settings{NoAutoDownload: true}, "found", false, now, false},
 		{"never asks", settings.Settings{NoAutoUpdate: true}, "found", false, now, false},
 	} {
-		if got := fetchDue(c.s, c.state, c.retry, c.last, now); got != c.want {
+		if got := fetchDue(c.s, c.state, c.retry, true, c.last, now); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+	// a day since the last download not out: found waits for it, and a
+	// failed download is tried again as before
+	if fetchDue(auto, "found", false, false, now, now) {
+		t.Error("found, within a day of the last download: fetched")
+	}
+	if !fetchDue(auto, "error", true, false, now.Add(-retryAfter), now) {
+		t.Error("failed half an hour ago, within a day of the last download: not tried again")
 	}
 }
 

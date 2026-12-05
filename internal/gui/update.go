@@ -23,7 +23,8 @@ import (
 // updater keeps the app current. It asks the feed at start-up and every six
 // hours, or as often as Settings says, or only when asked (#472); when a newer release is out and the app may replace itself — the
 // bundle on a Mac, the binary elsewhere — the new one is downloaded
-// straight away, so all that is left is a restart; with Settings'
+// straight away, so all that is left is a restart (at most one a day by
+// itself, fetchOpen); with Settings'
 // NoAutoDownload it is only said to be out, and downloaded on a click
 // (#2296). Quitting installs it too, and the next launch is
 // the new version. Where the app's folder isn't the user's to change, the
@@ -67,6 +68,10 @@ type updater struct {
 	// downloads what it finds whatever Settings' NoAutoDownload says; with
 	// it on, any other check stops at found (#2296)
 	fetch bool
+	// clicked: the check under way is Settings' Check, which downloads
+	// what it finds at once; one nobody clicked for downloads at most once
+	// in update.FetchEvery (fetchOpen)
+	clicked bool
 	// keep: the check under way is the update dialog's, which leaves a
 	// version downloaded and waiting as it is (freshen)
 	keep bool
@@ -79,14 +84,16 @@ type updater struct {
 	restartGot string
 	// again: a check came while a download was under way (one download
 	// at a time); once that one is in, the feed is asked again, and a
-	// newer version found then takes its place
-	again   bool
-	asked   time.Time // when the feed was last asked, by the clock or a click
-	done    int64     // downloading: bytes so far, of total (0 when unknown)
-	total   int64
-	step    string     // downloading: the step under way (update.StepDownload, …)
-	rate    []progMark // downloading: the last few seconds' progress, for its speed
-	onReady func(version string)
+	// newer version found then takes its place; againAsked, one of them
+	// was a click, whose check is made as one (clicked)
+	again      bool
+	againAsked bool
+	asked      time.Time // when the feed was last asked, by the clock or a click
+	done       int64     // downloading: bytes so far, of total (0 when unknown)
+	total      int64
+	step       string     // downloading: the step under way (update.StepDownload, …)
+	rate       []progMark // downloading: the last few seconds' progress, for its speed
+	onReady    func(version string)
 	// the waiting update's notes follow the pages' language (freecss on
 	// Discord): the one they last asked in, else the app's
 	lang     string    // the pages' language, "" before one asked
@@ -235,10 +242,12 @@ func (u *updater) start() {
 		// restarts into, nothing (#4938)
 		for backendCtx.Err() == nil {
 			u.mu.Lock()
-			last, st, retry := u.asked, u.state, u.retry
+			last, st, retry, urgent := u.asked, u.state, u.retry, u.urgentOut()
 			u.mu.Unlock()
 			s := settings.Load()
-			if now := time.Now(); updateDue(s, last, now) || fetchDue(s, st, retry, last, now) {
+			now := time.Now()
+			open := fetchOpen(urgent, update.FetchedAt(), updateNow())
+			if updateDue(s, last, now) || fetchDue(s, st, retry, open, last, now) {
 				u.checkByClock()
 			}
 			u.autoTick(s)
@@ -252,14 +261,17 @@ func (u *updater) start() {
 // waits for a click (canlee886 on X). A version said found while
 // downloads were off is downloaded once they are on, and one whose
 // download failed is tried again retryAfter after the last try, not six
-// hours later with the header's Update offering it meanwhile.
-func fetchDue(s settings.Settings, state string, retry bool, last, now time.Time) bool {
+// hours later with the header's Update offering it meanwhile. One found
+// while the day since the last download runs (open false, fetchOpen)
+// waits for it to end: asking the feed again every minute would find it
+// held again.
+func fetchDue(s settings.Settings, state string, retry, open bool, last, now time.Time) bool {
 	if s.NoAutoUpdate || s.NoAutoDownload {
 		return false
 	}
 	switch state {
 	case "found":
-		return true
+		return open
 	case "error":
 		return retry && now.Sub(last) >= retryAfter
 	}
@@ -269,6 +281,27 @@ func fetchDue(s settings.Settings, state string, retry bool, last, now time.Time
 // retryAfter is how long a failed download waits before it is tried
 // again by itself.
 const retryAfter = 30 * time.Minute
+
+// updateNow is the clock fetchOpen reads; tests hold it.
+var updateNow = time.Now
+
+// fetchOpen is whether a download nobody clicked for may start (the
+// clock's check, the Version row's, a channel or proxy changed): with
+// downloads automatic one is downloaded by itself at most once in
+// update.FetchEvery, the newest out then, and a check in between only
+// says it is out ("found", xianhongtao on Discord: every release
+// downloaded in full ate his traffic). An urgent release (urgent: the
+// one found, or one between it and this version) is downloaded at once.
+// last is update.FetchedAt, read outside u.mu.
+func fetchOpen(urgent bool, last, now time.Time) bool {
+	return urgent || update.FetchOpen(last, now)
+}
+
+// urgentOut is whether an urgent release newer than this one is known to
+// be out. The caller holds u.mu.
+func (u *updater) urgentOut() bool {
+	return u.behind.Urgent != "" && update.Newer(u.behind.Urgent, Version)
+}
 
 // bundleOf and executable are update.Bundle and update.Executable; tests
 // stand in for them.
@@ -364,13 +397,27 @@ type packagedJSON struct {
 	Command string `json:"command,omitempty"` // what updates it, "" when no one command does
 }
 
-// check asks the feed and, when it can, stages the new version.
+// check is Settings' Check: it asks the feed and, when it can, stages
+// the new version at once.
 func (u *updater) check() {
-	if u.begin() {
+	if u.beginAsked() {
 		u.run()
 	} else {
-		u.supersede()
+		u.supersede(true)
 	}
+}
+
+// beginAsked is begin for a check a user asked for (Settings' Check, an
+// Update channel or proxy changed): what it finds is downloaded at once,
+// not left for the day since the last download to end (fetchOpen).
+func (u *updater) beginAsked() bool {
+	if !u.begin() {
+		return false
+	}
+	u.mu.Lock()
+	u.clicked = true
+	u.mu.Unlock()
+	return true
 }
 
 // supersede notes a check that came while a download is under way: one
@@ -378,10 +425,11 @@ func (u *updater) check() {
 // thrown away (a slow network would never finish one, with a release
 // every few minutes); once it is in the feed is asked again, and a newer
 // version out since is downloaded in its place.
-func (u *updater) supersede() {
+func (u *updater) supersede(asked bool) {
 	u.mu.Lock()
 	if u.state == "downloading" {
 		u.again = true
+		u.againAsked = u.againAsked || asked
 	}
 	u.mu.Unlock()
 }
@@ -395,7 +443,7 @@ func (u *updater) checkByClock() {
 		u.mu.Unlock()
 		u.run()
 	} else {
-		u.supersede()
+		u.supersede(false)
 	}
 }
 
@@ -554,7 +602,7 @@ func (u *updater) begin() bool {
 	if u.state == "checking" || u.state == "downloading" {
 		return false
 	}
-	u.state, u.err, u.retry, u.mirror, u.network, u.asked, u.byClock, u.fetch, u.keep, u.restarting = "checking", "", false, "", false, time.Now(), false, false, false, false
+	u.state, u.err, u.retry, u.mirror, u.network, u.asked, u.byClock, u.fetch, u.clicked, u.keep, u.restarting = "checking", "", false, "", false, time.Now(), false, false, false, false, false
 	return true
 }
 
@@ -596,6 +644,7 @@ func (u *updater) run() {
 			newest = every.Version
 		}
 	}
+	fetchedAt := update.FetchedAt()
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.newest = newest
@@ -629,13 +678,18 @@ func (u *updater) run() {
 	// - downloads wait for a click (hold): the one clicked for is the one
 	//   restarted into, and nothing more is fetched (iiiiiimone on X,
 	//   whose proxy is billed by traffic, turns them off);
+	// - nobody clicked for this check, and a version was downloaded less
+	//   than a day ago (wait, fetchOpen): the newer one waits for the
+	//   next check after the day is out;
 	// - the check is the update dialog's (keep, freshen): it names the one
 	//   waiting;
 	// - a restart waits for the gateway to be idle into it (waiting),
 	//   unless the check is that restart's own (restarting, recheck),
 	//   which goes into the newest (char1es_lu on X).
 	// Quitting puts in the one waiting.
-	if u.staged != "" && u.latest != nil && (err != nil || !update.Newer(rel.Version, u.latest.Version) || hold || u.keep || u.waiting && !u.restarting) {
+	wait := err == nil && !u.fetch && !u.clicked && !u.restarting &&
+		!fetchOpen(u.urgentOut() || update.UrgentIn(rel.Notes), fetchedAt, updateNow())
+	if u.staged != "" && u.latest != nil && (err != nil || !update.Newer(rel.Version, u.latest.Version) || hold || wait || u.keep || u.waiting && !u.restarting) {
 		u.state = "ready" // what was downloaded is still the latest
 		if u.restarting {
 			// a restart's answer, in after the restart stopped waiting for
@@ -689,9 +743,10 @@ func (u *updater) run() {
 			go u.onReady(rel.Version)
 		}
 		return
-	case hold:
-		// downloads wait for a click (#2296): the version row and the
-		// header's Update say it is out, and offer it
+	case hold, wait:
+		// downloads wait for a click (#2296), or for the day since the
+		// last one to end (fetchOpen): the version row and the header's
+		// Update say it is out, and offer it
 		u.state = "found"
 		return
 	}
@@ -716,9 +771,14 @@ func (u *updater) run() {
 	} else {
 		staged, err = update.StageBinary(ctx, rel)
 	}
+	if err == nil {
+		// the day without another download nobody clicked for starts
+		// (fetchOpen); kept outside u.mu, which the pages' reads need
+		update.NoteFetched(updateNow())
+	}
 	u.mu.Lock()
-	again := u.again
-	u.again = false
+	again, againAsked := u.again, u.againAsked
+	u.again, u.againAsked = false, false
 	if err != nil {
 		log.Println("update:", err)
 		u.state, u.err, u.retry, u.mirror, u.network = "error", err.Error(), true, update.MirrorOf(err), update.Network(err)
@@ -731,8 +791,11 @@ func (u *updater) run() {
 	if u.onReady != nil {
 		go u.onReady(rel.Version)
 	}
-	if again {
-		go u.checkByClock() // a check came meanwhile (supersede)
+	switch {
+	case againAsked:
+		go u.check() // a click on Check came meanwhile (supersede)
+	case again:
+		go u.checkByClock() // a check came meanwhile
 	}
 }
 
