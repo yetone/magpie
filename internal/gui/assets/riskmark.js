@@ -33,8 +33,42 @@ window.AGY_RISK = "Google may suspend an Antigravity account it sees used from a
 // riskNoteOf: what is said before agent's first account is signed in
 window.riskNoteOf = (agent) => t(NOTES[agent] || AGY_RISK);
 
-// the mark: a word, its why on hover
-const riskTag = (why) => Object.assign(el("span", "badge risk", t("Account risk")), { title: why });
+// the mark: a caution, not a state. "Account risk" beside "Smart" read as
+// "my account is flagged" (ggbr on Discord: 是表示我现在账号已经被封控了吗),
+// so it says what may happen, and a click or tap says why in the app's own
+// popover (holdMenu: Escape, a click outside or a scroll closes it), not a
+// native title a tap never shows. Its click is its own: the row or tile it
+// sits in doesn't open, a Settings row's switch doesn't turn.
+const riskTag = (why) => {
+  const b = el("span", "badge risk", t("Ban risk"));
+  b.tabIndex = 0;
+  b.setAttribute("role", "button");
+  b.setAttribute("aria-haspopup", "dialog");
+  b.setAttribute("aria-expanded", "false");
+  const show = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const again = protoMenu?.anchor === b;
+    closeProtoMenu();
+    if (again) return;
+    const box = el("div", "pop risk-note");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", b.textContent);
+    box.append(el("p", "", why));
+    box.onclick = (ev) => ev.stopPropagation();
+    document.body.append(box);
+    placeMenu(box, b);
+    // it grows out of the mark
+    const r = b.getBoundingClientRect(), x = box.getBoundingClientRect().left;
+    box.style.setProperty("--ox", Math.max(12, r.left + r.width / 2 - x) + "px");
+    b.classList.add("open");
+    b.setAttribute("aria-expanded", "true");
+    holdMenu(box, b, () => {}, (ev) => { if (scrollCloses(box, ev)) closeProtoMenu(); });
+  };
+  b.onclick = show;
+  b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") show(e); };
+  return b;
+};
 
 // riskMark: into gets the mark when agent's subscription is one magpie
 // warns about; none for a provider whose accounts magpie only signs its
