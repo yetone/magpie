@@ -10,6 +10,7 @@ package provider
 // decision models are excluded from agents' lists and group members.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -1156,7 +1157,7 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 		if own && res.StatusCode != http.StatusUnauthorized && res.StatusCode != http.StatusForbidden {
 			return p.decideAsked(ctx)
 		}
-		return nil, fmt.Errorf("%s: %s", p.Name, APIError(b, res.Status))
+		return nil, p.decideFailed(http.MethodGet, list, res.StatusCode, b)
 	}
 	if p.omlxDecides() {
 		// none is an answer too: the server has no decision model now
@@ -1256,15 +1257,74 @@ func (p Provider) AskSystemOne(ctx context.Context, model string) error {
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	status, b := DecideResult(via, res.StatusCode, b)
 	if status != http.StatusOK {
-		return fmt.Errorf("%s: %s", p.Name, APIError(b, fmt.Sprintf("%d %s", status, http.StatusText(status))))
+		return p.decideFailed(http.MethodPost, u, status, b)
 	}
 	var out struct {
 		Answers map[string]json.RawMessage `json:"answers"`
 	}
 	if json.Unmarshal(b, &out) != nil || len(out.Answers) == 0 {
-		return fmt.Errorf("%s: no System One answers at %s", p.Name, u)
+		return fmt.Errorf("%s: no System One answers at POST %s", p.Name, shownURL(u))
 	}
 	return nil
+}
+
+// DecideError is a decision API's answer that wasn't 200, as a test shows
+// it: Status is the vendor's, and the message names the request's method
+// and URL (bbdzdll15 on X asked whether a model's test was a GET, its 404
+// saying neither).
+type DecideError struct {
+	Status int
+	msg    string
+}
+
+func (e *DecideError) Error() string { return e.msg }
+
+// decideFailed is the DecideError for status and body b, from a request
+// of method at u. A 404 or 405 that isn't the API's own JSON (none, a
+// web page, a router's "404 page not found") is the URL's: it says where
+// the System One URL should point. One in the vendor's JSON (a model it
+// doesn't serve) is left to its words.
+func (p Provider) decideFailed(method, u string, status int, b []byte) error {
+	line := fmt.Sprintf("%d %s", status, http.StatusText(status))
+	said := APIError(b, line)
+	if strings.EqualFold(strings.TrimSpace(said), http.StatusText(status)) {
+		said = line // a body that is its status's words alone
+	} else if !strings.HasPrefix(said, line) {
+		said = line + ": " + said
+	}
+	msg := fmt.Sprintf("%s: %s %s answered %s", p.Name, method, shownURL(u), said)
+	if t := bytes.TrimSpace(b); (status == http.StatusNotFound || status == http.StatusMethodNotAllowed) && !(len(t) > 0 && t[0] == '{' && json.Valid(t)) {
+		msg += " — " + decideRootHint(u)
+	}
+	return &DecideError{Status: status, msg: msg}
+}
+
+// decideRootHint says what a System One URL is, for a 404 at u: the API's
+// root, which POST …/systemone and GET …/models are asked under.
+func decideRootHint(u string) string {
+	h := "the System One URL is the API's root that POST …/systemone and GET …/models are asked under (most end in /v1), not the endpoint itself"
+	if HostOf(u) == "openrouter.ai" {
+		h += "; OpenRouter's is https://openrouter.ai/api/v1"
+	}
+	return h
+}
+
+// shownURL is u as an error shows it: no user, password or fragment, and
+// its query only where every name in it is one magpie asks a list with,
+// so a key typed into the URL is never shown.
+func shownURL(u string) string {
+	x, err := url.Parse(u)
+	if err != nil {
+		return HostOf(u)
+	}
+	x.User, x.Fragment, x.RawFragment = nil, "", ""
+	for k := range x.Query() {
+		if k != "output_modalities" && k != "per_page" {
+			x.RawQuery = ""
+			break
+		}
+	}
+	return x.String()
 }
 
 // listedDecide reads a decision provider's model list. TypeSafe's is
@@ -1367,7 +1427,7 @@ func (p Provider) checkKey(ctx context.Context, u string) error {
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", p.Name, APIError(b, res.Status))
+		return p.decideFailed(http.MethodGet, u, res.StatusCode, b)
 	}
 	return nil
 }
@@ -1381,6 +1441,9 @@ func (p Provider) testDecide(ctx context.Context) []Result {
 	r.Millis = time.Since(t0).Milliseconds()
 	if err != nil {
 		r.Error = err.Error()
+		if de := (*DecideError)(nil); errors.As(err, &de) {
+			r.Status = de.Status
+		}
 		return []Result{r}
 	}
 	r.OK, r.Status = true, http.StatusOK

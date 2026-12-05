@@ -2266,6 +2266,35 @@ func anthropicBase(u string) string {
 	return t
 }
 
+// DecideBase is u, a System One base, as POST …/systemone is asked under
+// it. One given as the endpoint itself (…/v1/systemone, as a vendor's docs
+// show it), any case, would have /systemone asked twice, a 404 on every
+// question and on every model's test (bbdzdll15 on X: OpenRouter's Jev,
+// "右键测试模型的时候提示404"). OpenRouter's API is under /api/v1 alone:
+// its bare host, its /api (its Anthropic base) or a /v1 the editor added
+// to the bare host is that. Every other base is as given, trimmed.
+func DecideBase(u string) string {
+	t := trimBase(u)
+	const end = "/systemone"
+	if len(t) > len(end) && strings.EqualFold(t[len(t)-len(end):], end) {
+		// …/systemone cut off a path, never off the host (https://systemone)
+		if b := trimBase(t[:len(t)-len(end)]); hasHost(b) && HostOf(b) == HostOf(t) {
+			t = b
+		}
+	}
+	if HostOf(t) == "openrouter.ai" {
+		if i := strings.Index(t, "://"); i >= 0 {
+			rest := t[i+3:]
+			host, path, _ := strings.Cut(rest, "/")
+			switch strings.ToLower("/" + path) {
+			case "/", "/api", "/v1":
+				return t[:i+3] + host + "/api/v1"
+			}
+		}
+	}
+	return t
+}
+
 // trimBase is u without the slashes it ends in, unless they are all the
 // address has after its scheme ("https://" stays as it is).
 func trimBase(u string) string {
@@ -2366,6 +2395,7 @@ func normalize(p Provider) Provider {
 	p.Chat, p.Responses = openAIBase(p.Chat), openAIBase(p.Responses)
 	p.Anthropic = anthropicBase(p.Anthropic)
 	p.Gemini = GeminiBase(p.Gemini)
+	p.Decide = DecideBase(p.Decide)
 	p.MediaAPI = MediaAPIOf(p.MediaAPI)
 	p.aiStudioNative()
 	// a pick whose URL is gone (cleared from the CLI) is no pick

@@ -633,6 +633,9 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 		r.Millis = time.Since(t0).Milliseconds()
 		if err != nil {
 			r.Error = err.Error()
+			if de := (*DecideError)(nil); errors.As(err, &de) {
+				r.Status = de.Status
+			}
 			return r
 		}
 		r.OK, r.Status = true, http.StatusOK

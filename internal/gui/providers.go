@@ -4776,6 +4776,9 @@ func typed(p, in provider.Provider, proxy *string, insecureTLS, http1 *bool) pro
 			*f.to = v
 		}
 	}
+	// a System One URL typed as the endpoint itself (…/v1/systemone) is
+	// asked as a Save keeps it, at its root (provider.DecideBase)
+	p.Decide = provider.DecideBase(provider.WithScheme(p.Decide, "https"))
 	if in.Headers != nil {
 		p.Headers = in.Headers
 	}
