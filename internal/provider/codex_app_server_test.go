@@ -54,13 +54,18 @@ func stubCodexApp(t *testing.T) *codexAppStub {
 		codexApp.Unlock()
 	}
 	oldCrashed, oldRelaunch, oldOff := CodexAppCrashed, CodexAppRelaunch, CodexTakeoverOff
+	oldWritten := codexConfigWritten
 	CodexTakeoverOff = nil
 	t.Cleanup(func() {
 		CodexAppRoute, codexAppServersOn, endCodexAppServer, codexTurnRunning = oldOn, oldList, oldEnd, oldTurn
 		CodexAppOpen, CodexAppReopen, codexSessionsQuiet, codexRestartsApp = oldOpen, oldReopen, oldQuiet, oldRestarts
 		CodexAppCrashed, CodexAppRelaunch, CodexTakeoverOff = oldCrashed, oldRelaunch, oldOff
+		codexConfigWritten = oldWritten
 		reset()
 	})
+	// config.toml's last write as tests find it: unknown, so no app-server
+	// counts as started under the takeover (codexReadTakeover)
+	codexConfigWritten = func(string) (time.Time, error) { return time.Time{}, errors.New("not in this test") }
 	// the app's logs as tests find them: no error page, and never reopened
 	CodexAppCrashed = func(time.Time) (time.Time, bool, bool) { return time.Time{}, false, true }
 	CodexAppRelaunch = func(context.Context) error {
@@ -1261,6 +1266,71 @@ func TestCodexAppFirstLookOnAUsedUpAccountRestarts(t *testing.T) {
 	}
 	if got := codexAppStep(context.Background(), now, idle); got != nil {
 		t.Fatalf("after the first look: ended %v", got)
+	}
+}
+
+// After magpie restarts mid-takeover (an update, a quit and open), its
+// first look leaves the app-servers that started after config.toml was
+// last written: they read the takeover as they started, and ending one
+// brings up the ChatGPT app's "hit a snag" page (#5550, #6140). One that
+// started before that write is ended as before, and so is one whose start
+// can't be read.
+func TestCodexAppFirstLookLeavesAnAppServerStartedUnderTheTakeover(t *testing.T) {
+	signIn(t)
+	s := stubCodexApp(t)
+	codexRestartsApp = func() bool { return false }
+	oldStart := codexServerStart
+	t.Cleanup(func() { codexServerStart = oldStart })
+	now := time.Now()
+	written := now.Add(-time.Hour)
+	codexConfigWritten = func(string) (time.Time, error) { return written, nil }
+	starts := map[int]time.Time{60: written.Add(time.Minute), 61: written.Add(-time.Minute)}
+	codexServerStart = func(pid int) (time.Time, error) {
+		if t, ok := starts[pid]; ok {
+			return t, nil
+		}
+		return time.Time{}, errors.New("no such process")
+	}
+	idle := func() (int, time.Time) { return 0, now.Add(-time.Minute) }
+	step := func() []int { return codexAppStep(context.Background(), now, idle) }
+
+	s.running, s.on = []int{60}, true
+	if got := step(); got != nil {
+		t.Fatalf("first look, app-server started after the takeover's write: ended %v", got)
+	}
+	if got := step(); got != nil {
+		t.Fatalf("after the first look: ended %v", got)
+	}
+
+	// the takeover written after the app-server started, or a start
+	// that can't be read: ended
+	for _, c := range []struct {
+		name    string
+		running []int
+		want    []int
+	}{
+		{"one started before the write", []int{60, 61}, []int{61}},
+		{"one whose start can't be read", []int{62}, []int{62}},
+	} {
+		codexApp.Lock()
+		codexApp.seen, codexApp.route, codexApp.stale, codexApp.spent = false, "", nil, false
+		codexApp.Unlock()
+		s.running = c.running
+		if got := step(); !slices.Equal(got, c.want) {
+			t.Fatalf("%s: ended %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	// later, a takeover that starts while magpie runs restarts every
+	// app-server, however recently started
+	codexApp.Lock()
+	codexApp.seen, codexApp.route, codexApp.stale, codexApp.spent = false, "", nil, false
+	codexApp.Unlock()
+	s.on, s.running = false, []int{60}
+	step()
+	s.on = true
+	if got := step(); !slices.Equal(got, []int{60}) {
+		t.Fatalf("the takeover starting while magpie runs: ended %v, want [60]", got)
 	}
 }
 

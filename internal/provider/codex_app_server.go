@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -278,7 +279,38 @@ var (
 	codexTurnRunning   = func(home string, now, since time.Time) bool { return codexTurnOpen(home, now, since) }
 	codexSessionsQuiet = func(home string, now time.Time, d time.Duration) bool { return codexSessionsQuietFor(home, now, d) }
 	codexServerStart   = proc.Started
+	codexConfigWritten = func(home string) (time.Time, error) {
+		fi, err := os.Stat(filepath.Join(home, "config.toml"))
+		if err != nil {
+			return time.Time{}, err
+		}
+		return fi.ModTime(), nil
+	}
 )
+
+// codexReadTakeover is the app-servers of pids that started after Codex's
+// config.toml was last written: at magpie's first look on a used-up
+// account, they read the takeover magpie is in as they started, and need
+// no end. After magpie restarts (an update, a quit and open) mid-takeover,
+// those are mostly the app-servers the previous magpie already restarted
+// for it, and ending one again brought up the ChatGPT app's "hit a snag"
+// page (#5550, bitssly on X a minute after a self-update; #6140). magpie
+// writes config.toml only when its bytes change (edit.WriteAtomic), so a
+// start that writes nothing new keeps its time. An app-server whose start
+// or the config's time can't be read is not among them.
+func codexReadTakeover(home string, pids []int) map[int]bool {
+	written, err := codexConfigWritten(home)
+	if err != nil || written.IsZero() {
+		return nil
+	}
+	read := map[int]bool{}
+	for _, p := range pids {
+		if t, err := codexServerStart(p); err == nil && t.After(written) {
+			read[p] = true
+		}
+	}
+	return read
+}
 
 // codexServersSince is when the oldest of the app-servers pids started: a
 // turn started before it can't be running in any of them. It is zero,
@@ -658,12 +690,26 @@ func codexAppStep(ctx context.Context, now time.Time, busy func() (int, time.Tim
 		default:
 			c.why = "where Codex's config sends it changed"
 		}
+		// the first look on a used-up account: those started under the
+		// takeover already read it (codexReadTakeover)
+		var read map[int]bool
+		first := into && !c.seen && !c.switched
+		c.Unlock()
+		if first {
+			read = codexReadTakeover(home, pids)
+		}
+		c.Lock()
 		c.spent = c.spent || into
 		c.seen, c.route, c.out, c.switched, c.auto = true, route, out, false, false
 		c.changedAt = now
 		c.stale, c.stuck = map[int]int{}, false
 		for _, p := range pids {
-			c.stale[p] = 0
+			if !read[p] {
+				c.stale[p] = 0
+			}
+		}
+		if len(read) > 0 {
+			log.Printf("codex: the Codex app's app-server %v started under magpie's takeover and is left running", slices.Sorted(maps.Keys(read)))
 		}
 		c.Unlock()
 	}
