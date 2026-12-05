@@ -24,8 +24,14 @@ function fixture(lang, world) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (route.request().method() === "POST" && url.pathname.startsWith("/api/gateway/")) return json(world.answer);
     if (route.request().method() !== "GET" && url.pathname.startsWith("/api/")) return json({});
-    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" }, gatewayHeld: world.held });
+    if (url.pathname === "/api/state") {
+      // the state late, after the providers the card is drawn from
+      if (world.late) await new Promise((r) => setTimeout(r, 1500));
+      return json({ agents: [], profiles: [], settings: { lang, theme: "light" }, gatewayHeld: world.held });
+    }
     if (url.pathname === "/api/providers") {
+      // and every providers read after the first one slow, as on a cold start
+      if (world.late && world.providers++) await new Promise((r) => setTimeout(r, 20e3));
       return json({ providers: [], gateway: { running: false, mine: false, window: true, url: "http://127.0.0.1:8848", calls: [], groups: [], models: 0 } });
     }
     if (url.pathname === "/api/groups") return json({ groups: [] });
@@ -65,6 +71,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", fixture(lang, world));
         await page.goto("http://magpie.test/?view=gateway");
         await page.locator("#gateway .state").waitFor();
+        // both reads in: the state, which says what holds the port, and the
+        // providers, which the card is drawn from, in either order (#8728)
+        await page.waitForFunction(() => load.done && providers && !document.querySelector("#view-gateway.loading"));
         return { context, page };
       };
       const sub = (page) => page.locator("#gateway .sub");
@@ -74,6 +83,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const { context, page } = await open({ held: ts, answer: {} });
         assert.match(await sub(page).textContent(), w.tail);
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page scrolls sideways");
+        await context.close();
+      }
+      // the state read after the providers: the card names the holder as
+      // soon as the state is in, not after the next providers read (#8728)
+      {
+        const { context, page } = await open({ held: ts, answer: {}, late: true, providers: 0 });
+        assert.match(await sub(page).textContent(), w.tail);
         await context.close();
       }
       // another program, named

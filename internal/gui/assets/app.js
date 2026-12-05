@@ -4483,6 +4483,9 @@ async function load(again) {
     tintPanel();
     tintTitleBar();
     renderAgents();
+    // the Gateway card, drawn from a providers read that came first, says
+    // what holds its port from this state (#8728; the page's held hook)
+    if (view === "gateway") magpie.call("gateway", "held");
     readLoads(true);
     redrawSuffix();
     redrawNoNames();

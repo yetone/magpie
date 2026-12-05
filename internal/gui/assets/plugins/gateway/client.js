@@ -965,6 +965,8 @@ magpie.plugin("gateway", (ctx) => {
     callsShown = callsPage;
   };
   configured();
+  // what holds the port, as the last state read the held hook was asked on
+  let heldSeen = "null";
   ctx.onConfig(() => {
     configured();
     magpie.call("gateway", "calls");
@@ -1016,6 +1018,16 @@ magpie.plugin("gateway", (ctx) => {
     },
     // nothing read yet: the page's skeleton (#123)
     loading: renderGatewayLoading,
+    // the state came after the providers, with what holds the port: the
+    // card says so (#8728). Asked on every state read the page shows; one
+    // with the same holder as the last draws nothing, so a window's focus
+    // doesn't redraw the card.
+    held() {
+      const h = JSON.stringify(state.gatewayHeld ?? null);
+      if (h === heldSeen) return;
+      heldSeen = h;
+      if (providers && !$("#view-gateway").classList.contains("loading")) renderGateway();
+    },
     // opened from another page that had the list: drawn from it at once,
     // not left as empty cards until the new one is in (#123)
     draft() {
