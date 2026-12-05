@@ -130,6 +130,9 @@ type Library struct {
 	// hashes are the library's skills' hashes as this change read them
 	// (libHash); one taken from an agent's edit is read again
 	hashes map[string]string
+	// specNames are the names skills are given under in an agent that
+	// takes only the spec's (agentNames), read once for a change
+	specNames map[string]string
 	// untouched are the agents' copies takeEdits found unchanged since
 	// magpie made them, for the sync not to look through them again
 	untouched map[string]bool

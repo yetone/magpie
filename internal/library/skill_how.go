@@ -141,7 +141,10 @@ func SetSkillHow(agent, how string) (*Result, error) {
 // which leaves the copy as it is. A copy that differs from the library's
 // skill (edited in the agent) is kept aside rather than lost.
 func relink(agent, p, name string) (bool, error) {
-	current, err := copyIsFresh(p, hashDir(realDir(skillDir(name))), false)
+	// one given under another name (skill_specname.go) is current while
+	// it is as made from the library's skill as it is now
+	named, _, _ := renamed(p)
+	current, err := copyHolds(p, hashDir(realDir(skillDir(name))), named, false)
 	if err != nil {
 		return false, err
 	}
@@ -190,7 +193,8 @@ func (l *Library) behind(targets []*Target) map[string][]string {
 			if h == "" {
 				continue
 			}
-			current, _ := copyIsFresh(p, h, false)
+			named, _, _ := renamed(p)
+			current, _ := copyHolds(p, h, named, false)
 			if !current && !slices.Contains(out[s.Name], t.Agent.ID) {
 				out[s.Name] = append(out[s.Name], t.Agent.ID)
 			}

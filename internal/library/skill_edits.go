@@ -81,7 +81,7 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 				l.untouched[p] = true
 				continue
 			}
-			if sameTree(p, lib) {
+			if sameAsLibrary(p, lib) {
 				continue
 			}
 			edits = append(edits, edit{t.Agent.ID, p, at})
@@ -109,7 +109,7 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 					l.untouched = map[string]bool{}
 				}
 				l.untouched[p] = true
-			case !sameTree(p, lib):
+			case !sameAsLibrary(p, lib):
 				edits = append(edits, edit{agent, p, at})
 			}
 		}
@@ -155,8 +155,19 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 				res.fail(e.agent, "skill:"+s.Name, err)
 				continue
 			}
+			// a copy given under another name than the library's
+			// (skill_specname.go) gives the edit back with the library's
+			// own name line
+			named, _, was := renamed(e.path)
+			if named != "" {
+				if err := unname(e.path, was); err != nil {
+					res.fail(e.agent, "skill:"+s.Name, err)
+					continue
+				}
+			}
 			err := mirrorDir(e.path, lib)
 			delete(l.hashes, s.Name)
+			l.specNames = nil
 			if err != nil {
 				res.fail(e.agent, "skill:"+s.Name, err)
 				continue
@@ -164,7 +175,7 @@ func (l *Library) takeEdits(targets []*Target, res *Result) {
 			log.Printf("library: %s changed %s in its copy; the library takes it, and the other agents get it", e.agent, s.Name)
 			// made again, with a mark newer than the edit, so the copy isn't
 			// taken for edited once the library's changes after it
-			if err := copyIn(e.path, s.Name); err != nil {
+			if err := copyInAs(e.path, s.Name, named); err != nil {
 				res.fail(e.agent, "skill:"+s.Name, err)
 			}
 			res.changed(e.agent)

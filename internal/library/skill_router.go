@@ -323,7 +323,8 @@ func (l *Library) routedFor(t *Target, sharers []string, cp bool, inShared func(
 // skills routed, and its entry in the folder; with none routed, the entry
 // magpie made there goes, and its folder. An entry of magpie's by another
 // name (the router's before the user renamed it) goes either way.
-func (l *Library) placeRouter(t *Target, routed, slash map[string]bool, a *Applied, res *Result) {
+// sharers are the agents reading t's folder too (skillsSharers).
+func (l *Library) placeRouter(t *Target, sharers []string, routed, slash map[string]bool, a *Applied, res *Result) {
 	id := t.Agent.ID
 	name := l.routerName()
 	p := filepath.Join(t.Skills, name)
@@ -365,7 +366,12 @@ func (l *Library) placeRouter(t *Target, routed, slash map[string]bool, a *Appli
 		return
 	}
 	a.RouterUnnamed = unnamed
-	placeStubs(t, slash, at, res)
+	placeStubs(t, slash, at, res, func(n string) string {
+		if as := l.nameIn(t, sharers, n); as != "" {
+			return as
+		}
+		return n
+	})
 	if !routerEntry(p) || realDir(p) != realDir(dir) {
 		unlink(p) // magpie's, to an old folder: routerWhy left a user's alone
 		if err := dirLink(dir, p); err != nil {
@@ -917,9 +923,11 @@ func writeIfNot(p, s string) (bool, error) {
 
 // placeStubs writes the stub of each skill in slash and links it into t's
 // folder by the skill's name; at is where each one's SKILL.md is read
-// (writeRouter). An entry there that isn't magpie's is left as it is:
-// routedFor routes no skill with one.
-func placeStubs(t *Target, slash map[string]bool, at map[string]string, res *Result) {
+// (writeRouter). The stub's SKILL.md names it as named gives: the skill's
+// name, or one an agent that drops that name takes (skill_specname.go). An
+// entry there that isn't magpie's is left as it is: routedFor routes no
+// skill with one.
+func placeStubs(t *Target, slash map[string]bool, at map[string]string, res *Result, named func(string) string) {
 	id := t.Agent.ID
 	sd := stubsDir(t.Skills)
 	for _, n := range slices.Sorted(maps.Keys(slash)) {
@@ -928,7 +936,7 @@ func placeStubs(t *Target, slash map[string]bool, at map[string]string, res *Res
 		}
 		m, _ := readMeta(skillDir(n))
 		d := filepath.Join(sd, n)
-		w1, err := writeIfNot(filepath.Join(d, "SKILL.md"), stubText(n, m, at[n]))
+		w1, err := writeIfNot(filepath.Join(d, "SKILL.md"), stubText(named(n), m, at[n]))
 		if err != nil {
 			res.fail(id, "skill:"+n, err)
 			continue

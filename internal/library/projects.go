@@ -233,6 +233,9 @@ func (l *Library) syncFolder(p *Project, res *Result, hubs map[string]*Server) {
 	// (projectCopies): Antigravity's on every system, and on Windows a
 	// junction, magpie's link without the right to make a symlink
 	copies := map[string]bool{}
+	// and the name each is given under, where an agent reading it drops
+	// the skill's own (skill_specname.go): one folder, one name for all
+	as := map[string]string{}
 	for name, agents := range p.Skills {
 		if s := l.skill(name); s == nil || s.Dangling { // none, or its source is gone (skill_dangling.go)
 			continue
@@ -242,6 +245,9 @@ func (l *Library) syncFolder(p *Project, res *Result, hubs map[string]*Server) {
 				e := d + "/" + name
 				want[e] = name
 				copies[e] = copies[e] || p.Copy || projectCopies(id)
+				if specAgents[id] {
+					as[e] = l.agentNames()[name]
+				}
 			}
 		}
 	}
@@ -273,7 +279,7 @@ func (l *Library) syncFolder(p *Project, res *Result, hubs map[string]*Server) {
 	})
 	for _, e := range entries {
 		name := want[e]
-		switch err := p.place(e, name, copies[e]); {
+		switch err := p.place(e, name, copies[e], as[e]); {
 		case err == nil:
 			placed = append(placed, e)
 		case errors.Is(err, errForeign):
@@ -322,8 +328,10 @@ func (p *Project) keepOutOfGit() error {
 var errForeign = errors.New("not magpie's")
 
 // place puts a skill at e in the project: a link to the library's, or a
-// copy made again whenever the library's differs from it.
-func (p *Project) place(e, name string, asCopy bool) error {
+// copy made again whenever the library's differs from it. Given a name it
+// is a copy whose SKILL.md names it so (copyInAs).
+func (p *Project) place(e, name string, asCopy bool, named string) error {
+	asCopy = asCopy || named != ""
 	abs := filepath.Join(p.Dir, filepath.FromSlash(e))
 	// the entry is magpie's own link to the library: the folder it is in
 	// is what must be the project's
@@ -340,7 +348,7 @@ func (p *Project) place(e, name string, asCopy bool) error {
 			return nil
 		}
 		if !link {
-			current, err := copyIsFresh(abs, hashDir(realDir(skillDir(name))), false)
+			current, err := copyHolds(abs, hashDir(realDir(skillDir(name))), named, false)
 			if err != nil {
 				return err
 			}
@@ -358,7 +366,7 @@ func (p *Project) place(e, name string, asCopy bool) error {
 		}
 		return link(abs, name)
 	}
-	return copyIn(abs, name)
+	return copyInAs(abs, name, named)
 }
 
 // inside is an error when abs, links followed, isn't in the project's
