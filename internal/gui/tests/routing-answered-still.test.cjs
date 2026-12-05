@@ -137,12 +137,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           setTimeout(() => { o.disconnect(); res(n); }, 1000);
         }));
         assert(ticks >= 1 && ticks <= 30, `the dashes moved ${ticks} times in a second, not every frame`);
-        // the dot let go at the account fades and comes back, by the timer
+        // the dot let go at the account fades and comes back, by the timer:
+        // the opacity of the group the held dots are in, set once a tick
+        // (a property every dot inherited had their style worked out again)
         await page.waitForFunction(() => document.querySelector(".rt-sky .pkt.held"), null, { timeout: 15000 });
         assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held")).animationName), "none");
-        const fade = () => page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held")).opacity);
+        const fade = () => page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity);
         const fadeWas = await fade();
-        await page.waitForFunction((was) => getComputedStyle(document.querySelector(".rt-sky .pkt.held")).opacity !== was, fadeWas);
+        await page.waitForFunction((was) => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity !== was, fadeWas);
         assert.match((await fold.locator("em").textContent()).trim(), new RegExp("^ag-2: " + (await say("answering…")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
         // opened, the key with the request is the one that flows

@@ -79,9 +79,12 @@ const init = () => {
   window.__hidden = false;
   Object.defineProperty(document, "hidden", { configurable: true, get: () => window.__hidden });
   window.__visibility = (hidden) => { window.__hidden = hidden; document.dispatchEvent(new Event("visibilitychange")); };
+  // each dot once: a dot held at its account moves into the group that
+  // fades the held ones, the same dot and not another play
+  const dots = new WeakSet();
   new MutationObserver((records) => {
     for (const record of records) for (const node of record.addedNodes) {
-      if (node.nodeType === 1 && node.matches(".pkt")) window.__packets++;
+      if (node.nodeType === 1 && node.matches(".pkt") && !dots.has(node)) { dots.add(node); window.__packets++; }
     }
   }).observe(document, { childList: true, subtree: true });
   window.__seenFrame = false;

@@ -130,6 +130,10 @@ function routingPage(part) {
   sky.setAttribute("class", "rt-sky");
   sky.setAttribute("aria-hidden", "true");
   stage.append(wires, flows, srcs, hub, list, sky);
+  // the dots held at their accounts, faded together (slowTick)
+  const heldG = document.createElementNS(NS, "g");
+  heldG.setAttribute("class", "rt-held");
+  sky.appendChild(heldG);
   const foot = el("div", "rt-foot");
   const cap = el("p", "rt-cap");
   cap.setAttribute("aria-live", "polite");
@@ -2567,15 +2571,16 @@ function routingPage(part) {
   let flowAsked = 0, sight = null, scrolled = 0;
   // The copies' dashes move 8px each .7s (--rt-dash on flows), and a dot
   // held at an account while it answers fades to .45 and back each 1.2s
-  // (--rt-held on sky), both set from a timer 15 times a second, not by
-  // CSS animations: Chromium draws an animated dash offset, or an SVG
-  // dot's opacity under its drop shadow, on the main thread every frame,
-  // and each flowing wire spans the stage. With five requests in flight
-  // the Routing page took a quarter of a core and more in WebView2
-  // (chenxiang, #5467). The timer runs only while a wire flows or a dot
-  // is held and in sight. With motion reduced (the system's or Settings')
+  // (the opacity of the group they are in), both set from a timer 15
+  // times a second, not by CSS animations: Chromium draws an animated
+  // dash offset, or an SVG dot's opacity under its drop shadow, on the
+  // main thread every frame, and each flowing wire spans the stage. With
+  // five requests in flight the Routing page took a quarter of a core and
+  // more in WebView2 (chenxiang, #5467). The timer runs only while a wire
+  // flows or a dot is held and in sight.
+  // With motion reduced (the system's or Settings')
   // nothing moves, but what is in flight still shows: the flowing wires
-  // fade to .45 and back each 1.2s instead (--rt-fade on flows), and the
+  // fade to .45 and back each 1.2s instead (the opacity of flows), and the
   // held dot fades as it does with motion on. Standing still, a request
   // in flight read as one over, and the Windows app's Routing page as
   // having lost its animation (vantiboolean).
@@ -2586,17 +2591,22 @@ function routingPage(part) {
     if (!slowNeeded()) {
       // stopped where it was, a dot held on would stay faded and still
       clearInterval(slowTimer); slowTimer = 0;
-      for (const k of ["--rt-dash", "--rt-fade"]) flows.style.removeProperty(k);
-      sky.style.removeProperty("--rt-held");
+      flows.style.removeProperty("--rt-dash");
+      flows.style.removeProperty("opacity");
+      heldG.style.removeProperty("opacity");
       return;
     }
     const now_ = performance.now(), fade = (1 - .55 * (1 - Math.cos(2 * Math.PI * (now_ % 1200) / 1200)) / 2).toFixed(3);
+    // a fade is the opacity of the one layer or group it fades: a custom
+    // property set on the layer is inherited, and Chromium worked out the
+    // style of every wire and dot under it again 15 times a second, a
+    // cost that grew with the requests in flight (9Unscientific on X)
     if (flowing.size) {
-      const calm_ = still();
-      flows.style.setProperty(calm_ ? "--rt-fade" : "--rt-dash", calm_ ? fade : (-(now_ % 700) / 700 * 8).toFixed(2) + "px");
-      flows.style.removeProperty(calm_ ? "--rt-dash" : "--rt-fade");
+      if (still()) { flows.style.opacity = fade; flows.style.removeProperty("--rt-dash"); }
+      else { flows.style.setProperty("--rt-dash", (-(now_ % 700) / 700 * 8).toFixed(2) + "px"); flows.style.removeProperty("opacity"); }
     }
-    if (holds.size) sky.style.setProperty("--rt-held", fade);
+    if (holds.size) heldG.style.opacity = fade;
+    else heldG.style.removeProperty("opacity");
   }
   function slowMove() {
     if (slowTimer || !slowNeeded()) return;
@@ -6522,11 +6532,13 @@ function routingPage(part) {
         away(carrier);
         carrier = null;
         dot.classList.add("held");
+        heldG.appendChild(dot);
         holds.add(dot);
         rest(dot, () => wiresNow(seat).map((p) => ({ p })));
         slowMove();
         await until(() => g !== gen || rt().tries[i].done);
         holds.delete(dot);
+        sky.appendChild(dot);
         if (g !== gen) break;
         r = rt();
         if (!routes.has(id)) break;

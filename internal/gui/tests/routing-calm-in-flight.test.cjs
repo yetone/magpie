@@ -103,9 +103,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await dashes(), first, "the dashes stood still");
         // the dot held at each account fades too
         await page.waitForFunction(() => document.querySelector(".rt-sky .pkt.held"), null, { timeout: 15000 });
-        const held = () => page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held")).opacity);
+        const held = () => page.evaluate(() => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity);
         const heldWas = await held();
-        await page.waitForFunction((was) => getComputedStyle(document.querySelector(".rt-sky .pkt.held")).opacity !== was, heldWas);
+        await page.waitForFunction((was) => getComputedStyle(document.querySelector(".rt-sky .pkt.held").closest("g")).opacity !== was, heldWas);
         // no bird is left on the stage once it has faded
         assert.equal(await page.locator(".rt-flier:not(.calm)").count(), 0);
 
@@ -113,13 +113,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         send(route(2, [at(1, true)]), route(3, [at(2, true)]));
         await page.waitForFunction(() => !document.querySelector(".rt-accts li.now"));
         await page.waitForFunction(() => !document.querySelector(".rt-flows path"));
-        await page.waitForFunction(() => !document.querySelector(".rt-flows").style.getPropertyValue("--rt-fade"));
+        await page.waitForFunction(() => !document.querySelector(".rt-flows").style.opacity);
         assert.equal(await layer(), 1);
         assert.equal(await page.evaluate(() => new Promise((res) => {
           let n = 0;
           const o = new MutationObserver(() => n++);
           o.observe(document.querySelector(".rt-flows"), { attributes: true, attributeFilter: ["style"] });
-          o.observe(document.querySelector(".rt-sky"), { attributes: true, attributeFilter: ["style"] });
+          o.observe(document.querySelector(".rt-sky"), { attributes: true, attributeFilter: ["style"], subtree: true });
           setTimeout(() => { o.disconnect(); res(n); }, 400);
         })), 0, "the timer stopped");
         assert.deepEqual(errors, []);
