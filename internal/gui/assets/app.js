@@ -20241,7 +20241,7 @@ function renderSettings() {
   renderDisabledModels(s);
   modDraw("translateFill", () => import("./translatemodel.js"), () => translateFill($("#modelsMoreList"), s, keep));
   renderRedact(s, keep);
-  renderDiscovery(s, keep);
+  modDraw("renderDiscovery", () => import("./accountdiscovery.js"), () => renderDiscovery(s, keep));
   renderSessionReads(s);
   renderGatewayKeep(s, keep);
   renderOTel(s, keep);
@@ -21732,43 +21732,6 @@ const REDACT_KINDS = [
   ["bucket", "Cloud storage buckets", "The bucket in s3://, gs://, oss://, cos:// and storage URLs; the path in it stays", false],
 ];
 
-// renderDiscovery: whether magpie serves the agents' own sign-ins (#1535), set on its own
-function renderDiscovery(s, keep) {
-  const box = $("#discoveryList");
-  const r = el("div", "row pref");
-  const who = el("div", "who");
-  who.append(el("div", "name", t("Subscription accounts")),
-    el("div", "sub", s.noAccountsEnv
-      ? t("Off for this run: MAGPIE_NO_ACCOUNTS is set")
-      : t("Read the accounts your agents are signed in to (Claude Code, Codex, Copilot, Cursor and others: their files and the Keychain) and serve them. Off, magpie reads none of them; API-key providers work as before")));
-  const val = el("div", "val");
-  const on = !s.noAccountDiscovery && !s.noAccountsEnv;
-  val.append(segs([["off", t("Off")], ["on", t("On")]], on ? "on" : "off", async (v) => {
-    if ((v === "on") === on) return;
-    // Off takes every subscription out of magpie at once, and a click that
-    // didn't mean that left a user with none working and no word why
-    // (#1761): it asks first, naming the subscriptions that stop
-    if (v === "off" && !(await confirmAction(t("Turn off subscription accounts?"), await discoveryOffWarning(), t("Turn them off")))) {
-      renderSettings();
-      return;
-    }
-    writingPrefs(api("settings/account-discovery", { off: v === "off" }))
-      .then((ns) => { prefs = state.settings = ns; renderSettings(); refreshAfterSync(); })
-      .catch(settingsErr);
-  }));
-  r.append(who, val);
-  // sign-in pages left to a browser the user picks (max2020 on Discord)
-  const o = el("div", "row pref");
-  o.id = "signInOpenRow";
-  const ow = el("div", "who");
-  ow.append(el("div", "name", t("Open sign-in pages in the browser")),
-    el("div", "sub", t("Adding an account opens its sign-in page in your default browser. Off, magpie only shows the link, to copy into the browser you sign in with")));
-  const ov = el("div", "val");
-  ov.append(segsOO(!s.signInLinkOnly, (v) => savePrefs({ ...keep, signInLinkOnly: !v })));
-  o.append(ow, ov);
-  box.replaceChildren(r);
-  $("#signInOpenList").replaceChildren(o);
-}
 // what turning discovery off stops: the subscriptions signed in now, by
 // name, the Providers list read for it when no page has yet
 async function discoveryOffWarning() {
