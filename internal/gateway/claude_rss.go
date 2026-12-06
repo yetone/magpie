@@ -19,9 +19,12 @@ import (
 // same cached prefix.
 //
 // The budget is an eighth of what magpie's processes may use (memLimit on
-// Linux, the computer's memory elsewhere), claudeRunFloor at least; where
-// neither is known, claudeRunUnknown. A Claude Code holds ~100 MiB of its
-// own at the start (claudeRoom).
+// Linux, the computer's memory elsewhere), claudeRunFloor at least, and
+// half of it at most: the floor alone was twice a 512 MiB container, so
+// there a run grew until the kernel's OOM killer ended the container
+// before it was ever let go (precis1onz on X). Where neither is known,
+// claudeRunUnknown. A Claude Code holds ~100 MiB of its own at the start
+// (claudeRoom).
 const (
 	claudeRunFloor   = 1 << 30
 	claudeRunUnknown = 4 << 30
@@ -48,8 +51,8 @@ func claudeRunBudget() (int64, string) {
 			runBudget.n, runBudget.why = claudeRunUnknown, "memory not known"
 			return
 		}
-		runBudget.n = max(limit/8, claudeRunFloor)
-		runBudget.why = fmt.Sprintf("an eighth of %d MiB (%s), %d MiB at least", limit>>20, why, claudeRunFloor>>20)
+		runBudget.n = min(max(limit/8, claudeRunFloor), limit/2)
+		runBudget.why = fmt.Sprintf("an eighth of %d MiB (%s), %d MiB at least, half at most", limit>>20, why, claudeRunFloor>>20)
 	})
 	return runBudget.n, runBudget.why
 }

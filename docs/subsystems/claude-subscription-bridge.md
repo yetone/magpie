@@ -2107,7 +2107,10 @@ claude-tui-helper`, with the claude that holds the memory under it: read
 alone, the helper's few MiB kept a bloated claude idle turn after turn.
 The runs list (`magpie claude-code`) shows the same figure. The budget is an eighth of the
 memory magpie may use (`memLimit` on Linux, `proc.MemTotal` elsewhere), at
-least 1 GiB, 4 GiB where neither is known. It is read once per process.
+least 1 GiB and at most half of that memory (256 MiB in a 512 MiB
+container, where the 1 GiB floor alone could never be reached before the
+kernel's OOM killer), 4 GiB where neither is known. It is read once per
+process.
 
 - A whole turn (`ended`, stop) over the budget: the run, kept idle as the
   turn ended, is let go unless its next turn has taken it already. Its

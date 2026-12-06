@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,6 +160,14 @@ func TestClaudeRunBudgetScalesWithMemory(t *testing.T) {
 	putMeminfo(t, root, "MemTotal:       2097152 kB\n")
 	if n := budget(); n != claudeRunFloor {
 		t.Fatalf("2 GiB holds a run of %d MiB, not the floor", n>>20)
+	}
+	// under 2 GiB the floor would be more than half: a 512 MiB container
+	// was ended by the kernel before a run reached it (precis1onz on X)
+	for _, c := range []struct{ kb, want int64 }{{1048576, 512 << 20}, {524288, 256 << 20}} {
+		putMeminfo(t, root, fmt.Sprintf("MemTotal:       %d kB\n", c.kb))
+		if n := budget(); n != c.want {
+			t.Fatalf("%d MiB holds a run of %d MiB, want %d", c.kb>>10, n>>20, c.want>>20)
+		}
 	}
 }
 
