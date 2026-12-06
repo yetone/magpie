@@ -280,6 +280,17 @@ switch. No shell is not the same as safe.**
   Refuse it, or put it after "--" when the program honours that.
 - Seen 1× (2026-12-03).
 
+**A stand-in for a failed read never overwrites a newer value.**
+- A failed /wham read handed back the last good reading kept on disk
+  (keepLast), which looked like a fresh one. readAllowances wrote its
+  80% over the 84% a reply's headers had told since, the cap check took
+  the drop for a renewed window, and an account went to 92% of a 90%
+  cap (#9237, e4f8532fcc).
+- A fallback that stands in for a failed read keeps what is known
+  already when that is newer. Test it with a newer value written
+  between the good read and the failed one.
+- Seen 1× (2026-12-06).
+
 **A file another process rewrites is read as possibly half-written.**
 - #1928's host.js `mdev()` read models.json while catalog.Sync rewrote it
   in place, and could drop the catalog on a half-written read (194b2fd3c).
@@ -559,7 +570,11 @@ and its failure message counts against what it compared.**
   test was right; the code did the extra work (fixed in 39e4b9934).
 - Run such a test with `-count=10 -cpu 1,4` before calling its bound
   measured.
-- Seen 1× (2026-11-16).
+- 12-06: #9137's cap fix passed many-core runs, but
+  TestCapOverrunAfterAFailedRead/3 was still red 17 of 60 at -cpu 1 on
+  mote (#9237). One P put the failed read between two turns, where a
+  stale reading went over a reply's newer usage (e4f8532fcc).
+- Seen 2× (2026-11-16, 2026-12-06).
 
 **An edit to a file a cache is keyed by costs every user a rebuild.**
 internal/usage's requests-v1.bin is named by a hash of rowSource's
