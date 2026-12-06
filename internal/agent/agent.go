@@ -305,6 +305,10 @@ type Agent struct {
 	// as the app's own config says; false where that can't be read. The
 	// Agents page says where the models went (BoYanZh, #9088).
 	MenuIn func() (name string, off bool)
+	// MenuOf is the id of the agent MenuIn names (Paseo's: claude). The
+	// app passes each model to that agent here, which serves it only
+	// while it is on magpie itself (MenuNotOn; BoYanZh on Discord).
+	MenuOf string
 	// EndFailover takes out what account failover wrote, for magpie
 	// quitting: left there, the agent would be pointed at a gateway that
 	// no longer answers, and retry till magpie is open again (Leon920717

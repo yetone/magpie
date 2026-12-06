@@ -107,7 +107,8 @@ type model struct {
 
 	// failover: what an agent going through magpie for account failover
 	// alone, not connected, says of it (agent.FailoverSaid, #1385), or one
-	// on magpie through another app's gateway (agent.ThroughSaid)
+	// on magpie through another app's gateway (agent.ThroughSaid), or an
+	// app whose menu's agent isn't on magpie (agent.MenuNotOnSaid)
 	failover []string
 
 	page      page
@@ -213,6 +214,10 @@ func (m *model) reload() {
 		m.failover[i] = a.FailoverSaid()
 		if m.failover[i] == "" {
 			m.failover[i] = a.ThroughSaid()
+		}
+		// Paseo's Claude Code not on magpie (agent.MenuNotOn, BoYanZh on Discord)
+		if m.failover[i] == "" {
+			m.failover[i] = agent.MenuNotOnSaid(a, m.agents)
 		}
 	}
 	switch m.page {

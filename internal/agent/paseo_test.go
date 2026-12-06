@@ -171,3 +171,51 @@ func TestPaseoMenuIsClaudeCodes(t *testing.T) {
 		t.Error("off no longer said after connecting")
 	}
 }
+
+// Paseo hands each model in its Claude Code menu to the Claude Code here,
+// which answers /login for them until it is on magpie itself: Paseo's row
+// says so then, and only then (BoYanZh on Discord). magpie never connects
+// Claude Code for it.
+func TestPaseoSaysClaudeCodeNotOnMagpie(t *testing.T) {
+	home := syncHome(t)
+	t.Setenv("PASEO_HOME", "")
+	if err := provider.Save(provider.Provider{ID: "deepseek", Name: "DeepSeek", Chat: "https://api.deepseek.com/v1", Key: "k", Models: []string{"pro"}}); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(home, ".paseo"), 0o755)
+	p := paseo(home)
+	if p.MenuOf != "claude" || MenuOfHere(p) != "claude" {
+		t.Fatalf("Paseo's menu is %q's", MenuOfHere(p))
+	}
+	said := func() string { return MenuNotOnSaid(p, All()) }
+	if s := said(); s != "" {
+		t.Errorf("Paseo not connected, yet says %q", s)
+	}
+	if err := p.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(home, ".claude", "settings.json")
+	writeFile(t, cfg, `{}`)
+	cc, err := Find("claude")
+	if err != nil || !cc.Detected() {
+		t.Fatalf("Claude Code not found: %v", err)
+	}
+	if b := MenuNotOn(p, All()); b == nil || b.ID != "claude" {
+		t.Fatalf("Claude Code not connected, yet MenuNotOn is %v", b)
+	}
+	if s := said(); !strings.Contains(s, "connect Claude Code to magpie first") || !strings.Contains(s, "Paseo's Claude Code menu answer /login") {
+		t.Errorf("said %q", s)
+	}
+	if cc.Wired() || readFile(cfg) != `{}` {
+		t.Errorf("Claude Code's config was changed: %s", readFile(cfg))
+	}
+	if err := cc.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if !cc.Wired() {
+		t.Fatal("Claude Code not connected by Connect")
+	}
+	if s := said(); s != "" {
+		t.Errorf("Claude Code connected, yet says %q", s)
+	}
+}

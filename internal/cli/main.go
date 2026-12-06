@@ -952,6 +952,15 @@ func set(a *agent.Agent, key, value string) error {
 			fmt.Println(muted.Render("  ↻ " + n))
 		}
 	}
+	// Paseo connected while its Claude Code isn't: its menu's models
+	// answer /login (agent.MenuNotOn, BoYanZh on Discord)
+	if id := agent.MenuOfHere(a); id != "" {
+		if b, err := agent.Find(id); err == nil {
+			if said := agent.MenuNotOnSaid(a, []*agent.Agent{b}); said != "" {
+				fmt.Println(muted.Render("  " + said + " (magpie " + id + " <model> connects it)"))
+			}
+		}
+	}
 	saidLinked(linked)
 	return nil
 }
@@ -1136,6 +1145,11 @@ func list(agents []*agent.Agent, detectedOnly bool, dimFrom int) error {
 			said := a.FailoverSaid()
 			if said == "" {
 				said = a.ThroughSaid()
+			}
+			// Paseo's Claude Code not on magpie: its menu's models answer
+			// /login (agent.MenuNotOn, BoYanZh on Discord)
+			if said == "" {
+				said = agent.MenuNotOnSaid(a, agents)
 			}
 			if said != "" {
 				r.vals += label.Render("  ·  " + said)

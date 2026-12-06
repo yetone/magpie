@@ -321,6 +321,10 @@ type agentJSON struct {
 	// Claude Code); MenuOff: it has that one turned off (#9088)
 	MenuIn  string `json:"menuIn,omitempty"`
 	MenuOff bool   `json:"menuOff,omitempty"`
+	// MenuConnect: that agent's id while it is here and not connected
+	// itself (agent.MenuNotOn), so its models answer /login until it is;
+	// the row says so and connects it (BoYanZh on Discord)
+	MenuConnect string `json:"menuConnect,omitempty"`
 	// CLIMissing: its settings are here, its CLI isn't (#843), which
 	// the row says with none of its settings offered (#2177), and Install
 	// another agent offers it again where magpie knows how
@@ -4073,6 +4077,21 @@ func agentNames(as []*agent.Agent) []string {
 	return out
 }
 
+// menuConnect keeps a row's MenuConnect only while that agent is here and
+// not connected, as agent.MenuNotOn judges it, from the Wired its own row
+// was read with rather than reading its config again on every poll
+func menuConnect(rows []agentJSON) {
+	wired := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		wired[r.ID] = r.Wired
+	}
+	for i, r := range rows {
+		if on, here := wired[r.MenuConnect]; !here || on {
+			rows[i].MenuConnect = ""
+		}
+	}
+}
+
 // withLinked adds to s's notice what the change to a switched in the
 // agents linked to it (agent.Linked: Orca with the Codex it runs)
 func withLinked(s *stateJSON, l agent.Linked) {
@@ -4146,6 +4165,7 @@ func state() stateJSON {
 		}
 		if a.MenuIn != nil && aj.Wired {
 			aj.MenuIn, aj.MenuOff = a.MenuIn()
+			aj.MenuConnect = agent.MenuOfHere(a) // kept below only if that one isn't connected
 		}
 		if aj.Wired {
 			aj.Along = agentNames(agent.Along(a, ranBy))
@@ -4217,6 +4237,7 @@ func state() stateJSON {
 		}
 		s.Agents = append(s.Agents, aj)
 	}
+	menuConnect(s.Agents)
 	if ps, err := profile.Load(); err == nil {
 		for _, n := range profile.Names(ps) {
 			pj := profileJSON{Name: n, Summary: profile.Summary(ps[n]), Agents: profile.DetailsIn(ps[n], all), InUse: profile.InUse(ps[n], detected, now)}

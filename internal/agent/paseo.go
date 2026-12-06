@@ -178,6 +178,7 @@ func paseo(home string) *Agent {
 		MenuIn: func() (string, bool) {
 			return "Claude Code", paseoClaudeOff(path)
 		},
+		MenuOf: "claude",
 		Fields: []Field{{
 			Key: "provider", Label: "provider",
 			Get: func() string {

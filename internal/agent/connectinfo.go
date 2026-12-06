@@ -117,6 +117,48 @@ func (a *Agent) ThroughSaid() string {
 	return ""
 }
 
+// MenuNotOn is, for a connected app that puts magpie's models in
+// another agent's menu (MenuIn), that agent when it is here, of all, and
+// not connected itself, as its own row judges it (Wired): the app hands
+// each model to it, and until it is on magpie each one answers as its own
+// sign-in would, Paseo's Claude Code with /login (BoYanZh on Discord).
+// One in a WSL distro is that distro's. nil otherwise.
+func MenuNotOn(a *Agent, all []*Agent) *Agent {
+	id := MenuOfHere(a)
+	if id == "" || !a.Wired() {
+		return nil
+	}
+	for _, b := range all {
+		if b.ID == id && b.Detected() && !b.Wired() {
+			return b
+		}
+	}
+	return nil
+}
+
+// MenuOfHere is the id of the agent whose menu a puts magpie's models in
+// (MenuOf), the one in a's own WSL distro; "" for none.
+func MenuOfHere(a *Agent) string {
+	if a.MenuIn == nil || a.MenuOf == "" {
+		return ""
+	}
+	if a.WSL != "" {
+		return a.MenuOf + "@wsl:" + a.WSL
+	}
+	return a.MenuOf
+}
+
+// MenuNotOnSaid is MenuNotOn in the words the CLI and the TUI say it
+// in, "" when there is nothing to say.
+func MenuNotOnSaid(a *Agent, all []*Agent) string {
+	b := MenuNotOn(a, all)
+	if b == nil {
+		return ""
+	}
+	name, _ := a.MenuIn()
+	return "connect " + b.Name + " to magpie first: until then the models in " + a.Name + "'s " + name + " menu answer /login"
+}
+
 // startsWith is, for an agent that reads magpie's models only as it
 // starts, how to find its processes (patterns for pgrep -f), the files it
 // reads them from, and the part of those files magpie writes for it. The
