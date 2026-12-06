@@ -210,7 +210,7 @@ func init() {
 	// the plugin reads cursor-agent's token as the built-in does.
 	movers["cursor"] = &mover{
 		pkg:    "@magpie-community/opencode-cursor-auth",
-		min:    "0.2.71", // 0.2.71: a Claude Code turn whose user message is only <system-reminder> blocks after tool results stays on the same Cursor Run, the reminder folded into the last tool result, instead of starting a new Run that lost the prompt cache; and a Run left waiting on results lets go of its reservation once a later Run of the conversation has finished, so the next turn resumes from that Run's checkpoint (plugins#2062); the reasons for earlier mins are in this line's git history
+		min:    "0.2.72", // 0.2.72: a Run near its lifetime deadline hands the step to a fresh retained Run built from the history, so the rest of the turn stays on one Run and its end keeps a checkpoint, instead of every later step going stateless; a Run is kept 25 minutes, so it takes results for 15 instead of 5 (plugins#2105); and a call Claude Code gives back with its schema's default filled in, or a Gemini model's JSON-text object given back as the object, continues its Run (plugins#2106); the reasons for earlier mins are in this line's git history
 		agents: []string{"cursor"},
 		out: func() ([]Moving, error) {
 			if CursorExecutable() == "" || cursorSignedOut() {
