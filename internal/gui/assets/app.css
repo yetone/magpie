@@ -3872,6 +3872,9 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 /* a font typed in a browser tab that it can't draw (webfonts.js) */
 .proto-menu .pm-item:disabled { background: none; }
 .proto-menu .pm-item:disabled .pm-name { color: var(--muted); }
+/* what a menu of ticks does with them, under them (openProtoMenu's go) */
+.proto-menu .pm-item.pm-go { margin-top: 4px; box-shadow: 0 -1px 0 var(--line-2); border-radius: 0 0 7px 7px; }
+.proto-menu .pm-go .pm-name { color: var(--mark); font-weight: calc(600 + var(--ui-shift, 0)); }
 .proto-menu .pm-tick { width: 14px; height: 16px; flex: none; display: grid; place-items: center; color: var(--fg); }
 /* a menu of actions, where nothing is or can be ticked, keeps no room for
    a tick: its items line up with its heading */

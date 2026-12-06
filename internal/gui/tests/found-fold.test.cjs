@@ -105,6 +105,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.waitForTimeout(200);
       assert.equal(await rows(page).count(), 5);
       await page.locator("#view-library button.lib-importall").click();
+      await page.locator(".proto-menu .pm-go").click();
       await page.waitForTimeout(300);
       assert.equal(posts[0].length, 52);
     });

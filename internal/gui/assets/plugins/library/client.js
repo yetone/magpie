@@ -4049,7 +4049,7 @@ magpie.plugin("library", (ctx) => {
       }
       fill();
       body.append(list, offHead, offList);
-      if (picking && !pickBrought) body.append(pickBar(all));
+      if (picking) body.append(pickBar(all));
       const after = el("div", "after-list");
       after.append(button(t("＋ Add server"), "", () => editServer(null)));
       body.append(after, mcpMorePart());
@@ -4078,7 +4078,6 @@ magpie.plugin("library", (ctx) => {
       body.append(foldedFound("mcp", found.map(foundServerRow), pickFound === "servers"));
       if (pickFound === "servers") body.append(foundPickBar("servers"));
     }
-    if (picking && pickBrought && lib.servers.length) body.append(pickBar(all));
     if (!agentless() && (lib.servers.length || lib.projects.length)) renderProjects(body, "mcp");
     const skip = shownAgents().filter((a) => !a.mcp);
     if (skip.length) body.append(el("p", "lib-aside", t("{agents} has no MCP servers magpie can write.", { agents: skip.map((a) => a.name).join(", ") })));
@@ -5815,7 +5814,7 @@ magpie.plugin("library", (ctx) => {
     haveIcons(have, s.agents, "sameMCP", { make: icon });
     row.append(mark(f.icon, s.transport === "stdio" ? GLYPH.cmd : GLYPH.web), who, have);
     if (f.others?.length) row.append(tag(t("differs in {agents}", { agents: f.others.map(nameOf).join(", ") }), "warn", t("{agents} has another server by this name; bringing this one in leaves that one as it is", { agents: f.others.map(nameOf).join(", ") })));
-    const b = button(t("Bring in"), "action", () => change("servers/import", { name: s.name }, t("{name} is in the library now", { name: s.name })));
+    const b = button(t("Bring in"), "action", (e, b) => bringInMenu(b, "servers", [f]));
     b.title = t("Keeps it in the library: {agents} go on having it, and you can give it to the others", { agents: s.agents.map(nameOf).join(", ") });
     // gone from the agents' own MCP settings without bringing it in first
     // (#1618), as a skill of their own is (#1303)
@@ -8568,7 +8567,7 @@ magpie.plugin("library", (ctx) => {
       body.append(box);
       // under the list, so the skills stay where they were above it
       if (all.length) body.append(skillMorePart());
-      if (picking && !pickBrought) body.append(pickBar(all));
+      if (picking) body.append(pickBar(all));
     }
     if (lib.newSkills?.length) renderNewSkills(body);
     // no agent here: nothing of agents' own skills, projects or folders
@@ -8594,13 +8593,7 @@ magpie.plugin("library", (ctx) => {
       // every one at once, rather than a click for each
       if (found.length > 1) {
         const names = found.map((f) => f.name);
-        const all = button(t("Bring in all"), "action lib-updall lib-importall", async (e, b) => {
-          b.classList.add("busy");
-          b.textContent = t("Bringing in…");
-          await importAllSkills(names);
-          b.classList.remove("busy");
-          b.textContent = t("Bring in all");
-        });
+        const all = button(t("Bring in all"), "action lib-updall lib-importall", (e, b) => bringInMenu(b, "skills", found));
         all.title = t("Brings the {n} skills into the library: the agents that have them go on having them, and you can give them to the others", { n: names.length });
         rh.append(foundPickButton("skills"), all);
       }
@@ -8608,14 +8601,10 @@ magpie.plugin("library", (ctx) => {
       // picking, every row is there to be picked
       if (found.length) body.append(foldedFound("skills", found.map(foundSkillRow), pickFound === "skills"));
       if (pickFound === "skills") body.append(foundPickBar("skills"));
-      else if (picking && pickBrought) body.append(pickBar(all));
       // an agent's own by a library skill's name is its own still, the
       // library's given to it or not (629911dw on X), and settled here
       if (sameShown().length) body.append(foldedFound("same-name", sameShown().map(sameNameRow)));
     }
-    // the last ones brought in: the list they came from is gone, and the
-    // bar is where it was
-    if (picking && pickBrought && !body.querySelector(".lib-pickbar")) body.append(pickBar(all));
     if (lib.skills.length || lib.projects.length) renderProjects(body, "skills");
     const skip = shownAgents().filter((a) => !a.skills);
     if (skip.length) body.append(el("p", "lib-aside", t("{agents} has no skills folder.", { agents: skip.map((a) => a.name).join(", ") })));
@@ -8730,9 +8719,6 @@ magpie.plugin("library", (ctx) => {
   // on X: bringing in one agent's and giving them to the others was a
   // click for each). "skills" or "servers", the list picking
   let pickFound = "";
-  // the library's picks are the ones just brought in from "In your
-  // agents": its bar is drawn where that list's was, under the pointer
-  let pickBrought = false;
   // the row a shift-click picks from: { set, name }
   let pickAnchor = null;
   const foundPicked = new Set();
@@ -9341,7 +9327,6 @@ magpie.plugin("library", (ctx) => {
       picking = picking ? "" : kind;
       picked.clear();
       pickErrs.clear();
-      pickBrought = false;
       pickAnchor = null;
       render();
     });
@@ -9361,9 +9346,7 @@ magpie.plugin("library", (ctx) => {
   // what's picked is a page's own: another page, or a list too short to
   // pick from, ends it, and a name no longer in the list isn't picked
   function pickingFor(kind, items) {
-    // the ones just brought in are picked, one alone too
-    if (picking && (picking !== kind || items.length < (pickBrought ? 1 : 2))) { picking = ""; picked.clear(); pickErrs.clear(); }
-    if (!picking) pickBrought = false;
+    if (picking && (picking !== kind || items.length < 2)) { picking = ""; picked.clear(); pickErrs.clear(); }
     if (pickFound && pickFound !== kind) endFoundPick();
     for (const n of picked) if (!items.some((x) => x.name === n)) picked.delete(n);
     for (const n of pickErrs.keys()) if (!items.some((x) => x.name === n)) pickErrs.delete(n);
@@ -9467,7 +9450,6 @@ magpie.plugin("library", (ctx) => {
       picking = kind;
       picked.clear();
       pickErrs.clear();
-      pickBrought = false;
       picked.add(name);
       pickAnchor = { set: picked, name };
     }
@@ -10577,23 +10559,6 @@ magpie.plugin("library", (ctx) => {
       } else report(res, agents.length
         ? (n === 1 ? t("{name} is in the library now, for {agents}", { name: names[0], agents: agents.join(", ") }) : t("{n} skills are in the library now, for {agents}", { n, agents: agents.join(", ") }))
         : (n === 1 ? t("{name} is in the library now", { name: names[0] }) : t("{n} skills are in the library now", { n })));
-      render();
-    } catch (e) {
-      status(e.message, "err", 6000);
-    }
-  }
-
-  // Every skill found in the agents brought in at once: one that couldn't be
-  // is said, and the others are brought in all the same.
-  async function importAllSkills(names) {
-    try {
-      const v = await api("library/skills/import-all", { names });
-      take(v);
-      const res = v.result || {}, no = res.unimported || [];
-      if (no.length) {
-        const p = no[0];
-        status(t("{name} wasn't brought in: {error}", { name: p.what.replace(/^skill:/, ""), error: p.error }) + (no.length > 1 ? " " + t("(and {n} more)", { n: no.length - 1 }) : ""), "warn", 8000);
-      } else report(res, t("{n} skills are in the library now", { n: names.length }));
       render();
     } catch (e) {
       status(e.message, "err", 6000);
@@ -12018,7 +11983,7 @@ magpie.plugin("library", (ctx) => {
     haveIcons(have, [...f.agents, ...(f.copies || [])], "sameSkills", { title: (name, ids) => f.agents.includes(ids[0]) ? name : name + " — " + t("{agents} has the very same files; bringing it in gives it the library's, its copy kept with the backups", { agents: name }) });
     row.append(glyph(GLYPH.skills), who, have);
     if (f.others?.length) row.append(tag(t("differs in {agents}", { agents: f.others.map(nameOf).join(", ") }), "warn", t("{agents} has another skill by this name; bringing this one in leaves that one as it is", { agents: f.others.map(nameOf).join(", ") })));
-    const b = button(t("Bring in"), "action", () => change("skills/import", { name: f.name }, t("{name} is in the library now", { name: f.name })));
+    const b = button(t("Bring in"), "action", (e, b) => bringInMenu(b, "skills", [f]));
     b.title = f.library ? t("Lists it in the library where it is, nothing moved: you can give it to any agent")
       : f.shared ? t("Keeps it where it is in the shared skills folder and links to it: you can give it to any agent")
       : f.link ? t("Keeps a link to where it is: {agents} go on having it, and you can give it to the others", { agents: [...f.agents, ...(f.copies || [])].map(nameOf).join(", ") })
@@ -12182,11 +12147,7 @@ magpie.plugin("library", (ctx) => {
     bar.append(every, el("span", "lib-pickn" + (n ? "" : " none"), n ? t("{n} selected", { n })
       : skills ? t("Pick skills to bring them in or take them out of your agents together") : t("Pick servers to bring them in together")), el("span", "grow"));
     if (n) {
-      // into the library, and picked there: the bar that takes this one's
-      // place gives them to the other agents with a chip each
-      const bring = button(t("Bring in"), "action lib-updall lib-pickimport", () => bringInPicked(kind, some, bring));
-      bring.title = skills ? t("Bring the skills picked into the library, picked there for you to give to the other agents")
-        : t("Bring the servers picked into the library, picked there for you to give to the other agents");
+      const bring = button(t("Bring in"), "action lib-updall lib-pickimport", () => bringInMenu(bring, kind, (skills ? foundShown() : foundServersShown()).filter((f) => foundPicked.has(skills ? f.name : f.server.name))));
       bar.append(bring);
       if (skills) {
         const rm = button(t("Remove…"), "action danger lib-updall lib-pickrm", () => confirmRemoveFoundSome(foundShown().filter((f) => foundPicked.has(f.name))));
@@ -12201,38 +12162,76 @@ magpie.plugin("library", (ctx) => {
     return bar;
   }
 
-  // the ones picked in "In your agents" brought into the library together,
-  // then picked in the library's own Select, its bar where this one was:
-  // its chips give them to the other agents, a click for each agent, not
-  // for each one of them (@jtbbtnt54249 on X). One that couldn't be is
-  // said, and stays in the agents' list.
-  async function bringInPicked(kind, names, b) {
+  // Bring in, the agents to give them to ticked in the same step
+  // (@jtbbtnt54249 on X: "导入资源库然后又给agent,太复杂", and they picked
+  // ticking them as they are brought in): the app menu of the agents that
+  // can take them, Bring in at its foot. One that has every one of them
+  // already is ticked and stays so: bringing in leaves it what it had, and
+  // nothing is taken from an agent here. The others start unticked, as a
+  // plain Bring in gave them nothing; a tick gives every one of them to it.
+  // Twins (one skills folder or MCP file) are one line, named as their
+  // chip is; an agent not chosen on the Agents page is listed only when
+  // it has them, or no agent is chosen. A click outside brings in nothing.
+  function bringInMenu(b, kind, found) {
+    if (changing || !found.length) return;
+    const skills = kind === "skills", items = skills ? found : found.map((f) => f.server);
+    const has = (it) => skills ? [...it.agents, ...(it.copies || [])] : it.agents || [];
+    const all = skills ? skillAgents() : mcpAgents(), seen = new Set(), opts = [], add = [];
+    for (const a of all) {
+      if (seen.has(a.id)) continue;
+      const ids = [a.id, ...(a.twins || []).filter((id) => all.some((x) => x.id === id))];
+      for (const id of ids) seen.add(id);
+      if (!skills && !items.some((s) => reaches(s)(a))) continue;
+      const name = ids.map(nameOf).reduce((m, x) => (x.length < m.length ? x : m));
+      if (items.every((it) => ids.some((id) => has(it).includes(id)))) opts.push({ v: "\x00", ticked: true, name, literalName: true, note: "" });
+      else add.push({ a, o: { v: a.id, ids, name, literalName: true, note: "" } });
+    }
+    const listed = chosenOf(add.map((x) => x.a));
+    opts.push(...add.filter((x) => listed.includes(x.a)).map((x) => x.o));
+    opts.push({ v: "\x02", go: true, always: true, name: t("Bring in"), literalName: true, note: "" });
+    openProtoMenu(b, opts, [], (ids) => bringIn(kind, items.map((x) => x.name), ids.flatMap((v) => opts.find((o) => o.v === v).ids), opts.filter((o) => o.ticked || ids.includes(o.v)).map((o) => o.name), b),
+      "Agents", "", "right", false, opts.length > 9 ? "Find an agent" : "");
+  }
+
+  // brought into the library, then given to the agents ticked, each agent
+  // the ones it can be (a skill it reads itself from ~/.agents/skills is
+  // left as it is). One that couldn't be brought in is said, stays in the
+  // agents' list, and isn't given.
+  async function bringIn(kind, names, agents, who, b) {
     if (changing) return;
-    const skills = kind === "skills";
+    const skills = kind === "skills", one = names.length === 1;
     changing = true;
     b.disabled = true;
-    b.textContent = t("Bringing in…");
+    saving(b, t("Bringing in…"));
     try {
-      const v = await api(skills ? "library/skills/import-all" : "library/servers/import-some", { names });
+      let v = await api("library/" + kind + "/" + (one ? "import" : skills ? "import-all" : "import-some"), one ? { name: names[0] } : { names });
       take(v);
-      const res = v.result || {}, no = res.unimported || [];
+      const first = v.result || {}, no = first.unimported || [];
       const what = (p) => p.what.replace(/^(skill|mcp):/, "");
       const failed = new Set(no.map(what)), brought = names.filter((x) => !failed.has(x));
-      const n = brought.length; // none brought in is an error
-      endFoundPick();
-      picking = kind;
-      picked.clear();
-      pickErrs.clear();
-      for (const x of brought) picked.add(x);
-      pickBrought = true;
-      pickAnchor = null;
-      const done = skills ? t("{n} skills are in the library now", { n }) : t("{n} servers are in the library now", { n });
+      const by = new Map();
+      for (const id of agents) {
+        const ns = skills ? brought.filter((n) => !lib.skills.find((s) => s.name === n)?.always?.includes(id)) : brought;
+        const k = ns.join("\n");
+        if (!ns.length) continue;
+        if (!by.has(k)) by.set(k, { names: ns, agents: [] });
+        by.get(k).agents.push(id);
+      }
+      for (const g of by.values()) take(v = await api("library/" + kind + "/agents-some", { names: g.names, agents: g.agents, on: true }));
+      if (pickFound === kind) endFoundPick();
+      const n = brought.length, agentsSaid = who.join(", ");
+      const done = n === 1 ? (agents.length ? t("{name} is in the library now, for {agents}", { name: brought[0], agents: agentsSaid }) : t("{name} is in the library now", { name: brought[0] }))
+        : skills ? (agents.length ? t("{n} skills are in the library now, for {agents}", { n, agents: agentsSaid }) : t("{n} skills are in the library now", { n }))
+        : agents.length ? t("{n} servers are in the library now, for {agents}", { n, agents: agentsSaid }) : t("{n} servers are in the library now", { n });
       if (no.length) status(done + " · " + t("{name} wasn't brought in: {error}", { name: what(no[0]), error: no[0].error }) + (no.length > 1 ? " " + t("(and {n} more)", { n: no.length - 1 }) : ""), "warn", 10000);
-      else report(res, done);
+      // what either step met (an agent's file it couldn't write) is said
+      else report(v.result === first ? first : { ...v.result, problems: [...first.problems || [], ...v.result?.problems || []] }, done);
     } catch (e) {
       status(e.message, "err", 6000);
     } finally {
       changing = false;
+      b.disabled = false;
+      doneSaving(b);
     }
     render();
   }

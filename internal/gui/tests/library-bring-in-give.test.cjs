@@ -1,17 +1,18 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // @jtbbtnt54249 on X: "从一个agent导入资源库再导入其他agent太麻烦了，而且要一个
-// 个点". Bringing in what one agent has and giving it to the others took a
-// Bring in per row, then a chip per row per agent. Now "In your agents" has
-// a Select for skills and for MCP servers: a ⌘-click (Ctrl elsewhere) on a
-// row starts it with that row picked, a shift-click picks the rows between,
-// and the bar's Bring in posts them together (skills/import-all,
-// servers/import-some). Those brought in are then picked in the library,
-// its bar where this one was, and each of its agent chips gives all of
-// them to that agent in one post (agents-some). One that couldn't be
-// brought in is said and stays in the agents' list. A ⌘-click on a library
-// row starts the library's Select the same way. Chromium and WebKit, 1100px
-// and 420px, en, zh, zh-TW, ja and de; no click moves the page, nothing
-// runs off it sideways. No backend: the API is faked here.
+// 个点", and then, of the ways offered, "导入时勾选给哪些 Agent 开启，一步到位".
+// "In your agents" has a Select for skills and for MCP servers: a ⌘-click
+// (Ctrl elsewhere) on a row starts it with that row picked, a shift-click
+// picks the rows between. Every Bring in (the bar's, a row's) opens the
+// app menu of the agents: one that has them already ticked, and kept so,
+// the others to tick, Bring in at its foot. That brings them in
+// (skills/import-all, servers/import-some, or a row's import) and gives
+// them to every agent ticked in one post (agents-some); a click outside
+// brings in nothing. One that couldn't be brought in is said, stays in the
+// agents' list, and isn't given. A ⌘-click on a library row starts the
+// library's Select the same way. Chromium and WebKit, 1100px and 420px,
+// en, zh, zh-TW, ja and de; no click moves the page, nothing runs off it
+// sideways. No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -73,8 +74,14 @@ function server(lang, state, posts) {
         }
         return json({ ...lib(state), result: { changed: ["claude"], unimported: no.length ? no : undefined } });
       }
-      if (what === "servers/import-some") {
-        for (const n of body.names) {
+      if (what === "skills/import") {
+        const f = state.foundSkills.find((x) => x.name === body.name);
+        state.foundSkills = state.foundSkills.filter((x) => x !== f);
+        state.skills.push({ name: f.name, description: f.description, kind: "local", agents: [...f.agents] });
+        return json({ ...lib(state), result: { changed: ["claude"] } });
+      }
+      if (what === "servers/import-some" || what === "servers/import") {
+        for (const n of body.names || [body.name]) {
           const f = state.foundServers.find((x) => x.server.name === n);
           state.foundServers = state.foundServers.filter((x) => x !== f);
           state.servers.push({ ...f.server, agents: [...f.server.agents] });
@@ -136,13 +143,10 @@ const reach = async (page, loc) => {
 };
 // a click where the thing is, a key held if asked; nothing scrolls, and
 // what was clicked stays put. Some clicks change what is above what was
-// clicked (held): Bring in trades the rows in sight for rows a pixel or
-// two taller, a chip of the bar changes the skills' heading, and Done
-// gives each row its chips back, which at 420px takes a row a line more.
-// The page then follows to keep what was clicked where it was (app.js's
-// hold): for Bring in the bar that takes its place is under the pointer
-// (underPointer), and for Done, gone with its bar, what is below it
-// (keep) stays put
+// clicked (held): a ⌘-click starts a Select, and Done gives each row its
+// chips back, which at 420px takes a row a line more. The page then
+// follows to keep what was clicked where it was (app.js's hold): for
+// Done, gone with its bar, what is below it (keep) stays put
 const press = async (page, loc, key, held, keep) => {
   await reach(page, loc);
   await page.waitForFunction(() => !document.querySelector("#view-library").getAnimations({ subtree: true }).some((a) => a.effect?.getComputedTiming().endTime !== Infinity));
@@ -164,11 +168,13 @@ const press = async (page, loc, key, held, keep) => {
   const a = await loc.boundingBox();
   if (a && a.width) assert(Math.abs(a.y - b.y) <= 1, `${sel} moved on the screen from ${Math.round(b.y)} to ${Math.round(a.y)}`);
 };
-// the bar that takes the agents' place is under the pointer that pressed
-// its Bring in, for the chips next
-const underPointer = async (bar, b) => {
-  const r = await bar.boundingBox(), y = b.y + b.height / 2;
-  assert(r && r.y <= y && y <= r.y + r.height, `the library's bar isn't under the pointer at ${Math.round(y)}: ${JSON.stringify(r)}`);
+// the agents' menu: its names, which are ticked, and that it is on the
+// screen whole
+const menuOf = (page) => page.locator(".proto-menu");
+const ticks = (page) => menuOf(page).locator(".pm-item").evaluateAll((es) => es.map((e) => (e.getAttribute("aria-checked") === "true" ? "✓ " : "") + e.querySelector(".pm-name").textContent));
+const inView = async (page) => {
+  const r = await menuOf(page).boundingBox(), vw = page.viewportSize().width, vh = page.viewportSize().height;
+  assert(r && r.x >= 0 && r.x + r.width <= vw + 0.5 && r.y >= 0 && r.y + r.height <= vh + 0.5, `the menu runs off the window: ${JSON.stringify(r)}`);
 };
 const sideways = (page) => page.evaluate(() => {
   const over = [];
@@ -207,7 +213,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const found = (name) => named(".lib-found", name);
         const mine = (name) => named(".lib-skill", name);
         const fbar = v.locator(".lib-foundbar"), lbar = v.locator(".lib-pickbar:not(.lib-foundbar)");
-        const chip = (id) => lbar.locator(`.lib-ag[data-agent="${id}"]`);
         const checked = (loc) => loc.locator(":scope > .lib-pickbox").isChecked();
         await found("stuck").waitFor();
 
@@ -226,38 +231,53 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await fbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 4 }) }).waitFor();
         const bring = fbar.locator(".lib-pickimport");
         assert.equal((await bring.textContent()).trim(), w("Bring in"));
-        assert.equal(await bring.getAttribute("title"), w("Bring the skills picked into the library, picked there for you to give to the other agents"));
         assert.deepEqual(await sideways(page), [], "sideways with the agents' Select");
         assert.deepEqual(posts, []);
 
-        // brought in together: those that came are picked in the library,
-        // the one that didn't is said and stays in the agents' list
-        const was = await bring.boundingBox();
-        await press(page, bring, null, true);
-        await lbar.waitFor();
-        await underPointer(lbar, was);
-        assert.deepEqual(posts.shift(), { what: "skills/import-all", body: { names: ["alpha", "beta", "gamma", "stuck"] } });
-        await page.locator("#status").filter({ hasText: w("{n} skills are in the library now", { n: 3 }) + " · " + w("{name} wasn't brought in: {error}", { name: "stuck", error: STUCK }) }).waitFor();
-        assert.equal(await fbar.count(), 0, "the agents' Select stayed on");
-        await lbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 3 }) }).waitFor();
-        for (const n of ["alpha", "beta", "gamma"]) assert.equal(await checked(mine(n)), true, n + " isn't picked in the library");
-        assert.equal(await checked(mine("lib-a")), false);
-        assert.equal(await found("stuck").count(), 1);
-        assert.deepEqual(await sideways(page), [], "sideways with the library's bar");
+        // its Bring in asks which agents get them: Claude Code has them
+        // and keeps them, the others start unticked
+        await press(page, bring);
+        await menuOf(page).waitFor();
+        assert.equal((await menuOf(page).locator(".pm-head").textContent()).trim(), w("Agents"));
+        assert.deepEqual(await ticks(page), ["✓ Claude Code", "Codex", "OpenCode", "Goose", w("Bring in")]);
+        await inView(page);
+        await menuOf(page).locator(".pm-item", { hasText: "Claude Code" }).click();
+        for (const n of ["Codex", "OpenCode"]) await menuOf(page).locator(".pm-item", { hasText: n }).click();
+        assert.deepEqual(await ticks(page), ["✓ Claude Code", "✓ Codex", "✓ OpenCode", "Goose", w("Bring in")]);
+        assert.deepEqual(posts, [], "a tick posted");
 
-        // a chip each gives them all to that agent
-        await press(page, chip("codex"), null, true);
-        await page.waitForFunction(() => document.querySelector('#view-library .lib-pickbar .lib-ag[data-agent="codex"]')?.getAttribute("aria-pressed") === "true");
-        await press(page, chip("opencode"), null, true);
-        await page.waitForFunction(() => document.querySelector('#view-library .lib-pickbar .lib-ag[data-agent="opencode"]')?.getAttribute("aria-pressed") === "true");
+        // brought in and given in the one step; the one that couldn't be
+        // brought in is said, stays in the agents' list, and isn't given
+        await menuOf(page).locator(".pm-go").click();
+        await page.locator("#status").filter({ hasText: w("{n} skills are in the library now, for {agents}", { n: 3, agents: "Claude Code, Codex, OpenCode" }) + " · " + w("{name} wasn't brought in: {error}", { name: "stuck", error: STUCK }) }).waitFor();
         assert.deepEqual(posts.splice(0), [
-          { what: "skills/agents-some", body: { names: ["alpha", "beta", "gamma"], agents: ["codex"], on: true } },
-          { what: "skills/agents-some", body: { names: ["alpha", "beta", "gamma"], agents: ["opencode"], on: true } },
+          { what: "skills/import-all", body: { names: ["alpha", "beta", "gamma", "stuck"] } },
+          { what: "skills/agents-some", body: { names: ["alpha", "beta", "gamma"], agents: ["codex", "opencode"], on: true } },
         ]);
         for (const n of ["alpha", "beta", "gamma"]) assert.deepEqual(state.skills.find((s) => s.name === n).agents, ["claude", "codex", "opencode"]);
-        await press(page, lbar.locator(".lib-pickdone"), null, true, v.locator(".lib-foundhead"));
-        assert.equal(await v.locator(".lib-pickbar").count(), 0);
-        assert.equal(await v.locator(".lib-skill .lib-pickbox").count(), 0);
+        assert.equal(await menuOf(page).count(), 0);
+        assert.equal(await fbar.count(), 0, "the agents' Select stayed on");
+        assert.equal(await v.locator(".lib-pickbar").count(), 0, "a Select started in the library");
+        assert.equal(await found("stuck").count(), 1);
+        assert.deepEqual(await sideways(page), [], "sideways once brought in");
+
+        // a row's Bring in asks the same; a click outside brings in nothing
+        await press(page, found("delta").locator("button.action"));
+        await menuOf(page).waitFor();
+        await inView(page);
+        await page.mouse.click(2, 2);
+        await page.waitForTimeout(150);
+        assert.equal(await menuOf(page).count(), 0);
+        assert.deepEqual(posts, [], "a click outside brought it in");
+        await press(page, found("delta").locator("button.action"));
+        await menuOf(page).locator(".pm-item", { hasText: "Goose" }).click();
+        await menuOf(page).locator(".pm-go").click();
+        await page.locator("#status").filter({ hasText: w("{name} is in the library now, for {agents}", { name: "delta", agents: "Claude Code, Goose" }) }).waitFor();
+        assert.deepEqual(posts.splice(0), [
+          { what: "skills/import", body: { name: "delta" } },
+          { what: "skills/agents-some", body: { names: ["delta"], agents: ["goose"], on: true } },
+        ]);
+        assert.deepEqual(state.skills.find((s) => s.name === "delta").agents, ["claude", "goose"]);
 
         // MCP: the agents' servers have a Select of their own
         // (a window 420px wide has no tabs in sight: the page opened on it)
@@ -280,21 +300,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await fbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 2 }) }).waitFor();
         assert.equal(await fbar.locator(".lib-pickrm").count(), 0, "a Remove for servers");
         assert.deepEqual(await sideways(page), [], "sideways with the servers' Select");
-        const at = await fbar.locator(".lib-pickimport").boundingBox();
-        await press(page, fbar.locator(".lib-pickimport"), null, true);
-        await lbar.waitFor();
-        await underPointer(lbar, at);
-        assert.deepEqual(posts.shift(), { what: "servers/import-some", body: { names: ["gh", "web"] } });
-        await page.locator("#status").filter({ hasText: w("{n} servers are in the library now", { n: 2 }) }).waitFor();
-        await lbar.locator(".lib-pickn").filter({ hasText: w("{n} selected", { n: 2 }) }).waitFor();
-        for (const n of ["gh", "web"]) assert.equal(await checked(lserver(n)), true, n + " isn't picked in the library");
-        assert.equal(await checked(lserver("lib-s")), false);
-        await press(page, chip("goose"), null, true);
-        await page.waitForFunction(() => document.querySelector('#view-library .lib-pickbar .lib-ag[data-agent="goose"]')?.getAttribute("aria-pressed") === "true");
-        assert.deepEqual(posts.shift(), { what: "servers/agents-some", body: { names: ["gh", "web"], agents: ["goose"], on: true } });
-        assert.deepEqual(await sideways(page), [], "sideways with the servers' bar");
-        await press(page, lbar.locator(".lib-pickdone"), null, true, v.locator(".lib-foundhead"));
+        await press(page, fbar.locator(".lib-pickimport"));
+        await menuOf(page).waitFor();
+        await inView(page);
+        assert.deepEqual(await ticks(page), ["✓ Claude Code", "Codex", "OpenCode", "Goose", w("Bring in")]);
+        await menuOf(page).locator(".pm-item", { hasText: "Goose" }).click();
+        await menuOf(page).locator(".pm-go").click();
+        await page.locator("#status").filter({ hasText: w("{n} servers are in the library now, for {agents}", { n: 2, agents: "Claude Code, Goose" }) }).waitFor();
+        assert.deepEqual(posts.splice(0), [
+          { what: "servers/import-some", body: { names: ["gh", "web"] } },
+          { what: "servers/agents-some", body: { names: ["gh", "web"], agents: ["goose"], on: true } },
+        ]);
+        for (const n of ["gh", "web"]) assert.deepEqual(state.servers.find((s) => s.name === n).agents, ["claude", "goose"]);
+        assert.equal(await fbar.count(), 0);
         assert.equal(await v.locator(".lib-pickbar").count(), 0);
+        assert.deepEqual(await sideways(page), [], "sideways once brought in");
+        // a row's Bring in with none ticked brings it in alone, as before
+        await press(page, fserver("notes").locator("button.action"));
+        await menuOf(page).locator(".pm-go").click();
+        await page.locator("#status").filter({ hasText: w("{name} is in the library now", { name: "notes" }) }).waitFor();
+        assert.deepEqual(posts.splice(0), [{ what: "servers/import", body: { name: "notes" } }]);
 
         // a ⌘-click on a library row starts the library's Select, not its
         // editor; a shift-click picks the rows between, as they are drawn

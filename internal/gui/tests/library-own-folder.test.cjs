@@ -138,6 +138,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const b = r.locator("button.action");
         assert.equal(await b.getAttribute("title"), w.bring);
         await click(page, b);
+        await click(page, page.locator(".proto-menu .pm-go"));
         await page.waitForFunction(() => ![...document.querySelectorAll("#view-library .lib-row .name")].some((n) => n.textContent === "hand" && n.closest(".lib-row").querySelector("button.action")));
         assert.deepEqual(posts, [{ import: "hand" }]);
         await page.close();
