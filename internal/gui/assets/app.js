@@ -6391,7 +6391,8 @@ function renderProviders(quiet) {
   // a rebuild clamps the scroll to the top: put it back
   const view = $("#view-providers"), top = view.scrollTop;
   markNewPartners();
-  keepIcons($("#providers"), $("#offProviders"), $("#addSheet"), $("#excluded"), $("#pvGroups"));
+  // with groups, the list of the ones in none is in #pvGroups: once, or two rows share a logo
+  keepIcons($("#pvGroups") || $("#providers"), $("#offProviders"), $("#addSheet"), $("#excluded"));
   view.classList.remove("loading");
   view.removeAttribute("aria-busy");
   closeProtoMenu();
@@ -10920,7 +10921,7 @@ function renderProviderDiscovery() {
   if (hint.hidden) return;
   hint.classList.toggle("compact", compact);
   const parent = compact ? $("#addProvider").parentElement : $("#view-providers");
-  if (hint.parentElement !== parent) parent.insertBefore(hint, compact ? null : $("#providers"));
+  if (hint.parentElement !== parent) parent.insertBefore(hint, compact ? null : $("#pvGroups") || $("#providers"));
   $("#providerDiscoveryCount").textContent = t(count === 1 ? "Found 1 local provider configuration" : "Found {n} local provider configurations", { n: count });
   const sources = [...new Set(fresh.map((c) => c.source))].join(" · ");
   $("#providerDiscoverySources").textContent = sources;

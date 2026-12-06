@@ -1,14 +1,15 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// chen on Discord: the Providers page's own groups (#7230) come first, in
-// the order the user puts them in (a new one last), and the providers in
-// no group a line below them. A group's grip, in the margin before its
+// chen on Discord: the Providers page's own groups (#7230) come in the
+// order the user puts them in (a new one last), and the providers in no
+// group under an Ungrouped header among them, last until it is moved, and
+// a group dragged past it stays past it. A group's grip, in the margin before its
 // name and drawn only with the pointer on the header, drags it among the
 // groups (Alt+↑/↓ moves it too), and a wheel turned while it is held
 // scrolls the page under it. A row's logo drags it into another group,
 // out of one, or onto a folded group's header, from a group or from no
 // group; where it is let go is its place in the one order. The order of
-// the groups and what is in each are saved by magpie, so a reload has
-// them. In all five languages at 1100px and 420px on Chromium and WebKit;
+// the groups, Ungrouped's place and what is in each are saved by magpie,
+// so a reload has them. In all five languages at 1100px and 420px on Chromium and WebKit;
 // MAGPIE_ASSETS selects older assets to see it fail, BROWSER, LANGS and
 // WIDTHS narrow a run, and ARTIFACT_DIR keeps a screenshot of each.
 const assert = require("node:assert/strict");
@@ -37,7 +38,10 @@ function server(lang) {
     { id: "g-folded", name: "Folded", members: ["relay-d"], folded: true },
   ];
   const posted = [];
-  const list = () => ({ ...providers, providerGroups: groups });
+  // as provgroups.go: where the providers in none go, null for last
+  let at = null;
+  const putAt = (a, n) => (a == null || a < 0 || a >= n ? null : a);
+  const list = () => ({ ...providers, providerGroups: groups, providerUngroupedAt: at });
   const route = async (route) => {
     const request = route.request(), url = new URL(request.url());
     const json = (data, status = 200) => route.fulfill({ status, json: data });
@@ -48,9 +52,14 @@ function server(lang) {
     // PVG_DELAY=ms answers each save that late, as a loaded machine does
     if (request.method() !== "GET" && process.env.PVG_DELAY) await new Promise((r) => setTimeout(r, +process.env.PVG_DELAY));
     if (url.pathname === "/api/providers/groups") {
-      // as provgroups.go: the list's order is kept, a group's fold is the fold route's
-      groups = request.postDataJSON().groups.map((g) => ({ ...g, folded: groups.find((x) => x.id === g.id)?.folded || false }));
-      return json({ providerGroups: groups });
+      // as provgroups.go: the list's order is kept, a group's fold is the
+      // fold route's, and Ungrouped's place is sent or stays after the
+      // same groups
+      const body = request.postDataJSON(), was = groups;
+      groups = body.groups.map((g) => ({ ...g, folded: groups.find((x) => x.id === g.id)?.folded || false }));
+      if ("ungroupedAt" in body) at = putAt(body.ungroupedAt, groups.length);
+      else if (at != null) { const above = new Set(was.slice(0, at).map((g) => g.id)); at = putAt(groups.filter((g) => above.has(g.id)).length, groups.length); }
+      return json({ providerGroups: groups, providerUngroupedAt: at });
     }
     if (url.pathname === "/api/providers/arrange") {
       const { order } = request.postDataJSON();
@@ -66,21 +75,23 @@ function server(lang) {
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
     await route.fulfill({ body: await fs.readFile(file), contentType });
   };
-  return { posted, route, groups: () => groups.map((g) => [g.name, g.members]), order: () => providers.providers.map((p) => p.id) };
+  return { posted, route, groups: () => groups.map((g) => [g.name, g.members]), order: () => providers.providers.map((p) => p.id), at: () => at };
 }
 
-// the page from the top: each group's header, then what is in no group
+// the page from the top: each group's header, then what is in no group,
+// under its Ungrouped header (at: how many groups are over it)
 const layout = (page) => page.evaluate(() => {
   const vis = (e) => !!e && e.getClientRects().length > 0;
   const ids = (l) => [...(l?.children || [])].filter((r) => vis(r) && r.matches(".provider")).map((r) => r.dataset.id);
-  const heads = [...document.querySelectorAll("#pvGroups > .pv-ghead")].filter(vis);
-  const none = document.querySelector("#providers"), last = heads.at(-1), lastBox = last && (vis(last.nextElementSibling) ? last.nextElementSibling : last);
+  const heads = [...document.querySelectorAll("#pvGroups > .pv-ghead")].filter(vis), u = document.querySelector("#pvGroups > .pv-gnone");
+  const none = document.querySelector("#providers");
   return {
-    groups: heads.map((h) => [h.querySelector(".label").textContent, ids(h.nextElementSibling)]),
+    groups: heads.filter((h) => h !== u).map((h) => [h.querySelector(".label").textContent, ids(h.nextElementSibling)]),
     none: ids(none),
-    // how far the providers in no group are under the last group
-    gap: lastBox && vis(none) ? Math.round(none.getBoundingClientRect().top - lastBox.getBoundingClientRect().bottom) : null,
-    above: lastBox && vis(none) ? lastBox.getBoundingClientRect().bottom <= none.getBoundingClientRect().top : null,
+    at: vis(u) ? heads.indexOf(u) : null,
+    label: u?.querySelector(".label").textContent === t("Ungrouped"),
+    // its list right under it
+    gap: vis(u) && vis(none) && u.nextElementSibling === none ? Math.round(none.getBoundingClientRect().top - u.getBoundingClientRect().bottom) : null,
   };
 });
 const overflow = (page) => page.evaluate(() => {
@@ -141,12 +152,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const box = async (sel) => { const b = await page.locator(sel).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, top: b.y, bottom: b.y + b.height }; };
         const NONE = ["deepseek", ...Array.from({ length: 12 }, (_, i) => "spare-" + i)];
 
-        // the groups first, in the order they were made; the ones in no
-        // group a line (20px or more, not a screen) under the last
+        // the groups in the order they were made; the ones in no group
+        // under Ungrouped, last
         let l = await layout(page);
         assert.deepEqual(l.groups, [["Relays", ["relay-a", "relay-b", "relay-c"]], ["Official", ["openai", "anthropic"]], ["Folded", []]]);
         assert.deepEqual(l.none, NONE);
-        assert(l.above && l.gap >= 20 && l.gap <= 48, "no group's providers " + l.gap + "px under the groups");
+        assert.equal(l.at, 3, "Ungrouped isn't last");
+        assert(l.label, "Ungrouped isn't named");
+        assert(l.gap >= 0 && l.gap <= 12, "no group's providers " + l.gap + "px under their header");
         assert.deepEqual(await overflow(page), []);
 
         // a group's grip: drawn only with the pointer on its header
@@ -235,7 +248,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await settled(() => s.groups()[0], ["Relays", ["relay-c"]]);
         assert(await view.evaluate((v) => v.scrollTop > 0), "letting go moved the page");
 
-        // a wheel turned while a group is held: it goes last
+        // a wheel turned while a group is held: it goes last, past
+        // Ungrouped, which stays after the two over it
         await top();
         from = await box(grip("relays"));
         await page.mouse.move(from.x, from.y);
@@ -249,10 +263,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const g = await page.locator(".pv-ghead.dragging").boundingBox();
         assert(g.y <= 320 && g.y + g.height >= 320, "the held group left the pointer: " + JSON.stringify(g));
         await page.mouse.up();
-        await page.waitForFunction(() => [...document.querySelectorAll("#pvGroups > .pv-ghead .label")].map((x) => x.textContent).join() === "Official,Folded,Relays");
+        await page.waitForFunction(() => [...document.querySelectorAll("#pvGroups > .pv-ghead:not(.pv-gnone) .label")].map((x) => x.textContent).join() === "Official,Folded,Relays");
         await settled(() => s.groups().map((g) => g[0]), ["Official", "Folded", "Relays"]);
+        await settled(() => s.at(), 2, "Ungrouped isn't after the two over it");
+        assert.equal((await layout(page)).at, 2);
 
-        // a new group goes last
+        // a new group goes last, Ungrouped where it was
         await top();
         await page.locator('#providers > .row.provider[data-id="spare-0"] .name').click({ button: "right" });
         const menu = page.locator(".pop.row-menu");
@@ -266,6 +282,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await name.press("Enter");
         await said("Moved to {group}", { group: "New" });
         await settled(() => s.groups().map((g) => g[0]), ["Official", "Folded", "Relays", "New"]);
+        assert.equal(s.at(), 2);
 
         // a reload has it all as it was left
         await page.context().close();
@@ -274,7 +291,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(l.groups, [["Official", ["openai", "relay-b", "anthropic"]], ["Folded", []], ["Relays", ["relay-c"]], ["New", ["spare-0"]]]);
         assert.deepEqual(l.none.filter((x) => x !== "relay-a"), NONE.slice(2));
         assert(l.none.includes("relay-a"), "relay-a isn't in no group after a reload");
-        assert(l.above && l.gap >= 20 && l.gap <= 48, "no group's providers " + l.gap + "px under the groups after a reload");
+        assert.equal(l.at, 2, "Ungrouped's place wasn't kept");
+        assert(l.gap >= 0 && l.gap <= 12, "no group's providers " + l.gap + "px under their header after a reload");
         assert.deepEqual(await overflow(page), []);
         if (process.env.ARTIFACT_DIR) {
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
@@ -284,6 +302,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // with motion, what makes room slides there, and lands the same
         await page.context().close();
         page = await open("no-preference");
+        // Relays and New are under Ungrouped's rows, below the fold: the
+        // wheel brings them up (a scroll no reader made is put back)
+        for (let b; (b = await page.locator('.pv-glist > .row[data-id="spare-0"]').boundingBox()).y + b.height > page.viewportSize().height - 20;) {
+          const was = await page.evaluate(() => document.querySelector("#view-providers").scrollTop);
+          await page.mouse.move(width / 2, page.viewportSize().height / 2);
+          await page.mouse.wheel(0, b.y + b.height - page.viewportSize().height / 2);
+          await page.waitForFunction((w) => document.querySelector("#view-providers").scrollTop !== w, was);
+        }
         from = await box('.pv-glist > .row[data-id="spare-0"] .pv-handle');
         to = await box('.pv-glist > .row[data-id="relay-c"]');
         await page.mouse.move(from.x, from.y);

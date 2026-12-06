@@ -1075,6 +1075,10 @@ type providersJSON struct {
 	// provgroups.go), for the page to draw it in them; nothing else here
 	// follows them
 	ProviderGroups []settings.ProviderGroup `json:"providerGroups,omitempty"`
+	// ProviderUngroupedAt and ProviderUngroupedFolded are where among them
+	// the page draws the providers in none, and that header folded
+	ProviderUngroupedAt     *int `json:"providerUngroupedAt,omitempty"`
+	ProviderUngroupedFolded bool `json:"providerUngroupedFolded,omitempty"`
 	// MovesTo is the plugin each of them goes to, for the add sheet's
 	// offer to install it before signing in
 	MovesTo map[string]string `json:"movesTo,omitempty"`
@@ -2000,7 +2004,7 @@ func providersState() providersJSON {
 	s.Gateway = gatewayJSON{URL: gateway.URL(), OnNetwork: gateway.OnNetwork(), Models: models, Calls: []gateway.Call{}, Groups: []gwGroupJSON{}}
 	shared := settings.Shared()
 	s.Gateway.LAN = shared.LAN || s.Gateway.OnNetwork
-	s.ProviderGroups = shared.ProviderGroups
+	s.ProviderGroups, s.ProviderUngroupedAt, s.ProviderUngroupedFolded = shared.ProviderGroups, shared.ProviderUngroupedAt, shared.ProviderUngroupedFolded
 	if s.Gateway.LAN {
 		s.Gateway.LANURLs = gateway.LANURLs()
 		s.Gateway.LANPublic = gateway.PublicURLs(s.Gateway.LANURLs)

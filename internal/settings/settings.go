@@ -1367,6 +1367,13 @@ type Settings struct {
 	// Kept here, not in the browser, so every browser (Docker's GUI opened
 	// from several) and a new image on the same /config show them alike.
 	ProviderGroups []ProviderGroup `json:"providerGroups,omitempty"`
+	// ProviderUngroupedAt is where that page draws the providers in none
+	// of ProviderGroups, under their own Ungrouped header, while there are
+	// groups (chen on Discord): after this many groups, or after them all
+	// when unset, which is where it starts and where a new group goes
+	// above it. ProviderUngroupedFolded is that header folded.
+	ProviderUngroupedAt     *int `json:"providerUngroupedAt,omitempty"`
+	ProviderUngroupedFolded bool `json:"providerUngroupedFolded,omitempty"`
 	// PanelUsageHidden are the subscriptions, by provider id, that the tray
 	// panel's Allowances tab leaves out (H20 on Discord). It is what the
 	// panel shows, nothing more: routing, caps, the Usage page and the menu

@@ -435,6 +435,8 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	in.PluginPagesFolded = cur.PluginPagesFolded // and folded under their heading (nav/fold)
 	in.NavFolded = cur.NavFolded                 // the sidebar's other groups folded (nav/fold)
 	in.ProviderGroups = cur.ProviderGroups       // the Providers page's own groups (providers/groups)
+	// and where its Ungrouped goes among them, folded or not (the same route)
+	in.ProviderUngroupedAt, in.ProviderUngroupedFolded = cur.ProviderUngroupedAt, cur.ProviderUngroupedFolded
 	// and what the tray panel's Allowances tab leaves out, set there
 	in.PanelUsageHidden = cur.PanelUsageHidden
 	// and the clients the Usage page's Agents list leaves out, set there

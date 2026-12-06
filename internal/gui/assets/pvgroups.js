@@ -1,10 +1,14 @@
 // The user's own groups on the Providers page (#7230): a header over the
 // providers in each, folded or open as it was left on any browser (kept
 // in settings.json through POST /api/providers/groups and its /fold).
-// The groups come first, in the order the user puts them in (the first
-// made at the top, a new one last), then the providers in no group, a
-// line's room below them, and the ones turned off in no group last (chen
-// on Discord). They change how the list is shown and nothing else:
+// The groups come in the order the user puts them in (the first made at
+// the top, a new one last), and the providers in no group under an
+// Ungrouped header of their own among them, last until the user drags it
+// elsewhere (kept with the groups) and not drawn while it has nobody; the
+// ones turned off in no group come last (chen on Discord). Ungrouped is
+// no group: it can't be renamed or deleted, a row let go in it leaves its
+// group, and no group takes its name. With no groups there is no header,
+// the list as it always was. They change how the list is shown and nothing else:
 // routing, the providers' ids and the order they are tried in never read
 // them. A provider switched off stays in its group, dimmed, after the
 // ones on there, so a provider is always where it was put. A group's grip
@@ -21,29 +25,47 @@
   // the group a provider is in, or "" for none
   const groupOf = (id) => groups().find((g) => (g.members || []).includes(id))?.id || "";
   const newId = () => "g-" + Math.random().toString(36).slice(2, 12);
+  // where the providers in none go among n groups: after that many, or
+  // null for after them all, which is kept so a group made later goes
+  // above them
+  const putAt = (a, n) => (a == null || a < 0 || a >= n ? null : a);
+  const uAt = () => putAt(providers?.providerUngroupedAt, groups().length) ?? groups().length;
+  // the headers' order, with "" for the providers in none
+  const order = () => { const ids = groups().map((g) => g.id); ids.splice(uAt(), 0, ""); return ids; };
+  // after the same groups as before, as magpie keeps it when not told
+  const kept = (was, at, gs) => {
+    if (at == null) return null;
+    const above = new Set(was.slice(0, Math.max(at, 0)).map((g) => g.id));
+    return putAt(gs.filter((g) => above.has(g.id)).length, gs.length);
+  };
 
   // saveGroups draws the list with the groups at once, then saves them: a
   // save that fails puts back what was, and a later save has the last word.
   // A provider no longer in the list leaves its group.
+  // at, when given, is where the providers in none go now.
   let seq = 0;
-  async function saveGroups(gs, say) {
+  async function saveGroups(gs, say, at) {
     const live = new Set(providers.providers.map((p) => p.id));
     gs = gs.map((g) => ({ ...g, members: (g.members || []).filter((m) => live.has(m)) }));
-    const was = groups(), mine = ++seq;
-    providers = { ...providers, providerGroups: gs };
+    const was = { providerGroups: groups(), providerUngroupedAt: providers.providerUngroupedAt }, mine = ++seq;
+    const put = at === undefined ? kept(was.providerGroups, was.providerUngroupedAt, gs) : putAt(at, gs.length);
+    const now = { providerGroups: gs, providerUngroupedAt: put }, same = (r) => JSON.stringify([r.providerGroups, r.providerUngroupedAt ?? null]);
+    providers = { ...providers, ...now };
     renderProviders();
     try {
-      const r = await api("providers/groups", { groups: gs });
-      if (mine === seq && JSON.stringify(r.providerGroups) !== JSON.stringify(groups())) {
-        providers = { ...providers, providerGroups: r.providerGroups };
+      const r = await api("providers/groups", at === undefined ? { groups: gs } : { groups: gs, ungroupedAt: put });
+      if (mine === seq && same(r) !== same(providers)) {
+        providers = { ...providers, providerGroups: r.providerGroups, providerUngroupedAt: r.providerUngroupedAt };
         renderProviders();
       }
       if (say) status(say, "ok");
     } catch (e) {
-      if (mine === seq) { providers = { ...providers, providerGroups: was }; renderProviders(); }
+      if (mine === seq) { providers = { ...providers, ...was }; renderProviders(); }
       statusErr(e);
     }
   }
+  // arrange puts the headers in this order ("" the providers in none)
+  const arrange = (ids) => saveGroups(ids.filter(Boolean).map((id) => groups().find((x) => x.id === id)), undefined, ids.indexOf(""));
   // moveTo puts the providers into group g (one made now, if it isn't
   // there yet), or into none
   function moveTo(ids, g) {
@@ -52,42 +74,63 @@
     for (const x of gs) if (x.id === g?.id) x.members.push(...ids);
     saveGroups(gs, g && t("Moved to {group}", { group: g.name }));
   }
-  // fold: the group folded under its header, or open, at once; saved for
-  // every browser, and put back if the save fails
+  // fold: the group ("" the providers in none) folded under its header,
+  // or open, at once; saved for every browser, and put back if the save
+  // fails
   async function fold(id) {
-    const g = groups().find((x) => x.id === id);
+    const g = id ? groups().find((x) => x.id === id) : { folded: !!providers.providerUngroupedFolded };
     if (!g) return;
     const set = (v) => {
-      providers = { ...providers, providerGroups: groups().map((x) => (x.id === id ? { ...x, folded: v } : x)) };
+      providers = id ? { ...providers, providerGroups: groups().map((x) => (x.id === id ? { ...x, folded: v } : x)) } : { ...providers, providerUngroupedFolded: v };
       pvGroupHeads();
       self.pvSelSync?.();
     };
     set(!g.folded);
-    try { await api("providers/groups/fold", { id, folded: !g.folded }); } catch (e) { set(g.folded); statusErr(e); }
+    try { await api("providers/groups/fold", id ? { id, folded: !g.folded } : { ungrouped: true, folded: !g.folded }); } catch (e) { set(g.folded); statusErr(e); }
+  }
+  // named: a group's name box (renameIn's) refuses the name the providers
+  // in none go by, in this language or English, and says why: Enter keeps
+  // the box open, a blur leaves the name as it was. A group that already
+  // has that name keeps it.
+  const reserved = (v) => [t("Ungrouped"), "Ungrouped"].some((w) => w.toLowerCase() === v.trim().toLowerCase());
+  function named(i, own) {
+    const key = i.onkeydown, blur = i.onblur;
+    const bad = () => reserved(i.value) && i.value.trim() !== own && (i.setAttribute("aria-invalid", "true"), status(t("{name} is the name of the list of providers in no group", { name: t("Ungrouped") }), "err"), !0);
+    i.onkeydown = (e) => (e.key === "Enter" && bad() ? (e.preventDefault(), e.stopPropagation()) : key(e));
+    i.onblur = () => (bad() ? key({ key: "Escape", stopPropagation() {} }) : blur());
+    i.oninput = () => i.removeAttribute("aria-invalid");
+    i.maxLength = 64;
   }
 
+  // head: a group's header, or with none the one over the providers in
+  // no group, which has no ⋯ (it can't be renamed or deleted)
   function head(g) {
-    const h = el("div", "row-head off-head pv-ghead"), b = el("button", "fold"), more = el("button", "pv-gmore"), grip = el("button", "pv-ggrip");
-    h.dataset.group = g.id;
+    const id = g?.id || "", name = g ? g.name : t("Ungrouped");
+    const h = el("div", "row-head off-head pv-ghead" + (g ? "" : " pv-gnone")), b = el("button", "fold"), more = el("button", "pv-gmore"), grip = el("button", "pv-ggrip");
+    h.dataset.group = id;
     b.type = more.type = grip.type = "button";
     // its grip, in the margin, drawn with the pointer on the header (always
     // on a touch screen), as a row's is
-    grip.setAttribute("aria-label", t("Arrange {agent}", { agent: g.name }));
+    grip.setAttribute("aria-label", t("Arrange {agent}", { agent: name }));
     grip.title = t("Drag to reorder · Alt+↑/↓ to move");
     grip.onpointerdown = (e) => liftGroup(e, grip, h);
     grip.onkeydown = (e) => {
       if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
       e.preventDefault();
       e.stopPropagation();
-      const gs = [...groups()], i = gs.findIndex((x) => x.id === g.id), j = i + (e.key === "ArrowUp" ? -1 : 1);
-      if (i < 0 || j < 0 || j >= gs.length) return;
-      gs.splice(j, 0, ...gs.splice(i, 1));
-      saveGroups(gs);
-      $(`.pv-ghead[data-group="${CSS.escape(g.id)}"] .pv-ggrip`)?.focus(NO_SCROLL);
+      const ids = order(), i = ids.indexOf(id), d = e.key === "ArrowUp" ? -1 : 1;
+      let j = i + d;
+      // past the providers in none while they aren't drawn
+      if (ids[j] === "" && $("#pvGroups > .pv-gnone")?.hidden) j += d;
+      if (i < 0 || j < 0 || j >= ids.length) return;
+      ids.splice(j, 0, ...ids.splice(i, 1));
+      arrange(ids);
+      $(`.pv-ghead[data-group="${CSS.escape(id)}"] .pv-ggrip`)?.focus(NO_SCROLL);
     };
     h.append(grip);
-    b.append(el("span", "label", g.name), el("span", "note"), svg(CHEV_R, 11, 1.6));
-    b.onclick = () => fold(g.id);
+    b.append(el("span", "label", name), el("span", "note"), svg(CHEV_R, 11, 1.6));
+    b.onclick = () => fold(id);
+    if (!g) return h.append(b), h;
     more.append(svg(DOTS, 14, 2.4));
     more.setAttribute("aria-label", t("Rename or delete {name}", { name: g.name }));
     more.setAttribute("aria-haspopup", "menu");
@@ -102,14 +145,14 @@
     if (again) return;
     openRowMenu(anchor, [
       { name: "Rename", icon: PENCIL, run: () => {
-        renameIn(anchor.parentElement.querySelector(".fold"), g.name, t("Name the group"),
-          (v) => ((v = v.trim()) ? saveGroups(groups().map((x) => (x.id === g.id ? { ...x, name: v } : x))) : renderProviders())).maxLength = 64;
+        named(renameIn(anchor.parentElement.querySelector(".fold"), g.name, t("Name the group"),
+          (v) => ((v = v.trim()) ? saveGroups(groups().map((x) => (x.id === g.id ? { ...x, name: v } : x))) : renderProviders())), g.name);
       } },
       // its providers go back to the list, none removed
       { name: "Delete", icon: CROSS, sep: !0, run: () => saveGroups(groups().filter((x) => x.id !== g.id), t("Deleted group {name}", { name: g.name })) },
     ], at);
   }
-  // the box the groups are drawn in, over the providers in none
+  // the box the groups are drawn in, the providers in none among them
   const box = () => {
     let b = $("#pvGroups");
     if (!b) { b = el("div"); b.id = "pvGroups"; $("#providers").before(b); }
@@ -117,18 +160,24 @@
   };
 
   // pvGroups, after renderProviders drew every row in the list's order:
-  // each group's rows, the ones on first, under its header; with no
-  // groups, the page as it always was
+  // each group's rows, the ones on first, under its header, and the list
+  // of the ones on in none under Ungrouped at its place; with no groups,
+  // the page as it always was
   window.pvGroups = function () {
-    const gs = groups();
-    if (!gs.length) return void ($("#pvGroups")?.remove(), $("#providers").classList.remove("pv-below"));
+    const gs = groups(), none = $("#providers"), was = $("#pvGroups");
+    if (!gs.length) return void (was?.after(none), was?.remove());
     const rows = [...document.querySelectorAll("#providers > .row.provider, #offProviders > .row.provider")];
-    box().replaceChildren(...gs.flatMap((g) => {
+    const parts = gs.map((g) => {
       const list = el("div", "list pv-glist");
       list.dataset.group = g.id;
       list.append(...rows.filter((r) => (g.members || []).includes(r.dataset.id)));
       return [head(g), list];
-    }));
+    });
+    parts.splice(uAt(), 0, [head(null), none]);
+    // a grip with the focus keeps it, drawn again (Alt+↑/↓ twice)
+    const f = document.activeElement?.matches(".pv-ggrip") ? document.activeElement.parentElement.dataset.group : null;
+    box().replaceChildren(...parts.flat());
+    if (f != null) $(`.pv-ghead[data-group="${CSS.escape(f)}"] .pv-ggrip`)?.focus(NO_SCROLL);
     // a row's logo drags it anywhere in the list, not only among its own
     for (const r of rows) {
       const h = r.querySelector(".pv-handle");
@@ -138,19 +187,18 @@
   // pvGroupHeads, after the search hid or showed the rows: each header
   // counts its rows, and its rows show unless it is folded; while
   // searching, a header shows only over rows that match, open whatever its
-  // fold says, which is kept as it was
+  // fold says, which is kept as it was. Ungrouped shows only over rows.
   window.pvGroupHeads = function () {
-    for (const list of document.querySelectorAll("#pvGroups > .pv-glist")) {
-      const g = groups().find((x) => x.id === list.dataset.group), h = list.previousElementSibling, b = h.querySelector(".fold");
+    for (const h of document.querySelectorAll("#pvGroups > .pv-ghead")) {
+      const id = h.dataset.group, list = h.nextElementSibling, b = h.querySelector(".fold");
+      const folded = id ? !!groups().find((x) => x.id === id)?.folded : !!providers.providerUngroupedFolded;
       const n = [...list.children].filter((r) => !r.hidden).length;
-      h.hidden = !!pvQuery && !n;
-      list.hidden = !n || !pvQuery && !!g?.folded;
+      h.hidden = !n && (!!pvQuery || !id);
+      list.hidden = !n || !pvQuery && folded;
       b.disabled = !!pvQuery;
-      b.setAttribute("aria-expanded", String(!!pvQuery || !g?.folded));
+      b.setAttribute("aria-expanded", String(!!pvQuery || !folded));
       h.querySelector(".note").textContent = n || "";
     }
-    // the ones in no group a line below the groups shown
-    $("#providers").classList.toggle("pv-below", !!document.querySelector("#pvGroups > .pv-ghead:not([hidden])"));
   };
 
   // lift takes it (a row, or a group's header) up from the page: it stays
@@ -159,8 +207,9 @@
   // while it is held (chen on Discord) move what it is over. Letting go
   // hands drop where the slot is, and what drop gives back runs once the
   // page is put back; Escape, a blur or a resize only put it back. tuck is
-  // hidden while it is held (a group's rows).
-  function lift(e, handle, it, aim, drop, tuck) {
+  // hidden while it is held (a group's rows), and bare shown (Ungrouped
+  // with nobody, to be let go in).
+  function lift(e, handle, it, aim, drop, tuck, bare) {
     if (providerArranging || e.button !== 0 || e.isPrimary === false) return;
     const view = $("#view-providers"), x0 = e.clientX, y0 = e.clientY, t0 = performance.now(), pointer = e.pointerId;
     const slot = el("div", (it.matches(".pv-ghead") ? "row-head off-head" : "row") + " pv-slot"), undo = [];
@@ -210,6 +259,7 @@
         Object.assign(it.style, { position: "fixed", zIndex: 20, left: r.left + "px", top: r.top + "px", width: r.width + "px", margin: 0 });
         it.classList.add("dragging");
         view.classList.add("pv-lifting");
+        if (bare?.some((x) => x.hidden)) slide(() => bare.forEach(show), it);
         it.addEventListener("wheel", wheel, { passive: false });
         sc = dragScroll(slot.parentElement);
         handle.setPointerCapture(pointer);
@@ -276,20 +326,21 @@
     for (const x of els) { x.style.transition = ""; x.style.transform = ""; }
   }
 
-  // a row: in the group, or the list, the pointer is over, before the
+  // a row: in the group, or Ungrouped, the pointer is over, before the
   // first of its rows on whose middle is under the pointer; on a folded
-  // group, its header. A group with nobody shown, and no group when every
-  // provider is in one, open a place for it when the pointer reaches them.
+  // one, its header. One with nobody shown opens a place for it when the
+  // pointer reaches it, and Ungrouped with nobody is drawn while a row is
+  // held.
   function liftRow(e, handle, row) {
+    const gone = $("#pvGroups > .pv-gnone");
     lift(e, handle, row, (y) => {
       const zones = [];
       for (const h of document.querySelectorAll("#pvGroups > .pv-ghead")) {
         if (h.hidden) continue;
-        const g = groups().find((x) => x.id === h.dataset.group), list = h.nextElementSibling, b = lay(list.hidden ? h : list);
-        zones.push({ top: lay(h).top, bottom: b.bottom, ...g?.folded && !pvQuery ? { head: h } : { list } });
+        const id = h.dataset.group, list = h.nextElementSibling, b = lay(list.hidden ? h : list);
+        const folded = id ? groups().find((x) => x.id === id)?.folded : providers.providerUngroupedFolded;
+        zones.push({ top: lay(h).top, bottom: b.bottom, ...folded && !pvQuery ? { head: h } : { list } });
       }
-      const none = $("#providers"), end = zones.at(-1)?.bottom ?? 0;
-      zones.push(none.hidden ? { top: end + 26, bottom: end + 26, list: none } : { ...lay(none), list: none });
       const z = zones.find((z, i) => i === zones.length - 1 || y < (z.bottom + zones[i + 1].top) / 2);
       if (z.head) return z;
       const rows = [...z.list.children].filter((r) => r.matches(".row.provider:not(.dragging, [hidden])"));
@@ -304,7 +355,7 @@
       const i = before ? on.indexOf(before) : mine.length ? on.indexOf(mine.at(-1)) + 1 : was.indexOf(id);
       on.splice(i, 0, id);
       return () => dropRow(id, g, on);
-    });
+    }, null, gone?.hidden ? [gone] : null);
   }
   // dropRow draws the provider in group g (or none) at its place in the
   // one order at once, then saves the group, then the order; one that
@@ -331,13 +382,14 @@
       statusErr(err);
     }
   }
-  // a group: its rows tucked away while its header is held, before the
-  // first other header whose middle is under the pointer, or last
+  // a group, or Ungrouped: its rows tucked away while its header is held,
+  // before the first other header whose middle is under the pointer, or
+  // last
   function liftGroup(e, grip, h) {
     const box = $("#pvGroups");
     lift(e, grip, h, (y) => ({ list: box, before: [...box.children].find((x) => x !== h && x.matches(".pv-ghead:not([hidden])") && y < lay(x).mid) || null }), (_, slot) => {
-      const ids = [...box.children].filter((x) => x === slot || x !== h && x.matches(".pv-ghead")).map((x) => (x === slot ? h.dataset.group : x.dataset.group));
-      return () => ids.join() !== groups().map((x) => x.id).join() && saveGroups(ids.map((id) => groups().find((x) => x.id === id)));
+      const ids = [...box.children].filter((x) => x === slot || x !== h && x.matches(".pv-ghead")).map((x) => (x === slot ? h : x).dataset.group);
+      return () => ids.join() !== order().join() && arrange(ids);
     }, [h.nextElementSibling]);
   }
 
@@ -353,13 +405,14 @@
       ...of.some(Boolean) ? [{ name: "Remove from group", icon: CROSS, run: () => go(null) }] : [],
     ], at);
   };
-  // newGroup names a group where it will be drawn, last; Escape or no name
-  // leaves the list as it was
+  // newGroup names a group where it will be drawn, after the last group
+  // (over Ungrouped while that is last); Escape or no name leaves the list
+  // as it was
   function newGroup(go) {
-    const h = el("div", "row-head off-head pv-ghead"), n = el("span");
+    const h = el("div", "row-head off-head pv-ghead"), n = el("span"), u = $("#pvGroups > .pv-gnone");
     h.append(n);
-    box().append(h);
-    renameIn(n, "", t("Name the group"), (v) => go({ id: newId(), name: v.trim() })).maxLength = 64;
+    box().insertBefore(h, u && uAt() === groups().length ? u : null);
+    named(renameIn(n, "", t("Name the group"), (v) => go({ id: newId(), name: v.trim() })), "");
   }
 
   // pvMenu: a row's right-click (#1614): Move to top, up, down, to bottom,

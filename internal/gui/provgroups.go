@@ -61,18 +61,52 @@ func cleanProviderGroups(in []settings.ProviderGroup) ([]settings.ProviderGroup,
 	return out, nil
 }
 
+// ungroupedAt is where the providers in no group go among the groups now
+// (chen on Discord): where the page put them when it sent that (null for
+// after every group), or else after the groups that were above them
+// before, so a group deleted, or made, leaves them where they were. After
+// every group is kept as unset, so a group made later goes above them.
+func ungroupedAt(was []settings.ProviderGroup, wasAt *int, now []settings.ProviderGroup, sent json.RawMessage) (*int, error) {
+	at := 0
+	switch {
+	case len(sent) > 0 && string(sent) != "null":
+		if err := json.Unmarshal(sent, &at); err != nil || at < 0 {
+			return nil, errors.New(`"ungroupedAt" is how many groups come before the providers in none`)
+		}
+	case len(sent) > 0, wasAt == nil:
+		return nil, nil
+	default:
+		above := map[string]bool{}
+		for _, g := range was[:min(max(*wasAt, 0), len(was))] {
+			above[g.ID] = true
+		}
+		for _, g := range now {
+			if above[g.ID] {
+				at++
+			}
+		}
+	}
+	if at >= len(now) {
+		return nil, nil
+	}
+	return &at, nil
+}
+
 func providerGroupRoutes(mux *http.ServeMux) {
-	answer := func(rw http.ResponseWriter, gs []settings.ProviderGroup) {
+	answer := func(rw http.ResponseWriter, s settings.Settings) {
+		gs := s.ProviderGroups
 		if gs == nil {
 			gs = []settings.ProviderGroup{}
 		}
-		writeJSON(rw, map[string]any{"providerGroups": gs})
+		writeJSON(rw, map[string]any{"providerGroups": gs, "providerUngroupedAt": s.ProviderUngroupedAt, "providerUngroupedFolded": s.ProviderUngroupedFolded})
 	}
 	// every group at once, as the page has them after a change (made,
 	// renamed, deleted, a provider moved in or out)
 	mux.HandleFunc("POST /api/providers/groups", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Groups *[]settings.ProviderGroup `json:"groups"`
+			// where the providers in none go, sent when the page moved them
+			UngroupedAt json.RawMessage `json:"ungroupedAt"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 256<<10)).Decode(&in); err != nil {
 			fail(rw, err)
@@ -83,13 +117,18 @@ func providerGroupRoutes(mux *http.ServeMux) {
 			return
 		}
 		gs, err := cleanProviderGroups(*in.Groups)
+		if err == nil {
+			// the place sent is judged before anything is written
+			_, err = ungroupedAt(nil, nil, gs, in.UngroupedAt)
+		}
 		if err != nil {
 			http.Error(rw, err.Error(), http.StatusBadRequest)
 			return
 		}
 		// a group's fold is the fold route's: a page that hasn't heard of
 		// another browser's fold doesn't undo it
-		if err := settings.Edit(func(s *settings.Settings) error {
+		var kept settings.Settings
+		err = settings.Edit(func(s *settings.Settings) error {
 			for i, g := range gs {
 				for _, was := range s.ProviderGroups {
 					if was.ID == g.ID {
@@ -97,35 +136,46 @@ func providerGroupRoutes(mux *http.ServeMux) {
 					}
 				}
 			}
-			s.ProviderGroups = gs
-			return nil
-		}); err != nil {
+			at, err := ungroupedAt(s.ProviderGroups, s.ProviderUngroupedAt, gs, in.UngroupedAt)
+			s.ProviderGroups, s.ProviderUngroupedAt = gs, at
+			kept = *s
+			return err
+		})
+		if err != nil {
 			fail(rw, err)
 			return
 		}
-		answer(rw, gs)
+		answer(rw, kept)
 	})
-	// one group folded under its heading, or open
+	// one group folded under its heading, or open; or, with "ungrouped",
+	// the providers in none under theirs
 	mux.HandleFunc("POST /api/providers/groups/fold", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			ID     string `json:"id"`
-			Folded *bool  `json:"folded"`
+			ID        string `json:"id"`
+			Ungrouped bool   `json:"ungrouped"`
+			Folded    *bool  `json:"folded"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 4<<10)).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
-		if in.ID == "" || in.Folded == nil {
-			http.Error(rw, `send "id" and "folded"`, http.StatusBadRequest)
+		if (in.ID == "") == !in.Ungrouped || in.Folded == nil {
+			http.Error(rw, `send "id" or "ungrouped", and "folded"`, http.StatusBadRequest)
 			return
 		}
-		var gs []settings.ProviderGroup
+		var kept settings.Settings
 		errGone := errors.New("no such group")
 		err := settings.Edit(func(s *settings.Settings) error {
-			gs = s.ProviderGroups
-			for i := range gs {
-				if gs[i].ID == in.ID {
-					gs[i].Folded = *in.Folded
+			kept = *s
+			if in.Ungrouped {
+				s.ProviderUngroupedFolded = *in.Folded
+				kept = *s
+				return nil
+			}
+			for i := range s.ProviderGroups {
+				if s.ProviderGroups[i].ID == in.ID {
+					s.ProviderGroups[i].Folded = *in.Folded
+					kept = *s
 					return nil
 				}
 			}
@@ -137,7 +187,7 @@ func providerGroupRoutes(mux *http.ServeMux) {
 		case err != nil:
 			fail(rw, err)
 		default:
-			answer(rw, gs)
+			answer(rw, kept)
 		}
 	})
 }

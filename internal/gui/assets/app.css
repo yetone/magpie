@@ -3151,6 +3151,7 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 #view-providers .pv-ghead .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #view-providers .pv-ghead .fold svg { transition-timing-function: cubic-bezier(.23, 1, .32, 1); }
 #view-providers .pv-ghead .rename-in { flex: 0 1 220px; min-width: 0; height: 24px; padding: 0 7px; font-size: 12.5px; }
+#view-providers .pv-ghead .rename-in[aria-invalid="true"] { border-color: var(--red); }
 #view-providers .pv-gmore { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px; border-radius: 6px; color: var(--faint); transition: background .12s ease, color .12s ease, opacity .12s ease; }
 #view-providers .pv-gmore.open { background: var(--pill); color: var(--muted); }
 @media (hover: hover) and (pointer: fine) {
@@ -3158,13 +3159,12 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
   #view-providers .pv-ghead:not(:hover, :focus-within) .pv-gmore:not(.open) { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) { #view-providers .pv-ghead .fold svg { transition: none; } }
-/* the groups come first; the providers in no group a line below them
-   (chen on Discord). A group's grip, in the margin before its name, is
-   drawn as a row's is, with the pointer on the header (always on a touch
-   screen); held, the header stays under the pointer with its rows tucked
-   away, and a row can be taken into another group or onto a folded one's
-   header (pv-drop) */
-#view-providers #providers.pv-below { margin-top: 26px; }
+/* the providers in no group under an Ungrouped header among the groups
+   (pv-gnone, chen on Discord). A group's grip, in the margin before its
+   name, is drawn as a row's is, with the pointer on the header (always on
+   a touch screen); held, the header stays under the pointer with its rows
+   tucked away, and a row can be taken into another group or onto a folded
+   one's header (pv-drop) */
 #view-providers .pv-ghead { position: relative; }
 #view-providers .pv-ggrip { position: absolute; left: -11px; top: 50%; width: 11px; height: 24px; margin-top: -12px; padding: 6.5px 2.5px; border: 0; border-radius: 4px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px content-box; background-origin: content-box; cursor: var(--grab); touch-action: none; transition: opacity .15s ease; }
 #view-providers .pv-ggrip:focus-visible { outline: 1.5px solid var(--fg-2); outline-offset: 0; }

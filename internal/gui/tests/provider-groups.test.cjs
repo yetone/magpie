@@ -8,7 +8,9 @@
 // off stays in its group, dimmed, after the ones on; Turned off lists the
 // ones off in no group. The search finds providers in a folded group and
 // leaves its fold as it was. A row moves among its own group's rows. Only
-// the groups are posted; the order changes only as a move asks. With no
+// the groups are posted; the order changes only as a move asks. The
+// providers in no group show under Ungrouped while there are groups
+// (provider-groups-ungrouped.test.cjs has the rest). With no
 // groups the page is what it was: nothing added, pvgroups.js not loaded
 // until a right-click, and loading it changes no pixel past antialiasing; with
 // PVG_BASE_ASSETS (an older assets folder) the page is compared with that
@@ -88,7 +90,7 @@ const shown = (page) => page.evaluate(() => {
   const ids = (l) => [...(l?.children || [])].filter(vis).map((r) => r.dataset.id);
   return {
     list: ids(document.querySelector("#providers")),
-    groups: [...document.querySelectorAll("#pvGroups > .pv-ghead")].filter(vis).map((h) => {
+    groups: [...document.querySelectorAll("#pvGroups > .pv-ghead:not(.pv-gnone)")].filter(vis).map((h) => {
       const l = h.nextElementSibling, b = h.querySelector(".fold");
       return { name: b.querySelector(".label").textContent, n: b.querySelector(".note").textContent, open: b.getAttribute("aria-expanded"), rows: ids(l) };
     }),
@@ -212,6 +214,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(s.groups().map((g) => [g.name, g.members]), [["Relays", ["relay-a"]]]);
         const gid = s.groups()[0].id;
         assert.deepEqual(await shown(page), { list: ["openai", "anthropic", "relay-b", "deepseek", "relay-c"], groups: [{ name: "Relays", n: "1", open: "true", rows: ["relay-a"] }], off: [] });
+        // the rest under Ungrouped, after the group, with how many
+        assert.deepEqual(await page.locator("#pvGroups > *").evaluateAll((xs) => xs.map((x) => x.id || x.className)), ["row-head off-head pv-ghead", "list pv-glist", "row-head off-head pv-ghead pv-gnone", "providers"]);
+        assert.deepEqual(await page.locator(".pv-gnone .fold").evaluate((b) => [b.querySelector(".label").textContent, b.querySelector(".note").textContent]), [await tr("Ungrouped"), "5"]);
 
         // Select: two picked, moved at once, the picks cleared after
         await page.locator("#pvSelect").click();
@@ -306,20 +311,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#pvQ").fill("relay b");
         await page.waitForFunction(() => !document.querySelector(".pv-glist").hidden);
         assert.deepEqual(await shown(page), { list: [], groups: [{ name: "Relays", n: "1", open: "true", rows: ["relay-b"] }], off: [] });
-        assert.equal(await page.locator(".pv-ghead .fold").isDisabled(), true);
+        assert.equal(await page.locator(".pv-ghead:not(.pv-gnone) .fold").isDisabled(), true);
         await page.locator("#pvQ").fill("deepseek");
         assert.deepEqual(await shown(page), { list: ["deepseek"], groups: [], off: [] }, "a header over no match");
         await page.locator("#pvQ").press("Escape");
         await page.waitForFunction(() => document.querySelector(".pv-glist").hidden);
-        assert.equal(await page.locator(".pv-ghead .fold").isDisabled(), false);
+        assert.equal(await page.locator(".pv-ghead:not(.pv-gnone) .fold").isDisabled(), false);
         assert.equal(s.posted.length, posts, "the search posted something");
-        await page.locator(".pv-ghead .fold").click();
+        await page.locator(".pv-ghead:not(.pv-gnone) .fold").click();
         await page.waitForFunction(() => !document.querySelector(".pv-glist").hidden);
 
         // ⋯: Rename, in place, and Delete, which puts them back
         const more = page.locator(".pv-ghead .pv-gmore");
         assert.equal(await more.getAttribute("aria-label"), await tr("Rename or delete {name}", { name: "Relays" }));
-        await page.locator(".pv-ghead").hover();
+        await page.locator(".pv-ghead:not(.pv-gnone)").hover();
         await more.click();
         await menu.waitFor();
         assert.deepEqual(await menu.locator(".rm-name").allTextContents(), [await tr("Rename"), await tr("Delete")]);
@@ -336,7 +341,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await fs.mkdir(process.env.ARTIFACT_DIR, { recursive: true });
           await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `${engine}-provider-groups-${lang}.png`) });
         }
-        await page.locator(".pv-ghead").click({ button: "right" });
+        await page.locator(".pv-ghead:not(.pv-gnone)").click({ button: "right" });
         await menu.waitFor();
         await menu.locator(".rm-item").nth(1).click();
         await page.locator("#pvGroups").waitFor({ state: "detached" });
@@ -347,7 +352,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // only the groups, the fold and the moves asked for were posted
         assert.deepEqual([...new Set(s.posted.map((p) => p[0]))].sort(), ["/api/providers/arrange", "/api/providers/groups", "/api/providers/groups/fold"]);
-        if (lang !== "en") for (const k of ["Move to group", "Add a group…", "Remove from group", "Name the group", "Deleted group {name}", "Moved to {group}", "Rename or delete {name}"]) assert.notEqual(await tr(k), k, "no translation of " + k);
+        if (lang !== "en") for (const k of ["Move to group", "Add a group…", "Remove from group", "Name the group", "Deleted group {name}", "Moved to {group}", "Rename or delete {name}", "Ungrouped", "{name} is the name of the list of providers in no group"]) assert.notEqual(await tr(k), k, "no translation of " + k);
         await page.context().close();
         assert.deepEqual(errors, []);
       });
