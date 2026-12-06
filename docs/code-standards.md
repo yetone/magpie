@@ -78,6 +78,10 @@ listed as not run, never left out.
    test that pinned the old text. On 10-13 four commits ran chosen
    packages and turned main red this way: 6fa3109ea (494609866),
    43d8a5633 (24146c031), 5617281f5 and cdb7b5ff7 (c6de0d2a5).
+   On 12-06 865726e644 (context-mode, 1215 lines) ran four packages,
+   and its new reader of Codex's config.toml called toml.Unmarshal.
+   internal/edit's TestTOMLReadsGoThroughUnmarshalTOML turned main red on
+   ubuntu and macOS until bd94579b3b.
    A guard that keeps being missed gets a twin in the package the change
    runs: internal/gui's TestEveryRouteIsNamedForTheCLI for a new route,
    internal/agent's TestEveryAgentNamedForTheLibrary for a new agent
