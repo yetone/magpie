@@ -7,7 +7,7 @@
 // row, that opens them. A server's
 // row stays open once opened, a click on an agent it opened included; so
 // does a set of instructions' row. A new server starts with the chosen
-// agents. With none chosen, every agent
+// agents, its sheet showing the agents the rows show. With none chosen, every agent
 // is listed as before (the other Library tests). Chromium and WebKit, in
 // English and Chinese, narrow and wide. No backend: the API is faked here.
 const assert = require("node:assert/strict");
@@ -168,11 +168,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(await chipsOf(page, rowChips("files")), ["all", ...IDS]);
           assert.deepEqual(await litOf(page, rowChips("files")), ["claude", "gemini"]);
 
-          // a new server starts with the chosen agents, the rest folded
+          // a new server starts with the chosen agents; its sheet shows
+          // the agents the rows show (Windsurf and Gemini have servers),
+          // the rest folded (ggbr on Discord: one chip and +n in a sheet)
           await page.locator(`${view} .after-list button`).first().click();
           const pick = "#modal .lib-agents";
           await page.locator(pick).first().waitFor();
-          assert.deepEqual((await chipsOf(page, pick)).filter((x) => x !== "all"), ["claude", "codex", "+4"]);
+          assert.deepEqual(await chipsOf(page, pick), ["all", "claude", "codex", "windsurf", "gemini", "+2"]);
           assert.deepEqual(await litOf(page, pick), ["claude", "codex"]);
           await page.locator(`${pick} > .lib-ag.more`).click();
           assert.deepEqual((await chipsOf(page, pick)).filter((x) => x !== "all"), IDS);

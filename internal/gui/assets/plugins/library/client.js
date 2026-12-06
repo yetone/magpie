@@ -635,6 +635,18 @@ magpie.plugin("library", (ctx) => {
     return usedBy.get(key);
   }
   const listUsed = (list) => usedIn(list, () => (lib[list] || []).flatMap((x) => x.agents || []));
+  // A sheet's agent pick (adding a server or skills, editing one) has the
+  // chips and All its list's rows have: an agent on for any item of the
+  // list is shown, not one chip and +n (ggbr on Discord, Magpie Image's
+  // sheet). The box keeps its one change, so a +n opened stays open as the
+  // chips are drawn again on each click.
+  function sheetPick(box, list, set) {
+    if (!box._pick) {
+      box._pick = (next) => set(next);
+      box._pick.used = () => listUsed(list);
+    }
+    return box._pick;
+  }
 
   // a hand's chips before any waits behind +n: one an agent, or its twins,
   // or its profiles (fams)
@@ -6316,7 +6328,7 @@ magpie.plugin("library", (ctx) => {
     ed.append(more, err);
 
     function drawAgents() {
-      agentsBox.replaceChildren(agentChips(all, d.agents, (next) => { d.agents = next; drawAgents(); }, { names: true, blocked: sseBlocked(d), all: true }));
+      agentsBox.replaceChildren(agentChips(all, d.agents, sheetPick(agentsBox, "servers", (next) => { d.agents = next; drawAgents(); }), { names: true, blocked: sseBlocked(d), all: true }));
     }
     // the server as Copy config's Claude Code entry has it (fmtClaude)
     function jsonOf() {
@@ -6526,7 +6538,7 @@ magpie.plugin("library", (ctx) => {
     }
     ed.append(list);
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, who, (n) => { who = n; drawAgents(); }, { names: true, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, who, sheetPick(agentsBox, "servers", (n) => { who = n; drawAgents(); }), { names: true, all: true }));
     drawAgents();
     ed.append(...field(t("Agents"), agentsBox));
     const err = el("div", "editor-error");
@@ -6612,7 +6624,7 @@ magpie.plugin("library", (ctx) => {
     ed.append(...field(t("Value"), val));
     const agentsBox = el("div");
     ed.append(...field(t("Agents"), agentsBox), err);
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, d.agents, (next) => { d.agents = next; drawAgents(); }, { names: true, blocked: envBlocked(), all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, d.agents, sheetPick(agentsBox, "env", (next) => { d.agents = next; drawAgents(); }), { names: true, blocked: envBlocked(), all: true }));
     drawAgents();
     const bar = el("div", "bar");
     if (v) bar.append(button(t("Remove from the library"), "danger", async () => {
@@ -6885,7 +6897,7 @@ magpie.plugin("library", (ctx) => {
     ed.append(err);
 
     function drawAgents() {
-      agentsBox.replaceChildren(agentChips(all, d.agents, (next) => { d.agents = next; drawAgents(); }, { names: true, blocked: hookBlocked(d), all: true }));
+      agentsBox.replaceChildren(agentChips(all, d.agents, sheetPick(agentsBox, "hooks", (next) => { d.agents = next; drawAgents(); }), { names: true, blocked: hookBlocked(d), all: true }));
     }
     function draw() {
       evBtn.replaceChildren(el("span", "", hookEventLabel(d)), svg(CHEV, 11, 1.6));
@@ -7144,7 +7156,7 @@ magpie.plugin("library", (ctx) => {
     if (!c.length) return box;
     const foot = el("div", "lib-probefoot");
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(subagentAgents(), p.agents, (n) => { p.agents = n; drawAgents(); }, { names: false, all: true, blocked: subagentBlocked }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(subagentAgents(), p.agents, sheetPick(agentsBox, "subagents", (n) => { p.agents = n; drawAgents(); }), { names: false, all: true, blocked: subagentBlocked }));
     drawAgents();
     foot.append(el("span", "note", t("for")), agentsBox, el("span", "grow"));
     foot.append(button(t("Cancel"), "", () => { saProbe = null; render(); }));
@@ -7354,7 +7366,7 @@ magpie.plugin("library", (ctx) => {
         cm && !cm.efforts.includes(d.effort) ? t("Codex runs {model} at {levels} only, and won't start it at this one", { model: cm.name, levels: cm.efforts.map((v) => effortName({ value: v })).join(", ") }) : ""].filter(Boolean).join(" · ");
     }
     function drawAgents() {
-      agentsBox.replaceChildren(agentChips(all, d.agents, (next) => { d.agents = next; drawAgents(); }, { names: true, blocked: subagentBlocked, all: true }));
+      agentsBox.replaceChildren(agentChips(all, d.agents, sheetPick(agentsBox, "subagents", (next) => { d.agents = next; drawAgents(); }), { names: true, blocked: subagentBlocked, all: true }));
       drawHints();
     }
     drawAgents();
@@ -7598,7 +7610,7 @@ magpie.plugin("library", (ctx) => {
       argsHint.textContent = no.length ? t("Not written for {agents} while it uses $1, $2…: they take only $ARGUMENTS", { agents: no.map((a) => a.name).join(", ") }) : "";
     }
     function drawAgents() {
-      agentsBox.replaceChildren(agentChips(all, d.agents, (next) => { d.agents = next; drawAgents(); }, { names: true, blocked: commandBlocked, all: true }));
+      agentsBox.replaceChildren(agentChips(all, d.agents, sheetPick(agentsBox, "commands", (next) => { d.agents = next; drawAgents(); }), { names: true, blocked: commandBlocked, all: true }));
       drawHint();
     }
     drawAgents();
@@ -7732,7 +7744,7 @@ magpie.plugin("library", (ctx) => {
       pathsHint.textContent = no.length ? t("Not written for {agents}: they read every rule in every conversation", { agents: no.map((a) => a.name).join(", ") }) : "";
     }
     function drawAgents() {
-      agentsBox.replaceChildren(agentChips(all, d.agents, (next) => { d.agents = next; drawAgents(); }, { names: true, blocked: ruleBlocked, all: true }));
+      agentsBox.replaceChildren(agentChips(all, d.agents, sheetPick(agentsBox, "rules", (next) => { d.agents = next; drawAgents(); }), { names: true, blocked: ruleBlocked, all: true }));
       drawHint();
     }
     drawAgents();
@@ -8340,7 +8352,7 @@ magpie.plugin("library", (ctx) => {
     box.append(list);
     const foot = el("div", "lib-probefoot");
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(shownAgents(), p.agents, (n) => { p.agents = n; drawAgents(); }, { names: false, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(shownAgents(), p.agents, sheetPick(agentsBox, "plugins", (n) => { p.agents = n; drawAgents(); }), { names: false, all: true }));
     drawAgents();
     foot.append(el("span", "note", t("for")), agentsBox, el("span", "grow"));
     foot.append(button(t("Cancel"), "", () => { plProbe = null; render(); }));
@@ -11388,7 +11400,7 @@ magpie.plugin("library", (ctx) => {
     const agentsBox = el("div");
     ed.append(...field(t("Agents"), agentsBox));
     ed.append(err);
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, d.agents, (next) => { d.agents = next; drawAgents(); }, { names: true, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, d.agents, sheetPick(agentsBox, "skills", (next) => { d.agents = next; drawAgents(); }), { names: true, all: true }));
     drawAgents();
     const bar = el("div", "bar");
     bar.append(el("span", "grow"), button(t("Cancel"), "", closeLibModal));
@@ -11516,7 +11528,7 @@ magpie.plugin("library", (ctx) => {
     box.append(list);
     const foot = el("div", "lib-probefoot");
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(skillAgents(), p.agents, (n) => { p.agents = n; drawAgents(); }, { names: false, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(skillAgents(), p.agents, sheetPick(agentsBox, "skills", (n) => { p.agents = n; drawAgents(); }), { names: false, all: true }));
     drawAgents();
     foot.append(el("span", "note", t("for")), agentsBox, el("span", "grow"));
     foot.append(button(t("Cancel"), "", () => { probe = null; render(); }));
@@ -12957,7 +12969,7 @@ magpie.plugin("library", (ctx) => {
       ed.append(...field(t(i.label) + (i.required ? "" : " " + t("(optional)")), f, hint));
     }
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, agents, (n) => { agents = n; drawAgents(); }, { names: true, blocked: sseBlocked(x), all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, agents, sheetPick(agentsBox, "servers", (n) => { agents = n; drawAgents(); }), { names: true, blocked: sseBlocked(x), all: true }));
     drawAgents();
     ed.append(...field(t("Agents"), agentsBox));
     const err = el("div", "editor-error");
@@ -13221,7 +13233,7 @@ magpie.plugin("library", (ctx) => {
     const box = el("div", "mk-repopicks");
     ed.append(box);
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, r.agents, (n) => { r.agents = n; drawAgents(); }, { names: true, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, r.agents, sheetPick(agentsBox, "skills", (n) => { r.agents = n; drawAgents(); }), { names: true, all: true }));
     drawAgents();
     ed.append(...field(t("Agents"), agentsBox));
     const bar = el("div", "bar");
@@ -13529,7 +13541,7 @@ magpie.plugin("library", (ctx) => {
       withCheck((c) => c.marketSection(x, check, download));
     }
     const agentsBox = el("div");
-    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, agents, (n) => { agents = n; drawAgents(); }, { names: true, all: true }));
+    const drawAgents = () => agentsBox.replaceChildren(agentChips(all, agents, sheetPick(agentsBox, "skills", (n) => { agents = n; drawAgents(); }), { names: true, all: true }));
     drawAgents();
     if (!x.have) ed.append(...field(t("Agents"), agentsBox));
     const bar = el("div", "bar");
