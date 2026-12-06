@@ -60,8 +60,19 @@ func modelSpans(s string, o Options) []span {
 	}
 	var out []span
 	for _, f := range o.found[s] {
+		if f.Start < 0 || f.End > len(s) || f.Start >= f.End {
+			continue
+		}
 		kind := modelKinds[f.Label]
-		if kind == "" || !o.covers(modelCat(kind)) || f.Start < 0 || f.End > len(s) || f.Start >= f.End {
+		if f.Label == "private_url" && o.Secrets {
+			// a link it found goes as written, but for a key in it
+			// (linkKeys): AstrLink Guard calls every link private_url,
+			// one with a token in its path too, as Privacy Filter does
+			// some (https://aaa.com.cn/2dP9…vud/, #8552)
+			out = append(out, linkKeys(s, f.Start, f.End, f.Score)...)
+			continue
+		}
+		if kind == "" || !o.covers(modelCat(kind)) {
 			continue
 		}
 		a, b := f.Start, f.End
@@ -87,6 +98,9 @@ func modelSpans(s string, o Options) []span {
 		}
 		if a < b && utf8.ValidString(s[a:b]) && modelTakes(kind, s[a:b]) && modelFits(s, a, b, kind, o.args) && !(kind == "PERSON" && zhWordNotName(s, a, b)) {
 			out = append(out, span{a, b, kind, ByModel, f.Score, false})
+		} else if kind == "SECRET" && a < b {
+			// a link it took for a secret: its pieces written as keys
+			out = append(out, linkKeys(s, a, b, f.Score)...)
 		}
 	}
 	if o.covers(catPersonal) {

@@ -180,7 +180,13 @@ func noteScores(s string, found []span) {
 }
 
 // knownSpans are where s has a known value o masks (coversKind). Where two
-// start at the same place, the longer.
+// start at the same place, the longer; one that starts inside another and
+// runs on past it is there too, for apply to mask what it has past the
+// first (pastUsers). The scan once went on from the end of each value it
+// met, so such a value was never found: LisonFan's domain, known from
+// their rule's hits, hid the token known as "cn/2dP9…" in
+// https://aaa.com.cn/2dP9…vud/, and the token went as written whenever the
+// domain did not (#8552, xMopf7RF on X).
 func knownSpans(s string, o Options) []span {
 	if !o.Secrets && !o.Personal || len(s) < minKnown {
 		return nil
@@ -191,6 +197,7 @@ func knownSpans(s string, o Options) []span {
 		return nil
 	}
 	var out []span
+	end := 0 // where the values found so far end
 	for i := 0; i+minKnown <= len(s); i++ {
 		if g := gram(s, i); knownBits[g/64]&(1<<(g%64)) == 0 {
 			continue
@@ -229,9 +236,9 @@ func knownSpans(s string, o Options) []span {
 			}
 			best = &known[s[i:i+minKnown]][j]
 		}
-		if best != nil {
+		if best != nil && i+len(best.v) > end {
 			out = append(out, span{i, i + len(best.v), best.kind, ByKnown, 0, false})
-			i += len(best.v) - 1
+			end = i + len(best.v)
 		}
 	}
 	return out

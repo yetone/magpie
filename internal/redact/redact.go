@@ -1725,14 +1725,17 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 // end of the value masked before it (found by winner), starts past that
 // value, with the separators there (/ . : and spaces) left out; false
 // when there is no such part of minCustomLen bytes or more, or neither
-// value is the user's own. A user's rule for a domain took
-// "aaa.com.cn" out of https://aaa.com.cn/2dP9…vud/, and the token
-// another finder had from "cn/" on went as written, while with no rule
-// for the domain it was masked (LisonFan, #8552). Between magpie's own
-// finders the first and longest wins, as before.
+// value is the user's own and f is not a known value. A user's rule for a
+// domain took "aaa.com.cn" out of https://aaa.com.cn/2dP9…vud/, and the
+// token another finder had from "cn/" on went as written, while with no
+// rule for the domain it was masked (LisonFan, #8552). A known value was
+// masked whole before, so none of it goes as written for starting in
+// another: the domain is known too once the rule has masked it, and stays
+// known with the rule taken out. Between magpie's other finders the first
+// and longest wins, as before.
 func pastUsers(s string, f span, next int, winner string) (int, bool) {
 	users := func(by string) bool { return by == ByYours || by == ByWord }
-	if f.end <= next || !users(f.by) && !users(winner) {
+	if f.end <= next || !users(f.by) && !users(winner) && f.by != ByKnown {
 		return 0, false
 	}
 	a := next
