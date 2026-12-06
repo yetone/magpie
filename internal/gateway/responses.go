@@ -968,17 +968,29 @@ func orphanedToolOutputs(body []byte) []byte {
 	return encoded
 }
 
-// pairToolItems gives a Responses request's tool call that no result in
-// the request answers a synthetic one, as pairToolMessages does for a Chat
-// request: an upstream that checks the exchange on the chat form it turns
-// the request into refuses a lone call — Volcengine's coding plan answers
-// 400 "An assistant message with 'tool_calls' must be followed by tool
-// messages responding to each 'tool_call_id'" (#1341), and OpenAI's own
-// Responses API "No tool output found for function call". The result goes
-// at the end of the run of calls and results the call is in, where a chat
-// form has its tool messages. A result with no call is left to
-// orphanedToolOutputs, and one naming a call another request carried
-// (previous_response_id) stays as it is.
+// pairToolItems gives a Responses request's tool call that no result after
+// it answers its result, as pairToolMessages does for a Chat request: an
+// upstream that checks the exchange on the chat form it turns the request
+// into refuses a lone call — Volcengine's coding plan answers 400 "An
+// assistant message with 'tool_calls' must be followed by tool messages
+// responding to each 'tool_call_id'" (#1341), and OpenAI's own Responses
+// API and the ChatGPT backend "No tool output found for function call
+// <id>" — on every turn of the conversation after it.
+//
+// A call is answered by a result after it with its id; a result before
+// every call of its id answers none. A context-compression proxy in front
+// of Pi (JiYiice on X) sent its own call's result before the call, and a
+// call id used again after its first exchange is the same shape: a result
+// anywhere in the input counted as the call's answer, so the call went to
+// the ChatGPT backend unanswered and every retry was refused. Such a call
+// takes the latest result of its kind and id before it that answers
+// nothing, moved, so what the tool said is kept and no id is answered
+// twice; with none, a synthetic one ("the turn was interrupted"). The
+// result goes at the end of the run of calls and results the call is in,
+// where a chat form has its tool messages. A result with no call is left
+// to orphanedToolOutputs, and one naming a call another request carried
+// (previous_response_id) stays as it is. A request whose every call is
+// answered after it comes back byte for byte.
 func pairToolItems(body []byte) []byte {
 	if !bodyHas(body, `_call"`) {
 		return body
@@ -996,40 +1008,96 @@ func pairToolItems(body []byte) []byte {
 		CallID string `json:"call_id"`
 	}
 	items := make([]item, len(input))
-	answered := map[string]bool{}
 	for i, raw := range input {
 		if decodeJSONView(raw, &items[i]) != nil {
 			items[i] = item{}
 		}
-		if t := items[i].Type; (t == "function_call_output" || t == "custom_tool_call_output") && items[i].CallID != "" {
-			answered[items[i].CallID] = true
+	}
+	// resultOf is the kind of result a call of type t is answered by, ""
+	// for an item that isn't such a call
+	resultOf := func(t string) string {
+		switch t {
+		case "function_call":
+			return "function_call_output"
+		case "custom_tool_call":
+			return "custom_tool_call_output"
 		}
+		return ""
+	}
+	isResult := func(t string) bool { return t == "function_call_output" || t == "custom_tool_call_output" }
+	// later[i]: a result after the call at i names its id; spare: the
+	// results, by id, that no call before them names
+	later := make([]bool, len(items))
+	after := map[string]bool{}
+	for i := len(items) - 1; i >= 0; i-- {
+		switch it := items[i]; {
+		case it.CallID == "":
+		case isResult(it.Type):
+			after[it.CallID] = true
+		case resultOf(it.Type) != "":
+			later[i] = after[it.CallID]
+		}
+	}
+	called := map[string]bool{}
+	spare := map[string][]int{}
+	owed := map[int]json.RawMessage{} // a call's index → the result it takes
+	moved := map[int]bool{}           // results that go after their call
+	for i, it := range items {
+		switch {
+		case it.CallID == "":
+		case isResult(it.Type):
+			if !called[it.CallID] {
+				spare[it.CallID] = append(spare[it.CallID], i)
+			}
+		case resultOf(it.Type) != "":
+			called[it.CallID] = true
+			if later[i] {
+				continue
+			}
+			kind := resultOf(it.Type)
+			taken := -1
+			for _, r := range spare[it.CallID] {
+				if !moved[r] && items[r].Type == kind {
+					taken = r
+				}
+			}
+			if taken >= 0 {
+				moved[taken] = true
+				owed[i] = input[taken]
+				continue
+			}
+			owed[i], _ = marshalPlain(map[string]any{"type": kind, "call_id": it.CallID, "output": interruptedTool})
+		}
+	}
+	if len(owed) == 0 {
+		return body
 	}
 	exchange := func(t string) bool {
 		return toolCallItem(t) || toolResultItem(t)
 	}
-	out := make([]json.RawMessage, 0, len(input)+1)
-	var synthetic []json.RawMessage // results owed by the run in progress
-	for i, raw := range input {
-		out = append(out, raw)
-		it := items[i]
-		if (it.Type == "function_call" || it.Type == "custom_tool_call") && it.CallID != "" && !answered[it.CallID] {
-			kind := "function_call_output"
-			if it.Type == "custom_tool_call" {
-				kind = "custom_tool_call_output"
+	// runEnds: no item of the exchange comes next, a moved result left out
+	runEnds := func(i int) bool {
+		for j := i + 1; j < len(items); j++ {
+			if !moved[j] {
+				return !exchange(items[j].Type)
 			}
-			result, _ := marshalPlain(map[string]any{"type": kind, "call_id": it.CallID,
-				"output": "[The result of this tool call is unavailable: the turn was interrupted.]"})
-			synthetic = append(synthetic, result)
-			answered[it.CallID] = true
 		}
-		if len(synthetic) > 0 && exchange(it.Type) && (i+1 == len(input) || !exchange(items[i+1].Type)) {
-			out = append(out, synthetic...)
-			synthetic = nil
-		}
+		return true
 	}
-	if len(out) == len(input) {
-		return body
+	out := make([]json.RawMessage, 0, len(input)+len(owed))
+	var due []json.RawMessage // results owed by the run in progress
+	for i, raw := range input {
+		if moved[i] {
+			continue
+		}
+		out = append(out, raw)
+		if r, ok := owed[i]; ok {
+			due = append(due, r)
+		}
+		if len(due) > 0 && exchange(items[i].Type) && runEnds(i) {
+			out = append(out, due...)
+			due = nil
+		}
 	}
 	q["input"], _ = marshalPlain(out)
 	encoded, err := marshalPlain(q)
