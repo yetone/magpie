@@ -751,7 +751,11 @@ as new quotas are, no group's editor is open and no field of the section
 is in use: an answer that comes in then waits for the next draw, so
 nothing moves under the field being typed in. The tray panel draws no
 cards and never asks. `savingLine` draws nothing for a group with no priced call or less
-than a cent saved. It reads nothing but the usage ledger, so it adds
+than a cent saved. The line is put away with the page's savings panel:
+its Hide (`noSavingsPanel`) or Settings › General's Routing savings Off
+(`noSavings`) hides every group's line too (routing.css, at once), and
+`askSavings` doesn't ask while either is set (`savingsAway`), asking
+again as soon as the root's mark is cleared (chen, 12-06: "没必要"). It reads nothing but the usage ledger, so it adds
 nothing to a request. See `group_savings_test.go` and
 `routing-group-savings.test.cjs`.
 
@@ -954,12 +958,12 @@ the tray panel's line, and keeps the Routing groups page's panel (chen,
 The page's card has a Hide of its own, a text button before its chevron
 while the card is open (folded, the row is the sum and the chevron; Hide
 fades in and out with the periods and Share, chen, 12-06): it hides that
-card alone, the small cards kept, and the status line says where it
+card and each group's saving line, the small cards kept, and the status line says where it
 comes back (chen, 12-06; `noSavingsPanel`,
 through `{"panel":false}`, on the root from boot.js as
 `data-savings-panel`, so it is gone from the first paint).
-Settings › General's Routing savings (`noSavings`) hides all three when
-Off, and On brings all three back, clearing `noSavingsCard` and
+Settings › General's Routing savings (`noSavings`) hides all three, and
+the groups' saving lines, when Off, and On brings all three back, clearing `noSavingsCard` and
 `noSavingsPanel` (in `settingsapi.Merge` and the savings route's
 `{"on":true}`); a `noSavings` the × saved before 12-05 keeps all three
 away until then.

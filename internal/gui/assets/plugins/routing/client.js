@@ -8216,6 +8216,12 @@ function routingPage(part) {
   // (/api/groups/savings: list prices, a plan's calls too), so routing's
   // worth is seen where it is set (Ramp's router.com shows the same sum);
   // none when it saved nothing
+  // savingsAway: what routing saved is put away on this page, by
+  // Settings › General's Routing savings Off (noSavings) or the page's
+  // panel's Hide (noSavingsPanel), and each group's line with it (chen in
+  // #help: "没必要"); routing.css hides a line drawn before, at once
+  const savingsAway = () => { const d = document.documentElement.dataset; return d.savings === "off" || d.savingsPanel === "off"; };
+  new MutationObserver(() => { if (!savingsAway()) askSavings(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-savings", "data-savings-panel"] });
   function savingLine(g) {
     const s = gSavings?.[g.id];
     if (!s || !(s.calls > 0) || !(s.alone - s.cost >= 0.01)) return null;
@@ -8613,10 +8619,12 @@ function routingPage(part) {
   // askSavings: the groups' week, asked again at most once a minute as
   // the groups are drawn; drawn again only when it changed, and, as new
   // quotas are, not under an open editor or a field in use: kept for the
-  // next draw. The tray panel draws no cards, so never asks
+  // next draw. The tray panel draws no cards, so never asks; nor does a
+  // page whose savings are put away (savingsAway), and it asks as soon as
+  // they come back
   let gSavings = null, gSavingsAt = 0, gSavingsSaid = "";
   async function askSavings() {
-    if (!groups || document.body.classList.contains("panel") || Date.now() - gSavingsAt < 60000) return;
+    if (!groups || document.body.classList.contains("panel") || savingsAway() || Date.now() - gSavingsAt < 60000) return;
     gSavingsAt = Date.now();
     let got;
     try { got = await api("groups/savings"); } catch { return; }

@@ -1813,9 +1813,10 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 .side-foot > .sv-sidebox { order: 3; }
 /* a small card and its ×, which hides the small cards and leaves the
    Routing groups page's panel (Settings › General's Routing savings,
-   On, brings them back); with Routing savings off, nothing of it is drawn */
+   On, brings them back); with Routing savings off, nothing of it is drawn;
+   the page's panel's Hide takes each group's saving line with it */
 .sv-box { position: relative; }
-.sv-box[hidden], :root[data-savings-card="off"] .sv-box, :root[data-savings="off"] :is(.sv-box, .sv-hero), :root[data-savings-panel="off"] .sv-hero { display: none; }
+.sv-box[hidden], :root[data-savings-card="off"] .sv-box, :root[data-savings="off"] :is(.sv-box, .sv-hero, .rt-gsave), :root[data-savings-panel="off"] :is(.sv-hero, .rt-gsave) { display: none; }
 .sv-box > .sv-side { width: 100%; }
 /* .icon's 44px on a phone's page (app.css) would cover the card: drawn
    small. Over the card's own layers */
