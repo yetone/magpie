@@ -598,7 +598,8 @@ func gatewayKeyModels(out io.Writer, args []string) error {
 		_, err = fmt.Fprintf(out, "%s: no model, MCP servers only\n", k.Name)
 		return err
 	}
-	_, err = fmt.Fprintf(out, "%s: only %s\n", k.Name, strings.Join(k.Models, ", "))
+	// a picked account's provider beside the models (access.HeldModels)
+	_, err = fmt.Fprintf(out, "%s: only %s\n", k.Name, strings.Join(access.HeldModels(k.Models, access.ExpandGroups(k.Accounts)), ", "))
 	return err
 }
 

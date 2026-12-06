@@ -107,6 +107,12 @@ func ownEntry(m, pid string) bool {
 	return ok && strings.EqualFold(head, pid)
 }
 
+// picksOf: the account entry names an account of pid's to use.
+func picksOf(a, pid string) bool {
+	p, _ := cutEntry(a)
+	return !Excluded(a) && p != "" && strings.EqualFold(p, pid)
+}
+
 // viaEntry: the entry is no entry of pid's own, and may still name one of
 // pid's models: a regular expression, or a wildcard provider matching pid.
 func viaEntry(m, pid string) bool {
@@ -320,6 +326,21 @@ func SetProviderKeys(pid string, add, remove, providers []string, groups []Group
 		}
 		if ms, err = CleanModels(ms); err != nil {
 			return err
+		}
+		// an account of pid's picked would give the key pid again
+		// (HeldModels, mayne_wong on X): it goes with pid's models. One an
+		// account group the key names has is refused, as the group's other
+		// accounts stay the key's.
+		kept := slices.DeleteFunc(slices.Clone(keys[i].Accounts), func(a string) bool { return picksOf(a, pid) })
+		left, err := expandGroups(kept, read)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(left, func(a string) bool { return picksOf(a, pid) }) {
+			return fmt.Errorf("%s uses this provider's accounts through an account group: take the group off the key on the Gateway page", keys[i].Name)
+		}
+		if len(kept) != len(keys[i].Accounts) {
+			keys[i].Accounts = kept
 		}
 		keys[i].Models, changed = ms, true
 	}

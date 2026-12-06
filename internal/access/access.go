@@ -754,7 +754,12 @@ func Update(action string, in Change) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			held := HeldModels(keys[i].Models, keys[i].Accounts)
+			// what a request reads: the account groups in their place
+			accounts, err := expandGroups(keys[i].Accounts, loadGroups)
+			if err != nil {
+				return "", err
+			}
+			held := HeldModels(keys[i].Models, accounts)
 			for name, target := range as {
 				if !ModelAllowed(held, target) {
 					return "", fmt.Errorf("The key may not use %s, so it can't name it %s: add it to the key's models first", target, name)

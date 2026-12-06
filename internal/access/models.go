@@ -77,23 +77,35 @@ func (who Identity) MCPOff() bool {
 }
 
 // HeldModels is the models a key that lists models and accounts may
-// use. A key that names some accounts and no model may use only the
-// models of those accounts' providers, "<provider>/*" each (Linka on
-// Discord): in the Gateway page's "Models this key may use", ticking an
-// account and no model narrows the key to that account, and never leaves
-// it every model of every other provider, as it did when the accounts
-// held only the providers they name (#905). A key that lists models is
-// held to those, its accounts holding the providers they name, as before.
-// An account kept out ("<provider>/!<ref>", LeiWang_2000 on X) holds the
-// key to no model: a key that only keeps some out may use every model.
+// use, provider by provider (mayne_wong on X). A provider an account of
+// the key's is picked of is the key's on those accounts: every model of
+// it, "<provider>/*", unless the models pick some of that provider, which
+// then narrow it alone. A model picked of another provider never takes
+// it away: before, ticking a Claude account and Devin's swe-2-1 refused
+// every Claude model, and with swe-2-1 gone the key listed none. So a key
+// that names some accounts and no model may use only those accounts'
+// providers' models (Linka on Discord: ticking an account and no model
+// narrows the key to that account, never leaves it every model of every
+// other provider, #905), and one that lists models and no account is held
+// to those alone, as it always was. A regular expression, or a wildcard
+// before a model's last "/", may name any provider's models, so beside
+// one no account adds its provider: the key is never wider than its
+// list. An account kept out ("<provider>/!<ref>", LeiWang_2000 on X)
+// adds nothing: a key that only keeps some out may use every model. A
+// key held to no model (NoModels) stays so.
 func HeldModels(models, accounts []string) []string {
-	if len(models) > 0 || !picksAccounts(accounts) {
+	if !picksAccounts(accounts) || slices.Equal(models, []string{NoModels}) {
 		return models
 	}
-	var out []string
+	out := slices.Clone(models)
 	for _, a := range accounts {
 		pid, _ := cutEntry(a)
 		if pid == "" || Excluded(a) {
+			continue
+		}
+		if len(models) > 0 && (strings.Contains(pid, "\x00") || slices.ContainsFunc(models, func(m string) bool { return narrows(m, pid) })) {
+			// the models pick some of the provider, or may; an account
+			// group gone (heldToNothing) holds its accounts to none
 			continue
 		}
 		m := pid + "/*"
@@ -107,6 +119,20 @@ func HeldModels(models, accounts []string) []string {
 		return []string{"/"}
 	}
 	return out
+}
+
+// narrows says the model entry m picks some of provider pid's models, or
+// may: one of pid's own ("<pid>/…"), a regular expression, or one with a
+// wildcard before its last "/" (any provider's).
+func narrows(m, pid string) bool {
+	if IsPattern(m) {
+		return true
+	}
+	if len(m) > len(pid) && m[len(pid)] == '/' && strings.EqualFold(m[:len(pid)], pid) {
+		return true
+	}
+	i := strings.LastIndex(m, "/")
+	return i > 0 && strings.Contains(m[:i], "*")
 }
 
 // Restricted says the key may use only the models or accounts it lists.
