@@ -20,9 +20,9 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 )
 
-// Sharing (docs/subsystems/artifacts.md, "Sharing"): the user, never an
-// agent, shares an artifact on usemagpie.ai (site/shares.js), where
-// anyone with its link opens it. The link shows the version shared, and
+// Sharing (docs/subsystems/artifacts.md, "Sharing"): the user shares an
+// artifact on usemagpie.ai (site/shares.js), or has an agent share it
+// (share_artifact), where anyone with its link opens it. The link shows the version shared, and
 // each new version published after (ShareLatest), until the user stops
 // sharing (Unshare) or deletes the artifact, which takes the link down
 // first.

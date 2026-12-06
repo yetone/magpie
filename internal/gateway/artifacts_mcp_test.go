@@ -166,7 +166,7 @@ func TestArtifactsPublishSaysWhy(t *testing.T) {
 func TestArtifactsMCPOnlyForAgentsHere(t *testing.T) {
 	h := artifacts(t)
 	list := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
-	if m := readMCP(t, mcpPostTo(h, ArtifactsMCPPath, "127.0.0.1:50000", list)); len(m.Result.Tools) != 7 {
+	if m := readMCP(t, mcpPostTo(h, ArtifactsMCPPath, "127.0.0.1:50000", list)); len(m.Result.Tools) != 8 {
 		t.Fatalf("tools: %+v", m.Result.Tools)
 	}
 	for _, c := range []struct {
@@ -323,7 +323,7 @@ func shareSite(t *testing.T) (puts func() int, up func() bool) {
 
 // Once the user shares an artifact, an agent's next version shows at its
 // shared link, and the agent says so; list and read name the link, and a
-// delete says it took the link down too. An agent can't share one.
+// delete says it took the link down too. Publish itself never shares.
 func TestArtifactsSharedFollowsPublish(t *testing.T) {
 	h := artifacts(t)
 	puts, up := shareSite(t)
@@ -351,9 +351,75 @@ func TestArtifactsSharedFollowsPublish(t *testing.T) {
 		t.Fatalf("delete (link up %v): %s", up(), said)
 	}
 	for _, tool := range artifactsMCPTools() {
-		if b, _ := json.Marshal(tool.(map[string]any)["inputSchema"]); strings.Contains(string(b), "share") {
-			t.Fatalf("an agent can share: %s", b)
+		m := tool.(map[string]any)
+		if b, _ := json.Marshal(m["inputSchema"]); m["name"] != artifactShareTool && strings.Contains(string(b), "share") {
+			t.Fatalf("%s shares: %s", m["name"], b)
 		}
+	}
+}
+
+// share_artifact shares the newest version when the user asks, gives the
+// link, says so again when shared already, refuses a version, and with
+// stop takes the link down; a link taken down on the site is never
+// shared again by the same call.
+func TestArtifactsShareTool(t *testing.T) {
+	h := artifacts(t)
+	puts, up := shareSite(t)
+	said, _ := artifactsCall(t, h, artifactPublishTool, map[string]any{"html": "<title>Plan</title>one"})
+	id := publishedID(t, said)
+	const link = "https://usemagpie.ai/a/abcdefghijklmnop"
+	if said, isErr := artifactsCall(t, h, artifactShareTool, map[string]any{"id": id + "@1"}); !isErr || up() || !strings.Contains(said, "without @1") {
+		t.Fatalf("a version shared: %s", said)
+	}
+	said, isErr := artifactsCall(t, h, artifactShareTool, map[string]any{"id": ArtifactURL(id, 0)})
+	if isErr || !up() || !strings.Contains(said, "Shared \"Plan\": anyone with its link, "+link+", opens version 1") {
+		t.Fatalf("share: %s", said)
+	}
+	if sh, _ := artifact.Shared(id); sh == nil || sh.URL != link || sh.Version != 1 {
+		t.Fatalf("shared %+v", sh)
+	}
+	artifactsCall(t, h, artifactPublishTool, map[string]any{"id": id, "html": "two"})
+	if said, isErr := artifactsCall(t, h, artifactShareTool, map[string]any{"id": id}); isErr || puts() != 1 || !strings.Contains(said, "shared already; its link, "+link+", shows version 2") {
+		t.Fatalf("shared again (%d updates): %s", puts(), said)
+	}
+	said, isErr = artifactsCall(t, h, artifactShareTool, map[string]any{"id": id, "stop": true})
+	if isErr || up() || !strings.Contains(said, link+" no longer opens") {
+		t.Fatalf("stop: %s", said)
+	}
+	if sh, err := artifact.Shared(id); sh != nil || err != nil {
+		t.Fatalf("still shared: %+v %v", sh, err)
+	}
+	if said, isErr := artifactsCall(t, h, artifactShareTool, map[string]any{"id": id, "stop": true}); isErr || !strings.Contains(said, "isn't shared") {
+		t.Fatalf("stop again: %s", said)
+	}
+	// taken down on the site (a report): the call says so, and shares
+	// nothing at a new link
+	if _, isErr := artifactsCall(t, h, artifactShareTool, map[string]any{"id": id}); isErr || !up() {
+		t.Fatal("share once more")
+	}
+	artifactsCall(t, h, artifactPublishTool, map[string]any{"id": id, "html": "three"})
+	p := filepath.Join(artifact.Dir(), id, "share.json")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the site no longer knows its token, and the link is a version behind
+	var sh map[string]any
+	if err := json.Unmarshal(b, &sh); err != nil || sh["token"] != "tok" || sh["version"] != 3.0 {
+		t.Fatalf("share.json: %v %s", err, b)
+	}
+	sh["token"], sh["version"] = "gone", 2
+	gone, _ := json.Marshal(sh)
+	if err := os.WriteFile(p, gone, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n := puts()
+	said, isErr = artifactsCall(t, h, artifactShareTool, map[string]any{"id": id})
+	if !isErr || !strings.Contains(said, "taken down on usemagpie.ai") || !strings.Contains(said, "only if they ask again") || puts() != n {
+		t.Fatalf("taken down: %s", said)
+	}
+	if sh, err := artifact.Shared(id); sh != nil || err != nil {
+		t.Fatalf("still shared after a takedown: %+v %v", sh, err)
 	}
 }
 

@@ -59,6 +59,7 @@ const (
 	artifactOpenTool    = "open_artifact"
 	artifactDataTool    = "artifact_data"
 	artifactGuideTool   = "artifact_guide"
+	artifactShareTool   = "share_artifact"
 
 	// artifactsMCPBody is the most a message may be: a version's 64 MiB in
 	// base64, and the JSON around it
@@ -164,7 +165,7 @@ func artifactsMCPTools() []any {
 				"Supporting files (scripts, styles, data, images, more pages) go in files, by the relative path the page uses, each from a local file. " +
 				"To change an artifact, pass its id: a new version is made at the same address; files left out are kept and null removes one. " +
 				"Pass the version you last read or published to refuse a publish over a newer one. Give the user the address from the answer. " +
-				"Only the user shares an artifact, from magpie; once they have, its shared link shows each version published after.",
+				"It stays private until shared (" + artifactShareTool + ", only when the user asks); once shared, its link shows each version published after.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -291,6 +292,22 @@ func artifactsMCPTools() []any {
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		},
 		map[string]any{
+			"name":  artifactShareTool,
+			"title": "Share artifact",
+			"description": "Shares an artifact on usemagpie.ai, or stops sharing it: anyone with the link opens its newest version, and each version published after shows at the same link, until it stops being shared or is deleted. " +
+				"Only when the user asks for this artifact to be shared (or to stop): the page, its files and the files people added go public to whoever has the link, and a page that declares db takes its data there, where visitors read and write it; stopping brings the data back. " +
+				"Give the user the link from the answer. Shared already, it brings the link up to the newest version.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id":   ref,
+					"stop": map[string]any{"type": "boolean", "description": "Stop sharing it: the link no longer opens"},
+				},
+				"required": []string{"id"},
+			},
+			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true},
+		},
+		map[string]any{
 			"name":        artifactDeleteTool,
 			"title":       "Delete artifact",
 			"description": "Deletes an artifact and every version of it, for good: its address stops working. Only when the user asks for that artifact to be deleted.",
@@ -365,6 +382,8 @@ type artifactArgs struct {
 	OldStr  *string           `json:"old_str"`
 	NewStr  *string           `json:"new_str"`
 	Ops     []artifact.Op     `json:"ops"`
+	// share_artifact's
+	Stop bool `json:"stop"`
 }
 
 // artifactCaller is who publishes, and the folder its relative paths are
@@ -520,7 +539,7 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 				"Artifacts are private pages on this computer, kept with every version. " +
 				"Make one whenever a page would be clearer than text, or the user would use the page rather than only read it (an explainer, a prototype, a calculator), then give the user its address. " +
 				"A page saved in the folder is published too, unless it is a project's own source (a site or an app the folder is the code of). " +
-				"To change one, read it first with " + artifactReadTool + " and publish with its id. Delete one only when the user asks. " +
+				"To change one, read it first with " + artifactReadTool + " and publish with its id. Share one at a public link with " + artifactShareTool + ", or delete one, only when the user asks. " +
 				"Files are read on the computer this server runs on: an agent on another computer or in another container passes the page as html. " +
 				"A page that keeps data (a poll, a tracker, a board, a sign-up sheet) declares capabilities {\"db\": {}, \"user\": {}} and reads it with `await claude.use(\"db\")`, as Claude's artifacts do; seed and read its data with " + artifactDataTool + ". " +
 				"A page that is its own record (a checklist kept in the page) declares {\"artifact\": {}} and publishes itself with `(await claude.use(\"artifact\")).publish(html)`.",
@@ -561,13 +580,15 @@ func (s *Server) artifactsMCPCall(r *http.Request, m mcpMessage) (any, map[strin
 			said, err = artifactOpen(c, a)
 		case artifactDeleteTool:
 			said, err = artifactDelete(c, a)
+		case artifactShareTool:
+			said, err = artifactShare(r.Context(), a)
 		case artifactDataTool:
 			said, err = artifactData(a)
 		case artifactGuideTool:
 			said, err = artifactGuide(a)
 		default:
 			return nil, map[string]any{"code": -32602, "message": "unknown tool " + p.Name + ": this server has " +
-				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactDeleteTool}, ", ")}
+				strings.Join([]string{artifactPublishTool, artifactGuideTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDataTool, artifactShareTool, artifactDeleteTool}, ", ")}
 		}
 		if err != nil {
 			return toolResult(err.Error(), true), nil
@@ -892,6 +913,51 @@ func artifactDelete(c *artifactCaller, a artifactArgs) (string, error) {
 		said += ", and neither does its shared link, " + sh.URL
 	}
 	return said + ".", nil
+}
+
+// artifactShare shares the artifact's newest version on usemagpie.ai, or
+// with Stop takes its link down, as Work › Artifacts' Share… and Stop
+// sharing do.
+func artifactShare(ctx context.Context, a artifactArgs) (string, error) {
+	art, n, err := artifactNamed(a)
+	if err != nil {
+		return "", err
+	}
+	if n != 0 {
+		return "", fmt.Errorf("sharing takes the whole artifact, its newest version and each one after: give %s without @%d", art.ID, n)
+	}
+	old, err := artifact.Shared(art.ID)
+	if err != nil {
+		return "", err
+	}
+	if a.Stop {
+		if old == nil {
+			return fmt.Sprintf("%q isn't shared.", art.Title), nil
+		}
+		if err := artifact.Unshare(ctx, art.ID); err != nil {
+			return "", fmt.Errorf("it is still shared at %s: %v", old.URL, err)
+		}
+		return fmt.Sprintf("%q isn't shared any more: %s no longer opens.", art.Title, old.URL), nil
+	}
+	sh, err := artifact.ShareLatest(ctx, art.ID)
+	if errors.Is(err, artifact.ErrSharedGone) {
+		// a reported page: never shared again unless the user asks again
+		return "", fmt.Errorf("%q's shared link, %s, was taken down on usemagpie.ai, so it isn't shared any more. Tell the user; share it again only if they ask again", art.Title, old.URL)
+	}
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if old != nil {
+		fmt.Fprintf(&b, "%q was shared already; its link, %s, shows version %d.", art.Title, sh.URL, sh.Version)
+	} else {
+		fmt.Fprintf(&b, "Shared %q: anyone with its link, %s, opens version %d, and each version published after shows there too.", art.Title, sh.URL, sh.Version)
+	}
+	if sh.Note != "" {
+		fmt.Fprintf(&b, " On the shared copy, %s: say so.", sh.Note)
+	}
+	b.WriteString(" Give the user the link.")
+	return b.String(), nil
 }
 
 // artifactPageRead: r reads an artifact's page, file or asset, which the

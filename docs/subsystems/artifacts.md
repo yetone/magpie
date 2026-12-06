@@ -101,6 +101,7 @@ An agent on this computer is told no base and answered as before.
 | `artifact_data` | The page's data, as its owner: `get`, `list`, `query`, `set`, `update`, `str_replace`, `delete`, `batch`, with the same paths, limits and errors as the page. A write is told to every open view of the page. |
 | `list_artifacts` | Newest first, with `query` over title and description and a `limit`. |
 | `open_artifact` | Opens it in the user's browser (`proc.OpenBrowser`). |
+| `share_artifact` | Shares its newest version on usemagpie.ai, as Work › Artifacts' Share… does (`ShareLatest`), or with `stop` takes the link down (`Unshare`), only when the user asks; it answers the link. Shared already, it brings the link up to the newest version. It refuses an `@<n>`, and a link taken down on the site says so and isn't shared again by the same call ([Sharing](#sharing)). |
 | `delete_artifact` | Deletes it with every version, for good. |
 
 The server's `instructions` and the publish tool's description tell the
@@ -922,10 +923,12 @@ magpie itself listens on loopback (#7665,
 
 ## Sharing
 
-Only the user shares an artifact, from Work › Artifacts or
-`magpie artifacts share`; no tool lets an agent do it, and the publish
-tool's description says so. A shared artifact opens for anyone with its
-link on usemagpie.ai ([internal/artifact/share.go](../../internal/artifact/share.go),
+The user shares an artifact from Work › Artifacts or `magpie artifacts
+share`, or asks an agent to, which calls `share_artifact`. Its
+description and the server's instructions say to share or stop sharing
+only when the user asks, and what goes public (the page, its files and
+assets, and a db page's data). Publish never shares. A shared artifact
+opens for anyone with its link on usemagpie.ai ([internal/artifact/share.go](../../internal/artifact/share.go),
 [site/shares.js](../../site/shares.js)).
 
 The site:

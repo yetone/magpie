@@ -138,7 +138,7 @@ func OwnMCPTools(ctx context.Context) []OwnMCPServer {
 		case settingsServerName:
 			s.Tools = settingsToolNames()
 		case artifactsServerName:
-			s.Tools = []string{artifactPublishTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactDeleteTool}
+			s.Tools = []string{artifactPublishTool, artifactReadTool, artifactListTool, artifactOpenTool, artifactShareTool, artifactDeleteTool}
 		case "magpie-tools":
 			ts, _ := servedTools(ctx)
 			for _, t := range ts {
