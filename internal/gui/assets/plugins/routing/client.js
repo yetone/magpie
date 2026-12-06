@@ -10283,11 +10283,20 @@ function routingPage(part) {
       gComm.list = [...(page ? gComm.list || [] : []), ...(r.groups || []).filter((c) => !had.has(c.id))];
       gComm.more = !!r.more;
       gComm.page = page;
+      gComm.of = ask.sort + "\n" + ask.q;
       gComm.err = "";
       gComm.at = Date.now();
     } catch (e) {
       if (gComm.busy !== ask) return;
       gComm.err = e.message;
+      // a search's first page that failed: the groups shown are another
+      // search's, and its error is said in their place (ManTouMT, #9122),
+      // not their cards or "No shared group matches"; the same search
+      // read again keeps what it had
+      if (!page && gComm.of !== ask.sort + "\n" + ask.q) {
+        gComm.list = null;
+        gComm.at = 0;
+      }
     }
     gComm.busy = null;
     renderGallery();

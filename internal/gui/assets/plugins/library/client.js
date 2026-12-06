@@ -7893,11 +7893,20 @@ magpie.plugin("library", (ctx) => {
       m.list = [...(pg ? m.list || [] : []), ...(r.items || []).filter((c) => !had.has(c.id))];
       m.more = !!r.more;
       m.page = pg;
+      m.of = ask.sort + "\n" + ask.q;
       m.err = "";
       m.at = Date.now();
     } catch (e) {
       if (m.busy !== ask) return;
       m.err = e.message;
+      // a search's first page that failed: what is shown is another
+      // search's, and its error is said in its place (as the groups'
+      // gallery, #9122), not "Nothing matches"; the same search read
+      // again keeps what it had
+      if (!pg && m.of !== ask.sort + "\n" + ask.q) {
+        m.list = null;
+        m.at = 0;
+      }
     }
     m.busy = null;
     drawLibMarket(kind);
