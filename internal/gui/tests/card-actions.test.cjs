@@ -10,6 +10,10 @@
 // a page the plugin gives is opened, and the cards are read again. The Usage
 // page at 900px and 390px and the panel at 440px; English, Chinese (both),
 // Japanese and German; Chromium and WebKit. No backend, the API is faked.
+// A plugin may give its words in the window's language too (labels,
+// confirms, messages: MiniMax's reset cards, CryptoSarom on X): a Chinese
+// window shows them, a Traditional one without its own takes Chinese's,
+// and the others keep the plugin's English.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -22,13 +26,18 @@ const windows = [{ name: "5 hours", used: 100, resetsAt: new Date(base + 3600e3)
 const ASK = "Spends one of me@fake.example's banked resets.";
 const DOWN = "FakeCo's resets are down";
 const TOP = "https://fake.example/top-up?acct=me%40fake.example";
+const ASK_ZH = "用掉 me@fake.example 存着的一张重置卡。";
+const USED_ZH = "额度已重置";
+// the use button's words in a window of lang, and what the plugin says after
+const useLabel = (lang, left) => (lang.startsWith("zh") ? `用一张重置卡（剩 ${left} 张）` : `Use a banked reset (${left} left)`);
+const askIn = (lang) => (lang.startsWith("zh") ? ASK_ZH : ASK);
 
 // left is how many banked resets the plugin's card says are left
 function card(left) {
   return {
     provider: "fakeco", name: "FakeCo", icon: "fakeco", user: "me@fake.example", plan: "Pro", kind: "subscription", windows,
     actions: [
-      { id: "use-reset", label: `Use a banked reset (${left} left)`, confirm: ASK },
+      { id: "use-reset", label: `Use a banked reset (${left} left)`, confirm: ASK, labels: { zh: useLabel("zh", left) }, confirms: { zh: ASK_ZH } },
       { id: "top-up", label: "Top up on FakeCo" },
     ],
   };
@@ -53,7 +62,7 @@ function serve(lang, seen, answer) {
       seen.pressed.push(b);
       if (answer.error) return json({ error: answer.error }, 400);
       if (b.id === "use-reset") left--;
-      return json(b.id === "top-up" ? { message: "Opening FakeCo's top-up page", url: TOP } : {});
+      return json(b.id === "top-up" ? { message: "Opening FakeCo's top-up page", url: TOP } : { messages: { zh: USED_ZH } });
     }
     if (url.pathname === "/api/open") {
       seen.opened.push(JSON.parse(req.postData() || "{}").url);
@@ -99,7 +108,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = page.locator(rowSel);
         await row.locator("button").first().waitFor();
         const labels = async () => (await row.locator("button").allTextContents()).map((s) => s.trim());
-        assert.deepEqual(await labels(), ["Use a banked reset (3 left)", "Top up on FakeCo"]);
+        assert.deepEqual(await labels(), [useLabel(lang, 3), "Top up on FakeCo"]);
         assert.deepEqual(seen.pressed, [], "nothing runs before the user presses it");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing wider than the page");
         const fits = await row.evaluate((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll("button")].every((n) => { const x = n.getBoundingClientRect(); return x.left >= b.left - 0.5 && x.right <= b.right + 0.5; }); });
@@ -122,34 +131,36 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // a question: Escape runs nothing
         const ask = page.locator(".card-act-ask");
-        await row.locator("button", { hasText: "Use a banked reset" }).click();
+        const use = row.locator("button", { hasText: useLabel(lang, 3) });
+        await use.click();
         await ask.waitFor();
-        assert.equal((await ask.locator(".ehead b").textContent()).trim(), "Use a banked reset (3 left)");
-        assert.ok((await ask.textContent()).includes(ASK), "the plugin's question isn't asked");
+        assert.equal((await ask.locator(".ehead b").textContent()).trim(), useLabel(lang, 3));
+        assert.ok((await ask.textContent()).includes(askIn(lang)), "the plugin's question isn't asked in the window's language");
+        assert.equal((await ask.locator("button.primary").textContent()).trim(), useLabel(lang, 3));
         assert.ok((await ask.textContent()).includes("me@fake.example"), "the sheet doesn't name the account");
         assert.equal(await page.evaluate(() => { const e = document.querySelector(".card-act-ask").getBoundingClientRect(); return e.right <= innerWidth && e.left >= 0; }), true, "the question fits");
         await page.keyboard.press("Escape");
         await ask.waitFor({ state: "detached" });
         // and Cancel, in the user's language
-        await row.locator("button", { hasText: "Use a banked reset" }).click();
+        await use.click();
         await ask.locator("button", { hasText: w.cancel }).click();
         await ask.waitFor({ state: "detached" });
         assert.equal(seen.pressed.length, 1, "nothing runs before the user says so");
 
         // the plugin fails: said in its words, the sheet stays to try again
         answer.error = DOWN;
-        await row.locator("button", { hasText: "Use a banked reset" }).click();
+        await use.click();
         await ask.locator("button.primary").click();
         await page.locator("#status.err").waitFor();
-        await statusIs(page, "me@fake.example · Use a banked reset (3 left): " + DOWN);
+        await statusIs(page, "me@fake.example · " + useLabel(lang, 3) + ": " + DOWN);
         assert.equal(await ask.isVisible(), true, "the question stays to try again");
 
         // it runs: Done when the plugin says nothing, and the card's new reading
         delete answer.error;
         await ask.locator("button.primary").click();
         await ask.waitFor({ state: "detached" });
-        await statusIs(page, "me@fake.example · Use a banked reset (3 left): " + w.done);
-        await page.waitForFunction((sel) => document.querySelector(sel + " button")?.textContent.trim() === "Use a banked reset (2 left)", rowSel, { timeout: 3000 })
+        await statusIs(page, "me@fake.example · " + useLabel(lang, 3) + ": " + (lang.startsWith("zh") ? USED_ZH : w.done));
+        await page.waitForFunction(([sel, want]) => document.querySelector(sel + " button")?.textContent.trim() === want, [rowSel, useLabel(lang, 2)], { timeout: 3000 })
           .catch(async () => assert.fail(`the card still says ${(await labels()).join(", ")}`));
         assert.deepEqual(seen.pressed.map((p) => p.id), ["top-up", "use-reset", "use-reset"]);
         assert.ok(seen.pressed.every((p) => p.provider === "fakeco" && p.user === "me@fake.example"));

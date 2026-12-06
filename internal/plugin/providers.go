@@ -1865,19 +1865,24 @@ type Usage struct {
 
 // UsageAction is a button a plugin's usage card shows: ID is what the
 // plugin is asked to run, Label what the button says, and Confirm, when
-// set, the question the user answers before it runs.
+// set, the question the user answers before it runs. Labels and Confirms
+// are the same words in the window's other languages, by language code.
 type UsageAction struct {
-	ID      string `json:"id"`
-	Label   string `json:"label"`
-	Confirm string `json:"confirm,omitempty"`
+	ID       string            `json:"id"`
+	Label    string            `json:"label"`
+	Confirm  string            `json:"confirm,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	Confirms map[string]string `json:"confirms,omitempty"`
 }
 
 // ActionResult is what came of a card action: Message is the plugin's
-// word on it, URL an https page to open in the browser after the click
-// (the vendor's own, for what magpie doesn't do).
+// word on it (Messages the same in other languages), URL an https page
+// to open in the browser after the click (the vendor's own, for what
+// magpie doesn't do).
 type ActionResult struct {
-	Message string `json:"message"`
-	URL     string `json:"url"`
+	Message  string            `json:"message"`
+	Messages map[string]string `json:"messages,omitempty"`
+	URL      string            `json:"url"`
 }
 
 // AccountAction runs the card action id for provider's account, as the

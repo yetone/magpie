@@ -720,10 +720,12 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <div class="table-wrap"><table>
       <tr><th>字段</th><th>含义</th></tr>
       <tr><td><code>id</code></td><td>传给 <code>auth.action</code> 的值：小写字母、数字、<code>_</code> 和 <code>-</code>，最多 40 个字符。</td></tr>
-      <tr><td><code>label</code></td><td>按钮上的文字，原样显示，不分语言：最多 40 个字符。</td></tr>
+      <tr><td><code>label</code></td><td>按钮上的文字，原样显示：最多 40 个字符。<code>labels</code> 没写到的语言都显示它。</td></tr>
+      <tr><td><code>labels</code></td><td>可选：按钮在其他语言里的文字，按应用的语言代码（<code>zh</code>、<code>zh-TW</code>、<code>ja</code>、<code>de</code>），每个最多 40 个字符。<code>zh-TW</code> 窗口没有 <code>zh-TW</code> 时用 <code>zh</code>。</td></tr>
       <tr><td><code>confirm</code></td><td>操作运行前，magpie 在自己的面板里问的问题，用于会花掉东西的操作。最多 300 个字符。不写时，点击即运行。</td></tr>
+      <tr><td><code>confirms</code></td><td>可选：<code>confirm</code> 在其他语言里的文字，同 <code>labels</code>。</td></tr>
     </table></div>
-    <p><code>auth.action(getAuth, provider, { id, signal })</code> 和 <code>usage</code> 一样在账号的作用域里运行，返回 <code>{ message?, url? }</code>。magpie 显示 <code>message</code>（最多 300 个字符），没有时显示“完成”。<code>https://</code> 的 <code>url</code> 会在点击后用用户的浏览器打开，其他的会被丢掉。hook 抛出异常即为失败，显示它的消息。之后卡片会重新读取，由 <code>usage</code> 说明变化。</p>
+    <p><code>auth.action(getAuth, provider, { id, signal })</code> 和 <code>usage</code> 一样在账号的作用域里运行，返回 <code>{ message?, messages?, url? }</code>。<code>messages</code> 里有窗口语言的文字时 magpie 显示它（选法同 <code>labels</code>），否则显示 <code>message</code>（最多 300 个字符），都没有时显示“完成”。<code>https://</code> 的 <code>url</code> 会在点击后用用户的浏览器打开，其他的会被丢掉。hook 抛出异常即为失败，显示它的消息。之后卡片会重新读取，由 <code>usage</code> 说明变化。</p>
     <p>magpie 保留前 4 个 <code>id</code> 合法且有 <code>label</code> 的操作，重复的 <code>id</code> 会被丢掉。只有插件有 <code>auth.action</code> 时才保留，也只运行账号上一次读取列出的 <code>id</code>。从另一台电脑的 magpie 读来的卡片，或因上一次读取失败而沿用旧读数的卡片，不显示操作。magpie 不处理付款：充值是供应商自己的页面，由 <code>url</code> 打开。</p>
     <p>早于 v0.1.5169 的 magpie 不显示操作，也不会调用 <code>auth.action</code>。列出操作前先检查插件输入里的 <code>magpie?.cardActions</code>。它不是 <code>true</code> 时不写 <code>actions</code>：卡片照样显示 <code>resets</code>，而没有 <code>magpie</code> 输入的 OpenCode 也照旧运行插件。</p>
 

@@ -87,6 +87,12 @@ func quotaActionCmd(args []string) error {
 	if act == nil {
 		return fmt.Errorf("%s has no action %s · magpie quota action %s lists them", who, names[1], names[0])
 	}
+	return pressCardAction(q, who, act, yes)
+}
+
+// pressCardAction runs a card's action once the user has said so, when
+// the plugin asks first (--yes doesn't ask), and says what came of it.
+func pressCardAction(q provider.SubscriptionQuota, who string, act *plugin.UsageAction, yes bool) error {
 	if act.Confirm != "" && !yes {
 		fmt.Printf("%s: %s [y/N] ", who, act.Confirm)
 		line, _ := stdin().ReadString('\n')

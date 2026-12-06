@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,9 @@ func TestPluginCardActions(t *testing.T) {
 	}
 	a, full := cards["a@fake"], cards["full@fake"]
 	want := []plugin.UsageAction{
-		{ID: "use-reset", Label: "Use a banked reset", Confirm: "Spends one of a@fake's banked resets."},
+		// the words in other languages kept, the empty and odd ones dropped
+		{ID: "use-reset", Label: "Use a banked reset", Confirm: "Spends one of a@fake's banked resets.",
+			Labels: map[string]string{"zh": "用一张重置卡"}, Confirms: map[string]string{"zh": "用掉 a@fake 的一张重置卡。"}},
 		{ID: "top-up", Label: "Top up"},
 		{ID: "plain", Label: strings.Repeat("x", 40)},
 		{ID: "boom", Label: "Break"},
@@ -69,7 +72,7 @@ func TestPluginCardActions(t *testing.T) {
 		t.Fatalf("a@fake's card actions: %+v (cards %+v)", a.Actions, cards)
 	}
 	for i := range want {
-		if a.Actions[i] != want[i] {
+		if !reflect.DeepEqual(a.Actions[i], want[i]) {
 			t.Fatalf("a@fake's action %d = %+v, want %+v", i, a.Actions[i], want[i])
 		}
 	}
@@ -90,6 +93,9 @@ func TestPluginCardActions(t *testing.T) {
 	r, err = RunPluginAction(ctx, "fakeco", "Full@Fake", "use-reset")
 	if err != nil || len(r.Message) != 300 || !strings.HasPrefix(r.Message, "used one; ") || r.URL != "" {
 		t.Fatalf("use-reset: %+v, %v", r, err)
+	}
+	if zh := []rune(r.Messages["zh"]); len(r.Messages) != 1 || len(zh) != 300 || !strings.HasPrefix(string(zh), "已用一张；") {
+		t.Fatalf("use-reset's words by language: %q", r.Messages)
 	}
 	// an http page isn't opened
 	if r, err = RunPluginAction(ctx, "fakeco", "a@fake", "plain"); err != nil || r.Message != "opened" || r.URL != "" {

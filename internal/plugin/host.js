@@ -3816,10 +3816,12 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
 
 // A usage reading may name the buttons its card shows (magpie's own field,
 // which OpenCode ignores):
-//   actions: [{ id ([a-z0-9_-]{1,40}), label, confirm? (asked before it runs) }]
+//   actions: [{ id ([a-z0-9_-]{1,40}), label, confirm? (asked before it runs),
+//     labels?, confirms? (the same words in the window's other languages,
+//     {"zh": "…", "zh-TW": "…", "ja": "…", "de": "…"}) }]
 // and the plugin runs one when the user clicks it, never on its own:
 //   auth.action(getAuth, provider, { id, signal }) → {
-//     message? (what came of it, shown on the card),
+//     message? (what came of it, shown on the card), messages? (by language),
 //     url? (an https page magpie opens in the browser after the click:
 //       the vendor's own page for what magpie doesn't do, as paying)
 //   }
@@ -3839,7 +3841,8 @@ function actionsOf(provider, key, a, list) {
       const id = typeof x?.id === "string" ? x.id : ""
       const label = typeof x?.label === "string" ? x.label.trim().slice(0, 40) : ""
       if (!ACTION_ID.test(id) || !label || out.some((o) => o.id === id)) continue
-      out.push({ id, label, confirm: typeof x.confirm === "string" ? x.confirm.trim().slice(0, 300) : "" })
+      const labels = inLanguages(x.labels, 40), confirms = inLanguages(x.confirms, 300)
+      out.push({ id, label, confirm: typeof x.confirm === "string" ? x.confirm.trim().slice(0, 300) : "", ...(labels ? { labels } : {}), ...(confirms ? { confirms } : {}) })
     }
   }
   cardActionIDs.set(provider + "\x00" + key, out.map((o) => o.id))
@@ -3865,7 +3868,8 @@ async function actionOf(provider, account, id, signal) {
   try {
     if (typeof r.url === "string" && new URL(r.url).protocol === "https:") url = new URL(r.url).href
   } catch {}
-  return { message: typeof r.message === "string" ? r.message.slice(0, 300) : "", url }
+  const messages = inLanguages(r.messages, 300)
+  return { message: typeof r.message === "string" ? r.message.slice(0, 300) : "", ...(messages ? { messages } : {}), url }
 }
 
 // ---- check-in ----------------------------------------------------------------

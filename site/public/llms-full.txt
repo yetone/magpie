@@ -11955,10 +11955,12 @@ export const AcmePlugin = async ({ magpie }) => ({
 | Field | Meaning |
 | --- | --- |
 | `id` | What `auth.action` is given: lower-case letters, digits, `_` and `-`, 40 at most. |
-| `label` | The button, as written, in every language: 40 characters at most. |
+| `label` | The button, as written: 40 characters at most. Shown in every language that `labels` doesn’t name. |
+| `labels` | Optional: the button in other languages, by the app’s language code (`zh`, `zh-TW`, `ja`, `de`), each 40 characters at most. A window in `zh-TW` with no `zh-TW` takes `zh`. |
 | `confirm` | A question magpie asks in its own sheet before the action runs, for one that spends something. 300 characters at most. Left out, a click runs it at once. |
+| `confirms` | Optional: `confirm` in other languages, as `labels` is. |
 
-`auth.action(getAuth, provider, { id, signal })` runs in the account’s scope, as `usage` does, and answers `{ message?, url? }`. magpie shows `message` (300 characters at most), or “Done” when there is none. An `https://` `url` is opened in the user’s browser after the click, and any other is dropped. A hook that throws failed, and its message is shown. Then the card is read again, so `usage` says what changed.
+`auth.action(getAuth, provider, { id, signal })` runs in the account’s scope, as `usage` does, and answers `{ message?, messages?, url? }`. magpie shows `messages`’ words in the window’s language when it has them (as `labels` are picked), else `message` (300 characters at most), or “Done” when there is neither. An `https://` `url` is opened in the user’s browser after the click, and any other is dropped. A hook that throws failed, and its message is shown. Then the card is read again, so `usage` says what changed.
 
 magpie keeps the first 4 actions with a good `id` and a `label`, and drops an `id` seen before. It keeps them only when the plugin has `auth.action`, and runs only an `id` the account’s last reading named. A card read from another computer’s magpie, or kept from an earlier reading because the last one failed, shows none. magpie handles no payments: a top-up is the vendor’s own page, which `url` opens.
 

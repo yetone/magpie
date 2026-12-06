@@ -720,10 +720,12 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
     <div class="table-wrap"><table>
       <tr><th>フィールド</th><th>意味</th></tr>
       <tr><td><code>id</code></td><td><code>auth.action</code> に渡される値：英小文字、数字、<code>_</code>、<code>-</code> で 40 文字まで。</td></tr>
-      <tr><td><code>label</code></td><td>ボタンの文字。どの言語でも書かれたまま表示されます。40 文字まで。</td></tr>
+      <tr><td><code>label</code></td><td>ボタンの文字。書かれたまま表示されます。40 文字まで。<code>labels</code> にない言語ではこれが表示されます。</td></tr>
+      <tr><td><code>labels</code></td><td>省略可：ほかの言語でのボタンの文字。アプリの言語コード（<code>zh</code>、<code>zh-TW</code>、<code>ja</code>、<code>de</code>）ごとに 40 文字まで。<code>zh-TW</code> のウィンドウで <code>zh-TW</code> がなければ <code>zh</code> を使います。</td></tr>
       <tr><td><code>confirm</code></td><td>何かを消費するアクションのために、実行前に magpie が自分のシートで尋ねる質問。300 文字まで。省くとクリックですぐ実行されます。</td></tr>
+      <tr><td><code>confirms</code></td><td>省略可：ほかの言語での <code>confirm</code>。<code>labels</code> と同じです。</td></tr>
     </table></div>
-    <p><code>auth.action(getAuth, provider, { id, signal })</code> は <code>usage</code> と同じくアカウントのスコープで実行され、<code>{ message?, url? }</code> を返します。magpie は <code>message</code>（300 文字まで）を表示し、なければ「完了」と表示します。<code>https://</code> の <code>url</code> はクリックのあとユーザーのブラウザーで開かれ、それ以外は捨てられます。throw した hook は失敗で、そのメッセージが表示されます。そのあとカードを読み直すので、変わったことは <code>usage</code> が伝えます。</p>
+    <p><code>auth.action(getAuth, provider, { id, signal })</code> は <code>usage</code> と同じくアカウントのスコープで実行され、<code>{ message?, messages?, url? }</code> を返します。magpie は <code>messages</code> にウィンドウの言語の文字があればそれを（選び方は <code>labels</code> と同じ）、なければ <code>message</code>（300 文字まで）を表示し、どちらもなければ「完了」と表示します。<code>https://</code> の <code>url</code> はクリックのあとユーザーのブラウザーで開かれ、それ以外は捨てられます。throw した hook は失敗で、そのメッセージが表示されます。そのあとカードを読み直すので、変わったことは <code>usage</code> が伝えます。</p>
     <p>magpie は正しい <code>id</code> と <code>label</code> を持つ最初の 4 つを残し、重複した <code>id</code> は捨てます。プラグインに <code>auth.action</code> があるときだけ残し、アカウントの直近の読み取りが示した <code>id</code> だけを実行します。別のコンピューターの magpie から読んだカードや、直近の読み取りが失敗して前の読み取りを使っているカードには表示されません。magpie は支払いを扱いません。チャージはベンダー自身のページで、<code>url</code> で開きます。</p>
     <p>v0.1.5169 より古い magpie はアクションを表示せず、<code>auth.action</code> も呼びません。アクションを示す前に、プラグインの入力の <code>magpie?.cardActions</code> を確かめてください。<code>true</code> でなければ <code>actions</code> を省きます。カードは <code>resets</code> をそのまま表示し、<code>magpie</code> 入力のない OpenCode も今まで通りプラグインを動かします。</p>
 

@@ -9,12 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
 
 const quotaUsage = `usage: magpie quota [<provider>…] [--json]
-       magpie quota reset [<codex account>] [--card <n>] [--yes]
+       magpie quota reset [<codex account>|<provider>[/<account>]] [--card <n>] [--yes]
        magpie quota auto-reset [<codex account>] [week|expiring] [on|off]
        magpie quota auto-reset lead [<minutes or hours, like 30m or 3h>|default]
        magpie quota auto-reset days [<least>-<most>, like 0-7|default]
@@ -31,6 +32,9 @@ const quotaUsage = `usage: magpie quota [<provider>…] [--json]
   last answered through the gateway, and last: true on the latest; the gateway answers the same at
   GET http://127.0.0.1:3425/v1/magpie/quotas (on the port in Settings' Gateway address), and to another machine only while magpie is
   shared on the local network, with its key as the API key (Authorization: Bearer or x-api-key)
+  A plugin's card that holds resets of its own (MiniMax's reset cards) says how many
+  too; quota reset minimax-code[/<account>] uses the one that runs out first, asking
+  first in the plugin's words (named or not when Codex isn't signed in).
   A Codex account that holds rate-limit resets says how many; quota reset spends one,
   starting the account's current windows again (the one Codex is signed in to unless
   named): the one that runs out first, or with --card n the nth to run out (2 the
@@ -236,9 +240,12 @@ func resetsCell(r *provider.ResetCredits, agent, user string) string {
 	return cell
 }
 
-// quotaResetCmd: magpie quota reset [<codex account>] [--card <n>] [--yes]
-// — spends one of the account's rate-limit resets, once the user has said
-// so: the one that runs out first, or the nth to run out.
+// quotaResetCmd: magpie quota reset [<codex account>|<provider>[/<account>]]
+// [--card <n>] [--yes] — spends one of the account's rate-limit resets,
+// once the user has said so: the one that runs out first, or the nth to
+// run out. A plugin's card with a reset of its own (its action "reset",
+// MiniMax's 重置卡) is used through its plugin: named by its provider, or
+// on its own when Codex isn't signed in.
 func quotaResetCmd(args []string) error {
 	yes, user, card := false, "", 0
 	for i := 0; i < len(args); i++ {
@@ -270,9 +277,22 @@ func quotaResetCmd(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(provider.Asked(context.Background()), 20*time.Second)
 	defer cancel()
+	cards := quotaActionCards(ctx)
+	if q, act, err := pluginResetCard(cards, user); err != nil {
+		return err
+	} else if act != nil {
+		if card > 0 {
+			return fmt.Errorf("--card is for Codex's resets; %s uses the one that runs out first", q.Name)
+		}
+		who := q.Name
+		if q.User != "" {
+			who += " · " + q.Shown()
+		}
+		return pressCardAction(q, who, act, yes)
+	}
 	// what the account holds, and whose it is when none was named
 	var held *provider.SubscriptionQuota
-	for _, q := range provider.SubscriptionUsage(ctx) {
+	for _, q := range cards {
 		if q.Provider == "codex" && (user == "" || strings.EqualFold(q.User, user)) {
 			held = &q
 			break
@@ -332,6 +352,54 @@ func quotaResetCmd(args []string) error {
 	}
 	fmt.Println(green.Render("✓"), who+":", out.Text())
 	return nil
+}
+
+// pluginResetCard is the plugin card whose reset quota reset uses, and
+// that action: the card of the provider named (with its account, when
+// more than one has a reset), or with none named, the only card with a
+// reset when no Codex account is signed in. A nil action is Codex's turn.
+func pluginResetCard(cards []provider.SubscriptionQuota, name string) (provider.SubscriptionQuota, *plugin.UsageAction, error) {
+	id, user, _ := strings.Cut(name, "/")
+	hasReset := func(q provider.SubscriptionQuota) *plugin.UsageAction {
+		for i := range q.Actions {
+			if q.Actions[i].ID == "reset" {
+				return &q.Actions[i]
+			}
+		}
+		return nil
+	}
+	var theirs, with []provider.SubscriptionQuota
+	for _, q := range cards {
+		switch {
+		case name == "" && q.Provider == "codex":
+			return q, nil, nil
+		case name == "" && hasReset(q) != nil:
+			with = append(with, q)
+		case name != "" && q.Provider != "codex" && strings.EqualFold(q.Provider, id) &&
+			(user == "" || strings.EqualFold(q.User, user) || q.Alias != "" && strings.EqualFold(q.Alias, user)):
+			theirs = append(theirs, q)
+			if hasReset(q) != nil {
+				with = append(with, q)
+			}
+		}
+	}
+	if name != "" && len(theirs) == 0 {
+		// a Codex account, or nothing of that name: Codex's own words say which
+		return provider.SubscriptionQuota{}, nil, nil
+	}
+	switch {
+	case len(with) == 1:
+		return with[0], hasReset(with[0]), nil
+	case len(with) > 1:
+		var us []string
+		for _, q := range with {
+			us = append(us, q.Provider+"/"+q.User)
+		}
+		return provider.SubscriptionQuota{}, nil, fmt.Errorf("%d accounts hold resets: name one, %s", len(with), strings.Join(us, " or "))
+	case name != "":
+		return provider.SubscriptionQuota{}, nil, fmt.Errorf("%s holds no reset to use", name)
+	}
+	return provider.SubscriptionQuota{}, nil, nil
 }
 
 // ordinal is n as "1st", "2nd", "3rd", "4th".
