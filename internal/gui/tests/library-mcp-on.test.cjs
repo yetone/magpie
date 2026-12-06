@@ -2,8 +2,9 @@
 // swang20201 on X (v0.1.3375, Docker gateway mode): an installed MCP server
 // in Library could only be removed. Each server row has a switch: off
 // posts servers/on {on:false}, says the settings are kept, and the row
-// shows dimmed with its agent chips out of reach, under the fold of the
-// ones turned off; on posts {on:true} and
+// shows dimmed, none of its agent chips lit, under the fold of the ones
+// turned off; the chips still take clicks as an on row's do (ggbr on
+// Discord, library-off-rows); on posts {on:true} and
 // the row is as it was. The switch doesn't open the editor. In the app
 // with an agent at 1100px and a browser in gateway mode at 420px, every
 // language, both engines: no sideways scroll, no native select.
@@ -185,7 +186,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const offRow = v.locator('.lib-server[data-server="notes"]');
         assert.equal(await offRow.locator(":scope > .lib-switch").getAttribute("aria-checked"), "false");
         assert.equal(await page.locator("#modal").evaluate((m) => !m.hidden && m.getBoundingClientRect().height > 0).catch(() => false), false, `${where}: the switch opened the editor`);
-        if (!gateway) assert.equal(await offRow.locator(".lib-agents").evaluate((e) => getComputedStyle(e).pointerEvents), "none", "the chips of a server off still take clicks");
+        if (!gateway) {
+          assert.notEqual(await offRow.locator(".lib-agents").evaluate((e) => getComputedStyle(e).pointerEvents), "none", "the chips of a server off take no clicks");
+          assert.equal(await offRow.locator(".lib-ag[data-agent].on").count(), 0, "a chip of a server off is lit");
+        }
         assert.ok(Number(await offRow.locator(".name").evaluate((e) => getComputedStyle(e).opacity)) < 1, `${where}: not dimmed`);
         assert.equal(await v.locator('.lib-server[data-server="docs"]').evaluate((r) => r.classList.contains("off")), false);
         assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, off`);

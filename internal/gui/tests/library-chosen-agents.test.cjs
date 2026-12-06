@@ -1,8 +1,10 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
 // Norethcy on X: only some agents are chosen on the Agents page (set up,
 // the rest under Not set up), and the Library still listed every agent.
-// It lists the chosen ones now, and any agent an item is on for; the rest
-// wait behind one +n chip, or one folded row, that opens them. A server's
+// It lists the chosen ones now, and any agent an item of the same list is
+// on for, on every row of it (ggbr on Discord: a row without that agent
+// had no chip for it); the rest wait behind one +n chip, or one folded
+// row, that opens them. A server's
 // row stays open once opened, a click on an agent it opened included; so
 // does a set of instructions' row. A new server starts with the chosen
 // agents. With none chosen, every agent
@@ -139,18 +141,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { ctx, page } = await open(browser, lang, width, "mcp", st, posts, errors);
           await page.locator(rowChips("files")).waitFor();
 
-          // the chosen two, and Windsurf where it has the server
-          assert.deepEqual(await chipsOf(page, rowChips("files")), ["all", "claude", "codex", "+4"]);
+          // the chosen two, and Windsurf, which has a server, on both rows
+          assert.deepEqual(await chipsOf(page, rowChips("files")), ["all", "claude", "codex", "windsurf", "+3"]);
           assert.deepEqual(await chipsOf(page, rowChips("web")), ["all", "claude", "codex", "windsurf", "+3"]);
           const more = page.locator(`${rowChips("files")} > .lib-ag.more`);
-          assert.equal(await more.textContent(), "+4");
-          assert.equal(await more.getAttribute("title"), say(lang, "Show {n} more", { n: 4 }));
-          assert.equal(await more.getAttribute("aria-label"), say(lang, "Show {n} more", { n: 4 }));
+          assert.equal(await more.textContent(), "+3");
+          assert.equal(await more.getAttribute("title"), say(lang, "Show {n} more", { n: 3 }));
+          assert.equal(await more.getAttribute("aria-label"), say(lang, "Show {n} more", { n: 3 }));
           // All gives it to the agents shown
           const all = page.locator(`${rowChips("files")} > .lib-ag.all`);
-          assert.equal(await all.getAttribute("title"), say(lang, "Give it to all {n} agents that can take it", { n: 2 }));
+          assert.equal(await all.getAttribute("title"), say(lang, "Give it to all {n} agents that can take it", { n: 3 }));
 
-          // +4 opens them, the focus on the first it opened
+          // +3 opens them, the focus on the first it opened
           await more.click();
           assert.deepEqual(await chipsOf(page, rowChips("files")), ["all", ...IDS]);
           assert.deepEqual(await litOf(page, rowChips("files")), ["claude"]);

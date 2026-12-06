@@ -537,7 +537,12 @@ magpie.plugin("library", (ctx) => {
     // chip, +n, while two or more do and one stays; once opened, a row
     // stays open (opts.key, or its change's)
     const key = opts.key || onChange.key;
-    const asleep = (g) => (g.a ? [g.a] : g.twins || g.members).every((a) => unchosen(a) && !on.includes(a.id) && !opts.has?.(a) && !opts.always?.(a) && !a.gone && !a.unseen);
+    // an agent on for any item of the row's list waits on none of its
+    // rows: a server turned off or a source no agent has gets the chips
+    // and All the rows that have them get, not one chip and +n (ggbr on
+    // Discord)
+    const used = opts.used || onChange.used?.();
+    const asleep = (g) => (g.a ? [g.a] : g.twins || g.members).every((a) => unchosen(a) && !on.includes(a.id) && !used?.has(a.id) && !opts.has?.(a) && !opts.always?.(a) && !a.gone && !a.unseen);
     let folded = (key ? opened.has(key) : onChange.opened) ? [] : shown.filter(asleep);
     if (folded.length < 2 || folded.length === shown.length) folded = [];
     const near = shown.filter((g) => !folded.includes(g)), count = near.length + (folded.length ? 1 : 0);
@@ -620,6 +625,16 @@ magpie.plugin("library", (ctx) => {
     opts.dress?.(box);
     return box;
   }
+
+  // the agents any item of a list is on for, read once a take
+  let usedAt = -1;
+  const usedBy = new Map();
+  function usedIn(key, of) {
+    if (usedAt !== taken) { usedAt = taken; usedBy.clear(); }
+    if (!usedBy.has(key)) usedBy.set(key, new Set(of()));
+    return usedBy.get(key);
+  }
+  const listUsed = (list) => usedIn(list, () => (lib[list] || []).flatMap((x) => x.agents || []));
 
   // a hand's chips before any waits behind +n: one an agent, or its twins,
   // or its profiles (fams)
@@ -852,6 +867,9 @@ magpie.plugin("library", (ctx) => {
       const x = lib[list].find((y) => y.name === name);
       const fresh = x && rowOf(x).querySelector(":scope > .lib-agents");
       if (!me.box.isConnected) { if (failed) render(); } // drawn again meanwhile, from the clicks
+      // a server turned off and given an agent is on again (Library.save):
+      // its row goes up among those on, its switch with it
+      else if (x && !x.hidden && me.box.closest(".lib-server.off")) render();
       else if (fresh && !morphChips(me.box, fresh)) me.box.replaceWith(fresh);
       if (list === "skills" && tab === "skills") {
         for (const card of page.querySelectorAll(".lib-project[data-dir]")) {
@@ -862,6 +880,7 @@ magpie.plugin("library", (ctx) => {
     };
     go.rows = true; // its chips are a row's: an agent's profiles go into one
     go.key = path + "\n" + name;
+    go.used = () => listUsed(list);
     return go;
   }
   // What All did, said of the item: on for how many of the agents it went
@@ -3694,6 +3713,7 @@ magpie.plugin("library", (ctx) => {
       change("instructions/save", c, next.length ? t("{name} is for {agents}", { name: setName(x), agents: next.map(nameOf).join(", ") }) : t("No agent reads {name} now", { name: setName(x) }));
     };
     go.key = "instructions set\n" + x.id;
+    go.used = () => usedIn("sets", () => (lib.instructions?.sets || []).flatMap((s) => s.agents || []));
     return go;
   };
   function setRow(x) {
@@ -9365,7 +9385,7 @@ magpie.plugin("library", (ctx) => {
       : hooks ? (a) => (reach(a) ? "" : n === 1 ? hookBlocked(skills[0])(a) : t("{agent} can run none of these hooks", { agent: a.name })) : null,
     always: servers || hooks || !n ? null : (a) => (reach(a) ? "" : n === 1 ? alwaysFor(skills[0])(a)
       : t("{agent} reads ~/.agents/skills itself, where all of these are kept — it has them whatever is ticked here", { agent: a.name })),
-    has: (a) => count(a) > 0, dress });
+    has: (a) => count(a) > 0, used: listUsed(servers ? "servers" : hooks ? "hooks" : "skills"), dress });
     return box;
     function dress(box) {
       box.classList.add("lib-groupchips");
@@ -10268,7 +10288,10 @@ magpie.plugin("library", (ctx) => {
       return off(all.filter((a) => global(a.id) && canOff(a) && !next.includes(a.id)).map((a) => a.id), c);
     };
     const always = (a) => global(a.id) && !canOff(a) ? opts.cantOff?.(a, item) || t("{agent} has it from the Library, and can't have it turned off in one project", { agent: a.name }) : "";
-    return agentChips(all, on, change, { ...opts, always, key: path + "\n" + p.dir + "\n" + item.name });
+    const used = usedIn(path + "\n" + p.dir, () => (skill ? lib.skills : lib.servers).flatMap((x) => [
+      ...(x.hidden ? [] : (x.agents || []).filter((id) => !((skill ? p.skillsOff : p.serversOff) || {})[x.name]?.includes(id))),
+      ...(((skill ? p.skills : p.servers) || {})[x.name] || [])]));
+    return agentChips(all, on, change, { ...opts, always, used, key: path + "\n" + p.dir + "\n" + item.name });
   }
 
   // A skill the skill router lists is reached through the router's own
@@ -10320,7 +10343,7 @@ magpie.plugin("library", (ctx) => {
       const say = (next) => next.length
         ? t("{item} is in {name} for {agents}", { item: s.name, name: p.name, agents: next.map(nameOf).join(", ") })
         : t("{item} is out of {name}", { item: s.name, name: p.name });
-      row.append(glyph(GLYPH.subagent), w, agentChips(all, on, projectChange("projects/subagents", p.dir, s.name, say)));
+      row.append(glyph(GLYPH.subagent), w, agentChips(all, on, projectChange("projects/subagents", p.dir, s.name, say), { used: new Set(Object.values(p.subagents || {}).flat()) }));
       card.append(row);
     }
     if (!(lib.subagents || []).length) card.append(el("p", "lib-aside lib-projfoot", t("No subagents in the library yet")));
@@ -10349,7 +10372,7 @@ magpie.plugin("library", (ctx) => {
       // Antigravity takes hooks in a project only: the server says which
       const global = hookBlocked(h);
       const blocked = (a) => h.projectNo && a.id in h.projectNo ? h.projectNo[a.id] : global(a);
-      row.append(glyph(GLYPH.hook), w, agentChips(all, on, projectChange("projects/hooks", p.dir, h.name, say), { blocked }));
+      row.append(glyph(GLYPH.hook), w, agentChips(all, on, projectChange("projects/hooks", p.dir, h.name, say), { blocked, used: new Set(Object.values(p.hooks || {}).flat()) }));
       card.append(row);
     }
     if (!(lib.hooks || []).length) card.append(el("p", "lib-aside lib-projfoot", t("No hooks in the library yet")));
@@ -10391,7 +10414,7 @@ magpie.plugin("library", (ctx) => {
         ? t("{item} is in {name} for {agents}", { item: b.name, name: p.name, agents: next.map(nameOf).join(", ") })
         : t("{item} is out of {name}", { item: b.name, name: p.name });
       const blocked = (a) => a.projectSkills && !a.projectMCP && !a.projectSubagents && !a.projectHooks ? projectSkillBlocked(p, a) : "";
-      row.append(glyph(GLYPH.folder), w, projectSkillRemoval(p, on, agentChips(all, on, projectChange("projects/plugin", p.dir, b.name, say), { blocked })));
+      row.append(glyph(GLYPH.folder), w, projectSkillRemoval(p, on, agentChips(all, on, projectChange("projects/plugin", p.dir, b.name, say), { blocked, used: new Set(Object.values(p.plugins || {}).flat()) })));
       card.append(row);
     }
     // the plugins Claude Code has installed itself, which only Claude reads
@@ -12147,6 +12170,7 @@ magpie.plugin("library", (ctx) => {
     };
     w.rows = go.rows;
     w.key = go.key;
+    w.used = go.used;
     return w;
   }
 
