@@ -1170,6 +1170,22 @@ function holdsUnknownLine(why) {
   return line;
 }
 
+// magpie's own requests (#1839): the ones it made by itself, not an agent —
+// a routing group's classifier, a web search, an image description — which
+// go to the same keys and accounts as the agents' and count against them,
+// told apart wherever usage is shown: a mark on magpie's rows, and how many
+// of a model's, a key's or an account's calls were its own. Only usage
+// says them (here and ownline.js), and this file is loaded beside app.js in
+// every window, so they live with it, out of the core's budget.
+function ownWhy() {
+  return t("Requests magpie made by itself, not an agent: a routing group's classifier, a web search or an image description. They count against the key or account like any other request.");
+}
+function ownBadge() {
+  const b = el("span", "own-badge", t("magpie's own"));
+  b.title = ownWhy();
+  return b;
+}
+
 // The Agents list folds the clients that are small and idle into one
 // Other row (WJaunita45604 on X: dozens of randomly named test clients of
 // ~10K tokens each, every one a row laid out again at each refresh, slowed
