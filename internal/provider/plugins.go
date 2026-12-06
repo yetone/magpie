@@ -495,8 +495,14 @@ func pluginCatalog(pp plugin.Provider) []catalog.Model {
 		// (Raccoon's sn-kimi-k3 for kimi-k3) counted as known
 		// (levelsUnknown) with nothing borrowed, so Codex had no effort to
 		// pick (laomao04_65777 on Discord); a custom provider's same id
-		// borrows them (effortsOf)
-		if len(c.Efforts) == 0 && (m.Reasoning || PluginServes(pp.ID) || pp.ID == "cline") {
+		// borrows them (effortsOf).
+		// And one it says nothing of thinking about that thinks as most
+		// of the providers serving it say (catalog.Thinks): its entry
+		// tells every agent it thinks (sharedEntry, #402), and with no
+		// levels an agent offered its own whole ladder. CodeArts'
+		// kimi-k3.1-pro, which Moonshot gives low, high and max, showed
+		// the agent's own low to max (MisesStudio on X)
+		if len(c.Efforts) == 0 && (m.Reasoning || catalog.Thinks(m.ID) || PluginServes(pp.ID) || pp.ID == "cline") {
 			c.Efforts, c.EffortsBorrowed = borrowedEfforts(m.ID), true
 		}
 		// OpenCode's price of a model it has none for is 0, as the

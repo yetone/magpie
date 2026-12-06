@@ -14,9 +14,10 @@ import (
 // A built-in moved onto its plugin offers the reasoning levels it did for
 // a model its vendor lists none for (Command Code's, Grok's, WorkBuddy's):
 // its maker's, as the built-in borrowed them; a plugin of its own gives
-// what it says: the variants it lists, and nothing for a model it doesn't
-// say thinks (one it says thinks with no variants borrows,
-// TestPluginThinkingModelBorrowsEfforts).
+// what it says: the variants it lists, and nothing for a model neither it
+// nor models.dev says thinks (one it says thinks with no variants borrows,
+// TestPluginThinkingModelBorrowsEfforts, and so does one it says nothing
+// of that models.dev says thinks, TestPluginUnsaidThinkerBorrowsEfforts).
 func TestMovedKeepsEfforts(t *testing.T) {
 	movedPlugin(t, "grok", map[string]map[string]any{})
 	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
@@ -38,6 +39,10 @@ func TestMovedKeepsEfforts(t *testing.T) {
 		t.Fatalf("a plugin's own provider's variants: %v", got)
 	}
 	pp.Models[0].Variants, pp.Models[0].Reasoning = nil, false
+	if got := pluginCatalog(pp)[0].Efforts; !slices.Equal(got, borrowedEfforts(id)) {
+		t.Fatalf("a plugin's own provider's model models.dev says thinks: %v", got)
+	}
+	pp.Models[0].ID = "house-model"
 	if got := pluginCatalog(pp)[0].Efforts; len(got) != 0 {
 		t.Fatalf("a plugin's own provider borrowed %v", got)
 	}
