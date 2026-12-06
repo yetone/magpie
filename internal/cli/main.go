@@ -649,6 +649,10 @@ func run(args []string) error {
 	// and Claude Science's daemon, which a restart of the computer ends,
 	// started on the gateway again while it is connected
 	gateway.WhileServing = append(gateway.WhileServing, agent.KeepClaudeScience)
+	// and Claude Magpie.app made again when an older magpie made it: it
+	// ran Desktop from the user's Claude.app, which then wouldn't open
+	// beside it (baranwang on X)
+	gateway.WhileServing = append(gateway.WhileServing, agent.KeepClaudeMagpieCurrent)
 	// and every agent's own telemetry off while Settings › Privacy says so,
 	// an agent found since too
 	gateway.WhileServing = append(gateway.WhileServing, agent.KeepTelemetryAllOff)

@@ -43,6 +43,9 @@ type restartable struct {
 	// magpie wires: Claude Desktop runs twice with the isolated one on
 	// (desktopInstance)
 	macCmd func(cmd string) bool
+	// macMore, when set, are more bundles the app runs from, looked at
+	// first: Claude Magpie's copy of Claude.app (desktopTwinBundles)
+	macMore func() []string
 }
 
 // claudeDesktopApp is Claude Desktop's bundle (Claude 2.7032's Info.plist:
@@ -63,7 +66,7 @@ var claudeDesktopApp = desktopApp{id: "com.anthropic.claudefordesktop", names: [
 // Linux app; magpie doesn't restart it there. ZCode isn't here: it reads
 // magpie's provider again while it runs (zcode.go).
 var restartApps = map[string]restartable{
-	"claude-desktop": {mac: claudeDesktopApp, macCmd: desktopInstance, winExe: "claude.exe", win: func(image string) bool {
+	"claude-desktop": {mac: claudeDesktopApp, macCmd: desktopInstance, macMore: desktopTwinBundles, winExe: "claude.exe", win: func(image string) bool {
 		return winBase(image, "claude.exe") && (winHas(image, `\AnthropicClaude\`) || winHas(image, `\WindowsApps\Claude_`) || winHas(image, `\WindowsApps\AnthropicPBC.Claude_`))
 	}},
 	"workbuddy": {mac: workbuddyApp, winExe: "WorkBuddy.exe", win: func(image string) bool {
@@ -276,7 +279,11 @@ func findRestartable(r restartable) (appRunning, bool) {
 	if !restartOnMac || r.mac.id == "" {
 		return appRunning{}, false
 	}
-	for _, b := range macBundles(r.mac) {
+	bundles := macBundles(r.mac)
+	if r.macMore != nil {
+		bundles = append(r.macMore(), bundles...)
+	}
+	for _, b := range bundles {
 		exe := bundleExecutable(b, r.mac.id)
 		if exe == "" {
 			continue

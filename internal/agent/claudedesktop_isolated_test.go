@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/desktopdir"
 	"github.com/yetone/magpie/internal/desktopiso"
@@ -493,5 +496,61 @@ func TestClaudeMagpieCodeTabRowIsOnThroughIt(t *testing.T) {
 	}
 	if got := rows(); got["claude#magpie-desktop"] {
 		t.Fatalf("Claude Magpie off: %v", got)
+	}
+}
+
+// Claude Magpie runs Desktop from a copy of Claude.app of its own
+// (desktopiso.Copy), so that the user's Claude.app opens beside it
+// (baranwang on X). Its Restart finds it running there, and Claude.app,
+// what the app is made from, is never that copy, which Spotlight may list.
+// An app an older magpie made, which ran Desktop from Claude.app, is made
+// again as magpie starts serving; a current one is left alone.
+func TestClaudeMagpieRunsFromItsCopy(t *testing.T) {
+	realApp := desktopClaudeApp
+	home, _, iso, on := isolatedSandbox(t)
+	*on = true
+	wasMac, wasFolders, wasRunning, wasSpot := restartOnMac, appFolders, running, spotlightApps
+	t.Cleanup(func() { restartOnMac, appFolders, running, spotlightApps = wasMac, wasFolders, wasRunning, wasSpot })
+	apps := filepath.Join(home, "Applications")
+	own := macApp(t, apps, "Claude.app", claudeDesktopApp.id, "Claude")
+	p := desktopiso.Path(home)
+	if _, err := desktopIsoAdd(home, own, iso.dir3p, ""); err != nil {
+		t.Fatal(err)
+	}
+	twin := macApp(t, filepath.Dir(desktopiso.Copy(home)), "Claude.app", claudeDesktopApp.id, "Claude")
+	restartOnMac = true
+	appFolders = func() []string { return []string{apps} }
+	spotlightApps = func(string) []string { return []string{twin, own} }
+	if got := realApp(); got != own {
+		t.Fatalf("Claude.app is %q, want %q", got, own)
+	}
+	// Spotlight doesn't list a bundle inside another one
+	spotlightApps = func(string) []string { return []string{own} }
+	var pats []string
+	running = func(pat string) []runningProc {
+		pats = append(pats, pat)
+		cmd := twin + "/Contents/MacOS/Claude --user-data-dir=" + iso.dir3p
+		if regexp.MustCompile(pat).MatchString(cmd) {
+			return []runningProc{{time.Hour, cmd}}
+		}
+		return nil
+	}
+	c, ok := findRestartable(restartApps["claude-desktop"])
+	if !ok || c.bundle != twin || c.exe != twin+"/Contents/MacOS/Claude" {
+		t.Fatalf("found %+v %v, want the copy (asked %q)", c, ok, pats)
+	}
+
+	script := filepath.Join(p, "Contents", "MacOS", "claude-magpie")
+	os.MkdirAll(filepath.Dir(script), 0o755)
+	os.WriteFile(script, []byte("#!/bin/sh\n# made by magpie (#5671).\nexec \"$app/Contents/MacOS/$exe\"\n"), 0o755)
+	_, _, _, made := isolatedFakes(t, home)
+	KeepClaudeMagpieCurrent(context.Background())
+	if len(*made) != 1 {
+		t.Fatalf("an app an older magpie made was made again %d times, want 1", len(*made))
+	}
+	os.WriteFile(script, []byte(desktopiso.Script(own, "Claude", iso.dir3p, "")), 0o755)
+	KeepClaudeMagpieCurrent(context.Background())
+	if len(*made) != 1 {
+		t.Fatal("a current app was made again")
 	}
 }

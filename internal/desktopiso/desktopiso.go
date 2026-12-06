@@ -13,9 +13,22 @@
 // Tried on a Mac mini with Desktop 4.4212: started from such a bundle it
 // read the folder's configLibrary and asked the gateway for /v1/models,
 // while a second Desktop ran in another folder; opening the bundle again
-// while it ran started no second copy. macOS lists the running Desktop
-// as Claude.app's own (lsappinfo: its bundle path), so the Dock shows it
-// with Claude's icon; the badge is on the app that starts it.
+// while it ran started no second copy.
+//
+// macOS takes a running app for the bundle its executable is in. Run from
+// the user's Claude.app, the isolated Desktop was that app to macOS
+// (lsappinfo: its bundle path), so opening Claude.app, from the Dock,
+// Finder or `open -a`, brought it forward and started nothing (baranwang
+// on X: "claude magpie 在开启的时候无法打开 claude"). So the script runs
+// Desktop from a copy of Claude.app of its own, in the app's
+// Contents/Helpers (Copy): an APFS clone, which takes no room, made again
+// when Claude.app's Info.plist differs from the copy's (Claude.app
+// updated). Its Info.plist and signature stay Claude's own: a bundle
+// whose Info.plist is changed is killed at start (its entitlements need
+// the signature whole), so the copy is Claude to macOS, its icon in the
+// Dock Claude's, a tile of its own. Where Claude.app is on another volume
+// the copy would be a whole one (~900 MB), so none is made and Desktop
+// runs from Claude.app as before.
 package desktopiso
 
 import (
@@ -28,7 +41,10 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
+	"time"
 
 	xdraw "golang.org/x/image/draw"
 
@@ -48,6 +64,10 @@ const exeName = "claude-magpie"
 
 // mark is in every script magpie writes.
 const mark = "made by magpie (#5671)"
+
+// scriptVersion is in the script from when it runs Desktop from a copy
+// of its own: a script without it is one made before (Outdated).
+const scriptVersion = "# magpie launcher 2: Desktop runs from Contents/Helpers/Claude.app"
 
 //go:embed magpie.png
 var badgePNG []byte
@@ -71,10 +91,32 @@ func Here(home string) string {
 	return ""
 }
 
+// Copy is the copy of Claude.app the app runs Desktop from, in its
+// Contents/Helpers, made by its script.
+func Copy(home string) string {
+	return filepath.Join(Path(home), "Contents", "Helpers", "Claude.app")
+}
+
+// Outdated says the app at p, magpie's, has a script made before it ran
+// Desktop from a copy of its own: such an app runs Desktop from Claude.app,
+// which then won't open beside it.
+func Outdated(p string) bool {
+	b, err := os.ReadFile(filepath.Join(p, "Contents", "MacOS", exeName))
+	return err == nil && !bytes.Contains(b, []byte(scriptVersion))
+}
+
 // Script is the app's executable: Desktop's own executable exe in
 // claudeApp (else in /Applications or ~/Applications, where it may have
 // moved since) run on dir. A Desktop already running on dir is not started
 // a second time on it: two copies on one userData share no lock.
+//
+// Run as the app's executable on a Mac, it runs Desktop from the app's
+// copy of that Claude.app (Copy), cloned first when there is none or
+// Claude.app's Info.plist differs from its, so that Claude.app itself
+// still opens beside it (package doc). A copy it can't make (another
+// volume, a clone that failed) leaves Desktop run from Claude.app. One
+// script makes the copy at a time (Contents/.copying, one older than ten
+// minutes taken as left behind); another runs what is there.
 //
 // With claudeDir, the Claude Code Desktop's Code tab runs keeps its files
 // there (#6459): Desktop takes CLAUDE_CONFIG_DIR from its environment when
@@ -90,12 +132,34 @@ func Script(claudeApp, exe, dir, claudeDir string) string {
 	return "#!/bin/sh\n" +
 		"# Claude Desktop on magpie, in a folder of its own; " + mark + ".\n" +
 		"# magpie's Claude Desktop settings take it away again.\n" +
+		scriptVersion + "\n" +
 		"dir=" + q(dir) + "\n" +
 		env +
 		"exe=" + q(exe) + "\n" +
 		"if /usr/bin/pgrep -f -- \"--user-data-dir=$dir( |\\$)\" >/dev/null 2>&1; then exit 0; fi\n" +
+		"# run from a copy of Claude.app of its own, so macOS doesn't take it\n" +
+		"# for Claude.app, which then wouldn't open beside it\n" +
+		"here=\n" +
+		"case \"$0\" in /*.app/Contents/MacOS/*) [ \"$(/usr/bin/uname)\" = Darwin ] && here=\"${0%/Contents/MacOS/*}\" ;; esac\n" +
+		"copy=\"$here/Contents/Helpers/Claude.app\"\n" +
 		"for app in " + q(claudeApp) + " /Applications/Claude.app \"$HOME/Applications/Claude.app\"; do\n" +
 		"\tif [ -x \"$app/Contents/MacOS/$exe\" ]; then\n" +
+		"\t\tif [ -n \"$here\" ] && ! /usr/bin/cmp -s \"$app/Contents/Info.plist\" \"$copy/Contents/Info.plist\" &&\n" +
+		"\t\t\t[ \"$(/usr/bin/stat -f %d \"$app\")\" = \"$(/usr/bin/stat -f %d \"$here\")\" ]; then\n" +
+		"\t\t\tlock=\"$here/Contents/.copying\"\n" +
+		"\t\t\t/usr/bin/find \"$lock\" -maxdepth 0 -type d -mmin +10 -exec /bin/rmdir {} \\; 2>/dev/null\n" +
+		"\t\t\tif /bin/mkdir \"$lock\" 2>/dev/null; then\n" +
+		"\t\t\t\t/bin/rm -rf \"$copy.new\" \"$copy.old\"\n" +
+		"\t\t\t\tif /bin/mkdir -p \"$here/Contents/Helpers\" && /bin/cp -cR \"$app\" \"$copy.new\" 2>/dev/null; then\n" +
+		"\t\t\t\t\tif [ ! -e \"$copy\" ] || /bin/mv \"$copy\" \"$copy.old\"; then /bin/mv \"$copy.new\" \"$copy\"; fi\n" +
+		"\t\t\t\tfi\n" +
+		"\t\t\t\t/bin/rm -rf \"$copy.new\" \"$copy.old\"\n" +
+		"\t\t\t\t/bin/rmdir \"$lock\"\n" +
+		"\t\t\tfi\n" +
+		"\t\tfi\n" +
+		"\t\tif [ -n \"$here\" ] && [ -x \"$copy/Contents/MacOS/$exe\" ] && /usr/bin/cmp -s \"$app/Contents/Info.plist\" \"$copy/Contents/Info.plist\"; then\n" +
+		"\t\t\texec \"$copy/Contents/MacOS/$exe\" --user-data-dir=\"$dir\" \"$@\"\n" +
+		"\t\tfi\n" +
 		"\t\texec \"$app/Contents/MacOS/$exe\" --user-data-dir=\"$dir\" \"$@\"\n" +
 		"\tfi\n" +
 		"done\n" +
@@ -177,6 +241,33 @@ func Add(home, claudeApp, dir, claudeDir string) (string, error) {
 	if exe == "" {
 		exe = "Claude"
 	}
+	info := []byte(plist(claudeApp))
+	script := []byte(Script(claudeApp, exe, dir, claudeDir))
+	// the icon: Claude's with magpie's badge, or none when Claude's can't
+	// be read (the app still starts Desktop)
+	icns, iconErr := Icon(claudeApp)
+	if Mine(p) {
+		// made again in place, file by file: the copy of Claude.app in
+		// its Contents/Helpers stays, with a Desktop that may run from it
+		for _, d := range []string{"MacOS", "Resources"} {
+			if err := os.MkdirAll(filepath.Join(p, "Contents", d), 0o755); err != nil {
+				return "", err
+			}
+		}
+		if err := writeOver(filepath.Join(p, "Contents", "Info.plist"), info, 0o644); err != nil {
+			return "", err
+		}
+		if err := writeOver(filepath.Join(p, "Contents", "MacOS", exeName), script, 0o755); err != nil {
+			return "", err
+		}
+		if iconErr == nil {
+			if err := writeOver(filepath.Join(p, "Contents", "Resources", exeName+".icns"), icns, 0o644); err != nil {
+				return "", err
+			}
+		}
+		register(p)
+		return p, nil
+	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return "", err
 	}
@@ -190,19 +281,19 @@ func Add(home, claudeApp, dir, claudeDir string) (string, error) {
 			return "", err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "Contents", "Info.plist"), []byte(plist(claudeApp)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "Contents", "Info.plist"), info, 0o644); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "Contents", "MacOS", exeName), []byte(Script(claudeApp, exe, dir, claudeDir)), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "Contents", "MacOS", exeName), script, 0o755); err != nil {
 		return "", err
 	}
-	// the icon: Claude's with magpie's badge, or none when Claude's can't
-	// be read (the app still starts Desktop)
-	if icns, err := Icon(claudeApp); err == nil {
+	if iconErr == nil {
 		if err := os.WriteFile(filepath.Join(tmp, "Contents", "Resources", exeName+".icns"), icns, 0o644); err != nil {
 			return "", err
 		}
 	}
+	// nothing at p (Mine said no and Lstat found none): a dangling
+	// half-made one at most
 	if err := os.RemoveAll(p); err != nil {
 		return "", err
 	}
@@ -213,17 +304,64 @@ func Add(home, claudeApp, dir, claudeDir string) (string, error) {
 	return p, nil
 }
 
+// writeOver writes b to name through a file beside it renamed over it, so
+// a script running name reads it whole, old or new.
+func writeOver(name string, b []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(name), "."+filepath.Base(name)+"-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(f.Name(), mode); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), name)
+}
+
 // Remove takes the app away when magpie made it, and gives the path it
 // was at, "" when there was none of magpie's.
+// A Desktop running from the app's copy of Claude.app is quit first: the
+// copy goes with the app.
 func Remove(home string) (string, error) {
 	p := Here(home)
 	if p == "" {
 		return "", nil
 	}
+	if err := quitCopy(Copy(home)); err != nil {
+		return "", err
+	}
 	if err := os.RemoveAll(p); err != nil {
 		return "", err
 	}
 	return p, nil
+}
+
+// quitCopy quits what runs from the copy of Claude.app at twin (its main
+// executable; Electron's helpers end with it): SIGTERM, which Electron
+// takes as a quit, then a wait of up to ten seconds for it to be gone. A
+// var for tests.
+var quitCopy = func(twin string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	pat := "^" + regexp.QuoteMeta(filepath.Join(twin, "Contents", "MacOS")) + "/"
+	if proc.Command("/usr/bin/pgrep", "-f", pat).Run() != nil {
+		return nil
+	}
+	proc.Command("/usr/bin/pkill", "-TERM", "-f", pat).Run()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if proc.Command("/usr/bin/pgrep", "-f", pat).Run() != nil {
+			return nil
+		}
+	}
+	return errors.New("Claude Magpie is still running")
 }
 
 // Icon is the app's icon, as an .icns: Claude.app's own (its

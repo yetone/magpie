@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeClaude is a Claude.app whose executable, Claude, writes the
@@ -40,8 +41,9 @@ func fakeClaude(t *testing.T, root, out string) string {
 	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(info), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// and the CLAUDE_CONFIG_DIR it was given to out.env
-	exe := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + out + "'\nprintf '%s' \"${CLAUDE_CONFIG_DIR-unset}\" > '" + out + ".env'\n"
+	// the CLAUDE_CONFIG_DIR it was given to out.env, and its own path to
+	// out.exe
+	exe := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + out + "'\nprintf '%s' \"${CLAUDE_CONFIG_DIR-unset}\" > '" + out + ".env'\nprintf '%s' \"$0\" > '" + out + ".exe'\n"
 	if err := os.WriteFile(filepath.Join(app, "Contents", "MacOS", "Claude"), []byte(exe), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -243,5 +245,114 @@ func TestAddLeavesTheirs(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(theirs, "Contents", "Info.plist")); err != nil {
 		t.Fatal("theirs gone")
+	}
+}
+
+// Opened, the app runs Desktop from a copy of Claude.app of its own in its
+// Contents/Helpers, not from Claude.app: macOS takes a running app for the
+// bundle its executable is in, so Desktop run from Claude.app was Claude.app
+// to it, and opening Claude.app brought that one forward instead of
+// starting the user's own (baranwang on X). The copy is made again when
+// Claude.app's Info.plist changes (Claude updated), stays when the app is
+// made again, and goes with it.
+func TestAppRunsDesktopFromItsOwnCopy(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the copy is made on a Mac")
+	}
+	noRegister(t)
+	var quit []string
+	oldQuit := quitCopy
+	quitCopy = func(twin string) error { quit = append(quit, twin); return nil }
+	t.Cleanup(func() { quitCopy = oldQuit })
+	home := t.TempDir()
+	out := filepath.Join(home, "args")
+	claudeApp := fakeClaude(t, filepath.Join(home, "Applications"), out)
+	dir := filepath.Join(home, "Library", "Application Support", "Claude-Magpie-3p")
+	p, err := Add(home, claudeApp, dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Outdated(p) {
+		t.Fatal("a new app is outdated")
+	}
+	twin := Copy(home)
+	open := func(want string) {
+		t.Helper()
+		os.Remove(out + ".exe")
+		if b, err := exec.Command(filepath.Join(p, "Contents", "MacOS", exeName), "claude://open").CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		if got, _ := os.ReadFile(out + ".exe"); string(got) != want {
+			t.Fatalf("Desktop ran from %q, want %q", got, want)
+		}
+		if args, _ := os.ReadFile(out); string(args) != "--user-data-dir="+dir+"\nclaude://open\n" {
+			t.Fatalf("args %q", args)
+		}
+	}
+	samePlist := func() bool {
+		a, _ := os.ReadFile(filepath.Join(claudeApp, "Contents", "Info.plist"))
+		b, err := os.ReadFile(filepath.Join(twin, "Contents", "Info.plist"))
+		return err == nil && bytes.Equal(a, b)
+	}
+	open(filepath.Join(twin, "Contents", "MacOS", "Claude"))
+	if !samePlist() {
+		t.Fatal("the copy's Info.plist isn't Claude.app's")
+	}
+
+	// Claude updated: the copy is made again from it, nothing left beside it
+	info := filepath.Join(claudeApp, "Contents", "Info.plist")
+	b, _ := os.ReadFile(info)
+	os.WriteFile(info, bytes.Replace(b, []byte("4.4212.0"), []byte("4.5000.0"), 1), 0o644)
+	open(filepath.Join(twin, "Contents", "MacOS", "Claude"))
+	if !samePlist() {
+		t.Fatal("the copy wasn't made again after Claude.app changed")
+	}
+	ents, _ := os.ReadDir(filepath.Dir(twin))
+	if len(ents) != 1 {
+		t.Errorf("Helpers holds %v", ents)
+	}
+	if _, err := os.Stat(filepath.Join(p, "Contents", ".copying")); !os.IsNotExist(err) {
+		t.Error("the lock was left behind")
+	}
+
+	// another script making the copy: this one runs Claude.app itself
+	os.WriteFile(info, b, 0o644)
+	os.Mkdir(filepath.Join(p, "Contents", ".copying"), 0o755)
+	open(filepath.Join(claudeApp, "Contents", "MacOS", "Claude"))
+	// one left behind ten minutes ago is taken away
+	old := time.Now().Add(-11 * time.Minute)
+	os.Chtimes(filepath.Join(p, "Contents", ".copying"), old, old)
+	open(filepath.Join(twin, "Contents", "MacOS", "Claude"))
+	if !samePlist() {
+		t.Fatal("a stale lock kept the copy from being made")
+	}
+
+	// made again (a setting changed): the copy stays, the script is new
+	marker := filepath.Join(twin, "Contents", "kept")
+	os.WriteFile(marker, nil, 0o644)
+	if _, err := Add(home, claudeApp, dir, filepath.Join(home, ".claude-magpie")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("making the app again took the copy away")
+	}
+	if s, _ := os.ReadFile(filepath.Join(p, "Contents", "MacOS", exeName)); !bytes.Contains(s, []byte(".claude-magpie")) {
+		t.Fatal("the script wasn't made again")
+	}
+
+	// an app made before: outdated, so magpie makes it again on start
+	os.WriteFile(filepath.Join(p, "Contents", "MacOS", exeName), []byte("#!/bin/sh\n# "+mark+"\nexec Claude\n"), 0o755)
+	if !Outdated(p) {
+		t.Fatal("an app made before isn't outdated")
+	}
+
+	if _, err := Remove(home); err != nil {
+		t.Fatal(err)
+	}
+	if len(quit) != 1 || quit[0] != twin {
+		t.Fatalf("quit %v before removing, want %s", quit, twin)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("app still there")
 	}
 }
