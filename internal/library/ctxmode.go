@@ -12,8 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/edit"
@@ -407,7 +405,7 @@ func ctxCodexRead(a *agent.Agent) (markets, plugins map[string]any, err error) {
 		Marketplaces map[string]any `toml:"marketplaces"`
 		Plugins      map[string]any `toml:"plugins"`
 	}
-	if err := toml.Unmarshal(raw, &doc); err != nil {
+	if err := edit.UnmarshalTOML(raw, &doc); err != nil {
 		return nil, nil, fmt.Errorf("config.toml: %w", err)
 	}
 	return doc.Marketplaces, doc.Plugins, nil

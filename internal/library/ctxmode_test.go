@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -269,5 +270,16 @@ func TestCtxModeOpenCode119(t *testing.T) {
 	}
 	if fmt.Sprint(doc["plugin"]) != "[mine]" || doc["model"] != "magpie/x" {
 		t.Errorf("opencode.json after off: %s", b)
+	}
+}
+
+// A config.toml that starts with a UTF-8 BOM, as Windows editors save it
+// (#8795), is read: context-mode on in it reads as on, not as an error.
+func TestCtxModeCodexConfigWithBOM(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "config.toml"), "\xef\xbb\xbfmodel = \"magpie/gpt\"\n\n[plugins.\"context-mode@context-mode\"]\nenabled = true\n")
+	on, err := ctxCodexOn(&agent.Agent{ID: "codex", Dir: dir})
+	if err != nil || !on {
+		t.Errorf("ctxCodexOn = %v, %v; want true, nil", on, err)
 	}
 }
