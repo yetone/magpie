@@ -19,6 +19,19 @@ import (
 // holds) never hangs every other.
 const Wait = 10 * time.Second
 
+// stuckWait is how long a take waits for a file whose last wait ran out,
+// until a take gets it again: another magpie that held it past Wait is
+// taken to hold it still. Each take waited Wait again, and the TUI's start
+// takes some files several times before it draws: plugins.yml's composing
+// read caller-keys.json once for each plugin that counts the keys, so a magpie
+// stuck holding caller-keys.json.lock kept the terminal blank 10s for each
+// (#9274). Long enough for a write another magpie is in the middle of;
+// a var for tests.
+var stuckWait = 200 * time.Millisecond
+
+// stuck is the lock files whose last wait ran out, in this process.
+var stuck sync.Map
+
 // mkdirAll makes a lock file's folder; a test counts the calls.
 var mkdirAll = os.MkdirAll
 
@@ -42,6 +55,9 @@ func Lock(path string, wait time.Duration) (unlock func(), held bool) {
 	if err != nil {
 		return func() {}, false // no lock to be had here: no file to change either
 	}
+	if _, ok := stuck.Load(path); ok {
+		wait = min(wait, stuckWait)
+	}
 	start := time.Now()
 	for {
 		got, err := TryLock(f)
@@ -50,10 +66,12 @@ func Lock(path string, wait time.Duration) (unlock func(), held bool) {
 			return func() {}, false
 		}
 		if got {
+			stuck.Delete(path)
 			return func() { Unlock(f); f.Close() }, true
 		}
 		if time.Since(start) > wait {
 			f.Close()
+			stuck.Store(path, struct{}{})
 			log.Printf("%s: another magpie held it for %v; going on without it", path, wait)
 			return func() {}, false
 		}

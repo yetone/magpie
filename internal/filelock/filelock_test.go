@@ -96,3 +96,58 @@ func TestLockMakesFolderOnlyWhenMissing(t *testing.T) {
 		t.Fatalf("20 takes in a folder that is there made it %d more times", made-1)
 	}
 }
+
+// #9274: a file whose wait ran out is waited for stuckWait, not the whole
+// wait again, until a take gets it: the TUI's start took caller-keys.json's
+// lock three times before it drew, 10s each while another magpie held it.
+// Once a take gets it, the next one waits the whole wait again.
+func TestLockStuckHolderWaitedOutOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.json.lock")
+	holder := exec.Command(os.Args[0], "-test.run=^TestLockHolder$", "-test.count=1")
+	holder.Env = append(os.Environ(), "MAGPIE_FILELOCK_HOLD="+path)
+	out, _ := holder.StdoutPipe()
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { holder.Process.Kill(); holder.Wait() })
+	if line, _ := bufio.NewReader(out).ReadString('\n'); line != "locked\n" {
+		t.Fatalf("the other magpie: %q", line)
+	}
+	was := stuckWait
+	stuckWait = 100 * time.Millisecond
+	t.Cleanup(func() { stuckWait = was })
+
+	start := time.Now()
+	if _, held := Lock(path, 500*time.Millisecond); held || time.Since(start) < 500*time.Millisecond {
+		t.Fatalf("held %v after %v, while another magpie held it", held, time.Since(start))
+	}
+	for range 3 {
+		start = time.Now()
+		if _, held := Lock(path, time.Minute); held {
+			t.Fatal("held while another magpie held it")
+		}
+		if took := time.Since(start); took < stuckWait || took > 10*time.Second {
+			t.Fatalf("waited %v for a file whose last wait ran out, want stuckWait (%v)", took, stuckWait)
+		}
+	}
+
+	holder.Process.Kill()
+	holder.Wait()
+	unlock, held := Lock(path, 5*time.Second)
+	if !held {
+		t.Fatal("not held after the other magpie ended")
+	}
+	unlock()
+	// taken again: the whole wait is waited once more
+	m := Mutex{Path: func() string { return path }}
+	m.Lock()
+	start = time.Now()
+	if unlock, held := Lock(path, 500*time.Millisecond); held {
+		unlock()
+		t.Fatal("taken while a Mutex held it")
+	}
+	if took := time.Since(start); took < 500*time.Millisecond {
+		t.Fatalf("waited %v after a take got it, want the whole 500ms", took)
+	}
+	m.Unlock()
+}
