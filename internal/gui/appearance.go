@@ -135,7 +135,7 @@ func wallShow(s settings.Settings) int {
 // TestWallOverlaysStayOpaque finds every such rule in the stylesheets.
 var wallOpaque = []string{
 	".dragging", ".thumb", ".qt .qt-sub", ".led-spd thead th", ".heat-grid .wd", ".sess-menu .sc-top",
-	"#view-providers .pv-sel", ".mnhead", ".snip-wrap > .copy", ".cc-tip", ".mask-tip", ".action-confirm",
+	"#view-providers .pv-sel", "#view-groups .rt-gsel", ".mnhead", ".snip-wrap > .copy", ".cc-tip", ".mask-tip", ".action-confirm",
 	".update-hide", ".status.lift", ".ctx-spark .at", ".ctx-tile", ".lib-pickbar", ".lib-ag.profiles .cnt",
 	".msk-ctip", ".msk-hub", ".xq-divider span", ".xq-box", ".xq-bok", ".rt-gedit > .bar", ".rt-cx",
 }
