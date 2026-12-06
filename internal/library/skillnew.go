@@ -654,23 +654,30 @@ func (l *Library) takesAll(n *NewSkill) bool {
 	return l.wholeDir(n.Kind, n.Repo, n.Ref, slash.Dir(n.Path))
 }
 
-// wholeDir is whether the library has, from a place (a repository at a
-// ref, or a folder the user added skills from), every skill in its
-// folder dir that the page offered the user, and at least two: the
-// picker's whole list was taken, and nothing of it has been set aside
-// or removed since. One the picker showed and the user left out, one
-// set aside after a check, and one removed from the library are each in
-// SeenSkills without being the library's, and the folder isn't whole.
-// A library from before magpie kept what it offered (10-07) has no
-// record of the skills installed then, and none of its folders is.
+// wholeDir is whether the user took a place's folder dir whole (a
+// repository at a ref, or a folder the user added skills from): they
+// picked it so in one install (WholeDirs, tookWhole), and the library
+// has every skill in it that the page offered since, at least two, so
+// nothing of it has been set aside or removed. One set aside after a
+// check, and one removed from the library, are each in SeenSkills
+// without being the library's, and the folder isn't whole any more.
+// Skills installed one at a time that come to be all SeenSkills keeps
+// of a folder are not a folder taken whole: the market's install keeps
+// only the one skill it showed, so two of a repository's 21 installed
+// from it looked whole, and an update took in the other 19 (#9244). A
+// library from before WholeDirs has no record, and none of its folders
+// is.
 func (l *Library) wholeDir(kind, repo, ref, dir string) bool {
-	have := l.placePaths(kind, repo, ref, dir)
-	if len(have) < 2 {
-		return false
-	}
 	k := repoKey(repo, ref)
 	if kind == "folder" {
 		k = folderKey(repo)
+	}
+	if !slices.Contains(l.WholeDirs[k], dir) {
+		return false
+	}
+	have := l.placePaths(kind, repo, ref, dir)
+	if len(have) < 2 {
+		return false
 	}
 	seen := 0
 	for _, p := range l.SeenSkills[k] {
@@ -683,6 +690,52 @@ func (l *Library) wholeDir(kind, repo, ref, dir string) bool {
 		seen++
 	}
 	return seen == len(have)
+}
+
+// tookWhole records, after an install from the picker of those paths of
+// a probe, each folder of the probe the user took whole: two or more of
+// its skills picked in this install, and every skill the picker showed
+// in it the library's now (picked, or had from there before and so not
+// to be picked). A single skill picked, and one the install couldn't
+// add, leave the folder as it was.
+func (l *Library) tookWhole(p *Probe, paths []string) {
+	k, kind, repo, ref, ok := probePlace(p)
+	if !ok {
+		return
+	}
+	picked := map[string]int{}
+	for _, path := range paths {
+		if slices.ContainsFunc(p.Candidates, func(c Candidate) bool { return c.Path == path }) {
+			picked[slash.Dir(path)]++
+		}
+	}
+	for dir, n := range picked {
+		if n < 2 || slices.Contains(l.WholeDirs[k], dir) {
+			continue
+		}
+		have := l.placePaths(kind, repo, ref, dir)
+		if slices.ContainsFunc(p.Candidates, func(c Candidate) bool { return slash.Dir(c.Path) == dir && !have[c.Path] }) {
+			continue
+		}
+		if l.WholeDirs == nil {
+			l.WholeDirs = map[string][]string{}
+		}
+		l.WholeDirs[k] = append(l.WholeDirs[k], dir)
+		sort.Strings(l.WholeDirs[k])
+	}
+}
+
+// probePlace is where a probe's skills are, as SeenSkills keeps it and
+// fromPlace reads it: a repository at a ref, or the folder the user
+// added.
+func probePlace(p *Probe) (k, kind, repo, ref string, ok bool) {
+	switch p.src.Kind {
+	case "github", "git":
+		return repoKey(p.src.Repo, p.src.Ref), p.src.Kind, p.src.Repo, p.src.Ref, true
+	case "folder":
+		return folderKey(p.root), "folder", p.root, "", true
+	}
+	return "", "", "", "", false
 }
 
 // placePaths are the paths, in the place, of the library's skills from

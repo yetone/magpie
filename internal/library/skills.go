@@ -1763,7 +1763,15 @@ func InstallSkillsCtx(ctx context.Context, input string, paths, agents []string)
 	if !dlInstalling(ctx) {
 		return nil, ErrCancelled
 	}
-	return installChange(func(l *Library, in *installed) error { return installFrom(l, p, paths, agents, true, in) })
+	return installChange(func(l *Library, in *installed) error {
+		if err := installFrom(l, p, paths, agents, true, in); err != nil {
+			return err
+		}
+		// a folder picked whole is followed: its new skills come in with
+		// an update (takesAll)
+		l.tookWhole(p, paths)
+		return nil
+	})
 }
 
 // installed is what an install did with each skill picked: added, had
@@ -1978,13 +1986,8 @@ func installFrom(l *Library, p *Probe, paths, agents []string, shown bool, in *i
 // the repository or folder adds later. A folder's key is also how the
 // library remembers which folder its linked skills were added from.
 func (l *Library) offered(p *Probe, path string, shown bool) {
-	var k string
-	switch p.src.Kind {
-	case "github", "git":
-		k = repoKey(p.src.Repo, p.src.Ref)
-	case "folder":
-		k = folderKey(p.root)
-	default:
+	k, _, _, _, ok := probePlace(p)
+	if !ok {
 		return
 	}
 	l.seenAt(k, path)
@@ -2115,18 +2118,37 @@ func UpdateSkill(name string, replace bool) (*Result, error) {
 // fetched, which is left as it is; the others are updated all the same.
 // A skill added since to a folder the user took whole is taken in
 // (takesAll), said in Installed.
-func UpdateSkills() (*Result, error) { return updateSkills(nil) }
+func UpdateSkills() (*Result, error) { return updateSkills(nil, lookInWhole) }
 
 // UpdateSomeSkills is UpdateSkills for the skills named only: those a
-// check found GitHub to have changed.
+// check found GitHub to have changed. It adds nothing: a folder's new
+// skills come in with Update all, or by their IDs (UpdateSomeSkillsAdding).
 func UpdateSomeSkills(names []string) (*Result, error) {
+	return UpdateSomeSkillsAdding(names, nil)
+}
+
+// UpdateSomeSkillsAdding is UpdateSomeSkills that also takes in, in the
+// same change, the new skills of those IDs that a check found in a
+// folder the user took whole (NewSkill.Auto): the page's Update counts
+// them with the changed skills it names, and takes in those only.
+func UpdateSomeSkillsAdding(names, newIDs []string) (*Result, error) {
 	if len(names) == 0 {
 		return nil, fmt.Errorf("no skills to update")
 	}
-	return updateSkills(names)
+	var take func(*Library, *fetcher) []NewSkill
+	if len(newIDs) > 0 {
+		take = func(l *Library, _ *fetcher) []NewSkill {
+			return slices.DeleteFunc(newSkills(l), func(n NewSkill) bool { return !n.Auto || !slices.Contains(newIDs, n.ID) })
+		}
+	}
+	return updateSkills(names, take)
 }
 
-func updateSkills(names []string) (*Result, error) {
+// updateSkills fetches again the skills named (every one, for nil) and
+// takes in, in the same change, the new skills take gives: lookInWhole
+// for an update of every skill, nothing (nil) for one of the skills
+// named only, as a sync's fetch of the skills it brought is (#9244).
+func updateSkills(names []string, take func(*Library, *fetcher) []NewSkill) (*Result, error) {
 	mu.Lock()
 	l, err := load()
 	mu.Unlock()
@@ -2170,12 +2192,17 @@ func updateSkills(names []string) (*Result, error) {
 	wg.Wait()
 	// and the skills added since to a folder the user took whole
 	// (takesAll), fetched as the others are, before the change begins
-	var adds *newAdds
-	take := lookInWhole(l, f)
-	if len(take) > 0 {
+	var (
+		adds  *newAdds
+		taken []NewSkill
+	)
+	if take != nil {
+		taken = take(l, f)
+	}
+	if len(taken) > 0 {
 		var err error
-		if adds, err = prepareNew(take); err != nil {
-			for _, n := range take {
+		if adds, err = prepareNew(taken); err != nil {
+			for _, n := range taken {
 				failed = append(failed, Problem{What: "skill:" + n.Name, Error: err.Error()})
 			}
 		}
@@ -2206,7 +2233,7 @@ func updateSkills(names []string) (*Result, error) {
 		// one that can't be added is said, and the updates are kept
 		if adds != nil {
 			if err := adds.install(l, in); err != nil {
-				for _, n := range take {
+				for _, n := range taken {
 					if !slices.Contains(in.added, n.Name) {
 						failed = append(failed, Problem{What: "skill:" + n.Name, Error: err.Error()})
 					}

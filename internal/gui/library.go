@@ -1117,6 +1117,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 			Source      string
 			Paths       []string
 			Names       []string // the skills to update, of those a check found changed; to bring in, of those found in the agents
+			New         []string // by ID, the new skills of a folder taken whole that an update of the skills named takes in with them
 			Server      library.Server
 			Hook        library.Hook   // a hook saved (#1790)
 			Env         library.EnvVar // a variable saved
@@ -1362,7 +1363,7 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		case "skills/update-all":
 			res, err = library.UpdateSkills()
 		case "skills/update-some":
-			res, err = library.UpdateSomeSkills(in.Names)
+			res, err = library.UpdateSomeSkillsAdding(in.Names, in.New)
 		case "skills/agents":
 			res, err = library.SkillAgents(in.Name, in.Agents)
 		case "skills/save":

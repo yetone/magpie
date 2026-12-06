@@ -124,6 +124,14 @@ type Library struct {
 	// install, or set aside after a check. A check offers only the others
 	// as new (skillnew.go).
 	SeenSkills map[string][]string `json:"seenSkills,omitempty"`
+	// WholeDirs are, by SeenSkills' keys, the folders there the user took
+	// whole: two or more of a folder's skills picked in one install from
+	// the picker, which left none of it out (tookWhole). An update takes
+	// in by itself the skills such a folder adds later (takesAll).
+	// Separate installs that come to cover a folder, the market's one
+	// skill at a time among them, never make one (#9244). This computer's
+	// own, as SeenSkills is.
+	WholeDirs map[string][]string `json:"wholeDirs,omitempty"`
 	// FoundLeft are the skills found in the agents that the user left
 	// where they are when the page offered to take them over: not offered
 	// as new again (skill_takeover.go). This computer's own: Collect

@@ -8525,7 +8525,7 @@ magpie.plugin("library", (ctx) => {
         const u = button(t("Update {n}", { n }), "action lib-updall", async (e, b) => {
           b.classList.add("busy");
           b.textContent = t("Updating…");
-          if (stale.length) await updateAllSkills(stale.map((s) => s.name));
+          if (stale.length) await updateAllSkills(stale.map((s) => s.name), autoNew.map((m) => m.id));
           else await change("skills/add-new", { names: autoNew.map((m) => m.id) }, autoNew.length === 1 ? t("1 skill installed") : t("{n} skills installed", { n: autoNew.length }));
           b.classList.remove("busy");
         });
@@ -10511,10 +10511,12 @@ magpie.plugin("library", (ctx) => {
   // Every skill from GitHub, fetched again; the ones that couldn't be are
   // said, and the rest are updated all the same.
   // names, when given, are the skills to update: those a check found GitHub
-  // to have changed.
-  async function updateAllSkills(names) {
+  // to have changed. adds are the new skills of a folder taken whole the
+  // heading's Update counts with them, by ID: an update of names takes in
+  // only those (#9244).
+  async function updateAllSkills(names, adds) {
     try {
-      const v = await api(names ? "library/skills/update-some" : "library/skills/update-all", names ? { names } : {});
+      const v = await api(names ? "library/skills/update-some" : "library/skills/update-all", names ? (adds?.length ? { names, new: adds } : { names }) : {});
       take(v);
       const res = v.result || {};
       const up = res.updated?.length || 0, no = res.unupdated || [], gone = res.gone || [];

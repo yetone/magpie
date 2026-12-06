@@ -88,7 +88,7 @@ func fetchSkills(names []string, res *Result) {
 	if len(names) == 0 {
 		return
 	}
-	r, err := updateSkills(names)
+	r, err := updateSkills(names, nil)
 	if err != nil {
 		for _, n := range names {
 			res.Problems = append(res.Problems, notFetched(n, err.Error()))

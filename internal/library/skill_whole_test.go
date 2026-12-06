@@ -256,3 +256,151 @@ func TestCheckFindsNewBeforeTheLimit(t *testing.T) {
 		t.Errorf("new with one request left: %v", got)
 	}
 }
+
+// emilFiles is the shape of JJasonSun's repository in #9244:
+// emilkowalski/skills, its skills a folder each under skills/ (21 there;
+// four stand for them).
+func emilFiles() map[string]string {
+	return map[string]string{
+		"README.md":                         "# skills",
+		"skills/apple-design/SKILL.md":      "---\nname: apple-design\ndescription: Apple\n---\n",
+		"skills/emil-design-eng/SKILL.md":   "---\nname: emil-design-eng\ndescription: Design\n---\n",
+		"skills/animate/SKILL.md":           "---\nname: animate\ndescription: Animate\n---\n",
+		"skills/break-ui/SKILL.md":          "---\nname: break-ui\ndescription: Break\n---\n",
+		"skills/review-animations/SKILL.md": "---\nname: review-animations\ndescription: Review\n---\n",
+	}
+}
+
+// #9244 (JJasonSun on Discord): two skills of emilkowalski/skills
+// installed one at a time, from the market, were all SeenSkills kept of
+// skills/, so the folder read as taken whole and an update took in its
+// other 19: Update all, an update of one skill named, and a sync's fetch
+// of the skills it brought alike. Skills installed apart are never a
+// folder taken whole, and an update of skills named, or a sync's fetch,
+// takes in nothing it wasn't given.
+func TestSeparateInstallsTakeNoFolderIn(t *testing.T) {
+	marketTwo := func(t *testing.T) {
+		ok(t)(InstallMarketSkill("emilkowalski/skills", "apple-design", []string{"claude"}))
+		ok(t)(InstallMarketSkill("emilkowalski/skills", "emil-design-eng", []string{"claude"}))
+	}
+	// the picker one skill at a time, as the TUI installs, every one of
+	// the folder's: the folder was never picked whole either
+	pickerEach := func(t *testing.T) {
+		for _, p := range []string{"apple-design", "emil-design-eng", "animate", "break-ui", "review-animations"} {
+			ok(t)(InstallSkills("emilkowalski/skills", []string{"skills/" + p}, []string{"claude"}))
+		}
+	}
+	updateAll := func(t *testing.T) []string { return ok(t)(UpdateSkills()).Installed }
+	updateOne := func(t *testing.T) []string {
+		return ok(t)(UpdateSomeSkills([]string{"apple-design"})).Installed
+	}
+	syncFetch := func(t *testing.T) []string {
+		res := &Result{}
+		fetchSkills([]string{"apple-design"}, res)
+		if len(res.Problems) > 0 {
+			t.Fatalf("fetch: %+v", res.Problems)
+		}
+		return nil
+	}
+	for _, tc := range []struct {
+		name    string
+		install func(*testing.T)
+		update  func(*testing.T) []string
+		had     []string
+	}{
+		{"market, update all", marketTwo, updateAll, []string{"apple-design", "emil-design-eng"}},
+		{"market, update one", marketTwo, updateOne, []string{"apple-design", "emil-design-eng"}},
+		{"market, sync fetch", marketTwo, syncFetch, []string{"apple-design", "emil-design-eng"}},
+		{"picker one at a time, update all", pickerEach, updateAll, []string{"animate", "apple-design", "break-ui", "emil-design-eng", "review-animations"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox(t)
+			forgetFound()
+			t.Cleanup(forgetFound)
+			forgetProbes()
+			t.Cleanup(forgetProbes)
+			files := emilFiles()
+			_, fmu := fakeSkillRepo(t, files)
+			tc.install(t)
+			// and one the repository adds after
+			fmu.Lock()
+			files["skills/choreograph/SKILL.md"] = "---\nname: choreograph\n---\n"
+			fmu.Unlock()
+			forgetProbes()
+			if got := tc.update(t); len(got) != 0 {
+				t.Errorf("installed by the update: %v", got)
+			}
+			v, err := Read(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var have []string
+			for _, s := range v.Skills {
+				have = append(have, s.Name)
+			}
+			slices.Sort(have)
+			if !slices.Equal(have, tc.had) {
+				t.Errorf("the library has %v, want %v", have, tc.had)
+			}
+			// the others are offered, to Add or Ignore, never taken in
+			check(t)
+			v, _ = Read(nil)
+			for _, n := range v.NewSkills {
+				if n.Auto {
+					t.Errorf("%s is to be taken in by an update", n.Name)
+				}
+			}
+		})
+	}
+}
+
+// A folder picked whole after one of its skills came from the market:
+// the picker can't pick what the library has, so the rest picked in one
+// install takes it whole, and an update takes in what it adds later.
+func TestFolderPickedWholeAroundOneHad(t *testing.T) {
+	sandbox(t)
+	forgetFound()
+	t.Cleanup(forgetFound)
+	forgetProbes()
+	t.Cleanup(forgetProbes)
+	files := emilFiles()
+	_, fmu := fakeSkillRepo(t, files)
+	ok(t)(InstallMarketSkill("emilkowalski/skills", "apple-design", []string{"claude"}))
+	forgetProbes()
+	ok(t)(InstallSkills("emilkowalski/skills", []string{"skills/emil-design-eng", "skills/animate", "skills/break-ui", "skills/review-animations"}, []string{"claude"}))
+	fmu.Lock()
+	files["skills/choreograph/SKILL.md"] = "---\nname: choreograph\n---\n"
+	fmu.Unlock()
+	forgetProbes()
+	if got := ok(t)(UpdateSkills()).Installed; !slices.Equal(got, []string{"choreograph"}) {
+		t.Errorf("installed by the update: %v", got)
+	}
+}
+
+// A folder taken whole still takes nothing in with an update of skills
+// named, or a sync's fetch (#9244): those stay within the names given.
+// Update all takes it in.
+func TestWholeFolderNamedUpdateTakesNothingIn(t *testing.T) {
+	sandbox(t)
+	forgetFound()
+	t.Cleanup(forgetFound)
+	forgetProbes()
+	t.Cleanup(forgetProbes)
+	files := pstackFiles()
+	_, fmu := fakeSkillRepo(t, files)
+	ok(t)(InstallSkills(pstackURL, []string{"pstack/skills/architect", "pstack/skills/arena", "pstack/skills/no-comments"}, []string{"claude"}))
+	fmu.Lock()
+	files["pstack/skills/no-prose/SKILL.md"] = "---\nname: no-prose\n---\n"
+	fmu.Unlock()
+	if got := ok(t)(UpdateSomeSkills([]string{"architect"})).Installed; len(got) != 0 || libSkill(t, "no-prose") != nil {
+		t.Errorf("an update of architect took in %v", got)
+	}
+	res := &Result{}
+	fetchSkills([]string{"arena"}, res)
+	if len(res.Problems) > 0 || libSkill(t, "no-prose") != nil {
+		t.Errorf("a sync's fetch of arena took no-prose in: %+v", res.Problems)
+	}
+	if got := ok(t)(UpdateSkills()).Installed; !slices.Equal(got, []string{"no-prose"}) {
+		t.Errorf("Update all took in %v", got)
+	}
+}

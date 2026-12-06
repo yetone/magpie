@@ -41,8 +41,12 @@ function server(lang, posts, st) {
       return route.fulfill({ json: { ...lib(st), result: { changed: ["claude", "codex"], installed: hit.map((n) => n.name) } } });
     }
     if (url.pathname.startsWith("/api/library/skills/update")) {
-      posts.push({ what: url.pathname.split("/").pop() });
-      return route.fulfill({ json: { ...lib(st), result: {} } });
+      const body = req.postDataJSON() || {};
+      posts.push({ what: url.pathname.split("/").pop(), ...body });
+      const hit = st.newSkills.filter((n) => (body.new || []).includes(n.id));
+      st.newSkills = st.newSkills.filter((n) => !hit.includes(n));
+      st.skills = [...st.skills.map((s) => (body.names || []).includes(s.name) ? sk(s.name) : s), ...hit.map((n) => sk(n.name))];
+      return route.fulfill({ json: { ...lib(st), result: { updated: body.names || [], installed: hit.map((n) => n.name) } } });
     }
     if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
@@ -61,8 +65,8 @@ const press = async (page, loc) => {
 };
 
 const words = {
-  en: { update: "Update 1", tip: "Adds it to the library for Claude Code, Codex, which have its repository's other skills", installed: "1 skill installed" },
-  zh: { update: "更新 1 个", tip: "加入资源库并分配给 Claude Code, Codex（它们已有同仓库的其他技能）", installed: "已安装 1 个技能" },
+  en: { update2: "Update 2", update: "Update 1", tip: "Adds it to the library for Claude Code, Codex, which have its repository's other skills", installed: "1 skill installed" },
+  zh: { update2: "更新 2 个", update: "更新 1 个", tip: "加入资源库并分配给 Claude Code, Codex（它们已有同仓库的其他技能）", installed: "已安装 1 个技能" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -103,6 +107,48 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await page.locator("#status").textContent()).trim(), w.installed);
         assert.deepEqual(await v.locator(".lib-newskill .name").allTextContents(), ["picked-out"], "the one picked out stays offered");
         assert.equal(await v.locator(".lib-skillshead button.lib-updall:not(.lib-select):not(.lib-barmore):not(.lib-updallnow)").count(), 0, "nothing left to update");
+        await ctx.close();
+      });
+    }
+    assert.deepEqual(errors, []);
+  });
+}
+
+// #9244 (JJasonSun on Discord): an update of the skills named takes in
+// nothing it wasn't given. The heading's Update counts a changed skill
+// and a folder taken whole's new one, and sends both, the new one by ID;
+// the one from a folder picked in part isn't sent.
+for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
+  test(engine + ": Update of a changed skill sends the folder's new one by ID", async (t) => {
+    assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const errors = [];
+    t.after(async () => {
+      if (errors.length) console.log(errors);
+      await browser.close();
+    });
+    for (const width of [860, 440]) for (const lang of ["en", "zh"]) {
+      await t.test(`${lang} at ${width}px`, async () => {
+        const w = words[lang], posts = [];
+        const stale = { ...sk("architect"), check: { name: "architect", status: "update" } };
+        const st = { skills: [stale, sk("arena")], newSkills: [fresh("no-prose", true), fresh("picked-out", false)] };
+        const ctx = await browser.newContext({ viewport: { width, height: 1400 } });
+        await ctx.addInitScript(() => { try { localStorage.setItem("magpie.libTab", "skills"); } catch {} });
+        const page = await ctx.newPage();
+        page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(60000);
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.route("**/*", server(lang, posts, st));
+        await page.goto("http://magpie.test/");
+        await page.locator('button[data-view="library"]').click();
+        await page.locator("#view-library .lib-body:not(.lib-skel) .lib-row").first().waitFor();
+        const v = page.locator("#view-library");
+        const up = v.locator(".lib-skillshead button.lib-updall:not(.lib-select):not(.lib-barmore)");
+        assert.equal((await up.textContent()).trim(), w.update2);
+        await press(page, up);
+        await page.waitForTimeout(300);
+        assert.deepEqual(posts, [{ what: "update-some", names: ["architect"], new: [fresh("no-prose").id] }]);
+        assert.deepEqual(await v.locator(".lib-newskill .name").allTextContents(), ["picked-out"], "the one picked out stays offered");
         await ctx.close();
       });
     }

@@ -104,7 +104,7 @@ func checkUpdating(now time.Time) ([]SkillCheck, *Result, error) {
 		}
 		names = []string{}
 	}
-	up, err := updateSkills(names)
+	up, err := updateSkills(names, lookInWhole)
 	return found, up, err
 }
 
