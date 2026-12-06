@@ -285,6 +285,7 @@ func Drained(key string) {
 // it on the first not used up, in the listed order. Asking again with
 // nothing changed gives the same order, so a preview moves nothing.
 var Drain = Strategy{Exact: true, Order: func(pool string, seats []Seat) []int {
+	pool, peek := peeked(pool)
 	spent := func(s Seat) bool {
 		// one on its trial credits still answers: it isn't used up
 		return s.Spent || !s.First && !s.Trial && s.Known && s.Used >= provider.SpentShareOf(provider.Drain)
@@ -303,7 +304,9 @@ var Drain = Strategy{Exact: true, Order: func(pool string, seats []Seat) []int {
 			}
 		}
 	}
-	drains.m[pool] = drainAt{key: seats[at].Key}
+	if !peek {
+		drains.m[pool] = drainAt{key: seats[at].Key}
+	}
 	return append(identity(len(seats))[at:], identity(at)...)
 }}
 
@@ -333,6 +336,7 @@ var PaceDrain = Strategy{ByUse: true, Exact: true, Order: func(pool string, seat
 		return s.Spent || !s.First && !s.Trial && s.Known && s.Used >= provider.SpentShareOf(provider.PaceDrain)
 	}
 	paced := Pace.Order(pool, seats)
+	pool, peek := peeked(pool)
 	drains.Lock()
 	defer drains.Unlock()
 	on := drains.m[pool]
@@ -357,7 +361,9 @@ var PaceDrain = Strategy{ByUse: true, Exact: true, Order: func(pool string, seat
 			at = paced[0]
 		}
 	}
-	drains.m[pool] = drainAt{key: seats[at].Key}
+	if !peek {
+		drains.m[pool] = drainAt{key: seats[at].Key}
+	}
 	out := make([]int, 0, len(seats))
 	// one learning goes first, once, while the pool stays on its pick
 	for _, i := range paced {
@@ -376,9 +382,12 @@ var PaceDrain = Strategy{ByUse: true, Exact: true, Order: func(pool string, seat
 
 // Rotate starts each request one further along the pool.
 var Rotate = Strategy{Order: func(pool string, seats []Seat) []int {
+	pool, peek := peeked(pool)
 	turns.Lock()
 	n := turns.m[pool] % len(seats)
-	turns.m[pool]++
+	if !peek {
+		turns.m[pool]++
+	}
 	turns.Unlock()
 	return append(identity(len(seats))[n:], identity(n)...)
 }}

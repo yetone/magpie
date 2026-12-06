@@ -698,6 +698,9 @@ type planned struct {
 	// own, or the calling key's (keyRouted)
 	routing string
 	grouped bool
+	// dry: planned for a preview (PlanGroup), every pool's state left as
+	// it was
+	dry bool
 }
 
 // shown is the account or key w is of as a message names it: an account

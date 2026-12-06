@@ -1570,6 +1570,27 @@ li.rt-gsmart-ghost { position: absolute; box-sizing: border-box; margin: 0; list
 .rt-gsmart-try { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
 .rt-gsmart-try > .rt-gtry-go { justify-self: start; margin-left: -6px; }
 .rt-gtry-hd { color: var(--muted); }
+/* a group editor's routing preview (groupPlanBox): the keys and accounts
+   in the order the routing picked tries them now, as the homepage's
+   routing diagram lists them */
+.rt-gplan { margin: 8px 0 2px; }
+.rt-gplan-list { list-style: none; margin: 0; padding: 6px 10px; display: grid; gap: 1px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-2); font-size: 12.5px; }
+.rt-gplan-list li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.rt-gplan-list li > :not(.mn, em) { flex: none; }
+.rt-gplan-list .dot { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--faint); box-sizing: border-box; }
+.rt-gplan-list li.on .dot { border-color: var(--fg); background: var(--fg); }
+.rt-gplan-list .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.rt-gplan-list li.off .mn { color: var(--muted); }
+.rt-gplan-list li.off > :is(.dot, img, svg, .stack) { opacity: .5; }
+.rt-gplan-list .bar { margin-left: auto; width: 36px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.rt-gplan-list .bar > i { display: block; height: 100%; background: var(--muted); }
+.rt-gplan-list em { font-style: normal; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; flex-shrink: 1; }
+.rt-gplan-list .bar + em { margin-left: 0; }
+.rt-gplan > .hint { margin-top: 6px; }
+@media (max-width: 520px) {
+  .rt-gplan-list .bar { display: none; }
+  .rt-gplan-list .bar + em { margin-left: auto; }
+}
 .rt-gtry-sum { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .rt-gtry-sum li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; }
 .rt-gtry-sum li > :not(.mn, .n, .pc) { flex: none; }

@@ -110,6 +110,7 @@ var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []i
 	})
 	awake := append(fast, unmeasured...)
 	if len(fast) > 0 && len(unmeasured) > 0 {
+		pool, peek := peeked(pool)
 		probes.Lock()
 		p := probes.m[pool]
 		p.n++
@@ -118,7 +119,9 @@ var Fastest = Strategy{BySpeed: true, Order: func(pool string, seats []Seat) []i
 			p.n, p.turns = 0, p.turns+1
 			awake = append([]int{k}, deleted(awake, k)...)
 		}
-		probes.m[pool] = p
+		if !peek {
+			probes.m[pool] = p
+		}
 		probes.Unlock()
 	}
 	return append(append(awake, resting...), spent...)

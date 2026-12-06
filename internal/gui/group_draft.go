@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/yetone/magpie/internal/agent"
@@ -140,5 +141,32 @@ func groupReplayRoute(mux *http.ServeMux) {
 		out := gateway.Replay(g, provider.MembersOf(g), routes)
 		out.Scope = scope
 		writeJSON(rw, out)
+	})
+}
+
+// groupPlanRoute is where a group, drafted or saved, would send requests
+// now, under the routing its editor has picked (humorce on Discord): the
+// gateway's own plan of it over the state it has now, made dry
+// (gateway.PlanGroup) — no request sent, nothing recorded, no pool's turn
+// moved. A draft not named yet is planned as "draft": no group of the
+// user's has that pool's turns.
+func groupPlanRoute(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/groups/plan", func(rw http.ResponseWriter, r *http.Request) {
+		var ask struct {
+			Group provider.Group `json:"group"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {
+			fail(rw, err)
+			return
+		}
+		if strings.TrimSpace(ask.Group.ID) == "" && provider.GroupSlug(ask.Group.Name) == "" {
+			ask.Group.ID = "draft"
+		}
+		g, err := provider.CheckGroup(ask.Group)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, gateway.PlanGroup(g))
 	})
 }

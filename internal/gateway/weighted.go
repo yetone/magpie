@@ -77,11 +77,16 @@ type wrrSeat struct{ round, member string }
 // member, a group in it as one — by g's round over their members'
 // weights: the one it picks first, the others after it in their order,
 // for failover. heads are what each is weighed by: one resting is left
-// out of the round.
-func weightedUnits(g provider.Group, members []string, heads []candidate) []int {
+// out of the round. dry, the round is read and left as it was
+// (routes.Peek).
+func weightedUnits(g provider.Group, members []string, heads []candidate, dry bool) []int {
 	weights, rests := make([]int, len(members)), make([]bool, len(members))
 	for i, m := range members {
 		weights[i], rests[i] = g.MemberWeight(m), resting(heads[i])
 	}
-	return routes.First(routes.Round(provider.GroupPrefix+g.ID, members, weights, rests), len(members))
+	pool := provider.GroupPrefix + g.ID
+	if dry {
+		pool = routes.Peek(pool)
+	}
+	return routes.First(routes.Round(pool, members, weights, rests), len(members))
 }
