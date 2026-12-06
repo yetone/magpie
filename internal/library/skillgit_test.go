@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -74,6 +75,13 @@ const gitRemoved = "\x00removed"
 // Keychain).
 func gitRepo(t *testing.T, files map[string]string) (string, func(map[string]string)) {
 	t.Helper()
+	return gitRepoIn(t, "sha1", files)
+}
+
+// gitRepoIn is gitRepo's repository in an object format of git's: sha1,
+// or sha256 (#9159).
+func gitRepoIn(t *testing.T, format string, files map[string]string) (string, func(map[string]string)) {
+	t.Helper()
 	git := realGit
 	if git == "" {
 		t.Skip("git isn't installed")
@@ -93,8 +101,8 @@ func gitRepo(t *testing.T, files map[string]string) (string, func(map[string]str
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	run(root, "init", "-q", "--bare", bare)
-	run(root, "init", "-q", work)
+	run(root, "init", "-q", "--bare", "--object-format="+format, bare)
+	run(root, "init", "-q", "--object-format="+format, work)
 	commit := func(files map[string]string) {
 		for p, body := range files {
 			if body == gitRemoved {
@@ -200,6 +208,61 @@ func TestInstallFromGitRepo(t *testing.T) {
 
 // A GitLab page's address of a folder on a branch installs that folder
 // from that branch.
+// jLKmDMQk's #9159: a SHA-256 repository (git init
+// --object-format=sha256) names its commits in 64 hex digits, and git
+// fetches one only into a folder made in its format. A skill from one
+// installs, is checked, updates, and is fetched at a commit it is pinned
+// to, whole or abbreviated, as a SHA-1 repository's is.
+func TestInstallFromSHA256GitRepo(t *testing.T) {
+	sandbox(t)
+	addr, commit := gitRepoIn(t, "sha256", map[string]string{
+		"skills/pdf/SKILL.md": "---\nname: pdf\ndescription: PDFs\n---\nv1\n",
+		"skills/pdf/notes.md": "one",
+	})
+	if _, err := InstallSkills(addr, []string{"skills/pdf"}, []string{"claude"}); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := load()
+	s := l.skill("pdf")
+	if s == nil || s.Source.Kind != "git" || len(s.Commit) != 64 {
+		t.Fatalf("installed as %+v", s)
+	}
+	installedAt := s.Commit
+	if checks, err := CheckSkills(); err != nil || len(checks) != 1 || checks[0].Status != "current" {
+		t.Fatalf("just installed: %+v %v", checks, err)
+	}
+	commit(map[string]string{"skills/pdf/notes.md": "two"})
+	if checks, err := CheckSkills(); err != nil || len(checks) != 1 || checks[0].Status != "update" {
+		t.Fatalf("after a commit: %+v %v", checks, err)
+	}
+	if _, err := UpdateSkill("pdf", false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(skillDir("pdf"), "notes.md")); string(b) != "two" {
+		t.Fatalf("not updated: %q", b)
+	}
+	l, _ = load()
+	if c := l.skill("pdf").Commit; len(c) != 64 || c == installedAt {
+		t.Fatalf("commit after the update %q (was %q)", c, installedAt)
+	}
+
+	// pinned to the first commit, whole and abbreviated: that commit, not
+	// asked of the repository; and the whole one is fetched at it
+	for _, ref := range []string{installedAt, installedAt[:50]} {
+		if head, err := gitRemoteHead(Source{Kind: "git", Repo: addr, Ref: ref}); err != nil || head != ref {
+			t.Fatalf("gitRemoteHead pinned to %s: %q %v", ref, head, err)
+		}
+	}
+	dir, err := fetchGit(context.Background(), Source{Kind: "git", Repo: addr, Ref: installedAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	if b, _ := os.ReadFile(filepath.Join(dir, "skills", "pdf", "notes.md")); string(b) != "one" {
+		t.Fatalf("fetched at the pinned commit: %q", b)
+	}
+}
+
 func TestGitTreeURLInstallsFolder(t *testing.T) {
 	sandbox(t)
 	addr, commit := gitRepo(t, map[string]string{"skills/a/SKILL.md": "---\nname: a\ndescription: on main\n---\n"})

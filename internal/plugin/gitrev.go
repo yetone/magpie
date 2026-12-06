@@ -27,10 +27,13 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
-var hexSHA = lazyre.New(`^[0-9a-f]{7,40}$`)
+// hexSHA is a commit, whole or abbreviated: 40 hex digits for a SHA-1
+// repository, 64 for a SHA-256 one (git init --object-format=sha256),
+// which GitHub's API and git ls-remote name in full too (#9159).
+var hexSHA = lazyre.New(`^[0-9a-f]{7,64}$`)
 
 // GitPin is the commit a git spec fixes (#<commit>), in lower case; ""
-// for a branch, tag or the default branch. Only 7 to 40 hex digits
+// for a branch, tag or the default branch. Only 7 to 64 hex digits
 // count: a tag that looks like a version is not a commit.
 func GitPin(spec string) string {
 	_, ref, _ := strings.Cut(spec, "#")
@@ -165,8 +168,9 @@ func refreshGitCache(ctx context.Context, spec string) error {
 }
 
 // GitCommit is the commit bun installed of the git plugin spec, as bun
-// recorded it (7 hex digits for a GitHub one, 40 for one fetched with
-// git); "" for one that isn't git, or isn't installed.
+// recorded it (7 hex digits for a GitHub one, the whole commit, 40 or 64
+// digits, for one fetched with git); "" for one that isn't git, or isn't
+// installed.
 func GitCommit(spec string) string {
 	if !IsGit(spec) {
 		return ""
@@ -185,7 +189,7 @@ func GitCommit(spec string) string {
 	}
 	// else bun.lock's: "<name>": ["<name>@<resolved>#<sha>", …]
 	if b, err := os.ReadFile(filepath.Join(Dir(), "bun.lock")); err == nil {
-		re := regexp.MustCompile(`"` + regexp.QuoteMeta(name) + `":\s*\["` + regexp.QuoteMeta(name) + `@[^"#]*#([0-9a-f]{7,40})"`)
+		re := regexp.MustCompile(`"` + regexp.QuoteMeta(name) + `":\s*\["` + regexp.QuoteMeta(name) + `@[^"#]*#([0-9a-f]{7,64})"`)
 		if m := re.FindSubmatch(b); m != nil {
 			return string(m[1])
 		}

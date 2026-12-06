@@ -106,6 +106,10 @@ func TestServerUnpinned(t *testing.T) {
 		{"uvx", []string{"--python", "3.12", "--from", "Serena==0.1.4", "serena", "start-mcp-server"}, false, "serena"},
 		{"uvx", []string{"--from", "git+https://github.com/oraios/serena", "serena"}, true, "git+https://github.com/oraios/serena"},
 		{"uvx", []string{"--from", "git+https://github.com/o/r@0123456789abcdef0123456789abcdef01234567", "r"}, false, ""},
+		// a SHA-256 repository's whole commit is a pin too (#9159)
+		{"uvx", []string{"--from", "git+https://github.com/o/r@be590a09a38e4dfe0a645c6c74b9eb389852c06c45aa8cd1d3b61a898f171ce6", "r"}, false, ""},
+		{"npx", []string{"-y", "github:o/r#be590a09a38e4dfe0a645c6c74b9eb389852c06c45aa8cd1d3b61a898f171ce6"}, false, ""},
+		{"npx", []string{"-y", "github:o/r#be590a09a38e4dfe0a645c6c74b9eb389852c06c45aa8cd1d3b61"}, true, ""},
 		{"uv", []string{"tool", "run", "mcp-server-git"}, true, "mcp-server-git"},
 		{"pipx", []string{"run", "--spec", "x-mcp==1.0", "x"}, false, "x-mcp"},
 	} {

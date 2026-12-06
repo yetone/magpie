@@ -448,12 +448,19 @@ func (r gitRepo) release(v string) {
 
 func newGitRepo(t *testing.T, bare string) gitRepo {
 	t.Helper()
+	return newGitRepoOf(t, bare, "sha1")
+}
+
+// newGitRepoOf is newGitRepo's repository in an object format of git's:
+// sha1, or sha256 (#9159).
+func newGitRepoOf(t *testing.T, bare, format string) gitRepo {
+	t.Helper()
 	r := gitRepo{t: t, work: filepath.Join(t.TempDir(), "work"), bare: bare}
 	if err := os.MkdirAll(r.work, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.git(r.work, "init", "-q", "-b", "main")
-	r.git(filepath.Dir(r.work), "init", "-q", "--bare", "-b", "main", bare)
+	r.git(r.work, "init", "-q", "-b", "main", "--object-format="+format)
+	r.git(filepath.Dir(r.work), "init", "-q", "--bare", "-b", "main", "--object-format="+format, bare)
 	js, err := os.ReadFile("testdata/fake/index.js")
 	if err != nil {
 		t.Fatal(err)

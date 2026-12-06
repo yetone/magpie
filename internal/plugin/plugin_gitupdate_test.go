@@ -196,7 +196,10 @@ func TestGitPin(t *testing.T) {
 		"git+https://host/x/y.git#1234567":                    "1234567",
 		"git+https://host/x/y.git#8c49a230beef":               "8c49a230beef",
 		"git+file:///tmp/repo.git#" + strings.Repeat("a", 40): strings.Repeat("a", 40),
-		"git+file:///tmp/repo.git#" + strings.Repeat("a", 41): "",
+		// a SHA-256 repository's commit, abbreviated and whole (#9159)
+		"git+file:///tmp/repo.git#" + strings.Repeat("a", 41): strings.Repeat("a", 41),
+		"git+file:///tmp/repo.git#" + strings.Repeat("a", 64): strings.Repeat("a", 64),
+		"git+file:///tmp/repo.git#" + strings.Repeat("a", 65): "",
 	} {
 		if got := GitPin(spec); got != want {
 			t.Errorf("GitPin(%q) = %q, want %q", spec, got, want)

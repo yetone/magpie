@@ -41,7 +41,9 @@ var (
 	// scpLike is git's user@host:path for SSH
 	scpLike = lazyre.New(`^(?:([\w.-]+)@)?([\w.-]+):(.+)$`)
 	gitRef  = lazyre.New(`^[\w./+@-]+$`)
-	hexRef  = lazyre.New(`^[0-9a-fA-F]{7,40}$`)
+	// a commit, whole or abbreviated: up to 64 hex digits for a SHA-256
+	// repository (#9159)
+	hexRef = lazyre.New(`^[0-9a-fA-F]{7,64}$`)
 )
 
 // gitSchemes are the URL schemes a git source may have. file:// is a
@@ -267,8 +269,23 @@ func runGit(ctx context.Context, git string, env []string, dir string, src Sourc
 // (Linux's and macOS's, a quota's, Windows').
 var errGitNoRoom = errors.New("git ran out of space on the disk")
 
+// gitFormatError is git refusing to fetch a repository of another
+// object format than the folder fetched into was made with: server is
+// the repository's, sha1 or sha256.
+type gitFormatError struct{ server, said string }
+
+func (e *gitFormatError) Error() string {
+	return "git couldn't fetch a " + e.server + " repository into a folder of another object format (git said: " + e.said + ")"
+}
+
+// mismatchedFormat is git's message for it (LC_ALL=C: gitEnv).
+var mismatchedFormat = lazyre.New(`mismatched algorithms: client \w+; server (sha1|sha256)\b`)
+
 // gitError says what git's message means for the user.
 func gitError(src Source, msg string) error {
+	if m := mismatchedFormat.FindStringSubmatch(msg); m != nil {
+		return &gitFormatError{server: m[1], said: gitSaid(msg)}
+	}
 	low := strings.ToLower(msg)
 	said := gitSaid(msg)
 	host := gitHost(src.Repo)
@@ -358,22 +375,41 @@ func fetchGit(ctx context.Context, src Source) (string, error) {
 		}
 		return "", roomFor(src.Repo, err, 0)
 	}
-	if _, err := runGit(ctx, git, env, tmp, src, "init", "-q"); err != nil {
-		return fail(err)
-	}
 	ref := src.Ref
 	if ref == "" {
 		ref = "HEAD"
 	}
-	if _, err := runGit(ctx, git, env, tmp, src, "fetch", "-q", "--depth", "1", "--no-tags", "--", src.Repo, ref); err != nil {
-		// a host that serves git over plain ("dumb") HTTP can't fetch one
-		// commit deep: the whole history then
-		if !strings.Contains(strings.ToLower(err.Error()), "shallow") {
-			return fail(err)
+	fetch := func(init ...string) error {
+		if _, err := runGit(ctx, git, env, tmp, src, append([]string{"init", "-q"}, init...)...); err != nil {
+			return err
 		}
-		if _, err := runGit(ctx, git, env, tmp, src, "fetch", "-q", "--no-tags", "--", src.Repo, ref); err != nil {
-			return fail(err)
+		_, err := runGit(ctx, git, env, tmp, src, "fetch", "-q", "--depth", "1", "--no-tags", "--", src.Repo, ref)
+		if err != nil && strings.Contains(strings.ToLower(err.Error()), "shallow") {
+			// a host that serves git over plain ("dumb") HTTP can't fetch
+			// one commit deep: the whole history then
+			_, err = runGit(ctx, git, env, tmp, src, "fetch", "-q", "--no-tags", "--", src.Repo, ref)
 		}
+		return err
+	}
+	// a SHA-256 repository (#9159) is fetched only into a folder made in
+	// its object format, and git init makes SHA-1's. A ref of 64 hex
+	// digits is one of its commits: a SHA-1 folder would ask for it as a
+	// branch, and git would say there's none. For a branch or tag git
+	// names the repository's format when it refuses, and the folder is
+	// made again in that one.
+	var format0 []string
+	if len(ref) == 64 && hexRef.MatchString(ref) {
+		format0 = []string{"--object-format=sha256"}
+	}
+	err = fetch(format0...)
+	var format *gitFormatError
+	if errors.As(err, &format) {
+		if err = os.RemoveAll(filepath.Join(tmp, ".git")); err == nil {
+			err = fetch("--object-format=" + format.server)
+		}
+	}
+	if err != nil {
+		return fail(err)
 	}
 	if _, err := runGit(ctx, git, env, tmp, src, "-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"); err != nil {
 		return fail(err)

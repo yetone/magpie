@@ -16,6 +16,7 @@ import (
 
 func TestGitHubDate(t *testing.T) {
 	const sha = "0123456789012345678901234567890123456789"
+	const sha256 = "be590a09a38e4dfe0a645c6c74b9eb389852c06c45aa8cd1d3b61a898f171ce6"
 	const stamp = "2026-10-03T12:00:00Z"
 	for _, tc := range []struct {
 		name, ref string
@@ -33,6 +34,8 @@ func TestGitHubDate(t *testing.T) {
 		{"pinned lightweight tag", "v1.0.0", map[string]string{"/git/ref/tags/v1.0.0": `{"object":{"type":"commit","sha":"` + sha + `"}}`, "/git/commits/" + sha: `{"committer":{"date":"` + stamp + `"}}`}, stamp},
 		{"annotated tag without date", "v1.0.0", map[string]string{"/git/ref/tags/v1.0.0": `{"object":{"type":"tag","sha":"` + sha + `"}}`, "/git/tags/" + sha: `{"object":{"type":"commit","sha":"` + sha + `"}}`, "/git/commits/" + sha: `{"committer":{"date":"` + stamp + `"}}`}, stamp},
 		{"malformed release", "", map[string]string{"/releases/latest": `not json`}, ""},
+		// a SHA-256 repository's tag and commit (#9159): 64 hex digits
+		{"SHA-256 annotated tag", "v1.0.0", map[string]string{"/git/ref/tags/v1.0.0": `{"object":{"type":"tag","sha":"` + sha256 + `"}}`, "/git/tags/" + sha256: `{"object":{"type":"commit","sha":"` + sha256 + `"}}`, "/git/commits/" + sha256: `{"committer":{"date":"` + stamp + `"}}`}, stamp},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
