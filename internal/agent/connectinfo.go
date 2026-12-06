@@ -216,10 +216,16 @@ func codexWiring(b *strings.Builder, path string) {
 }
 
 // listedModels is which models the Codex model list at path holds, each
-// slug with its visibility, in no order: what a copy started on it can
-// pick. A list that doesn't parse is taken whole, its every byte; none
-// there is "".
-func listedModels(path string) string {
+// slug with its visibility and its speeds, in no order: what a copy
+// started on it can pick, and whether it offers Fast for it (wxkwxk666 on
+// X: Serves Fast ticked in magpie, and a codex on the daemon from before
+// had no /fast for the model). A list that doesn't parse is taken whole,
+// its every byte; none there is "".
+func listedModels(path string) string { return listedModelsAs(path, true) }
+
+// listedModelsAs is listedModels, with each model's speeds or, as magpie
+// read the lists before them (readsBefore), without.
+func listedModelsAs(path string, speeds bool) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return ""
@@ -228,6 +234,10 @@ func listedModels(path string) string {
 		Models []struct {
 			Slug       string `json:"slug"`
 			Visibility string `json:"visibility"`
+			Tiers      []struct {
+				ID string `json:"id"`
+			} `json:"service_tiers"`
+			Speeds []string `json:"additional_speed_tiers"`
 		} `json:"models"`
 	}
 	if json.Unmarshal(raw, &l) != nil {
@@ -235,23 +245,36 @@ func listedModels(path string) string {
 	}
 	ms := make([]string, 0, len(l.Models))
 	for _, m := range l.Models {
-		ms = append(ms, m.Slug+" "+m.Visibility)
+		s := m.Slug + " " + m.Visibility
+		if speeds {
+			var ids []string
+			for _, t := range m.Tiers {
+				ids = append(ids, t.ID)
+			}
+			ids = append(ids, m.Speeds...)
+			if len(ids) > 0 {
+				slices.Sort(ids)
+				s += " " + strings.Join(slices.Compact(ids), "+")
+			}
+		}
+		ms = append(ms, s)
 	}
 	slices.Sort(ms)
 	return "\n" + filepath.Base(path) + ":" + strings.Join(ms, ",")
 }
 
-// readsBefore is what an older magpie read of the files startsWith names,
-// for a digest it stashed to be taken as the one of now when nothing
-// changed since: Codex's lists byte for byte. Without it every Codex
-// started before the update was told to reopen once more. nil for an
-// agent whose part read the same then.
-func (a *Agent) readsBefore() func() string {
+// readsBefore is what older magpies read of the files startsWith names,
+// for a digest one stashed to be taken as the one of now when nothing
+// changed since: Codex's lists byte for byte, and later each model's slug
+// and visibility without its speeds. Without it every Codex started
+// before the update was told to reopen once more. nil for an agent whose
+// part read the same then.
+func (a *Agent) readsBefore() []func() string {
 	if a.ID != "codex" {
 		return nil
 	}
 	list, desk := codexLists(a.Path)
-	return func() string {
+	return []func() string{func() string {
 		var b strings.Builder
 		codexWiring(&b, a.Path)
 		c, _ := os.ReadFile(list)
@@ -259,7 +282,13 @@ func (a *Agent) readsBefore() func() string {
 		d, _ := os.ReadFile(desk)
 		b.Write(d)
 		return b.String()
-	}
+	}, func() string {
+		var b strings.Builder
+		codexWiring(&b, a.Path)
+		b.WriteString(listedModelsAs(list, false))
+		b.WriteString(listedModelsAs(desk, false))
+		return b.String()
+	}}
 }
 
 // runningProc is a process found for an agent: how long it has run, and
@@ -298,11 +327,13 @@ func (a *Agent) changedAt(files []string, reads func() string) time.Time {
 		return time.Unix(0, n)
 	}
 	// stashed by an older magpie, over the same files as they are now
-	if ok && err == nil && a.readsBefore() != nil {
-		old := sha256.Sum256([]byte(a.readsBefore()()))
-		if was == hex.EncodeToString(old[:8]) {
-			stash(map[string]string{key: digest + " " + at})
-			return time.Unix(0, n)
+	if ok && err == nil {
+		for _, before := range a.readsBefore() {
+			old := sha256.Sum256([]byte(before()))
+			if was == hex.EncodeToString(old[:8]) {
+				stash(map[string]string{key: digest + " " + at})
+				return time.Unix(0, n)
+			}
 		}
 	}
 	// a change no file's time shows (Claude Desktop's models are the

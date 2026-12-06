@@ -319,7 +319,7 @@ func TestCodexStaleNotForAListsDetails(t *testing.T) {
 
 	// an older magpie's stash, a digest of every byte, over the files as
 	// they are: kept at its time, not a change first seen now
-	old := sha256.Sum256([]byte(a.readsBefore()()))
+	old := sha256.Sum256([]byte(a.readsBefore()[0]()))
 	stash(map[string]string{"codex.started": hex.EncodeToString(old[:8]) + " " + strconv.FormatInt(then.UnixNano(), 10)})
 	if n := a.Stale(); n != 0 {
 		t.Fatalf("an older magpie's stash, nothing changed since: %d stale, want 0", n)

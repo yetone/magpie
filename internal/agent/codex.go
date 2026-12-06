@@ -3388,11 +3388,34 @@ func TakeCodexLeftovers() (bool, error) {
 // be read. A model added, removed, shown, hidden or moved is another
 // list; its efforts, names and text changing are not, and wait for the
 // app-server's next launch.
+//
+// A model's speeds are what the app offers for it too: its Fast button
+// shows only for a model whose entry has a fast tier, read as the
+// app-server starts. Serves Fast ticked for a provider's model in magpie
+// gave its entry the tier, and the running app showed no Fast for it
+// (wxkwxk666 on X), so a model's speeds changing is another list.
 func deskNames(b []byte) string {
 	type entry struct {
 		Slug       string `json:"slug"`
 		Visibility string `json:"visibility"`
 		Priority   int    `json:"priority"`
+		Tiers      []struct {
+			ID string `json:"id"`
+		} `json:"service_tiers"`
+		Speeds []string `json:"additional_speed_tiers"`
+	}
+	// name is a model's slug, with its speeds after a tab when it has any
+	name := func(m entry) string {
+		var speeds []string
+		for _, t := range m.Tiers {
+			speeds = append(speeds, t.ID)
+		}
+		speeds = append(speeds, m.Speeds...)
+		if len(speeds) == 0 {
+			return m.Slug
+		}
+		slices.Sort(speeds)
+		return m.Slug + "\t" + strings.Join(slices.Compact(speeds), ",")
 	}
 	var l struct {
 		Models []entry `json:"models"`
@@ -3404,7 +3427,7 @@ func deskNames(b []byte) string {
 	var hidden []string
 	for _, m := range l.Models {
 		if m.Visibility == "hide" {
-			hidden = append(hidden, m.Slug)
+			hidden = append(hidden, name(m))
 		} else {
 			listed = append(listed, m)
 		}
@@ -3413,7 +3436,7 @@ func deskNames(b []byte) string {
 	slices.Sort(hidden)
 	names := make([]string, 0, len(l.Models)+1)
 	for _, m := range listed {
-		names = append(names, m.Slug)
+		names = append(names, name(m))
 	}
 	// the hidden ones after a line of their own: one shown or hidden is
 	// another list too
