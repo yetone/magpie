@@ -120,6 +120,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         for (const i of [0, 1]) {
           const box = await opts.nth(i).locator(".ic").boundingBox();
           assert(box && box.width >= 12 && box.height >= 12, "logo " + i + " drawn: " + JSON.stringify(box));
+          // the size of a word in the strip, not a row's 22px icon
+          assert(box.height <= 15, "logo " + i + " larger than the words beside it: " + JSON.stringify(box));
         }
         assert.equal(await opts.nth(1).locator("path").first().evaluate((p) => p.getAttribute("fill")), "currentColor");
         // Claude's logo, as before
