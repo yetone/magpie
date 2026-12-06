@@ -3924,12 +3924,47 @@ win over another provider's copy of the model.
 
 With no describer (Image recognition off, or nothing that sees), going on
 to a candidate whose copy sees is the only way to answer, so that is kept
-on purpose (`TestRefusedImageWithNoDescriberGoesToOneThatSees`).
+on purpose (`TestRefusedImageWithNoDescriberGoesToOneThatSees`). It was
+kept only when the refusal's words were also a shape refusal
+(`shapeWords`). CatPaw's plugin answers an image with 400 "this provider
+cannot take images through the text-only conversation prompt", which is
+`imageRefused` but not retryable, so a group's turn ended at that first
+member (aaron0x10 on X). Its plugin gives its models no modalities, so
+magpie knew nothing of them, and models.dev may say an id of theirs sees.
+Now, with no describer, a try that carried an image and was refused that
+way goes like this:
+
+- If every image it carried is a tool result's or an earlier turn's (a
+  Codex session's screenshot), the same candidate is asked again at once
+  with them omitted (`textOnlyBody`, `failSight`). From then on it is sent
+  them omitted up front, as a model its list calls text-only is: a model
+  that turned one away (`sightRefused`) is put through `textOnlyBody` per
+  candidate. Before, the screenshot in the history had every later turn of
+  the session refused.
+- If it carried a new image of the latest turn, the next candidate is
+  asked, and the refusing one doesn't rest (the loop rests only a
+  `retryable` failure). The same model's other accounts aren't sent it
+  (`notMates`, as for `imageSizeLimitRefused`). On the last candidate, the
+  vendor's 400 goes back to the client.
+- A group's next new image skips that member: #756's filter no longer
+  counts a member that turned an image away among those it knows nothing
+  of, so with no member left that sees, magpie answers the 400 itself,
+  without asking it again.
+
+The signal is narrow: `imageRefused`'s words, at 400, 415 or 422, on a try
+whose body held an image (`hasImage`). Any other 400 still ends the group at
+the member that gave it, and so do an image refusal's words on a request
+that has no image (`TestImageRefusalMovesOnOnlyForAnImage`).
 
 Covered by `TestPickedModelThatRefusesAnImageIsGivenItDescribed` (direct,
 user group and auto group, over Chat, Responses and Messages) and
 `TestImageRefused`
-([`vision_refused_test.go`](../../internal/gateway/vision_refused_test.go)).
+([`vision_refused_test.go`](../../internal/gateway/vision_refused_test.go)),
+and with no describer by `TestGroupMemberThatRefusesAnImageGoesToTheNext`,
+`TestTextOnlyMemberGivenScreenshotsOmitted` (a group and a direct pick),
+`TestLoneTextOnlyMemberRefusingAnImageDoesntRest` and
+`TestCatPawRefusalIsAnImageRefused`
+([`vision_member_test.go`](../../internal/gateway/vision_member_test.go)).
 
 ## A video the client gives the model
 

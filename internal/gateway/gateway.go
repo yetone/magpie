@@ -4238,7 +4238,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				switch {
 				case !s.blindTo(c.p.ID, c.model, in):
 					sees, seesAt = append(sees, c), append(seesAt, pl.order[i])
-				case in == nil:
+				case in == nil && !s.sightRefused(c.p.ID, c.model):
+					// one that has turned an image away is known not
+					// to see, whatever its list says (aaron0x10 on X)
 					unknown, unknownAt = append(unknown, c), append(unknownAt, pl.order[i])
 				}
 			}
@@ -5077,6 +5079,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			} else if in != nil && !*in {
 				attemptBody, _ = textOnlyBody(from, body) // omit images in prior turns and tool results
 			}
+		}
+		if s.sightRefused(c.p.ID, c.model) && hasImage(from, attemptBody) {
+			// one that turned an image away, with nothing to describe it
+			// (else it was described above), is given its tool results'
+			// and earlier turns' images omitted, as one its list says is
+			// text-only is: a Codex session's screenshot in the history
+			// had every later turn refused (aaron0x10 on X). A new image
+			// stays, for it to turn away and the next to be asked
+			attemptBody, _ = textOnlyBody(from, attemptBody)
 		}
 		// a middleware's onProvider changes what this provider is sent
 		attemptBody = triedOn(r.Context(), c.p, c.model, attemptBody)
@@ -6017,6 +6028,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 					i--
 					continue
 				}
+			} else if _, current := textOnlyBody(from, attemptBody); !current {
+				// nothing describes them, and the images are a tool's or
+				// an earlier turn's: it is asked again with them omitted
+				// (sightRefused above), keeping its place (aaron0x10 on X)
+				try.Fail = failSight
+				s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+				i--
+				continue
 			}
 		}
 		if !floored && !hw.passing && hw.code() == 400 {
@@ -6285,6 +6304,28 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
 			skipped = append(skipped, c.label()+": "+call.Error)
 			continue
+		}
+		if !last && !hw.passing && !hw.refused && imageRefused(hw.code(), hw.errBody()) && hasImage(from, attemptBody) {
+			// the model can't take the image it was sent, and nothing
+			// describes it (else it was asked again above): a 400 over
+			// the image, not the request, so the next candidate, which may
+			// see, is asked, and this one doesn't rest (it isn't retryable).
+			// CatPaw's text-only prompt refused a Codex screenshot, and the
+			// group ended there (aaron0x10 on X). Its other accounts hold
+			// the same model and aren't sent it; refuseSight keeps it from
+			// the next turn's new images (#756's pick)
+			if other == nil {
+				other = &Try{Status: call.Status, Error: call.Error, errType: call.Usage.ErrType}
+			}
+			try.Fail = failSight
+			s.trace.update(tr, func(t *Route) { t.Tries[len(t.Tries)-1] = try })
+			skipped = append(skipped, c.label()+": "+call.Error)
+			cands = append(cands[:i+1:i+1], notMates(cands[i+1:], c)...)
+			busyNow = slices.DeleteFunc(busyNow, func(b busyTry) bool { return b.c.p.ID == c.p.ID && b.c.model == c.model })
+			if i < len(cands)-1 {
+				continue
+			}
+			last = true
 		}
 		if !last && hw.failed() && failure(hw.code(), hw.errBody()) == failProxy {
 			// the proxy didn't take the connection: the request never got

@@ -523,7 +523,8 @@ const (
 	// gives, and is sent again asking for the least it takes
 	failFloor = "floor"
 	// failSight: the model turned an image away (imageRefused), and is
-	// asked again with the request's images described (refuseSight)
+	// asked again with the request's images described (refuseSight), or
+	// with a tool's or an earlier turn's omitted, or the next is asked
 	failSight = "sight"
 	// failUpdate: the upstream turned away the configuration_update items
 	// a changed effort went as (#617), and the request is sent again
