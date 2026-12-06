@@ -2702,6 +2702,10 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 		stood = true
 	}
 	p, model, ok := provider.Resolve(id)
+	if !ok && provider.RelistForMissing(r.Context(), id) {
+		// a plugin's list that left it out is read again, as serve reads it
+		p, model, ok = provider.Resolve(id)
+	}
 	// a gateway key held to some models (#882) counts no tokens on one it
 	// may not use, as it would be refused serving it
 	askedName := named
@@ -3487,6 +3491,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 		}
 	}
 	p, model, ok := provider.Resolve(asked)
+	if !ok && provider.RelistForMissing(r.Context(), asked) {
+		// a plugin's list left it out while its vendor answered a
+		// narrower one (Kiro asked from China lists no Claude, ajyxqo8 on
+		// Discord): read again, it may be back
+		p, model, ok = provider.Resolve(asked)
+	}
 	// a model the user disabled (#1867) — asked by its id, the model a
 	// sub-agent was put on, a group with every model in it disabled — is
 	// refused here, before anything is sent anywhere; a group with one

@@ -161,6 +161,9 @@ func dropGonePluginPicks(before, now []plugin.Provider) map[string][]string {
 	// by what is listed now: not listed now, or fell back, nothing is known
 	// gone; listed now and not before, a pick set aside may come back
 	for id, n := range is {
+		// what left the list, picked or not, for a request that names it
+		// to have the list read again (plugin_relist_missing.go)
+		noteLeftList(id, was[id], n)
 		dropped, err := dropGonePicks(id, was[id], n)
 		if err != nil {
 			log.Println(id + ": " + err.Error())

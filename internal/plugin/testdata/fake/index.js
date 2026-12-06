@@ -573,6 +573,11 @@ export const FakePlugin = async ({ client, magpie }) => ({
       if (p.models["fake-claude"]) p.models["fake-claude"].tag = " Long\n\tcontext \u202ewin\u200bdow, and more "
       if (p.models["fake-1"]) p.models["fake-1"].tag = { text: "not a string" }
       if (auth?.key === "few") return { "fake-1": p.models["fake-1"] }
+      // $FAKE_REGION: a file saying where the vendor is asked from, as
+      // Kiro lists by it: from "cn" no Claude model (ajyxqo8 on Discord)
+      if (process.env.FAKE_REGION && (await import("node:fs")).readFileSync(process.env.FAKE_REGION, "utf8").trim() === "cn") {
+        for (const id of Object.keys(p.models)) if (id.includes("claude")) delete p.models[id]
+      }
       // $FAKE_ZEN: a model as opencode-zen-free 0.1.3's models hook lists
       // it, its capabilities as it gives them (#1595): audio and video in,
       // thinking with no levels to pick
