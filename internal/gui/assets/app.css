@@ -3828,6 +3828,10 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .row.pref .tray-windows { flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; max-width: 55%; }
 .row.pref .tray-windows .proto.pick { max-width: 100%; margin-left: 0; }
 .row.pref .tray-windows .proto.pick > span { overflow: hidden; text-overflow: ellipsis; }
+/* card details: three of four parts named run past a phone's row; the name keeps its room, the pick ends in … */
+#cardDetailsPick { display: flex; justify-content: flex-end; min-width: 0; max-width: 60%; }
+#cardDetailsPick .proto.pick { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+#cardDetailsPick .proto.pick > span { overflow: hidden; text-overflow: ellipsis; }
 /* Accent color and Background image (appearance.js): a row of swatches,
    the chosen one ringed; the last is a colour of the reader's own. The
    edge and the ring take a little of the text's ink, so black stays

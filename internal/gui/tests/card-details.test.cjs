@@ -2,7 +2,8 @@
 // Yi_timeL on X found the allowance cards cluttered: each window's reset
 // line carried its Pace number and the whole-window estimate with its API
 // price. Settings › Usage › Advanced › Allowance card details picks which of
-// those the cards show (settings.CardHide); the reset time always stays.
+// those the cards show (settings.CardHide), and the card's row of resets
+// (Yi_timeL again, card-resets-hide.test.cjs); the reset time always stays.
 // Unset, every card is as it was. Each part left off goes from the Usage
 // page's cards, and a save of the pick redraws them; the row sits under
 // Advanced, which is closed unless a part is off, and its pick is the app's
@@ -70,11 +71,11 @@ function serve(lang, posts, over) {
 }
 
 const want = {
-  en: { row: "Allowance card details", all: "All", only: "Reset time only", head: "Shown beside the reset time", parts: ["Pace number", "Whole-window estimate", "Whole-window API price"], pace: "Pace", whole: "Whole ≈", none: "Whole: not enough data" },
-  zh: { row: "额度卡片内容", all: "全部", only: "仅重置时间", head: "显示在重置时间旁", parts: ["配速", "整窗估算", "整窗 API 价"], pace: "配速", whole: "整窗 ≈", none: "整窗：数据不足" },
-  "zh-TW": { row: "額度卡片內容", all: "全部", only: "僅重置時間", head: "顯示在重置時間旁", parts: ["配速", "整窗估算", "整窗 API 價"], pace: "配速", whole: "整窗 ≈", none: "整窗：資料不足" },
-  ja: { row: "利用枠カードの内容", all: "すべて", only: "リセット時刻のみ", head: "リセット時刻の横に表示", parts: ["ペース", "枠全体の見積もり", "枠全体の API 料金"], pace: "ペース", whole: "枠全体 ≈", none: "枠全体：データ不足" },
-  de: { row: "Inhalt der Kontingentkarten", all: "Alle", only: "Nur die Rücksetzzeit", head: "Neben der Rücksetzzeit angezeigt", parts: ["Tempo", "Gesamtschätzung", "API-Preis der Gesamtschätzung"], pace: "Tempo", whole: "Gesamt ≈", none: "Gesamt: zu wenig Daten" },
+  en: { row: "Allowance card details", all: "All", only: "Reset time only", head: "Shown on the cards", parts: ["Pace number", "Whole-window estimate", "Whole-window API price", "Resets"], pace: "Pace", whole: "Whole ≈", none: "Whole: not enough data" },
+  zh: { row: "额度卡片内容", all: "全部", only: "仅重置时间", head: "卡片上显示", parts: ["配速", "整窗估算", "整窗 API 价", "重置卡"], pace: "配速", whole: "整窗 ≈", none: "整窗：数据不足" },
+  "zh-TW": { row: "額度卡片內容", all: "全部", only: "僅重置時間", head: "卡片上顯示", parts: ["配速", "整窗估算", "整窗 API 價", "重置卡"], pace: "配速", whole: "整窗 ≈", none: "整窗：資料不足" },
+  ja: { row: "利用枠カードの内容", all: "すべて", only: "リセット時刻のみ", head: "カードに表示", parts: ["ペース", "枠全体の見積もり", "枠全体の API 料金", "リセット"], pace: "ペース", whole: "枠全体 ≈", none: "枠全体：データ不足" },
+  de: { row: "Inhalt der Kontingentkarten", all: "Alle", only: "Nur die Rücksetzzeit", head: "Auf den Karten angezeigt", parts: ["Tempo", "Gesamtschätzung", "API-Preis der Gesamtschätzung", "Resets"], pace: "Tempo", whole: "Gesamt ≈", none: "Gesamt: zu wenig Daten" },
 };
 
 async function open(browser, lang, width, over = {}, posts = [], view = "usage") {
@@ -169,23 +170,27 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await menu.locator(".pm-head").textContent()).trim(), w.head, where);
         const items = menu.locator(".pm-item");
         assert.deepEqual((await items.locator(".pm-name").allTextContents()).map((s) => s.trim()), w.parts, where);
-        assert.deepEqual(await items.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-checked"))), ["true", "true", "true"], `${where}: every part is shown unless taken off`);
+        assert.deepEqual(await items.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-checked"))), ["true", "true", "true", "true"], `${where}: every part is shown unless taken off`);
         assert.equal(await menu.evaluate((m) => { const b = m.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), true, `${where}: the menu is past the window`);
         await items.nth(0).click();
         assert.equal(posts.length, 0, `${where}: nothing is saved while the menu is open`);
         await page.keyboard.press("Escape");
         for (let i = 0; i < 50 && !posts.length; i++) await page.waitForTimeout(50);
         assert.deepEqual(posts.at(-1)?.cardHide, ["pace"], `${where}: Pace off posts cardHide`);
-        await page.waitForFunction((s) => document.querySelector("#cardDetailsPick button")?.textContent.trim() === s, `${w.parts[1]} · ${w.parts[2]}`);
+        await page.waitForFunction((s) => document.querySelector("#cardDetailsPick button")?.textContent.trim() === s, `${w.parts[1]} · ${w.parts[2]} · ${w.parts[3]}`);
+        // three parts named: the pick ends in … rather than running past the row
+        assert.equal(await row.evaluate((r) => r.scrollWidth <= r.clientWidth + 1 && r.closest(".list").scrollWidth <= r.closest(".list").clientWidth + 1), true, `${where}: three parts run past the row`);
+        assert.equal(await pick.getAttribute("title"), `${w.parts[1]} · ${w.parts[2]} · ${w.parts[3]}`, `${where}: the whole list in its title`);
 
         // every part off: the reset time alone
         await page.locator("#cardDetailsPick button").click();
         await menu.waitFor();
         await items.nth(1).click();
         await items.nth(2).click();
+        await items.nth(3).click();
         await page.keyboard.press("Escape");
         for (let i = 0; i < 50 && posts.length < 2; i++) await page.waitForTimeout(50);
-        assert.deepEqual(posts.at(-1).cardHide, ["pace", "whole", "cost"], where);
+        assert.deepEqual(posts.at(-1).cardHide, ["pace", "whole", "cost", "resets"], where);
         await page.waitForFunction((s) => document.querySelector("#cardDetailsPick button")?.textContent.trim() === s, w.only);
 
         // another setting saved keeps it
@@ -193,7 +198,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#currencySegs .opt").nth(1).evaluate((b) => b.click());
         for (let i = 0; i < 50 && posts.length === sent; i++) await page.waitForTimeout(50);
         assert.equal(posts.at(-1).currency, "cny");
-        assert.deepEqual(posts.at(-1).cardHide, ["pace", "whole", "cost"], `${where}: a save of another setting keeps it`);
+        assert.deepEqual(posts.at(-1).cardHide, ["pace", "whole", "cost", "resets"], `${where}: a save of another setting keeps it`);
         assert.deepEqual(errors, [], where);
         await context.close();
 
@@ -202,7 +207,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await openPart(again.page, "usage");
         await again.page.waitForFunction(() => document.querySelector("#usageMore")?.open);
         await again.page.locator("#cardDetailsPick button").waitFor();
-        assert.equal((await again.page.locator("#cardDetailsPick button").textContent()).trim(), `${w.parts[0]} · ${w.parts[2]}`, where);
+        assert.equal((await again.page.locator("#cardDetailsPick button").textContent()).trim(), `${w.parts[0]} · ${w.parts[2]} · ${w.parts[3]}`, where);
         assert.deepEqual(again.errors, [], where);
         await again.context.close();
       }

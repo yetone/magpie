@@ -14248,7 +14248,7 @@ function accountQuota(data, user, capFor = () => 0, settable = null, prov) {
     line.classList.add("stale");
     line.append(el("span", "aq-asof", asOfText(q)));
   }
-  if (q?.resets?.count && !q.error) {
+  if (q?.resets?.count && !q.error && resetsShown()) {
     // Codex's are used from here too, as on Usage (roamlog on X), and from
     // a ChatGPT API row read through its Codex twin: the same plan's
     // (samePlan, tmr11235 on X), spent with that Codex account
@@ -16204,8 +16204,10 @@ const dayOfKey = (k) => new Date(k + "T12:00:00");
 // this one way
 let chineseUnits = false, inUncached = false;
 // what the allowance cards leave off a window's reset line: "pace",
-// "whole" and "cost" (settings.CardHide, Yi_timeL on X)
+// "whole" and "cost", and "resets" their row of resets, wherever an
+// allowance is shown (settings.CardHide, Yi_timeL on X)
 let cardHide = [];
+const resetsShown = () => !cardHide.includes("resets");
 function fmtN(n) {
   if ((locale === "zh" || locale === "zh-TW") && chineseUnits) {
     const tw = locale === "zh-TW";
@@ -16444,7 +16446,7 @@ function renderQuotas(lazy) {
       // balance alone says it in its row)
       const read = !brief && sub.windows?.length && !sub.error && readWhen(shownSub, true);
       if (read) box.append(read);
-      if (!brief && !history && sub.resets?.count) {
+      if (!brief && !history && sub.resets?.count && resetsShown()) {
         const r = el("div", "quota-resets");
         r.append(resetsWords(sub.resets, sub));
         // only Codex's are spent from here: a GLM team's are spent on
@@ -18015,7 +18017,7 @@ function panelQuotaCard(q, first = false) {
   const spark = ws[0] && !ws[0].tiers ? quotaSpark(q, ws[0]) : null;
   if (spark) card.append(spark);
   if (q.asOf) card.append(el("span", "pq-sub pq-asof", asOfText(q, true)));
-  if (q.resets?.count) {
+  if (q.resets?.count && resetsShown()) {
     const r = el("div", "pq-resets");
     r.append(resetsWords(q.resets, q));
     if (codexResetCard(q)) { // as on the Usage page
@@ -18140,7 +18142,7 @@ function codexResetCard(q) {
 // Claude sign-in.) A Claude card at a used-up limit opens that page; any
 // other card has "" (ahz2ygnhjmIJ0E0 on X: "cc有reset的功能，magpie能接入吗").
 function claudeResets(q, c, b) {
-  if (q.error || !/^([^/]+\/)?claude$/.test(q.provider) || !q.windows?.some((w) => !w.text && !w.lane && w.used >= 100)) return "";
+  if (!resetsShown() || q.error || !/^([^/]+\/)?claude$/.test(q.provider) || !q.windows?.some((w) => !w.text && !w.lane && w.used >= 100)) return "";
   const r = el("div", c + " claude-resets"), go = el("button", b, t("Open ↗"));
   r.append(el("span", "", t("Limit resets are used on claude.ai")), go);
   go.title = t("Claude gives some plans a free limit reset now and then. Use it in Settings › Usage on claude.ai, signed in as this account.");
@@ -18260,10 +18262,11 @@ function autoResetBrief(q) {
   if (!autoResetKept(q)) return null;
   const on = autoResetOn(q);
   const s = el("span", "acct-auto" + (on ? " on" : ""));
-  if (q.resets?.count) s.append(el("span", "acct-auto-n", "↺ " + q.resets.count + " ·"));
+  const n = resetsShown() && q.resets?.count;
+  if (n) s.append(el("span", "acct-auto-n", "↺ " + n + " ·"));
   s.append(el("span", "acct-auto-say", t("Auto-use")), autoResetButton(q));
   const w = autoResetWhen(q);
-  s.title = (q.resets?.count ? t(q.resets.count === 1 ? "1 reset" : "{n} resets", { n: q.resets.count }) + "\n" : "")
+  s.title = (n ? t(n === 1 ? "1 reset" : "{n} resets", { n }) + "\n" : "")
     + t("Auto-use resets:") + "\n" + AUTO_RESET_CASES.map((c) => "· " + t(c.say) + ": " + t(w[c.id] ? "On" : "Off")).join("\n");
   const used = resetsUsedLine(q);
   if (used) s.title += "\n" + used.textContent;

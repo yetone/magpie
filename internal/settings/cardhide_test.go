@@ -28,6 +28,15 @@ func TestCardHideKept(t *testing.T) {
 	if s = Load(); !slices.Equal(s.CardHide, []string{"pace", "cost"}) {
 		t.Fatalf("saved: %v", s.CardHide)
 	}
+	// the resets row (Yi_timeL again) after the reset line's parts; "reset",
+	// the reset time, is never one
+	s.CardHide = []string{"resets", "reset", "whole"}
+	if err := Save(s); err != nil {
+		t.Fatal(err)
+	}
+	if s = Load(); !slices.Equal(s.CardHide, []string{"whole", "resets"}) {
+		t.Fatalf("saved: %v", s.CardHide)
+	}
 	s.CardHide = []string{"reset"}
 	if err := Save(s); err != nil {
 		t.Fatal(err)

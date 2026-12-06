@@ -167,8 +167,13 @@ type Settings struct {
 	InUncached bool `json:"inUncached,omitempty"`
 	// CardHide is what the allowance cards leave off a window's reset line
 	// (Yi_timeL on X, who found them cluttered): "pace" its Pace number,
-	// "whole" the whole-window estimate, "cost" that estimate's API price.
-	// The reset time always stays. Empty, every one is shown, as before.
+	// "whole" the whole-window estimate, "cost" that estimate's API price,
+	// "resets" the card's row of resets ("↺ 2 resets · until …", and
+	// Claude's line pointing to claude.ai's), which Yi_timeL asked to hide
+	// too. That one goes wherever an allowance is shown (the Usage page,
+	// the tray panel, Providers' account meters, the TUI); Settings' Auto-use
+	// resets still lists them, and the expiry notice (ResetReminder) still
+	// comes. The reset time always stays. Empty, every one is shown.
 	CardHide []string `json:"cardHide,omitempty"`
 	// DayStart is the hour a day starts at in usage: 0 is midnight, and 1 to
 	// 6 count the small hours before it with the day before (ssharpcc on X,
@@ -3791,7 +3796,7 @@ func ids(in []string) []string {
 
 // CardParts are what CardHide can leave off an allowance card, in the order
 // the card shows them.
-var CardParts = []string{"pace", "whole", "cost"}
+var CardParts = []string{"pace", "whole", "cost", "resets"}
 
 // cardHide is CardHide as kept: the parts it knows, once each, in the
 // card's order; nil when none, as every part is shown.
