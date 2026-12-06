@@ -117,8 +117,17 @@
    One not drawn yet is as tall as a key drawn is (--rt-row, client.js's
    layout). A row a failure tagged keeps its tag up over its top edge,
    which this would cut, so it is drawn whole until the tag has faded
-   (lift, client.js) */
-.rt-accts li:not(.lift) { content-visibility: auto; contain-intrinsic-size: auto var(--rt-row, 38px); }
+   (lift, client.js). Every row keeps its size remembered, a lifted one
+   too: one whose lift ended was skipped for a frame at --rt-row, the
+   height of a row with no windows line, so a tagged card of two lines
+   shrank by one and every card under it jumped up and back
+   (unscientific-9 on Discord, a 429 every few requests). A group's
+   heading is always drawn: it is a line of text, a third of a key's
+   height, and one not drawn yet stood at a key's, so the first draw
+   shrank every heading in sight at once and WebKit reported a
+   ResizeObserver loop (routing-flood) */
+.rt-accts li:not(.rt-gap):not(.rt-sub) { contain-intrinsic-size: auto var(--rt-row, 38px); }
+.rt-accts li:not(.lift):not(.rt-sub) { content-visibility: auto; }
 /* a run of keys far from sight, out of the list (client.js place, #3164) */
 .rt-accts li.rt-gap { display: block; padding: 0; border: 0; background: none; content-visibility: visible; contain: strict; pointer-events: none; }
 /* a group in the group: a heading its models hang from, set in under it */
@@ -183,14 +192,18 @@
 .rt-accts li > .wins b { font-weight: calc(450 + var(--ui-shift, 0)); color: var(--fg-2); }
 /* what the card the request was picked for did with it (answering,
    answered, the session's title), on a line of its own under its windows,
-   one line cut short; only that card has it, and it keeps it while
+   one line cut short; only that card says it, and it keeps it while
    nothing else is routed. Every card, one account or a fold of several,
    has the same lines: name and figure, bar, windows, this (chen on
-   Discord) */
-.rt-accts li > .pick { grid-column: 2 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; line-height: 16px; color: var(--fg-2); font-variant-numeric: tabular-nums; animation: rtpick .18s cubic-bezier(.23, 1, .32, 1); }
-.rt-accts li > .pick:empty { display: none; }
+   Discord). Every card keeps the line's room, said or not: shown only
+   on the card picked, it took a line from the card it came to and gave
+   one back on the card it left, request after request, and every card
+   under them moved, their wires and the magpies on them with them
+   (unscientific-9 on Discord: "the window being repeatedly stretched
+   and resized"). An open fold has none: its accounts' cards say it */
+.rt-accts li > .pick { grid-column: 2 / -1; min-width: 0; min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; line-height: 16px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.rt-accts li.rt-fold.open > .pick { display: none; }
 .rt-accts li.on > .pick { color: var(--fg); }
-@keyframes rtpick { from { opacity: 0; transform: translateY(-2px); } }
 .rt-accts .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
 .rt-accts li.on { border-color: var(--fg); }
 .rt-accts li.on em { color: var(--fg); }
@@ -230,7 +243,7 @@
 /* a provider's keys for one model, folded into one row (#1319): it opens
    to head them, as a group in the group heads its models */
 .rt-accts li.rt-fold { grid-template-columns: 10px minmax(0, max-content) minmax(min(14em, 40%), 1fr) auto; cursor: pointer; user-select: none; }
-.rt-accts li.rt-fold em { white-space: normal; text-align: right; }
+.rt-accts li.rt-fold em { text-align: right; }
 /* its bar runs from its name to the row's end, as its accounts' do. It
    stopped short of the chevron, and held to the name's column
    (.max560 .bar) it ended 202px short beside what the fold says, which
@@ -325,17 +338,19 @@
   .rt-wires path.live, .rt-accts li.new, .rt-accts li.hit, .rt-hub.tick, .rt-src.tick, .rt-cap.in, .masking .pii { animation: none; }
   .rt-accts li.now .dot::after, .rt-steps li.wait::after { animation: none; }
   .rt-accts li { transition: none; }
-  .rt-accts li > .pick { animation-name: rtfade; }
 }
-:root[data-motion="reduce"] .rt-accts li > .pick { animation-name: rtfade; }
 /* The narrow and wide layouts below go by a box's own width, as container
    queries would: client.js sets max560 on a box 560px wide or less, min1150
    on one 1150px or wider. Not container queries: in WebKit they kept the
    page from scrolling to its end (#1249). :where() keeps each rule as
    strong as it was inside its query. */
-/* a narrow list: what a row says goes under its name */
+/* a narrow list: what a row says goes under its name, on one line cut
+   short as it is beside it, read whole over it: what a request makes it
+   say ("conversation kept on another", a failure) ran it to two lines or
+   three and back as the requests came, and the cards under it moved
+   (unscientific-9 on Discord) */
 .rt-accts:where(.max460) li { grid-template-columns: 10px minmax(0, 1fr); }
-.rt-accts:where(.max460) em { grid-column: 2; white-space: normal; }
+.rt-accts:where(.max460) em { grid-column: 2; }
 .rt-accts:where(.max460) .bar { grid-column: 2; }
 .rt-accts:where(.max460) li.rt-fold { grid-template-columns: 10px minmax(0, 1fr) auto; }
 .rt-accts:where(.max460) li.rt-fold em { grid-row: 2; text-align: left; }
@@ -346,7 +361,7 @@
 :where(.rt.max560) .rt-stage > :is(.rt-srcs, .rt-hub) { min-width: 0; }
 :where(.rt.max560) .rt-accts { grid-column: 1 / -1; padding-left: 22px; }
 .rt-accts:where(.max560) li { grid-template-columns: 10px minmax(0, 1fr); }
-.rt-accts:where(.max560) em { grid-column: 2; white-space: normal; }
+.rt-accts:where(.max560) em { grid-column: 2; }
 .rt-accts:where(.max560) .bar { grid-column: 2; }
 /* under the name, what a row says starts where the name does */
 .rt-accts:where(.max460, .max560) li > em { text-align: left; }

@@ -6,7 +6,8 @@
 // magpie of its own (some fifty in the air, each beating its wings), each
 // tick a row or agent took rewound its animation through getAnimations,
 // which works out the whole page's style anew, and each answer read and
-// moved every row twice. Now at most eight magpies fly at once and none
+// moved every row twice. Now at most eight magpies carry at once (one
+// making room for a newer request's flies off, unscientific-9) and none
 // sets off while the page scrolls (its dot still flies), a tick plays on,
 // an answer places the rows once, and the page draws at most a third of
 // its time. The page never moves by itself while the reader scrolls it.
@@ -128,7 +129,7 @@ const record = () => {
       ys[k] = r.top;
     }
     for (const k of dup) delete ys[k];
-    rec.push({ top: v.scrollTop, ys, fliers: document.querySelectorAll(".rt-sky .rt-flier").length });
+    rec.push({ top: v.scrollTop, ys, fliers: document.querySelectorAll(".rt-sky .rt-flier:not(.away)").length, all: document.querySelectorAll(".rt-sky .rt-flier").length });
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -200,6 +201,10 @@ for (const engine of engines) for (const lang of langs) for (const width of [128
     // a few magpies in the air at once, however many requests are
     const aloft = Math.max(...still.map((r) => r.fliers), ...down.map((r) => r.fliers));
     assert(aloft <= 8, `${aloft} magpies in the air at once`);
+    // one making room for a newer request's flies off (.away) and is gone
+    // in under half a second: on the stage at all, still a few
+    const stage = Math.max(...still.map((r) => r.all), ...down.map((r) => r.all));
+    assert(stage <= 24, `${stage} magpies on the stage at once`);
     // none sets off while the page scrolls under the reader
     const scrollEnd = n2.scrolls.length ? n2.scrolls[n2.scrolls.length - 1] : -Infinity;
     const during = n2.birds.filter((b) => n2.scrolls.some((s) => b >= s && b - s < 250) && b <= scrollEnd);

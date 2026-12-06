@@ -2765,14 +2765,38 @@ ask for, the poll's answers and the flights, waits after the last one at
 least twice as long as that one took, so they take at most a third of the
 page's time (`renderAll(true)`); the reader's own draws are the next
 frame's. At most eight magpies
-(`.rt-flier`) are in the air at once (`ALOFT` in `bird`), and none sets
-off within 300 ms of a scroll of the page or its request list
-(`scrollAt`); a request without one still flies its dot. A tick on an
+(`.rt-flier`) carry at once (`ALOFT` and `aloft` in `bird`): a newer
+request's sends the oldest off (`away(b, true)`, its `.away` fade), so
+the newest request always gets one, and none sets off within 300 ms of
+a scroll of the page or its request list (`scrollAt`); a request
+without one still flies its dot. A tick on an
 agent or a row (`rerun`) plays on instead of rewinding, since rewinding
 asked the page for its animations (`getAnimations`) and that worked out
 the whole page's style again. With many accounts open and many requests
 at once the page stuttered and flickered under the wheel
 (@shittosurunano on X); `routing-busy-scroll.test.cjs`.
+
+No account card changes height with a request, so no card under it
+moves, and with it its wires and the magpies flying on them (unscientific-9
+on Discord: WorkBuddy's eight accounts and WorkBuddy AI's eight in one
+smart group, four requests at once, the cards "repeatedly stretched and
+resized", and magpies missing). A card that can be picked keeps the
+last request's line (`.pick`, `min-height` in `routing.css`) empty when
+another card has it, and an open fold hides its own. The figure beside
+the name (`em`) is one line at every width, cut short with its whole
+text over it (`cutTip`). The windows line under the bar (`.wins`) leaves
+out the window the card's own words say (`mine`, `fig`), not the one a
+request's words put there in their place, so a failure or "kept on
+another" said on the card doesn't bring a window onto that line and take
+it off again. A card a failure tagged (`.lift`, drawn whole for the tag
+over its edge) goes back to `content-visibility: auto` only once it is
+out of sight (`unlift`, an IntersectionObserver), and every card keeps
+its size remembered (`contain-intrinsic-size: auto`): one in sight that
+went back was skipped for a frame, painted empty and as tall as
+`--rt-row`, so a card of two lines blinked and shrank by one and every
+card under it jumped. `routing-stable-cards.test.cjs` watches ten
+seconds of four streams at once, in both engines, zh and en, narrow and
+wide, at both depths.
 
 ### A session's output speed
 

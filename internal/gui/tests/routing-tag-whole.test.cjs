@@ -6,7 +6,10 @@
 // Discord, Chrome 128 on macOS, v0.1.2784, who found the cause). The tag is
 // whole for as long as it shows, and while it fades. Motion is on here, as
 // the shake has to end for the cut to show. English, Chinese (both),
-// Japanese and German; 1100 and 420 wide; the API is faked here.
+// Japanese and German; 1100 and 420 wide; the API is faked here. Once
+// the tag is gone a row in sight stays drawn whole, and one out of sight
+// is skipped again (unscientific-9 on Discord: skipped again in sight, the
+// card was painted empty for a frame).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -112,11 +115,18 @@ for (const engine of engines) for (const lang of langs) for (const width of widt
     assert.equal(await page.locator(".rt-accts li.tagged").evaluate((li) => getComputedStyle(li).contentVisibility), "visible", "a tagged row is drawn whole");
     const red = await redOverEdge(page);
     assert(red > 0.5, `the tag's top over the row's edge is drawn: ${(red * 100).toFixed(0)}% of it red`);
-    // taken down: drawn whole while it fades, then cut back to sight
+    // taken down: drawn whole while it fades, and on while it is in
+    // sight: going back to content-visibility: auto there, the row was
+    // painted empty for a frame (unscientific-9 on Discord). Out of sight,
+    // it is skipped again
     await page.waitForFunction(() => !document.querySelector(".rt-accts li.tagged"));
     const fading = await page.locator(".rt-accts li.lift").evaluateAll((lis) => lis.map((li) => getComputedStyle(li).contentVisibility));
     assert.deepEqual(fading, ["visible"], "the row the tag fades over is drawn whole");
+    await page.waitForTimeout(700);
+    assert.equal(await page.locator(".rt-accts li.lift").count(), 1, "a row in sight stays drawn whole once its tag is gone");
+    await page.locator(".rt-accts li.lift").evaluate((li) => { li.style.translate = "0 100000px"; });
     await page.waitForFunction(() => !document.querySelector(".rt-accts li.lift"));
+    await page.locator(".rt-accts > li[style*=translate]").evaluate((li) => { li.style.translate = ""; });
     const rows = await page.locator(".rt-accts > li:not(.rt-gap)").evaluateAll((lis) => lis.map((li) => getComputedStyle(li).contentVisibility));
     assert(rows.length >= 2 && rows.every((v) => v === "auto"), `rows out of sight are skipped again: ${rows}`);
     assert.deepEqual(errors, []);

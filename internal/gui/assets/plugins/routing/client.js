@@ -555,6 +555,14 @@ function routingPage(part) {
   };
   const tick = (e) => rerun(e, "tick", "rttick");
   const tagFor = new WeakMap(); // a row's failure tag: the timer that takes it down
+  // a row its tag lifted (routing.css .lift) is skipped again only once
+  // it is out of sight: one in sight went back to content-visibility: auto
+  // and, until the browser found it near the view, was painted for a frame
+  // with nothing in it, so the card blinked as the tag went (unscientific-9
+  // on Discord, a 429 every few requests)
+  const unlift = typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => {
+    for (const e of es) if (!e.isIntersecting && !e.target.classList.contains("tagged")) { e.target.classList.remove("lift"); unlift.unobserve(e.target); }
+  }) : null;
 
   // ---------- words ----------
 
@@ -3114,6 +3122,7 @@ function routingPage(part) {
       const li = el("li", "rt-sub"), name = el("b"), id = el("code", "mdl"), mode = el("i"), n = el("span", "n"), chev = el("span", "chev");
       const st = el("em"), tg = el("span", "tag");
       chev.append(svg(CHEV, 12, 1.7));
+      cutTip(st);
       // a route's heading has its provider's logo, a group's the fan
       li.append(info.route && info.icon ? icon(info.icon) : svg(FAN, 14, 1.5), name, id, n, mode, chev, st, tg);
       li.classList.toggle("rt-route", !!info.route);
@@ -3187,6 +3196,7 @@ function routingPage(part) {
       const li = el("li", "rt-fold"), b = el("b"), st = el("em"), tg = el("span", "tag");
       const n = el("span", "n"), chev = el("span", "chev"), bar = el("div", "bar quota-track"), bi = el("i");
       chev.append(svg(CHEV, 12, 1.7));
+      cutTip(st);
       bar.append(bi);
       // the lines a row has under its bar: its windows, then what the one
       // picked did for the request (render's together)
@@ -3218,6 +3228,17 @@ function routingPage(part) {
     render();
   }
 
+  // what a row says, cut short on its one line (routing.css), is read
+  // whole over it (yi_time on Discord). Measured as the pointer comes, not
+  // on each render: hundreds of rows (#3164)
+  function cutTip(st) {
+    st.onpointerenter = () => {
+      const cut = st.scrollWidth > st.clientWidth + 1;
+      if (cut) st.dataset.cut = "1"; else delete st.dataset.cut;
+      if (cut && !st.title) st.title = st.textContent;
+    };
+    st.onpointerleave = () => delete st.dataset.cut;
+  }
   function makeRow(w) {
     const li = el("li"), b = el("b");
     b.append(icon(w.icon || (w.preset ? w.preset : "generic")));
@@ -3237,15 +3258,7 @@ function routingPage(part) {
     // its bar is Usage's .quota-track, coloured alike (normalcoder_ on X)
     const st = el("em"), bar = el("div", "bar quota-track"), bi = el("i"), tg = el("span", "tag");
     bar.append(bi);
-    // what the row says, cut short beside the model (routing.css), is read
-    // whole over it (yi_time on Discord). Measured as the pointer comes,
-    // not on each render: hundreds of rows (#3164)
-    st.onpointerenter = () => {
-      const cut = st.scrollWidth > st.clientWidth + 1;
-      if (cut) st.dataset.cut = "1"; else delete st.dataset.cut;
-      if (cut && !st.title) st.title = st.textContent;
-    };
-    st.onpointerleave = () => delete st.dataset.cut;
+    cutTip(st);
     // every window the account has, as Usage reads them (the seat's windows
     // line), then what it did for the request it was picked for (render)
     const wn = el("div", "wins"), pk = el("div", "pick");
@@ -3532,7 +3545,17 @@ function routingPage(part) {
     // route isn't folded away over it
     const mine = new Set([...folds.values(), ...subs.values()].filter((x) => keysOpen.has(x.pk)).map((x) => x.li));
     for (const e of m.els) e.style.contentVisibility = "visible";
-    const hs = m.els.map((e) => e.isConnected ? e.getBoundingClientRect().height : heightOf(e));
+    // a card's line for the last request's words (.pick, routing.css),
+    // kept empty on every card but the one picked, is left out: room held
+    // so no card grows as requests come (unscientific-9 on Discord), not
+    // a line of the list, and with it counted a stage of nine short rows
+    // folded where it had fitted
+    const held = (e) => {
+      const p = e.isConnected && e.querySelector(":scope > .pick:empty");
+      const r = p && p.getBoundingClientRect().height;
+      return r ? r + (parseFloat(getComputedStyle(e).rowGap) || 0) : 0;
+    };
+    const hs = m.els.map((e) => e.isConnected ? e.getBoundingClientRect().height - held(e) : heightOf(e));
     for (const e of m.els) e.style.contentVisibility = "";
     for (const w of new Set(m.elWay)) {
       if (w == null || tallOf.has(w) || (ways && !subs.get(w)?.open)) continue;
@@ -3763,6 +3786,10 @@ function routingPage(part) {
           named = titleOf(trying.get(id));
         } else if (answered.has(id)) { p = (agents.size > 1 ? t("answered {agent}", { agent: agentName(r.agent) }) : t("answered this request")) + (said && " · " + said); named = titleOf(r); }
       }
+      // mine: the row says its own words, unless this request has it say
+      // what it did instead (a failure, the intent, spread past)
+      const sunkNow = w.sunk && !lifted(sunkKey(w), at(w.sunk));
+      const mine = !w.unlisted && !resting && !w.window && !w.noURL && !w.reserve && !sunkNow && !w.free;
       if (w.unlisted) s = unlistedWord(w);
       else if (resting) s = restSay(rest);
       else if (w.window) s = t("request longer than its {n} window · passed over", { n: ctxShort(w.window) });
@@ -3773,7 +3800,7 @@ function routingPage(part) {
       else if (!p && spreadPast(r, w)) s = w.known ? (figure = v, quota(v, "{n} used · other sessions on it · a new one went to one with fewer", "{n} left · other sessions on it · a new one went to one with fewer")) : t("other sessions on it · a new one went to one with fewer");
       else if (w.noURL) s = noURLWord(w);
       else if (w.reserve) s = t("in reserve · {n} at once", { n: w.reserve });
-      else if (w.sunk && !lifted(sunkKey(w), at(w.sunk))) s = t("rate limited at {time} · at the back", { time: clock(w.sunk) });
+      else if (sunkNow) s = t("rate limited at {time} · at the back", { time: clock(w.sunk) });
       // the row smart routing's intent put first says the intent instead
       else if (!p && said) s = said;
       // a model its vendor serves at no cost is no share of the account's
@@ -3848,9 +3875,15 @@ function routingPage(part) {
       // The window its figure is of (figure: the plan's, or the one routing
       // went by) is that one, by name or as the card's only window: chen
       // on Discord, a month said on both lines of one card
+      // Which windows are left out goes by the row's own words, not by what
+      // a request has it say in their place: with a failure said there, the
+      // figure's window came onto this line and went again, request by
+      // request, and the card grew and shrank (unscientific-9 on Discord)
       const all = day || w.balance != null ? [] : winParts(w, card);
-      const told = figure && (figure.usedWindow || (all.length === 1 ? all[0].x.name : ""));
-      const wp = all.slice(s === winsOf(w, card)[0] ? 1 : 0).filter((pt) => !gone.some((x) => x.name === pt.x.name) && pt.x.name !== told);
+      const fig = figure || (mine && w.known ? v : null);
+      const told = fig && (fig.usedWindow || (all.length === 1 ? all[0].x.name : ""));
+      const lead = mine && !w.known && w.kind === "account" && !day;
+      const wp = all.slice(lead ? 1 : 0).filter((pt) => !gone.some((x) => x.name === pt.x.name) && pt.x.name !== told);
       const sig = wp.map((p) => p.k + "\u0000" + p.v + "\u0000" + p.r).join("\u0001");
       if (row.wn.dataset.sig !== sig) {
         row.wn.dataset.sig = sig;
@@ -3933,11 +3966,11 @@ function routingPage(part) {
         // a title or an intent the row cut short is read whole over the fold too
         const ptip = !f.open && on?.pick?.title ? f.pick.textContent : "";
         if (f.pick.title !== ptip) { if (ptip) f.pick.title = ptip; else f.pick.removeAttribute("title"); }
-        const tip = sum?.tip || "";
+        const tip = sum?.tip || (f.st.dataset.cut ? f.st.textContent : "");
         if (f.st.title !== tip) { if (tip) f.st.title = tip; else f.st.removeAttribute("title"); }
       } else {
         setText(f.st, [picked, ...counts].filter(Boolean).join(" · "));
-        const tip = on?.pick?.title || on?.st.title ? f.st.textContent : "";
+        const tip = on?.pick?.title || on?.st.title || f.st.dataset.cut ? f.st.textContent : "";
         if (f.st.title !== tip) { if (tip) f.st.title = tip; else f.st.removeAttribute("title"); }
       }
       lightRow(f.li, f.wire, !!on, ms.some((m) => has(m, "now")));
@@ -6521,12 +6554,17 @@ function routingPage(part) {
   // page stuttered and flashed (@shittosurunano on X: 喜鹊飞出的时候 页面
   // 来回闪烁). The request's dot still flies its whole way, so every one is
   // seen going and coming back; only the magpie carrying it is left out.
+  // With the sky full, the newest request's magpie flies all the same,
+  // and the one longest in the air lets go of its dot and flies off: left
+  // out, the newest went without, and with requests coming every 90ms
+  // the magpies looked to vanish at random (unscientific-9 on Discord).
+  // One flying off has let go: it isn't counted.
   const ALOFT = 8, SCROLLED = 300;
-  const aloft = new Set();
+  const aloft = new Set(); // the magpies carrying, the oldest first
   function bird(kind) {
-    if (!shown()) return null;
+    if (!shown() || performance.now() - scrollAt < SCROLLED) return null;
     for (const b of aloft) if (!b.isConnected) aloft.delete(b);
-    if (aloft.size >= ALOFT || performance.now() - scrollAt < SCROLLED) return null;
+    if (aloft.size >= ALOFT) away(aloft.values().next().value, true);
     const g = document.createElementNS(NS, "g");
     // with motion reduced the magpie doesn't fly or beat its wings: it fades
     // in where the dot is put and fades out (routing.css .calm)
@@ -6537,11 +6575,17 @@ function routingPage(part) {
     return g;
   }
   // off it goes, up and away, once it has let go of the dot
-  function away(b) {
-    if (!b) return;
+  // (now: making room for a newer one, it goes at once)
+  function away(b, now) {
+    if (!b || b._off) return; // on its way already
+    b._off = true;
+    aloft.delete(b);
     // a calm one has been put down, not flown: it stays a while to be seen
-    const wait = b.classList.contains("calm") ? 700 : 0;
-    setTimeout(() => b.classList.add("away"), wait);
+    // one not kept is away at once: with its class a frame late, a frame
+    // could show more than ALOFT carrying, the ones let go among them
+    const wait = b.classList.contains("calm") && !now ? 700 : 0;
+    if (wait) setTimeout(() => b.classList.add("away"), wait);
+    else b.classList.add("away");
     setTimeout(() => b.remove(), wait + 450);
   }
   // coin: what a route of a routing group saved, floating up from its
@@ -6694,7 +6738,7 @@ function routingPage(part) {
         clearTimeout(tagFor.get(row.li));
         tagFor.set(row.li, setTimeout(() => {
           row.li.classList.remove("tagged");
-          tagFor.set(row.li, setTimeout(() => row.li.classList.remove("lift"), 300));
+          tagFor.set(row.li, setTimeout(() => { if (!unlift) return row.li.classList.remove("lift"); unlift.unobserve(row.li); unlift.observe(row.li); }, 300));
         }, 1800));
         say(tryWhy(r, i));
         renderAll(true);
