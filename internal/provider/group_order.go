@@ -93,3 +93,19 @@ func MirrorGroupOrder(order []string) error {
 	f.GroupOrder = out
 	return store(f)
 }
+
+// PutBackGroupOrder makes the groups' order the one a copy kept here had,
+// as an undo puts it back. None is the groups never arranged, and the
+// order a Restore or sync brought goes (ManTouMT, #9123), where
+// MirrorGroupOrder, for another computer's, keeps the order here.
+func PutBackGroupOrder(order []string) error {
+	if len(order) > 0 {
+		return MirrorGroupOrder(order)
+	}
+	f, err := read()
+	if err != nil || len(f.GroupOrder) == 0 {
+		return err
+	}
+	f.GroupOrder = nil
+	return store(f)
+}

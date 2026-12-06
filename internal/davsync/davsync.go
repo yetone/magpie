@@ -1535,6 +1535,17 @@ func changed(part string, keys bool) time.Time {
 	return t
 }
 
+// bringBack is bring for a copy kept on this computer, as an undo puts it
+// back: the providers' and groups' orders as the copy had them, none too
+// (ManTouMT, #9123). bring keeps the order here where another computer's
+// says none, which from a copy of this one's is the order never arranged.
+func bringBack(kept backup.Bundle, part string, own map[string]bool) error {
+	if err := bring(kept, part, own); err != nil || part != "providers" {
+		return err
+	}
+	return errors.Join(provider.PutBackOrder(kept.Order), provider.PutBackGroupOrder(kept.GroupOrder))
+}
+
 // bring puts the server's part in here: providers and profiles mirrored,
 // so what went elsewhere goes here too. The providers here keep their
 // settings when own has them (withSettings).

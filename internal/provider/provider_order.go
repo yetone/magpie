@@ -128,3 +128,32 @@ func MirrorOrder(order []string) error {
 	f.Order = out
 	return store(f)
 }
+
+// PutBackOrder is PutBackGroupOrder for the providers: a copy kept here
+// with no order had them never arranged, or arranged among the ones kept
+// on this computer alone, which a copy leaves out (SyncedOnly). Of the
+// order here, those keep their places, and the rest goes (#9123).
+func PutBackOrder(order []string) error {
+	if len(order) > 0 {
+		return MirrorOrder(order)
+	}
+	f, err := read()
+	if err != nil || len(f.Order) == 0 {
+		return err
+	}
+	here := map[string]bool{}
+	for _, p := range f.Providers {
+		if p.ThisDevice {
+			here[p.ID] = true
+		}
+	}
+	out := slices.DeleteFunc(slices.Clone(f.Order), func(id string) bool { return !here[id] })
+	if len(out) == len(f.Order) {
+		return nil
+	}
+	if len(out) == 0 {
+		out = nil
+	}
+	f.Order = out
+	return store(f)
+}

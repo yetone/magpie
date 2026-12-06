@@ -289,7 +289,7 @@ func Undo() ([]string, error) {
 				continue
 			}
 			// what was here before the Restore, picks and all
-			if err := bring(kept, p, nil); err != nil {
+			if err := bringBack(kept, p, nil); err != nil {
 				return fmt.Errorf("bringing back the %s: %w", p, err)
 			}
 			back = append(back, p)
