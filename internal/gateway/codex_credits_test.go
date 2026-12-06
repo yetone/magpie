@@ -130,8 +130,14 @@ func TestCodexNoCreditsSpendsAReset(t *testing.T) {
 		t.Fatalf("traced %v", got)
 	}
 	// the account it was spent on is in the trace's order, tried, not
-	// left out
-	r := srv.Trace(t.Context(), 0, 0).Routes[0]
+	// left out; the first request, refused before routing, has a row of
+	// its own beside it
+	routes := srv.Trace(t.Context(), 0, 0).Routes
+	i := slices.IndexFunc(routes, func(r Route) bool { return r.Status == 200 })
+	if i < 0 || len(routes) != 2 {
+		t.Fatalf("routes %+v; want the refused one and the answered one", routes)
+	}
+	r := routes[i]
 	if len(r.Order) != 1 || r.Order[0].Who != "me@example.com" || r.Order[0].Capped != 0 || len(r.Left) != 0 {
 		t.Fatalf("order %+v left %+v", r.Order, r.Left)
 	}

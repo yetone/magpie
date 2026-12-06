@@ -1,0 +1,36 @@
+package gateway
+
+import (
+	"net/http"
+	"time"
+)
+
+// turnedAwayRoute puts on the Routing page a request serve answered
+// itself before it was routed, call saying why: it had a usage row and
+// no route, and the Routing page showed nothing of it (canlee886 on X:
+// a Codex compaction held at the usage cap the user set answered "You've
+// hit your usage limit", and Routing had no request). So does one whose
+// images weren't described before it was routed: its describers' rows
+// stood in for it while it waited (noteRoute), and without this it had
+// none of its own once it ended (Pkh on Discord: only "Image
+// description" rows, the request they were for gone). One magpie
+// answered for, held too long (giveUp), has its own already.
+func (s *Server) turnedAwayRoute(r *http.Request, call *Call, start time.Time) {
+	if call.Route != 0 {
+		return
+	}
+	if f := inflightOf(r.Context()); f != nil {
+		f.mu.Lock()
+		answered := f.unrouted != nil && f.unrouted.ended
+		f.mu.Unlock()
+		if answered {
+			return
+		}
+	}
+	rt := s.trace.beginFor(r, Route{Time: start, Agent: call.Agent, Session: sessionOf(r.Header), Kind: call.Kind, For: call.For, Model: call.Model, Provider: "magpie"})
+	ms := time.Since(start).Milliseconds()
+	s.trace.update(rt, func(t *Route) {
+		t.Done, t.Status, t.Error, t.Millis = true, call.Status, call.Error, ms
+	})
+	call.Route = rt.ID
+}

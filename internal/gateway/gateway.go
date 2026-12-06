@@ -3301,6 +3301,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 			logBody(maskedCopy(r.Context(), body))
 		}
 		finishCapture()
+		// on the Routing page too, with why: the usage log alone had it
+		s.turnedAwayRoute(r, &call, start)
 		call.Millis = time.Since(start).Milliseconds()
 		s.record(call)
 		logged()
@@ -3809,7 +3811,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 				if r.Context().Err() != nil {
 					call.Status, call.Error = canceled(r.Context())
 				}
-				s.notDescribed(r, &call, start)
 				writeError(w, from, 502, fmt.Sprintf("model %q can't see images, and %s couldn't describe the image for it: %v%s%s", call.Model, see, err, missingSeerNote(), autoSeerNote(see)))
 				turnedAway()
 				return

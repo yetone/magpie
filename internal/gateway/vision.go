@@ -596,29 +596,6 @@ func (s *Server) forgetSightLocked(key string, e *sight) {
 	}
 }
 
-// notDescribed puts on the Routing page a request whose images weren't
-// described before it was routed: call says why. Its describers' rows
-// stood in for it while it waited (noteRoute), and without this it had
-// none of its own once it ended (Pkh on Discord: only "Image
-// description" rows, the request they were for gone). One magpie
-// answered for, held too long (giveUp), has its own already.
-func (s *Server) notDescribed(r *http.Request, call *Call, start time.Time) {
-	if f := inflightOf(r.Context()); f != nil {
-		f.mu.Lock()
-		answered := f.unrouted != nil && f.unrouted.ended
-		f.mu.Unlock()
-		if answered {
-			return
-		}
-	}
-	rt := s.trace.beginFor(r, Route{Time: start, Agent: call.Agent, Session: sessionOf(r.Header), Kind: call.Kind, For: call.For, Model: call.Model, Provider: "magpie"})
-	ms := time.Since(start).Milliseconds()
-	s.trace.update(rt, func(t *Route) {
-		t.Done, t.Status, t.Error, t.Millis = true, call.Status, call.Error, ms
-	})
-	call.Route = rt.ID
-}
-
 // visionTries is how many models are asked about one image, the first
 // with those in its place.
 const visionTries = 3
