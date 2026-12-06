@@ -128,3 +128,66 @@ func TestDshDropsItsOwnMaxTokensOnly(t *testing.T) {
 		}
 	}
 }
+
+// Provider before model names moves each model onto its provider's route
+// (magpie-by-<provider>) and back: a maxTokens and a compat switch the
+// user set on the model stay with it (ManTouMT, #9102). The old route was
+// taken out before its models were read, so the move dropped both.
+func TestDshRegroupKeepsHandSetModelValues(t *testing.T) {
+	syncHome(t)
+	plain := []catalog.Model{{ID: "relay/example", Name: "Example", Context: 200000, Output: 100000}}
+	headed := []catalog.Model{{ID: "relay/example", Name: "Example", Context: 200000, Output: 100000, Heading: "Relay", HeadingKey: "relay"}}
+	providers := &yaml.Node{Kind: yaml.MappingNode}
+	put := func(models []catalog.Model) {
+		t.Helper()
+		if err := dshPutProviders(providers, true, models, "http://127.0.0.1:1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	model := func(route string) *yaml.Node {
+		t.Helper()
+		if ms := yamlKey(yamlKey(providers, route), "models"); ms != nil {
+			for _, m := range ms.Content {
+				if v := yamlKey(m, "id"); v != nil && v.Value == "relay/example" {
+					return m
+				}
+			}
+		}
+		t.Fatalf("relay/example isn't on route %s", route)
+		return nil
+	}
+	check := func(route, when string) {
+		t.Helper()
+		m := model(route)
+		if v := yamlKey(m, "maxTokens"); v == nil || v.Value != "12000" {
+			t.Errorf("%s: maxTokens %v on %s, want the 12000 typed kept", when, v, route)
+		}
+		if v := yamlKey(yamlKey(m, "compat"), "maxTokensField"); v == nil || v.Value != "max_tokens" {
+			t.Errorf("%s: compat maxTokensField %v on %s, want the one set by hand kept", when, v, route)
+		}
+	}
+	put(plain)
+	byRelay := dshRouteOf(headed[0])
+	if byRelay == dshRoute {
+		t.Fatalf("a headed model on route %s", byRelay)
+	}
+	yamlSetKey(model(dshRoute), "maxTokens", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "12000"})
+	compat := &yaml.Node{Kind: yaml.MappingNode}
+	yamlSetKey(compat, "maxTokensField", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "max_tokens"})
+	yamlSetKey(model(dshRoute), "compat", compat)
+	put(plain)
+	check(dshRoute, "an ordinary sync")
+
+	put(headed)
+	if yamlKey(providers, dshRoute) != nil {
+		t.Fatalf("route %s stayed with Provider before model names on", dshRoute)
+	}
+	check(byRelay, "Provider before model names turned on")
+	put(headed)
+	check(byRelay, "a sync after")
+	put(plain)
+	if yamlKey(providers, byRelay) != nil {
+		t.Fatalf("route %s stayed with Provider before model names off", byRelay)
+	}
+	check(dshRoute, "Provider before model names turned off")
+}

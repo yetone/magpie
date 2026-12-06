@@ -257,3 +257,57 @@ func TestDshOneHeadingPerProvider(t *testing.T) {
 		t.Fatalf("effort: %q, check %q\n%s", a.Field("effort").Get(), a.Check(), b)
 	}
 }
+
+// #9102 (ManTouMT), as the reporter met it: a maxTokens typed into
+// cordis.patch.yml on one of magpie's models stays through a sync that
+// turns Provider before model names on, and back off.
+func TestDshProviderFirstKeepsATypedMaxTokens(t *testing.T) {
+	home, dir, web := dshRouteHome(t)
+	dshKeyFixture(dir)
+	os.WriteFile(web, []byte("# Your patch layer for this dsh profile.\n"+dshMineRow), 0o644)
+	a := dsh(home)
+	if err := a.Field("model").Set("magpie/deepseek/pro"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(web)
+	at := "          - id: deepseek/pro\n"
+	if !strings.Contains(string(b), at) {
+		t.Fatalf("no deepseek/pro to type into:\n%s", b)
+	}
+	os.WriteFile(web, []byte(strings.Replace(string(b), at, at+"            maxTokens: 12000\n", 1)), 0o644)
+	typed := func(route, when string) {
+		t.Helper()
+		b, _ := os.ReadFile(web)
+		r, ok := dshPiProviders(t, web)[route]
+		if !ok {
+			t.Fatalf("%s: no route %s:\n%s", when, route, b)
+		}
+		for _, m := range r.Models {
+			if m.ID == "deepseek/pro" {
+				if m.MaxTokens != 12000 {
+					t.Fatalf("%s: deepseek/pro maxTokens %d on %s, want the 12000 typed:\n%s", when, m.MaxTokens, route, b)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s: deepseek/pro isn't on %s:\n%s", when, route, b)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	typed(dshRoute, "a sync")
+	if err := provider.SetSuffixMode(provider.SuffixFirst); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	typed("magpie-by-deepseek", "Provider before model names on")
+	if err := provider.SetSuffixMode(provider.SuffixOn); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	typed(dshRoute, "Provider before model names off")
+}
