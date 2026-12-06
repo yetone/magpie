@@ -79,6 +79,9 @@ func TestMain(m *testing.M) {
 	appQuit = func(context.Context, string) error { return errors.New("no app is quit in a test") }
 	appOpen = func(context.Context, string) error { return errors.New("no app is opened in a test") }
 	winProcs = func(string) []winProc { return nil }
+	// nor read the machine's list of installed programs; the tests that
+	// find an app there say what it holds
+	windowsPrograms = func() []winProgram { return nil }
 	winClose = func([]int) error { return errors.New("no app is closed in a test") }
 	winEnd = func(int) error { return errors.New("no app is ended in a test") }
 	winLaunch = func(winProc) error { return errors.New("no app is opened in a test") }

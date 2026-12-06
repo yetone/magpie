@@ -87,9 +87,10 @@ var restartApps = map[string]restartable{
 	// GitHub Copilot's open window may hold the models it listed
 	// (copilot_app.go); on Windows it is github.exe in a folder GitHub
 	// Copilot, the per-user installer's under %LOCALAPPDATA%\Programs or
-	// the MSI's under Program Files
+	// the MSI's under Program Files, or in the folder the user picked,
+	// as its installer recorded it (copilotAppWinInstalled)
 	"copilot-app": {mac: copilotAppMac, winExe: "github.exe", win: func(image string) bool {
-		return winBase(image, "github.exe") && winHas(image, `\GitHub Copilot\`)
+		return winBase(image, "github.exe") && (winHas(image, `\GitHub Copilot\`) || copilotAppWinInstalled(image))
 	}},
 	// the Antigravity app (2.x) reads agy's sign-in from the keyring at
 	// start, so a switch of agy's account (provider.AgySwitchedAt, #1908)

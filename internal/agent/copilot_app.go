@@ -92,29 +92,60 @@ var copilotAppProc = []string{`GitHub Copilot\.app/Contents/MacOS/github( |$)`, 
 
 var noticeCopilotApp = newNotice("If GitHub Copilot is open, restart it to see magpie's models in its model picker.")
 
+// copilotAppName is the app's name in Windows' list of installed
+// programs, for both its installers: the per-user NSIS one's entry
+// Uninstall\GitHub Copilot and the MSI's {ProductCode} (1.6.2, WinGet
+// GitHub.CopilotApp; the first seen on the Windows box).
+const copilotAppName = "GitHub Copilot"
+
+// copilotAppWinDirs are the folders GitHub Copilot's github.exe may be in
+// on Windows: the per-user installer's %LOCALAPPDATA%\Programs\GitHub
+// Copilot and the MSI's under Program Files by default, and whatever
+// folder either recorded in the list of installed programs, which is
+// where it is when the user picked another (ailinician on Discord: a
+// folder on another drive, "not detected").
+func copilotAppWinDirs() []string {
+	var dirs []string
+	for _, env := range []string{"LOCALAPPDATA", "ProgramFiles", "ProgramW6432"} {
+		d := appdir.Getenv(env)
+		if d == "" {
+			continue
+		}
+		if env == "LOCALAPPDATA" {
+			d = filepath.Join(d, "Programs")
+		}
+		dirs = append(dirs, filepath.Join(d, "GitHub Copilot"))
+	}
+	return append(dirs, windowsProgramDirs(copilotAppName)...)
+}
+
+// copilotAppWinInstalled says whether image, a running program's path, is
+// github.exe in a folder GitHub Copilot's installer recorded. Paths are
+// Windows' whatever system the code runs on, so tests run anywhere.
+func copilotAppWinInstalled(image string) bool {
+	i := strings.LastIndexAny(image, `\/`)
+	if i < 0 || !strings.EqualFold(image[i+1:], "github.exe") {
+		return false
+	}
+	dir := strings.TrimRight(image[:i], `\/`)
+	return slices.ContainsFunc(windowsProgramDirs(copilotAppName), func(d string) bool {
+		return strings.EqualFold(strings.ReplaceAll(d, "/", `\`), strings.ReplaceAll(dir, "/", `\`))
+	})
+}
+
 // copilotAppInstalled reports whether GitHub Copilot's app is installed:
-// its bundle on a Mac; on Windows the per-user installer's
-// %LOCALAPPDATA%\Programs\GitHub Copilot\github.exe or the MSI's under
-// Program Files; on Linux the deb's or rpm's /usr/bin/github beside
+// its bundle on a Mac; on Windows its github.exe in one of
+// copilotAppWinDirs; on Linux the deb's or rpm's /usr/bin/github beside
 // /usr/lib/GitHub Copilot, so another program called github isn't it.
+// ~/.copilot/data.db, the app's own database, is no sign by itself: it
+// stays after the app is uninstalled. Copilot CLI shares the folder but
+// doesn't write it (1.0.95 names no data.db).
 func copilotAppInstalled() bool {
 	switch copilotAppOS {
 	case "darwin":
 		return macBundle(copilotAppMac)
 	case "windows":
-		for _, env := range []string{"LOCALAPPDATA", "ProgramFiles", "ProgramW6432"} {
-			d := appdir.Getenv(env)
-			if d == "" {
-				continue
-			}
-			if env == "LOCALAPPDATA" {
-				d = filepath.Join(d, "Programs")
-			}
-			if isFile(filepath.Join(d, "GitHub Copilot", "github.exe")) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(copilotAppWinDirs(), func(d string) bool { return isFile(filepath.Join(d, "github.exe")) })
 	case "linux":
 		return isFile(filepath.Join(copilotAppRoot, "usr", "bin", "github")) && isDir(filepath.Join(copilotAppRoot, "usr", "lib", "GitHub Copilot"))
 	}

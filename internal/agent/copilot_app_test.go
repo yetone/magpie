@@ -605,3 +605,100 @@ func TestCopilotAppRestart(t *testing.T) {
 		}
 	}
 }
+
+// GitHub Copilot installed on Windows to a folder the user picked, on
+// another drive (ailinician on Discord, v0.1.5793: "not detected"), is
+// found from the entry its installer wrote in the list of installed
+// programs, as the Windows box's 1.6.2 has it, or as the MSI writes one;
+// its running github.exe there is offered a Restart. Microsoft's own
+// Copilot, GitHub Desktop, an entry whose folder lost github.exe and
+// ~/.copilot/data.db alone, which stays after an uninstall, are not it.
+func TestCopilotAppFoundWhereTheUserPutIt(t *testing.T) {
+	home := restartSandbox(t)
+	t.Setenv("COPILOT_HOME", "")
+	wasOS, wasPrograms := copilotAppOS, windowsPrograms
+	t.Cleanup(func() { copilotAppOS, windowsPrograms = wasOS, wasPrograms })
+	copilotAppOS = "windows"
+	local, pf := filepath.Join(home, "AppData", "Local"), filepath.Join(home, "Program Files")
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("ProgramFiles", pf)
+	t.Setenv("ProgramW6432", pf)
+	put := func(p string) {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o755)
+	}
+	var programs []winProgram
+	windowsPrograms = func() []winProgram { return programs }
+
+	// what another drive's folder holds, and what else the list has
+	picked := filepath.Join(home, "D", "Apps", "Copilot")
+	put(filepath.Join(picked, "github.exe"))
+	put(filepath.Join(picked, "uninstall.exe"))
+	ms := filepath.Join(home, "Program Files (x86)", "Microsoft", "Copilot", "Application")
+	put(filepath.Join(ms, "158.0.4370.61", "copilotapp.exe"))
+	put(filepath.Join(ms, "github.exe"))
+	desktop := filepath.Join(local, "GitHubDesktop")
+	put(filepath.Join(desktop, "github.exe"))
+	others := []winProgram{
+		{Name: "Copilot", Version: "158.0.4370.61", Location: ms, Icon: filepath.Join(ms, "158.0.4370.61", "copilotapp.exe") + ",0"},
+		{Name: "GitHub Desktop", Location: desktop, Icon: filepath.Join(desktop, "app.ico")},
+		{Name: "GitHub Copilot", Location: `"` + filepath.Join(home, "E", "gone") + `"`},
+	}
+	copilotAppMake(t, filepath.Join(home, ".copilot"))
+	programs = others
+	if copilotAppInstalled() || copilotApp(home).Detected() {
+		t.Fatal("found with no GitHub Copilot entry of its own: by Microsoft's Copilot, GitHub Desktop, a leftover entry or data.db")
+	}
+
+	for name, entry := range map[string]winProgram{
+		// the per-user NSIS installer, as the Windows box has it: every
+		// path in quotes
+		"nsis": {Name: "GitHub Copilot", Version: "1.6.2", Location: `"` + picked + `"`, Icon: `"` + filepath.Join(picked, "github.exe") + `"`, UninstallExec: `"` + filepath.Join(picked, "uninstall.exe") + `"`},
+		// the MSI: INSTALLDIR with its trailing separator, its icon in
+		// Windows' Installer folder
+		"msi": {Name: "GitHub Copilot", Version: "1.6.2", Location: picked + string(filepath.Separator), Icon: `C:\Windows\Installer\{D9D5A972-1CBC-496E-A915-93CFE0C46419}\ProductIcon`, UninstallExec: `MsiExec.exe /X{D9D5A972-1CBC-496E-A915-93CFE0C46419}`},
+		// no InstallLocation: the program its icon names
+		"icon": {Name: "GitHub Copilot", Icon: filepath.Join(picked, "github.exe") + ",0"},
+	} {
+		programs = append(slices.Clone(others), entry)
+		if !copilotAppInstalled() || !copilotApp(home).Detected() {
+			t.Fatalf("%s: GitHub Copilot in %s not found", name, picked)
+		}
+	}
+
+	// its Restart, with the app running from that folder (as Windows
+	// names it) on a data.db older than magpie's row
+	programs = append(slices.Clone(others), winProgram{Name: "GitHub Copilot", Location: `"D:\Apps\Copilot"`})
+	r := restartApps["copilot-app"]
+	for image, want := range map[string]bool{
+		`D:\Apps\Copilot\github.exe`:                                      true,
+		`d:\apps\copilot\GitHub.exe`:                                      true,
+		`D:\Apps\Copilot\resources\github.exe`:                            false,
+		`D:\Apps\Other\github.exe`:                                        false,
+		`D:\Apps\Copilot\uninstall.exe`:                                   false,
+		`C:\Program Files (x86)\Microsoft\Copilot\Application\github.exe`: false,
+	} {
+		if r.win(image) != want {
+			t.Errorf("%s: restartable %v", image, !want)
+		}
+	}
+	restartOnWindows = true
+	start := time.Now().Add(-time.Hour)
+	winProcs = func(name string) []winProc {
+		if !strings.EqualFold(name, "github.exe") {
+			return nil
+		}
+		return []winProc{{pid: 10, parent: 4, image: `D:\Apps\Copilot\github.exe`, start: start}}
+	}
+	a := copilotApp(home)
+	if err := a.Field("provider").Set(magpieID); err != nil {
+		t.Fatal(err)
+	}
+	wrote := time.Now().Add(-30 * time.Minute)
+	for _, f := range []string{a.Path, a.Path + "-wal"} {
+		os.Chtimes(f, wrote, wrote)
+	}
+	if a.AppBehind() == nil {
+		t.Fatal("no Restart for GitHub Copilot running from the folder the user picked")
+	}
+}
