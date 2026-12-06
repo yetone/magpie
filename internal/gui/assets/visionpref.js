@@ -39,7 +39,7 @@ window.renderImages = function renderImages(s, keep) {
     { providers: notMarked.join(", "), names: t("Model settings"), images: t("Accepts images") })));
   b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "vision", label: "model", value: v, options: [
     { value: "", label: t("Automatic"), note: s.visionAuto ? named(s.visionAuto) : t("no model that sees"), reset: true },
-    { value: "off", label: t("Off"), note: t("images turned away"), reset: true },
+    { value: "off", label: t("Off"), note: t("no description for models that can't see"), reset: true },
     ...models.map(modelOpt)],
   onPick: (id) => { if (id !== v) savePrefs({ ...keep, vision: id }); } }, b, ev);
   const val = el("div", "val");
