@@ -99,11 +99,11 @@ func keepBOM(path string, data []byte) []byte {
 	return append(append(make([]byte, 0, len(bom)+len(data)), bom...), data...)
 }
 
-// filter, while Filtered runs, is given each file WriteAtomic is about to
-// write and returns what is written in its place.
+// filters, while Filtered runs, are each given each file WriteAtomic is
+// about to write and return what is written in its place.
 var (
-	filter    atomic.Pointer[func(path string, data []byte) []byte]
-	filtering sync.Mutex
+	filters   atomic.Pointer[[]*func(path string, data []byte) []byte]
+	filtering sync.Mutex // held only to change filters
 )
 
 // Filtered runs fn with every file written through this package passed
@@ -111,13 +111,31 @@ var (
 // be written, and returns the bytes to write. Writes from elsewhere while
 // fn runs pass through f too, so f changes only what it is sure of, and
 // waits on nothing: it runs under whatever lock the writer holds
-// (settings.Save's, which settings.Load waits on). One Filtered runs at a
-// time.
+// (settings.Save's, which settings.Load waits on). Several may run at
+// once, and a write passes through each that is on: one whose fn never
+// returns (an agent's sync stuck on a file another program holds) holds
+// up no other.
 func Filtered(f func(path string, data []byte) []byte, fn func() error) error {
+	p := &f
 	filtering.Lock()
-	defer filtering.Unlock()
-	filter.Store(&f)
-	defer filter.Store(nil)
+	var on []*func(path string, data []byte) []byte
+	if cur := filters.Load(); cur != nil {
+		on = append(on, *cur...)
+	}
+	on = append(on, p)
+	filters.Store(&on)
+	filtering.Unlock()
+	defer func() {
+		filtering.Lock()
+		var left []*func(path string, data []byte) []byte
+		for _, q := range *filters.Load() {
+			if q != p {
+				left = append(left, q)
+			}
+		}
+		filters.Store(&left)
+		filtering.Unlock()
+	}()
 	return fn()
 }
 
@@ -165,8 +183,10 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 	if err != nil {
 		return path, false, err
 	}
-	if f := filter.Load(); f != nil {
-		data = (*f)(path, data)
+	if on := filters.Load(); on != nil {
+		for _, f := range *on {
+			data = (*f)(path, data)
+		}
 	}
 	data = keepBOM(path, data)
 	// A file that already holds these bytes is left alone: a new mtime

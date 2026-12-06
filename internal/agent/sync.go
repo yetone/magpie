@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
@@ -25,14 +28,32 @@ import (
 var syncing struct {
 	sync.Mutex
 	running, again bool
+	// stuck is the steps of a round (an agent's sync, by its id) that
+	// hadn't ended syncStall after they started; later rounds go on
+	// without them until they end
+	stuck map[string]bool
 }
+
+// syncStall is how long a round waits on one step, an agent's sync, before
+// it goes on to the next without it. A sync that never ended (a file
+// another program holds, a wsl.exe or a plugin's host that doesn't
+// answer) held the round, and every later round asked for while it ran
+// waited behind it: the model lists of every agent, Claude Desktop's
+// inferenceModels too, stayed as they were until magpie was restarted.
+var syncStall = time.Minute
+
+// syncAgents is the agents a round syncs: All, a var so a test can put
+// one in it.
+var syncAgents = All
 
 // SyncCatalog brings every model list magpie wrote into an agent's files up
 // to the catalog as it is now. It is what catalog.Changed is set to, so a
 // provider saved or removed, or a vendor's list fetched anew, reaches the
 // agents; one already running asks for another round rather than waiting.
 // Errors are left for the picker: a file magpie can't write now is one the
-// next change, or a pick, writes.
+// next change, or a pick, writes. A step that panics, or doesn't end
+// (syncStall), is left behind and the round goes on, so one agent's sync
+// never stops the others' for the rest of magpie's run.
 func SyncCatalog() {
 	syncing.Lock()
 	if syncing.running {
@@ -43,29 +64,7 @@ func SyncCatalog() {
 	syncing.running = true
 	syncing.Unlock()
 	for {
-		// the catalog built once for every agent's lists, not for each
-		// look-up of each (thousands at magpie's start, with 30 providers)
-		ConnectCodexTwins()
-		release := provider.Hold()
-		// and each agent's files looked at once a round, not each time
-		// one is asked about (#1665: settings.json hundreds of times a
-		// round); a write is made from what is on the disk (edit.Read)
-		unhold := filememo.Hold()
-		renaming := setToFoundGroups()
-		for _, a := range All() {
-			// a provider named magpie written by hand is the user's, its
-			// model list too (handWired)
-			if a.Sync != nil && !a.handWired() && (!a.ListOnly || a.Wired()) {
-				_ = synced(a.Sync)
-			}
-			// a field magpie set to a found group's id before (autoref.go)
-			if renaming[a.ID] {
-				a.renameFoundGroups()
-			}
-		}
-		syncOtherCodexCatalogs()
-		unhold()
-		release()
+		syncRound()
 		syncing.Lock()
 		if !syncing.again {
 			syncing.running = false
@@ -75,6 +74,91 @@ func SyncCatalog() {
 		syncing.again = false
 		syncing.Unlock()
 	}
+}
+
+// syncRound is one round of SyncCatalog.
+func syncRound() {
+	syncStep("codex-twins", ConnectCodexTwins)
+	// the catalog built once for every agent's lists, not for each
+	// look-up of each (thousands at magpie's start, with 30 providers)
+	release := provider.Hold()
+	defer release()
+	// and each agent's files looked at once a round, not each time one is
+	// asked about (#1665: settings.json hundreds of times a round); a
+	// write is made from what is on the disk (edit.Read)
+	unhold := filememo.Hold()
+	defer unhold()
+	var renaming, found map[string]bool
+	if syncStep("found-groups", func() { found = setToFoundGroups() }) {
+		renaming = found
+	}
+	var agents, all []*Agent
+	if syncStep("agents", func() { all = syncAgents() }) {
+		agents = all
+	}
+	for _, a := range agents {
+		syncStep(a.ID, func() {
+			// a provider named magpie written by hand is the user's, its
+			// model list too (handWired)
+			if a.Sync != nil && !a.handWired() && (!a.ListOnly || a.Wired()) {
+				_ = synced(a.Sync)
+			}
+			// a field magpie set to a found group's id before (autoref.go)
+			if renaming[a.ID] {
+				a.renameFoundGroups()
+			}
+		})
+	}
+	syncStep("codex-catalogs", syncOtherCodexCatalogs)
+}
+
+// syncStep runs a round's step named name, unless it is still running from
+// an earlier round, and is whether it ended: a panic is logged and ends
+// it, and one still running after syncStall is left to end on its own,
+// skipped by the rounds until it does.
+func syncStep(name string, step func()) bool {
+	syncing.Lock()
+	if syncing.stuck[name] {
+		syncing.Unlock()
+		return false
+	}
+	syncing.Unlock()
+	var ended bool // under syncing's lock
+	done := make(chan struct{})
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("agents' model lists: %s: %v\n%s", name, r, debug.Stack())
+			}
+			syncing.Lock()
+			ended = true
+			if syncing.stuck[name] {
+				delete(syncing.stuck, name)
+				log.Printf("agents' model lists: %s ended", name)
+			}
+			syncing.Unlock()
+			close(done)
+		}()
+		step()
+	}()
+	t := time.NewTimer(syncStall)
+	defer t.Stop()
+	select {
+	case <-done:
+		return true
+	case <-t.C:
+	}
+	syncing.Lock()
+	defer syncing.Unlock()
+	if ended {
+		return true
+	}
+	if syncing.stuck == nil {
+		syncing.stuck = map[string]bool{}
+	}
+	syncing.stuck[name] = true
+	log.Printf("agents' model lists: %s hasn't ended after %s; the other agents' go on without it", name, syncStall)
+	return false
 }
 
 // soon counts the SyncCatalogSoon rounds not done yet. Not a WaitGroup:
