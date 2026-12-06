@@ -447,6 +447,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li>例外を投げる；</li>
       <li><code>list[Symbol.for("magpie.fellBack")] = true</code> を付けた独自の一覧を返す。</li>
     </ul>
+    <p>エディターはアカウントのモデルの下に理由を表示します：投げたエラーのメッセージ、または目印の隣に置いた <code>list[Symbol.for("magpie.fellBackWhy")]</code>（ユーザーが対処できる一文、たとえば <code>"agy isn't signed in, so it can't list this account's models. Sign in again."</code>）。どちらもなければ、最後の fetch の結果か、プラグインがベンダーの一覧を取得できなかったことを表示します。目印は引き続き <code>true</code> にしてください：古い magpie は目印だけを読みます。</p>
     <p>失敗の原因がサインインなら、<code>signIn: "expired"</code> を付けたエラーを投げてください。するとアカウントは再サインインが必要と記録されます（<a href="#signin-state">サインイン状態</a>を参照）。</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">サインイン</a></h2>

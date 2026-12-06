@@ -644,6 +644,10 @@ export const FakePlugin = async ({ client, magpie }) => ({
         // Command Code's Go and ZCode do
         if (r === null && process.env.FAKE_MODELS_THROW === "own")
           return { "fake-1": { ...p.models["fake-1"] }, [Symbol.for("magpie.fellBack")]: true }
+        // "why": and says why beside the mark, as agy-cli does; $FAKE_WHY
+        // is what it says ("" or none: nothing)
+        if (r === null && process.env.FAKE_MODELS_THROW === "why")
+          return { "fake-1": { ...p.models["fake-1"] }, [Symbol.for("magpie.fellBack")]: true, [Symbol.for("magpie.fellBackWhy")]: process.env.FAKE_WHY }
         if (r) p.models["fake-" + r] = { ...p.models["fake-1"], id: "fake-" + r, name: r }
       }
       return p.models

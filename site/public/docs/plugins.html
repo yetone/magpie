@@ -447,6 +447,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li>throws;</li>
       <li>returns a list of its own with <code>list[Symbol.for("magpie.fellBack")] = true</code>.</li>
     </ul>
+    <p>The editor then says why under the account’s models: a thrown error’s message, or, beside the mark, <code>list[Symbol.for("magpie.fellBackWhy")]</code>, a sentence the user can act on, such as <code>"agy isn't signed in, so it can't list this account's models. Sign in again."</code> Without either it says what your last fetch got, or that the plugin couldn’t get its vendor’s list. Keep setting the mark to <code>true</code> beside it: older magpie releases read the mark alone.</p>
     <p>If what failed was the sign-in, throw an error with <code>signIn: "expired"</code> on it. The account is then marked as needing a new sign-in (see <a href="#signin-state">Sign-in state</a>).</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">Signing in</a></h2>

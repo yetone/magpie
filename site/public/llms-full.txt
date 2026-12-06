@@ -11654,6 +11654,8 @@ magpie keeps the list it already had, as it does for a built-in subscription who
 - throws;
 - returns a list of its own with `list[Symbol.for("magpie.fellBack")] = true`.
 
+The editor then says why under the account’s models: a thrown error’s message, or, beside the mark, `list[Symbol.for("magpie.fellBackWhy")]`, a sentence the user can act on, such as `"agy isn't signed in, so it can't list this account's models. Sign in again."` Without either it says what your last fetch got, or that the plugin couldn’t get its vendor’s list. Keep setting the mark to `true` beside it: older magpie releases read the mark alone.
+
 If what failed was the sign-in, throw an error with `signIn: "expired"` on it. The account is then marked as needing a new sign-in (see Sign-in state).
 
 ## Signing in

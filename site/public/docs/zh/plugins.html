@@ -447,6 +447,7 @@ magpie quota                             <span class="c"># acme · Pro · 5h 37%
       <li>抛出异常；</li>
       <li>返回自己的列表，并设置 <code>list[Symbol.for("magpie.fellBack")] = true</code>。</li>
     </ul>
+    <p>编辑器随后会在账号的模型下面说明原因：抛出的错误的消息，或者在标记旁边设置的 <code>list[Symbol.for("magpie.fellBackWhy")]</code>，一句用户能照着做的话，例如 <code>"agy isn't signed in, so it can't list this account's models. Sign in again."</code>。两者都没有时，说的是你最后一次请求得到的结果，或者插件没能拿到厂商的列表。标记仍要设为 <code>true</code>：旧版 magpie 只读标记。</p>
     <p>如果失败的原因是登录失效，就抛出带 <code>signIn: "expired"</code> 的错误，这个账号会被标记为需要重新登录（见<a href="#signin-state">登录状态</a>）。</p>
 
     <h2 id="signin"><a class="anchor" href="#signin">登录</a></h2>
