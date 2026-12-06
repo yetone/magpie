@@ -1154,7 +1154,7 @@ test of the path the change reaches, not the change's own words.**
   313cb0281d made the Routing groups toolbar sticky in --card and said
   "No Go files changed", so it ran only GUI files. internal/gui's
   TestWallOverlaysStayOpaque reads every stylesheet, and it was red on
-  ubuntu and macOS until 75e3fe1132 (#9211).
+  ubuntu and macOS until 75e3fe1132.
 - A CSS, JS or fixture change still runs `go test ./internal/gui`: its
   Go tests read the assets. A new process call runs internal/proc.
 - Seen 1× (2026-12-06).
@@ -1510,6 +1510,20 @@ names every file and owns none.
 - Taking one file of a whole-suite issue: file it by name, fix it, and
   tick it off there.
 - Seen 1× (2026-12-01).
+
+**An issue number or a URL a command prints is read back before
+anything cites it.**
+- 12-06, this loop's own: `gh issue create … -q .url` failed (`issue
+  create` has no `-q`), and the fallback `gh issue list -L 1` printed the
+  newest issue, LoneFireBlossom's #9211 about Kimi K3.1. 75e3fe1132's
+  subject cites it, two comments about a wallpaper fix went on it, and
+  it was closed for 9 seconds before the title gave it away. The
+  comments were deleted and the issue reopened, but the commit still
+  references it.
+- Never fall back to "the newest" item. Take the number from the
+  create's own output, then `gh issue view N --json author,title` before
+  a commit, a comment or a close names it.
+- Seen 1× (2026-12-06).
 
 **A run left for after the push is a run nobody reads** is part of "A
 record is written once its run has ended" in the code standards since
