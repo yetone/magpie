@@ -577,6 +577,12 @@ missing or over a minute old), never `?asked=1`. A kept day's list shows
 none, since those requests were weighed by readings long gone. See
 `routing-account-windows.test.cjs`.
 
+A live key or provider row with a local plan card shows each allowance
+window and reset time in the same grid as a subscription account, including
+when the key is resting (#1016). It uses the existing `cardFor` match by
+provider and key fingerprint or name. Kept days omit those live readings
+(`routing-plan-windows.test.cjs`).
+
 A live key or provider row shows the balance already read for its Usage
 card (#7466, WangHunter). The row takes the card of its provider whose
 key name is the same, exactly and once, or the provider's only balance
