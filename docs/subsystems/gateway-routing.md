@@ -2777,13 +2777,28 @@ the whole page's style again. With many accounts open and many requests
 at once the page stuttered and flickered under the wheel
 (@shittosurunano on X); `routing-busy-scroll.test.cjs`.
 
-No account card changes height with a request, so no card under it
-moves, and with it its wires and the magpies flying on them (unscientific-9
-on Discord: WorkBuddy's eight accounts and WorkBuddy AI's eight in one
+An account card changes height with a request only by the last
+request's line (`.pick`), and no card jumps for it (unscientific-9 on
+Discord: WorkBuddy's eight accounts and WorkBuddy AI's eight in one
 smart group, four requests at once, the cards "repeatedly stretched and
-resized", and magpies missing). A card that can be picked keeps the
-last request's line (`.pick`, `min-height` in `routing.css`) empty when
-another card has it, and an open fold hides its own. The figure beside
+resized", and magpies missing). That line is on the cards it is about
+only: empty, it is not shown (`.pick:empty`), so the others end under
+their windows with no blank row (chen on Discord, v0.1.5834; it was held
+by `min-height` before). When it comes or goes, render notes that card
+(`grew`) and `nudge` measures it once and slides the cards under it from
+their old place by transform (`li.nudge`, 180 ms), as rebuild's slides,
+so the wires follow by `slid` with no layout a frame; the line fades in
+(`rtpick`, a fade only with reduced motion), and new words on a line
+already shown change neither size nor animation. A card the line left
+keeps its room, empty (`lineMoved` sets `li.hold`), until no line has
+moved for 1.5 s (`HOLD`, `unhold`), when every held card gives it back
+in one `nudge`: with requests coming every few hundred ms the line moves
+card to card and the cards stay put (chen: "鸟多的时候"; eight streams
+in both engines, the line sliding the cards each time cost WebKit's p95
+frame and Chromium's layouts, the hold doesn't). A fold opened gives its
+room back at once. Measurements that stand for every card leave a
+saying or holding card out (`saying`: `--rt-row`, `usual`, and
+`measureTall`'s `held`), and an open fold hides its own. The figure beside
 the name (`em`) is one line at every width, cut short with its whole
 text over it (`cutTip`). The windows line under the bar (`.wins`) leaves
 out the window the card's own words say (`mine`, `fig`), not the one a
@@ -2797,7 +2812,12 @@ went back was skipped for a frame, painted empty and as tall as
 `--rt-row`, so a card of two lines blinked and shrank by one and every
 card under it jumped. `routing-stable-cards.test.cjs` watches ten
 seconds of four streams at once, in both engines, zh and en, narrow and
-wide, at both depths.
+wide, at both depths: each card has at most two heights a line apart,
+moves only by such lines, Chromium's layout shifts are those lines, and
+cards are laid out elsewhere at most 32 times in all (each held room
+keeps them put); `routing-card-rows.test.cjs` checks no card but the
+picked one, and the one the line just left until the lines are still,
+holds a row for the line.
 
 ### A session's output speed
 

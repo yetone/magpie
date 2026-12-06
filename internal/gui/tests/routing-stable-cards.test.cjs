@@ -10,13 +10,21 @@
 // ("conversation kept on another", a failure), so every card below moved,
 // and their wires and the magpies flying on them with it. And magpies
 // went missing at random: at most eight fly at once, so with requests
-// coming every 90ms the newest got none and only its dot flew. Now every
-// card that can be picked keeps that line's room, picked or not, the
+// coming every 90ms the newest got none and only its dot flew. Now the
 // figure is one line however long, and a magpie that has to make room for
-// the newest request's lets go and flies off. Over ten seconds of four
-// streams at once no card changes height or place, Chromium sees no
-// layout shift on the cards, and nearly every request sets off a magpie
-// though others are in the air. Both depths, zh and en, narrow and wide.
+// the newest request's lets go and flies off. That line is on the cards
+// picked only (chen on Discord, v0.1.5834: every other card held an
+// empty row for it): a card grows or shrinks by that one line and nothing
+// else, and the cards under it slide there instead of jumping (nudge). A
+// card the line left keeps its room while requests keep coming (li.hold),
+// so with many in the air the line moves and the cards don't
+// (chen: 鸟多的时候): once each has had the line, nothing moves.
+// Over ten seconds of four streams at once each card has at most two
+// heights, one line apart, and moves only by such lines (all Chromium
+// sees shift on the cards), the line's fade starts only when it comes,
+// not with each request's words, and nearly every request sets off a
+// magpie though others are in the air. Both depths, zh and en, narrow and
+// wide.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -91,7 +99,7 @@ function traffic(f) {
       r.tries = [{ id: a.id, model: M, start: iso(Date.now()) }];
       f.put(r);
       if (id % 5 === 2) later(dur / 3, () => { r.tries = [{ ...r.tries[0], done: true, status: 429, fail: "rate", ms: 100 }, { id: b.id, model: M, start: iso(Date.now()) }]; f.put(r); });
-      for (let s = 80; s < dur; s += 80) later(s, () => { if (!r.done) { r.bytes = (r.bytes || 0) + 1300 + (s * 7) % 900; r.estTok = Math.round(r.bytes / 4); r.contentAt = iso(Date.now()); f.put(r); } });
+      for (let s = 80; s < dur; s += 80) later(s, () => { if (!r.done) { r.bytes = (r.bytes || 0) + 1300 + (s * 7) % 900; r.estTok = Math.round(r.bytes / 4); r.contentAt = Date.now(); f.put(r); } });
       later(dur, () => {
         r.tries = r.tries.map((x) => x.done ? x : { ...x, done: true, status: 200, ms: dur });
         Object.assign(r, { done: true, status: 200, ms: dur + 40, tokens: 1800 });
@@ -140,7 +148,9 @@ function serve(lang, f) {
 // set off and how it went: up and away, or taken off the stage mid-flight
 const init = (depth) => {
   localStorage.setItem("magpie.routingDepth", depth);
-  const n = window.__n = { on: false, birds: 0, cut: 0, cards: new Map(), byLi: new WeakMap(), churn: 0, shifts: [], grew: [] };
+  const n = window.__n = { on: false, birds: 0, cut: 0, cards: new Map(), byLi: new WeakMap(), churn: 0, shifts: [], grew: [], fades: 0 };
+  // the last request's line fading in: once each time it comes
+  document.addEventListener("animationstart", (e) => { if (n.on && e.animationName.startsWith("rtpick")) n.fades++; });
   const key = (li) => li.classList.contains("rt-fold") ? "fold:" + (li.querySelector(".who")?.textContent || "")
     : li.classList.contains("rt-sub") ? "sub:" + (li.querySelector("b")?.textContent || "") : li.title.split("\n")[0];
   const ro = new ResizeObserver((es) => {
@@ -180,7 +190,7 @@ const init = (depth) => {
       if (!n.on) return;
       for (const e of l.getEntries()) {
         const on = (e.sources || []).filter((s) => s.node?.closest?.(".rt-accts"));
-        if (on.length) n.shifts.push({ value: e.value, nodes: on.map((s) => `${s.node.className?.baseVal ?? s.node.className ?? s.node.nodeName} in ${s.node.closest?.("li") && key(s.node.closest("li"))} of ${s.node.closest(".rt-accts").parentElement.className}: ${Math.round(s.previousRect.top)}+${Math.round(s.previousRect.height)} → ${Math.round(s.currentRect.top)}+${Math.round(s.currentRect.height)}`) });
+        if (on.length) n.shifts.push({ value: e.value, moves: on.filter((s) => s.previousRect.height && s.currentRect.height).map((s) => [s.currentRect.top - s.previousRect.top, s.currentRect.bottom - s.previousRect.bottom]), nodes: on.map((s) => `${s.node.className?.baseVal ?? s.node.className ?? s.node.nodeName} in ${s.node.closest?.("li") && key(s.node.closest("li"))} of ${s.node.closest(".rt-accts").parentElement.className}: ${Math.round(s.previousRect.top)}+${Math.round(s.previousRect.height)} → ${Math.round(s.currentRect.top)}+${Math.round(s.currentRect.height)}`) });
       }
     }).observe({ type: "layout-shift", buffered: false });
   } catch {}
@@ -209,7 +219,7 @@ const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["zh", "en"];
 const SECONDS = Number(process.env.STABLE_SECONDS || 10);
 const cases = [["accounts", 480], ["accounts", 1280], ["models", 480]];
 for (const engine of engines) for (const lang of langs) for (const [depth, width] of cases) {
-  test(`${engine} ${lang} ${width}px ${depth}: four requests at a time, no account card changes size or place, and the newest request gets its magpie`, async (t) => {
+  test(`${engine} ${lang} ${width}px ${depth}: four requests at a time, account cards change size or place only by the line saying what they did, and the newest request gets its magpie`, async (t) => {
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
     const context = await browser.newContext({ viewport: { width, height: width < 600 ? 1700 : 1100 } });
     await context.addInitScript(init, depth);
@@ -255,8 +265,11 @@ for (const engine of engines) for (const lang of langs) for (const [depth, width
     const got = await page.evaluate(() => {
       const n = window.__n;
       n.on = false;
-      const cards = [...n.cards].map(([k, c]) => ({ k, seen: !!c.seen, gone: !c.li.isConnected, lo: Math.min(...c.hs), hi: Math.max(...c.hs), sizes: [...new Set(c.hs.map((h) => Math.round(h)))], moved: Math.max(...c.tops) - Math.min(...c.tops) }));
-      return { cards, birds: n.birds, cut: n.cut, churn: n.churn, shifts: n.shifts, grew: n.grew, aloft: document.querySelectorAll(".rt-sky .rt-flier:not(.away)").length };
+      const cards = [...n.cards].map(([k, c]) => ({ k, seen: !!c.seen, gone: !c.li.isConnected, lo: Math.min(...c.hs), hi: Math.max(...c.hs), sizes: [...new Set(c.hs.map((h) => Math.round(h)))], moved: Math.max(...c.tops) - Math.min(...c.tops), moves: [...new Set(c.tops.map((y) => y - Math.min(...c.tops)))], steps: c.tops.reduce((a, y, i) => a + (i > 0 && Math.abs(y - c.tops[i - 1]) > 0.5), 0) }));
+      // one line of a card: the last request's line and the gap over it
+      const li = document.querySelector(".rt-accts > li[title*='@example.com']"), pk = li?.querySelector(":scope > .pick");
+      const step = parseFloat(getComputedStyle(li).rowGap) + parseFloat(getComputedStyle(pk).lineHeight);
+      return { cards, step, birds: n.birds, cut: n.cut, churn: n.churn, shifts: n.shifts, grew: n.grew, fades: n.fades, aloft: document.querySelectorAll(".rt-sky .rt-flier:not(.away)").length };
     });
     halt();
     // the requests that came while watched, less the last flight's worth
@@ -266,19 +279,41 @@ for (const engine of engines) for (const lang of langs) for (const [depth, width
     // (content-visibility, #3164) is as tall as it guesses until it comes
     // near, and what that moves under it isn't seen
     const seen = got.cards.filter((c) => c.seen);
-    const resized = seen.filter((c) => c.hi - c.lo > 0.5);
-    const moved = seen.filter((c) => c.moved > 0.5);
+    // a card is as tall as it is, or that and its line for the last
+    // request; it moves by such lines on the cards over it only
+    const lines = (d) => Math.abs(d - Math.round(d / got.step) * got.step) <= 1;
+    // (heights a pixel apart are one: a card's fractional height comes
+    // out either way rounded at the window's edge)
+    const heights = (c) => c.sizes.toSorted((a, b) => a - b).reduce((a, h) => (a.length && h - a.at(-1).at(-1) <= 1 ? a.at(-1).push(h) : a.push([h]), a), []);
+    const resized = seen.filter((c) => { const hs = heights(c); return hs.length > 2 || (hs.length === 2 && !lines(hs[1][0] - hs[0].at(-1)) && !lines(hs[1].at(-1) - hs[0][0])); });
+    const moved = seen.filter((c) => !c.moves.every(lines));
     const away = got.cards.filter((c) => !c.seen && (c.hi - c.lo > 0.5 || c.moved > 0.5)).length;
+    const sliding = seen.filter((c) => c.moved > 0.5).length, two = seen.filter((c) => heights(c).length === 2).length;
     const shift = got.shifts.reduce((a, s) => a + s.value, 0);
-    t.diagnostic(`${seen.length} of ${got.cards.length} cards in sight: ${resized.length} changed height (${resized.slice(0, 6).map((c) => `${c.k} ${c.sizes.join("/")}`).join(", ")}), ${moved.length} moved (most ${Math.max(0, ...moved.map((c) => c.moved)).toFixed(1)}px), ${got.shifts.length} layout shifts on the cards (${shift.toFixed(4)}); ${away} out of sight changed; ${got.churn} cards added or taken away; ${came} requests, ${got.birds} magpies set off, ${got.cut} cut off mid-flight`);
+    t.diagnostic(`${seen.length} of ${got.cards.length} cards in sight: ${two} grew by a line of ${got.step}px and back, ${sliding} slid by lines; ${resized.length} changed height otherwise (${resized.slice(0, 6).map((c) => `${c.k} ${c.sizes.join("/")}`).join(", ")}), ${moved.length} moved otherwise (${moved.slice(0, 6).map((c) => `${c.k} ${c.moves.join("/")}`).join(", ")}), ${got.shifts.length} layout shifts on the cards (${shift.toFixed(4)}); ${away} out of sight changed; ${got.churn} cards added or taken away; ${came} requests, ${got.fades} fades of the line, ${seen.reduce((a, c) => a + c.steps, 0)} moves of a card, ${got.birds} magpies set off, ${got.cut} cut off mid-flight`);
     for (const g of got.grew) t.diagnostic("grew: " + JSON.stringify(g));
     assert(came > SECONDS * 6, `requests must have come in meanwhile (${came})`);
     assert.equal(got.cards.filter((c) => c.k.includes("@example.com")).length, 16, JSON.stringify(got.cards.map((c) => c.k)));
     assert(seen.filter((c) => c.k.includes("@example.com")).length >= 4, `the member's cards in sight: ${seen.map((c) => c.k)}`);
-    // no card grows or shrinks with a request, and so none is pushed down
+    // no card grows or shrinks with a request but by the line saying
+    // what it did, and none is pushed down but by such lines over it
     assert.deepEqual(resized.map((c) => `${c.k}: ${c.sizes.join("/")}`), [], "cards changed height as the requests came");
-    assert.deepEqual(moved.map((c) => `${c.k}: ${c.moved}px`), [], "cards moved as the requests came");
-    if (engine === "chromium") assert.deepEqual(got.shifts, [], "layout shifted on the cards: " + JSON.stringify(got.shifts.slice(0, 3)));
+    assert.deepEqual(moved.map((c) => `${c.k}: ${c.moves.join("/")}`), [], "cards moved as the requests came");
+    // the line fades in when it comes, not again with each request's
+    // words on it (a byte count every 80ms on four streams)
+    assert(got.fades <= came * 2 + 16, `${got.fades} fades of the line for ${came} requests`);
+    // and the cards stay put while the requests come: the line moves card
+    // to card, each card having kept its room for it, not every card under
+    // it with each request
+    const steps = seen.reduce((a, c) => a + c.steps, 0);
+    assert(steps <= 32, `cards were laid out elsewhere ${steps} times as ${came} requests came`);
+    // Chromium counts a card laid out a line lower as a layout shift,
+    // though it slides there (a transform it doesn't look at): only such
+    // shifts, by whole lines, and none else
+    // (a card at the window's edge is cut by it: by its top or its
+    // bottom, whichever the edge leaves alone)
+    const odd = got.shifts.filter((s) => !s.moves.every(([dt, db]) => lines(dt) || lines(db)));
+    if (engine === "chromium") assert.deepEqual(odd, [], "layout shifted on the cards: " + JSON.stringify(odd.slice(0, 3)));
     // the cards are the same elements throughout: a card built again
     // takes its wires, and the flights on them, with it
     assert.equal(got.churn, 0, "cards were built again as the requests came");

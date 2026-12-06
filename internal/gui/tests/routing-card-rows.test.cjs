@@ -9,7 +9,11 @@
 // name and one figure, the bar, the other windows, and a third line, on
 // the card the latest request was picked for only, of what it did
 // ("<account>: answered this request"). It stays there with nothing
-// routed, and moves when the next request goes elsewhere. No card says a
+// routed, and moves when the next request goes elsewhere. The other cards
+// hold no empty line for it: each ends under its windows as far as it
+// starts above its name (chen, v0.1.5834). The card the line left keeps
+// its room only while lines move (li.hold), and gives it back once they
+// have been still a while. No card says a
 // window twice: the one its figure is of is not on the windows line
 // (Opencode's month was on both). Chen's group: Opencode's one account
 // (5 hours, 7 days, month), Command Code's three, WorkBuddy's four on
@@ -105,6 +109,11 @@ const cardsNow = () => [...document.querySelectorAll(".rt-accts > li")].filter((
     em: em?.textContent || "", emLines: e ? Math.round(e.height / lh) : 0, beside: !!(n && e && e.top < n.bottom - 1),
     bar: !!b, wins: w ? [...wins.children].map((s) => ({ k: s.querySelector(".k")?.textContent || "", v: s.querySelector("b")?.textContent || "", r: s.querySelector(".r")?.textContent || "", text: s.textContent })) : [],
     pick: p ? pick.textContent : "",
+    // room for that line, said or not, and how far the card's edge is
+    // from its words at the top and at the bottom
+    pickRoom: !!p,
+    top: Math.round(Math.min(...[n, e].filter(Boolean).map((x) => x.top)) - li.getBoundingClientRect().top),
+    bottom: Math.round(li.getBoundingClientRect().bottom - Math.max(...[n, e, b, w, pick?.textContent && p].filter(Boolean).map((x) => x.bottom))),
     // top to bottom: the name, its bar, its windows, what it did
     order: [n, b, w, p].filter(Boolean).every((x, i, a) => i === 0 || x.top >= a[i - 1].bottom - 1),
     over: Math.max(li.scrollWidth - li.clientWidth, document.documentElement.scrollWidth - innerWidth),
@@ -142,7 +151,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             }, null, { timeout: 15000 });
             const answered = await say("answered this request");
             if (process.env.ARTIFACT_DIR) await page.locator(".rt-accts").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `card-rows-${engine}-${lang}-${width}.png`) });
-            const check = async (picked, when) => {
+            const check = async (picked, when, holding = []) => {
               const cs = (await page.evaluate(cardsNow)).map((c) => ({ ...c, who: c.fold ? c.who : names[c.who.split("@")[0]] }));
               const at = `${lang} at ${width}px, ${when}`;
               assert.deepEqual(cs.map((c) => c.who), ["Opencode", "Command Code Plan", "WorkBuddy", "WorkBuddy AI"], at);
@@ -159,7 +168,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
                   assert.ok(c.on, of);
                   assert.ok(c.pick.includes(answered), of);
                   if (c.fold) assert.match(c.pick, /^w[ba]\d@example\.com: /, of);
-                } else assert.equal(c.pick, "", of);
+                } else if (holding.includes(c.who)) {
+                  // the line just left it: its room kept, empty, a while
+                  assert.equal(c.pick, "", of);
+                  assert.equal(c.pickRoom, true, of);
+                } else {
+                  assert.equal(c.pick, "", of);
+                  // and no empty line held for it: the card ends under its
+                  // windows as far as it starts above its name (chen on
+                  // Discord: a blank row under every card)
+                  assert.equal(c.pickRoom, false, of);
+                  assert.ok(Math.abs(c.bottom - c.top) <= 2, of);
+                }
                 // nothing on the card twice: no window on the windows line
                 // twice, none of them the figure's, and the figure's reset
                 // not said again under it (it was, on the picked fold)
@@ -192,7 +212,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.ok(live.pending.length, "the page waits on the trace");
             await live.pending.shift().fulfill({ json: d });
             await page.waitForFunction(() => document.querySelector(".rt-accts > li.on[title^='opencode-go@']"));
-            await check("Opencode", "Opencode answered next");
+            await check("Opencode", "Opencode answered next", ["WorkBuddy"]);
+            // no line moved since: WorkBuddy gives its room back
+            await page.waitForFunction(() => !document.querySelector(".rt-accts > li.hold"), null, { timeout: 5000 });
+            await check("Opencode", "the lines still since");
             if (process.env.ARTIFACT_DIR) await page.locator(".rt-accts").screenshot({ path: path.join(process.env.ARTIFACT_DIR, `card-rows-next-${engine}-${lang}-${width}.png`) });
             // opened, the fold's accounts say it on their own rows, and the
             // fold has no third line of its own

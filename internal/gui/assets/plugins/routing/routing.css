@@ -195,13 +195,23 @@
    one line cut short; only that card says it, and it keeps it while
    nothing else is routed. Every card, one account or a fold of several,
    has the same lines: name and figure, bar, windows, this (chen on
-   Discord). Every card keeps the line's room, said or not: shown only
-   on the card picked, it took a line from the card it came to and gave
-   one back on the card it left, request after request, and every card
-   under them moved, their wires and the magpies on them with them
-   (unscientific-9 on Discord: "the window being repeatedly stretched
-   and resized"). An open fold has none: its accounts' cards say it */
-.rt-accts li > .pick { grid-column: 2 / -1; min-width: 0; min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; line-height: 16px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+   Discord). A card not saying it has no such line: it ends under its
+   windows, as far below them as its name is from its top (chen on
+   Discord: an empty line under every card). The line comes and goes with
+   the card picked, so that card grows or shrinks by it at once, and the
+   cards under it slide there by transform (nudge in client.js, li.nudge),
+   the line fading in: unscientific-9 on Discord saw cards "repeatedly
+   stretched and resized" when they jumped. A card the line left keeps
+   its room (li.hold) until no line has moved for a while, so requests
+   coming one after another move the line, not the cards (chen: 鸟多的时候).
+   An open fold has none: its accounts' cards say it */
+.rt-accts li > .pick { grid-column: 2 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; line-height: 16px; color: var(--fg-2); font-variant-numeric: tabular-nums; animation: rtpick .18s cubic-bezier(.23, 1, .32, 1); }
+.rt-accts li > .pick:empty { display: none; }
+.rt-accts li.hold > .pick:empty { display: block; height: 16px; }
+.rt-accts li.nudge { transition: opacity .3s, border-color .3s, transform .18s cubic-bezier(.23, 1, .32, 1); }
+@keyframes rtpick { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes rtpick-fade { from { opacity: 0; } }
+:root[data-motion="reduce"] .rt-accts li > .pick { animation-name: rtpick-fade; }
 .rt-accts li.rt-fold.open > .pick { display: none; }
 .rt-accts li.on > .pick { color: var(--fg); }
 .rt-accts .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
@@ -338,6 +348,7 @@
   .rt-wires path.live, .rt-accts li.new, .rt-accts li.hit, .rt-hub.tick, .rt-src.tick, .rt-cap.in, .masking .pii { animation: none; }
   .rt-accts li.now .dot::after, .rt-steps li.wait::after { animation: none; }
   .rt-accts li { transition: none; }
+  .rt-accts li > .pick { animation-name: rtpick-fade; }
 }
 /* The narrow and wide layouts below go by a box's own width, as container
    queries would: client.js sets max560 on a box 560px wide or less, min1150
