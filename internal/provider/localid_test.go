@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -310,5 +311,75 @@ func TestModelIDAtAnAccount(t *testing.T) {
 	}
 	if got, want := SentNameOnIn(wires, "antigravity", "antigravity", "my-flash", ""), AntigravitySentID("flash-9", ""); got != want {
 		t.Errorf("flash-9 listed as my-flash, at no effort, goes out as %q; want the family's default %s", got, want)
+	}
+}
+
+// An id the vendor is asked for is priced as itself when a model's price
+// is read off it, even if the user lists another model by it: Grok Build's
+// fast variant listed by its model's id, a Factory Fast Mode model by its
+// base's, a Mythos by its Fable's, a model by the id of one listed by
+// another id in turn, or two each by the other's (a hand-edited file). Read
+// as the id the other model is listed by, it was priced as that model: the
+// wrong one, or round and round until the stack ran out, as Open Design's
+// -eco was (#8962, Lstions).
+func TestOwnIDPricedAsItself(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	os.WriteFile(catalog.CachePath(), []byte(`{
+	  "xai":{"id":"xai","models":{
+	    "grok-4.7":{"id":"grok-4.7","cost":{"input":2,"output":6}}}},
+	  "anthropic":{"id":"anthropic","models":{
+	    "claude-opus-5-5":{"id":"claude-opus-5-5","cost":{"input":4,"output":20}},
+	    "claude-opus-5":{"id":"claude-opus-5","cost":{"input":5,"output":25}},
+	    "claude-fable-5-2":{"id":"claude-fable-5-2","cost":{"input":8,"output":40}}}}}`), 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	s := settings.Load()
+	s.ModelIDs = map[string]string{
+		"grok/grok-4.7":              "grok-4.7-build-fast",
+		"factory/claude-opus-5-5":    "claude-opus-5-5-fast",
+		"anthropic/claude-fable-5.2": "claude-mythos-5.2",
+		"chain/opus":                 "claude-opus-5-5",
+		"chain/claude-opus-5-5":      "claude-opus-5",
+		"swap/claude-opus-5-5":       "claude-opus-5",
+		"swap/claude-opus-5":         "claude-opus-5-5",
+	}
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	type price struct {
+		model   string
+		in, out float64
+	}
+	for _, c := range []struct {
+		name string
+		p    Provider
+		want []price
+	}{
+		// twice grok-4.7's
+		{"grok", Provider{ID: "grok", Account: &Account{plugin: &plugin.Provider{ID: "grok"}}},
+			[]price{{"grok-4.7", 4, 12}, {"grok-4.7-build-fast", 4, 12}}},
+		// twice Opus 5.5's
+		{"factory", Provider{ID: "factory", Account: &Account{plugin: &plugin.Provider{ID: "factory"}}},
+			[]price{{"claude-opus-5-5", 8, 40}, {"claude-opus-5-5-fast", 8, 40}}},
+		// Fable 5.2's
+		{"mythos", Provider{ID: "anthropic", Name: "Claude"},
+			[]price{{"claude-fable-5.2", 8, 40}, {"claude-mythos-5.2", 8, 40}}},
+		{"chain", Provider{ID: "chain", Chat: "https://chain.example.invalid/v1"},
+			[]price{{"opus", 4, 20}, {"claude-opus-5-5", 5, 25}}},
+		{"swap", Provider{ID: "swap", Chat: "https://swap.example.invalid/v1"},
+			[]price{{"claude-opus-5-5", 5, 25}, {"claude-opus-5", 4, 20}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, w := range c.want {
+				if pr, ok := c.p.ListPrice(w.model); !ok || pr.Input != w.in || pr.Output != w.out {
+					t.Errorf("%s ListPrice(%q) = %+v, %v; want $%v/$%v", c.p.ID, w.model, pr, ok, w.in, w.out)
+				}
+			}
+		})
 	}
 }

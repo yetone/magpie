@@ -3205,26 +3205,46 @@ func (p Provider) listPrice(model string) (catalog.Price, bool, int) {
 // Argon at Antigravity's original price on an Antigravity route, and under
 // its own ids anywhere (antigravityOriginal).
 func (p Provider) listPriceIn(c priceCats, model string) (catalog.Price, bool, int) {
+	if own := p.OwnModelID(model); own != model {
+		// a model listed by an id the user gave it is priced as the
+		// provider's own id of it first, then as the id it is listed by
+		if pr, ok, from := p.ownListPriceIn(c, own); ok {
+			return p.atOriginal(model, pr), true, from
+		}
+	}
+	return p.ownListPriceIn(c, model)
+}
+
+// ownListPriceIn is listPriceIn of model as the provider's own id, the one
+// its vendor is asked for, not as an id the user lists another of its
+// models by: the own id a listed model is priced as, and the model another
+// is priced from (factoryFastPrice, grokFastPrice, openDesignSamePrice,
+// mythosFable). Read as a listed id, deepseek-v4.1-flash, which Open
+// Design's deepseek-v4.1-flash-eco is priced from, was -eco itself where
+// the user lists -eco by it, priced so round and round until the stack
+// ran out (#8962, Lstions). A look at the vendor's own list (liveByID)
+// still reads it as a listed id; that prices nothing, so it doesn't go
+// round.
+func (p Provider) ownListPriceIn(c priceCats, model string) (catalog.Price, bool, int) {
 	pr, ok, from := p.listPriceBase(c, model)
 	if ok {
-		if p.servedByAntigravity() {
-			pr = atLeastOriginal(model, pr)
-		} else {
-			pr = agyScoped(model, pr)
-		}
+		pr = p.atOriginal(model, pr)
 	}
 	return pr, ok, from
 }
 
-// listPriceBase is listPriceIn before Antigravity's original prices.
-func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool, int) {
-	if own := p.OwnModelID(model); own != model {
-		// a model listed by an id the user gave it is priced as the
-		// provider's own id of it first, then as the id it is listed by
-		if pr, ok, from := p.listPriceIn(c, own); ok {
-			return pr, true, from
-		}
+// atOriginal is pr, a price found for model, at Antigravity's original
+// price where model names Gemini 4 Carbon or Argon: on an Antigravity
+// route, and under its own ids anywhere (agyScoped).
+func (p Provider) atOriginal(model string, pr catalog.Price) catalog.Price {
+	if p.servedByAntigravity() {
+		return atLeastOriginal(model, pr)
 	}
+	return agyScoped(model, pr)
+}
+
+// listPriceBase is ownListPriceIn before Antigravity's original prices.
+func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool, int) {
 	if pr, ok := p.remotePrice(model); ok {
 		return pr, true, pricedOwn
 	}
@@ -3238,13 +3258,13 @@ func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool,
 	if pr, ok := p.cursorFastPrice(model); ok {
 		return pr, true, pricedOwn
 	}
-	if pr, ok := p.factoryFastPrice(model); ok {
+	if pr, ok := p.factoryFastPrice(c, model); ok {
 		return pr, true, pricedOwn
 	}
-	if pr, ok := p.grokFastPrice(model); ok {
+	if pr, ok := p.grokFastPrice(c, model); ok {
 		return pr, true, pricedOwn
 	}
-	if pr, ok := p.openDesignSamePrice(model); ok {
+	if pr, ok := p.openDesignSamePrice(c, model); ok {
 		return pr, true, pricedOwn
 	}
 	// the names on the stack: made for each model priced, they were
@@ -3275,7 +3295,7 @@ func (p Provider) listPriceBase(c priceCats, model string) (catalog.Price, bool,
 		return catalog.Price{}, true, pricedOwn
 	}
 	if f, ok := mythosFable(model); ok {
-		return p.listPriceIn(c, f)
+		return p.ownListPriceIn(c, f)
 	}
 	return catalog.Price{}, false, pricedOwn
 }
@@ -3460,7 +3480,7 @@ var grokBuildFast = lazyre.New(`^(grok-[0-9][0-9.]*)-build-fast(?:@[0-9]+k?)?$`)
 // Grok's Grok 4.7 fast sent to Grok was unpriced, and the group's cost
 // left out half its calls (TradingLife on Discord, after cbc96b599 priced
 // Cursor's half). Only on a Grok account: no other vendor serves the id.
-func (p Provider) grokFastPrice(model string) (catalog.Price, bool) {
+func (p Provider) grokFastPrice(c priceCats, model string) (catalog.Price, bool) {
 	if p.Account == nil || p.Account.Agent != "grok" && p.PluginProvider() != "grok" {
 		return catalog.Price{}, false
 	}
@@ -3468,7 +3488,7 @@ func (p Provider) grokFastPrice(model string) (catalog.Price, bool) {
 	if !ok {
 		return catalog.Price{}, false
 	}
-	pr, ok := p.ListPrice(base)
+	pr, ok, _ := p.ownListPriceIn(c, base)
 	if !ok {
 		return catalog.Price{}, false
 	}
@@ -3487,7 +3507,7 @@ var openDesignSame = map[string]string{"deepseek-v4.1-flash-eco": "deepseek-v4.1
 // openDesignSamePrice is an Open Design model's price as the model it is
 // the same as (openDesignSame), on the Open Design plugin only: elsewhere
 // an -eco id is another vendor's to price.
-func (p Provider) openDesignSamePrice(model string) (catalog.Price, bool) {
+func (p Provider) openDesignSamePrice(c priceCats, model string) (catalog.Price, bool) {
 	if p.PluginProvider() != "opendesign" {
 		return catalog.Price{}, false
 	}
@@ -3497,7 +3517,8 @@ func (p Provider) openDesignSamePrice(model string) (catalog.Price, bool) {
 	if !ok {
 		return catalog.Price{}, false
 	}
-	return p.ListPrice(base)
+	pr, ok, _ := p.ownListPriceIn(c, base)
+	return pr, ok
 }
 
 // GrokFastTimes is how many times its model's price xAI sells a Grok
@@ -3550,7 +3571,7 @@ func (p Provider) servedByFactory() bool {
 // factoryFastPrice is a Factory Fast Mode model's list price: its base
 // model's at factoryFastTimes, tiers and cache included, on a Factory
 // account only. Elsewhere a "-fast" id is a model of its own.
-func (p Provider) factoryFastPrice(model string) (catalog.Price, bool) {
+func (p Provider) factoryFastPrice(c priceCats, model string) (catalog.Price, bool) {
 	if !p.servedByFactory() {
 		return catalog.Price{}, false
 	}
@@ -3559,7 +3580,7 @@ func (p Provider) factoryFastPrice(model string) (catalog.Price, bool) {
 	if !ok || times == 0 {
 		return catalog.Price{}, false
 	}
-	pr, ok := p.ListPrice(base)
+	pr, ok, _ := p.ownListPriceIn(c, base)
 	if !ok {
 		return catalog.Price{}, false
 	}

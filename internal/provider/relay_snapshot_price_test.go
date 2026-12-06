@@ -7,6 +7,7 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // A relay that serves DeepSeek's V4.1 Flash under the id the maker's
@@ -83,6 +84,43 @@ func TestOpenDesignEcoPricedAsFlash(t *testing.T) {
 	} {
 		if pr, ok := p.ListPrice("deepseek-v4.1-flash-eco"); ok {
 			t.Errorf("%s deepseek-v4.1-flash-eco priced %+v", p.ID, pr)
+		}
+	}
+}
+
+// Lstions's settings (#8962): Open Design's deepseek-v4.1-flash-eco listed
+// as deepseek-v4.1-flash, and each id said to be the same as a V4.1 Flash.
+// -eco is priced as the plugin's own deepseek-v4.1-flash
+// (openDesignSamePrice), and that id was read as the one -eco is listed
+// by, so as -eco again, until the stack ran out: magpie crashed each time
+// it priced the provider's models. Either id is V4.1 Flash's price.
+func TestOpenDesignEcoListedAsFlashPriced(t *testing.T) {
+	claudeHome(t)
+	b, err := os.ReadFile("testdata/models_dev_opendesign.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	os.WriteFile(catalog.CachePath(), b, 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	s := settings.Load()
+	s.ModelIDs = map[string]string{"opendesign/deepseek-v4.1-flash": "deepseek-v4.1-flash-eco"}
+	s.ModelSameAs = map[string]string{
+		"opendesign/deepseek-v4.1-flash":     "deepseek-ai/deepseek-v4.1-flash-1017",
+		"opendesign/deepseek-v4.1-flash-eco": "deepseek-v4.1-flash",
+	}
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	od := Provider{ID: "opendesign", Name: "Open Design", Account: &Account{plugin: &plugin.Provider{ID: "opendesign"}}}
+	for _, m := range []string{"deepseek-v4.1-flash", "deepseek-v4.1-flash-eco"} {
+		if pr, ok := od.ListPrice(m); !ok || pr.Input != 0.15 || pr.Output != 0.6 || pr.CacheRead != 0.003 {
+			t.Errorf("opendesign %s: %+v %v; want V4.1 Flash's $0.15/$0.6/$0.003", m, pr, ok)
+		}
+		// as the Providers page prices it
+		if pr, listed, _ := od.Pricer().Prices(s, m); !listed || pr.Input != 0.15 || pr.Output != 0.6 {
+			t.Errorf("Providers page: opendesign %s: %+v %v; want V4.1 Flash's $0.15/$0.6", m, pr, listed)
 		}
 	}
 }
