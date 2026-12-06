@@ -19,7 +19,7 @@ const iso = (n) => new Date(n).toISOString();
 const words = {
   en: { minimal: "Minimal", detailed: "Detailed", toMin: "Show each window on one line", toFull: "Show the details of each window", h: "in 2h", d: "in 3d", label: "Refresh this card" },
   zh: { minimal: "极简", detailed: "详细", toMin: "每个额度窗口一行显示", toFull: "显示每个额度窗口的详细信息", h: "2 小时后", d: "3 天后", label: "刷新这张卡片" },
-  "zh-TW": { minimal: "極簡", detailed: "詳細", toMin: "每個額度時段一行顯示", toFull: "顯示每個額度時段的詳細資訊", h: "2 小時後", d: "3 天后", label: "重新整理這張卡片" },
+  "zh-TW": { minimal: "極簡", detailed: "詳細", toMin: "每個額度時段一行顯示", toFull: "顯示每個額度時段的詳細資訊", h: "2 小時後", d: "3 天後", label: "重新整理這張卡片" },
   ja: { minimal: "シンプル", detailed: "詳細", toMin: "各ウィンドウを1行で表示", toFull: "各ウィンドウの詳細を表示", h: "2 時間後", d: "3 日後", label: "このカードを更新" },
   de: { minimal: "Minimal", detailed: "Ausführlich", toMin: "Jedes Zeitfenster in einer Zeile zeigen", toFull: "Jedes Zeitfenster ausführlich zeigen", h: "in 2 Std.", d: "in 3 T.", label: "Diese Karte aktualisieren" },
 };

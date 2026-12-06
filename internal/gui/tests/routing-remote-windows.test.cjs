@@ -62,7 +62,7 @@ function serve(lang, asks) {
 const words = {
   en: { wins: ["5 hours 40% used · resets in 2h", "7 days 12% used · resets in 3d"], unknown: "Allowance unavailable — hover for why" },
   zh: { wins: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"], unknown: "暂时无法获取额度 — 悬停查看原因" },
-  "zh-TW": { wins: ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天后重置"], unknown: "暫時無法取得額度 — 懸停查看原因" },
+  "zh-TW": { wins: ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"], unknown: "暫時無法取得額度 — 懸停查看原因" },
   ja: { wins: ["5 時間 使用済み 40% · 2 時間後にリセット", "7 日 使用済み 12% · 3 日後にリセット"], unknown: "利用枠を取得できません — ホバーで理由を表示" },
   de: { wins: ["5 Stunden 40% verbraucht · Reset in 2 Std.", "7 Tage 12% verbraucht · Reset in 3 T."], unknown: "Kontingent nicht verfügbar — für den Grund darüberfahren" },
 };

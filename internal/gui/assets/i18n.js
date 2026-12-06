@@ -9004,7 +9004,7 @@ const I18N = {
     "resets {in}": "{in}重置",
     "in {n}m": "{n} 分鐘後",
     "in {n}h": "{n} 小時後",
-    "in {n}d": "{n} 天后",
+    "in {n}d": "{n} 天後",
     "In use": "使用中",
     "Tick every key to use. Requests go to the first; when it runs out of quota or hits a rate limit, the next ticked key takes over.": "勾選要使用的金鑰。請求先走第一個，額度用完或被限流時由下一個接上。",
     "Stop using this key": "停用這個金鑰",

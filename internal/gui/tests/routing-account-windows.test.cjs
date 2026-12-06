@@ -71,7 +71,7 @@ function serve(lang, asks) {
 const words = {
   en: ["5 hours 40% used · resets in 2h", "7 days 12% used · resets in 3d"],
   zh: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"],
-  "zh-TW": ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天后重置"],
+  "zh-TW": ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"],
   ja: ["5 時間 使用済み 40% · 2 時間後にリセット", "7 日 使用済み 12% · 3 日後にリセット"],
   de: ["5 Stunden 40% verbraucht · Reset in 2 Std.", "7 Tage 12% verbraucht · Reset in 3 T."],
 };
@@ -79,7 +79,7 @@ const words = {
 const lines = {
   en: { work: [["5h", "40% used", "resets in 2h"], ["7d", "12% used", "resets in 3d"]], team: [["5h", "5% used", "resets in 4h"], ["7d", "70% used", "resets in 30h"]] },
   zh: { work: [["5h", "已用 40%", "2 小时后重置"], ["7d", "已用 12%", "3 天后重置"]], team: [["5h", "已用 5%", "4 小时后重置"], ["7d", "已用 70%", "30 小时后重置"]] },
-  "zh-TW": { work: [["5h", "已用 40%", "2 小時後重置"], ["7d", "已用 12%", "3 天后重置"]], team: [["5h", "已用 5%", "4 小時後重置"], ["7d", "已用 70%", "30 小時後重置"]] },
+  "zh-TW": { work: [["5h", "已用 40%", "2 小時後重置"], ["7d", "已用 12%", "3 天後重置"]], team: [["5h", "已用 5%", "4 小時後重置"], ["7d", "已用 70%", "30 小時後重置"]] },
   ja: { work: [["5h", "使用済み 40%", "2 時間後にリセット"], ["7d", "使用済み 12%", "3 日後にリセット"]], team: [["5h", "使用済み 5%", "4 時間後にリセット"], ["7d", "使用済み 70%", "30 時間後にリセット"]] },
   de: { work: [["5h", "40% verbraucht", "Reset in 2 Std."], ["7d", "12% verbraucht", "Reset in 3 T."]], team: [["5h", "5% verbraucht", "Reset in 4 Std."], ["7d", "70% verbraucht", "Reset in 30 Std."]] },
 };

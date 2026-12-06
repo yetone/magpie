@@ -59,7 +59,7 @@ function serve(lang, asks) {
 const words = {
   en: ["5 hours 40% used · resets in 2h", "7 days 12% used · resets in 3d"],
   zh: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"],
-  "zh-TW": ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天后重置"],
+  "zh-TW": ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"],
   ja: ["5 時間 使用済み 40% · 2 時間後にリセット", "7 日 使用済み 12% · 3 日後にリセット"],
   de: ["5 Stunden 40% verbraucht · Reset in 2 Std.", "7 Tage 12% verbraucht · Reset in 3 T."],
 };
