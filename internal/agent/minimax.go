@@ -40,6 +40,10 @@ const (
 	mcodeEntry    = "custom_provider." + magpieID
 )
 
+// mcodeAPIs are the apis of magpie's entry the gateway serves at its
+// baseURL, one the user picked kept over anthropic-messages.
+var mcodeAPIs = []string{"anthropic-messages", "openai-completions", "openai-responses"}
+
 // mcodeRefs are the settings in config.yaml that name a model as
 // "<provider>/<model>": the default, the light one and memory's two.
 var mcodeRefs = []string{"defaultModel", "defaultLightModel", "memory.captureModel", "memory.consolidationModel"}
@@ -252,8 +256,15 @@ func writeMiniMaxEntryAt(path, gw string) error {
 	yamlSet(entry, "kind", "custom")
 	yamlSet(entry, "enabled", true)
 	// the gateway takes every model as Anthropic messages, as Claude Code
-	// sends them; MiniMax Code's own API is that too
-	yamlSet(entry, "api", "anthropic-messages")
+	// sends them; MiniMax Code's own API is that too. An api is the
+	// provider's, not a model's (@minimax-ai/code 0.8.4: the resolver reads
+	// custom_provider.<key>.api, anthropic-messages where it is none), and
+	// magpie only ever wrote this one, so another the gateway serves at the
+	// same baseURL (/chat/completions, /responses) is the user's and stays
+	// (uk.jent on Discord)
+	if a := yamlGet(entry, "api"); a == nil || a.Kind != yaml.ScalarNode || !slices.Contains(mcodeAPIs, a.Value) {
+		yamlSet(entry, "api", "anthropic-messages")
+	}
 	opts := yamlMap(entry, "options")
 	yamlSet(opts, "apiKey", keyAt(gw))
 	yamlSet(opts, "baseURL", gw)
@@ -317,6 +328,16 @@ func writeMiniMaxEntryAt(path, gw string) error {
 			if def = keptEffort(was, levels, def); def != "" {
 				yamlSet(th, "defaultEffort", def)
 			}
+		}
+		// a thinking block the gateway writes for a model that isn't
+		// Claude has an empty signature, and MiniMax Code sends one back as
+		// a text block unless the model's compat allows it (hXc in
+		// @minimax-ai/code 0.8.4): the model then reads its own reasoning
+		// as what it said (uk.jent on Discord). Allowed, it goes back as
+		// thinking, which the gateway gives the model as its reasoning and
+		// leaves out for Anthropic. A value the user set stays
+		if compat := yamlMap(mn, "compat"); yamlGet(compat, "allowEmptySignature") == nil {
+			yamlSet(compat, "allowEmptySignature", true)
 		}
 		if caps := yamlGet(mn, "capabilities"); m.Images {
 			yamlSet(yamlMap(mn, "capabilities"), "support_image", true)
