@@ -1487,6 +1487,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		if s.NoSavingsPanel {
 			boot["noSavingsPanel"] = true
 		}
+		if s.NoGroupSavings {
+			boot["noGroupSavings"] = true
+		}
 		// and the sidebar's groups folded, Plugins' among them, so their
 		// pages are away from the first paint (layout.js)
 		if f := navFolded(s); len(f) > 0 {
@@ -2401,15 +2404,17 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// too; {"card"} is the small cards alone (NoSavingsCard), which their
 	// × turns off and leaves the Routing groups page's panel be (chen, 12-05);
 	// {"panel"} is that panel alone (NoSavingsPanel), its Hide (chen, 12-06),
-	// and On brings it back as well
+	// and On brings it back as well; {"groups"} is the line under each
+	// group's Tokens row (NoGroupSavings, chen, 12-07), which On leaves
+	// as it is: it has a row of its own
 	mux.HandleFunc("POST /api/settings/savings", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On, Card, Panel *bool }
+		var in struct{ On, Card, Panel, Groups *bool }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
-		if in.On == nil && in.Card == nil && in.Panel == nil {
-			http.Error(rw, `send "on", "card" or "panel"`, http.StatusBadRequest)
+		if in.On == nil && in.Card == nil && in.Panel == nil && in.Groups == nil {
+			http.Error(rw, `send "on", "card", "panel" or "groups"`, http.StatusBadRequest)
 			return
 		}
 		s, err := settings.LoadChecked()
@@ -2428,6 +2433,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		if in.Panel != nil {
 			s.NoSavingsPanel = !*in.Panel
+		}
+		if in.Groups != nil {
+			s.NoGroupSavings = !*in.Groups
 		}
 		if err := settings.Save(s); err != nil {
 			fail(rw, err)

@@ -306,6 +306,7 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	was.ConciseOutput = true  // Settings › Models › Replies' Concise output, drawn by the gateway settings plugin, sent by its own row alone
 	was.NoSavingsCard = true  // a small savings card's ×, settings/savings
 	was.NoSavingsPanel = true // the Routing groups page's panel's Hide, settings/savings
+	was.NoGroupSavings = true // a group's saving line's Hide this line, settings/savings
 	if err := settings.Save(was); err != nil {
 		t.Fatal(err)
 	}

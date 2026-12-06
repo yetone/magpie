@@ -103,6 +103,14 @@ type Settings struct {
 	// /api/settings/savings only; Routing savings turned On clears it, as
 	// it does NoSavingsCard.
 	NoSavingsPanel bool `json:"noSavingsPanel,omitempty"`
+	// NoGroupSavings keeps the line under each routing group's Tokens row,
+	// what the group's last 7 days saved, away and leaves the panel and
+	// the small cards as they are: the line's right-click Hide this line,
+	// or Settings › General › Advanced (chen, 12-07, who wanted the line
+	// gone and the panel kept). Set by /api/settings/savings only, and
+	// on its own: Routing savings turned On leaves it, as it has its own
+	// row to bring the line back. Routing savings Off hides the line too.
+	NoGroupSavings bool `json:"noGroupSavings,omitempty"`
 	// Contrast is Increase contrast, as the system's: darker text, edges
 	// that read at 3:1 and plainer selection, for low vision
 	// (usrname1833 on Discord). "" follows the system's

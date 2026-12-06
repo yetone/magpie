@@ -8301,9 +8301,37 @@ function routingPage(part) {
   // savingsAway: what routing saved is put away on this page, by
   // Settings › General's Routing savings Off (noSavings) or the page's
   // panel's Hide (noSavingsPanel), and each group's line with it (chen in
-  // #help: "没必要"); routing.css hides a line drawn before, at once
-  const savingsAway = () => { const d = document.documentElement.dataset; return d.savings === "off" || d.savingsPanel === "off"; };
-  new MutationObserver(() => { if (!savingsAway()) askSavings(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-savings", "data-savings-panel"] });
+  // #help: "没必要"), or the lines alone by their own Hide this line
+  // (noGroupSavings, below; chen, 12-07, who kept the panel); routing.css
+  // hides a line drawn before, at once
+  const savingsAway = () => { const d = document.documentElement.dataset; return d.savings === "off" || d.savingsPanel === "off" || d.groupSavings === "off"; };
+  new MutationObserver(() => { if (!savingsAway()) askSavings(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-savings", "data-savings-panel", "data-group-savings"] });
+  // hideSavingLines: a line's right-click menu, Hide this line, puts every
+  // group's line away (settings.NoGroupSavings), the panel and the small
+  // cards kept; the status line says where it comes back. Not the card's
+  // own menu: the line is what is pointed at
+  function savingLineMenu(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const again = agentMenu?.anchor === e.currentTarget;
+    closeAgentMenu();
+    if (again) return;
+    openRowMenu(e.currentTarget, [{ name: "Hide this line", icon: EYE_OFF, run: hideSavingLines }], { x: e.clientX, y: e.clientY });
+  }
+  async function hideSavingLines() {
+    const root = document.documentElement.dataset;
+    root.groupSavings = "off";
+    try {
+      prefs = await writingPrefs(api("settings/savings", { groups: false }));
+      state.settings = prefs;
+    } catch (err) {
+      delete root.groupSavings;
+      statusTErr(err);
+      return;
+    }
+    window.routingSavedShown?.();
+    status(t("Line hidden; Savings on group cards in Settings › General › Advanced brings it back"), "ok", 6000);
+  }
   function savingLine(g) {
     const s = gSavings?.[g.id];
     if (!s || !(s.calls > 0) || !(s.alone - s.cost >= 0.01)) return null;
@@ -8311,6 +8339,7 @@ function routingPage(part) {
     const line = el("div", "mem rt-gsave", t("{cost} in 7 days, {saved} less than on {model} alone", { cost: usd(s.cost), saved: usd(s.alone - s.cost), model }));
     line.title = t("What the group's calls of the last 7 days cost at list prices, a plan's calls too, against {alone} for the same calls on {model}, its priciest member.", { alone: usd(s.alone), model })
       + (s.unpriced > 0 ? " " + t(s.unpriced === 1 ? "{n} call had no known price and is not counted" : "{n} calls had no known price and are not counted", { n: s.unpriced }) + "." : "");
+    line.oncontextmenu = savingLineMenu;
     return line;
   }
   // creditParts: the windows set aside that w, a whole counted in

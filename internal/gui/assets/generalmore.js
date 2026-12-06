@@ -71,8 +71,17 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
     writingPrefs(api("settings/plain-names", { mode: on ? "first" : suffixMode({ ...s, idNames: false, providerFirst: false }) }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); redrawSuffix(); })
       .catch(settingsErr)));
+  // Savings on group cards: the line under each routing group's Tokens
+  // row, what its last 7 days saved, on its own, the page's panel and the
+  // small cards kept (chen, 12-07); the line's right-click Hide this line
+  // turns it off and says to come here. Routing savings Off hides it too
+  const groupsOff = !!s.noGroupSavings && !featuresOff.has("routing") && !featuresOff.has("groups");
+  $("#groupSavingsSegs").replaceChildren(segsOO(!groupsOff, (on) =>
+    writingPrefs(api("settings/savings", { groups: on }))
+      .then((ns) => { prefs = state.settings = ns; renderSettings(); window.routingSavedShown?.(); })
+      .catch(settingsErr)));
   // the fallback font's row is in every mode, so the fold is too
   const fallback = drawFallbackFont(s);
   $("#generalMore").hidden = false;
-  if (((ids || first) && !gatewayMode) || fallback) $("#generalMore").open = true;
+  if (((ids || first) && !gatewayMode) || fallback || groupsOff) $("#generalMore").open = true;
 };

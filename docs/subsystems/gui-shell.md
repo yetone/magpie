@@ -755,7 +755,18 @@ than a cent saved. The line is put away with the page's savings panel:
 its Hide (`noSavingsPanel`) or Settings › General's Routing savings Off
 (`noSavings`) hides every group's line too (routing.css, at once), and
 `askSavings` doesn't ask while either is set (`savingsAway`), asking
-again as soon as the root's mark is cleared (chen, 12-06: "没必要"). It reads nothing but the usage ledger, so it adds
+again as soon as the root's mark is cleared (chen, 12-06: "没必要").
+The lines also go on their own, the panel and the small cards kept
+(chen, 12-07): a right-click on a line opens the app's menu
+(`openRowMenu`, not the card's) with Hide this line alone, which saves
+`noGroupSavings` through `/api/settings/savings` `{"groups":false}`, puts
+`data-group-savings` on the root (from boot.js too, so a reload never
+draws them) and says Settings › General › Advanced brings them back.
+That fold has its row, Savings on group cards, and opens by itself
+while the lines are away. Routing savings On leaves `noGroupSavings`
+as it is, since the lines have their own row; a save of the Settings
+page never changes it (`settingsapi.Merge`). See
+`routing-group-save-hide.test.cjs` and `TestSettingsNoGroupSavings`. It reads nothing but the usage ledger, so it adds
 nothing to a request. See `group_savings_test.go` and
 `routing-group-savings.test.cjs`.
 

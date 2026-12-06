@@ -647,6 +647,60 @@ func TestSettingsNoSavingsPanel(t *testing.T) {
 	}
 }
 
+// A group's saving line's Hide this line (chen, 12-07) hides the line
+// under each group's Tokens row alone (NoGroupSavings): Routing savings,
+// the small cards and the page's panel are kept. A save of the Settings
+// page keeps it, even one that sends it, and Routing savings turned On
+// leaves it, since Settings › General › Advanced has its own row; only
+// the savings route's {"groups"} changes it.
+func TestSettingsNoGroupSavings(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	handler := Handler(nil, nil)
+	boot := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", "/boot.js", nil))
+		return rec.Body.String()
+	}
+	if b := boot(); strings.Contains(b, "noGroupSavings") {
+		t.Fatalf("shown by default, but boot.js = %s", b)
+	}
+	for _, tc := range []struct {
+		path, body               string
+		noSav, noPanel, noGroups bool
+	}{
+		{"/api/settings/savings", `{"groups":false}`, false, false, true},
+		{"/api/settings", `{"theme":"light"}`, false, false, true},
+		{"/api/settings", `{"theme":"light","noGroupSavings":false}`, false, false, true},
+		{"/api/settings/savings", `{"panel":false}`, false, true, true},
+		{"/api/settings/savings", `{"on":false}`, true, true, true},
+		{"/api/settings/savings", `{"on":true}`, false, false, true},
+		{"/api/settings", `{"theme":"dark","noSavings":false}`, false, false, true},
+		{"/api/settings/savings", `{"groups":true}`, false, false, false},
+		{"/api/settings", `{"theme":"dark","noGroupSavings":true}`, false, false, false},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", tc.path, strings.NewReader(tc.body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", tc.path, tc.body, rec.Code, rec.Body)
+		}
+		s := settings.Load()
+		if s.NoSavings != tc.noSav || s.NoSavingsPanel != tc.noPanel || s.NoGroupSavings != tc.noGroups {
+			t.Fatalf("%s %s: NoSavings %v NoSavingsPanel %v NoGroupSavings %v, want %v %v %v", tc.path, tc.body,
+				s.NoSavings, s.NoSavingsPanel, s.NoGroupSavings, tc.noSav, tc.noPanel, tc.noGroups)
+		}
+		if strings.Contains(rec.Body.String(), `"noGroupSavings":true`) != tc.noGroups {
+			t.Fatalf("%s %s: answered %s, want noGroupSavings=%v", tc.path, tc.body, rec.Body, tc.noGroups)
+		}
+		if b := boot(); strings.Contains(b, `"noGroupSavings":true`) != tc.noGroups {
+			t.Fatalf("%s %s: boot.js = %s", tc.path, tc.body, b)
+		}
+	}
+}
+
 // "Models that search by themselves" (Settings › Models › Web search) is
 // set on its own: the endpoint sets it, and a save of the whole page, which
 // doesn't name it, keeps it.

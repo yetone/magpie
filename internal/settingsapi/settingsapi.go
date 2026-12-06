@@ -309,6 +309,9 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	} else {
 		in.NoSavingsCard, in.NoSavingsPanel = cur.NoSavingsCard, cur.NoSavingsPanel
 	}
+	// and each group's saving line, set by its own route alone and not
+	// brought back by On: it has its own row
+	in.NoGroupSavings = cur.NoGroupSavings
 	// nor whether a Quit asks first while agents go through magpie
 	// (zhujiu on Discord), which the Quit question sets too
 	if _, sent := fields["quitNoAsk"]; !sent {

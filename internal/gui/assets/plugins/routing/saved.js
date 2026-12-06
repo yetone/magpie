@@ -108,6 +108,11 @@
   // and left the small cards be (chen, 12-06; settings.NoSavingsPanel)
   if (window.bootPrefs?.noSavingsPanel) document.documentElement.dataset.savingsPanel = "off";
   const panelOff = () => document.documentElement.dataset.savingsPanel === "off";
+  // groupsOff: the line under each group's Tokens row put away alone, by
+  // its right-click Hide this line (client.js) or Settings › General ›
+  // Advanced (chen, 12-07; settings.NoGroupSavings), the panel kept
+  if (window.bootPrefs?.noGroupSavings) document.documentElement.dataset.groupSavings = "off";
+  const groupsOff = () => document.documentElement.dataset.groupSavings === "off";
   // drawnIn: the currency every place was last drawn in
   let drawnIn = "";
   function draw() {
@@ -611,7 +616,8 @@
   }
   // sync: Routing savings as the settings this view last read say
   // (settings.NoSavings, Settings › General's, NoSavingsCard, a small
-  // card's ×, and NoSavingsPanel, the Routing groups page's panel's Hide,
+  // card's ×, NoSavingsPanel, the Routing groups page's panel's Hide, and
+  // NoGroupSavings, each group's saving line's,
   // here or in another window or browser): the page's root
   // marked, the widgets drawn again or hidden, and read for at once when
   // they come back. Settings › General calls it as its save lands, and a
@@ -621,7 +627,7 @@
     // none until a state is read (applyPrefs.painted): till then the
     // root is as boot.js said
     const s = typeof applyPrefs === "function" && applyPrefs.painted ? state.settings : null;
-    if (!s || (!!s.noSavings === off() && !!s.noSavingsCard === cardOff() && !!s.noSavingsPanel === panelOff())) {
+    if (!s || (!!s.noSavings === off() && !!s.noSavingsCard === cardOff() && !!s.noSavingsPanel === panelOff() && !!s.noGroupSavings === groupsOff())) {
       // the currency moved since (a rate read after the first draw)
       if (drawnIn && drawnIn !== sumIn()) draw();
       return;
@@ -633,6 +639,8 @@
     else delete root.savingsCard;
     if (s.noSavingsPanel) root.savingsPanel = "off";
     else delete root.savingsPanel;
+    if (s.noGroupSavings) root.groupSavings = "off";
+    else delete root.groupSavings;
     draw();
     if (!off()) tick(true);
   }
