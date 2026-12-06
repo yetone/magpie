@@ -610,6 +610,19 @@ remote whose read failed, or whose card of the row's family failed there
 with the reason on hover, never a figure and never nothing; a remote that
 holds this computer's key tells why the same way (`errRemoteHeld`). See `routing-remote-windows.test.cjs`.
 
+Every row on the page names a window by its short name in its line, the
+whole name only on hover: `winShort` in `client.js` (5h, 7d, "7d · Opus"
+for a model's own week through app.js's `shortWindow`, a pool's "Gemini ·
+5h", a quota group's name as the user wrote it). A weighed row's figure
+("7d 45% used"), the windows line under its bar, a fold's figure, an
+account routing didn't weigh, a remote's member (`remoteWinsOf`) and the
+Accounts list's carded line and windows line (`winLine`'s `line`) all use
+it; `winsOf`'s whole names (`text`) are for tooltips (Yi_timeL on X: in
+one group, a remote's Claude members said "7d" and its ChatGPT ones "7
+天"; `routing-window-names.test.cjs`). A window entry in the Accounts list
+carries its whole name as `tip`; `title` is kept for why a remote's read
+failed, which keeps the row in sight (`remoteBad`).
+
 The refresh beside the Accounts and keys heading (`#rtReadAllowances`,
 #1834) reads them again by hand: `loadQuotas("all")`, the asked read the
 Usage page's Refresh now makes. It turns while the read is on its way,

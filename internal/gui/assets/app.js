@@ -17913,10 +17913,12 @@ function asOfText(q, short = false) {
     ? text + " · " + t("A cached window has expired; current allowance is unknown") : text;
 }
 
-// shortWindow: "5 hours" as 5h, "7 days" as 7d; any other name as it is.
+// shortWindow: "5 hours" as 5h, "7 days" as 7d, a model's own week
+// "7 days · Opus" as 7d · Opus (Yi_timeL on X: a row beside a "7d" one
+// said "7 天 · Opus"); any other name as it is.
 function shortWindow(name) {
-  const m = /^(\d+)\s*(minute|hour|day|week|month)s?$/i.exec(name || "");
-  return m ? m[1] + { minute: "m", hour: "h", day: "d", week: "w", month: "mo" }[m[2].toLowerCase()] : winWord(name);
+  const m = /^(\d+)\s*(minute|hour|day|week|month)s?(\s*·\s*\S.*)?$/i.exec(name || "");
+  return m ? m[1] + { minute: "m", hour: "h", day: "d", week: "w", month: "mo" }[m[2].toLowerCase()] + (m[3] ? " · " + m[3].replace(/^\s*·\s*/, "") : "") : winWord(name);
 }
 
 // panelWho names a card's account; a name the user gave it is their own

@@ -67,13 +67,14 @@ function serve(lang) {
 }
 
 // the fold's figure: the 7 days window, the mean of 10, 30 and 20, and
-// when the first of them starts again (3d 1h)
+// when the first of them starts again (3d 1h), the window by its short
+// name as every row says it (Yi_timeL on X), its whole name on hover
 const words = {
-  en: ["7 days 20% used", "The mean of 3 accounts on one plan", /^renews in \S/],
-  zh: ["7 天 已用 20%", "同一套餐 3 个账号的平均值", /\S后重置$/],
-  "zh-TW": ["7 天 已用 20%", "同一方案 3 個帳號的平均值", /\S後重置$/],
-  ja: ["7 日 使用済み 20%", "同じプランの 3 アカウントの平均", /\S 後に更新$/],
-  de: ["7 Tage 20% verbraucht", "Mittelwert von 3 Konten mit demselben Tarif", /^Reset in \S/],
+  en: ["7d 20% used", "The mean of 3 accounts on one plan", /^renews in \S/],
+  zh: ["7d 已用 20%", "同一套餐 3 个账号的平均值", /\S后重置$/],
+  "zh-TW": ["7d 已用 20%", "同一方案 3 個帳號的平均值", /\S後重置$/],
+  ja: ["7d 使用済み 20%", "同じプランの 3 アカウントの平均", /\S 後に更新$/],
+  de: ["7d 20% verbraucht", "Mittelwert von 3 Konten mit demselben Tarif", /^Reset in \S/],
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

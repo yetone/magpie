@@ -59,12 +59,14 @@ function serve(lang, asks) {
   };
 }
 
+// each window by its short name, as every row on the page names it
+// (Yi_timeL on X), its whole name on hover (tips)
 const words = {
-  en: { wins: ["5 hours 40% used · resets in 2h", "7 days 12% used · resets in 3d"], unknown: "Allowance unavailable — hover for why" },
-  zh: { wins: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"], unknown: "暂时无法获取额度 — 悬停查看原因" },
-  "zh-TW": { wins: ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"], unknown: "暫時無法取得額度 — 懸停查看原因" },
-  ja: { wins: ["5 時間 使用済み 40% · 2 時間後にリセット", "7 日 使用済み 12% · 3 日後にリセット"], unknown: "利用枠を取得できません — ホバーで理由を表示" },
-  de: { wins: ["5 Stunden 40% verbraucht · Reset in 2 Std.", "7 Tage 12% verbraucht · Reset in 3 T."], unknown: "Kontingent nicht verfügbar — für den Grund darüberfahren" },
+  en: { wins: ["5h 40% used · resets in 2h", "7d 12% used · resets in 3d"], tips: ["5 hours 40% used · resets in 2h", "7 days 12% used · resets in 3d"], unknown: "Allowance unavailable — hover for why" },
+  zh: { wins: ["5h 已用 40% · 2 小时后重置", "7d 已用 12% · 3 天后重置"], tips: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"], unknown: "暂时无法获取额度 — 悬停查看原因" },
+  "zh-TW": { wins: ["5h 已用 40% · 2 小時後重置", "7d 已用 12% · 3 天後重置"], tips: ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"], unknown: "暫時無法取得額度 — 懸停查看原因" },
+  ja: { wins: ["5h 使用済み 40% · 2 時間後にリセット", "7d 使用済み 12% · 3 日後にリセット"], tips: ["5 時間 使用済み 40% · 2 時間後にリセット", "7 日 使用済み 12% · 3 日後にリセット"], unknown: "利用枠を取得できません — ホバーで理由を表示" },
+  de: { wins: ["5h 40% verbraucht · Reset in 2 Std.", "7d 12% verbraucht · Reset in 3 T."], tips: ["5 Stunden 40% verbraucht · Reset in 2 Std.", "7 Tage 12% verbraucht · Reset in 3 T."], unknown: "Kontingent nicht verfügbar — für den Grund darüberfahren" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -88,6 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const denRow = rows.nth(0), elmRow = rows.nth(1), homeRow = rows.nth(2); // listed by name
             // Claude's windows only: Codex's 77% on the same remote is not on Claude's row
             assert.deepEqual(await homeRow.locator(".wins span").allTextContents(), words[lang].wins);
+            assert.equal(await homeRow.locator(".wins").getAttribute("title"), words[lang].tips.join("\n"));
             // a failed read is unknown, with the reason on hover, never a figure
             assert.deepEqual(await denRow.locator(".wins span").allTextContents(), [words[lang].unknown]);
             assert.match(await denRow.locator(".wins span").getAttribute("title"), /connection refused/);

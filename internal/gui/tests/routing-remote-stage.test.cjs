@@ -6,7 +6,9 @@
 // another computer's magpie that routing didn't weigh now says what the
 // Usage page read from there, the card of the provider its model goes to
 // (codex/… Codex's, kimi/… Kimi's plan, never another's), or why it
-// couldn't be read; all of its windows are in the row's tooltip. In every
+// couldn't be read; all of its windows are in the row's tooltip, by their
+// whole names, the line by the short one every row says (Yi_timeL again:
+// "7 天" beside "7d"). In every
 // language, at a window's width and at 420px, in both engines.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -72,11 +74,11 @@ function serve(lang) {
 }
 
 const words = {
-  en: { wins: ["5 hours 40% used · resets in 2h", "7 days 12% used · resets in 3d"], unknown: "Allowance unavailable — hover for why", key: "one key" },
-  zh: { wins: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"], unknown: "暂时无法获取额度 — 悬停查看原因", key: "一个 Key" },
-  "zh-TW": { wins: ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"], unknown: "暫時無法取得額度 — 懸停查看原因", key: "一個 Key" },
-  ja: { wins: ["5 時間 使用済み 40% · 2 時間後にリセット", "7 日 使用済み 12% · 3 日後にリセット"], unknown: "利用枠を取得できません — ホバーで理由を表示", key: "キー 1 つ" },
-  de: { wins: ["5 Stunden 40% verbraucht · Reset in 2 Std.", "7 Tage 12% verbraucht · Reset in 3 T."], unknown: "Kontingent nicht verfügbar — für den Grund darüberfahren", key: "ein Schlüssel" },
+  en: { lines: ["5h 40% used · resets in 2h", "7d 12% used · resets in 3d"], wins: ["5 hours 40% used · resets in 2h", "7 days 12% used · resets in 3d"], unknown: "Allowance unavailable — hover for why", key: "one key" },
+  zh: { lines: ["5h 已用 40% · 2 小时后重置", "7d 已用 12% · 3 天后重置"], wins: ["5 小时 已用 40% · 2 小时后重置", "7 天 已用 12% · 3 天后重置"], unknown: "暂时无法获取额度 — 悬停查看原因", key: "一个 Key" },
+  "zh-TW": { lines: ["5h 已用 40% · 2 小時後重置", "7d 已用 12% · 3 天後重置"], wins: ["5 小時 已用 40% · 2 小時後重置", "7 天 已用 12% · 3 天後重置"], unknown: "暫時無法取得額度 — 懸停查看原因", key: "一個 Key" },
+  ja: { lines: ["5h 使用済み 40% · 2 時間後にリセット", "7d 使用済み 12% · 3 日後にリセット"], wins: ["5 時間 使用済み 40% · 2 時間後にリセット", "7 日 使用済み 12% · 3 日後にリセット"], unknown: "利用枠を取得できません — ホバーで理由を表示", key: "キー 1 つ" },
+  de: { lines: ["5h 40% verbraucht · Reset in 2 Std.", "7d 12% verbraucht · Reset in 3 T."], wins: ["5 Stunden 40% verbraucht · Reset in 2 Std.", "7 Tage 12% verbraucht · Reset in 3 T."], unknown: "Kontingent nicht verfügbar — für den Grund darüberfahren", key: "ein Schlüssel" },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -99,10 +101,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             const row = (code) => page.locator(".rt-stage li", { has: page.locator("code.mdl", { hasText: code }) }).first();
             const st = (code) => row(code).locator("em").first();
             // the windows come with the cards, after the stage is drawn
-            await page.waitForFunction((want) => [...document.querySelectorAll(".rt-stage li")].some((e) => e.textContent.includes("codex/gpt-6.2-sol:medium") && e.textContent.includes(want)), w.wins[0]);
+            await page.waitForFunction((want) => [...document.querySelectorAll(".rt-stage li")].some((e) => e.textContent.includes("codex/gpt-6.2-sol:medium") && e.textContent.includes(want)), w.lines[0]);
             for (const code of ["codex/gpt-6.2-sol:medium", "codex/gpt-6.2-astra:high"]) {
               const said = (await st(code).textContent()).trim();
-              assert.ok(said.startsWith(w.wins[0]), `${code}: ${said}`);
+              assert.ok(said.startsWith(w.lines[0]), `${code}: ${said}`);
               assert.ok(!said.includes(w.key), `${code} still says one key: ${said}`);
               const tip = (await row(code).getAttribute("title")).split("\n");
               for (const x of w.wins) assert.ok(tip.includes(x), `${code} tooltip: ${tip}`);
@@ -113,7 +115,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             }
             // a Kimi plan's member says the plan's window, not the Codex beside it
             const den = (await st("kimi/kimi-k3").textContent()).trim();
-            assert.ok(den.startsWith(w.wins[1]), "den: " + den);
+            assert.ok(den.startsWith(w.lines[1]), "den: " + den);
             assert.ok(!(await row("kimi/kimi-k3").getAttribute("title")).includes("77"), "den shows its Codex");
             // a remote whose cards couldn't be read says so, why on hover
             const attic = row("codex/gpt-6.2-sol").filter({ hasText: "Attic" });

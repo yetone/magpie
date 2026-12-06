@@ -3825,7 +3825,7 @@ function routingPage(part) {
           : b === "expires" && soon ? quota(f, "{n} used · renews in {d} · one whose credits expire sooner goes first", "{n} left · renews in {d} · one whose credits expire sooner goes first", { d: dur(soon - n) })
           : b === "sooner" ? quota(f, "{n} used · one renewing sooner goes first", "{n} left · one renewing sooner goes first")
           : soon ? quota(f, "{n} used · renews in {d}", "{n} left · renews in {d}", { d: dur(soon - n) }) : quota(f, "{n} used", "{n} left");
-      } else if (w.kind === "account") s = (!day && (winsOf(w, card)[0] || cardBalance(w) && t("{n} left", { n: cardBalance(w) }))) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
+      } else if (w.kind === "account") s = (!day && (winParts(w, card)[0]?.line || cardBalance(w) && t("{n} left", { n: cardBalance(w) }))) || (!day && cardError(w) ? t("Allowance unavailable — hover for why") : t("what's left not known yet"));
       // another computer's magpie not weighed here: its card as the Usage
       // page read it from there, or why it couldn't (Yi_timeL on X: its
       // ChatGPT said "one key" under a Claude with its week)
@@ -3864,7 +3864,7 @@ function routingPage(part) {
       // an account's windows each, with when they reset, in its tooltip
       // (#1835), as the windows line under the bar says them. Live only, as
       // the list's are (winsOf).
-      const tip = [w.id, ...(day ? [] : [...winsOf(w, card), cardError(w), ...far.map((x) => x.title || x.text)].filter(Boolean))].join("\n");
+      const tip = [w.id, ...(day ? [] : [...winsOf(w, card), cardError(w), ...far.map((x) => x.title || x.tip || x.text)].filter(Boolean))].join("\n");
       if (row.li.title !== tip) row.li.title = tip;
       // every window the account has, each with what it has left (or used,
       // as the Usage page's setting says) and when it starts again, in the
@@ -5906,7 +5906,9 @@ function routingPage(part) {
     const bar = barWindow(stops.length ? stops : shares);
     const top = bar || ws[0];
     const same = (w) => w.name === top.name && (w.pool || "") === (top.pool || "");
-    const line = (w) => winName(w) + " " + quotaText(w);
+    // (its figure by the window's short name, as every row: winLine; its
+    // whole name on hover)
+    const line = (w) => winName(w) + " " + quotaText(w), said = (w) => winShort(w) + " " + quotaText(w);
     const soon = ws.map((w) => w.firstReset).filter(Boolean).sort()[0];
     // when the figure's window starts again, the soonest of the accounts',
     // as an account's own row says it
@@ -5922,11 +5924,11 @@ function routingPage(part) {
     // laid out as an account's own (winParts): one used up with when it
     // is back, the shortest first (chen on Discord: all of it beside the
     // figure ran to two lines)
-    const head = line(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : "");
+    const head = said(top) + (back > 0 ? " · " + t("renews in {d}", { d: dur(back) }) : "");
     const part = (w) => {
       const at = Date.parse(w.firstReset || w.resetsAt || ""), up = usedUp(w), v = up ? t("used up") : quotaText(w);
       const r = !(at > now()) ? "" : up ? t("back in {d}", { d: dur(at - now()) }) : resetInText(new Date(at));
-      return { k: shortWindow(w.name), v, r, tip: tipLines(winName(w) + " " + v + (r ? " · " + r : ""), w.accounts > 1 && t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts })) };
+      return { k: winShort(w), v, r, tip: tipLines(winName(w) + " " + v + (r ? " · " + r : ""), w.accounts > 1 && t(w.how === "p" ? "The mean of {n} accounts on one plan" : w.how === "u" ? "Unlimited on each of {n} accounts" : "Added up over {n} accounts", { n: w.accounts })) };
     };
     const wins = [...gone, ...more, ...others.filter((w) => !gone.includes(w))].sort((x, y) => windowHours(x) - windowHours(y)).map(part);
     return {
@@ -5939,21 +5941,31 @@ function routingPage(part) {
     };
   }
   // winsOf: each of an account's windows, as the Usage page's card names
-  // it: "5 hours 40% used · resets in 2h"
+  // it, for a tooltip: "5 hours 40% used · resets in 2h"
   function winsOf(w, q) {
     return winParts(w, q).map((p) => p.text);
   }
+  // winShort: a window's short name, the one every row on the page names it
+  // by (5h, 7d, 7d · Opus), as a weighed row's figure and the windows line
+  // under the bar do: a pool's by the pool and its span ("Gemini · 5h"),
+  // a group's as the user named it, never shortened or translated (winName)
+  function winShort(x) { return x.group ? x.name : x.pool && x.window ? x.pool + " · " + shortWindow(x.window) : shortWindow(x.name); }
+  // winLine: one window of a card in parts: its short name (k), what is
+  // used or left (v), when it resets (r); line as a row says it ("7d 40%
+  // used · resets in 2h"; Yi_timeL on X: a remote's ChatGPT said "7 天"
+  // under a Claude that said "7d"), text and tip by its whole name, for
+  // hover
+  function winLine(x) {
+    const at = x.resetsAt ? new Date(x.resetsAt) : null, v = quotaText(x), k = winShort(x), r = at ? resetInText(at) : "";
+    return { x, k, v, r, line: k + " " + v + (r ? " · " + r : ""),
+      text: winName(x) + " " + v + (r ? " · " + r : ""),
+      tip: winName(x) + " " + v + (at ? " · " + resetText(at) : "") };
+  }
   // winParts: the same windows in parts, for the accounts' list to lay out
   // alike on every row (zwm_vincent on X: one row said its 5 hours, the
-  // next its week): the window's short name, what is used or left, and
-  // when it resets. q: the card, cardOf(w) unless a seat's (seatCard)
+  // next its week). q: the card, cardOf(w) unless a seat's (seatCard)
   function winParts(w, q = cardOf(w)) {
-    return q ? (familyWindows(q.windows) || []).map((x) => {
-      const at = x.resetsAt ? new Date(x.resetsAt) : null, v = quotaText(x);
-      return { x, q, k: shortWindow(x.name), v, r: at ? resetInText(at) : "",
-        text: winName(x) + " " + v + (at ? " · " + resetInText(at) : ""),
-        tip: winName(x) + " " + v + (at ? " · " + resetText(at) : "") };
-    }) : [];
+    return q ? (familyWindows(q.windows) || []).map((x) => ({ ...winLine(x), q })) : [];
   }
 
   // remoteWinsOf: the windows of the accounts signed in on another
@@ -6000,7 +6012,8 @@ function routingPage(part) {
     for (const q of cards) {
       const who = cards.length > 1 && q.user ? quotaShown(q).text + ": " : "";
       for (const x of familyWindows(q.windows) || []) {
-        out.push({ text: who + winName(x) + " " + quotaText(x) + (x.resetsAt ? " · " + resetInText(new Date(x.resetsAt)) : "") });
+        const p = winLine(x);
+        out.push({ text: who + p.line, tip: who + p.text });
       }
     }
     return out;
@@ -6227,8 +6240,8 @@ function routingPage(part) {
         // routing weighs no figure for it (every window of its card is set
         // aside, as a plugin's pooled Cursor plan is), but the Usage page
         // read what it has left: that is said, not "not known" (X)
-        const card = day ? [] : winsOf(w);
-        if (card.length) { st = card[0]; carded = true; }
+        const card = day ? [] : winParts(w);
+        if (card.length) { st = card[0].line; carded = true; }
         else if (!day && (readError = cardError(w))) st = t("Allowance unavailable — hover for why");
         else st = t("what's left not known yet");
       } else st = "";
@@ -6249,10 +6262,12 @@ function routingPage(part) {
       // the Usage page read them (#1833): the figure is the one window
       // routing went by, the others on hover and on the Usage page. Live
       // only: a kept day's requests were weighed by readings long gone.
-      const ws = day ? [] : [...(grid ? [] : winsOf(w).map((text) => ({ text }))), ...remoteWinsOf(w)];
+      // (each by its short name, its whole name on hover: tip; a title is
+      // why a remote's read failed)
+      const ws = day ? [] : [...(grid ? [] : winParts(w).map((p) => ({ text: p.line, tip: p.text }))), ...remoteWinsOf(w)];
       const figure = !!st && (resting || w.known || w.unlisted || w.noURL || carded);
       if (resting && restTip(a.rest)) stEl.title = restTip(a.rest);
-      else if (figure && (ws.length || asOf)) stEl.title = [...ws.map((x) => x.text), asOf].filter(Boolean).join("\n");
+      else if (figure && (ws.length || asOf)) stEl.title = [...ws.map((x) => x.tip || x.text), asOf].filter(Boolean).join("\n");
       else if (readError) stEl.title = readError;
       row.append(name, stEl);
       const balance = keyBalanceCard(w, balanceCards);
@@ -6294,8 +6309,8 @@ function routingPage(part) {
       // the line on hover
       if (ws.length && !figure) {
         const line = el("div", "wins");
-        line.append(...ws.map((x) => { const e = el("span", "", x.text); if (x.title) e.title = x.title; return e; }));
-        if (ws.length > 1) line.title = ws.map((x) => x.text).join("\n");
+        line.append(...ws.map((x) => { const e = el("span", "", x.text); if (x.title || x.tip) e.title = x.title || x.tip; return e; }));
+        if (ws.length > 1) line.title = ws.map((x) => x.tip || x.text).join("\n");
         row.append(line);
       }
       row.append(tally);
