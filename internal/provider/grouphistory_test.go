@@ -189,3 +189,55 @@ func TestUnreadableGroupHistoryLeftAlone(t *testing.T) {
 		t.Fatal("an unreadable history read as empty")
 	}
 }
+
+// A version is restored whole: what it left unset (masking following
+// Settings, no gateway keys, its members in their own order) is unset
+// again, not kept from the version restored over (ManTouMT, #9101).
+// SaveGroup reads "" and nil as a caller that doesn't know of them.
+func TestRestoreGroupClearsWhatTheVersionLeftUnset(t *testing.T) {
+	historySandbox(t)
+	if err := SaveGroup(Group{ID: "mask", Name: "Mask", Members: []string{"a/x"}, Match: []string{"a/*"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveGroup(Group{ID: "mask", Name: "Mask", Members: []string{"a/x"}, Match: []string{"a/*"},
+		Redact: RedactOn, Keys: []string{"gw-key-1"}, Placed: []string{"a/z", "a/x", "a/y"}}); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() Group {
+		t.Helper()
+		gs, err := StoredGroups()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range gs {
+			if g.ID == "mask" {
+				return g
+			}
+		}
+		t.Fatal("mask is gone")
+		return Group{}
+	}
+	if g := stored(); g.Redact != RedactOn || !slices.Equal(g.Keys, []string{"gw-key-1"}) || len(g.Placed) == 0 {
+		t.Fatalf("v2 saved as %q %v %v", g.Redact, g.Keys, g.Placed)
+	}
+	if err := RestoreGroup("mask", 1); err != nil {
+		t.Fatal(err)
+	}
+	if g := stored(); g.Redact != "" || g.Keys != nil || g.Placed != nil {
+		t.Fatalf("v1 restored with v2's redact %q, keys %v, placed %v", g.Redact, g.Keys, g.Placed)
+	}
+	// and v2's are restored as they were
+	if err := RestoreGroup("mask", 2); err != nil {
+		t.Fatal(err)
+	}
+	if g := stored(); g.Redact != RedactOn || !slices.Equal(g.Keys, []string{"gw-key-1"}) || !slices.Equal(g.Placed, []string{"a/z", "a/x", "a/y"}) {
+		t.Fatalf("v2 restored as %q %v %v", g.Redact, g.Keys, g.Placed)
+	}
+	// an ordinary save that doesn't know of them still leaves them be
+	if err := SaveGroup(Group{ID: "mask", Name: "Mask 2", Members: []string{"a/x"}, Match: []string{"a/*"}}); err != nil {
+		t.Fatal(err)
+	}
+	if g := stored(); g.Redact != RedactOn || !slices.Equal(g.Keys, []string{"gw-key-1"}) || len(g.Placed) == 0 {
+		t.Fatalf("a save that sent none of them changed them: %q %v %v", g.Redact, g.Keys, g.Placed)
+	}
+}

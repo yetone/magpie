@@ -303,5 +303,6 @@ func RestoreGroup(id string, v int) error {
 		delete(restoring.to, id)
 		restoring.Unlock()
 	}()
-	return SaveGroup(g)
+	// the version whole: what it left unset is unset again (#9101)
+	return saveGroup(g, true)
 }

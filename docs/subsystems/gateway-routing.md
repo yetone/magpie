@@ -369,7 +369,14 @@ can't be read is never written over, and the save goes through.
 `POST /api/groups/history` lists a group's versions;
 `POST /api/groups/restore` (`RestoreGroup`) saves version `version` as a
 new `restored` version, so going back can be undone, keeping whether the
-group is on and its pick when the version has that model. The Routing
+group is on and its pick when the version has that model. The version is
+saved whole (`saveGroup(g, true)`): what it left unset is unset again
+(masking that follows Settings, no gateway `Keys`, no `Placed` order),
+where `SaveGroup` reads `""` and nil as a caller that doesn't know of
+them and keeps the saved group's (#9101,
+`TestRestoreGroupClearsWhatTheVersionLeftUnset`). `Former` is kept from
+the group, since a version from before a rename never knew its old ids.
+The Routing
 page opens it from History in a group's row menu or editor heading
 (`historySheet`): the versions newest first, each with the fields it
 changed, and the picked one told apart field by field from Now (or Now
@@ -379,7 +386,7 @@ empty (`match`, `levels`, `accounts`, `keys` and the others marked
 `omitempty`) is an empty list there, and adding or removing one is told
 item by item (`histVal`; #9083, where the sheet threw and never opened).
 `TestGroupHistory*`, `TestUnreadableGroupHistoryLeftAlone`,
-`group-history.test.cjs`.
+`TestRestoreGroupClearsWhatTheVersionLeftUnset`, `group-history.test.cjs`.
 
 ## Codex titles, descriptions, summaries and predictions
 
