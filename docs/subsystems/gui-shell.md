@@ -1074,8 +1074,15 @@ each place is drawn again once it is in. All three come from
   A pool's own window holds its pool's windows only: Antigravity's
   Claude & GPT week used up holds that pool's 5 hours, not Gemini's.
   Not the other way: a week with room behind five hours used up keeps
-  it. The tooltip counts how many were held; each account's own card
-  still shows the vendor's figure;
+  it. Nor a window that tells neither a reset nor a length (`outlasts`):
+  credits kept until their batches expire, as MiniMax Code's beside an
+  M Plan, are still there once the plan's 5 hours or week starts again.
+  Before, a paid account's 20,429.4 credits left were held by its 5
+  hours used up and counted as none, so two accounts read 5,658.57 of
+  61,200 left, not 26,087.97 (CryptoSarom on X,
+  `TestHeldWindowsLeaveCreditsThatDontStartAgain`). The tooltip counts
+  how many were held; each account's own card still shows the vendor's
+  figure;
 - only what two or more accounts have goes together; family and pool
   stay, so `familyWindows` folds the result as an account's;
 - the accounts' own balances (a card's `balance`, "1,200 credits",
