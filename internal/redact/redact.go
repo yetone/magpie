@@ -1616,6 +1616,11 @@ func (r rule) takes(s string, a, b int, ok func(string) bool) bool {
 // value o allows is left as it is, and one of a kind o warns of is left
 // and told. o.Seen, where set, is told of each.
 //
+// Where one of two overlapping values is the user's own (a rule or a
+// word of theirs), what the other has past it is masked still, as a
+// value of its own (pastUsers): the user's rule adds to what is masked
+// and never stops magpie's from masking.
+//
 // The user's Masked words win over Never mask: a value on both lists is
 // masked, and so is a word inside a value Never mask lets go, since of
 // two things the user asked for the one that keeps the value from the
@@ -1660,8 +1665,16 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 		}
 		return text
 	}
+	nextBy := "" // the finder of the value that ends at next
 	for _, f := range found {
-		if f.start < next || f.start < kept && f.by != ByWord {
+		if f.start < next {
+			a, ok := pastUsers(s, f, next, nextBy)
+			if !ok {
+				continue
+			}
+			f.start = a
+		}
+		if f.start < kept && f.by != ByWord {
 			continue
 		}
 		v := s[f.start:f.end]
@@ -1675,7 +1688,7 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 			kept = max(kept, f.end)
 			continue
 		}
-		next = f.end
+		next, nextBy = f.end, f.by
 		act := o.Actions[f.kind]
 		if act != Warn && act != Block {
 			act = ""
@@ -1706,6 +1719,27 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 	}
 	b.WriteString(s[last:])
 	return b.String(), n
+}
+
+// pastUsers is where the part of f, a value that starts before next, the
+// end of the value masked before it (found by winner), starts past that
+// value, with the separators there (/ . : and spaces) left out; false
+// when there is no such part of minCustomLen bytes or more, or neither
+// value is the user's own. A user's rule for a domain took
+// "aaa.com.cn" out of https://aaa.com.cn/2dP9…vud/, and the token
+// another finder had from "cn/" on went as written, while with no rule
+// for the domain it was masked (LisonFan, #8552). Between magpie's own
+// finders the first and longest wins, as before.
+func pastUsers(s string, f span, next int, winner string) (int, bool) {
+	users := func(by string) bool { return by == ByYours || by == ByWord }
+	if f.end <= next || !users(f.by) && !users(winner) {
+		return 0, false
+	}
+	a := next
+	for a < f.end && s[a] < utf8.RuneSelf && !wordByte(s[a]) {
+		a++
+	}
+	return a, f.end-a >= minCustomLen
 }
 
 // allows says the user lets v, found as kind, go as written
