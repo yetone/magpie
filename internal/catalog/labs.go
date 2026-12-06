@@ -143,7 +143,7 @@ func Describe(id, name string) Model {
 	m := Model{ID: id, Name: strings.TrimSpace(name)}
 	if m.Name == "" || m.Name == id {
 		m.Name = id
-		if n := NameOf(id); n != "" {
+		if n := NameFor(id); n != "" {
 			m.Name = n
 		}
 	}

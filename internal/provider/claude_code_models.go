@@ -220,7 +220,14 @@ func claudeModels() []catalog.Model {
 				continue
 			}
 			have[x.id] = true
-			m := catalog.Describe(x.id, x.name)
+			// Claude Code's label is its menu's short one ("Fable",
+			// "Mythos 5.2"); the model's name is Anthropic's, Claude
+			// Mythos 5.2 (shangyuan0818 on X)
+			name := x.name
+			if n := catalog.NameFor(x.id); n != "" {
+				name = n
+			}
+			m := catalog.Describe(x.id, name)
 			m.Provider = "anthropic"
 			if m.Context == 0 {
 				m.Context = x.context

@@ -126,7 +126,9 @@ func (p Provider) listed() []catalog.Model {
 		if p.ID == "devin" { // with the variants the user picked
 			return withDevinContexts(devinCollapse(known, nil, p.Models))
 		}
-		return known
+		// named as a fetched list is: Codex's "GPT-6.2-Sol" as OpenAI
+		// names it, a plugin's bare ids by the model's name
+		return catalog.Named(known)
 	}
 	if p.defaultPlanCatalog() != "" {
 		if ms := p.planModels(nil); len(ms) > 0 {

@@ -68,6 +68,7 @@ func TestClaudeAccountListsGatedModels(t *testing.T) {
 	claudeCodeState(t, filepath.Join(home, ".claude.json"), "iebb@example.com",
 		[]map[string]any{
 			{"value": "claude-mythos-5-1[1m]", "label": "Mythos 5.1", "description": "Restricted research model"},
+			{"value": "claude-mythos-5-2[1m]", "label": "Mythos", "description": "Mythos 5.2 · Restricted research model"},
 			{"value": nil, "label": "Default", "description": "Recommended"},
 			{"value": "claude-opus-3", "label": "Opus 3", "description": "Retired", "disabled": true},
 		},
@@ -86,8 +87,24 @@ func TestClaudeAccountListsGatedModels(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("Claude account's list has no Mythos 5.1: %v", modelIDs(ms))
 	}
-	if m := ms[i]; m.Name != "Mythos 5.1" || m.Context != 1_000_000 || m.Output != 128_000 || !m.Reasoning || len(m.Efforts) == 0 {
+	// named as Anthropic names it, not by Claude Code's menu label
+	// (shangyuan0818 on X): the lab file's name for Mythos 5.1, and
+	// Anthropic's rule for Mythos 5.2, which no catalog names
+	if m := ms[i]; m.Name != "Claude Mythos 5.1" || m.Context != 1_000_000 || m.Output != 128_000 || !m.Reasoning || len(m.Efforts) == 0 {
 		t.Errorf("Mythos 5.1 = %+v", m)
+	}
+	if j := slices.IndexFunc(ms, func(m catalog.Model) bool { return m.ID == "claude-mythos-5-2" }); j < 0 || ms[j].Name != "Claude Mythos 5.2" {
+		t.Errorf("Mythos 5.2 in %v", ms)
+	}
+	if n := ShownNames()["claude/claude-mythos-5-2"]; n != "Claude Mythos 5.2" {
+		t.Errorf("Usage names claude/claude-mythos-5-2 %q", n)
+	}
+	// a name the user gave it is still theirs
+	if err := SetModelName("claude/claude-mythos-5-2", "mine"); err != nil {
+		t.Fatal(err)
+	}
+	if n := ShownNames()["claude/claude-mythos-5-2"]; n != "mine" {
+		t.Errorf("the user's name gave way: %q", n)
 	}
 	if slices.Contains(modelIDs(ms), "claude-opus-3") {
 		t.Error("a disabled option listed")
@@ -266,7 +283,7 @@ func TestClaudeCodeCatalogV2Models(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("Fable 5.2 from the version-2 catalog not listed: %v", modelIDs(ms))
 	}
-	if m := ms[i]; m.Name != "Fable 5.2" || m.Context != 1_000_000 || m.Output != 128_000 || !m.Reasoning || !slices.Equal(m.Efforts, []string{"low", "medium", "high"}) {
+	if m := ms[i]; m.Name != "Claude Fable 5.2" || m.Context != 1_000_000 || m.Output != 128_000 || !m.Reasoning || !slices.Equal(m.Efforts, []string{"low", "medium", "high"}) {
 		t.Errorf("Fable 5.2 = %+v", m)
 	}
 	if own := modelIDs(ClaudeCodeModels()); !slices.Contains(own, "claude-fable-5-2") {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/testenv"
 )
@@ -318,5 +319,60 @@ func TestCodexVersionNotRerun(t *testing.T) {
 func TestCodexFallbackListsUltrafast(t *testing.T) {
 	if newerVersion(codexClientVersion, "0.166.0") != codexClientVersion {
 		t.Fatalf("models asked for as Codex %s, which is listed no Ultrafast", codexClientVersion)
+	}
+}
+
+// A model Codex's list names with OpenAI's name written another way
+// ("GPT-6.2-Sol", as its models_cache.json has it) reads as OpenAI names
+// it, on every page that names it (shangyuan0818 on X: Usage › Requests);
+// a name no catalog has stays Codex's, and the user's own is theirs.
+func TestCodexModelsNamedAsOpenAINamesThem(t *testing.T) {
+	home := signIn(t)
+	writeFile(t, filepath.Join(home, ".codex", "models_cache.json"), map[string]any{
+		"models": []any{map[string]any{"slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "visibility": "list", "priority": 1}},
+	})
+	os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755)
+	os.WriteFile(catalog.CachePath(), []byte(`{"openai": {"models": {
+		"gpt-6.2-sol": {"id": "gpt-6.2-sol", "name": "GPT-6.2 Sol"}}}}`), 0o644)
+	os.WriteFile(catalog.LabsPath(), []byte(`{
+		"openai/gpt-6.2-sol": {"id": "openai/gpt-6.2-sol", "name": "GPT-6.2 Sol"}}`), 0o644)
+	catalog.Reset()
+	t.Cleanup(catalog.Reset)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"models": [
+			{"slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "visibility": "list", "priority": 1},
+			{"slug": "gpt-6.2-luna", "display_name": "GPT-6.2-Luna Preview", "visibility": "list", "priority": 2}]}`))
+	}))
+	defer fake.Close()
+	old := CodexBase
+	CodexBase = fake.URL + "/backend-api/codex"
+	t.Cleanup(func() { CodexBase = old })
+
+	p, ok := find(All(), "codex")
+	if !ok {
+		t.Fatal("no codex account")
+	}
+	// before magpie has fetched the account's list: Codex CLI's cache
+	if ms := p.Available(); len(ms) != 1 || ms[0].Name != "GPT-6.2 Sol" {
+		t.Errorf("from Codex CLI's cache: %+v", ms)
+	}
+	if _, err := p.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, m := range p.Available() {
+		names[m.ID] = m.Name
+	}
+	if names["gpt-6.2-sol"] != "GPT-6.2 Sol" || names["gpt-6.2-luna"] != "GPT-6.2-Luna Preview" {
+		t.Errorf("names %v", names)
+	}
+	if n := ShownNames()["codex/gpt-6.2-sol"]; n != "GPT-6.2 Sol" {
+		t.Errorf("Usage names codex/gpt-6.2-sol %q", n)
+	}
+	if err := SetModelName("codex/gpt-6.2-sol", "sol"); err != nil {
+		t.Fatal(err)
+	}
+	if n := ShownNames()["codex/gpt-6.2-sol"]; n != "sol" {
+		t.Errorf("the user's name gave way: %q", n)
 	}
 }
