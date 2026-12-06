@@ -76,11 +76,15 @@ func renameRefs(renamed func(ref string) (string, bool), rename func() error) ([
 		key, val string
 	}
 	var moves []move
+	var kept []*Agent
 	for _, a := range Detected() {
 		// a provider named magpie written by hand is the user's, the
 		// models it names too (handWired)
 		if a.handWired() {
 			continue
+		}
+		if a.renameKept != nil {
+			kept = append(kept, a)
 		}
 		vals := a.Values()
 		for _, f := range a.Fields {
@@ -127,6 +131,10 @@ func renameRefs(renamed func(ref string) (string, bool), rename func() error) ([
 	}
 	if err := rename(); err != nil {
 		return nil, err
+	}
+	// what magpie remembers moves first: a field's Set reads it
+	for _, a := range kept {
+		a.renameKept(renamed)
 	}
 	var moved []string
 	for _, m := range moves {

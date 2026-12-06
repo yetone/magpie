@@ -2020,6 +2020,11 @@ func piLikeKeyed(at place, id, name, dir string, key func() string) *Agent {
 			piSubagentGoneRename(subGone, from, to)
 			return rename(from, to)
 		}
+		// and before the field itself moves with a provider or group
+		// renamed, so its Set reads the sync's record by the new id
+		a.renameKept = func(renamed func(ref string) (string, bool)) {
+			piSubagentGoneRenamed(subGone, renamed)
+		}
 		// and the level it runs them at, whatever model they are on
 		a.Fields = append(a.Fields, piSubagentEffortField(at, id, dir, path))
 		// the protocol it asks magpie's models on (pi_protocol.go)

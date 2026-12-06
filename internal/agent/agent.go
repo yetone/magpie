@@ -331,6 +331,11 @@ type Agent struct {
 	// off provider from onto to, the rest of each kept; it answers whether
 	// any moved. The fields themselves are RenameProvider's.
 	RenameRefs func(from, to string) (bool, error)
+	// renameKept, for an agent magpie remembers models of beyond its
+	// config (Pi's subagent pick a sync took off), moves those records to
+	// the refs renamed maps them to. A provider's or group's rename runs
+	// it before the fields move, whose Set reads them.
+	renameKept func(renamed func(ref string) (string, bool))
 	// Check, for an agent magpie wires in beyond its model field, says what
 	// of that wiring is gone while the model is still one of magpie's —
 	// something else rewrote the config — or "" when it is all there
