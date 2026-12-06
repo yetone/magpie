@@ -714,11 +714,13 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 		v.Sets = append(v.Sets, SetView{ID: s.ID, Name: s.Name, Text: setText(l.textPath(s.ID)), On: s.On, Agents: slices.Clone(s.Agents), Picked: s.Picked, File: s.File})
 	}
 	var keys []string
+	keyOf := map[string]string{}
 	for _, t := range targets {
 		if t.Instructions == "" {
 			continue
 		}
 		keys = append(keys, filepath.Clean(t.Instructions)+"\x00"+t.Field)
+		keyOf[t.Agent.ID] = keys[len(keys)-1]
 		id := t.Agent.ID
 		ai := AgentInstructions{Agent: id, Name: t.Agent.Name, Icon: t.Agent.Icon, Path: t.Instructions,
 			On: slices.Contains(l.Instructions.Agents, id), Extra: readText(extraPath(id)), Profile: t.Profile}
@@ -742,10 +744,21 @@ func (l *Library) instructionsView(targets []*Target, asleep []*agent.Agent) *In
 			keys = append(keys, "asleep\x00"+ai.Asleep+"\x00"+ai.Path)
 		}
 	}
-	// an agent on another computer syncing this library (elsewhere.go)
-	for _, ai := range l.elsewhereInstructions(onHere(targets, asleep)) {
+	// an agent on another computer syncing this library (elsewhere.go);
+	// one reading the file there of an agent listed here is that one's
+	// row (twinsHere: the Mac's agy, the Antigravity listed here)
+	here := onHere(targets, asleep)
+	twins := awayHere(here)
+	for _, ai := range l.elsewhereInstructions(here) {
 		v.Agents = append(v.Agents, ai)
-		keys = append(keys, "elsewhere\x00"+strings.Join(ai.Elsewhere, "\n")+"\x00"+ai.Path)
+		k := "elsewhere\x00" + strings.Join(ai.Elsewhere, "\n") + "\x00" + ai.Path
+		for _, id := range twins[ai.Agent] {
+			if keyOf[id] != "" {
+				k = keyOf[id]
+				break
+			}
+		}
+		keys = append(keys, k)
 	}
 	v.Agents = oneRowAFile(v.Agents, keys)
 	return v

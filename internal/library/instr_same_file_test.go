@@ -178,3 +178,100 @@ func TestOneInstructionsRowAFileElsewhere(t *testing.T) {
 		t.Errorf("goose's twins: %v", g)
 	}
 }
+
+// ggbr's case on Skills (v0.1.58xx): Antigravity is on this computer, and
+// the Mac syncing the library has Antigravity and agy, both reading its
+// ~/.gemini/config. The Mac's Antigravity is listed as this computer's,
+// so the Mac's agy was listed as an agent of its own, a second
+// Antigravity icon on every Skills row; yet the Mac gives agy whatever
+// Antigravity has. The two are twins here: one chip, one Instructions row.
+func TestTwinOnAnotherComputerOfOneHere(t *testing.T) {
+	h := sandbox(t)
+	write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
+	if targetByID("agy") != nil {
+		t.Skip("agy is found here")
+	}
+	cfg := "/Users/mo/.gemini/config"
+	sh := func() *shape {
+		return &shape{Instructions: cfg + "/GEMINI.md", MCP: cfg + "/mcp_config.json", Skills: cfg + "/skills"}
+	}
+	if err := SetElsewhere(nil, []Computer{{ID: "mac", Name: "Mo's Mac", At: time.Now(), Agents: []HereAgent{
+		{ID: "agy", Name: "Antigravity CLI", Icon: "antigravity-color", Shape: sh()},
+		{ID: "antigravity", Name: "Antigravity", Icon: "antigravity-color", Shape: sh()},
+		{ID: "goose", Name: "Goose", Shape: &shape{Skills: "/Users/mo/.agents/skills"}},
+		{ID: "kimi", Name: "Kimi Code", Shape: &shape{Skills: "/Users/mo/.agents/skills"}},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	lv, err := Read(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twins := map[string][2][]string{}
+	for _, a := range lv.Agents {
+		twins[a.ID] = [2][]string{a.SameSkills, a.SameMCP}
+	}
+	if g := twins["agy"]; !slices.Equal(g[0], []string{"antigravity"}) || !slices.Equal(g[1], []string{"antigravity"}) {
+		t.Errorf("the Mac's agy's twins: %v", g)
+	}
+	if g := twins["antigravity"]; !slices.Equal(g[0], []string{"agy"}) || !slices.Equal(g[1], []string{"agy"}) {
+		t.Errorf("this computer's Antigravity's twins: %v", g)
+	}
+	// ~/.agents/skills, which many read, makes no twins
+	if g := twins["goose"]; len(g[0]) != 0 || len(g[1]) != 0 {
+		t.Errorf("goose's twins: %v", g)
+	}
+
+	v, err := ReadInstructions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []AgentInstructions
+	for _, a := range v.Agents {
+		if a.Agent == "agy" || a.Agent == "antigravity" || slices.Contains(a.Same, "agy") {
+			rows = append(rows, a)
+		}
+	}
+	if len(rows) != 1 || rows[0].Agent != "antigravity" || !slices.Equal(rows[0].Same, []string{"agy"}) || rows[0].Name != "Antigravity · Antigravity CLI" ||
+		rows[0].Path != filepath.Join(h, ".gemini/config/GEMINI.md") {
+		t.Fatalf("Antigravity's instructions rows: %+v", rows)
+	}
+}
+
+// With the Mac's agy reading a folder of its own there, it is no twin of
+// the Antigravity here.
+func TestNoTwinOnAnotherComputerReadingItsOwn(t *testing.T) {
+	h := sandbox(t)
+	write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
+	if targetByID("agy") != nil {
+		t.Skip("agy is found here")
+	}
+	if err := SetElsewhere(nil, []Computer{{ID: "mac", Name: "Mo's Mac", At: time.Now(), Agents: []HereAgent{
+		{ID: "agy", Name: "Antigravity CLI", Icon: "antigravity-color", Shape: &shape{Instructions: "/Users/mo/.agy/GEMINI.md", MCP: "/Users/mo/.agy/mcp.json", Skills: "/Users/mo/.agy/skills"}},
+		{ID: "antigravity", Name: "Antigravity", Icon: "antigravity-color", Shape: &shape{Instructions: "/Users/mo/.gemini/config/GEMINI.md", MCP: "/Users/mo/.gemini/config/mcp_config.json", Skills: "/Users/mo/.gemini/config/skills"}},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	lv, err := Read(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range lv.Agents {
+		if (a.ID == "agy" || a.ID == "antigravity") && (len(a.SameSkills) > 0 || len(a.SameMCP) > 0) {
+			t.Errorf("%s's twins: %v %v", a.ID, a.SameSkills, a.SameMCP)
+		}
+	}
+	v, err := ReadInstructions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, a := range v.Agents {
+		if a.Agent == "agy" || a.Agent == "antigravity" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d instructions rows, want 2", n)
+	}
+}
