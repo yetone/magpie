@@ -534,16 +534,22 @@ function routingPage(part) {
   const setAttr = (e, k, v) => { if (e.getAttribute(k) !== v) e.setAttribute(k, v); };
   // rerun: a class's animation played again from its start. Taking the
   // class off and reading offsetWidth to start it again laid the whole page
-  // out, three or four times a request (gpboyer2, #3731): a running one is
-  // rewound, and the class comes off when it ends, so putting it on again
-  // starts it with no layout
-  const replaying = new WeakSet();
+  // out, three or four times a request (gpboyer2, #3731). The class comes
+  // off when its animation ends, or is cut short, so putting it on again
+  // starts it with nothing read. One still playing plays on: rewinding it
+  // asked the element for its animations, which works every style on the
+  // page out first, a few times a request, and with many accounts open and
+  // requests coming several a second that was the page's biggest cost
+  // (@shittosurunano on X: 账号很多且展开，高并发时很卡顿)
+  const replaying = new WeakMap(); // element → the animations rerun plays on it
   const rerun = (e, cls, name) => {
-    const a = e.getAnimations?.().find((x) => x.animationName === name);
-    if (a) { a.currentTime = 0; return; }
-    if (!replaying.has(e)) {
-      replaying.add(e);
-      e.addEventListener("animationend", (ev) => { if (ev.target === e && ev.animationName === name) e.classList.remove(cls); });
+    let names = replaying.get(e);
+    if (!names) replaying.set(e, names = new Set());
+    if (!names.has(name)) {
+      names.add(name);
+      const off = (ev) => { if (ev.target === e && ev.animationName === name) e.classList.remove(cls); };
+      e.addEventListener("animationend", off);
+      e.addEventListener("animationcancel", off);
     }
     e.classList.add(cls);
   };
@@ -2675,7 +2681,8 @@ function routingPage(part) {
     const a = Math.max(0, Math.floor(s0 / 8) * 8 - 64), z = Math.ceil(s1 / 8) * 8 + 64;
     return a <= 0 && z >= len ? "" : `0 ${a} ${"3 5 ".repeat((z - a) / 8)}0 ${Math.ceil(len) + 64}`;
   };
-  $("#view-routing").addEventListener("scroll", (e) => { scrolled = e.currentTarget.scrollTop; flowSoon(); if (win) placeSoon(); }, { passive: true });
+  let scrollAt = -1e9; // when the reader last scrolled the page or its list (bird)
+  $("#view-routing").addEventListener("scroll", (e) => { scrolled = e.currentTarget.scrollTop; scrollAt = performance.now(); flowSoon(); if (win) placeSoon(); }, { passive: true });
 
   // with hundreds of keys open (#3164) only the keys near sight are in the
   // list: a run of the others is one gap as tall as they are, and a key in
@@ -5482,7 +5489,7 @@ function routingPage(part) {
     if (winSoon || !reqs.classList.contains("win")) return;
     winSoon = requestAnimationFrame(() => { winSoon = 0; if (reqs.classList.contains("win")) drawList(); });
   };
-  reqs.addEventListener("scroll", redrawList, { passive: true });
+  reqs.addEventListener("scroll", () => { scrollAt = performance.now(); redrawList(); }, { passive: true });
   new ResizeObserver(redrawList).observe(reqs);
   // morphRow makes old what neu is, keeping old's nodes wherever they are
   // of the same kind (context.js's morph); a row's handler is its own,
@@ -6359,9 +6366,21 @@ function routingPage(part) {
 
   // renderAll redraws once a frame, however many trace updates and plays
   // asked for it in between (#308), and not at all while nobody sees the
-  // page: coming back into sight redraws it (see resume)
-  let drawing = 0, painting = 0;
-  function renderAll() { if (!drawing) drawing = requestAnimationFrame(drawAll); }
+  // page: coming back into sight redraws it (see resume). A draw the
+  // gateway's answers ask for (paced) waits, after one that took long,
+  // twice as long as it took, so they never take more than a third of the
+  // page's time: with many accounts open and requests several a second,
+  // every frame drew the whole page again, and scrolling it stuttered
+  // (@shittosurunano on X). Any other draw (the reader's, a quota come
+  // in) is the next frame's, a paced one waiting included.
+  let drawing = 0, painting = 0, pacing = 0, drawnAt = -1e9, drawCost = 0;
+  function renderAll(paced) {
+    if (drawing) return;
+    const wait = paced ? Math.min(250, drawnAt + 3 * drawCost - performance.now()) : 0;
+    if (wait > 8) { if (!pacing) pacing = setTimeout(() => { pacing = 0; renderAll(); }, wait); return; }
+    clearTimeout(pacing); pacing = 0;
+    drawing = requestAnimationFrame(drawAll);
+  }
   // paintNumbers: a reply's running numbers, in its row and on the stage,
   // once a frame; a whole draw on its way paints them too
   function paintNumbers() {
@@ -6379,7 +6398,10 @@ function routingPage(part) {
   function drawAll() {
     drawing = 0;
     if (!shown()) return;
+    const t0 = performance.now();
     render(); renderLog(); renderHist();
+    drawnAt = performance.now();
+    drawCost = drawnAt - t0;
   }
   const newest = () => (day ? past : [...routes.values()]).filter(matchesPurpose).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
   // told: the request the live card tells of. Following the newest, with
@@ -6412,14 +6434,25 @@ function routingPage(part) {
     + '<path class="bar" d="M-14.6 -5.6C-15.4 -10.4 -13.8 -14.4 -10.4 -17.2"/></g>'
     + "</g></g>";
 
+  // A magpie flies only while there is room in the sky and the reader
+  // isn't scrolling: with dozens of requests under way, each one's magpie
+  // beat its wings in every frame, and scrolling through the accounts the
+  // page stuttered and flashed (@shittosurunano on X: 喜鹊飞出的时候 页面
+  // 来回闪烁). The request's dot still flies its whole way, so every one is
+  // seen going and coming back; only the magpie carrying it is left out.
+  const ALOFT = 8, SCROLLED = 300;
+  const aloft = new Set();
   function bird(kind) {
     if (!shown()) return null;
+    for (const b of aloft) if (!b.isConnected) aloft.delete(b);
+    if (aloft.size >= ALOFT || performance.now() - scrollAt < SCROLLED) return null;
     const g = document.createElementNS(NS, "g");
     // with motion reduced the magpie doesn't fly or beat its wings: it fades
     // in where the dot is put and fades out (routing.css .calm)
     g.setAttribute("class", "rt-flier " + kind + (still() ? " calm" : ""));
     g.innerHTML = FLIER;
     sky.appendChild(g);
+    aloft.add(g);
     return g;
   }
   // off it goes, up and away, once it has let go of the dot
@@ -6486,7 +6519,7 @@ function routingPage(part) {
       const aside = asides(r).find((s) => s);
       if (aside) say(aside, true);
     }
-    renderAll();
+    renderAll(true);
     const who = srcOf(r);
     let A = agents.get(who);
     // an agent past the stage's four (staged) isn't drawn: its request is
@@ -6558,7 +6591,7 @@ function routingPage(part) {
           if (g !== gen) break;
           r = rt();
           say(answered(r, i), true);
-          renderAll();
+          renderAll(true);
           dot.classList.add("back");
           dot.setAttribute("r", 4);
           back = bird("res");
@@ -6583,7 +6616,7 @@ function routingPage(part) {
           tagFor.set(row.li, setTimeout(() => row.li.classList.remove("lift"), 300));
         }, 1800));
         say(tryWhy(r, i));
-        renderAll();
+        renderAll(true);
         dot.classList.add("back", "err");
         back = bird("res");
         if (!tr.rest && !tr.credits && (!tr.again || tr.gone)) { // that was the answer: the agent gets the error, or has gone
@@ -6611,7 +6644,7 @@ function routingPage(part) {
       rests.delete(dot);
       dot.remove();
       if (playing.get(id) === g) playing.delete(id);
-      renderAll();
+      renderAll(true);
     }
   }
 
@@ -7105,22 +7138,26 @@ function routingPage(part) {
           if (numbers && !back) { wake(); paintNumbers(); continue; }
           // back in sight to requests that came while away: live again
           if (back) backToPick(true);
-          if (!pinned && !rp) {
-            cur = told();
-            if (cur) sync();
-            else empty();
-          }
           // played only in sight: coming back into it plays those still
           // under way, not all that came meanwhile (#302)
           const go = !back && !pinned && !rp && !day && shown() ? fresh.filter((id) => matchesPurpose(routes.get(id))) : [];
+          // the stage once for them all (#308), and once an answer: built
+          // for the card's request and again for those to fly, each of the
+          // gateway's answers read and moved every row twice
           for (const id of go) playing.set(id, gen);
-          if (go.length) sync(); // the stage once for them all (#308)
+          let synced = false;
+          if (!pinned && !rp) {
+            cur = told();
+            if (cur) { sync(); synced = true; }
+            else empty();
+          }
+          if (go.length && !synced) sync();
           for (const id of go) play(id, true);
           // back in sight, those still under way fly, not all that came
           for (const id of (back ? fresh.filter((id) => !routes.get(id).done) : fresh).slice(-4)) pPlay(id);
           if (back && seen && shown()) for (const u of underWay()) if (!playing.has(u.id)) play(u.id);
           wake();
-          renderAll();
+          renderAll(true);
         }
       } catch {
         await new Promise((r) => setTimeout(r, 3000));

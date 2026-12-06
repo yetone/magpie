@@ -2746,6 +2746,21 @@ and the other tests in
 `routing-live-bytes.test.cjs`, `routing-live-numbers-only.test.cjs` and
 `routing-past-sixty.test.cjs`.
 
+An answer that does draw places the account rows once (`sync`), however
+many requests in it set off. A whole draw (`drawAll`) that the requests
+ask for, the poll's answers and the flights, waits after the last one at
+least twice as long as that one took, so they take at most a third of the
+page's time (`renderAll(true)`); the reader's own draws are the next
+frame's. At most eight magpies
+(`.rt-flier`) are in the air at once (`ALOFT` in `bird`), and none sets
+off within 300 ms of a scroll of the page or its request list
+(`scrollAt`); a request without one still flies its dot. A tick on an
+agent or a row (`rerun`) plays on instead of rewinding, since rewinding
+asked the page for its animations (`getAnimations`) and that worked out
+the whole page's style again. With many accounts open and many requests
+at once the page stuttered and flickered under the wheel
+(@shittosurunano on X); `routing-busy-scroll.test.cjs`.
+
 ### A session's output speed
 
 The Sessions page draws each session's output speed over its last two
