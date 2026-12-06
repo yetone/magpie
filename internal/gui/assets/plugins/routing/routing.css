@@ -1701,7 +1701,9 @@ button.rt-gal-sub[aria-expanded="true"] svg { transform: rotate(90deg); }
 @media (hover: hover) and (pointer: fine) { button.rt-gal-sub:hover { color: var(--fg); } }
 /* galFlow: a shared group played as the Routing page plays a request */
 .rt-gf { position: relative; }
-.rt-gf-stage { position: relative; display: grid; grid-template-columns: 112px 112px minmax(0, 1fr); column-gap: 44px; align-items: center; padding: 14px 2px 6px; }
+/* a rule reads with its model: the rows stop at a reading width, however
+   wide the card */
+.rt-gf-stage { position: relative; display: grid; grid-template-columns: 112px 112px minmax(0, 440px); column-gap: 44px; align-items: center; padding: 14px 2px 6px; }
 .rt-gf.narrow .rt-gf-stage { grid-template-columns: 1fr 1fr; column-gap: 28px; row-gap: 22px; }
 .rt-gf.narrow .rt-gf-rows { grid-column: 1 / -1; padding-left: 24px; }
 .rt-gf-ag { width: 26px; height: 26px; margin-bottom: 3px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

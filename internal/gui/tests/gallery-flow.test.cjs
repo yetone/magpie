@@ -196,8 +196,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await view.locator(".rt-gal-detail .rt-gf-rows > li").nth(2).waitFor();
       const d = await view.locator(".rt-gal-detail").boundingBox();
       assert(Math.abs(d.x - cards.x) <= 1 && Math.abs(d.x + d.width - (cards.x + cards.width)) <= 1, `the page ${JSON.stringify(d)} spans the gallery ${JSON.stringify(cards)}`);
-      // its rows take the room, inside it
-      for (const b of await view.locator(".rt-gf-rows > li").evaluateAll((ls) => ls.map((l) => l.getBoundingClientRect().toJSON()))) assert(b.right <= d.x + d.width + 0.5 && b.right >= d.x + d.width - 40, `a row ${JSON.stringify(b)} short of or past the card`);
+      // its rows keep a reading width (stretched to the card, a rule sat
+      // 800px from its model), inside it
+      for (const b of await view.locator(".rt-gf-rows > li").evaluateAll((ls) => ls.map((l) => l.getBoundingClientRect().toJSON()))) assert(b.right <= d.x + d.width + 0.5 && b.width >= 300 && b.width <= 440.5, `a row ${JSON.stringify(b)} past the card or not at a reading width`);
       assert.deepEqual(errors, []);
     });
 
