@@ -1387,6 +1387,14 @@ cause:
     in the page doesn't hide it from Playwright, so the fix is one
     shared filter or the app not causing it (#9155). Before adding a
     filter to one test, grep how many already have it.
+  - 12-06: the same in Go. internal/gateway's "TempDir RemoveAll
+    cleanup: directory not empty" red has five open issues, one per
+    test, each "passes alone": #4989 (11-03), #7603, #9243, #9255 and
+    #9282 (macOS CI at 184df3bad6). One was fixed for its own test
+    (#4989's held report); the writer behind the others is still
+    unnamed. A cleanup red of this kind is fixed by naming the writer:
+    have the test's folder dump what is left and every goroutine's
+    stack when it can't be removed, then fix the writer.
   - 10-28: the same on a third day. JoeyWu-tech posted a patch for
     #3568 (TestHandedOverGatewayFinishesItsStream, a real handover drop)
     on 10-25, with a reproduction and red-on-old tests. Nobody ported it
