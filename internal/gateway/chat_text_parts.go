@@ -29,7 +29,7 @@ func textPartsAsString(body []byte) []byte {
 	if !bodyHasBytes(body, contentParts) && !bodyHasBytes(body, contentPartsSpace) {
 		return body
 	}
-	msgs := topGet(body, "messages")
+	msgs := topView(body, "messages") // every value kept is copied
 	if !msgs.IsArray() {
 		return body
 	}
@@ -39,7 +39,7 @@ func textPartsAsString(body []byte) []byte {
 	}
 	var edits []edit
 	msgs.ForEach(func(_, m gjson.Result) bool {
-		if !m.IsObject() {
+		if !m.IsObject() || !isList(m, "content") {
 			return true
 		}
 		c := m.Get("content")
@@ -89,7 +89,7 @@ func toolImagesFollowToolMessages(body []byte) []byte {
 	if !bodyHas(body, `"image_url"`) {
 		return body
 	}
-	msgs := topGet(body, "messages")
+	msgs := topView(body, "messages") // every value kept is copied
 	if !msgs.IsArray() {
 		return body
 	}
@@ -122,6 +122,10 @@ func toolImagesFollowToolMessages(body []byte) []byte {
 		var toolEdits []edit
 		for j < len(messages) && stringAt(messages[j], "role") == "tool" {
 			m := messages[j]
+			if !isList(m, "content") {
+				j++
+				continue
+			}
 			c := m.Get("content")
 			call := m.Get("tool_call_id")
 			text, images, ok := movableToolImages(c)
@@ -300,6 +304,16 @@ func stringAt(v gjson.Result, key string) string {
 		return ""
 	}
 	return r.Str
+}
+
+// isList says whether member key of object m is a list, without reading
+// the member: m.Get(key) unescapes a string whole, so every tool output of
+// a relayed Chat request was copied twice (by toolImagesFollowToolMessages
+// and textPartsAsString) only to be passed by as a string, ~35 MB of a 10 MB
+// agent turn (precis1onz on X, in a 512 MiB container). A path through
+// a string ends there unread, and "#" is a list's length.
+func isList(m gjson.Result, key string) bool {
+	return m.Get(key + ".#").Exists()
 }
 
 func rawAt(body []byte, r gjson.Result) bool {

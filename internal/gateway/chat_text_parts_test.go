@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -254,5 +255,42 @@ func TestTextPartsAsStringOnlyPlainText(t *testing.T) {
 	want := `{"model":"m","temperature":0.70,"messages":[{"role":"user","content": "a <b>"},{"role":"user","content":[{"type":"image_url","image_url":{"url":"x"}}]},{"role":"user","content":"b\nc","name":"u"}],"stream":true}`
 	if got := textPartsAsString(body); string(got) != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+// A relayed Chat turn is read where it lies, its tool outputs passed by
+// unread: each of the two rewrites copied the messages (topGet) and
+// unescaped every string content whole to ask whether it was a list, ~3x
+// the body each (precis1onz on X: a 512 MiB container went over with a few
+// 10 MB agent turns at once).
+func TestChatRewritesLeaveToolOutputsUnread(t *testing.T) {
+	out := strings.Repeat(`    return self.v[\"k\"]  # line\n`, 20_000) // ~700 KB, escaped
+	var msgs []string
+	msgs = append(msgs, `{"role":"user","content":[{"type":"text","text":"see"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]}`)
+	for i := range 6 {
+		msgs = append(msgs, fmt.Sprintf(`{"role":"assistant","content":null,"tool_calls":[{"id":"c%d","type":"function","function":{"name":"read","arguments":"{}"}}]}`, i))
+		msgs = append(msgs, fmt.Sprintf(`{"role":"tool","tool_call_id":"c%d","content":"%s"}`, i, out))
+	}
+	body := []byte(`{"model":"m","messages":[` + strings.Join(msgs, ",") + `]}`)
+	if !json.Valid(body) {
+		t.Fatal("the fixture isn't JSON")
+	}
+	for _, c := range []struct {
+		name string
+		f    func([]byte) []byte
+	}{{"textPartsAsString", textPartsAsString}, {"toolImagesFollowToolMessages", toolImagesFollowToolMessages}} {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		got := c.f(body)
+		runtime.ReadMemStats(&after)
+		if !bytes.Equal(got, body) {
+			t.Fatalf("%s changed a body with nothing to change", c.name)
+		}
+		if used := after.TotalAlloc - before.TotalAlloc; used > uint64(len(body))/4 {
+			t.Errorf("%s allocated %d KB over a %d KB body", c.name, used>>10, len(body)>>10)
+		} else {
+			t.Logf("%s allocated %d KB over a %d KB body", c.name, used>>10, len(body)>>10)
+		}
 	}
 }

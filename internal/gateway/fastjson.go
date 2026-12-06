@@ -1263,6 +1263,24 @@ func topGet(body []byte, key string) gjson.Result {
 	return r
 }
 
+// topView is topGet read in place: the result's strings are body's own
+// bytes, so it is only for a reader that copies whatever it keeps and
+// returns before body can change. topGet copies the member whole, the
+// messages of a relayed agent turn (precis1onz on X: a 512 MiB container
+// went over with a few 10 MB turns at once).
+func topView(body []byte, key string) gjson.Result {
+	at, v, long := topRaw(body, key)
+	if !long {
+		return gjson.GetBytes(body, key)
+	}
+	if v == nil {
+		return gjson.Result{}
+	}
+	r := gjson.Parse(bytesStr(v))
+	r.Index = at
+	return r
+}
+
 // topRaw is topGet's value as body's own bytes, nothing copied, and where
 // it starts; long is false when body is short or not a valid object, and
 // so not looked into.
