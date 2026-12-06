@@ -97,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // touched (11-08)
       assert.equal(await page.locator(".rt-gsec > .row-head .rt-gselect").count(), 1, "Select is there");
       const gaps = await page.evaluate(() => {
-        const bs = [...document.querySelectorAll("#view-groups .rt-gsec > .row-head:first-child > button")].filter((b) => b.offsetParent);
+        const bs = [...document.querySelectorAll("#view-groups .rt-gsec > .row-head:first-child > button, #view-groups .rt-gsec > .row-head:first-child > .rt-gacts > button")].filter((b) => b.offsetParent);
         return bs.slice(1).map((b, i) => ({ pair: bs[i].className + " | " + b.className, gap: b.getBoundingClientRect().left - bs[i].getBoundingClientRect().right }));
       });
       assert(gaps.length >= 2, JSON.stringify(gaps));

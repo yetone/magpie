@@ -7276,6 +7276,41 @@ function routingPage(part) {
   };
   window.routingGroupsHome();
   if (gHome()) byWidth(gHome(), { max520: (w) => w <= 520, max720: (w) => w <= 720 });
+  // the toolbar's buttons once the page has scrolled them away (chen on
+  // Discord): beside the sidebar they show in the title bar, between the
+  // page's name and its icons, as the Add sheet's tools do (addfloat.js);
+  // a narrow window has no room there, so its toolbar is held at the top
+  // instead (routing.css). The same buttons moved, never copies, so what
+  // they say and do stays one. The head is watched, not measured on
+  // every scroll
+  const gActs = el("span", "rt-gacts");
+  let gDocked = false, gSeen = false;
+  const gv = gView();
+  if (gv && typeof IntersectionObserver === "function") {
+    new IntersectionObserver((es) => {
+      const e = es[es.length - 1], seen = !gv.hidden;
+      const up = seen && !!e.rootBounds && document.body.classList.contains("side-nav") && gv.contains(gHead) && !e.isIntersecting && e.boundingClientRect.bottom <= e.rootBounds.top + 2;
+      const moved = seen && gSeen;
+      gSeen = seen;
+      if (up === gDocked) return;
+      gDocked = up;
+      gActs.classList.toggle("afloat", up);
+      self.sideTools?.();
+      // into the bar from a little below, back into the row from a little
+      // above; reduced motion keeps the fade. Not as the page comes or goes
+      // (each button: in its row the group draws no box of its own)
+      if (moved) for (const b of gActs.children) b.animate(still() ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: `translateY(${up ? 4 : -4}px)` }, { opacity: 1, transform: "none" }], { duration: up ? 200 : 150, easing: "cubic-bezier(.23, 1, .32, 1)" });
+    }, { root: gv }).observe(gHead);
+    // held at the top of a narrow window, the toolbar is frosted once the
+    // groups pass under it
+    gv.addEventListener("scroll", () => gHead.classList.toggle("stuck", gv.scrollTop > 6), { passive: true });
+    // and Select's bar is held under it, however tall it wraps
+    new ResizeObserver(([e]) => gv.style.setProperty("--rt-ghead", Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? gHead.offsetHeight) + "px")).observe(gHead);
+  }
+  // what a button opens at the list's top, from the title bar or the held
+  // toolbar, is brought into sight
+  const gAway = () => gDocked || (!document.body.classList.contains("side-nav") && gHead.classList.contains("stuck"));
+  const gReveal = (e) => { if (gAway() && window.scrollOnPurpose?.(e)) gView().scrollTo({ top: 0, behavior: still() ? "auto" : "smooth" }); };
   const SPARK = "M7 2.5l1.2 3.3 3.3 1.2-3.3 1.2L7 11.5 5.8 8.2 2.5 7l3.3-1.2zM12.5 10v4M10.5 12h4";
   const GLOBE = "M13.5 8a5.5 5.5 0 1 1-11 0a5.5 5.5 0 1 1 11 0M2.5 8h11M8 2.5c1.5 1.6 2.2 3.4 2.2 5.5S9.5 11.9 8 13.5M8 2.5C6.5 4.1 5.8 5.9 5.8 8s.7 3.9 2.2 5.5";
   const ROUTE_OPTS = [["", "Quota first"], ["order", "In order"], ["drain", "Until used up"], ["pace-drain", "Before expiry, one by one"], ["rotate", "In turn"], ["usage", "Least used first"], ["pace", "Use before expiry"], ["free", "Free first"], ["fast", "Speed first"]];
@@ -8394,6 +8429,7 @@ function routingPage(part) {
       try { localStorage.setItem("magpie.routingGroupPlans", gPlansHid ? "hidden" : "shown"); } catch {}
       b.textContent = t(gPlansHid ? "Show plans" : "Hide plans");
       gList.classList.toggle("rt-noplans", gPlansHid);
+      if (gDocked) self.sideTools?.();
     };
     return b;
   }
@@ -8428,7 +8464,7 @@ function routingPage(part) {
       newBtn.dataset.feature = "groups"; // off with them, as the note says
       newBtn.append(svg(PLUS, 11, 1.8), el("span", "", t("New group")));
       newBtn.title = t("Make a routing group of any models you like — agents pick it as one model");
-      newBtn.onclick = () => newGroup();
+      newBtn.onclick = (e) => newGroup(gAway() ? e : undefined);
       gBack.lastChild.textContent = t("Routing"); // in the language now
       const head = [gBack];
       if (all.length > 1 || gQ.value) {
@@ -8438,12 +8474,15 @@ function routingPage(part) {
       }
       if (all.length) head.push(el("span", "note rt-gcount", t("{n} groups · {m} on", { n: all.length, m: all.filter((g) => !g.disabled).length })));
       head.push(el("span", "grow"));
-      if (!gSel) head.push(plansButton());
+      // the buttons on the right are one group (gActs), which follows the
+      // reader down into the title bar
+      const acts = [];
+      if (!gSel) acts.push(plansButton());
       // templates: a group for a common need made of the user's own models
       // in a click (provider.Templates). Cards while the user has no group of
       // their own, a menu by New group after
       if (!gSel) {
-        if (own && tpls.length) head.push(templateButton(tpls));
+        if (own && tpls.length) acts.push(templateButton(tpls));
         // the groups others shared, on their own page (galSec), beside
         // Import (a globe alone where the toolbar is tight: max720)
         const gal = el("button", "text rt-togallery", "");
@@ -8452,13 +8491,13 @@ function routingPage(part) {
         gal.setAttribute("aria-label", gal.title);
         gal.append(svg(GLOBE, 13, 1.5), el("span", "", gal.title));
         gal.onclick = () => window.show("gallery");
-        head.push(gal);
+        acts.push(gal);
         const imp = el("button", "text rt-gimportbtn", t("Import"));
         imp.type = "button";
         imp.title = t("Add a routing group someone shared from their magpie");
         imp.setAttribute("aria-expanded", gImport ? "true" : "false");
-        imp.onclick = () => gImport ? closeImport() : openImport();
-        head.push(imp);
+        imp.onclick = (e) => gImport ? closeImport() : openImport().then(() => gImport && gReveal(e));
+        acts.push(imp);
         // smart create: a group from what the user says they want
         const smart = el("button", "text rt-gsmartbtn");
         smart.type = "button";
@@ -8467,8 +8506,8 @@ function routingPage(part) {
         smart.title = t("Say what you want and magpie drafts the group from your models");
         smart.setAttribute("aria-label", t("Smart create"));
         smart.setAttribute("aria-expanded", gSmart && !gSmart.of ? "true" : "false");
-        smart.onclick = () => gSmart && !gSmart.of ? closeSmart() : openSmart();
-        head.push(smart);
+        smart.onclick = (e) => gSmart && !gSmart.of ? closeSmart() : openSmart().then(() => gSmart && gReveal(e));
+        acts.push(smart);
         // several removed at once: pick them, then Remove
         if (all.length > 1) {
           const pick = el("button", "text rt-gselect", t("Select"));
@@ -8477,13 +8516,16 @@ function routingPage(part) {
             if (groupDirty() && !(await confirmDiscard())) return;
             gEdit = null; gSel = new Set(); renderGroups();
           };
-          head.push(pick);
+          acts.push(pick);
         }
-        head.push(newBtn);
+        acts.push(newBtn);
       }
+      replaceKeeping(gActs, acts);
+      if (acts.length) head.push(gActs);
       // the filter stays in the page as the rest of the row is drawn again,
       // so the key being typed into it lands once (#1055)
       replaceKeeping(gHead, head);
+      if (gDocked) self.sideTools?.();
       drawFound();
       drawOne();
       drawNames();

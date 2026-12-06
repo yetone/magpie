@@ -404,8 +404,34 @@
 .rt-gsec > .row-head:first-child .rt-gfilter + .rt-gcount { margin-left: 10px; }
 /* its buttons on the right apart, so one's hover never meets the next,
    and New group, the filled one, a little further */
-.rt-gsec > .row-head:first-child > .grow ~ * + * { margin-left: 4px; }
-.rt-gsec > .row-head:first-child > .grow ~ .rt-gnew { margin-left: 8px; }
+.rt-gacts { display: contents; }
+.rt-gacts > * { flex: none; }
+.rt-gacts > * + * { margin-left: 4px; }
+.rt-gacts > .rt-gnew { margin-left: 8px; }
+/* scrolled out of sight beside the sidebar, the buttons show in the title
+   bar's room between the page's name and its icons, as the Add sheet's
+   tools do (client.js gActs, app.js tools) */
+body.side-nav #view-groups .rt-gacts.afloat {
+  display: flex; align-items: center; justify-content: flex-end;
+  position: fixed; z-index: 11; top: 0; left: var(--tools-l, 50%); right: var(--tools-r, 64px);
+  height: var(--top-h, 46px); margin: 0; pointer-events: none; --wails-draggable: drag;
+}
+body.side-nav.mac #view-groups .rt-gacts.afloat { padding-top: calc(2px / var(--zoom, 1)); }
+body.side-nav #view-groups .rt-gacts.afloat > * { pointer-events: auto; --wails-draggable: no-drag; }
+body.side-nav.tools-tight #view-groups .rt-gacts.afloat :is(.rt-togallery, .rt-gsmartbtn) > span { display: none; }
+/* a narrow window has no room in its bar: the toolbar stays at the top of
+   the page, frosted once the groups pass under it */
+body:not(.side-nav) #view-groups .rt-gsec > .row-head:first-child { position: sticky; top: 0; z-index: 5; }
+body.window:not(.side-nav) #view-groups .rt-gsec > .row-head:first-child { top: -2px; }
+body:not(.side-nav) #view-groups .rt-gsec > .row-head:first-child::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  top: -6px; bottom: -6px; left: 0; right: 0; border-radius: 0 0 13px 13px;
+  background: var(--frost, color-mix(in srgb, var(--bg) 92%, transparent));
+  -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
+  box-shadow: 0 1px 0 transparent; opacity: 0; transition: opacity .18s var(--ease-out), box-shadow .18s var(--ease);
+}
+body:not(.side-nav) #view-groups .rt-gsec > .row-head.stuck:first-child::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
+body.linux:not(.side-nav) #view-groups .rt-gsec > .row-head:first-child::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* the way back to Routing (gBack): beside the sidebar only when the page was opened from Routing */
 .rt-gsec > .row-head:first-child .rt-gback { flex: none; margin-right: 8px; white-space: nowrap; }
 body.side-nav #view-groups:not(.rt-gfrom) .rt-gback { display: none; }
@@ -875,6 +901,11 @@ button.rt-session { cursor: pointer; }
 .rt-ghidden .rt-gremoved { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--faint); }
 .rt-ghidden .rt-gremoved:hover, .rt-ghidden .rt-gremoved.open { color: var(--fg-2); }
 .rt-gsel { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 14px; }
+/* Select picked far down the page (from the title bar): Remove and Done
+   stay in sight over the groups being picked, under the held toolbar in a
+   narrow window */
+#view-groups .rt-gsel { position: sticky; top: 0; z-index: 4; background: var(--card); box-shadow: 0 1px 0 var(--line-2); }
+body:not(.side-nav) #view-groups .rt-gsel { top: calc(var(--rt-ghead, 26px) + 4px); }
 .rt-group.rt-gpick { cursor: default; }
 .rt-group.rt-gpick.on { background: var(--card-2); }
 .rt-gedit { cursor: default; scroll-margin-top: 12px; }
