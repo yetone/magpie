@@ -287,10 +287,13 @@ body.window .pm-manual { --bleed-l: 16px; }
 /* with Discover's kinds and Origin (plugins.js drawInstalled): wraps when narrow */
 .pm-listhead.pm-bar { height: auto; min-height: 26px; }
 /* the plugins with an update, above the list: the sidebar's dot, named */
-.pm-updates { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 9px 10px 9px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 12px; line-height: 1.35; }
+.pm-updates { position: relative; display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 9px 10px 9px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 12px; line-height: 1.35; }
 .pm-updates .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pm-updates .pm-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .pm-updates .pm-up { flex: none; }
+/* Update all's progress, by plugins done, along the bar's flat bottom edge */
+.pm-prog { position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.pm-prog i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .25s linear; }
 .pm-list .row { min-height: 54px; padding: 8px 10px 8px 12px; gap: 11px; cursor: default; transition: background .14s var(--ease); }
 .pm-list .row:hover { background: var(--card-2); }
 .pm-list .row + .row { border-top: 1px solid var(--line-2); }

@@ -29,6 +29,7 @@
   let asking = null;     // { pkg, op }: a remove or switch-off waiting on the user's yes
   let checking = false;  // Check for updates: npm being asked now (a spec: that plugin's own Check)
   let checked = null;    // ...and what it said: { at, by: spec → check }
+  let upProg = 0;        // Update all: the share of its plugins done (watchUpdate)
   let shown = "";
 
   const SEARCH = "M7 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M10 10l3 3";
@@ -402,10 +403,27 @@
     }, 1000);
   }
 
+  // Update all goes through the plugins one after another: asked how far
+  // it has gone each half second, the banner's bottom edge fills by the
+  // plugins done (chen on Discord)
+  async function watchUpdate() {
+    upProg = 0;
+    while (busy.get("*") === "update") {
+      const p = await api("plugins/progress").catch(() => null);
+      if (busy.get("*") !== "update") break;
+      if (p?.total > 0) {
+        upProg = p.done / p.total;
+        const f = $("#view-plugins .pm-prog i");
+        if (f) f.style.transform = `scaleX(${upProg})`;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
   async function act(pkg, op, body, done) {
     if (busy.size && op !== "off") return;
     busy.set(pkg, op);
     draw();
+    if (pkg === "*" && op === "update") watchUpdate();
     try {
       await api("plugins/" + op, body);
       busy.delete(pkg);
@@ -1361,6 +1379,12 @@
       up.disabled = busy.size > 0 || checking;
       up.onclick = () => act("*", "update", {}, () => status(t("Plugins updated"), "ok"));
       bar.append(up);
+      if (busy.get("*") === "update") {
+        const prog = el("span", "pm-prog"), f = el("i");
+        f.style.transform = `scaleX(${upProg})`;
+        prog.append(f);
+        bar.append(prog);
+      }
       body.append(bar);
       const ns = outdated.filter((e) => onNPM(e.spec)).map((e) => name(e.spec));
       if (ns.length) cload().then(() => window.pmChanges?.ask(ns)).then((f) => f && drawBody());

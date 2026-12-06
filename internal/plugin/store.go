@@ -796,7 +796,10 @@ func notPlugin(target string) error {
 // pinned one already at npm's newest stays as its spec says.
 func Update(ctx context.Context) error {
 	var errs []error
-	for _, e := range Load().Plugins {
+	es := Load().Plugins
+	defer setUpdating(0, 0)
+	for i, e := range es {
+		setUpdating(i, len(es))
 		if !IsPath(e.Spec) {
 			v := ""
 			if !IsGit(e.Spec) {
@@ -829,9 +832,33 @@ func Update(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("%s: %w", e.Spec, err))
 		}
 	}
+	setUpdating(len(es), len(es))
 	settleWaiting()
 	Restart()
 	return errors.Join(errs...)
+}
+
+// updating is how far the Update running now has gone, in plugins: done
+// of total, 0 of 0 while none runs. The page's Update all fills its
+// banner's bottom edge with it (chen on Discord: nine plugins updating
+// one after another, and nothing but "Updating…" to go on).
+var updating struct {
+	sync.Mutex
+	done, total int
+}
+
+func setUpdating(done, total int) {
+	updating.Lock()
+	updating.done, updating.total = done, total
+	updating.Unlock()
+}
+
+// UpdateProgress is how many of its plugins the running Update has done,
+// of how many; 0 of 0 when none runs (GET /api/plugins/progress).
+func UpdateProgress() (done, total int) {
+	updating.Lock()
+	defer updating.Unlock()
+	return updating.done, updating.total
 }
 
 // indexOf is the plugin name means in l: the one added as name exactly,

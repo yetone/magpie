@@ -653,6 +653,8 @@ var (
 	updatePlugins = plugin.Update
 	upgradePlugin = plugin.Upgrade
 	dropLeftover  = plugin.RemoveLeftover
+	// how far Update all has gone, which GET /api/plugins/progress gives
+	updateProgress = plugin.UpdateProgress
 )
 
 func pluginRoutes(mux *http.ServeMux, w Windows) {
@@ -660,6 +662,13 @@ func pluginRoutes(mux *http.ServeMux, w Windows) {
 	// the updates waiting for the reader, which put a dot on Plugins
 	mux.HandleFunc("GET /api/plugins/updates", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, plugin.PendingUpdates())
+	})
+	// how far Update all has gone, in plugins: the page asks while its
+	// POST /api/plugins/update runs and fills the banner's bottom edge
+	// with done of total (0 of 0 when none runs)
+	mux.HandleFunc("GET /api/plugins/progress", func(rw http.ResponseWriter, r *http.Request) {
+		done, total := updateProgress()
+		writeJSON(rw, map[string]int{"done": done, "total": total})
 	})
 	// the market in parts, as the page draws it (#488): the plugins
 	// suggested, at once, then what npm says of the packages named
