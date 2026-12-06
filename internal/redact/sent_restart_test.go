@@ -1,0 +1,149 @@
+package redact
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// restartRedact is magpie started again on the files under dir: nothing
+// masked or sent is in memory, the key and what was sent are read from
+// disk, as the gateway sets them (SetKeyPath, SetSentPath).
+func restartRedact(t *testing.T, dir string) {
+	t.Helper()
+	FlushSent() // as the gateway ends
+	Forget()
+	mu.Lock()
+	keyOf, keyPath = nil, filepath.Join(dir, "redact.key")
+	mu.Unlock()
+	SetSentPath("")
+	SetSentPath(filepath.Join(dir, "redact-sent"))
+}
+
+// A conversation going on after magpie started again (an update) goes
+// with its earlier turns' bytes, so the vendor's cache of it is read:
+// a value a rule found in a later turn's tool output stays as written in
+// the system prompt that went with it, and a value known from another
+// conversation stays masked where it went masked. In memory only, the
+// first request after an update masked every earlier text afresh
+// (unscientific-9 on Discord: ~640 tokens read from the cache). Each
+// protocol's body shape: Messages, Chat Completions, Responses, Gemini.
+func TestSentMaskingOutlivesARestart(t *testing.T) {
+	dir := t.TempDir()
+	mu.Lock()
+	oldKey, oldPath := keyOf, keyPath
+	mu.Unlock()
+	t.Cleanup(func() {
+		FlushSent()
+		SetSentPath("")
+		Forget()
+		mu.Lock()
+		keyOf, keyPath = oldKey, oldPath
+		mu.Unlock()
+	})
+	restartRedact(t, dir)
+	const secret = "Wm6cacheCc29qy"
+	// known from another conversation before this one began
+	const other = "Xy7knownAcross42"
+	sys := "You are an agent. Staging deploys with " + secret + " for now, production with " + other + "."
+	shapes := []struct {
+		name string
+		body func(outs []string) string
+	}{
+		{"messages", func(outs []string) string {
+			var m []string
+			for i, o := range outs {
+				m = append(m, `{"role":"assistant","content":[{"type":"tool_use","id":"t`+string(rune('a'+i))+`","name":"bash","input":{"cmd":"cat .env"}}]}`,
+					`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t`+string(rune('a'+i))+`","content":"`+o+`"}]}`)
+			}
+			// Claude Code's order: the system after the messages
+			return `{"model":"m","messages":[{"role":"user","content":"read it"},` + strings.Join(m, ",") + `],"system":"` + sys + `"}`
+		}},
+		{"chat", func(outs []string) string {
+			var m []string
+			for i, o := range outs {
+				m = append(m, `{"role":"tool","tool_call_id":"c`+string(rune('a'+i))+`","content":"`+o+`"}`)
+			}
+			return `{"model":"m","messages":[{"role":"system","content":"` + sys + `"},{"role":"user","content":"read it"},` + strings.Join(m, ",") + `]}`
+		}},
+		{"responses", func(outs []string) string {
+			var m []string
+			for i, o := range outs {
+				m = append(m, `{"type":"function_call_output","call_id":"c`+string(rune('a'+i))+`","output":"`+o+`"}`)
+			}
+			return `{"model":"m","instructions":"` + sys + `","input":[{"role":"user","content":[{"type":"input_text","text":"read it"}]},` + strings.Join(m, ",") + `]}`
+		}},
+		{"gemini", func(outs []string) string {
+			var m []string
+			for _, o := range outs {
+				m = append(m, `{"role":"user","parts":[{"functionResponse":{"name":"bash","response":{"output":"`+o+`"}}}]}`)
+			}
+			return `{"systemInstruction":{"parts":[{"text":"` + sys + `"}]},"contents":[{"role":"user","parts":[{"text":"read it"}]},` + strings.Join(m, ",") + `]}`
+		}},
+	}
+	for _, c := range shapes {
+		o := Options{Secrets: true, Personal: true, Route: "relay-" + c.name}
+		MaskJSON([]byte(`{"messages":[{"role":"user","content":"DB_PASSWORD=`+other+`"}]}`), Options{Secrets: true, Personal: true, Route: "elsewhere"})
+		outs := []string{"PORT=8080", "DB_PASSWORD=" + secret, "PORT=8081"}
+		MaskJSON([]byte(c.body(outs[:1])), o)
+		MaskJSON([]byte(c.body(outs[:2])), o)
+		last, _ := MaskJSON([]byte(c.body(outs)), o)
+		if strings.Contains(string(last), other) {
+			t.Fatalf("%s: a value known before went out: %s", c.name, last)
+		}
+		restartRedact(t, dir)
+		now, _ := MaskJSON([]byte(c.body(append(outs, "PORT=1"))), o)
+		if c.name == "messages" {
+			// the system last: all of it but the new turn goes as it went
+			i := strings.Index(string(last), `],"system"`)
+			j := strings.Index(string(now), `],"system"`)
+			if i < 0 || j < 0 || string(last[i:]) != string(now[j:]) || !strings.HasPrefix(string(now), string(last[:i])) {
+				t.Errorf("%s: after the restart the conversation changed:\n%s\nwas\n%s", c.name, now, last)
+			}
+		} else {
+			// everything up to the third turn's tool output goes as it went
+			cut := strings.LastIndex(string(last), "PORT=8081")
+			if cut < 0 || len(now) < cut || string(now[:cut]) != string(last[:cut]) {
+				t.Errorf("%s: after the restart the prefix changed:\n%s\nwas\n%s", c.name, now, last)
+			}
+		}
+		if strings.Count(string(now), "DB_PASSWORD="+secret) != 0 || strings.Contains(string(now), other) {
+			t.Errorf("%s: a value went out where it was masked: %s", c.name, now)
+		}
+		restartRedact(t, dir)
+	}
+
+	// what is on disk holds nothing of a value
+	b, err := os.ReadFile(filepath.Join(dir, "redact-sent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{secret, other, "Staging", "relay"} {
+		if strings.Contains(string(b), v) {
+			t.Errorf("redact-sent holds %q", v)
+		}
+	}
+}
+
+// A file cut short or not one of ours is not read: what it held is
+// unknown, and the texts are masked as with nothing remembered.
+func TestSentFileCutShortIsNotRead(t *testing.T) {
+	m := map[[32]byte][]span{{1}: {{start: 3, end: 9, kind: "SECRET", by: ByRule}}, {2}: nil}
+	b := encodeSent(m)
+	got, err := decodeSent(b)
+	if err != nil || len(got) != 2 || len(got[[32]byte{1}]) != 1 || got[[32]byte{1}][0].kind != "SECRET" {
+		t.Fatalf("whole: %v %v", got, err)
+	}
+	for n := len(sentMagic); n < len(b); n++ {
+		if got, err := decodeSent(b[:n]); err == nil {
+			t.Fatalf("cut at %d of %d read as %v", n, len(b), got)
+		}
+	}
+	if _, err := decodeSent(append(b, 0)); err == nil {
+		t.Error("a file with more after it was read")
+	}
+	if _, err := decodeSent([]byte("{}")); err == nil {
+		t.Error("another file was read")
+	}
+}
