@@ -145,8 +145,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       // a search opens a folded group to what it finds
       const q = pop.locator(".am-search input");
-      await q.fill("router model 7");
-      assert.equal(await pop.locator(".am-mr").count(), 1);
+      // each word found, in any order (#9274): Router Model 17 has a 7 too
+      for (const w of ["router model 7", "7 router model"]) {
+        await q.fill(w);
+        assert.deepEqual(await pop.locator(".am-mr .n").allInnerTexts(), ["Router Model 7", "Router Model 17"]);
+      }
       await q.fill("");
 
       // "Shown": only those shown, one turned off there stays till it changes

@@ -744,7 +744,31 @@ func (p *picker) refilter() {
 }
 
 // score ranks prefix < substring < subsequence < note match; lower is better.
+// A query of several words matches when each word does, in the value or
+// the note: "mistral glm" finds magpie/mistral/zai-glm-5-3, whose id has
+// no space for the whole query to match (#9274).
 func score(value, note, q string) (int, bool) {
+	if s, ok := scoreWord(value, note, q); ok {
+		return s, true
+	}
+	words := strings.Fields(q)
+	if len(words) < 2 {
+		return 0, false
+	}
+	total := 0
+	for _, w := range words {
+		s, ok := scoreWord(value, note, w)
+		if !ok {
+			return 0, false
+		}
+		total += s
+	}
+	// below every whole-query match of the same kind
+	return 3000 + total, true
+}
+
+// scoreWord is score for a query taken whole.
+func scoreWord(value, note, q string) (int, bool) {
 	if strings.HasPrefix(value, q) {
 		return 0, true
 	}

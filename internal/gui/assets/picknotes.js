@@ -61,7 +61,8 @@ function keptAgentNote(k) {
 // agent's sign-in that has a model q finds, or whose name it finds. The
 // agent's own picker offers its models straight, so says none of it.
 window.pickNotes = (q) => {
-  const has = (...s) => s.some((x) => x?.toLowerCase().includes(q));
+  // each of q's words, as the picker finds a model (#9274)
+  const has = (...s) => hasWords(s.join(" "), q);
   const notes = (state?.unlisted || []).filter((m) => has(m.id, m.name)).slice(0, 3).map(keptNote);
   const own = [pick?.agent?.id, pick?.agent?.name];
   const seen = new Set();
